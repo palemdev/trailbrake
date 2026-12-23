@@ -289,6 +289,64 @@ fn a_key_brakes_for_the_slip_to_come() {
     assert!(near(change(1.32, 1.3), 0.002));
 }
 
+fn braking(braking: f64) -> Motion {
+    Motion { braking, ..Motion::straight(FAST) }
+}
+
+/// A brake that is all or nothing, with ABS or without.
+fn brake(source: Source, has_abs: bool) -> RawInput {
+    RawInput { aids: Aids { has_abs, ..Aids::NONE }, ..raw(source, 0.0, 0.0, 1.0) }
+}
+
+/// 2 per s, whatever the slip is, and up again at 6.
+#[test]
+fn with_abs_a_key_brakes_all_the_way() {
+    for source in [Source::Keyboard, Source::Mouse] {
+        for slip in [0.0, 0.95, 3.0] {
+            let mut filter = fresh();
+            assert!(near(moved(&mut filter, &brake(source, true), &braking(slip), 0.25).brake, 0.5));
+            assert!(moved(&mut filter, &brake(source, true), &braking(slip), 0.3).brake == 1.0);
+            let let_go = RawInput { brake: 0.0, ..brake(source, true) };
+            assert!(near(moved(&mut filter, &let_go, &braking(slip), 0.1).brake, 0.4));
+        }
+    }
+}
+
+#[test]
+fn switching_abs_does_not_make_the_pedal_jump() {
+    let (with, without) = (brake(Source::Keyboard, true), brake(Source::Keyboard, false));
+    let mut filter = fresh();
+    moved(&mut filter, &with, &braking(0.9), 1.0);
+    // Back to 0.66 at 6 per s, and there it stays.
+    assert!(near(filter.step(&without, &braking(0.9), TICK).brake, 1.0 - 0.006));
+    assert!(near(moved(&mut filter, &without, &braking(0.9), 0.049).brake, 0.7));
+    assert!(near(moved(&mut filter, &without, &braking(0.9), 0.5).brake, 0.66));
+    // On again, it goes on from there at 2 per s.
+    assert!(near(moved(&mut filter, &with, &braking(0.9), 0.1).brake, 0.86));
+    // The slip rose to 0.9 while ABS was on. It isn't new, so a pedal at 0.4 goes on, by (1 - 0.9) / 0.15 of the
+    // key's rate.
+    let mut filter = fresh();
+    moved(&mut filter, &with, &braking(0.0), 0.1);
+    let before = moved(&mut filter, &with, &braking(0.9), 0.1).brake;
+    assert!(near(before, 0.4));
+    assert!(near(filter.step(&without, &braking(0.9), TICK).brake - before, 0.002 * 0.1 / 0.15));
+}
+
+#[test]
+fn aids_change_nothing_else_of_what_the_hands_do() {
+    let (mut one, mut other) = (fresh(), fresh());
+    for i in 0..3000 {
+        let hand = [1.0, -0.6, 0.0][i / 170 % 3];
+        let source = [Source::Gamepad, Source::Keyboard][i / 1000 % 2];
+        // The brake of a trigger, and no key for it.
+        let pedal = if source == Source::Gamepad { 0.9 } else { 0.0 };
+        let bare = raw(source, hand, hand.abs(), pedal);
+        let mut without = one.step(&bare, &braking(1.2), TICK);
+        without.aids = Aids::ALL;
+        assert!(other.step(&RawInput { aids: Aids::ALL, ..bare }, &braking(1.2), TICK) == without);
+    }
+}
+
 #[test]
 fn hands_off_ends_at_zero() {
     for source in [Source::Gamepad, Source::Keyboard] {

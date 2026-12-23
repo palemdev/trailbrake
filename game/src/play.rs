@@ -149,7 +149,7 @@ fn driven(
         reload: Reload::Idle,
         reloads: 0,
         notice: Notice::new(),
-        aids: Aids::ALL,
+        aids: options.aids,
         epoch: 0,
         has_track,
         last_lap: None,
@@ -161,7 +161,7 @@ fn driven(
 
     if let Some(path) = &options.picture {
         let reading = game.session.read();
-        take_picture(backend, &mut game.painter, &reading, statistics.frames_per_second(), path)?;
+        take_picture(backend, &mut game.painter, &reading, game.aids, statistics.frames_per_second(), path)?;
     }
     let timing = game.session.stop();
     // The session has dropped its tape.
@@ -200,7 +200,8 @@ impl Game<'_> {
                 commands.retain(|command| *command == Command::Quit);
                 raw = driver.next(start.elapsed().as_secs_f64(), &self.session.read().latest, &self.info, &mut tricks);
             }
-            self.switch_aids(&commands);
+            // The setting goes with every input, so a reset or another car in this frame starts with it too.
+            self.switch_aids(&commands, &tricks);
             raw.aids = self.aids;
             // Before the other commands, so that a reset knows of the shifts that came with it and doesn't apply them.
             self.session.drive(&raw);
@@ -234,7 +235,7 @@ impl Game<'_> {
 
             let stats = backend.stats().map_err(graphics)?;
             let size = (stats.width.max(1), stats.height.max(1));
-            let painted = self.painter.paint(&reading, frame_time, statistics.frames_per_second(), size);
+            let painted = self.painter.paint(&reading, self.aids, frame_time, statistics.frames_per_second(), size);
             let is_shown = backend.draw(&scene_of(&painted)).map_err(graphics)? == Frame::Shown;
             if is_shown && was_shown {
                 statistics.shown(frame_time, read_at.elapsed().as_secs_f64());
@@ -260,13 +261,29 @@ impl Game<'_> {
         Ok(())
     }
 
-    fn switch_aids(&mut self, commands: &[Command]) {
+    /// What the driver or a script asks for in this frame. Twice is no change.
+    fn switch_aids(&mut self, commands: &[Command], tricks: &[Trick]) {
+        let before = self.aids;
         for command in commands {
-            match command {
-                Command::ToggleAbs => self.aids.has_abs = !self.aids.has_abs,
-                Command::ToggleTractionControl => self.aids.has_traction_control = !self.aids.has_traction_control,
-                _ => {}
+            self.aids = switched(self.aids, *command);
+        }
+        for trick in tricks {
+            if let Trick::Do(command) = trick {
+                self.aids = switched(self.aids, *command);
             }
+        }
+        let Aids { has_abs, has_traction_control } = self.aids;
+        let mut texts = Vec::new();
+        if has_abs != before.has_abs {
+            texts.push(format!("ABS is {}", on_or_off(has_abs)));
+        }
+        if has_traction_control != before.has_traction_control {
+            texts.push(format!("Traction control is {}", on_or_off(has_traction_control)));
+        }
+        if !texts.is_empty() {
+            let text = texts.join(". ");
+            say(&text);
+            self.notice.mention(&mut self.painter.hud, text);
         }
     }
 
@@ -407,6 +424,18 @@ impl Game<'_> {
     }
 }
 
+fn switched(aids: Aids, command: Command) -> Aids {
+    match command {
+        Command::ToggleAbs => Aids { has_abs: !aids.has_abs, ..aids },
+        Command::ToggleTractionControl => Aids { has_traction_control: !aids.has_traction_control, ..aids },
+        _ => aids,
+    }
+}
+
+fn on_or_off(is_on: bool) -> &'static str {
+    if is_on { "on" } else { "off" }
+}
+
 /// The names of the track's and the car's file.
 fn title(options: &Options, file: usize) -> String {
     let track = match &options.track {
@@ -469,10 +498,11 @@ fn take_picture(
     backend: &mut Backend,
     painter: &mut Painter,
     reading: &Reading,
+    aids: Aids,
     frames_per_second: f64,
     path: &str,
 ) -> Result<(), String> {
-    let painted = painter.paint(reading, 0.0, frames_per_second, (WIDTH, HEIGHT));
+    let painted = painter.paint(reading, aids, 0.0, frames_per_second, (WIDTH, HEIGHT));
     let mut rgba = vec![0u8; (WIDTH * HEIGHT * 4) as usize];
     backend.draw_offscreen(WIDTH, HEIGHT, &scene_of(&painted), &mut rgba).map_err(graphics)?;
     picture::write(path, WIDTH, HEIGHT, &rgba)

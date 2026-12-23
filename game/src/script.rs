@@ -22,6 +22,8 @@ pub enum Script {
     Restless,
     /// Every way in which a run goes on elsewhere or stops, in the order of `LIFECYCLE`.
     Lifecycle,
+    /// Switches ABS and traction control at every kind of moment, in the order of `AIDS`.
+    Aids,
     /// Follows the middle of the track, well below the limit.
     Lap,
 }
@@ -32,6 +34,7 @@ impl Script {
             "drive" => Some(Script::Drive),
             "restless" => Some(Script::Restless),
             "lifecycle" => Some(Script::Lifecycle),
+            "aids" => Some(Script::Aids),
             "lap" => Some(Script::Lap),
             _ => None,
         }
@@ -76,6 +79,43 @@ const LIFECYCLE: [(f64, Trick); 16] = [
     (18.0, Trick::Do(Command::Reset)),
 ];
 
+/// The driver brakes fully from 3 to 4.5 s, and so on every 5 s, so that it shows whether ABS is on. `game/check.sh`
+/// looks for that in the recording. It also changes the car's file: the first reload finds a good one, and the second a
+/// broken one.
+const AIDS: [(f64, Trick); 27] = [
+    (1.0, Trick::Do(Command::ToggleTractionControl)),
+    // While braking.
+    (3.4, Trick::Do(Command::ToggleAbs)),
+    (3.9, Trick::Do(Command::ToggleAbs)),
+    // Twice in one frame is nothing.
+    (5.5, Trick::Do(Command::ToggleAbs)),
+    (5.5, Trick::Do(Command::ToggleAbs)),
+    (6.0, Trick::Do(Command::TogglePause)),
+    (6.2, Trick::Do(Command::ToggleAbs)),
+    (6.4, Trick::Do(Command::ToggleTractionControl)),
+    (6.6, Trick::Do(Command::ToggleTractionControl)),
+    (6.8, Trick::Do(Command::TogglePause)),
+    (8.6, Trick::Do(Command::ToggleAbs)),
+    // Together with a reset, before it and after it.
+    (9.7, Trick::Do(Command::ToggleAbs)),
+    (9.7, Trick::Do(Command::Reset)),
+    (9.7, Trick::Do(Command::ToggleTractionControl)),
+    (13.8, Trick::Do(Command::ToggleAbs)),
+    // Together with a reload, and while the file is read.
+    (15.0, Trick::Do(Command::ReloadCar)),
+    (15.0, Trick::Do(Command::ToggleTractionControl)),
+    (15.02, Trick::Do(Command::ToggleAbs)),
+    (18.8, Trick::Do(Command::ToggleAbs)),
+    (20.0, Trick::Do(Command::ToggleAbs)),
+    (20.0, Trick::Do(Command::ReloadCar)),
+    (20.02, Trick::Do(Command::ToggleTractionControl)),
+    (20.5, Trick::Fault),
+    (20.5, Trick::Do(Command::ToggleTractionControl)),
+    (23.5, Trick::Do(Command::ToggleAbs)),
+    (23.8, Trick::Do(Command::ToggleTractionControl)),
+    (23.8, Trick::Do(Command::ToggleTractionControl)),
+];
+
 pub struct Driver {
     script: Script,
     /// For `Lap`.
@@ -98,6 +138,10 @@ impl Driver {
         let phase = seconds % ROUND;
         (self.raw.steering, self.raw.throttle, self.raw.brake) = if self.script == Script::Lap {
             self.follow(latest, car)
+        } else if self.script == Script::Aids {
+            let moment = phase % 5.0;
+            let is_braking = moment >= 3.0 && moment < 4.5;
+            (0.0, if moment < 3.0 { 1.0 } else { 0.0 }, if is_braking { 1.0 } else { 0.0 })
         } else if phase < 10.0 {
             (0.0, 1.0, 0.0)
         } else if phase < 12.0 {
@@ -113,6 +157,7 @@ impl Driver {
         match self.script {
             Script::Drive => self.play(&DRIVE, seconds, tricks),
             Script::Lifecycle => self.play(&LIFECYCLE, seconds, tricks),
+            Script::Aids => self.play(&AIDS, seconds, tricks),
             Script::Restless => match self.frames % 40 {
                 10 | 17 => tricks.push(Trick::Do(Command::TogglePause)),
                 25 => tricks.push(Trick::Do(Command::NextCamera)),

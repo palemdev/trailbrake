@@ -4,7 +4,7 @@ use hud::Hud;
 use math::Vec3;
 use session::Reading;
 use tb_backend::{Backend, Error};
-use tb_types::{CarInfo, Mesh, Phase, Quad, Shape, Texture, Vertex};
+use tb_types::{Aids, CarInfo, Mesh, Phase, Quad, Shape, Texture, Vertex};
 use track::Track;
 use view::{Details, Picture, Placed, Shapes, Viewer};
 
@@ -95,7 +95,15 @@ impl Painter {
         Ok(())
     }
 
-    pub fn paint(&mut self, reading: &Reading, frame_time: f64, frames_per_second: f64, size: (u32, u32)) -> Painted {
+    /// `aids` are those that are on now, which the reading doesn't know in a pause.
+    pub fn paint(
+        &mut self,
+        reading: &Reading,
+        aids: Aids,
+        frame_time: f64,
+        frames_per_second: f64,
+        size: (u32, u32),
+    ) -> Painted {
         let Reading { previous, latest, share, phase, .. } = reading;
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
@@ -104,6 +112,7 @@ impl Painter {
             None => self.viewer.look(previous, latest, *share, camera_time, size, &self.meshes),
         };
         self.hud.set_laps(reading.laps);
+        self.hud.set_aids(aids, latest);
         Painted { picture, quads: self.hud.quads(latest, *phase, frames_per_second, size) }
     }
 }

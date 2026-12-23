@@ -2,13 +2,14 @@
 //!
 //! Everything here is plain data: a `Snapshot` goes in, and quads come out.
 //!
-//! At the bottom right is what the driver does: revs, gear, speed, brake, throttle and steering. At the bottom left is
-//! what the car does with it: load and slip of each tyre, and the acceleration. At the top left are the lap times, and at
-//! the top right a map of the track. The middle stays free but for messages.
+//! At the bottom right is what the driver does: revs, gear, speed, the aids, brake, throttle and steering. At the
+//! bottom left is what the car does with it: load and slip of each tyre, and the acceleration. At the top left are the
+//! lap times, and at the top right a map of the track. The middle stays free but for messages.
 
 mod canvas;
 mod face;
 mod gauges;
+mod lamps;
 mod laps;
 mod map;
 mod messages;
@@ -21,12 +22,13 @@ mod tests;
 mod tyre;
 
 use canvas::Canvas;
+use lamps::Lamps;
 use laps::Finished;
 use map::Map;
 use math::Vec3;
 use revs::Revs;
 use sheet::Sheet;
-use tb_types::{CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
+use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 
 /// An image with all the letters, for the caller to upload.
 pub struct Letters {
@@ -50,6 +52,7 @@ pub struct Hud {
     /// The lap before the present one, while the present one lasts.
     finished: Option<Finished>,
     map: Option<Map>,
+    lamps: Lamps,
     /// These two hold only characters that the typeface has.
     notice: Option<String>,
     title: Option<String>,
@@ -69,6 +72,7 @@ impl Hud {
             laps: None,
             finished: None,
             map: None,
+            lamps: Lamps::new(),
             notice: None,
             title: None,
         }
@@ -87,6 +91,13 @@ impl Hud {
             _ => None,
         };
         self.laps = laps;
+    }
+
+    /// What the driver has switched on, which is nothing in a new display. It isn't taken from the snapshot, since that
+    /// one stands still in a pause. Call it once a frame with the snapshot to come in `quads`: an aid's lamp stays lit
+    /// for a moment after the aid was seen at work.
+    pub fn set_aids(&mut self, aids: Aids, snapshot: &Snapshot) {
+        self.lamps.set(aids, snapshot);
     }
 
     /// Up to three lines for the driver, such as why a file can't be read, until the next call. Long ones are wrapped and

@@ -153,7 +153,7 @@ S2's tyre has 220 lines of code, with about 80 float operations and 35 clamps an
 - the right signs
 - a stated error for the curve
 
-If the rounding checker does what it does for the ray tracer, 1,000 to 2,000 lines may be enough. At the pace of this spike that is a few hours of one agent, and I would budget **one to two days** because these parts have no precedent here:
+If the rounding checker does what it does for the ray tracer, 1,000 to 2,000 lines may be enough. At the pace of this spike that is one to two hours of one agent. I would allow **a full 8-hour spike**, which is a judgement and not a measurement, because these parts have no precedent here:
 
 - **The combined force.** The friction ellipse is a claim on two forces at once, with a square root and a division by the combined slip.
 - **Division by a small slip.** `curve / slip` turns an error of 10⁻¹¹ into 10⁻² at a slip of 10⁻⁹. It needs relative errors, or a larger threshold for the straight part.

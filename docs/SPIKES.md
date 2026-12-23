@@ -2,7 +2,7 @@
 
 Measured on 2026-12-23. This sums up [S0](spikes/S0.md), [S1](spikes/S1.md), [S2](spikes/S2.md), [S3 codec](spikes/S3-codec.md) and [S3 float](spikes/S3-float.md), against the pass conditions of [the plan](PLAN.md), section 9.
 
-**Decision: open.** Recommendation: go, with the conditions below.
+**Decision: go,** made by the owner on 2026-12-23, with the conditions below.
 
 ## Results
 

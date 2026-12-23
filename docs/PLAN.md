@@ -1,6 +1,6 @@
 # Trailbrake plan
 
-Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. No game code exists yet.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 is done and accepted. M1a is under way.
 
 ## Overview
 
@@ -348,9 +348,11 @@ Audio, live HUD graphs and the cockpit camera start after the first full-car dri
 
 ## 13. Decisions
 
-None are open. The next one is the go/no-go on Rattle after the M0 spikes.
+None are open.
 
 Decided by the owner on 2026-12-23:
 
+- **Go on Rattle,** after M0. The results and the conditions are in [SPIKES.md](SPIKES.md).
+- **Accepted work is merged to `main` and pushed** to GitHub, for every feature and milestone that the owner accepts.
 - **The Vulkan and SDL3 backend is our own C library,** estimated at a few thousand lines, with Rattle calling a small validated interface. Proved Rattle code cannot soundly call pointer-heavy C interfaces, and Rattle's own compiler wraps its foreign code the same way. All the Rattle code above the backend can then be proved, and the backend keeps normal C debugging tools.
 - **Rejected: an unproved Rattle crate with raw bindings.** Everything would stay in Rattle, but the game binary would have no safety guarantee, and that code would have neither run-time checks nor line-level debugging.

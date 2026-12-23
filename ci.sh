@@ -28,8 +28,15 @@ echo "== Test"
 tools/rbuild test --test_tag_filters=-gpu //...
 
 echo "== Steering and pedals"
+mkdir -p target
 tools/rbuild build //game/input/lab
 bazel-bin/game/input/lab/lab | tail -n 1
+
+echo "== How the car drives"
+# The vehicle suite, and a second model of the car in Python that has to agree.
+bazel-bin/simlab/simlab all > target/simlab.txt || { cat target/simlab.txt; exit 1; }
+tail -n 1 target/simlab.txt
+simlab/check/handling.py bazel-bin/simlab/simlab | tail -n 1
 
 echo "== Stock Rust"
 sim/stock.sh

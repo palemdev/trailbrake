@@ -1,13 +1,36 @@
-//! A closed track: read from a file, driven on, and drawn. STUB: signatures are fixed.
+//! A closed track: read from a file, driven on, and drawn.
+//!
+//! The ground is one smooth function of the place on the map. `line` has the centreline and all that changes along it
+//! as cubic splines over even steps of 2 m, `land` has the country around as a spline over a grid, and `surface` puts
+//! the two and the kerbs together: beside the asphalt, the road's own shape goes over into the land's. Every part of
+//! that has a continuous slope, and so has the sum. `picture` draws the same function.
+//!
+//! Offsets count along the surface: 1 m to the left on a banked road is less than 1 m on the map.
 
-use math::Vec3;
+mod land;
+mod line;
+mod locate;
+mod picture;
+mod range;
+mod read;
+mod surface;
+#[cfg(test)]
+mod tests;
+mod walls;
+
+use math::{Vec3, vec3};
+use surface::Ground as Lay;
 use tb_text::TextError;
-use tb_types::{Barrier, Ground, Road, Segment, Shape, TrackInfo, TrackPoint};
+use tb_types::{Barrier, Ground, Road, Segment, Shape, SurfaceKind, TrackInfo, TrackPoint};
+use walls::Walls;
 
 /// A valid track, with what the lookups need.
 #[derive(Clone, Debug)]
 pub struct Track {
     info: TrackInfo,
+    lay: Lay,
+    walls: Walls,
+    scenery: picture::Scenery,
 }
 
 /// The centreline at one place.
@@ -36,8 +59,8 @@ pub struct Piece {
 }
 
 /// Takes any text without panicking.
-pub fn parse_track(_text: &str) -> Result<Track, TextError> {
-    Err(TextError { line: 0, message: String::from("tracks can't be read yet") })
+pub fn parse_track(text: &str) -> Result<Track, TextError> {
+    read::read_track(text)
 }
 
 impl Track {
@@ -45,29 +68,93 @@ impl Track {
         &self.info
     }
 
-    /// `distance` may be any number, since the track is closed.
-    pub fn centre(&self, _distance: f64) -> Centre {
-        let ahead = Vec3 { x: 1.0, y: 0.0, z: 0.0 };
-        let left = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
-        Centre { position: math::ZERO, forward: ahead, left, curvature: 0.0, width_left: 6.0, width_right: 6.0 }
+    /// `distance` may be any number, since the track is closed. One that isn't finite counts as 0.
+    pub fn centre(&self, distance: f64) -> Centre {
+        let at = self.lay.line.frame_at(distance);
+        let piece = &self.lay.line.pieces[at.segment];
+        let left = at.left() * at.level;
+        Centre {
+            position: vec3(at.x, at.y, at.height),
+            forward: vec3(at.ahead_x * at.pace, at.ahead_y * at.pace, at.climb).normalized_or(math::FORWARD),
+            left: vec3(left.x, left.y, at.lean),
+            curvature: at.curvature,
+            width_left: piece.width[0].value(at.past),
+            width_right: piece.width[1].value(at.past),
+        }
+    }
+
+    /// From the centreline to the wall's face in m on the left and on the right, or `None` where there is no wall.
+    pub fn walls(&self, distance: f64) -> [Option<f64>; 2] {
+        let line = &self.lay.line;
+        let (segment, past) = line.split(distance);
+        let distance = segment as f64 * line.step + past;
+        let mut offsets = [None; 2];
+        for side in 0..2 {
+            if let Some(wall) = self.walls.at(segment, distance, side, line.length) {
+                offsets[side] = Some(wall.offset_at(wall.range.past(distance, line.length)).0);
+            }
+        }
+        offsets
+    }
+
+    /// The ground at a place along the track: `offset` m to the left, along the surface. For whoever has no point in
+    /// the world. It is right as long as no other place on the centreline is nearer.
+    pub fn ground_at(&self, place: TrackPoint) -> Ground {
+        let at = self.lay.line.frame_at(place.distance);
+        let across = if place.offset.is_finite() { line::held(place.offset) * at.level } else { 0.0 };
+        let (x, y) = at.point(across);
+        self.ground_of(x, y, &at, across)
+    }
+
+    fn ground_of(&self, x: f64, y: f64, at: &line::Frame, across: f64) -> Ground {
+        let lie = self.lay.lie(at, across);
+        Ground {
+            point: vec3(x, y, lie.height),
+            normal: lie.normal(),
+            surface: surface::surface(self.lay.kind(at, across)),
+        }
     }
 
     /// Everything that stands still: asphalt with its lines, kerbs, grass, gravel, walls and what is beside the track.
     pub fn pieces(&self) -> Vec<Piece> {
-        Vec::new()
+        picture::pieces(self)
     }
 }
 
+/// No lookup panics, whatever the numbers. Beyond 1000 km from the origin, the ground is level.
 impl Road for Track {
+    /// The plane touches the ground right below or above the point. A point that isn't finite gets level grass at the
+    /// origin, so its caller has to stop by itself.
     fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
-        tb_types::Plane::FLAT.ground(point, near)
+        if !point.is_finite() {
+            *near = Segment::UNKNOWN;
+            return Ground { point: math::ZERO, normal: math::UP, surface: surface::surface(SurfaceKind::Grass) };
+        }
+        let (x, y) = (line::held(point.x), line::held(point.y));
+        let found = self.locate(x, y, near);
+        self.ground_of(point.x, point.y, &found.at, found.across)
     }
 
-    fn barrier(&self, _point: Vec3, _near: &mut Segment) -> Option<Barrier> {
-        None
+    /// Walls stand upright and have no upper end, so that nothing flies over them. They are blocks 1 m thick. The
+    /// normal is level, and towards the road unless the point is in the back half of the block or behind it. `None`
+    /// if there is no wall within 5 m, or for a point that isn't finite.
+    fn barrier(&self, point: Vec3, near: &mut Segment) -> Option<Barrier> {
+        if !point.is_finite() {
+            *near = Segment::UNKNOWN;
+            return None;
+        }
+        let touch = self.touch(line::held(point.x), line::held(point.y), near)?;
+        Some(Barrier { point: point + touch.normal * touch.depth, normal: touch.normal, depth: touch.depth })
     }
 
-    fn place(&self, _point: Vec3, _near: &mut Segment) -> Option<TrackPoint> {
-        None
+    /// `None` only for a point that isn't finite.
+    fn place(&self, point: Vec3, near: &mut Segment) -> Option<TrackPoint> {
+        if !point.is_finite() {
+            *near = Segment::UNKNOWN;
+            return None;
+        }
+        let found = self.locate(line::held(point.x), line::held(point.y), near);
+        let at = &found.at;
+        Some(TrackPoint { distance: self.lay.line.distance(at.segment, at.past), offset: found.across / at.level })
     }
 }

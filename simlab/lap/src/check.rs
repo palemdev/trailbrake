@@ -4,6 +4,7 @@ use driver::{Plan, Style};
 use math::vec3;
 use sim::Car;
 use tb_types::{Aids, DT};
+use telemetry::Channel;
 
 use crate::layout::Layout;
 use crate::practice::{is_clean, practise, Practised};
@@ -19,6 +20,14 @@ const MOST_CHANGE: f64 = 0.01;
 /// comes this near to the first.
 const MOST_LOST_TO_AIDS: f64 = 0.3;
 const MOST_LOST_TO_KEYS: f64 = 2.5;
+/// Tyres that warm and wear in normal driving change a flying lap by less than this in s, of which the driver's own
+/// scatter at the least change of grip is 0.1 s.
+const MOST_CHANGED_BY_TYRES: f64 = 0.2;
+/// Where all four treads stay in the flying laps in degrees Celsius, and what one lap wears off of the fastest.
+const TREADS: (f64, f64) = (35.0, 70.0);
+const WEAR: (f64, f64) = (0.003, 0.007);
+/// What a start on tyres as cold as the air costs in the first lap, in s.
+const COLD_START: (f64, f64) = (0.3, 1.2);
 /// Every trouble costs less than this in s.
 const MOST_DELAY: f64 = 30.0;
 
@@ -111,6 +120,51 @@ pub fn aids<L: Layout>(report: &mut Report, car: &Car, layout: &L, practised: &P
     let keys = Pedals { aids: Aids::ALL, are_keys: true };
     let with_keys = practise(car, layout, &Style::FAST, keys, true);
     lap("with both aids and keys for pedals", &with_keys, keys, MOST_LOST_TO_KEYS);
+}
+
+/// Driven as planned for tyres that never change, the car laps as fast on live ones, and a cold start costs a little.
+/// `driven` is on held tyres.
+pub fn tyres<L: Layout>(report: &mut Report, car: &Car, layout: &L, practised: &Practised, driven: &Drive) {
+    let plan = &practised.plan;
+    let (Some(live), Some(cold)) = (garage::fitted(car, "live"), garage::fitted(car, "cold-start")) else {
+        return report.holds("live tyres", false, "no such tyres");
+    };
+    let time = |driven: &Drive, lap: usize| driven.laps.get(lap).map_or(f64::NAN, |lap| lap.ticks as f64 * DT);
+    let clean = |driven: &Drive| driven.laps.iter().filter(|lap| is_clean(lap)).count();
+    let warm = drive(&live, layout, &practised.limits, plan, &Orders::plain(4, plan));
+    let mut most: f64 = 0.0;
+    for lap in 1..4 {
+        let change = time(&warm, lap) - time(driven, 1);
+        most = if change.is_nan() { f64::INFINITY } else { most.max(change.abs()) };
+    }
+    let is_met = warm.fault.is_none() && clean(&warm) == 4 && most < MOST_CHANGED_BY_TYRES;
+    let text = format!("{} of 4 laps clean, and up to {most:.3} s from held ones, at most {MOST_CHANGED_BY_TYRES} s", clean(&warm));
+    report.holds("on live tyres", is_met, &text);
+
+    // Laps count from 1 here, and the first one began near rest.
+    let flying: Vec<_> = (2..=4).flat_map(|lap| warm.recorder.lap(lap)).collect();
+    let (mut least, mut most) = (f64::INFINITY, f64::NEG_INFINITY);
+    for channel in [Channel::Tread0, Channel::Tread1, Channel::Tread2, Channel::Tread3] {
+        for sample in &flying {
+            (least, most) = (least.min(sample.get(channel)), most.max(sample.get(channel)));
+        }
+    }
+    let text = format!("{least:.1} to {most:.1} C, between {} and {}", TREADS.0, TREADS.1);
+    report.holds("treads in the flying laps", least >= TREADS.0 && most <= TREADS.1, &text);
+    let mut worn = 0.0;
+    if let (Some(first), Some(last)) = (flying.first(), flying.last()) {
+        for channel in [Channel::Wear0, Channel::Wear1, Channel::Wear2, Channel::Wear3] {
+            worn = f64::max(worn, (last.get(channel) - first.get(channel)) / 3.0);
+        }
+    }
+    let text = format!("{:.2}% a lap, between {:.1}% and {:.1}%", worn * 100.0, WEAR.0 * 100.0, WEAR.1 * 100.0);
+    report.holds("wear of the most worn tyre", (WEAR.0..=WEAR.1).contains(&worn), &text);
+
+    let cooler = drive(&cold, layout, &practised.limits, plan, &Orders::plain(2, plan));
+    let lost = time(&cooler, 0) - time(&warm, 0);
+    let is_met = cooler.fault.is_none() && clean(&cooler) == 2 && (COLD_START.0..=COLD_START.1).contains(&lost);
+    let text = format!("{} of 2 laps clean, and the first {lost:+.3} s, between {} and {} s", clean(&cooler), COLD_START.0, COLD_START.1);
+    report.holds("from cold tyres", is_met, &text);
 }
 
 /// Pushes the car off its line, turns it round and throws it off the track, and wants it to go on by itself.

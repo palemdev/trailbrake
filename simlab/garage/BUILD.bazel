@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "garage",
+    deps = [
+        "//sim/car_file",
+        "//sim/sim",
+        "//sim/tyre",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":garage",
+    proved = False,
+)

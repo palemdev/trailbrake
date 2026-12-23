@@ -5,11 +5,11 @@ rattle_binary(
     o3 = True,
     deps = [
         "//game/input",
-        "//sim/car_file",
-        "//sim/chassis",
+            "//sim/chassis",
         "//sim/math",
         "//sim/powertrain",
         "//sim/sim",
+        "//simlab/garage",
         "//types:tb_types",
         "@rattle//library/std",
     ],

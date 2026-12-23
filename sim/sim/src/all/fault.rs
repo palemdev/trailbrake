@@ -5,6 +5,7 @@ use chassis::ChassisState;
 use math::Vec3;
 use powertrain::PowertrainState;
 use tb_types::Fault;
+use tyre::Tread;
 
 use super::State;
 
@@ -20,7 +21,9 @@ const MOST_ENGINE_SPEED: f64 = 5000.0;
 pub(super) fn fault_in(state: &State) -> Option<Fault> {
     if !is_finite(state) {
         Some(Fault::NotFinite)
-    } else if !is_chassis_in_range(&state.chassis) || !is_powertrain_in_range(&state.powertrain) {
+    } else if !is_chassis_in_range(&state.chassis) || !is_powertrain_in_range(&state.powertrain)
+        || !are_treads_in_range(&state.treads)
+    {
         Some(Fault::OutOfRange)
     } else {
         None
@@ -43,9 +46,19 @@ fn is_finite(state: &State) -> bool {
             && chassis.travel_speed[wheel].is_finite()
             && state.powertrain.wheel_spin[wheel].is_finite()
             && state.tyres[wheel].slip_ratio.is_finite()
-            && state.tyres[wheel].slip_tangent.is_finite();
+            && state.tyres[wheel].slip_tangent.is_finite()
+            && are_finite(&state.treads[wheel]);
     }
     is_finite
+}
+
+fn are_finite(tread: &Tread) -> bool {
+    tread.surface.is_finite() && tread.core.is_finite() && tread.wear.is_finite()
+}
+
+/// Any temperature and wear beyond what a tyre can have.
+fn are_treads_in_range(treads: &[Tread; 4]) -> bool {
+    treads[0].is_valid() && treads[1].is_valid() && treads[2].is_valid() && treads[3].is_valid()
 }
 
 fn is_aiding_finite(aids: &AidsState) -> bool {

@@ -2,7 +2,7 @@
 //! a row of the plan's vehicle test suite come again in a table at the end.
 
 /// The tests of the vehicle test suite in section 7 of `docs/PLAN.md`, in its order.
-const SUITE: [&str; 17] = [
+const SUITE: [&str; 18] = [
     "Static",
     "Standstill",
     "Symmetry",
@@ -17,6 +17,7 @@ const SUITE: [&str; 17] = [
     "Steering torque",
     "Bump and landing",
     "Reverse",
+    "Tyre heat",
     "Timestep",
     "Determinism",
     "Speed",
@@ -83,6 +84,11 @@ impl Report {
         let off = if expected == 0.0 { 0.0 } else { (measured / expected - 1.0) * 100.0 };
         let seen = format!("{} ({off:+.2}%)", with_unit(measured, unit));
         self.holds(name, is_met, &seen, &format!("{} +- {percent}%", with_unit(expected, unit)));
+    }
+
+    pub fn within(&mut self, name: &str, measured: f64, low: f64, high: f64, unit: &str) {
+        let is_met = measured >= low && measured <= high;
+        self.holds(name, is_met, &with_unit(measured, unit), &format!("{} to {}", shown(low), with_unit(high, unit)));
     }
 
     pub fn count(&mut self, name: &str, measured: u64, expected: u64) {

@@ -1,11 +1,14 @@
 //! Laps a track with the car at its limit, headless: it plans a line and its speeds, practises, and then drives.
 //!
-//!     lap TRACK [laps N] [car FILE] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys]
+//!     lap TRACK [laps N] [car CAR] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys]
 //!
 //! `TRACK` is a track file, or `oval` or `harbour`, which are built in. It prints the laps and the corners. `out` writes
 //! plots and tables, and `check` fails unless all goes as it should. `grip 1.2` drives without practice as if the tyres
 //! had 20% more grip than they have, to see what happens beside the track. `survey` looks for steps in the ground. `aids`
 //! drives with ABS and traction control, and `keys` with pedals that are all or nothing.
+//!
+//! `CAR` is `FILE@TYRES`, as `garage` says: `@live` is the game's car on tyres that warm and wear. The practice is always
+//! on held ones.
 //!
 //! It exits with 1 if a check fails or a file can't be written, and with 2 if it can't start.
 
@@ -19,6 +22,7 @@ mod survey;
 #[cfg(test)]
 mod tests;
 
+use garage::CAR_FILE;
 use driver::Style;
 use layout::{Circuit, Layout};
 use run::Pedals;
@@ -26,10 +30,8 @@ use sim::Car;
 use std::process::ExitCode;
 use tb_types::Aids;
 
-const USAGE: &str = "usage: lap TRACK [laps N] [car FILE] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys]
+const USAGE: &str = "usage: lap TRACK [laps N] [car CAR] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys]
 TRACK is a track file, or one of the built-in oval and harbour";
-
-const CAR_FILE: &str = "content/cars/roadster.car";
 
 struct Wishes {
     track: String,
@@ -104,7 +106,7 @@ fn read(path: &str) -> Result<String, String> {
 }
 
 fn start(wishes: &Wishes) -> Result<bool, String> {
-    let car = car_file::parse_car(&read(&wishes.car)?).map_err(|error| format!("{}: {error}", wishes.car))?;
+    let car = garage::load(&wishes.car, &read(garage::file_of(&wishes.car))?)?;
     match wishes.track.as_str() {
         "oval" => Ok(go(wishes, &car, &Circuit::oval())),
         "harbour" => Ok(go(wishes, &car, &Circuit::harbour())),
@@ -144,6 +146,7 @@ fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L) -> bool {
         check::determinism(&mut report, car, layout, &practised);
         check::timestep(&mut report, car, layout, &practised);
         check::aids(&mut report, car, layout, &practised, &driven);
+        check::tyres(&mut report, car, layout, &practised, &driven);
         check::troubles(&mut report, car, layout, &practised);
         is_well &= report.finish();
     }

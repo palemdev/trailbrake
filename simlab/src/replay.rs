@@ -11,6 +11,7 @@ use std::io::{self, BufWriter, Write};
 use std::thread;
 use std::time::Instant;
 use tb_types::{ControlInput, Plane, Surface};
+use tyre::Tread;
 
 /// Who drives: what to do in this state, after these seconds.
 type Hands = fn(&mut Driver, &State, f64) -> ControlInput;
@@ -113,7 +114,7 @@ fn replayed(car: &Car, report: &mut Report, hands: Hands) {
     report.holds("replay with one input changed", differs != wanted, &format!("{differs:016x}"), "another hash");
 }
 
-/// Prints a hash of all the states so far for each second of three drives. `ci.sh` compares what two compilers' programs
+/// Prints a hash of all the states so far for each second of four drives. `ci.sh` compares what two compilers' programs
 /// print, so nothing here may depend on the time or the machine.
 pub fn hashes(car: &Car, report: &mut Report) {
     drive_hashes(car, report, "240 s on the flat", Plane::FLAT, sim::initial(car), 240, varied);
@@ -121,6 +122,11 @@ pub fn hashes(car: &Car, report: &mut Report) {
     let slope = Plane { normal, surface: Surface { grip: 0.7, ..Surface::ASPHALT } };
     drive_hashes(car, report, "120 s on a slope with less grip", slope, standing_on(car, normal), 120, varied);
     drive_hashes(car, report, "120 s on that slope with both aids at work", slope, standing_on(car, normal), 120, rough);
+    // Hot enough at the start that every part of the tyres' model has something to do.
+    let Some(live) = garage::fitted(car, "live") else { return report.holds("live tyres", false, "none", "a set") };
+    let hot = Tread { surface: 120.0, core: 85.0, wear: 0.4 };
+    let start = State { treads: [hot; 4], ..sim::initial(&live) };
+    drive_hashes(&live, report, "120 s on tyres that cool and wear", Plane::FLAT, start, 120, rough);
 }
 
 fn drive_hashes(car: &Car, report: &mut Report, name: &str, road: Plane, start: State, seconds: u32, hands: Hands) {
@@ -225,6 +231,10 @@ pub fn bench(car: &Car, report: &mut Report) {
     for (name, hands) in [("varied driving", varied as Hands), ("driving with both aids at work", rough as Hands)] {
         report.title(&format!("bench: 60 s of {name}"));
         time(car, report, hands);
+    }
+    if let Some(live) = garage::fitted(car, "live") {
+        report.title("bench: the same with both aids, on tyres that warm and wear");
+        time(&live, report, rough);
     }
 }
 

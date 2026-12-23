@@ -128,6 +128,8 @@ impl<'a, R: Road> Trip<'a, R> {
         let input = ControlInput { aids: self.aids, ..input };
         let Ok(feedback) = sim::step_by(self.car, self.road, &mut self.state, &input, self.tick) else {
             self.has_fault = true;
+            // A row that fails says only by how much, and tools/check_setups lets some of them pass.
+            println!("  a fault {:.3} s into the next row's drive", self.seconds);
             return false;
         };
         self.feedback = feedback;

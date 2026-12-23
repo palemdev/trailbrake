@@ -1,6 +1,6 @@
 # M2: car setup
 
-Status: reviewed, approved by the owner on 2026-12-23, and built. They left the values and all testing to the checks, so no step waited for a drive of theirs. The limits are drawn on the car with live tyres and have to be drawn anew when the kerbs come.
+Status: reviewed, approved by the owner on 2026-12-23, and built. They left the values and all testing to the checks, so no step waited for a drive of theirs. The limits are drawn on the car with live tyres and ribbed kerbs.
 
 ## Overview
 
@@ -190,6 +190,7 @@ It opens from the start screen and the pause.
 | Speed from which a car spins, braking into a bend | The table in section 1 |
 | Laps without aids, with both, with keys for pedals | Valid, all wheels on the road |
 | ABS and TC | As for Standard, but for `MISSES` |
+| Kerbs, in all rows of `simlab/kerbs` | No fault, and no longer in the air than Standard may be. The nose of a softly sprung car may strike the highest kerb while it brakes. |
 | Just outside the limits | A quarter of them spins too early, or the limits are too tight |
 | Each sentence of the page | One step from Standard moves the number named beside it the right way |
 | The rear with 1.3% less grip | Standard and Steady stay below 20° |
@@ -221,7 +222,7 @@ It opens from the start screen and the pause.
 |---|---|
 | The limits rest on one manoeuvre, braking into a bend | It was always the first to go. `lab trail` drives it in eight ways, and laps, flick, swerve and TC are in the check. |
 | Hot rear tyres make a car spin after a drift | Standard too. If Lively is no fun then, it gets tamer. |
-| Kerbs may throw a car that is near a limit | The check runs again once they are in `main`, and the limits are drawn anew if need be. |
+| Kerbs may throw a car that is near a limit | All setups of the whole check have driven over them. |
 | The test driver isn't a person | It tells what spins, not what is fun. The owner accepts that, and the numbers stay easy to change in the car's file. |
 
 ## 8. Decisions

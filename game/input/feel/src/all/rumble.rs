@@ -1,9 +1,9 @@
 //! From the tyres to the two motors of a gamepad.
 
 use play::Snapshot;
-use s2_math::clamp;
+use math::clamp;
 
-/// The slips at which the tyres of `spikes/s2/data/roadster.car` push hardest: the slip ratio, and the tangent of
+/// The slips at which the tyres of `content/cars/roadster.car` push hardest: the slip ratio, and the tangent of
 /// the slip angle.
 const PEAK_RATIO: f64 = 0.12;
 const PEAK_TANGENT: f64 = 0.16;

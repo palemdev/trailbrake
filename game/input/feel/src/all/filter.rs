@@ -4,10 +4,10 @@
 //! ends at one angle of the road wheels. `game/input/lab` shows what the constants do to the car.
 
 use play::{RawInput, Source};
-use s2_math::clamp;
-use s2_sim::ControlInput;
+use math::clamp;
+use sim::ControlInput;
 
-/// What the filter knows of the car, from `spikes/s2/data/roadster.car`. Angles are of the road wheels, in rad.
+/// What the filter knows of the car, from `content/cars/roadster.car`. Angles are of the road wheels, in rad.
 /// Another car steers by the wrong limits until these come from its data.
 const LOCK: f64 = 0.5585;
 const WHEELBASE: f64 = 2.35;

@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Prints the functions' results, for `accuracy.py`.
+rattle_binary(
+    name = "probe",
+    o3 = True,
+    deps = [
+        "//sim/elementary",
+        "@rattle//library/std",
+    ],
+)

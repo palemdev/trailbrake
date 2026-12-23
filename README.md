@@ -9,7 +9,7 @@ A sim racing game with its own engine and physics, written in [Rattle](https://g
 Rattle targets x86-64 Linux only and has to be built from source, which takes four to six hours. On this machine it is already built in `~/Projects/rattle-toolchain`. Builds go through a queue that sets everything up:
 
 ```sh
-tools/rbuild quick //spikes/s2/s2_simlab   # compile and run the headless simulator, without proofs
+tools/rbuild quick //simlab   # compile and run the headless simulator, without proofs
 ./ci.sh                                    # prove, build and test everything
 ```
 

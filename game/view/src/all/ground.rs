@@ -1,6 +1,6 @@
 //! The ground: a plain disc that goes with the camera, and lines that stand still on it.
 
-use s2_math::{vec3, Vec3};
+use math::{vec3, Vec3};
 use tb_backend::LineVertex;
 
 use super::camera::Eye;

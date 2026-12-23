@@ -3,7 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "play",
     deps = [
-        "//spikes/s2/s2_sim",
+        "//sim/sim",
         "@rattle//library/std",
     ],
 )

@@ -20,9 +20,9 @@ use follow::Follow;
 use landmarks::Landmark;
 use play::Snapshot;
 use pose::Pose;
-use s2_chassis::ChassisParams;
-use s2_math::{clamp, divide_or, vec3, Vec3, IDENTITY};
-use s2_sim::Car;
+use chassis::ChassisParams;
+use math::{clamp, divide_or, vec3, Vec3, IDENTITY};
+use sim::Car;
 use tb_backend::{Camera, Draw, LineVertex, Mesh, Vertex};
 
 /// Towards the sun: (-4, 8, 19) / 21, whose length is 1. It stands high, so that shadows stay small.

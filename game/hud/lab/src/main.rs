@@ -1,7 +1,7 @@
 //! Draws the display in some situations, without a window, and writes an image of each for a person to look at.
 //!
 //!   tools/rbuild build //game/hud/lab //backend:shaders
-//!   tools/offscreen bazel-bin/game/hud/lab/lab bazel-bin/backend/shaders spikes/s2/data/roadster.car FOLDER
+//!   tools/offscreen bazel-bin/game/hud/lab/lab bazel-bin/backend/shaders content/cars/roadster.car FOLDER
 //!
 //! FOLDER has to exist. The images are PPM files, which `magick a.ppm a.png` converts.
 
@@ -35,7 +35,7 @@ fn main() -> ExitCode {
 
 fn run(shaders: &str, car: &str, folder: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(car).map_err(|error| format!("{car}: {error}"))?;
-    let car = s2_data::parse_car(&text).map_err(|error| format!("line {}: {}", error.line, error.message))?;
+    let car = car_file::parse_car(&text).map_err(|error| format!("line {}: {}", error.line, error.message))?;
 
     let letters = timed_letters();
     let config =

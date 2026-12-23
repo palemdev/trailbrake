@@ -1,6 +1,6 @@
 //! Puts shapes together from flat and round pieces.
 
-use s2_math::{vec3, Quat, Vec3, IDENTITY, ZERO};
+use math::{vec3, Quat, Vec3, IDENTITY, ZERO};
 use tb_backend::Vertex;
 
 use super::Shape;

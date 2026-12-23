@@ -1,11 +1,11 @@
 //! The pictures as numbers. The car is a round one, so that distances can be worked out by hand.
 
 use play::Snapshot;
-use s2_chassis::{AxleParams, ChassisParams, Ground};
-use s2_math::{vec3, Lut, Quat, Vec3, ZERO};
-use s2_powertrain::PowertrainParams;
-use s2_sim::{Car, ControlInput, Feedback};
-use s2_tyre::MagicFormula;
+use chassis::{AxleParams, ChassisParams, Ground};
+use math::{vec3, Lut, Quat, Vec3, ZERO};
+use powertrain::PowertrainParams;
+use sim::{Car, ControlInput, Feedback};
+use tyre::MagicFormula;
 
 use super::pose::{blend, blend_angle};
 use super::*;
@@ -103,7 +103,7 @@ fn car() -> Car {
 
 fn at_rest() -> Snapshot {
     Snapshot {
-        state: s2_sim::initial(&car()),
+        state: sim::initial(&car()),
         epoch: 3,
         wheel_angle: [0.0; 4],
         control: ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 },
@@ -290,7 +290,7 @@ fn wheels_point_as_in_the_simulation() {
         snapshot.control.steering = steering;
         let pose = blend(&car.chassis, &snapshot, &snapshot, 1.0);
         let flat = Ground { point: ZERO, normal: UP, grip: 1.0 };
-        let contacts = s2_chassis::contacts(&car.chassis, &snapshot.state.chassis, steering, &[flat; 4]);
+        let contacts = chassis::contacts(&car.chassis, &snapshot.state.chassis, steering, &[flat; 4]);
         for i in 0..4 {
             let axis = pose.wheels[i].orientation.rotate(vec3(0.0, 1.0, 0.0));
             assert!(are_near(axis.cross(UP).normalized_or(ZERO), contacts[i].forward, 1e-12));

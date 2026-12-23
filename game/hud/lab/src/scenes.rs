@@ -1,8 +1,8 @@
 //! The situations. Most come from driving the simulated car, so that loads and slips are what the game will show.
 
 use play::{Phase, Snapshot};
-use s2_math::vec3;
-use s2_sim::{Car, ControlInput, Fault, Feedback, Plane, State, DT};
+use math::vec3;
+use sim::{Car, ControlInput, Fault, Feedback, Plane, State, DT};
 
 pub struct Scene {
     pub name: &'static str,
@@ -20,7 +20,7 @@ fn input(steering: f64, throttle: f64, brake: f64) -> ControlInput {
 
 /// The car on its way at `speed` m/s in `gear`.
 fn rolling(car: &Car, speed: f64, gear: i32) -> State {
-    let mut state = s2_sim::initial(car);
+    let mut state = sim::initial(car);
     let spin = speed / 0.302;
     state.chassis.velocity = vec3(speed, 0.0, 0.0);
     state.powertrain.wheel_spin = [spin; 4];
@@ -37,7 +37,7 @@ fn drive(car: &Car, mut state: State, control: ControlInput, seconds: f64) -> Sn
     let plane = Plane { normal: vec3(0.0, 0.0, 1.0), grip: 1.0 };
     let mut feedback = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: vec3(0.0, 0.0, 0.0) };
     for _ in 0..(seconds / DT) as u32 {
-        if let Ok(felt) = s2_sim::step(car, &plane, &mut state, &control) {
+        if let Ok(felt) = sim::step(car, &plane, &mut state, &control) {
             feedback = felt;
         }
     }
@@ -59,7 +59,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
     let mut add = |name: &'static str, snapshot: Snapshot, phase: Phase, is_bright: bool| {
         scenes.push(Scene { name, snapshot, phase, frames_per_second: 143.7, is_bright });
     };
-    let standing = drive(car, s2_sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
+    let standing = drive(car, sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
     add("standstill", standing, Phase::Running, false);
 
     // The task's numbers, which no gear of this car has together, on loads and slips of a real corner.

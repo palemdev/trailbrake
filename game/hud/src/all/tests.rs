@@ -6,11 +6,11 @@ use super::sheet::{Cell, Sheet, Size, WIDTH};
 use super::tyre::{grip, Grip, Limits};
 use super::{letters, Hud};
 use play::{Phase, Snapshot};
-use s2_chassis::{AxleParams, ChassisParams};
-use s2_math::{vec3, Lut};
-use s2_powertrain::PowertrainParams;
-use s2_sim::{Car, ControlInput, Feedback};
-use s2_tyre::MagicFormula;
+use chassis::{AxleParams, ChassisParams};
+use math::{vec3, Lut};
+use powertrain::PowertrainParams;
+use sim::{Car, ControlInput, Feedback};
+use tyre::MagicFormula;
 use tb_backend::{Quad, WHITE};
 
 const FULL_HD: (u32, u32) = (1920, 1080);
@@ -66,7 +66,7 @@ fn front_tyre() -> MagicFormula {
     }
 }
 
-/// The numbers of spikes/s2/data/roadster.car that the display uses, but with the same torque at every speed.
+/// The numbers of content/cars/roadster.car that the display uses, but with the same torque at every speed.
 fn car() -> Car {
     Car {
         chassis: ChassisParams {
@@ -108,7 +108,7 @@ fn car() -> Car {
 
 fn standing() -> Snapshot {
     Snapshot {
-        state: s2_sim::initial(&car()),
+        state: sim::initial(&car()),
         epoch: 0,
         wheel_angle: [0.0; 4],
         control: ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 },
@@ -390,7 +390,7 @@ fn slip_is_measured_against_the_peak() {
 #[test]
 fn tyres_are_told_apart() {
     let mut state = driving().state;
-    let seen = |state: &s2_sim::State, used: f64, load: f64| grip(state, 0, used, load, 0.306);
+    let seen = |state: &sim::State, used: f64, load: f64| grip(state, 0, used, load, 0.306);
     assert!(seen(&state, 0.5, 2000.0) == Grip::Calm);
     assert!(seen(&state, 1.0, 2000.0) == Grip::Near);
     assert!(seen(&state, 2.0, 2000.0) == Grip::Sliding);

@@ -10,7 +10,7 @@ mod script;
 mod statistics;
 
 use options::{Options, Parsed};
-use s2_sim::Car;
+use sim::Car;
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -42,7 +42,7 @@ fn load(path: &str) -> Result<Car, String> {
         Ok(text) => text,
         Err(error) => return Err(format!("can't read the car file {path}: {error}")),
     };
-    match s2_data::parse_car(&text) {
+    match car_file::parse_car(&text) {
         Ok(car) => Ok(car),
         Err(error) if error.line > 0 => Err(format!("{path}, line {}: {}", error.line, error.message)),
         Err(error) => Err(format!("{path}: {}", error.message)),

@@ -6,12 +6,12 @@ rattle_binary(
     deps = [
         "//game/input/feel",
         "//game/play",
-        "//spikes/s2/s2_chassis",
-        "//spikes/s2/s2_data",
-        "//spikes/s2/s2_math",
-        "//spikes/s2/s2_powertrain",
-        "//spikes/s2/s2_sim",
-        "//spikes/s2/s2_tyre",
+        "//sim/car_file",
+        "//sim/chassis",
+        "//sim/math",
+        "//sim/powertrain",
+        "//sim/sim",
+        "//sim/tyre",
         "@rattle//library/std",
     ],
 )

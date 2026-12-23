@@ -1,6 +1,6 @@
 //! A wheel whose turning can be seen: it has five spokes, one of them bright, and marks on its tread.
 
-use s2_math::{vec3, Quat};
+use math::{vec3, Quat};
 
 use super::mesh::{angles_of, slice, Builder, Colour};
 use super::Shape;

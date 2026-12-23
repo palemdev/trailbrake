@@ -1,7 +1,7 @@
 //! Where the camera is, and its matrix.
 
-use s2_chassis::{ChassisParams, ChassisState};
-use s2_math::{clamp, vec3, Vec3};
+use chassis::{ChassisParams, ChassisState};
+use math::{clamp, vec3, Vec3};
 use tb_backend::Camera;
 
 use super::body::HEAD;

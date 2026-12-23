@@ -3,8 +3,8 @@
 //! Lengths are in m. x is from the body's centre of mass, as the axles' positions are, and z is from the ground when
 //! the car is at rest. The parts are placed by the axles, so that they fit another car too.
 
-use s2_chassis::ChassisParams;
-use s2_math::{vec3, Vec3};
+use chassis::ChassisParams;
+use math::{vec3, Vec3};
 
 use super::mesh::{slice, tapered, Builder, Colour};
 use super::Shape;

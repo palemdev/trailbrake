@@ -81,7 +81,7 @@ impl Statistics {
         let now = shown(&reading.previous, &reading.latest, reading.share);
         if let Some(before) = &self.before {
             if before.epoch == now.epoch {
-                self.unevenness.add((((now.tick - before.tick) * s2_sim::DT - frame_time) * 1e6).abs());
+                self.unevenness.add((((now.tick - before.tick) * sim::DT - frame_time) * 1e6).abs());
             }
         }
         // A new run's picture waits at its first tick for a moment, since it is one tick late.

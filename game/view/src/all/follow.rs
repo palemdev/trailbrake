@@ -2,8 +2,8 @@
 //!
 //! The camera's distance from the car isn't damped, so the car never runs away from it.
 
-use s2_chassis::ChassisState;
-use s2_math::{clamp, vec3, Vec3};
+use chassis::ChassisState;
+use math::{clamp, vec3, Vec3};
 
 use super::pose::wrapped;
 

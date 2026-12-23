@@ -7,7 +7,7 @@ use super::sheet::DIAL_INNER;
 use super::tyre::{self, Grip};
 use super::Hud;
 use play::Snapshot;
-use s2_math::clamp;
+use math::clamp;
 
 /// Linear colours. White carries the values, and only what needs attention has a colour: amber, then red.
 pub(super) const INK: Colour = [0.88, 0.90, 0.92, 1.0];

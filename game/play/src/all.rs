@@ -3,7 +3,7 @@
 //! `input` makes a `RawInput` on the main thread, `session` steps the car with it on its own thread and publishes
 //! `Snapshot`s, and `view` and `hud` turn those into something to draw.
 
-use s2_sim::{ControlInput, Feedback, State};
+use sim::{ControlInput, Feedback, State};
 
 /// What the driver does with the devices, before the steering filter. All values are finite.
 #[derive(Clone, Copy, Debug, PartialEq)]

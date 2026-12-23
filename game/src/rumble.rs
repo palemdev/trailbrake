@@ -36,5 +36,5 @@ impl Rumble {
 }
 
 fn narrowed(strength: f64) -> f32 {
-    s2_math::clamp(strength, 0.0, 1.0) as f32
+    math::clamp(strength, 0.0, 1.0) as f32
 }

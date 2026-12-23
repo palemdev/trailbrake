@@ -5,14 +5,14 @@ rattle_library(
     name = "feel",
     deps = [
         "//game/play",
-        "//spikes/s2/s2_math",
-        "//spikes/s2/s2_sim",
+        "//sim/math",
+        "//sim/sim",
         "@rattle//library/std",
     ],
     test_deps = [
-        "//spikes/s2/s2_chassis",
-        "//spikes/s2/s2_powertrain",
-        "//spikes/s2/s2_tyre",
+        "//sim/chassis",
+        "//sim/powertrain",
+        "//sim/tyre",
     ],
 )
 

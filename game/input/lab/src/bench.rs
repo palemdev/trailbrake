@@ -2,8 +2,8 @@
 
 use feel::Filter;
 use play::{RawInput, Snapshot, Source};
-use s2_math::{Vec3, vec3};
-use s2_sim::{Car, ControlInput, DT, Feedback, Plane, State};
+use math::{Vec3, vec3};
+use sim::{Car, ControlInput, DT, Feedback, Plane, State};
 
 pub const KMH: f64 = 1.0 / 3.6;
 const FLAT: Plane = Plane { normal: Vec3 { x: 0.0, y: 0.0, z: 1.0 }, grip: 1.0 };
@@ -60,7 +60,7 @@ impl<'a> Bench<'a> {
     /// `gear` is a forward one that the car has.
     pub fn in_gear(car: &'a Car, source: Source, speed: f64, gear: usize) -> Bench<'a> {
         let spin = speed / RADIUS;
-        let mut state = s2_sim::initial(car);
+        let mut state = sim::initial(car);
         state.chassis.velocity = vec3(speed, 0.0, 0.0);
         state.powertrain.wheel_spin = [spin; 4];
         state.powertrain.engine_speed = engine_speed(car, spin, gear).max(car.powertrain.idle_speed);
@@ -90,7 +90,7 @@ impl<'a> Bench<'a> {
 
     /// One tick with `control` as it is, past the filter.
     pub fn advance(&mut self) {
-        match s2_sim::step(self.car, &FLAT, &mut self.state, &self.control) {
+        match sim::step(self.car, &FLAT, &mut self.state, &self.control) {
             Ok(feedback) => self.feedback = feedback,
             Err(_) => self.has_fault = true,
         }
@@ -137,7 +137,7 @@ impl<'a> Bench<'a> {
 
     /// The throttle that about holds a speed.
     pub fn holding(&self, speed: f64) -> f64 {
-        s2_math::clamp(0.1 + 0.5 * (speed - self.look().speed), 0.0, 1.0)
+        math::clamp(0.1 + 0.5 * (speed - self.look().speed), 0.0, 1.0)
     }
 }
 

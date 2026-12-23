@@ -40,7 +40,7 @@ M0 ends with `./ci.sh --cold`, which rebuilt and proved everything with no cache
 
 ## Conditions for a go
 
-1. **The simulation gets its own `sin`, `cos`, `atan` and `atan2` early in M1,** before any replay or lap time is stored. In the test, sharing them made all 60,000 states identical between Rattle and stock Rust. `ci.sh` then compares the two exactly, which also guards against miscompilation. **Met on 2026-12-23** by `elementary/`.
+1. **The simulation gets its own `sin`, `cos`, `atan` and `atan2` early in M1,** before any replay or lap time is stored. In the test, sharing them made all 60,000 states identical between Rattle and stock Rust. `ci.sh` then compares the two exactly, which also guards against miscompilation. **Met on 2026-12-23** by `sim/elementary`.
 2. **The simulation stays in `.rs` files.** Proving a part correct moves it to plain Rattle, which stock Rust can't compile, so each such part is a decision of its own. The tyre model in M2 is the next one, at an estimated 2,500 to 4,000 lines of proof.
 3. **`ci.sh` checks the verdict itself** and refuses unproved modules and axioms in simulation crates. Done.
 

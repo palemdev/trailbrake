@@ -3,7 +3,7 @@
 
 use super::mesh::{Builder, Colour};
 use super::Shape;
-use s2_math::vec3;
+use math::vec3;
 
 const LIGHT: Colour = [1.0, 1.0, 1.0];
 const BAND: Colour = [0.30, 0.30, 0.30];

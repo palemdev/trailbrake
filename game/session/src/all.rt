@@ -15,7 +15,7 @@ mod tests;
 
 use play::{Phase, RawInput, Snapshot};
 use runner::{News, Orders, Runner};
-use s2_sim::{Car, Plane};
+use sim::{Car, Plane};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};

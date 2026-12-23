@@ -3,8 +3,8 @@
 use crate::bench::{Bench, Look};
 use feel::Filter;
 use play::{RawInput, Source};
-use s2_math::clamp;
-use s2_sim::DT;
+use math::clamp;
+use sim::DT;
 
 /// A thumb takes 80 ms from the centre to the edge.
 const THUMB_STEP: f64 = DT / 0.08;

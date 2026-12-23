@@ -1,6 +1,6 @@
 //! Transforms from a mesh to the world relative to the camera.
 
-use s2_math::{vec3, Quat, Vec3};
+use math::{vec3, Quat, Vec3};
 
 use super::SUN;
 

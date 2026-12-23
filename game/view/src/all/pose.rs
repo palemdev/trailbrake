@@ -1,8 +1,8 @@
 //! Where the car's parts are between two snapshots.
 
 use play::Snapshot;
-use s2_chassis::{AxleParams, ChassisParams, ChassisState};
-use s2_math::{clamp, vec3, Quat, Vec3};
+use chassis::{AxleParams, ChassisParams, ChassisState};
+use math::{clamp, vec3, Quat, Vec3};
 
 const TURN: f64 = 2.0 * std::f64::consts::PI;
 
@@ -23,7 +23,7 @@ pub(super) struct Pose {
 pub(super) fn blend(params: &ChassisParams, previous: &Snapshot, latest: &Snapshot, share: f64) -> Pose {
     let chassis = blend_chassis(&previous.state.chassis, &latest.state.chassis, share);
     let steering = mix(held(previous.control.steering), held(latest.control.steering), share);
-    let centres = s2_chassis::wheel_centres(params, &chassis);
+    let centres = chassis::wheel_centres(params, &chassis);
     let wheel = |i: usize| WheelPose {
         position: centres[i],
         orientation: chassis
@@ -87,7 +87,7 @@ pub(super) fn blend_angle(a: f64, b: f64, share: f64) -> f64 {
     a + wrapped(b - a) * share
 }
 
-/// Where a wheel's axle and front point, in the body's axes. `s2_chassis::contacts` works this out in a private
+/// Where a wheel's axle and front point, in the body's axes. `chassis::contacts` works this out in a private
 /// function, `wheel_pose`. This is the same calculation, and a test compares the two.
 fn wheel_direction(params: &ChassisParams, travel: f64, steering: f64, wheel: usize) -> Quat {
     let is_front = wheel < 2;

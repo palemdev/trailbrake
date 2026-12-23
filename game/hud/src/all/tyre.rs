@@ -1,8 +1,8 @@
 //! How near each tyre is to the end of its grip.
 
-use s2_math::{clamp, divide_or};
-use s2_sim::{Car, State};
-use s2_tyre::MagicFormula;
+use math::{clamp, divide_or};
+use sim::{Car, State};
+use tyre::MagicFormula;
 
 /// Slips beyond this, in the formula's own unit, don't count as a peak.
 const GREATEST_PEAK: f64 = 20.0;
@@ -98,7 +98,7 @@ pub(super) fn loads_at_rest(car: &Car) -> [f64; 4] {
     let chassis = &car.chassis;
     let (front, rear) = (&chassis.front, &chassis.rear);
     let share = clamp(divide_or(-rear.position, front.position - rear.position, 0.5), 0.0, 1.0);
-    let on_front = s2_chassis::GRAVITY * (0.5 * chassis.sprung_mass * share + front.unsprung_mass);
-    let on_rear = s2_chassis::GRAVITY * (0.5 * chassis.sprung_mass * (1.0 - share) + rear.unsprung_mass);
+    let on_front = chassis::GRAVITY * (0.5 * chassis.sprung_mass * share + front.unsprung_mass);
+    let on_rear = chassis::GRAVITY * (0.5 * chassis.sprung_mass * (1.0 - share) + rear.unsprung_mass);
     [on_front, on_front, on_rear, on_rear]
 }

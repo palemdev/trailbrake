@@ -1,7 +1,7 @@
 //! Drivers for tests, in place of the devices.
 
 use play::{Command, RawInput, Snapshot, Source};
-use s2_powertrain::PowertrainParams;
+use powertrain::PowertrainParams;
 
 /// The scripts start over after this many seconds.
 const ROUND: f64 = 24.0;

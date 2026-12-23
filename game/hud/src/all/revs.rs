@@ -1,7 +1,7 @@
 //! What the rev bar shows, worked out from the car's data.
 
-use s2_math::clamp;
-use s2_powertrain::{PowertrainParams, PowertrainState};
+use math::clamp;
+use powertrain::{PowertrainParams, PowertrainState};
 
 pub(super) const RPM: f64 = 30.0 / std::f64::consts::PI;
 /// The hint comes no later than this share of the limiter's speed, so that there is time to react.
@@ -52,7 +52,7 @@ fn shift_speed(params: &PowertrainParams, ratio: f64, next: f64) -> f64 {
     let last = HINT_SHARE * params.speed_limit;
     for i in 100..200 {
         let speed = last * i as f64 / 200.0;
-        let after = speed * s2_math::divide_or(next, ratio, 1.0);
+        let after = speed * math::divide_or(next, ratio, 1.0);
         if params.torque.at(after) * next > params.torque.at(speed) * ratio {
             return speed;
         }

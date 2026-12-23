@@ -6,8 +6,8 @@
 //! Each image is OUT_FOLDER/NAME.rgba. `magick -size 1280x720 -depth 8 NAME.rgba NAME.png` makes a PNG of it.
 
 use play::Snapshot;
-use s2_math::{vec3, Quat, ZERO};
-use s2_sim::{Car, ControlInput, Feedback, Plane, State, DT};
+use math::{vec3, Quat, ZERO};
+use sim::{Car, ControlInput, Feedback, Plane, State, DT};
 use std::process::ExitCode;
 use tb_backend::{Backend, Config, Error, Mesh, Scene};
 use view::{Shape, Shapes, Viewer};
@@ -24,7 +24,7 @@ struct Drive {
 
 impl Drive {
     fn new(car: &Car) -> Drive {
-        let state = s2_sim::initial(car);
+        let state = sim::initial(car);
         let feedback = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
         let still = Snapshot { state, epoch: 0, wheel_angle: [0.0; 4], control: REST, feedback };
         Drive { car: car.clone(), surface: Plane { normal: vec3(0.0, 0.0, 1.0), grip: 1.0 }, previous: still, latest: still }
@@ -46,7 +46,7 @@ impl Drive {
     fn step(&mut self, control: ControlInput) {
         self.previous = self.latest;
         let next = &mut self.latest;
-        match s2_sim::step(&self.car, &self.surface, &mut next.state, &control) {
+        match sim::step(&self.car, &self.surface, &mut next.state, &control) {
             Ok(feedback) => next.feedback = feedback,
             Err(fault) => println!("fault: {fault:?}"),
         }
@@ -183,7 +183,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let Ok(car) = s2_data::parse_car(&text) else {
+    let Ok(car) = car_file::parse_car(&text) else {
         eprintln!("{}: not a car", words[1]);
         return ExitCode::from(2);
     };

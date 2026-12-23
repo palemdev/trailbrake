@@ -3,9 +3,9 @@
 
 use input::Filter;
 use play::{RawInput, Snapshot};
-use s2_chassis::ChassisState;
-use s2_math::{Quat, Vec3, ZERO, vec3};
-use s2_sim::{Car, ControlInput, DT, Feedback, Plane, State, Surface};
+use chassis::ChassisState;
+use math::{Quat, Vec3, ZERO, vec3};
+use sim::{Car, ControlInput, DT, Feedback, Plane, State, Surface};
 use std::f64::consts::TAU;
 
 use super::clock::Clock;
@@ -78,7 +78,7 @@ pub(super) struct Runner {
 
 impl Runner {
     pub(super) fn new(car: Car, surface: Plane, now: u64) -> Runner {
-        let state = s2_sim::initial(&car);
+        let state = sim::initial(&car);
         let latest = standing_still(&car, &surface, &state, 0);
         Runner {
             car,
@@ -102,7 +102,7 @@ impl Runner {
         if orders.wants_reset {
             self.is_faulted = false;
             self.recent_faults = [None; 2];
-            self.begin(s2_sim::initial(&self.car), &orders.raw);
+            self.begin(sim::initial(&self.car), &orders.raw);
             return Some(self.news(now));
         }
         if orders.is_paused || self.is_faulted {
@@ -136,7 +136,7 @@ impl Runner {
         let speed = vec3(velocity.x, velocity.y, 0.0).length();
         let control = self.filter.step(&counted, speed, DT);
         self.steps += 1;
-        match s2_sim::step(&self.car, &self.surface, &mut self.state, &control) {
+        match sim::step(&self.car, &self.surface, &mut self.state, &control) {
             Ok(feedback) => {
                 let wheel_angle = turned(&self.latest.wheel_angle, &self.state.powertrain.wheel_spin);
                 self.latest = Snapshot { state: self.state, epoch: self.latest.epoch, wheel_angle, control, feedback };
@@ -153,7 +153,7 @@ impl Runner {
         }
         self.recent_faults = [self.recent_faults[1], Some(self.steps)];
         let last = self.latest.state;
-        let mut state = s2_sim::initial(&self.car);
+        let mut state = sim::initial(&self.car);
         state.tick = last.tick;
         stand(&mut state.chassis, &last.chassis, self.car.chassis.mass_height, &self.surface);
         self.begin(state, raw);
@@ -172,7 +172,7 @@ impl Runner {
 /// The snapshot of a car at rest. No step led to it, so its feedback is what the first one will give.
 fn standing_still(car: &Car, surface: &Plane, state: &State, epoch: u64) -> Snapshot {
     let mut next = *state;
-    let feedback = match s2_sim::step(car, surface, &mut next, &HANDS_OFF) {
+    let feedback = match sim::step(car, surface, &mut next, &HANDS_OFF) {
         Ok(feedback) => feedback,
         Err(_) => Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO },
     };

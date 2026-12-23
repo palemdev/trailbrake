@@ -1,10 +1,10 @@
 use super::*;
 use play::{RawInput, Snapshot, Source};
-use s2_chassis::ChassisState;
-use s2_math::{vec3, IDENTITY, ZERO};
-use s2_powertrain::PowertrainState;
-use s2_sim::{ControlInput, Fault, Feedback, State};
-use s2_tyre::TyreState;
+use chassis::ChassisState;
+use math::{vec3, IDENTITY, ZERO};
+use powertrain::PowertrainState;
+use sim::{ControlInput, Fault, Feedback, State};
+use tyre::TyreState;
 
 const LOCK: f64 = 0.5585;
 /// 100 km/h.

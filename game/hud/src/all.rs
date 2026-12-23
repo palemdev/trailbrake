@@ -19,7 +19,7 @@ mod tyre;
 use canvas::Canvas;
 use play::{Phase, Snapshot};
 use revs::Revs;
-use s2_sim::Car;
+use sim::Car;
 use sheet::Sheet;
 use tb_backend::{Quad, Texture};
 use tyre::Limits;

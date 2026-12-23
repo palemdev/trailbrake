@@ -187,6 +187,7 @@ fn car() -> Car {
         shift_time: 0.08,
         differential_preload: 60.0,
         differential_ramp: 0.35,
+        differential_coast_ramp: 0.2,
         brake_torque: 4200.0,
         brake_bias: 0.68,
         wheel_inertia: 0.9,
@@ -675,6 +676,7 @@ fn turns_like_a_bicycle_model_at_low_acceleration() {
     let mut car = car();
     car.powertrain.differential_preload = 0.0;
     car.powertrain.differential_ramp = 0.0;
+    car.powertrain.differential_coast_ramp = 0.0;
     car.front_tyre.trail = 0.0;
     car.front_tyre.rolling_resistance = 0.0;
     // Roll leans the wheels too, so it isn't enough to straighten them.

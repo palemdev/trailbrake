@@ -12,9 +12,10 @@ const LEFT_WHEEL: usize = 3;
 const RIGHT_WHEEL: usize = 4;
 
 /// The limits of the differential and of the losses follow from the clutch torque, which depends
-/// on them only weakly. The first pass takes it to be the engine's, and the second takes what the
-/// first one found.
-const PASSES: usize = 2;
+/// on them only weakly. The first pass takes it to be the engine's, and each later one takes what the
+/// one before found. That leaves less than a tenth of the error every time. Two passes are enough for
+/// wheels that push the car. Four bring the limits within 1% even when both rear wheels are in the air.
+const PASSES: usize = 4;
 
 /// What acts during one step.
 pub(super) struct Turning {
@@ -50,7 +51,8 @@ fn brake_part(torque: f64, brake_limit: f64) -> f64 {
 /// turns at the mean of the wheels' speeds, and half of any torque on it goes to each wheel.
 fn joints(params: &PowertrainParams, turning: &Turning, ratio: f64, cage_torque: f64) -> [Joint; JOINTS] {
     let input = cage_torque.abs();
-    let locking = params.differential_preload + params.differential_ramp * input;
+    let ramp = if cage_torque < 0.0 { params.differential_coast_ramp } else { params.differential_ramp };
+    let locking = params.differential_preload + ramp * input;
     let loss = (1.0 - params.efficiency) * input;
     let brake = turning.brake_limit(params, 1.0 - params.brake_bias);
     [

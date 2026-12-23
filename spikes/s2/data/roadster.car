@@ -118,8 +118,11 @@ efficiency = 0.92
 shift_time = 0.15
 # Enough to pull 60 / 0.29 = 200 N more on one side when the other lifts.
 differential_preload = 60
-# A 1.5-way plate differential locks about 35% of the torque that it gets.
+# A plate differential locks about 35% of the torque that it gets under power.
 differential_ramp = 0.35
+# On a lifted throttle it locks less, which makes it a 1.5-way one: the ramps lie at 60 degrees there and at
+# 45 under power, and 0.35 / tan(60) = 0.20. The driver feels it as a car that still turns when they lift.
+differential_coast_ramp = 0.20
 # All four wheels lock at 1.15 g or so, which takes 1.15 * 9810 * 0.294 = 3320 N m. The rest is margin, so
 # that the pedal is at three quarters there.
 brake_torque = 4500

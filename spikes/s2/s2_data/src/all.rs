@@ -132,7 +132,7 @@ fn is_powertrain_field(name: &str) -> bool {
     match name {
         "torque" | "engine_braking" | "engine_inertia" | "idle_speed" | "speed_limit" | "clutch_capacity"
         | "gear_ratios" | "reverse_ratio" | "final_ratio" | "efficiency" | "shift_time" | "differential_preload"
-        | "differential_ramp" | "brake_torque" | "brake_bias" | "wheel_inertia" => true,
+        | "differential_ramp" | "differential_coast_ramp" | "brake_torque" | "brake_bias" | "wheel_inertia" => true,
         _ => false,
     }
 }
@@ -153,6 +153,7 @@ fn powertrain(file: &File) -> Result<PowertrainParams, DataError> {
         shift_time: file.number(section, "shift_time")?,
         differential_preload: file.number(section, "differential_preload")?,
         differential_ramp: file.number(section, "differential_ramp")?,
+        differential_coast_ramp: file.number(section, "differential_coast_ramp")?,
         brake_torque: file.number(section, "brake_torque")?,
         brake_bias: file.number(section, "brake_bias")?,
         wheel_inertia: file.number(section, "wheel_inertia")?,

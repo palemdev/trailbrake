@@ -5,11 +5,18 @@ use s2_math::clamp;
 
 /// The clutch starts to bite at this multiple of idle speed, so an idling engine never creeps.
 const BITE_SHARE: f64 = 1.1;
-/// Shares of the range from idle to the limit over which the clutch closes. By the engine's speed,
+/// Shares of the range from idle to the limit over which the clutch closes. For the engine's speed,
 /// the throttle widens it, which lets the engine rev for a launch.
 const ENGINE_SPAN: f64 = 0.06;
 const LAUNCH_SPAN: f64 = 0.44;
 const GEARBOX_SPAN: f64 = 0.06;
+/// Engine and gearbox turn alike when they are much closer than this, in rad/s.
+const MATCH_SPAN: f64 = 10.0;
+/// Of the clutch's capacity: what slows down an engine that is ahead of the gearbox at a closed
+/// throttle, what pulls up one that is behind, and the surplus over which the throttle is cut.
+const SLOWING_SHARE: f64 = 0.15;
+const PULLING_SHARE: f64 = 0.3;
+const CUT_SPAN: f64 = 0.1;
 /// Throttle for each rad/s that the engine is too slow for the next gear.
 const BLIP_GAIN: f64 = 0.05;
 /// A downshift is refused if it would take the engine beyond this multiple of its limit.
@@ -109,29 +116,67 @@ pub(super) fn advance(params: &PowertrainParams, state: &mut PowertrainState, up
     take_requests(params, state, up, down);
 }
 
+/// How far the engine is ahead of the gearbox, in rad/s.
+fn lead(params: &PowertrainParams, state: &PowertrainState) -> f64 {
+    state.engine_speed - cage_speed(state) * ratio(params, state.gear)
+}
+
+/// 1 if engine and gearbox turn alike, and 0 if they clearly don't.
+fn likeness(lead: f64) -> f64 {
+    clamp(1.0 - lead.abs() / MATCH_SPAN, 0.0, 1.0)
+}
+
+/// The torque that the clutch is closed for at this speed of one of its sides.
+fn closed_for(params: &PowertrainParams, speed: f64, span_share: f64) -> f64 {
+    let bite = BITE_SHARE * params.idle_speed;
+    let span = (params.speed_limit - params.idle_speed) * span_share;
+    params.clutch_capacity * clamp(s2_math::divide_or(speed - bite, span, 0.0), 0.0, 1.0)
+}
+
+fn closed_by_engine(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64 {
+    closed_for(params, state.engine_speed, ENGINE_SPAN + LAUNCH_SPAN * asked)
+}
+
+/// What the engine would make at its speed if the driver's throttle reached it.
+fn wanted(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64 {
+    asked * params.torque.at(state.engine_speed)
+}
+
 /// The driver's throttle, or during a shift the one that takes the engine to the next gear's speed.
-/// That cuts it on an upshift and blips it on a downshift.
+/// That cuts it on an upshift and blips it on a downshift. After an upshift it stays cut until the
+/// engine is as slow as the gearbox, or as slow as it would be at a launch.
 pub(super) fn throttle(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64 {
-    if !is_shifting(state) {
+    if is_shifting(state) {
+        let wanted = cage_speed(state) * ratio(params, state.next_gear);
+        return clamp(BLIP_GAIN * (wanted.min(params.speed_limit) - state.engine_speed), 0.0, 1.0);
+    }
+    let lead = lead(params, state);
+    if state.gear == 0 || !(lead > 0.0) {
         return asked;
     }
-    let wanted = cage_speed(state) * ratio(params, state.next_gear);
-    clamp(BLIP_GAIN * (wanted.min(params.speed_limit) - state.engine_speed), 0.0, 1.0)
+    let surplus = closed_by_engine(params, state, asked) - wanted(params, state, asked);
+    let cut = clamp(s2_math::divide_or(surplus, CUT_SPAN * params.clutch_capacity, 0.0), 0.0, 1.0);
+    asked * (1.0 - cut * (1.0 - likeness(lead)))
 }
 
 /// The most torque that the automatic clutch passes on now. It opens for a shift, in neutral, and
-/// before the engine gets as slow as idling, which is the anti-stall. It closes as either side
-/// speeds up: by the engine's speed for a launch, by the gearbox's once the car rolls.
+/// before the engine gets as slow as idling, which is the anti-stall.
+///
+/// It closes as a good driver would. Once engine and gearbox turn alike it is as closed as the faster
+/// of them allows, so the car can pull from low speeds. An engine that is ahead, as at a launch or after
+/// an upshift, passes on no more than what the throttle asks of it. So its flywheel can't break the
+/// tyres' grip. One that is behind is pulled up gently for the same reason.
 pub(super) fn clutch_limit(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64 {
     if is_shifting(state) || state.gear == 0 || state.is_stalled {
         return 0.0;
     }
-    let bite = BITE_SHARE * params.idle_speed;
-    let range = params.speed_limit - params.idle_speed;
-    let engine_span = range * (ENGINE_SPAN + LAUNCH_SPAN * asked);
-    let gearbox_span = range * GEARBOX_SPAN * (1.0 + asked);
-    let gearbox_speed = cage_speed(state) * ratio(params, state.gear);
-    let by_engine = s2_math::divide_or(state.engine_speed - bite, engine_span, 0.0);
-    let by_gearbox = s2_math::divide_or(gearbox_speed - bite, gearbox_span, 0.0);
-    params.clutch_capacity * clamp(by_engine.max(by_gearbox), 0.0, 1.0)
+    let lead = lead(params, state);
+    let by_engine = closed_by_engine(params, state, asked);
+    let alike = by_engine.max(closed_for(params, state.engine_speed - lead, GEARBOX_SPAN));
+    let slipping = if lead > 0.0 {
+        by_engine.min(wanted(params, state, asked).max(SLOWING_SHARE * params.clutch_capacity))
+    } else {
+        alike.min(PULLING_SHARE * params.clutch_capacity)
+    };
+    slipping + (alike - slipping) * likeness(lead)
 }

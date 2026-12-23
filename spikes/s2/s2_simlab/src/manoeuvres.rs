@@ -51,21 +51,29 @@ fn stand<'a>(car: &'a Car, report: &mut Report, name: &str, normal: Vec3, brake:
 }
 
 pub fn launch(car: &Car, report: &mut Report) {
-    report.title("launch: 0 to 100 km/h");
+    report.title("launch: 0 to 100 km/h, with a driver who limits the slip");
+    pull_away(car, report, true);
+    report.title("launch: 0 to 100 km/h at plain full throttle");
+    pull_away(car, report, false);
+}
+
+fn pull_away(car: &Car, report: &mut Report, is_limited: bool) {
     let target = 100.0 * KMH;
     let mut run = Run::new(car, FLAT, s2_sim::initial(car));
     let mut driver = Driver::new(car);
     let mut shifts = 0;
+    let mut most_slip = 0.0_f64;
     while speed(&run.state) < target && run.seconds() < 30.0 {
         if driver.shift_up_if_due(&run.state) {
             shifts += 1;
             let (at, gear) = (speed(&run.state) / KMH, run.state.powertrain.gear);
             report.note(&format!("{:.3} s  {at:.1} km/h  shift up from gear {gear}", run.seconds()));
         }
-        let input = driver.input(0.0, driver.accelerate(&run.state), 0.0);
-        if !run.step(&input) {
+        let throttle = if is_limited { driver.accelerate(&run.state) } else { 1.0 };
+        if !run.step(&driver.input(0.0, throttle, 0.0)) {
             break;
         }
+        most_slip = most_slip.max(driver.drive_slip(&run.state));
     }
     run.check_fault(report);
     let expected = Estimate::of(car).launch(target);
@@ -74,6 +82,7 @@ pub fn launch(car: &Car, report: &mut Report) {
     if reached >= target {
         report.within_percent("time to 100 km/h", run.seconds(), expected.seconds, 5.0, "s");
         report.note(&format!("{shifts} shifts, and {} in the estimate", expected.shifts));
+        report.at_most("rear tyres' greatest slip", most_slip, 1.4 * driver.rear_slip, "");
         report.near("sideways drift", run.state.chassis.position.y, 0.0, 0.01, "m");
     }
 }

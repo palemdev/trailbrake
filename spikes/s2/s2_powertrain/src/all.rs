@@ -32,6 +32,8 @@ pub struct PowertrainParams {
     /// the greatest difference between the torques of the two driveshafts.
     pub differential_preload: f64,
     pub differential_ramp: f64,
+    /// The rise for an input that turns the wheels backwards: engine braking, or driving in reverse.
+    pub differential_coast_ramp: f64,
     /// Greatest brake torque of all four wheels together, and the front axle's share.
     pub brake_torque: f64,
     pub brake_bias: f64,
@@ -84,7 +86,9 @@ impl PowertrainParams {
     }
 
     fn has_valid_differential(&self) -> bool {
-        is_within(self.differential_preload, 0.0, 1e4) && is_within(self.differential_ramp, 0.0, 0.95)
+        is_within(self.differential_preload, 0.0, 1e4)
+            && is_within(self.differential_ramp, 0.0, 0.95)
+            && is_within(self.differential_coast_ramp, 0.0, 0.95)
     }
 
     fn has_valid_wheels(&self) -> bool {

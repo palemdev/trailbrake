@@ -14,6 +14,8 @@ const KEYS: &str = "keys";
 const BUTTONS: &str = "buttons";
 /// In place of a key or a button.
 const NONE: &str = "none";
+/// How many controls there are. `Controls::new` takes no other number.
+const CONTROLS: usize = 14;
 /// For a control whose own key has another job: the letters and the digits.
 const SPARE_KEYS: std::ops::Range<u32> = 4..40;
 
@@ -117,7 +119,7 @@ struct Said {
 /// If what the file says clashes, all have their defaults. A control that it says nothing about, such as a new one, must not
 /// take a key from another one, and gets a free key if its own isn't.
 fn take_controls(reader: &mut Reader<'_>) -> Controls {
-    let mut said = [Said { keys: None, button: None }; Control::ALL.len()];
+    let mut said = [Said { keys: None, button: None }; CONTROLS];
     let mut keys = Vec::new();
     let mut buttons = Vec::new();
     for i in 0..said.len() {
@@ -131,7 +133,7 @@ fn take_controls(reader: &mut Reader<'_>) -> Controls {
         }
     }
     let standard = Controls::standard();
-    let mut bindings = [Binding { keys: [None, None], button: None }; Control::ALL.len()];
+    let mut bindings = [Binding { keys: [None, None], button: None }; CONTROLS];
     for i in 0..said.len() {
         let own = standard.on(Control::ALL[i]);
         bindings[i].keys = match said[i].keys {

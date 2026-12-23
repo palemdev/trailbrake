@@ -198,13 +198,14 @@ fn drive_input(input: &ControlInput, contacts: &[WheelContact; 4], tyres: &[Tyre
             ground_torque(&contacts[2], &tyres[2]),
             ground_torque(&contacts[3], &tyres[3]),
         ],
+        rolling_limit: [tyres[0].rolling, tyres[1].rolling, tyres[2].rolling, tyres[3].rolling],
         dt: DT,
     }
 }
 
 /// A force that pushes the car forward slows the wheel.
 fn ground_torque(contact: &WheelContact, tyre: &TyreOutput) -> f64 {
-    tyre.rolling - tyre.forward * contact.rolling_radius
+    -tyre.forward * contact.rolling_radius
 }
 
 fn wheel_force(tyres: &[TyreOutput; 4], driven: &PowertrainOutput, wheel: usize) -> WheelForce {

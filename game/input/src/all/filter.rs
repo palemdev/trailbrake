@@ -6,6 +6,7 @@
 use math::{blend, clamp, clamp_finite, divide_or, smooth_step, toward};
 use tb_types::{CarInfo, ControlInput, RawInput, Source};
 
+use super::motion::MOST_USED;
 use super::Motion;
 
 /// The most lateral acceleration in m/s^2 that a car on road tyres holds in a steady turn on dry asphalt. `CarInfo`
@@ -73,6 +74,9 @@ const KEY_BRAKE: f64 = 0.66;
 /// On less grip a key's pedal rises up to the first share of the tyres' best slip, and falls from the second one on, as
 /// a finger on a trigger would do it.
 const BRAKING: (f64, f64) = (0.85, 1.0);
+/// How far ahead that looks, in s: the slip follows the pedal late, most of all in gravel and on grass. Without it the
+/// pedal swings between too much and nearly nothing.
+const FORESIGHT: f64 = 0.05;
 
 /// Turns `RawInput` into what the car gets, once per tick on the simulation's thread: speed-dependent
 /// steering, limited rates, and pedals that build up for keys.
@@ -83,6 +87,8 @@ pub struct Filter {
     angle: f64,
     throttle: f64,
     brake: f64,
+    /// `Motion::braking` at the last tick, for a key.
+    used: f64,
     /// The side to which the car has been steered lately: 1 is left, -1 right, and 0 neither.
     side: f64,
     /// Whether the driver steers against such a turn. It lasts until they let go or change sides.
@@ -163,12 +169,16 @@ impl Geometry {
 impl Filter {
     /// Hands off everything.
     pub fn new(car: &CarInfo) -> Filter {
-        Filter { car: Geometry::of(car), angle: 0.0, throttle: 0.0, brake: 0.0, side: 0.0, against: false, has_slid: false }
+        Filter::at_rest(Geometry::of(car))
     }
 
     /// Forgets what the driver did before, for a car that was put somewhere else.
     pub fn release(&mut self) {
-        *self = Filter { car: self.car, angle: 0.0, throttle: 0.0, brake: 0.0, side: 0.0, against: false, has_slid: false };
+        *self = Filter::at_rest(self.car);
+    }
+
+    fn at_rest(car: Geometry) -> Filter {
+        Filter { car, angle: 0.0, throttle: 0.0, brake: 0.0, used: 0.0, side: 0.0, against: false, has_slid: false }
     }
 
     /// `motion` is the car's at the end of the last tick. The result is always in range and finite.
@@ -256,7 +266,10 @@ impl Filter {
     /// `used` is `Motion::braking`.
     fn brake_by_key(&mut self, goal: f64, used: f64, dt: f64) {
         let (rises, falls) = BRAKING;
-        let share = clamp_finite((falls - used) / (falls - rises), -KEY_RELEASE_RATE / KEY_BRAKE_RATE, 1.0);
+        let used = clamp_finite(used, 0.0, MOST_USED);
+        let ahead = used + divide_or(FORESIGHT * (used - self.used), dt, 0.0);
+        self.used = used;
+        let share = clamp_finite((falls - ahead) / (falls - rises), -KEY_RELEASE_RATE / KEY_BRAKE_RATE, 1.0);
         let change = share * KEY_BRAKE_RATE * dt;
         self.brake = if goal < self.brake {
             pressed(self.brake, goal, KEY_BRAKE_RATE, dt)

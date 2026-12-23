@@ -209,7 +209,7 @@ rolling_resistance = 0.013
 # As in front, but 20 mm wider: a little more grip, and 13% more cornering stiffness. That gives an
 # understeer gradient of 1/15 - 1/17 rad/g = 0.45 degrees per g before the suspension adds its part.
 grip_forward = 1.17
-grip_left = 1.12
+grip_left = 1.13
 load_sensitivity = 0.08
 nominal_load = 2500
 stiffness_forward = 24

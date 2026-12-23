@@ -252,18 +252,41 @@ fn a_key_brakes_as_hard_as_the_ground_holds() {
     let pedal = raw(Source::Keyboard, 0.0, 0.0, 1.0);
     let with = |braking: f64| Motion { braking, ..Motion::straight(FAST) };
     let mut filter = fresh();
+    let mut steady = |raw: &RawInput, braking: f64, seconds: f64| {
+        // No time passes in which the slip gets there.
+        filter.step(raw, &with(braking), 0.0);
+        moved(&mut filter, raw, &with(braking), seconds).brake
+    };
     // At half of what the tyres hold it is the key's own rate, and in the middle between 0.85 and 1 half of that.
-    assert!(near(moved(&mut filter, &pedal, &with(0.5), 0.2).brake, 0.4));
-    assert!(near(moved(&mut filter, &pedal, &with(0.925), 0.1).brake, 0.5));
+    assert!(near(steady(&pedal, 0.5, 0.2), 0.4));
+    assert!(near(steady(&pedal, 0.925, 0.1), 0.5));
     // At the limit it stays, and beyond it comes back at up to 6 per s.
-    assert!(near(moved(&mut filter, &pedal, &with(1.0), 0.5).brake, 0.5));
-    assert!(near(moved(&mut filter, &pedal, &with(3.0), 0.05).brake, 0.2));
+    assert!(near(steady(&pedal, 1.0, 0.5), 0.5));
+    assert!(near(steady(&pedal, 3.0, 0.05), 0.2));
     // Letting go is quick, also when a wheel is just about to lock.
-    assert!(near(moved(&mut filter, &key(0.0), &with(1.01), 0.02).brake, 0.08));
-    assert!(moved(&mut filter, &pedal, &with(3.0), 0.5).brake == 0.0);
+    assert!(near(steady(&key(0.0), 1.01, 0.02), 0.08));
+    assert!(steady(&pedal, 3.0, 0.5) == 0.0);
     // A trigger does what the finger does.
     let trigger = raw(Source::Gamepad, 0.0, 0.0, 0.8);
     assert!(near(moved(&mut fresh(), &trigger, &with(3.0), 0.2).brake, 0.8));
+}
+
+/// The slip changes by 0.008 or 0.02 in a tick of 0.001 s, so in 0.05 s by 0.4 or 1.
+#[test]
+fn a_key_brakes_for_the_slip_to_come() {
+    let pedal = raw(Source::Keyboard, 0.0, 0.0, 1.0);
+    let change = |before: f64, after: f64| {
+        let with = |braking: f64| Motion { braking, ..Motion::straight(FAST) };
+        let mut filter = fresh();
+        let start = moved(&mut filter, &pedal, &with(0.0), 0.2).brake;
+        filter.step(&pedal, &with(before), 0.0);
+        filter.step(&pedal, &with(after), TICK).brake - start
+    };
+    // It will be 0.517 + 0.4 = 0.917, which is 0.083 / 0.15 of the key's rate.
+    assert!(near(change(0.509, 0.517), 0.002 * 0.083 / 0.15));
+    // 0.8 + 1 is far too much, and 1.3 - 1 far from it.
+    assert!(near(change(0.78, 0.8), -0.006));
+    assert!(near(change(1.32, 1.3), 0.002));
 }
 
 #[test]

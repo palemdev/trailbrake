@@ -295,10 +295,13 @@ pub fn ground(car: &Car, report: &mut Report) {
         ("kerb       ", TestRoad::of(KERB), 100.0),
         ("damp       ", TestRoad::of(Surface { grip: 0.75, ..Surface::ASPHALT }), 100.0),
         ("grass      ", TestRoad::of(GRASS), 100.0),
+        ("gravel     ", TestRoad::of(GRAVEL), 50.0),
         ("gravel     ", TestRoad::of(GRAVEL), 100.0),
-        ("left: grass", split, 60.0),
-        ("left: grass", split, 100.0),
-        ("left: grass", split, 140.0),
+        ("gravel     ", TestRoad::of(GRAVEL), 160.0),
+        ("left grass ", split, 60.0),
+        ("left grass ", split, 100.0),
+        ("left grass ", split, 140.0),
+        ("left gravel", TestRoad::beside(0.0, 0.0, GRAVEL), 100.0),
     ] {
         let (mut best, mut at) = (1e9, 0.0);
         for step in 5..21 {

@@ -1,12 +1,15 @@
 //! How the car moves, as far as the filter goes by it.
 
-use math::clamp_finite;
-use tb_types::{Snapshot, Wheel};
+use math::{blend, clamp_finite, smooth_step};
+use tb_types::{Snapshot, SurfaceKind, Wheel};
 
 /// Slower than this in m/s, a tyre's slip is only its twist, which also holds a parked car.
 const CREEPING: f64 = 3.0;
+/// With one side on grass or gravel, the brakes pull the car to the other one. Turning at this many rad/s, the driver
+/// brakes only as hard as the worse side holds.
+const PULLED: f64 = 0.4;
 /// Of a wheel's share of the grip. More than this is all the same: it is locked.
-const MOST_USED: f64 = 10.0;
+pub(super) const MOST_USED: f64 = 10.0;
 
 /// What a driver feels in the seat and through the wheel. Everything is positive to the left, in the body's axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,15 +36,18 @@ impl Motion {
         let to_body = snapshot.body.orientation.inverse();
         let velocity = to_body.rotate(snapshot.body.velocity);
         let [a, b, c, d] = &snapshot.wheels;
-        // With one side on the grass, a pedal for the worse front wheel hardly brakes, so the better one decides. The
-        // rear wheels have to keep rolling, or nothing holds the car straight.
+        let yaw_rate = to_body.rotate(snapshot.body.angular_velocity).z;
+        // With one side on the grass, a pedal for the worse front wheel hardly brakes, so the better one decides, and
+        // the worse one the more the faster that turns the car. The rear wheels have to keep rolling, or nothing holds
+        // the car straight.
         let (left, right) = (braking_of(a), braking_of(b));
-        let front = if a.surface == b.surface { left.max(right) } else { left.min(right) };
-        let braking = front.max(braking_of(c)).max(braking_of(d));
+        let (better, worse) = (left.min(right), left.max(right));
+        let pulled = if is_loose(a) == is_loose(b) { 1.0 } else { smooth_step(0.0, PULLED, yaw_rate.abs()) };
+        let braking = blend(better, worse, pulled).max(braking_of(c)).max(braking_of(d));
         Motion {
             forward: velocity.x,
             sideways: velocity.y,
-            yaw_rate: to_body.rotate(snapshot.body.angular_velocity).z,
+            yaw_rate,
             braking: if velocity.x > CREEPING { braking } else { 0.0 },
         }
     }
@@ -49,6 +55,14 @@ impl Motion {
     /// Over the ground, in m/s.
     pub(super) fn speed(&self) -> f64 {
         (self.forward * self.forward + self.sideways * self.sideways).sqrt()
+    }
+}
+
+/// Whether the wheel is on ground that holds much less than asphalt.
+fn is_loose(wheel: &Wheel) -> bool {
+    match wheel.surface {
+        SurfaceKind::Grass | SurfaceKind::Gravel => true,
+        SurfaceKind::Asphalt | SurfaceKind::Kerb | SurfaceKind::RunOff => false,
     }
 }
 

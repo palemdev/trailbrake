@@ -41,13 +41,21 @@ fn only_brakes_count_as_braking() {
 
 #[test]
 fn the_wheel_that_has_to_roll_decides() {
-    use SurfaceKind::{Asphalt, Grass};
-    // In front the worse one on one kind of ground, and the better one on two.
-    let front = |kind| used(|snapshot| {
-        snapshot.wheels[0] = braking(3.0, kind);
-        snapshot.wheels[1] = braking(1.0, Asphalt);
+    use SurfaceKind::{Asphalt, Grass, Gravel, Kerb, RunOff};
+    // In front the worse one if both hold about the same, and the better one with one side on loose ground.
+    let front = |left, right, yaw_rate: f64| used(|snapshot| {
+        snapshot.wheels[0] = braking(3.0, left);
+        snapshot.wheels[1] = braking(1.0, right);
+        snapshot.body.angular_velocity = vec3(0.0, 0.0, yaw_rate);
     });
-    assert!(near(front(Asphalt), 1.8) && near(front(Grass), 0.6));
+    for (left, right) in [(Asphalt, Asphalt), (Kerb, Asphalt), (Asphalt, RunOff), (Grass, Gravel)] {
+        assert!(near(front(left, right, 0.0), 1.8));
+    }
+    assert!(near(front(Grass, Asphalt, 0.0), 0.6) && near(front(RunOff, Gravel, 0.0), 0.6));
+    // The brakes turn the car, to either side: at 0.1 rad/s, 0.25 * 0.25 * 2.5 = 0.15625 of the way to the worse one,
+    // at 0.2 half of it, and from 0.4 on all.
+    assert!(near(front(Grass, Asphalt, -0.1), 0.7875) && near(front(Grass, Asphalt, 0.2), 1.2));
+    assert!(near(front(Grass, Asphalt, -0.5), 1.8));
     // Behind always the worse one.
     let rear = used(|snapshot| {
         snapshot.wheels[2] = braking(2.0, Grass);

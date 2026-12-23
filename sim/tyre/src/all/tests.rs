@@ -366,3 +366,149 @@ fn grip_is_used_by_both_slips_together() {
     // Both at once are a longer way from the middle.
     assert!(near(used(0.12, 0.1673), 1.414, 0.04));
 }
+
+/// The trail is the cosine of 1.35 atan(x), where x is the slip in the formula's unit: 20 / (1.4 * 1.15) = 12.42 times
+/// the tangent. So it ends at x = tan(90 / 1.35 degrees) = 2.318, which is a tangent of 0.1866. The side force has its
+/// peak at x = 1.912, where 1.35 atan(x) is 84.2 degrees and the cosine is 0.1006.
+#[test]
+fn trail_is_nearly_gone_at_the_peak() {
+    let tyre = tyre();
+    let (_, peak) = tyre.peak_slips(&tyre.peak(), LOAD);
+    assert!(near(peak, 1.912 / 12.42, 1e-4), "{peak}");
+    for i in 1..400 {
+        let slip = 0.001 * i as f64;
+        let out = settled(&tyre, &rolling(30.0, 0.0, slip));
+        assert!(if slip < 0.186 { out.aligning < 0.0 } else { slip < 0.188 || out.aligning == 0.0 }, "{slip}: {out:?}");
+    }
+    let out = settled(&tyre, &rolling(30.0, 0.0, peak));
+    assert!(near(-out.aligning / out.left, 0.1006 * 0.03, 1e-5), "{out:?}");
+    // Braking hard takes the lever arm too, since it also uses up the grip.
+    let braked = settled(&tyre, &rolling(30.0, -0.2, 0.05));
+    assert!(braked.left > 300.0 && braked.aligning == 0.0, "{braked:?}");
+}
+
+/// A bed of gravel: 0.6 of the grip, and 0.23 more rolling resistance.
+fn on_gravel() -> MagicFormula {
+    MagicFormula { grip_forward: 0.72, grip_left: 0.69, rolling_resistance: 0.242, ..tyre() }
+}
+
+const WEDGE: f64 = (0.242 - 0.03) * LOAD;
+
+#[test]
+fn loose_ground_needs_more_slip() {
+    let (hard, loose) = (tyre(), on_gravel());
+    // The peak lies at the grip divided by the stiffness, so at 0.6 / 0.2 times the slip.
+    let (a, b) = (hard.peak_slips(&hard.peak(), LOAD), loose.peak_slips(&loose.peak(), LOAD));
+    assert!(near(b.0, 3.0 * a.0, 1e-9) && near(b.1, 3.0 * a.1, 1e-9));
+    let small = settled(&loose, &rolling(20.0, 0.001, 0.0)).forward;
+    // The wedge is at 20 of 20.5 parts.
+    assert!(near(small, 0.2 * 24.0 * LOAD * 0.001 - WEDGE * 20.0 / 20.5, 0.1), "{small}");
+    // Half way between hard and loose, 0.4 of the stiffness is gone. A gravel road is nearly hard.
+    let grass = MagicFormula { rolling_resistance: 0.055, ..hard };
+    assert!(near(grass.peak_slips(&hard.peak(), LOAD).0, a.0 / 0.6, 1e-9));
+    let road = MagicFormula { rolling_resistance: 0.03, ..hard };
+    assert_eq!(road.peak_slips(&hard.peak(), LOAD), a);
+}
+
+#[test]
+fn gravel_slows_a_rolling_wheel_by_its_rolling_resistance() {
+    for speed in [30.0, 10.0, -10.0] {
+        let mut state = REST;
+        let mut spin = speed / RADIUS;
+        let mut force = 0.0;
+        for _ in 0..3_000 {
+            let out = on_gravel().step(&mut state, &TyreInput { spin, ..rolling(speed, 0.0, 0.0) });
+            spin = spun(spin, &out, 1.0);
+            force = out.forward;
+        }
+        assert!(near(force * speed.signum(), -0.242 * LOAD, 1.0), "{speed}: {force}");
+        // It keeps turning at nearly the speed of the ground.
+        assert!(near(spin * RADIUS / speed, 1.0, 0.03), "{speed}: {}", spin * RADIUS);
+    }
+}
+
+#[test]
+fn gravel_stops_a_locked_wheel_harder_than_its_grip() {
+    let still = TyreInput { spin: 0.0, ..rolling(20.0, 0.0, 0.0) };
+    let out = settled(&on_gravel(), &still);
+    // At a slip of 1 the curve is at sin(1.55 atan(24 * 0.2 / (1.55 * 0.72))) = 0.873 of its peak, past it.
+    assert!(near(-out.forward, 0.873 * 0.72 * LOAD + WEDGE * 20.0 / 20.5, 2.0), "{}", out.forward);
+    // Sideways the wedge is there too.
+    let across = settled(&on_gravel(), &TyreInput { forward: 0.0, left: 20.0, spin: 0.0, ..still });
+    assert!(-across.left > 0.75 * 0.69 * LOAD + WEDGE * 20.0 / 20.5 && near(across.forward, 0.0, 1e-9));
+    // At rest it is gone.
+    let rest = settled(&on_gravel(), &rolling(0.0, 0.0, 0.0));
+    assert!(rest.forward == 0.0 && rest.left == 0.0);
+}
+
+/// Numbers from 0 to 1 that look random and are the same each time.
+struct Dice(u64);
+
+impl Dice {
+    fn next(&mut self) -> f64 {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.0 >> 40) as f64 / 16777216.0
+    }
+
+    /// From `-size` to `size`, and often exactly 0.
+    fn around(&mut self, size: f64) -> f64 {
+        if self.next() < 0.2 { 0.0 } else { size * (2.0 * self.next() - 1.0) }
+    }
+}
+
+/// What the ground takes from a wheel that starts unstressed can go into the tyre's spring and come back from there, but
+/// no more than that can come back.
+#[test]
+fn no_motion_draws_energy_from_the_ground() {
+    let mut dice = Dice(1);
+    for run in 0..200 {
+        let model = if run % 2 == 0 { tyre() } else { on_gravel() };
+        let size = [0.05, 1.0, 10.0, 60.0][run / 2 % 4];
+        let mut state = REST;
+        let mut now = rolling(0.0, 0.0, 0.0);
+        let mut goal = now;
+        let (mut taken, mut least) = (0.0f64, 0.0f64);
+        for i in 0..5_000 {
+            if i % 100 == 0 {
+                let slide = dice.around(size);
+                goal.forward = dice.around(size);
+                goal.left = dice.around(0.5 * size);
+                goal.spin = if dice.next() < 0.2 { 0.0 } else { (goal.forward + slide) / RADIUS };
+            }
+            now.forward += 0.05 * (goal.forward - now.forward);
+            now.left += 0.05 * (goal.left - now.left);
+            now.spin += 0.05 * (goal.spin - now.spin);
+            let out = model.step(&mut state, &now);
+            let slide = now.spin * RADIUS - now.forward;
+            taken += 0.001 * (out.forward * slide - out.left * now.left + out.rolling * now.spin.abs());
+            least = least.min(taken);
+        }
+        assert!(least > -0.05, "run {run} at {size} m/s gives {least} J");
+        assert!(taken > 0.0);
+    }
+}
+
+/// Forces between neighbouring points of a sweep through zero speed differ by no more than the damping and the spring of
+/// the tyre allow.
+#[test]
+fn forces_have_no_jump_around_zero_speed() {
+    for model in [tyre(), on_gravel()] {
+        for (lean, slide) in [(0.0, 0.0), (0.05, 0.02), (0.0, 0.3)] {
+            let mut state = REST;
+            let mut before: Option<TyreOutput> = None;
+            for i in -2000..2000 {
+                let speed = 0.001 * i as f64;
+                let input = TyreInput { forward: speed, left: slide, spin: 0.98 * speed / RADIUS, camber: lean, ..rolling(0.0, 0.0, 0.0) };
+                let out = model.step(&mut state, &input);
+                if let Some(old) = before {
+                    let step = (out.forward - old.forward).abs().max((out.left - old.left).abs());
+                    // By then the slip has caught up with the start.
+                    let is_settled = i > -1000;
+                    assert!(!is_settled || step < 40.0, "{speed}: {step}");
+                    assert!(!is_settled || (out.aligning - old.aligning).abs() < 0.5, "{speed}: {old:?} {out:?}");
+                }
+                before = Some(out);
+            }
+        }
+    }
+}

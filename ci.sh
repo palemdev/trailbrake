@@ -38,6 +38,11 @@ bazel-bin/simlab/simlab all > target/simlab.txt || { cat target/simlab.txt; exit
 tail -n 1 target/simlab.txt
 simlab/check/handling.py bazel-bin/simlab/simlab | tail -n 1
 
+echo "== Tyres and driveline"
+tools/rbuild build //simlab/rig
+bazel-bin/simlab/rig/rig all target/rig > target/rig.txt || { cat target/rig.txt; exit 1; }
+tail -n 1 target/rig.txt
+
 echo "== Stock Rust"
 sim/stock.sh
 

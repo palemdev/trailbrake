@@ -6,6 +6,7 @@
 //! that makes it the deflection of a spring, so a parked car is held without sliding.
 
 mod formula;
+mod ground;
 mod peak;
 mod slip;
 #[cfg(test)]
@@ -77,7 +78,7 @@ pub struct MagicFormula {
     pub trail: f64,
     pub relaxation_forward: f64,
     pub relaxation_left: f64,
-    /// Rolling resistance force divided by load.
+    /// Rolling resistance force divided by load. Together with the ground's, more than 0.03 means loose ground.
     pub rolling_resistance: f64,
 }
 
@@ -85,8 +86,13 @@ pub struct MagicFormula {
 const GREATEST_LOAD: f64 = 1e6;
 /// The rolling speed in m/s at which the pneumatic trail reaches its full size.
 const TRAIL_SPEED: f64 = 1.0;
-/// How fast the pneumatic trail vanishes as the tyre starts to slide.
-const TRAIL_SHAPE: f64 = 1.1;
+/// How fast the pneumatic trail fades as the tyre starts to slide. A sixth of it is left at the peak of the side force,
+/// and none from 1.4 times that slip on, which is at 13 degrees for the roadster's front tyres. Published tyres of this
+/// size lose theirs between 7 and 14 degrees.
+///
+/// With 1.53 it would end right at the peak, as theirs does. But then the rear tyres steady the car less at the limit,
+/// and after a swerve it takes 2.2 s to calm down. That was 1.4 s with a trail that never ended, and is 1.8 s now.
+const TRAIL_SHAPE: f64 = 1.35;
 
 const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 };
 
@@ -134,10 +140,13 @@ impl MagicFormula {
         let friction_left = self.friction(self.grip_left, load);
 
         // Friction limits slip, camber and damping together, so all three are slips here.
+        let firmness = ground::firmness(self.rolling_resistance);
+        let stiffness_forward = self.stiffness_forward * firmness;
+        let stiffness_left = self.stiffness_left * firmness;
         let lean = math::divide_or(self.camber_thrust, self.stiffness_left, 0.0) * clamp(input.camber, -1.5, 1.5);
         let damped = motion.damped_share();
-        let damping_forward = motion.damping_forward(damped, self.relaxation_forward, self.stiffness_forward * load);
-        let damping_left = motion.damping_left(damped, self.relaxation_left, self.stiffness_left * load);
+        let damping_forward = motion.damping_forward(damped, self.relaxation_forward, stiffness_forward * load);
+        let damping_left = motion.damping_left(damped, self.relaxation_left, stiffness_left * load);
         let slip_forward = scale_forward * (state.slip_ratio + damping_forward);
         let slip_left = scale_left * (state.slip_tangent + damping_left);
         let total_left = slip_left + scale_left * lean;
@@ -147,12 +156,14 @@ impl MagicFormula {
         let per_forward = formula::force_per_slip(size, angle, self.shape_forward, self.curvature_forward);
         let per_left = formula::force_per_slip(size, angle, self.shape_left, self.curvature_left);
         let peak_left = friction_left * load;
+        let (wedge_forward, wedge_left) = ground::wedge(self.rolling_resistance, load, motion);
 
         // Camber moves the force to the side but not back, so only slip has a lever arm.
-        let trail = self.trail * elementary::cos(TRAIL_SHAPE * angle) * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
+        let lever = elementary::cos(TRAIL_SHAPE * angle).max(0.0);
+        let trail = self.trail * lever * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
         TyreOutput {
-            forward: friction_forward * load * per_forward * slip_forward,
-            left: peak_left * per_left * total_left,
+            forward: friction_forward * load * per_forward * slip_forward + wedge_forward,
+            left: peak_left * per_left * total_left + wedge_left,
             aligning: -trail * peak_left * per_left * slip_left,
             rolling: self.rolling_resistance * load * motion.radius,
         }
@@ -162,9 +173,10 @@ impl MagicFormula {
     fn slip_scales(&self, load: f64) -> (f64, f64) {
         let forward = self.friction(self.grip_forward, load);
         let left = self.friction(self.grip_left, load);
+        let firmness = ground::firmness(self.rolling_resistance);
         (
-            formula::slip_scale(self.stiffness_forward, self.shape_forward, forward),
-            formula::slip_scale(self.stiffness_left, self.shape_left, left),
+            formula::slip_scale(self.stiffness_forward * firmness, self.shape_forward, forward),
+            formula::slip_scale(self.stiffness_left * firmness, self.shape_left, left),
         )
     }
 }

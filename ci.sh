@@ -12,6 +12,11 @@ tools/check_packages.py
 # The library's elementary functions give other bits with each compiler.
 tools/own_functions.py sim simlab types text game/input/src game/session
 
+# Stock Rust compiles a copy of the clock without its contracts, and the track file is made from its layout.
+sim/timing/clock/for_stock.py --check
+tools/track/track.py --check
+tools/track/test_track.py
+
 echo "== Build and prove"
 tools/rbuild ${1:+"$1"} build //...
 
@@ -30,8 +35,9 @@ echo "== Stock Rust"
 sim/stock.sh
 
 echo "== The same results from both compilers"
-tools/rbuild build //sim/elementary/probe //simlab
+tools/rbuild build //sim/elementary/probe //simlab //sim/replay/tool
 sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
 sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
+sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool
 
 echo "ci.sh: everything passes"

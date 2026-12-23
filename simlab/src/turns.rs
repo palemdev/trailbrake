@@ -36,8 +36,9 @@ pub fn corner(car: &Car, report: &mut Report) {
     report.title("corner: steady steering to the left at 20 m/s");
     let left = turn(car, report, angle);
     report.near("speed held", left.speed, 20.0, 0.5, "m/s");
-    let signs = format!("{} and {} m/s^2, expected both to the left, above 0", shown(left.turning), shown(left.felt));
-    report.holds("sign, by yaw rate and as felt", left.turning > 0.0 && left.felt > 0.0, &signs);
+    let signs = format!("{} and {} m/s^2", shown(left.turning), shown(left.felt));
+    let is_to_left = left.turning > 0.0 && left.felt > 0.0;
+    report.holds("sign, by yaw rate and as felt", is_to_left, &signs, "both to the left, above 0");
     compare(car, report, &left, angle);
     // The body leans outwards by a few degrees per g, so it feels a few percent more, from gravity.
     report.within_percent("lateral acceleration felt", left.felt, left.turning, 15.0, "m/s^2");
@@ -45,14 +46,15 @@ pub fn corner(car: &Car, report: &mut Report) {
     let half_track = 0.25 * (car.chassis.front.track + car.chassis.rear.track);
     let surplus = estimate.mass * left.turning * estimate.mass_height / half_track;
     report.within_percent("right side's surplus load", -left.to_left, surplus, 15.0, "N");
-    report.at_most("rack force, which centres", left.rack_force, 0.0, "N");
+    // It has to pull the wheels back to the right, and with a force that a driver can feel.
+    report.of("Steering torque").at_most("rack force in a turn to the left", left.rack_force, -50.0, "N");
 
     report.title("corner: the same to the right");
     let right = turn(car, report, -angle);
     if !left.has_fault && !right.has_fault {
         let slack = 0.01 * left.turning.abs();
         report.near("yaw rate by speed, mirrored", right.turning, -left.turning, slack, "m/s^2");
-        report.holds("rack force, mirrored", right.rack_force >= 0.0, &format!("{} N", shown(right.rack_force)));
+        report.of("Steering torque").at_least("rack force in a turn to the right", right.rack_force, 50.0, "N");
     }
 
     report.title("corner: twice the angle");
@@ -122,16 +124,16 @@ struct Circle {
 pub fn skidpad(car: &Car, report: &mut Report) {
     report.title("skidpad: a circle of 50 m, ever faster");
     let seen = circle(car, report);
-    report.within_percent("peak lateral acceleration", seen.peak, Bicycle::of(car).peak(RADIUS), 5.0, "m/s^2");
+    report.of("Skidpad").within_percent("peak lateral acceleration", seen.peak, Bicycle::of(car).peak(RADIUS), 5.0, "m/s^2");
 
     // More of the load transfer then is in front, where the tyres lose grip by it.
     report.title("skidpad: the same with twice the anti-roll bar in front");
     let mut stiff = car.clone();
     stiff.chassis.front.anti_roll *= 2.0;
     let stiffer = circle(&stiff, report);
-    report.within_percent("peak lateral acceleration", stiffer.peak, Bicycle::of(&stiff).peak(RADIUS), 5.0, "m/s^2");
+    report.of("Skidpad").within_percent("peak with a stiffer front bar", stiffer.peak, Bicycle::of(&stiff).peak(RADIUS), 5.0, "m/s^2");
     report.at_most("the same, against the car as it is", stiffer.peak, seen.peak, "m/s^2");
-    report.at_least("steering at 8 m/s^2, likewise", stiffer.steering, seen.steering, "rad");
+    report.of("Skidpad").at_least("steering at 8 m/s^2, stiffer front bar", stiffer.steering, seen.steering, "rad");
 }
 
 /// Speeds up by 0.05 m/s each second and steers so that the path stays on the circle, until it can't.
@@ -177,12 +179,41 @@ fn circle(car: &Car, report: &mut Report) -> Circle {
 /// one that a linear model describes, and it is checked too.
 pub fn step_steer(car: &Car, report: &mut Report) {
     report.title("step steer: 0.012 rad at 30 m/s");
-    step(car, report);
+    step(car, report, "");
     report.title("step steer: the same with an open differential and no trail");
-    step(&freed(car), report);
+    step(&freed(car), report, ", open differential");
+    report.title("step steer: 0.08 rad at 30 m/s, beyond what the tyres hold");
+    for (side, name) in [(1.0, "left"), (-1.0, "right")] {
+        overdo(car, report, side, name);
+    }
 }
 
-fn step(car: &Car, report: &mut Report) {
+/// The front tyres slide, and the car has to settle into a wide turn instead of spinning or swinging.
+fn overdo(car: &Car, report: &mut Report, side: f64, name: &str) {
+    let (target, angle) = (30.0, 0.08);
+    let mut run = Run::new(car, Plane::FLAT, rolling(car, target, cruising_gear(car, target)));
+    let driver = Driver::new(car);
+    while run.seconds() < 2.0 && run.step(&driver.input(0.0, driver.hold(&run.state, target), 0.0)) {}
+    let steering = side * angle / car.chassis.steering_lock;
+    let (mut most_drift, mut low, mut high) = (0.0_f64, f64::INFINITY, f64::NEG_INFINITY);
+    while run.seconds() < 8.0 && run.step(&driver.input(steering, driver.hold(&run.state, target), 0.0)) {
+        let chassis = &run.state.chassis;
+        let velocity = chassis.orientation.inverse().rotate(chassis.velocity);
+        most_drift = most_drift.max(elementary::atan2(velocity.y, velocity.x).abs());
+        if run.seconds() > 6.0 {
+            let turning = side * yaw_rate(&run.state) * speed(&run.state);
+            low = low.min(turning);
+            high = high.max(turning);
+        }
+    }
+    run.check_fault(report);
+    report.at_least(&format!("lateral acceleration to the {name}"), low, 8.0, "m/s^2");
+    let what = format!("greatest slip angle of the car, to the {name}");
+    report.of("Step steer").at_most(&what, most_drift, 0.2, "rad");
+    report.of("Step steer").at_most(&format!("swing after 4 s at the limit, {name}"), high - low, 0.2, "m/s^2");
+}
+
+fn step(car: &Car, report: &mut Report, name: &str) {
     let (target, angle) = (30.0, 0.012);
     let mut run = Run::new(car, Plane::FLAT, rolling(car, target, cruising_gear(car, target)));
     let driver = Driver::new(car);
@@ -203,6 +234,6 @@ fn step(car: &Car, report: &mut Report) {
     let expected = Bicycle::of(car).respond(held, angle);
     // The driver holds it loosely, and the tyres' drag takes a little.
     report.near("speed held", held, target, 1.0, "m/s");
-    report.within_percent("yaw rate by angle", steady / angle, expected.yaw_rate / angle, 10.0, "1/s");
-    report.within_percent("time to 90% of it", rise_time(&rates, steady), expected.rise_time, 10.0, "s");
+    report.of("Step steer").within_percent(&format!("yaw rate by angle{name}"), steady / angle, expected.yaw_rate / angle, 10.0, "1/s");
+    report.of("Step steer").within_percent(&format!("time to 90% of it{name}"), rise_time(&rates, steady), expected.rise_time, 10.0, "s");
 }

@@ -5,7 +5,7 @@
 use chassis::ChassisState;
 use math::{Quat, Vec3};
 use powertrain::PowertrainState;
-use tb_types::{Fault, Segment};
+use tb_types::{Blow, Fault, Segment};
 use tyre::TyreState;
 
 use super::State;
@@ -92,7 +92,7 @@ fn fault_code(fault: Option<Fault>) -> u64 {
 
 /// FNV-1a over the bits of every field, so that two runs can be compared.
 pub fn hash(state: &State) -> u64 {
-    let State { tick, chassis, tyres, powertrain, segments, fault } = *state;
+    let State { tick, chassis, tyres, powertrain, segments, last_blow, fault } = *state;
     let mut fnv = Fnv { value: OFFSET };
     fnv.add(tick);
     fnv.add_chassis(chassis);
@@ -105,5 +105,10 @@ pub fn hash(state: &State) -> u64 {
         fnv.add(number as u64);
     }
     fnv.add(fault_code(fault));
+    // Only once there is one, so that a car that never hits a wall keeps the hashes from before there were walls.
+    if let Some(Blow { tick, speed }) = last_blow {
+        fnv.add(tick);
+        fnv.add_float(speed);
+    }
     fnv.value
 }

@@ -87,6 +87,65 @@ impl<'a> Estimate<'a> {
         self.car.chassis.drag * speed * speed + rolling
     }
 
+    /// With the wheels' spin, whose edges move as fast as the car.
+    fn rolling_mass(&self) -> f64 {
+        self.mass + 4.0 * self.car.powertrain.wheel_inertia / (self.rear_radius * self.rear_radius)
+    }
+
+    /// `air_and_rolling` with what the air presses onto the tyres.
+    fn resistance(&self, speed: f64) -> f64 {
+        let (chassis, pressure) = (&self.car.chassis, speed * speed);
+        self.air_and_rolling(speed)
+            + self.car.front_tyre.rolling_resistance * chassis.downforce_front * pressure
+            + self.car.rear_tyre.rolling_resistance * chassis.downforce_rear * pressure
+    }
+
+    /// The gear that is fastest at full throttle, and the speed in m/s where it meets the air and the tyres.
+    pub fn top_speed(&self) -> (usize, f64) {
+        let parts = &self.car.powertrain;
+        let mut best = (1, 0.0);
+        for gear in 1..parts.gear_ratios.len() + 1 {
+            let ratio = self.ratio(gear);
+            let (mut low, mut high) = (0.0, parts.speed_limit / ratio * self.rear_radius);
+            for _ in 0..50 {
+                let speed = 0.5 * (low + high);
+                let resistance = self.resistance(speed);
+                let rear_load = self.rear_load + self.car.chassis.downforce_rear * speed * speed;
+                let slip = resistance / (self.car.rear_tyre.stiffness_forward * rear_load);
+                let engine = speed * (1.0 + slip) / self.rear_radius * ratio;
+                let push = parts.torque.at(engine) * ratio * parts.efficiency / self.rear_radius;
+                if engine < parts.speed_limit && push > resistance { low = speed } else { high = speed }
+            }
+            if low > best.1 {
+                best = (gear, low);
+            }
+        }
+        best
+    }
+
+    /// From `speed` to rest with nothing but the air and the tyres.
+    pub fn coasting_distance(&self, speed: f64) -> f64 {
+        self.distance_to_rest(speed, 0.0)
+    }
+
+    /// From `speed` to rest with a part of the pedal that locks no wheel.
+    pub fn easy_braking_distance(&self, speed: f64, pedal: f64) -> f64 {
+        let parts = &self.car.powertrain;
+        let bias = parts.brake_bias;
+        let force = parts.brake_torque * (bias / self.front_radius + (1.0 - bias) / self.rear_radius);
+        self.distance_to_rest(speed, pedal * force)
+    }
+
+    /// Against a constant force in N as well.
+    fn distance_to_rest(&self, speed: f64, force: f64) -> f64 {
+        let (mut left, mut distance) = (speed, 0.0);
+        while left > 0.0 && distance < 10_000.0 {
+            distance += left * DT;
+            left -= (self.resistance(left) + force) / self.rolling_mass() * DT;
+        }
+        distance
+    }
+
     /// The most that the rear tyres can push, once the load that this moves to them has settled.
     fn traction(&self, speed: f64) -> f64 {
         let at_rest = self.rear_load + self.car.chassis.downforce_rear * speed * speed;

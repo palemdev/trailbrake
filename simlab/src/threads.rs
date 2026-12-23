@@ -106,9 +106,9 @@ pub fn threads(car: &Car, report: &mut Report) {
     simulation.join().unwrap();
 
     let fault = shared.lock().unwrap().fault;
-    report.holds("fault", fault.is_none(), &format!("{fault:?}"));
+    report.holds("fault", fault.is_none(), &format!("{fault:?}"), "None");
     report.note(&format!("{reads} reads"));
-    report.holds("reads that found a new state", new_states >= 20, &format!("{new_states}, expected at least 20"));
+    report.holds("reads that found a new state", new_states >= 20, &format!("{new_states}"), "at least 20");
     report.count("reads that went back in time", backwards, 0);
     report.count("pairs that aren't neighbours", torn, 0);
     report.count("jumps between blended states", jumps, 0);

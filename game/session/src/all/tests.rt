@@ -6,7 +6,7 @@ use super::{Session, Shared};
 use chassis::{AxleParams, ChassisParams};
 use math::{Lut, Quat, ZERO, vec3};
 use powertrain::PowertrainParams;
-use sim::Car;
+use sim::{BodyParams, Car};
 use std::thread;
 use std::time::Duration;
 use tb_types::{Phase, Plane, RawInput, Snapshot, Surface};
@@ -75,6 +75,16 @@ fn car() -> Car {
             drag_height: 0.46,
             downforce_front: 0.0,
             downforce_rear: 0.0,
+        },
+        body: BodyParams {
+            nose: 2.0,
+            tail: -2.0,
+            width: 1.7,
+            floor: 0.12,
+            deck: 0.7,
+            roof: 1.2,
+            roof_position: 0.0,
+            roof_width: 1.1,
         },
         powertrain: PowertrainParams {
             torque: table(&[(0.0, 60.0), (105.0, 120.0), (525.0, 208.0), (840.0, 165.0)]),

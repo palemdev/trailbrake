@@ -4,7 +4,7 @@
 
 use chassis::{AxleParams, ChassisParams};
 use powertrain::PowertrainParams;
-use sim::Car;
+use sim::{BodyParams, Car};
 use tb_text::{Reader, TextError};
 use tyre::MagicFormula;
 
@@ -17,6 +17,8 @@ pub fn parse_car(text: &str) -> Result<Car, TextError> {
     let car = read_car(text)?;
     let part = if !car.chassis.is_valid() {
         "[chassis], [front_axle] or [rear_axle]"
+    } else if !car.body.is_valid() {
+        "[body]"
     } else if !car.powertrain.is_valid() {
         "[powertrain]"
     } else if !car.front_tyre.is_valid() {
@@ -33,6 +35,7 @@ pub fn parse_car(text: &str) -> Result<Car, TextError> {
 fn read_car(text: &str) -> Result<Car, TextError> {
     tb_text::read(text, |file| Car {
         chassis: chassis(file),
+        body: body(file),
         powertrain: powertrain(file),
         front_tyre: tyre(file, "front_tyre"),
         rear_tyre: tyre(file, "rear_tyre"),
@@ -80,6 +83,20 @@ fn axle(file: &mut Reader<'_>, section: &str) -> AxleParams {
         tyre_damping: file.number(section, "tyre_damping"),
         camber: file.table(section, "camber"),
         toe: file.table(section, "toe"),
+    }
+}
+
+fn body(file: &mut Reader<'_>) -> BodyParams {
+    let section = "body";
+    BodyParams {
+        nose: file.number(section, "nose"),
+        tail: file.number(section, "tail"),
+        width: file.number(section, "width"),
+        floor: file.number(section, "floor"),
+        deck: file.number(section, "deck"),
+        roof: file.number(section, "roof"),
+        roof_position: file.number(section, "roof_position"),
+        roof_width: file.number(section, "roof_width"),
     }
 }
 

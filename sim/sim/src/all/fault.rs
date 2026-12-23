@@ -1,7 +1,7 @@
 //! What makes a state unusable.
 
 use chassis::ChassisState;
-use math::{vec3, Vec3};
+use math::Vec3;
 use powertrain::PowertrainState;
 use tb_types::Fault;
 
@@ -33,7 +33,8 @@ fn is_finite(state: &State) -> bool {
         && chassis.orientation.is_finite()
         && chassis.angular_velocity.is_finite()
         && state.powertrain.engine_speed.is_finite()
-        && state.powertrain.shift_left.is_finite();
+        && state.powertrain.shift_left.is_finite()
+        && state.last_blow.is_none_or(|blow| blow.speed.is_finite());
     for wheel in 0..4 {
         is_finite = is_finite
             && chassis.travel[wheel].is_finite()
@@ -45,12 +46,11 @@ fn is_finite(state: &State) -> bool {
     is_finite
 }
 
-/// Only the wheels meet the ground, so a car on its side is out of range too.
+/// Any way up will do: a car on its side or its roof lies there until it is put back.
 fn is_chassis_in_range(chassis: &ChassisState) -> bool {
     is_shorter(chassis.position, MOST_DISTANCE)
         && is_shorter(chassis.velocity, MOST_SPEED)
         && is_shorter(chassis.angular_velocity, MOST_TURNING)
-        && chassis.orientation.rotate(vec3(0.0, 0.0, 1.0)).z > 0.0
         && are_within(&chassis.travel, MOST_TRAVEL)
         && are_within(&chassis.travel_speed, MOST_TRAVEL_SPEED)
 }

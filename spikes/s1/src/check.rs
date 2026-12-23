@@ -4,7 +4,7 @@ use crate::scene;
 use crate::simulation::{self, Simulation, State};
 use std::thread;
 use std::time::{Duration, Instant};
-use tb_backend::{Backend, Config, Draw, Error, Event, Frame, LineVertex, Mesh, Quad, Scene};
+use tb_backend::{Backend, Config, Draw, Error, Event, Frame, LineVertex, Mesh, Quad, Scene, Stats};
 
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 180;
@@ -115,6 +115,21 @@ fn millis(since: &Instant) -> u64 {
     since.elapsed().as_millis() as u64
 }
 
+/// What a whole run shows about the window.
+fn check_window(seen: &Seen, stats: &Stats, seconds: u64, report: &mut Report) {
+    report.check("frames shown", seen.shown > seconds * 10, &format!("{}, and {} skipped", seen.shown, seen.skipped));
+    report.check("frames counted by the backend", stats.frames == seen.shown, &format!("{}", stats.frames));
+    report.check("resizes", seen.resized >= 2, &format!("{}", seen.resized));
+    let swapchains = stats.swapchains_created;
+    report.check("swapchains created", swapchains >= 3, &format!("{swapchains}, the last {} x {}", stats.width, stats.height));
+    let gap = seen.longest_gap_ms;
+    report.check("hidden", gap >= HIDDEN_MS, &format!("no frame for {gap} ms"));
+    report.check("shown again", seen.shown_after_gap >= 20, &format!("{} frames since", seen.shown_after_gap));
+    report.check("slowest call of draw", seen.slowest_call_ms < 600, &format!("{} ms", seen.slowest_call_ms));
+    let images = format!("{} read, {} of them while hidden, {} differ", seen.images, seen.images_while_hidden, seen.changed_images);
+    report.check("offscreen images", seen.images_while_hidden > 0 && seen.changed_images == 0, &images);
+}
+
 fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error> {
     let config = Config {
         width: 640,
@@ -213,18 +228,13 @@ fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error
     let timing = simulation.stop();
 
     let stats = backend.stats()?;
-    report.check("ran to the end", !seen.quit, &format!("{ran_ms} ms{}", if seen.quit { ", then told to quit" } else { "" }));
-    report.check("frames shown", seen.shown > seconds * 10, &format!("{}, and {} skipped", seen.shown, seen.skipped));
-    report.check("frames counted by the backend", stats.frames == seen.shown, &format!("{}", stats.frames));
-    report.check("resizes", seen.resized >= 2, &format!("{}", seen.resized));
-    let swapchains = stats.swapchains_created;
-    report.check("swapchains created", swapchains >= 3, &format!("{swapchains}, the last {} x {}", stats.width, stats.height));
-    let gap = seen.longest_gap_ms;
-    report.check("hidden", gap >= HIDDEN_MS, &format!("no frame for {gap} ms"));
-    report.check("shown again", seen.shown_after_gap >= 20, &format!("{} frames since", seen.shown_after_gap));
-    report.check("slowest call of draw", seen.slowest_call_ms < 600, &format!("{} ms", seen.slowest_call_ms));
-    let images = format!("{} read, {} of them while hidden, {} differ", seen.images, seen.images_while_hidden, seen.changed_images);
-    report.check("offscreen images", seen.images_while_hidden > 0 && seen.changed_images == 0, &images);
+    if seen.quit {
+        // What needs the whole run is left out, and the check counts as failed.
+        println!("told to quit after {ran_ms} ms");
+        report.is_ok = false;
+    } else {
+        check_window(&seen, &stats, seconds, report);
+    }
 
     let steps = timing.steps + timing.dropped;
     let is_on_time = steps.abs_diff(ran_ms) <= 50;

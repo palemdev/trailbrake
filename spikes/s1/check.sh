@@ -107,8 +107,8 @@ SYS_tgkill = 234
 sys.exit(thread == process or rates[thread] < 800 or ctypes.CDLL(None).syscall(SYS_tgkill, process, thread, 15) != 0)
 PYTHON
 finish signal 1
-grep -q "then told to quit" "$out/signal" || fail "the signal didn't end the program"
-grep -q "^ok .*simulation steps" "$out/signal" || fail "the signal disturbed the simulation"
+grep -q "^told to quit" "$out/signal" || fail "the signal didn't end the program"
+! grep -q "^FAILED" "$out/signal" || fail "the signal disturbed the program"
 
 echo "== A gamepad, rumble and a tone"
 # SDL drops a pad's input while the window has no focus, and this desktop has no seat to give it one.

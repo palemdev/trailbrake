@@ -43,6 +43,9 @@ RULES = [
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/session", ("sim", "types", "game/input")),
+    # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.
+    ("game/hud", ("game/canvas", "types", *LOWEST)),
+    ("game/menu", ("game/canvas", "types", *LOWEST)),
     # The screen, the sound and the devices, which know neither the physics nor the backend.
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.

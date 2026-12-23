@@ -25,11 +25,17 @@ pub struct CarShapes {
     pub details: Details<Shape>,
 }
 
+impl CarShapes {
+    pub fn of(info: &CarInfo) -> CarShapes {
+        CarShapes { least: view::shapes(info), details: view::details(info) }
+    }
+}
+
 /// The message of a failure begins with the file and the line.
 pub fn read_car(path: &str) -> Result<NewCar, String> {
     let (car, text) = parsed("car", path, car_file::parse_car)?;
     let info = sim::info(&car);
-    let shapes = CarShapes { least: view::shapes(&info), details: view::details(&info) };
+    let shapes = CarShapes::of(&info);
     let file = CarFile::new(&text);
     if file.is_none() {
         complain(&format!("{path} is too long to be recorded, so the drive isn't"));

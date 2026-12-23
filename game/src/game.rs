@@ -1,0 +1,416 @@
+//! All that lasts from the first frame to the last: the car's session, its picture and sound, and what the player has
+//! set. The pages work on it, and the loop in `play.rs` drives it.
+
+use crate::files::{self, stem, CarShapes, Making, NewCar};
+use crate::notice::{Notice, LONG, SHORT};
+use crate::options::Options;
+use crate::painter::{Painted, Painter, Seen};
+use crate::recording::Writer;
+use crate::rumble::Rumble;
+use crate::screens::Shown;
+use crate::sound::Sound;
+use crate::{complain, say};
+use input::Devices;
+use menu::Device;
+use session::{Jump, Reading, Session, Timing};
+use tb_backend::Backend;
+use tb_types::{Aids, CarInfo, Command, LapTime, Phase, RawInput, DT};
+
+/// Another car on its way: first its file is read beside the game, and then the session has to take it.
+enum Reload {
+    Idle,
+    /// `file` is the number of the car's file, as in `Game::file`.
+    Reading { making: Making<Result<NewCar, String>>, file: usize },
+    /// With what the picture needs once the readings are of this car.
+    Waiting { info: CarInfo, shapes: CarShapes, file: usize },
+}
+
+pub struct Game<'a> {
+    pub options: &'a Options,
+    /// The session's car is from this one of the files: 0 is `--car`, and then come those of `--compare`.
+    file: usize,
+    pub session: Session,
+    pub painter: Painter,
+    /// Of the session's car.
+    pub info: CarInfo,
+    sound: Option<Sound>,
+    rumble: Rumble,
+    reload: Reload,
+    /// How many reloads the picture has seen.
+    reloads: u64,
+    notice: Notice,
+    /// What the driver has switched on. It outlasts resets, changes of the car and drives.
+    pub aids: Aids,
+    pub is_automatic: bool,
+    /// Of all sound, from 0 to 1.
+    volume: f64,
+    /// What the hints of pages go by.
+    pub device: Device,
+    /// What the driver's hands did in this frame, for pages too.
+    pub raw: RawInput,
+    /// A new drive is to begin with this frame's input.
+    wants_begin: bool,
+    /// A page shows another drive, whose car has the picture and the sound.
+    has_guest: bool,
+    /// The latest epoch that the picture has seen.
+    epoch: u64,
+    has_track: bool,
+    last_lap: Option<LapTime>,
+    has_rolled_over: bool,
+    /// What the backend was asked for last.
+    is_mouse_captured: bool,
+    /// `None` without recordings. The session is above it and so ends first.
+    writer: Option<Writer>,
+    /// The last drive whose lost recording the driver knows of.
+    lost_recording: Option<u64>,
+}
+
+impl<'a> Game<'a> {
+    pub fn new(
+        options: &'a Options,
+        session: Session,
+        painter: Painter,
+        info: CarInfo,
+        writer: Option<Writer>,
+    ) -> Game<'a> {
+        let has_track = painter.track().is_some();
+        let sound = if options.mute { None } else { Some(Sound::new(&info, 1.0)) };
+        let rumble = Rumble::new(&info);
+        Game {
+            options,
+            file: 0,
+            session,
+            painter,
+            info,
+            sound,
+            rumble,
+            reload: Reload::Idle,
+            reloads: 0,
+            notice: Notice::new(),
+            aids: options.aids,
+            is_automatic: options.is_automatic,
+            volume: 1.0,
+            device: Device::Keyboard,
+            raw: RawInput::NONE,
+            wants_begin: false,
+            has_guest: false,
+            epoch: 0,
+            has_track,
+            last_lap: None,
+            has_rolled_over: false,
+            is_mouse_captured: false,
+            writer,
+            lost_recording: None,
+        }
+    }
+
+    /// Ends the session, and gives its timing and the paths of the recordings.
+    pub fn end(self) -> (Timing, Vec<String>) {
+        let timing = self.session.stop();
+        // The session has dropped its tape, so the last recording is complete.
+        (timing, self.writer.map_or(Vec::new(), |writer| writer.finish()))
+    }
+
+    /// The names of the track and the car.
+    pub fn title(&self) -> String {
+        title(self.options, self.file)
+    }
+
+    pub fn is_mouse_captured(&self) -> bool {
+        self.is_mouse_captured
+    }
+
+    pub fn volume(&self) -> f64 {
+        self.volume
+    }
+
+    pub fn set_volume(&mut self, volume: f64) {
+        self.volume = volume;
+        if let Some(sound) = &mut self.sound {
+            sound.set_volume(volume);
+        }
+    }
+
+    /// The car goes back to the start for a new drive.
+    pub fn begin_drive(&mut self) {
+        self.wants_begin = true;
+    }
+
+    /// Gives the session what the driver does in this frame, and then does what else was asked for.
+    pub fn drive(
+        &mut self,
+        backend: &mut Backend,
+        devices: &mut Devices,
+        raw: &RawInput,
+        is_paused: bool,
+        commands: &[Command],
+    ) {
+        // The setting goes with every input, so a reset or another car in this frame starts with it too.
+        self.switch_aids(commands);
+        self.raw = RawInput { aids: self.aids, is_automatic: self.is_automatic, ..*raw };
+        // Before the other commands, so that a reset knows of the shifts that came with it and doesn't apply them.
+        self.session.drive(&self.raw, is_paused);
+        if self.wants_begin {
+            self.wants_begin = false;
+            self.session.begin();
+            devices.centre_mouse();
+        }
+        for command in commands {
+            self.obey(backend, *command);
+        }
+    }
+
+    /// What the driver asks for in this frame. Twice is no change.
+    fn switch_aids(&mut self, commands: &[Command]) {
+        let (before, was_automatic) = (self.aids, self.is_automatic);
+        for command in commands {
+            match command {
+                Command::ToggleAbs => self.aids.has_abs = !self.aids.has_abs,
+                Command::ToggleTractionControl => self.aids.has_traction_control = !self.aids.has_traction_control,
+                Command::ToggleAutomatic => self.is_automatic = !self.is_automatic,
+                _ => {}
+            }
+        }
+        let Aids { has_abs, has_traction_control } = self.aids;
+        let mut texts = Vec::new();
+        if has_abs != before.has_abs {
+            texts.push(format!("ABS is {}", on_or_off(has_abs)));
+        }
+        if has_traction_control != before.has_traction_control {
+            texts.push(format!("Traction control is {}", on_or_off(has_traction_control)));
+        }
+        if self.is_automatic != was_automatic {
+            texts.push(format!("Automatic shifting is {}", on_or_off(self.is_automatic)));
+        }
+        if !texts.is_empty() {
+            let text = texts.join(". ");
+            say(&text);
+            self.notice.mention(self.painter.hud(), text);
+        }
+    }
+
+    fn obey(&mut self, backend: &mut Backend, command: Command) {
+        match command {
+            Command::ToggleFullscreen => {
+                if let Err(error) = backend.toggle_fullscreen() {
+                    complain(&format!("the window stays as it is: {error:?}"));
+                }
+            }
+            Command::Reset => self.session.reset(),
+            Command::Recover => self.session.recover(),
+            Command::NextCamera => self.painter.next_angle(),
+            Command::ReloadCar => {
+                if let Reload::Idle = self.reload {
+                    let file = (self.file + 1) % (1 + self.options.compare.len());
+                    let making = files::start_reading(car_file(self.options, file));
+                    self.reload = Reload::Reading { making, file };
+                }
+            }
+            // `switch_aids` has done these, since they have to be in this frame's input.
+            Command::ToggleAbs | Command::ToggleTractionControl | Command::ToggleAutomatic => {}
+            // These are for the pages.
+            Command::Quit | Command::Leave | Command::Pause | Command::TogglePause => {}
+        }
+    }
+
+    /// Gives the car to the session once its file is read. If that fails, the old car drives on.
+    pub fn go_on_with_reload(&mut self) {
+        let is_read = if let Reload::Reading { making, .. } = &self.reload { making.is_done() } else { false };
+        if !is_read {
+            return;
+        }
+        let Reload::Reading { making, file: number } = std::mem::replace(&mut self.reload, Reload::Idle) else { return };
+        let path = car_file(self.options, number);
+        let message = match making.take() {
+            Ok(Ok(NewCar { car, file, info, shapes })) => {
+                if self.session.change_car(car, file) {
+                    self.reload = Reload::Waiting { info, shapes, file: number };
+                    return;
+                }
+                format!("{path}: the car isn't valid")
+            }
+            Ok(Err(message)) | Err(message) => message,
+        };
+        complain(&format!("the old car stays: {message}"));
+        self.notice.show(self.painter.hud(), short(&message, path), LONG);
+    }
+
+    /// All that a reading of the session tells the driver.
+    pub fn follow(&mut self, backend: &mut Backend, reading: &Reading, frame_time: f64) -> Result<(), String> {
+        self.notice_roll(reading);
+        self.notice_jumps(backend, reading)?;
+        self.notice_lost_recording();
+        self.log_laps(reading);
+        self.notice.pass(self.painter.hud(), frame_time);
+        Ok(())
+    }
+
+    /// It is told until the car stands again, since nothing but the driver's command gets it up.
+    fn notice_roll(&mut self, reading: &Reading) {
+        if reading.has_rolled_over == self.has_rolled_over {
+            return;
+        }
+        self.has_rolled_over = reading.has_rolled_over;
+        let text = String::from("The car has rolled over. X or T puts it back on the track");
+        self.notice.hold(self.painter.hud(), if self.has_rolled_over { Some(text) } else { None });
+    }
+
+    fn notice_lost_recording(&mut self) {
+        let failed = self.writer.as_ref().and_then(|writer| writer.failed());
+        if failed != self.lost_recording {
+            self.lost_recording = failed;
+            let text = String::from("This drive isn't recorded any more: its file can't be written");
+            self.notice.show(self.painter.hud(), text, LONG);
+        }
+    }
+
+    /// The picture and the sound follow what happened to the car.
+    fn notice_jumps(&mut self, backend: &mut Backend, reading: &Reading) -> Result<(), String> {
+        if reading.reloads != self.reloads {
+            self.reloads = reading.reloads;
+            if let Reload::Waiting { info, shapes, file } = std::mem::replace(&mut self.reload, Reload::Idle) {
+                self.file = file;
+                self.painter.change_car(backend, &info, shapes)?;
+                // What another drive sounds like stays until its page closes.
+                if let (Some(sound), false) = (&mut self.sound, self.has_guest) {
+                    sound.change_car(&info);
+                }
+                self.rumble.change_car(&info);
+                self.info = info;
+                let text = if self.options.compare.is_empty() {
+                    String::from("The car's file was read again")
+                } else {
+                    format!("This is {}", stem(car_file(self.options, file)))
+                };
+                self.notice.show(self.painter.hud(), text, SHORT);
+            }
+        }
+        if reading.latest.epoch != self.epoch {
+            self.epoch = reading.latest.epoch;
+            say(&format!("{:?} at tick {}", reading.last_jump, reading.latest.tick));
+            if reading.last_jump == Jump::Fault && reading.phase != Phase::Faulted {
+                let place = if self.has_track { "back on the track" } else { "back on its wheels" };
+                let text = format!("The simulation failed, and the car is {place}");
+                self.notice.show(self.painter.hud(), text, SHORT);
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives the picture and the sound to the car of the drive that a page shows, and back to the session's once none
+    /// does. A drive whose car hasn't come yet isn't shown.
+    pub fn show(&mut self, backend: &mut Backend, shown: &mut Option<Shown>) -> Result<(), String> {
+        match shown {
+            Some(shown) => {
+                if let Some((info, shapes)) = shown.car.take() {
+                    self.painter.show_guest(backend, &info, shapes)?;
+                    if let Some(sound) = &mut self.sound {
+                        sound.change_car(&info);
+                    }
+                    self.has_guest = true;
+                }
+            }
+            None if self.has_guest => {
+                self.has_guest = false;
+                self.painter.dismiss_guest(backend)?;
+                if let Some(sound) = &mut self.sound {
+                    sound.change_car(&self.info);
+                }
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
+    pub fn has_guest(&self) -> bool {
+        self.has_guest
+    }
+
+    /// Lets the pad rumble by the session's car, and the speakers sound like the one that is shown. Gives the seconds of
+    /// sound that were left, if there is sound.
+    pub fn feed(
+        &mut self,
+        backend: &mut Backend,
+        devices: &Devices,
+        own: &Reading,
+        shown: &Reading,
+        frame_time: f64,
+    ) -> Option<f64> {
+        self.rumble.feed(backend, devices.pad(), &own.latest, own.phase, frame_time);
+        self.sound.as_mut().and_then(|sound| sound.feed(backend, shown, frame_time))
+    }
+
+    /// The car of this frame, with its display unless that is hidden.
+    pub fn paint(
+        &mut self,
+        reading: &Reading,
+        shown: &Option<Shown>,
+        has_display: bool,
+        times: (f64, f64),
+        size: (u32, u32),
+    ) -> Painted {
+        let own = Seen { reading, aids: self.aids, is_automatic: self.is_automatic, has_display };
+        let seen = match shown {
+            Some(shown) if self.has_guest => {
+                Seen { reading: &shown.reading, aids: shown.aids, is_automatic: shown.is_automatic, has_display: true }
+            }
+            _ => own,
+        };
+        let (frame_time, frames_per_second) = times;
+        self.painter.paint(&seen, frame_time, frames_per_second, size)
+    }
+
+    /// While the mouse steers, it stays in the window. A failure only costs that, so it is told once and not tried again
+    /// until the next change.
+    pub fn capture_mouse(&mut self, backend: &mut Backend, on: bool) {
+        if on == self.is_mouse_captured {
+            return;
+        }
+        self.is_mouse_captured = on;
+        if let Err(error) = backend.capture_mouse(on) {
+            complain(&format!("can't {} the mouse: {error:?}", if on { "capture" } else { "let go of" }));
+        }
+    }
+
+    fn log_laps(&mut self, reading: &Reading) {
+        let last = reading.laps.and_then(|laps| laps.last);
+        if last != self.last_lap {
+            self.last_lap = last;
+            if let Some(LapTime { ticks, is_valid }) = last {
+                let validity = if is_valid { "valid" } else { "not valid" };
+                say(&format!("Lap of {:.3} s, {validity}", ticks as f64 * DT));
+            }
+        }
+    }
+}
+
+fn on_or_off(is_on: bool) -> &'static str {
+    if is_on { "on" } else { "off" }
+}
+
+/// The names of the track's and the car's file.
+fn title(options: &Options, file: usize) -> String {
+    let track = match &options.track {
+        Some(path) => stem(path),
+        None => "Endless plane",
+    };
+    format!("{track}, {}", stem(car_file(options, file)))
+}
+
+/// The path of a file by its number, as in `Game::file`.
+fn car_file(options: &Options, number: usize) -> &str {
+    if number == 0 {
+        &options.car
+    } else {
+        &options.compare[number - 1]
+    }
+}
+
+/// A message without the folders of the file that it begins with.
+fn short(message: &str, path: &str) -> String {
+    match (path.rsplit_once('/'), message.strip_prefix(path)) {
+        (Some((_, name)), Some(rest)) => format!("{name}{rest}"),
+        _ => String::from(message),
+    }
+}
+

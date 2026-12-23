@@ -4,9 +4,10 @@ use replay::CarFile;
 use sim::State;
 use tb_types::ControlInput;
 
-/// Why the car is somewhere else than its last tick led to. All but the first and the last begin a new epoch.
+/// Why the car is somewhere else than its last tick led to. All but the very first and `Spoilt` begin a new epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Jump {
+    /// A new drive begins, which is the first one or takes the place of the one before.
     Start,
     /// The driver asked to go back to the start.
     Reset,
@@ -26,8 +27,9 @@ pub enum Jump {
 /// The thread has 1 ms for a tick, so none of this may touch a file or wait for long. A tape that fills blocks hands
 /// them to another thread itself, through a lock that is held only to move a block.
 pub trait Tape {
-    /// The next tick starts from `state`, with the car of `file`. The first call has `Jump::Start`, and `file` changes
-    /// only with `Jump::Reload`. It is `None` if a recording can't hold it.
+    /// The next tick starts from `state`, with the car of `file`. The first call has `Jump::Start`, and a later one ends
+    /// the recording and begins the next. `file` changes only with `Jump::Reload`, and it is `None` if a recording can't
+    /// hold it.
     fn jump(&mut self, why: Jump, file: &Option<CarFile>, state: &State);
 
     /// A step got `control`, which is what the filter made of the driver's input, and led to `after`. If the step

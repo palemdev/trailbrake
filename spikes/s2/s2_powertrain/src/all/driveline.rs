@@ -16,6 +16,8 @@ const RIGHT_WHEEL: usize = 4;
 /// one before found. That leaves less than a tenth of the error every time. Two passes are enough for
 /// wheels that push the car. Four bring the limits within 1% even when both rear wheels are in the air.
 const PASSES: usize = 4;
+/// No further pass follows if the clutch torque changed by less than this share of its capacity.
+const CLOSE_ENOUGH: f64 = 0.001;
 
 /// What acts during one step.
 pub(super) struct Turning {
@@ -89,11 +91,16 @@ fn advance_rear(
     ];
     let mut holds = [Hold::Sticks; JOINTS];
     let mut torques = [0.0; JOINTS];
-    torques[CLUTCH] = clamp(turning.engine_torque, -turning.clutch_limit, turning.clutch_limit);
-    let mut parts = joints(params, turning, ratio, torques[CLUTCH] * ratio);
+    let mut assumed = clamp(turning.engine_torque, -turning.clutch_limit, turning.clutch_limit);
+    let mut parts = joints(params, turning, ratio, assumed * ratio);
     for pass in 0..PASSES {
         if pass > 0 {
-            parts = joints(params, turning, ratio, torques[CLUTCH] * ratio);
+            // Near enough, the limits won't change.
+            if (torques[CLUTCH] - assumed).abs() < CLOSE_ENOUGH * params.clutch_capacity {
+                break;
+            }
+            assumed = torques[CLUTCH];
+            parts = joints(params, turning, ratio, assumed * ratio);
         }
         let impulses = friction::solve(&parts, &speeds, &inertias, &mut holds, dt);
         for i in 0..JOINTS {

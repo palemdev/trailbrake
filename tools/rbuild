@@ -2,17 +2,15 @@
 """Runs Bazel through the queue that all worktrees of this machine share.
 
 usage:
-  tools/rbuild build  //spikes/s2/...                     prove and build
-  tools/rbuild test   //spikes/s2/... [BAZEL FLAG]...     build and run tests
-  tools/rbuild run    //spikes/s2/s2_math:s2_math.dev -- --only all-clamp
-                                                          recheck proofs as you edit (no verdict)
-  tools/rbuild run    //spikes/s2/s2_simlab -- ARGS       prove, build, then run in your folder
-  tools/rbuild quick  //spikes/s2/s2_simlab [-- ARGS]     compile without proofs and without Bazel, then run
-  tools/rbuild quick --build-only //spikes/s2/s2_simlab   the same, but don't run it
-  tools/rbuild build --output_groups=code //spikes/s2/s2_math
-                                                          compile a library without proving it
-  tools/rbuild status                                     who builds, who waits, and the last builds
-  tools/rbuild query|cquery|aquery|info|mod ..            any other Bazel command
+  tools/rbuild build  //sim/...                                prove and build
+  tools/rbuild test   //sim/... [BAZEL FLAG]...                build and run tests
+  tools/rbuild run    //sim/math:math.dev -- --only all-clamp  recheck proofs as you edit (no verdict)
+  tools/rbuild run    //simlab -- ARGS                         prove, build, then run in your folder
+  tools/rbuild quick  //simlab [-- ARGS]                       compile without proofs and without Bazel, then run
+  tools/rbuild quick --build-only //simlab                     the same, but don't run it
+  tools/rbuild build --output_groups=code //sim/math           compile a library without proving it
+  tools/rbuild status                                          who builds, who waits, and the last builds
+  tools/rbuild query|cquery|aquery|info|mod ..                 any other Bazel command
 
 It works from any worktree and any folder in it, so `tools/rbuild build :all` means the current package.
 It returns Bazel's output and exit code. Never call `bazel` yourself.
@@ -24,8 +22,8 @@ What happens
 
 Where the results are
   `build` and `run` copy each requested target's programs and data files to bazel-bin/ in your worktree, at
-  Bazel's usual paths, as in bazel-bin/spikes/s2/s2_simlab/s2_simlab. `quick` writes to the same path. A failed
-  build leaves the old copy, so go by the exit code. bazel-bin/ is yours alone, and nothing else writes to it.
+  Bazel's usual paths, as in bazel-bin/simlab/simlab. `quick` writes to the same path. A failed build leaves
+  the old copy, so go by the exit code. bazel-bin/ is yours alone, and nothing else writes to it.
 
 Running
   `run` gives its permit back before the program starts, unless the target is a NAME.dev, whose run is the check.

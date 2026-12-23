@@ -1,8 +1,8 @@
 //! What the game says about its own timing when it ends.
 
-use play::{Phase, Snapshot};
 use session::{Reading, Timing};
 use tb_backend::Stats;
+use tb_types::{Phase, Snapshot, DT};
 
 const BUCKETS: usize = 5000;
 
@@ -81,7 +81,7 @@ impl Statistics {
         let now = shown(&reading.previous, &reading.latest, reading.share);
         if let Some(before) = &self.before {
             if before.epoch == now.epoch {
-                self.unevenness.add((((now.tick - before.tick) * s2_sim::DT - frame_time) * 1e6).abs());
+                self.unevenness.add((((now.tick - before.tick) * DT - frame_time) * 1e6).abs());
             }
         }
         // A new run's picture waits at its first tick for a moment, since it is one tick late.
@@ -129,7 +129,7 @@ impl Statistics {
 }
 
 fn shown(previous: &Snapshot, latest: &Snapshot, share: f64) -> Shown {
-    let (from, to) = (previous.state.tick as f64, latest.state.tick as f64);
+    let (from, to) = (previous.tick as f64, latest.tick as f64);
     let tick = if previous.epoch == latest.epoch { from + (to - from) * share } else { to };
     Shown { epoch: latest.epoch, tick }
 }

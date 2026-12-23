@@ -3,9 +3,9 @@
 use crate::bench::{Bench, KMH, Look};
 use crate::driver::{Driver, moved};
 use crate::report::{Report, name_of};
-use play::Source;
-use s2_math::clamp;
-use s2_sim::{Car, DT};
+use math::clamp;
+use sim::Car;
+use tb_types::{Source, DT};
 
 const SOURCES: [Source; 2] = [Source::Gamepad, Source::Keyboard];
 const SPEEDS: [f64; 4] = [30.0, 60.0, 100.0, 150.0];

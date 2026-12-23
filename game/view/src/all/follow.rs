@@ -2,10 +2,8 @@
 //!
 //! The camera's distance from the car isn't damped, so the car never runs away from it.
 
-use s2_chassis::ChassisState;
-use s2_math::{clamp, vec3, Vec3};
-
-use super::pose::wrapped;
+use math::{smooth_step, vec3, wrap_half, Vec3, FORWARD};
+use tb_types::Body;
 
 /// How fast the springs settle, in rad/s. After three times the inverse, a fifth of a step is left.
 const DIRECTION_RATE: f64 = 9.0;
@@ -73,15 +71,15 @@ impl Follow {
 }
 
 /// `before` counts only if it is of the same epoch.
-pub(super) fn advance(before: &Option<Follow>, epoch: u64, chassis: &ChassisState, seconds: f64) -> Follow {
-    let direction = direction_of(chassis);
-    let height = chassis.position.z;
+pub(super) fn advance(before: &Option<Follow>, epoch: u64, body: &Body, seconds: f64) -> Follow {
+    let direction = direction_of(body);
+    let height = body.position.z;
     if let Some(follow) = before {
         if follow.epoch == epoch {
             let old = follow.direction;
-            let next = old.advanced(old.target + wrapped(direction - old.target), DIRECTION_RATE, seconds);
+            let next = old.advanced(old.target + wrap_half(direction - old.target), DIRECTION_RATE, seconds);
             // Keeps the numbers small however often the car turns round.
-            let turns = next.target - wrapped(next.target);
+            let turns = next.target - wrap_half(next.target);
             return Follow {
                 epoch,
                 direction: Spring { value: next.value - turns, speed: next.speed, target: next.target - turns },
@@ -93,12 +91,12 @@ pub(super) fn advance(before: &Option<Follow>, epoch: u64, chassis: &ChassisStat
 }
 
 /// Between where the car points and where it goes.
-fn direction_of(chassis: &ChassisState) -> f64 {
-    let ahead = chassis.orientation.rotate(vec3(1.0, 0.0, 0.0));
+fn direction_of(body: &Body) -> f64 {
+    let ahead = body.orientation.rotate(FORWARD);
     let heading = ahead.y.atan2(ahead.x);
     let (sin, cos) = (heading.sin(), heading.cos());
-    let forward = chassis.velocity.x * cos + chassis.velocity.y * sin;
-    let left = chassis.velocity.y * cos - chassis.velocity.x * sin;
+    let forward = body.velocity.x * cos + body.velocity.y * sin;
+    let left = body.velocity.y * cos - body.velocity.x * sin;
     let weight = smooth_step(SLOW, FAST, (forward * forward + left * left).sqrt());
     if weight > 0.0 { heading + TRAVEL_SHARE * weight * taken_over(left.atan2(forward)) } else { heading }
 }
@@ -111,10 +109,4 @@ fn taken_over(slide: f64) -> f64 {
     }
     let rest = WIDEST * (std::f64::consts::PI - size) / (std::f64::consts::PI - WIDEST);
     if slide < 0.0 { -rest } else { rest }
-}
-
-/// From 0 at `low` to 1 at `high`, level at both.
-pub(super) fn smooth_step(low: f64, high: f64, x: f64) -> f64 {
-    let share = clamp((x - low) / (high - low), 0.0, 1.0);
-    share * share * (3.0 - 2.0 * share)
 }

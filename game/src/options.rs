@@ -34,7 +34,7 @@ pub enum Parsed {
 /// the repository's top folder, and `tools/play` gives better ones.
 pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut options = Options {
-        car: String::from("spikes/s2/data/roadster.car"),
+        car: String::from("content/cars/roadster.car"),
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
         frames: None,

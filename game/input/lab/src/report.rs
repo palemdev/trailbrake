@@ -1,6 +1,6 @@
 //! Prints what happens, and counts the checks that fail.
 
-use play::Source;
+use tb_types::Source;
 
 pub struct Report {
     checks: u32,

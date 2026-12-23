@@ -1,18 +1,18 @@
 //! Draws the display in some situations, without a window, and writes an image of each for a person to look at.
 //!
 //!   tools/rbuild build //game/hud/lab //backend:shaders
-//!   tools/offscreen bazel-bin/game/hud/lab/lab bazel-bin/backend/shaders spikes/s2/data/roadster.car FOLDER
+//!   tools/offscreen bazel-bin/game/hud/lab/lab bazel-bin/backend/shaders content/cars/roadster.car FOLDER
 //!
 //! FOLDER has to exist. The images are PPM files, which `magick a.ppm a.png` converts.
 
 mod scenes;
 
 use hud::{Hud, Letters};
-use play::{Phase, Snapshot};
 use scenes::Scene;
 use std::process::ExitCode;
 use std::time::Instant;
-use tb_backend::{Backend, Camera, Config, Quad, Texture};
+use tb_backend::{Backend, Config};
+use tb_types::{Camera, Phase, Quad, Snapshot, Texture};
 
 const SIZES: [(u32, u32); 3] = [(1280, 720), (1920, 1080), (3840, 2160)];
 /// Only the first two scenes come in these.
@@ -35,7 +35,7 @@ fn main() -> ExitCode {
 
 fn run(shaders: &str, car: &str, folder: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(car).map_err(|error| format!("{car}: {error}"))?;
-    let car = s2_data::parse_car(&text).map_err(|error| format!("line {}: {}", error.line, error.message))?;
+    let car = car_file::parse_car(&text).map_err(|error| format!("{error}"))?;
 
     let letters = timed_letters();
     let config =
@@ -45,7 +45,7 @@ fn run(shaders: &str, car: &str, folder: &str) -> Result<(), String> {
         .create_texture(letters.width, letters.height, &letters.rgba)
         .map_err(|error| format!("texture: {error:?}"))?;
     let begin = Instant::now();
-    let hud = Hud::new(&car, texture);
+    let hud = Hud::new(&sim::info(&car), texture);
     println!("Hud::new takes {} us", begin.elapsed().as_micros());
 
     save_letters(&letters, &format!("{folder}/letters.ppm"))?;
@@ -131,7 +131,7 @@ fn draw(backend: &mut Backend, quads: &[Quad], size: (u32, u32), path: &str) -> 
         clear_colour: [0.0, 0.0, 0.0, 1.0],
     };
     let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
-    let scene = tb_backend::Scene { camera: &camera, draws: &[], lines: &[], quads };
+    let scene = tb_types::Scene { camera: &camera, draws: &[], lines: &[], quads };
     backend.draw_offscreen(size.0, size.1, &scene, &mut rgba).map_err(|error| format!("{path}: {error:?}"))?;
     save(path, size, &rgba, false)
 }

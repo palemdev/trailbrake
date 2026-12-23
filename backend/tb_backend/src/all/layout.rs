@@ -2,8 +2,9 @@
 //! which compares them with C's.
 
 use super::ffi::{RawConfig, RawEvent};
-use super::types::{Camera, Draw, LineVertex, Quad, Stats, Vertex};
+use super::stats::Stats;
 use std::mem::{offset_of, size_of};
+use tb_types::{Camera, Draw, LineVertex, Quad, Vertex};
 
 /// Each struct's size, then its fields' offsets, in the order of `layout.c`.
 ///

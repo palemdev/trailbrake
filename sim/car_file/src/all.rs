@@ -1,0 +1,133 @@
+//! The car's data file, in the format of `tb_text`.
+//!
+//! Its sections and their names are the fields of `Car` and of its parts.
+
+use chassis::{AxleParams, ChassisParams};
+use powertrain::PowertrainParams;
+use sim::Car;
+use tb_text::{Reader, TextError};
+use tyre::MagicFormula;
+
+#[cfg(test)]
+mod tests;
+
+/// Fails on a missing, unknown, repeated or malformed field, and if the car isn't valid. It takes any text without
+/// panicking.
+pub fn parse_car(text: &str) -> Result<Car, TextError> {
+    let car = read_car(text)?;
+    let part = if !car.chassis.is_valid() {
+        "[chassis], [front_axle] or [rear_axle]"
+    } else if !car.powertrain.is_valid() {
+        "[powertrain]"
+    } else if !car.front_tyre.is_valid() {
+        "[front_tyre]"
+    } else if !car.rear_tyre.is_valid() {
+        "[rear_tyre]"
+    } else {
+        return Ok(car);
+    };
+    Err(TextError { line: 0, message: format!("a value in {part} is out of its range") })
+}
+
+/// Reads every field, without asking whether the values make a car.
+fn read_car(text: &str) -> Result<Car, TextError> {
+    tb_text::read(text, |file| Car {
+        chassis: chassis(file),
+        powertrain: powertrain(file),
+        front_tyre: tyre(file, "front_tyre"),
+        rear_tyre: tyre(file, "rear_tyre"),
+    })
+}
+
+fn chassis(file: &mut Reader<'_>) -> ChassisParams {
+    let section = "chassis";
+    ChassisParams {
+        sprung_mass: file.number(section, "sprung_mass"),
+        inertia: file.vector(section, "inertia"),
+        mass_height: file.number(section, "mass_height"),
+        front: axle(file, "front_axle"),
+        rear: axle(file, "rear_axle"),
+        steering_lock: file.number(section, "steering_lock"),
+        steering_trail: file.number(section, "steering_trail"),
+        steering_arm: file.number(section, "steering_arm"),
+        drag: file.number(section, "drag"),
+        downforce_front: file.number(section, "downforce_front"),
+        downforce_rear: file.number(section, "downforce_rear"),
+    }
+}
+
+fn axle(file: &mut Reader<'_>, section: &str) -> AxleParams {
+    AxleParams {
+        position: file.number(section, "position"),
+        track: file.number(section, "track"),
+        spring: file.number(section, "spring"),
+        bump_damping: file.number(section, "bump_damping"),
+        rebound_damping: file.number(section, "rebound_damping"),
+        anti_roll: file.number(section, "anti_roll"),
+        bump_travel: file.number(section, "bump_travel"),
+        droop_travel: file.number(section, "droop_travel"),
+        stop_stiffness: file.number(section, "stop_stiffness"),
+        roll_centre: file.number(section, "roll_centre"),
+        unsprung_mass: file.number(section, "unsprung_mass"),
+        tyre_radius: file.number(section, "tyre_radius"),
+        tyre_width: file.number(section, "tyre_width"),
+        tyre_stiffness: file.number(section, "tyre_stiffness"),
+        tyre_damping: file.number(section, "tyre_damping"),
+        camber: file.table(section, "camber"),
+        toe: file.table(section, "toe"),
+    }
+}
+
+fn powertrain(file: &mut Reader<'_>) -> PowertrainParams {
+    let section = "powertrain";
+    PowertrainParams {
+        torque: file.table(section, "torque"),
+        engine_braking: file.table(section, "engine_braking"),
+        engine_inertia: file.number(section, "engine_inertia"),
+        cylinders: count(file, section, "cylinders"),
+        idle_speed: file.number(section, "idle_speed"),
+        speed_limit: file.number(section, "speed_limit"),
+        clutch_capacity: file.number(section, "clutch_capacity"),
+        gear_ratios: file.list(section, "gear_ratios"),
+        reverse_ratio: file.number(section, "reverse_ratio"),
+        final_ratio: file.number(section, "final_ratio"),
+        efficiency: file.number(section, "efficiency"),
+        shift_time: file.number(section, "shift_time"),
+        differential_preload: file.number(section, "differential_preload"),
+        differential_ramp: file.number(section, "differential_ramp"),
+        differential_coast_ramp: file.number(section, "differential_coast_ramp"),
+        brake_torque: file.number(section, "brake_torque"),
+        brake_bias: file.number(section, "brake_bias"),
+        wheel_inertia: file.number(section, "wheel_inertia"),
+    }
+}
+
+fn count(file: &mut Reader<'_>, section: &str, name: &str) -> u32 {
+    let number = file.number(section, name);
+    let whole = number as u32;
+    if whole as f64 != number {
+        let line = file.line_of(section, name);
+        file.refuse(line, format!("{name} has to be a whole number"));
+    }
+    whole
+}
+
+fn tyre(file: &mut Reader<'_>, section: &str) -> MagicFormula {
+    MagicFormula {
+        grip_forward: file.number(section, "grip_forward"),
+        grip_left: file.number(section, "grip_left"),
+        load_sensitivity: file.number(section, "load_sensitivity"),
+        nominal_load: file.number(section, "nominal_load"),
+        stiffness_forward: file.number(section, "stiffness_forward"),
+        stiffness_left: file.number(section, "stiffness_left"),
+        shape_forward: file.number(section, "shape_forward"),
+        shape_left: file.number(section, "shape_left"),
+        curvature_forward: file.number(section, "curvature_forward"),
+        curvature_left: file.number(section, "curvature_left"),
+        camber_thrust: file.number(section, "camber_thrust"),
+        trail: file.number(section, "trail"),
+        relaxation_forward: file.number(section, "relaxation_forward"),
+        relaxation_left: file.number(section, "relaxation_left"),
+        rolling_resistance: file.number(section, "rolling_resistance"),
+    }
+}

@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "track",
+    deps = [
+        "//sim/math",
+        "//text:tb_text",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

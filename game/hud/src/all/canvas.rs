@@ -1,7 +1,7 @@
 //! A list of rectangles that grows, and the measures that put them on whole pixels.
 
 use super::sheet::{Cell, Round, Sheet, Size, WIDTH};
-use tb_backend::{Quad, Texture};
+use tb_types::{Quad, Texture};
 
 /// Linear red, green and blue, and how opaque.
 pub(super) type Colour = [f32; 4];

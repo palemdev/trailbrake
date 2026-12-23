@@ -47,7 +47,7 @@ rm -rf "$place.new"
 mkdir -p "$place.new/shaders" "$data/applications" "$icons"/{48x48,128x128,256x256,512x512,scalable}/apps
 install -m 755 bazel-bin/game/game "$place.new/game"
 install -m 644 bazel-bin/backend/shaders/*.spv "$place.new/shaders/"
-install -m 644 spikes/s2/data/roadster.car "$place.new/roadster.car"
+install -m 644 content/cars/roadster.car "$place.new/roadster.car"
 echo "$version" > "$place.new/version"
 cat > "$place.new/start" <<'END'
 #!/bin/bash

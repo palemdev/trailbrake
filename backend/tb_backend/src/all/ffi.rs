@@ -4,7 +4,9 @@
 //! returns, and that it doesn't end the process. `backend/src/api.c` argues that for each one. `//backend/tb_backend/layout`
 //! checks that the structs match the header. A `&[T]` is an address and a length, as two arguments of C.
 
-use super::types::{Camera, Draw, LineVertex, Quad, Stats, Vertex};
+use tb_types::{Camera, Draw, LineVertex, Quad, Vertex};
+
+use super::stats::Stats;
 
 pub const INIT_VALIDATION: u32 = 1;
 pub const INIT_HEADLESS: u32 = 2;

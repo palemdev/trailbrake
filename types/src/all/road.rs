@@ -1,0 +1,107 @@
+//! What a car drives on.
+
+use math::{Vec3, UP};
+
+/// How the simulation finds the ground and the walls. `track` answers for a real one, and `Plane` in tests.
+///
+/// The simulation calls this for each wheel in every tick, so it is generic over the road and never uses `dyn`. Equal
+/// arguments have to give equal answers, for any point. `near` is where the caller found the road last. It is plain
+/// data in the simulation's state, and an implementation searches around it first and then writes back what it found.
+pub trait Road {
+    /// The ground under a point, which is a wheel's centre. There is always some, also far beside the track.
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground;
+
+    /// The wall that a point is behind or in front of, or `None` if there is none within a few metres.
+    fn barrier(&self, _point: Vec3, _near: &mut Segment) -> Option<Barrier> {
+        None
+    }
+
+    /// Where along the track a point is, or `None` if the road has no centreline.
+    fn place(&self, _point: Vec3, _near: &mut Segment) -> Option<TrackPoint> {
+        None
+    }
+}
+
+/// A piece of the road, which numbers its pieces itself. It says which of two stretches a wheel is on where they run
+/// close together or cross.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Segment(pub u32);
+
+impl Segment {
+    /// Before the first lookup, and after a jump. It asks for a search of the whole road.
+    pub const UNKNOWN: Segment = Segment(u32::MAX);
+}
+
+/// The ground near a point, as a plane. Each wheel stands on its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+    /// Any point of the plane, in the world.
+    pub point: Vec3,
+    /// Of length 1, out of the ground. Its z is above 0.
+    pub normal: Vec3,
+    pub surface: Surface,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Surface {
+    pub kind: SurfaceKind,
+    /// Multiplies the tyre's friction. 1 is dry asphalt, and it is above 0.
+    pub grip: f64,
+    /// Rolling resistance by load, on top of the tyre's own. 0 is a hard surface, and it is never negative.
+    pub rolling_resistance: f64,
+}
+
+impl Surface {
+    /// In the dry.
+    pub const ASPHALT: Surface = Surface { kind: SurfaceKind::Asphalt, grip: 1.0, rolling_resistance: 0.0 };
+}
+
+/// For the sound, the picture and the rules of the track. The physics goes by the numbers in `Surface`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceKind {
+    Asphalt,
+    Kerb,
+    Grass,
+    Gravel,
+}
+
+/// The nearest point of a wall.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Barrier {
+    /// On the wall's face, in the world.
+    pub point: Vec3,
+    /// Of length 1, out of the wall and towards the road.
+    pub normal: Vec3,
+    /// How far the point that was asked for is behind the face in m. It is below 0 in front of it.
+    pub depth: f64,
+}
+
+/// A place in track coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackPoint {
+    /// Along the centreline in m, from the start line in the direction of driving: 0 up to `TrackInfo::length`.
+    pub distance: f64,
+    /// From the centreline in m, positive to the left.
+    pub offset: f64,
+}
+
+/// An endless plane through the origin, of one surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plane {
+    /// It doesn't need to have length 1. Without a direction, the plane is level.
+    pub normal: Vec3,
+    pub surface: Surface,
+}
+
+impl Plane {
+    /// Level and dry.
+    pub const FLAT: Plane = Plane { normal: UP, surface: Surface::ASPHALT };
+}
+
+impl Road for Plane {
+    fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
+        // A normal that isn't finite has to reach the simulation, which stops with a fault.
+        let normal = if self.normal.is_finite() { self.normal.normalized_or(UP) } else { self.normal };
+        Ground { point: point - normal * point.dot(normal), normal, surface: self.surface }
+    }
+}

@@ -2,12 +2,11 @@
 
 use super::canvas::{faded, Align, Area, Canvas, Colour, Grid};
 use super::number::fixed;
-use super::revs::RPM;
 use super::sheet::DIAL_INNER;
 use super::tyre::{self, Grip};
 use super::Hud;
-use play::Snapshot;
-use s2_math::clamp;
+use math::clamp_finite;
+use tb_types::{Snapshot, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};
 
 /// Linear colours. White carries the values, and only what needs attention has a colour: amber, then red.
 pub(super) const INK: Colour = [0.88, 0.90, 0.92, 1.0];
@@ -35,9 +34,6 @@ const LABEL: f64 = 11.0;
 /// The narrowest window that has room for both panels at full size.
 pub(super) const WIDTH: f64 = 2.0 * PANEL_WIDTH + 3.0 * MARGIN;
 
-const G: f64 = 9.81;
-/// Metres per second times this are km/h.
-const KMH: f64 = 3.6;
 /// The outer ring of the g-meter, so that the inner one is 1 g.
 const DIAL_G: f64 = 1.0 / DIAL_INNER;
 /// A tyre's picture is full at this many times its load at rest.
@@ -47,7 +43,7 @@ const FULL_SLIP: f64 = 2.0;
 
 /// A share of a bar: 0 if the value isn't finite.
 fn share(value: f64) -> f64 {
-    if value.is_finite() { clamp(value, 0.0, 1.0) } else { 0.0 }
+    clamp_finite(value, 0.0, 1.0)
 }
 
 pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scale: f64) {
@@ -69,11 +65,11 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scal
 
 fn is_at_limiter(hud: &Hud, snapshot: &Snapshot) -> bool {
     // The engine hangs about the limit, so a little less counts too, or the colour would flicker.
-    RPM * snapshot.state.powertrain.engine_speed >= 0.995 * hud.revs.limit
+    RPM_PER_RAD_S * snapshot.engine_speed >= 0.995 * hud.revs.limit
 }
 
 fn wants_shift(hud: &Hud, snapshot: &Snapshot) -> bool {
-    hud.revs.wants_shift(&snapshot.state.powertrain, snapshot.control.throttle)
+    hud.revs.wants_shift(snapshot)
 }
 
 /// The fill is white, amber from where to shift up, and red at the limiter. It is dim below idle speed.
@@ -92,7 +88,7 @@ fn rev_bar(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot)
     } else {
         INK
     };
-    let rpm = RPM * snapshot.state.powertrain.engine_speed;
+    let rpm = RPM_PER_RAD_S * snapshot.engine_speed;
     let now = at(rpm);
     let idle = at(revs.idle).min(now);
     canvas.fill(grid.area(x, y, idle, height), faded(colour, 0.4));
@@ -121,19 +117,18 @@ fn rev_bar(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot)
 
 /// The gear in, or during a shift the one to come, which is dim until it is in.
 fn gear(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
-    let state = &snapshot.state.powertrain;
     let place = grid.area(PAD, 70.0, SPEED, SPEED);
     let (back, front) = if is_at_limiter(hud, snapshot) && wants_shift(hud, snapshot) {
         (RED, INK)
     } else if wants_shift(hud, snapshot) {
         (AMBER, DARK)
-    } else if state.next_gear != state.gear {
+    } else if snapshot.next_gear != snapshot.gear {
         (TRACK, QUIET)
     } else {
         (TRACK, INK)
     };
     canvas.panel(place, grid.scale * 6.0, back);
-    let name = gear_name(state.next_gear);
+    let name = gear_name(snapshot.next_gear);
     let middle = (place.x + 0.5 * place.w, place.y + 0.5 * place.h);
     canvas.text_across(middle.0, middle.1, Align::Centre, grid.scale * GEAR, &name, front);
 }
@@ -149,7 +144,7 @@ pub(super) fn gear_name(gear: i32) -> String {
 }
 
 fn speed(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot) {
-    let kmh = KMH * snapshot.state.chassis.velocity.length();
+    let kmh = KMH_PER_M_S * snapshot.body.velocity.length();
     let baseline = grid.down(70.0 + SPEED);
     canvas.text(grid.across(268.0), baseline, Align::Right, grid.scale * SPEED, &fixed(kmh, 0, 999.0), INK);
     canvas.text(grid.across(272.0), baseline, Align::Left, grid.scale * LABEL, "km/h", QUIET);
@@ -183,15 +178,12 @@ fn steering(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot) {
 /// the load at rest. The bar beside it is the slip, and its mark is where the tyre gives the most force.
 fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
     let (width, height) = (24.0, 64.0);
-    for wheel in 0..4 {
-        let is_left = wheel % 2 == 0;
-        let y = if wheel < 2 { PAD } else { PANEL_HEIGHT - PAD - height };
-        let load = snapshot.feedback.loads[wheel];
-        let slip = snapshot.state.tyres[wheel];
-        let limits = if wheel < 2 { &hud.front } else { &hud.rear };
-        let used = limits.used(slip.slip_ratio, slip.slip_tangent, load);
-        let grip = tyre::grip(&snapshot.state, wheel, used, load, hud.radii[wheel]);
-        let (colour, word) = match grip {
+    for number in 0..4 {
+        let (wheel, axle) = (&snapshot.wheels[number], hud.car.axle_of(number));
+        let is_left = number % 2 == 0;
+        let y = if number < 2 { PAD } else { PANEL_HEIGHT - PAD - height };
+        let speed = snapshot.body.velocity.length();
+        let (colour, word) = match tyre::grip(wheel, speed, axle.wheel_radius) {
             Grip::Calm => (INK, ""),
             Grip::Near => (AMBER, "LIMIT"),
             Grip::Sliding => (RED, "SLIDE"),
@@ -202,20 +194,20 @@ fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
         let (tile, bar) = if is_left { (74.0, 102.0) } else { (128.0, 118.0) };
         let place = grid.area(tile, y, width, height);
         canvas.panel(place, grid.scale * 5.0, TRACK);
-        let full = height * share(load / (FULL_LOAD * hud.loads_at_rest[wheel]));
+        let full = height * share(wheel.load / (FULL_LOAD * axle.load_at_rest));
         canvas.panel(grid.area(tile, y + height - full, width, full), grid.scale * 5.0, colour);
         let rest = grid.area(tile, y + height * (1.0 - 1.0 / FULL_LOAD), width, 2.0);
         canvas.fill(Area { h: grid.line(1.0), ..rest }, faded(DARK, 0.8));
 
         canvas.fill(grid.area(bar, y, 6.0, height), TRACK);
-        let slid = height * share(used / FULL_SLIP);
+        let slid = height * share(wheel.grip_used / FULL_SLIP);
         canvas.fill(grid.area(bar, y + height - slid, 6.0, slid), colour);
         let peak = grid.area(bar, y + height * (1.0 - 1.0 / FULL_SLIP), 6.0, 2.0);
         canvas.fill(Area { h: grid.line(2.0), ..peak }, QUIET);
 
         let (x, align) = if is_left { (66.0, Align::Right) } else { (160.0, Align::Left) };
         let x = grid.across(x);
-        let kilonewtons = fixed(load / 1000.0, 1, 99.9);
+        let kilonewtons = fixed(wheel.load / 1000.0, 1, 99.9);
         canvas.text(x, grid.down(y + 0.5 * height), align, grid.scale * VALUE, &kilonewtons, INK);
         canvas.text(x, grid.down(y + 0.5 * height + 18.0), align, grid.scale * LABEL, word, colour);
     }
@@ -225,8 +217,8 @@ fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
 /// tyres do to the car, as an accelerometer in the body shows it. So on level ground, gravity isn't in it, apart from
 /// the little that comes in as the body leans and dives.
 fn g_meter(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot) {
-    let acceleration = snapshot.feedback.acceleration;
-    let (forward, left) = (acceleration.x / G, acceleration.y / G);
+    let acceleration = snapshot.acceleration;
+    let (forward, left) = (acceleration.x / GRAVITY, acceleration.y / GRAVITY);
     let size = (forward * forward + left * left).sqrt();
     let (x, y) = (grid.across(292.0), grid.down(PAD + 58.0));
     let radius = canvas.dial(x, y, grid.scale * 58.0, faded(INK, 0.6));

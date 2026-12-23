@@ -1,6 +1,6 @@
 # Trailbrake plan
 
-Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 and M1a are done and accepted. The preparation of M1b is next.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 and M1a are done and accepted, and the owner signed off the shared types. M1b is under way, as [M1B.md](M1B.md) divides it.
 
 ## Overview
 
@@ -118,7 +118,7 @@ Rules for level 1 code:
 - Anything it calls is also plain Rattle with matching marks.
 - It sits at the leaves of the dependency graph and stays small, because it cannot be compiled by stock Rust (section 12).
 
-Level 1 in M1 is `codec` alone: a byte-level reader and writer for integers and float bits. Its claims are that reading back what was written gives the same values, and that the reader ends without panicking on any input and returns `None` for malformed data. The mapping from `Snapshot` to bytes stays at level 2, since the struct changes whenever the physics state does. Candidates after the first drive, depending on S3's measured cost: the lap-timing state machine, the track-grid index and the telemetry ring buffer. The tyre model follows in M2.
+Level 1 in M1 is `codec` alone: a byte-level reader and writer for integers and float bits. Its claims are that reading back what was written gives the same values, and that the reader ends without panicking on any input and returns `None` for malformed data. The mapping from the simulation's `State` to bytes stays at level 2, since the struct changes whenever the physics does. Candidates after the first drive, depending on S3's measured cost: the lap-timing state machine, the track-grid index and the telemetry ring buffer. The tyre model follows in M2.
 
 Simulation faults. A panic aborts the game, and a check after the step cannot catch one, so faults are prevented inside `step`:
 
@@ -154,15 +154,15 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 ## 5. Architecture rules
 
 - **The simulation is a pure library.** `step(state, inputs)` advances a fixed 1 ms and returns a status. It reads no clock, does no IO and knows nothing about rendering. All state is one plain value that can be copied and encoded.
-- **Dependencies point one way.** `tb_types` is below everything. The simulation crates and `simlab` depend only on it and on each other. `render`, `hud`, `audio` and `input` produce plain data and never call the backend. Only `tb_backend`, which declares the C functions, and the `game` binary touch foreign code.
+- **Dependencies point one way.** `math` and `tb_types` are below everything. The simulation crates and `simlab` depend only on them and on each other. `view`, `hud`, `audio` and `input` depend only on them too: they see a car as a `Snapshot` and a `CarInfo`, produce plain data and never call the backend. Only `tb_backend`, which declares the C functions, and the `game` binary touch foreign code. `tools/check_packages.py` enforces this.
 - **Three threads.** The main thread owns the window, polls events and submits frames. The simulation thread steps. Audio is fed from the main thread at first.
 - **Handoff.** The simulation publishes its latest two states under a `Mutex`, with an epoch counter that changes on any discontinuity. The renderer interpolates between the two only when their epochs match.
-- **One input struct, one feedback struct.** The main thread reads raw device state. The steering filter runs on the simulation thread once per tick, since it depends on car speed, and produces `ControlInput`. Gear shifts are counters, not levels, so that a 1 ms step neither drops nor repeats one. `Feedback` carries steering-rack force from day one; it drives rumble now and a wheel later.
+- **One input struct, one feedback struct.** The main thread reads raw device state. The steering filter runs on the simulation thread once per tick, since it depends on car speed, and produces `ControlInput`. Gear shifts are counters, not levels, so that a 1 ms step neither drops nor repeats one. Each step gives back the steering-rack force from day one, and the `Snapshot` carries it for a wheel later.
 - **A racing engine, not a general one.** There is no entity system, editor or general collision engine. The track surface is a grid in track coordinates. Each wheel remembers its last grid segment and searches nearby, which makes the lookup constant-time in practice and settles which stretch of track a wheel is on where two run close together.
 - **Deterministic for one binary.** Same binary and same inputs give the same states. Replays record the car and track file hashes, the first snapshot, the `ControlInput` of every tick after the steering filter, and every reset and reload.
 - **`f64` in the simulation, camera-relative `f32` in rendering.**
 - **Cars and tracks are data.** The track is generated from a centreline plus width, banking and elevation profiles.
-- **Conventions:** ISO 8855 vehicle axes (x forward, y left, z up), right-handed, SI units.
+- **Conventions:** ISO 8855 vehicle axes (x forward, y left, z up), right-handed, SI units. The rest is in [CONVENTIONS.md](CONVENTIONS.md).
 
 ## 6. States and lifecycles
 
@@ -284,7 +284,7 @@ Three agents, building on S1 and S2:
 The owner drives it. Then, one agent, serial:
 
 1. Write `docs/CONVENTIONS.md`.
-2. Write `tb_types` from what the slice taught: `ControlInput`, `Feedback`, the `Snapshot` header, `SurfaceQuery`, the draw-list and vertex types, event types and units. The owner signs it off. After that only the orchestrator changes it, in batches, since each change re-proves every dependent crate.
+2. Write `tb_types` from what the slice taught: `ControlInput`, `Snapshot` and `CarInfo` in place of the physics' own state, the `Road` that wheels and walls are looked up on, the draw-list and vertex types, event types and units. The owner signs it off. After that only the orchestrator changes it, in batches, since each change re-proves every dependent crate.
 3. Write `math` (vectors, quaternions, matrices, splines, clamped lookup tables) and `tb_text` (the data-file parser).
 4. Create an empty package for each M1b module.
 
@@ -302,9 +302,9 @@ One agent per package, in parallel. Every package depends only on `tb_types`, `m
 | `simlab` and `telemetry` | Manoeuvres, the test driver, channel recording, CSV and SVG output written directly | Runs against the M1a car |
 | `codec` | The level 1 byte codec, and the level 2 snapshot mapping | Proof; round-trip tests |
 | `timing` | The lap and sector state machine of section 6 | Scripted line-crossing tests |
-| `render` | Cameras, scene to draw list, sky, debug lines | Draw lists compared as data; a few offscreen images |
+| `view` | Cameras, scene to draw list, sky, debug lines | Draw lists compared as data; a few offscreen images |
 | `hud` | Text, speed, revs, gear, lap timer | Draw lists compared as data |
-| `input` | Steering filters for gamepad, keyboard and mouse; rumble from `Feedback` | Replayed recorded inputs |
+| `input` | Steering filters for gamepad, keyboard and mouse; rumble from `Snapshot` | Replayed recorded inputs |
 | `audio` | Procedural engine note and tyre scrub as sample buffers | Rendered audio checks |
 | `content` | The car's data file and the track layout | Loads and validates |
 | `game` | Session state machine, cockpit camera, reload, lap display | The lifecycle table of section 6, scripted |

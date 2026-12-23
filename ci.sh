@@ -6,32 +6,18 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Rattle doesn't find tests by itself, so a crate without a rattle_test would pass with its tests unrun.
-unregistered=0
-while IFS= read -r build; do
-    package=$(dirname "$build")
-    if [ -d "$package/src" ] && grep -rqF '#[test]' "$package/src" && ! grep -q '^rattle_test(' "$build"; then
-        echo "ci.sh: $package has tests, but its BUILD.bazel has no rattle_test" >&2
-        unregistered=1
-    fi
-done < <(git ls-files --cached --others --exclude-standard -- 'BUILD.bazel' '*/BUILD.bazel')
-[ "$unregistered" = 0 ]
-
-# A crate may list modules that it leaves unproved, and a program still gets a verdict if it reaches nothing in them.
-if git grep -nE '\b(unproved|unproved_tests|axioms)\b *=' -- 'spikes/s2/*BUILD.bazel' 'elementary/*BUILD.bazel'; then
-    echo "ci.sh: a simulation crate can't leave anything unproved or assume anything" >&2
-    exit 1
-fi
+# What may depend on what, that no crate assumes anything, and that all tests are run.
+tools/check_packages.py
 
 # The library's elementary functions give other bits with each compiler.
-spikes/s2/own_functions.py elementary spikes/s2/s2_* game/input/feel
+tools/own_functions.py sim simlab types text game/input/src game/session
 
 echo "== Build and prove"
 tools/rbuild ${1:+"$1"} build //...
 
 echo "== Verdict"
 # A green build doesn't show that the simulator is proved, so this looks at where the program comes from.
-spikes/s2_probe/verdict.py //spikes/s2/s2_simlab
+tools/verdict.py //simlab
 
 echo "== Test"
 tools/rbuild test --test_tag_filters=-gpu //...
@@ -41,11 +27,11 @@ tools/rbuild build //game/input/lab
 bazel-bin/game/input/lab/lab | tail -n 1
 
 echo "== Stock Rust"
-spikes/s2/stock.sh
+sim/stock.sh
 
 echo "== The same results from both compilers"
-tools/rbuild build //elementary/probe //spikes/s2/s2_simlab
-elementary/accuracy.py measure bazel-bin/elementary/probe/probe spikes/s2/target/probe --count 3000
-spikes/s2/same_hashes.sh bazel-bin/spikes/s2/s2_simlab/s2_simlab spikes/s2/target/s2_simlab
+tools/rbuild build //sim/elementary/probe //simlab
+sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
+sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
 
 echo "ci.sh: everything passes"

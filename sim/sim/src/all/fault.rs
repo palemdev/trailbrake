@@ -1,0 +1,73 @@
+//! What makes a state unusable.
+
+use chassis::ChassisState;
+use math::{vec3, Vec3};
+use powertrain::PowertrainState;
+use tb_types::Fault;
+
+use super::State;
+
+/// Far beyond what the car can do, and well within what the model computes sensibly.
+const MOST_DISTANCE: f64 = 100_000.0;
+const MOST_SPEED: f64 = 200.0;
+const MOST_TURNING: f64 = 50.0;
+const MOST_TRAVEL: f64 = 1.0;
+const MOST_TRAVEL_SPEED: f64 = 100.0;
+const MOST_WHEEL_SPIN: f64 = 2000.0;
+const MOST_ENGINE_SPEED: f64 = 5000.0;
+
+pub(super) fn fault_in(state: &State) -> Option<Fault> {
+    if !is_finite(state) {
+        Some(Fault::NotFinite)
+    } else if !is_chassis_in_range(&state.chassis) || !is_powertrain_in_range(&state.powertrain) {
+        Some(Fault::OutOfRange)
+    } else {
+        None
+    }
+}
+
+fn is_finite(state: &State) -> bool {
+    let chassis = &state.chassis;
+    let mut is_finite = chassis.position.is_finite()
+        && chassis.velocity.is_finite()
+        && chassis.orientation.is_finite()
+        && chassis.angular_velocity.is_finite()
+        && state.powertrain.engine_speed.is_finite()
+        && state.powertrain.shift_left.is_finite();
+    for wheel in 0..4 {
+        is_finite = is_finite
+            && chassis.travel[wheel].is_finite()
+            && chassis.travel_speed[wheel].is_finite()
+            && state.powertrain.wheel_spin[wheel].is_finite()
+            && state.tyres[wheel].slip_ratio.is_finite()
+            && state.tyres[wheel].slip_tangent.is_finite();
+    }
+    is_finite
+}
+
+/// Only the wheels meet the ground, so a car on its side is out of range too.
+fn is_chassis_in_range(chassis: &ChassisState) -> bool {
+    is_shorter(chassis.position, MOST_DISTANCE)
+        && is_shorter(chassis.velocity, MOST_SPEED)
+        && is_shorter(chassis.angular_velocity, MOST_TURNING)
+        && chassis.orientation.rotate(vec3(0.0, 0.0, 1.0)).z > 0.0
+        && are_within(&chassis.travel, MOST_TRAVEL)
+        && are_within(&chassis.travel_speed, MOST_TRAVEL_SPEED)
+}
+
+fn is_powertrain_in_range(powertrain: &PowertrainState) -> bool {
+    powertrain.engine_speed.abs() <= MOST_ENGINE_SPEED && are_within(&powertrain.wheel_spin, MOST_WHEEL_SPIN)
+}
+
+fn is_shorter(v: Vec3, limit: f64) -> bool {
+    v.length() <= limit
+}
+
+fn are_within(values: &[f64; 4], limit: f64) -> bool {
+    for value in values {
+        if value.abs() > limit {
+            return false;
+        }
+    }
+    true
+}

@@ -11,10 +11,10 @@ mod manoeuvres;
 mod report;
 
 use report::Report;
-use s2_sim::Car;
+use sim::Car;
 use std::process::ExitCode;
 
-const CAR_FILE: &str = "spikes/s2/data/roadster.car";
+const CAR_FILE: &str = "content/cars/roadster.car";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
@@ -44,9 +44,9 @@ fn load(path: &str) -> Result<Car, String> {
         Ok(text) => text,
         Err(error) => return Err(format!("{error}")),
     };
-    match s2_data::parse_car(&text) {
+    match car_file::parse_car(&text) {
         Ok(car) => Ok(car),
-        Err(error) => Err(format!("line {}: {}", error.line, error.message)),
+        Err(error) => Err(format!("{error}")),
     }
 }
 

@@ -1,0 +1,27 @@
+//! What the parts of the game hand to one another. It is plain data, and it depends on no window, no thread and no
+//! part of the physics.
+//!
+//! `input` makes a `RawInput` out of `Event`s and a `ControlInput` out of that. `sim` steps a car with it on a `Road`,
+//! and makes the `Snapshot`s and the `CarInfo` that everything outside the physics goes by. `view` and `hud` turn those
+//! into a `Scene`, which `tb_backend` draws.
+//!
+//! Axes, signs, units and names are those of docs/CONVENTIONS.md: x forward, y left, z up, SI units and radians. Arrays
+//! of four are wheels, in the order front left, front right, rear left, rear right.
+
+mod car;
+mod device;
+mod driver;
+mod laps;
+mod picture;
+mod road;
+#[cfg(test)]
+mod tests;
+mod units;
+
+pub use car::{AxleInfo, Blow, Body, CarInfo, Fault, Snapshot, Wheel};
+pub use device::{Event, PadId};
+pub use driver::{Command, ControlInput, Phase, RawInput, Source};
+pub use laps::{Lap, LapTime, LapTimes, TrackInfo};
+pub use picture::{Camera, Draw, LineVertex, Mesh, Quad, Scene, Shape, Texture, Vertex, WHITE};
+pub use road::{Barrier, Ground, Plane, Road, Segment, Surface, SurfaceKind, TrackPoint};
+pub use units::{DT, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};

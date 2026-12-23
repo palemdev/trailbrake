@@ -27,7 +27,8 @@ def whole(n):
                     t=t.replace("1e-12","1.%02d%se-12"%(k,SALT))
                     write(dst+"/"+g,t)
             deps=L if c=="s2_simlab" else [d for d in L if d!=c and '"//spikes/s2/%s"'%d in open(src+"/BUILD.bazel").read()]
-            write(dst+"/BUILD.bazel",'load("@rattle//bazel:rules.bzl", "rattle_library")\n\nrattle_library(name = "%s_%d", deps = [%s"@rattle//library/std"])\n'%(c,k,"".join('"//spikes/big/%s_%d", '%(d,k) for d in deps)))
+            own='"//elementary", ' if '"//elementary"' in open(src+"/BUILD.bazel").read() else ""
+            write(dst+"/BUILD.bazel",'load("@rattle//bazel:rules.bzl", "rattle_library")\n\nrattle_library(name = "%s_%d", deps = [%s"@rattle//library/std"])\n'%(c,k,own+"".join('"//spikes/big/%s_%d", '%(d,k) for d in deps)))
     write(P+"/top/src/main.rs","fn main() {\n"+"".join("    let _ = s2_simlab_%d::entry();\n"%k for k in range(1,n+1))+"}\n")
     write(P+"/top/BUILD.bazel",'load("@rattle//bazel:rules.bzl", "rattle_binary")\n\nrattle_binary(name = "top", o3 = True, deps = [%s"@rattle//library/std"])\n'%"".join('"//spikes/big/s2_simlab_%d", '%k for k in range(1,n+1)))
 def crate(n):

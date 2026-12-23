@@ -18,10 +18,13 @@ done < <(git ls-files --cached --others --exclude-standard -- 'BUILD.bazel' '*/B
 [ "$unregistered" = 0 ]
 
 # A crate may list modules that it leaves unproved, and a program still gets a verdict if it reaches nothing in them.
-if git grep -nE '\b(unproved|unproved_tests|axioms)\b *=' -- 'spikes/s2/*BUILD.bazel'; then
+if git grep -nE '\b(unproved|unproved_tests|axioms)\b *=' -- 'spikes/s2/*BUILD.bazel' 'elementary/*BUILD.bazel'; then
     echo "ci.sh: a simulation crate can't leave anything unproved or assume anything" >&2
     exit 1
 fi
+
+# The library's elementary functions give other bits with each compiler.
+spikes/s2/own_functions.py elementary spikes/s2/s2_*
 
 echo "== Build and prove"
 tools/rbuild ${1:+"$1"} build //...
@@ -35,5 +38,10 @@ tools/rbuild test --test_tag_filters=-gpu //...
 
 echo "== Stock Rust"
 spikes/s2/stock.sh
+
+echo "== The same results from both compilers"
+tools/rbuild build //elementary/probe //spikes/s2/s2_simlab
+elementary/accuracy.py measure bazel-bin/elementary/probe/probe spikes/s2/target/probe --count 3000
+spikes/s2/same_hashes.sh bazel-bin/spikes/s2/s2_simlab/s2_simlab spikes/s2/target/s2_simlab
 
 echo "ci.sh: everything passes"

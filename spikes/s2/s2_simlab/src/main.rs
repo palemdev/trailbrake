@@ -22,7 +22,8 @@ use std::process::ExitCode;
 const USAGE: &str = "usage: s2_simlab MANOEUVRE [CAR_FILE]
        s2_simlab csv FILE [CAR_FILE]
 manoeuvres: rest, launch, brake, corner, skidpad, step, determinism, threads, bench,
-            or all (the default), which includes csv";
+            or all (the default), which includes csv,
+            or hashes, to compare what two compilers make of the simulation";
 
 const CAR_FILE: &str = "data/roadster.car";
 
@@ -71,7 +72,7 @@ fn load(path: &str) -> Result<Car, String> {
 
 fn is_manoeuvre(name: &str) -> bool {
     match name {
-        "rest" | "launch" | "brake" | "corner" | "skidpad" | "step" | "determinism" | "csv" | "threads" | "bench" | "all" => true,
+        "rest" | "launch" | "brake" | "corner" | "skidpad" | "step" | "determinism" | "csv" | "threads" | "bench" | "hashes" | "all" => true,
         _ => false,
     }
 }
@@ -87,6 +88,7 @@ fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
         "determinism" => replay::determinism(car, report),
         "csv" => replay::csv(car, report, csv_path),
         "threads" => threads::threads(car, report),
+        "hashes" => replay::hashes(car, report),
         _ => replay::bench(car, report),
     }
 }

@@ -188,9 +188,16 @@ fn braking_moves_load_forward_by_the_closed_form() {
     let force = WheelForce { forward: -2000.0, ..FREE };
     let end = run(&params, &mut state, &flat(), [force; 4], 3000);
     // 8 m/s^2, the body's centre at its height now and the wheels' at their hubs.
-    let moment = 8.0 * (864.0 * state.position.z + 64.0 * end[0].rolling_radius + 72.0 * end[2].rolling_radius);
-    let front = 2.0 * 2344.59 + moment / 2.4;
-    assert!(near(end[0].load + end[1].load, front, 0.01 * front));
+    let hubs = wheel_centres(&params, &state);
+    let mut moment = 8.0 * (864.0 * state.position.z + 64.0 * hubs[0].z + 72.0 * hubs[2].z);
+    // The torques that keep the wheels' spin act on a longer lever, by two thirds of the tyres' sink.
+    for wheel in 0..4 {
+        moment += 2000.0 * (end[wheel].rolling_radius - hubs[wheel].z);
+    }
+    // Pitching about its own centre, the body carries the hubs back a little.
+    let behind = centre_of_mass(&params, &state).0.x - hubs[2].x;
+    let front = (9810.0 * behind + moment) / (hubs[0].x - hubs[2].x);
+    assert!(near(end[0].load + end[1].load, front, 0.0005 * front), "{} {front}", end[0].load + end[1].load);
     assert!(near(total_load(&end), 9810.0, 5.0));
     assert!(near(state.velocity.x, 40.0 - 24.0, 0.02));
     // Nose down: the front struts are in bump and body x points below the horizon.
@@ -408,13 +415,52 @@ fn wheels_point_where_steering_toe_and_camber_say() {
 }
 
 #[test]
+fn tyres_roll_on_a_radius_that_follows_a_third_of_their_sink() {
+    let mut params = sports_car();
+    params.rear.camber = table(&[(0.0, 0.0)]);
+    let mut state = initial(&params);
+    let sunk = contacts(&params, &state, 0.0, &flat())[2];
+    let sink = 2560.41 / 210_000.0;
+    assert!(near(sunk.rolling_radius, 0.31 - sink / 3.0, 1e-7), "{}", sunk.rolling_radius);
+    // The contact point is still on the ground.
+    assert!(near(sunk.point.z, 0.0, 1e-12));
+    state.position.z = 5.0;
+    assert!(near(contacts(&params, &state, 0.0, &flat())[2].rolling_radius, 0.31, 1e-12));
+}
+
+/// The ground's force pushes the car, turns the wheels and rubs. A wheel without slip doesn't rub, so
+/// what the first two take has to add up to what the driveshafts put in.
+#[test]
+fn rolling_without_slip_takes_and_gives_no_power() {
+    let params = without_losses();
+    let mut state = initial(&params);
+    state.velocity.x = 20.0;
+    let ground = flat();
+    let before = energy(&params, &state, &ground);
+    let mut work = 0.0;
+    for _ in 0..2000 {
+        let now = contacts(&params, &state, 0.0, &ground);
+        let force = WheelForce { forward: 1000.0, ..FREE };
+        // Massless wheels: the shafts' torque is the ground's.
+        let forces = rolling(&now, [force; 4]);
+        for wheel in 0..4 {
+            let axis = now[wheel].left * now[wheel].camber.cos() - now[wheel].normal * now[wheel].camber.sin();
+            let spin = now[wheel].speed_forward / now[wheel].rolling_radius;
+            work += forces[wheel].axle_torque * (spin - axis.dot(state.angular_velocity)) * DT;
+        }
+        advance(&params, &mut state, &now, &forces, DT);
+    }
+    let gained = energy(&params, &state, &ground) - before;
+    assert!(gained > 100_000.0 && near(work, gained, 0.001 * gained), "{work} {gained}");
+}
+
+#[test]
 fn contact_speeds_follow_the_body() {
     let mut params = sports_car();
     params.rear.camber = table(&[(0.0, 0.0)]);
     params.rear.toe = table(&[(0.0, 0.0)]);
     let mut state = initial(&params);
-    let radius = contacts(&params, &state, 0.0, &flat())[2].rolling_radius;
-    assert!(near(radius, 0.31 - 2560.41 / 210_000.0, 1e-7));
+    let height = 0.31 - 2560.41 / 210_000.0;
     // Yaw to the left takes the rear to the right, and the left side backwards.
     state.angular_velocity = vec3(0.0, 0.0, 1.0);
     let yawing = contacts(&params, &state, 0.0, &flat());
@@ -426,7 +472,7 @@ fn contact_speeds_follow_the_body() {
     // Pitch moves the hubs, but turns no wheel.
     state.angular_velocity = vec3(0.0, 1.0, 0.0);
     let pitching = contacts(&params, &state, 0.0, &flat());
-    assert!(near(pitching[2].speed_forward, radius - 0.46, 0.01));
+    assert!(near(pitching[2].speed_forward, height - 0.46, 0.01));
     // In bump, a wheel swings outwards about a raised roll centre.
     state.angular_velocity = ZERO;
     state.travel_speed = [1.0; 4];
@@ -555,6 +601,7 @@ fn conservation_errors(params: &ChassisParams, start: ChassisState, scale: f64, 
     for step in 0..steps {
         let time = step as f64 * dt;
         let now = contacts(params, &state, (7.0 * time).sin(), &ground);
+        let hubs = wheel_centres(params, &state);
         let weight = vec3(0.0, 0.0, -GRAVITY * total_mass(params));
         momentum += weight * dt;
         angular += centre_of_mass(params, &state).0.cross(weight) * dt;
@@ -571,7 +618,9 @@ fn conservation_errors(params: &ChassisParams, start: ChassisState, scale: f64, 
             let contact = now[wheel];
             let push = contact.forward * force.forward + contact.left * force.left + contact.normal * contact.load;
             let axis = contact.left * contact.camber.cos() - contact.normal * contact.camber.sin();
-            let to_spin = force.axle_torque - force.forward * contact.rolling_radius;
+            // The wheel's share. It leaves out what the load does by acting ahead of the contact point.
+            let height = (hubs[wheel] - contact.point).dot(contact.normal) * contact.camber.cos();
+            let to_spin = force.axle_torque - force.forward * height;
             momentum += push * dt;
             angular += (contact.point.cross(push) + contact.normal * force.aligning - axis * to_spin) * dt;
             work += dt

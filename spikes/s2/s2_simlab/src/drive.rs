@@ -112,7 +112,8 @@ pub fn cruising_gear(car: &Car, speed: f64) -> usize {
 /// A closed-loop driver. It keeps the slip near the tyres' peak and counts its shifts.
 pub struct Driver {
     front_slip: f64,
-    rear_slip: f64,
+    /// Where the rear tyres push hardest.
+    pub rear_slip: f64,
     front_radius: f64,
     rear_radius: f64,
     shift_speed: f64,
@@ -146,9 +147,13 @@ impl Driver {
 
     /// Full throttle, less what would spin the rear wheels past their peak.
     pub fn accelerate(&self, state: &State) -> f64 {
+        pedal(self.drive_slip(state), self.rear_slip)
+    }
+
+    /// Of the rear wheel that turns faster.
+    pub fn drive_slip(&self, state: &State) -> f64 {
         let spin = &state.powertrain.wheel_spin;
-        let slip = slip_ratio(state, spin[2].max(spin[3]), self.rear_radius);
-        pedal(slip, self.rear_slip)
+        slip_ratio(state, spin[2].max(spin[3]), self.rear_radius)
     }
 
     /// Full brakes, less what would lock an axle.

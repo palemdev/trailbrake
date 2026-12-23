@@ -32,6 +32,7 @@ fn car() -> PowertrainParams {
         shift_time: 0.08,
         differential_preload: 60.0,
         differential_ramp: 0.35,
+        differential_coast_ramp: 0.2,
         brake_torque: 4200.0,
         brake_bias: 0.68,
         wheel_inertia: 0.9,
@@ -322,6 +323,48 @@ fn differential_sends_torque_to_the_wheel_with_grip() {
     assert!(near(difference, 60.0 + 0.35 * sum / 0.93, 0.005 * difference), "{difference} {sum}");
 }
 
+/// The cage pushes the ramps' other faces when the engine brakes, and when it drives in reverse.
+#[test]
+fn differential_locks_less_against_a_backward_torque() {
+    let params = car();
+    let mut seen = [0.0; 2];
+    for (i, gear) in [2, -1].into_iter().enumerate() {
+        let cage = 420.0 / gearbox::ratio(&params, gear);
+        let mut state = in_gear(&params, gear, cage);
+        let mut last = [0.0; 4];
+        for _ in 0..1_500 {
+            let mut input = pedals(if gear > 0 { 0.0 } else { 0.8 }, 0.0);
+            // The right wheel meets no resistance, but the left one is held a little slower.
+            input.ground_torque[2] = -last[2] + 50.0 * (cage - 4.0 - state.wheel_spin[2]);
+            input.ground_torque[3] = -last[3] + 50.0 * (cage + 4.0 - state.wheel_spin[3]);
+            last = step(&params, &mut state, &input).drive_torque;
+        }
+        assert!(state.wheel_spin[3] > state.wheel_spin[2] + 7.0);
+        let sum = last[2] + last[3];
+        // The losses take from what drives, and add to what brakes.
+        let cage_torque = if gear > 0 { sum / 1.07 } else { sum / 0.93 };
+        assert!(cage_torque < -100.0, "{cage_torque}");
+        let expected = 60.0 - 0.2 * cage_torque;
+        assert!(near(last[2] - last[3], expected, 0.001 * expected), "{gear}: {last:?}, {expected}");
+        seen[i] = last[2] - last[3];
+    }
+    assert!(seen[1] > seen[0]);
+}
+
+/// With nothing on the wheels but their inertia, the clutch torque is far from the engine's, which the
+/// first pass assumes.
+#[test]
+fn differential_limit_holds_without_a_load() {
+    let params = car();
+    let mut state = in_gear(&params, 1, 30.0);
+    state.wheel_spin = [0.0, 0.0, 20.0, 40.0];
+    let out = step(&params, &mut state, &pedals(1.0, 0.0));
+    let sum = out.drive_torque[2] + out.drive_torque[3];
+    let expected = 60.0 + 0.35 * sum / 0.93;
+    let difference = out.drive_torque[2] - out.drive_torque[3];
+    assert!(near(difference, expected, 0.01 * expected), "{difference} {expected}");
+}
+
 #[test]
 fn differential_turns_as_one_until_it_breaks_away() {
     let params = car();
@@ -489,6 +532,58 @@ fn car_launches_and_changes_up_to_speed() {
     }
     // At best 6000 N of grip, or 149 kW less losses. Both give over 4.6 s together.
     assert!(time > 4.6 && time < 6.5, "{time}");
+}
+
+/// The flywheel's surplus must not reach the tyres, at a launch or after an upshift.
+#[test]
+fn clutch_passes_on_no_more_than_the_engine_makes() {
+    let params = car();
+    let mut state = initial(&params);
+    let mut road = dry(0.0);
+    let mut input = pedals(1.0, 0.0);
+    let mut slipped = [0.0; 7];
+    for _ in 0..8_000 {
+        if state.engine_speed > 760.0 && state.gear == state.next_gear && state.gear < 6 {
+            input.shift_up += 1;
+        }
+        let before = state;
+        let out = roll(&params, &mut state, &mut road, &input);
+        let gear = state.gear;
+        let lead = before.engine_speed - 0.5 * (before.wheel_spin[2] + before.wheel_spin[3]) * gearbox::ratio(&params, gear);
+        if lead > 10.0 && before.gear == gear && gear == state.next_gear {
+            slipped[gear as usize] += DT;
+            let made = params.torque.at(before.engine_speed);
+            assert!(out.clutch_torque <= made + 1e-6, "gear {gear}: {} of {made}", out.clutch_torque);
+        }
+    }
+    // It takes a second at the launch, and a quarter of one after a shift.
+    assert!(slipped[1] > 0.3 && slipped[1] < 1.5, "{}", slipped[1]);
+    assert!(slipped[2] > 0.0 && slipped[2] < 0.25 && slipped[3] < 0.25, "{} {}", slipped[2], slipped[3]);
+    assert!(state.gear >= 3);
+}
+
+#[test]
+fn clutch_stays_closed_at_low_revs() {
+    let params = car();
+    let ratio = gearbox::ratio(&params, 3);
+    let (state, out) = on_dyno(&params, 3, 150.0 / ratio, 1.0);
+    assert!(near(state.engine_speed, 150.0, 0.5), "{}", state.engine_speed);
+    assert!(near(out.clutch_torque, params.torque.at(150.0), 0.5), "{}", out.clutch_torque);
+}
+
+#[test]
+fn slow_engine_is_pulled_up_gently() {
+    let params = car();
+    let mut state = in_gear(&params, 3, 70.0);
+    state.engine_speed = params.idle_speed;
+    let mut road = dry(70.0 * RADIUS);
+    let mut time = 0.0;
+    while state.engine_speed < state.wheel_spin[2] * gearbox::ratio(&params, 3) - 10.0 && time < 2.0 {
+        let out = roll(&params, &mut state, &mut road, &pedals(0.0, 0.0));
+        assert!(out.clutch_torque <= 0.0 && out.clutch_torque >= -96.0 - 1e-9, "{}", out.clutch_torque);
+        time += DT;
+    }
+    assert!(time > 0.2 && time < 0.8, "{time}");
 }
 
 #[test]

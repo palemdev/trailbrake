@@ -80,9 +80,12 @@ fn corner(
     let lever = contact.point - state.position - state.orientation.rotate(arm);
     let grip = contact.forward * force.forward + contact.left * force.left;
     let axis = contact.left * contact.camber.cos() - contact.normal * contact.camber.sin();
+    // About the axle the wheel turns freely, so all that comes through it is what brakes and shafts do.
+    // The first term's part about it is taken out again.
+    let height = -lever.dot(contact.normal) * contact.camber.cos();
     let moment = lever.cross(grip)
         + contact.normal * force.aligning
-        + axis * (force.forward * contact.rolling_radius - force.axle_torque);
+        + axis * (force.forward * height - force.axle_torque);
     let spin = to_body.rotate(state.angular_velocity);
     Corner {
         mass: axle_of(params, wheel).unsprung_mass,

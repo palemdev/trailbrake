@@ -67,6 +67,7 @@ efficiency = 0.92
 shift_time = 0.15
 differential_preload = 60
 differential_ramp = 0.35
+differential_coast_ramp = 0.2
 brake_torque = 4500
 brake_bias = 0.70
 wheel_inertia = 1.0
@@ -168,6 +169,7 @@ fn reads_every_field() {
     assert!(powertrain.reverse_ratio == 3.2 && powertrain.final_ratio == 4.1);
     assert!(powertrain.efficiency == 0.92 && powertrain.shift_time == 0.15);
     assert!(powertrain.differential_preload == 60.0 && powertrain.differential_ramp == 0.35);
+    assert!(powertrain.differential_coast_ramp == 0.2);
     assert!(powertrain.brake_torque == 4500.0 && powertrain.brake_bias == 0.7);
     assert!(powertrain.wheel_inertia == 1.0);
 
@@ -194,7 +196,7 @@ fn reports_each_missing_field() {
             assert!(error.message.contains(name.trim()), "{}", error.message);
         }
     }
-    assert!(fields == 9 + 2 * 16 + 16 + 2 * 15);
+    assert!(fields == 9 + 2 * 16 + 17 + 2 * 15);
 }
 
 #[test]

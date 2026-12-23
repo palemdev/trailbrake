@@ -109,8 +109,10 @@ pub struct WheelContact {
     pub speed_left: f64,
     /// Against the ground, positive if the top leans to the wheel's left.
     pub camber: f64,
-    /// The lever of `WheelForce::forward` about the axle, which is the hub's height over the ground
-    /// but for camber.
+    /// The way that a wheel without slip rolls per radian. The slip goes by it, and so does the torque
+    /// of `WheelForce::forward` about the axle, so that slip only takes power. It is more than the
+    /// hub's height, since a tyre that sinks hardly gets a shorter tread. The load then acts a few mm
+    /// off `point`, which makes up for the difference.
     pub rolling_radius: f64,
 }
 

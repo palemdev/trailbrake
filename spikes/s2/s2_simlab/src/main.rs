@@ -6,12 +6,14 @@
 //!
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
+mod bicycle;
 mod drive;
 mod estimate;
 mod manoeuvres;
 mod replay;
 mod report;
 mod threads;
+mod turns;
 
 use report::Report;
 use s2_sim::Car;
@@ -19,7 +21,8 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: s2_simlab MANOEUVRE [CAR_FILE]
        s2_simlab csv FILE [CAR_FILE]
-manoeuvres: rest, launch, brake, corner, determinism, threads, bench, or all (the default), which includes csv";
+manoeuvres: rest, launch, brake, corner, skidpad, step, determinism, threads, bench,
+            or all (the default), which includes csv";
 
 const CAR_FILE: &str = "data/roadster.car";
 
@@ -68,7 +71,7 @@ fn load(path: &str) -> Result<Car, String> {
 
 fn is_manoeuvre(name: &str) -> bool {
     match name {
-        "rest" | "launch" | "brake" | "corner" | "determinism" | "csv" | "threads" | "bench" | "all" => true,
+        "rest" | "launch" | "brake" | "corner" | "skidpad" | "step" | "determinism" | "csv" | "threads" | "bench" | "all" => true,
         _ => false,
     }
 }
@@ -78,7 +81,9 @@ fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
         "rest" => manoeuvres::rest(car, report),
         "launch" => manoeuvres::launch(car, report),
         "brake" => manoeuvres::brake(car, report),
-        "corner" => manoeuvres::corner(car, report),
+        "corner" => turns::corner(car, report),
+        "skidpad" => turns::skidpad(car, report),
+        "step" => turns::step_steer(car, report),
         "determinism" => replay::determinism(car, report),
         "csv" => replay::csv(car, report, csv_path),
         "threads" => threads::threads(car, report),
@@ -88,7 +93,7 @@ fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
 
 fn all(car: &Car, report: &mut Report) {
     let csv_path = format!("/tmp/s2_simlab_{}.csv", std::process::id());
-    for name in ["rest", "launch", "brake", "corner", "determinism", "csv", "threads", "bench"] {
+    for name in ["rest", "launch", "brake", "corner", "skidpad", "step", "determinism", "csv", "threads", "bench"] {
         run(name, &csv_path, car, report);
     }
     if let Err(error) = std::fs::remove_file(&csv_path) {

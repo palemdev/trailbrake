@@ -14,7 +14,7 @@ out=$(mktemp -d "${TMPDIR:-/tmp}/tb-platform.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
 sources=(src/api.c src/platform.c src/audio.c tests/platform_stub.c tests/platform_test.c)
-wrapped=(SDL_CreateWindow SDL_GetWindowPixelDensity SDL_SetWindowSize SDL_PutAudioStreamData)
+wrapped=(SDL_CreateWindow SDL_GetWindowPixelDensity SDL_SetWindowSize SDL_PutAudioStreamData SDL_OpenAudioDeviceStream)
 flags=(-std=c17 -Iinclude -g -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -pthread)
 
 build() { # name, more flags

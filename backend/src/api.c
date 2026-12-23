@@ -24,7 +24,6 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "tb_internal.h"
-#include <math.h>
 #include <poll.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -284,20 +283,14 @@ static int32_t window_request(bool accepted, const char *what) {
     return TB_OK;
 }
 
-// Any thread: `admit`. Any arguments: both sides are range-checked. SDL measures windows in points,
-// which are pixels divided by the density. The window system may choose another size; the caller
-// learns the real one from TB_EVENT_RESIZED.
+// Any thread: `admit`. Any arguments: both sides are range-checked. The window system may choose
+// another size; the caller learns the real one from TB_EVENT_RESIZED.
 int32_t tb_window_set_size(uint32_t width, uint32_t height) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
     if (!valid_side(width, MAX_WINDOW_SIDE) || !valid_side(height, MAX_WINDOW_SIDE)) return TB_ERR_ARGUMENT;
-    SDL_Window *window = tb_platform_window();
-    if (window == NULL) return TB_ERR_STATE;
-    float density = SDL_GetWindowPixelDensity(window);
-    if (!all_finite(&density, 1) || density < 0.1f) density = 1.0f; // 0 is SDL's error value
-    int points_wide = SDL_max((int)lroundf((float)width / density), 1);
-    int points_high = SDL_max((int)lroundf((float)height / density), 1);
-    return window_request(SDL_SetWindowSize(window, points_wide, points_high), "resizing the window");
+    if (tb_platform_window() == NULL) return TB_ERR_STATE;
+    return window_request(tb_platform_set_size(width, height), "resizing the window");
 }
 
 // Any thread: `admit`. No arguments. TB_ERR_STATE without a window.

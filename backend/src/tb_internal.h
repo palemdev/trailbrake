@@ -39,6 +39,7 @@ void tb_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 int32_t tb_platform_init(const TbConfig *config, const char *title); // no window if headless
 void tb_platform_shutdown(void);
 SDL_Window *tb_platform_window(void); // null if headless
+bool tb_platform_set_size(uint32_t width, uint32_t height); // needs a window
 int32_t tb_platform_poll(TbEvent *out, size_t out_len);
 int32_t tb_platform_rumble(uint32_t device, float low, float high, uint32_t duration_ms);
 

@@ -107,6 +107,23 @@ impl Settings {
         self.present.set(setting, number);
     }
 
+    /// The file said `before`, and says `now`. What the player hasn't changed since follows it.
+    pub(super) fn adopt(&mut self, before: &Values, now: &Values) {
+        for setting in Setting::ALL {
+            let (old, new) = (before.number(setting), now.number(setting));
+            if self.saved.number(setting) == old {
+                self.saved.set(setting, new);
+                if self.present.number(setting) == old {
+                    self.present.set(setting, new);
+                }
+            }
+        }
+        if self.saved.controls() == before.controls() {
+            self.saved.set_controls(*now.controls());
+            self.present.set_controls(*now.controls());
+        }
+    }
+
     fn count_change(&mut self, before: &Values) {
         if self.saved != *before {
             self.changes = self.changes.wrapping_add(1);

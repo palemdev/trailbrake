@@ -236,11 +236,15 @@ impl Devices {
         &self.controls
     }
 
-    /// Lets go of everything, so that no key goes on with a job that it no longer has.
+    /// Lets go of all keys and buttons, so that none goes on with a job that it no longer has. The stick and the triggers
+    /// always have the same, and stay as they stand.
     pub fn set_controls(&mut self, controls: Controls) {
         if self.controls != controls {
             self.controls = controls;
-            self.release();
+            self.keys.clear();
+            for i in 0..self.pads.len() {
+                self.pads[i].pressed.clear();
+            }
         }
     }
 

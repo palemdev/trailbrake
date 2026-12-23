@@ -77,7 +77,18 @@ pub(super) fn write(values: &Values, unknown: &[Unknown]) -> Vec<u8> {
     for control in Control::ALL {
         writer.words(BUTTONS, name_of(control), &number_or_none(values.controls().on(control).button));
     }
-    writer.keep(unknown);
+    // A control of a newer version whose key has a job here now. Two jobs would cost the player all keys there, and
+    // without its line that control gets a free one.
+    let mut unknown = unknown.to_vec();
+    for unknown in &mut unknown {
+        unknown.drop_fields(KEYS, |value| {
+            value.split(',').any(|key| key.trim().parse::<u32>().is_ok_and(|key| values.controls().of_key(key).is_some()))
+        });
+        unknown.drop_fields(BUTTONS, |value| {
+            value.trim().parse::<u32>().is_ok_and(|button| values.controls().of_button(button).is_some())
+        });
+    }
+    writer.keep(&unknown);
     writer.finish(COMMENT).into_bytes()
 }
 

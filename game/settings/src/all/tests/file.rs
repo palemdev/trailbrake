@@ -151,3 +151,39 @@ fn no_file_makes_it_panic() {
         assert!(again.values == found.values && again.complaint.is_none());
     }
 }
+
+/// A name in the file never gets another meaning, and neither do the defaults change by chance.
+#[test]
+fn the_names_and_defaults_are_these() {
+    let standard = "[driving]\nabs = on\ntraction_control = on\nautomatic_shifting = on\n\n\
+        [display]\nfullscreen = on\nspeed_unit = km/h\ncamera = behind\nframe_rate = on\n\n\
+        [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
+        [controls]\nrumble = 100\nmouse_speed = 100\n\n\
+        [keys]\nleft = 4, 80\nright = 7, 79\nthrottle = 26, 82\nbrake = 22, 81\nshift_up = 8\nshift_down = 20\n\
+        back_on_the_track = 23\nback_to_the_start = 21\npause = 19\nnext_camera = 6\nabs = 30\ntraction_control = 31\n\
+        automatic_shifting = 32\nmouse_steering = 16\n\n\
+        [buttons]\nleft = none\nright = none\nthrottle = none\nbrake = none\nshift_up = 10\nshift_down = 9\n\
+        back_on_the_track = 2\nback_to_the_start = 4\npause = none\nnext_camera = 3\nabs = 13\ntraction_control = 14\n\
+        automatic_shifting = 11\nmouse_steering = none\n";
+    assert!(text_of(&Found::standard()).ends_with(standard));
+    for (words, setting, place) in [("speed_unit = mph", Setting::SpeedUnit, 1), ("camera = cockpit", Setting::Camera, 1),
+        ("camera = bonnet", Setting::Camera, 2), ("camera = above", Setting::Camera, 3)]
+    {
+        let found = read_text(&format!("[display]\n{words}\n"));
+        assert!(found.complaint.is_none() && found.values.choice(setting) == place);
+    }
+}
+
+/// Two jobs for one key would cost the player all keys in the newer version.
+#[test]
+fn a_newer_control_loses_a_key_that_has_a_job_now() {
+    let mut found = read_text("[keys]\nhorn = 11, 12\nlights = 13\n[buttons]\nhorn = 7\nlights = 8\n[new]\nfield = 11\n");
+    let mut controls = *found.values.controls();
+    assert!(controls.assign_key(Control::ShiftUp, true, 12).is_ok() && controls.assign_button(Control::Pause, 8).is_ok());
+    found.values.set_controls(controls);
+    let written = text_of(&found);
+    assert!(!written.contains("horn = 11") && !written.contains("lights = 8"));
+    for line in ["shift_up = 8, 12\n", "lights = 13\n", "horn = 7\n", "field = 11\n"] {
+        assert!(written.contains(line));
+    }
+}

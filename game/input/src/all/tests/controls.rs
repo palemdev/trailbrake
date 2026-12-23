@@ -105,6 +105,10 @@ fn a_key_swaps_moves_or_stays() {
     assert!(controls.assign_key(Control::Throttle, false, C) == Ok(()) && controls == before);
     assert!(controls.assign_key(Control::Throttle, true, C) == Ok(()));
     assert!(controls.on(Control::Throttle).keys == [None, Some(C)]);
+    // The first place can be the empty one, too.
+    let before = controls;
+    assert!(controls.assign_key(Control::Throttle, false, SPACE) == Err(Refusal::OnlyKeyOf(Control::NextCamera)));
+    assert!(controls == before);
     assert!(is_sound(&controls));
 }
 
@@ -228,4 +232,21 @@ fn buttons_have_the_names_of_the_pad() {
     assert!(devices.pad_kind() == PadKind::PlayStation);
     give(&mut devices, Event::PadRemoved(PadId(1)));
     assert!(devices.pad_kind() == PadKind::Xbox);
+}
+
+/// The driver may assign a key with the trigger down.
+#[test]
+fn new_controls_let_go_of_buttons_but_not_of_the_trigger() {
+    let mut devices = Devices::new();
+    give(&mut devices, Event::PadAdded { pad: PadId(1), kind: PadKind::Xbox });
+    give(&mut devices, Event::PadAxis { pad: PadId(1), axis: 5, value: 1.0 });
+    let mut controls = Controls::standard();
+    assert!(controls.assign_button(Control::Brake, WEST).is_ok());
+    devices.set_controls(controls);
+    button(&mut devices, WEST, true);
+    assert!(devices.raw().throttle == 1.0 && devices.raw().brake == 1.0);
+    key(&mut devices, G, true);
+    assert!(controls.assign_key(Control::Left, true, G).is_ok());
+    devices.set_controls(controls);
+    assert!(devices.raw().throttle == 1.0 && devices.raw().brake == 0.0 && devices.raw().steering == 0.0);
 }

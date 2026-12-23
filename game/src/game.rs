@@ -140,7 +140,7 @@ impl<'a> Game<'a> {
     /// Ends the session, and gives its timing and the paths of the recordings.
     pub fn end(mut self) -> (Timing, Vec<String>) {
         let most = Duration::from_millis(LAST_SAVE_MS);
-        let is_saved = self.keeper.finish(&self.store, &self.settings, most);
+        let is_saved = self.keeper.finish(&self.store, &mut self.settings, most);
         if !self.store.finish(most) || !is_saved {
             complain("the last changes of the settings weren't saved");
         }
@@ -341,7 +341,7 @@ impl<'a> Game<'a> {
         self.notice_jumps(backend, reading)?;
         self.notice_lost_recording();
         self.log_laps(reading);
-        if let Some(complaint) = self.keeper.pass(&self.store, &self.settings, frame_time) {
+        if let Some(complaint) = self.keeper.pass(&self.store, &mut self.settings, frame_time) {
             self.warn(complaint);
         }
         self.notice.pass(self.painter.hud(), frame_time);

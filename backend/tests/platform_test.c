@@ -748,9 +748,10 @@ static void test_window(void) {
     push(motion);
     CHECK(drain(out, 8) == 1 && out[0].x == 3.0f && out[0].a == 151);
     SDL_Event button = event_of(SDL_EVENT_MOUSE_BUTTON_DOWN);
+    button.button.x = 41.0f;
     button.button.y = 101.0f;
     push(button);
-    CHECK(drain(out, 8) == 1 && out[0].y == 151.0f);
+    CHECK(drain(out, 8) == 1 && out[0].x == 61.0f && out[0].y == 151.0f);
     // A captured mouse reports its own steps.
     CHECK(tb_mouse_mode(TB_MOUSE_CAPTURED) == TB_OK && tb_mouse_mode(TB_MOUSE_CAPTURED) == TB_OK);
     discard_events();

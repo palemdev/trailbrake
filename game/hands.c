@@ -5,9 +5,12 @@
 //
 // Each line of the file is a time in ms since the game's first look at its events, what happens, and two numbers:
 //   axis AXIS VALUE | button BUTTON DOWN | key SCANCODE DOWN | mouse RIGHT DOWN | point X Y | click BUTTON DOWN |
-//   wheel RIGHT AWAY | unplug 0 0 | quit 0 0
+//   wheel RIGHT AWAY | unplug 0 0 | small DOWN 0 | quit 0 0
 // `mouse` is a push, and `point` a place in the window, where clicks are then. The gamepad is there before the game asks
-// for one.
+// for one. `small` minimises the window or brings it back, which no
+// desktop without a panel can do.
+//
+// It also writes down when the pointer is shown, hidden or captured, since no picture has it.
 #define _GNU_SOURCE
 #include <SDL3/SDL.h>
 #include <dlfcn.h>
@@ -97,6 +100,12 @@ static void act(const Act *it) {
         event.type = SDL_EVENT_MOUSE_WHEEL;
         event.wheel.x = (float)it->a;
         event.wheel.y = (float)it->b;
+    } else if (strcmp(it->what, "small") == 0) {
+        SDL_Window **windows = SDL_GetWindows(NULL);
+        if (windows == NULL || windows[0] == NULL) give_up("no window");
+        event.type = it->a != 0 ? SDL_EVENT_WINDOW_MINIMIZED : SDL_EVENT_WINDOW_RESTORED;
+        event.window.windowID = SDL_GetWindowID(windows[0]);
+        SDL_free(windows);
     } else if (strcmp(it->what, "unplug") == 0) {
         SDL_DetachVirtualJoystick(pad_id);
         return;
@@ -104,6 +113,18 @@ static void act(const Act *it) {
         event.type = SDL_EVENT_QUIT;
     }
     SDL_PushEvent(&event);
+}
+
+bool SDL_ShowCursor(void) {
+    bool (*real)(void) = dlsym(RTLD_NEXT, "SDL_ShowCursor");
+    fprintf(stderr, "hands: the pointer is shown\n");
+    return real();
+}
+
+bool SDL_HideCursor(void) {
+    bool (*real)(void) = dlsym(RTLD_NEXT, "SDL_HideCursor");
+    fprintf(stderr, "hands: the pointer is hidden\n");
+    return real();
 }
 
 void SDL_PumpEvents(void) {

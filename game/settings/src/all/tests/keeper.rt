@@ -1,0 +1,259 @@
+#![dialect(Rust)]
+
+use super::super::keeper::{begin, Order};
+use super::super::{Keeper, Opened, Setting, Settings};
+use std::time::Duration;
+use store::{Answer, Outcome, Problem, Store};
+
+const FRAME: f64 = 0.25;
+
+fn open(text: &str) -> Opened {
+    begin(Ok(Answer::Bytes(text.as_bytes().to_vec())))
+}
+
+fn bytes(text: &str) -> Outcome {
+    Ok(Answer::Bytes(text.as_bytes().to_vec()))
+}
+
+fn other() -> Problem {
+    Problem::Other(String::from("no space left"))
+}
+
+/// Which frame gives an order, of the next ten.
+fn wait(keeper: &mut Keeper, settings: &Settings) -> Option<(u32, Order)> {
+    for frame in 0..10 {
+        if let Some(order) = keeper.next(settings, FRAME, false) {
+            return Some((frame, order));
+        }
+    }
+    None
+}
+
+fn text(order: Order) -> String {
+    match order {
+        Order::Write(bytes) => String::from_utf8(bytes).unwrap(),
+        _ => String::new(),
+    }
+}
+
+#[test]
+fn it_is_saved_a_second_after_the_last_change() {
+    let Opened { mut keeper, mut settings, complaint } = begin(Err(Problem::Missing));
+    assert!(complaint.is_none() && wait(&mut keeper, &settings).is_none());
+    settings.choose(Setting::Rumble, 50.0);
+    for _ in 0..3 {
+        assert!(keeper.next(&settings, FRAME, false).is_none());
+    }
+    settings.choose(Setting::Rumble, 55.0);
+    let (frame, order) = wait(&mut keeper, &settings).unwrap();
+    assert!(frame == 4 && text(order).contains("rumble = 55\n"));
+    // Nothing more before the answer, and nothing after it.
+    assert!(wait(&mut keeper, &settings).is_none());
+    assert!(keeper.answered(Ok(Answer::Done), &mut settings).is_none() && wait(&mut keeper, &settings).is_none());
+    // What isn't a change by the player isn't saved.
+    settings.suppose(Setting::Fullscreen, 0.0);
+    settings.choose(Setting::Rumble, 55.0);
+    assert!(wait(&mut keeper, &settings).is_none());
+}
+
+#[test]
+fn a_change_during_a_save_is_saved_after_it() {
+    let Opened { mut keeper, mut settings, .. } = open("");
+    settings.choose(Setting::Volume, 50.0);
+    assert!(wait(&mut keeper, &settings).is_some());
+    settings.choose(Setting::Volume, 60.0);
+    assert!(wait(&mut keeper, &settings).is_none());
+    assert!(keeper.answered(Ok(Answer::Done), &mut settings).is_none());
+    let (_, order) = wait(&mut keeper, &settings).unwrap();
+    assert!(text(order).contains("\nvolume = 60\n"));
+    assert!(keeper.answered(Ok(Answer::Done), &mut settings).is_none() && wait(&mut keeper, &settings).is_none());
+}
+
+#[test]
+fn at_the_end_it_doesnt_wait() {
+    let Opened { mut keeper, mut settings, .. } = open("");
+    assert!(keeper.next(&settings, 0.0, true).is_none());
+    settings.toggle(Setting::Abs);
+    assert!(matches!(keeper.next(&settings, 0.0, true), Some(Order::Write(_))));
+    assert!(keeper.next(&settings, 0.0, true).is_none());
+}
+
+const DAMAGED: &str = "[driving]\nabs = off\n[controls]\nrumble = loud\n[new]\nfield = 1\n";
+
+#[test]
+fn a_damaged_file_is_copied_before_the_first_save() {
+    let Opened { mut keeper, mut settings, complaint } = open(DAMAGED);
+    assert!(complaint.is_some());
+    // It stays as long as the player changes nothing.
+    assert!(wait(&mut keeper, &settings).is_none() && keeper.next(&settings, 0.0, true).is_none());
+    settings.choose(Setting::Rumble, 30.0);
+    assert!(wait(&mut keeper, &settings).unwrap().1 == Order::Look);
+    assert!(wait(&mut keeper, &settings).is_none());
+    assert!(keeper.answered(bytes(DAMAGED), &mut settings).is_none());
+    // The rest follows at once.
+    assert!(wait(&mut keeper, &settings) == Some((0, Order::Copy(DAMAGED.as_bytes().to_vec()))));
+    assert!(wait(&mut keeper, &settings).is_none());
+    assert!(keeper.answered(Ok(Answer::Done), &mut settings).is_none());
+    let (frame, order) = wait(&mut keeper, &settings).unwrap();
+    let written = text(order);
+    assert!(frame == 0 && written.contains("rumble = 30\n") && written.contains("\nabs = off\n") && written.contains("field = 1\n"));
+    assert!(keeper.answered(Ok(Answer::Done), &mut settings).is_none());
+    settings.choose(Setting::Rumble, 35.0);
+    assert!(matches!(wait(&mut keeper, &settings), Some((_, Order::Write(_)))));
+}
+
+/// On a full disk, nothing touches the file, which still has the settings that were right.
+#[test]
+fn a_damaged_file_without_a_copy_is_never_overwritten() {
+    let Opened { mut keeper, mut settings, .. } = open(DAMAGED);
+    for number in 0..3 {
+        settings.toggle(Setting::Automatic);
+        assert!(wait(&mut keeper, &settings).unwrap().1 == Order::Look);
+        assert!(keeper.answered(bytes(DAMAGED), &mut settings).is_none());
+        assert!(matches!(wait(&mut keeper, &settings), Some((0, Order::Copy(_)))));
+        // It is told once.
+        assert!(keeper.answered(Err(other()), &mut settings).is_some() == (number == 0));
+        assert!(wait(&mut keeper, &settings).is_none());
+    }
+    settings.toggle(Setting::Automatic);
+    assert!(wait(&mut keeper, &settings).unwrap().1 == Order::Look);
+    assert!(keeper.answered(Err(other()), &mut settings).is_none() && wait(&mut keeper, &settings).is_none());
+}
+
+/// By hand, or by another game.
+#[test]
+fn a_file_that_was_corrected_meanwhile_counts() {
+    let Opened { mut keeper, mut settings, .. } = open(DAMAGED);
+    settings.suppose(Setting::Volume, 20.0);
+    settings.choose(Setting::MouseSpeed, 150.0);
+    assert!(wait(&mut keeper, &settings).unwrap().1 == Order::Look);
+    let corrected = "[controls]\nrumble = 30\nmouse_speed = 50\n[sound]\nvolume = 80\n[keys]\nthrottle = 44\n[newer]\nfield = 2\n";
+    assert!(keeper.answered(bytes(corrected), &mut settings).is_none());
+    // What the player has changed in the game stays, and so does an option of the command line.
+    assert!(settings.present().number(Setting::Rumble) == 30.0 && settings.present().number(Setting::MouseSpeed) == 150.0);
+    assert!(settings.present().number(Setting::Volume) == 20.0);
+    // There is nothing to copy any more.
+    let (frame, order) = wait(&mut keeper, &settings).unwrap();
+    let written = text(order);
+    assert!(frame == 0);
+    for line in ["rumble = 30\n", "mouse_speed = 150\n", "\nvolume = 80\n", "throttle = 44\n", "\nabs = on\n", "[newer]\nfield = 2\n"] {
+        assert!(written.contains(line));
+    }
+    // With another mistake, it is that text of which there is a copy.
+    let Opened { mut keeper, mut settings, .. } = open(DAMAGED);
+    settings.toggle(Setting::Automatic);
+    assert!(wait(&mut keeper, &settings).is_some());
+    assert!(keeper.answered(bytes("[controls]\nrumble = 30\nmouse_speed = x\n"), &mut settings).is_none());
+    assert!(settings.present().number(Setting::Rumble) == 30.0);
+    assert!(text_of_copy(wait(&mut keeper, &settings)).contains("mouse_speed = x"));
+    // And if it is gone, there is nothing to look at.
+    let Opened { mut keeper, mut settings, .. } = open(DAMAGED);
+    settings.toggle(Setting::Automatic);
+    assert!(wait(&mut keeper, &settings).is_some());
+    assert!(keeper.answered(Err(Problem::Missing), &mut settings).is_none());
+    assert!(matches!(wait(&mut keeper, &settings), Some((0, Order::Write(_)))));
+}
+
+fn text_of_copy(order: Option<(u32, Order)>) -> String {
+    match order {
+        Some((_, Order::Copy(bytes))) => String::from_utf8(bytes).unwrap(),
+        _ => String::new(),
+    }
+}
+
+/// It isn't one of ours, and too much to keep in memory.
+#[test]
+fn a_file_that_is_too_large_moves_away() {
+    let Opened { mut keeper, mut settings, complaint } = begin(Err(Problem::TooLarge));
+    assert!(complaint.is_some() && keeper.next(&settings, 0.0, true).is_none());
+    settings.choose(Setting::Rumble, 30.0);
+    assert!(wait(&mut keeper, &settings).unwrap().1 == Order::MoveAway);
+    assert!(keeper.answered(Ok(Answer::Done), &mut settings).is_none());
+    assert!(matches!(wait(&mut keeper, &settings), Some((0, Order::Write(_)))));
+    // If it can't move, it is never overwritten.
+    let Opened { mut keeper, mut settings, .. } = begin(Err(Problem::TooLarge));
+    settings.choose(Setting::Rumble, 30.0);
+    assert!(wait(&mut keeper, &settings).is_some());
+    assert!(keeper.answered(Err(other()), &mut settings).unwrap().contains("can't be renamed"));
+    settings.choose(Setting::Rumble, 35.0);
+    assert!(wait(&mut keeper, &settings).is_none() && keeper.next(&settings, 0.0, true).is_none());
+}
+
+#[test]
+fn a_file_that_cant_be_read_is_never_overwritten() {
+    let Opened { mut keeper, mut settings, complaint } = begin(Err(other()));
+    assert!(complaint.unwrap().contains("can't be read"));
+    settings.toggle(Setting::Abs);
+    assert!(wait(&mut keeper, &settings).is_none() && keeper.next(&settings, 0.0, true).is_none());
+}
+
+#[test]
+fn a_save_that_fails_is_told_once_and_tried_with_the_next_change() {
+    // Without a folder, everything is refused.
+    for problem in [other(), Problem::Busy] {
+        let Opened { mut keeper, mut settings, complaint } = begin(Err(Problem::Missing));
+        assert!(complaint.is_none());
+        settings.toggle(Setting::Abs);
+        assert!(wait(&mut keeper, &settings).is_some());
+        assert!(keeper.answered(Err(problem.clone()), &mut settings).unwrap().contains("can't be saved"));
+        assert!(wait(&mut keeper, &settings).is_none());
+        settings.toggle(Setting::Automatic);
+        assert!(wait(&mut keeper, &settings).is_some());
+        assert!(keeper.answered(Err(problem), &mut settings).is_none());
+        settings.toggle(Setting::Automatic);
+        assert!(wait(&mut keeper, &settings).is_some());
+        assert!(keeper.answered(Ok(Answer::Done), &mut settings).is_none() && wait(&mut keeper, &settings).is_none());
+    }
+}
+
+#[test]
+fn an_idle_one_saves_nothing() {
+    let Opened { mut keeper, mut settings, complaint } = Keeper::idle();
+    settings.toggle(Setting::Abs);
+    assert!(complaint.is_none() && wait(&mut keeper, &settings).is_none());
+}
+
+/// A new folder that isn't there yet.
+#[unconfined]
+fn folder(name: &str) -> String {
+    let path = format!("{}/trailbrake-settings-{}-{name}", std::env::temp_dir().display(), std::process::id());
+    let _ = std::fs::remove_dir_all(&path);
+    path
+}
+
+const LONG: Duration = Duration::from_secs(10);
+
+#[test]
+#[unconfined]
+fn the_end_tries_again_what_has_failed() {
+    let path = folder("again");
+    std::fs::write(&path, b"in the way").unwrap();
+    let store = Store::new(Some(path.clone()));
+    let Opened { mut keeper, mut settings, .. } = begin(Err(Problem::Missing));
+    settings.choose(Setting::Rumble, 30.0);
+    assert!(!keeper.finish(&store, &mut settings, LONG));
+    std::fs::remove_file(&path).unwrap();
+    assert!(keeper.pass(&store, &mut settings, 5.0).is_none());
+    assert!(keeper.finish(&store, &mut settings, LONG));
+    assert!(Keeper::open_within(&store, LONG).settings.present().number(Setting::Rumble) == 30.0);
+    let _ = std::fs::remove_dir_all(&path);
+}
+
+/// Or the defaults would take the place of a file that is there.
+#[test]
+#[unconfined]
+fn no_answer_from_the_disk_isnt_a_missing_file() {
+    let path = folder("silent");
+    std::fs::create_dir_all(&path).unwrap();
+    std::fs::write(&format!("{path}/settings.txt"), b"[driving]\nabs = off\n").unwrap();
+    let store = Store::new(Some(path.clone()));
+    let Opened { mut keeper, mut settings, complaint } = Keeper::open_within(&store, Duration::ZERO);
+    // It may have been quick enough even so.
+    if settings.present().is_on(Setting::Abs) {
+        assert!(complaint.unwrap().contains("can't be read"));
+        settings.toggle(Setting::Automatic);
+        assert!(!keeper.finish(&store, &mut settings, LONG));
+        assert!(!Keeper::open_within(&store, LONG).settings.present().is_on(Setting::Abs));
+    }
+    let _ = std::fs::remove_dir_all(&path);
+}

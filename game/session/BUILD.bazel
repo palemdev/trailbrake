@@ -1,7 +1,8 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "session",
+    test_deps = ["//spikes/s2/s2_tyre"],
     deps = [
         "//game/input",
         "//game/play",
@@ -11,4 +12,12 @@ rattle_library(
         "//spikes/s2/s2_sim",
         "@rattle//library/std",
     ],
+)
+
+rattle_test(
+    name = "test",
+    cc_deps = [],
+    crate = ":session",
+    foreign_stack = 4 << 20,
+    proved = False,
 )

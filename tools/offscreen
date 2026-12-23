@@ -1,0 +1,56 @@
+#!/bin/bash
+# Runs a program that opens windows on an invisible desktop of its own, so that it never appears on
+# the owner's screens or takes their focus. It uses the real GPU.
+#
+#   tools/offscreen COMMAND [ARG]...
+#
+# It starts a headless sway, waits for the machine's one GPU lock, runs COMMAND in the current folder
+# and returns its exit code. swaymsg works in COMMAND, for example to resize, hide or close a window.
+# Sound still goes to the real device, so tests of it should set SDL_AUDIO_DRIVER=dummy.
+set -euo pipefail
+[ $# -gt 0 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
+
+exec 9> /tmp/trailbrake-gpu.lock
+flock 9
+
+folder=$(mktemp -d "${XDG_RUNTIME_DIR:?}/trailbrake-XXXXXX")
+compositor=
+finish() {
+    [ -z "$compositor" ] || { kill "$compositor" 2> /dev/null; wait "$compositor" 2> /dev/null; } || true
+    rm -rf "$folder"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM HUP
+
+cat > "$folder/config" <<'CONFIG'
+xwayland disable
+output HEADLESS-1 mode 1920x1080@60Hz
+default_border none
+for_window [app_id=".*"] floating enable
+CONFIG
+
+# The compositor prints its display's name to a file once it is ready. Nothing of the owner's session is passed on.
+cat >> "$folder/config" <<CONFIG
+exec echo "\$WAYLAND_DISPLAY \$SWAYSOCK" > "$folder/ready.new" && mv "$folder/ready.new" "$folder/ready"
+CONFIG
+env -u DISPLAY -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK \
+    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
+    sway --unsupported-gpu --config "$folder/config" > "$folder/log" 2>&1 9>&- &
+compositor=$!
+
+for _ in $(seq 100); do
+    [ -e "$folder/ready" ] && break
+    kill -0 "$compositor" 2> /dev/null || break
+    sleep 0.1
+done
+if [ ! -e "$folder/ready" ]; then
+    echo "offscreen: the headless compositor didn't start:" >&2
+    tail -20 "$folder/log" >&2
+    exit 1
+fi
+read -r display socket < "$folder/ready"
+
+status=0
+env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY="$display" SWAYSOCK="$socket" \
+    SDL_VIDEO_DRIVER=wayland "$@" 9>&- || status=$?
+exit "$status"

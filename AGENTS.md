@@ -12,6 +12,10 @@ Rattle is not installed system-wide. It lives in `/home/pat/Projects/rattle-tool
 - Rattle's repository root is `/home/pat/Projects/rattle-toolchain/rattle`. Paths in the skills start there, so `rattle/docs/GUIDE.md` means `/home/pat/Projects/rattle-toolchain/rattle/rattle/docs/GUIDE.md`.
 - The compiler is `rattle/build/rattle` below that root. Rebuilding it takes hours, so never start a bootstrap without asking.
 
+## Windows and sound
+
+Never open a window or play a sound on the owner's desktop: it takes their focus while they work. Run anything that opens a window or uses the GPU as `tools/offscreen COMMAND`, which gives it an invisible desktop on the real GPU. Set `SDL_AUDIO_DRIVER=dummy` for tests of sound. The exception is a check that the owner has agreed to run by hand.
+
 ## Before you write Rattle
 
 Rattle is not Rust, and its proof language AnTT is not Lean or Agda. Read the matching skill first.

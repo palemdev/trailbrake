@@ -322,7 +322,7 @@ Audio, live HUD graphs and the cockpit camera start after the first full-car dri
 - **One agent, one package, one git worktree.** Each shared source file has one owner, also during proof work.
 - **Builds go through `tools/rbuild`.** It is a machine-wide lock with N permits, with N from S0. It covers proof checks, verdicts and `ci.sh` alike, and passes Bazel a memory limit. It builds from a snapshot of the agent's tree in one of N fixed build trees. That bounds memory and disk, and stops an edit during a build from corrupting the result.
 - **Fast loop for tuning.** Unproved incremental builds are used while iterating, if S0 shows they are light enough to run outside the queue.
-- **Window, GPU and gamepad tests run one at a time.** All agents share the owner's desktop, so these tests take a second lock and are tagged `gpu`. Image tests use the offscreen target.
+- **Window and GPU tests stay off the owner's screens.** They run through `tools/offscreen`, which gives them an invisible desktop on the real GPU and holds a second lock, so one runs at a time. They are tagged `gpu`. Only checks that the owner runs by hand, such as a real gamepad, use the real desktop.
 - **Merging.** The orchestrator runs `ci.sh` on the merge candidate, and `main` advances only if it passes. The last passing `game` binary is kept.
 - **Two kinds of agent.** Builders write level 2 code and tests. Provers write contracts and proofs for level 1 parts. Both read the Rattle skill first; provers also read the AnTT skill.
 - **"Done" is numeric.** Agents cannot feel a car. Acceptance is passing tests, plots, and images that the agent inspects.

@@ -367,20 +367,21 @@ fn grip_is_used_by_both_slips_together() {
     assert!(near(used(0.12, 0.1673), 1.414, 0.04));
 }
 
-/// The formula's force is a sine and its lever arm the cosine of the same angle, so their product is half the sine of
-/// twice the angle. Its greatest value is a half.
+/// The trail is the cosine of 1.35 atan(x), where x is the slip in the formula's unit: 20 / (1.4 * 1.15) = 12.42 times
+/// the tangent. So it ends at x = tan(90 / 1.35 degrees) = 2.318, which is a tangent of 0.1866. The side force has its
+/// peak at x = 1.912, where 1.35 atan(x) is 84.2 degrees and the cosine is 0.1006.
 #[test]
-fn trail_is_gone_at_the_peak() {
+fn trail_is_nearly_gone_at_the_peak() {
     let tyre = tyre();
     let (_, peak) = tyre.peak_slips(&tyre.peak(), LOAD);
-    let mut most: f64 = 0.0;
+    assert!(near(peak, 1.912 / 12.42, 1e-4), "{peak}");
     for i in 1..400 {
         let slip = 0.001 * i as f64;
         let out = settled(&tyre, &rolling(30.0, 0.0, slip));
-        most = most.max(-out.aligning);
-        assert!(out.aligning <= 0.0 && (slip < peak + 0.001 || out.aligning == 0.0), "{slip}: {out:?}");
+        assert!(if slip < 0.186 { out.aligning < 0.0 } else { slip < 0.188 || out.aligning == 0.0 }, "{slip}: {out:?}");
     }
-    assert!(near(most, 0.5 * 0.03 * 1.15 * LOAD, 0.01), "{most}");
+    let out = settled(&tyre, &rolling(30.0, 0.0, peak));
+    assert!(near(-out.aligning / out.left, 0.1006 * 0.03, 1e-5), "{out:?}");
     // Braking hard takes the lever arm too, since it also uses up the grip.
     let braked = settled(&tyre, &rolling(30.0, -0.2, 0.05));
     assert!(braked.left > 300.0 && braked.aligning == 0.0, "{braked:?}");

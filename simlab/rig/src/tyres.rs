@@ -60,17 +60,23 @@ fn left(tyre: &MagicFormula, report: &mut Report) {
     report.near("sideways: stiffness over load", slope, tyre.stiffness_left, 0.5, "");
 }
 
-/// The side force is the sine of an angle and its lever arm the cosine, so the moment has its peak at half of
-/// friction times trail.
+/// The published tyres lose their trail at 7.2 and 14.4 degrees, near the peaks of their side forces.
 fn trail(tyre: &MagicFormula, report: &mut Report) {
-    let moment = |degrees: f64| -settled(tyre, &slipping(SPEED, 0.0, tangent(degrees))).aligning;
+    let trail = |degrees: f64| {
+        let out = settled(tyre, &slipping(SPEED, 0.0, tangent(degrees)));
+        -out.aligning / out.left
+    };
     let (_, peak) = tyre.peak_slips(&tyre.peak(), LOAD);
-    let peak = elementary::atan(peak) / DEGREE;
-    let (at, most) = greatest(250, 0.1, moment);
-    report.near("greatest aligning moment", most, 0.5 * tyre.grip_left * LOAD * tyre.trail, 0.5, "N m");
-    report.within("its slip angle over that of the peak force", at / peak, 0.25, 0.6, "");
-    report.at_most("aligning moment at the peak force", moment(peak).abs() / most, 0.01, "of the greatest");
-    report.near("trail without slip", moment(0.05) / (LOAD * turn(tyre, tangent(0.05), LOAD)), tyre.trail, 1.0, "m");
+    report.near("trail without slip", trail(0.05), tyre.trail, 1.0, "m");
+    let left = trail(elementary::atan(peak) / DEGREE) / tyre.trail;
+    report.at_most("trail at the peak of the side force", left, 0.2, "of that");
+    let mut end = 0.0;
+    while end < 40.0 && trail(end + 0.1) > 0.0 {
+        end += 0.1;
+    }
+    report.within("the trail ends at", end, 7.2, 14.4, "degrees");
+    let (at, _) = greatest(200, 0.1, |degrees| trail(degrees.max(0.1)) * turn(tyre, tangent(degrees), LOAD));
+    report.within("most aligning moment at", at, 2.5, 5.0, "degrees");
 }
 
 fn signs(tyre: &MagicFormula, report: &mut Report) {
@@ -257,7 +263,7 @@ fn plots(car: &Car, report: &mut Report) {
         &|fit, angle| LOAD * fit.left(tangent(angle), LOAD) * fit.trail(tangent(angle), LOAD),
         (0.0, 25.0),
     );
-    let title = "Aligning moment at 2500 N is gone at the peak of the side force";
+    let title = "Aligning moment at 2500 N ends between the published tyres' angles, but starts higher";
     report.plot(&Chart::new("tyre_aligning", title, "slip angle, degrees", "aligning moment, N m", moment));
 
     let range = (500.0, 7000.0);

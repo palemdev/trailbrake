@@ -86,6 +86,13 @@ pub struct MagicFormula {
 const GREATEST_LOAD: f64 = 1e6;
 /// The rolling speed in m/s at which the pneumatic trail reaches its full size.
 const TRAIL_SPEED: f64 = 1.0;
+/// How fast the pneumatic trail fades as the tyre starts to slide. A sixth of it is left at the peak of the side force,
+/// and none from 1.4 times that slip on, which is at 13 degrees for the roadster's front tyres. Published tyres of this
+/// size lose theirs between 7 and 14 degrees.
+///
+/// With 1.53 it would end right at the peak, as theirs does. But then the rear tyres steady the car less at the limit,
+/// and after a swerve it takes 2.2 s to calm down. That was 1.4 s with a trail that never ended, and is 1.8 s now.
+const TRAIL_SHAPE: f64 = 1.35;
 
 const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 };
 
@@ -146,14 +153,14 @@ impl MagicFormula {
         let size = (slip_forward * slip_forward + total_left * total_left).sqrt();
 
         let angle = elementary::atan(size);
-        let (per_forward, _) = formula::force_per_slip(size, angle, self.shape_forward, self.curvature_forward);
-        let (per_left, grip_left) = formula::force_per_slip(size, angle, self.shape_left, self.curvature_left);
+        let per_forward = formula::force_per_slip(size, angle, self.shape_forward, self.curvature_forward);
+        let per_left = formula::force_per_slip(size, angle, self.shape_left, self.curvature_left);
         let peak_left = friction_left * load;
         let (wedge_forward, wedge_left) = ground::wedge(self.rolling_resistance, load, motion);
 
-        // Camber moves the force to the side but not back, so only slip has a lever arm. It goes as the last of the
-        // tread in the contact patch starts to slide, which is where the side force has its peak.
-        let trail = self.trail * grip_left * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
+        // Camber moves the force to the side but not back, so only slip has a lever arm.
+        let lever = elementary::cos(TRAIL_SHAPE * angle).max(0.0);
+        let trail = self.trail * lever * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
         TyreOutput {
             forward: friction_forward * load * per_forward * slip_forward + wedge_forward,
             left: peak_left * per_left * total_left + wedge_left,

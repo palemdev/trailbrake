@@ -226,7 +226,7 @@ fn at_rest_on(turn: Quat) -> (State, Plane) {
 fn rolling_at(speed: f64) -> State {
     let mut state = at_rest();
     state.chassis.velocity.x = speed;
-    state.powertrain.wheel_spin = [speed / 0.298; 4];
+    state.powertrain.wheel_spin = [speed / 0.306; 4];
     state
 }
 
@@ -272,8 +272,9 @@ fn forces_act_in_the_step_that_makes_them() {
     let mut state = at_rest();
     let first = run(&push, &Steady, &FLAT, &mut state, &REST, 1);
     assert!(first.acceleration.x > 1.0 && state.chassis.velocity.x > 0.001 && state.tick == 1);
-    // The force's lever is the front hub's height, 0.31 m less 2344.59 N on 200 kN/m, but for camber.
-    let radius = (0.31 - 2344.59 / 200_000.0) * 0.02f64.cos();
+    // The force's lever is the front tyre's effective radius: 0.31 m less a third of what 2344.59 N on
+    // 200 kN/m make it sink, but for camber.
+    let radius = (0.31 - 2344.59 / 600_000.0) * 0.02f64.cos();
     assert!(near(state.powertrain.engine_speed, -500.0 * radius, 1e-3) && state.powertrain.shift_left == 7.0);
     // The drive's torque reaches the body in the same step. It only turns the wheels otherwise, and
     // the body then gets the ground's push at the hubs instead of at the ground.
@@ -320,8 +321,9 @@ fn locked_wheels_stop_the_car_with_the_grip_of_the_ground() {
         // The brakes hold the wheels against the body, so all of the force acts on it at the ground.
         let (_, last) = slides(grip, 0.0);
         let moved = last.loads[0] + last.loads[1] - 2.0 * 2344.59;
-        let moment = 1.1 * grip * GRAVITY * (864.0 * 0.46 + 136.0 * 0.298);
-        assert!(near(moved, moment / 2.4, 0.03 * moment / 2.4));
+        // They hold them on the effective radius, 8 mm more than the hubs' height.
+        let moment = 1.1 * grip * GRAVITY * (864.0 * 0.46 + 136.0 * 0.298 + 1000.0 * 0.008);
+        assert!(near(moved, moment / 2.4, 0.03 * moment / 2.4), "{moved} {}", moment / 2.4);
     }
 }
 
@@ -349,7 +351,7 @@ fn each_tyre_gets_its_own_wheel() {
     let [left, right, rear_left, rear_right] = state.tyres;
     assert!(near(left.slip_tangent, -0.02, 1e-9) && near(right.slip_tangent, 0.02, 1e-9));
     assert!(near(rear_left.slip_tangent, -0.02, 1e-9) && near(rear_right.slip_tangent, 0.02, 1e-9));
-    assert!(near(left.slip_ratio, (0.31 - 2344.59 / 200_000.0) * 0.02f64.cos(), 1e-6));
+    assert!(near(left.slip_ratio, (0.31 - 2344.59 / 600_000.0) * 0.02f64.cos(), 1e-6));
 }
 
 #[test]
@@ -586,8 +588,8 @@ fn the_whole_car_does_not_creep_without_brakes() {
     }
 }
 
-/// The speed that the wheels' inertia takes away: 4 * 0.9 kg m^2 at a radius of 0.298 m on 1000 kg.
-const ROLLING_MASS: f64 = 1.0 + 4.0 * 0.9 / (0.298 * 0.298) / 1000.0;
+/// The speed that the wheels' inertia takes away: 4 * 0.9 kg m^2 at a radius of 0.306 m on 1000 kg.
+const ROLLING_MASS: f64 = 1.0 + 4.0 * 0.9 / (0.306 * 0.306) / 1000.0;
 
 #[test]
 fn the_whole_car_rolls_down_what_its_resistance_cannot_hold() {

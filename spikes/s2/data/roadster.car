@@ -8,7 +8,8 @@ sprung_mass = 880
 # 266. Yaw follows the rule that a compact car has Izz = m a b: 880 * 1.245 * 1.105 = 1211. Pitch is a
 # little less, since the body's width doesn't count.
 inertia = 270, 1050, 1200
-# Of the body. With the wheels at 0.306 m, the whole car's is (880 * 0.47 + 120 * 0.306) / 1000 = 0.450.
+# Of the body at rest. With the wheels' centres at 0.294 m, the whole car's is (880 * 0.47 + 120 * 0.294) /
+# 1000 = 0.449.
 mass_height = 0.47
 # 32 degrees at the road wheels: a turning radius of 2.35 / tan(32) = 3.8 m at the rear axle.
 steering_lock = 0.5585
@@ -35,9 +36,10 @@ bump_damping = 2340
 rebound_damping = 3750
 # Roll stiffness: springs 26500 * 1.48^2 / 2 = 29020 and bar 12000 * 1.48^2 = 26280 N m/rad here, and
 # 41400 + 6750 at the rear. That is 103460 in all, 53% of it in front, so the car understeers a little
-# at its limit. The body rolls 2.0 degrees per g about a roll axis 0.41 m below its centre of mass.
+# at its limit. The body rolls about an axis 0.41 m below its centre of mass: 880 * 9.81 * 0.41 / 103460 is
+# 2.0 degrees per g. Its own weight pulls on it as it leans, and the tyres give too. That makes 2.6.
 anti_roll = 12000
-# Braking at 1.1 g moves 1100 * 9.81 * 0.45 / 2.35 = 2066 N to the front, which is 39 mm of travel. That
+# Braking at 1.1 g moves 1100 * 9.81 * 0.449 / 2.35 = 2062 N to the front, which is 39 mm of travel. That
 # leaves 21 mm for bumps.
 bump_travel = 0.06
 # The spring's static deflection is 206.9 * 9.81 / 26500 = 77 mm, so a wheel at its droop stop still pushes.
@@ -54,7 +56,7 @@ tyre_stiffness = 200000
 # Rubber gives little: 6% of the wheel's critical 2 * sqrt(226500 * 28) = 5037.
 tyre_damping = 300
 # -2 degrees at rest, and 0.23 degrees more per cm of bump. At 1 g the outer wheel rises 26 mm, which
-# takes back 0.6 of the 2 degrees that it leans out with the body.
+# takes back 0.6 of the 2.6 degrees that it leans out with the body.
 camber = -0.07 : -0.0070, 0 : -0.0349, 0.06 : -0.0593
 # None at rest. It toes out by 0.05 degrees in full bump, which adds a little understeer.
 toe = -0.07 : 0.0009, 0 : 0, 0.06 : -0.0009
@@ -97,7 +99,7 @@ torque = 0 : 60, 104.7 : 130, 209.4 : 165, 314.2 : 185, 418.9 : 202, 576.0 : 215
 # 7500 rpm is 55 N m.
 engine_braking = 0 : 8, 104.7 : 12, 418.9 : 30, 785.4 : 55
 # Crankshaft, a light flywheel and the clutch. In first gear it takes as much force to speed up as
-# 0.12 * 13.5^2 / 0.29^2 = 260 kg would.
+# 0.12 * 13.5^2 / 0.302^2 = 240 kg would.
 engine_inertia = 0.12
 # 850 rpm.
 idle_speed = 89.0
@@ -105,10 +107,12 @@ idle_speed = 89.0
 speed_limit = 785.4
 # 1.5 times the engine's peak torque.
 clutch_capacity = 320
-# At 7500 rpm and a rolling radius of 0.30 m, they reach 63, 92, 123, 157, 199 and 258 km/h.
-# First pulls 215 * 3.30 * 4.1 * 0.92 / 0.30 = 8.9 kN, more than the rear tyres hold: 5201 N and what
-# moves to them make 6650 N, times 1.14 is 7.6 kN. Second pulls 6.1 kN.
-# Top speed: 0.92 * 147.5 kW is 0.39 v^3 + 128 v at v = 68.8 m/s = 248 km/h, at 7180 rpm in sixth.
+# A tyre rolls on its radius less a third of what it sinks: 0.306 - 0.0124 / 3 = 0.302 m. At 7500 rpm that
+# gives 63, 93, 124, 158, 200 and 260 km/h.
+# First pulls 215 * 3.30 * 4.1 * 0.92 / 0.302 = 8.9 kN, more than the rear tyres hold: 5201 N and what
+# moves to them make 6650 N, times 1.14 is 7.6 kN. Second pulls 6.0 kN.
+# Top speed: 0.92 * 148 kW is 0.39 v^3 + 128 v at v = 68.9 m/s. The tyres then slip by 1%, which leaves
+# 68.4 m/s = 246 km/h, at 7220 rpm in sixth.
 gear_ratios = 3.30, 2.25, 1.68, 1.32, 1.04, 0.80
 reverse_ratio = 3.20
 final_ratio = 4.1
@@ -116,17 +120,17 @@ final_ratio = 4.1
 efficiency = 0.92
 # A sequential box with an ignition cut.
 shift_time = 0.15
-# Enough to pull 60 / 0.29 = 200 N more on one side when the other lifts.
+# Enough to pull 60 / 0.302 = 200 N more on one side when the other lifts.
 differential_preload = 60
 # A plate differential locks about 35% of the torque that it gets under power.
 differential_ramp = 0.35
 # On a lifted throttle it locks less, which makes it a 1.5-way one: the ramps lie at 60 degrees there and at
 # 45 under power, and 0.35 / tan(60) = 0.20. The driver feels it as a car that still turns when they lift.
 differential_coast_ramp = 0.20
-# All four wheels lock at 1.15 g or so, which takes 1.15 * 9810 * 0.294 = 3320 N m. The rest is margin, so
+# All four wheels lock at 1.15 g or so, which takes 1.15 * 9810 * 0.302 = 3410 N m. The rest is margin, so
 # that the pedal is at three quarters there.
 brake_torque = 4500
-# Hand: at 1.1 g the front carries (4609 + 2066) / 9810 = 68% of the weight. With 2 points more, the
+# Hand: at 1.1 g the front carries (4609 + 2062) / 9810 = 68% of the weight. With 2 points more, the
 # front locks first.
 brake_bias = 0.70
 # A 16 inch wheel with its tyre and disc is 17 kg at a radius of gyration of 0.24 m.

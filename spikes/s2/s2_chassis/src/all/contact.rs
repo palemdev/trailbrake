@@ -5,6 +5,11 @@ use s2_math::{clamp, vec3, Vec3};
 use super::geometry::{axle_of, hub, is_front, scrub_of, side_of, LEFT, UP};
 use super::{AxleParams, ChassisParams, ChassisState, Ground, WheelContact};
 
+/// How much of a tyre's sink its effective rolling radius follows. The tread is a belt that hardly gets
+/// shorter when the tyre flattens at the bottom, so a radial tyre rolls almost as far in a turn as it
+/// did unloaded. Measurements give between a quarter and a half.
+const SINK_SHARE: f64 = 1.0 / 3.0;
+
 /// `steering` is -1 to 1, positive to the left.
 pub fn contacts(params: &ChassisParams, state: &ChassisState, steering: f64, ground: &[Ground; 4]) -> [WheelContact; 4] {
     [
@@ -21,7 +26,9 @@ fn contact(params: &ChassisParams, state: &ChassisState, steering: f64, ground: 
     // From the body's centre of mass, in the world's axes.
     let arm = state.orientation.rotate(hub(params, state, wheel));
     let height = (state.position + arm - ground.point).dot(normal);
+    // To the ground, and as the wheel rolls.
     let radius = clamp(height, 0.5 * axle.tyre_radius, axle.tyre_radius);
+    let effective = axle.tyre_radius - SINK_SHARE * (axle.tyre_radius - radius);
 
     let pose = wheel_pose(params, state, steering, wheel);
     let axis = state.orientation.rotate(pose.axis);
@@ -45,7 +52,7 @@ fn contact(params: &ChassisParams, state: &ChassisState, steering: f64, ground: 
         speed_forward: velocity.dot(forward),
         speed_left: velocity.dot(left),
         camber: (-axis.dot(normal)).atan2(axis.dot(left)),
-        rolling_radius: radius * clamp(axis.dot(left), 0.5, 1.0),
+        rolling_radius: effective * clamp(axis.dot(left), 0.5, 1.0),
     }
 }
 

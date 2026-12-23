@@ -45,6 +45,13 @@ impl Motion {
         }
     }
 
+    /// The power in W that these forces on the tread turn into heat, never negative. A tyre that springs back gives none.
+    /// A NaN stays one.
+    pub(super) fn power(&self, forward: f64, left: f64) -> f64 {
+        let power = forward * self.slide_forward + left * self.slide_left;
+        if power < 0.0 { 0.0 } else { power }
+    }
+
     /// Zero only if the wheel neither rolls nor slides.
     fn total_speed(&self) -> f64 {
         self.forward.abs() + self.slide_forward.abs() + self.slide_left.abs()

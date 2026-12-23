@@ -38,6 +38,7 @@ echo "== How the car drives"
 bazel-bin/simlab/simlab all > target/simlab.txt || { cat target/simlab.txt; exit 1; }
 tail -n 1 target/simlab.txt
 simlab/check/handling.py bazel-bin/simlab/simlab | tail -n 1
+simlab/check/conditions.sh bazel-bin/simlab/simlab bazel-bin/game/input/lab/lab
 
 echo "== Whether best laps still count"
 # The drives that tell. If they changed, it says what to do.

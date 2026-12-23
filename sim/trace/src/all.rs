@@ -52,6 +52,9 @@ const WHEEL: Wheel = Wheel {
     slip_ratio: 0.0,
     slip_tangent: 0.0,
     grip_used: 0.0,
+    tread_temperature: 0.0,
+    wear: 0.0,
+    condition: 1.0,
     surface: SurfaceKind::Asphalt,
 };
 

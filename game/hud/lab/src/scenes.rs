@@ -13,7 +13,6 @@ pub struct Scene {
     /// What the clock said a frame before, and what it says now.
     pub laps: Option<(LapTimes, LapTimes)>,
     pub notice: Option<&'static str>,
-    pub title: &'static str,
     /// What the driver has switched on.
     pub aids: Aids,
     /// Where the car is on the track, as a share of a lap, if there is a track.
@@ -99,7 +98,7 @@ fn drive(car: &Car, mut state: State, control: ControlInput, seconds: f64) -> Sn
 pub fn all(car: &Car) -> Vec<Scene> {
     let mut scenes = Vec::new();
     let mut add = |name: &'static str, snapshot: Snapshot, phase: Phase, is_bright: bool| {
-        let (laps, notice, title, place) = (None, None, "", None);
+        let (laps, notice, place) = (None, None, None);
         let aids = match name {
             // Nothing keeps the wheels of the first two from slipping.
             "locked" | "sliding" | "aids-off" | "aids-off-paused" => Aids::NONE,
@@ -107,7 +106,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
             _ => Aids::ALL,
         };
         let frames_per_second = 143.7;
-        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, notice, title, aids, place });
+        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, notice, aids, place });
     };
     let standing = drive(car, sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
     add("standstill", standing, Phase::Running, false);
@@ -127,6 +126,15 @@ pub fn all(car: &Car) -> Vec<Scene> {
     add("shift-hint", drive(car, rolling(car, 23.0, 2), input(-0.02, 1.0, 0.0), 0.25), Phase::Running, true);
     add("locked", drive(car, rolling(car, 35.0, 4), input(0.0, 0.0, 1.0), 0.6), Phase::Running, false);
     add("sliding", drive(car, rolling(car, 22.0, 2), input(-0.5, 1.0, 0.0), 1.0), Phase::Running, false);
+
+    // In front warm on the left and worn on the right, behind too cold and too hot.
+    let mut tyres = corner;
+    for (wheel, (temperature, wear)) in tyres.wheels.iter_mut().zip([(58.0, 0.12), (74.0, 0.88), (24.0, 0.0), (131.0, 1.0)]) {
+        wheel.tread_temperature = temperature;
+        wheel.wear = wear;
+    }
+    add("tyres", tyres, Phase::Running, false);
+    add("tyres-bright", tyres, Phase::Running, true);
 
     let aided = |control: ControlInput| ControlInput { aids: Aids::ALL, ..control };
     let braked = drive(car, rolling(car, 35.0, 4), aided(input(0.0, 0.0, 1.0)), 0.6);
@@ -155,6 +163,8 @@ pub fn all(car: &Car) -> Vec<Scene> {
     strange.engine_speed = f64::INFINITY;
     for (wheel, load) in strange.wheels.iter_mut().zip([f64::NAN, f64::INFINITY, -1.0, 1e300]) {
         wheel.load = load;
+        wheel.tread_temperature = load;
+        wheel.wear = load;
     }
     strange.acceleration = vec3(f64::NAN, 1e300, 0.0);
     strange.control = input(f64::NAN, f64::NAN, 2.0);
@@ -169,7 +179,6 @@ pub fn all(car: &Car) -> Vec<Scene> {
             is_bright,
             laps,
             notice: None,
-            title: "",
             aids: Aids::ALL,
             place: Some(place),
         };
@@ -203,7 +212,6 @@ pub fn all(car: &Car) -> Vec<Scene> {
         }
         if name == "lap-error-paused" || name == "lap-paused" {
             scene.phase = Phase::Paused;
-            scene.title = "Forest ring, Roadster";
         }
         scenes.push(scene);
     };

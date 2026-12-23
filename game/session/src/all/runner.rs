@@ -7,6 +7,7 @@ use replay::CarFile;
 use sim::{Car, Observer, State};
 use tb_types::{ControlInput, Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint, DT};
 use timing::{Details, Timer};
+use tyre::Tread;
 
 use super::clock::Clock;
 use super::course::{Course, Stand};
@@ -17,6 +18,15 @@ use super::tape::{Jump, Tape};
 const IDLE: u64 = 4000;
 /// A third fault within so many ticks, which are ten seconds, ends the run.
 const FAULT_WINDOW: u64 = 10_000;
+
+/// How a new set of tyres begins. The car gets one at the start, with each reset and with another car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewTyres {
+    /// As the car's file says.
+    Warm,
+    /// As cold as the air.
+    Cold,
+}
 
 /// A valid car with what takes a while to make of it, so that the main thread can do that and the car's needn't.
 pub(super) struct Prepared {
@@ -43,7 +53,9 @@ pub(super) struct Orders {
     pub(super) raw: RawInput,
     pub(super) is_paused: bool,
     pub(super) should_stop: bool,
+    pub(super) new_tyres: NewTyres,
     // The rest is given once.
+    pub(super) wants_begin: bool,
     pub(super) wants_reset: bool,
     pub(super) wants_recovery: bool,
     pub(super) wants_fault: bool,
@@ -56,6 +68,8 @@ impl Orders {
             raw: RawInput::NONE,
             is_paused: false,
             should_stop: false,
+            wants_begin: false,
+            new_tyres: NewTyres::Warm,
             wants_reset: false,
             wants_recovery: false,
             wants_fault: false,
@@ -65,7 +79,8 @@ impl Orders {
 
     /// For the car's thread.
     pub(super) fn take(&mut self) -> Orders {
-        let rest = Orders { raw: self.raw, is_paused: self.is_paused, should_stop: self.should_stop, ..Orders::new() };
+        let Orders { raw, is_paused, should_stop, new_tyres, .. } = *self;
+        let rest = Orders { raw, is_paused, should_stop, new_tyres, ..Orders::new() };
         std::mem::replace(self, rest)
     }
 }
@@ -117,6 +132,7 @@ pub(super) struct Runner<C, T> {
     pub(super) state: State,
     filter: Filter,
     shifter: Shifter,
+    new_tyres: NewTyres,
     up: Presses,
     down: Presses,
     /// `None` on a road without laps.
@@ -140,10 +156,11 @@ pub(super) struct Runner<C, T> {
 }
 
 impl<C: Course, T: Tape> Runner<C, T> {
-    pub(super) fn new(prepared: Prepared, course: C, tape: T, now: u64) -> Runner<C, T> {
+    pub(super) fn new(prepared: Prepared, new_tyres: NewTyres, course: C, tape: T, now: u64) -> Runner<C, T> {
         let Prepared { car, file, filter, shifter } = prepared;
         let mut observer = Observer::new(&car);
-        let state = standing(&car, &course, &course.start());
+        let treads = new_set(&car, new_tyres);
+        let state = State { treads, ..standing(&car, &course, &course.start()) };
         let latest = observer.begin(&car, &course, &state);
         let timer = course.laps().map(Timer::new);
         let mut runner = Runner {
@@ -154,6 +171,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             observer,
             filter,
             shifter,
+            new_tyres,
             clock: Clock::new(now),
             state,
             up: Presses::after(0),
@@ -179,17 +197,22 @@ impl<C: Course, T: Tape> Runner<C, T> {
 
     /// Does what is due, which is one tick at most, and gives what there is to publish.
     pub(super) fn turn(&mut self, now: u64, mut orders: Orders) -> Option<News> {
+        self.new_tyres = orders.new_tyres;
         let next_car = orders.next_car.take();
         let has_new_car = next_car.is_some();
         if let Some(next) = next_car {
             self.change_car(next, &orders.raw);
         }
-        // A reset takes the place of a recovery.
-        if orders.wants_reset {
-            self.reset(&orders.raw);
+        // A new drive takes the place of a reset, and that of a recovery.
+        if orders.wants_begin {
+            self.timer = self.course.laps().map(Timer::new);
+            self.laps = None;
+            self.stand_at_the_start(Jump::Start, &orders.raw);
+        } else if orders.wants_reset {
+            self.stand_at_the_start(Jump::Reset, &orders.raw);
         } else if orders.wants_recovery && !self.is_faulted {
             let stand = self.back_on_the_road();
-            self.put(Jump::Recovery, &stand, &orders.raw);
+            self.put(Jump::Recovery, &stand, self.same_tyres(), &orders.raw);
         } else if !has_new_car {
             return self.go_on(now, &orders);
         }
@@ -264,14 +287,15 @@ impl<C: Course, T: Tape> Runner<C, T> {
         }
         self.recent_faults = [self.recent_faults[1], Some(self.steps)];
         let stand = self.back_on_the_road();
-        self.put(Jump::Fault, &stand, raw);
+        self.put(Jump::Fault, &stand, self.same_tyres(), raw);
     }
 
-    fn reset(&mut self, raw: &RawInput) {
+    fn stand_at_the_start(&mut self, why: Jump, raw: &RawInput) {
         self.is_faulted = false;
         self.recent_faults = [None; 2];
         self.on_road = None;
-        self.begin(Jump::Reset, standing(&self.car, &self.course, &self.course.start()), raw);
+        let treads = new_set(&self.car, self.new_tyres);
+        self.begin(why, State { treads, ..standing(&self.car, &self.course, &self.course.start()) }, raw);
     }
 
     /// The new car stands where the old one was, since one set-up's speed and springs mean nothing for another's. Its
@@ -284,7 +308,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
         self.shifter = next.shifter;
         self.reloads += 1;
         self.timer = self.course.laps().map(Timer::new);
-        self.put(Jump::Reload, &self.here(), raw);
+        self.put(Jump::Reload, &self.here(), new_set(&self.car, self.new_tyres), raw);
     }
 
     /// Where the car was last on the road, along the track. Without a track it is where the car was last in order.
@@ -302,11 +326,16 @@ impl<C: Course, T: Tape> Runner<C, T> {
         Stand { point: body.position, facing: body.orientation.rotate(FORWARD) }
     }
 
+    /// As warm and as worn as they were, or new ones if they went bad.
+    fn same_tyres(&self) -> [Tread; 4] {
+        let treads = self.state.treads;
+        if treads.iter().all(|tread| tread.is_valid()) { treads } else { new_set(&self.car, self.new_tyres) }
+    }
+
     /// Somewhere else in the same run, so the ticks go on.
-    fn put(&mut self, why: Jump, stand: &Stand, raw: &RawInput) {
-        let mut state = standing(&self.car, &self.course, stand);
-        state.tick = self.latest.tick;
-        self.begin(why, state, raw);
+    fn put(&mut self, why: Jump, stand: &Stand, treads: [Tread; 4], raw: &RawInput) {
+        let tick = self.latest.tick;
+        self.begin(why, State { tick, treads, ..standing(&self.car, &self.course, stand) }, raw);
     }
 
     /// Goes on from a car at rest, with nothing left of what the driver did before.
@@ -339,6 +368,13 @@ impl<C: Course, T: Tape> Runner<C, T> {
 
 fn standing<C: Course>(car: &Car, course: &C, stand: &Stand) -> State {
     sim::standing(car, course, stand.point, stand.facing)
+}
+
+fn new_set(car: &Car, new_tyres: NewTyres) -> [Tread; 4] {
+    match new_tyres {
+        NewTyres::Warm => car.new_tyres(),
+        NewTyres::Cold => car.cold_tyres(),
+    }
 }
 
 /// Run-off beside the track isn't the road.

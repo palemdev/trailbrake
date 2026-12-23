@@ -49,6 +49,9 @@ pub(super) fn car(time: u64) -> Sample {
         snapshot.wheels[i].spin = spin;
         snapshot.wheels[i].angle = turned - TAU * (turned / TAU).floor();
         snapshot.wheels[i].load = 3000.0 + i as f64;
+        snapshot.wheels[i].tread_temperature = 40.0 + i as f64 + time as f64 * DT;
+        snapshot.wheels[i].wear = 1e-5 * time as f64 * DT;
+        snapshot.wheels[i].condition = 1.0 - 1e-4 * time as f64 * DT;
     }
     snapshot.wheels[2].surface = if time % 3000 < 1500 { SurfaceKind::Kerb } else { SurfaceKind::Gravel };
     snapshot.engine_speed = 300.0;
@@ -96,7 +99,11 @@ pub(super) fn is_close(a: &Sample, b: &Sample) -> bool {
     let turned = one.body.orientation.inverse().times(other.body.orientation);
     let wheel = |i: usize| {
         let (a, b) = (&one.wheels[i], &other.wheels[i]);
-        math::wrap_half(a.angle - b.angle).abs() < 0.01 && (a.load - b.load).abs() <= 2.5
+        math::wrap_half(a.angle - b.angle).abs() < 0.01
+            && (a.load - b.load).abs() <= 2.5
+            && (a.tread_temperature - b.tread_temperature).abs() < 0.051
+            && (a.wear - b.wear).abs() < 5.1e-5
+            && (a.condition - b.condition).abs() < 5.1e-4
     };
     let is_same_place = match (one.place, other.place) {
         (Some(a), Some(b)) => (a.distance - b.distance).abs() < 0.01 && (a.offset - b.offset).abs() < 0.001,

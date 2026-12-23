@@ -6,7 +6,6 @@ rattle_library(
         "//sim/aids",
         "//sim/chassis",
         "//sim/powertrain",
-        "//sim/tyre",
     ],
     deps = [
         "//game/input",
@@ -16,6 +15,7 @@ rattle_library(
         "//sim/timing",
         "//sim/trace",
         "//sim/track",
+        "//sim/tyre",
         "//types:tb_types",
         "@rattle//library/std",
     ],

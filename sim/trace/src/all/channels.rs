@@ -126,7 +126,21 @@ fn turn(to: &mut impl Visitor, value: &mut Quat) {
 }
 
 fn wheel(to: &mut impl Visitor, i: usize, wheel: &mut Wheel) {
-    let Wheel { centre, steer, lean, angle, spin, load, slip_ratio, slip_tangent, grip_used, surface } = wheel;
+    let Wheel {
+        centre,
+        steer,
+        lean,
+        angle,
+        spin,
+        load,
+        slip_ratio,
+        slip_tangent,
+        grip_used,
+        tread_temperature,
+        wear,
+        condition,
+        surface,
+    } = wheel;
     vector(to, Some(i), ["centre.x", "centre.y", "centre.z"], 1e-4, 10.0, centre);
     let mut number = |name: &'static str, step: f64, low: f64, high: f64, value: &mut f64| {
         to.number(Channel { wheel: Some(i), name, step, low, high }, value);
@@ -139,6 +153,9 @@ fn wheel(to: &mut impl Visitor, i: usize, wheel: &mut Wheel) {
     number("slip_ratio", 2e-3, -100.0, 100.0, slip_ratio);
     number("slip_tangent", 2e-3, -100.0, 100.0, slip_tangent);
     number("grip_used", 5e-3, 0.0, 100.0, grip_used);
+    number("tread_temperature", 0.1, -273.0, 2000.0, tread_temperature);
+    number("wear", 1e-4, 0.0, 1.0, wear);
+    number("condition", 1e-3, 0.0, 1.0, condition);
     let mut kind = match surface {
         SurfaceKind::Asphalt => 0.0,
         SurfaceKind::Kerb => 1.0,

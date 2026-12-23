@@ -1,8 +1,10 @@
 //! The headless simulator: it drives the car through manoeuvres and checks them against estimates that
 //! come from the car's data.
 //!
-//!     simlab MANOEUVRE [CAR_FILE]
-//!     simlab csv FILE [CAR_FILE]
+//!     simlab MANOEUVRE [CAR]
+//!     simlab csv FILE [CAR]
+//!
+//! `CAR` is `FILE@TYRES`, as `garage` says: `@live` is the game's car on tyres that warm and wear.
 //!
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
@@ -23,20 +25,21 @@ mod speeds;
 mod threads;
 mod traction;
 mod turns;
+mod tyres;
 
+use garage::CAR_FILE;
 use report::Report;
 use sim::Car;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: simlab MANOEUVRE [CAR_FILE]
-       simlab csv FILE [CAR_FILE]
-manoeuvres: rest, symmetry, coast, launch, gearing, brake, abs, traction, hills, skidpad, step, corner, bumps, reverse,
+const USAGE: &str = "usage: simlab MANOEUVRE [CAR]
+       simlab csv FILE [CAR]
+manoeuvres: rest, symmetry, coast, launch, gearing, brake, abs, traction, hills, skidpad, step, corner, bumps, reverse, tyres,
             timestep, determinism, threads, bench,
             or all (the default), which includes csv and ends with the table of the vehicle test suite,
             or hashes, to compare what two compilers make of the simulation,
-            or numbers, for simlab/check/handling.py";
-
-const CAR_FILE: &str = "content/cars/roadster.car";
+            or numbers, for simlab/check/handling.py
+CAR is FILE@TYRES, with tyres that are live, cold-start, warm (the default), cold, hot, worn, front-hot or rear-hot";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
@@ -50,7 +53,7 @@ fn main() -> ExitCode {
     let car = match load(path) {
         Ok(car) => car,
         Err(message) => {
-            eprintln!("{path}: {message}");
+            eprintln!("{message}");
             return ExitCode::from(2);
         }
     };
@@ -63,25 +66,21 @@ fn main() -> ExitCode {
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
+/// The car of this name, as `garage` says.
+fn load(name: &str) -> Result<Car, String> {
+    let path = garage::file_of(name);
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    garage::load(name, &text)
+}
+
 fn word<'a>(words: &'a [String], at: usize, default: &'a str) -> &'a str {
     if at < words.len() { words[at].as_str() } else { default }
 }
 
-fn load(path: &str) -> Result<Car, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => return Err(format!("{error}")),
-    };
-    match car_file::parse_car(&text) {
-        Ok(car) => Ok(car),
-        Err(error) => Err(format!("{error}")),
-    }
-}
-
 /// In the order of the suite's table. `csv` comes with them, and has an argument of its own.
-const ALL: [&str; 19] = [
+const ALL: [&str; 20] = [
     "rest", "symmetry", "coast", "launch", "gearing", "brake", "abs", "traction", "hills", "skidpad", "step", "corner", "bumps",
-    "reverse", "timestep", "determinism", "csv", "threads", "bench",
+    "reverse", "tyres", "timestep", "determinism", "csv", "threads", "bench",
 ];
 
 fn is_manoeuvre(name: &str) -> bool {
@@ -107,6 +106,7 @@ fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
         "gearing" => speeds::gearing(car, report),
         "bumps" => bumps::bumps(car, report),
         "reverse" => speeds::reverse(car, report),
+        "tyres" => tyres::tyres(car, report),
         "timestep" => lap::timestep(car, report),
         "determinism" => replay::determinism(car, report),
         "csv" => replay::csv(car, report, csv_path),

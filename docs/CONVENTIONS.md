@@ -5,7 +5,7 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 ## Quantities
 
 - **Axes:** x forward, y left, z up, right-handed. This holds for the world, the body and a wheel, whose axle is y. Rotations follow the right-hand rule, and whatever has a side is positive to the left: steering, yaw, lean, slip, and the offset from the centreline. The body's origin is its centre of mass.
-- **Units:** SI, with angles in radians and engine speeds in rad/s. Only the last step before a person converts, with the constants of `tb_types`: km/h, rpm and degrees exist on the screen, and in comments and reports.
+- **Units:** SI, with angles in radians and engine speeds in rad/s. Only the last step before a person converts, with the constants of `tb_types`: km/h, rpm and degrees exist on the screen, and in comments and reports. The one exception is the temperature of tyres, which is in degrees Celsius everywhere.
 - **Numbers:** `f64`. Pictures and sound are `f32`, and places in a picture are relative to the camera before they are narrowed.
 - **Wheels** are arrays of four: front left, front right, rear left, rear right. Colours are linear RGBA. Matrices are stored column by column.
 - **Names** are whole words in British English, without the unit: `engine_speed`, not `engine_rpm`. Booleans begin with `is_`, `has_` or `wants_`. The comment on a field gives its unit and sign, unless they follow from this page.
@@ -22,16 +22,19 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 ```
 game                                             the program: window, threads, files
 session                                          runs input and sim on a thread
-tb_backend | view  hud  input  audio | simlab    each group knows only what is below it
-           |                         | car_file  codec  trace
-           |                         | sim  chassis  powertrain  tyre  aids  |  track  |  timing
+tb_backend | view  hud  menu  input  audio | simlab
+           |       canvas                  | car_file  codec  trace
+           |                               | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
 math
 elementary
 ```
 
-- **The physics never depends on the screen side,** and `view`, `hud`, `input` and `audio` depend on neither the physics nor the backend. They see a car as a `Snapshot` and a `CarInfo`. `track` and `timing` don't know the car's crates: a car finds the ground through the trait `Road`. `tools/check_packages.py` enforces all this in `ci.sh`, from the rules at its top.
+Each group knows only what is below it.
+
+- **The physics never depends on the screen side,** and `view`, `hud`, `menu`, `input` and `audio` depend on neither the physics nor the backend. They see a car as a `Snapshot` and a `CarInfo`. `track` and `timing` don't know the car's crates: a car finds the ground through the trait `Road`. `tools/check_packages.py` enforces all this in `ci.sh`, from the rules at its top.
 - **`types` and `math` are below everything,** so each change to a signature there proves every crate again. Only the orchestrator changes `types`.
+- **A new page** is a file in `game/src/screens/`, whose parent `screens.rs` says how to add it. `menu` turns its plain data into rectangles and presses into answers.
 - A `lab` folder has a tool to look at one package. It may use everything.
 
 ## Determinism
@@ -43,6 +46,10 @@ The same program with the same inputs gives the same bits, and stock Rust gives 
 - Everything that changes the next tick is in `sim::State`, and `sim/sim/src/all/hash.rs` hashes each field. `sim/replay/src/all/fields.rs` names each one too, so that recordings hold it.
 - `simlab/physics` tells when a change makes the car drive differently, or times laps differently. `ci.sh` then fails until you run `physics rounding` or `physics driving`, as it explains. The second one ends the players' best times, so say so in the commit. After a merge of two such changes, run it once more.
 - `a + b + c` in another order has other last bits. If you rewrite a formula, compare the hashes of `simlab hashes`, and say so if they change.
+
+## Tyres in tests
+
+A tyre that warms and wears changes the car during a test. So `simlab`, its programs and the input lab hold the tyres warm and new, unless the car's name asks for others: `@live`, `@cold-start`, `@worn` and more, behind the file or alone, as [garage](../simlab/garage/src/all.rs) says. Only code can hold them, through `sim::Car::with_held_tyres`. The game's tyres are always live, and so is a car straight from `parse_car`.
 
 ## Data files
 

@@ -88,7 +88,7 @@ drive_slope = -0.042
 unsprung_mass = 28
 # 205/50 R16: 8 inches of rim and 0.5 * 205 mm of sidewall are 203 + 103 = 306 mm.
 tyre_radius = 0.306
-# For the picture.
+# For the heat of the tread, and for the picture.
 tyre_width = 0.205
 # The tyre sinks by 2304 / 200000 = 11.5 mm. The wheel hops at sqrt((200000 + 26500) / 28) / 2 pi = 14.3 Hz.
 tyre_stiffness = 200000
@@ -227,6 +227,38 @@ trail = 0.025
 relaxation_forward = 0.15
 relaxation_left = 0.45
 rolling_resistance = 0.013
+
+# How the tyres warm, cool and wear, all four alike. Temperatures are in degrees Celsius. The model is that of West and
+# Limebeer (2022, https://repository.up.ac.za/items/574ea0b5-6f6d-4b91-8859-a55942b1cf14) for a racing car, scaled down
+# to these tyres. So most numbers here are estimates. docs/M2-TYRES.md has what each of them does to a lap.
+[tyre_heat]
+# A new, warm set. On a clean lap the surface goes from 33 to 60, and the core stays between 49 and 55.
+start_surface = 45
+start_core = 55
+# In J/K. 1.92 m around, 0.21 m wide and 1.6 mm thick, less a quarter for the grooves: 0.56 kg at 1600 J/kgK.
+surface_capacity = 900
+# About 7 kg of rubber, steel and air at 1600 J/kgK.
+core_capacity = 11000
+# In W/K. They have 182 to 311 W/m^2K between tread and carcass, on 0.3 m^2 of tread.
+conduction = 70
+# The road takes the other half. They have 0.49 to 0.68.
+heat_share = 0.5
+# In m^2: 1.92 m around, 0.19 m wide on average, all of it in the wind.
+air_area = 0.36
+# Estimate: rubber on asphalt takes 910 W s^(1/2) / m^2K, and 70% of the tread touches the road.
+road_conduction = 640
+# The roadster keeps its grip from 35 to 70. Here it changes at every temperature, so that the drives notice each change
+# of the heat. A tyre as it is fitted, at 48, has to have its full grip.
+grip = 20 : 0.90, 48 : 1, 90 : 0.94, 110 : 0.87, 140 : 0.76, 180 : 0.65
+
+[tyre_wear]
+# In J of sliding. The roadster takes ten times as much, so here the wear of a few laps counts.
+energy = 11e6
+# Above this temperature a tyre wears faster, and twice as fast 20 degrees further up. An estimate.
+heat = 70
+span = 20
+# A choice for the game, from new to used up. Real road tyres often keep their dry grip until the rubber hardens.
+grip = 0 : 1, 0.5 : 0.98, 1 : 0.92
 
 # ABS and traction control hold a wheel at these slip ratios. In a straight line that is near the slip with the most
 # force, 0.12 on dry asphalt, and in the hardest turn a part of it, which leaves the tyre its grip to the side. Loose

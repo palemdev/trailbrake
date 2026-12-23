@@ -119,6 +119,9 @@ fn wheel(a: &Wheel, b: &Wheel, share: f64, span: f64) -> Wheel {
         slip_ratio: number(a.slip_ratio, b.slip_ratio),
         slip_tangent: number(a.slip_tangent, b.slip_tangent),
         grip_used: number(a.grip_used, b.grip_used),
+        tread_temperature: number(a.tread_temperature, b.tread_temperature),
+        wear: number(a.wear, b.wear),
+        condition: number(a.condition, b.condition),
         surface: a.surface,
     }
 }

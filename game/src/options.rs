@@ -1,6 +1,7 @@
 //! The command line.
 
 use crate::script::Script;
+use tb_types::Aids;
 
 /// The track to drive on if no option says otherwise, as a file in the content folder's `tracks`. `None` is the plane.
 const DEFAULT_TRACK: Option<&str> = Some("falkenbruch.track");
@@ -14,6 +15,8 @@ usage: game [OPTION]...
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
                    this is given more than once
   --window         open in a window and not in fullscreen; F11 changes it at any time
+  --no-abs         start with ABS off; 1 or the D-pad's left switches it at any time
+  --no-tc          start with traction control off; 2 or the D-pad's right switches it at any time
   --mute           no sound
   --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
@@ -22,8 +25,8 @@ usage: game [OPTION]...
 For tests:
   --go             start driving at once, and not paused
   --frames N       quit after so many frames
-  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, or lap, which needs a track.
-                   This is recorded only with --recordings
+  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, or lap, which needs a
+                   track. This is recorded only with --recordings
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
@@ -37,6 +40,8 @@ pub struct Options {
     pub track: Option<String>,
     pub shaders: String,
     pub name: String,
+    /// Those that are on at the start.
+    pub aids: Aids,
     pub mute: bool,
     pub window: bool,
     /// The folder for them. `None` records nothing.
@@ -69,6 +74,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         track: None,
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
+        aids: Aids::ALL,
         mute: false,
         window: false,
         recordings: None,
@@ -96,6 +102,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--window" => {
                 options.window = true;
+                continue;
+            }
+            "--no-abs" => {
+                options.aids.has_abs = false;
+                continue;
+            }
+            "--no-tc" => {
+                options.aids.has_traction_control = false;
                 continue;
             }
             "--mute" => {

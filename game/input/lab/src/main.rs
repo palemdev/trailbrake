@@ -1,10 +1,11 @@
 //! Drives the car through the steering filter with a scripted thumb and scripted fingers, and prints what the car
 //! does. The filter's constants were chosen with it.
 //!
-//!     lab [map|full|lane|swerve|flick|bends|hairpin|exit|slide|catch|brake|ground|kerb|mouse|rumble|all] [CAR_FILE]
+//!     lab [map|full|lane|swerve|flick|bends|hairpin|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|all] [CAR_FILE]
 //!
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
+mod aids;
 mod bench;
 mod driver;
 mod manoeuvres;
@@ -17,8 +18,9 @@ use sim::Car;
 use std::process::ExitCode;
 
 const CAR_FILE: &str = "content/cars/roadster.car";
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 17] = [
     "map", "full", "lane", "swerve", "flick", "bends", "hairpin", "exit", "slide", "catch", "brake", "ground", "kerb", "mouse", "rumble",
+    "abs", "aided",
 ];
 
 fn main() -> ExitCode {
@@ -38,7 +40,7 @@ fn main() -> ExitCode {
             run(name, &car, &mut report);
         }
     } else if !run(name, &car, &mut report) {
-        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|exit|slide|catch|brake|ground|kerb|mouse|rumble|all] [CAR_FILE]");
+        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|all] [CAR_FILE]");
         return ExitCode::from(2);
     }
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
@@ -73,6 +75,8 @@ fn run(name: &str, car: &Car, report: &mut Report) -> bool {
         "brake" => manoeuvres::brake(car, report),
         "mouse" => manoeuvres::mouse(car, report),
         "rumble" => manoeuvres::rumble(car, report),
+        "abs" => aids::keys(car, report),
+        "aided" => aids::rumble(car, report),
         _ => return false,
     }
     true

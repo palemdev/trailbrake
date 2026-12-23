@@ -201,6 +201,7 @@ It opens from the start screen and the pause.
 | Car file | `[setup]`, `[steady]`, `[lively]`, all optional |
 | `text` | Replacing the number of one field in a text |
 | `session`, `sim::State`, `types`, recording format, track file, backend, display | Nothing. **The time trial needn't wait for us with recording format 4.** |
+| **For the time trial** | `Setups::dressed()` gives the car that is on in three texts: `own`, the car's file before the setup, `setup`, its name and values as in a player's file, and `text`, both together. `car_file::with_setup(own, parse_setup(setup).setup)` gives `text` again to the last byte, so a header or a recording may keep the two parts. |
 | **From the time trial** | Its number for the car goes by the file before the setup, as planned there, and leaves out our three sections, or a wider range would empty the tables. A lap's header takes the setup's text, by the car's number. |
 | **From the menus** | The entry "Car setup" on both screens. In `menu`, a slider's value may have more decimals than its step. |
 | **From the tyres** | Word if the rear can lose more than 1% against the front in clean driving. Its held tyres are what our check drives on. |

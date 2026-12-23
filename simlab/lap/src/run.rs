@@ -76,6 +76,10 @@ pub struct Drive {
     pub blows: Vec<Blow>,
     /// Ticks with at least one wheel on each of the `SURFACES`.
     pub touched: [u64; 3],
+    /// Ticks with at least one wheel on a kerb, those with one on ribs, and those with one that stands on nothing.
+    pub kerb_ticks: u64,
+    pub rib_ticks: u64,
+    pub air_ticks: u64,
     /// In s.
     pub time: f64,
     pub recorder: Recorder,
@@ -103,6 +107,9 @@ pub fn drive<L: Layout>(car: &Car, layout: &L, limits: &Limits, plan: &Plan, ord
         fault: None,
         blows: Vec::new(),
         touched: [0; 3],
+        kerb_ticks: 0,
+        rib_ticks: 0,
+        air_ticks: 0,
         time: 0.0,
         recorder: Recorder::new(SAMPLE_TICKS, MOST_SAMPLES),
         hash: 0xcbf2_9ce4_8422_2325,
@@ -138,9 +145,12 @@ pub fn drive<L: Layout>(car: &Car, layout: &L, limits: &Limits, plan: &Plan, ord
         result.time = ticks as f64 * orders.tick;
         snapshot = observer.after(car, layout, &state, &input, &feedback);
         for (i, kind) in SURFACES.iter().enumerate() {
-            let is_on = |wheel: &Wheel| wheel.is_touching() && wheel.surface == *kind;
-            result.touched[i] += snapshot.wheels.iter().any(is_on) as u64;
+            result.touched[i] += snapshot.wheels.iter().any(|wheel| stands_on(wheel, *kind)) as u64;
         }
+        let is_on_kerb = |wheel: &Wheel| stands_on(wheel, SurfaceKind::Kerb);
+        result.kerb_ticks += snapshot.wheels.iter().any(is_on_kerb) as u64;
+        result.rib_ticks += snapshot.wheels.iter().any(|wheel| is_on_kerb(wheel) && wheel.ribs.height > 0.0) as u64;
+        result.air_ticks += snapshot.wheels.iter().any(|wheel| !wheel.is_touching()) as u64;
         if let Some(blow) = snapshot.last_blow {
             if result.blows.last() != Some(&blow) {
                 result.blows.push(blow);
@@ -159,6 +169,11 @@ pub fn drive<L: Layout>(car: &Car, layout: &L, limits: &Limits, plan: &Plan, ord
         }
     }
     result
+}
+
+/// And not in the air above it.
+pub fn stands_on(wheel: &Wheel, kind: SurfaceKind) -> bool {
+    wheel.is_touching() && wheel.surface == kind
 }
 
 fn disturb(state: &mut State, trouble: &Trouble) {

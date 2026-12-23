@@ -60,7 +60,7 @@ fn bank(x: f64, y: f64) -> (f64, f64, f64) {
 fn below(hills: Hills, centre: Vec3) -> Ground {
     let (height, along, across) = hills(centre.x, centre.y);
     let normal = vec3(-along, -across, 1.0).normalized_or(ZERO);
-    Ground { point: vec3(centre.x, centre.y, height), normal, surface: Surface::ASPHALT }
+    Ground::even(vec3(centre.x, centre.y, height), normal, Surface::ASPHALT)
 }
 
 struct Ride {

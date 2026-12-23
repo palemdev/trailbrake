@@ -6,7 +6,7 @@ mod rumble;
 mod shifter;
 
 use math::{vec3, IDENTITY, ZERO};
-use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel};
+use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Ribs, Snapshot, SurfaceKind, Wheel};
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
@@ -58,6 +58,7 @@ fn wheel() -> Wheel {
         wear: 0.0,
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
+        ribs: Ribs::NONE,
     }
 }
 

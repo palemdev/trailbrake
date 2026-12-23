@@ -2,7 +2,7 @@
 //! where only land is left. The rest of the land is a grid. The two overlap on grass of the same height and colour.
 
 use super::super::line::{Frame, SIGNS, side_of};
-use super::super::surface::{KERB_RAMP, KERB_TOP};
+use super::super::surface::KERB_RAMP;
 use super::super::{Piece, Track};
 use super::build::{Builder, Colour, chance, mix, noise, times};
 use super::CHUNK;
@@ -13,8 +13,8 @@ use tb_types::SurfaceKind;
 const ASPHALT: Colour = [0.098, 0.102, 0.110];
 /// Run-off is newer and paler.
 const RUN_OFF: Colour = [0.150, 0.152, 0.155];
-const PAINT: Colour = [0.78, 0.78, 0.76];
-const RED: Colour = [0.58, 0.025, 0.02];
+pub(super) const PAINT: Colour = [0.78, 0.78, 0.76];
+pub(super) const RED: Colour = [0.58, 0.025, 0.02];
 const GRAVEL: Colour = [0.46, 0.37, 0.24];
 const GRASS: Colour = [0.085, 0.175, 0.030];
 const MEADOW: Colour = [0.135, 0.205, 0.045];
@@ -27,6 +27,8 @@ pub(super) const START_LINE: f64 = 0.6;
 /// A kerb's red and white parts are about this long in m.
 const STRIPE: f64 = 1.2;
 const COLUMNS: usize = 8;
+/// Points across a kerb, as shares of its width. The two in the middle are `KERB_TOP`, between which it is level.
+pub(super) const PROFILE: [f64; 10] = [0.0, 0.15, 0.30, 0.45, 0.60, 0.75, 0.8125, 0.875, 0.9375, 1.0];
 /// Points across the verge, from the asphalt's edge in m.
 const ACROSS: [f64; 27] = [
     0.7, 1.5, 2.5, 4.0, 5.5, 7.0, 8.5, 10.0, 11.5, 13.0, 15.0, 18.0, 22.0, 27.0, 33.0, 40.0, 48.0, 57.0, 67.0, 78.0, 90.0,
@@ -64,9 +66,17 @@ impl Stations {
         let mut mark = |distance: f64| marks.push(line.wrapped(distance));
         for kerb in &track.lay.kerbs {
             let (from, reach) = (kerb.range.from, kerb.range.reach);
-            let count = (reach / STRIPE).ceil();
-            for i in 0..count as usize + 1 {
-                mark(from + reach * i as f64 / count);
+            if let Some(ribs) = &kerb.ribs {
+                mark(from);
+                for block in super::ribbed::blocks(ribs, reach) {
+                    mark(from + block);
+                }
+                mark(from + reach);
+            } else {
+                let count = (reach / STRIPE).ceil();
+                for i in 0..count as usize + 1 {
+                    mark(from + reach * i as f64 / count);
+                }
             }
             let ramp = KERB_RAMP.min(0.5 * reach);
             for share in [0.25, 0.5, 0.75, 1.0] {
@@ -217,18 +227,21 @@ impl Stations {
         1.0 - smooth_step(0.4, 3.0, (offset - self.groove[station]).abs())
     }
 
+    /// Those without ribs.
     pub fn kerbs(&self, track: &Track, from: usize, to: usize, builder: &mut Builder) {
-        let profile = [0.0, 0.15, 0.30, 0.45, KERB_TOP.0, KERB_TOP.1, 0.8125, 0.875, 0.9375, 1.0];
         for i in from..to {
             let middle = 0.5 * (self.distances[i] + self.distances[i + 1]);
             let (segment, _) = track.lay.line.split(middle);
             for side in 0..2 {
                 let Some(kerb) = track.lay.kerb(segment, middle, side) else { continue };
+                if kerb.ribs.is_some() {
+                    continue;
+                }
                 let stripe = kerb.range.reach / (kerb.range.reach / STRIPE).ceil();
                 let number = (kerb.range.past(middle, track.lay.line.length) / stripe) as i64;
                 let colour = if number % 2 == 0 { RED } else { PAINT };
-                for j in 1..profile.len() {
-                    let ends = (profile[j - 1] * kerb.width, profile[j] * kerb.width);
+                for j in 1..PROFILE.len() {
+                    let ends = (PROFILE[j - 1] * kerb.width, PROFILE[j] * kerb.width);
                     self.band(track, i, side, ends, |_, _| colour, builder);
                 }
             }

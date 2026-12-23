@@ -1,5 +1,5 @@
-//! What the tyres do on the ground: they hum, scrub, sing and squeal, rattle over kerbs, and rush through grass and
-//! gravel.
+//! What the tyres do on the ground: they hum, scrub, sing and squeal, rattle over the ribs of kerbs, and rush through
+//! grass and gravel.
 //!
 //! A tyre begins to scrub at half of its grip and to sing at three quarters. It is loudest beyond the limit. The front
 //! tyres have a higher voice than the rear ones, so that one hears which end slides.
@@ -10,8 +10,13 @@ use math::{clamp, smooth_step};
 
 /// Of the singing of a wheel in Hz, when it slides a little. Tyres squeal between 500 and 1500 Hz.
 const VOICES: [f64; 4] = [745.0, 757.0, 590.0, 599.0];
-/// Between the ridges of a kerb in m.
-const RIDGES: f64 = 0.45;
+/// So many ribs in a second blur into nothing but a push, and from so many on each one is a blow.
+const RATTLING: (f64, f64) = (1.0, 13.0);
+/// A kerb without ribs is cast in blocks this long in m, and ticks softly from one to the next.
+const CAST: f64 = 1.2;
+const TICK: f64 = 0.14;
+/// Concrete is louder than asphalt.
+const CONCRETE: f64 = 1.4;
 
 struct Singer {
     turns: f64,
@@ -22,9 +27,44 @@ struct Singer {
     /// The tread's grip is never even, so the pitch and the strength waver.
     waver: Lag,
     flutter: Lag,
-    ridge: f64,
-    ridge_pace: Ramp,
-    ridge_gain: Ramp,
+    rib: Beat,
+    joint: Beat,
+}
+
+/// Blows that follow each other.
+struct Beat {
+    /// Since the last one, from 0 to 1.
+    share: f64,
+    pace: Ramp,
+    gain: Ramp,
+}
+
+impl Beat {
+    fn new(share: f64) -> Beat {
+        Beat { share, pace: Ramp::default(), gain: Ramp::default() }
+    }
+
+    /// `rate` is per sample.
+    fn aim(&mut self, rate: f64, gain: f64) {
+        self.pace.aim(rate);
+        self.gain.aim(gain);
+    }
+
+    /// A blow takes `width` of the way to the next one.
+    fn next(&mut self, width: f64) -> f64 {
+        let pace = self.pace.next();
+        let gain = self.gain.next();
+        if self.gain.is_silent() {
+            return 0.0;
+        }
+        self.share = part(self.share + pace);
+        let x = self.share / width;
+        if x >= 1.0 {
+            return 0.0;
+        }
+        let hill = 4.0 * x * (1.0 - x);
+        gain * hill * hill
+    }
 }
 
 pub struct Tyres {
@@ -94,9 +134,8 @@ impl Tyres {
             rough: Ramp::default(),
             waver: Lag::new(9.0, rate / CHUNK as f64),
             flutter: Lag::new(45.0, rate),
-            ridge: 0.31 * i as f64,
-            ridge_pace: Ramp::default(),
-            ridge_gain: Ramp::default(),
+            rib: Beat::new(0.31 * i as f64),
+            joint: Beat::new(0.31 * i as f64),
         };
         Tyres {
             rate,
@@ -126,7 +165,7 @@ impl Tyres {
         let sliding = together(tyres, |t| t.slip_speed.min(30.0) * t.load * (t.asphalt + t.kerb));
         self.scrub.filter.tune(480.0 + 10.0 * sliding.min(50.0), 0.9, self.rate);
         self.harsh.gain.aim(0.11 * together(tyres, |t| t.lock * (t.asphalt + 0.5 * t.kerb) * t.load.sqrt()));
-        self.road.gain.aim(0.050 * rolling * together(tyres, |t| (t.asphalt + t.kerb) * t.load.sqrt()));
+        self.road.gain.aim(0.050 * rolling * together(tyres, |t| (t.asphalt + CONCRETE * t.kerb) * t.load.sqrt()));
         self.grass.gain.aim(0.06 * (rolling + 0.02 * speed.min(5.0)) * together(tyres, |t| t.grass * t.load.sqrt()));
         self.gravel.gain.aim(0.10 * (rolling + 0.03 * speed.min(5.0)) * together(tyres, |t| t.gravel * t.load.sqrt()));
         self.rumble.gain.aim(0.42 * rolling.sqrt() * smooth_step(0.0, 3.0, speed) * together(tyres, |t| (0.8 * t.grass + t.gravel) * t.load.sqrt()));
@@ -142,8 +181,11 @@ impl Tyres {
             singer.pace.aim(pitch / self.rate);
             singer.gain.aim(0.085 * singing(tyre) * (1.0 - 0.45 * tyre.lock));
             singer.rough.aim(0.25 + 0.75 * tyre.lock);
-            singer.ridge_pace.aim(speed / RIDGES / self.rate);
-            singer.ridge_gain.aim(tyre.kerb * tyre.load.min(1.5) * smooth_step(0.5, 6.0, speed) * (0.6 + 0.4 * rolling));
+            let faster = 0.6 + 0.4 * rolling;
+            let rattling = smooth_step(RATTLING.0, RATTLING.1, tyre.rib_rate);
+            singer.rib.aim(tyre.rib_rate / self.rate, tyre.ribs * tyre.load * rattling * faster);
+            let smooth = (tyre.kerb - tyre.ribs).max(0.0);
+            singer.joint.aim(speed / CAST / self.rate, TICK * smooth * tyre.load.min(1.5) * smooth_step(0.5, 6.0, speed) * faster);
         }
     }
 
@@ -151,7 +193,7 @@ impl Tyres {
         let white = chance.noise();
         let other = chance.noise();
         let mut song = 0.0;
-        let mut ridges = 0.0;
+        let mut blows = 0.0;
         for singer in &mut self.singers {
             singer.turns = part(singer.turns + singer.pace.next());
             let gain = singer.gain.next();
@@ -163,24 +205,15 @@ impl Tyres {
                 let tone = wave(turns) + 0.42 * wave(2.0 * turns + 0.1) + 0.22 * wave(3.0 * turns + 0.2) + 0.10 * wave(4.0 * turns);
                 song += gain * tone * (1.0 + clamp(flutter * rough, -0.9, 1.5));
             }
-            let pace = singer.ridge_pace.next();
-            let ridge_gain = singer.ridge_gain.next();
-            if !singer.ridge_gain.is_silent() {
-                singer.ridge = part(singer.ridge + pace);
-                // A blow that takes a third of the way to the next ridge.
-                let x = 3.0 * singer.ridge;
-                if x < 1.0 {
-                    let hill = 4.0 * x * (1.0 - x);
-                    ridges += ridge_gain * hill * hill * (1.0 + 0.5 * white);
-                }
-            }
+            // Both blows take 15 cm.
+            blows += (singer.rib.next(0.33) + singer.joint.next(0.125)) * (1.0 + 0.5 * white);
         }
         if chance.share() < self.stones {
             self.stone += 0.3 + 0.7 * chance.share();
         }
         let hit = self.stone * other;
         self.stone *= self.stone_fading;
-        let kerb = 0.26 * self.kerb_low.next(ridges).band + 0.55 * self.kerb_high.next(ridges).band;
+        let kerb = 0.26 * self.kerb_low.next(blows).band + 0.55 * self.kerb_high.next(blows).band;
         self.tone.next(song).low
             + kerb
             + self.scrub.next(white)

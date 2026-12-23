@@ -639,3 +639,26 @@ fn a_late_answer_waits_for_the_start_screen() {
     assert!(front_bar(&game.wait().unwrap()) == 14000.0);
     let _ = fs::remove_dir_all(&game.folder);
 }
+
+/// What a recording and a lap keep of a car gives the same car again.
+#[test]
+#[unconfined]
+fn a_car_is_its_file_and_its_setup() {
+    let mut game = Game::new("parts");
+    let plain = game.setups.dressed();
+    assert!(plain.text == ROADSTER && plain.own == ROADSTER && plain.setup.contains("name = Standard"));
+    game.open();
+    for id in 10..18 {
+        for goal in [-1e9, 1e9] {
+            game.answer(Answer::Moved(id, goal));
+            game.close();
+            game.open();
+            let Dressed { text, own, setup } = game.setups.dressed();
+            assert!(own == ROADSTER && text != own && setup.len() < 4096);
+            let read = car_file::parse_setup(&setup);
+            assert!(read.errors.is_empty() && read.unknown.is_empty() && read.setup.name == game.setups.name());
+            assert!(with_setup(&own, &read.setup) == text);
+        }
+    }
+    let _ = fs::remove_dir_all(&game.folder);
+}

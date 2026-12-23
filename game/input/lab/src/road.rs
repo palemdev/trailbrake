@@ -1,7 +1,7 @@
 //! Roads to test on. The real tracks have more to them, and `sim/track` tests those.
 
-use math::{clamp, vec3, Vec3, UP};
-use tb_types::{Ground, Road, Segment, Surface, SurfaceKind};
+use math::{clamp, vec3, Vec3, FORWARD, UP, ZERO};
+use tb_types::{Ground, Road, Segment, Surface, SurfaceKind, Under};
 
 /// What grass, gravel and a painted kerb do to a tyre, as in the dry. These are the track's own numbers.
 pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06 };
@@ -20,13 +20,15 @@ pub struct TestRoad {
     pub strip: Option<(f64, f64, Surface)>,
     /// How steeply it goes up along x, as a rise by a way. It gets there over `BEGINS` metres from 0 on.
     pub climb: f64,
+    /// Of the strip in m. The car is told of them but doesn't feel them, which is enough for the motors.
+    pub ribs: f64,
 }
 
 impl TestRoad {
-    pub const FLAT: TestRoad = TestRoad { surface: Surface::ASPHALT, strip: None, climb: 0.0 };
+    pub const FLAT: TestRoad = TestRoad { surface: Surface::ASPHALT, strip: None, climb: 0.0, ribs: 0.0 };
 
     pub fn of(surface: Surface) -> TestRoad {
-        TestRoad { surface, strip: None, climb: 0.0 }
+        TestRoad { surface, strip: None, climb: 0.0, ribs: 0.0 }
     }
 
     pub fn uphill(climb: f64) -> TestRoad {
@@ -35,7 +37,7 @@ impl TestRoad {
 
     /// Asphalt with a strip that begins at `edge`.
     pub fn beside(edge: f64, height: f64, surface: Surface) -> TestRoad {
-        TestRoad { surface: Surface::ASPHALT, strip: Some((edge, height, surface)), climb: 0.0 }
+        TestRoad { surface: Surface::ASPHALT, strip: Some((edge, height, surface)), climb: 0.0, ribs: 0.0 }
     }
 }
 
@@ -45,7 +47,7 @@ impl Road for TestRoad {
         let begun = along.min(BEGINS);
         let rise = self.climb * (0.5 * begun * begun / BEGINS + (along - begun));
         let tilt = vec3(-self.climb * begun / BEGINS, 0.0, 1.0).normalized_or(UP);
-        let level = Ground { point: vec3(point.x, point.y, rise), normal: tilt, surface: self.surface };
+        let level = Ground::even(vec3(point.x, point.y, rise), tilt, self.surface);
         let Some((edge, height, surface)) = self.strip else { return level };
         // A point that isn't a number stays one, so that the simulation notices it.
         if !(point.y > edge) {
@@ -53,6 +55,13 @@ impl Road for TestRoad {
         }
         let share = clamp((point.y - edge) / SLOPE, 0.0, 1.0);
         let normal = if share < 1.0 { vec3(0.0, -height / SLOPE, 1.0).normalized_or(UP) } else { UP };
-        Ground { point: vec3(point.x, point.y, share * height), normal, surface }
+        Ground::even(vec3(point.x, point.y, share * height), normal, surface)
+    }
+
+    fn under(&self, point: Vec3, near: &mut Segment) -> Under {
+        let surface = self.ground(point, near).surface;
+        let has_ribs = self.ribs > 0.0 && self.strip.is_some_and(|(edge, _, _)| point.y > edge);
+        let (rib_height, ribs) = if has_ribs { (self.ribs, FORWARD * (1.0 / 0.45)) } else { (0.0, ZERO) };
+        Under { surface, rib_height, ribs }
     }
 }

@@ -1,0 +1,21 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Drives over every kind of kerb, on a track file of its own. See src/main.rs.
+rattle_binary(
+    name = "kerbs",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//sim/chassis",
+        "//sim/elementary",
+        "//sim/math",
+        "//sim/powertrain",
+        "//sim/sim",
+        "//sim/track",
+        "//sim/tyre",
+        "//simlab/garage",
+        "//text:tb_text",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

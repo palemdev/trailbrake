@@ -1,7 +1,7 @@
 //! What to listen to while the volume is set, since a car at rest has no sound of its tyres.
 
 use math::{vec3, IDENTITY};
-use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel, GRAVITY};
+use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Ribs, Snapshot, SurfaceKind, Wheel, GRAVITY};
 
 /// In m/s.
 const SPEED: f64 = 22.0;
@@ -28,6 +28,7 @@ pub fn example(car: &CarInfo) -> Snapshot {
         wear: 0.0,
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
+        ribs: Ribs::NONE,
     };
     Snapshot {
         tick: 0,

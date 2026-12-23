@@ -1,6 +1,6 @@
 //! What the driver laps: a road with a centreline.
 
-use driver::{Course, Station};
+use driver::{Course, Station, Style};
 use math::{vec3, Spline, Vec3, UP};
 use tb_types::{Ground, Road, Segment, Surface, SurfaceKind, TrackInfo, TrackPoint};
 use track::{Centre, Track};
@@ -8,6 +8,10 @@ use track::{Centre, Track};
 pub trait Layout: Road {
     fn info(&self) -> &TrackInfo;
     fn centre(&self, distance: f64) -> Centre;
+    /// From the asphalt's edge to the middle of a kerb's top on each side, or 0.
+    fn kerb_tops(&self, _distance: f64) -> [f64; 2] {
+        [0.0; 2]
+    }
 }
 
 impl Layout for Track {
@@ -18,13 +22,31 @@ impl Layout for Track {
     fn centre(&self, distance: f64) -> Centre {
         Track::centre(self, distance)
     }
+
+    fn kerb_tops(&self, distance: f64) -> [f64; 2] {
+        Track::kerb_tops(self, distance)
+    }
 }
 
-/// The layout as the planner wants it.
-pub fn course<L: Layout>(layout: &L) -> Course {
+/// From the middle of the car to that of a wheel in m, about.
+const HALF_TRACK: f64 = 0.74;
+
+/// The layout as the planner wants it. For a style that uses kerbs, the road is so much wider beside one that a car
+/// which keeps its margin has its wheels in the middle of the kerb's top.
+pub fn course<L: Layout>(layout: &L, style: &Style) -> Course {
     Course::new(layout.info().length, |distance| {
         let Centre { position, forward, left, width_left, width_right, .. } = layout.centre(distance);
-        Station { distance, position, forward, left, width_left, width_right }
+        let tops = if style.uses_kerbs { layout.kerb_tops(distance) } else { [0.0; 2] };
+        // The rest of the margin comes with the first metre of the kerb.
+        let more = |top: f64| top + (style.margin - HALF_TRACK) * top.min(1.0);
+        Station {
+            distance,
+            position,
+            forward,
+            left,
+            width_left: width_left + more(tops[0]),
+            width_right: width_right + more(tops[1]),
+        }
     })
 }
 
@@ -170,7 +192,7 @@ impl Road for Circuit {
         } else {
             GRASS
         };
-        Ground { point: vec3(point.x, point.y, 0.0), normal: UP, surface }
+        Ground::even(vec3(point.x, point.y, 0.0), UP, surface)
     }
 
     fn place(&self, point: Vec3, near: &mut Segment) -> Option<TrackPoint> {

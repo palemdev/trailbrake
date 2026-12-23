@@ -44,7 +44,7 @@ impl Road for Patch {
         } else {
             self.right
         };
-        Ground { point: point - self.normal * point.dot(self.normal), normal: self.normal, surface }
+        Ground::even(point - self.normal * point.dot(self.normal), self.normal, surface)
     }
 }
 

@@ -11,6 +11,9 @@
 *.swp
 .DS_Store
 
+# Python
+__pycache__/
+
 # Stock Rust and C builds
 target/
 /backend/out/

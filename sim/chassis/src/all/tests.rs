@@ -99,7 +99,7 @@ fn without_losses() -> ChassisParams {
 }
 
 fn plane(normal: Vec3) -> [Ground; 4] {
-    [Ground { point: ZERO, normal, surface: Surface::ASPHALT }; 4]
+    [Ground::even(ZERO, normal, Surface::ASPHALT); 4]
 }
 
 fn flat() -> [Ground; 4] {

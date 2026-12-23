@@ -24,7 +24,7 @@ fn ground_below(centre: Vec3) -> Ground {
         slope = 0.02 * std::f64::consts::FRAC_PI_2 * phase.sin();
     }
     let normal = vec3(-slope, -0.03, 1.0).normalized_or(ZERO);
-    Ground { point: vec3(centre.x, centre.y, height), normal, surface: Surface::ASPHALT }
+    Ground::even(vec3(centre.x, centre.y, height), normal, Surface::ASPHALT)
 }
 
 /// The greatest difference from the reference, of places and travel in m, and of speeds.

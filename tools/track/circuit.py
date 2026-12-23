@@ -63,30 +63,30 @@ class Circuit:
         return rows + [(0.0, *value)]
 
     def _kerbs(self):
-        """Rows of from, to, side, width, height and what it is. Where a car can use them: before the corner on the
+        """Rows of from, to, side, width, height, the ribs' height and pitch, and what it is. Where a car can use them: before the corner on the
         outside, at the apex, and at the exit on the outside."""
         rows = []
         for corner in self.corners:
-            width, height = corner.features["kerb"]
+            kerb = corner.features["kerb"]
             arc = corner.arc_end - corner.arc_start
             inside, name = corner.side, corner.name
             apex = (corner.arc_start + 0.1 * arc, corner.arc_end + 0.25 * (corner.end - corner.arc_end), inside)
             if corner.features.get("kerbs") == "apex":
                 # A bend so long and fast needs one only where the line touches.
-                rows.append((corner.middle - 40, corner.middle + 40, inside, width, height, f"{name}, apex"))
+                rows.append((corner.middle - 40, corner.middle + 40, inside, *kerb, *layout.ribs(kerb, "apex"), f"{name}, apex"))
                 continue
-            rows.append((*apex, width, height, f"{name}, apex"))
+            rows.append((*apex, *kerb, *layout.ribs(kerb, "apex"), f"{name}, apex"))
             turn_in = corner.start + 0.4 * (corner.arc_start - corner.start)
-            rows.append((corner.start - 25, turn_in, -inside, width, height, f"{name}, entry"))
-            rows.append((corner.arc_end - 0.1 * arc, corner.end + 25, -inside, width, height, f"{name}, exit"))
+            rows.append((corner.start - 25, turn_in, -inside, *kerb, *layout.ribs(kerb, "entry"), f"{name}, entry"))
+            rows.append((corner.arc_end - 0.1 * arc, corner.end + 25, -inside, *kerb, *layout.ribs(kerb, "exit"), f"{name}, exit"))
         result = []
         for side in SIDES:
             row = None
             for following in sorted(r for r in rows if r[2] == side):
                 if row and following[0] < row[1] + 10:
                     if following[3:5] == row[3:5]:
-                        # Two of the same kind become one.
-                        row = (row[0], following[1], *row[2:5], f"{row[5]} and {following[5]}")
+                        # Two of the same shape become one, which has ribs if either has some.
+                        row = (row[0], following[1], *row[2:5], *max(row[5:7], following[5:7]), f"{row[7]} and {following[7]}")
                         continue
                     row = (row[0], following[0] - 10, *row[2:])
                 if row:
@@ -95,7 +95,7 @@ class Circuit:
             result.append(row)
         for row in result:
             if not 0 < row[0] < row[1] < self.length or row[1] - row[0] < 12:
-                raise LayoutError(f"the kerb `{row[5]}` runs from {row[0]:.0f} to {row[1]:.0f} m")
+                raise LayoutError(f"the kerb `{row[7]}` runs from {row[0]:.0f} to {row[1]:.0f} m")
         return sorted(result)
 
     def _nose(self, corner, side):

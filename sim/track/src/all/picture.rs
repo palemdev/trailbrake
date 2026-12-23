@@ -6,6 +6,7 @@
 mod build;
 mod furniture;
 mod ground;
+mod ribbed;
 mod speed;
 mod trees;
 
@@ -70,6 +71,17 @@ pub(super) fn only_ground(track: &Track) -> Vec<Piece> {
     pieces
 }
 
+/// Kerbs with ribs alone, and the colours of their blocks on top of a rib.
+#[cfg(test)]
+pub(super) fn only_ribs(track: &Track) -> (Vec<Piece>, [[f64; 3]; 2]) {
+    let mut pieces = Vec::new();
+    let stations = Stations::new(track);
+    for (from, to) in stations.chunks() {
+        stations.ribs(track, from, to, &mut pieces);
+    }
+    (pieces, [ground::RED, ground::PAINT])
+}
+
 /// Only what wheels can stand on.
 fn ground_pieces(track: &Track, stations: &Stations, pieces: &mut Vec<Piece>) {
     for (from, to) in stations.chunks() {
@@ -77,6 +89,7 @@ fn ground_pieces(track: &Track, stations: &Stations, pieces: &mut Vec<Piece>) {
         stations.road(track, from, to, &mut road);
         stations.kerbs(track, from, to, &mut road);
         road.finish(pieces);
+        stations.ribs(track, from, to, pieces);
         for side in 0..2 {
             let mut verge = Builder::new();
             stations.verge(track, from, to, side, &mut verge);

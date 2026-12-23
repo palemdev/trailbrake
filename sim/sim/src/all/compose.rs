@@ -86,7 +86,7 @@ pub(super) fn build_of(car: &super::Car) -> Build {
     }
 }
 
-fn sensors(state: &State, input: &ControlInput) -> Sensors {
+pub(super) fn sensors(state: &State, input: &ControlInput) -> Sensors {
     let drive = &state.powertrain;
     Sensors {
         wheel_spin: drive.wheel_spin,

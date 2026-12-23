@@ -237,6 +237,10 @@ fn a_cap_on_the_throttle_only_takes_push_away() {
     let (lifted, _) = pull(rolling, 0.0, 1.0);
     assert!(open > 2.0 * half && half > none + 100.0);
     assert!(none.abs() < 1.0 && lifted < -30.0);
+    // A clutch that slips at a launch passes on less too, and not what the flywheel could give.
+    let launching = PowertrainState { engine_speed: 400.0, ..initial(&params) };
+    let (free, held) = (pull(launching, 1.0, 1.0).0, pull(launching, 1.0, 0.3).0);
+    assert!(free > 500.0 && held < 0.5 * free);
     // One above the pedal changes nothing.
     assert!(pull(rolling, 0.4, 1.0).1 == pull(rolling, 0.4, 0.7).1);
     assert!(all.gear == 2);

@@ -1,0 +1,28 @@
+// The icon, the version and the manifest of both programs. The capitals come from tools/windows/build.
+#include <winver.h>
+
+1 ICON "trailbrake.ico"
+1 24 "trailbrake.manifest"
+
+1 VERSIONINFO
+FILEVERSION NUMBERS
+PRODUCTVERSION NUMBERS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+{
+    BLOCK "StringFileInfo"
+    {
+        BLOCK "080904b0"
+        {
+            VALUE "FileDescription", "Trailbrake"
+            VALUE "ProductName", "Trailbrake"
+            VALUE "FileVersion", VERSION
+            VALUE "ProductVersion", VERSION
+            VALUE "OriginalFilename", FILE
+        }
+    }
+    BLOCK "VarFileInfo"
+    {
+        VALUE "Translation", 0x809, 1200
+    }
+}

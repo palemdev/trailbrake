@@ -24,12 +24,14 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "tb_internal.h"
-#include <poll.h>
 #include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+#include <poll.h>
 #include <unistd.h>
+#endif
 
 #define MAX_WINDOW_SIDE 16384u
 #define MIN_AUDIO_RATE 8000u
@@ -201,10 +203,16 @@ void tb_log(const char *format, ...) {
     }
     line[length++] = '\n';
 
+#ifdef _WIN32
+    // Standard error is a file there, by the launcher of tools/windows, so this doesn't wait.
+    fwrite(line, 1, length, stderr);
+    fflush(stderr);
+#else
     struct pollfd room = { .fd = STDERR_FILENO, .events = POLLOUT, .revents = 0 };
     if (poll(&room, 1, 0) != 1 || room.revents != POLLOUT) return;
     ssize_t written = write(STDERR_FILENO, line, length);
     (void)written; // there is nowhere left to report a failure
+#endif
 }
 
 // ---- Lifecycle -------------------------------------------------------------------------------

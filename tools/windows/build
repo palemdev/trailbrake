@@ -1,0 +1,133 @@
+#!/bin/bash
+# Builds the game for Windows, from the same source, with stock Rust and Clang: target/windows/Trailbrake is a folder
+# that is ready to ship. It has no proofs, since Rattle makes programs for Linux only. docs/WINDOWS.md has the reasons.
+#
+#   tools/windows/build [OPTION]...
+#   --zip     also target/windows/Trailbrake.zip
+#
+# target/windows/tools gets the simulator and the replay tool, for tools/windows/check. It takes seconds, and doesn't
+# use the queue of tools/rbuild.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
+source tools/windows/versions.sh
+need_toolchain
+
+wants_zip=
+for option in "$@"; do
+    case $option in
+        --zip) wants_zip=1 ;;
+        *) sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    esac
+done
+
+PATH=$toolchain/rust/bin:$toolchain/llvm/bin:$PATH
+cc=x86_64-w64-mingw32-clang
+# LLD takes options from a variable of this name.
+unset LINK
+
+date=$(git show -s --format=%cs)
+version="alpha $date $(git rev-parse --short HEAD)"
+[ -z "$(git status --porcelain)" ] || version="$version, changed"
+
+out=$PWD/target/windows
+ship=$out/Trailbrake
+sdl_folder=$toolchain/sdl/x86_64-w64-mingw32
+rm -rf "$out"
+mkdir -p "$out/work/include" "$out/crates" "$ship/program/shaders" "$out/tools"
+
+echo "== the simulation"
+# As in Rattle, an overflow is a panic, and a panic ends the program.
+flags=(--target "$target" -C "linker=$cc" -C target-feature=+crt-static -C overflow-checks=on -C panic=abort)
+STOCK_OUT=$out/crates STOCK_FLAGS="${flags[*]}" sim/stock.sh build
+cp "$out"/crates/{simlab,replay_tool}.exe "$out/tools/"
+
+echo "== the backend"
+# The headers of Vulkan are the system's, as for Linux, without the rest of /usr/include.
+ln -s /usr/include/vulkan /usr/include/vk_video "$out/work/include/"
+objects=()
+for source in backend/src/*.c backend/tb_backend/layout/layout.c; do
+    object=$out/work/$(basename "$source" .c).o
+    "$cc" -std=c17 -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes \
+        -Ibackend/include -I"$sdl_folder/include" -I"$out/work/include" -c "$source" -o "$object"
+    objects+=("$object")
+done
+# Vulkan's DLL comes with the graphics driver. To link with it, a list of the functions that we call is enough.
+{
+    printf 'LIBRARY vulkan-1.dll\nEXPORTS\n'
+    llvm-nm --undefined-only --just-symbol-name "${objects[@]}" | grep '^vk' | sort -u
+} > "$out/work/vulkan.def"
+llvm-dlltool -m i386:x86-64 -d "$out/work/vulkan.def" -l "$out/work/libvulkan-1.a"
+
+echo "== the game"
+# From the lowest crate up, as in sim/stock.sh, on top of its crates.
+crates=(tb_backend:backend/tb_backend view:game/view hud:game/hud input:game/input audio:game/audio
+    session:game/session)
+flags+=(--edition 2024 -L "$out/crates" --out-dir "$out/crates" -C opt-level=3)
+below=()
+for library in "$out"/crates/lib*.rlib; do
+    crate=$(basename "$library" .rlib)
+    below+=(--extern "${crate#lib}=$library")
+done
+for entry in "${crates[@]}"; do
+    crate=${entry%%:*} source=${entry#*:}
+    root=$source/src/stock.rs
+    if [ -e "$source/stock.py" ]; then
+        "$source/stock.py" "$out/crates/$crate"
+        root=$out/crates/$crate/stock.rs
+    fi
+    # What only the tests use isn't worth a warning here.
+    rustc "${flags[@]}" "${below[@]}" -A dead_code --crate-type rlib --crate-name "$crate" "$root"
+    below+=(--extern "$crate=$out/crates/lib$crate.rlib")
+done
+
+pictures=()
+for size in 16 24 32 48 64 128 256; do
+    rsvg-convert -w $size -h $size assets/trailbrake.svg -o "$out/work/$size.png"
+    pictures+=("$out/work/$size.png")
+done
+tools/windows/icon.py "$out/work/trailbrake.ico" "${pictures[@]}"
+cp tools/windows/trailbrake.manifest "$out/work/"
+resource() { # FILE
+    x86_64-w64-mingw32-windres -I"$out/work" -DVERSION="\\\"$version\\\"" -DFILE="\\\"$1\\\"" \
+        -DNUMBERS="$(date -d "$date" +%-Y,%-m,%-d,0)" tools/windows/resources.rc "$out/work/${1%.exe}.res.o"
+}
+resource game.exe
+resource Trailbrake.exe
+
+libraries=()
+for object in "${objects[@]}"; do
+    [[ $object = */layout.o ]] || libraries+=(-C "link-arg=$object")
+done
+libraries+=(-C "link-arg=$sdl_folder/lib/libSDL3.dll.a" -C "link-arg=$out/work/libvulkan-1.a")
+# The main thread gets 8 MiB, as on Linux. Windows would give it 1.
+rustc "${flags[@]}" "${below[@]}" -A dead_code --crate-name game game/src/main.rs "${libraries[@]}" \
+    -C "link-arg=$out/work/game.res.o" -C link-arg=-Wl,--stack,8388608
+# For tools/windows/check.
+rustc "${flags[@]}" "${below[@]}" --crate-name layout tools/windows/layout.rs "${libraries[@]}" \
+    -C "link-arg=$out/work/layout.o"
+cp "$out/crates/layout.exe" "$out/tools/"
+"$cc" -municode -mwindows -std=c17 -Os -Wall -Wextra -Werror -s "-DVERSION=\"$version\"" tools/windows/launcher.c \
+    "$out/work/Trailbrake.res.o" -lole32 -lshell32 -luuid -o "$ship/Trailbrake.exe"
+
+echo "== the folder"
+for shader in backend/shaders/*.vert backend/shaders/*.frag; do
+    glslc --target-env=vulkan1.3 -O -Werror "$shader" -o "$ship/program/shaders/$(basename "$shader").spv"
+done
+cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$ship/program/"
+cp "$sdl_folder/bin/SDL3.dll" "$out/tools/"
+cp -r content "$ship/program/content"
+printf '[[actions]]\nname = "play"\npath = "Trailbrake.exe"\n' > "$ship/.itch.toml"
+sed -e "s/VERSION/$version/" -e 's/$/\r/' tools/windows/README.txt > "$ship/README.txt"
+{
+    echo "Trailbrake contains parts of the following. Their licences are below."
+    printf '\n  SDL 3, in SDL3.dll\n  The Rust standard library, in game.exe\n  mingw-w64 and LLVM, in both programs\n'
+    for file in "$toolchain/sdl/LICENSE.txt" "$toolchain"/rust/share/doc/rust/licenses/{MIT,Apache-2.0}.txt \
+        "$toolchain/llvm/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" "$toolchain/llvm/LICENSE.TXT"; do
+        printf '\n\n======== %s ========\n\n' "${file#"$toolchain/"}"
+        cat "$file"
+    done
+} | sed 's/\r*$/\r/' > "$ship/LICENCES.txt"
+if [ -n "$wants_zip" ]; then
+    (cd "$out" && zip -qr Trailbrake.zip Trailbrake)
+fi
+echo "build: target/windows/Trailbrake is $version, $(du -sh "$ship" | cut -f1)"

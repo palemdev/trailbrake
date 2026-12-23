@@ -191,4 +191,4 @@ fn the_bits_are_the_same_everywhere() {
     assert!(hash == BITS);
 }
 
-const BITS: u64 = 0xf84685bc5dc035e6;
+const BITS: u64 = 0x92df64fd090551d7;

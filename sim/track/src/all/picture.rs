@@ -6,6 +6,7 @@
 mod build;
 mod furniture;
 mod ground;
+mod ribbed;
 mod speed;
 mod trees;
 
@@ -77,6 +78,7 @@ fn ground_pieces(track: &Track, stations: &Stations, pieces: &mut Vec<Piece>) {
         stations.road(track, from, to, &mut road);
         stations.kerbs(track, from, to, &mut road);
         road.finish(pieces);
+        stations.ribs(track, from, to, pieces);
         for side in 0..2 {
             let mut verge = Builder::new();
             stations.verge(track, from, to, side, &mut verge);

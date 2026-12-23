@@ -21,6 +21,7 @@ const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_
 /// Where a kerb begins and ends, it rises and falls over this length in m, or half its own.
 pub(super) const KERB_RAMP: f64 = 3.0;
 /// Up to these shares of its width a kerb rises, stays level, and falls to the ground behind it.
+/// `PROFILE` in `picture` has points at both.
 pub(super) const KERB_TOP: (f64, f64) = (0.6, 0.75);
 
 #[derive(Clone, Debug)]
@@ -105,7 +106,7 @@ fn step(x: f64) -> (f64, f64) {
 
 /// From 0 in a valley to 1 on top and back again while the count of ribs grows by 1, with its slope.
 #[inline]
-fn wave(count: f64) -> (f64, f64) {
+pub(super) fn wave(count: f64) -> (f64, f64) {
     let part = 2.0 * (count - count.floor());
     if part < 1.0 {
         let (height, slope) = step(part);

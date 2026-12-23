@@ -14,7 +14,7 @@ HEADING = 90.0
 # calm on them. Slow ones are higher, so that cutting costs something.
 FAST, MEDIUM, SLOW = (1.5, 0.025), (1.2, 0.035), (1.0, 0.050)
 # Ribs that rattle: how high they are from valley to top, and how far apart. The kerb's height is half way up.
-RIBS, SMOOTH = (0.0, 0.0), (0.0, 0.0)
+RIBS, SMOOTH = (0.008, 0.45), (0.0, 0.0)
 
 
 def ribs(kerb, place):

@@ -313,12 +313,12 @@ Audio, live HUD graphs and the cockpit camera start after the first full-car dri
 
 ### M1c: feel
 
-Not started. The owner moved ABS and traction control here from M2 on 2026-12-23, since on a gamepad one hardly feels a wheel that locks or spins.
+Under way, by the plan in [M1C.md](M1C.md). The owner moved ABS and traction control here from M2 on 2026-12-23, since on a gamepad one hardly feels a wheel that locks or spins.
 
 - **ABS and traction control.** They work in the simulation's tick, on the brake torque of each wheel and on the throttle. The driver can switch each of them off, the display shows when they act, and a recording holds their settings, so that it plays back alike. They keep the slip near the tyre's peak and use only what a real car's sensors would tell. `simlab` compares both ways:
   - Full braking in a straight line, in a bend, with the left wheels on grass, and on gravel. With ABS the car can still be steered.
   - Full throttle from rest and out of a slow corner. With traction control the car doesn't spin.
-- **Balance.** The test driver's laps of the Falkenbruchring use 73% of the front tyres' grip in the middle of slow corners and 50% of the rear ones'. The physics review proposed anti-roll bars of 7,000 in front and 8,000 at the back instead of 12,000 and 3,000, with less preload in the differential. It also asked whether the weight split, the yaw inertia, the load sensitivity, the caster and the rebound damping fit a mid-engined car.
+- **Balance.** The test driver's laps of the Falkenbruchring use 73% of the front tyres' grip in the middle of slow corners and 50% of the rear ones'. The physics review proposed anti-roll bars of 7,000 in front and 8,000 at the back instead of 12,000 and 3,000, with less preload in the differential. It also asked whether the weight split, the yaw inertia, the load sensitivity, the caster and the rebound damping fit such a car.
 - **Sound.** The owner finds it good enough for a first build. It can get better here or later.
 - One agent per row of the vehicle test suite that still fails.
 - A performance pass on the simulation step and the frame time.

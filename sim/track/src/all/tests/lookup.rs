@@ -103,7 +103,7 @@ fn a_car_that_drives_is_followed_without_a_search() {
         // From the segment before, so that `follow` alone finds it.
         let found = track.lay.line.follow(point.x, point.y, near.0 as usize).unwrap();
         let place = track.place(point, &mut near).unwrap();
-        assert!(near == Segment(found.segment as u32));
+        assert!(near == Segment(found.at.segment as u32));
         assert!(apart(place.distance, distance, length) < 1e-7);
     }
 }
@@ -190,4 +190,4 @@ fn the_bits_are_the_same_everywhere() {
     assert!(hash == BITS);
 }
 
-const BITS: u64 = 0;
+const BITS: u64 = 0xa5f1e050f136e5b7;

@@ -23,6 +23,8 @@ const VERGE: f64 = 0.5;
 /// A distance may be this much beyond the lap's end, since other programs measure it a little differently, in m. Two
 /// walls with a gap below this are one, and a range that misses less of the lap is the whole lap.
 const SLACK: f64 = 1.0;
+/// Ranges are written with rounded distances, so one that ends this near to the start line, in m, reaches it.
+const ROUNDING: f64 = 0.1;
 
 struct Raw {
     name: String,
@@ -171,6 +173,7 @@ fn build(raw: &Raw) -> Result<Track, TextError> {
             width: [widths[0][i], widths[1][i]],
             run: [runs[0][i], runs[1][i]],
             safe: [safe(0), safe(1)],
+            room: [rooms[0][i].0, rooms[1][i].0],
             beyond: [rooms[0][i].1 as u32, rooms[1][i].1 as u32],
         });
     }
@@ -359,16 +362,17 @@ impl Shape<'_> {
             if side != 1.0 && side != -1.0 {
                 return wrong(row.line, format!("a side is 1 for left or -1 for right, found {side}"));
             }
-            let from = if from >= self.length { 0.0 } else { from };
-            let mut reach = to.min(self.length) - from;
+            if to > from && to - from < 0.1 {
+                return wrong(row.line, format!("this {what} is shorter than 0.1 m"));
+            }
+            let last = self.length - ROUNDING;
+            let from = if from > last { 0.0 } else { from };
+            let mut reach = if to > last { self.length } else { to } - from;
             if reach <= 0.0 {
                 reach += self.length;
             }
             if reach > self.length - SLACK {
                 reach = self.length;
-            }
-            if reach < 0.1 {
-                return wrong(row.line, format!("this {what} is shorter than 0.1 m"));
             }
             all.push(Ranged { line: row.line, range: Range { from, reach }, side: if side > 0.0 { 0 } else { 1 } });
         }

@@ -1,3 +1,4 @@
+mod drawn;
 mod lookup;
 mod oval;
 mod reading;

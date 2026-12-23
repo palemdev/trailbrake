@@ -45,6 +45,12 @@ fn a_range_may_wrap_or_be_the_whole_lap() {
             assert!(kind(&track, i as f64 * 10.0, 7.0) == SurfaceKind::Gravel);
         }
     }
+    // Two rows meet at the start line, though the lap is 954.23 m long.
+    let rows = "900, 954.2, 1, 3, 2\n0, 60, 1, 3, 2";
+    let track = parse_track(&without(OVAL, "kerbs").replace("620, 810, -1, 3, 12", rows)).unwrap();
+    for i in 0..40 {
+        assert!(kind(&track, 954.18 + 0.002 * i as f64, 7.0) == SurfaceKind::Gravel);
+    }
 }
 
 #[test]

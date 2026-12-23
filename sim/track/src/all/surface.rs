@@ -61,8 +61,8 @@ pub(super) struct Lie {
 
 impl Lie {
     pub fn normal(&self) -> Vec3 {
-        let size = (self.slope_x * self.slope_x + self.slope_y * self.slope_y + 1.0).sqrt();
-        vec3(-self.slope_x / size, -self.slope_y / size, 1.0 / size)
+        let share = 1.0 / (self.slope_x * self.slope_x + self.slope_y * self.slope_y + 1.0).sqrt();
+        vec3(-self.slope_x * share, -self.slope_y * share, share)
     }
 }
 
@@ -120,9 +120,9 @@ impl Ground {
         let piece = &self.line.pieces[at.segment];
         // Along the surface. Below, `_s` is a slope along the track where `across` stays the same, and `_n` one to the
         // left.
-        let offset = across / at.level;
-        let offset_s = -offset * at.level_slope / at.level;
         let offset_n = 1.0 / at.level;
+        let offset = across * offset_n;
+        let offset_s = -offset * at.level_slope * offset_n;
         let road = at.height + offset * at.lean;
         let road_s = at.climb + offset * at.lean_slope + offset_s * at.lean;
         let road_n = offset_n * at.lean;

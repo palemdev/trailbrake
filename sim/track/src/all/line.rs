@@ -87,6 +87,8 @@ pub(super) struct Piece {
     pub run: [Cubic; 2],
     /// As seen from above: a point this near to the centreline on each side has no nearer place elsewhere on it.
     pub safe: [f64; 2],
+    /// How much room there is on each side until some other place is as near, at the segment's start.
+    pub room: [f64; 2],
     /// The segment that is as near as this one a little further out on each side: of the next stretch, or of the bend.
     pub beyond: [u32; 2],
 }
@@ -118,8 +120,7 @@ pub(super) struct Frame {
 /// A point beside the centreline.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Found {
-    pub segment: usize,
-    pub past: f64,
+    pub at: Frame,
     /// To the left, as seen from above.
     pub across: f64,
 }
@@ -191,7 +192,8 @@ impl Line {
         let piece = &self.pieces[segment];
         let (dx, dy) = (piece.x.slope(past), piece.y.slope(past));
         let pace = length_of(dx, dy).max(1e-3);
-        let (ahead_x, ahead_y) = (dx / pace, dy / pace);
+        let slowness = 1.0 / pace;
+        let (ahead_x, ahead_y) = (dx * slowness, dy * slowness);
         let turn = ahead_x * piece.y.bend(past) - ahead_y * piece.x.bend(past);
         let lean = piece.lean.value(past);
         let lean_slope = piece.lean.slope(past);
@@ -204,7 +206,7 @@ impl Line {
             ahead_x,
             ahead_y,
             pace,
-            curvature: turn / (pace * pace),
+            curvature: turn * (slowness * slowness),
             height: piece.z.value(past),
             climb: piece.z.slope(past),
             lean,
@@ -239,8 +241,8 @@ impl Line {
             let next = past + move_by;
             if next >= 0.0 && next <= self.step {
                 past = next;
-                // The next move would be about the square of this one.
-                if move_by.abs() < 1e-7 {
+                // What is missing now is less than the square of this move.
+                if move_by.abs() < 1e-5 {
                     return Some(self.beside(x, y, segment, past));
                 }
                 continue;
@@ -262,12 +264,10 @@ impl Line {
         None
     }
 
+    #[inline]
     fn beside(&self, x: f64, y: f64, segment: usize, past: f64) -> Found {
-        let piece = &self.pieces[segment];
-        let (dx, dy) = (x - piece.x.value(past), y - piece.y.value(past));
-        let (sx, sy) = (piece.x.slope(past), piece.y.slope(past));
-        let across = (sx * dy - sy * dx) / length_of(sx, sy).max(1e-3);
-        Found { segment, past, across }
+        let at = self.frame(segment, past);
+        Found { at, across: at.ahead_x * (y - at.y) - at.ahead_y * (x - at.x) }
     }
 
     /// The nearest place of all.
@@ -312,8 +312,8 @@ impl Line {
                 let found = match self.follow(x, y, node) {
                     Some(found) if found.across.abs() <= own + 1e-9 => found,
                     _ => {
-                        let side = self.beside(x, y, node, 0.0).across;
-                        Found { segment: node, past: 0.0, across: if side < 0.0 { -own } else { own } }
+                        let found = self.beside(x, y, node, 0.0);
+                        Found { at: found.at, across: if found.across < 0.0 { -own } else { own } }
                     }
                 };
                 if found.across.abs() < nearest {
@@ -322,7 +322,10 @@ impl Line {
                 }
             }
         }
-        result.unwrap_or(Found { segment: 0, past: 0.0, across: best })
+        match result {
+            Some(found) => found,
+            None => self.beside(x, y, 0, 0.0),
+        }
     }
 
     fn nearest_node(&self, x: f64, y: f64, block: usize, before: f64) -> f64 {

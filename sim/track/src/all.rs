@@ -132,8 +132,7 @@ impl Road for Track {
         }
         let (x, y) = (line::held(point.x), line::held(point.y));
         let found = self.locate(x, y, near);
-        let at = self.lay.line.frame(found.segment, found.past);
-        self.ground_of(point.x, point.y, &at, found.across)
+        self.ground_of(point.x, point.y, &found.at, found.across)
     }
 
     /// Walls stand upright and have no upper end, so that nothing flies over them. They are blocks 1 m thick. The
@@ -155,10 +154,7 @@ impl Road for Track {
             return None;
         }
         let found = self.locate(line::held(point.x), line::held(point.y), near);
-        let at = self.lay.line.frame(found.segment, found.past);
-        Some(TrackPoint {
-            distance: self.lay.line.distance(found.segment, found.past),
-            offset: found.across / at.level,
-        })
+        let at = &found.at;
+        Some(TrackPoint { distance: self.lay.line.distance(at.segment, at.past), offset: found.across / at.level })
     }
 }

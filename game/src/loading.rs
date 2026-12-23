@@ -67,7 +67,7 @@ pub fn load(
     Ok(Some(Loaded { track, scenery, outline, vertices, longest_frame: frames.longest }))
 }
 
-fn outline_of(track: &Track) -> Vec<Vec3> {
+pub fn outline_of(track: &Track) -> Vec<Vec3> {
     let mut points = Vec::new();
     for i in 0..MAP_POINTS {
         points.push(track.centre(track.info().length * i as f64 / MAP_POINTS as f64).position);

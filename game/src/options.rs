@@ -6,6 +6,8 @@ use tb_types::Aids;
 /// The track to drive on if no option says otherwise, as a file in the content folder's `tracks`. `None` is the plane.
 const DEFAULT_TRACK: Option<&str> = Some("falkenbruch.track");
 const DEFAULT_CAR: &str = "roadster.car";
+/// Of an image without a window, in pixels.
+const MOST_SIDE: u32 = 8192;
 
 pub const USAGE: &str = "\
 usage: game [OPTION]...
@@ -23,6 +25,8 @@ usage: game [OPTION]...
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
   --shaders DIR    where the compiled shaders are
   --name NAME      the window's title
+  --measure        drive a lap without a window, and say how long the graphics card takes for an image
+  --size WxH       the images' size for --measure, in pixels: 1920x1080 if left out
 For tests:
   --go             start driving at once, and not paused
   --frames N       quit after so many frames
@@ -33,9 +37,22 @@ For tests:
   --picture FILE   write the last frame as a PPM image
   --film           write each frame to the standard output, as rows of RGBA pixels of the window's size, for ffmpeg. What
                    the game says goes to the standard error then. It works even where nothing can film the screen.
+  --looks DIR      draw the car and the track from fixed places, one PPM image each, for tools/looks. --size is 640x360
+                   if left out
   --validation     check every use of Vulkan";
 
+/// What the program is to do.
+pub enum Task {
+    Play,
+    Measure,
+    /// With the folder for the pictures.
+    Looks(String),
+}
+
 pub struct Options {
+    pub task: Task,
+    /// Of images without a window, in pixels.
+    pub size: Option<(u32, u32)>,
     pub car: String,
     /// The files that F5 goes on to, in turn.
     pub compare: Vec<String>,
@@ -75,6 +92,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut track = None;
     let mut wants_plane = false;
     let mut options = Options {
+        task: Task::Play,
+        size: None,
         car: String::new(),
         compare: Vec::new(),
         track: None,
@@ -112,6 +131,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 options.window = true;
                 continue;
             }
+            "--measure" => {
+                options.task = Task::Measure;
+                continue;
+            }
             "--film" => {
                 options.film = true;
                 continue;
@@ -137,7 +160,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 continue;
             }
             "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames"
-            | "--script" | "--frame-rate" | "--stall" | "--picture" => {}
+            | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -156,6 +179,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--shaders" => options.shaders = value,
             "--name" => options.name = value,
             "--recordings" => options.recordings = Some(value),
+            "--size" => options.size = Some(size(&value)?),
+            "--looks" => options.task = Task::Looks(value),
             "--picture" => options.picture = Some(value),
             "--frames" => options.frames = Some(number(name, &value)?),
             "--frame-rate" => options.least_frame_time = 1.0 / number(name, &value)?.max(1) as f64,
@@ -177,6 +202,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     if options.track.is_none() && options.script == Some(Script::Lap) {
         return Err(String::from("the script lap needs a track"));
     }
+    if let (None, Task::Measure | Task::Looks(_)) = (&options.track, &options.task) {
+        return Err(String::from("--measure and --looks need a track"));
+    }
     Ok(Parsed::Play(options))
 }
 
@@ -185,6 +213,17 @@ fn own_folder() -> Option<String> {
     match std::env::var("XDG_DATA_HOME") {
         Ok(folder) if folder.starts_with('/') => Some(folder),
         _ => std::env::var("HOME").ok().map(|home| format!("{home}/.local/share")),
+    }
+}
+
+/// Such as 1920x1080.
+fn size(value: &str) -> Result<(u32, u32), String> {
+    let sides = value.split_once('x').map(|(width, height)| (width.parse::<u32>(), height.parse::<u32>()));
+    match sides {
+        Some((Ok(width), Ok(height))) if (1..=MOST_SIDE).contains(&width) && (1..=MOST_SIDE).contains(&height) => {
+            Ok((width, height))
+        }
+        _ => Err(format!("--size needs a width and a height up to {MOST_SIDE}, such as 1920x1080, and not {value}")),
     }
 }
 

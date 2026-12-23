@@ -28,17 +28,68 @@ impl Histogram {
         self.most = self.most.max(value);
     }
 
-    /// The upper end of the bucket below which `share` of the values are.
+    /// The upper end of the bucket below which `share` of the values are, or the largest value if that is the last bucket.
     fn quantile(&self, share: f64) -> f64 {
         let wanted = (self.total as f64 * share).ceil() as u64;
         let mut seen = 0;
         for bucket in 0..BUCKETS {
             seen += self.counts[bucket];
-            if seen >= wanted && seen > 0 {
+            if seen >= wanted && seen > 0 && bucket < BUCKETS - 1 {
                 return ((bucket + 1) as f64 * self.step).min(self.most);
             }
         }
         self.most
+    }
+}
+
+/// How long the graphics card worked on each image, in ms.
+pub struct GpuTimes {
+    /// How many the backend had timed at the last look.
+    seen: u64,
+    image: Histogram,
+    world: Histogram,
+    shadows: Histogram,
+    display: Histogram,
+}
+
+impl GpuTimes {
+    /// `seen` is the backend's count of what doesn't belong here.
+    pub fn after(seen: u64) -> GpuTimes {
+        let new = || Histogram::new(0.01);
+        GpuTimes { seen, image: new(), world: new(), shadows: new(), display: new() }
+    }
+
+    /// Once per image. The time of an image comes with a later one, and it doesn't matter with which.
+    pub fn look(&mut self, stats: &Stats) {
+        if stats.timed_images == self.seen {
+            return;
+        }
+        self.seen = stats.timed_images;
+        let ms = |ns: u32| ns as f64 * 1e-6;
+        self.image.add(ms(stats.image_ns));
+        self.world.add(ms(stats.world_ns));
+        self.shadows.add(ms(stats.shadows_ns));
+        self.display.add(ms(stats.display_ns));
+    }
+
+    /// Of the whole image. `None` if the card has no clock.
+    pub fn median(&self) -> Option<f64> {
+        if self.image.total == 0 { None } else { Some(self.image.quantile(0.5)) }
+    }
+
+    pub fn report(&self) -> String {
+        if self.image.total == 0 {
+            return String::from("graphics card: not known, since it has no clock");
+        }
+        format!(
+            "graphics card: median {:.2} ms, 99% {:.2} ms, longest {:.2} ms; world {:.2}, shadows {:.2}, display {:.2}",
+            self.image.quantile(0.5),
+            self.image.quantile(0.99),
+            self.image.most,
+            self.world.quantile(0.5),
+            self.shadows.quantile(0.5),
+            self.display.quantile(0.5),
+        )
     }
 }
 
@@ -77,6 +128,7 @@ pub struct Statistics {
     ages: Histogram,
     /// In us: how much further the car went from one frame to the next than time did, or less far.
     unevenness: Histogram,
+    gpu: GpuTimes,
     before: Option<Shown>,
     average_frame: f64,
 }
@@ -90,6 +142,7 @@ impl Statistics {
             frame_times: Histogram::new(0.02),
             ages: Histogram::new(0.02),
             unevenness: Histogram::new(1.0),
+            gpu: GpuTimes::after(0),
             before: None,
             average_frame: 1.0 / 60.0,
         }
@@ -132,6 +185,11 @@ impl Statistics {
         self.before = if now.tick > 0.0 { Some(now) } else { None };
     }
 
+    /// Once per frame.
+    pub fn drawn(&mut self, stats: &Stats) {
+        self.gpu.look(stats);
+    }
+
     /// `age` is the seconds from reading the car to the end of the draw call.
     pub fn shown(&mut self, frame_time: f64, age: f64) {
         self.frame_times.add(frame_time * 1e3);
@@ -149,6 +207,7 @@ impl Statistics {
         format!(
             "frames: {} shown, {} skipped\n\
              frame time: median {:.2} ms, 99% {:.2} ms, longest {:.2} ms\n\
+             {}\n\
              age of the picture: median {:.2} ms, 99% {:.2} ms\n\
              car against time: median {:.0} us, 99% {:.0} us, most {:.0} us\n\
              ticks: {} steps, {} dropped, {} faults, longest step {} us\n\
@@ -161,6 +220,7 @@ impl Statistics {
             times.quantile(0.5),
             times.quantile(0.99),
             times.most,
+            self.gpu.report(),
             self.ages.quantile(0.5),
             self.ages.quantile(0.99),
             uneven.quantile(0.5),

@@ -129,6 +129,17 @@ pub enum Angle {
     Top,
 }
 
+/// A camera at a fixed place beside the car, for pictures of it.
+#[derive(Clone, Copy, Debug)]
+pub struct Tripod {
+    /// In m along the car's axes, from the body's centre of mass. It is kept above the ground.
+    pub eye: Vec3,
+    /// What is in the middle of the picture. It can't be straight above or below the eye.
+    pub target: Vec3,
+    /// The angle from the picture's bottom to its top in degrees, between 0 and 180.
+    pub field: f64,
+}
+
 /// A part of the world that stands still, such as a piece of a track.
 #[derive(Clone, Copy, Debug)]
 pub struct Placed {
@@ -149,6 +160,7 @@ pub struct Picture {
 /// The camera, which swings after the car.
 pub struct Viewer {
     angle: Angle,
+    tripod: Option<Tripod>,
     car: CarInfo,
     landmarks: Vec<Landmark>,
     details: Option<Details<Mesh>>,
@@ -168,6 +180,7 @@ impl Viewer {
     pub fn new(car: &CarInfo) -> Viewer {
         Viewer {
             angle: Angle::Chase,
+            tripod: None,
             car: car.clone(),
             landmarks: landmarks::all(),
             details: None,
@@ -205,6 +218,11 @@ impl Viewer {
             Angle::Bonnet => Angle::Top,
             Angle::Top => Angle::Chase,
         };
+    }
+
+    /// The picture is taken from there until this is called with `None`. What of the car shows is up to the angle.
+    pub fn set_tripod(&mut self, tripod: Option<Tripod>) {
+        self.tripod = tripod;
     }
 
     pub fn angle(&self) -> Angle {
@@ -278,11 +296,12 @@ impl Viewer {
             feel = feel.still();
         }
 
-        let eye = match self.angle {
-            Angle::Chase => camera::chase(&pose.body, &follow, &feel, &site),
-            Angle::Cockpit => camera::onboard(&self.car, &pose.body, &feel, &site, false),
-            Angle::Bonnet => camera::onboard(&self.car, &pose.body, &feel, &site, true),
-            Angle::Top => camera::top(&pose.body, &follow, &site),
+        let eye = match (&self.tripod, self.angle) {
+            (Some(tripod), _) => camera::standing(tripod, &pose.body, &site),
+            (None, Angle::Chase) => camera::chase(&pose.body, &follow, &feel, &site),
+            (None, Angle::Cockpit) => camera::onboard(&self.car, &pose.body, &feel, &site, false),
+            (None, Angle::Bonnet) => camera::onboard(&self.car, &pose.body, &feel, &site, true),
+            (None, Angle::Top) => camera::top(&pose.body, &follow, &site),
         };
         let lens = camera::lens(eye.field, size);
         let has_scenery = !self.scenery.is_empty();

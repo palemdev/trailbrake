@@ -17,6 +17,9 @@ sim/timing/clock/for_stock.py --check
 tools/track/track.py --check
 tools/track/test_track.py
 
+# That the comparison of pictures in game/check.sh notices small changes.
+tools/looks --test
+
 echo "== Build and prove"
 tools/rbuild ${1:+"$1"} build //...
 

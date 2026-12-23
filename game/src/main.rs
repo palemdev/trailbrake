@@ -4,6 +4,8 @@
 
 mod files;
 mod loading;
+mod looks;
+mod measure;
 mod notice;
 mod options;
 mod painter;
@@ -13,9 +15,10 @@ mod recording;
 mod rumble;
 mod script;
 mod sound;
+mod stage;
 mod statistics;
 
-use options::{Options, Parsed};
+use options::{Options, Parsed, Task};
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -44,7 +47,12 @@ fn started(options: &Options, began: Instant) -> Result<(), String> {
         Some(path) => Some(loading::start(path)?),
         None => None,
     };
-    say(&play::play(options, car, track, began)?);
+    let report = match &options.task {
+        Task::Play => play::play(options, car, track, began)?,
+        Task::Measure => measure::measure(options, car, track)?,
+        Task::Looks(folder) => looks::draw_all(options, car, track, folder)?,
+    };
+    say(&report);
     Ok(())
 }
 

@@ -239,6 +239,7 @@ impl Game<'_> {
             }
 
             let stats = backend.stats().map_err(graphics)?;
+            statistics.drawn(&stats);
             let size = (stats.width.max(1), stats.height.max(1));
             self.painter.hud.set_automatic(self.is_automatic);
             let painted = self.painter.paint(&reading, self.aids, frame_time, statistics.frames_per_second(), size);

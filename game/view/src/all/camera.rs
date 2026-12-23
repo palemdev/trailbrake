@@ -8,7 +8,7 @@ use super::feel::Feel;
 use super::follow::Follow;
 use super::site::Site;
 use super::sky::{HAZE_DENSITY, HORIZON};
-use super::{AMBIENT, SUN};
+use super::{Tripod, AMBIENT, SUN};
 
 /// Nothing nearer is drawn, in m. There is no far limit.
 const NEAR: f64 = 0.1;
@@ -90,6 +90,14 @@ pub(super) fn top<R: Road>(body: &Body, follow: &Follow, site: &Site<R>) -> Eye 
     let car = vec3(body.position.x, body.position.y, follow.height());
     let position = car + ahead * (4.0 + 14.0 * growth) + vec3(0.0, 0.0, 26.0 + 36.0 * growth);
     Eye::new(position, site.height(position), vec3(0.0, 0.0, -1.0), ahead, degrees(50.0))
+}
+
+/// Where the tripod is, which goes with the car.
+pub(super) fn standing<R: Road>(tripod: &Tripod, body: &Body, site: &Site<R>) -> Eye {
+    let turn = body.orientation;
+    let position = body.position + turn.rotate(tripod.eye);
+    let forward = turn.rotate(tripod.target - tripod.eye);
+    Eye::new(position, site.height(position), forward, turn.rotate(UP), degrees(tripod.field))
 }
 
 pub(super) struct Lens {

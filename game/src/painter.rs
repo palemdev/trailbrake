@@ -6,7 +6,7 @@ use session::Reading;
 use tb_backend::{Backend, Error};
 use tb_types::{Aids, CarInfo, Mesh, Phase, Quad, Shape, Texture, Vertex};
 use track::Track;
-use view::{Details, Picture, Placed, Shapes, Viewer};
+use view::{Angle, Details, Picture, Placed, Shapes, Viewer};
 
 use crate::files::CarShapes;
 
@@ -84,15 +84,25 @@ impl Painter {
         old.try_map(|mesh| backend.destroy_mesh(mesh)).map_err(graphics)?;
         let angle = self.viewer.angle();
         self.viewer = Viewer::new(car);
+        self.turn_to(angle);
+        self.hud = Hud::new(car, self.letters);
+        self.set_up();
+        Ok(())
+    }
+
+    pub fn turn_to(&mut self, angle: Angle) {
         for _ in 0..MOST_ANGLES {
             if self.viewer.angle() == angle {
                 break;
             }
             self.viewer.next_angle();
         }
-        self.hud = Hud::new(car, self.letters);
+    }
+
+    /// A camera that hasn't seen anything yet.
+    pub fn renew_viewer(&mut self, car: &CarInfo) {
+        self.viewer = Viewer::new(car);
         self.set_up();
-        Ok(())
     }
 
     /// `aids` are those that are on now, which the reading doesn't know in a pause.

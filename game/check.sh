@@ -8,7 +8,8 @@
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
 # kind of moment, sound at 60 and 30 Hz with frames that are held up, no sound, files with mistakes, a quit by a
 # signal, a window that is closed, and one that loses the focus. Then comes a whole lap, which takes over three minutes.
-# The recordings have to play back to the same bits. Any dropped tick, validation error, bad exit, or fault that nobody
+# The recordings have to play back to the same bits. Before all that, the game draws fixed views, which have to look as
+# before (tools/looks), and measures the graphics card. Any dropped tick, validation error, bad exit, or fault that nobody
 # asked for fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -101,6 +102,15 @@ replays() { # NAME JUMPS
         ! grep -q "cut off" "$out/replayed" || fail "the recording of $1 has no end"
     fi
 }
+
+echo "== The car and the track from fixed places, against earlier pictures"
+tools/looks --inside || fail "the game looks different"
+
+echo "== The graphics card's times, over a lap and for each place"
+timeout -k 5 120 bazel-bin/game/game --measure --size 640x360 --validation > "$out/measure" 2>&1 || fail "--measure ended with $?"
+sed 's/^/  /' "$out/measure"
+grep -q "^graphics card: median [0-9.]* ms" "$out/measure" || fail "--measure gave no time"
+grep -qx "validation errors: 0" "$out/measure" || fail "--measure had validation errors"
 
 echo "== $seconds s of driving, resizing, hiding and showing"
 start drive $((seconds * 3 + 30)) --script drive --frames $((seconds * 60)) --picture "$out/picture"

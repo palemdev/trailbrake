@@ -1,0 +1,210 @@
+#!/usr/bin/python3 -I
+"""Draws the car and the track from fixed places, and compares the pictures with those in game/looks.
+
+    tools/looks             build the game, draw and compare
+    tools/looks --accept    draw, and take these pictures as the new ones to compare with
+    tools/looks --inside    compare without a build and without an invisible desktop, for a script that has both
+    tools/looks --test      see that the comparison notices small changes and lets tiny ones pass
+
+A picture that looks different fails. Its name, the place and three pictures are told then: how it was, how it is, and
+where they differ. Look at them. If the change is wanted, accept it in a commit of its own, at most once for each merge
+into main, since each time adds about 3 MB to the repository.
+
+The pictures belong to this machine: another graphics card or driver may round its colours in another way. The game
+draws with the same sums every time, so on one machine nothing should differ at all.
+"""
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parent.parent
+KNOWN = TOP / "game/looks"
+FAILED = TOP / "target/looks"
+GAME = TOP / "bazel-bin/game/game"
+# A picture is compared in squares of so many pixels. In none of them, a colour channel may be off by more than this
+# on average, of 255. A limit for the whole picture would let a small lamp go dark.
+SIDE = 16
+MOST = 2.0
+
+
+class Picture:
+    """`rows` are RGB bytes, from the top down."""
+
+    def __init__(self, width, height, rows):
+        self.width, self.height, self.rows = width, height, rows
+
+    @staticmethod
+    def of_ppm(data):
+        kind, width, height, most, body = ppm_parts(data)
+        if kind != b"P6" or most != 255 or len(body) != width * height * 3:
+            raise ValueError("not a whole picture")
+        return Picture(width, height, [body[y * width * 3 : (y + 1) * width * 3] for y in range(height)])
+
+    def png(self):
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        # Each row is stored as the difference from the one above, filter 2, which packs well here.
+        packed, above = bytearray(), bytes(self.width * 3)
+        for row in self.rows:
+            packed.append(2)
+            packed += bytes((a - b) & 255 for a, b in zip(row, above))
+            above = row
+        head = struct.pack(">IIBBBBB", self.width, self.height, 8, 2, 0, 0, 0)
+        body = zlib.compress(bytes(packed), 9)
+        return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", body) + chunk(b"IEND", b"")
+
+    @staticmethod
+    def of_png(data):
+        """Only for those that `png` wrote."""
+        at, body, width, height = 8, b"", 0, 0
+        while at < len(data):
+            size, kind = struct.unpack_from(">I4s", data, at)
+            part = data[at + 8 : at + 8 + size]
+            if kind == b"IHDR":
+                width, height = struct.unpack_from(">II", part)
+            elif kind == b"IDAT":
+                body += part
+            at += size + 12
+        raw, step = zlib.decompress(body), width * 3 + 1
+        rows, above = [], bytes(width * 3)
+        for y in range(height):
+            if raw[y * step] != 2:
+                raise ValueError("another program wrote this file")
+            above = bytes((a + b) & 255 for a, b in zip(raw[y * step + 1 : (y + 1) * step], above))
+            rows.append(above)
+        return Picture(width, height, rows)
+
+
+def ppm_parts(data):
+    kind, size, most, body = data.split(b"\n", 3)
+    width, height = size.split()
+    return kind, int(width), int(height), int(most), body
+
+
+def compare(before, now):
+    """The worst square, as (how far off, x, y in pixels), and how many pixels aren't the same."""
+    if (before.width, before.height) != (now.width, now.height):
+        raise ValueError(f"it has {now.width}x{now.height} pixels and not {before.width}x{before.height}")
+    changed, worst = 0, (0.0, 0, 0)
+    for top in range(0, now.height, SIDE):
+        rows = [pair for pair in zip(before.rows[top : top + SIDE], now.rows[top : top + SIDE])]
+        if all(a == b for a, b in rows):
+            continue
+        offs = [[abs(p - q) for p, q in zip(a, b)] for a, b in rows]
+        changed += sum(any(off[x : x + 3]) for off in offs for x in range(0, len(off), 3))
+        for left in range(0, now.width, SIDE):
+            right = min(left + SIDE, now.width)
+            count = len(offs) * (right - left)
+            for channel in range(3):
+                off = sum(sum(row[left * 3 + channel : right * 3 : 3]) for row in offs) / count
+                worst = max(worst, (off, left, top))
+    return worst, changed
+
+
+def difference(before, now):
+    """Grey where nothing changed, and eight times the difference elsewhere."""
+    rows = []
+    for a, b in zip(before.rows, now.rows):
+        rows.append(bytes(max(0, min(255, 128 + 8 * (q - p))) for p, q in zip(a, b)))
+    return Picture(now.width, now.height, rows)
+
+
+def draw():
+    with tempfile.TemporaryDirectory() as folder:
+        command = [GAME, "--looks", folder, "--validation", "--content", TOP / "content"]
+        command += ["--shaders", TOP / "bazel-bin/backend/shaders"]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120)
+        if done.returncode != 0 or "validation errors: 0\n" not in done.stdout or "vulkan error" in done.stderr:
+            sys.exit(f"FAILED looks: the game ended with {done.returncode}\n{done.stdout}{done.stderr}")
+        return {file.stem: Picture.of_ppm(file.read_bytes()) for file in sorted(Path(folder).glob("*.ppm"))}
+
+
+def accept(pictures):
+    KNOWN.mkdir(exist_ok=True)
+    for file in KNOWN.glob("*.png"):
+        file.unlink()
+    for name, picture in pictures.items():
+        (KNOWN / f"{name}.png").write_bytes(picture.png())
+    size = sum(file.stat().st_size for file in KNOWN.glob("*.png"))
+    print(f"looks: {len(pictures)} pictures in game/looks, {size / 1e6:.1f} MB")
+
+
+def check(pictures):
+    known = {file.stem: Picture.of_png(file.read_bytes()) for file in sorted(KNOWN.glob("*.png"))}
+    problems, exact = [], 0
+    FAILED.mkdir(parents=True, exist_ok=True)
+    for file in FAILED.glob("*.png"):
+        file.unlink()
+    for name in sorted(known.keys() | pictures.keys()):
+        if name not in pictures or name not in known:
+            problems.append(f"{name}: " + ("it isn't drawn any more" if name in known else "nobody has accepted it yet"))
+            continue
+        before, now = known[name], pictures[name]
+        (off, x, y), changed = compare(before, now)
+        exact += changed == 0
+        if off > MOST:
+            problems.append(f"{name}: off by {off:.1f} of 255 at {x},{y}; {changed} pixels changed")
+            for kind, picture in (("1-was", before), ("2-is", now), ("3-differs", difference(before, now))):
+                (FAILED / f"{name}-{kind}.png").write_bytes(picture.png())
+        elif changed:
+            print(f"  {name}: {changed} pixels changed a little, by {off:.2f} at most")
+    if problems:
+        print("FAILED looks:", *problems, f"the pictures are in {FAILED}", sep="\n  ")
+        return False
+    print(f"looks: {len(pictures)} pictures look as before, {exact} of them to the last bit")
+    return True
+
+
+def test():
+    """On a made-up picture, with a hard edge down the middle."""
+    def made(change=lambda x, y, colour: colour, edge=100):
+        rows = []
+        for y in range(48):
+            row = []
+            for x in range(200):
+                row += change(x, y, (200, 120, 30) if x < edge else (60, 60, 60))
+            rows.append(bytes(row))
+        return Picture(200, 48, rows)
+
+    base = made()
+    assert [Picture.of_png(base.png()).rows == base.rows, compare(base, base)] == [True, ((0.0, 0, 0), 0)]
+    # All that has to be noticed.
+    for name, picture in {
+        "a lamp of 7 by 4 pixels that goes dark": made(lambda x, y, c: (130, 0, 0) if 40 <= x < 47 and 20 <= y < 24 else c),
+        "one channel that is off by 5": made(lambda x, y, c: (c[0], c[1] + 5, c[2])),
+        "an edge that moved by a pixel": made(edge=101),
+    }.items():
+        assert compare(base, picture)[0][0] > MOST, name
+    # And what a driver may do.
+    for name, picture in {
+        "rounding": made(lambda x, y, c: tuple(part + (x + y) % 2 for part in c)),
+        "a few pixels of an edge": made(lambda x, y, c: tuple(part + 9 for part in c) if x == 100 and y % 4 == 0 else c),
+    }.items():
+        assert 0 < compare(base, picture)[0][0] <= MOST, name
+    print("looks: the comparison works")
+
+
+def main():
+    words = sys.argv[1:]
+    if any(word not in ("--accept", "--inside", "--test") for word in words):
+        sys.exit(__doc__)
+    if "--test" in words:
+        return test()
+    if "--inside" not in words:
+        built = subprocess.run([TOP / "tools/rbuild", "build", "//game", "//backend:shaders"], cwd=TOP,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if built.returncode != 0:
+            sys.exit(built.stdout + "looks: the build failed")
+        return sys.exit(subprocess.run([TOP / "tools/offscreen", __file__, "--inside", *words], cwd=TOP).returncode)
+    pictures = draw()
+    if "--accept" in words:
+        accept(pictures)
+    elif not check(pictures):
+        sys.exit(1)
+
+
+main()

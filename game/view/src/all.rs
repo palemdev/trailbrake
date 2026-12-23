@@ -310,7 +310,7 @@ impl Viewer {
         }
         self.car_draws(&mut draws, pose, latest, eye.position, site, meshes);
         if self.scenery.is_empty() {
-            let ground = Ground { point: vec3(0.0, 0.0, -eye.position.z), normal: math::UP, surface: Plane::FLAT.surface };
+            let ground = Ground::even(vec3(0.0, 0.0, -eye.position.z), math::UP, Plane::FLAT.surface);
             for landmark in &self.landmarks {
                 let cone = Place {
                     position: vec3(landmark.x, landmark.y, 0.0) - eye.position,

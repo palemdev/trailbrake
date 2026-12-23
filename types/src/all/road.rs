@@ -1,6 +1,6 @@
 //! What a car drives on.
 
-use math::{Vec3, UP};
+use math::{Vec3, UP, ZERO};
 
 /// How the simulation finds the ground and the walls. `track` answers for a real one, and `Plane` in tests.
 ///
@@ -10,6 +10,11 @@ use math::{Vec3, UP};
 pub trait Road {
     /// The ground under a point, which is a wheel's centre. There is always some, also far beside the track.
     fn ground(&self, point: Vec3, near: &mut Segment) -> Ground;
+
+    /// What a wheel rolls on, for those who hear and feel it. It costs a lookup like `ground`.
+    fn under(&self, point: Vec3, near: &mut Segment) -> Under {
+        Under { surface: self.ground(point, near).surface, rib_height: 0.0, ribs: ZERO }
+    }
 
     /// The wall that a point is behind or in front of, or `None` if there is none within a few metres.
     fn barrier(&self, _point: Vec3, _near: &mut Segment) -> Option<Barrier> {
@@ -39,7 +44,26 @@ pub struct Ground {
     pub point: Vec3,
     /// Of length 1, out of the ground. Its z is above 0.
     pub normal: Vec3,
+    /// The same without the ribs of a kerb, for what is larger than they are, such as the car's body. Of length 1.
+    pub base: Vec3,
     pub surface: Surface,
+}
+
+impl Ground {
+    /// Without ribs.
+    pub fn even(point: Vec3, normal: Vec3, surface: Surface) -> Ground {
+        Ground { point, normal, base: normal, surface }
+    }
+}
+
+/// What is under a point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Under {
+    pub surface: Surface,
+    /// Of the ribs just here in m, from valley to top. 0 without any.
+    pub rib_height: f64,
+    /// The way across the ribs, level and as long as there are ribs in a metre. `ZERO` without any.
+    pub ribs: Vec3,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,6 +129,6 @@ impl Road for Plane {
     fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
         // A normal that isn't finite has to reach the simulation, which stops with a fault.
         let normal = if self.normal.is_finite() { self.normal.normalized_or(UP) } else { self.normal };
-        Ground { point: point - normal * point.dot(normal), normal, surface: self.surface }
+        Ground::even(point - normal * point.dot(normal), normal, self.surface)
     }
 }

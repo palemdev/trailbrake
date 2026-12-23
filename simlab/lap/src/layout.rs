@@ -192,7 +192,7 @@ impl Road for Circuit {
         } else {
             GRASS
         };
-        Ground { point: vec3(point.x, point.y, 0.0), normal: UP, surface }
+        Ground::even(vec3(point.x, point.y, 0.0), UP, surface)
     }
 
     fn place(&self, point: Vec3, near: &mut Segment) -> Option<TrackPoint> {

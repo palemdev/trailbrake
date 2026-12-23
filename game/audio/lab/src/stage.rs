@@ -80,7 +80,7 @@ impl Road for Verge {
         } else {
             Surface { kind: SurfaceKind::Grass, grip: 0.45, rolling_resistance: 0.04 }
         };
-        Ground { point: vec3(point.x, point.y, 0.0), normal: vec3(0.0, 0.0, 1.0), surface }
+        Ground::even(vec3(point.x, point.y, 0.0), vec3(0.0, 0.0, 1.0), surface)
     }
 }
 

@@ -184,7 +184,13 @@ fn advance<R: Road, T: Grip, D: Drive>(
         to_body.rotate(ground[2].normal),
         to_body.rotate(ground[3].normal),
     ];
-    let near = near(parts.chassis, parts.body, road, state, &ground, &normals, dt)?;
+    let bases = [
+        to_body.rotate(ground[0].base),
+        to_body.rotate(ground[1].base),
+        to_body.rotate(ground[2].base),
+        to_body.rotate(ground[3].base),
+    ];
+    let near = near(parts.chassis, parts.body, road, state, &ground, &bases, dt)?;
     let upright = [
         stand(parts.chassis, &mut ground, &normals, 0),
         stand(parts.chassis, &mut ground, &normals, 1),
@@ -230,8 +236,9 @@ fn advance<R: Road, T: Grip, D: Drive>(
 
 fn are_finite(ground: &[Ground; 4]) -> bool {
     for wheel in 0..4 {
-        let Ground { point, normal, surface: Surface { grip, rolling_resistance, .. } } = ground[wheel];
-        if !point.is_finite() || !normal.is_finite() || !grip.is_finite() || !rolling_resistance.is_finite() {
+        let Ground { point, normal, base, surface: Surface { grip, rolling_resistance, .. } } = ground[wheel];
+        let is_even = normal.is_finite() && base.is_finite();
+        if !point.is_finite() || !is_even || !grip.is_finite() || !rolling_resistance.is_finite() {
             return false;
         }
     }

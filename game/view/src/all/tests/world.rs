@@ -26,7 +26,7 @@ struct Slope {
 impl Slope {
     fn new(normal: Vec3) -> Slope {
         let normal = normal.normalized_or(UP);
-        Slope { ground: Ground { point: vec3(3.0, -2.0, 7.0), normal, surface: Surface::ASPHALT }, wall: None }
+        Slope { ground: Ground::even(vec3(3.0, -2.0, 7.0), normal, Surface::ASPHALT), wall: None }
     }
 
     fn height(&self, point: Vec3) -> f64 {
@@ -309,7 +309,7 @@ fn stays_in_front_of_walls() {
 fn copes_with_a_road_that_makes_no_sense() {
     let mut viewer = on_scenery();
     for normal in [ZERO, vec3(f64::NAN, 0.0, 1.0), vec3(0.0, 0.0, -1.0), vec3(1.0, 0.0, 0.0)] {
-        let ground = Ground { point: vec3(f64::INFINITY, 0.0, 0.0), normal, surface: Surface::ASPHALT };
+        let ground = Ground::even(vec3(f64::INFINITY, 0.0, 0.0), normal, Surface::ASPHALT);
         let road = Slope { ground, wall: Some((ZERO, normal)) };
         for _ in 0..4 {
             assert!(is_finite(&on_road(&mut viewer, &road, &at_rest())));

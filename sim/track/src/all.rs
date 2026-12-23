@@ -126,11 +126,7 @@ impl Track {
 
     fn ground_of(&self, x: f64, y: f64, at: &line::Frame, across: f64) -> Ground {
         let lie = self.lay.lie(at, across);
-        Ground {
-            point: vec3(x, y, lie.height),
-            normal: lie.normal(),
-            surface: surface::surface(self.lay.kind(at, across)),
-        }
+        Ground::even(vec3(x, y, lie.height), lie.normal(), surface::surface(self.lay.kind(at, across)))
     }
 
     /// Everything that stands still: asphalt with its lines, kerbs, grass, gravel, walls and what is beside the track.
@@ -146,7 +142,7 @@ impl Road for Track {
     fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
         if !point.is_finite() {
             *near = Segment::UNKNOWN;
-            return Ground { point: math::ZERO, normal: math::UP, surface: surface::surface(SurfaceKind::Grass) };
+            return Ground::even(math::ZERO, math::UP, surface::surface(SurfaceKind::Grass));
         }
         let (x, y) = (line::held(point.x), line::held(point.y));
         let found = self.locate(x, y, near);

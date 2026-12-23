@@ -27,7 +27,7 @@ impl<'a, R: Road> Site<'a, R> {
         if ground.point.is_finite() && ground.normal.is_finite() && ground.normal.z > 0.2 {
             ground
         } else {
-            Ground { point, normal: UP, surface: Surface::ASPHALT }
+            Ground::even(point, UP, Surface::ASPHALT)
         }
     }
 
@@ -80,7 +80,7 @@ pub(super) fn footing(before: &Option<Footing>, epoch: u64, car: &CarInfo, pose:
             let below = pose.body.position - vec3(0.0, 0.0, car.mass_height);
             // As the car stands, which is right after a reset.
             let up = pose.body.orientation.rotate(UP);
-            Ground { point: below, normal: if up.z > 0.8 { up } else { UP }, surface: Surface::ASPHALT }
+            Ground::even(below, if up.z > 0.8 { up } else { UP }, Surface::ASPHALT)
         }
     };
     let mut ground = old;
@@ -129,7 +129,7 @@ fn through(points: [Option<Vec3>; 4], old: &Ground) -> Ground {
     let normal = normal.normalized_or(old.normal);
     // On its side or its roof, the car's wheels say nothing about the ground.
     let normal = if normal.z > 0.5 { normal } else { old.normal };
-    Ground { point: sum * (1.0 / count), normal, surface: old.surface }
+    Ground::even(sum * (1.0 / count), normal, old.surface)
 }
 
 /// `normal` turned as little as it takes to be at a right angle to `along`.

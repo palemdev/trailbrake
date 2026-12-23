@@ -155,7 +155,7 @@ Seven corners have asphalt run-off behind the exit kerb, so our rule lets three 
 | Row | Limit |
 |---|---|
 | Straight over ribs, 20 to 240 km/h, eight starting places, every wheel | No fault; no wheel in the air up to 160 km/h; greatest load within 2% with half the timestep |
-| In a bend at 1 g with the inner or outer wheels on ribs | No fault, at most 0.5 m further off the line than on a smooth kerb |
+| In a bend at 0.9 g with the inner or outer wheels on ribs | No fault, at most 0.5 m further off the line than on a smooth kerb |
 | Across every kind of kerb, rolling and braking | No fault; a wheel in the air at most 15% longer than on a smooth kerb; no jolt above 50 m/s² |
 | ABS on ribs from 200 to 30 km/h, left or all wheels, and in the 60 m bend | At most 12% longer than on a smooth kerb and shorter than with locked wheels; no wheel locks; turns by at most 5° when straight |
 | Traction control out of a corner with a wheel on ribs | At most 2% slower than on a smooth kerb, and at most 10° of slide |

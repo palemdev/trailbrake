@@ -45,7 +45,7 @@ impl Road for TestRoad {
         let begun = along.min(BEGINS);
         let rise = self.climb * (0.5 * begun * begun / BEGINS + (along - begun));
         let tilt = vec3(-self.climb * begun / BEGINS, 0.0, 1.0).normalized_or(UP);
-        let level = Ground { point: vec3(point.x, point.y, rise), normal: tilt, surface: self.surface };
+        let level = Ground::even(vec3(point.x, point.y, rise), tilt, self.surface);
         let Some((edge, height, surface)) = self.strip else { return level };
         // A point that isn't a number stays one, so that the simulation notices it.
         if !(point.y > edge) {
@@ -53,6 +53,6 @@ impl Road for TestRoad {
         }
         let share = clamp((point.y - edge) / SLOPE, 0.0, 1.0);
         let normal = if share < 1.0 { vec3(0.0, -height / SLOPE, 1.0).normalized_or(UP) } else { UP };
-        Ground { point: vec3(point.x, point.y, share * height), normal, surface }
+        Ground::even(vec3(point.x, point.y, share * height), normal, surface)
     }
 }

@@ -13,6 +13,6 @@ pub struct Kerb {
 impl Road for Kerb {
     fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
         let height = if point.x >= self.at { self.height } else { 0.0 };
-        Ground { point: vec3(point.x, point.y, height), normal: UP, surface: Surface::ASPHALT }
+        Ground::even(vec3(point.x, point.y, height), UP, Surface::ASPHALT)
     }
 }

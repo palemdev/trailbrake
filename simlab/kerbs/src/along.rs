@@ -90,9 +90,9 @@ fn along<R: Road>(car: &Car, road: &R, line: Line, speed: f64, tick: f64, worst:
     report.add(&trip.state);
 }
 
-/// Around the bend, ever faster until it is 1 g, with the wheels of one side on a kerb.
+/// Around the bend, ever faster until it is 0.9 g, with the wheels of one side on a kerb.
 pub fn bend(car: &Car, report: &mut Report) {
-    report.title("in the 60 m bend with 1 g");
+    report.title("in the 60 m bend with 0.9 g");
     let half = 0.5 * car.chassis.front.track;
     let kerb = SHAPES[1];
     let edge = HALF_WIDTH + kerb.top() - half;

@@ -219,7 +219,7 @@ impl Road for HillRoad {
             SurfaceKind::Grass | SurfaceKind::Gravel => Surface { kind, grip: 0.5, rolling_resistance: 0.08 },
             _ => Surface { kind, ..Surface::ASPHALT },
         };
-        Ground { point: self.spot(frame, offset) + along, normal: frame.forward.cross(slope).normalized_or(UP), surface }
+        Ground::even(self.spot(frame, offset) + along, frame.forward.cross(slope).normalized_or(UP), surface)
     }
 
     fn barrier(&self, point: Vec3, near: &mut Segment) -> Option<Barrier> {

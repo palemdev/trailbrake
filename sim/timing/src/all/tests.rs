@@ -3,7 +3,7 @@ mod rules;
 
 use super::*;
 use math::{IDENTITY, ZERO};
-use tb_types::{AidsReport, Body, ControlInput, Fault, TrackPoint, Wheel};
+use tb_types::{AidsReport, Body, ControlInput, Fault, Ribs, TrackPoint, Wheel};
 
 fn track(length: f64, sector_starts: &[f64]) -> TrackInfo {
     TrackInfo { length, sector_starts: sector_starts.to_vec(), start: ZERO, start_facing: math::FORWARD }
@@ -21,6 +21,7 @@ fn wheel(surface: SurfaceKind, load: f64) -> Wheel {
         slip_tangent: 0.0,
         grip_used: 0.0,
         surface,
+        ribs: Ribs::NONE,
     }
 }
 

@@ -17,6 +17,7 @@ fn wheel(steer: f64, lean: f64) -> Wheel {
         slip_tangent: 0.0,
         grip_used: 0.0,
         surface: SurfaceKind::Asphalt,
+        ribs: Ribs::NONE,
     }
 }
 
@@ -31,6 +32,16 @@ fn a_plane_projects_points_onto_itself() {
     assert!(are_near(ground.normal, vec3(0.0, -0.6, 0.8)) && ground.surface == surface);
     let level = Plane { normal: ZERO, ..plane }.ground(vec3(1.0, 2.0, 3.0), &mut near);
     assert!(are_near(level.point, vec3(1.0, 2.0, 0.0)));
+}
+
+#[test]
+fn a_road_has_no_ribs_unless_it_says_so() {
+    let gravel = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1 };
+    let plane = Plane { normal: vec3(0.0, -3.0, 4.0), surface: gravel };
+    let mut near = Segment::UNKNOWN;
+    let ground = plane.ground(UP, &mut near);
+    assert!(ground.base == ground.normal);
+    assert!(plane.under(UP, &mut near) == Under { surface: gravel, rib_height: 0.0, ribs: ZERO });
 }
 
 /// So that a bad road stops the simulation instead of looking level.

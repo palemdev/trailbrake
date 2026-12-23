@@ -1,7 +1,7 @@
 //! Against numbers and texts that were worked out by hand.
 
 use math::{vec3, Quat, UP, ZERO};
-use tb_types::{AidsReport, Body, ControlInput, Lap, Snapshot, SurfaceKind, TrackPoint, Wheel, GRAVITY};
+use tb_types::{AidsReport, Body, ControlInput, Lap, Ribs, Snapshot, SurfaceKind, TrackPoint, Wheel, GRAVITY};
 
 use super::canvas::{thinned, tick_text, ticks, Scale};
 use super::*;
@@ -23,6 +23,7 @@ fn turning(tick: u64) -> Snapshot {
         slip_tangent,
         grip_used,
         surface: SurfaceKind::Kerb,
+        ribs: Ribs::NONE,
     };
     let orientation = Quat::about(UP, 1.0);
     Snapshot {

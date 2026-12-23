@@ -1,51 +1,44 @@
 //! The loop of the main thread, which owns the window. The car runs on the thread of `session`.
 
+use crate::files::{self, stem, CarShapes, Making, NewCar, NewTrack};
+use crate::loading::{self, Loaded};
+use crate::notice::{Notice, LONG, SHORT};
 use crate::options::Options;
-use crate::picture;
+use crate::painter::{graphics, Painted, Painter};
+use crate::recording::{self, Label};
 use crate::rumble::Rumble;
-use crate::script::Driver;
-use crate::statistics::Statistics;
-use hud::Hud;
+use crate::script::{Driver, Trick};
+use crate::sound::{self, Sound};
+use crate::statistics::{Start, Statistics};
+use crate::{complain, picture, say};
 use input::Devices;
-use session::{Reading, Session};
-use sim::Car;
+use replay::TrackFile;
+use session::{Jump, Reading, Session};
 use std::thread;
 use std::time::{Duration, Instant};
 use tb_backend::{Backend, Config, Error, Frame};
-use tb_types::{CarInfo, Command, Event, Mesh, Phase, Plane, Quad, RawInput, Scene, Shape, Texture, Vertex};
-use view::{Picture, Shapes, Viewer};
+use tb_types::{CarInfo, Command, Event, LapTime, Phase, Plane, RawInput, Scene, DT};
+use track::Piece;
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
 /// The backend doesn't wait for the screen when it skips a frame, so the loop does.
 const HIDDEN_PAUSE_MS: u64 = 10;
 
-/// All that turns a reading into a frame.
-struct Painter {
-    viewer: Viewer,
-    hud: Hud,
-    meshes: Shapes<Mesh>,
-}
-
-impl Painter {
-    fn paint(&mut self, reading: &Reading, frame_time: f64, frames_per_second: f64, size: (u32, u32)) -> (Picture, Vec<Quad>) {
-        let Reading { previous, latest, share, phase } = reading;
-        // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
-        let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
-        let picture = self.viewer.look(previous, latest, *share, camera_time, size, &self.meshes);
-        (picture, self.hud.quads(latest, *phase, frames_per_second, size))
-    }
-}
-
-/// Gives the statistics, or says what went wrong.
-pub fn play(options: &Options, car: Car) -> Result<String, String> {
+/// Gives the statistics, or says what went wrong. `began` is when the program did.
+pub fn play(
+    options: &Options,
+    car: NewCar,
+    track: Option<Making<(NewTrack, Vec<Piece>)>>,
+    began: Instant,
+) -> Result<String, String> {
     let config = Config {
         width: WIDTH,
         height: HEIGHT,
-        audio_rate: 48000,
+        audio_rate: sound::RATE,
         validation: options.validation,
         headless: false,
-        audio: false,
+        audio: !options.mute,
         vsync: true,
     };
     let mut backend = match Backend::start(&config, &options.name, &options.shaders) {
@@ -53,7 +46,7 @@ pub fn play(options: &Options, car: Car) -> Result<String, String> {
         Err(Error::File) => return Err(format!("the shaders in {} are missing or damaged", options.shaders)),
         Err(error) => return Err(format!("can't open the window: {error:?}")),
     };
-    match driven(&mut backend, options, car) {
+    match driven(&mut backend, options, car, track, began) {
         Ok(report) => match backend.close() {
             Ok(()) => Ok(report),
             Err(error) => Err(format!("{report}\nthe backend didn't end well: {error:?}")),
@@ -63,35 +56,316 @@ pub fn play(options: &Options, car: Car) -> Result<String, String> {
     }
 }
 
-fn graphics(error: Error) -> String {
-    match error {
-        Error::DeviceLost => String::from("the graphics card stopped responding"),
-        _ => format!("the backend failed: {error:?}"),
+/// Another car on its way: first its file is read beside the game, and then the session has to take it.
+enum Reload {
+    Idle,
+    Reading(Making<Result<NewCar, String>>),
+    /// With what the picture needs once the readings are of this car.
+    Waiting { info: CarInfo, shapes: CarShapes },
+}
+
+/// All that lasts from the first frame to the last.
+struct Game<'a> {
+    options: &'a Options,
+    session: Session,
+    painter: Painter,
+    /// Of the car in the picture.
+    info: CarInfo,
+    sound: Option<Sound>,
+    rumble: Rumble,
+    reload: Reload,
+    /// How many reloads the picture has seen.
+    reloads: u64,
+    notice: Notice,
+    /// The latest epoch that the picture has seen.
+    epoch: u64,
+    has_track: bool,
+    last_lap: Option<LapTime>,
+    has_rolled_over: bool,
+    /// What the backend was asked for last.
+    is_mouse_captured: bool,
+}
+
+fn driven(
+    backend: &mut Backend,
+    options: &Options,
+    car: NewCar,
+    track: Option<Making<(NewTrack, Vec<Piece>)>>,
+    began: Instant,
+) -> Result<String, String> {
+    let NewCar { car, file, info, shapes } = car;
+    let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
+    let mut painter = Painter::new(backend, &info, shapes, title(options))?;
+    let mut track_for_script = None;
+    let has_track = track.is_some();
+    let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
+    let label = |track| Label { track, track_name, program: options.name.clone() };
+    let (session, writer) = match track {
+        Some(making) => {
+            let Some(Loaded { track, scenery, outline, vertices, longest_frame }) = loading::load(backend, making)? else {
+                return Ok(String::from("closed while loading"));
+            };
+            statistics.loaded(scenery.len(), vertices, longest_frame);
+            let NewTrack { track, file: track_file } = track;
+            painter.show_track(track.clone(), scenery, outline);
+            if options.script.is_some() {
+                track_for_script = Some(track.clone());
+            }
+            let (tape, writer) = recording::start(&options.recordings, label(track_file));
+            (Session::start(car, file, track, tape), writer)
+        }
+        None => {
+            let (tape, writer) = recording::start(&options.recordings, label(TrackFile::none()));
+            (Session::start(car, file, Plane::FLAT, tape), writer)
+        }
+    };
+    let Some(session) = session else {
+        return Err(String::from("the car isn't valid"));
+    };
+    let mut script = options.script.map(|script| Driver::new(script, track_for_script));
+    // The driver begins when ready, and the pause lists the controls.
+    session.set_paused(script.is_none() && !options.go);
+    let sound = if options.mute { None } else { Some(Sound::new(&info)) };
+    let rumble = Rumble::new(&info);
+    let mut game = Game {
+        options,
+        session,
+        painter,
+        info,
+        sound,
+        rumble,
+        reload: Reload::Idle,
+        reloads: 0,
+        notice: Notice::new(),
+        epoch: 0,
+        has_track,
+        last_lap: None,
+        has_rolled_over: false,
+        is_mouse_captured: false,
+    };
+    game.run(backend, &mut script, &mut statistics, began)?;
+
+    if let Some(path) = &options.picture {
+        let reading = game.session.read();
+        take_picture(backend, &mut game.painter, &reading, statistics.frames_per_second(), path)?;
+    }
+    let timing = game.session.stop();
+    // The session has dropped its tape.
+    let recording = match writer.and_then(|writer| writer.finish()) {
+        Some(path) => format!("recording: {path}"),
+        None => String::from("recording: none"),
+    };
+    Ok(format!("{}\n{recording}", statistics.report(&backend.stats().map_err(graphics)?, &timing)))
+}
+
+impl Game<'_> {
+    fn run(
+        &mut self,
+        backend: &mut Backend,
+        script: &mut Option<Driver>,
+        statistics: &mut Statistics,
+        began: Instant,
+    ) -> Result<(), String> {
+        let start = Instant::now();
+        let mut devices = Devices::new();
+        let mut read_at = start;
+        let mut was_shown = false;
+        let mut frames = 0;
+        let mut stalls = 0;
+        let mut commands = Vec::new();
+        let mut tricks = Vec::new();
+        while self.options.frames.is_none_or(|most| frames < most) {
+            commands.clear();
+            tricks.clear();
+            // First of all, so that the picture shows what the driver does now and not a frame ago.
+            backend.wait().map_err(graphics)?;
+            take_events(backend, &mut devices, &mut commands)?;
+            let mut raw: RawInput = devices.raw();
+            if let Some(driver) = script {
+                // A script doesn't care about the focus or the keys, but the window can still be closed.
+                commands.retain(|command| *command == Command::Quit);
+                raw = driver.next(start.elapsed().as_secs_f64(), &self.session.read().latest, &self.info, &mut tricks);
+            }
+            // Before the commands, so that a reset knows of the shifts that came with it and doesn't apply them.
+            self.session.drive(&raw);
+            for trick in &tricks {
+                match trick {
+                    Trick::Do(command) => commands.push(*command),
+                    Trick::Recover => self.session.recover(),
+                    Trick::Fault => self.session.provoke_fault(),
+                }
+            }
+            if !self.obey(&commands) {
+                break;
+            }
+            self.go_on_with_reload();
+
+            let reading = self.session.read();
+            let now = Instant::now();
+            let frame_time = now.duration_since(read_at).as_secs_f64();
+            read_at = now;
+            statistics.read(&reading, frame_time);
+            self.notice_roll(&reading);
+            self.notice_jumps(backend, &reading)?;
+            self.log_laps(&reading);
+            self.capture_mouse(backend, devices.has_mouse() && reading.phase == Phase::Running);
+            self.notice.pass(&mut self.painter.hud, frame_time);
+            self.rumble.feed(backend, devices.pad(), &reading.latest, reading.phase, frame_time);
+            if let Some(sound) = &mut self.sound {
+                statistics.queued(sound.feed(backend, &reading, frame_time));
+            }
+
+            let stats = backend.stats().map_err(graphics)?;
+            let size = (stats.width.max(1), stats.height.max(1));
+            let painted = self.painter.paint(&reading, frame_time, statistics.frames_per_second(), size);
+            let is_shown = backend.draw(&scene_of(&painted)).map_err(graphics)? == Frame::Shown;
+            if is_shown && was_shown {
+                statistics.shown(frame_time, read_at.elapsed().as_secs_f64());
+            }
+            if frames == 0 {
+                statistics.first_frame(began.elapsed().as_secs_f64());
+            }
+            if !is_shown {
+                thread::sleep(Duration::from_millis(HIDDEN_PAUSE_MS));
+            }
+            was_shown = is_shown;
+            frames += 1;
+
+            if self.options.stall_ms > 0 && start.elapsed().as_secs() > stalls {
+                stalls += 1;
+                thread::sleep(Duration::from_millis(self.options.stall_ms));
+            }
+            let rest = self.options.least_frame_time - now.elapsed().as_secs_f64();
+            if rest > 0.0 {
+                thread::sleep(Duration::from_secs_f64(rest));
+            }
+        }
+        Ok(())
+    }
+
+    /// False if the game is to end.
+    fn obey(&mut self, commands: &[Command]) -> bool {
+        for command in commands {
+            match command {
+                Command::Quit => return false,
+                Command::Reset => self.session.reset(),
+                Command::Pause => self.session.set_paused(true),
+                Command::TogglePause => match self.session.read().phase {
+                    Phase::Running => self.session.set_paused(true),
+                    Phase::Paused => self.session.set_paused(false),
+                    Phase::Faulted => {}
+                },
+                Command::NextCamera => self.painter.viewer.next_angle(),
+                Command::ReloadCar => {
+                    if let Reload::Idle = self.reload {
+                        self.reload = Reload::Reading(files::start_reading(&self.options.car));
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// Gives the car to the session once its file is read. If that fails, the old car drives on.
+    fn go_on_with_reload(&mut self) {
+        let is_read = if let Reload::Reading(making) = &self.reload { making.is_done() } else { false };
+        if !is_read {
+            return;
+        }
+        let Reload::Reading(making) = std::mem::replace(&mut self.reload, Reload::Idle) else { return };
+        let message = match making.take() {
+            Ok(Ok(NewCar { car, file, info, shapes })) => {
+                if self.session.change_car(car, file) {
+                    self.reload = Reload::Waiting { info, shapes };
+                    return;
+                }
+                format!("{}: the car isn't valid", self.options.car)
+            }
+            Ok(Err(message)) | Err(message) => message,
+        };
+        complain(&format!("the old car stays: {message}"));
+        self.notice.show(&mut self.painter.hud, short(&message, &self.options.car), LONG);
+    }
+
+    /// It is told until the car stands again, since nothing but the driver's reset gets it up.
+    fn notice_roll(&mut self, reading: &Reading) {
+        if reading.has_rolled_over == self.has_rolled_over {
+            return;
+        }
+        self.has_rolled_over = reading.has_rolled_over;
+        if self.has_rolled_over {
+            let text = String::from("The car has rolled over. Reset it to go back to the start");
+            self.notice.show(&mut self.painter.hud, text, f64::INFINITY);
+        } else {
+            self.notice.end(&mut self.painter.hud);
+        }
+    }
+
+    /// The picture and the sound follow what happened to the car.
+    fn notice_jumps(&mut self, backend: &mut Backend, reading: &Reading) -> Result<(), String> {
+        if reading.reloads != self.reloads {
+            self.reloads = reading.reloads;
+            if let Reload::Waiting { info, shapes } = std::mem::replace(&mut self.reload, Reload::Idle) {
+                self.painter.change_car(backend, &info, shapes)?;
+                if let Some(sound) = &mut self.sound {
+                    sound.change_car(&info);
+                }
+                self.rumble.change_car(&info);
+                self.info = info;
+                self.notice.show(&mut self.painter.hud, String::from("The car's file was read again"), SHORT);
+            }
+        }
+        if reading.latest.epoch != self.epoch {
+            self.epoch = reading.latest.epoch;
+            say(&format!("{:?} at tick {}", reading.last_jump, reading.latest.tick));
+            if reading.last_jump == Jump::Fault && reading.phase != Phase::Faulted {
+                let place = if self.has_track { "back on the track" } else { "back on its wheels" };
+                let text = format!("The simulation failed, and the car is {place}");
+                self.notice.show(&mut self.painter.hud, text, SHORT);
+            }
+        }
+        Ok(())
+    }
+
+    /// While the mouse steers, it stays in the window. A failure only costs that, so it is told once and not tried again
+    /// until the next change.
+    fn capture_mouse(&mut self, backend: &mut Backend, on: bool) {
+        if on == self.is_mouse_captured {
+            return;
+        }
+        self.is_mouse_captured = on;
+        if let Err(error) = backend.capture_mouse(on) {
+            complain(&format!("can't {} the mouse: {error:?}", if on { "capture" } else { "let go of" }));
+        }
+    }
+
+    fn log_laps(&mut self, reading: &Reading) {
+        let last = reading.laps.and_then(|laps| laps.last);
+        if last != self.last_lap {
+            self.last_lap = last;
+            if let Some(LapTime { ticks, is_valid }) = last {
+                let validity = if is_valid { "valid" } else { "not valid" };
+                say(&format!("Lap of {:.3} s, {validity}", ticks as f64 * DT));
+            }
+        }
     }
 }
 
-fn uploaded(backend: &mut Backend, shape: &Shape) -> Result<Mesh, String> {
-    let made = if shape.vertices.is_empty() || shape.indices.is_empty() {
-        // The backend refuses a mesh with nothing in it, so this is a triangle without an area.
-        let corner = Vertex { position: [0.0; 3], normal: [0.0, 0.0, 1.0], colour: [0.0; 4] };
-        backend.create_mesh(&[corner; 3], &[0, 1, 2])
-    } else {
-        backend.create_mesh(&shape.vertices, &shape.indices)
+/// The names of the track's and the car's file.
+fn title(options: &Options) -> String {
+    let track = match &options.track {
+        Some(path) => stem(path),
+        None => "Endless plane",
     };
-    made.map_err(graphics)
+    format!("{track}, {}", stem(&options.car))
 }
 
-fn painter(backend: &mut Backend, car: &CarInfo) -> Result<Painter, String> {
-    let shapes = view::shapes(car);
-    let meshes = Shapes {
-        body: uploaded(backend, &shapes.body)?,
-        wheel: uploaded(backend, &shapes.wheel)?,
-        ground: uploaded(backend, &shapes.ground)?,
-        cone: uploaded(backend, &shapes.cone)?,
-    };
-    let letters = hud::letters();
-    let texture: Texture = backend.create_texture(letters.width, letters.height, &letters.rgba).map_err(graphics)?;
-    Ok(Painter { viewer: Viewer::new(car), hud: Hud::new(car, texture), meshes })
+/// A message without the folders of the file that it begins with.
+fn short(message: &str, path: &str) -> String {
+    match (path.rsplit_once('/'), message.strip_prefix(path)) {
+        (Some((_, name)), Some(rest)) => format!("{name}{rest}"),
+        _ => String::from(message),
+    }
 }
 
 /// What the events ask for. Quitting and the focus are handled here as well as by `input`. Either may ask twice.
@@ -109,94 +383,20 @@ fn take_events(backend: &mut Backend, devices: &mut Devices, commands: &mut Vec<
     Ok(())
 }
 
-/// False if the game is to end.
-fn obey(commands: &[Command], session: &Session, viewer: &mut Viewer) -> bool {
-    for command in commands {
-        match command {
-            Command::Quit => return false,
-            Command::Reset => session.reset(),
-            Command::Pause => session.set_paused(true),
-            Command::TogglePause => match session.read().phase {
-                Phase::Running => session.set_paused(true),
-                Phase::Paused => session.set_paused(false),
-                Phase::Faulted => {}
-            },
-            Command::NextCamera => viewer.next_angle(),
-            // Nothing asks for it yet.
-            Command::ReloadCar => {}
-        }
-    }
-    true
+fn scene_of(painted: &Painted) -> Scene<'_> {
+    let picture = &painted.picture;
+    Scene { camera: &picture.camera, draws: &picture.draws, lines: &picture.lines, quads: &painted.quads }
 }
 
-fn driven(backend: &mut Backend, options: &Options, car: Car) -> Result<String, String> {
-    let info = sim::info(&car);
-    let mut painter = painter(backend, &info)?;
-    let mut devices = Devices::new();
-    let mut script = options.script.map(Driver::new);
-    let mut rumble = Rumble::new();
-    let mut statistics = Statistics::new();
-    let Some(session) = Session::start(car, Plane::FLAT) else {
-        return Err(String::from("the car isn't valid"));
-    };
-    // The driver begins when ready, and the pause lists the controls.
-    session.set_paused(script.is_none() && !options.go);
-
-    let start = Instant::now();
-    let mut read_at = start;
-    let mut was_shown = false;
-    let mut frames = 0;
-    let mut commands = Vec::new();
-    while options.frames.is_none_or(|most| frames < most) {
-        commands.clear();
-        // First of all, so that the picture shows what the driver does now and not a frame ago.
-        backend.wait().map_err(graphics)?;
-        take_events(backend, &mut devices, &mut commands)?;
-        let mut raw: RawInput = devices.raw();
-        if let Some(driver) = &mut script {
-            // A script doesn't care about the focus or the keys, but the window can still be closed.
-            commands.retain(|command| *command == Command::Quit);
-            raw = driver.next(start.elapsed().as_secs_f64(), &session.read().latest, &info, &mut commands);
-        }
-        // Before the commands, so that a reset knows of the shifts that came with it and doesn't apply them.
-        session.drive(&raw);
-        if !obey(&commands, &session, &mut painter.viewer) {
-            break;
-        }
-
-        let reading = session.read();
-        let now = Instant::now();
-        let frame_time = now.duration_since(read_at).as_secs_f64();
-        read_at = now;
-        statistics.read(&reading, frame_time);
-        rumble.feed(backend, devices.pad(), &reading.latest, reading.phase, frame_time);
-
-        let stats = backend.stats().map_err(graphics)?;
-        let size = (stats.width.max(1), stats.height.max(1));
-        let (picture, quads) = painter.paint(&reading, frame_time, statistics.frames_per_second(), size);
-        let scene = Scene { camera: &picture.camera, draws: &picture.draws, lines: &picture.lines, quads: &quads };
-        let is_shown = backend.draw(&scene).map_err(graphics)? == Frame::Shown;
-        if is_shown && was_shown {
-            statistics.shown(frame_time, read_at.elapsed().as_secs_f64());
-        }
-        if !is_shown {
-            thread::sleep(Duration::from_millis(HIDDEN_PAUSE_MS));
-        }
-        was_shown = is_shown;
-        frames += 1;
-    }
-
-    if let Some(path) = &options.picture {
-        take_picture(backend, &mut painter, &session.read(), statistics.frames_per_second(), path)?;
-    }
-    let timing = session.stop();
-    Ok(statistics.report(&backend.stats().map_err(graphics)?, &timing))
-}
-
-fn take_picture(backend: &mut Backend, painter: &mut Painter, reading: &Reading, frames_per_second: f64, path: &str) -> Result<(), String> {
-    let (picture, quads) = painter.paint(reading, 0.0, frames_per_second, (WIDTH, HEIGHT));
-    let scene = Scene { camera: &picture.camera, draws: &picture.draws, lines: &picture.lines, quads: &quads };
+fn take_picture(
+    backend: &mut Backend,
+    painter: &mut Painter,
+    reading: &Reading,
+    frames_per_second: f64,
+    path: &str,
+) -> Result<(), String> {
+    let painted = painter.paint(reading, 0.0, frames_per_second, (WIDTH, HEIGHT));
     let mut rgba = vec![0u8; (WIDTH * HEIGHT * 4) as usize];
-    backend.draw_offscreen(WIDTH, HEIGHT, &scene, &mut rgba).map_err(graphics)?;
+    backend.draw_offscreen(WIDTH, HEIGHT, &scene_of(&painted), &mut rgba).map_err(graphics)?;
     picture::write(path, WIDTH, HEIGHT, &rgba)
 }

@@ -33,6 +33,8 @@ pub(super) const CORNER: f64 = 10.0;
 /// Heights of capitals.
 const SPEED: f64 = 72.0;
 const GEAR: f64 = 44.0;
+/// Below the gear, where there isn't more room.
+const WORD: f64 = 8.0;
 const VALUE: f64 = 13.0;
 /// Length of a pedal's bar.
 const PEDAL: f64 = 54.0;
@@ -143,6 +145,9 @@ fn gear(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
     let name = gear_name(snapshot.next_gear);
     let middle = (place.x + 0.5 * place.w, place.y + 0.5 * place.h);
     canvas.text_across(middle.0, middle.1, Align::Centre, grid.scale * GEAR, &name, front);
+    if hud.is_automatic {
+        canvas.text(middle.0, grid.down(70.0 + SPEED - 4.0), Align::Centre, grid.scale * WORD, "AUTO", front);
+    }
 }
 
 pub(super) fn gear_name(gear: i32) -> String {

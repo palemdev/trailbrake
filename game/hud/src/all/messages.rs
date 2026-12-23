@@ -10,7 +10,7 @@ const TEXT: f64 = 14.0;
 const SMALL: f64 = 11.0;
 
 /// What each control does, on a gamepad and on the keyboard.
-pub(super) const CONTROLS: [[&str; 3]; 14] = [
+pub(super) const CONTROLS: [[&str; 3]; 15] = [
     ["Steer", "Left stick", "A and D, or left and right"],
     ["Throttle", "Right trigger", "W or up"],
     ["Brake", "Left trigger", "S or down"],
@@ -21,6 +21,7 @@ pub(super) const CONTROLS: [[&str; 3]; 14] = [
     ["Next camera", "Y", "C"],
     ["ABS", "D-pad left", "1, on and off"],
     ["Traction control", "D-pad right", "2, on and off"],
+    ["Automatic shifting", "D-pad up", "3, on and off"],
     ["Mouse steering", "-", "M, on and off"],
     ["Reload car file", "-", "F5"],
     ["Fullscreen", "-", "F11"],
@@ -34,7 +35,7 @@ const RESET: usize = 4;
 const PAUSE: usize = 6;
 
 const LIST_WIDTH: f64 = 760.0;
-const LIST_HEIGHT: f64 = 754.0;
+const LIST_HEIGHT: f64 = 790.0;
 const COLUMNS: [f64; 3] = [40.0, 236.0, 466.0];
 const ROW: f64 = 36.0;
 

@@ -83,6 +83,7 @@ struct Game<'a> {
     notice: Notice,
     /// What the driver has switched on. It outlasts resets and changes of the car.
     aids: Aids,
+    is_automatic: bool,
     /// The latest epoch that the picture has seen.
     epoch: u64,
     has_track: bool,
@@ -150,6 +151,7 @@ fn driven(
         reloads: 0,
         notice: Notice::new(),
         aids: options.aids,
+        is_automatic: options.is_automatic,
         epoch: 0,
         has_track,
         last_lap: None,
@@ -199,10 +201,12 @@ impl Game<'_> {
                 // A script doesn't care about the focus or the keys, but the window can still be closed.
                 commands.retain(|command| *command == Command::Quit);
                 raw = driver.next(start.elapsed().as_secs_f64(), &self.session.read().latest, &self.info, &mut tricks);
+                self.is_automatic = raw.is_automatic;
             }
             // The setting goes with every input, so a reset or another car in this frame starts with it too.
             self.switch_aids(&commands, &tricks);
             raw.aids = self.aids;
+            raw.is_automatic = self.is_automatic;
             // Before the other commands, so that a reset knows of the shifts that came with it and doesn't apply them.
             self.session.drive(&raw);
             for trick in &tricks {
@@ -235,6 +239,7 @@ impl Game<'_> {
 
             let stats = backend.stats().map_err(graphics)?;
             let size = (stats.width.max(1), stats.height.max(1));
+            self.painter.hud.set_automatic(self.is_automatic);
             let painted = self.painter.paint(&reading, self.aids, frame_time, statistics.frames_per_second(), size);
             let is_shown = backend.draw(&scene_of(&painted)).map_err(graphics)? == Frame::Shown;
             if is_shown && was_shown {
@@ -263,9 +268,13 @@ impl Game<'_> {
 
     /// What the driver or a script asks for in this frame. Twice is no change.
     fn switch_aids(&mut self, commands: &[Command], tricks: &[Trick]) {
-        let before = self.aids;
+        let (before, was_automatic) = (self.aids, self.is_automatic);
         for command in commands {
             self.aids = switched(self.aids, *command);
+            // No script does this: each says by itself how it shifts.
+            if *command == Command::ToggleAutomatic {
+                self.is_automatic = !self.is_automatic;
+            }
         }
         for trick in tricks {
             if let Trick::Do(command) = trick {
@@ -279,6 +288,9 @@ impl Game<'_> {
         }
         if has_traction_control != before.has_traction_control {
             texts.push(format!("Traction control is {}", on_or_off(has_traction_control)));
+        }
+        if self.is_automatic != was_automatic {
+            texts.push(format!("Automatic shifting is {}", on_or_off(self.is_automatic)));
         }
         if !texts.is_empty() {
             let text = texts.join(". ");
@@ -312,7 +324,7 @@ impl Game<'_> {
                     Phase::Faulted => {}
                 },
                 // `switch_aids` has done it, since it has to be in this frame's input.
-                Command::ToggleAbs | Command::ToggleTractionControl => {}
+                Command::ToggleAbs | Command::ToggleTractionControl | Command::ToggleAutomatic => {}
                 Command::NextCamera => self.painter.viewer.next_angle(),
                 Command::ReloadCar => {
                     if let Reload::Idle = self.reload {

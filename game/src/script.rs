@@ -24,7 +24,7 @@ pub enum Script {
     Lifecycle,
     /// Switches ABS and traction control at every kind of moment, in the order of `AIDS`.
     Aids,
-    /// Follows the middle of the track, well below the limit.
+    /// Follows the middle of the track, well below the limit, and lets the car shift by itself. The others shift by hand.
     Lap,
 }
 
@@ -129,7 +129,7 @@ pub struct Driver {
 
 impl Driver {
     pub fn new(script: Script, track: Option<Track>) -> Driver {
-        let raw = RawInput { source: Source::Gamepad, ..RawInput::NONE };
+        let raw = RawInput { source: Source::Gamepad, is_automatic: script == Script::Lap, ..RawInput::NONE };
         Driver { script, track, before: 0.0, frames: 0, raw, shifted_at: 0.0 }
     }
 
@@ -206,7 +206,7 @@ impl Driver {
     }
 
     fn shift(&mut self, seconds: f64, latest: &Snapshot, car: &CarInfo) {
-        if seconds - self.shifted_at < SHIFT_PAUSE {
+        if self.raw.is_automatic || seconds - self.shifted_at < SHIFT_PAUSE {
             return;
         }
         let revs = latest.engine_speed / car.speed_limit;

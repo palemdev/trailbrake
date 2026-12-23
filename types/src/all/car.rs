@@ -147,6 +147,8 @@ pub struct CarInfo {
     /// From first gear on: the engine speed in rad/s at which to shift up for the most acceleration. The top gear has
     /// none.
     pub shift_speeds: Vec<f64>,
+    /// From first gear to the top one: how often the engine turns while the driven wheels turn once.
+    pub gear_ratios: Vec<f64>,
 }
 
 impl CarInfo {

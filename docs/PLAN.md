@@ -183,7 +183,7 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 - **Steering:** geometry with caster and trail. Tyre aligning torque and trail give the rack force in `Feedback`.
 - **Tyres:** a Pacejka-style Magic Formula with load sensitivity, combined slip, aligning torque, relaxation length, rolling resistance and a low-speed treatment. It sits behind an internal trait so that a physical thermal model can replace it in M2.
 - **Powertrain:** engine torque curve and inertia, clutch, sequential gearbox, limited-slip differential with preload, brakes with bias, and wheel spin. One package owns every rotating part, since they form one stiff coupled system. Stick-slip is handled explicitly for the clutch, the differential and locked brakes.
-- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. ABS and traction control are in `sim/aids`, a control unit that knows only what a car's sensors would tell it.
+- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. Automatic shifting is in `game/input`, since it only presses the driver's buttons. ABS and traction control are in `sim/aids`, a control unit that knows only what a car's sensors would tell it.
 - **Contact:** projection from world to track coordinates, surface types on and beside the track, normal force that can only push, wheel lift, and impulse collision against walls.
 - **Aero:** drag and front and rear downforce.
 - **Integration:** semi-implicit Euler at 1000 Hz to start. It is revisited if the standstill, low-speed or timestep tests fail.

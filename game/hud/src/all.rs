@@ -53,6 +53,7 @@ pub struct Hud {
     finished: Option<Finished>,
     map: Option<Map>,
     lamps: Lamps,
+    is_automatic: bool,
     /// These two hold only characters that the typeface has.
     notice: Option<String>,
     title: Option<String>,
@@ -73,6 +74,7 @@ impl Hud {
             finished: None,
             map: None,
             lamps: Lamps::new(),
+            is_automatic: false,
             notice: None,
             title: None,
         }
@@ -98,6 +100,11 @@ impl Hud {
     /// for a moment after the aid was seen at work.
     pub fn set_aids(&mut self, aids: Aids, snapshot: &Snapshot) {
         self.lamps.set(aids, snapshot);
+    }
+
+    /// Whether the gears change by themselves, which a word below the gear says. It is off in a new display.
+    pub fn set_automatic(&mut self, is_automatic: bool) {
+        self.is_automatic = is_automatic;
     }
 
     /// Up to three lines for the driver, such as why a file can't be read, until the next call. Long ones are wrapped and

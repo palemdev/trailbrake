@@ -2,6 +2,7 @@ mod devices;
 mod feel;
 mod motion;
 mod rumble;
+mod shifter;
 
 use math::{vec3, IDENTITY, ZERO};
 use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel};
@@ -34,6 +35,7 @@ fn car() -> CarInfo {
         peak_torque: 215.0,
         cylinders: 4,
         shift_speeds: vec![738.0; 5],
+        gear_ratios: vec![13.5, 9.2, 6.9, 5.4, 4.3, 3.3],
     }
 }
 

@@ -17,6 +17,7 @@ fn car() -> CarInfo {
         peak_torque: 200.0,
         cylinders: 4,
         shift_speeds: vec![750.0; 5],
+        gear_ratios: vec![13.5, 9.2, 6.9, 5.4, 4.3, 3.3],
     }
 }
 

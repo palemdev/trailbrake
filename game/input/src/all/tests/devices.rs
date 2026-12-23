@@ -18,6 +18,7 @@ const ESCAPE: u32 = 41;
 const M: u32 = 16;
 const ONE: u32 = 30;
 const TWO: u32 = 31;
+const THREE: u32 = 32;
 const F5: u32 = 62;
 const F10: u32 = 67;
 const F11: u32 = 68;
@@ -32,6 +33,7 @@ const BACK: u32 = 4;
 const START: u32 = 6;
 const LEFT_SHOULDER: u32 = 9;
 const RIGHT_SHOULDER: u32 = 10;
+const PAD_UP: u32 = 11;
 const PAD_LEFT: u32 = 13;
 const PAD_RIGHT: u32 = 14;
 
@@ -131,7 +133,7 @@ fn asks_once_per_press() {
     let mut devices = with_pads(1);
     for (scancode, command) in [
         (R, Command::Reset), (T, Command::Recover), (F5, Command::ReloadCar), (F10, Command::Leave), (F11, Command::ToggleFullscreen), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
-        (ONE, Command::ToggleAbs), (TWO, Command::ToggleTractionControl),
+        (ONE, Command::ToggleAbs), (TWO, Command::ToggleTractionControl), (THREE, Command::ToggleAutomatic),
     ] {
         assert!(key(&mut devices, scancode, true) == vec![command]);
         assert!(key(&mut devices, scancode, true).is_empty());
@@ -140,7 +142,7 @@ fn asks_once_per_press() {
     }
     for (place, command) in [
         (BACK, Command::Reset), (WEST, Command::Recover), (START, Command::TogglePause), (NORTH, Command::NextCamera),
-        (PAD_LEFT, Command::ToggleAbs), (PAD_RIGHT, Command::ToggleTractionControl),
+        (PAD_LEFT, Command::ToggleAbs), (PAD_RIGHT, Command::ToggleTractionControl), (PAD_UP, Command::ToggleAutomatic),
     ] {
         assert!(button(&mut devices, 1, place, true) == vec![command]);
         assert!(button(&mut devices, 1, place, true).is_empty());
@@ -474,7 +476,7 @@ fn numbers_are_those_of_sdl() {
             buttons += 1;
         }
     }
-    assert!(buttons == 8 && button_of(2) == Some(Button::West));
+    assert!(buttons == 9 && button_of(11) == Some(Button::PadUp) && button_of(2) == Some(Button::West));
     assert!(button_of(3) == Some(Button::North) && button_of(4) == Some(Button::Back));
     assert!(button_of(6) == Some(Button::Start) && button_of(9) == Some(Button::LeftShoulder));
     assert!(button_of(10) == Some(Button::RightShoulder));

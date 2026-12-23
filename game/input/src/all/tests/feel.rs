@@ -427,6 +427,7 @@ fn never_jumps_or_leaves_its_range() {
             shift_down: i / 2,
             source,
             aids: Aids { has_abs: i % 2 == 0, has_traction_control: i % 3 == 0 },
+            is_automatic: false,
         };
         let motion = Motion {
             forward: if i % 7 == 0 { value } else { 20.0 },

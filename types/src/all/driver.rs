@@ -14,6 +14,8 @@ pub struct RawInput {
     pub shift_down: u32,
     pub source: Source,
     pub aids: Aids,
+    /// Whether the forward gears change by themselves. A shift by hand still counts.
+    pub is_automatic: bool,
 }
 
 /// Which of the car's aids the driver has switched on. They only ever take away from what the pedals ask for.
@@ -50,6 +52,7 @@ impl RawInput {
         shift_down: 0,
         source: Source::Keyboard,
         aids: Aids::NONE,
+        is_automatic: false,
     };
 }
 
@@ -93,6 +96,8 @@ pub enum Command {
     NextCamera,
     ToggleAbs,
     ToggleTractionControl,
+    /// Between shifting by hand and by itself.
+    ToggleAutomatic,
     /// Read the car's file again and go on with it.
     ReloadCar,
 }

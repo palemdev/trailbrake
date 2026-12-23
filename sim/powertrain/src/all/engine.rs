@@ -80,6 +80,15 @@ impl PowertrainParams {
         speeds
     }
 
+    /// From first gear on, with the final drive.
+    pub fn overall_ratios(&self) -> Vec<f64> {
+        let mut ratios = Vec::new();
+        for ratio in &self.gear_ratios {
+            ratios.push(*ratio * self.final_ratio);
+        }
+        ratios
+    }
+
     fn shift_speed(&self, ratio: f64, next: f64) -> f64 {
         let last = LAST_SHARE * self.speed_limit;
         for i in 100..200 {

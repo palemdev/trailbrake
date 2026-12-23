@@ -45,6 +45,7 @@ fn car() -> CarInfo {
         peak_torque: 215.0,
         cylinders: 4,
         shift_speeds: vec![7050.0 * RPM; 5],
+        gear_ratios: vec![13.5, 9.2, 6.9, 5.4, 4.3, 3.3],
     }
 }
 
@@ -415,6 +416,17 @@ fn the_lamps_are_beside_the_pedals() {
     let shown = show(Aids::NONE, &only_abs);
     assert!(back(&shown, 938.0).is_empty() && back(&shown, 963.0).is_empty());
     assert!(count_at(&shown, 1798.0, 948.0, 40.0, 1.0) == 1 && count_at(&shown, 1798.0, 973.0, 40.0, 1.0) == 1);
+}
+
+#[test]
+fn a_word_below_the_gear_says_that_it_changes_by_itself() {
+    let count = |is_automatic: bool| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_automatic(is_automatic);
+        hud.quads(&driving(), Phase::Running, 144.0, FULL_HD).len()
+    };
+    // Its four letters.
+    assert!(count(true) == count(false) + 4);
 }
 
 #[test]

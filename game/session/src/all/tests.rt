@@ -316,6 +316,24 @@ fn shifts_reach_the_car() {
     assert!(stage.latest().control.shift_up == 1);
 }
 
+/// Also after a reset and with another car, which both count its shifts from 0 again.
+#[test]
+fn an_automatic_car_shifts_by_itself() {
+    let mut stage = Stage::new();
+    stage.shared.orders.raw = RawInput { throttle: 1.0, is_automatic: true, source: Source::Gamepad, ..RawInput::NONE };
+    let mut start = 0;
+    for round in 0..3 {
+        stage.run_to(start + 200 * TICK);
+        assert!(stage.latest().gear == 1 && stage.latest().control.shift_up == 0);
+        stage.run_to(start + 8000 * TICK);
+        let latest = stage.latest();
+        assert!(latest.gear >= 3 && latest.control.shift_up == latest.gear as u32 - 1 && latest.control.shift_down == 0);
+        start += 8000 * TICK;
+        stage.shared.orders.wants_reset = round == 0;
+        stage.shared.orders.next_car = if round == 1 { Some(prepared()) } else { None };
+    }
+}
+
 #[test]
 fn a_reset_goes_back_to_the_start() {
     let mut stage = Stage::new();

@@ -5,7 +5,7 @@
 #   backend/tests/platform.sh              all of it
 #   backend/tests/platform.sh plain        one build: plain, address or thread
 #   backend/tests/platform.sh plain pads   one case of one build
-#   backend/tests/platform.sh desktop      opens a real window and plays a quiet tone for 2 s
+#   backend/tests/platform.sh desktop      a real Wayland window for 2 s, on the invisible desktop of tools/offscreen
 #
 # TB_FUZZ_SEED and TB_FUZZ_ROUNDS change what the fuzzer does.
 set -euo pipefail
@@ -37,7 +37,7 @@ run() { # name, case or nothing
             TSAN_OPTIONS=halt_on_error=1:suppressions=$PWD/tests/platform.tsan "$out/thread" "${@:2}" ;;
         desktop)
             build plain &&
-            flock /tmp/trailbrake-gpu.lock "$out/plain" desktop ;;
+            SDL_AUDIO_DRIVER=dummy ../tools/offscreen "$out/plain" desktop ;;
         *) echo "unknown build $1" >&2; return 2 ;;
     esac
 }

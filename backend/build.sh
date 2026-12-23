@@ -9,7 +9,8 @@
 #
 # It builds every src/*.c that exists. Every tests/NAME_test.c is a program, linked with the library and
 # with tests/PART_support.c if that exists, where PART is NAME up to its first underscore. It is run as
-# `NAME_test SHADER_DIR OUTPUT_DIR`, holds the GPU lock, and passes if it exits with 0. A line
+# `NAME_test SHADER_DIR OUTPUT_DIR` on the invisible desktop of tools/offscreen, and passes if it exits with 0.
+# platform_test.c is left out, since tests/platform.sh builds it against a stub of the graphics. A line
 # "// link: FLAGS" in a test adds linker flags.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -22,7 +23,6 @@ case "${1:-}" in
 esac
 
 jobs=4
-lock=/tmp/trailbrake-gpu.lock
 read -ra packages <<<"$(pkg-config --cflags sdl3 vulkan)"
 read -ra libs <<<"$(pkg-config --libs sdl3 vulkan) -lm -lpthread"
 warnings=(-Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
@@ -51,7 +51,7 @@ build() { # NAME FLAGS...
     ar rcs "$dir/libtb_backend.a" "$dir"/obj/*.o
     local test name support link
     for test in tests/*_test.c; do
-        [ -e "$test" ] || continue
+        [ -e "$test" ] && [ "$test" != tests/platform_test.c ] || continue
         name="$(basename "$test" .c)"
         support="tests/${name%%_*}_support.c"
         [ -e "$support" ] || support=""
@@ -73,7 +73,7 @@ for program in out/plain/*_test out/asan/*_test; do
     mkdir -p "$program.out"
     echo "== $program"
     status=0
-    flock "$lock" timeout 180 "$program" out/shaders "$program.out" >"$program.log" 2>&1 || status=$?
+    SDL_AUDIO_DRIVER=dummy ../tools/offscreen timeout -k 5 60 "$program" out/shaders "$program.out" >"$program.log" 2>&1 || status=$?
     if [ "$status" = 0 ]; then
         tail -n 1 "$program.log"
     else

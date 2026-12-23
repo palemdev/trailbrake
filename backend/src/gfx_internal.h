@@ -168,6 +168,7 @@ typedef struct TbChain {
 typedef enum TbShader {
     TB_SHADER_MESH_VERT,
     TB_SHADER_MESH_FRAG,
+    TB_SHADER_SHADOW_FRAG,
     TB_SHADER_LINE_VERT,
     TB_SHADER_LINE_FRAG,
     TB_SHADER_QUAD_VERT,
@@ -177,8 +178,18 @@ typedef enum TbShader {
 
 typedef struct TbPush {
     float view_projection[16];
-    float sun[4];
+    float sun[4];  // towards it, and the ambient light
+    float haze[4]; // its colour, and its density
 } TbPush;
+
+typedef enum TbPipeline {
+    TB_PIPELINE_MESH,
+    TB_PIPELINE_LINE,
+    TB_PIPELINE_SHADOW_FIND,  // the two passes of shadow.frag
+    TB_PIPELINE_SHADOW_APPLY,
+    TB_PIPELINE_QUAD,
+    TB_PIPELINE_COUNT
+} TbPipeline;
 
 typedef struct TbGfx {
     bool initialised;
@@ -218,9 +229,7 @@ typedef struct TbGfx {
     VkDescriptorPool set_pool;
     VkPipelineLayout pipeline_layout;
     VkFormat format; // of what the pipelines draw into: 8-bit sRGB, as BGRA or RGBA
-    VkPipeline mesh_pipeline;
-    VkPipeline line_pipeline;
-    VkPipeline quad_pipeline;
+    VkPipeline pipelines[TB_PIPELINE_COUNT];
 
     TbSlotTable mesh_slots;
     TbSlotTable texture_slots;

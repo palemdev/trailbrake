@@ -8,7 +8,7 @@ use super::mesh::{angles_of, Builder, Colour};
 use super::sky::hazy;
 use super::{AMBIENT, SUN};
 
-pub(super) const ASPHALT: Colour = [0.150, 0.158, 0.165];
+const ASPHALT: Colour = [0.150, 0.158, 0.165];
 /// How much of the haze's colour the ground takes on at the horizon. Less than all of it, so that the horizon shows.
 const HAZE: f64 = 0.62;
 /// How far the haze takes to get two thirds as thick as it gets, in m.
@@ -46,7 +46,6 @@ struct Level {
     opacity: f64,
 }
 
-/// The strongest first. Lines write their depth, so a faint one that comes first would cut gaps into a strong one.
 const LEVELS: [Level; 3] = [
     Level { step: 50.0, skip: 0, opacity: 0.85 },
     Level { step: 10.0, skip: 5, opacity: 0.42 },
@@ -65,20 +64,16 @@ const LINE: [f32; 3] = [0.85, 0.88, 0.92];
 pub(super) fn grid(eye: &Eye, pixels: f64, velocity: Vec3) -> Vec<LineVertex> {
     let mut lines = Vec::new();
     let height = eye.position.z.max(0.1);
-    let mut depth = Depth { pull: SHADOW_PULL, forward: eye.forward, per_metre: 1.0 / (pixels * height).max(1.0) };
+    let depth = Depth { forward: eye.forward, per_metre: 1.0 / (pixels * height).max(1.0) };
     for level in &LEVELS {
         // Lines across the view are `pixels * height * step / distance^2` apart in the picture.
         let sight = (pixels * height * level.step / LEAST_PIXELS).sqrt();
         let reach = sight.min(level.step * MOST_LINES);
-        let along_x = (LEFT, FORWARD, velocity.y);
-        let along_y = (FORWARD, LEFT, velocity.x);
-        // Those that the car crosses more slowly are the stronger ones.
-        let is_x_first = velocity.y.abs() <= velocity.x.abs();
-        for (across, along, speed) in if is_x_first { [along_x, along_y] } else { [along_y, along_x] } {
+        for (across, along, speed) in [(LEFT, FORWARD, velocity.y), (FORWARD, LEFT, velocity.x)] {
             let opacity = level.opacity * steadiness(speed, level.step);
             if opacity > 0.0 {
                 let family = Family { across, along, reach, opacity, height };
-                add_level(&mut lines, level, &family, &mut depth, eye.position.dot(across));
+                add_level(&mut lines, level, &family, &depth, eye.position.dot(across));
             }
         }
     }
@@ -103,7 +98,7 @@ struct Family {
     height: f64,
 }
 
-fn add_level(lines: &mut Vec<LineVertex>, level: &Level, family: &Family, depth: &mut Depth, eye: f64) {
+fn add_level(lines: &mut Vec<LineVertex>, level: &Level, family: &Family, depth: &Depth, eye: f64) {
     let first = ((eye - family.reach) / level.step).ceil();
     let count = (2.0 * family.reach / level.step) as usize + 1;
     // The strongest ones are three lines beside each other.
@@ -115,7 +110,6 @@ fn add_level(lines: &mut Vec<LineVertex>, level: &Level, family: &Family, depth:
                 add_line(lines, family, depth, number * level.step - eye + strand);
             }
         }
-        depth.pull += STRAND_PULL;
     }
 }
 
@@ -146,11 +140,8 @@ fn add_line(lines: &mut Vec<LineVertex>, family: &Family, depth: &Depth, offset:
     }
 }
 
-/// Clears the shadows, which lie on the ground.
-const SHADOW_PULL: f64 = 0.006;
-/// Each set of lines comes this much nearer than the last. Where two overlap at the same depth, rounding would
-/// otherwise choose between them pixel by pixel.
-const STRAND_PULL: f64 = 3e-5;
+/// The least that lines come nearer, by their distance.
+const LEAST_PULL: f64 = 0.006;
 
 /// Pulls lines towards the camera so that the ground doesn't hide them. This moves nothing in the picture, but for
 /// what is in front of what.
@@ -158,7 +149,6 @@ const STRAND_PULL: f64 = 3e-5;
 /// A line is a pixel wide, and the ground's depth changes within that pixel. So the line has to come nearer by as
 /// much as the ground does from one row of pixels to the next, which is `depth^2 / (pixels * height)`.
 struct Depth {
-    pull: f64,
     forward: Vec3,
     per_metre: f64,
 }
@@ -166,6 +156,6 @@ struct Depth {
 impl Depth {
     fn pulled(&self, place: Vec3) -> Vec3 {
         let depth = place.dot(self.forward).max(0.0);
-        place * (1.0 / (1.0 + self.pull + depth * self.per_metre))
+        place * (1.0 / (1.0 + LEAST_PULL + depth * self.per_metre))
     }
 }

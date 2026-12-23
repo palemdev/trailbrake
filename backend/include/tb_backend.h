@@ -109,7 +109,7 @@ int32_t tb_stats(TbStats *out);
 
 typedef struct TbVertex {
     float position[3];
-    float normal[3];
+    float normal[3]; // of length 0: only the ambient light reaches it
     float colour[4]; // linear RGBA
 } TbVertex;
 
@@ -118,11 +118,19 @@ typedef struct TbLineVertex {
     float colour[4];
 } TbLineVertex;
 
+// TbDraw.flags
+//
+// A shadow takes light from the meshes and lines behind it, and leaves their colours as they are. Of its own colour
+// only alpha counts: how much of the light it takes, 0 to 1. Where several lie on each other, whether in one mesh or in
+// many, the strongest counts and the others don't. Shadows hide nothing, and they need clear_colour[3] to be 1.
+#define TB_DRAW_SHADOW 1u
+#define TB_DRAW_CLEAR 2u // the camera's haze leaves it as it is, such as the sky
+
 typedef struct TbDraw {
     float transform[16]; // model to camera-relative world
     float tint[4];       // multiplies the vertex colour
     int32_t mesh;
-    uint32_t flags;      // 0
+    uint32_t flags;      // TB_DRAW_*
 } TbDraw;
 
 // A screen-space rectangle for the HUD, in pixels from the top left. Texture 0 is plain white.
@@ -139,6 +147,8 @@ typedef struct TbCamera {
     float sun_direction[3];    // towards the sun, unit length
     float ambient;             // 0 to 1
     float clear_colour[4];
+    float haze_colour[3];      // linear RGB, each 0 to 1; in front of meshes and lines, and not of clear_colour
+    float haze_density;        // 0 to 1 per metre: of the light from d metres away, exp(-d * density) gets through
 } TbCamera;
 
 // Copies the data. Returns a handle. `indices` are triangles; each has to be below `vertex_count`.
@@ -149,7 +159,7 @@ int32_t tb_mesh_destroy(int32_t mesh);
 int32_t tb_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba, size_t rgba_len);
 int32_t tb_texture_destroy(int32_t texture);
 
-// Draws and presents one frame. Returns TB_OK, TB_SKIPPED or an error. Recreates the swapchain itself.
+// Draws and presents one frame: the meshes, then the lines, the shadows and the quads. Returns TB_OK, TB_SKIPPED or an error. Recreates the swapchain itself.
 //
 // TB_SKIPPED means that nothing was presented, and that the next call tries again. There are two kinds:
 //   - The window has no area, or is minimised, hidden, or suspended by the compositor. The call returns at

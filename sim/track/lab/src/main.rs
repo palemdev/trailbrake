@@ -210,7 +210,7 @@ impl Studio {
         let view_projection = Mat4 {
             columns: [[x.x, y.x, 0.0, z.x], [x.y, y.y, 0.0, z.y], [x.z, y.z, 0.0, z.z], [0.0, 0.0, NEAR, 0.0]],
         };
-        let camera = Camera { view_projection: view_projection.to_f32(), sun_direction: SUN, ambient: 0.42, clear_colour: SKY };
+        let camera = Camera { view_projection: view_projection.to_f32(), sun_direction: SUN, ambient: 0.42, clear_colour: SKY, haze_colour: [0.0; 3], haze_density: 0.0 };
         let mut draws = Vec::new();
         for (mesh, origin) in &self.meshes {
             let at = *origin - eye;

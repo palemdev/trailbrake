@@ -4,7 +4,7 @@ use math::{vec3, Mat3, Mat4, Vec3, IDENTITY};
 use tb_types::Draw;
 
 use super::camera::{Eye, Lens};
-use super::{sky, Placed};
+use super::{Placed, WHITE};
 
 /// Nothing whose nearest point is further away is drawn, in m. It is larger than most tracks.
 const SIGHT: f64 = 3000.0;
@@ -29,15 +29,9 @@ pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], eye: &Eye, lens: &
         let place = piece.origin - eye.position;
         if is_seen(eye, lens, place, piece.radius) {
             let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
-            draws.push(Draw::new(piece.mesh, Mat4::of(&axes, place).to_f32(), tint(place.length())));
+            draws.push(Draw::new(piece.mesh, Mat4::of(&axes, place).to_f32(), WHITE));
         }
     }
-}
-
-/// A tint can't mix in the haze's colour, but it can make dark colours lighter and bluer with the distance.
-fn tint(distance: f64) -> [f32; 4] {
-    let share = sky::haze(distance);
-    [(1.0 + 1.6 * share) as f32, (1.0 + 1.7 * share) as f32, (1.0 + 4.0 * share) as f32, 1.0]
 }
 
 /// The height of the land around the scenery: below all of it, so that it never comes through.

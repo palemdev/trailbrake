@@ -170,7 +170,7 @@ fn all_shapes() -> Vec<Shape> {
         all.push(shape);
         Ok(())
     });
-    assert!(more.is_ok() && all.len() == 14);
+    assert!(more.is_ok() && all.len() == 13);
     all
 }
 
@@ -641,7 +641,9 @@ fn shadows_lie_on_the_ground() {
         for axis in 0..3 {
             assert!(near(axis_of(shadow, axis).z, 0.0, 1e-6));
         }
-        assert!(shadow.tint == BLACK);
+        // The ground keeps the ambient light.
+        let sun = (1.0 - AMBIENT) * SUN.z;
+        assert!(shadow.flags == Draw::SHADOW && near(shadow.tint[3] as f64, sun / (sun + AMBIENT), 1e-6));
         i += 2;
     }
 }

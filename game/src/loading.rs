@@ -113,5 +113,7 @@ fn camera() -> Camera {
         sun_direction: [0.0, 0.0, 1.0],
         ambient: 1.0,
         clear_colour: DARK,
+        haze_colour: [0.0; 3],
+        haze_density: 0.0,
     }
 }

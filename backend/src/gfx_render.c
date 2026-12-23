@@ -17,7 +17,8 @@ static int32_t scene_check(const TbScene *scene) {
         return TB_ERR_LIMIT;
     }
     for (size_t i = 0; i < scene->draw_count; i++) {
-        if (scene->draws[i].flags != 0 || !tb_gfx_mesh_find(scene->draws[i].mesh)) {
+        if ((scene->draws[i].flags & ~(TB_DRAW_SHADOW | TB_DRAW_CLEAR)) != 0 ||
+            !tb_gfx_mesh_find(scene->draws[i].mesh)) {
             return TB_ERR_ARGUMENT;
         }
     }
@@ -71,23 +72,30 @@ static TbPush make_push(const TbCamera *camera) {
     push.sun[1] = (float)(y * scale);
     push.sun[2] = (float)(z * scale);
     push.sun[3] = fminf(fmaxf(camera->ambient, 0.0f), 1.0f);
+    memcpy(push.haze, camera->haze_colour, sizeof camera->haze_colour);
+    push.haze[3] = camera->haze_density;
     return push;
 }
 
-static void record_meshes(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene) {
-    if (scene->draw_count == 0) {
-        return;
-    }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.mesh_pipeline);
+// Either the shadows, or all other draws.
+static void record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline,
+                         bool shadows) {
+    bool bound = false;
     for (size_t first = 0, end = 0; first < scene->draw_count; first = end) {
         // Draws of the same mesh in a row become one instanced draw.
         int32_t handle = scene->draws[first].mesh;
-        while (end < scene->draw_count && scene->draws[end].mesh == handle) {
+        uint32_t kind = scene->draws[first].flags & TB_DRAW_SHADOW;
+        while (end < scene->draw_count && scene->draws[end].mesh == handle &&
+               (scene->draws[end].flags & TB_DRAW_SHADOW) == kind) {
             end++;
         }
         const TbMesh *mesh = tb_gfx_mesh_find(handle);
-        if (!mesh) {
+        if (!mesh || (kind != 0) != shadows) {
             continue;
+        }
+        if (!bound) {
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[pipeline]);
+            bound = true;
         }
         const VkBuffer buffers[] = {mesh->buffer.handle, stream};
         const VkDeviceSize offsets[] = {0, 0};
@@ -101,7 +109,7 @@ static void record_lines(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize offs
     if (scene->line_vertex_count == 0) {
         return;
     }
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.line_pipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[TB_PIPELINE_LINE]);
     vkCmdBindVertexBuffers(cmd, 0, 1, &stream, &offset);
     vkCmdDraw(cmd, (uint32_t)scene->line_vertex_count, 1, 0, 0);
 }
@@ -112,7 +120,7 @@ static void record_quads(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize offs
         return;
     }
     const float clip_per_pixel[2] = {2.0f / (float)extent.width, 2.0f / (float)extent.height};
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.quad_pipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[TB_PIPELINE_QUAD]);
     vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof clip_per_pixel, clip_per_pixel);
     vkCmdBindVertexBuffers(cmd, 0, 1, &stream, &offset);
@@ -214,8 +222,10 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
     vkCmdSetScissor(cmd, 0, 1, &area);
     vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
                        sizeof push, &push);
-    record_meshes(cmd, stream, scene);
+    record_draws(cmd, stream, scene, TB_PIPELINE_MESH, false);
     record_lines(cmd, stream, lines_at, scene);
+    record_draws(cmd, stream, scene, TB_PIPELINE_SHADOW_FIND, true);
+    record_draws(cmd, stream, scene, TB_PIPELINE_SHADOW_APPLY, true);
     record_quads(cmd, stream, quads_at, scene, target->extent); // last: it overwrites the push constants
     vkCmdEndRendering(cmd);
 }

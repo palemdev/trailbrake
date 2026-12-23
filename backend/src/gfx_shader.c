@@ -99,6 +99,7 @@ int32_t tb_gfx_shaders_load(const char *shader_dir) {
     } files[TB_SHADER_COUNT] = {
         [TB_SHADER_MESH_VERT] = {"mesh.vert", SPIRV_VERTEX},   [TB_SHADER_MESH_FRAG] = {"mesh.frag", SPIRV_FRAGMENT},
         [TB_SHADER_LINE_VERT] = {"line.vert", SPIRV_VERTEX},   [TB_SHADER_LINE_FRAG] = {"line.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_SHADOW_FRAG] = {"shadow.frag", SPIRV_FRAGMENT},
         [TB_SHADER_QUAD_VERT] = {"quad.vert", SPIRV_VERTEX},   [TB_SHADER_QUAD_FRAG] = {"quad.frag", SPIRV_FRAGMENT},
     };
     for (uint32_t i = 0; i < TB_SHADER_COUNT; i++) {

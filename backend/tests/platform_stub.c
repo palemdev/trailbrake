@@ -116,6 +116,8 @@ static int32_t check_scene(const TbScene *scene) {
     check_floats(scene->camera->sun_direction, 3);
     check_floats(&scene->camera->ambient, 1);
     check_floats(scene->camera->clear_colour, 4);
+    for (int i = 0; i < 3; i++) CHECK(scene->camera->haze_colour[i] >= 0 && scene->camera->haze_colour[i] <= 1);
+    CHECK(scene->camera->haze_density >= 0 && scene->camera->haze_density <= 1);
     for (size_t i = 0; i < scene->line_vertex_count; i++) {
         check_floats(scene->lines[i].position, 3);
         check_floats(scene->lines[i].colour, 4);
@@ -125,7 +127,7 @@ static int32_t check_scene(const TbScene *scene) {
         const TbDraw *draw = &scene->draws[i];
         check_floats(draw->transform, 16);
         check_floats(draw->tint, 4);
-        CHECK(draw->flags == 0);
+        CHECK((draw->flags & ~(TB_DRAW_SHADOW | TB_DRAW_CLEAR)) == 0);
         handles_good = handles_good && known(meshes, draw->mesh);
     }
     for (size_t i = 0; i < scene->quad_count; i++) {

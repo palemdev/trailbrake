@@ -7,7 +7,7 @@ use super::cabin;
 use super::feel::Feel;
 use super::follow::Follow;
 use super::site::Site;
-use super::sky::HORIZON;
+use super::sky::{HAZE_DENSITY, HORIZON};
 use super::{AMBIENT, SUN};
 
 /// Nothing nearer is drawn, in m. There is no far limit.
@@ -128,5 +128,7 @@ pub(super) fn camera(eye: &Eye, lens: &Lens) -> Camera {
         sun_direction: [SUN.x as f32, SUN.y as f32, SUN.z as f32],
         ambient: AMBIENT as f32,
         clear_colour: [HORIZON[0] as f32, HORIZON[1] as f32, HORIZON[2] as f32, 1.0],
+        haze_colour: HORIZON.map(|part| part as f32),
+        haze_density: HAZE_DENSITY as f32,
     }
 }

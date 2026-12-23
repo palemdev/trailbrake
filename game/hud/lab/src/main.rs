@@ -161,6 +161,8 @@ fn draw(backend: &mut Backend, quads: &[Quad], size: (u32, u32), path: &str) -> 
         sun_direction: [0.0, 0.0, 1.0],
         ambient: 1.0,
         clear_colour: [0.0, 0.0, 0.0, 1.0],
+        haze_colour: [0.0; 3],
+        haze_density: 0.0,
     };
     let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
     let scene = tb_types::Scene { camera: &camera, draws: &[], lines: &[], quads };

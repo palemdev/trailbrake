@@ -43,6 +43,9 @@ RULES = [
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/session", ("sim", "types", "game/input")),
+    # It reads a file, whose bytes come through the codec.
+    ("game/model/lab", ANY),
+    ("game/model", ("sim/codec", "types", *LOWEST)),
     # The screen, the sound and the devices, which know neither the physics nor the backend.
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.

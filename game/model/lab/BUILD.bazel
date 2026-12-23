@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Reads a model as the game does, and says what is in it. ci.sh runs it on the roadster.
+rattle_binary(
+    name = "lab",
+    o3 = True,
+    deps = [
+        "//game/model",
+        "//sim/car_file",
+        "//sim/sim",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

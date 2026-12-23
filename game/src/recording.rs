@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tb_types::ControlInput;
 
 /// The folder keeps so many recordings, and the oldest ones go.
-const KEPT: usize = 20;
+const KEPT: usize = 100;
 const ENDING: &str = ".replay";
 
 /// What a recording begins with, apart from the car.
@@ -46,16 +46,34 @@ pub struct Recording {
     recorder: Option<Recorder>,
 }
 
-/// The thread that writes.
+/// The thread that writes. Dropping this waits for it too, so that a game that fails still has its recording. The
+/// `Recording` has to be gone by then.
 pub struct Writer {
-    thread: JoinHandle<Option<String>>,
+    /// `None` once it was waited for.
+    thread: Option<JoinHandle<Option<String>>>,
+    shared: Shared,
 }
 
 impl Writer {
     /// Waits until all is written, once the `Recording` is gone. Gives the file's path, or `None` if nobody drove or it
     /// failed.
-    pub fn finish(self) -> Option<String> {
-        self.thread.join().ok().flatten()
+    pub fn finish(mut self) -> Option<String> {
+        self.wait()
+    }
+
+    fn wait(&mut self) -> Option<String> {
+        self.thread.take().and_then(|thread| thread.join().ok().flatten())
+    }
+
+    /// Nothing more is written then.
+    pub fn has_failed(&self) -> bool {
+        self.shared.0.lock().unwrap().has_failed
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.wait();
     }
 }
 
@@ -64,9 +82,8 @@ pub fn start(folder: &Option<String>, label: Label) -> (Recording, Option<Writer
     let exchange = Exchange { full: Vec::new(), empty: Vec::new(), is_finished: false, has_failed: folder.is_none() };
     let shared: Shared = Arc::new((Mutex::new(exchange), Condvar::new()));
     let writer = folder.clone().map(|folder| {
-        let shared = shared.clone();
-        let track = label.track_name.clone();
-        Writer { thread: thread::spawn(move || write(&folder, &track, &shared)) }
+        let (theirs, track) = (shared.clone(), label.track_name.clone());
+        Writer { thread: Some(thread::spawn(move || write(&folder, &track, &theirs))), shared: shared.clone() }
     });
     (Recording { label, shared, recorder: None }, writer)
 }

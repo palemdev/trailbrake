@@ -3,6 +3,7 @@
 
 use crate::files::{self, Making, NewTrack};
 use crate::painter::{graphics, upload};
+use input::Devices;
 use math::Vec3;
 use std::time::Instant;
 use tb_backend::Backend;
@@ -33,10 +34,14 @@ pub struct Loaded {
 }
 
 /// `None` if the window was closed.
-pub fn load(backend: &mut Backend, making: Making<(NewTrack, Vec<Piece>)>) -> Result<Option<Loaded>, String> {
+pub fn load(
+    backend: &mut Backend,
+    devices: &mut Devices,
+    making: Making<(NewTrack, Vec<Piece>)>,
+) -> Result<Option<Loaded>, String> {
     let mut frames = Frames { before: Instant::now(), longest: 0.0 };
     while !making.is_done() {
-        if !frames.next(backend, 0.0)? {
+        if !frames.next(backend, devices, 0.0)? {
             return Ok(None);
         }
     }
@@ -52,7 +57,7 @@ pub fn load(backend: &mut Backend, making: Making<(NewTrack, Vec<Piece>)>) -> Re
         scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius });
         if began.elapsed().as_secs_f64() > UPLOAD_TIME {
             let share = scenery.len() as f32 / count as f32;
-            if !frames.next(backend, MADE + (1.0 - MADE) * share)? {
+            if !frames.next(backend, devices, MADE + (1.0 - MADE) * share)? {
                 return Ok(None);
             }
             began = Instant::now();
@@ -82,11 +87,13 @@ struct Frames {
 
 impl Frames {
     /// Waits for the screen, so a loop needs no other pause. False if the window is to close.
-    fn next(&mut self, backend: &mut Backend, share: f32) -> Result<bool, String> {
+    fn next(&mut self, backend: &mut Backend, devices: &mut Devices, share: f32) -> Result<bool, String> {
         backend.wait().map_err(graphics)?;
         let mut events = Vec::new();
         backend.poll(&mut events).map_err(graphics)?;
+        let mut commands = Vec::new();
         for event in &events {
+            devices.handle(event, &mut commands);
             if *event == Event::Quit {
                 return Ok(false);
             }

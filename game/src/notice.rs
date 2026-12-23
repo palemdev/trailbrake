@@ -11,28 +11,31 @@ pub struct Notice {
     text: Option<String>,
     /// In seconds.
     left: f64,
+    /// What holds until it is taken back. It shows whenever nothing else does.
+    lasting: Option<String>,
 }
 
 impl Notice {
     pub fn new() -> Notice {
-        Notice { text: None, left: 0.0 }
+        Notice { text: None, left: 0.0, lasting: None }
     }
 
-    /// In place of the one before.
+    /// For a while, in place of the one before.
     pub fn show(&mut self, hud: &mut Hud, text: String, seconds: f64) {
         self.text = Some(text);
         self.left = seconds;
         self.repeat(hud);
     }
 
-    pub fn end(&mut self, hud: &mut Hud) {
-        self.text = None;
+    /// Something that holds from now on, or `None` once it doesn't.
+    pub fn hold(&mut self, hud: &mut Hud, text: Option<String>) {
+        self.lasting = text;
         self.repeat(hud);
     }
 
     /// For a new display, which knows nothing yet.
     pub fn repeat(&self, hud: &mut Hud) {
-        hud.set_notice(self.text.clone());
+        hud.set_notice(if self.text.is_some() { self.text.clone() } else { self.lasting.clone() });
     }
 
     /// Once per frame.
@@ -40,7 +43,8 @@ impl Notice {
         if self.text.is_some() {
             self.left -= frame_time;
             if self.left <= 0.0 {
-                self.end(hud);
+                self.text = None;
+                self.repeat(hud);
             }
         }
     }

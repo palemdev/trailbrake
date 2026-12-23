@@ -159,14 +159,14 @@ for rate in 60 30; do
         [ "$(gaps "sound$rate")" -le "$most" ] || fail "there were gaps in the sound at $rate Hz, held up by $stall ms"
     done
 done
-# With 25 older recordings, of which 19 and the new one stay, and a file that is none of ours.
+# With 105 older recordings, of which 99 and the new one stay, and a file that is none of ours.
 mkdir "$out/many"
-for i in $(seq 10 34); do echo old > "$out/many/2026-01-01-0000${i}Z-old.replay"; done
+for i in $(seq 105); do echo old > "$out/many/2026-01-01-$(printf %06d "$i")Z-old.replay"; done
 echo mine > "$out/many/best.replay"
 start mute 30 --script drive --mute --recordings "$out/many" --frames 120
 finish mute 1500
-[ "$(find "$out/many" -name '*-old.replay' | sort | head -n 1)" = "$out/many/2026-01-01-000016Z-old.replay" ] &&
-    [ "$(find "$out/many" -type f | wc -l)" = 21 ] || fail "the folder of recordings keeps the wrong ones"
+[ "$(find "$out/many" -name '*-old.replay' | sort | head -n 1)" = "$out/many/2026-01-01-000007Z-old.replay" ] &&
+    [ "$(find "$out/many" -type f | wc -l)" = 101 ] || fail "the folder of recordings keeps the wrong ones"
 grep -qx "sound: none" "$out/mute" || fail "--mute isn't silent"
 SDL_AUDIO_DRIVER=none-such start deaf 30 --script drive --recordings /proc/none-such --frames 120
 finish deaf 1500
@@ -198,6 +198,27 @@ sleep 2
 window kill
 finish closed 0
 grep -qx 'recording: none' "$out/closed" && [ ! -e "$XDG_DATA_HOME" ] || fail "a game without a drive left a recording"
+
+echo "== A gamepad that is there from the start, and a mouse that moves in a pause"
+cc -shared -fPIC -Wall -Werror -o "$out/hands.so" game/hands.c -lSDL3
+hands() { # NAME LEAST_STEPS LINE..
+    local name=$1 least=$2
+    shift 2
+    printf '%s\n' "$@" > "$out/$name.hands"
+    HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so \
+        start "$name" 40 --recordings "$out/recordings"
+    finish "$name" "$least"
+    replays "$name" 0
+}
+# Start, and then the right trigger.
+hands pad 1500 "4000 button 6 1" "4100 button 6 0" "4500 axis 5 32767" "6500 quit 0 0"
+hands mouse 2000 "3500 key 16 1" "3600 key 16 0" "4000 key 26 1" "4000 key 41 1" "4100 key 41 0" \
+    "6000 key 41 1" "6100 key 41 0" "6300 mouse 900 0" "6500 key 41 1" "6600 key 41 0" "8000 quit 0 0"
+# The straight goes along y from x = 0, and nothing steered. The pointer would have taken the car metres aside.
+file=$(sed -n 's/^recording: //p' "$out/mouse")
+across=$(bazel-bin/sim/replay/tool/tool state "$file" "$steps" --on "$track" | sed -n 's/^ *x: \([-0-9.e]*\),$/\1/p' | head -n 1)
+echo "  the car is $across m aside"
+awk "BEGIN { exit !(\"$across\" != \"\" && $across < 0.3 && $across > -0.3) }" || fail "a mouse that moved in a pause steered the car"
 
 echo "== Losing the focus pauses"
 # A window has the focus only if there is a keyboard, and wtype makes one.

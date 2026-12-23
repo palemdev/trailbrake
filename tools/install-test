@@ -53,7 +53,11 @@ version="$(git branch --show-current) $(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || version="$version, changed"
 version="${version# }, $(date '+%F %H:%M')"
 
-# A game that runs now keeps its files, since they are only renamed.
+# Somebody plays, and would lose the car's file that F5 reads and the log.
+if [ -n "$(find /proc/[0-9]*/exe -maxdepth 0 -lname "$place/game" 2> /dev/null)" ]; then
+    echo "install-test: Trailbrake Test is running, so nothing was installed. Close it first." >&2
+    exit 1
+fi
 rm -rf "$place.new"
 mkdir -p "$place.new/shaders" "$data/applications" "$icons"/{48x48,128x128,256x256,512x512,scalable}/apps
 install -m 755 bazel-bin/game/game "$place.new/game"

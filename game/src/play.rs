@@ -5,7 +5,7 @@ use crate::loading::{self, Loaded};
 use crate::notice::{Notice, LONG, SHORT};
 use crate::options::Options;
 use crate::painter::{graphics, Painted, Painter};
-use crate::recording::{self, Label};
+use crate::recording::{self, Label, Writer};
 use crate::rumble::Rumble;
 use crate::script::{Driver, Trick};
 use crate::sound::{self, Sound};
@@ -84,6 +84,8 @@ struct Game<'a> {
     has_rolled_over: bool,
     /// What the backend was asked for last.
     is_mouse_captured: bool,
+    /// `None` without a recording, or once the driver knows that it failed. The session is above it and so ends first.
+    writer: Option<Writer>,
 }
 
 fn driven(
@@ -97,12 +99,15 @@ fn driven(
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
     let mut painter = Painter::new(backend, &info, shapes, title(options))?;
     let mut track_for_script = None;
+    let mut devices = Devices::new();
     let has_track = track.is_some();
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
     let label = |track| Label { track, track_name, program: options.name.clone() };
     let (session, writer) = match track {
         Some(making) => {
-            let Some(Loaded { track, scenery, outline, vertices, longest_frame }) = loading::load(backend, making)? else {
+            // The backend tells of each gamepad once, and that is now.
+            let loaded = loading::load(backend, &mut devices, making)?;
+            let Some(Loaded { track, scenery, outline, vertices, longest_frame }) = loaded else {
                 return Ok(String::from("closed while loading"));
             };
             statistics.loaded(scenery.len(), vertices, longest_frame);
@@ -142,8 +147,9 @@ fn driven(
         last_lap: None,
         has_rolled_over: false,
         is_mouse_captured: false,
+        writer,
     };
-    game.run(backend, &mut script, &mut statistics, began)?;
+    game.run(backend, &mut devices, &mut script, &mut statistics, began)?;
 
     if let Some(path) = &options.picture {
         let reading = game.session.read();
@@ -151,7 +157,7 @@ fn driven(
     }
     let timing = game.session.stop();
     // The session has dropped its tape.
-    let recording = match writer.and_then(|writer| writer.finish()) {
+    let recording = match game.writer.take().and_then(|writer| writer.finish()) {
         Some(path) => format!("recording: {path}"),
         None => String::from("recording: none"),
     };
@@ -162,12 +168,12 @@ impl Game<'_> {
     fn run(
         &mut self,
         backend: &mut Backend,
+        devices: &mut Devices,
         script: &mut Option<Driver>,
         statistics: &mut Statistics,
         began: Instant,
     ) -> Result<(), String> {
         let start = Instant::now();
-        let mut devices = Devices::new();
         let mut read_at = start;
         let mut was_shown = false;
         let mut frames = 0;
@@ -179,7 +185,7 @@ impl Game<'_> {
             tricks.clear();
             // First of all, so that the picture shows what the driver does now and not a frame ago.
             backend.wait().map_err(graphics)?;
-            take_events(backend, &mut devices, &mut commands)?;
+            take_events(backend, devices, self.is_mouse_captured, &mut commands)?;
             let mut raw: RawInput = devices.raw();
             if let Some(driver) = script {
                 // A script doesn't care about the focus or the keys, but the window can still be closed.
@@ -207,6 +213,7 @@ impl Game<'_> {
             statistics.read(&reading, frame_time);
             self.notice_roll(&reading);
             self.notice_jumps(backend, &reading)?;
+            self.notice_lost_recording();
             self.log_laps(&reading);
             self.capture_mouse(backend, devices.has_mouse() && reading.phase == Phase::Running);
             self.notice.pass(&mut self.painter.hud, frame_time);
@@ -294,11 +301,16 @@ impl Game<'_> {
             return;
         }
         self.has_rolled_over = reading.has_rolled_over;
-        if self.has_rolled_over {
-            let text = String::from("The car has rolled over. X or T puts it back on the track");
-            self.notice.show(&mut self.painter.hud, text, f64::INFINITY);
-        } else {
-            self.notice.end(&mut self.painter.hud);
+        let text = String::from("The car has rolled over. X or T puts it back on the track");
+        self.notice.hold(&mut self.painter.hud, if self.has_rolled_over { Some(text) } else { None });
+    }
+
+    fn notice_lost_recording(&mut self) {
+        let has_failed = self.writer.as_ref().is_some_and(|writer| writer.has_failed());
+        if has_failed {
+            self.writer = None;
+            let text = String::from("This drive isn't recorded any more: its file can't be written");
+            self.notice.show(&mut self.painter.hud, text, LONG);
         }
     }
 
@@ -370,11 +382,23 @@ fn short(message: &str, path: &str) -> String {
 }
 
 /// What the events ask for. Quitting and the focus are handled here as well as by `input`. Either may ask twice.
-fn take_events(backend: &mut Backend, devices: &mut Devices, commands: &mut Vec<Command>) -> Result<(), String> {
+fn take_events(
+    backend: &mut Backend,
+    devices: &mut Devices,
+    is_mouse_captured: bool,
+    commands: &mut Vec<Command>,
+) -> Result<(), String> {
     let mut events = Vec::new();
     backend.poll(&mut events).map_err(graphics)?;
     for event in &events {
-        devices.handle(event, commands);
+        // A pointer that is let go of moves for itself, and not to steer.
+        let is_loose = match event {
+            Event::MouseMove { .. } => !is_mouse_captured,
+            _ => false,
+        };
+        if !is_loose {
+            devices.handle(event, commands);
+        }
         match event {
             Event::Quit => commands.push(Command::Quit),
             Event::Focus(false) | Event::Minimised(true) => commands.push(Command::Pause),

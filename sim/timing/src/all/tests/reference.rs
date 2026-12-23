@@ -258,7 +258,11 @@ fn drive(random: &mut Random, seen: &mut Seen) {
         if let Some(LapTime { ticks, .. }) = times.last {
             assert!(details.last.as_slice().iter().sum::<u64>() == ticks);
         }
-        assert!(times.best.is_none_or(|best| details.best.as_slice().iter().sum::<u64>() == best));
+        if details.is_whole {
+            assert!(matches!(times.lap, Lap::Timed { sector, .. } if details.current.as_slice().len() == sector as usize));
+        } else {
+            assert!(details.current == Splits::NONE);
+        }
     }
 }
 

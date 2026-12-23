@@ -465,59 +465,41 @@ fn the_same_tick_twice_does_nothing() {
 }
 
 #[test]
-fn sector_times_and_the_difference_to_the_best_lap() {
+fn sector_times() {
     let mut car = Script::on_a_lap();
-    assert!(car.timer.details() == Details::NONE);
+    let begun = Details { is_whole: true, ..Details::NONE };
+    assert!(car.timer.details() == begun);
     car.go_to(501.0);
-    let details = car.timer.details();
-    assert!(details.current.as_slice() == &[150] && details.difference.is_none());
+    assert!(car.timer.details() == Details { current: Splits::of(&[150]), ..begun });
     car.go_to(1.0);
     // At 301 m after 150 ticks, at 701 m after 350, and at 1 m after 500.
-    let details = car.timer.details();
-    assert!(details.last.as_slice() == &[150, 200, 150] && details.best == details.last);
-    assert!(details.current.as_slice().is_empty() && details.last_difference.is_none());
-    assert!(details.difference == Some(0));
-    // The same speed is no difference, but for the tick that a mark is late.
-    for _ in 0..499 {
-        let to = car.now.place.unwrap().distance + 2.0;
-        car.drive(&[to % 1000.0]);
-        assert!(matches!(car.timer.details().difference, Some(-1..=0)));
-    }
-    car.drive(&[1.0]);
-    let details = car.timer.details();
-    assert!(details.last_difference == Some(0) && details.best.as_slice() == &[150, 200, 150]);
-    // It stands for 30 ticks in the second sector, and then makes up for 50.
+    let after = Details { last: Splits::of(&[150, 200, 150]), ..begun };
+    assert!(car.timer.details() == after);
+    // It stands for 30 ticks in the second sector.
     car.go_to(401.0);
     car.drive(&[401.0; 30]);
-    assert!(matches!(car.timer.details().difference, Some(29..=30)));
-    for i in 1..=50 {
-        car.drive(&[401.0 + 4.0 * i as f64]);
-    }
-    assert!(matches!(car.timer.details().difference, Some(-21..=-20)));
     car.go_to(1.0);
-    let details = car.timer.details();
-    assert!(car.times.last == done(480, true) && details.last_difference == Some(-20));
-    assert!(details.last.as_slice() == &[150, 180, 150] && details.best == details.last);
-    // A lap that gets no time has no difference, and leaves the others as they are.
-    car.go_to(201.0);
-    car.drive(&[401.0]);
-    let after = car.timer.details();
-    assert!(after.difference.is_none() && after.current.as_slice().is_empty());
-    assert!(after.last == details.last && after.best == details.best && after.last_difference == Some(-20));
+    let after = Details { last: Splits::of(&[150, 230, 150]), ..after };
+    assert!(car.timer.details() == after && car.times.last == done(530, true));
+    // A lap that gets no time has no sectors either, and leaves the last ones as they are.
+    car.go_to(501.0);
+    car.drive(&[801.0]);
+    assert!(car.timer.details() == Details { is_whole: false, ..after });
     car.go_to(1.0);
-    assert!(car.timer.details() == Details { difference: Some(0), ..details });
+    assert!(car.timer.details() == after);
+    // Back over the line too.
+    car.back_to(991.0);
+    assert!(car.timer.details() == Details { is_whole: false, ..after });
 }
 
 #[test]
 fn an_invalid_lap_has_sector_times_too() {
     let mut car = Script::on_a_lap();
-    car.go_to(1.0);
     car.go_to(101.0);
     car.stand_on([wheel(Gravel, 1.0); 4]);
+    assert!(car.timer.details().is_whole);
     car.go_to(1.0);
-    let details = car.timer.details();
-    assert!(details.last.as_slice() == &[151, 200, 150] && details.best.as_slice() == &[150, 200, 150]);
-    assert!(details.last_difference == Some(1));
+    assert!(car.timer.details().last.as_slice() == &[151, 200, 150]);
 }
 
 #[test]

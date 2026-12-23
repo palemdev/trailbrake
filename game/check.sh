@@ -34,7 +34,9 @@ seconds=$2
 out=$(mktemp -d)
 trap 'kill -KILL $(jobs -p) 2> /dev/null || true; rm -rf "$out"' EXIT
 failed=0
-track=content/tracks/falkenbruch.track
+# The scripts drive straight on, so most runs begin just before the longest straight and not in the bend before it.
+track=$out/near.track
+sed 's/^start = .*/start = -40/' content/tracks/falkenbruch.track > "$track"
 # The driver's own recordings stay out of this.
 export XDG_DATA_HOME=$out/data
 
@@ -54,7 +56,7 @@ shape=(--window)
 start() { # NAME SECONDS ARGS..
     local name=$1 limit=$2
     shift 2
-    timeout -k 5 "$limit" bazel-bin/game/game --validation "${shape[@]}" "$@" > "$out/$name" 2> "$out/$name.err" &
+    timeout -k 5 "$limit" bazel-bin/game/game --validation "${shape[@]}" --track "$track" "$@" > "$out/$name" 2> "$out/$name.err" &
     running=$!
     for _ in $(seq 100); do
         swaymsg -t get_tree | grep -q '"app_id": "trailbrake"' && return
@@ -311,8 +313,9 @@ else
     echo "  skipped, since wtype isn't installed"
 fi
 
+track=content/tracks/falkenbruch.track
 echo "== A lap of $track"
-start lap 300 --script lap --track "$track" --recordings "$out/recordings" --frames 11800
+start lap 300 --script lap --recordings "$out/recordings" --frames 11800
 finish lap 180000
 grep -q "^sound: 0 underruns" "$out/lap" || fail "there were gaps in the sound on the track"
 ! grep -q " 0 pieces with" "$out/lap" || fail "the track has no picture"

@@ -79,10 +79,11 @@ class Places:
         return self.line.corner(number).middle + distance
 
 
-# Where the car begins, and the second and third sector. The first sector is the fast part, up to the braking for the
+# Where the car begins: far enough before the line that the first lap is as quick as the next ones, on the straight
+# before the last corner. Then the second and third sector. The first sector is the fast part, up to the braking for the
 # hairpin. The second is the slow part, and the third is the stadium. Each boundary is on a straight at a steady
 # throttle, where a car crosses it at much the same speed each lap.
-START = -40.0
+START = -250.0
 
 
 def sectors(at):

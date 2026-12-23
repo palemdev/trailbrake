@@ -24,7 +24,7 @@ name = Falkenbruchring
 # Sector 1 is the fast part, up to the braking for Köhlerkehre. Sector 2 is the slow part, and 3 the stadium.
 sector_starts = 1905.9, 3086.1
 # The car begins this far before the line.
-start = -40
+start = -250
 
 [centreline]
 # 875 points, 5.0012 m apart all the way, and 4376.012 m once round. In Köhlerkehre, with a radius of 22 m,

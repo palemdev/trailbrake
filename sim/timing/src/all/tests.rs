@@ -1,3 +1,4 @@
+mod pace;
 mod reference;
 mod rules;
 

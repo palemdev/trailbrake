@@ -109,7 +109,7 @@ def _check_ranges(circuit, expect):
     expect(len(sectors) == 2 and 0 < sectors[0] < sectors[1] < circuit.length, "the sectors aren't in order")
     for s in [0.0, *sectors]:
         expect(abs(line.at(s)[3]) < 1e-9, f"the boundary at {s:.0f} m isn't on a straight")
-    expect(-100 <= layout.START < 0 and abs(line.at(layout.START)[3]) < 1e-9, "the car has to start before the line")
+    expect(-400 <= layout.START < 0 and abs(line.at(layout.START)[3]) < 1e-9, "the car has to start before the line")
     for start, end, side, width, height, what in circuit.kerbs:
         expect(0.8 <= width <= 1.5 and 0.025 <= height <= 0.050, f"the kerb {what} is {width} m by {height} m")
     for rows, what in ((circuit.stands, "stand"), (circuit.trees, "forest")):

@@ -57,9 +57,10 @@
 //!
 //! Distances are rounded to micrometres. The states are in `clock`, which calculates in whole numbers and is proved to
 //! keep to the table: see its `specs/Lib.antt`. What this crate adds isn't proved correct: which place a distance is,
-//! what is off, and the sector times.
+//! what is off, the sector times and `Pace`.
 
 mod details;
+mod pace;
 #[cfg(test)]
 mod tests;
 
@@ -68,6 +69,7 @@ use details::Record;
 use tb_types::{Lap, LapTime, LapTimes, Snapshot, SurfaceKind, TrackInfo};
 
 pub use details::{Details, Splits, SPLITS};
+pub use pace::Pace;
 
 /// Distances in the clock are counted in this part of a metre.
 const UNITS: f64 = 1e6;
@@ -101,8 +103,7 @@ impl Timer {
         let units = if length <= LONGEST { units_of(length) } else { 0 };
         let starts: Vec<u64> = track.sector_starts.iter().map(|&start| units_of(start)).collect();
         let laps = Course::new(units, &starts, SLACK, REACH).map(|course| {
-            let record = Record::new(&course);
-            Laps { clock: Clock::new(course), record, length }
+            Laps { clock: Clock::new(course), record: Record::new(), length }
         });
         Timer { laps }
     }
@@ -140,11 +141,10 @@ impl Timer {
         LapTimes { lap, last, best: clock.best() }
     }
 
-    /// Sector times, and the difference to the best lap. It takes constant time too, but `after` doesn't need it, so
-    /// call it only for ticks that are shown.
+    /// Sector times, and whether the lap will have a time at all.
     pub fn details(&self) -> Details {
         match &self.laps {
-            Some(laps) => laps.record.details(&laps.clock),
+            Some(laps) => laps.record.details(),
             None => Details::NONE,
         }
     }

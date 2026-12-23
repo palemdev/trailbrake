@@ -1,6 +1,6 @@
 # M2: the car model and the lighting
 
-Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3 and M2 are done, and the car's grey shape waits for the owner's answer.
+Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3 and M2 are done. The owner saw the car's grey shape on 2026-12-23 and accepted it, so its details are next.
 
 ## Overview
 
@@ -209,7 +209,7 @@ With the other plans:
 ## 6. How the owner accepts it
 
 1. **After L2,** a test version with today's car: a lap, looking at the shadows across the track and the car's own on kerbs and crests. Are boards and braking points as easy to see as before?
-2. **During M1,** pictures: first the grey shape, then the finished model from outside and from the driver's seat. Is this the car? The details wait for the answer about the shape.
+2. **During M1,** pictures: first the grey shape, then the finished model from outside and from the driver's seat. Is this the car? The owner accepted the shape on 2026-12-23, with its tail as it is, without a spoiler lip.
 3. **At the end:** a lap from behind and one from the cockpit, brake lights, F5, and each quality level.
 
 ## 7. Risks

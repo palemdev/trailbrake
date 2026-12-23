@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Times the clock. A tool for us and not part of the game, so it isn't proved.
+rattle_binary(
+    name = "lab",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//sim/math",
+        "//sim/timing",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

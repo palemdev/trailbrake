@@ -28,7 +28,7 @@ Each crate's `src/all.rs` starts as a stub whose public types and signatures are
 | Pause | Start (menu) | Escape or P |
 | Next camera | Y | C |
 
-Closing the window quits. Losing the focus, or the gamepad in use, pauses.
+The game starts paused, in first gear. Reverse is two downshifts at a standstill. Closing the window quits. Losing the focus, or the gamepad in use, pauses.
 
 ## Rules for every agent
 

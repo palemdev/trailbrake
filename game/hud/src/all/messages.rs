@@ -18,11 +18,12 @@ pub(super) const CONTROLS: [[&str; 3]; 7] = [
     ["Pause", "Start (menu)", "Escape or P"],
     ["Next camera", "Y", "C"],
 ];
+const NOTE: &str = "The car starts in first gear. For reverse, stop and shift down twice. To quit, close the window.";
 const RESET: usize = 4;
 const PAUSE: usize = 5;
 
 const LIST_WIDTH: f64 = 760.0;
-const LIST_HEIGHT: f64 = 456.0;
+const LIST_HEIGHT: f64 = 480.0;
 const COLUMNS: [f64; 3] = [40.0, 236.0, 466.0];
 const ROW: f64 = 36.0;
 
@@ -49,7 +50,7 @@ pub(super) fn stalled(canvas: &mut Canvas<'_>, scale: f64) {
 pub(super) fn stopped(canvas: &mut Canvas<'_>, phase: Phase, scale: f64) {
     let (title, advice, marked) = match phase {
         Phase::Running => return,
-        Phase::Paused => ("Paused", "Press Start or Escape to go on", PAUSE),
+        Phase::Paused => ("Paused", "Press Start or Escape to drive", PAUSE),
         Phase::Faulted => ("Simulation stopped", "It failed three times in ten seconds. Reset to go on.", RESET),
     };
     let window = canvas.window();
@@ -83,4 +84,6 @@ pub(super) fn stopped(canvas: &mut Canvas<'_>, phase: Phase, scale: f64) {
             canvas.text(grid.across(COLUMNS[j]), baseline, Align::Left, scale * TEXT, CONTROLS[i][j], colour);
         }
     }
+    let baseline = grid.down(first + ROW * CONTROLS.len() as f64 + 32.0);
+    canvas.text(left, baseline, Align::Left, scale * SMALL, NOTE, QUIET);
 }

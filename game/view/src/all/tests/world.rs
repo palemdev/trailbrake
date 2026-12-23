@@ -13,7 +13,6 @@ const DETAILS: Details<Mesh> = Details {
     caliper: Mesh(16),
     body_shadow: Mesh(17),
     wheel_shadow: Mesh(18),
-    cone_shadow: Mesh(19),
     gloom: Mesh(20),
 };
 
@@ -194,8 +193,8 @@ fn shadows_lie_on_a_slope() {
             for axis in 0..3 {
                 assert!(near(axis_of(draw, axis).dot(slope.ground.normal), 0.0, 1e-6));
             }
-            // Asphalt without the sun, and not black.
-            assert!(draw.tint[0] > 0.1 && draw.tint[0] < 0.2);
+            // It takes a little more light than on level ground, since this slope faces the sun.
+            assert!(draw.flags == Draw::SHADOW && draw.tint[3] > 0.47 && draw.tint[3] < 0.52);
         }
     }
     assert!(count == 5);
@@ -203,6 +202,20 @@ fn shadows_lie_on_a_slope() {
     let shadow = draw_of(&picture, DETAILS.body_shadow).map_or(ZERO, place_of);
     let way = (eye + shadow * (1.0 / 0.99) - snapshot.body.position).normalized_or(UP);
     assert!(are_near(way, -SUN, 1e-4));
+}
+
+#[test]
+fn the_haze_is_in_front_of_all_but_the_background() {
+    let slope = Slope::new(UP);
+    let picture = on_road(&mut on_scenery(), &slope, &standing_on(&slope, 0.0));
+    assert!(picture.camera.haze_density > 0.0 && picture.camera.haze_density < 0.001);
+    for draw in &picture.draws {
+        let is_background = draw.mesh == DETAILS.sky || draw.mesh == DETAILS.land;
+        assert!((draw.flags & Draw::CLEAR != 0) == is_background);
+    }
+    // The plane has its own.
+    let plane = look(&mut Viewer::new(&car()), &at_rest(), FRAME);
+    assert!(plane.draws[0].flags == Draw::CLEAR && plane.draws[1].flags == 0);
 }
 
 #[test]

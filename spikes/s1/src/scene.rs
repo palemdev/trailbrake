@@ -19,6 +19,8 @@ pub fn camera(width: u32, height: u32) -> Camera {
         sun_direction: [-1.0, 0.0, 0.0],
         ambient: 0.25,
         clear_colour: [0.05, 0.1, 0.2, 1.0],
+        haze_colour: [0.0; 3],
+        haze_density: 0.0,
     }
 }
 

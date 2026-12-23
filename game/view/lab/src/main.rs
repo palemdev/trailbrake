@@ -261,7 +261,7 @@ fn portraits(studio: &mut Studio, car: &Car) -> Result<(), Error> {
         let body = vec3(place[12] as f64, place[13] as f64, place[14] as f64 - 0.47);
         let shift = body + from;
         for draw in &mut picture.draws {
-            if draw.mesh == studio.meshes.cone || draw.mesh == studio.details.cone_shadow {
+            if draw.mesh == studio.meshes.cone {
                 // Out of the way, high above.
                 draw.transform[14] = 1e6;
             } else if draw.mesh != studio.details.sky {

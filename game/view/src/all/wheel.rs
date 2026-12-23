@@ -100,7 +100,7 @@ pub(super) fn outline(axle: &AxleInfo) -> Shape {
     builder.turn = Quat::about(FORWARD, -0.5 * std::f64::consts::PI);
     let (radius, half) = (axle.wheel_radius, 0.5 * axle.wheel_width);
     builder.round(&[(0.0, -half), (0.96 * radius, -half), (radius, -0.8 * half), (radius, 0.8 * half), (0.96 * radius, half), (0.0, half)], 24, TYRE);
-    super::body::silhouette(builder.finish())
+    builder.finish()
 }
 
 /// Half a turn about x for the second face, which swaps the two ends of the axle.

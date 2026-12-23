@@ -23,7 +23,7 @@ static const uint64_t TABLE[] = {
     AT(TbQuad, u1), AT(TbQuad, v1), AT(TbQuad, colour), AT(TbQuad, texture), AT(TbQuad, flags),
 
     SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, sun_direction), AT(TbCamera, ambient),
-    AT(TbCamera, clear_colour),
+    AT(TbCamera, clear_colour), AT(TbCamera, haze_colour), AT(TbCamera, haze_density),
 };
 
 uint64_t tb_layout_count(void);

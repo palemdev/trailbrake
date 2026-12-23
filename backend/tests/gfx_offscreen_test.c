@@ -130,6 +130,135 @@ static void test_scene(const char *out_dir) {
     CHECK(validation_errors() == 0);
 }
 
+// How far a pixel's point on a plane across the view is from the eye, for a plane at depth d.
+static float distance_at(float d, uint32_t x, uint32_t y) {
+    const float across = ((float)x + 0.5f - 320) / 180, down = ((float)y + 0.5f - 180) / 180;
+    return d * sqrtf(1 + across * across + down * down);
+}
+
+static void test_shadows(const char *out_dir) {
+    const float half[4] = {0.5f, 0.5f, 0.5f, 1}, stained[4] = {0.9f, 0, 7, 0.5f}, far_size[3] = {1, 4, 4};
+    int32_t grey = square_create(half), dark = square_create(stained); // half of a shadow's strength is its vertices'
+    CHECK(grey >= 0 && dark >= 0);
+    const float weak[4] = {1, 1, 1, 0.8f}, strong[4] = {0, 0, 0, 1.4f};
+    TbDraw draws[] = {
+        // In front of everything, but no shadow hides anything, whatever comes first.
+        draw_at(dark, ONE, (float[]){5, 2, 0}, weak),        // x 212 to 284, y 144 to 216
+        draw_at(dark, ONE, (float[]){5, 1, 0}, strong),      // x 248 to 320: over the half of the weak one
+        draw_at(dark, ONE, (float[]){4.5f, 1.8f, 0}, weak),  // x 208 to 288: about where the first one is
+        draw_at(dark, ONE, (float[]){5, -2, 0}, (float[]){1, 1, 1, 99}),  // x 356 to 428: takes all of the light
+        draw_at(dark, ONE, (float[]){5, -5, 0}, (float[]){1, 1, 1, -99}), // x 464 to 536: takes none
+        draw_at(dark, ONE, (float[]){9, 0, 6}, weak),        // y 40 to 80: behind the square, and above it
+        draw_at(grey, far_size, (float[]){8, 0, 0}, WHITE),  // x 230 to 410, y 90 to 270
+        draw_at(dark, (float[]){1, 3, 1}, (float[]){9, 0, 0}, strong), // behind it
+    };
+    for (size_t i = 0; i < sizeof draws / sizeof *draws; i++) {
+        draws[i].flags = draws[i].mesh == dark ? TB_DRAW_SHADOW : 0;
+    }
+    const TbLineVertex lines[] = {{{8, 4, 0}, {1, 1, 0, 1}}, {{8, -4, 0}, {1, 1, 0, 1}}}; // y = 180
+    const TbQuad quad = {.x = 260, .y = 200, .w = 9, .h = 9, .colour = {1, 1, 1, 1}};
+    TbCamera camera = camera_create(WIDTH, HEIGHT);
+    TbScene scene = {&camera, draws, 8, lines, 2, &quad, 1};
+    Image image = image_create(WIDTH, HEIGHT);
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    image_save(&image, out_dir, "shadows");
+    int mid = srgb(0.5f), r0 = srgb(0.05f), g0 = srgb(0.1f), b0 = srgb(0.2f);
+    image_expect(&image, 320, 100, mid, mid, mid, 0);
+    int light = srgb(0.5f * 0.6f), heavy = srgb(0.5f * 0.3f);
+    image_expect(&image, 240, 160, light, light, light, 1); // two weak ones count once
+    image_expect(&image, 265, 160, heavy, heavy, heavy, 1); // the strongest of three, whatever comes first
+    image_expect(&image, 310, 160, heavy, heavy, heavy, 1);
+    image_expect(&image, 340, 160, mid, mid, mid, 0); // there is one behind the square
+    image_expect(&image, 390, 160, 0, 0, 0, 0);
+    image_expect(&image, 390, 230, mid, mid, mid, 0);
+    image_expect(&image, 220, 160, srgb(0.03f), srgb(0.06f), srgb(0.12f), 1); // on the background too
+    image_expect(&image, 500, 160, r0, g0, b0, 1);
+    image_expect(&image, 320, 60, srgb(0.03f), srgb(0.06f), srgb(0.12f), 1);
+    image_expect(&image, 264, 204, 255, 255, 255, 0); // quads come later
+    for (size_t i = 3; i < (size_t)WIDTH * HEIGHT * 4; i += 4) {
+        CHECK(image.rgba[i] == 255); // nothing is left of how the shadows are made
+    }
+    // The line shows through, and is darker by as much. It may share its light with a neighbour.
+    const uint32_t columns[] = {340, 310, 240};
+    const float shares[] = {1, 0.3f, 0.6f};
+    for (int i = 0; i < 3; i++) {
+        int found = 0;
+        for (uint32_t y = 178; y < 183; y++) {
+            const uint8_t *pixel = &image.rgba[(y * WIDTH + columns[i]) * 4];
+            found += abs(pixel[0] - srgb(shares[i])) <= 1 && pixel[2] <= 1;
+            CHECK(pixel[2] <= srgb(0.5f * shares[i]) + 1);
+        }
+        CHECK(found == 1 || tb_gfx.samples != VK_SAMPLE_COUNT_1_BIT);
+    }
+
+    // In haze, some of the light that comes from a shadow's place is the haze's own.
+    scene = (TbScene){&camera, draws, 8, NULL, 0, NULL, 0};
+    memcpy(camera.haze_colour, (float[]){0.2f, 0.4f, 0.8f}, 12);
+    camera.haze_density = 0.05f;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    float left = expf(-0.05f * distance_at(8, 310, 160)), through = 1 - 0.7f * expf(-0.05f * distance_at(5, 310, 160));
+    image_expect(&image, 310, 160, srgb((0.2f + 0.3f * left) * through), srgb((0.4f + 0.1f * left) * through),
+                 srgb((0.8f - 0.3f * left) * through), 1);
+    draws[1].flags |= TB_DRAW_CLEAR;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    image_expect(&image, 310, 160, srgb((0.2f + 0.3f * left) * 0.3f), srgb((0.4f + 0.1f * left) * 0.3f),
+                 srgb((0.8f - 0.3f * left) * 0.3f), 1);
+    free(image.rgba);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(grey));
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(dark));
+    CHECK(validation_errors() == 0);
+}
+
+static void test_haze(const char *out_dir) {
+    const float half[4] = {0.5f, 0.5f, 0.5f, 1};
+    int32_t grey = square_create(half);
+    CHECK(grey >= 0);
+    // One mesh in a row, so all of them are one instanced draw.
+    TbDraw draws[] = {
+        draw_at(grey, (float[]){1, 3, 9}, (float[]){10, 8, 0}, WHITE),       // x 122 to 230
+        draw_at(grey, (float[]){1, 3, 9}, (float[]){10, 0, 0}, WHITE),       // x 266 to 374
+        draw_at(grey, (float[]){1, 300, 900}, (float[]){1000, -800, 0}, WHITE), // x 410 to 518
+    };
+    draws[1].flags = TB_DRAW_CLEAR;
+    const TbLineVertex lines[] = {{{10, 5, 0}, {1, 1, 1, 1}}, {{10, -5, 0}, {1, 1, 1, 1}}}; // x 230 to 410
+    TbCamera camera = camera_create(WIDTH, HEIGHT);
+    memcpy(camera.haze_colour, (float[]){0.2f, 0.4f, 0.8f}, 12);
+    camera.haze_density = 0.05f;
+    TbScene scene = {&camera, draws, 3, lines, 2, NULL, 0};
+    Image image = image_create(WIDTH, HEIGHT);
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    image_save(&image, out_dir, "haze");
+    // By the distance and not the depth, so there is more of it towards the picture's edge.
+    const uint32_t places[][2] = {{130, 40}, {200, 180}};
+    for (int i = 0; i < 2; i++) {
+        uint32_t x = places[i][0], y = places[i][1];
+        float left = expf(-0.05f * distance_at(10, x, y));
+        image_expect(&image, x, y, srgb(0.2f + 0.3f * left), srgb(0.4f + 0.1f * left), srgb(0.8f - 0.3f * left), 1);
+    }
+    int mid = srgb(0.5f);
+    image_expect(&image, 320, 100, mid, mid, mid, 0);
+    image_expect(&image, 460, 180, srgb(0.2f), srgb(0.4f), srgb(0.8f), 1);
+    image_expect(&image, 600, 180, srgb(0.05f), srgb(0.1f), srgb(0.2f), 1); // the background has none
+    int brightest = 0; // of the line, which lies on that background at x = 390
+    for (uint32_t y = 177; y < 184; y++) {
+        int red = image.rgba[(y * WIDTH + 390) * 4];
+        brightest = red > brightest ? red : brightest;
+    }
+    int line = srgb(0.2f + 0.8f * expf(-0.05f * distance_at(10, 390, 180)));
+    CHECK(brightest > srgb(0.05f) + 20 && brightest <= line + 1);
+
+    camera.haze_density = 1; // the most
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    image_expect(&image, 200, 100, srgb(0.2f), srgb(0.4f), srgb(0.8f), 1);
+    camera.haze_density = 0;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    image_expect(&image, 200, 100, mid, mid, mid, 0);
+    image_expect(&image, 460, 100, mid, mid, mid, 1);
+    free(image.rgba);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(grey));
+    CHECK(validation_errors() == 0);
+}
+
 static void test_arguments(void) {
     TbCamera camera = camera_create(16, 16);
     Image image = image_create(16, 16);
@@ -147,6 +276,11 @@ static void test_arguments(void) {
         TbDraw draws[] = {draw_at(mesh, ONE, (float[]){4, 0, 0}, WHITE), draw_at(bad[i], ONE, ONE, WHITE)};
         CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, draws, 2, NULL, 0, NULL, 0}, &image));
         CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_mesh_destroy(bad[i]));
+    }
+    TbDraw flagged = draw_at(mesh, ONE, (float[]){4, 0, 0}, WHITE);
+    for (int bit = 2; bit < 32; bit++) {
+        flagged.flags = 1u << bit;
+        CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, &flagged, 1, NULL, 0, NULL, 0}, &image));
     }
     CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_texture_destroy(0)); // plain white stays
     CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_texture_destroy(mesh));
@@ -193,7 +327,11 @@ static void test_arguments(void) {
         camera.sun_direction[i] = huge;
     }
     camera.clear_colour[0] = huge;
-    CHECK_CODE(TB_OK, draw(&(TbScene){&camera, draws, 2, wild, 2, &quad, 1}, &image));
+    camera.haze_density = 1;
+    for (uint32_t flags = 0; flags < 4; flags++) {
+        draws[0].flags = draws[1].flags = flags;
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, draws, 2, wild, 2, &quad, 1}, &image));
+    }
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(mesh));
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(newer));
     free(image.rgba);
@@ -236,6 +374,7 @@ static void test_limits(void) {
     CHECK(draws && lines && quads);
     for (uint32_t i = 0; i < TB_MAX_DRAWS; i++) {
         draws[i].mesh = mesh;
+        draws[i].flags = i & TB_DRAW_SHADOW; // so each is a draw call of its own, and every second one is two
     }
     TbScene scene = {&camera, draws, TB_MAX_DRAWS, lines, TB_MAX_LINE_VERTICES, quads, TB_MAX_QUADS};
     CHECK_CODE(TB_OK, draw(&scene, &image));
@@ -308,14 +447,15 @@ static void write_file(const char *path, const void *data, size_t size) {
 }
 
 static void test_shader_files(const char *shader_dir, const char *out_dir) {
-    static const char *const names[] = {"mesh.vert", "mesh.frag", "line.vert",
-                                        "line.frag", "quad.vert", "quad.frag"};
+    enum { FILES = 7 };
+    static const char *const names[FILES] = {"mesh.vert", "mesh.frag", "shadow.frag", "line.vert",
+                                             "line.frag", "quad.vert", "quad.frag"};
     char dir[3000], path[4096];
     snprintf(dir, sizeof dir, "%s/shaders", out_dir);
     CHECK(SDL_CreateDirectory(dir));
-    void *data[6];
-    size_t size[6];
-    for (int i = 0; i < 6; i++) {
+    void *data[FILES];
+    size_t size[FILES];
+    for (int i = 0; i < FILES; i++) {
         snprintf(path, sizeof path, "%s/%s.spv", shader_dir, names[i]);
         data[i] = SDL_LoadFile(path, &size[i]);
         CHECK(data[i] != NULL);
@@ -333,11 +473,11 @@ static void test_shader_files(const char *shader_dir, const char *out_dir) {
     CHECK_CODE(TB_ERR_FILE, tb_gfx_init(NULL, &CONFIG, long_path));
     free(long_path);
     // `path` is the last one now, quad.frag.
-    write_file(path, data[5], size[5] - 4);
+    write_file(path, data[FILES - 1], size[FILES - 1] - 4);
     CHECK_CODE(TB_ERR_FILE, tb_gfx_init(NULL, &CONFIG, dir));
-    write_file(path, data[5], size[5] - 1);
+    write_file(path, data[FILES - 1], size[FILES - 1] - 1);
     CHECK_CODE(TB_ERR_FILE, tb_gfx_init(NULL, &CONFIG, dir));
-    write_file(path, data[4], size[4]); // the wrong stage
+    write_file(path, data[FILES - 2], size[FILES - 2]); // the wrong stage
     CHECK_CODE(TB_ERR_FILE, tb_gfx_init(NULL, &CONFIG, dir));
     write_file(path, "", 0);
     CHECK_CODE(TB_ERR_FILE, tb_gfx_init(NULL, &CONFIG, dir));
@@ -348,7 +488,7 @@ static void test_shader_files(const char *shader_dir, const char *out_dir) {
     CHECK(SDL_CreateDirectory(path)); // a directory of that name
     CHECK_CODE(TB_ERR_FILE, tb_gfx_init(NULL, &CONFIG, dir));
     CHECK(SDL_RemovePath(path));
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < FILES; i++) {
         SDL_free(data[i]);
     }
     CHECK(validation_errors() == 0);
@@ -387,6 +527,8 @@ int main(int argc, char **argv) {
 
     CHECK_CODE(TB_OK, tb_gfx_init(NULL, &CONFIG, argv[1]));
     test_scene(argv[2]);
+    test_shadows(argv[2]);
+    test_haze(argv[2]);
     test_arguments();
     test_limits();
     test_allocator();

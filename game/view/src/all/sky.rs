@@ -10,6 +10,8 @@ use super::SUN;
 
 /// Where everything ends in the distance, and what the haze looks like.
 pub(super) const HORIZON: Colour = [0.56, 0.69, 0.82];
+/// For each metre. The land has it in its own colours, and the shader adds it to everything nearer.
+pub(super) const HAZE_DENSITY: f64 = 1.0 / 4000.0;
 const MIDDLE: Colour = [0.215, 0.42, 0.74];
 const ZENITH: Colour = [0.070, 0.18, 0.47];
 const WARMTH: Colour = [0.42, 0.30, 0.14];
@@ -112,8 +114,8 @@ pub(super) fn land() -> Shape {
 }
 
 /// How much of the haze's colour something takes on at a distance in m.
-pub(super) fn haze(distance: f64) -> f64 {
-    1.0 - (-distance / 4000.0).exp()
+fn haze(distance: f64) -> f64 {
+    1.0 - (-distance * HAZE_DENSITY).exp()
 }
 
 /// A wavy ring, as high as `height` times its radius. `waves` go once round the horizon.

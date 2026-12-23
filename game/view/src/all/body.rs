@@ -3,12 +3,13 @@
 //! Lengths are in m. x is from the body's centre of mass, as the axles' positions are, and z is from the ground when
 //! the car is at rest. The parts are placed by the axles, so that they fit another car too.
 
-use math::{vec3, Quat, Vec3, FORWARD, LEFT};
+use math::{vec3, Quat, Vec3, FORWARD, LEFT, UP};
 use tb_types::{CarInfo, Shape};
 
 use super::cabin;
 use super::hull::{spread, Hull, Opening};
 use super::mesh::{angles_of, slice, tapered, Builder, Colour, Side};
+use super::sunlight;
 
 const PAINT: Colour = [0.80, 0.36, 0.015];
 const STRIPE: Colour = [0.030, 0.030, 0.036];
@@ -191,26 +192,19 @@ fn mirror(builder: &mut Builder, x: f64, side: f64) {
     builder.tube(&[vec3(x + 0.02, side * 0.73, 0.68), middle + vec3(0.02, 0.0, -0.02)], 0.012, 6, DARK);
 }
 
-/// The outline of everything, in white and without light, to be pressed flat onto the ground as a shadow.
+/// Everything in one mesh, to be pressed flat onto the ground as a shadow.
 pub(super) fn shadow(car: &CarInfo) -> Shape {
     let mut whole = shape(car);
     let driver = cabin::driver(car);
     let first = whole.vertices.len() as u32;
     whole.vertices.extend(driver.vertices);
     whole.indices.extend(driver.indices.iter().map(|index| index + first));
-    silhouette(whole)
+    whole
 }
 
-pub(super) fn silhouette(mut shape: Shape) -> Shape {
-    for vertex in &mut shape.vertices {
-        vertex.normal = [0.0; 3];
-        vertex.colour = [1.0; 4];
-    }
-    shape
-}
-
-/// How little of the sky's light gets under the car: white at its edge and dark in the middle. It lies as high as the
-/// sills, and goes to the ground along the sun's rays, so that its edge is always within the car's shadow.
+/// The shadow from the sky's light, of which little gets under the car: strong in the middle, and as strong as the
+/// sun's at its edge. It lies as high as the sills, and goes to the ground along the sun's rays, so that its edge is
+/// always within the car's shadow.
 pub(super) fn gloom(car: &CarInfo) -> Shape {
     let mut builder = builder(car);
     let (back, front) = (car.rear.position - 0.55, car.front.position + 0.62);
@@ -233,7 +227,8 @@ pub(super) fn gloom(car: &CarInfo) -> Shape {
     }
     let mut shape = builder.finish();
     for vertex in &mut shape.vertices {
-        vertex.normal = [0.0; 3];
+        let light = vertex.colour[0];
+        vertex.colour[3] = 1.0 - light * (1.0 - sunlight(UP)) as f32;
     }
     shape
 }

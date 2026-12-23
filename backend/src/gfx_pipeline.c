@@ -1,4 +1,5 @@
 #include "gfx_internal.h"
+#include <string.h>
 
 typedef struct PipelineDesc {
     TbShader vert, frag;
@@ -7,9 +8,10 @@ typedef struct PipelineDesc {
     uint32_t binding_count;
     const VkVertexInputAttributeDescription *attributes;
     uint32_t attribute_count;
-    bool depth;
+    bool depth_test, depth_write;
     VkCompareOp depth_compare;
-    bool blend;
+    const VkPipelineColorBlendAttachmentState *blend;
+    bool second_pass; // of shadow.frag
 } PipelineDesc;
 
 #define VEC2 VK_FORMAT_R32G32_SFLOAT
@@ -21,7 +23,7 @@ typedef struct PipelineDesc {
 _Static_assert(sizeof(TbVertex) == 40 && sizeof(TbLineVertex) == 28, "vertex layout");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, tint) == 64, "draw layout");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, u0) == 16 && offsetof(TbQuad, colour) == 32, "quad layout");
-_Static_assert(sizeof(TbPush) == 80, "push constant layout; 128 bytes are guaranteed");
+_Static_assert(sizeof(TbPush) == 96, "push constant layout; 128 bytes are guaranteed");
 
 static const VkVertexInputBindingDescription mesh_bindings[] = {
     {0, sizeof(TbVertex), VK_VERTEX_INPUT_RATE_VERTEX},
@@ -36,6 +38,7 @@ static const VkVertexInputAttributeDescription mesh_attributes[] = {
     {5, 1, VEC4, 32},
     {6, 1, VEC4, 48},
     {7, 1, VEC4, offsetof(TbDraw, tint)},
+    {8, 1, VK_FORMAT_R32_UINT, offsetof(TbDraw, flags)},
 };
 static const VkVertexInputBindingDescription line_bindings[] = {
     {0, sizeof(TbLineVertex), VK_VERTEX_INPUT_RATE_VERTEX},
@@ -53,24 +56,82 @@ static const VkVertexInputAttributeDescription quad_attributes[] = {
     {2, 0, VEC4, offsetof(TbQuad, colour)},
 };
 
+#define RGB (VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT)
+#define RGBA (RGB | VK_COLOR_COMPONENT_A_BIT)
+
+static const VkPipelineColorBlendAttachmentState OPAQUE = {.colorWriteMask = RGBA};
+static const VkPipelineColorBlendAttachmentState OVER = {
+    .blendEnable = true,
+    .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
+    .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+    .colorBlendOp = VK_BLEND_OP_ADD,
+    .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+    .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+    .alphaBlendOp = VK_BLEND_OP_ADD,
+    .colorWriteMask = RGBA,
+};
+// See shadow.frag.
+static const VkPipelineColorBlendAttachmentState LEAST_ALPHA = {
+    .blendEnable = true,
+    .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+    .dstColorBlendFactor = VK_BLEND_FACTOR_ONE,
+    .colorBlendOp = VK_BLEND_OP_ADD,
+    .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+    .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+    .alphaBlendOp = VK_BLEND_OP_MIN,
+    .colorWriteMask = VK_COLOR_COMPONENT_A_BIT,
+};
+static const VkPipelineColorBlendAttachmentState TIMES_ALPHA = {
+    .blendEnable = true,
+    .srcColorBlendFactor = VK_BLEND_FACTOR_ZERO,
+    .dstColorBlendFactor = VK_BLEND_FACTOR_DST_ALPHA,
+    .colorBlendOp = VK_BLEND_OP_ADD,
+    .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+    .dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+    .alphaBlendOp = VK_BLEND_OP_ADD,
+    .colorWriteMask = RGBA,
+};
+
+#define MESH_INPUT VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, \
+    mesh_bindings, COUNT(mesh_bindings), mesh_attributes, COUNT(mesh_attributes)
+
 // Depth is reversed: 1 is near and 0 is far.
-static const PipelineDesc MESH = {
-    TB_SHADER_MESH_VERT, TB_SHADER_MESH_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
-    mesh_bindings, COUNT(mesh_bindings), mesh_attributes, COUNT(mesh_attributes),
-    true, VK_COMPARE_OP_GREATER, false,
-};
-static const PipelineDesc LINE = { // "or equal", so that a line on a surface wins where depths are the same
-    TB_SHADER_LINE_VERT, TB_SHADER_LINE_FRAG, VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
-    line_bindings, COUNT(line_bindings), line_attributes, COUNT(line_attributes),
-    true, VK_COMPARE_OP_GREATER_OR_EQUAL, true,
-};
-static const PipelineDesc QUAD = {
-    TB_SHADER_QUAD_VERT, TB_SHADER_QUAD_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
-    quad_bindings, COUNT(quad_bindings), quad_attributes, COUNT(quad_attributes),
-    false, VK_COMPARE_OP_ALWAYS, true,
+static const PipelineDesc PIPELINES[TB_PIPELINE_COUNT] = {
+    [TB_PIPELINE_MESH] = {
+        TB_SHADER_MESH_VERT, TB_SHADER_MESH_FRAG, MESH_INPUT,
+        true, true, VK_COMPARE_OP_GREATER, &OPAQUE, false,
+    },
+    // "or equal", so that a line on a surface wins where depths are the same. Lines write no depth, so that a shadow
+    // on the surface falls on them too.
+    [TB_PIPELINE_LINE] = {
+        TB_SHADER_LINE_VERT, TB_SHADER_LINE_FRAG, VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
+        line_bindings, COUNT(line_bindings), line_attributes, COUNT(line_attributes),
+        true, false, VK_COMPARE_OP_GREATER_OR_EQUAL, &OVER, false,
+    },
+    [TB_PIPELINE_SHADOW_FIND] = {
+        TB_SHADER_MESH_VERT, TB_SHADER_SHADOW_FRAG, MESH_INPUT,
+        true, false, VK_COMPARE_OP_GREATER, &LEAST_ALPHA, false,
+    },
+    [TB_PIPELINE_SHADOW_APPLY] = {
+        TB_SHADER_MESH_VERT, TB_SHADER_SHADOW_FRAG, MESH_INPUT,
+        true, false, VK_COMPARE_OP_GREATER, &TIMES_ALPHA, true,
+    },
+    [TB_PIPELINE_QUAD] = {
+        TB_SHADER_QUAD_VERT, TB_SHADER_QUAD_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
+        quad_bindings, COUNT(quad_bindings), quad_attributes, COUNT(quad_attributes),
+        false, false, VK_COMPARE_OP_ALWAYS, &OVER, false,
+    },
 };
 
 static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out) {
+    const VkBool32 second_pass = desc->second_pass;
+    const VkSpecializationMapEntry entry = {.constantID = 0, .offset = 0, .size = sizeof second_pass};
+    const VkSpecializationInfo constants = {
+        .mapEntryCount = 1,
+        .pMapEntries = &entry,
+        .dataSize = sizeof second_pass,
+        .pData = &second_pass,
+    };
     const VkPipelineShaderStageCreateInfo stages[] = {
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -83,6 +144,7 @@ static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out
             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
             .module = tb_gfx.shaders[desc->frag],
             .pName = "main",
+            .pSpecializationInfo = desc->frag == TB_SHADER_SHADOW_FRAG ? &constants : NULL,
         },
     };
     const VkPipelineVertexInputStateCreateInfo input = {
@@ -114,25 +176,14 @@ static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out
     };
     const VkPipelineDepthStencilStateCreateInfo depth = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .depthTestEnable = desc->depth,
-        .depthWriteEnable = desc->depth,
+        .depthTestEnable = desc->depth_test,
+        .depthWriteEnable = desc->depth_write,
         .depthCompareOp = desc->depth_compare,
-    };
-    const VkPipelineColorBlendAttachmentState attachment = {
-        .blendEnable = desc->blend,
-        .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
-        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-        .colorBlendOp = VK_BLEND_OP_ADD,
-        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
-        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-        .alphaBlendOp = VK_BLEND_OP_ADD,
-        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
-                          VK_COLOR_COMPONENT_A_BIT,
     };
     const VkPipelineColorBlendStateCreateInfo blend = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         .attachmentCount = 1,
-        .pAttachments = &attachment,
+        .pAttachments = desc->blend,
     };
     const VkDynamicState dynamic_states[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     const VkPipelineDynamicStateCreateInfo dynamic = {
@@ -169,12 +220,11 @@ static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out
     return TB_OK;
 }
 
-static void destroy_pipelines(void) {
-    vkDestroyPipeline(tb_gfx.device, tb_gfx.mesh_pipeline, NULL);
-    vkDestroyPipeline(tb_gfx.device, tb_gfx.line_pipeline, NULL);
-    vkDestroyPipeline(tb_gfx.device, tb_gfx.quad_pipeline, NULL);
-    tb_gfx.mesh_pipeline = tb_gfx.line_pipeline = tb_gfx.quad_pipeline = VK_NULL_HANDLE;
-    tb_gfx.format = VK_FORMAT_UNDEFINED;
+static void destroy_pipelines(VkPipeline pipelines[TB_PIPELINE_COUNT]) {
+    for (uint32_t i = 0; i < TB_PIPELINE_COUNT; i++) {
+        vkDestroyPipeline(tb_gfx.device, pipelines[i], NULL);
+        pipelines[i] = VK_NULL_HANDLE;
+    }
 }
 
 int32_t tb_gfx_pipeline_set_format(VkFormat format) {
@@ -186,23 +236,16 @@ int32_t tb_gfx_pipeline_set_format(VkFormat format) {
         return code;
     }
     // Keep the old pipelines until the new ones exist, so that a failure leaves offscreen images working.
-    VkPipeline mesh = VK_NULL_HANDLE, line = VK_NULL_HANDLE, quad = VK_NULL_HANDLE;
-    code = create(&MESH, format, &mesh);
-    if (code == TB_OK) {
-        code = create(&LINE, format, &line);
+    VkPipeline pipelines[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE};
+    for (uint32_t i = 0; i < TB_PIPELINE_COUNT; i++) {
+        code = create(&PIPELINES[i], format, &pipelines[i]);
+        if (code != TB_OK) {
+            destroy_pipelines(pipelines);
+            return code;
+        }
     }
-    if (code == TB_OK) {
-        code = create(&QUAD, format, &quad);
-    }
-    if (code != TB_OK) {
-        vkDestroyPipeline(tb_gfx.device, mesh, NULL);
-        vkDestroyPipeline(tb_gfx.device, line, NULL);
-        return code;
-    }
-    destroy_pipelines();
-    tb_gfx.mesh_pipeline = mesh;
-    tb_gfx.line_pipeline = line;
-    tb_gfx.quad_pipeline = quad;
+    destroy_pipelines(tb_gfx.pipelines);
+    memcpy(tb_gfx.pipelines, pipelines, sizeof pipelines);
     tb_gfx.format = format;
     return TB_OK;
 }
@@ -266,7 +309,8 @@ int32_t tb_gfx_pipeline_init(void) {
 }
 
 void tb_gfx_pipeline_shutdown(void) {
-    destroy_pipelines();
+    destroy_pipelines(tb_gfx.pipelines);
+    tb_gfx.format = VK_FORMAT_UNDEFINED;
     vkDestroyPipelineLayout(tb_gfx.device, tb_gfx.pipeline_layout, NULL);
     vkDestroyDescriptorPool(tb_gfx.device, tb_gfx.set_pool, NULL);
     vkDestroyDescriptorSetLayout(tb_gfx.device, tb_gfx.set_layout, NULL);

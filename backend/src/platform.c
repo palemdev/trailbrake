@@ -131,6 +131,12 @@ SDL_Window *tb_platform_window(void) {
     return window;
 }
 
+// SDL's relative mode. SDL ends it with the focus and takes it up again by itself.
+bool tb_platform_capture_mouse(bool on) {
+    if (SDL_GetWindowRelativeMouseMode(window) == on) return true;
+    return SDL_SetWindowRelativeMouseMode(window, on);
+}
+
 // ---- Gamepads --------------------------------------------------------------------------------
 
 static Pad *find_pad(SDL_JoystickID id) {
@@ -244,7 +250,9 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
         out->b = event->key.down;
         return out->a >= 0 && out->a < SDL_SCANCODE_COUNT;
     case SDL_EVENT_MOUSE_MOTION: {
-        const float density = pixel_density();
+        // A captured mouse reports its own steps, whatever the monitor's scale.
+        const bool captured = window != NULL && SDL_GetWindowRelativeMouseMode(window);
+        const float density = captured ? 1.0f : pixel_density();
         out->kind = TB_EVENT_MOUSE_MOVE;
         out->x = finite_or(event->motion.xrel * density, 0.0f);
         out->y = finite_or(event->motion.yrel * density, 0.0f);

@@ -60,7 +60,7 @@ int32_t tb_shutdown(void);
 #define TB_EVENT_FOCUS 3u          // a: 1 gained, 0 lost
 #define TB_EVENT_MINIMISED 4u      // a: 1 minimised, 0 restored
 #define TB_EVENT_KEY 5u            // a: SDL scancode, b: 1 down, 0 up (repeats are dropped)
-#define TB_EVENT_MOUSE_MOVE 6u     // x, y: relative motion in pixels
+#define TB_EVENT_MOUSE_MOVE 6u     // x, y: relative motion in pixels, or in the mouse's own steps while captured
 #define TB_EVENT_MOUSE_BUTTON 7u   // a: SDL button, b: 1 down, 0 up
 #define TB_EVENT_MOUSE_WHEEL 8u    // x, y
 #define TB_EVENT_PAD_ADDED 9u      // device
@@ -89,6 +89,9 @@ int32_t tb_pad_rumble(uint32_t device, float low, float high, uint32_t duration_
 int32_t tb_window_set_size(uint32_t width, uint32_t height);
 int32_t tb_window_minimise(void);
 int32_t tb_window_restore(void);
+// While `on` isn't 0, the pointer is hidden and stays in the window, and TB_EVENT_MOUSE_MOVE never stops at an
+// edge. The window system lets go of the pointer while the window doesn't have the focus.
+int32_t tb_mouse_capture(uint32_t on);
 
 typedef struct TbStats {
     uint64_t frames;             // presented

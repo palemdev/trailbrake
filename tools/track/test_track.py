@@ -165,6 +165,17 @@ class Mistakes(unittest.TestCase):
             self.assertGreater(lap.offsets[i] * corner.side, circuit.half_width(circuit.stations[i]) - 1.5, corner.name)
             self.assertTrue(circuit.kerb_at(circuit.stations[i], corner.side), corner.name)
 
+    def test_where_the_ribs_are(self):
+        # On every exit, and inside the medium corners. Two kerbs of the same shape may have become one.
+        inside = {"Weiher", "Försterei", "Holzplatz", "Stadiontor", "Kanzel", "Heimkehr"}
+        ribbed = 0
+        for row in Circuit().kerbs:
+            names = [part.rsplit(", ", 1) for part in row[7].split(" and ")]
+            has_ribs = any(place == "exit" or (place == "apex" and name in inside) for name, place in names)
+            self.assertEqual(row[5:7], (0.008, 0.45) if has_ribs else (0.0, 0.0), row[7])
+            ribbed += has_ribs
+        self.assertEqual((len(Circuit().kerbs), ribbed), (37, 18))
+
 
 if __name__ == "__main__":
     unittest.main()

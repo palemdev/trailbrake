@@ -7,6 +7,9 @@ use tb_types::{CarInfo, Snapshot, SurfaceKind, Wheel};
 const RIBS: f64 = 0.008;
 /// A tyre on ribs with this share of its load at rest counts as one that stands on them with all of it.
 const ON_RIBS: f64 = 0.3;
+/// In s. A light wheel leaves the ground between two ribs, and more than one snapshot may see it there. So on ribs a load
+/// counts for about this long.
+const HOLD: f64 = 0.1;
 /// Below this share of their sound, ribs begin or end.
 const FEW_RIBS: f64 = 0.02;
 
@@ -101,6 +104,16 @@ impl Scene {
             wheel_spin: spin.abs(),
             tyres,
         }
+    }
+
+    /// This one, which comes `elapsed` s after another one.
+    pub fn after(mut self, before: &Scene, elapsed: f64) -> Scene {
+        let kept = (-elapsed / HOLD).exp();
+        for i in 0..4 {
+            let (tyre, last) = (&mut self.tyres[i], &before.tyres[i]);
+            tyre.load = tyre.load.max(kept * last.load.min(1.0) * tyre.ribs.min(1.0));
+        }
+        self
     }
 
     /// `share` of the way from this one to another.

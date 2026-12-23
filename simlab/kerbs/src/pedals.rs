@@ -23,6 +23,11 @@ struct Stop {
     has_fault: bool,
 }
 
+/// Whether a stop on ribs in m is short enough, by one on a smooth kerb and one with locked wheels.
+pub fn is_short(ribbed: f64, smooth: f64, bare: f64) -> bool {
+    ribbed <= 1.12 * smooth && ribbed < bare
+}
+
 pub fn braking(car: &Car, report: &mut Report) {
     report.title("a full pedal in a straight line, the mean of 8 places to begin");
     for is_both in [false, true] {
@@ -32,9 +37,9 @@ pub fn braking(car: &Car, report: &mut Report) {
             let ribbed = stop(RIBS, Aids::ALL);
             let bare = stop(RIBS, Aids::NONE);
             let is_met = !smooth.has_fault && !ribbed.has_fault && !bare.has_fault
-                && ribbed.distance <= 1.12 * smooth.distance
-                && ribbed.distance < bare.distance
+                && is_short(ribbed.distance, smooth.distance, bare.distance)
                 && ribbed.locked <= 0.05
+                && bare.locked > 0.2
                 && ribbed.turned <= 5.0;
             let detail = format!(
                 "{:.1} m, smooth {:.1} m and with locked wheels {:.1} m; one stood for {:.0} ms; turned by {:.1} deg",
@@ -107,7 +112,7 @@ pub fn in_a_bend(car: &Car, report: &mut Report) {
             (trip.distance, trip.off, trip.slid, trip.has_fault || trip.on_kerb() < 0.95)
         };
         let (smooth, ribbed) = (drive(kerb.smooth()), drive(kerb));
-        let is_met = !smooth.3 && !ribbed.3 && ribbed.0 <= 1.12 * smooth.0 && ribbed.1 <= 1.0 && ribbed.2 <= 5.0 + smooth.2;
+        let is_met = !smooth.3 && !ribbed.3 && is_short(ribbed.0, smooth.0, f64::INFINITY) && ribbed.1 <= 1.0 && ribbed.2 <= 5.0 + smooth.2;
         let detail = format!(
             "{:.1} m, {:.2} m off the line, sliding by {:.1} deg; smooth {:.1} m, {:.2} m, {:.1} deg",
             ribbed.0, ribbed.1, ribbed.2, smooth.0, smooth.1, smooth.2

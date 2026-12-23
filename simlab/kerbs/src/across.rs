@@ -61,6 +61,7 @@ pub fn crossing(car: &Car, report: &mut Report) {
     for (is_braking, how) in [(false, "at an even speed"), (true, "braking")] {
         for shape in SHAPES {
             let mut worst = [Seen::none(), Seen::none()];
+            // A change of exactly 0 would mean that the half timestep isn't one.
             let mut change = 0.0_f64;
             for (i, kerb) in [shape.smooth(), shape].into_iter().enumerate() {
                 let track = field(kerb, 0.0);
@@ -80,8 +81,8 @@ pub fn crossing(car: &Car, report: &mut Report) {
             let [smooth, ribbed] = &worst;
             let is_met = !smooth.has_fault && !ribbed.has_fault
                 && ribbed.air <= 1.15 * smooth.air + 0.005
-                && ribbed.jolt <= 60.0
-                && change <= 2.0;
+                && ribbed.jolt <= 50.0
+                && change > 0.0 && change <= 2.0;
             let shown = |seen: &Seen| {
                 format!(
                     "{:.0} ms in the air, all four {:.0}, {:.0} N, {:.0} m/s2, leaning {:.1} deg",
@@ -122,6 +123,20 @@ pub fn edges(car: &Car, report: &mut Report) {
             let offset = HALF_WIDTH + kerb.width + gap + 0.5 * car.chassis.front.track;
             let state = sim::standing(car, &track, vec3(200.0, offset, 0.0), math::FORWARD);
             let snapshot = Observer::new(car).begin(car, &track, &state);
+            // The right wheels are within 5 cm of the edge, or this tests something else.
+            let edge = HALF_WIDTH + kerb.width;
+            for i in [1, 3] {
+                let wheel = snapshot.body.position + snapshot.body.orientation.rotate(snapshot.wheels[i].centre);
+                is_met &= (wheel.y - edge).abs() < 0.05;
+            }
+            // Half a metre above, the surfaces are the same but no wheel touches, by which `timing` waits for the landing.
+            let mut above = state;
+            above.chassis.position.z += 0.5;
+            let flying = Observer::new(car).begin(car, &track, &above);
+            for i in 0..4 {
+                is_met &= flying.wheels[i].surface == snapshot.wheels[i].surface;
+                is_met &= !flying.wheels[i].is_touching();
+            }
             let on = |kind: SurfaceKind| snapshot.wheels.iter().filter(|wheel| wheel.surface == kind).count();
             let (kerbs, beyond) = (on(SurfaceKind::Kerb), on(SurfaceKind::RunOff));
             is_met &= (kerbs, beyond) == if inside { (2, 2) } else { (0, 4) };

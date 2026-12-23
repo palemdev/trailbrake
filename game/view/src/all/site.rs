@@ -20,12 +20,13 @@ pub(super) struct Site<'a, R: Road> {
 }
 
 impl<'a, R: Road> Site<'a, R> {
-    /// The ground under a point. It is level at the point itself if the road gives nothing that can be used.
+    /// The ground under a point, without the ribs of a kerb: they are far smaller than a shadow, and a camera or a shadow
+    /// that followed their slopes would shake. It is level at the point itself if the road gives nothing that can be used.
     pub fn ground(&self, point: Vec3) -> Ground {
         let mut near = self.near;
         let ground = self.road.ground(point, &mut near);
-        if ground.point.is_finite() && ground.normal.is_finite() && ground.normal.z > 0.2 {
-            ground
+        if ground.point.is_finite() && ground.base.is_finite() && ground.base.z > 0.2 {
+            Ground::even(ground.point, ground.base, ground.surface)
         } else {
             Ground::even(point, UP, Surface::ASPHALT)
         }

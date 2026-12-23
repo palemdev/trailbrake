@@ -65,7 +65,9 @@ echo "== The same results from both compilers"
 tools/rbuild build //sim/elementary/probe //simlab //sim/replay/tool
 sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
 sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
-sim/target/kerbs check content/cars/roadster.car | diff target/kerbs.txt - && echo "the same drives over kerbs"
+# With `&&` after it, a difference wouldn't stop this script.
+sim/target/kerbs check content/cars/roadster.car | diff target/kerbs.txt -
+echo "the same drives over kerbs"
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool content/tracks/falkenbruch.track
 

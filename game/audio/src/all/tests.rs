@@ -165,6 +165,18 @@ fn ribs_rattle_as_often_as_a_wheel_crosses_them() {
     for other in [0.5, 0.8, 1.25, 1.5] {
         assert!(at > 0.2 && at > 4.0 * swinging(&samples[24000..], other * 10.0 / 0.45));
     }
+    // It goes by the rate that the car tells, and not by its speed: over ribs at an angle there are fewer.
+    made.wheels[0].ribs.rate = 15.0;
+    let samples = play(&mut only_tyres(), Some(&made), 3.0);
+    assert!(swinging(&samples[24000..], 15.0) > 4.0 * swinging(&samples[24000..], 10.0 / 0.45));
+    // A smooth kerb ticks softly instead, from one block of 1.2 m to the next. One with ribs has no blocks, which shows
+    // where a wheel rolls along its ribs.
+    let mut ticking = |ribs: Ribs| {
+        made.wheels[0].ribs = ribs;
+        let samples = play(&mut only_tyres(), Some(&made), 6.0);
+        swinging(&samples[24000..], 10.0 / 1.2)
+    };
+    assert!(ticking(Ribs::NONE) > 4.0 * ticking(Ribs { height: 0.008, rate: 0.0 }));
     // Along the ribs there is nothing to rattle, and a smooth kerb is far quieter.
     let loud = |shot: &Snapshot| power(&play(&mut only_tyres(), Some(shot), 2.0)[24000..]);
     let mut along = on_kerb(0.008, 30.0);
@@ -173,7 +185,13 @@ fn ribs_rattle_as_often_as_a_wheel_crosses_them() {
     }
     let (ribbed, smooth, asphalt) = (loud(&on_kerb(0.008, 30.0)), loud(&on_kerb(0.0, 30.0)), loud(&shot(3000.0, 50.0, 0.3, 30.0)));
     assert!(ribbed > 8.0 * smooth && smooth > 1.2 * asphalt && loud(&along) < 0.2 * ribbed);
-    assert!(loud(&on_kerb(0.004, 30.0)) < 0.5 * ribbed && loud(&on_kerb(0.008, 60.0)) > ribbed);
+    assert!(loud(&on_kerb(0.004, 30.0)) < 0.5 * ribbed);
+    // As many blows in a second are harder at a higher speed.
+    let mut quick = on_kerb(0.008, 60.0);
+    for wheel in &mut quick.wheels {
+        wheel.ribs.rate = 30.0 / 0.45;
+    }
+    assert!(loud(&quick) > 1.35 * ribbed);
 }
 
 /// The load on ribs swings quicker than there are snapshots. None of that is heard, and a wheel in the air is.
@@ -195,6 +213,34 @@ fn a_load_that_swings_on_ribs_makes_no_other_sound() {
         wheel.load = 0.0;
     }
     assert!(power(&play(&mut only_tyres(), Some(&flying), 1.0)) < 1e-3 * power(&even));
+}
+
+/// In a fast bend the inner wheels are light, and stand on nothing between two ribs. Their ribs are heard all the same.
+#[test]
+fn a_light_wheel_rattles_evenly() {
+    let mut voices = [only_tyres(), only_tyres()];
+    let (mut even, mut light) = (Vec::new(), Vec::new());
+    for i in 0..300 {
+        let mut made = on_kerb(0.008, 25.0);
+        even.append(&mut play(&mut voices[0], Some(&made), 0.01));
+        for wheel in &mut made.wheels {
+            wheel.load *= [0.35, 0.0, 0.1, 0.0, 0.4, 0.02, 0.0][i % 7];
+        }
+        light.append(&mut play(&mut voices[1], Some(&made), 0.01));
+    }
+    for (a, b) in even.chunks(12000).zip(light.chunks(12000)).skip(1) {
+        assert!(power(b) > 0.6 * power(a) && power(b) <= 1.01 * power(a));
+    }
+    // One that stays in the air is silent soon.
+    let mut flying = on_kerb(0.008, 25.0);
+    for wheel in &mut flying.wheels {
+        wheel.load = 0.0;
+    }
+    let mut last = Vec::new();
+    for _ in 0..100 {
+        last = play(&mut voices[1], Some(&flying), 0.01);
+    }
+    assert!(power(&last) < 1e-3 * power(&even));
 }
 
 /// Where a kerb ends, its rattle fades and keeps its rate.

@@ -1054,6 +1054,45 @@ fn the_body_goes_by_the_ground_without_ribs() {
     assert!(stand(slope, UP) != stand(UP, UP) && stand(UP, slope) == stand(UP, UP));
 }
 
+/// Whoever puts a car on ribs gets it square on the kerb, and not on the slope of one rib.
+#[test]
+fn a_car_is_put_on_the_ground_without_ribs() {
+    let slope = vec3(-0.05, 0.0, 1.0).normalized_or(UP);
+    let put = |normal: Vec3, base: Vec3| {
+        let chassis = standing(&car(), &Ribbed { normal, base, ribs: ZERO }, ZERO, FORWARD).chassis;
+        (chassis.position, chassis.orientation)
+    };
+    assert!(put(slope, UP) == put(UP, UP) && put(UP, slope) == put(slope, slope) && put(UP, slope) != put(UP, UP));
+}
+
+/// Ribs that only the wheels may look at. Elsewhere it gives nothing that can be used.
+struct UnderWheels {
+    ribbed: Ribbed,
+    hubs: [Vec3; 4],
+}
+
+impl Road for UnderWheels {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        let ground = self.ribbed.ground(point, near);
+        let is_wheel = self.hubs.iter().any(|hub| (point.x - hub.x).abs() + (point.y - hub.y).abs() < 0.01);
+        if is_wheel { ground } else { Ground { base: vec3(f64::NAN, 0.0, 1.0), ..ground } }
+    }
+}
+
+/// However steep a rib is under a wheel, the body is as far from the ground as without it. So it doesn't look for the
+/// ground itself, which would give the same and take its time.
+#[test]
+fn ribs_do_not_bring_the_body_near_the_ground() {
+    let car = car();
+    let slope = vec3(0.3, 0.0, 1.0).normalized_or(UP);
+    let once = |normal: Vec3, base: Vec3| {
+        let mut state = at_rest();
+        let hubs = chassis::wheel_centres(&car.chassis, &state.chassis);
+        step(&car, &UnderWheels { ribbed: Ribbed { normal, base, ribs: ZERO }, hubs }, &mut state, &REST).is_ok()
+    };
+    assert!(once(UP, UP) && once(slope, UP) && !once(UP, slope));
+}
+
 #[test]
 fn bad_ground_below_the_ribs_faults() {
     for base in [vec3(f64::NAN, 0.0, 1.0), vec3(0.0, 0.0, f64::INFINITY)] {

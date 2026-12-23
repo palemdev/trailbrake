@@ -136,7 +136,7 @@ impl Voice {
                 if self.moment.is_none() {
                     self.begin(snapshot);
                 } else {
-                    self.go_on(snapshot);
+                    self.go_on(snapshot, samples.len() as f64 / self.rate);
                 }
                 let pace = 1.0 / samples.len() as f64;
                 let coming = 1.0 / (COMING * self.rate);
@@ -176,7 +176,8 @@ impl Voice {
         self.moment = Some(moment(snapshot));
     }
 
-    fn go_on(&mut self, snapshot: &Snapshot) {
+    /// `elapsed` is the time since the last snapshot in s.
+    fn go_on(&mut self, snapshot: &Snapshot, elapsed: f64) {
         let now = moment(snapshot);
         if let Some(last) = self.moment {
             if now.gear != last.gear && now.gear != 0 {
@@ -187,7 +188,7 @@ impl Voice {
             }
         }
         self.moment = Some(now);
-        self.to = Scene::of(snapshot, &self.facts);
+        self.to = Scene::of(snapshot, &self.facts).after(&self.from, elapsed);
     }
 
     fn next(&mut self) -> f64 {

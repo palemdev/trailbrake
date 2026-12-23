@@ -30,17 +30,21 @@ pub fn beside(car: &Car, kerb: &Kerb) -> f64 {
 pub fn straight(car: &Car, report: &mut Report) {
     report.title("straight on, with the wheels on the kerb's top: the worst of 8 places to begin");
     for is_both in [false, true] {
+        // The least load on the smooth kerb at each speed. Ribs take a good part of it away.
+        let mut least = [f64::INFINITY; SPEEDS.len()];
         for kerb in [Kerb::wide(0.0), Kerb::wide(RIBS)] {
             let kind = if kerb.ribs > 0.0 { "ribbed" } else { "smooth" };
             let sides = if is_both { "all wheels" } else { "left wheels" };
-            for kmh in SPEEDS {
+            for (i, kmh) in SPEEDS.into_iter().enumerate() {
                 let whole = worst(car, kerb, is_both, kmh * KMH, DT, report);
                 let half = worst(car, kerb, is_both, kmh * KMH, 0.5 * DT, report);
                 let change = (half.most / whole.most - 1.0).abs() * 100.0;
                 // Up to 160 km/h no wheel leaves the ground at all.
                 let most_air = if kmh <= 160.0 { 0.0 } else { 0.003 };
                 let is_met = !whole.has_fault && !half.has_fault && whole.on_kerb == 1.0
-                    && whole.air <= most_air && change <= 2.0;
+                    && whole.air <= most_air && change <= 2.0
+                    && (kerb.ribs == 0.0 || (whole.least < 0.75 * least[i] && half.most != whole.most));
+                least[i] = whole.least;
                 let detail = format!(
                     "{:5.0} to {:5.0} N, {:.0} ms in the air, {change:.2}% other with half the timestep",
                     whole.least,

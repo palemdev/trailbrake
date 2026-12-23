@@ -429,3 +429,26 @@ fn looks_wider_at_speed_but_not_too_wide() {
         viewer.next_angle();
     }
 }
+
+/// A rib tilts the ground under a point by up to 3 degrees, 60 times a second and more. The kerb below it lies still.
+#[test]
+fn ribs_shake_neither_the_shadows_nor_the_camera() {
+    let even = Slope::new(vec3(0.02, -0.05, 1.0));
+    let mut ribbed = Slope::new(vec3(0.02, -0.05, 1.0));
+    let snapshot = standing_on(&even, 0.8);
+    for angle in [Angle::Chase, Angle::Cockpit, Angle::Bonnet, Angle::Top] {
+        let (mut one, mut other) = (on_scenery(), on_scenery());
+        one.angle = angle;
+        other.angle = angle;
+        for i in 0..20 {
+            let tilt = if i % 2 == 0 { 0.05 } else { -0.05 };
+            ribbed.ground.normal = (even.ground.normal + vec3(tilt, 0.0, 0.0)).normalized_or(UP);
+            let (still, shaken) = (on_road(&mut one, &even, &snapshot), on_road(&mut other, &ribbed, &snapshot));
+            assert!(still.camera.view_projection == shaken.camera.view_projection);
+            assert!(still.draws.len() == shaken.draws.len());
+            for (a, b) in still.draws.iter().zip(&shaken.draws) {
+                assert!(a.transform == b.transform);
+            }
+        }
+    }
+}

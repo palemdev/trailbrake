@@ -9,6 +9,7 @@
 
 mod across;
 mod along;
+mod controls;
 mod field;
 mod pedals;
 mod report;
@@ -45,6 +46,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let mut report = Report::new();
+    controls::controls(&car, &mut report);
     along::straight(&car, &mut report);
     along::bend(&car, &mut report);
     across::crossing(&car, &mut report);

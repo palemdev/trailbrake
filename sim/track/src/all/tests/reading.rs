@@ -84,6 +84,8 @@ fn bad_rows_are_refused_with_their_line() {
         ("240, 300, 1, 1.0, 0.06, 0.008, 0.39", "from 0.4 to 2"),
         ("240, 300, 1, 1.0, 0.06, 0.008, 1e300", "from 0.4 to 2"),
         ("240, 300, 1, 1.0, 0.06, 0.015, 0.44", "divided by their pitch"),
+        // 5.79 m are 13 ribs of 0.445 m, and not of 0.4501 m as asked for.
+        ("100, 105.79, 1, 1.0, 0.06, 0.015, 0.4501", "divided by their pitch"),
         // The inside of the bend is 2.61 m long here: 7 ribs of 0.37 m, though 0.4 m are allowed.
         ("280, 283, 1, 1.0, 0.06, 0.008, 0.401", "a whole number of them"),
     ] {

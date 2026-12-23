@@ -217,6 +217,14 @@ fn a_kerb_shakes_by_its_ribs() {
     // The middle of the hum is 0.6 of 0.5. A smooth kerb has a third, and ribs half as high two thirds.
     assert!(near(felt(&on(SurfaceKind::Kerb, 40.0)).0, 0.1) && near(felt(&on_ribs(0.004, 40.0)).0, 0.2));
     assert!(felt(&on_ribs(0.015, 40.0)) == felt(&on_ribs(0.008, 40.0)));
+    // However its load swings on them, as long as it stands on them.
+    for load in [1.0, 400.0, 2500.0, 9000.0] {
+        let mut made = on_ribs(0.008, 40.0);
+        for wheel in &mut made.wheels {
+            wheel.load = load;
+        }
+        assert!(felt(&made) == felt(&on_ribs(0.008, 40.0)));
+    }
     // Ribs under one rear wheel are felt though the front ones are on a smooth kerb, unless that wheel is in the air.
     let mut mixed = on(SurfaceKind::Kerb, 40.0);
     mixed.wheels[3].ribs = Ribs { height: 0.008, rate: 90.0 };

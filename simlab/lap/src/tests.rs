@@ -102,6 +102,46 @@ impl Layout for Broken {
     }
 }
 
+/// The oval with a kerb to the left alone, whose top is 0.8 m from the asphalt's edge.
+struct OnTheLeft(Circuit);
+
+impl Road for OnTheLeft {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        self.0.ground(point, near)
+    }
+
+    fn place(&self, point: Vec3, near: &mut Segment) -> Option<TrackPoint> {
+        self.0.place(point, near)
+    }
+}
+
+impl Layout for OnTheLeft {
+    fn info(&self) -> &TrackInfo {
+        self.0.info()
+    }
+
+    fn centre(&self, distance: f64) -> Centre {
+        self.0.centre(distance)
+    }
+
+    fn kerb_tops(&self, _distance: f64) -> [f64; 2] {
+        [0.8, 0.0]
+    }
+}
+
+#[test]
+fn a_driver_who_uses_kerbs_has_more_room_on_their_side() {
+    let widths = |style: &Style| {
+        let first = course(&OnTheLeft(Circuit::oval()), style).stations[0];
+        (first.width_left, first.width_right)
+    };
+    assert!(widths(&Style::FAST) == (6.0, 6.0));
+    let (left, right) = widths(&Style::KERBS);
+    // Less the margin, the middle of a wheel 0.74 m from the car's own is on the top.
+    assert_near(left - 6.0, 0.8 + 0.8 * (Style::KERBS.margin - 0.74), 1e-9);
+    assert_near(right, 6.0, 0.0);
+}
+
 #[test]
 fn a_survey_finds_steps() {
     let fine = survey(&Circuit::oval());

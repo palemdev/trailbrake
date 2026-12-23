@@ -85,12 +85,14 @@ pub fn laps(report: &mut Report, count: usize, plan: &Plan, driven: &Drive) {
     report.holds("slowest flying lap", most > 0 && loss <= MOST_LOSS, &text);
 }
 
-/// A driver who means to use the kerbs does: at least 5 s in each lap, and as much on ribs.
+/// A driver who means to use the kerbs does: at least 5 s in each lap, and as much on ribs. Many kerbs have none.
 pub fn kerbs(report: &mut Report, driven: &Drive) {
     let each = |ticks: u64| ticks as f64 * DT / driven.laps.len().max(1) as f64;
     for (what, seconds) in [("time on kerbs", each(driven.kerb_ticks)), ("time on ribs", each(driven.rib_ticks))] {
         report.holds(what, seconds >= 5.0, &format!("{seconds:.1} s in each lap, at least 5 s"));
     }
+    let share = math::divide_or(driven.rib_ticks as f64, driven.kerb_ticks as f64, 1.0);
+    report.holds("smooth kerbs, too", share <= 0.8, &format!("{:.0}% of the time on kerbs is on ribs, at most 80%", 100.0 * share));
 }
 
 pub fn determinism<L: Layout>(report: &mut Report, car: &Car, layout: &L, practised: &Practised) {

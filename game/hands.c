@@ -67,6 +67,8 @@ static void act(const Act *it) {
     }
     if (strcmp(it->what, "button") == 0) {
         SDL_SetJoystickVirtualButton(pad, it->a, it->b != 0);
+        // SDL reads the state once per frame, and would miss a button that is let go and pressed again within one.
+        SDL_UpdateJoysticks();
         return;
     }
     if (strcmp(it->what, "key") == 0) {

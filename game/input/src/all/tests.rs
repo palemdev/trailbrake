@@ -1,3 +1,4 @@
+mod controls;
 mod devices;
 mod feel;
 mod motion;

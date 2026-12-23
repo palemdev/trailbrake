@@ -17,4 +17,6 @@ if ! (cd "$top" && tools/rbuild build //game //backend:shaders) > "$log" 2>&1; t
 fi
 rm -f "$log"
 "$top/tools/empty-workspace"
-exec "$top/bazel-bin/game/game" --content "$top/content" --shaders "$top/bazel-bin/backend/shaders" "$@"
+# What is tried here mustn't change the settings of the released game.
+data=${XDG_DATA_HOME:-$HOME/.local/share}/trailbrake-test-data
+exec "$top/bazel-bin/game/game" --content "$top/content" --shaders "$top/bazel-bin/backend/shaders" --data "$data" "$@"

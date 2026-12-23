@@ -1,8 +1,7 @@
 //! The track as seen from above, at the top right, with the car on it. x points to the right and y up.
 
-use super::canvas::{Canvas, Grid};
 use super::gauges::{CORNER, DARK, INK, MARGIN, PANEL, QUIET, RATE_HEIGHT};
-use super::sheet::{DASH_LENGTH, DASH_WAYS};
+use canvas::{Canvas, Grid, DASH_LENGTH, DASH_WAYS};
 use math::{clamp, Vec3};
 
 /// The longer side of the track's picture, in units of the design.

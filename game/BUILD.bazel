@@ -3,9 +3,13 @@ load("@rattle//bazel:rules.bzl", "rattle_binary")
 _DEPS = [
     "//backend/tb_backend",
     "//game/audio",
+    "//game/canvas",
     "//game/hud",
     "//game/input",
+    "//game/menu",
     "//game/session",
+    "//game/settings",
+    "//game/store",
     "//game/view",
     "//sim/car_file",
     "//sim/math",

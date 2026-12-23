@@ -76,8 +76,8 @@ fn handle(player: &mut Player, backend: &mut Backend, event: &Event) {
                 rumble(backend, pad.id);
             }
         }
-        Event::PadAdded(id) => {
-            println!("added {id:?}");
+        Event::PadAdded { pad: id, kind } => {
+            println!("added {id:?}, {kind:?}");
             player.pads.push(Pad { id, axes: [0.0; AXES], buttons: [false; BUTTONS] });
         }
         Event::PadRemoved(id) => {

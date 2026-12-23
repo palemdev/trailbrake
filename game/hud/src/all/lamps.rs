@@ -1,7 +1,7 @@
 //! A lamp for each aid, between the speed and the pedals. It is dim while the aid only waits, lit while it acts, and
 //! struck out when it is off.
 
-use super::canvas::{faded, Align, Area, Canvas, Grid};
+use canvas::{faded, Align, Area, Canvas, Grid};
 use super::gauges::{AMBER, DARK, INK, LABEL, QUIET, TRACK};
 use tb_types::{Aids, Snapshot};
 

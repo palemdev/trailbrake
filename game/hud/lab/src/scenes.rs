@@ -13,7 +13,6 @@ pub struct Scene {
     /// What the clock said a frame before, and what it says now.
     pub laps: Option<(LapTimes, LapTimes)>,
     pub notice: Option<&'static str>,
-    pub title: &'static str,
     /// What the driver has switched on.
     pub aids: Aids,
     /// Where the car is on the track, as a share of a lap, if there is a track.
@@ -99,7 +98,7 @@ fn drive(car: &Car, mut state: State, control: ControlInput, seconds: f64) -> Sn
 pub fn all(car: &Car) -> Vec<Scene> {
     let mut scenes = Vec::new();
     let mut add = |name: &'static str, snapshot: Snapshot, phase: Phase, is_bright: bool| {
-        let (laps, notice, title, place) = (None, None, "", None);
+        let (laps, notice, place) = (None, None, None);
         let aids = match name {
             // Nothing keeps the wheels of the first two from slipping.
             "locked" | "sliding" | "aids-off" | "aids-off-paused" => Aids::NONE,
@@ -107,7 +106,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
             _ => Aids::ALL,
         };
         let frames_per_second = 143.7;
-        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, notice, title, aids, place });
+        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, notice, aids, place });
     };
     let standing = drive(car, sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
     add("standstill", standing, Phase::Running, false);
@@ -180,7 +179,6 @@ pub fn all(car: &Car) -> Vec<Scene> {
             is_bright,
             laps,
             notice: None,
-            title: "",
             aids: Aids::ALL,
             place: Some(place),
         };
@@ -214,7 +212,6 @@ pub fn all(car: &Car) -> Vec<Scene> {
         }
         if name == "lap-error-paused" || name == "lap-paused" {
             scene.phase = Phase::Paused;
-            scene.title = "Forest ring, Roadster";
         }
         scenes.push(scene);
     };

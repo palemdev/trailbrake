@@ -6,6 +6,7 @@
 
 mod around;
 mod engine;
+mod example;
 mod mix;
 mod pace;
 mod pipes;
@@ -15,6 +16,7 @@ mod tests;
 mod tools;
 mod tyres;
 
+pub use example::example;
 pub use pace::Pace;
 
 use around::Around;

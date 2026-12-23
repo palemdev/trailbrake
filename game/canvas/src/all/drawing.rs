@@ -1,31 +1,32 @@
 //! A list of rectangles that grows, and the measures that put them on whole pixels.
 
+use super::face;
 use super::sheet::{Cell, Dashes, Round, Sheet, Size, WIDTH};
 use tb_types::{Quad, Texture};
 
 /// Linear red, green and blue, and how opaque.
-pub(super) type Colour = [f32; 4];
+pub type Colour = [f32; 4];
 
-pub(super) fn faded(colour: Colour, share: f32) -> Colour {
+pub fn faded(colour: Colour, share: f32) -> Colour {
     let [red, green, blue, alpha] = colour;
     [red, green, blue, alpha * share]
 }
 
 /// A rectangle in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Area {
-    pub(super) x: f64,
-    pub(super) y: f64,
-    pub(super) w: f64,
-    pub(super) h: f64,
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
 }
 
-pub(super) fn area(x: f64, y: f64, w: f64, h: f64) -> Area {
+pub fn area(x: f64, y: f64, w: f64, h: f64) -> Area {
     Area { x, y, w, h }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Align {
+pub enum Align {
     Left,
     Centre,
     Right,
@@ -33,29 +34,29 @@ pub(super) enum Align {
 
 /// Units of the design, which are pixels in a window 1080 pixels high, turned into this window's pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Grid {
-    pub(super) x: f64,
-    pub(super) y: f64,
-    pub(super) scale: f64,
+pub struct Grid {
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
 }
 
 impl Grid {
     /// Edges are rounded and not lengths, so that things which touch in the design also touch on the screen.
-    pub(super) fn area(&self, x: f64, y: f64, w: f64, h: f64) -> Area {
+    pub fn area(&self, x: f64, y: f64, w: f64, h: f64) -> Area {
         let (left, top) = (self.across(x), self.down(y));
         area(left, top, self.across(x + w) - left, self.down(y + h) - top)
     }
 
-    pub(super) fn across(&self, x: f64) -> f64 {
+    pub fn across(&self, x: f64) -> f64 {
         (self.x + self.scale * x).round()
     }
 
-    pub(super) fn down(&self, y: f64) -> f64 {
+    pub fn down(&self, y: f64) -> f64 {
         (self.y + self.scale * y).round()
     }
 
     /// A thin line is never thinner than a pixel.
-    pub(super) fn line(&self, thickness: f64) -> f64 {
+    pub fn line(&self, thickness: f64) -> f64 {
         (self.scale * thickness).round().max(1.0)
     }
 }
@@ -67,7 +68,7 @@ struct Style<'a> {
     stretch: f64,
 }
 
-pub(super) struct Canvas<'a> {
+pub struct Canvas<'a> {
     sheet: &'a Sheet,
     letters: Texture,
     /// Of the window.
@@ -77,15 +78,15 @@ pub(super) struct Canvas<'a> {
 }
 
 impl<'a> Canvas<'a> {
-    pub(super) fn new(sheet: &'a Sheet, letters: Texture, width: f64, height: f64) -> Canvas<'a> {
+    pub fn new(sheet: &'a Sheet, letters: Texture, width: f64, height: f64) -> Canvas<'a> {
         Canvas { sheet, letters, width, height, quads: Vec::with_capacity(512) }
     }
 
-    pub(super) fn into_quads(self) -> Vec<Quad> {
+    pub fn into_quads(self) -> Vec<Quad> {
         self.quads
     }
 
-    pub(super) fn window(&self) -> Area {
+    pub fn window(&self) -> Area {
         area(0.0, 0.0, self.width, self.height)
     }
 
@@ -96,7 +97,7 @@ impl<'a> Canvas<'a> {
         if right > left && bottom > top { Some(area(left, top, right - left, bottom - top)) } else { None }
     }
 
-    pub(super) fn fill(&mut self, place: Area, colour: Colour) {
+    pub fn fill(&mut self, place: Area, colour: Colour) {
         if let Some(seen) = self.visible(place) {
             self.quads.push(Quad::plain(seen.x as f32, seen.y as f32, seen.w as f32, seen.h as f32, colour));
         }
@@ -120,7 +121,7 @@ impl<'a> Canvas<'a> {
         self.quads.push(Quad::textured(place, part, colour, self.letters));
     }
 
-    pub(super) fn disc(&mut self, x: f64, y: f64, radius: f64, colour: Colour) {
+    pub fn disc(&mut self, x: f64, y: f64, radius: f64, colour: Colour) {
         if let Some(round) = nearest(&self.sheet.discs, radius) {
             let cell = round.cell;
             self.picture(area(x - radius, y - radius, 2.0 * radius, 2.0 * radius), cell, colour);
@@ -129,7 +130,7 @@ impl<'a> Canvas<'a> {
 
     /// A short line with round ends, whose middle is at `x` and `y`. It is `DASH_LENGTH` thicknesses long, and `way` is
     /// its direction in `DASH_WAYS`.
-    pub(super) fn dash(&mut self, x: f64, y: f64, way: usize, thickness: f64, colour: Colour) {
+    pub fn dash(&mut self, x: f64, y: f64, way: usize, thickness: f64, colour: Colour) {
         let mut found: Option<&Dashes> = None;
         for dashes in &self.sheet.dashes {
             if found.is_none() || dashes.thickness as f64 >= 0.95 * thickness {
@@ -146,7 +147,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// The g-meter's face, and the radius that it got: one that the image has, if one is about as large.
-    pub(super) fn dial(&mut self, x: f64, y: f64, radius: f64, colour: Colour) -> f64 {
+    pub fn dial(&mut self, x: f64, y: f64, radius: f64, colour: Colour) -> f64 {
         for round in &self.sheet.dials {
             let drawn = round.radius as f64;
             // Half a pixel more than the design has is no harm.
@@ -162,7 +163,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// A rectangle with round corners.
-    pub(super) fn panel(&mut self, place: Area, radius: f64, colour: Colour) {
+    pub fn panel(&mut self, place: Area, radius: f64, colour: Colour) {
         let r = radius.round().min((0.5 * place.w).floor()).min((0.5 * place.h).floor()).max(0.0);
         let Area { x, y, w, h } = place;
         let Some(round) = nearest(&self.sheet.discs, r) else {
@@ -209,7 +210,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// How wide `text` gets, in pixels.
-    pub(super) fn measure(&self, text: &str, capital: f64) -> f64 {
+    pub fn measure(&self, text: &str, capital: f64) -> f64 {
         match self.style(text, capital) {
             Some(style) => width_of(&style, text),
             None => 0.0,
@@ -217,7 +218,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// How much wider a text gets by this character, in pixels. All of `face`'s sizes have it, or a question mark.
-    pub(super) fn width_of_letter(&self, code: u8, capital: f64) -> f64 {
+    pub fn width_of_letter(&self, code: u8, capital: f64) -> f64 {
         match self.style("", capital) {
             Some(style) => advance(&style, code),
             None => 0.0,
@@ -225,13 +226,21 @@ impl<'a> Canvas<'a> {
     }
 
     /// `capital`, or less if `text` would get wider than `width` with it.
-    pub(super) fn fitting(&self, text: &str, capital: f64, width: f64) -> f64 {
-        let wide = self.measure(text, capital);
-        if wide > width { capital * width / wide } else { capital }
+    pub fn fitting(&self, text: &str, capital: f64, width: f64) -> f64 {
+        let mut capital = capital;
+        // Small letters are wider for their height, so once may not be enough.
+        for _ in 0..6 {
+            let wide = self.measure(text, capital);
+            if !(wide > width) {
+                break;
+            }
+            capital = capital * width.max(0.0) / wide;
+        }
+        capital
     }
 
     /// Writes `text` in capitals of about `capital` pixels, on the baseline `y`.
-    pub(super) fn text(&mut self, x: f64, y: f64, align: Align, capital: f64, text: &str, colour: Colour) {
+    pub fn text(&mut self, x: f64, y: f64, align: Align, capital: f64, text: &str, colour: Colour) {
         let Some(style) = self.style(text, capital) else {
             return;
         };
@@ -257,7 +266,7 @@ impl<'a> Canvas<'a> {
     }
 
     /// Writes `text` with the middle of its capitals at `y`.
-    pub(super) fn text_across(&mut self, x: f64, y: f64, align: Align, capital: f64, text: &str, colour: Colour) {
+    pub fn text_across(&mut self, x: f64, y: f64, align: Align, capital: f64, text: &str, colour: Colour) {
         let Some(style) = self.style(text, capital) else {
             return;
         };
@@ -277,7 +286,7 @@ fn has_all(size: &Size, text: &str) -> bool {
 
 /// The drawing for a character. One that has none becomes a question mark.
 fn shown(code: u8) -> u8 {
-    if code >= super::face::FIRST && code <= super::face::LAST || code == b' ' { code } else { b'?' }
+    if code >= face::FIRST && code <= face::LAST || code == b' ' { code } else { b'?' }
 }
 
 fn advance(style: &Style<'_>, code: u8) -> f64 {

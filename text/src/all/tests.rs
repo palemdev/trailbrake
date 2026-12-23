@@ -1,4 +1,4 @@
-use super::{read, with_number, Reader, Row, TextError};
+use super::{read, read_leniently, with_number, Lenient, Reader, Row, TextError, Writer};
 
 const VALID: &str = "\
 # A circuit.
@@ -288,4 +288,156 @@ fn changes_one_number_and_nothing_else() {
         assert!(changed(section, name, 1.0).is_none());
     }
     assert!(changed("a", "mass", f64::NAN).is_none() && changed("a", "mass", f64::INFINITY).is_none());
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Settings {
+    rumble: f64,
+    unit: usize,
+}
+
+const UNITS: [&str; 2] = ["km/h", "mph"];
+
+fn take_settings(reader: &mut Reader<'_>) -> Settings {
+    Settings {
+        rumble: reader.number_or("controls", "rumble", 100.0, 0.0, 100.0),
+        unit: reader.choice_or("display", "unit", &UNITS, 0),
+    }
+}
+
+fn write_settings(settings: &Settings) -> Writer {
+    let mut writer = Writer::new();
+    writer.number("controls", "rumble", settings.rumble);
+    writer.words("display", "unit", UNITS[settings.unit]);
+    writer
+}
+
+/// The value and the messages with their lines.
+fn leniently(text: &str) -> (Settings, Vec<String>) {
+    let Lenient { value, errors, .. } = read_leniently(text, take_settings);
+    let mut messages = Vec::new();
+    for error in &errors {
+        messages.push(format!("{error}"));
+    }
+    (value, messages)
+}
+
+#[test]
+fn what_is_missing_has_a_default() {
+    for text in ["", "[controls]", "[display]\n[controls]\n"] {
+        assert!(leniently(text) == (Settings { rumble: 100.0, unit: 0 }, Vec::new()));
+    }
+    let text = "[controls]\nrumble = 0\n[display]\nunit = mph\n";
+    assert!(leniently(text) == (Settings { rumble: 0.0, unit: 1 }, Vec::new()));
+    assert!(read(text, take_settings) == Ok(Settings { rumble: 0.0, unit: 1 }));
+}
+
+#[test]
+fn each_mistake_is_told_and_costs_only_its_field() {
+    let text = "[display]\nunit = knots\n\nspeed\n[controls]\nrumble = 40\nrumble = 50\n[controls]\nrumble = 60\n";
+    let (settings, messages) = leniently(text);
+    assert!(settings == Settings { rumble: 40.0, unit: 0 });
+    assert!(messages == [
+        "line 2: `unit` has to be one of km/h, mph, found `knots`",
+        "line 4: expected `name = value` or `[section]`, found `speed`",
+        "line 7: `rumble` in [controls] repeats line 6",
+        "line 8: [controls] repeats line 5",
+    ]);
+    // A strict reader tells the first of them.
+    assert!(read(text, take_settings).unwrap_err().line == 2);
+    for value in ["", "-1", "100.5", "nan", "inf", "-inf", "1e999", "loud", "1, 2"] {
+        let (settings, messages) = leniently(&format!("[controls]\nrumble = {value}"));
+        assert!(settings.rumble == 100.0);
+        assert!(messages == [format!("line 2: `rumble` needs a number from 0 to 100, found `{value}`")]);
+    }
+    // What a car's file must have is missing here, and that has no line.
+    let lenient = read_leniently("laps", |reader| reader.number("track", "laps"));
+    assert!(lenient.value == 0.0 && lenient.errors.len() == 2 && lenient.errors[1].line == 0);
+}
+
+/// An older version of the game changes a setting and leaves the newer version's fields alone.
+#[test]
+fn unknown_lines_come_back() {
+    let text = "[controls]\nwheel = 900 # Degrees.\nrumble = 30\n[ghost]\n[laps]\nbest = 1 = 2\ncolumns = a, b\n1, 2\n3, 4\n\n[laps]\nbest = 5\n";
+    let Lenient { mut value, unknown, .. } = read_leniently(text, take_settings);
+    value.rumble = 20.0;
+    let mut writer = write_settings(&value);
+    writer.keep(&unknown);
+    // A second time changes nothing.
+    writer.keep(&unknown);
+    let written = writer.finish("Two\nlines");
+    let expected = "# Two\n# lines\n\n[controls]\nrumble = 20\nwheel = 900\n\n[display]\nunit = km/h\n\n[ghost]\n\n[laps]\nbest = 1 = 2\ncolumns = a, b\n1, 2\n3, 4\n";
+    assert!(written == expected);
+    let again = read_leniently(&written, take_settings);
+    assert!(again.value == value && again.errors.is_empty());
+    let mut writer = write_settings(&again.value);
+    writer.keep(&again.unknown);
+    assert!(writer.finish("Two\nlines") == expected);
+}
+
+#[test]
+fn what_the_writer_writes_reads_back() {
+    let numbers = [
+        0.0, -0.0, 1.0, -1.5, 0.1, 1.0 / 3.0, 1e-9, 5e-324, f64::MAX, f64::MIN, f64::EPSILON, 123456789.125, 1e21, 2.5e-7,
+    ];
+    let words = ["Old Harbour", "a = b", "[x]", "1, 2 : 3", "Zürich ½ 東京", "x"];
+    let mut writer = Writer::new();
+    for i in 0..numbers.len() {
+        writer.number("numbers", &format!("n{i}"), numbers[i]);
+    }
+    for i in 0..words.len() {
+        writer.words("words", &format!("w{i}"), words[i]);
+    }
+    writer.words("words", "odd", "  a#b\r\nc\t ");
+    // The last one counts.
+    writer.number("last", "twice", 1.0);
+    writer.number("last", "twice", 2.0);
+    // A file can't have these.
+    writer.words("words", "none", " # ");
+    writer.number("numbers", "none", f64::NAN);
+    writer.number("numbers", "none", f64::INFINITY);
+    let text = writer.finish("");
+    let result = read(&text, |reader| {
+        for i in 0..numbers.len() {
+            let number = reader.number("numbers", &format!("n{i}"));
+            assert!(number.to_bits() == numbers[i].to_bits());
+        }
+        for i in 0..words.len() {
+            assert!(reader.words("words", &format!("w{i}")) == words[i]);
+        }
+        assert!(reader.words("words", "odd") == "a b  c");
+        assert!(reader.number("last", "twice") == 2.0);
+    });
+    assert!(result.is_ok());
+}
+
+/// Whatever the player's file has become: it is read, and what is written then is without mistakes and stays the same.
+#[test]
+fn any_file_of_settings_can_be_read_and_written() {
+    const PIECES: [&str; 26] = [
+        "[controls]", "[display]", "[ghost]", "[", "]", "\n", "\n", "\n", "=", "=", ",", "#", "rumble", "unit", "mph", "km/h",
+        "columns", "100", "-2.5", "1e999", " ", "é", "\0", "\r", "wheel = 3\n", "\ncolumns = a\n",
+    ];
+    let mut random = Random(0xA076_1D64_78BD_642F);
+    let mut with_unknown = 0;
+    for _ in 0..20_000 {
+        let mut text = String::new();
+        for _ in 0..random.below(40) {
+            text.push_str(PIECES[random.below(PIECES.len())]);
+        }
+        let first = read_leniently(&text, take_settings);
+        assert!(first.value.rumble >= 0.0 && first.value.rumble <= 100.0 && first.value.unit < 2);
+        let mut writer = write_settings(&first.value);
+        writer.keep(&first.unknown);
+        let written = writer.finish("Settings");
+        let second = read_leniently(&written, take_settings);
+        assert!(second.value == first.value && second.errors.is_empty());
+        let mut writer = write_settings(&second.value);
+        writer.keep(&second.unknown);
+        assert!(writer.finish("Settings") == written);
+        if !first.unknown.is_empty() {
+            with_unknown += 1;
+        }
+    }
+    assert!(with_unknown > 1000);
 }

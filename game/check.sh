@@ -6,8 +6,10 @@
 # It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
-# kind of moment, hot tyres that are kept or changed, sound at 60 and 30 Hz with frames that are held up, no sound, files with mistakes, a quit by a
-# signal, a window that is closed, and one that loses the focus. Then comes a whole lap, which takes over three minutes.
+# kind of moment, hot tyres that are kept or changed, sound at 60 and 30 Hz with frames that are held up, no sound,
+# files with mistakes, a quit by a signal, a window that is closed, and one that loses the focus. Hands press the keys and
+# buttons of the pages: a fault as a pause opens, what is held while a page opens and closes, two drives in a second, and
+# reloads around the start screen. Then comes a whole lap, which takes over three minutes.
 # The recordings have to play back to the same bits. Any dropped tick, validation error, bad exit, or fault that nobody
 # asked for fails.
 set -euo pipefail
@@ -21,12 +23,12 @@ if [ "${1:-}" != --inside ]; then
     listed=$(sed -n 's/^axiom tb_backend::all::ffi::\([a-z_]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort)
     declared=$(grep -oP '\bfn \Ktb_[a-z_]+' backend/tb_backend/src/all/ffi.rs | sort)
     all=$(grep -c '^axiom ' bazel-bin/game/game.verdict.axioms || true)
-    if [ "$listed" != "$declared" ] || [ "$all" != 20 ] || [ "$(wc -l <<< "$listed")" != 20 ]; then
-        echo "FAILED check.sh: the verdict doesn't assume just the 20 functions of ffi.rs:"
+    if [ "$listed" != "$declared" ] || [ "$all" != 21 ] || [ "$(wc -l <<< "$listed")" != 21 ]; then
+        echo "FAILED check.sh: the verdict doesn't assume just the 21 functions of ffi.rs:"
         diff <(echo "$declared") <(sed -n 's/^axiom \([^,]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort) || true
         exit 1
     fi
-    echo "  the 20 functions of tb_backend's ffi, and nothing else"
+    echo "  the 21 functions of tb_backend's ffi, and nothing else"
     exec env SDL_AUDIO_DRIVER=dummy tools/offscreen game/check.sh --inside "${1:-20}"
 fi
 
@@ -86,20 +88,26 @@ finish() { # NAME LEAST_STEPS [FAULTS]
     [ "${steps:-0}" -ge "$2" ] || fail "$name made ${steps:-0} steps, not at least $2"
 }
 
-# The recording has this many jumps, and drives the same again.
-replays() { # NAME JUMPS
-    local file
-    file=$(sed -n 's/^recording: //p' "$out/$1")
-    if [ ! -s "$file" ]; then
-        fail "$1 left no recording"
-    elif ! bazel-bin/sim/replay/tool/tool play "$file" --on "$track" > "$out/replayed"; then
-        sed 's/^/  /' "$out/replayed"
-        fail "the recording of $1 comes out differently"
-    else
-        sed 's/^/  /' "$out/replayed"
-        grep -qx "the same states, with $(($2 + 1)) epochs" "$out/replayed" || fail "the recording of $1 hasn't $2 jumps"
-        ! grep -q "cut off" "$out/replayed" || fail "the recording of $1 has no end"
-    fi
+# There is one recording for each number, which has this many jumps, and each drives the same again.
+replays() { # NAME JUMPS..
+    local name=$1 file files
+    shift
+    mapfile -t files < <(sed -n 's/^recording: //p' "$out/$name")
+    [ ${#files[@]} = $# ] || fail "$name left ${#files[@]} recordings and not $#"
+    for file in "${files[@]}"; do
+        if [ ! -s "$file" ]; then
+            fail "$name left no recording"
+        elif ! bazel-bin/sim/replay/tool/tool play "$file" --on "$track" > "$out/replayed"; then
+            sed 's/^/  /' "$out/replayed"
+            fail "a recording of $name comes out differently"
+        else
+            sed 's/^/  /' "$out/replayed"
+            grep -qx "the same states, with $((${1:-0} + 1)) epochs" "$out/replayed" ||
+                fail "a recording of $name hasn't ${1:-0} jumps"
+            ! grep -q "cut off" "$out/replayed" || fail "a recording of $name has no end"
+        fi
+        shift || true
+    done
 }
 
 echo "== $seconds s of driving, resizing, hiding and showing"
@@ -284,13 +292,13 @@ hands() { # NAME LEAST_STEPS LINE..
     shift 2
     printf '%s\n' "$@" > "$out/$name.hands"
     HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so \
-        start "$name" 40 --recordings "$out/recordings" "${options[@]}"
+        start "$name" 40 --data "$out/players/$name" --recordings "$out/recordings" "${options[@]}"
     finish "$name" "$least"
     replays "$name" 0
 }
 # Start, and then the right trigger.
 hands pad 1500 "4000 button 6 1" "4100 button 6 0" "4500 axis 5 32767" "6500 quit 0 0"
-hands mouse 2000 "3500 key 16 1" "3600 key 16 0" "4000 key 26 1" "4000 key 41 1" "4100 key 41 0" \
+hands mouse 2000 "3500 key 16 1" "3600 key 16 0" "4000 key 26 1" "4000 key 19 1" "4100 key 19 0" \
     "6000 key 41 1" "6100 key 41 0" "6300 mouse 900 0" "6500 key 41 1" "6600 key 41 0" "8000 quit 0 0"
 # The straight goes along y from x = 0, and nothing steered. The pointer would have taken the car metres aside.
 file=$(sed -n 's/^recording: //p' "$out/mouse")
@@ -307,6 +315,176 @@ options=()
 [ "$(switches switches "Traction control")" = "on off " ] ||
     fail "traction control went $(switches switches "Traction control")"
 
+echo "== Pages: what is held while one opens and closes"
+# Of the car after a tick of a recording: a field, or a coordinate of its place or its velocity.
+state() { # FILE TICK FIELD [WHICH]
+    bazel-bin/sim/replay/tool/tool state "$1" "$2" --on "$track" | sed -n "s/^ *$3: \([-0-9.e]*\),\$/\1/p" | sed -n "${4:-1}p"
+}
+expect() { # CONDITION WHAT
+    awk "BEGIN { exit !($1) }" || fail "$2: $1"
+}
+# The arrow up moves the focus from "Drive", so it doesn't drive until it is pressed anew. It is then held over a pause,
+# where it moves nothing, so Enter goes on. A shift, a reset, a switch and a camera there do nothing, also not later.
+options=(--manual)
+hands arrow 2400 "3500 key 82 1" "4000 key 19 1" "4100 key 19 0" "5000 key 41 1" "5100 key 41 0" "5150 key 82 0" \
+    "5200 key 41 1" "5300 key 41 0" "5400 key 82 1" "6000 key 19 1" "6100 key 19 0" "6200 key 8 1" "6250 key 8 0" \
+    "6300 key 21 1" "6350 key 21 0" "6400 key 30 1" "6450 key 30 0" "6500 key 6 1" "6550 key 6 0" "6900 key 40 1" \
+    "7000 key 40 0" "8000 quit 0 0"
+options=()
+file=$(sed -n 's/^recording: //p' "$out/arrow")
+# The car starts at y = -40.
+expect "$(state "$file" 900 y) < -39.9" "an arrow that the menu used drove the car"
+expect "$(state "$file" $((steps - 10)) y 2) > $(state "$file" 1600 y 2) + 2" "an arrow held over a pause didn't drive on"
+[ "$(state "$file" $((steps - 10)) seen_up)" = 0 ] || fail "a shift in a pause counted later"
+[ -z "$(switches arrow ABS)" ] || fail "a key on a page switched ABS"
+# The trigger drives on as it stands. The stick is down when the pause opens, so it moves nothing, and A goes on.
+hands trigger 1700 "3600 axis 5 32767" "4000 button 6 1" "4100 button 6 0" "4500 axis 1 32767" "5000 button 6 1" \
+    "5100 button 6 0" "6000 button 0 1" "6100 button 0 0" "7000 quit 0 0"
+file=$(sed -n 's/^recording: //p' "$out/trigger")
+expect "$(state "$file" 900 y) > -39" "a trigger that was pulled on a page didn't drive"
+
+echo "== Pages: a fault as a pause opens, the third of which stops the drive, and a start from there"
+printf '%s\n' "4000 key 19 1" "4050 key 19 0" "4500 key 41 1" "4550 key 41 0" "5000 key 19 1" "5050 key 19 0" \
+    "5500 key 41 1" "5550 key 41 0" "6000 key 19 1" "6050 key 19 0" "6500 key 41 1" "6550 key 41 0" "6600 key 19 1" \
+    "6650 key 19 0" "7300 key 40 1" "7350 key 40 0" "9000 quit 0 0" > "$out/stopped.hands"
+handed() { # NAME ARGS..
+    local name=$1
+    shift
+    # Hands go through the list from the top.
+    sort -n -s -o "$out/$name.hands" "$out/$name.hands"
+    HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so \
+        start "$name" 40 --data "$out/players/$name" "$@"
+}
+handed stopped --recordings "$out/recordings" --fault-at-pause
+finish stopped 2700 3
+jumps=$(sed -n 's/ at tick .*//p' "$out/stopped" | tr '\n' ' ')
+[ "$jumps" = "Fault Fault Fault Reset " ] || fail "the jumps were: $jumps"
+replays stopped 7
+
+echo "== Pages: two drives within a second, and one whose file can't be written before one whose can"
+# From the pause, two up is "Start screen".
+again=("4400 key 41 1" "4420 key 41 0" "4450 key 82 1" "4470 key 82 0" "4500 key 82 1" "4520 key 82 0" "4550 key 40 1"
+    "4570 key 40 0" "4650 key 19 1" "4670 key 19 0")
+hands_twice=("4000 key 19 1" "4050 key 19 0" "${again[@]}")
+printf '%s\n' "${hands_twice[@]}" "4900 quit 0 0" > "$out/twice.hands"
+handed twice --recordings "$out/recordings"
+finish twice 450
+grep -qx "Start at tick 0" "$out/twice" || fail "there was no second drive"
+replays twice 0 0
+echo "in the way" > "$out/blocked"
+printf '%s\n' "${hands_twice[@]}" "8000 quit 0 0" > "$out/late.hands"
+handed late --recordings "$out/blocked"
+await late "^Start at tick 0"
+rm "$out/blocked"
+finish late 3000
+[ "$(grep -c "this drive isn't recorded: " "$out/late.err")" = 1 ] || fail "a failed recording isn't told once"
+replays late 0
+
+echo "== Pages: the car's file read on the start screen, and as a drive ends"
+cp content/cars/roadster.car "$out/test.car"
+printf '%s\n' "3950 key 62 1" "3960 key 62 0" "4000 key 19 1" "4050 key 19 0" "4380 key 62 1" "4390 key 62 0" \
+    "${again[@]}" "6500 quit 0 0" > "$out/reload.hands"
+handed reload --car "$out/test.car" --recordings "$out/recordings"
+finish reload 1900
+[ "$(grep -c "^Reload at tick" "$out/reload")" = 2 ] || fail "the car wasn't read twice"
+[ "$(grep -c "^Start at tick 0" "$out/reload")" = 1 ] || fail "there was no second drive"
+# The second car arrives in whichever drive is on by then.
+sed -n 's/^recording: //p' "$out/reload" > "$out/files"
+[ "$(wc -l < "$out/files")" = 2 ] || fail "two drives left $(wc -l < "$out/files") recordings"
+while read -r file; do
+    bazel-bin/sim/replay/tool/tool play "$file" --on "$track" | grep "^the same states" || fail "$file comes out differently"
+done < "$out/files"
+
+echo "== Pages: another drive, which leaves the session's alone"
+# Down is "Another drive". The first Enter opens it, and Escape closes it.
+printf '%s\n' "4000 key 81 1" "4050 key 81 0" "4100 key 40 1" "4150 key 40 0" "5000 key 6 1" "5050 key 6 0" \
+    "6500 key 41 1" "6550 key 41 0" "7000 key 19 1" "7050 key 19 0" "8500 quit 0 0" > "$out/sample.hands"
+handed sample --sample-page --recordings "$out/recordings"
+finish sample 1300
+[ "$steps" -le 2000 ] || fail "the session's car drove while a page showed another drive"
+replays sample 0
+
+echo "== Settings, by the gamepad, the keys and the mouse, that outlast the game"
+# Each of these is a time, a key or button, and its number: it is pressed for 40 ms.
+taps() {
+    local tap at what number
+    for tap in "$@"; do
+        IFS=: read -r at what number <<< "$tap"
+        printf '%s\n' "$at $what $number 1" "$((at + 40)) $what $number 0"
+    done
+}
+player=$out/players/settings
+is_set() { # LINE WHEN
+    grep -qx "$1" "$player/settings.txt" || fail "$2, \"$1\" isn't in the settings"
+}
+# Down to "Settings", ABS off, two tabs on, the volume two steps down, back, and out at once.
+{ taps 3500:button:12 3600:button:0 3800:button:0 4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
+  echo "4700 quit 0 0"; } > "$out/by-pad.hands"
+handed by-pad --data "$player"
+finish by-pad 0
+is_set "abs = off" "by the gamepad"
+is_set "volume = 90" "by the gamepad"
+# With the keys: the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by that, and 1
+# switches ABS on, since it was off.
+{ taps 3500:key:81 3600:key:40 3800:key:78 3900:key:81 4000:key:79 4200:key:78 4250:key:78 4300:key:81 4350:key:81 \
+      4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
+  printf '%s\n' "5200 key 44 1" "7000 quit 0 0"; } > "$out/by-keys.hands"
+handed by-keys --data "$player" --recordings "$out/recordings"
+finish by-keys 1700
+replays by-keys 0
+expect "$(state "$(sed -n 's/^recording: //p' "$out/by-keys")" 1500 y) > -39" "the new key for the throttle doesn't drive"
+[ "$(switches by-keys ABS)" = "on " ] || fail "ABS went $(switches by-keys ABS)"
+for line in "speed_unit = mph" "throttle = 44, 82" "abs = on" "volume = 90"; do is_set "$line" "by the keys"; done
+# The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
+# A picture of each page by --picture shows where these are.
+mouse=()
+for spot in 3500:125:278 4000:665:195 4500:460:115 5000:542:195; do
+    IFS=: read -r at x y <<< "$spot"
+    mouse+=("$at point $x $y" "$((at + 20)) point $((x + 10)) $y" "$((at + 40)) click 1 1" "$((at + 60)) click 1 0")
+done
+printf '%s\n' "${mouse[@]}" "5500 quit 0 0" > "$out/by-mouse.hands"
+handed by-mouse --data "$player"
+finish by-mouse 0
+is_set "traction_control = off" "by the mouse"
+engine=$(sed -n 's/^engine = //p' "$player/settings.txt")
+[ "${engine:-0}" -ge 40 ] && [ "${engine:-0}" -le 60 ] || fail "the engine is at $engine% after a click in the middle"
+
+echo "== Settings: a gamepad that goes on each page, also while one waits for a new button"
+for tab in 0 1 2 3; do
+    {
+        taps 3500:button:12 3600:button:0
+        for i in $(seq "$tab"); do taps $((3700 + 60 * i)):button:10; done
+        [ "$tab" != 3 ] || taps 4000:button:12 4050:button:12 4100:button:14 4150:button:14 4200:button:0
+        # The key can't become a button, and moves nothing. Escape twice, and "Quit?" stays unanswered.
+        echo "4400 unplug 0 0"
+        taps 4600:key:44 4800:key:41 5000:key:19
+        echo "6000 quit 0 0"
+    } > "$out/unplugged$tab.hands"
+    handed "unplugged$tab" --recordings "$out/recordings"
+    finish "unplugged$tab" 800
+    replays "unplugged$tab" 0
+    [ ! -e "$out/players/unplugged$tab/settings.txt" ] || fail "a gamepad that went changed a setting"
+done
+
+echo "== Settings: a damaged file, and a folder that can't be written"
+printf '[controls]\nrumble = loud\nwheel = 900\n[driving]\nabs = off\n' > "$player/settings.txt"
+cp "$player/settings.txt" "$out/damaged-before"
+echo "4000 quit 0 0" > "$out/damaged.hands"
+handed damaged --data "$player"
+finish damaged 0
+grep -q "settings.txt, line 2: .rumble. needs a number" "$out/damaged.err" || fail "a wrong line isn't told"
+cmp -s "$player/settings.txt" "$out/damaged-before" || fail "a damaged file changed without need"
+{ taps 3500:key:19 4000:key:30; echo "6000 quit 0 0"; } > "$out/mended.hands"
+handed mended --data "$player" --recordings "$out/recordings"
+finish mended 2000
+cmp -s "$player/settings.txt.damaged" "$out/damaged-before" || fail "the damaged file is gone"
+for line in "abs = on" "rumble = 100" "wheel = 900"; do is_set "$line" "after a damaged file"; done
+{ taps 3500:key:19 4000:key:30 6000:key:30; echo "8000 quit 0 0"; } > "$out/nowhere.hands"
+handed nowhere --data /proc/none-such --recordings "$out/recordings"
+finish nowhere 4000
+[ "$(grep -c "settings can't be saved" "$out/nowhere.err")" = 1 ] || fail "settings that can't be saved aren't told once"
+[ "$(switches nowhere ABS)" = "off on " ] || fail "without a folder, ABS went $(switches nowhere ABS)"
+
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }
 is_size() { # WANTED WHEN
@@ -316,10 +494,11 @@ is_size() { # WANTED WHEN
     done
     fail "$2, the game is $(size) and not $1"
 }
-printf '%s\n' "5000 key 68 1" "5100 key 68 0" "9000 key 68 1" "9100 key 68 0" "10000 key 41 1" "10100 key 41 0" \
+printf '%s\n' "5000 key 68 1" "5100 key 68 0" "9000 key 68 1" "9100 key 68 0" "10000 key 19 1" "10100 key 19 0" \
     "11000 key 67 1" "11100 key 67 0" "12500 key 41 1" "12600 key 41 0" "13000 key 67 1" > "$out/full.hands"
 shape=()
-HANDS=$out/full.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so start full 40 --recordings "$out/recordings"
+HANDS=$out/full.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so \
+    start full 40 --data "$out/players/full" --recordings "$out/recordings"
 is_size 1920x1080 "at the start"
 sleep 5
 is_size 1280x720 "after F11"

@@ -1,0 +1,254 @@
+//! Files in the player's folder, such as settings, laps and set-ups.
+//!
+//! A thread of its own does all of it, one thing after the other, since a disk may take longer than a frame. So a read
+//! sees the write before it. A file is written under another name, brought to the disk, and then renamed: a crash or a
+//! power cut leaves the old one or the new one, and never half of one.
+//!
+//! The package that owns a kind of file says what it is called and how large it gets, and checks what is in it. Nothing
+//! is made in the folder before the first write.
+
+#![dialect(Rust)]
+
+mod disk;
+mod names;
+#[cfg(test)]
+mod tests;
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+/// More requests than this don't wait. The next one is `Problem::Busy`.
+const MOST_WAITING: usize = 64;
+/// How long a store that is dropped may still write.
+const LAST_WRITES_MS: u64 = 2000;
+
+/// Files that belong together. It is a constant of the package that owns them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kind {
+    /// Of the files' names, with its dot.
+    pub ending: &'static str,
+    /// No larger file is written or read.
+    pub most_bytes: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The file was written, renamed or deleted.
+    Done,
+    Bytes(Vec<u8>),
+    /// Sorted by name. A folder that isn't there has none.
+    Files(Vec<Entry>),
+}
+
+/// A file in a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// Without the folder and the ending.
+    pub name: String,
+    pub bytes: u64,
+    /// When it was written, in seconds since 1970.
+    pub modified: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// There is no such file.
+    Missing,
+    TooLarge,
+    /// A name has up to four parts with a slash between them, of 1 to 64 letters, digits and hyphens each. Windows
+    /// reserves some more.
+    BadName,
+    /// Too much is waiting already, or there is no folder.
+    Busy,
+    /// In the system's words.
+    Other(String),
+}
+
+pub type Outcome = Result<Answer, Problem>;
+
+/// Where an answer will be. The work is done also if this is dropped, and then nobody hears of it.
+pub struct Ticket {
+    place: Arc<Mutex<Option<Outcome>>>,
+}
+
+impl Ticket {
+    /// The answer once it is there, and only the first time.
+    pub fn take(&self) -> Option<Outcome> {
+        self.place.lock().unwrap().take()
+    }
+}
+
+/// What the thread can do. The paths are whole.
+enum Work {
+    Write { path: String, bytes: Vec<u8> },
+    /// Up to `most` bytes from the start. A file with more is too large if it has to be `whole`.
+    Read { path: String, most: usize, is_whole: bool },
+    List { folder: String, ending: &'static str },
+    Rename { from: String, to: String },
+    Delete { path: String },
+}
+
+struct Request {
+    work: Work,
+    place: Arc<Mutex<Option<Outcome>>>,
+}
+
+struct Queue {
+    waiting: VecDeque<Request>,
+    is_finished: bool,
+}
+
+type Shared = Arc<(Mutex<Queue>, Condvar)>;
+
+pub struct Store {
+    /// `None` refuses everything.
+    folder: Option<String>,
+    shared: Shared,
+    /// `None` without a folder and once it was waited for.
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Store {
+    /// On the player's folder, which needn't be there yet. What a crash left over is removed.
+    #[unconfined]
+    pub fn new(folder: Option<String>) -> Store {
+        let queue = Queue { waiting: VecDeque::new(), is_finished: false };
+        let shared: Shared = Arc::new((Mutex::new(queue), Condvar::new()));
+        let thread = match folder.clone() {
+            Some(folder) => {
+                let theirs = shared.clone();
+                Some(thread::spawn(move || run(&folder, &theirs)))
+            }
+            None => None,
+        };
+        Store { folder, shared, thread }
+    }
+
+    /// In place of the file that has the name, if there is one. Case makes no difference in a name.
+    pub fn write(&self, kind: &Kind, name: &str, bytes: Vec<u8>) -> Ticket {
+        if bytes.len() > kind.most_bytes {
+            return answered(Err(Problem::TooLarge));
+        }
+        self.ask(self.path(kind, name).map(|path| Work::Write { path, bytes }))
+    }
+
+    pub fn read(&self, kind: &Kind, name: &str) -> Ticket {
+        self.ask(self.path(kind, name).map(|path| Work::Read { path, most: kind.most_bytes, is_whole: true }))
+    }
+
+    /// Only the first `bytes`, or less if there aren't so many, of a file of any size.
+    pub fn read_start(&self, kind: &Kind, name: &str, bytes: usize) -> Ticket {
+        let most = bytes.min(kind.most_bytes);
+        self.ask(self.path(kind, name).map(|path| Work::Read { path, most, is_whole: false }))
+    }
+
+    /// All files of a kind in a folder, whose name is like that of a file. An empty one is the player's folder itself.
+    pub fn list(&self, kind: &Kind, folder: &str) -> Ticket {
+        let Some(root) = &self.folder else { return answered(Err(Problem::Busy)) };
+        let folder = if folder.is_empty() {
+            Ok(root.clone())
+        } else {
+            names::plain(folder).map(|name| format!("{root}/{name}")).ok_or(Problem::BadName)
+        };
+        self.ask(folder.map(|folder| Work::List { folder, ending: kind.ending }))
+    }
+
+    /// Gives a file another name, or another kind, in place of what has that name.
+    pub fn rename(&self, kind: &Kind, name: &str, new_kind: &Kind, new_name: &str) -> Ticket {
+        let work = match (self.path(kind, name), self.path(new_kind, new_name)) {
+            (Ok(from), Ok(to)) => Ok(Work::Rename { from, to }),
+            (Err(problem), _) | (_, Err(problem)) => Err(problem),
+        };
+        self.ask(work)
+    }
+
+    pub fn delete(&self, kind: &Kind, name: &str) -> Ticket {
+        self.ask(self.path(kind, name).map(|path| Work::Delete { path }))
+    }
+
+    /// Does what is waiting, and takes nothing more. False if that isn't done after `most`.
+    #[unconfined]
+    pub fn finish(mut self, most: Duration) -> bool {
+        self.end(most)
+    }
+
+    #[unconfined]
+    fn end(&mut self, most: Duration) -> bool {
+        let Some(thread) = self.thread.take() else { return true };
+        let (queue, bell) = &*self.shared;
+        queue.lock().unwrap().is_finished = true;
+        bell.notify_one();
+        let began = Instant::now();
+        while !thread.is_finished() {
+            if began.elapsed() >= most {
+                // It dies with the program, and leaves whole files even so.
+                return false;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        thread.join().is_ok()
+    }
+
+    fn path(&self, kind: &Kind, name: &str) -> Result<String, Problem> {
+        let Some(root) = &self.folder else { return Err(Problem::Busy) };
+        match names::plain(name) {
+            Some(name) => Ok(format!("{root}/{name}{}", kind.ending)),
+            None => Err(Problem::BadName),
+        }
+    }
+
+    fn ask(&self, work: Result<Work, Problem>) -> Ticket {
+        let work = match work {
+            Ok(work) => work,
+            Err(problem) => return answered(Err(problem)),
+        };
+        let (queue, bell) = &*self.shared;
+        let mut held = queue.lock().unwrap();
+        if held.waiting.len() >= MOST_WAITING {
+            drop(held);
+            return answered(Err(Problem::Busy));
+        }
+        let place = Arc::new(Mutex::new(None));
+        held.waiting.push_back(Request { work, place: place.clone() });
+        drop(held);
+        bell.notify_one();
+        Ticket { place }
+    }
+}
+
+/// So that nothing is lost if the game gives up early.
+impl Drop for Store {
+    #[unconfined]
+    fn drop(&mut self) {
+        let _ = self.end(Duration::from_millis(LAST_WRITES_MS));
+    }
+}
+
+fn answered(outcome: Outcome) -> Ticket {
+    Ticket { place: Arc::new(Mutex::new(Some(outcome))) }
+}
+
+/// The thread's whole life.
+#[unconfined]
+fn run(folder: &str, shared: &Shared) {
+    disk::tidy(folder);
+    let (queue, bell) = &**shared;
+    loop {
+        let mut held = queue.lock().unwrap();
+        while held.waiting.is_empty() && !held.is_finished {
+            held = bell.wait(held).unwrap();
+        }
+        let Some(Request { work, place }) = held.waiting.pop_front() else { return };
+        drop(held);
+        let outcome = match work {
+            Work::Write { path, bytes } => disk::write(&path, &bytes),
+            Work::Read { path, most, is_whole } => disk::read(&path, most, is_whole),
+            Work::List { folder, ending } => disk::list(&folder, ending),
+            Work::Rename { from, to } => disk::rename(&from, &to),
+            Work::Delete { path } => disk::delete(&path),
+        };
+        *place.lock().unwrap() = Some(outcome);
+    }
+}

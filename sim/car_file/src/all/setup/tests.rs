@@ -206,20 +206,23 @@ fn a_file_gives_back_its_setup() {
     for _ in 0..1_000 {
         let mut fitted = garage.fit(&random_setup(&garage, &mut random));
         fitted.name = String::from("Wet & slow (2)");
-        let read = parse_setup(&write_setup(&fitted));
-        assert!(read.complaints.is_empty() && read.setup == fitted, "{fitted:?}");
+        let read = parse_setup(&write_setup(&fitted, &[]));
+        assert!(read.errors.is_empty() && read.unknown.is_empty() && read.setup == fitted, "{fitted:?}");
     }
 }
 
 #[test]
 fn a_damaged_file_gives_what_it_can() {
-    let read = parse_setup("[setup]\nname = A # b\nname = B\n[values]\nfront_axle.anti_roll = 9000\nrear_axle.anti_roll = x\n");
+    let read = parse_setup("[setup]\nname = A # b\n[values]\nfront_axle.anti_roll = 9000\nrear_axle.anti_roll = x\nfront_axle.spring = 1e999\n");
     assert!(read.setup.name == "A" && read.setup.values[0] == Some(9000.0) && read.setup.values[1].is_none());
-    assert!(read.complaints.len() == 2 && read.complaints[1].starts_with("Line 6"));
-    let read = parse_setup("[values]\nwing = 3\nfront_axle.anti_roll = 1e999\n[later]\nx = 1\ny\nz\n");
-    assert!(read.complaints.len() == 3 && read.setup == Setup::new(""));
+    assert!(read.errors.len() == 2 && read.errors[0].line == 5 && read.unknown.is_empty());
+    // What a newer version has written goes back into the file.
+    let read = parse_setup("[values]\nwing = 3\nfront_axle.anti_roll = 9000\n[later]\nx = 1\n");
+    assert!(read.errors.is_empty() && read.unknown.len() == 2);
+    let again = write_setup(&setup(&[(Value::FrontBar, 8000.0)]), &read.unknown);
+    assert!(again.contains("wing = 3") && again.contains("[later]\nx = 1") && again.contains("anti_roll = 8000"), "{again}");
 
-    let text = write_setup(&setup(&[(Value::FrontBar, 9000.0), (Value::BrakeBias, 0.71)]));
+    let text = write_setup(&setup(&[(Value::FrontBar, 9000.0), (Value::BrakeBias, 0.71)]), &[]);
     let mut random = Random(0x0F0F_1234_9999_1111);
     let odd = ['=', '[', ']', '#', '\n', '\r', '\0', '-', 'e', '9', '.', 'é', '😀'];
     for _ in 0..5_000 {
@@ -242,7 +245,7 @@ fn names_are_ones_that_a_page_can_show() {
     assert!(Setup::new("  Rain  ").name == "Rain" && Setup::new("").name == "Unnamed" && Setup::new(" ").name == "Unnamed");
     assert!(Setup::new("Süd #1\n").name == "S?d ?1");
     let long = Setup::new("a name that is much longer than the page has room for").name;
-    assert!(long.len() <= LONGEST_NAME && parse_setup(&write_setup(&Setup::new(&long))).setup.name == long, "{long}");
+    assert!(long.len() <= LONGEST_NAME && parse_setup(&write_setup(&Setup::new(&long), &[])).setup.name == long, "{long}");
 }
 
 #[test]

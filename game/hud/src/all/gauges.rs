@@ -1,37 +1,27 @@
 //! What is on the screen while driving. Numbers here are units of the design: see `Grid`.
 
-use super::canvas::{faded, Align, Area, Canvas, Colour, Grid};
 use super::lamps;
 use super::number::fixed;
-use super::sheet::DIAL_INNER;
 use super::tyre::{self, Grip, Warmth};
 use super::Hud;
+use canvas::{faded, Align, Area, Canvas, Colour, Grid, DIAL_INNER};
+pub(super) use canvas::{AMBER, CORNER, DARK, GREEN, INK, PANEL, QUIET, TRACK};
 use math::clamp_finite;
 use tb_types::{Snapshot, SurfaceKind, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};
 
-/// Linear colours. White carries the values, and only what needs attention has a colour: amber, then red.
-pub(super) const INK: Colour = [0.88, 0.90, 0.92, 1.0];
-pub(super) const QUIET: Colour = [0.40, 0.45, 0.50, 1.0];
-pub(super) const PANEL: Colour = [0.006, 0.008, 0.011, 0.93];
-pub(super) const DARK: Colour = [0.006, 0.008, 0.011, 1.0];
-pub(super) const AMBER: Colour = [1.0, 0.42, 0.02, 1.0];
+/// Linear, and only for what is worse than amber says.
 const RED: Colour = [1.0, 0.07, 0.04, 1.0];
-/// A lap that beat the best one.
-pub(super) const GREEN: Colour = [0.10, 0.62, 0.22, 1.0];
 /// A tyre that is too cold for its full grip. One that is too hot is amber.
 pub(super) const BLUE: Colour = [0.12, 0.42, 1.0, 1.0];
 /// What a wheel stands on, behind its picture.
 const GRASS: Colour = [0.05, 0.36, 0.04, 1.0];
 const GRAVEL: Colour = [0.55, 0.36, 0.14, 1.0];
 const KERB_RED: Colour = [0.42, 0.03, 0.02, 1.0];
-/// Behind a bar, where it isn't filled.
-pub(super) const TRACK: Colour = [1.0, 1.0, 1.0, 0.09];
 
 pub(super) const MARGIN: f64 = 24.0;
 pub(super) const PAD: f64 = 20.0;
 const PANEL_WIDTH: f64 = 372.0;
 const PANEL_HEIGHT: f64 = 188.0;
-pub(super) const CORNER: f64 = 10.0;
 /// Heights of capitals.
 const SPEED: f64 = 72.0;
 const GEAR: f64 = 44.0;
@@ -46,6 +36,8 @@ pub(super) const RATE_HEIGHT: f64 = 24.0;
 
 /// The narrowest window that has room for both panels at full size.
 pub(super) const WIDTH: f64 = 2.0 * PANEL_WIDTH + 3.0 * MARGIN;
+
+const KM_PER_MILE: f64 = 1.609344;
 
 /// The outer ring of the g-meter, so that the inner one is 1 g.
 const DIAL_G: f64 = 1.0 / DIAL_INNER;
@@ -73,7 +65,7 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scal
     }
     rev_bar(canvas, &right, hud, snapshot);
     gear(canvas, &right, hud, snapshot);
-    speed(canvas, &right, snapshot);
+    speed(canvas, &right, snapshot, hud.style.is_mph);
     lamps::draw(canvas, &right, &hud.lamps, snapshot);
     pedals(canvas, &right, snapshot);
     steering(canvas, &right, snapshot);
@@ -164,11 +156,12 @@ pub(super) fn gear_name(gear: i32) -> String {
     }
 }
 
-fn speed(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot) {
-    let kmh = KMH_PER_M_S * snapshot.body.velocity.length();
+fn speed(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot, is_mph: bool) {
+    let (unit, name) = if is_mph { (KMH_PER_M_S / KM_PER_MILE, "mph") } else { (KMH_PER_M_S, "km/h") };
+    let speed = unit * snapshot.body.velocity.length();
     let baseline = grid.down(70.0 + SPEED);
-    canvas.text(grid.across(268.0), baseline, Align::Right, grid.scale * SPEED, &fixed(kmh, 0, 999.0), INK);
-    canvas.text(grid.across(272.0), baseline, Align::Left, grid.scale * LABEL, "km/h", QUIET);
+    canvas.text(grid.across(268.0), baseline, Align::Right, grid.scale * SPEED, &fixed(speed, 0, 999.0), INK);
+    canvas.text(grid.across(272.0), baseline, Align::Left, grid.scale * LABEL, name, QUIET);
 }
 
 /// Brake and throttle, side by side as the pedals are.

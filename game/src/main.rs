@@ -3,6 +3,7 @@
 //! Everything that is only for tests is an option, and `options.rs` lists them.
 
 mod files;
+mod game;
 mod loading;
 mod notice;
 mod options;
@@ -11,14 +12,17 @@ mod picture;
 mod play;
 mod recording;
 mod rumble;
+mod screens;
 mod script;
 mod sound;
 mod statistics;
 
 use options::{Options, Parsed};
+use settings::{Keeper, Opened, Setting};
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::Instant;
+use store::Store;
 
 fn main() -> ExitCode {
     let began = Instant::now();
@@ -44,8 +48,27 @@ fn started(options: &Options, began: Instant) -> Result<(), String> {
         Some(path) => Some(loading::start(path)?),
         None => None,
     };
-    say(&play::play(options, car, track, began)?);
+    let store = Store::new(options.data.clone());
+    let opened = settled(options, &store);
+    say(&play::play(options, car, track, store, opened, began)?);
     Ok(())
+}
+
+/// The player's settings, and what the options change of them for this run.
+fn settled(options: &Options, store: &Store) -> Opened {
+    let mut opened = if options.data.is_none() && options.script.is_some() { Keeper::idle() } else { Keeper::open(store) };
+    let is_off = [
+        (Setting::Abs, !options.aids.has_abs),
+        (Setting::TractionControl, !options.aids.has_traction_control),
+        (Setting::Automatic, !options.is_automatic),
+        (Setting::Fullscreen, options.window),
+    ];
+    for (setting, is_off) in is_off {
+        if is_off {
+            opened.settings.suppose(setting, 0.0);
+        }
+    }
+    opened
 }
 
 /// `println!` would panic if nobody reads the output any more.

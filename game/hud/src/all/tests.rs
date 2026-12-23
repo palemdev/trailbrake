@@ -1,15 +1,11 @@
-use super::canvas::Canvas;
 use super::lamps::{Lamp, Lamps};
 use super::laps::{finished, Finished};
 use super::map::Map;
-use super::face;
-use super::messages::CONTROLS;
-use super::notice::{cleaned, wrapped};
 use super::number::{clock, difference, fixed};
-use super::sheet::{Cell, Sheet, Size, WIDTH};
 use super::gauges::{AMBER, BLUE, INK, QUIET};
 use super::tyre::{grip, Grip};
-use super::{letters, Hud};
+use super::{Hud, Style};
+use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
 use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
 
@@ -156,7 +152,6 @@ fn full() -> Hud {
     hud.set_laps(Some(timed(107_000, None, Some(107_500))));
     hud.set_laps(Some(timed(1500, Some(107_100), Some(107_100))));
     hud.set_map(square());
-    hud.set_title(String::from("A track with quite a long name, a car with quite a long name"));
     hud.set_notice(Some(String::from(LONG)));
     hud
 }
@@ -228,68 +223,6 @@ fn gears_have_names() {
     assert!(super::gauges::gear_name(0) == "N");
     assert!(super::gauges::gear_name(1) == "1");
     assert!(super::gauges::gear_name(12) == "12");
-}
-
-#[test]
-fn every_drawing_is_in_the_image_and_apart_from_the_others() {
-    let image = letters();
-    let sheet = Sheet::new();
-    assert!(image.width == WIDTH && image.height == sheet.height);
-    assert!(image.width <= 8192 && image.height <= 8192);
-    assert!(image.rgba.len() == image.width as usize * image.height as usize * 4);
-    let alpha = |x: u32, y: u32| image.rgba[(y as usize * WIDTH as usize + x as usize) * 4 + 3];
-    let mut cells = Vec::new();
-    for size in &sheet.sizes {
-        for code in face::FIRST..=face::LAST {
-            if let Some(cell) = size.cell(code) {
-                cells.push(cell);
-            }
-            assert!(!size.is_full || size.cell(code).is_some());
-        }
-    }
-    for round in &sheet.discs {
-        cells.push(round.cell);
-    }
-    for dashes in &sheet.dashes {
-        for &cell in &dashes.cells {
-            cells.push(cell);
-        }
-    }
-    for round in &sheet.dials {
-        cells.push(round.cell);
-    }
-    assert!(cells.len() == 18 * 94 + 9 * 13 + 14 + 12 + 6 * 32);
-    for cell in &cells {
-        // A clear frame around each, and something fully covered in it.
-        for x in cell.x - 1..cell.x + cell.width + 1 {
-            assert!(alpha(x, cell.y - 1) == 0 && alpha(x, cell.y + cell.height) == 0);
-        }
-        for y in cell.y - 1..cell.y + cell.height + 1 {
-            assert!(alpha(cell.x - 1, y) == 0 && alpha(cell.x + cell.width, y) == 0);
-        }
-        let mut strongest = 0;
-        for y in cell.y..cell.y + cell.height {
-            for x in cell.x..cell.x + cell.width {
-                strongest = strongest.max(alpha(x, y));
-            }
-        }
-        assert!(strongest > 200);
-    }
-}
-
-#[test]
-fn digits_are_equally_wide() {
-    let sheet = Sheet::new();
-    for size in &sheet.sizes {
-        let zero = size.cell(b'0').unwrap().width;
-        for code in b'1'..=b'9' {
-            assert!(size.cell(code).unwrap().width == zero);
-        }
-    }
-    let canvas = Canvas::new(&sheet, WHITE, 100.0, 100.0);
-    assert!(canvas.measure("111", 13.0) == canvas.measure("888", 13.0));
-    // Letters differ: an i is narrower than an m.
-    assert!(canvas.measure("i", 13.0) < canvas.measure("m", 13.0));
 }
 
 #[test]
@@ -539,11 +472,6 @@ fn a_tyre_shows_its_temperature_and_its_tread() {
 
 #[test]
 fn only_letters_that_exist_are_written() {
-    for row in &CONTROLS {
-        for text in row {
-            assert!(!text.is_empty());
-        }
-    }
     let hud = Hud::new(&car(), WHITE);
     let sheet = Sheet::new();
     let mut stalled = driving();
@@ -563,20 +491,41 @@ fn only_letters_that_exist_are_written() {
 }
 
 #[test]
-fn a_stop_is_explained() {
+fn the_driver_chooses_the_style() {
+    let mut hud = Hud::new(&car(), WHITE);
+    let mut stalled = driving();
+    stalled.is_stalled = true;
+    let count = |hud: &Hud, snapshot: &Snapshot| hud.quads(snapshot, Phase::Running, 144.0, FULL_HD).len();
+    let (before, before_stalled) = (count(&hud, &driving()), count(&hud, &stalled));
+    let mut style = Style { is_mph: true, has_frame_rate: true, throttle: String::from("right trigger or \u{fc}W") };
+    hud.set_style(&style);
+    // 120 km/h are 75 mph, which has one digit less and one letter less. A letter that the typeface lacks is a question mark.
+    assert!(count(&hud, &driving()) == before - 2);
+    assert!(count(&hud, &stalled) == before_stalled - 2 + 4);
+    // `144 fps` has six letters on a panel of 7 quads.
+    style.has_frame_rate = false;
+    hud.set_style(&style);
+    assert!(count(&hud, &driving()) == before - 2 - 6 - 7);
+    // The longest name of a key stays on the panel, which is 480 wide in the middle.
+    style.throttle = "WW ".repeat(30);
+    hud.set_style(&style);
+    for quad in hud.quads(&stalled, Phase::Running, 144.0, FULL_HD) {
+        let is_advice = quad.y > 151.0 + 60.0 && quad.y < 151.0 + 104.0 && quad.x > 400.0 && quad.x < 1500.0;
+        assert!(!is_advice || (quad.x >= 720.0 && quad.x + quad.w <= 1200.0));
+    }
+}
+
+#[test]
+fn a_stalled_engine_is_explained() {
     let hud = Hud::new(&car(), WHITE);
-    let sheet = Sheet::new();
     let count = |snapshot: &Snapshot, phase: Phase| hud.quads(snapshot, phase, 60.0, FULL_HD).len();
     let mut stalled = driving();
     stalled.is_stalled = true;
-    // "Engine stalled" and what to do have 13 and 40 letters, on a panel of 7 quads.
-    assert!(count(&stalled, Phase::Running) == count(&driving(), Phase::Running) + 13 + 40 + 7);
+    // "Engine stalled" and what to do have 13 and 37 letters, on a panel of 7 quads.
+    assert!(count(&stalled, Phase::Running) == count(&driving(), Phase::Running) + 13 + 37 + 7);
     assert!(count(&stalled, Phase::Paused) == count(&driving(), Phase::Paused));
-    for (phase, initial) in [(Phase::Paused, b'P'), (Phase::Faulted, b'S')] {
-        let shown = hud.quads(&driving(), phase, 60.0, FULL_HD);
-        assert!(count_at(&shown, 0.0, 0.0, 1920.0, 1080.0) == 1);
-        assert!(places(&shown, &sheet, 28.0, initial).len() == 1);
-    }
+    // Beside a menu, the display is the same but for messages.
+    assert!(count(&driving(), Phase::Paused) == count(&driving(), Phase::Running));
 }
 
 #[test]
@@ -617,7 +566,7 @@ fn quads_are_finite_and_in_the_window() {
                 for hud in [&plain, &full] {
                     let shown = hud.quads(&snapshot, phase, snapshot.control.brake, size);
                     // The backend takes 65536 a frame.
-                    assert!(shown.len() < if phase == Phase::Running { 800 } else { 1400 }, "{}", shown.len());
+                    assert!(shown.len() < 800, "{}", shown.len());
                     for quad in &shown {
                         assert!(is_fine(quad, size));
                     }
@@ -872,57 +821,21 @@ fn a_map_needs_an_extent() {
 }
 
 #[test]
-fn text_becomes_what_can_be_written() {
-    assert!(cleaned("Recovered") == Some(String::from("Recovered")));
-    assert!(cleaned("  a\tb\r\nc \n") == Some(String::from("a b\nc")));
-    // One question mark for each letter, however many bytes it has.
-    assert!(cleaned("Gr\u{fc}n \u{8d64}\u{7}") == Some(String::from("Gr?n ??")));
-    assert!(cleaned("\u{201c}a\u{201d} \u{2013} it\u{2019}s") == Some(String::from("\"a\" - it's")));
-    assert!(cleaned("").is_none() && cleaned(" \n \t").is_none());
-    let mut endless = String::new();
-    for _ in 0..100_000 {
-        endless.push('x');
-    }
-    assert!(cleaned(&endless).unwrap().len() == 600);
-}
-
-#[test]
-fn long_text_is_wrapped_and_then_cut() {
-    let sheet = Sheet::new();
-    let canvas = Canvas::new(&sheet, WHITE, 1000.0, 1000.0);
-    // Digits are all equally wide.
-    let digit = canvas.measure("0", 13.0);
-    let ten = 10.0 * digit + 0.1;
-    let wrap = |text: &str, most: usize| wrapped(&canvas, text, 13.0, ten, most);
-    assert!(wrap("1234567890", 3) == ["1234567890"]);
-    assert!(wrap("12345 67890 12", 3) == ["12345", "67890 12"]);
-    assert!(wrap("123456789012345", 3) == ["1234567890", "12345"]);
-    assert!(wrap("1\n\n2", 3) == ["1", "2"]);
-    let cut = wrap("1234567890 1234567890 1234567890", 2);
-    assert!(cut.len() == 2 && cut[0] == "1234567890" && cut[1].ends_with("..."));
-    for line in &wrap(LONG, 3) {
-        assert!(canvas.measure(line, 13.0) <= ten);
-    }
-    // No room at all is no reason to go on forever.
-    assert!(wrapped(&canvas, LONG, 13.0, 0.0, 3).len() == 3);
-}
-
-#[test]
-fn a_notice_and_the_title_are_shown() {
+fn a_notice_is_shown_on_top() {
     let sheet = Sheet::new();
     let mut hud = Hud::new(&car(), WHITE);
     let count = |hud: &Hud, phase: Phase| hud.quads(&driving(), phase, 60.0, FULL_HD).len();
     let (running, paused) = (count(&hud, Phase::Running), count(&hud, Phase::Paused));
     // Seven quads of a panel, a mark and nine letters.
     hud.set_notice(Some(String::from("Recovered")));
-    assert!(count(&hud, Phase::Running) == running + 17 && count(&hud, Phase::Paused) == paused + 17);
+    assert!(count(&hud, Phase::Running) == running + 17 && count(&hud, Phase::Paused) == paused);
+    // Its panel ends where it says.
+    let (alone, bottom) = hud.notice(FULL_HD);
+    assert!(alone.len() == 17 && bottom > 24.0 && bottom < 100.0);
     hud.set_notice(Some(String::from("\u{8d64}")));
     assert!(places(&hud.quads(&driving(), Phase::Running, 60.0, FULL_HD), &sheet, 14.0, b'?').len() == 1);
     hud.set_notice(None);
-    assert!(count(&hud, Phase::Running) == running);
-    // The title is on the pause screen only.
-    hud.set_title(String::from("Ring, car"));
-    assert!(count(&hud, Phase::Running) == running && count(&hud, Phase::Paused) == paused + 8);
+    assert!(count(&hud, Phase::Running) == running && hud.notice(FULL_HD).0.is_empty() && hud.notice(FULL_HD).1 == 0.0);
 }
 
 #[test]

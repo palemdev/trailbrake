@@ -15,21 +15,25 @@ usage: game [OPTION]...
   --car FILE       the car to drive; F5 reads it again
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
                    this is given more than once
-  --window         open in a window and not in fullscreen; F11 changes it at any time
+  --window         open in a window, whatever the settings say; F11 changes it at any time
   --no-abs         start with ABS off; 1 or the D-pad's left switches it at any time
   --no-tc          start with traction control off; 2 or the D-pad's right switches it at any time
   --manual         start with shifting by hand; 3 or the D-pad's up switches it at any time
   --cold-tyres     new tyres are as cold as the air, at the start, after a reset and with F5
   --mute           no sound
-  --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
+  --data DIR       the player's folder, for the settings and all else that the game keeps: $XDG_DATA_HOME/trailbrake if
+                   left out
+  --recordings DIR where each drive is recorded: recordings in the player's folder if left out
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
   --shaders DIR    where the compiled shaders are
   --name NAME      the window's title
 For tests:
-  --go             start driving at once, and not paused
+  --go             start driving at once, and not on the start screen
+  --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
+  --fault-at-pause the simulation fails just as a pause opens
   --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, or lap, which needs
-                   a track. This is recorded only with --recordings
+                   a track. This is recorded only with --recordings, and reads and saves settings only with --data
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
@@ -45,13 +49,15 @@ pub struct Options {
     pub track: Option<String>,
     pub shaders: String,
     pub name: String,
-    /// Those that are on at the start.
+    /// Those that an option doesn't switch off for this run. The settings say which are on otherwise.
     pub aids: Aids,
-    /// Whether the gears change by themselves at the start.
+    /// The same for automatic shifting.
     pub is_automatic: bool,
     pub new_tyres: NewTyres,
     pub mute: bool,
     pub window: bool,
+    /// The player's folder. `None` if there is none, and in a script that isn't given one.
+    pub data: Option<String>,
     /// The folder for them. `None` records nothing.
     pub recordings: Option<String>,
     pub frames: Option<u64>,
@@ -63,6 +69,8 @@ pub struct Options {
     pub film: bool,
     pub validation: bool,
     pub go: bool,
+    pub has_sample_page: bool,
+    pub fails_at_pause: bool,
 }
 
 pub enum Parsed {
@@ -88,6 +96,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         new_tyres: NewTyres::Warm,
         mute: false,
         window: false,
+        data: None,
         recordings: None,
         frames: None,
         script: None,
@@ -97,6 +106,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         film: false,
         validation: false,
         go: false,
+        has_sample_page: false,
+        fails_at_pause: false,
     };
     let mut at = 1;
     while at < args.len() {
@@ -110,6 +121,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--go" => {
                 options.go = true;
+                continue;
+            }
+            "--fault-at-pause" => {
+                options.fails_at_pause = true;
+                continue;
+            }
+            "--sample-page" => {
+                options.has_sample_page = true;
                 continue;
             }
             "--window" => {
@@ -144,7 +163,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 wants_plane = true;
                 continue;
             }
-            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames"
+            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings" | "--frames"
             | "--script" | "--frame-rate" | "--stall" | "--picture" => {}
             _ => return Err(format!("there is no option {name}")),
         }
@@ -163,6 +182,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--content" => content = value,
             "--shaders" => options.shaders = value,
             "--name" => options.name = value,
+            "--data" => options.data = Some(value),
             "--recordings" => options.recordings = Some(value),
             "--picture" => options.picture = Some(value),
             "--frames" => options.frames = Some(number(name, &value)?),
@@ -178,9 +198,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     if !wants_plane {
         options.track = track.or(DEFAULT_TRACK.map(|file| format!("{content}/tracks/{file}")));
     }
-    // The recordings of tests would push the driver's out.
-    if options.recordings.is_none() && options.script.is_none() {
-        options.recordings = own_folder().map(|folder| format!("{folder}/trailbrake/recordings"));
+    // Tests mustn't change the player's settings, and their recordings would push the driver's out.
+    if options.script.is_none() {
+        if options.data.is_none() {
+            options.data = own_folder().map(|folder| format!("{folder}/trailbrake"));
+        }
+        if options.recordings.is_none() {
+            options.recordings = options.data.as_ref().map(|folder| format!("{folder}/recordings"));
+        }
     }
     if options.track.is_none() && options.script == Some(Script::Lap) {
         return Err(String::from("the script lap needs a track"));

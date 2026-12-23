@@ -5,7 +5,7 @@
 
 use chassis::front_transfer_share;
 use sim::Car;
-use tb_text::Reader;
+use tb_text::{Reader, TextError, Unknown, Writer};
 
 #[cfg(test)]
 mod tests;
@@ -431,73 +431,43 @@ pub fn with_setup(text: &str, setup: &Setup) -> String {
     result
 }
 
-/// For a file of its own. `parse_setup` reads it.
-pub fn write_setup(setup: &Setup) -> String {
-    let mut text = format!("# A car's setup for Trailbrake: what differs from the car's own values, in SI units.\n[setup]\nname = {}\n\n[values]\n", clean(&setup.name));
-    for value in Value::ALL {
-        if let Some(number) = setup.values[value as usize] {
-            text.push_str(&format!("{} = {number}\n", value.path()));
-        }
-    }
-    text
-}
-
 /// A setup from a file that may be damaged, or from another version.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadSetup {
     pub setup: Setup,
-    /// What was left out, for people. If there is any, the file should stay as it is.
-    pub complaints: Vec<String>,
+    /// What was left out. If there is anything, the file should stay as it is.
+    pub errors: Vec<TextError>,
+    /// What only a newer version knows. `write_setup` keeps it.
+    pub unknown: Vec<Unknown>,
 }
 
 /// Takes what it can read. It never fails, and it takes any text without panicking.
 pub fn parse_setup(text: &str) -> ReadSetup {
-    let mut read = ReadSetup { setup: Setup::new(""), complaints: Vec::new() };
-    let mut has_name = false;
-    let mut section = "";
-    let mut number = 0;
-    for whole in text.lines() {
-        number += 1;
-        let content = match whole.split_once('#') {
-            Some((before, _)) => before.trim(),
-            None => whole.trim(),
-        };
-        if content.is_empty() {
-            continue;
-        }
-        if let Some(rest) = content.strip_prefix('[') {
-            section = rest.strip_suffix(']').unwrap_or("").trim();
-            continue;
-        }
-        let Some((name, value)) = content.split_once('=') else {
-            read.complain(number, "can't be read");
-            continue;
-        };
-        let (name, value) = (name.trim(), value.trim());
-        if section == "setup" && name == "name" && !has_name {
-            has_name = true;
-            read.setup.name = clean(value);
-            continue;
-        }
-        let known = if section == "values" { Value::ALL.iter().find(|known| known.path() == name) } else { None };
-        match (known, value.parse::<f64>()) {
-            (Some(known), Ok(value)) if value.is_finite() && read.setup.values[*known as usize].is_none() => {
-                read.setup.values[*known as usize] = Some(value);
+    let read = tb_text::read_leniently(text, |file| {
+        let mut setup = Setup::new(&file.words_if("setup", "name").unwrap_or_default());
+        for value in Value::ALL {
+            // A wrong number isn't one of them either.
+            let number = file.number_or("values", &value.path(), f64::NAN, f64::MIN, f64::MAX);
+            if number.is_finite() {
+                setup.values[value as usize] = Some(number);
             }
-            (Some(_), _) => read.complain(number, "can't be used"),
-            (None, _) => read.complain(number, "isn't known to this version"),
         }
-    }
-    read
+        setup
+    });
+    ReadSetup { setup: read.value, errors: read.errors, unknown: read.unknown }
 }
 
-impl ReadSetup {
-    fn complain(&mut self, line: usize, what: &str) {
-        // A page shows a few lines.
-        if self.complaints.len() < 3 {
-            self.complaints.push(format!("Line {line} {what}"));
+/// For a file of its own. `parse_setup` reads it.
+pub fn write_setup(setup: &Setup, unknown: &[Unknown]) -> String {
+    let mut writer = Writer::new();
+    writer.words("setup", "name", &clean(&setup.name));
+    for value in Value::ALL {
+        if let Some(number) = setup.values[value as usize] {
+            writer.number("values", &value.path(), number);
         }
     }
+    writer.keep(unknown);
+    writer.finish("A car's setup for Trailbrake: what differs from the car's own values, in SI units.")
 }
 
 /// A name that a page can show.

@@ -133,10 +133,14 @@ SDL_Window *tb_platform_window(void) {
     return window;
 }
 
-// SDL's relative mode. SDL ends it with the focus and takes it up again by itself.
-bool tb_platform_capture_mouse(bool on) {
-    if (SDL_GetWindowRelativeMouseMode(window) == on) return true;
-    return SDL_SetWindowRelativeMouseMode(window, on);
+// Capturing is SDL's relative mode, which hides the pointer too. SDL ends it with the focus and takes it up again by
+// itself.
+bool tb_platform_mouse_mode(uint32_t mode) {
+    const bool captured = mode == TB_MOUSE_CAPTURED;
+    if (SDL_GetWindowRelativeMouseMode(window) != captured && !SDL_SetWindowRelativeMouseMode(window, captured)) {
+        return false;
+    }
+    return mode == TB_MOUSE_HIDDEN ? SDL_HideCursor() : SDL_ShowCursor();
 }
 
 // ---- Gamepads --------------------------------------------------------------------------------
@@ -174,6 +178,17 @@ static bool close_pad(SDL_JoystickID id) {
     return true;
 }
 
+static int32_t pad_kind(SDL_JoystickID id) {
+    const Pad *pad = find_pad(id);
+    if (pad == NULL) return TB_PAD_XBOX;
+    switch (SDL_GetGamepadType(pad->gamepad)) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5: return TB_PAD_PLAYSTATION;
+    default: return TB_PAD_XBOX;
+    }
+}
+
 // SDL's axes run from -32768 to 32767, and its triggers from 0 to 32767.
 static float axis_value(uint32_t axis, int16_t raw) {
     if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
@@ -194,6 +209,12 @@ int32_t tb_platform_rumble(uint32_t device, float low, float high, uint32_t dura
 }
 
 // ---- Events ----------------------------------------------------------------------------------
+
+// A place in the window from SDL's points to whole pixels. The limit keeps what any code may push within an int32_t, and
+// exact as a float.
+static int32_t pixel_of(float place, float density) {
+    return (int32_t)floorf(SDL_clamp(finite_or(place * density, 0.0f), -1e6f, 1e6f));
+}
 
 // Translates one SDL event. False if there is nothing to report. Sets `*resized` if the swapchain has
 // to be looked at. Ids, axes and buttons are checked because any code in the process can push events.
@@ -219,10 +240,14 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+        *resized = true;
+        return false;
     case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
     case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
         *resized = true;
-        return false;
+        out->kind = TB_EVENT_FULLSCREEN;
+        out->a = event->type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
+        return true;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         out->kind = TB_EVENT_FOCUS;
@@ -258,6 +283,8 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
         out->kind = TB_EVENT_MOUSE_MOVE;
         out->x = finite_or(event->motion.xrel * density, 0.0f);
         out->y = finite_or(event->motion.yrel * density, 0.0f);
+        out->a = pixel_of(event->motion.x, pixel_density());
+        out->b = pixel_of(event->motion.y, pixel_density());
         return true;
     }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -265,6 +292,8 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
         out->kind = TB_EVENT_MOUSE_BUTTON;
         out->a = event->button.button;
         out->b = event->button.down;
+        out->x = (float)pixel_of(event->button.x, pixel_density());
+        out->y = (float)pixel_of(event->button.y, pixel_density());
         return true;
     case SDL_EVENT_MOUSE_WHEEL:
         out->kind = TB_EVENT_MOUSE_WHEEL;
@@ -277,7 +306,9 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
     case SDL_EVENT_GAMEPAD_ADDED:
         out->kind = TB_EVENT_PAD_ADDED;
         out->device = event->gdevice.which;
-        return open_pad(event->gdevice.which);
+        if (!open_pad(event->gdevice.which)) return false;
+        out->a = pad_kind(event->gdevice.which);
+        return true;
     case SDL_EVENT_GAMEPAD_REMOVED:
         out->kind = TB_EVENT_PAD_REMOVED;
         out->device = event->gdevice.which;

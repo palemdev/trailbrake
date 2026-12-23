@@ -9,6 +9,8 @@ usage:
   tools/rbuild run    //spikes/s2/s2_simlab -- ARGS       prove, build, then run in your folder
   tools/rbuild quick  //spikes/s2/s2_simlab [-- ARGS]     compile without proofs and without Bazel, then run
   tools/rbuild quick --build-only //spikes/s2/s2_simlab   the same, but don't run it
+  tools/rbuild build --output_groups=code //spikes/s2/s2_math
+                                                          compile a library without proving it
   tools/rbuild status                                     who builds, who waits, and the last builds
   tools/rbuild query|cquery|aquery|info|mod ..            any other Bazel command
 
@@ -162,7 +164,7 @@ class Tree:
 
 
 def acquire(worktree, what, count):
-    """Waits for `count` trees. One that this worktree used last comes first, and then the one idle for longest."""
+    """Waits for `count` trees. This worktree's latest comes first, and then the one idle for longest."""
     trees = [Tree(index) for index in range(TREES)]
     ticket, held, told, start = Ticket("%s: %s" % (worktree, what)), [], None, time.time()
     try:
@@ -170,7 +172,11 @@ def acquire(worktree, what, count):
             ahead = ticket.ahead()
             if ahead == 0:
                 notes = {tree.index: tree.note() for tree in trees}
-                order = lambda tree: (notes[tree.index]["worktree"] != str(worktree), notes[tree.index]["time"])
+
+                def order(tree):
+                    note = notes[tree.index]
+                    return (0, -note["time"]) if note["worktree"] == str(worktree) else (1, note["time"])
+
                 for tree in sorted((it for it in trees if not it.lock), key=order):
                     if len(held) < count and tree.acquire():
                         held.append(tree)
@@ -642,6 +648,8 @@ def quick(worktree, folder, words):
         fail("`quick` takes one target, and before it only --build-only, -O3 or --baseline")
     label, packages = whole_label(targets[0], folder), {}
     package, program = crate_of(worktree, label, packages)
+    if not program["is_program"]:
+        fail("`quick` takes a program. To compile a library without proving it, use `build --output_groups=code %s`" % label)
 
     library = library_code(worktree)
     crates = ["%s=%s" % (name, ",".join([str(library / name / (name + ".rti")), *below])) for name, below in LIBRARY.items()]
@@ -688,7 +696,7 @@ def quick(worktree, folder, words):
         fresh.unlink(missing_ok=True)
         return code if code > 0 else 128 - code
     fresh.replace(out)
-    if only_build or not program["is_program"]:
+    if only_build:
         say("built %s, with no proofs" % out)
         return 0
     os.execv(out, [str(out), *after])

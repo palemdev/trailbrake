@@ -6,7 +6,7 @@ use super::sheet::DIAL_INNER;
 use super::tyre::{self, Grip};
 use super::Hud;
 use math::clamp_finite;
-use tb_types::{Snapshot, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};
+use tb_types::{Snapshot, SurfaceKind, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};
 
 /// Linear colours. White carries the values, and only what needs attention has a colour: amber, then red.
 pub(super) const INK: Colour = [0.88, 0.90, 0.92, 1.0];
@@ -15,11 +15,17 @@ pub(super) const PANEL: Colour = [0.006, 0.008, 0.011, 0.93];
 pub(super) const DARK: Colour = [0.006, 0.008, 0.011, 1.0];
 pub(super) const AMBER: Colour = [1.0, 0.42, 0.02, 1.0];
 const RED: Colour = [1.0, 0.07, 0.04, 1.0];
+/// A lap that beat the best one.
+pub(super) const GREEN: Colour = [0.10, 0.62, 0.22, 1.0];
+/// What a wheel stands on, behind its picture.
+const GRASS: Colour = [0.05, 0.36, 0.04, 1.0];
+const GRAVEL: Colour = [0.55, 0.36, 0.14, 1.0];
+const KERB_RED: Colour = [0.42, 0.03, 0.02, 1.0];
 /// Behind a bar, where it isn't filled.
 const TRACK: Colour = [1.0, 1.0, 1.0, 0.09];
 
-const MARGIN: f64 = 24.0;
-const PAD: f64 = 20.0;
+pub(super) const MARGIN: f64 = 24.0;
+pub(super) const PAD: f64 = 20.0;
 const PANEL_WIDTH: f64 = 372.0;
 const PANEL_HEIGHT: f64 = 188.0;
 pub(super) const CORNER: f64 = 10.0;
@@ -29,7 +35,9 @@ const GEAR: f64 = 44.0;
 const VALUE: f64 = 13.0;
 /// Length of a pedal's bar.
 const PEDAL: f64 = 54.0;
-const LABEL: f64 = 11.0;
+pub(super) const LABEL: f64 = 11.0;
+/// Of the frame rate's panel, at the top right.
+pub(super) const RATE_HEIGHT: f64 = 24.0;
 
 /// The narrowest window that has room for both panels at full size.
 pub(super) const WIDTH: f64 = 2.0 * PANEL_WIDTH + 3.0 * MARGIN;
@@ -38,6 +46,8 @@ pub(super) const WIDTH: f64 = 2.0 * PANEL_WIDTH + 3.0 * MARGIN;
 const DIAL_G: f64 = 1.0 / DIAL_INNER;
 /// A tyre's picture is full at this many times its load at rest.
 const FULL_LOAD: f64 = 2.5;
+/// How far the colour of the ground reaches out around a tyre, so that a full load doesn't hide it.
+const FRAME: f64 = 3.0;
 /// The slip bar is full at this many times the slip with the most force.
 const FULL_SLIP: f64 = 2.0;
 
@@ -175,7 +185,8 @@ fn steering(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot) {
 }
 
 /// Seen from above, so the front wheels are at the top. Each picture fills with the load, and a thin line across it is
-/// the load at rest. The bar beside it is the slip, and its mark is where the tyre gives the most force.
+/// the load at rest. The bar beside it is the slip, and its mark is where the tyre gives the most force. Beside the
+/// asphalt, the picture's back shows what the wheel stands on, and a word says it.
 fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
     let (width, height) = (24.0, 64.0);
     for number in 0..4 {
@@ -193,7 +204,26 @@ fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
         // Mirrored about the car's middle: text, tyre, slip.
         let (tile, bar) = if is_left { (74.0, 102.0) } else { (128.0, 118.0) };
         let place = grid.area(tile, y, width, height);
-        canvas.panel(place, grid.scale * 5.0, TRACK);
+        let framed = grid.area(tile - FRAME, y - FRAME, width + 2.0 * FRAME, height + 2.0 * FRAME);
+        let ground = if wheel.is_touching() { wheel.surface } else { SurfaceKind::Asphalt };
+        let below = match ground {
+            SurfaceKind::Asphalt => {
+                canvas.panel(place, grid.scale * 5.0, TRACK);
+                ""
+            }
+            SurfaceKind::Kerb => {
+                kerb(canvas, grid, tile - FRAME, y - FRAME, width + 2.0 * FRAME, height + 2.0 * FRAME);
+                "KERB"
+            }
+            SurfaceKind::Grass => {
+                canvas.panel(framed, grid.scale * 7.0, GRASS);
+                "GRASS"
+            }
+            SurfaceKind::Gravel => {
+                canvas.panel(framed, grid.scale * 7.0, GRAVEL);
+                "GRAVEL"
+            }
+        };
         let full = height * share(wheel.load / (FULL_LOAD * axle.load_at_rest));
         canvas.panel(grid.area(tile, y + height - full, width, full), grid.scale * 5.0, colour);
         let rest = grid.area(tile, y + height * (1.0 - 1.0 / FULL_LOAD), width, 2.0);
@@ -210,6 +240,17 @@ fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
         let kilonewtons = fixed(wheel.load / 1000.0, 1, 99.9);
         canvas.text(x, grid.down(y + 0.5 * height), align, grid.scale * VALUE, &kilonewtons, INK);
         canvas.text(x, grid.down(y + 0.5 * height + 18.0), align, grid.scale * LABEL, word, colour);
+        canvas.text(x, grid.down(y + 0.5 * height - 21.0), align, grid.scale * LABEL, below, QUIET);
+    }
+}
+
+/// White and red stripes. The corners are white.
+fn kerb(canvas: &mut Canvas<'_>, grid: &Grid, x: f64, y: f64, width: f64, height: f64) {
+    canvas.panel(grid.area(x, y, width, height), grid.scale * 7.0, faded(INK, 0.45));
+    let stripe = height / 7.0;
+    for i in 0..3 {
+        let top = y + (2 * i + 1) as f64 * stripe;
+        canvas.fill(grid.area(x, top, width, stripe), KERB_RED);
     }
 }
 
@@ -242,7 +283,7 @@ pub(super) fn frame_rate(canvas: &mut Canvas<'_>, frames_per_second: f64, scale:
     let text = fixed(frames_per_second, 0, 9999.0);
     let capital = scale * LABEL;
     let (number, unit) = (canvas.measure(&text, capital), canvas.measure(" fps", capital));
-    let (height, pad) = ((scale * 24.0).round(), (scale * 8.0).round());
+    let (height, pad) = ((scale * RATE_HEIGHT).round(), (scale * 8.0).round());
     let right = canvas.window().w - (scale * MARGIN).round();
     let top = (scale * MARGIN).round();
     let width = number + unit + 2.0 * pad;

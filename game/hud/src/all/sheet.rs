@@ -19,6 +19,15 @@ const DISC_RADII: [u32; 14] = [48, 40, 32, 24, 20, 16, 14, 12, 10, 8, 6, 5, 4, 3
 /// Radii of the g-meter's face. Those for windows 2160, 1440, 1080 and 720 pixels high are among them.
 const DIAL_RADII: [u32; 12] = [128, 116, 96, 77, 66, 58, 50, 45, 39, 32, 24, 18];
 
+/// Thicknesses of the dashes of which the map is made. Those for windows 2160, 1440, 1080 and 720 pixels high are among
+/// them.
+const DASH_SIZES: [u32; 6] = [12, 8, 6, 4, 3, 2];
+/// How many ways a dash can point, over half a turn. A dash that is off by half a step ends a tenth of a pixel
+/// wrong in a window 1080 pixels high.
+pub(super) const DASH_WAYS: u32 = 32;
+/// From the middle of a dash's one round end to that of the other, in thicknesses.
+pub(super) const DASH_LENGTH: f64 = 1.5;
+
 /// Clear pixels around each drawing, so that none shows up at the edge of another.
 const MARGIN: u32 = 1;
 
@@ -56,13 +65,22 @@ pub(super) struct Round {
     pub(super) cell: Cell,
 }
 
+/// Dashes of one thickness.
+pub(super) struct Dashes {
+    pub(super) thickness: u32,
+    /// By the way that they point: the first is level, and each next one is turned to the left by a step. Every cell is
+    /// a square with the dash in its middle.
+    pub(super) cells: Vec<Cell>,
+}
+
 /// Where everything is. It comes out the same every time, so `Hud::new` works it out again and needs no copy.
 pub(super) struct Sheet {
     pub(super) height: u32,
-    /// All three go from large to small.
+    /// All four go from large to small.
     pub(super) sizes: Vec<Size>,
     pub(super) discs: Vec<Round>,
     pub(super) dials: Vec<Round>,
+    pub(super) dashes: Vec<Dashes>,
 }
 
 /// Fills the image in rows.
@@ -136,6 +154,19 @@ fn rounds(shelf: &mut Shelf, radii: &[u32]) -> Vec<Round> {
     rounds
 }
 
+fn dashes(shelf: &mut Shelf) -> Vec<Dashes> {
+    let mut dashes = Vec::new();
+    for &thickness in &DASH_SIZES {
+        let side = ((DASH_LENGTH + 1.0) * thickness as f64).ceil() as u32 + 2;
+        let mut cells = Vec::new();
+        for _ in 0..DASH_WAYS {
+            cells.push(shelf.put(side, side));
+        }
+        dashes.push(Dashes { thickness, cells });
+    }
+    dashes
+}
+
 impl Sheet {
     pub(super) fn new() -> Sheet {
         Sheet::visited(&mut NoVisitor)
@@ -152,7 +183,8 @@ impl Sheet {
         for &capital in &FULL_SIZES {
             sizes.push(size(&mut shelf, capital, true, visitor));
         }
-        Sheet { height: shelf.y + shelf.height, sizes, discs, dials }
+        let dashes = dashes(&mut shelf);
+        Sheet { height: shelf.y + shelf.height, sizes, discs, dials, dashes }
     }
 }
 
@@ -196,6 +228,21 @@ impl Image {
                 self.cover(round.cell.x + column, round.cell.y + row, clamp(radius - distance + 0.5, 0.0, 1.0));
             }
         }
+    }
+
+    fn dash(&mut self, cell: Cell, thickness: u32, way: u32) {
+        let angle = std::f64::consts::PI * way as f64 / DASH_WAYS as f64;
+        let (thickness, middle) = (thickness as f64, 0.5 * cell.height as f64);
+        let half = 0.5 * DASH_LENGTH * thickness;
+        let (across, up) = (half * angle.cos(), half * angle.sin());
+        let stroke = Stroke {
+            from: (middle - across, middle - up),
+            to: (middle + across, middle + up),
+            start: End::Joined,
+            end: End::Joined,
+            is_boxed: false,
+        };
+        self.stroke(cell, cell.height as f64, 0.5 * thickness, &stroke);
     }
 
     /// A ring at the edge, a fainter one at `DIAL_INNER` of the radius, and a cross.
@@ -342,6 +389,11 @@ pub(super) fn paint() -> Letters {
     }
     for dial in &sheet.dials {
         image.dial(dial);
+    }
+    for dashes in &sheet.dashes {
+        for way in 0..dashes.cells.len() {
+            image.dash(dashes.cells[way], dashes.thickness, way as u32);
+        }
     }
     let mut rgba = vec![255; 4 * pixels];
     for i in 0..pixels {

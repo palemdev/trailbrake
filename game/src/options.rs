@@ -2,7 +2,7 @@
 
 use crate::script::Script;
 use session::NewTyres;
-use tb_types::Aids;
+use tb_types::{Aids, Graphics, Quality};
 
 /// The track to drive on if no option says otherwise, as a file in the content folder's `tracks`. `None` is the plane.
 const DEFAULT_TRACK: Option<&str> = Some("falkenbruch.track");
@@ -23,6 +23,9 @@ usage: game [OPTION]...
   --manual         start with shifting by hand; 3 or the D-pad's up switches it at any time
   --cold-tyres     new tyres are as cold as the air, at the start, after a reset and with F5
   --mute           no sound
+  --quality LEVEL  low, medium or high, for shadows and grain. Left out, it is medium, or low without a graphics card
+  --scale PERCENT  how large the world is drawn before it fills the image, from 50 to 100. Left out, it is 100, or 70
+                   with the low quality
   --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
   --shaders DIR    where the compiled shaders are
@@ -68,6 +71,7 @@ pub struct Options {
     pub is_automatic: bool,
     pub new_tyres: NewTyres,
     pub mute: bool,
+    pub graphics: Graphics,
     pub window: bool,
     /// The folder for them. `None` records nothing.
     pub recordings: Option<String>,
@@ -106,6 +110,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         is_automatic: true,
         new_tyres: NewTyres::Warm,
         mute: false,
+        graphics: Graphics::AUTOMATIC,
         window: false,
         recordings: None,
         frames: None,
@@ -168,7 +173,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 continue;
             }
             "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames"
-            | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" => {}
+            | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
+            | "--scale" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -188,6 +194,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--name" => options.name = value,
             "--recordings" => options.recordings = Some(value),
             "--size" => options.size = Some(size(&value)?),
+            "--quality" => match Quality::ALL.into_iter().find(|quality| quality.name() == value) {
+                Some(quality) => options.graphics.quality = Some(quality),
+                None => return Err(format!("--quality needs low, medium or high, and not {value}")),
+            },
+            "--scale" => match value.parse::<u32>() {
+                Ok(scale) if (50..=100).contains(&scale) => options.graphics.scale = Some(scale),
+                _ => return Err(format!("--scale needs a whole number from 50 to 100, and not {value}")),
+            },
             "--looks" => options.task = Task::Looks(value),
             "--picture" => options.picture = Some(value),
             "--frames" => options.frames = Some(number(name, &value)?),

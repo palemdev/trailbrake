@@ -62,6 +62,7 @@ int32_t tb_gfx_frame(const TbScene *scene);
 int32_t tb_gfx_frame_wait(void);
 int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, uint8_t *rgba);
 int32_t tb_gfx_provoke_validation(void);
+int32_t tb_gfx_graphics_set(uint32_t quality, uint32_t scale);
 void tb_gfx_stats(TbStats *out); // fills all but audio_underruns
 
 #endif

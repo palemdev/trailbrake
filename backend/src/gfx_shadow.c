@@ -4,30 +4,40 @@
 
 #define MAP_FORMAT VK_FORMAT_D16_UNORM // every GPU can draw into it and read it
 
-int32_t tb_gfx_maps_create(void) {
-    TbMaps *maps = &tb_gfx.maps;
-    maps->side = 2048;
-    const VkExtent2D extent = {maps->side, maps->side};
-    int32_t code = tb_gfx_layers_create(extent, TB_SHADOW_MAPS, MAP_FORMAT, VK_SAMPLE_COUNT_1_BIT,
+int32_t tb_gfx_maps_create(uint32_t side, TbMaps *out) {
+    *out = (TbMaps){.side = side};
+    int32_t code = tb_gfx_layers_create((VkExtent2D){side, side}, TB_SHADOW_MAPS, MAP_FORMAT, VK_SAMPLE_COUNT_1_BIT,
                                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                        VK_IMAGE_ASPECT_DEPTH_BIT, &maps->image);
+                                        VK_IMAGE_ASPECT_DEPTH_BIT, &out->image);
     for (uint32_t i = 0; i < TB_SHADOW_MAPS && code == TB_OK; i++) {
         const VkImageViewCreateInfo view = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-            .image = maps->image.handle,
+            .image = out->image.handle,
             .viewType = VK_IMAGE_VIEW_TYPE_2D,
             .format = MAP_FORMAT,
             .subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, i, 1},
         };
-        VkResult result = vkCreateImageView(tb_gfx.device, &view, NULL, &maps->layers[i]);
+        VkResult result = vkCreateImageView(tb_gfx.device, &view, NULL, &out->layers[i]);
         if (result != VK_SUCCESS) {
-            maps->layers[i] = VK_NULL_HANDLE;
+            out->layers[i] = VK_NULL_HANDLE;
             code = tb_gfx_fail(result, "vkCreateImageView");
         }
     }
     if (code != TB_OK) {
-        return code;
+        tb_gfx_maps_destroy(out);
     }
+    return code;
+}
+
+void tb_gfx_maps_destroy(TbMaps *maps) {
+    for (uint32_t i = 0; i < TB_SHADOW_MAPS; i++) {
+        vkDestroyImageView(tb_gfx.device, maps->layers[i], NULL);
+    }
+    tb_gfx_image_destroy(&maps->image);
+    *maps = (TbMaps){0};
+}
+
+int32_t tb_gfx_map_sampler_create(void) {
     VkFormatProperties can;
     vkGetPhysicalDeviceFormatProperties(tb_gfx.physical, MAP_FORMAT, &can);
     const bool smooth = can.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
@@ -41,22 +51,12 @@ int32_t tb_gfx_maps_create(void) {
         .compareEnable = VK_TRUE,
         .compareOp = VK_COMPARE_OP_GREATER_OR_EQUAL, // 1 if the place is as near to the sun as what the map shows
     };
-    VkResult result = vkCreateSampler(tb_gfx.device, &sampler, NULL, &maps->sampler);
+    VkResult result = vkCreateSampler(tb_gfx.device, &sampler, NULL, &tb_gfx.map_sampler);
     if (result != VK_SUCCESS) {
-        maps->sampler = VK_NULL_HANDLE;
+        tb_gfx.map_sampler = VK_NULL_HANDLE;
         return tb_gfx_fail(result, "vkCreateSampler");
     }
     return TB_OK;
-}
-
-void tb_gfx_maps_destroy(void) {
-    TbMaps *maps = &tb_gfx.maps;
-    vkDestroySampler(tb_gfx.device, maps->sampler, NULL);
-    for (uint32_t i = 0; i < TB_SHADOW_MAPS; i++) {
-        vkDestroyImageView(tb_gfx.device, maps->layers[i], NULL);
-    }
-    tb_gfx_image_destroy(&maps->image);
-    *maps = (TbMaps){0};
 }
 
 static void barrier(VkCommandBuffer cmd, bool to_read) {
@@ -91,6 +91,9 @@ void tb_gfx_maps_record(VkCommandBuffer cmd, VkBuffer stream, const TbScene *sce
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &area);
     for (uint32_t i = 0; i < TB_SHADOW_MAPS; i++) {
+        if ((tb_gfx_level()->map_mask >> i & 1) == 0) {
+            continue;
+        }
         const VkRenderingAttachmentInfo depth = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = tb_gfx.maps.layers[i],

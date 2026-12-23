@@ -13,7 +13,8 @@ static const uint64_t TABLE[] = {
     SIZE(TbStats), AT(TbStats, frames), AT(TbStats, skipped_frames), AT(TbStats, swapchains_created),
     AT(TbStats, validation_errors), AT(TbStats, audio_underruns), AT(TbStats, width), AT(TbStats, height),
     AT(TbStats, timed_images), AT(TbStats, image_ns), AT(TbStats, world_ns), AT(TbStats, shadows_ns),
-    AT(TbStats, display_ns),
+    AT(TbStats, display_ns), AT(TbStats, wanted_quality), AT(TbStats, quality),
+    AT(TbStats, scale), AT(TbStats, lacks_memory),
 
     SIZE(TbVertex), AT(TbVertex, position), AT(TbVertex, normal), AT(TbVertex, colour), AT(TbVertex, surface),
 
@@ -36,6 +37,8 @@ static const uint64_t TABLE[] = {
     TB_MATERIAL_PLAIN, TB_MATERIAL_GLOW, TB_MATERIAL_PAINT, TB_MATERIAL_PLASTIC, TB_MATERIAL_RUBBER, TB_MATERIAL_METAL,
     TB_MATERIAL_GLASS, TB_MATERIAL_ASPHALT, TB_MATERIAL_LINE, TB_MATERIAL_KERB, TB_MATERIAL_CONCRETE, TB_MATERIAL_GRAVEL,
     TB_MATERIAL_GRASS, TB_MATERIAL_LEAVES, TB_MATERIAL_STEEL, TB_MATERIAL_SKY,
+
+    TB_QUALITY_LOW, TB_QUALITY_MEDIUM, TB_QUALITY_HIGH,
 };
 
 uint64_t tb_layout_count(void);

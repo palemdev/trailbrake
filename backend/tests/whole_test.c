@@ -170,6 +170,7 @@ static void call_all_refused(int32_t one, int32_t other) {
     REFUSED(tb_window_toggle_fullscreen());
     REFUSED(tb_mouse_capture(1));
     REFUSED(tb_stats(bad));
+    REFUSED(tb_graphics_set(TB_QUALITY_LOW, 100));
     REFUSED(tb_mesh_create(bad, many, bad, many));
     REFUSED(tb_mesh_destroy(1));
     REFUSED(tb_texture_create(100, 100, bad, 40000));
@@ -456,6 +457,9 @@ static void hostile_scenes(bool with_window) {
 
 static void hostile_others(void) {
     EXPECT(TB_ERR_ARGUMENT, tb_stats(NULL));
+    EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_HIGH + 1, 0));
+    EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_LOW, 49));
+    EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_LOW, UINT32_MAX));
     EXPECT(TB_ERR_ARGUMENT, tb_poll_events(NULL, 1));
     EXPECT(0, tb_poll_events(NULL, 0));
     EXPECT(TB_ERR_ARGUMENT, tb_pad_rumble(999, 0.5f, 0.5f, 10));
@@ -587,6 +591,7 @@ static void window_case(uint32_t flags) {
         {"move scratchpad", "scratchpad show"},
     };
     for (size_t i = 0; i < 2 * COUNT(hide_and_show); i++) {
+        EXPECT(TB_OK, tb_graphics_set(TB_QUALITY_LOW + (uint32_t)i % 3, i % 2 ? 100 : 50));
         sway(hide_and_show[i % COUNT(hide_and_show)][0]);
         (void)play(200);
         shown = play(400);
@@ -708,7 +713,7 @@ static void test_random(void) {
         uint32_t indices[12];
         int32_t *handle = &handles[any(COUNT(handles))];
         int32_t code = 0;
-        switch (any(12)) {
+        switch (any(13)) {
             case 0:
                 for (int i = 0; i < 8; i++) {
                     for (int k = 0; k < 3; k++) {
@@ -736,12 +741,13 @@ static void test_random(void) {
             case 6:
                 code = any(4) ? 0 : CALL(tb_window_set_size(any(700), any(500)));
                 break;
+            case 7: code = any(4) ? 0 : CALL(tb_graphics_set(any(5), any(2) ? 0 : 45 + any(60))); break;
             default:
                 scene.camera.view_projection[any(16)] = any_float();
                 scene.draws[1].transform[any(16)] = any_float();
                 scene.draws[1].mesh = any(2) ? left_half : *handle;
-                scene.draws[0].flags = any(16);
-                scene.draws[1].flags = any(20) ? any(16) : 16;
+                scene.draws[0].flags = any(48);
+                scene.draws[1].flags = any(65);
                 ((float *)&scene.camera.light)[any(sizeof(TbLight) / sizeof(float))] = any_float();
                 scene.camera.light.haze_density = any(20) ? (float)any(101) / 100 : any_float();
                 scene.lines[1].position[any(3)] = any_float();

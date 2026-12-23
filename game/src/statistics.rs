@@ -211,6 +211,7 @@ impl Statistics {
             "frames: {} shown, {} skipped\n\
              frame time: median {:.2} ms, 99% {:.2} ms, longest {:.2} ms\n\
              {}\n\
+             quality: {}, at a scale of {}%\n\
              age of the picture: median {:.2} ms, 99% {:.2} ms\n\
              car against time: median {:.0} us, 99% {:.0} us, most {:.0} us\n\
              ticks: {} steps, {} dropped, {} faults, longest step {} us\n\
@@ -224,6 +225,8 @@ impl Statistics {
             times.quantile(0.99),
             times.most,
             self.gpu.report(),
+            stats.quality().name(),
+            stats.scale,
             self.ages.quantile(0.5),
             self.ages.quantile(0.99),
             uneven.quantile(0.5),

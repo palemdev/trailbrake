@@ -4,11 +4,12 @@
 
 use crate::files::{Making, NewCar, NewTrack};
 use crate::options::Options;
+use crate::painter::graphics;
 use crate::picture;
 use crate::stage::Stage;
 use math::{vec3, Quat, Vec3, LEFT};
 use sim::Observer;
-use tb_types::{ControlInput, Plane, Road, Snapshot};
+use tb_types::{ControlInput, Graphics, Plane, Quality, Road, Snapshot};
 use track::Piece;
 use view::{Angle, Ghost, Tripod};
 
@@ -34,6 +35,8 @@ pub struct View {
     /// Above the ground in m, with the nose up by this angle.
     jump: Option<(f64, f64)>,
     pub has_display: bool,
+    /// In place of `Stage::usual`.
+    graphics: Option<Graphics>,
 }
 
 /// In m along the centreline, and to its left.
@@ -61,7 +64,12 @@ fn still(name: &'static str) -> View {
         ghost: None,
         jump: None,
         has_display: false,
+        graphics: None,
     }
+}
+
+fn on(quality: Quality) -> Option<Graphics> {
+    Some(Graphics { quality: Some(quality), scale: None })
 }
 
 fn at(distance: f64, offset: f64) -> Option<Place> {
@@ -78,6 +86,9 @@ pub fn views() -> Vec<View> {
         // The only one without the track, so it comes before the track is loaded.
         View { place: None, ..still("plane") },
         View { speed: 20.0, has_display: true, ..still("start") },
+        // The same on the other levels, at a scale of 70% on the low one.
+        View { speed: 20.0, has_display: true, graphics: on(Quality::Low), ..still("low") },
+        View { speed: 20.0, has_display: true, graphics: on(Quality::High), ..still("high") },
         // The car from five sides. The sun comes from behind on its left there.
         View { camera: beside(vec3(4.2, 2.6, 0.8), vec3(0.2, 0.0, 0.05), 40.0), ..still("front") },
         View { camera: beside(vec3(0.1, 5.4, 0.5), vec3(0.1, 0.0, 0.05), 40.0), ..still("side") },
@@ -146,6 +157,8 @@ pub fn draw_all(
 
 /// Turns the camera to the view, and gives the car for it.
 pub fn set_up(stage: &mut Stage, view: &View) -> Result<Snapshot, String> {
+    let settings = view.graphics.unwrap_or(stage.usual);
+    stage.backend.set_graphics(settings).map_err(graphics)?;
     // A camera of its own, whose springs know of no view before.
     stage.painter.renew_viewer(&stage.info);
     match view.camera {

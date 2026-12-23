@@ -5,6 +5,7 @@
 use crate::files::{Making, NewCar, NewTrack};
 use crate::looks;
 use crate::options::Options;
+use crate::painter::graphics;
 use crate::script::{Driver, Script};
 use crate::stage::Stage;
 use crate::statistics::GpuTimes;
@@ -32,7 +33,6 @@ pub fn measure(
 ) -> Result<String, String> {
     let mut stage = Stage::open(options, car, track, options.size.unwrap_or(SIZE))?;
     let (width, height) = stage.size;
-    let mut report = format!("measured without a window, at {width} by {height} pixels");
     let mut seen = 0;
 
     let mut views = Vec::new();
@@ -54,6 +54,8 @@ pub fn measure(
         views.push((view.name, times));
     }
 
+    let usual = stage.usual;
+    stage.backend.set_graphics(usual).map_err(graphics)?;
     stage.painter.renew_viewer(&stage.info);
     let (car, info, track) = (stage.car.clone(), stage.info.clone(), stage.track.clone());
     let mut lap = Lap::begin(&car, &info, &track);
@@ -65,6 +67,14 @@ pub fn measure(
     let Some(last) = lap.laps.and_then(|laps| laps.last) else {
         return Err(String::from("the car didn't get round the track"));
     };
+    let stats = stage.backend.stats().map_err(graphics)?;
+    let (quality, scale) = (stats.quality().name(), stats.scale);
+    let mut report = format!(
+        "measured without a window, at {width} by {height} pixels, with {quality} quality at a scale of {scale}%"
+    );
+    if stats.lacks_memory() {
+        report.push_str(", since there is too little graphics memory for more");
+    }
     report.push_str(&format!("\na lap of {:.3} s\n{}", last.ticks as f64 * DT, times.report()));
 
     views.sort_by(|(_, a), (_, b)| b.median().unwrap_or(0.0).total_cmp(&a.median().unwrap_or(0.0)));

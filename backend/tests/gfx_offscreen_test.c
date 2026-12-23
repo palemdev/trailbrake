@@ -496,6 +496,143 @@ static void test_haze(const char *out_dir) {
     CHECK(validation_errors() == 0);
 }
 
+static void set(uint32_t quality, uint32_t scale) {
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(quality, scale));
+}
+
+static void expect_in_use(uint32_t quality, uint32_t scale) {
+    TbStats stats = {0};
+    tb_gfx_stats(&stats);
+    CHECK(stats.wanted_quality == quality && stats.quality == quality && stats.scale == scale && !stats.lacks_memory);
+}
+
+// How many pixels of the column in the middle are neither in the sun nor in the shade.
+static int soft_pixels(const Image *image, float shade, float sunny) {
+    int count = 0;
+    for (uint32_t y = 0; y < HEIGHT; y++) {
+        int level = image->rgba[(y * WIDTH + 320) * 4];
+        count += level > srgb(shade) + 1 && level < srgb(sunny) - 1;
+    }
+    return count;
+}
+
+// The sun is behind the camera. What hides it reaches from the horizon down, so the lower half of the wall is in shade.
+static void test_levels(void) {
+    int32_t wall = square_create((float[]){0.5f, 0.5f, 0.5f, 1}), road = plate_create(ONE, TB_MATERIAL_ASPHALT);
+    CHECK(wall >= 0 && road >= 0);
+    TbCamera camera = camera_create(WIDTH, HEIGHT);
+    TbDraw draws[] = {
+        draw_at(wall, (float[]){1, 99, 99}, (float[]){8, 0, 0}, WHITE),
+        draw_at(wall, (float[]){1, 300, 300}, (float[]){5, 0, -300}, WHITE),
+    };
+    draws[1].flags = TB_DRAW_UNSEEN | TB_DRAW_MAP_NEAR;
+    TbDraw near = draw_at(road, ONE, (float[]){1, 0, 0}, (float[]){0.3f, 0.3f, 0.3f, 1});
+    const TbScene scene = {&camera, draws, 2, NULL, 0, NULL, 0}, asphalt = {&camera, &near, 1, NULL, 0, NULL, 0};
+    const float shade = 0.5f * 0.25f, sunny = 0.5f;
+    Image image = image_create(WIDTH, HEIGHT), grain = image_create(WIDTH, HEIGHT);
+    // One texel of a map with 1024 in a row is 10 pixels on the wall, and the softer edges are several texels wide.
+    const float half = 1024 * 10 / 22.5f / 2;
+    const int edges[] = {[TB_QUALITY_LOW] = 10, [TB_QUALITY_MEDIUM] = 15, [TB_QUALITY_HIGH] = 13};
+    for (uint32_t quality = TB_QUALITY_LOW; quality <= TB_QUALITY_HIGH; quality++) {
+        const bool is_low = quality == TB_QUALITY_LOW;
+        set(quality, 100);
+        memset(camera.light.maps, 0, sizeof camera.light.maps);
+        map_place(&camera.light, 0, (float[]){8, 0, 0}, half, 20);
+        CHECK_CODE(TB_OK, draw(&scene, &image));
+        expect_in_use(quality, 100);
+        image_expect_light(&image, 320, 150, sunny, sunny, sunny, 1);
+        image_expect_light(&image, 320, 210, shade, shade, shade, 1);
+        int soft = soft_pixels(&image, shade, sunny);
+        printf("quality %u: the shadow's edge has %d pixels\n", quality, soft);
+        CHECK(abs(soft - edges[quality]) <= 1);
+
+        // The low quality has no map in the middle, and what is only in there throws no shadow.
+        memset(camera.light.maps, 0, sizeof camera.light.maps);
+        camera.light.maps[0][12] = camera.light.maps[2][12] = 5;
+        map_place(&camera.light, 1, (float[]){8, 0, 0}, half, 20);
+        draws[1].flags = TB_DRAW_UNSEEN | TB_DRAW_MAP_MIDDLE;
+        CHECK_CODE(TB_OK, draw(&scene, &image));
+        const float below = is_low ? sunny : shade;
+        image_expect_light(&image, 320, 210, below, below, below, 1);
+        draws[1].flags = TB_DRAW_UNSEEN | TB_DRAW_MAP_NEAR;
+
+        // And its asphalt has no grain.
+        CHECK_CODE(TB_OK, draw(&asphalt, &grain));
+        int differ = 0;
+        for (uint32_t x = 201; x < 440; x++) {
+            differ += abs(grain.rgba[(180 * WIDTH + x) * 4] - grain.rgba[(180 * WIDTH + 200) * 4]) > 1;
+        }
+        CHECK(is_low ? differ == 0 : differ > 50);
+    }
+    set(TB_QUALITY_MEDIUM, 100);
+    free(image.rgba);
+    free(grain.rgba);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(wall));
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(road));
+    CHECK(validation_errors() == 0);
+}
+
+// The world is drawn smaller and lands on the same pixels, and the display keeps its own.
+static void test_scales(const char *out_dir) {
+    int32_t square = square_create((float[]){0.5f, 0.5f, 0.5f, 1});
+    CHECK(square >= 0);
+    const uint32_t sizes[][2] = {{WIDTH, HEIGHT}, {333, 217}, {1, 1}};
+    const uint32_t scales[][2] = {{100, 100}, {50, 50}, {51, 51}, {70, 70}, {99, 99}, {0, 100}}; // asked for, and in use
+    for (uint32_t i = 0; i < 3; i++) {
+        const uint32_t width = sizes[i][0], height = sizes[i][1];
+        TbCamera camera = camera_create(width, height);
+        // Above and to the left of the middle, so that nothing that is upside down can look right.
+        TbDraw one = draw_at(square, ONE, (float[]){4, 1, 0.5f}, WHITE);
+        const TbQuad quads[] = {{.x = 10, .y = 11, .w = 1, .h = 1, .colour = {1, 0, 0, 1}, .texture = 0}};
+        const TbScene scene = {&camera, &one, 1, NULL, 0, quads, 1};
+        const float unit = (float)height / 2 / 4, right = (float)width / 2, bottom = (float)height / 2 + 0.5f * unit;
+        const float left = right - 2 * unit, top = bottom - 2 * unit;
+        Image full = image_create(width, height), image = image_create(width, height);
+        for (uint32_t j = 0; j < sizeof scales / sizeof *scales; j++) {
+            set(TB_QUALITY_MEDIUM, scales[j][0]);
+            CHECK_CODE(TB_OK, draw(&scene, j == 0 ? &full : &image));
+            expect_in_use(TB_QUALITY_MEDIUM, scales[j][1]);
+            const Image *got = j == 0 ? &full : &image;
+            if (i == 0 && j == 1) {
+                image_save(got, out_dir, "half_scale");
+            }
+            for (uint32_t y = 0; i < 2 && y < height; y++) {
+                for (uint32_t x = 0; x < width; x++) {
+                    const float fx = (float)x + 0.5f, fy = (float)y + 0.5f;
+                    const float in = fminf(fminf(fx - left, right - fx), fminf(fy - top, bottom - fy)); // how far
+                    if (x == 10 && y == 11) {
+                        image_expect(got, x, y, 255, 0, 0, 0);
+                    } else if (in > 2.1f) {
+                        image_expect(got, x, y, srgb(0.5f), srgb(0.5f), srgb(0.5f), 1);
+                    } else if (in < -2.1f) {
+                        image_expect(got, x, y, srgb(0.05f), srgb(0.1f), srgb(0.2f), 1);
+                    }
+                }
+            }
+            const bool is_same = memcmp(full.rgba, image.rgba, (size_t)width * height * 4) == 0;
+            CHECK(j == 0 || i == 2 || is_same == (scales[j][1] == 100));
+        }
+        free(full.rgba);
+        free(image.rgba);
+    }
+    // Left to the backend, the low quality has a scale of its own.
+    TbCamera camera = camera_create(1, 1);
+    uint8_t pixel[4];
+    set(TB_QUALITY_LOW, 0);
+    CHECK_CODE(TB_OK, tb_gfx_offscreen(1, 1, &(TbScene){.camera = &camera}, pixel));
+    expect_in_use(TB_QUALITY_LOW, 70);
+    // What isn't valid changes nothing.
+    const uint32_t bad[][2] = {{4, 0}, {UINT32_MAX, 100}, {1, 1}, {2, 49}, {3, 101}, {0, UINT32_MAX}};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(bad[i][0], bad[i][1]));
+        CHECK_CODE(TB_OK, tb_gfx_offscreen(1, 1, &(TbScene){.camera = &camera}, pixel));
+        expect_in_use(TB_QUALITY_LOW, 70);
+    }
+    set(TB_QUALITY_MEDIUM, 100);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(square));
+    CHECK(validation_errors() == 0);
+}
+
 static void test_arguments(void) {
     TbCamera camera = camera_create(16, 16);
     Image image = image_create(16, 16);
@@ -685,9 +822,9 @@ static void write_file(const char *path, const void *data, size_t size) {
 }
 
 static void test_shader_files(const char *shader_dir, const char *out_dir) {
-    enum { FILES = 7 };
+    enum { FILES = 8 };
     static const char *const names[FILES] = {"mesh.vert", "mesh.frag", "map.vert", "line.vert",
-                                             "line.frag", "quad.vert", "quad.frag"};
+                                             "line.frag", "screen.vert", "quad.vert", "quad.frag"};
     char dir[3000], path[4096];
     snprintf(dir, sizeof dir, "%s/shaders", out_dir);
     CHECK(SDL_CreateDirectory(dir));
@@ -814,6 +951,7 @@ int main(int argc, char **argv) {
     uint8_t pixel[4];
     CHECK_CODE(TB_ERR_STATE, tb_gfx_offscreen(1, 1, &(TbScene){.camera = &camera}, pixel));
     CHECK_CODE(TB_ERR_STATE, tb_gfx_mesh_destroy(0));
+    CHECK_CODE(TB_ERR_STATE, tb_gfx_graphics_set(TB_QUALITY_LOW, 0));
     tb_gfx_shutdown(); // does nothing
 
     CHECK_CODE(TB_OK, tb_gfx_init(NULL, &CONFIG, argv[1]));
@@ -823,6 +961,8 @@ int main(int argc, char **argv) {
     test_see_through(argv[2]);
     test_materials();
     test_haze(argv[2]);
+    test_levels();
+    test_scales(argv[2]);
     test_arguments();
     test_limits();
     test_allocator();

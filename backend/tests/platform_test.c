@@ -128,6 +128,7 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_window_toggle_fullscreen());
     REFUSED(tb_mouse_capture(1));
     REFUSED(tb_stats(bad));
+    REFUSED(tb_graphics_set(UINT32_MAX, UINT32_MAX));
     REFUSED(tb_mesh_create(bad, 100, bad, 300));
     REFUSED(tb_mesh_destroy(-1));
     REFUSED(tb_texture_create(16, 16, bad, 1024));
@@ -459,6 +460,8 @@ static void test_arguments(void) {
     TbStats stats;
     memset(&stats, 0xff, sizeof stats);
     CHECK(tb_stats(&stats) == TB_OK && stats.audio_underruns == 0 && stats.validation_errors == 0);
+    CHECK(tb_graphics_set(TB_QUALITY_HIGH, 100) == TB_OK);
+    CHECK(tb_graphics_set(TB_QUALITY_HIGH + 1, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_set_size(0, 1) == TB_ERR_ARGUMENT);
     CHECK(tb_window_set_size(1, 16385) == TB_ERR_ARGUMENT);
 

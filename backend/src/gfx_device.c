@@ -331,6 +331,7 @@ static int32_t choose_device(void) {
             best = score;
             tb_gfx.physical = devices[i];
             tb_gfx.limits = properties.limits;
+            tb_gfx.is_discrete = score == 2;
             tb_gfx.queue_family = candidate.family;
             tb_gfx.swapchain_maintenance = candidate.maintenance;
             tb_gfx.present_wait = candidate.present_wait;

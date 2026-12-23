@@ -9,7 +9,7 @@ use crate::sound;
 use session::{Jump, Reading};
 use sim::Car;
 use tb_backend::{Backend, Config, Error, Stats};
-use tb_types::{Aids, CarInfo, LapTimes, Phase, Scene, Snapshot};
+use tb_types::{Aids, CarInfo, Graphics, LapTimes, Phase, Quality, Scene, Snapshot};
 use track::{Piece, Track};
 use view::Placed;
 
@@ -22,6 +22,8 @@ pub struct Stage {
     /// What `show_track` still has to upload.
     pieces: Vec<Piece>,
     pub size: (u32, u32),
+    /// For the views that don't have their own.
+    pub usual: Graphics,
     /// The last image.
     pub rgba: Vec<u8>,
 }
@@ -51,11 +53,17 @@ impl Stage {
             Err(Error::File) => return Err(format!("the shaders in {} are missing or damaged", options.shaders)),
             Err(error) => return Err(format!("can't start the graphics: {error:?}")),
         };
+        // The same on every PC, unless an option says otherwise.
+        let usual = match options.graphics.quality {
+            Some(_) => options.graphics,
+            None => Graphics { quality: Some(Quality::Medium), ..options.graphics },
+        };
+        backend.set_graphics(usual).map_err(graphics)?;
         let NewCar { car, info, shapes, .. } = car;
         let painter = Painter::new(&mut backend, &info, shapes, String::from("Trailbrake"))?;
         let (NewTrack { track, .. }, pieces) = making.take()?;
         let rgba = vec![0u8; width as usize * height as usize * 4];
-        Ok(Stage { backend, painter, car, info, track, pieces, size, rgba })
+        Ok(Stage { backend, painter, car, info, track, pieces, size, usual, rgba })
     }
 
     pub fn show_track(&mut self) -> Result<(), String> {

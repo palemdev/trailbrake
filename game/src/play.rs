@@ -16,7 +16,7 @@ use replay::TrackFile;
 use session::{Jump, Reading, Session};
 use std::thread;
 use std::time::{Duration, Instant};
-use tb_backend::{Backend, Config, Error, Frame};
+use tb_backend::{Backend, Config, Error, Frame, Stats};
 use tb_types::{Aids, CarInfo, Command, Event, LapTime, Phase, Plane, RawInput, Scene, DT};
 use track::Piece;
 
@@ -89,6 +89,8 @@ struct Game<'a> {
     has_track: bool,
     last_lap: Option<LapTime>,
     has_rolled_over: bool,
+    /// Of the graphics card, and the driver has been told.
+    lacks_memory: bool,
     /// What the backend was asked for last.
     is_mouse_captured: bool,
     /// `None` without a recording, or once the driver knows that it failed. The session is above it and so ends first.
@@ -102,6 +104,7 @@ fn driven(
     track: Option<Making<(NewTrack, Vec<Piece>)>>,
     began: Instant,
 ) -> Result<String, String> {
+    backend.set_graphics(options.graphics).map_err(graphics)?;
     let NewCar { car, file, info, shapes } = car;
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
     let mut painter = Painter::new(backend, &info, shapes, title(options, 0))?;
@@ -156,6 +159,7 @@ fn driven(
         has_track,
         last_lap: None,
         has_rolled_over: false,
+        lacks_memory: false,
         is_mouse_captured: false,
         writer,
     };
@@ -223,6 +227,7 @@ impl Game<'_> {
             self.go_on_with_reload();
 
             let reading = self.session.read();
+            let stats = backend.stats().map_err(graphics)?;
             let now = Instant::now();
             let frame_time = now.duration_since(read_at).as_secs_f64();
             read_at = now;
@@ -230,6 +235,7 @@ impl Game<'_> {
             self.notice_roll(&reading);
             self.notice_jumps(backend, &reading)?;
             self.notice_lost_recording();
+            self.notice_lack_of_memory(&stats);
             self.log_laps(&reading);
             self.capture_mouse(backend, devices.has_mouse() && reading.phase == Phase::Running);
             self.notice.pass(&mut self.painter.hud, frame_time);
@@ -238,7 +244,6 @@ impl Game<'_> {
                 statistics.queued(sound.feed(backend, &reading, frame_time));
             }
 
-            let stats = backend.stats().map_err(graphics)?;
             statistics.drawn(&stats);
             let size = (stats.width.max(1), stats.height.max(1));
             self.painter.hud.set_automatic(self.is_automatic);
@@ -386,6 +391,17 @@ impl Game<'_> {
             let text = String::from("This drive isn't recorded any more: its file can't be written");
             self.notice.show(&mut self.painter.hud, text, LONG);
         }
+    }
+
+    /// Once, until there is enough.
+    fn notice_lack_of_memory(&mut self, stats: &Stats) {
+        if stats.lacks_memory() && !self.lacks_memory {
+            let (quality, scale) = (stats.quality().name(), stats.scale);
+            let text = format!("Too little graphics memory: the quality is {quality}, at a scale of {scale}%");
+            say(&text);
+            self.notice.show(&mut self.painter.hud, text, LONG);
+        }
+        self.lacks_memory = stats.lacks_memory();
     }
 
     /// The picture and the sound follow what happened to the car.

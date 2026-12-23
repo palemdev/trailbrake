@@ -44,7 +44,7 @@
 // The interface has no padding, and the finiteness checks below rely on where the floats are.
 _Static_assert(sizeof(TbConfig) == 16, "TbConfig");
 _Static_assert(sizeof(TbEvent) == 32, "TbEvent");
-_Static_assert(sizeof(TbStats) == 72, "TbStats");
+_Static_assert(sizeof(TbStats) == 88, "TbStats");
 _Static_assert(sizeof(TbVertex) == 40 && offsetof(TbVertex, surface) == 9 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
 _Static_assert(sizeof(TbCamera) == 119 * sizeof(float), "TbCamera");
@@ -364,6 +364,12 @@ int32_t tb_stats(TbStats *out) {
 }
 
 // ---- Drawing ---------------------------------------------------------------------------------
+
+// Any thread: `admit`. Any arguments: tb_gfx_graphics_set refuses what is out of range.
+int32_t tb_graphics_set(uint32_t quality, uint32_t scale) {
+    int32_t refused = admit();
+    return refused != TB_OK ? refused : tb_gfx_graphics_set(quality, scale);
+}
 
 // Any thread: `admit`. Any arguments: both counts are limited before the finiteness check multiplies
 // one, null is refused, and every float has to be finite. A mesh with no vertices or no indices is

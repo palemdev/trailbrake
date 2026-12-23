@@ -68,6 +68,11 @@ void tb_gfx_window_changed(void) {
     stub.window_changes++;
 }
 
+int32_t tb_gfx_graphics_set(uint32_t quality, uint32_t scale) {
+    check_owner();
+    return quality <= TB_QUALITY_HIGH && scale <= 100 ? TB_OK : TB_ERR_ARGUMENT;
+}
+
 int32_t tb_gfx_mesh_create(const TbVertex *vertices, size_t vertex_count, const uint32_t *indices, size_t index_count) {
     check_owner();
     CHECK(vertices != NULL && vertex_count >= 1 && vertex_count <= TB_MAX_VERTICES);

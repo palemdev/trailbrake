@@ -201,6 +201,7 @@ static void run(const char *shader_dir, uint32_t flags) {
     check_size();
     check_offscreen();
     resize(640, 360);
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_HIGH, 60));
     resize(300, 500);
     resize_from_outside(700, 400);
     resize_from_outside(420, 260);
@@ -212,6 +213,7 @@ static void run(const char *shader_dir, uint32_t flags) {
     wait_for_frames();
     check_size();
 
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_AUTO, 0));
     CHECK(SDL_MinimizeWindow(window));
     SDL_SyncWindow(window);
     shown = frames_for(400);

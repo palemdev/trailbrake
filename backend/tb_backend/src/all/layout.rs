@@ -4,12 +4,12 @@
 use super::ffi::{RawConfig, RawEvent};
 use super::stats::Stats;
 use std::mem::{offset_of, size_of};
-use tb_types::{Camera, Draw, Light, LineVertex, Material, Quad, Vertex};
+use tb_types::{Camera, Draw, Light, LineVertex, Material, Quad, Quality, Vertex};
 
 /// Each struct's size, then its fields' offsets, and in the end the flags and the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 93] = [
+pub const LAYOUT: [usize; 100] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -36,6 +36,10 @@ pub const LAYOUT: [usize; 93] = [
     offset_of!(Stats, world_ns),
     offset_of!(Stats, shadows_ns),
     offset_of!(Stats, display_ns),
+    offset_of!(Stats, wanted_quality),
+    offset_of!(Stats, used_quality),
+    offset_of!(Stats, scale),
+    offset_of!(Stats, lacks_memory),
     size_of::<Vertex>(),
     offset_of!(Vertex, position),
     offset_of!(Vertex, normal),
@@ -103,4 +107,7 @@ pub const LAYOUT: [usize; 93] = [
     Material::Leaves as usize,
     Material::Steel as usize,
     Material::Sky as usize,
+    Quality::Low as usize,
+    Quality::Medium as usize,
+    Quality::High as usize,
 ];

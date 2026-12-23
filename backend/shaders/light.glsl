@@ -21,6 +21,7 @@ layout(set = 1, binding = 0) uniform Frame {
     mat4 car;         // from a place to the car's axes, from the middle of its underside
     vec4 car_size;    // half its length, half its width, how much of the sky it hides
     vec4 texels;      // the size of a texel of each map in m
+    vec4 detail;      // samples in a row for a shadow's edge; 1 if there is grain; bit i says whether map i is there
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 
@@ -99,16 +100,17 @@ const float COAT_ROUGH = 0.09;
 //
 // A place is relative to the camera, in m.
 
-// How much of the sun gets to a place, by one map: the mean of 9 smooth samples.
+// How much of the sun gets to a place, by one map: the mean of 1, 9 or 16 smooth samples.
 float sunny_by(int map, vec3 at) {
     vec2 middle = at.xy * 0.5 + 0.5;
     float texel = 1.0 / float(textureSize(shadow_maps, 0).x);
+    int row = int(frame.detail.x);
+    vec2 first = middle - 0.5 * float(row - 1) * texel;
     float sum = 0.0;
-    for (int i = 0; i < 9; i++) {
-        vec2 aside = vec2(i % 3 - 1, i / 3 - 1) * texel;
-        sum += texture(shadow_maps, vec4(middle + aside, map, at.z));
+    for (int i = 0; i < row * row; i++) {
+        sum += texture(shadow_maps, vec4(first + vec2(i % row, i / row) * texel, map, at.z));
     }
-    return sum / 9.0;
+    return sum / float(row * row);
 }
 
 // The smallest map that has the place counts. Near its edge, the next one takes over bit by bit. `facing` is the cosine
@@ -122,6 +124,9 @@ float sunny(vec3 place, vec3 normal, float facing) {
     vec3 out_of_it = normal * (0.5 + 2.0 * sqrt(max(1.0 - facing * facing, 0.0)));
     float sum = 0.0, rest = 1.0;
     for (int map = 0; map < 3; map++) {
+        if ((int(frame.detail.z) >> map & 1) == 0) {
+            continue;
+        }
         vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
         float inside = clamp((0.98 - max(abs(at.x), abs(at.y))) * 8.0, 0.0, 1.0);
         if (inside > 0.0) {
@@ -235,6 +240,9 @@ float grain(vec2 at, float size, float pixel) {
 
 // Multiplies a material's colour. `at` is the place in the world.
 float speckle(uint material, vec3 at, float pixel) {
+    if (frame.detail.y == 0.0) {
+        return 1.0;
+    }
     switch (material) {
         case TB_MATERIAL_ASPHALT:
             return 1.0 + 0.30 * grain(at.xy, 1.0 / 64.0, pixel) + 0.14 * grain(at.xy, 1.0 / 8.0, pixel) + 0.10 * grain(at.xy, 2.0, pixel);

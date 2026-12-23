@@ -111,9 +111,14 @@ typedef struct TbStats {
     // two frames after it was drawn.
     uint64_t timed_images;       // how many had their time taken; stays 0 if the GPU has no clock
     uint32_t image_ns;           // the whole image; 2^32 - 1 if it was longer
-    uint32_t world_ns;           // meshes and lines
+    uint32_t world_ns;           // meshes and lines, up to the finished picture of the world
     uint32_t shadows_ns;         // the shadow maps, which come first
-    uint32_t display_ns;         // the quads, and what ends the image
+    uint32_t display_ns;         // the quads, and before them the world's picture made larger
+    // Of tb_graphics_set. What was wanted, or chosen if it was left to the backend, is in use from the next image on.
+    uint32_t wanted_quality;     // TB_QUALITY_LOW to TB_QUALITY_HIGH
+    uint32_t quality;            // in use
+    uint32_t scale;              // in use, in percent
+    uint32_t lacks_memory;       // 1 if there wasn't enough for what was wanted, so that something else is in use
 } TbStats;
 
 int32_t tb_stats(TbStats *out);
@@ -193,6 +198,16 @@ typedef struct TbCamera {
     float clear_colour[4];
     TbLight light;
 } TbCamera;
+
+#define TB_QUALITY_AUTO 0u   // medium, or low without a graphics card of its own
+#define TB_QUALITY_LOW 1u    // two coarse shadow maps with hard edges, no grain
+#define TB_QUALITY_MEDIUM 2u
+#define TB_QUALITY_HIGH 3u   // finer shadows
+
+// From the next image on, also offscreen. `scale` says how large the world is drawn before it fills the image, in percent
+// of its width and height: 50 to 100, or 0 for 100, but 70 with the low quality. Quads keep their full size. If there isn't
+// enough memory, the settings stay as they were, and at the start or for a larger window the quality falls. TbStats tells.
+int32_t tb_graphics_set(uint32_t quality, uint32_t scale);
 
 // Copies the data. Returns a handle. `indices` are triangles; each has to be below `vertex_count`.
 int32_t tb_mesh_create(const TbVertex *vertices, size_t vertex_count,

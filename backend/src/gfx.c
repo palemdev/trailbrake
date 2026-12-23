@@ -90,4 +90,11 @@ void tb_gfx_stats(TbStats *out) {
     out->world_ns = tb_gfx.times.world;
     out->shadows_ns = tb_gfx.times.shadows;
     out->display_ns = tb_gfx.times.display;
+    if (tb_gfx.initialised) {
+        const TbSettings wanted = tb_gfx_settings_wanted();
+        out->wanted_quality = wanted.quality;
+        out->quality = tb_gfx.used.quality;
+        out->scale = tb_gfx.used.scale;
+        out->lacks_memory = tb_gfx_settings_lack_memory();
+    }
 }

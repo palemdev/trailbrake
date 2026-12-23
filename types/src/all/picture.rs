@@ -277,3 +277,39 @@ pub struct Scene<'a> {
     pub lines: &'a [LineVertex],
     pub quads: &'a [Quad],
 }
+
+/// How much the graphics card is asked to do for the world. The display always has its full size.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Graphics {
+    /// `None` leaves it to the game: medium, or low in a PC without a graphics card of its own.
+    pub quality: Option<Quality>,
+    /// The width and height at which the world is drawn before it fills the image, in percent from 50 to 100. `None` is
+    /// 100, but 70 with the low quality.
+    pub scale: Option<u32>,
+}
+
+impl Graphics {
+    pub const AUTOMATIC: Graphics = Graphics { quality: None, scale: None };
+}
+
+/// The numbers are those of `backend/include/tb_backend.h`, where 0 leaves the choice to the backend.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u32)]
+pub enum Quality {
+    Low = 1,
+    Medium = 2,
+    High = 3,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
+
+    /// As the options of the command line have it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Quality::Low => "low",
+            Quality::Medium => "medium",
+            Quality::High => "high",
+        }
+    }
+}

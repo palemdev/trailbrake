@@ -64,6 +64,10 @@ static void block_fill(TbContext *context, const TbLight *light) {
         double texel = per_metre > 1e-6 ? 2.0 / (per_metre * tb_gfx.maps.side) : 0.0;
         block.texels[i] = (float)texel;
     }
+    const TbLevel *level = tb_gfx_level();
+    block.detail[0] = (float)level->map_samples;
+    block.detail[1] = level->grain ? 1.0f : 0.0f;
+    block.detail[2] = (float)level->map_mask;
     memcpy(context->block.alloc.mapped, &block, sizeof block);
 }
 
@@ -179,32 +183,51 @@ static void record_quads(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize offs
     }
 }
 
-// Draws the scene from the context's buffer. Leaves the target as a colour attachment.
-static void record_scene(const TbContext *context, const TbScene *scene, const TbTarget *target) {
+static void to_attachment(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkPipelineStageFlags2 before,
+                          VkAccessFlags2 before_access) {
+    tb_gfx_image_barrier(cmd, &(TbImageBarrier){
+                                  .image = image,
+                                  .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+                                  .from = from,
+                                  .to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                  .before = before,
+                                  .before_access = before_access,
+                                  .after = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  .after_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT,
+                              });
+}
+
+static void begin_rendering(VkCommandBuffer cmd, VkExtent2D extent, const VkRenderingAttachmentInfo *colour,
+                            const VkRenderingAttachmentInfo *depth) {
+    const VkRect2D area = {.extent = extent};
+    const VkViewport viewport = {.width = (float)extent.width, .height = (float)extent.height, .maxDepth = 1.0f};
+    const VkRenderingInfo rendering = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .renderArea = area,
+        .layerCount = 1,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = colour,
+        .pDepthAttachment = depth,
+    };
+    vkCmdBeginRendering(cmd, &rendering);
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+    vkCmdSetScissor(cmd, 0, 1, &area);
+}
+
+// Draws the world into an image of the attachments' size, which is ready for it and stays so.
+static void record_world(const TbContext *context, const TbScene *scene, const TbAttachments *attachments, VkImageView out) {
     VkCommandBuffer cmd = context->cmd;
     VkBuffer stream = context->stream.handle;
-    bool multisampled = target->attachments->colour.handle != VK_NULL_HANDLE;
-    const TbImageBarrier colour = {
-        .image = target->image,
-        .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
-        .from = VK_IMAGE_LAYOUT_UNDEFINED,
-        .to = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        .before = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .after = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .after_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT,
-    };
-    tb_gfx_image_barrier(cmd, &colour);
+    const bool multisampled = attachments->colour.handle != VK_NULL_HANDLE;
     // Frames in flight share the attachments, so wait for the previous frame's writes.
     if (multisampled) {
-        TbImageBarrier samples = colour;
-        samples.image = target->attachments->colour.handle;
-        samples.before_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-        tb_gfx_image_barrier(cmd, &samples);
+        to_attachment(cmd, attachments->colour.handle, VK_IMAGE_LAYOUT_UNDEFINED,
+                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     }
     const VkPipelineStageFlags2 depth_stages =
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     tb_gfx_image_barrier(cmd, &(TbImageBarrier){
-                                  .image = target->attachments->depth.handle,
+                                  .image = attachments->depth.handle,
                                   .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
                                   .from = VK_IMAGE_LAYOUT_UNDEFINED,
                                   .to = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
@@ -216,62 +239,92 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
                               });
 
     const float *clear = scene->camera->clear_colour;
-    VkRenderingAttachmentInfo colour_attachment = {
+    VkRenderingAttachmentInfo colour = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = target->view,
+        .imageView = out,
         .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue = {.color = {.float32 = {clear[0], clear[1], clear[2], clear[3]}}},
     };
     if (multisampled) {
-        colour_attachment.imageView = target->attachments->colour.view;
-        colour_attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        colour_attachment.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-        colour_attachment.resolveImageView = target->view;
-        colour_attachment.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colour.imageView = attachments->colour.view;
+        colour.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        colour.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+        colour.resolveImageView = out;
+        colour.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
     }
-    const VkRenderingAttachmentInfo depth_attachment = {
+    const VkRenderingAttachmentInfo depth = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .imageView = target->attachments->depth.view,
+        .imageView = attachments->depth.view,
         .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
         .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .clearValue = {.depthStencil = {.depth = 0.0f}}, // reversed: 0 is far
     };
-    const VkRect2D area = {.extent = target->extent};
-    const VkRenderingInfo rendering = {
-        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-        .renderArea = area,
-        .layerCount = 1,
-        .colorAttachmentCount = 1,
-        .pColorAttachments = &colour_attachment,
-        .pDepthAttachment = &depth_attachment,
-    };
-    const VkViewport viewport = {
-        .width = (float)target->extent.width,
-        .height = (float)target->extent.height,
-        .maxDepth = 1.0f,
-    };
-    VkDeviceSize lines_at = scene->draw_count * sizeof *scene->draws;
-    VkDeviceSize quads_at = lines_at + scene->line_vertex_count * sizeof *scene->lines;
-
-    tb_gfx_context_mark(context, TB_MARK_START);
-    tb_gfx_maps_record(cmd, stream, scene);
-    tb_gfx_context_mark(context, TB_MARK_SHADOWS);
-    vkCmdBeginRendering(cmd, &rendering);
-    vkCmdSetViewport(cmd, 0, 1, &viewport);
-    vkCmdSetScissor(cmd, 0, 1, &area);
+    begin_rendering(cmd, attachments->extent, &colour, &depth);
     vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
                        sizeof scene->camera->view_projection, scene->camera->view_projection);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 1, 1, &context->block_set, 0,
                             NULL);
     tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_MESH,
                         (TbWhich){0, scene->draw_count, TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH, 0});
-    record_lines(cmd, stream, lines_at, scene);
+    record_lines(cmd, stream, scene->draw_count * sizeof *scene->draws, scene);
     record_see_through(cmd, stream, scene);
+    vkCmdEndRendering(cmd);
+}
+
+// Draws the scene from the context's buffer: the shadow maps, the world, and over it the display, which always has the
+// target's full size. Leaves the target as a colour attachment.
+static void record_scene(const TbContext *context, const TbScene *scene, const TbTarget *target) {
+    VkCommandBuffer cmd = context->cmd;
+    const TbAttachments *attachments = target->attachments;
+    const bool is_smaller = attachments->world.handle != VK_NULL_HANDLE;
+
+    tb_gfx_context_mark(context, TB_MARK_START);
+    tb_gfx_maps_record(cmd, context->stream.handle, scene);
+    tb_gfx_context_mark(context, TB_MARK_SHADOWS);
+
+    // The semaphore or fence of the target's last use has made it free.
+    to_attachment(cmd, target->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0);
+    if (is_smaller) {
+        // The frame before may still read it.
+        to_attachment(cmd, attachments->world.handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0);
+        record_world(context, scene, attachments, attachments->world.view);
+        tb_gfx_image_barrier(cmd, &(TbImageBarrier){
+                                      .image = attachments->world.handle,
+                                      .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+                                      .from = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                      .to = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                      .before = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                      .before_access = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                                      .after = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                      .after_access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                                  });
+    } else {
+        record_world(context, scene, attachments, target->view);
+        to_attachment(cmd, target->image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    }
     tb_gfx_context_mark(context, TB_MARK_WORLD);
-    record_quads(cmd, stream, quads_at, scene, target->extent); // last: it overwrites the push constants
+
+    const VkRenderingAttachmentInfo colour = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = target->view,
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = is_smaller ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+    };
+    begin_rendering(cmd, target->extent, &colour, NULL);
+    if (is_smaller) {
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[TB_PIPELINE_SCREEN]);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 0, 1, &attachments->world_set, 0,
+                                NULL);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+    }
+    const VkDeviceSize quads_at =
+        scene->draw_count * sizeof *scene->draws + scene->line_vertex_count * sizeof *scene->lines;
+    record_quads(cmd, context->stream.handle, quads_at, scene, target->extent);
     vkCmdEndRendering(cmd);
     tb_gfx_context_mark(context, TB_MARK_END);
 }
@@ -283,6 +336,9 @@ static int32_t frame_draw(const TbScene *scene) {
     tb_gfx_chain_collect();
     TbContext *context = &tb_gfx.frames[tb_gfx.frame];
     int32_t code = tb_gfx_wait(context->serial, TB_FRAME_TIMEOUT);
+    if (code == TB_OK) {
+        code = tb_gfx_settings_apply();
+    }
     if (code == TB_OK) {
         code = tb_gfx_chain_acquire();
     }
@@ -436,6 +492,9 @@ int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, 
     const size_t size = (size_t)width * height * 4;
     TbOffscreen *off = &tb_gfx.offscreen;
     code = tb_gfx_context_begin(&off->context, TB_GPU_TIMEOUT);
+    if (code == TB_OK) {
+        code = tb_gfx_settings_apply();
+    }
     if (code != TB_OK) {
         return code == TB_SKIPPED ? gpu_too_slow() : code;
     }

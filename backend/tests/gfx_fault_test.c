@@ -30,7 +30,7 @@ static VkResult fail_with;
 static const char *fired; // the function that failed
 static uint32_t allocations;
 static bool hide_maintenance, hide_present_wait, hide_msaa, hide_rgba, slow_gpu;
-static bool hide_mailbox, hide_immediate, hide_clock;
+static bool hide_mailbox, hide_immediate, hide_clock, hide_card;
 static VkPresentModeKHR used_mode; // of the last swapchain
 
 static void arm(const char *name, uint32_t at, uint32_t count, VkResult result) {
@@ -239,6 +239,9 @@ void __wrap_vkGetPhysicalDeviceProperties(VkPhysicalDevice physical, VkPhysicalD
     if (hide_msaa) {
         out->limits.framebufferColorSampleCounts = VK_SAMPLE_COUNT_1_BIT;
     }
+    if (hide_card) {
+        out->deviceType = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+    }
 }
 
 void __real_vkGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice, uint32_t *, VkQueueFamilyProperties *);
@@ -265,7 +268,14 @@ static const uint8_t ORANGE[] = {200, 100, 0, 255};
 typedef struct Result {
     bool initialised;
     int errors; // how many steps failed
+    bool lacked_memory; // so the settings aren't those that were wanted
 } Result;
+
+static TbStats stats_now(void) {
+    TbStats stats = {0};
+    tb_gfx_stats(&stats);
+    return stats;
+}
 
 static void note(Result *result, int32_t code) {
     CHECK(code >= 0 || code == TB_ERR_GRAPHICS || code == TB_ERR_DEVICE_LOST);
@@ -311,8 +321,21 @@ static Result headless(void) {
             note(&result, code);
         }
     }
+    result.lacked_memory = stats_now().lacks_memory;
+    if (!tb_gfx.lost) {
+        CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_HIGH, 50));
+        while (!tb_gfx.lost && (code = draw(mesh, texture, 32)) != TB_OK) {
+            note(&result, code);
+        }
+        const TbStats stats = stats_now();
+        result.lacked_memory = result.lacked_memory || stats.lacks_memory;
+        // All of it or nothing.
+        CHECK(tb_gfx.lost || (stats.lacks_memory ? stats.quality < TB_QUALITY_HIGH && stats.scale != 50
+                                                 : stats.quality == TB_QUALITY_HIGH && stats.scale == 50));
+    }
     if (tb_gfx.lost) {
         result.errors++;
+        CHECK_CODE(TB_ERR_DEVICE_LOST, tb_gfx_graphics_set(TB_QUALITY_LOW, 0));
         CHECK_CODE(TB_ERR_DEVICE_LOST, draw(mesh, texture, 32));
         CHECK_CODE(TB_ERR_DEVICE_LOST, tb_gfx_mesh_destroy(mesh));
         CHECK_CODE(TB_ERR_DEVICE_LOST, tb_gfx_texture_create(1, 1, ORANGE));
@@ -323,28 +346,30 @@ static Result headless(void) {
 }
 
 static void test_headless(void) {
-    uint32_t points = 0, inits = 0;
+    uint32_t points = 0, inits = 0, lacks = 0;
     for (uint32_t at = 1;; at++) {
         arm(NULL, at, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY);
         Result result = headless();
         CHECK(validation_errors() == 0);
         if (!fired) {
-            CHECK(result.errors == 0);
+            CHECK(result.errors == 0 && !result.lacked_memory);
             break;
         }
         points++;
         inits += !result.initialised;
+        lacks += result.lacked_memory;
         // The allocator tries again with a smaller block or another type of memory, and shutdown goes
-        // on after a failed wait. Without a time, there is just one image less that has one.
-        bool tolerated = strcmp(fired, "vkAllocateMemory") == 0 || strcmp(fired, "vkMapMemory") == 0 ||
+        // on after a failed wait. Without a time, there is just one image less that has one. Shadow maps for which there
+        // is no memory make way for smaller ones.
+        bool tolerated = result.lacked_memory || strcmp(fired, "vkAllocateMemory") == 0 || strcmp(fired, "vkMapMemory") == 0 ||
                          strcmp(fired, "vkWaitSemaphores") == 0 || strcmp(fired, "vkGetQueryPoolResults") == 0;
         if (result.errors != 1 && !(tolerated && result.errors == 0)) {
             fprintf(stderr, "%s, call %u: %d errors\n", fired, at, result.errors);
             exit(1);
         }
     }
-    CHECK(points > 60 && inits > 40);
-    printf("%u failures headless, %u of them during init\n", points, inits);
+    CHECK(points > 60 && inits > 40 && lacks > 5);
+    printf("%u failures headless, %u of them ended init, and after %u the settings were others\n", points, inits, lacks);
 
     // No memory at all.
     arm("vkAllocateMemory", 1, UINT32_MAX - 1, VK_ERROR_OUT_OF_DEVICE_MEMORY);
@@ -438,9 +463,12 @@ static uint32_t run_faults(const Fault *faults, size_t fault_count) {
                 points += fired != NULL;
                 // An error has to be reported. (Except that of a look at an old swapchain, which is
                 // looked at again in the next frame.) A frame that would be skipped may be saved.
-                CHECK(!fired || was_worst || fault->code >= 0 || strcmp(fault->name, "vkWaitForFences") == 0);
+                CHECK(!fired || was_worst || fault->code >= 0 || strcmp(fault->name, "vkWaitForFences") == 0 ||
+                      stats_now().lacks_memory);
                 arm(NULL, 0, 0, VK_SUCCESS);
+                CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_MEDIUM, at == 2 ? 60 : 100));
                 frames_work();
+                CHECK(!stats_now().lacks_memory && stats_now().quality == TB_QUALITY_MEDIUM);
                 CHECK(validation_errors() == 0);
             }
         }
@@ -516,6 +544,76 @@ static void test_window_faults(void) {
     frames_work();
     tb_gfx_stats(&before);
     CHECK(before.timed_images > after.timed_images);
+    tb_gfx_shutdown();
+    CHECK(validation_errors() == 0);
+}
+
+// Another setting while the calls that it needs fail. Either it is in use then, or all of the one before.
+static void test_settings(void) {
+    static const char *const names[] = {"vkCreateImage", "vkCreateImageView", "vkAllocateMemory", "vkBindImageMemory"};
+    const uint32_t settings[][2] = {{TB_QUALITY_HIGH, 60}, {TB_QUALITY_MEDIUM, 80}, {TB_QUALITY_LOW, 100}};
+    open_window(&CONFIG);
+    CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(TB_QUALITY_HIGH + 1, 0));
+    CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(TB_QUALITY_HIGH, 49));
+    uint32_t points = 0, kept = 0;
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        for (size_t j = 0; j < sizeof settings / sizeof *settings; j++) {
+            const uint32_t quality = settings[j][0], scale = settings[j][1];
+            for (uint32_t at = 1;; at++) {
+                CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_MEDIUM, 100));
+                frames_work();
+                CHECK(stats_now().quality == TB_QUALITY_MEDIUM && stats_now().scale == 100);
+                arm(names[i], at, 1, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+                CHECK_CODE(TB_OK, tb_gfx_graphics_set(quality, scale));
+                CHECK(!stats_now().lacks_memory && stats_now().wanted_quality == quality);
+                frames_work();
+                const bool has_fired = fired != NULL;
+                TbStats stats = stats_now();
+                if (stats.lacks_memory) {
+                    CHECK(has_fired && stats.quality == TB_QUALITY_MEDIUM && stats.scale == 100);
+                    // It isn't tried again until somebody asks.
+                    const uint32_t before = calls;
+                    frames_work();
+                    CHECK(calls == before);
+                } else {
+                    CHECK(stats.quality == quality && stats.scale == scale);
+                }
+                points += has_fired;
+                kept += stats.lacks_memory;
+                arm(NULL, 0, 0, VK_SUCCESS);
+                CHECK_CODE(TB_OK, tb_gfx_graphics_set(quality, scale));
+                frames_work();
+                stats = stats_now();
+                CHECK(!stats.lacks_memory && stats.quality == quality && stats.scale == scale);
+                CHECK(validation_errors() == 0);
+                if (!has_fired) {
+                    break;
+                }
+            }
+        }
+    }
+    printf("%u failures while the settings changed, and %u times they stayed\n", points, kept);
+    CHECK(kept > 20);
+
+    // The GPU is too slow to let go of the old images: no frame until it does, and no lack of memory.
+    for (uint32_t at = 1; at <= 3; at++) {
+        CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_MEDIUM, 100));
+        frames_work();
+        slow_gpu = true;
+        arm("vkWaitSemaphores", at, 2, VK_TIMEOUT);
+        CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_LOW, 50));
+        int skipped = 0;
+        for (int i = 0; i < 10; i++) {
+            int32_t code = frame();
+            CHECK(code == TB_OK || code == TB_SKIPPED);
+            skipped += code == TB_SKIPPED;
+        }
+        CHECK(fired && skipped > 0);
+        slow_gpu = false;
+        arm(NULL, 0, 0, VK_SUCCESS);
+        frames_work();
+        CHECK(stats_now().quality == TB_QUALITY_LOW && stats_now().scale == 50 && !stats_now().lacks_memory);
+    }
     tb_gfx_shutdown();
     CHECK(validation_errors() == 0);
 }
@@ -631,6 +729,7 @@ static void test_lesser_gpu(void) {
     hide_maintenance = true;
     hide_msaa = true;
     hide_clock = true;
+    hide_card = true;
     open_window(&CONFIG);
     CHECK(!tb_gfx.swapchain_maintenance && tb_gfx.samples == VK_SAMPLE_COUNT_1_BIT);
     for (int i = 0; i < 20; i++) {
@@ -644,9 +743,15 @@ static void test_lesser_gpu(void) {
     TbStats stats = {0};
     tb_gfx_stats(&stats);
     CHECK(stats.timed_images == 0 && stats.image_ns == 0);
+    // Left to itself, the backend asks less of such a GPU.
+    CHECK(stats.quality == TB_QUALITY_LOW && stats.scale == 70 && !stats.lacks_memory);
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_AUTO, 100));
+    frames_work();
+    CHECK(stats_now().quality == TB_QUALITY_LOW && stats_now().scale == 100);
+    CHECK_CODE(TB_OK, draw(mesh, texture, 64));
     tb_gfx_shutdown();
     CHECK(validation_errors() == 0);
-    hide_maintenance = hide_msaa = hide_clock = false;
+    hide_maintenance = hide_msaa = hide_clock = hide_card = false;
 }
 
 static void test_bgra(void) {
@@ -660,6 +765,9 @@ static void test_bgra(void) {
     tb_gfx.chain_stale = true;
     frames_work();
     CHECK(tb_gfx.format == VK_FORMAT_B8G8R8A8_SRGB);
+    CHECK_CODE(TB_OK, draw(mesh, texture, 64));
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_MEDIUM, 60));
+    frames_work();
     CHECK_CODE(TB_OK, draw(mesh, texture, 64));
     tb_gfx_shutdown();
     hide_rgba = false;
@@ -685,6 +793,9 @@ static void test_slow_gpu(void) {
         if (i % 10 == 9) {
             tb_gfx.chain_stale = true;
         }
+        if (i % 7 == 6) {
+            CHECK_CODE(TB_OK, tb_gfx_graphics_set(1 + (uint32_t)i % 3, i % 2 ? 50 : 100));
+        }
         CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(mesh));
         CHECK_CODE(TB_OK, tb_gfx_texture_destroy(texture));
     }
@@ -702,6 +813,7 @@ int main(int argc, char **argv) {
     CHECK(window != NULL);
     test_window_init();
     test_window_faults();
+    test_settings();
     test_vsync();
     test_present_modes();
     test_window_lost_device();

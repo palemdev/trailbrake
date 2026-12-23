@@ -1,11 +1,19 @@
-//! One car as one step function. STUB: the types and signatures are fixed, the bodies are not written.
+//! One car as one step function.
 //!
 //! It reads no clock and does no IO. Equal states and inputs give equal results.
 
 use s2_chassis::{ChassisParams, ChassisState, Ground};
-use s2_math::Vec3;
+use s2_math::{vec3, Vec3};
 use s2_powertrain::{PowertrainParams, PowertrainState};
 use s2_tyre::{MagicFormula, TyreState};
+
+mod compose;
+mod fault;
+mod hash;
+#[cfg(test)]
+mod tests;
+
+pub use hash::hash;
 
 pub const DT: f64 = 0.001;
 
@@ -66,7 +74,7 @@ pub trait Surface {
     fn below(&self, point: Vec3) -> Ground;
 }
 
-/// Goes through the origin.
+/// Goes through the origin. The normal doesn't need to have length 1.
 #[derive(Clone, Copy, Debug)]
 pub struct Plane {
     pub normal: Vec3,
@@ -75,7 +83,8 @@ pub struct Plane {
 
 impl Surface for Plane {
     fn below(&self, point: Vec3) -> Ground {
-        Ground { point, normal: self.normal, grip: self.grip }
+        let normal = self.normal.normalized_or(vec3(0.0, 0.0, 1.0));
+        Ground { point: point - normal * point.dot(normal), normal, grip: self.grip }
     }
 }
 
@@ -90,15 +99,15 @@ pub fn initial(car: &Car) -> State {
 }
 
 /// Advances by `DT`. A faulted state stays as it is. `car` has to be valid.
-pub fn step<S: Surface>(_car: &Car, _surface: &S, state: &mut State, _input: &ControlInput) -> Result<Feedback, Fault> {
-    if let Some(fault) = state.fault {
-        return Err(fault);
-    }
-    state.tick += 1;
-    Ok(Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: s2_math::ZERO })
-}
-
-/// FNV-1a over the bits of every field, so that two runs can be compared.
-pub fn hash(_state: &State) -> u64 {
-    0
+///
+/// If the state is or would become unusable, it keeps its last good value and only gets the fault.
+/// Inputs are clamped, and one that isn't finite counts as zero.
+pub fn step<S: Surface>(car: &Car, surface: &S, state: &mut State, input: &ControlInput) -> Result<Feedback, Fault> {
+    let parts = compose::Parts {
+        chassis: &car.chassis,
+        front_tyre: &car.front_tyre,
+        rear_tyre: &car.rear_tyre,
+        drive: &car.powertrain,
+    };
+    compose::step(&parts, surface, state, input)
 }

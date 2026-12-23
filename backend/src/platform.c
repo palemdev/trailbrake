@@ -1,0 +1,273 @@
+// The window, its events and the gamepads, through SDL. Everything here runs on the owner thread.
+//
+// Quitting: SDL turns SIGINT and SIGTERM into SDL_EVENT_QUIT, which reaches the caller as
+// TB_EVENT_QUIT like a click on the close button does. The program then ends by its own choice.
+// SDL installs its handlers without SA_RESTART, so a system call that blocks on any other thread may
+// return EINTR when such a signal arrives.
+#include "tb_internal.h"
+#include <math.h>
+#include <string.h>
+
+#define MAX_PADS 16u
+// SDL holds at most 65535 events. The limit makes a poll return even if events arrive as fast as they
+// are read; the rest waits for the next poll.
+#define MAX_EVENTS_PER_POLL 65536u
+
+typedef struct Pad {
+    SDL_JoystickID id; // 0 for a free entry; SDL never uses 0
+    SDL_Gamepad *gamepad;
+} Pad;
+
+static SDL_Window *window = NULL;
+static Pad pads[MAX_PADS];
+static bool minimised = false;
+// The size at the last poll, to notice a change whose event is still queued.
+static int last_width = 0;
+static int last_height = 0;
+
+// ---- Lifecycle -------------------------------------------------------------------------------
+
+// SDL's own handler may open a dialog or abort. This one lets SDL carry on.
+static SDL_AssertState SDLCALL on_assertion(const SDL_AssertData *data, void *unused) {
+    (void)unused;
+    tb_log("SDL assertion failed: %s at %s:%d", data->condition, data->filename, data->linenum);
+    return SDL_ASSERTION_ALWAYS_IGNORE;
+}
+
+static float finite_or(float value, float otherwise) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits); // the bits tell even in a build with -ffast-math
+    return (bits & 0x7f800000u) == 0x7f800000u ? otherwise : value;
+}
+
+// Pixels per point, the unit in which SDL measures windows and mouse motion.
+static float pixel_density(void) {
+    float density = window == NULL ? 1.0f : finite_or(SDL_GetWindowPixelDensity(window), 1.0f);
+    return density < 0.1f ? 1.0f : density; // 0 is SDL's error value
+}
+
+int32_t tb_platform_init(const TbConfig *config, const char *title) {
+    const bool headless = (config->flags & TB_INIT_HEADLESS) != 0;
+    SDL_SetAssertionHandler(on_assertion, NULL);
+    // These decide how a program ends, so the environment may not change them. The close button is
+    // reported from its own event; without the first hint, SDL would send a second one for it.
+    SDL_SetHintWithPriority(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0", SDL_HINT_OVERRIDE);
+    SDL_SetHintWithPriority(SDL_HINT_NO_SIGNAL_HANDLERS, "0", SDL_HINT_OVERRIDE);
+    SDL_SetAppMetadata(title, NULL, "trailbrake");
+
+    // Without a window there are still events, for the sake of the quit signals.
+    if (!SDL_Init(headless ? SDL_INIT_EVENTS : SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+        tb_log("starting SDL: %s", SDL_GetError());
+        tb_platform_shutdown();
+        return TB_ERR_PLATFORM;
+    }
+    if (headless) return TB_OK;
+
+    const SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    const int width = (int)config->width, height = (int)config->height;
+    window = SDL_CreateWindow(title, width, height, flags);
+    if (window == NULL) {
+        tb_log("opening the window: %s", SDL_GetError());
+        tb_platform_shutdown();
+        return TB_ERR_PLATFORM;
+    }
+    // The density is known only once there is a window. Asking for another size may be refused, for
+    // example by a tiling window manager, and then the window keeps the size it has.
+    const float density = pixel_density();
+    if (density != 1.0f) {
+        SDL_SetWindowSize(window, SDL_max((int)lroundf((float)width / density), 1),
+                          SDL_max((int)lroundf((float)height / density), 1));
+    }
+    if (!SDL_GetWindowSizeInPixels(window, &last_width, &last_height)) last_width = last_height = 0;
+    return TB_OK;
+}
+
+// Also called after a part of tb_platform_init has failed.
+void tb_platform_shutdown(void) {
+    for (size_t i = 0; i < MAX_PADS; i++) {
+        if (pads[i].id != 0) SDL_CloseGamepad(pads[i].gamepad);
+        pads[i] = (Pad){ 0, NULL };
+    }
+    if (window != NULL) SDL_DestroyWindow(window);
+    window = NULL;
+    SDL_Quit();
+}
+
+SDL_Window *tb_platform_window(void) {
+    return window;
+}
+
+// ---- Gamepads --------------------------------------------------------------------------------
+
+static Pad *find_pad(SDL_JoystickID id) {
+    if (id == 0) return NULL;
+    for (size_t i = 0; i < MAX_PADS; i++) {
+        if (pads[i].id == id) return &pads[i];
+    }
+    return NULL;
+}
+
+// False if the pad is already open or can't be opened. The caller then never hears of it.
+static bool open_pad(SDL_JoystickID id) {
+    if (id == 0 || find_pad(id) != NULL) return false;
+    for (size_t i = 0; i < MAX_PADS; i++) {
+        if (pads[i].id != 0) continue;
+        SDL_Gamepad *gamepad = SDL_OpenGamepad(id);
+        if (gamepad == NULL) {
+            tb_log("opening gamepad %u: %s", (unsigned)id, SDL_GetError());
+            return false;
+        }
+        pads[i] = (Pad){ id, gamepad };
+        return true;
+    }
+    tb_log("ignoring gamepad %u: %u are open already", (unsigned)id, MAX_PADS);
+    return false;
+}
+
+static bool close_pad(SDL_JoystickID id) {
+    Pad *pad = find_pad(id);
+    if (pad == NULL) return false;
+    SDL_CloseGamepad(pad->gamepad);
+    *pad = (Pad){ 0, NULL };
+    return true;
+}
+
+// SDL's axes run from -32768 to 32767, and its triggers from 0 to 32767.
+static float axis_value(uint32_t axis, int16_t raw) {
+    if (axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+        return raw <= 0 ? 0.0f : (float)raw / 32767.0f;
+    }
+    return raw < 0 ? (float)raw / 32768.0f : (float)raw / 32767.0f;
+}
+
+// A duration of 0 stops the pad, as a strength of 0 does. SDL itself would rumble without end.
+int32_t tb_platform_rumble(uint32_t device, float low, float high, uint32_t duration_ms) {
+    Pad *pad = find_pad(device);
+    if (pad == NULL) return TB_ERR_ARGUMENT;
+    if (duration_ms == 0) low = high = 0.0f;
+    const uint16_t low_raw = (uint16_t)lroundf(low * 65535.0f);
+    const uint16_t high_raw = (uint16_t)lroundf(high * 65535.0f);
+    // Not logged, since a game asks for this many times a second.
+    return SDL_RumbleGamepad(pad->gamepad, low_raw, high_raw, duration_ms) ? TB_OK : TB_ERR_PLATFORM;
+}
+
+// ---- Events ----------------------------------------------------------------------------------
+
+// Translates one SDL event. False if there is nothing to report. Sets `*resized` if the swapchain has
+// to be looked at. Ids, axes and buttons are checked because any code in the process can push events.
+static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
+    memset(out, 0, sizeof *out);
+    out->time_ns = event->common.timestamp;
+    switch (event->type) {
+    case SDL_EVENT_QUIT:
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        out->kind = TB_EVENT_QUIT;
+        return true;
+
+    case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        *resized = true;
+        out->kind = TB_EVENT_RESIZED;
+        out->a = event->window.data1;
+        out->b = event->window.data2;
+        return out->a >= 0 && out->b >= 0;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+    case SDL_EVENT_WINDOW_FOCUS_LOST:
+        out->kind = TB_EVENT_FOCUS;
+        out->a = event->type == SDL_EVENT_WINDOW_FOCUS_GAINED;
+        return true;
+    case SDL_EVENT_WINDOW_MINIMIZED:
+        *resized = true;
+        if (minimised) return false;
+        minimised = true;
+        out->kind = TB_EVENT_MINIMISED;
+        out->a = 1;
+        return true;
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_MAXIMIZED:
+        // Both also end a minimised state, and RESTORED also ends a maximised one.
+        *resized = true;
+        if (!minimised) return false;
+        minimised = false;
+        out->kind = TB_EVENT_MINIMISED;
+        return true;
+
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+        if (event->key.repeat) return false;
+        out->kind = TB_EVENT_KEY;
+        out->a = (int32_t)event->key.scancode;
+        out->b = event->key.down;
+        return out->a >= 0 && out->a < SDL_SCANCODE_COUNT;
+    case SDL_EVENT_MOUSE_MOTION: {
+        const float density = pixel_density();
+        out->kind = TB_EVENT_MOUSE_MOVE;
+        out->x = finite_or(event->motion.xrel * density, 0.0f);
+        out->y = finite_or(event->motion.yrel * density, 0.0f);
+        return true;
+    }
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        out->kind = TB_EVENT_MOUSE_BUTTON;
+        out->a = event->button.button;
+        out->b = event->button.down;
+        return true;
+    case SDL_EVENT_MOUSE_WHEEL:
+        out->kind = TB_EVENT_MOUSE_WHEEL;
+        out->x = finite_or(event->wheel.x, 0.0f);
+        out->y = finite_or(event->wheel.y, 0.0f);
+        return true;
+
+    // SDL also reports the pads that were there at the start as added. It reports input only for
+    // open pads, so nothing gets lost between this event and the opening.
+    case SDL_EVENT_GAMEPAD_ADDED:
+        out->kind = TB_EVENT_PAD_ADDED;
+        out->device = event->gdevice.which;
+        return open_pad(event->gdevice.which);
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        out->kind = TB_EVENT_PAD_REMOVED;
+        out->device = event->gdevice.which;
+        return close_pad(event->gdevice.which);
+    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        out->kind = TB_EVENT_PAD_BUTTON;
+        out->device = event->gbutton.which;
+        out->a = event->gbutton.button;
+        out->b = event->gbutton.down;
+        return event->gbutton.button < SDL_GAMEPAD_BUTTON_COUNT && find_pad(event->gbutton.which) != NULL;
+    case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        out->kind = TB_EVENT_PAD_AXIS;
+        out->device = event->gaxis.which;
+        out->a = event->gaxis.axis;
+        out->x = axis_value(event->gaxis.axis, event->gaxis.value);
+        return event->gaxis.axis < SDL_GAMEPAD_AXIS_COUNT && find_pad(event->gaxis.which) != NULL;
+
+    default:
+        return false;
+    }
+}
+
+// Takes an event out of SDL's queue only while there is room for it, so the others stay queued.
+// The graphics part has to know about a new size before the next frame, even if the caller's slice is
+// full before the event for it is reached, so the size is also compared directly.
+int32_t tb_platform_poll(TbEvent *out, size_t out_len) {
+    SDL_PumpEvents();
+
+    bool resized = false;
+    int width = 0, height = 0;
+    if (window != NULL && SDL_GetWindowSizeInPixels(window, &width, &height)
+        && (width != last_width || height != last_height)) {
+        last_width = width;
+        last_height = height;
+        resized = true;
+    }
+
+    size_t count = 0;
+    SDL_Event event;
+    for (uint32_t taken = 0; taken < MAX_EVENTS_PER_POLL && count < out_len; taken++) {
+        if (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) != 1) break;
+        TbEvent translated;
+        if (translate(&event, &translated, &resized)) out[count++] = translated;
+    }
+    if (resized && window != NULL) tb_gfx_window_changed();
+    return (int32_t)count; // at most MAX_EVENTS_PER_POLL
+}

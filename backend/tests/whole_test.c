@@ -417,11 +417,19 @@ static void hostile_scenes(bool with_window) {
     }
     scene = good_scene();
     scene.draws[0].flags = TB_DRAW_MAP_NEAR | TB_DRAW_MAP_FAR;
-    scene.draws[1].flags = TB_DRAW_ALL_FLAGS;
     scene.camera.light.haze_density = 1;
-    expect_scene(TB_OK, &scene, with_window, __LINE__);
-    scene.draws[1].flags = TB_DRAW_ALL_FLAGS + 1;
-    expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
+    // A draw may be a ghost or glass, and not both.
+    const uint32_t others = TB_DRAW_ALL_FLAGS & ~TB_DRAW_SEE_THROUGH;
+    const uint32_t good[] = {others, others | TB_DRAW_GHOST, others | TB_DRAW_GLASS};
+    for (size_t i = 0; i < COUNT(good); i++) {
+        scene.draws[1].flags = good[i];
+        expect_scene(TB_OK, &scene, with_window, __LINE__);
+    }
+    const uint32_t bad_flags[] = {TB_DRAW_SEE_THROUGH, TB_DRAW_ALL_FLAGS, TB_DRAW_ALL_FLAGS + 1, 0x80000000u};
+    for (size_t i = 0; i < COUNT(bad_flags); i++) {
+        scene.draws[1].flags = bad_flags[i];
+        expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
+    }
     for (int i = 0; i < 2; i++) {
         scene = good_scene();
         scene.camera.light.haze_density = i ? 1.001f : -0.001f;

@@ -257,6 +257,7 @@ static void run(const char *shader_dir, uint32_t flags) {
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(cube));
     start = now_ms();
     tb_gfx_shutdown(); // while the window is hidden
+    printf("shutdown took %.0f ms\n", now_ms() - start);
     CHECK(now_ms() - start < 3000);
     CHECK(validation_errors() == 0);
     SDL_DestroyWindow(window);

@@ -1,16 +1,17 @@
 # Trailbrake plan
 
-Status: draft for review, 2026-12-23. No game code exists yet.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. No game code exists yet.
 
 ## Overview
 
 Trailbrake is a sim racing game with its own engine and physics, written in Rattle. The first playable milestone (M1) is one fictional car on one fictional track, driven with a gamepad, keyboard or mouse, with believable physics and plain graphics.
 
-The plan has three ideas:
+The plan rests on four ideas:
 
-1. **Test Rattle before betting on it.** M0 runs four small experiments (spikes) and ends with a go/no-go decision.
-2. **Prove only what pays.** Most code is proved memory-safe automatically. A few small, stable parts are proved correct. Third-party libraries are assumed.
-3. **Build modules in parallel.** Interfaces are frozen first. Then one agent owns one module, and proves its work with numbers, plots and rendered images.
+1. **Test Rattle before betting on it.** M0 measures build capacity, runs three spikes, and ends with a go/no-go decision.
+2. **Put the proofs where they pay.** The simulation and the headless simulator must be proved safe. Screen-side code is proved while that stays cheap. One small part is proved correct in M1.
+3. **Keep Vulkan and SDL3 behind a small C backend of our own.** Proved Rattle code cannot soundly call pointer-heavy C interfaces.
+4. **Drive first, then fan out.** A minimal drivable slice comes before any interface is frozen. After that, one agent owns one package. Proof builds are the bottleneck: Rattle's own figures suggest three or four fit on this machine at once.
 
 ## 1. Goal and constraints
 
@@ -23,219 +24,331 @@ From the owner's brief and decisions of 2026-12-23:
 - Linux now. Windows is wanted later. Rattle cannot target Windows today; the owner accepted starting with this unresolved and revisiting it at M3.
 - Language: Rattle, chosen as an experiment ("let's try").
 - Third-party code in the game is limited to SDL3 and Vulkan, plus the GPU driver and C library that they need. Build-time tools (Bazel, gcc, the `glslc` shader compiler) are not counted.
+- One known exception: Rattle's stock link of a program with foreign code also links Rust's standard library, as trusted code. S1 reports whether a C-only link avoids that.
 - First car: a lightweight rear-wheel-drive sports car, about 1000 kg and 200 hp, with little aero.
 - Work is run with as many parallel sub-agents as is useful.
 
 ## 2. What Rattle imposes
 
-Rattle lives in `/home/pat/Projects/rattle-toolchain` (clone of github.com/anthropics/rattle at commit `3237c1496`). Paths below are relative to `/home/pat/Projects/rattle-toolchain/rattle`.
+Rattle lives in `/home/pat/Projects/rattle-toolchain` (clone of github.com/anthropics/rattle at commit `3237c1496`). Paths below are relative to `/home/pat/Projects/rattle-toolchain/rattle`. Every row was checked against that tree on 2026-12-23.
+
+Language:
 
 | Fact | Source |
 |---|---|
-| Rust-like language; contracts and proofs are written in AnTT, a proof assistant. Research preview, "not maintained and not accepting contributions". | `README.md` |
+| Rust-like language; contracts and proofs are written in AnTT. Research preview, "not maintained and not accepting contributions". | `README.md` |
 | Targets x86-64 Linux only. Needs AVX2 and 16 GiB of memory. | `rattle/README.md` |
-| In plain Rattle (`.rt`), nothing is checked at run time. Each `+`, index, cast and float operation is a proof goal (no overflow, in bounds, result is not NaN). | `rattle/docs/GUIDE.md`, "Operators need proofs" |
-| In the Rust dialect (`.rs` files), overflow and bad indices panic, floats may be NaN, and memory safety is usually proved with no manual proof. | `rattle/docs/GUIDE.md`, "Starting without proofs"; `rattle/tests/dialect/README.md` |
-| A panic aborts the process. There is no unwinding. | `rattle/docs/GUIDE.md`, "Panics abort" |
-| An unproved build (`proved = False`, or `rattle build --unproved`) has no guarantees, even for safe code. | `rattle/docs/GUIDE.md`, "Setting up a crate" |
-| C functions are called through `extern "C"`. Their contracts are assumed, and a proved binary must list them. | `rattle/compiler/backend/abi/ffi/README.md` |
-| A program that C calls back into cannot be proved. A proved binary cannot use `extern "C"` function pointers. | same, "What is proved"; GUIDE, "What is missing" |
-| No `union`, no `repr(C)` on enums, no `repr(packed)`, no `include_bytes!`, no procedural macros, no build scripts, no package manager. | GUIDE, "What is missing" |
-| The system-call layer lacks `mmap` and `io_uring`. The library cannot start a process. | GUIDE, "What is missing" |
+| In plain Rattle (`.rt`), nothing is checked at run time. Each `+`, index, cast and float operation is a proof goal. | `rattle/docs/GUIDE.md`, "Operators need proofs" |
+| In the Rust dialect (`.rs`), overflow and bad indices panic, and memory safety is usually proved with no manual proof. Float operations are not checked and may give NaN. | GUIDE, "Starting without proofs"; `rattle/tests/dialect/README.md` |
+| A `.rs` file cannot hold a contract. A crate whose root is `.rs` is "unconfined", and `#[total]` code cannot call it. A library avoids this with a plain `.rt` root that re-exports a dialect module. | `rattle/tests/dialect/README.md`; `rattle/docs/REFERENCE.md` lines 134 to 141 |
+| A call to a function with a `requires` needs a proof, even from `.rs`. | `rattle/tests/dialect/README.md`, "What still needs a proof" |
+| A panic aborts the process. There is no unwinding. | GUIDE, "Panics abort" |
+| No `union`, no `repr(C)` on enums, no `repr(packed)`, no `include_bytes!`, no procedural macros, no build scripts, no package manager. The library cannot start a process and lacks `mmap`. | GUIDE, "What is missing" |
 | Executables have function names but no line tables. | GUIDE, "What is missing" |
-| The build system is Bazel. A build re-proves the whole edited crate, so crates should stay near 1,000 lines. | `skills/rattle/references/large.md`, point 7 |
-| Recommended order: run, test and time first; prove once the design holds still. | `skills/rattle/references/large.md`, point 2 |
-| `sin`, `cos`, `atan`, `atan2`, `exp`, `ln`, `powf` and `sqrt` exist for `f64`, implemented in Rattle. Only the operators and `sqrt` rule out NaN. | `rattle/library/core/src/num/elementary/`; GUIDE |
-| Threads, `Mutex`, `Arc`, atomics, `Instant` and files exist in `std`. | `rattle/library/std/README.md` |
+| The compiler cannot generate proofs for some safe code, and very large functions can exceed the prover's step limit. | GUIDE, "What is missing" |
+| `sin`, `cos`, `atan`, `atan2`, `exp`, `ln`, `powf` and `sqrt` exist for `f32` and `f64`, implemented in Rattle. Only the operators and `f64::sqrt` rule out NaN. | `rattle/library/core/src/num/elementary/`; GUIDE |
 
-Proof size in Rattle's own examples, by line count on 2026-12-23:
+Proofs and what they cover:
+
+| Fact | Source |
+|---|---|
+| A proved program with no foreign code is verified down to machine code. One with foreign code is verified only down to its intermediate form (MIR). | `rattle/docs/THREAT_MODEL.md` |
+| A verified program can still abort on a panic or by running out of stack or heap. | `rattle/docs/THREAT_MODEL.md` |
+| An unproved build has no guarantees, even for safe code. A proved crate cannot depend on an unproved one. | GUIDE, "Setting up a crate" |
+| The standard library has unproved modules. A program that can reach one gets no verdict. | `rattle/library/std/README.md` line 36 |
+| A library's proof alone is weaker than a program's verdict. Rely on contracts only from a verified program. | `rattle/docs/THREAT_MODEL.md`, "Known holes" |
+| Known holes include stale proof caches and editing a file while it is being verified. | same |
+
+Foreign code:
+
+| Fact | Source |
+|---|---|
+| Proved code cannot call an `unsafe` foreign function that has no contract. A `safe` one is assumed safe for any arguments on any thread. One false assumption voids every guarantee. | `rattle/compiler/backend/abi/ffi/README.md`, "What is proved"; THREAT_MODEL |
+| A proved binary cannot use `extern "C"` function pointers, and a program that C calls back into cannot be proved. | same |
+| Foreign code gets 100 KiB of stack unless `foreign_stack` raises it. | same, "Building" |
+| Under Bazel, a program with foreign code is linked with Rust's toolchain and standard library. Rattle's rules load `rules_rust` with a nightly toolchain for this. | same; `rattle/bazel/foreign.bzl`; `rattle/.bazelrc` |
+
+Build:
+
+| Fact | Source |
+|---|---|
+| A crate is identified by its target name. None may be called `core`, `alloc`, `std`, `os`, `access`, `heap` or `global`. | `rattle/bazel/rules.bzl` line 18; `rattle/bazel/proofs.bzl` line 235 |
+| A proof step takes 4.4 GB for a 3,000-line crate and up to 12.5 GB for a large one; a verdict takes 5 GB. Each step has at least 12 threads. | `rattle/bazel/proofs.bzl` lines 33 to 55 |
+| Each Bazel server assumes it may use two thirds of the machine's memory, and each worktree gets its own server. | same |
+| One build tree takes 7.3 GB of disk. | measured: the playground's Bazel output base |
+| Editing a body re-proves that crate and the program's verdict. Editing a contract re-proves every dependent crate. | `rattle/bazel/proofs.bzl` lines 6 to 9 |
+| `rattle_binary` has no `data` attribute. | `rattle/bazel/rules.bzl` |
+| Recommended order: run, test and time first; prove once the design holds still. Keep crates near 1,000 lines. | `skills/rattle/references/large.md` |
+
+Proof size in Rattle's own examples, by line count:
 
 | Example | Code lines | Spec and proof lines | Ratio |
 |---|---|---|---|
 | Ray tracer | 10,410 | 28,358 | 2.7 |
-| zlib | 7,557 | 19,976 | 2.6 |
+| zlib | 7,493 | 19,976 | 2.7 |
 | Expression compiler | 858 | 7,485 | 8.7 |
+| One quadratic root, proved never NaN | 4 | 192 | 48 |
 
-Nobody on this project has written Rattle beyond the playground example yet. Every effort estimate here comes from Rattle's documents and examples until the spikes replace it with measurements.
+Nobody on this project has written Rattle beyond the playground example. Effort estimates come from Rattle's documents until the spikes replace them with measurements.
 
-## 3. Three levels of assurance
+## 3. Assurance
 
-| Level | Written as | Used for | Guarantee |
-|---|---|---|---|
-| 1. Proved correct | Plain Rattle with contracts, marked `#[total]` or `#[never_panics]` | Small parts with a crisp spec that will not churn | Meets its spec and never panics |
-| 2. Proved safe | Rust dialect (`.rs`) | Physics, renderer logic, game loop, audio, HUD, tools | No undefined behaviour, which includes memory corruption and data races. A bad index or overflow aborts the program. |
-| 3. Assumed | C and system libraries | SDL3, Vulkan, the GPU driver, libc, our C shim | None. The build lists each assumed contract. |
+| Level | Written as | Guarantee |
+|---|---|---|
+| 1. Proved correct | Plain Rattle with contracts, marked `#[total]` | Meets its spec, never panics, and ends |
+| 2. Proved safe | Rust dialect, in a library with a plain `.rt` root | No undefined behaviour, which includes memory corruption and data races. It may panic, which aborts the program. |
+| 3. Assumed | C | None. The build lists each assumed function. |
 
-Rules that follow:
+What each program gets:
 
-- **Physics starts at level 2.** Tuning will change the physics code for a long time, and Rattle's guidance is to prove after the design settles. Parts are promoted to level 1 later, starting with the tyre model in M2.
-- **A panic aborts the game, so the simulation guards itself.** After each step, a guard checks that the car state is finite and within sane bounds. If not, it restores the last good state, resets the car and logs the event. Tests treat any guard trip as a failure.
-- **The headless simulator has no foreign code.** It gets a full safety proof down to machine code, with no assumptions about C. The same simulation library runs in the game and later in the dedicated server.
-- **The game binary aims for a proof that lists its C assumptions.** If the foreign-code rules make that impractical (the window spike decides), the game binary alone is built with `proved = False`, and every library below it is still proved as its own build target.
+| Program | Foreign code | Claim |
+|---|---|---|
+| `simlab`, the headless simulator | None | A verdict down to machine code that it has no undefined behaviour, within Rattle's trusted base and machine assumptions |
+| `game` | The C backend | Aim: a verdict down to MIR that lists every backend function it assumes. If S1 shows that is not obtainable, `game` alone is built unproved and has no formal guarantee. |
 
-Level 1 targets for M1, to be confirmed by the proof-cost spike:
+Priorities:
 
-| Part | Claim |
-|---|---|
-| `codec` | Decoding an encoded snapshot or input record gives back the original |
-| Track-grid lookup in `track` | The cell index is always in bounds and the lookup never panics |
-| `timing` | Lap and sector state follows its state-machine spec |
-| Ring buffers in `telemetry` | Reads return what was written, in order, and never go out of bounds |
+1. **The simulation crates and `simlab` must be proved.** The same simulation library runs in the game and later in the dedicated server.
+2. **Screen-side Rattle crates are proved by default.** One may be marked unproved, with the orchestrator's approval, if its automatic proof turns out to need hand work.
+3. **Physics stays at level 2 until it settles.** Float proofs are expensive (see the last row above), and tuning will keep changing the code.
+
+Rules for level 1 code:
+
+- Its public functions have no `requires`. They clamp or return `Option`, so that no caller can break them.
+- Anything it calls is also plain Rattle with matching marks.
+- It sits at the leaves of the dependency graph and stays small, because it cannot be compiled by stock Rust (section 12).
+
+Level 1 in M1 is `codec` alone: a byte-level reader and writer for integers and float bits. Its claims are that reading back what was written gives the same values, and that the reader ends without panicking on any input and returns `None` for malformed data. The mapping from `Snapshot` to bytes stays at level 2, since the struct changes whenever the physics state does. Candidates after the first drive, depending on S3's measured cost: the lap-timing state machine, the track-grid index and the telemetry ring buffer. The tyre model follows in M2.
+
+Simulation faults. A panic aborts the game, and a check after the step cannot catch one, so faults are prevented inside `step`:
+
+- Car and track files are validated when loaded. `step` may assume valid parameters.
+- Every table lookup clamps its index, and every divisor is checked before use.
+- A non-finite or out-of-range value sets a fault. `step` returns the fault, and the faulted state stops integrating. The fault is part of the snapshot, so replays agree.
+- The session layer recovers: it restores the last good snapshot, resets the car to the track, invalidates the lap and logs the event. Three faults within ten seconds pause the session with a message.
+- Tests treat any fault as a failure.
 
 ## 4. Stack
 
-| Piece | Choice | Notes |
-|---|---|---|
-| Language | Rattle | `.rs` files for level 2, `.rt` files with `specs/` and `proofs/` for level 1 |
-| Build | Bazel 9, one package per module | Rattle is pulled in with `local_path_override`, as the playground does |
-| Graphics | Vulkan 1.3 | Rattle calls the functions that `libvulkan.so` exports, directly. No dispatch tables, since a proved binary cannot call through C function pointers. |
-| Window, input, audio device | SDL3 3.4 | Polling only: the event queue, gamepad state, and pushed audio buffers. No SDL or Vulkan callbacks. |
-| C shim | Our own, small | Flattens the parts Rattle cannot express, such as the `SDL_Event` union and Vulkan structs that hold unions |
-| Shaders | GLSL compiled to SPIR-V by `glslc` in a Bazel rule | Loaded from files at run time, since Rattle has no `include_bytes!` |
-| Data files | Our own text format and parser | Car and track definitions |
+| Piece | Choice |
+|---|---|
+| Language | Rattle. Each library has a plain `src/lib.rt` root that re-exports a module marked `#![dialect(Rust)]`. |
+| Build | Bazel 9. Rattle is pulled in with `local_path_override` and an absolute path, so that worktrees anywhere resolve it. |
+| Platform backend | `backend/`, our own C library over SDL3 3.4 and Vulkan 1.3 |
+| Shaders | GLSL compiled to SPIR-V by `glslc` in a Bazel rule, loaded from files by the backend |
+| Data files | Our own text format, parsed by the `tb_text` package |
+| Running | `tools/run` stages shaders and data beside the binary, since `rattle_binary` has no `data` attribute |
 
-Vulkan validation messages go to standard error through the validation layer's own settings, not through a debug callback.
+The backend owns the window, swapchain, pipelines, buffers, command recording, synchronisation, event polling, gamepad, rumble and audio stream. Its interface to Rattle follows these rules:
+
+- **Rattle sees only `safe` functions** that take numbers, slices, small `repr(C)` structs of plain numbers, and integer handles. There are no raw pointers, callbacks or function pointers.
+- **The C side validates everything.** It checks each handle, size and the calling thread, and returns an error code. Any argument on any thread must be safe, because Rattle assumes exactly that.
+- **Data crosses as plain values.** A frame is a draw list (mesh handle, transform and material numbers; lines; HUD quads). Meshes and textures are uploaded from slices. Events are drained into a slice of flat structs. Audio is pushed as a slice of samples.
+- **An offscreen target can be read back** into a caller's byte slice, so that image tests need no window.
+- **`foreign_stack` is 8 MiB** for any program that links the backend.
+
+Vulkan validation messages go to standard error through the validation layer's own settings, not through a callback.
 
 ## 5. Architecture rules
 
-- **The simulation is a pure library.** `step(state, inputs)` advances a fixed 1 ms. It reads no clock, does no IO and knows nothing about rendering. All state is one plain value that can be copied and encoded.
-- **Simulation and rendering run on separate threads.** The renderer interpolates between the last two simulation states. The first handoff is a `Mutex` around the latest two states.
-- **One input struct, one feedback struct.** Gamepad, keyboard and mouse produce the same `ControlInput`. Later, wheels, AI drivers, network players and replays do too. The simulation computes steering-rack force from day one in `Feedback`; it drives rumble now and a wheel later.
-- **A racing engine, not a general one.** There is no entity system, editor or general collision engine. The track surface is a grid indexed by distance along the track and offset across it, so a tyre contact lookup takes constant time.
-- **The simulation is deterministic for one binary.** Same binary and same inputs give the same states. A replay test runs a recorded input twice and compares state hashes.
-- **Simulation uses `f64`. Rendering uses camera-relative `f32`.** Tracks are kilometres long.
-- **Cars and tracks are data.** The track is generated from a centreline plus width, banking and elevation profiles, so M1 needs no 3D art tool.
-- **Conventions:** ISO 8855 vehicle axes (x forward, y left, z up), right-handed, SI units. `docs/CONVENTIONS.md` records them in M0.
+- **The simulation is a pure library.** `step(state, inputs)` advances a fixed 1 ms and returns a status. It reads no clock, does no IO and knows nothing about rendering. All state is one plain value that can be copied and encoded.
+- **Dependencies point one way.** `tb_types` is below everything. The simulation crates and `simlab` depend only on it and on each other. `render`, `hud`, `audio` and `input` produce plain data and never call the backend. Only `tb_backend`, which declares the C functions, and the `game` binary touch foreign code.
+- **Three threads.** The main thread owns the window, polls events and submits frames. The simulation thread steps. Audio is fed from the main thread at first.
+- **Handoff.** The simulation publishes its latest two states under a `Mutex`, with an epoch counter that changes on any discontinuity. The renderer interpolates between the two only when their epochs match.
+- **One input struct, one feedback struct.** The main thread reads raw device state. The steering filter runs on the simulation thread once per tick, since it depends on car speed, and produces `ControlInput`. Gear shifts are counters, not levels, so that a 1 ms step neither drops nor repeats one. `Feedback` carries steering-rack force from day one; it drives rumble now and a wheel later.
+- **A racing engine, not a general one.** There is no entity system, editor or general collision engine. The track surface is a grid in track coordinates. Each wheel remembers its last grid segment and searches nearby, which makes the lookup constant-time in practice and settles which stretch of track a wheel is on where two run close together.
+- **Deterministic for one binary.** Same binary and same inputs give the same states. Replays record the car and track file hashes, the first snapshot, the `ControlInput` of every tick after the steering filter, and every reset and reload.
+- **`f64` in the simulation, camera-relative `f32` in rendering.**
+- **Cars and tracks are data.** The track is generated from a centreline plus width, banking and elevation profiles.
+- **Conventions:** ISO 8855 vehicle axes (x forward, y left, z up), right-handed, SI units.
 
-## 6. Physics scope for M1
+## 6. States and lifecycles
 
-- **Chassis:** one rigid body with six degrees of freedom. Four wheels, each with vertical travel and spin.
-- **Suspension:** spring, bump and rebound damping, anti-roll bars, motion ratios. Camber and toe change with travel through lookup tables.
-- **Tyres:** a Pacejka-style Magic Formula with load sensitivity, combined slip, relaxation length and a low-speed treatment. It sits behind a trait so a physical thermal model can replace it in M2.
-- **Drivetrain:** engine torque curve and inertia, clutch, sequential gearbox, limited-slip differential.
-- **Brakes and aero:** brake bias; drag and front and rear downforce.
-- **Barriers:** impulse collision against walls.
-- **Integration:** semi-implicit Euler at 1000 Hz to start. Wheel spin and tyre relaxation are the stiff parts, and the method is revisited if the standstill or low-speed tests fail.
+| Area | States | Rules |
+|---|---|---|
+| Session | Loading, Ready, Running, Paused, Resetting, Recovering, Closing | A reset or a fault changes the epoch and invalidates the current lap. A reset requested during recovery replaces it. |
+| Simulation clock | Running, Paused, Stopped | Ticks are numbered. If the thread falls more than 20 ticks behind real time, it drops the debt and counts the event. Shutdown stops and joins the simulation thread, then audio, then the backend. |
+| Input device | Connected, Disconnected | On disconnect, steering and throttle go to zero and the session pauses. Losing window focus pauses too. |
+| Timing | NoLap, OutLap, Timed (sector, valid or invalid) | Crossing the line forward ends a lap. A reverse crossing, a skipped sector, a reset, a fault or a reload invalidates the lap. This table is the spec for the later level 1 proof. |
+| Powertrain | Engine Running or Stalled; gearbox Engaged or Shifting | Auto-clutch and anti-stall are on by default. One shift request is queued during a shift; further ones are dropped. |
+| Car-file reload | Idle, Validating | The new file is parsed and validated to one side. On success it is swapped in between ticks, with a new epoch. On failure the old car stays and the error is shown. |
+| Window and swapchain, in the backend | Ready, ZeroSize, OutOfDate, DeviceLost | ZeroSize skips rendering. OutOfDate and suboptimal results recreate the swapchain. DeviceLost exits with a message. An audio underrun plays silence and is counted. |
 
-Vehicle test suite, run headless in `simlab`. The thresholds are starting proposals.
+## 7. Physics scope for M1
+
+- **Chassis:** one rigid body with six degrees of freedom. Four unsprung masses, each with vertical travel, tyre vertical stiffness, and spin.
+- **Suspension:** springs, bump and rebound damping, anti-roll bars, motion ratios, bump and droop stops, roll-centre heights and anti-dive and anti-squat as parameters. Camber and toe change with travel through lookup tables.
+- **Steering:** geometry with caster and trail. Tyre aligning torque and trail give the rack force in `Feedback`.
+- **Tyres:** a Pacejka-style Magic Formula with load sensitivity, combined slip, aligning torque, relaxation length, rolling resistance and a low-speed treatment. It sits behind an internal trait so that a physical thermal model can replace it in M2.
+- **Powertrain:** engine torque curve and inertia, clutch, sequential gearbox, limited-slip differential with preload, brakes with bias, and wheel spin. One package owns every rotating part, since they form one stiff coupled system. Stick-slip is handled explicitly for the clutch, the differential and locked brakes.
+- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. ABS and traction control wait for M2.
+- **Contact:** projection from world to track coordinates, surface types on and beside the track, normal force that can only push, wheel lift, and impulse collision against walls.
+- **Aero:** drag and front and rear downforce.
+- **Integration:** semi-implicit Euler at 1000 Hz to start. It is revisited if the standstill, low-speed or timestep tests fail.
+
+Vehicle test suite, run headless in `simlab`. `simlab` also owns the closed-loop test driver that holds a speed and follows a path.
 
 | Test | Pass |
 |---|---|
 | Static | Ride height at rest within 1 mm of a hand calculation; wheel loads sum to the car's weight within 0.1% |
-| Standstill | On flat ground for 60 s the car moves less than 1 cm and does not oscillate |
-| Acceleration | 0 to 100 km/h within 5% of a traction-limited hand calculation; top speed per gear within 1% of the gearing calculation |
-| Braking | 100 to 0 km/h distance within 5% of an estimate from peak tyre grip |
-| Skidpad | Steady lateral acceleration within 5% of an estimate from tyre grip and load transfer; a stiffer front anti-roll bar increases understeer |
-| Step steer | Yaw rate settles and does not diverge |
-| Kerb strike and top speed | The state guard never trips |
+| Standstill | For 60 s the car moves less than 1 cm on flat ground, on a 10% slope with brakes held, and on a banked surface |
+| Symmetry | Mirrored left and right inputs give mirrored results |
+| Coast-down | With no throttle the car only ever slows, and stops |
+| Launch and acceleration | 0 to 100 km/h within 5% of an independent integration of grip, torque, gearing, drag and shifts |
+| Gearing | Wheel speed at the rev limit in each gear within 1% of the gearing calculation; top speed where power meets drag within 3% |
+| Braking | 100 to 0 km/h distance within 5% of a per-axle estimate that includes load transfer and brake bias; a locked wheel stays stable down to rest |
+| Skidpad | On a 50 m radius with slowly rising speed, peak lateral acceleration within 5% of an estimate from tyre grip and load transfer; a stiffer front anti-roll bar increases understeer |
+| Step steer | Yaw gain and rise time within 10% of a linear bicycle model at low lateral acceleration; no divergence at high |
+| Steering torque | Rack force self-centres, with the correct sign on both sides |
+| Bump and landing | A 5 cm step at speed and a 20 cm drop raise no fault and settle |
+| Reverse | The car drives and brakes backwards without a fault |
+| Timestep | Halving the step changes a reference lap's end state by less than 1% |
 | Determinism | Two runs of one recorded input give identical state hashes |
-| Speed | One car step takes at most 50 microseconds at full optimisation |
+| Speed | One car step has a median of at most 10 microseconds and a 99th percentile of at most 50, over 60 s of driving |
 
-## 7. Milestones
+The thresholds are starting proposals. The speed budget leaves room for 20 AI cars and for re-simulation in multiplayer.
+
+## 8. Milestones
 
 | | Goal | Done when |
 |---|---|---|
-| M0 | Foundations and the Rattle decision | Spikes are measured, the owner has decided go or no-go, and the shared contract and math packages compile |
-| M1 | First drive | The owner can drive timed laps with chase and cockpit cameras; the vehicle test suite passes; the headless simulator has its safety proof; the level 1 targets are proved |
-| M2 | Depth | Tyre temperature and wear, kerbs and bumps, replays and ghosts, time trial, imported car model, lighting, menus, car setup; tyre model promoted to level 1 |
+| M0 | Foundations and the Rattle decision | Build capacity is measured, the three spikes are measured, and the owner has decided go or no-go |
+| M1a | First drive of a slice | The owner drives a box car on a flat plane with a gamepad |
+| M1b | The real car and track | All M1 packages are merged and the vehicle test suite passes |
+| M1c | Feel | The owner accepts the car after driving sessions; `simlab` has its verdict; `codec` is proved |
+| M2 | Depth | Tyre temperature and wear, kerbs, replays and ghosts, time trial, imported car model, lighting, menus, car setup, ABS and traction control; tyre model promoted to level 1 |
 | M3 | Wheels, and the Windows decision | Direct-drive force feedback and pedals work; the owner has chosen a Windows route or dropped it |
 | M4 | AI opponents | AI cars race through the same `ControlInput`; car-to-car contact |
 | M5 | Multiplayer | Dedicated server from the headless simulator, with client prediction |
 
-## 8. M0 in detail
+## 9. M0 in detail
 
 Done on 2026-12-23:
 
-- Rattle moved to `/home/pat/Projects/rattle-toolchain`, and its playground rebuilt and run from there.
+- Rattle moved to `/home/pat/Projects/rattle-toolchain`. Its playground rebuilt from cold in 136 s and ran.
 - This repository created, with the Rattle and AnTT skills in `.claude/skills/` and agent notes in `AGENTS.md`.
 
 Setup, one agent, serial:
 
-1. Add the Bazel module: `MODULE.bazel` with `local_path_override` to `../rattle-toolchain/rattle/rattle`, `.bazelversion`, and a `.bazelrc` with a shared disk cache so that every worktree reuses the standard library's proofs.
+1. Add the Bazel module: `MODULE.bazel` with an absolute `local_path_override`, `rules_cc`, and the `rules_rust` nightly toolchain that Rattle's foreign-code rules need. Add `.bazelversion` and a `.bazelrc` that carries Rattle's own flags plus a shared `--disk_cache` and `--repository_cache`.
 2. Install `vulkan-validation-layers` and `vulkan-tools`, which are missing. This needs the owner's sudo password.
-3. Add `ci.sh`, which runs `bazel build //...` and `bazel test //...`. It runs locally before every merge. Hosted CI is not practical, since bootstrapping Rattle takes four to six hours.
+3. Add `tools/rbuild`, the machine-wide build queue described in section 11.
+4. Add `ci.sh`. It builds and tests everything, compiles the `.rs` simulation crates with stock Rust if S2 shows that works, and skips tests tagged `gpu`.
 
-Spikes, four agents in parallel, each in its own worktree with throwaway code under `spikes/`:
+S0, build capacity. It runs first and alone, because running several proof builds blind risks exhausting memory.
 
-| Spike | Builds | Pass | Also records |
-|---|---|---|---|
-| S1 Window | A Rattle program that opens an SDL3 window, draws a Vulkan triangle, reads the Xbox pad, triggers rumble and plays a tone | Runs at display refresh rate on this machine (Wayland, NVIDIA RTX 3080) for 10 minutes without a validation error | Whether the binary gets a proof that lists its C assumptions, or needs `proved = False`; how large the C shim has to be |
-| S2 Speed | A simple four-wheel car model in the Rust dialect, at full optimisation | One step takes at most 50 microseconds | Whether the same `.rs` files compile with the stock Rust compiler, and the speed ratio. This is the exit route, and a possible Windows route. |
-| S3 Proof cost | A level 1 `codec` for a small snapshot struct, and one float kernel (a spring-damper force on bounded inputs, proved never NaN) | Both proofs check, and each survives a planted bug by failing | Agent time, number of check runs, and proof lines per code line |
-| S4 Build farm | A script that runs N proof builds at once in separate worktrees | A measured N that fits in 31 GB of memory | Cold build time, incremental check time, peak memory per build |
+| Measures | Pass |
+|---|---|
+| Peak memory and time of a cold build, an incremental check and a failing proof; memory of each Bazel server; disk per build tree | A number N of concurrent proof builds that leaves 6 GB free for the desktop, enforced by `tools/rbuild` |
+| Whether Rattle's `--define checked=record` and `take` can reuse the standard library's proofs across build trees | Recorded |
+
+N of 1 is not a no-go. It caps how many builders one build stream can serve, and the owner is told.
+
+Spikes S1 to S3 then run in parallel through the queue. Each has 8 hours of agent time; the owner may extend one once. A spike that has not passed by then counts as failed. S1 and S2 are kept afterwards as regression tests.
+
+| Spike | Builds | Pass |
+|---|---|---|
+| S1 Backend | The C backend's first version behind the interface rules of section 4, and a Rattle program on it with a second Rattle thread running | An automated 60 s check: an indexed mesh is drawn, the window is resized and minimised, the swapchain is recreated, an offscreen image is read back, a deliberate error proves validation is active, and shutdown is clean. A short owner check: pad input, rumble and a tone. |
+| S2 Headless slice | A car of 1,000 to 2,000 lines of `.rs` in several crates, with traits, lookup tables, trigonometry, file IO and a thread, plus a small `simlab` | `simlab` gets a verdict at full optimisation with no foreign assumptions and nothing unproved below it. Hand-written proof is at most 100 lines. Re-checking one edited crate takes at most 2 minutes. The step meets the speed row of section 7, timed with `fallback = False`. |
+| S3 Proof cost | The level 1 `codec` of section 3, called from a `.rs` crate; and one float kernel, a spring-damper force on bounded inputs, proved bounded and of the right sign | The `codec` proof checks, with at most 10 proof lines per code line, and a planted bug in each claim makes the build fail. The float kernel is for information only. |
+
+Each spike also records:
+
+- **S1:** whether `game` can get a verdict that lists its assumptions, the list itself, and whether a C-only link avoids Rust's standard library.
+- **S2:** whether the same `.rs` files compile with stock Rust, and the speed ratio. Also peak memory, and any function that full optimisation declined.
+- **S3:** agent time, number of check runs, and proof lines per code line for both parts.
 
 Go/no-go. Results go in `docs/SPIKES.md`, and the owner decides.
 
 | Result | Response |
 |---|---|
-| S1 fails | Move the platform layer into a wider C shim, or into Rust called through `extern "Rust"`, and retry. If no Rattle process can own a window, rethink: Rattle becomes the simulation library inside a host written in another language. |
-| S2 is too slow | Profile, and move the hot loops to plain Rattle, which has no run-time checks. If still too slow, rethink. |
-| S3 costs too much | Cut the M1 level 1 list to `codec` alone and defer float proofs. |
-| S4 gives a low N | Keep the agent count, and queue their builds. |
+| S1 fails | Widen the C backend so that less crosses the interface, and retry once. If no Rattle program can own a window, rethink: Rattle becomes the simulation library inside a host in another language. |
+| S2 gets no verdict | Find the construct that blocks the proof, restructure, and retry once. If `simlab` still has no verdict, that is a no-go for Rattle: the same architecture moves to stock Rust. |
+| S2 is too slow | Profile and restructure. Moving code to plain Rattle removes only index and overflow checks, and adds a proof for every float operation, so it is a last resort. |
+| S3 is over budget | M1 ships with no level 1 part, and the candidates wait for M2. |
 
-After a go, one agent, serial:
+## 10. M1 in detail
 
-4. Write `docs/CONVENTIONS.md`.
-5. Write the contract package `core`: shared types only (`ControlInput`, `Feedback`, `CarState`, `Snapshot`, the `TyreModel` and `SurfaceQuery` traits, units). The owner signs it off. After that, only the orchestrator changes it.
-6. Write `math`: vectors, quaternions, matrices and splines for `f64` and `f32`.
-7. Create an empty package for each M1 module, so that everything compiles as stubs.
+### M1a: first drive of a slice
 
-## 9. M1 work packages
+Three agents, building on S1 and S2:
 
-Wave 1. Every package depends only on `core` and `math`, and ships stand-ins (a flat surface, a constant-grip tyre, scripted inputs) so that it can be tested before the others exist. One agent per package, in parallel.
+| Package | Delivers |
+|---|---|
+| `backend` and `tb_backend` | The C backend grown from S1, and the Rattle crate that declares its functions |
+| `sim` and `simlab` | The S2 car as one `step`, on a flat plane, with a fixed gear and a basic tyre |
+| `game` and `input` | Threads, the `Mutex` handoff, a chase camera, and the gamepad mapped to `ControlInput` |
 
-| Package | Delivers | Level | Proved by |
-|---|---|---|---|
-| `shim` | C layer over SDL3 and the Vulkan structs Rattle cannot express | 3 | S1's program rebuilt on it |
-| `tyre` | Tyre model and a tyre test rig | 2 | Force-versus-slip plots; peak-grip and shape assertions |
-| `vehicle` | Chassis, suspension, steering, brakes, aero, state guard | 2 | Static test on a flat surface |
-| `drivetrain` | Engine, clutch, gearbox, differential | 2 | Virtual dyno; top speed per gear |
-| `track` | Track file format, surface grid, contact lookup, walls, render mesh | 2, lookup at 1 | Lookup accuracy and a speed benchmark |
-| `gpu` + `render` | Vulkan bring-up, meshes, camera, sky, debug lines, offscreen image output | 2 over 3 | Rendered images compared with references |
-| `platform` + `input` | Window, devices to `ControlInput`, gamepad steering filter, rumble | 2 over 3 | Replayed recorded inputs |
-| `simlab` + `telemetry` | Headless runner, channel recording, standard manoeuvres, plots | 2, buffers at 1 | Runs against a stub car |
-| `codec` | Snapshot and input encoding for replays and later netcode | 1 | Round-trip proof |
-| `timing` | Lap and sector timing | 1 | State-machine proof |
-| `audio` | Procedural engine note and tyre scrub, pushed to SDL3 | 2 | Rendered audio checks |
-| `hud` | Text, speed, revs, gear, lap timer, live graphs | 2 | Rendered images compared with references |
-| `content` | The car's data file and the track layout | data | Loads and validates |
+The owner drives it. Then, one agent, serial:
 
-Wave 2, two or three agents:
+1. Write `docs/CONVENTIONS.md`.
+2. Write `tb_types` from what the slice taught: `ControlInput`, `Feedback`, the `Snapshot` header, `SurfaceQuery`, the draw-list and vertex types, event types and units. The owner signs it off. After that only the orchestrator changes it, in batches, since each change re-proves every dependent crate.
+3. Write `math` (vectors, quaternions, matrices, splines, clamped lookup tables) and `tb_text` (the data-file parser).
+4. Create an empty package for each M1b module.
 
-- `sim`: composes `tyre`, `vehicle`, `drivetrain` and `track` into one `step`.
-- `game`: threads, the loop, interpolation, cameras, lap timing, reset to track, and reloading the car data file on a key press for tuning.
-- Wall collisions.
+### M1b: the real car and track
 
-Wave 3, parallel again:
+One agent per package, in parallel. Every package depends only on `tb_types`, `math` and `tb_text`, and ships stand-ins so that it can be tested before the others exist. The physics packages meet behind internal traits that the `sim` owner holds; those are not frozen.
 
-- One agent per row of the vehicle test suite in section 6.
+| Package | Delivers | Checked by |
+|---|---|---|
+| `tyre` | Tyre forces, aligning torque, relaxation; a tyre test rig | Force-versus-slip plots; peak-grip and shape assertions |
+| `chassis` | Body, suspension, steering geometry, aero | Static, symmetry and steering-torque tests on a flat surface |
+| `powertrain` | Engine, clutch, gearbox, differential, brakes, wheel spin, driver aids | Virtual dyno; gearing, launch and locked-wheel tests |
+| `track` | Track file to centreline, surface grid, projection, walls, surface types, render mesh as plain vertices | Lookup accuracy against a brute-force search; a speed benchmark |
+| `sim` | Composition into `step`, faults, wall collisions, snapshots | The vehicle test suite |
+| `simlab` and `telemetry` | Manoeuvres, the test driver, channel recording, CSV and SVG output written directly | Runs against the M1a car |
+| `codec` | The level 1 byte codec, and the level 2 snapshot mapping | Proof; round-trip tests |
+| `timing` | The lap and sector state machine of section 6 | Scripted line-crossing tests |
+| `render` | Cameras, scene to draw list, sky, debug lines | Draw lists compared as data; a few offscreen images |
+| `hud` | Text, speed, revs, gear, lap timer | Draw lists compared as data |
+| `input` | Steering filters for gamepad, keyboard and mouse; rumble from `Feedback` | Replayed recorded inputs |
+| `audio` | Procedural engine note and tyre scrub as sample buffers | Rendered audio checks |
+| `content` | The car's data file and the track layout | Loads and validates |
+| `game` | Session state machine, cockpit camera, reload, lap display | The lifecycle table of section 6, scripted |
+
+Audio, live HUD graphs and the cockpit camera start after the first full-car drive, so that the owner sees the real car early.
+
+### M1c: feel
+
+- One agent per row of the vehicle test suite that still fails.
 - A performance pass on the simulation step and the frame time.
 - An independent physics review that looks for sign, unit and reference-frame errors.
-- Then the owner's driving sessions, with tuning rounds between them.
+- The owner's driving sessions, with tuning rounds between them.
+- A clean rebuild with no caches, which re-proves everything before M1 is declared done.
 
-## 10. How the agents are run
+## 11. How the agents are run
 
-- **One agent, one package, one git worktree.** The orchestrator merges in dependency order and runs `ci.sh` after each merge.
-- **Two kinds of agent.** Builders write level 2 code and tests. Provers write contracts and proofs for level 1 parts, one prover per part.
-- **Every agent reads the Rattle skill first.** Provers also read the AnTT skill. Both are in `.claude/skills/`.
-- **"Done" is numeric.** Agents cannot feel a car. Acceptance is passing tests, plots, and rendered images that the agent inspects.
-- **No shortcut to a passing proof.** An agent may not weaken a contract, strengthen a `requires`, or add `proved = False`, `unproved` or `axioms` unless its task says so. A reviewer plants a bug in each proved part and confirms that the build rejects it.
-- **Builds go through a queue.** S4 sets how many run at once. The agent count can be higher, since much of an agent's time is not spent building.
-- **Fast loop for tuning.** Unproved incremental builds are used while iterating. Proved builds run in `ci.sh`.
+- **One agent, one package, one git worktree.** Each shared source file has one owner, also during proof work.
+- **Builds go through `tools/rbuild`.** It is a machine-wide lock with N permits, with N from S0. It covers proof checks, verdicts and `ci.sh` alike, and passes Bazel a memory limit. It builds from a snapshot of the agent's tree in one of N fixed build trees. That bounds memory and disk, and stops an edit during a build from corrupting the result.
+- **Fast loop for tuning.** Unproved incremental builds are used while iterating, if S0 shows they are light enough to run outside the queue.
+- **Window, GPU and gamepad tests run one at a time.** All agents share the owner's desktop, so these tests take a second lock and are tagged `gpu`. Image tests use the offscreen target.
+- **Merging.** The orchestrator runs `ci.sh` on the merge candidate, and `main` advances only if it passes. The last passing `game` binary is kept.
+- **Two kinds of agent.** Builders write level 2 code and tests. Provers write contracts and proofs for level 1 parts. Both read the Rattle skill first; provers also read the AnTT skill.
+- **"Done" is numeric.** Agents cannot feel a car. Acceptance is passing tests, plots, and images that the agent inspects.
+- **No shortcut to a passing proof.** An agent may not weaken a contract, add a `requires`, or add `proved = False`, `unproved` or `axioms` unless its task says so. A reviewer plants a bug in each proved claim and confirms that the build rejects it.
+- **Tests are registered.** Each package declares its `rattle_test` target, since Rattle does not find tests by itself.
 
-## 11. Risks
+## 12. Risks
 
 | Risk | Response |
 |---|---|
-| Rattle is an unmaintained research preview with known holes. A compiler bug has no upstream fix. | The M0 gate. Most code is in `.rs` files; if S2 shows they compile with stock Rust, that is the exit. |
-| No Windows target. | Accepted by the owner for now. Decided at M3 with S2's result. |
-| A panic aborts the game. | State guard, tests, and promotion of hot parts to `#[never_panics]` over time. |
-| No line-level debug information. | Telemetry, logging, and reproducing every problem headless from a recorded input. |
-| Proof cost is unknown. | S3 measures it before any level 1 work is scheduled. |
-| Driving feel cannot be judged by agents. | The owner's driving sessions gate M1. Realistic physics on a gamepad depends on the steering filter, so several rounds are expected. |
-| Concurrent proof builds may exhaust 31 GB of memory. | S4 measures it; the build queue enforces the limit. |
+| Rattle is an unmaintained research preview with known holes. A compiler bug has no upstream fix. | The M0 gate. If S2 shows the `.rs` simulation crates compile with stock Rust, `ci.sh` keeps them compiling on every merge. That is the exit route and a possible Windows route. Level 1 `.rt` crates would have to be ported by hand, which is why they stay few and small. |
+| No Windows target. | Accepted by the owner for now. Decided at M3. |
+| Proof builds limit parallel work. | S0 measures the limit and `tools/rbuild` enforces it. Agents beyond it still write and test with unproved builds. |
+| A panic aborts the game. | Fault prevention inside `step` (section 3), tests, and level 1 promotion of hot parts over time. |
+| No line-level debug information in Rattle code. | Telemetry, logging, and reproducing every problem headless from a recorded input. The C backend keeps normal C tooling. |
+| A false assumption about a backend function voids the game's guarantees. | The interface rules of section 4, and a review of the printed assumption list at every milestone. |
+| Stale proof caches can accept a false proof. | Milestones end with a clean rebuild that uses no cache. |
+| Replay files and, later, network data are untrusted input. | The level 1 `codec` reader is proved to end without panicking on any bytes. Nothing else is claimed about hostile input yet. |
+| Driving feel cannot be judged by agents. | The owner drives at M1a, again early in M1b, and gates M1c. |
 | Losing the built toolchain costs four to six hours. | `/home/pat/Projects/rattle-toolchain` (9.3 GB) is outside git; keep a backup copy. |
 
-## 12. Open decisions
+## 13. Decisions
 
-None before M0 starts. The go/no-go on Rattle follows the spikes.
+None are open. The next one is the go/no-go on Rattle after the M0 spikes.
+
+Decided by the owner on 2026-12-23:
+
+- **The Vulkan and SDL3 backend is our own C library,** estimated at a few thousand lines, with Rattle calling a small validated interface. Proved Rattle code cannot soundly call pointer-heavy C interfaces, and Rattle's own compiler wraps its foreign code the same way. All the Rattle code above the backend can then be proved, and the backend keeps normal C debugging tools.
+- **Rejected: an unproved Rattle crate with raw bindings.** Everything would stay in Rattle, but the game binary would have no safety guarantee, and that code would have neither run-time checks nor line-level debugging.

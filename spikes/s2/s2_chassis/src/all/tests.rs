@@ -13,7 +13,7 @@ fn table(points: &[(f64, f64)]) -> Lut {
 }
 
 /// 1000 kg with the wheels, 48% of it on the front axle.
-pub fn sports_car() -> ChassisParams {
+fn sports_car() -> ChassisParams {
     ChassisParams {
         sprung_mass: 864.0,
         inertia: vec3(290.0, 1050.0, 1150.0),
@@ -171,6 +171,10 @@ fn lifted_wheels_carry_nothing_and_the_whole_falls_with_gravity() {
     let mut state = initial(&params);
     state.position.z = 100.0;
     let start = centre_of_mass(&params, &state);
+    // The ground doesn't hold a tyre that is pressed in but leaves fast.
+    let mut leaving = initial(&params);
+    leaving.velocity.z = 8.0;
+    assert!(contacts(&params, &leaving, 0.0, &flat())[0].load == 0.0);
     let end = run(&params, &mut state, &flat(), [FREE; 4], 500);
     assert!(total_load(&end) == 0.0);
     let fallen = start.0 - centre_of_mass(&params, &state).0;
@@ -474,6 +478,12 @@ fn air_slows_and_presses_down() {
     back.velocity.x = -50.0;
     advance(&params, &mut back, &now, &[FREE; 4], DT);
     assert!(back.velocity.x > -50.0 && back.velocity.z < 0.0);
+    // The air presses by the speed along the car. Sideways it makes only drag.
+    let mut sideways = initial(&params);
+    sideways.velocity.x = 50.0;
+    sideways.orientation = Quat::about(vec3(0.0, 0.0, 1.0), std::f64::consts::FRAC_PI_2);
+    advance(&params, &mut sideways, &now, &[FREE; 4], DT);
+    assert!(sideways.velocity.x < 50.0 && sideways.velocity.z > back.velocity.z + 5e-4);
 }
 
 /// Position and velocity of the whole car's centre of mass.

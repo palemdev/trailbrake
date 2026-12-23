@@ -7,7 +7,7 @@
 use s2_chassis::{ChassisParams, Ground, WheelContact, WheelForce, GRAVITY};
 use s2_math::{clamp, vec3, Vec3};
 use s2_powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
-use s2_tyre::{TyreInput, TyreModel, TyreOutput, TyreState};
+use s2_tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
 
 use super::fault::fault_in;
 use super::{ControlInput, Fault, Feedback, State, Surface, DT};
@@ -23,6 +23,17 @@ impl Drive for PowertrainParams {
     }
 }
 
+/// A tyre model that can be put on ground of another grip.
+pub(super) trait Grip: TyreModel {
+    fn on(&self, grip: f64) -> Self;
+}
+
+impl Grip for MagicFormula {
+    fn on(&self, grip: f64) -> MagicFormula {
+        MagicFormula { grip_forward: self.grip_forward * grip, grip_left: self.grip_left * grip, ..*self }
+    }
+}
+
 /// A car, with any models of its tyres and its powertrain.
 pub(super) struct Parts<'a, T, D> {
     pub(super) chassis: &'a ChassisParams,
@@ -31,7 +42,7 @@ pub(super) struct Parts<'a, T, D> {
     pub(super) drive: &'a D,
 }
 
-pub(super) fn step<S: Surface, T: TyreModel, D: Drive>(
+pub(super) fn step<S: Surface, T: Grip, D: Drive>(
     parts: &Parts<T, D>,
     surface: &S,
     state: &mut State,
@@ -46,14 +57,25 @@ pub(super) fn step<S: Surface, T: TyreModel, D: Drive>(
         return Err(fault);
     }
     let mut next = *state;
-    let feedback = advance(parts, surface, &mut next, &cleaned(input));
-    let found = if is_finite(&feedback) { fault_in(&next) } else { Some(Fault::NotFinite) };
-    if let Some(fault) = found {
-        state.fault = Some(fault);
-        return Err(fault);
+    let result = match advance(parts, surface, &mut next, &cleaned(input)) {
+        Some(feedback) => checked(feedback, &next),
+        None => Err(Fault::NotFinite),
+    };
+    match result {
+        Ok(_) => *state = next,
+        Err(fault) => state.fault = Some(fault),
     }
-    *state = next;
-    Ok(feedback)
+    result
+}
+
+fn checked(feedback: Feedback, state: &State) -> Result<Feedback, Fault> {
+    if !is_finite(&feedback) {
+        return Err(Fault::NotFinite);
+    }
+    match fault_in(state) {
+        Some(fault) => Err(fault),
+        None => Ok(feedback),
+    }
 }
 
 fn cleaned(input: &ControlInput) -> ControlInput {
@@ -80,13 +102,17 @@ fn is_finite(feedback: &Feedback) -> bool {
         && d.is_finite()
 }
 
-fn advance<S: Surface, T: TyreModel, D: Drive>(
+/// `None` if the surface gives numbers that aren't finite. The parts might hide those.
+fn advance<S: Surface, T: Grip, D: Drive>(
     parts: &Parts<T, D>,
     surface: &S,
     state: &mut State,
     input: &ControlInput,
-) -> Feedback {
+) -> Option<Feedback> {
     let ground = ground_below(parts.chassis, surface, state);
+    if !are_finite(&ground) {
+        return None;
+    }
     let contacts = s2_chassis::contacts(parts.chassis, &state.chassis, input.steering, &ground);
     let tyres = [
         tyre_step(parts.front_tyre, state, &contacts, &ground, 0),
@@ -105,11 +131,21 @@ fn advance<S: Surface, T: TyreModel, D: Drive>(
     let rack_force = s2_chassis::advance(parts.chassis, &mut state.chassis, &contacts, &forces, DT);
     state.tick = state.tick.wrapping_add(1);
     let gained = (state.chassis.velocity - before.velocity) * (1.0 / DT);
-    Feedback {
+    Some(Feedback {
         rack_force,
         loads: [contacts[0].load, contacts[1].load, contacts[2].load, contacts[3].load],
         acceleration: before.orientation.inverse().rotate(without_gravity(gained)),
+    })
+}
+
+fn are_finite(ground: &[Ground; 4]) -> bool {
+    for wheel in 0..4 {
+        let Ground { point, normal, grip } = ground[wheel];
+        if !point.is_finite() || !normal.is_finite() || !grip.is_finite() {
+            return false;
+        }
     }
+    true
 }
 
 /// What an accelerometer shows: 1 g upwards at rest, and nothing in free fall.
@@ -127,9 +163,7 @@ fn ground_below<S: Surface>(params: &ChassisParams, surface: &S, state: &State) 
     ]
 }
 
-/// The tyre model knows nothing of the surface, so the ground's grip scales what comes out of it.
-/// Rolling resistance is the tyre's own.
-fn tyre_step<T: TyreModel>(
+fn tyre_step<T: Grip>(
     tyre: &T,
     state: &mut State,
     contacts: &[WheelContact; 4],
@@ -147,15 +181,9 @@ fn tyre_step<T: TyreModel>(
         dt: DT,
     };
     let mut kept: TyreState = state.tyres[wheel];
-    let output = tyre.step(&mut kept, &input);
+    let output = tyre.on(ground[wheel].grip).step(&mut kept, &input);
     state.tyres[wheel] = kept;
-    let grip = ground[wheel].grip;
-    TyreOutput {
-        forward: output.forward * grip,
-        left: output.left * grip,
-        aligning: output.aligning * grip,
-        rolling: output.rolling,
-    }
+    output
 }
 
 fn drive_input(input: &ControlInput, contacts: &[WheelContact; 4], tyres: &[TyreOutput; 4]) -> PowertrainInput {

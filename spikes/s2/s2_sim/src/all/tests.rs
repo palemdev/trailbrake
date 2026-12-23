@@ -6,7 +6,7 @@ use s2_math::{clamp, vec3, Lut, Quat, Vec3, ZERO};
 use s2_powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
 use s2_tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
 
-use super::compose::{step as step_parts, Drive, Parts};
+use super::compose::{step as step_parts, Drive, Grip, Parts};
 use super::*;
 
 const REST: ControlInput = ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 };
@@ -30,6 +30,12 @@ impl TyreModel for Bristles {
     }
 }
 
+impl Grip for Bristles {
+    fn on(&self, grip: f64) -> Bristles {
+        Bristles { friction: self.friction * grip }
+    }
+}
+
 /// They relax as the tyre rolls, over 0.3 m.
 fn bristle(bend: &mut f64, speed: f64, input: &TyreInput) -> f64 {
     *bend += (speed - *bend * input.forward.abs() / 0.3) * input.dt;
@@ -37,6 +43,7 @@ fn bristle(bend: &mut f64, speed: f64, input: &TyreInput) -> f64 {
 }
 
 /// Pushes with the same force whatever happens.
+#[derive(Clone, Copy)]
 struct Push {
     output: TyreOutput,
 }
@@ -46,6 +53,30 @@ impl TyreModel for Push {
         self.output
     }
 }
+
+impl Grip for Push {
+    fn on(&self, _grip: f64) -> Push {
+        *self
+    }
+}
+
+/// Does nothing, but keeps the camber and the radius that it is given.
+struct Recorder;
+
+impl TyreModel for Recorder {
+    fn step(&self, state: &mut TyreState, input: &TyreInput) -> TyreOutput {
+        *state = TyreState { slip_ratio: input.radius, slip_tangent: input.camber };
+        NO_FORCE
+    }
+}
+
+impl Grip for Recorder {
+    fn on(&self, _grip: f64) -> Recorder {
+        Recorder
+    }
+}
+
+const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 };
 
 /// 600 N m of throttle on each rear wheel, and brakes that hold up to 1500 N m on each wheel.
 struct Wheels;
@@ -121,42 +152,42 @@ fn chassis() -> ChassisParams {
 
 fn magic_formula() -> MagicFormula {
     MagicFormula {
-        grip_forward: 1.1,
-        grip_left: 1.05,
-        load_sensitivity: 0.1,
+        grip_forward: 1.2,
+        grip_left: 1.15,
+        load_sensitivity: 0.08,
         nominal_load: 2500.0,
-        stiffness_forward: 25.0,
+        stiffness_forward: 24.0,
         stiffness_left: 20.0,
-        shape_forward: 1.6,
+        shape_forward: 1.55,
         shape_left: 1.4,
         curvature_forward: 0.0,
-        curvature_left: 0.0,
-        camber_thrust: 0.8,
+        curvature_left: -0.2,
+        camber_thrust: 1.0,
         trail: 0.03,
-        relaxation_forward: 0.1,
-        relaxation_left: 0.3,
+        relaxation_forward: 0.25,
+        relaxation_left: 0.4,
         rolling_resistance: 0.012,
     }
 }
 
 fn car() -> Car {
     let powertrain = PowertrainParams {
-        torque: table(&[(0.0, 100.0), (400.0, 210.0), (750.0, 180.0)]),
-        engine_braking: table(&[(0.0, 15.0), (750.0, 45.0)]),
+        torque: table(&[(0.0, 60.0), (105.0, 120.0), (315.0, 185.0), (525.0, 208.0), (735.0, 202.0), (840.0, 165.0)]),
+        engine_braking: table(&[(0.0, 12.0), (105.0, 15.0), (420.0, 28.0), (785.0, 45.0)]),
         engine_inertia: 0.12,
-        idle_speed: 90.0,
-        speed_limit: 760.0,
-        clutch_capacity: 350.0,
-        gear_ratios: vec![3.1, 2.1, 1.5, 1.2, 1.0],
-        reverse_ratio: 3.0,
+        idle_speed: 95.0,
+        speed_limit: 785.0,
+        clutch_capacity: 320.0,
+        gear_ratios: vec![3.13, 2.05, 1.48, 1.16, 0.97, 0.81],
+        reverse_ratio: 3.1,
         final_ratio: 4.1,
-        efficiency: 0.92,
-        shift_time: 0.1,
-        differential_preload: 40.0,
-        differential_ramp: 0.3,
-        brake_torque: 6000.0,
-        brake_bias: 0.62,
-        wheel_inertia: 1.0,
+        efficiency: 0.93,
+        shift_time: 0.08,
+        differential_preload: 60.0,
+        differential_ramp: 0.35,
+        brake_torque: 4200.0,
+        brake_bias: 0.68,
+        wheel_inertia: 0.9,
     };
     Car { chassis: chassis(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula() }
 }
@@ -170,7 +201,7 @@ fn near(a: f64, b: f64, tolerance: f64) -> bool {
 }
 
 /// Steps with one tyre model at all wheels, and fails on a fault.
-fn run<T: TyreModel, D: Drive>(tyre: &T, drive: &D, surface: &Plane, state: &mut State, input: &ControlInput, steps: usize) -> Feedback {
+fn run<T: Grip, D: Drive>(tyre: &T, drive: &D, surface: &Plane, state: &mut State, input: &ControlInput, steps: usize) -> Feedback {
     let chassis = chassis();
     let parts = Parts { chassis: &chassis, front_tyre: tyre, rear_tyre: tyre, drive };
     let mut last = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
@@ -266,20 +297,60 @@ fn falls_freely_without_weight() {
     assert!(last.loads == [0.0; 4] && last.acceleration.length() < 0.1);
 }
 
+/// Drives at 30 m/s with an orientation, locks the wheels, and gives what speed is lost in 1 s.
+fn slides(grip: f64, heading: f64) -> (f64, Feedback) {
+    let plane = Plane { grip, ..FLAT };
+    let mut state = rolling_at(30.0);
+    state.chassis.orientation = Quat::about(FLAT.normal, heading);
+    let braked = ControlInput { brake: 1.0, ..REST };
+    run(&RUBBER, &Wheels, &plane, &mut state, &braked, 700);
+    let before = state.chassis.velocity.length();
+    let last = run(&RUBBER, &Wheels, &plane, &mut state, &braked, 1000);
+    assert!(state.powertrain.wheel_spin[0].abs() < 1e-9);
+    (before - state.chassis.velocity.length(), last)
+}
+
 #[test]
-fn ground_grip_scales_what_a_locked_wheel_does() {
+fn locked_wheels_stop_the_car_with_the_grip_of_the_ground() {
     for grip in [1.0, 0.5] {
-        let plane = Plane { grip, ..FLAT };
-        let mut state = rolling_at(30.0);
-        let braked = ControlInput { brake: 1.0, ..REST };
-        run(&RUBBER, &Wheels, &plane, &mut state, &braked, 500);
-        let before = state.chassis.velocity.x;
-        run(&RUBBER, &Wheels, &plane, &mut state, &braked, 1000);
-        // Friction 1.1 on the whole weight, whatever its distribution.
-        let slowed = before - state.chassis.velocity.x;
-        assert!(near(slowed, 1.1 * grip * GRAVITY, 0.1 * grip));
-        assert!(state.powertrain.wheel_spin[0].abs() < 1e-9);
+        for heading in [0.0, std::f64::consts::FRAC_PI_2] {
+            // Friction 1.1 on the whole weight, whatever its distribution.
+            let (slowed, _) = slides(grip, heading);
+            assert!(near(slowed, 1.1 * grip * GRAVITY, 0.15 * grip));
+        }
+        // The brakes hold the wheels against the body, so all of the force acts on it at the ground.
+        let (_, last) = slides(grip, 0.0);
+        let moved = last.loads[0] + last.loads[1] - 2.0 * 2344.59;
+        let moment = 1.1 * grip * GRAVITY * (864.0 * 0.46 + 136.0 * 0.298);
+        assert!(near(moved, moment / 2.4, 0.03 * moment / 2.4));
     }
+}
+
+#[test]
+fn real_tyres_lose_grip_with_the_ground() {
+    let tyre = magic_formula();
+    let wet = tyre.on(0.5);
+    assert!(wet.grip_forward == 0.6 && wet.grip_left == 0.575 && wet.stiffness_left == tyre.stiffness_left);
+}
+
+#[test]
+fn each_tyre_gets_its_own_wheel() {
+    let chassis = chassis();
+    let front = Push { output: TyreOutput { forward: 500.0, ..NO_FORCE } };
+    let rear = Push { output: TyreOutput { forward: -200.0, ..NO_FORCE } };
+    let mut state = at_rest();
+    let parts = Parts { chassis: &chassis, front_tyre: &front, rear_tyre: &rear, drive: &Wheels };
+    step_parts(&parts, &FLAT, &mut state, &REST).unwrap();
+    let spin = state.powertrain.wheel_spin;
+    assert!(spin[0] < 0.0 && spin[1] == spin[0] && spin[2] > 0.0 && spin[3] == spin[2]);
+
+    let mut state = at_rest();
+    run(&Recorder, &Wheels, &FLAT, &mut state, &REST, 1);
+    // Both wheels of an axle lean inwards by 0.02 rad, so in opposite directions.
+    let [left, right, rear_left, rear_right] = state.tyres;
+    assert!(near(left.slip_tangent, -0.02, 1e-9) && near(right.slip_tangent, 0.02, 1e-9));
+    assert!(near(rear_left.slip_tangent, -0.02, 1e-9) && near(rear_right.slip_tangent, 0.02, 1e-9));
+    assert!(near(left.slip_ratio, (0.31 - 2344.59 / 200_000.0) * 0.02f64.cos(), 1e-6));
 }
 
 #[test]
@@ -327,7 +398,7 @@ fn input_is_cleaned() {
 }
 
 /// Checks that a step on `state` gives the fault, changes nothing else, and stays that way.
-fn expect_fault<T: TyreModel>(tyre: &T, state: State, fault: Fault) {
+fn expect_fault<T: Grip>(tyre: &T, state: State, fault: Fault) {
     let chassis = chassis();
     let parts = Parts { chassis: &chassis, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels };
     let mut faulted = state;
@@ -360,12 +431,23 @@ fn a_bad_state_faults_and_stops() {
 }
 
 #[test]
+fn a_bad_surface_faults() {
+    let chassis = chassis();
+    let parts = Parts { chassis: &chassis, front_tyre: &RUBBER, rear_tyre: &RUBBER, drive: &Wheels };
+    let good = rolling_at(10.0);
+    for plane in [Plane { grip: f64::NAN, ..FLAT }, Plane { normal: vec3(0.0, 0.0, f64::INFINITY), ..FLAT }] {
+        let mut state = good;
+        assert!(step_parts(&parts, &plane, &mut state, &REST) == Err(Fault::NotFinite));
+        assert!(state == State { fault: Some(Fault::NotFinite), ..good });
+    }
+}
+
+#[test]
 fn a_step_that_goes_wrong_leaves_the_last_good_state() {
     let good = rolling_at(10.0);
-    let none = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 };
-    expect_fault(&Push { output: TyreOutput { left: f64::NAN, ..none } }, good, Fault::NotFinite);
-    expect_fault(&Push { output: TyreOutput { aligning: f64::INFINITY, ..none } }, good, Fault::NotFinite);
-    expect_fault(&Push { output: TyreOutput { forward: 1e9, ..none } }, good, Fault::OutOfRange);
+    expect_fault(&Push { output: TyreOutput { left: f64::NAN, ..NO_FORCE } }, good, Fault::NotFinite);
+    expect_fault(&Push { output: TyreOutput { aligning: f64::INFINITY, ..NO_FORCE } }, good, Fault::NotFinite);
+    expect_fault(&Push { output: TyreOutput { forward: 1e9, ..NO_FORCE } }, good, Fault::OutOfRange);
 }
 
 /// `state` with one of its fields changed, or `None` if there are no more.
@@ -437,4 +519,94 @@ fn the_whole_car_steps() {
     }
     assert!(state == again && hash(&state) == hash(&again) && hash(&state) != hash(&initial(&car)));
     assert!(near(state.chassis.position.z, 0.46, 0.02));
+}
+
+/// Steps the whole car, and fails on a fault.
+fn drive(car: &Car, plane: &Plane, state: &mut State, input: &ControlInput, steps: usize) -> Feedback {
+    let mut last = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
+    for _ in 0..steps {
+        last = step(car, plane, state, input).unwrap();
+    }
+    last
+}
+
+#[test]
+fn the_whole_car_stands_still_for_a_minute() {
+    let car = car();
+    assert!(car.is_valid());
+    let x = vec3(1.0, 0.0, 0.0);
+    let y = vec3(0.0, 1.0, 0.0);
+    let slope = 0.1f64.atan();
+    let turns = [Quat::about(y, slope), Quat::about(y, -slope), Quat::about(x, slope), Quat::about(x, -slope)];
+    let braked = ControlInput { brake: 1.0, ..REST };
+    for turn in turns {
+        let (mut state, plane) = at_rest_on(turn);
+        let start = state.chassis.position;
+        drive(&car, &plane, &mut state, &braked, 5000);
+        let settled = state.chassis.position;
+        drive(&car, &plane, &mut state, &braked, 55_000);
+        assert!((state.chassis.position - start).length() < 0.01);
+        assert!((state.chassis.position - settled).length() < 1e-5);
+    }
+    // On the level it needs no brakes.
+    let mut state = at_rest();
+    let start = state.chassis.position;
+    drive(&car, &FLAT, &mut state, &REST, 60_000);
+    assert!((state.chassis.position - start).length() < 0.001);
+}
+
+#[test]
+fn the_whole_car_settles_after_a_drop_and_a_stop() {
+    let car = car();
+    let mut dropped = at_rest();
+    dropped.chassis.position.z += 0.2;
+    drive(&car, &FLAT, &mut dropped, &REST, 4000);
+    assert!(near(dropped.chassis.position.z, 0.46, 0.005));
+
+    let mut state = rolling_at(30.0);
+    state.powertrain.gear = 0;
+    state.powertrain.next_gear = 0;
+    let braked = ControlInput { brake: 1.0, ..REST };
+    let hard = drive(&car, &FLAT, &mut state, &braked, 1000);
+    assert!(hard.acceleration.x < -8.0 && hard.loads[0] > hard.loads[2]);
+    drive(&car, &FLAT, &mut state, &braked, 5000);
+    let stopped = state.chassis.position;
+    drive(&car, &FLAT, &mut state, &braked, 5000);
+    assert!((state.chassis.position - stopped).length() < 1e-5 && stopped.y.abs() < 1e-6);
+}
+
+/// The steering in rad that the car needs beyond the wheelbase over the radius, and its sideways
+/// acceleration as speed times yaw rate. It rolls in neutral at 20 m/s and steers by 0.011 rad.
+fn excess_steering(car: &Car) -> (f64, f64) {
+    let mut state = rolling_at(20.0);
+    state.powertrain.gear = 0;
+    state.powertrain.next_gear = 0;
+    drive(car, &FLAT, &mut state, &ControlInput { steering: 0.02, ..REST }, 3000);
+    let speed = state.chassis.velocity.length();
+    let yaw_rate = state.chassis.angular_velocity.z;
+    (0.02 * 0.55 - 2.4 * yaw_rate / speed, speed * yaw_rate)
+}
+
+#[test]
+fn turns_like_a_bicycle_model_at_low_acceleration() {
+    // Without what the linear model leaves out: trail, camber, rolling resistance and a locking
+    // differential.
+    let mut car = car();
+    car.powertrain.differential_preload = 0.0;
+    car.powertrain.differential_ramp = 0.0;
+    car.front_tyre.trail = 0.0;
+    car.front_tyre.rolling_resistance = 0.0;
+    // Roll leans the wheels too, so it isn't enough to straighten them.
+    car.front_tyre.camber_thrust = 0.0;
+    car.chassis.front.camber = table(&[(0.0, 0.0)]);
+    car.chassis.rear.camber = table(&[(0.0, 0.0)]);
+    car.rear_tyre = car.front_tyre;
+    // Stiffness goes with load, so equal tyres neither understeer nor oversteer.
+    let (neutral, _) = excess_steering(&car);
+    assert!(near(neutral, 0.0, 5e-5));
+    // Each axle's slip is a / (g * stiffness).
+    car.front_tyre.stiffness_left = 16.0;
+    let (soft_front, acceleration) = excess_steering(&car);
+    let expected = acceleration / GRAVITY * (1.0 / 16.0 - 1.0 / 20.0);
+    assert!(acceleration > 1.0 && near(soft_front, expected, 0.05 * expected));
 }

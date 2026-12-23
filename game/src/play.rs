@@ -31,7 +31,9 @@ struct Painter {
 impl Painter {
     fn paint(&mut self, reading: &Reading, frame_time: f64, frames_per_second: f64, size: (u32, u32)) -> (Picture, Vec<tb_backend::Quad>) {
         let Reading { previous, latest, share, phase } = reading;
-        let picture = self.viewer.look(previous, latest, *share, frame_time, size, &self.meshes);
+        // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
+        let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
+        let picture = self.viewer.look(previous, latest, *share, camera_time, size, &self.meshes);
         (picture, self.hud.quads(latest, *phase, frames_per_second, size))
     }
 }

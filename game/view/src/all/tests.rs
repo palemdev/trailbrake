@@ -408,6 +408,23 @@ fn is_steady_at_rest_and_in_reverse() {
     }
 }
 
+#[test]
+fn a_spin_does_not_throw_the_picture_round() {
+    let mut viewer = Viewer::new(&car());
+    // Along x at 15 m/s, while the car turns round at 2.5 rad/s, twice.
+    let yaw_rate = 2.5;
+    let mut before = view_angle(&look(&mut viewer, &moving(0.0, 15.0, 0.0), 0.0));
+    let mut most = 0.0f64;
+    for i in 1..(4.0 * PI / (yaw_rate * FRAME)) as usize {
+        let heading = yaw_rate * FRAME * i as f64;
+        let now = view_angle(&look(&mut viewer, &moving(heading, 15.0, 0.0), FRAME));
+        most = most.max(pose::wrapped(now - before).abs() / FRAME);
+        before = now;
+    }
+    // From 60 degrees on, the camera gives back 0.35 of each degree, and the spring goes a little beyond.
+    assert!(most > 1.3 * yaw_rate && most < 1.6 * yaw_rate);
+}
+
 /// The camera's direction after 1.5 s in which the car starts to turn, at a frame rate and with a tick of 1 ms.
 fn after_turning_in(frames_per_second: f64) -> f64 {
     let heading_at = |time: f64| if time > 0.2 { 0.6 * (time - 0.2) * (time - 0.2) } else { 0.0 };

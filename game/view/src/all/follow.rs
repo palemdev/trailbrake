@@ -13,8 +13,11 @@ const HEIGHT_RATE: f64 = 7.0;
 /// How much of the angle between heading and travel the camera takes over. The rest is what the car is seen to
 /// slide by across the picture.
 const TRAVEL_SHARE: f64 = 0.7;
-/// The direction of travel counts from the first of these forward speeds, and fully from the second. So it doesn't
-/// when the car stands, reverses, or slides backwards.
+/// Beyond this angle, in rad, the camera gives back what it took over, evenly up to a car that goes straight backwards.
+/// If it did so within a few degrees, every spin would throw the picture round.
+const WIDEST: f64 = std::f64::consts::PI / 3.0;
+/// The direction of travel counts from the first of these speeds, and fully from the second. So it doesn't when the
+/// car stands.
 const SLOW: f64 = 2.0;
 const FAST: f64 = 8.0;
 
@@ -96,8 +99,18 @@ fn direction_of(chassis: &ChassisState) -> f64 {
     let (sin, cos) = (heading.sin(), heading.cos());
     let forward = chassis.velocity.x * cos + chassis.velocity.y * sin;
     let left = chassis.velocity.y * cos - chassis.velocity.x * sin;
-    let weight = smooth_step(SLOW, FAST, forward);
-    if weight > 0.0 { heading + TRAVEL_SHARE * weight * left.atan2(forward) } else { heading }
+    let weight = smooth_step(SLOW, FAST, (forward * forward + left * left).sqrt());
+    if weight > 0.0 { heading + TRAVEL_SHARE * weight * taken_over(left.atan2(forward)) } else { heading }
+}
+
+/// The part of the angle between heading and travel that the camera takes its share of. Both are from -pi to pi.
+fn taken_over(slide: f64) -> f64 {
+    let size = slide.abs();
+    if size <= WIDEST {
+        return slide;
+    }
+    let rest = WIDEST * (std::f64::consts::PI - size) / (std::f64::consts::PI - WIDEST);
+    if slide < 0.0 { -rest } else { rest }
 }
 
 /// From 0 at `low` to 1 at `high`, level at both.

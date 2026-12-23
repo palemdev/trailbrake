@@ -23,6 +23,7 @@ RULES = [
     ("types", LOWEST),
     ("text", LOWEST),
     # The car sees a track only through the trait `Road`, and timing sees the car only as a `Snapshot`.
+    ("sim/track/lab", ANY),
     ("sim/track", PLAIN),
     ("sim/timing", PLAIN),
     ("sim/", (*CAR, *PLAIN)),

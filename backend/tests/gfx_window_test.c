@@ -1,0 +1,243 @@
+// link: -Wl,--wrap=SDL_GetWindowFlags
+//
+// A window for a few seconds: draws, resizes, minimises, hides, restores, and shuts down, with and
+// without vsync. No call may take long, whatever the compositor does.
+#include "gfx_support.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TITLE "tb gfx test"
+#define SLOWEST_MS 600.0 // a frame may wait for the compositor three times, 100 ms each
+
+static bool hide_flags; // pretend that SDL hasn't noticed yet that the window is hidden
+
+SDL_WindowFlags __real_SDL_GetWindowFlags(SDL_Window *window);
+SDL_WindowFlags __wrap_SDL_GetWindowFlags(SDL_Window *window);
+SDL_WindowFlags __wrap_SDL_GetWindowFlags(SDL_Window *window) {
+    return hide_flags ? 0 : __real_SDL_GetWindowFlags(window);
+}
+
+static SDL_Window *window;
+static int32_t cube;
+static Image reference; // the scene, drawn without a window
+static double slowest_ms;
+
+static double now_ms(void) {
+    return (double)SDL_GetTicksNS() / 1e6;
+}
+
+static void poll_window(void) {
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) {
+            tb_gfx_window_changed();
+        }
+    }
+}
+
+static TbScene make_scene(TbCamera *camera, TbDraw *draws, uint32_t width, uint32_t height, int32_t extra) {
+    static const TbLineVertex lines[] = {{{4, 2, 1.5f}, {1, 1, 0, 1}}, {{4, -2, 1.5f}, {1, 1, 0, 1}}};
+    static const TbQuad quads[] = {{.x = 10, .y = 10, .w = 50, .h = 20, .colour = {1, 0, 0, 0.5f}}};
+    *camera = camera_create(width, height);
+    draws[0] = draw_at(cube, (float[]){1, 1, 1}, (float[]){4, 0, -1.5f}, (float[]){0.2f, 0.5f, 1, 1});
+    draws[1] = draw_at(extra, (float[]){1, 1, 1}, (float[]){6, 3, 0}, (float[]){1, 1, 1, 1});
+    return (TbScene){camera, draws, extra ? 2 : 1, lines, 2, quads, 1};
+}
+
+// Also destroys a mesh in each frame while the GPU still draws it.
+static int32_t frame(void) {
+    poll_window();
+    int width = 0, height = 0;
+    SDL_GetWindowSizeInPixels(window, &width, &height);
+    int32_t extra = square_create((float[]){1, 0, 0, 1});
+    CHECK(extra > 0);
+    TbCamera camera;
+    TbDraw draws[2];
+    TbScene scene = make_scene(&camera, draws, (uint32_t)width, (uint32_t)height, extra);
+    double start = now_ms();
+    int32_t code = tb_gfx_frame(&scene);
+    double took = now_ms() - start;
+    slowest_ms = took > slowest_ms ? took : slowest_ms;
+    CHECK(took < SLOWEST_MS);
+    CHECK(code == TB_OK || code == TB_SKIPPED);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(extra));
+    return code;
+}
+
+static int frames_for(double ms) { // how many were presented
+    int shown = 0;
+    for (double end = now_ms() + ms; now_ms() < end;) {
+        if (frame() == TB_OK) {
+            shown++;
+        } else {
+            SDL_Delay(2);
+        }
+    }
+    return shown;
+}
+
+static void wait_for_frames(void) { // after something that may take the compositor a while
+    int shown = 0;
+    for (double end = now_ms() + 3000; shown < 5 && now_ms() < end;) {
+        shown += frame() == TB_OK;
+    }
+    CHECK(shown == 5);
+}
+
+static void draw_offscreen(Image *image) {
+    TbCamera camera;
+    TbDraw draws[2];
+    TbScene scene = make_scene(&camera, draws, image->width, image->height, 0);
+    double start = now_ms();
+    CHECK_CODE(TB_OK, tb_gfx_offscreen(image->width, image->height, &scene, image->rgba));
+    CHECK(now_ms() - start < 2000);
+}
+
+static void check_offscreen(void) {
+    Image image = image_create(reference.width, reference.height);
+    draw_offscreen(&image);
+    CHECK(memcmp(image.rgba, reference.rgba, (size_t)image.width * image.height * 4) == 0);
+    free(image.rgba);
+}
+
+static void check_size(void) {
+    TbStats stats = {0};
+    int width = 0, height = 0;
+    CHECK(SDL_GetWindowSizeInPixels(window, &width, &height));
+    tb_gfx_stats(&stats);
+    CHECK(stats.width == (uint32_t)width && stats.height == (uint32_t)height);
+}
+
+// Tiling compositors decide the size of a window, and Hyprland ignores SDL_SetWindowSize even for a
+// window that isn't resizable. It does follow a change of the limits.
+static void set_size(int width, int height) {
+    CHECK(SDL_SetWindowMinimumSize(window, 0, 0));
+    CHECK(SDL_SetWindowMaximumSize(window, width, height));
+    CHECK(SDL_SetWindowMinimumSize(window, width, height));
+    CHECK(SDL_SetWindowSize(window, width, height));
+}
+
+static void resize(int width, int height) {
+    TbStats before = {0}, after = {0};
+    tb_gfx_stats(&before);
+    set_size(width, height);
+    SDL_SyncWindow(window);
+    for (int i = 0; i < 100 && after.width != (uint32_t)width; i++) {
+        (void)frame();
+        SDL_Delay(5);
+        tb_gfx_stats(&after);
+    }
+    CHECK(after.width == (uint32_t)width && after.height == (uint32_t)height);
+    CHECK(after.swapchains_created > before.swapchains_created);
+    check_size();
+}
+
+// Moves the window to another workspace, where the compositor gives it no frames. Hyprland only.
+static bool hyprland_move(const char *workspace) {
+    char command[512];
+    if (!getenv("HYPRLAND_INSTANCE_SIGNATURE")) {
+        return false;
+    }
+    snprintf(command, sizeof command,
+             "hyprctl dispatch 'hl.dsp.window.move({workspace=\"%s\",follow=false,window=\"title:^" TITLE
+             "$\"})' >/dev/null 2>&1",
+             workspace);
+    return system(command) == 0;
+}
+
+static void run(const char *shader_dir, uint32_t flags, bool complete) {
+    TbConfig config = {.width = 480, .height = 270, .flags = TB_INIT_VALIDATION | flags, .audio_rate = 48000};
+    window = SDL_CreateWindow(TITLE, 480, 270, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
+    CHECK(window != NULL);
+    set_size(480, 270); // so that it floats
+    CHECK(SDL_ShowWindow(window));
+    SDL_SyncWindow(window);
+    CHECK_CODE(TB_OK, tb_gfx_init(window, &config, shader_dir));
+    TbStats stats = {0};
+    tb_gfx_stats(&stats);
+    CHECK(stats.swapchains_created == 1);
+    cube = cube_create();
+    CHECK(cube > 0);
+    slowest_ms = 0;
+
+    wait_for_frames();
+    double start = now_ms();
+    int shown = frames_for(500);
+    printf("flags %u: %.0f frames per second", flags, shown * 1000.0 / (now_ms() - start));
+    CHECK(shown >= 10);
+    check_size();
+    check_offscreen();
+    if (complete) {
+        resize(640, 360);
+        resize(300, 500);
+        for (int i = 0; i < 40; i++) { // a drag of the window's edge
+            set_size(300 + i * 5, 200 + i * 3);
+            (void)frame();
+        }
+        SDL_SyncWindow(window);
+        wait_for_frames();
+        check_size();
+
+        // Some compositors ignore a request to minimise and leave the window as it is.
+        CHECK(SDL_MinimizeWindow(window));
+        SDL_SyncWindow(window);
+        shown = frames_for(400);
+        printf(", minimised: %d", shown);
+        check_offscreen();
+        CHECK(SDL_RestoreWindow(window));
+        SDL_SyncWindow(window);
+        wait_for_frames();
+
+        CHECK(SDL_HideWindow(window));
+        SDL_SyncWindow(window);
+        CHECK(frames_for(200) == 0);
+        check_offscreen();
+        CHECK(SDL_ShowWindow(window));
+        wait_for_frames();
+        check_size();
+    }
+    if (hyprland_move("special:tbgfxtest")) {
+        frames_for(300);
+        TbStats before = {0};
+        tb_gfx_stats(&before);
+        shown = frames_for(200);
+        printf(", other workspace: %d", shown);
+        CHECK(shown == 0); // SDL has noticed by now
+        hide_flags = true; // The rest relies on timeouts alone.
+        shown = frames_for(700);
+        printf(", unnoticed: %d", shown);
+        check_offscreen();
+        tb_gfx.chain_stale = true; // also replace the swapchain while hidden
+        frames_for(300);
+        check_offscreen();
+        hide_flags = false;
+    }
+    printf(", slowest call %.0f ms\n", slowest_ms);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(cube));
+    start = now_ms();
+    tb_gfx_shutdown(); // on Hyprland, while the window is hidden
+    CHECK(now_ms() - start < 3000);
+    CHECK(validation_errors() == 0);
+    SDL_DestroyWindow(window);
+}
+
+int main(int argc, char **argv) {
+    CHECK(argc == 3);
+    CHECK(SDL_Init(SDL_INIT_VIDEO));
+    TbConfig config = {.width = 1, .height = 1, .flags = TB_INIT_HEADLESS | TB_INIT_VALIDATION, .audio_rate = 48000};
+    CHECK_CODE(TB_OK, tb_gfx_init(NULL, &config, argv[1]));
+    reference = image_create(480, 270);
+    cube = cube_create();
+    CHECK(cube > 0);
+    draw_offscreen(&reference);
+    image_save(&reference, argv[2], "reference");
+    tb_gfx_shutdown();
+
+    run(argv[1], TB_INIT_VSYNC, true);
+    run(argv[1], 0, false);
+    free(reference.rgba);
+    SDL_Quit();
+    puts("gfx_window_test: passed");
+    return 0;
+}

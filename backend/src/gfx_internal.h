@@ -1,0 +1,299 @@
+// Private to gfx*.c: the state of the Vulkan part, and what its files call from one another.
+//
+//   gfx.c            init, shutdown, statistics
+//   gfx_device.c     instance, validation, device, queue, submitting and waiting
+//   gfx_memory.c     memory allocator, buffers, images
+//   gfx_slot.c       handles with a generation; no Vulkan
+//   gfx_resource.c   meshes, textures, uploads
+//   gfx_shader.c     SPIR-V files
+//   gfx_pipeline.c   pipelines and their layout
+//   gfx_swapchain.c  surface and swapchain
+//   gfx_render.c     recording a scene, window frames, offscreen images
+//
+// How the GPU is synchronised: everything goes to one queue. Each submission signals the next value,
+// its serial, of one timeline semaphore. Something the GPU may still use is freed when the serial of
+// the last submission before its destruction is complete. No submission waits for the compositor: an
+// image is acquired with a fence, which the CPU waits for with a timeout. So a hidden window, for which
+// the compositor gives no images, can never stall the queue.
+//
+// Functions return TB_* codes unless they say otherwise. A function that fails has logged why.
+#ifndef TB_GFX_INTERNAL_H
+#define TB_GFX_INTERNAL_H
+
+#include "tb_internal.h"
+#include <vulkan/vulkan.h>
+
+#define TB_FRAMES_IN_FLIGHT 2u
+#define TB_UPLOADS_IN_FLIGHT 8u
+#define TB_MAX_MESHES 4096u
+#define TB_MAX_TEXTURES 1024u
+#define TB_MAX_SWAPCHAIN_IMAGES 16u
+#define TB_MAX_RETIRED_CHAINS 4u
+
+#define TB_MS UINT64_C(1000000)
+#define TB_ACQUIRE_TIMEOUT (100 * TB_MS)   // for the compositor to hand over an image
+#define TB_FRAME_TIMEOUT (1000 * TB_MS)    // for the GPU to finish an earlier frame
+#define TB_GPU_TIMEOUT (10000 * TB_MS)     // for the GPU where there is no frame to skip
+
+// ---- Memory ----------------------------------------------------------------------------------
+
+typedef struct TbBlock TbBlock;
+typedef struct TbRegion TbRegion;
+
+typedef struct TbAlloc {
+    TbBlock *block; // null: nothing allocated
+    TbRegion *region;
+    VkDeviceMemory memory;
+    VkDeviceSize offset;
+    void *mapped; // null unless the memory is host visible
+} TbAlloc;
+
+typedef struct TbBuffer {
+    VkBuffer handle;
+    VkDeviceSize size;
+    TbAlloc alloc;
+} TbBuffer;
+
+typedef struct TbImage {
+    VkImage handle;
+    VkImageView view;
+    TbAlloc alloc;
+} TbImage;
+
+typedef enum TbMemory {
+    TB_MEMORY_GPU,      // device local if possible, not mapped
+    TB_MEMORY_UPLOAD,   // the CPU writes it in order
+    TB_MEMORY_READBACK, // the CPU reads it
+} TbMemory;
+
+// These two leave `out` zeroed on failure. The destroy functions accept a zeroed object and zero it.
+int32_t tb_gfx_buffer_create(VkDeviceSize size, VkBufferUsageFlags usage, TbMemory memory, TbBuffer *out);
+int32_t tb_gfx_image_create(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples,
+                            VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out);
+void tb_gfx_buffer_destroy(TbBuffer *buffer);
+void tb_gfx_image_destroy(TbImage *image);
+void tb_gfx_memory_shutdown(void); // frees every block
+
+// ---- Handles ---------------------------------------------------------------------------------
+
+// A handle is kind (bit 30), generation (18 bits, never 0) and index (12 bits). A slot whose
+// generations are used up is never used again, so a stale handle can't match a newer object.
+#define TB_SLOT_INDEX_BITS 12u
+#define TB_SLOT_GENERATION_BITS 18u
+#define TB_SLOT_GENERATION_MAX ((1u << TB_SLOT_GENERATION_BITS) - 1u)
+
+typedef enum TbSlotState { TB_SLOT_FREE, TB_SLOT_LIVE, TB_SLOT_DYING } TbSlotState;
+
+typedef struct TbSlot {
+    uint64_t serial; // while dying: free once the GPU has completed this
+    uint32_t generation;
+    TbSlotState state;
+} TbSlot;
+
+typedef struct TbSlotTable {
+    TbSlot *slots;
+    uint32_t count;
+    uint32_t kind; // 0 or 1
+    uint32_t dying;
+} TbSlotTable;
+
+int32_t tb_slot_take(TbSlotTable *table);                           // an index, or -1 if none is free
+int32_t tb_slot_handle(const TbSlotTable *table, uint32_t index);   // of a live slot
+int32_t tb_slot_find(const TbSlotTable *table, int32_t handle);     // an index, or -1 for a bad handle
+void tb_slot_retire(TbSlotTable *table, uint32_t index, uint64_t serial); // the handle is dead at once
+void tb_slot_free(TbSlotTable *table, uint32_t index);              // a live or dying slot
+
+// ---- State -----------------------------------------------------------------------------------
+
+// A command buffer that is recorded again after the GPU has finished it, and buffers of the same life.
+typedef struct TbContext {
+    VkCommandPool pool;
+    VkCommandBuffer cmd;
+    uint64_t serial; // of its last submission
+    TbBuffer stream; // draws, lines and quads of a frame, or the staging buffer of an upload
+} TbContext;
+
+// The images besides the final one that a scene is drawn with.
+typedef struct TbAttachments {
+    TbImage colour; // multisampled; null if the device has no 4x MSAA
+    TbImage depth;
+} TbAttachments;
+
+// Everything of one offscreen image. It is only kept if the GPU didn't finish in time.
+typedef struct TbOffscreen {
+    TbContext context;
+    TbImage image;
+    TbAttachments attachments;
+    TbBuffer readback;
+} TbOffscreen;
+
+typedef struct TbMesh {
+    TbBuffer buffer; // vertices, then indices
+    VkDeviceSize index_offset;
+    uint32_t index_count;
+} TbMesh;
+
+typedef struct TbTexture {
+    TbImage image;
+    VkDescriptorSet set; // belongs to the slot for good, and is rewritten for each new texture
+} TbTexture;
+
+typedef struct TbChain {
+    VkSwapchainKHR handle; // null: there is none
+    VkExtent2D extent;
+    uint32_t image_count;
+    VkImage images[TB_MAX_SWAPCHAIN_IMAGES];
+    VkImageView views[TB_MAX_SWAPCHAIN_IMAGES];
+    VkSemaphore rendered[TB_MAX_SWAPCHAIN_IMAGES]; // presenting image i waits for rendered[i]
+    VkFence presented[TB_MAX_SWAPCHAIN_IMAGES];    // null without swapchain maintenance
+    bool presenting[TB_MAX_SWAPCHAIN_IMAGES];      // presented[i] will be signalled
+    TbAttachments attachments;
+    VkFence acquired;
+    bool holding;           // `image` is acquired and not yet presented
+    bool acquiring;         // `acquired` will be signalled
+    uint32_t image;
+    bool accept_suboptimal; // a new swapchain didn't help, so don't try again until the window changes
+    uint64_t serial;        // once retired: its last possible use on the queue
+} TbChain;
+
+typedef enum TbShader {
+    TB_SHADER_MESH_VERT,
+    TB_SHADER_MESH_FRAG,
+    TB_SHADER_LINE_VERT,
+    TB_SHADER_LINE_FRAG,
+    TB_SHADER_QUAD_VERT,
+    TB_SHADER_QUAD_FRAG,
+    TB_SHADER_COUNT
+} TbShader;
+
+typedef struct TbPush {
+    float view_projection[16];
+    float sun[4];
+} TbPush;
+
+typedef struct TbGfx {
+    bool initialised;
+    bool lost; // the device is lost: only shutdown works
+    bool validation;
+    bool vsync;
+    SDL_Window *window; // null: headless
+
+    VkInstance instance;
+    VkDebugUtilsMessengerEXT messenger;
+    VkSurfaceKHR surface;
+    VkPhysicalDevice physical;
+    VkPhysicalDeviceLimits limits;
+    VkPhysicalDeviceMemoryProperties memory;
+    VkSampleCountFlagBits samples;
+    bool surface_maintenance; // the instance extensions that swapchain maintenance needs
+    bool swapchain_maintenance;
+    VkDevice device;
+    uint32_t queue_family;
+    VkQueue queue;
+    VkSemaphore timeline;
+    uint64_t submitted; // serial of the last submission
+
+    TbBlock *blocks;
+
+    TbContext frames[TB_FRAMES_IN_FLIGHT];
+    uint32_t frame;
+    TbContext uploads[TB_UPLOADS_IN_FLIGHT];
+    uint32_t upload;
+    TbOffscreen offscreen;
+
+    VkShaderModule shaders[TB_SHADER_COUNT];
+    VkSampler sampler;
+    VkDescriptorSetLayout set_layout;
+    VkDescriptorPool set_pool;
+    VkPipelineLayout pipeline_layout;
+    VkFormat format; // of what the pipelines draw into: 8-bit sRGB, as BGRA or RGBA
+    VkPipeline mesh_pipeline;
+    VkPipeline line_pipeline;
+    VkPipeline quad_pipeline;
+
+    TbSlotTable mesh_slots;
+    TbSlotTable texture_slots;
+    TbSlot mesh_slot_storage[TB_MAX_MESHES];
+    TbSlot texture_slot_storage[TB_MAX_TEXTURES];
+    TbMesh meshes[TB_MAX_MESHES];
+    TbTexture textures[TB_MAX_TEXTURES];
+    TbTexture white; // texture 0
+
+    TbChain chain;
+    TbChain retired[TB_MAX_RETIRED_CHAINS]; // oldest first
+    uint32_t retired_count;
+    bool window_changed; // compare the size of the window with the swapchain
+    bool chain_stale;    // make a new swapchain
+    bool surface_lost;   // make a new surface
+
+    uint64_t frames_presented;
+    uint64_t frames_skipped;
+    uint64_t chains_created;
+} TbGfx;
+
+extern TbGfx tb_gfx;
+
+// ---- Device ----------------------------------------------------------------------------------
+
+int32_t tb_gfx_device_init(void); // instance, surface, device, timeline and contexts
+void tb_gfx_device_shutdown(void);
+uint64_t tb_gfx_validation_errors(void);
+void tb_gfx_validation_reset(void);
+
+// Logs a failed call and returns the code for it. Notes a lost device.
+int32_t tb_gfx_fail(VkResult result, const char *what);
+
+bool tb_gfx_is_complete(uint64_t serial);
+// TB_OK, TB_SKIPPED if the time is up, or an error.
+int32_t tb_gfx_wait(uint64_t serial, uint64_t timeout_ns);
+
+// Waits until the GPU has finished the context, then starts recording. TB_SKIPPED if the time is up.
+int32_t tb_gfx_context_begin(TbContext *context, uint64_t timeout_ns);
+// `signal` may be null. A context that fails to submit may be begun again.
+int32_t tb_gfx_context_submit(TbContext *context, VkSemaphore signal);
+
+typedef struct TbImageBarrier {
+    VkImage image;
+    VkImageAspectFlags aspect;
+    VkImageLayout from, to;
+    VkPipelineStageFlags2 before, after;
+    VkAccessFlags2 before_access, after_access;
+} TbImageBarrier;
+void tb_gfx_image_barrier(VkCommandBuffer cmd, const TbImageBarrier *barrier);
+
+// ---- Resources, shaders, pipelines -----------------------------------------------------------
+
+int32_t tb_gfx_resource_init(void); // slots and the white texture
+void tb_gfx_resource_shutdown(void);
+void tb_gfx_resource_collect(void); // frees what the GPU no longer uses
+const TbMesh *tb_gfx_mesh_find(int32_t handle);       // null for a bad handle
+const TbTexture *tb_gfx_texture_find(int32_t handle); // null for a bad handle
+
+int32_t tb_gfx_shaders_load(const char *shader_dir);
+// Is this a complete SPIR-V module with an entry point `main` for the given execution model? It checks
+// the header and the instruction framing, which catches a foreign or cut-off file. It doesn't check
+// what the instructions mean.
+bool tb_gfx_spirv_valid(const uint32_t *words, size_t count, uint32_t model);
+
+int32_t tb_gfx_pipeline_init(void); // sampler and layouts
+int32_t tb_gfx_pipeline_set_format(VkFormat format); // makes the pipelines if the format is new
+void tb_gfx_pipeline_shutdown(void);
+
+// ---- Swapchain and rendering -----------------------------------------------------------------
+
+int32_t tb_gfx_attachments_create(VkExtent2D extent, TbAttachments *out);
+void tb_gfx_attachments_destroy(TbAttachments *attachments);
+
+void tb_gfx_offscreen_free(void); // all but the context
+
+int32_t tb_gfx_surface_create(void);
+int32_t tb_gfx_surface_format(VkFormat *out);
+// Makes `chain` ready with an acquired image, and sets up a swapchain if needed. TB_SKIPPED if there is
+// nothing to draw to.
+int32_t tb_gfx_chain_acquire(void);
+int32_t tb_gfx_chain_present(void); // the acquired image. TB_SKIPPED if it was not shown.
+void tb_gfx_chain_collect(void);
+void tb_gfx_chain_shutdown(void);
+int32_t tb_gfx_chain_init(void); // a first swapchain, if the window has an area
+
+#endif

@@ -1,6 +1,7 @@
 //! Replays a recorded drive, so that two compilers can be compared on exactly the same input.
 //!
 //!     step_bench record CAR INPUTS          drives for 60 s in a closed loop, and writes each step's input
+//!     step_bench aided CAR INPUTS           the same with a foot flat on the pedals, and both aids at work
 //!     step_bench time CAR INPUTS            the final hash, and the time of a step
 //!     step_bench hashes CAR INPUTS OUT      the state's hash after every step
 //!     step_bench state CAR INPUTS STEP      the state's bits before and after that step
@@ -13,7 +14,7 @@ use std::hint::black_box;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Instant;
-use tb_types::{Barrier, ControlInput, Ground, Plane, Road, Segment};
+use tb_types::{Aids, Barrier, ControlInput, Ground, Plane, Road, Segment};
 
 const STEPS: usize = 60_000;
 const BATCH: usize = 20;
@@ -21,12 +22,13 @@ const BATCH: usize = 20;
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
     let done = match words.len() {
-        4 if words[1] == "record" => with_car(&words[2], |car| record(car, &words[3])),
+        4 if words[1] == "record" => with_car(&words[2], |car| record(car, &words[3], false)),
+        4 if words[1] == "aided" => with_car(&words[2], |car| record(car, &words[3], true)),
         4 if words[1] == "time" => with_car(&words[2], |car| time(car, &read(&words[3])?)),
         4 if words[1] == "walls" => with_car(&words[2], |car| walls(car, &read(&words[3])?)),
         5 if words[1] == "hashes" => with_car(&words[2], |car| hashes(car, &read(&words[3])?, &words[4])),
         5 if words[1] == "state" => with_car(&words[2], |car| states(car, &read(&words[3])?, &words[4])),
-        _ => Err("usage: step_bench record|time|walls|hashes|state CAR INPUTS [OUT|STEP]".to_string()),
+        _ => Err("usage: step_bench record|aided|time|walls|hashes|state CAR INPUTS [OUT|STEP]".to_string()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -57,10 +59,10 @@ fn read(path: &str) -> Result<Vec<ControlInput>, String> {
     let text = std::fs::read_to_string(path).map_err(said)?;
     let mut inputs = Vec::new();
     for line in text.lines() {
-        let mut words = [0u64; 5];
+        let mut words = [0u64; 6];
         let mut count = 0;
         for word in line.split(' ') {
-            if count < 5 {
+            if count < 6 {
                 words[count] = u64::from_str_radix(word, 16).map_err(|_| format!("{path}: bad line: {line}"))?;
             }
             count += 1;
@@ -71,6 +73,7 @@ fn read(path: &str) -> Result<Vec<ControlInput>, String> {
             brake: f64::from_bits(words[2]),
             shift_up: words[3] as u32,
             shift_down: words[4] as u32,
+            aids: Aids { has_abs: words[5] & 1 != 0, has_traction_control: words[5] & 2 != 0 },
         });
     }
     Ok(inputs)
@@ -107,25 +110,37 @@ fn drive(car: &Car, state: &State, tick: usize, shifts: &mut (u32, u32)) -> Cont
     } else {
         (-0.04, 0.0, 0.2)
     };
-    ControlInput { steering, throttle, brake, shift_up: shifts.0, shift_down: shifts.1 }
+    ControlInput { steering, throttle, brake, shift_up: shifts.0, shift_down: shifts.1, aids: Aids::NONE }
 }
 
-fn record(car: &Car, path: &str) -> Result<(), String> {
+fn record(car: &Car, path: &str, is_aided: bool) -> Result<(), String> {
     let mut out = create(path)?;
     let mut state = sim::initial(car);
     let mut shifts = (0, 0);
     let mut fastest = 0.0_f64;
+    let mut held = 0;
     for tick in 0..STEPS {
-        let input = drive(car, &state, tick, &mut shifts);
+        let mut input = drive(car, &state, tick, &mut shifts);
+        if is_aided {
+            input.aids = Aids::ALL;
+            // All or nothing on each pedal, which leaves the rest to the aids.
+            input.throttle = if input.throttle > 0.05 { 1.0 } else { 0.0 };
+            input.brake = if input.brake > 0.0 || (input.throttle == 0.0 && tick % 20_000 < 12_500) { 1.0 } else { 0.0 };
+        }
         let (steering, throttle, brake) = (input.steering.to_bits(), input.throttle.to_bits(), input.brake.to_bits());
-        writeln!(out, "{steering:x} {throttle:x} {brake:x} {:x} {:x}", input.shift_up, input.shift_down).map_err(said)?;
+        let aids = input.aids.has_abs as u64 + 2 * input.aids.has_traction_control as u64;
+        writeln!(out, "{steering:x} {throttle:x} {brake:x} {:x} {:x} {aids:x}", input.shift_up, input.shift_down).map_err(said)?;
         if let Err(fault) = sim::step(car, &Plane::FLAT, &mut state, &input) {
             return Err(format!("{fault:?} at step {tick}"));
         }
         fastest = fastest.max(forward_speed(&state));
+        let caps = &state.aids.caps;
+        held += (caps.throttle < 1.0 || caps.brakes != [1.0; 4]) as usize;
     }
     out.flush().map_err(said)?;
-    println!("{STEPS} steps, up to {fastest:.1} m/s, {} shifts, hash {:016x}", shifts.0 + shifts.1, sim::hash(&state));
+    let share = 100.0 * held as f64 / STEPS as f64;
+    let (shifts, hash) = (shifts.0 + shifts.1, sim::hash(&state));
+    println!("{STEPS} steps, up to {fastest:.1} m/s, {shifts} shifts, the aids at work in {share:.0}%, hash {hash:016x}");
     Ok(())
 }
 

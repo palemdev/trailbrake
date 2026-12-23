@@ -1,6 +1,6 @@
 # Trailbrake plan
 
-Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 and M1a are done and accepted, and the owner signed off the shared types. M1b is under way, as [M1B.md](M1B.md) divides it.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 and M1 are done, and the owner has accepted M0, M1a, M1b and M1c. M2 is next.
 
 ## Overview
 
@@ -183,7 +183,7 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 - **Steering:** geometry with caster and trail. Tyre aligning torque and trail give the rack force in `Feedback`.
 - **Tyres:** a Pacejka-style Magic Formula with load sensitivity, combined slip, aligning torque, relaxation length, rolling resistance and a low-speed treatment. It sits behind an internal trait so that a physical thermal model can replace it in M2.
 - **Powertrain:** engine torque curve and inertia, clutch, sequential gearbox, limited-slip differential with preload, brakes with bias, and wheel spin. One package owns every rotating part, since they form one stiff coupled system. Stick-slip is handled explicitly for the clutch, the differential and locked brakes.
-- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. ABS and traction control come in M1c.
+- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. Automatic shifting is in `game/input`, since it only presses the driver's buttons. ABS and traction control are in `sim/aids`, a control unit that knows only what a car's sensors would tell it.
 - **Contact:** projection from world to track coordinates, surface types on and beside the track, normal force that can only push, wheel lift, and impulse collision against walls.
 - **Aero:** drag and front and rear downforce.
 - **Integration:** semi-implicit Euler at 1000 Hz to start. It is revisited if the standstill, low-speed or timestep tests fail.
@@ -199,6 +199,8 @@ Vehicle test suite, run headless in `simlab`. `simlab` also owns the closed-loop
 | Launch and acceleration | 0 to 100 km/h within 5% of an independent integration of grip, torque, gearing, drag and shifts |
 | Gearing | Wheel speed at the rev limit in each gear within 1% of the gearing calculation; top speed where power meets drag within 3% |
 | Braking | 100 to 0 km/h distance within 5% of a per-axle estimate that includes load transfer and brake bias; a locked wheel stays stable down to rest |
+| ABS | Full stops on asphalt, a kerb, damp asphalt, grass and gravel are shorter than with locked wheels, and no wheel locks; with grass on one side the car turns less than 10° in the first second, and a driver keeps it within 1.5 m; it follows a bend and changes lane with the pedal down; on a 10% slope it stops and stays; slopes that change, humps and turned wheels don't mislead it |
+| Traction control | From rest at most 0.1 s slower to 100 km/h than without it, and faster on damp asphalt, grass and gravel; full throttle out of a tight corner slides the car by at most 10° |
 | Skidpad | On a 50 m radius with slowly rising speed, peak lateral acceleration within 5% of an estimate from tyre grip and load transfer; a stiffer front anti-roll bar increases understeer |
 | Step steer | Yaw gain and rise time within 10% of a linear bicycle model at low lateral acceleration; no divergence at high |
 | Steering torque | Rack force self-centres, with the correct sign on both sides |
@@ -207,6 +209,8 @@ Vehicle test suite, run headless in `simlab`. `simlab` also owns the closed-loop
 | Timestep | Halving the step changes a reference lap's end state by less than 1% |
 | Determinism | Two runs of one recorded input give identical state hashes |
 | Speed | One car step has a median of at most 10 microseconds and a 99th percentile of at most 50, over 60 s of driving |
+
+`simlab/lap` adds that a lap with both aids is at most 0.3 s slower than a clean one without, and that a driver whose pedals are all or nothing stays on the track with them.
 
 The thresholds are starting proposals. The speed budget leaves room for 20 AI cars and for re-simulation in multiplayer.
 
@@ -313,12 +317,12 @@ Audio, live HUD graphs and the cockpit camera start after the first full-car dri
 
 ### M1c: feel
 
-Not started. The owner moved ABS and traction control here from M2 on 2026-12-23, since on a gamepad one hardly feels a wheel that locks or spins.
+Done by the plan in [M1C.md](M1C.md), and accepted by the owner on 2026-12-23. The owner moved ABS and traction control here from M2 on 2026-12-23, since on a gamepad one hardly feels a wheel that locks or spins.
 
 - **ABS and traction control.** They work in the simulation's tick, on the brake torque of each wheel and on the throttle. The driver can switch each of them off, the display shows when they act, and a recording holds their settings, so that it plays back alike. They keep the slip near the tyre's peak and use only what a real car's sensors would tell. `simlab` compares both ways:
   - Full braking in a straight line, in a bend, with the left wheels on grass, and on gravel. With ABS the car can still be steered.
   - Full throttle from rest and out of a slow corner. With traction control the car doesn't spin.
-- **Balance.** The test driver's laps of the Falkenbruchring use 73% of the front tyres' grip in the middle of slow corners and 50% of the rear ones'. The physics review proposed anti-roll bars of 7,000 in front and 8,000 at the back instead of 12,000 and 3,000, with less preload in the differential. It also asked whether the weight split, the yaw inertia, the load sensitivity, the caster and the rebound damping fit a mid-engined car.
+- **Balance.** The test driver's laps of the Falkenbruchring use 73% of the front tyres' grip in the middle of slow corners and 50% of the rear ones'. The physics review proposed anti-roll bars of 7,000 in front and 8,000 at the back instead of 12,000 and 3,000, with less preload in the differential. It also asked whether the weight split, the yaw inertia, the load sensitivity, the caster and the rebound damping fit such a car. The owner accepted the car with its bars of 12,000 and 3,000, and [chassis.md](physics/chassis.md) says why the other values stay.
 - **Sound.** The owner finds it good enough for a first build. It can get better here or later.
 - One agent per row of the vehicle test suite that still fails.
 - A performance pass on the simulation step and the frame time.

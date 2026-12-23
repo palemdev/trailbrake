@@ -3,6 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "car_file",
     deps = [
+        "//sim/aids",
         "//sim/chassis",
         "//sim/powertrain",
         "//sim/sim",

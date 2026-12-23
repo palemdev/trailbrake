@@ -68,8 +68,11 @@ const MEMORY: f64 = 0.5;
 const TRIGGER_RATE: f64 = 12.5;
 const KEY_THROTTLE_RATE: f64 = 2.0;
 const KEY_BRAKE_RATE: f64 = 2.0;
+/// With ABS nothing is lost if a wheel is braked too hard, and at 2 per second a stop would take a tenth longer than with
+/// a trigger.
+const KEY_BRAKE_RATE_WITH_ABS: f64 = 4.0;
 const KEY_RELEASE_RATE: f64 = 6.0;
-/// As far as a key brakes. On dry asphalt that is just short of locking.
+/// As far as a key brakes without ABS. On dry asphalt that is just short of locking.
 const KEY_BRAKE: f64 = 0.66;
 /// On less grip a key's pedal rises up to the first share of the tyres' best slip, and falls from the second one on, as
 /// a finger on a trigger would do it.
@@ -204,7 +207,7 @@ impl Filter {
             }
             Source::Keyboard | Source::Mouse => {
                 self.throttle = pressed(self.throttle, throttle, KEY_THROTTLE_RATE, dt);
-                self.brake_by_key(brake * KEY_BRAKE, motion.braking, dt);
+                self.brake_by_key(brake, raw.aids.has_abs, motion.braking, dt);
             }
         }
         // Half of what the grip allows counts as a turn.
@@ -216,6 +219,7 @@ impl Filter {
             brake: self.brake,
             shift_up: raw.shift_up,
             shift_down: raw.shift_down,
+            aids: raw.aids,
         }
     }
 
@@ -263,16 +267,18 @@ impl Filter {
         self.angle = toward(self.angle, goal, rate.min(QUICKEST) * dt);
     }
 
-    /// `used` is `Motion::braking`.
-    fn brake_by_key(&mut self, goal: f64, used: f64, dt: f64) {
+    /// `used` is `Motion::braking`. With ABS, the driver leaves the slip to it and presses all the way.
+    fn brake_by_key(&mut self, key: f64, has_abs: bool, used: f64, dt: f64) {
+        let goal = if has_abs { key } else { key * KEY_BRAKE };
         let (rises, falls) = BRAKING;
         let used = clamp_finite(used, 0.0, MOST_USED);
         let ahead = used + divide_or(FORESIGHT * (used - self.used), dt, 0.0);
+        // Also with ABS, so that a driver who switches it off knows how the slip has been changing.
         self.used = used;
         let share = clamp_finite((falls - ahead) / (falls - rises), -KEY_RELEASE_RATE / KEY_BRAKE_RATE, 1.0);
         let change = share * KEY_BRAKE_RATE * dt;
-        self.brake = if goal < self.brake {
-            pressed(self.brake, goal, KEY_BRAKE_RATE, dt)
+        self.brake = if goal < self.brake || has_abs {
+            pressed(self.brake, goal, KEY_BRAKE_RATE_WITH_ABS, dt)
         } else if change > 0.0 {
             toward(self.brake, goal, change)
         } else {

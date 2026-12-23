@@ -3,7 +3,7 @@ mod rules;
 
 use super::*;
 use math::{IDENTITY, ZERO};
-use tb_types::{Body, ControlInput, Fault, TrackPoint, Wheel};
+use tb_types::{AidsReport, Body, ControlInput, Fault, TrackPoint, Wheel};
 
 fn track(length: f64, sector_starts: &[f64]) -> TrackInfo {
     TrackInfo { length, sector_starts: sector_starts.to_vec(), start: ZERO, start_facing: math::FORWARD }
@@ -39,6 +39,7 @@ fn snapshot(epoch: u64, tick: u64, distance: Option<f64>) -> Snapshot {
         gear: 1,
         next_gear: 1,
         control: ControlInput::NONE,
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: distance.map(|distance| TrackPoint { distance, offset: 0.0 }),
         last_blow: None,

@@ -4,6 +4,7 @@ rattle_library(
     name = "replay",
     test_deps = ["//sim/elementary"],
     deps = [
+        "//sim/aids",
         "//sim/car_file",
         "//sim/chassis",
         "//sim/codec",

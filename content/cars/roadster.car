@@ -224,3 +224,19 @@ trail = 0.025
 relaxation_forward = 0.15
 relaxation_left = 0.45
 rolling_resistance = 0.013
+
+# ABS and traction control hold a wheel at these slip ratios. In a straight line that is near the slip with the most
+# force, 0.12 on dry asphalt, and in the hardest turn a part of it, which leaves the tyre its grip to the side. Loose
+# ground needs more, and the control unit finds that out by itself. Tuned with `simlab abs` and `simlab traction`.
+[abs]
+# Less stops later on grass, and more on damp asphalt.
+slip = 0.10
+# For a turn at 9.5 m/s^2. A full pedal leaves less than that for turning, so this hardly matters from 0.04 to 0.08.
+slip_turning = 0.05
+
+[traction_control]
+# Less takes longer from rest on grass, and more on damp asphalt.
+slip = 0.14
+# More slides further out of corners on damp asphalt, and less is slow out of dry ones. When the tail comes out, the
+# control unit takes back more by itself.
+slip_turning = 0.095

@@ -13,6 +13,23 @@ pub struct RawInput {
     pub shift_up: u32,
     pub shift_down: u32,
     pub source: Source,
+    pub aids: Aids,
+    /// Whether the forward gears change by themselves. A shift by hand still counts.
+    pub is_automatic: bool,
+}
+
+/// Which of the car's aids the driver has switched on. They only ever take away from what the pedals ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Aids {
+    /// Keeps braked wheels from locking.
+    pub has_abs: bool,
+    /// Keeps driven wheels from spinning.
+    pub has_traction_control: bool,
+}
+
+impl Aids {
+    pub const NONE: Aids = Aids { has_abs: false, has_traction_control: false };
+    pub const ALL: Aids = Aids { has_abs: true, has_traction_control: true };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,9 +43,17 @@ pub enum Source {
 }
 
 impl RawInput {
-    /// Hands off everything.
-    pub const NONE: RawInput =
-        RawInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0, source: Source::Keyboard };
+    /// Hands off everything, without aids.
+    pub const NONE: RawInput = RawInput {
+        steering: 0.0,
+        throttle: 0.0,
+        brake: 0.0,
+        shift_up: 0,
+        shift_down: 0,
+        source: Source::Keyboard,
+        aids: Aids::NONE,
+        is_automatic: false,
+    };
 }
 
 /// What the car gets for one tick, after the steering filter. The simulation clamps each value to its range, and takes
@@ -44,12 +69,13 @@ pub struct ControlInput {
     /// Counts, as in `RawInput`. They are not levels, so that a tick neither drops nor repeats a shift.
     pub shift_up: u32,
     pub shift_down: u32,
+    pub aids: Aids,
 }
 
 impl ControlInput {
-    /// Hands off everything.
+    /// Hands off everything, without aids.
     pub const NONE: ControlInput =
-        ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 };
+        ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0, aids: Aids::NONE };
 }
 
 /// What the driver asks for apart from driving.
@@ -68,6 +94,10 @@ pub enum Command {
     /// The devices are gone or the window lost its focus.
     Pause,
     NextCamera,
+    ToggleAbs,
+    ToggleTractionControl,
+    /// Between shifting by hand and by itself.
+    ToggleAutomatic,
     /// Read the car's file again and go on with it.
     ReloadCar,
 }

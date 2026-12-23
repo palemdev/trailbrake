@@ -2,7 +2,7 @@
 //! a row of the plan's vehicle test suite come again in a table at the end.
 
 /// The tests of the vehicle test suite in section 7 of `docs/PLAN.md`, in its order.
-const SUITE: [&str; 15] = [
+const SUITE: [&str; 17] = [
     "Static",
     "Standstill",
     "Symmetry",
@@ -10,6 +10,8 @@ const SUITE: [&str; 15] = [
     "Launch and acceleration",
     "Gearing",
     "Braking",
+    "ABS",
+    "Traction control",
     "Skidpad",
     "Step steer",
     "Steering torque",

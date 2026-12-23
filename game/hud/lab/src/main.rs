@@ -106,6 +106,7 @@ fn prepare(hud: &mut Hud, scene: &mut Scene, outline: &[Vec3]) {
         }
         None => hud.set_map(Vec::new()),
     }
+    hud.set_aids(scene.aids, &scene.snapshot);
 }
 
 fn time_quads(hud: &Hud, scene: &Scene) {

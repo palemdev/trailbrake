@@ -24,7 +24,7 @@ game                                             the program: window, threads, f
 session                                          runs input and sim on a thread
 tb_backend | view  hud  input  audio | simlab    each group knows only what is below it
            |                         | car_file  codec
-           |                         | sim  chassis  powertrain  tyre  |  track  |  timing
+           |                         | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
 math
 elementary

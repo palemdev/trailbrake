@@ -1,6 +1,7 @@
 //! The command line.
 
 use crate::script::Script;
+use tb_types::Aids;
 
 /// The track to drive on if no option says otherwise, as a file in the content folder's `tracks`. `None` is the plane.
 const DEFAULT_TRACK: Option<&str> = Some("falkenbruch.track");
@@ -11,7 +12,12 @@ usage: game [OPTION]...
   --track FILE     the track to drive on
   --plane          drive on an endless plane instead of a track
   --car FILE       the car to drive; F5 reads it again
+  --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
+                   this is given more than once
   --window         open in a window and not in fullscreen; F11 changes it at any time
+  --no-abs         start with ABS off; 1 or the D-pad's left switches it at any time
+  --no-tc          start with traction control off; 2 or the D-pad's right switches it at any time
+  --manual         start with shifting by hand; 3 or the D-pad's up switches it at any time
   --mute           no sound
   --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
@@ -20,8 +26,8 @@ usage: game [OPTION]...
 For tests:
   --go             start driving at once, and not paused
   --frames N       quit after so many frames
-  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, or lap, which needs a track.
-                   This is recorded only with --recordings
+  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, or lap, which needs a
+                   track. This is recorded only with --recordings
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
@@ -31,10 +37,16 @@ For tests:
 
 pub struct Options {
     pub car: String,
+    /// The files that F5 goes on to, in turn.
+    pub compare: Vec<String>,
     /// `None` is the plane.
     pub track: Option<String>,
     pub shaders: String,
     pub name: String,
+    /// Those that are on at the start.
+    pub aids: Aids,
+    /// Whether the gears change by themselves at the start.
+    pub is_automatic: bool,
     pub mute: bool,
     pub window: bool,
     /// The folder for them. `None` records nothing.
@@ -55,8 +67,8 @@ pub enum Parsed {
     Help,
 }
 
-/// `args` starts with the program's name. The last of several equal options counts. The defaults are for a start from
-/// the repository's top folder, and `tools/play` gives better ones.
+/// `args` starts with the program's name. The last of several equal options counts, but for `--compare`. The
+/// defaults are for a start from the repository's top folder, and `tools/play` gives better ones.
 pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut content = String::from("content");
     let mut car = None;
@@ -64,9 +76,12 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut wants_plane = false;
     let mut options = Options {
         car: String::new(),
+        compare: Vec::new(),
         track: None,
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
+        aids: Aids::ALL,
+        is_automatic: true,
         mute: false,
         window: false,
         recordings: None,
@@ -101,6 +116,18 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 options.film = true;
                 continue;
             }
+            "--no-abs" => {
+                options.aids.has_abs = false;
+                continue;
+            }
+            "--no-tc" => {
+                options.aids.has_traction_control = false;
+                continue;
+            }
+            "--manual" => {
+                options.is_automatic = false;
+                continue;
+            }
             "--mute" => {
                 options.mute = true;
                 continue;
@@ -109,8 +136,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 wants_plane = true;
                 continue;
             }
-            "--track" | "--car" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames" | "--script"
-            | "--frame-rate" | "--stall" | "--picture" => {}
+            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames"
+            | "--script" | "--frame-rate" | "--stall" | "--picture" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -124,6 +151,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 wants_plane = false;
             }
             "--car" => car = Some(value),
+            "--compare" => options.compare.push(value),
             "--content" => content = value,
             "--shaders" => options.shaders = value,
             "--name" => options.name = value,

@@ -20,7 +20,8 @@ pub fn run(car: &Car, report: &mut Report) {
 fn pedals(throttle: f64) -> PowertrainInput {
     PowertrainInput {
         throttle,
-        brake: 0.0,
+        throttle_cap: 1.0,
+        brake: [0.0; 4],
         shift_up: 0,
         shift_down: 0,
         ground_torque: [0.0; 4],

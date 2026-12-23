@@ -1,11 +1,11 @@
 //! All that the thread does with the car. It is told the time and the driver's orders, and gives back what to publish,
 //! so that the tests can run it without a thread.
 
-use input::{Filter, Motion};
+use input::{Filter, Motion, Shifter};
 use math::FORWARD;
 use replay::CarFile;
 use sim::{Car, Observer, State};
-use tb_types::{Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint, DT};
+use tb_types::{ControlInput, Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint, DT};
 use timing::Timer;
 
 use super::clock::Clock;
@@ -22,6 +22,7 @@ pub(super) struct Prepared {
     car: Car,
     file: Option<CarFile>,
     filter: Filter,
+    shifter: Shifter,
 }
 
 impl Prepared {
@@ -30,8 +31,9 @@ impl Prepared {
         if !car.is_valid() {
             return None;
         }
-        let filter = Filter::new(&sim::info(&car));
-        Some(Prepared { car, file, filter })
+        let info = sim::info(&car);
+        let (filter, shifter) = (Filter::new(&info), Shifter::new(&info));
+        Some(Prepared { car, file, filter, shifter })
     }
 }
 
@@ -112,6 +114,7 @@ pub(super) struct Runner<C, T> {
     pub(super) clock: Clock,
     pub(super) state: State,
     filter: Filter,
+    shifter: Shifter,
     up: Presses,
     down: Presses,
     /// `None` on a road without laps.
@@ -134,7 +137,7 @@ pub(super) struct Runner<C, T> {
 
 impl<C: Course, T: Tape> Runner<C, T> {
     pub(super) fn new(prepared: Prepared, course: C, tape: T, now: u64) -> Runner<C, T> {
-        let Prepared { car, file, filter } = prepared;
+        let Prepared { car, file, filter, shifter } = prepared;
         let mut observer = Observer::new(&car);
         let state = standing(&car, &course, &course.start());
         let latest = observer.begin(&car, &course, &state);
@@ -146,6 +149,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             tape,
             observer,
             filter,
+            shifter,
             clock: Clock::new(now),
             state,
             up: Presses::after(0),
@@ -227,7 +231,9 @@ impl<C: Course, T: Tape> Runner<C, T> {
     fn tick(&mut self, raw: &RawInput) {
         let counted =
             RawInput { shift_up: self.up.take(raw.shift_up), shift_down: self.down.take(raw.shift_down), ..*raw };
-        let control = self.filter.step(&counted, &Motion::of(&self.latest), DT);
+        let motion = Motion::of(&self.latest);
+        let (shift_up, shift_down) = self.shifter.step(&counted, &self.latest, &motion, DT);
+        let control = ControlInput { shift_up, shift_down, ..self.filter.step(&counted, &motion, DT) };
         let stepped = sim::step(&self.car, &self.course, &mut self.state, &control);
         self.tape.tick(&control, &self.state);
         self.steps += 1;
@@ -268,6 +274,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
         self.file = next.file;
         self.observer.change_car(&self.car);
         self.filter = next.filter;
+        self.shifter = next.shifter;
         self.reloads += 1;
         self.timer = self.course.laps().map(Timer::new);
         self.put(Jump::Reload, &self.here(), raw);
@@ -300,6 +307,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
         self.state = state;
         self.last_jump = why;
         self.filter.release();
+        self.shifter.release();
         self.up = Presses::after(raw.shift_up);
         self.down = Presses::after(raw.shift_down);
         self.tape.jump(why, &self.file, &state);

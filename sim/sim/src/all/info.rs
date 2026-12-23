@@ -19,6 +19,7 @@ pub fn info(car: &Car) -> CarInfo {
         peak_torque: car.powertrain.peak_torque(),
         cylinders: car.powertrain.cylinders,
         shift_speeds: car.powertrain.shift_speeds(),
+        gear_ratios: car.powertrain.overall_ratios(),
     }
 }
 

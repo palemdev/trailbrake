@@ -4,7 +4,7 @@ use crate::estimate::{Estimate, SHIFT_POINT};
 use crate::report::Report;
 use math::{Quat, UP, Vec3, clamp, vec3};
 use sim::{Car, Feedback, State};
-use tb_types::{ControlInput, DT, Fault, Road};
+use tb_types::{Aids, ControlInput, DT, Fault, Road};
 
 pub struct Run<'a, R> {
     pub car: &'a Car,
@@ -136,7 +136,7 @@ impl Driver {
     }
 
     pub fn input(&self, steering: f64, throttle: f64, brake: f64) -> ControlInput {
-        ControlInput { steering, throttle, brake, shift_up: self.up, shift_down: self.down }
+        ControlInput { steering, throttle, brake, shift_up: self.up, shift_down: self.down, ..ControlInput::NONE }
     }
 
     /// Full throttle, less what would spin the rear wheels past their peak.
@@ -236,4 +236,26 @@ pub fn varied(driver: &mut Driver, state: &State, seconds: f64) -> ControlInput 
         driver.shift_down_if_due(state);
         driver.input(driver.steer(state, -3.0), 0.0, 0.2)
     }
+}
+
+/// Twenty seconds of this are what the aids are for: a foot flat on the pedals through bends and shifts, and a car that
+/// has both aids most of the time.
+pub fn rough(driver: &mut Driver, state: &State, seconds: f64) -> ControlInput {
+    let phase = seconds % 20.0;
+    let swing = elementary::sin(seconds * std::f64::consts::PI);
+    let aids = Aids { has_abs: seconds % 13.0 < 12.0, has_traction_control: seconds % 17.0 < 16.0 };
+    let input = if phase < 8.0 {
+        driver.shift_up_if_due(state);
+        driver.input(driver.steer(state, 3.0 * swing), 1.0, 0.0)
+    } else if phase < 11.0 {
+        driver.shift_down_if_due(state);
+        driver.input(driver.steer(state, 2.0 * swing), 0.0, 1.0)
+    } else if phase < 18.0 {
+        driver.shift_down_if_due(state);
+        let is_slow = speed(state) < 17.0;
+        driver.input(driver.steer(state, 6.0 * swing), is_slow as u32 as f64, !is_slow as u32 as f64)
+    } else {
+        driver.input(0.0, 1.0, if phase < 19.0 { 1.0 } else { 0.0 })
+    };
+    ControlInput { aids, ..input }
 }

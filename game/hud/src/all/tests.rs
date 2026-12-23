@@ -1,4 +1,5 @@
 use super::canvas::Canvas;
+use super::lamps::{Lamp, Lamps};
 use super::laps::{finished, Finished};
 use super::map::Map;
 use super::face;
@@ -9,7 +10,7 @@ use super::sheet::{Cell, Sheet, Size, WIDTH};
 use super::tyre::{grip, Grip};
 use super::{letters, Hud};
 use math::{vec3, Vec3, IDENTITY, ZERO};
-use tb_types::{AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
+use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
 
 const FULL_HD: (u32, u32) = (1920, 1080);
 /// Turns per minute into rad/s.
@@ -44,6 +45,7 @@ fn car() -> CarInfo {
         peak_torque: 215.0,
         cylinders: 4,
         shift_speeds: vec![7050.0 * RPM; 5],
+        gear_ratios: vec![13.5, 9.2, 6.9, 5.4, 4.3, 3.3],
     }
 }
 
@@ -76,6 +78,7 @@ fn standing() -> Snapshot {
         gear: 1,
         next_gear: 1,
         control: ControlInput::NONE,
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: None,
         last_blow: None,
@@ -112,7 +115,8 @@ fn broken(value: f64) -> Snapshot {
         wheel.grip_used = value;
     }
     snapshot.acceleration = vec3(value, -value, value);
-    snapshot.control = ControlInput { steering: value, throttle: value, brake: value, shift_up: 0, shift_down: 0 };
+    snapshot.aids = AidsReport { brakes: [value; 4], throttle: value, reference_speed: value };
+    snapshot.control = ControlInput { steering: value, throttle: value, brake: value, ..ControlInput::NONE };
     snapshot
 }
 
@@ -140,6 +144,7 @@ const LONG: &str = "content/cars/roadster.car, line 143: the front spring has to
 /// Shows all there is at once.
 fn full() -> Hud {
     let mut hud = Hud::new(&car(), WHITE);
+    hud.set_aids(Aids::ALL, &aided());
     hud.set_laps(Some(timed(107_000, None, Some(107_500))));
     hud.set_laps(Some(timed(1500, Some(107_100), Some(107_100))));
     hud.set_map(square());
@@ -327,6 +332,101 @@ fn bars_are_as_long_as_their_values() {
     let shown = quads(&right);
     assert!(count_at(&shown, 1710.0, 1026.0, 166.0, 10.0) == 1);
     assert!(count_at(&shown, 1846.0, 938.0, 12.0, 54.0) == 2);
+}
+
+/// ABS holds one wheel at 0.5 of a full brake, and traction control has as much to do.
+fn aided() -> Snapshot {
+    let mut snapshot = driving();
+    snapshot.tick = 5000;
+    snapshot.control.brake = 1.0;
+    snapshot.control.throttle = 1.0;
+    snapshot.aids.brakes[2] = 0.5;
+    snapshot.aids.throttle = 0.5;
+    snapshot
+}
+
+#[test]
+fn a_lamp_is_lit_while_its_aid_acts_and_a_moment_after() {
+    let acting = aided();
+    let idle = |ticks: u64| Snapshot { tick: acting.tick + ticks, aids: AidsReport::NONE, ..acting };
+    let mut lamps = Lamps::new();
+    assert!(lamps.shown(&acting) == (Lamp::Off, Lamp::Off));
+    lamps.set(Aids::ALL, &idle(0));
+    assert!(lamps.shown(&idle(0)) == (Lamp::Waiting, Lamp::Waiting));
+    lamps.set(Aids::ALL, &acting);
+    // Also for as long as a pause lasts.
+    for _ in 0..1000 {
+        lamps.set(Aids::ALL, &acting);
+        assert!(lamps.shown(&acting) == (Lamp::Acting, Lamp::Acting));
+    }
+    lamps.set(Aids::ALL, &idle(249));
+    assert!(lamps.shown(&idle(249)) == (Lamp::Acting, Lamp::Acting));
+    assert!(lamps.shown(&idle(250)) == (Lamp::Waiting, Lamp::Waiting));
+    // Not for a car that was put somewhere else, whether its ticks go on or not.
+    for tick in [0, 5010] {
+        let elsewhere = Snapshot { epoch: 1, tick, ..idle(0) };
+        assert!(lamps.shown(&elsewhere) == (Lamp::Waiting, Lamp::Waiting));
+    }
+    // A cap that only follows the pedal is no aid at work.
+    let mut following = acting;
+    following.aids = AidsReport { brakes: [0.985; 4], throttle: 0.985, ..AidsReport::NONE };
+    let mut lamps = Lamps::new();
+    lamps.set(Aids::ALL, &following);
+    assert!(lamps.shown(&following) == (Lamp::Waiting, Lamp::Waiting));
+}
+
+/// What the game says counts, and not what the snapshot was driven with.
+#[test]
+fn an_aid_that_is_off_has_no_light() {
+    let acting = aided();
+    let mut lamps = Lamps::new();
+    lamps.set(Aids::ALL, &acting);
+    lamps.set(Aids { has_abs: false, has_traction_control: true }, &acting);
+    assert!(lamps.shown(&acting) == (Lamp::Off, Lamp::Acting));
+    // Back on, it has to act anew.
+    let later = Snapshot { tick: 5010, aids: AidsReport::NONE, ..acting };
+    lamps.set(Aids { has_abs: true, has_traction_control: false }, &later);
+    assert!(lamps.shown(&later) == (Lamp::Waiting, Lamp::Off));
+}
+
+#[test]
+fn the_lamps_are_beside_the_pedals() {
+    // 274 further in than the panel at (1524, 868), and 70 and 95 down. With corners of 4, 12 of their 20 are one piece.
+    let show = |aids: Aids, snapshot: &Snapshot| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_aids(aids, snapshot);
+        hud.quads(snapshot, Phase::Running, 144.0, FULL_HD)
+    };
+    let back = |quads: &[Quad], y: f64| {
+        let mut found = Vec::new();
+        for quad in quads {
+            if is_at(quad, 1798.0, y + 4.0, 40.0, 12.0) {
+                found.push(quad.colour);
+            }
+        }
+        found
+    };
+    let mut only_abs = aided();
+    only_abs.aids.throttle = 1.0;
+    let shown = show(Aids::ALL, &only_abs);
+    let (abs, traction_control) = (back(&shown, 938.0), back(&shown, 963.0));
+    assert!(abs.len() == 1 && abs[0] == super::gauges::AMBER);
+    assert!(traction_control.len() == 1 && traction_control[0] == super::gauges::TRACK);
+    // Struck out, through the middle.
+    let shown = show(Aids::NONE, &only_abs);
+    assert!(back(&shown, 938.0).is_empty() && back(&shown, 963.0).is_empty());
+    assert!(count_at(&shown, 1798.0, 948.0, 40.0, 1.0) == 1 && count_at(&shown, 1798.0, 973.0, 40.0, 1.0) == 1);
+}
+
+#[test]
+fn a_word_below_the_gear_says_that_it_changes_by_itself() {
+    let count = |is_automatic: bool| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_automatic(is_automatic);
+        hud.quads(&driving(), Phase::Running, 144.0, FULL_HD).len()
+    };
+    // Its four letters.
+    assert!(count(true) == count(false) + 4);
 }
 
 #[test]

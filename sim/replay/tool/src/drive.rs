@@ -3,7 +3,7 @@
 use math::{clamp, toward, Vec3, FORWARD};
 use replay::{CarFile, Header, Jump, Recorder, TrackFile};
 use sim::{Car, State};
-use tb_types::{ControlInput, Road, DT};
+use tb_types::{Aids, ControlInput, Road, DT};
 
 /// A frame of the screen, in ticks. The driver's hands are looked at once per frame.
 const FRAME: u64 = 7;
@@ -114,7 +114,7 @@ impl Hands {
         let (stick, throttle, brake) = if phase < 9.0 {
             (0.0, 0.9, 0.0)
         } else if phase < 11.0 {
-            (0.0, 0.0, 0.6)
+            (0.0, 0.0, 0.95)
         } else if phase < 18.0 {
             (0.6 * elementary::sin(2.0 * seconds), 0.5, 0.0)
         } else {
@@ -135,6 +135,9 @@ impl Hands {
         self.input.steering = toward(self.input.steering, self.stick * reach, 2.0 * DT);
         self.input.throttle = toward(self.input.throttle, throttle, 8.0 * DT);
         self.input.brake = toward(self.input.brake, brake, 8.0 * DT);
+        // Each aid alone, both and none, and switched in the middle of a braking too.
+        let part = tick / 3_300 % 4;
+        self.input.aids = Aids { has_abs: part == 0 || part == 1, has_traction_control: part == 0 || part == 2 };
         self.input
     }
 }

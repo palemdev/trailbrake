@@ -9,9 +9,10 @@
 //!   3 recovery  hash u64, State
 //!   4 reload    hash u64, car: File, State
 //!   5 same      count, short                   So many ticks whose input is as `Inputs` expects it.
-//!   128 + bits  a tick whose input differs     Bit 0 is steering, 1 throttle, 2 brake and 3 the shift counters.
-//!                                              Each that is set has its difference here, short, in that order. For
-//!                                              the counters, these are two.
+//!   128 + bits  a tick whose input differs     Bit 0 is steering, 1 throttle, 2 brake, 3 the shift counters and 4
+//!                                              the aids. Each that is set has its difference here, short, in that
+//!                                              order. For the counters, these are two. The aids are a byte with what
+//!                                              is on from now on: 1 for ABS and 2 for traction control, together 3.
 //! ```
 //!
 //! A hash is that of the state before the entry. A checksum is over all bytes of the recording before it, so it tells
@@ -23,6 +24,7 @@
 
 use codec::{Reader, Writer};
 use sim::State;
+use tb_types::Aids;
 
 use super::fields::{self, Field};
 use super::files::MOST_TEXT;
@@ -32,7 +34,7 @@ use super::{CarFile, FileHash, Header, Jump, TrackFile};
 /// The file starts with "TBRP", whose first letter is the lowest byte.
 const MAGIC: u32 = 0x5052_4254;
 /// Counts up when the format changes, other than by the fields of the state.
-pub(super) const VERSION: u16 = 2;
+pub(super) const VERSION: u16 = 3;
 /// Of the program's and the track's name.
 const MOST_NAME: u32 = 64;
 /// A second.
@@ -46,6 +48,9 @@ const RELOAD: u8 = 4;
 const SAME: u8 = 5;
 const TICK: u8 = 128;
 const SHIFTS: u8 = 8;
+const AIDS: u8 = 16;
+const ABS: u8 = 1;
+const TRACTION_CONTROL: u8 = 2;
 
 /// Why there is nothing more to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,7 +262,13 @@ fn write_change(to: &mut Writer, change: &Change) {
         }
     }
     let has_shifts = change.shift_up != 0 || change.shift_down != 0;
-    to.write_u8(if has_shifts { kind + SHIFTS } else { kind });
+    if has_shifts {
+        kind += SHIFTS;
+    }
+    if change.aids.is_some() {
+        kind += AIDS;
+    }
+    to.write_u8(kind);
     for i in 0..3 {
         if change.numbers[i] != 0 {
             to.write_short_u64(change.numbers[i]);
@@ -266,6 +277,9 @@ fn write_change(to: &mut Writer, change: &Change) {
     if has_shifts {
         to.write_short_u64(change.shift_up as u64);
         to.write_short_u64(change.shift_down as u64);
+    }
+    if let Some(Aids { has_abs, has_traction_control }) = change.aids {
+        to.write_u8(if has_abs { ABS } else { 0 } + if has_traction_control { TRACTION_CONTROL } else { 0 });
     }
 }
 
@@ -279,6 +293,13 @@ fn read_change(from: &mut Reader<'_>, bits: u8) -> Result<Change, Stop> {
     if bits & SHIFTS != 0 {
         change.shift_up = short_u32(from)?;
         change.shift_down = short_u32(from)?;
+    }
+    if bits & AIDS != 0 {
+        let aids = from.read_u8().ok_or(Stop::Cut)?;
+        if aids > ABS + TRACTION_CONTROL {
+            return Err(Stop::Damaged);
+        }
+        change.aids = Some(Aids { has_abs: aids & ABS != 0, has_traction_control: aids & TRACTION_CONTROL != 0 });
     }
     Ok(change)
 }
@@ -334,7 +355,7 @@ fn read_entry(from: &mut Reader<'_>) -> Result<Entry, Stop> {
             Ok(Entry::Jump { hash, why, state: State::read(from)? })
         }
         SAME => Ok(Entry::Same { count: short_u32(from)? }),
-        _ if kind & 0xf0 == TICK => Ok(Entry::Tick { change: read_change(from, kind & 0x0f)? }),
+        _ if kind & 0xe0 == TICK => Ok(Entry::Tick { change: read_change(from, kind & 0x1f)? }),
         _ => Err(Stop::Damaged),
     }
 }

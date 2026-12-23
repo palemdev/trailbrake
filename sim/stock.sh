@@ -8,7 +8,7 @@ out=$(realpath -m "${STOCK_OUT:-$(dirname "$0")/target}")
 cd "$(dirname "$0")/.."
 mkdir -p "$out"
 # From the lowest crate up, each with its folder. Each may use all those before it.
-crates=(elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre
+crates=(elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre aids:sim/aids
     powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing codec:sim/codec
     replay:sim/replay telemetry:simlab/telemetry driver:simlab/lap/driver)
 

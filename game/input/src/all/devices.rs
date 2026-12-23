@@ -1,7 +1,7 @@
 //! What the driver holds, on which device.
 
 use math::clamp_finite;
-use tb_types::{Command, Event, PadId, RawInput, Source};
+use tb_types::{Aids, Command, Event, PadId, RawInput, Source};
 
 /// The stick has no effect up to the first share of its way, which hides that it never comes back quite to the
 /// centre, and has its full effect from the second one on, which a worn stick may just reach.
@@ -21,6 +21,9 @@ pub(super) enum Button {
     Start,
     LeftShoulder,
     RightShoulder,
+    PadUp,
+    PadLeft,
+    PadRight,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +43,9 @@ pub(super) fn button_of(button: u32) -> Option<Button> {
         6 => Button::Start,
         9 => Button::LeftShoulder,
         10 => Button::RightShoulder,
+        11 => Button::PadUp,
+        13 => Button::PadLeft,
+        14 => Button::PadRight,
         _ => return None,
     })
 }
@@ -94,6 +100,10 @@ fn control_of_key(scancode: u32) -> Option<Control> {
         41 | 19 => Control::Ask(Command::TogglePause),
         // C.
         6 => Control::Ask(Command::NextCamera),
+        // 1, 2 and 3.
+        30 => Control::Ask(Command::ToggleAbs),
+        31 => Control::Ask(Command::ToggleTractionControl),
+        32 => Control::Ask(Command::ToggleAutomatic),
         // F5.
         62 => Control::Ask(Command::ReloadCar),
         // F10 and F11.
@@ -113,6 +123,9 @@ fn control_of_button(button: Button) -> Control {
         Button::Start => Control::Ask(Command::TogglePause),
         Button::LeftShoulder => Control::ShiftDown,
         Button::RightShoulder => Control::ShiftUp,
+        Button::PadUp => Control::Ask(Command::ToggleAutomatic),
+        Button::PadLeft => Control::Ask(Command::ToggleAbs),
+        Button::PadRight => Control::Ask(Command::ToggleTractionControl),
     }
 }
 
@@ -272,6 +285,7 @@ impl Devices {
         self.used == Device::Mouse
     }
 
+    /// Without aids and shifted by hand, since the game keeps what the driver has switched on.
     pub fn raw(&self) -> RawInput {
         let (held, source) = match self.used {
             Device::Pad(id) => (self.held_on(id), Source::Gamepad),
@@ -285,6 +299,8 @@ impl Devices {
             shift_up: self.shift_up,
             shift_down: self.shift_down,
             source,
+            aids: Aids::NONE,
+            is_automatic: false,
         }
     }
 

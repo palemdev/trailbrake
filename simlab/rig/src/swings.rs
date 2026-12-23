@@ -58,7 +58,8 @@ fn clutch_swing(car: &Car, gear: i32, speed: f64, throttle: f64, brake: f64) -> 
     let mut tyres = [UNSTRESSED; 4];
     let mut input = PowertrainInput {
         throttle,
-        brake,
+        throttle_cap: 1.0,
+        brake: [brake; 4],
         shift_up: 0,
         shift_down: 0,
         ground_torque: [0.0; 4],

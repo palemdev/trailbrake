@@ -1,13 +1,13 @@
 //! What has to hold for the driver and the car on a track, for `ci.sh`.
 
-use driver::Plan;
+use driver::{Plan, Style};
 use math::vec3;
 use sim::Car;
-use tb_types::DT;
+use tb_types::{Aids, DT};
 
 use crate::layout::Layout;
-use crate::practice::{is_clean, Practised};
-use crate::run::{drive, Drive, Orders, Trouble};
+use crate::practice::{is_clean, practise, Practised};
+use crate::run::{drive, Drive, Orders, Pedals, Trouble};
 
 /// The flying laps differ by no more than this share of a lap.
 const MOST_SPREAD: f64 = 0.002;
@@ -15,6 +15,10 @@ const MOST_SPREAD: f64 = 0.002;
 const MOST_LOSS: f64 = 0.04;
 /// Half the timestep changes a lap by less than this share.
 const MOST_CHANGE: f64 = 0.01;
+/// With ABS and traction control, a driver who needs neither loses less than this in s, and one with keys for pedals
+/// comes this near to the first.
+const MOST_LOST_TO_AIDS: f64 = 0.3;
+const MOST_LOST_TO_KEYS: f64 = 2.5;
 /// Every trouble costs less than this in s.
 const MOST_DELAY: f64 = 30.0;
 
@@ -89,6 +93,24 @@ pub fn timestep<L: Layout>(report: &mut Report, car: &Car, layout: &L, practised
     let change = half / whole - 1.0;
     let text = format!("{half:.4} s instead of {whole:.4} s, which is {:+.3}%", change * 100.0);
     report.holds("half the timestep", change.abs() < MOST_CHANGE, &text);
+}
+
+/// The aids don't disturb a good driver, and keep one on the track who has keys for pedals. `driven` is without either.
+pub fn aids<L: Layout>(report: &mut Report, car: &Car, layout: &L, practised: &Practised, driven: &Drive) {
+    let slowest = |driven: &Drive| driven.laps.iter().skip(1).map(|lap| lap.ticks).max().unwrap_or(0) as f64 * DT;
+    let bare = slowest(driven);
+    let mut lap = |name: &str, practised: &Practised, pedals: Pedals, most: f64| {
+        let plan = &practised.plan;
+        let driven = drive(car, layout, &practised.limits, plan, &Orders { pedals, ..Orders::plain(4, plan) });
+        let lost = slowest(&driven) - bare;
+        let clean = driven.laps.iter().filter(|lap| is_clean(lap)).count();
+        let is_met = driven.fault.is_none() && driven.laps.len() == 4 && clean == 4 && lost < most;
+        report.holds(name, is_met, &format!("{clean} of 4 laps clean, and the slowest {lost:+.3} s, at most {most:.1} s"));
+    };
+    lap("with both aids", practised, Pedals { aids: Aids::ALL, are_keys: false }, MOST_LOST_TO_AIDS);
+    let keys = Pedals { aids: Aids::ALL, are_keys: true };
+    let with_keys = practise(car, layout, &Style::FAST, keys, true);
+    lap("with both aids and keys for pedals", &with_keys, keys, MOST_LOST_TO_KEYS);
 }
 
 /// Pushes the car off its line, turns it round and throws it off the track, and wants it to go on by itself.

@@ -1,7 +1,8 @@
 //! From what the car does to the two motors of a gamepad.
 //!
 //! The high motor is small and quick, and the low one heavy. So a light buzz is the front tyres at their limit, and a
-//! heavy one a tail that slides or a wheel that locks. Driving below the limit on asphalt is silent.
+//! heavy one a tail that slides or a wheel that locks. Driving below the limit on asphalt is silent. ABS pulses with
+//! the heavy motor, and traction control buzzes with the light one.
 //!
 //! It keeps nothing between two calls. What has to change over time goes by the ticks of the snapshot and by how far a
 //! wheel has turned, so one snapshot always feels the same.
@@ -51,6 +52,18 @@ const HIT_LEAST: f64 = 0.3;
 const LIMITER: Strength = Strength { low: 0.0, high: 0.1 };
 const LIMITER_START: f64 = 0.985;
 const FOOT_DOWN: f64 = 0.5;
+
+/// While ABS acts. It takes the place of a locked wheel, and is as strong. A pulse and the pause after it last so many
+/// ticks each, which makes 12 pulses a second. 30 frames a second are just enough to meet every one of them.
+const ABS: Strength = Strength { low: 0.7, high: 0.0 };
+const ABS_TICKS: u64 = 42;
+/// What the heavy motor does of rough ground meanwhile. All of it would drown the pulses in gravel.
+const UNDER_ABS: f64 = 0.5;
+/// While traction control acts.
+const TRACTION_CONTROL: Strength = Strength { low: 0.0, high: 0.3 };
+/// An aid acts from this far below the pedal on, as a share of its travel. A cap that only follows the foot, or a pedal
+/// held just where the aid would hold it, comes to less than that. `hud` has the same number for its lamps.
+const HELD: f64 = 0.02;
 
 /// Of the two motors, from 0 to 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,21 +115,26 @@ impl Rumbler {
         let speed = snapshot.body.velocity.length();
         let moving = ramp(speed, (CREEPING, MOVING));
         let [a, b, c, d] = &snapshot.wheels;
-        let front = sliding(a, FRONT_LIMIT, self.front_load).max(sliding(b, FRONT_LIMIT, self.front_load));
-        let rear = sliding(c, REAR_LIMIT, self.rear_load).max(sliding(d, REAR_LIMIT, self.rear_load));
-        let locked = locking(a, self.front_load)
-            .max(locking(b, self.front_load))
-            .max(locking(c, self.rear_load))
-            .max(locking(d, self.rear_load));
+        let held = Held::of(snapshot);
+        let ground = rough(snapshot);
+        let ground = if held.has_abs { Strength { low: UNDER_ABS * ground.low, ..ground } } else { ground };
+        let [e, f, g, h] = held.wheels;
+        let front = sliding(a, e, FRONT_LIMIT, self.front_load).max(sliding(b, f, FRONT_LIMIT, self.front_load));
+        let rear = sliding(c, g, REAR_LIMIT, self.rear_load).max(sliding(d, h, REAR_LIMIT, self.rear_load));
+        let locked = locking(a, e, self.front_load)
+            .max(locking(b, f, self.front_load))
+            .max(locking(c, g, self.rear_load))
+            .max(locking(d, h, self.rear_load));
         let felt = FRONT
             .times(front)
             .or(REAR.times(rear))
             .or(LOCKED.times(locked))
             .or(kerb(&snapshot.wheels))
             .times(moving)
-            .or(rough(snapshot).times(ramp(speed, (CREEPING, ROUGH_SPEED))))
+            .or(ground.times(ramp(speed, (CREEPING, ROUGH_SPEED))))
             .or(hit(snapshot))
-            .or(self.limiter(snapshot));
+            .or(self.limiter(snapshot))
+            .or(held.felt(snapshot.tick));
         (clamp(felt.low, 0.0, 1.0), clamp(felt.high, 0.0, 1.0))
     }
 
@@ -131,6 +149,40 @@ pub fn rumble(snapshot: &Snapshot) -> (f64, f64) {
     Rumbler::UNKNOWN.strengths(snapshot)
 }
 
+/// What the aids do. How far a wheel slips along its way is then up to them, near the slip with the most force and at
+/// times beyond it. So that is felt as the aid and not as a slide too, which would fill the pauses between the pulses.
+/// How far the wheel slides to the side is still the driver's.
+struct Held {
+    has_abs: bool,
+    has_traction_control: bool,
+    /// Those whose slip an aid takes care of.
+    wheels: [bool; 4],
+}
+
+impl Held {
+    fn of(snapshot: &Snapshot) -> Held {
+        let (control, aids) = (&snapshot.control, &snapshot.aids);
+        let mut wheels = [false; 4];
+        let mut has_abs = false;
+        for i in 0..4 {
+            wheels[i] = aids.brakes[i] < control.brake - HELD;
+            has_abs = has_abs || wheels[i];
+        }
+        let has_traction_control = aids.throttle < control.throttle - HELD;
+        if has_traction_control {
+            wheels[2] = true;
+            wheels[3] = true;
+        }
+        Held { has_abs, has_traction_control, wheels }
+    }
+
+    fn felt(&self, tick: u64) -> Strength {
+        let is_pulse = (tick / ABS_TICKS) % 2 == 0;
+        let abs = if self.has_abs && is_pulse { ABS } else { Strength::NONE };
+        abs.or(if self.has_traction_control { TRACTION_CONTROL } else { Strength::NONE })
+    }
+}
+
 /// From 0 at the first number to 1 at the second one. One that isn't finite counts as 0.
 fn ramp(x: f64, (start, full): (f64, f64)) -> f64 {
     if x.is_finite() { clamp((x - start) / (full - start), 0.0, 1.0) } else { 0.0 }
@@ -140,12 +192,20 @@ fn loaded(wheel: &Wheel, load_at_rest: f64) -> f64 {
     clamp_finite(divide_or(wheel.load, LOAD_SHARE * load_at_rest, 0.0), 0.0, 1.0)
 }
 
-fn sliding(wheel: &Wheel, limit: (f64, f64), load_at_rest: f64) -> f64 {
-    ramp(wheel.grip_used, limit) * loaded(wheel, load_at_rest)
+/// Of a wheel that an aid holds, only what goes to the side counts.
+fn sliding(wheel: &Wheel, is_held: bool, limit: (f64, f64), load_at_rest: f64) -> f64 {
+    let used = if is_held { wheel.grip_used * sideways(wheel) } else { wheel.grip_used };
+    ramp(used, limit) * loaded(wheel, load_at_rest)
 }
 
-fn locking(wheel: &Wheel, load_at_rest: f64) -> f64 {
-    ramp(-wheel.slip_ratio, LOCKING) * loaded(wheel, load_at_rest)
+fn locking(wheel: &Wheel, is_held: bool, load_at_rest: f64) -> f64 {
+    if is_held { 0.0 } else { ramp(-wheel.slip_ratio, LOCKING) * loaded(wheel, load_at_rest) }
+}
+
+/// The share of the slip that goes to the side, from 0 to 1.
+fn sideways(wheel: &Wheel) -> f64 {
+    let (ratio, tangent) = (wheel.slip_ratio, wheel.slip_tangent);
+    divide_or(tangent.abs(), (ratio * ratio + tangent * tangent).sqrt(), 0.0)
 }
 
 /// One pulse for each turn of the wheel, which is a ridge every 2 m or so. Those of a real kerb come closer, and quicker

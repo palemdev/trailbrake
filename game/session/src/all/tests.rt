@@ -4,6 +4,7 @@ use super::clock::{Clock, TICK, WAKING, share};
 use super::course::kept_on;
 use super::runner::{News, Orders, Prepared, Runner};
 use super::{Course, Jump, Session, Shared, Stand, Tape};
+use aids::{AidsParams, Slips};
 use chassis::{AxleParams, ChassisParams};
 use math::{Lut, Quat, Vec3, ZERO, vec3};
 use powertrain::PowertrainParams;
@@ -12,7 +13,7 @@ use sim::{BodyParams, Car, State};
 use std::thread;
 use std::time::Duration;
 use tb_types::{
-    ControlInput, Ground, Lap, Phase, Plane, RawInput, Road, Segment, Snapshot, Source, Surface, SurfaceKind, TrackInfo,
+    Aids, ControlInput, Ground, Lap, Phase, Plane, RawInput, Road, Segment, Snapshot, Source, Surface, SurfaceKind, TrackInfo,
     TrackPoint,
 };
 use tyre::MagicFormula;
@@ -113,6 +114,10 @@ fn car() -> Car {
         },
         front_tyre: tyre.clone(),
         rear_tyre: tyre,
+        aids: AidsParams {
+            abs: Slips { slip: 0.1, slip_turning: 0.05 },
+            traction_control: Slips { slip: 0.14, slip_turning: 0.085 },
+        },
     }
 }
 
@@ -309,6 +314,24 @@ fn shifts_reach_the_car() {
     stage.run_to(200_500);
     assert!(stage.latest().gear == 2);
     assert!(stage.latest().control.shift_up == 1);
+}
+
+/// Also after a reset and with another car, which both count its shifts from 0 again.
+#[test]
+fn an_automatic_car_shifts_by_itself() {
+    let mut stage = Stage::new();
+    stage.shared.orders.raw = RawInput { throttle: 1.0, is_automatic: true, source: Source::Gamepad, ..RawInput::NONE };
+    let mut start = 0;
+    for round in 0..3 {
+        stage.run_to(start + 200 * TICK);
+        assert!(stage.latest().gear == 1 && stage.latest().control.shift_up == 0);
+        stage.run_to(start + 8000 * TICK);
+        let latest = stage.latest();
+        assert!(latest.gear >= 3 && latest.control.shift_up == latest.gear as u32 - 1 && latest.control.shift_down == 0);
+        start += 8000 * TICK;
+        stage.shared.orders.wants_reset = round == 0;
+        stage.shared.orders.next_car = if round == 1 { Some(prepared()) } else { None };
+    }
 }
 
 #[test]
@@ -748,8 +771,24 @@ struct Twin {
     state: Option<State>,
     jumps: Vec<Jump>,
     ticks: u64,
+    /// The aids of the first tick, and then those of each tick that had others than the one before.
+    aids: Vec<Aids>,
     /// Ticks after which its car wasn't the same as the one it heard of.
     differing: u64,
+}
+
+impl Twin {
+    fn new() -> Twin {
+        Twin {
+            course: Ring::new(),
+            car: None,
+            state: None,
+            jumps: Vec::new(),
+            ticks: 0,
+            aids: Vec::new(),
+            differing: 0,
+        }
+    }
 }
 
 impl Tape for Twin {
@@ -763,6 +802,9 @@ impl Tape for Twin {
 
     fn tick(&mut self, control: &ControlInput, after: &State) {
         self.ticks += 1;
+        if self.aids.last() != Some(&control.aids) {
+            self.aids.push(control.aids);
+        }
         let state = self.state.as_mut().unwrap();
         let _ = sim::step(self.car.as_ref().unwrap(), &self.course, state, control);
         self.differing += u64::from(sim::hash(state) != sim::hash(after));
@@ -771,8 +813,7 @@ impl Tape for Twin {
 
 #[test]
 fn a_tape_has_all_that_a_run_follows_from() {
-    let twin = Twin { course: Ring::new(), car: None, state: None, jumps: Vec::new(), ticks: 0, differing: 0 };
-    let mut stage = Stage::on(Ring::new(), twin);
+    let mut stage = Stage::on(Ring::new(), Twin::new());
     stage.shared.orders.raw =
         RawInput { steering: 0.3, throttle: 1.0, shift_up: 1, source: Source::Gamepad, ..RawInput::NONE };
     for time in 1..12 {
@@ -792,6 +833,99 @@ fn a_tape_has_all_that_a_run_follows_from() {
     assert!(tape.differing == 0);
     assert!(tape.ticks == stage.runner.steps && stage.runner.faults == 1);
     assert!(stage.latest().body.velocity.length() > 1.0);
+}
+
+const ONLY_ABS: Aids = Aids { has_abs: true, has_traction_control: false };
+const ONLY_TRACTION_CONTROL: Aids = Aids { has_abs: false, has_traction_control: true };
+
+fn driven(throttle: f64, brake: f64, aids: Aids) -> RawInput {
+    RawInput { throttle, brake, source: Source::Gamepad, aids, ..RawInput::NONE }
+}
+
+/// The least that ABS left of the brakes in this tick.
+fn least_brake(snapshot: &Snapshot) -> f64 {
+    let brakes = snapshot.aids.brakes;
+    brakes[0].min(brakes[1]).min(brakes[2]).min(brakes[3])
+}
+
+#[test]
+fn abs_holds_the_brakes_back_only_while_it_is_on() {
+    // On dry asphalt, the brakes of `car()` hardly lock a wheel.
+    let slippery = Surface { grip: 0.6, ..Surface::ASPHALT };
+    let mut stage = Stage::on(Plane { surface: slippery, ..Plane::FLAT }, ());
+    stage.shared.orders.raw = driven(1.0, 0.0, Aids::ALL);
+    stage.run_to(4_000_500);
+    assert!(stage.latest().control.aids == Aids::ALL && least_brake(&stage.latest()) == 1.0);
+    stage.shared.orders.raw = driven(0.0, 1.0, Aids::ALL);
+    stage.run_to(4_300_500);
+    assert!(least_brake(&stage.latest()) < 0.95);
+    // Off, still braking, and then on again.
+    stage.shared.orders.raw = driven(0.0, 1.0, ONLY_TRACTION_CONTROL);
+    stage.run_to(4_301_500);
+    assert!(stage.latest().control.aids == ONLY_TRACTION_CONTROL && least_brake(&stage.latest()) == 1.0);
+    stage.run_to(4_450_500);
+    assert!(least_brake(&stage.latest()) == 1.0);
+    stage.shared.orders.raw = driven(0.0, 1.0, Aids::ALL);
+    stage.run_to(4_600_500);
+    assert!(least_brake(&stage.latest()) < 0.95);
+    assert!(stage.latest().body.velocity.length() > 1.0);
+}
+
+#[test]
+fn the_aids_stay_as_they_are_through_every_jump() {
+    for aids in [Aids::NONE, ONLY_ABS, ONLY_TRACTION_CONTROL, Aids::ALL] {
+        let mut stage = Stage::on(Ring::new(), Twin::new());
+        stage.shared.orders.raw = driven(1.0, 0.0, aids);
+        for time in 1..6 {
+            stage.run_to(time * 100_000 + 500);
+            assert!(stage.latest().control.aids == aids);
+            match time {
+                1 => stage.shared.orders.wants_reset = true,
+                2 => stage.shared.orders.wants_recovery = true,
+                3 => stage.shared.orders.next_car = Prepared::of(other_car(), other_file()),
+                4 => stage.shared.orders.wants_fault = true,
+                _ => {}
+            }
+        }
+        let tape = &stage.runner.tape;
+        assert!(tape.jumps == [Jump::Start, Jump::Reset, Jump::Recovery, Jump::Reload, Jump::Spoilt, Jump::Fault]);
+        // Not even one tick had others.
+        assert!(tape.aids == [aids] && tape.differing == 0);
+    }
+}
+
+#[test]
+fn a_tape_has_every_switch_of_the_aids() {
+    let mut stage = Stage::on(Ring::new(), Twin::new());
+    stage.shared.orders.raw = driven(1.0, 0.0, Aids::ALL);
+    stage.run_to(1_000_500);
+    // In a pause, which has no ticks. What was switched back by its end leaves no trace.
+    stage.shared.orders.is_paused = true;
+    stage.run_to(1_100_000);
+    stage.shared.orders.raw = driven(1.0, 0.0, Aids::NONE);
+    stage.run_to(1_200_000);
+    stage.shared.orders.raw = driven(1.0, 0.0, ONLY_ABS);
+    stage.run_to(1_300_000);
+    stage.shared.orders.is_paused = false;
+    stage.run_to(2_000_500);
+    // Twice between two ticks.
+    stage.shared.orders.raw = driven(0.0, 1.0, Aids::NONE);
+    stage.shared.orders.raw = driven(0.0, 1.0, ONLY_ABS);
+    stage.run_to(2_100_500);
+    // While braking, and then together with a reset and with another car, whose first tick has it.
+    stage.shared.orders.raw = driven(0.0, 1.0, Aids::NONE);
+    stage.run_to(2_200_500);
+    stage.shared.orders.raw = driven(1.0, 0.0, Aids::ALL);
+    stage.shared.orders.wants_reset = true;
+    stage.run_to(3_000_500);
+    stage.shared.orders.raw = driven(1.0, 0.0, ONLY_TRACTION_CONTROL);
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.run_to(4_000_500);
+
+    let tape = &stage.runner.tape;
+    assert!(tape.aids == [Aids::ALL, ONLY_ABS, Aids::NONE, Aids::ALL, ONLY_TRACTION_CONTROL]);
+    assert!(tape.jumps == [Jump::Start, Jump::Reset, Jump::Reload]);
+    assert!(tape.differing == 0 && tape.ticks == stage.runner.steps);
 }
 
 #[test]

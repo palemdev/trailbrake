@@ -188,8 +188,18 @@ fn hostile_counts_ask_for_nothing() {
         to.write_short_u64(0);
     });
     assert!(recording.ticks() == 0 && matches!(recording.end(), End::Damaged { .. }));
+    // Aids that there aren't.
+    for aids in 4..=255 {
+        let recording = with_entries(|to| {
+            to.write_u8(128 + 16);
+            to.write_u8(aids);
+        });
+        assert!(recording.ticks() == 0 && matches!(recording.end(), End::Damaged { .. }));
+    }
+    let recording = with_entries(|to| to.write_u8(128 + 16));
+    assert!(recording.ticks() == 0 && recording.end() == End::Cut);
     // Kinds of entries that there aren't.
-    for kind in (6..128).chain(144..=255) {
+    for kind in (6..128).chain(160..=255) {
         let recording = with_entries(|to| to.write_u8(kind));
         assert!(matches!(recording.end(), End::Damaged { .. }));
     }
@@ -236,7 +246,7 @@ fn other_formats_are_refused() {
     };
     assert!(with(0, b'X') == OpenError::NotARecording);
     assert!(with(4, 1) == OpenError::OtherVersion(1));
-    assert!(with(5, 1) == OpenError::OtherVersion(258));
+    assert!(with(5, 1) == OpenError::OtherVersion(259));
     assert!(with(6, file[6] ^ 1) == OpenError::OtherFields);
     // The car's hash, the highest byte of its text's length, its text, and what follows it: the track's hash and its
     // name's length, and the program's name with a letter that isn't UTF-8.

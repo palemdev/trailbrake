@@ -2,6 +2,7 @@
 //!
 //! Its sections and their names are the fields of `Car` and of its parts.
 
+use aids::{AidsParams, Slips};
 use chassis::{AxleParams, ChassisParams};
 use powertrain::PowertrainParams;
 use sim::{BodyParams, Car};
@@ -25,6 +26,10 @@ pub fn parse_car(text: &str) -> Result<Car, TextError> {
         "[front_tyre]"
     } else if !car.rear_tyre.is_valid() {
         "[rear_tyre]"
+    } else if !car.aids.abs.is_valid() {
+        "[abs]"
+    } else if !car.aids.traction_control.is_valid() {
+        "[traction_control]"
     } else {
         return Ok(car);
     };
@@ -39,7 +44,12 @@ fn read_car(text: &str) -> Result<Car, TextError> {
         powertrain: powertrain(file),
         front_tyre: tyre(file, "front_tyre"),
         rear_tyre: tyre(file, "rear_tyre"),
+        aids: AidsParams { abs: slips(file, "abs"), traction_control: slips(file, "traction_control") },
     })
+}
+
+fn slips(file: &mut Reader<'_>, section: &str) -> Slips {
+    Slips { slip: file.number(section, "slip"), slip_turning: file.number(section, "slip_turning") }
 }
 
 fn chassis(file: &mut Reader<'_>) -> ChassisParams {

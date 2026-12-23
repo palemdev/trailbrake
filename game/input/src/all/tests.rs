@@ -2,9 +2,10 @@ mod devices;
 mod feel;
 mod motion;
 mod rumble;
+mod shifter;
 
 use math::{vec3, IDENTITY, ZERO};
-use tb_types::{AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel};
+use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel};
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
@@ -34,6 +35,7 @@ fn car() -> CarInfo {
         peak_torque: 215.0,
         cylinders: 4,
         shift_speeds: vec![738.0; 5],
+        gear_ratios: vec![13.5, 9.2, 6.9, 5.4, 4.3, 3.3],
     }
 }
 
@@ -68,6 +70,7 @@ fn snapshot(speed: f64) -> Snapshot {
         gear: 3,
         next_gear: 3,
         control: ControlInput::NONE,
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: None,
         last_blow: None,

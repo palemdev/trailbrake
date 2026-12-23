@@ -1,6 +1,7 @@
 //! What is on the screen while driving. Numbers here are units of the design: see `Grid`.
 
 use super::canvas::{faded, Align, Area, Canvas, Colour, Grid};
+use super::lamps;
 use super::number::fixed;
 use super::sheet::DIAL_INNER;
 use super::tyre::{self, Grip};
@@ -22,7 +23,7 @@ const GRASS: Colour = [0.05, 0.36, 0.04, 1.0];
 const GRAVEL: Colour = [0.55, 0.36, 0.14, 1.0];
 const KERB_RED: Colour = [0.42, 0.03, 0.02, 1.0];
 /// Behind a bar, where it isn't filled.
-const TRACK: Colour = [1.0, 1.0, 1.0, 0.09];
+pub(super) const TRACK: Colour = [1.0, 1.0, 1.0, 0.09];
 
 pub(super) const MARGIN: f64 = 24.0;
 pub(super) const PAD: f64 = 20.0;
@@ -32,6 +33,8 @@ pub(super) const CORNER: f64 = 10.0;
 /// Heights of capitals.
 const SPEED: f64 = 72.0;
 const GEAR: f64 = 44.0;
+/// Below the gear, where there isn't more room.
+const WORD: f64 = 8.0;
 const VALUE: f64 = 13.0;
 /// Length of a pedal's bar.
 const PEDAL: f64 = 54.0;
@@ -67,6 +70,7 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scal
     rev_bar(canvas, &right, hud, snapshot);
     gear(canvas, &right, hud, snapshot);
     speed(canvas, &right, snapshot);
+    lamps::draw(canvas, &right, &hud.lamps, snapshot);
     pedals(canvas, &right, snapshot);
     steering(canvas, &right, snapshot);
     tyres(canvas, &left, hud, snapshot);
@@ -141,6 +145,9 @@ fn gear(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
     let name = gear_name(snapshot.next_gear);
     let middle = (place.x + 0.5 * place.w, place.y + 0.5 * place.h);
     canvas.text_across(middle.0, middle.1, Align::Centre, grid.scale * GEAR, &name, front);
+    if hud.is_automatic {
+        canvas.text(middle.0, grid.down(70.0 + SPEED - 4.0), Align::Centre, grid.scale * WORD, "AUTO", front);
+    }
 }
 
 pub(super) fn gear_name(gear: i32) -> String {

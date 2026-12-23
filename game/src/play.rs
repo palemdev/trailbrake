@@ -17,7 +17,7 @@ use session::{Jump, Reading, Session};
 use std::thread;
 use std::time::{Duration, Instant};
 use tb_backend::{Backend, Config, Error, Frame};
-use tb_types::{CarInfo, Command, Event, LapTime, Phase, Plane, RawInput, Scene, DT};
+use tb_types::{Aids, CarInfo, Command, Event, LapTime, Phase, Plane, RawInput, Scene, DT};
 use track::Piece;
 
 const WIDTH: u32 = 1280;
@@ -60,14 +60,17 @@ pub fn play(
 /// Another car on its way: first its file is read beside the game, and then the session has to take it.
 enum Reload {
     Idle,
-    Reading(Making<Result<NewCar, String>>),
+    /// `file` is the number of the car's file, as in `Game::file`.
+    Reading { making: Making<Result<NewCar, String>>, file: usize },
     /// With what the picture needs once the readings are of this car.
-    Waiting { info: CarInfo, shapes: CarShapes },
+    Waiting { info: CarInfo, shapes: CarShapes, file: usize },
 }
 
 /// All that lasts from the first frame to the last.
 struct Game<'a> {
     options: &'a Options,
+    /// The car in the picture is from this one of the files: 0 is `--car`, and then come those of `--compare`.
+    file: usize,
     session: Session,
     painter: Painter,
     /// Of the car in the picture.
@@ -78,6 +81,9 @@ struct Game<'a> {
     /// How many reloads the picture has seen.
     reloads: u64,
     notice: Notice,
+    /// What the driver has switched on. It outlasts resets and changes of the car.
+    aids: Aids,
+    is_automatic: bool,
     /// The latest epoch that the picture has seen.
     epoch: u64,
     has_track: bool,
@@ -98,7 +104,7 @@ fn driven(
 ) -> Result<String, String> {
     let NewCar { car, file, info, shapes } = car;
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
-    let mut painter = Painter::new(backend, &info, shapes, title(options))?;
+    let mut painter = Painter::new(backend, &info, shapes, title(options, 0))?;
     let mut track_for_script = None;
     let mut devices = Devices::new();
     let has_track = track.is_some();
@@ -135,6 +141,7 @@ fn driven(
     let rumble = Rumble::new(&info);
     let mut game = Game {
         options,
+        file: 0,
         session,
         painter,
         info,
@@ -143,6 +150,8 @@ fn driven(
         reload: Reload::Idle,
         reloads: 0,
         notice: Notice::new(),
+        aids: options.aids,
+        is_automatic: options.is_automatic,
         epoch: 0,
         has_track,
         last_lap: None,
@@ -154,7 +163,7 @@ fn driven(
 
     if let Some(path) = &options.picture {
         let reading = game.session.read();
-        take_picture(backend, &mut game.painter, &reading, statistics.frames_per_second(), path)?;
+        take_picture(backend, &mut game.painter, &reading, game.aids, statistics.frames_per_second(), path)?;
     }
     let timing = game.session.stop();
     // The session has dropped its tape.
@@ -193,8 +202,13 @@ impl Game<'_> {
                 // A script doesn't care about the focus or the keys, but the window can still be closed.
                 commands.retain(|command| *command == Command::Quit);
                 raw = driver.next(start.elapsed().as_secs_f64(), &self.session.read().latest, &self.info, &mut tricks);
+                self.is_automatic = raw.is_automatic;
             }
-            // Before the commands, so that a reset knows of the shifts that came with it and doesn't apply them.
+            // The setting goes with every input, so a reset or another car in this frame starts with it too.
+            self.switch_aids(&commands, &tricks);
+            raw.aids = self.aids;
+            raw.is_automatic = self.is_automatic;
+            // Before the other commands, so that a reset knows of the shifts that came with it and doesn't apply them.
             self.session.drive(&raw);
             for trick in &tricks {
                 match trick {
@@ -226,7 +240,8 @@ impl Game<'_> {
 
             let stats = backend.stats().map_err(graphics)?;
             let size = (stats.width.max(1), stats.height.max(1));
-            let painted = self.painter.paint(&reading, frame_time, statistics.frames_per_second(), size);
+            self.painter.hud.set_automatic(self.is_automatic);
+            let painted = self.painter.paint(&reading, self.aids, frame_time, statistics.frames_per_second(), size);
             let is_shown = backend.draw(&scene_of(&painted)).map_err(graphics)? == Frame::Shown;
             if self.options.film && is_shown {
                 let film = film.get_or_insert_with(|| {
@@ -259,6 +274,39 @@ impl Game<'_> {
         Ok(())
     }
 
+    /// What the driver or a script asks for in this frame. Twice is no change.
+    fn switch_aids(&mut self, commands: &[Command], tricks: &[Trick]) {
+        let (before, was_automatic) = (self.aids, self.is_automatic);
+        for command in commands {
+            self.aids = switched(self.aids, *command);
+            // No script does this: each says by itself how it shifts.
+            if *command == Command::ToggleAutomatic {
+                self.is_automatic = !self.is_automatic;
+            }
+        }
+        for trick in tricks {
+            if let Trick::Do(command) = trick {
+                self.aids = switched(self.aids, *command);
+            }
+        }
+        let Aids { has_abs, has_traction_control } = self.aids;
+        let mut texts = Vec::new();
+        if has_abs != before.has_abs {
+            texts.push(format!("ABS is {}", on_or_off(has_abs)));
+        }
+        if has_traction_control != before.has_traction_control {
+            texts.push(format!("Traction control is {}", on_or_off(has_traction_control)));
+        }
+        if self.is_automatic != was_automatic {
+            texts.push(format!("Automatic shifting is {}", on_or_off(self.is_automatic)));
+        }
+        if !texts.is_empty() {
+            let text = texts.join(". ");
+            say(&text);
+            self.notice.mention(&mut self.painter.hud, text);
+        }
+    }
+
     /// False if the game is to end.
     fn obey(&mut self, backend: &mut Backend, commands: &[Command]) -> bool {
         for command in commands {
@@ -283,10 +331,14 @@ impl Game<'_> {
                     Phase::Paused => self.session.set_paused(false),
                     Phase::Faulted => {}
                 },
+                // `switch_aids` has done it, since it has to be in this frame's input.
+                Command::ToggleAbs | Command::ToggleTractionControl | Command::ToggleAutomatic => {}
                 Command::NextCamera => self.painter.viewer.next_angle(),
                 Command::ReloadCar => {
                     if let Reload::Idle = self.reload {
-                        self.reload = Reload::Reading(files::start_reading(&self.options.car));
+                        let file = (self.file + 1) % (1 + self.options.compare.len());
+                        let making = files::start_reading(car_file(self.options, file));
+                        self.reload = Reload::Reading { making, file };
                     }
                 }
             }
@@ -296,23 +348,24 @@ impl Game<'_> {
 
     /// Gives the car to the session once its file is read. If that fails, the old car drives on.
     fn go_on_with_reload(&mut self) {
-        let is_read = if let Reload::Reading(making) = &self.reload { making.is_done() } else { false };
+        let is_read = if let Reload::Reading { making, .. } = &self.reload { making.is_done() } else { false };
         if !is_read {
             return;
         }
-        let Reload::Reading(making) = std::mem::replace(&mut self.reload, Reload::Idle) else { return };
+        let Reload::Reading { making, file: number } = std::mem::replace(&mut self.reload, Reload::Idle) else { return };
+        let path = car_file(self.options, number);
         let message = match making.take() {
             Ok(Ok(NewCar { car, file, info, shapes })) => {
                 if self.session.change_car(car, file) {
-                    self.reload = Reload::Waiting { info, shapes };
+                    self.reload = Reload::Waiting { info, shapes, file: number };
                     return;
                 }
-                format!("{}: the car isn't valid", self.options.car)
+                format!("{path}: the car isn't valid")
             }
             Ok(Err(message)) | Err(message) => message,
         };
         complain(&format!("the old car stays: {message}"));
-        self.notice.show(&mut self.painter.hud, short(&message, &self.options.car), LONG);
+        self.notice.show(&mut self.painter.hud, short(&message, path), LONG);
     }
 
     /// It is told until the car stands again, since nothing but the driver's command gets it up.
@@ -338,14 +391,21 @@ impl Game<'_> {
     fn notice_jumps(&mut self, backend: &mut Backend, reading: &Reading) -> Result<(), String> {
         if reading.reloads != self.reloads {
             self.reloads = reading.reloads;
-            if let Reload::Waiting { info, shapes } = std::mem::replace(&mut self.reload, Reload::Idle) {
+            if let Reload::Waiting { info, shapes, file } = std::mem::replace(&mut self.reload, Reload::Idle) {
+                self.file = file;
+                self.painter.set_title(title(self.options, file));
                 self.painter.change_car(backend, &info, shapes)?;
                 if let Some(sound) = &mut self.sound {
                     sound.change_car(&info);
                 }
                 self.rumble.change_car(&info);
                 self.info = info;
-                self.notice.show(&mut self.painter.hud, String::from("The car's file was read again"), SHORT);
+                let text = if self.options.compare.is_empty() {
+                    String::from("The car's file was read again")
+                } else {
+                    format!("This is {}", stem(car_file(self.options, file)))
+                };
+                self.notice.show(&mut self.painter.hud, text, SHORT);
             }
         }
         if reading.latest.epoch != self.epoch {
@@ -384,13 +444,34 @@ impl Game<'_> {
     }
 }
 
+fn switched(aids: Aids, command: Command) -> Aids {
+    match command {
+        Command::ToggleAbs => Aids { has_abs: !aids.has_abs, ..aids },
+        Command::ToggleTractionControl => Aids { has_traction_control: !aids.has_traction_control, ..aids },
+        _ => aids,
+    }
+}
+
+fn on_or_off(is_on: bool) -> &'static str {
+    if is_on { "on" } else { "off" }
+}
+
 /// The names of the track's and the car's file.
-fn title(options: &Options) -> String {
+fn title(options: &Options, file: usize) -> String {
     let track = match &options.track {
         Some(path) => stem(path),
         None => "Endless plane",
     };
-    format!("{track}, {}", stem(&options.car))
+    format!("{track}, {}", stem(car_file(options, file)))
+}
+
+/// The path of a file by its number, as in `Game::file`.
+fn car_file(options: &Options, number: usize) -> &str {
+    if number == 0 {
+        &options.car
+    } else {
+        &options.compare[number - 1]
+    }
 }
 
 /// A message without the folders of the file that it begins with.
@@ -437,10 +518,11 @@ fn take_picture(
     backend: &mut Backend,
     painter: &mut Painter,
     reading: &Reading,
+    aids: Aids,
     frames_per_second: f64,
     path: &str,
 ) -> Result<(), String> {
-    let painted = painter.paint(reading, 0.0, frames_per_second, (WIDTH, HEIGHT));
+    let painted = painter.paint(reading, aids, 0.0, frames_per_second, (WIDTH, HEIGHT));
     let mut rgba = vec![0u8; (WIDTH * HEIGHT * 4) as usize];
     backend.draw_offscreen(WIDTH, HEIGHT, &scene_of(&painted), &mut rgba).map_err(graphics)?;
     picture::write(path, WIDTH, HEIGHT, &rgba)

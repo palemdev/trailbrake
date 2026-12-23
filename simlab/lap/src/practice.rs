@@ -4,7 +4,7 @@ use driver::{Course, Limits, Plan, Style};
 use sim::Car;
 
 use crate::layout::{course, Layout};
-use crate::run::{drive, Lapped, Orders};
+use crate::run::{drive, Lapped, Orders, Pedals};
 
 /// The most rounds of two laps, and the share of a usual step of learning that isn't worth another one.
 const MOST_ROUNDS: usize = 25;
@@ -23,7 +23,7 @@ pub struct Practised {
     pub laps: Vec<Lapped>,
 }
 
-pub fn practise<L: Layout>(car: &Car, layout: &L, style: &Style, wants_practice: bool) -> Practised {
+pub fn practise<L: Layout>(car: &Car, layout: &L, style: &Style, pedals: Pedals, wants_practice: bool) -> Practised {
     let course = course(layout);
     let limits = Limits::of(car);
     let first = Plan::new(&course, &limits, style);
@@ -36,7 +36,7 @@ pub fn practise<L: Layout>(car: &Car, layout: &L, style: &Style, wants_practice:
     let mut feels = Vec::new();
     let mut step: f64 = 1.0;
     for _ in 0..MOST_ROUNDS {
-        let mut drive = drive(car, layout, &result.limits, &plan, &Orders::plain(2, &plan));
+        let mut drive = drive(car, layout, &result.limits, &plan, &Orders { pedals, ..Orders::plain(2, &plan) });
         let mut is_better = false;
         if let Some(lap) = drive.laps.pop() {
             is_better = is_clean(&lap) && lap.worst_error < NEAR && lap.ticks < best;

@@ -191,18 +191,18 @@ fn wanted(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64
 /// The driver's throttle, or during a shift the one that takes the engine to the next gear's speed.
 /// That cuts it on an upshift and blips it on a downshift. After an upshift it stays cut until the
 /// engine is as slow as the gearbox, or as slow as it would be at a launch.
-pub(super) fn throttle(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64 {
+pub(super) fn throttle(params: &PowertrainParams, state: &PowertrainState, asked: f64, cap: f64) -> f64 {
     if is_shifting(state) {
         let wanted = cage_speed(state) * ratio(params, state.next_gear);
         return clamp(BLIP_GAIN * (wanted.min(params.speed_limit) - state.engine_speed), 0.0, 1.0);
     }
     let lead = lead(params, state);
     if state.gear == 0 || !(lead > 0.0) {
-        return asked;
+        return asked.min(cap);
     }
     let surplus = closed_by_engine(params, state, asked) - wanted(params, state, asked);
     let cut = clamp(math::divide_or(surplus, CUT_SPAN * params.clutch_capacity, 0.0), 0.0, 1.0);
-    asked * (1.0 - cut * (1.0 - likeness(lead)))
+    (asked * (1.0 - cut * (1.0 - likeness(lead)))).min(cap)
 }
 
 /// The most torque that a clutch passes on whose engine is ahead of the gearbox by more than a little. `by_engine` is
@@ -213,10 +213,10 @@ pub(super) fn throttle(params: &PowertrainParams, state: &PowertrainState, asked
 /// also go in while the engine howls in neutral. Its flywheel would then throw the car forward or spin the wheels up to
 /// the limiter. So as long as the car stands, a fast engine first gets back to the speed of a launch, against a light
 /// clutch or, at a closed throttle, against an open one.
-fn passed_on(params: &PowertrainParams, state: &PowertrainState, asked: f64, by_engine: f64, standing: f64) -> f64 {
+fn passed_on(params: &PowertrainParams, state: &PowertrainState, asked: f64, cap: f64, by_engine: f64, standing: f64) -> f64 {
     let wanted = wanted(params, state, asked);
     let slowing = SLOWING_SHARE * params.clutch_capacity * (1.0 - standing * (1.0 - asked));
-    let passed = by_engine.min(wanted.max(slowing));
+    let passed = by_engine.min(wanted.min(cap * params.torque.at(state.engine_speed)).max(slowing));
     // The engine settles at a launch where the clutch would pass on what it makes, so this is about 0 there.
     let surplus = beyond_bite(params, state.engine_speed, engine_span(asked))
         - math::divide_or(wanted, params.clutch_capacity, 0.0);
@@ -244,7 +244,7 @@ fn protection(params: &PowertrainParams, gearbox: f64) -> f64 {
 /// of them allows, so the car can pull from low speeds. An engine that is ahead, as at a launch or after
 /// an upshift, passes on no more than what the throttle asks of it. So its flywheel can't break the
 /// tyres' grip. One that is behind is pulled up gently for the same reason, and not beyond what it can bear.
-pub(super) fn clutch_limit(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64 {
+pub(super) fn clutch_limit(params: &PowertrainParams, state: &PowertrainState, asked: f64, cap: f64) -> f64 {
     if is_shifting(state) || state.gear == 0 || state.is_stalled {
         return 0.0;
     }
@@ -255,7 +255,7 @@ pub(super) fn clutch_limit(params: &PowertrainParams, state: &PowertrainState, a
     let alike = by_engine.max(by_gearbox);
     let slipping = if lead > 0.0 {
         let standing = 1.0 - math::divide_or(by_gearbox, params.clutch_capacity, 1.0);
-        passed_on(params, state, asked, by_engine, standing)
+        passed_on(params, state, asked, cap, by_engine, standing)
     } else {
         alike.min(PULLING_SHARE * params.clutch_capacity)
     };

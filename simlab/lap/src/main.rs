@@ -1,10 +1,11 @@
 //! Laps a track with the car at its limit, headless: it plans a line and its speeds, practises, and then drives.
 //!
-//!     lap TRACK [laps N] [car FILE] [out FOLDER] [check] [unpractised] [grip SHARE] [survey]
+//!     lap TRACK [laps N] [car FILE] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys]
 //!
 //! `TRACK` is a track file, or `oval` or `harbour`, which are built in. It prints the laps and the corners. `out` writes
 //! plots and tables, and `check` fails unless all goes as it should. `grip 1.2` drives without practice as if the tyres
-//! had 20% more grip than they have, to see what happens beside the track. `survey` looks for steps in the ground.
+//! had 20% more grip than they have, to see what happens beside the track. `survey` looks for steps in the ground. `aids`
+//! drives with ABS and traction control, and `keys` with pedals that are all or nothing.
 //!
 //! It exits with 1 if a check fails or a file can't be written, and with 2 if it can't start.
 
@@ -20,10 +21,12 @@ mod tests;
 
 use driver::Style;
 use layout::{Circuit, Layout};
+use run::Pedals;
 use sim::Car;
 use std::process::ExitCode;
+use tb_types::Aids;
 
-const USAGE: &str = "usage: lap TRACK [laps N] [car FILE] [out FOLDER] [check] [unpractised] [grip SHARE] [survey]
+const USAGE: &str = "usage: lap TRACK [laps N] [car FILE] [out FOLDER] [check] [unpractised] [grip SHARE] [survey] [aids] [keys]
 TRACK is a track file, or one of the built-in oval and harbour";
 
 const CAR_FILE: &str = "content/cars/roadster.car";
@@ -37,6 +40,7 @@ struct Wishes {
     wants_practice: bool,
     grip: f64,
     is_survey: bool,
+    pedals: Pedals,
 }
 
 fn main() -> ExitCode {
@@ -65,6 +69,7 @@ fn wishes(words: &[String]) -> Option<Wishes> {
         wants_practice: true,
         grip: Style::FAST.grip,
         is_survey: false,
+        pedals: Pedals::PLAIN,
     };
     let mut i = 2;
     while i < words.len() {
@@ -72,6 +77,8 @@ fn wishes(words: &[String]) -> Option<Wishes> {
             "check" => wishes.is_check = true,
             "unpractised" => wishes.wants_practice = false,
             "survey" => wishes.is_survey = true,
+            "aids" => wishes.pedals.aids = Aids::ALL,
+            "keys" => wishes.pedals.are_keys = true,
             name => {
                 let value = words.get(i + 1)?;
                 match name {
@@ -114,10 +121,11 @@ fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L) -> bool {
         survey::print(&survey::survey(layout));
     }
     let style = Style { grip: wishes.grip, ..Style::FAST };
-    let practised = practice::practise(car, layout, &style, wishes.wants_practice);
+    let practised = practice::practise(car, layout, &style, wishes.pedals, wishes.wants_practice);
     let plan = &practised.plan;
     output::practice(&practised);
-    let driven = run::drive(car, layout, &practised.limits, plan, &run::Orders::plain(wishes.laps, plan));
+    let orders = run::Orders { pedals: wishes.pedals, ..run::Orders::plain(wishes.laps, plan) };
+    let driven = run::drive(car, layout, &practised.limits, plan, &orders);
     output::laps(&driven.laps, plan);
     output::accidents(&driven);
     if driven.laps.len() > 1 {
@@ -135,6 +143,7 @@ fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L) -> bool {
         check::laps(&mut report, wishes.laps, plan, &driven);
         check::determinism(&mut report, car, layout, &practised);
         check::timestep(&mut report, car, layout, &practised);
+        check::aids(&mut report, car, layout, &practised, &driven);
         check::troubles(&mut report, car, layout, &practised);
         is_well &= report.finish();
     }

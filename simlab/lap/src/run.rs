@@ -3,7 +3,7 @@
 use driver::{axle_used, Driver, Feel, Hands, Limits, Mode, Plan};
 use math::Vec3;
 use sim::{Car, Observer, State};
-use tb_types::{Blow, Fault, Lap, LapTimes, Snapshot, SurfaceKind, Wheel, DT};
+use tb_types::{Aids, Blow, Fault, Lap, LapTimes, Snapshot, SurfaceKind, Wheel, DT};
 use telemetry::Recorder;
 use timing::Timer;
 use tyre::MagicFormula;
@@ -40,18 +40,31 @@ pub struct Trouble {
     pub turn: f64,
 }
 
+/// What the driver has under the feet.
+#[derive(Clone, Copy, Debug)]
+pub struct Pedals {
+    pub aids: Aids,
+    /// All or nothing, like keys on a keyboard.
+    pub are_keys: bool,
+}
+
+impl Pedals {
+    pub const PLAIN: Pedals = Pedals { aids: Aids::NONE, are_keys: false };
+}
+
 pub struct Orders<'a> {
     pub laps: usize,
     /// It gives up after this time in s.
     pub patience: f64,
     pub troubles: &'a [Trouble],
+    pub pedals: Pedals,
     /// The length of a tick in s. What counts ticks as time, like the recorder, takes each for a `DT`.
     pub tick: f64,
 }
 
 impl Orders<'_> {
     pub fn plain(laps: usize, plan: &Plan) -> Orders<'static> {
-        Orders { laps, patience: (laps as f64 + 1.0) * (1.5 * plan.time + 20.0), troubles: &[], tick: DT }
+        Orders { laps, patience: (laps as f64 + 1.0) * (1.5 * plan.time + 20.0), troubles: &[], pedals: Pedals::PLAIN, tick: DT }
     }
 }
 
@@ -75,6 +88,8 @@ pub struct Drive {
 /// A sample every 10 ms, for the last quarter of an hour.
 const SAMPLE_TICKS: u64 = 10;
 const MOST_SAMPLES: usize = 90_000;
+/// A finger presses or lets go of a key at most this often.
+const KEY_TICKS: u64 = 150;
 
 /// From rest at the track's start.
 pub fn drive<L: Layout>(car: &Car, layout: &L, limits: &Limits, plan: &Plan, orders: &Orders) -> Drive {
@@ -95,8 +110,18 @@ pub fn drive<L: Layout>(car: &Car, layout: &L, limits: &Limits, plan: &Plan, ord
     };
     let mut tally = Tally::new(nearly_all(&car.front_tyre), nearly_all(&car.rear_tyre));
     let mut ticks = 0;
+    let mut keys = (0.0, 0.0);
     while result.laps.len() < orders.laps && result.time < orders.patience {
-        let input = driver.drive(plan, &snapshot);
+        let mut input = driver.drive(plan, &snapshot);
+        input.aids = orders.pedals.aids;
+        if orders.pedals.are_keys {
+            if ticks % KEY_TICKS == 0 {
+                let is_braking = input.brake > 0.25;
+                let is_pushing = input.throttle > 0.5 && !is_braking;
+                keys = (is_pushing as u32 as f64, is_braking as u32 as f64);
+            }
+            (input.throttle, input.brake) = keys;
+        }
         for trouble in orders.troubles {
             if trouble.tick == ticks {
                 disturb(&mut state, trouble);

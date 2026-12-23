@@ -13,7 +13,7 @@ from pathlib import Path
 
 LOWEST = ("sim/elementary", "sim/math")
 PLAIN = LOWEST + ("types", "text")
-CAR = ("sim/tyre", "sim/powertrain", "sim/chassis", "sim/sim")
+CAR = ("sim/aids", "sim/tyre", "sim/powertrain", "sim/chassis", "sim/sim")
 ANY = ("",)
 # A folder, and the folders whose packages it may use besides its own. One with a slash at its end has packages that
 # may not use each other.
@@ -32,6 +32,8 @@ RULES = [
     ("sim/replay/tool", ("sim", *PLAIN)),
     # A recording holds the text of its car file.
     ("sim/replay", ("sim/codec", "sim/car_file", *CAR, *PLAIN)),
+    # They see the car as its control unit does, through sensors, so they can't reach what else the physics knows.
+    ("sim/aids", PLAIN),
     ("sim/", (*CAR, *PLAIN)),
     ("simlab", ("sim", "simlab", *PLAIN)),
     ("backend", ("types", *LOWEST)),

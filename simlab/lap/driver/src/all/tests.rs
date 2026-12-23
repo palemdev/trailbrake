@@ -1,7 +1,7 @@
 //! Against numbers that were worked out by hand. How the driver does in the real car is what `lap TRACK check` tests.
 
 use math::{vec3, Quat, Vec3, FORWARD, LEFT, UP, ZERO};
-use tb_types::{AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel, DT, GRAVITY};
+use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel, DT, GRAVITY};
 
 use super::line::curvature;
 use super::profile::{profile, Spot};
@@ -313,6 +313,7 @@ fn info() -> CarInfo {
         peak_torque: 200.0,
         cylinders: 4,
         shift_speeds: vec![700.0; 2],
+        gear_ratios: vec![13.0, 9.0, 6.0],
     }
 }
 
@@ -349,6 +350,7 @@ fn driving(position: Vec3, angle: f64, speed: f64) -> Snapshot {
         gear: 2,
         next_gear: 2,
         control: ControlInput::NONE,
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: None,
         last_blow: None,

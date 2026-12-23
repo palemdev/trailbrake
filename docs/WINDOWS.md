@@ -1,6 +1,6 @@
 # Windows and itch.io
 
-Status: approved by the owner on 2026-12-23. It brought forward the Windows decision that [the plan](PLAN.md) had at M3. The game builds and runs on Windows, and everything for the first release is ready. It waits for the owner's go-ahead.
+Status: approved by the owner on 2026-12-23. It brought forward the Windows decision that [the plan](PLAN.md) had at M3. The game builds and runs on Windows, and has been on itch.io since that day.
 
 **Goal:** someone with a Windows PC gets a link, installs the alpha without help, drives, and can send back a useful report.
 
@@ -75,13 +75,13 @@ Office One, the owner's Windows PC, is linked to T3 Code as `office-1`: Windows 
 | Dropped ticks | None in eleven runs, and 26 in another, while it was filmed. The cause isn't known. |
 | Defender | No reaction |
 | Xbox gamepad, rumble, sound, fullscreen on a real screen, Alt+Tab, display scaling | Not tested |
-| Download by browser, and install by the itch app | Not tested, since the page doesn't exist yet |
+| Download by browser, and install by the itch app | Not tested |
 
 It covers NVIDIA only. Among the first testers there should be an AMD and an Intel graphics card, and one with a gamepad should go first. The game needs Vulkan 1.3, which leaves out older laptops.
 
-### 4. Put it on itch.io: prepared
+### 4. Put it on itch.io: done
 
-It waits for the owner's go-ahead. [ITCH.md](ITCH.md) has the steps and the page's text, and `tools/publish` checks, builds and uploads.
+[ITCH.md](ITCH.md) has the steps and the page's text, and `tools/publish` checks, builds and uploads.
 
 - **Channels:** `windows-alpha` and `linux-alpha`. The version is the date and the commit, and the game shows the same one.
 - **Linux:** `tools/release/linux` packs the proved game. It needs glibc 2.34, so Ubuntu 22.04 or later, and a processor with AVX2. SDL is Valve's build from the Steam runtime, since Arch's only runs on the newest systems.

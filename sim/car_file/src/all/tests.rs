@@ -126,6 +126,14 @@ trail = 0.036
 relaxation_forward = 0.16
 relaxation_left = 0.46
 rolling_resistance = 0.014
+
+[abs]
+slip = 0.1
+slip_turning = 0.05
+
+[traction_control]
+slip = 0.14
+slip_turning = 0.085
 ";
 
 fn error_of(text: &str) -> TextError {
@@ -208,6 +216,10 @@ fn reads_every_field() {
     assert!(tyre.curvature_forward == 0.11 && tyre.curvature_left == -1.1);
     assert!(tyre.camber_thrust == 0.91 && tyre.trail == 0.036 && tyre.relaxation_forward == 0.16);
     assert!(tyre.relaxation_left == 0.46 && tyre.rolling_resistance == 0.014);
+
+    let aids = &car.aids;
+    assert!(aids.abs.slip == 0.1 && aids.abs.slip_turning == 0.05);
+    assert!(aids.traction_control.slip == 0.14 && aids.traction_control.slip_turning == 0.085);
 }
 
 #[test]
@@ -233,7 +245,7 @@ fn reports_each_missing_field() {
             assert!(error.message.contains(name.trim()), "{}", error.message);
         }
     }
-    assert!(fields == 12 + 8 + 2 * 19 + 18 + 2 * 15);
+    assert!(fields == 12 + 8 + 2 * 19 + 18 + 2 * 15 + 4);
 }
 
 #[test]

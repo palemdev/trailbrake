@@ -1,7 +1,7 @@
 //! Against numbers and texts that were worked out by hand.
 
 use math::{vec3, Quat, UP, ZERO};
-use tb_types::{Body, ControlInput, Lap, Snapshot, SurfaceKind, TrackPoint, Wheel, GRAVITY};
+use tb_types::{AidsReport, Body, ControlInput, Lap, Snapshot, SurfaceKind, TrackPoint, Wheel, GRAVITY};
 
 use super::canvas::{thinned, tick_text, ticks, Scale};
 use super::*;
@@ -42,7 +42,8 @@ fn turning(tick: u64) -> Snapshot {
         is_stalled: false,
         gear: 3,
         next_gear: 3,
-        control: ControlInput { steering: 0.25, throttle: 0.5, brake: 0.0, shift_up: 0, shift_down: 0 },
+        control: ControlInput { steering: 0.25, throttle: 0.5, ..ControlInput::NONE },
+        aids: AidsReport { brakes: [0.9, 0.8, 0.3, 0.4], throttle: 0.7, reference_speed: 19.5 },
         rack_force: 0.0,
         place: Some(TrackPoint { distance: tick as f64 * 0.02, offset: -1.5 }),
         last_blow: None,
@@ -69,6 +70,11 @@ fn a_sample_has_the_cars_own_axes() {
         (Channel::Steering, 0.25),
         (Channel::Gear, 3.0),
         (Channel::Epoch, 3.0),
+        (Channel::ReferenceSpeed, 19.5),
+        (Channel::ThrottleCap, 0.7),
+        (Channel::BrakeCap, 0.3),
+        (Channel::Cap1, 0.8),
+        (Channel::Cap3, 0.4),
         (Channel::Load1, 3000.0),
         // (1000 * 0.4 + 3000 * 0.8) / 4000, and the wheel in the air doesn't count.
         (Channel::FrontGrip, 0.7),

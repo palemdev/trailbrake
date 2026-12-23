@@ -22,6 +22,14 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 Whenever something is ready for the owner to test, run `tools/install-test`. It installs the checkout as "Trailbrake Test" in their app launcher, with an icon and a name of its own. Commit first, since the title shows the commit. Then tell them which version is installed and what to try.
 
+## Clean up after a merge
+
+Once the owner has approved work and it is merged into `main` and pushed, remove its worktrees, so that they don't clutter the system. That includes those of the agents that worked on it.
+
+- Check each one first: `git status --short` shows nothing, and `git branch --merged main` lists its branch. Then run `git worktree remove FOLDER` and `git branch -d BRANCH`.
+- Never use `--force` or `-D`. If either command refuses, something in there isn't in `main`: say what it is, and ask.
+- Leave the worktrees of other work alone, also if they look old.
+
 ## Releases on itch.io
 
 An agent does the release, but only after the owner's go-ahead for that very release. Say which commit it is and what is new, wait for their answer, and then run `tools/publish --approved COMMIT`. An earlier go-ahead, a merge or passing tests don't count, and changes to the page need one too. Without it, only `tools/publish --local` is allowed. [docs/ITCH.md](docs/ITCH.md) has the steps.

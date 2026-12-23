@@ -121,7 +121,10 @@ pub struct PowertrainState {
 pub struct PowertrainInput {
     /// 0 to 1.
     pub throttle: f64,
-    pub brake: f64,
+    /// How far traction control lets the throttle open.
+    pub throttle_cap: f64,
+    /// The pedal as each wheel's brake gets it.
+    pub brake: [f64; 4],
     /// Counts of the requests so far, which wrap. A step acts on the difference.
     pub shift_up: u32,
     pub shift_down: u32,
@@ -170,14 +173,16 @@ pub fn step(params: &PowertrainParams, state: &mut PowertrainState, input: &Powe
     }
     let asked = clamp(input.throttle, 0.0, 1.0);
     gearbox::advance(params, state, input.shift_up, input.shift_down, input.road_spin, dt);
-    let throttle = gearbox::throttle(params, state, asked);
+    // Less than what an unloaded engine needs would brake the wheels.
+    let cap = clamp(input.throttle_cap, engine::coasting_throttle(params, state.engine_speed), 1.0);
+    let throttle = gearbox::throttle(params, state, asked, cap);
     let engine_torque = engine::torque(params, state, throttle, asked);
-    let clutch_limit = gearbox::clutch_limit(params, state, asked);
+    let clutch_limit = gearbox::clutch_limit(params, state, asked, cap);
 
     let turning = driveline::Turning {
         engine_torque,
         clutch_limit,
-        brake: clamp(input.brake, 0.0, 1.0),
+        brake: input.brake.map(|pedal| clamp(pedal, 0.0, 1.0)),
         ground_torque: input.ground_torque,
         rolling_limit: input.rolling_limit,
         dt,

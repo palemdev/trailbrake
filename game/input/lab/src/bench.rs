@@ -1,6 +1,6 @@
 //! The car with the filter in front of it, and what one sees of it from outside.
 
-use input::{Filter, Motion, Rumbler};
+use input::{Filter, Motion, Rumbler, Shifter};
 use math::vec3;
 use sim::{Car, Observer, State};
 use tb_types::{ControlInput, RawInput, Snapshot, Source, DT};
@@ -39,6 +39,7 @@ pub struct Bench<'a> {
     road: TestRoad,
     pub state: State,
     pub filter: Filter,
+    shifter: Shifter,
     /// The driver's hands.
     pub raw: RawInput,
     pub control: ControlInput,
@@ -83,6 +84,7 @@ impl<'a> Bench<'a> {
             road,
             state,
             filter: Filter::new(&info),
+            shifter: Shifter::new(&info),
             rumbler: Rumbler::new(&info),
             raw: RawInput { source, ..RawInput::NONE },
             control: ControlInput::NONE,
@@ -99,7 +101,9 @@ impl<'a> Bench<'a> {
 
     /// One tick with the driver's hands as they are in `raw`.
     pub fn step(&mut self) {
-        self.control = self.filter.step(&self.raw, &Motion::of(&self.latest), DT);
+        let motion = Motion::of(&self.latest);
+        let (shift_up, shift_down) = self.shifter.step(&self.raw, &self.latest, &motion, DT);
+        self.control = ControlInput { shift_up, shift_down, ..self.filter.step(&self.raw, &motion, DT) };
         self.advance();
     }
 

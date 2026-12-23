@@ -1,4 +1,4 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "hud",
@@ -9,6 +9,15 @@ rattle_library(
         "//spikes/s2/s2_math",
         "//spikes/s2/s2_powertrain",
         "//spikes/s2/s2_sim",
+        "//spikes/s2/s2_tyre",
         "@rattle//library/std",
     ],
+)
+
+rattle_test(
+    name = "test",
+    cc_deps = [],
+    crate = ":hud",
+    foreign_stack = 4 << 20,
+    proved = False,
 )

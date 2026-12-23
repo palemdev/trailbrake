@@ -37,13 +37,23 @@ int32_t tb_gfx_surface_create(void) {
     return TB_OK;
 }
 
+// Logged once, as every frame gets here if the compositor is gone for good.
+static void note_surface_lost(const char *what) {
+    tb_gfx.surface_lost = true;
+    if (!tb_gfx.surface_loss_logged) {
+        tb_log("%s: surface lost, making a new one", what);
+    }
+    tb_gfx.surface_loss_logged = true;
+}
+
 // An 8-bit sRGB format that the surface takes. Keeps the current one if it can.
 int32_t tb_gfx_surface_format(VkFormat *out) {
     VkSurfaceFormatKHR formats[128];
     uint32_t count = 128;
     VkResult result = vkGetPhysicalDeviceSurfaceFormatsKHR(tb_gfx.physical, tb_gfx.surface, &count, formats);
     if (result == VK_ERROR_SURFACE_LOST_KHR) {
-        tb_gfx.surface_lost = true;
+        note_surface_lost("vkGetPhysicalDeviceSurfaceFormatsKHR");
+        return TB_ERR_GRAPHICS;
     }
     if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
         return tb_gfx_fail(result, "vkGetPhysicalDeviceSurfaceFormatsKHR");
@@ -176,23 +186,47 @@ static VkExtent2D wanted_extent(const VkSurfaceCapabilitiesKHR *surface) {
     };
 }
 
-static VkPresentModeKHR choose_present_mode(void) {
+// After a failed call on the surface or the swapchain. Trouble that a new swapchain or surface cures
+// isn't an error: it gives TB_SKIPPED.
+static int32_t chain_fail(VkResult result, const char *what) {
+    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+        tb_gfx.chain_stale = true;
+        return TB_SKIPPED;
+    }
+    if (result == VK_ERROR_SURFACE_LOST_KHR) {
+        note_surface_lost(what);
+        return TB_SKIPPED;
+    }
+    return tb_gfx_fail(result, what);
+}
+
+// A mode in which a present never waits for the compositor. `pace` does the waiting for vsync.
+static int32_t choose_present_mode(VkPresentModeKHR *out) {
     VkPresentModeKHR modes[16];
     uint32_t count = 16;
-    VkPresentModeKHR best = VK_PRESENT_MODE_FIFO_KHR; // always there
-    if (tb_gfx.vsync ||
-        vkGetPhysicalDeviceSurfacePresentModesKHR(tb_gfx.physical, tb_gfx.surface, &count, modes) < VK_SUCCESS) {
-        return best;
+    VkResult result = vkGetPhysicalDeviceSurfacePresentModesKHR(tb_gfx.physical, tb_gfx.surface, &count, modes);
+    if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
+        return chain_fail(result, "vkGetPhysicalDeviceSurfacePresentModesKHR");
     }
+    bool mailbox = false, immediate = false;
     for (uint32_t i = 0; i < count; i++) {
-        if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
-            return modes[i];
-        }
-        if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) {
-            best = modes[i];
-        }
+        mailbox = mailbox || modes[i] == VK_PRESENT_MODE_MAILBOX_KHR;
+        immediate = immediate || modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR;
     }
-    return best;
+    const char *driver = SDL_GetCurrentVideoDriver();
+    bool wayland = driver && SDL_strcmp(driver, "wayland") == 0;
+    if (mailbox) {
+        *out = VK_PRESENT_MODE_MAILBOX_KHR;
+    } else if (immediate && (wayland || !tb_gfx.vsync)) {
+        *out = VK_PRESENT_MODE_IMMEDIATE_KHR; // on Wayland, this only allows tearing
+    } else if (!wayland) {
+        *out = VK_PRESENT_MODE_FIFO_KHR; // always there, and other window systems show hidden windows too
+    } else {
+        // Both Mesa and NVIDIA have a mailbox here. Without it, a present could block for ever.
+        tb_log("the driver has no present mode that is safe on Wayland");
+        return TB_ERR_GRAPHICS;
+    }
+    return TB_OK;
 }
 
 static VkResult chain_fill(TbChain *chain) {
@@ -236,21 +270,6 @@ static VkResult chain_fill(TbChain *chain) {
     return result;
 }
 
-// After a failed call on the surface or the swapchain. Trouble that a new swapchain or surface cures
-// isn't an error: it gives TB_SKIPPED.
-static int32_t chain_fail(VkResult result, const char *what) {
-    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
-        tb_gfx.chain_stale = true;
-        return TB_SKIPPED;
-    }
-    if (result == VK_ERROR_SURFACE_LOST_KHR) {
-        tb_gfx.surface_lost = true;
-        tb_log("%s: surface lost, making a new one", what);
-        return TB_SKIPPED;
-    }
-    return tb_gfx_fail(result, what);
-}
-
 // Replaces the swapchain. TB_SKIPPED if the window has no area or the old ones are still in use.
 static int32_t chain_create(const VkSurfaceCapabilitiesKHR *surface, VkExtent2D extent) {
     if (tb_gfx.retired_count == TB_MAX_RETIRED_CHAINS) {
@@ -272,6 +291,10 @@ static int32_t chain_create(const VkSurfaceCapabilitiesKHR *surface, VkExtent2D 
     int32_t code = tb_gfx_surface_format(&format);
     if (code == TB_OK) {
         code = tb_gfx_pipeline_set_format(format);
+    }
+    VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;
+    if (code == TB_OK) {
+        code = choose_present_mode(&mode);
     }
     if (code != TB_OK) {
         return tb_gfx.surface_lost ? TB_SKIPPED : code;
@@ -295,7 +318,7 @@ static int32_t chain_create(const VkSurfaceCapabilitiesKHR *surface, VkExtent2D 
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = surface->currentTransform,
         .compositeAlpha = (VkCompositeAlphaFlagBitsKHR)alpha,
-        .presentMode = choose_present_mode(),
+        .presentMode = mode,
         .clipped = VK_TRUE,
         .oldSwapchain = tb_gfx.chain.handle,
     };
@@ -429,12 +452,85 @@ static int32_t image_acquire(void) {
     return TB_OK;
 }
 
+// Waits until the presentation `id` of the current swapchain is on the screen. TB_SKIPPED if it isn't
+// after `timeout`. TB_OK also if the swapchain turns out to be useless, which is then marked.
+static int32_t wait_until_shown(uint64_t id, uint64_t timeout) {
+    VkResult result = tb_gfx.wait_for_present(tb_gfx.device, tb_gfx.chain.handle, id, timeout);
+    if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+        return TB_OK;
+    }
+    if (result == VK_TIMEOUT) {
+        return TB_SKIPPED;
+    }
+    int32_t code = chain_fail(result, "vkWaitForPresentKHR");
+    return code == TB_SKIPPED ? TB_OK : code;
+}
+
+// Waits for the last frame to be on the screen, for `patience` or longer if need be. TB_SKIPPED if the
+// compositor doesn't show our frames.
+//
+// Only the last frame can tell, because the driver counts an older one as shown when a newer one
+// replaces it in the mailbox, even if nobody sees either.
+static int32_t wait_for_last_frame(uint64_t patience) {
+    TbChain *chain = &tb_gfx.chain;
+    int32_t code = wait_until_shown(chain->last_id, patience);
+    if (code != TB_SKIPPED) {
+        tb_gfx.slow_until = 0;
+        return code;
+    }
+    // Some compositors take two refreshes to show a frame, as Hyprland does inside another one. Waiting
+    // for each would halve the frame rate, so there one frame per second is enough.
+    if (SDL_GetTicksNS() < tb_gfx.slow_until) {
+        return TB_OK;
+    }
+    // After a timeout, the next call draws, as only a new frame can tell whether the window is visible
+    // again. The old one may be gone for good.
+    tb_gfx.slow_until = 0;
+    if (chain->awaited_id == chain->last_id) {
+        return TB_OK;
+    }
+    chain->awaited_id = chain->last_id;
+    code = wait_until_shown(chain->last_id, TB_PACE_TIMEOUT);
+    if (code == TB_OK) {
+        tb_gfx.slow_until = SDL_GetTicksNS() + 1000 * TB_MS;
+    }
+    return code;
+}
+
+// With vsync, waits for the right moment to begin a frame: when the last one is on the screen, or one
+// refresh after it was presented. TB_SKIPPED if the compositor doesn't show our frames.
+static int32_t pace(void) {
+    if (!tb_gfx.vsync) {
+        return TB_OK;
+    }
+    const SDL_DisplayMode *display = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(tb_gfx.window));
+    double rate = display && display->refresh_rate >= 20.0f ? (double)display->refresh_rate : 60.0;
+    uint64_t distance = (uint64_t)(1e9 / rate);
+    uint64_t since = SDL_GetTicksNS() - tb_gfx.last_present;
+    if (tb_gfx.present_wait && tb_gfx.chain.handle && tb_gfx.chain.last_id > 0) {
+        int32_t code = wait_for_last_frame(since < distance ? distance - since : 0);
+        if (code != TB_OK) {
+            return code;
+        }
+        // The display sets the pace now. This is for a compositor that says at once that a frame is shown.
+        distance = distance / 4 * 3;
+        since = SDL_GetTicksNS() - tb_gfx.last_present;
+    }
+    if (since < distance) {
+        SDL_DelayNS(distance - since);
+    }
+    return TB_OK;
+}
+
 int32_t tb_gfx_chain_acquire(void) {
     // SDL reports a window as occluded when the compositor has suspended it.
     if (SDL_GetWindowFlags(tb_gfx.window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) {
         return TB_SKIPPED;
     }
-    int32_t code = TB_SKIPPED;
+    int32_t code = pace();
+    if (code != TB_OK) {
+        return code;
+    }
     // Out of date on the first try: replace the swapchain and go on with this frame.
     for (int attempt = 0; attempt < 2; attempt++) {
         code = chain_ensure();
@@ -458,14 +554,22 @@ int32_t tb_gfx_chain_present(void) {
             return tb_gfx_fail(result, "vkResetFences");
         }
     }
+    const uint64_t id = chain->last_id + 1;
+    const VkPresentIdKHR present_id = {
+        .sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR,
+        .swapchainCount = 1,
+        .pPresentIds = &id,
+    };
+    const void *optional = tb_gfx.present_wait ? &present_id : NULL;
     const VkSwapchainPresentFenceInfoEXT fence = {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_EXT,
+        .pNext = optional,
         .swapchainCount = 1,
         .pFences = &chain->presented[image],
     };
     const VkPresentInfoKHR info = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-        .pNext = tb_gfx.swapchain_maintenance ? &fence : NULL,
+        .pNext = tb_gfx.swapchain_maintenance ? &fence : optional,
         .waitSemaphoreCount = 1,
         .pWaitSemaphores = &chain->rendered[image],
         .swapchainCount = 1,
@@ -474,6 +578,8 @@ int32_t tb_gfx_chain_present(void) {
     };
     VkResult result = vkQueuePresentKHR(tb_gfx.queue, &info);
     chain->holding = false;
+    chain->last_id = id;
+    tb_gfx.last_present = SDL_GetTicksNS();
     if (result == VK_SUBOPTIMAL_KHR) {
         note_suboptimal();
     }
@@ -482,6 +588,7 @@ int32_t tb_gfx_chain_present(void) {
                                (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR ||
                                 result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR);
     if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) {
+        tb_gfx.surface_loss_logged = false;
         return TB_OK;
     }
     // The semaphore may stay signalled and the image acquired, so don't use this swapchain again.

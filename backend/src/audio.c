@@ -15,6 +15,8 @@
 static SDL_AudioStream *stream = NULL;
 static float *ring = NULL;
 static size_t ring_samples = 0;
+// Sound was asked for, but there is no device. Samples are dropped, so that the game runs on.
+static bool silent = false;
 
 // Samples ever written and ever taken. Their difference is what is queued; the position in the ring
 // is the remainder by its size. 64 bits don't wrap within the life of a process.
@@ -60,6 +62,14 @@ static void SDLCALL feed(void *unused, SDL_AudioStream *to, int needed_bytes, in
     }
 }
 
+// No device is not an error: a computer without speakers can still run the game.
+static int32_t go_on_silently(const char *what) {
+    tb_log("no sound, %s: %s", what, SDL_GetError());
+    tb_audio_shutdown();
+    silent = true;
+    return TB_OK;
+}
+
 int32_t tb_audio_init(uint32_t rate) {
     ring_samples = (size_t)rate * RING_SECONDS;
     ring = calloc(ring_samples, sizeof *ring);
@@ -67,18 +77,13 @@ int32_t tb_audio_init(uint32_t rate) {
         tb_log("audio: out of memory");
         return TB_ERR_LIMIT;
     }
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        tb_log("starting SDL's audio: %s", SDL_GetError());
-        tb_audio_shutdown();
-        return TB_ERR_PLATFORM;
-    }
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return go_on_silently("starting SDL's audio");
     const SDL_AudioSpec spec = { SDL_AUDIO_F32, 1, (int)rate };
     stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed, NULL);
     if (stream == NULL || !SDL_ResumeAudioStreamDevice(stream)) {
-        tb_log("opening the audio output: %s", SDL_GetError());
-        tb_audio_shutdown();
+        int32_t result = go_on_silently("opening the audio output");
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        return TB_ERR_PLATFORM;
+        return result;
     }
     return TB_OK;
 }
@@ -90,10 +95,13 @@ void tb_audio_shutdown(void) {
     stream = NULL;
     free(ring);
     ring = NULL;
+    silent = false;
 }
 
 // Queues all of `samples` or nothing: TB_ERR_LIMIT if they don't fit in the two seconds of the queue.
+// Without a device, takes and drops any number.
 int32_t tb_audio_write(const float *samples, size_t count) {
+    if (silent) return TB_OK;
     if (stream == NULL) return TB_ERR_STATE;
     uint64_t end = atomic_load_explicit(&written, memory_order_relaxed);
     uint64_t from = atomic_load_explicit(&taken, memory_order_acquire);
@@ -114,6 +122,7 @@ int32_t tb_audio_write(const float *samples, size_t count) {
 }
 
 int32_t tb_audio_pending(void) {
+    if (silent) return 0;
     if (stream == NULL) return TB_ERR_STATE;
     uint64_t end = atomic_load_explicit(&written, memory_order_relaxed);
     return (int32_t)(end - atomic_load_explicit(&taken, memory_order_acquire));

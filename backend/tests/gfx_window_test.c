@@ -1,7 +1,14 @@
 // link: -Wl,--wrap=SDL_GetWindowFlags
 //
-// A window for a few seconds: draws, resizes, minimises, hides, restores, and shuts down, with and
-// without vsync. No call may take long, whatever the compositor does.
+// A window for a few seconds: draws, resizes from inside and outside, minimises, hides, restores, and
+// shuts down, with and without vsync. No call may take long, whatever the compositor does. It needs
+// sway, which tools/offscreen provides.
+//
+// What compositors do with a window that nobody sees differs, and both ways have to work:
+//   - sway 1.12 has no wp_fifo_v1, tells nobody that a window is on a workspace that isn't shown, and
+//     then sends no frame callbacks. With a FIFO swapchain, vkQueuePresentKHR never returned there.
+//   - Hyprland 0.57 has wp_fifo_v1 and suspends such a window, which SDL reports as occluded.
+// Both ignore a request to minimise, and leave the window as it is.
 #include "gfx_support.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -109,8 +116,8 @@ static void check_size(void) {
     CHECK(stats.width == (uint32_t)width && stats.height == (uint32_t)height);
 }
 
-// Tiling compositors decide the size of a window, and Hyprland ignores SDL_SetWindowSize even for a
-// window that isn't resizable. It does follow a change of the limits.
+// SDL_SetWindowSize is enough on sway. On Hyprland it does nothing, even if the window isn't resizable,
+// but Hyprland follows a change of the limits.
 static void set_size(int width, int height) {
     CHECK(SDL_SetWindowMinimumSize(window, 0, 0));
     CHECK(SDL_SetWindowMaximumSize(window, width, height));
@@ -133,20 +140,31 @@ static void resize(int width, int height) {
     check_size();
 }
 
-// Moves the window to another workspace, where the compositor gives it no frames. Hyprland only.
-static bool hyprland_move(const char *workspace) {
-    char command[512];
-    if (!getenv("HYPRLAND_INSTANCE_SIGNATURE")) {
-        return false;
-    }
-    snprintf(command, sizeof command,
-             "hyprctl dispatch 'hl.dsp.window.move({workspace=\"%s\",follow=false,window=\"title:^" TITLE
-             "$\"})' >/dev/null 2>&1",
-             workspace);
-    return system(command) == 0;
+static void sway(const char *command) {
+    char line[512];
+    snprintf(line, sizeof line, "swaymsg -q '[title=\"^" TITLE "$\"] %s'", command);
+    CHECK(system(line) == 0);
 }
 
-static void run(const char *shader_dir, uint32_t flags, bool complete) {
+// Another program resizes the window, as a user or a tiling compositor would.
+static void resize_from_outside(int width, int height) {
+    CHECK(SDL_SetWindowMinimumSize(window, 0, 0) && SDL_SetWindowMaximumSize(window, 0, 0));
+    (void)frame();
+    SDL_SyncWindow(window);
+    char command[64];
+    snprintf(command, sizeof command, "border none, resize set %d %d", width, height);
+    sway(command);
+    TbStats stats = {0};
+    for (int i = 0; i < 100 && stats.width != (uint32_t)width; i++) {
+        (void)frame();
+        SDL_Delay(5);
+        tb_gfx_stats(&stats);
+    }
+    CHECK(stats.width == (uint32_t)width && stats.height == (uint32_t)height);
+    check_size();
+}
+
+static void run(const char *shader_dir, uint32_t flags) {
     TbConfig config = {.width = 480, .height = 270, .flags = TB_INIT_VALIDATION | flags, .audio_rate = 48000};
     window = SDL_CreateWindow(TITLE, 480, 270, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
     CHECK(window != NULL);
@@ -165,58 +183,65 @@ static void run(const char *shader_dir, uint32_t flags, bool complete) {
     double start = now_ms();
     int shown = frames_for(500);
     printf("flags %u: %.0f frames per second", flags, shown * 1000.0 / (now_ms() - start));
-    CHECK(shown >= 10);
+    // The output has 60 Hz. Vsync neither misses refreshes nor draws frames that nobody sees.
+    CHECK(flags & TB_INIT_VSYNC ? shown >= 27 && shown <= 33 : shown > 60);
     check_size();
     check_offscreen();
-    if (complete) {
-        resize(640, 360);
-        resize(300, 500);
-        for (int i = 0; i < 40; i++) { // a drag of the window's edge
-            set_size(300 + i * 5, 200 + i * 3);
-            (void)frame();
-        }
-        SDL_SyncWindow(window);
-        wait_for_frames();
-        check_size();
-
-        // Some compositors ignore a request to minimise and leave the window as it is.
-        CHECK(SDL_MinimizeWindow(window));
-        SDL_SyncWindow(window);
-        shown = frames_for(400);
-        printf(", minimised: %d", shown);
-        check_offscreen();
-        CHECK(SDL_RestoreWindow(window));
-        SDL_SyncWindow(window);
-        wait_for_frames();
-
-        CHECK(SDL_HideWindow(window));
-        SDL_SyncWindow(window);
-        CHECK(frames_for(200) == 0);
-        check_offscreen();
-        CHECK(SDL_ShowWindow(window));
-        wait_for_frames();
-        check_size();
+    resize(640, 360);
+    resize(300, 500);
+    resize_from_outside(700, 400);
+    resize_from_outside(420, 260);
+    for (int i = 0; i < 40; i++) { // a drag of the window's edge
+        set_size(300 + i * 5, 200 + i * 3);
+        (void)frame();
     }
-    if (hyprland_move("special:tbgfxtest")) {
+    SDL_SyncWindow(window);
+    wait_for_frames();
+    check_size();
+
+    CHECK(SDL_MinimizeWindow(window));
+    SDL_SyncWindow(window);
+    shown = frames_for(400);
+    printf(", minimised: %d", shown);
+    check_offscreen();
+    CHECK(SDL_RestoreWindow(window));
+    SDL_SyncWindow(window);
+    wait_for_frames();
+
+    CHECK(SDL_HideWindow(window));
+    SDL_SyncWindow(window);
+    CHECK(frames_for(200) == 0);
+    check_offscreen();
+    CHECK(SDL_ShowWindow(window));
+    wait_for_frames();
+    check_size();
+    for (int round = 0; round < 2; round++) { // The second time, it stays hidden.
+        hide_flags = round > 0;               // also if the compositor told SDL, rely on timeouts alone
+        sway("move container to workspace 7");
         frames_for(300);
-        TbStats before = {0};
-        tb_gfx_stats(&before);
-        shown = frames_for(200);
-        printf(", other workspace: %d", shown);
-        CHECK(shown == 0); // SDL has noticed by now
-        hide_flags = true; // The rest relies on timeouts alone.
+        double from = now_ms();
         shown = frames_for(700);
-        printf(", unnoticed: %d", shown);
+        printf(", other workspace: %d", shown);
+        // With vsync, every other call finds out by a timeout that nobody sees the frames.
+        CHECK(!(flags & TB_INIT_VSYNC) || shown <= (now_ms() - from) / 100 + 1);
         check_offscreen();
         tb_gfx.chain_stale = true; // also replace the swapchain while hidden
         frames_for(300);
         check_offscreen();
-        hide_flags = false;
+        if (round == 0) {
+            sway("move container to workspace 1");
+            wait_for_frames();
+            resize_from_outside(480, 270);
+            start = now_ms();
+            shown = frames_for(500);
+            CHECK(!(flags & TB_INIT_VSYNC) || (shown >= 27 && shown <= 33));
+        }
     }
+    hide_flags = false;
     printf(", slowest call %.0f ms\n", slowest_ms);
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(cube));
     start = now_ms();
-    tb_gfx_shutdown(); // on Hyprland, while the window is hidden
+    tb_gfx_shutdown(); // while the window is hidden
     CHECK(now_ms() - start < 3000);
     CHECK(validation_errors() == 0);
     SDL_DestroyWindow(window);
@@ -234,8 +259,8 @@ int main(int argc, char **argv) {
     image_save(&reference, argv[2], "reference");
     tb_gfx_shutdown();
 
-    run(argv[1], TB_INIT_VSYNC, true);
-    run(argv[1], 0, false);
+    run(argv[1], TB_INIT_VSYNC);
+    run(argv[1], 0);
     free(reference.rgba);
     SDL_Quit();
     puts("gfx_window_test: passed");

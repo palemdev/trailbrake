@@ -12,6 +12,8 @@
 // SDL holds at most 65535 events. The limit makes a poll return even if events arrive as fast as they
 // are read; the rest waits for the next poll.
 #define MAX_EVENTS_PER_POLL 65536u
+// How long a window manager gets to follow a new size. The user can't resize the window meanwhile.
+#define RESIZE_NS (250 * SDL_NS_PER_MS)
 
 typedef struct Pad {
     SDL_JoystickID id; // 0 for a free entry; SDL never uses 0
@@ -21,6 +23,8 @@ typedef struct Pad {
 static SDL_Window *window = NULL;
 static Pad pads[MAX_PADS];
 static bool minimised = false;
+// Until then, on SDL's clock, the window's limits hold it at the size that was asked for. 0: they don't.
+static uint64_t resize_until = 0;
 // The size at the last poll, to notice a change whose event is still queued.
 static int last_width = 0;
 static int last_height = 0;
@@ -46,6 +50,32 @@ static float pixel_density(void) {
     return density < 0.1f ? 1.0f : density; // 0 is SDL's error value
 }
 
+// Asks for a size in pixels. True if SDL accepted it, which doesn't mean that the window gets it.
+//
+// SDL_SetWindowSize is enough on most desktops, but Hyprland 0.57 ignores it, since a Wayland client has
+// no request for a size there. It does follow the limits of a floating window, so for a moment they allow
+// only the new size. `end_resize` frees them, or the user couldn't resize the window any more. A tiled
+// window keeps the size that its place in the layout gives it, whatever the client asks for.
+bool tb_platform_set_size(uint32_t width, uint32_t height) {
+    const float density = pixel_density();
+    const int wide = SDL_max((int)lroundf((float)width / density), 1);
+    const int high = SDL_max((int)lroundf((float)height / density), 1);
+    resize_until = SDL_GetTicksNS() + RESIZE_NS;
+    // The minimum may never be above the maximum, so first drop the one of a request before this.
+    // Limits that are refused only cost the help on Hyprland.
+    SDL_SetWindowMinimumSize(window, 0, 0);
+    SDL_SetWindowMaximumSize(window, wide, high);
+    SDL_SetWindowMinimumSize(window, wide, high);
+    return SDL_SetWindowSize(window, wide, high);
+}
+
+static void end_resize(void) {
+    if (resize_until == 0 || SDL_GetTicksNS() < resize_until) return;
+    resize_until = 0;
+    SDL_SetWindowMinimumSize(window, 0, 0);
+    SDL_SetWindowMaximumSize(window, 0, 0);
+}
+
 int32_t tb_platform_init(const TbConfig *config, const char *title) {
     const bool headless = (config->flags & TB_INIT_HEADLESS) != 0;
     SDL_SetAssertionHandler(on_assertion, NULL);
@@ -63,21 +93,24 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
     }
     if (headless) return TB_OK;
 
-    const SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    const int width = (int)config->width, height = (int)config->height;
-    window = SDL_CreateWindow(title, width, height, flags);
+    const SDL_WindowFlags flags =
+        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+    window = SDL_CreateWindow(title, (int)config->width, (int)config->height, flags);
     if (window == NULL) {
         tb_log("opening the window: %s", SDL_GetError());
         tb_platform_shutdown();
         return TB_ERR_PLATFORM;
     }
-    // The density is known only once there is a window. Asking for another size may be refused, for
-    // example by a tiling window manager, and then the window keeps the size it has.
-    const float density = pixel_density();
-    if (density != 1.0f) {
-        SDL_SetWindowSize(window, SDL_max((int)lroundf((float)width / density), 1),
-                          SDL_max((int)lroundf((float)height / density), 1));
+    // Tiling window managers let a window float if its limits allow only one size when it appears. So set
+    // them first and show it then; otherwise its size would be up to the layout, now and later.
+    tb_platform_set_size(config->width, config->height);
+    if (!SDL_ShowWindow(window)) {
+        tb_log("showing the window: %s", SDL_GetError());
+        tb_platform_shutdown();
+        return TB_ERR_PLATFORM;
     }
+    // The density is known only once the window is on a monitor.
+    if (pixel_density() != 1.0f) tb_platform_set_size(config->width, config->height);
     if (!SDL_GetWindowSizeInPixels(window, &last_width, &last_height)) last_width = last_height = 0;
     return TB_OK;
 }
@@ -90,6 +123,7 @@ void tb_platform_shutdown(void) {
     }
     if (window != NULL) SDL_DestroyWindow(window);
     window = NULL;
+    resize_until = 0;
     SDL_Quit();
 }
 
@@ -170,6 +204,17 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
         out->a = event->window.data1;
         out->b = event->window.data2;
         return out->a >= 0 && out->b >= 0;
+    // After these the size may be another one, or the old swapchain no longer fit, without an event
+    // for the size in pixels. A look at the swapchain is cheap.
+    case SDL_EVENT_WINDOW_SHOWN:
+    case SDL_EVENT_WINDOW_EXPOSED:
+    case SDL_EVENT_WINDOW_RESIZED:
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+    case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+        *resized = true;
+        return false;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         out->kind = TB_EVENT_FOCUS;
@@ -251,6 +296,7 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
 // full before the event for it is reached, so the size is also compared directly.
 int32_t tb_platform_poll(TbEvent *out, size_t out_len) {
     SDL_PumpEvents();
+    if (window != NULL) end_resize();
 
     bool resized = false;
     int width = 0, height = 0;

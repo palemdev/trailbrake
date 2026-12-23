@@ -31,12 +31,12 @@ extern "C" {
 #define TB_ERR_GRAPHICS (-6)   // Vulkan failed; details are on standard error
 #define TB_ERR_DEVICE_LOST (-7)
 #define TB_ERR_FILE (-8)       // a shader file is missing or malformed
-#define TB_SKIPPED 1           // tb_frame_*: nothing was drawn, as the window has no area
+#define TB_SKIPPED 1           // tb_frame_draw: nothing was presented, which is normal; see there
 
 // TbConfig.flags
 #define TB_INIT_VALIDATION 1u  // enable VK_LAYER_KHRONOS_validation; fail if it is missing
 #define TB_INIT_HEADLESS 2u    // no window; only tb_draw_offscreen works
-#define TB_INIT_NO_AUDIO 4u
+#define TB_INIT_NO_AUDIO 4u    // the two functions for sound return TB_ERR_STATE
 #define TB_INIT_VSYNC 8u
 
 typedef struct TbConfig {
@@ -47,6 +47,7 @@ typedef struct TbConfig {
 } TbConfig;
 
 // Opens everything. `title` and `shader_dir` are UTF-8 without a terminating zero. At most once per process.
+// Without an audio device it succeeds, prints a line on standard error, and the game is silent.
 int32_t tb_init(const TbConfig *config, const uint8_t *title, size_t title_len,
                 const uint8_t *shader_dir, size_t shader_dir_len);
 // Waits for the GPU, then frees everything.
@@ -81,6 +82,10 @@ typedef struct TbEvent {
 int32_t tb_poll_events(TbEvent *out, size_t out_len);
 // Strengths are 0 to 1. TB_ERR_ARGUMENT if there is no such pad; TB_ERR_PLATFORM if it can't rumble.
 int32_t tb_pad_rumble(uint32_t device, float low, float high, uint32_t duration_ms);
+// These three ask the window system, which may take a while or not do it. TB_ERR_STATE without a window.
+// Sizes are in pixels, 1 to 16384. TB_EVENT_RESIZED tells the real one: it can be a pixel off on a scaled
+// monitor, and a tiled window keeps its own. The user can't resize the window until a tb_poll_events that
+// comes a quarter of a second after the request.
 int32_t tb_window_set_size(uint32_t width, uint32_t height);
 int32_t tb_window_minimise(void);
 int32_t tb_window_restore(void);
@@ -142,6 +147,15 @@ int32_t tb_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba, 
 int32_t tb_texture_destroy(int32_t texture);
 
 // Draws and presents one frame. Returns TB_OK, TB_SKIPPED or an error. Recreates the swapchain itself.
+//
+// TB_SKIPPED means that nothing was presented, and that the next call tries again. There are two kinds:
+//   - The window has no area, or is minimised, hidden, or suspended by the compositor. The call returns at
+//     once, also with TB_INIT_VSYNC, so a loop that only draws has to sleep, or it uses all of a CPU core.
+//   - The compositor or the GPU didn't answer in time, mostly because the window is on a workspace that isn't
+//     shown. The call took about 0.1 s, or 1 s if it was the GPU.
+//
+// With TB_INIT_VSYNC, a call waits until the last frame is on the screen, so frames come at the display's
+// rate. Without it, they come as fast as the GPU draws them.
 int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_count,
                       const TbLineVertex *lines, size_t line_vertex_count,
                       const TbQuad *quads, size_t quad_count);
@@ -158,9 +172,11 @@ int32_t tb_debug_provoke_validation(void);
 
 // ---- Audio -----------------------------------------------------------------------------------
 
-// Queues mono samples from -1 to 1, which are clamped; one that is not finite counts as 0.
+// Queues mono samples from -1 to 1, which are clamped; one that is not finite counts as 0. Queues all or
+// none: TB_ERR_LIMIT if more than two seconds would wait. Without an audio device it drops them: TB_OK.
 int32_t tb_audio_push(const float *samples, size_t count);
-// Samples that are queued and not yet played, or an error.
+// Samples that are queued and not yet played, or an error. Always 0 without an audio device, so never push in
+// a loop until enough are queued: it would not end.
 int32_t tb_audio_queued(void);
 
 #ifdef __cplusplus

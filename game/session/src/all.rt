@@ -10,14 +10,17 @@
 
 mod clock;
 mod course;
+mod notes;
 mod runner;
 mod tape;
 #[cfg(test)]
 mod tests;
 
 pub use course::{Course, Stand};
+pub use notes::{Lapped, Note};
 pub use tape::{Jump, Tape};
 
+use notes::Mailbox;
 use replay::CarFile;
 use runner::{News, Orders, Prepared, Runner};
 use sim::Car;
@@ -25,6 +28,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tb_types::{LapTimes, Phase, RawInput, Snapshot};
+use timing::Details;
 
 /// What the thread saw of its own timing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +51,8 @@ pub struct Reading {
     pub phase: Phase,
     /// `None` on a road without laps.
     pub laps: Option<LapTimes>,
+    /// Sector times, and whether the lap will have a time at all.
+    pub details: Details,
     /// What began the latest epoch.
     pub last_jump: Jump,
     /// How often another car took the place of the first. `latest` is of the car that came last.
@@ -60,14 +66,16 @@ struct Shared {
     previous: Snapshot,
     /// The latest snapshot and what goes with it. Its time is in microseconds since the start.
     news: News,
+    mailbox: Mailbox,
 }
 
 impl Shared {
     fn new(first: News) -> Shared {
-        Shared { orders: Orders::new(), previous: first.snapshot, news: first }
+        Shared { orders: Orders::new(), previous: first.snapshot, news: first, mailbox: Mailbox::new() }
     }
 
-    fn publish(&mut self, news: &News) {
+    fn publish(&mut self, news: &News, fresh: &mut Vec<Note>) {
+        self.mailbox.put(fresh);
         self.previous = self.news.snapshot;
         self.news = *news;
     }
@@ -87,6 +95,7 @@ impl Shared {
                 Phase::Running
             },
             laps: news.laps,
+            details: news.details,
             last_jump: news.last_jump,
             reloads: news.reloads,
             has_rolled_over: news.has_rolled_over,
@@ -159,9 +168,18 @@ impl Session {
         held.reading(micros(&self.start))
     }
 
-    /// Stops the thread and waits for it.
-    pub fn stop(mut self) -> Timing {
-        self.end().unwrap_or(Timing { steps: 0, dropped: 0, faults: 0, longest_step_us: 0 })
+    /// Puts all that happened since the last call into `notes`, in order, in place of what is in there. Call it once a
+    /// frame, with the same `notes` each time. Whoever doesn't for 10 s loses samples.
+    pub fn take_notes(&self, notes: &mut Vec<Note>) {
+        notes::emptied(notes);
+        self.shared.lock().unwrap().mailbox.swap(notes);
+    }
+
+    /// Stops the thread and waits for it. `notes` gets the last ones, as from `take_notes`.
+    pub fn stop(mut self, notes: &mut Vec<Note>) -> Timing {
+        let timing = self.end();
+        self.take_notes(notes);
+        timing.unwrap_or(Timing { steps: 0, dropped: 0, faults: 0, longest_step_us: 0 })
     }
 
     /// `None` if the thread was stopped before.
@@ -191,6 +209,8 @@ fn run<C: Course, T: Tape>(shared: &Mutex<Shared>, mut runner: Runner<C, T>, sta
     loop {
         let orders = shared.lock().unwrap().orders.take();
         if orders.should_stop {
+            runner.notebook.finish();
+            shared.lock().unwrap().mailbox.put(&mut runner.notebook.fresh);
             return Timing {
                 steps: runner.steps,
                 dropped: runner.clock.dropped,
@@ -203,7 +223,7 @@ fn run<C: Course, T: Tape>(shared: &Mutex<Shared>, mut runner: Runner<C, T>, sta
         let after = micros(start);
         if let Some(news) = news {
             longest = longest.max(after - before);
-            shared.lock().unwrap().publish(&news);
+            shared.lock().unwrap().publish(&news, &mut runner.notebook.fresh);
         }
         let next = runner.next_turn(after);
         if next > after {

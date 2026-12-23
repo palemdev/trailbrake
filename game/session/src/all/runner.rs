@@ -6,10 +6,11 @@ use math::FORWARD;
 use replay::CarFile;
 use sim::{Car, Observer, State};
 use tb_types::{ControlInput, Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint, DT};
-use timing::Timer;
+use timing::{Details, Timer};
 
 use super::clock::Clock;
 use super::course::{Course, Stand};
+use super::notes::{Moment, Notebook};
 use super::tape::{Jump, Tape};
 
 /// How often a car that stands still because of a pause or a fault looks for new orders, in microseconds.
@@ -77,6 +78,7 @@ pub(super) struct News {
     pub(super) at: u64,
     pub(super) is_faulted: bool,
     pub(super) laps: Option<LapTimes>,
+    pub(super) details: Details,
     pub(super) last_jump: Jump,
     pub(super) reloads: u64,
     pub(super) has_rolled_over: bool,
@@ -120,6 +122,8 @@ pub(super) struct Runner<C, T> {
     /// `None` on a road without laps.
     timer: Option<Timer>,
     laps: Option<LapTimes>,
+    details: Details,
+    pub(super) notebook: Notebook,
     /// The last good one.
     pub(super) latest: Snapshot,
     /// The last place in this run where the car stood on the road with all its wheels.
@@ -156,6 +160,8 @@ impl<C: Course, T: Tape> Runner<C, T> {
             down: Presses::after(0),
             timer,
             laps: None,
+            details: Details::NONE,
+            notebook: Notebook::new(),
             latest,
             on_road: None,
             last_jump: Jump::Start,
@@ -167,7 +173,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             reloads: 0,
         };
         runner.tape.jump(Jump::Start, &runner.file, &runner.state);
-        runner.look_at_the_clock();
+        runner.see(latest, Some(Jump::Start), &RawInput::NONE);
         runner
     }
 
@@ -222,6 +228,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             at,
             is_faulted: self.is_faulted,
             laps: self.laps,
+            details: self.details,
             last_jump: self.last_jump,
             reloads: self.reloads,
             has_rolled_over: sim::has_rolled_over(&self.state),
@@ -240,7 +247,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
         match stepped {
             Ok(feedback) => {
                 let seen = self.observer.after(&self.car, &self.course, &self.state, &control, &feedback);
-                self.see(seen);
+                self.see(seen, None, raw);
                 if is_on_road(&self.latest) {
                     self.on_road = self.latest.place;
                 }
@@ -312,18 +319,20 @@ impl<C: Course, T: Tape> Runner<C, T> {
         self.down = Presses::after(raw.shift_down);
         self.tape.jump(why, &self.file, &state);
         let seen = self.observer.begin(&self.car, &self.course, &state);
-        self.see(seen);
+        self.see(seen, Some(why), raw);
     }
 
-    fn see(&mut self, seen: Snapshot) {
+    /// After each tick, and with the reason after each jump. The lap's clock and the notes hear of every snapshot.
+    fn see(&mut self, seen: Snapshot, jump: Option<Jump>, raw: &RawInput) {
         self.latest = seen;
-        self.look_at_the_clock();
-    }
-
-    /// The lap's clock hears of every snapshot, also of those after a jump.
-    fn look_at_the_clock(&mut self) {
         if let Some(timer) = &mut self.timer {
-            self.laps = Some(timer.after(&self.latest));
+            self.laps = Some(timer.after(&seen));
+            self.details = timer.details();
+        }
+        let now = Moment { time: self.steps, snapshot: &seen, laps: self.laps, details: self.details, raw };
+        match jump {
+            Some(why) => self.notebook.jump(why, &now),
+            None => self.notebook.tick(&now),
         }
     }
 }

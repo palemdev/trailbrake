@@ -473,13 +473,13 @@ fn sector_times() {
     assert!(car.timer.details() == Details { current: Splits::of(&[150]), ..begun });
     car.go_to(1.0);
     // At 301 m after 150 ticks, at 701 m after 350, and at 1 m after 500.
-    let after = Details { last: Splits::of(&[150, 200, 150]), ..begun };
+    let after = Details { last: Splits::of(&[150, 200, 150]), laps: 1, ..begun };
     assert!(car.timer.details() == after);
     // It stands for 30 ticks in the second sector.
     car.go_to(401.0);
     car.drive(&[401.0; 30]);
     car.go_to(1.0);
-    let after = Details { last: Splits::of(&[150, 230, 150]), ..after };
+    let after = Details { last: Splits::of(&[150, 230, 150]), laps: 2, ..after };
     assert!(car.timer.details() == after && car.times.last == done(530, true));
     // A lap that gets no time has no sectors either, and leaves the last ones as they are.
     car.go_to(501.0);

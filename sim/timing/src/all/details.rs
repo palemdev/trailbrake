@@ -45,10 +45,13 @@ pub struct Details {
     pub current: Splits,
     /// Of `LapTimes::last`.
     pub last: Splits,
+    /// How many laps got a time so far. It tells two laps apart that have the same one.
+    pub laps: u64,
 }
 
 impl Details {
-    pub const NONE: Details = Details { is_whole: false, current: Splits::NONE, last: Splits::NONE };
+    pub const NONE: Details =
+        Details { is_whole: false, current: Splits::NONE, last: Splits::NONE, laps: 0 };
 }
 
 #[derive(Clone, Debug)]
@@ -68,6 +71,7 @@ impl Record {
         if let News::Completed { lap, .. } = news {
             self.split(clock.course().starts().len() + 1, lap.ticks);
             self.now.last = self.now.current;
+            self.now.laps += 1;
         }
         let Stage::Timed(running) = clock.stage() else {
             self.begin(false);

@@ -1,6 +1,6 @@
 # M2: time trial, ghosts and replays
 
-Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1, 3a and 3d, and of step 2 `PHYSICS` and the digest of a file.
+Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1, 2, 3a and 3d, except for recording format 4 and the header's writer, which wait for the setup and the menus. The time per tick with notes isn't measured yet.
 
 ## Overview
 
@@ -182,7 +182,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | Recording format | 4, as above, together with the setup plan |
 | `text` | `digest(text, without)`, which leaves out sections and single fields. **Done.** The header uses the menus' writer and lenient reader. |
 | Track file | `start = -250`; `tools/track/check.py` allows up to 400 m. **Done.** |
-| `session` | `take_notes`, and `stop` returns the last ones |
+| `session` | `take_notes`, and `stop` gives the last ones. `Reading::details` has the sectors. **Done.** |
 | `tools/check_packages.py`, `sim/stock.sh` | `sim/trace` |
 | **From the menus** | As planned there: the store with folders and `read_start`, `Shown`, the bar, driving controls as answers, and two settings (ghost on or off, the picked lap). Besides that, `Shown` has to carry the replay's speed, and a screen has to hear that focus or gamepad are lost. Entries: "Laps" on the start screen and in the pause, and there also "Ghost" and "Watch this drive". |
 | **From the looks** | The see-through car, as planned there. We say how solid it is in each frame. A lap that is watched finds its car's model by the car's name. |

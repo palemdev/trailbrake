@@ -165,7 +165,7 @@ fn driven(
         let reading = game.session.read();
         take_picture(backend, &mut game.painter, &reading, game.aids, statistics.frames_per_second(), path)?;
     }
-    let timing = game.session.stop();
+    let timing = game.session.stop(&mut Vec::new());
     // The session has dropped its tape.
     let recording = match game.writer.take().and_then(|writer| writer.finish()) {
         Some(path) => format!("recording: {path}"),

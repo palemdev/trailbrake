@@ -3,7 +3,7 @@
 use super::clock::{Clock, TICK, WAKING, share};
 use super::course::kept_on;
 use super::runner::{News, Orders, Prepared, Runner};
-use super::{Course, Jump, Session, Shared, Stand, Tape};
+use super::{Course, Jump, Lapped, Note, Session, Shared, Stand, Tape};
 use aids::{AidsParams, Slips};
 use chassis::{AxleParams, ChassisParams};
 use math::{Lut, Quat, Vec3, ZERO, vec3};
@@ -16,6 +16,8 @@ use tb_types::{
     Aids, ControlInput, Ground, Lap, Phase, Plane, RawInput, Road, Segment, Snapshot, Source, Surface, SurfaceKind, TrackInfo,
     TrackPoint,
 };
+use timing::Splits;
+use trace::{Recorder, Sample};
 use tyre::MagicFormula;
 
 fn table(points: &[(f64, f64)]) -> Lut {
@@ -154,7 +156,7 @@ impl<C: Course, T: Tape> Stage<C, T> {
         let orders: Orders = self.shared.orders.take();
         let news = self.runner.turn(now, orders);
         if let Some(news) = &news {
-            self.shared.publish(news);
+            self.shared.publish(news, &mut self.runner.notebook.fresh);
         }
         news
     }
@@ -723,7 +725,12 @@ fn another_car_comes_also_during_a_pause_and_after_faults() {
 
 /// Carries the car once around the ring at 90 m/s, a bit further each tick, from just before the line to just after it.
 fn carry_around(stage: &mut Stage<Ring, ()>) {
-    for tick in 0..3_600 {
+    carry(stage, 0, 3_600);
+}
+
+/// It passes the line in ticks 12, 3503 and 6993.
+fn carry(stage: &mut Stage<Ring, ()>, from: u32, to: u32) {
+    for tick in from..to {
         let angle = (tick as f64 * 0.09 - 1.0) / RADIUS;
         let chassis = &mut stage.runner.state.chassis;
         chassis.position = vec3(RADIUS * angle.sin(), RADIUS - RADIUS * angle.cos(), 0.46);
@@ -748,6 +755,103 @@ fn another_car_has_no_laps_yet() {
     stage.run_to(stage.wakes);
     let laps = stage.shared.reading(0).laps.unwrap();
     assert!(laps.lap == Lap::None && laps.last.is_none() && laps.best.is_none());
+}
+
+fn notes<C: Course, T: Tape>(stage: &mut Stage<C, T>) -> Vec<Note> {
+    let mut notes = Vec::new();
+    super::notes::emptied(&mut notes);
+    stage.shared.mailbox.swap(&mut notes);
+    notes
+}
+
+fn laps_in(notes: &[Note]) -> Vec<Lapped> {
+    notes.iter().filter_map(|note| if let Note::Lap(lap) = note { Some(*lap) } else { None }).collect()
+}
+
+fn samples_in(notes: &[Note]) -> Vec<(Sample, bool)> {
+    let sample = |note: &Note| if let Note::Sample { sample, is_break } = note { Some((*sample, *is_break)) } else { None };
+    notes.iter().filter_map(sample).collect()
+}
+
+/// Two laps of the same time, the second one with ABS in a single tick. It ends right before another car comes.
+#[test]
+fn each_lap_is_noted_once_and_before_the_next_car() {
+    let mut stage = Stage::on(Ring::new(), ());
+    carry(&mut stage, 0, 4000);
+    let mut all = notes(&mut stage);
+    stage.shared.orders.raw.aids.has_abs = true;
+    carry(&mut stage, 4000, 4001);
+    stage.shared.orders.raw.aids.has_abs = false;
+    carry(&mut stage, 4001, 7300);
+    let last = stage.shared.reading(0).laps.unwrap();
+    all.extend(notes(&mut stage));
+    let laps = laps_in(&all);
+    assert!(laps.len() == 2 && laps[0].is_valid && laps[1].is_valid && last.last.unwrap().ticks == laps[1].ticks);
+    assert!(near(laps[0].ticks as f64, 3490.7, 1.0) && laps[1].end == laps[0].end + laps[1].ticks);
+    assert!(laps[0].splits == Splits::of(&[laps[0].ticks]) && !laps[0].is_automatic);
+    assert!(laps[0].aids == Aids::NONE && laps[1].aids == Aids { has_abs: true, has_traction_control: false });
+
+    // Each can be cut out of the path.
+    let mut recorder = Recorder::new();
+    for (sample, is_break) in samples_in(&all) {
+        recorder.push(&sample, is_break);
+    }
+    let path = recorder.path().unwrap();
+    for lap in &laps {
+        let piece = path.piece(lap.end - lap.ticks, lap.end).unwrap();
+        assert!(piece.start() == lap.end - lap.ticks && piece.end() == lap.end);
+    }
+
+    // The note of a lap comes right after the sample at the line.
+    let at = all.iter().position(|note| matches!(note, Note::Lap(_))).unwrap();
+    assert!(matches!(all[at - 1], Note::Sample { sample, .. } if sample.time == laps[0].end));
+}
+
+#[test]
+fn a_lap_that_ends_as_another_car_comes_is_the_old_cars() {
+    let mut stage = Stage::on(Ring::new(), ());
+    let mut tick = 0;
+    while laps_in(&stage.shared.mailbox.notes()).is_empty() {
+        carry(&mut stage, tick, tick + 1);
+        tick += 1;
+    }
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.run_to(stage.wakes);
+    let all = notes(&mut stage);
+    let count = all.len();
+    assert!(matches!(all[count - 3], Note::Lap(_)) && all[count - 2] == Note::Jump(Jump::Reload));
+    assert!(matches!(all[count - 1], Note::Sample { sample, is_break: true } if sample.lap == Lap::None));
+    // Its laps count from none too.
+    carry(&mut stage, 0, 3_600);
+    assert!(laps_in(&notes(&mut stage)).len() == 1);
+}
+
+#[test]
+fn a_jump_is_noted_between_the_last_tick_and_the_new_place() {
+    let mut stage = Stage::new();
+    stage.run_to(30_500);
+    stage.shared.orders.wants_reset = true;
+    stage.run_to(31_500);
+    let all = notes(&mut stage);
+    let times: Vec<(u64, bool)> = samples_in(&all).iter().map(|(sample, is_break)| (sample.time, *is_break)).collect();
+    // The time goes on, and the reset took none.
+    assert!(times == vec![(0, false), (20, false), (30, false), (30, true)]);
+    assert!(all[0] == Note::Jump(Jump::Start) && all[4] == Note::Jump(Jump::Reset) && all.len() == 6);
+    assert!(notes(&mut stage).is_empty());
+}
+
+#[test]
+fn notes_that_nobody_fetches_leave_a_gap_and_take_no_more_memory() {
+    let mut stage = Stage::on(Ring::new(), ());
+    let room = stage.shared.mailbox.notes().capacity();
+    carry(&mut stage, 0, 25_000);
+    let all = notes(&mut stage);
+    assert!(all.capacity() == room && samples_in(&all).len() == 700 && samples_in(&all).iter().all(|sample| !sample.1));
+    // Laps are still all there.
+    assert!(laps_in(&all).len() == 7);
+    carry(&mut stage, 25_000, 25_100);
+    let after = samples_in(&notes(&mut stage));
+    assert!(after[0].1 && after[1..].iter().all(|sample| !sample.1));
 }
 
 #[test]
@@ -962,14 +1066,22 @@ fn the_real_thread_steps_pauses_and_stops() {
     thread::sleep(Duration::from_millis(50));
     let changed = session.read();
     assert!(changed.latest.epoch == 2 && changed.reloads == 1 && changed.phase == Phase::Paused);
-    let timing = session.stop();
+    let mut notes = Vec::new();
+    session.take_notes(&mut notes);
+    assert!(notes[0] == Note::Jump(Jump::Start) && samples_in(&notes).len() > 7);
+    session.set_paused(false);
+    thread::sleep(Duration::from_millis(50));
+    let timing = session.stop(&mut notes);
     assert!(timing.steps > 100 && timing.faults == 0);
+    // Up to the very last tick.
+    let samples = samples_in(&notes);
+    assert!(samples[samples.len() - 1].0.time == timing.steps && !samples[0].1);
 }
 
 #[test]
 #[unconfined]
 fn a_session_ends_at_once_or_when_it_is_dropped() {
-    let timing = Session::start(car(), None, Plane::FLAT, ()).unwrap().stop();
+    let timing = Session::start(car(), None, Plane::FLAT, ()).unwrap().stop(&mut Vec::new());
     assert!(timing.dropped == 0 && timing.faults == 0);
     let session = Session::start(car(), None, Plane::FLAT, ()).unwrap();
     session.set_paused(true);

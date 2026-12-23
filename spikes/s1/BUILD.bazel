@@ -1,0 +1,45 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+
+_DEPS = [
+    "//backend/tb_backend",
+    "@rattle//library/std",
+]
+
+# The one that counts: its verdict takes the backend's functions as axioms, and lists them in s1.verdict.axioms.
+rattle_binary(
+    name = "s1",
+    axioms = ["tb_backend::all::ffi::*"],
+    cc_deps = [],
+    foreign_stack = 4 << 20,
+    o3 = True,
+    deps = _DEPS,
+)
+
+# The same program without proofs, for quick runs.
+rattle_binary(
+    name = "s1_fast",
+    cc_deps = [],
+    foreign_stack = 4 << 20,
+    o3 = True,
+    proved = False,
+    deps = _DEPS,
+)
+
+# Preloaded by check.sh, it gives SDL a gamepad that no other program sees.
+cc_binary(
+    name = "virtual_pad.so",
+    srcs = ["virtual_pad.c"],
+    copts = [
+        "-std=c17",
+        "-D_GNU_SOURCE",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    linkopts = [
+        "-lSDL3",
+        "-ldl",
+    ],
+    linkshared = True,
+)

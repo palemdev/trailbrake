@@ -1,0 +1,224 @@
+//! The window, the GPU, gamepads and sound, through the C backend.
+//!
+//! `Backend` stands for the running backend. It can't leave the thread that started it, so the backend only ever
+//! sees one thread. No foreign function, raw result code or raw event is visible outside this crate.
+
+mod event;
+mod ffi;
+mod layout;
+mod types;
+
+pub use event::{Event, PadId};
+pub use layout::LAYOUT;
+pub use types::{Camera, Draw, LineVertex, Mesh, Quad, Stats, Texture, Vertex, WHITE};
+
+use ffi::{RawConfig, RawEvent};
+use std::marker::PhantomData;
+
+/// How many events cross at a time.
+const EVENT_BATCH: usize = 64;
+/// One `poll` takes no more than this many batches, so that it ends even if events arrive as fast as they are read.
+const MAX_BATCHES: usize = 1024;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Error {
+    /// The backend was started before, or has no window or no sound.
+    State,
+    /// Another thread owns the backend. A `Backend` can't be on that thread, so only `start` gives this.
+    Thread,
+    /// A stale handle, a wrong size, or a float that isn't finite.
+    Argument,
+    /// A fixed limit is reached.
+    Limit,
+    /// SDL failed. The details are on standard error, as for the next three.
+    Platform,
+    /// Vulkan failed.
+    Graphics,
+    DeviceLost,
+    /// A shader file is missing or malformed.
+    File,
+    /// A code that this crate doesn't know.
+    Unknown(i32),
+}
+
+impl Error {
+    fn of(code: i32) -> Error {
+        match code {
+            -1 => Error::State,
+            -2 => Error::Thread,
+            -3 => Error::Argument,
+            -4 => Error::Limit,
+            -5 => Error::Platform,
+            -6 => Error::Graphics,
+            -7 => Error::DeviceLost,
+            -8 => Error::File,
+            _ => Error::Unknown(code),
+        }
+    }
+}
+
+/// For a function that gives a handle or a count.
+fn value(code: i32) -> Result<i32, Error> {
+    if code < 0 { Err(Error::of(code)) } else { Ok(code) }
+}
+
+/// For a function that gives nothing.
+fn done(code: i32) -> Result<(), Error> {
+    if code == 0 { Ok(()) } else { Err(Error::of(code)) }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Frame {
+    Shown,
+    /// The window has no area or isn't visible. This can return at once, so a loop has to pace itself.
+    Skipped,
+}
+
+#[derive(Clone, Copy)]
+pub struct Config {
+    /// Of the window, in pixels. The window system may choose another size, which comes as `Event::Resized`.
+    pub width: u32,
+    pub height: u32,
+    /// Samples per second.
+    pub audio_rate: u32,
+    /// Vulkan's validation layer. `Backend::start` fails if it isn't installed.
+    pub validation: bool,
+    /// No window, and only `draw_offscreen` works.
+    pub headless: bool,
+    pub audio: bool,
+    pub vsync: bool,
+}
+
+/// What to draw. Quads are on top of lines and meshes, and later ones on top of earlier ones.
+#[derive(Clone, Copy)]
+pub struct Scene<'a> {
+    pub camera: &'a Camera,
+    pub draws: &'a [Draw],
+    /// Two for each line.
+    pub lines: &'a [LineVertex],
+    pub quads: &'a [Quad],
+}
+
+/// The running backend, which ends when this is dropped.
+pub struct Backend {
+    /// A raw pointer is neither `Send` nor `Sync`, so this isn't either.
+    stays_on_its_thread: PhantomData<*mut u8>,
+}
+
+impl Backend {
+    /// Works once in the life of a process, unless it refuses the arguments.
+    pub fn start(config: &Config, title: &str, shader_dir: &str) -> Result<Backend, Error> {
+        let mut flags = 0;
+        if config.validation {
+            flags |= ffi::INIT_VALIDATION;
+        }
+        if config.headless {
+            flags |= ffi::INIT_HEADLESS;
+        }
+        if !config.audio {
+            flags |= ffi::INIT_NO_AUDIO;
+        }
+        if config.vsync {
+            flags |= ffi::INIT_VSYNC;
+        }
+        let raw = RawConfig { width: config.width, height: config.height, flags, audio_rate: config.audio_rate };
+        done(ffi::tb_init(&raw, title.as_bytes(), shader_dir.as_bytes()))?;
+        Ok(Backend { stays_on_its_thread: PhantomData })
+    }
+
+    /// Ends the backend as a drop does, and says how that went.
+    pub fn close(self) -> Result<(), Error> {
+        // The drop that follows shuts down again, which the backend refuses without doing anything.
+        done(ffi::tb_shutdown())
+    }
+
+    /// Adds all pending events to `events`.
+    pub fn poll(&mut self, events: &mut Vec<Event>) -> Result<(), Error> {
+        let mut raw = [RawEvent::EMPTY; EVENT_BATCH];
+        for _ in 0..MAX_BATCHES {
+            let count = value(ffi::tb_poll_events(&mut raw))? as usize;
+            for i in 0..count.min(EVENT_BATCH) {
+                if let Some(event) = Event::of(&raw[i]) {
+                    events.push(event);
+                }
+            }
+            if count < EVENT_BATCH {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Strengths are 0 to 1, and a duration of 0 stops the pad.
+    pub fn rumble(&mut self, pad: PadId, low: f32, high: f32, milliseconds: u32) -> Result<(), Error> {
+        done(ffi::tb_pad_rumble(pad.0, low, high, milliseconds))
+    }
+
+    pub fn set_window_size(&mut self, width: u32, height: u32) -> Result<(), Error> {
+        done(ffi::tb_window_set_size(width, height))
+    }
+
+    pub fn minimise(&mut self) -> Result<(), Error> {
+        done(ffi::tb_window_minimise())
+    }
+
+    pub fn restore(&mut self) -> Result<(), Error> {
+        done(ffi::tb_window_restore())
+    }
+
+    pub fn stats(&self) -> Result<Stats, Error> {
+        let mut stats = Stats::EMPTY;
+        done(ffi::tb_stats(&mut stats))?;
+        Ok(stats)
+    }
+
+    /// `indices` are triangles.
+    pub fn create_mesh(&mut self, vertices: &[Vertex], indices: &[u32]) -> Result<Mesh, Error> {
+        Ok(Mesh(value(ffi::tb_mesh_create(vertices, indices))?))
+    }
+
+    pub fn destroy_mesh(&mut self, mesh: Mesh) -> Result<(), Error> {
+        done(ffi::tb_mesh_destroy(mesh.0))
+    }
+
+    /// `rgba` has four bytes for each pixel, in sRGB, from the top row down.
+    pub fn create_texture(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<Texture, Error> {
+        Ok(Texture(value(ffi::tb_texture_create(width, height, rgba))?))
+    }
+
+    pub fn destroy_texture(&mut self, texture: Texture) -> Result<(), Error> {
+        done(ffi::tb_texture_destroy(texture.0))
+    }
+
+    /// Draws one frame in the window.
+    pub fn draw(&mut self, scene: &Scene) -> Result<Frame, Error> {
+        let code = value(ffi::tb_frame_draw(scene.camera, scene.draws, scene.lines, scene.quads))?;
+        Ok(if code == ffi::SKIPPED { Frame::Skipped } else { Frame::Shown })
+    }
+
+    /// Draws into `rgba`, which has to have `width * height * 4` bytes. It needs no visible window.
+    pub fn draw_offscreen(&mut self, width: u32, height: u32, scene: &Scene, rgba: &mut [u8]) -> Result<(), Error> {
+        done(ffi::tb_draw_offscreen(width, height, scene.camera, scene.draws, scene.lines, scene.quads, rgba))
+    }
+
+    /// Makes one harmless mistake, which `Stats::validation_errors` then counts if validation works.
+    pub fn provoke_validation(&mut self) -> Result<(), Error> {
+        done(ffi::tb_debug_provoke_validation())
+    }
+
+    /// Queues mono samples from -1 to 1: all of them, or none and `Error::Limit`.
+    pub fn push_audio(&mut self, samples: &[f32]) -> Result<(), Error> {
+        done(ffi::tb_audio_push(samples))
+    }
+
+    /// Samples that wait to be played.
+    pub fn queued_audio(&self) -> Result<usize, Error> {
+        Ok(value(ffi::tb_audio_queued())? as usize)
+    }
+}
+
+impl Drop for Backend {
+    fn drop(&mut self) {
+        let _ = ffi::tb_shutdown();
+    }
+}

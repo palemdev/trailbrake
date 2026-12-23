@@ -1,8 +1,27 @@
-//! The body, the suspension and the air. STUB: the types and signatures are fixed, the bodies are not written.
+//! The body, the suspension and the air.
+//!
+//! The body is rigid. Each wheel is a point mass that slides along the body's z axis and otherwise
+//! moves with it, so whatever the ground does to a wheel sideways goes straight into the body, and
+//! what it does along that axis goes through the suspension. Wheel spin belongs to the powertrain.
 //!
 //! Wheels are in the order front left, front right, rear left, rear right.
 
-use s2_math::{Lut, Quat, Vec3, IDENTITY, ZERO};
+use s2_math::{vec3, Lut, Quat, Vec3, IDENTITY, ZERO};
+
+mod contact;
+mod dynamics;
+mod geometry;
+mod suspension;
+#[cfg(test)]
+mod tests;
+mod valid;
+
+pub use contact::contacts;
+pub use dynamics::advance;
+pub use geometry::wheel_centres;
+
+/// In m/s^2, along the world's -z axis.
+pub const GRAVITY: f64 = 9.81;
 
 /// One axle. Its two sides are mirror images.
 #[derive(Clone, Debug)]
@@ -14,11 +33,13 @@ pub struct AxleParams {
     pub spring: f64,
     pub bump_damping: f64,
     pub rebound_damping: f64,
+    /// Force at each wheel per metre that one side's travel differs from the other's.
     pub anti_roll: f64,
     /// Travel in m from the design position to each stop, and the stops' stiffness.
     pub bump_travel: f64,
     pub droop_travel: f64,
     pub stop_stiffness: f64,
+    /// Height above the ground.
     pub roll_centre: f64,
     pub unsprung_mass: f64,
     pub tyre_radius: f64,
@@ -49,12 +70,6 @@ pub struct ChassisParams {
     pub drag: f64,
     pub downforce_front: f64,
     pub downforce_rear: f64,
-}
-
-impl ChassisParams {
-    pub fn is_valid(&self) -> bool {
-        false
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,10 +103,14 @@ pub struct WheelContact {
     pub forward: Vec3,
     pub left: Vec3,
     pub normal: Vec3,
-    /// Of the hub over the ground, along `forward` and `left`.
+    /// Of the contact point over the ground along `forward` and `left`, if the wheel didn't turn
+    /// about its axle. Without camber, `speed_forward` is the hub's.
     pub speed_forward: f64,
     pub speed_left: f64,
+    /// Against the ground, positive if the top leans to the wheel's left.
     pub camber: f64,
+    /// The lever of `WheelForce::forward` about the axle, which is the hub's height over the ground
+    /// but for camber.
     pub rolling_radius: f64,
 }
 
@@ -106,47 +125,15 @@ pub struct WheelForce {
     pub axle_torque: f64,
 }
 
-/// At rest above the origin, at the design position and facing x.
-pub fn initial(_params: &ChassisParams) -> ChassisState {
+/// At rest above the origin, at the design position and facing x. On level ground through the
+/// origin this is the equilibrium.
+pub fn initial(params: &ChassisParams) -> ChassisState {
     ChassisState {
-        position: ZERO,
+        position: vec3(0.0, 0.0, params.mass_height),
         velocity: ZERO,
         orientation: IDENTITY,
         angular_velocity: ZERO,
         travel: [0.0; 4],
         travel_speed: [0.0; 4],
     }
-}
-
-/// Where each wheel's centre is, so that the caller can look up the ground below it.
-pub fn wheel_centres(_params: &ChassisParams, _state: &ChassisState) -> [Vec3; 4] {
-    [ZERO; 4]
-}
-
-/// `steering` is -1 to 1, positive to the left.
-pub fn contacts(_params: &ChassisParams, _state: &ChassisState, _steering: f64, ground: &[Ground; 4]) -> [WheelContact; 4] {
-    let none = WheelContact {
-        load: 0.0,
-        point: ground[0].point,
-        forward: ZERO,
-        left: ZERO,
-        normal: ground[0].normal,
-        speed_forward: 0.0,
-        speed_left: 0.0,
-        camber: 0.0,
-        rolling_radius: 0.0,
-    };
-    [none; 4]
-}
-
-/// Integrates over `dt` with semi-implicit Euler. Returns the steering rack's force in N, positive
-/// if it turns the wheels to the left.
-pub fn advance(
-    _params: &ChassisParams,
-    _state: &mut ChassisState,
-    _contacts: &[WheelContact; 4],
-    _forces: &[WheelForce; 4],
-    _dt: f64,
-) -> f64 {
-    0.0
 }

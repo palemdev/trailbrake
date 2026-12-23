@@ -170,3 +170,111 @@ fn slips_out_of_range_are_refused() {
         assert!(!AidsParams { traction_control: Slips { slip: 0.1, slip_turning: slip }, ..PARAMS }.is_valid());
     }
 }
+
+/// Rolling in a steady turn without slip, with another radius and track at each axle.
+#[test]
+fn a_turn_doesnt_mislead_it_about_the_speed() {
+    let build = Build { ahead: [1.1, -1.4], aside: [0.6, 0.9], radius: [0.27, 0.34], ..BUILD };
+    for (yaw_rate, steering) in [(0.9, 0.7), (-0.9, -0.7), (0.9, -0.3)] {
+        let speed = 11.0;
+        let angle = steering * build.steering_lock;
+        let mut sensors = Sensors { yaw_rate, steering, ..rolling(0.0) };
+        for wheel in 0..4 {
+            let axle = wheel / 2;
+            let side = if wheel % 2 == 0 { build.aside[axle] } else { -build.aside[axle] };
+            let (ahead, left) = (speed - yaw_rate * side, yaw_rate * build.ahead[axle]);
+            let turned = if wheel < 2 { angle } else { 0.0 };
+            sensors.wheel_spin[wheel] =
+                (ahead * elementary::cos(turned) + left * elementary::sin(turned)) / build.radius[axle];
+        }
+        for (brake, throttle) in [(0.0, 0.0), (0.05, 0.0), (0.0, 0.5)] {
+            let mut state = initial();
+            for _ in 0..1500 {
+                state.push_left = yaw_rate * speed;
+                step(&PARAMS, &build, &mut state, Aids::ALL, &Sensors { brake, throttle, ..sensors }, DT);
+                assert!(near(state.forward, speed, 0.02) && near(state.left, 0.0, 0.02));
+            }
+            // The driven wheels roll, so they don't slip.
+            assert!(near(state.drive_slip, 0.0, 0.003));
+        }
+    }
+}
+
+/// The same second in ticks of half the length.
+#[test]
+fn the_length_of_a_tick_makes_no_difference() {
+    let drive = |ticks: usize| {
+        let dt = 1.0 / ticks as f64;
+        let mut state = initial();
+        for _ in 0..200 {
+            step(&PARAMS, &BUILD, &mut state, Aids::ALL, &rolling(30.0), DT);
+        }
+        let mut sums = [0.0; 3];
+        for i in 0..ticks {
+            let time = i as f64 * dt;
+            let swing = 0.12 * elementary::sin(20.0 * time);
+            // The left wheels slip more, and first they are braked and then driven.
+            let is_braked = time < 0.5;
+            let slips = if is_braked { [-0.16 + swing, -0.08, -0.08, -0.08] } else { [0.0, 0.0, 0.12 + swing, 0.08] };
+            let speed = 30.0 - 8.0 * time.min(0.5);
+            let sensors = Sensors {
+                wheel_spin: slips.map(|slip| speed * (1.0 + slip) / 0.3),
+                brake: is_braked as u32 as f64,
+                throttle: 1.0 - is_braked as u32 as f64,
+                ..rolling(0.0)
+            };
+            state.push_forward = if is_braked { -8.0 } else { 0.0 };
+            let caps = step(&PARAMS, &BUILD, &mut state, Aids::ALL, &sensors, dt);
+            sums[0] += caps.brakes[0] * dt;
+            sums[1] += caps.brakes[1] * dt;
+            sums[2] += caps.throttle * dt;
+        }
+        sums
+    };
+    let (whole, half) = (drive(1000), drive(2000));
+    // Both have something to do all the time.
+    assert!(whole[0] < 0.9 && whole[1] < whole[0] + 0.5 && whole[2] < 0.95);
+    for i in 0..3 {
+        assert!(near(whole[i], half[i], 0.004));
+    }
+}
+
+#[test]
+fn wheels_that_spin_backwards_are_held_too() {
+    let slow = Sensors { gear: -1, throttle: 1.0, ..rolling(-3.0) };
+    let mut state = initial();
+    assert!(run(&mut state, Aids::ALL, &slow, 200).throttle == 1.0);
+    let front = slow.wheel_spin[0];
+    let spinning = Sensors { wheel_spin: [front, front, 3.0 * front, front], ..slow };
+    assert!(run(&mut state, Aids::ALL, &spinning, 100).throttle < 0.1);
+}
+
+/// Whoever presses a pedal half way gives the aid that much to begin with, and not a whole pedal.
+#[test]
+fn an_aid_begins_where_the_foot_is() {
+    let mut state = initial();
+    run(&mut state, Aids::ALL, &rolling(30.0), 200);
+    let mut other = state;
+    let slides = Sensors { wheel_spin: [50.0; 4], brake: 0.3, ..rolling(0.0) };
+    assert!(run(&mut state, Aids::ALL, &slides, 1).brakes.iter().all(|cap| *cap < 0.3));
+    let spins = Sensors { wheel_spin: [100.0, 100.0, 140.0, 140.0], throttle: 0.4, ..rolling(0.0) };
+    assert!(run(&mut other, Aids::ALL, &spins, 1).throttle < 0.4);
+}
+
+/// The rear brakes only let go for a look when the wheels have stood for long at a stretch.
+#[test]
+fn short_slides_dont_add_up() {
+    let mut state = initial();
+    run(&mut state, Aids::NONE, &rolling(30.0), 200);
+    let locked = Sensors { wheel_spin: [0.0; 4], brake: 1.0, ..rolling(0.0) };
+    let mut has_probed = false;
+    for i in 0..4000 {
+        // Locked for 0.1 s and rolling for 0.1 s, in turns.
+        let is_locked = i / 100 % 2 == 0;
+        state.push_forward = if is_locked { -7.0 } else { 0.0 };
+        let sensors = if is_locked { locked } else { rolling(state.forward) };
+        run(&mut state, Aids::ALL, &sensors, 1);
+        has_probed = has_probed || state.probing > 0.0;
+    }
+    assert!(!has_probed);
+}

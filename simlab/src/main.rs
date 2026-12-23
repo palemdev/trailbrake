@@ -12,6 +12,7 @@ mod bicycle;
 mod bumps;
 mod drive;
 mod estimate;
+mod gaps;
 mod lap;
 mod manoeuvres;
 mod numbers;
@@ -33,7 +34,8 @@ manoeuvres: rest, symmetry, coast, launch, gearing, brake, abs, traction, skidpa
             timestep, determinism, threads, bench,
             or all (the default), which includes csv and ends with the table of the vehicle test suite,
             or hashes, to compare what two compilers make of the simulation,
-            or numbers, for simlab/check/handling.py";
+            or numbers, for simlab/check/handling.py,
+            or gaps, for what the aids don't do well yet";
 
 const CAR_FILE: &str = "content/cars/roadster.car";
 
@@ -84,7 +86,7 @@ const ALL: [&str; 18] = [
 ];
 
 fn is_manoeuvre(name: &str) -> bool {
-    let mut is_known = name == "all" || name == "hashes" || name == "numbers";
+    let mut is_known = name == "all" || name == "hashes" || name == "numbers" || name == "gaps";
     for known in ALL {
         is_known = is_known || name == known;
     }
@@ -111,6 +113,7 @@ fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
         "csv" => replay::csv(car, report, csv_path),
         "threads" => threads::threads(car, report),
         "numbers" => numbers::numbers(car, report),
+        "gaps" => gaps::gaps(car, report),
         "hashes" => replay::hashes(car, report),
         _ => replay::bench(car, report),
     }

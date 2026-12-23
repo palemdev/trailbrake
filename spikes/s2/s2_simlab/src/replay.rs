@@ -1,0 +1,241 @@
+//! What needs a recorded drive: determinism, telemetry and timing.
+
+use crate::drive::{Driver, FLAT, Run, speed, varied, yaw_rate};
+use crate::estimate::KMH;
+use crate::report::{Report, shown};
+use s2_sim::{Car, ControlInput, State};
+use std::fs::File;
+use std::hint::black_box;
+use std::io::{self, BufWriter, Write};
+use std::thread;
+use std::time::Instant;
+
+struct Recording {
+    inputs: Vec<ControlInput>,
+    hash: u64,
+}
+
+/// Drives in a closed loop for `seconds`, and keeps the input of every step.
+fn record(car: &Car, report: &mut Report, seconds: f64) -> Recording {
+    let mut run = Run::new(car, FLAT, s2_sim::initial(car));
+    let mut driver = Driver::new(car);
+    let mut inputs = Vec::new();
+    let mut hashes = Hashes::new();
+    let mut fastest = 0.0_f64;
+    while run.seconds() < seconds {
+        let input = varied(&mut driver, &run.state, run.seconds());
+        inputs.push(input);
+        if !run.step(&input) {
+            break;
+        }
+        hashes.add(&run.state);
+        fastest = fastest.max(speed(&run.state));
+    }
+    run.check_fault(report);
+    report.at_least("greatest speed of the drive", fastest / KMH, 100.0, "km/h");
+    Recording { inputs, hash: hashes.value }
+}
+
+/// One number for the states of a whole run. It takes every 50th.
+struct Hashes {
+    value: u64,
+}
+
+impl Hashes {
+    fn new() -> Hashes {
+        Hashes { value: 0xcbf2_9ce4_8422_2325 }
+    }
+
+    fn add(&mut self, state: &State) {
+        if state.tick % 50 == 0 {
+            self.value = (self.value ^ s2_sim::hash(state)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+}
+
+fn replay(car: &Car, inputs: &[ControlInput]) -> u64 {
+    let mut run = Run::new(car, FLAT, s2_sim::initial(car));
+    let mut hashes = Hashes::new();
+    for i in 0..inputs.len() {
+        if !run.step(&inputs[i]) {
+            break;
+        }
+        hashes.add(&run.state);
+    }
+    hashes.value
+}
+
+pub fn determinism(car: &Car, report: &mut Report) {
+    report.title("determinism: 20 s of driving, replayed");
+    let recording = record(car, report, 20.0);
+    let (other_car, other_inputs) = (car.clone(), recording.inputs.clone());
+    let other = thread::spawn(move || replay(&other_car, &other_inputs));
+    let here = replay(car, &recording.inputs);
+    let there = other.join().unwrap();
+    let wanted = recording.hash;
+    report.holds("replay on this thread", here == wanted, &format!("{here:016x}, expected {wanted:016x}"));
+    report.holds("replay on a second thread", there == wanted, &format!("{there:016x}, expected {wanted:016x}"));
+
+    // Equal hashes say nothing if every state has the same one.
+    let mut changed = recording.inputs.clone();
+    let middle = changed.len() / 2;
+    if middle > 0 {
+        changed[middle].throttle = if changed[middle].throttle > 0.5 { 0.0 } else { 1.0 };
+    }
+    let differs = replay(car, &changed);
+    report.holds("replay with one input changed", differs != wanted, &format!("{differs:016x}, expected another hash"));
+}
+
+const HEADER: &str = "time,x,y,z,speed,yaw_rate,acceleration_x,acceleration_y,acceleration_z,engine_speed,gear,\
+throttle,brake,steering,rack_force,load_fl,load_fr,load_rl,load_rr,spin_fl,spin_fr,spin_rl,spin_rr,\
+travel_fl,travel_fr,travel_rl,travel_rr";
+
+pub fn csv(car: &Car, report: &mut Report, path: &str) {
+    report.title(&format!("csv: 20 s of driving, 100 rows a second, to {path}"));
+    let (rows, last) = match write_channels(car, report, path) {
+        Ok(written) => written,
+        Err(error) => return report.holds("writing", false, &format!("{path}: {error}")),
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) => return report.holds("reading back", false, &format!("{path}: {error}")),
+    };
+    let columns = HEADER.split(',').count();
+    let (mut lines, mut malformed, mut end) = (0, 0, 0.0);
+    for line in text.lines() {
+        lines += 1;
+        if line.split(',').count() != columns {
+            malformed += 1;
+        }
+        if let Some(first) = line.split(',').next() {
+            end = first.parse::<f64>().unwrap_or(f64::NAN);
+        }
+    }
+    report.count("lines read back, with the header", lines, rows + 1);
+    report.count("lines without all columns", malformed, 0);
+    report.near("last time read back", end, last, 0.0005, "s");
+}
+
+/// The number of rows and the last one's time.
+fn write_channels(car: &Car, report: &mut Report, path: &str) -> io::Result<(u64, f64)> {
+    let mut out = BufWriter::new(File::create(path)?);
+    writeln!(out, "{HEADER}")?;
+    let mut run = Run::new(car, FLAT, s2_sim::initial(car));
+    let mut driver = Driver::new(car);
+    let (mut rows, mut last) = (0, 0.0);
+    while run.seconds() < 20.0 {
+        let input = varied(&mut driver, &run.state, run.seconds());
+        if !run.step(&input) {
+            break;
+        }
+        if run.state.tick % 10 == 0 {
+            write_row(&mut out, &run, &input)?;
+            rows += 1;
+            last = run.seconds();
+        }
+    }
+    out.flush()?;
+    run.check_fault(report);
+    Ok((rows, last))
+}
+
+fn write_row(out: &mut BufWriter<File>, run: &Run<'_>, input: &ControlInput) -> io::Result<()> {
+    let (state, feedback) = (&run.state, &run.feedback);
+    let (chassis, powertrain) = (&state.chassis, &state.powertrain);
+    write!(out, "{:.3}", run.seconds())?;
+    write_numbers(out, &[chassis.position.x, chassis.position.y, chassis.position.z])?;
+    write_numbers(out, &[speed(state), yaw_rate(state)])?;
+    write_numbers(out, &[feedback.acceleration.x, feedback.acceleration.y, feedback.acceleration.z])?;
+    write_numbers(out, &[powertrain.engine_speed, powertrain.gear as f64])?;
+    write_numbers(out, &[input.throttle, input.brake, input.steering, feedback.rack_force])?;
+    write_numbers(out, &feedback.loads)?;
+    write_numbers(out, &powertrain.wheel_spin)?;
+    write_numbers(out, &chassis.travel)?;
+    writeln!(out)
+}
+
+fn write_numbers(out: &mut BufWriter<File>, numbers: &[f64]) -> io::Result<()> {
+    for i in 0..numbers.len() {
+        write!(out, ",{:.5}", numbers[i])?;
+    }
+    Ok(())
+}
+
+const BATCH: usize = 20;
+
+/// The median comes from the time of 20 steps at once, which holds one reading of the clock. An average
+/// would hide a slow step, so the 99th percentile comes from single steps, and includes the clock.
+pub fn bench(car: &Car, report: &mut Report) {
+    report.title("bench: 60 s of varied driving");
+    let recording = record(car, report, 60.0);
+    let inputs = &recording.inputs;
+    let warm = replay(car, inputs);
+    let wanted = recording.hash;
+    report.holds("replay as a warm-up", warm == wanted, &format!("{warm:016x}, expected {wanted:016x}"));
+
+    let clock = clock_times();
+    let start = Instant::now();
+    let batches = step_times(car, inputs, BATCH);
+    let total = start.elapsed().as_nanos() as f64 / 1000.0;
+    let singles = step_times(car, inputs, 1);
+    report.note(&format!("reading the clock takes {} us", shown(clock.quantile(0.5))));
+    report.note(&format!("mean {} us", shown(total / f64::max(inputs.len() as f64, 1.0))));
+    let (single_median, longest) = (shown(singles.quantile(0.5)), shown(singles.quantile(1.0)));
+    report.note(&format!("of single steps, median {single_median} us and longest {longest} us"));
+    report.at_most("median of a step", batches.quantile(0.5), 10.0, "us");
+    report.at_most("99th percentile of a step", singles.quantile(0.99), 50.0, "us");
+}
+
+/// Nanoseconds of equal amounts of work, sorted.
+struct Times {
+    sorted: Vec<u64>,
+    steps: usize,
+}
+
+impl Times {
+    fn new(mut times: Vec<u64>, steps: usize) -> Times {
+        times.sort_unstable();
+        Times { sorted: times, steps }
+    }
+
+    /// Microseconds per step. NaN if there are no times, which fails any check.
+    fn quantile(&self, share: f64) -> f64 {
+        let count = self.sorted.len();
+        if count == 0 {
+            return f64::NAN;
+        }
+        let at = (share * (count - 1) as f64).round() as usize;
+        self.sorted[at.min(count - 1)] as f64 / 1000.0 / self.steps as f64
+    }
+}
+
+/// Times each stretch of `batch` steps. What is left over at the end isn't timed.
+fn step_times(car: &Car, inputs: &[ControlInput], batch: usize) -> Times {
+    let mut times = Vec::with_capacity(inputs.len() / batch + 1);
+    let mut state = s2_sim::initial(car);
+    let mut next = 0;
+    let mut before = Instant::now();
+    while next + batch <= inputs.len() {
+        for i in next..next + batch {
+            let _ = black_box(s2_sim::step(car, &FLAT, &mut state, &inputs[i]));
+        }
+        next += batch;
+        let now = Instant::now();
+        times.push(now.duration_since(before).as_nanos() as u64);
+        before = now;
+    }
+    black_box(state);
+    Times::new(times, batch)
+}
+
+/// From one reading of the clock to the next.
+fn clock_times() -> Times {
+    let mut times = Vec::with_capacity(1001);
+    let mut before = Instant::now();
+    for _ in 0..1001 {
+        let now = Instant::now();
+        times.push(now.duration_since(before).as_nanos() as u64);
+        before = now;
+    }
+    Times::new(times, 1)
+}

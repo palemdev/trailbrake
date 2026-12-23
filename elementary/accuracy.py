@@ -198,7 +198,7 @@ def measure(programs, count):
     all_cases = list(cases(count))
     results = run(programs[0], all_cases)
     failed = False
-    print(f"{'':25}{'ours':>8}{'libm':>8}   worst argument")
+    print(f"{'':29}{'ours':>8}{'libm':>8}   worst argument")
     at = 0
     for name, kind, values in all_cases:
         worst, worst_libm, where = 0.0, 0.0, None
@@ -221,7 +221,7 @@ def measure(programs, count):
             worst_libm = max(worst_libm, error_libm)
         failed |= worst > LIMIT
         mark = f"   more than {LIMIT} ulp" if worst > LIMIT else ""
-        print(f"{name:6}{kind:16}{len(values):>3}{worst:8.3f}{worst_libm:8.3f}   {', '.join(map(repr, where))}{mark}")
+        print(f"{name:6}{kind:16}{len(values):>7}{worst:8.3f}{worst_libm:8.3f}   {', '.join(map(repr, where))}{mark}")
     for other in programs[1:]:
         theirs = run(other, all_cases)
         differ = sum(a != b for a, b in zip(results, theirs)) + abs(len(results) - len(theirs))

@@ -7,7 +7,9 @@ one=$("$1" hashes "$car")
 other=$("$2" hashes "$car")
 if [ "$one" != "$other" ]; then
     echo "same_hashes.sh: Rattle and stock Rust simulate different drives. They part here, Rattle first:" >&2
-    diff <(echo "$one") <(echo "$other") | grep '^[<>]' | sort -s -k2n -k1,1 | head -2 >&2 || true
+    parts=$(diff <(echo "$one") <(echo "$other") || true)
+    grep -m1 '^<' <<<"$parts" >&2
+    grep -m1 '^>' <<<"$parts" >&2
     echo "Something in the step gives other bits, such as a function of the standard library: see docs/spikes/S2.md" >&2
     exit 1
 fi

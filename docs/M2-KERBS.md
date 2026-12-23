@@ -1,6 +1,6 @@
 # M2 working notes: kerbs
 
-Status: the owner took both decisions as recommended on 2026-12-23. Steps 1 to 4 are done on the branch `m2-kerbs`, and the owner's drive comes next. Section 9 has what came out.
+Status: the owner took both decisions as recommended on 2026-12-23, and accepted the work the same day without a test drive. So nobody has driven over the ribs by hand yet, and the questions of section 6 are still open. All steps are done. Section 9 has what came out.
 
 ## Overview
 
@@ -207,8 +207,8 @@ Both taken by the owner on 2026-12-23, as recommended.
 |---|---|---|
 | Ribbed kerbs | 18 with 1,300 m | 18 with 1,302 m |
 | Least and most load of a wheel on ribs, 50 / 160 / 240 km/h | 1,303 to 3,579 / 1,145 to 3,916 / 881 to 4,372 N | 1,146 to 3,604 / 953 to 4,379 / 800 to 5,195 N, on a kerb that also lifts the car by 1 cm |
-| Drives of `simlab/kerbs` | The limits of section 4 | All 61 checks hold. ABS needs about 3% more way than on a smooth kerb, and at least 13% less than locked wheels. |
-| Laps on kerbs | The limits of today's laps | They hold, also with both aids, and with keys and both aids: 14.5 s of each lap on kerbs, 7.6 s of it on ribs |
+| Drives of `simlab/kerbs` | The limits of section 4 | All 64 checks hold, also with tyres that heat and wear. ABS needs about 3% more way than on a smooth kerb, and at least 13% less than locked wheels. |
+| Laps on kerbs | The limits of today's laps | They hold, also with both aids, with keys and both aids, and with tyres that heat and wear: 14.5 s of each lap on kerbs, 7.6 s of it on ribs |
 | Ordinary laps | Unchanged | To the last bit. Only a car that was made to spin comes back 0.02 s later. |
 | Body and `base` | As if it always looked at the ground | To the last bit, in laps and in all drives |
 | Time of the simulation | Not slower off kerbs | Four laps take the same 5.7 s as before, on kerbs too |
@@ -218,3 +218,10 @@ Both taken by the owner on 2026-12-23, as recommended.
 - **The kerb's edges in the picture.** The rows of points next to an edge fan out from the points that the asphalt has there, so both sides share every edge and no gap can open. A test compares them one by one.
 - **A car with a lower floor** differs from one that always looks at the ground when it brakes across a high kerb. That is so on smooth kerbs too, and on `main`: the quick check looks below the wheels, and a kerb between them can be 5 cm higher. The car of today isn't concerned. Setup should know, if its floor may come down.
 - **`simlab/kerbs` with a floor at 10 cm** fails where the car brakes across kerbs of 35 and 50 mm, with ribs or without: the floor strikes the kerb.
+- **The limits are for tyres with all of their grip.** With cold, hot or worn ones the car slides off the line at 0.9 g, on smooth kerbs just as much.
+
+**The review.** An agent that hadn't worked on the kerbs planted 85 bugs. 58 were noticed and 27 weren't, among them a dark side that was on top of the ribs, a car put down on the slope of a rib, and checks of `simlab/kerbs` that had stopped checking. Each of the 27 has a test or a control now, and was planted again to see it noticed. It also found real mistakes, which are corrected:
+
+- **The car's shadow and the chase camera followed single ribs.** With the car's middle over a ribbed kerb, the shadow tilted by up to 8 cm at the car's nose, and the camera nodded by 5° at 95 km/h. Both go by `Ground::base` now.
+- **A light inner wheel lost its rattle in a fast bend,** since it leaves the ground between two ribs, and snapshots saw it there. On ribs a load now counts for about 0.1 s.
+- **`ci.sh` went on if the two compilers gave other drives over kerbs.** It stops now.

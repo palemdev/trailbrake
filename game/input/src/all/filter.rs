@@ -68,6 +68,9 @@ const MEMORY: f64 = 0.5;
 const TRIGGER_RATE: f64 = 12.5;
 const KEY_THROTTLE_RATE: f64 = 2.0;
 const KEY_BRAKE_RATE: f64 = 2.0;
+/// With ABS nothing is lost if a wheel is braked too hard, and at 2 per second a stop would take a tenth longer than with
+/// a trigger.
+const KEY_BRAKE_RATE_WITH_ABS: f64 = 4.0;
 const KEY_RELEASE_RATE: f64 = 6.0;
 /// As far as a key brakes without ABS. On dry asphalt that is just short of locking.
 const KEY_BRAKE: f64 = 0.66;
@@ -275,7 +278,7 @@ impl Filter {
         let share = clamp_finite((falls - ahead) / (falls - rises), -KEY_RELEASE_RATE / KEY_BRAKE_RATE, 1.0);
         let change = share * KEY_BRAKE_RATE * dt;
         self.brake = if goal < self.brake || has_abs {
-            pressed(self.brake, goal, KEY_BRAKE_RATE, dt)
+            pressed(self.brake, goal, KEY_BRAKE_RATE_WITH_ABS, dt)
         } else if change > 0.0 {
             toward(self.brake, goal, change)
         } else {

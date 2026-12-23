@@ -47,9 +47,8 @@ fn stop(car: &Car, road: TestRoad, source: Source, first: Aids, switched: f64, s
 
 /// A key and a mouse button with ABS go all the way down, and leave the slip to it.
 pub fn keys(car: &Car, report: &mut Report) {
-    /// The key takes half a second to the end of its way, and the trigger a tenth. On asphalt from 100 km/h, that alone
-    /// is about a tenth of the road.
-    const LONGER: f64 = 1.12;
+    /// The key takes a quarter of a second to the end of its way, and the trigger a tenth.
+    const LONGER: f64 = 1.05;
     report.title("abs: 100 km/h to rest with ABS, with the full trigger, a key and a mouse button");
     report.line("  ground   source    distance m  of the trigger's  lowest slip ratio  pedal at the end");
     for (name, road) in [
@@ -85,8 +84,8 @@ pub fn keys(car: &Car, report: &mut Report) {
             "  {name}  {:33.1}  {:17.2}  {:16.2}  {:16.4}  {:4.4}",
             seen.distance, seen.drag, seen.pedal, seen.rise, seen.fall,
         ));
-        // 2 per s down and 6 per s up, which are the rates of a key.
-        let is_even = seen.rise < 2.001 * DT && seen.fall < 6.001 * DT;
+        // With ABS 4 per s down, and always 6 per s up, which are the rates of a key.
+        let is_even = seen.rise < 4.001 * DT && seen.fall < 6.001 * DT;
         report.check(is_even, &format!("ABS switched {}: the pedal doesn't jump", name.trim_end()));
         let ends = (seen.pedal - last).abs() < 0.001 && seen.drag > -0.6;
         report.check(ends, &format!("ABS switched {}: no wheel locks, and the pedal ends at {last}", name.trim_end()));

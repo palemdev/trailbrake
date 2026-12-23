@@ -97,7 +97,7 @@ As the prototype showed, one law for every wheel does better than switching betw
 - **Controls.** ABS: key 1 and D-pad left. TC: key 2 and D-pad right. The game handles these two before it hands over the frame's input. The other commands stay after it.
 - **Display.** Two lamps: dim when on, lit while acting and for a moment after, struck out when off. Whether an aid is on comes from the game and not from the snapshot, which stands still in a pause and says "off" at the start. It is set again after F5, which makes a new `Hud`.
 - **Rumble.** The heavy motor pulses at about 12 Hz while ABS acts, and the light one buzzes for TC. With the aids off it feels as now.
-- **Keys and mouse.** Their brake stops at 0.66 of the pedal and eases off by the tyres' true slip. With ABS on it goes to the full pedal and that limiter rests, but keeps following the slip, so that switching ABS off doesn't make it jump. With ABS off it stays as it is.
+- **Keys and mouse.** Their brake stops at 0.66 of the pedal and eases off by the tyres' true slip. With ABS on it goes to the full pedal, at 4 instead of 2 per second, and that limiter rests, but keeps following the slip, so that switching ABS off doesn't make it jump. With ABS off it stays as it is.
 - **Recordings.** `VERSION` 3. A tick's byte gets a fifth flag for changed settings, so the reader's mask changes, followed by a checked byte with the two settings. Old recordings are refused with a message, as after any change of the state.
 
 ## 3. Steps

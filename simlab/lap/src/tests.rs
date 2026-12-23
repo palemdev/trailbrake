@@ -1,6 +1,6 @@
 //! The parts around the driver. Whether it laps in the real car is what `lap TRACK check` tests.
 
-use driver::{Mark, Plan, Slope};
+use driver::{Mark, Plan, Slope, Style};
 use math::{vec3, Vec3, UP};
 use tb_types::{Ground, Road, Segment, SurfaceKind, TrackInfo, TrackPoint};
 use telemetry::{Channel, Sample};
@@ -28,7 +28,7 @@ fn the_oval_is_as_long_as_its_parts() {
     let middle = oval.centre(300.0 + 0.5 * PI * 60.0);
     assert_near(middle.curvature, 1.0 / 60.0, 5e-4);
     assert_near(middle.position.x, 220.0, 0.2);
-    assert!(course(&oval).stations.len() == 320);
+    assert!(course(&oval, &Style::FAST).stations.len() == 320);
 }
 
 #[test]
@@ -221,7 +221,8 @@ fn the_command_line_is_read() {
     assert!(all.out.unwrap() == "o");
     assert!(read("lap oval").unwrap().laps == 10);
     let harder = read("lap oval grip 1.2 survey").unwrap();
-    assert!(harder.grip == 1.2 && !harder.wants_practice && harder.is_survey);
+    assert!(harder.style.grip == 1.2 && !harder.wants_practice && harder.is_survey);
+    assert!(!harder.style.uses_kerbs && read("lap oval kerbs").unwrap().style.uses_kerbs);
     for wrong in ["lap", "lap oval grip NaN", "lap oval grip 9", "lap oval laps", "lap oval laps 0", "lap oval laps x", "lap oval fast 3"] {
         assert!(read(wrong).is_none());
     }

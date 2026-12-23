@@ -47,6 +47,13 @@ tail -n 1 target/rig.txt
 echo "== Laps of the real track"
 bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track check > target/lap.txt || { cat target/lap.txt; exit 1; }
 tail -n 1 target/lap.txt
+bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track kerbs laps 4 check > target/lap-kerbs.txt || { cat target/lap-kerbs.txt; exit 1; }
+tail -n 1 target/lap-kerbs.txt
+
+echo "== Kerbs"
+tools/rbuild build //simlab/kerbs
+bazel-bin/simlab/kerbs/kerbs check content/cars/roadster.car > target/kerbs.txt || { cat target/kerbs.txt; exit 1; }
+tail -n 1 target/kerbs.txt
 
 echo "== Stock Rust"
 sim/stock.sh
@@ -55,6 +62,7 @@ echo "== The same results from both compilers"
 tools/rbuild build //sim/elementary/probe //simlab //sim/replay/tool
 sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
 sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
+sim/target/kerbs check content/cars/roadster.car | diff target/kerbs.txt - && echo "the same drives over kerbs"
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool content/tracks/falkenbruch.track
 

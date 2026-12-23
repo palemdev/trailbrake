@@ -83,6 +83,24 @@ impl Track {
         }
     }
 
+    /// From the asphalt's edge to the middle of a kerb's top in m on the left and on the right, along the surface. It is
+    /// 0 without a kerb, and grows and shrinks over the kerb's first and last 8 m.
+    pub fn kerb_tops(&self, distance: f64) -> [f64; 2] {
+        let line = &self.lay.line;
+        let (segment, past) = line.split(distance);
+        let distance = segment as f64 * line.step + past;
+        let mut tops = [0.0; 2];
+        for side in 0..2 {
+            if let Some(kerb) = self.lay.kerb(segment, distance, side) {
+                let (from, to) = surface::KERB_TOP;
+                let past = kerb.range.past(distance, line.length);
+                let end = if kerb.range.is_whole(line.length) { 8.0 } else { past.min(kerb.range.reach - past) };
+                tops[side] = 0.5 * (from + to) * kerb.width * math::smooth_step(0.0, 8.0, end);
+            }
+        }
+        tops
+    }
+
     /// From the centreline to the wall's face in m on the left and on the right, or `None` where there is no wall.
     pub fn walls(&self, distance: f64) -> [Option<f64>; 2] {
         let line = &self.lay.line;

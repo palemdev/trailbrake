@@ -24,7 +24,7 @@ pub struct Practised {
 }
 
 pub fn practise<L: Layout>(car: &Car, layout: &L, style: &Style, pedals: Pedals, wants_practice: bool) -> Practised {
-    let course = course(layout);
+    let course = course(layout, style);
     let limits = Limits::of(car);
     let first = Plan::new(&course, &limits, style);
     let mut result = Practised { course, limits, plan: first.clone(), first, laps: Vec::new() };

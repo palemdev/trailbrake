@@ -8,6 +8,7 @@
 
 use math::{vec3, Lut, Quat, Vec3, IDENTITY, ZERO};
 
+mod balance;
 mod contact;
 mod dynamics;
 mod geometry;
@@ -16,6 +17,7 @@ mod suspension;
 mod tests;
 mod valid;
 
+pub use balance::front_transfer_share;
 pub use contact::contacts;
 pub use dynamics::advance;
 pub use geometry::{loads_at_rest, wheel_centres, wheel_poses, WheelPose};

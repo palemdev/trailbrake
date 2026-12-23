@@ -1,7 +1,7 @@
 //! These test `read_car` for what a file has to look like, since `parse_car` also asks the physics crates whether its
 //! values make sense.
 
-use super::{parse_car, read_car};
+use super::*;
 use sim::Car;
 use tb_text::TextError;
 
@@ -135,6 +135,10 @@ slip_turning = 0.05
 slip = 0.14
 slip_turning = 0.085
 ";
+
+fn read_car(text: &str) -> Result<Car, TextError> {
+    Ok(read_garage(text)?.car().clone())
+}
 
 fn error_of(text: &str) -> TextError {
     match read_car(text) {

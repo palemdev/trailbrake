@@ -1,6 +1,7 @@
 //! The car's data file, in the format of `tb_text`.
 //!
-//! Its sections and their names are the fields of `Car` and of its parts.
+//! Its sections and their names are the fields of `Car` and of its parts. `[setup]` and the sections after it say what a
+//! player may change, and a car may lack them.
 
 use aids::{AidsParams, Slips};
 use chassis::{AxleParams, ChassisParams};
@@ -9,13 +10,22 @@ use sim::{BodyParams, Car};
 use tb_text::{Reader, TextError};
 use tyre::MagicFormula;
 
+mod setup;
 #[cfg(test)]
 mod tests;
+
+pub use setup::{parse_setup, with_setup, write_setup, Balance, Garage, Range, ReadSetup, Setup, Stop, Value, VALUES};
 
 /// Fails on a missing, unknown, repeated or malformed field, and if the car isn't valid. It takes any text without
 /// panicking.
 pub fn parse_car(text: &str) -> Result<Car, TextError> {
-    let car = read_car(text)?;
+    Ok(parse_garage(text)?.car().clone())
+}
+
+/// The same, with what a player may change of the car.
+pub fn parse_garage(text: &str) -> Result<Garage, TextError> {
+    let garage = read_garage(text)?;
+    let car = garage.car();
     let part = if !car.chassis.is_valid() {
         "[chassis], [front_axle] or [rear_axle]"
     } else if !car.body.is_valid() {
@@ -31,21 +41,28 @@ pub fn parse_car(text: &str) -> Result<Car, TextError> {
     } else if !car.aids.traction_control.is_valid() {
         "[traction_control]"
     } else {
-        return Ok(car);
+        return Ok(garage);
     };
     Err(TextError { line: 0, message: format!("a value in {part} is out of its range") })
 }
 
 /// Reads every field, without asking whether the values make a car.
-fn read_car(text: &str) -> Result<Car, TextError> {
-    tb_text::read(text, |file| Car {
+fn read_garage(text: &str) -> Result<Garage, TextError> {
+    tb_text::read(text, |file| {
+        let car = car(file);
+        setup::garage(file, car)
+    })
+}
+
+fn car(file: &mut Reader<'_>) -> Car {
+    Car {
         chassis: chassis(file),
         body: body(file),
         powertrain: powertrain(file),
         front_tyre: tyre(file, "front_tyre"),
         rear_tyre: tyre(file, "rear_tyre"),
         aids: AidsParams { abs: slips(file, "abs"), traction_control: slips(file, "traction_control") },
-    })
+    }
 }
 
 fn slips(file: &mut Reader<'_>, section: &str) -> Slips {

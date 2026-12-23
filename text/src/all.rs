@@ -19,10 +19,12 @@
 //! typing mistake can't go unnoticed, and there is no second list of names to keep.
 
 mod parse;
+mod patch;
 mod reader;
 #[cfg(test)]
 mod tests;
 
+pub use patch::with_number;
 pub use reader::{read, Reader, Row};
 
 /// What is wrong with a file.

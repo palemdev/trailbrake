@@ -1,6 +1,6 @@
 # M2 plan: tyre temperature and wear
 
-Status: accepted by the owner on 2026-12-23, with the decisions in section 8. Being built on the branch `m2-tyres`.
+Status: accepted by the owner on 2026-12-23, with the decisions in section 8. Built on the branch `m2-tyres`, and waiting for the owner's test drive. Section 9 has what came out.
 
 ## Overview
 
@@ -78,8 +78,10 @@ In each step the forces follow from the condition at its start, and then the con
 | | |
 |---|---|
 | **Tread temperature** | 0.7 of the surface and 0.3 of the core. It alone counts for grip, faster wear and the display. |
-| Grip by tread temperature | 20 °C: 0.90, **40 to 70: 1**, 90: 0.94, 110: 0.87, 140: 0.76, from 180: 0.65, straight in between |
+| Grip by tread temperature | 20 °C: 0.90, **35 to 70: 1**, 90: 0.94, 110: 0.87, 140: 0.76, from 180: 0.65, straight in between |
 | Grip by wear | New: 1, half: 0.98, used up: 0.92. It doesn't fall further, and a tyre never bursts. |
+
+The range was planned from 40 °C, but the tread cools to 38 on a clean lap. From 35 on, clean laps without wear are the same to the last bit as on held tyres.
 
 The core's share keeps a clean lap at full grip: at the end of a straight the surface has cooled to 34 °C, and with the surface alone each braking would begin with about 2% less. It also makes a cold set take more than one lap to warm up.
 
@@ -90,7 +92,7 @@ The core's share keeps a clean lap at full grip: at the end of a straight the su
 | Two temperatures, heat by sliding power, cooling by air and road, wear by sliding power | West and Limebeer 2022 [1], for a racing car. Our heat share (0.5), capacities and conductances are **estimates** near theirs, scaled to our tyre's size. |
 | Grip best up to 70 °C, 6% less at 90 | Goodyear's patent [2] has a fit for road tyres: best at 70 °C, 11% less at 90, with wide bounds. Ours is milder by choice, since those tyres are wide and sporty. |
 | About 200 laps a set | Fits 3 to 6 track days for a Michelin Cup 2, by press and dealers. Our tyre is harder, so this is rather too quick. |
-| 0.7 and 0.3, loss by cold, start of the range at 40 °C, loose ground, faster wear when hot | **Estimates.** We found no measurements for road tyres. |
+| 0.7 and 0.3, loss by cold, start of the range at 35 °C, loose ground, faster wear when hot | **Estimates.** We found no measurements for road tyres. |
 | Less grip by wear | **A choice for the game.** Real road tyres often keep their dry grip until they harden. |
 | Core of 51 to 57 °C in fast laps | As a check: 60 °C was measured on road tyres after a track session [3]. |
 
@@ -118,7 +120,7 @@ The core's share keeps a clean lap at full grip: at the end of a straight the su
 
 ### Tests with held tyres
 
-`sim::Car` gets a switch in code: tyres are live, or **held** in a given condition for each axle, where the step doesn't change them. `parse_car` gives live tyres. No file, option or key can hold them, so a recording is always of live tyres.
+`sim::Car` gets a switch in code: tyres are live, or **held** in a given condition for each axle, where the step doesn't change them. `parse_car` gives live tyres, and `simlab/garage` holds them for the test programs, which name a car as `FILE@TYRES`, such as `@live` or `@worn`. No file, option or key can hold them, so a recording is always of live tyres.
 
 - The vehicle test suite, the input lab and the test driver's practice run on held warm tyres. They test what they test today, with the same results to the last bit.
 - The same programs run again on tyres held cold, hot, worn, and with only one axle hot, and once on live tyres.
@@ -127,8 +129,8 @@ The core's share keeps a clean lap at full grip: at the end of a straight the su
 
 - **Steering help, ABS and TC** stay as they are. The steering help takes the slip of best grip as a constant from `CarInfo`, which is up to 10% too much on a cold axle. Step 3b tests that, and only if a check gets worse than in section 1 does it take the wheels' present grip from the snapshot.
 - **Grip used** (`observer.rs`) goes by the tyre's condition. Tyre sound, rumble and `SLIDE` on the display follow it, so they need nothing new.
-- **Display.** Beside each tyre picture, the tread temperature takes the place of the load in kN, which the fill shows anyway. The number turns blue or orange once temperature costs more than 3% of grip. A thin bar outside the picture shows the tread that is left. The picture's own colours go on meaning load and slip. The display's letters have no degree sign, so it gets one or the number stands alone.
-- **Cost.** One look-up, a line for wear and about 30 operations per tyre: estimated at 0.05 to 0.1 µs per step. The state grows by 96 bytes. The kerbs plan asks for up to 2.5 µs on kerbs, so M2 gets one new working limit in the shared batch.
+- **Display.** Beside each tyre picture, the tread temperature takes the place of the load in kN, which the fill shows anyway. The number turns blue or orange once temperature costs more than 3% of grip. A thin bar outside the picture shows the tread that is left. The picture's own colours go on meaning load and slip. The display's letters have no degree sign, so the number stands alone.
+- **Cost.** One look-up, a line for wear and about 30 operations per tyre: estimated at 0.05 to 0.1 µs per step, and measured at 0.17. The state grows by 96 bytes. The kerbs plan asks for up to 2.5 µs on kerbs, so M2 gets one new working limit in the shared batch.
 
 ## 4. Steps
 
@@ -164,10 +166,10 @@ New checks:
 
 | Where | What |
 |---|---|
-| `types` | `Wheel`: tread temperature, wear, and the share of grip that both leave. `AxleInfo`: the two temperatures between which grip is above 97%, always finite. |
+| `types` | `Wheel`: `tread_temperature`, `wear`, and `condition`, the share of grip that both leave. `AxleInfo`: `warm_from` and `warm_to`, the temperatures between which grip is above 97%, always finite. |
 | `sim::State` | Surface, core and wear for each of four tyres, with `hash.rs`, `fault.rs`, `fields.rs` |
 | Recording format | No new version for us. Old recordings are refused by themselves. |
-| Car file | `[tyre_heat]` and `[tyre_wear]`, required, in the car, its copy in `sim/replay` and the one in `sim/car_file`'s tests. An edited car file without them no longer loads, and `tools/install-test` sets it aside, as before. |
+| Car file | `[tyre_heat]` and `[tyre_wear]`, required. The copies of the car in `sim/replay` and `simlab/garage` are links to it. An edited car file without them no longer loads, and `tools/install-test` sets it aside, as before. |
 | `sim::PHYSICS` (time trial) | Counts up once, when live tyres come in |
 | Step time | One working limit for all of M2, with the kerbs |
 | `docs/PLAN.md` | Tyres in section 7 (the formula stays and gets temperature), and the promotion to level 1 in sections 3 and 8, which is put off |
@@ -201,3 +203,34 @@ The owner decided on 2026-12-23:
 1. **Tyres are warm at the start and after a reset, and a setting can make them cold.** A cold start costs about 0.6 s in the first lap.
 2. **Wear goes at its real speed.** A set lasts about 200 laps. The races of M4 may want it quicker, which is a number in the car file.
 3. **Tyre pressure isn't part of M2.**
+
+## 9. What came out
+
+Measured on 2026-12-23 on the branch, with the car file as it is there.
+
+**Clean laps.** Three flying laps on live tyres are within 0.12 s of the same on held ones. Heat has no part in that, since without wear the laps are the same to the last bit. It is the test driver, whose laps scatter by 0.1 s when wear changes the grip by as little as 0.01%. The treads stay between 38 and 57 °C, and the most worn tyre loses 0.5% a lap. A cold start costs 0.59 s in the first lap and nothing after it.
+
+**Slides,** with live tyres:
+
+| Drive | Tread | Grip lost |
+|---|---|---|
+| Locked stop from 160 km/h | front 100 °C | 9%, and nothing after 10 s at 90 km/h |
+| 10 s of full throttle and full lock | rear 132 °C | 21%, and nothing after the same 10 s |
+
+**Stops and turns on held tyres** are within 1% and 2% of what the grip explains.
+
+**The input lab,** checks failed of 271:
+
+| Live | Cold | 110 °C | Worn out | Front at 90 °C | Rear at 90 °C |
+|---|---|---|---|---|---|
+| 0 | 4 | 9 | 3 | 3 | 31 |
+
+These agree with section 1, so the steering help stays as it is. `simlab/check/conditions.sh` keeps the counts from growing. The vehicle suite passes on live tyres as well.
+
+**Time.** A step takes 1.79 µs in the median instead of 1.62, turn by turn with `main` on a busy machine, both compiled by stock Rust.
+
+**What differs from the plan**
+
+- The range of full grip begins at 35 °C instead of 40.
+- The check of loose ground compares only the core, as planned, and not wear. On grass the driven wheels spin all the time and on asphalt hardly, so they wear more there.
+- `PHYSICS` and the setting in the menus wait for the time trial and the menus to be merged. Until then there is the option `--cold-tyres`.

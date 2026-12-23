@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌, ◌<◌
+from Rattle.lap_clock.crate.given use impl-Course-new-given, impl-Course-sector_at-given
+from Rattle.lap_clock.specs use kept
+from native.List use get_elem?, length
+from std.List use ◌++◌
+from std.Option use some as Some
+from std.Path use ◌≡◌
+
+abbrev pub impl-Course-new {𝓁} : impl-Course-new-given {𝓁, _}
+impl-Course-new = record {
+  loop-start = λ now. now.kept ++ kept now.length now.last now.start-iterator ≡ kept now.length 0 now.starts.now;
+}
+
+abbrev pub impl-Course-sector_at {𝓁} : impl-Course-sector_at-given {𝓁, _}
+impl-Course-sector_at = record {
+  down = λ now. now.sector ≤ length now.self.now.starts;
+  down-measure = λ now. now.sector;
+  up = λ now. (now.sector ≤ length now.self.now.starts)
+      × ((i start : ℕ) → get_elem? now.self.now.starts i ≡ Some start → i < now.sector → start ≤ now.place);
+  up-measure = λ now. now.count - now.sector;
+}

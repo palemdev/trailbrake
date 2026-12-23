@@ -1,9 +1,17 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "timing",
     deps = [
+        "//sim/math",
+        "//sim/timing/clock:lap_clock",
         "//types:tb_types",
         "@rattle//library/std",
     ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":timing",
+    proved = False,
 )

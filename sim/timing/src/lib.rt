@@ -1,4 +1,6 @@
 #![targets("x86_64-linux")]
 
+use lap_clock as clock;
+
 mod all;
 pub use all::*;

@@ -26,6 +26,9 @@ struct Stop {
 /// The whole pedal at once, whatever it is, with these aids until `switched` seconds and with the others from then on.
 fn stop(car: &Car, road: TestRoad, source: Source, first: Aids, switched: f64, second: Aids) -> Stop {
     let mut bench = Bench::on(car, road, source, 100.0 * KMH, 3);
+    // Wheels that brake below their limit slip a little, and the control unit takes that for a slower car. After a second
+    // of it ABS lets go at 11 km/h, instead of at 7.
+    let slowest = if switched > 0.0 { 3.5 } else { 3.0 };
     let mut result = Stop { distance: 0.0, drag: 0.0, pedal: 0.0, rise: 0.0, fall: 0.0, has_fault: false };
     while bench.look().speed > 0.1 && bench.seconds() < 20.0 {
         bench.raw.aids = if bench.seconds() < switched { first } else { second };
@@ -33,7 +36,7 @@ fn stop(car: &Car, road: TestRoad, source: Source, first: Aids, switched: f64, s
         let before = bench.control.brake;
         bench.step();
         let now = bench.look();
-        if now.speed > 3.0 {
+        if now.speed > slowest {
             result.drag = result.drag.min(now.front_drag).min(now.rear_drag);
         }
         result.pedal = bench.control.brake;
@@ -87,7 +90,7 @@ pub fn keys(car: &Car, report: &mut Report) {
         // With ABS 4 per s down, and always 6 per s up, which are the rates of a key.
         let is_even = seen.rise < 4.001 * DT && seen.fall < 6.001 * DT;
         report.check(is_even, &format!("ABS switched {}: the pedal doesn't jump", name.trim_end()));
-        let ends = (seen.pedal - last).abs() < 0.001 && seen.drag > -0.6;
+        let ends = (seen.pedal - last).abs() < 0.001 && seen.drag > -0.45;
         report.check(ends, &format!("ABS switched {}: no wheel locks, and the pedal ends at {last}", name.trim_end()));
     }
 }

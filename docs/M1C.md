@@ -172,7 +172,7 @@ An agent that hasn't worked on it reviews before the owner drives: signs, units 
 |---|---|---|
 | Turned front wheels on asphalt for loose ground, since a part of their push to the side goes backwards | 17 to 22° of slide at full throttle and full stick; the car didn't steer under full brakes | At most 4°. The balance of forces has the front wheels' angle in it. |
 | A slope for loose ground, or gravel for a slope | 76.9 m on gravel 20% downhill, where locked wheels take 64.5 m; slower up a damp hill than without TC | At 15%, 50.1 m against 56.8 m, and quicker up the hill than without |
-| The slope before braking for the slope during it | Up to 46% longer stops than with locked wheels, from 160 km/h | Shorter in every case of `simlab hills`. A wheel that ABS has let go of puts the speed and the slope right. |
+| The slope before braking for the slope during it | Up to 46% longer stops than with locked wheels, from 160 km/h | With a full pedal shorter in every case of `simlab hills`, and with 30% of it at most 2% longer. A wheel that ABS has let go of puts the speed and the slope right. |
 | A wheel that hops over a hump for a faster car | 8 m from 100 km/h | 2.6 m, where the true speed would lose 2.1 m |
 | A car parked on more than 21% for one that rolls | Crept with the brake held | Stands |
 
@@ -180,7 +180,7 @@ Two more came up on the way. The control unit took the unloaded tyre's radius, a
 
 TC was tuned with the first fault in it. With `slip_turning` at 0.095 and the rule for the tail, the car leaves dry corners at 58 and 77 km/h where it was 56 and 74, and slides by at most 10° up to 65 km/h on damp asphalt, where 65 gave 17° before.
 
-**Known limits.** Half a pedal, pumped four times a second, stops 9% later with ABS than without. At 75 km/h on damp asphalt, full throttle with the steering held slides the car by 12°. The control unit knows the torque on the driveshafts exactly, where a real one would estimate it from the engine.
+**Known limits.** Half a pedal, pumped four times a second, stops 9% later with ABS than without. After a second of steady braking below the limit, the control unit takes the car for 1 m/s slower than it is, since those wheels slip by 7% and it can't tell that from a slope. A full pedal then brakes 2 to 3% less hard, and ABS lets go at 11 km/h instead of 7. At 75 km/h on damp asphalt, full throttle with the steering held slides the car by 12°. The control unit knows the torque on the driveshafts exactly, where a real one would estimate it from the engine.
 
 ### Step 6: balance and speed
 

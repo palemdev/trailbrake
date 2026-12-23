@@ -1,7 +1,7 @@
 // The interface between Trailbrake's Rattle code and its C backend.
 //
 // Rattle declares every function here as `safe`, so its proofs assume that each one is safe for ANY
-// arguments on ANY thread, and that it returns. The backend therefore has to:
+// arguments on ANY thread. The game also needs every call to return soon. The backend therefore has to:
 //   - check every handle, count, enum value and float before use, and return an error code;
 //   - return TB_ERR_THREAD if called from a thread other than the one that called tb_init;
 //   - return TB_ERR_STATE if called before tb_init, or after tb_shutdown;

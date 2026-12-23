@@ -13,8 +13,10 @@ use crate::{picture, say, sound};
 use input::Devices;
 use replay::TrackFile;
 use session::{Reading, Session};
+use settings::{Opened, Setting};
 use std::thread;
 use std::time::{Duration, Instant};
+use store::Store;
 use tb_backend::{Backend, Config, Error, Frame, MouseMode};
 use tb_types::{Command, Event, Phase, Plane, Scene};
 use track::Piece;
@@ -31,6 +33,8 @@ pub fn play(
     options: &Options,
     car: NewCar,
     track: Option<Making<(NewTrack, Vec<Piece>)>>,
+    store: Store,
+    opened: Opened,
     began: Instant,
 ) -> Result<String, String> {
     let config = Config {
@@ -41,14 +45,14 @@ pub fn play(
         headless: false,
         audio: !options.mute,
         vsync: true,
-        fullscreen: !options.window,
+        fullscreen: opened.settings.present().is_on(Setting::Fullscreen),
     };
     let mut backend = match Backend::start(&config, &options.name, &options.shaders) {
         Ok(backend) => backend,
         Err(Error::File) => return Err(format!("the shaders in {} are missing or damaged", options.shaders)),
         Err(error) => return Err(format!("can't open the window: {error:?}")),
     };
-    match driven(&mut backend, options, car, track, began) {
+    match driven(&mut backend, options, car, track, store, opened, began) {
         Ok(report) => match backend.close() {
             Ok(()) => Ok(report),
             Err(error) => Err(format!("{report}\nthe backend didn't end well: {error:?}")),
@@ -63,6 +67,8 @@ fn driven(
     options: &Options,
     car: NewCar,
     track: Option<Making<(NewTrack, Vec<Piece>)>>,
+    store: Store,
+    opened: Opened,
     began: Instant,
 ) -> Result<String, String> {
     let NewCar { car, file, info, shapes } = car;
@@ -71,7 +77,7 @@ fn driven(
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
     let mut painter = Painter::new(backend, &info, shapes)?;
     let mut track_for_script = None;
-    let mut is_fullscreen = !options.window;
+    let mut is_fullscreen = None;
     let mut devices = Devices::new();
     // The driver begins when ready, on the start screen.
     let waits = options.script.is_none() && !options.go;
@@ -84,7 +90,7 @@ fn driven(
             let Some(Loaded { track, scenery, outline, vertices, longest_frame, last_fullscreen }) = loaded else {
                 return Ok(String::from("closed while loading"));
             };
-            is_fullscreen = last_fullscreen.unwrap_or(is_fullscreen);
+            is_fullscreen = last_fullscreen;
             statistics.loaded(scenery.len(), vertices, longest_frame);
             let NewTrack { track, file: track_file } = track;
             painter.show_track(track.clone(), scenery, outline);
@@ -104,17 +110,22 @@ fn driven(
     };
     let mut script = options.script.map(|script| Driver::new(script, track_for_script));
     let mut pages = Pages::new(painter.letters(), &devices);
-    let mut game = Game::new(options, session, painter, info, writer);
-    game.notice_fullscreen(is_fullscreen);
+    let mut game = Game::new(options, session, painter, info, writer, store, opened);
+    if let Some(is_fullscreen) = is_fullscreen {
+        game.notice_fullscreen(is_fullscreen);
+    }
+    game.learn_names(backend, &devices, true);
     if waits {
         pages.open_start_screen();
     }
     let mut run = Run { game: &mut game, pages: &mut pages, devices: &mut devices, statistics: &mut statistics };
-    run.go(backend, &mut script, began)?;
-    if let Some(path) = &options.picture {
-        run.take_picture(backend, path)?;
+    let mut outcome = run.go(backend, &mut script, began);
+    if let (Ok(()), Some(path)) = (&outcome, &options.picture) {
+        outcome = run.take_picture(backend, path);
     }
+    // Also after a failure, which mustn't cost what the player has just set.
     let (timing, paths) = game.end();
+    outcome?;
     let mut report = statistics.report(&backend.stats().map_err(graphics)?, &timing);
     for path in &paths {
         report.push_str(&format!("\nrecording: {path}"));
@@ -166,7 +177,7 @@ impl Run<'_, '_> {
             if let Some(driver) = script {
                 let reading = self.game.session.read();
                 raw = driver.next(start.elapsed().as_secs_f64(), &reading.latest, &self.game.info, &mut tricks);
-                self.game.is_automatic = raw.is_automatic;
+                self.game.settings.suppose(Setting::Automatic, if raw.is_automatic { 1.0 } else { 0.0 });
                 for trick in &tricks {
                     match trick {
                         Trick::Do(Command::TogglePause) => is_held = !is_held && reading.phase != Phase::Faulted,
@@ -177,6 +188,7 @@ impl Run<'_, '_> {
                 }
             }
             let is_paused = is_held || self.pages.is_open();
+            self.game.learn_names(backend, self.devices, self.pages.is_open());
             self.game.drive(backend, self.devices, &raw, is_paused, &commands);
             if tricks.contains(&Trick::Fault) {
                 self.game.session.provoke_fault();

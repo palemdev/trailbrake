@@ -50,6 +50,8 @@ RULES = [
     # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),
+    # It has a page, a file and the player's keys, and so it uses the packages for these.
+    ("game/settings", ("game/menu", "game/store", "game/input", "types", "text", *LOWEST)),
     # The screen, the sound and the devices, which know neither the physics nor the backend.
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.

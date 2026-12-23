@@ -182,6 +182,10 @@ fn tabs_and_hints_can_be_clicked() {
     // The other tab begins with its first item.
     player.wait(0.0);
     assert!(player.focus() == 1);
+    // It is as long as it is, and the tabs stay where they were.
+    player.page.items.truncate(3);
+    let shorter = seen(&player, SIZE, 0.0);
+    assert!(shorter.height < place.height && pixel(&shorter, 0.0, shorter.tabs_top) == pixel(&place, 0.0, place.tabs_top));
     let first = pixel(&place, EDGE + 5.0, place.tabs_top + 10.0);
     assert!(clicks(&mut player, first).is_empty());
     let place = seen(&player, SIZE, 0.0);
@@ -372,7 +376,7 @@ fn every_item_can_be_reached_in_every_window() {
     mixed.items.push(item(7, Kind::Cells(vec![String::from("W"), String::from("Up arrow"), String::from("-")])));
     mixed.items.push(Item::text("A line to read at the end of it all."));
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
         pages.push(Page { place, ..full() });
         pages.push(Page { place, tabs: tabs.clone(), text: String::from("It says something."), ..mixed.clone() });
         pages.push(Page { place, tabs: tabs.clone(), ..long(30) });

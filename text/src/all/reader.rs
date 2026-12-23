@@ -42,8 +42,8 @@ pub(super) enum UnknownLine {
     Row(String),
 }
 
-/// Reads a file as well as it can. `take` should ask for its fields by `number_or` and `choice_or`, since what the others
-/// can't read is 0 or empty.
+/// Reads a file as well as it can. `take` should ask for its fields by `number_or`, `choice_or` and `words_if`,
+/// since what the others can't read is 0 or empty.
 pub fn read_leniently<T>(text: &str, take: impl FnOnce(&mut Reader<'_>) -> T) -> Lenient<T> {
     let mut reader = Reader { sections: Vec::new(), errors: Vec::new(), keeps_all_errors: true };
     parse(text, &mut reader);
@@ -140,6 +140,11 @@ impl<'a> Reader<'a> {
             Some(value) => self.choice_in(value, name, names).unwrap_or(default),
             None => default,
         }
+    }
+
+    /// Words, or `None` without the field. It never refuses them, so only the caller can tell whether they mean something.
+    pub fn words_if(&mut self, section: &str, name: &str) -> Option<String> {
+        self.look_for(section, name).map(|value| String::from(value.text))
     }
 
     /// At least one number, separated by commas.

@@ -134,7 +134,7 @@ pub(super) enum Part {
 fn width_of(place: Place) -> f64 {
     match place {
         Place::Side => 620.0,
-        Place::Centre => 860.0,
+        Place::Wide | Place::Centre => 860.0,
         // Between the gauges in the lower corners.
         Place::Bar => 1080.0,
     }
@@ -192,8 +192,10 @@ pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     }
     let (w, h) = (scale * width, scale * place.height);
     let middle = top + 0.5 * (window.h - top - h);
+    // The tabs stay under the pointer, however long the page of each is.
+    let middle = if page.tabs.is_empty() { middle } else { middle.min(top + scale * MARGIN) };
     let (x, y) = match page.place {
-        Place::Side => (2.0 * scale * MARGIN, middle),
+        Place::Side | Place::Wide => (2.0 * scale * MARGIN, middle),
         Place::Centre => (0.5 * (window.w - w), middle),
         Place::Bar => (0.5 * (window.w - w), window.h - h - scale * MARGIN),
     };

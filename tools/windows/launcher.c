@@ -144,7 +144,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE before, PWSTR arguments, int s
     }
     FreeLibrary(vulkan);
 
-    if (!print(command, L"\"%ls\" --name \"%ls\" --content content --shaders shaders --recordings \"%ls\\recordings\" %ls",
+    if (!print(command, L"\"%ls\" --name \"%ls\" --content content --shaders shaders --data \"%ls\" %ls",
                game, NAME, data, arguments)) {
         return refuse(L"The arguments are too long.");
     }

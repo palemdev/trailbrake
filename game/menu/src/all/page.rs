@@ -31,6 +31,8 @@ pub struct Page {
 pub enum Place {
     /// On the left, beside the car.
     Side,
+    /// The same with more room, for a table.
+    Wide,
     Centre,
     /// At the bottom, for a page that shows something else.
     Bar,

@@ -4,6 +4,7 @@ use super::sample::Sample;
 use super::{controls, plain, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Page};
+use settings::Sheet;
 
 const DRIVE: Id = 1;
 const SAMPLE: Id = 2;
@@ -17,7 +18,7 @@ pub(super) fn page(game: &Game) -> Page {
     }
     items.push(Item::button(SETTINGS, "Settings"));
     items.push(Item::button(QUIT, "Quit"));
-    items.extend(controls::in_brief(game.device));
+    items.extend(controls::in_brief(game.device, &game.names));
     Page {
         subtitle: game.title(),
         darkness: 0.0,
@@ -30,7 +31,7 @@ pub(super) fn answer(answer: &Answer, game: &Game) -> Step {
     match answer {
         Answer::Chosen(DRIVE) => Step::Drive(None),
         Answer::Chosen(SAMPLE) => Step::Open(Screen::Sample(Sample::new(game))),
-        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings),
+        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
         Answer::Chosen(QUIT) => Step::Quit,
         Answer::Back => Step::Open(Screen::Quit),
         _ => plain(answer),

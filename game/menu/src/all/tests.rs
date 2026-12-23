@@ -333,7 +333,7 @@ fn hints_go_by_the_device_used_last() {
 #[test]
 fn everything_is_in_the_window_and_below_a_notice() {
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
         let mut long = full();
         long.place = place;
         long.darkness = 0.0;

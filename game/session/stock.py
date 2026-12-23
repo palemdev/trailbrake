@@ -23,7 +23,8 @@ def main():
         sys.exit(__doc__)
     for file in sorted(SOURCE.rglob("*.r[ts]")):
         text = MARKS.sub("", file.read_text())
-        if left := ONLY_RATTLE.search(re.sub(r"//.*", "", text)):
+        # Words in a string or a comment mean nothing to the compiler.
+        if left := ONLY_RATTLE.search(re.sub(r'"(?:[^"\\\n]|\\.)*"|//.*', "", text)):
             sys.exit(f"stock.py: {file.name} has `{left.group()}`, which stock Rust doesn't know")
         name = file.relative_to(SOURCE).with_suffix(".rs")
         to = Path(sys.argv[1]) / ("stock.rs" if str(name) == "lib.rs" else name)

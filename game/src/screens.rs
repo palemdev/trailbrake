@@ -17,13 +17,13 @@ use crate::game::Game;
 use input::Devices;
 use menu::{Answer, Device, Id, Item, Menu, Page, Place};
 use session::Reading;
+use ::settings::Sheet;
 use tb_types::{Aids, CarInfo, Command, Event, Phase, Quad, Texture};
 
 pub enum Screen {
     Start,
     Pause(pause::Pause),
-    Settings,
-    Controls,
+    Settings(Sheet),
     /// After three faults.
     Stopped,
     /// Whether to quit.
@@ -63,6 +63,10 @@ impl Screen {
     fn pass(&mut self, game: &mut Game, frame_time: f64) -> Step {
         match self {
             Screen::Sample(sample) => sample.pass(game, frame_time),
+            Screen::Settings(sheet) => {
+                sheet.pass(frame_time);
+                Step::Stay
+            }
             _ => Step::Stay,
         }
     }
@@ -71,8 +75,7 @@ impl Screen {
         match self {
             Screen::Start => start::page(game),
             Screen::Pause(pause) => pause.page(game),
-            Screen::Settings => settings::page(game),
-            Screen::Controls => controls::page(),
+            Screen::Settings(sheet) => settings::page(sheet, game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(),
             Screen::Sample(sample) => sample.page(),
@@ -83,11 +86,18 @@ impl Screen {
         match self {
             Screen::Start => start::answer(answer, game),
             Screen::Pause(_) => pause::answer(answer),
-            Screen::Settings => settings::answer(answer, game),
-            Screen::Controls => plain(answer),
+            Screen::Settings(sheet) => settings::answer(sheet, answer, game),
             Screen::Stopped => stopped::answer(answer),
             Screen::Quit => quit::answer(answer),
             Screen::Sample(sample) => sample.answer(answer),
+        }
+    }
+
+    /// Whether the page takes an event before anything else can, as while it waits for a new key.
+    fn grabs(&mut self, event: &Event, game: &mut Game) -> bool {
+        match self {
+            Screen::Settings(sheet) => sheet.handle(event, &mut game.settings),
+            _ => false,
         }
     }
 
@@ -193,6 +203,10 @@ impl Pages {
     ) -> bool {
         if *event == Event::Quit {
             return false;
+        }
+        if self.stack.last_mut().is_some_and(|open| open.screen.grabs(event, game)) {
+            self.menu.watch(event);
+            return true;
         }
         let was_open = self.is_open();
         let mut goes_on = true;

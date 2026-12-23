@@ -10,11 +10,20 @@ use crate::rumble::Rumble;
 use crate::screens::Shown;
 use crate::sound::Sound;
 use crate::{complain, say};
-use input::Devices;
+use audio::Volumes;
+use input::{Control, Devices};
 use menu::Device;
 use session::{Jump, Reading, Session, Timing};
+use settings::{Keeper, Names, Opened, Setting, Settings, Values};
+use std::time::Duration;
+use store::Store;
 use tb_backend::{Backend, MouseMode};
-use tb_types::{Aids, CarInfo, Command, LapTime, Phase, RawInput, DT};
+use tb_types::{Aids, CarInfo, Command, LapTime, PadId, PadKind, Phase, RawInput, DT};
+
+/// How long the end waits for the settings to be saved, and then for all other files.
+const LAST_SAVE_MS: u64 = 1000;
+/// How many cameras there are.
+const CAMERAS: usize = 4;
 
 /// Another car on its way: first its file is read beside the game, and then the session has to take it.
 enum Reload {
@@ -39,11 +48,14 @@ pub struct Game<'a> {
     /// How many reloads the picture has seen.
     reloads: u64,
     notice: Notice,
-    /// What the driver has switched on. It outlasts resets, changes of the car and drives.
-    pub aids: Aids,
-    pub is_automatic: bool,
-    /// Of all sound, from 0 to 1.
-    volume: f64,
+    /// What the player has set, which the pages and the commands change. `apply` does what follows from it.
+    pub settings: Settings,
+    /// Those that hold already. `None` before the first frame.
+    applied: Option<Values>,
+    keeper: Keeper,
+    store: Store,
+    /// Of the keys and buttons, for the pages and the messages.
+    pub names: Names,
     /// What the hints of pages go by.
     pub device: Device,
     /// What the driver's hands did in this frame, for pages too.
@@ -61,6 +73,8 @@ pub struct Game<'a> {
     mouse: MouseMode,
     /// The same, or what the window system has done since.
     is_fullscreen: bool,
+    /// The gamepads that the names go by.
+    pads: Vec<(PadId, PadKind)>,
     /// `None` without recordings. The session is above it and so ends first.
     writer: Option<Writer>,
     /// The last drive whose lost recording the driver knows of.
@@ -74,11 +88,14 @@ impl<'a> Game<'a> {
         painter: Painter,
         info: CarInfo,
         writer: Option<Writer>,
+        store: Store,
+        opened: Opened,
     ) -> Game<'a> {
+        let Opened { keeper, settings, complaint } = opened;
         let has_track = painter.track().is_some();
-        let sound = if options.mute { None } else { Some(Sound::new(&info, 1.0)) };
+        let sound = if options.mute { None } else { Some(Sound::new(&info, volumes(settings.present()))) };
         let rumble = Rumble::new(&info);
-        Game {
+        let mut game = Game {
             options,
             file: 0,
             session,
@@ -89,9 +106,10 @@ impl<'a> Game<'a> {
             reload: Reload::Idle,
             reloads: 0,
             notice: Notice::new(),
-            aids: options.aids,
-            is_automatic: options.is_automatic,
-            volume: 1.0,
+            applied: None,
+            keeper,
+            store,
+            names: Names::of(settings.present().controls(), PadKind::Xbox, |_| None),
             device: Device::Keyboard,
             raw: RawInput::NONE,
             wants_begin: false,
@@ -101,14 +119,31 @@ impl<'a> Game<'a> {
             last_lap: None,
             has_rolled_over: false,
             mouse: MouseMode::Hidden,
-            is_fullscreen: !options.window,
+            is_fullscreen: settings.present().is_on(Setting::Fullscreen),
+            pads: Vec::new(),
+            settings,
             writer,
             lost_recording: None,
+        };
+        if let Some(complaint) = complaint {
+            game.warn(complaint);
         }
+        game
+    }
+
+    /// Something that went wrong, for the log and the player.
+    fn warn(&mut self, message: String) {
+        complain(&message);
+        self.notice.show(self.painter.hud(), message, LONG);
     }
 
     /// Ends the session, and gives its timing and the paths of the recordings.
-    pub fn end(self) -> (Timing, Vec<String>) {
+    pub fn end(mut self) -> (Timing, Vec<String>) {
+        let most = Duration::from_millis(LAST_SAVE_MS);
+        let is_saved = self.keeper.finish(&self.store, &self.settings, most);
+        if !self.store.finish(most) || !is_saved {
+            complain("the last changes of the settings weren't saved");
+        }
         let timing = self.session.stop();
         // The session has dropped its tape, so the last recording is complete.
         (timing, self.writer.map_or(Vec::new(), |writer| writer.finish()))
@@ -126,16 +161,71 @@ impl<'a> Game<'a> {
     /// The window system says so, whoever asked for it.
     pub fn notice_fullscreen(&mut self, is_fullscreen: bool) {
         self.is_fullscreen = is_fullscreen;
+        self.settings.suppose(Setting::Fullscreen, if is_fullscreen { 1.0 } else { 0.0 });
     }
 
-    pub fn volume(&self) -> f64 {
-        self.volume
+    /// What the driver has switched on. It outlasts resets, changes of the car and drives.
+    pub fn aids(&self) -> Aids {
+        let present = self.settings.present();
+        Aids { has_abs: present.is_on(Setting::Abs), has_traction_control: present.is_on(Setting::TractionControl) }
     }
 
-    pub fn set_volume(&mut self, volume: f64) {
-        self.volume = volume;
+    pub fn is_automatic(&self) -> bool {
+        self.settings.present().is_on(Setting::Automatic)
+    }
+
+    pub fn has_pad(&self) -> bool {
+        !self.pads.is_empty()
+    }
+
+    /// Asks what the keys and buttons are called. The keyboard's layout may change at any time and the controls on a page,
+    /// so this does it whenever `is_shown`, and else only for other gamepads.
+    pub fn learn_names(&mut self, backend: &Backend, devices: &Devices, is_shown: bool) {
+        let pads = devices.pads();
+        if !is_shown && pads == self.pads {
+            return;
+        }
+        self.pads = pads;
+        let controls = self.settings.present().controls();
+        self.names = Names::of(controls, devices.pad_kind(), |scancode| backend.key_name(scancode));
+        self.painter.style.throttle = format!("right trigger or {}", self.names.key(Control::Throttle));
+    }
+
+    /// Does what the player has set since the last frame.
+    fn apply(&mut self, backend: &mut Backend, devices: &mut Devices) {
+        let now = *self.settings.present();
+        let is_fullscreen = now.is_on(Setting::Fullscreen);
+        if is_fullscreen != self.is_fullscreen {
+            match backend.set_fullscreen(is_fullscreen) {
+                Ok(()) => self.is_fullscreen = is_fullscreen,
+                Err(error) => {
+                    self.settings.choose(Setting::Fullscreen, if self.is_fullscreen { 1.0 } else { 0.0 });
+                    self.warn(format!("The window stays as it is: {error:?}"));
+                }
+            }
+        }
+        let before = self.applied.replace(now);
+        if before == Some(now) {
+            return;
+        }
+        self.painter.set_angle(now.choice(Setting::Camera));
+        self.painter.style.is_mph = now.choice(Setting::SpeedUnit) == 1;
+        self.painter.style.has_frame_rate = now.is_on(Setting::FrameRate);
+        self.rumble.set_strength(now.share(Setting::Rumble));
+        devices.set_mouse_speed(now.share(Setting::MouseSpeed));
+        devices.set_controls(*now.controls());
         if let Some(sound) = &mut self.sound {
-            sound.set_volume(volume);
+            sound.set_volumes(volumes(&now));
+        }
+        // What one has just changed by a slider is to be heard and felt.
+        let Some(before) = before else { return };
+        if before.number(Setting::Rumble) != now.number(Setting::Rumble) {
+            self.rumble.try_out();
+        }
+        if volumes(&before) != volumes(&now) {
+            if let Some(sound) = &mut self.sound {
+                sound.try_out();
+            }
         }
     }
 
@@ -155,7 +245,7 @@ impl<'a> Game<'a> {
     ) {
         // The setting goes with every input, so a reset or another car in this frame starts with it too.
         self.switch_aids(commands);
-        self.raw = RawInput { aids: self.aids, is_automatic: self.is_automatic, ..*raw };
+        self.raw = RawInput { aids: self.aids(), is_automatic: self.is_automatic(), ..*raw };
         // Before the other commands, so that a reset knows of the shifts that came with it and doesn't apply them.
         self.session.drive(&self.raw, is_paused);
         if self.wants_begin {
@@ -164,22 +254,24 @@ impl<'a> Game<'a> {
             devices.centre_mouse();
         }
         for command in commands {
-            self.obey(backend, *command);
+            self.obey(*command);
         }
+        self.apply(backend, devices);
     }
 
     /// What the driver asks for in this frame. Twice is no change.
     fn switch_aids(&mut self, commands: &[Command]) {
-        let (before, was_automatic) = (self.aids, self.is_automatic);
+        let (before, was_automatic) = (self.aids(), self.is_automatic());
         for command in commands {
             match command {
-                Command::ToggleAbs => self.aids.has_abs = !self.aids.has_abs,
-                Command::ToggleTractionControl => self.aids.has_traction_control = !self.aids.has_traction_control,
-                Command::ToggleAutomatic => self.is_automatic = !self.is_automatic,
+                Command::ToggleAbs => self.settings.toggle(Setting::Abs),
+                Command::ToggleTractionControl => self.settings.toggle(Setting::TractionControl),
+                Command::ToggleAutomatic => self.settings.toggle(Setting::Automatic),
                 _ => {}
             }
         }
-        let Aids { has_abs, has_traction_control } = self.aids;
+        let Aids { has_abs, has_traction_control } = self.aids();
+        let is_automatic = self.is_automatic();
         let mut texts = Vec::new();
         if has_abs != before.has_abs {
             texts.push(format!("ABS is {}", on_or_off(has_abs)));
@@ -187,8 +279,8 @@ impl<'a> Game<'a> {
         if has_traction_control != before.has_traction_control {
             texts.push(format!("Traction control is {}", on_or_off(has_traction_control)));
         }
-        if self.is_automatic != was_automatic {
-            texts.push(format!("Automatic shifting is {}", on_or_off(self.is_automatic)));
+        if is_automatic != was_automatic {
+            texts.push(format!("Automatic shifting is {}", on_or_off(is_automatic)));
         }
         if !texts.is_empty() {
             let text = texts.join(". ");
@@ -197,18 +289,16 @@ impl<'a> Game<'a> {
         }
     }
 
-    fn obey(&mut self, backend: &mut Backend, command: Command) {
+    fn obey(&mut self, command: Command) {
         match command {
-            Command::ToggleFullscreen => {
-                self.is_fullscreen = !self.is_fullscreen;
-                if let Err(error) = backend.set_fullscreen(self.is_fullscreen) {
-                    self.is_fullscreen = !self.is_fullscreen;
-                    complain(&format!("the window stays as it is: {error:?}"));
-                }
-            }
+            Command::ToggleFullscreen => self.settings.toggle(Setting::Fullscreen),
             Command::Reset => self.session.reset(),
             Command::Recover => self.session.recover(),
-            Command::NextCamera => self.painter.next_angle(),
+            Command::NextCamera if self.has_guest => self.painter.next_angle_on_guest(),
+            Command::NextCamera => {
+                let next = (self.settings.present().choice(Setting::Camera) + 1) % CAMERAS;
+                self.settings.choose(Setting::Camera, next as f64);
+            }
             Command::ReloadCar => {
                 if let Reload::Idle = self.reload {
                     let file = (self.file + 1) % (1 + self.options.compare.len());
@@ -251,6 +341,9 @@ impl<'a> Game<'a> {
         self.notice_jumps(backend, reading)?;
         self.notice_lost_recording();
         self.log_laps(reading);
+        if let Some(complaint) = self.keeper.pass(&self.store, &self.settings, frame_time) {
+            self.warn(complaint);
+        }
         self.notice.pass(self.painter.hud(), frame_time);
         Ok(())
     }
@@ -261,7 +354,9 @@ impl<'a> Game<'a> {
             return;
         }
         self.has_rolled_over = reading.has_rolled_over;
-        let text = String::from("The car has rolled over. X or T puts it back on the track");
+        let (key, button) = (self.names.keys(Control::Recover), self.names.button(Control::Recover));
+        let either = if self.has_pad() && button != "-" { format!("{button} or {key}") } else { key };
+        let text = format!("The car has rolled over. {either} puts it back on the track");
         self.notice.hold(self.painter.hud(), if self.has_rolled_over { Some(text) } else { None });
     }
 
@@ -346,7 +441,9 @@ impl<'a> Game<'a> {
         shown: &Reading,
         frame_time: f64,
     ) -> Option<f64> {
-        self.rumble.feed(backend, devices.pad(), &own.latest, own.phase, frame_time);
+        // On a page, the one in the hand may not be the one that drives.
+        let pad = devices.pad().or(if own.phase == Phase::Running { None } else { devices.pads().last().map(|pad| pad.0) });
+        self.rumble.feed(backend, pad, &own.latest, own.phase, frame_time);
         self.sound.as_mut().and_then(|sound| sound.feed(backend, shown, frame_time))
     }
 
@@ -359,7 +456,7 @@ impl<'a> Game<'a> {
         times: (f64, f64),
         size: (u32, u32),
     ) -> Painted {
-        let own = Seen { reading, aids: self.aids, is_automatic: self.is_automatic, has_display };
+        let own = Seen { reading, aids: self.aids(), is_automatic: self.is_automatic(), has_display };
         let seen = match shown {
             Some(shown) if self.has_guest => {
                 Seen { reading: &shown.reading, aids: shown.aids, is_automatic: shown.is_automatic, has_display: true }
@@ -390,6 +487,15 @@ impl<'a> Game<'a> {
                 say(&format!("Lap of {:.3} s, {validity}", ticks as f64 * DT));
             }
         }
+    }
+}
+
+fn volumes(values: &Values) -> Volumes {
+    let all = values.share(Setting::Volume);
+    Volumes {
+        engine: all * values.share(Setting::EngineVolume),
+        tyres: all * values.share(Setting::TyreVolume),
+        around: all,
     }
 }
 

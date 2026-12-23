@@ -97,6 +97,7 @@ fn prepare(hud: &mut Hud, scene: &mut Scene, outline: &[Vec3]) {
         hud.set_laps(Some(before));
         hud.set_laps(Some(now));
     }
+    hud.set_race(scene.race);
     hud.set_notice(scene.notice.map(String::from));
     match scene.place {
         Some(share) => {

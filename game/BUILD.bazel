@@ -6,6 +6,7 @@ _DEPS = [
     "//game/canvas",
     "//game/hud",
     "//game/input",
+    "//game/laps",
     "//game/menu",
     "//game/session",
     "//game/view",

@@ -28,9 +28,16 @@ pub enum Script {
     Tyres,
     /// Follows the middle of the track, well below the limit, and lets the car shift by itself. The others shift by hand.
     Lap,
+    /// Laps in which something happens, in the order of `GHOST`. It drives like `Lap`.
+    Ghost,
 }
 
 impl Script {
+    /// The others do as well on the plane.
+    pub fn follows_track(self) -> bool {
+        matches!(self, Script::Lap | Script::Ghost)
+    }
+
     pub fn named(name: &str) -> Option<Script> {
         match name {
             "drive" => Some(Script::Drive),
@@ -39,6 +46,7 @@ impl Script {
             "aids" => Some(Script::Aids),
             "tyres" => Some(Script::Tyres),
             "lap" => Some(Script::Lap),
+            "ghost" => Some(Script::Ghost),
             _ => None,
         }
     }
@@ -133,27 +141,59 @@ const TYRES: [(f64, Trick); 8] = [
     (16.0, Trick::Do(Command::Reset)),
 ];
 
+/// After how many times over the line, and how far from it in m. `game/check.sh` has a small ring for this, starts with
+/// `--compare`, and expects just these laps and ghosts. On the third lap, the car also leaves the track.
+const GHOST: [(u32, f64, Trick); 5] = [
+    (2, 60.0, Trick::Do(Command::TogglePause)),
+    (4, 60.0, Trick::Recover),
+    (5, 60.0, Trick::Do(Command::Reset)),
+    (6, 60.0, Trick::Do(Command::ReloadCar)),
+    (8, 60.0, Trick::Do(Command::ReloadCar)),
+];
+const STRAY_LAP: u32 = 3;
+/// Between these places of that lap in m, it drives so far to the left of the centreline.
+const STRAY: (f64, f64, f64) = (40.0, 70.0, 9.0);
+/// How long the pause takes, in seconds.
+const GHOST_PAUSE: f64 = 0.5;
+
 pub struct Driver {
     script: Script,
-    /// For `Lap`.
+    /// For `Lap` and `Ghost`.
     track: Option<Track>,
     /// Seconds up to the last frame.
     before: f64,
     frames: u64,
     raw: RawInput,
     shifted_at: f64,
+    /// For `Ghost`: how often the car went over the line, where it was last, how many of the tricks are done, and since when
+    /// it pauses.
+    crossings: u32,
+    distance: f64,
+    done: usize,
+    paused_at: Option<f64>,
 }
 
 impl Driver {
     pub fn new(script: Script, track: Option<Track>) -> Driver {
-        let raw = RawInput { source: Source::Gamepad, is_automatic: script == Script::Lap, ..RawInput::NONE };
-        Driver { script, track, before: 0.0, frames: 0, raw, shifted_at: 0.0 }
+        let raw = RawInput { source: Source::Gamepad, is_automatic: script.follows_track(), ..RawInput::NONE };
+        Driver {
+            script,
+            track,
+            before: 0.0,
+            frames: 0,
+            raw,
+            shifted_at: 0.0,
+            crossings: 0,
+            distance: 0.0,
+            done: 0,
+            paused_at: None,
+        }
     }
 
     /// What the driver does `seconds` after the start, going by what the car did last.
     pub fn next(&mut self, seconds: f64, latest: &Snapshot, car: &CarInfo, tricks: &mut Vec<Trick>) -> RawInput {
         let phase = seconds % ROUND;
-        (self.raw.steering, self.raw.throttle, self.raw.brake) = if self.script == Script::Lap {
+        (self.raw.steering, self.raw.throttle, self.raw.brake) = if self.script.follows_track() {
             self.follow(latest, car)
         } else if matches!(self.script, Script::Aids | Script::Tyres) {
             let moment = phase % 5.0;
@@ -183,6 +223,7 @@ impl Driver {
                 _ => {}
             },
             Script::Lap => {}
+            Script::Ghost => self.play_ghost(seconds, latest, tricks),
         }
         self.before = seconds;
         self.frames += 1;
@@ -199,12 +240,40 @@ impl Driver {
         }
     }
 
+    fn play_ghost(&mut self, seconds: f64, latest: &Snapshot, tricks: &mut Vec<Trick>) {
+        let (Some(track), Some(place)) = (&self.track, &latest.place) else { return };
+        // A reset goes back over the line, which isn't half the track.
+        if place.distance < self.distance - 0.5 * track.info().length {
+            self.crossings += 1;
+        }
+        self.distance = place.distance;
+        if let Some(since) = self.paused_at {
+            if seconds - since > GHOST_PAUSE {
+                self.paused_at = None;
+                tricks.push(Trick::Do(Command::TogglePause));
+            }
+            return;
+        }
+        if let Some((crossings, distance, trick)) = GHOST.get(self.done) {
+            if self.crossings == *crossings && place.distance > *distance {
+                self.done += 1;
+                tricks.push(*trick);
+                if *trick == Trick::Do(Command::TogglePause) {
+                    self.paused_at = Some(seconds);
+                }
+            }
+        }
+    }
+
     /// Steering, throttle and brake towards a point of the centreline ahead.
     fn follow(&self, latest: &Snapshot, car: &CarInfo) -> (f64, f64, f64) {
         let (Some(track), Some(place)) = (&self.track, &latest.place) else { return (0.0, 0.0, 0.5) };
         let body = &latest.body;
         let speed = body.velocity.length();
-        let goal = track.centre(place.distance + 5.0 + 0.5 * speed).position;
+        let ahead = track.centre(place.distance + 5.0 + 0.5 * speed);
+        let (from, to, aside) = STRAY;
+        let strays = self.script == Script::Ghost && self.crossings == STRAY_LAP && place.distance > from && place.distance < to;
+        let goal = if strays { ahead.position + ahead.left * aside } else { ahead.position };
         let way = body.orientation.inverse().rotate(goal - body.position);
         // The circle through the car and the goal, along the car.
         let angle = (2.0 * car.wheelbase() * way.y / way.dot(way).max(1.0)).atan();

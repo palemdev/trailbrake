@@ -6,7 +6,7 @@
 # It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
-# kind of moment, hot tyres that are kept or changed, sound at 60 and 30 Hz with frames that are held up, no sound,
+# kind of moment, hot tyres that are kept or changed, laps with a ghost, sound at 60 and 30 Hz with frames that are held up, no sound,
 # files with mistakes, a quit by a signal, a window that is closed, and one that loses the focus. Hands press the keys and
 # buttons of the pages: a fault as a pause opens, what is held while a page opens and closes, two drives in a second, and
 # reloads around the start screen. Then comes a whole lap, which takes over three minutes.
@@ -228,6 +228,52 @@ for jump in $(sed -n 's/^\(Recovery\|Fault\|Reload\) at tick \([0-9]*\)$/\1:\2/p
         holds "b > 30 && w > 1e-4 && a > b - 3 && a < b + 3 && v >= w && v < w + 1e-4" "a ${jump%:*}"
     fi
 done
+
+echo "== The ghost, over a pause, a lap off the track, a recovery, a reset and changes of the car"
+# A circle of 214 m.
+awk 'BEGIN {
+    print "[track]\nname = Ring\nsector_starts = 75, 150\nstart = -20\n\n[centreline]\ncolumns = x, y, z"
+    for (i = 0; i < 24; i++) printf "%.3f, %.3f, 0\n", 34 * sin(i * 0.2617993878), 34 - 34 * cos(i * 0.2617993878)
+    print "\n[profile]\ncolumns = distance, left, right, banking\n0, 5, 5, 0"
+}' > "$out/ring.track"
+sed 's/^sprung_mass *=.*/sprung_mass = 900/' content/cars/roadster.car > "$out/heavy.car"
+start ghost 240 --script ghost --track "$out/ring.track" --compare "$out/heavy.car" --mute
+await_lap() { # COUNT
+    for _ in $(seq 2000); do
+        [ "$(grep -c "^Lap of" "$out/ghost")" -lt "$1" ] || return 0
+        sleep 0.1
+    done
+    fail "there were no $1 laps"
+}
+await_lap 5
+sleep 2
+kill -TERM "$(pgrep -P "$running")"
+finish ghost 60000
+# Each lap goes against the best one before it with the same car, and the car that comes back finds its own again. A lap
+# that is the best is the next one's ghost at once, and any other changes nothing.
+awk '
+    function wrong(what) { print "FAILED check.sh: " what; is_wrong = 1; exit 1 }
+    BEGIN { car = 0 }
+    is_due && !/^The ghost drives/ { wrong("no ghost came of the best lap, of " best[car] " s") }
+    /^Lap of/ {
+        time = $3
+        is_due = !/not valid/ && (!(car in best) || time < best[car])
+        if (is_due) best[car] = time
+        events = events (/not valid/ ? "off " : "lap ")
+    }
+    /^Reload/ { car = 1 - car }
+    /^(Recovery|Reset|Reload)/ { events = events tolower($1) " " }
+    /^There is no ghost/ { events = events "none " }
+    /^The ghost drives/ {
+        if ($7 != best[car]) wrong("the ghost drives " $7 " s and not " best[car])
+        if (!is_due) events = events "ghost "
+        is_due = 0
+    }
+    END { if (!is_wrong) print events }
+' "$out/ghost" > "$out/events" || failed=1
+sed 's/^/  /' "$out/events"
+expected="lap lap off recovery none ghost reset none ghost reload none lap reload none ghost lap "
+[ "$(cat "$out/events")" = "$expected" ] || fail "that isn't: $expected"
 
 echo "== Sound, also with frames that are held up by 50 ms"
 gaps() { sed -n 's/^sound: \([0-9]*\) underruns.*/\1/p' "$out/$1"; }

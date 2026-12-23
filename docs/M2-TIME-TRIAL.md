@@ -1,6 +1,6 @@
 # M2: time trial, ghosts and replays
 
-Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1, 2, 3a and 3d, except for recording format 4 and the header's writer, which wait for the setup and the menus. The time per tick with notes isn't measured yet.
+Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 4, except for recording format 4 and the header's writer, which wait for the setup and the menus. The ghost is a pattern of holes until the looks' see-through car is merged.
 
 ## Overview
 
@@ -164,11 +164,11 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | 1. The path, before any other part of M2 changes the physics | `sim/trace` | Blocks, reader, and a tool that turns a recording into a path and compares every tick | On the owner's three recordings of format 3: place within 1 mm and turn within 0.3 mrad, or 2 cm within 40 ms of a hit; size; time to decode a block. This settles the rate and the steps. Any bytes are read without a panic. Three drives of 5 s, with kerbs, grass, walls and stops, stay as test data, tick by tick. **Done.** |
 | 2. Groundwork | `text`, `sim/sim`, `simlab`, `ci.sh`, `game/session` | Section 5 | A changed constant, kerb height or lap rule fails `ci.sh`. `simlab hashes` equal `main`'s. A lap that ends one tick before F5 or the end of the game is there, once and with the right car. Time per tick as before. |
 | 3a. In parallel | `sim/timing` | `Pace` | Against itself, a lap that goes forward has a gap of 0 within 1 ms. **Done.** |
-| 3b. In parallel | `game/hud` | Gap, sector, ghost's word, room for the menus' bar | No overlaps at any size that the tests have, and pictures from its lab |
-| 3c. In parallel | `game/view`, `mesh.frag` | `set_ghost`. Until the looks' see-through car is there, a pattern of holes by the tint's alpha. | Pictures from its lab |
+| 3b. In parallel | `game/hud` | Gap, sector, ghost's word, room for the menus' bar | No overlaps at any size that the tests have, and pictures from its lab. **Done**, without the room for the bar. |
+| 3c. In parallel | `game/view`, `mesh.frag` | `set_ghost`. Until the looks' see-through car is there, a pattern of holes by the tint's alpha. | A picture from the game. **Done.** |
 | 3d. In parallel | `tools/track`, `game/check.sh` | `start = -250`. The checks that need the long straight use a copy with -40. | `simlab/lap`: the first lap within 0.3 s of the second. **Done:** 0.15 s. |
-| 4. Ghost and gap from memory, after the menus' step 1 | `game/src/laps.rs` | The best lap of this run | `check.sh`: laps valid, invalid, with a reset, a recovery, F5 and a pause. **First test version.** |
-| 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/src/laps.rs` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a full disk and quitting right after the line |
+| 4. Ghost and gap from memory, after the menus' step 1 | `game/laps` | The best lap of this run | `check.sh`: laps valid, invalid, with a reset, a recovery, F5 and a pause. **Done. First test version.** |
+| 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/laps` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a full disk and quitting right after the line |
 | 6. List and player, after the menus' step 3 | `game/src/screens/` | The section above, with today's cameras | A script goes through every state and overlap. Each moment equals the drive's snapshot within step 1's limits. **Second test version.** |
 | 7. Beside the track | `game/view`, `game/src` | The posts and the camera | From each post the car is in sight until the next one takes over |
 | 8. Review | All | An agent that hasn't worked on it plants bugs, which the checks have to notice | `ci.sh`, `game/check.sh`, `tools/windows/check --window` with a lap file that Linux wrote |
@@ -182,8 +182,8 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | Recording format | 4, as above, together with the setup plan |
 | `text` | `digest(text, without)`, which leaves out sections and single fields. **Done.** The header uses the menus' writer and lenient reader. |
 | Track file | `start = -250`; `tools/track/check.py` allows up to 400 m. **Done.** |
-| `session` | `take_notes`, and `stop` gives the last ones. `Reading::details` has the sectors. **Done.** |
-| `tools/check_packages.py`, `sim/stock.sh` | `sim/trace` |
+| `session` | `take_notes`, and `stop` gives the last ones. `Reading::details` has the sectors. **Done:** 0.1 µs a tick, and 5 to 8 µs at worst. |
+| `tools/check_packages.py`, `sim/stock.sh` | `sim/trace` and `game/laps`. **Done.** |
 | **From the menus** | As planned there: the store with folders and `read_start`, `Shown`, the bar, driving controls as answers, and two settings (ghost on or off, the picked lap). Besides that, `Shown` has to carry the replay's speed, and a screen has to hear that focus or gamepad are lost. Entries: "Laps" on the start screen and in the pause, and there also "Ghost" and "Watch this drive". |
 | **From the looks** | The see-through car, as planned there. We say how solid it is in each frame. A lap that is watched finds its car's model by the car's name. |
 | **From the tyres** | After every reset the same warm tyres, as planned there. Its new fields become channels. |

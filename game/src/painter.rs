@@ -1,12 +1,12 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
-use hud::Hud;
+use hud::{Hud, Race};
 use math::Vec3;
 use session::Reading;
 use tb_backend::{Backend, Error};
-use tb_types::{Aids, CarInfo, Mesh, Phase, Quad, Shape, Texture, Vertex};
+use tb_types::{Aids, CarInfo, LapTimes, Mesh, Phase, Quad, Shape, Texture, Vertex};
 use track::Track;
-use view::{Details, Picture, Placed, Shapes, Viewer};
+use view::{Details, Ghost, Picture, Placed, Shapes, Viewer};
 
 use crate::files::CarShapes;
 
@@ -99,6 +99,11 @@ impl Painter {
         self.guest.as_mut().unwrap_or(&mut self.own).viewer.next_angle();
     }
 
+    /// Where the camera of the session's car was in its last picture.
+    pub fn eye(&self) -> Option<Vec3> {
+        self.own.viewer.eye()
+    }
+
     /// The display that has the notices, whoever's car is in the picture.
     pub fn hud(&mut self) -> &mut Hud {
         &mut self.own.hud
@@ -111,11 +116,13 @@ impl Painter {
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
+        look.viewer.set_ghost(seen.ghost.clone());
         let picture = match &self.track {
             Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size, &look.meshes),
             None => look.viewer.look(previous, latest, *share, camera_time, size, &look.meshes),
         };
-        look.hud.set_laps(seen.reading.laps);
+        look.hud.set_laps(seen.laps);
+        look.hud.set_race(seen.race);
         look.hud.set_aids(seen.aids, latest);
         look.hud.set_automatic(seen.is_automatic);
         let quads = if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() };
@@ -126,6 +133,10 @@ impl Painter {
 /// What to paint.
 pub struct Seen<'a> {
     pub reading: &'a Reading,
+    /// In place of the reading's, whose best lap is only that of the present drive.
+    pub laps: Option<LapTimes>,
+    pub race: Race,
+    pub ghost: Option<Ghost>,
     pub aids: Aids,
     pub is_automatic: bool,
     pub has_display: bool,

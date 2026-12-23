@@ -675,3 +675,47 @@ fn landmarks_stand_still_and_apart() {
         }
     }
 }
+
+fn ghost_of(picture: &Picture) -> Vec<&Draw> {
+    picture.draws.iter().filter(|draw| draw.flags & Draw::SHADOW == 0 && draw.tint[3] < 1.0).collect()
+}
+
+#[test]
+fn a_ghost_is_a_car_without_shadows() {
+    let mut viewer = Viewer::new(&car());
+    let here = moving(0.0, 30.0, 0.0);
+    let there = moved(&moving(0.4, 30.0, 0.4), vec3(10.0, 2.0, 0.0));
+    let without = look(&mut viewer, &here, FRAME);
+    assert!(ghost_of(&without).is_empty());
+    viewer.set_ghost(Some(Ghost { car: there, solid: 0.5 }));
+    let with = look(&mut viewer, &here, 0.0);
+    let ghost = ghost_of(&with);
+    assert!(ghost.len() == 5 && with.draws.len() == without.draws.len() + 5);
+    assert!(ghost.iter().all(|draw| draw.tint == [1.0, 1.0, 1.0, 0.5]));
+    // The player's car is where it was, and the ghost 10 m ahead with its nose to the left.
+    let ahead = place_of(ghost[0]) - place_of(&with.draws[BODY]);
+    assert!(ghost[0].mesh == MESHES.body && are_near(ahead, vec3(10.0, 2.0, 0.0), 1e-4));
+    assert!(are_near(axis_of(ghost[0], 0), vec3(0.4f64.cos(), 0.4f64.sin(), 0.0), 1e-6));
+    let eye = viewer.eye().unwrap();
+    assert!(are_near(place_of(&with.draws[BODY]), here.body.position - eye, 1e-4));
+
+    // One that is as good as gone isn't drawn, and neither is one that was taken away.
+    for ghost in [Some(Ghost { car: there, solid: 0.0 }), Some(Ghost { car: there, solid: f64::NAN }), None] {
+        viewer.set_ghost(ghost);
+        assert!(look(&mut viewer, &here, 0.0).draws.len() == without.draws.len());
+    }
+}
+
+#[test]
+fn a_ghost_that_brakes_shows_it() {
+    let mut viewer = Viewer::new(&car());
+    viewer.set_details(details(&car()).try_map(|_| Ok::<Mesh, ()>(Mesh(9))).unwrap());
+    let mut there = moved(&at_rest(), vec3(20.0, 0.0, 0.0));
+    let mut count = |there: &Snapshot| {
+        viewer.set_ghost(Some(Ghost { car: *there, solid: 0.4 }));
+        ghost_of(&look(&mut viewer, &at_rest(), FRAME)).len()
+    };
+    let rolling = count(&there);
+    there.control.brake = 1.0;
+    assert!(rolling == 10 && count(&there) == 11);
+}

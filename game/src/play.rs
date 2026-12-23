@@ -11,6 +11,7 @@ use crate::script::{Driver, Trick};
 use crate::statistics::{Start, Statistics};
 use crate::{picture, say, sound};
 use input::Devices;
+use laps::Laps;
 use replay::TrackFile;
 use session::{Reading, Session};
 use std::thread;
@@ -65,7 +66,7 @@ fn driven(
     track: Option<Making<(NewTrack, Vec<Piece>)>>,
     began: Instant,
 ) -> Result<String, String> {
-    let NewCar { car, file, info, shapes } = car;
+    let NewCar { car, number, file, info, shapes } = car;
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
     let mut painter = Painter::new(backend, &info, shapes)?;
     let mut track_for_script = None;
@@ -100,7 +101,9 @@ fn driven(
     };
     let mut script = options.script.map(|script| Driver::new(script, track_for_script));
     let mut pages = Pages::new(painter.letters(), &devices);
-    let mut game = Game::new(options, session, painter, info, writer);
+    let length = painter.track().as_ref().map(|track| track.info().length);
+    let laps = Laps::new(length, number);
+    let mut game = Game::new(options, session, painter, info, laps, writer);
     if waits {
         pages.open_start_screen();
     }

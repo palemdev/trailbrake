@@ -30,8 +30,8 @@ For tests:
   --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
   --fault-at-pause the simulation fails just as a pause opens
-  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, or lap, which needs
-                   a track. This is recorded only with --recordings
+  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, lap or ghost,
+                   of which the last two need a track. This is recorded only with --recordings
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
@@ -196,8 +196,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     if options.recordings.is_none() && options.script.is_none() {
         options.recordings = own_folder().map(|folder| format!("{folder}/trailbrake/recordings"));
     }
-    if options.track.is_none() && options.script == Some(Script::Lap) {
-        return Err(String::from("the script lap needs a track"));
+    if options.track.is_none() && options.script.is_some_and(|script| script.follows_track()) {
+        return Err(String::from("this script needs a track"));
     }
     Ok(Parsed::Play(options))
 }

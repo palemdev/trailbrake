@@ -1,14 +1,15 @@
-//! The clock at the top left: this lap, the last one and the best one. Below it, a strip appears for some seconds when a
+//! The clock at the top left: this lap, the last one and the best one, and which lap the ghost drives. Below it, a strip appears for some seconds when a
 //! lap is complete, and says how good it was.
 
 use canvas::{faded, Align, Canvas, Grid};
 use super::gauges::{AMBER, CORNER, DARK, GREEN, INK, LABEL, MARGIN, PAD, PANEL, QUIET};
 use super::number::{clock, difference, fixed, NO_TIME};
+use super::race::Rival;
 use math::clamp;
 use tb_types::{Lap, LapTime, LapTimes};
 
 pub(super) const WIDTH: f64 = 300.0;
-const HEIGHT: f64 = 170.0;
+const HEIGHT: f64 = 195.0;
 const GAP: f64 = 8.0;
 const STRIP_HEIGHT: f64 = 64.0;
 /// Where all of this ends, down from the top of the window.
@@ -53,7 +54,13 @@ pub(super) fn finished(before: &LapTimes, now: &LapTimes) -> Option<Finished> {
     }
 }
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, times: &LapTimes, finished: &Option<Finished>, scale: f64) {
+pub(super) fn draw(
+    canvas: &mut Canvas<'_>,
+    times: &LapTimes,
+    finished: &Option<Finished>,
+    rival: Option<Rival>,
+    scale: f64,
+) {
     let grid = Grid { x: scale * MARGIN, y: scale * MARGIN, scale };
     canvas.panel(grid.area(0.0, 0.0, WIDTH, HEIGHT), scale * CORNER, PANEL);
     let (left, right) = (grid.across(PAD), grid.across(WIDTH - PAD));
@@ -89,6 +96,14 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, times: &LapTimes, finished: &Option<
         Some(ticks) => (clock(ticks), INK),
         None => (String::from(NO_TIME), QUIET),
     };
+    let (ghost, ghost_colour) = match rival {
+        Some(Rival::Best) => ("BEST LAP", INK),
+        Some(Rival::Picked) => ("PICKED LAP", INK),
+        Some(Rival::Earlier) => ("EARLIER VERSION", INK),
+        None => ("NONE", QUIET),
+    };
+    canvas.text(left, grid.down(175.0), Align::Left, scale * LABEL, "GHOST", QUIET);
+    canvas.text(right, grid.down(175.0), Align::Right, scale * LABEL, ghost, ghost_colour);
     for (y, name, text, colour) in [(125.0, "LAST", last, last_colour), (150.0, "BEST", best, best_colour)] {
         let baseline = grid.down(y);
         canvas.text(left, baseline, Align::Left, scale * LABEL, name, QUIET);

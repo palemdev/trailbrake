@@ -26,7 +26,7 @@ use camera::{Eye, Lens};
 use feel::Feel;
 use follow::Follow;
 use landmarks::Landmark;
-use math::{clamp, divide_or, vec3, Vec3, IDENTITY};
+use math::{clamp, divide_or, vec3, Quat, Vec3, IDENTITY};
 use place::Place;
 use pose::Pose;
 use site::{Footing, Site};
@@ -129,6 +129,14 @@ pub enum Angle {
     Top,
 }
 
+/// Another car that one sees through, in the same shapes as the player's. It throws no shadow.
+#[derive(Clone, Debug)]
+pub struct Ghost {
+    pub car: Snapshot,
+    /// From 0, where it isn't there, to 1.
+    pub solid: f64,
+}
+
 /// A part of the world that stands still, such as a piece of a track.
 #[derive(Clone, Copy, Debug)]
 pub struct Placed {
@@ -156,6 +164,9 @@ pub struct Viewer {
     /// Of the land around the scenery.
     land_height: f64,
     has_motion: bool,
+    ghost: Option<Ghost>,
+    /// Where the camera was in the last picture.
+    eye: Option<Vec3>,
     /// These are `None` until the first call of `look`.
     follow: Option<Follow>,
     feel: Option<Feel>,
@@ -174,6 +185,8 @@ impl Viewer {
             scenery: Vec::new(),
             land_height: 0.0,
             has_motion: true,
+            ghost: None,
+            eye: None,
             follow: None,
             feel: None,
             footing: None,
@@ -196,6 +209,16 @@ impl Viewer {
     /// Whether the driver's head gives way to the acceleration, and kerbs shake the chase camera. They do at first.
     pub fn set_motion(&mut self, has_motion: bool) {
         self.has_motion = has_motion;
+    }
+
+    /// The ghost is there until this is called again.
+    pub fn set_ghost(&mut self, ghost: Option<Ghost>) {
+        self.ghost = ghost;
+    }
+
+    /// Where the camera was in the last picture, in the world.
+    pub fn eye(&self) -> Option<Vec3> {
+        self.eye
     }
 
     pub fn next_angle(&mut self) {
@@ -284,6 +307,7 @@ impl Viewer {
             Angle::Bonnet => camera::onboard(&self.car, &pose.body, &feel, &site, true),
             Angle::Top => camera::top(&pose.body, &follow, &site),
         };
+        self.eye = Some(eye.position);
         let lens = camera::lens(eye.field, size);
         let has_scenery = !self.scenery.is_empty();
         Picture {
@@ -309,6 +333,7 @@ impl Viewer {
             draws.push(clear(meshes.ground, &still(vec3(0.0, 0.0, -eye.position.z))));
         }
         self.car_draws(&mut draws, pose, latest, eye.position, site, meshes);
+        self.ghost_draws(&mut draws, eye.position, meshes);
         if self.scenery.is_empty() {
             let ground = Ground { point: vec3(0.0, 0.0, -eye.position.z), normal: math::UP, surface: Plane::FLAT.surface };
             for landmark in &self.landmarks {
@@ -332,6 +357,35 @@ impl Viewer {
             draws.push(clear(details.sky, &still(math::ZERO)));
         }
         draws
+    }
+
+    /// All of a car but its shadows.
+    fn ghost_draws(&self, draws: &mut Vec<Draw>, eye: Vec3, meshes: &Shapes<Mesh>) {
+        let Some(Ghost { car, solid }) = &self.ghost else { return };
+        if !(*solid > 0.0) {
+            return;
+        }
+        let pose = pose_between(car, car, 1.0);
+        let tint = [1.0, 1.0, 1.0, clamp(*solid, 0.0, 1.0) as f32];
+        let whole = vec3(1.0, 1.0, 1.0);
+        let mut add = |mesh: Mesh, position: Vec3, orientation: Quat, scale: Vec3| {
+            draws.push(Draw::new(mesh, place::matrix(&Place { position: position - eye, orientation, scale }), tint));
+        };
+        let body = &pose.body;
+        add(meshes.body, body.position, body.orientation, whole);
+        let rear = divide_or(self.car.rear.wheel_radius, self.car.front.wheel_radius, 1.0);
+        for i in 0..4 {
+            let size = if i < 2 { 1.0 } else { rear };
+            add(meshes.wheel, pose.wheels[i].position, pose.wheels[i].orientation, vec3(size, 1.0, size));
+        }
+        let Some(details) = &self.details else { return };
+        for wheel in &pose.wheels {
+            add(details.caliper, wheel.position, wheel.hub, whole);
+        }
+        add(details.driver, body.position, body.orientation, whole);
+        if car.control.brake > BRAKING {
+            add(details.brake_lights, body.position, body.orientation, whole);
+        }
     }
 
     fn car_draws<R: Road>(

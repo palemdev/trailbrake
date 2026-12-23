@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "laps",
+    deps = [
+        "//game/session",
+        "//sim/math",
+        "//sim/timing",
+        "//sim/trace",
+        "//text:tb_text",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":laps",
+    proved = False,
+)

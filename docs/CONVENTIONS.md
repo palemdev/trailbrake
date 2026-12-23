@@ -21,6 +21,7 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 
 ```
 game                                             the program: window, threads, files
+laps                                             which laps count, the ghost and the gap
 session                                          runs input and sim on a thread
 tb_backend | view  hud  menu  input  audio | simlab
            |       canvas                  | car_file  codec  trace

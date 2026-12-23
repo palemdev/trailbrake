@@ -8,14 +8,17 @@ use super::{laps, map};
 const TEXT: f64 = 15.0;
 const LINE: f64 = 26.0;
 const LINES: usize = 3;
+/// Below what is above it.
+const GAP: f64 = 8.0;
 /// The widest and the narrowest place for text.
 const WIDEST: f64 = 760.0;
 const NARROWEST: f64 = 440.0;
 /// Between the panel's left edge and the text, with the mark in it.
 const INDENT: f64 = 28.0;
 
-/// Gives the place in the window below it, in pixels from the top.
-pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, scale: f64) -> f64 {
+/// `above` is how far down the top of the window is taken, in units of the design. Gives the place in the window below the
+/// notice, in pixels from the top.
+pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, above: f64, scale: f64) -> f64 {
     let window = canvas.window();
     if !(scale > 0.0) {
         return 0.0;
@@ -24,7 +27,7 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, scale: f64) -> f64 {
     let beside = laps::WIDTH.max(map::WIDTH) + 2.0 * MARGIN;
     let between = window.w / scale - 2.0 * beside - INDENT - PAD;
     let (room, top) = if between >= NARROWEST {
-        (between, MARGIN)
+        (between, above.max(0.0) + if above > 0.0 { GAP } else { MARGIN })
     } else {
         (window.w / scale - 2.0 * MARGIN - INDENT - PAD, laps::BOTTOM.max(map::BOTTOM) + MARGIN)
     };

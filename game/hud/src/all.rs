@@ -4,7 +4,8 @@
 //!
 //! At the bottom right is what the driver does: revs, gear, speed, the aids, brake, throttle and steering. At the
 //! bottom left is what the car does with it: load, slip, temperature and wear of each tyre, and the acceleration. At the top left are the
-//! lap times, and at the top right a map of the track. The middle stays free but for messages.
+//! lap times, and at the top right a map of the track. At the top in the middle is the gap to the ghost. The rest of the
+//! middle stays free but for messages.
 
 mod gauges;
 mod lamps;
@@ -13,6 +14,7 @@ mod map;
 mod messages;
 mod notice;
 mod number;
+mod race;
 mod revs;
 #[cfg(test)]
 mod tests;
@@ -26,6 +28,8 @@ use math::Vec3;
 use revs::Revs;
 use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 
+pub use race::{Race, Rival, Sector};
+
 pub struct Hud {
     letters: Texture,
     sheet: Sheet,
@@ -34,6 +38,7 @@ pub struct Hud {
     laps: Option<LapTimes>,
     /// The lap before the present one, while the present one lasts.
     finished: Option<Finished>,
+    race: Race,
     map: Option<Map>,
     lamps: Lamps,
     is_automatic: bool,
@@ -54,6 +59,7 @@ impl Hud {
             car: car.clone(),
             laps: None,
             finished: None,
+            race: Race::NONE,
             map: None,
             lamps: Lamps::new(),
             is_automatic: false,
@@ -74,6 +80,11 @@ impl Hud {
             _ => None,
         };
         self.laps = laps;
+    }
+
+    /// How the lap goes against the ghost's. Call it once a frame. Without laps, none of it is shown.
+    pub fn set_race(&mut self, race: Race) {
+        self.race = race;
     }
 
     /// What the driver has switched on, which is nothing in a new display. It isn't taken from the snapshot, since that
@@ -114,13 +125,15 @@ impl Hud {
         gauges::draw(&mut canvas, self, snapshot, scale);
         gauges::frame_rate(&mut canvas, frames_per_second, scale);
         if let Some(times) = &self.laps {
-            laps::draw(&mut canvas, times, &self.finished, scale);
+            laps::draw(&mut canvas, times, &self.finished, self.race.rival, scale);
+            race::draw(&mut canvas, &self.race, times, scale);
         }
         if let Some(map) = &self.map {
             map.draw(&mut canvas, snapshot.body.position, scale);
         }
         if phase == Phase::Running {
-            let top = self.draw_notice(&mut canvas, scale);
+            let is_racing = self.laps.is_some() && race::is_shown(&self.race);
+            let top = self.draw_notice(&mut canvas, if is_racing { race::BOTTOM } else { 0.0 }, scale);
             if snapshot.is_stalled {
                 messages::stalled(&mut canvas, scale, top);
             }
@@ -132,13 +145,14 @@ impl Hud {
     pub fn notice(&self, size: (u32, u32)) -> (Vec<Quad>, f64) {
         let (width, height) = (size.0 as f64, size.1 as f64);
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
-        let bottom = self.draw_notice(&mut canvas, (height / DESIGN_HEIGHT).min(width / gauges::WIDTH));
+        let bottom = self.draw_notice(&mut canvas, 0.0, (height / DESIGN_HEIGHT).min(width / gauges::WIDTH));
         (canvas.into_quads(), bottom)
     }
 
-    fn draw_notice(&self, canvas: &mut Canvas<'_>, scale: f64) -> f64 {
+    /// `above` is where what is above it ends, in units of the design.
+    fn draw_notice(&self, canvas: &mut Canvas<'_>, above: f64, scale: f64) -> f64 {
         match &self.notice {
-            Some(text) => notice::draw(canvas, text, scale),
+            Some(text) => notice::draw(canvas, text, above, scale),
             None => 0.0,
         }
     }

@@ -10,11 +10,14 @@ use crate::rumble::Rumble;
 use crate::screens::Shown;
 use crate::sound::Sound;
 use crate::{complain, say};
+use hud::{Race, Rival, Sector};
 use input::Devices;
+use laps::Laps;
 use menu::Device;
-use session::{Jump, Reading, Session, Timing};
+use session::{Jump, Note, Reading, Session, Timing};
 use tb_backend::Backend;
-use tb_types::{Aids, CarInfo, Command, LapTime, Phase, RawInput, DT};
+use tb_types::{Aids, CarInfo, Command, Phase, RawInput, Snapshot, DT};
+use view::Ghost;
 
 /// Another car on its way: first its file is read beside the game, and then the session has to take it.
 enum Reload {
@@ -55,7 +58,11 @@ pub struct Game<'a> {
     /// The latest epoch that the picture has seen.
     epoch: u64,
     has_track: bool,
-    last_lap: Option<LapTime>,
+    laps: Laps,
+    /// The time of the ghost's lap.
+    against: Option<u64>,
+    /// The session's latest.
+    notes: Vec<Note>,
     has_rolled_over: bool,
     /// What the backend was asked for last.
     is_mouse_captured: bool,
@@ -71,6 +78,7 @@ impl<'a> Game<'a> {
         session: Session,
         painter: Painter,
         info: CarInfo,
+        laps: Laps,
         writer: Option<Writer>,
     ) -> Game<'a> {
         let has_track = painter.track().is_some();
@@ -96,7 +104,9 @@ impl<'a> Game<'a> {
             has_guest: false,
             epoch: 0,
             has_track,
-            last_lap: None,
+            laps,
+            against: None,
+            notes: Vec::new(),
             has_rolled_over: false,
             is_mouse_captured: false,
             writer,
@@ -106,9 +116,11 @@ impl<'a> Game<'a> {
 
     /// Ends the session, and gives its timing and the paths of the recordings.
     pub fn end(self) -> (Timing, Vec<String>) {
-        let timing = self.session.stop(&mut Vec::new());
+        let Game { session, mut notes, writer, .. } = self;
+        let timing = session.stop(&mut notes);
+        log_laps(&notes);
         // The session has dropped its tape, so the last recording is complete.
-        (timing, self.writer.map_or(Vec::new(), |writer| writer.finish()))
+        (timing, writer.map_or(Vec::new(), |writer| writer.finish()))
     }
 
     /// The names of the track and the car.
@@ -222,8 +234,10 @@ impl<'a> Game<'a> {
         let Reload::Reading { making, file: number } = std::mem::replace(&mut self.reload, Reload::Idle) else { return };
         let path = car_file(self.options, number);
         let message = match making.take() {
-            Ok(Ok(NewCar { car, file, info, shapes })) => {
+            Ok(Ok(NewCar { car, number: of_car, file, info, shapes })) => {
+                // The session may take it at once, but the laps hear of that only in this thread.
                 if self.session.change_car(car, file) {
+                    self.laps.expect_car(of_car);
                     self.reload = Reload::Waiting { info, shapes, file: number };
                     return;
                 }
@@ -240,7 +254,9 @@ impl<'a> Game<'a> {
         self.notice_roll(reading);
         self.notice_jumps(backend, reading)?;
         self.notice_lost_recording();
-        self.log_laps(reading);
+        self.session.take_notes(&mut self.notes);
+        log_laps(&self.notes);
+        self.laps.hear(&self.notes);
         self.notice.pass(self.painter.hud(), frame_time);
         Ok(())
     }
@@ -349,15 +365,45 @@ impl<'a> Game<'a> {
         times: (f64, f64),
         size: (u32, u32),
     ) -> Painted {
-        let own = Seen { reading, aids: self.aids, is_automatic: self.is_automatic, has_display };
+        // Also behind another drive, so that it doesn't miss where a lap begins.
+        let own = self.laps.follow(reading);
+        if own.against != self.against {
+            self.against = own.against;
+            say(&match own.against {
+                Some(ticks) => format!("The ghost drives a lap of {:.3} s", ticks as f64 * DT),
+                None => String::from("There is no ghost"),
+            });
+        }
         let seen = match shown {
-            Some(shown) if self.has_guest => {
-                Seen { reading: &shown.reading, aids: shown.aids, is_automatic: shown.is_automatic, has_display: true }
-            }
-            _ => own,
+            Some(Shown { reading, aids, is_automatic, .. }) if self.has_guest => Seen {
+                reading,
+                laps: reading.laps,
+                race: Race::NONE,
+                ghost: None,
+                aids: *aids,
+                is_automatic: *is_automatic,
+                has_display: true,
+            },
+            _ => Seen {
+                reading,
+                laps: own.times,
+                race: race_of(&own),
+                ghost: own.ghost.map(|(car, there)| self.ghost(reading, car, there)),
+                aids: self.aids,
+                is_automatic: self.is_automatic,
+                has_display,
+            },
         };
         let (frame_time, frames_per_second) = times;
         self.painter.paint(&seen, frame_time, frames_per_second, size)
+    }
+
+    fn ghost(&self, reading: &Reading, car: Snapshot, there: f64) -> Ghost {
+        let Reading { previous, latest, share, .. } = reading;
+        let own = previous.body.position.blend(latest.body.position, *share);
+        // The camera moves little from one frame to the next.
+        let solid = laps::solidity(there, car.body.position, own, self.painter.eye());
+        Ghost { car, solid }
     }
 
     /// While the mouse steers, it stays in the window. A failure only costs that, so it is told once and not tried again
@@ -371,17 +417,23 @@ impl<'a> Game<'a> {
             complain(&format!("can't {} the mouse: {error:?}", if on { "capture" } else { "let go of" }));
         }
     }
+}
 
-    fn log_laps(&mut self, reading: &Reading) {
-        let last = reading.laps.and_then(|laps| laps.last);
-        if last != self.last_lap {
-            self.last_lap = last;
-            if let Some(LapTime { ticks, is_valid }) = last {
-                let validity = if is_valid { "valid" } else { "not valid" };
-                say(&format!("Lap of {:.3} s, {validity}", ticks as f64 * DT));
-            }
+fn log_laps(notes: &[Note]) {
+    for note in notes {
+        if let Note::Lap(lap) = note {
+            let validity = if lap.is_valid { "valid" } else { "not valid" };
+            say(&format!("Lap of {:.3} s, {validity}", lap.ticks as f64 * DT));
         }
     }
+}
+
+fn race_of(shown: &laps::Shown) -> Race {
+    let sector = shown.sector.map(|end| {
+        let laps::SectorEnd { number, ticks, against, is_valid, is_best } = end;
+        Sector { number, ticks, against, is_valid, is_best }
+    });
+    Race { rival: shown.against.map(|_| Rival::Best), gap: shown.gap, sector }
 }
 
 fn on_or_off(is_on: bool) -> &'static str {

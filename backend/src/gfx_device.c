@@ -360,6 +360,8 @@ static int32_t create_device(void) {
         .pNext = tb_gfx.swapchain_maintenance ? &chain_features : optional,
         .synchronization2 = VK_TRUE,
         .dynamicRendering = VK_TRUE,
+        // For `discard`. Every device with Vulkan 1.3 has it.
+        .shaderDemoteToHelperInvocation = VK_TRUE,
     };
     VkPhysicalDeviceVulkan12Features features12 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,

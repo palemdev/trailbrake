@@ -1,10 +1,11 @@
 use super::lamps::{Lamp, Lamps};
 use super::laps::{finished, Finished};
 use super::map::Map;
-use super::number::{clock, difference, fixed};
-use super::gauges::{AMBER, BLUE, INK, QUIET};
+use super::number::{clock, difference, fixed, short};
+use super::race::{self, gap_text};
+use super::gauges::{AMBER, BLUE, GREEN, INK, QUIET};
 use super::tyre::{grip, Grip};
-use super::Hud;
+use super::{Hud, Race, Rival, Sector};
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
 use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
@@ -145,6 +146,12 @@ const LONG: &str = "content/cars/roadster.car, line 143: the front spring has to
     is 12. The car stays as it was, so go on driving, or mend the file and read it once more. There is more to say about \
     it than there is room for, and so this text ends in three dots at last, wherever that may be in this window.";
 
+/// With the widest numbers.
+fn racing(gap: f64, is_best: bool) -> Race {
+    let sector = Sector { number: 2, ticks: 88_888, against: Some(188_888), is_valid: true, is_best };
+    Race { rival: Some(Rival::Earlier), gap: Some(gap), sector: Some(sector) }
+}
+
 /// Shows all there is at once.
 fn full() -> Hud {
     let mut hud = Hud::new(&car(), WHITE);
@@ -152,6 +159,7 @@ fn full() -> Hud {
     hud.set_laps(Some(timed(107_000, None, Some(107_500))));
     hud.set_laps(Some(timed(1500, Some(107_100), Some(107_100))));
     hud.set_map(square());
+    hud.set_race(racing(-61_234.0, false));
     hud.set_notice(Some(String::from(LONG)));
     hud
 }
@@ -575,6 +583,7 @@ fn is_fine(quad: &Quad, size: (u32, u32)) -> bool {
 fn the_two_sides_never_meet() {
     let mut hud = full();
     hud.set_notice(None);
+    hud.set_race(Race::NONE);
     for size in WINDOWS {
         // The middle column of the window stays free while driving.
         for quad in &hud.quads(&driving(), Phase::Running, 60.0, size) {
@@ -617,6 +626,9 @@ fn times_are_written_as_drivers_read_them() {
     assert!(clock(3_600_000) == "1:00:00.000");
     assert!(clock(3_671_934) == "1:01:11.934");
     assert!(clock(u64::MAX) == "99:59:59.999");
+    assert!(short(38_123) == "38.123" && short(5_023) == "5.023" && short(23) == "0.023" && short(60_007) == "1:00.007");
+    assert!(gap_text(0.0) == "0.00" && gap_text(-4.0) == "0.00" && gap_text(4.9) == "0.00" && gap_text(5.1) == "+0.01");
+    assert!(gap_text(-312.0) == "-0.31" && gap_text(12_345.6) == "+12.35" && gap_text(1e9) == "+99.99");
     assert!(difference(100_000, 100_345) == "-0.345");
     assert!(difference(101_205, 100_000) == "+1.205");
     assert!(difference(5, 5) == "+0.000");
@@ -703,9 +715,9 @@ fn the_end_of_a_lap_is_noticed() {
 #[test]
 fn a_finished_lap_is_shown_for_six_seconds() {
     let mut hud = Hud::new(&car(), WHITE);
-    // The strip is 300 by 64 at (24, 202), and the widest part of its panel is 44 high.
+    // The strip is 300 by 64 at (24, 227), and the widest part of its panel is 44 high.
     let is_shown = |hud: &Hud| {
-        count_at(&hud.quads(&driving(), Phase::Running, 60.0, FULL_HD), 24.0, 212.0, 300.0, 44.0) == 1
+        count_at(&hud.quads(&driving(), Phase::Running, 60.0, FULL_HD), 24.0, 237.0, 300.0, 44.0) == 1
     };
     let (best, new) = (Some(100_000), Some(101_000));
     // One that was there before the display is no news.
@@ -828,4 +840,99 @@ fn the_ground_beside_the_asphalt_is_named() {
         above.wheels[2].surface = SurfaceKind::Asphalt;
         assert!(count(&flying) == count(&above));
     }
+}
+
+/// The colour of the panel, or of the letter, that `is_it` finds.
+fn colour_of(quads: &[Quad], is_it: impl Fn(&Quad) -> bool) -> [f32; 4] {
+    quads.iter().find(|quad| is_it(quad)).unwrap().colour
+}
+
+#[test]
+fn the_gap_is_in_the_middle_and_says_with_its_colour_who_leads() {
+    let sheet = Sheet::new();
+    let mut hud = Hud::new(&car(), WHITE);
+    hud.set_laps(Some(timed(481_234, None, None)));
+    let look = |hud: &Hud| hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+    let without = look(&hud).len();
+    let sign = |hud: &Hud, code: u8| {
+        let cell = size_of(&sheet, 21.0).cell(code).unwrap();
+        colour_of(&look(hud), |quad| shows(&sheet, quad, cell))
+    };
+    hud.set_race(Race { gap: Some(-312.0), ..Race::NONE });
+    // A panel, and five characters.
+    assert!(look(&hud).len() == without + 7 + 5 && sign(&hud, b'-') == GREEN);
+    // The panel is 132 by 46, in the middle of the 1920 pixels.
+    assert!(count_at(&look(&hud), 894.0, 34.0, 132.0, 26.0) == 1);
+    hud.set_race(Race { gap: Some(312.0), ..Race::NONE });
+    assert!(sign(&hud, b'+') == AMBER);
+    hud.set_race(Race { gap: Some(0.0), ..Race::NONE });
+    assert!(sign(&hud, b'0') == INK);
+    // On a lap that doesn't count.
+    hud.set_race(Race { gap: Some(-312.0), ..Race::NONE });
+    hud.set_laps(Some(LapTimes { lap: Lap::Timed { ticks: 500, sector: 0, is_valid: false }, last: None, best: None }));
+    assert!(sign(&hud, b'-') == QUIET);
+    // Without laps there is none.
+    hud.set_laps(None);
+    assert!(look(&hud).len() == look(&Hud::new(&car(), WHITE)).len());
+}
+
+#[test]
+fn the_end_of_a_sector_is_green_if_nobody_was_quicker() {
+    let mut hud = Hud::new(&car(), WHITE);
+    hud.set_laps(Some(timed(481_234, None, None)));
+    let panel = |hud: &Hud| {
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        // 74 high from 76 on, and the widest part of it is 54 high.
+        colour_of(&shown, |quad| is_at(quad, 894.0, 86.0, 132.0, 54.0))
+    };
+    hud.set_race(racing(100.0, true));
+    assert!(panel(&hud) == GREEN);
+    hud.set_race(racing(100.0, false));
+    assert!(panel(&hud) == super::gauges::PANEL);
+    // It keeps its place without a gap.
+    hud.set_race(Race { gap: None, ..racing(100.0, false) });
+    assert!(panel(&hud) == super::gauges::PANEL);
+}
+
+/// Neither the panels at the sides, nor what tells of a stalled engine.
+#[test]
+fn the_gap_and_the_sector_cover_nothing() {
+    let (mut with, mut without) = (full(), full());
+    let mut stalled = driving();
+    stalled.is_stalled = true;
+    with.set_notice(None);
+    without.set_notice(None);
+    without.set_race(Race { rival: Some(Rival::Earlier), ..Race::NONE });
+    for size in WINDOWS {
+        if size.0 < 64 || size.1 < 64 {
+            continue;
+        }
+        let scale = (size.1 as f64 / 1080.0).min(size.0 as f64 / super::gauges::WIDTH);
+        let (left, right) = (0.5 * (size.0 as f64 - scale * race::WIDTH), 0.5 * (size.0 as f64 + scale * race::WIDTH));
+        let area = Quad::plain(left as f32, 0.0, (right - left) as f32, (scale * race::BOTTOM) as f32, INK);
+        for quad in &without.quads(&stalled, Phase::Running, 60.0, size) {
+            assert!(!meet(quad, &area));
+        }
+        // And all of it is in there.
+        let shown = with.quads(&stalled, Phase::Running, 60.0, size);
+        assert!(shown.iter().filter(|quad| meet(quad, &area)).count() > 30);
+        for quad in shown.iter().filter(|quad| meet(quad, &area)) {
+            // Panels are on whole pixels.
+            assert!(quad.x as f64 >= left - 1.0 && (quad.x + quad.w) as f64 <= right + 1.0);
+        }
+    }
+}
+
+#[test]
+fn the_ghost_has_a_name() {
+    let count = |rival: Option<Rival>| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_laps(Some(timed(481_234, None, None)));
+        hud.set_race(Race { rival, ..Race::NONE });
+        hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len()
+    };
+    let none = count(None);
+    // NONE, BEST LAP, PICKED LAP and EARLIER VERSION.
+    assert!(count(Some(Rival::Best)) == none + 3 && count(Some(Rival::Picked)) == none + 5);
+    assert!(count(Some(Rival::Earlier)) == none + 10);
 }

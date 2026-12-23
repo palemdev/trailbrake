@@ -1,5 +1,6 @@
 //! The situations. Most come from driving the simulated car, so that loads and slips are what the game will show.
 
+use hud::{Race, Rival, Sector};
 use math::{vec3, Spline, Vec3};
 use sim::{Car, Feedback, Observer, State};
 use tb_types::{Aids, ControlInput, Fault, Lap, LapTime, LapTimes, Phase, Plane, Snapshot, SurfaceKind, DT, KMH_PER_M_S, RPM_PER_RAD_S};
@@ -12,6 +13,7 @@ pub struct Scene {
     pub is_bright: bool,
     /// What the clock said a frame before, and what it says now.
     pub laps: Option<(LapTimes, LapTimes)>,
+    pub race: Race,
     pub notice: Option<&'static str>,
     /// What the driver has switched on.
     pub aids: Aids,
@@ -54,6 +56,24 @@ fn just_done(ticks: u64, is_valid: bool, best: Option<u64>) -> Option<(LapTimes,
     };
     let last = Some(LapTime { ticks, is_valid });
     Some((clock(ticks - 5, 2, is_valid, None, best), clock(1500, 0, true, last, now_best)))
+}
+
+/// Behind the ghost or ahead of it, with a sector that just ended or without.
+fn race_of(name: &str) -> Race {
+    let sector = |number: u32, ticks: u64, against: u64, is_valid: bool, is_best: bool| {
+        Some(Sector { number, ticks, against: Some(against), is_valid, is_best })
+    };
+    let best = Race { rival: Some(Rival::Best), ..Race::NONE };
+    match name {
+        "lap-kerb" => Race { gap: Some(-312.0), sector: sector(1, 38_123, 38_435, true, true), ..best },
+        "lap-invalid" | "lap-invalid-bright" => Race { gap: Some(1240.0), sector: sector(1, 39_675, 38_435, false, false), ..best },
+        "lap-better" | "lap-better-bright" => Race { gap: Some(-3.0), sector: sector(3, 31_002, 31_347, true, true), ..best },
+        "lap-worse" => Race { gap: Some(4.0), sector: sector(3, 32_207, 31_002, true, false), ..best },
+        "lap-hour" => Race { rival: Some(Rival::Earlier), ..Race::NONE },
+        "lap-error" => Race { rival: Some(Rival::Picked), gap: Some(870.0), ..Race::NONE },
+        "lap-stalled" => Race { gap: Some(65_000.0), sector: sector(1, 61_935, 38_435, true, false), ..best },
+        _ => Race::NONE,
+    }
 }
 
 fn input(steering: f64, throttle: f64, brake: f64) -> ControlInput {
@@ -106,7 +126,8 @@ pub fn all(car: &Car) -> Vec<Scene> {
             _ => Aids::ALL,
         };
         let frames_per_second = 143.7;
-        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, notice, aids, place });
+        let race = Race::NONE;
+        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, race, notice, aids, place });
     };
     let standing = drive(car, sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
     add("standstill", standing, Phase::Running, false);
@@ -178,6 +199,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
             frames_per_second: 143.7,
             is_bright,
             laps,
+            race: race_of(name),
             notice: None,
             aids: Aids::ALL,
             place: Some(place),

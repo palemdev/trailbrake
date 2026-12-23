@@ -47,6 +47,8 @@ RULES = [
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/session", ("sim", "types", "game/input")),
+    # Which laps count, and how the present one compares. It hears of them from the session.
+    ("game/laps", ("game/session", "sim", *PLAIN)),
     # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),

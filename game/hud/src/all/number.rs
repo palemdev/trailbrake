@@ -48,6 +48,16 @@ pub(super) fn clock(ticks: u64) -> String {
     text
 }
 
+/// Like `clock`, but below a minute without the minutes: 38.123.
+pub(super) fn short(ticks: u64) -> String {
+    let text = clock(ticks);
+    match text.strip_prefix("0:") {
+        // Not "05.123" either.
+        Some(rest) => String::from(rest.strip_prefix('0').unwrap_or(rest)),
+        None => text,
+    }
+}
+
 /// How much longer `ticks` is than `reference`, with its sign: +0.123, or -1:02.345 from a minute on.
 pub(super) fn difference(ticks: u64, reference: u64) -> String {
     let mut text = String::new();

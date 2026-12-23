@@ -1,0 +1,462 @@
+//! A car that goes round a circle as the test says, with the real lap clock and the real sampler.
+
+use math::{vec3, Quat, ZERO, UP};
+use session::{Jump, Lapped, Note, Reading};
+use std::f64::consts::TAU;
+use tb_types::{Aids, Body, Lap, Phase, Snapshot, SurfaceKind, TrackInfo, TrackPoint, DT};
+use timing::Timer;
+use trace::{Sample, Sampler, EVERY};
+
+use super::*;
+
+const LENGTH: f64 = 600.0;
+const RADIUS: f64 = LENGTH / TAU;
+
+fn track() -> TrackInfo {
+    TrackInfo { length: LENGTH, sector_starts: vec![200.0, 400.0], start: ZERO, start_facing: math::FORWARD }
+}
+
+struct Drive {
+    laps: Laps,
+    timer: Timer,
+    sampler: Sampler,
+    notes: Vec<Note>,
+    previous: Snapshot,
+    latest: Snapshot,
+    /// Along the track since the first line, in m.
+    way: f64,
+    time: u64,
+    /// Notes don't reach the laps while it is false, as if they came late.
+    hears: bool,
+}
+
+impl Drive {
+    /// 50 m before the line.
+    fn new() -> Drive {
+        let mut drive = Drive {
+            laps: Laps::new(Some(LENGTH), 1),
+            timer: Timer::new(&track()),
+            sampler: Sampler::new(EVERY),
+            notes: Vec::new(),
+            previous: Sample::NOTHING.snapshot,
+            latest: Sample::NOTHING.snapshot,
+            way: -50.0,
+            time: 0,
+            hears: true,
+        };
+        drive.jump(Jump::Start, -50.0);
+        drive
+    }
+
+    fn jump(&mut self, why: Jump, way: f64) {
+        self.way = way;
+        let epoch = self.latest.epoch + 1;
+        self.latest = Snapshot { epoch, ..self.snapshot(0.0, true) };
+        self.notes.push(Note::Jump(why));
+        let is_break = why != Jump::Start;
+        if why == Jump::Reload || why == Jump::Start {
+            self.timer = Timer::new(&track());
+        }
+        let sample = self.sample();
+        self.sampler.jump(&sample, &mut |_, _| ());
+        self.notes.push(Note::Sample { sample, is_break });
+        self.previous = self.latest;
+    }
+
+    fn snapshot(&self, speed: f64, is_on: bool) -> Snapshot {
+        let angle = self.way / RADIUS;
+        let turn = Quat::about(UP, angle);
+        let mut snapshot = self.latest;
+        snapshot.tick = self.time;
+        snapshot.body = Body {
+            position: turn.rotate(vec3(0.0, -RADIUS, 0.5)),
+            velocity: turn.rotate(vec3(speed, 0.0, 0.0)),
+            orientation: turn,
+            angular_velocity: vec3(0.0, 0.0, speed / RADIUS),
+        };
+        for wheel in &mut snapshot.wheels {
+            wheel.load = 2500.0;
+            wheel.surface = if is_on { SurfaceKind::Asphalt } else { SurfaceKind::Grass };
+        }
+        snapshot.place = Some(TrackPoint { distance: self.way.rem_euclid(LENGTH), offset: 0.0 });
+        snapshot
+    }
+
+    fn sample(&mut self) -> Sample {
+        let times = self.timer.after(&self.latest);
+        Sample { time: self.time, snapshot: self.latest, lap: times.lap, is_automatic: false }
+    }
+
+    fn tick(&mut self, speed: f64, is_on: bool) {
+        let laps = self.timer.details().laps;
+        self.time += 1;
+        self.way += speed * DT;
+        self.previous = self.latest;
+        self.latest = self.snapshot(speed, is_on);
+        let sample = self.sample();
+        let notes = &mut self.notes;
+        self.sampler.tick(&sample, &mut |sample, is_break| notes.push(Note::Sample { sample: *sample, is_break }));
+        let details = self.timer.details();
+        if details.laps != laps {
+            let last = self.timer.times().last.unwrap();
+            notes.push(Note::Lap(Lapped {
+                end: self.time,
+                ticks: last.ticks,
+                splits: details.last,
+                is_valid: last.is_valid,
+                aids: Aids::NONE,
+                is_automatic: false,
+            }));
+        }
+    }
+
+    fn reading(&self, share: f64) -> Reading {
+        Reading {
+            previous: self.previous,
+            latest: self.latest,
+            share,
+            phase: Phase::Running,
+            laps: Some(self.timer.times()),
+            details: self.timer.details(),
+            last_jump: Jump::Start,
+            reloads: 0,
+            has_rolled_over: false,
+        }
+    }
+
+    /// A frame of the game: its reading, then its notes.
+    fn look(&mut self, share: f64) -> Shown {
+        let reading = self.reading(share);
+        if self.hears {
+            self.laps.hear(&self.notes);
+            self.notes.clear();
+        }
+        self.laps.follow(&reading)
+    }
+
+    /// On up to this far from the first line, with a frame every 16 ticks. Gives the last one.
+    fn go(&mut self, way: f64, speed: f64) -> Shown {
+        while self.way < way {
+            self.tick(speed, true);
+            if self.time % 16 == 0 {
+                self.look(1.0);
+            }
+        }
+        self.look(1.0)
+    }
+}
+
+fn near(a: f64, b: f64, by: f64) -> bool {
+    (a - b).abs() <= by
+}
+
+/// The places are sums, so a lap can be a tick off.
+fn is_lap(best: Option<u64>, ticks: u64) -> bool {
+    best.is_some_and(|best| best.abs_diff(ticks) <= 1)
+}
+
+#[test]
+fn there_is_nothing_to_drive_against_at_first() {
+    let mut drive = Drive::new();
+    let shown = drive.go(500.0, 40.0);
+    assert!(shown.gap.is_none() && shown.ghost.is_none() && shown.times.unwrap().best.is_none());
+    // Nor on a road without laps.
+    let plain = Reading { laps: None, ..drive.reading(1.0) };
+    let shown = drive.laps.follow(&plain);
+    assert!(shown.times.is_none() && shown.gap.is_none() && shown.sector.is_none() && shown.ghost.is_none());
+}
+
+#[test]
+fn the_same_lap_again_has_its_ghost_in_the_same_place() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH, 40.0);
+    let mut frames = 0;
+    while drive.way < 1.99 * LENGTH {
+        drive.tick(40.0, true);
+        if drive.time % 7 == 0 {
+            let shown = drive.look(1.0);
+            let (ghost, there) = shown.ghost.unwrap();
+            // Each lap begins up to a tick after the line, which are 4 cm.
+            assert!((ghost.body.position - drive.latest.body.position).length() < 0.041 && there == 1.0);
+            assert!(near(shown.gap.unwrap(), 0.0, 1.01) && is_lap(shown.times.unwrap().best, 15_000));
+            frames += 1;
+        }
+    }
+    assert!(frames > 2000);
+}
+
+#[test]
+fn the_ghost_moves_as_evenly_as_the_car() {
+    let mut drive = Drive::new();
+    drive.go(1.5 * LENGTH, 40.0);
+    let mut places = Vec::new();
+    for i in 0..4 {
+        places.push(drive.look(0.25 * i as f64).ghost.unwrap().0.body.position);
+    }
+    drive.tick(40.0, true);
+    places.push(drive.look(0.0).ghost.unwrap().0.body.position);
+    for i in 1..5 {
+        assert!(near((places[i] - places[i - 1]).length(), 0.01, 1e-5));
+    }
+    // Before the first tick of a lap it stands at the line.
+    while drive.way < 2.0 * LENGTH {
+        drive.tick(40.0, true);
+    }
+    assert!(matches!(drive.timer.times().lap, Lap::Timed { ticks: 0, .. }));
+    let (early, late) = (drive.look(0.0).ghost.unwrap().0, drive.look(1.0).ghost.unwrap().0);
+    assert!(early.body.position == late.body.position);
+}
+
+#[test]
+fn the_gap_says_who_was_here_first() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH, 40.0);
+    // 300 m take 7.5 s at 40 m/s and 6 s at 50. The gap may be a fifth of a second old.
+    let shown = drive.go(1.5 * LENGTH, 50.0);
+    assert!(near(shown.gap.unwrap(), -1500.0, 51.0));
+    let (ghost, _) = shown.ghost.unwrap();
+    assert!(near(ghost.place.unwrap().distance, 240.0, 0.1));
+    let shown = drive.go(1.9 * LENGTH, 20.0);
+    assert!(near(shown.gap.unwrap(), -1500.0 + 6000.0, 201.0));
+}
+
+#[test]
+fn the_gap_changes_five_times_a_second() {
+    let mut drive = Drive::new();
+    drive.go(1.1 * LENGTH, 40.0);
+    let mut gaps = vec![drive.look(1.0).gap.unwrap()];
+    for _ in 0..2000 {
+        drive.tick(50.0, true);
+        let gap = drive.look(1.0).gap.unwrap();
+        if gap != gaps[gaps.len() - 1] {
+            gaps.push(gap);
+        }
+    }
+    assert!(gaps.len() == 11);
+}
+
+#[test]
+fn only_a_quicker_lap_is_the_next_ghost() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH, 40.0);
+    let shown = drive.go(2.0 * LENGTH - 1.0, 50.0);
+    // Up to the line it goes against the first one, however much better this one is.
+    assert!(is_lap(shown.times.unwrap().best, 15_000));
+    let shown = drive.go(2.5 * LENGTH, 30.0);
+    assert!(near(shown.times.unwrap().best.unwrap() as f64, 12_000.0, 20.0));
+    // The slower one changes nothing.
+    let shown = drive.go(3.5 * LENGTH, 50.0);
+    assert!(near(shown.times.unwrap().best.unwrap() as f64, 12_000.0, 20.0));
+    assert!(near(shown.gap.unwrap(), 0.0, 25.0));
+}
+
+#[test]
+fn a_lap_that_does_not_count_is_no_ghost_but_can_have_one() {
+    let mut drive = Drive::new();
+    drive.go(300.0, 40.0);
+    drive.tick(40.0, false);
+    let shown = drive.go(1.5 * LENGTH, 40.0);
+    assert!(shown.ghost.is_none() && shown.times.unwrap().best.is_none() && shown.times.unwrap().last.is_some());
+    drive.go(2.2 * LENGTH, 40.0);
+    drive.tick(40.0, false);
+    let shown = drive.go(2.5 * LENGTH, 40.0);
+    assert!(shown.ghost.is_some() && near(shown.gap.unwrap(), 0.0, 1.01));
+    assert!(matches!(shown.times.unwrap().lap, Lap::Timed { is_valid: false, .. }));
+}
+
+#[test]
+fn a_reset_leaves_the_ghost_until_the_next_lap_begins() {
+    let mut drive = Drive::new();
+    drive.go(1.5 * LENGTH, 40.0);
+    assert!(drive.look(1.0).ghost.is_some());
+    drive.jump(Jump::Reset, -50.0);
+    let shown = drive.look(1.0);
+    assert!(shown.ghost.is_none() && shown.against.is_none() && shown.gap.is_none() && is_lap(shown.times.unwrap().best, 15_000));
+    assert!(drive.go(-1.0, 40.0).ghost.is_none());
+    let shown = drive.go(100.0, 40.0);
+    assert!(shown.gap.is_some() && near(shown.ghost.unwrap().0.place.unwrap().distance, 100.0, 0.05));
+}
+
+/// The clock stays on such a lap, but it won't get a time.
+#[test]
+fn a_cut_across_the_infield_has_a_ghost_and_no_gap() {
+    let mut drive = Drive::new();
+    drive.go(1.1 * LENGTH, 40.0);
+    drive.way += 300.0;
+    let shown = drive.go(1.8 * LENGTH, 40.0);
+    assert!(matches!(shown.times.unwrap().lap, Lap::Timed { is_valid: false, .. }));
+    assert!(shown.gap.is_none() && shown.ghost.is_some());
+    // It leaves no trace.
+    let shown = drive.go(2.1 * LENGTH, 40.0);
+    assert!(is_lap(shown.times.unwrap().best, 15_000) && shown.gap.is_some() && shown.sector.is_none());
+}
+
+#[test]
+fn each_car_has_its_own_laps() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH, 40.0);
+    // It ends another lap right before the other car comes, all in one frame.
+    drive.go(2.0 * LENGTH - 0.05, 50.0);
+    drive.tick(50.0, true);
+    drive.tick(50.0, true);
+    drive.laps.expect_car(2);
+    drive.jump(Jump::Reload, 10.0);
+    let shown = drive.look(1.0);
+    assert!(shown.times.unwrap().best.is_none() && shown.ghost.is_none());
+    let shown = drive.go(1.1 * LENGTH, 30.0);
+    assert!(shown.ghost.is_none() && shown.sector.is_none() && shown.times.unwrap().best.is_none());
+    let shown = drive.go(2.5 * LENGTH, 30.0);
+    assert!(is_lap(shown.times.unwrap().best, 20_000));
+    // Back to the first car, which had the quicker lap.
+    drive.laps.expect_car(1);
+    drive.jump(Jump::Reload, -10.0);
+    let shown = drive.go(300.0, 50.0);
+    assert!(near(shown.times.unwrap().best.unwrap() as f64, 12_000.0, 20.0) && near(shown.gap.unwrap(), 0.0, 25.0));
+}
+
+#[test]
+fn another_car_before_the_line_does_not_have_the_last_ones_best() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH, 40.0);
+    drive.jump(Jump::Reset, -50.0);
+    assert!(drive.look(1.0).times.unwrap().best.is_some());
+    drive.laps.expect_car(2);
+    drive.jump(Jump::Reload, -40.0);
+    assert!(drive.look(1.0).times.unwrap().best.is_none());
+}
+
+#[test]
+fn a_new_drive_keeps_the_laps() {
+    let mut drive = Drive::new();
+    drive.go(1.2 * LENGTH, 40.0);
+    drive.jump(Jump::Start, -50.0);
+    let shown = drive.go(200.0, 40.0);
+    assert!(is_lap(shown.times.unwrap().best, 15_000) && shown.times.unwrap().last.is_none() && shown.ghost.is_some());
+    assert!(drive.go(1.5 * LENGTH, 40.0).ghost.is_some());
+}
+
+#[test]
+fn a_lap_with_a_hole_is_no_ghost() {
+    let mut drive = Drive::new();
+    drive.go(100.0, 40.0);
+    drive.hears = false;
+    drive.go(200.0, 40.0);
+    // The session throws samples away if nobody fetches them.
+    drive.notes.clear();
+    drive.hears = true;
+    while drive.notes.is_empty() {
+        drive.tick(40.0, true);
+    }
+    let last = drive.notes.len() - 1;
+    if let Note::Sample { is_break, .. } = &mut drive.notes[last] {
+        *is_break = true;
+    }
+    let shown = drive.go(1.5 * LENGTH, 40.0);
+    assert!(shown.ghost.is_none() && shown.times.unwrap().last.unwrap().is_valid);
+}
+
+#[test]
+fn the_end_of_a_sector_shows_for_four_seconds() {
+    let mut drive = Drive::new();
+    assert!(drive.go(199.0, 40.0).sector.is_none());
+    let first = drive.go(202.0, 40.0).sector.unwrap();
+    assert!(first == SectorEnd { number: 1, ticks: first.ticks, against: None, is_valid: true, is_best: true });
+    assert!(near(first.ticks as f64, 5000.0, 1.0));
+    assert!(drive.go(359.0, 40.0).sector.is_some() && drive.go(361.0, 40.0).sector.is_none());
+    // The last one shows after the line, and it isn't compared with itself.
+    let last = drive.go(LENGTH + 1.0, 40.0).sector.unwrap();
+    assert!(last.number == 3 && last.against.is_none() && last.is_best && near(last.ticks as f64, 5000.0, 1.0));
+    assert!(drive.go(LENGTH + 161.0, 40.0).sector.is_none());
+
+    // The second lap: slower, quicker, and quicker but off the track.
+    let slower = drive.go(LENGTH + 201.0, 25.0).sector.unwrap();
+    assert!(near(slower.against.unwrap() as f64, 5000.0, 1.0) && slower.is_valid && !slower.is_best);
+    let quicker = drive.go(LENGTH + 401.0, 50.0).sector.unwrap();
+    assert!(quicker.number == 2 && quicker.is_best && near(quicker.ticks as f64, 4000.0, 30.0));
+    drive.tick(50.0, false);
+    let off = drive.go(2.0 * LENGTH + 1.0, 50.0).sector.unwrap();
+    assert!(off.number == 3 && !off.is_valid && !off.is_best && near(off.against.unwrap() as f64, 5000.0, 1.0));
+}
+
+#[test]
+fn after_a_reset_the_last_lap_has_no_sector_to_show() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH + 10.0, 40.0);
+    drive.jump(Jump::Reset, -10.0);
+    assert!(drive.look(1.0).sector.is_none());
+    assert!(drive.go(10.0, 40.0).sector.is_none());
+}
+
+/// The best sectors come from all laps that counted, not only from the best one.
+#[test]
+fn a_sector_is_compared_with_every_lap() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH, 40.0);
+    // Quicker in the first sector, and slower as a whole.
+    drive.go(LENGTH + 200.0, 50.0);
+    drive.go(2.0 * LENGTH, 30.0);
+    let first = drive.go(2.0 * LENGTH + 201.0, 45.0).sector.unwrap();
+    // It beats the ghost, but not the second lap.
+    assert!(first.ticks < first.against.unwrap() && first.is_valid && !first.is_best);
+    // Nor does the third lap take that away from the second.
+    let again = drive.go(3.0 * LENGTH + 201.0, 48.0).sector.unwrap();
+    assert!(again.is_valid && !again.is_best);
+}
+
+#[test]
+fn a_ghost_that_is_done_rolls_on_and_fades() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH, 40.0);
+    // The ghost ends its lap when the car has done half of its own.
+    drive.go(1.5 * LENGTH, 20.0);
+    let line = drive.look(1.0).ghost.unwrap().0.body.position;
+    let mut before = 1.0;
+    for i in 1..11 {
+        for _ in 0..90 {
+            drive.tick(20.0, true);
+        }
+        let (car, there) = drive.look(1.0).ghost.unwrap();
+        assert!(there < before && near((car.body.position - line).length(), 3.6 * i as f64, 0.1));
+        before = there;
+    }
+    assert!(near(before, 0.1, 0.01));
+    for _ in 0..110 {
+        drive.tick(20.0, true);
+    }
+    let shown = drive.look(1.0);
+    assert!(shown.ghost.is_none() && shown.gap.is_some() && is_lap(shown.against, 15_000));
+}
+
+/// While the session goes on between a reading and its notes, the notes know more than the reading.
+#[test]
+fn notes_that_are_ahead_of_the_reading_change_nothing_yet() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH - 0.05, 40.0);
+    let reading = drive.reading(1.0);
+    drive.tick(40.0, true);
+    drive.tick(40.0, true);
+    drive.laps.hear(&drive.notes);
+    drive.notes.clear();
+    assert!(drive.laps.follow(&reading).times.unwrap().best.is_none());
+    let shown = drive.look(1.0);
+    assert!(is_lap(shown.times.unwrap().best, 15_000) && shown.ghost.is_some() && shown.sector.unwrap().number == 3);
+}
+
+#[test]
+fn a_ghost_that_is_near_is_not_in_the_way() {
+    let (car, side) = (vec3(10.0, 5.0, 1.0), vec3(0.0, 1.0, 0.0));
+    let at = |distance: f64| solidity(1.0, car + side * distance, car, None);
+    assert!(at(0.0) == 0.0 && at(4.0) == 0.0 && near(at(8.0), 0.5 * at(12.0), 1e-9) && at(12.0) == at(500.0));
+    assert!(at(12.0) > 0.3 && at(12.0) < 0.7);
+    assert!(near(solidity(0.5, car + side * 50.0, car, None), 0.5 * at(50.0), 1e-9));
+    // Between the camera and the car.
+    let eye = car - side * 20.0;
+    let seen = |distance: f64| solidity(1.0, eye + side * distance, car, Some(eye));
+    assert!(seen(2.0) == 0.0 && near(seen(4.5), 0.5 * at(12.0), 1e-9) && near(seen(7.0), at(12.0), 1e-9));
+}
+
+#[test]
+fn a_car_is_the_same_whatever_its_comments_say() {
+    assert!(number_of_car("[body]\nmass = 5 # kg\n") == number_of_car("[body]\r\n\r\nmass = 5"));
+    assert!(number_of_car("[body]\nmass = 5") != number_of_car("[body]\nmass = 6"));
+}

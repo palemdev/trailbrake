@@ -13,6 +13,8 @@ use view::{Details, Shapes};
 /// A valid car with all that the main thread needs of it.
 pub struct NewCar {
     pub car: Car,
+    /// See `laps::number_of_car`.
+    pub number: u64,
     /// `None` if it is too long for a recording.
     pub file: Option<CarFile>,
     pub info: CarInfo,
@@ -40,7 +42,7 @@ pub fn read_car(path: &str) -> Result<NewCar, String> {
     if file.is_none() {
         complain(&format!("{path} is too long to be recorded, so the drive isn't"));
     }
-    Ok(NewCar { car, file, info, shapes })
+    Ok(NewCar { car, number: laps::number_of_car(&text), file, info, shapes })
 }
 
 pub struct NewTrack {

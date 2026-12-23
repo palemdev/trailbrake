@@ -39,7 +39,7 @@ exact_curve slip shape curvature =
 abbrev pub IsShare : Float → Type 0
 IsShare x = real x ≤± 𝟙
 
--- x is within a part in 10 ^ 11 of y.
+-- x is within 10 ^ -11 of y.
 abbrev pub IsNear : ℝ → Float → Type 0
 IsNear y x = real x - y ≤± rat (1 // 100000000000)
 

@@ -54,6 +54,7 @@ pub struct Surface {
 impl Surface {
     /// In the dry.
     pub const ASPHALT: Surface = Surface { kind: SurfaceKind::Asphalt, grip: 1.0, rolling_resistance: 0.0 };
+    pub const RUN_OFF: Surface = Surface { kind: SurfaceKind::RunOff, grip: 1.0, rolling_resistance: 0.0 };
 }
 
 /// For the sound, the picture and the rules of the track. The physics goes by the numbers in `Surface`.
@@ -63,6 +64,8 @@ pub enum SurfaceKind {
     Kerb,
     Grass,
     Gravel,
+    /// Asphalt beside the track. It drives like the track's, but a car that has all its wheels there has left it.
+    RunOff,
 }
 
 /// The nearest point of a wall.

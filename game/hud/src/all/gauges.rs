@@ -211,6 +211,10 @@ fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
                 canvas.panel(place, grid.scale * 5.0, TRACK);
                 ""
             }
+            SurfaceKind::RunOff => {
+                canvas.panel(place, grid.scale * 5.0, TRACK);
+                "OFF"
+            }
             SurfaceKind::Kerb => {
                 kerb(canvas, grid, tile - FRAME, y - FRAME, width + 2.0 * FRAME, height + 2.0 * FRAME);
                 "KERB"

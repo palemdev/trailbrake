@@ -422,7 +422,7 @@ fn pose_between(previous: &Snapshot, latest: &Snapshot, share: f64) -> Pose {
 /// The colour of the ground, of which the shadows show what the sun doesn't light.
 fn shade_of(surface: SurfaceKind) -> [f32; 4] {
     let [red, green, blue] = match surface {
-        SurfaceKind::Asphalt | SurfaceKind::Kerb => ground::ASPHALT,
+        SurfaceKind::Asphalt | SurfaceKind::RunOff | SurfaceKind::Kerb => ground::ASPHALT,
         SurfaceKind::Grass => [0.062, 0.112, 0.030],
         SurfaceKind::Gravel => [0.36, 0.31, 0.23],
     };

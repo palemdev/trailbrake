@@ -32,10 +32,10 @@ The track and the content agree on this format of `tb_text`. Distances run along
 | `[centreline]` | Rows of `x y z`: points of a closed, smooth curve. The first is on the start line and isn't repeated at the end. |
 | `[profile]` | Rows of `distance left right banking`: the asphalt's width on each side in m, and the angle in rad by which the surface leans, positive if its left side is higher. It is blended smoothly between rows. |
 | `[kerbs]` | Rows of `from to side width height` |
-| `[ground]` | Rows of `from to side kind width`, from the edge of the asphalt or kerb outwards, in the order in which they lie. `kind` is 0 asphalt, 2 grass and 3 gravel. Beyond the last there is grass. |
+| `[ground]` | Rows of `from to side kind width`, from the edge of the asphalt or kerb outwards, in the order in which they lie. `kind` is 0 asphalt (run-off, so a car with all wheels there is off the track), 2 grass and 3 gravel. Beyond the last there is grass. |
 | `[walls]` | Rows of `from to side offset height`, the offset from the centreline |
 | `[stands]` | Rows of `from to side offset depth height`: grandstands, for the picture only |
-| `[trees]` | Rows of `from to side offset depth density`: forest, for the picture only |
+| `[trees]` | Rows of `from to side offset depth density`: forest, with that many trees per m², for the picture only |
 
 ## Rules for every agent
 

@@ -19,7 +19,7 @@ pub struct TrackInfo {
 /// What the car is doing for the clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lap {
-    /// It hasn't moved since the start, a reset or a recovery.
+    /// It hasn't moved since the start, a reset or a recovery, or the road has no centreline.
     None,
     /// On its way to the start line.
     Out,

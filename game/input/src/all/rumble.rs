@@ -170,7 +170,7 @@ fn rough(snapshot: &Snapshot) -> Strength {
         let ground = match wheel.surface {
             SurfaceKind::Grass => GRASS,
             SurfaceKind::Gravel => GRAVEL,
-            SurfaceKind::Asphalt | SurfaceKind::Kerb => continue,
+            SurfaceKind::Asphalt | SurfaceKind::RunOff | SurfaceKind::Kerb => continue,
         };
         if wheel.is_touching() {
             felt = felt.or(ground);

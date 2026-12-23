@@ -1,7 +1,7 @@
 //! Every row of the table, and each case below it.
 
 use super::*;
-use SurfaceKind::{Asphalt, Grass, Gravel, Kerb};
+use SurfaceKind::{Asphalt, Grass, Gravel, Kerb, RunOff};
 
 #[test]
 fn a_lap_is_timed_with_its_sectors() {
@@ -266,6 +266,15 @@ fn track_limits() {
     assert!(car.lap() == timed(14, 0, false));
     car.go_to(1.0);
     assert!(car.times == LapTimes { lap: timed(0, 0, true), last: done(514, false), best: None });
+}
+
+#[test]
+fn run_off_is_beside_the_track() {
+    let mut car = Script::on_a_lap();
+    car.stand_on([wheel(RunOff, 900.0), wheel(RunOff, 900.0), wheel(RunOff, 900.0), wheel(Asphalt, 900.0)]);
+    assert!(matches!(car.lap(), Lap::Timed { is_valid: true, .. }));
+    car.stand_on([wheel(RunOff, 900.0); 4]);
+    assert!(matches!(car.lap(), Lap::Timed { is_valid: false, .. }));
 }
 
 #[test]

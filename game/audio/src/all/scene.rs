@@ -121,7 +121,7 @@ impl Tyre {
             slip_speed: clamp((forward * forward + sideways * sideways).sqrt(), 0.0, FASTEST),
             load,
             lock: smooth_step(0.5, 0.95, -ratio) * smooth_step(0.5, 3.0, speed),
-            asphalt: is(SurfaceKind::Asphalt),
+            asphalt: is(SurfaceKind::Asphalt) + is(SurfaceKind::RunOff),
             kerb: is(SurfaceKind::Kerb),
             grass: is(SurfaceKind::Grass),
             gravel: is(SurfaceKind::Gravel),

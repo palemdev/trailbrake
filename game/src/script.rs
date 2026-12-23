@@ -24,6 +24,8 @@ pub enum Script {
     Lifecycle,
     /// Switches ABS and traction control at every kind of moment, in the order of `AIDS`.
     Aids,
+    /// Heats the tyres under full throttle and full brakes, and has them changed or kept, in the order of `TYRES`.
+    Tyres,
     /// Follows the middle of the track, well below the limit, and lets the car shift by itself. The others shift by hand.
     Lap,
 }
@@ -35,6 +37,7 @@ impl Script {
             "restless" => Some(Script::Restless),
             "lifecycle" => Some(Script::Lifecycle),
             "aids" => Some(Script::Aids),
+            "tyres" => Some(Script::Tyres),
             "lap" => Some(Script::Lap),
             _ => None,
         }
@@ -116,6 +119,20 @@ const AIDS: [(f64, Trick); 27] = [
     (23.8, Trick::Do(Command::ToggleTractionControl)),
 ];
 
+/// `game/check.sh` starts without ABS and traction control on cold tyres, and looks at them in the recording around each
+/// of these.
+const TYRES: [(f64, Trick); 8] = [
+    (4.0, Trick::Recover),
+    (6.0, Trick::Fault),
+    (8.0, Trick::Do(Command::TogglePause)),
+    (8.2, Trick::Recover),
+    (8.4, Trick::Do(Command::TogglePause)),
+    (10.0, Trick::Do(Command::ReloadCar)),
+    // The file is broken then.
+    (14.0, Trick::Do(Command::ReloadCar)),
+    (16.0, Trick::Do(Command::Reset)),
+];
+
 pub struct Driver {
     script: Script,
     /// For `Lap`.
@@ -138,7 +155,7 @@ impl Driver {
         let phase = seconds % ROUND;
         (self.raw.steering, self.raw.throttle, self.raw.brake) = if self.script == Script::Lap {
             self.follow(latest, car)
-        } else if self.script == Script::Aids {
+        } else if matches!(self.script, Script::Aids | Script::Tyres) {
             let moment = phase % 5.0;
             let is_braking = moment >= 3.0 && moment < 4.5;
             (0.0, if moment < 3.0 { 1.0 } else { 0.0 }, if is_braking { 1.0 } else { 0.0 })
@@ -158,6 +175,7 @@ impl Driver {
             Script::Drive => self.play(&DRIVE, seconds, tricks),
             Script::Lifecycle => self.play(&LIFECYCLE, seconds, tricks),
             Script::Aids => self.play(&AIDS, seconds, tricks),
+            Script::Tyres => self.play(&TYRES, seconds, tricks),
             Script::Restless => match self.frames % 40 {
                 10 | 17 => tricks.push(Trick::Do(Command::TogglePause)),
                 25 => tricks.push(Trick::Do(Command::NextCamera)),

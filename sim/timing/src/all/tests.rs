@@ -20,6 +20,9 @@ fn wheel(surface: SurfaceKind, load: f64) -> Wheel {
         slip_ratio: 0.0,
         slip_tangent: 0.0,
         grip_used: 0.0,
+        tread_temperature: 50.0,
+        wear: 0.0,
+        condition: 1.0,
         surface,
     }
 }

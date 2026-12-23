@@ -38,6 +38,7 @@ echo "== How the car drives"
 bazel-bin/simlab/simlab all > target/simlab.txt || { cat target/simlab.txt; exit 1; }
 tail -n 1 target/simlab.txt
 simlab/check/handling.py bazel-bin/simlab/simlab | tail -n 1
+simlab/check/conditions.sh bazel-bin/simlab/simlab bazel-bin/game/input/lab/lab
 
 echo "== Tyres and driveline"
 tools/rbuild build //simlab/rig
@@ -47,6 +48,10 @@ tail -n 1 target/rig.txt
 echo "== Laps of the real track"
 bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track check > target/lap.txt || { cat target/lap.txt; exit 1; }
 tail -n 1 target/lap.txt
+
+echo "== Setups of the car"
+tools/check_setups > target/setups.txt || { cat target/setups.txt; exit 1; }
+tail -n 1 target/setups.txt
 
 echo "== Stock Rust"
 sim/stock.sh

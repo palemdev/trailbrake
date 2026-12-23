@@ -1,7 +1,7 @@
 //! Drives the car through the steering filter with a scripted thumb and scripted fingers, and prints what the car
 //! does. The filter's constants were chosen with it.
 //!
-//!     lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR_FILE]
+//!     lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR]
 //!
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
@@ -14,11 +14,11 @@ mod report;
 mod road;
 mod track;
 
+use garage::CAR_FILE;
 use report::Report;
 use sim::Car;
 use std::process::ExitCode;
 
-const CAR_FILE: &str = "content/cars/roadster.car";
 const NAMES: [&str; 19] = [
     "map", "full", "lane", "swerve", "flick", "bends", "hairpin", "trail", "exit", "slide", "catch", "brake", "ground", "kerb", "mouse", "rumble",
     "abs", "aided", "gears",
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     let car = match load(path) {
         Ok(car) => car,
         Err(message) => {
-            eprintln!("{path}: {message}");
+            eprintln!("{message}");
             return ExitCode::from(2);
         }
     };
@@ -41,21 +41,10 @@ fn main() -> ExitCode {
             run(name, &car, &mut report);
         }
     } else if !run(name, &car, &mut report) {
-        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR_FILE]");
+        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR]");
         return ExitCode::from(2);
     }
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
-}
-
-fn load(path: &str) -> Result<Car, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => return Err(format!("{error}")),
-    };
-    match car_file::parse_car(&text) {
-        Ok(car) => Ok(car),
-        Err(error) => Err(format!("{error}")),
-    }
 }
 
 /// False if there is no such manoeuvre.
@@ -83,4 +72,11 @@ fn run(name: &str, car: &Car, report: &mut Report) -> bool {
         _ => return false,
     }
     true
+}
+
+/// The car of this name, as `garage` says.
+fn load(name: &str) -> Result<Car, String> {
+    let path = garage::file_of(name);
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    garage::load(name, &text)
 }

@@ -30,6 +30,11 @@ impl Lut {
         Some(Lut { points })
     }
 
+    /// At least one, with increasing first numbers.
+    pub fn points(&self) -> &[(f64, f64)] {
+        &self.points
+    }
+
     pub fn at(&self, x: f64) -> f64 {
         let last = self.points.len() - 1;
         if !(x > self.points[0].0) {

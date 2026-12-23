@@ -1,6 +1,6 @@
 # M2: the car model and the lighting
 
-Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3 and M2 are done. The owner saw the car's grey shape on 2026-12-23 and accepted it, so its details are next.
+Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3, M2 and M3 are done. L4 is built, and its tests in C still have to run. With the model, an RTX 3080 takes 0.51 ms for an image of a lap at 1920x1080 on Medium, and 0.80 ms for the slowest view. On High it is 0.68 and 1.07, and on Low 0.22 and 0.30. The owner saw the car's grey shape on 2026-12-23 and accepted it, so its details are next.
 
 ## Overview
 
@@ -163,7 +163,7 @@ If a target is missed: draw near things first, then fewer samples per shadow, sm
 
 ### How it is checked without anyone looking
 
-- **`tools/looks`** draws some 20 fixed views of the shipped car on the shipped track at 640x360: the car from five sides, cockpit, braking, steering, a jump, stands, forest, a crest, a ghost before and behind the car, glass against the sky, the stand-in body, Low and High. Each block of 16x16 pixels may differ from the reference by about 2 of 255 on average. Such a block notices a dark lamp, which a limit for the whole picture would let through. It fails if the game showed the stand-in where the model belongs.
+- **`tools/looks`** draws 22 fixed views of the shipped car on the shipped track at 640x360: the car from five sides, cockpit, braking, steering, a jump, stands, forest, a crest, a ghost before and behind the car, glass against the sky, the stand-in body, Low and High. Each block of 16x16 pixels may differ from the reference by about 2 of 255 on average. Such a block notices a dark lamp, which a limit for the whole picture would let through. It fails if the game showed the stand-in where the model belongs.
 - **The references** (a few MB) belong to this machine and its driver, and are replaced by `--accept`, in a commit of its own, at most once per merge into `main`.
 - **Pairs** need no reference: braking and not, with and without the ghost, the shadow with its map moved by parts of a step and across a seam.
 - **Exact values** in `gfx_offscreen_test.c`, only in the middle of plain surfaces: plates of known materials, the curve at five brightnesses, inside and outside a shadow, each level and scale. `gfx_window_test.c` covers the second pass, resizing and the display's colours.
@@ -182,7 +182,7 @@ If a target is missed: draw near things first, then fewer samples per shadow, sm
 | L4 | `backend`, `game/src` | Quality, resolution, the second pass, fallback | Each row of the table of states, with failures planted by `gfx_fault_test.c` |
 | M1 | `assets/cars` | Names of parts, places and materials in its README. The grey shape from outside, **which the owner sees**, and only then the details and the cabin. | The converter's checks |
 | M2, done | `tools/model`, `game/model` | Converter and reader, tried with the box car | Each marked corner arrives in its place; cut and mutated files never panic |
-| M3 | `view`, `game/src` | Parts in their places, the stand-in, F5 in its new order | Each row of both tables, with an upload that fails halfway; `game/check.sh` with a good, a damaged and a missing file |
+| M3, done | `view`, `game/src` | Parts in their places, the stand-in, F5 in its new order | Each row of both tables, with an upload that fails halfway; `game/check.sh` with a good, a damaged and a missing file |
 | 4 | all | The model in the new light, colours tuned, kerbs' materials | `--measure` on both cards against the targets |
 | 5 | all | A review by an agent that hasn't worked on it, which plants bugs; `ci.sh`; `game/check.sh`; `tools/windows/check --window`; Office One; README, ITCH, NEWS; `tools/install-test` | Every planted bug is noticed |
 

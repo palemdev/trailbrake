@@ -43,6 +43,7 @@ pub(super) struct Orders {
     pub(super) is_paused: bool,
     pub(super) should_stop: bool,
     // The rest is given once.
+    pub(super) wants_begin: bool,
     pub(super) wants_reset: bool,
     pub(super) wants_recovery: bool,
     pub(super) wants_fault: bool,
@@ -55,6 +56,7 @@ impl Orders {
             raw: RawInput::NONE,
             is_paused: false,
             should_stop: false,
+            wants_begin: false,
             wants_reset: false,
             wants_recovery: false,
             wants_fault: false,
@@ -178,9 +180,13 @@ impl<C: Course, T: Tape> Runner<C, T> {
         if let Some(next) = next_car {
             self.change_car(next, &orders.raw);
         }
-        // A reset takes the place of a recovery.
-        if orders.wants_reset {
-            self.reset(&orders.raw);
+        // A new drive takes the place of a reset, and that of a recovery.
+        if orders.wants_begin {
+            self.timer = self.course.laps().map(Timer::new);
+            self.laps = None;
+            self.stand_at_the_start(Jump::Start, &orders.raw);
+        } else if orders.wants_reset {
+            self.stand_at_the_start(Jump::Reset, &orders.raw);
         } else if orders.wants_recovery && !self.is_faulted {
             let stand = self.back_on_the_road();
             self.put(Jump::Recovery, &stand, &orders.raw);
@@ -260,11 +266,11 @@ impl<C: Course, T: Tape> Runner<C, T> {
         self.put(Jump::Fault, &stand, raw);
     }
 
-    fn reset(&mut self, raw: &RawInput) {
+    fn stand_at_the_start(&mut self, why: Jump, raw: &RawInput) {
         self.is_faulted = false;
         self.recent_faults = [None; 2];
         self.on_road = None;
-        self.begin(Jump::Reset, standing(&self.car, &self.course, &self.course.start()), raw);
+        self.begin(why, standing(&self.car, &self.course, &self.course.start()), raw);
     }
 
     /// The new car stands where the old one was, since one set-up's speed and springs mean nothing for another's. Its

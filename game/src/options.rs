@@ -24,8 +24,10 @@ usage: game [OPTION]...
   --shaders DIR    where the compiled shaders are
   --name NAME      the window's title
 For tests:
-  --go             start driving at once, and not paused
+  --go             start driving at once, and not on the start screen
+  --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
+  --fault-at-pause the simulation fails just as a pause opens
   --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, or lap, which needs a
                    track. This is recorded only with --recordings
   --frame-rate N   draw no more frames than this each second
@@ -60,6 +62,8 @@ pub struct Options {
     pub film: bool,
     pub validation: bool,
     pub go: bool,
+    pub has_sample_page: bool,
+    pub fails_at_pause: bool,
 }
 
 pub enum Parsed {
@@ -93,6 +97,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         film: false,
         validation: false,
         go: false,
+        has_sample_page: false,
+        fails_at_pause: false,
     };
     let mut at = 1;
     while at < args.len() {
@@ -106,6 +112,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--go" => {
                 options.go = true;
+                continue;
+            }
+            "--fault-at-pause" => {
+                options.fails_at_pause = true;
+                continue;
+            }
+            "--sample-page" => {
+                options.has_sample_page = true;
                 continue;
             }
             "--window" => {

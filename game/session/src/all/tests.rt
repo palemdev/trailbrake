@@ -751,6 +751,63 @@ fn another_car_has_no_laps_yet() {
 }
 
 #[test]
+fn a_new_drive_has_no_laps_yet() {
+    let mut stage = Stage::on(Ring::new(), ());
+    carry_around(&mut stage);
+    let epoch = stage.latest().epoch;
+    assert!(stage.shared.reading(0).laps.unwrap().best.is_some());
+    // A reset keeps them.
+    stage.shared.orders.wants_reset = true;
+    stage.run_to(stage.wakes);
+    assert!(stage.shared.reading(0).laps.unwrap().best.is_some());
+    // One in the same turn gives way.
+    stage.shared.orders.wants_reset = true;
+    stage.shared.orders.wants_begin = true;
+    stage.shared.orders.is_paused = true;
+    stage.run_to(stage.wakes);
+    let steps = stage.runner.steps;
+    stage.run_to(stage.wakes + 100_000);
+    let reading = stage.shared.reading(0);
+    let laps = reading.laps.unwrap();
+    assert!(laps.lap == Lap::None && laps.last.is_none() && laps.best.is_none());
+    // The epochs go on, so that the picture and the sound know of it.
+    assert!(reading.latest.epoch == epoch + 2 && reading.last_jump == Jump::Start && reading.latest.tick == 0);
+    assert!(reading.phase == Phase::Paused && stage.runner.steps == steps);
+}
+
+#[test]
+fn a_new_drive_goes_on_after_three_faults() {
+    let mut stage = Stage::new();
+    for _ in 0..3 {
+        stage.shared.orders.wants_fault = true;
+        stage.run_to(stage.wakes + 100_000);
+    }
+    assert!(stage.shared.reading(0).phase == Phase::Faulted);
+    stage.shared.orders.wants_begin = true;
+    stage.run_to(stage.wakes + 100_000);
+    assert!(stage.shared.reading(0).phase == Phase::Running);
+    // And those before don't count.
+    stage.shared.orders.wants_fault = true;
+    stage.run_to(stage.wakes + 100_000);
+    assert!(stage.shared.reading(0).phase == Phase::Running && stage.runner.faults == 4);
+}
+
+/// The car ends the old drive, so its recording has the change, and the new drive's begins with the new car.
+#[test]
+fn a_car_that_comes_with_a_new_drive_is_in_both() {
+    let mut stage = Stage::on(Ring::new(), Twin::new());
+    stage.shared.orders.raw = RawInput { throttle: 1.0, source: Source::Gamepad, ..RawInput::NONE };
+    stage.run_to(500_500);
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.shared.orders.wants_begin = true;
+    stage.run_to(1_000_500);
+    let tape = &stage.runner.tape;
+    assert!(tape.jumps == [Jump::Start, Jump::Reload, Jump::Start]);
+    assert!(tape.differing == 0 && tape.ticks == stage.runner.steps);
+    assert!(stage.latest().body.velocity.length() > 0.5);
+}
+
+#[test]
 fn a_car_on_its_roof_is_told_until_it_stands_again() {
     let mut stage = Stage::new();
     stage.run_to(100_500);
@@ -933,21 +990,21 @@ fn a_tape_has_every_switch_of_the_aids() {
 fn a_car_that_is_not_valid_does_not_start() {
     let mut bad = car();
     bad.chassis.sprung_mass = -1.0;
-    assert!(Session::start(bad, None, Plane::FLAT, ()).is_none());
+    assert!(Session::start(bad, None, Plane::FLAT, (), false).is_none());
 }
 
 #[test]
 #[unconfined]
 fn the_real_thread_steps_pauses_and_stops() {
-    let session = Session::start(car(), None, Plane::FLAT, ()).unwrap();
-    session.drive(&pressed(1, 0));
+    let session = Session::start(car(), None, Plane::FLAT, (), false).unwrap();
+    session.drive(&pressed(1, 0), false);
     thread::sleep(Duration::from_millis(200));
     let reading = session.read();
     assert!(reading.phase == Phase::Running && reading.latest.tick > 100);
     assert!(reading.latest.tick == reading.previous.tick + 1);
     assert!(reading.latest.gear == 2);
 
-    session.set_paused(true);
+    session.drive(&pressed(1, 0), true);
     thread::sleep(Duration::from_millis(20));
     let held = session.read();
     thread::sleep(Duration::from_millis(50));
@@ -968,11 +1025,20 @@ fn the_real_thread_steps_pauses_and_stops() {
 
 #[test]
 #[unconfined]
+fn a_session_that_starts_paused_does_not_even_do_one_tick() {
+    for _ in 0..20 {
+        let session = Session::start(car(), None, Plane::FLAT, (), true).unwrap();
+        thread::sleep(Duration::from_millis(5));
+        assert!(session.read().phase == Phase::Paused && session.stop().steps == 0);
+    }
+}
+
+#[test]
+#[unconfined]
 fn a_session_ends_at_once_or_when_it_is_dropped() {
-    let timing = Session::start(car(), None, Plane::FLAT, ()).unwrap().stop();
+    let timing = Session::start(car(), None, Plane::FLAT, (), false).unwrap().stop();
     assert!(timing.dropped == 0 && timing.faults == 0);
-    let session = Session::start(car(), None, Plane::FLAT, ()).unwrap();
-    session.set_paused(true);
+    let session = Session::start(car(), None, Plane::FLAT, (), true).unwrap();
     let shared = session.shared.clone();
     drop(session);
     // Only this one is left, so the thread has ended.

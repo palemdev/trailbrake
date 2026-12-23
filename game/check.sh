@@ -7,7 +7,9 @@
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
 # kind of moment, sound at 60 and 30 Hz with frames that are held up, no sound, files with mistakes, a quit by a
-# signal, a window that is closed, and one that loses the focus. Then comes a whole lap, which takes over three minutes.
+# signal, a window that is closed, and one that loses the focus. Hands press the keys and buttons of the pages: a fault
+# as a pause opens, what is held while a page opens and closes, two drives in a second, and reloads around the start
+# screen. Then comes a whole lap, which takes over three minutes.
 # The recordings have to play back to the same bits. Any dropped tick, validation error, bad exit, or fault that nobody
 # asked for fails.
 set -euo pipefail
@@ -86,20 +88,26 @@ finish() { # NAME LEAST_STEPS [FAULTS]
     [ "${steps:-0}" -ge "$2" ] || fail "$name made ${steps:-0} steps, not at least $2"
 }
 
-# The recording has this many jumps, and drives the same again.
-replays() { # NAME JUMPS
-    local file
-    file=$(sed -n 's/^recording: //p' "$out/$1")
-    if [ ! -s "$file" ]; then
-        fail "$1 left no recording"
-    elif ! bazel-bin/sim/replay/tool/tool play "$file" --on "$track" > "$out/replayed"; then
-        sed 's/^/  /' "$out/replayed"
-        fail "the recording of $1 comes out differently"
-    else
-        sed 's/^/  /' "$out/replayed"
-        grep -qx "the same states, with $(($2 + 1)) epochs" "$out/replayed" || fail "the recording of $1 hasn't $2 jumps"
-        ! grep -q "cut off" "$out/replayed" || fail "the recording of $1 has no end"
-    fi
+# There is one recording for each number, which has this many jumps, and each drives the same again.
+replays() { # NAME JUMPS..
+    local name=$1 file files
+    shift
+    mapfile -t files < <(sed -n 's/^recording: //p' "$out/$name")
+    [ ${#files[@]} = $# ] || fail "$name left ${#files[@]} recordings and not $#"
+    for file in "${files[@]}"; do
+        if [ ! -s "$file" ]; then
+            fail "$name left no recording"
+        elif ! bazel-bin/sim/replay/tool/tool play "$file" --on "$track" > "$out/replayed"; then
+            sed 's/^/  /' "$out/replayed"
+            fail "a recording of $name comes out differently"
+        else
+            sed 's/^/  /' "$out/replayed"
+            grep -qx "the same states, with $((${1:-0} + 1)) epochs" "$out/replayed" ||
+                fail "a recording of $name hasn't ${1:-0} jumps"
+            ! grep -q "cut off" "$out/replayed" || fail "a recording of $name has no end"
+        fi
+        shift || true
+    done
 }
 
 echo "== $seconds s of driving, resizing, hiding and showing"
@@ -255,7 +263,7 @@ hands() { # NAME LEAST_STEPS LINE..
 }
 # Start, and then the right trigger.
 hands pad 1500 "4000 button 6 1" "4100 button 6 0" "4500 axis 5 32767" "6500 quit 0 0"
-hands mouse 2000 "3500 key 16 1" "3600 key 16 0" "4000 key 26 1" "4000 key 41 1" "4100 key 41 0" \
+hands mouse 2000 "3500 key 16 1" "3600 key 16 0" "4000 key 26 1" "4000 key 19 1" "4100 key 19 0" \
     "6000 key 41 1" "6100 key 41 0" "6300 mouse 900 0" "6500 key 41 1" "6600 key 41 0" "8000 quit 0 0"
 # The straight goes along y from x = 0, and nothing steered. The pointer would have taken the car metres aside.
 file=$(sed -n 's/^recording: //p' "$out/mouse")
@@ -272,6 +280,92 @@ options=()
 [ "$(switches switches "Traction control")" = "on off " ] ||
     fail "traction control went $(switches switches "Traction control")"
 
+echo "== Pages: what is held while one opens and closes"
+# Of the car after a tick of a recording: a field, or a coordinate of its place or its velocity.
+state() { # FILE TICK FIELD [WHICH]
+    bazel-bin/sim/replay/tool/tool state "$1" "$2" --on "$track" | sed -n "s/^ *$3: \([-0-9.e]*\),\$/\1/p" | sed -n "${4:-1}p"
+}
+holds() { # CONDITION WHAT
+    awk "BEGIN { exit !($1) }" || fail "$2: $1"
+}
+# The arrow up moves the focus from "Drive", so it doesn't drive until it is pressed anew. It is then held over a pause,
+# where it moves nothing, so Enter goes on. A shift, a reset, a switch and a camera there do nothing, also not later.
+options=(--manual)
+hands arrow 2400 "3500 key 82 1" "4000 key 19 1" "4100 key 19 0" "5000 key 41 1" "5100 key 41 0" "5150 key 82 0" \
+    "5200 key 41 1" "5300 key 41 0" "5400 key 82 1" "6000 key 19 1" "6100 key 19 0" "6200 key 8 1" "6250 key 8 0" \
+    "6300 key 21 1" "6350 key 21 0" "6400 key 30 1" "6450 key 30 0" "6500 key 6 1" "6550 key 6 0" "6900 key 40 1" \
+    "7000 key 40 0" "8000 quit 0 0"
+options=()
+file=$(sed -n 's/^recording: //p' "$out/arrow")
+# The car starts at y = -40.
+holds "$(state "$file" 900 y) < -39.9" "an arrow that the menu used drove the car"
+holds "$(state "$file" $((steps - 10)) y 2) > $(state "$file" 1600 y 2) + 2" "an arrow held over a pause didn't drive on"
+[ "$(state "$file" $((steps - 10)) seen_up)" = 0 ] || fail "a shift in a pause counted later"
+[ -z "$(switches arrow ABS)" ] || fail "a key on a page switched ABS"
+# The trigger drives on as it stands. The stick is down when the pause opens, so it moves nothing, and A goes on.
+hands trigger 1700 "3600 axis 5 32767" "4000 button 6 1" "4100 button 6 0" "4500 axis 1 32767" "5000 button 6 1" \
+    "5100 button 6 0" "6000 button 0 1" "6100 button 0 0" "7000 quit 0 0"
+file=$(sed -n 's/^recording: //p' "$out/trigger")
+holds "$(state "$file" 900 y) > -39" "a trigger that was pulled on a page didn't drive"
+
+echo "== Pages: a fault as a pause opens, the third of which stops the drive, and a start from there"
+printf '%s\n' "4000 key 19 1" "4050 key 19 0" "4500 key 41 1" "4550 key 41 0" "5000 key 19 1" "5050 key 19 0" \
+    "5500 key 41 1" "5550 key 41 0" "6000 key 19 1" "6050 key 19 0" "6500 key 41 1" "6550 key 41 0" "6600 key 19 1" \
+    "6650 key 19 0" "7300 key 40 1" "7350 key 40 0" "9000 quit 0 0" > "$out/stopped.hands"
+handed() { # NAME ARGS..
+    local name=$1
+    shift
+    HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so start "$name" 40 "$@"
+}
+handed stopped --recordings "$out/recordings" --fault-at-pause
+finish stopped 2700 3
+jumps=$(sed -n 's/ at tick .*//p' "$out/stopped" | tr '\n' ' ')
+[ "$jumps" = "Fault Fault Fault Reset " ] || fail "the jumps were: $jumps"
+replays stopped 7
+
+echo "== Pages: two drives within a second, and one whose file can't be written before one whose can"
+# From the pause, two up is "Start screen".
+again=("4400 key 41 1" "4420 key 41 0" "4450 key 82 1" "4470 key 82 0" "4500 key 82 1" "4520 key 82 0" "4550 key 40 1"
+    "4570 key 40 0" "4650 key 19 1" "4670 key 19 0")
+hands_twice=("4000 key 19 1" "4050 key 19 0" "${again[@]}")
+printf '%s\n' "${hands_twice[@]}" "4900 quit 0 0" > "$out/twice.hands"
+handed twice --recordings "$out/recordings"
+finish twice 450
+grep -qx "Start at tick 0" "$out/twice" || fail "there was no second drive"
+replays twice 0 0
+echo "in the way" > "$out/blocked"
+printf '%s\n' "${hands_twice[@]}" "8000 quit 0 0" > "$out/late.hands"
+handed late --recordings "$out/blocked"
+await late "^Start at tick 0"
+rm "$out/blocked"
+finish late 3000
+[ "$(grep -c "this drive isn't recorded: " "$out/late.err")" = 1 ] || fail "a failed recording isn't told once"
+replays late 0
+
+echo "== Pages: the car's file read on the start screen, and as a drive ends"
+cp content/cars/roadster.car "$out/test.car"
+printf '%s\n' "3950 key 62 1" "3960 key 62 0" "4000 key 19 1" "4050 key 19 0" "4380 key 62 1" "4390 key 62 0" \
+    "${again[@]}" "6500 quit 0 0" > "$out/reload.hands"
+handed reload --car "$out/test.car" --recordings "$out/recordings"
+finish reload 1900
+[ "$(grep -c "^Reload at tick" "$out/reload")" = 2 ] || fail "the car wasn't read twice"
+[ "$(grep -c "^Start at tick 0" "$out/reload")" = 1 ] || fail "there was no second drive"
+# The second car arrives in whichever drive is on by then.
+sed -n 's/^recording: //p' "$out/reload" > "$out/files"
+[ "$(wc -l < "$out/files")" = 2 ] || fail "two drives left $(wc -l < "$out/files") recordings"
+while read -r file; do
+    bazel-bin/sim/replay/tool/tool play "$file" --on "$track" | grep "^the same states" || fail "$file comes out differently"
+done < "$out/files"
+
+echo "== Pages: another drive, which leaves the session's alone"
+# Down is "Another drive". The first Enter opens it, and Escape closes it.
+printf '%s\n' "4000 key 81 1" "4050 key 81 0" "4100 key 40 1" "4150 key 40 0" "5000 key 6 1" "5050 key 6 0" \
+    "6500 key 41 1" "6550 key 41 0" "7000 key 19 1" "7050 key 19 0" "8500 quit 0 0" > "$out/sample.hands"
+handed sample --sample-page --recordings "$out/recordings"
+finish sample 1300
+[ "$steps" -le 2000 ] || fail "the session's car drove while a page showed another drive"
+replays sample 0
+
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }
 is_size() { # WANTED WHEN
@@ -281,7 +375,7 @@ is_size() { # WANTED WHEN
     done
     fail "$2, the game is $(size) and not $1"
 }
-printf '%s\n' "5000 key 68 1" "5100 key 68 0" "9000 key 68 1" "9100 key 68 0" "10000 key 41 1" "10100 key 41 0" \
+printf '%s\n' "5000 key 68 1" "5100 key 68 0" "9000 key 68 1" "9100 key 68 0" "10000 key 19 1" "10100 key 19 0" \
     "11000 key 67 1" "11100 key 67 0" "12500 key 41 1" "12600 key 41 0" "13000 key 67 1" > "$out/full.hands"
 shape=()
 HANDS=$out/full.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so start full 40 --recordings "$out/recordings"

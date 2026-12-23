@@ -1,0 +1,3 @@
+# libdbus, which SDL uses, takes two of its own locks in both orders, once in tb_init and once in
+# tb_shutdown. Both are on the owner thread, so they can't block each other. The backend has no locks.
+deadlock:libdbus-1.so

@@ -6,9 +6,15 @@ Trailbrake is a sim racing game with a custom engine and physics, written in Rat
 
 Rattle is not installed system-wide. It lives in `/home/pat/Projects/rattle-toolchain`.
 
-- Run `. /home/pat/Projects/rattle-toolchain/env.sh` in every shell. It puts `bazel` on the PATH.
+- Build, prove and test with `tools/rbuild`, from any worktree or folder. It queues every agent's builds so that they fit in this machine's memory. Never call `bazel` yourself. `tools/rbuild --help` explains it.
+- `tools/rbuild quick //spikes/s2/s2_simlab` compiles and runs without proofs in under a second. `tools/rbuild run //PACKAGE:NAME.dev` rechecks proofs. `ci.sh` checks everything, before a merge.
+- A library's tests are proved with it, so a test can't use `println!`.
 - Rattle's repository root is `/home/pat/Projects/rattle-toolchain/rattle`. Paths in the skills start there, so `rattle/docs/GUIDE.md` means `/home/pat/Projects/rattle-toolchain/rattle/rattle/docs/GUIDE.md`.
 - The compiler is `rattle/build/rattle` below that root. Rebuilding it takes hours, so never start a bootstrap without asking.
+
+## Windows and sound
+
+Never open a window or play a sound on the owner's desktop: it takes their focus while they work. Run anything that opens a window or uses the GPU as `tools/offscreen COMMAND`, which gives it an invisible desktop on the real GPU. Set `SDL_AUDIO_DRIVER=dummy` for tests of sound. The exception is a check that the owner has agreed to run by hand.
 
 ## Before you write Rattle
 

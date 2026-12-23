@@ -1,0 +1,60 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Force
+from Rattle.spring.crate.needs use
+    force-at-not_nan_add-result, force-not_nan_add-result-goal, force-returns-clause-accurate-goal,
+    force-returns-clause-bounded-goal, force-returns-clause-finite-goal,
+    force-returns-clause-monotone-goal, force-returns-clause-opposes-goal
+from Rattle.spring.crate.proofs.Force use accurate, bounded, finite, monotone, no_nan, opposes, sum
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Float use binary64, neg
+from RattleSep.Proofs.Ieee.Class use NotNan
+from RattleFloats.Value use IsFinite, val
+from Rattle.spring.specs use IsAtMost, IsNear, Opposes, exact_force, force
+from reals.Rational.Rat use ◌≤◌
+from std.Path use ap₂, subst⁻¹, ◌∙◌, ◌≡◌
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- What the code negates is the sum that the lemmas are about.
+sum_is {𝓁} : (known : force-at-not_nan_add-result {𝓁})
+    → add binary64 known.spring.result known.damper.result
+      ≡ sum known.args.stiffness known.args.damping known.args.travel known.args.speed
+sum_is known =
+    ap₂ (add binary64)
+      (known.spring.is ∙ ap₂ (mul binary64) known.clamped.ensures.value known.clamped-2.ensures.value)
+      (known.damper.is ∙ ap₂ (mul binary64) known.clamped-3.ensures.value known.clamped-4.ensures.value)
+
+pub force-not_nan_add-result {𝓁} : force-not_nan_add-result-goal {𝓁}
+force-not_nan_add-result known =
+    let a = known.args in
+    subst⁻¹ NotNan (sum_is known) (no_nan a.stiffness a.damping a.travel a.speed)
+
+pub force-returns-clause-finite {𝓁} : force-returns-clause-finite-goal {𝓁}
+force-returns-clause-finite known =
+    let a = known.args in
+    subst⁻¹ (λ r. IsFinite (neg r)) (sum_is known) (finite a.stiffness a.damping a.travel a.speed)
+
+pub force-returns-clause-bounded {𝓁} : force-returns-clause-bounded-goal {𝓁}
+force-returns-clause-bounded known =
+    let a = known.args in
+    subst⁻¹ (λ r. IsAtMost 1500000 (neg r)) (sum_is known)
+      (bounded a.stiffness a.damping a.travel a.speed)
+
+pub force-returns-clause-accurate {𝓁} : force-returns-clause-accurate-goal {𝓁}
+force-returns-clause-accurate known =
+    let a = known.args in
+    subst⁻¹ (λ r. IsNear (exact_force a.stiffness a.damping a.travel a.speed) (neg r)) (sum_is known)
+      (accurate a.stiffness a.damping a.travel a.speed)
+
+pub force-returns-clause-opposes {𝓁} : force-returns-clause-opposes-goal {𝓁}
+force-returns-clause-opposes known undamped =
+    let a = known.args in
+    subst⁻¹ (λ r. Opposes a.travel (neg r)) (sum_is known)
+      (opposes a.stiffness a.damping a.travel a.speed known.ranges.travel.0 undamped)
+
+pub force-returns-clause-monotone {𝓁} : force-returns-clause-monotone-goal {𝓁}
+force-returns-clause-monotone known further more =
+    let a = known.args in
+    subst⁻¹ (λ r. val (force a.stiffness a.damping further a.speed) ≤ val (neg r)) (sum_is known)
+      (monotone a.stiffness a.damping a.travel a.speed further more)

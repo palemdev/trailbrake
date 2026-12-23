@@ -1,0 +1,762 @@
+#!/usr/bin/python3 -I
+"""Runs Bazel through the queue that all worktrees of this machine share.
+
+usage:
+  tools/rbuild build  //spikes/s2/...                     prove and build
+  tools/rbuild test   //spikes/s2/... [BAZEL FLAG]...     build and run tests
+  tools/rbuild run    //spikes/s2/s2_math:s2_math.dev -- --only all-clamp
+                                                          recheck proofs as you edit (no verdict)
+  tools/rbuild run    //spikes/s2/s2_simlab -- ARGS       prove, build, then run in your folder
+  tools/rbuild quick  //spikes/s2/s2_simlab [-- ARGS]     compile without proofs and without Bazel, then run
+  tools/rbuild quick --build-only //spikes/s2/s2_simlab   the same, but don't run it
+  tools/rbuild build --output_groups=code //spikes/s2/s2_math
+                                                          compile a library without proving it
+  tools/rbuild status                                     who builds, who waits, and the last builds
+  tools/rbuild query|cquery|aquery|info|mod ..            any other Bazel command
+
+It works from any worktree and any folder in it, so `tools/rbuild build :all` means the current package.
+It returns Bazel's output and exit code. Never call `bazel` yourself.
+
+What happens
+  There are {TREES} build trees, and each is a permit. A call waits for its turn, copies your worktree into a tree,
+  and builds there, so you can go on editing. The copy has what Git tracks and what it would add. A file that
+  .gitignore covers is left out.
+
+Where the results are
+  `build` and `run` copy each requested target's programs and data files to bazel-bin/ in your worktree, at
+  Bazel's usual paths, as in bazel-bin/spikes/s2/s2_simlab/s2_simlab. `quick` writes to the same path. A failed
+  build leaves the old copy, so go by the exit code. bazel-bin/ is yours alone, and nothing else writes to it.
+
+Running
+  `run` gives its permit back before the program starts, unless the target is a NAME.dev, whose run is the check.
+  A program starts in your current folder, with your environment.
+  Each worktree keeps its own incremental state for NAME.dev, in whichever tree it runs.
+
+Options, before the command
+  --alone   take all the permits, and all the memory that builds may use. A build that runs out of memory is
+            started again this way by itself.
+  --cold    the same, in a new tree with no cache at all, as a milestone's last check needs. It proves Rattle's
+            library again.
+
+Memory
+  A tree may use {TREE_MB} MB, and all of them {ALL_MB} MB. `quick` needs no permit. It takes programs whose crates
+  have no cc_deps, and rattle_test needs `test`.
+"""
+
+import ctypes
+import fcntl
+import hashlib
+import json
+import os
+import resource
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+# From docs/spikes/S0.md. Change them only with new measurements.
+TREES = 3
+TREE_MB = 6000
+ALL_MB = 14000
+# What Bazel lets a build's steps reserve. Rattle's rules reserve 3,520 MB for a theorem and 4,000 MB for a verdict.
+TREE_STEPS_MB = 8000
+ALONE_STEPS_MB = 11000
+SWAP_MB = 2000
+
+STARTUP = ["--host_jvm_args=-Xmx1g", "--max_idle_secs=1800"]
+TOOLCHAIN = Path("/home/pat/Projects/rattle-toolchain")
+RATTLE = TOOLCHAIN / "rattle/rattle/build/rattle"
+HOME = Path.home() / ".cache/trailbrake"
+BUILDING = {"build", "test", "run", "coverage"}
+
+# What a crate's rule makes for other rules, and nobody runs or reads.
+INTERNAL = {".rti", ".rtc", ".rtb", ".rtg", ".rtm", ".rto", ".rts", ".typing", ".theorem", ".contracts", ".a", ".o", ".rlib", ".cache"}
+
+
+def say(text):
+    print("rbuild: " + text, file=sys.stderr, flush=True)
+
+
+def fail(text):
+    say("error: " + text)
+    sys.exit(2)
+
+
+# ---- The queue
+
+
+def try_lock(path):
+    """An open file that holds the lock, or None. The lock ends with this process, however that ends."""
+    file = open(path, "a+")
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        file.close()
+        return None
+    return file
+
+
+class Ticket:
+    """A place in the queue. Its file is locked while its owner lives."""
+
+    def __init__(self, what):
+        self.folder = HOME / "queue"
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.path = self.folder / ("%020d-%d" % (time.time_ns(), os.getpid()))
+        # It gets its final name only once it is locked, or others would take it for a dead one.
+        hidden = self.folder / ("." + self.path.name)
+        self.file = try_lock(hidden)
+        self.file.write(what)
+        self.file.flush()
+        hidden.rename(self.path)
+
+    def ahead(self):
+        """How many live tickets are older. It removes those whose owners died."""
+        count = 0
+        for path in sorted(self.folder.glob("[0-9]*")):
+            if path.name >= self.path.name:
+                break
+            try:
+                dead = try_lock(path)
+            except FileNotFoundError:
+                continue
+            if dead:
+                path.unlink(missing_ok=True)
+                dead.close()
+            else:
+                count += 1
+        return count
+
+    def leave(self):
+        self.path.unlink(missing_ok=True)
+        self.file.close()
+
+
+class Tree:
+    def __init__(self, index):
+        self.index = index
+        self.folder = HOME / "trees" / str(index)
+        self.source = self.folder / "src"
+        self.base = self.folder / "base"
+        self.lock = None
+        self.folder.mkdir(parents=True, exist_ok=True)
+
+    def note(self):
+        """The worktree that used it last, and when."""
+        try:
+            return json.loads((self.folder / "last.json").read_text())
+        except (OSError, ValueError):
+            return {"worktree": "", "time": 0, "what": ""}
+
+    def acquire(self):
+        self.lock = try_lock(HOME / "trees" / ("%d.lock" % self.index))
+        return self.lock is not None
+
+    def release(self):
+        if self.lock:
+            self.lock.close()
+            self.lock = None
+
+
+def acquire(worktree, what, count):
+    """Waits for `count` trees. This worktree's latest comes first, and then the one idle for longest."""
+    trees = [Tree(index) for index in range(TREES)]
+    ticket, held, told, start = Ticket("%s: %s" % (worktree, what)), [], None, time.time()
+    try:
+        while True:
+            ahead = ticket.ahead()
+            if ahead == 0:
+                notes = {tree.index: tree.note() for tree in trees}
+
+                def order(tree):
+                    note = notes[tree.index]
+                    return (0, -note["time"]) if note["worktree"] == str(worktree) else (1, note["time"])
+
+                for tree in sorted((it for it in trees if not it.lock), key=order):
+                    if len(held) < count and tree.acquire():
+                        held.append(tree)
+                if len(held) == count:
+                    return held, time.time() - start
+            if told != ahead:
+                say("waiting for %s, with %d ahead" % ("every build tree" if count > 1 else "a build tree", ahead))
+                told = ahead
+            time.sleep(0.2)
+    finally:
+        ticket.leave()
+
+
+# ---- The copy of the worktree
+
+
+def sync(worktree, target):
+    """Makes `target` equal to what Git tracks in the worktree or would add, and leaves equal files untouched."""
+    listed = subprocess.run(
+        ["git", "-C", str(worktree), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        check=True, stdout=subprocess.PIPE,
+    ).stdout
+    wanted = {os.fsdecode(name) for name in listed.split(b"\0") if name}
+    wanted = {name for name in wanted | {"user.bazelrc"} if os.path.lexists(worktree / name)}
+    wanted = {name for name in wanted if not (worktree / name).is_dir() or (worktree / name).is_symlink()}
+    folders = {str(parent) for name in wanted for parent in Path(name).parents}
+
+    target.mkdir(parents=True, exist_ok=True)
+    for root, names, files in os.walk(target):
+        here = os.path.relpath(root, target)
+        for name in list(names) + files:
+            path, full = os.path.normpath(os.path.join(here, name)), os.path.join(root, name)
+            is_folder = name in names and not os.path.islink(full)
+            if is_folder and path not in folders:
+                shutil.rmtree(full)
+                names.remove(name)
+            elif not is_folder and path not in wanted:
+                os.unlink(full)
+
+    for name in sorted(wanted):
+        source, copy = worktree / name, target / name
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if source.is_symlink():
+                text = os.readlink(source)
+                if not copy.is_symlink() or os.readlink(copy) != text:
+                    copy.unlink(missing_ok=True)
+                    copy.symlink_to(text)
+                continue
+            data, mode = source.read_bytes(), stat.S_IMODE(source.stat().st_mode)
+        except FileNotFoundError:  # It was deleted a moment ago.
+            copy.unlink(missing_ok=True)
+            continue
+        if copy.is_symlink() or not copy.is_file() or copy.read_bytes() != data:
+            fresh = copy.with_name(copy.name + ".rbuild-new")
+            fresh.write_bytes(data)
+            fresh.replace(copy)
+        if stat.S_IMODE(copy.stat().st_mode) != mode:
+            copy.chmod(mode)
+
+
+def copy_file(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fresh = target.with_name(target.name + ".rbuild-new")
+    subprocess.run(["rm", "-rf", str(fresh)], check=True)
+    subprocess.run(["cp", "-rL", "--reflink=auto", str(source), str(fresh)], check=True)
+    subprocess.run(["chmod", "-R", "u+w", str(fresh)], check=True)
+    if target.is_dir() and not target.is_symlink():
+        shutil.rmtree(target)
+    fresh.replace(target)
+
+
+# ---- Memory
+
+
+def systemctl(*words):
+    return subprocess.run(["systemctl", "--user", *words], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+
+def group(name):
+    me = os.getuid()
+    return Path("/sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service/trailbrake.slice" % (me, me)) / name
+
+
+def limit(name, megabytes):
+    systemctl("start", name)
+    systemctl("set-property", "--runtime", name, "MemoryMax=%dM" % megabytes, "MemorySwapMax=%dM" % SWAP_MB)
+
+
+def numbers(path):
+    try:
+        return {key: int(value) for key, value in (line.split() for line in open(path))}
+    except (OSError, ValueError):
+        return {}
+
+
+class Watch(threading.Thread):
+    """Notes the most memory that a tree's processes had. Cached files don't count, since the kernel drops them."""
+
+    def __init__(self, slice_name):
+        super().__init__(daemon=True)
+        self.group, self.peak, self.done = group(slice_name), 0, threading.Event()
+        self.kills = self.killed()
+
+    def killed(self):
+        return numbers(self.group / "memory.events").get("oom_kill", 0)
+
+    def run(self):
+        while not self.done.wait(0.2):
+            now = numbers(self.group / "memory.stat")
+            self.peak = max(self.peak, now.get("anon", 0) + now.get("shmem", 0))
+
+    def finish(self):
+        """The peak in MB, and whether the kernel killed something for its memory."""
+        self.done.set()
+        self.join()
+        return self.peak // 1000000, self.killed() > self.kills
+
+
+# ---- Bazel
+
+
+def die_with_parent():
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)
+
+
+def bazel_environment(worktree, label):
+    """The same for every caller, so that no build depends on whose shell it came from."""
+    kept = ["DBUS_SESSION_BUS_ADDRESS", "LANG", "LOGNAME", "TERM", "USER", "XDG_RUNTIME_DIR"]
+    own = {name: os.environ[name] for name in kept if name in os.environ}
+    own["HOME"] = str(Path.home())
+    own["PATH"] = "%s/tools/bin:/usr/local/bin:/usr/bin:/bin" % TOOLCHAIN
+    if label:
+        key = hashlib.sha256(str(worktree).encode()).hexdigest()[:12]
+        folder = HOME / "dev" / key
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "worktree").write_text(str(worktree))
+        own["RATTLE_DEV_STATE"] = str(folder / label.strip("/").replace("/", "_").replace(":", "_"))
+    return own
+
+
+def drop_old_states():
+    """Removes the incremental state of worktrees that are gone."""
+    for note in (HOME / "dev").glob("*/worktree"):
+        if not Path(note.read_text()).is_dir():
+            shutil.rmtree(note.parent, ignore_errors=True)
+
+
+class Job:
+    """One Bazel command in a tree that this process holds."""
+
+    def __init__(self, tree, worktree, folder, base=None, alone=False, cold=False):
+        self.tree, self.worktree, self.folder = tree, worktree, folder
+        self.alone, self.cold = alone, cold
+        self.name = "trailbrake-tree%d" % tree.index
+        self.base = base or tree.base
+        self.child = None
+
+    def scoped(self, unit, words):
+        return ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=%s.slice" % self.name,
+                "--unit=%s-%s" % (self.name, unit), "-p", "OOMPolicy=continue", "--", *words]
+
+    def stop(self, unit):
+        systemctl("stop", "%s-%s.scope" % (self.name, unit))
+
+    def start_server(self, environment):
+        """Bazel's server outlives a call, so it has its own scope, in the same slice as the calls'."""
+        server = "%s-server.scope" % self.name
+        wanted, note = " ".join([str(self.base), *STARTUP]), self.tree.folder / "server"
+        is_up = systemctl("is-active", server).stdout.strip() == "active"
+        if is_up and note.exists() and note.read_text() == wanted:
+            return
+        self.stop("server")
+        note.write_text(wanted)
+        subprocess.run(
+            self.scoped("server", ["bazel", "--output_base=%s" % self.base, *STARTUP, "info", "server_pid"]),
+            cwd=self.tree.source, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, preexec_fn=die_with_parent,
+        )
+
+    def run(self, command, words, label=None):
+        """Returns Bazel's exit code, the peak memory in MB, and whether memory ran out."""
+        # A call that was killed may have left a check running.
+        self.stop("client")
+        memory = ALL_MB if self.alone else TREE_MB
+        limit("trailbrake.slice", ALL_MB)
+        limit(self.name + ".slice", memory)
+
+        own = []
+        if command in BUILDING:
+            own += ["--local_resources=memory=%d" % (ALONE_STEPS_MB if self.alone else TREE_STEPS_MB)]
+            own += ["--disk_cache="] if self.cold else []
+        if not sys.stderr.isatty():
+            own += ["--color=no", "--curses=no", "--noshow_progress"]
+            own += ["--show_result=0"] if command in BUILDING else []
+
+        environment = bazel_environment(self.worktree, label)
+        self.start_server(environment)
+        watch = Watch(self.name + ".slice")
+        watch.start()
+        line = ["bazel", "--output_base=%s" % self.base, *STARTUP, command, *own, *words]
+        self.child = subprocess.Popen(self.scoped("client", line), cwd=self.tree.source / self.folder, env=environment, preexec_fn=die_with_parent)
+        try:
+            code = self.child.wait()
+        except BaseException:
+            self.cancel()
+            raise
+        return (code if code >= 0 else 128 - code, *watch.finish())
+
+    def cancel(self):
+        self.child.send_signal(signal.SIGINT)
+        try:
+            self.child.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+        self.stop("client")
+
+
+def split_arguments(words):
+    """Bazel's own arguments, and those after the first `--`."""
+    if "--" in words:
+        at = words.index("--")
+        return words[:at], words[at + 1:]
+    return words, []
+
+
+def whole_label(word, folder):
+    """`:name` or `name` in a folder as //folder:name, with the name written out."""
+    if word.startswith("@"):
+        return word
+    if not word.startswith("//"):
+        package, _, name = word.partition(":")
+        package = "/".join(it for it in [str(folder) if str(folder) != "." else "", package] if it)
+        if ":" not in word and not (Path(package) / "BUILD.bazel").exists():
+            package, _, name = package.rpartition("/")
+        word = "//%s" % package + (":" + name if name else "")
+    if ":" not in word:
+        word += ":" + word.rpartition("/")[2]
+    return word
+
+
+def built_files(events):
+    """Each finished target with the files that it gives, from Bazel's record of the build."""
+    sets, targets = {}, []
+    for line in open(events):
+        event = json.loads(line)
+        name = event.get("id", {})
+        if "namedSet" in name:
+            sets[name["namedSet"]["id"]] = event.get("namedSetOfFiles", {})
+        elif "targetCompleted" in name and event.get("completed", {}).get("success"):
+            for output in event["completed"].get("outputGroup", []):
+                if output["name"] == "default":
+                    targets.append((name["targetCompleted"]["label"], [it["id"] for it in output.get("fileSets", [])]))
+
+    def files(key, seen):
+        if key in seen:
+            return
+        seen.add(key)
+        for file in sets.get(key, {}).get("files", []):
+            yield file
+        for below in sets.get(key, {}).get("fileSets", []):
+            yield from files(below["id"], seen)
+
+    for label, keys in targets:
+        seen = set()
+        yield label, [file for key in keys for file in files(key, seen)]
+
+
+def give_results(events, worktree):
+    """Copies what was asked for to the worktree's bazel-bin/, and returns the paths."""
+    out, copied = worktree / "bazel-bin", {}
+    if out.is_symlink():
+        out.unlink()
+    for _, files in built_files(events):
+        for file in files:
+            name = file["name"]
+            if name.startswith("external/") or Path(name).suffix in INTERNAL or name in copied:
+                continue
+            uri = file.get("uri", "")
+            if not uri.startswith("file://"):
+                continue
+            source = Path(urllib.parse.unquote(uri[len("file://"):]))
+            if "/bin/" not in str(source) or not source.exists():
+                continue
+            copy_file(source, out / name)
+            copied[name] = out / name
+    return list(copied.values())
+
+
+def record(worktree, tree, what, waited, took, peak, code):
+    line = [time.strftime("%Y-%m-%d %H:%M:%S"), str(tree), "%.0f" % waited, "%.1f" % took, str(peak), str(code), str(worktree), what]
+    with open(HOME / "log.tsv", "a") as log:
+        log.write("\t".join(line) + "\n")
+
+
+def use_bazel(worktree, folder, command, words, alone, cold):
+    before, after = split_arguments(words)
+    what = " ".join([command, *words])[:200]
+    targets = [word for word in before if not word.startswith("-")]
+    label = whole_label(targets[-1], folder) if command == "run" and targets else None
+    is_check = bool(label) and label.endswith(".dev")
+
+    # Only a check runs in the tree. Any other program is built there, and run from the worktree.
+    runs_here = command == "run" and not is_check
+    if runs_here and not label:
+        fail("`run` needs a target")
+    real = "build" if runs_here else command
+    passed = before if runs_here else words
+
+    while True:
+        trees, waited = acquire(worktree, what, TREES if alone else 1)
+        tree, start, base = trees[0], time.time(), None
+        try:
+            for other in trees[1:]:
+                Job(other, worktree, folder).stop("server")
+            sync(worktree, tree.source)
+            (tree.folder / "last.json").write_text(json.dumps({"worktree": str(worktree), "time": time.time(), "what": what}))
+            if cold:
+                base = HOME / "trees" / "cold"
+                remove_base(base)
+            job = Job(tree, worktree, folder, base, alone, cold)
+            (tree.source / folder).mkdir(parents=True, exist_ok=True)
+
+            events = tree.folder / "events.json"
+            events.unlink(missing_ok=True)
+            extra = ["--build_event_json_file=%s" % events] if real == "build" else []
+            code, peak, starved = job.run(real, extra + passed, label if is_check else None)
+            record(worktree, tree.index, what, waited, time.time() - start, peak, code)
+
+            keep_lock_file(worktree, tree)
+            results = give_results(events, worktree) if real == "build" and events.exists() else []
+            if cold:
+                job.stop("server")
+        finally:
+            if base:
+                remove_base(base)
+            for each in trees:
+                each.release()
+
+        if code and starved and not alone:
+            say("that ran out of memory at %d MB, so it starts again alone" % TREE_MB)
+            alone = True
+            continue
+        if starved:
+            say("something ran out of memory, at a limit of %d MB" % (ALL_MB if alone else TREE_MB))
+        break
+
+    if code or real != "build":
+        return code
+    if not runs_here:
+        for path in results[:12]:
+            say("built %s" % path)
+        if len(results) > 12:
+            say("and %d more" % (len(results) - 12))
+        return 0
+
+    program = worktree / "bazel-bin" / label.lstrip("/").replace(":", "/")
+    if program not in results:
+        fail("%s gives no program" % label)
+    sys.stdout.flush()
+    os.execv(program, [str(program), *after])
+
+
+def remove_base(base):
+    """Bazel's folders are read-only, so they need their rights back first."""
+    if base.exists():
+        subprocess.run(["chmod", "-R", "u+w", str(base)], stderr=subprocess.DEVNULL)
+        subprocess.run(["rm", "-rf", str(base)])
+
+
+def keep_lock_file(worktree, tree):
+    """Bazel updates its lock file after an edit to MODULE.bazel, and that belongs in Git."""
+    own, built = worktree / "MODULE.bazel.lock", tree.source / "MODULE.bazel.lock"
+    same_module = (worktree / "MODULE.bazel").read_bytes() == (tree.source / "MODULE.bazel").read_bytes()
+    if same_module and built.exists() and (not own.exists() or own.read_bytes() != built.read_bytes()):
+        own.write_bytes(built.read_bytes())
+        say("Bazel updated MODULE.bazel.lock, so commit it")
+
+
+# ---- Unproved builds without Bazel
+
+LIBRARY = {
+    "core": [],
+    "os": ["core"],
+    "access": ["core", "os"],
+    "global": ["core"],
+    "heap": ["core", "access", "os"],
+    "alloc": ["core", "global"],
+    "std": ["core", "access", "alloc", "global", "heap", "os"],
+}
+
+
+def library_code(worktree):
+    """The compiled standard library. Bazel makes it once for each compiler."""
+    about = RATTLE.stat()
+    folder = HOME / "library" / ("%d-%d" % (about.st_size, about.st_mtime_ns))
+    if folder.exists():
+        return folder
+    say("fetching the compiled standard library, once")
+    (tree,), _ = acquire(worktree, "quick's library", 1)
+    try:
+        sync(worktree, tree.source)
+        job = Job(tree, worktree, ".")
+        code, _, _ = job.run("build", ["--output_groups=code", "--remote_download_outputs=all", "@rattle//library/std"])
+        if code:
+            fail("the standard library doesn't build")
+        fresh = folder.with_name(folder.name + ".new-%d" % os.getpid())
+        for name in LIBRARY:
+            (fresh / name).mkdir(parents=True)
+            built = tree.source / "bazel-bin/external/rattle+/library" / name
+            for suffix in ["rti", "rtc", "rtb", "rtg", "rto", "rts"]:
+                copy_file(built / ("%s.%s" % (name, suffix)), fresh / name / ("%s.%s" % (name, suffix)))
+        if folder.exists():
+            shutil.rmtree(fresh)
+        else:
+            fresh.rename(folder)
+    finally:
+        tree.release()
+    return folder
+
+
+class Rules(dict):
+    """What a BUILD.bazel file sees when we read it for its Rattle crates. Other rules do nothing."""
+
+    def __init__(self, package):
+        super().__init__()
+        self.package, self.crates = package, {}
+        self["rattle_library"] = lambda **words: self.add(False, words)
+        self["rattle_binary"] = lambda **words: self.add(True, words)
+        self["glob"] = lambda *_, **__: []
+
+    def __missing__(self, name):
+        if hasattr(__builtins__, name):
+            raise KeyError(name)
+        return lambda *_, **__: None
+
+    def add(self, is_program, words):
+        self.crates[words["name"]] = words | {"is_program": is_program}
+
+
+QUICK_IGNORES = {"name", "is_program", "deps", "root", "proved", "o3", "baseline", "whole_program", "fallback", "fuel", "threads",
+                 "visibility", "tags", "axioms", "unproved", "unproved_tests", "test_deps", "large", "proof_megabytes", "sliced",
+                 "const_eval", "logic", "proves_on_build", "needs_type_depth", "testonly", "profile"}
+
+
+def crate_of(worktree, label, packages):
+    package, _, name = label.lstrip("/").partition(":")
+    if package not in packages:
+        path = worktree / package / "BUILD.bazel"
+        if not path.exists():
+            fail("there is no %s" % path)
+        packages[package] = Rules(package)
+        exec(compile(path.read_text(), str(path), "exec"), {}, packages[package])
+    crate = packages[package].crates.get(name)
+    if not crate:
+        fail("%s isn't a rattle_library or a rattle_binary, so use `build`" % label)
+    unknown = [it for it in crate if it not in QUICK_IGNORES]
+    if unknown:
+        fail("%s has `%s`, which `quick` can't build, so use `build` with `proved = False`" % (label, unknown[0]))
+    return package, crate
+
+
+def quick(worktree, folder, words):
+    before, after = split_arguments(words)
+    only_build = "--build-only" in before
+    levels = [it for it in before if it in ("-O3", "--baseline")]
+    targets = [it for it in before if it not in ("--build-only", "-O3", "--baseline")]
+    if len(targets) != 1 or targets[0].startswith("-"):
+        fail("`quick` takes one target, and before it only --build-only, -O3 or --baseline")
+    label, packages = whole_label(targets[0], folder), {}
+    package, program = crate_of(worktree, label, packages)
+    if not program["is_program"]:
+        fail("`quick` takes a program. To compile a library without proving it, use `build --output_groups=code %s`" % label)
+
+    library = library_code(worktree)
+    crates = ["%s=%s" % (name, ",".join([str(library / name / (name + ".rti")), *below])) for name, below in LIBRARY.items()]
+    done = set()
+
+    def add(label):
+        """Adds a crate after those that it names, and returns its name."""
+        if label.startswith("@rattle//library/"):
+            return label.rpartition("/")[2].rpartition(":")[2]
+        package, crate = crate_of(worktree, label, packages)
+        name = crate["name"]
+        if name in done:
+            return name
+        done.add(name)
+        below = [add(whole_label(dep, package)) for dep in crate.get("deps", [])]
+        stem = "src/main" if crate["is_program"] else "src/lib"
+        roots = [crate["root"]] if "root" in crate else [stem + ".rt", stem + ".rs"]
+        found = [worktree / package / it for it in roots if (worktree / package / it).exists()]
+        if not found:
+            fail("%s has no %s" % (label, roots[0]))
+        crates.append("%s=%s" % (name, ",".join([str(found[0]), "core", *(it for it in below if it != "core")])))
+        return name
+
+    name = add(label)
+    if not levels:
+        levels = ["-O3"] if program.get("o3") else ["--baseline"] if program.get("baseline") else []
+    if not levels and "fuel" in program:
+        levels = ["--fuel", str(program["fuel"])]
+    levels += ["--whole-program"] if program.get("whole_program") else []
+
+    out = worktree / "bazel-bin"
+    if out.is_symlink():
+        out.unlink()
+    out = out / package / name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fresh = out.with_name(out.name + ".rbuild-new")
+    limit("trailbrake-quick.slice", 4000)
+    line = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=trailbrake-quick.slice", "--", str(RATTLE), "build", "--unproved",
+            *levels, "--threads", "8", "--crate-name", name, "--library-crates", ",".join(LIBRARY), "--output", str(fresh), *crates]
+    start = time.time()
+    code = subprocess.run(line, preexec_fn=die_with_parent, cwd=worktree).returncode
+    record(worktree, "quick", "quick " + label, 0, time.time() - start, 0, code)
+    if code:
+        fresh.unlink(missing_ok=True)
+        return code if code > 0 else 128 - code
+    fresh.replace(out)
+    if only_build:
+        say("built %s, with no proofs" % out)
+        return 0
+    os.execv(out, [str(out), *after])
+
+
+# ---- The rest
+
+
+def show_status():
+    for index in range(TREES):
+        tree, note = Tree(index), None
+        is_free, note = tree.acquire(), tree.note()
+        tree.release()
+        now = numbers(group("trailbrake-tree%d.slice" % index) / "memory.stat").get("anon", 0) // 1000000
+        print("tree %d  %-4s  %5d MB  %s: %s" % (index, "free" if is_free else "busy", now, note["worktree"], note["what"]))
+    for path in sorted((HOME / "queue").glob("[0-9]*")):
+        owner = try_lock(path)
+        if owner:
+            owner.close()
+        else:
+            print("waiting  %s" % path.read_text())
+    if (HOME / "log.tsv").exists():
+        print("\nwhen, tree, seconds waited, seconds taken, peak MB, exit code, worktree, command")
+        print("".join(open(HOME / "log.tsv").readlines()[-10:]), end="")
+
+
+def main():
+    words, alone, cold = sys.argv[1:], False, False
+    while words and words[0] in ("--alone", "--cold"):
+        alone, cold = True, cold or words[0] == "--cold"
+        words = words[1:]
+    if not words or words[0] in ("-h", "--help", "help"):
+        print(__doc__.replace("{TREES}", str(TREES)).replace("{TREE_MB}", str(TREE_MB)).replace("{ALL_MB}", str(ALL_MB)).strip())
+        return 0 if words else 2
+
+    HOME.mkdir(parents=True, exist_ok=True)
+    (HOME / "trees").mkdir(exist_ok=True)
+    if words[0] == "status":
+        show_status()
+        return 0
+
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip()
+    if not top or not (Path(top) / "MODULE.bazel").exists():
+        fail("run this inside a Trailbrake worktree")
+    worktree = Path(top)
+    folder = Path(os.path.relpath(os.getcwd(), worktree))
+
+    def interrupted(number, _):
+        raise SystemExit(128 + number)
+
+    for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        signal.signal(number, interrupted)
+
+    drop_old_states()
+    if words[0] == "quick":
+        return quick(worktree, folder, words[1:])
+    if words[0] in ("clean", "shutdown"):
+        fail("the trees are shared, so leave them. For a build with no cache, use `--cold build`")
+    return use_bazel(worktree, folder, words[0], words[1:], alone, cold)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

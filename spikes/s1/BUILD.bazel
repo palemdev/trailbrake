@@ -1,0 +1,64 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load(":c_link.bzl", "c_linked_binary")
+
+_DEPS = [
+    "//backend/tb_backend",
+    "@rattle//library/std",
+]
+
+# The one that counts: its verdict takes the backend's functions as axioms, and lists them in s1.verdict.axioms.
+rattle_binary(
+    name = "s1",
+    axioms = ["tb_backend::all::ffi::*"],
+    cc_deps = [],
+    foreign_stack = 4 << 20,
+    o3 = True,
+    deps = _DEPS,
+)
+
+# The same program without proofs, for quick runs.
+rattle_binary(
+    name = "s1_fast",
+    cc_deps = [],
+    foreign_stack = 4 << 20,
+    o3 = True,
+    proved = False,
+    deps = _DEPS,
+)
+
+# The proved program again, linked by gcc and without Rust's standard library. It isn't part of `//...`, since it only
+# answers a question of S1. bazel-bin/spikes/s1/s1.c runs like s1.
+c_linked_binary(
+    name = "s1.c",
+    crate = ":s1.crate",
+    foreign_axioms = ["tb_backend::all::ffi::*"],
+    foreign_stack = 4 << 20,
+    image = ":c_image",
+    tags = ["manual"],
+)
+
+cc_binary(
+    name = "c_image",
+    srcs = [":s1.imports"],
+    tags = ["manual"],
+    deps = ["//backend"],
+)
+
+# Preloaded by check.sh, it gives SDL a gamepad that no other program sees.
+cc_binary(
+    name = "virtual_pad.so",
+    srcs = ["virtual_pad.c"],
+    copts = [
+        "-std=c17",
+        "-D_GNU_SOURCE",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    linkopts = [
+        "-lSDL3",
+        "-ldl",
+    ],
+    linkshared = True,
+)

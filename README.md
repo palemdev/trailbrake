@@ -2,14 +2,15 @@
 
 A sim racing game with its own engine and physics, written in [Rattle](https://github.com/anthropics/rattle). The name is a working title.
 
-**Status:** planning. No game code exists yet. The plan is in [docs/PLAN.md](docs/PLAN.md).
+**Status:** M0, the test of Rattle, is done, and the project goes on with it. The results are in [docs/SPIKES.md](docs/SPIKES.md), and the plan is in [docs/PLAN.md](docs/PLAN.md). Next is M1a, the first drive.
 
 ## Setup
 
-Rattle targets x86-64 Linux only and has to be built from source, which takes four to six hours. On this machine it is already built in `~/Projects/rattle-toolchain`. Load it in every shell:
+Rattle targets x86-64 Linux only and has to be built from source, which takes four to six hours. On this machine it is already built in `~/Projects/rattle-toolchain`. Builds go through a queue that sets everything up:
 
 ```sh
-. ~/Projects/rattle-toolchain/env.sh   # puts Bazel on the PATH
+tools/rbuild quick //spikes/s2/s2_simlab   # compile and run the headless simulator, without proofs
+./ci.sh                                    # prove, build and test everything
 ```
 
 ## Agent skills

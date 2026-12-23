@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ForTests ⦃this_target : ThisTarget⦄ where
+
+from Rattle.codec.crate.given use tests-round_trips-given
+from Rattle.codec.specs.ForTests use encode_all
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub tests-round_trips {𝓁} : tests-round_trips-given {𝓁, _}
+tests-round_trips = record {
+  writing = λ now.
+      now.writer ++ encode_all now.writing-iterator ≡ encode_all now.args.fields.now;
+  reading = λ now. now.reader ≡ encode_all now.reading-iterator ++ now.args.rest.now;
+}

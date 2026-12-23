@@ -1,0 +1,25 @@
+#![targets("x86_64-linux")]
+
+//! A tyre's grip curve, like Pacejka's, proved to be a number, within 1, of the right sign and accurate.
+
+use spring::clamped;
+
+/// The share of its greatest force that a tyre gives at `slip`, for a curve of this `shape` and `curvature`.
+///
+/// Each input is clamped to its range in `specs/Lib.antt`, so there is no wrong input. A NaN counts as no slip,
+/// a shape of 1 or no curvature.
+#[total]
+pub fn curve(slip: f64, shape: f64, curvature: f64) -> f64
+    ensures finite { specs.IsFinite result }
+    ensures bounded { specs.IsShare result }
+    ensures accurate { specs.IsNear (specs.exact_curve slip shape curvature) result }
+    ensures forward { specs.IsSlipping slip → specs.IsForward result }
+{
+    let slip = clamped(slip, 0.0, 100.0, 0.0);
+    let shape = clamped(shape, 1.0, 2.0, 1.0);
+    let curvature = clamped(curvature, -20.0, 1.0, 0.0);
+    let excess = slip - slip.atan();
+    let bent = slip - curvature * excess;
+    let angle = shape * bent.atan();
+    angle.sin()
+}

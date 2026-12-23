@@ -1,6 +1,6 @@
 # Trailbrake plan
 
-Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. No game code exists yet.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 is done and accepted. M1a is under way.
 
 ## Overview
 
@@ -144,10 +144,12 @@ The backend owns the window, swapchain, pipelines, buffers, command recording, s
 - **Rattle sees only `safe` functions** that take numbers, slices, small `repr(C)` structs of plain numbers, and integer handles. There are no raw pointers, callbacks or function pointers.
 - **The C side validates everything.** It checks each handle, size and the calling thread, and returns an error code. Any argument on any thread must be safe, because Rattle assumes exactly that.
 - **Data crosses as plain values.** A frame is a draw list (mesh handle, transform and material numbers; lines; HUD quads). Meshes and textures are uploaded from slices. Events are drained into a slice of flat structs. Audio is pushed as a slice of samples.
+- **Each struct that crosses has a layout test.** A verdict doesn't compare Rattle's structs with the C header, so swapped fields would pass it (S1). `//backend/tb_backend/layout:test` compares every size and offset.
+- **Every call returns within a bounded time.** A verdict doesn't depend on that, but a hang freezes the game.
 - **An offscreen target can be read back** into a caller's byte slice, so that image tests need no window.
-- **`foreign_stack` is 8 MiB** for any program that links the backend.
+- **`foreign_stack` is 4 MiB** for any program that links the backend. The main thread takes it out of `ulimit -s`, which is 8 MiB here, so the 8 MiB first planned crashes at the start (S0).
 
-Vulkan validation messages go to standard error through the validation layer's own settings, not through a callback.
+Vulkan validation messages go to standard error, and are counted by a callback that stays inside the backend, so that tests can require zero.
 
 ## 5. Architecture rules
 
@@ -322,7 +324,7 @@ Audio, live HUD graphs and the cockpit camera start after the first full-car dri
 - **One agent, one package, one git worktree.** Each shared source file has one owner, also during proof work.
 - **Builds go through `tools/rbuild`.** It is a machine-wide lock with N permits, with N from S0. It covers proof checks, verdicts and `ci.sh` alike, and passes Bazel a memory limit. It builds from a snapshot of the agent's tree in one of N fixed build trees. That bounds memory and disk, and stops an edit during a build from corrupting the result.
 - **Fast loop for tuning.** Unproved incremental builds are used while iterating, if S0 shows they are light enough to run outside the queue.
-- **Window, GPU and gamepad tests run one at a time.** All agents share the owner's desktop, so these tests take a second lock and are tagged `gpu`. Image tests use the offscreen target.
+- **Window and GPU tests stay off the owner's screens.** They run through `tools/offscreen`, which gives them an invisible desktop on the real GPU and holds a second lock, so one runs at a time. They are tagged `gpu`. Only checks that the owner runs by hand, such as a real gamepad, use the real desktop.
 - **Merging.** The orchestrator runs `ci.sh` on the merge candidate, and `main` advances only if it passes. The last passing `game` binary is kept.
 - **Two kinds of agent.** Builders write level 2 code and tests. Provers write contracts and proofs for level 1 parts. Both read the Rattle skill first; provers also read the AnTT skill.
 - **"Done" is numeric.** Agents cannot feel a car. Acceptance is passing tests, plots, and images that the agent inspects.
@@ -346,9 +348,11 @@ Audio, live HUD graphs and the cockpit camera start after the first full-car dri
 
 ## 13. Decisions
 
-None are open. The next one is the go/no-go on Rattle after the M0 spikes.
+None are open.
 
 Decided by the owner on 2026-12-23:
 
+- **Go on Rattle,** after M0. The results and the conditions are in [SPIKES.md](SPIKES.md).
+- **Accepted work is merged to `main` and pushed** to GitHub, for every feature and milestone that the owner accepts.
 - **The Vulkan and SDL3 backend is our own C library,** estimated at a few thousand lines, with Rattle calling a small validated interface. Proved Rattle code cannot soundly call pointer-heavy C interfaces, and Rattle's own compiler wraps its foreign code the same way. All the Rattle code above the backend can then be proved, and the backend keeps normal C debugging tools.
 - **Rejected: an unproved Rattle crate with raw bindings.** Everything would stay in Rattle, but the game binary would have no safety guarantee, and that code would have neither run-time checks nor line-level debugging.

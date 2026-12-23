@@ -1,0 +1,51 @@
+-- What `curve` promises. The value of a float is an exact rational number. The curve is a real number.
+
+pub mod Lemmas
+
+from Rattle.spring.specs use between
+from RattleFloats.Rounds use real
+pub from RattleFloats.Value use IsFinite
+from RattleIeee.Float use Float
+from reals.Analysis.Atan use atan
+from reals.Analysis.Trig use sin
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use neg, rat, 𝟘, 𝟙, ◌*◌, ◌-◌, ◌≤±◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use nat, ℚ, ◌//◌
+
+-- ---- The inputs that count
+
+abbrev pub slip_of : Float → ℚ
+slip_of = between Q.𝟘 (nat 100) Q.𝟘
+
+abbrev pub shape_of : Float → ℚ
+shape_of = between (nat 1) (nat 2) (nat 1)
+
+abbrev pub curvature_of : Float → ℚ
+curvature_of = between (Q.neg (nat 20)) (nat 1) Q.𝟘
+
+-- ---- The claims
+
+-- The slip with its curvature, and the curve, in exact arithmetic.
+abbrev pub bent : (slip curvature : ℝ) → ℝ
+bent s e = s - e * (s - atan s)
+
+abbrev pub exact_curve : (slip shape curvature : Float) → ℝ
+exact_curve slip shape curvature =
+    sin (rat (shape_of shape) * atan (bent (rat (slip_of slip)) (rat (curvature_of curvature))))
+
+-- x is from -1 to 1.
+abbrev pub IsShare : Float → Type 0
+IsShare x = real x ≤± 𝟙
+
+-- x is within 10 ^ -11 of y.
+abbrev pub IsNear : ℝ → Float → Type 0
+IsNear y x = real x - y ≤± rat (1 // 100000000000)
+
+-- The slip is at least a billionth.
+abbrev pub IsSlipping : Float → Type 0
+IsSlipping slip = rat {R = ℝ} (1 // 1000000000) ≤ rat (slip_of slip)
+
+abbrev pub IsForward : Float → Type 0
+IsForward x = 𝟘 ≤ real x

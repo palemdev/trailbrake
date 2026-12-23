@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The only crate that declares the backend's functions. A program above it needs `foreign_stack = 4 << 20`, and
+# `axioms = ["tb_backend::all::ffi::*"]` for its verdict.
+rattle_library(
+    name = "tb_backend",
+    cc_deps = ["//backend"],
+    # For the constant in layout.rs.
+    const_eval = True,
+    deps = ["@rattle//library/std"],
+)

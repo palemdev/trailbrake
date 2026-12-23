@@ -1,0 +1,49 @@
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# SDL3 and Vulkan are the system's. Their headers are in /usr/include and their libraries in /usr/lib, where gcc looks
+# without being told. Bazel's sandbox shows the whole file system read-only, and its C toolchain is the system's gcc,
+# so `-l` is all that they need. Bazel doesn't notice when an update of the system changes them.
+cc_library(
+    name = "backend",
+    srcs = glob(["src/*.c", "src/*.h"]),
+    hdrs = ["include/tb_backend.h"],
+    copts = [
+        "-std=c17",
+        "-O2",
+        "-fno-omit-frame-pointer",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wconversion",
+        "-Wshadow",
+        "-Wstrict-prototypes",
+        "-Wmissing-prototypes",
+    ],
+    includes = ["include"],
+    linkopts = [
+        "-lSDL3",
+        "-lvulkan",
+        "-lm",
+        "-lpthread",
+    ],
+)
+
+_SHADERS = glob(["shaders/*.vert", "shaders/*.frag"])
+
+# bazel-bin/backend/shaders/NAME.spv, which is the folder that tb_init wants.
+[
+    genrule(
+        name = "compile_" + shader.removeprefix("shaders/"),
+        srcs = [shader],
+        outs = [shader + ".spv"],
+        cmd = "glslc --target-env=vulkan1.3 -O -Werror $< -o $@",
+    )
+    for shader in _SHADERS
+]
+
+filegroup(
+    name = "shaders",
+    srcs = [shader + ".spv" for shader in _SHADERS],
+)

@@ -1,0 +1,51 @@
+-- What `Reads` refuses, case by case. These follow from it, so they add no claim, but they check that it says what
+-- was meant.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.codec.specs use Bytes, Reads, bool, byte_string, header, number
+from Rattle.core.specs.Numbers.Bits use little_endian
+from native.List use length, length-append
+from std.Bool use Bool
+from std.List use List, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none as None, some as Some
+from std.Path use refl, ◌≡◌
+
+length-little_endian : (count n : ℕ) → length (little_endian count n) ≡ count
+length-little_endian zero n = refl
+length-little_endian (suc count) n = grind (length-little_endian count (n / 256))
+
+pub short_number : (count : ℕ) (old new : Bytes) (result : Option ℕ)
+    → Reads (number count) old result new
+    → length old < count
+    → result ≡ None
+short_number count old new None reads short = refl
+short_number count old new (Some n) reads short =
+    grind (reads.canonical n refl, length-append (little_endian count n) new, length-little_endian count n)
+
+pub bad_flag : (byte : ℕ) (rest new : Bytes) (result : Option Bool)
+    → Reads bool (byte ∷ rest) result new
+    → 1 < byte
+    → result ≡ None
+bad_flag byte rest new None reads bad = refl
+bad_flag byte rest new (Some flag) reads bad = grind (reads.canonical flag refl)
+
+pub bad_length : (limit n : ℕ) (rest new : Bytes) (result : Option Bytes)
+    → Reads (byte_string limit) (little_endian 4 n ++ rest) result new
+    → limit < 256 ^ 4
+    → n < 256 ^ 4
+    → (limit < n) ⊎ (length rest < n)
+    → result ≡ None
+bad_length limit n rest new None reads small fits bad = refl
+bad_length limit n rest new (Some bytes) reads small fits bad =
+    grind (reads.canonical bytes refl, append_assoc, length-append bytes new)
+
+pub wrong_magic : (magic found : ℕ) (rest new : Bytes) (result : Option ℕ)
+    → Reads (header magic) (little_endian 4 found ++ rest) result new
+    → magic < 256 ^ 4
+    → found < 256 ^ 4
+    → found ≢ magic
+    → result ≡ None
+wrong_magic magic found rest new None reads small fits other = refl
+wrong_magic magic found rest new (Some version) reads small fits other =
+    grind (reads.canonical version refl, append_assoc)

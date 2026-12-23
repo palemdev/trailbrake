@@ -1,0 +1,186 @@
+-- How an error passes through the arctangent, and what its result can be.
+
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Numbers.Elementary.ArcLaws use In-atan, atan-zero, atan_nonneg, atan_nonpos
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfAngles use atan_bounded, pi
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfResults use Gave, nonneg, plus_zero
+from Rattle.core.specs.Lemmas.Numbers.Elementary.PiDigits use two_parts, π/2_within
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.core.specs.Numbers.Elementary use near
+from Rattle.lemmas.specs.Floats use IsFinite, Rounds, le_true, limits, real, rounding_error
+from Rattle.lemmas.specs.Near use Near, ulp
+from Rattle.lemmas.specs.Prelude use
+    Float, In, abs-≤, atom, binary64, fin, follows, linear, multiple, nan, neg, of_≡, prec,
+    rat, refl, whole, ℝ, ℝ_archimedean, ℝ_complete, ℝ_field, ≤_cases, ≤_of_<, ≤_of_not-≤, ≤_stable, ≤±-mul,
+    ≤±_stable, 𝟘, 𝟙, ◌&◌, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≡◌, ◌≤±◌, ◌≤◌, ◌≺◌, ◌✕◌
+from Rattle.lemmas.specs.Reals use bit
+from RattleFloats.Proofs.Bounds use Loosely
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.RoundRat use val-round_rat
+from RattleFloats.Value use val
+from RattleIeee.Float use inf
+from reals.Analysis.Atan use atan, cos-atan-pos, sin-atan
+from reals.Analysis.Pi use cos-π, sin-π, π
+from reals.Analysis.Trig use
+    cos, cos_lower, cos_size, cos_upper, sin, sin-neg, sin-sub, sin_lower, sin_upper, third-≤-sin
+from reals.Field.FieldLaws use not-≤_of_<
+from reals.Field.Size use mul_cancel
+from reals.Field.Stable use obtain
+
+mod _ where
+  unfolding follows
+
+  atan_size : (t : ℝ) → atan t ≤± rat (158 // 100)
+  atan_size t = linear (In-atan t & π/2_within) (reify atom)
+
+  cosine : (t : ℝ) → In 𝟘 𝟙 (cos (atan t))
+  cosine t = (≤_of_< _ _ (cos-atan-pos t), (cos_size (atan t)).1)
+
+  -- A small sine means a small angle, up to 2.
+  by_sine : (θ m : ℝ) → θ ≤± whole 2 → sin θ ≤± m → θ ≤± whole 3 * m
+  by_sine θ m size h =
+      ≤_cases 𝟘 θ (≤±_stable _ _) (λ p. linear (third-≤-sin θ (p, size.1) & h & p) (reify atom))
+        λ p.
+          linear
+            (third-≤-sin (neg θ) (linear (p & size) (reify atom)) & of_≡ (sin-neg θ) & h & p)
+            (reify atom)
+
+  -- Arctangents that are at most 2 apart are at most three times as far apart as the slopes.
+  moves : (a b m : ℝ) → atan a - atan b ≤± whole 2 → a - b ≤± m → atan a - atan b ≤± whole 3 * m
+  moves a b m size h =
+      let less = ≤±-mul _ _ (cos (atan a)) 𝟙 h (linear (cosine a) (reify atom)) in
+      let least = ≤±-mul _ _ (cos (atan b)) 𝟙 less (linear (cosine b) (reify atom)) in
+      by_sine _ m size (
+        linear
+          (least
+            & of_≡ (sin-sub (atan a) (atan b))
+            & multiple (cos (atan b)) (of_≡ (sin-atan a))
+            & multiple (cos (atan a)) (of_≡ (sin-atan b)))
+          (reify atom))
+
+  pub atan_lipschitz : (a b m : ℝ) → a - b ≤± m → atan a - atan b ≤± whole 3 * m
+  atan_lipschitz a b m h =
+      ≤_cases 𝟘 a (≤±_stable _ _)
+        (λ p. ≤_cases 𝟘 b (≤±_stable _ _)
+          (λ q. moves a b m (linear (sizes & atan_nonneg a p & atan_nonneg b q) (reify atom)) h)
+          λ q. linear (h & above a p & below b q & p & q) (reify atom))
+        λ p. ≤_cases 𝟘 b (≤±_stable _ _)
+          (λ q. linear (h & below a p & above b q & p & q) (reify atom))
+          λ q. moves a b m (linear (sizes & atan_nonpos a p & atan_nonpos b q) (reify atom)) h
+    where
+      sizes : (atan a ≤± rat (158 // 100)) × (atan b ≤± rat (158 // 100))
+      sizes = (atan_size a, atan_size b)
+
+      above : (t : ℝ) → 𝟘 ≤ t → In 𝟘 (whole 3 * t) (atan t)
+      above t p =
+          linear
+            (atan_nonneg t p
+              & moves t 𝟘 t (linear (atan_size t & of_≡ atan-zero) (reify atom)) (linear p (reify atom))
+              & of_≡ atan-zero)
+            (reify atom)
+
+      below : (t : ℝ) → t ≤ 𝟘 → In (whole 3 * t) 𝟘 (atan t)
+      below t p =
+          linear
+            (atan_nonpos t p
+              & moves t 𝟘 (neg t) (linear (atan_size t & of_≡ atan-zero) (reify atom))
+                (linear p (reify atom))
+              & of_≡ atan-zero)
+            (reify atom)
+
+  -- The angle is at most the slope.
+  pub atan_below_slope : (t : ℝ) → 𝟘 ≤ t → atan t ≤ t
+  atan_below_slope t p =
+      let θ = atan t in
+      let low = atan_nonneg t p in
+      let square : In 𝟘 (rat (5 // 2)) (θ * θ) =
+        linear (low & atan_size t & low ✕ low & low ✕ (atan_size t).1 & (atan_size t).1 ✕ (atan_size t).1)
+          (reify atom) in
+      let cube : 𝟘 ≤ θ * (θ * θ) = linear (low ✕ square.0) (reify atom) in
+      let facts =
+        cube ✕ square.1 & low ✕ cos_upper θ low & sin_lower θ low & cube & of_≡ (sin-atan t) in
+      mul_cancel (cos θ) θ t (cos-atan-pos-≺ t) (linear facts (reify atom))
+    where
+      cos-atan-pos-≺ : (t : ℝ) → 𝟘 ≺ cos (atan t)
+      cos-atan-pos-≺ t = not-≤_of_< _ _ (cos-atan-pos t)
+
+  -- A slope of at least twice d has an angle of at least d.
+  pub atan_away : (t d : ℝ) → In 𝟘 (rat (1 // 2)) d → whole 2 * d ≤ t → d ≤ atan t
+  atan_away t d range h =
+      ≤_stable _ _ λ less.
+        let θ = atan t in
+        let low = atan_nonneg t (linear (range & h) (reify atom)) in
+        let small = ≤_of_not-≤ _ _ less in
+        let half : rat (1 // 2) ≤ cos θ =
+          linear (cos_lower θ & small & range & low ✕ small & small ✕ range.0 & range.0 ✕ range.1) (reify atom) in
+        less (linear (of_≡ (sin-atan t) & sin_upper θ low & half ✕ (range.0 & h) & h & range) (reify atom))
+
+  -- The library's arctangent gives the rounding of some rational that is beside the angle.
+  rounds_beside : (t : ℝ) (r : Float)
+      → IsFinite r
+      → Gave binary64 (near (atan t)) r
+      → real r - atan t ≤± whole 2 * ulp binary64
+  unfolding Loosely
+  rounds_beside t r finite gave =
+      obtain (≤±_stable _ _) gave λ (q, _, beside, is).
+        let rounds : Rounds binary64 r (rat q) =
+          (q, λ _. (finite, rw (← is) (val-round_rat binary64 q (rw is finite))), refl) in
+        let small = abs-≤ (atan t) (rat (158 // 100)) (atan_size t) in
+        let facts = beside & spare & spare.0 ✕ small & atan_size t in
+        linear (facts & (rounding_error rounds (rat (17 // 10)) (linear facts (reify atom))).1) (reify atom)
+    where
+      spare : (𝟘 ≤ bit (prec binary64 Nat.+ 3))
+          × In (whole 2 * (bit (prec binary64 Nat.+ 3) + bit 1074)) 𝟙 (bit (prec binary64))
+      spare = linear tt (reify atom)
+
+  pub Near-atan : {s e x : ℝ} {c : Float} (a : Float)
+      → Near s e a x
+      → Gave binary64 (Elementary.atan a) c
+      → Near (rat (158 // 100)) (whole 3 * e + whole 2 * ulp binary64) c (atan x)
+  Near-atan {e} {x} {c} a h gave =
+      let (finite, error) = at a h.0 gave in
+      (finite, linear (atan_size x & atan_lipschitz _ _ _ h.1.1 & error) (reify atom))
+    where
+      at : (a : Float)
+          → IsFinite a
+          → Gave binary64 (Elementary.atan a) c
+          → IsFinite c × (real c - atan (real a) ≤± whole 2 * ulp binary64)
+      at (fin n (suc m) k) _ gave =
+          let finite = (atan_bounded binary64 (fin n (suc m) k) c refl gave).0 in
+          (finite, rounds_beside _ c finite gave)
+      at (fin _ zero _) _ gave =
+          simp (gave, val-zero, atan-zero) (tt, linear (limits binary64) (reify atom))
+      at (nan _ _ _) h _ = absurd h
+      at (inf _) h _ = absurd h
+
+  sine_nonneg : (x : ℝ) → In 𝟘 π x → 𝟘 ≤ sin x
+  sine_nonneg x h =
+      ≤_cases x (whole 2) (≤_stable _ _)
+        (λ p. linear (third-≤-sin x (h.0, p) & h) (reify atom))
+        λ p.
+          linear
+            (third-≤-sin (π - x) (linear (h & p & two_parts) (reify atom))
+              & h
+              & of_≡ (sin-sub π x)
+              & multiple (cos x) (of_≡ sin-π)
+              & multiple (sin x) (of_≡ cos-π))
+            (reify atom)
+
+  -- The float `PI` lies below the real one, so the computed sine of an angle up to there isn't negative.
+  pub sin_forward : (a r : Float)
+      → IsFinite a
+      → IsFinite r
+      → In 𝟘 (real (pi binary64)) (real a)
+      → Gave binary64 (Elementary.sin a) r
+      → 𝟘 ≤ real r
+  unfolding val
+  sin_forward (fin s (suc m) k) r _ finite h gave =
+      linear
+        (le_true plus_zero r tt finite
+          (nonneg binary64 (near (sin (real (fin s (suc m) k)))) r
+            (sine_nonneg _ (h.0, linear (h.1 & two_parts) (reify atom))) gave))
+        (reify atom)
+  sin_forward (fin _ zero _) r _ _ _ gave = simp (gave, val-zero) (linear tt (reify atom))
+  sin_forward (nan _ _ _) _ h _ _ _ = absurd h
+  sin_forward (inf _) _ h _ _ _ = absurd h

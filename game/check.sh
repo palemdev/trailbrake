@@ -3,14 +3,17 @@
 #
 #   game/check.sh [SECONDS]
 #
-# It builds the proved game and looks at what its verdict assumes. A script then drives for 20 s, or as long as asked,
-# while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and pauses, a quit by a
-# signal, a window that is closed, and one that loses the focus. Any dropped tick, fault, validation error or bad exit fails.
+# It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
+# as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
+# pauses on the plane, every way in which a run goes on elsewhere or stops, sound at 60 and 30 Hz with frames that are
+# held up, no sound, files with mistakes, a quit by a signal, a window that is closed, and one that loses the focus. Then
+# comes a whole lap, which takes over three minutes. The recordings have to play back to the same bits. Any dropped tick,
+# validation error, bad exit, or fault that nobody asked for fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [ "${1:-}" != --inside ]; then
-    tools/rbuild build //game //backend:shaders
+    tools/rbuild build //game //backend:shaders //sim/replay/tool
 
     echo "== The verdict's assumptions"
     # A build without a verdict leaves an older file, but only if it fails.
@@ -30,6 +33,9 @@ seconds=$2
 out=$(mktemp -d)
 trap 'kill -KILL $(jobs -p) 2> /dev/null || true; rm -rf "$out"' EXIT
 failed=0
+track=content/tracks/falkenbruch.track
+# The driver's own recordings stay out of this.
+export XDG_DATA_HOME=$out/data
 
 fail() {
     echo "FAILED check.sh: $*"
@@ -54,17 +60,42 @@ start() { # NAME SECONDS ARGS..
     fail "$name opened no window within 10 s"
 }
 
-finish() { # NAME LEAST_STEPS
+# Until a line is in what the running game says.
+await() { # FILE TEXT
+    for _ in $(seq 150); do
+        ! grep -q "$2" "$out/$1" || return 0
+        sleep 0.1
+    done
+    fail "$1 never said \"$2\""
+}
+
+finish() { # NAME LEAST_STEPS [FAULTS]
     local name=$1 status=0
     wait "$running" || status=$?
     sed 's/^/  /' "$out/$name" "$out/$name.err"
     [ "$status" = 0 ] || fail "$name ended with $status"
-    grep -q " 0 dropped, 0 faults," "$out/$name" || fail "$name dropped ticks or had faults"
+    grep -q " 0 dropped, ${3:-0} faults," "$out/$name" || fail "$name dropped ticks or didn't have ${3:-0} faults"
     grep -qx "validation errors: 0" "$out/$name" || fail "$name had validation errors"
     # The program can't count those of its shutdown.
     ! grep -q "vulkan error" "$out/$name.err" || fail "$name had validation errors on standard error"
     steps=$(sed -n 's/^ticks: \([0-9]*\) steps.*/\1/p' "$out/$name")
     [ "${steps:-0}" -ge "$2" ] || fail "$name made ${steps:-0} steps, not at least $2"
+}
+
+# The recording has this many jumps, and drives the same again.
+replays() { # NAME JUMPS
+    local file
+    file=$(sed -n 's/^recording: //p' "$out/$1")
+    if [ ! -s "$file" ]; then
+        fail "$1 left no recording"
+    elif ! bazel-bin/sim/replay/tool/tool play "$file" --on "$track" > "$out/replayed"; then
+        sed 's/^/  /' "$out/replayed"
+        fail "the recording of $1 comes out differently"
+    else
+        sed 's/^/  /' "$out/replayed"
+        grep -qx "the same states, with $(($2 + 1)) epochs" "$out/replayed" || fail "the recording of $1 hasn't $2 jumps"
+        ! grep -q "cut off" "$out/replayed" || fail "the recording of $1 has no end"
+    fi
 }
 
 echo "== $seconds s of driving, resizing, hiding and showing"
@@ -86,12 +117,69 @@ sleep "$part"
 window fullscreen disable
 # The script pauses for half a second in 24.
 finish drive $((seconds * 900))
+grep -qx 'recording: none' "$out/drive" || fail "a script was recorded without being asked to"
 [ "$(head -c 15 "$out/picture" | tr '\n' ' ')" = "P6 1280 720 255" ] || fail "that isn't a picture"
 [ "$(stat -c %s "$out/picture")" = $((1280 * 720 * 3 + 16)) ] || fail "the picture has the wrong size"
 
 echo "== Resets, pauses and cameras, one of them every few frames"
-start restless 30 --script restless --frames 300
+start restless 30 --script restless --plane --frames 300
 finish restless 2000
+
+echo "== Recoveries, reloads with a good and a broken file, resets, faults and pauses"
+cp content/cars/roadster.car "$out/test.car"
+start lifecycle 60 --script lifecycle --car "$out/test.car" --recordings "$out/recordings" --frames 1200
+await lifecycle "^Recovery"
+sed -i 's/^sprung_mass *=.*/sprung_mass = 900/' "$out/test.car"
+await lifecycle "^Reload"
+sed -i 's/^sprung_mass *=.*/sprung_mass = heavy/' "$out/test.car"
+await lifecycle.err "the old car stays"
+cp content/cars/roadster.car "$out/test.car"
+finish lifecycle 12000 3
+jumps=$(sed -n 's/ at tick .*//p' "$out/lifecycle" | tr '\n' ' ')
+[ "$jumps" = "Recovery Reload Reset Fault Fault Fault Reset Reload Reset Reset " ] || fail "the jumps were: $jumps"
+line=$(grep -n '^sprung_mass' content/cars/roadster.car | cut -d: -f1)
+grep -q "test.car: line $line: .*heavy" "$out/lifecycle.err" || fail "the broken file's message lacks the file or the line"
+grep -q "^sound: 0 underruns" "$out/lifecycle" || fail "lifecycle had gaps in its sound"
+# Before each of the three faults, the state is spoilt, and that is a jump too.
+replays lifecycle 13
+
+echo "== Sound, also with frames that are held up by 50 ms"
+for rate in 60 30; do
+    # Other work on this machine can hold a frame up for longer, but hardly three times in a row.
+    for attempt in 1 2 3; do
+        start "sound$rate" 40 --script drive --frame-rate $rate --stall 50 --frames $((rate * 8))
+        finish "sound$rate" 7000
+        ! grep -q "^sound: 0 underruns" "$out/sound$rate" || break
+        echo "  attempt $attempt had gaps"
+    done
+    grep -q "^sound: 0 underruns" "$out/sound$rate" || fail "there were gaps in the sound at $rate Hz"
+done
+# With 25 older recordings, of which 19 and the new one stay, and a file that is none of ours.
+mkdir "$out/many"
+for i in $(seq 10 34); do echo old > "$out/many/2026-01-01-0000${i}Z-old.replay"; done
+echo mine > "$out/many/best.replay"
+start mute 30 --script drive --mute --recordings "$out/many" --frames 120
+finish mute 1500
+[ "$(find "$out/many" -name '*-old.replay' | sort | head -n 1)" = "$out/many/2026-01-01-000016Z-old.replay" ] &&
+    [ "$(find "$out/many" -type f | wc -l)" = 21 ] || fail "the folder of recordings keeps the wrong ones"
+grep -qx "sound: none" "$out/mute" || fail "--mute isn't silent"
+SDL_AUDIO_DRIVER=none-such start deaf 30 --script drive --recordings /proc/none-such --frames 120
+finish deaf 1500
+[ "$(grep -c "this drive isn't recorded: " "$out/deaf.err")" = 1 ] || fail "a failed recording isn't told once"
+grep -qx "sound: none" "$out/deaf" || fail "the game thinks that it has a sound device"
+
+echo "== Files with mistakes, before a window opens"
+refused() { # EXPECTED ARGS..
+    local expected=$1 status=0
+    shift
+    timeout -k 5 30 bazel-bin/game/game "$@" > "$out/refused" 2>&1 || status=$?
+    sed 's/^/  /' "$out/refused"
+    [ "$status" = 1 ] && grep -q "$expected" "$out/refused" || fail "$* ended with $status and not with $expected"
+}
+printf '[chassis]\nsprung_mass 900\n' > "$out/broken"
+refused "broken: line 2: " --car "$out/broken"
+refused "broken: " --track "$out/broken"
+refused "can't read the track file $out/missing: " --track "$out/missing"
 
 echo "== Told to quit by a signal"
 start signal 30 --script drive
@@ -104,6 +192,7 @@ start closed 30
 sleep 2
 window kill
 finish closed 0
+grep -qx 'recording: none' "$out/closed" && [ ! -e "$XDG_DATA_HOME" ] || fail "a game without a drive left a recording"
 
 echo "== Losing the focus pauses"
 # A window has the focus only if there is a keyboard, and wtype makes one.
@@ -119,9 +208,19 @@ if command -v wtype > /dev/null; then
     kill "$keyboard" 2> /dev/null || true
     # It ran for 6 s, and stayed paused for the last 4.
     [ "$steps" -le 4000 ] || fail "the game went on without the focus"
+    replays focus 0
+    [ "$(ls "$XDG_DATA_HOME/trailbrake/recordings" | wc -l)" = 1 ] || fail "the driver's recording is in the wrong place"
 else
     echo "  skipped, since wtype isn't installed"
 fi
+
+echo "== A lap of $track"
+start lap 300 --script lap --track "$track" --recordings "$out/recordings" --frames 11800
+finish lap 180000
+grep -q "^sound: 0 underruns" "$out/lap" || fail "there were gaps in the sound on the track"
+! grep -q " 0 pieces with" "$out/lap" || fail "the track has no picture"
+grep -q "^Lap of .*, valid" "$out/lap" || fail "no valid lap"
+replays lap 0
 
 [ "$failed" = 0 ] && echo "check.sh: everything passes"
 exit "$failed"

@@ -1,14 +1,18 @@
-//! Speed, gear, revs, pedals and messages, as rectangles on the screen.
+//! Speed, gear, revs, pedals, lap times, a map and messages, as rectangles on the screen.
 //!
 //! Everything here is plain data: a `Snapshot` goes in, and quads come out.
 //!
 //! At the bottom right is what the driver does: revs, gear, speed, brake, throttle and steering. At the bottom left is
-//! what the car does with it: load and slip of each tyre, and the acceleration.
+//! what the car does with it: load and slip of each tyre, and the acceleration. At the top left are the lap times, and at
+//! the top right a map of the track. The middle stays free but for messages.
 
 mod canvas;
 mod face;
 mod gauges;
+mod laps;
+mod map;
 mod messages;
+mod notice;
 mod number;
 mod revs;
 mod sheet;
@@ -17,9 +21,12 @@ mod tests;
 mod tyre;
 
 use canvas::Canvas;
+use laps::Finished;
+use map::Map;
+use math::Vec3;
 use revs::Revs;
 use sheet::Sheet;
-use tb_types::{CarInfo, LapTimes, Phase, Quad, Snapshot, Texture};
+use tb_types::{CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 
 /// An image with all the letters, for the caller to upload.
 pub struct Letters {
@@ -40,7 +47,12 @@ pub struct Hud {
     revs: Revs,
     car: CarInfo,
     laps: Option<LapTimes>,
+    /// The lap before the present one, while the present one lasts.
+    finished: Option<Finished>,
+    map: Option<Map>,
+    /// These two hold only characters that the typeface has.
     notice: Option<String>,
+    title: Option<String>,
 }
 
 /// The height of the window that the design is made for.
@@ -49,17 +61,52 @@ const DESIGN_HEIGHT: f64 = 1080.0;
 impl Hud {
     /// `letters` is the texture made from `letters()`.
     pub fn new(car: &CarInfo, letters: Texture) -> Hud {
-        Hud { letters, sheet: Sheet::new(), revs: Revs::of(car), car: car.clone(), laps: None, notice: None }
+        Hud {
+            letters,
+            sheet: Sheet::new(),
+            revs: Revs::of(car),
+            car: car.clone(),
+            laps: None,
+            finished: None,
+            map: None,
+            notice: None,
+            title: None,
+        }
     }
 
-    /// `None` on a road without a lap. STUB: not shown yet.
+    /// `None` on a road without a lap. Call it once a frame: from what changes, the display sees that a lap is complete,
+    /// and shows for some seconds how it compares with the best one before.
     pub fn set_laps(&mut self, laps: Option<LapTimes>) {
+        self.finished = match (&self.laps, &laps) {
+            (Some(before), Some(now)) => match (laps::finished(before, now), now.lap) {
+                (Some(finished), _) => Some(finished),
+                (None, Lap::Timed { .. }) => self.finished,
+                // After a reset, the next lap to begin isn't the one that followed.
+                _ => None,
+            },
+            _ => None,
+        };
         self.laps = laps;
     }
 
-    /// A line for the driver, such as why a file can't be read, until the next call. STUB: not shown yet.
+    /// Up to three lines for the driver, such as why a file can't be read, until the next call. Long ones are wrapped and
+    /// then cut, and a character that the typeface lacks shows as a question mark.
     pub fn set_notice(&mut self, notice: Option<String>) {
-        self.notice = notice;
+        self.notice = match &notice {
+            Some(text) => notice::cleaned(text),
+            None => None,
+        };
+    }
+
+    /// Points of the track's centreline in the world, in the order of driving. The first is on the start line, and the
+    /// last is joined to it. Some hundred are enough. Without any, there is no map.
+    pub fn set_map(&mut self, outline: Vec<Vec3>) {
+        self.map = Map::of(&outline);
+    }
+
+    /// Which track and car are loaded, for the pause screen. It has room for about 50 characters.
+    pub fn set_title(&mut self, title: String) {
+        self.title = notice::cleaned(&title);
     }
 
     /// The rectangles of one frame, for a window of `size` pixels. All are finite and inside the window. There are a
@@ -71,10 +118,21 @@ impl Hud {
         let scale = (height / DESIGN_HEIGHT).min(width / gauges::WIDTH);
         gauges::draw(&mut canvas, self, snapshot, scale);
         gauges::frame_rate(&mut canvas, frames_per_second, scale);
-        if snapshot.is_stalled && phase == Phase::Running {
-            messages::stalled(&mut canvas, scale);
+        if let Some(times) = &self.laps {
+            laps::draw(&mut canvas, times, &self.finished, scale);
         }
-        messages::stopped(&mut canvas, phase, scale);
+        if let Some(map) = &self.map {
+            map.draw(&mut canvas, snapshot.body.position, scale);
+        }
+        messages::darken(&mut canvas, phase);
+        let top = match &self.notice {
+            Some(text) => notice::draw(&mut canvas, text, scale),
+            None => 0.0,
+        };
+        if snapshot.is_stalled && phase == Phase::Running {
+            messages::stalled(&mut canvas, scale, top);
+        }
+        messages::stopped(&mut canvas, phase, &self.title, scale, top);
         canvas.into_quads()
     }
 }

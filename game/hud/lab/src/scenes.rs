@@ -1,8 +1,8 @@
 //! The situations. Most come from driving the simulated car, so that loads and slips are what the game will show.
 
-use math::vec3;
+use math::{vec3, Spline, Vec3};
 use sim::{Car, Feedback, Observer, State};
-use tb_types::{ControlInput, Fault, Phase, Plane, Snapshot, DT, KMH_PER_M_S, RPM_PER_RAD_S};
+use tb_types::{ControlInput, Fault, Lap, LapTime, LapTimes, Phase, Plane, Snapshot, SurfaceKind, DT, KMH_PER_M_S, RPM_PER_RAD_S};
 
 pub struct Scene {
     pub name: &'static str,
@@ -10,6 +10,49 @@ pub struct Scene {
     pub phase: Phase,
     pub frames_per_second: f64,
     pub is_bright: bool,
+    /// What the clock said a frame before, and what it says now.
+    pub laps: Option<(LapTimes, LapTimes)>,
+    pub notice: Option<&'static str>,
+    pub title: &'static str,
+    /// Where the car is on the track, as a share of a lap, if there is a track.
+    pub place: Option<f64>,
+}
+
+const BEST: u64 = 107_482;
+
+/// An invented circuit in m, for its shape on the map.
+pub fn outline() -> Vec<Vec3> {
+    let corners = [
+        (0.0, 0.0), (0.0, 280.0), (60.0, 420.0), (190.0, 470.0), (420.0, 520.0), (760.0, 640.0), (1130.0, 700.0),
+        (1190.0, 660.0), (1150.0, 600.0), (980.0, 540.0), (860.0, 430.0), (900.0, 330.0), (820.0, 250.0), (640.0, 290.0),
+        (520.0, 220.0), (500.0, 40.0), (420.0, -60.0), (330.0, -20.0), (290.0, -140.0), (180.0, -260.0), (50.0, -240.0),
+        (0.0, -140.0),
+    ];
+    let mut points = Vec::new();
+    for (x, y) in corners {
+        points.push(vec3(x, y, 0.0));
+    }
+    let mut outline = Vec::new();
+    if let Some(line) = Spline::new(&points, true) {
+        for i in 0..400 {
+            outline.push(line.at(line.length() * i as f64 / 400.0).position);
+        }
+    }
+    outline
+}
+
+fn clock(ticks: u64, sector: u32, is_valid: bool, last: Option<LapTime>, best: Option<u64>) -> LapTimes {
+    LapTimes { lap: Lap::Timed { ticks, sector, is_valid }, last, best }
+}
+
+/// A lap of `ticks` ended 1.5 s ago, and the best one before took `best`.
+fn just_done(ticks: u64, is_valid: bool, best: Option<u64>) -> Option<(LapTimes, LapTimes)> {
+    let now_best = match best {
+        Some(best) if !is_valid || best < ticks => Some(best),
+        best => if is_valid { Some(ticks) } else { best },
+    };
+    let last = Some(LapTime { ticks, is_valid });
+    Some((clock(ticks - 5, 2, is_valid, None, best), clock(1500, 0, true, last, now_best)))
 }
 
 fn input(steering: f64, throttle: f64, brake: f64) -> ControlInput {
@@ -54,7 +97,8 @@ fn drive(car: &Car, mut state: State, control: ControlInput, seconds: f64) -> Sn
 pub fn all(car: &Car) -> Vec<Scene> {
     let mut scenes = Vec::new();
     let mut add = |name: &'static str, snapshot: Snapshot, phase: Phase, is_bright: bool| {
-        scenes.push(Scene { name, snapshot, phase, frames_per_second: 143.7, is_bright });
+        let (laps, notice, title, place) = (None, None, "", None);
+        scenes.push(Scene { name, snapshot, phase, frames_per_second: 143.7, is_bright, laps, notice, title, place });
     };
     let standing = drive(car, sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
     add("standstill", standing, Phase::Running, false);
@@ -95,5 +139,76 @@ pub fn all(car: &Car) -> Vec<Scene> {
     strange.acceleration = vec3(f64::NAN, 1e300, 0.0);
     strange.control = input(f64::NAN, f64::NAN, 2.0);
     add("strange", strange, Phase::Running, false);
+
+    let mut on_track = |name: &'static str, laps: Option<(LapTimes, LapTimes)>, place: f64, is_bright: bool| {
+        let mut scene = Scene {
+            name,
+            snapshot: corner,
+            phase: Phase::Running,
+            frames_per_second: 143.7,
+            is_bright,
+            laps,
+            notice: None,
+            title: "",
+            place: Some(place),
+        };
+        match name {
+            "lap-kerb" => {
+                scene.snapshot.wheels[1].surface = SurfaceKind::Kerb;
+                scene.snapshot.wheels[3].surface = SurfaceKind::Kerb;
+            }
+            "lap-invalid" => {
+                scene.snapshot.wheels[0].surface = SurfaceKind::Grass;
+                scene.snapshot.wheels[1].surface = SurfaceKind::Kerb;
+                scene.snapshot.wheels[2].surface = SurfaceKind::Gravel;
+                scene.snapshot.wheels[3].surface = SurfaceKind::Gravel;
+            }
+            "lap-none" => {
+                scene.snapshot = standing;
+                scene.notice = Some("Recovered");
+            }
+            "lap-error" | "lap-error-paused" => {
+                scene.notice = Some(
+                    "content/cars/roadster.car, line 143: \u{201c}ride_height\u{201d} has to be between 0.05 and 0.4 m, and it is \
+                     1.2. The car stays as it was. Fix the file and press F5 to read it once more, or go on driving with \
+                     what is loaded \u{2013} nothing is lost. Gr\u{fc}n, 赤.",
+                );
+            }
+            "lap-stalled" => {
+                scene.snapshot = stalled;
+                scene.notice = Some("The car's file was read again");
+            }
+            _ => {}
+        }
+        if name == "lap-error-paused" || name == "lap-paused" {
+            scene.phase = Phase::Paused;
+            scene.title = "Forest ring, Roadster";
+        }
+        scenes.push(scene);
+    };
+    let last = Some(LapTime { ticks: 108_013, is_valid: true });
+    let timed = |ticks: u64, sector: u32, is_valid: bool| {
+        let now = clock(ticks, sector, is_valid, last, Some(BEST));
+        Some((now, now))
+    };
+    let still = |lap: Lap| {
+        let now = LapTimes { lap, last: None, best: None };
+        Some((now, now))
+    };
+    on_track("lap-none", still(Lap::None), 0.99, false);
+    on_track("lap-out", still(Lap::Out), 0.9, true);
+    on_track("lap-kerb", timed(61_234, 1, true), 0.55, false);
+    on_track("lap-invalid", timed(71_934, 1, false), 0.65, false);
+    on_track("lap-invalid-bright", timed(71_934, 1, false), 0.65, true);
+    on_track("lap-first", just_done(BEST, true, None), 0.02, false);
+    on_track("lap-better", just_done(BEST, true, Some(107_827)), 0.02, false);
+    on_track("lap-better-bright", just_done(BEST, true, Some(107_827)), 0.02, true);
+    on_track("lap-worse", just_done(108_687, true, Some(BEST)), 0.02, false);
+    on_track("lap-not-counted", just_done(101_111, false, Some(BEST)), 0.02, false);
+    on_track("lap-hour", timed(3_671_934, 1, true), 0.4, false);
+    on_track("lap-error", timed(31_934, 0, true), 0.3, false);
+    on_track("lap-error-paused", timed(31_934, 0, true), 0.3, false);
+    on_track("lap-paused", timed(31_934, 0, true), 0.3, true);
+    on_track("lap-stalled", timed(31_934, 0, true), 0.3, true);
     scenes
 }

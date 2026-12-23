@@ -5,10 +5,11 @@
 #
 # It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
-# pauses on the plane, every way in which a run goes on elsewhere or stops, sound at 60 and 30 Hz with frames that are
-# held up, no sound, files with mistakes, a quit by a signal, a window that is closed, and one that loses the focus. Then
-# comes a whole lap, which takes over three minutes. The recordings have to play back to the same bits. Any dropped tick,
-# validation error, bad exit, or fault that nobody asked for fails.
+# pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
+# kind of moment, sound at 60 and 30 Hz with frames that are held up, no sound, files with mistakes, a quit by a
+# signal, a window that is closed, and one that loses the focus. Then comes a whole lap, which takes over three minutes.
+# The recordings have to play back to the same bits. Any dropped tick, validation error, bad exit, or fault that nobody
+# asked for fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -146,6 +147,42 @@ grep -q "^sound: 0 underruns" "$out/lifecycle" || fail "lifecycle had gaps in it
 # Before each of the three faults, the state is spoilt, and that is a jump too.
 replays lifecycle 13
 
+echo "== ABS and traction control, switched while driving, in a pause, and around a reset, reloads and a fault"
+# What the game said of an aid. Two that switch in one frame share a line.
+switches() { # NAME AID
+    sed 's/\. /\n/g' "$out/$1" | sed -n "s/^$2 is //p" | tr '\n' ' '
+}
+# Whether ABS holds a brake back after this many ticks of a recording.
+abs_acts() { # FILE TICK
+    bazel-bin/sim/replay/tool/tool state "$1" "$2" --on "$track" | tr -d ' \n' |
+        grep -o 'caps:Caps{brakes:\[[^]]*' | grep -q '[[,]0\.'
+}
+cp content/cars/roadster.car "$out/test.car"
+start aids 60 --script aids --car "$out/test.car" --recordings "$out/recordings" --frames 1425
+await aids "^Reset"
+sed -i 's/^sprung_mass *=.*/sprung_mass = 900/' "$out/test.car"
+await aids "^Reload"
+sed -i 's/^sprung_mass *=.*/sprung_mass = heavy/' "$out/test.car"
+await aids.err "the old car stays"
+finish aids 23100 1
+jumps=$(sed -n 's/ at tick .*//p' "$out/aids" | tr '\n' ' ')
+[ "$jumps" = "Reset Reload Fault " ] || fail "the jumps were: $jumps"
+# Both start on, and what is switched twice in one frame says nothing.
+[ "$(switches aids ABS)" = "off on off on off on off on off on " ] || fail "ABS went $(switches aids ABS)"
+[ "$(switches aids "Traction control")" = "off on off on off on off " ] ||
+    fail "traction control went $(switches aids "Traction control")"
+# The fault is a jump of its own after the state is spoilt.
+replays aids 4
+# All of these are while the driver brakes. The script's times lack the 0.8 s of its pause here.
+file=$(sed -n 's/^recording: //p' "$out/aids")
+for tick in 3200 4300 8300 13400 18400 23000; do
+    abs_acts "$file" $tick || fail "ABS doesn't act at tick $tick, though it is on"
+done
+# Off while braking, since the pause, after the reset, after the good reload, and after the broken one and the fault.
+for tick in 3700 7500 12700 17700 22500; do
+    ! abs_acts "$file" $tick || fail "ABS acts at tick $tick, though it is off"
+done
+
 echo "== Sound, also with frames that are held up by 50 ms"
 gaps() { sed -n 's/^sound: \([0-9]*\) underruns.*/\1/p' "$out/$1"; }
 for rate in 60 30; do
@@ -204,12 +241,14 @@ grep -qx 'recording: none' "$out/closed" && [ ! -e "$XDG_DATA_HOME" ] || fail "a
 
 echo "== A gamepad that is there from the start, and a mouse that moves in a pause"
 cc -shared -fPIC -Wall -Werror -o "$out/hands.so" game/hands.c -lSDL3
+# What `hands` adds to the command.
+options=()
 hands() { # NAME LEAST_STEPS LINE..
     local name=$1 least=$2
     shift 2
     printf '%s\n' "$@" > "$out/$name.hands"
     HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so \
-        start "$name" 40 --recordings "$out/recordings"
+        start "$name" 40 --recordings "$out/recordings" "${options[@]}"
     finish "$name" "$least"
     replays "$name" 0
 }
@@ -222,6 +261,15 @@ file=$(sed -n 's/^recording: //p' "$out/mouse")
 across=$(bazel-bin/sim/replay/tool/tool state "$file" "$steps" --on "$track" | sed -n 's/^ *x: \([-0-9.e]*\),$/\1/p' | head -n 1)
 echo "  the car is $across m aside"
 awk "BEGIN { exit !(\"$across\" != \"\" && $across < 0.3 && $across > -0.3) }" || fail "a mouse that moved in a pause steered the car"
+
+echo "== ABS and traction control by the D-pad and the keys, held for a while, from both off"
+options=(--no-abs --no-tc)
+hands switches 3000 "4000 button 6 1" "4100 button 6 0" "5000 button 13 1" "5600 button 13 0" "6000 key 31 1" \
+    "6600 key 31 0" "7000 key 30 1" "7100 key 30 0" "7500 button 14 1" "7600 button 14 0" "8000 quit 0 0"
+options=()
+[ "$(switches switches ABS)" = "on off " ] || fail "ABS went $(switches switches ABS)"
+[ "$(switches switches "Traction control")" = "on off " ] ||
+    fail "traction control went $(switches switches "Traction control")"
 
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }

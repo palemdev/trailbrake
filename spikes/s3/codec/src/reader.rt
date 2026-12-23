@@ -15,6 +15,7 @@ impl<'a> Model for Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    #[total]
     pub fn new(bytes: &'a [u8]) -> Reader<'a>
         ensures { result ≡ bytes.now }
     {
@@ -22,6 +23,7 @@ impl<'a> Reader<'a> {
     }
 
     /// How many bytes are left.
+    #[total]
     pub fn remaining(&self) -> usize
         ensures { result ≡ length self.now }
     {
@@ -29,6 +31,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Gives `None` if any bytes are left. Call it last, or trailing bytes go unnoticed.
+    #[total]
     pub fn finish(self) -> Option<()>
         ensures { result ≡ Some tt ↔ self ≡ [] }
     {
@@ -36,6 +39,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Checks the magic number, and gives the version. The caller decides which versions it knows.
+    #[total]
     pub fn read_header(&mut self, magic: u32) -> Option<u16>
         ensures { specs.Reads (specs.header magic) self.old result self.new }
     {
@@ -48,6 +52,7 @@ impl<'a> Reader<'a> {
         Some(version)
     }
 
+    #[total]
     fn read_array<const N: usize>(&mut self) -> Option<[u8; N]>
         ensures { specs.Reads (specs.raw N) self.old result self.new }
     {
@@ -56,6 +61,7 @@ impl<'a> Reader<'a> {
         Some(*front)
     }
 
+    #[total]
     pub fn read_u8(&mut self) -> Option<u8>
         ensures { specs.Reads specs.u8 self.old result self.new }
     {
@@ -63,6 +69,7 @@ impl<'a> Reader<'a> {
         Some(u8::from_le_bytes(bytes))
     }
 
+    #[total]
     pub fn read_u16(&mut self) -> Option<u16>
         ensures { specs.Reads specs.u16 self.old result self.new }
     {
@@ -70,6 +77,7 @@ impl<'a> Reader<'a> {
         Some(u16::from_le_bytes(bytes))
     }
 
+    #[total]
     pub fn read_u32(&mut self) -> Option<u32>
         ensures { specs.Reads specs.u32 self.old result self.new }
     {
@@ -77,6 +85,7 @@ impl<'a> Reader<'a> {
         Some(u32::from_le_bytes(bytes))
     }
 
+    #[total]
     pub fn read_u64(&mut self) -> Option<u64>
         ensures { specs.Reads specs.u64 self.old result self.new }
     {
@@ -84,6 +93,7 @@ impl<'a> Reader<'a> {
         Some(u64::from_le_bytes(bytes))
     }
 
+    #[total]
     pub fn read_i32(&mut self) -> Option<i32>
         ensures { specs.Reads specs.i32 self.old result self.new }
     {
@@ -91,6 +101,7 @@ impl<'a> Reader<'a> {
         Some(bits.cast_signed())
     }
 
+    #[total]
     pub fn read_i64(&mut self) -> Option<i64>
         ensures { specs.Reads specs.i64 self.old result self.new }
     {
@@ -99,6 +110,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Only the bytes 0 and 1 are flags.
+    #[total]
     pub fn read_bool(&mut self) -> Option<bool>
         ensures { specs.Reads specs.bool self.old result self.new }
     {
@@ -111,6 +123,7 @@ impl<'a> Reader<'a> {
         Some(byte == 1)
     }
 
+    #[total]
     pub fn read_f32(&mut self) -> Option<f32>
         ensures { specs.Reads specs.f32 self.old result self.new }
     {
@@ -118,6 +131,7 @@ impl<'a> Reader<'a> {
         Some(f32::from_bits(bits))
     }
 
+    #[total]
     pub fn read_f64(&mut self) -> Option<f64>
         ensures { specs.Reads specs.f64 self.old result self.new }
     {
@@ -126,6 +140,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a length and then that many bytes. A length above `limit` gives `None`.
+    #[total]
     pub fn read_bytes(&mut self, limit: u32) -> Option<&'a [u8]>
         ensures { specs.Reads (specs.byte_string limit) self.old (specs.seen result) self.new }
     {

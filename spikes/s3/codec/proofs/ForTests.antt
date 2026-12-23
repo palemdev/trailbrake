@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod ForTests ⦃this_target : ThisTarget⦄ where
+
+from Rattle.codec.crate.needs use tests-reads_back-returns-in-Some-3-goal, tests-write-returns-in-Bytes-goal
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from std.List use append-nil
+
+pub tests-write-returns-in-Bytes {𝓁} : tests-write-returns-in-Bytes-goal {𝓁}
+tests-write-returns-in-Bytes known = grind (append-nil)
+
+pub tests-reads_back-returns-in-Some-3 {𝓁} : tests-reads_back-returns-in-Some-3-goal {𝓁}
+tests-reads_back-returns-in-Some-3 known = grind (with_lists)

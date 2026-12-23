@@ -1,0 +1,16 @@
+-- Any mixed sequence comes back, by the contracts alone.
+
+from Rattle.codec.specs use Reads, SequencesRoundTrip, encode_all
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use refl, sym, ◌∙◌
+
+pub sequences_round_trip : SequencesRoundTrip
+sequences_round_trip [] start end rest same = (same ∙ sym (append-nil start), refl)
+sequences_round_trip (field ∷ later) start end rest (next, writes, more) =
+    let bytes = field.format.encode field.value in
+    let (appended, comes_back) = sequences_round_trip later next end rest more in
+    (cc (appended, writes.appends, append_assoc start bytes (encode_all later)),
+      λ result left reads.
+        let (same, leaves) = reads.round_trip field.value (encode_all later ++ rest) writes.holds
+              (append_assoc bytes (encode_all later) rest) in
+        (same, rw leaves comes_back))

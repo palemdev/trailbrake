@@ -1,6 +1,7 @@
 -- What each value's bytes are, and what writing and reading a value promise.
 
 pub mod Allows
+pub mod Lemmas
 from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.core.specs.Numbers.Int use Fits, unsigned
@@ -119,3 +120,36 @@ pub record Reads {A : Type 0} (format : Format A) (old : Bytes) (result : Option
 abbrev pub seen : {A : Type 0} → Option (RefValue A) → Option A
 seen (Some reference) = Some reference.now
 seen None = None
+
+-- ---- Sequences
+
+-- One field of a sequence, of any type.
+pub record Field : Type 1 where
+  pub Of : Type 0
+  pub format : Format Of
+  pub value : Of
+
+abbrev pub encode_all : List Field → Bytes
+encode_all [] = []
+encode_all (field ∷ later) = field.format.encode field.value ++ encode_all later
+
+-- One write after another takes `start` to `end`.
+abbrev pub WritesAll : List Field → (start end : Bytes) → Type 0
+WritesAll [] start end = end ≡ start
+WritesAll (field ∷ later) start end =
+    (next : Bytes) × Writes field.format field.value start next × WritesAll later next end
+
+-- Whatever one read after another gives, it is each field's value, and `rest` is left at the end.
+abbrev pub ReadsBack : List Field → (input rest : Bytes) → Type 0
+ReadsBack [] input rest = input ≡ rest
+ReadsBack (field ∷ later) input rest =
+    (result : Option field.Of) (next : Bytes)
+    → Reads field.format input result next
+    → (result ≡ Some field.value) × ReadsBack later next rest
+
+-- `lemmas/Sequences.antt` proves this.
+abbrev pub SequencesRoundTrip : Type 1
+SequencesRoundTrip =
+    (fields : List Field) (start end rest : Bytes)
+    → WritesAll fields start end
+    → (end ≡ start ++ encode_all fields) × ReadsBack fields (encode_all fields ++ rest) rest

@@ -5,3 +5,8 @@ rattle_library(
     visibility = ["//visibility:public"],
     deps = ["@rattle//library/std"],
 )
+
+rattle_test(
+    name = "test",
+    crate = ":codec",
+)

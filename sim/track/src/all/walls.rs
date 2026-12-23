@@ -2,7 +2,7 @@
 
 use super::line::{Frame, Line, SIGNS};
 use super::range::{Range, Touching};
-use math::{Vec3, smooth_step, vec3};
+use math::{Vec3, vec3};
 
 /// A wall is so thick in m. A point in it is pushed out by the nearer face, which nothing passes in one tick.
 pub(super) const THICKNESS: f64 = 1.0;
@@ -31,8 +31,12 @@ pub(super) struct Joint {
     /// Of the other wall.
     pub offset: f64,
     pub height: f64,
-    /// The change is spread over so many metres on each side of the joint.
-    pub half: f64,
+    /// The change begins so many m before the joint, and ends so many m after it.
+    pub begins: f64,
+    pub ends: f64,
+    /// How the offset changes for each metre where the change begins and ends. Where one change follows another at once,
+    /// the wall goes on slanting between them.
+    pub slants: (f64, f64),
 }
 
 /// How to get out of the nearest wall.
@@ -51,36 +55,103 @@ pub(super) struct Walls {
 }
 
 impl Wall {
-    /// Its value, and how that changes along the track, `past` m after the wall's start.
-    fn blended(&self, past: f64, own: f64, of: impl Fn(&Joint) -> f64) -> (f64, f64) {
-        if let Some(joint) = &self.before {
-            if past < joint.half {
-                return change(of(joint), own, past, joint.half);
-            }
-        }
-        if let Some(joint) = &self.after {
-            let left = self.range.reach - past;
-            if left < joint.half {
-                return change(own, of(joint), -left, joint.half);
-            }
-        }
-        (own, 0.0)
-    }
-
+    /// Where it is, and how that changes along the track, `past` m after the wall's start.
     pub fn offset_at(&self, past: f64) -> (f64, f64) {
-        self.blended(past, self.offset, |joint| joint.offset)
+        match self.joint_at(past) {
+            Some((joint, from_joint, true)) => joint.change(joint.offset, self.offset, joint.slants, from_joint),
+            Some((joint, from_joint, false)) => joint.change(self.offset, joint.offset, joint.slants, from_joint),
+            None => (self.offset, 0.0),
+        }
     }
 
     pub fn height_at(&self, past: f64) -> f64 {
-        self.blended(past, self.height, |joint| joint.height).0
+        match self.joint_at(past) {
+            Some((joint, from_joint, true)) => joint.change(joint.height, self.height, (0.0, 0.0), from_joint).0,
+            Some((joint, from_joint, false)) => joint.change(self.height, joint.height, (0.0, 0.0), from_joint).0,
+            None => self.height,
+        }
+    }
+
+    /// The joint whose change goes on there, how far the place is after it, and whether it is the one before the wall.
+    fn joint_at(&self, past: f64) -> Option<(&Joint, f64, bool)> {
+        if let Some(joint) = &self.before {
+            if past < joint.ends {
+                return Some((joint, past, true));
+            }
+        }
+        if let Some(joint) = &self.after {
+            let from_joint = past - self.range.reach;
+            if from_joint > -joint.begins {
+                return Some((joint, from_joint, false));
+            }
+        }
+        None
     }
 }
 
-/// From one value to another around a joint.
-fn change(from: f64, to: f64, past: f64, half: f64) -> (f64, f64) {
-    let share = (past + half) / (2.0 * half);
-    let value = from + (to - from) * smooth_step(-half, half, past);
-    (value, (to - from) * 6.0 * share * (1.0 - share) / (2.0 * half))
+impl Joint {
+    /// A cubic from one value to another, with the given slopes at both ends, and its own slope.
+    fn change(&self, from: f64, to: f64, slants: (f64, f64), from_joint: f64) -> (f64, f64) {
+        let whole = self.begins + self.ends;
+        let share = ((from_joint + self.begins) / whole).max(0.0).min(1.0);
+        let left = 1.0 - share;
+        let smooth = share * share * (3.0 - 2.0 * share);
+        let value = from + (to - from) * smooth + whole * share * left * (slants.0 * left - slants.1 * share);
+        let slope = 6.0 * share * left * (to - from) / whole
+            + slants.0 * left * (1.0 - 3.0 * share)
+            + slants.1 * share * (3.0 * share - 2.0);
+        (value, slope)
+    }
+}
+
+/// Joins walls that follow each other. `links` are the numbers of a wall and of the next one, whose ranges meet.
+pub(super) fn join(all: &mut Vec<Wall>, links: &[(usize, usize)]) {
+    // How much further out each wall is than the one before it, and the next one than it.
+    let mut steps = vec![(0.0, 0.0); all.len()];
+    for &(i, j) in links {
+        let step = all[j].offset - all[i].offset;
+        steps[i].1 = step;
+        steps[j].0 = step;
+    }
+    for &(i, j) in links {
+        // It moves aside by no more than 3 m in 10 m, if the walls are long enough. One of many small steps the same
+        // way takes longer, so that they become one slant.
+        let step = (all[j].offset - all[i].offset).abs();
+        let room = |number: usize| {
+            let is_slanting = steps[number].0 * steps[number].1 > 0.0;
+            (if is_slanting { 7.0 * step } else { 2.5 * step } + 1.0).min(0.5 * all[number].range.reach)
+        };
+        let (begins, ends) = (room(i), room(j));
+        let joint = Joint { offset: 0.0, height: 0.0, begins, ends, slants: (0.0, 0.0) };
+        all[i].after = Some(Joint { offset: all[j].offset, height: all[j].height, ..joint });
+        all[j].before = Some(Joint { offset: all[i].offset, height: all[i].height, ..joint });
+        // The change never leaves the range between both offsets.
+        all[i].nearest = all[i].nearest.min(all[j].offset);
+        all[j].nearest = all[j].nearest.min(all[i].offset);
+    }
+    let slants: Vec<f64> = all.iter().map(|wall| wall.slant()).collect();
+    for &(i, j) in links {
+        if let Some(joint) = &mut all[i].after {
+            joint.slants = (slants[i], slants[j]);
+        }
+        if let Some(joint) = &mut all[j].before {
+            joint.slants = (slants[i], slants[j]);
+        }
+    }
+}
+
+impl Wall {
+    /// The slope in its middle, if the changes at both ends meet there and go the same way. It is the harmonic mean of
+    /// theirs, which keeps each change between its two offsets.
+    fn slant(&self) -> f64 {
+        let (Some(before), Some(after)) = (&self.before, &self.after) else { return 0.0 };
+        if before.ends + after.begins < self.range.reach - 1e-6 {
+            return 0.0;
+        }
+        let one = (self.offset - before.offset) / (before.begins + before.ends);
+        let other = (after.offset - self.offset) / (after.begins + after.ends);
+        if one * other > 0.0 { 2.0 * one * other / (one + other) } else { 0.0 }
+    }
 }
 
 impl Walls {

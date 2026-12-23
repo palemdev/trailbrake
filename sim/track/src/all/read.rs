@@ -9,7 +9,7 @@ use super::line::{Cubic, Line, Piece, closed_cubics, length_of, rooms};
 use super::picture::{Forest, Scenery, Stand};
 use super::range::{Range, Touching};
 use super::surface::{Ground, Kerb, Strip};
-use super::walls::{Joint, Wall, Walls};
+use super::walls::{self, Wall, Walls};
 use math::{Spline, blend, smooth_step, vec3};
 use tb_text::{Reader, Row, TextError};
 use tb_types::{SurfaceKind, TrackInfo};
@@ -522,27 +522,26 @@ fn walls(
         }
         all.push(Wall { range, side, offset, height, before: None, after: None, nearest: offset });
     }
-    // A wall that goes on as another one, or round the lap as itself.
+    // Walls that go on as another one.
+    let mut links = Vec::new();
     for i in 0..all.len() {
+        let mut best: Option<(usize, f64)> = None;
         for j in 0..all.len() {
             let (one, next) = (all[i], all[j]);
             if i == j || one.side != next.side || one.range.is_whole(length) {
                 continue;
             }
             let gap = one.range.past(next.range.from, length) - one.range.reach;
-            if gap.abs() > SLACK {
-                continue;
+            if gap.abs() <= SLACK && best.map_or(true, |(_, least)| gap.abs() < least.abs()) {
+                best = Some((j, gap));
             }
-            // It moves aside by no more than 3 m in 10 m, if the walls are long enough.
-            let change = (one.offset - next.offset).abs();
-            let half = (2.5 * change + 1.0).min(0.5 * one.range.reach).min(0.5 * next.range.reach);
-            all[i].range.reach = one.range.reach + gap;
-            all[i].after = Some(Joint { offset: next.offset, height: next.height, half });
-            all[j].before = Some(Joint { offset: one.offset, height: one.height, half });
-            all[i].nearest = all[i].nearest.min(next.offset);
-            all[j].nearest = all[j].nearest.min(one.offset);
+        }
+        if let Some((j, gap)) = best {
+            all[i].range.reach += gap;
+            links.push((i, j));
         }
     }
+    walls::join(&mut all, &links);
     Ok(Walls::new(all, shape.x.len(), shape.step))
 }
 

@@ -148,3 +148,29 @@ fn a_wall_holds_from_behind() {
         }
     }
 }
+
+/// Short rows whose offsets change step by step are one slanting wall and no staircase, with a true normal everywhere.
+#[test]
+fn many_small_steps_are_a_slant() {
+    let mut rows = String::from("[walls]\ncolumns = from, to, side, offset, height\n0, 100, -1, 12, 1\n");
+    for i in 0..8 {
+        let from = 100.0 + 12.13 * i as f64;
+        rows.push_str(&format!("{from:.2}, {:.2}, -1, {}, 1\n", from + 12.13, 13.5 + 3.0 * i as f64));
+    }
+    rows.push_str("197.04, 290, -1, 36, 1\n");
+    let track = parse_track(&hairpins(100.0, &rows)).unwrap();
+    let mut last = 12.0;
+    for i in 0..1100 {
+        let distance = 95.0 + i as f64 * 0.1;
+        let offset = track.walls(distance)[1].unwrap();
+        let slope = (offset - last) / 0.1;
+        assert!(slope > -1e-9 && slope < 0.5);
+        if distance > 120.0 && distance < 177.0 {
+            assert!(slope > 0.24 && slope < 0.26);
+        }
+        let normal = barrier(&track, distance - 0.05, 0.3 - offset).unwrap().normal;
+        let ahead = track.centre(distance).forward;
+        assert!((normal.dot(ahead) - slope / (1.0 + slope * slope).sqrt()).abs() < 0.01 || i == 0);
+        last = offset;
+    }
+}

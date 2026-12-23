@@ -207,7 +207,7 @@ Both taken by the owner on 2026-12-23, as recommended.
 |---|---|---|
 | Ribbed kerbs | 18 with 1,300 m | 18 with 1,302 m |
 | Least and most load of a wheel on ribs, 50 / 160 / 240 km/h | 1,303 to 3,579 / 1,145 to 3,916 / 881 to 4,372 N | 1,146 to 3,604 / 953 to 4,379 / 800 to 5,195 N, on a kerb that also lifts the car by 1 cm |
-| Drives of `simlab/kerbs` | The limits of section 4 | All 61 checks hold. ABS stops at most 3% later than on a smooth kerb, and 13% or more before locked wheels. |
+| Drives of `simlab/kerbs` | The limits of section 4 | All 61 checks hold. ABS needs about 3% more way than on a smooth kerb, and at least 13% less than locked wheels. |
 | Laps on kerbs | The limits of today's laps | They hold, also with both aids, and with keys and both aids: 14.5 s of each lap on kerbs, 7.6 s of it on ribs |
 | Ordinary laps | Unchanged | To the last bit. Only a car that was made to spin comes back 0.02 s later. |
 | Body and `base` | As if it always looked at the ground | To the last bit, in laps and in all drives |

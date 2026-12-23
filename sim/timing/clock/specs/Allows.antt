@@ -1,0 +1,20 @@
+-- No tick takes memory from the heap. These are `after` and all that it calls.
+
+from Prim.Native.String use String
+from RattleDescriptions.Mode use Allowance, no_more
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
+allowances = [
+  ("impl-Clock::after", no_more),
+  ("next", no_more),
+  ("known", no_more),
+  ("is_next", no_more),
+  ("is_standing", no_more),
+  ("is_crossing", no_more),
+  ("spoiled", no_more),
+  ("go_on", no_more),
+  ("cross", no_more),
+  ("impl-Course::go", no_more),
+  ("impl-Course::sector_at", no_more),
+]

@@ -26,6 +26,43 @@ pub(super) fn fixed(value: f64, places: u32, greatest: f64) -> String {
     text
 }
 
+/// In place of a time that there isn't yet.
+pub(super) const NO_TIME: &str = "-:--.---";
+/// 99 hours, 59 minutes and so on, in ticks.
+const LONGEST: u64 = 359_999_999;
+
+/// Ticks as minutes, seconds and thousandths, like 1:23.456, and from an hour on like 1:01:23.456.
+pub(super) fn clock(ticks: u64) -> String {
+    let ticks = ticks.min(LONGEST);
+    let (seconds, minutes, hours) = (ticks / 1000, ticks / 60_000, ticks / 3_600_000);
+    let mut text = String::new();
+    if hours > 0 {
+        push_whole(&mut text, hours, 1);
+        text.push(':');
+    }
+    push_whole(&mut text, minutes % 60, if hours > 0 { 2 } else { 1 });
+    text.push(':');
+    push_whole(&mut text, seconds % 60, 2);
+    text.push('.');
+    push_whole(&mut text, ticks % 1000, 3);
+    text
+}
+
+/// How much longer `ticks` is than `reference`, with its sign: +0.123, or -1:02.345 from a minute on.
+pub(super) fn difference(ticks: u64, reference: u64) -> String {
+    let mut text = String::new();
+    text.push(if ticks < reference { '-' } else { '+' });
+    let size = ticks.abs_diff(reference);
+    if size >= 60_000 {
+        text.push_str(&clock(size));
+    } else {
+        push_whole(&mut text, size / 1000, 1);
+        text.push('.');
+        push_whole(&mut text, size % 1000, 3);
+    }
+    text
+}
+
 /// With zeros in front, up to `least` digits.
 fn push_whole(text: &mut String, number: u64, least: usize) {
     let mut digits = [0u8; 20];

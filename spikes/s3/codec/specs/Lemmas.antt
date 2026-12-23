@@ -1,4 +1,0 @@
--- No contract rests on these.
-
-pub mod Malformed
-pub mod Sequences

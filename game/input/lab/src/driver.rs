@@ -1,7 +1,7 @@
 //! A driver with a thumb on a stick, or with fingers on keys. They see the car late, and move at a limited speed.
 
 use crate::bench::{Bench, Look};
-use input::Filter;
+use input::{Filter, Motion};
 use math::clamp;
 use tb_types::{RawInput, Source, DT};
 
@@ -45,19 +45,19 @@ impl Driver {
     pub fn steer(&mut self, bench: &mut Bench, angle: f64) {
         if bench.ticks % DECISION == 0 {
             self.goal = match bench.raw.source {
-                Source::Gamepad => stick_for(&bench.filter, angle, bench.look().speed, bench.lock()),
+                Source::Gamepad | Source::Mouse => place_for(bench, angle),
                 Source::Keyboard => key_for(angle, bench.look().steering),
             };
         }
         bench.raw.steering = match bench.raw.source {
-            Source::Gamepad => moved(bench.raw.steering, self.goal),
+            Source::Gamepad | Source::Mouse => moved(bench.raw.steering, self.goal),
             Source::Keyboard => self.goal,
         };
     }
 
     pub fn throttle(&self, bench: &mut Bench, pedal: f64) {
         bench.raw.throttle = match bench.raw.source {
-            Source::Gamepad => moved(bench.raw.throttle, pedal),
+            Source::Gamepad | Source::Mouse => moved(bench.raw.throttle, pedal),
             // Taps, as many as it takes.
             Source::Keyboard => if pedal > bench.control.throttle { 1.0 } else { 0.0 },
         };
@@ -79,12 +79,12 @@ fn key_for(angle: f64, now: f64) -> f64 {
     }
 }
 
-/// The place of the stick that ends at `angle` at this speed. A driver has learned it.
-fn stick_for(filter: &Filter, angle: f64, speed: f64, lock: f64) -> f64 {
+/// The place of the stick or the mouse that ends at `angle` as the car moves now. A driver has learned it.
+fn place_for(bench: &Bench, angle: f64) -> f64 {
     let (mut low, mut high) = (-1.0, 1.0);
     for _ in 0..8 {
         let middle = 0.5 * (low + high);
-        if angle_at(filter, middle, speed, lock) < angle {
+        if angle_at(bench, middle) < angle {
             low = middle;
         } else {
             high = middle;
@@ -93,12 +93,13 @@ fn stick_for(filter: &Filter, angle: f64, speed: f64, lock: f64) -> f64 {
     0.5 * (low + high)
 }
 
-fn angle_at(filter: &Filter, stick: f64, speed: f64, lock: f64) -> f64 {
-    let mut filter = *filter;
-    let raw = RawInput { steering: stick, source: Source::Gamepad, ..RawInput::NONE };
+fn angle_at(bench: &Bench, place: f64) -> f64 {
+    let mut filter: Filter = bench.filter;
+    let raw = RawInput { steering: place, source: bench.raw.source, ..RawInput::NONE };
+    let motion = Motion::of(&bench.latest);
     let mut steering = 0.0;
     for _ in 0..12 {
-        steering = filter.step(&raw, speed, 0.1).steering;
+        steering = filter.step(&raw, &motion, 0.1).steering;
     }
-    steering * lock
+    steering * bench.lock()
 }

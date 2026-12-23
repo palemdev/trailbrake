@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Times the clock. A tool for us and not part of the game.
+rattle_binary(
+    name = "lab",
+    o3 = True,
+    deps = [
+        "//sim/math",
+        "//sim/timing",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

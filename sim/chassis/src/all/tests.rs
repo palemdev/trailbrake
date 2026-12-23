@@ -1,12 +1,18 @@
 //! Checks against hand calculations and conservation laws. The forces at the wheels are given here,
 //! so that no tyre model is needed.
 
-use super::geometry::{hub, scrub_of};
+use super::geometry::{hub, scrub_of, upright_turn_of};
 use super::suspension::strut_forces;
 use super::*;
 use tb_types::{Ground, Surface, DT, GRAVITY};
 
-const FREE: WheelForce = WheelForce { forward: 0.0, left: 0.0, aligning: 0.0, axle_torque: 0.0 };
+mod air;
+mod ground;
+mod links;
+mod steering;
+mod transient;
+
+const FREE: WheelForce = WheelForce { forward: 0.0, left: 0.0, aligning: 0.0, axle_torque: 0.0, upright_torque: 0.0, angular_momentum: 0.0 };
 
 fn table(points: &[(f64, f64)]) -> Lut {
     Lut::new(points.to_vec()).unwrap()
@@ -29,6 +35,8 @@ fn sports_car() -> ChassisParams {
             droop_travel: 0.07,
             stop_stiffness: 150_000.0,
             roll_centre: 0.05,
+            brake_slope: 0.0,
+            drive_slope: 0.0,
             unsprung_mass: 32.0,
             tyre_radius: 0.31,
             tyre_width: 0.2,
@@ -48,6 +56,8 @@ fn sports_car() -> ChassisParams {
             droop_travel: 0.07,
             stop_stiffness: 150_000.0,
             roll_centre: 0.09,
+            brake_slope: 0.0,
+            drive_slope: 0.0,
             unsprung_mass: 36.0,
             tyre_radius: 0.31,
             tyre_width: 0.2,
@@ -57,9 +67,12 @@ fn sports_car() -> ChassisParams {
             toe: table(&[(-0.07, 0.001), (0.0, 0.003), (0.07, 0.005)]),
         },
         steering_lock: 0.55,
+        ackermann: 0.0,
         steering_trail: 0.02,
         steering_arm: 0.13,
         drag: 0.38,
+        side_drag: 1.8,
+        drag_height: 0.5,
         downforce_front: 0.08,
         downforce_rear: 0.15,
     }
@@ -68,6 +81,7 @@ fn sports_car() -> ChassisParams {
 fn without_air() -> ChassisParams {
     let mut params = sports_car();
     params.drag = 0.0;
+    params.side_drag = 0.0;
     params.downforce_front = 0.0;
     params.downforce_rear = 0.0;
     params
@@ -378,10 +392,10 @@ fn a_mirrored_input_gives_the_mirrored_state() {
     one.travel = [0.01, -0.02, 0.03, 0.0];
     let mut other = mirrored(&one);
     let forces = [
-        WheelForce { forward: 100.0, left: 900.0, aligning: -20.0, axle_torque: 40.0 },
-        WheelForce { forward: -200.0, left: 1500.0, aligning: 10.0, axle_torque: -90.0 },
-        WheelForce { forward: 700.0, left: 800.0, aligning: 5.0, axle_torque: 300.0 },
-        WheelForce { forward: 400.0, left: -300.0, aligning: 0.0, axle_torque: 10.0 },
+        WheelForce { forward: 100.0, left: 900.0, aligning: -20.0, axle_torque: 40.0, ..FREE },
+        WheelForce { forward: -200.0, left: 1500.0, aligning: 10.0, axle_torque: -90.0, ..FREE },
+        WheelForce { forward: 700.0, left: 800.0, aligning: 5.0, axle_torque: 300.0, ..FREE },
+        WheelForce { forward: 400.0, left: -300.0, aligning: 0.0, axle_torque: 10.0, ..FREE },
     ];
     let mut swapped = [FREE; 4];
     for wheel in 0..4 {
@@ -483,53 +497,6 @@ fn contact_speeds_follow_the_body() {
     assert!(near(bump[2].speed_left, outwards, 1e-4) && near(bump[3].speed_left, -outwards, 1e-4));
 }
 
-#[test]
-fn rack_force_centres_the_wheels() {
-    let params = sports_car();
-    let mut state = initial(&params);
-    let now = contacts(&params, &state, 0.0, &flat());
-    // In a left turn the ground pushes the front wheels to the left, and aligning turns them right.
-    let turn = WheelForce { left: 2000.0, aligning: -50.0, ..FREE };
-    let rack = advance(&params, &mut state, &now, &[turn, turn, FREE, FREE], DT);
-    assert!(near(rack, -2.0 * (50.0 + 0.02 * 2000.0) / 0.13, 1e-9));
-    let right = mirrored_force(turn);
-    assert!(near(advance(&params, &mut state, &now, &[right, right, FREE, FREE], DT), -rack, 1e-9));
-    assert!(advance(&params, &mut state, &now, &[FREE, FREE, turn, turn], DT) == 0.0);
-}
-
-#[test]
-fn air_slows_and_presses_down() {
-    let params = sports_car();
-    let mut state = initial(&params);
-    state.velocity.x = 50.0;
-    let now = contacts(&params, &state, 0.0, &flat());
-    advance(&params, &mut state, &now, &[FREE; 4], DT);
-    // 0.38 * 50^2 = 950 N on all of the 1000 kg. Pitch adds a little to the body's own speed.
-    assert!(near(centre_of_mass(&params, &state).1.x, 50.0 - 0.95 * DT, 1e-6));
-    let mut steady = initial(&params);
-    for _ in 0..3000 {
-        steady.velocity.x = 50.0;
-        let now = contacts(&params, &steady, 0.0, &flat());
-        advance(&params, &mut steady, &now, &[FREE; 4], DT);
-    }
-    let end = contacts(&params, &steady, 0.0, &flat());
-    // Drag is at the centre of mass here and nothing holds against it, so it moves no load. That
-    // leaves the axles' own downforce, of 200 N and 375 N.
-    assert!(near(total_load(&end), 9810.0 + 575.0, 3.0));
-    assert!(near(end[0].load + end[1].load, 2.0 * 2344.59 + 200.0, 20.0));
-    // Backwards, the air still slows it and presses it down.
-    let mut back = initial(&params);
-    back.velocity.x = -50.0;
-    advance(&params, &mut back, &now, &[FREE; 4], DT);
-    assert!(back.velocity.x > -50.0 && back.velocity.z < 0.0);
-    // The air presses by the speed along the car. Sideways it makes only drag.
-    let mut sideways = initial(&params);
-    sideways.velocity.x = 50.0;
-    sideways.orientation = Quat::about(vec3(0.0, 0.0, 1.0), std::f64::consts::FRAC_PI_2);
-    advance(&params, &mut sideways, &now, &[FREE; 4], DT);
-    assert!(sideways.velocity.x < 50.0 && sideways.velocity.z > back.velocity.z + 5e-4);
-}
-
 /// Position and velocity of the whole car's centre of mass.
 fn centre_of_mass(params: &ChassisParams, state: &ChassisState) -> (Vec3, Vec3) {
     let mut position = state.position * params.sprung_mass;
@@ -547,6 +514,11 @@ fn wheel_motion(params: &ChassisParams, state: &ChassisState, wheel: usize) -> (
     let arm = state.orientation.rotate(hub(params, state, wheel));
     let slide = state.orientation.rotate(vec3(0.0, 0.0, state.travel_speed[wheel]));
     (mass, state.position + arm, state.velocity + state.angular_velocity.cross(arm) + slide)
+}
+
+/// The wheels' axles in the world, to their left.
+fn axles(contacts: &[WheelContact; 4]) -> [Vec3; 4] {
+    contacts.map(|contact| contact.left * contact.camber.cos() - contact.normal * contact.camber.sin())
 }
 
 /// Of the body and the wheels about the world's origin, without wheel spin.
@@ -592,17 +564,21 @@ struct Errors {
     energy: f64,
 }
 
+/// Each wheel's angular momentum about its axle in the test below. At 160 kg m^2/s, the car would do 50 m/s.
+const SPINS: [f64; 4] = [160.0, 150.0, 170.0, 140.0];
+
 /// Runs for half a second on a slope with changing forces at every wheel, and compares the car's
 /// momentum, angular momentum and energy with what the forces should have put in.
 fn conservation_errors(params: &ChassisParams, start: ChassisState, scale: f64, dt: f64, steps: usize) -> Errors {
+    let steering = 0.3;
     let ground = plane(vec3(0.1, -0.15, 1.0).normalized_or(ZERO));
     let mut state = start;
     let mut momentum = centre_of_mass(params, &state).1 * total_mass(params);
-    let mut angular = angular_momentum(params, &state);
+    let mut angular = angular_momentum(params, &state) + spin_momentum(&contacts(params, &state, steering, &ground));
     let mut work = energy(params, &state, &ground);
     for step in 0..steps {
         let time = step as f64 * dt;
-        let now = contacts(params, &state, (7.0 * time).sin(), &ground);
+        let now = contacts(params, &state, steering, &ground);
         let hubs = wheel_centres(params, &state);
         let weight = vec3(0.0, 0.0, -GRAVITY * total_mass(params));
         momentum += weight * dt;
@@ -615,11 +591,13 @@ fn conservation_errors(params: &ChassisParams, start: ChassisState, scale: f64, 
                 left: 2000.0 * scale * (1.3 * phase).cos(),
                 aligning: 80.0 * scale * phase.cos(),
                 axle_torque: 600.0 * scale * (0.7 * phase).sin(),
+                upright_torque: 400.0 * scale * (0.8 * phase).cos(),
+                angular_momentum: SPINS[wheel],
             };
             forces[wheel] = force;
             let contact = now[wheel];
             let push = contact.forward * force.forward + contact.left * force.left + contact.normal * contact.load;
-            let axis = contact.left * contact.camber.cos() - contact.normal * contact.camber.sin();
+            let axis = axles(&now)[wheel];
             // The wheel's share. It leaves out what the load does by acting ahead of the contact point.
             let height = (hubs[wheel] - contact.point).dot(contact.normal) * contact.camber.cos();
             let to_spin = force.axle_torque - force.forward * height;
@@ -629,15 +607,34 @@ fn conservation_errors(params: &ChassisParams, start: ChassisState, scale: f64, 
                 * (force.forward * contact.speed_forward
                     + force.left * contact.speed_left
                     + force.aligning * contact.normal.dot(state.angular_velocity)
-                    - force.axle_torque * axis.dot(state.angular_velocity));
+                    - force.axle_torque * axis.dot(state.angular_velocity)
+                    // What holds the brake turns with the upright too.
+                    - force.upright_torque * upright_turn_of(params, wheel) * state.travel_speed[wheel]);
         }
         advance(params, &mut state, &now, &forces, dt);
     }
     Errors {
         momentum: (momentum - centre_of_mass(params, &state).1 * total_mass(params)).length(),
-        angular: (angular - angular_momentum(params, &state)).length(),
+        angular: (angular - angular_momentum(params, &state) - spin_momentum(&contacts(params, &state, steering, &ground)))
+            .length(),
         energy: (work - energy(params, &state, &ground)).abs(),
     }
+}
+
+fn spin_momentum(contacts: &[WheelContact; 4]) -> Vec3 {
+    let axles = axles(contacts);
+    axles[0] * SPINS[0] + axles[1] * SPINS[1] + axles[2] * SPINS[2] + axles[3] * SPINS[3]
+}
+
+/// Links with every slope there is. Toe is steady, since the model leaves out that it turns the axles.
+fn with_links(params: ChassisParams) -> ChassisParams {
+    let mut params = params;
+    params.front.toe = table(&[(0.0, 0.002)]);
+    params.rear.toe = table(&[(0.0, 0.003)]);
+    (params.front.brake_slope, params.front.drive_slope) = (0.09, -0.06);
+    (params.rear.brake_slope, params.rear.drive_slope) = (0.2, 0.05);
+    params.ackermann = 0.5;
+    params
 }
 
 fn moving_start(params: &ChassisParams) -> ChassisState {
@@ -651,26 +648,28 @@ fn moving_start(params: &ChassisParams) -> ChassisState {
 
 #[test]
 fn forces_change_momentum_and_energy_by_what_they_put_in() {
-    let params = without_losses();
+    let params = with_links(without_losses());
     let start = moving_start(&params);
     let coarse = conservation_errors(&params, start, 1.0, 1e-3, 500);
     let fine = conservation_errors(&params, start, 1.0, 1e-4, 5000);
+    let finest = conservation_errors(&params, start, 1.0, 1e-5, 50_000);
     // The car has about 8000 kg m/s, 2000 kg m^2/s and 40 kJ. What is left is the step's error, which
     // goes with the step.
     assert!(coarse.momentum < 20.0 && fine.momentum < 0.15 * coarse.momentum);
     assert!(coarse.angular < 20.0 && fine.angular < 0.15 * coarse.angular);
-    assert!(coarse.energy < 300.0 && fine.energy < 0.15 * coarse.energy);
+    assert!(coarse.energy < 20.0 && fine.energy < 2.0 && finest.energy < 0.15 * fine.energy);
 }
 
 #[test]
 fn a_free_spinning_car_keeps_its_momentum_and_energy() {
-    let params = without_losses();
+    let params = with_links(without_losses());
     let mut start = initial(&params);
     start.position.z = 100.0;
     start.angular_velocity = vec3(1.5, -2.0, 3.0);
     let coarse = conservation_errors(&params, start, 0.0, 1e-3, 1000);
     let fine = conservation_errors(&params, start, 0.0, 1e-4, 10_000);
-    let spin = angular_momentum(&params, &start).length();
+    let ground = plane(vec3(0.1, -0.15, 1.0).normalized_or(ZERO));
+    let spin = (angular_momentum(&params, &start) + spin_momentum(&contacts(&params, &start, 0.3, &ground))).length();
     assert!(coarse.angular < 0.02 * spin && fine.angular < 0.15 * coarse.angular);
     assert!(coarse.energy < 0.02 * energy(&params, &start, &flat()) && fine.energy < 0.15 * coarse.energy);
     assert!(fine.momentum < 0.15 * coarse.momentum.max(1e-6));
@@ -711,7 +710,7 @@ fn validity_catches_bad_numbers() {
     let good = sports_car();
     assert!(good.is_valid());
     let mut cases = 0;
-    for case in 0..12 {
+    for case in 0..18 {
         let mut bad = good.clone();
         match case {
             0 => bad.sprung_mass = f64::NAN,
@@ -726,10 +725,16 @@ fn validity_catches_bad_numbers() {
             9 => bad.rear.camber = table(&[(0.0, 2.0)]),
             // The wheel would shake itself apart at 1 ms.
             10 => bad.front.bump_damping = 50_000.0,
-            _ => bad.drag = -1.0,
+            11 => bad.drag = -1.0,
+            12 => bad.front.brake_slope = 3.0,
+            13 => bad.rear.drive_slope = f64::NAN,
+            14 => bad.ackermann = 9.0,
+            15 => bad.side_drag = -1.0,
+            16 => bad.drag_height = -0.5,
+            _ => bad.drag_height = f64::INFINITY,
         }
         assert!(!bad.is_valid(), "case {case}");
         cases += 1;
     }
-    assert!(cases == 12);
+    assert!(cases == 18);
 }

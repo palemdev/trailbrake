@@ -1,15 +1,17 @@
 //! How each wheel meets the ground.
 
-use math::{clamp, vec3, Vec3, LEFT, UP};
+use math::{clamp, vec3, Vec3, UP};
 use tb_types::Ground;
 
-use super::geometry::{angles_of, axle_of, hub, scrub_of};
+use super::geometry::{angles_of, axle_of, hub, recession_of, scrub_of};
 use super::{AxleParams, ChassisParams, ChassisState, WheelContact};
 
 /// How much of a tyre's sink its effective rolling radius follows. The tread is a belt that hardly gets
 /// shorter when the tyre flattens at the bottom, so a radial tyre rolls almost as far in a turn as it
 /// did unloaded. Measurements give between a quarter and a half.
 const SINK_SHARE: f64 = 1.0 / 3.0;
+/// How far a tyre is pressed in, in m, when its damping is there in full.
+const DAMPING_DEPTH: f64 = 0.005;
 
 /// `steering` is -1 to 1, positive to the left.
 pub fn contacts(params: &ChassisParams, state: &ChassisState, steering: f64, ground: &[Ground; 4]) -> [WheelContact; 4] {
@@ -41,8 +43,9 @@ fn contact(params: &ChassisParams, state: &ChassisState, steering: f64, ground: 
         + state.angular_velocity.cross(arm)
         + state.orientation.rotate(UP) * state.travel_speed[wheel];
     let carried = state.angular_velocity - axis * state.angular_velocity.dot(axis);
-    let scrub = state.orientation.rotate(LEFT) * (scrub_of(params, wheel) * state.travel_speed[wheel]);
-    let velocity = hub_velocity + carried.cross(normal * -radius) + scrub;
+    // As the links swing. The tyre feels it, but it is too little to matter to the wheel's mass.
+    let swing = vec3(recession_of(params, wheel), scrub_of(params, wheel), 0.0) * state.travel_speed[wheel];
+    let velocity = hub_velocity + carried.cross(normal * -radius) + state.orientation.rotate(swing);
 
     WheelContact {
         load: tyre_load(axle, height, hub_velocity.dot(normal)),
@@ -72,9 +75,11 @@ fn aim_of(params: &ChassisParams, state: &ChassisState, steering: f64, wheel: us
     Aim { forward: vec3(cos, sin, 0.0), axis: vec3(-sin, cos, 0.0) * lean_cos - UP * lean_sin }
 }
 
-/// The ground pushes and never pulls.
+/// The ground pushes and never pulls. Damping comes in as the tyre is pressed on, so that a wheel lands
+/// without a blow.
 fn tyre_load(axle: &AxleParams, height: f64, climb: f64) -> f64 {
     let squash = axle.tyre_radius - height;
-    let load = axle.tyre_stiffness * squash - axle.tyre_damping * climb;
+    let damping = axle.tyre_damping * clamp(squash / DAMPING_DEPTH, 0.0, 1.0);
+    let load = axle.tyre_stiffness * squash - damping * climb;
     if squash > 0.0 && load > 0.0 { load } else { 0.0 }
 }

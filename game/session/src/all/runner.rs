@@ -1,8 +1,8 @@
 //! All that the thread does with the car. It is told the time and the driver's orders, and gives back what to publish,
 //! so that the tests can run it without a thread.
 
-use input::Filter;
-use math::{vec3, FORWARD};
+use input::{Filter, Motion};
+use math::FORWARD;
 use sim::{Car, Observer, State};
 use tb_types::{RawInput, Road, Snapshot, DT};
 
@@ -79,12 +79,12 @@ impl<R: Road> Runner<R> {
         let mut observer = Observer::new(&car);
         let latest = observer.begin(&car, &road, &state);
         Runner {
+            filter: Filter::new(&sim::info(&car)),
             car,
             road,
             observer,
             clock: Clock::new(now),
             state,
-            filter: Filter::new(),
             up: Presses::after(0),
             down: Presses::after(0),
             latest,
@@ -131,9 +131,7 @@ impl<R: Road> Runner<R> {
     fn tick(&mut self, raw: &RawInput) {
         let counted =
             RawInput { shift_up: self.up.take(raw.shift_up), shift_down: self.down.take(raw.shift_down), ..*raw };
-        let velocity = self.state.chassis.velocity;
-        let speed = vec3(velocity.x, velocity.y, 0.0).length();
-        let control = self.filter.step(&counted, speed, DT);
+        let control = self.filter.step(&counted, &Motion::of(&self.latest), DT);
         self.steps += 1;
         match sim::step(&self.car, &self.road, &mut self.state, &control) {
             Ok(feedback) => {
@@ -159,7 +157,7 @@ impl<R: Road> Runner<R> {
     /// Goes on from a car at rest, with nothing left of what the driver did before.
     fn begin(&mut self, state: State, raw: &RawInput) {
         self.state = state;
-        self.filter = Filter::new();
+        self.filter.release();
         self.up = Presses::after(raw.shift_up);
         self.down = Presses::after(raw.shift_down);
         self.latest = self.observer.begin(&self.car, &self.road, &state);

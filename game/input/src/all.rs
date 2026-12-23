@@ -1,14 +1,16 @@
 //! What lies between the driver's hands and the car: from device events to `RawInput`, from that to the simulation's
-//! `ControlInput`, and from the car's tyres back to the gamepad's motors.
+//! `ControlInput`, and from what the car does back to the gamepad's motors.
 //!
 //! `Devices` belongs to the main thread, and `Filter` to the simulation's.
 
 mod devices;
 mod filter;
+mod motion;
 mod rumble;
 #[cfg(test)]
 mod tests;
 
 pub use devices::Devices;
 pub use filter::Filter;
-pub use rumble::rumble;
+pub use motion::Motion;
+pub use rumble::{rumble, Rumbler};

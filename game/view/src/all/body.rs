@@ -1,141 +1,239 @@
-//! The car without its wheels: a small open sports car.
+//! The car without its wheels and its driver: a small open sports car.
 //!
 //! Lengths are in m. x is from the body's centre of mass, as the axles' positions are, and z is from the ground when
 //! the car is at rest. The parts are placed by the axles, so that they fit another car too.
 
-use math::{vec3, Vec3};
+use math::{vec3, Quat, Vec3, FORWARD, LEFT};
 use tb_types::{CarInfo, Shape};
 
-use super::mesh::{slice, tapered, Builder, Colour};
+use super::cabin;
+use super::hull::{spread, Hull, Opening};
+use super::mesh::{angles_of, slice, tapered, Builder, Colour, Side};
 
-/// The middle of the driver's helmet.
-pub(super) const HEAD: Vec3 = Vec3 { x: -0.30, y: 0.33, z: 1.05 };
+const PAINT: Colour = [0.80, 0.36, 0.015];
+const STRIPE: Colour = [0.030, 0.030, 0.036];
+pub(super) const DARK: Colour = [0.030, 0.030, 0.034];
+const SEAM: Colour = [0.10, 0.045, 0.006];
+const METAL: Colour = [0.42, 0.43, 0.46];
+const LAMP_RIM: Colour = [0.05, 0.05, 0.055];
+const LAMP_GLASS: Colour = [0.55, 0.60, 0.66];
+const LAMP_HEART: Colour = [1.5, 1.5, 1.4];
+const REAR_LAMP: Colour = [0.42, 0.012, 0.010];
+const GLOW: Colour = [1.0, 0.030, 0.018];
+const GLOW_HEART: Colour = [1.0, 0.42, 0.30];
 
-const PAINT: Colour = [0.80, 0.42, 0.02];
-const STRIPE: Colour = [0.05, 0.05, 0.06];
-const DARK: Colour = [0.045, 0.045, 0.05];
-const SEAT: Colour = [0.10, 0.09, 0.09];
-const METAL: Colour = [0.45, 0.46, 0.48];
-const FRONT_LAMP: Colour = [1.4, 1.4, 1.25];
-const REAR_LAMP: Colour = [1.3, 0.02, 0.01];
-const HELMET: Colour = [0.85, 0.85, 0.85];
-const VISOR: Colour = [0.02, 0.03, 0.05];
+/// Half the width of the driver's and the passenger's place from the car's middle.
+pub(super) const SEAT: f64 = 0.33;
 
-/// Half of what is left between the front wheels for the body when they are at full lock.
-const NOSE_HALF: f64 = 0.44;
-/// The same at the rear, where the wheels don't turn.
-const TAIL_HALF: f64 = 0.56;
-
-pub(super) fn shape(car: &CarInfo) -> Shape {
+pub(super) fn builder(car: &CarInfo) -> Builder {
     let mut builder = Builder::new();
     builder.offset = vec3(0.0, 0.0, -car.mass_height);
-    let front = car.front.position;
-    let rear = car.rear.position;
-    front_end(&mut builder, front, car.front.track * 0.5 + 0.12);
-    fenders(&mut builder, front, car.front.track * 0.5 + 0.05, NOSE_HALF - 0.02, car.front.wheel_radius);
-    fenders(&mut builder, rear, car.rear.track * 0.5 + 0.13, TAIL_HALF - 0.02, car.rear.wheel_radius);
-    middle(&mut builder, front, rear);
-    driver(&mut builder);
-    rear_end(&mut builder, rear, car.rear.track * 0.5 + 0.12);
+    builder
+}
+
+pub(super) fn opening(car: &CarInfo) -> Opening {
+    Opening { back: car.rear.position + 0.55, front: car.front.position - 0.60, half: 0.62 }
+}
+
+pub(super) fn shape(car: &CarInfo) -> Shape {
+    let mut builder = builder(car);
+    let hull = Hull::new(car);
+    let opening = opening(car);
+    hull.shell(&mut builder, &opening, PAINT);
+    hull.cap(&mut builder, hull.nose(), PAINT);
+    hull.cap(&mut builder, hull.tail(), DARK);
+    markings(&mut builder, &hull, &opening);
+    front_end(&mut builder, &hull, car);
+    rear_end(&mut builder, &hull, car);
+    underside(&mut builder, car);
+    cabin::inside(&mut builder, &hull, &opening);
+    for side in [-1.0, 1.0] {
+        fairing(&mut builder, &hull, opening.back + 0.02, side * SEAT);
+        mirror(&mut builder, opening.front - 0.16, side);
+    }
     builder.finish()
 }
 
-/// `half` is half the car's width.
-fn front_end(builder: &mut Builder, axle: f64, half: f64) {
-    // The bonnet falls towards the nose.
-    let cowl = tapered(axle - 0.52, 0.14, 0.80, NOSE_HALF, NOSE_HALF - 0.04);
-    let crest = tapered(axle + 0.10, 0.14, 0.68, NOSE_HALF, NOSE_HALF - 0.06);
-    let tip = tapered(axle + 0.74, 0.16, 0.44, NOSE_HALF - 0.04, NOSE_HALF - 0.12);
-    builder.solid(0.0, cowl, crest, PAINT);
-    builder.solid(0.0, crest, tip, PAINT);
-    // A stripe along the middle.
-    builder.solid(0.0, slice(cowl.x, 0.70, 0.806, 0.09), slice(crest.x, 0.60, 0.686, 0.09), STRIPE);
-    builder.solid(0.0, slice(crest.x, 0.60, 0.686, 0.09), slice(tip.x + 0.004, 0.36, 0.446, 0.09), STRIPE);
-    // The bumper goes across, in front of the wheels, with a splitter below it.
-    builder.solid(0.0, tapered(axle + 0.43, 0.17, 0.46, half, half - 0.06), tapered(axle + 0.80, 0.17, 0.36, half - 0.22, half - 0.26), PAINT);
-    builder.solid(0.0, slice(axle + 0.43, 0.11, 0.165, half), slice(axle + 0.87, 0.11, 0.14, half - 0.18), DARK);
-    builder.block(vec3(axle + 0.70, -0.30, 0.20), vec3(axle + 0.812, 0.30, 0.31), DARK);
+/// Stripes, seams and lamps, which lie on the skin.
+fn markings(builder: &mut Builder, hull: &Hull, opening: &Opening) {
+    let stripe = |x: f64| (hull.at_width(x, 0.17), hull.at_width(x, 0.05));
+    hull.patch(builder, &spread(opening.front + 0.01, hull.nose() - 0.004, 18), 2, 0.003, STRIPE, stripe);
+    hull.patch(builder, &spread(hull.tail(), opening.back - 0.01, 8), 2, 0.003, STRIPE, stripe);
+    // The doors.
+    for x in [opening.front - 0.07, opening.back + 0.24] {
+        hull.patch(builder, &[x - 0.004, x + 0.004], 10, 0.0015, SEAM, |x| (0.10, hull.at_width(x, opening.half(x)).min(0.52)));
+    }
+    // An intake ahead of the rear wheels.
+    let intake = |x: f64| (0.17 + 0.9 * (x - opening.back + 0.11).abs(), 0.30);
+    hull.patch(builder, &spread(opening.back - 0.11, opening.back + 0.03, 4), 3, 0.003, DARK, intake);
+    // The headlamps are ovals on the slope of the fenders.
+    let lamp = (hull.nose() - 0.27, 0.585);
+    hull.oval(builder, lamp, (0.150, 0.085), 0.003, LAMP_RIM);
+    hull.oval(builder, lamp, (0.128, 0.068), 0.006, LAMP_GLASS);
+    hull.oval(builder, (lamp.0 + 0.01, lamp.1), (0.055, 0.040), 0.010, LAMP_HEART);
+}
+
+fn front_end(builder: &mut Builder, hull: &Hull, car: &CarInfo) {
+    let (nose, half) = (hull.nose(), 0.5 * car.front.track);
+    // The mouth, and a splitter below it.
+    builder.solid(0.0, slice(nose - 0.10, 0.205, 0.315, 0.33), slice(nose + 0.004, 0.205, 0.315, 0.31), DARK);
+    builder.solid(0.0, slice(nose - 0.36, 0.115, 0.135, half + 0.03), slice(nose - 0.08, 0.115, 0.135, half - 0.12), DARK);
+    builder.solid(0.0, slice(nose - 0.08, 0.115, 0.135, half - 0.12), slice(nose + 0.05, 0.115, 0.135, half - 0.34), DARK);
+}
+
+fn rear_end(builder: &mut Builder, hull: &Hull, car: &CarInfo) {
+    let (tail, half) = (hull.tail(), 0.5 * car.rear.track - 0.13);
+    // A lip along the edge.
+    builder.solid(0.0, slice(tail - 0.05, 0.735, 0.765, half - 0.02), tapered(tail + 0.20, 0.69, 0.725, half + 0.03, half), PAINT);
+    builder.solid(0.0, slice(tail - 0.056, 0.722, 0.737, half - 0.02), slice(tail + 0.02, 0.70, 0.737, half - 0.02), STRIPE);
     for side in [-1.0, 1.0] {
-        let y = side * (half - 0.23);
-        builder.block(vec3(axle + 0.55, y - 0.10, 0.30), vec3(axle + 0.72, y + 0.10, 0.435), FRONT_LAMP);
+        lamp(builder, tail - 0.006, side * LAMP_PLACE, 1.0, REAR_LAMP);
+        // Two pipes, and the fins of a diffuser.
+        builder.turn = Quat::about(LEFT, -0.5 * std::f64::consts::PI);
+        let offset = builder.offset;
+        builder.offset = offset + vec3(tail - 0.03, side * 0.075, 0.385);
+        builder.round(&[(0.052, -0.10), (0.052, 0.03), (0.042, 0.03), (0.040, -0.06), (0.0, -0.06)], 14, METAL);
+        builder.offset = offset;
+        builder.turn = math::IDENTITY;
+        for y in [0.20, 0.42] {
+            builder.solid(side * y, slice(tail + 0.02, 0.205, 0.30, 0.007), slice(tail + 0.34, 0.125, 0.15, 0.007), DARK);
+        }
     }
+    builder.solid(0.0, slice(tail + 0.005, 0.29, 0.31, 0.62), slice(tail + 0.36, 0.13, 0.15, 0.55), DARK);
+    // Around the lamps.
+    builder.block(vec3(tail - 0.004, -(half + 0.02), 0.44), vec3(tail + 0.05, half + 0.02, 0.455), PAINT);
 }
 
-/// Two thin arches over an axle's wheels, open at the sides. They clear the tyres in full bump. The front ones are
-/// narrow, so that steered wheels show.
-fn fenders(builder: &mut Builder, axle: f64, outer: f64, inner: f64, radius: f64) {
-    let (y, half) = (0.5 * (outer + inner), 0.5 * (outer - inner));
-    let top = 2.0 * radius + 0.13;
-    let plate = |x: f64, high: f64| slice(axle + x, high - 0.045, high, half);
-    let arch = [plate(-1.38 * radius, 1.55 * radius), plate(-0.7 * radius, top), plate(0.6 * radius, top), plate(1.42 * radius, 1.5 * radius)];
-    for i in 1..arch.len() {
-        builder.pair(y, arch[i - 1], arch[i], PAINT);
-    }
+/// How far the middle of a rear lamp is from the car's.
+const LAMP_PLACE: f64 = 0.46;
+const LAMP_HEIGHT: f64 = 0.585;
+
+/// A lying bar with round ends that looks to the back.
+fn lamp(builder: &mut Builder, x: f64, y: f64, size: f64, colour: Colour) {
+    let row = |far: f64| -> Vec<Vec3> {
+        (0..25)
+            .map(|i| {
+                let angle = angles_of(i % 24, 24).0;
+                let (sin, cos) = (angle.sin(), angle.cos());
+                let straight = if cos > 1e-9 { 0.085 } else if cos < -1e-9 { -0.085 } else { 0.0 };
+                vec3(x, y + far * (straight + 0.055 * size * cos), LAMP_HEIGHT + far * 0.055 * size * sin)
+            })
+            .collect()
+    };
+    builder.surface(&[row(0.0), row(1.0)], Side::AwayFrom(vec3(0.0, y, LAMP_HEIGHT)), colour);
 }
 
-/// The floor, the sides, the dashboard and the seats.
-fn middle(builder: &mut Builder, front: f64, rear: f64) {
-    let (dash, back) = (front - 0.52, rear + 0.50);
-    builder.solid(0.0, slice(back, 0.12, 0.20, 0.72), slice(dash, 0.12, 0.20, 0.72), DARK);
-    // The sides are lower beside the driver.
-    builder.pair(0.67, tapered(back, 0.13, 0.76, 0.11, 0.07), tapered(-0.05, 0.13, 0.62, 0.11, 0.07), PAINT);
-    builder.pair(0.67, tapered(-0.05, 0.13, 0.62, 0.11, 0.07), tapered(dash, 0.13, 0.74, 0.11, 0.07), PAINT);
-    // Between the cockpit and the front wheels.
-    builder.solid(0.0, tapered(dash, 0.13, 0.80, 0.78, 0.70), tapered(dash + 0.10, 0.13, 0.785, 0.70, 0.62), PAINT);
-    builder.solid(0.0, slice(dash - 0.13, 0.66, 0.77, 0.58), slice(dash - 0.004, 0.60, 0.815, 0.60), DARK);
-    builder.block(vec3(dash - 0.03, -0.59, 0.20), vec3(dash - 0.004, 0.59, 0.70), DARK);
-    // The hump over the driver's instruments.
-    builder.solid(HEAD.y, tapered(dash - 0.17, 0.74, 0.845, 0.17, 0.12), tapered(dash + 0.02, 0.74, 0.835, 0.17, 0.12), DARK);
-    // A low screen's frame.
-    builder.solid(0.0, slice(dash - 0.07, 0.888, 0.90, 0.58), slice(dash - 0.058, 0.888, 0.90, 0.58), METAL);
-    builder.pair(0.57, slice(dash - 0.07, 0.885, 0.90, 0.01), slice(dash + 0.05, 0.785, 0.80, 0.01), METAL);
+/// What shines when the driver brakes, over the dark lamps.
+pub(super) fn brake_lights(car: &CarInfo) -> Shape {
+    let mut builder = builder(car);
+    builder.is_lit = false;
+    let tail = Hull::new(car).tail();
     for side in [-1.0, 1.0] {
-        let y = side * HEAD.y;
-        builder.block(vec3(-0.42, y - 0.21, 0.20), vec3(0.10, y + 0.21, 0.34), SEAT);
-        builder.solid(y, slice(-0.60, 0.20, 0.88, 0.20), slice(-0.42, 0.20, 0.84, 0.22), SEAT);
-        // The mirrors.
-        let mirror = side * 0.81;
-        builder.block(vec3(dash - 0.04, mirror - 0.06, 0.80), vec3(dash + 0.02, mirror + 0.06, 0.875), PAINT);
-        builder.block(vec3(dash - 0.044, mirror - 0.053, 0.807), vec3(dash - 0.03, mirror + 0.053, 0.868), METAL);
-        builder.block(vec3(dash - 0.04, side * 0.72 - 0.02, 0.72), vec3(dash - 0.01, side * 0.72 + 0.02, 0.82), DARK);
+        lamp(&mut builder, tail - 0.010, side * LAMP_PLACE, 1.12, GLOW);
+        lamp(&mut builder, tail - 0.013, side * LAMP_PLACE, 0.45, GLOW_HEART);
     }
-    // The roll hoop is behind the heads.
-    let hoop = -0.66;
-    builder.pair(0.52, slice(hoop - 0.03, 0.60, 1.18, 0.03), slice(hoop + 0.03, 0.60, 1.18, 0.03), METAL);
-    builder.block(vec3(hoop - 0.03, -0.55, 1.18), vec3(hoop + 0.03, 0.55, 1.24), METAL);
+    // The third one is on the lip, where a camera above the car sees it too.
+    builder.solid(0.0, slice(tail - 0.060, 0.742, 0.771, 0.24), slice(tail - 0.028, 0.742, 0.771, 0.24), GLOW);
+    builder.finish()
 }
 
-fn driver(builder: &mut Builder) {
-    let y = HEAD.y;
-    builder.solid(y, tapered(-0.42, 0.34, 0.84, 0.16, 0.21), tapered(-0.16, 0.34, 0.80, 0.16, 0.18), [0.06, 0.10, 0.30]);
-    let offset = builder.offset;
-    builder.offset = offset + HEAD;
-    builder.round(&[(0.0, -0.14), (0.10, -0.13), (0.14, -0.04), (0.14, 0.04), (0.09, 0.12), (0.0, 0.145)], 12, HELMET);
-    builder.block(vec3(0.05, -0.10, -0.03), vec3(0.143, 0.10, 0.05), VISOR);
-    builder.offset = offset;
+fn underside(builder: &mut Builder, car: &CarInfo) {
+    let (front, rear) = (car.front.position, car.rear.position);
+    builder.solid(0.0, slice(rear - 0.45, 0.125, 0.16, 0.54), slice(front + 0.60, 0.125, 0.16, 0.46), DARK);
+    // It reaches out to the sills between the wheels.
+    builder.solid(0.0, slice(rear + 0.40, 0.118, 0.145, 0.80), slice(front - 0.40, 0.118, 0.145, 0.80), DARK);
 }
 
-fn rear_end(builder: &mut Builder, axle: f64, half: f64) {
-    let bulkhead = tapered(axle + 0.50, 0.14, 0.84, TAIL_HALF, TAIL_HALF - 0.06);
-    let crest = tapered(axle - 0.10, 0.14, 0.80, TAIL_HALF, TAIL_HALF - 0.08);
-    let end = tapered(axle - 0.60, 0.24, 0.72, TAIL_HALF, TAIL_HALF - 0.08);
-    // The cockpit's back wall, as wide as its sides.
-    builder.solid(0.0, tapered(axle + 0.42, 0.13, 0.76, 0.70, 0.66), tapered(axle + 0.50, 0.13, 0.76, 0.78, 0.74), PAINT);
-    builder.solid(0.0, crest, bulkhead, PAINT);
-    builder.solid(0.0, end, crest, PAINT);
-    builder.solid(0.0, slice(crest.x, 0.70, 0.806, 0.09), slice(bulkhead.x, 0.70, 0.846, 0.09), STRIPE);
-    builder.solid(0.0, slice(end.x - 0.004, 0.60, 0.726, 0.09), slice(crest.x, 0.70, 0.806, 0.09), STRIPE);
-    // The tail goes across behind the wheels, but only above their middle, so that they show from behind. Its back is
-    // dark, so that the lamps stand out.
-    builder.solid(0.0, tapered(axle - 0.68, 0.44, 0.69, half - 0.06, half - 0.10), tapered(axle - 0.42, 0.44, 0.67, half, half - 0.04), PAINT);
-    builder.block(vec3(axle - 0.692, -(half - 0.12), 0.465), vec3(axle - 0.60, half - 0.12, 0.655), DARK);
-    builder.solid(0.0, slice(axle - 0.64, 0.18, 0.44, TAIL_HALF), slice(axle - 0.40, 0.14, 0.44, TAIL_HALF), DARK);
-    for side in [-1.0, 1.0] {
-        let y = side * (half - 0.28);
-        builder.block(vec3(axle - 0.71, y - 0.13, 0.50), vec3(axle - 0.65, y + 0.13, 0.62), REAR_LAMP);
-        builder.block(vec3(axle - 0.73, side * 0.22 - 0.045, 0.25), vec3(axle - 0.62, side * 0.22 + 0.045, 0.33), METAL);
-        builder.block(vec3(axle - 0.60, side * 0.45 - 0.012, 0.70), vec3(axle - 0.50, side * 0.45 + 0.012, 0.90), DARK);
+/// Behind each seat, a hump that runs out over the tail, with a hoop in front of it.
+fn fairing(builder: &mut Builder, hull: &Hull, front: f64, y: f64) {
+    let long = 0.78;
+    let mut rows = Vec::new();
+    for x in spread(front, front - long, 12) {
+        let far = (front - x) / long;
+        let size = (1.0 - far * far).max(0.0);
+        let (half, high) = (0.07 + 0.11 * size, 0.03 + 0.20 * size * size.sqrt());
+        let base = hull.at(x.max(hull.tail()), hull.at_width(x, y.abs())).z - 0.03;
+        rows.push(
+            (0..13)
+                .map(|i| {
+                    let angle = std::f64::consts::PI * i as f64 / 12.0;
+                    vec3(x, y + half * angle.cos(), base + high * angle.sin())
+                })
+                .collect::<Vec<Vec3>>(),
+        );
     }
-    // A small wing.
-    builder.solid(0.0, slice(axle - 0.74, 0.925, 0.945, half - 0.12), slice(axle - 0.46, 0.89, 0.915, half - 0.12), STRIPE);
+    let foot: Vec<Vec3> = rows[0].iter().map(|p| vec3(p.x, y, 0.78)).collect();
+    builder.surface(&[rows[0].clone(), foot], Side::Towards(vec3(front + 1.0, y, 0.8)), DARK);
+    builder.surface(&rows, Side::AwayFrom(vec3(front - 0.4, y, 0.6)), PAINT);
+    let hoop: Vec<Vec3> = (0..13)
+        .map(|i| {
+            let angle = std::f64::consts::PI * i as f64 / 12.0;
+            vec3(front + 0.03, y + 0.185 * angle.cos(), 0.80 + 0.39 * angle.sin().max(0.0).sqrt())
+        })
+        .collect();
+    builder.tube(&hoop, 0.019, 8, METAL);
+}
+
+fn mirror(builder: &mut Builder, x: f64, side: f64) {
+    let middle = vec3(x, side * 0.835, 0.815);
+    let ring = |x: f64, size: f64| -> Vec<Vec3> {
+        (0..13)
+            .map(|i| {
+                let angle = angles_of(i % 12, 12).0;
+                middle + vec3(x, 0.082 * size * angle.cos(), 0.046 * size * angle.sin())
+            })
+            .collect()
+    };
+    let away = Side::AwayFrom(middle);
+    builder.surface(&[ring(-0.03, 1.0), ring(0.02, 0.95), ring(0.06, 0.6), ring(0.075, 0.0)], away, PAINT);
+    builder.surface(&[ring(-0.03, 1.0), ring(-0.03, 0.88), ring(-0.03, 0.0)], away, DARK);
+    builder.surface(&[ring(-0.032, 0.86), ring(-0.032, 0.0)], away, LAMP_GLASS);
+    builder.tube(&[vec3(x + 0.02, side * 0.73, 0.68), middle + vec3(0.02, 0.0, -0.02)], 0.012, 6, DARK);
+}
+
+/// The outline of everything, in white and without light, to be pressed flat onto the ground as a shadow.
+pub(super) fn shadow(car: &CarInfo) -> Shape {
+    let mut whole = shape(car);
+    let driver = cabin::driver(car);
+    let first = whole.vertices.len() as u32;
+    whole.vertices.extend(driver.vertices);
+    whole.indices.extend(driver.indices.iter().map(|index| index + first));
+    silhouette(whole)
+}
+
+pub(super) fn silhouette(mut shape: Shape) -> Shape {
+    for vertex in &mut shape.vertices {
+        vertex.normal = [0.0; 3];
+        vertex.colour = [1.0; 4];
+    }
+    shape
+}
+
+/// How little of the sky's light gets under the car: white at its edge and dark in the middle. It lies as high as the
+/// sills, and goes to the ground along the sun's rays, so that its edge is always within the car's shadow.
+pub(super) fn gloom(car: &CarInfo) -> Shape {
+    let mut builder = builder(car);
+    let (back, front) = (car.rear.position - 0.55, car.front.position + 0.62);
+    let rings: [(f64, f64); 4] = [(0.0, 0.16), (0.55, 0.20), (0.8, 0.45), (1.0, 1.0)];
+    let mut before: Vec<u32> = Vec::new();
+    for (size, light) in rings {
+        let mut row = Vec::new();
+        for i in 0..32 {
+            let angle = angles_of(i, 32).0;
+            // Between an ellipse and its rectangle.
+            let bulge = |c: f64| c.signum() * c.abs().sqrt();
+            let along = 0.5 * (back + front) + 0.5 * (front - back) * size * bulge(angle.cos());
+            row.push(builder.vertex(vec3(along, 0.70 * size * bulge(angle.sin()), 0.16), FORWARD, [light; 3]));
+        }
+        for i in 0..before.len() {
+            let next = (i + 1) % before.len();
+            builder.joined(before[i], row[i], row[next], before[next]);
+        }
+        before = row;
+    }
+    let mut shape = builder.finish();
+    for vertex in &mut shape.vertices {
+        vertex.normal = [0.0; 3];
+    }
+    shape
 }

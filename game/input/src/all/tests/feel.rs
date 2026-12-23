@@ -1,6 +1,6 @@
 use super::super::*;
-use math::{vec3, IDENTITY, ZERO};
-use tb_types::{Body, ControlInput, Fault, RawInput, Snapshot, Source, SurfaceKind, Wheel};
+use super::{car, near};
+use tb_types::{CarInfo, ControlInput, RawInput, Source};
 
 const LOCK: f64 = 0.5585;
 /// 100 km/h.
@@ -18,24 +18,39 @@ fn stick(steering: f64) -> RawInput {
     raw(Source::Gamepad, steering, 0.0, 0.0)
 }
 
+fn mouse(steering: f64) -> RawInput {
+    raw(Source::Mouse, steering, 0.0, 0.0)
+}
+
 fn key(steering: f64) -> RawInput {
     raw(Source::Keyboard, steering, 0.0, 0.0)
 }
 
-fn run(filter: &mut Filter, raw: &RawInput, speed: f64, seconds: f64) -> ControlInput {
-    let mut control = filter.step(raw, speed, TICK);
+fn moved(filter: &mut Filter, raw: &RawInput, motion: &Motion, seconds: f64) -> ControlInput {
+    let mut control = filter.step(raw, motion, TICK);
     for _ in 1..(seconds / TICK + 0.5) as u32 {
-        control = filter.step(raw, speed, TICK);
+        control = filter.step(raw, motion, TICK);
     }
     control
 }
 
-fn after(raw: &RawInput, speed: f64, seconds: f64) -> ControlInput {
-    run(&mut Filter::new(), raw, speed, seconds)
+/// Straight ahead.
+fn run(filter: &mut Filter, raw: &RawInput, speed: f64, seconds: f64) -> ControlInput {
+    moved(filter, raw, &Motion::straight(speed), seconds)
 }
 
-fn near(a: f64, b: f64) -> bool {
-    (a - b).abs() < 1e-6
+fn fresh() -> Filter {
+    Filter::new(&car())
+}
+
+/// In a left turn at 12.5 m/s with the tail 20 degrees out, since 12.5 * tan(20) = 4.55. The rear axle moves to the right
+/// by (4.55 + 1.105 * yaw_rate) / 12.5, which is more than 2 times the 0.1485 that its tyres hold best at.
+fn slide(yaw_rate: f64) -> Motion {
+    Motion { forward: 12.5, sideways: -4.55, yaw_rate, braking: 0.0 }
+}
+
+fn after(raw: &RawInput, speed: f64, seconds: f64) -> ControlInput {
+    run(&mut fresh(), raw, speed, seconds)
 }
 
 fn is_in_range(control: &ControlInput) -> bool {
@@ -57,11 +72,51 @@ fn full_lock_at_walking_speed() {
     }
 }
 
-/// 2.35 * 9.4 / 27.78^2 + 0.0785 = 0.10713 rad for the grip, and 0.3 * 9.4 / 27.78 = 0.10152 for a slide.
+/// The front tyres slip by 0.86 * 0.1669 - 0.438 * 0.1485 = 0.078491 more than the rear ones, and with 2.35 * 9.4 / 27.78^2
+/// = 0.0286286 that makes this at 100 km/h. The first drive had 0.10713.
+const GRIP: f64 = 0.1071196;
+/// 0.3 * 9.4 / 27.78, on top of it for a slide.
+const RESERVE: f64 = 0.10152;
+
 #[test]
 fn limits_at_100_km_h() {
-    assert!(near(after(&key(1.0), FAST, 2.0).steering * LOCK, 0.10712952));
-    assert!(near(after(&stick(1.0), FAST, 2.0).steering * LOCK, 0.10712952 + 0.10152));
+    assert!(near(after(&key(1.0), FAST, 2.0).steering * LOCK, GRIP));
+    assert!(near(after(&stick(1.0), FAST, 2.0).steering * LOCK, GRIP + RESERVE));
+    assert!(near(after(&mouse(1.0), FAST, 2.0).steering * LOCK, GRIP + RESERVE));
+}
+
+/// 3 m of wheelbase turn the wheels by 0.65 * 9.4 / 27.78^2 = 0.0079186 rad more, and 8 degrees of lock end at that.
+#[test]
+fn limits_go_by_the_car() {
+    let mut other = car();
+    other.front.position += 0.65;
+    let mut filter = Filter::new(&other);
+    assert!(near(run(&mut filter, &key(1.0), FAST, 2.0).steering * LOCK, GRIP + 0.0079186));
+    other.steering_lock = 0.14;
+    let mut filter = Filter::new(&other);
+    assert!(near(run(&mut filter, &stick(1.0), FAST, 2.0).steering, 1.0));
+    assert!(near(run(&mut filter, &key(1.0), FAST, 2.0).steering, (GRIP + 0.0079186) / 0.14));
+}
+
+#[test]
+fn a_car_with_bad_numbers_does_no_harm() {
+    for bad in [f64::NAN, f64::INFINITY, 0.0, -1.0, 1e300] {
+        for case in 0..4 {
+            let mut odd: CarInfo = car();
+            match case {
+                0 => odd.steering_lock = bad,
+                1 => odd.front.position = bad,
+                2 => odd.rear.peak_slip_tangent = bad,
+                _ => odd.front.peak_slip_tangent = bad,
+            }
+            let mut filter = Filter::new(&odd);
+            for i in 0..300 {
+                let hand = if i < 100 { 1.0 } else { -1.0 };
+                assert!(is_in_range(&filter.step(&key(hand), &slide(1.0), 0.01)));
+                assert!(is_in_range(&filter.step(&stick(hand), &slide(-1.0), 0.01)));
+            }
+        }
+    }
 }
 
 #[test]
@@ -91,9 +146,9 @@ fn faster_means_less_lock() {
 
 #[test]
 fn turning_in_takes_its_time() {
-    // 0.10713 rad in 0.4 s and 0.7 s.
-    assert!(near(after(&stick(1.0), FAST, 0.1).steering * LOCK, 0.10712952 / 4.0));
-    assert!(near(after(&key(1.0), FAST, 0.1).steering * LOCK, 0.10712952 / 7.0));
+    // The grip's angle in 0.4 s and 0.7 s.
+    assert!(near(after(&stick(1.0), FAST, 0.1).steering * LOCK, GRIP / 4.0));
+    assert!(near(after(&key(1.0), FAST, 0.1).steering * LOCK, GRIP / 7.0));
 }
 
 #[test]
@@ -102,10 +157,10 @@ fn return_and_countersteer_are_quicker() {
     let speed = 12.5;
     for source in [Source::Gamepad, Source::Keyboard] {
         let (left, right) = (raw(source, 1.0, 0.0, 0.0), raw(source, -1.0, 0.0, 0.0));
-        let mut filter = Filter::new();
+        let mut filter = fresh();
         let turned = run(&mut filter, &left, speed, 1.0).steering;
         let mut to_centre = 0;
-        while filter.step(&right, speed, TICK).steering > 0.0 {
+        while filter.step(&right, &Motion::straight(speed), TICK).steering > 0.0 {
             to_centre += 1;
         }
         // 25 degrees at 180 degrees/s, and less than that with a key.
@@ -113,40 +168,127 @@ fn return_and_countersteer_are_quicker() {
         // From there on at least twice as quick as into a turn.
         let countered = run(&mut filter, &right, speed, 0.1).steering;
         assert!(countered < 2.0 * after(&right, speed, 0.1).steering);
-        // 20 degrees within a third of a second.
-        assert!(run(&mut filter, &right, speed, 0.23).steering * LOCK < -0.349);
+        // Against a slide, 20 degrees within a third of a second.
+        let mut filter = fresh();
+        run(&mut filter, &left, speed, 1.0);
+        assert!(moved(&mut filter, &right, &slide(1.0), 0.33).steering * LOCK < -0.349);
     }
 }
 
-/// 0.10713 rad is the limit of the grip at 100 km/h, and 0.10152 the reserve on top of it.
+/// The second of two bends isn't a slide.
 #[test]
-fn held_countersteer_keeps_its_lock() {
-    let mut filter = Filter::new();
-    run(&mut filter, &key(1.0), FAST, 1.0);
-    // Much longer than the filter remembers the turn to the left.
-    for _ in 0..4 {
-        assert!(near(run(&mut filter, &key(-1.0), FAST, 1.0).steering * LOCK, -0.10712952 - 0.10152));
+fn a_key_turns_into_the_next_bend_like_into_the_first() {
+    let mut filter = fresh();
+    for side in [1.0, -1.0, 1.0] {
+        for _ in 0..3 {
+            assert!(near(run(&mut filter, &key(side), FAST, 1.0).steering * LOCK, side * GRIP));
+        }
     }
-    // It is over once the key is up, and the next turn is an ordinary one to either side.
-    for side in [-1.0, 1.0] {
-        run(&mut filter, &key(0.0), FAST, 1.2);
-        assert!(near(run(&mut filter, &key(side), FAST, 2.0).steering * LOCK, side * 0.10712952));
+}
+
+/// The front axle goes to the right by (4.55 - 1.245) / 12.5 = 0.2644, and the car turns by more than its grip holds, so 0.6
+/// * 0.1669 = 0.10014 come on top.
+#[test]
+fn a_key_points_the_wheels_to_where_a_slide_goes() {
+    let mut filter = fresh();
+    run(&mut filter, &key(1.0), 12.5, 1.0);
+    assert!(near(moved(&mut filter, &key(-1.0), &slide(1.0), 1.0).steering * LOCK, -0.36454));
+    // Once the car stops turning, only the direction counts: 4.55 / 12.5.
+    assert!(near(moved(&mut filter, &key(-1.0), &slide(0.0), 0.3).steering * LOCK, -0.364));
+    // When the tail comes back quickly, 1 rad/s is again more than the grip holds: (4.55 + 1.245) / 12.5 - 0.10014.
+    assert!(near(moved(&mut filter, &key(-1.0), &slide(-1.0), 0.3).steering * LOCK, -0.36346));
+    // When it is over, the key is one for a turn. That is 2.35 * 9.4 / 12.5^2 + 0.078491.
+    assert!(near(run(&mut filter, &key(-1.0), 12.5, 1.5).steering * LOCK, -0.219867));
+}
+
+/// So a driver who does nothing, or the wrong thing, spins.
+#[test]
+fn a_slide_steers_nothing_by_itself() {
+    for source in [Source::Gamepad, Source::Keyboard, Source::Mouse] {
+        assert!(moved(&mut fresh(), &raw(source, 0.0, 1.0, 0.0), &slide(1.0), 2.0).steering == 0.0);
     }
+    // At 13.302 m/s over the ground: 2.35 * 9.4 / 13.302^2 + 0.078491.
+    assert!(near(moved(&mut fresh(), &key(1.0), &slide(0.5), 2.0).steering * LOCK, 0.203327));
+}
+
+/// One place of the stick is one angle, also in the second bend, but the reserve waits for a slide or for a second.
+#[test]
+fn a_flick_of_the_stick_has_no_reserve_at_first() {
+    let mut filter = fresh();
+    run(&mut filter, &stick(1.0), FAST, 1.5);
+    let early = run(&mut filter, &stick(-1.0), FAST, 0.5).steering * LOCK;
+    assert!(early < -0.9 * GRIP && early > -1.05 * GRIP);
+    assert!(near(run(&mut filter, &stick(-1.0), FAST, 2.0).steering * LOCK, -GRIP - RESERVE));
+    let mut filter = fresh();
+    moved(&mut filter, &stick(1.0), &Motion::straight(12.5), 1.0);
+    // 0.203327 as above, and 0.3 * 9.4 / 13.30235 = 0.211993.
+    let against = moved(&mut filter, &stick(-1.0), &slide(1.0), 0.5).steering * LOCK;
+    assert!(near(against, -0.203327 - 0.211993));
+}
+
+/// At 27.78 m/s the grip holds 9.4 / 27.78 = 0.3384 rad/s. Two times that is half of the way from 1.5 to 2.5, where 0.7 * 0.5
+/// is taken off, and only on the way from one side to the other.
+#[test]
+fn hands_ease_off_in_a_swing() {
+    let swinging = Motion { yaw_rate: -0.6768, ..Motion::straight(FAST) };
+    let mut filter = fresh();
+    assert!(near(moved(&mut filter, &key(-1.0), &swinging, 2.0).steering * LOCK, -GRIP));
+    let mut filter = fresh();
+    run(&mut filter, &key(1.0), FAST, 1.5);
+    assert!(near(moved(&mut filter, &key(-1.0), &swinging, 2.0).steering * LOCK, -0.65 * GRIP));
+}
+
+/// Along its straight part: 0.8 * 0.5 + 0.2 * 0.125 = 0.425 of the grip's angle, and 0.5^8 of the reserve.
+#[test]
+fn a_mouse_steers_evenly_and_has_pedals_like_keys() {
+    let half = after(&mouse(0.5), FAST, 1.0).steering * LOCK;
+    assert!(near(half, 0.425 * GRIP + RESERVE / 256.0));
+    let quarter = after(&raw(Source::Mouse, 0.0, 1.0, 1.0), FAST, 0.25);
+    assert!(near(quarter.throttle, 0.5) && near(quarter.brake, 0.5));
+}
+
+#[test]
+fn a_key_brakes_as_hard_as_the_ground_holds() {
+    let pedal = raw(Source::Keyboard, 0.0, 0.0, 1.0);
+    let with = |braking: f64| Motion { braking, ..Motion::straight(FAST) };
+    let mut filter = fresh();
+    // At half of what the tyres hold it is the key's own rate, and in the middle between 0.85 and 1 half of that.
+    assert!(near(moved(&mut filter, &pedal, &with(0.5), 0.2).brake, 0.4));
+    assert!(near(moved(&mut filter, &pedal, &with(0.925), 0.1).brake, 0.5));
+    // At the limit it stays, and beyond it comes back at up to 6 per s.
+    assert!(near(moved(&mut filter, &pedal, &with(1.0), 0.5).brake, 0.5));
+    assert!(near(moved(&mut filter, &pedal, &with(3.0), 0.05).brake, 0.2));
+    // Letting go is quick, also when a wheel is just about to lock.
+    assert!(near(moved(&mut filter, &key(0.0), &with(1.01), 0.02).brake, 0.08));
+    assert!(moved(&mut filter, &pedal, &with(3.0), 0.5).brake == 0.0);
+    // A trigger does what the finger does.
+    let trigger = raw(Source::Gamepad, 0.0, 0.0, 0.8);
+    assert!(near(moved(&mut fresh(), &trigger, &with(3.0), 0.2).brake, 0.8));
 }
 
 #[test]
 fn hands_off_ends_at_zero() {
     for source in [Source::Gamepad, Source::Keyboard] {
         for speed in [0.0, 12.5, FAST, 70.0] {
-            let mut filter = Filter::new();
+            let mut filter = fresh();
             run(&mut filter, &raw(source, -0.83, 0.77, 0.91), speed, 1.0);
             let control = run(&mut filter, &raw(source, 0.0, 0.0, 0.0), speed, 0.6);
             assert!(control.steering == 0.0 && control.throttle == 0.0 && control.brake == 0.0);
             // Nothing of the past is left either.
             run(&mut filter, &raw(source, 0.0, 0.0, 0.0), speed, 0.6);
-            assert!(filter == Filter::new());
+            assert!(filter == fresh());
         }
     }
+}
+
+#[test]
+fn a_released_filter_is_a_new_one() {
+    let mut filter = fresh();
+    run(&mut filter, &raw(Source::Keyboard, 1.0, 1.0, 1.0), FAST, 0.7);
+    moved(&mut filter, &raw(Source::Keyboard, -1.0, 1.0, 1.0), &slide(1.0), 0.2);
+    assert!(filter != fresh());
+    filter.release();
+    assert!(filter == fresh());
 }
 
 #[test]
@@ -156,7 +298,7 @@ fn keys_build_up_the_pedals() {
     assert!(near(quarter.throttle, 0.5) && near(quarter.brake, 0.5));
     let full = after(&pedals, FAST, 1.0);
     assert!(full.throttle == 1.0 && full.brake == 0.66);
-    let mut filter = Filter::new();
+    let mut filter = fresh();
     run(&mut filter, &pedals, FAST, 1.0);
     assert!(near(run(&mut filter, &key(0.0), FAST, 0.1).throttle, 0.4));
 }
@@ -169,13 +311,15 @@ fn triggers_are_nearly_direct() {
 
 #[test]
 fn left_mirrors_right() {
-    for source in [Source::Gamepad, Source::Keyboard] {
-        let (mut one, mut other) = (Filter::new(), Filter::new());
+    for source in [Source::Gamepad, Source::Keyboard, Source::Mouse] {
+        let (mut one, mut other) = (fresh(), fresh());
         for i in 0..4000 {
             let hand = [1.0, -0.6, 0.0, -1.0, 0.3][i / 170 % 5];
-            let speed = 5.0 + 0.01 * i as f64;
-            let left = one.step(&raw(source, hand, 0.0, 0.0), speed, TICK).steering;
-            assert!(left == -other.step(&raw(source, -hand, 0.0, 0.0), speed, TICK).steering);
+            let (forward, share) = (5.0 + 0.01 * i as f64, (i / 230 % 7) as f64 / 3.0 - 1.0);
+            let motion = Motion { forward, sideways: 0.4 * share * forward, yaw_rate: -share, braking: 0.0 };
+            let mirrored = Motion { sideways: -motion.sideways, yaw_rate: share, ..motion };
+            let left = one.step(&raw(source, hand, 0.0, 0.0), &motion, TICK).steering;
+            assert!(left == -other.step(&raw(source, -hand, 0.0, 0.0), &mirrored, TICK).steering);
         }
     }
 }
@@ -184,8 +328,8 @@ fn left_mirrors_right() {
 #[test]
 fn never_jumps_or_leaves_its_range() {
     let odd = [0.0, 1.0, -1.0, 0.4, f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300, -0.0, 1e-300, 55.0];
-    let mut filter = Filter::new();
-    let mut before = filter.step(&key(0.0), 0.0, 0.0);
+    let mut filter = fresh();
+    let mut before = filter.step(&key(0.0), &Motion::REST, 0.0);
     let mut random: u32 = 1;
     let mut value = 0.0;
     for i in 0..60_000 {
@@ -193,7 +337,7 @@ fn never_jumps_or_leaves_its_range() {
             random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             value = odd[(random >> 16) as usize % odd.len()];
         }
-        let source = if random & 0x1000_0000 == 0 { Source::Gamepad } else { Source::Keyboard };
+        let source = [Source::Gamepad, Source::Keyboard, Source::Mouse][(random >> 28) as usize % 3];
         let input = RawInput {
             steering: value,
             throttle: if i % 3 == 0 { value } else { 1.0 },
@@ -202,8 +346,13 @@ fn never_jumps_or_leaves_its_range() {
             shift_down: i / 2,
             source,
         };
-        let speed = if i % 7 == 0 { value } else { 20.0 };
-        let now = filter.step(&input, speed, TICK);
+        let motion = Motion {
+            forward: if i % 7 == 0 { value } else { 20.0 },
+            sideways: if i % 11 < 3 { value } else { -5.0 },
+            yaw_rate: if i % 13 < 4 { value } else { 0.8 },
+            braking: if i % 17 < 5 { value } else { 0.9 },
+        };
+        let now = filter.step(&input, &motion, TICK);
         assert!(is_in_range(&now) && now.shift_up == i && now.shift_down == i / 2);
         assert!((now.steering - before.steering).abs() < STEERING_STEP);
         assert!((now.throttle - before.throttle).abs() < PEDAL_STEP && (now.brake - before.brake).abs() < PEDAL_STEP);
@@ -214,14 +363,14 @@ fn never_jumps_or_leaves_its_range() {
 #[test]
 fn odd_ticks_do_no_harm() {
     for dt in [f64::NAN, f64::INFINITY, -1.0, 0.0, 1e300] {
-        let mut filter = Filter::new();
+        let mut filter = fresh();
         for _ in 0..100 {
-            assert!(is_in_range(&filter.step(&raw(Source::Gamepad, 1.0, 1.0, 1.0), FAST, dt)));
+            assert!(is_in_range(&filter.step(&raw(Source::Gamepad, 1.0, 1.0, 1.0), &Motion::straight(FAST), dt)));
         }
         // Time that doesn't pass or isn't a number moves nothing.
-        assert!(dt == 1e300 || filter == Filter::new());
+        assert!(dt == 1e300 || filter == fresh());
         run(&mut filter, &stick(0.0), FAST, 2.0);
-        assert!(filter == Filter::new());
+        assert!(filter == fresh());
     }
 }
 
@@ -230,102 +379,19 @@ fn odd_ticks_do_no_harm() {
 fn tick_length_hardly_matters() {
     for source in [Source::Gamepad, Source::Keyboard] {
         for speed in [12.5, FAST, 50.0] {
-            let (mut fine, mut coarse) = (Filter::new(), Filter::new());
+            let (mut fine, mut coarse) = (fresh(), fresh());
             for i in 0..240 {
                 let hand = if i < 100 { 1.0 } else if i < 160 { -1.0 } else { 0.0 };
                 let input = raw(source, hand, hand.abs(), 0.0);
-                let slow = coarse.step(&input, speed, 0.01);
+                let slow = coarse.step(&input, &Motion::straight(speed), 0.01);
                 let mut quick = slow;
                 for _ in 0..10 {
-                    quick = fine.step(&input, speed, 0.001);
+                    quick = fine.step(&input, &Motion::straight(speed), 0.001);
                 }
                 // One long tick of the quickest rate is 0.056 of the lock.
                 assert!((slow.steering - quick.steering).abs() < 0.06);
                 assert!((slow.throttle - quick.throttle).abs() < 1e-9);
             }
-        }
-    }
-}
-
-fn wheel((slip_ratio, slip_tangent): (f64, f64)) -> Wheel {
-    Wheel {
-        centre: ZERO,
-        steer: 0.0,
-        lean: 0.0,
-        angle: 0.0,
-        spin: 0.0,
-        load: 2500.0,
-        slip_ratio,
-        slip_tangent,
-        grip_used: 0.0,
-        surface: SurfaceKind::Asphalt,
-    }
-}
-
-/// `slips` has the ratio and the tangent of each wheel.
-fn snapshot(speed: f64, slips: [(f64, f64); 4]) -> Snapshot {
-    Snapshot {
-        tick: 0,
-        epoch: 0,
-        fault: None,
-        body: Body { position: ZERO, velocity: vec3(speed, 0.0, 0.0), orientation: IDENTITY, angular_velocity: ZERO },
-        acceleration: ZERO,
-        wheels: [wheel(slips[0]), wheel(slips[1]), wheel(slips[2]), wheel(slips[3])],
-        engine_speed: 100.0,
-        engine_torque: 0.0,
-        is_stalled: false,
-        gear: 1,
-        next_gear: 1,
-        control: ControlInput::NONE,
-        rack_force: 0.0,
-        place: None,
-        last_blow: None,
-    }
-}
-
-const ROLLS: (f64, f64) = (0.01, -0.03);
-
-#[test]
-fn rumble_tells_the_axles_apart() {
-    assert!(rumble(&snapshot(30.0, [ROLLS; 4])) == (0.0, 0.0));
-    // Locked wheels in front, which is 8 times the peak.
-    assert!(rumble(&snapshot(30.0, [(-1.0, 0.0), ROLLS, ROLLS, ROLLS])) == (1.0, 0.0));
-    // 1.95 times the peak is halfway from 0.9 to 3.
-    let (low, high) = rumble(&snapshot(30.0, [ROLLS, ROLLS, ROLLS, (0.0, 1.95 * 0.16)]));
-    assert!(low == 0.0 && near(high, 0.5));
-    // Halfway from creeping to moving.
-    let (low, _) = rumble(&snapshot(2.5, [(-1.0, 0.0); 4]));
-    assert!(near(low, 0.5));
-}
-
-#[test]
-fn rumble_is_off_when_nothing_slides() {
-    let sliding = snapshot(30.0, [(-1.0, 0.5); 4]);
-    assert!(rumble(&sliding) == (1.0, 1.0));
-    // At rest, in the air and after a fault.
-    assert!(rumble(&snapshot(0.0, [(-1.0, 0.5); 4])) == (0.0, 0.0));
-    let mut flying = sliding;
-    for wheel in &mut flying.wheels {
-        wheel.load = 0.0;
-    }
-    assert!(rumble(&flying) == (0.0, 0.0));
-    let mut faulted = sliding;
-    faulted.fault = Some(Fault::NotFinite);
-    assert!(rumble(&faulted) == (0.0, 0.0));
-}
-
-#[test]
-fn rumble_survives_bad_numbers() {
-    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300] {
-        for case in 0..3 {
-            let mut odd = snapshot(30.0, [(0.5, 0.5); 4]);
-            match case {
-                0 => odd.wheels[0].slip_ratio = bad,
-                1 => odd.body.velocity.x = bad,
-                _ => odd.wheels[2].load = bad,
-            }
-            let (low, high) = rumble(&odd);
-            assert!(low >= 0.0 && low <= 1.0 && high >= 0.0 && high <= 1.0);
         }
     }
 }

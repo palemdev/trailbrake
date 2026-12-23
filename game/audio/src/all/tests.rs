@@ -1,0 +1,336 @@
+use super::tools::{Chance, Filter, HIGHEST_RATE, LOWEST_RATE};
+use super::{Pace, Voice, Volumes};
+use math::{vec3, IDENTITY};
+use tb_types::{AxleInfo, Blow, Body, CarInfo, ControlInput, Fault, Snapshot, SurfaceKind, Wheel, RPM_PER_RAD_S};
+
+const RATE: u32 = 48000;
+
+fn car() -> CarInfo {
+    let axle = AxleInfo { position: 1.2, track: 1.5, wheel_radius: 0.3, wheel_width: 0.2, load_at_rest: 2500.0, peak_slip_ratio: 0.1, peak_slip_tangent: 0.1 };
+    CarInfo {
+        front: axle,
+        rear: AxleInfo { position: -1.2, ..axle },
+        mass_height: 0.45,
+        steering_lock: 0.5,
+        idle_speed: 90.0,
+        speed_limit: 780.0,
+        peak_torque: 200.0,
+        cylinders: 4,
+        shift_speeds: vec![750.0; 5],
+    }
+}
+
+fn shot(rpm: f64, torque: f64, throttle: f64, speed: f64) -> Snapshot {
+    let wheel = Wheel {
+        centre: vec3(1.2, 0.7, -0.1),
+        steer: 0.0,
+        lean: 0.0,
+        spin: speed / 0.3,
+        angle: 0.0,
+        load: 2500.0,
+        slip_ratio: 0.0,
+        slip_tangent: 0.0,
+        grip_used: 0.1,
+        surface: SurfaceKind::Asphalt,
+    };
+    Snapshot {
+        tick: 0,
+        epoch: 1,
+        fault: None,
+        body: Body { position: vec3(0.0, 0.0, 0.5), velocity: vec3(speed, 0.0, 0.0), orientation: IDENTITY, angular_velocity: vec3(0.0, 0.0, 0.0) },
+        acceleration: vec3(0.0, 0.0, 9.81),
+        wheels: [wheel; 4],
+        engine_speed: rpm / RPM_PER_RAD_S,
+        engine_torque: torque,
+        is_stalled: false,
+        gear: 3,
+        next_gear: 3,
+        control: ControlInput { throttle, ..ControlInput::NONE },
+        rack_force: 0.0,
+        place: None,
+        last_blow: None,
+    }
+}
+
+/// Seconds of sound, in blocks of 10 ms.
+fn play(voice: &mut Voice, shot: Option<&Snapshot>, seconds: f64) -> Vec<f32> {
+    let mut samples = vec![0.0f32; (seconds * RATE as f64) as usize];
+    let mut at = 0;
+    while at < samples.len() {
+        let end = (at + 480).min(samples.len());
+        voice.play(shot, &mut samples[at..end]);
+        at = end;
+    }
+    samples
+}
+
+fn power(samples: &[f32]) -> f64 {
+    let mut sum = 0.0;
+    for x in samples {
+        sum += *x as f64 * *x as f64;
+    }
+    sum / samples.len().max(1) as f64
+}
+
+/// The power in a narrow band around a frequency.
+fn band(samples: &[f32], frequency: f64) -> f64 {
+    let mut filter = Filter::new(frequency, 30.0, RATE as f64);
+    let mut sum = 0.0;
+    for x in samples {
+        let y = filter.next(*x as f64).band;
+        sum += y * y;
+    }
+    sum / samples.len().max(1) as f64
+}
+
+fn is_safe(samples: &[f32]) -> bool {
+    samples.iter().all(|x| x.is_finite() && x.abs() <= 1.0)
+}
+
+fn is_silent(samples: &[f32]) -> bool {
+    samples.iter().all(|x| *x == 0.0)
+}
+
+#[test]
+fn any_snapshot_gives_safe_samples() {
+    let bad = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300, 0.0, 1e-300, 5000.0, -5000.0];
+    let mut voice = Voice::new(&car(), RATE);
+    for (i, x) in bad.iter().enumerate() {
+        for (j, y) in bad.iter().enumerate() {
+            let mut all = shot(*x, *y, *x, *y);
+            all.epoch = (i / 4) as u64;
+            all.gear = j as i32 - 4;
+            all.last_blow = Some(Blow { tick: j as u64, speed: *x });
+            for k in 0..4 {
+                let wheel = &mut all.wheels[k];
+                wheel.spin = *y;
+                wheel.load = *x;
+                wheel.slip_ratio = *y;
+                wheel.slip_tangent = *x;
+                wheel.grip_used = *y;
+                wheel.surface = [SurfaceKind::Asphalt, SurfaceKind::Kerb, SurfaceKind::Grass, SurfaceKind::Gravel][(k + j) % 4];
+            }
+            assert!(is_safe(&play(&mut voice, Some(&all), 0.03)));
+        }
+    }
+    // It goes on as if nothing had been.
+    let after = play(&mut voice, Some(&shot(4000.0, 150.0, 0.8, 30.0)), 0.5);
+    assert!(is_safe(&after) && power(&after[12000..]) > 1e-4);
+}
+
+#[test]
+fn any_car_and_rate_give_safe_samples() {
+    for x in [f64::NAN, f64::INFINITY, -1.0, 0.0, 1e-300, 1e300] {
+        for (cylinders, rate) in [(0, 0), (1, 8000), (4, 44100), (12, u32::MAX), (u32::MAX, 96000)] {
+            let axle = AxleInfo { wheel_radius: x, load_at_rest: x, ..car().front };
+            let odd = CarInfo { front: axle, rear: axle, idle_speed: x, speed_limit: x, peak_torque: x, cylinders, ..car() };
+            let mut voice = Voice::new(&odd, rate);
+            assert!(is_safe(&play(&mut voice, Some(&shot(7000.0, 200.0, 1.0, 50.0)), 0.1)));
+        }
+    }
+}
+
+#[test]
+fn stays_calm_at_any_rate_and_speed() {
+    for rate in [LOWEST_RATE, 22050, 44100, 96000, HIGHEST_RATE] {
+        for rpm in [0.0, 300.0, 3000.0, 9000.0, 19000.0] {
+            let mut voice = Voice::new(&car(), rate);
+            let mut samples = vec![0.0f32; rate as usize / 3];
+            voice.play(Some(&shot(rpm, 200.0, 1.0, 20.0)), &mut samples);
+            assert!(is_safe(&samples));
+            // Pipes that swing by themselves would drive it to the limit.
+            assert!(power(&samples) < 0.25);
+        }
+    }
+}
+
+#[test]
+fn blocks_of_any_length_give_the_same_sound() {
+    let mut sliding = shot(5000.0, 180.0, 0.9, 30.0);
+    sliding.wheels[0].grip_used = 1.5;
+    sliding.wheels[0].slip_tangent = 0.3;
+    let mut whole = vec![0.0f32; 24000];
+    Voice::new(&car(), RATE).play(Some(&sliding), &mut whole);
+    for lengths in [[1, 1, 1], [7, 0, 480], [31, 32, 33], [960, 241, 5]] {
+        let mut voice = Voice::new(&car(), RATE);
+        let mut pieces = vec![0.0f32; 24000];
+        let (mut at, mut i) = (0, 0);
+        while at < pieces.len() {
+            let end = (at + lengths[i % 3]).min(pieces.len());
+            voice.play(Some(&sliding), &mut pieces[at..end]);
+            at = end;
+            i += 1;
+        }
+        assert!(whole == pieces);
+    }
+}
+
+#[test]
+fn a_pause_fades_to_silence_and_back() {
+    let driving = shot(4000.0, 200.0, 1.0, 30.0);
+    let mut voice = Voice::new(&car(), RATE);
+    assert!(is_silent(&play(&mut voice, None, 0.1)));
+    let before = play(&mut voice, Some(&driving), 0.5);
+    let pause = play(&mut voice, None, 0.3);
+    // It takes 50 ms, and is quieter at the end of them.
+    assert!(power(&pause[..480]) > 0.3 * power(&before[12000..]));
+    assert!(power(&pause[1920..2400]) < 0.1 * power(&before[12000..]));
+    assert!(is_silent(&pause[2401..]));
+    let after = play(&mut voice, Some(&driving), 0.5);
+    assert!(after[0].abs() < 0.001);
+    assert!(power(&after[12000..]) > 0.5 * power(&before[12000..]));
+}
+
+#[test]
+fn a_fault_is_silent_and_a_new_epoch_fades() {
+    let mut driving = shot(4000.0, 200.0, 1.0, 30.0);
+    let mut voice = Voice::new(&car(), RATE);
+    let before = play(&mut voice, Some(&driving), 0.5);
+    driving.epoch += 1;
+    let mut block = vec![0.0f32; 9600];
+    voice.play(Some(&driving), &mut block);
+    // The old scene is gone after 50 ms, and the new one comes in the same block.
+    assert!(power(&block[2300..2500]) < 0.01 * power(&before[12000..]));
+    assert!(power(&block[7000..]) > 0.3 * power(&before[12000..]));
+    driving.fault = Some(Fault::NotFinite);
+    let _ = play(&mut voice, Some(&driving), 0.1);
+    assert!(is_silent(&play(&mut voice, Some(&driving), 0.1)));
+}
+
+#[test]
+fn a_blow_is_heard_once() {
+    let quiet = shot(900.0, 0.0, 0.0, 0.0);
+    let mut blown = quiet;
+    blown.last_blow = Some(Blow { tick: 7, speed: 10.0 });
+    let mut voice = Voice::new(&car(), RATE);
+    let before = power(&play(&mut voice, Some(&quiet), 1.0)[24000..]);
+    assert!(power(&play(&mut voice, Some(&blown), 0.2)) > 20.0 * before);
+    let _ = play(&mut voice, Some(&blown), 2.0);
+    assert!(power(&play(&mut voice, Some(&blown), 1.0)) < 2.0 * before);
+    // One that is already past when the sound begins is not heard.
+    let mut late = Voice::new(&car(), RATE);
+    assert!(power(&play(&mut late, Some(&blown), 1.0)) < 2.0 * before);
+}
+
+#[test]
+fn a_four_hums_twice_per_turn() {
+    for rpm in [2400.0, 4200.0, 6000.0] {
+        let mut voice = Voice::new(&car(), RATE);
+        voice.set_volumes(Volumes { engine: 1.0, tyres: 0.0, around: 0.0 });
+        let sound = play(&mut voice, Some(&shot(rpm, 200.0, 1.0, 30.0)), 1.5);
+        let turn = rpm / 60.0;
+        let firing = band(&sound[24000..], 2.0 * turn);
+        for other in [0.5, 1.0, 1.5, 2.5, 3.0] {
+            assert!(firing > 5.0 * band(&sound[24000..], other * turn));
+        }
+    }
+}
+
+#[test]
+fn load_makes_the_engine_louder_and_brighter() {
+    let sound = |torque: f64, throttle: f64| {
+        let mut voice = Voice::new(&car(), RATE);
+        voice.set_volumes(Volumes { engine: 1.0, tyres: 0.0, around: 0.0 });
+        play(&mut voice, Some(&shot(4000.0, torque, throttle, 30.0)), 2.0)
+    };
+    let (loaded, coasting) = (sound(200.0, 1.0), sound(-30.0, 0.0));
+    assert!(power(&loaded[48000..]) > 3.0 * power(&coasting[48000..]));
+    let brightness = |samples: &[f32]| band(samples, 1600.0) / power(samples);
+    assert!(brightness(&loaded[48000..]) > 3.0 * brightness(&coasting[48000..]));
+}
+
+#[test]
+fn tyres_tell_how_near_the_limit_is() {
+    let sound = |grip_used: f64| {
+        let mut sliding = shot(4000.0, 60.0, 0.3, 25.0);
+        for wheel in &mut sliding.wheels {
+            wheel.grip_used = grip_used;
+            wheel.slip_tangent = 0.12 * grip_used;
+        }
+        let mut voice = Voice::new(&car(), RATE);
+        voice.set_volumes(Volumes { engine: 0.0, tyres: 1.0, around: 0.0 });
+        power(&play(&mut voice, Some(&sliding), 2.0)[48000..])
+    };
+    let steps = [sound(0.3), sound(0.75), sound(0.95), sound(1.2), sound(1.6)];
+    for i in 1..steps.len() {
+        assert!(steps[i] > 1.5 * steps[i - 1]);
+    }
+}
+
+#[test]
+fn volumes_are_held_to_their_range() {
+    let driving = shot(6000.0, 200.0, 1.0, 60.0);
+    let mut voice = Voice::new(&car(), RATE);
+    voice.set_volumes(Volumes { engine: f64::NAN, tyres: -3.0, around: 0.0 });
+    assert!(is_silent(&play(&mut voice, Some(&driving), 0.2)));
+    voice.set_volumes(Volumes { engine: 1e300, tyres: f64::INFINITY, around: 1e9 });
+    assert!(is_safe(&play(&mut voice, Some(&driving), 0.5)));
+}
+
+#[test]
+fn chance_is_even_and_loud_in_the_same_measure_at_any_rate() {
+    let mut chance = Chance::new(5, 192_000.0);
+    let (mut sum, mut noise) = (0.0, 0.0);
+    for _ in 0..100_000 {
+        let x = chance.next();
+        assert!(x.abs() <= 1.0);
+        sum += x;
+        let y = chance.noise();
+        noise += y * y;
+    }
+    assert!((sum / 1e5).abs() < 0.01);
+    assert!((noise / 1e5 - 4.0 / 3.0).abs() < 0.03);
+}
+
+/// A device that takes lumps of samples, and frames that take their time. Gives the shortest and longest queue in ms
+/// once it has settled, and the shortest and longest block of a steady frame.
+fn feed(lump: usize, frame: impl Fn(usize) -> f64) -> (f64, f64, usize) {
+    let mut pace = Pace::new(RATE);
+    let (mut queued, mut taken, mut time) = (0usize, 0.0, 0.0);
+    let (mut least, mut most, mut dry) = (1e9f64, 0.0f64, 0);
+    for i in 0..3000 {
+        let elapsed = frame(i);
+        time += elapsed;
+        while taken + lump as f64 <= time * RATE as f64 {
+            taken += lump as f64;
+            if queued < lump && i > 0 {
+                dry += 1;
+            }
+            queued = queued.saturating_sub(lump);
+        }
+        if i > 600 {
+            least = least.min(queued as f64 / 48.0);
+        }
+        queued += pace.next(queued, elapsed);
+        if i > 600 {
+            most = most.max(queued as f64 / 48.0);
+        }
+    }
+    (least, most, dry)
+}
+
+#[test]
+fn pace_keeps_the_queue_short_and_never_dry() {
+    for lump in [256, 512, 1024] {
+        for rate in [60.0, 144.0, 240.0] {
+            let (least, most, dry) = feed(lump, |_| 1.0 / rate);
+            assert!(dry == 0 && least > 5.0 && most < 80.0);
+        }
+    }
+    // Every hundredth frame takes 30 ms.
+    let (_, most, dry) = feed(512, |i| if i % 100 == 99 { 0.030 } else { 1.0 / 144.0 });
+    assert!(dry == 0 && most < 80.0);
+}
+
+#[test]
+fn pace_recovers_and_takes_any_number() {
+    let mut pace = Pace::new(RATE);
+    let first = pace.next(0, 0.016);
+    assert!(first > 1500 && first < 3000);
+    assert!(pace.next(0, 0.016) > 1500);
+    assert!(pace.next(usize::MAX, 0.016) == 0);
+    for elapsed in [f64::NAN, f64::INFINITY, -1.0, 1e300] {
+        assert!(pace.next(1500, elapsed) <= 6000);
+    }
+    assert!(Pace::new(0).next(0, 1.0) <= 1);
+}

@@ -1,0 +1,85 @@
+-- A time is only ever given for a lap that drove past every sector's start in order, by the contract of `after` alone.
+
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.lap_clock.specs use
+    After, Clean, Drives, EveryTimeIsARound, Follows, InOrder, OverLine, Passes, Quiet, Round, Sound, Step, Whole,
+    known, seen_at, time_of
+from Rattle.lap_clock.types use Completed, Course, Finished, News, Nothing, Running, Sight, State, Timed
+from std.Bool use Bool, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, some as Some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- What the lap at the end says of the lap at the beginning.
+record Since (course : Course) (now : State) (steps : List Step) (end : State) (last : Sight) (running : Running)
+    : Type 0 where
+  first : Running
+  is_first : now.stage ≡ Timed first
+  start : running.start ≡ first.start
+  clean : running.is_valid ≡ true → (first.is_valid ≡ true) × Clean course now steps
+  whole : running.is_whole ≡ true → first.is_whole ≡ true
+  in_order : running.is_whole ≡ true
+      → ((from to : ℕ) × (end.place ≡ Some from) × (seen_at course last ≡ Some to) × OverLine course from to)
+      → InOrder course first.sector now steps last
+
+since : (course : Course) (now : State) (steps : List Step) (end : State) (last : Sight) (running : Running)
+    → Quiet course now steps end → Sound course end → end.stage ≡ Timed running
+    → Since course now steps end last running
+since course now [] end last running is_end sound is_timed = record {
+  first = running;
+  is_first = ap (λ it. it.stage) is_end ∙ is_timed;
+  start = refl;
+  clean = λ is_valid. (is_valid, tt);
+  whole = λ is_whole. is_whole;
+  in_order = λ is_whole (from, to, at_from, at_to, over).
+      let (place, at_place, ahead) = sound.ahead running is_timed in
+      (from, to, ap (λ it. it.place) is_end ∙ at_from, at_to, over, grind (ahead is_whole, at_place, at_from));
+}
+since course now (step ∷ later) end last running (rules, nothing, quiet) sound is_timed =
+    let rest = since course step.state later end last running quiet sound is_timed in
+    let (before, was_timed, goes, follows) = rules.goes_on rest.first nothing rest.is_first in
+    record {
+      first = before;
+      is_first = was_timed;
+      start = rest.start ∙ goes.start;
+      clean = λ is_valid.
+          let (first_valid, others) = rest.clean is_valid in
+          let (was_valid, on_track, no_fault, drives) = goes.valid.0 first_valid in
+          (was_valid, (on_track, no_fault, follows no_fault, drives, others));
+      whole = λ is_whole. (goes.whole (rest.whole is_whole)).0;
+      in_order = λ is_whole crosses.
+          let others = rest.in_order is_whole crosses in
+          let passes = (goes.whole (rest.whole is_whole)).1 in
+          (rest.first.sector, passes, others);
+    }
+
+both : (a b : Bool) → (a && not b) ≡ true → (a ≡ true) × (b ≡ false)
+both a b is = grind
+
+completed_lap : {one other : Finished} {a b : Bool} → Completed one a ≡ Completed other b → one ≡ other
+completed_lap is = cc
+
+timed : {one other : Running} → Timed one ≡ Timed other → one ≡ other
+timed is = cc
+
+pub every_time_is_a_round : EveryTimeIsARound
+every_time_is_a_round course before begin end after first last news steps lap is_best starts some quiet sound ends =
+    let (_, (place, at_place, (sector, begun, in_sector, _, _))) = starts.crossing (starts.only some) in
+    let crosses = ends.only (λ is. absurd (grind_qf only is)) in
+    let (_, _, (from, to, at_from, at_to, over, _)) = crosses in
+    let ending = (ends.crossing crosses).0 in
+    let (running, whole) = ending.only lap is_best refl in
+    let (_, news_is, _, _) = ending.completed running whole in
+    let lap_is : lap ≡ time_of running last = completed_lap news_is in
+    let lap_since = since course begin steps end last running quiet sound whole.0 in
+    let is_first : Timed lap_since.first ≡ Timed (record {
+        start = first.tick; sector = sector; is_valid = not first.is_off; is_whole = true }) =
+      sym lap_since.is_first ∙ begun in
+    record {
+      time = grind;
+      in_order = (place, sector, at_place, in_sector,
+        rw (ap (λ it. it.sector) (timed is_first))
+          at (lap_since.in_order whole.1 (from, to, at_from, at_to, over)));
+      clean = λ is_valid. grind;
+    }

@@ -158,6 +158,11 @@ impl Backend {
         done(ffi::tb_window_restore())
     }
 
+    /// Hides the pointer and keeps it in the window, so that a mouse can steer without reaching an edge.
+    pub fn capture_mouse(&mut self, on: bool) -> Result<(), Error> {
+        done(ffi::tb_mouse_capture(if on { 1 } else { 0 }))
+    }
+
     pub fn stats(&self) -> Result<Stats, Error> {
         let mut stats = Stats::EMPTY;
         done(ffi::tb_stats(&mut stats))?;

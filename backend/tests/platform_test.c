@@ -125,6 +125,7 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_window_set_size(0, UINT32_MAX));
     REFUSED(tb_window_minimise());
     REFUSED(tb_window_restore());
+    REFUSED(tb_mouse_capture(1));
     REFUSED(tb_stats(bad));
     REFUSED(tb_mesh_create(bad, 100, bad, 300));
     REFUSED(tb_mesh_destroy(-1));
@@ -425,6 +426,7 @@ static void test_headless(void) {
     CHECK(tb_window_set_size(0, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_minimise() == TB_ERR_STATE);
     CHECK(tb_window_restore() == TB_ERR_STATE);
+    CHECK(tb_mouse_capture(1) == TB_ERR_STATE);
     TbCamera camera = good_camera();
     uint8_t rgba[2 * 3 * 4] = { 0 };
     CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0) == TB_ERR_STATE);
@@ -709,6 +711,15 @@ static void test_window(void) {
     discard_events();
     SDL_Event motion = event_of(SDL_EVENT_MOUSE_MOTION);
     motion.motion.xrel = 2.0f;
+    push(motion);
+    CHECK(drain(out, 8) == 1 && out[0].x == 3.0f);
+    // A captured mouse reports its own steps.
+    CHECK(tb_mouse_capture(2) == TB_OK && tb_mouse_capture(1) == TB_OK);
+    discard_events();
+    push(motion);
+    CHECK(drain(out, 8) == 1 && out[0].x == 2.0f);
+    CHECK(tb_mouse_capture(0) == TB_OK);
+    discard_events();
     push(motion);
     CHECK(drain(out, 8) == 1 && out[0].x == 3.0f);
     fake_density = NAN;

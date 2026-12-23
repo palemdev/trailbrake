@@ -6,7 +6,7 @@
 use math::{divide_or, vec3, Vec3, UP, ZERO};
 use tb_types::GRAVITY;
 
-use super::geometry::{axle_of, hub, scrub_of};
+use super::geometry::{axle_of, hub, lean_rate_of, recession_of, scrub_of, upright_turn_of};
 use super::suspension::strut_forces;
 use super::{ChassisParams, ChassisState, WheelContact, WheelForce};
 
@@ -26,6 +26,9 @@ struct Corner {
     /// What the ground does to the wheel at its centre. The moment leaves out what turns the wheel
     /// about its axle, and has what brakes and driveshafts do to the body in return.
     ground: Wrench,
+    /// What the spinning wheel does to its bearing by not wanting to turn with it. The body's moment
+    /// has it in it.
+    gyroscopic: Vec3,
     /// The body's force on the wheel along z, through the strut and the links.
     link: f64,
     /// The acceleration that the wheel would have if the body's and its own speeds stayed the same.
@@ -65,7 +68,7 @@ pub fn advance(
     ];
     let response = respond(params, state, &corners);
     integrate(state, &corners, response, dt);
-    rack_force(params, forces)
+    rack_force(params, forces, &corners)
 }
 
 fn corner(
@@ -89,25 +92,41 @@ fn corner(
         + contact.normal * force.aligning
         + axis * (force.forward * height - force.axle_torque);
     let spin = to_body.rotate(state.angular_velocity);
+    let push = to_body.rotate(grip);
+    // The bearing turns with the body, and leans about where the wheel points as the camber changes.
+    let axis_in_body = to_body.rotate(axis);
+    let leaning = axis_in_body.cross(UP) * -lean_rate_of(params, state, wheel);
+    let bearing = spin + leaning * state.travel_speed[wheel];
+    let gyroscopic = axis_in_body.cross(bearing) * force.angular_momentum;
+    // By virtual work: what each force and moment does as the wheel moves up by a metre.
+    let through_links = scrub_of(params, wheel) * push.y + recession_of(params, wheel) * push.x
+        - upright_turn_of(params, wheel) * force.upright_torque
+        + gyroscopic.dot(leaning);
     Corner {
         mass: axle_of(params, wheel).unsprung_mass,
         arm,
         ground: Wrench {
-            force: to_body.rotate(grip + contact.normal * contact.load),
-            moment: to_body.rotate(moment),
+            force: push + to_body.rotate(contact.normal) * contact.load,
+            moment: to_body.rotate(moment) + gyroscopic,
         },
-        link: scrub_of(params, wheel) * to_body.rotate(grip).y - strut,
+        gyroscopic,
+        link: through_links - strut,
         drift: spin.cross(spin.cross(arm)) + spin.cross(UP * (2.0 * state.travel_speed[wheel])),
     }
 }
 
-/// Drag at the centre of mass, and downforce at the axles.
+/// Drag above or below the centre of mass, and downforce at the axles. The car's shape presses it down
+/// only when it drives forwards.
 fn air(params: &ChassisParams, velocity: Vec3) -> Wrench {
-    let front = params.downforce_front * velocity.x * velocity.x;
-    let rear = params.downforce_rear * velocity.x * velocity.x;
+    let speed = velocity.length();
+    let pressure = if velocity.x > 0.0 { velocity.x * velocity.x } else { 0.0 };
+    let front = params.downforce_front * pressure;
+    let rear = params.downforce_rear * pressure;
+    let drag = vec3(params.drag * velocity.x, params.side_drag * velocity.y, params.drag * velocity.z) * -speed;
+    let lift = vec3(0.0, front * params.front.position + rear * params.rear.position, 0.0);
     Wrench {
-        force: velocity * (-params.drag * velocity.length()) - UP * (front + rear),
-        moment: vec3(0.0, front * params.front.position + rear * params.rear.position, 0.0),
+        force: drag - UP * (front + rear),
+        moment: (UP * (params.drag_height - params.mass_height)).cross(drag) + lift,
     }
 }
 
@@ -204,8 +223,8 @@ fn integrate(state: &mut ChassisState, corners: &[Corner; 4], response: Response
 
 /// The steering axis meets the ground ahead of the contact point, so a side force turns the wheel
 /// away from it.
-fn rack_force(params: &ChassisParams, forces: &[WheelForce; 4]) -> f64 {
-    let left = forces[0].aligning - params.steering_trail * forces[0].left;
-    let right = forces[1].aligning - params.steering_trail * forces[1].left;
+fn rack_force(params: &ChassisParams, forces: &[WheelForce; 4], corners: &[Corner; 4]) -> f64 {
+    let left = forces[0].aligning - params.steering_trail * forces[0].left + corners[0].gyroscopic.z;
+    let right = forces[1].aligning - params.steering_trail * forces[1].left + corners[1].gyroscopic.z;
     divide_or(left + right, params.steering_arm, 0.0)
 }

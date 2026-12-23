@@ -20,6 +20,9 @@ pub enum Source {
     /// Keys are all or nothing, so their filter has to build up steering and pedals over time.
     Keyboard,
     Gamepad,
+    /// The mouse turns a wheel, so the steering is where the driver put it. The pedals are buttons or keys, which are
+    /// all or nothing.
+    Mouse,
 }
 
 impl RawInput {

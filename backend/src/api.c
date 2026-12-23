@@ -311,6 +311,17 @@ int32_t tb_window_restore(void) {
     return window_request(SDL_RestoreWindow(window), "restoring the window");
 }
 
+// Any thread: `admit`. Any argument: only whether it is 0 counts. TB_ERR_STATE without a window. SDL returns at
+// once, since a window system only gets a message.
+int32_t tb_mouse_capture(uint32_t on) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (tb_platform_window() == NULL) return TB_ERR_STATE;
+    if (tb_platform_capture_mouse(on != 0)) return TB_OK;
+    tb_log("capturing the mouse: %s", SDL_GetError());
+    return TB_ERR_PLATFORM;
+}
+
 // Any thread: `admit`. Any arguments: null is refused, and one whole struct is written.
 int32_t tb_stats(TbStats *out) {
     int32_t refused = admit();

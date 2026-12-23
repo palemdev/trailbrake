@@ -18,11 +18,20 @@ use super::{Feedback, State};
 /// Whatever turns the wheels. The tests replace it.
 pub(super) trait Drive {
     fn step(&self, state: &mut PowertrainState, input: &PowertrainInput) -> PowertrainOutput;
+
+    /// Of one wheel about its axle.
+    fn wheel_inertia(&self) -> f64 {
+        0.0
+    }
 }
 
 impl Drive for PowertrainParams {
     fn step(&self, state: &mut PowertrainState, input: &PowertrainInput) -> PowertrainOutput {
         powertrain::step(self, state, input)
+    }
+
+    fn wheel_inertia(&self) -> f64 {
+        self.wheel_inertia
     }
 }
 
@@ -144,11 +153,12 @@ fn advance<R: Road, T: Grip, D: Drive>(
         tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[3], dt, 3),
     ];
     let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &contacts, &tyres, dt));
+    let momentum = state.powertrain.wheel_spin.map(|spin| spin * parts.drive.wheel_inertia());
     let forces = [
-        wheel_force(&tyres, &driven, 0),
-        wheel_force(&tyres, &driven, 1),
-        wheel_force(&tyres, &driven, 2),
-        wheel_force(&tyres, &driven, 3),
+        wheel_force(&tyres, &driven, momentum[0], 0),
+        wheel_force(&tyres, &driven, momentum[1], 1),
+        wheel_force(&tyres, &driven, momentum[2], 2),
+        wheel_force(&tyres, &driven, momentum[3], 3),
     ];
     let before = state.chassis;
     let rack_force = chassis::advance(parts.chassis, &mut state.chassis, &contacts, &forces, dt);
@@ -257,11 +267,13 @@ fn ground_torque(contact: &WheelContact, tyre: &TyreOutput) -> f64 {
     -tyre.forward * contact.rolling_radius
 }
 
-fn wheel_force(tyres: &[TyreOutput; 4], driven: &PowertrainOutput, wheel: usize) -> WheelForce {
+fn wheel_force(tyres: &[TyreOutput; 4], driven: &PowertrainOutput, momentum: f64, wheel: usize) -> WheelForce {
     WheelForce {
         forward: tyres[wheel].forward,
         left: tyres[wheel].left,
         aligning: tyres[wheel].aligning,
         axle_torque: driven.brake_torque[wheel] + driven.drive_torque[wheel],
+        upright_torque: driven.brake_torque[wheel],
+        angular_momentum: momentum,
     }
 }

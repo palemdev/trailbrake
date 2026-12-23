@@ -1,6 +1,6 @@
 //! A list of rectangles that grows, and the measures that put them on whole pixels.
 
-use super::sheet::{Cell, Round, Sheet, Size, WIDTH};
+use super::sheet::{Cell, Dashes, Round, Sheet, Size, WIDTH};
 use tb_types::{Quad, Texture};
 
 /// Linear red, green and blue, and how opaque.
@@ -78,7 +78,7 @@ pub(super) struct Canvas<'a> {
 
 impl<'a> Canvas<'a> {
     pub(super) fn new(sheet: &'a Sheet, letters: Texture, width: f64, height: f64) -> Canvas<'a> {
-        Canvas { sheet, letters, width, height, quads: Vec::new() }
+        Canvas { sheet, letters, width, height, quads: Vec::with_capacity(512) }
     }
 
     pub(super) fn into_quads(self) -> Vec<Quad> {
@@ -124,6 +124,24 @@ impl<'a> Canvas<'a> {
         if let Some(round) = nearest(&self.sheet.discs, radius) {
             let cell = round.cell;
             self.picture(area(x - radius, y - radius, 2.0 * radius, 2.0 * radius), cell, colour);
+        }
+    }
+
+    /// A short line with round ends, whose middle is at `x` and `y`. It is `DASH_LENGTH` thicknesses long, and `way` is
+    /// its direction in `DASH_WAYS`.
+    pub(super) fn dash(&mut self, x: f64, y: f64, way: usize, thickness: f64, colour: Colour) {
+        let mut found: Option<&Dashes> = None;
+        for dashes in &self.sheet.dashes {
+            if found.is_none() || dashes.thickness as f64 >= 0.95 * thickness {
+                found = Some(dashes);
+            }
+        }
+        if let Some(dashes) = found {
+            if way < dashes.cells.len() {
+                let cell = dashes.cells[way];
+                let side = cell.width as f64 * thickness / dashes.thickness as f64;
+                self.picture(area(x - 0.5 * side, y - 0.5 * side, side, side), cell, colour);
+            }
         }
     }
 
@@ -196,6 +214,20 @@ impl<'a> Canvas<'a> {
             Some(style) => width_of(&style, text),
             None => 0.0,
         }
+    }
+
+    /// How much wider a text gets by this character, in pixels. All of `face`'s sizes have it, or a question mark.
+    pub(super) fn width_of_letter(&self, code: u8, capital: f64) -> f64 {
+        match self.style("", capital) {
+            Some(style) => advance(&style, code),
+            None => 0.0,
+        }
+    }
+
+    /// `capital`, or less if `text` would get wider than `width` with it.
+    pub(super) fn fitting(&self, text: &str, capital: f64, width: f64) -> f64 {
+        let wide = self.measure(text, capital);
+        if wide > width { capital * width / wide } else { capital }
     }
 
     /// Writes `text` in capitals of about `capital` pixels, on the baseline `y`.

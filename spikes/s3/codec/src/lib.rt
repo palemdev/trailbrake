@@ -1,0 +1,14 @@
+//! Reads and writes numbers, flags, floats and byte strings as little-endian bytes, for snapshots, replays
+//! and network packets.
+//!
+//! `specs/Lib.antt` says what each value's bytes are, and what `Writes` and `Reads` promise. Every function is
+//! `#[total]`, so it ends and never panics, and none has a `requires`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod reader;
+mod writer;
+
+pub use reader::Reader;
+pub use writer::Writer;

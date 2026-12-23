@@ -1,0 +1,121 @@
+-- What each value's bytes are, and what writing and reading a value promise.
+
+pub mod Allows
+from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.core.specs.Numbers.Int use Fits, unsigned
+from RattleIeee.Bits use to_bits
+from RattleIeee.Float use Float, Format as FloatFormat, binary32, binary64
+from RattleIntegers.Integer use ℤ
+from RattleOwnership.References use RefValue
+from RattleSep.Proofs.Ieee.Class use fits
+from RattleTriples.Tests use T
+from native.List use length
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none as None, some as Some
+from std.Path use ◌≡◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+-- ---- The formats
+
+-- Which values a format holds, and the bytes of each.
+pub record Format (A : Type 0) : Type 1 where
+  pub Holds : A → Type 0
+  pub encode : A → Bytes
+
+-- `count` bytes, the lowest first.
+abbrev pub number : (count : ℕ) → Format ℕ
+number count = record { Holds = λ n. n < 256 ^ count; encode = little_endian count }
+
+abbrev pub u8 : Format ℕ
+u8 = number 1
+
+abbrev pub u16 : Format ℕ
+u16 = number 2
+
+abbrev pub u32 : Format ℕ
+u32 = number 4
+
+abbrev pub u64 : Format ℕ
+u64 = number 8
+
+-- Two's complement in `count` bytes.
+abbrev pub signed : (count : ℕ) → Format ℤ
+signed count = record {
+  Holds = Fits (8 * count);
+  encode = λ n. little_endian count (unsigned (8 * count) n);
+}
+
+abbrev pub i32 : Format ℤ
+i32 = signed 4
+
+abbrev pub i64 : Format ℤ
+i64 = signed 8
+
+-- One byte, which is 1 or 0.
+abbrev pub bool : Format Bool
+bool = record { Holds = λ _. Unit; encode = λ flag. [ cond flag 1 0 ] }
+
+-- The float's own bits. `Float` tells NaNs with different bits apart.
+abbrev pub float : (count : ℕ) → FloatFormat → Format Float
+float count format = record {
+  Holds = λ x. T (fits format x);
+  encode = λ x. little_endian count (to_bits format x);
+}
+
+abbrev pub f32 : Format Float
+f32 = float 4 binary32
+
+abbrev pub f64 : Format Float
+f64 = float 8 binary64
+
+-- The length in four bytes, and then the bytes.
+abbrev pub byte_string : (limit : ℕ) → Format Bytes
+byte_string limit = record {
+  Holds = λ bytes. length bytes ≤ limit;
+  encode = λ bytes. little_endian 4 (length bytes) ++ bytes;
+}
+
+-- The magic number in four bytes, and then the version in two.
+abbrev pub header : (magic : ℕ) → Format ℕ
+header magic = record {
+  Holds = λ version. version < 256 ^ 2;
+  encode = λ version. little_endian 4 magic ++ little_endian 2 version;
+}
+
+-- Bytes as they are. Only private functions use it.
+abbrev pub raw : (count : ℕ) → Format Bytes
+raw count = record { Holds = λ bytes. length bytes ≡ count; encode = λ bytes. bytes }
+
+-- ---- The claims
+
+-- Writing appends the value's bytes and changes nothing before them. The format holds the value, so the round trip
+-- below covers everything that is ever written.
+pub record Writes {A : Type 0} (format : Format A) (value : A) (old new : Bytes) : Type 0 where
+  pub holds : format.Holds value
+  pub appends : new ≡ old ++ format.encode value
+
+-- Reading takes `old` to `new`. Input is malformed if it doesn't start with the bytes of a value that the format
+-- holds. The first two fields say that the result is `None` for exactly that input.
+pub record Reads {A : Type 0} (format : Format A) (old : Bytes) (result : Option A) (new : Bytes)
+    : Type 0 where
+  -- The round trip: a value that was written comes back, and what followed it is left. `rest` may hold the values
+  -- that were written next, so this covers any sequence.
+  pub round_trip : (value : A) (rest : Bytes)
+      → format.Holds value
+      → old ≡ format.encode value ++ rest
+      → (result ≡ Some value) × (new ≡ rest)
+  -- What is accepted has the very bytes that the writer gives it, so each value has one encoding.
+  pub canonical : (value : A)
+      → result ≡ Some value
+      → format.Holds value × (old ≡ format.encode value ++ new)
+  -- Malformed input is left as it was.
+  pub unread : result ≡ None → new ≡ old
+
+-- The list that a result points to.
+abbrev pub seen : {A : Type 0} → Option (RefValue A) → Option A
+seen (Some reference) = Some reference.now
+seen None = None

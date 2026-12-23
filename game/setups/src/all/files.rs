@@ -5,7 +5,7 @@ use car_file::{parse_setup, write_setup, Setup};
 use tb_text::Unknown;
 use store::{Answer, Kind, Problem, Store, Ticket};
 
-const SETUP: Kind = Kind { ending: ".txt", most_bytes: 4096 };
+pub(super) const SETUP: Kind = Kind { ending: ".txt", most_bytes: 4096 };
 const TITLE: &str = "Setup ";
 
 /// One of the player's own.

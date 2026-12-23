@@ -1,6 +1,6 @@
 //! The page of the setups, and what the player's answers do there.
 
-use super::words::{heading, look, stopped, ways_out, Remedy, COMPLAINTS};
+use super::words::{complaints, heading, look, stopped, ways_out, Remedy};
 use super::{Choice, Outcome, Setups, MOST_OWN};
 use car_file::{Setup, Value};
 use menu::{Answer, Id, Item, Kind, Page, Place};
@@ -30,16 +30,17 @@ const VERY_CALM: f64 = 0.06;
 const AT_THE_LIMIT: f64 = 0.004;
 
 impl Setups {
-    /// `player_folder` is where the files are, for people who want to share one.
-    pub fn page(&self, player_folder: &str) -> Page {
+    /// `player_folder` is where the files are, for people who want to share one. `is_driving` if there is a drive to go on
+    /// with.
+    pub fn page(&self, player_folder: &str, is_driving: bool) -> Page {
         match self.sheet {
-            Sheet::Values => self.values_page(player_folder),
+            Sheet::Values => self.values_page(player_folder, is_driving),
             Sheet::Complaints => self.complaints_page(),
             Sheet::Deleting => self.deleting_page(),
         }
     }
 
-    fn values_page(&self, player_folder: &str) -> Page {
+    fn values_page(&self, player_folder: &str, is_driving: bool) -> Page {
         let now = self.now();
         let (options, at) = self.options();
         let mut choice = Item::new(CHOICE, "Setup", Kind::Choice { options, at });
@@ -73,7 +74,7 @@ impl Setups {
             copy.why_not = Some(format!("There are {MOST_OWN} setups of your own already. Delete one first."));
         }
         items.push(copy);
-        Page { text: self.text_of_page(), ..page("Car setup", items) }
+        Page { text: self.text_of_page(is_driving), ..page("Car setup", items) }
     }
 
     /// The names, and the number of the chosen one.
@@ -107,7 +108,7 @@ impl Setups {
             least: shown(least),
             most: shown(most),
             step: shown(range.step),
-            unit: String::from(look.unit),
+            unit: String::from(if look.unit == "N/mm" { "" } else { look.unit }),
         };
         let mut item = Item::new(VALUE + value as Id, look.label, kind);
         item.help = match self.stop {
@@ -155,7 +156,7 @@ impl Setups {
         }
     }
 
-    fn text_of_page(&self) -> String {
+    fn text_of_page(&self, is_driving: bool) -> String {
         let mut parts = Vec::new();
         if !self.has_values() {
             parts.push(String::from("Nothing can be changed about this car."));
@@ -176,7 +177,10 @@ impl Setups {
             }
         }
         if self.is_pending() {
-            parts.push(String::from("The car gets this when you close the page. The lap ends, and you go on from a standstill."));
+            parts.push(String::from("The car gets this when you close the page."));
+            if is_driving {
+                parts.push(String::from("The lap ends, and you go on from a standstill."));
+            }
         }
         parts.join(" ")
     }
@@ -184,7 +188,7 @@ impl Setups {
     fn complaints_page(&self) -> Page {
         let now = self.now();
         let mut items = Vec::new();
-        for (at, complaint) in COMPLAINTS.iter().enumerate() {
+        for (at, complaint) in complaints().iter().enumerate() {
             let mut item = Item::button(COMPLAINT + at as Id, complaint.text);
             match complaint.remedies.iter().find(|remedy| self.cured(&now, remedy).is_some()) {
                 Some(remedy) => item.help = format!("One step of {}.", remedy.name),
@@ -298,7 +302,8 @@ impl Setups {
         match answer {
             Answer::Back => self.sheet = Sheet::Values,
             Answer::Chosen(id) => {
-                let Some(complaint) = id.checked_sub(COMPLAINT).and_then(|at| COMPLAINTS.get(at as usize)) else { return };
+                let complaints = complaints();
+                let Some(complaint) = id.checked_sub(COMPLAINT).and_then(|at| complaints.get(at as usize)) else { return };
                 let before = self.now();
                 for remedy in &complaint.remedies {
                     if let Some(next) = self.cured(&before, remedy) {

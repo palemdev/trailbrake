@@ -1,5 +1,6 @@
 mod pointing;
 
+use super::drawing::written;
 use super::layout::{layout, View};
 use super::navigation::stepped;
 use super::{Answer, Device, Item, Kind, Menu, Page, Place};
@@ -392,4 +393,12 @@ fn a_window_without_a_size_does_no_harm() {
             }
         }
     }
+}
+
+#[test]
+fn a_sliders_value_has_the_decimals_that_it_needs() {
+    assert!(written(65.0, 5.0, "%") == "65%" && written(12.0, 1.0, "N/mm") == "12 N/mm");
+    // Its steps are whole, and it isn't.
+    assert!(written(26.5, 1.0, "") == "26.5" && written(4.0, 0.1, "") == "4.0" && written(0.35, 0.05, "") == "0.35");
+    assert!(written(-0.5, 0.25, "s") == "-0.50 s" && written(36.800000000000004, 1.0, "") == "36.8");
 }

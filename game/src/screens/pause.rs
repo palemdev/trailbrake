@@ -47,7 +47,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
         Answer::Chosen(RECOVER) => Step::Drive(Some(Command::Recover)),
         Answer::Chosen(SETUP) => {
             game.open_setups();
-            Step::Open(Screen::Setups)
+            Step::Open(Screen::Setups { is_driving: true })
         }
         Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
         Answer::Chosen(START_SCREEN) => Step::StartScreen,

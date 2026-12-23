@@ -145,8 +145,8 @@ impl<'a> Game<'a> {
     /// Ends the session, and gives its timing and the paths of the recordings.
     pub fn end(mut self) -> (Timing, Vec<String>) {
         let most = Duration::from_millis(LAST_SAVE_MS);
-        // A page that is still open has changes that no file has yet.
-        self.setups.save(&self.store);
+        // A page that is still open closes now. The next game gives the car what is chosen there.
+        self.setups.close(&self.store);
         let is_saved = self.keeper.finish(&self.store, &self.settings, most);
         if !self.store.finish(most) || !is_saved {
             complain("the last changes of the settings or the car's setup weren't saved");

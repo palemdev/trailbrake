@@ -1,6 +1,6 @@
 #![dialect(Rust)]
 
-use super::files::{free_name, next_title, plain};
+use super::files::{free_name, next_title, plain, SETUP};
 use super::*;
 use menu::{Answer, Item, Kind, Page};
 use std::fs;
@@ -47,7 +47,7 @@ impl Game {
     }
 
     fn page(&self) -> Page {
-        self.setups.page("folder")
+        self.setups.page("folder", true)
     }
 
     fn item(&self, id: u32) -> Item {
@@ -71,8 +71,15 @@ impl Game {
     #[unconfined]
     fn wait(&mut self) -> Option<Dressed> {
         let mut dressed = None;
-        for _ in 0..60 {
+        // The disk takes one after the other, so all writes from before are done once this is answered.
+        let last = self.store.list(&SETUP, "setups/roadster");
+        let mut is_answered = false;
+        for _ in 0..10_000 {
             dressed = self.setups.pass(&self.store).or(dressed);
+            is_answered = is_answered || last.take().is_some();
+            if is_answered && !self.setups.is_recalling() && !self.setups.is_reading() {
+                break;
+            }
             thread::sleep(Duration::from_millis(1));
         }
         dressed

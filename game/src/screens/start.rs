@@ -35,7 +35,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
         Answer::Chosen(SAMPLE) => Step::Open(Screen::Sample(Sample::new(game))),
         Answer::Chosen(SETUP) => {
             game.open_setups();
-            Step::Open(Screen::Setups)
+            Step::Open(Screen::Setups { is_driving: false })
         }
         Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
         Answer::Chosen(QUIT) => Step::Quit,

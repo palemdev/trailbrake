@@ -39,8 +39,8 @@ pub(super) fn look(value: Value) -> Look {
             "More: the car stays straighter when you lift or brake. Less: it turns in more easily.",
         ),
         Value::BrakeBias => share(
-            "Brake balance to the front",
-            "More: stable on the brakes. Less: the tail comes round when you brake into a corner.",
+            "Brake balance",
+            "The front's share. More: stable on the brakes. Less: the tail comes round when you brake into a corner.",
         ),
         Value::FinalRatio => Look {
             label: "Final drive",
@@ -51,10 +51,10 @@ pub(super) fn look(value: Value) -> Look {
     }
 }
 
-/// A heading above these values, or empty.
+/// A heading above these values, or empty. It says N/mm, which the sliders leave out, since they have little room.
 pub(super) fn heading(value: Value) -> &'static str {
     match value {
-        Value::FrontBar => "Bars and springs",
+        Value::FrontBar => "Bars and springs, in N/mm",
         Value::PowerRamp => "Locking of the differential",
         Value::BrakeBias => "Brakes and gears",
         _ => "",
@@ -78,43 +78,45 @@ pub(super) struct Complaint {
     pub remedies: [Remedy; 2],
 }
 
-pub(super) const COMPLAINTS: [Complaint; 5] = [
-    Complaint {
-        text: "It runs wide in the middle of a corner",
-        remedies: [
-            remedy(&[(Value::FrontBar, false)], "a softer front bar"),
-            remedy(&[(Value::RearBar, true)], "a stiffer rear bar"),
-        ],
-    },
-    Complaint {
-        text: "It runs wide when I get on the throttle",
-        remedies: [
-            remedy(&[(Value::PowerRamp, false)], "less locking on the throttle"),
-            remedy(&[(Value::FrontBar, false)], "a softer front bar"),
-        ],
-    },
-    Complaint {
-        text: "The tail comes round when I brake into a corner",
-        remedies: [
-            remedy(&[(Value::BrakeBias, true)], "more brake balance to the front"),
-            remedy(&[(Value::CoastRamp, true)], "more locking off the throttle"),
-        ],
-    },
-    Complaint {
-        text: "The tail comes round on the throttle",
-        remedies: [
-            remedy(&[(Value::RearBar, false)], "a softer rear bar"),
-            remedy(&[(Value::FrontBar, true)], "a stiffer front bar"),
-        ],
-    },
-    Complaint {
-        text: "It leans and feels lazy",
-        remedies: [
-            remedy(&[(Value::FrontSpring, true), (Value::RearSpring, true)], "stiffer springs at both ends"),
-            remedy(&[(Value::FrontBar, true), (Value::RearBar, true)], "stiffer bars at both ends"),
-        ],
-    },
-];
+pub(super) fn complaints() -> [Complaint; 5] {
+    [
+        Complaint {
+            text: "It runs wide in the middle of a corner",
+            remedies: [
+                remedy(&[(Value::FrontBar, false)], "a softer front bar"),
+                remedy(&[(Value::RearBar, true)], "a stiffer rear bar"),
+            ],
+        },
+        Complaint {
+            text: "It runs wide when I get on the throttle",
+            remedies: [
+                remedy(&[(Value::PowerRamp, false)], "less locking on the throttle"),
+                remedy(&[(Value::FrontBar, false)], "a softer front bar"),
+            ],
+        },
+        Complaint {
+            text: "The tail comes round when I brake into a corner",
+            remedies: [
+                remedy(&[(Value::BrakeBias, true)], "more brake balance to the front"),
+                remedy(&[(Value::CoastRamp, true)], "more locking off the throttle"),
+            ],
+        },
+        Complaint {
+            text: "The tail comes round on the throttle",
+            remedies: [
+                remedy(&[(Value::RearBar, false)], "a softer rear bar"),
+                remedy(&[(Value::FrontBar, true)], "a stiffer front bar"),
+            ],
+        },
+        Complaint {
+            text: "It leans and feels lazy",
+            remedies: [
+                remedy(&[(Value::FrontSpring, true), (Value::RearSpring, true)], "stiffer springs at both ends"),
+                remedy(&[(Value::FrontBar, true), (Value::RearBar, true)], "stiffer bars at both ends"),
+            ],
+        },
+    ]
+}
 
 /// What helps against each limit, the best first, and the order that the page gives for it.
 pub(super) fn ways_out(stop: Stop) -> &'static [(Value, bool, &'static str)] {

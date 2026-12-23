@@ -26,7 +26,10 @@ pub enum Screen {
     Pause(pause::Pause),
     Settings(Sheet),
     /// Of the car. `Game::setups` has what is chosen there.
-    Setups,
+    Setups {
+        /// Whether there is a drive to go on with.
+        is_driving: bool,
+    },
     /// After three faults.
     Stopped,
     /// Whether to quit.
@@ -79,7 +82,7 @@ impl Screen {
             Screen::Start => start::page(game),
             Screen::Pause(pause) => pause.page(game),
             Screen::Settings(sheet) => settings::page(sheet, game),
-            Screen::Setups => setups::page(game),
+            Screen::Setups { is_driving } => setups::page(*is_driving, game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(),
             Screen::Sample(sample) => sample.page(),
@@ -91,7 +94,7 @@ impl Screen {
             Screen::Start => start::answer(answer, game),
             Screen::Pause(_) => pause::answer(answer, game),
             Screen::Settings(sheet) => settings::answer(sheet, answer, game),
-            Screen::Setups => setups::answer(answer, game),
+            Screen::Setups { .. } => setups::answer(answer, game),
             Screen::Stopped => stopped::answer(answer),
             Screen::Quit => quit::answer(answer),
             Screen::Sample(sample) => sample.answer(answer),

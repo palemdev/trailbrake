@@ -1,0 +1,97 @@
+-- `clamped` works out `between` exactly.
+
+from Rattle.spring.specs use between, clamped
+from RattleFloats.Ieee use Float, binary64, eq, fits, fin, inf, lt, nan
+from RattleFloats.Proofs.FloatOps use eq_iff, lt_iff
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use HasVal, IsFinite, val
+from RattleIntegers.Integer use ℤ
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+from reals.Rational.Rat use max, min, ℚ, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use stable, total, ℚ_algebra, ≤_trans
+from reals.Solver.Order use max-≤, min-≤_left, ≤-max_left, ≤_refl
+from reals.Solver.Ring use cond_ind
+from std.Bool use cond, false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- `between` lies where it says.
+
+pub between_inside : (low high if_nan : ℚ) (x : Float)
+    → low ≤ if_nan
+    → if_nan ≤ high
+    → (low ≤ between low high if_nan x) × (between low high if_nan x ≤ high)
+between_inside _ _ _ (nan _ _ _) h k = (h, k)
+between_inside _ _ _ (inf true) h k = (≤_refl ℚ_algebra _, ≤_trans _ _ _ h k)
+between_inside _ _ _ (inf false) h k = (≤_trans _ _ _ h k, ≤_refl ℚ_algebra _)
+between_inside low high _ (fin s m e) h k = (≤-max_left ℚ_algebra low _,
+    max-≤ ℚ_algebra low _ high (≤_trans _ _ _ h k) (min-≤_left ℚ_algebra high _))
+
+-- ---- The code's comparisons pick the same number.
+
+mod _ (low high if_nan : Float)
+    (l : IsFinite low)
+    (h : IsFinite high)
+    (n : IsFinite if_nan)
+    (order : val low ≤ val high) where
+  of_finite : (x : Float)
+      → IsFinite x
+      → HasVal (clamped x low high if_nan) (max (val low) (min (val high) (val x)))
+  of_finite x p =
+      cond_ind (λ r. HasVal r exact) (lt x low) low _
+        (λ below.
+          let under = total _ _ ((lt_iff x low p l).0 below) in
+          (l,
+            sym
+              (ap (max (val low)) (ℚ_algebra.min-eq_right (val high) (val x) (≤_trans _ _ _ under order))
+                ∙ ℚ_algebra.max-eq_left (val low) (val x) under)))
+        λ not_below.
+          let from = not_less x low p l not_below in
+          cond_ind (λ r. HasVal r exact) (lt high x) high _
+            (λ above.
+              let over = total _ _ ((lt_iff high x h p).0 above) in
+              (h,
+                sym
+                  (ap (max (val low)) (ℚ_algebra.min-eq_left (val high) (val x) over)
+                    ∙ ℚ_algebra.max-eq_right (val low) (val high) order)))
+            λ not_above.
+              let to = not_less high x h p not_above in
+              cond_ind (λ r. HasVal r exact) (eq x x) x if_nan
+                (λ _. (p,
+                    sym
+                      (ap (max (val low)) (ℚ_algebra.min-eq_right (val high) (val x) to)
+                        ∙ ℚ_algebra.max-eq_right (val low) (val x) from)))
+                λ differs. absurd (differs ((eq_iff x x p p).1 refl))
+    where
+      exact : ℚ
+      exact = max (val low) (min (val high) (val x))
+
+      not_less : (a b : Float) → IsFinite a → IsFinite b → ¬ T (lt a b) → val b ≤ val a
+      not_less a b p q test = stable _ _ λ less. test ((lt_iff a b p q).1 less)
+
+pub clamped_is_between : (x low high if_nan : Float)
+    → IsFinite low
+    → IsFinite high
+    → IsFinite if_nan
+    → val low ≤ val high
+    → HasVal (clamped x low high if_nan) (between (val low) (val high) (val if_nan) x)
+clamped_is_between (nan _ _ _) (fin _ _ _) (fin _ _ _) _ _ _ n _ = (n, refl)
+clamped_is_between (inf true) (fin _ _ _) _ _ l _ _ _ = (l, refl)
+clamped_is_between (inf false) (fin _ _ _) (fin _ _ _) _ _ h _ _ = (h, refl)
+clamped_is_between (fin s m e) low high if_nan l h n order = of_finite low high if_nan l h n order (fin s m e) tt
+clamped_is_between _ (nan _ _ _) _ _ never _ _ _ = absurd never
+clamped_is_between _ (inf _) _ _ never _ _ _ = absurd never
+clamped_is_between _ _ (nan _ _ _) _ _ never _ _ = absurd never
+clamped_is_between _ _ (inf _) _ _ never _ _ = absurd never
+
+-- A format that holds all four numbers holds the result.
+pub clamped-fits : (x low high if_nan : Float)
+    → T (fits binary64 x)
+    → T (fits binary64 low) × T (fits binary64 high) × T (fits binary64 if_nan)
+    → T (fits binary64 (clamped x low high if_nan))
+clamped-fits x low high if_nan own (l, h, n) =
+    cond_ind Held (lt x low) low _ (λ _. l)
+      λ _. cond_ind Held (lt high x) high _ (λ _. h) λ _. cond_ind Held (eq x x) x if_nan (λ _. own) λ _. n
+  where
+    Held : Float → Type 0
+    Held r = T (fits binary64 r)

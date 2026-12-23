@@ -1,0 +1,42 @@
+#![targets("x86_64-linux")]
+
+//! The force of a spring and a damper, proved to be a number, bounded, of the right sign and accurate.
+
+ghost { from reals.Rational.Rat use ◌≤◌ as ◌≤ℚ◌ };
+
+/// The force in newtons of a strut that is compressed by `travel` metres and moves at `speed` metres per second.
+///
+/// Each input is clamped to its range in `specs/Lib.antt`, so there is no wrong input. A NaN counts as no travel,
+/// no speed, no damping, or the softest spring.
+#[total]
+pub fn force(stiffness: f64, damping: f64, travel: f64, speed: f64) -> f64
+    ensures finite { specs.IsFinite result }
+    ensures bounded { specs.IsAtMost 1500000 result }
+    ensures accurate { specs.IsNear (specs.exact_force stiffness damping travel speed) result }
+    ensures opposes { specs.IsUndamped damping → specs.Opposes travel result }
+    ensures monotone {
+        (further : _) → specs.travel_of travel ≤ℚ specs.travel_of further
+        → specs.value (specs.force stiffness damping further speed) ≤ℚ specs.value result
+    }
+    ensures value { result ≡ specs.force stiffness damping travel speed }
+{
+    let spring = clamped(stiffness, 1.0e3, 1.0e6, 1.0e3) * clamped(travel, -0.5, 0.5, 0.0);
+    let damper = clamped(damping, 0.0, 1.0e5, 0.0) * clamped(speed, -10.0, 10.0, 0.0);
+    -(spring + damper)
+}
+
+/// `value` moved into the range from `low` to `high`, or `if_nan`.
+#[total]
+fn clamped(value: f64, low: f64, high: f64, if_nan: f64) -> f64
+    ensures { result ≡ specs.clamped value low high if_nan }
+{
+    if value < low {
+        low
+    } else if value > high {
+        high
+    } else if value == value {
+        value
+    } else {
+        if_nan
+    }
+}

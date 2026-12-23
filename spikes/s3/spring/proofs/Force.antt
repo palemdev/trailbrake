@@ -1,0 +1,200 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Force ⦃this_target : ThisTarget⦄ where
+
+-- Why each claim on `force` holds.
+
+from Prim.Native.Nat use ℕ
+from Rattle.spring.specs use
+    IsAtMost, IsNear, IsUndamped, Opposes, between, clamped, damping_of, exact_force, force, half,
+    speed_of, stiffness_of, travel_of, whole
+from Rattle.spring.specs.Lemmas.Clamps use between_inside, clamped-fits, clamped_is_between
+from Rattle.spring.specs.Lemmas.Rounded use Rounded, Sized, add_rounded, mul_rounded, product_size
+from RattleFloats.Ieee use Float, add, binary64, fits, mul
+use RattleFloats.Ieee as F
+from RattleSep.Proofs.Ieee.Class use NotNan
+from RattleFloats.Proofs.ErrorFree use Good, Held-val
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Proofs.RoundRat use fl-nat
+from RattleFloats.Proofs.Rounding use fl-fl, fl-neg, fl_mono
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+number : (x : Float) → IsFinite x → NotNan x
+number _ finite = grind_qf
+
+fl_zero : fl binary64 𝟘 ≡ 𝟘
+fl_zero = fl-nat binary64 0 omega
+
+-- ---- The clamped inputs
+
+literals : (val (whole 0) ≡ 𝟘)
+    × (val (whole 10) ≡ nat 10)
+    × (val (F.neg (whole 10)) ≡ neg (nat 10))
+    × (val (whole 1000) ≡ nat 1000)
+    × (val (whole 100000) ≡ nat 100000)
+    × (val (whole 1000000) ≡ nat 1000000)
+    × (val half ≡ 1 // 2)
+    × (val (F.neg half) ≡ neg (1 // 2))
+unfolding val computes
+literals = (refl, refl, refl, refl, refl, refl, refl, refl)
+
+input : (x low high if_nan : Float) {a b c : ℚ}
+    → (val low ≡ a) × (val high ≡ b) × (val if_nan ≡ c)
+    → IsFinite low × IsFinite high × IsFinite if_nan
+    → a ≤ b
+    → HasVal (clamped x low high if_nan) (between a b c x)
+input x low high if_nan (l, h, n) finite order =
+    let (p, v) =
+      clamped_is_between x low high if_nan finite.0 finite.1 finite.2
+        (subst₂ ◌≤◌ (sym l) (sym h) order) in
+    (p, v ∙ λ i. between (l i) (h i) (n i) x)
+
+mod _ (k c x v : Float) where
+  abbrev stiffness : Float
+  stiffness = clamped k (whole 1000) (whole 1000000) (whole 1000)
+
+  abbrev damping : Float
+  damping = clamped c (whole 0) (whole 100000) (whole 0)
+
+  abbrev travel : Float
+  travel = clamped x (F.neg half) half (whole 0)
+
+  abbrev speed : Float
+  speed = clamped v (F.neg (whole 10)) (whole 10) (whole 0)
+
+  abbrev spring : Float
+  spring = mul binary64 stiffness travel
+
+  abbrev damper : Float
+  damper = mul binary64 damping speed
+
+  stiffness_is : HasVal stiffness (stiffness_of k)
+  unfolding computes
+  stiffness_is = input k _ _ _ (literals.3, literals.5, literals.3) (tt, tt, tt) tt
+
+  damping_is : HasVal damping (damping_of c)
+  unfolding computes
+  damping_is = input c _ _ _ (literals.0, literals.4, literals.0) (tt, tt, tt) tt
+
+  travel_is : HasVal travel (travel_of x)
+  unfolding computes
+  travel_is = input x _ _ _ (literals.7, literals.6, literals.0) (tt, tt, tt) tt
+
+  speed_is : HasVal speed (speed_of v)
+  unfolding computes
+  speed_is = input v _ _ _ (literals.2, literals.1, literals.0) (tt, tt, tt) tt
+
+  stiffness_range : (nat 1000 ≤ stiffness_of k) × (stiffness_of k ≤ nat 1000000)
+  unfolding computes
+  stiffness_range = between_inside _ _ _ k tt tt
+
+  damping_range : (𝟘 ≤ damping_of c) × (damping_of c ≤ nat 100000)
+  unfolding computes
+  damping_range = between_inside _ _ _ c tt tt
+
+  travel_range : Sized (1 // 2) (travel_of x)
+  unfolding computes
+  travel_range = between_inside _ _ _ x tt tt
+
+  speed_range : Sized (nat 10) (speed_of v)
+  unfolding computes
+  speed_range = between_inside _ _ _ v tt tt
+
+  spring_rounded : Rounded 500000 spring (stiffness_of k * travel_of x)
+  spring_rounded =
+      let K = stiffness_range in
+      let X = travel_range in
+      subst (Rounded 500000 spring) (ap₂ ◌*◌ stiffness_is.1 travel_is.1) (
+        mul_rounded 500000 _ _ (omega, omega) stiffness_is.0 travel_is.0
+          (rw (stiffness_is.1, travel_is.1)
+            (lin (K & X & K.0 ✕ X.0 & K.0 ✕ X.1) (reify atom) unfold follows in tt)))
+
+  damper_rounded : Rounded 1000000 damper (damping_of c * speed_of v)
+  damper_rounded =
+      let C = damping_range in
+      let V = speed_range in
+      subst (Rounded 1000000 damper) (ap₂ ◌*◌ damping_is.1 speed_is.1) (
+        mul_rounded 1000000 _ _ (omega, omega) damping_is.0 speed_is.0
+          (rw (damping_is.1, speed_is.1)
+            (lin (C & C.0 ✕ V.0 & C.0 ✕ V.1) (reify atom) unfold follows in tt)))
+
+  abbrev pub sum : Float
+  sum = add binary64 spring damper
+
+  total : Rounded 1500000 (add binary64 spring damper) (val spring + val damper)
+  total =
+      add_rounded 1500000 _ _ (omega, omega) spring_rounded.finite damper_rounded.finite
+        (lin (spring_rounded.size & damper_rounded.size) (reify atom) unfold follows in tt)
+
+  pub no_nan : NotNan (add binary64 spring damper)
+  no_nan = number _ total.finite
+
+  force_is : HasVal (force k c x v) (neg (val (add binary64 spring damper)))
+  force_is = neg_val _ total.finite
+
+  pub finite : IsFinite (force k c x v)
+  finite = force_is.0
+
+  pub bounded : IsAtMost 1500000 (force k c x v)
+  bounded = rw force_is.1 (lin total.size (reify atom) unfold follows in tt)
+
+  pub accurate : IsNear (exact_force k c x v) (force k c x v)
+  accurate =
+      rw force_is.1 (
+        lin (total.error & spring_rounded.error & damper_rounded.error) (reify atom)
+          unfold follows in tt)
+
+  -- With a damper that is off, the sum is the spring's force, rounded once more.
+  undamped : IsUndamped c → val (add binary64 spring damper) ≡ fl binary64 (val spring)
+  undamped off =
+      let none : damping_of c * speed_of v ≡ 𝟘 =
+        lin (multiple (speed_of v) off) (reify atom) unfold follows in tt in
+      let still = damper_rounded.value ∙ ap (fl binary64) none ∙ fl_zero in
+      total.value ∙ ap (fl binary64) (lin still (reify atom) unfold follows in tt)
+
+  travel_fits : T (fits binary64 x) → T (fits binary64 travel)
+  unfolding fits
+  travel_fits held = clamped-fits x (F.neg half) half (whole 0) held (tt, tt, tt)
+
+  -- The spring's force is at least the travel, which is a float, so it doesn't round to zero.
+  pub opposes : T (fits binary64 x) → IsUndamped c → Opposes x (force k c x v)
+  opposes held off =
+      let K = stiffness_range in
+      let own : fl binary64 (travel_of x) ≡ travel_of x =
+        subst (λ q. fl binary64 q ≡ q) travel_is.1
+          (Held-val travel (travel_is.0, travel_fits held)) in
+      let is : val (force k c x v) ≡ neg (fl binary64 (stiffness_of k * travel_of x)) =
+        force_is.1 ∙ ap neg (undamped off ∙ ap (fl binary64) spring_rounded.value ∙ fl-fl binary64 _) in
+      let product = stiffness_of k * travel_of x in
+      (λ ahead.
+          let more : travel_of x ≤ product =
+            lin (K.0 & K.0 ✕ ahead & ahead) (reify atom) unfold follows in tt in
+          lin (is & own & ahead & fl_mono binary64 _ _ more) (reify atom) unfold follows in tt,
+        λ behind.
+          let more : product ≤ travel_of x =
+            lin (K.0 & K.0 ✕ behind & behind) (reify atom) unfold follows in tt in
+          lin (is & own & behind & fl_mono binary64 _ _ more) (reify atom) unfold follows in tt,
+        λ level.
+          let none : product ≡ 𝟘 = lin (multiple (stiffness_of k) level) (reify atom) unfold follows in tt in
+          lin (is & ap (fl binary64) none & fl_zero) (reify atom) unfold follows in tt)
+
+pub monotone : (k c x v y : Float) → travel_of x ≤ travel_of y → val (force k c y v) ≤ val (force k c x v)
+monotone k c x v y further =
+    let products : stiffness_of k * travel_of x ≤ stiffness_of k * travel_of y =
+      lin (further ✕ (stiffness_range k c x v).0 & further) (reify atom) unfold follows in tt in
+    let springs : val (spring k c x v) ≤ val (spring k c y v) =
+      lin
+        ((spring_rounded k c x v).value & (spring_rounded k c y v).value & fl_mono binary64 _ _ products)
+        (reify atom) unfold follows in tt in
+    let sums : val (spring k c x v) + val (damper k c x v) ≤ val (spring k c y v) + val (damper k c x v) =
+      lin springs (reify atom) unfold follows in tt in
+    lin
+      ((total k c x v).value
+        & (total k c y v).value
+        & fl_mono binary64 _ _ sums
+        & (force_is k c x v).1
+        & (force_is k c y v).1)
+      (reify atom) unfold follows in tt

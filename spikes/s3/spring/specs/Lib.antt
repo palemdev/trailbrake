@@ -1,0 +1,79 @@
+-- What `force` promises. The value of a float is an exact rational number, and so is everything below.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use ℕ
+from RattleFloats.Value use val
+pub from RattleFloats.Value use IsFinite, val as value
+from RattleIeee.Arithmetic use add, mul
+from RattleIeee.Convert use of_int
+from RattleIeee.Compare use eq, lt
+from RattleIeee.Float use Float, binary64, fin, inf, nan, neg as minus
+from RattleIntegers.Integer use negsuc, pos
+from reals.Rational.Rat use max, min, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
+from std.Bool use cond, false, true
+from std.Path use ◌≡◌
+
+-- ---- The inputs that count, in SI units
+
+-- x moved into the range from low to high.
+abbrev pub between : (low high if_nan : ℚ) → Float → ℚ
+between _ _ if_nan (nan _ _ _) = if_nan
+between low _ _ (inf true) = low
+between _ high _ (inf false) = high
+between low high _ (fin s m e) = max low (min high (val (fin s m e)))
+
+abbrev pub stiffness_of : Float → ℚ
+stiffness_of = between (nat 1000) (nat 1000000) (nat 1000)
+
+abbrev pub damping_of : Float → ℚ
+damping_of = between 𝟘 (nat 100000) 𝟘
+
+abbrev pub travel_of : Float → ℚ
+travel_of = between (neg (1 // 2)) (1 // 2) 𝟘
+
+abbrev pub speed_of : Float → ℚ
+speed_of = between (neg (nat 10)) (nat 10) 𝟘
+
+-- ---- The claims
+
+-- The size of x is at most n.
+abbrev pub IsAtMost : ℕ → Float → Type 0
+IsAtMost n x = (neg (nat n) ≤ val x) × (val x ≤ nat n)
+
+-- The force in exact arithmetic.
+abbrev pub exact_force : (stiffness damping travel speed : Float) → ℚ
+exact_force k c x v = neg (stiffness_of k * travel_of x + damping_of c * speed_of v)
+
+-- x is within a billionth of q.
+abbrev pub IsNear : ℚ → Float → Type 0
+IsNear q x = (q - 1 // 1000000000 ≤ val x) × (val x ≤ q + 1 // 1000000000)
+
+abbrev pub IsUndamped : Float → Type 0
+IsUndamped damping = damping_of damping ≡ 𝟘
+
+-- The force points against the travel, and is zero only without travel.
+abbrev pub Opposes : (travel force : Float) → Type 0
+Opposes travel force =
+    (𝟘 < travel_of travel → val force < 𝟘)
+    × (travel_of travel < 𝟘 → 𝟘 < val force)
+    × (travel_of travel ≡ 𝟘 → val force ≡ 𝟘)
+
+-- ---- What the code computes, for claims on two calls
+
+abbrev pub clamped : (value low high if_nan : Float) → Float
+clamped value low high if_nan =
+    cond (lt value low) low (cond (lt high value) high (cond (eq value value) value if_nan))
+
+abbrev pub whole : ℕ → Float
+whole n = of_int binary64 (pos n)
+
+-- An odd number times a power of 2: this is 1 * 2 ^ -1.
+abbrev pub half : Float
+half = fin false 1 (negsuc 0)
+
+abbrev pub force : (stiffness damping travel speed : Float) → Float
+force k c x v =
+    let spring = mul binary64 (clamped k (whole 1000) (whole 1000000) (whole 1000)) (clamped x (minus half) half (whole 0)) in
+    let damper = mul binary64 (clamped c (whole 0) (whole 100000) (whole 0)) (clamped v (minus (whole 10)) (whole 10) (whole 0)) in
+    minus (add binary64 spring damper)

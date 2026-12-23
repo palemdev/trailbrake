@@ -74,15 +74,14 @@ fn text(kerb: Kerb, phase: f64) -> String {
     let around = STRAIGHT + std::f64::consts::PI * RADIUS;
     let mut row = |from: f64, to: f64, side: i32| {
         let Kerb { width, height, ribs, pitch } = kerb;
-        let _ = (ribs, pitch);
-        text.push_str(&format!("{from:.4}, {to:.4}, {side}, {width}, {height}\n"));
+        text.push_str(&format!("{from:.4}, {to:.4}, {side}, {width}, {height}, {ribs}, {pitch}\n"));
     };
     row(begins, begins + 580.0, 1);
     row(STRAIGHT - 40.0 + begins - BEGINS, around, 1);
     row(begins, around, -1);
     // Asphalt behind the kerbs, so that only the kerb's shape matters.
     text.push_str("[ground]\ncolumns = from, to, side, kind, width\n0, 1700, 1, 0, 30\n0, 1700, -1, 0, 30\n");
-    text.replace("0, 6, 6, 0\n", "0, 6, 6, 0\n[kerbs]\ncolumns = from, to, side, width, height\n")
+    text.replace("0, 6, 6, 0\n", "0, 6, 6, 0\n[kerbs]\ncolumns = from, to, side, width, height, ribs, pitch\n")
 }
 
 /// The same kerb below the wheels of both sides: what is right of the car's middle is moved over to its left wheels.

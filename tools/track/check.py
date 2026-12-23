@@ -110,8 +110,10 @@ def _check_ranges(circuit, expect):
     for s in [0.0, *sectors]:
         expect(abs(line.at(s)[3]) < 1e-9, f"the boundary at {s:.0f} m isn't on a straight")
     expect(-100 <= layout.START < 0 and abs(line.at(layout.START)[3]) < 1e-9, "the car has to start before the line")
-    for start, end, side, width, height, what in circuit.kerbs:
+    for start, end, side, width, height, ribs, pitch, what in circuit.kerbs:
         expect(0.8 <= width <= 1.5 and 0.025 <= height <= 0.050, f"the kerb {what} is {width} m by {height} m")
+        # ABS stops later than locked wheels do on ribs of 10 mm: docs/M2-KERBS.md.
+        expect((ribs, pitch) in (layout.RIBS, layout.SMOOTH) and ribs < 0.010, f"the kerb {what} has ribs of {ribs} m")
     for rows, what in ((circuit.stands, "stand"), (circuit.trees, "forest")):
         for start, end, side, offset, depth, _ in rows:
             for i in range(0, int((end - start) % circuit.length), 5):

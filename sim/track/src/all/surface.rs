@@ -3,6 +3,7 @@
 use super::land::Land;
 use super::line::{Frame, Line, SIGNS, side_of};
 use super::range::{Range, Touching};
+use super::ribs::Ribs;
 use math::{Vec3, vec3};
 use tb_types::{Surface, SurfaceKind};
 
@@ -22,12 +23,14 @@ pub(super) const KERB_RAMP: f64 = 3.0;
 /// Up to these shares of its width a kerb rises, stays level, and falls to the ground behind it.
 pub(super) const KERB_TOP: (f64, f64) = (0.6, 0.75);
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Kerb {
     pub range: Range,
     pub side: usize,
     pub width: f64,
+    /// To the middle between the valleys and the tops of its ribs.
     pub height: f64,
+    pub ribs: Option<Ribs>,
 }
 
 /// A strip of some kind of ground.
@@ -53,15 +56,34 @@ pub(super) struct Ground {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Lie {
     pub height: f64,
+    /// Without the ribs of a kerb.
     pub slope_x: f64,
     pub slope_y: f64,
+    /// What the ribs add to the slopes.
+    pub ribs: Option<(f64, f64)>,
 }
 
 impl Lie {
+    #[inline]
     pub fn normal(&self) -> Vec3 {
-        let share = 1.0 / (self.slope_x * self.slope_x + self.slope_y * self.slope_y + 1.0).sqrt();
-        vec3(-self.slope_x * share, -self.slope_y * share, share)
+        match self.ribs {
+            Some((x, y)) => upright(self.slope_x + x, self.slope_y + y),
+            None => self.base(),
+        }
     }
+
+    /// The normal of the same ground without ribs.
+    #[inline]
+    pub fn base(&self) -> Vec3 {
+        upright(self.slope_x, self.slope_y)
+    }
+}
+
+/// The normal of a plane with these slopes.
+#[inline]
+fn upright(slope_x: f64, slope_y: f64) -> Vec3 {
+    let share = 1.0 / (slope_x * slope_x + slope_y * slope_y + 1.0).sqrt();
+    vec3(-slope_x * share, -slope_y * share, share)
 }
 
 pub(super) fn surface(kind: SurfaceKind) -> Surface {
@@ -79,6 +101,19 @@ pub(super) fn surface(kind: SurfaceKind) -> Surface {
 fn step(x: f64) -> (f64, f64) {
     let x = math::clamp(x, 0.0, 1.0);
     (x * x * (3.0 - 2.0 * x), 6.0 * x * (1.0 - x))
+}
+
+/// From 0 in a valley to 1 on top and back again while the count of ribs grows by 1, with its slope.
+#[inline]
+fn wave(count: f64) -> (f64, f64) {
+    let part = 2.0 * (count - count.floor());
+    if part < 1.0 {
+        let (height, slope) = step(part);
+        (height, 2.0 * slope)
+    } else {
+        let (height, slope) = step(2.0 - part);
+        (height, -2.0 * slope)
+    }
 }
 
 impl Kerb {
@@ -135,7 +170,7 @@ impl Ground {
         let outward = sign * offset - piece.width[side].value(at.past);
         if outward <= 0.0 {
             let (slope_x, slope_y) = to_world(road_s, road_n);
-            return Lie { height: road, slope_x, slope_y };
+            return Lie { height: road, slope_x, slope_y, ribs: None };
         }
 
         let outward_s = sign * offset_s - piece.width[side].slope(at.past);
@@ -150,6 +185,7 @@ impl Ground {
         let mut own_s = road_s * (1.0 - away) + gap * (outward_s - share * piece.run[side].slope(at.past));
         let mut own_n = road_n * (1.0 - away) + gap * outward_n;
 
+        let mut ribs = None;
         let distance = at.segment as f64 * self.line.step + at.past;
         for &number in self.kerbs_at.at(at.segment) {
             let kerb = &self.kerbs[number as usize];
@@ -161,10 +197,37 @@ impl Ground {
                 let steep = kerb.height * along * across_slope / kerb.width;
                 own_s += kerb.height * along_slope * across + steep * outward_s;
                 own_n += steep * outward_n;
+                if let Some(own) = &kerb.ribs {
+                    let (count, dense) = own.count(past);
+                    let (wave, wave_slope) = wave(count);
+                    // They lie half above the kerb's own height and half below it.
+                    let rib = own.height * (wave - 0.5);
+                    height += rib * along * across;
+                    let steep = rib * along * across_slope / kerb.width;
+                    let ahead = own.height * wave_slope * dense * along + rib * along_slope;
+                    ribs = Some(to_world(ahead * across + steep * outward_s, steep * outward_n));
+                }
             }
         }
         let (own_x, own_y) = to_world(own_s, own_n);
-        Lie { height, slope_x: own_x + land.x * away, slope_y: own_y + land.y * away }
+        Lie { height, slope_x: own_x + land.x * away, slope_y: own_y + land.y * away, ribs }
+    }
+
+    /// How high the ribs are at a place, and the way across them, which is as long as there are ribs in a metre. `None`
+    /// where there are none.
+    pub fn ribs(&self, at: &Frame, across: f64) -> Option<(f64, Vec3)> {
+        let side = side_of(across);
+        let outward = across.abs() / at.level - self.line.pieces[at.segment].width[side].value(at.past);
+        let distance = at.segment as f64 * self.line.step + at.past;
+        let kerb = self.kerb(at.segment, distance, side)?;
+        let ribs = kerb.ribs.as_ref()?;
+        if outward <= 0.0 || outward >= kerb.width {
+            return None;
+        }
+        let past = kerb.range.past(distance, self.line.length);
+        let share = kerb.share_along(past, self.line.length).0 * Kerb::share_across(outward / kerb.width).0;
+        let dense = ribs.count(past).1 / at.pace_at(across).max(0.05);
+        Some((ribs.height * share, vec3(at.ahead_x * dense, at.ahead_y * dense, 0.0)))
     }
 
     #[inline]

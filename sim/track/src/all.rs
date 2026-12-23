@@ -13,6 +13,7 @@ mod locate;
 mod picture;
 mod range;
 mod read;
+mod ribs;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -21,7 +22,7 @@ mod walls;
 use math::{Vec3, vec3};
 use surface::Ground as Lay;
 use tb_text::TextError;
-use tb_types::{Barrier, Ground, Road, Segment, Shape, SurfaceKind, TrackInfo, TrackPoint};
+use tb_types::{Barrier, Ground, Road, Segment, Shape, SurfaceKind, TrackInfo, TrackPoint, Under};
 use walls::Walls;
 
 /// A valid track, with what the lookups need.
@@ -126,7 +127,13 @@ impl Track {
 
     fn ground_of(&self, x: f64, y: f64, at: &line::Frame, across: f64) -> Ground {
         let lie = self.lay.lie(at, across);
-        Ground::even(vec3(x, y, lie.height), lie.normal(), surface::surface(self.lay.kind(at, across)))
+        let base = lie.base();
+        Ground {
+            point: vec3(x, y, lie.height),
+            normal: if lie.ribs.is_some() { lie.normal() } else { base },
+            base,
+            surface: surface::surface(self.lay.kind(at, across)),
+        }
     }
 
     /// Everything that stands still: asphalt with its lines, kerbs, grass, gravel, walls and what is beside the track.
@@ -147,6 +154,16 @@ impl Road for Track {
         let (x, y) = (line::held(point.x), line::held(point.y));
         let found = self.locate(x, y, near);
         self.ground_of(point.x, point.y, &found.at, found.across)
+    }
+
+    fn under(&self, point: Vec3, near: &mut Segment) -> Under {
+        if !point.is_finite() {
+            *near = Segment::UNKNOWN;
+            return Under { surface: surface::surface(SurfaceKind::Grass), rib_height: 0.0, ribs: math::ZERO };
+        }
+        let found = self.locate(line::held(point.x), line::held(point.y), near);
+        let (rib_height, ribs) = self.lay.ribs(&found.at, found.across).unwrap_or((0.0, math::ZERO));
+        Under { surface: surface::surface(self.lay.kind(&found.at, found.across)), rib_height, ribs }
     }
 
     /// Walls stand upright and have no upper end, so that nothing flies over them. They are blocks 1 m thick. The

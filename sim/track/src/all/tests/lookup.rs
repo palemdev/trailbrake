@@ -154,6 +154,7 @@ fn any_numbers_give_an_answer() {
                     let ground = track.ground(point, &mut Segment(near));
                     assert!(ground.point.is_finite() && ground.normal.is_finite());
                     assert!(ground.normal.z > 0.0 && (ground.normal.length() - 1.0).abs() < 1e-12);
+                    assert!(ground.base == ground.normal && track.under(point, &mut Segment(near)).surface == ground.surface);
                     assert!(track.place(point, &mut Segment(near)).is_some() == point.is_finite());
                     if let Some(barrier) = track.barrier(point, &mut Segment(near)) {
                         assert!(barrier.point.is_finite() && barrier.normal.is_finite() && barrier.depth.is_finite());

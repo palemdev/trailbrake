@@ -2,7 +2,7 @@
 
 A sim racing game with its own engine and physics, written in [Rattle](https://github.com/anthropics/rattle). The name is a working title.
 
-**Status:** planning. No game code exists yet. The plan is in [docs/PLAN.md](docs/PLAN.md).
+**Status:** M0, the test of Rattle, is finished and waits for the owner's go or no-go. The results are in [docs/SPIKES.md](docs/SPIKES.md), and the plan is in [docs/PLAN.md](docs/PLAN.md). Nothing is drivable yet.
 
 ## Setup
 

@@ -17,8 +17,18 @@ while IFS= read -r build; do
 done < <(git ls-files --cached --others --exclude-standard -- 'BUILD.bazel' '*/BUILD.bazel')
 [ "$unregistered" = 0 ]
 
+# A crate may list modules that it leaves unproved, and a program still gets a verdict if it reaches nothing in them.
+if git grep -nE '\b(unproved|unproved_tests|axioms)\b *=' -- 'spikes/s2/*BUILD.bazel'; then
+    echo "ci.sh: a simulation crate can't leave anything unproved or assume anything" >&2
+    exit 1
+fi
+
 echo "== Build and prove"
 tools/rbuild ${1:+"$1"} build //...
+
+echo "== Verdict"
+# A green build doesn't show that the simulator is proved, so this looks at where the program comes from.
+spikes/s2_probe/verdict.py //spikes/s2/s2_simlab
 
 echo "== Test"
 tools/rbuild test --test_tag_filters=-gpu //...

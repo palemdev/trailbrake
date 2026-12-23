@@ -15,7 +15,7 @@ use replay::TrackFile;
 use session::{Reading, Session};
 use std::thread;
 use std::time::{Duration, Instant};
-use tb_backend::{Backend, Config, Error, Frame};
+use tb_backend::{Backend, Config, Error, Frame, MouseMode};
 use tb_types::{Command, Event, Phase, Plane, Scene};
 use track::Piece;
 
@@ -69,6 +69,7 @@ fn driven(
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
     let mut painter = Painter::new(backend, &info, shapes)?;
     let mut track_for_script = None;
+    let mut is_fullscreen = !options.window;
     let mut devices = Devices::new();
     // The driver begins when ready, on the start screen.
     let waits = options.script.is_none() && !options.go;
@@ -78,9 +79,10 @@ fn driven(
         Some(making) => {
             // The backend tells of each gamepad once, and that is now.
             let loaded = loading::load(backend, &mut devices, making)?;
-            let Some(Loaded { track, scenery, outline, vertices, longest_frame }) = loaded else {
+            let Some(Loaded { track, scenery, outline, vertices, longest_frame, last_fullscreen }) = loaded else {
                 return Ok(String::from("closed while loading"));
             };
+            is_fullscreen = last_fullscreen.unwrap_or(is_fullscreen);
             statistics.loaded(scenery.len(), vertices, longest_frame);
             let NewTrack { track, file: track_file } = track;
             painter.show_track(track.clone(), scenery, outline);
@@ -101,6 +103,7 @@ fn driven(
     let mut script = options.script.map(|script| Driver::new(script, track_for_script));
     let mut pages = Pages::new(painter.letters(), &devices);
     let mut game = Game::new(options, session, painter, info, writer);
+    game.notice_fullscreen(is_fullscreen);
     if waits {
         pages.open_start_screen();
     }
@@ -188,7 +191,9 @@ impl Run<'_, '_> {
                 self.pages.notice_fault(&reading);
             }
             let is_driving = reading.phase == Phase::Running && !self.pages.is_open();
-            self.game.capture_mouse(backend, self.devices.has_mouse() && is_driving);
+            // While the mouse steers, it stays in the window.
+            let is_captured = self.devices.has_mouse() && is_driving;
+            self.game.set_mouse(backend, if is_captured { MouseMode::Captured } else { MouseMode::Shown });
             let mut shown = self.pages.shown();
             self.game.show(backend, &mut shown)?;
             let heard = match &shown {
@@ -242,6 +247,9 @@ impl Run<'_, '_> {
         let mut events = Vec::new();
         backend.poll(&mut events).map_err(graphics)?;
         for event in &events {
+            if let Event::Fullscreen(is_fullscreen) = event {
+                self.game.notice_fullscreen(*is_fullscreen);
+            }
             // A script doesn't care about the focus or the keys, but the window can still be closed.
             let goes_on = if has_script {
                 self.devices.handle(event, &mut Vec::new());

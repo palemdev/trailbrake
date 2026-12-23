@@ -125,8 +125,9 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_window_set_size(0, UINT32_MAX));
     REFUSED(tb_window_minimise());
     REFUSED(tb_window_restore());
-    REFUSED(tb_window_toggle_fullscreen());
-    REFUSED(tb_mouse_capture(1));
+    REFUSED(tb_window_set_fullscreen(1));
+    REFUSED(tb_mouse_mode(99));
+    REFUSED(tb_key_name(UINT32_MAX, bad, 100));
     REFUSED(tb_stats(bad));
     REFUSED(tb_mesh_create(bad, 100, bad, 300));
     REFUSED(tb_mesh_destroy(-1));
@@ -427,8 +428,9 @@ static void test_headless(void) {
     CHECK(tb_window_set_size(0, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_minimise() == TB_ERR_STATE);
     CHECK(tb_window_restore() == TB_ERR_STATE);
-    CHECK(tb_window_toggle_fullscreen() == TB_ERR_STATE);
-    CHECK(tb_mouse_capture(1) == TB_ERR_STATE);
+    CHECK(tb_window_set_fullscreen(1) == TB_ERR_STATE);
+    CHECK(tb_mouse_mode(TB_MOUSE_HIDDEN) == TB_ERR_STATE);
+    CHECK(tb_key_name(SDL_SCANCODE_W, garbage(), 100) == TB_ERR_STATE);
     TbCamera camera = good_camera();
     uint8_t rgba[2 * 3 * 4] = { 0 };
     CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0) == TB_ERR_STATE);
@@ -587,13 +589,16 @@ static void test_events(void) {
     push(key);
     push(event_of(SDL_EVENT_CLIPBOARD_UPDATE));
     SDL_Event motion = event_of(SDL_EVENT_MOUSE_MOTION);
-    motion.motion.x = 100;
+    motion.motion.x = 100.75f;
+    motion.motion.y = -0.25f;
     motion.motion.xrel = 3.5f;
     motion.motion.yrel = -2.0f;
     push(motion);
     SDL_Event button = event_of(SDL_EVENT_MOUSE_BUTTON_DOWN);
     button.button.button = SDL_BUTTON_RIGHT;
     button.button.down = true;
+    button.button.x = 12.5f;
+    button.button.y = 479;
     push(button);
     button.type = SDL_EVENT_MOUSE_BUTTON_UP;
     button.button.down = false;
@@ -604,18 +609,22 @@ static void test_events(void) {
     push(wheel);
     push_window_event(SDL_EVENT_WINDOW_FOCUS_LOST, 0, 0);
     push_window_event(SDL_EVENT_WINDOW_FOCUS_GAINED, 0, 0);
+    push_window_event(SDL_EVENT_WINDOW_ENTER_FULLSCREEN, 0, 0);
+    push_window_event(SDL_EVENT_WINDOW_LEAVE_FULLSCREEN, 0, 0);
     push_window_event(SDL_EVENT_WINDOW_CLOSE_REQUESTED, 0, 0);
     push(event_of(SDL_EVENT_QUIT));
 
     const TbEvent expected[] = {
         { 12345, TB_EVENT_KEY, 0, SDL_SCANCODE_W, 1, 0, 0 },
         { 0, TB_EVENT_KEY, 0, SDL_SCANCODE_W, 0, 0, 0 },
-        { 0, TB_EVENT_MOUSE_MOVE, 0, 0, 0, 3.5f, -2.0f },
-        { 0, TB_EVENT_MOUSE_BUTTON, 0, SDL_BUTTON_RIGHT, 1, 0, 0 },
-        { 0, TB_EVENT_MOUSE_BUTTON, 0, SDL_BUTTON_RIGHT, 0, 0, 0 },
+        { 0, TB_EVENT_MOUSE_MOVE, 0, 100, -1, 3.5f, -2.0f },
+        { 0, TB_EVENT_MOUSE_BUTTON, 0, SDL_BUTTON_RIGHT, 1, 12, 479 },
+        { 0, TB_EVENT_MOUSE_BUTTON, 0, SDL_BUTTON_RIGHT, 0, 12, 479 },
         { 0, TB_EVENT_MOUSE_WHEEL, 0, 0, 0, -1.0f, 0.5f },
         { 0, TB_EVENT_FOCUS, 0, 0, 0, 0, 0 },
         { 0, TB_EVENT_FOCUS, 0, 1, 0, 0, 0 },
+        { 0, TB_EVENT_FULLSCREEN, 0, 1, 0, 0, 0 },
+        { 0, TB_EVENT_FULLSCREEN, 0, 0, 0, 0, 0 },
         { 0, TB_EVENT_QUIT, 0, 0, 0, 0, 0 },
         { 0, TB_EVENT_QUIT, 0, 0, 0, 0, 0 },
     };
@@ -643,6 +652,8 @@ static void test_events(void) {
     // Values that no real device sends.
     motion.motion.xrel = INFINITY;
     motion.motion.yrel = NAN;
+    motion.motion.x = NAN;
+    motion.motion.y = -FLT_MAX;
     push(motion);
     key.key.scancode = (SDL_Scancode)100000;
     push(key);
@@ -654,6 +665,7 @@ static void test_events(void) {
     push(added);
     CHECK(drain(out, 32) == 1);
     CHECK(out[0].kind == TB_EVENT_MOUSE_MOVE && out[0].x == 0.0f && out[0].y == 0.0f);
+    CHECK(out[0].a == 0 && out[0].b == -1000000);
     CHECK(tb_shutdown() == TB_OK);
 }
 
@@ -732,14 +744,19 @@ static void test_window(void) {
     discard_events();
     SDL_Event motion = event_of(SDL_EVENT_MOUSE_MOTION);
     motion.motion.xrel = 2.0f;
+    motion.motion.x = 101.0f;
     push(motion);
-    CHECK(drain(out, 8) == 1 && out[0].x == 3.0f);
+    CHECK(drain(out, 8) == 1 && out[0].x == 3.0f && out[0].a == 151);
+    SDL_Event button = event_of(SDL_EVENT_MOUSE_BUTTON_DOWN);
+    button.button.y = 101.0f;
+    push(button);
+    CHECK(drain(out, 8) == 1 && out[0].y == 151.0f);
     // A captured mouse reports its own steps.
-    CHECK(tb_mouse_capture(2) == TB_OK && tb_mouse_capture(1) == TB_OK);
+    CHECK(tb_mouse_mode(TB_MOUSE_CAPTURED) == TB_OK && tb_mouse_mode(TB_MOUSE_CAPTURED) == TB_OK);
     discard_events();
     push(motion);
     CHECK(drain(out, 8) == 1 && out[0].x == 2.0f);
-    CHECK(tb_mouse_capture(0) == TB_OK);
+    CHECK(tb_mouse_mode(TB_MOUSE_SHOWN) == TB_OK);
     discard_events();
     push(motion);
     CHECK(drain(out, 8) == 1 && out[0].x == 3.0f);
@@ -841,12 +858,12 @@ static bool SDLCALL on_rumble(void *motors, Uint16 low, Uint16 high) {
     return true;
 }
 
-static SDL_JoystickID attach_pad(Motors *motors) {
+static SDL_JoystickID attach_pad_of(Motors *motors, uint16_t vendor, uint16_t product) {
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    desc.vendor_id = PAD_VENDOR;
-    desc.product_id = PAD_PRODUCT;
+    desc.vendor_id = vendor;
+    desc.product_id = product;
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = 15;
     desc.name = "Test pad";
@@ -855,6 +872,10 @@ static SDL_JoystickID attach_pad(Motors *motors) {
     SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
     CHECK(id != 0);
     return id;
+}
+
+static SDL_JoystickID attach_pad(Motors *motors) {
+    return attach_pad_of(motors, PAD_VENDOR, PAD_PRODUCT);
 }
 
 static void set_axis(SDL_JoystickID id, int axis, int16_t value) {
@@ -870,6 +891,57 @@ static TbEvent only_event(void) {
     }
     CHECK(count == 1);
     return out[0];
+}
+
+// By the ids of real pads: a DualSense, a DualShock 4 and one for the Xbox.
+static void test_pad_kinds(void) {
+    static const struct { uint16_t vendor, product; int32_t kind; } known[] = {
+        { 0x054c, 0x0ce6, TB_PAD_PLAYSTATION },
+        { 0x054c, 0x09cc, TB_PAD_PLAYSTATION },
+        { 0x045e, 0x0b12, TB_PAD_XBOX },
+        { PAD_VENDOR, PAD_PRODUCT, TB_PAD_XBOX },
+    };
+    CHECK(start(TB_INIT_NO_AUDIO) == TB_OK);
+    discard_events();
+    for (size_t i = 0; i < COUNT(known); i++) {
+        SDL_JoystickID id = attach_pad_of(NULL, known[i].vendor, known[i].product);
+        TbEvent event = only_event();
+        CHECK(event.kind == TB_EVENT_PAD_ADDED && event.device == id && event.a == known[i].kind);
+        CHECK(event.b == 0 && event.x == 0.0f && event.y == 0.0f);
+    }
+    CHECK(tb_shutdown() == TB_OK);
+}
+
+static void test_key_names(void) {
+    uint8_t name[64];
+    CHECK(start(TB_INIT_NO_AUDIO) == TB_OK);
+    memset(name, 0xee, sizeof name);
+    CHECK(tb_key_name(SDL_SCANCODE_W, name, sizeof name) == 1 && name[0] == 'W' && name[1] == 0xee);
+    CHECK(tb_key_name(SDL_SCANCODE_LSHIFT, name, sizeof name) == 10 && memcmp(name, "Left Shift", 10) == 0);
+    CHECK(name[10] == 0xee);
+    CHECK(tb_key_name(SDL_SCANCODE_LSHIFT, name, 10) == 10);
+    CHECK(tb_key_name(SDL_SCANCODE_LSHIFT, garbage(), 9) == TB_ERR_LIMIT);
+    CHECK(tb_key_name(SDL_SCANCODE_W, NULL, 0) == TB_ERR_LIMIT);
+    CHECK(tb_key_name(SDL_SCANCODE_W, NULL, 64) == TB_ERR_ARGUMENT);
+    CHECK(tb_key_name(SDL_SCANCODE_UNKNOWN, garbage(), 64) == 0);
+    CHECK(tb_key_name(SDL_SCANCODE_COUNT, name, sizeof name) == TB_ERR_ARGUMENT);
+    CHECK(tb_key_name(UINT32_MAX, name, sizeof name) == TB_ERR_ARGUMENT);
+    for (uint32_t i = 0; i < SDL_SCANCODE_COUNT; i++) CHECK(tb_key_name(i, name, sizeof name) >= 0);
+    CHECK(tb_shutdown() == TB_OK);
+}
+
+static void test_mouse_modes(void) {
+    CHECK(start(TB_INIT_NO_AUDIO) == TB_OK);
+    SDL_Window *window = tb_platform_window();
+    for (uint32_t from = 0; from < 3; from++) {
+        for (uint32_t to = 0; to < 3; to++) {
+            CHECK(tb_mouse_mode(from) == TB_OK && tb_mouse_mode(to) == TB_OK);
+            CHECK(SDL_GetWindowRelativeMouseMode(window) == (to == TB_MOUSE_CAPTURED));
+            CHECK(SDL_CursorVisible() == (to != TB_MOUSE_HIDDEN));
+        }
+    }
+    CHECK(tb_mouse_mode(3) == TB_ERR_ARGUMENT && tb_mouse_mode(UINT32_MAX) == TB_ERR_ARGUMENT);
+    CHECK(tb_shutdown() == TB_OK);
 }
 
 static void test_pads(void) {
@@ -1289,12 +1361,16 @@ static void fuzz_texture(void) {
 }
 
 static void check_event(const TbEvent *event) {
-    CHECK(event->kind >= TB_EVENT_QUIT && event->kind <= TB_EVENT_PAD_AXIS);
+    CHECK(event->kind >= TB_EVENT_QUIT && event->kind <= TB_EVENT_FULLSCREEN);
     CHECK(isfinite(event->x) && isfinite(event->y));
-    CHECK((event->device != 0) == (event->kind >= TB_EVENT_PAD_ADDED));
+    CHECK((event->device != 0) == (event->kind >= TB_EVENT_PAD_ADDED && event->kind <= TB_EVENT_PAD_AXIS));
     switch (event->kind) {
     case TB_EVENT_RESIZED: CHECK(event->a >= 0 && event->b >= 0); break;
+    case TB_EVENT_PAD_ADDED: CHECK(event->a == TB_PAD_XBOX || event->a == TB_PAD_PLAYSTATION); break;
+    case TB_EVENT_MOUSE_MOVE: CHECK(abs(event->a) <= 1000000 && abs(event->b) <= 1000000); break;
+    case TB_EVENT_MOUSE_BUTTON: CHECK(fabsf(event->x) <= 1e6f && fabsf(event->y) <= 1e6f); break;
     case TB_EVENT_FOCUS:
+    case TB_EVENT_FULLSCREEN:
     case TB_EVENT_MINIMISED: CHECK((event->a == 0 || event->a == 1) && event->b == 0); break;
     case TB_EVENT_KEY: CHECK(event->a >= 0 && event->a < SDL_SCANCODE_COUNT && (event->b == 0 || event->b == 1)); break;
     case TB_EVENT_PAD_BUTTON: CHECK(event->a >= 0 && event->a < SDL_GAMEPAD_BUTTON_COUNT); break;
@@ -1448,6 +1524,17 @@ static void test_fuzz(void) {
                 (void)tb_window_minimise();
                 (void)tb_window_restore();
             }
+            const uint32_t mode = one_in(2) ? below(5) : hostile_u32();
+            CHECK(tb_mouse_mode(mode) == (mode <= 2 ? TB_OK : TB_ERR_ARGUMENT));
+            const int32_t covered = tb_window_set_fullscreen(hostile_u32());
+            CHECK(covered == TB_OK || covered == TB_ERR_PLATFORM);
+            const uint32_t scancode = one_in(2) ? below(SDL_SCANCODE_COUNT + 2) : hostile_u32();
+            uint8_t name[32];
+            memset(name, 0xee, sizeof name);
+            const size_t room = below(sizeof name + 1);
+            const int32_t length = tb_key_name(scancode, name, room);
+            CHECK(length <= (int32_t)room && (length >= 0) == (scancode < SDL_SCANCODE_COUNT && length != TB_ERR_LIMIT));
+            for (size_t at = length > 0 ? (size_t)length : 0; at < sizeof name; at++) CHECK(name[at] == 0xee);
             TbStats stats;
             CHECK(tb_stats(one_in(5) ? NULL : &stats) <= TB_OK);
             break;
@@ -1521,6 +1608,9 @@ static const struct Case {
     { "dense_window", test_dense_window },
     { "signals", test_signals },
     { "pads", test_pads },
+    { "pad-kinds", test_pad_kinds },
+    { "key-names", test_key_names },
+    { "mouse-modes", test_mouse_modes },
     { "audio", test_audio },
     { "audio_stream", test_audio_stream },
     { "log", test_log },

@@ -2,7 +2,7 @@
 
 use super::super::devices::{axis_of, button_of, Axis, Button};
 use super::super::Devices;
-use tb_types::{Command, Event, PadId, RawInput, Source};
+use tb_types::{Command, Event, PadId, PadKind, RawInput, Source};
 
 const A: u32 = 4;
 const C: u32 = 6;
@@ -48,6 +48,10 @@ fn give(devices: &mut Devices, event: Event) -> Vec<Command> {
     commands
 }
 
+fn added(pad: u32) -> Event {
+    Event::PadAdded { pad: PadId(pad), kind: PadKind::Xbox }
+}
+
 fn key(devices: &mut Devices, scancode: u32, down: bool) -> Vec<Command> {
     give(devices, Event::Key { scancode, down })
 }
@@ -63,7 +67,7 @@ fn axis(devices: &mut Devices, pad: u32, axis: u32, value: f32) {
 fn with_pads(count: u32) -> Devices {
     let mut devices = Devices::new();
     for pad in 1..count + 1 {
-        assert!(give(&mut devices, Event::PadAdded(PadId(pad))).is_empty());
+        assert!(give(&mut devices, added(pad)).is_empty());
     }
     devices
 }
@@ -279,7 +283,7 @@ fn losing_the_pad_in_use_releases_and_pauses() {
     key(&mut devices, W, false);
     key(&mut devices, W, true);
     assert!(devices.raw().throttle == 1.0);
-    give(&mut devices, Event::PadAdded(PadId(2)));
+    give(&mut devices, added(2));
     assert!(devices.raw().source == Source::Keyboard);
     axis(&mut devices, 2, LEFT_TRIGGER, 1.0);
     assert!(devices.raw().brake == 1.0 && devices.raw().throttle == 0.0 && devices.pad() == Some(PadId(2)));
@@ -289,7 +293,7 @@ fn losing_the_pad_in_use_releases_and_pauses() {
 fn pad_that_comes_twice_keeps_its_state() {
     let mut devices = with_pads(1);
     axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
-    give(&mut devices, Event::PadAdded(PadId(1)));
+    give(&mut devices, added(1));
     assert!(devices.raw().throttle == 1.0);
     give(&mut devices, Event::PadRemoved(PadId(1)));
     axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
@@ -332,8 +336,8 @@ fn other_events_mean_nothing() {
         Event::Key { scancode: W, down: true },
         Event::Key { scancode: 9999, down: true },
         // The mouse, before it is switched on.
-        Event::MouseMove { x: 5.0, y: f32::NAN },
-        Event::MouseButton { button: 3, down: true },
+        Event::MouseMove { x: 5.0, y: f32::NAN, at: [0, 0] },
+        Event::MouseButton { button: 3, down: true, at: [0, 0] },
         Event::MouseWheel { x: 0.0, y: 1.0 },
         Event::Resized { width: 1, height: 1 },
         Event::Focus(true),
@@ -350,11 +354,11 @@ fn other_events_mean_nothing() {
 }
 
 fn mouse_move(devices: &mut Devices, x: f32) {
-    assert!(give(devices, Event::MouseMove { x, y: 3.0 }).is_empty());
+    assert!(give(devices, Event::MouseMove { x, y: 3.0, at: [0, 0] }).is_empty());
 }
 
 fn mouse_button(devices: &mut Devices, button: u32, down: bool) {
-    assert!(give(devices, Event::MouseButton { button, down }).is_empty());
+    assert!(give(devices, Event::MouseButton { button, down, at: [0, 0] }).is_empty());
 }
 
 fn scroll(devices: &mut Devices, y: f32) {

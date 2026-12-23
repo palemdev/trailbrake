@@ -13,7 +13,7 @@ use crate::{complain, say};
 use input::Devices;
 use menu::Device;
 use session::{Jump, Reading, Session, Timing};
-use tb_backend::Backend;
+use tb_backend::{Backend, MouseMode};
 use tb_types::{Aids, CarInfo, Command, LapTime, Phase, RawInput, DT};
 
 /// Another car on its way: first its file is read beside the game, and then the session has to take it.
@@ -58,7 +58,9 @@ pub struct Game<'a> {
     last_lap: Option<LapTime>,
     has_rolled_over: bool,
     /// What the backend was asked for last.
-    is_mouse_captured: bool,
+    mouse: MouseMode,
+    /// The same, or what the window system has done since.
+    is_fullscreen: bool,
     /// `None` without recordings. The session is above it and so ends first.
     writer: Option<Writer>,
     /// The last drive whose lost recording the driver knows of.
@@ -98,7 +100,8 @@ impl<'a> Game<'a> {
             has_track,
             last_lap: None,
             has_rolled_over: false,
-            is_mouse_captured: false,
+            mouse: MouseMode::Shown,
+            is_fullscreen: !options.window,
             writer,
             lost_recording: None,
         }
@@ -117,7 +120,12 @@ impl<'a> Game<'a> {
     }
 
     pub fn is_mouse_captured(&self) -> bool {
-        self.is_mouse_captured
+        self.mouse == MouseMode::Captured
+    }
+
+    /// The window system says so, whoever asked for it.
+    pub fn notice_fullscreen(&mut self, is_fullscreen: bool) {
+        self.is_fullscreen = is_fullscreen;
     }
 
     pub fn volume(&self) -> f64 {
@@ -192,7 +200,9 @@ impl<'a> Game<'a> {
     fn obey(&mut self, backend: &mut Backend, command: Command) {
         match command {
             Command::ToggleFullscreen => {
-                if let Err(error) = backend.toggle_fullscreen() {
+                self.is_fullscreen = !self.is_fullscreen;
+                if let Err(error) = backend.set_fullscreen(self.is_fullscreen) {
+                    self.is_fullscreen = !self.is_fullscreen;
                     complain(&format!("the window stays as it is: {error:?}"));
                 }
             }
@@ -360,15 +370,14 @@ impl<'a> Game<'a> {
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }
 
-    /// While the mouse steers, it stays in the window. A failure only costs that, so it is told once and not tried again
-    /// until the next change.
-    pub fn capture_mouse(&mut self, backend: &mut Backend, on: bool) {
-        if on == self.is_mouse_captured {
+    /// A failure only costs the mouse, so it is told once and not tried again until the next change.
+    pub fn set_mouse(&mut self, backend: &mut Backend, mode: MouseMode) {
+        if mode == self.mouse {
             return;
         }
-        self.is_mouse_captured = on;
-        if let Err(error) = backend.capture_mouse(on) {
-            complain(&format!("can't {} the mouse: {error:?}", if on { "capture" } else { "let go of" }));
+        self.mouse = mode;
+        if let Err(error) = backend.set_mouse(mode) {
+            complain(&format!("the mouse can't be {mode:?}: {error:?}"));
         }
     }
 

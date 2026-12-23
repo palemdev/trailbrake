@@ -324,7 +324,7 @@ impl Devices {
             }
             Event::Key { scancode, down } => self.key(scancode, down, commands),
             Event::MouseMove { x, .. } if self.has_mouse() => self.mouse.moved(x as f64),
-            Event::MouseButton { button, down } if self.has_mouse() => self.mouse.press(button, down),
+            Event::MouseButton { button, down, .. } if self.has_mouse() => self.mouse.press(button, down),
             Event::MouseWheel { y, .. } if self.has_mouse() => {
                 let way = self.mouse.scrolled(y as f64);
                 if way > 0.0 {
@@ -333,7 +333,7 @@ impl Devices {
                     self.shift_down = self.shift_down.wrapping_add(1);
                 }
             }
-            Event::PadAdded(id) => {
+            Event::PadAdded { pad: id, .. } => {
                 if self.place_of(id).is_none() {
                     self.pads.push(Pad { id, held: NOTHING, left_at: NOTHING, pressed: Vec::new() });
                 }

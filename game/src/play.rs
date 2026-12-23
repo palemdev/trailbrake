@@ -86,6 +86,7 @@ fn painter(backend: &mut Backend, car: &Car) -> Result<Painter, String> {
         body: uploaded(backend, &shapes.body)?,
         wheel: uploaded(backend, &shapes.wheel)?,
         ground: uploaded(backend, &shapes.ground)?,
+        cone: uploaded(backend, &shapes.cone)?,
     };
     let letters = hud::letters();
     let texture: Texture = backend.create_texture(letters.width, letters.height, &letters.rgba).map_err(graphics)?;

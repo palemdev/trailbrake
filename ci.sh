@@ -33,6 +33,10 @@ mkdir -p target
 tools/rbuild build //game/input/lab
 bazel-bin/game/input/lab/lab | tail -n 1
 
+echo "== Saving files"
+tools/rbuild build //game/store/lab
+game/store/lab/check.sh
+
 echo "== How the car drives"
 # The vehicle suite, and a second model of the car in Python that has to agree.
 bazel-bin/simlab/simlab all > target/simlab.txt || { cat target/simlab.txt; exit 1; }

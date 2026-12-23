@@ -1,0 +1,225 @@
+use super::names::{is_unfinished, plain, unfinished};
+use super::{Answer, Kind, Outcome, Problem, Queue, Store, Ticket, MOST_WAITING};
+use std::collections::VecDeque;
+use std::fs;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, SystemTime};
+
+const LAP: Kind = Kind { ending: ".lap", most_bytes: 1000 };
+const OTHER: Kind = Kind { ending: ".txt", most_bytes: 1000 };
+
+/// A new folder that isn't there yet.
+#[unconfined]
+fn folder(name: &str) -> String {
+    let base = std::env::temp_dir();
+    let path = format!("{}/trailbrake-store-{}-{name}", base.display(), std::process::id());
+    let _ = fs::remove_dir_all(&path);
+    path
+}
+
+#[unconfined]
+fn store(folder: &str) -> Store {
+    Store::new(Some(String::from(folder)))
+}
+
+#[unconfined]
+fn got(ticket: Ticket) -> Outcome {
+    for _ in 0..10_000 {
+        if let Some(outcome) = ticket.take() {
+            assert!(ticket.take().is_none());
+            return outcome;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    panic!("no answer")
+}
+
+#[unconfined]
+fn names(store: &Store, kind: &Kind, folder: &str) -> Vec<String> {
+    match got(store.list(kind, folder)) {
+        Ok(Answer::Files(files)) => files.into_iter().map(|file| file.name).collect(),
+        _ => panic!("no list"),
+    }
+}
+
+const DONE: Outcome = Ok(Answer::Done);
+
+#[test]
+#[unconfined]
+fn what_is_written_is_read_again() {
+    let path = folder("order");
+    let store = store(&path);
+    assert!(got(store.read(&LAP, "laps/one")) == Err(Problem::Missing));
+    assert!(names(&store, &LAP, "laps").is_empty());
+    // Nothing is made before the first write.
+    assert!(fs::metadata(&path).is_err());
+    // None is waited for, so each sees the ones before it.
+    let first = store.write(&LAP, "laps/one", vec![1; 1000]);
+    let read = store.read(&LAP, "laps/one");
+    let start = store.read_start(&LAP, "laps/one", 10);
+    drop(store.write(&LAP, "laps/one", vec![2; 3]));
+    let again = store.read(&LAP, "LAPS/One");
+    assert!(got(first) == DONE && got(read) == Ok(Answer::Bytes(vec![1; 1000])));
+    assert!(got(start) == Ok(Answer::Bytes(vec![1; 10])) && got(again) == Ok(Answer::Bytes(vec![2; 3])));
+    assert!(got(store.read_start(&LAP, "laps/one", 10)) == Ok(Answer::Bytes(vec![2; 3])));
+    assert!(got(store.write(&LAP, "laps/empty", Vec::new())) == DONE);
+    assert!(got(store.read(&LAP, "laps/empty")) == Ok(Answer::Bytes(Vec::new())));
+    assert!(store.finish(Duration::from_secs(10)));
+    assert!(fs::read(&format!("{path}/laps/one.lap")).unwrap() == [2, 2, 2]);
+    let _ = fs::remove_dir_all(&path);
+}
+
+#[test]
+#[unconfined]
+fn a_list_has_only_what_can_be_read() {
+    let path = folder("list");
+    let store = store(&path);
+    for name in ["b", "a", "c"] {
+        assert!(got(store.write(&LAP, name, vec![0; 5])) == DONE);
+    }
+    assert!(got(store.write(&OTHER, "d", Vec::new())) == DONE && got(store.write(&LAP, "deeper/e", Vec::new())) == DONE);
+    for name in ["not a name.lap", "UPPER.lap", "a.lap.12.part", ".lap"] {
+        fs::write(&format!("{path}/{name}"), b"x").unwrap();
+    }
+    fs::create_dir_all(&format!("{path}/folder.lap")).unwrap();
+    assert!(names(&store, &LAP, "") == ["a", "b", "c"] && names(&store, &OTHER, "") == ["d"]);
+    assert!(names(&store, &LAP, "deeper") == ["e"]);
+    let Ok(Answer::Files(files)) = got(store.list(&LAP, "")) else { panic!("no list") };
+    assert!(files[0].bytes == 5 && files[0].modified > 1_700_000_000);
+    let _ = fs::remove_dir_all(&path);
+}
+
+#[test]
+#[unconfined]
+fn files_are_renamed_and_deleted() {
+    let path = folder("rename");
+    let store = store(&path);
+    assert!(got(store.rename(&LAP, "a", &OTHER, "new/a")) == Err(Problem::Missing));
+    assert!(fs::metadata(&path).is_err());
+    assert!(got(store.write(&LAP, "a", vec![1])) == DONE && got(store.write(&OTHER, "b", vec![2])) == DONE);
+    assert!(got(store.rename(&LAP, "a", &OTHER, "b")) == DONE);
+    assert!(got(store.read(&LAP, "a")) == Err(Problem::Missing));
+    assert!(got(store.read(&OTHER, "b")) == Ok(Answer::Bytes(vec![1])));
+    assert!(got(store.rename(&OTHER, "b", &LAP, "new/b")) == DONE && names(&store, &LAP, "new") == ["b"]);
+    assert!(got(store.delete(&LAP, "new/b")) == DONE && got(store.delete(&LAP, "new/b")) == Err(Problem::Missing));
+    let _ = fs::remove_dir_all(&path);
+}
+
+#[test]
+#[unconfined]
+fn too_much_is_refused_and_changes_nothing() {
+    let path = folder("large");
+    let store = store(&path);
+    assert!(got(store.write(&LAP, "a", vec![7; 1000])) == DONE);
+    assert!(got(store.write(&LAP, "a", vec![8; 1001])) == Err(Problem::TooLarge));
+    assert!(got(store.read(&LAP, "a")) == Ok(Answer::Bytes(vec![7; 1000])));
+    fs::write(&format!("{path}/b.lap"), &[9; 1001]).unwrap();
+    assert!(got(store.read(&LAP, "b")) == Err(Problem::TooLarge));
+    assert!(got(store.read_start(&LAP, "b", 5000)) == Ok(Answer::Bytes(vec![9; 1000])));
+    let _ = fs::remove_dir_all(&path);
+}
+
+#[test]
+#[unconfined]
+fn a_folder_that_cannot_be_written_is_a_problem_and_no_end() {
+    let path = folder("blocked");
+    fs::write(&path, b"in the way").unwrap();
+    let store = store(&path);
+    for _ in 0..3 {
+        assert!(matches!(got(store.write(&LAP, "a", vec![1])), Err(Problem::Other(_))));
+    }
+    fs::remove_file(&path).unwrap();
+    assert!(got(store.write(&LAP, "a", vec![1])) == DONE);
+    // A folder in the place of the file: the write fails, and leaves nothing over.
+    fs::create_dir_all(&format!("{path}/b.lap/c")).unwrap();
+    assert!(matches!(got(store.write(&LAP, "b", vec![1])), Err(Problem::Other(_))));
+    assert!(matches!(got(store.read(&LAP, "b")), Err(Problem::Other(_))));
+    let mut count = 0;
+    for entry in fs::read_dir(&path).unwrap() {
+        entry.unwrap();
+        count += 1;
+    }
+    assert!(count == 2);
+    let _ = fs::remove_dir_all(&path);
+}
+
+#[test]
+#[unconfined]
+fn without_a_folder_everything_is_refused() {
+    let store = Store::new(None);
+    assert!(got(store.write(&LAP, "a", Vec::new())) == Err(Problem::Busy));
+    assert!(got(store.read(&LAP, "a")) == Err(Problem::Busy) && got(store.list(&LAP, "")) == Err(Problem::Busy));
+    assert!(store.finish(Duration::from_secs(1)));
+}
+
+#[test]
+#[unconfined]
+fn a_full_queue_refuses_at_once() {
+    let queue = Queue { waiting: VecDeque::new(), is_finished: false };
+    let shared = Arc::new((Mutex::new(queue), Condvar::new()));
+    let store = Store { folder: Some(String::from("/none")), shared, thread: None };
+    let mut tickets = Vec::new();
+    for _ in 0..MOST_WAITING {
+        tickets.push(store.read(&LAP, "a"));
+    }
+    for ticket in &tickets {
+        assert!(ticket.take().is_none());
+    }
+    assert!(got(store.read(&LAP, "a")) == Err(Problem::Busy));
+}
+
+#[test]
+#[unconfined]
+fn the_end_waits_for_all_that_was_asked_for() {
+    let path = folder("end");
+    let first = store(&path);
+    for i in 0..50 {
+        drop(first.write(&LAP, &format!("{i}"), vec![i as u8; 1000]));
+    }
+    drop(first);
+    let second = store(&path);
+    assert!(names(&second, &LAP, "").len() == 50);
+    let _ = fs::remove_dir_all(&path);
+}
+
+#[test]
+#[unconfined]
+fn only_old_leftovers_are_removed() {
+    let path = folder("tidy");
+    fs::create_dir_all(&format!("{path}/deeper")).unwrap();
+    let old = SystemTime::now() - Duration::from_secs(3600);
+    for name in ["a.lap.12.part", "deeper/b.lap.7.part", "mine.part", "c.lap"] {
+        let file = fs::File::create(&format!("{path}/{name}")).unwrap();
+        file.set_modified(old).unwrap();
+    }
+    fs::write(&format!("{path}/new.lap.12.part"), b"x").unwrap();
+    assert!(store(&path).finish(Duration::from_secs(10)));
+    let is_there = |name: &str| fs::metadata(&format!("{path}/{name}")).is_ok();
+    assert!(!is_there("a.lap.12.part") && !is_there("deeper/b.lap.7.part"));
+    assert!(is_there("mine.part") && is_there("c.lap") && is_there("new.lap.12.part"));
+    let _ = fs::remove_dir_all(&path);
+}
+
+#[test]
+fn names_are_the_same_everywhere() {
+    assert!(plain("laps/Falkenbruch/roadster/83456-20261223") == Some(String::from("laps/falkenbruch/roadster/83456-20261223")));
+    assert!(plain(&"a".repeat(64)).is_some() && plain(&"a".repeat(65)).is_none());
+    for bad in ["", "/", "a/", "/a", "a//b", "..", "../a", "a/../b", "a.b", "a b", "a\\b", "c:a", "a\0", "\u{e9}", "a/b/c/d/e"] {
+        assert!(plain(bad).is_none());
+    }
+    for reserved in ["con", "NUL", "Aux", "prn", "com1", "COM0", "lpt9", "laps/nul/a"] {
+        assert!(plain(reserved).is_none());
+    }
+    for good in ["cone", "com", "com10", "lpta", "null", "-"] {
+        assert!(plain(good).is_some());
+    }
+}
+
+#[test]
+fn unfinished_files_are_told_from_others() {
+    assert!(is_unfinished(&unfinished("a.lap", 0)) && is_unfinished(&unfinished("a.lap", u32::MAX)));
+    for name in ["a.lap", ".part", "12.part", ".12.part", "a.part", "a.x1.part", "a.12.part2", "a.99999999999.part"] {
+        assert!(!is_unfinished(name));
+    }
+}

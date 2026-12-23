@@ -42,7 +42,10 @@ RULES = [
     ("game/hud/lab", ANY),
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
+    ("game/store/lab", ANY),
     ("game/session", ("sim", "types", "game/input")),
+    # Any package may keep files in it, and it knows nothing of what is in them.
+    ("game/store", ()),
     # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),

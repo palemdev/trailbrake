@@ -1,6 +1,6 @@
 # M2: menus and settings
 
-Status: approved by the owner on 2026-12-23. Step 1 is done.
+Status: approved by the owner on 2026-12-23. Steps 1 and 2b are done.
 
 ## Overview
 
@@ -149,13 +149,13 @@ It stays where it is, and `--data DIR` sets another. The starters for Windows an
 ```rust
 pub struct Kind { pub ending: &'static str, pub most_bytes: usize } // a constant of the package that owns it
 
-store.write(&LAP, "laps/falkenbruch/roadster/83456-20261223", bytes) -> Ticket // also read, read_start, list, delete
-store.take(&ticket) -> Option<Result<Answer, Problem>> // each frame; Missing, TooLarge, BadName, Busy or Other(text)
+store.write(&LAP, "laps/falkenbruch/roadster/83456-20261223", bytes) -> Ticket // also read, read_start, list, rename, delete
+ticket.take() -> Option<Result<Answer, Problem>> // each frame; Missing, TooLarge, BadName, Busy or Other(text)
 ```
 
 - **One thread does everything in order,** so a read sees the write before it. At most 64 requests wait, and one more is Busy at once. A dropped ticket's answer is thrown away. `list` gives names, sizes and times.
-- **Write, sync, rename,** with the file closed before the rename. The new file's name has the process id until then, so two games at once can't mix their files: the last one saved counts. On Windows a virus scanner may hold a file, so a rename is tried three times, 25 ms apart. What a crash leaves over is removed at the next start.
-- **Names** have up to four parts of letters, digits and hyphens, each at most 64 long, equal without regard to case, and none that Windows reserves. The package that owns a kind checks the contents. Recordings go on through their own writer, since they grow while one drives, and no page lists them.
+- **Write, sync, rename,** with the file closed before the rename. The new file's name has the process id until then, so two games at once can't mix their files: the last one saved counts. On Windows a virus scanner may hold a file, so a rename is tried three times, 25 ms apart. What a crash leaves over is removed at a later start, once it is a minute old, since another game may be writing it.
+- **Names** have up to four parts of letters, digits and hyphens, each at most 64 long, in small letters on the disk so that case makes no difference, and none that Windows reserves. The package that owns a kind checks the contents. Recordings go on through their own writer, since they grow while one drives, and no page lists them.
 
 ## 4. Steps
 

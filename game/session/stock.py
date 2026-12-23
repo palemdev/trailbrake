@@ -1,16 +1,17 @@
 #!/usr/bin/python3 -I
-"""Writes the session as stock Rust can compile it: the same code, without Rattle's marks.
+"""Writes a `.rt` crate of the game as stock Rust can compile it: the same code, without Rattle's marks.
 
     stock.py FOLDER     writes FOLDER/stock.rs and what it names
 
-It is a `.rt` crate only because `#[unconfined]` needs one. The script stops if anything else is left that only Rattle
+The crate is the one in whose folder the script or a link to it is. It is a `.rt` crate only because `#[unconfined]` needs
+one. The script stops if anything else is left that only Rattle
 knows.
 """
 import re
 import sys
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parent / "src"
+SOURCE = Path(__file__).absolute().parent / "src"
 MARKS = re.compile(r"^[ \t]*(?:#\[unconfined\]|#!\[dialect\(Rust\)\]|#!\[targets\(.*\)\])[ \t]*\n", re.M)
 ONLY_RATTLE = re.compile(
     r"\b(?:ghost|requires|ensures|Model|prove!|specs|unconfined|dialect|targets)\b|#\[total\]|derive\(Drop\)"

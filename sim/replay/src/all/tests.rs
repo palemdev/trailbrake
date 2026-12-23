@@ -68,7 +68,8 @@ const WALL: f64 = 12.0;
 
 impl Road for Dunes {
     fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
-        *near = Segment((point.x / WAVE).floor() as i64 as u32);
+        // The car may drive backwards, and one below 0 would be `UNKNOWN`.
+        *near = Segment((point.x / WAVE).floor() as i64 as u32 ^ 1 << 31);
         let angle = point.x / WAVE;
         let normal = vec3(-0.5 / WAVE * elementary::cos(angle), 0.0, 1.0).normalized_or(UP);
         let height = 0.5 * elementary::sin(angle);

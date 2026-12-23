@@ -33,7 +33,10 @@ struct Shared {
 pub struct Timing {
     pub steps: u64,
     pub dropped: u64,
+    /// The longest delay of a step.
     pub latest_us: u64,
+    /// Sleeps that ended too soon, as one that a signal interrupts would.
+    pub early: u64,
 }
 
 pub struct Simulation {
@@ -87,16 +90,24 @@ fn publish(shared: &Mutex<Shared>, state: State) -> bool {
     !held.should_stop
 }
 
+fn micros(since: &Instant) -> u64 {
+    since.elapsed().as_micros() as u64
+}
+
 fn run(shared: &Mutex<Shared>) -> Timing {
     let start = Instant::now();
-    let mut timing = Timing { steps: 0, dropped: 0, latest_us: 0 };
+    let mut timing = Timing { steps: 0, dropped: 0, latest_us: 0, early: 0 };
     let mut state = FIRST;
     let mut due = 0;
     loop {
         due += STEP_US;
-        let now = start.elapsed().as_micros() as u64;
+        let now = micros(&start);
         if now < due {
             thread::sleep(Duration::from_micros(due - now));
+        }
+        let now = micros(&start);
+        if now < due {
+            timing.early += 1;
         } else {
             let late = now - due;
             timing.latest_us = timing.latest_us.max(late);

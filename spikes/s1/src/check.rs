@@ -70,15 +70,16 @@ fn check_pixels(rgba: &[u8], report: &mut Report) {
         ("cube's front", 160, 150, [255, 255, 255]),
         ("cube's top", 160, 115, [137, 137, 137]),
         ("quad", 30, 20, [255, 0, 0]),
-        ("beside the quad", 65, 20, background),
+        ("background beside the quad", 65, 20, background),
     ] {
         let seen = pixel(rgba, x, y);
         report.check(&format!("pixel of the {what}"), is_near(seen, expected), &format!("{seen:?}, expected {expected:?}"));
     }
-    // The line may land on either of two rows.
+    // The line is smoothed, so it is a mix of yellow and the background on one or two rows.
     let mut rows = 0;
     for y in 53..60 {
-        if is_near(pixel(rgba, 160, y), [255, 255, 0]) {
+        let [red, green, blue] = pixel(rgba, 160, y);
+        if red > 120 && green > 120 && blue < 120 {
             rows += 1;
         }
     }
@@ -142,6 +143,7 @@ fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error
     let mut before = simulation.read().1;
     let (mut last_shown_ms, mut last_image_ms) = (0, 0);
     let mut has_asked = false;
+    // check.sh waits for this line.
     println!("ready");
 
     loop {
@@ -226,8 +228,9 @@ fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error
 
     let steps = timing.steps + timing.dropped;
     let is_on_time = steps.abs_diff(ran_ms) <= 50;
-    let detail = format!("{} in {ran_ms} ms, {} dropped, at most {} us late", timing.steps, timing.dropped, timing.latest_us);
+    let detail = format!("{} in {ran_ms} ms, {} dropped, woken at most {} us late", timing.steps, timing.dropped, timing.latest_us);
     report.check("simulation steps", is_on_time, &detail);
+    report.check("sleeps cut short", timing.early == 0, &format!("{}", timing.early));
     report.check("handoff", seen.torn == 0 && seen.backwards == 0, &format!("{} torn, {} backwards", seen.torn, seen.backwards));
     let queued = backend.queued_audio()?;
     report.check("sound is played", queued <= AUDIO_RATE as usize, &format!("{queued} samples wait, {} gaps", stats.audio_underruns));

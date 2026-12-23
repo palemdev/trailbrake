@@ -1,8 +1,8 @@
 //! From what the car does to the two motors of a gamepad.
 //!
 //! The high motor is small and quick, and the low one heavy. So a light buzz is the front tyres at their limit, and a
-//! heavy one a tail that slides or a wheel that locks. Driving below the limit on asphalt is silent. ABS pulses with the
-//! heavy motor, and traction control buzzes with the light one.
+//! heavy one a tail that slides or a wheel that locks. Driving below the limit on asphalt is silent. ABS pulses with
+//! the heavy motor, and traction control buzzes with the light one.
 //!
 //! It keeps nothing between two calls. What has to change over time goes by the ticks of the snapshot and by how far a
 //! wheel has turned, so one snapshot always feels the same.

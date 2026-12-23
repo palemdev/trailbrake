@@ -323,7 +323,8 @@ fn switching_abs_does_not_make_the_pedal_jump() {
     assert!(near(moved(&mut filter, &without, &braking(0.9), 0.5).brake, 0.66));
     // On again, it goes on from there at 2 per s.
     assert!(near(moved(&mut filter, &with, &braking(0.9), 0.1).brake, 0.86));
-    // The slip rose to 0.9 while ABS was on. It isn't new, so a pedal at 0.4 goes on by (1 - 0.9) / 0.15 of the key's rate.
+    // The slip rose to 0.9 while ABS was on. It isn't new, so a pedal at 0.4 goes on, by (1 - 0.9) / 0.15 of the
+    // key's rate.
     let mut filter = fresh();
     moved(&mut filter, &with, &braking(0.0), 0.1);
     let before = moved(&mut filter, &with, &braking(0.9), 0.1).brake;

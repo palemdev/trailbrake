@@ -47,8 +47,8 @@ fn stop(car: &Car, road: TestRoad, source: Source, first: Aids, switched: f64, s
 
 /// A key and a mouse button with ABS go all the way down, and leave the slip to it.
 pub fn keys(car: &Car, report: &mut Report) {
-    /// The key takes half a second to the end of its way, and the trigger a tenth. On asphalt from 100 km/h, that alone is
-    /// about a tenth of the road.
+    /// The key takes half a second to the end of its way, and the trigger a tenth. On asphalt from 100 km/h, that alone
+    /// is about a tenth of the road.
     const LONGER: f64 = 1.12;
     report.title("abs: 100 km/h to rest with ABS, with the full trigger, a key and a mouse button");
     report.line("  ground   source    distance m  of the trigger's  lowest slip ratio  pedal at the end");
@@ -78,11 +78,11 @@ pub fn keys(car: &Car, report: &mut Report) {
     let without = stop(car, TestRoad::FLAT, Source::Keyboard, Aids::NONE, 0.0, Aids::NONE);
     report.check(with.distance < 0.95 * without.distance, "a key stops the car sooner with ABS than without");
 
-    report.line("  switched after 1 s, with a key  distance m  lowest slip ratio  pedal at the end  most per tick up  down");
+    report.line("  switched after 1 s, a key  distance m  lowest slip ratio  pedal at the end  most per tick up  down");
     for (name, first, second, last) in [("off", ABS, Aids::NONE, 0.66), ("on ", Aids::NONE, ABS, 1.0)] {
         let seen = stop(car, TestRoad::FLAT, Source::Keyboard, first, 1.0, second);
         report.line(&format!(
-            "  {name}  {:38.1}  {:17.2}  {:16.2}  {:16.4}  {:4.4}",
+            "  {name}  {:33.1}  {:17.2}  {:16.2}  {:16.4}  {:4.4}",
             seen.distance, seen.drag, seen.pedal, seen.rise, seen.fall,
         ));
         // 2 per s down and 6 per s up, which are the rates of a key.
@@ -119,14 +119,14 @@ pub fn rumble(car: &Car, report: &mut Report) {
         let (gear, stick, is_pulsing, between, high) = (3, 0.0, brake > 0.8, 0.0, (0.0, 0.0));
         Feel { name, road, kmh, gear, stick, throttle, brake, is_pulsing, between, high }
     };
-    let flat = TestRoad::FLAT;
+    let (flat, damp, gravel) = (TestRoad::FLAT, TestRoad::of(DAMP), TestRoad::of(GRAVEL));
     let rows = [
         row("the full brake         ", flat, 100.0, 0.0, 1.0),
         row("braking below the limit", flat, 100.0, 0.0, 0.6),
-        row("the brake, damp        ", TestRoad::of(DAMP), 100.0, 0.0, 1.0),
-        Feel { between: 0.35, high: (0.1, 0.4), ..row("the brake, in gravel   ", TestRoad::of(GRAVEL), 100.0, 0.0, 1.0) },
-        Feel { gear: 1, high: (0.3, 0.35), ..row("driving off, damp      ", TestRoad::of(DAMP), 1.0, 1.0, 0.0) },
-        Feel { gear: 1, between: 0.65, high: (0.3, 0.4), ..row("driving off, in gravel ", TestRoad::of(GRAVEL), 1.0, 1.0, 0.0) },
+        row("the brake, damp        ", damp, 100.0, 0.0, 1.0),
+        Feel { between: 0.35, high: (0.1, 0.4), ..row("the brake, in gravel   ", gravel, 100.0, 0.0, 1.0) },
+        Feel { gear: 1, high: (0.3, 0.35), ..row("driving off, damp      ", damp, 1.0, 1.0, 0.0) },
+        Feel { gear: 1, between: 0.65, high: (0.3, 0.4), ..row("driving off, in gravel ", gravel, 1.0, 1.0, 0.0) },
         Feel { gear: 2, stick: 0.8, high: (0.3, 0.35), ..row("out of a corner        ", flat, 45.0, 1.0, 0.0) },
     ];
     for Feel { name, road, kmh, gear, stick, throttle, brake, is_pulsing, between, high } in rows {
@@ -156,7 +156,8 @@ pub fn rumble(car: &Car, report: &mut Report) {
             report.line(&format!("  {name}  {frames_per_second:8.0}  {pulses:8.1}  {rest:28.2}  {most_high:17.2}"));
             let fits = if is_pulsing { pulses > 11.0 && pulses < 13.0 } else { count == 0.0 };
             let is_clear = rest <= between && most_high >= high.0 && most_high <= high.1;
-            report.check(!bench.has_fault && fits && is_clear, &format!("{} at {frames_per_second}: clear", name.trim_end()));
+            let label = format!("{} at {frames_per_second} frames per second: the motors are clear", name.trim_end());
+            report.check(!bench.has_fault && fits && is_clear, &label);
         }
     }
 }

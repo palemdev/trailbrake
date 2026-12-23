@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Drives a car over bumps and through steady manoeuvres, to look at its chassis. See src/main.rs.
+rattle_binary(
+    name = "ride",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//sim/car_file",
+        "//sim/chassis",
+        "//sim/elementary",
+        "//sim/math",
+        "//sim/powertrain",
+        "//sim/sim",
+        "//sim/tyre",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

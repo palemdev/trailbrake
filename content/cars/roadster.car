@@ -13,12 +13,21 @@ inertia = 270, 1050, 1200
 mass_height = 0.47
 # 32 degrees at the road wheels: a turning radius of 2.35 / tan(32) = 3.8 m at the rear axle.
 steering_lock = 0.5585
+# Mazda gives 38.7 degrees at the inner wheel and 32.9 at the outer one for the MX-5 of 2008, whose wheelbase is
+# 2.33 m and its track 1.49: (cot 32.9 - cot 38.7) / (1.49 / 2.33) = 0.47. Here that is 34.5 and 29.8 at full lock.
+ackermann = 0.47
 # 4 degrees of caster at a wheel radius of 0.295 m: 0.295 * tan(4) = 0.021. The tyre's own trail adds to it.
 steering_trail = 0.021
 # From the kingpin axis to the tie rod.
 steering_arm = 0.12
 # 1/2 * 1.225 * 0.36 * 1.77 m^2.
 drag = 0.39
+# Cars have a side force coefficient of 0.025 to 0.050 per degree (A. Brandt's thesis at Chalmers, 2023, table 4.1),
+# and this one is low: 0.030 * 57.3 * 1/2 * 1.225 * 1.77 = 1.86. A slide at 90 degrees gives the same number: 1/2 *
+# 1.225 * 0.9 * 3.4 m^2 of flank = 1.87.
+side_drag = 1.9
+# About the middle of the front, which is 1.72 m wide and 1.2 m high, less what is open below: 0.5.
+drag_height = 0.50
 # A small lip and a small wing: 0.15 * 69^2 = 714 N at top speed, 7% of the weight, mostly at the rear.
 downforce_front = 0.05
 downforce_rear = 0.10
@@ -37,10 +46,11 @@ rebound_damping = 3750
 # Roll stiffness: springs 26500 * 1.48^2 / 2 = 29020 and bar 12000 * 1.48^2 = 26280 N m/rad here, and
 # 41400 + 6750 at the rear. That is 103460 in all, 53% of it in front, so the car understeers a little
 # at its limit. The body rolls about an axis 0.41 m below its centre of mass: 880 * 9.81 * 0.41 / 103460 is
-# 2.0 degrees per g. Its own weight pulls on it as it leans, and the tyres give too. That makes 2.6.
+# 2.0 degrees per g. Its own weight pulls on it as it leans, and the tyres give too. That makes 2.7, and the
+# spinning wheels add 0.07.
 anti_roll = 12000
-# Braking at 1.1 g moves 1100 * 9.81 * 0.449 / 2.35 = 2062 N to the front, which is 39 mm of travel. That
-# leaves 21 mm for bumps.
+# Braking at 1.1 g moves 1100 * 9.81 * 0.449 / 2.35 = 2062 N to the front, which is 39 mm of travel. Anti-dive
+# takes 18% off that, which leaves 28 mm for bumps.
 bump_travel = 0.06
 # The spring's static deflection is 206.9 * 9.81 / 26500 = 77 mm, so a wheel at its droop stop still pushes.
 droop_travel = 0.07
@@ -48,6 +58,14 @@ droop_travel = 0.07
 stop_stiffness = 200000
 # Low, for little jacking, and lower than at the rear.
 roll_centre = 0.04
+# Side-view swing centre 0.16 m above the ground and 3.2 m behind the axle, as with wishbones 0.25 m apart whose
+# pivots lie at 4.5 degrees to each other, which is what someone read off a model of an MX-5. The contact point
+# moves forward in bump by 0.16 / 3.2 = 0.05. With 70% of the brakes in front, that is 0.70 * 0.05 * 2.35 / 0.449
+# = 18% anti-dive. Nothing measured was found for such a car. On forums, textbooks are quoted with 8 to 20%, and a
+# Viper with 34%.
+brake_slope = 0.05
+# The wheel's centre, 0.294 m up, is above the swing centre, so it moves back over a bump: (0.16 - 0.294) / 3.2.
+drive_slope = -0.042
 unsprung_mass = 28
 # 205/50 R16: 8 inches of rim and 0.5 * 205 mm of sidewall are 203 + 103 = 306 mm.
 tyre_radius = 0.306
@@ -58,7 +76,7 @@ tyre_stiffness = 200000
 # Rubber gives little: 6% of the wheel's critical 2 * sqrt(226500 * 28) = 5037.
 tyre_damping = 300
 # -2 degrees at rest, and 0.23 degrees more per cm of bump. At 1 g the outer wheel rises 26 mm, which
-# takes back 0.6 of the 2.6 degrees that it leans out with the body.
+# takes back 0.6 of the 2.8 degrees that it leans out with the body.
 camber = -0.07 : -0.0070, 0 : -0.0349, 0.06 : -0.0593
 # None at rest. It toes out by 0.05 degrees in full bump, which adds a little understeer.
 toe = -0.07 : 0.0009, 0 : 0, 0.06 : -0.0009
@@ -80,6 +98,12 @@ droop_travel = 0.07
 stop_stiffness = 200000
 # Higher than in front, as is usual, so the roll axis rises to the rear.
 roll_centre = 0.08
+# Side-view swing centre 0.37 m above the ground and 2.5 m ahead of the axle. Under braking that is 0.30 *
+# 0.148 * 2.35 / 0.449 = 23% anti-lift.
+brake_slope = 0.148
+# (0.37 - 0.294) / 2.5 = 0.030. All of the drive is here, and the body holds the differential, so that is
+# 0.030 * 2.35 / 0.449 = 16% anti-squat, in the same range.
+drive_slope = 0.030
 # The driveshafts and wider wheels add 4 kg.
 unsprung_mass = 32
 # 225/45 R16 is 203 + 101 = 304 mm. The same number as in front keeps the car level.

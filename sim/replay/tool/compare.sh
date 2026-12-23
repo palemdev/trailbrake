@@ -21,6 +21,10 @@ failed=0
 "$rattle" record "$work/rattle" "${cars[@]}" "${on[@]}" >/dev/null
 "$stock" record "$work/stock" "${cars[@]}" "${on[@]}" >/dev/null
 cmp "$work/rattle" "$work/stock" || failed=1
+if [ ! -s "$work/rattle" ]; then
+    echo "compare.sh: the recording is empty" >&2
+    exit 1
+fi
 
 for from in rattle stock; do
     for by in rattle stock; do

@@ -1033,8 +1033,8 @@ columns = from, to, side, kind, width
 
 [walls]
 # The rows of a side follow each other without a gap, and one goes over smoothly into the next. Where a wall comes
-# closer or goes away, their offsets differ by up to 3 m. Only inside Köhlerkehre there is no wall: those of its
-# two legs almost meet in a point there.
+# closer or goes away, their offsets differ by up to 3 m. Inside Köhlerkehre, one row joins those of its two
+# legs, which almost meet in a point there.
 columns = from, to, side, offset, height
 0, 170, 1, 13, 1
 170, 182.22, 1, 14.5, 1
@@ -1194,6 +1194,7 @@ columns = from, to, side, offset, height
 2040.93, 2058.43, -1, 20.88, 1
 2058.43, 2075.93, -1, 23.62, 1
 2075.93, 2086.14, -1, 25, 1
+2086.14, 2187.39, -1, 18.5, 1
 2187.39, 2201.36, -1, 25, 1
 2201.36, 2218.86, -1, 23.62, 1
 2218.86, 2236.36, -1, 20.88, 1

@@ -152,8 +152,8 @@ fn advance<R: Road, T: Grip, D: Drive>(
         tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[2], dt, 2),
         tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[3], dt, 3),
     ];
-    let ground_speed = state.chassis.velocity.length();
-    let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &contacts, &tyres, ground_speed, dt));
+    let road_spin = road_spin(parts.chassis, &state.chassis);
+    let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &contacts, &tyres, road_spin, dt));
     let momentum = state.powertrain.wheel_spin.map(|spin| spin * parts.drive.wheel_inertia());
     let forces = [
         wheel_force(&tyres, &driven, momentum[0], 0),
@@ -245,7 +245,7 @@ fn drive_input(
     input: &ControlInput,
     contacts: &[WheelContact; 4],
     tyres: &[TyreOutput; 4],
-    ground_speed: f64,
+    road_spin: f64,
     dt: f64,
 ) -> PowertrainInput {
     PowertrainInput {
@@ -260,9 +260,18 @@ fn drive_input(
             ground_torque(&contacts[3], &tyres[3]),
         ],
         rolling_limit: [tyres[0].rolling, tyres[1].rolling, tyres[2].rolling, tyres[3].rolling],
-        ground_speed,
+        road_spin,
         dt,
     }
+}
+
+/// How fast the wheels would turn if they rolled along with the car. All of its speed counts, since one that slides
+/// sideways may roll on at any time, and it is below 0 only for one that goes backwards rather than sideways.
+fn road_spin(params: &ChassisParams, chassis: &chassis::ChassisState) -> f64 {
+    let speed = chassis.velocity.length();
+    let ahead = chassis.orientation.rotate(math::FORWARD).dot(chassis.velocity);
+    let spin = math::divide_or(speed, params.rear.tyre_radius, 0.0);
+    if ahead < -0.7 * speed { -spin } else { spin }
 }
 
 /// A force that pushes the car forward slows the wheel.

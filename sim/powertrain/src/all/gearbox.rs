@@ -32,11 +32,9 @@ const OVERREV_SHARE: f64 = 1.02;
 /// wheels that were locked when a gear went in and then roll again.
 const OPENING_SHARE: f64 = 1.05;
 const OPEN_SHARE: f64 = 1.15;
-/// A shift down into neutral or reverse is refused while a wheel turns faster than this, in rad/s. Otherwise one
-/// downshift too many before a corner would leave the car without an engine.
-const STANDSTILL: f64 = 10.0;
-/// The same for the car over the ground in m/s, since locked wheels stand still while it slides.
-const CRAWL: f64 = 3.0;
+/// A shift down into neutral or reverse is refused while a wheel turns forward faster than this, in rad/s, or would if
+/// it weren't locked. Otherwise one downshift too many before a corner would leave the car without an engine.
+const CRAWL: f64 = 10.0;
 
 /// Engine speed divided by the speed of the differential's cage: 0 in neutral, negative in reverse.
 pub(super) fn ratio(params: &PowertrainParams, gear: i32) -> f64 {
@@ -55,19 +53,21 @@ fn cage_speed(state: &PowertrainState) -> f64 {
     0.5 * (state.wheel_spin[2] + state.wheel_spin[3])
 }
 
-/// How fast the differential's cage would turn if the rear wheels rolled, in case that they are locked and the front
-/// ones aren't.
-fn rolling_speed(state: &PowertrainState) -> f64 {
-    cage_speed(state).max(state.wheel_spin[0]).max(state.wheel_spin[1])
+/// How fast the differential's cage would turn if the rear wheels rolled, in case that they are locked.
+fn rolling_speed(state: &PowertrainState, road_spin: f64) -> f64 {
+    cage_speed(state).max(state.wheel_spin[0]).max(state.wheel_spin[1]).max(road_spin)
 }
 
-/// Any wheel will do, since some may be locked.
-fn is_near_standstill(state: &PowertrainState, ground_speed: f64) -> bool {
-    let mut fastest: f64 = 0.0;
+/// Whether neutral and then reverse may go in. Any wheel will do, since some may be locked. A car that rolls backwards
+/// already may go on so, unless that is too fast for the engine.
+fn may_reverse(params: &PowertrainParams, state: &PowertrainState, road_spin: f64) -> bool {
+    let (mut ahead, mut back) = (road_spin, road_spin);
     for spin in state.wheel_spin {
-        fastest = fastest.max(spin.abs());
+        ahead = ahead.max(spin);
+        back = back.min(spin);
     }
-    fastest < STANDSTILL && ground_speed.abs() < CRAWL
+    // A NaN is no speed to change gear at.
+    road_spin < CRAWL && ahead < CRAWL && back * ratio(params, -1) < OVERREV_SHARE * params.speed_limit
 }
 
 fn is_shifting(state: &PowertrainState) -> bool {
@@ -75,7 +75,7 @@ fn is_shifting(state: &PowertrainState) -> bool {
 }
 
 /// The gear next to the present one, if there is one and the car isn't too fast for it.
-fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32, ground_speed: f64) -> Option<i32> {
+fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32, road_spin: f64) -> Option<i32> {
     let top = params.gear_ratios.len() as i32;
     if direction > 0 {
         return if state.gear < top { Some(state.gear + 1) } else { None };
@@ -85,24 +85,24 @@ fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32,
     }
     let next = state.gear - 1;
     let is_safe = if next < 1 {
-        is_near_standstill(state, ground_speed)
+        may_reverse(params, state, road_spin)
     } else {
-        rolling_speed(state) * ratio(params, next) < OVERREV_SHARE * params.speed_limit
+        rolling_speed(state, road_spin) * ratio(params, next) < OVERREV_SHARE * params.speed_limit
     };
     if is_safe { Some(next) } else { None }
 }
 
-fn start(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, ground_speed: f64) {
-    if let Some(next) = neighbour(params, state, direction, ground_speed) {
+fn start(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, road_spin: f64) {
+    if let Some(next) = neighbour(params, state, direction, road_spin) {
         state.next_gear = next;
         state.shift_left = params.shift_time;
     }
 }
 
 /// Starts a shift, or lets it wait for the current one. A second one that would wait is dropped.
-fn request(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, ground_speed: f64) {
+fn request(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, road_spin: f64) {
     if !is_shifting(state) {
-        start(params, state, direction, ground_speed);
+        start(params, state, direction, road_spin);
     } else if state.queued_shift == 0 {
         state.queued_shift = direction;
     }
@@ -114,16 +114,16 @@ fn new_requests(now: u32, seen: u32) -> i32 {
     if count > 2 { 2 } else { count as i32 }
 }
 
-fn take_requests(params: &PowertrainParams, state: &mut PowertrainState, up: u32, down: u32, ground_speed: f64) {
+fn take_requests(params: &PowertrainParams, state: &mut PowertrainState, up: u32, down: u32, road_spin: f64) {
     let net = new_requests(up, state.seen_up) - new_requests(down, state.seen_down);
     state.seen_up = up;
     state.seen_down = down;
     let direction = if net > 0 { 1 } else { -1 };
     if net != 0 {
-        request(params, state, direction, ground_speed);
+        request(params, state, direction, road_spin);
     }
     if net > 1 || net < -1 {
-        request(params, state, direction, ground_speed);
+        request(params, state, direction, road_spin);
     }
 }
 
@@ -133,7 +133,7 @@ pub(super) fn advance(
     state: &mut PowertrainState,
     up: u32,
     down: u32,
-    ground_speed: f64,
+    road_spin: f64,
     dt: f64,
 ) {
     if is_shifting(state) {
@@ -145,11 +145,11 @@ pub(super) fn advance(
             let queued = state.queued_shift;
             state.queued_shift = 0;
             if queued != 0 {
-                start(params, state, queued, ground_speed);
+                start(params, state, queued, road_spin);
             }
         }
     }
-    take_requests(params, state, up, down, ground_speed);
+    take_requests(params, state, up, down, road_spin);
 }
 
 /// How far the engine is ahead of the gearbox, in rad/s.

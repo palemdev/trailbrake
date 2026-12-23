@@ -100,12 +100,9 @@ def draw_map(circuit, lap, title, facts):
                  stroke=KERB, stroke_width=0.4)
     for side in SIDES:
         # As designed, and `sim/track` makes nearly the same of the file's rows.
-        gaps = [(end % circuit.length, start) for start, end, its_side in circuit.gaps if its_side == side] or [(0.0, circuit.length)]
-        for start, end in gaps:
-            span = (end - start) % circuit.length or circuit.length
-            count = math.ceil(span / 4)
-            places = [start + span * i / count for i in range(count + 1)]
-            sheet.path([beside(s, side * circuit.wall_lines[side].at(s)) for s in places], fill="none", stroke=WALL, stroke_width=1.5)
+        count = math.ceil(circuit.length / 4)
+        places = [circuit.length * i / count for i in range(count + 1)]
+        sheet.path([beside(s, side * circuit.wall_at(s, side)) for s in places], fill="none", stroke=WALL, stroke_width=1.5)
     n = len(lap.places)
     for i in range(n):
         a, b = place(lap.places[i]), place(lap.places[(i + 1) % n])

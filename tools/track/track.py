@@ -155,8 +155,8 @@ def file_text(circuit):
     add("")
     add("[walls]")
     add(f"# The rows of a side follow each other without a gap, and one goes over smoothly into the next. Where a wall comes")
-    add(f"# closer or goes away, their offsets differ by up to {WALL_STEP:g} m. Only inside {slow.name} there is no wall: those of its")
-    add("# two legs almost meet in a point there.")
+    add(f"# closer or goes away, their offsets differ by up to {WALL_STEP:g} m. Inside {slow.name}, one row joins those of its two")
+    add("# legs, which almost meet in a point there.")
     add("columns = from, to, side, offset, height")
     for start, end, side, offset, height in circuit.walls:
         add(f"{number(start, 2)}, {number(end, 2)}, {side}, {number(offset, 2)}, {number(height, 1)}")

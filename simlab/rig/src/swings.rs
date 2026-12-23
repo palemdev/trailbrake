@@ -63,7 +63,7 @@ fn clutch_swing(car: &Car, gear: i32, speed: f64, throttle: f64, brake: f64) -> 
         shift_down: 0,
         ground_torque: [0.0; 4],
         rolling_limit: [0.0; 4],
-        ground_speed: speed,
+        road_spin: speed / RADIUS,
         dt: DT,
     };
     let (mut low, mut high) = (f64::MAX, f64::MIN);

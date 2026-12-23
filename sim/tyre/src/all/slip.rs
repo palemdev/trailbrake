@@ -102,9 +102,29 @@ pub(super) fn release(state: &mut TyreState, motion: &Motion, forward: f64, left
     state.slip_tangent = lagged(bounded(state.slip_tangent), 0.0, speed, left, motion.dt);
 }
 
-/// Cuts the slip to what the tyre can hold at this speed, and keeps its direction. Without it, a
-/// wheel that locks or spins would stop with a slip of 1 or more and then push the car back.
+/// Cuts the slip to what is left of it once the tread slides otherwise. On the road, slip that builds up is on its way
+/// to `slide / speed` and never passes it. But where that value falls quickly, as at the end of a slide or where one
+/// turns round, the lag keeps slip that nothing causes any more. The tyre would push on in the old direction and throw
+/// the car back. So it keeps no more than a tyre at rest can.
+fn lasting(slip: f64, slide: f64, speed: f64, scale: f64) -> f64 {
+    let rest = math::divide_or(SLIP_AT_REST, scale, 0.0);
+    let caused = math::divide_or(slide, speed.abs(), slide * 1e12);
+    let (low, high) = (caused.min(0.0) - rest, caused.max(0.0) + rest);
+    // A NaN stays one.
+    if slip > high {
+        high
+    } else if slip < low {
+        low
+    } else {
+        slip
+    }
+}
+
+/// Cuts the slip to what the tyre can hold in this motion. Without it, a wheel that locks or spins would stop with a
+/// slip of 1 or more and then push the car back.
 pub(super) fn hold(state: &mut TyreState, motion: &Motion, scale_forward: f64, scale_left: f64) {
+    state.slip_ratio = lasting(state.slip_ratio, motion.slide_forward, motion.forward, scale_forward);
+    state.slip_tangent = lasting(state.slip_tangent, motion.slide_left, motion.forward, scale_left);
     let x = scale_forward * state.slip_ratio;
     let y = scale_left * state.slip_tangent;
     let size = (x * x + y * y).sqrt();

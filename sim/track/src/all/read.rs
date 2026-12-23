@@ -346,10 +346,15 @@ struct Shape<'a> {
 }
 
 const SIDES: [&str; 2] = ["left", "right"];
+/// Rows in a table of ranges. Each one is compared with the others, so a file with more would take too long to read.
+const MOST_RANGES: usize = 2000;
 
 impl Shape<'_> {
     /// The first three columns of a table: `from`, `to` and `side`.
     fn ranged<const N: usize>(&self, what: &str, rows: &[Row<N>]) -> Result<Vec<Ranged>, TextError> {
+        if rows.len() > MOST_RANGES {
+            return wrong(rows[MOST_RANGES].line, format!("a table can't have more than {MOST_RANGES} rows"));
+        }
         let mut all = Vec::with_capacity(rows.len());
         for row in rows {
             let [from, to, side] = [row.values[0], row.values[1], row.values[2]];

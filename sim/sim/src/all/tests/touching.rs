@@ -39,6 +39,24 @@ fn beside(y: f64) -> [(Vec3, Vec3); 1] {
     [(vec3(0.0, y, 0.0), vec3(0.0, -1.0, 0.0))]
 }
 
+/// A wall that begins 10 m ahead and goes on along the road, 1 m thick and with its middle `y` to the left.
+struct WallEnd {
+    y: f64,
+}
+
+impl Road for WallEnd {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        FLAT.ground(point, near)
+    }
+
+    fn barrier(&self, point: Vec3, _near: &mut Segment) -> Option<Barrier> {
+        let side = if point.y > self.y { 1.0 } else { -1.0 };
+        let (end, flank) = (point.x - 10.0, 0.5 - (point.y - self.y).abs());
+        let (depth, normal) = if end < flank { (end, vec3(-1.0, 0.0, 0.0)) } else { (flank, vec3(0.0, side, 0.0)) };
+        Some(Barrier { point: point + normal * depth, normal, depth })
+    }
+}
+
 /// Marsaglia's xorshift, so that a failure repeats.
 struct Random(u64);
 
@@ -268,6 +286,32 @@ fn no_way_into_a_wall_gets_through_it_or_faults() {
                     let up = state.chassis.orientation.rotate(UP).z;
                     assert!(up > 0.6, "{name}: {up}");
                 }
+            }
+        }
+    }
+}
+
+/// It is narrower than the car, so only the middle of the nose, the tail or a side may meet it.
+#[test]
+fn the_end_of_a_wall_does_not_get_into_the_car() {
+    let car = car();
+    for angle in [0.0, 0.5, FRAC_PI_2, 2.4, PI] {
+        for y in [-0.7, -0.3, 0.0, 0.3, 0.7] {
+            let mut near = Segment::UNKNOWN;
+            for speed in [2.0, 15.0, 40.0] {
+                let road = WallEnd { y };
+                let mut state = moving(angle, 0.0, speed, 0.0);
+                let mut most = f64::NEG_INFINITY;
+                for _ in 0..1500 {
+                    step(&car, &road, &mut state, &REST).unwrap();
+                    // All along the car's axis, which no blow bends.
+                    for i in 0..=20 {
+                        let along = car.body.tail + (car.body.nose - car.body.tail) * i as f64 / 20.0;
+                        let point = state.chassis.position + state.chassis.orientation.rotate(vec3(along, 0.0, 0.0));
+                        most = most.max(road.barrier(point, &mut near).unwrap().depth);
+                    }
+                }
+                assert!(most < 0.1, "turned by {angle}, {y} aside at {speed} m/s: {most} m deep");
             }
         }
     }

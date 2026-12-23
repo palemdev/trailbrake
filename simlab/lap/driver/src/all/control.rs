@@ -342,8 +342,7 @@ impl Driver {
         let most = clamp(0.2 - 0.4 * seen.ahead, 0.2, 1.0);
         let steering = clamp(2.0 * seen.heading, -most, most);
         let throttle = if is_ready && seen.ahead > -3.0 { self.traction(snapshot) } else { 0.0 };
-        // Brakes that hold the car keep its tyres wound up, and the gearbox then takes it for one that slides.
-        let brake = if is_ready || seen.speed < 0.5 { 0.0 } else { 0.5 };
+        let brake = if is_ready { 0.0 } else { 0.5 };
         ControlInput { steering, throttle, brake, ..input }
     }
 

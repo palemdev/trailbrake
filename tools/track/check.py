@@ -74,16 +74,16 @@ def layout_errors(circuit):
         for side in SIDES:
             inside = curvature * side
             for what, offset in (("wall", circuit.wall_at(s, side)), ("run-off", circuit.ground_end(s, side))):
-                expect(offset is None or inside * offset < INSIDE, f"the {what} at {s:.0f} m reaches past the corner's centre")
+                expect(inside * offset < INSIDE, f"the {what} at {s:.0f} m reaches past the corner's centre")
             wall, ground = circuit.wall_at(s, side), circuit.ground_end(s, side)
             is_pit = any(layers is layout.PIT_LANE for a, b, its, layers in circuit.ground if its == side and circuit.is_within(s, a, b))
-            expect(wall is None or is_pit or wall >= ground + 0.5, f"the run-off at {s:.0f} m, side {side}, ends {ground:.1f} m out, and the wall is at {wall}")
+            expect(is_pit or wall >= ground + 0.5, f"the run-off at {s:.0f} m, side {side}, ends {ground:.1f} m out, and the wall is at {wall}")
             count = sum(1 for a, b, its, _ in circuit.ground if its == side and circuit.is_within(s, a, b))
             expect(count <= 1, f"two kinds of run-off lie on each other at {s:.0f} m, side {side}")
     for s, room in zip(circuit.stations, circuit.rooms()):
         for side in SIDES:
             wall, edge = circuit.wall_at(s, side), circuit.edge(s, side)
-            expect(wall is None or wall <= ROOM_FOR_WALLS * room[side], f"the wall at {s:.0f} m, side {side}, is {wall} m out, but another stretch is as near from {room[side]:.1f} m on")
+            expect(wall <= ROOM_FOR_WALLS * room[side], f"the wall at {s:.0f} m, side {side}, is {wall} m out, but another stretch is as near from {room[side]:.1f} m on")
             expect(edge + 0.5 <= INSIDE * room[side], f"the track at {s:.0f} m, side {side}, has only {room[side]:.1f} m of room")
     _check_ranges(circuit, expect)
     _check_overlap(circuit, expect)
@@ -117,7 +117,7 @@ def _check_ranges(circuit, expect):
             for i in range(0, int((end - start) % circuit.length), 5):
                 wall = circuit.wall_at(start + i, side)
                 least = 1.5 if what == "stand" else 4.0
-                expect(wall is None or offset >= wall + least, f"the {what} at {start + i:.0f} m, side {side}, is {offset} m out, and the wall {wall}")
+                expect(offset >= wall + least, f"the {what} at {start + i:.0f} m, side {side}, is {offset} m out, and the wall {wall}")
 
 
 def _check_overlap(circuit, expect):

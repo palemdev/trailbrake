@@ -29,7 +29,8 @@ pub(super) struct Post {
     pub(super) wheel: usize,
 }
 
-pub(super) const POSTS: usize = 6;
+/// They are at most 1 m apart on a car of up to 5 m by 2 m, so the end of a wall can't get in between them.
+pub(super) const POSTS: usize = 14;
 /// The ends of the posts and the corners of the roof.
 pub(super) const POINTS: usize = 2 * POSTS + 2;
 
@@ -45,22 +46,33 @@ impl BodyParams {
             && is_within(self.roof_width, 0.0, self.width)
     }
 
-    /// The four corners, and the middle of each side where the roof is. `mass_height` is the body's.
+    /// Round the body: its corners, the middle of the nose and of the tail, and four on each side, one of them where the
+    /// roof is. `mass_height` is the body's.
     pub(super) fn posts(&self, mass_height: f64) -> [Post; POSTS] {
         let half = 0.5 * self.width;
         let (low, high) = (self.floor - mass_height, self.deck - mass_height);
-        let corner = |x: f64, y: f64, wheel: usize| Post { low: vec3(x, y, low), high: vec3(x, y, high), roof: None, wheel };
+        let plain = |x: f64, y: f64, wheel: usize| Post { low: vec3(x, y, low), high: vec3(x, y, high), roof: None, wheel };
+        let ahead = |share: f64| self.roof_position + (self.nose - self.roof_position) * share;
+        let behind = 0.5 * (self.roof_position + self.tail);
         let middle = |side: f64, wheel: usize| Post {
             roof: Some(vec3(self.roof_position, side * 0.5 * self.roof_width, self.roof - mass_height)),
-            ..corner(self.roof_position, side * half, wheel)
+            ..plain(self.roof_position, side * half, wheel)
         };
         [
-            corner(self.nose, half, 0),
-            corner(self.nose, -half, 1),
-            corner(self.tail, half, 2),
-            corner(self.tail, -half, 3),
+            plain(self.nose, half, 0),
+            plain(self.nose, -half, 1),
+            plain(self.tail, half, 2),
+            plain(self.tail, -half, 3),
             middle(1.0, 2),
             middle(-1.0, 3),
+            plain(self.nose, 0.0, 0),
+            plain(self.tail, 0.0, 2),
+            plain(ahead(2.0 / 3.0), half, 0),
+            plain(ahead(2.0 / 3.0), -half, 1),
+            plain(ahead(1.0 / 3.0), half, 0),
+            plain(ahead(1.0 / 3.0), -half, 1),
+            plain(behind, half, 2),
+            plain(behind, -half, 3),
         ]
     }
 

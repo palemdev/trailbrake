@@ -458,8 +458,8 @@ fn a_lost_driver_goes_back_and_a_stuck_one_backs_off() {
     let mut modes = Vec::new();
     for _ in 0..4500 {
         let input = driver.drive(&plan, &standing);
-        // It waits for reverse without its brakes, after the 0.05 s that a foot takes off half a pedal.
-        assert!(driver.mode() != Mode::Reversing || input.brake == 0.0 || modes.len() < 1600);
+        // It waits for reverse on its brakes, and never on the throttle.
+        assert!(driver.mode() != Mode::Reversing || modes.len() < 1600 || (input.brake == 0.5 && input.throttle == 0.0));
         modes.push(driver.mode());
     }
     assert!(modes[1400] == Mode::Racing && modes[1600] == Mode::Reversing);

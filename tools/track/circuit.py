@@ -31,7 +31,7 @@ class Circuit:
         self.kerbs = self._kerbs()
         self.ground = [(a % self.length, b % self.length, side, layers) for a, b, side, layers in layout.ground(at)]
         self.wall_lines = {side: Offsets(rows, self.length) for side, rows in layout.walls(at).items()}
-        self.gaps = [(*self._nose(self.line.corner(number), side), side) for number, side in layout.NOSES]
+        self.noses = [(*self._nose(self.line.corner(number), side), side, offset) for number, side, offset in layout.NOSES]
         self.walls = self._walls()
         self.stands = [(a % self.length, b % self.length, *rest) for a, b, *rest in layout.stands(at)]
         self.trees = [(a % self.length, b % self.length, *rest) for a, b, *rest in layout.trees(at)]
@@ -126,9 +126,10 @@ class Circuit:
         rows = []
         for side in SIDES:
             steps = self.wall_lines[side].steps(WALL_STEP)
-            for start, end, gap_side in self.gaps:
-                if gap_side == side:
+            for start, end, nose_side, offset in self.noses:
+                if nose_side == side:
                     steps = [part for a, b, o in steps for part in ((a, min(b, start), o), (max(a, end), b, o)) if part[0] < part[1]]
+                    steps = sorted([*steps, (start, end, offset)])
             for a, b, offset in steps:
                 rows.append((a, b, side, offset, layout.WALL_HEIGHT))
         return rows
@@ -177,14 +178,14 @@ class Circuit:
         return layout.GRASS
 
     def wall_at(self, s, side):
-        """The wall's offset, or None where there is none."""
-        if any(side == gap_side and self.is_within(s, a, b) for a, b, gap_side in self.gaps):
-            return None
+        for start, end, nose_side, offset in self.noses:
+            if side == nose_side and self.is_within(s, start, end):
+                return offset
         return self.wall_lines[side].at(s)
 
     def reach(self, s, side):
-        """How far this stretch goes: to its wall, or to the end of its run-off."""
-        return self.wall_at(s, side) or self.ground_end(s, side)
+        """How far this stretch goes."""
+        return self.wall_at(s, side)
 
     def rooms(self):
         """For each station the way to the left and right until another place of the centreline is as near: the radius

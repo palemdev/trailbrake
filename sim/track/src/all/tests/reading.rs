@@ -54,6 +54,15 @@ fn a_range_may_wrap_or_be_the_whole_lap() {
 }
 
 #[test]
+fn a_table_that_would_take_too_long_is_refused() {
+    let row = "620, 810, -1, 3, 12";
+    let first = line_of(row);
+    let error = refused(row, &[row; 2001].join("\n"));
+    // Two rows of the table are above it.
+    assert!(error.line == first + 1998 && error.message.contains("2000 rows"));
+}
+
+#[test]
 fn bad_rows_are_refused_with_their_line() {
     let kerb = line_of("240, 300, 1, 1.0");
     for (to, words) in [

@@ -896,3 +896,44 @@ fn reverse_goes_in_with_the_brakes_on_but_not_in_a_slide() {
         assert!(state.powertrain.gear == -1);
     }
 }
+
+#[test]
+fn reverse_goes_in_while_the_car_rolls_backwards_but_not_sideways() {
+    let car = car();
+    for (velocity, spin, gear) in [
+        (vec3(-8.0, 0.0, 0.0), -26.0, -1),
+        (vec3(-8.0, 3.0, 0.0), 0.0, -1),
+        (vec3(-2.0, 12.0, 0.0), 0.0, 1),
+        // The engine would turn at 1.5 times its limit.
+        (vec3(-28.0, 0.0, 0.0), -90.0, 1),
+    ] {
+        let mut state = at_rest();
+        state.chassis.velocity = velocity;
+        state.powertrain.wheel_spin = [spin; 4];
+        for _ in 0..200 {
+            step(&car, &FLAT, &mut state, &ControlInput { shift_down: 2, ..REST }).unwrap();
+        }
+        assert!(state.powertrain.gear == gear, "{velocity:?}: {}", state.powertrain.gear);
+    }
+}
+
+/// A tyre is a spring of a few cm. What a slide leaves in it mustn't throw the car back when the slide ends.
+#[test]
+fn a_slide_that_ends_does_not_throw_the_car_back() {
+    let car = car();
+    for brake in [0.0, 1.0] {
+        for forward in [0.0, 1.0, 2.0, 5.0] {
+            for left in [3.0, 6.0, 12.0] {
+                let mut state = at_rest();
+                state.chassis.velocity = vec3(forward, left, 0.0);
+                state.powertrain.wheel_spin = [forward / 0.31; 4];
+                let mut back = 0.0_f64;
+                for _ in 0..4000 {
+                    step(&car, &FLAT, &mut state, &ControlInput { brake, ..REST }).unwrap();
+                    back = back.max(-state.chassis.velocity.y);
+                }
+                assert!(back < 1.0, "{forward} m/s ahead and {left} m/s aside, brake {brake}: back at {back} m/s");
+            }
+        }
+    }
+}

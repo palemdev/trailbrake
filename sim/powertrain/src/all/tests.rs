@@ -41,7 +41,7 @@ fn car() -> PowertrainParams {
 }
 
 fn pedals(throttle: f64, brake: f64) -> PowertrainInput {
-    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], ground_speed: 0.0, dt: DT }
+    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], road_spin: 0.0, dt: DT }
 }
 
 fn in_gear(params: &PowertrainParams, gear: i32, cage: f64) -> PowertrainState {
@@ -804,10 +804,20 @@ fn reverse_waits_for_a_car_that_slides_on_locked_wheels() {
     let params = car();
     let down = PowertrainInput { shift_down: 1, ..pedals(0.0, 1.0) };
     // All wheels stand.
-    for ground_speed in [38.0, 3.5, -3.5, f64::NAN] {
+    for road_spin in [120.0, 11.0, -80.0, f64::NAN] {
         let mut state = initial(&params);
-        step(&params, &mut state, &PowertrainInput { ground_speed, ..down });
+        step(&params, &mut state, &PowertrainInput { road_spin, ..down });
         assert!(state.next_gear == 1);
+    }
+    // A car that rolls backwards at 15 m/s may go on in reverse, whether its wheels are locked or not.
+    for wheel_spin in [[0.0; 4], [-49.0; 4]] {
+        let mut state = PowertrainState { wheel_spin, ..initial(&params) };
+        step(&params, &mut state, &PowertrainInput { road_spin: -49.0, shift_down: 2, ..down });
+        assert!(state.next_gear == 0 && state.queued_shift == -1);
+        for _ in 0..200 {
+            step(&params, &mut state, &PowertrainInput { road_spin: -49.0, shift_down: 2, ..down });
+        }
+        assert!(state.gear == -1 && state.next_gear == -1);
     }
     // Once the car has stopped, its tyres may stay wound up against each other for as long as the brakes hold them.
     for torque in [0.0, 234.0, 750.0] {
@@ -841,6 +851,12 @@ fn wheels_cannot_turn_the_engine_far_beyond_its_limit() {
     let mut state = PowertrainState { wheel_spin: [120.0, 120.0, 0.0, 0.0], ..in_gear(&params, 3, 0.0) };
     step(&params, &mut state, &PowertrainInput { shift_down: 1, ..pedals(0.0, 1.0) });
     assert!(state.next_gear == 3);
+    // With all of them locked, only the road does.
+    for (road_spin, next) in [(90.0, 2), (120.0, 3)] {
+        let mut state = in_gear(&params, 3, 0.0);
+        step(&params, &mut state, &PowertrainInput { shift_down: 1, road_spin, ..pedals(0.0, 1.0) });
+        assert!(state.next_gear == next);
+    }
 }
 
 /// Random pedals, shifts, grip and slopes. The engine is the only one that puts energy in.

@@ -169,8 +169,8 @@ def walls(at):
     }
 
 
-# Inside this corner, the walls of both legs meet in a point, instead of going round a tiny circle.
-NOSES = [(6, RIGHT)]
+# Inside this corner, the walls of both legs nearly meet in a point, and one with this offset joins their ends.
+NOSES = [(6, RIGHT, 18.5)]
 
 
 def stands(at):

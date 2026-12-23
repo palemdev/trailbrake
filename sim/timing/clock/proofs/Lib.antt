@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.lap_clock.crate.proofs.Lists use kept_rises, rising, sector_from, short_of
+from Rattle.lap_clock.crate.needs use go_on-prove-goal, impl-Course-sector_at-returns-goal
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+
+pub mod Lists
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, kept_rises, rising)
+
+pub impl-Course-sector_at-returns {𝓁} : impl-Course-sector_at-returns-goal {𝓁}
+impl-Course-sector_at-returns known =
+    sector_from known.args.self.now.length known.args.place known.up.sector known.args.self.now.starts
+      (grind_qf) (grind_qf) (known.up.invariant.1)
+      (elim known.after-up.branch [
+        | inl way ↦ inr (way.element-value.value, grind, way.if-deref-place-2.is)
+        | inr way ↦ inl (grind)
+      ])
+
+pub go_on-prove {𝓁} : go_on-prove-goal {𝓁}
+go_on-prove known =
+    short_of known.args.course.now.starts known.args.way.place known.sector_at-sector.result
+      known.in-Timed.field-0.sector known.sector_at-sector.ensures.value

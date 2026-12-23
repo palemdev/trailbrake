@@ -1,6 +1,6 @@
 //! Sector times, and where the best lap was at each time. The clock doesn't depend on any of it.
 
-use super::clock::{Clock, Course, News, Stage};
+use crate::clock::{Clock, Course, News, Stage};
 
 /// So many sectors have times of their own. Laps are timed on a track with more sectors too.
 pub const SPLITS: usize = 8;
@@ -92,7 +92,7 @@ impl Record {
 
     /// Call it after each call of `Clock::after`, with its news.
     pub fn after(&mut self, clock: &Clock, news: News) {
-        if let News::Finished { lap, is_best } = news {
+        if let News::Completed { lap, is_best } = news {
             self.last_difference = self.best_ticks.map(|best| lap.ticks as i64 - best as i64);
             self.split(clock.course().starts().len() + 1, lap.ticks);
             self.last = self.current;

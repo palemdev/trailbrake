@@ -4,6 +4,7 @@ rattle_library(
     name = "timing",
     deps = [
         "//sim/math",
+        "//sim/timing/clock:lap_clock",
         "//types:tb_types",
         "@rattle//library/std",
     ],

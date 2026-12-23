@@ -55,14 +55,15 @@
 //! - **Any number of hours:** ticks are whole and nothing is summed up, so nothing drifts. The same tick twice does
 //!   nothing, and ticks that were left out count as time.
 //!
-//! Distances are rounded to micrometres, and `clock` then calculates in whole numbers.
+//! Distances are rounded to micrometres. The states are in `clock`, which calculates in whole numbers and is proved to
+//! keep to the table: see its `specs/Lib.antt`. What this crate adds isn't proved correct: which place a distance is,
+//! what is off, and the sector times.
 
-mod clock;
 mod details;
 #[cfg(test)]
 mod tests;
 
-use clock::{Clock, Course, Sight, Stage};
+use crate::clock::{Clock, Course, Sight, Stage};
 use details::Record;
 use tb_types::{Lap, LapTime, LapTimes, Snapshot, SurfaceKind, TrackInfo};
 

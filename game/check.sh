@@ -166,13 +166,14 @@ abs_acts() { # FILE TICK
         grep -o 'caps:Caps{brakes:\[[^]]*' | grep -q '[[,]0\.'
 }
 cp content/cars/roadster.car "$out/test.car"
-start aids 60 --script aids --car "$out/test.car" --recordings "$out/recordings" --frames 1425
+start aids 60 --script aids --car "$out/test.car" --recordings "$out/recordings" --frames 1465
 await aids "^Reset"
 sed -i 's/^sprung_mass *=.*/sprung_mass = 900/' "$out/test.car"
 await aids "^Reload"
 sed -i 's/^sprung_mass *=.*/sprung_mass = heavy/' "$out/test.car"
 await aids.err "the old car stays"
-# 1425 frames at 60 Hz are 23.75 s, of which 0.8 are a pause. The screen may be a little faster than that.
+# The last switches are after 23.8 s, and the script's first one comes again after 25 s. The invisible screen isn't always
+# as fast: 1465 frames took it 24.0 to 24.8 s, of which 0.8 are a pause.
 finish aids 22900 1
 jumps=$(sed -n 's/ at tick .*//p' "$out/aids" | tr '\n' ' ')
 [ "$jumps" = "Reset Reload Fault " ] || fail "the jumps were: $jumps"

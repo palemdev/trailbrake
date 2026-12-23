@@ -1,4 +1,4 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "audio",
@@ -7,4 +7,10 @@ rattle_library(
         "//types:tb_types",
         "@rattle//library/std",
     ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":audio",
+    proved = False,
 )

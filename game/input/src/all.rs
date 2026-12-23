@@ -1,52 +1,77 @@
-//! From device events to `RawInput`, and from that to the simulation's `ControlInput`. STUB: signatures are fixed.
+//! From device events to `RawInput`, and from that to the simulation's `ControlInput`.
+//!
+//! `Devices` belongs to the main thread, and `Filter` to the simulation's.
 
 use play::{Command, RawInput};
-use s2_sim::ControlInput;
 use tb_backend::{Event, PadId};
+
+mod hands;
+#[cfg(test)]
+mod tests;
+
+pub use feel::{rumble, Filter};
+
+use hands::{Axis, Button, Change, Hands};
 
 /// The state of the keyboard and the gamepads. It lives on the main thread.
 pub struct Devices {
-    raw: RawInput,
+    hands: Hands<PadId>,
 }
 
 impl Devices {
     pub fn new() -> Devices {
-        Devices { raw: RawInput::NONE }
+        Devices { hands: Hands::new() }
     }
 
     /// Takes in one event, and adds what it asks for to `commands`.
-    pub fn handle(&mut self, _event: &Event, _commands: &mut Vec<Command>) {}
+    pub fn handle(&mut self, event: &Event, commands: &mut Vec<Command>) {
+        if let Some(change) = change_of(event) {
+            self.hands.handle(change, commands);
+        }
+    }
 
     pub fn raw(&self) -> RawInput {
-        self.raw
+        self.hands.raw()
     }
 
     /// The gamepad that is used now, for rumble.
     pub fn pad(&self) -> Option<PadId> {
-        None
+        self.hands.pad()
     }
 }
 
-/// Turns `RawInput` into what the car gets, once per tick on the simulation's thread: speed-dependent
-/// steering, limited rates, and pedals that build up for keys.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Filter {
-    steering: f64,
+/// `None` for an event that has nothing to do with driving.
+fn change_of(event: &Event) -> Option<Change<PadId>> {
+    Some(match *event {
+        Event::Quit => Change::Quit,
+        Event::Focus(false) => Change::FocusLost,
+        Event::Key { scancode, down } => Change::Key { scancode, down },
+        Event::PadAdded(pad) => Change::Added(pad),
+        Event::PadRemoved(pad) => Change::Removed(pad),
+        Event::PadButton { pad, button, down } => Change::Button { pad, button: button_of(button)?, down },
+        Event::PadAxis { pad, axis, value } => Change::Axis { pad, axis: axis_of(axis)?, value: value as f64 },
+        _ => return None,
+    })
 }
 
-impl Filter {
-    pub fn new() -> Filter {
-        Filter { steering: 0.0 }
-    }
+/// By SDL's numbers, which go by the place of a button and not by what is printed on it.
+fn button_of(button: u32) -> Option<Button> {
+    Some(match button {
+        3 => Button::North,
+        4 => Button::Back,
+        6 => Button::Start,
+        9 => Button::LeftShoulder,
+        10 => Button::RightShoulder,
+        _ => return None,
+    })
+}
 
-    /// `speed` is the car's speed over the ground in m/s. The result is always in range and finite.
-    pub fn step(&mut self, raw: &RawInput, _speed: f64, _dt: f64) -> ControlInput {
-        ControlInput {
-            steering: self.steering,
-            throttle: 0.0,
-            brake: 0.0,
-            shift_up: raw.shift_up,
-            shift_down: raw.shift_down,
-        }
-    }
+/// By SDL's numbers.
+fn axis_of(axis: u32) -> Option<Axis> {
+    Some(match axis {
+        0 => Axis::StickRight,
+        4 => Axis::LeftTrigger,
+        5 => Axis::RightTrigger,
+        _ => return None,
+    })
 }

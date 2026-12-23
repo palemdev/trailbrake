@@ -57,6 +57,7 @@ int32_t tb_gfx_mesh_destroy(int32_t mesh);
 int32_t tb_gfx_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba);
 int32_t tb_gfx_texture_destroy(int32_t texture);
 int32_t tb_gfx_frame(const TbScene *scene);
+int32_t tb_gfx_frame_wait(void);
 int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, uint8_t *rgba);
 int32_t tb_gfx_provoke_validation(void);
 void tb_gfx_stats(TbStats *out); // fills all but audio_underruns

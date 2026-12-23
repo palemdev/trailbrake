@@ -56,6 +56,7 @@ unsafe extern "C" {
     pub safe fn tb_texture_create(width: u32, height: u32, rgba: &[u8]) -> i32;
     pub safe fn tb_texture_destroy(texture: i32) -> i32;
     pub safe fn tb_frame_draw(camera: &Camera, draws: &[Draw], lines: &[LineVertex], quads: &[Quad]) -> i32;
+    pub safe fn tb_frame_wait() -> i32;
     pub safe fn tb_draw_offscreen(
         width: u32,
         height: u32,

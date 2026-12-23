@@ -131,6 +131,7 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_texture_create(16, 16, bad, 1024));
     REFUSED(tb_texture_destroy(INT32_MAX));
     REFUSED(tb_frame_draw(bad, bad, 1, bad, 2, bad, 1));
+    REFUSED(tb_frame_wait());
     REFUSED(tb_draw_offscreen(16, 16, bad, bad, 1, bad, 2, bad, 1, bad, 1024));
     REFUSED(tb_debug_provoke_validation());
     REFUSED(tb_audio_push(bad, 100));
@@ -427,6 +428,7 @@ static void test_headless(void) {
     TbCamera camera = good_camera();
     uint8_t rgba[2 * 3 * 4] = { 0 };
     CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0) == TB_ERR_STATE);
+    CHECK(tb_frame_wait() == TB_ERR_STATE);
     CHECK(tb_draw_offscreen(2, 3, &camera, garbage(), 0, garbage(), 0, garbage(), 0, rgba, sizeof rgba) == TB_OK);
     CHECK(rgba[0] == 0x5a && rgba[sizeof rgba - 1] == 0x5a);
     CHECK(tb_debug_provoke_validation() == TB_OK);
@@ -493,6 +495,7 @@ static void test_arguments(void) {
     memset(lines, 0, sizeof lines);
 #define FRAME() tb_frame_draw(&camera, &draw, 1, lines, 2, &quad, 1)
     CHECK(FRAME() == TB_OK);
+    CHECK(tb_frame_wait() == TB_OK);
     CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0) == TB_OK);
     CHECK(tb_frame_draw(NULL, NULL, 0, NULL, 0, NULL, 0) == TB_ERR_ARGUMENT);
     CHECK(tb_frame_draw(&camera, NULL, 1, NULL, 0, NULL, 0) == TB_ERR_ARGUMENT);

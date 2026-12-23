@@ -170,6 +170,7 @@ static void call_all_refused(int32_t one, int32_t other) {
     REFUSED(tb_texture_create(100, 100, bad, 40000));
     REFUSED(tb_texture_destroy(1));
     REFUSED(tb_frame_draw(bad, bad, many, bad, many, bad, many));
+    REFUSED(tb_frame_wait());
     REFUSED(tb_draw_offscreen(100, 100, bad, bad, many, bad, many, bad, many, bad, 40000));
     REFUSED(tb_debug_provoke_validation());
     REFUSED(tb_audio_push(bad, many));
@@ -619,6 +620,7 @@ static void test_headless(void) {
     exhaust_handles();
     const TbCamera camera = camera_of(0, 0, 0);
     EXPECT(TB_ERR_STATE, tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0));
+    EXPECT(TB_ERR_STATE, tb_frame_wait());
     EXPECT(TB_ERR_STATE, tb_window_set_size(100, 100));
     EXPECT(TB_ERR_STATE, tb_window_minimise());
     EXPECT(TB_ERR_STATE, tb_window_restore());

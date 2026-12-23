@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Draws the display into image files, to look at. See src/main.rs.
+rattle_binary(
+    name = "lab",
+    cc_deps = [],
+    foreign_stack = 4 << 20,
+    o3 = True,
+    proved = False,
+    deps = [
+        "//backend/tb_backend",
+        "//game/hud",
+        "//game/play",
+        "//spikes/s2/s2_data",
+        "//spikes/s2/s2_math",
+        "//spikes/s2/s2_powertrain",
+        "//spikes/s2/s2_sim",
+        "@rattle//library/std",
+    ],
+)

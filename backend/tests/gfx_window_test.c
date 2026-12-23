@@ -29,6 +29,9 @@ static SDL_Window *window;
 static int32_t cube;
 static Image reference; // the scene, drawn without a window
 static double slowest_ms;
+static bool waits;           // call tb_gfx_frame_wait before each frame
+static double drawing_ms;    // of tb_gfx_frame alone, in all frames that were presented
+static int drawn;
 
 static double now_ms(void) {
     return (double)SDL_GetTicksNS() / 1e6;
@@ -54,6 +57,12 @@ static TbScene make_scene(TbCamera *camera, TbDraw *draws, uint32_t width, uint3
 
 // Also destroys a mesh in each frame while the GPU still draws it.
 static int32_t frame(void) {
+    if (waits) {
+        double begin = now_ms();
+        int32_t waited = tb_gfx_frame_wait();
+        CHECK(waited == TB_OK || waited == TB_SKIPPED);
+        CHECK(now_ms() - begin < SLOWEST_MS);
+    }
     poll_window();
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(window, &width, &height);
@@ -67,6 +76,10 @@ static int32_t frame(void) {
     double took = now_ms() - start;
     slowest_ms = took > slowest_ms ? took : slowest_ms;
     CHECK(took < SLOWEST_MS);
+    if (code == TB_OK) {
+        drawing_ms += took;
+        drawn++;
+    }
     CHECK(code == TB_OK || code == TB_SKIPPED);
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(extra));
     return code;
@@ -260,6 +273,14 @@ int main(int argc, char **argv) {
     tb_gfx_shutdown();
 
     run(argv[1], TB_INIT_VSYNC);
+    run(argv[1], 0);
+    waits = true;
+    drawing_ms = 0;
+    drawn = 0;
+    run(argv[1], TB_INIT_VSYNC);
+    // The waiting is done before, so that input read in between is fresh.
+    printf("  after tb_gfx_frame_wait, a frame takes %.2f ms on average\n", drawing_ms / drawn);
+    CHECK(drawing_ms / drawn < 4);
     run(argv[1], 0);
     free(reference.rgba);
     SDL_Quit();

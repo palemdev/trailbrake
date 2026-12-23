@@ -450,6 +450,15 @@ fn gears_run_from_reverse_to_top() {
     let mut state = in_gear(&params, 0, 20.0);
     step(&params, &mut state, &PowertrainInput { shift_down: 1, ..pedals(0.0, 0.0) });
     assert_eq!(state.next_gear, 0);
+    // One downshift too many stays in first gear, also with the rear wheels locked.
+    let mut state = in_gear(&params, 2, 40.0);
+    for _ in 0..200 {
+        step(&params, &mut state, &PowertrainInput { shift_down: 2, ..pedals(0.0, 0.0) });
+    }
+    assert!(state.gear == 1 && state.next_gear == 1);
+    let mut state = PowertrainState { wheel_spin: [40.0, 40.0, 0.0, 0.0], ..in_gear(&params, 1, 0.0) };
+    step(&params, &mut state, &PowertrainInput { shift_down: 1, ..pedals(0.0, 0.0) });
+    assert_eq!(state.next_gear, 1);
 }
 
 #[test]

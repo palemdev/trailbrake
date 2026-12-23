@@ -205,12 +205,13 @@ pub fn stiffness_scale(stiffness: f64, shape: f64, friction: f64) -> f64 {
 
 /// The slip where the Magic Formula `sin(C atan(B x - E (B x - atan(B x))))` first gets to `share`.
 pub fn slip_at(share: f64, steepness: f64, shape: f64, curvature: f64) -> f64 {
-    let wanted = clamp(share, 0.0, 1.0).asin() / shape;
+    let sine = clamp(share, 0.0, 1.0);
+    let wanted = elementary::atan2(sine, ((1.0 - sine) * (1.0 + sine)).sqrt()) / shape;
     let (mut low, mut high) = (0.0, 1.0);
     for _ in 0..50 {
         let slip = 0.5 * (low + high);
         let x = steepness * slip;
-        if (x - curvature * (x - x.atan())).atan() < wanted {
+        if elementary::atan(x - curvature * (x - elementary::atan(x))) < wanted {
             low = slip;
         } else {
             high = slip;

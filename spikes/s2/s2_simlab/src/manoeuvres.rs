@@ -128,6 +128,6 @@ fn stop(car: &Car, report: &mut Report, locks: bool) -> Option<f64> {
     let slid = (run.state.chassis.position - end).length();
     report.at_most("movement in the 2 s after", slid, 0.05, "m");
     let nose = run.state.chassis.orientation.rotate(vec3(1.0, 0.0, 0.0));
-    report.near("change in heading", nose.y.atan2(nose.x), 0.0, 0.02, "rad");
+    report.near("change in heading", elementary::atan2(nose.y, nose.x), 0.0, 0.02, "rad");
     Some((end - start).length())
 }

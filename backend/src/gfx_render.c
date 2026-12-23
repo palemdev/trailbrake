@@ -266,6 +266,17 @@ static int32_t frame_draw(const TbScene *scene) {
     return tb_gfx_chain_present();
 }
 
+int32_t tb_gfx_frame_wait(void) {
+    if (!tb_gfx.initialised || !tb_gfx.window) {
+        return TB_ERR_STATE;
+    }
+    if (tb_gfx.lost) {
+        return TB_ERR_DEVICE_LOST;
+    }
+    int32_t code = tb_gfx_wait(tb_gfx.frames[tb_gfx.frame].serial, TB_FRAME_TIMEOUT);
+    return code == TB_OK ? tb_gfx_chain_wait() : code;
+}
+
 int32_t tb_gfx_frame(const TbScene *scene) {
     if (!tb_gfx.initialised || !tb_gfx.window) {
         return TB_ERR_STATE;

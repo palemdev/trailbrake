@@ -190,6 +190,13 @@ impl Backend {
         done(ffi::tb_texture_destroy(texture.0))
     }
 
+    /// Waits for the moment to begin the next frame, so that `draw` needn't. Call it before `poll`, and the picture shows
+    /// the newest input. `Skipped` means that nobody sees the window. Draw then too, since only that can tell later.
+    pub fn wait(&mut self) -> Result<Frame, Error> {
+        let code = value(ffi::tb_frame_wait())?;
+        Ok(if code == ffi::SKIPPED { Frame::Skipped } else { Frame::Shown })
+    }
+
     /// Draws one frame in the window.
     pub fn draw(&mut self, scene: &Scene) -> Result<Frame, Error> {
         let code = value(ffi::tb_frame_draw(scene.camera, scene.draws, scene.lines, scene.quads))?;

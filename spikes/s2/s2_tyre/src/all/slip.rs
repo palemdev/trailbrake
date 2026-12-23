@@ -48,18 +48,18 @@ impl Motion {
     }
 
     /// 1 at rest, falling smoothly to 0 at `DAMPED_BELOW`.
-    fn damped_share(&self) -> f64 {
+    pub(super) fn damped_share(&self) -> f64 {
         let part = clamp(self.total_speed() / DAMPED_BELOW, 0.0, 1.0);
-        0.5 + 0.5 * (std::f64::consts::PI * part).cos()
+        0.5 + 0.5 * elementary::cos(std::f64::consts::PI * part)
     }
 
-    /// The slips to add for damping. `stiffness` is in N, that of the slip which is lagged.
-    pub(super) fn damping_forward(&self, relaxation: f64, stiffness: f64) -> f64 {
-        self.slide_forward * self.damped_share() * damping(relaxation, stiffness)
+    /// The slips to add for damping, which counts by `share`. `stiffness` is in N, that of the slip which is lagged.
+    pub(super) fn damping_forward(&self, share: f64, relaxation: f64, stiffness: f64) -> f64 {
+        self.slide_forward * share * damping(relaxation, stiffness)
     }
 
-    pub(super) fn damping_left(&self, relaxation: f64, stiffness: f64) -> f64 {
-        self.slide_left * self.damped_share() * damping(relaxation, stiffness)
+    pub(super) fn damping_left(&self, share: f64, relaxation: f64, stiffness: f64) -> f64 {
+        self.slide_left * share * damping(relaxation, stiffness)
     }
 }
 

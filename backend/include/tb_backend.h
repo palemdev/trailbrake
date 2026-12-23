@@ -155,10 +155,16 @@ int32_t tb_texture_destroy(int32_t texture);
 //     shown. The call took about 0.1 s, or 1 s if it was the GPU.
 //
 // With TB_INIT_VSYNC, a call waits until the last frame is on the screen, so frames come at the display's
-// rate. Without it, they come as fast as the GPU draws them.
+// rate. Without it, they come as fast as the GPU draws them. Call tb_frame_wait first to have that wait
+// before the input is read.
 int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_count,
                       const TbLineVertex *lines, size_t line_vertex_count,
                       const TbQuad *quads, size_t quad_count);
+// Waits for the moment to begin a frame, as tb_frame_draw does otherwise; the next tb_frame_draw then doesn't.
+// So the order is: wait, poll, draw. The picture is then as fresh as it can be. Returns TB_OK, an error, or
+// TB_SKIPPED for the same reasons and after the same times as tb_frame_draw. Draw also after TB_SKIPPED, since
+// only a new frame shows whether the window is visible again.
+int32_t tb_frame_wait(void);
 // The same scene into an image of the given size. Fills `rgba` (width * height * 4 bytes, sRGB, top
 // row first). Works with TB_INIT_HEADLESS and while the window is minimised.
 int32_t tb_draw_offscreen(uint32_t width, uint32_t height, const TbCamera *camera,

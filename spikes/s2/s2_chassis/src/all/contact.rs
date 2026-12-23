@@ -51,7 +51,7 @@ fn contact(params: &ChassisParams, state: &ChassisState, steering: f64, ground: 
         normal,
         speed_forward: velocity.dot(forward),
         speed_left: velocity.dot(left),
-        camber: (-axis.dot(normal)).atan2(axis.dot(left)),
+        camber: elementary::atan2(-axis.dot(normal), axis.dot(left)),
         rolling_radius: effective * clamp(axis.dot(left), 0.5, 1.0),
     }
 }
@@ -70,8 +70,9 @@ fn wheel_pose(params: &ChassisParams, state: &ChassisState, steering: f64, wheel
     let steer = if is_front(wheel) { steering * params.steering_lock } else { 0.0 };
     let heading = steer - side * axle.toe.at(state.travel[wheel]);
     let lean = side * axle.camber.at(state.travel[wheel]);
-    let level = vec3(-heading.sin(), heading.cos(), 0.0);
-    WheelPose { forward: vec3(heading.cos(), heading.sin(), 0.0), axis: level * lean.cos() - UP * lean.sin() }
+    let (sin, cos) = elementary::sin_cos(heading);
+    let (lean_sin, lean_cos) = elementary::sin_cos(lean);
+    WheelPose { forward: vec3(cos, sin, 0.0), axis: vec3(-sin, cos, 0.0) * lean_cos - UP * lean_sin }
 }
 
 /// The ground pushes and never pulls.

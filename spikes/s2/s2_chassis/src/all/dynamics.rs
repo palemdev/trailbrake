@@ -79,10 +79,11 @@ fn corner(
     let arm = hub(params, state, wheel);
     let lever = contact.point - state.position - state.orientation.rotate(arm);
     let grip = contact.forward * force.forward + contact.left * force.left;
-    let axis = contact.left * contact.camber.cos() - contact.normal * contact.camber.sin();
+    let (lean_sin, lean_cos) = elementary::sin_cos(contact.camber);
+    let axis = contact.left * lean_cos - contact.normal * lean_sin;
     // About the axle the wheel turns freely, so all that comes through it is what brakes and shafts do.
     // The first term's part about it is taken out again.
-    let height = -lever.dot(contact.normal) * contact.camber.cos();
+    let height = -lever.dot(contact.normal) * lean_cos;
     let moment = lever.cross(grip)
         + contact.normal * force.aligning
         + axis * (force.forward * height - force.axle_torque);

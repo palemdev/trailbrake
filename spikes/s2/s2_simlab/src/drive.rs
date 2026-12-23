@@ -77,7 +77,7 @@ pub fn standing_on(car: &Car, normal: Vec3) -> State {
     let mut state = s2_sim::initial(car);
     let up = vec3(0.0, 0.0, 1.0);
     let axis = up.cross(normal);
-    let turn = Quat::about(axis.normalized_or(up), axis.length().atan2(up.dot(normal)));
+    let turn = Quat::about(axis.normalized_or(up), elementary::atan2(axis.length(), up.dot(normal)));
     state.chassis.position = turn.rotate(state.chassis.position);
     state.chassis.orientation = turn;
     state
@@ -225,7 +225,7 @@ pub fn varied(driver: &mut Driver, state: &State, seconds: f64) -> ControlInput 
         driver.input(0.0, 0.0, driver.brake(state))
     } else if phase < 18.0 {
         driver.shift_down_if_due(state);
-        let swing = (seconds * std::f64::consts::PI).sin();
+        let swing = elementary::sin(seconds * std::f64::consts::PI);
         driver.input(driver.steer(state, 5.0 * swing), driver.hold(state, 20.0), 0.0)
     } else {
         driver.shift_down_if_due(state);

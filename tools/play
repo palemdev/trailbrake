@@ -1,0 +1,19 @@
+#!/bin/bash
+# Builds the proved game and starts it, from any folder. This opens a window and takes the focus, so it is for the
+# owner. Agents run `tools/offscreen tools/play ...`.
+#
+#   tools/play [OPTION]...     tools/play --help lists the options
+set -euo pipefail
+top=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)
+
+# The build's output is only of interest if it fails.
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+echo "play: building the game" >&2
+if ! (cd "$top" && tools/rbuild build //game //backend:shaders) > "$log" 2>&1; then
+    cat "$log" >&2
+    echo "play: the build failed" >&2
+    exit 1
+fi
+rm -f "$log"
+exec "$top/bazel-bin/game/game" --car "$top/spikes/s2/data/roadster.car" --shaders "$top/bazel-bin/backend/shaders" "$@"

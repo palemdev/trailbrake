@@ -172,14 +172,15 @@ sed -i 's/^sprung_mass *=.*/sprung_mass = 900/' "$out/test.car"
 await aids "^Reload"
 sed -i 's/^sprung_mass *=.*/sprung_mass = heavy/' "$out/test.car"
 await aids.err "the old car stays"
-# The last switches are after 23.8 s, and the script's first one comes again after 25 s. The invisible screen isn't always
-# as fast: 1465 frames took it 24.0 to 24.8 s, of which 0.8 are a pause.
+# The last switches are after 23.8 s. The invisible screen isn't always as fast: 1465 frames took it 24.0 to 25.2 s, of
+# which 0.8 are a pause.
 finish aids 22900 1
 jumps=$(sed -n 's/ at tick .*//p' "$out/aids" | tr '\n' ' ')
 [ "$jumps" = "Reset Reload Fault " ] || fail "the jumps were: $jumps"
 # Both start on, and what is switched twice in one frame says nothing.
 [ "$(switches aids ABS)" = "off on off on off on off on off on " ] || fail "ABS went $(switches aids ABS)"
-[ "$(switches aids "Traction control")" = "off on off on off on off " ] ||
+# After 25 s the script's first switch comes again, which a slow screen still gets to.
+[[ "$(switches aids "Traction control")" =~ ^"off on off on off on off "("on ")?$ ]] ||
     fail "traction control went $(switches aids "Traction control")"
 # The fault is a jump of its own after the state is spoilt.
 replays aids 4

@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Says whether the car still drives as it did when the players' best laps were driven.
+rattle_binary(
+    name = "physics",
+    o3 = True,
+    deps = [
+        "//sim/car_file",
+        "//sim/math",
+        "//sim/sim",
+        "//sim/timing",
+        "//sim/track",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

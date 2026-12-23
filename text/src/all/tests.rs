@@ -1,4 +1,4 @@
-use super::{read, Reader, Row, TextError};
+use super::{digest, read, Reader, Row, TextError};
 
 const VALID: &str = "\
 # A circuit.
@@ -274,4 +274,27 @@ fn reads_long_tables() {
     }
     let rows = read(&text, |reader| reader.rows("centreline", ["x", "y", "width"])).unwrap();
     assert!(rows.len() == 20_000 && rows[19_999] == Row { line: 20_002, values: [19_999.0, 9999.5, 12.0] });
+}
+
+#[test]
+fn a_digest_is_of_what_a_file_says() {
+    let track = "[track]\nname = Old Harbour\nstart = -40\n[line]\ncolumns = x, y\n0, 1\n2, 3\n[trees]\ncolumns = x\n5\n";
+    let without = [("track", "name"), ("track", "start"), ("trees", "")];
+    let wanted = digest(track, &without);
+    let is_same = |from: &str, to: &str| {
+        assert!(track.contains(from));
+        digest(&track.replace(from, to), &without) == wanted
+    };
+    assert!(is_same("0, 1", "  0,1   # The first one = here."));
+    assert!(is_same("\n", "\r\n\n"));
+    assert!(is_same("[line]", "# [other]\n[ line ]"));
+    assert!(is_same("Old Harbour", "New Harbour") && is_same("-40", "-250") && is_same("\n5\n", "\n5\n6\n"));
+    assert!(is_same("start = -40\n", ""));
+    assert!(!is_same("0, 1", "0, 2") && !is_same("0, 1\n2, 3", "2, 3\n0, 1"));
+    assert!(!is_same("0, 1\n2, 3", "0, 1") && !is_same("[line]", "[lane]"));
+    assert!(!is_same("0, 1\n2, 3", "0, 1 2, 3"));
+    // The same field of another section counts.
+    assert!(!is_same("columns = x, y", "columns = x, y\nstart = 5"));
+    assert!(digest(track, &[]) != wanted && digest("", &[]) == digest("# Nothing\n", &[]));
+    assert!(digest("[=\n]=[\n=", &[("", "")]) != 0);
 }

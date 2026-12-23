@@ -1,6 +1,6 @@
 # M2: time trial, ghosts and replays
 
-Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Step 1 is built.
+Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1, 3a and 3d, and of step 2 `PHYSICS` and the digest of a file.
 
 ## Overview
 
@@ -74,11 +74,11 @@ A lap has `Rules`: three numbers that have to be equal, or its time isn't compar
 
 | Number | What it is |
 |---|---|
-| `sim::PHYSICS` | A digest of reference drives, from when the driving last changed. The drives have a car and an oval of their own, and go over kerbs, into a wall and through the lap clock, besides today's three on planes. |
+| `sim::PHYSICS` | A digest of reference drives, from when the driving last changed. The drives have a car and an oval of their own, and go over kerbs, into a wall and through the lap clock, besides two on a slippery slope, with and without aids. |
 | Car | A digest of the car file without comments and blanks, before any setup |
 | Track | The same, without `name`, `start`, `[stands]` and `[trees]` |
 
-- **Nobody can forget it.** `ci.sh` runs the reference drives and fails if they differ from `sim/physics.txt`. Whoever changed them then says which it is: only rounding, and `PHYSICS` stays, or other driving, and it becomes the new digest. Two branches can't take the same number for different physics, as they could with a count.
+- **Nobody can forget it.** `ci.sh` runs the reference drives, `simlab/physics`, and fails if they differ from its `drives.txt`. Whoever changed them then says which it is: `physics rounding`, and `PHYSICS` stays, or `physics driving`, and it becomes the new digest. Two branches can't take the same number for different physics, as they could with a count.
 - **Aids, automatic shifting and the setup don't split the table**. Each lap says what it was driven with. An aid counts if it was on in any tick of the lap. ABS and TC gain a clean driver 0.02 s a lap in simulation.
 - **After an update** that changes one of the numbers, the table starts empty. The laps before it stay on disk and in the list, marked as of an earlier version.
 
@@ -162,11 +162,11 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | Step | Package | Delivers | Check |
 |---|---|---|---|
 | 1. The path, before any other part of M2 changes the physics | `sim/trace` | Blocks, reader, and a tool that turns a recording into a path and compares every tick | On the owner's three recordings of format 3: place within 1 mm and turn within 0.3 mrad, or 2 cm within 40 ms of a hit; size; time to decode a block. This settles the rate and the steps. Any bytes are read without a panic. Three drives of 5 s, with kerbs, grass, walls and stops, stay as test data, tick by tick. **Done.** |
-| 2. Groundwork, in the batch of shared changes | `types`, `text`, `sim/sim`, `simlab`, `ci.sh`, `game/session` | Section 5, with stubs | A changed constant, kerb height or lap rule fails `ci.sh`. `simlab hashes` equal `main`'s. A lap that ends one tick before F5 or the end of the game is there, once and with the right car. Time per tick as before. |
-| 3a. In parallel | `sim/timing` | `Pace` | Against itself, a lap that goes forward has a gap of 0 within 1 ms |
+| 2. Groundwork | `text`, `sim/sim`, `simlab`, `ci.sh`, `game/session` | Section 5 | A changed constant, kerb height or lap rule fails `ci.sh`. `simlab hashes` equal `main`'s. A lap that ends one tick before F5 or the end of the game is there, once and with the right car. Time per tick as before. |
+| 3a. In parallel | `sim/timing` | `Pace` | Against itself, a lap that goes forward has a gap of 0 within 1 ms. **Done.** |
 | 3b. In parallel | `game/hud` | Gap, sector, ghost's word, room for the menus' bar | No overlaps at any size that the tests have, and pictures from its lab |
 | 3c. In parallel | `game/view`, `mesh.frag` | `set_ghost`. Until the looks' see-through car is there, a pattern of holes by the tint's alpha. | Pictures from its lab |
-| 3d. In parallel | `tools/track`, `game/check.sh` | `start = -250`. The checks that need the long straight use a copy with -40. | `simlab/lap`: the first lap within 0.3 s of the second |
+| 3d. In parallel | `tools/track`, `game/check.sh` | `start = -250`. The checks that need the long straight use a copy with -40. | `simlab/lap`: the first lap within 0.3 s of the second. **Done:** 0.15 s. |
 | 4. Ghost and gap from memory, after the menus' step 1 | `game/src/laps.rs` | The best lap of this run | `check.sh`: laps valid, invalid, with a reset, a recovery, F5 and a pause. **First test version.** |
 | 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/src/laps.rs` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a full disk and quitting right after the line |
 | 6. List and player, after the menus' step 3 | `game/src/screens/` | The section above, with today's cameras | A script goes through every state and overlap. Each moment equals the drive's snapshot within step 1's limits. **Second test version.** |
@@ -177,11 +177,11 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 
 | Where | What |
 |---|---|
-| `types` | `Lap::Timed` also says whether the lap will get a time. `Splits` moves here from `sim/timing`. `sim::State` stays as it is. |
-| `sim/sim`, `sim/physics.txt` | `PHYSICS`, as above |
+| `types` | Nothing. `timing::Details` says whether a lap will get a time. |
+| `sim/sim`, `simlab/physics` | `PHYSICS`, as above. **Done.** |
 | Recording format | 4, as above, together with the setup plan |
-| `text` | `digest(text, without)`, which leaves out sections and single fields. The header uses the menus' writer and lenient reader. |
-| Track file | `start = -250`; `tools/track/check.py` allows up to 400 m |
+| `text` | `digest(text, without)`, which leaves out sections and single fields. **Done.** The header uses the menus' writer and lenient reader. |
+| Track file | `start = -250`; `tools/track/check.py` allows up to 400 m. **Done.** |
 | `session` | `take_notes`, and `stop` returns the last ones |
 | `tools/check_packages.py`, `sim/stock.sh` | `sim/trace` |
 | **From the menus** | As planned there: the store with folders and `read_start`, `Shown`, the bar, driving controls as answers, and two settings (ghost on or off, the picked lap). Besides that, `Shown` has to carry the replay's speed, and a screen has to hear that focus or gamepad are lost. Entries: "Laps" on the start screen and in the pause, and there also "Ghost" and "Watch this drive". |

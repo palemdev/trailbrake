@@ -39,6 +39,10 @@ bazel-bin/simlab/simlab all > target/simlab.txt || { cat target/simlab.txt; exit
 tail -n 1 target/simlab.txt
 simlab/check/handling.py bazel-bin/simlab/simlab | tail -n 1
 
+echo "== Whether best laps still count"
+# The drives that tell. If they changed, it says what to do.
+bazel-bin/simlab/physics/physics check
+
 echo "== Tyres and driveline"
 tools/rbuild build //simlab/rig
 bazel-bin/simlab/rig/rig all target/rig > target/rig.txt || { cat target/rig.txt; exit 1; }
@@ -55,6 +59,7 @@ echo "== The same results from both compilers"
 tools/rbuild build //sim/elementary/probe //simlab //sim/replay/tool //sim/trace/tool
 sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
 sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
+sim/target/physics check
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool content/tracks/falkenbruch.track
 sim/trace/tool/compare.sh bazel-bin/sim/trace/tool/tool sim/target/trace_tool

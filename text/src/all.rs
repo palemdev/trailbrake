@@ -18,11 +18,13 @@
 //! The code that reads a file asks a `Reader` for each field once, by its name. What it never asks for is unknown, so a
 //! typing mistake can't go unnoticed, and there is no second list of names to keep.
 
+mod digest;
 mod parse;
 mod reader;
 #[cfg(test)]
 mod tests;
 
+pub use digest::digest;
 pub use reader::{read, Reader, Row};
 
 /// What is wrong with a file.

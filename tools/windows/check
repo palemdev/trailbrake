@@ -26,12 +26,13 @@ fail() {
 tools/rbuild build //simlab //sim/replay/tool //sim/trace/tool > /dev/null 2>&1 || fail "the build for Linux"
 
 # The scripts of the simulation want programs, so each gets one that starts it under Wine.
-for name in simlab replay_tool trace_tool; do
+for name in simlab physics replay_tool trace_tool; do
     printf '#!/bin/bash\nexec "%s" "%s" "$@"\n' "$PWD/$wine" "$PWD/$made/tools/$name.exe" > "$made/work/$name"
     chmod +x "$made/work/$name"
 done
 $wine $made/tools/layout.exe || fail "the structs of the backend's interface"
 sim/same_hashes.sh bazel-bin/simlab/simlab "$made/work/simlab"
+"$made/work/physics" check
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool "$made/work/replay_tool"
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool "$made/work/replay_tool" $track
 sim/trace/tool/compare.sh bazel-bin/sim/trace/tool/tool "$made/work/trace_tool"

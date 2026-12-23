@@ -192,11 +192,6 @@ impl Clock {
         self.state.stage
     }
 
-    /// The counted place.
-    pub fn place(&self) -> Option<u64> {
-        self.state.place
-    }
-
     /// The tick that it saw last, or 0.
     pub fn tick(&self) -> u64 {
         match self.state.seen {

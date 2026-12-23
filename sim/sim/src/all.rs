@@ -15,6 +15,7 @@ mod hash;
 mod impulse;
 mod info;
 mod observer;
+mod physics;
 mod shell;
 mod standing;
 #[cfg(test)]
@@ -24,6 +25,7 @@ mod touch;
 pub use hash::hash;
 pub use info::info;
 pub use observer::Observer;
+pub use physics::PHYSICS;
 pub use shell::BodyParams;
 pub use standing::{has_rolled_over, standing};
 

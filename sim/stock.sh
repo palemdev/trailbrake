@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compiles the simulation with stock Rust, without Cargo or Rattle, and runs its tests. Run it from anywhere.
 #   stock.sh        tests of every crate, then the simulator
-#   stock.sh build  only the programs, at sim/target/{simlab,lap,probe,step_bench,replay_tool,trace_tool}
+#   stock.sh build  only the programs, at sim/target/{simlab,lap,physics,probe,step_bench,replay_tool,trace_tool}
 # STOCK_OUT is another folder for the output, and STOCK_FLAGS are flags in place of the default ones.
 set -euo pipefail
 out=$(realpath -m "${STOCK_OUT:-$(dirname "$0")/target}")
@@ -35,5 +35,6 @@ rustc "${flags[@]}" "${below[@]}" --crate-name step_bench simlab/bench/src/main.
 rustc "${flags[@]}" "${below[@]}" --crate-name replay_tool sim/replay/tool/src/main.rs
 rustc "${flags[@]}" "${below[@]}" --crate-name trace_tool sim/trace/tool/src/main.rs
 rustc "${flags[@]}" "${below[@]}" --crate-name lap simlab/lap/src/main.rs
+rustc "${flags[@]}" "${below[@]}" --crate-name physics simlab/physics/src/main.rs
 rustc "${flags[@]}" "${below[@]}" --crate-name simlab simlab/src/main.rs
 [ "${1:-}" = build ] || "$out/simlab"

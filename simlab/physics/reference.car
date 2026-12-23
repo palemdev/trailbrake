@@ -1,0 +1,245 @@
+# The car of the drives that tell whether the physics has changed: content/cars/roadster.car as it was in M1. Only add
+# what the format begins to need. The shipped car has a number of its own, so its changes don't belong here.
+#
+# A lightweight sports car with rear-wheel drive: 1000 kg with its driver, and a 200 hp engine. Units are
+# m, kg, s, N, rad and rad/s, and g is 9.81. "Hand" marks a calculation from other values in this file.
+
+[chassis]
+# The car is 1000 kg. The wheels, hubs and half the links are 2 * 28 + 2 * 32 = 120 kg of it.
+sprung_mass = 880
+# Roll, pitch, yaw. A body this wide has a radius of gyration of about 0.55 m in roll: 880 * 0.55^2 =
+# 266. Yaw follows the rule that a compact car has Izz = m a b: 880 * 1.245 * 1.105 = 1211. Pitch is a
+# little less, since the body's width doesn't count.
+inertia = 270, 1050, 1200
+# Of the body at rest. With the wheels' centres at 0.294 m, the whole car's is (880 * 0.47 + 120 * 0.294) /
+# 1000 = 0.449.
+mass_height = 0.47
+# 32 degrees at the road wheels: a turning radius of 2.35 / tan(32) = 3.8 m at the rear axle.
+steering_lock = 0.5585
+# Mazda gives 38.7 degrees at the inner wheel and 32.9 at the outer one for the MX-5 of 2008, whose wheelbase is
+# 2.33 m and its track 1.49: (cot 32.9 - cot 38.7) / (1.49 / 2.33) = 0.47. Here that is 34.5 and 29.8 at full lock.
+ackermann = 0.47
+# 4 degrees of caster at a wheel radius of 0.295 m: 0.295 * tan(4) = 0.021. The tyre's own trail adds to it.
+steering_trail = 0.021
+# From the kingpin axis to the tie rod.
+steering_arm = 0.12
+# 1/2 * 1.225 * 0.36 * 1.77 m^2.
+drag = 0.39
+# Cars have a side force coefficient of 0.025 to 0.050 per degree (A. Brandt's thesis at Chalmers, 2023, table 4.1),
+# and this one is low: 0.030 * 57.3 * 1/2 * 1.225 * 1.77 = 1.86. A slide at 90 degrees gives the same number: 1/2 *
+# 1.225 * 0.9 * 3.4 m^2 of flank = 1.87.
+side_drag = 1.9
+# About the middle of the front, which is 1.72 m wide and 1.2 m high, less what is open below: 0.5.
+drag_height = 0.50
+# A small lip and a small wing: 0.15 * 69^2 = 714 N at top speed, 7% of the weight, mostly at the rear.
+downforce_front = 0.05
+downforce_rear = 0.10
+
+[body]
+# What touches a wall, or the ground if the car bottoms out or rolls over. Sizes are those of an open two-seater such
+# as the Mazda MX-5 ND: 3.92 m long, 1.74 m wide and 1.23 m high, on a wheelbase of 2.31 m. The overhangs are those of
+# the picture, 0.87 m in front and 0.74 m behind the axles: 1.245 + 0.87 and -1.105 - 0.74, so it is 3.96 m long.
+nose = 2.115
+tail = -1.845
+width = 1.74
+# Above the ground at rest. The MX-5 has 0.135 m with its driver, and this car is a little lower.
+floor = 0.12
+# The bonnet and the boot of the picture.
+deck = 0.72
+# The hoop behind the seats, 0.66 m behind the centre of mass and 1.10 m wide.
+roof = 1.24
+roof_position = -0.66
+roof_width = 1.10
+
+[front_axle]
+# The body's mass is 53% rearwards. Hand: the front wheels carry (880 * 1.105 / 2.35 + 56) * 9.81 =
+# 4609 N, which is 2304 N each and 47% of the car. The wheelbase is 1.245 + 1.105 = 2.35.
+position = 1.245
+track = 1.48
+# A ride frequency of 1.8 Hz, usual for a sports car on road tyres. A corner carries 206.9 kg of the
+# body: 206.9 * (2 pi * 1.8)^2 = 26460.
+spring = 26500
+# Critical is 2 * sqrt(26500 * 206.9) = 4683. Bump takes 0.5 of it, and rebound 0.8.
+bump_damping = 2340
+rebound_damping = 3750
+# Roll stiffness: springs 26500 * 1.48^2 / 2 = 29020 and bar 12000 * 1.48^2 = 26280 N m/rad here, and
+# 41400 + 6750 at the rear. That is 103460 in all, 53% of it in front, so the car understeers a little
+# at its limit. The body rolls about an axis 0.41 m below its centre of mass: 880 * 9.81 * 0.41 / 103460 is
+# 2.0 degrees per g. Its own weight pulls on it as it leans, and the tyres give too. That makes 2.7, and the
+# spinning wheels add 0.07.
+anti_roll = 12000
+# Braking at 1.1 g moves 1100 * 9.81 * 0.449 / 2.35 = 2062 N to the front, which is 39 mm of travel. Anti-dive
+# takes 18% off that, which leaves 28 mm for bumps.
+bump_travel = 0.06
+# The spring's static deflection is 206.9 * 9.81 / 26500 = 77 mm, so a wheel at its droop stop still pushes.
+droop_travel = 0.07
+# About as stiff as the tyre: 1 kN takes 5 mm.
+stop_stiffness = 200000
+# Low, for little jacking, and lower than at the rear.
+roll_centre = 0.04
+# Side-view swing centre 0.16 m above the ground and 3.2 m behind the axle, as with wishbones 0.25 m apart whose
+# pivots lie at 4.5 degrees to each other, which is what someone read off a model of an MX-5. The contact point
+# moves forward in bump by 0.16 / 3.2 = 0.05. With 70% of the brakes in front, that is 0.70 * 0.05 * 2.35 / 0.449
+# = 18% anti-dive. Nothing measured was found for such a car. On forums, textbooks are quoted with 8 to 20%, and a
+# Viper with 34%.
+brake_slope = 0.05
+# The wheel's centre, 0.294 m up, is above the swing centre, so it moves back over a bump: (0.16 - 0.294) / 3.2.
+drive_slope = -0.042
+unsprung_mass = 28
+# 205/50 R16: 8 inches of rim and 0.5 * 205 mm of sidewall are 203 + 103 = 306 mm.
+tyre_radius = 0.306
+# For the picture.
+tyre_width = 0.205
+# The tyre sinks by 2304 / 200000 = 11.5 mm. The wheel hops at sqrt((200000 + 26500) / 28) / 2 pi = 14.3 Hz.
+tyre_stiffness = 200000
+# Rubber gives little: 6% of the wheel's critical 2 * sqrt(226500 * 28) = 5037.
+tyre_damping = 300
+# -2 degrees at rest, and 0.23 degrees more per cm of bump. At 1 g the outer wheel rises 26 mm, which
+# takes back 0.6 of the 2.8 degrees that it leans out with the body.
+camber = -0.07 : -0.0070, 0 : -0.0349, 0.06 : -0.0593
+# None at rest. It toes out by 0.05 degrees in full bump, which adds a little understeer.
+toe = -0.07 : 0.0009, 0 : 0, 0.06 : -0.0009
+
+[rear_axle]
+# Hand: (880 * 1.245 / 2.35 + 64) * 9.81 = 5201 N, which is 2601 N on each wheel.
+position = -1.105
+track = 1.50
+# 2.0 Hz, a little more than in front, so that the body pitches less after a bump. A corner carries
+# 233.1 kg: 233.1 * (2 pi * 2.0)^2 = 36810.
+spring = 36800
+# Critical is 2 * sqrt(36800 * 233.1) = 5858. Again 0.5 and 0.8 of it.
+bump_damping = 2930
+rebound_damping = 4690
+# See the front one.
+anti_roll = 3000
+bump_travel = 0.06
+droop_travel = 0.07
+stop_stiffness = 200000
+# Higher than in front, as is usual, so the roll axis rises to the rear.
+roll_centre = 0.08
+# Side-view swing centre 0.37 m above the ground and 2.5 m ahead of the axle. Under braking that is 0.30 *
+# 0.148 * 2.35 / 0.449 = 23% anti-lift.
+brake_slope = 0.148
+# (0.37 - 0.294) / 2.5 = 0.030. All of the drive is here, and the body holds the differential, so that is
+# 0.030 * 2.35 / 0.449 = 16% anti-squat, in the same range.
+drive_slope = 0.030
+# The driveshafts and wider wheels add 4 kg.
+unsprung_mass = 32
+# 225/45 R16 is 203 + 101 = 304 mm. The same number as in front keeps the car level.
+tyre_radius = 0.306
+tyre_width = 0.225
+# The tyre sinks by 2601 / 210000 = 12.4 mm.
+tyre_stiffness = 210000
+tyre_damping = 300
+# -1.5 degrees at rest, less than in front for traction, and 0.2 degrees more per cm of bump.
+camber = -0.07 : -0.0017, 0 : -0.0262, 0.06 : -0.0471
+# 0.1 degrees of toe-in at rest, and 0.05 more in full bump. Both steady the rear.
+toe = -0.07 : 0.0007, 0 : 0.0017, 0.06 : 0.0026
+
+[powertrain]
+# In line. Only the sound goes by it.
+cylinders = 4
+# 200 hp is 149.1 kW. At 7000 rpm (733.0 rad/s) that takes 149100 / 733.0 = 203.4 N m. The peak is 215 at
+# 5500 rpm. The points are at 0, 1000, 2000, 3000, 4000, 5500, 7000, 7500 and 8000 rpm. At 7500 the power
+# is down to 145 kW.
+torque = 0 : 60, 104.7 : 130, 209.4 : 165, 314.2 : 185, 418.9 : 202, 576.0 : 215, 733.0 : 203.4, 785.4 : 185, 837.8 : 150
+# Friction and pumping of a 2 litre engine: a mean pressure of 0.75 bar at idle is 12 N m, and 3.5 bar at
+# 7500 rpm is 55 N m.
+engine_braking = 0 : 8, 104.7 : 12, 418.9 : 30, 785.4 : 55
+# Crankshaft, a light flywheel and the clutch. In first gear it takes as much force to speed up as
+# 0.12 * 13.5^2 / 0.302^2 = 240 kg would.
+engine_inertia = 0.12
+# 850 rpm.
+idle_speed = 89.0
+# 7500 rpm.
+speed_limit = 785.4
+# 1.5 times the engine's peak torque.
+clutch_capacity = 320
+# A tyre rolls on its radius less a third of what it sinks: 0.306 - 0.0124 / 3 = 0.302 m. At 7500 rpm that
+# gives 63, 93, 124, 158, 200 and 260 km/h.
+# First pulls 215 * 3.30 * 4.1 * 0.92 / 0.302 = 8.9 kN, more than the rear tyres hold: 5201 N and what
+# moves to them make 6650 N, times 1.14 is 7.6 kN. Second pulls 6.0 kN.
+# Top speed: 0.92 * 148 kW is 0.39 v^3 + 128 v at v = 68.9 m/s. The tyres then slip by 1%, which leaves
+# 68.4 m/s = 246 km/h, at 7220 rpm in sixth.
+gear_ratios = 3.30, 2.25, 1.68, 1.32, 1.04, 0.80
+reverse_ratio = 3.20
+final_ratio = 4.1
+# Two pairs of spur gears at 0.98 each, a hypoid pair at 0.97, and the joints and oil.
+efficiency = 0.92
+# A sequential box with an ignition cut.
+shift_time = 0.15
+# Enough to pull 60 / 0.302 = 200 N more on one side when the other lifts.
+differential_preload = 60
+# A plate differential locks about 35% of the torque that it gets under power.
+differential_ramp = 0.35
+# On a lifted throttle it locks less, which makes it a 1.5-way one: the ramps lie at 60 degrees there and at
+# 45 under power, and 0.35 / tan(60) = 0.20. The driver feels it as a car that still turns when they lift.
+differential_coast_ramp = 0.20
+# All four wheels lock at 1.15 g or so, which takes 1.15 * 9810 * 0.302 = 3410 N m. The rest is margin, so
+# that the pedal is at three quarters there.
+brake_torque = 4500
+# Hand: at 1.1 g the front carries (4609 + 2062) / 9810 = 68% of the weight. With 2 points more, the
+# front locks first.
+brake_bias = 0.70
+# A 16 inch wheel with its tyre and disc is 17 kg at a radius of gyration of 0.24 m.
+wheel_inertia = 1.0
+
+[front_tyre]
+# A sporty road tyre in the dry. The load it is measured at is between the 2304 and 2601 N of the axles.
+grip_forward = 1.15
+grip_left = 1.10
+load_sensitivity = 0.08
+nominal_load = 2500
+# The most forward force comes at a slip ratio of 0.12.
+stiffness_forward = 24
+# 15 * 2304 N is 34.6 kN/rad, or 600 N per degree. The most lateral force comes at 9.5 degrees.
+stiffness_left = 15
+# The usual shape factors of the Magic Formula are 1.6 to 1.7 forward, and 1.3 to 1.4 sideways.
+shape_forward = 1.6
+shape_left = 1.35
+curvature_forward = 0.1
+curvature_left = -1.0
+# A radian of camber gives a seventeenth of what a radian of slip angle does, as is usual for a radial tyre.
+camber_thrust = 0.9
+# A quarter of a contact patch that is 0.10 m long.
+trail = 0.025
+# Lateral force builds up over 1.5 times the radius, and forward force over half of it.
+relaxation_forward = 0.15
+relaxation_left = 0.45
+rolling_resistance = 0.013
+
+[rear_tyre]
+# As in front, but 20 mm wider: a little more grip, and 13% more cornering stiffness. That gives an
+# understeer gradient of 1/15 - 1/17 rad/g = 0.45 degrees per g before the suspension adds its part.
+grip_forward = 1.17
+grip_left = 1.13
+load_sensitivity = 0.08
+nominal_load = 2500
+stiffness_forward = 24
+# The most lateral force comes at 8.5 degrees.
+stiffness_left = 17
+shape_forward = 1.6
+shape_left = 1.35
+curvature_forward = 0.1
+curvature_left = -1.0
+camber_thrust = 0.9
+trail = 0.025
+relaxation_forward = 0.15
+relaxation_left = 0.45
+rolling_resistance = 0.013
+
+# ABS and traction control hold a wheel at these slip ratios. In a straight line that is near the slip with the most
+# force, 0.12 on dry asphalt, and in the hardest turn a part of it, which leaves the tyre its grip to the side. Loose
+# ground needs more, and the control unit finds that out by itself. Tuned with `simlab abs` and `simlab traction`.
+[abs]
+# Less stops later on grass, and more on damp asphalt.
+slip = 0.10
+# For a turn at 9.5 m/s^2. A full pedal leaves less than that for turning, so this hardly matters from 0.04 to 0.08.
+slip_turning = 0.05
+
+[traction_control]
+# Less takes longer from rest on grass, and more on damp asphalt.
+slip = 0.14
+# More slides further out of corners on damp asphalt, and less is slow out of dry ones. When the tail comes out, the
+# control unit takes back more by itself.
+slip_turning = 0.095

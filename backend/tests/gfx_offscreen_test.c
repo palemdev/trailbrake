@@ -600,11 +600,13 @@ static void test_scales(const char *out_dir) {
                 for (uint32_t x = 0; x < width; x++) {
                     const float fx = (float)x + 0.5f, fy = (float)y + 0.5f;
                     const float in = fminf(fminf(fx - left, right - fx), fminf(fy - top, bottom - fy)); // how far
+                    // A pixel of the smaller world may be partly covered, and blends into the half of the next one.
+                    const float edge = 1.5f * 100 / (float)scales[j][1] + 0.1f;
                     if (x == 10 && y == 11) {
                         image_expect(got, x, y, 255, 0, 0, 0);
-                    } else if (in > 2.1f) {
+                    } else if (in > edge) {
                         image_expect(got, x, y, srgb(0.5f), srgb(0.5f), srgb(0.5f), 1);
-                    } else if (in < -2.1f) {
+                    } else if (in < -edge) {
                         image_expect(got, x, y, srgb(0.05f), srgb(0.1f), srgb(0.2f), 1);
                     }
                 }

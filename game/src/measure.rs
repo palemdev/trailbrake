@@ -56,6 +56,7 @@ pub fn measure(
 
     let usual = stage.usual;
     stage.backend.set_graphics(usual).map_err(graphics)?;
+    stage.dress(false)?;
     stage.painter.renew_viewer(&stage.info);
     let (car, info, track) = (stage.car.clone(), stage.info.clone(), stage.track.clone());
     let mut lap = Lap::begin(&car, &info, &track);
@@ -75,6 +76,7 @@ pub fn measure(
     if stats.lacks_memory() {
         report.push_str(", since there is too little graphics memory for more");
     }
+    report.push_str(&format!("\nbody: {}", stage.painter.body().name()));
     report.push_str(&format!("\na lap of {:.3} s\n{}", last.ticks as f64 * DT, times.report()));
 
     views.sort_by(|(_, a), (_, b)| b.median().unwrap_or(0.0).total_cmp(&a.median().unwrap_or(0.0)));

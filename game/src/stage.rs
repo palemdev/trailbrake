@@ -1,6 +1,7 @@
 //! Images without a window, for `--measure` and `--looks`. No clock takes part in what they show, so every PC draws the
 //! same ones.
 
+use crate::bodywork::{Body, CarShapes};
 use crate::files::{Making, NewCar, NewTrack};
 use crate::loading;
 use crate::options::Options;
@@ -18,6 +19,8 @@ pub struct Stage {
     pub painter: Painter,
     pub car: Car,
     pub info: CarInfo,
+    /// Of the car as it was read.
+    pub body: Body,
     pub track: Track,
     /// What `show_track` still has to upload.
     pieces: Vec<Piece>,
@@ -60,10 +63,11 @@ impl Stage {
         };
         backend.set_graphics(usual).map_err(graphics)?;
         let NewCar { car, info, shapes, .. } = car;
+        let body = shapes.body.clone();
         let painter = Painter::new(&mut backend, &info, shapes)?;
         let (NewTrack { track, .. }, pieces) = making.take()?;
         let rgba = vec![0u8; width as usize * height as usize * 4];
-        Ok(Stage { backend, painter, car, info, track, pieces, size, usual, rgba })
+        Ok(Stage { backend, painter, car, info, body, track, pieces, size, usual, rgba })
     }
 
     pub fn show_track(&mut self) -> Result<(), String> {
@@ -75,6 +79,17 @@ impl Stage {
         let outline = loading::outline_of(&self.track);
         self.painter.show_track(self.track.clone(), scenery, outline);
         Ok(())
+    }
+
+    /// Gives the car its own body or the made-up one, if it has the other.
+    pub fn dress(&mut self, is_made_up: bool) -> Result<(), String> {
+        let body = if is_made_up { Body::made_up() } else { self.body.clone() };
+        if self.painter.body().model.is_none() == body.model.is_none() {
+            return Ok(());
+        }
+        let shapes = CarShapes { shapes: body.shapes(&self.info), body };
+        let look = self.painter.prepare(&mut self.backend, &self.info, shapes, None).map_err(graphics)?;
+        self.painter.change_car(&mut self.backend, look)
     }
 
     /// Draws the car as `latest` has it. `seconds` is the time since the last image, for the camera's springs.

@@ -1,9 +1,9 @@
 //! Where the camera is, and its matrix.
 
 use math::{clamp, vec3, Mat4, Vec3, FORWARD, LEFT, UP};
-use tb_types::{Body, Camera, CarInfo, Light, Road};
+use tb_types::{Body, Camera, Light, Road};
 
-use super::cabin;
+use super::car::Places;
 use super::feel::Feel;
 use super::follow::Follow;
 use super::site::Site;
@@ -65,11 +65,11 @@ const BANK_SHARE: f64 = 0.5;
 
 /// From the driver's eyes, or from above the bonnet if `is_outside`. It is fixed to the body, so it rolls and pitches
 /// with it.
-pub(super) fn onboard<R: Road>(car: &CarInfo, body: &Body, feel: &Feel, site: &Site<R>, is_outside: bool) -> Eye {
+pub(super) fn onboard<R: Road>(places: &Places, body: &Body, feel: &Feel, site: &Site<R>, is_outside: bool) -> Eye {
     let (place, down, field) = if is_outside {
-        (vec3(car.front.position - 0.42, 0.0, 1.00 - car.mass_height), 0.075, 58.0)
+        (places.bonnet_camera, 0.075, 58.0)
     } else {
-        (cabin::EYES + feel.head - vec3(0.0, 0.0, car.mass_height), 0.085, 56.0)
+        (places.eye + feel.head, 0.085, 56.0)
     };
     let turn = body.orientation;
     let position = body.position + turn.rotate(place);

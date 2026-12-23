@@ -6,10 +6,11 @@
 # It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
-# kind of moment, hot tyres that are kept or changed, sound at 60 and 30 Hz with frames that are held up, no sound,
-# files with mistakes, a quit by a signal, a window that is closed, and one that loses the focus. Hands press the keys and
-# buttons of the pages: a fault as a pause opens, what is held while a page opens and closes, two drives in a second, and
-# reloads around the start screen. Then comes a whole lap, which takes over three minutes.
+# kind of moment, hot tyres that are kept or changed, a model that is damaged or missing, sound at 60 and 30 Hz with frames
+# that are held up, no sound, files with mistakes, a quit by a signal, a window that is closed, and one that loses the
+# focus. Hands press the keys and buttons of the pages: a fault as a pause opens, what is held while a page opens and
+# closes, two drives in a second, and reloads around the start screen. Then comes a whole lap, which takes over three
+# minutes.
 # The recordings have to play back to the same bits. Before all that, the game draws fixed views, which have to look as
 # before (tools/looks), and measures the graphics card. Any dropped tick, validation error, bad exit, or fault that nobody
 # asked for fails.
@@ -236,6 +237,57 @@ for jump in $(sed -n 's/^\(Recovery\|Fault\|Reload\) at tick \([0-9]*\)$/\1:\2/p
         holds "b > 30 && w > 1e-4 && a > b - 3 && a < b + 3 && v >= w && v < w + 1e-4" "a ${jump%:*}"
     fi
 done
+
+echo "== The car's model: good, damaged, for other wheels, missing, and one that the graphics card doesn't take"
+# Which bodies the car got with F5, in turn.
+bodies() { sed -n "s/^The car's body is //p" "$out/$1" | tr '\n' ' '; }
+# Until the car's file has been read again so many times.
+reloaded() { # NAME TIMES
+    for _ in $(seq 150); do
+        [ "$(grep -c "^The car's body is " "$out/$1")" -lt "$2" ] || return 0
+        sleep 0.1
+    done
+    fail "$1 didn't read the car $2 times"
+}
+mkdir -p "$out/no-content"
+cp content/cars/roadster.car "$out/test.car"
+cp content/cars/roadster.model "$out/test.model"
+start models 60 --plane --script models --car "$out/test.car" --content "$out/no-content" --frames 1080
+sleep 1
+head -c 100000 content/cars/roadster.model > "$out/test.model"
+reloaded models 1
+cp content/cars/roadster.model "$out/test.model"
+sed -i 's/^track *= 1.48.*/track = 1.40/' "$out/test.car"
+reloaded models 2
+cp content/cars/roadster.car "$out/test.car"
+reloaded models 3
+rm "$out/test.model"
+reloaded models 4
+cp content/cars/roadster.model "$out/test.model"
+finish models 16500
+[ "$(bodies models)" = "test.model made up test.model made up test.model " ] || fail "the bodies were: $(bodies models)"
+for text in "test.model can't be used: .*cut off" "test.model doesn't fit .*front wheel's" "test.car has no model"; do
+    [ "$(grep -c "$text" "$out/models.err")" = 1 ] || fail "the log doesn't say once: $text"
+done
+# As many as one car has, so none was left behind.
+grep -qx "body: test.model, 19 meshes of cars" "$out/models" || fail "there is another body, or old meshes are left"
+
+# The old car stays, and none of the new one's meshes.
+start upload 60 --plane --script models --car "$out/test.car" --fail-upload 7 --frames 420
+finish upload 6000
+[ "$(grep -c "the old car stays: .*graphics card" "$out/upload.err")" = 2 ] || fail "an upload that fails isn't told"
+[ "$(grep -c "^Reload" "$out/upload")" = 0 ] || fail "the simulation took a car that the graphics card didn't"
+grep -qx "body: test.model, 19 meshes of cars" "$out/upload" || fail "a failed upload left meshes behind"
+
+# At the start, there is no model from before. One that is common to all cars is beside the content's.
+echo nonsense > "$out/test.model"
+start damaged 30 --plane --script drive --car "$out/test.car" --frames 60
+finish damaged 500
+grep -qx "body: made up, 9 meshes of cars" "$out/damaged" || fail "a damaged model doesn't give the made-up body"
+rm "$out/test.model"
+start common 30 --plane --script drive --car "$out/test.car" --frames 60
+finish common 500
+grep -qx "body: roadster.model, 19 meshes of cars" "$out/common" || fail "the car didn't get the common model"
 
 echo "== Sound, also with frames that are held up by 50 ms"
 gaps() { sed -n 's/^sound: \([0-9]*\) underruns.*/\1/p' "$out/$1"; }

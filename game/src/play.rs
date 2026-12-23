@@ -110,8 +110,10 @@ fn driven(
     if let Some(path) = &options.picture {
         run.take_picture(backend, path)?;
     }
+    let body = format!("\nbody: {}, {} meshes of cars", game.painter.body().name(), game.painter.car_meshes());
     let (timing, paths) = game.end();
     let mut report = statistics.report(&backend.stats().map_err(graphics)?, &timing);
+    report.push_str(&body);
     for path in &paths {
         report.push_str(&format!("\nrecording: {path}"));
     }
@@ -177,7 +179,7 @@ impl Run<'_, '_> {
             if tricks.contains(&Trick::Fault) {
                 self.game.session.provoke_fault();
             }
-            self.game.go_on_with_reload();
+            self.game.go_on_with_reload(backend)?;
 
             let reading = self.game.session.read();
             let stats = backend.stats().map_err(graphics)?;

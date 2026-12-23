@@ -1,6 +1,6 @@
 //! The shadow maps, and the dark place below the car.
 
-use super::world::{draw_of, eye_of, on_scenery, DETAILS};
+use super::world::{draw_of, eye_of, on_scenery};
 use super::*;
 
 /// By one of the matrices of the light, for a place in the world.
@@ -20,7 +20,7 @@ fn is_in(at: Vec3) -> bool {
 #[test]
 fn a_shadow_falls_straight_away_from_the_sun() {
     let snapshot = moving(0.7, 30.0, 0.7);
-    let picture = look(&mut Viewer::new(&car()), &snapshot, FRAME);
+    let picture = look(&mut viewer_of(&car()), &snapshot, FRAME);
     let eye = eye_of(&picture, &snapshot);
     for matrix in &picture.camera.light.maps {
         let (foot, top) = (within(matrix, eye, vec3(3.0, 1.0, 0.0)), within(matrix, eye, vec3(3.0, 1.0, 0.0) + SUN * 4.0));
@@ -37,7 +37,7 @@ fn maps_move_by_whole_texels() {
         within(&picture.camera.light.maps[map], eye_of(&picture, snapshot), place) * 512.0
     };
     for map in 0..3 {
-        let mut viewer = Viewer::new(&car());
+        let mut viewer = viewer_of(&car());
         let first = texel_of(&mut viewer, &moving(0.7, 30.0, 0.7), map);
         let mut has_moved = false;
         for i in 1..60 {
@@ -57,7 +57,7 @@ fn maps_have_what_the_camera_sees() {
     for heading in [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0] {
         // The car's shadow falls 6 m beside it while it flies.
         let mut snapshot = moving(heading, 40.0, heading);
-        let mut viewer = Viewer::new(&car());
+        let mut viewer = viewer_of(&car());
         let picture = look(&mut viewer, &snapshot, FRAME);
         let (eye, maps) = (eye_of(&picture, &snapshot), picture.camera.light.maps);
         let ahead = vec3(heading.cos(), heading.sin(), 0.0);
@@ -85,7 +85,7 @@ fn maps_have_what_the_camera_sees() {
 fn what_is_out_of_sight_still_throws_its_shadow() {
     let car = car();
     let flags_of = |origin: Vec3, radius: f64, casts: bool| {
-        let mut viewer = Viewer::new(&car);
+        let mut viewer = viewer_of(&car);
         viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius, casts }]);
         draw_of(&look(&mut viewer, &at_rest(), FRAME), Mesh(100)).map(|draw| draw.flags)
     };
@@ -110,12 +110,12 @@ fn the_whole_car_throws_a_shadow() {
     snapshot.control.brake = 1.0;
     for angle in 0..4 {
         let picture = look(&mut viewer, &snapshot, FRAME);
-        for mesh in [MESHES.body, MESHES.wheel, DETAILS.driver, DETAILS.steering_wheel, DETAILS.caliper] {
-            let is_hidden = mesh == DETAILS.driver && angle == 1;
+        for mesh in [BODY_MESH, WHEELS[0], WHEELS[1], DRIVER, STEERING_WHEEL, CALIPERS[0], CALIPERS[1]] {
+            let is_hidden = mesh == DRIVER && angle == 1;
             let wanted = if is_hidden { Draw::MAPS[0] | Draw::UNSEEN } else { Draw::MAPS[0] };
             assert!(draw_of(&picture, mesh).is_some_and(|draw| draw.flags == wanted));
         }
-        for mesh in [DETAILS.brake_lights, DETAILS.sky, DETAILS.land] {
+        for mesh in [LAMPS, WORLD.sky, WORLD.land] {
             assert!(draw_of(&picture, mesh).is_some_and(|draw| draw.flags == 0));
         }
         viewer.next_angle();
@@ -126,7 +126,7 @@ fn the_whole_car_throws_a_shadow() {
 fn the_dark_place_goes_with_the_car() {
     let mut snapshot = moved(&moving(0.9, 20.0, 0.9), vec3(40.0, -70.0, 0.3));
     snapshot.body.orientation = snapshot.body.orientation.times(Quat::about(FORWARD, 0.2));
-    let picture = look(&mut Viewer::new(&car()), &snapshot, FRAME);
+    let picture = look(&mut viewer_of(&car()), &snapshot, FRAME);
     let (eye, light) = (eye_of(&picture, &snapshot), &picture.camera.light);
     let turn = snapshot.body.orientation;
     // The test's car has its axles at 1.2 and -1.2 m, and its centre of mass 0.5 m above the ground.

@@ -37,6 +37,8 @@ pub struct View {
     pub has_display: bool,
     /// In place of `Stage::usual`.
     graphics: Option<Graphics>,
+    /// The car has the body for when there is no model.
+    is_made_up: bool,
 }
 
 /// In m along the centreline, and to its left.
@@ -65,6 +67,7 @@ fn still(name: &'static str) -> View {
         jump: None,
         has_display: false,
         graphics: None,
+        is_made_up: false,
     }
 }
 
@@ -103,6 +106,12 @@ pub fn views() -> Vec<View> {
             steering: 0.7,
             ..still("shade")
         },
+        View {
+            camera: beside(vec3(4.2, 2.6, 0.8), vec3(0.2, 0.0, 0.05), 40.0),
+            brake: 1.0,
+            is_made_up: true,
+            ..still("made_up")
+        },
         // Past the hoops and the windscreen into the sky.
         View { camera: beside(vec3(-3.0, -1.6, -0.1), vec3(0.0, 0.0, 0.75), 45.0), ..still("sky") },
         View { camera: Eye::Game(Angle::Cockpit), steering: 0.4, has_display: true, ..still("cockpit") },
@@ -140,6 +149,10 @@ pub fn draw_all(
     folder: &str,
 ) -> Result<String, String> {
     let mut stage = Stage::open(options, car, track, options.size.unwrap_or(SIZE))?;
+    // Else nobody would notice that the pictures show another car.
+    if stage.body.model.is_none() {
+        return Err(String::from("the car has no model that can be shown"));
+    }
     let mut has_track = false;
     let views = views();
     for view in &views {
@@ -159,6 +172,7 @@ pub fn draw_all(
 pub fn set_up(stage: &mut Stage, view: &View) -> Result<Snapshot, String> {
     let settings = view.graphics.unwrap_or(stage.usual);
     stage.backend.set_graphics(settings).map_err(graphics)?;
+    stage.dress(view.is_made_up)?;
     // A camera of its own, whose springs know of no view before.
     let viewer = stage.painter.renew_viewer(&stage.info);
     match view.camera {

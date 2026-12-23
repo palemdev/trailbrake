@@ -1,7 +1,8 @@
 //! Another drive than the session's, as an example of a page that shows one: the car of `--car` rolls off by itself.
 
 use super::{side, Shown, Step};
-use crate::files::{self, CarShapes, Making, NewCar};
+use crate::bodywork::CarShapes;
+use crate::files::{self, Making, NewCar};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Kind, Page, Place};
 use session::{Course, Jump, Reading};
@@ -64,7 +65,7 @@ impl Drive {
 impl Sample {
     pub(super) fn new(game: &Game) -> Sample {
         Sample {
-            making: Some(files::start_reading(&game.options.car)),
+            making: Some(files::start_reading(&game.options.car, &game.models)),
             track: game.painter.track().clone(),
             drive: None,
             car: None,

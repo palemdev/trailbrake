@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 use tb_backend::{Backend, Config, Error};
 use tb_types::{ControlInput, Mesh, Plane, Road, Scene, Segment, Shape, Snapshot, DT};
-use view::{Details, Placed, Shapes, Viewer};
+use view::{CarShapes, Placed, Viewer, World};
 
 const REST: ControlInput = ControlInput::NONE;
 
@@ -137,14 +137,14 @@ impl Tour {
 
     fn look(&mut self, studio: &Studio, frame_time: f64) {
         for viewer in &mut self.viewers {
-            viewer.look_on(&self.road, &self.drive.previous, &self.drive.latest, 0.5, frame_time, studio.size(), &studio.meshes);
+            viewer.look_on(&self.road, &self.drive.previous, &self.drive.latest, 0.5, frame_time, studio.size());
         }
     }
 
     fn draw(&mut self, studio: &mut Studio, name: &str) -> Result<(), Error> {
         for (viewer, angle) in self.viewers.iter_mut().zip(ANGLES) {
             let picture =
-                viewer.look_on(&self.road, &self.drive.previous, &self.drive.latest, 0.5, 0.0, studio.size(), &studio.meshes);
+                viewer.look_on(&self.road, &self.drive.previous, &self.drive.latest, 0.5, 0.0, studio.size());
             studio.save(&format!("{name}_{angle}"), &picture)?;
         }
         let latest = &self.drive.latest;
@@ -155,8 +155,8 @@ impl Tour {
 
 struct Studio {
     backend: Backend,
-    meshes: Shapes<Mesh>,
-    details: Details<Mesh>,
+    car: CarShapes<Mesh>,
+    world: World<Mesh>,
     scenery: Vec<Placed>,
     /// Of each mesh by its handle.
     triangles: Vec<(Mesh, usize)>,
@@ -171,13 +171,11 @@ impl Studio {
     }
 
     fn viewer(&self, car: &Car) -> Viewer {
-        let mut viewer = Viewer::new(&sim::info(car));
-        viewer.set_details(self.details);
-        viewer
+        Viewer::new(&sim::info(car), self.car.clone(), self.world)
     }
 
     fn draw(&mut self, name: &str, viewer: &mut Viewer, drive: &Drive, frame_time: f64) -> Result<(), Error> {
-        let picture = viewer.look(&drive.previous, &drive.latest, 0.5, frame_time, self.size(), &self.meshes);
+        let picture = viewer.look(&drive.previous, &drive.latest, 0.5, frame_time, self.size());
         self.save(name, &picture)
     }
 
@@ -255,16 +253,16 @@ fn portraits(studio: &mut Studio, car: &Car) -> Result<(), Error> {
         let mut rest = Drive::new(car);
         rest.steps(ControlInput { brake, steering: 0.4, ..REST }, 0.5);
         let mut viewer = studio.viewer(car);
-        let mut picture = viewer.look(&rest.previous, &rest.latest, 0.5, 0.0, studio.size(), &studio.meshes);
+        let mut picture = viewer.look(&rest.previous, &rest.latest, 0.5, 0.0, studio.size());
         // Where the old camera was, against the body's middle.
         let place = picture.draws[1].transform;
         let body = vec3(place[12] as f64, place[13] as f64, place[14] as f64 - 0.47);
         let shift = body + from;
         for draw in &mut picture.draws {
-            if draw.mesh == studio.meshes.cone {
+            if draw.mesh == studio.world.cone {
                 // Out of the way, high above.
                 draw.transform[14] = 1e6;
-            } else if draw.mesh != studio.details.sky {
+            } else if draw.mesh != studio.world.sky {
                 draw.transform[12] -= shift.x as f32;
                 draw.transform[13] -= shift.y as f32;
                 draw.transform[14] -= shift.z as f32;
@@ -364,8 +362,8 @@ fn compare(tour: &mut Tour, studio: &Studio, car: &Car) {
     let mut seeing = studio.viewer(car);
     seeing.set_scenery(studio.scenery.clone());
     let (a, b, size) = (&tour.drive.previous, &tour.drive.latest, studio.size());
-    let guess = blind.look(a, b, 0.5, 0.0, size, &studio.meshes);
-    let known = seeing.look_on(&tour.road, a, b, 0.5, 0.0, size, &studio.meshes);
+    let guess = blind.look(a, b, 0.5, 0.0, size);
+    let known = seeing.look_on(&tour.road, a, b, 0.5, 0.0, size);
     // The body's shadow is the second draw. Its place says where the plane is.
     let (p, q) = (guess.draws[1].transform, known.draws[1].transform);
     let gap: Vec<f32> = (12..15).map(|i| 1000.0 * ((p[i] - guess.draws[0].transform[i]) - (q[i] - known.draws[0].transform[i]))).collect();
@@ -398,12 +396,12 @@ fn benchmark(studio: &Studio, car: &Car, road: &HillRoad) {
         }
         let angle = ANGLES[turns];
         timed(&format!("look on the plane, {angle}"), || {
-            plane.look(&flat.previous, &flat.latest, 0.5, 0.016, size, &studio.meshes).draws.len()
+            plane.look(&flat.previous, &flat.latest, 0.5, 0.016, size).draws.len()
         });
         if let Some(tour) = Tour::begin(studio, car, 500.0, 0.0, 30.0) {
             let (a, b) = (&tour.drive.previous, &tour.drive.latest);
-            timed(&format!("look on the hills, {angle}"), || hills.look(a, b, 0.5, 0.016, size, &studio.meshes).draws.len());
-            timed(&format!("look_on the hills, {angle}"), || hills.look_on(road, a, b, 0.5, 0.016, size, &studio.meshes).draws.len());
+            timed(&format!("look on the hills, {angle}"), || hills.look(a, b, 0.5, 0.016, size).draws.len());
+            timed(&format!("look_on the hills, {angle}"), || hills.look_on(road, a, b, 0.5, 0.016, size).draws.len());
         }
     }
 }
@@ -419,14 +417,14 @@ fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error
         Ok(mesh)
     };
     let info = sim::info(car);
-    let shapes = view::shapes(&info);
-    let meshes = Shapes {
-        body: upload(&shapes.body)?,
-        wheel: upload(&shapes.wheel)?,
-        ground: upload(&shapes.ground)?,
-        cone: upload(&shapes.cone)?,
-    };
-    let details = view::details(&info).try_map(|shape| upload(&shape))?;
+    let shapes = view::generated(&info);
+    let mut pieces = Vec::new();
+    for (part, shape) in &shapes.pieces {
+        println!("{part:?}: {} triangles", shape.indices.len() / 3);
+        pieces.push((*part, upload(shape)?));
+    }
+    let car_meshes = CarShapes { pieces, places: shapes.places };
+    let world = view::world().try_map(|shape| upload(&shape))?;
     let Some(road) = HillRoad::new() else {
         println!("the road isn't a curve");
         return Ok(());
@@ -440,17 +438,7 @@ fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error
         scenery.push(Placed { mesh: upload(&part.shape)?, origin: part.origin, radius: part.radius, casts: part.casts });
     }
     println!("the road: {:.0} m, {} pieces, {vertices} vertices, {faces} triangles, at most {most} vertices each", road.length, scenery.len());
-    for (name, mesh) in [
-        ("body", meshes.body),
-        ("wheel", meshes.wheel),
-        ("driver", details.driver),
-        ("steering wheel", details.steering_wheel),
-        ("sky", details.sky),
-        ("land", details.land),
-    ] {
-        println!("{name}: {} triangles", triangles.iter().find(|(own, _)| *own == mesh).map_or(0, |(_, count)| *count));
-    }
-    let mut studio = Studio { backend, meshes, details, scenery, triangles, width, height, folder: words[3].clone() };
+    let mut studio = Studio { backend, car: car_meshes, world, scenery, triangles, width, height, folder: words[3].clone() };
     portraits(&mut studio, car)?;
     poses(&mut studio, car)?;
     tours(&mut studio, car, &road)?;

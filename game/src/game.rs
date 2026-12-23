@@ -1,10 +1,11 @@
 //! All that lasts from the first frame to the last: the car's session, its picture and sound, and what the player has
 //! set. The pages work on it, and the loop in `play.rs` drives it.
 
-use crate::files::{self, stem, CarShapes, Making, NewCar};
+use crate::bodywork::{Models, Problem};
+use crate::files::{self, stem, Making, NewCar};
 use crate::notice::{Notice, LONG, SHORT};
 use crate::options::Options;
-use crate::painter::{Painted, Painter, Seen};
+use crate::painter::{graphics, Look, Painted, Painter, Seen};
 use crate::recording::Writer;
 use crate::rumble::Rumble;
 use crate::screens::Shown;
@@ -13,7 +14,7 @@ use crate::{complain, say};
 use input::Devices;
 use menu::Device;
 use session::{Jump, Reading, Session, Timing};
-use tb_backend::{Backend, Stats};
+use tb_backend::{Backend, Error, Stats};
 use tb_types::{Aids, CarInfo, Command, LapTime, Phase, RawInput, DT};
 
 /// Another car on its way: first its file is read beside the game, and then the session has to take it.
@@ -21,8 +22,8 @@ enum Reload {
     Idle,
     /// `file` is the number of the car's file, as in `Game::file`.
     Reading { making: Making<Result<NewCar, String>>, file: usize },
-    /// With what the picture needs once the readings are of this car.
-    Waiting { info: CarInfo, shapes: CarShapes, file: usize },
+    /// With what the picture shows once the readings are of this car.
+    Waiting { info: CarInfo, look: Look, file: usize },
 }
 
 pub struct Game<'a> {
@@ -31,6 +32,7 @@ pub struct Game<'a> {
     file: usize,
     pub session: Session,
     pub painter: Painter,
+    pub models: Models,
     /// Of the session's car.
     pub info: CarInfo,
     sound: Option<Sound>,
@@ -78,11 +80,14 @@ impl<'a> Game<'a> {
         let has_track = painter.track().is_some();
         let sound = if options.mute { None } else { Some(Sound::new(&info, 1.0)) };
         let rumble = Rumble::new(&info);
-        Game {
+        let mut models = Models::new(&options.cars);
+        models.remember(painter.body());
+        let mut game = Game {
             options,
             file: 0,
             session,
             painter,
+            models,
             info,
             sound,
             rumble,
@@ -104,7 +109,11 @@ impl<'a> Game<'a> {
             is_mouse_captured: false,
             writer,
             lost_recording: None,
+        };
+        if let Some(Problem { text, is_damaged: true }) = game.painter.body().problem.clone() {
+            game.notice.show(game.painter.hud(), text, LONG);
         }
+        game
     }
 
     /// Ends the session, and gives its timing and the paths of the recordings.
@@ -205,7 +214,7 @@ impl<'a> Game<'a> {
             Command::ReloadCar => {
                 if let Reload::Idle = self.reload {
                     let file = (self.file + 1) % (1 + self.options.compare.len());
-                    let making = files::start_reading(car_file(self.options, file));
+                    let making = files::start_reading(car_file(self.options, file), &self.models);
                     self.reload = Reload::Reading { making, file };
                 }
             }
@@ -216,26 +225,37 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// Gives the car to the session once its file is read. If that fails, the old car drives on.
-    pub fn go_on_with_reload(&mut self) {
+    /// Gives the car to the graphics card once its file is read, and then to the session. If one of them doesn't take it,
+    /// the old car drives on.
+    pub fn go_on_with_reload(&mut self, backend: &mut Backend) -> Result<(), String> {
         let is_read = if let Reload::Reading { making, .. } = &self.reload { making.is_done() } else { false };
         if !is_read {
-            return;
+            return Ok(());
         }
-        let Reload::Reading { making, file: number } = std::mem::replace(&mut self.reload, Reload::Idle) else { return };
+        let Reload::Reading { making, file: number } = std::mem::replace(&mut self.reload, Reload::Idle) else {
+            return Ok(());
+        };
         let path = car_file(self.options, number);
         let message = match making.take() {
             Ok(Ok(NewCar { car, file, info, shapes })) => {
-                if self.session.change_car(car, file) {
-                    self.reload = Reload::Waiting { info, shapes, file: number };
-                    return;
+                match self.painter.prepare(backend, &info, shapes, self.options.failing_upload) {
+                    Ok(look) => {
+                        if self.session.change_car(car, file) {
+                            self.reload = Reload::Waiting { info, look, file: number };
+                            return Ok(());
+                        }
+                        self.painter.discard(backend, look)?;
+                        format!("{path}: the car isn't valid")
+                    }
+                    Err(Error::DeviceLost) => return Err(graphics(Error::DeviceLost)),
+                    Err(error) => format!("{path}: the graphics card doesn't take the car's picture ({error:?})"),
                 }
-                format!("{path}: the car isn't valid")
             }
             Ok(Err(message)) | Err(message) => message,
         };
         complain(&format!("the old car stays: {message}"));
         self.notice.show(self.painter.hud(), short(&message, path), LONG);
+        Ok(())
     }
 
     /// All that a reading of the session and the graphics card tell the driver.
@@ -289,9 +309,11 @@ impl<'a> Game<'a> {
     fn notice_jumps(&mut self, backend: &mut Backend, reading: &Reading) -> Result<(), String> {
         if reading.reloads != self.reloads {
             self.reloads = reading.reloads;
-            if let Reload::Waiting { info, shapes, file } = std::mem::replace(&mut self.reload, Reload::Idle) {
+            if let Reload::Waiting { info, look, file } = std::mem::replace(&mut self.reload, Reload::Idle) {
                 self.file = file;
-                self.painter.change_car(backend, &info, shapes)?;
+                self.painter.change_car(backend, look)?;
+                self.models.remember(self.painter.body());
+                say(&format!("The car's body is {}", self.painter.body().name()));
                 // What another drive sounds like stays until its page closes.
                 if let (Some(sound), false) = (&mut self.sound, self.has_guest) {
                     sound.change_car(&info);
@@ -303,7 +325,12 @@ impl<'a> Game<'a> {
                 } else {
                     format!("This is {}", stem(car_file(self.options, file)))
                 };
-                self.notice.show(self.painter.hud(), text, SHORT);
+                match self.painter.body().problem.clone() {
+                    Some(problem) => {
+                        self.notice.show(self.painter.hud(), format!("{text}. {}", problem.text), LONG);
+                    }
+                    None => self.notice.show(self.painter.hud(), text, SHORT),
+                }
             }
         }
         if reading.latest.epoch != self.epoch {
@@ -324,7 +351,8 @@ impl<'a> Game<'a> {
         match shown {
             Some(shown) => {
                 if let Some((info, shapes)) = shown.car.take() {
-                    self.painter.show_guest(backend, &info, shapes)?;
+                    let look = self.painter.prepare(backend, &info, shapes, None).map_err(graphics)?;
+                    self.painter.show_guest(backend, look)?;
                     if let Some(sound) = &mut self.sound {
                         sound.change_car(&info);
                     }

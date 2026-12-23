@@ -37,8 +37,9 @@ For tests:
   --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
   --fault-at-pause the simulation fails just as a pause opens
-  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, or lap, which needs
-                   a track. This is recorded only with --recordings
+  --fail-upload N  with F5, the graphics card doesn't take the new car's mesh number N, from 0 on
+  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, models, or lap, which
+                   needs a track. This is recorded only with --recordings
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
@@ -61,6 +62,8 @@ pub struct Options {
     /// Of images without a window, in pixels.
     pub size: Option<(u32, u32)>,
     pub car: String,
+    /// The content's folder for cars.
+    pub cars: String,
     /// The files that F5 goes on to, in turn.
     pub compare: Vec<String>,
     /// `None` is the plane.
@@ -88,6 +91,7 @@ pub struct Options {
     pub go: bool,
     pub has_sample_page: bool,
     pub fails_at_pause: bool,
+    pub failing_upload: Option<u64>,
 }
 
 pub enum Parsed {
@@ -106,6 +110,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         task: Task::Play,
         size: None,
         car: String::new(),
+        cars: String::new(),
         compare: Vec::new(),
         track: None,
         shaders: String::from("bazel-bin/backend/shaders"),
@@ -127,6 +132,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         go: false,
         has_sample_page: false,
         fails_at_pause: false,
+        failing_upload: None,
     };
     let mut at = 1;
     while at < args.len() {
@@ -188,7 +194,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames"
             | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
-            | "--scale" => {}
+            | "--scale" | "--fail-upload" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -220,6 +226,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--picture" => options.picture = Some(value),
             "--frames" => options.frames = Some(number(name, &value)?),
             "--frame-rate" => options.least_frame_time = 1.0 / number(name, &value)?.max(1) as f64,
+            "--fail-upload" => options.failing_upload = Some(number(name, &value)?),
             "--stall" => options.stall_ms = number(name, &value)?,
             _ => match Script::named(&value) {
                 Some(script) => options.script = Some(script),
@@ -227,7 +234,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             },
         }
     }
-    options.car = car.unwrap_or(format!("{content}/cars/{DEFAULT_CAR}"));
+    options.cars = format!("{content}/cars");
+    options.car = car.unwrap_or(format!("{}/{DEFAULT_CAR}", options.cars));
     if !wants_plane {
         options.track = track.or(DEFAULT_TRACK.map(|file| format!("{content}/tracks/{file}")));
     }

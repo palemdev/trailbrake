@@ -1,18 +1,8 @@
 //! Scenery, slopes, walls and what tells the driver of the car's motion.
 
-use tb_types::{Barrier, Ground, Surface};
+use tb_types::{Barrier, Ground, Material, Surface};
 
 use super::*;
-
-pub(super) const DETAILS: Details<Mesh> = Details {
-    sky: Mesh(11),
-    land: Mesh(12),
-    driver: Mesh(13),
-    steering_wheel: Mesh(14),
-    brake_lights: Mesh(15),
-    caliper: Mesh(16),
-    glass: Mesh(17),
-};
 
 /// A plane, with a wall across it if there is one.
 struct Slope {
@@ -56,14 +46,13 @@ fn standing_on(slope: &Slope, heading: f64) -> Snapshot {
 }
 
 pub(super) fn on_scenery() -> Viewer {
-    let mut viewer = Viewer::new(&car());
-    viewer.set_details(DETAILS);
+    let mut viewer = viewer_of(&car());
     viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0, casts: false }]);
     viewer
 }
 
 fn on_road(viewer: &mut Viewer, road: &Slope, snapshot: &Snapshot) -> Picture {
-    viewer.look_on(road, snapshot, snapshot, 1.0, FRAME, SIZE, &MESHES)
+    viewer.look_on(road, snapshot, snapshot, 1.0, FRAME, SIZE)
 }
 
 pub(super) fn draw_of(picture: &Picture, mesh: Mesh) -> Option<&Draw> {
@@ -72,7 +61,7 @@ pub(super) fn draw_of(picture: &Picture, mesh: Mesh) -> Option<&Draw> {
 
 /// Where the camera is in the world.
 pub(super) fn eye_of(picture: &Picture, snapshot: &Snapshot) -> Vec3 {
-    match draw_of(picture, MESHES.body) {
+    match draw_of(picture, BODY_MESH) {
         Some(body) => snapshot.body.position - place_of(body),
         None => ZERO,
     }
@@ -83,23 +72,23 @@ fn scenery_replaces_the_plane() {
     let mut viewer = on_scenery();
     let snapshot = moved(&at_rest(), vec3(0.0, 0.0, 7.0));
     let picture = look(&mut viewer, &snapshot, FRAME);
-    assert!(picture.lines.is_empty() && draw_of(&picture, MESHES.ground).is_none() && draw_of(&picture, MESHES.cone).is_none());
+    assert!(picture.lines.is_empty() && draw_of(&picture, WORLD.ground).is_none() && draw_of(&picture, WORLD.cone).is_none());
     let eye = eye_of(&picture, &snapshot);
     let place = draw_of(&picture, Mesh(50)).map_or(ZERO, place_of);
     assert!(are_near(place, vec3(10.0, 0.0, 7.0) - eye, 1e-5));
     // The land is 3 m below the lowest origin, and the sky is the last solid draw, round the camera.
-    assert!(near(draw_of(&picture, DETAILS.land).map_or(0.0, |land| place_of(land).z), 4.0 - eye.z, 1e-5));
+    assert!(near(draw_of(&picture, WORLD.land).map_or(0.0, |land| place_of(land).z), 4.0 - eye.z, 1e-5));
     let last = picture.draws.iter().filter(|draw| draw.flags & Draw::GLASS == 0).last();
-    assert!(last.is_some_and(|draw| draw.mesh == DETAILS.sky && place_of(draw) == ZERO));
+    assert!(last.is_some_and(|draw| draw.mesh == WORLD.sky && place_of(draw) == ZERO));
 
     viewer.set_scenery(Vec::new());
     let picture = look(&mut viewer, &at_rest(), FRAME);
-    assert!(picture.draws[0].mesh == MESHES.ground && !picture.lines.is_empty() && draw_of(&picture, DETAILS.land).is_none());
+    assert!(picture.draws[0].mesh == WORLD.ground && !picture.lines.is_empty() && draw_of(&picture, WORLD.land).is_none());
 }
 
 #[test]
 fn draws_only_pieces_that_can_be_seen() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     // The camera is at x = -5.1, looks along x, and sees 50 degrees upwards and 79 across.
     let mut pieces = Vec::new();
     let mut add = |x: f64, y: f64, radius: f64| {
@@ -277,11 +266,64 @@ fn copes_with_a_road_that_makes_no_sense() {
 fn the_brake_lights_show_the_pedal() {
     let mut viewer = on_scenery();
     let mut snapshot = at_rest();
-    assert!(draw_of(&look(&mut viewer, &snapshot, FRAME), DETAILS.brake_lights).is_none());
+    assert!(draw_of(&look(&mut viewer, &snapshot, FRAME), LAMPS).is_none());
     snapshot.control.brake = 0.1;
     let picture = look(&mut viewer, &snapshot, FRAME);
     // They are where the body is.
-    assert!(draw_of(&picture, DETAILS.brake_lights).is_some_and(|draw| draw.transform == picture.draws[0].transform));
+    assert!(draw_of(&picture, LAMPS).is_some_and(|draw| draw.transform == picture.draws[0].transform));
+
+    // A car that has dark ones shows either these or those.
+    let car = car();
+    let mut shapes = meshes_of(&car);
+    shapes.pieces.push((Part::Lamps { are_lit: false }, DARK_LAMPS));
+    let mut viewer = Viewer::new(&car, shapes, WORLD);
+    for (brake, shown, hidden) in [(0.0, DARK_LAMPS, LAMPS), (0.1, LAMPS, DARK_LAMPS)] {
+        snapshot.control.brake = brake;
+        let picture = look(&mut viewer, &snapshot, FRAME);
+        assert!(draw_of(&picture, shown).is_some() && draw_of(&picture, hidden).is_none());
+    }
+}
+
+#[test]
+fn lit_lamps_have_the_same_form() {
+    let car = car();
+    let dark = shape_of(&car, Part::Driver);
+    let lit = lit(&dark);
+    assert!(lit.indices == dark.indices && lit.vertices.len() == dark.vertices.len());
+    for (new, old) in lit.vertices.iter().zip(&dark.vertices) {
+        assert!(new.position == old.position && new.surface != old.surface);
+        assert!(new.surface & 0xff == Material::Glow as u32 && new.normal == old.normal);
+    }
+}
+
+/// The car's shapes say where its cameras and its steering wheel are.
+#[test]
+fn goes_by_the_places_of_the_shapes() {
+    let (car, snapshot) = (car(), at_rest());
+    let mut shapes = meshes_of(&car);
+    let axis = vec3(0.6, 0.0, -0.8);
+    shapes.places = Places {
+        eye: vec3(0.1, -0.3, 0.7),
+        bonnet_camera: vec3(0.9, 0.0, 0.4),
+        steering_wheel: vec3(0.5, -0.3, 0.3),
+        steering_axis: axis,
+    };
+    let mut viewer = Viewer::new(&car, shapes, WORLD);
+    viewer.next_angle();
+    let mut turned = snapshot;
+    turned.wheels[0].steer = 0.05;
+    turned.wheels[1].steer = 0.05;
+    let picture = look(&mut viewer, &turned, FRAME);
+    assert!(are_near(eye_of(&picture, &snapshot) - snapshot.body.position, vec3(0.1, -0.3, 0.7), 1e-5));
+    let Some(wheel) = draw_of(&picture, STEERING_WHEEL) else { panic!() };
+    assert!(are_near(place_of(wheel), vec3(0.4, 0.0, -0.4), 1e-5));
+    let within = |place: Vec3| axis_of(wheel, 0) * place.x + axis_of(wheel, 1) * place.y + axis_of(wheel, 2) * place.z;
+    assert!(are_near(within(axis), axis, 1e-5));
+    // Its top goes to the left.
+    assert!(near(within(vec3(0.8, 0.0, 0.6)).y, 0.6f64.sin(), 1e-5));
+    viewer.next_angle();
+    let picture = look(&mut viewer, &snapshot, FRAME);
+    assert!(are_near(eye_of(&picture, &snapshot) - snapshot.body.position, vec3(0.9, 0.0, 0.4), 1e-5));
 }
 
 #[test]
@@ -293,13 +335,15 @@ fn the_steering_wheel_turns_with_the_wheels() {
         snapshot.wheels[0].steer = steer + 0.01;
         snapshot.wheels[1].steer = steer - 0.01;
         let picture = look(&mut viewer, &snapshot, FRAME);
-        let Some(wheel) = draw_of(&picture, DETAILS.steering_wheel) else { panic!() };
+        let Some(wheel) = draw_of(&picture, STEERING_WHEEL) else { panic!() };
         // Its top goes to the left by the sine, and it is within reach in front of the eyes.
-        assert!(near(axis_of(wheel, 2).y, f64::sin(turned), 1e-5));
+        let up = cabin::wheel_lean().rotate(UP);
+        let top = axis_of(wheel, 0) * up.x + axis_of(wheel, 1) * up.y + axis_of(wheel, 2) * up.z;
+        assert!(near(top.y, f64::sin(turned), 1e-5));
         let place = place_of(wheel);
         assert!(place.x > 0.35 && place.x < 0.75 && near(place.y, 0.0, 1e-6) && place.z < -0.25 && place.z > -0.55);
         // The driver's own helmet would be in the way.
-        assert!(draw_of(&picture, DETAILS.driver).is_some_and(|draw| draw.flags & Draw::UNSEEN != 0));
+        assert!(draw_of(&picture, DRIVER).is_some_and(|draw| draw.flags & Draw::UNSEEN != 0));
     }
 }
 
@@ -309,7 +353,7 @@ fn the_car_hides_little_of_the_road() {
     let car = car();
     let eyes = cabin::EYES - vec3(0.0, 0.0, car.mass_height);
     let steepest = cabin::EYES.z / 6.0;
-    for vertex in &shapes(&car).body.vertices {
+    for vertex in &shape_of(&car, Part::Body).vertices {
         let [x, y, z] = vertex.position;
         let to = vec3(x as f64, y as f64, z as f64) - eyes;
         if to.x > 0.2 && to.y.abs() < 0.5 * to.x {
@@ -329,7 +373,7 @@ fn settled(viewer: &mut Viewer, snapshot: &Snapshot) -> Picture {
 #[test]
 fn the_head_gives_way_a_little() {
     let head_under = |acceleration: Vec3, has_motion: bool| {
-        let mut viewer = Viewer::new(&car());
+        let mut viewer = viewer_of(&car());
         viewer.set_motion(has_motion);
         viewer.next_angle();
         let still = eye_of(&look(&mut viewer, &at_rest(), FRAME), &at_rest());
@@ -348,7 +392,7 @@ fn the_head_gives_way_a_little() {
 #[test]
 fn only_kerbs_shake_the_chase_camera() {
     let most_shake = |surface: SurfaceKind, height: f64, has_motion: bool| {
-        let mut viewer = Viewer::new(&car());
+        let mut viewer = viewer_of(&car());
         viewer.set_motion(has_motion);
         let still = eye_of(&look(&mut viewer, &at_rest(), FRAME), &at_rest()).z;
         let mut most = 0.0f64;
@@ -371,7 +415,7 @@ fn only_kerbs_shake_the_chase_camera() {
 
 #[test]
 fn looks_wider_at_speed_but_not_too_wide() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     for (rest, most) in [(50.0, 66.0), (56.0, 64.0), (58.0, 66.0), (50.0, 50.0)] {
         let field = |viewer: &mut Viewer, speed: f64| {
             let m = look(viewer, &moving(0.0, speed, 0.0), FRAME).camera.view_projection;

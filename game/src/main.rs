@@ -2,6 +2,7 @@
 //!
 //! Everything that is only for tests is an option, and `options.rs` lists them.
 
+mod bodywork;
 mod files;
 mod game;
 mod loading;
@@ -20,6 +21,7 @@ mod sound;
 mod stage;
 mod statistics;
 
+use bodywork::Models;
 use options::{Options, Parsed, Task};
 use std::io::Write;
 use std::process::ExitCode;
@@ -44,7 +46,7 @@ fn main() -> ExitCode {
 
 /// The files come before the window, so that a mistake in one is all that one sees.
 fn started(options: &Options, began: Instant) -> Result<(), String> {
-    let car = files::read_car(&options.car)?;
+    let car = files::read_car(&options.car, &Models::new(&options.cars))?;
     let track = match &options.track {
         Some(path) => Some(loading::start(path)?),
         None => None,

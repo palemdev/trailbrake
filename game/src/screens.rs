@@ -12,7 +12,7 @@ mod settings;
 mod start;
 mod stopped;
 
-use crate::files::CarShapes;
+use crate::bodywork::CarShapes;
 use crate::game::Game;
 use input::Devices;
 use menu::{Answer, Device, Id, Item, Menu, Page, Place};

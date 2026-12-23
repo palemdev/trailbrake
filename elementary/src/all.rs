@@ -5,8 +5,9 @@
 //! from one library to the next, and then two runs of the simulation drift apart. For the same reason nothing here
 //! may use a fused multiply-add, or be rearranged as if it were real arithmetic.
 //!
-//! **Accuracy:** each result is less than 1 ulp from the true value, for every finite argument. `accuracy.py`
-//! measures it: 0.51 to 0.89 ulp at worst.
+//! **Accuracy:** made to stay below 1 ulp for every finite argument, however large. That isn't proved, but
+//! `accuracy.py` measured 7 million arguments of all sizes. The worst errors were 0.77 ulp for `sin`, 0.76 for `cos`
+//! and `atan`, and 0.89 for `atan2`.
 //!
 //! **Special arguments** get what C's standard asks for. A sine or cosine of an infinity or a NaN is NaN. An odd
 //! function keeps the sign of a zero. `atan2` tells the sides of its cut apart by the sign of a zero, and takes

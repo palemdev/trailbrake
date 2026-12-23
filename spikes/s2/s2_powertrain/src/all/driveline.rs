@@ -8,8 +8,8 @@ use s2_math::clamp;
 const CLUTCH: usize = 0;
 const DIFFERENTIAL: usize = 1;
 const LOSS: usize = 2;
-const LEFT_BRAKE: usize = 3;
-const RIGHT_BRAKE: usize = 4;
+const LEFT_WHEEL: usize = 3;
+const RIGHT_WHEEL: usize = 4;
 
 /// The limits of the differential and of the losses follow from the clutch torque, which depends
 /// on them only weakly. The first pass takes it to be the engine's, and the second takes what the
@@ -21,7 +21,29 @@ pub(super) struct Turning {
     pub(super) engine_torque: f64,
     pub(super) clutch_limit: f64,
     pub(super) brake: f64,
+    pub(super) ground_torque: [f64; 4],
+    pub(super) rolling_limit: [f64; 4],
     pub(super) dt: f64,
+}
+
+impl Turning {
+    /// The greatest torque of one brake on an axle that gets this share of all.
+    fn brake_limit(&self, params: &PowertrainParams, share: f64) -> f64 {
+        0.5 * self.brake * params.brake_torque * share
+    }
+
+    /// The greatest torque of the brake and of rolling resistance together. Both work against the
+    /// wheel's spin, so to the wheel they are one joint.
+    fn wheel_limit(&self, brake_limit: f64, wheel: usize) -> f64 {
+        let rolling = self.rolling_limit[wheel];
+        if rolling < 0.0 { brake_limit } else { brake_limit + rolling }
+    }
+}
+
+/// The brake's part of what holds a wheel. The brake comes first, and rolling resistance gives what
+/// is left, so a wheel that the brake can lock doesn't lean on the ground.
+fn brake_part(torque: f64, brake_limit: f64) -> f64 {
+    clamp(torque, -brake_limit, brake_limit)
 }
 
 /// The rear axle's joints when the clutch puts `cage_torque` on the differential's cage. The cage
@@ -30,17 +52,17 @@ fn joints(params: &PowertrainParams, turning: &Turning, ratio: f64, cage_torque:
     let input = cage_torque.abs();
     let locking = params.differential_preload + params.differential_ramp * input;
     let loss = (1.0 - params.efficiency) * input;
-    let brake = 0.5 * turning.brake * params.brake_torque * (1.0 - params.brake_bias);
+    let brake = turning.brake_limit(params, 1.0 - params.brake_bias);
     [
         Joint { arms: [-1.0, 0.5 * ratio, 0.5 * ratio], limit: turning.clutch_limit },
         Joint { arms: [0.0, 0.5, -0.5], limit: locking },
         Joint { arms: [0.0, 0.5, 0.5], limit: loss },
-        Joint { arms: [0.0, 1.0, 0.0], limit: brake },
-        Joint { arms: [0.0, 0.0, 1.0], limit: brake },
+        Joint { arms: [0.0, 1.0, 0.0], limit: turning.wheel_limit(brake, 2) },
+        Joint { arms: [0.0, 0.0, 1.0], limit: turning.wheel_limit(brake, 3) },
     ]
 }
 
-/// The torque that all joints but the brakes put on the rear wheel in place `part`.
+/// The torque that the joints of the driveline put on the rear wheel in place `part`.
 fn drive_torque(joints: &[Joint; JOINTS], torques: &[f64; JOINTS], part: usize) -> f64 {
     let mut sum = 0.0;
     for i in [CLUTCH, DIFFERENTIAL, LOSS] {
@@ -49,21 +71,19 @@ fn drive_torque(joints: &[Joint; JOINTS], torques: &[f64; JOINTS], part: usize) 
     sum
 }
 
-/// Engine and rear axle. Returns the torques of the joints with the brakes' last, and those of the
-/// two driveshafts.
+/// Engine and rear axle. Returns the torques of the joints, and those of the two driveshafts.
 fn advance_rear(
     params: &PowertrainParams,
     state: &mut PowertrainState,
     turning: &Turning,
-    ground: &[f64; 4],
 ) -> ([f64; JOINTS], [f64; 2]) {
     let dt = turning.dt;
     let ratio = gearbox::ratio(params, state.gear);
     let inertias = [params.engine_inertia, params.wheel_inertia, params.wheel_inertia];
     let mut speeds = [
         state.engine_speed + dt * turning.engine_torque / inertias[0],
-        state.wheel_spin[2] + dt * ground[2] / inertias[1],
-        state.wheel_spin[3] + dt * ground[3] / inertias[2],
+        state.wheel_spin[2] + dt * turning.ground_torque[2] / inertias[1],
+        state.wheel_spin[3] + dt * turning.ground_torque[3] / inertias[2],
     ];
     let mut holds = [Hold::Sticks; JOINTS];
     let mut torques = [0.0; JOINTS];
@@ -89,31 +109,37 @@ fn advance_rear(
     (torques, [drive_torque(&parts, &torques, 1), drive_torque(&parts, &torques, 2)])
 }
 
-/// One undriven wheel. Returns the brake's torque, which stops it but never turns it back.
-fn advance_front(params: &PowertrainParams, spin: &mut f64, turning: &Turning, ground: f64) -> f64 {
-    let limit = 0.5 * turning.brake * params.brake_torque * params.brake_bias;
-    let free = *spin + turning.dt * ground / params.wheel_inertia;
+/// One undriven wheel. Returns the brake's torque. Friction stops the wheel but never turns it back.
+fn advance_front(params: &PowertrainParams, spin: &mut f64, turning: &Turning, wheel: usize) -> f64 {
+    let brake = turning.brake_limit(params, params.brake_bias);
+    let limit = turning.wheel_limit(brake, wheel);
+    let free = *spin + turning.dt * turning.ground_torque[wheel] / params.wheel_inertia;
     let stopping = -free * params.wheel_inertia / turning.dt;
     if stopping.abs() <= limit {
         *spin = 0.0;
-        return stopping;
+        return brake_part(stopping, brake);
     }
     let torque = clamp(stopping, -limit, limit);
     *spin = free + turning.dt * torque / params.wheel_inertia;
-    torque
+    brake_part(torque, brake)
 }
 
 pub(super) fn advance(
     params: &PowertrainParams,
     state: &mut PowertrainState,
     turning: &Turning,
-    ground: &[f64; 4],
 ) -> PowertrainOutput {
-    let front_left = advance_front(params, &mut state.wheel_spin[0], turning, ground[0]);
-    let front_right = advance_front(params, &mut state.wheel_spin[1], turning, ground[1]);
-    let (torques, shafts) = advance_rear(params, state, turning, ground);
+    let front_left = advance_front(params, &mut state.wheel_spin[0], turning, 0);
+    let front_right = advance_front(params, &mut state.wheel_spin[1], turning, 1);
+    let (torques, shafts) = advance_rear(params, state, turning);
+    let brake = turning.brake_limit(params, 1.0 - params.brake_bias);
     PowertrainOutput {
-        brake_torque: [front_left, front_right, torques[LEFT_BRAKE], torques[RIGHT_BRAKE]],
+        brake_torque: [
+            front_left,
+            front_right,
+            brake_part(torques[LEFT_WHEEL], brake),
+            brake_part(torques[RIGHT_WHEEL], brake),
+        ],
         drive_torque: [0.0, 0.0, shafts[0], shafts[1]],
         clutch_torque: torques[CLUTCH],
     }

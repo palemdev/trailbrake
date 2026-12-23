@@ -121,8 +121,11 @@ pub struct PowertrainInput {
     /// Counts of the requests so far, which wrap. A step acts on the difference.
     pub shift_up: u32,
     pub shift_down: u32,
-    /// Moment about each axle in N m that the tyre and rolling resistance put on the wheel.
+    /// Moment about each axle in N m that the tyre's forward force puts on the wheel.
     pub ground_torque: [f64; 4],
+    /// The greatest moment of rolling resistance on each wheel. It is friction against the ground, so
+    /// it holds a wheel at rest as a brake does, but neither the upright nor the body reacts it.
+    pub rolling_limit: [f64; 4],
     pub dt: f64,
 }
 
@@ -150,7 +153,7 @@ pub fn initial(params: &PowertrainParams) -> PowertrainState {
 }
 
 /// Advances every rotating part. Stick-slip of the clutch, the differential and the brakes is
-/// explicit: a torque that friction can hold brings its two sides to the same speed and no further.
+/// explicit, and so is that of rolling resistance: a torque that friction can hold brings its two sides to the same speed and no further.
 pub fn step(params: &PowertrainParams, state: &mut PowertrainState, input: &PowertrainInput) -> PowertrainOutput {
     let dt = clamp(input.dt, 0.0, 0.1);
     if !(dt > 0.0) {
@@ -162,8 +165,15 @@ pub fn step(params: &PowertrainParams, state: &mut PowertrainState, input: &Powe
     let engine_torque = engine::torque(params, state, throttle, asked);
     let clutch_limit = gearbox::clutch_limit(params, state, asked);
 
-    let turning = driveline::Turning { engine_torque, clutch_limit, brake: clamp(input.brake, 0.0, 1.0), dt };
-    let output = driveline::advance(params, state, &turning, &input.ground_torque);
+    let turning = driveline::Turning {
+        engine_torque,
+        clutch_limit,
+        brake: clamp(input.brake, 0.0, 1.0),
+        ground_torque: input.ground_torque,
+        rolling_limit: input.rolling_limit,
+        dt,
+    };
+    let output = driveline::advance(params, state, &turning);
     engine::update_stall(params, state);
     output
 }

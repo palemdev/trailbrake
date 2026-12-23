@@ -97,13 +97,15 @@ impl Drive for Wheels {
     }
 }
 
-/// Holds every wheel's spin with its axle torque, and keeps the first ground torque in `engine_speed`.
+/// Holds every wheel's spin with its axle torque, and keeps the first ground torque in `engine_speed`
+/// and the last limit of rolling resistance in `shift_left`.
 struct Steady;
 
 impl Drive for Steady {
     fn step(&self, state: &mut PowertrainState, input: &PowertrainInput) -> PowertrainOutput {
         let ground = input.ground_torque;
         state.engine_speed = ground[0];
+        state.shift_left = input.rolling_limit[3];
         PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [-ground[0], -ground[1], -ground[2], -ground[3]], clutch_torque: 0.0 }
     }
 }
@@ -269,13 +271,13 @@ fn stands_still_for_a_minute() {
 
 #[test]
 fn forces_act_in_the_step_that_makes_them() {
-    let push = Push { output: TyreOutput { forward: 500.0, left: 0.0, aligning: 0.0, rolling: -7.0 } };
+    let push = Push { output: TyreOutput { forward: 500.0, left: 0.0, aligning: 0.0, rolling: 7.0 } };
     let mut state = at_rest();
     let first = run(&push, &Steady, &FLAT, &mut state, &REST, 1);
     assert!(first.acceleration.x > 1.0 && state.chassis.velocity.x > 0.001 && state.tick == 1);
     // The force's lever is the front hub's height, 0.31 m less 2344.59 N on 200 kN/m, but for camber.
     let radius = (0.31 - 2344.59 / 200_000.0) * 0.02f64.cos();
-    assert!(near(state.powertrain.engine_speed, -7.0 - 500.0 * radius, 1e-3));
+    assert!(near(state.powertrain.engine_speed, -500.0 * radius, 1e-3) && state.powertrain.shift_left == 7.0);
     // The drive's torque reaches the body in the same step. It only turns the wheels otherwise, and
     // the body then gets the ground's push at the hubs instead of at the ground.
     let mut without = at_rest();
@@ -553,6 +555,89 @@ fn the_whole_car_stands_still_for_a_minute() {
     let start = state.chassis.position;
     drive(&car, &FLAT, &mut state, &REST, 60_000);
     assert!((state.chassis.position - start).length() < 0.001);
+}
+
+/// The test car in neutral, with wheels that toe in and lean in as a road car's do.
+fn aligned_car(toe: f64) -> Car {
+    let mut car = car();
+    car.chassis.rear.toe = table(&[(0.0, toe)]);
+    car.chassis.front.camber = table(&[(0.0, -0.035)]);
+    car.chassis.rear.camber = table(&[(0.0, -0.026)]);
+    car
+}
+
+fn neutral(state: &mut State) {
+    state.powertrain.gear = 0;
+    state.powertrain.next_gear = 0;
+}
+
+/// Camber thrust acts through the toe angle and pushes the car, which rolling resistance has to hold.
+#[test]
+fn the_whole_car_does_not_creep_without_brakes() {
+    for toe in [0.0017, 0.0051, -0.01] {
+        for gear in [0, 1] {
+            let car = aligned_car(toe);
+            let mut state = at_rest();
+            state.powertrain.gear = gear;
+            state.powertrain.next_gear = gear;
+            drive(&car, &FLAT, &mut state, &REST, 2000);
+            let settled = state.chassis.position;
+            drive(&car, &FLAT, &mut state, &REST, 60_000);
+            let moved = (state.chassis.position - settled).length();
+            assert!(moved < 1e-5, "{toe} {gear} {moved}");
+        }
+    }
+}
+
+/// The speed that the wheels' inertia takes away: 4 * 0.9 kg m^2 at a radius of 0.298 m on 1000 kg.
+const ROLLING_MASS: f64 = 1.0 + 4.0 * 0.9 / (0.298 * 0.298) / 1000.0;
+
+#[test]
+fn the_whole_car_rolls_down_what_its_resistance_cannot_hold() {
+    let car = aligned_car(0.0);
+    // Rolling resistance is 0.012 of the load, so it holds a slope of 1.1% and no more.
+    for (slope, rolls) in [(0.011, false), (0.015, true), (0.1, true), (-0.015, true)] {
+        let (mut state, plane) = at_rest_on(Quat::about(vec3(0.0, 1.0, 0.0), f64::atan(slope)));
+        neutral(&mut state);
+        drive(&car, &plane, &mut state, &REST, 2000);
+        let before = state.chassis;
+        drive(&car, &plane, &mut state, &REST, 3000);
+        let gained = (state.chassis.velocity - before.velocity).length() / 3.0;
+        // Gravity along the slope less resistance to the load across it.
+        let net = GRAVITY * plane.normal.z * (slope.abs() - 0.012);
+        if rolls {
+            let expected = net / ROLLING_MASS;
+            assert!(near(gained, expected, 0.01 * expected), "{slope}");
+            assert!(state.chassis.velocity.x * slope > 0.0);
+        } else {
+            assert!((state.chassis.position - before.position).length() < 1e-5);
+        }
+    }
+}
+
+#[test]
+fn the_whole_car_coasts_to_a_stop_and_stays() {
+    let car = aligned_car(0.0);
+    let mut state = rolling_at(3.0);
+    neutral(&mut state);
+    drive(&car, &FLAT, &mut state, &REST, 3000);
+    let speed = state.chassis.velocity.x;
+    drive(&car, &FLAT, &mut state, &REST, 5000);
+    // The whole of the resistance, once.
+    let slowed = (speed - state.chassis.velocity.x) / 5.0;
+    let expected = 0.012 * GRAVITY / ROLLING_MASS;
+    assert!(near(slowed, expected, 0.01 * expected));
+    let mut last = state.chassis.velocity.x;
+    while last > 0.01 {
+        drive(&car, &FLAT, &mut state, &REST, 1);
+        assert!(state.chassis.velocity.x < last + 1e-6);
+        last = state.chassis.velocity.x;
+    }
+    // It rocks on its tyres and suspension for a moment.
+    drive(&car, &FLAT, &mut state, &REST, 3000);
+    let stopped = state.chassis.position;
+    drive(&car, &FLAT, &mut state, &REST, 10_000);
+    assert!((state.chassis.position - stopped).length() < 1e-5);
 }
 
 #[test]

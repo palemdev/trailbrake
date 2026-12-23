@@ -43,7 +43,8 @@ pub struct TyreOutput {
     pub left: f64,
     /// Aligning moment about z, positive turning the wheel to the left.
     pub aligning: f64,
-    /// Rolling resistance about the axle, opposite in sign to the spin.
+    /// Rolling resistance about the axle as the greatest moment that it can give, never negative. It
+    /// acts like dry friction: all of it against a wheel that turns, and what it takes to hold one at rest.
     pub rolling: f64,
 }
 
@@ -79,8 +80,7 @@ pub struct MagicFormula {
 
 /// Loads above this in N are cut to it, so that the forces stay finite.
 const GREATEST_LOAD: f64 = 1e6;
-/// The rolling speed in m/s at which rolling resistance and pneumatic trail reach their full size.
-const ROLLING_SPEED: f64 = 0.1;
+/// The rolling speed in m/s at which the pneumatic trail reaches its full size.
 const TRAIL_SPEED: f64 = 1.0;
 /// How fast the pneumatic trail vanishes as the tyre starts to slide.
 const TRAIL_SHAPE: f64 = 1.1;
@@ -149,12 +149,11 @@ impl MagicFormula {
 
         // Camber moves the force to the side but not back, so only slip has a lever arm.
         let trail = self.trail * (TRAIL_SHAPE * size.atan()).cos() * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
-        let resistance = self.rolling_resistance * load * motion.radius;
         TyreOutput {
             forward: friction_forward * load * per_forward * slip_forward,
             left: peak_left * per_left * total_left,
             aligning: -trail * peak_left * per_left * slip_left,
-            rolling: -resistance * clamp(motion.surface / ROLLING_SPEED, -1.0, 1.0),
+            rolling: self.rolling_resistance * load * motion.radius,
         }
     }
 

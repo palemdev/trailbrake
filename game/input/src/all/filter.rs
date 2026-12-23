@@ -1,24 +1,36 @@
 //! From what the driver does to what the car gets.
 //!
-//! It knows only the speed, not how the car slides, so it never helps: at one speed, one place of the stick always
-//! ends at one angle of the road wheels. `game/input/lab` shows what the constants do to the car.
+//! It never steers by itself: hands off is straight ahead, and more of the stick or a key is more of the same side. What
+//! it takes from the car's motion is only how far a hand may go. `game/input/lab` shows what the constants do to the car.
 
-use math::{clamp, clamp_finite, toward};
-use tb_types::{ControlInput, RawInput, Source};
+use math::{blend, clamp, clamp_finite, divide_or, smooth_step, toward};
+use tb_types::{CarInfo, ControlInput, RawInput, Source};
 
-/// What the filter knows of the car, from `content/cars/roadster.car`. Angles are of the road wheels, in rad.
-/// Another car steers by the wrong limits until these come from its data.
-const LOCK: f64 = 0.5585;
-const WHEELBASE: f64 = 2.35;
-/// The most lateral acceleration in m/s^2 that it holds in a steady turn.
+use super::Motion;
+
+/// The most lateral acceleration in m/s^2 that a car on road tyres holds in a steady turn on dry asphalt. `CarInfo`
+/// doesn't say it. The roadster has 9.4.
 const GRIP: f64 = 9.4;
-/// By how much the front tyres slip more than the rear ones there. The front ones push hardest at a slip angle of
-/// 9.5 degrees, but nearly as hard from 8 on, and the rear ones are at 3.5 to 4 by then.
-const UNDERSTEER: f64 = 0.0785;
+/// Where the tyres are in such a turn, as shares of the slip tangents with the most force. The front ones push nearly
+/// as hard from here on, and the rear ones have some grip left, or the car would spin.
+const FRONT_SLIP: f64 = 0.86;
+const REAR_SLIP: f64 = 0.438;
 /// What is on top of that for catching a slide, in s of turning at the limit of the grip. The front wheels then
 /// have to point where the car goes, and while the driver sees the tail step out and turns the wheels, the tail
 /// goes on. The yaw rate that the tyres can give falls with the speed, and so does how far the tail gets.
 const REACTION: f64 = 0.3;
+
+/// The car slides from the first share of the rear tyres' best slip on, and does so fully from the second one on.
+const SLIDING: (f64, f64) = (0.8, 1.2);
+/// How much further than where the car goes a key turns the front wheels against a slide, as a share of the front
+/// tyres' best slip, while the car turns as fast as its grip can hold. It is less the slower the car turns, and none
+/// once it stopped turning, or it would be thrown to the other side. So a wheel falls in line by itself in a real car.
+const KEY_COUNTER: f64 = 0.6;
+
+/// A car that is thrown from one side to the other turns faster than its grip can hold, and then spins. From the first
+/// multiple of the yaw rate that it can hold on, the hands ease off, and by `SWING_EASE` from the second one on.
+const SWINGING: (f64, f64) = (1.5, 2.5);
+const SWING_EASE: f64 = 0.7;
 
 /// The slowest speed in m/s that makes a difference to the limits.
 const WALKING: f64 = 2.0;
@@ -28,15 +40,20 @@ const UNKNOWN_SPEED: f64 = 60.0;
 const LONGEST_TICK: f64 = 0.1;
 
 /// The share of the stick's curve that is a straight line. The rest is a cube, which is flat around the centre.
-const LINEAR: f64 = 0.35;
+const STICK_LINEAR: f64 = 0.35;
+/// The same for a mouse. A hand on a table is finer than a thumb, and can't feel where the centre is.
+const MOUSE_LINEAR: f64 = 0.8;
 
 /// Seconds that the road wheels take from straight ahead to the limit of the grip.
 const STICK_TURN_IN: f64 = 0.4;
 const KEY_TURN_IN: f64 = 0.7;
 /// The same on the way back from there after letting go of a key. Every other way back is at `QUICKEST`.
 const KEY_RETURN: f64 = 0.3;
-/// The same to the other side than the car has been turning to, as against a slide, at `COUNTER_SPEED`. It goes
-/// with the square of the speed, but is never longer than turning in. A slow car is thrown out by its engine and has
+/// In rad/s, on the way back from further out than that, which is from countersteer. Slower, the car is thrown to the
+/// other side, and quicker, tapping the key doesn't hold a slide.
+const COUNTER_RETURN: f64 = 1.0;
+/// Seconds from straight ahead to the limit of the grip on the other side than the car has been turning to, as against a
+/// slide, at `COUNTER_SPEED`. It goes with the square of the speed, but is never longer than turning in. A slow car is thrown out by its engine and has
 /// to be caught at once, while a fast one spins if it is thrown from one side to the other as quickly.
 const COUNTER: f64 = 0.4;
 /// 100 km/h, in m/s.
@@ -51,25 +68,43 @@ const TRIGGER_RATE: f64 = 12.5;
 const KEY_THROTTLE_RATE: f64 = 2.0;
 const KEY_BRAKE_RATE: f64 = 2.0;
 const KEY_RELEASE_RATE: f64 = 6.0;
-/// As far as a key brakes.
+/// As far as a key brakes. On dry asphalt that is just short of locking.
 const KEY_BRAKE: f64 = 0.66;
+/// On less grip a key's pedal rises up to the first share of the tyres' best slip, and falls from the second one on, as
+/// a finger on a trigger would do it.
+const BRAKING: (f64, f64) = (0.85, 1.0);
 
 /// Turns `RawInput` into what the car gets, once per tick on the simulation's thread: speed-dependent
 /// steering, limited rates, and pedals that build up for keys.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Filter {
+    car: Geometry,
     /// Of the road wheels, in rad.
     angle: f64,
     throttle: f64,
     brake: f64,
     /// The side to which the car has been steered lately: 1 is left, -1 right, and 0 neither.
     side: f64,
-    /// Whether the driver steers against such a turn. It lasts until they let go or change sides, since a slide may
-    /// last longer than the memory, and the lock mustn't shrink under a key that is held.
+    /// Whether the driver steers against such a turn. It lasts until they let go or change sides.
     against: bool,
+    /// Whether a key that is still held has met a slide. Once that is over, the key steers like into any turn.
+    has_slid: bool,
 }
 
-/// What the road wheels may do at one speed.
+/// What the filter keeps of a `CarInfo`. Angles are of the road wheels, in rad.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Geometry {
+    lock: f64,
+    wheelbase: f64,
+    /// From the centre of mass to the axles in m, positive forward.
+    front: f64,
+    rear: f64,
+    /// The slip tangents with the most force.
+    front_peak: f64,
+    rear_peak: f64,
+}
+
+/// What the road wheels may do at one moment.
 struct Limits {
     /// Where the front tyres push hardest in a steady turn, in rad.
     grip: f64,
@@ -77,33 +112,70 @@ struct Limits {
     most: f64,
     /// To the other side than the car has been turning to, in rad/s.
     counter_rate: f64,
+    /// The share of the steering that is left from one side to the other, from 0 to 1.
+    swing: f64,
+    /// How much the tail slides to a side that turning the wheels to `hand` is against, from 0 to 1.
+    slide: f64,
+    /// Where a key turns the wheels against such a slide, in rad, never negative.
+    catch: f64,
 }
 
-impl Limits {
-    /// In a steady turn of radius `r` the road wheels are at `WHEELBASE / r` plus the difference of the slip angles
+impl Geometry {
+    fn of(car: &CarInfo) -> Geometry {
+        Geometry {
+            lock: car.steering_lock,
+            wheelbase: car.wheelbase(),
+            front: car.front.position,
+            rear: car.rear.position,
+            front_peak: car.front.peak_slip_tangent,
+            rear_peak: car.rear.peak_slip_tangent,
+        }
+    }
+
+    /// In a steady turn of radius `r` the road wheels are at `wheelbase / r` plus the difference of the slip angles
     /// of the two axles, and `1 / r` is the lateral acceleration by the square of the speed.
-    fn at(speed: f64) -> Limits {
-        let speed = speed.max(WALKING);
-        let grip = (WHEELBASE * GRIP / (speed * speed) + UNDERSTEER).min(LOCK);
+    fn limits(&self, motion: &Motion, hand: f64) -> Limits {
+        let speed = motion.speed();
+        let speed = if speed.is_finite() { speed.max(WALKING) } else { UNKNOWN_SPEED };
+        let understeer = FRONT_SLIP * self.front_peak - REAR_SLIP * self.rear_peak;
+        let grip = clamp_finite(self.wheelbase * GRIP / (speed * speed) + understeer, 0.0, self.lock);
         let share = speed / COUNTER_SPEED;
+        let side = math::sign(hand);
+        // The tangents of the angles at which the axles move over the ground, positive to the side of the hand.
+        let forward = motion.forward.max(WALKING);
+        let front_way = side * (motion.sideways + self.front * motion.yaw_rate) / forward;
+        let rear_way = side * (motion.sideways + self.rear * motion.yaw_rate) / forward;
+        // A tail that slides to the left goes with a hand to the left, which is countersteer.
+        let slide = divide_or(rear_way, self.rear_peak, 0.0);
+        let turning = side * motion.yaw_rate * speed / GRIP;
+        let push = clamp(-turning, -1.0, 1.0);
         Limits {
             grip,
-            most: (grip + REACTION * GRIP / speed).min(LOCK),
+            most: (grip + REACTION * GRIP / speed).min(self.lock),
             counter_rate: grip / (COUNTER * share * share),
+            swing: 1.0 - SWING_EASE * smooth_step(SWINGING.0, SWINGING.1, turning),
+            slide: smooth_step(SLIDING.0, SLIDING.1, slide),
+            catch: clamp_finite(front_way + push * KEY_COUNTER * self.front_peak, 0.0, self.lock),
         }
     }
 }
 
 impl Filter {
-    pub fn new() -> Filter {
-        Filter { angle: 0.0, throttle: 0.0, brake: 0.0, side: 0.0, against: false }
+    /// Hands off everything.
+    pub fn new(car: &CarInfo) -> Filter {
+        Filter { car: Geometry::of(car), angle: 0.0, throttle: 0.0, brake: 0.0, side: 0.0, against: false, has_slid: false }
     }
 
-    /// `speed` is the car's speed over the ground in m/s. The result is always in range and finite.
-    pub fn step(&mut self, raw: &RawInput, speed: f64, dt: f64) -> ControlInput {
+    /// Forgets what the driver did before, for a car that was put somewhere else.
+    pub fn release(&mut self) {
+        *self = Filter { car: self.car, angle: 0.0, throttle: 0.0, brake: 0.0, side: 0.0, against: false, has_slid: false };
+    }
+
+    /// `motion` is the car's at the end of the last tick. The result is always in range and finite.
+    pub fn step(&mut self, raw: &RawInput, motion: &Motion, dt: f64) -> ControlInput {
         let dt = clamp_finite(dt, 0.0, LONGEST_TICK);
-        let limits = Limits::at(if speed.is_finite() { speed.abs() } else { UNKNOWN_SPEED });
         let steering = clamp_finite(raw.steering, -1.0, 1.0);
+        let limits = self.car.limits(motion, steering);
         let (throttle, brake) = (clamp_finite(raw.throttle, 0.0, 1.0), clamp_finite(raw.brake, 0.0, 1.0));
         if steering * self.side < 0.0 {
             self.against = true;
@@ -111,22 +183,25 @@ impl Filter {
             self.against = false;
         }
         match raw.source {
+            Source::Gamepad => self.steer_by_place(steering, STICK_LINEAR, &limits, dt),
+            Source::Mouse => self.steer_by_place(steering, MOUSE_LINEAR, &limits, dt),
+            Source::Keyboard => self.steer_by_key(steering, &limits, dt),
+        }
+        match raw.source {
             Source::Gamepad => {
-                self.steer_by_stick(steering, &limits, dt);
                 self.throttle = toward(self.throttle, throttle, TRIGGER_RATE * dt);
                 self.brake = toward(self.brake, brake, TRIGGER_RATE * dt);
             }
-            Source::Keyboard => {
-                self.steer_by_key(steering, &limits, dt);
+            Source::Keyboard | Source::Mouse => {
                 self.throttle = pressed(self.throttle, throttle, KEY_THROTTLE_RATE, dt);
-                self.brake = pressed(self.brake, brake * KEY_BRAKE, KEY_BRAKE_RATE, dt);
+                self.brake_by_key(brake * KEY_BRAKE, motion.braking, dt);
             }
         }
         // Half of what the grip allows counts as a turn.
-        let turn = clamp(2.0 * self.angle / limits.grip, -1.0, 1.0);
+        let turn = clamp(divide_or(2.0 * self.angle, limits.grip, 0.0), -1.0, 1.0);
         self.side = toward(self.side, turn, dt / MEMORY);
         ControlInput {
-            steering: clamp(self.angle / LOCK, -1.0, 1.0),
+            steering: clamp(divide_or(self.angle, self.car.lock, 0.0), -1.0, 1.0),
             throttle: self.throttle,
             brake: self.brake,
             shift_up: raw.shift_up,
@@ -134,35 +209,62 @@ impl Filter {
         }
     }
 
-    fn steer_by_stick(&mut self, stick: f64, limits: &Limits, dt: f64) {
-        let size = stick.abs();
+    /// One place of the stick or the mouse ends at one angle of the road wheels, at one speed.
+    fn steer_by_place(&mut self, place: f64, linear: f64, limits: &Limits, dt: f64) {
+        let size = place.abs();
         let square = size * size;
         let cube = size * square;
-        // The reserve is in the last fifth of the way.
+        // The reserve is in the last fifth of the way. From one bend into the next it would only throw the car around,
+        // so there it takes a slide.
         let share = square * square;
-        let goal = limits.grip * (LINEAR * size + (1.0 - LINEAR) * cube) + (limits.most - limits.grip) * share * share;
-        let goal = if stick < 0.0 { -goal } else { goal };
-        self.steer(goal, limits.grip / STICK_TURN_IN, QUICKEST, limits, dt);
+        let settled = if self.against { smooth_step(0.0, 1.0, math::sign(place) * self.side) } else { 1.0 };
+        let reserve = (limits.most - limits.grip) * limits.slide.max(settled);
+        let goal = limits.grip * (linear * size + (1.0 - linear) * cube) + reserve * share * share;
+        let goal = if place < 0.0 { -goal } else { goal };
+        let turn_in = limits.grip / STICK_TURN_IN;
+        let outwards = if self.against { limits.counter_rate.max(turn_in) } else { turn_in };
+        let goal = if self.against { goal * limits.swing } else { goal };
+        self.steer(goal, outwards, QUICKEST, dt);
     }
 
+    /// Holding a key turns as hard as the car can. Against a slide, it points the front wheels to about where the car
+    /// goes, and comes back with the tail.
     fn steer_by_key(&mut self, key: f64, limits: &Limits, dt: f64) {
-        // Holding a key turns as hard as the car can. The reserve is there only against a turn.
-        let goal = key * if self.against { limits.most } else { limits.grip };
-        let back = if key == 0.0 { limits.grip / KEY_RETURN } else { QUICKEST };
-        self.steer(goal, limits.grip / KEY_TURN_IN, back, limits, dt);
+        self.has_slid = key * self.angle >= 0.0 && key != 0.0 && (self.has_slid || limits.slide >= 1.0);
+        let goal = key * blend(limits.grip, limits.catch, limits.slide);
+        let goal = if self.against { goal * limits.swing } else { goal };
+        let turn_in = limits.grip / KEY_TURN_IN;
+        let is_over = self.has_slid && limits.slide < 1.0;
+        let outwards = if self.against && !is_over { limits.counter_rate.max(turn_in) } else { turn_in };
+        let back = if key != 0.0 {
+            QUICKEST
+        } else if self.angle.abs() <= limits.grip {
+            limits.grip / KEY_RETURN
+        } else {
+            COUNTER_RETURN.max(limits.grip / KEY_RETURN)
+        };
+        self.steer(goal, outwards, back, dt);
     }
 
     /// One step of the road wheels towards `goal`, with the rates for turning in and for the way back.
-    fn steer(&mut self, goal: f64, turn_in: f64, back: f64, limits: &Limits, dt: f64) {
+    fn steer(&mut self, goal: f64, outwards: f64, back: f64, dt: f64) {
         let is_outwards = goal * self.angle >= 0.0 && goal.abs() > self.angle.abs();
-        let rate = if !is_outwards {
-            back
-        } else if self.against {
-            limits.counter_rate.max(turn_in)
-        } else {
-            turn_in
-        };
+        let rate = if is_outwards { outwards } else { back };
         self.angle = toward(self.angle, goal, rate.min(QUICKEST) * dt);
+    }
+
+    /// `used` is `Motion::braking`.
+    fn brake_by_key(&mut self, goal: f64, used: f64, dt: f64) {
+        let (rises, falls) = BRAKING;
+        let share = clamp_finite((falls - used) / (falls - rises), -KEY_RELEASE_RATE / KEY_BRAKE_RATE, 1.0);
+        let change = share * KEY_BRAKE_RATE * dt;
+        self.brake = if goal < self.brake {
+            pressed(self.brake, goal, KEY_BRAKE_RATE, dt)
+        } else if change > 0.0 {
+            toward(self.brake, goal, change)
+        } else {
+            (self.brake + change).max(0.0)
+        };
     }
 }
 

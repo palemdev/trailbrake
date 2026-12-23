@@ -164,6 +164,7 @@ static void call_all_refused(int32_t one, int32_t other) {
     REFUSED(tb_window_set_size(100, 100));
     REFUSED(tb_window_minimise());
     REFUSED(tb_window_restore());
+    REFUSED(tb_window_toggle_fullscreen());
     REFUSED(tb_mouse_capture(1));
     REFUSED(tb_stats(bad));
     REFUSED(tb_mesh_create(bad, many, bad, many));
@@ -564,6 +565,10 @@ static void window_case(uint32_t flags) {
     EXPECT(TB_OK, tb_window_minimise()); // sway leaves the window as it is
     (void)play(200);
     EXPECT(TB_OK, tb_window_restore());
+    EXPECT(TB_OK, tb_window_toggle_fullscreen());
+    play_until_size(1920, 1080);
+    EXPECT(TB_OK, tb_window_toggle_fullscreen());
+    play_until_size(520, 310);
     EXPECT(TB_OK, tb_mouse_capture(1));
     EXPECT(TB_OK, tb_mouse_capture(1));
     EXPECT(TB_OK, tb_mouse_capture(0));
@@ -637,6 +642,7 @@ static void test_headless(void) {
     EXPECT(TB_ERR_STATE, tb_window_set_size(100, 100));
     EXPECT(TB_ERR_STATE, tb_window_minimise());
     EXPECT(TB_ERR_STATE, tb_window_restore());
+    EXPECT(TB_ERR_STATE, tb_window_toggle_fullscreen());
     EXPECT(TB_ERR_STATE, tb_mouse_capture(1));
     EXPECT(TB_ERR_STATE, tb_audio_push(NULL, 0));
     EXPECT(TB_ERR_STATE, tb_audio_queued());

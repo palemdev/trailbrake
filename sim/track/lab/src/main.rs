@@ -252,6 +252,7 @@ fn pictures(track: &Track, shaders: &str, folder: &str, distances: &[String]) ->
         headless: true,
         audio: false,
         vsync: false,
+        fullscreen: false,
     };
     let mut backend = Backend::start(&config, "Trailbrake track lab", shaders)?;
     let mut meshes = Vec::new();

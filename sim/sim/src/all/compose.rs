@@ -265,13 +265,18 @@ fn drive_input(
     }
 }
 
+/// A car that turns faster than this in rad/s is in a spin. Backwards on full lock, one gets there at about 4 m/s.
+const TURNING_ROUND: f64 = 1.0;
+
 /// How fast the wheels would turn if they rolled along with the car. All of its speed counts, since one that slides
-/// sideways may roll on at any time, and it is below 0 only for one that goes backwards rather than sideways.
+/// sideways may roll on at any time. It is below 0 only for one that goes backwards rather than sideways, and that
+/// doesn't just point there in the middle of a spin.
 fn road_spin(params: &ChassisParams, chassis: &chassis::ChassisState) -> f64 {
     let speed = chassis.velocity.length();
     let ahead = chassis.orientation.rotate(math::FORWARD).dot(chassis.velocity);
     let spin = math::divide_or(speed, params.rear.tyre_radius, 0.0);
-    if ahead < -0.7 * speed { -spin } else { spin }
+    let is_turning_round = chassis.angular_velocity.length() > TURNING_ROUND;
+    if ahead < -0.7 * speed && !is_turning_round { -spin } else { spin }
 }
 
 /// A force that pushes the car forward slows the wheel.

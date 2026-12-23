@@ -125,6 +125,7 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_window_set_size(0, UINT32_MAX));
     REFUSED(tb_window_minimise());
     REFUSED(tb_window_restore());
+    REFUSED(tb_window_toggle_fullscreen());
     REFUSED(tb_mouse_capture(1));
     REFUSED(tb_stats(bad));
     REFUSED(tb_mesh_create(bad, 100, bad, 300));
@@ -329,7 +330,7 @@ static int32_t init_text(const char *title, size_t title_len, const char *dir, s
 static void test_init_arguments(void) {
     const TbConfig bad[] = {
         { 0, 480, 0, 48000 }, { 640, 0, 0, 48000 }, { 16385, 480, 0, 48000 }, { 640, UINT32_MAX, 0, 48000 },
-        { 640, 480, 16, 48000 }, { 640, 480, UINT32_MAX, 48000 }, { 640, 480, 0, 0 }, { 640, 480, 0, 7999 },
+        { 640, 480, 32, 48000 }, { 640, 480, UINT32_MAX, 48000 }, { 640, 480, 0, 0 }, { 640, 480, 0, 7999 },
         { 640, 480, 0, 192001 }, { 640, 480, 0, UINT32_MAX },
     };
     for (size_t i = 0; i < COUNT(bad); i++) {
@@ -426,6 +427,7 @@ static void test_headless(void) {
     CHECK(tb_window_set_size(0, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_minimise() == TB_ERR_STATE);
     CHECK(tb_window_restore() == TB_ERR_STATE);
+    CHECK(tb_window_toggle_fullscreen() == TB_ERR_STATE);
     CHECK(tb_mouse_capture(1) == TB_ERR_STATE);
     TbCamera camera = good_camera();
     uint8_t rgba[2 * 3 * 4] = { 0 };
@@ -1396,7 +1398,7 @@ static void fuzz_init_arguments(void) {
     default: dir_len = 4096 + (size_t)hostile_u32(); break;
     }
     bool valid = config.width >= 1 && config.width <= 16384 && config.height >= 1 && config.height <= 16384
-        && config.flags < 16 && config.audio_rate >= 8000 && config.audio_rate <= 192000
+        && config.flags < 32 && config.audio_rate >= 8000 && config.audio_rate <= 192000
         && title_len == 3 && dir_len == 3;
     if (!valid) CHECK(tb_init(&config, text, title_len, text, dir_len) == TB_ERR_ARGUMENT);
 }

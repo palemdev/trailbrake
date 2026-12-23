@@ -42,6 +42,9 @@ bool SDL_Init(SDL_InitFlags flags) {
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    // The only gamepad that tools/offscreen lets through.
+    desc.vendor_id = 0x1209;
+    desc.product_id = 0xffff;
     desc.name = "check.sh";
     pad = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&desc));
     if (pad == NULL) give_up("no gamepad");

@@ -36,8 +36,12 @@ The orchestrator owns `types`, `sim/math`, `text`, `backend`, `docs` and `ci.sh`
 | Next camera | Y | C |
 | Mouse steering | | M |
 | Reload the car file | | F5 |
+| Fullscreen or window | | F11 |
+| Quit, in a pause | | F10 |
 
 With the mouse, the left button is the throttle, the right one the brake, the middle one centres the wheel, and scrolling shifts.
+
+The game opens in fullscreen, or with `--window` in a window. On Hyprland, `tools/play` and the installed test version first go to the next workspace without windows.
 
 ## Track files
 

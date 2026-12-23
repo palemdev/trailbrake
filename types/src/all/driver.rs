@@ -56,6 +56,10 @@ impl ControlInput {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Quit,
+    /// Quit too, but only if the car doesn't drive.
+    Leave,
+    /// Between a window and one that covers the monitor.
+    ToggleFullscreen,
     /// Back to the start, at rest.
     Reset,
     /// To where the car was last on the track, at rest.

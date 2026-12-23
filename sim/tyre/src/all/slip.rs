@@ -11,9 +11,9 @@ const DAMPED_BELOW: f64 = 5.0;
 /// N s/m. Beyond that, a light wheel with a heavy load would be unstable at a step of 1 ms.
 const DAMPING_TIME: f64 = 0.02;
 const GREATEST_DAMPING: f64 = 1e4;
-/// The greatest combined slip at rest, in the formula's own unit, and what each m/s adds. The first
-/// is near the peak of the curve: a tyre that has stopped can't stay wound up any further.
-const SLIP_AT_REST: f64 = 1.2;
+/// The greatest combined slip at rest, in the formula's own unit, and what each m/s adds. The first is below the peak
+/// of the curve. More would hold on steeper slopes than 60%, but a car that stops sideways would spring back further.
+const SLIP_AT_REST: f64 = 0.8;
 const SLIP_PER_SPEED: f64 = 4.0;
 /// An unloaded tyre loses its slip as if it rolled at least this fast, in m/s.
 const RELEASE_SPEED: f64 = 5.0;

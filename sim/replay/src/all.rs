@@ -3,7 +3,8 @@
 //! A recording holds what the car was given, not what it did: the first state, the input of every tick, and the new
 //! state after every reset, recovery and reload. It holds the whole car file too, also that of each reload, so it still
 //! plays after somebody has edited the car. Of the track file it holds only the name and the hash. Whoever has the same
-//! program and track file steps the car again and gets the same drive. The state's hash is in the recording once a second, so a drive that comes out
+//! program and track file steps the car again and gets the same drive. A program in which the car drives differently,
+//! by `sim::PHYSICS`, refuses it. The state's hash is in the recording once a second, so a drive that comes out
 //! differently is noticed in the second in which it parts.
 //!
 //! **To record,** make a `Recorder`, give it every tick and every jump, and append the blocks that it hands over to a

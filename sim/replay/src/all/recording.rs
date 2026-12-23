@@ -12,6 +12,8 @@ pub enum OpenError {
     NotARecording,
     /// Its format has another version, which is this one.
     OtherVersion(u16),
+    /// The car drove differently then, so the inputs would lead somewhere else.
+    OtherPhysics,
     /// Its states have other fields than this program's.
     OtherFields,
     /// It ends before the first tick could begin.
@@ -27,6 +29,9 @@ impl std::fmt::Display for OpenError {
             OpenError::NotARecording => write!(f, "this isn't a recording"),
             OpenError::OtherVersion(version) => {
                 write!(f, "the recording has version {version} of the format, and this program reads {VERSION}")
+            }
+            OpenError::OtherPhysics => {
+                write!(f, "the recording is from a version in which the car drove differently, so it can't be played again")
             }
             OpenError::OtherFields => write!(f, "the recording is from a program whose car has other parts in its state"),
             OpenError::TooShort => write!(f, "the recording ends within its header"),
@@ -79,6 +84,7 @@ impl Recording {
                 return Err(match error {
                     HeaderError::OtherMagic => OpenError::NotARecording,
                     HeaderError::OtherVersion(version) => OpenError::OtherVersion(version),
+                    HeaderError::OtherPhysics => OpenError::OtherPhysics,
                     HeaderError::OtherFields => OpenError::OtherFields,
                     HeaderError::Stop(Stop::Cut) => OpenError::TooShort,
                     HeaderError::Stop(Stop::Damaged) => OpenError::Damaged,

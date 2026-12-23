@@ -1,7 +1,7 @@
 //! What the bytes of a recording are.
 //!
 //! ```text
-//! "TBRP"  version u16  fields u64  car: File  track: hash u64, name: Text  program: Text  first State  checksum u64
+//! "TBRP"  version u16  physics u64  fields u64  car: File  track: hash u64, name: Text  program: Text  first State  checksum u64
 //! entries, each a byte that says which it is, and then:
 //!   0 end       hash u64, checksum u64         Only a recording that was finished has it, and nothing follows.
 //!   1 check     hash u64, checksum u64         After every 1000 ticks, and nowhere else.
@@ -34,7 +34,7 @@ use super::{CarFile, FileHash, Header, Jump, TrackFile};
 /// The file starts with "TBRP", whose first letter is the lowest byte.
 const MAGIC: u32 = 0x5052_4254;
 /// Counts up when the format changes, other than by the fields of the state.
-pub(super) const VERSION: u16 = 3;
+pub(super) const VERSION: u16 = 4;
 /// Of the program's and the track's name.
 const MOST_NAME: u32 = 64;
 /// A second.
@@ -111,6 +111,7 @@ pub(super) fn write_header(bytes: &mut Vec<u8>, header: &Header, first: &State) 
     let Header { car, track, program } = header;
     append(bytes, |to| {
         to.write_header(MAGIC, VERSION);
+        to.write_u64(sim::PHYSICS);
         to.write_u64(fields::description());
         write_car(to, car);
         to.write_u64(track.hash.0);
@@ -128,6 +129,7 @@ pub(super) fn write_header(bytes: &mut Vec<u8>, header: &Header, first: &State) 
 pub(super) enum HeaderError {
     OtherMagic,
     OtherVersion(u16),
+    OtherPhysics,
     OtherFields,
     Stop(Stop),
 }
@@ -139,6 +141,9 @@ pub(super) fn read_header(bytes: &[u8]) -> Result<(Header, State, usize), Header
     let version = from.read_header(MAGIC).ok_or(HeaderError::OtherMagic)?;
     if version != VERSION {
         return Err(HeaderError::OtherVersion(version));
+    }
+    if number(&mut from)? != sim::PHYSICS {
+        return Err(HeaderError::OtherPhysics);
     }
     if number(&mut from)? != fields::description() {
         return Err(HeaderError::OtherFields);

@@ -13,6 +13,10 @@ CONTROLS
   The start screen shows the main ones, and "Settings" lists them all and lets
   you change them. Start or Escape opens the pause while you drive.
 
+IF IT IS SLOW
+  Choose a lower quality or resolution in "Settings", "Display". The change
+  shows at once, also in a pause.
+
 IF SOMETHING IS WRONG
   Write to the person who gave you the game. Say what happened, and send:
     - the version, which is at the top of this file and in the window's title

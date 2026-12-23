@@ -38,6 +38,8 @@ Each group knows only what is below it.
 - **A new page** is a file in `game/src/screens/`, whose parent `screens.rs` says how to add it. `menu` turns its plain data into rectangles and presses into answers.
 - **A new setting** is an entry in `game/settings/src/all/table.rs`, which gives it a place on its page and in the file, and a line in `Game::apply` in `game/src/game.rs` that does what follows from it.
 - **A file of the player's** goes through `game/store`, on its thread, since a save takes longer than a frame. The package that owns such files has a constant `Kind`, and checks what it reads.
+- **What is drawn** is a `Shape` whose corners have a `Finish`: a colour, a `Material`, and how much of the sky they see. The table of the materials is in `backend/shaders/light.glsl`. What lies flat on the ground throws no shadow.
+- **The car's model** is `content/cars/NAME.model`, beside `NAME.car`. [assets/cars](../assets/cars/README.md) says how it is made and converted. Without one, or with one whose wheels don't fit the car, the game draws a made-up body.
 - A `lab` folder has a tool to look at one package. It may use everything.
 
 ## Determinism

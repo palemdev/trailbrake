@@ -1,6 +1,6 @@
 # M2: the car model and the lighting
 
-Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3, M2 and M3 are done. L4 is built, and its tests in C still have to run. With the model, an RTX 3080 takes 0.51 ms for an image of a lap at 1920x1080 on Medium, and 0.80 ms for the slowest view. On High it is 0.68 and 1.07, and on Low 0.22 and 0.30. The owner saw the car's grey shape on 2026-12-23 and accepted it, so its details are next.
+Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3, M2 and M3 are done. L4 and M1 are done too, and the kerbs with ribs and the settings in the menu are in. With the model, an RTX 3080 takes 0.51 ms for an image of a lap at 1920x1080 on Medium, and 0.80 ms for the slowest view. On High it is 0.68 and 1.07, and on Low 0.22 and 0.30. The owner saw the car's grey shape on 2026-12-23 and accepted it. They haven't judged the details, the cabin and the light yet.
 
 ## Overview
 
@@ -135,7 +135,7 @@ What gives the most comes first.
 | Resolution, if left to the game | 70% | 100% | 100% |
 | Memory at 3440x1440, against today | less | 25 MB more | 57 MB more |
 
-**Two settings for the menu:** quality (automatic, low, medium, high) and resolution (automatic, 50 to 100% in steps of 10). Until it exists, `--quality` and `--scale`. Automatic is Medium on a dedicated card and Low on one built into the processor. The game never changes the level because frames are slow. High is the player's choice. Tests always name their level.
+**Two settings on the page Display:** quality (automatic, low, medium, high) and resolution (automatic, 50 to 100% in steps of 10). `--quality` and `--scale` count for one run. Automatic is Medium on a dedicated card and Low on one built into the processor. The game never changes the level because frames are slow. High is the player's choice. Tests always name their level.
 
 The backend keeps what is **wanted** apart from what is **in use**, and `TbStats` tells both. The menu shows it if they differ, and only what is wanted is saved.
 
@@ -179,8 +179,8 @@ If a target is missed: draw near things first, then fewer samples per shadow, sm
 | L1, done | `backend`, `view`, `sim/track` | Materials, sky and curve, with a uniform buffer per frame. Baked shading goes. | Exact values; new references; hashes |
 | L2, done | the same | Shadow maps and the dark patch. The flat shadows, their two pipelines and the painted patches under trees go. | Pairs; a stand outside the picture throws its shadow into it; hashes |
 | L3, done | `backend`, `view` | Ghost and glass (`Viewer::set_ghost`), and a windscreen for the generated body | Pairs in both orders |
-| L4 | `backend`, `game/src` | Quality, resolution, the second pass, fallback | Each row of the table of states, with failures planted by `gfx_fault_test.c` |
-| M1 | `assets/cars` | Names of parts, places and materials in its README. The grey shape from outside, **which the owner sees**, and only then the details and the cabin. | The converter's checks |
+| L4, done | `backend`, `game/src` | Quality, resolution, the second pass, fallback | Each row of the table of states, with failures planted by `gfx_fault_test.c` |
+| M1, done | `assets/cars` | Names of parts, places and materials in its README. The grey shape from outside, **which the owner sees**, and only then the details and the cabin. | The converter's checks |
 | M2, done | `tools/model`, `game/model` | Converter and reader, tried with the box car | Each marked corner arrives in its place; cut and mutated files never panic |
 | M3, done | `view`, `game/src` | Parts in their places, the stand-in, F5 in its new order | Each row of both tables, with an upload that fails halfway; `game/check.sh` with a good, a damaged and a missing file |
 | 4 | all | The model in the new light, colours tuned, kerbs' materials | `--measure` on both cards against the targets |
@@ -201,9 +201,9 @@ L steps are the light, M steps the model. **In parallel:** M1 can start at once,
 
 With the other plans:
 
-- **Kerbs** gives each surface one of the materials: asphalt, painted line, painted kerb, concrete, gravel, grass, leaves, metal. A new one is a line in the table. Kerbs owns shapes, looks owns colours. Raised kerbs throw no shadow, as part of the ground.
+- **Kerbs** gives each surface one of the materials: asphalt, painted line, painted kerb, concrete, gravel, grass, leaves, metal. A new one is a line in the table. Kerbs owns shapes, looks owns colours. Raised kerbs throw no shadow, as part of the ground. A valley between two ribs sees 45% less of the sky, and dirt takes 12% of its colour.
 - **Time trial** gives `Viewer::set_ghost` the ghost's `Snapshot` and how solid it is, and decides itself when it fades. At 0 it isn't drawn.
-- **Menus** puts the two settings on its Display page. They take effect at once, also while paused, and the display keeps its colours. Its step 1 splits `play.rs` before M3 changes the reload there.
+- **Menus** has the two settings on its Display page, as entries in `game/settings/src/all/table.rs`. They take effect at once, also while paused, and the display keeps its colours. Its step 1 splits `play.rs` before M3 changes the reload there.
 - **Tyres** and **setup** need nothing: wear stays invisible, and camber and ride height show already. The arches clear a tyre over today's bump travel by 6 mm, so a setup that lets a wheel come up further needs a word to us.
 
 ## 6. How the owner accepts it

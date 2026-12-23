@@ -177,6 +177,7 @@ impl Game<'_> {
         let start = Instant::now();
         let mut read_at = start;
         let mut was_shown = false;
+        let mut film = None;
         let mut frames = 0;
         let mut stalls = 0;
         let mut commands = Vec::new();
@@ -227,6 +228,13 @@ impl Game<'_> {
             let size = (stats.width.max(1), stats.height.max(1));
             let painted = self.painter.paint(&reading, frame_time, statistics.frames_per_second(), size);
             let is_shown = backend.draw(&scene_of(&painted)).map_err(graphics)? == Frame::Shown;
+            if self.options.film && is_shown {
+                let film = film.get_or_insert_with(|| {
+                    say(&format!("film: {} by {} pixels", size.0, size.1));
+                    picture::Film::new(size.0, size.1)
+                });
+                film.take(backend, &scene_of(&painted), size)?;
+            }
             if is_shown && was_shown {
                 statistics.shown(frame_time, read_at.elapsed().as_secs_f64());
             }

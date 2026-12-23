@@ -25,6 +25,8 @@ For tests:
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
+  --film           write each frame to the standard output, as rows of RGBA pixels of the window's size, for ffmpeg. What
+                   the game says goes to the standard error then. It works even where nothing can film the screen.
   --validation     check every use of Vulkan";
 
 pub struct Options {
@@ -43,6 +45,7 @@ pub struct Options {
     pub least_frame_time: f64,
     pub stall_ms: u64,
     pub picture: Option<String>,
+    pub film: bool,
     pub validation: bool,
     pub go: bool,
 }
@@ -72,6 +75,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         least_frame_time: 0.0,
         stall_ms: 0,
         picture: None,
+        film: false,
         validation: false,
         go: false,
     };
@@ -91,6 +95,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--window" => {
                 options.window = true;
+                continue;
+            }
+            "--film" => {
+                options.film = true;
                 continue;
             }
             "--mute" => {

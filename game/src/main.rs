@@ -50,7 +50,12 @@ fn started(options: &Options, began: Instant) -> Result<(), String> {
 
 /// `println!` would panic if nobody reads the output any more.
 pub fn say(text: &str) {
-    let _ = writeln!(std::io::stdout(), "{text}");
+    // A film has the standard output for itself. Little is said, so it does no harm to look each time.
+    if std::env::args().any(|arg| arg == "--film") {
+        let _ = writeln!(std::io::stderr(), "{text}");
+    } else {
+        let _ = writeln!(std::io::stdout(), "{text}");
+    }
 }
 
 pub fn complain(text: &str) {

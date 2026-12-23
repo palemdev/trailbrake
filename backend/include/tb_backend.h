@@ -1,0 +1,169 @@
+// The interface between Trailbrake's Rattle code and its C backend.
+//
+// Rattle declares every function here as `safe`, so its proofs assume that each one is safe for ANY
+// arguments on ANY thread, and that it returns. The backend therefore has to:
+//   - check every handle, count, enum value and float before use, and return an error code;
+//   - return TB_ERR_THREAD if called from a thread other than the one that called tb_init;
+//   - return TB_ERR_STATE if called before tb_init, or after tb_shutdown;
+//   - never keep a pointer that it was given, never call back, and never call exit or abort.
+//
+// Only fixed-width numbers, handles, slices, and structs of those cross. A slice is an address and a
+// length. The address of an empty slice may be anything, so test the length first. No struct has
+// padding, so that every byte of one is always initialised. Matrices are column-major. World space
+// is right-handed, x forward, y left, z up, in metres and relative to the camera.
+#ifndef TB_BACKEND_H
+#define TB_BACKEND_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Results. Functions that give a handle or a count return it as a value >= 0.
+#define TB_OK 0
+#define TB_ERR_STATE (-1)      // not initialised, or in the wrong state for this call
+#define TB_ERR_THREAD (-2)     // not the thread that called tb_init
+#define TB_ERR_ARGUMENT (-3)   // a bad handle, size, enum value or a float that is not finite
+#define TB_ERR_LIMIT (-4)      // a fixed limit is reached
+#define TB_ERR_PLATFORM (-5)   // SDL failed; details are on standard error
+#define TB_ERR_GRAPHICS (-6)   // Vulkan failed; details are on standard error
+#define TB_ERR_DEVICE_LOST (-7)
+#define TB_ERR_FILE (-8)       // a shader file is missing or malformed
+#define TB_SKIPPED 1           // tb_frame_*: nothing was drawn, as the window has no area
+
+// TbConfig.flags
+#define TB_INIT_VALIDATION 1u  // enable VK_LAYER_KHRONOS_validation; fail if it is missing
+#define TB_INIT_HEADLESS 2u    // no window; only tb_draw_offscreen works
+#define TB_INIT_NO_AUDIO 4u
+#define TB_INIT_VSYNC 8u
+
+typedef struct TbConfig {
+    uint32_t width;    // of the window, in pixels: 1 to 16384
+    uint32_t height;
+    uint32_t flags;    // TB_INIT_*
+    uint32_t audio_rate; // samples per second: 8000 to 192000
+} TbConfig;
+
+// Opens everything. `title` and `shader_dir` are UTF-8 without a terminating zero. At most once per process.
+int32_t tb_init(const TbConfig *config, const uint8_t *title, size_t title_len,
+                const uint8_t *shader_dir, size_t shader_dir_len);
+// Waits for the GPU, then frees everything.
+int32_t tb_shutdown(void);
+
+// ---- Window and input ------------------------------------------------------------------------
+
+#define TB_EVENT_QUIT 1u
+#define TB_EVENT_RESIZED 2u        // a, b: new size in pixels
+#define TB_EVENT_FOCUS 3u          // a: 1 gained, 0 lost
+#define TB_EVENT_MINIMISED 4u      // a: 1 minimised, 0 restored
+#define TB_EVENT_KEY 5u            // a: SDL scancode, b: 1 down, 0 up (repeats are dropped)
+#define TB_EVENT_MOUSE_MOVE 6u     // x, y: relative motion in pixels
+#define TB_EVENT_MOUSE_BUTTON 7u   // a: SDL button, b: 1 down, 0 up
+#define TB_EVENT_MOUSE_WHEEL 8u    // x, y
+#define TB_EVENT_PAD_ADDED 9u      // device
+#define TB_EVENT_PAD_REMOVED 10u   // device
+#define TB_EVENT_PAD_BUTTON 11u    // device, a: SDL_GamepadButton, b: 1 down, 0 up
+#define TB_EVENT_PAD_AXIS 12u      // device, a: SDL_GamepadAxis, x: -1 to 1, or 0 to 1 for a trigger
+
+typedef struct TbEvent {
+    uint64_t time_ns; // SDL's clock, which starts near tb_init
+    uint32_t kind;    // TB_EVENT_*
+    uint32_t device;  // gamepad id, or 0
+    int32_t a;
+    int32_t b;
+    float x;
+    float y;
+} TbEvent;
+
+// Fills `out` with pending events and returns how many. Call again while it returns `out_len`.
+int32_t tb_poll_events(TbEvent *out, size_t out_len);
+// Strengths are 0 to 1. TB_ERR_ARGUMENT if there is no such pad; TB_ERR_PLATFORM if it can't rumble.
+int32_t tb_pad_rumble(uint32_t device, float low, float high, uint32_t duration_ms);
+int32_t tb_window_set_size(uint32_t width, uint32_t height);
+int32_t tb_window_minimise(void);
+int32_t tb_window_restore(void);
+
+typedef struct TbStats {
+    uint64_t frames;             // presented
+    uint64_t skipped_frames;
+    uint64_t swapchains_created; // 1 after tb_init with a window
+    uint64_t validation_errors;  // see tb_debug_provoke_validation
+    uint64_t audio_underruns;
+    uint32_t width;              // of the swapchain, or 0
+    uint32_t height;
+} TbStats;
+
+int32_t tb_stats(TbStats *out);
+
+// ---- Drawing ---------------------------------------------------------------------------------
+
+typedef struct TbVertex {
+    float position[3];
+    float normal[3];
+    float colour[4]; // linear RGBA
+} TbVertex;
+
+typedef struct TbLineVertex {
+    float position[3];
+    float colour[4];
+} TbLineVertex;
+
+typedef struct TbDraw {
+    float transform[16]; // model to camera-relative world
+    float tint[4];       // multiplies the vertex colour
+    int32_t mesh;
+    uint32_t flags;      // 0
+} TbDraw;
+
+// A screen-space rectangle for the HUD, in pixels from the top left. Texture 0 is plain white.
+typedef struct TbQuad {
+    float x, y, w, h;
+    float u0, v0, u1, v1;
+    float colour[4];
+    int32_t texture;
+    uint32_t flags; // 0
+} TbQuad;
+
+typedef struct TbCamera {
+    float view_projection[16]; // to Vulkan clip space: y down, depth 0 (far) to 1 (near), reversed
+    float sun_direction[3];    // towards the sun, unit length
+    float ambient;             // 0 to 1
+    float clear_colour[4];
+} TbCamera;
+
+// Copies the data. Returns a handle. `indices` are triangles; each has to be below `vertex_count`.
+int32_t tb_mesh_create(const TbVertex *vertices, size_t vertex_count,
+                       const uint32_t *indices, size_t index_count);
+int32_t tb_mesh_destroy(int32_t mesh);
+// `rgba` has width * height * 4 bytes, sRGB. Returns a handle above 0.
+int32_t tb_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba, size_t rgba_len);
+int32_t tb_texture_destroy(int32_t texture);
+
+// Draws and presents one frame. Returns TB_OK, TB_SKIPPED or an error. Recreates the swapchain itself.
+int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_count,
+                      const TbLineVertex *lines, size_t line_vertex_count,
+                      const TbQuad *quads, size_t quad_count);
+// The same scene into an image of the given size. Fills `rgba` (width * height * 4 bytes, sRGB, top
+// row first). Works with TB_INIT_HEADLESS and while the window is minimised.
+int32_t tb_draw_offscreen(uint32_t width, uint32_t height, const TbCamera *camera,
+                          const TbDraw *draws, size_t draw_count,
+                          const TbLineVertex *lines, size_t line_vertex_count,
+                          const TbQuad *quads, size_t quad_count,
+                          uint8_t *rgba, size_t rgba_len);
+// Makes one harmless invalid Vulkan call, so that a test can see that validation is on. Returns
+// TB_ERR_STATE without TB_INIT_VALIDATION. The caller checks TbStats.validation_errors.
+int32_t tb_debug_provoke_validation(void);
+
+// ---- Audio -----------------------------------------------------------------------------------
+
+// Queues mono samples from -1 to 1, which are clamped; one that is not finite counts as 0.
+int32_t tb_audio_push(const float *samples, size_t count);
+// Samples that are queued and not yet played, or an error.
+int32_t tb_audio_queued(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

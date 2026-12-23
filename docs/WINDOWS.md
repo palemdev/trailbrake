@@ -1,6 +1,6 @@
 # Windows and itch.io
 
-Status: approved by the owner on 2026-12-23. It brings forward the Windows decision that [the plan](PLAN.md) puts at M3. Steps 1 and 2 are under way.
+Status: approved by the owner on 2026-12-23. It brings forward the Windows decision that [the plan](PLAN.md) puts at M3. Steps 1 and 2 are done, as far as Proton can tell. Step 3 needs Office One.
 
 **Goal:** someone with a Windows PC gets a link, installs the alpha without help, drives, and can send back a useful report.
 
@@ -25,36 +25,44 @@ Proton isn't Windows. The trial says nothing about real graphics drivers, Window
 
 ## Steps
 
-### 1. Build it from the repository
+### 1. Build it from the repository: done
 
-- `tools/windows/setup` fetches a fixed toolchain and checks its hashes: Rust 1.100.1 with the target `x86_64-pc-windows-gnullvm`, llvm-mingw 20261215 (UCRT) and SDL 3.4.22. It lives outside the repository, as Rattle's does, and takes 1.4 GB.
-- `tools/windows/build` makes a folder that is ready to ship.
-- The crates in `game/`, and `tb_backend`, get a `stock.rs`, as those in `sim/` have. Two need a `stock.py`, as the codec has:
-  - **`session`** loses `#[unconfined]` and `#![dialect(Rust)]`.
+| Command | What it does |
+|---|---|
+| `tools/windows/setup` | Gets the toolchain, once per machine, and checks its hashes: Rust 1.100.1 with the target `x86_64-pc-windows-gnullvm`, llvm-mingw 20261215 (UCRT) and SDL 3.4.22. It lives in `/home/pat/Projects/windows-toolchain` and takes 1.4 GB. |
+| `tools/windows/build` | Makes `target/windows/Trailbrake`, a folder that is ready to ship, in ten seconds. `--zip` packs it too. |
+| `tools/windows/check` | Compares it with the Linux build under Proton: the structs of the backend's interface, 360 seconds of states, and recordings in both directions. `ci.sh` runs it at every merge. |
+| `tools/windows/check --window` | Also starts the game on the invisible desktop, plays its recording back on Linux, and provokes six failures to see that each is explained. |
+| `tools/windows/wine` | Runs any program for Windows, silent and out of sight |
+
+What differs from the Linux build:
+
+- The crates in `game/`, and `tb_backend`, have a `stock.rs`, as those in `sim/` have. Two have a `stock.py`, as the codec has. Both scripts stop at anything that they don't know:
+  - **`session`** loses `#[unconfined]` and the lines that name Rattle's dialect and target.
   - **`tb_backend`** gets its slices taken apart. Rattle passes `&[T]` to C as an address and a length. Stock Rust doesn't promise that, and on Windows it passes a pointer to the pair, so every such call would read rubbish. The script writes the declarations with two arguments and safe wrappers around them.
 - Flags that keep Rattle's behaviour: `overflow-checks=on`, `panic=abort`, and a main-thread stack of 8 MiB, since Windows gives 1.
-- `ci.sh` builds it at every merge, so that it can't rot. The trial's build took seconds.
 
-**Done when** `ci.sh` builds the Windows game and compares its hashes under Proton.
+### 2. Make it a proper Windows program: done
 
-### 2. Make it a proper Windows program
+`Trailbrake.exe` is a small launcher in C, `tools/windows/launcher.c`. It runs `program\game.exe`, which is the same command-line program as on Linux, and does what the `start` script of `tools/install-test` does there. So the game itself needed no change for Windows, and even a crash or a missing DLL gets a message.
 
-| Now | Needed |
+| Before | Now |
 |---|---|
-| Looks for `content` and `bazel-bin/backend/shaders` in the current folder | Looks beside the program |
-| Records drives below `$HOME`, which Windows doesn't set, so nothing is recorded | `%LOCALAPPDATA%\Trailbrake\recordings` |
-| Errors go to a terminal | A log file, and a message box if the game can't start |
-| No Vulkan on the PC: Windows complains about a missing DLL | Our own message, which says what to update |
-| Always a window of 1280 by 720 | Fullscreen, which M1b adds for both systems, with F11 |
-| Program without icon or version, and with a console window | Icon, version in the title and the file's properties, no console |
+| Looked for `content` and the shaders in the current folder | Finds them beside the program |
+| Recorded nothing, since Windows doesn't set `$HOME` | `%LOCALAPPDATA%\Trailbrake\recordings` |
+| Errors went to a terminal | A message box, and `log.txt` in `%LOCALAPPDATA%\Trailbrake`. The log of the time before stays as `log-before.txt`. |
+| Without Vulkan, Windows complained about a missing DLL | Our own message, which says what to install |
+| Always a window of 1280 by 720 | Fullscreen, and F11 changes it, as on Linux |
+| No icon or version, and a console window | An icon, the version in the title and the file's properties, no console |
 
-The start screen already lists the controls, so there is no need to wait for M2's menus.
-
-**Done when** the folder runs from any place by a double click, and each failure above shows its message.
+It uses no instructions beyond the first 64-bit processors, unlike the Linux build, which needs AVX2.
 
 ### 3. Test it on real Windows
 
-Proton runs the scripted drives at each merge, through `tools/offscreen`. Switch sound off in Wine's registry for that: Wine ignored `SDL_AUDIO_DRIVER=dummy` in the trial and played on the real speakers.
+Proton has shown what it can. Two traps for whoever changes `tools/windows/wine`:
+
+- **Sound:** Wine ignores `SDL_AUDIO_DRIVER=dummy` and played on the owner's speakers in the trial. So its registry has no sound driver, and the script runs nothing before it has seen that.
+- **Display:** Xwayland takes the socket of a display that is in use, and deletes it when it ends. It did that to the owner's desktop, where no new X11 program could start until the socket was back. So it now runs with a folder for sockets of its own.
 
 Office One, the owner's Windows PC, runs these before each release. It is linked to T3 Code as `office-1`: Windows 11, a Core i5-9600KF, an RTX 2070 and Vulkan 1.4. A run with a window needs its monitor on and its screen unlocked.
 
@@ -62,7 +70,7 @@ Office One, the owner's Windows PC, runs these before each release. It is linked
 |---|---|
 | A scripted lap, with its frame and tick statistics | The physics thread wakes every millisecond. Windows' timers are coarser than Linux', and `WAKING` in the session's clock is tuned for Linux. This is the likeliest thing to need work. |
 | The recording of that lap plays back here | Then a tester's recording reproduces their problem on this machine |
-| Xbox gamepad, rumble, sound, fullscreen, Alt+Tab, display scaling | Not covered by Proton |
+| Xbox gamepad, rumble, sound, fullscreen on a real screen, Alt+Tab, display scaling | Not covered by Proton |
 | Download by browser, and install by the itch app | That is what testers do |
 
 It covers NVIDIA only. Among the first testers there should be an AMD and an Intel graphics card. The game needs Vulkan 1.3, which leaves out older laptops.
@@ -99,7 +107,7 @@ By the owner on 2026-12-23:
 - **The Windows build has no proofs.** Linux keeps them.
 - **The page is restricted, with a password that is part of the link:** one link for everybody, and it can be withdrawn. It can become public once the car's feel is accepted (M1c).
 - **There is a Linux download too.**
-- **Steps 1 and 2 begin now.** The first upload waits until the owner has accepted M1b and driven the game on Windows.
+- **Steps 1 and 2 began at once.** The first upload waits until the owner has accepted M1b and driven the game on Windows.
 
 ## Not in this plan
 

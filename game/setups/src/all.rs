@@ -54,7 +54,7 @@ pub struct Setups {
     stop: Option<(Value, Stop)>,
     /// For the page, until the next change there.
     message: String,
-    /// The same for the start screen, where it stays.
+    /// The same for `take_notice`.
     notice: String,
 }
 
@@ -94,9 +94,19 @@ impl Setups {
         &self.on.name
     }
 
-    /// Why the car hasn't the setup of the last game, or empty.
-    pub fn notice(&self) -> &str {
-        &self.notice
+    /// What the player has to hear also without the page, such as why the car hasn't the setup of the last game. Only once.
+    pub fn take_notice(&mut self) -> Option<String> {
+        if self.notice.is_empty() { None } else { Some(std::mem::take(&mut self.notice)) }
+    }
+
+    /// Whether the setup of the last game may still come.
+    pub fn is_recalling(&self) -> bool {
+        self.files.is_recalling()
+    }
+
+    /// Whether the car differs from the one in its file.
+    pub fn has_changes(&self) -> bool {
+        self.on.values.iter().any(|value| value.is_some())
     }
 
     /// Whether the player may change anything of this car.

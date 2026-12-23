@@ -127,7 +127,7 @@ fn a_change_makes_an_own_setup_that_the_car_gets_on_closing() {
     // The next game has it from the start.
     let mut game = game.again();
     assert!(front_bar(&game.wait().unwrap()) == 14000.0);
-    assert!(game.setups.name() == "Setup 1" && game.setups.notice().is_empty());
+    assert!(game.setups.name() == "Setup 1" && game.setups.notice.is_empty());
     game.open();
     game.wait();
     let (names, at) = game.names();
@@ -294,10 +294,8 @@ fn a_file_that_is_gone_leaves_the_car_standard() {
         Game::on(game.folder)
     };
     assert!(game.wait().is_none() && game.setups.name() == "Standard");
-    assert!(game.setups.notice().contains("is no longer there"), "{}", game.setups.notice());
-    // The page is where it is dealt with.
-    game.open();
-    assert!(game.setups.notice().is_empty());
+    assert!(!game.setups.is_recalling() && game.setups.take_notice().unwrap().contains("is no longer there"));
+    assert!(game.setups.notice.is_empty());
     let _ = fs::remove_dir_all(&game.folder);
 }
 
@@ -307,12 +305,12 @@ fn without_a_folder_setups_last_until_the_end() {
     let store = Store::new(None);
     let setups = Setups::new("roadster", ROADSTER, &store).unwrap();
     let mut game = Game { folder: String::new(), store, setups };
-    assert!(game.wait().is_none() && game.setups.notice().is_empty());
+    assert!(game.wait().is_none() && game.setups.notice.is_empty());
     game.open();
     game.answer(Answer::Moved(FRONT_BAR, 14.0));
     assert!(front_bar(&game.close().unwrap()) == 14000.0);
     game.wait();
-    assert!(game.setups.notice().contains("can't be saved"));
+    assert!(game.setups.notice.contains("can't be saved"));
     game.open();
     game.wait();
     assert!(game.slider(FRONT_BAR) == 14.0);

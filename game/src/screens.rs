@@ -9,6 +9,7 @@ mod pause;
 mod quit;
 mod sample;
 mod settings;
+mod setups;
 mod start;
 mod stopped;
 
@@ -24,6 +25,8 @@ pub enum Screen {
     Start,
     Pause(pause::Pause),
     Settings(Sheet),
+    /// Of the car. `Game::setups` has what is chosen there.
+    Setups,
     /// After three faults.
     Stopped,
     /// Whether to quit.
@@ -76,6 +79,7 @@ impl Screen {
             Screen::Start => start::page(game),
             Screen::Pause(pause) => pause.page(game),
             Screen::Settings(sheet) => settings::page(sheet, game),
+            Screen::Setups => setups::page(game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(),
             Screen::Sample(sample) => sample.page(),
@@ -85,8 +89,9 @@ impl Screen {
     fn answer(&mut self, answer: &Answer, game: &mut Game) -> Step {
         match self {
             Screen::Start => start::answer(answer, game),
-            Screen::Pause(_) => pause::answer(answer),
+            Screen::Pause(_) => pause::answer(answer, game),
             Screen::Settings(sheet) => settings::answer(sheet, answer, game),
+            Screen::Setups => setups::answer(answer, game),
             Screen::Stopped => stopped::answer(answer),
             Screen::Quit => quit::answer(answer),
             Screen::Sample(sample) => sample.answer(answer),

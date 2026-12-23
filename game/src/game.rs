@@ -5,16 +5,18 @@ use crate::files::{self, stem, CarShapes, Making, NewCar};
 use crate::notice::{Notice, LONG, SHORT};
 use crate::options::Options;
 use crate::painter::{Painted, Painter, Seen};
-use crate::recording::Writer;
+use crate::recording::{self, Writer};
 use crate::rumble::Rumble;
 use crate::screens::Shown;
 use crate::sound::Sound;
+use crate::worn::Worn;
 use crate::{complain, say};
 use audio::Volumes;
 use input::{Control, Devices};
-use menu::Device;
+use menu::{Answer, Device};
 use session::{Jump, Reading, Session, Timing};
 use settings::{Keeper, Names, Opened, Setting, Settings, Values};
+use setups::{Dressed, Outcome, Setups};
 use std::time::Duration;
 use store::Store;
 use tb_backend::{Backend, MouseMode};
@@ -54,6 +56,7 @@ pub struct Game<'a> {
     applied: Option<Values>,
     keeper: Keeper,
     store: Store,
+    pub setups: Setups,
     /// Of the keys and buttons, for the pages and the messages.
     pub names: Names,
     /// What the hints of pages go by.
@@ -90,6 +93,7 @@ impl<'a> Game<'a> {
         writer: Option<Writer>,
         store: Store,
         opened: Opened,
+        setups: Setups,
     ) -> Game<'a> {
         let Opened { keeper, settings, complaint } = opened;
         let has_track = painter.track().is_some();
@@ -109,6 +113,7 @@ impl<'a> Game<'a> {
             applied: None,
             keeper,
             store,
+            setups,
             names: Names::of(settings.present().controls(), PadKind::Xbox, |_| None),
             device: Device::Keyboard,
             raw: RawInput::NONE,
@@ -140,18 +145,61 @@ impl<'a> Game<'a> {
     /// Ends the session, and gives its timing and the paths of the recordings.
     pub fn end(mut self) -> (Timing, Vec<String>) {
         let most = Duration::from_millis(LAST_SAVE_MS);
+        // A page that is still open has changes that no file has yet.
+        self.setups.save(&self.store);
         let is_saved = self.keeper.finish(&self.store, &self.settings, most);
         if !self.store.finish(most) || !is_saved {
-            complain("the last changes of the settings weren't saved");
+            complain("the last changes of the settings or the car's setup weren't saved");
         }
         let timing = self.session.stop();
         // The session has dropped its tape, so the last recording is complete.
         (timing, self.writer.map_or(Vec::new(), |writer| writer.finish()))
     }
 
-    /// The names of the track and the car.
+    /// The names of the track and the car, and of its setup if it has one.
     pub fn title(&self) -> String {
-        title(self.options, self.file)
+        let title = title(self.options, self.file);
+        if self.setups.has_changes() { format!("{title}, {}", self.setups.name()) } else { title }
+    }
+
+    pub fn open_setups(&mut self) {
+        self.setups.open(&self.store);
+    }
+
+    pub fn answer_setups(&mut self, answer: &Answer) -> Outcome {
+        self.setups.answer(answer, &self.store, &recording::stamp_of_now())
+    }
+
+    /// The car gets what is chosen now. It has it before the pause ends, so no step is driven without it.
+    pub fn close_setups(&mut self) {
+        if let Some(dressed) = self.setups.close(&self.store) {
+            self.wear(&dressed);
+        }
+    }
+
+    /// Of the car that has been handed over last, a setup changes nothing that the picture or the sound shows.
+    fn wear(&mut self, dressed: &Dressed) {
+        let Worn { car, file, info } = match Worn::of(dressed) {
+            Ok(worn) => worn,
+            Err(message) => return self.warn(message),
+        };
+        if !self.session.change_car(car, file) {
+            return self.warn(String::from("The car stays as it was, since the setup makes no valid one"));
+        }
+        match &mut self.reload {
+            Reload::Waiting { info: next, .. } => *next = info,
+            _ => self.info = info,
+        }
+    }
+
+    /// What the files of the setups have said since the last frame.
+    fn follow_setups(&mut self) {
+        if let Some(dressed) = self.setups.pass(&self.store) {
+            self.wear(&dressed);
+        }
+        if let Some(notice) = self.setups.take_notice() {
+            self.warn(notice);
+        }
     }
 
     pub fn is_mouse_captured(&self) -> bool {
@@ -322,13 +370,17 @@ impl<'a> Game<'a> {
         let Reload::Reading { making, file: number } = std::mem::replace(&mut self.reload, Reload::Idle) else { return };
         let path = car_file(self.options, number);
         let message = match making.take() {
-            Ok(Ok(NewCar { car, file, info, shapes })) => {
-                if self.session.change_car(car, file) {
-                    self.reload = Reload::Waiting { info, shapes, file: number };
-                    return;
+            // It gets the setup that the car had.
+            Ok(Ok(NewCar { text, shapes, .. })) => match self.setups.change_car(&text).and_then(|dressed| Worn::of(&dressed)) {
+                Ok(Worn { car, file, info }) => {
+                    if self.session.change_car(car, file) {
+                        self.reload = Reload::Waiting { info, shapes, file: number };
+                        return;
+                    }
+                    format!("{path}: the car isn't valid")
                 }
-                format!("{path}: the car isn't valid")
-            }
+                Err(message) => format!("{path}: {message}"),
+            },
             Ok(Err(message)) | Err(message) => message,
         };
         complain(&format!("the old car stays: {message}"));
@@ -344,6 +396,7 @@ impl<'a> Game<'a> {
         if let Some(complaint) = self.keeper.pass(&self.store, &self.settings, frame_time) {
             self.warn(complaint);
         }
+        self.follow_setups();
         self.notice.pass(self.painter.hud(), frame_time);
         Ok(())
     }

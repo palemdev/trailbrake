@@ -56,6 +56,10 @@ impl Files {
         }
     }
 
+    pub fn is_recalling(&self) -> bool {
+        self.note.is_some() || self.recalled.is_some()
+    }
+
     pub fn is_reading(&self) -> bool {
         self.list.is_some() || !self.waiting.is_empty()
     }
@@ -211,7 +215,7 @@ impl Setups {
     }
 
     /// Writes what has changed.
-    pub(super) fn save(&mut self, store: &Store) {
+    pub fn save(&mut self, store: &Store) {
         for own in &mut self.own {
             if own.is_changed {
                 own.is_changed = false;

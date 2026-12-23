@@ -16,6 +16,7 @@ mod screens;
 mod script;
 mod sound;
 mod statistics;
+mod worn;
 
 use options::{Options, Parsed};
 use settings::{Keeper, Opened, Setting};

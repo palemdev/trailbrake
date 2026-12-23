@@ -269,11 +269,13 @@ impl Drawing<'_> {
     }
 }
 
-/// A slider's value, with as many decimals as its step has.
-fn written(value: f64, step: f64, unit: &str) -> String {
-    let number = if step >= 0.999 {
+/// A slider's value, with as many decimals as its step or the value itself needs, up to two. A slider that begins at 26.5
+/// has steps of 1 and still ends in a half.
+pub(super) fn written(value: f64, step: f64, unit: &str) -> String {
+    let is_even = |number: f64, tens: f64| (number * tens - (number * tens).round()).abs() < 0.01;
+    let number = if is_even(value, 1.0) && is_even(step, 1.0) {
         format!("{value:.0}")
-    } else if step >= 0.0999 {
+    } else if is_even(value, 10.0) && is_even(step, 10.0) {
         format!("{value:.1}")
     } else {
         format!("{value:.2}")

@@ -1,6 +1,6 @@
 # M2 plan: tyre temperature and wear
 
-Status: accepted by the owner on 2026-12-23, with the decisions in section 8. Built on the branch `m2-tyres`, and waiting for the owner's test drive. Section 9 has what came out.
+Status: accepted by the owner on 2026-12-23, with the decisions in section 8. Built, and accepted by the owner the same day without a test drive, so the questions of section 6 are still open. Section 9 has what came out.
 
 ## Overview
 

@@ -7,11 +7,15 @@
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
 mod bicycle;
+mod bumps;
 mod drive;
 mod estimate;
+mod lap;
 mod manoeuvres;
 mod replay;
 mod report;
+mod roads;
+mod speeds;
 mod threads;
 mod turns;
 
@@ -21,8 +25,9 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: simlab MANOEUVRE [CAR_FILE]
        simlab csv FILE [CAR_FILE]
-manoeuvres: rest, launch, brake, corner, skidpad, step, determinism, threads, bench,
-            or all (the default), which includes csv,
+manoeuvres: rest, symmetry, coast, launch, gearing, brake, skidpad, step, corner, bumps, reverse,
+            timestep, determinism, threads, bench,
+            or all (the default), which includes csv and ends with the table of the vehicle test suite,
             or hashes, to compare what two compilers make of the simulation";
 
 const CAR_FILE: &str = "content/cars/roadster.car";
@@ -67,21 +72,34 @@ fn load(path: &str) -> Result<Car, String> {
     }
 }
 
+/// In the order of the suite's table. `csv` comes with them, and has an argument of its own.
+const ALL: [&str; 16] = [
+    "rest", "symmetry", "coast", "launch", "gearing", "brake", "skidpad", "step", "corner", "bumps", "reverse", "timestep",
+    "determinism", "csv", "threads", "bench",
+];
+
 fn is_manoeuvre(name: &str) -> bool {
-    match name {
-        "rest" | "launch" | "brake" | "corner" | "skidpad" | "step" | "determinism" | "csv" | "threads" | "bench" | "hashes" | "all" => true,
-        _ => false,
+    let mut is_known = name == "all" || name == "hashes";
+    for known in ALL {
+        is_known = is_known || name == known;
     }
+    is_known
 }
 
 fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
     match name {
         "rest" => manoeuvres::rest(car, report),
+        "symmetry" => lap::symmetry(car, report),
+        "coast" => speeds::coast(car, report),
         "launch" => manoeuvres::launch(car, report),
         "brake" => manoeuvres::brake(car, report),
         "corner" => turns::corner(car, report),
         "skidpad" => turns::skidpad(car, report),
         "step" => turns::step_steer(car, report),
+        "gearing" => speeds::gearing(car, report),
+        "bumps" => bumps::bumps(car, report),
+        "reverse" => speeds::reverse(car, report),
+        "timestep" => lap::timestep(car, report),
         "determinism" => replay::determinism(car, report),
         "csv" => replay::csv(car, report, csv_path),
         "threads" => threads::threads(car, report),
@@ -92,10 +110,11 @@ fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
 
 fn all(car: &Car, report: &mut Report) {
     let csv_path = format!("/tmp/simlab_{}.csv", std::process::id());
-    for name in ["rest", "launch", "brake", "corner", "skidpad", "step", "determinism", "csv", "threads", "bench"] {
+    for name in ALL {
         run(name, &csv_path, car, report);
     }
     if let Err(error) = std::fs::remove_file(&csv_path) {
         report.note(&format!("{csv_path} is left behind: {error}"));
     }
+    report.table();
 }

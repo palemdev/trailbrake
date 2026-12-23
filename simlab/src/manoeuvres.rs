@@ -11,27 +11,27 @@ const SETTLING: f64 = 2.0;
 
 pub fn rest(car: &Car, report: &mut Report) {
     let level = vec3(0.0, 0.0, 1.0);
-    let run = stand(car, report, "flat ground, no brakes", level, 0.0);
+    let run = stand(car, report, "flat, no brakes", level, 0.0);
     let estimate = Estimate::of(car);
     let chassis = &run.state.chassis;
-    report.near("height of the centre of mass", chassis.position.z, car.chassis.mass_height, 0.001, "m");
+    report.of("Static").near("height of the centre of mass", chassis.position.z, car.chassis.mass_height, 0.001, "m");
     let mut most_travel = 0.0_f64;
     for i in 0..4 {
         most_travel = most_travel.max(chassis.travel[i].abs());
     }
-    report.at_most("travel from the design position", most_travel, 0.001, "m");
+    report.of("Static").at_most("travel from the design position", most_travel, 0.001, "m");
     let loads = &run.feedback.loads;
     report.within_percent("front axle's load", loads[0] + loads[1], estimate.front_load, 1.0, "N");
     report.within_percent("rear axle's load", loads[2] + loads[3], estimate.rear_load, 1.0, "N");
     // A left side as heavy as the right one is what the symmetric data gives.
     report.near("left side's surplus load", run.load_to_left(), 0.0, 0.001 * estimate.weight(), "N");
 
-    stand(car, report, "10% slope, brakes held", vec3(-0.1, 0.0, 1.0).normalized_or(level), 1.0);
-    stand(car, report, "10% bank, brakes held", vec3(0.0, -0.1, 1.0).normalized_or(level), 1.0);
+    stand(car, report, "10% slope, braked", vec3(-0.1, 0.0, 1.0).normalized_or(level), 1.0);
+    stand(car, report, "10% bank, braked", vec3(0.0, -0.1, 1.0).normalized_or(level), 1.0);
 }
 
 /// Lets the car settle, and then watches for 60 s whether it moves.
-fn stand<'a>(car: &'a Car, report: &mut Report, name: &str, normal: Vec3, brake: f64) -> Run<'a> {
+fn stand<'a>(car: &'a Car, report: &mut Report, name: &str, normal: Vec3, brake: f64) -> Run<'a, Plane> {
     report.title(&format!("rest: {name}"));
     let input = ControlInput { brake, ..ControlInput::NONE };
     let mut run = Run::new(car, Plane { normal, ..Plane::FLAT }, standing_on(car, normal));
@@ -45,9 +45,9 @@ fn stand<'a>(car: &'a Car, report: &mut Report, name: &str, normal: Vec3, brake:
     run.check_fault(report);
     let moved = shown((settled - start).length());
     report.note(&format!("settling moved it by {moved} m in the first {SETTLING} s"));
-    report.at_most("greatest drift in 60 s", drift, 0.01, "m");
+    report.of("Standstill").at_most(&format!("drift in 60 s, {name}"), drift, 0.01, "m");
     let weight = Estimate::of(car).weight() * normal.z;
-    report.within_percent("sum of the wheel loads", run.load(), weight, 0.1, "N");
+    report.of("Static").within_percent(&format!("wheel loads, {name}"), run.load(), weight, 0.1, "N");
     run
 }
 
@@ -81,7 +81,8 @@ fn pull_away(car: &Car, report: &mut Report, is_limited: bool) {
     let reached = speed(&run.state);
     report.at_least("speed reached within 30 s", reached / KMH, 100.0, "km/h");
     if reached >= target {
-        report.within_percent("time to 100 km/h", run.seconds(), expected.seconds, 5.0, "s");
+        let name = if is_limited { "0 to 100 km/h, slip limited" } else { "0 to 100 km/h, full throttle" };
+        report.of("Launch and acceleration").within_percent(name, run.seconds(), expected.seconds, 5.0, "s");
         report.note(&format!("{shifts} shifts, and {} in the estimate", expected.shifts));
         report.at_most("rear tyres' greatest slip", most_slip, 1.4 * driver.rear_slip, "");
         report.near("sideways drift", run.state.chassis.position.y, 0.0, 0.01, "m");
@@ -92,7 +93,7 @@ pub fn brake(car: &Car, report: &mut Report) {
     let best = Estimate::of(car).braking_distance(100.0 * KMH);
     report.title("brake: 100 km/h to rest at the limit, in neutral");
     if let Some(distance) = stop(car, report, false) {
-        report.within_percent("distance", distance, best, 5.0, "m");
+        report.of("Braking").within_percent("100 to 0 km/h at the limit", distance, best, 5.0, "m");
     }
     report.title("brake: 100 km/h to rest with the pedal down");
     if let Some(distance) = stop(car, report, true) {
@@ -102,7 +103,10 @@ pub fn brake(car: &Car, report: &mut Report) {
 
 /// The distance from 100 km/h. The car brakes from a little more, so that it has pitched by then.
 fn stop(car: &Car, report: &mut Report, locks: bool) -> Option<f64> {
-    let mut run = Run::new(car, Plane::FLAT, rolling(car, 115.0 * KMH, 0));
+    let mut start_state = rolling(car, 115.0 * KMH, 0);
+    // A locked wheel has no direction, so nothing but the car's own balance answers a nudge.
+    start_state.chassis.angular_velocity.z = if locks { 0.02 } else { 0.0 };
+    let mut run = Run::new(car, Plane::FLAT, start_state);
     let driver = Driver::new(car);
     let mut start = run.state.chassis.position;
     let mut is_timed = false;
@@ -123,12 +127,13 @@ fn stop(car: &Car, report: &mut Report, locks: bool) -> Option<f64> {
     run.check_fault(report);
     report.at_most("speed at the end", speed(&run.state).abs(), 0.05, "m/s");
     if !has_stopped {
-        report.holds("stop", false, &format!("not from 100 km/h to 0.05 m/s in {stopped_at:.1} s"));
+        report.of("Braking").holds("stop", false, &format!("none in {stopped_at:.1} s"), "from 100 km/h to 0.05 m/s");
         return None;
     }
     let slid = (run.state.chassis.position - end).length();
     report.at_most("movement in the 2 s after", slid, 0.05, "m");
+    let heading = if locks { "heading after a nudge with locked wheels" } else { "heading after a stop at the limit" };
     let nose = run.state.chassis.orientation.rotate(vec3(1.0, 0.0, 0.0));
-    report.near("change in heading", elementary::atan2(nose.y, nose.x), 0.0, 0.02, "rad");
+    report.of("Braking").near(heading, elementary::atan2(nose.y, nose.x), 0.0, 0.02, "rad");
     Some((end - start).length())
 }

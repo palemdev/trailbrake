@@ -4,11 +4,11 @@ use crate::estimate::{Estimate, SHIFT_POINT};
 use crate::report::Report;
 use math::{Quat, UP, Vec3, clamp, vec3};
 use sim::{Car, Feedback, State};
-use tb_types::{ControlInput, DT, Fault, Plane};
+use tb_types::{ControlInput, DT, Fault, Road};
 
-pub struct Run<'a> {
+pub struct Run<'a, R> {
     pub car: &'a Car,
-    pub ground: Plane,
+    pub road: R,
     pub state: State,
     /// Of the last step.
     pub feedback: Feedback,
@@ -16,14 +16,14 @@ pub struct Run<'a> {
     steps: u64,
 }
 
-impl<'a> Run<'a> {
-    pub fn new(car: &'a Car, ground: Plane, state: State) -> Run<'a> {
-        Run { car, ground, state, feedback: Feedback::NONE, fault: None, steps: 0 }
+impl<'a, R: Road> Run<'a, R> {
+    pub fn new(car: &'a Car, road: R, state: State) -> Run<'a, R> {
+        Run { car, road, state, feedback: Feedback::NONE, fault: None, steps: 0 }
     }
 
     /// False once the simulation has reported a fault.
     pub fn step(&mut self, input: &ControlInput) -> bool {
-        match sim::step(self.car, &self.ground, &mut self.state, input) {
+        match sim::step(self.car, &self.road, &mut self.state, input) {
             Ok(feedback) => {
                 self.feedback = feedback;
                 self.steps += 1;
@@ -39,11 +39,11 @@ impl<'a> Run<'a> {
 
     /// Any fault is a failure.
     pub fn check_fault(&self, report: &mut Report) {
-        let detail = match self.fault {
+        let seen = match self.fault {
             Some(fault) => format!("{fault:?} after {:.3} s at {:.1} m/s", self.seconds(), speed(&self.state)),
             None => format!("none in {:.1} s", self.seconds()),
         };
-        report.holds("fault", self.fault.is_none(), &detail);
+        report.holds("fault", self.fault.is_none(), &seen, "none");
     }
 
     /// From one side to the other, positive if the left one carries more.
@@ -144,6 +144,12 @@ impl Driver {
         pedal(self.drive_slip(state), self.rear_slip)
     }
 
+    /// `accelerate` in reverse gear.
+    pub fn accelerate_backwards(&self, state: &State) -> f64 {
+        let spin = &state.powertrain.wheel_spin;
+        pedal(-slip_ratio(state, spin[2].min(spin[3]), self.rear_radius), self.rear_slip)
+    }
+
     /// Of the rear wheel that turns faster.
     pub fn drive_slip(&self, state: &State) -> f64 {
         let spin = &state.powertrain.wheel_spin;
@@ -161,6 +167,11 @@ impl Driver {
     /// The throttle that holds a speed in m/s, to within a few tenths.
     pub fn hold(&self, state: &State, target: f64) -> f64 {
         clamp(0.1 + 0.5 * (target - speed(state)), 0.0, 1.0)
+    }
+
+    /// `hold` in reverse gear.
+    pub fn hold_backwards(&self, state: &State, target: f64) -> f64 {
+        clamp(0.1 + 0.5 * (target + speed(state)), 0.0, 1.0)
     }
 
     /// The steering for a lateral acceleration in m/s^2, by geometry alone.

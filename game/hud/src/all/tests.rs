@@ -1,12 +1,15 @@
 use super::canvas::Canvas;
+use super::laps::{finished, Finished};
+use super::map::Map;
 use super::face;
 use super::messages::CONTROLS;
-use super::number::fixed;
+use super::notice::{cleaned, wrapped};
+use super::number::{clock, difference, fixed};
 use super::sheet::{Cell, Sheet, Size, WIDTH};
 use super::tyre::{grip, Grip};
 use super::{letters, Hud};
-use math::{vec3, IDENTITY, ZERO};
-use tb_types::{AxleInfo, Body, CarInfo, ControlInput, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
+use math::{vec3, Vec3, IDENTITY, ZERO};
+use tb_types::{AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
 
 const FULL_HD: (u32, u32) = (1920, 1080);
 /// Turns per minute into rad/s.
@@ -117,6 +120,34 @@ fn quads(snapshot: &Snapshot) -> Vec<Quad> {
     Hud::new(&car(), WHITE).quads(snapshot, Phase::Running, 144.0, FULL_HD)
 }
 
+fn timed(ticks: u64, last: Option<u64>, best: Option<u64>) -> LapTimes {
+    let last = match last {
+        Some(ticks) => Some(LapTime { ticks, is_valid: true }),
+        None => None,
+    };
+    LapTimes { lap: Lap::Timed { ticks, sector: 1, is_valid: true }, last, best }
+}
+
+/// 1 km square, driven to the left from its bottom left corner.
+fn square() -> Vec<Vec3> {
+    vec![ZERO, vec3(1000.0, 0.0, 5.0), vec3(1000.0, 1000.0, 5.0), vec3(0.0, 1000.0, 0.0)]
+}
+
+const LONG: &str = "content/cars/roadster.car, line 143: the front spring has to be between 1000 and 1000000 N/m, and it \
+    is 12. The car stays as it was, so go on driving, or mend the file and read it once more. There is more to say about \
+    it than there is room for, and so this text ends in three dots at last, wherever that may be in this window.";
+
+/// Shows all there is at once.
+fn full() -> Hud {
+    let mut hud = Hud::new(&car(), WHITE);
+    hud.set_laps(Some(timed(107_000, None, Some(107_500))));
+    hud.set_laps(Some(timed(1500, Some(107_100), Some(107_100))));
+    hud.set_map(square());
+    hud.set_title(String::from("A track with quite a long name, a car with quite a long name"));
+    hud.set_notice(Some(String::from(LONG)));
+    hud
+}
+
 fn is_at(quad: &Quad, x: f64, y: f64, w: f64, h: f64) -> bool {
     near(quad.x as f64, x, 0.01) && near(quad.y as f64, y, 0.01) && near(quad.w as f64, w, 0.01) && near(quad.h as f64, h, 0.01)
 }
@@ -206,10 +237,15 @@ fn every_drawing_is_in_the_image_and_apart_from_the_others() {
     for round in &sheet.discs {
         cells.push(round.cell);
     }
+    for dashes in &sheet.dashes {
+        for &cell in &dashes.cells {
+            cells.push(cell);
+        }
+    }
     for round in &sheet.dials {
         cells.push(round.cell);
     }
-    assert!(cells.len() == 18 * 94 + 9 * 13 + 14 + 12);
+    assert!(cells.len() == 18 * 94 + 9 * 13 + 14 + 12 + 6 * 32);
     for cell in &cells {
         // A clear frame around each, and something fully covered in it.
         for x in cell.x - 1..cell.x + cell.width + 1 {
@@ -423,7 +459,7 @@ const WINDOWS: [(u32, u32); 10] = [
 
 #[test]
 fn quads_are_finite_and_in_the_window() {
-    let hud = Hud::new(&car(), WHITE);
+    let (plain, full) = (Hud::new(&car(), WHITE), full());
     let values = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300, 1e-300];
     for size in WINDOWS {
         for i in 0..values.len() + 2 {
@@ -433,11 +469,13 @@ fn quads_are_finite_and_in_the_window() {
                 _ => broken(values[i - 2]),
             };
             for phase in [Phase::Running, Phase::Paused, Phase::Faulted] {
-                let shown = hud.quads(&snapshot, phase, snapshot.control.brake, size);
-                // The backend takes 65536 a frame.
-                assert!(shown.len() < 1000);
-                for quad in &shown {
-                    assert!(is_fine(quad, size));
+                for hud in [&plain, &full] {
+                    let shown = hud.quads(&snapshot, phase, snapshot.control.brake, size);
+                    // The backend takes 65536 a frame.
+                    assert!(shown.len() < if phase == Phase::Running { 800 } else { 1400 }, "{}", shown.len());
+                    for quad in &shown {
+                        assert!(is_fine(quad, size));
+                    }
                 }
             }
         }
@@ -465,13 +503,296 @@ fn is_fine(quad: &Quad, size: (u32, u32)) -> bool {
 }
 
 #[test]
-fn the_two_panels_never_meet() {
-    let hud = Hud::new(&car(), WHITE);
+fn the_two_sides_never_meet() {
+    let mut hud = full();
+    hud.set_notice(None);
     for size in WINDOWS {
         // The middle column of the window stays free while driving.
         for quad in &hud.quads(&driving(), Phase::Running, 60.0, size) {
             let middle = 0.5 * size.0 as f32;
             assert!(size.0 < 64 || quad.x > middle || quad.x + quad.w < middle);
         }
+    }
+}
+
+fn meet(a: &Quad, b: &Quad) -> bool {
+    let room = 0.01;
+    a.x + a.w > b.x + room && b.x + b.w > a.x + room && a.y + a.h > b.y + room && b.y + b.h > a.y + room
+}
+
+#[test]
+fn a_notice_covers_nothing() {
+    let (mut without, with) = (full(), full());
+    without.set_notice(None);
+    for size in [(1280, 720), (1920, 1080), (3440, 1440), (1024, 768), (600, 1000), (1000, 1000)] {
+        let count = without.quads(&driving(), Phase::Running, 60.0, size).len();
+        let shown = with.quads(&driving(), Phase::Running, 60.0, size);
+        // Its panel, its mark, and three lines.
+        assert!(shown.len() > count + 100);
+        for i in count..shown.len() {
+            for j in 0..count {
+                assert!(!meet(&shown[i], &shown[j]));
+            }
+        }
+    }
+}
+
+#[test]
+fn times_are_written_as_drivers_read_them() {
+    assert!(clock(0) == "0:00.000");
+    assert!(clock(7) == "0:00.007");
+    assert!(clock(59_999) == "0:59.999");
+    assert!(clock(60_000) == "1:00.000");
+    assert!(clock(107_482) == "1:47.482");
+    assert!(clock(3_599_999) == "59:59.999");
+    assert!(clock(3_600_000) == "1:00:00.000");
+    assert!(clock(3_671_934) == "1:01:11.934");
+    assert!(clock(u64::MAX) == "99:59:59.999");
+    assert!(difference(100_000, 100_345) == "-0.345");
+    assert!(difference(101_205, 100_000) == "+1.205");
+    assert!(difference(5, 5) == "+0.000");
+    assert!(difference(159_999, 100_000) == "+59.999");
+    assert!(difference(100_000, 162_345) == "-1:02.345");
+    assert!(difference(0, u64::MAX) == "-99:59:59.999");
+}
+
+#[test]
+fn the_clock_is_where_it_belongs() {
+    // At 43 pixels, a digit has 3 on its left. The time begins at 24 + 20 and stands on 24 + 92. At 16 pixels, a digit is
+    // 9 wide with 1 on its right. The last lap ends at 24 + 280, and stands on 24 + 125, and the best one on 24 + 150.
+    let sheet = Sheet::new();
+    let mut hud = Hud::new(&car(), WHITE);
+    let without = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+    assert!(places(&without, &sheet, 43.0, b':').is_empty());
+    hud.set_laps(Some(timed(481_234, Some(108_019), Some(107_486))));
+    let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+    assert!(places(&shown, &sheet, 43.0, b'8') == [(47.0, 73.0)]);
+    assert!(places(&shown, &sheet, 16.0, b'9') == [(294.0, 133.0)]);
+    assert!(places(&shown, &sheet, 16.0, b'6') == [(294.0, 158.0)]);
+    // The rest of the screen stays as it was.
+    assert!(shown.len() > without.len() && count_at(&shown, 1641.0, 938.0, 42.0, 72.0) == 1);
+
+    // With no time yet there are dashes: six in each of the three.
+    hud.set_laps(Some(LapTimes { lap: Lap::Out, last: None, best: None }));
+    let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+    assert!(places(&shown, &sheet, 43.0, b'-').len() == 6 && places(&shown, &sheet, 16.0, b'-').len() == 12);
+
+    // From an hour on, it is written smaller and stays in its panel, which ends at 324.
+    hud.set_laps(Some(timed(u64::MAX, None, None)));
+    for quad in &hud.quads(&driving(), Phase::Running, 60.0, FULL_HD) {
+        assert!(quad.y > 194.0 || quad.x > 960.0 || quad.x + quad.w <= 324.0);
+    }
+}
+
+#[test]
+fn a_lap_that_does_not_count_is_marked() {
+    let sheet = Sheet::new();
+    let mut hud = Hud::new(&car(), WHITE);
+    let mut times = timed(481_234, None, None);
+    let look = |times: LapTimes, hud: &mut Hud| {
+        hud.set_laps(Some(times));
+        hud.quads(&driving(), Phase::Running, 60.0, FULL_HD)
+    };
+    let valid = look(times, &mut hud);
+    times.lap = Lap::Timed { ticks: 481_234, sector: 1, is_valid: false };
+    let invalid = look(times, &mut hud);
+    // A panel of 7 quads and the 7 letters of "INVALID".
+    assert!(invalid.len() == valid.len() + 14);
+    // The clock goes on, in grey.
+    let cell = size_of(&sheet, 43.0).cell(b'8').unwrap();
+    let colour = |quads: &[Quad]| {
+        for quad in quads {
+            if shows(&sheet, quad, cell) {
+                return quad.colour;
+            }
+        }
+        panic!("no such digit");
+    };
+    assert!(colour(&valid) == super::gauges::INK && colour(&invalid) == super::gauges::QUIET);
+}
+
+#[test]
+fn the_end_of_a_lap_is_noticed() {
+    let done = |ticks: u64, best: Option<u64>| Some(Finished { lap: LapTime { ticks, is_valid: true }, best });
+    // The first lap of all, and a quicker one.
+    assert!(finished(&timed(99_990, None, None), &timed(4, Some(100_000), Some(100_000))) == done(100_000, None));
+    let quicker = finished(&timed(98_990, Some(100_000), Some(100_000)), &timed(4, Some(99_000), Some(99_000)));
+    assert!(quicker == done(99_000, Some(100_000)) && quicker.unwrap().is_best());
+    assert!(!done(100_000, Some(100_000)).unwrap().is_best() && done(100_000, None).unwrap().is_best());
+    assert!(!Finished { lap: LapTime { ticks: 5, is_valid: false }, best: None }.is_best());
+    // Nothing new.
+    let times = timed(500, Some(100_000), Some(100_000));
+    assert!(finished(&times, &timed(507, Some(100_000), Some(100_000))).is_none() && finished(&times, &times).is_none());
+    // A lap that takes just as long as the one before it.
+    let again = finished(&timed(99_990, Some(100_000), Some(100_000)), &timed(4, Some(100_000), Some(100_000)));
+    assert!(again == done(100_000, Some(100_000)));
+    // After a reset there is no lap that ended.
+    let out = LapTimes { lap: Lap::Out, ..times };
+    assert!(finished(&times, &out).is_none() && finished(&out, &timed(0, Some(100_000), Some(100_000))).is_none());
+}
+
+#[test]
+fn a_finished_lap_is_shown_for_six_seconds() {
+    let mut hud = Hud::new(&car(), WHITE);
+    // The strip is 300 by 64 at (24, 202), and the widest part of its panel is 44 high.
+    let is_shown = |hud: &Hud| {
+        count_at(&hud.quads(&driving(), Phase::Running, 60.0, FULL_HD), 24.0, 212.0, 300.0, 44.0) == 1
+    };
+    let (best, new) = (Some(100_000), Some(101_000));
+    // One that was there before the display is no news.
+    hud.set_laps(Some(timed(100, best, best)));
+    assert!(!is_shown(&hud));
+    hud.set_laps(Some(timed(100_990, best, best)));
+    assert!(!is_shown(&hud));
+    hud.set_laps(Some(timed(6, new, best)));
+    assert!(is_shown(&hud));
+    // Each frame gives the times again, and in a pause they stand still.
+    hud.set_laps(Some(timed(5999, new, best)));
+    hud.set_laps(Some(timed(5999, new, best)));
+    assert!(is_shown(&hud));
+    hud.set_laps(Some(timed(6000, new, best)));
+    assert!(!is_shown(&hud));
+    // A reset ends it, also for the lap after the next out lap.
+    hud.set_laps(Some(timed(7, best, best)));
+    assert!(is_shown(&hud));
+    hud.set_laps(Some(LapTimes { lap: Lap::Out, ..timed(0, best, best) }));
+    hud.set_laps(Some(timed(1, best, best)));
+    assert!(!is_shown(&hud));
+}
+
+#[test]
+fn the_map_shows_the_track_and_the_car() {
+    // 1 km is 190 pixels. The panel is 226 wide, from 1670 and 56 on, and the picture begins 18 further in.
+    let mut hud = Hud::new(&car(), WHITE);
+    let count = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len();
+    hud.set_map(square());
+    let dot = |x: f64, y: f64, px: f64, py: f64| {
+        let mut snapshot = driving();
+        snapshot.body.position = vec3(x, y, 0.0);
+        count_at(&hud.quads(&snapshot, Phase::Running, 60.0, FULL_HD), px - 6.0, py - 6.0, 12.0, 12.0) == 1
+    };
+    assert!(dot(0.0, 0.0, 1688.0, 264.0));
+    assert!(dot(1000.0, 1000.0, 1878.0, 74.0));
+    assert!(dot(500.0, 0.0, 1783.0, 264.0));
+    // Far away it stays at the edge, 9 pixels off the picture.
+    assert!(dot(1e9, 500.0, 1887.0, 169.0));
+    // 760 pixels in dashes of at most 4.5 are 169, with 2 for the start, 7 for the panel and 2 for the car.
+    assert!(hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len() == count + 169 + 2 + 7 + 2);
+    let mut lost = driving();
+    lost.body.position = vec3(f64::NAN, 0.0, 0.0);
+    assert!(hud.quads(&lost, Phase::Running, 60.0, FULL_HD).len() == count + 169 + 2 + 7);
+    hud.set_map(Vec::new());
+    assert!(hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len() == count);
+}
+
+#[test]
+fn the_line_of_the_map_goes_round() {
+    let map = Map::of(&square()).unwrap();
+    assert!(near(map.width, 190.0, 1e-9) && near(map.height, 190.0, 1e-9));
+    // It begins at the bottom left, to the right. The start is marked across it.
+    assert!(map.line[0].way == 0 && near(map.line[0].x, 2.25, 0.01) && near(map.line[0].y, 190.0, 1e-9));
+    assert!(map.start[0].way == 16 && near(map.start[0].x, 0.0, 1e-9) && near(map.start[0].y, 187.0, 1e-9));
+    assert!(map.start[1].way == 16 && near(map.start[1].x, 0.0, 1e-9) && near(map.start[1].y, 193.0, 1e-9));
+    // Then up, back, and down. Only at the corners do dashes slant.
+    assert!(map.line[60].way == 16 && near(map.line[60].x, 190.0, 1e-9));
+    assert!(map.line[100].way == 0 && near(map.line[100].y, 0.0, 1e-9));
+    assert!(map.line[150].way == 16 && near(map.line[150].x, 0.0, 1e-9));
+    for i in 0..map.line.len() {
+        let (one, next) = (map.line[i], map.line[(i + 1) % map.line.len()]);
+        let (x, y) = (next.x - one.x, next.y - one.y);
+        assert!((x * x + y * y).sqrt() < 4.51);
+    }
+    // To the top right, which is half of a quarter turn to the left: 8 of 32 ways.
+    let rising = Map::of(&[ZERO, vec3(10.0, 10.0, 0.0)]).unwrap();
+    assert!(rising.line[0].way == 8 && rising.line[0].x < 5.0 && rising.line[0].y > 185.0);
+}
+
+#[test]
+fn a_map_needs_an_extent() {
+    for outline in [vec![], vec![ZERO], vec![ZERO, ZERO, ZERO], vec![vec3(f64::NAN, 0.0, 0.0), vec3(1e300, 0.0, 0.0)]] {
+        assert!(Map::of(&outline).is_none());
+    }
+    // Bad points are left out.
+    let mut outline = square();
+    outline.push(vec3(f64::INFINITY, 0.0, 0.0));
+    outline.push(vec3(0.0, f64::NAN, 0.0));
+    assert!(Map::of(&outline).unwrap().line == Map::of(&square()).unwrap().line);
+    // However wild the line is, the dashes have an end.
+    let mut wild = Vec::new();
+    for i in 0..5000 {
+        wild.push(vec3((i * 7919 % 1000) as f64, (i * 104_729 % 1000) as f64, 0.0));
+    }
+    let line = Map::of(&wild).unwrap().line;
+    assert!(line.len() <= 300 && line.len() > 290);
+}
+
+#[test]
+fn text_becomes_what_can_be_written() {
+    assert!(cleaned("Recovered") == Some(String::from("Recovered")));
+    assert!(cleaned("  a\tb\r\nc \n") == Some(String::from("a b\nc")));
+    // One question mark for each letter, however many bytes it has.
+    assert!(cleaned("Gr\u{fc}n \u{8d64}\u{7}") == Some(String::from("Gr?n ??")));
+    assert!(cleaned("\u{201c}a\u{201d} \u{2013} it\u{2019}s") == Some(String::from("\"a\" - it's")));
+    assert!(cleaned("").is_none() && cleaned(" \n \t").is_none());
+    let mut endless = String::new();
+    for _ in 0..100_000 {
+        endless.push('x');
+    }
+    assert!(cleaned(&endless).unwrap().len() == 600);
+}
+
+#[test]
+fn long_text_is_wrapped_and_then_cut() {
+    let sheet = Sheet::new();
+    let canvas = Canvas::new(&sheet, WHITE, 1000.0, 1000.0);
+    // Digits are all equally wide.
+    let digit = canvas.measure("0", 13.0);
+    let ten = 10.0 * digit + 0.1;
+    let wrap = |text: &str, most: usize| wrapped(&canvas, text, 13.0, ten, most);
+    assert!(wrap("1234567890", 3) == ["1234567890"]);
+    assert!(wrap("12345 67890 12", 3) == ["12345", "67890 12"]);
+    assert!(wrap("123456789012345", 3) == ["1234567890", "12345"]);
+    assert!(wrap("1\n\n2", 3) == ["1", "2"]);
+    let cut = wrap("1234567890 1234567890 1234567890", 2);
+    assert!(cut.len() == 2 && cut[0] == "1234567890" && cut[1].ends_with("..."));
+    for line in &wrap(LONG, 3) {
+        assert!(canvas.measure(line, 13.0) <= ten);
+    }
+    // No room at all is no reason to go on forever.
+    assert!(wrapped(&canvas, LONG, 13.0, 0.0, 3).len() == 3);
+}
+
+#[test]
+fn a_notice_and_the_title_are_shown() {
+    let sheet = Sheet::new();
+    let mut hud = Hud::new(&car(), WHITE);
+    let count = |hud: &Hud, phase: Phase| hud.quads(&driving(), phase, 60.0, FULL_HD).len();
+    let (running, paused) = (count(&hud, Phase::Running), count(&hud, Phase::Paused));
+    // Seven quads of a panel, a mark and nine letters.
+    hud.set_notice(Some(String::from("Recovered")));
+    assert!(count(&hud, Phase::Running) == running + 17 && count(&hud, Phase::Paused) == paused + 17);
+    hud.set_notice(Some(String::from("\u{8d64}")));
+    assert!(places(&hud.quads(&driving(), Phase::Running, 60.0, FULL_HD), &sheet, 14.0, b'?').len() == 1);
+    hud.set_notice(None);
+    assert!(count(&hud, Phase::Running) == running);
+    // The title is on the pause screen only.
+    hud.set_title(String::from("Ring, car"));
+    assert!(count(&hud, Phase::Running) == running && count(&hud, Phase::Paused) == paused + 8);
+}
+
+#[test]
+fn the_ground_beside_the_asphalt_is_named() {
+    let count = |snapshot: &Snapshot| quads(snapshot).len();
+    let mut snapshot = driving();
+    let asphalt = count(&snapshot);
+    for (surface, more) in [(SurfaceKind::Kerb, 4 + 3), (SurfaceKind::Grass, 5), (SurfaceKind::Gravel, 6)] {
+        snapshot.wheels[2].surface = surface;
+        assert!(count(&snapshot) == asphalt + more);
+        // In the air it says nothing.
+        let mut flying = snapshot;
+        flying.wheels[2].load = 0.0;
+        let mut above = flying;
+        above.wheels[2].surface = SurfaceKind::Asphalt;
+        assert!(count(&flying) == count(&above));
     }
 }

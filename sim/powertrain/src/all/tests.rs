@@ -41,7 +41,7 @@ fn car() -> PowertrainParams {
 }
 
 fn pedals(throttle: f64, brake: f64) -> PowertrainInput {
-    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], dt: DT }
+    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], road_spin: 0.0, dt: DT }
 }
 
 fn in_gear(params: &PowertrainParams, gear: i32, cage: f64) -> PowertrainState {
@@ -763,4 +763,138 @@ fn shifts_come_where_the_next_gear_pushes_harder() {
     // the two meet a little later, where 3.3 (350 - 3 n / 80) = 450, at n = 5697.
     params.torque = Lut::new(vec![(4000.0 * RPM, 200.0), (8000.0 * RPM, 50.0)]).unwrap();
     assert!(near(params.shift_speeds()[0] / RPM, 5697.0, 36.0));
+}
+
+/// The driver revs the engine in neutral and then selects first gear. The most that the rear wheels outrun the road in
+/// m/s, and the speeds of car and engine after `seconds`.
+fn drop_into_first(throttle: f64, seconds: f64) -> (f64, f64, f64) {
+    let params = car();
+    let mut state = PowertrainState { engine_speed: 750.0, gear: 0, next_gear: 0, ..initial(&params) };
+    // Enough grip for all that the engine makes, which is 8.3 kN here, but not for the 12.7 kN of the whole clutch.
+    let mut road = Road { grip: [5000.0; 4], ..dry(0.0) };
+    let mut slide: f64 = 0.0;
+    for _ in 0..(seconds / DT) as i32 {
+        roll(&params, &mut state, &mut road, &PowertrainInput { shift_up: 1, ..pedals(throttle, 0.0) });
+        slide = slide.max(state.wheel_spin[2] * RADIUS - road.speed);
+    }
+    assert!(state.gear == 1 && !state.is_stalled);
+    (slide, road.speed, state.engine_speed)
+}
+
+#[test]
+fn first_gear_at_high_revs_is_a_launch_and_not_a_kick() {
+    // The flywheel holds 0.5 * 0.12 * 750^2 = 34 kJ, which would take the car to 8 m/s, or the wheels to the limiter.
+    let (slide, speed, _) = drop_into_first(1.0, 2.5);
+    // Half of 8.3 kN over the 4 kN for each m/s of the stand-in for the tyre.
+    assert!(slide < 1.1, "the wheels spin at {slide} m/s");
+    assert!(speed > 12.0, "{speed}");
+    // The engine is back at the speed of a launch before that.
+    let (_, _, engine) = drop_into_first(1.0, 0.9);
+    assert!(engine > 200.0 && engine < 400.0, "{engine}");
+    // Without throttle nothing pulls, and the engine comes down by itself.
+    let (slide, speed, engine) = drop_into_first(0.0, 1.0);
+    assert!(slide < 1e-6 && speed.abs() < 1e-6 && engine < 700.0, "{slide} {speed} {engine}");
+    // A little throttle moves the car a little.
+    let (slide, speed, _) = drop_into_first(0.3, 1.0);
+    assert!(slide < 0.2 && speed > 0.1 && speed < 2.0, "{slide} {speed}");
+}
+
+#[test]
+fn reverse_waits_for_a_car_that_slides_on_locked_wheels() {
+    let params = car();
+    let down = PowertrainInput { shift_down: 1, ..pedals(0.0, 1.0) };
+    // All wheels stand.
+    for road_spin in [120.0, 11.0, -80.0, f64::NAN] {
+        let mut state = initial(&params);
+        step(&params, &mut state, &PowertrainInput { road_spin, ..down });
+        assert!(state.next_gear == 1);
+    }
+    // A car that rolls backwards at 15 m/s may go on in reverse, whether its wheels are locked or not.
+    for wheel_spin in [[0.0; 4], [-49.0; 4]] {
+        let mut state = PowertrainState { wheel_spin, ..initial(&params) };
+        step(&params, &mut state, &PowertrainInput { road_spin: -49.0, shift_down: 2, ..down });
+        assert!(state.next_gear == 0 && state.queued_shift == -1);
+        for _ in 0..200 {
+            step(&params, &mut state, &PowertrainInput { road_spin: -49.0, shift_down: 2, ..down });
+        }
+        assert!(state.gear == -1 && state.next_gear == -1);
+    }
+    // Once the car has stopped, its tyres may stay wound up against each other for as long as the brakes hold them.
+    for torque in [0.0, 234.0, 750.0] {
+        let mut state = initial(&params);
+        let ground_torque = [torque, torque, -torque, -torque];
+        step(&params, &mut state, &PowertrainInput { ground_torque, ..down });
+        assert!(state.next_gear == 0);
+    }
+}
+
+#[test]
+fn wheels_cannot_turn_the_engine_far_beyond_its_limit() {
+    let params = car();
+    // The gear went in while the wheels were locked, and now they roll again: up to twice the limit for first gear.
+    for share in [1.1, 1.3, 2.0] {
+        for throttle in [0.0, 1.0] {
+            let mut state = in_gear(&params, 1, 0.0);
+            state.engine_speed = 95.0;
+            let speed = share * 785.0 * RADIUS / gearbox::ratio(&params, 1);
+            let mut road = dry(speed);
+            for _ in 0..3_000 {
+                roll(&params, &mut state, &mut road, &pedals(throttle, 0.0));
+                assert!(state.engine_speed < 1.12 * 785.0, "{share}: {}", state.engine_speed);
+            }
+        }
+    }
+    // Front wheels that roll tell it too, while the rear ones are locked.
+    let mut state = PowertrainState { wheel_spin: [90.0, 90.0, 0.0, 0.0], ..in_gear(&params, 3, 0.0) };
+    step(&params, &mut state, &PowertrainInput { shift_down: 1, ..pedals(0.0, 1.0) });
+    assert!(state.next_gear == 2);
+    let mut state = PowertrainState { wheel_spin: [120.0, 120.0, 0.0, 0.0], ..in_gear(&params, 3, 0.0) };
+    step(&params, &mut state, &PowertrainInput { shift_down: 1, ..pedals(0.0, 1.0) });
+    assert!(state.next_gear == 3);
+    // With all of them locked, only the road does.
+    for (road_spin, next) in [(90.0, 2), (120.0, 3)] {
+        let mut state = in_gear(&params, 3, 0.0);
+        step(&params, &mut state, &PowertrainInput { shift_down: 1, road_spin, ..pedals(0.0, 1.0) });
+        assert!(state.next_gear == next);
+    }
+}
+
+/// Random pedals, shifts, grip and slopes. The engine is the only one that puts energy in.
+#[test]
+fn long_wild_drives_do_no_harm() {
+    let params = car();
+    let mut seed = 11;
+    for drive in 0..40 {
+        let mut state = initial(&params);
+        let grip = [1.0, 0.5, 0.2, 0.05][drive % 4];
+        let mut road = Road { grip: [2700.0 * grip, 2700.0 * grip, 3000.0 * grip, 3000.0 * grip], ..dry(0.0) };
+        let mut input = pedals(0.0, 0.0);
+        let total = |state: &PowertrainState, road: &Road| {
+            energy(&params, state) + 0.5 * MASS * road.speed * road.speed
+        };
+        let start = total(&state, &road);
+        let mut given = 0.0;
+        let mut gears = [false; 8];
+        for i in 0..30_000 {
+            if i % 150 == 0 {
+                let pick = noise(&mut seed);
+                input.throttle = if pick < 0.3 { 0.0 } else if pick < 0.6 { 1.0 } else { noise(&mut seed) };
+                input.brake = if noise(&mut seed) < 0.7 { 0.0 } else { noise(&mut seed) };
+                let shift = noise(&mut seed);
+                input.shift_up += if shift < 0.12 { 1 } else { 0 };
+                input.shift_down += if shift > 0.9 { 1 + (i as u32 / 150) % 3 } else { 0 };
+            }
+            let before = state.engine_speed;
+            let out = roll(&params, &mut state, &mut road, &input);
+            given += DT * out.engine_torque * 0.5 * (before + state.engine_speed);
+            gears[(state.gear + 1) as usize] = true;
+            assert!(!state.is_stalled && state.engine_speed > 50.0 && state.engine_speed < 1.12 * 785.0, "{state:?}");
+            assert!(road.speed.abs() < 90.0);
+            // Reverse never goes in while the car runs forward at speed.
+            assert!(state.gear != -1 || road.speed < 6.0, "{} m/s", road.speed);
+        }
+        let stored = total(&state, &road) - start;
+        assert!(stored < given + 1.0, "drive {drive}: {stored} J of {given} J");
+        assert!(gears[2] && gears[3] && (drive % 4 > 1 || gears[4]));
+    }
 }

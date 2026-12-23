@@ -1,0 +1,72 @@
+-- Lists of numbers that rise.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.lap_clock.specs use Ahead, Rising, Sector, kept
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from native.Bool use ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none as None, some as Some
+from std.Path use refl, ◌≡◌
+
+-- What is left out keeps the rest rising.
+pub kept_rises : (high low : ℕ) (all : List ℕ) → Rising low high (kept high low all)
+kept_rises _ _ [] = tt
+kept_rises high low (x ∷ rest) =
+    go (ltb low x && ltb x high) refl (kept_rises high x rest) (kept_rises high low rest)
+  where
+    go : (test : Bool) → (ltb low x && ltb x high) ≡ test → Rising x high (kept high x rest)
+        → Rising low high (kept high low rest)
+        → Rising low high (cond test (x ∷ kept high x rest) (kept high low rest))
+    go true is with_it _ = (grind, grind, with_it)
+    go false _ _ without = without
+
+pub above : (low high : ℕ) (all : List ℕ) → Rising low high all → (i a : ℕ) → get_elem? all i ≡ Some a
+    → low < a
+above _ _ [] _ _ _ is = grind
+above low high (x ∷ rest) rises zero a is = grind (rises.0)
+above low high (x ∷ rest) rises (suc i) a is =
+    let later : x < a = above x high rest rises.2 i a (grind) in
+    let first : low < x = rises.0 in
+    omega
+
+pub rising : (low high : ℕ) (all : List ℕ) → Rising low high all → (i j a b : ℕ) → get_elem? all i ≡ Some a
+    → get_elem? all j ≡ Some b → i ≤ j → a ≤ b
+rising _ _ [] _ _ _ _ _ is _ _ = grind
+rising _ _ (x ∷ rest) _ zero zero a b is later _ = grind
+rising low high (x ∷ rest) rises zero (suc j) a b is later _ =
+    let more : x < b = above x high rest rises.2 j b (grind) in
+    grind
+rising low high (x ∷ rest) rises (suc _) zero _ _ _ _ below = absurd (omega below)
+rising low high (x ∷ rest) rises (suc i) (suc j) a b is later below =
+    rising x high rest rises.2 i j a b (grind) (grind) (omega below)
+
+-- It is enough to look at the first start that isn't behind the place.
+pub sector_from : (high place sector : ℕ) (starts : List ℕ) → Rising 0 high starts → sector ≤ length starts
+    → ((i start : ℕ) → get_elem? starts i ≡ Some start → i < sector → start ≤ place)
+    → (length starts ≤ sector) ⊎ ((next : ℕ) × (get_elem? starts sector ≡ Some next) × place < next)
+    → Sector starts place sector
+sector_from high place sector starts rises within behind edge =
+    (within, λ i start is. (behind i start is, λ later. later_is i start is later edge))
+  where
+    later_is : (i start : ℕ) → get_elem? starts i ≡ Some start → sector ≤ i
+        → (length starts ≤ sector) ⊎ ((next : ℕ) × (get_elem? starts sector ≡ Some next) × place < next)
+        → place < start
+    later_is i start is later (inl out) = absurd (omega (at_bound starts i is, later, out))
+    later_is i start is later (inr (next, there, ahead)) =
+        let above_next : next ≤ start = rising 0 high starts rises sector i next start there is later in
+        omega
+
+-- A place that is short of a sector's end isn't in a later one.
+pub short_of : (starts : List ℕ) (place sector end : ℕ) → Sector starts place sector → Ahead starts place end
+    → sector ≤ end
+short_of starts place sector end is_in ahead = let cases : (sector ≤ end) ⊎ (end < sector) = omega in elim cases [
+    | inl fine ↦ fine
+    | inr beyond ↦
+        let (start, there) = has_some starts end (omega (is_in.0, beyond)) in
+        let behind : start ≤ place = (is_in.1 end start there).0 beyond in
+        let in_front : place < start = ahead end start there omega in
+        absurd omega
+  ]

@@ -1,6 +1,6 @@
 # S3: what the codec's proof cost
 
-> **A record of M0.** The code is still in `spikes/s3/codec`, until M1b's `codec` package takes it over.
+> **A record of M0.** The code is now in `sim/codec`, with one more format, and `codec_user` and `codec_lines.py` are gone: `sim/replay` is the real user.
 
 Done on 2026-12-23 by one agent. **It passes: every claim is proved, at 0.43 proof lines for each code line,** where the limit is 10. No contract was weakened, no public function has a `requires`, and there is no axiom, `unproved` or `proved = False`.
 
@@ -8,16 +8,16 @@ It took 10 and a half minutes of agent time up to the last planted bug, and 12 w
 
 ## The claims
 
-All are in [specs/Lib.antt](../../spikes/s3/codec/specs/Lib.antt) and in the contracts of [reader.rt](../../spikes/s3/codec/src/reader.rt) and [writer.rt](../../spikes/s3/codec/src/writer.rt).
+All are in [specs/Lib.antt](../../sim/codec/specs/Lib.antt) and in the contracts of [reader.rt](../../sim/codec/src/reader.rt) and [writer.rt](../../sim/codec/src/writer.rt).
 
 - **Format.** Numbers are little endian and signed ones are in two's complement. A flag is the byte 0 or 1. A float is its own bits. A byte string is its length in four bytes and then its bytes. A header is a `u32` magic number and a `u16` version.
 - **Writing** appends exactly the value's bytes and changes nothing before them. A byte string over the caller's limit gives `None` and writes nothing. That is the only thing that is refused.
 - **Round trip.** If the input starts with the bytes of a value, reading gives that value and leaves exactly what followed. A NaN keeps its sign and payload.
-- **Sequences.** For any list of fields of any types, reading them in order gives each value and leaves the bytes that followed the last. It is proved twice: from the contracts alone (`SequencesRoundTrip`), and of real code that loops over any mix of fields (`round_trips` in [tests.rt](../../spikes/s3/codec/src/tests.rt)).
+- **Sequences.** For any list of fields of any types, reading them in order gives each value and leaves the bytes that followed the last. It is proved twice: from the contracts alone (`SequencesRoundTrip`), and of real code that loops over any mix of fields (`round_trips` in [tests.rt](../../sim/codec/src/tests.rt)).
 - **Total.** Every function ends and never panics, on any bytes.
-- **Malformed input gives `None`, and only that does.** Input is malformed for a field if it doesn't start with the bytes of any value that the field can hold. That covers a short buffer, a flag above 1, a length over the limit or past the end of the input, and another magic number. [Malformed.antt](../../spikes/s3/codec/lemmas/Malformed.antt) proves each case from the contract. The reader then hasn't moved. `finish` gives `None` if any bytes are left.
+- **Malformed input gives `None`, and only that does.** Input is malformed for a field if it doesn't start with the bytes of any value that the field can hold. That covers a short buffer, a flag above 1, a length over the limit or past the end of the input, and another magic number. [Malformed.antt](../../sim/codec/lemmas/Malformed.antt) proves each case from the contract. The reader then hasn't moved. `finish` gives `None` if any bytes are left.
 - **Canonical.** What the reader accepts is what the writer would have produced.
-- **No allocation.** The reader maps no memory and can't run out of it ([Allows.antt](../../spikes/s3/codec/specs/Allows.antt)). `read_bytes` lends a part of the input.
+- **No allocation.** The reader maps no memory and can't run out of it ([Allows.antt](../../sim/codec/specs/Allows.antt)). `read_bytes` lends a part of the input.
 
 What isn't claimed:
 
@@ -70,7 +70,7 @@ There were 12 runs of `.dev`, of 1 to 3 s each, 48 builds for the planted bugs (
 
 ## Planted bugs
 
-`spikes/s3/codec_bugs.py` plants each one, builds the crate and prints what fails. All 22 are caught. It also makes three harmless changes, which build, so the proofs don't just refuse any edit. Goals are in `Reader` or `Writer`, in the function that the bug names.
+`sim/codec/codec_bugs.py` plants each one, builds the crate and prints what fails. All 22 are caught. It also makes three harmless changes, which build, so the proofs don't just refuse any edit. Goals are in `Reader` or `Writer`, in the function that the bug names.
 
 | Claim | Bug | What fails |
 |---|---|---|

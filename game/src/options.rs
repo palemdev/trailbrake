@@ -2,24 +2,46 @@
 
 use crate::script::Script;
 
+/// The track to drive on if no option says otherwise, as a file in the content folder's `tracks`. `None` is the plane.
+const DEFAULT_TRACK: Option<&str> = Some("falkenbruch.track");
+const DEFAULT_CAR: &str = "roadster.car";
+
 pub const USAGE: &str = "\
 usage: game [OPTION]...
-  --car FILE       the car to drive
+  --track FILE     the track to drive on
+  --plane          drive on an endless plane instead of a track
+  --car FILE       the car to drive; F5 reads it again
+  --window         open in a window and not in fullscreen; F11 changes it at any time
+  --mute           no sound
+  --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
+  --content DIR    where cars/ and tracks/ are, for what the options above don't name
   --shaders DIR    where the compiled shaders are
   --name NAME      the window's title
 For tests:
   --go             start driving at once, and not paused
   --frames N       quit after so many frames
-  --script NAME    drive by a script instead of the devices: drive, restless
+  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, or lap, which needs a track.
+                   This is recorded only with --recordings
+  --frame-rate N   draw no more frames than this each second
+  --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
   --validation     check every use of Vulkan";
 
 pub struct Options {
     pub car: String,
+    /// `None` is the plane.
+    pub track: Option<String>,
     pub shaders: String,
     pub name: String,
+    pub mute: bool,
+    pub window: bool,
+    /// The folder for them. `None` records nothing.
+    pub recordings: Option<String>,
     pub frames: Option<u64>,
     pub script: Option<Script>,
+    /// In seconds, and 0 without a limit.
+    pub least_frame_time: f64,
+    pub stall_ms: u64,
     pub picture: Option<String>,
     pub validation: bool,
     pub go: bool,
@@ -33,12 +55,22 @@ pub enum Parsed {
 /// `args` starts with the program's name. The last of several equal options counts. The defaults are for a start from
 /// the repository's top folder, and `tools/play` gives better ones.
 pub fn parse(args: &[String]) -> Result<Parsed, String> {
+    let mut content = String::from("content");
+    let mut car = None;
+    let mut track = None;
+    let mut wants_plane = false;
     let mut options = Options {
-        car: String::from("content/cars/roadster.car"),
+        car: String::new(),
+        track: None,
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
+        mute: false,
+        window: false,
+        recordings: None,
         frames: None,
         script: None,
+        least_frame_time: 0.0,
+        stall_ms: 0,
         picture: None,
         validation: false,
         go: false,
@@ -57,7 +89,20 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 options.go = true;
                 continue;
             }
-            "--car" | "--shaders" | "--name" | "--frames" | "--script" | "--picture" => {}
+            "--window" => {
+                options.window = true;
+                continue;
+            }
+            "--mute" => {
+                options.mute = true;
+                continue;
+            }
+            "--plane" => {
+                wants_plane = true;
+                continue;
+            }
+            "--track" | "--car" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames" | "--script"
+            | "--frame-rate" | "--stall" | "--picture" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -66,19 +111,50 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         let value = args[at].clone();
         at += 1;
         match name {
-            "--car" => options.car = value,
+            "--track" => {
+                track = Some(value);
+                wants_plane = false;
+            }
+            "--car" => car = Some(value),
+            "--content" => content = value,
             "--shaders" => options.shaders = value,
             "--name" => options.name = value,
+            "--recordings" => options.recordings = Some(value),
             "--picture" => options.picture = Some(value),
-            "--frames" => match value.parse::<u64>() {
-                Ok(frames) => options.frames = Some(frames),
-                Err(_) => return Err(format!("--frames needs a number, not {value}")),
-            },
+            "--frames" => options.frames = Some(number(name, &value)?),
+            "--frame-rate" => options.least_frame_time = 1.0 / number(name, &value)?.max(1) as f64,
+            "--stall" => options.stall_ms = number(name, &value)?,
             _ => match Script::named(&value) {
                 Some(script) => options.script = Some(script),
                 None => return Err(format!("there is no script {value}")),
             },
         }
     }
+    options.car = car.unwrap_or(format!("{content}/cars/{DEFAULT_CAR}"));
+    if !wants_plane {
+        options.track = track.or(DEFAULT_TRACK.map(|file| format!("{content}/tracks/{file}")));
+    }
+    // The recordings of tests would push the driver's out.
+    if options.recordings.is_none() && options.script.is_none() {
+        options.recordings = own_folder().map(|folder| format!("{folder}/trailbrake/recordings"));
+    }
+    if options.track.is_none() && options.script == Some(Script::Lap) {
+        return Err(String::from("the script lap needs a track"));
+    }
     Ok(Parsed::Play(options))
+}
+
+/// Where programs keep the user's data. The standard says to ignore a path that isn't absolute.
+fn own_folder() -> Option<String> {
+    match std::env::var("XDG_DATA_HOME") {
+        Ok(folder) if folder.starts_with('/') => Some(folder),
+        _ => std::env::var("HOME").ok().map(|home| format!("{home}/.local/share")),
+    }
+}
+
+fn number(name: &str, value: &str) -> Result<u64, String> {
+    match value.parse::<u64>() {
+        Ok(number) => Ok(number),
+        Err(_) => Err(format!("{name} needs a whole number, not {value}")),
+    }
 }

@@ -125,6 +125,8 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_window_set_size(0, UINT32_MAX));
     REFUSED(tb_window_minimise());
     REFUSED(tb_window_restore());
+    REFUSED(tb_window_toggle_fullscreen());
+    REFUSED(tb_mouse_capture(1));
     REFUSED(tb_stats(bad));
     REFUSED(tb_mesh_create(bad, 100, bad, 300));
     REFUSED(tb_mesh_destroy(-1));
@@ -328,7 +330,7 @@ static int32_t init_text(const char *title, size_t title_len, const char *dir, s
 static void test_init_arguments(void) {
     const TbConfig bad[] = {
         { 0, 480, 0, 48000 }, { 640, 0, 0, 48000 }, { 16385, 480, 0, 48000 }, { 640, UINT32_MAX, 0, 48000 },
-        { 640, 480, 16, 48000 }, { 640, 480, UINT32_MAX, 48000 }, { 640, 480, 0, 0 }, { 640, 480, 0, 7999 },
+        { 640, 480, 32, 48000 }, { 640, 480, UINT32_MAX, 48000 }, { 640, 480, 0, 0 }, { 640, 480, 0, 7999 },
         { 640, 480, 0, 192001 }, { 640, 480, 0, UINT32_MAX },
     };
     for (size_t i = 0; i < COUNT(bad); i++) {
@@ -425,6 +427,8 @@ static void test_headless(void) {
     CHECK(tb_window_set_size(0, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_minimise() == TB_ERR_STATE);
     CHECK(tb_window_restore() == TB_ERR_STATE);
+    CHECK(tb_window_toggle_fullscreen() == TB_ERR_STATE);
+    CHECK(tb_mouse_capture(1) == TB_ERR_STATE);
     TbCamera camera = good_camera();
     uint8_t rgba[2 * 3 * 4] = { 0 };
     CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0) == TB_ERR_STATE);
@@ -524,9 +528,28 @@ static void test_arguments(void) {
         }
     }
     CHECK(FRAME() == TB_OK);
-    draw.flags = 1;
-    CHECK(FRAME() == TB_ERR_ARGUMENT);
+    for (uint32_t flags = 0; flags <= (TB_DRAW_SHADOW | TB_DRAW_CLEAR); flags++) {
+        draw.flags = flags;
+        CHECK(FRAME() == TB_OK);
+    }
+    for (int bit = 2; bit < 32; bit++) {
+        draw.flags = 1u << bit | TB_DRAW_SHADOW;
+        CHECK(FRAME() == TB_ERR_ARGUMENT);
+    }
     draw.flags = 0;
+    float *const haze[] = { &camera.haze_colour[0], &camera.haze_colour[1], &camera.haze_colour[2],
+        &camera.haze_density };
+    for (size_t i = 0; i < COUNT(haze); i++) {
+        const float good[] = { 1.0f, 0.5f, 1e-45f, -0.0f, 0.0f }, bad[] = { -1e-45f, 1.0000001f, -1.0f, 3e38f };
+        for (size_t k = 0; k < COUNT(bad); k++) {
+            *haze[i] = bad[k];
+            CHECK(FRAME() == TB_ERR_ARGUMENT);
+        }
+        for (size_t k = 0; k < COUNT(good); k++) {
+            *haze[i] = good[k];
+            CHECK(FRAME() == TB_OK);
+        }
+    }
     quad.flags = 0x80000000u;
     CHECK(FRAME() == TB_ERR_ARGUMENT);
     quad.flags = 0;
@@ -709,6 +732,15 @@ static void test_window(void) {
     discard_events();
     SDL_Event motion = event_of(SDL_EVENT_MOUSE_MOTION);
     motion.motion.xrel = 2.0f;
+    push(motion);
+    CHECK(drain(out, 8) == 1 && out[0].x == 3.0f);
+    // A captured mouse reports its own steps.
+    CHECK(tb_mouse_capture(2) == TB_OK && tb_mouse_capture(1) == TB_OK);
+    discard_events();
+    push(motion);
+    CHECK(drain(out, 8) == 1 && out[0].x == 2.0f);
+    CHECK(tb_mouse_capture(0) == TB_OK);
+    discard_events();
     push(motion);
     CHECK(drain(out, 8) == 1 && out[0].x == 3.0f);
     fake_density = NAN;
@@ -1140,16 +1172,22 @@ static int32_t pick(const int32_t *handles, bool hostile, bool *known) {
 static void fuzz_scene(void) {
     bool hostile = one_in(2);
     TbCamera camera;
-    fill_floats(&camera, 24, hostile);
-    bool valid = floats_finite(&camera, 24);
+    fill_floats(&camera, 28, hostile);
+    bool valid = floats_finite(&camera, 28);
+    float *const haze[] = { &camera.haze_colour[0], &camera.haze_colour[1], &camera.haze_colour[2],
+        &camera.haze_density };
+    for (size_t i = 0; i < COUNT(haze); i++) {
+        if (isfinite(*haze[i]) && !(hostile && one_in(30))) *haze[i] = (float)below(1001) / 1000.0f;
+        valid = valid && *haze[i] >= 0.0f && *haze[i] <= 1.0f;
+    }
 
     Slice draws = make_slice(sizeof(TbDraw), 20, TB_MAX_DRAWS, hostile);
     TbDraw *draw = draws.memory;
     for (size_t i = 0; draw != NULL && i < draws.length; i++) {
         fill_floats(&draw[i], 20, hostile);
         draw[i].mesh = pick(fuzz_meshes, hostile, &valid);
-        draw[i].flags = hostile && one_in(50) ? hostile_u32() : 0;
-        valid = valid && draw[i].flags == 0 && floats_finite(&draw[i], 20) && draw[i].mesh >= 0;
+        draw[i].flags = hostile && one_in(50) ? hostile_u32() : below(4);
+        valid = valid && draw[i].flags < 4 && floats_finite(&draw[i], 20) && draw[i].mesh >= 0;
     }
     Slice lines = make_slice(sizeof(TbLineVertex), 60, TB_MAX_LINE_VERTICES, hostile);
     if (lines.memory != NULL) {
@@ -1360,7 +1398,7 @@ static void fuzz_init_arguments(void) {
     default: dir_len = 4096 + (size_t)hostile_u32(); break;
     }
     bool valid = config.width >= 1 && config.width <= 16384 && config.height >= 1 && config.height <= 16384
-        && config.flags < 16 && config.audio_rate >= 8000 && config.audio_rate <= 192000
+        && config.flags < 32 && config.audio_rate >= 8000 && config.audio_rate <= 192000
         && title_len == 3 && dir_len == 3;
     if (!valid) CHECK(tb_init(&config, text, title_len, text, dir_len) == TB_ERR_ARGUMENT);
 }

@@ -21,7 +21,18 @@ refresh() {
     [ ! -e "$icons/icon-theme.cache" ] || gtk-update-icon-cache -q -t -f "$icons" 2> /dev/null || true
 }
 
+# The installed car's file can be changed and tried with F5, and such work isn't to be lost.
+keep_edits() {
+    [ -e "$place/version" ] && [ -d "$place/content" ] || return 0
+    local kept="$data/$id-edited/$(date '+%F-%H%M%S')"
+    (cd "$place" && find content -type f -newer version -print0) | while IFS= read -r -d '' file; do
+        install -D -m 644 "$place/$file" "$kept/$file"
+        echo "install-test: kept the changed $kept/$file"
+    done
+}
+
 if [ "${1:-}" = --remove ]; then
+    keep_edits
     rm -rf "$place" "$place.old" "$place.new"
     rm -f "$entry" "$icons"/*/apps/"$id".{png,svg}
     refresh
@@ -42,19 +53,25 @@ version="$(git branch --show-current) $(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || version="$version, changed"
 version="${version# }, $(date '+%F %H:%M')"
 
-# A game that runs now keeps its files, since they are only renamed.
+# Somebody plays, and would lose the car's file that F5 reads and the log.
+if [ -n "$(find /proc/[0-9]*/exe -maxdepth 0 -lname "$place/game" 2> /dev/null)" ]; then
+    echo "install-test: Trailbrake Test is running, so nothing was installed. Close it first." >&2
+    exit 1
+fi
 rm -rf "$place.new"
 mkdir -p "$place.new/shaders" "$data/applications" "$icons"/{48x48,128x128,256x256,512x512,scalable}/apps
 install -m 755 bazel-bin/game/game "$place.new/game"
 install -m 644 bazel-bin/backend/shaders/*.spv "$place.new/shaders/"
-install -m 644 content/cars/roadster.car "$place.new/roadster.car"
+cp -r content "$place.new/content"
+install -m 755 tools/empty-workspace "$place.new/empty-workspace"
 echo "$version" > "$place.new/version"
 cat > "$place.new/start" <<'END'
 #!/bin/bash
 # Starts the installed test version. What it says goes to log.txt, and a failure also to a notification.
 here=$(dirname "$(realpath "$0")")
 export SDL_APP_ID=trailbrake-test
-"$here/game" --name "Trailbrake Test ($(cat "$here/version"))" --car "$here/roadster.car" --shaders "$here/shaders" "$@" \
+"$here/empty-workspace"
+"$here/game" --name "Trailbrake Test ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders" "$@" \
     > "$here/log.txt" 2>&1
 status=$?
 if [ "$status" != 0 ]; then
@@ -69,6 +86,7 @@ for size in 48 128 256 512; do
 done
 install -m 644 assets/trailbrake-test.svg "$icons/scalable/apps/$id.svg"
 
+keep_edits
 rm -rf "$place.old"
 [ ! -e "$place" ] || mv "$place" "$place.old"
 mv "$place.new" "$place"

@@ -1,9 +1,16 @@
 //! Drivers for tests, in place of the devices.
 
+use input::{Filter, Motion};
+use math::clamp;
 use tb_types::{CarInfo, Command, RawInput, Snapshot, Source};
+use track::Track;
 
 /// The scripts start over after this many seconds.
 const ROUND: f64 = 24.0;
+/// For `Script::Lap`, in m/s and m/s^2. The car could do about 12 in both.
+const TOP_SPEED: f64 = 55.0;
+const CORNERING: f64 = 4.0;
+const BRAKING: f64 = 4.0;
 /// Between two shifts.
 const SHIFT_PAUSE: f64 = 0.5;
 
@@ -13,6 +20,10 @@ pub enum Script {
     Drive,
     /// The same with a reset, a pause or another camera every few frames.
     Restless,
+    /// Every way in which a run goes on elsewhere or stops, in the order of `LIFECYCLE`.
+    Lifecycle,
+    /// Follows the middle of the track, well below the limit.
+    Lap,
 }
 
 impl Script {
@@ -20,13 +31,55 @@ impl Script {
         match name {
             "drive" => Some(Script::Drive),
             "restless" => Some(Script::Restless),
+            "lifecycle" => Some(Script::Lifecycle),
+            "lap" => Some(Script::Lap),
             _ => None,
         }
     }
 }
 
+/// What a script can ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trick {
+    Do(Command),
+    /// No device can ask for this yet.
+    Recover,
+    Fault,
+}
+
+const DRIVE: [(f64, Trick); 4] = [
+    (5.0, Trick::Do(Command::NextCamera)),
+    (22.0, Trick::Do(Command::Reset)),
+    (23.0, Trick::Do(Command::TogglePause)),
+    (23.5, Trick::Do(Command::TogglePause)),
+];
+
+/// `game/check.sh` changes the car's file between the reloads, and expects just these jumps.
+const LIFECYCLE: [(f64, Trick); 16] = [
+    (2.0, Trick::Recover),
+    (4.0, Trick::Do(Command::ReloadCar)),
+    (6.0, Trick::Do(Command::Reset)),
+    (8.0, Trick::Do(Command::ReloadCar)),
+    (9.0, Trick::Fault),
+    (10.0, Trick::Fault),
+    (11.0, Trick::Fault),
+    // The third fault ended the run, and none of these goes on.
+    (11.5, Trick::Do(Command::TogglePause)),
+    (12.0, Trick::Recover),
+    (12.5, Trick::Do(Command::Reset)),
+    (14.0, Trick::Do(Command::TogglePause)),
+    (14.5, Trick::Do(Command::ReloadCar)),
+    (15.5, Trick::Do(Command::Reset)),
+    (16.0, Trick::Do(Command::TogglePause)),
+    // Two at once, of which the reset counts.
+    (18.0, Trick::Recover),
+    (18.0, Trick::Do(Command::Reset)),
+];
+
 pub struct Driver {
     script: Script,
+    /// For `Lap`.
+    track: Option<Track>,
     /// Seconds up to the last frame.
     before: f64,
     frames: u64,
@@ -35,15 +88,17 @@ pub struct Driver {
 }
 
 impl Driver {
-    pub fn new(script: Script) -> Driver {
+    pub fn new(script: Script, track: Option<Track>) -> Driver {
         let raw = RawInput { source: Source::Gamepad, ..RawInput::NONE };
-        Driver { script, before: 0.0, frames: 0, raw, shifted_at: 0.0 }
+        Driver { script, track, before: 0.0, frames: 0, raw, shifted_at: 0.0 }
     }
 
     /// What the driver does `seconds` after the start, going by what the car did last.
-    pub fn next(&mut self, seconds: f64, latest: &Snapshot, car: &CarInfo, commands: &mut Vec<Command>) -> RawInput {
+    pub fn next(&mut self, seconds: f64, latest: &Snapshot, car: &CarInfo, tricks: &mut Vec<Trick>) -> RawInput {
         let phase = seconds % ROUND;
-        (self.raw.steering, self.raw.throttle, self.raw.brake) = if phase < 10.0 {
+        (self.raw.steering, self.raw.throttle, self.raw.brake) = if self.script == Script::Lap {
+            self.follow(latest, car)
+        } else if phase < 10.0 {
             (0.0, 1.0, 0.0)
         } else if phase < 12.0 {
             (0.0, 0.0, 0.7)
@@ -56,34 +111,53 @@ impl Driver {
         };
         self.shift(seconds, latest, car);
         match self.script {
-            Script::Drive => {
-                for (at, command) in [
-                    (5.0, Command::NextCamera),
-                    (22.0, Command::Reset),
-                    (23.0, Command::TogglePause),
-                    (23.5, Command::TogglePause),
-                ] {
-                    if self.has_reached(at, seconds) {
-                        commands.push(command);
-                    }
-                }
-            }
+            Script::Drive => self.play(&DRIVE, seconds, tricks),
+            Script::Lifecycle => self.play(&LIFECYCLE, seconds, tricks),
             Script::Restless => match self.frames % 40 {
-                10 | 17 => commands.push(Command::TogglePause),
-                25 => commands.push(Command::NextCamera),
-                33 => commands.push(Command::Reset),
+                10 | 17 => tricks.push(Trick::Do(Command::TogglePause)),
+                25 => tricks.push(Trick::Do(Command::NextCamera)),
+                33 => tricks.push(Trick::Do(Command::Reset)),
                 _ => {}
             },
+            Script::Lap => {}
         }
         self.before = seconds;
         self.frames += 1;
         self.raw
     }
 
-    /// Whether `at` of this round came since the last frame.
-    fn has_reached(&self, at: f64, seconds: f64) -> bool {
-        let due = seconds - seconds % ROUND + at;
-        self.before < due && due <= seconds
+    /// The tricks whose time in this round came since the last frame.
+    fn play(&self, list: &[(f64, Trick)], seconds: f64, tricks: &mut Vec<Trick>) {
+        for (at, trick) in list {
+            let due = seconds - seconds % ROUND + at;
+            if self.before < due && due <= seconds {
+                tricks.push(*trick);
+            }
+        }
+    }
+
+    /// Steering, throttle and brake towards a point of the centreline ahead.
+    fn follow(&self, latest: &Snapshot, car: &CarInfo) -> (f64, f64, f64) {
+        let (Some(track), Some(place)) = (&self.track, &latest.place) else { return (0.0, 0.0, 0.5) };
+        let body = &latest.body;
+        let speed = body.velocity.length();
+        let goal = track.centre(place.distance + 5.0 + 0.5 * speed).position;
+        let way = body.orientation.inverse().rotate(goal - body.position);
+        // The circle through the car and the goal, along the car.
+        let angle = (2.0 * car.wheelbase() * way.y / way.dot(way).max(1.0)).atan();
+        let steering = stick_for(angle / car.steering_lock, latest, car);
+
+        // What the corners ahead allow, and the way there for braking.
+        let mut most: f64 = TOP_SPEED;
+        for step in 0..30 {
+            let way = 5.0 * step as f64;
+            let curvature = track.centre(place.distance + way).curvature.abs();
+            most = most.min((CORNERING / curvature.max(1e-6) + 2.0 * BRAKING * way).sqrt());
+        }
+        // The rear tyres hold the car in the corner too.
+        let cornering = speed * latest.body.angular_velocity.z.abs();
+        let throttle = 0.7 * clamp(1.0 - cornering / (2.0 * CORNERING), 0.2, 1.0);
+        (steering, clamp(0.3 * (most - speed), 0.0, throttle), clamp(0.3 * (speed - most), 0.0, 0.6))
     }
 
     fn shift(&mut self, seconds: f64, latest: &Snapshot, car: &CarInfo) {
@@ -99,4 +173,26 @@ impl Driver {
             self.shifted_at = seconds;
         }
     }
+}
+
+/// The place of the stick that the filter turns into this share of the steering lock, as the car moves now.
+fn stick_for(share: f64, latest: &Snapshot, car: &CarInfo) -> f64 {
+    let motion = Motion::of(latest);
+    let (mut low, mut high) = (-1.0, 1.0);
+    for _ in 0..10 {
+        let middle = 0.5 * (low + high);
+        let raw = RawInput { steering: middle, source: Source::Gamepad, ..RawInput::NONE };
+        let mut filter = Filter::new(car);
+        let mut reached = 0.0;
+        // Until the wheels got there.
+        for _ in 0..12 {
+            reached = filter.step(&raw, &motion, 0.1).steering;
+        }
+        if reached < share {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    0.5 * (low + high)
 }

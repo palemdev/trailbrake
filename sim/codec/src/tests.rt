@@ -1,0 +1,107 @@
+//! `round_trips` is proved to give `true` for any fields and any bytes after them. `fuzz.rs` also runs it, on random
+//! ones, beside checks that use no contract.
+
+mod fuzz;
+
+use crate::{Reader, Writer};
+
+/// One value to write. The numbers beside a value are its magic number or its limit.
+#[derive(Drop)]
+pub enum Field {
+    Header(u32, u16),
+    U8(u8),
+    U16(u16),
+    U32(u32),
+    U64(u64),
+    ShortU64(u64),
+    I32(i32),
+    I64(i64),
+    Bool(bool),
+    F32(f32),
+    F64(f64),
+    Bytes(Vec<u8>, u32),
+}
+
+/// A byte string over its limit is refused, and leaves nothing. Each arm returns, so each has its own goal.
+#[total]
+fn write(writer: &mut Writer, field: &Field)
+    ensures { writer.new ≡ writer.old ++ ForTests.encode field.now }
+{
+    match field {
+        Field::Header(magic, version) => return writer.write_header(*magic, *version),
+        Field::U8(value) => return writer.write_u8(*value),
+        Field::U16(value) => return writer.write_u16(*value),
+        Field::U32(value) => return writer.write_u32(*value),
+        Field::U64(value) => return writer.write_u64(*value),
+        Field::ShortU64(value) => return writer.write_short_u64(*value),
+        Field::I32(value) => return writer.write_i32(*value),
+        Field::I64(value) => return writer.write_i64(*value),
+        Field::Bool(value) => return writer.write_bool(*value),
+        Field::F32(value) => return writer.write_f32(*value),
+        Field::F64(value) => return writer.write_f64(*value),
+        Field::Bytes(value, limit) => {
+            let _written = writer.write_bytes(value.as_slice(), *limit);
+            return;
+        }
+    }
+}
+
+/// Reads one value, and says whether it is the field's.
+#[total]
+fn reads_back(reader: &mut Reader<'_>, field: &Field) -> bool
+    ensures {
+        (rest : List ℕ)
+        → reader.old ≡ ForTests.encode field.now ++ rest
+        → (result ≡ true) × (reader.new ≡ rest)
+    }
+{
+    match field {
+        Field::Header(magic, version) => return reader.read_header(*magic) == Some(*version),
+        Field::U8(value) => return reader.read_u8() == Some(*value),
+        Field::U16(value) => return reader.read_u16() == Some(*value),
+        Field::U32(value) => return reader.read_u32() == Some(*value),
+        Field::U64(value) => return reader.read_u64() == Some(*value),
+        Field::ShortU64(value) => return reader.read_short_u64() == Some(*value),
+        Field::I32(value) => return reader.read_i32() == Some(*value),
+        Field::I64(value) => return reader.read_i64() == Some(*value),
+        Field::Bool(value) => return reader.read_bool() == Some(*value),
+        Field::F32(value) => match reader.read_f32() {
+            Some(read) => return read.to_bits() == value.to_bits(),
+            None => return false,
+        },
+        Field::F64(value) => match reader.read_f64() {
+            Some(read) => return read.to_bits() == value.to_bits(),
+            None => return false,
+        },
+        Field::Bytes(value, limit) => {
+            if value.len() > *limit as usize {
+                return true;
+            }
+            match reader.read_bytes(*limit) {
+                Some(read) => return read == value.as_slice(),
+                None => return false,
+            }
+        }
+    }
+}
+
+/// Writes the fields one after another, and then `rest`. Reads them all back, and checks that `rest` is left.
+#[total]
+pub fn round_trips(fields: &[Field], rest: &[u8]) -> bool
+    ensures { result ≡ true }
+{
+    let mut writer = Writer::new();
+    'writing: for field in fields {
+        write(&mut writer, field);
+    }
+    let mut bytes = writer.finish();
+    bytes.extend_from_slice(rest);
+
+    let mut reader = Reader::new(bytes.as_slice());
+    'reading: for field in fields {
+        if !reads_back(&mut reader, field) {
+            return false;
+        }
+    }
+    reader.remaining() == rest.len()
+}

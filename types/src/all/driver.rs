@@ -20,6 +20,9 @@ pub enum Source {
     /// Keys are all or nothing, so their filter has to build up steering and pedals over time.
     Keyboard,
     Gamepad,
+    /// The mouse turns a wheel, so the steering is where the driver put it. The pedals are buttons or keys, which are
+    /// all or nothing.
+    Mouse,
 }
 
 impl RawInput {
@@ -53,8 +56,14 @@ impl ControlInput {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Quit,
+    /// Quit too, but only if the car doesn't drive.
+    Leave,
+    /// Between a window and one that covers the monitor.
+    ToggleFullscreen,
     /// Back to the start, at rest.
     Reset,
+    /// To where the car was last on the track, at rest.
+    Recover,
     TogglePause,
     /// The devices are gone or the window lost its focus.
     Pause,

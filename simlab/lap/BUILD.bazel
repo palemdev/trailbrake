@@ -1,0 +1,31 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
+
+_DEPS = [
+    "//sim/car_file",
+    "//sim/chassis",
+    "//sim/elementary",
+    "//sim/math",
+    "//sim/powertrain",
+    "//sim/sim",
+    "//sim/timing",
+    "//sim/track",
+    "//sim/tyre",
+    "//simlab/lap/driver",
+    "//simlab/telemetry",
+    "//text:tb_text",
+    "//types:tb_types",
+    "@rattle//library/std",
+]
+
+# The one that counts: it gets a verdict, at full optimisation.
+rattle_binary(
+    name = "lap",
+    o3 = True,
+    deps = _DEPS,
+)
+
+rattle_test(
+    name = "test",
+    crate = ":lap",
+    proved = False,
+)

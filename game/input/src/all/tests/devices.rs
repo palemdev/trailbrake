@@ -11,14 +11,20 @@ const E: u32 = 8;
 const P: u32 = 19;
 const Q: u32 = 20;
 const R: u32 = 21;
+const T: u32 = 23;
 const S: u32 = 22;
 const W: u32 = 26;
 const ESCAPE: u32 = 41;
+const M: u32 = 16;
+const F5: u32 = 62;
+const F10: u32 = 67;
+const F11: u32 = 68;
 const RIGHT: u32 = 79;
 const LEFT: u32 = 80;
 const DOWN: u32 = 81;
 const UP: u32 = 82;
 
+const WEST: u32 = 2;
 const NORTH: u32 = 3;
 const BACK: u32 = 4;
 const START: u32 = 6;
@@ -120,7 +126,7 @@ fn shifts_once_per_press() {
 fn asks_once_per_press() {
     let mut devices = with_pads(1);
     for (scancode, command) in [
-        (R, Command::Reset), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
+        (R, Command::Reset), (T, Command::Recover), (F5, Command::ReloadCar), (F10, Command::Leave), (F11, Command::ToggleFullscreen), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
     ] {
         assert!(key(&mut devices, scancode, true) == vec![command]);
         assert!(key(&mut devices, scancode, true).is_empty());
@@ -128,7 +134,7 @@ fn asks_once_per_press() {
         assert!(key(&mut devices, scancode, true) == vec![command]);
     }
     for (place, command) in [
-        (BACK, Command::Reset), (START, Command::TogglePause), (NORTH, Command::NextCamera),
+        (BACK, Command::Reset), (WEST, Command::Recover), (START, Command::TogglePause), (NORTH, Command::NextCamera),
     ] {
         assert!(button(&mut devices, 1, place, true) == vec![command]);
         assert!(button(&mut devices, 1, place, true).is_empty());
@@ -300,17 +306,140 @@ fn other_events_mean_nothing() {
     for event in [
         Event::Key { scancode: W, down: true },
         Event::Key { scancode: 9999, down: true },
+        // The mouse, before it is switched on.
         Event::MouseMove { x: 5.0, y: f32::NAN },
+        Event::MouseButton { button: 3, down: true },
+        Event::MouseWheel { x: 0.0, y: 1.0 },
         Event::Resized { width: 1, height: 1 },
         Event::Focus(true),
     ] {
         devices.handle(&event, &mut commands);
     }
-    assert!(commands.is_empty() && devices.raw().throttle == 1.0 && devices.pad().is_none());
+    let raw = devices.raw();
+    assert!(commands.is_empty() && raw == RawInput { throttle: 1.0, ..RawInput::NONE });
+    assert!(devices.pad().is_none() && !devices.has_mouse());
     devices.handle(&Event::Focus(false), &mut commands);
     devices.handle(&Event::Quit, &mut commands);
     assert!(commands == vec![Command::Pause, Command::Quit]);
     assert!(devices.raw() == RawInput::NONE);
+}
+
+fn mouse_move(devices: &mut Devices, x: f32) {
+    assert!(give(devices, Event::MouseMove { x, y: 3.0 }).is_empty());
+}
+
+fn mouse_button(devices: &mut Devices, button: u32, down: bool) {
+    assert!(give(devices, Event::MouseButton { button, down }).is_empty());
+}
+
+fn scroll(devices: &mut Devices, y: f32) {
+    assert!(give(devices, Event::MouseWheel { x: 0.0, y }).is_empty());
+}
+
+fn with_mouse() -> Devices {
+    let mut devices = with_pads(1);
+    assert!(key(&mut devices, M, true).is_empty());
+    key(&mut devices, M, false);
+    assert!(devices.has_mouse() && devices.raw().source == Source::Mouse && is_released(&devices.raw()));
+    devices
+}
+
+/// 800 pixels to full steering.
+#[test]
+fn the_mouse_turns_a_wheel() {
+    let mut devices = with_mouse();
+    mouse_move(&mut devices, 200.0);
+    assert!(near(devices.raw().steering, -0.25));
+    mouse_move(&mut devices, -600.0);
+    assert!(near(devices.raw().steering, 0.5));
+    // It stops at its end, and comes back from there at once.
+    mouse_move(&mut devices, -5000.0);
+    assert!(devices.raw().steering == 1.0);
+    mouse_move(&mut devices, 80.0);
+    assert!(near(devices.raw().steering, 0.9));
+    mouse_move(&mut devices, f32::NAN);
+    assert!(near(devices.raw().steering, 0.9));
+    mouse_button(&mut devices, 2, true);
+    assert!(devices.raw().steering == 0.0);
+}
+
+#[test]
+fn mouse_buttons_and_keys_are_pedals() {
+    let mut devices = with_mouse();
+    mouse_move(&mut devices, -400.0);
+    mouse_button(&mut devices, 1, true);
+    assert!(devices.raw().throttle == 1.0 && devices.raw().brake == 0.0);
+    mouse_button(&mut devices, 1, false);
+    mouse_button(&mut devices, 3, true);
+    assert!(devices.raw().throttle == 0.0 && devices.raw().brake == 1.0);
+    mouse_button(&mut devices, 3, false);
+    // The keys for the pedals and for shifting don't take the wheel away.
+    key(&mut devices, W, true);
+    key(&mut devices, E, true);
+    let raw = devices.raw();
+    assert!(raw.throttle == 1.0 && raw.shift_up == 1 && near(raw.steering, 0.5) && raw.source == Source::Mouse);
+}
+
+#[test]
+fn the_scroll_wheel_shifts_by_notches() {
+    let mut devices = with_mouse();
+    scroll(&mut devices, 1.0);
+    scroll(&mut devices, 1.0);
+    scroll(&mut devices, -1.0);
+    assert!(devices.raw().shift_up == 2 && devices.raw().shift_down == 1);
+    // A fine wheel, which turns back halfway.
+    for part in [0.3, 0.3, -0.5, 0.25, 0.25, 0.25, 0.25] {
+        scroll(&mut devices, part);
+    }
+    assert!(devices.raw().shift_up == 3 && devices.raw().shift_down == 1);
+    for odd in [f32::NAN, 0.0, 1e30] {
+        scroll(&mut devices, odd);
+    }
+    assert!(devices.raw().shift_up == 4 && devices.raw().shift_down == 1);
+}
+
+#[test]
+fn other_steering_ends_the_mouse() {
+    // M again, a key that steers, a stick, and a button of the gamepad.
+    for case in 0..4 {
+        let mut devices = with_mouse();
+        mouse_move(&mut devices, -400.0);
+        match case {
+            0 => key(&mut devices, M, true),
+            1 => key(&mut devices, D, true),
+            2 => give(&mut devices, Event::PadAxis { pad: PadId(1), axis: STICK_RIGHT, value: 1.0 }),
+            _ => button(&mut devices, 1, RIGHT_SHOULDER, true),
+        };
+        assert!(!devices.has_mouse() && devices.raw().steering == [0.0, -1.0, -1.0, 0.0][case]);
+        // From here on it means nothing, and it begins straight ahead when it comes back.
+        let before = devices.raw();
+        mouse_move(&mut devices, -100.0);
+        mouse_button(&mut devices, 1, true);
+        scroll(&mut devices, 1.0);
+        assert!(devices.raw() == before);
+        key(&mut devices, M, false);
+        key(&mut devices, M, true);
+        assert!(devices.has_mouse() && is_released(&devices.raw()));
+    }
+}
+
+#[test]
+fn a_drifting_pad_leaves_the_mouse_alone() {
+    let mut devices = with_mouse();
+    axis(&mut devices, 1, STICK_RIGHT, 0.1);
+    assert!(give(&mut devices, Event::PadRemoved(PadId(1))).is_empty());
+    assert!(devices.has_mouse());
+}
+
+#[test]
+fn losing_the_focus_lets_the_mouse_go() {
+    let mut devices = with_mouse();
+    mouse_move(&mut devices, -400.0);
+    mouse_button(&mut devices, 1, true);
+    assert!(give(&mut devices, Event::Focus(false)) == vec![Command::Pause]);
+    assert!(is_released(&devices.raw()) && devices.has_mouse());
+    mouse_move(&mut devices, -400.0);
+    assert!(near(devices.raw().steering, 0.5));
 }
 
 /// From SDL_gamepad.h.
@@ -322,7 +451,7 @@ fn numbers_are_those_of_sdl() {
             buttons += 1;
         }
     }
-    assert!(buttons == 5);
+    assert!(buttons == 6 && button_of(2) == Some(Button::West));
     assert!(button_of(3) == Some(Button::North) && button_of(4) == Some(Button::Back));
     assert!(button_of(6) == Some(Button::Start) && button_of(9) == Some(Button::LeftShoulder));
     assert!(button_of(10) == Some(Button::RightShoulder));

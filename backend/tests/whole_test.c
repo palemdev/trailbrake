@@ -164,6 +164,8 @@ static void call_all_refused(int32_t one, int32_t other) {
     REFUSED(tb_window_set_size(100, 100));
     REFUSED(tb_window_minimise());
     REFUSED(tb_window_restore());
+    REFUSED(tb_window_toggle_fullscreen());
+    REFUSED(tb_mouse_capture(1));
     REFUSED(tb_stats(bad));
     REFUSED(tb_mesh_create(bad, many, bad, many));
     REFUSED(tb_mesh_destroy(1));
@@ -389,7 +391,7 @@ static void hostile_scenes(bool with_window) {
     // One float after the other, in every struct.
     float *const parts[] = {(float *)&scene.camera, (float *)&scene.draws[1], (float *)&scene.lines[1],
                             (float *)&scene.quads[1]};
-    const size_t floats[] = {24, 20, 7, 12};
+    const size_t floats[] = {28, 20, 7, 12};
     for (size_t part = 0; part < COUNT(parts); part++) {
         for (size_t at = 0; at < floats[part]; at++) {
             const float before = parts[part][at];
@@ -407,8 +409,17 @@ static void hostile_scenes(bool with_window) {
         expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
     }
     scene = good_scene();
-    scene.draws[0].flags = 1;
+    scene.draws[0].flags = TB_DRAW_SHADOW;
+    scene.draws[1].flags = TB_DRAW_SHADOW | TB_DRAW_CLEAR;
+    scene.camera.haze_colour[1] = scene.camera.haze_density = 1;
+    expect_scene(TB_OK, &scene, with_window, __LINE__);
+    scene.draws[1].flags = 4;
     expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
+    for (size_t at = 24; at < 28; at++) { // the haze
+        scene = good_scene();
+        ((float *)&scene.camera)[at] = at % 2 ? 1.001f : -0.001f;
+        expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
+    }
     scene = good_scene();
     scene.quads[0].flags = 0x80000000u;
     expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
@@ -554,6 +565,13 @@ static void window_case(uint32_t flags) {
     EXPECT(TB_OK, tb_window_minimise()); // sway leaves the window as it is
     (void)play(200);
     EXPECT(TB_OK, tb_window_restore());
+    EXPECT(TB_OK, tb_window_toggle_fullscreen());
+    play_until_size(1920, 1080);
+    EXPECT(TB_OK, tb_window_toggle_fullscreen());
+    play_until_size(520, 310);
+    EXPECT(TB_OK, tb_mouse_capture(1));
+    EXPECT(TB_OK, tb_mouse_capture(1));
+    EXPECT(TB_OK, tb_mouse_capture(0));
     (void)play(200);
 
     // Hidden and shown while frames are drawn. A window that nobody sees gets no answer from the
@@ -624,6 +642,8 @@ static void test_headless(void) {
     EXPECT(TB_ERR_STATE, tb_window_set_size(100, 100));
     EXPECT(TB_ERR_STATE, tb_window_minimise());
     EXPECT(TB_ERR_STATE, tb_window_restore());
+    EXPECT(TB_ERR_STATE, tb_window_toggle_fullscreen());
+    EXPECT(TB_ERR_STATE, tb_mouse_capture(1));
     EXPECT(TB_ERR_STATE, tb_audio_push(NULL, 0));
     EXPECT(TB_ERR_STATE, tb_audio_queued());
     const TbStats now = stats();
@@ -713,6 +733,10 @@ static void test_random(void) {
                 scene.camera.view_projection[any(16)] = any_float();
                 scene.draws[1].transform[any(16)] = any_float();
                 scene.draws[1].mesh = any(2) ? left_half : *handle;
+                scene.draws[0].flags = any(4);
+                scene.draws[1].flags = any(20) ? any(4) : 4;
+                scene.camera.haze_colour[any(3)] = (float)any(101) / 100;
+                scene.camera.haze_density = any(20) ? (float)any(101) / 100 : any_float();
                 scene.lines[1].position[any(3)] = any_float();
                 scene.quads[1].w = any_float();
                 scene.quads[1].texture = any(2) ? 0 : *handle;

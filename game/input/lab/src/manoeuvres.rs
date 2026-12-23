@@ -3,6 +3,7 @@
 use crate::bench::{Bench, KMH, Look};
 use crate::driver::{Driver, moved};
 use crate::report::{Report, name_of};
+use crate::road::{TestRoad, GRASS, GRAVEL, KERB};
 use math::clamp;
 use sim::Car;
 use tb_types::{Source, DT};
@@ -324,39 +325,105 @@ pub fn swerve(car: &Car, report: &mut Report) {
     }
 }
 
-/// The strengths of the motors, each time with the hands held still.
+struct Feel {
+    name: &'static str,
+    road: TestRoad,
+    kmh: f64,
+    gear: usize,
+    stick: f64,
+    /// `None` holds the speed.
+    throttle: Option<f64>,
+    brake: f64,
+    /// What each motor's greatest strength has to be within.
+    low: (f64, f64),
+    high: (f64, f64),
+}
+
+/// The strengths of the motors, each time with the hands held still. A wall isn't here, since the tests make one up.
 pub fn rumble(car: &Car, report: &mut Report) {
-    report.title("rumble: the greatest strengths while the hands are held still");
-    report.line("  km/h  stick  throttle  brake   low motor  high motor");
-    // The last two numbers are the strengths that each motor has to have at least. 0 is for none at all.
+    const SILENT: (f64, f64) = (0.0, 0.0);
+    report.title("rumble: with the hands held still, sampled like the game does it, every 0.05 s");
+    report.line("  what                       km/h  stick  low motor: most  mean  changes/s   high motor: most  mean");
+    let flat = TestRoad::FLAT;
+    // The left wheels run at 0.75 m.
+    let beside = |surface, height| TestRoad::beside(0.3, height, surface);
+    let row = |name, kmh, stick, brake, low, high| {
+        Feel { name, road: flat, kmh, gear: 4, stick, throttle: None, brake, low, high }
+    };
     let rows = [
-        (50.0, 0.0, None, 0.0, (0.0, 0.0)),
-        (100.0, 0.5, None, 0.0, (0.0, 0.0)),
-        (200.0, 0.0, None, 0.0, (0.0, 0.0)),
-        (100.0, 0.0, None, 0.6, (0.0, 0.0)),
-        (100.0, 1.0, None, 0.0, (0.3, 0.0)),
-        (100.0, 0.0, None, 1.0, (0.9, 0.9)),
-        (45.0, 0.8, Some(1.0), 0.0, (0.0, 0.5)),
+        row("straight on            ", 50.0, 0.0, 0.0, SILENT, SILENT),
+        Feel { gear: 6, ..row("straight on, fast      ", 200.0, 0.0, 0.0, SILENT, SILENT) },
+        row("a quick bend           ", 100.0, 0.5, 0.0, SILENT, SILENT),
+        row("hard, 85% of the grip  ", 100.0, 0.7, 0.0, SILENT, SILENT),
+        row("good braking           ", 100.0, 0.0, 0.6, SILENT, SILENT),
+        row("front at its limit     ", 100.0, 0.9, 0.0, SILENT, (0.02, 0.2)),
+        row("front far beyond it    ", 100.0, 1.0, 0.0, SILENT, (0.2, 0.35)),
+        row("wheels locked          ", 100.0, 0.0, 1.0, (0.7, 0.95), (0.3, 0.4)),
+        Feel { gear: 2, throttle: Some(1.0), ..row("power slide            ", 45.0, 0.8, 0.0, (0.8, 1.0), (0.2, 0.4)) },
+        Feel { gear: 2, throttle: Some(1.0), ..row("at the limiter         ", 85.0, 0.0, 0.0, SILENT, (0.05, 0.12)) },
+        Feel { road: TestRoad { strip: Some((0.3, 0.0, KERB)), ..flat }, ..row("left wheels on a kerb  ", 60.0, 0.0, 0.0, (0.3, 0.5), (0.1, 0.25)) },
+        Feel { road: TestRoad { strip: Some((0.3, 0.0, KERB)), ..flat }, ..row("the same, faster       ", 130.0, 0.0, 0.0, (0.25, 0.5), (0.1, 0.25)) },
+        Feel { road: beside(GRASS, 0.0), ..row("left wheels on grass   ", 80.0, 0.0, 0.0, (0.1, 0.3), (0.05, 0.2)) },
+        Feel { road: TestRoad::of(GRASS), ..row("on grass               ", 80.0, 0.0, 0.0, (0.25, 0.35), (0.1, 0.2)) },
+        Feel { road: TestRoad::of(GRAVEL), ..row("in gravel              ", 80.0, 0.0, 0.0, (0.5, 0.65), (0.3, 0.4)) },
     ];
-    for (kmh, stick, throttle, brake, (least_low, least_high)) in rows {
-        let mut bench = Bench::in_gear(car, Source::Gamepad, kmh * KMH, if kmh < 60.0 { 2 } else { 4 });
-        let (mut low, mut high) = (0.0_f64, 0.0_f64);
+    for Feel { name, road, kmh, gear, stick, throttle, brake, low, high } in rows {
+        let mut bench = Bench::on(car, road, Source::Gamepad, kmh * KMH, gear);
+        let (mut most_low, mut most_high, mut sum_low, mut sum_high) = (0.0_f64, 0.0_f64, 0.0, 0.0);
+        let (mut samples, mut changes, mut before) = (0.0, 0.0, 0.0_f64);
         while bench.seconds() < 2.5 {
             bench.raw.steering = moved(bench.raw.steering, stick);
             let holding = if brake > 0.0 { 0.0 } else { bench.holding(kmh * KMH) };
             bench.raw.throttle = moved(bench.raw.throttle, throttle.unwrap_or(holding));
             bench.raw.brake = moved(bench.raw.brake, brake);
             bench.step();
-            let (now_low, now_high) = bench.rumble();
-            if bench.seconds() > 0.5 {
-                low = low.max(now_low);
-                high = high.max(now_high);
+            if bench.seconds() > 0.5 && bench.ticks % 50 == 0 {
+                let (now_low, now_high) = bench.rumble();
+                most_low = most_low.max(now_low);
+                most_high = most_high.max(now_high);
+                sum_low += now_low;
+                sum_high += now_high;
+                changes += if (now_low - before).abs() > 0.05 { 1.0 } else { 0.0 };
+                before = now_low;
+                samples += 1.0;
             }
         }
-        let pedal = if throttle.is_some() { "full" } else { "hold" };
-        report.line(&format!("{kmh:6.0}  {stick:5.1}  {pedal:>8}  {brake:5.1}  {low:10.2}  {high:10.2}"));
-        let is_quiet = least_low == 0.0 && least_high == 0.0;
-        let fits = if is_quiet { low == 0.0 && high == 0.0 } else { low >= least_low && high >= least_high };
-        report.check(fits, &format!("{kmh:.0} km/h, stick {stick}, brake {brake}: the motors fit"));
+        report.line(&format!(
+            "  {name}  {kmh:6.0}  {stick:5.1}  {most_low:15.2}  {:4.2}  {:9.1}  {most_high:17.2}  {:4.2}",
+            sum_low / samples, changes / 2.0, sum_high / samples,
+        ));
+        let fits = most_low >= low.0 && most_low <= low.1 && most_high >= high.0 && most_high <= high.1;
+        report.check(fits, &format!("{}: the motors fit", name.trim_end()));
+    }
+}
+
+/// The mouse, whose wheel stays where it was put.
+pub fn mouse(car: &Car, report: &mut Report) {
+    report.title("mouse: steady turning in m/s^2 and the road wheels in degrees, by how far the mouse is from straight ahead");
+    report.line("  km/h   share 0.1    0.2    0.4    0.6    0.8    1.0");
+    for kmh in SPEEDS {
+        let (mut turns, mut angles) = (format!("{kmh:6.0}        "), String::from("              "));
+        let mut before = 0.0;
+        for tenth in [1, 2, 4, 6, 8, 10] {
+            let share = 0.1 * tenth as f64;
+            let mut bench = Bench::new(car, Source::Mouse, kmh * KMH);
+            let mut mean = 0.0;
+            while bench.seconds() < 5.0 {
+                bench.raw.steering = moved(bench.raw.steering, share);
+                bench.raw.throttle = if bench.control.throttle < bench.holding(kmh * KMH) { 1.0 } else { 0.0 };
+                bench.step();
+                if bench.seconds() > 4.0 {
+                    mean += bench.look().turning * DT;
+                }
+            }
+            turns.push_str(&format!("{mean:7.2}"));
+            angles.push_str(&format!("{:7.1}", bench.look().steering));
+            if tenth <= 6 {
+                report.check(mean > before, &format!("{kmh:.0} km/h: the mouse turns more at {share:.1}"));
+            }
+            before = mean;
+        }
+        report.line(&turns);
+        report.line(&angles);
     }
 }

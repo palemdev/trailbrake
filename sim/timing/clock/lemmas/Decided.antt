@@ -1,0 +1,460 @@
+-- The contract of `after` leaves nothing open: two clocks that keep it bring the same news and the same state.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from Rattle.lap_clock.specs use
+    After, Ahead, Begins, Best, Continues, Counts, Crosses, Ends, EveryTickIsDecided, Follows, Near, Onward, OverLine,
+    Passes, Sector, Sound, Straight, Whole, Within, back, seen_at, time_of
+from Rattle.lap_clock.types use
+    Completed, Course, Finished, News, Nothing, Out, Running, Sight, Stage, Started, State, Timed, Waiting
+from native.Bool use leb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, not, true
+from std.List use List
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Option use Option, none as None, some as Some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What can be told apart
+
+abbrev Either : Type 0 → Type 0
+Either claim = claim ⊎ (claim → ⊥)
+
+follows? : (seen : Option (ℕ × ℕ)) (sight : Sight) → Either (Follows seen sight)
+follows? None _ = inr (λ no. no)
+follows? (Some seen) sight = grind
+
+over? : (course : Course) (from to : ℕ) → Either (OverLine course from to)
+over? course from to = grind
+
+onward? : (course : Course) (from to : ℕ) → Either (Onward course from to)
+onward? course from to = grind
+
+within? : (course : Course) (from to : ℕ) → Either (Within course from to)
+within? course from to = grind
+
+near? : (course : Course) (from to : ℕ) → Either (Near course from to)
+near? course from to = grind
+
+waiting? : (stage : Stage) → Either (stage ≡ Waiting)
+waiting? Waiting = inl refl
+waiting? Out = inr (λ is. cc)
+waiting? (Timed _) = inr (λ is. cc)
+
+whole? : (stage : Stage) → ((running : Running) × Whole stage running) ⊎ ((running : Running) → Whole stage running → ⊥)
+whole? Waiting = inr (λ _ is. absurd (cc (is.0)))
+whole? Out = inr (λ _ is. absurd (cc (is.0)))
+whole? (Timed running) = go running.is_whole refl
+  where
+    go : (is_whole : Bool) → running.is_whole ≡ is_whole
+        → ((other : Running) × Whole (Timed running) other) ⊎ ((other : Running) → Whole (Timed running) other → ⊥)
+    go true is = inl (running, (refl, is))
+    go false is = inr (λ other whole. grind)
+
+no_news : (news : News) → (news ≢ Nothing → ⊥) → news ≡ Nothing
+no_news Nothing _ = refl
+no_news Started never = absurd (never (λ is. cc))
+no_news (Completed _ _) never = absurd (never (λ is. cc))
+
+same_bool : (a b : Bool) → (a ≡ true → b ≡ true) → (b ≡ true → a ≡ true) → a ≡ b
+same_bool a b there back = grind
+
+-- ---- Numbers
+
+no_further : (starts : List ℕ) (place sector end : ℕ) → Sector starts place sector → Ahead starts place end
+    → sector ≤ end
+no_further starts place sector end is_in ahead = let cases : (sector ≤ end) ⊎ (end < sector) = omega in elim cases [
+    | inl fine ↦ fine
+    | inr beyond ↦
+        let (start, there) = has_some starts end (omega (is_in.0, beyond)) in
+        let behind : start ≤ place = (is_in.1 end start there).0 beyond in
+        let in_front : place < start = ahead end start there omega in
+        absurd omega
+  ]
+
+one_sector : (starts : List ℕ) (place a b : ℕ) → Sector starts place a → Sector starts place b → a ≡ b
+one_sector starts place a b is_a is_b =
+    omega
+      (no_further starts place a b is_a (λ i start is. (is_b.1 i start is).1),
+        no_further starts place b a is_b (λ i start is. (is_a.1 i start is).1))
+
+one_place : (course : Course) (from to a b : ℕ) → Counts course from to a → Counts course from to b → a ≡ b
+one_place course from to a b is_a is_b = elim (onward? course from to) [
+    | inl onward ↦ is_a.onward onward ∙ sym (is_b.onward onward)
+    | inr not_onward ↦ elim (over? course from to) [
+        | inl over ↦ is_a.over over ∙ sym (is_b.over over)
+        | inr not_over ↦
+            let cases : (back course from to ≤ course.slack)
+                ⊎ (course.slack < back course from to × back course from to ≤ course.reach + course.slack)
+                ⊎ (course.reach + course.slack < back course from to) = omega in
+            elim cases [
+              | inl rocks ↦ is_a.rocks rocks ∙ sym (is_b.rocks rocks)
+              | inr (inl (above, below)) ↦ omega (is_a.drags above below, is_b.drags above below)
+              | inr (inr far) ↦
+                  let not_within : Within course from to → ⊥ = λ within. grind in
+                  is_a.jumps not_over not_within far ∙ sym (is_b.jumps not_over not_within far)
+            ]
+      ]
+  ]
+
+-- After a jump the straight way, the counted place isn't behind the car.
+not_behind : (course : Course) (from to place : ℕ) → Counts course from to place → Straight course from to
+    → (Within course from to → ⊥) → (OverLine course from to → ⊥) → to ≤ place
+not_behind course from to place counts straight not_within not_over =
+    let cases : (back course from to ≤ course.slack)
+        ⊎ (course.slack < back course from to × back course from to ≤ course.reach + course.slack)
+        ⊎ (course.reach + course.slack < back course from to) = omega in
+    elim cases [
+      | inl rocks ↦ absurd (not_within grind)
+      | inr (inl (above, below)) ↦ elim (counts.drags above below) [
+          | inl (is, _) ↦ omega
+          | inr is ↦ absurd (not_within grind)
+        ]
+      | inr (inr far) ↦ omega (counts.jumps not_over not_within far)
+    ]
+
+one_best : (old one other : Option ℕ) (lap : Finished) (a b : Bool) → Best old lap a one → Best old lap b other
+    → (a ≡ b) × (one ≡ other)
+one_best old one other lap true true is_a is_b = (refl, (is_a.new_best refl).1 ∙ sym (is_b.new_best refl).1)
+one_best old one other lap false false is_a is_b = (refl, is_a.old_best refl ∙ sym (is_b.old_best refl))
+one_best old one other lap true false is_a is_b =
+    let (best, is, below) = is_b.valid (is_a.new_best refl).0 in
+    absurd (omega (is_a.beats refl best (sym (is_b.old_best refl) ∙ is), below))
+one_best old one other lap false true is_a is_b =
+    let (best, is, below) = is_a.valid (is_b.new_best refl).0 in
+    absurd (omega (is_b.beats refl best (sym (is_a.old_best refl) ∙ is), below))
+
+-- ---- A lap that goes on
+
+same_running : (a b : Running) → a.start ≡ b.start → a.sector ≡ b.sector → a.is_valid ≡ b.is_valid
+    → a.is_whole ≡ b.is_whole → a ≡ b
+same_running a b start sector valid whole = λ i. record {
+  start = start i;
+  sector = sector i;
+  is_valid = valid i;
+  is_whole = whole i;
+}
+
+same_state : (a b : State) → a.seen ≡ b.seen → a.place ≡ b.place → a.stage ≡ b.stage → a.last ≡ b.last
+    → a.best ≡ b.best → a ≡ b
+same_state a b seen place stage last best = λ i. record {
+  seen = seen i;
+  place = place i;
+  stage = stage i;
+  last = last i;
+  best = best i;
+}
+
+some : {A : Type 0} {a b : A} → Some a ≡ Some b → a ≡ b
+some is = cc
+
+timed : {a b : Running} → Timed a ≡ Timed b → a ≡ b
+timed is = cc
+
+-- What is known of a lap after a move between two known places.
+record Moved (course : Course) (old : State) (sight : Sight) (from to place : ℕ) (before running : Running)
+    : Type 0 where
+  goes : Continues course old sight before running
+  counts : Counts course from to place
+  ahead : running.is_whole ≡ true → Ahead course.starts place running.sector
+  counted : running.sector ≤ length course.starts
+  lost : running.is_whole ≡ false → Sector course.starts place running.sector
+
+-- If one clock keeps the lap whole, so does the other.
+stays_whole : (course : Course) (old : State) (sight : Sight) (from to place : ℕ) (before a b : Running)
+    → old.place ≡ Some from → seen_at course sight ≡ Some to → (OverLine course from to → ⊥)
+    → Moved course old sight from to place before a → Continues course old sight before b
+    → a.is_whole ≡ true → b.is_whole ≡ true
+stays_whole course old sight from to place before a b at_from at_to not_over moved goes is_whole =
+    let (was_whole, (_, passes), straight) = moved.goes.whole is_whole in
+    let is_straight : Straight course from to = straight from to at_from at_to in
+    let still : (Within course from to ⊎ (Straight course from to × Ahead course.starts to before.sector))
+        → b.is_whole ≡ true =
+      λ how. goes.still was_whole (λ x y at_x at_y.
+        let x_is : from ≡ x = some (sym at_from ∙ at_x) in
+        let y_is : to ≡ y = some (sym at_to ∙ at_y) in
+        rw (sym x_is, sym y_is) how) in
+    elim (within? course from to) [
+      | inl within ↦ still (inl within)
+      | inr not_within ↦
+          let reaches : to ≤ place = not_behind course from to place moved.counts is_straight not_within not_over in
+          still (inr (is_straight, λ i start is later.
+            let cases : (i < a.sector) ⊎ (a.sector ≤ i) = omega in
+            elim cases [
+              | inl passed ↦
+                  let (x, y, at_x, at_y, onward, _, _) = passes i start is later passed in
+                  let x_is : from ≡ x = some (sym at_from ∙ at_x) in
+                  let y_is : to ≡ y = some (sym at_to ∙ at_y) in
+                  absurd (not_within (inl (rw (x_is, y_is) onward)))
+              | inr beyond ↦ omega (moved.ahead is_whole i start is beyond, reaches)
+            ]))
+    ]
+
+-- On a whole lap, neither clock can be a sector ahead of the other.
+not_ahead : (course : Course) (old : State) (sight : Sight) (from to place : ℕ) (before a b : Running)
+    → old.place ≡ Some from → seen_at course sight ≡ Some to
+    → Moved course old sight from to place before a → Moved course old sight from to place before b
+    → a.is_whole ≡ true → b.is_whole ≡ true → b.sector ≤ a.sector
+not_ahead course old sight from to place before a b at_from at_to one other a_whole b_whole =
+    let cases : (b.sector ≤ a.sector) ⊎ (a.sector < b.sector) = omega in
+    elim cases [
+      | inl fine ↦ fine
+      | inr beyond ↦
+          let (start, there) = has_some course.starts a.sector (omega (other.counted, beyond)) in
+          let in_front : place < start = one.ahead a_whole a.sector start there omega in
+          let from_before : before.sector ≤ a.sector = (one.goes.whole a_whole).1.0 in
+          let (x, y, at_x, at_y, onward, _, behind) =
+            (other.goes.whole b_whole).1.1 a.sector start there from_before beyond in
+          let x_is : from ≡ x = some (sym at_from ∙ at_x) in
+          let y_is : to ≡ y = some (sym at_to ∙ at_y) in
+          let there_now : place ≡ to = one.counts.onward (rw (x_is, y_is) onward) in
+          absurd (omega (there_now, y_is, behind, in_front))
+    ]
+
+one_running : (course : Course) (old : State) (sight : Sight) (from to place : ℕ) (before a b : Running)
+    → old.place ≡ Some from → seen_at course sight ≡ Some to → (OverLine course from to → ⊥)
+    → Moved course old sight from to place before a → Moved course old sight from to place before b → a ≡ b
+one_running course old sight from to place before a b at_from at_to not_over one other =
+    let whole : a.is_whole ≡ b.is_whole = same_bool a.is_whole b.is_whole
+      (stays_whole course old sight from to place before a b at_from at_to not_over one other.goes)
+      (stays_whole course old sight from to place before b a at_from at_to not_over other one.goes) in
+    let valid : a.is_valid ≡ b.is_valid = same_bool a.is_valid b.is_valid
+      (λ is. other.goes.valid.1 (one.goes.valid.0 is)) (λ is. one.goes.valid.1 (other.goes.valid.0 is)) in
+    same_running a b (one.goes.start ∙ sym other.goes.start) (sector a.is_whole refl whole) valid whole
+  where
+    sector : (is_whole : Bool) → a.is_whole ≡ is_whole → a.is_whole ≡ b.is_whole → a.sector ≡ b.sector
+    sector true is same = omega
+      (not_ahead course old sight from to place before a b at_from at_to one other is (sym same ∙ is),
+        not_ahead course old sight from to place before b a at_from at_to other one (sym same ∙ is) is)
+    sector false is same =
+        one_sector course.starts place a.sector b.sector (one.lost is) (other.lost (sym same ∙ is))
+
+-- ---- One tick
+
+record Same (news others : News) (one other : State) : Type 0 where
+  news_is : news ≡ others
+  seen : one.seen ≡ other.seen
+  place : one.place ≡ other.place
+  stage : one.stage ≡ other.stage
+  last : one.last ≡ other.last
+  best : one.best ≡ other.best
+
+-- A tick that shows no place.
+unseen_stage : (course : Course) (old : State) (sight : Sight) (one other : State) (news others : News)
+    → After course old sight news one → After course old sight others other → news ≡ Nothing → others ≡ Nothing
+    → (sight.is_faulted ≡ true ⊎ Follows old.seen sight) → seen_at course sight ≡ None
+    → (stage : Stage) → old.stage ≡ stage → one.stage ≡ other.stage
+unseen_stage course old sight one other news others a b a_quiet b_quiet goes nowhere Waiting was =
+    (a.unseen goes nowhere).1 was ∙ sym ((b.unseen goes nowhere).1 was)
+unseen_stage course old sight one other news others a b a_quiet b_quiet goes nowhere Out was =
+    a.stays_out a_quiet was goes ∙ sym (b.stays_out b_quiet was goes)
+unseen_stage course old sight one other news others a b a_quiet b_quiet goes nowhere (Timed before) was =
+    let (x, x_is) = a.lasts before a_quiet was goes in
+    let (y, y_is) = b.lasts before b_quiet was goes in
+    let (x_before, x_was, x_goes, _) = a.goes_on x a_quiet x_is in
+    let (y_before, y_was, y_goes, _) = b.goes_on y b_quiet y_is in
+    let x_same : x_before ≡ before = timed (sym x_was ∙ was) in
+    let y_same : y_before ≡ before = timed (sym y_was ∙ was) in
+    let x_on : Continues course old sight before x = subst (λ it. Continues course old sight it x) x_same x_goes in
+    let y_on : Continues course old sight before y = subst (λ it. Continues course old sight it y) y_same y_goes in
+    let sector : x.sector ≡ y.sector =
+      (a.unseen goes nowhere).2 before x was x_is ∙ sym ((b.unseen goes nowhere).2 before y was y_is) in
+    let valid : x.is_valid ≡ y.is_valid = same_bool x.is_valid y.is_valid
+      (λ is. y_on.valid.1 (x_on.valid.0 is)) (λ is. x_on.valid.1 (y_on.valid.0 is)) in
+    let whole : x.is_whole ≡ y.is_whole = same_bool x.is_whole y.is_whole
+      (λ is. y_on.still (x_on.whole is).0 (λ _ _ _ at_to. absurd (cc (nowhere, at_to))))
+      (λ is. x_on.still (y_on.whole is).0 (λ _ _ _ at_to. absurd (cc (nowhere, at_to)))) in
+    x_is ∙ ap Timed (same_running x y (x_on.start ∙ sym y_on.start) sector valid whole) ∙ sym y_is
+
+quietly : (course : Course) (old : State) (sight : Sight) (one other : State) (news others : News)
+    → After course old sight news one → After course old sight others other → (Crosses course old sight → ⊥)
+    → one.seen ≡ other.seen → one.place ≡ other.place
+    → (news ≡ Nothing → others ≡ Nothing → one.stage ≡ other.stage) → Same news others one other
+quietly course old sight one other news others a b not_crossed seen place stage =
+    let a_quiet : news ≡ Nothing = no_news news (λ some_news. not_crossed (a.only some_news)) in
+    let b_quiet : others ≡ Nothing = no_news others (λ some_news. not_crossed (b.only some_news)) in
+    record {
+      news_is = a_quiet ∙ sym b_quiet;
+      seen = seen;
+      place = place;
+      stage = stage a_quiet b_quiet;
+      last = (a.quiet a_quiet).0 ∙ sym (b.quiet b_quiet).0;
+      best = (a.quiet a_quiet).1 ∙ sym (b.quiet b_quiet).1;
+    }
+
+-- The line is crossed.
+only_started : (old : State) (sight : Sight) (news : News) (new : State) → Ends old sight news new
+    → ((running : Running) → Whole old.stage running → ⊥) → news ≡ Started
+only_started old sight Nothing new ends none = absurd (ends.something refl)
+only_started old sight Started new ends none = refl
+only_started old sight (Completed lap is_best) new ends none =
+    let (running, whole) = ends.only lap is_best refl in absurd (none running whole)
+
+crossed : (course : Course) (old : State) (sight : Sight) (one other : State) (news others : News)
+    → After course old sight news one → After course old sight others other → Crosses course old sight
+    → Same news others one other
+crossed course old sight one other news others a b crosses =
+    let (a_ends, (p, at_p, (s, s_stage, s_in, s_place, s_seen))) = a.crossing crosses in
+    let (b_ends, (q, at_q, (t, t_stage, t_in, t_place, t_seen))) = b.crossing crosses in
+    let place : p ≡ q = some (sym at_p ∙ at_q) in
+    let t_there : Sector course.starts p t = rw place t_in in
+    let sector : s ≡ t = one_sector course.starts p s t s_in t_there in
+    let stage : one.stage ≡ other.stage =
+      s_stage ∙ ap (λ it. Timed (record {
+          start = sight.tick; sector = it; is_valid = not sight.is_off; is_whole = true })) sector
+        ∙ sym t_stage in
+    let same_place : one.place ≡ other.place = s_place ∙ ap (λ it. Some it) place ∙ sym t_place in
+    let same_seen : one.seen ≡ other.seen = s_seen ∙ sym t_seen in
+    elim (whole? old.stage) [
+      | inl (running, whole) ↦
+          let (x, x_news, x_last, x_best) = a_ends.completed running whole in
+          let (y, y_news, y_last, y_best) = b_ends.completed running whole in
+          let (is_best, best) = one_best old.best one.best other.best (time_of running sight) x y x_best y_best in
+          record {
+            news_is = x_news ∙ ap (λ it. Completed (time_of running sight) it) is_best ∙ sym y_news;
+            seen = same_seen;
+            place = same_place;
+            stage = stage;
+            last = x_last ∙ sym y_last;
+            best = best;
+          }
+      | inr none ↦
+          record {
+            news_is = only_started old sight news one a_ends none
+              ∙ sym (only_started old sight others other b_ends none);
+            seen = same_seen;
+            place = same_place;
+            stage = stage;
+            last = (a_ends.without none).0 ∙ sym (b_ends.without none).0;
+            best = (a_ends.without none).1 ∙ sym (b_ends.without none).1;
+          }
+    ]
+
+-- A move between two known places that isn't a crossing.
+moved_stage : (course : Course) (old : State) (sight : Sight) (one other : State) (news others : News) (from to : ℕ)
+    → Sound course one → Sound course other
+    → After course old sight news one → After course old sight others other → news ≡ Nothing → others ≡ Nothing
+    → sight.is_faulted ≡ false → Follows old.seen sight → old.place ≡ Some from → seen_at course sight ≡ Some to
+    → (Crosses course old sight → ⊥) → (old.stage ≡ Waiting → Near course from to → ⊥)
+    → (stage : Stage) → old.stage ≡ stage → one.stage ≡ other.stage
+moved_stage course old sight one other news others from to _ _ a b a_quiet b_quiet clear follows at_from at_to _
+    not_near Waiting was =
+    a.leaves a_quiet was from to follows at_from at_to (not_near was)
+      ∙ sym (b.leaves b_quiet was from to follows at_from at_to (not_near was))
+moved_stage course old sight one other news others from to _ _ a b a_quiet b_quiet clear follows at_from at_to _ _
+    Out was = a.stays_out a_quiet was (inr follows) ∙ sym (b.stays_out b_quiet was (inr follows))
+moved_stage course old sight one other news others from to a_sound b_sound a b a_quiet b_quiet clear follows at_from
+    at_to not_crossed not_near (Timed before) was =
+    let not_over : OverLine course from to → ⊥ =
+      λ over. not_crossed (clear, follows, (from, to, at_from, at_to, over, not_near)) in
+    let (x, x_is) = a.lasts before a_quiet was (inr follows) in
+    let (y, y_is) = b.lasts before b_quiet was (inr follows) in
+    let (p, p_is, p_counts) = a.moves from to clear follows at_from at_to not_near in
+    let (q, q_is, q_counts) = b.moves from to clear follows at_from at_to not_near in
+    let same : q ≡ p = one_place course from to q p q_counts p_counts in
+    let one_moved : Moved course old sight from to p before x =
+      moved one news x p a_sound a a_quiet x_is p_is p_counts in
+    let other_moved : Moved course old sight from to p before y =
+      subst (λ it. Moved course old sight from to it before y) same
+        (moved other others y q b_sound b b_quiet y_is q_is q_counts) in
+    x_is ∙ ap Timed (one_running course old sight from to p before x y at_from at_to not_over one_moved other_moved)
+      ∙ sym y_is
+  where
+    moved : (new : State) (its : News) (running : Running) (place : ℕ) → Sound course new
+        → After course old sight its new → its ≡ Nothing → new.stage ≡ Timed running → new.place ≡ Some place
+        → Counts course from to place
+        → Moved course old sight from to place before running
+    moved new its running place sound rules quiet is at_place counts =
+        let (it, it_was, goes, _) = rules.goes_on running quiet is in
+        let it_is : it ≡ before = timed (sym it_was ∙ was) in
+        let (there, at_there, ahead) = sound.ahead running is in
+        let there_is : there ≡ place = some (sym at_there ∙ at_place) in
+        record {
+          goes = subst (λ that. Continues course old sight that running) it_is goes;
+          counts = counts;
+          ahead = λ whole. subst (λ that. Ahead course.starts that running.sector) there_is (ahead whole);
+          counted = sound.counted running is;
+          lost = λ not_whole.
+              let (spot, at_spot, is_in) = rules.lost running quiet is not_whole from to at_from at_to in
+              let spot_is : spot ≡ place = some (sym at_spot ∙ at_place) in
+              subst (λ that. Sector course.starts that running.sector) spot_is is_in;
+        }
+
+same_tick : (course : Course) (old one other : State) (sight : Sight) (news others : News)
+    → Sound course one → Sound course other
+    → After course old sight news one → After course old sight others other
+    → (is_faulted : Bool) → sight.is_faulted ≡ is_faulted
+    → (from to : Option ℕ) → old.place ≡ from → seen_at course sight ≡ to
+    → Either (Follows old.seen sight) → Same news others one other
+same_tick course old one other sight news others _ _ a b true faulted _ _ _ _ _ =
+    let nowhere : seen_at course sight ≡ None = rw faulted refl in
+    quietly course old sight one other news others a b (λ crosses. absurd (cc (crosses.0, faulted)))
+      ((a.blind faulted).0 ∙ sym (b.blind faulted).0) ((a.blind faulted).1 ∙ sym (b.blind faulted).1)
+      (λ a_quiet b_quiet. unseen_stage course old sight one other news others a b a_quiet b_quiet (inl faulted) nowhere
+        old.stage refl)
+same_tick course old one other sight news others _ _ a b false clear _ _ _ _ (inr breaks) =
+    quietly course old sight one other news others a b (λ crosses. breaks crosses.1)
+      (a.saw clear ∙ sym (b.saw clear)) ((a.breaks clear breaks).1 ∙ sym (b.breaks clear breaks).1)
+      (λ _ _. (a.breaks clear breaks).0 ∙ sym (b.breaks clear breaks).0)
+same_tick course old one other sight news others _ _ a b false clear _ None _ nowhere (inl follows) =
+    quietly course old sight one other news others a b
+      (λ crosses. let (_, _, (_, _, _, at_to, _, _)) = crosses in absurd (cc (nowhere, at_to)))
+      (a.saw clear ∙ sym (b.saw clear))
+      ((a.unseen (inr follows) nowhere).0 ∙ sym (b.unseen (inr follows) nowhere).0)
+      (λ a_quiet b_quiet. unseen_stage course old sight one other news others a b a_quiet b_quiet (inr follows) nowhere
+        old.stage refl)
+same_tick course old one other sight news others _ _ a b false clear None (Some _) nowhere _ (inl follows) =
+    quietly course old sight one other news others a b
+      (λ crosses. let (_, _, (_, _, at_from, _, _, _)) = crosses in absurd (cc (nowhere, at_from)))
+      (a.saw clear ∙ sym (b.saw clear))
+      ((a.found clear follows nowhere).0 ∙ sym (b.found clear follows nowhere).0)
+      (λ _ _. (a.found clear follows nowhere).1 ∙ sym (b.found clear follows nowhere).1)
+same_tick course old one other sight news others a_sound b_sound a b false clear (Some from) (Some to) at_from at_to
+    (inl follows) =
+    elim stands [
+      | inl (is_waiting, near) ↦
+          quietly course old sight one other news others a b
+            (λ crosses.
+              let (_, _, (x, y, at_x, at_y, _, not_near)) = crosses in
+              let x_is : from ≡ x = some (sym at_from ∙ at_x) in
+              let y_is : to ≡ y = some (sym at_to ∙ at_y) in
+              not_near is_waiting (rw (sym x_is, sym y_is) near))
+            (a.saw clear ∙ sym (b.saw clear))
+            ((a.waits is_waiting from to follows at_from at_to near).1
+              ∙ sym (b.waits is_waiting from to follows at_from at_to near).1)
+            (λ _ _. (a.waits is_waiting from to follows at_from at_to near).0
+              ∙ sym (b.waits is_waiting from to follows at_from at_to near).0)
+      | inr not_near ↦ elim (over? course from to) [
+          | inl over ↦
+              crossed course old sight one other news others a b
+                (clear, follows, (from, to, at_from, at_to, over, not_near))
+          | inr not_over ↦
+              let not_crossed : Crosses course old sight → ⊥ = λ crosses.
+                let (_, _, (x, y, at_x, at_y, over, _)) = crosses in
+                let x_is : from ≡ x = some (sym at_from ∙ at_x) in
+                let y_is : to ≡ y = some (sym at_to ∙ at_y) in
+                not_over (rw (x_is, y_is) over) in
+              let (p, p_is, p_counts) = a.moves from to clear follows at_from at_to not_near in
+              let (q, q_is, q_counts) = b.moves from to clear follows at_from at_to not_near in
+              quietly course old sight one other news others a b not_crossed
+                (a.saw clear ∙ sym (b.saw clear))
+                (p_is ∙ ap (λ it. Some it) (one_place course from to p q p_counts q_counts) ∙ sym q_is)
+                (λ a_quiet b_quiet. moved_stage course old sight one other news others from to a_sound b_sound a b
+                  a_quiet b_quiet clear follows at_from at_to not_crossed not_near old.stage refl)
+        ]
+    ]
+  where
+    stands : (old.stage ≡ Waiting × Near course from to) ⊎ (old.stage ≡ Waiting → Near course from to → ⊥)
+    stands = elim (waiting? old.stage) [
+        | inr moving ↦ inr (λ is _. moving is)
+        | inl waiting ↦ elim (near? course from to) [
+            | inl near ↦ inl (waiting, near)
+            | inr not_near ↦ inr (λ _. not_near)
+          ]
+      ]
+
+pub every_tick_is_decided : EveryTickIsDecided
+every_tick_is_decided course old one other sight news others one_sound other_sound a b =
+    let same = same_tick course old one other sight news others one_sound other_sound a b sight.is_faulted refl
+      old.place (seen_at course sight) refl refl (follows? old.seen sight) in
+    (same.news_is, same_state one other same.seen same.place same.stage same.last same.best)

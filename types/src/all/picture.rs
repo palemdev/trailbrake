@@ -25,7 +25,7 @@ pub const WHITE: Texture = Texture(0);
 pub struct Vertex {
     /// In m, in the mesh's own axes.
     pub position: [f32; 3],
-    /// Of length 1, out of the surface.
+    /// Of length 1, out of the surface. With length 0, the surface gets the ambient light and never the sun's.
     pub normal: [f32; 3],
     pub colour: [f32; 4],
 }
@@ -56,11 +56,17 @@ pub struct Draw {
     /// Multiplies the vertices' colour.
     pub tint: [f32; 4],
     pub mesh: Mesh,
-    /// Always 0 so far.
+    /// `SHADOW` and `CLEAR`, or 0.
     pub flags: u32,
 }
 
 impl Draw {
+    /// It takes light from the meshes and lines behind it instead of hiding them. Of its colour only alpha counts: how
+    /// much of the light it takes, 0 to 1. Where several shadows lie on each other, the strongest counts.
+    pub const SHADOW: u32 = 1;
+    /// The haze leaves it as it is, such as the sky.
+    pub const CLEAR: u32 = 2;
+
     pub fn new(mesh: Mesh, transform: [f32; 16], tint: [f32; 4]) -> Draw {
         Draw { transform, tint, mesh, flags: 0 }
     }
@@ -109,7 +115,12 @@ pub struct Camera {
     pub sun_direction: [f32; 3],
     /// How bright a surface is that the sun doesn't reach, 0 to 1.
     pub ambient: f32,
+    /// Its alpha has to be 1 for shadows.
     pub clear_colour: [f32; 4],
+    /// Linear, each part 0 to 1.
+    pub haze_colour: [f32; 3],
+    /// 0 to 1 for each metre: of the light from `d` metres away, `exp(-d * haze_density)` gets through. 0 is no haze.
+    pub haze_density: f32,
 }
 
 /// One picture. Quads are on top of lines and meshes, and later ones on top of earlier ones.

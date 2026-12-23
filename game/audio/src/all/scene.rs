@@ -1,0 +1,143 @@
+//! What the sound goes by: a few numbers out of a `Snapshot`, all of them safe, that can glide from one to the next.
+
+use math::{blend, clamp, clamp_finite, divide_or, smooth_step};
+use tb_types::{CarInfo, Snapshot, SurfaceKind, Wheel};
+
+/// Beyond what any car does, in rad/s and m/s. The sound stays the same from there on.
+const FASTEST_ENGINE: f64 = 2000.0;
+const FASTEST: f64 = 150.0;
+/// The engine's friction by its peak torque, at rest and what the limiter's speed adds. What it takes to turn the engine
+/// is burnt too, so a torque of 0 is still some gas.
+const FRICTION: f64 = 0.04;
+const FRICTION_BY_SPEED: f64 = 0.21;
+
+/// What the sound needs to know of the car for good, in ranges that are safe to divide by.
+#[derive(Clone, Copy)]
+pub struct Facts {
+    pub idle_speed: f64,
+    pub speed_limit: f64,
+    pub peak_torque: f64,
+    pub cylinders: usize,
+    /// Of the front and the rear wheels.
+    radius: [f64; 2],
+    load: [f64; 2],
+}
+
+pub const MOST_CYLINDERS: usize = 12;
+
+impl Facts {
+    pub fn new(car: &CarInfo) -> Facts {
+        let safe = |x: f64, low: f64, high: f64| clamp(clamp_finite(x, low, high), low, high);
+        let speed_limit = safe(car.speed_limit, 100.0, FASTEST_ENGINE);
+        Facts {
+            idle_speed: safe(car.idle_speed, 20.0, 0.8 * speed_limit),
+            speed_limit,
+            peak_torque: safe(car.peak_torque, 1.0, 1e5),
+            cylinders: (car.cylinders as usize).clamp(1, MOST_CYLINDERS),
+            radius: [safe(car.front.wheel_radius, 0.05, 2.0), safe(car.rear.wheel_radius, 0.05, 2.0)],
+            load: [safe(car.front.load_at_rest, 100.0, 1e5), safe(car.rear.load_at_rest, 100.0, 1e5)],
+        }
+    }
+}
+
+/// One tyre. Its shares of the surfaces are 0 or 1, and in between while it goes from one to the next.
+#[derive(Clone, Copy, Default)]
+pub struct Tyre {
+    pub grip_used: f64,
+    /// Of the tread over the ground in m/s.
+    pub slip_speed: f64,
+    /// By the load at rest, up to 2.5.
+    pub load: f64,
+    /// How far it is locked, from 0 to 1.
+    pub lock: f64,
+    pub asphalt: f64,
+    pub kerb: f64,
+    pub grass: f64,
+    pub gravel: f64,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Scene {
+    /// Of the engine in rad/s.
+    pub engine_speed: f64,
+    /// How much the engine burns, from 0 for none to 1 for all that it can.
+    pub gas: f64,
+    pub throttle: f64,
+    /// Of the car in m/s.
+    pub speed: f64,
+    /// Of the driven wheels in rad/s.
+    pub wheel_spin: f64,
+    pub tyres: [Tyre; 4],
+}
+
+impl Scene {
+    pub fn of(snapshot: &Snapshot, facts: &Facts) -> Scene {
+        let speed = clamp_finite(snapshot.body.velocity.length(), 0.0, FASTEST);
+        let engine_speed = clamp_finite(snapshot.engine_speed, 0.0, FASTEST_ENGINE);
+        let torque = clamp_finite(snapshot.engine_torque / facts.peak_torque, -1.0, 1.0);
+        let friction = FRICTION + FRICTION_BY_SPEED * engine_speed / facts.speed_limit;
+        let spin = 0.5 * (clamp_finite(snapshot.wheels[2].spin, -1000.0, 1000.0) + clamp_finite(snapshot.wheels[3].spin, -1000.0, 1000.0));
+        let mut tyres = [Tyre::default(); 4];
+        for i in 0..4 {
+            tyres[i] = Tyre::of(&snapshot.wheels[i], speed, facts.radius[i / 2], facts.load[i / 2]);
+        }
+        Scene {
+            engine_speed,
+            gas: if snapshot.is_stalled { 0.0 } else { clamp((torque + friction) / (1.0 + friction), 0.0, 1.0) },
+            throttle: clamp_finite(snapshot.control.throttle, 0.0, 1.0),
+            speed,
+            wheel_spin: spin.abs(),
+            tyres,
+        }
+    }
+
+    /// `share` of the way from this one to another.
+    pub fn toward(&self, other: &Scene, share: f64) -> Scene {
+        let mut tyres = self.tyres;
+        for i in 0..4 {
+            tyres[i] = self.tyres[i].toward(&other.tyres[i], share);
+        }
+        Scene {
+            engine_speed: blend(self.engine_speed, other.engine_speed, share),
+            gas: blend(self.gas, other.gas, share),
+            throttle: blend(self.throttle, other.throttle, share),
+            speed: blend(self.speed, other.speed, share),
+            wheel_spin: blend(self.wheel_spin, other.wheel_spin, share),
+            tyres,
+        }
+    }
+}
+
+impl Tyre {
+    fn of(wheel: &Wheel, speed: f64, radius: f64, load_at_rest: f64) -> Tyre {
+        let load = clamp_finite(divide_or(wheel.load, load_at_rest, 0.0), 0.0, 2.5);
+        let ratio = clamp_finite(wheel.slip_ratio, -100.0, 100.0);
+        let sideways = speed * clamp_finite(wheel.slip_tangent, -3.0, 3.0);
+        // The slip ratio means little for a car that hardly moves, while its wheels may well spin.
+        let forward = clamp_finite(wheel.spin, -1000.0, 1000.0).abs() * radius - speed;
+        let is = |kind: SurfaceKind| if wheel.surface == kind { 1.0 } else { 0.0 };
+        Tyre {
+            grip_used: clamp_finite(wheel.grip_used, 0.0, 10.0),
+            slip_speed: clamp((forward * forward + sideways * sideways).sqrt(), 0.0, FASTEST),
+            load,
+            lock: smooth_step(0.5, 0.95, -ratio) * smooth_step(0.5, 3.0, speed),
+            asphalt: is(SurfaceKind::Asphalt) + is(SurfaceKind::RunOff),
+            kerb: is(SurfaceKind::Kerb),
+            grass: is(SurfaceKind::Grass),
+            gravel: is(SurfaceKind::Gravel),
+        }
+    }
+
+    fn toward(&self, other: &Tyre, share: f64) -> Tyre {
+        Tyre {
+            grip_used: blend(self.grip_used, other.grip_used, share),
+            slip_speed: blend(self.slip_speed, other.slip_speed, share),
+            load: blend(self.load, other.load, share),
+            lock: blend(self.lock, other.lock, share),
+            asphalt: blend(self.asphalt, other.asphalt, share),
+            kerb: blend(self.kerb, other.kerb, share),
+            grass: blend(self.grass, other.grass, share),
+            gravel: blend(self.gravel, other.gravel, share),
+        }
+    }
+}

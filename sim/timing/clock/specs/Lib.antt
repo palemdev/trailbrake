@@ -1,0 +1,344 @@
+-- What the clock promises, in terms of the table at the top of `timing`.
+--
+-- `After` is about one tick. `Round` puts ticks together: a time is only ever given for a lap that drove past every
+-- sector's start in order, and `lemmas/Rounds.antt` proves it from `After` alone. `EveryTickIsDecided` says that
+-- `After` leaves nothing open.
+
+pub mod Allows
+pub mod Lemmas
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.lap_clock.types use
+    Away, Backward, Completed, Course, Finished, Forward, News, Nothing, Out, Running, Sight, Stage, State, Timed,
+    Waiting, Way
+from native.Bool use leb, ltb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Option use Option, none as None, some as Some
+from std.Path use ◌≡◌
+
+-- ---- The track
+
+-- Each number is above the one before, from `low` on, and below `high`.
+abbrev pub Rising : (low high : ℕ) → List ℕ → Type 0
+Rising _ _ [] = Unit
+Rising low high (x ∷ rest) = low < x × x < high × Rising x high rest
+
+-- Without the numbers that would break this.
+abbrev pub kept : (high low : ℕ) → List ℕ → List ℕ
+kept _ _ [] = []
+kept high low (x ∷ rest) = cond (ltb low x && ltb x high) (x ∷ kept high x rest) (kept high low rest)
+
+-- The later sectors begin at `starts`, so the first `sector` of them are at or behind the place and the others ahead.
+abbrev pub Sector : (starts : List ℕ) (place sector : ℕ) → Type 0
+Sector starts place sector =
+    sector ≤ length starts
+    × ((i start : ℕ) → get_elem? starts i ≡ Some start → (i < sector → start ≤ place) × (sector ≤ i → place < start))
+
+-- All starts from the sector's end on are ahead of the place.
+abbrev pub Ahead : (starts : List ℕ) (place sector : ℕ) → Type 0
+Ahead starts place sector = (i start : ℕ) → get_elem? starts i ≡ Some start → sector ≤ i → place < start
+
+-- ---- Moves between two places below the length
+
+-- Driving forward over the line.
+abbrev pub OverLine : Course → (from to : ℕ) → Type 0
+OverLine course from to = to < from × (course.length - from) + to ≤ course.reach
+
+-- Driving forward within the lap.
+abbrev pub Onward : Course → (from to : ℕ) → Type 0
+Onward course from to = from ≤ to × to - from ≤ course.reach
+
+-- Driving that isn't over the line: forward, back, or back over the line by at most the slack.
+abbrev pub Within : Course → (from to : ℕ) → Type 0
+Within course from to =
+    Onward course from to
+    ⊎ (to ≤ from × from - to ≤ course.reach + course.slack)
+    ⊎ (from < to × course.length - to ≤ course.slack × from + (course.length - to) ≤ course.reach + course.slack)
+
+-- No further apart than the slack, either way round.
+abbrev pub Near : Course → (from to : ℕ) → Type 0
+Near course from to =
+    (from ≤ to + course.slack × to ≤ from + course.slack)
+    ⊎ (from + course.length ≤ to + course.slack)
+    ⊎ (to + course.length ≤ from + course.slack)
+
+-- The short way between them isn't over the line, or the car only rocks there.
+abbrev pub Straight : Course → (from to : ℕ) → Type 0
+Straight course from to =
+    Within course from to
+    ⊎ (from ≤ to × (to - from) + (to - from) ≤ course.length)
+    ⊎ (to ≤ from × (from - to) + (from - to) < course.length)
+
+-- The way back from one to the other.
+abbrev pub back : Course → (from to : ℕ) → ℕ
+back course from to = cond (leb to from) (from - to) (from + (course.length - to))
+
+-- How the counted place follows the car: ahead with it, and back at the end of a rope as long as the slack.
+pub record Counts (course : Course) (from to place : ℕ) : Type 0 where
+  pub onward : Onward course from to → place ≡ to
+  pub over : OverLine course from to → place ≡ to
+  pub rocks : back course from to ≤ course.slack → place ≡ from
+  pub drags : course.slack < back course from to → back course from to ≤ course.reach + course.slack
+      → (place ≡ to + course.slack × to + course.slack < course.length)
+        ⊎ (place + course.length ≡ to + course.slack)
+  pub jumps : (OverLine course from to → ⊥) → (Within course from to → ⊥)
+      → course.reach + course.slack < back course from to → place ≡ to
+
+pub record Goes (course : Course) (from to : ℕ) (way : Way) : Type 0 where
+  pub inside : way.place < course.length
+  pub counts : Counts course from to way.place
+  pub crosses : (way.line ≡ Forward × way.is_jump ≡ false) ↔ OverLine course from to
+  pub stays : (way.line ≡ Away × way.is_jump ≡ false) ↔ Within course from to
+  pub straight : way.line ≡ Away ↔ Straight course from to
+  -- The place goes ahead with the car, and otherwise never ahead.
+  pub leads : way.line ≡ Away → way.is_jump ≡ false → (Onward course from to × way.place ≡ to) ⊎ (way.place ≤ from)
+
+-- ---- States
+
+abbrev pub fresh : State
+fresh = record { seen = None; place = None; stage = Waiting; last = None; best = None }
+
+abbrev pub tick_of : State → ℕ
+tick_of state = go state.seen
+  where
+    go : Option (ℕ × ℕ) → ℕ
+    go (Some seen) = seen.1
+    go None = 0
+
+abbrev pub Follows : Option (ℕ × ℕ) → Sight → Type 0
+Follows None _ = ⊥
+Follows (Some seen) sight = seen.0 ≡ sight.epoch × seen.1 ≤ sight.tick
+
+abbrev pub known : Course → Option ℕ → Option ℕ
+known _ None = None
+known course (Some place) = cond (ltb place course.length) (Some place) None
+
+-- Where the car is seen. A fault says nothing of that.
+abbrev pub seen_at : Course → Sight → Option ℕ
+seen_at course sight = cond sight.is_faulted None (known course sight.place)
+
+abbrev pub spoiled : Stage → Bool → Stage
+spoiled (Timed running) is_bad = Timed (record running { is_valid = running.is_valid && not is_bad })
+spoiled Waiting _ = Waiting
+spoiled Out _ = Out
+
+-- What holds between ticks.
+pub record Sound (course : Course) (state : State) : Type 0 where
+  pub inside : (place : ℕ) → state.place ≡ Some place → place < course.length
+  pub began : (running : Running) → state.stage ≡ Timed running
+      → (seen : ℕ × ℕ) × (state.seen ≡ Some seen) × running.start ≤ seen.1
+  pub ahead : (running : Running) → state.stage ≡ Timed running
+      → (place : ℕ) × (state.place ≡ Some place)
+        × (running.is_whole ≡ true → Ahead course.starts place running.sector)
+  pub counted : (running : Running) → state.stage ≡ Timed running → running.sector ≤ length course.starts
+
+-- ---- One tick
+
+-- What a move that isn't a crossing makes of a lap.
+pub record Keeps (course : Course) (before : Running) (way : Way) (is_off : Bool) (running : Running)
+    : Type 0 where
+  pub start : running.start ≡ before.start
+  pub valid : running.is_valid ≡ true
+      ↔ (before.is_valid ≡ true × way.line ≡ Away × way.is_jump ≡ false × is_off ≡ false)
+  pub whole : running.is_whole ≡ true
+      → before.is_whole ≡ true × way.line ≡ Away × before.sector ≤ running.sector
+        × ((i start : ℕ) → get_elem? course.starts i ≡ Some start → before.sector ≤ i → i < running.sector
+          → way.is_jump ≡ false × way.line ≡ Away × start ≤ way.place)
+  pub still : before.is_whole ≡ true → way.line ≡ Away
+      → (way.is_jump ≡ false ⊎ Ahead course.starts way.place before.sector) → running.is_whole ≡ true
+  pub ahead : running.is_whole ≡ true → Ahead course.starts way.place running.sector
+  pub lost : running.is_whole ≡ false → Sector course.starts way.place running.sector
+  pub counted : before.sector ≤ length course.starts → running.sector ≤ length course.starts
+
+abbrev pub GoesOn : Course → Stage → Way → Bool → Stage → Type 0
+GoesOn course (Timed before) way is_off stage =
+    (running : Running) × (stage ≡ Timed running) × Keeps course before way is_off running
+GoesOn _ Waiting _ _ stage = stage ≡ Out
+GoesOn _ Out _ _ stage = stage ≡ Out
+
+-- A new lap begins at `place`.
+abbrev pub Begins : Course → Sight → (place : ℕ) → State → Type 0
+Begins course sight place new =
+    (sector : ℕ)
+    × (new.stage ≡ Timed (record { start = sight.tick; sector = sector; is_valid = not sight.is_off; is_whole = true }))
+    × Sector course.starts place sector
+    × (new.place ≡ Some place)
+    × (new.seen ≡ Some (sight.epoch, sight.tick))
+
+-- The car is on a lap that can still get a time.
+abbrev pub Whole : Stage → Running → Type 0
+Whole stage running = stage ≡ Timed running × running.is_whole ≡ true
+
+abbrev pub time_of : Running → Sight → Finished
+time_of running sight = record {
+  ticks = sight.tick - running.start;
+  is_valid = running.is_valid && not sight.is_off;
+}
+
+-- The best of a time and what was best before.
+pub record Best (old : Option ℕ) (lap : Finished) (is_best : Bool) (new : Option ℕ) : Type 0 where
+  -- An invalid lap changes nothing.
+  pub invalid : lap.is_valid ≡ false → new ≡ old × is_best ≡ false
+  -- A valid one is the best if it beats the one before, and the least time is kept.
+  pub valid : lap.is_valid ≡ true → (best : ℕ) × (new ≡ Some best) × best ≤ lap.ticks
+  pub new_best : is_best ≡ true → lap.is_valid ≡ true × new ≡ Some lap.ticks
+  pub beats : is_best ≡ true → (best : ℕ) → old ≡ Some best → lap.ticks < best
+  pub old_best : is_best ≡ false → new ≡ old
+  pub falls : (best : ℕ) → old ≡ Some best → (now : ℕ) × (new ≡ Some now) × now ≤ best
+
+-- The line was crossed, so the news say what happened to the lap before.
+pub record Ends (old : State) (sight : Sight) (news : News) (new : State) : Type 0 where
+  -- A time is given for a whole lap and for no other.
+  pub completed : (running : Running) → Whole old.stage running
+      → (is_best : Bool) × (news ≡ Completed (time_of running sight) is_best)
+        × (new.last ≡ Some (time_of running sight))
+        × Best old.best (time_of running sight) is_best new.best
+  pub only : (lap : Finished) (is_best : Bool) → news ≡ Completed lap is_best
+      → (running : Running) × Whole old.stage running
+  pub without : ((running : Running) → Whole old.stage running → ⊥) → new.last ≡ old.last × new.best ≡ old.best
+  pub something : news ≢ Nothing
+
+-- The starts from the end of sector `before` to that of `after` were driven over, forward and in this tick.
+abbrev pub Passes : Course → (from to : Option ℕ) → (before after : ℕ) → Type 0
+Passes course from to before after =
+    before ≤ after
+    × ((i start : ℕ) → get_elem? course.starts i ≡ Some start → before ≤ i → i < after
+      → (a b : ℕ) × (from ≡ Some a) × (to ≡ Some b) × Onward course a b × a < start × start ≤ b)
+
+-- The car didn't jump, and didn't go back over the line. That it isn't known to have moved is fine.
+abbrev pub Drives : Course → (from to : Option ℕ) → Type 0
+Drives course from to = (a b : ℕ) → from ≡ Some a → to ≡ Some b → Within course a b
+
+-- A lap that goes on.
+pub record Continues (course : Course) (old : State) (sight : Sight) (before running : Running) : Type 0 where
+  pub start : running.start ≡ before.start
+  -- Whatever spoils a lap spoils it for good, and nothing else does.
+  pub valid : running.is_valid ≡ true
+      ↔ (before.is_valid ≡ true × sight.is_off ≡ false × sight.is_faulted ≡ false
+        × Drives course old.place (seen_at course sight))
+  pub whole : running.is_whole ≡ true
+      → before.is_whole ≡ true
+        × Passes course old.place (seen_at course sight) before.sector running.sector
+        × ((from to : ℕ) → old.place ≡ Some from → seen_at course sight ≡ Some to → Straight course from to)
+  -- It stays whole if the car drove, and also if it jumped the straight way and not into a new sector.
+  pub still : before.is_whole ≡ true
+      → ((from to : ℕ) → old.place ≡ Some from → seen_at course sight ≡ Some to
+        → Within course from to ⊎ (Straight course from to × Ahead course.starts to before.sector))
+      → running.is_whole ≡ true
+
+-- The car drives forward over the line, and isn't just standing where it began.
+abbrev pub Crosses : Course → State → Sight → Type 0
+Crosses course old sight =
+    sight.is_faulted ≡ false × Follows old.seen sight
+    × ((from to : ℕ) × (old.place ≡ Some from) × (seen_at course sight ≡ Some to) × OverLine course from to
+      × (old.stage ≡ Waiting → Near course from to → ⊥))
+
+pub record After (course : Course) (old : State) (sight : Sight) (news : News) (new : State) : Type 0 where
+  -- A crossing ends the lap and begins one, and nothing else does either.
+  pub crossing : Crosses course old sight
+      → Ends old sight news new
+        × ((to : ℕ) × (seen_at course sight ≡ Some to) × Begins course sight to new)
+  pub only : news ≢ Nothing → Crosses course old sight
+  pub quiet : news ≡ Nothing → new.last ≡ old.last × new.best ≡ old.best
+  -- Without one, a lap goes on or it ends here for a new epoch. None appears.
+  pub goes_on : (running : Running) → news ≡ Nothing → new.stage ≡ Timed running
+      → (before : Running) × (old.stage ≡ Timed before) × Continues course old sight before running
+        × (sight.is_faulted ≡ false → Follows old.seen sight)
+  pub breaks : sight.is_faulted ≡ false → (Follows old.seen sight → ⊥)
+      → new.stage ≡ Waiting × new.place ≡ seen_at course sight
+  pub lasts : (before : Running) → news ≡ Nothing → old.stage ≡ Timed before
+      → (sight.is_faulted ≡ true ⊎ Follows old.seen sight)
+      → (running : Running) × (new.stage ≡ Timed running)
+  pub moves : (from to : ℕ) → sight.is_faulted ≡ false → Follows old.seen sight → old.place ≡ Some from
+      → seen_at course sight ≡ Some to → (old.stage ≡ Waiting → Near course from to → ⊥)
+      → (place : ℕ) × (new.place ≡ Some place) × Counts course from to place
+  -- A lap that gets no time shows the sector that the car is in.
+  pub lost : (running : Running) → news ≡ Nothing → new.stage ≡ Timed running → running.is_whole ≡ false
+      → (from to : ℕ) → old.place ≡ Some from → seen_at course sight ≡ Some to
+      → (place : ℕ) × (new.place ≡ Some place) × Sector course.starts place running.sector
+  -- Before the first lap, the car waits until it has moved, and is then on its way.
+  pub waits : old.stage ≡ Waiting → (from to : ℕ) → Follows old.seen sight → old.place ≡ Some from
+      → seen_at course sight ≡ Some to → Near course from to → new.stage ≡ Waiting × new.place ≡ old.place
+  pub leaves : news ≡ Nothing → old.stage ≡ Waiting → (from to : ℕ) → Follows old.seen sight
+      → old.place ≡ Some from → seen_at course sight ≡ Some to → (Near course from to → ⊥) → new.stage ≡ Out
+  pub stays_out : news ≡ Nothing → old.stage ≡ Out → (sight.is_faulted ≡ true ⊎ Follows old.seen sight)
+      → new.stage ≡ Out
+  -- A tick that shows no place, such as one with a fault, moves nothing.
+  pub unseen : (sight.is_faulted ≡ true ⊎ Follows old.seen sight) → seen_at course sight ≡ None
+      → new.place ≡ old.place × (old.stage ≡ Waiting → new.stage ≡ Waiting)
+        × ((before running : Running) → old.stage ≡ Timed before → new.stage ≡ Timed running
+          → running.sector ≡ before.sector)
+  -- The first place that is known is where the car begins.
+  pub found : sight.is_faulted ≡ false → Follows old.seen sight → old.place ≡ None
+      → new.place ≡ seen_at course sight × new.stage ≡ old.stage
+  pub saw : sight.is_faulted ≡ false → new.seen ≡ Some (sight.epoch, sight.tick)
+  pub blind : sight.is_faulted ≡ true → new.seen ≡ old.seen × new.place ≡ old.place × news ≡ Nothing
+  pub never_worse : (best : ℕ) → old.best ≡ Some best
+      → (now : ℕ) × (new.best ≡ Some now) × now ≤ best
+
+-- ---- Many ticks
+
+-- One call of `after`, and the state after it.
+pub record Step : Type 0 where
+  pub sight : Sight
+  pub news : News
+  pub state : State
+
+-- Ticks without a crossing, from the state `now` to `end`.
+abbrev pub Quiet : Course → (now : State) → List Step → (end : State) → Type 0
+Quiet _ now [] end = now ≡ end
+Quiet course now (step ∷ later) end =
+    After course now step.sight step.news step.state × (step.news ≡ Nothing) × Quiet course step.state later end
+
+-- In every tick the car was on the track, without a fault, in one epoch, and it neither jumped nor went back over the
+-- line.
+abbrev pub Clean : Course → (now : State) → List Step → Type 0
+Clean _ _ [] = Unit
+Clean course now (step ∷ later) =
+    (step.sight.is_off ≡ false) × (step.sight.is_faulted ≡ false) × Follows now.seen step.sight
+    × Drives course now.place (seen_at course step.sight) × Clean course step.state later
+
+-- The sectors from `sector` on were entered one after another, each by driving forward over its start. Those that are
+-- left at the end were driven over with the line.
+abbrev pub InOrder : Course → (sector : ℕ) → (now : State) → List Step → (last : Sight) → Type 0
+InOrder course sector now [] last =
+    (from to : ℕ) × (now.place ≡ Some from) × (seen_at course last ≡ Some to) × OverLine course from to
+    × Ahead course.starts from sector
+InOrder course sector now (step ∷ later) last =
+    (next : ℕ) × Passes course now.place (seen_at course step.sight) sector next
+    × InOrder course next step.state later last
+
+-- What a time says of the lap between two crossings. `lemmas/Rounds.antt` proves it for every lap that gets one.
+pub record Round (course : Course) (first : Sight) (begin : State) (steps : List Step) (last : Sight) (lap : Finished)
+    : Type 0 where
+  pub time : lap.ticks ≡ last.tick - first.tick
+  pub in_order : (place sector : ℕ) × (seen_at course first ≡ Some place) × Sector course.starts place sector
+      × InOrder course sector begin steps last
+  pub clean : lap.is_valid ≡ true
+      → (first.is_off ≡ false) × (last.is_off ≡ false) × Clean course begin steps
+
+abbrev pub EveryTimeIsARound : Type 0
+EveryTimeIsARound =
+    (course : Course) (before begin end after : State) (first last : Sight) (news : News) (steps : List Step)
+    (lap : Finished) (is_best : Bool)
+    → After course before first news begin → news ≢ Nothing
+    → Quiet course begin steps end
+    -- This holds for each `Clock`, since it is the type's invariant.
+    → Sound course end
+    → After course end last (Completed lap is_best) after
+    → Round course first begin steps last lap
+
+-- ---- Nothing is left open
+
+-- The contract of `after` allows one outcome of a tick and no other, for any state and any sight. So a clock that
+-- brought other news or went to another state wouldn't be proved. `Sound` holds for each `Clock`, since it is the
+-- type's invariant. `lemmas/Decided.antt` proves this.
+abbrev pub EveryTickIsDecided : Type 0
+EveryTickIsDecided =
+    (course : Course) (old one other : State) (sight : Sight) (news others : News)
+    → Sound course one → Sound course other
+    → After course old sight news one → After course old sight others other
+    → (news ≡ others) × (one ≡ other)

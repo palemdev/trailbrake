@@ -1,33 +1,83 @@
 //! All that the thread does with the car. It is told the time and the driver's orders, and gives back what to publish,
 //! so that the tests can run it without a thread.
 
-use input::Filter;
-use math::{vec3, FORWARD};
+use input::{Filter, Motion};
+use math::FORWARD;
+use replay::CarFile;
 use sim::{Car, Observer, State};
-use tb_types::{RawInput, Road, Snapshot, DT};
+use tb_types::{Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint, DT};
+use timing::Timer;
 
 use super::clock::Clock;
+use super::course::{Course, Stand};
+use super::tape::{Jump, Tape};
 
 /// How often a car that stands still because of a pause or a fault looks for new orders, in microseconds.
 const IDLE: u64 = 4000;
 /// A third fault within so many ticks, which are ten seconds, ends the run.
 const FAULT_WINDOW: u64 = 10_000;
 
+/// A valid car with what takes a while to make of it, so that the main thread can do that and the car's needn't.
+pub(super) struct Prepared {
+    car: Car,
+    file: Option<CarFile>,
+    filter: Filter,
+}
+
+impl Prepared {
+    /// `None` if the car isn't valid.
+    pub(super) fn of(car: Car, file: Option<CarFile>) -> Option<Prepared> {
+        if !car.is_valid() {
+            return None;
+        }
+        let filter = Filter::new(&sim::info(&car));
+        Some(Prepared { car, file, filter })
+    }
+}
+
 /// What the main thread wants now.
-#[derive(Clone, Copy)]
 pub(super) struct Orders {
     pub(super) raw: RawInput,
     pub(super) is_paused: bool,
-    pub(super) wants_reset: bool,
     pub(super) should_stop: bool,
+    // The rest is given once.
+    pub(super) wants_reset: bool,
+    pub(super) wants_recovery: bool,
+    pub(super) wants_fault: bool,
+    pub(super) next_car: Option<Prepared>,
+}
+
+impl Orders {
+    pub(super) fn new() -> Orders {
+        Orders {
+            raw: RawInput::NONE,
+            is_paused: false,
+            should_stop: false,
+            wants_reset: false,
+            wants_recovery: false,
+            wants_fault: false,
+            next_car: None,
+        }
+    }
+
+    /// For the car's thread.
+    pub(super) fn take(&mut self) -> Orders {
+        let rest = Orders { raw: self.raw, is_paused: self.is_paused, should_stop: self.should_stop, ..Orders::new() };
+        std::mem::replace(self, rest)
+    }
 }
 
 /// What a turn has to publish.
+#[derive(Clone, Copy)]
 pub(super) struct News {
     pub(super) snapshot: Snapshot,
     /// When the snapshot was due.
     pub(super) at: u64,
     pub(super) is_faulted: bool,
+    pub(super) laps: Option<LapTimes>,
+    pub(super) last_jump: Jump,
+    pub(super) reloads: u64,
+    pub(super) has_rolled_over: bool,
 }
 
 /// Counts the presses that are meant for the car. The devices' count also has those from before this run and from
@@ -53,17 +103,25 @@ impl Presses {
     }
 }
 
-pub(super) struct Runner<R> {
+pub(super) struct Runner<C, T> {
     car: Car,
-    road: R,
+    file: Option<CarFile>,
+    course: C,
+    pub(super) tape: T,
     observer: Observer,
     pub(super) clock: Clock,
     pub(super) state: State,
     filter: Filter,
     up: Presses,
     down: Presses,
+    /// `None` on a road without laps.
+    timer: Option<Timer>,
+    laps: Option<LapTimes>,
     /// The last good one.
     pub(super) latest: Snapshot,
+    /// The last place in this run where the car stood on the road with all its wheels.
+    on_road: Option<TrackPoint>,
+    last_jump: Jump,
     /// The last turn found the car paused or faulted.
     is_held: bool,
     is_faulted: bool,
@@ -71,39 +129,65 @@ pub(super) struct Runner<R> {
     recent_faults: [Option<u64>; 2],
     pub(super) steps: u64,
     pub(super) faults: u64,
+    reloads: u64,
 }
 
-impl<R: Road> Runner<R> {
-    pub(super) fn new(car: Car, road: R, now: u64) -> Runner<R> {
-        let state = sim::initial(&car);
+impl<C: Course, T: Tape> Runner<C, T> {
+    pub(super) fn new(prepared: Prepared, course: C, tape: T, now: u64) -> Runner<C, T> {
+        let Prepared { car, file, filter } = prepared;
         let mut observer = Observer::new(&car);
-        let latest = observer.begin(&car, &road, &state);
-        Runner {
+        let state = standing(&car, &course, &course.start());
+        let latest = observer.begin(&car, &course, &state);
+        let timer = course.laps().map(Timer::new);
+        let mut runner = Runner {
             car,
-            road,
+            file,
+            course,
+            tape,
             observer,
+            filter,
             clock: Clock::new(now),
             state,
-            filter: Filter::new(),
             up: Presses::after(0),
             down: Presses::after(0),
+            timer,
+            laps: None,
             latest,
+            on_road: None,
+            last_jump: Jump::Start,
             is_held: false,
             is_faulted: false,
             recent_faults: [None; 2],
             steps: 0,
             faults: 0,
-        }
+            reloads: 0,
+        };
+        runner.tape.jump(Jump::Start, &runner.file, &runner.state);
+        runner.look_at_the_clock();
+        runner
     }
 
     /// Does what is due, which is one tick at most, and gives what there is to publish.
-    pub(super) fn turn(&mut self, now: u64, orders: &Orders) -> Option<News> {
-        if orders.wants_reset {
-            self.is_faulted = false;
-            self.recent_faults = [None; 2];
-            self.begin(sim::initial(&self.car), &orders.raw);
-            return Some(self.news(now));
+    pub(super) fn turn(&mut self, now: u64, mut orders: Orders) -> Option<News> {
+        let next_car = orders.next_car.take();
+        let has_new_car = next_car.is_some();
+        if let Some(next) = next_car {
+            self.change_car(next, &orders.raw);
         }
+        // A reset takes the place of a recovery.
+        if orders.wants_reset {
+            self.reset(&orders.raw);
+        } else if orders.wants_recovery && !self.is_faulted {
+            let stand = self.back_on_the_road();
+            self.put(Jump::Recovery, &stand, &orders.raw);
+        } else if !has_new_car {
+            return self.go_on(now, &orders);
+        }
+        Some(self.news(now))
+    }
+
+    /// Without a jump.
+    fn go_on(&mut self, now: u64, orders: &Orders) -> Option<News> {
         if orders.is_paused || self.is_faulted {
             self.is_held = true;
             return None;
@@ -113,6 +197,10 @@ impl<R: Road> Runner<R> {
             self.clock.restart(now);
             self.up.ignore(orders.raw.shift_up);
             self.down.ignore(orders.raw.shift_down);
+        }
+        if orders.wants_fault {
+            self.state.fault = Some(Fault::NotFinite);
+            self.tape.jump(Jump::Spoilt, &self.file, &self.state);
         }
         let at = self.clock.take(now)?;
         self.tick(&orders.raw);
@@ -124,44 +212,124 @@ impl<R: Road> Runner<R> {
         if self.is_held { now + IDLE } else { self.clock.due() }
     }
 
-    fn news(&self, at: u64) -> News {
-        News { snapshot: self.latest, at, is_faulted: self.is_faulted }
+    pub(super) fn news(&self, at: u64) -> News {
+        News {
+            snapshot: self.latest,
+            at,
+            is_faulted: self.is_faulted,
+            laps: self.laps,
+            last_jump: self.last_jump,
+            reloads: self.reloads,
+            has_rolled_over: sim::has_rolled_over(&self.state),
+        }
     }
 
     fn tick(&mut self, raw: &RawInput) {
         let counted =
             RawInput { shift_up: self.up.take(raw.shift_up), shift_down: self.down.take(raw.shift_down), ..*raw };
-        let velocity = self.state.chassis.velocity;
-        let speed = vec3(velocity.x, velocity.y, 0.0).length();
-        let control = self.filter.step(&counted, speed, DT);
+        let control = self.filter.step(&counted, &Motion::of(&self.latest), DT);
+        let stepped = sim::step(&self.car, &self.course, &mut self.state, &control);
+        self.tape.tick(&control, &self.state);
         self.steps += 1;
-        match sim::step(&self.car, &self.road, &mut self.state, &control) {
+        match stepped {
             Ok(feedback) => {
-                self.latest = self.observer.after(&self.car, &self.road, &self.state, &control, &feedback);
+                let seen = self.observer.after(&self.car, &self.course, &self.state, &control, &feedback);
+                self.see(seen);
+                if is_on_road(&self.latest) {
+                    self.on_road = self.latest.place;
+                }
             }
             Err(_) => self.recover(raw),
         }
     }
 
-    /// Puts the car back on its wheels where it last was in order.
+    /// After a fault.
     fn recover(&mut self, raw: &RawInput) {
         self.faults += 1;
         if let Some(step) = self.recent_faults[0] {
             self.is_faulted = self.steps - step <= FAULT_WINDOW;
         }
         self.recent_faults = [self.recent_faults[1], Some(self.steps)];
-        let last = &self.latest.body;
-        let mut state = sim::standing(&self.car, &self.road, last.position, last.orientation.rotate(FORWARD));
+        let stand = self.back_on_the_road();
+        self.put(Jump::Fault, &stand, raw);
+    }
+
+    fn reset(&mut self, raw: &RawInput) {
+        self.is_faulted = false;
+        self.recent_faults = [None; 2];
+        self.on_road = None;
+        self.begin(Jump::Reset, standing(&self.car, &self.course, &self.course.start()), raw);
+    }
+
+    /// The new car stands where the old one was, since one set-up's speed and springs mean nothing for another's. Its
+    /// laps count from none, since the best one was another car's.
+    fn change_car(&mut self, next: Prepared, raw: &RawInput) {
+        self.car = next.car;
+        self.file = next.file;
+        self.observer.change_car(&self.car);
+        self.filter = next.filter;
+        self.reloads += 1;
+        self.timer = self.course.laps().map(Timer::new);
+        self.put(Jump::Reload, &self.here(), raw);
+    }
+
+    /// Where the car was last on the road, along the track. Without a track it is where the car was last in order.
+    fn back_on_the_road(&self) -> Stand {
+        if let Some(place) = &self.on_road {
+            if let Some(stand) = self.course.beside(place) {
+                return stand;
+            }
+        }
+        if self.course.laps().is_some() { self.course.start() } else { self.here() }
+    }
+
+    fn here(&self) -> Stand {
+        let body = &self.latest.body;
+        Stand { point: body.position, facing: body.orientation.rotate(FORWARD) }
+    }
+
+    /// Somewhere else in the same run, so the ticks go on.
+    fn put(&mut self, why: Jump, stand: &Stand, raw: &RawInput) {
+        let mut state = standing(&self.car, &self.course, stand);
         state.tick = self.latest.tick;
-        self.begin(state, raw);
+        self.begin(why, state, raw);
     }
 
     /// Goes on from a car at rest, with nothing left of what the driver did before.
-    fn begin(&mut self, state: State, raw: &RawInput) {
+    fn begin(&mut self, why: Jump, state: State, raw: &RawInput) {
         self.state = state;
-        self.filter = Filter::new();
+        self.last_jump = why;
+        self.filter.release();
         self.up = Presses::after(raw.shift_up);
         self.down = Presses::after(raw.shift_down);
-        self.latest = self.observer.begin(&self.car, &self.road, &state);
+        self.tape.jump(why, &self.file, &state);
+        let seen = self.observer.begin(&self.car, &self.course, &state);
+        self.see(seen);
     }
+
+    fn see(&mut self, seen: Snapshot) {
+        self.latest = seen;
+        self.look_at_the_clock();
+    }
+
+    /// The lap's clock hears of every snapshot, also of those after a jump.
+    fn look_at_the_clock(&mut self) {
+        if let Some(timer) = &mut self.timer {
+            self.laps = Some(timer.after(&self.latest));
+        }
+    }
+}
+
+fn standing<C: Course>(car: &Car, course: &C, stand: &Stand) -> State {
+    sim::standing(car, course, stand.point, stand.facing)
+}
+
+/// Run-off beside the track isn't the road.
+fn is_on_road(snapshot: &Snapshot) -> bool {
+    let mut is_on = true;
+    for wheel in &snapshot.wheels {
+        let is_paved = wheel.surface == SurfaceKind::Asphalt || wheel.surface == SurfaceKind::Kerb;
+        is_on = is_on && is_paved && wheel.is_touching();
+    }
+    is_on
 }

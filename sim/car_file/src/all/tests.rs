@@ -12,11 +12,24 @@ sprung_mass = 880   # kg
 inertia = 270, 1050, 1.2e3
 mass_height = 0.47
 steering_lock = 0.55
+ackermann = 0.47
 steering_trail = 0.02
 steering_arm = 0.12
 drag = 0.39
+side_drag = 1.9
+drag_height = 0.5
 downforce_front = 0.05
 downforce_rear = 0.10
+
+[body]
+nose = 2.1
+tail = -1.8
+width = 1.74
+floor = 0.12
+deck = 0.7
+roof = 1.2
+roof_position = -0.6
+roof_width = 1.1
 
 [front_axle]
 position = 1.245
@@ -29,6 +42,8 @@ bump_travel = 0.06
 droop_travel = 0.07
 stop_stiffness = 200000
 roll_centre = 0.04
+brake_slope = 0.05
+drive_slope = -0.042
 unsprung_mass = 28
 tyre_radius = 0.306
 tyre_width = 0.205
@@ -48,6 +63,8 @@ bump_travel = 0.06
 droop_travel = 0.07
 stop_stiffness = 200000
 roll_centre = 0.08
+brake_slope = 0.148
+drive_slope = 0.03
 unsprung_mass = 32
 tyre_radius = 0.306
 tyre_width = 0.205
@@ -154,14 +171,20 @@ fn reads_every_field() {
     assert!(chassis.sprung_mass == 880.0 && chassis.inertia.x == 270.0);
     assert!(chassis.inertia.y == 1050.0 && chassis.inertia.z == 1200.0);
     assert!(chassis.mass_height == 0.47 && chassis.steering_lock == 0.55);
-    assert!(chassis.steering_trail == 0.02 && chassis.steering_arm == 0.12);
+    assert!(chassis.steering_trail == 0.02 && chassis.steering_arm == 0.12 && chassis.ackermann == 0.47);
+    assert!(chassis.side_drag == 1.9 && chassis.drag_height == 0.5);
     assert!(chassis.drag == 0.39 && chassis.downforce_front == 0.05 && chassis.downforce_rear == 0.10);
+
+    let body = &car.body;
+    assert!(body.nose == 2.1 && body.tail == -1.8 && body.width == 1.74 && body.floor == 0.12);
+    assert!(body.deck == 0.7 && body.roof == 1.2 && body.roof_position == -0.6 && body.roof_width == 1.1);
 
     let axle = &chassis.rear;
     assert!(chassis.front.position == 1.245 && axle.position == -1.105 && axle.track == 1.5);
     assert!(axle.spring == 36800.0 && axle.bump_damping == 2930.0 && axle.rebound_damping == 4690.0);
     assert!(axle.anti_roll == 3000.0 && axle.bump_travel == 0.06 && axle.droop_travel == 0.07);
     assert!(axle.stop_stiffness == 200000.0 && axle.roll_centre == 0.08 && axle.unsprung_mass == 32.0);
+    assert!(axle.brake_slope == 0.148 && axle.drive_slope == 0.03);
     assert!(axle.tyre_width == 0.205 && axle.tyre_radius == 0.306 && axle.tyre_stiffness == 210000.0 && axle.tyre_damping == 300.0);
     assert!(axle.camber.at(0.02) == -0.026 && axle.toe.at(-0.07) == 0.001 && axle.toe.at(1.0) == 0.003);
     assert!(chassis.front.camber.at(0.0) == -0.035 && chassis.front.toe.at(0.0) == 0.0);
@@ -210,7 +233,7 @@ fn reports_each_missing_field() {
             assert!(error.message.contains(name.trim()), "{}", error.message);
         }
     }
-    assert!(fields == 9 + 2 * 17 + 18 + 2 * 15);
+    assert!(fields == 12 + 8 + 2 * 19 + 18 + 2 * 15);
 }
 
 #[test]

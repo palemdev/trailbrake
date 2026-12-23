@@ -79,8 +79,9 @@ pub fn determinism(car: &Car, report: &mut Report) {
     let here = replay(car, &recording.inputs);
     let there = other.join().unwrap();
     let wanted = recording.hash;
-    report.holds("replay on this thread", here == wanted, &format!("{here:016x}, expected {wanted:016x}"));
-    report.holds("replay on a second thread", there == wanted, &format!("{there:016x}, expected {wanted:016x}"));
+    let wanted_text = format!("{wanted:016x}");
+    report.of("Determinism").holds("replay on this thread", here == wanted, &format!("{here:016x}"), &wanted_text);
+    report.of("Determinism").holds("replay on a second thread", there == wanted, &format!("{there:016x}"), &wanted_text);
 
     // Equal hashes say nothing if every state has the same one.
     let mut changed = recording.inputs.clone();
@@ -89,7 +90,7 @@ pub fn determinism(car: &Car, report: &mut Report) {
         changed[middle].throttle = if changed[middle].throttle > 0.5 { 0.0 } else { 1.0 };
     }
     let differs = replay(car, &changed);
-    report.holds("replay with one input changed", differs != wanted, &format!("{differs:016x}, expected another hash"));
+    report.holds("replay with one input changed", differs != wanted, &format!("{differs:016x}"), "another hash");
 }
 
 /// Prints a hash of all the states so far for each second of two drives. `ci.sh` compares what two compilers' programs
@@ -101,9 +102,9 @@ pub fn hashes(car: &Car, report: &mut Report) {
     drive_hashes(car, report, "120 s on a slope with less grip", slope, standing_on(car, normal), 120);
 }
 
-fn drive_hashes(car: &Car, report: &mut Report, name: &str, ground: Plane, start: State, seconds: u32) {
+fn drive_hashes(car: &Car, report: &mut Report, name: &str, road: Plane, start: State, seconds: u32) {
     report.title(&format!("hashes: {name}"));
-    let mut run = Run::new(car, ground, start);
+    let mut run = Run::new(car, road, start);
     let mut driver = Driver::new(car);
     let mut hashes = Hashes::new();
     for second in 1..seconds + 1 {
@@ -125,11 +126,11 @@ pub fn csv(car: &Car, report: &mut Report, path: &str) {
     report.title(&format!("csv: 20 s of driving, 100 rows a second, to {path}"));
     let (rows, last) = match write_channels(car, report, path) {
         Ok(written) => written,
-        Err(error) => return report.holds("writing", false, &format!("{path}: {error}")),
+        Err(error) => return report.holds("writing", false, &format!("{path}: {error}"), "no error"),
     };
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) => return report.holds("reading back", false, &format!("{path}: {error}")),
+        Err(error) => return report.holds("reading back", false, &format!("{path}: {error}"), "no error"),
     };
     let columns = HEADER.split(',').count();
     let (mut lines, mut malformed, mut end) = (0, 0, 0.0);
@@ -170,7 +171,7 @@ fn write_channels(car: &Car, report: &mut Report, path: &str) -> io::Result<(u64
     Ok((rows, last))
 }
 
-fn write_row(out: &mut BufWriter<File>, run: &Run<'_>, input: &ControlInput) -> io::Result<()> {
+fn write_row(out: &mut BufWriter<File>, run: &Run<'_, Plane>, input: &ControlInput) -> io::Result<()> {
     let (state, feedback) = (&run.state, &run.feedback);
     let (chassis, powertrain) = (&state.chassis, &state.powertrain);
     write!(out, "{:.3}", run.seconds())?;
@@ -202,7 +203,7 @@ pub fn bench(car: &Car, report: &mut Report) {
     let inputs = &recording.inputs;
     let warm = replay(car, inputs);
     let wanted = recording.hash;
-    report.holds("replay as a warm-up", warm == wanted, &format!("{warm:016x}, expected {wanted:016x}"));
+    report.holds("replay as a warm-up", warm == wanted, &format!("{warm:016x}"), &format!("{wanted:016x}"));
 
     let clock = clock_times();
     let start = Instant::now();
@@ -213,8 +214,8 @@ pub fn bench(car: &Car, report: &mut Report) {
     report.note(&format!("mean {} us", shown(total / f64::max(inputs.len() as f64, 1.0))));
     let (single_median, longest) = (shown(singles.quantile(0.5)), shown(singles.quantile(1.0)));
     report.note(&format!("of single steps, median {single_median} us and longest {longest} us"));
-    report.at_most("median of a step", batches.quantile(0.5), 10.0, "us");
-    report.at_most("99th percentile of a step", singles.quantile(0.99), 50.0, "us");
+    report.of("Speed").at_most("median of a step", batches.quantile(0.5), 10.0, "us");
+    report.of("Speed").at_most("99th percentile of a step", singles.quantile(0.99), 50.0, "us");
 }
 
 /// Nanoseconds of equal amounts of work, sorted.

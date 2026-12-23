@@ -6,6 +6,8 @@ use tb_types::{AxleInfo, Body, ControlInput, SurfaceKind, Wheel};
 use super::pose::blend_snapshots;
 use super::*;
 
+mod world;
+
 const PI: f64 = std::f64::consts::PI;
 const SIZE: (u32, u32) = (1280, 720);
 const FRAME: f64 = 1.0 / 60.0;
@@ -161,35 +163,50 @@ fn bounds(shape: &Shape) -> ([f32; 3], [f32; 3]) {
     (low, high)
 }
 
+fn all_shapes() -> Vec<Shape> {
+    let Shapes { body, wheel, ground, cone } = shapes(&car());
+    let mut all = vec![body, wheel, ground, cone];
+    let more = details(&car()).try_map(|shape| -> Result<(), ()> {
+        all.push(shape);
+        Ok(())
+    });
+    assert!(more.is_ok() && all.len() == 13);
+    all
+}
+
+fn length_of(v: [f32; 3]) -> f32 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
 #[test]
 fn shapes_are_whole() {
-    let shapes = shapes(&car());
-    for shape in [&shapes.body, &shapes.wheel, &shapes.ground, &shapes.cone] {
+    for shape in all_shapes() {
         assert!(!shape.vertices.is_empty() && !shape.indices.is_empty() && shape.indices.len() % 3 == 0);
         for index in &shape.indices {
             assert!((*index as usize) < shape.vertices.len());
         }
         for vertex in &shape.vertices {
-            let [x, y, z] = vertex.normal;
-            assert!((x * x + y * y + z * z - 1.0).abs() < 1e-5);
-            assert!(vertex.position[0].is_finite() && vertex.position[1].is_finite() && vertex.position[2].is_finite());
+            // Without one, the sun doesn't count.
+            let normal = length_of(vertex.normal);
+            assert!((normal - 1.0).abs() < 1e-5 || normal == 0.0);
+            assert!(length_of(vertex.position).is_finite() && length_of([vertex.colour[0], vertex.colour[1], vertex.colour[2]]) < 13.0);
         }
     }
+    let count = |shape: &Shape| shape.indices.len() / 3;
+    assert!(count(&shapes(&car()).body) < 7000 && count(&shapes(&car()).wheel) < 2000);
 }
 
 #[test]
 fn triangles_go_round_their_normals() {
-    let shapes = shapes(&car());
-    for shape in [&shapes.body, &shapes.wheel, &shapes.ground, &shapes.cone] {
-        for i in 0..shape.indices.len() / 3 {
-            let corner = |k: usize| shape.vertices[shape.indices[3 * i + k] as usize];
-            let at = |k: usize| {
-                let [x, y, z] = corner(k).position;
-                vec3(x as f64, y as f64, z as f64)
-            };
-            let [x, y, z] = corner(0).normal;
+    for shape in all_shapes() {
+        for corners in shape.indices.chunks(3) {
+            let corner = |k: usize| shape.vertices[corners[k] as usize];
+            let wide = |[x, y, z]: [f32; 3]| vec3(x as f64, y as f64, z as f64);
+            let at = |k: usize| wide(corner(k).position);
+            let normal = wide(corner(0).normal) + wide(corner(1).normal) + wide(corner(2).normal);
             let around = (at(1) - at(0)).cross(at(2) - at(0));
-            assert!(around.dot(vec3(x as f64, y as f64, z as f64)) >= -1e-9);
+            // Slivers have no direction.
+            assert!(around.dot(normal) >= -1e-7);
         }
     }
 }
@@ -456,7 +473,7 @@ fn stays_above_the_ground() {
         let mut snapshot = moved(&at_rest(), vec3(0.0, 0.0, height - 0.5));
         // Nose up, so that the cockpit looks at the sky and the chase camera would be low.
         snapshot.body.orientation = Quat::about(vec3(0.0, 1.0, 0.0), -1.0);
-        for _ in 0..3 {
+        for _ in 0..4 {
             let picture = look(&mut viewer, &snapshot, 1.0);
             assert!(place_of(&picture.draws[0]).z < -0.29 && is_finite(&picture));
             viewer.next_angle();
@@ -473,6 +490,11 @@ fn angles_take_turns() {
     let cockpit = look(&mut viewer, &moving(0.3, 20.0, 0.3), FRAME);
     // Within the car, and looking where it points.
     assert!(place_of(&cockpit.draws[BODY]).length() < 1.0 && near(view_angle(&cockpit), 0.3, 1e-6));
+    viewer.next_angle();
+    assert!(viewer.angle() == Angle::Bonnet);
+    let bonnet = look(&mut viewer, &moving(0.3, 20.0, 0.3), FRAME);
+    let body = place_of(&bonnet.draws[BODY]);
+    assert!(near(view_angle(&bonnet), 0.3, 1e-6) && body.length() < 1.2 && body.dot(vec3(0.3f64.cos(), 0.3f64.sin(), 0.0)) < -0.5);
     viewer.next_angle();
     assert!(viewer.angle() == Angle::Top);
     let top = look(&mut viewer, &moving(0.3, 20.0, 0.3), FRAME);
@@ -491,7 +513,7 @@ fn looks_the_same_far_from_the_origin() {
     // A whole number of the widest grid's steps.
     let far = vec3(50_000.0, -50_000.0, 0.0);
     let (mut here, mut there) = (Viewer::new(&car), Viewer::new(&car));
-    for _ in 0..3 {
+    for _ in 0..4 {
         for i in 0..5 {
             let time = i as f64 * FRAME;
             let mut before = moved(&moving(0.3, 30.0, 0.2), vec3(7.3 + 30.0 * time, 2.1, 0.0));
@@ -525,7 +547,7 @@ fn takes_any_window() {
     let mut viewer = Viewer::new(&car());
     let snapshot = moving(0.0, 20.0, 0.0);
     for size in [(0, 0), (0, 720), (1280, 0), (1, 16384), (16384, 1), (u32::MAX, 1), (1, u32::MAX), (720, 1280), (3440, 1440)] {
-        for _ in 0..3 {
+        for _ in 0..4 {
             let picture = viewer.look(&snapshot, &snapshot, 1.0, FRAME, size, &MESHES);
             assert!(is_finite(&picture) && picture.lines.len() < 1 << 20);
             // Pixels are square: a step to the left takes as many of them as a step up.
@@ -585,7 +607,7 @@ fn lines_stand_still_on_the_ground() {
 #[test]
 fn the_ground_never_hides_a_line() {
     let mut viewer = Viewer::new(&car());
-    for _ in 0..3 {
+    for _ in 0..4 {
         let picture = look(&mut viewer, &at_rest(), FRAME);
         let height = -place_of(&picture.draws[0]).z;
         let m = &picture.camera.view_projection;
@@ -619,7 +641,9 @@ fn shadows_lie_on_the_ground() {
         for axis in 0..3 {
             assert!(near(axis_of(shadow, axis).z, 0.0, 1e-6));
         }
-        assert!(shadow.tint == BLACK);
+        // The ground keeps the ambient light.
+        let sun = (1.0 - AMBIENT) * SUN.z;
+        assert!(shadow.flags == Draw::SHADOW && near(shadow.tint[3] as f64, sun / (sun + AMBIENT), 1e-6));
         i += 2;
     }
 }

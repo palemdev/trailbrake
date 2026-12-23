@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Records a drive and plays it back. `compare.sh` does so with Rattle's build and with stock Rust's.
+rattle_binary(
+    name = "tool",
+    o3 = True,
+    deps = [
+        "//sim/car_file",
+        "//sim/elementary",
+        "//sim/math",
+        "//sim/replay",
+        "//sim/sim",
+        "//sim/track",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

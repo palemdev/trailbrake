@@ -5,22 +5,33 @@
 //! same step as on the wheels. If they came a step late, a car held by its brakes would creep.
 
 use chassis::{ChassisParams, WheelContact, WheelForce};
-use math::{clamp_finite, vec3, Vec3};
+use math::{clamp, clamp_finite, vec3, Vec3};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
-use tb_types::{ControlInput, Fault, Ground, Road, Surface, DT, GRAVITY};
+use tb_types::{ControlInput, Fault, Ground, Road, Surface, GRAVITY};
 use tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
 
 use super::fault::fault_in;
+use super::shell::BodyParams;
+use super::touch::{near, touch};
 use super::{Feedback, State};
 
 /// Whatever turns the wheels. The tests replace it.
 pub(super) trait Drive {
     fn step(&self, state: &mut PowertrainState, input: &PowertrainInput) -> PowertrainOutput;
+
+    /// Of one wheel about its axle.
+    fn wheel_inertia(&self) -> f64 {
+        0.0
+    }
 }
 
 impl Drive for PowertrainParams {
     fn step(&self, state: &mut PowertrainState, input: &PowertrainInput) -> PowertrainOutput {
         powertrain::step(self, state, input)
+    }
+
+    fn wheel_inertia(&self) -> f64 {
+        self.wheel_inertia
     }
 }
 
@@ -43,6 +54,7 @@ impl Grip for MagicFormula {
 /// A car, with any models of its tyres and its powertrain.
 pub(super) struct Parts<'a, T, D> {
     pub(super) chassis: &'a ChassisParams,
+    pub(super) body: &'a BodyParams,
     pub(super) front_tyre: &'a T,
     pub(super) rear_tyre: &'a T,
     pub(super) drive: &'a D,
@@ -53,6 +65,7 @@ pub(super) fn step<R: Road, T: Grip, D: Drive>(
     road: &R,
     state: &mut State,
     input: &ControlInput,
+    dt: f64,
 ) -> Result<Feedback, Fault> {
     if let Some(fault) = state.fault {
         return Err(fault);
@@ -63,7 +76,7 @@ pub(super) fn step<R: Road, T: Grip, D: Drive>(
         return Err(fault);
     }
     let mut next = *state;
-    let result = match advance(parts, road, &mut next, &cleaned(input)) {
+    let result = match advance(parts, road, &mut next, &cleaned(input), dt) {
         Some(feedback) => checked(feedback, &next),
         None => Err(Fault::NotFinite),
     };
@@ -112,29 +125,49 @@ fn advance<R: Road, T: Grip, D: Drive>(
     road: &R,
     state: &mut State,
     input: &ControlInput,
+    dt: f64,
 ) -> Option<Feedback> {
-    let ground = ground_below(parts.chassis, road, state);
+    let mut ground = ground_below(parts.chassis, road, state);
     if !are_finite(&ground) {
         return None;
     }
+    let to_body = state.chassis.orientation.inverse();
+    let normals = [
+        to_body.rotate(ground[0].normal),
+        to_body.rotate(ground[1].normal),
+        to_body.rotate(ground[2].normal),
+        to_body.rotate(ground[3].normal),
+    ];
+    let near = near(parts.chassis, parts.body, road, state, &ground, &normals, dt)?;
+    let upright = [
+        stand(parts.chassis, &mut ground, &normals, 0),
+        stand(parts.chassis, &mut ground, &normals, 1),
+        stand(parts.chassis, &mut ground, &normals, 2),
+        stand(parts.chassis, &mut ground, &normals, 3),
+    ];
     let contacts = chassis::contacts(parts.chassis, &state.chassis, input.steering, &ground);
     let tyres = [
-        tyre_step(parts.front_tyre, state, &contacts, &ground, 0),
-        tyre_step(parts.front_tyre, state, &contacts, &ground, 1),
-        tyre_step(parts.rear_tyre, state, &contacts, &ground, 2),
-        tyre_step(parts.rear_tyre, state, &contacts, &ground, 3),
+        tyre_step(parts.front_tyre, state, &contacts, &ground, upright[0], dt, 0),
+        tyre_step(parts.front_tyre, state, &contacts, &ground, upright[1], dt, 1),
+        tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[2], dt, 2),
+        tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[3], dt, 3),
     ];
-    let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &contacts, &tyres));
+    let road_spin = road_spin(parts.chassis, &state.chassis);
+    let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &contacts, &tyres, road_spin, dt));
+    let momentum = state.powertrain.wheel_spin.map(|spin| spin * parts.drive.wheel_inertia());
     let forces = [
-        wheel_force(&tyres, &driven, 0),
-        wheel_force(&tyres, &driven, 1),
-        wheel_force(&tyres, &driven, 2),
-        wheel_force(&tyres, &driven, 3),
+        wheel_force(&tyres, &driven, momentum[0], 0),
+        wheel_force(&tyres, &driven, momentum[1], 1),
+        wheel_force(&tyres, &driven, momentum[2], 2),
+        wheel_force(&tyres, &driven, momentum[3], 3),
     ];
     let before = state.chassis;
-    let rack_force = chassis::advance(parts.chassis, &mut state.chassis, &contacts, &forces, DT);
+    let rack_force = chassis::advance(parts.chassis, &mut state.chassis, &contacts, &forces, dt);
     state.tick = state.tick.wrapping_add(1);
-    let gained = (state.chassis.velocity - before.velocity) * (1.0 / DT);
+    if near.is_any() {
+        touch(parts.chassis, parts.body, road, near, &before, state, dt)?;
+    }
+    let gained = (state.chassis.velocity - before.velocity) * (1.0 / dt);
     Some(Feedback {
         rack_force,
         loads: [contacts[0].load, contacts[1].load, contacts[2].load, contacts[3].load],
@@ -164,11 +197,32 @@ fn ground_below<R: Road>(params: &ChassisParams, road: &R, state: &mut State) ->
     [road.ground(centres[0], a), road.ground(centres[1], b), road.ground(centres[2], c), road.ground(centres[3], d)]
 }
 
+/// The sine of the angle between axle and ground beyond which a wheel counts as lying down.
+const LYING: f64 = 0.7;
+
+/// `chassis` takes a wheel for a ball. That does for one that leans by a few degrees, but one that lies flat reaches
+/// only half the tyre's width below its centre. So its ground is lowered by the difference. Returns 1 for a wheel that
+/// stands and 0 for one that lies.
+fn stand(params: &ChassisParams, ground: &mut [Ground; 4], normals: &[Vec3; 4], wheel: usize) -> f64 {
+    let leaning = normals[wheel].y.abs();
+    if !(leaning > LYING) {
+        return 1.0;
+    }
+    let lying = clamp((leaning - LYING) / (1.0 - LYING), 0.0, 1.0);
+    let axle = if wheel < 2 { &params.front } else { &params.rear };
+    let Ground { point, normal, .. } = ground[wheel];
+    ground[wheel].point = point - normal * (lying * (axle.tyre_radius - 0.5 * axle.tyre_width).max(0.0));
+    1.0 - lying
+}
+
+/// `upright` is how much of its camber thrust the tyre has. One that lies on its side would push the car along.
 fn tyre_step<T: Grip>(
     tyre: &T,
     state: &mut State,
     contacts: &[WheelContact; 4],
     ground: &[Ground; 4],
+    upright: f64,
+    dt: f64,
     wheel: usize,
 ) -> TyreOutput {
     let contact = contacts[wheel];
@@ -178,8 +232,8 @@ fn tyre_step<T: Grip>(
         left: contact.speed_left,
         spin: state.powertrain.wheel_spin[wheel],
         radius: contact.rolling_radius,
-        camber: contact.camber,
-        dt: DT,
+        camber: contact.camber * upright,
+        dt,
     };
     let mut kept: TyreState = state.tyres[wheel];
     let output = tyre.on(&ground[wheel].surface).step(&mut kept, &input);
@@ -187,7 +241,13 @@ fn tyre_step<T: Grip>(
     output
 }
 
-fn drive_input(input: &ControlInput, contacts: &[WheelContact; 4], tyres: &[TyreOutput; 4]) -> PowertrainInput {
+fn drive_input(
+    input: &ControlInput,
+    contacts: &[WheelContact; 4],
+    tyres: &[TyreOutput; 4],
+    road_spin: f64,
+    dt: f64,
+) -> PowertrainInput {
     PowertrainInput {
         throttle: input.throttle,
         brake: input.brake,
@@ -200,8 +260,23 @@ fn drive_input(input: &ControlInput, contacts: &[WheelContact; 4], tyres: &[Tyre
             ground_torque(&contacts[3], &tyres[3]),
         ],
         rolling_limit: [tyres[0].rolling, tyres[1].rolling, tyres[2].rolling, tyres[3].rolling],
-        dt: DT,
+        road_spin,
+        dt,
     }
+}
+
+/// A car that turns faster than this in rad/s is in a spin. Backwards on full lock, one gets there at about 4 m/s.
+const TURNING_ROUND: f64 = 1.0;
+
+/// How fast the wheels would turn if they rolled along with the car. All of its speed counts, since one that slides
+/// sideways may roll on at any time. It is below 0 only for one that goes backwards rather than sideways, and that
+/// doesn't just point there in the middle of a spin.
+fn road_spin(params: &ChassisParams, chassis: &chassis::ChassisState) -> f64 {
+    let speed = chassis.velocity.length();
+    let ahead = chassis.orientation.rotate(math::FORWARD).dot(chassis.velocity);
+    let spin = math::divide_or(speed, params.rear.tyre_radius, 0.0);
+    let is_turning_round = chassis.angular_velocity.length() > TURNING_ROUND;
+    if ahead < -0.7 * speed && !is_turning_round { -spin } else { spin }
 }
 
 /// A force that pushes the car forward slows the wheel.
@@ -209,11 +284,13 @@ fn ground_torque(contact: &WheelContact, tyre: &TyreOutput) -> f64 {
     -tyre.forward * contact.rolling_radius
 }
 
-fn wheel_force(tyres: &[TyreOutput; 4], driven: &PowertrainOutput, wheel: usize) -> WheelForce {
+fn wheel_force(tyres: &[TyreOutput; 4], driven: &PowertrainOutput, momentum: f64, wheel: usize) -> WheelForce {
     WheelForce {
         forward: tyres[wheel].forward,
         left: tyres[wheel].left,
         aligning: tyres[wheel].aligning,
         axle_torque: driven.brake_torque[wheel] + driven.drive_torque[wheel],
+        upright_torque: driven.brake_torque[wheel],
+        angular_momentum: momentum,
     }
 }

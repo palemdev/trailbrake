@@ -38,6 +38,7 @@ extern "C" {
 #define TB_INIT_HEADLESS 2u    // no window; only tb_draw_offscreen works
 #define TB_INIT_NO_AUDIO 4u    // the two functions for sound return TB_ERR_STATE
 #define TB_INIT_VSYNC 8u
+#define TB_INIT_FULLSCREEN 16u  // the window covers the monitor, and has its size only once it no longer does
 
 typedef struct TbConfig {
     uint32_t width;    // of the window, in pixels: 1 to 16384
@@ -60,7 +61,7 @@ int32_t tb_shutdown(void);
 #define TB_EVENT_FOCUS 3u          // a: 1 gained, 0 lost
 #define TB_EVENT_MINIMISED 4u      // a: 1 minimised, 0 restored
 #define TB_EVENT_KEY 5u            // a: SDL scancode, b: 1 down, 0 up (repeats are dropped)
-#define TB_EVENT_MOUSE_MOVE 6u     // x, y: relative motion in pixels
+#define TB_EVENT_MOUSE_MOVE 6u     // x, y: relative motion in pixels, or in the mouse's own steps while captured
 #define TB_EVENT_MOUSE_BUTTON 7u   // a: SDL button, b: 1 down, 0 up
 #define TB_EVENT_MOUSE_WHEEL 8u    // x, y
 #define TB_EVENT_PAD_ADDED 9u      // device
@@ -82,13 +83,18 @@ typedef struct TbEvent {
 int32_t tb_poll_events(TbEvent *out, size_t out_len);
 // Strengths are 0 to 1. TB_ERR_ARGUMENT if there is no such pad; TB_ERR_PLATFORM if it can't rumble.
 int32_t tb_pad_rumble(uint32_t device, float low, float high, uint32_t duration_ms);
-// These three ask the window system, which may take a while or not do it. TB_ERR_STATE without a window.
+// These four ask the window system, which may take a while or not do it. TB_ERR_STATE without a window.
 // Sizes are in pixels, 1 to 16384. TB_EVENT_RESIZED tells the real one: it can be a pixel off on a scaled
 // monitor, and a tiled window keeps its own. The user can't resize the window until a tb_poll_events that
 // comes a quarter of a second after the request.
 int32_t tb_window_set_size(uint32_t width, uint32_t height);
 int32_t tb_window_minimise(void);
 int32_t tb_window_restore(void);
+// Covers the monitor or, if the window does so already, goes back to a window.
+int32_t tb_window_toggle_fullscreen(void);
+// While `on` isn't 0, the pointer is hidden and stays in the window, and TB_EVENT_MOUSE_MOVE never stops at an
+// edge. The window system lets go of the pointer while the window doesn't have the focus.
+int32_t tb_mouse_capture(uint32_t on);
 
 typedef struct TbStats {
     uint64_t frames;             // presented
@@ -106,7 +112,7 @@ int32_t tb_stats(TbStats *out);
 
 typedef struct TbVertex {
     float position[3];
-    float normal[3];
+    float normal[3]; // of length 0: only the ambient light reaches it
     float colour[4]; // linear RGBA
 } TbVertex;
 
@@ -115,11 +121,19 @@ typedef struct TbLineVertex {
     float colour[4];
 } TbLineVertex;
 
+// TbDraw.flags
+//
+// A shadow takes light from the meshes and lines behind it, and leaves their colours as they are. Of its own colour
+// only alpha counts: how much of the light it takes, 0 to 1. Where several lie on each other, whether in one mesh or in
+// many, the strongest counts and the others don't. Shadows hide nothing, and they need clear_colour[3] to be 1.
+#define TB_DRAW_SHADOW 1u
+#define TB_DRAW_CLEAR 2u // the camera's haze leaves it as it is, such as the sky
+
 typedef struct TbDraw {
     float transform[16]; // model to camera-relative world
     float tint[4];       // multiplies the vertex colour
     int32_t mesh;
-    uint32_t flags;      // 0
+    uint32_t flags;      // TB_DRAW_*
 } TbDraw;
 
 // A screen-space rectangle for the HUD, in pixels from the top left. Texture 0 is plain white.
@@ -136,6 +150,8 @@ typedef struct TbCamera {
     float sun_direction[3];    // towards the sun, unit length
     float ambient;             // 0 to 1
     float clear_colour[4];
+    float haze_colour[3];      // linear RGB, each 0 to 1; in front of meshes and lines, and not of clear_colour
+    float haze_density;        // 0 to 1 per metre: of the light from d metres away, exp(-d * density) gets through
 } TbCamera;
 
 // Copies the data. Returns a handle. `indices` are triangles; each has to be below `vertex_count`.
@@ -146,7 +162,7 @@ int32_t tb_mesh_destroy(int32_t mesh);
 int32_t tb_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba, size_t rgba_len);
 int32_t tb_texture_destroy(int32_t texture);
 
-// Draws and presents one frame. Returns TB_OK, TB_SKIPPED or an error. Recreates the swapchain itself.
+// Draws and presents one frame: the meshes, then the lines, the shadows and the quads. Returns TB_OK, TB_SKIPPED or an error. Recreates the swapchain itself.
 //
 // TB_SKIPPED means that nothing was presented, and that the next call tries again. There are two kinds:
 //   - The window has no area, or is minimised, hidden, or suspended by the compositor. The call returns at

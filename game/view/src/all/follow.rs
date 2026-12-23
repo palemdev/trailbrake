@@ -1,13 +1,17 @@
-//! What the camera follows with some delay: the direction that it looks in, and the car's height.
+//! What the camera follows with some delay: the direction that it looks in, the car's height, and how the ground tilts.
 //!
 //! The camera's distance from the car isn't damped, so the car never runs away from it.
 
-use math::{smooth_step, vec3, wrap_half, Vec3, FORWARD};
+use math::{clamp, smooth_step, vec3, wrap_half, Vec3, FORWARD};
 use tb_types::Body;
 
 /// How fast the springs settle, in rad/s. After three times the inverse, a fifth of a step is left.
 const DIRECTION_RATE: f64 = 9.0;
 const HEIGHT_RATE: f64 = 7.0;
+/// Slower, so that a kerb or a crest doesn't rock the picture.
+const TILT_RATE: f64 = 4.0;
+/// The camera doesn't tilt further than this climb, which is 27 degrees.
+const MOST_CLIMB: f64 = 0.5;
 /// How much of the angle between heading and travel the camera takes over. The rest is what the car is seen to
 /// slide by across the picture.
 const TRAVEL_SHARE: f64 = 0.7;
@@ -56,6 +60,8 @@ pub(super) struct Follow {
     /// Radians from x towards y.
     direction: Spring,
     height: Spring,
+    /// How much the ground climbs along the world's x and y, in m per m.
+    climb: [Spring; 2],
 }
 
 impl Follow {
@@ -68,12 +74,18 @@ impl Follow {
     pub fn height(&self) -> f64 {
         self.height.value
     }
+
+    /// How much the ground climbs in a level direction, in m per m.
+    pub fn climb(&self, direction: Vec3) -> f64 {
+        self.climb[0].value * direction.x + self.climb[1].value * direction.y
+    }
 }
 
-/// `before` counts only if it is of the same epoch.
-pub(super) fn advance(before: &Option<Follow>, epoch: u64, body: &Body, seconds: f64) -> Follow {
+/// `normal` is the ground's under the car. `before` counts only if it is of the same epoch.
+pub(super) fn advance(before: &Option<Follow>, epoch: u64, body: &Body, normal: Vec3, seconds: f64) -> Follow {
     let direction = direction_of(body);
     let height = body.position.z;
+    let climb = [normal.x, normal.y].map(|part| clamp(-part / normal.z.max(0.1), -MOST_CLIMB, MOST_CLIMB));
     if let Some(follow) = before {
         if follow.epoch == epoch {
             let old = follow.direction;
@@ -84,10 +96,11 @@ pub(super) fn advance(before: &Option<Follow>, epoch: u64, body: &Body, seconds:
                 epoch,
                 direction: Spring { value: next.value - turns, speed: next.speed, target: next.target - turns },
                 height: follow.height.advanced(height, HEIGHT_RATE, seconds),
+                climb: [0, 1].map(|i| follow.climb[i].advanced(climb[i], TILT_RATE, seconds)),
             };
         }
     }
-    Follow { epoch, direction: Spring::at(direction), height: Spring::at(height) }
+    Follow { epoch, direction: Spring::at(direction), height: Spring::at(height), climb: climb.map(Spring::at) }
 }
 
 /// Between where the car points and where it goes.

@@ -40,7 +40,7 @@ The same program with the same inputs gives the same bits, and stock Rust gives 
 
 - Call `elementary::sin`, `cos`, `atan` and `atan2` instead of the methods of `f64`, and use no `tan`, `exp`, `powf` or `mul_add`. `sqrt` is fine.
 - Read no clock, no file and no random numbers, and don't depend on the order of a hash map.
-- Everything that changes the next tick is in `sim::State`, and `sim/sim/src/all/hash.rs` hashes each field.
+- Everything that changes the next tick is in `sim::State`, and `sim/sim/src/all/hash.rs` hashes each field. `sim/replay/src/all/fields.rs` names each one too, so that recordings hold it.
 - `a + b + c` in another order has other last bits. If you rewrite a formula, compare the hashes of `simlab hashes`, and say so if they change.
 
 ## Data files

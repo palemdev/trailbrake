@@ -6,8 +6,9 @@
 //   gfx*.c      Vulkan
 //
 // api.c has already checked the state, the thread, that counts are within TB_MAX_*, that pointers of
-// non-empty slices are not null, and that every float in a scene is finite. Each part checks what only it knows,
-// such as handles and mesh indices. Results are the TB_* codes.
+// non-empty slices are not null, that every float in a scene is finite, that draws have no unknown flags, and that
+// the haze is in its ranges. Each part checks what only it knows, such as handles and mesh indices. Results are the
+// TB_* codes.
 #ifndef TB_INTERNAL_H
 #define TB_INTERNAL_H
 
@@ -40,6 +41,7 @@ int32_t tb_platform_init(const TbConfig *config, const char *title); // no windo
 void tb_platform_shutdown(void);
 SDL_Window *tb_platform_window(void); // null if headless
 bool tb_platform_set_size(uint32_t width, uint32_t height); // needs a window
+bool tb_platform_capture_mouse(bool on);                    // needs a window
 int32_t tb_platform_poll(TbEvent *out, size_t out_len);
 int32_t tb_platform_rumble(uint32_t device, float low, float high, uint32_t duration_ms);
 

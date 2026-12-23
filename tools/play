@@ -16,4 +16,5 @@ if ! (cd "$top" && tools/rbuild build //game //backend:shaders) > "$log" 2>&1; t
     exit 1
 fi
 rm -f "$log"
-exec "$top/bazel-bin/game/game" --car "$top/content/cars/roadster.car" --shaders "$top/bazel-bin/backend/shaders" "$@"
+"$top/tools/empty-workspace"
+exec "$top/bazel-bin/game/game" --content "$top/content" --shaders "$top/bazel-bin/backend/shaders" "$@"

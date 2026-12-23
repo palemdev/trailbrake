@@ -9,14 +9,15 @@ mod scenes;
 
 use hud::{Hud, Letters};
 use scenes::Scene;
+use math::Vec3;
 use std::process::ExitCode;
 use std::time::Instant;
 use tb_backend::{Backend, Config};
-use tb_types::{Camera, Phase, Quad, Snapshot, Texture};
+use tb_types::{Camera, Phase, Quad, Texture};
 
-const SIZES: [(u32, u32); 3] = [(1280, 720), (1920, 1080), (3840, 2160)];
-/// Only the first two scenes come in these.
-const ODD_SIZES: [(u32, u32); 6] = [(2560, 1440), (3440, 1440), (1024, 768), (600, 1000), (320, 180), (64, 64)];
+const SIZES: [(u32, u32); 5] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160), (3440, 1440)];
+/// Only some scenes come in these.
+const ODD_SIZES: [(u32, u32); 4] = [(1024, 768), (600, 1000), (320, 180), (64, 64)];
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -39,30 +40,42 @@ fn run(shaders: &str, car: &str, folder: &str) -> Result<(), String> {
 
     let letters = timed_letters();
     let config =
-        Config { width: 64, height: 64, audio_rate: 48000, validation: false, headless: true, audio: false, vsync: false };
+        Config { width: 64, height: 64, audio_rate: 48000, validation: false, headless: true, audio: false, vsync: false, fullscreen: false };
     let mut backend = Backend::start(&config, "hud lab", shaders).map_err(|error| format!("start: {error:?}"))?;
     let texture = backend
         .create_texture(letters.width, letters.height, &letters.rgba)
         .map_err(|error| format!("texture: {error:?}"))?;
     let begin = Instant::now();
-    let hud = Hud::new(&sim::info(&car), texture);
+    let mut hud = Hud::new(&sim::info(&car), texture);
     println!("Hud::new takes {} us", begin.elapsed().as_micros());
 
     save_letters(&letters, &format!("{folder}/letters.ppm"))?;
     draw(&mut backend, &sheet_quads(&letters, texture), (letters.width, letters.height), &format!("{folder}/sheet.ppm"))?;
 
-    let scenes = scenes::all(&car);
-    for (i, scene) in scenes.iter().enumerate() {
+    let outline = scenes::outline();
+    let mut scenes = scenes::all(&car);
+    for (i, scene) in scenes.iter_mut().enumerate() {
+        prepare(&mut hud, scene, &outline);
         for size in SIZES {
             show(&mut backend, &hud, scene, size, folder)?;
         }
-        if i < 2 || scene.phase == Phase::Paused || scene.name == "stalled" {
+        if i < 2 || scene.phase == Phase::Paused || scene.name == "stalled" || scene.name.starts_with("lap-e") {
             for size in ODD_SIZES {
                 show(&mut backend, &hud, scene, size, folder)?;
             }
         }
     }
-    time_quads(&hud, &scenes[1].snapshot);
+    for name in ["cornering", "lap-better", "lap-error", "lap-error-paused"] {
+        for scene in &mut scenes {
+            if scene.name == name {
+                prepare(&mut hud, scene, &outline);
+                time_quads(&hud, scene);
+            }
+        }
+    }
+    let begin = Instant::now();
+    hud.set_map(outline);
+    println!("set_map takes {} us", begin.elapsed().as_micros());
     Ok(())
 }
 
@@ -76,13 +89,32 @@ fn timed_letters() -> Letters {
     letters
 }
 
-fn time_quads(hud: &Hud, snapshot: &Snapshot) {
+/// Tells the display what the scene has besides the snapshot, and puts the car on the track.
+fn prepare(hud: &mut Hud, scene: &mut Scene, outline: &[Vec3]) {
+    hud.set_laps(None);
+    if let Some((before, now)) = scene.laps {
+        hud.set_laps(Some(before));
+        hud.set_laps(Some(now));
+    }
+    hud.set_notice(scene.notice.map(String::from));
+    hud.set_title(String::from(scene.title));
+    match scene.place {
+        Some(share) => {
+            hud.set_map(outline.to_vec());
+            let at = (share * outline.len() as f64) as usize % outline.len();
+            scene.snapshot.body.position = outline[at];
+        }
+        None => hud.set_map(Vec::new()),
+    }
+}
+
+fn time_quads(hud: &Hud, scene: &Scene) {
     let begin = Instant::now();
     let mut count = 0;
     for _ in 0..1000 {
-        count += hud.quads(snapshot, Phase::Running, 144.0, (3840, 2160)).len();
+        count += hud.quads(&scene.snapshot, scene.phase, 144.0, (3840, 2160)).len();
     }
-    println!("quads() takes {} ns for {} quads", begin.elapsed().as_nanos() / 1000, count / 1000);
+    println!("{}: quads() takes {} ns for {} quads", scene.name, begin.elapsed().as_nanos() / 1000, count / 1000);
 }
 
 fn show(backend: &mut Backend, hud: &Hud, scene: &Scene, size: (u32, u32), folder: &str) -> Result<(), String> {
@@ -129,6 +161,8 @@ fn draw(backend: &mut Backend, quads: &[Quad], size: (u32, u32), path: &str) -> 
         sun_direction: [0.0, 0.0, 1.0],
         ambient: 1.0,
         clear_colour: [0.0, 0.0, 0.0, 1.0],
+        haze_colour: [0.0; 3],
+        haze_density: 0.0,
     };
     let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
     let scene = tb_types::Scene { camera: &camera, draws: &[], lines: &[], quads };

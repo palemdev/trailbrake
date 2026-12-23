@@ -1,0 +1,43 @@
+-- What the format of short numbers is for. No contract rests on this either.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.codec.specs use Bytes, Reads, groups, short_u64
+from native.Bool use ltb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none as None, some as Some
+from std.Path use refl, ◌≡◌
+
+pub one_byte : (n : ℕ) → n < 128 → short_u64.encode n ≡ [ n ]
+one_byte n small = grind
+
+groups-length : (more n : ℕ) → length (groups more n) ≤ suc more
+groups-length zero n = grind
+groups-length (suc more) n =
+    let cases : (n < 128) ⊎ (128 ≤ n) = omega in
+    elim cases [ inl low ↦ grind | inr high ↦ grind (groups-length more (n / 128)) ]
+
+pub ten_bytes : (n : ℕ) → length (short_u64.encode n) ≤ 10
+ten_bytes n = groups-length 9 n
+
+-- Only the number 0 has a byte 0 at its start.
+starts_above_zero : (more n : ℕ) (rest new : Bytes) → 0 < n → 0 ∷ rest ≢ groups more n ++ new
+starts_above_zero zero n rest new above same = grind
+starts_above_zero (suc more) n rest new above same =
+    let cases : (n < 128) ⊎ (128 ≤ n) = omega in
+    elim cases [ inl low ↦ grind | inr high ↦ grind ]
+
+-- A number with a byte more than it needs is refused.
+pub padded : (low : ℕ) (rest new : Bytes) (result : Option ℕ)
+    → Reads short_u64 ((128 + low) ∷ 0 ∷ rest) result new
+    → result ≡ None
+padded low rest new None reads = refl
+padded low rest new (Some n) reads =
+    let same = (reads.canonical n refl).1 in
+    let cases : (n < 128) ⊎ (128 ≤ n) = omega in
+    elim cases [
+      | inl small ↦ grind
+      | inr high ↦ absurd (starts_above_zero 8 (n / 128) rest new omega grind)
+    ]

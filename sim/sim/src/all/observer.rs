@@ -24,7 +24,13 @@ impl Observer {
         Observer { front: car.front_tyre.peak(), rear: car.rear_tyre.peak(), angles: [0.0; 4], epoch: 0, has_begun: false }
     }
 
-    /// For a state that no step led to: at the start, and after a reset or a recovery. The first one has epoch 0, and
+    /// From now on it sees this car, which has to be valid. The epochs go on, so call `begin` next, as after any jump.
+    pub fn change_car(&mut self, car: &Car) {
+        self.front = car.front_tyre.peak();
+        self.rear = car.rear_tyre.peak();
+    }
+
+    /// For a state that no step led to: at the start, and after a reset, a recovery or a change of car. The first one has epoch 0, and
     /// each later one begins a new epoch. Loads and forces are those that the first step will give with hands off.
     pub fn begin<R: Road>(&mut self, car: &Car, road: &R, state: &State) -> Snapshot {
         if self.has_begun {
@@ -107,8 +113,7 @@ impl Observer {
             control,
             rack_force: feedback.rack_force,
             place: road.place(state.chassis.position, &mut near[0]),
-            // The step doesn't know walls yet.
-            last_blow: None,
+            last_blow: state.last_blow,
         }
     }
 }

@@ -1,20 +1,27 @@
-//! Trailbrake: loads a car, opens the window and drives.
+//! Trailbrake: loads a car and a track, opens the window and drives.
 //!
 //! Everything that is only for tests is an option, and `options.rs` lists them.
 
+mod files;
+mod loading;
+mod notice;
 mod options;
+mod painter;
 mod picture;
 mod play;
+mod recording;
 mod rumble;
 mod script;
+mod sound;
 mod statistics;
 
 use options::{Options, Parsed};
-use sim::Car;
 use std::io::Write;
 use std::process::ExitCode;
+use std::time::Instant;
 
 fn main() -> ExitCode {
+    let began = Instant::now();
     let args: Vec<String> = std::env::args().collect();
     let options = match options::parse(&args) {
         Ok(Parsed::Play(options)) => options,
@@ -24,36 +31,33 @@ fn main() -> ExitCode {
         }
         Err(message) => return failed(&format!("{message}\n\n{}", options::USAGE)),
     };
-    match started(&options) {
+    match started(&options, began) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => failed(&message),
     }
 }
 
-fn started(options: &Options) -> Result<(), String> {
-    let car = load(&options.car)?;
-    say(&play::play(options, car)?);
+/// The files come before the window, so that a mistake in one is all that one sees.
+fn started(options: &Options, began: Instant) -> Result<(), String> {
+    let car = files::read_car(&options.car)?;
+    let track = match &options.track {
+        Some(path) => Some(loading::start(path)?),
+        None => None,
+    };
+    say(&play::play(options, car, track, began)?);
     Ok(())
 }
 
-/// Before the window opens, so that a mistake in the file is all that one sees.
-fn load(path: &str) -> Result<Car, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => return Err(format!("can't read the car file {path}: {error}")),
-    };
-    match car_file::parse_car(&text) {
-        Ok(car) => Ok(car),
-        Err(error) => Err(format!("{path}: {error}")),
-    }
-}
-
 /// `println!` would panic if nobody reads the output any more.
-fn say(text: &str) {
+pub fn say(text: &str) {
     let _ = writeln!(std::io::stdout(), "{text}");
 }
 
+pub fn complain(text: &str) {
+    let _ = writeln!(std::io::stderr(), "trailbrake: {text}");
+}
+
 fn failed(message: &str) -> ExitCode {
-    let _ = writeln!(std::io::stderr(), "trailbrake: {message}");
+    complain(message);
     ExitCode::FAILURE
 }

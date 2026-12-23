@@ -93,8 +93,10 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
     }
     if (headless) return TB_OK;
 
+    const bool fullscreen = (config->flags & TB_INIT_FULLSCREEN) != 0;
     const SDL_WindowFlags flags =
-        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN
+        | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
     window = SDL_CreateWindow(title, (int)config->width, (int)config->height, flags);
     if (window == NULL) {
         tb_log("opening the window: %s", SDL_GetError());
@@ -103,14 +105,14 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
     }
     // Tiling window managers let a window float if its limits allow only one size when it appears. So set
     // them first and show it then; otherwise its size would be up to the layout, now and later.
-    tb_platform_set_size(config->width, config->height);
+    if (!fullscreen) tb_platform_set_size(config->width, config->height);
     if (!SDL_ShowWindow(window)) {
         tb_log("showing the window: %s", SDL_GetError());
         tb_platform_shutdown();
         return TB_ERR_PLATFORM;
     }
     // The density is known only once the window is on a monitor.
-    if (pixel_density() != 1.0f) tb_platform_set_size(config->width, config->height);
+    if (!fullscreen && pixel_density() != 1.0f) tb_platform_set_size(config->width, config->height);
     if (!SDL_GetWindowSizeInPixels(window, &last_width, &last_height)) last_width = last_height = 0;
     return TB_OK;
 }
@@ -129,6 +131,12 @@ void tb_platform_shutdown(void) {
 
 SDL_Window *tb_platform_window(void) {
     return window;
+}
+
+// SDL's relative mode. SDL ends it with the focus and takes it up again by itself.
+bool tb_platform_capture_mouse(bool on) {
+    if (SDL_GetWindowRelativeMouseMode(window) == on) return true;
+    return SDL_SetWindowRelativeMouseMode(window, on);
 }
 
 // ---- Gamepads --------------------------------------------------------------------------------
@@ -244,7 +252,9 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
         out->b = event->key.down;
         return out->a >= 0 && out->a < SDL_SCANCODE_COUNT;
     case SDL_EVENT_MOUSE_MOTION: {
-        const float density = pixel_density();
+        // A captured mouse reports its own steps, whatever the monitor's scale.
+        const bool captured = window != NULL && SDL_GetWindowRelativeMouseMode(window);
+        const float density = captured ? 1.0f : pixel_density();
         out->kind = TB_EVENT_MOUSE_MOVE;
         out->x = finite_or(event->motion.xrel * density, 0.0f);
         out->y = finite_or(event->motion.yrel * density, 0.0f);

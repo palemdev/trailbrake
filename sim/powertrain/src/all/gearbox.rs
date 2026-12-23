@@ -10,6 +10,10 @@ const BITE_SHARE: f64 = 1.1;
 const ENGINE_SPAN: f64 = 0.06;
 const LAUNCH_SPAN: f64 = 0.44;
 const GEARBOX_SPAN: f64 = 0.06;
+/// The gearbox's side closes the clutch at the speed that the front wheels would give it, up to this share away from
+/// its own. Driven wheels swing on their tyres, and a clutch that followed them would feed the swing until the car
+/// shudders.
+const STEADY_SPAN: f64 = 0.3;
 /// Engine and gearbox turn alike when they are much closer than this, in rad/s.
 const MATCH_SPAN: f64 = 10.0;
 /// Of the clutch's capacity: what slows down an engine that is ahead of the gearbox at a closed
@@ -17,13 +21,20 @@ const MATCH_SPAN: f64 = 10.0;
 const SLOWING_SHARE: f64 = 0.15;
 const PULLING_SHARE: f64 = 0.3;
 const CUT_SPAN: f64 = 0.1;
+/// The further surplus over which an engine that is too fast for a launch loses its hold on the wheels. It is so wide
+/// that the clutch takes a quarter of a second to bite while such an engine slows down, as at any other launch.
+const CALM_SPAN: f64 = 0.9;
 /// Throttle for each rad/s that the engine is too slow for the next gear.
 const BLIP_GAIN: f64 = 0.05;
 /// A downshift is refused if it would take the engine beyond this multiple of its limit.
 const OVERREV_SHARE: f64 = 1.02;
-/// A shift down into neutral or reverse is refused while a wheel turns faster than this, in rad/s. Otherwise one
-/// downshift too many before a corner would leave the car without an engine.
-const STANDSTILL: f64 = 10.0;
+/// The clutch opens between these multiples of the limit, if the wheels would turn the engine as fast as that. It takes
+/// wheels that were locked when a gear went in and then roll again.
+const OPENING_SHARE: f64 = 1.05;
+const OPEN_SHARE: f64 = 1.15;
+/// A shift down into neutral or reverse is refused while a wheel turns forward faster than this, in rad/s, or would if
+/// it weren't locked. Otherwise one downshift too many before a corner would leave the car without an engine.
+const CRAWL: f64 = 10.0;
 
 /// Engine speed divided by the speed of the differential's cage: 0 in neutral, negative in reverse.
 pub(super) fn ratio(params: &PowertrainParams, gear: i32) -> f64 {
@@ -42,13 +53,21 @@ fn cage_speed(state: &PowertrainState) -> f64 {
     0.5 * (state.wheel_spin[2] + state.wheel_spin[3])
 }
 
-/// Any wheel will do, since some may be locked.
-fn is_near_standstill(state: &PowertrainState) -> bool {
-    let mut fastest: f64 = 0.0;
+/// How fast the differential's cage would turn if the rear wheels rolled, in case that they are locked.
+fn rolling_speed(state: &PowertrainState, road_spin: f64) -> f64 {
+    cage_speed(state).max(state.wheel_spin[0]).max(state.wheel_spin[1]).max(road_spin)
+}
+
+/// Whether neutral and then reverse may go in. Any wheel will do, since some may be locked. A car that rolls backwards
+/// already may go on so, unless that is too fast for the engine.
+fn may_reverse(params: &PowertrainParams, state: &PowertrainState, road_spin: f64) -> bool {
+    let (mut ahead, mut back) = (road_spin, road_spin);
     for spin in state.wheel_spin {
-        fastest = fastest.max(spin.abs());
+        ahead = ahead.max(spin);
+        back = back.min(spin);
     }
-    fastest < STANDSTILL
+    // A NaN is no speed to change gear at.
+    road_spin < CRAWL && ahead < CRAWL && back * ratio(params, -1) < OVERREV_SHARE * params.speed_limit
 }
 
 fn is_shifting(state: &PowertrainState) -> bool {
@@ -56,7 +75,7 @@ fn is_shifting(state: &PowertrainState) -> bool {
 }
 
 /// The gear next to the present one, if there is one and the car isn't too fast for it.
-fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32) -> Option<i32> {
+fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32, road_spin: f64) -> Option<i32> {
     let top = params.gear_ratios.len() as i32;
     if direction > 0 {
         return if state.gear < top { Some(state.gear + 1) } else { None };
@@ -66,24 +85,24 @@ fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32)
     }
     let next = state.gear - 1;
     let is_safe = if next < 1 {
-        is_near_standstill(state)
+        may_reverse(params, state, road_spin)
     } else {
-        cage_speed(state) * ratio(params, next) < OVERREV_SHARE * params.speed_limit
+        rolling_speed(state, road_spin) * ratio(params, next) < OVERREV_SHARE * params.speed_limit
     };
     if is_safe { Some(next) } else { None }
 }
 
-fn start(params: &PowertrainParams, state: &mut PowertrainState, direction: i32) {
-    if let Some(next) = neighbour(params, state, direction) {
+fn start(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, road_spin: f64) {
+    if let Some(next) = neighbour(params, state, direction, road_spin) {
         state.next_gear = next;
         state.shift_left = params.shift_time;
     }
 }
 
 /// Starts a shift, or lets it wait for the current one. A second one that would wait is dropped.
-fn request(params: &PowertrainParams, state: &mut PowertrainState, direction: i32) {
+fn request(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, road_spin: f64) {
     if !is_shifting(state) {
-        start(params, state, direction);
+        start(params, state, direction, road_spin);
     } else if state.queued_shift == 0 {
         state.queued_shift = direction;
     }
@@ -95,21 +114,28 @@ fn new_requests(now: u32, seen: u32) -> i32 {
     if count > 2 { 2 } else { count as i32 }
 }
 
-fn take_requests(params: &PowertrainParams, state: &mut PowertrainState, up: u32, down: u32) {
+fn take_requests(params: &PowertrainParams, state: &mut PowertrainState, up: u32, down: u32, road_spin: f64) {
     let net = new_requests(up, state.seen_up) - new_requests(down, state.seen_down);
     state.seen_up = up;
     state.seen_down = down;
     let direction = if net > 0 { 1 } else { -1 };
     if net != 0 {
-        request(params, state, direction);
+        request(params, state, direction, road_spin);
     }
     if net > 1 || net < -1 {
-        request(params, state, direction);
+        request(params, state, direction, road_spin);
     }
 }
 
 /// Brings the current shift forward, and then looks for new requests.
-pub(super) fn advance(params: &PowertrainParams, state: &mut PowertrainState, up: u32, down: u32, dt: f64) {
+pub(super) fn advance(
+    params: &PowertrainParams,
+    state: &mut PowertrainState,
+    up: u32,
+    down: u32,
+    road_spin: f64,
+    dt: f64,
+) {
     if is_shifting(state) {
         state.shift_left -= dt;
         // Half a step absorbs the rounding of many small subtractions.
@@ -119,11 +145,11 @@ pub(super) fn advance(params: &PowertrainParams, state: &mut PowertrainState, up
             let queued = state.queued_shift;
             state.queued_shift = 0;
             if queued != 0 {
-                start(params, state, queued);
+                start(params, state, queued, road_spin);
             }
         }
     }
-    take_requests(params, state, up, down);
+    take_requests(params, state, up, down, road_spin);
 }
 
 /// How far the engine is ahead of the gearbox, in rad/s.
@@ -136,15 +162,25 @@ fn likeness(lead: f64) -> f64 {
     clamp(1.0 - lead.abs() / MATCH_SPAN, 0.0, 1.0)
 }
 
-/// The torque that the clutch is closed for at this speed of one of its sides.
-fn closed_for(params: &PowertrainParams, speed: f64, span_share: f64) -> f64 {
+/// How far one side of the clutch is beyond the speed where it starts to bite, by the span over which it closes.
+fn beyond_bite(params: &PowertrainParams, speed: f64, span_share: f64) -> f64 {
     let bite = BITE_SHARE * params.idle_speed;
     let span = (params.speed_limit - params.idle_speed) * span_share;
-    params.clutch_capacity * clamp(math::divide_or(speed - bite, span, 0.0), 0.0, 1.0)
+    math::divide_or(speed - bite, span, 0.0)
+}
+
+/// The torque that the clutch is closed for at this speed of one of its sides.
+fn closed_for(params: &PowertrainParams, speed: f64, span_share: f64) -> f64 {
+    params.clutch_capacity * clamp(beyond_bite(params, speed, span_share), 0.0, 1.0)
+}
+
+/// The part of the range over which the engine's speed closes the clutch.
+fn engine_span(asked: f64) -> f64 {
+    ENGINE_SPAN + LAUNCH_SPAN * asked
 }
 
 fn closed_by_engine(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64 {
-    closed_for(params, state.engine_speed, ENGINE_SPAN + LAUNCH_SPAN * asked)
+    closed_for(params, state.engine_speed, engine_span(asked))
 }
 
 /// What the engine would make at its speed if the driver's throttle reached it.
@@ -169,24 +205,59 @@ pub(super) fn throttle(params: &PowertrainParams, state: &PowertrainState, asked
     asked * (1.0 - cut * (1.0 - likeness(lead)))
 }
 
+/// The most torque that a clutch passes on whose engine is ahead of the gearbox by more than a little. `by_engine` is
+/// what it is closed for at the engine's speed, and `standing` is 1 for wheels that are too slow for a closed clutch and
+/// 0 for those that aren't.
+///
+/// That is what the throttle asks of the engine, or a little more to slow it down after an upshift. But the first gear may
+/// also go in while the engine howls in neutral. Its flywheel would then throw the car forward or spin the wheels up to
+/// the limiter. So as long as the car stands, a fast engine first gets back to the speed of a launch, against a light
+/// clutch or, at a closed throttle, against an open one.
+fn passed_on(params: &PowertrainParams, state: &PowertrainState, asked: f64, by_engine: f64, standing: f64) -> f64 {
+    let wanted = wanted(params, state, asked);
+    let slowing = SLOWING_SHARE * params.clutch_capacity * (1.0 - standing * (1.0 - asked));
+    let passed = by_engine.min(wanted.max(slowing));
+    // The engine settles at a launch where the clutch would pass on what it makes, so this is about 0 there.
+    let surplus = beyond_bite(params, state.engine_speed, engine_span(asked))
+        - math::divide_or(wanted, params.clutch_capacity, 0.0);
+    let calm = standing * clamp((surplus - CUT_SPAN) / CALM_SPAN, 0.0, 1.0);
+    passed - calm * (passed - slowing).max(0.0)
+}
+
+/// The gearbox's speed without the swing of the driven wheels on their tyres.
+fn steady_speed(params: &PowertrainParams, state: &PowertrainState, gearbox: f64) -> f64 {
+    let rolling = 0.5 * (state.wheel_spin[0] + state.wheel_spin[1]) * ratio(params, state.gear);
+    let span = STEADY_SPAN * gearbox.abs();
+    clamp(rolling, gearbox - span, gearbox + span)
+}
+
+/// 1, or less for a gearbox that would turn the engine far beyond its limit.
+fn protection(params: &PowertrainParams, gearbox: f64) -> f64 {
+    let speed = math::divide_or(gearbox, params.speed_limit, 0.0);
+    clamp((OPEN_SHARE - speed) / (OPEN_SHARE - OPENING_SHARE), 0.0, 1.0)
+}
+
 /// The most torque that the automatic clutch passes on now. It opens for a shift, in neutral, and
 /// before the engine gets as slow as idling, which is the anti-stall.
 ///
 /// It closes as a good driver would. Once engine and gearbox turn alike it is as closed as the faster
 /// of them allows, so the car can pull from low speeds. An engine that is ahead, as at a launch or after
 /// an upshift, passes on no more than what the throttle asks of it. So its flywheel can't break the
-/// tyres' grip. One that is behind is pulled up gently for the same reason.
+/// tyres' grip. One that is behind is pulled up gently for the same reason, and not beyond what it can bear.
 pub(super) fn clutch_limit(params: &PowertrainParams, state: &PowertrainState, asked: f64) -> f64 {
     if is_shifting(state) || state.gear == 0 || state.is_stalled {
         return 0.0;
     }
     let lead = lead(params, state);
+    let gearbox = state.engine_speed - lead;
     let by_engine = closed_by_engine(params, state, asked);
-    let alike = by_engine.max(closed_for(params, state.engine_speed - lead, GEARBOX_SPAN));
+    let by_gearbox = closed_for(params, steady_speed(params, state, gearbox), GEARBOX_SPAN);
+    let alike = by_engine.max(by_gearbox);
     let slipping = if lead > 0.0 {
-        by_engine.min(wanted(params, state, asked).max(SLOWING_SHARE * params.clutch_capacity))
+        let standing = 1.0 - math::divide_or(by_gearbox, params.clutch_capacity, 1.0);
+        passed_on(params, state, asked, by_engine, standing)
     } else {
         alike.min(PULLING_SHARE * params.clutch_capacity)
     };
-    slipping + (alike - slipping) * likeness(lead)
+    (slipping + (alike - slipping) * likeness(lead)) * protection(params, gearbox)
 }

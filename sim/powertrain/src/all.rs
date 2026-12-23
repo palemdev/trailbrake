@@ -130,6 +130,9 @@ pub struct PowertrainInput {
     /// The greatest moment of rolling resistance on each wheel. It is friction against the ground, so
     /// it holds a wheel at rest as a brake does, but neither the upright nor the body reacts it.
     pub rolling_limit: [f64; 4],
+    /// How fast the wheels would turn in rad/s if they all rolled along with the car, below 0 for one that goes
+    /// backwards. The gearbox goes by it when wheels are locked.
+    pub road_spin: f64,
     pub dt: f64,
 }
 
@@ -166,7 +169,7 @@ pub fn step(params: &PowertrainParams, state: &mut PowertrainState, input: &Powe
         return PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [0.0; 4], clutch_torque: 0.0, engine_torque: 0.0 };
     }
     let asked = clamp(input.throttle, 0.0, 1.0);
-    gearbox::advance(params, state, input.shift_up, input.shift_down, dt);
+    gearbox::advance(params, state, input.shift_up, input.shift_down, input.road_spin, dt);
     let throttle = gearbox::throttle(params, state, asked);
     let engine_torque = engine::torque(params, state, throttle, asked);
     let clutch_limit = gearbox::clutch_limit(params, state, asked);

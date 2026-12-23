@@ -1,0 +1,148 @@
+//! Laps a track with the car at its limit, headless: it plans a line and its speeds, practises, and then drives.
+//!
+//!     lap TRACK [laps N] [car FILE] [out FOLDER] [check] [unpractised] [grip SHARE] [survey]
+//!
+//! `TRACK` is a track file, or `oval` or `harbour`, which are built in. It prints the laps and the corners. `out` writes
+//! plots and tables, and `check` fails unless all goes as it should. `grip 1.2` drives without practice as if the tyres
+//! had 20% more grip than they have, to see what happens beside the track. `survey` looks for steps in the ground.
+//!
+//! It exits with 1 if a check fails or a file can't be written, and with 2 if it can't start.
+
+mod check;
+mod corners;
+mod layout;
+mod output;
+mod practice;
+mod run;
+mod survey;
+#[cfg(test)]
+mod tests;
+
+use driver::Style;
+use layout::{Circuit, Layout};
+use sim::Car;
+use std::process::ExitCode;
+
+const USAGE: &str = "usage: lap TRACK [laps N] [car FILE] [out FOLDER] [check] [unpractised] [grip SHARE] [survey]
+TRACK is a track file, or one of the built-in oval and harbour";
+
+const CAR_FILE: &str = "content/cars/roadster.car";
+
+struct Wishes {
+    track: String,
+    laps: usize,
+    car: String,
+    out: Option<String>,
+    is_check: bool,
+    wants_practice: bool,
+    grip: f64,
+    is_survey: bool,
+}
+
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().collect();
+    let Some(wishes) = wishes(&words) else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    match start(&wishes) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn wishes(words: &[String]) -> Option<Wishes> {
+    let mut wishes = Wishes {
+        track: words.get(1)?.clone(),
+        laps: 10,
+        car: String::from(CAR_FILE),
+        out: None,
+        is_check: false,
+        wants_practice: true,
+        grip: Style::FAST.grip,
+        is_survey: false,
+    };
+    let mut i = 2;
+    while i < words.len() {
+        match words[i].as_str() {
+            "check" => wishes.is_check = true,
+            "unpractised" => wishes.wants_practice = false,
+            "survey" => wishes.is_survey = true,
+            name => {
+                let value = words.get(i + 1)?;
+                match name {
+                    "laps" => wishes.laps = value.parse().ok().filter(|laps| (1..=1000).contains(laps))?,
+                    "car" => wishes.car = value.clone(),
+                    "grip" => {
+                        wishes.grip = value.parse().ok().filter(|grip| (0.3..=2.0).contains(grip))?;
+                        wishes.wants_practice = false;
+                    }
+                    "out" => wishes.out = Some(value.clone()),
+                    _ => return None,
+                }
+                i += 1;
+            }
+        }
+        i += 1;
+    }
+    Some(wishes)
+}
+
+fn read(path: &str) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))
+}
+
+fn start(wishes: &Wishes) -> Result<bool, String> {
+    let car = car_file::parse_car(&read(&wishes.car)?).map_err(|error| format!("{}: {error}", wishes.car))?;
+    match wishes.track.as_str() {
+        "oval" => Ok(go(wishes, &car, &Circuit::oval())),
+        "harbour" => Ok(go(wishes, &car, &Circuit::harbour())),
+        path => {
+            let track = track::parse_track(&read(path)?).map_err(|error| format!("{path}: {error}"))?;
+            Ok(go(wishes, &car, &track))
+        }
+    }
+}
+
+/// Whether all went well.
+fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L) -> bool {
+    if wishes.is_survey {
+        survey::print(&survey::survey(layout));
+    }
+    let style = Style { grip: wishes.grip, ..Style::FAST };
+    let practised = practice::practise(car, layout, &style, wishes.wants_practice);
+    let plan = &practised.plan;
+    output::practice(&practised);
+    let driven = run::drive(car, layout, &practised.limits, plan, &run::Orders::plain(wishes.laps, plan));
+    output::laps(&driven.laps, plan);
+    output::accidents(&driven);
+    if driven.laps.len() > 1 {
+        output::corners(plan, &driven.recorder.lap(driven.laps.len() as u32));
+    }
+    let mut is_well = driven.fault.is_none() && driven.laps.len() == wishes.laps;
+    if let Some(folder) = &wishes.out {
+        if let Err(error) = output::files(folder, name_of(&wishes.track), &practised, &driven) {
+            eprintln!("{folder}: {error}");
+            is_well = false;
+        }
+    }
+    if wishes.is_check {
+        let mut report = check::Report::new();
+        check::laps(&mut report, wishes.laps, plan, &driven);
+        check::determinism(&mut report, car, layout, &practised);
+        check::timestep(&mut report, car, layout, &practised);
+        check::troubles(&mut report, car, layout, &practised);
+        is_well &= report.finish();
+    }
+    is_well
+}
+
+/// Without the folders and the ending.
+fn name_of(path: &str) -> &str {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    file.split('.').next().unwrap_or(file)
+}

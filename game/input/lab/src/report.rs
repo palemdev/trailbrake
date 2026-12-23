@@ -39,5 +39,6 @@ pub fn name_of(source: Source) -> &'static str {
     match source {
         Source::Gamepad => "stick   ",
         Source::Keyboard => "keyboard",
+        Source::Mouse => "mouse   ",
     }
 }

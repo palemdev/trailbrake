@@ -1,0 +1,147 @@
+use std::marker::Model;
+
+/// The bytes that have been written so far. Contracts see it as the list of those bytes.
+#[derive(Drop)]
+pub struct Writer {
+    bytes: Vec<u8>,
+}
+
+impl Model for Writer {
+    ghost Value = { List ℕ };
+    ghost Writer = { λ bytes. bytes };
+}
+
+impl Writer {
+    #[total]
+    pub fn new() -> Writer
+        ensures { result ≡ [] }
+    {
+        Writer { bytes: Vec::new() }
+    }
+
+    /// Writes after what `bytes` holds, so a cleared vector's memory can be used again.
+    #[total]
+    pub fn after(bytes: Vec<u8>) -> Writer
+        ensures { result ≡ bytes }
+    {
+        Writer { bytes }
+    }
+
+    #[total]
+    pub fn finish(self) -> Vec<u8>
+        ensures { result ≡ self }
+    {
+        let Writer { bytes } = self;
+        bytes
+    }
+
+    /// The first bytes of a file or a packet, which say what it is and which version of the format it has.
+    #[total]
+    pub fn write_header(&mut self, magic: u32, version: u16)
+        ensures { specs.Writes (specs.header magic) version self.old self.new }
+    {
+        self.write_u32(magic);
+        self.write_u16(version);
+    }
+
+    #[total]
+    pub fn write_u8(&mut self, value: u8)
+        ensures { specs.Writes specs.u8 value self.old self.new }
+    {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
+
+    #[total]
+    pub fn write_u16(&mut self, value: u16)
+        ensures { specs.Writes specs.u16 value self.old self.new }
+    {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
+
+    #[total]
+    pub fn write_u32(&mut self, value: u32)
+        ensures { specs.Writes specs.u32 value self.old self.new }
+    {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
+
+    #[total]
+    pub fn write_u64(&mut self, value: u64)
+        ensures { specs.Writes specs.u64 value self.old self.new }
+    {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+    }
+
+    #[total]
+    pub fn write_i32(&mut self, value: i32)
+        ensures { specs.Writes specs.i32 value self.old self.new }
+    {
+        self.write_u32(value.cast_unsigned());
+    }
+
+    #[total]
+    pub fn write_i64(&mut self, value: i64)
+        ensures { specs.Writes specs.i64 value self.old self.new }
+    {
+        self.write_u64(value.cast_unsigned());
+    }
+
+    #[total]
+    pub fn write_bool(&mut self, value: bool)
+        ensures { specs.Writes specs.bool value self.old self.new }
+    {
+        self.write_u8(if value { 1 } else { 0 });
+    }
+
+    /// Writes the float's bits, so a NaN keeps its sign and payload.
+    #[total]
+    pub fn write_f32(&mut self, value: f32)
+        ensures { specs.Writes specs.f32 value self.old self.new }
+    {
+        self.write_u32(value.to_bits());
+    }
+
+    /// Writes the float's bits, so a NaN keeps its sign and payload.
+    #[total]
+    pub fn write_f64(&mut self, value: f64)
+        ensures { specs.Writes specs.f64 value self.old self.new }
+    {
+        self.write_u64(value.to_bits());
+    }
+
+    /// Writes a number that is often small: one byte below 128, two below 16384, and ten at most.
+    #[total]
+    pub fn write_short_u64(&mut self, value: u64)
+        ensures { specs.Writes specs.short_u64 value self.old self.new }
+    {
+        self.write_groups(value, 9);
+    }
+
+    /// One byte, and at most `more` after it.
+    #[total]
+    fn write_groups(&mut self, value: u64, more: u32)
+        requires { value < 2 * 128 ^ more }
+        ensures { specs.Writes (specs.grouped more) value self.old self.new }
+    {
+        if more == 0 || value < 128 {
+            self.write_u8(value as u8);
+            return;
+        }
+        self.write_u8((128 + value % 128) as u8);
+        self.write_groups(value / 128, more - 1);
+    }
+
+    /// Writes the length and then the bytes. If there are more than `limit`, it writes nothing and gives `None`.
+    #[total]
+    pub fn write_bytes(&mut self, value: &[u8], limit: u32) -> Option<()>
+        ensures written { result ≡ Some tt → specs.Writes (specs.byte_string limit) value.now self.old self.new }
+        ensures refused { result ≡ None → (limit < length value.now) × (self.new ≡ self.old) }
+    {
+        if value.len() > limit as usize {
+            return None;
+        }
+        self.write_u32(value.len() as u32);
+        self.bytes.extend_from_slice(value);
+        Some(())
+    }
+}

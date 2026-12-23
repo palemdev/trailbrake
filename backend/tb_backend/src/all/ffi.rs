@@ -12,6 +12,7 @@ pub const INIT_VALIDATION: u32 = 1;
 pub const INIT_HEADLESS: u32 = 2;
 pub const INIT_NO_AUDIO: u32 = 4;
 pub const INIT_VSYNC: u32 = 8;
+pub const INIT_FULLSCREEN: u32 = 16;
 
 pub const SKIPPED: i32 = 1;
 
@@ -51,6 +52,8 @@ unsafe extern "C" {
     pub safe fn tb_window_set_size(width: u32, height: u32) -> i32;
     pub safe fn tb_window_minimise() -> i32;
     pub safe fn tb_window_restore() -> i32;
+    pub safe fn tb_window_toggle_fullscreen() -> i32;
+    pub safe fn tb_mouse_capture(on: u32) -> i32;
     pub safe fn tb_stats(out: &mut Stats) -> i32;
 
     pub safe fn tb_mesh_create(vertices: &[Vertex], indices: &[u32]) -> i32;

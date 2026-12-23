@@ -1,6 +1,6 @@
 # M1b working notes: the real car and track
 
-M1b ends when the car laps a real track: walls, kerbs, grass, lap times and sound, with the vehicle test suite of [the plan](PLAN.md), section 7, passing. Read [CONVENTIONS.md](CONVENTIONS.md) first: it says how to write and add a package, and which traps Rattle has. [TRACK.md](TRACK.md) says what the track is like.
+The owner accepted it on 2026-12-23. It ended with the car lapping a real track: walls, kerbs, grass, lap times and sound, with the vehicle test suite of [the plan](PLAN.md), section 7, passing. Read [CONVENTIONS.md](CONVENTIONS.md) first: it says how to write and add a package, and which traps Rattle has. [TRACK.md](TRACK.md) says what the track is like.
 
 ## Pieces
 
@@ -22,9 +22,30 @@ M1b ends when the car laps a real track: walls, kerbs, grass, lap times and soun
 
 The orchestrator owns `types`, `sim/math`, `text`, `backend`, `docs` and `ci.sh`. If one of these lacks something, work around it in your own package, and say so in your report.
 
+## Controls
+
+| Does | Gamepad | Keyboard |
+|---|---|---|
+| Steer | Left stick | A and D, or left and right |
+| Throttle | Right trigger | W or up |
+| Brake | Left trigger | S or down |
+| Shift up, down | Right, left shoulder | E, Q |
+| Back to the start | Back (view) | R |
+| Back on the track | X | T |
+| Pause | Start (menu) | Escape or P |
+| Next camera | Y | C |
+| Mouse steering | | M |
+| Reload the car file | | F5 |
+| Fullscreen or window | | F11 |
+| Quit, in a pause | | F10 |
+
+With the mouse, the left button is the throttle, the right one the brake, the middle one centres the wheel, and scrolling shifts.
+
+The game opens in fullscreen, or with `--window` in a window. On Hyprland, `tools/play` and the installed test version first go to the next workspace without windows.
+
 ## Track files
 
-The track and the content agree on this format of `tb_text`. Distances run along the centreline from the start line, the way one drives, and wrap at the end. `side` is `1` for left and `-1` for right.
+The track and the content agree on this format of `tb_text`. Distances run along the centreline from the start line, the way one drives, and wrap at the end. A `from` or `to` within 0.1 m of the lap's length is the start line. `side` is `1` for left and `-1` for right. A range whose ends are equal is the whole lap. Offsets and widths are along the surface.
 
 | Section | Holds |
 |---|---|
@@ -32,10 +53,10 @@ The track and the content agree on this format of `tb_text`. Distances run along
 | `[centreline]` | Rows of `x y z`: points of a closed, smooth curve. The first is on the start line and isn't repeated at the end. |
 | `[profile]` | Rows of `distance left right banking`: the asphalt's width on each side in m, and the angle in rad by which the surface leans, positive if its left side is higher. It is blended smoothly between rows. |
 | `[kerbs]` | Rows of `from to side width height` |
-| `[ground]` | Rows of `from to side kind width`, from the edge of the asphalt or kerb outwards, in the order in which they lie. `kind` is 0 asphalt, 2 grass and 3 gravel. Beyond the last there is grass. |
-| `[walls]` | Rows of `from to side offset height`, the offset from the centreline |
+| `[ground]` | Rows of `from to side kind width`, from the edge of the asphalt or kerb outwards, in the order in which they lie. `kind` is 0 asphalt (run-off, so a car with all wheels there is off the track), 2 grass and 3 gravel. Beyond the last there is grass. |
+| `[walls]` | Rows of `from to side offset height`, the offset from the centreline. Rows that meet are one wall. |
 | `[stands]` | Rows of `from to side offset depth height`: grandstands, for the picture only |
-| `[trees]` | Rows of `from to side offset depth density`: forest, for the picture only |
+| `[trees]` | Rows of `from to side offset depth density`: forest, for the picture only. The density is trees per m². |
 
 ## Rules for every agent
 

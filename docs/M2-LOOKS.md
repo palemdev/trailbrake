@@ -77,16 +77,16 @@ content/cars/roadster.model   game/model, a new crate       → parts, uploaded 
 
 | Part | Triangles, at most | Moves |
 |---|---|---|
-| Body with lamp housings, mirrors, hoops | 30,000 | with the body |
-| Cabin: tub, dashboard, seats, pedals | 12,000 | with the body |
-| Driver, hidden in the cockpit camera | 4,000 | with the body |
-| Steering wheel | 2,500 | round its axis |
+| Body with lamp housings, mirrors, hoops | 45,000 | with the body |
+| Cabin: tub, dashboard, seats, pedals | 16,000 | with the body |
+| Driver, hidden in the cockpit camera | 5,000 | with the body |
+| Steering wheel | 3,500 | round its axis |
 | Glass: windscreen, lamp covers | 500 | with the body, see-through |
-| Brake lamps | 300 | with the body, bright while braking |
-| Tyre, rim and disc, front and rear; the tyre apart | 3,500 a wheel | steer, lean, spin; the right side is mirrored |
-| Caliper, front and rear | 300 a wheel | steer and lean; mirrored |
+| Brake lamps | 600 | with the body, bright while braking |
+| Tyre, rim and disc, front and rear; the tyre apart | 5,000 a wheel | steer, lean, spin; the right side is mirrored |
+| Caliper, front and rear | 400 a wheel | steer and lean; mirrored |
 
-About 65,000 triangles. Soft shade in corners is worked out by Blender and stored per vertex.
+About 84,000 triangles with all four wheels, and at most 92,000. Soft shade in corners is worked out by Blender and stored per vertex.
 
 **It has to fit the simulation.** The converter reads `roadster.car` too and checks, on triangles and not only on corners: wheel places and sizes to 5 mm; the outline against `[body]`, which is what hits walls, to 30 mm; tyres clear of the arches at full lock and full bump; nothing solid within 15 cm of the eye, nor between it and the road; the driver on the left. The game checks only wheel places and sizes, to 20 mm, since the car file may have been tuned.
 

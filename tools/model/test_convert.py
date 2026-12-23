@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import convert
 import fit
 from box_car import Car
+import gltf
 from gltf import ModelError
 
 CAR = (convert.TOP / "content/cars/roadster.car").read_text()
@@ -131,6 +132,18 @@ class Contract(unittest.TestCase):
         self.refused_json("a colour that", colourful)
         self.refused_json("is normalized, or lacks it", lambda j: [own.pop("normalized", 0) for own in j["accessors"]])
 
+    def test_each_point_has_its_own_sky(self):
+        for kind in (gltf.FLOAT, gltf.BYTE, gltf.SHORT):
+            car = Car()
+            wanted = [0.0, 0.2, 0.6, 1.0]
+            part, material = next(iter(car.skies))
+            car.skies[part, material] = (wanted, kind)
+            node = gltf.read(car.file(), convert.LOOKS)[part]
+            opens = next(piece.opens for piece in node.pieces if piece.material == material)
+            self.assertGreater(len(opens), len(wanted))
+            for i, own in enumerate(opens):
+                self.assertAlmostEqual(own, wanted[i % len(wanted)], places=4)
+
 
 class Fit(unittest.TestCase):
     """Each check fails for a car with one mistake, and no other does."""
@@ -226,8 +239,8 @@ class Fit(unittest.TestCase):
         _, own = convert.convert(car.file(), CAR)
         self.assertTrue(any(fault.startswith("glass") and "wind against" in fault for fault in own.faults))
         car = Car()
-        car.boxes["brake_lamps"] *= 26
-        self.fails(car, "brake_lamps: 312 triangles")
+        car.boxes["brake_lamps"] *= 51
+        self.fails(car, "brake_lamps: 612 triangles")
 
     def test_a_turn_by_the_series(self):
         import math

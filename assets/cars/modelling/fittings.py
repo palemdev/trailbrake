@@ -5,8 +5,8 @@ import numpy as np
 from . import surface
 from .body import Arch, deeper
 from .dimensions import SEAT
-from .shapes import bar, creased, lathe, loft, ring, slab
-from .surface import FROM_AHEAD, Mesh, Outline, clip, grid, joined, rounded, rounded_edge, unit
+from .shapes import aimed, bar, bezel, bolt, creased, dome, lathe, loft, ring, slab
+from .surface import FROM_AHEAD, FROM_THE_SIDE, Mesh, Outline, clip, evenly, grid, joined, rounded, rounded_edge, unit
 
 HOOP_BAR = 0.019
 
@@ -20,6 +20,8 @@ def build(car, add, panels, ground, lamp_frame):
     hoops(car, add)
     windscreen(add, ground)
     mirrors(add, ground)
+    openings(add, panels, ground)
+    fuel_cap(add, ground)
 
 
 def wells(car, add, panels):
@@ -69,11 +71,7 @@ def floor(car, add, panels):
 
 
 def tail(car, add, panels, ground):
-    # The lamps lie in the dark panel, and follow it.
-    behind = lambda p: p[:, 0] < -1.5
-    lamp = Outline(rounded([(0.34, 0.545), (0.575, 0.545), (0.590, 0.615), (0.34, 0.615)], [0.034, 0.030, 0.030, 0.034]), *FROM_AHEAD, behind)
-    dense = panels.dense("tail panel")
-    add("brake_lamps", "brake lamp", pill(dense, lamp, 18, 0.003, 0.012, 1))
+    tail_lamps(add, panels)
     # The ramp of the diffuser, its fins, and two pipes between them.
     ramp = [[(-1.41, y, 0.118), (-1.55, y, 0.150), (-1.67, y, 0.215), (-1.712, y, 0.262), (-1.715, y, 0.335)] for y in (0.0, 0.25, 0.56)]
     add("body", "dark plastic", facing(grid(ramp), (0, 0, -1)))
@@ -95,26 +93,143 @@ def tail(car, add, panels, ground):
     add("body", "dark plastic", facing(grid([ring((-1.755, 0.062, 0.318), (0, size, 0), (0, 0, size), 2, 16) for size in (0.0, 0.037)], closed=True), (-1, 0, 0)))
 
 
+def tail_lamps(add, panels):
+    """In the dark panel, which they follow: a band of light round three cells, in a thin frame of metal."""
+    skin = Skin(panels.dense("tail panel"), (1, 0, 0))
+
+    def drawn(corners, radii, by):
+        """The line, moved inwards by so much. Each round corner has five places."""
+        middle = np.mean(corners, axis=0)
+        moved = [np.asarray(c, float) + by * np.sign(middle - c) for c in corners]
+        return [(0, y, z) for y, z in rounded(moved, [max(radius - by, 0) for radius in radii], 1.0)]
+
+    frame = lambda by: drawn([(0.34, 0.545), (0.575, 0.545), (0.590, 0.615), (0.34, 0.615)], [0.034, 0.030, 0.030, 0.034], by)
+    add("body", "alloy", skin.raised([(frame(-0.0050), -0.014), (frame(-0.0050), -0.0065), (frame(-0.0010), -0.0050), (frame(-0.0008), -0.014)]))
+    add("brake_lamps", "brake lamp", skin.raised([(frame(0.0), -0.014), (frame(0.0004), -0.0045), (frame(0.0025), -0.0025), (frame(0.0090), -0.0035), (frame(0.0100), -0.014)]))
+    for corners, radii in (
+        ([(0.3555, 0.5590), (0.4240, 0.5590), (0.4240, 0.6010), (0.3555, 0.6010)], [0.0175, 0, 0, 0.0175]),
+        ([(0.4280, 0.5590), (0.4960, 0.5590), (0.4960, 0.6010), (0.4280, 0.6010)], [0, 0, 0, 0]),
+        ([(0.5000, 0.5590), (0.5670, 0.5590), (0.5765, 0.6010), (0.5000, 0.6010)], [0, 0.0165, 0.0165, 0]),
+    ):
+        add("brake_lamps", "brake lamp", skin.raised([(drawn(corners, radii, 0.0), -0.014), (drawn(corners, radii, 0.0), -0.0080), (drawn(corners, radii, 0.0030), -0.0055)], True))
+
+
+class Skin:
+    """Puts lines that are drawn on a plane onto a piece of the skin. `way` is where one looks to while drawing."""
+
+    def __init__(self, mesh, way):
+        from mathutils.bvhtree import BVHTree
+
+        self.mesh, self.way, self.tree = mesh, np.asarray(way, float), BVHTree.FromPolygons(mesh.points.tolist(), mesh.triangles.tolist())
+
+    def at(self, place, high=0.0):
+        """What is so high above the skin at this place of the plane."""
+        start = np.asarray(place, float) - self.way * (3.0 + np.asarray(place) @ self.way)
+        found, _, face, _ = self.tree.ray_cast(start.tolist(), self.way.tolist())
+        if found is None:
+            found, _, face, _ = self.tree.find_nearest((np.asarray(place) + self.way * ((self.mesh.points[0] - place) @ self.way)).tolist())
+        return np.array(found) + high * unit(self.mesh.normals[self.mesh.triangles[face]].sum(axis=0))
+
+    def raised(self, lines, is_filled=False):
+        """A solid through closed lines with as many places each, and each so high. The last one can be filled."""
+        rows = [[self.at(p, high) for p in line] for line, high in lines]
+        if is_filled:
+            rows.append([np.mean(rows[-1], axis=0)] * len(rows[-1]))
+        mesh = creased(grid(rows, closed=True), 40)
+        # The highest line looks out of the skin.
+        top = int(np.argmax([high for _, high in lines]))
+        own = np.isin(np.round(mesh.points, 6).view([("", float)] * 3).ravel(), np.round(np.array(rows[top]), 6).view([("", float)] * 3).ravel())
+        return mesh if np.sum(mesh.normals[own] @ -self.way) > 0 else mesh.flipped()
+
+
 def facing(mesh, way):
     return mesh if np.sum(mesh.normals @ np.asarray(way, float)) > 0 else mesh.flipped()
 
 
 def pill(dense, outline, most, depth, high, steps=2):
     """A lamp with round ends that follows the skin at this depth, and stands out from its housing by `high`."""
-    piece = deeper(surface.thin(clip(dense, -outline.at(dense) - 0.003), most, 0.0008 / steps), depth)
+    return lens(dense, -outline.at(dense) - 0.003, most, depth, high, 0.003, steps)
+
+
+def lens(dense, inside, most, depth, high, radius=0.0015, steps=1):
+    """What `inside` says is positive, as a plate that follows the skin at this depth and is so high."""
+    piece = deeper(surface.thin(clip(dense, inside), most, 0.0008 / steps), depth)
     parts = [piece]
     for chain in surface.chains(surface.borders(piece)):
-        parts.append(surface.roll(piece, chain, rounded_edge(0.003, high, steps)))
+        parts.append(surface.roll(piece, chain, rounded_edge(radius, high, steps)))
     return joined(parts)
 
 
 def headlamps(add, panels, frame):
-    """A bright pill in a dark housing, as at the tail, under a cover that carries on the skin."""
+    """Two round projectors in frames of metal and a thin line of light, under a cover that carries on the skin."""
+    from mathutils.bvhtree import BVHTree
+
     middle, right, up, out = frame
     add("glass", "glass", deeper(panels.pieces["lamp"], 0.001))
-    line = rounded([(-0.112, -0.026), (0.090, -0.019), (0.090, 0.019), (-0.112, 0.030)], [0.0275, 0.0185, 0.0185, 0.0275])
-    dense = panels.dense("lamp")
-    add("body", "lamp", pill(dense, Outline(line, right, up, None, middle), 50, 0.020, 0.026))
+    dense = panels.beyond["lamp"]
+    tree = BVHTree.FromPolygons(dense.points.tolist(), dense.triangles.tolist())
+
+    def below(a, b, depth):
+        """A place in the plane that touches the skin, moved this deep below the skin."""
+        start = middle + a * right + b * up + 0.1 * out
+        found = tree.ray_cast(start.tolist(), (-out).tolist())[0]
+        return (start - 0.1 * out if found is None else np.array(found)) - depth * out
+
+    # They look ahead more than the skin does.
+    ahead = unit(out + 0.55 * np.array([1.0, 0, 0]))
+    for a, b, radius in ((-0.092, 0.001, 0.0350), (0.000, 0.002, 0.0290)):
+        place = below(a, b, 0.036)
+        add("body", "alloy", aimed(bezel(radius, 0.0045, 0.017, 30, True), place, ahead))
+        # A bowl of metal round the lens.
+        add("body", "alloy", aimed(lathe([(radius, 0.014), (0.66 * radius, 0.004)], 30, 60), place, ahead))
+        add("body", "lamp", aimed(lathe([(0.68 * radius, 0.002), (0.68 * radius, 0.007), (0.60 * radius, 0.0115), (0.34 * radius, 0.0155), (0.0, 0.017)], 24, 50), place, ahead))
+    # The line runs along the inner edge, from the front to the tip behind.
+    line = [(-0.118, 0.046), (-0.060, 0.0505), (0.000, 0.0500), (0.060, 0.0430), (0.120, 0.0320), (0.180, 0.0175)]
+    add("body", "lamp", bar([below(a, b, 0.017) for a, b in line], 0.0042, 8, 14))
+    # A blade carries it, and covers the end of the housing behind the projectors.
+    rows = [[below(a, b - inside, depth) for a, b in line] for inside, depth in ((-0.004, 0.0230), (0.004, 0.0215), (0.012, 0.0300), (0.012, 0.0440))]
+    add("body", "dark plastic", facing(grid(rows), out))
+    for a in (0.070, 0.098, 0.126):
+        half = 0.017 - 0.10 * (a - 0.07)
+        add("body", "alloy", bar([below(a + 0.004, -half - 0.004, 0.030), below(a, half - 0.004, 0.030)], 0.0030, 6))
+
+
+def openings(add, panels, ground):
+    """What is in the holes of doors, fenders and bonnet."""
+    # The door's handle: a flap of metal, and room for the fingers before it.
+    skin = Skin(panels.whole, (0, -1, 0))
+    flap = lambda by: [(x, 0, z) for x, z in evenly(rounded([(-0.348 + by, 0.5598 + by), (-0.262 - by, 0.5598 + by), (-0.250 - by, 0.5862 - by), (-0.348 + by, 0.5862 - by)], [0.0125, 0.004, 0.004, 0.0125], 0.002), 26)]
+    add("body", "alloy", skin.raised([(flap(0.0), -0.012), (flap(0.0), -0.0020), (flap(0.0015), -0.0005), (flap(0.0060), 0.0)], True))
+    # Blades across the gill behind the front wheel.
+    for low, high in ((0.440, 0.425), (0.495, 0.480), (0.550, 0.535)):
+        blade = []
+        for x, z in ((0.655, low), (0.785, high + 0.020)):
+            y = ground.side(x, z)
+            blade.append(ring((x, y - 0.018, z), (0, 0.013, -0.006), (0, 0.0015, 0.0028), 2.6, 10))
+        add("body", "dark plastic", loft(blade))
+    # And in the bonnet's outlets. They lean back, as the air does.
+    for x in np.linspace(1.062, 1.268, 6):
+        outer = np.interp(x, [1.030, 1.300], [0.372, 0.335])
+        blade = []
+        for y in np.linspace(0.226, outer + 0.006, 4):
+            blade.append(ring((x, y, ground.height(x, y) - 0.0135), (0.0135, 0, -0.0080), (0.0014, 0, 0.0024), 2.6, 10))
+        add("body", "dark plastic", loft(blade))
+
+
+def fuel_cap(add, ground):
+    """A racing cap on the left rear fender: a ring with six screws, a lid and a lever."""
+    place, out = ground.facing(-0.900, 0.700)
+    base = place - 0.0045 * out
+    add("body", "alloy", aimed(lathe([(0.0560, 0.0), (0.0560, 0.0070), (0.0545, 0.0085), (0.0440, 0.0090), (0.0425, 0.0075)], 40, 40), base, out), False)
+    add("body", "dark plastic", aimed(lathe([(0.0430, 0.0080), (0.0400, 0.0060), (0.0385, 0.0060)], 40, 60), base, out), False)
+    add("body", "alloy", aimed(lathe([(0.0390, 0.0050), (0.0390, 0.0125), (0.0370, 0.0145), (0.0180, 0.0160), (0.0, 0.0160)], 36, 30), base, out), False)
+    along = unit(np.cross((0, 1, 0), out))
+    side = np.cross(out, along)
+    for i in range(6):
+        a = np.pi * (i + 0.5) / 3
+        add("body", "steel", aimed(bolt(0.0035, 0.0022), base + 0.0090 * out + 0.0495 * (np.cos(a) * along + np.sin(a) * side), out), False)
+    lever = [ring(base + (0.0160 + high) * out + far * along, wide * side, 0.0035 * out, 3, 10) for far, wide, high in ((-0.034, 0.0060, 0.0), (-0.020, 0.0075, 0.002), (0.020, 0.0075, 0.002), (0.030, 0.0060, 0.0))]
+    add("body", "steel", creased(loft(lever), 50), False)
 
 
 def mouth(add):
@@ -146,10 +261,11 @@ def screen_line(share):
 
 
 def windscreen(add, ground):
-    """A low screen without a frame, which the driver looks over."""
+    """A low screen without a frame, which the driver looks over. It is a single sheet: the game draws it from both sides,
+    and counts what a pane mirrors on its front and on its back."""
     rows = []
-    shares = np.linspace(-1, 1, 23)
-    for up in np.linspace(0, 1, 3):
+    shares = np.linspace(-1, 1, 33)
+    for up in np.linspace(0, 1, 5):
         row = []
         for share in shares:
             x, y = screen_line(abs(share))
@@ -157,10 +273,7 @@ def windscreen(add, ground):
             x, y = x - 0.95 * high * up ** 1.08, y - 0.10 * high * up
             row.append((x, np.sign(share) * y, ground.height(*screen_line(abs(share))) - 0.006 + (high + 0.006) * up))
         rows.append(row)
-    outer = facing(grid(rows), (1, 0, 0.6))
-    inner = deeper(outer, 0.005).flipped()
-    top = grid([np.array(rows[-1]), np.array(rows[-1]) - outer.normals[-len(shares):] * 0.005])
-    add("glass", "glass", joined([outer, inner, facing(top, (0, 0, 1))]), False)
+    add("glass", "glass", facing(grid(rows), (1, 0, 0.6)), False)
     # A thin strip that holds it.
     foot = np.array(rows[0]) + np.array([0, 0, 0.004])
     add("body", "dark plastic", bar(foot, 0.0075, 6), False)
@@ -173,7 +286,11 @@ def mirrors(add, ground):
         shell.append(ring((x + along, y, z), (0, 0.084 * size, 0), (0, 0.006 * size, 0.047 * size), 2.7, 24))
     glass = [ring((x - 0.030, y, z), (0, 0.084 * s, 0), (0, 0.006 * s, 0.047 * s), 2.7, 24) for s in (0.97, 0.90)]
     glass.append(ring((x - 0.025, y, z), (0, 0.074, 0), (0, 0.005, 0.041), 2.7, 24))
-    add("body", "paint", loft(shell[::-1]))
+    # Open where the glass is.
+    shell.append(np.repeat([(x + 0.0575, y, z)], 24, axis=0))
+    skin = grid(shell, closed=True)
+    outward = np.sum(skin.normals * (skin.points - np.array([x, y, z]))) > 0
+    add("body", "paint", skin if outward else skin.flipped())
     add("body", "dark plastic", facing(grid(glass, closed=True), (-1, 0, 0)))
     disc = grid([glass[-1], np.repeat([(x - 0.025, y, z)], 24, axis=0)], closed=True)
     add("body", "mirror", facing(disc, (-1, 0, 0)))

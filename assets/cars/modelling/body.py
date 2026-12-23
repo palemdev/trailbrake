@@ -6,7 +6,7 @@ Lengths are in m, x from the centre of mass and z from the ground.
 import numpy as np
 
 from . import surface
-from .surface import FROM_ABOVE, FROM_AHEAD, FROM_THE_SIDE, Mesh, Outline, clip, rounded, rounded_edge, smooth, spline
+from .surface import FROM_ABOVE, FROM_AHEAD, FROM_THE_SIDE, Mesh, Outline, clip, joined, rounded, rounded_edge, smooth, spline
 
 # --- The skin -------------------------------------------------------------------------------------------------------
 #
@@ -213,6 +213,9 @@ def lines(car):
         "diffuser": Outline(rounded([(-0.62, 0.10), (0.62, 0.10), (0.50, 0.385), (-0.50, 0.385)], [0.01, 0.01, 0.06, 0.06]), *FROM_AHEAD, behind),
         "slot": Outline(rounded([(0.565, 0.190), (0.605, 0.190), (0.640, 0.345), (0.600, 0.345)], [0.012, 0.018, 0.018, 0.012]), *FROM_AHEAD, ahead),
         "rear slot": Outline(rounded([(0.615, 0.300), (0.650, 0.300), (0.680, 0.435), (0.645, 0.435)], [0.012, 0.016, 0.016, 0.012]), *FROM_AHEAD, behind),
+        "handle": Outline(rounded([(-0.352, 0.556), (-0.205, 0.556), (-0.205, 0.590), (-0.352, 0.590)], 0.0165, 0.003), *FROM_THE_SIDE, lambda p: p[:, 1] > 0.5),
+        "gill": Outline(rounded([(0.705, 0.578), (0.768, 0.600), (0.742, 0.375), (0.708, 0.335), (0.672, 0.385)], [0.022, 0.022, 0.08, 0.026, 0.08]), *FROM_THE_SIDE, beside),
+        "bonnet vent": Outline(rounded([(1.030, 0.232), (1.030, 0.372), (1.300, 0.335), (1.300, 0.232)], [0.022, 0.030, 0.022, 0.018]), *FROM_ABOVE, above),
         "sill": Outline(np.array([(-1.0, 0.02), (1.2, 0.02), (1.2, 0.172), (-1.0, 0.172)]), *FROM_THE_SIDE, beside),
         "intake": Outline(rounded([(-0.620, 0.600), (-0.555, 0.575), (-0.590, 0.335), (-0.625, 0.300), (-0.660, 0.360)], [0.024, 0.024, 0.08, 0.030, 0.08]), *FROM_THE_SIDE, beside),
     }
@@ -238,6 +241,7 @@ def lamp_line(whole):
 
 # --- Panels ---------------------------------------------------------------------------------------------------------
 
+STRIPE = (0.050, 0.170)  # From the car's middle to both edges of the left stripe.
 SEAM, ROUND = 0.0045, 0.0035  # The width of a shut line, and the radius of the edges beside it.
 
 
@@ -295,30 +299,46 @@ def build(car, add, level=4, share=1.0):
     outlines["lamp"], lamp_frame = lamp_line(whole)
     panels = Panels(whole)
     wide = {"front arch": 0.0, "rear arch": 0.0}
-    for name in ("front arch", "rear arch", "cockpit", "mouth", "slot", "rear slot", "sill", "lamp", "tail panel", "diffuser", "intake", "door", "bonnet", "boot"):
+    for name in ("front arch", "rear arch", "cockpit", "mouth", "slot", "rear slot", "sill", "lamp", "tail panel", "diffuser", "intake", "gill", "door", "bonnet", "boot"):
         panels.take("body", name, outlines[name], wide.get(name, SEAM), 0.006 if "arch" in name else 0.010 if name == "cockpit" else ROUND)
-    budget = {"body": 4300, "bonnet": 620, "boot": 330, "door": 620, "lamp": 70, "tail panel": 90, "sill": 40}
+    panels.take("door", "handle", outlines["handle"], 0.0, 0.0025)
+    panels.take("bonnet", "bonnet vent", outlines["bonnet vent"], 0.0, 0.0035)
+    budget = {"body": 4700, "bonnet": 760, "boot": 330, "door": 700, "lamp": 70, "tail panel": 90, "sill": 40}
     panels.thin({name: most * share for name, most in budget.items()})
 
     # How deep the walls of each hole go, and what they are made of below the rounded edge.
-    walls = {"mouth": 0.09, "slot": 0.05, "rear slot": 0.05, "sill": 0.012, "tail panel": 0.014, "diffuser": 0.05, "intake": 0.045, "lamp": 0.045, "cockpit": 0.05}
+    walls = {"mouth": 0.09, "slot": 0.05, "rear slot": 0.05, "sill": 0.012, "tail panel": 0.014, "diffuser": 0.05, "intake": 0.045, "lamp": 0.045, "cockpit": 0.05,
+             "handle": 0.017, "gill": 0.045, "bonnet vent": 0.036}
+
+    def paint(mesh):
+        """With two stripes from the mouth over bonnet and boot down to the tail's panel."""
+        x, y, z = mesh.points[mesh.triangles].mean(axis=1).T
+        # The skin below the mouth and below the panel stays plain.
+        is_top = z > np.where(x > 0, 0.30, 0.60)
+        top, below = (Mesh(mesh.points, mesh.triangles[which], mesh.normals) for which in (is_top, ~is_top))
+        beside, middle = surface.divided(top, top.points[:, 1] - STRIPE[0])
+        outside, stripe = surface.divided(beside, beside.points[:, 1] - STRIPE[1])
+        for material, part in (("stripe", stripe), ("paint", joined([below, middle, outside]))):
+            if len(part.triangles):
+                add("body", material, part)
+
     for name in ("body", "bonnet", "boot", "door"):
-        add("body", "paint", panels.pieces[name])
+        paint(panels.pieces[name])
         mesh = panels.pieces[name]
         for line_name, line in panels.borders(name):
             if line_name == "bottom":
-                add("body", "paint", surface.roll(mesh, line, rounded_edge(0.008, 0.03)))
+                paint(surface.roll(mesh, line, rounded_edge(0.008, 0.03)))
             elif "arch" in line_name:
-                add("body", "paint", surface.roll(mesh, line, rounded_edge(0.006, 0.028), down=(0, -1, 0)))
+                paint(surface.roll(mesh, line, rounded_edge(0.006, 0.028), down=(0, -1, 0)))
             elif line_name in walls:
-                radius = 0.010 if line_name == "cockpit" else ROUND
-                add("body", "paint", surface.roll(mesh, line, rounded_edge(radius)))
+                radius = {"cockpit": 0.010, "handle": 0.0025}.get(line_name, ROUND)
+                paint(surface.roll(mesh, line, rounded_edge(radius)))
                 add("body", "dark plastic", surface.roll(mesh, line, [(radius, radius, 90), (radius, walls[line_name], 90)]))
             else:
-                add("body", "paint", surface.roll(mesh, line, rounded_edge(ROUND)))
+                paint(surface.roll(mesh, line, rounded_edge(ROUND)))
                 add("body", "dark plastic", surface.roll(mesh, line, [(ROUND, ROUND, 60), (ROUND + 0.6 * SEAM, 0.010, 30)]))
     # The bottom of each hole is the skin that was there, moved in, and a little wider so that it meets the walls.
-    for name, most in (("mouth", 60), ("slot", 24), ("rear slot", 24), ("sill", 40), ("tail panel", 90), ("diffuser", 80), ("intake", 30), ("lamp", 50)):
+    for name, most in (("mouth", 60), ("slot", 24), ("rear slot", 24), ("sill", 40), ("tail panel", 90), ("diffuser", 80), ("intake", 30), ("lamp", 50), ("handle", 24), ("gill", 30), ("bonnet vent", 60)):
         add("body", "dark plastic", deeper(surface.thin(panels.beyond[name], int(most * share)), walls[name] - 0.002))
     # The sill's own edges, at the wheels and below.
     sill = deeper(panels.pieces["sill"], walls["sill"] - 0.002)

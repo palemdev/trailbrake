@@ -153,9 +153,11 @@ class Car:
         if (part, material) in self.skies:
             sky, kind = self.skies[part, material]
             most = {FLOAT: 1, BYTE: 255, SHORT: 65535}[kind]
-            grey = sky if kind == FLOAT else round(sky * most)
+            # One number for all points, or a list that they take in turn.
+            skies = sky if isinstance(sky, list) else [sky]
+            greys = [own if kind == FLOAT else round(own * most) for own in skies]
             more = {} if kind == FLOAT else {"normalized": True}
-            rows = [(grey, grey, grey) if kind == FLOAT else (grey, grey, grey, most)] * len(points)
+            rows = [(grey, grey, grey) if kind == FLOAT else (grey, grey, grey, most) for grey in (greys[i % len(greys)] for i in range(len(points)))]
             attributes["COLOR_0"] = self.store(rows, kind, "VEC3" if kind == FLOAT else "VEC4", **more)
         indices = self.store([(i,) for triangle in triangles for i in triangle], LONG if part == "driver" else SHORT, "SCALAR")
         names = [own["name"] for own in self.json["materials"]]

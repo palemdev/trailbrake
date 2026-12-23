@@ -1,13 +1,18 @@
-"""Grey pictures of the finished file, drawn by Cycles on the processor. They need no window."""
+"""Pictures of the finished file, drawn by Cycles on the processor. They need no window.
+
+Three ways to look at it: `grey` shows the shape, `colour` has about the game's colours and its sun, and `shade` shows
+nothing but the soft shade that is stored in the file.
+"""
 
 import math
 import os
+import sys
 
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from .dimensions import along
+from .dimensions import EYES, ROOT, along
 
 SIZE = (1600, 900)
 # In the game's axes, from the ground: where the camera is, what it looks at, and its field of view in degrees.
@@ -28,6 +33,20 @@ CLOSE = {
     "flank": ((-1.6, 4.2, 1.0), (0.0, 0.8, 0.45), 34),
     "cockpit": ((1.9, 2.4, 1.9), (0.1, 0.2, 0.72), 34),
     "wheel": ((2.0, 3.0, 0.7), (1.245, 0.8, 0.35), 22),
+    "headlamp": ((3.1, 1.5, 1.15), (1.72, 0.62, 0.50), 20),
+    "bonnet": ((2.9, 0.9, 1.9), (1.1, 0.0, 0.65), 36),
+    "hood": ((1.35, 0.75, 1.35), (0.52, 0.30, 0.78), 26),
+    "deck": ((-2.6, 1.9, 1.9), (-1.0, 0.3, 0.75), 32),
+    "inside": ((-1.0, 0.0, 1.85), (0.35, 0.0, 0.45), 52),
+    "passenger": ((0.75, 0.75, 1.75), (-0.20, -0.25, 0.45), 48),
+    "driver": ((1.35, 1.45, 1.55), (0.0, 0.33, 0.70), 34),
+    "hands": ((0.95, 0.75, 1.25), (0.25, 0.33, 0.70), 30),
+    # The cockpit camera of the game, which looks down by 0.085 for each metre ahead and sees 56 degrees from top to
+    # bottom, and closer looks from the same place. The driver isn't there.
+    "eye": (EYES, (EYES[0] + 1.0, EYES[1], EYES[2] - 0.085), 86.8),
+    "eye-dials": (EYES, (0.50, 0.33, 0.80), 30),
+    "eye-left": (EYES, (0.45, 0.62, 0.72), 50),
+    "eye-right": (EYES, (0.45, -0.25, 0.70), 50),
 }
 GREY = {
     "paint": ((0.43, 0.43, 0.43), 0.36, 0.0),
@@ -45,7 +64,17 @@ GREY = {
     "suit": ((0.20, 0.20, 0.21), 0.85, 0.0),
     "helmet": ((0.55, 0.55, 0.55), 0.35, 0.0),
     "visor": ((0.02, 0.02, 0.02), 0.12, 0.0),
+    "stripe": ((0.06, 0.06, 0.06), 0.36, 0.0),
+    "lining": ((0.05, 0.05, 0.05), 0.90, 0.0),
+    "steel": ((0.12, 0.12, 0.12), 0.45, 0.8),
+    "instrument": ((0.012, 0.012, 0.012), 0.50, 0.0),
+    "marking": ((0.70, 0.70, 0.70), 0.90, 0.0),
+    "mark": ((0.40, 0.40, 0.40), 0.90, 0.0),
+    "belt": ((0.10, 0.10, 0.10), 0.90, 0.0),
+    "thread": ((0.40, 0.40, 0.40), 0.90, 0.0),
 }
+# The roughness of the game's materials, and whether they are metal, from backend/shaders/light.glsl.
+ROUGH = {"Plain": (1.0, 0), "Paint": (0.5, 0), "Plastic": (0.48, 0), "Rubber": (0.75, 0), "Metal": (0.32, 1), "Glass": (0.05, 0), "Steel": (0.45, 0)}
 
 
 def place(x, y, z):
@@ -53,7 +82,31 @@ def place(x, y, z):
     return Vector((y, -x, z))
 
 
-def draw(path, car, folder, samples, views=None, size=100):
+def dressed(own, name, look):
+    """Gives a material its colour for these pictures."""
+    nodes, links = own.node_tree.nodes, own.node_tree.links
+    shader = nodes["Principled BSDF"]
+    if look == "shade":
+        stored, light = nodes.new("ShaderNodeVertexColor"), nodes.new("ShaderNodeEmission")
+        links.new(stored.outputs[0], light.inputs[0])
+        links.new(light.outputs[0], nodes["Material Output"].inputs[0])
+        return
+    colour, rough, metal = GREY[name]
+    if look == "colour":
+        sys.path.insert(0, os.path.join(ROOT, "tools", "model"))
+        from convert import LOOKS
+
+        kind, colour = LOOKS[name]
+        rough, metal = ROUGH[kind]
+        shader.inputs["Coat Weight"].default_value = 1.0 if kind == "Paint" else 0.0
+        shader.inputs["Coat Roughness"].default_value = 0.09
+        shader.inputs["Specular IOR Level"].default_value = 0.0 if kind in ("Plain", "Paint") else 0.5
+    shader.inputs["Base Color"].default_value = (*colour, 1)
+    shader.inputs["Roughness"].default_value = rough
+    shader.inputs["Metallic"].default_value = metal
+
+
+def draw(path, car, folder, samples, views=None, size=100, look="grey"):
     os.makedirs(folder, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=path)
@@ -63,14 +116,13 @@ def draw(path, car, folder, samples, views=None, size=100):
             thing.matrix_world = Matrix.Translation((0, 0, car.mass_height)) @ thing.matrix_world
     bpy.context.view_layer.update()
     wheels(scene, car)
-    for name, (colour, rough, metal) in GREY.items():
-        own = bpy.data.materials.get(name)
-        if own is not None:
-            shader = own.node_tree.nodes["Principled BSDF"]
-            shader.inputs["Base Color"].default_value = (*colour, 1)
-            shader.inputs["Roughness"].default_value = rough
-            shader.inputs["Metallic"].default_value = metal
-    light(scene)
+    for name in GREY:
+        if name in bpy.data.materials:
+            dressed(bpy.data.materials[name], name, look)
+    if look == "shade":
+        scene.objects["glass"].hide_render = True
+    else:
+        light(scene, look == "colour")
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples
@@ -97,6 +149,7 @@ def draw(path, car, folder, samples, views=None, size=100):
             # The nose to the left, as from the side.
             camera.rotation_euler = (0, 0, -0.5 * math.pi)
         camera.data.angle = math.radians(field)
+        scene.objects["driver"].hide_render = name.startswith("eye")
         scene.render.filepath = os.path.join(folder, name + ".png")
         bpy.ops.render.render(write_still=True)
         drawn.append(scene.render.filepath)
@@ -117,8 +170,9 @@ def wheels(scene, car):
             right.matrix_world = Matrix.Scale(-1, 4, (1, 0, 0)) @ left.matrix_world
 
 
-def light(scene):
-    """A bright overcast sky, and a soft sun from behind the car's right side, so that its left side is in half shade."""
+def light(scene, is_sunny=False):
+    """A bright overcast sky, and a soft sun from behind the car's right side, so that its left side is in half shade. Or
+    a blue sky, and the sun from behind on its left, as in the game's fixed views."""
     world = bpy.data.worlds.new("sky")
     world.use_nodes = True
     scene.world = world
@@ -133,6 +187,10 @@ def light(scene):
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
     sun.data.energy, sun.data.angle = 3.2, 0.35
     sun.rotation_euler = place(-0.45, 0.62, -0.85).to_track_quat("-Z", "Y").to_euler()
+    if is_sunny:
+        low.color, high.color = (0.45, 0.50, 0.50, 1), (0.25, 0.42, 0.75, 1)
+        sun.data.energy, sun.data.angle, sun.data.color = 4.0, 0.02, (1.0, 0.91, 0.76)
+        sun.rotation_euler = place(0.55, -0.55, -0.62).to_track_quat("-Z", "Y").to_euler()
     scene.collection.objects.link(sun)
     # The ground bends up far away, so that no horizon cuts the pictures.
     profile = [(0.0, 0.0)] + [(radius, (radius - 15) ** 2 / 90) for radius in np.linspace(15, 90, 26)]

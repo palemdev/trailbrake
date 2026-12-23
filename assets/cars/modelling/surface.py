@@ -16,7 +16,7 @@ class Mesh:
     def __init__(self, points, triangles, normals=None):
         self.points = np.asarray(points, float).reshape(-1, 3)
         self.triangles = np.asarray(triangles, int).reshape(-1, 3)
-        self.normals = normals_of(self.points, self.triangles) if normals is None else np.asarray(normals, float)
+        self.normals = normals_of(self.points, self.triangles) if normals is None else np.asarray(normals, float).reshape(-1, 3)
 
     def compacted(self):
         used, inverse = np.unique(self.triangles, return_inverse=True)
@@ -308,6 +308,39 @@ def clip(mesh, values):
     return Mesh(points, kept, normals).compacted()
 
 
+def divided(mesh, values):
+    """Both parts of the mesh, where the values are positive and where they aren't. No point moves, and both have the same
+    points along the line between them, so that it is fit for a mesh that is thinned already."""
+    values = np.asarray(values, float).copy()
+    values[np.abs(values) < 1e-6] = 0.0
+    points, normals = list(mesh.points), list(mesh.normals)
+    cut, sides = {}, ([], [])
+    for triangle in mesh.triangles:
+        own = values[triangle]
+        if (own >= 0).all() or (own <= 0).all():
+            sides[0 if own.max() > 0 else 1].append(triangle)
+            continue
+        polygons = [], []
+        for i in range(3):
+            a, b = int(triangle[i]), int(triangle[(i + 1) % 3])
+            if values[a] >= 0:
+                polygons[0].append(a)
+            if values[a] <= 0:
+                polygons[1].append(a)
+            if values[a] * values[b] < 0:
+                key = min(a, b), max(a, b)
+                if key not in cut:
+                    share = values[key[0]] / (values[key[0]] - values[key[1]])
+                    cut[key] = len(points)
+                    points.append(mesh.points[key[0]] + share * (mesh.points[key[1]] - mesh.points[key[0]]))
+                    normals.append(unit(mesh.normals[key[0]] + share * (mesh.normals[key[1]] - mesh.normals[key[0]])))
+                for polygon in polygons:
+                    polygon.append(cut[key])
+        for side, polygon in zip(sides, polygons):
+            side += [(polygon[0], polygon[i], polygon[i + 1]) for i in range(1, len(polygon) - 1)]
+    return [Mesh(points, side, normals).compacted() for side in sides]
+
+
 # --- Edges ----------------------------------------------------------------------------------------------------------
 
 
@@ -459,7 +492,7 @@ def sparse_borders(mesh, tolerance, longest=0.09):
     return Mesh(mesh.points, t, mesh.normals).compacted()
 
 
-def thin(mesh, triangles, tolerance=0.0004):
+def thin(mesh, triangles, tolerance=0.0004, is_skin=True):
     """Fewer triangles where the surface is flat, by Blender's own decimation. The normals still come from the mesh."""
     import bpy
     from mathutils.bvhtree import BVHTree
@@ -472,13 +505,15 @@ def thin(mesh, triangles, tolerance=0.0004):
     thing = bpy.data.objects.new("thin", data)
     bpy.context.scene.collection.objects.link(thing)
     # Where the skin turns quickly, as along the shoulder, the shading needs more points than the shape does.
+    # Small round things turn quickly everywhere, so there it would keep all of them.
     group = thing.vertex_groups.new(name="turn")
-    turn = np.clip(turning(mesh) / 20.0, 0, 1)
+    turn = np.clip(turning(mesh) / 20.0, 0, 1) if is_skin else np.zeros(len(mesh.points))
     turn[np.unique(borders(mesh))] = 1.0
     for step in range(1, 11):
         group.add(np.flatnonzero(np.round(10 * turn) == step).tolist(), step / 10, "REPLACE")
     modifier = thing.modifiers.new("thin", "DECIMATE")
-    modifier.vertex_group, modifier.vertex_group_factor, modifier.invert_vertex_group = "turn", 10, True
+    if turn.any():
+        modifier.vertex_group, modifier.vertex_group_factor, modifier.invert_vertex_group = "turn", 10, True
     modifier.ratio = triangles / len(mesh.triangles)
     modifier.use_collapse_triangulate = True
     result = thing.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
@@ -516,6 +551,13 @@ class Ground:
     def height(self, x, y):
         place, _, _, _ = self.tree.ray_cast((float(x), abs(float(y)), 5.0), (0, 0, -1))
         return place[2] if place is not None else None
+
+    def facing(self, x, y):
+        """The place on the skin, and its normal."""
+        place, _, face, _ = self.tree.ray_cast((float(x), abs(float(y)), 5.0), (0, 0, -1))
+        corners = self.mesh.triangles[face]
+        near = 1 / np.maximum(np.linalg.norm(self.mesh.points[corners] - np.array(place), axis=1), 1e-6)
+        return np.array(place), unit(near @ self.mesh.normals[corners])
 
     def side(self, x, z):
         """How far out the skin is at this place."""

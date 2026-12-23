@@ -1,0 +1,392 @@
+use super::layout::layout;
+use super::navigation::stepped;
+use super::{Answer, Device, Item, Kind, Menu, Page, Place};
+use canvas::{Canvas, Sheet};
+use tb_types::{Event, PadId, Texture, WHITE};
+
+const LETTERS: Texture = WHITE;
+const PAD: PadId = PadId(7);
+/// Of windows, from a small one to a tall and to a very wide one.
+const SIZES: [(u32, u32); 8] =
+    [(640, 360), (800, 600), (1280, 720), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160), (1080, 1920)];
+
+fn item(id: u32, kind: Kind) -> Item {
+    Item::new(id, "An item", kind).with_help("A line that says what it does.")
+}
+
+fn slider(value: f64) -> Kind {
+    Kind::Slider { value, least: 0.0, most: 100.0, step: 5.0, unit: String::from("%") }
+}
+
+fn page(items: Vec<Item>) -> Page {
+    Page {
+        title: String::from("A page"),
+        subtitle: String::from("Falkenbruch, roadster"),
+        text: String::new(),
+        tabs: Vec::new(),
+        tab: 0,
+        items,
+        place: Place::Side,
+        darkness: 0.5,
+        is_sudden: false,
+        back: Some(String::from("Back")),
+    }
+}
+
+/// A heading, buttons 1 and 2, a switch, a choice, a slider, a fact and button 6.
+fn full() -> Page {
+    let options = vec![String::from("km/h"), String::from("mph")];
+    page(vec![
+        Item::heading("Things"),
+        item(1, Kind::Button),
+        item(2, Kind::Button),
+        item(3, Kind::Switch(false)),
+        item(4, Kind::Choice { options, at: 0 }),
+        item(5, slider(50.0)),
+        Item::fact("Throttle", "Right trigger"),
+        item(6, Kind::Button),
+    ])
+}
+
+fn key(scancode: u32, down: bool) -> Event {
+    Event::Key { scancode, down }
+}
+
+fn button(button: u32, down: bool) -> Event {
+    Event::PadButton { pad: PAD, button, down }
+}
+
+fn stick(axis: u32, value: f32) -> Event {
+    Event::PadAxis { pad: PAD, axis, value }
+}
+
+const UP: u32 = 82;
+const DOWN: u32 = 81;
+const LEFT: u32 = 80;
+const RIGHT: u32 = 79;
+const ENTER: u32 = 40;
+const ESCAPE: u32 = 41;
+const DELETE: u32 = 76;
+const W: u32 = 26;
+
+struct Player {
+    menu: Menu,
+    page: Page,
+}
+
+impl Player {
+    fn on(page: Page) -> Player {
+        let mut menu = Menu::new(LETTERS, Device::Keyboard);
+        menu.open(None);
+        let mut player = Player { menu, page };
+        player.wait(0.0);
+        player
+    }
+
+    fn does(&mut self, event: Event) -> Vec<Answer> {
+        let mut answers = Vec::new();
+        self.menu.handle(&event, &self.page, &mut answers);
+        answers
+    }
+
+    /// Whether the page had a use for it.
+    fn uses(&mut self, event: Event) -> bool {
+        self.menu.handle(&event, &self.page, &mut Vec::new())
+    }
+
+    fn taps(&mut self, scancode: u32) -> Vec<Answer> {
+        let mut answers = self.does(key(scancode, true));
+        answers.extend(self.does(key(scancode, false)));
+        answers
+    }
+
+    fn wait(&mut self, seconds: f64) -> Vec<Answer> {
+        let mut answers = Vec::new();
+        self.menu.pass(seconds, &self.page, &mut answers);
+        answers
+    }
+
+    fn drawn(&self) -> String {
+        format!("{:?}", self.menu.quads(&self.page, (1920, 1080), 0.0))
+    }
+
+    fn focus(&self) -> u32 {
+        self.menu.focus().unwrap()
+    }
+}
+
+#[test]
+fn the_focus_skips_what_cannot_be_chosen_and_goes_round() {
+    let mut player = Player::on(full());
+    assert!(player.focus() == 1);
+    for next in [2, 3, 4, 5, 6, 1] {
+        assert!(player.taps(DOWN).is_empty());
+        assert!(player.focus() == next);
+    }
+    player.taps(UP);
+    assert!(player.focus() == 6);
+}
+
+#[test]
+fn a_held_direction_repeats_and_stops_at_the_end() {
+    let mut player = Player::on(full());
+    player.does(key(DOWN, true));
+    assert!(player.focus() == 2);
+    player.wait(0.39);
+    assert!(player.focus() == 2);
+    player.wait(0.02);
+    assert!(player.focus() == 3);
+    player.wait(0.1);
+    assert!(player.focus() == 4);
+    for _ in 0..20 {
+        player.wait(0.1);
+    }
+    assert!(player.focus() == 6);
+    player.does(key(DOWN, false));
+    player.taps(DOWN);
+    assert!(player.focus() == 1);
+    player.wait(5.0);
+    assert!(player.focus() == 1);
+}
+
+#[test]
+fn a_long_frame_repeats_only_a_few_times() {
+    let mut player = Player::on(page((1..=40).map(|id| item(id, Kind::Button)).collect()));
+    player.does(key(DOWN, true));
+    player.wait(30.0);
+    assert!(player.focus() <= 5);
+}
+
+#[test]
+fn each_kind_gives_its_answer() {
+    let mut player = Player::on(full());
+    assert!(player.taps(ENTER) == [Answer::Chosen(1)]);
+    assert!(player.taps(RIGHT).is_empty());
+    player.menu.open(Some(3));
+    assert!(player.taps(ENTER) == [Answer::Switched(3, true)]);
+    assert!(player.taps(RIGHT) == [Answer::Switched(3, true)]);
+    assert!(player.taps(LEFT).is_empty());
+    player.menu.open(Some(4));
+    assert!(player.taps(ENTER) == [Answer::Picked(4, 1)]);
+    assert!(player.taps(RIGHT) == [Answer::Picked(4, 1)]);
+    assert!(player.taps(LEFT).is_empty());
+    player.menu.open(Some(5));
+    assert!(player.taps(ENTER).is_empty());
+    assert!(player.taps(RIGHT) == [Answer::Moved(5, 55.0), Answer::LetGo(5)]);
+    assert!(player.taps(LEFT) == [Answer::Moved(5, 45.0), Answer::LetGo(5)]);
+    assert!(player.taps(ESCAPE) == [Answer::Back]);
+}
+
+#[test]
+fn a_slider_is_let_go_whatever_ends_it() {
+    let ends = [key(RIGHT, false), key(DOWN, true), Event::Focus(false), Event::Minimised(true)];
+    for end in ends {
+        let mut player = Player::on(full());
+        player.menu.open(Some(5));
+        assert!(player.does(key(RIGHT, true)) == [Answer::Moved(5, 55.0)]);
+        assert!(player.does(end) == [Answer::LetGo(5)]);
+        player.does(key(DOWN, false));
+        assert!(player.wait(1.0).is_empty());
+    }
+    let mut player = Player::on(full());
+    player.menu.open(Some(5));
+    player.does(button(14, true));
+    assert!(player.does(Event::PadRemoved(PadId(8))).is_empty());
+    assert!(player.does(Event::PadRemoved(PAD)) == [Answer::LetGo(5)]);
+    assert!(player.wait(1.0).is_empty());
+}
+
+#[test]
+fn a_slider_keeps_to_its_steps_and_ends() {
+    assert!(stepped(50.0, 0.0, 100.0, 5.0, true) == 55.0);
+    assert!(stepped(52.0, 0.0, 100.0, 5.0, true) == 55.0);
+    assert!(stepped(52.0, 0.0, 100.0, 5.0, false) == 50.0);
+    assert!(stepped(100.0, 0.0, 100.0, 5.0, true) == 100.0);
+    assert!(stepped(0.0, 0.0, 100.0, 5.0, false) == 0.0);
+    assert!(stepped(f64::NAN, 0.0, 100.0, 5.0, true).is_finite());
+    assert!(stepped(7.0, 0.0, 100.0, 0.0, true) == 7.0);
+    // All steps of a tenth, up and down again, without drifting off.
+    let mut value = 0.0;
+    for _ in 0..10 {
+        value = stepped(value, 0.0, 1.0, 0.1, true);
+    }
+    assert!(value == 1.0);
+    for _ in 0..10 {
+        value = stepped(value, 0.0, 1.0, 0.1, false);
+    }
+    assert!(value == 0.0);
+}
+
+#[test]
+fn a_press_is_used_only_if_the_page_has_a_use_for_it() {
+    let mut player = Player::on(full());
+    assert!(player.uses(key(DOWN, true)) && !player.uses(key(DOWN, false)));
+    assert!(player.uses(key(ENTER, true)) && player.uses(key(ESCAPE, true)));
+    assert!(!player.uses(key(W, true)));
+    // On a button, left and right do nothing, and neither does the second action. Without tabs, their keys don't.
+    assert!(!player.uses(key(LEFT, true)) && !player.uses(key(DELETE, true)) && !player.uses(button(9, true)));
+    assert!(!player.uses(stick(1, 1.0)));
+    let mut empty = Player { menu: Menu::new(LETTERS, Device::Keyboard), page: page(Vec::new()) };
+    empty.menu.open(None);
+    assert!(!empty.uses(key(DOWN, true)) && !empty.uses(key(ENTER, true)) && empty.uses(key(ESCAPE, true)));
+}
+
+#[test]
+fn the_stick_counts_once_it_was_near_its_middle() {
+    let mut player = Player::on(full());
+    player.menu.watch(&stick(1, 0.9));
+    player.menu.open(None);
+    player.wait(0.0);
+    player.does(stick(1, 1.0));
+    player.wait(1.0);
+    assert!(player.focus() == 1);
+    player.does(stick(1, 0.3));
+    player.does(stick(1, 0.5));
+    assert!(player.focus() == 1);
+    player.does(stick(1, 0.7));
+    assert!(player.focus() == 2);
+    // It wobbles, and is still held.
+    player.does(stick(1, 0.45));
+    player.does(stick(1, 0.7));
+    assert!(player.focus() == 2);
+    player.wait(0.41);
+    assert!(player.focus() == 3);
+    player.does(stick(1, 0.2));
+    assert!(player.wait(1.0).is_empty() && player.focus() == 3);
+    player.does(stick(1, -0.8));
+    assert!(player.focus() == 2);
+    // Another axis is none of ours, and a wrong number is no direction.
+    player.does(stick(5, 1.0));
+    player.does(stick(1, f32::NAN));
+    assert!(player.focus() == 2);
+}
+
+#[test]
+fn a_sudden_page_waits_until_it_can_be_read() {
+    let mut player = Player::on(Page { is_sudden: true, ..full() });
+    assert!(player.uses(key(ENTER, true)));
+    assert!(player.taps(ENTER).is_empty() && player.taps(ESCAPE).is_empty());
+    player.taps(DOWN);
+    assert!(player.focus() == 2);
+    player.wait(0.31);
+    assert!(player.taps(ENTER) == [Answer::Chosen(2)] && player.taps(ESCAPE) == [Answer::Back]);
+}
+
+#[test]
+fn what_cannot_be_used_can_be_read_but_not_chosen() {
+    let mut items = full().items;
+    for one in &mut items {
+        one.why_not = Some(String::from("Not on this track"));
+        one.second = Some(String::from("Default"));
+    }
+    let mut player = Player::on(page(items));
+    for _ in 0..6 {
+        for scancode in [ENTER, LEFT, RIGHT, DELETE] {
+            assert!(player.taps(scancode).is_empty());
+        }
+        player.taps(DOWN);
+    }
+}
+
+#[test]
+fn the_focus_stays_with_its_item_or_near_it() {
+    let mut player = Player::on(full());
+    player.menu.open(Some(4));
+    player.wait(0.0);
+    player.page.items.remove(1);
+    player.wait(0.0);
+    assert!(player.focus() == 4);
+    player.page.items.remove(3);
+    player.wait(0.0);
+    assert!(player.focus() == 5);
+    player.page.items.truncate(2);
+    player.wait(0.0);
+    assert!(player.focus() == 2);
+    player.page.items.clear();
+    player.wait(0.0);
+    assert!(player.taps(ENTER).is_empty() && player.taps(DOWN).is_empty());
+}
+
+#[test]
+fn tabs_go_round() {
+    let tabs = vec![String::from("Driving"), String::from("Display"), String::from("Sound")];
+    let mut player = Player::on(Page { tabs, ..full() });
+    assert!(player.taps(78) == [Answer::Tab(1)] && player.taps(75) == [Answer::Tab(2)]);
+    player.page.tab = 2;
+    assert!(player.does(button(10, true)) == [Answer::Tab(0)] && player.does(button(9, true)) == [Answer::Tab(1)]);
+}
+
+#[test]
+fn hints_go_by_the_device_used_last() {
+    let mut player = Player::on(full());
+    let by_keys = player.drawn();
+    player.does(button(12, true));
+    player.does(button(11, true));
+    assert!(player.menu.device() == Device::Gamepad && player.focus() == 1);
+    assert!(player.drawn() != by_keys);
+    player.does(Event::PadRemoved(PAD));
+    assert!(player.drawn() == by_keys);
+}
+
+#[test]
+fn everything_is_in_the_window_and_below_a_notice() {
+    let mut pages = Vec::new();
+    for place in [Place::Side, Place::Centre, Place::Bar] {
+        let mut long = full();
+        long.place = place;
+        long.darkness = 0.0;
+        pages.push(long.clone());
+        long.text = "The simulation failed three times in ten seconds. ".repeat(9);
+        long.title = "A very long title ".repeat(6);
+        long.subtitle = "Of a track with a long name ".repeat(6);
+        long.tabs = vec![String::from("Driving"), String::from("A long name for a tab, too long"), String::new()];
+        for one in &mut long.items {
+            one.label = "A label that is far too long for its place ".repeat(4);
+            one.second = Some(String::from("Back to what it was at first"));
+        }
+        long.items.push(Item::text(&"Many words. ".repeat(60)));
+        let columns = vec!["Left and right ".repeat(6), String::from("D")];
+        long.items.push(item(8, Kind::Row(columns.clone())));
+        long.items.push(item(9, Kind::Heading(columns)));
+        pages.push(long);
+    }
+    for page in &pages {
+        for size in SIZES {
+            for top in [0.0, 0.25 * size.1 as f64] {
+                let mut player = Player::on(page.clone());
+                player.menu.open(Some(5));
+                let sheet = Sheet::new();
+                let canvas = Canvas::new(&sheet, LETTERS, size.0 as f64, size.1 as f64);
+                let place = layout(&canvas, page, top);
+                let (left, upper) = (place.grid.across(0.0), place.grid.down(0.0));
+                let (right, lower) = (place.grid.across(place.width), place.grid.down(place.height));
+                assert!(left >= 0.0 && upper >= top.floor() && right <= size.0 as f64 && lower <= size.1 as f64);
+                let quads = player.menu.quads(page, size, top);
+                assert!(quads.len() > 50);
+                for quad in &quads {
+                    let [x, y, w, h] = [quad.x, quad.y, quad.w, quad.h];
+                    assert!(x as f64 >= left - 1.0 && y as f64 >= upper - 1.0);
+                    assert!((x + w) as f64 <= right + 1.0 && (y + h) as f64 <= lower + 1.0);
+                }
+                // Rows follow each other, and none reaches into the next.
+                for i in 1..place.rows.len() {
+                    assert!(place.rows[i].top >= place.rows[i - 1].top + place.rows[i - 1].height);
+                }
+                let last = &place.rows[place.rows.len() - 1];
+                assert!(last.top + last.height <= place.hints_top);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_window_without_a_size_does_no_harm() {
+    let player = Player::on(full());
+    for size in [(0, 0), (1, 1), (1, 4000), (4000, 1)] {
+        for quad in player.menu.quads(&player.page, size, 0.0) {
+            for number in [quad.x, quad.y, quad.w, quad.h] {
+                assert!(number.is_finite());
+            }
+        }
+    }
+}

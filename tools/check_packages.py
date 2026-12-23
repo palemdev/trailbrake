@@ -46,6 +46,9 @@ RULES = [
     # It reads a file, whose bytes come through the codec.
     ("game/model/lab", ANY),
     ("game/model", ("sim/codec", "types", *LOWEST)),
+    # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.
+    ("game/hud", ("game/canvas", "types", *LOWEST)),
+    ("game/menu", ("game/canvas", "types", *LOWEST)),
     # The screen, the sound and the devices, which know neither the physics nor the backend.
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.

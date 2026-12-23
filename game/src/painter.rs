@@ -13,17 +13,24 @@ use crate::files::CarShapes;
 /// There are fewer angles than this.
 const MOST_ANGLES: usize = 16;
 
-pub struct Painter {
-    pub viewer: Viewer,
-    pub hud: Hud,
+/// One car's camera, display and meshes.
+struct Look {
+    viewer: Viewer,
+    hud: Hud,
     meshes: Shapes<Mesh>,
     details: Details<Mesh>,
+}
+
+pub struct Painter {
+    /// Of the session's car.
+    own: Look,
+    /// Of another drive's car, which a page shows in its place.
+    guest: Option<Look>,
     letters: Texture,
     /// What the scenery shows, for the camera and the shadows.
     track: Option<Track>,
     scenery: Vec<Placed>,
     outline: Vec<Vec3>,
-    title: String,
 }
 
 /// What one frame shows.
@@ -33,23 +40,24 @@ pub struct Painted {
 }
 
 impl Painter {
-    pub fn new(backend: &mut Backend, car: &CarInfo, shapes: CarShapes, title: String) -> Result<Painter, String> {
-        let (meshes, details) = upload_all(backend, shapes)?;
-        let letters = hud::letters();
-        let texture = backend.create_texture(letters.width, letters.height, &letters.rgba).map_err(graphics)?;
-        let mut painter = Painter {
-            viewer: Viewer::new(car),
-            hud: Hud::new(car, texture),
-            meshes,
-            details,
-            letters: texture,
-            track: None,
-            scenery: Vec::new(),
-            outline: Vec::new(),
-            title,
-        };
-        painter.set_up();
+    pub fn new(backend: &mut Backend, car: &CarInfo, shapes: CarShapes) -> Result<Painter, String> {
+        let letters = canvas::letters();
+        let letters = backend.create_texture(letters.width, letters.height, &letters.rgba).map_err(graphics)?;
+        let own = Look::new(backend, car, shapes, letters)?;
+        let mut painter =
+            Painter { own, guest: None, letters, track: None, scenery: Vec::new(), outline: Vec::new() };
+        painter.own.set_up(&painter.scenery, &painter.outline);
         Ok(painter)
+    }
+
+    /// The texture of `canvas::letters()`.
+    pub fn letters(&self) -> Texture {
+        self.letters
+    }
+
+    /// `None` for the plane.
+    pub fn track(&self) -> &Option<Track> {
+        &self.track
     }
 
     /// The track's picture, and points of its centreline for the map. Without any, there is a plane and no map.
@@ -57,73 +65,118 @@ impl Painter {
         self.track = Some(track);
         self.scenery = scenery;
         self.outline = outline;
-        self.set_up();
-    }
-
-    /// It shows from the next `change_car` on.
-    pub fn set_title(&mut self, title: String) {
-        self.title = title;
-    }
-
-    /// All that the viewer and the display know apart from the car.
-    fn set_up(&mut self) {
-        self.viewer.set_scenery(self.scenery.clone());
-        self.viewer.set_details(self.details);
-        self.hud.set_map(self.outline.clone());
-        self.hud.set_title(self.title.clone());
+        self.own.set_up(&self.scenery, &self.outline);
     }
 
     /// The camera stays the same one. The display forgets its notice.
     pub fn change_car(&mut self, backend: &mut Backend, car: &CarInfo, shapes: CarShapes) -> Result<(), String> {
-        let (meshes, details) = upload_all(backend, shapes)?;
-        let old = std::mem::replace(&mut self.meshes, meshes);
-        for mesh in [old.body, old.wheel, old.ground, old.cone] {
-            backend.destroy_mesh(mesh).map_err(graphics)?;
-        }
-        let old = std::mem::replace(&mut self.details, details);
-        old.try_map(|mesh| backend.destroy_mesh(mesh)).map_err(graphics)?;
-        let angle = self.viewer.angle();
-        self.viewer = Viewer::new(car);
-        self.turn_to(angle);
-        self.hud = Hud::new(car, self.letters);
-        self.set_up();
-        Ok(())
+        let mut new = Look::new(backend, car, shapes, self.letters)?;
+        new.set_up(&self.scenery, &self.outline);
+        new.look_as(&self.own);
+        std::mem::replace(&mut self.own, new).destroy(backend)
     }
 
-    pub fn turn_to(&mut self, angle: Angle) {
-        for _ in 0..MOST_ANGLES {
-            if self.viewer.angle() == angle {
-                break;
-            }
-            self.viewer.next_angle();
+    /// Shows another drive's car from now on. The session's keeps its place.
+    pub fn show_guest(&mut self, backend: &mut Backend, car: &CarInfo, shapes: CarShapes) -> Result<(), String> {
+        let mut new = Look::new(backend, car, shapes, self.letters)?;
+        new.set_up(&self.scenery, &self.outline);
+        new.look_as(self.guest.as_ref().unwrap_or(&self.own));
+        match self.guest.replace(new) {
+            Some(old) => old.destroy(backend),
+            None => Ok(()),
         }
     }
 
-    /// A camera that hasn't seen anything yet.
-    pub fn renew_viewer(&mut self, car: &CarInfo) {
-        self.viewer = Viewer::new(car);
-        self.set_up();
+    /// Back to the session's car.
+    pub fn dismiss_guest(&mut self, backend: &mut Backend) -> Result<(), String> {
+        match self.guest.take() {
+            Some(old) => old.destroy(backend),
+            None => Ok(()),
+        }
     }
 
-    /// `aids` are those that are on now, which the reading doesn't know in a pause.
-    pub fn paint(
-        &mut self,
-        reading: &Reading,
-        aids: Aids,
-        frame_time: f64,
-        frames_per_second: f64,
-        size: (u32, u32),
-    ) -> Painted {
-        let Reading { previous, latest, share, phase, .. } = reading;
+    pub fn next_angle(&mut self) {
+        self.guest.as_mut().unwrap_or(&mut self.own).viewer.next_angle();
+    }
+
+    /// The camera of the session's car, as if it hadn't seen anything yet.
+    pub fn renew_viewer(&mut self, car: &CarInfo) -> &mut Viewer {
+        self.own.viewer = Viewer::new(car);
+        self.own.set_up(&self.scenery, &self.outline);
+        &mut self.own.viewer
+    }
+
+    /// The camera of the session's car.
+    pub fn viewer(&mut self) -> &mut Viewer {
+        &mut self.own.viewer
+    }
+
+    /// The display that has the notices, whoever's car is in the picture.
+    pub fn hud(&mut self) -> &mut Hud {
+        &mut self.own.hud
+    }
+
+    /// The car's picture, and its display unless a page hides it. `aids` are those that are on now, which the reading
+    /// doesn't know in a pause.
+    pub fn paint(&mut self, seen: &Seen, frame_time: f64, frames_per_second: f64, size: (u32, u32)) -> Painted {
+        let Reading { previous, latest, share, phase, .. } = seen.reading;
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
+        let look = self.guest.as_mut().unwrap_or(&mut self.own);
         let picture = match &self.track {
-            Some(track) => self.viewer.look_on(track, previous, latest, *share, camera_time, size, &self.meshes),
-            None => self.viewer.look(previous, latest, *share, camera_time, size, &self.meshes),
+            Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size, &look.meshes),
+            None => look.viewer.look(previous, latest, *share, camera_time, size, &look.meshes),
         };
-        self.hud.set_laps(reading.laps);
-        self.hud.set_aids(aids, latest);
-        Painted { picture, quads: self.hud.quads(latest, *phase, frames_per_second, size) }
+        look.hud.set_laps(seen.reading.laps);
+        look.hud.set_aids(seen.aids, latest);
+        look.hud.set_automatic(seen.is_automatic);
+        let quads = if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() };
+        Painted { picture, quads }
+    }
+}
+
+/// What to paint.
+pub struct Seen<'a> {
+    pub reading: &'a Reading,
+    pub aids: Aids,
+    pub is_automatic: bool,
+    pub has_display: bool,
+}
+
+impl Look {
+    fn new(backend: &mut Backend, car: &CarInfo, shapes: CarShapes, letters: Texture) -> Result<Look, String> {
+        let (meshes, details) = upload_all(backend, shapes)?;
+        Ok(Look { viewer: Viewer::new(car), hud: Hud::new(car, letters), meshes, details })
+    }
+
+    /// All that the viewer and the display know apart from the car.
+    fn set_up(&mut self, scenery: &[Placed], outline: &[Vec3]) {
+        self.viewer.set_scenery(scenery.to_vec());
+        self.viewer.set_details(self.details);
+        self.hud.set_map(outline.to_vec());
+    }
+
+    /// From the same angle.
+    fn look_as(&mut self, other: &Look) {
+        turn_to(&mut self.viewer, other.viewer.angle());
+    }
+
+    fn destroy(self, backend: &mut Backend) -> Result<(), String> {
+        let Look { meshes, details, .. } = self;
+        for mesh in [meshes.body, meshes.wheel, meshes.ground, meshes.cone] {
+            backend.destroy_mesh(mesh).map_err(graphics)?;
+        }
+        details.try_map(|mesh| backend.destroy_mesh(mesh)).map_err(graphics)?;
+        Ok(())
+    }
+}
+
+pub fn turn_to(viewer: &mut Viewer, angle: Angle) {
+    for _ in 0..MOST_ANGLES {
+        if viewer.angle() == angle {
+            break;
+        }
+        viewer.next_angle();
     }
 }
 

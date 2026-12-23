@@ -4,7 +4,7 @@
 
 use crate::files::{Making, NewCar, NewTrack};
 use crate::options::Options;
-use crate::painter::graphics;
+use crate::painter::{graphics, turn_to};
 use crate::picture;
 use crate::stage::Stage;
 use math::{vec3, Quat, Vec3, LEFT};
@@ -160,10 +160,10 @@ pub fn set_up(stage: &mut Stage, view: &View) -> Result<Snapshot, String> {
     let settings = view.graphics.unwrap_or(stage.usual);
     stage.backend.set_graphics(settings).map_err(graphics)?;
     // A camera of its own, whose springs know of no view before.
-    stage.painter.renew_viewer(&stage.info);
+    let viewer = stage.painter.renew_viewer(&stage.info);
     match view.camera {
-        Eye::Beside(tripod) => stage.painter.viewer.set_tripod(Some(tripod)),
-        Eye::Game(angle) => stage.painter.turn_to(angle),
+        Eye::Beside(tripod) => viewer.set_tripod(Some(tripod)),
+        Eye::Game(angle) => turn_to(viewer, angle),
     }
     let (point, facing, left) = match view.place {
         Some(Place { distance, offset }) => {
@@ -182,7 +182,7 @@ pub fn set_up(stage: &mut Stage, view: &View) -> Result<Snapshot, String> {
         }
         None => None,
     };
-    stage.painter.viewer.set_ghost(ghost);
+    stage.painter.viewer().set_ghost(ghost);
     stand(stage, point)
 }
 

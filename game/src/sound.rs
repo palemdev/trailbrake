@@ -9,7 +9,7 @@
 //! unplayed, and uses the count only to put that right. So each frame adds as much sound as it lasted, which the voice
 //! needs to be even.
 
-use audio::Voice;
+use audio::{Voice, Volumes};
 use math::clamp;
 use session::Reading;
 use tb_backend::Backend;
@@ -36,6 +36,8 @@ const LOST_FRAMES: u32 = 10;
 
 pub struct Sound {
     voice: Voice,
+    /// Of everything, from 0 to 1.
+    volume: f64,
     samples: Vec<f32>,
     /// How much sound isn't played yet, in s.
     unplayed: f64,
@@ -50,9 +52,10 @@ pub struct Sound {
 }
 
 impl Sound {
-    pub fn new(car: &CarInfo) -> Sound {
+    pub fn new(car: &CarInfo, volume: f64) -> Sound {
         Sound {
-            voice: Voice::new(car, RATE),
+            voice: voice(car, volume),
+            volume,
             samples: Vec::new(),
             unplayed: 0.0,
             longest_frame: 0.0,
@@ -64,7 +67,15 @@ impl Sound {
     }
 
     pub fn change_car(&mut self, car: &CarInfo) {
-        self.next_voice = Some(Voice::new(car, RATE));
+        self.next_voice = Some(voice(car, self.volume));
+    }
+
+    pub fn set_volume(&mut self, volume: f64) {
+        self.volume = volume;
+        self.voice.set_volumes(volumes(volume));
+        if let Some(next) = &mut self.next_voice {
+            next.set_volumes(volumes(volume));
+        }
     }
 
     /// Once per frame. Gives how many seconds were still queued, or `None` without sound. The game goes on without it, so
@@ -114,4 +125,14 @@ impl Sound {
         self.lost_frames = if is_gone { self.lost_frames + 1 } else { 0 };
         self.lost_frames < LOST_FRAMES
     }
+}
+
+fn volumes(volume: f64) -> Volumes {
+    Volumes { engine: volume, tyres: volume, around: volume }
+}
+
+fn voice(car: &CarInfo, volume: f64) -> Voice {
+    let mut voice = Voice::new(car, RATE);
+    voice.set_volumes(volumes(volume));
+    voice
 }

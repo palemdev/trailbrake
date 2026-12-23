@@ -1,7 +1,7 @@
 //! The clock at the top left: this lap, the last one and the best one. Below it, a strip appears for some seconds when a
 //! lap is complete, and says how good it was.
 
-use super::canvas::{faded, Align, Canvas, Grid};
+use canvas::{faded, Align, Canvas, Grid};
 use super::gauges::{AMBER, CORNER, DARK, GREEN, INK, LABEL, MARGIN, PAD, PANEL, QUIET};
 use super::number::{clock, difference, fixed, NO_TIME};
 use math::clamp;

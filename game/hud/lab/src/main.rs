@@ -7,7 +7,8 @@
 
 mod scenes;
 
-use hud::{Hud, Letters};
+use canvas::Letters;
+use hud::Hud;
 use scenes::Scene;
 use math::Vec3;
 use std::process::ExitCode;
@@ -80,10 +81,10 @@ fn run(shaders: &str, car: &str, folder: &str) -> Result<(), String> {
 }
 
 fn timed_letters() -> Letters {
-    let mut letters = hud::letters();
+    let mut letters = canvas::letters();
     for _ in 0..5 {
         let begin = Instant::now();
-        letters = hud::letters();
+        letters = canvas::letters();
         println!("letters() takes {} us for {} x {}", begin.elapsed().as_micros(), letters.width, letters.height);
     }
     letters
@@ -97,7 +98,6 @@ fn prepare(hud: &mut Hud, scene: &mut Scene, outline: &[Vec3]) {
         hud.set_laps(Some(now));
     }
     hud.set_notice(scene.notice.map(String::from));
-    hud.set_title(String::from(scene.title));
     match scene.place {
         Some(share) => {
             hud.set_map(outline.to_vec());
@@ -120,7 +120,10 @@ fn time_quads(hud: &Hud, scene: &Scene) {
 
 fn show(backend: &mut Backend, hud: &Hud, scene: &Scene, size: (u32, u32), folder: &str) -> Result<(), String> {
     let mut quads = background(size, scene.is_bright);
-    let display = hud.quads(&scene.snapshot, scene.phase, scene.frames_per_second, size);
+    let mut display = hud.quads(&scene.snapshot, scene.phase, scene.frames_per_second, size);
+    if scene.phase != Phase::Running {
+        display.append(&mut hud.notice(size).0);
+    }
     let count = display.len();
     for quad in display {
         quads.push(quad);

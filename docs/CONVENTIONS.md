@@ -22,16 +22,19 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 ```
 game                                             the program: window, threads, files
 session                                          runs input and sim on a thread
-tb_backend | view  hud  input  audio  model | simlab    each group knows only what is below it
-           |                                | car_file  codec
-           |                                | sim  chassis  powertrain  tyre  aids  |  track  |  timing
+tb_backend | view  hud  menu  input  audio  model | simlab
+           |       canvas                         | car_file  codec
+           |                                      | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
 math
 elementary
 ```
 
-- **The physics never depends on the screen side,** and `view`, `hud`, `input` and `audio` depend on neither the physics nor the backend. They see a car as a `Snapshot` and a `CarInfo`. `model`, which reads the car's model, is like them, but uses `codec`. `track` and `timing` don't know the car's crates: a car finds the ground through the trait `Road`. `tools/check_packages.py` enforces all this in `ci.sh`, from the rules at its top.
+Each group knows only what is below it.
+
+- **The physics never depends on the screen side,** and `view`, `hud`, `menu`, `input` and `audio` depend on neither the physics nor the backend. They see a car as a `Snapshot` and a `CarInfo`. `model`, which reads the car's model, is like them, but uses `codec`. `track` and `timing` don't know the car's crates: a car finds the ground through the trait `Road`. `tools/check_packages.py` enforces all this in `ci.sh`, from the rules at its top.
 - **`types` and `math` are below everything,** so each change to a signature there proves every crate again. Only the orchestrator changes `types`.
+- **A new page** is a file in `game/src/screens/`, whose parent `screens.rs` says how to add it. `menu` turns its plain data into rectangles and presses into answers.
 - A `lab` folder has a tool to look at one package. It may use everything.
 
 ## Determinism

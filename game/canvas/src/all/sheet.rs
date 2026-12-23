@@ -4,10 +4,17 @@
 //! parts of its strokes. Therefore each size has its own drawings, and text is nearly always shown pixel for pixel.
 
 use super::face::{self, Drawing, End, Measures, Stroke};
-use super::Letters;
 use math::clamp;
 
-pub(super) const WIDTH: u32 = 2048;
+pub const WIDTH: u32 = 2048;
+
+/// An image with all the letters, for the caller to upload.
+pub struct Letters {
+    pub width: u32,
+    pub height: u32,
+    /// Four bytes for each pixel.
+    pub rgba: Vec<u8>,
+}
 
 /// Heights of a capital in pixels that have every character, from large to small.
 const FULL_SIZES: [u32; 18] = [56, 48, 43, 37, 32, 28, 24, 21, 19, 16, 14, 13, 12, 11, 10, 9, 8, 7];
@@ -24,34 +31,34 @@ const DIAL_RADII: [u32; 12] = [128, 116, 96, 77, 66, 58, 50, 45, 39, 32, 24, 18]
 const DASH_SIZES: [u32; 6] = [12, 8, 6, 4, 3, 2];
 /// How many ways a dash can point, over half a turn. A dash that is off by half a step ends a tenth of a pixel
 /// wrong in a window 1080 pixels high.
-pub(super) const DASH_WAYS: u32 = 32;
+pub const DASH_WAYS: u32 = 32;
 /// From the middle of a dash's one round end to that of the other, in thicknesses.
-pub(super) const DASH_LENGTH: f64 = 1.5;
+pub const DASH_LENGTH: f64 = 1.5;
 
 /// Clear pixels around each drawing, so that none shows up at the edge of another.
 const MARGIN: u32 = 1;
 
 /// Where a drawing is in the image, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Cell {
-    pub(super) x: u32,
-    pub(super) y: u32,
-    pub(super) width: u32,
-    pub(super) height: u32,
+pub struct Cell {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
 }
 
 const NO_CELL: Cell = Cell { x: 0, y: 0, width: 0, height: 0 };
 
 /// One size of letters.
-pub(super) struct Size {
-    pub(super) measures: Measures,
-    pub(super) is_full: bool,
+pub struct Size {
+    pub measures: Measures,
+    pub is_full: bool,
     /// By character from `face::FIRST`. One that this size lacks has no width.
     cells: Vec<Cell>,
 }
 
 impl Size {
-    pub(super) fn cell(&self, code: u8) -> Option<Cell> {
+    pub fn cell(&self, code: u8) -> Option<Cell> {
         let index = (code as usize).wrapping_sub(face::FIRST as usize);
         if index >= self.cells.len() || self.cells[index].width == 0 {
             return None;
@@ -60,27 +67,27 @@ impl Size {
     }
 }
 
-pub(super) struct Round {
-    pub(super) radius: u32,
-    pub(super) cell: Cell,
+pub struct Round {
+    pub radius: u32,
+    pub cell: Cell,
 }
 
 /// Dashes of one thickness.
-pub(super) struct Dashes {
-    pub(super) thickness: u32,
+pub struct Dashes {
+    pub thickness: u32,
     /// By the way that they point: the first is level, and each next one is turned to the left by a step. Every cell is
     /// a square with the dash in its middle.
-    pub(super) cells: Vec<Cell>,
+    pub cells: Vec<Cell>,
 }
 
-/// Where everything is. It comes out the same every time, so `Hud::new` works it out again and needs no copy.
-pub(super) struct Sheet {
-    pub(super) height: u32,
+/// Where everything is. It comes out the same every time, so whoever draws works it out again and needs no copy.
+pub struct Sheet {
+    pub height: u32,
     /// All four go from large to small.
-    pub(super) sizes: Vec<Size>,
-    pub(super) discs: Vec<Round>,
-    pub(super) dials: Vec<Round>,
-    pub(super) dashes: Vec<Dashes>,
+    pub sizes: Vec<Size>,
+    pub discs: Vec<Round>,
+    pub dials: Vec<Round>,
+    pub dashes: Vec<Dashes>,
 }
 
 /// Fills the image in rows.
@@ -168,7 +175,7 @@ fn dashes(shelf: &mut Shelf) -> Vec<Dashes> {
 }
 
 impl Sheet {
-    pub(super) fn new() -> Sheet {
+    pub fn new() -> Sheet {
         Sheet::visited(&mut NoVisitor)
     }
 
@@ -265,7 +272,7 @@ impl Image {
 }
 
 /// Where the inner ring of the dial is, as a share of the outer one.
-pub(super) const DIAL_INNER: f64 = 2.0 / 3.0;
+pub const DIAL_INNER: f64 = 2.0 / 3.0;
 
 /// How much of a pixel at `offset` from the middle of a line is covered.
 fn band(offset: f64, line: f64) -> f64 {

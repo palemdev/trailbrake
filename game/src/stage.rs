@@ -4,7 +4,7 @@
 use crate::files::{Making, NewCar, NewTrack};
 use crate::loading;
 use crate::options::Options;
-use crate::painter::{graphics, upload, Painter};
+use crate::painter::{graphics, upload, Painter, Seen};
 use crate::sound;
 use session::{Jump, Reading};
 use sim::Car;
@@ -60,7 +60,7 @@ impl Stage {
         };
         backend.set_graphics(usual).map_err(graphics)?;
         let NewCar { car, info, shapes, .. } = car;
-        let painter = Painter::new(&mut backend, &info, shapes, String::from("Trailbrake"))?;
+        let painter = Painter::new(&mut backend, &info, shapes)?;
         let (NewTrack { track, .. }, pieces) = making.take()?;
         let rgba = vec![0u8; width as usize * height as usize * 4];
         Ok(Stage { backend, painter, car, info, track, pieces, size, usual, rgba })
@@ -95,13 +95,14 @@ impl Stage {
             reloads: 0,
             has_rolled_over: false,
         };
-        let painted = self.painter.paint(&reading, Aids::ALL, seconds, 60.0, self.size);
+        let seen = Seen { reading: &reading, aids: Aids::ALL, is_automatic: false, has_display };
+        let painted = self.painter.paint(&seen, seconds, 60.0, self.size);
         let picture = &painted.picture;
         let scene = Scene {
             camera: &picture.camera,
             draws: &picture.draws,
             lines: &picture.lines,
-            quads: if has_display { &painted.quads } else { &[] },
+            quads: &painted.quads,
         };
         let (width, height) = self.size;
         self.backend.draw_offscreen(width, height, &scene, &mut self.rgba).map_err(graphics)?;

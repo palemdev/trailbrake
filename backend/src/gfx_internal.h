@@ -118,7 +118,24 @@ typedef struct TbContext {
     VkCommandBuffer cmd;
     uint64_t serial; // of its last submission
     TbBuffer stream; // draws, lines and quads of a frame, or the staging buffer of an upload
+    VkQueryPool marks; // null for uploads, and if the GPU has no clock
+    bool marked;       // its last submission wrote all marks, and nobody has read them
 } TbContext;
+
+// Moments at which the GPU has finished all that came before.
+typedef enum TbMark {
+    TB_MARK_START,
+    TB_MARK_WORLD,
+    TB_MARK_SHADOWS,
+    TB_MARK_END,
+    TB_MARK_COUNT
+} TbMark;
+
+// See TbStats.
+typedef struct TbTimes {
+    uint64_t images;
+    uint32_t image, world, shadows, display;
+} TbTimes;
 
 // The images besides the final one that a scene is drawn with.
 typedef struct TbAttachments {
@@ -211,6 +228,7 @@ typedef struct TbGfx {
     PFN_vkWaitForPresentKHR wait_for_present; // if present_wait
     VkDevice device;
     uint32_t queue_family;
+    uint64_t clock_mask; // the bits of a mark that count; 0 if the GPU has no clock
     VkQueue queue;
     VkSemaphore timeline;
     uint64_t submitted; // serial of the last submission
@@ -253,6 +271,7 @@ typedef struct TbGfx {
     uint64_t frames_presented;
     uint64_t frames_skipped;
     uint64_t chains_created;
+    TbTimes times;
 } TbGfx;
 
 extern TbGfx tb_gfx;
@@ -275,6 +294,10 @@ int32_t tb_gfx_wait(uint64_t serial, uint64_t timeout_ns);
 int32_t tb_gfx_context_begin(TbContext *context, uint64_t timeout_ns);
 // `signal` may be null. A context that fails to submit may be begun again.
 int32_t tb_gfx_context_submit(TbContext *context, VkSemaphore signal);
+// Once for each mark, in their order. TB_MARK_START has to be outside of a rendering.
+void tb_gfx_context_mark(const TbContext *context, TbMark mark);
+// Takes the times of the last submission, if the GPU has finished it. A failure only costs these times.
+void tb_gfx_context_times(TbContext *context);
 
 typedef struct TbImageBarrier {
     VkImage image;

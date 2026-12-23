@@ -289,6 +289,26 @@ static bool is_usable(VkPhysicalDevice device, Candidate *out) {
            (depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) && out->family != UINT32_MAX;
 }
 
+static uint64_t clock_mask_of(VkPhysicalDevice device, uint32_t family) {
+    VkQueueFamilyProperties families[16];
+    uint32_t count = 16;
+    vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families);
+    uint32_t bits = family < count ? families[family].timestampValidBits : 0;
+    return bits >= 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
+}
+
+// So that a tester's log says what they have.
+static void log_device(void) {
+    VkPhysicalDeviceDriverProperties driver = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 properties = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        .pNext = &driver,
+    };
+    vkGetPhysicalDeviceProperties2(tb_gfx.physical, &properties);
+    tb_log("the GPU is %s, with %s %s%s", properties.properties.deviceName, driver.driverName, driver.driverInfo,
+           tb_gfx.clock_mask == 0 ? ", and has no clock" : "");
+}
+
 static int32_t choose_device(void) {
     VkPhysicalDevice devices[16];
     uint32_t count = 16;
@@ -321,6 +341,8 @@ static int32_t choose_device(void) {
         return TB_ERR_GRAPHICS;
     }
     vkGetPhysicalDeviceMemoryProperties(tb_gfx.physical, &tb_gfx.memory);
+    tb_gfx.clock_mask = clock_mask_of(tb_gfx.physical, tb_gfx.queue_family);
+    log_device();
     VkSampleCountFlags samples =
         tb_gfx.limits.framebufferColorSampleCounts & tb_gfx.limits.framebufferDepthSampleCounts;
     tb_gfx.samples = samples & VK_SAMPLE_COUNT_4_BIT ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_1_BIT;
@@ -429,8 +451,27 @@ static int32_t context_create(TbContext *context) {
     return result == VK_SUCCESS ? TB_OK : tb_gfx_fail(result, "vkAllocateCommandBuffers");
 }
 
+// For a context that draws images.
+static int32_t context_create_marks(TbContext *context) {
+    if (tb_gfx.clock_mask == 0) {
+        return TB_OK;
+    }
+    const VkQueryPoolCreateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+        .queryType = VK_QUERY_TYPE_TIMESTAMP,
+        .queryCount = TB_MARK_COUNT,
+    };
+    VkResult result = vkCreateQueryPool(tb_gfx.device, &info, NULL, &context->marks);
+    if (result != VK_SUCCESS) {
+        context->marks = VK_NULL_HANDLE;
+        return tb_gfx_fail(result, "vkCreateQueryPool");
+    }
+    return TB_OK;
+}
+
 static void context_destroy(TbContext *context) {
     tb_gfx_buffer_destroy(&context->stream);
+    vkDestroyQueryPool(tb_gfx.device, context->marks, NULL);
     vkDestroyCommandPool(tb_gfx.device, context->pool, NULL);
     *context = (TbContext){0};
 }
@@ -440,6 +481,7 @@ int32_t tb_gfx_context_begin(TbContext *context, uint64_t timeout_ns) {
     if (code != TB_OK) {
         return code;
     }
+    tb_gfx_context_times(context);
     VkResult result = vkResetCommandPool(tb_gfx.device, context->pool, 0);
     if (result != VK_SUCCESS) {
         return tb_gfx_fail(result, "vkResetCommandPool");
@@ -487,7 +529,47 @@ int32_t tb_gfx_context_submit(TbContext *context, VkSemaphore signal) {
     }
     tb_gfx.submitted++;
     context->serial = tb_gfx.submitted;
+    context->marked = context->marks != VK_NULL_HANDLE;
     return TB_OK;
+}
+
+void tb_gfx_context_mark(const TbContext *context, TbMark mark) {
+    if (!context->marks) {
+        return;
+    }
+    if (mark == TB_MARK_START) {
+        vkCmdResetQueryPool(context->cmd, context->marks, 0, TB_MARK_COUNT);
+    }
+    // Also the start waits for all that came before, or it would count the end of the image before this one.
+    vkCmdWriteTimestamp2(context->cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, context->marks, mark);
+}
+
+static uint32_t ns_between(uint64_t from, uint64_t to) {
+    double ns = (double)((to - from) & tb_gfx.clock_mask) * (double)tb_gfx.limits.timestampPeriod;
+    return ns < (double)UINT32_MAX ? (uint32_t)ns : UINT32_MAX;
+}
+
+void tb_gfx_context_times(TbContext *context) {
+    if (!context->marked) {
+        return;
+    }
+    uint64_t at[TB_MARK_COUNT] = {0};
+    VkResult result = vkGetQueryPoolResults(tb_gfx.device, context->marks, 0, TB_MARK_COUNT, sizeof at, at,
+                                            sizeof at[0], VK_QUERY_RESULT_64_BIT);
+    if (result == VK_NOT_READY) {
+        return;
+    }
+    context->marked = false;
+    if (result != VK_SUCCESS) {
+        return;
+    }
+    tb_gfx.times = (TbTimes){
+        .images = tb_gfx.times.images + 1,
+        .image = ns_between(at[TB_MARK_START], at[TB_MARK_END]),
+        .world = ns_between(at[TB_MARK_START], at[TB_MARK_WORLD]),
+        .shadows = ns_between(at[TB_MARK_WORLD], at[TB_MARK_SHADOWS]),
+        .display = ns_between(at[TB_MARK_SHADOWS], at[TB_MARK_END]),
+    };
 }
 
 bool tb_gfx_is_complete(uint64_t serial) {
@@ -552,12 +634,18 @@ int32_t tb_gfx_device_init(void) {
     }
     for (uint32_t i = 0; code == TB_OK && i < TB_FRAMES_IN_FLIGHT; i++) {
         code = context_create(&tb_gfx.frames[i]);
+        if (code == TB_OK) {
+            code = context_create_marks(&tb_gfx.frames[i]);
+        }
     }
     for (uint32_t i = 0; code == TB_OK && i < TB_UPLOADS_IN_FLIGHT; i++) {
         code = context_create(&tb_gfx.uploads[i]);
     }
     if (code == TB_OK) {
         code = context_create(&tb_gfx.offscreen.context);
+    }
+    if (code == TB_OK) {
+        code = context_create_marks(&tb_gfx.offscreen.context);
     }
     return code;
 }

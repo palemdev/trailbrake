@@ -13,6 +13,14 @@ pub struct Stats {
     /// Of the swapchain, or 0.
     pub width: u32,
     pub height: u32,
+    /// How many images had their time taken on the GPU. It stays 0 if the GPU has no clock. The times below are those of
+    /// the last one, in ns, and one or two frames old.
+    pub timed_images: u64,
+    /// All of it.
+    pub image_ns: u32,
+    pub world_ns: u32,
+    pub shadows_ns: u32,
+    pub display_ns: u32,
 }
 
 impl Stats {
@@ -24,5 +32,10 @@ impl Stats {
         audio_underruns: 0,
         width: 0,
         height: 0,
+        timed_images: 0,
+        image_ns: 0,
+        world_ns: 0,
+        shadows_ns: 0,
+        display_ns: 0,
     };
 }

@@ -517,6 +517,58 @@ static void test_validation(const char *shader_dir) {
     CHECK(SDL_unsetenv_unsafe("VK_LAYER_PATH") == 0);
 }
 
+// The median of a few images, since other programs use the GPU too.
+static TbStats times_of(const TbScene *scene, Image *image) {
+    TbStats all[9];
+    for (int i = 0; i < 9; i++) {
+        TbStats before = {0}, now = {0};
+        tb_gfx_stats(&before);
+        CHECK_CODE(TB_OK, draw(scene, image));
+        tb_gfx_stats(&now);
+        CHECK(now.timed_images == before.timed_images + 1);
+        // Each part is cut to whole nanoseconds.
+        uint64_t parts = (uint64_t)now.world_ns + now.shadows_ns + now.display_ns;
+        CHECK(now.image_ns >= parts && now.image_ns <= parts + 3);
+        int at = i;
+        for (; at > 0 && all[at - 1].image_ns > now.image_ns; at--) {
+            all[at] = all[at - 1];
+        }
+        all[at] = now;
+    }
+    return all[4];
+}
+
+// More of one kind takes longer in its own part of the image.
+static void test_times(void) {
+    enum { MANY = 400 };
+    static TbDraw draws[2 * MANY];
+    static TbQuad quads[MANY];
+    int32_t square = square_create((float[]){1, 1, 1, 0.5f});
+    for (int i = 0; i < MANY; i++) {
+        // Each covers the whole picture, and is nearer than the one before.
+        draws[i] = draw_at(square, (float[]){1, 99, 99}, (float[]){50 - 0.1f * (float)i, 0, 0}, WHITE);
+        draws[MANY + i] = draws[i];
+        draws[MANY + i].flags = TB_DRAW_SHADOW;
+        quads[i] = (TbQuad){.w = 1280, .h = 720, .colour = {1, 1, 1, 0.5f}};
+    }
+    TbCamera camera = camera_create(1280, 720);
+    Image image = image_create(1280, 720);
+    TbStats none = times_of(&(TbScene){&camera, NULL, 0, NULL, 0, NULL, 0}, &image);
+    TbStats world = times_of(&(TbScene){&camera, draws, MANY, NULL, 0, NULL, 0}, &image);
+    TbStats shadows = times_of(&(TbScene){&camera, &draws[MANY], MANY, NULL, 0, NULL, 0}, &image);
+    TbStats display = times_of(&(TbScene){&camera, NULL, 0, NULL, 0, quads, MANY}, &image);
+    printf("us for nothing: %u; world: %u of %u; shadows: %u of %u; display: %u of %u\n", none.image_ns / 1000,
+           world.world_ns / 1000, world.image_ns / 1000, shadows.shadows_ns / 1000, shadows.image_ns / 1000,
+           display.display_ns / 1000, display.image_ns / 1000);
+    CHECK(none.image_ns > 0);
+    CHECK(world.world_ns > 4 * none.image_ns && world.world_ns > world.image_ns / 2);
+    CHECK(shadows.shadows_ns > 4 * none.image_ns && shadows.shadows_ns > shadows.image_ns / 2);
+    CHECK(display.display_ns > 4 * none.image_ns && display.display_ns > display.image_ns / 2);
+    free(image.rgba);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(square));
+    CHECK(validation_errors() == 0);
+}
+
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     TbCamera camera = camera_create(1, 1);
@@ -532,6 +584,7 @@ int main(int argc, char **argv) {
     test_arguments();
     test_limits();
     test_allocator();
+    test_times();
     tb_gfx_shutdown();
     CHECK(validation_errors() == 0);
     test_shader_files(argv[1], argv[2]);

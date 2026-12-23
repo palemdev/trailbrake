@@ -12,6 +12,8 @@ static const uint64_t TABLE[] = {
 
     SIZE(TbStats), AT(TbStats, frames), AT(TbStats, skipped_frames), AT(TbStats, swapchains_created),
     AT(TbStats, validation_errors), AT(TbStats, audio_underruns), AT(TbStats, width), AT(TbStats, height),
+    AT(TbStats, timed_images), AT(TbStats, image_ns), AT(TbStats, world_ns), AT(TbStats, shadows_ns),
+    AT(TbStats, display_ns),
 
     SIZE(TbVertex), AT(TbVertex, position), AT(TbVertex, normal), AT(TbVertex, colour),
 

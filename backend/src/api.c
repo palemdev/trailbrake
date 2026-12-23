@@ -45,7 +45,7 @@
 // The interface has no padding, and the finiteness checks below rely on where the floats are.
 _Static_assert(sizeof(TbConfig) == 16, "TbConfig");
 _Static_assert(sizeof(TbEvent) == 32, "TbEvent");
-_Static_assert(sizeof(TbStats) == 48, "TbStats");
+_Static_assert(sizeof(TbStats) == 72, "TbStats");
 _Static_assert(sizeof(TbVertex) == 10 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
 _Static_assert(sizeof(TbCamera) == 28 * sizeof(float), "TbCamera");

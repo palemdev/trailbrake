@@ -217,6 +217,7 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
     VkDeviceSize lines_at = scene->draw_count * sizeof *scene->draws;
     VkDeviceSize quads_at = lines_at + scene->line_vertex_count * sizeof *scene->lines;
 
+    tb_gfx_context_mark(context, TB_MARK_START);
     vkCmdBeginRendering(cmd, &rendering);
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &area);
@@ -224,10 +225,13 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
                        sizeof push, &push);
     record_draws(cmd, stream, scene, TB_PIPELINE_MESH, false);
     record_lines(cmd, stream, lines_at, scene);
+    tb_gfx_context_mark(context, TB_MARK_WORLD);
     record_draws(cmd, stream, scene, TB_PIPELINE_SHADOW_FIND, true);
     record_draws(cmd, stream, scene, TB_PIPELINE_SHADOW_APPLY, true);
+    tb_gfx_context_mark(context, TB_MARK_SHADOWS);
     record_quads(cmd, stream, quads_at, scene, target->extent); // last: it overwrites the push constants
     vkCmdEndRendering(cmd);
+    tb_gfx_context_mark(context, TB_MARK_END);
 }
 
 // ---- Window ----------------------------------------------------------------------------------
@@ -418,6 +422,7 @@ int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, 
             // The GPU may still use the images. The next call or shutdown waits for it and frees them.
             return code == TB_SKIPPED ? gpu_too_slow() : code;
         }
+        tb_gfx_context_times(&off->context);
         copy_as_rgba(rgba, off->readback.alloc.mapped, size);
     }
     tb_gfx_offscreen_free();

@@ -104,6 +104,13 @@ typedef struct TbStats {
     uint64_t audio_underruns;
     uint32_t width;              // of the swapchain, or 0
     uint32_t height;
+    // How long the GPU worked on the last image that it finished, of the window or offscreen. That is known one or
+    // two frames after it was drawn.
+    uint64_t timed_images;       // how many had their time taken; stays 0 if the GPU has no clock
+    uint32_t image_ns;           // the whole image; 2^32 - 1 if it was longer
+    uint32_t world_ns;           // meshes and lines
+    uint32_t shadows_ns;
+    uint32_t display_ns;         // the quads, and what ends the image
 } TbStats;
 
 int32_t tb_stats(TbStats *out);

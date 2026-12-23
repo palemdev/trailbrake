@@ -11,6 +11,8 @@
 // link: -Wl,--wrap=vkGetPhysicalDeviceSurfaceFormatsKHR,--wrap=vkEnumerateDeviceExtensionProperties
 // link: -Wl,--wrap=vkGetPhysicalDeviceProperties,--wrap=vkGetSemaphoreCounterValue
 // link: -Wl,--wrap=vkGetDeviceProcAddr,--wrap=vkGetPhysicalDeviceSurfacePresentModesKHR
+// link: -Wl,--wrap=vkCreateQueryPool,--wrap=vkGetQueryPoolResults
+// link: -Wl,--wrap=vkGetPhysicalDeviceQueueFamilyProperties
 //
 // Makes Vulkan calls fail one at a time, and pretends to be a lesser GPU. The linker sends the
 // backend's calls through the functions below. Nothing may crash, hang or leak: the validation layer
@@ -28,7 +30,7 @@ static VkResult fail_with;
 static const char *fired; // the function that failed
 static uint32_t allocations;
 static bool hide_maintenance, hide_present_wait, hide_msaa, hide_rgba, slow_gpu;
-static bool hide_mailbox, hide_immediate;
+static bool hide_mailbox, hide_immediate, hide_clock;
 static VkPresentModeKHR used_mode; // of the last swapchain
 
 static void arm(const char *name, uint32_t at, uint32_t count, VkResult result) {
@@ -82,6 +84,11 @@ WRAP_CREATE(vkCreatePipelineLayout, VkPipelineLayoutCreateInfo, VkPipelineLayout
 WRAP_CREATE(vkCreateSemaphore, VkSemaphoreCreateInfo, VkSemaphore)
 WRAP_CREATE(vkCreateFence, VkFenceCreateInfo, VkFence)
 WRAP_CREATE(vkCreateCommandPool, VkCommandPoolCreateInfo, VkCommandPool)
+WRAP_CREATE(vkCreateQueryPool, VkQueryPoolCreateInfo, VkQueryPool)
+WRAP(vkGetQueryPoolResults,
+     (VkDevice device, VkQueryPool pool, uint32_t first, uint32_t count, size_t size, void *out,
+      VkDeviceSize stride, VkQueryResultFlags flags),
+     (device, pool, first, count, size, out, stride, flags))
 WRAP(vkBindBufferMemory, (VkDevice device, VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize offset),
      (device, buffer, memory, offset))
 WRAP(vkBindImageMemory, (VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize offset),
@@ -234,6 +241,16 @@ void __wrap_vkGetPhysicalDeviceProperties(VkPhysicalDevice physical, VkPhysicalD
     }
 }
 
+void __real_vkGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice, uint32_t *, VkQueueFamilyProperties *);
+void __wrap_vkGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice, uint32_t *, VkQueueFamilyProperties *);
+void __wrap_vkGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice physical, uint32_t *count,
+                                                     VkQueueFamilyProperties *out) {
+    __real_vkGetPhysicalDeviceQueueFamilyProperties(physical, count, out);
+    for (uint32_t i = 0; hide_clock && out && i < *count; i++) {
+        out[i].timestampValidBits = 0;
+    }
+}
+
 // ---- Scenarios -------------------------------------------------------------------------------
 
 static const char *shader_dir;
@@ -318,9 +335,9 @@ static void test_headless(void) {
         points++;
         inits += !result.initialised;
         // The allocator tries again with a smaller block or another type of memory, and shutdown goes
-        // on after a failed wait.
+        // on after a failed wait. Without a time, there is just one image less that has one.
         bool tolerated = strcmp(fired, "vkAllocateMemory") == 0 || strcmp(fired, "vkMapMemory") == 0 ||
-                         strcmp(fired, "vkWaitSemaphores") == 0;
+                         strcmp(fired, "vkWaitSemaphores") == 0 || strcmp(fired, "vkGetQueryPoolResults") == 0;
         if (result.errors != 1 && !(tolerated && result.errors == 0)) {
             fprintf(stderr, "%s, call %u: %d errors\n", fired, at, result.errors);
             exit(1);
@@ -446,6 +463,8 @@ static void test_window_faults(void) {
         {"vkQueuePresentKHR", no_memory, TB_ERR_GRAPHICS, false},
         {"vkQueueSubmit2", no_memory, TB_ERR_GRAPHICS, false},
         {"vkBeginCommandBuffer", no_memory, TB_ERR_GRAPHICS, false},
+        {"vkGetQueryPoolResults", no_memory, TB_OK, false},
+        {"vkGetQueryPoolResults", VK_NOT_READY, TB_OK, false},
         {"vkEndCommandBuffer", no_memory, TB_ERR_GRAPHICS, false},
         {"vkResetFences", no_memory, TB_ERR_GRAPHICS, false},
         {"vkWaitForFences", VK_TIMEOUT, TB_SKIPPED, false},
@@ -484,7 +503,19 @@ static void test_window_faults(void) {
     tb_gfx_stats(&after);
     CHECK(after.swapchains_created - before.swapchains_created <= 2);
     CHECK(after.frames - before.frames >= 25);
+    // Each frame has its time taken, but for those that the GPU still has.
     arm(NULL, 0, 0, VK_SUCCESS);
+    CHECK(after.timed_images - before.timed_images >= after.frames - before.frames - TB_FRAMES_IN_FLIGHT);
+    CHECK(after.image_ns > 0);
+    // A failure costs only the time.
+    arm("vkGetQueryPoolResults", 1, UINT32_MAX - 1, VK_ERROR_OUT_OF_HOST_MEMORY);
+    frames_work();
+    tb_gfx_stats(&before);
+    CHECK(before.timed_images == after.timed_images);
+    arm(NULL, 0, 0, VK_SUCCESS);
+    frames_work();
+    tb_gfx_stats(&before);
+    CHECK(before.timed_images > after.timed_images);
     tb_gfx_shutdown();
     CHECK(validation_errors() == 0);
 }
@@ -599,6 +630,7 @@ static void test_window_init(void) {
 static void test_lesser_gpu(void) {
     hide_maintenance = true;
     hide_msaa = true;
+    hide_clock = true;
     open_window(&CONFIG);
     CHECK(!tb_gfx.swapchain_maintenance && tb_gfx.samples == VK_SAMPLE_COUNT_1_BIT);
     for (int i = 0; i < 20; i++) {
@@ -609,9 +641,12 @@ static void test_lesser_gpu(void) {
     int32_t mesh = square_create((float[]){1, 1, 1, 1});
     int32_t texture = tb_gfx_texture_create(1, 1, ORANGE);
     CHECK_CODE(TB_OK, draw(mesh, texture, 64));
+    TbStats stats = {0};
+    tb_gfx_stats(&stats);
+    CHECK(stats.timed_images == 0 && stats.image_ns == 0);
     tb_gfx_shutdown();
     CHECK(validation_errors() == 0);
-    hide_maintenance = hide_msaa = false;
+    hide_maintenance = hide_msaa = hide_clock = false;
 }
 
 static void test_bgra(void) {

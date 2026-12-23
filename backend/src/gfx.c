@@ -85,4 +85,9 @@ void tb_gfx_stats(TbStats *out) {
     out->validation_errors = tb_gfx_validation_errors(); // still there after a shutdown
     out->width = tb_gfx.chain.extent.width;
     out->height = tb_gfx.chain.extent.height;
+    out->timed_images = tb_gfx.times.images;
+    out->image_ns = tb_gfx.times.image;
+    out->world_ns = tb_gfx.times.world;
+    out->shadows_ns = tb_gfx.times.shadows;
+    out->display_ns = tb_gfx.times.display;
 }

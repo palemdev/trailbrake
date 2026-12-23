@@ -67,7 +67,19 @@ WORSE_OUTSIDE = 0.25
 # Tyres that are driven hard differ. The rear ones have this much of their grip, for Standard and Steady.
 WORN_REAR = 0.987
 
-# What the setup's page says: with one step more of a value, a number goes up (1) or down (-1).
+# What the setup's page says in WORDS. The numbers of SENTENCES are held to it, so change both together.
+WORDS = "game/setups/src/all/words.rs"
+SAID = [
+    "Softer: the front grips more and the car turns in willingly. Stiffer: it runs wide sooner and stays calm.",
+    "Stiffer: the tail helps to turn. Softer: it stays put, and you can go on the throttle earlier.",
+    "They work like the front bar. Stiffer ones also make the car lean less. Change both ends to keep the balance.",
+    "They work like the rear bar. Stiffer ones also make the car lean less. Change both ends to keep the balance.",
+    "More: both rear wheels push alike, and the car runs wide out of corners. Less: it turns better under power.",
+    "More: the car stays straighter when you lift or brake. Less: it turns in more easily.",
+    "The front's share. More: stable on the brakes. Less: the tail comes round when you brake into a corner.",
+    "More: it pulls harder and shifts more often. Less: fewer shifts.",
+]
+# With one step more of a value, a number goes up (1) or down (-1).
 SENTENCES = [
     ("FrontBar", "grip on a circle", -1), ("FrontBar", "tail", -1), ("FrontBar", "lean", -1),
     ("RearBar", "tail", 1), ("RearBar", "slide on the throttle", 1), ("RearBar", "lean", -1),
@@ -190,7 +202,7 @@ class Check:
             "lean": float(re.search(r"roll ([\d.]+) deg/g", plane).group(1)),
             "steering": float(re.search(r"0\.5 g +([\d.]+) deg", wide).group(1)),
             "slide on the throttle": float(re.search(r"damp asphalt, 65 km/h: slides +([\d.]+) deg, expected", traction).group(1)),
-            "time to 100 km/h": float(re.search(r"ok +asphalt, to 100 km/h +([\d.]+)|FAIL +asphalt, to 100 km/h +([\d.]+)", traction).group(1) or 0),
+            "time to 100 km/h": float(re.search(r"(?:ok|FAIL) +asphalt, to 100 km/h +([\d.]+)", traction).group(1)),
         }
 
     def sentences(self, pool, names):
@@ -198,6 +210,9 @@ class Check:
         cars = [f"{side}-{value}" for value in values for side in ("more", "less")]
         missing = [car for car in cars if car not in names]
         self.require(not missing, f"no such steps from Standard: {missing}")
+        words = (TOP / WORDS).read_text()
+        for said in SAID:
+            self.require(f'"{said}"' in words, f"{WORDS} no longer says: {said}")
         cars = [car for car in cars if car in names]
         told = dict(zip(cars, pool.map(self.told, cars)))
         for value, what, sign in SENTENCES:

@@ -184,6 +184,11 @@ impl Pages {
         self.open(Screen::Start);
     }
 
+    /// Whether no drive has begun, though other pages may be open above the start screen.
+    pub fn has_start_screen(&self) -> bool {
+        self.stack.first().is_some_and(|open| matches!(open.screen, Screen::Start))
+    }
+
     fn open(&mut self, screen: Screen) {
         if let Some(below) = self.stack.last_mut() {
             below.focus = self.menu.focus();

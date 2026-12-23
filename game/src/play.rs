@@ -74,7 +74,7 @@ fn driven(
     began: Instant,
 ) -> Result<String, String> {
     let NewCar { car, file, text, info, shapes } = car;
-    // It asks for the setup of the last game, which comes while the track is loading.
+    // It asks which setup the last game had, and that answer comes while the track is loading.
     let mut setups = Setups::new(stem(&options.car), &text, &store)?;
     // Until somebody uses it. A pointer that stays is no reason not to drive.
     let _ = backend.set_mouse(MouseMode::Hidden);
@@ -207,7 +207,7 @@ impl Run<'_, '_> {
             frame_time = now.duration_since(read_at).as_secs_f64();
             read_at = now;
             self.statistics.read(&reading, frame_time);
-            self.game.follow(backend, &reading, frame_time)?;
+            self.game.follow(backend, &reading, frame_time, self.pages.has_start_screen())?;
             if script.is_none() {
                 self.pages.notice_fault(&reading);
             }

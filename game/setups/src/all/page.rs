@@ -2,7 +2,7 @@
 
 use super::words::{complaints, heading, look, stopped, ways_out, Remedy};
 use super::{Choice, Outcome, Setups, MOST_OWN};
-use car_file::{Setup, Value};
+use car_file::{Setup, Stop, Value};
 use menu::{Answer, Id, Item, Kind, Page, Place};
 use store::Store;
 
@@ -44,11 +44,12 @@ impl Setups {
         let now = self.now();
         let (options, at) = self.options();
         let mut choice = Item::new(CHOICE, "Setup", Kind::Choice { options, at });
-        let is_own = matches!(self.chosen, Choice::Own(_));
+        let own_file = if let Choice::Own(file) = &self.chosen { Some(file) } else { None };
+        let is_own = own_file.is_some();
         choice.help = if self.is_reading() {
             String::from("Your own setups are being read.")
-        } else if is_own {
-            format!("It saves itself. To share it, copy its file from {player_folder}/{}", self.folder)
+        } else if let Some(file) = own_file {
+            format!("It saves itself, and you can share its file: {file}.txt in {player_folder}/{}", self.folder)
         } else {
             String::from("It came with the car. If you change something, you get a setup of your own.")
         };
@@ -82,7 +83,7 @@ impl Setups {
         let mut options = Vec::new();
         let mut at = 0;
         for preset in &self.presets {
-            if self.chosen == Choice::Preset(options.len()) {
+            if self.chosen == Choice::Preset(preset.name.clone()) {
                 at = options.len();
             }
             options.push(preset.name.clone());
@@ -163,26 +164,33 @@ impl Setups {
         }
         if !self.message.is_empty() {
             parts.push(self.message.clone());
+        } else if let Some(words) = self.words_on_chosen() {
+            parts.push(words);
         } else if let Some(reason) = self.files.refused.first() {
             parts.push(format!("{reason}."));
         } else if self.files.are_too_many {
             parts.push(format!("Only the latest {MOST_OWN} of your setups are here."));
-        } else if let Choice::Own(file) = &self.chosen {
-            if let Some(own) = self.own_at(file).map(|at| &self.own[at]) {
-                if let Some(complaint) = &own.complaint {
-                    parts.push(format!("{complaint}. The file stays as it is, and a change makes a new setup."));
-                } else if !own.unknown.is_empty() {
-                    parts.push(String::from("Its file has something that this version of the game doesn't know."));
-                }
-            }
         }
         if self.is_pending() {
             parts.push(String::from("The car gets this when you close the page."));
             if is_driving {
-                parts.push(String::from("The lap ends, and you go on from a standstill."));
+                parts.push(String::from("The lap ends, and you go on from a standstill, on new tyres."));
             }
         }
         parts.join(" ")
+    }
+
+    /// What is odd about the file of the chosen one.
+    fn words_on_chosen(&self) -> Option<String> {
+        let Choice::Own(file) = &self.chosen else { return None };
+        let own = &self.own[self.own_at(file)?];
+        if let Some(complaint) = &own.complaint {
+            Some(format!("{complaint}. The file stays as it is, and a change makes a new setup."))
+        } else if !own.unknown.is_empty() {
+            Some(String::from("Its file has something that this version of the game doesn't know."))
+        } else {
+            None
+        }
     }
 
     fn complaints_page(&self) -> Page {
@@ -248,7 +256,7 @@ impl Setups {
             Answer::Back => return Outcome::Back,
             Answer::Picked(CHOICE, at) => {
                 let choice = if *at < self.presets.len() {
-                    Choice::Preset(*at)
+                    Choice::Preset(self.presets[*at].name.clone())
                 } else if let Some(own) = self.own.get(*at - self.presets.len()) {
                     Choice::Own(own.file.clone())
                 } else {
@@ -293,7 +301,17 @@ impl Setups {
 
     fn slide(&mut self, value: Value, goal: f64, now: &str) {
         self.message = String::new();
-        let (next, stop) = self.garage.moved(&self.now(), value, goal);
+        let before = self.now();
+        let (mut next, mut stop) = self.garage.moved(&before, value, goal);
+        let way = goal - self.garage.value(&before, value);
+        // The menu counts steps from the slider's end, and the car's own value may lie between two of them or outside the
+        // range. Then the place nearest to the goal is where the slider is, and it goes one on.
+        if next.values == before.values && matches!(stop, None | Some(Stop::Range)) && way.abs() > 1e-6 * goal.abs() {
+            match self.garage.stepped(&before, value, way > 0.0) {
+                Ok(stepped) => (next, stop) = (stepped, None),
+                Err(reason) => stop = Some(reason),
+            }
+        }
         self.stop = stop.map(|stop| (value, stop));
         self.change(&next, now);
     }
@@ -313,7 +331,7 @@ impl Setups {
                             let (value, _) = remedy.steps[0];
                             let look = look(value);
                             let (old, new) = (self.garage.value(&before, value), self.garage.value(&next, value));
-                            self.message = format!("{}: {} instead of {}.", look.label, written(value, new), written(value, old));
+                            self.message = format!("{}: {} instead of {}.", look.alone, written(value, new), written(value, old));
                             if remedy.steps.len() > 1 {
                                 self.message = format!("Changed: {}.", remedy.name);
                             }

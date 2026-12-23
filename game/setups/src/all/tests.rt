@@ -75,7 +75,7 @@ impl Game {
         let last = self.store.list(&SETUP, "setups/roadster");
         let mut is_answered = false;
         for _ in 0..10_000 {
-            dressed = self.setups.pass(&self.store).or(dressed);
+            dressed = self.setups.pass(&self.store, true).or(dressed);
             is_answered = is_answered || last.take().is_some();
             if is_answered && !self.setups.is_recalling() && !self.setups.is_reading() {
                 break;
@@ -277,7 +277,6 @@ fn a_strange_file_stays_as_it_is() {
     let (names, _) = game.names();
     assert!(names.len() == 4 && names[3] == "From a friend");
     assert!(game.page().text.contains("b.txt is too long"), "{}", game.page().text);
-    game.setups.files.refused = Vec::new();
     game.answer(Answer::Picked(CHOICE, 3));
     assert!(game.page().text.contains("a.txt, line 5") && game.slider(FRONT_BAR) == 14.0);
     game.answer(Answer::Moved(FRONT_BAR, 15.0));
@@ -394,7 +393,7 @@ fn there_is_an_end_to_the_list() {
 #[test]
 fn names_are_free_and_plain() {
     assert!(plain("My Car_2") == "my-car-2" && plain("") == "car");
-    let own = |file: &str, name: &str| Own { file: String::from(file), setup: Setup::new(name), complaint: None, unknown: Vec::new(), is_changed: false };
+    let own = |file: &str, name: &str| Own { file: String::from(file), setup: Setup::new(name), complaint: None, unknown: Vec::new(), is_changed: false, is_unsure: false };
     let all = [own("a", "Setup 3"), own("a-2", "Setup x"), own("b", "Rain")];
     assert!(free_name("a", &all) == "a-3" && free_name("c", &all) == "c" && next_title(&all) == "Setup 4");
     assert!(next_title(&[]) == "Setup 1");
@@ -414,4 +413,229 @@ fn every_help_fits_its_two_lines() {
             }
         }
     }
+}
+
+#[test]
+#[unconfined]
+fn the_sliders_show_the_cars_values() {
+    let mut game = Game::new("shown");
+    game.open();
+    let shown: Vec<f64> = (10..18).map(|id| game.slider(id)).collect();
+    assert!(shown == [12.0, 3.0, 26.5, 36.8, 35.0, 20.0, 70.0, 4.1], "{shown:?}");
+    // What the player reads is what the file gets.
+    for (id, goal) in [(12, 27.5), (13, 37.8), (14, 40.0), (15, 25.0), (16, 71.0), (17, 4.0)] {
+        game.answer(Answer::Moved(id, goal));
+        assert!(game.slider(id) == goal);
+    }
+    let car = car_file::parse_car(&game.close().unwrap().text).unwrap();
+    let is_near = |value: Value, wanted: f64| (value.of(&car) - wanted).abs() < 1e-9;
+    assert!(is_near(Value::FrontSpring, 27500.0) && is_near(Value::RearSpring, 37800.0));
+    assert!(is_near(Value::PowerRamp, 0.4) && is_near(Value::CoastRamp, 0.25));
+    assert!(is_near(Value::BrakeBias, 0.71) && is_near(Value::FinalRatio, 4.0));
+    let _ = fs::remove_dir_all(&game.folder);
+}
+
+/// The first step of each remedy, as its words have it. `Value` and whether there is more of it then.
+#[test]
+#[unconfined]
+fn each_first_remedy_changes_what_it_names() {
+    let wanted = [
+        (Value::FrontBar, false, "softer front bar"),
+        (Value::PowerRamp, false, "less locking on the throttle"),
+        (Value::BrakeBias, true, "more brake balance to the front"),
+        (Value::RearBar, false, "softer rear bar"),
+        (Value::RearSpring, true, "stiffer springs at both ends"),
+    ];
+    for (at, (value, is_more, words)) in wanted.into_iter().enumerate() {
+        let mut game = Game::new(&format!("remedy-{at}"));
+        game.open();
+        game.answer(Answer::Chosen(COMPLAINING));
+        assert!(game.item(30 + at as u32).help.contains(words));
+        game.answer(Answer::Chosen(30 + at as u32));
+        let (own, now) = (value.of(game.setups.garage.car()), game.setups.garage.value(&game.setups.now(), value));
+        assert!(if is_more { now > own } else { now < own }, "{words}: {own} to {now}");
+        let _ = fs::remove_dir_all(&game.folder);
+    }
+}
+
+#[test]
+#[unconfined]
+fn what_a_newer_version_wrote_stays() {
+    let mut game = Game::new("newer");
+    game.write("a.txt", "[setup]\nname = Setup 1\nweather = rain\n[values]\nfront_axle.anti_roll = 14000\nwing.angle = 3\n");
+    game.open();
+    game.wait();
+    game.answer(Answer::Picked(CHOICE, 3));
+    assert!(game.page().text.contains("doesn't know"));
+    game.answer(Answer::Moved(FRONT_BAR, 15.0));
+    game.close();
+    game.wait();
+    let text = game.read("a.txt");
+    assert!(text.contains("weather = rain") && text.contains("wing.angle = 3") && text.contains("anti_roll = 15000"), "{text}");
+    let _ = fs::remove_dir_all(&game.folder);
+}
+
+#[test]
+#[unconfined]
+fn a_failed_save_is_tried_again() {
+    let mut game = Game::new("again");
+    // A file is where the folder should be.
+    fs::write(&game.folder, "in the way").unwrap();
+    game.open();
+    game.answer(Answer::Moved(FRONT_BAR, 14.0));
+    game.close();
+    game.wait();
+    assert!(game.setups.take_notice().unwrap().contains("can't be saved"));
+    fs::remove_file(&game.folder).unwrap();
+    game.open();
+    game.wait();
+    assert!(game.close().is_none());
+    let mut game = game.again();
+    assert!(front_bar(&game.wait().unwrap()) == 14000.0);
+
+    // A preset alone, for which there is only the note.
+    let _ = fs::remove_dir_all(&game.folder);
+    fs::write(&game.folder, "in the way").unwrap();
+    game.open();
+    game.wait();
+    game.answer(Answer::Picked(CHOICE, 1));
+    game.close();
+    game.wait();
+    assert!(game.setups.take_notice().unwrap().contains("can't be saved"));
+    fs::remove_file(&game.folder).unwrap();
+}
+
+#[test]
+#[unconfined]
+fn the_note_follows_what_is_deleted_or_gone() {
+    let mut game = Game::new("note");
+    game.open();
+    game.answer(Answer::Moved(FRONT_BAR, 14.0));
+    game.close();
+    game.open();
+    game.wait();
+    game.answer(Answer::Second(CHOICE));
+    game.answer(Answer::Chosen(DELETE));
+    // The car has it until the page closes, also if its file is read anew meanwhile.
+    assert!(front_bar(&game.setups.change_car(ROADSTER).unwrap()) == 14000.0);
+    assert!(front_bar(&game.close().unwrap()) == 12000.0);
+    let mut game = game.again();
+    assert!(game.wait().is_none() && game.setups.take_notice().is_none());
+
+    // A damaged note is told, until the page has closed once.
+    fs::write(&format!("{}/setups/roadster.txt", game.folder), "nonsense").unwrap();
+    let mut game = game.again();
+    assert!(game.wait().is_none() && game.setups.take_notice().unwrap().contains("can't be read"));
+    game.close();
+    let mut game = game.again();
+    game.wait();
+    assert!(game.setups.take_notice().is_some());
+    game.open();
+    game.close();
+    let mut game = game.again();
+    assert!(game.wait().is_none() && game.setups.take_notice().is_none());
+    let _ = fs::remove_dir_all(&game.folder);
+}
+
+#[test]
+#[unconfined]
+fn a_file_may_be_called_like_a_preset() {
+    let mut game = Game::new("alike");
+    game.write("lively.txt", "[setup]\nname = Mine\n[values]\nfront_axle.anti_roll = 15000\n");
+    game.open();
+    game.wait();
+    game.answer(Answer::Picked(CHOICE, 3));
+    assert!(front_bar(&game.close().unwrap()) == 15000.0);
+    let mut game = game.again();
+    assert!(front_bar(&game.wait().unwrap()) == 15000.0 && game.setups.name() == "Mine");
+    let _ = fs::remove_dir_all(&game.folder);
+}
+
+#[test]
+#[unconfined]
+fn a_preset_goes_by_its_name_on_another_car() {
+    let mut game = Game::new("presets");
+    game.open();
+    game.answer(Answer::Picked(CHOICE, 1));
+    assert!(front_bar(&game.close().unwrap()) == 16000.0);
+    let (before, rest) = ROADSTER.split_once("[steady]").unwrap();
+    let without = format!("{before}{}", &rest[rest.find("[lively]").unwrap()..]);
+    assert!(front_bar(&game.setups.change_car(&without).unwrap()) == 12000.0 && game.setups.name() == "Standard");
+    // The page says the same, and closing it changes nothing.
+    game.open();
+    assert!(game.names().1 == 0 && game.slider(FRONT_BAR) == 12.0 && game.page().text.is_empty());
+    assert!(game.close().is_none());
+    assert!(front_bar(&game.setups.change_car(ROADSTER).unwrap()) == 16000.0 && game.setups.name() == "Steady");
+    let _ = fs::remove_dir_all(&game.folder);
+}
+
+#[test]
+#[unconfined]
+fn another_car_gets_no_change_of_an_open_page() {
+    let mut game = Game::new("open");
+    game.open();
+    game.answer(Answer::Moved(FRONT_BAR, 14.0));
+    game.close();
+    game.open();
+    game.wait();
+    game.answer(Answer::Moved(FRONT_BAR, 17.0));
+    assert!(front_bar(&game.setups.change_car(ROADSTER).unwrap()) == 14000.0);
+    assert!(game.slider(FRONT_BAR) == 17.0 && front_bar(&game.close().unwrap()) == 17000.0);
+    let _ = fs::remove_dir_all(&game.folder);
+}
+
+#[test]
+#[unconfined]
+fn a_value_between_the_steps_can_be_changed() {
+    let mut game = Game::new("between");
+    let own = |bar: &str| ROADSTER.replacen("anti_roll = 12000", &format!("anti_roll = {bar}"), 1);
+    game.setups.change_car(&own("12400")).unwrap();
+    game.open();
+    // The menu sends the next of its own steps, which count from 8.
+    for (sent, wanted) in [(12.0, 11.4), (12.0, 12.4), (13.0, 13.4)] {
+        game.answer(Answer::Moved(FRONT_BAR, sent));
+        assert!(game.slider(FRONT_BAR) == wanted, "{sent}: {}", game.slider(FRONT_BAR));
+    }
+    // Far outside its range, the next step leads into it.
+    let far = own("12000").replace("front_axle.anti_roll = 8000, 20000", "front_axle.anti_roll = 16000, 20000");
+    let mut game = Game::on(game.folder);
+    if let Err(reason) = game.setups.change_car(&far) { panic!("{reason}") }
+    game.open();
+    game.answer(Answer::Moved(FRONT_BAR, 13.0));
+    assert!(game.slider(FRONT_BAR) == 16.0, "{}", game.slider(FRONT_BAR));
+    let _ = fs::remove_dir_all(&game.folder);
+}
+
+#[test]
+#[unconfined]
+fn two_setups_have_two_names_also_on_a_slow_disk() {
+    let mut game = Game::new("slow");
+    game.write("a.txt", "[setup]\nname = Setup 1\n");
+    game.open();
+    game.answer(Answer::Moved(FRONT_BAR, 13.0));
+    assert!(game.names().0[3] == "Setup 1");
+    game.wait();
+    let (names, at) = game.names();
+    assert!(names.contains(&String::from("Setup 1")) && names[at] == "Setup 2", "{names:?}");
+    game.close();
+    game.wait();
+    assert!(game.setups.name() == "Setup 2" && game.read(&format!("{NOW}.txt")).contains("Setup 2"));
+    let _ = fs::remove_dir_all(&game.folder);
+}
+
+#[test]
+#[unconfined]
+fn a_late_answer_waits_for_the_start_screen() {
+    let mut game = Game::new("late");
+    game.open();
+    game.answer(Answer::Moved(FRONT_BAR, 14.0));
+    game.close();
+    let mut game = game.again();
+    for _ in 0..50 {
+        assert!(game.setups.pass(&game.store, false).is_none());
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(game.setups.is_recalling() && game.setups.name() == "Standard");
+    assert!(front_bar(&game.wait().unwrap()) == 14000.0);
+    let _ = fs::remove_dir_all(&game.folder);
 }

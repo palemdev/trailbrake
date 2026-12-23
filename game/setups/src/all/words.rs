@@ -1,18 +1,21 @@
-//! What the page says about the values. tools/check_setups holds the car to these sentences.
+//! What the page says about the values. `tools/check_setups` has these sentences too, with the number that each one is
+//! about, and stops if one of them changes only here.
 
 use car_file::{Stop, Value};
 
 /// How a value is written: its unit, and how many of it one of the car file's units is.
 pub(super) struct Look {
     pub label: &'static str,
+    /// The same where no heading stands above it.
+    pub alone: &'static str,
     pub unit: &'static str,
     pub factor: f64,
     pub help: &'static str,
 }
 
 pub(super) fn look(value: Value) -> Look {
-    let spring = |label, help| Look { label, unit: "N/mm", factor: 0.001, help };
-    let share = |label, help| Look { label, unit: "%", factor: 100.0, help };
+    let spring = |label, help| Look { label, alone: label, unit: "N/mm", factor: 0.001, help };
+    let share = |label, alone, help| Look { label, alone, unit: "%", factor: 100.0, help };
     match value {
         Value::FrontBar => spring(
             "Front anti-roll bar",
@@ -32,18 +35,22 @@ pub(super) fn look(value: Value) -> Look {
         ),
         Value::PowerRamp => share(
             "On the throttle",
+            "Locking on the throttle",
             "More: both rear wheels push alike, and the car runs wide out of corners. Less: it turns better under power.",
         ),
         Value::CoastRamp => share(
             "Off the throttle",
+            "Locking off the throttle",
             "More: the car stays straighter when you lift or brake. Less: it turns in more easily.",
         ),
         Value::BrakeBias => share(
+            "Brake balance",
             "Brake balance",
             "The front's share. More: stable on the brakes. Less: the tail comes round when you brake into a corner.",
         ),
         Value::FinalRatio => Look {
             label: "Final drive",
+            alone: "Final drive",
             unit: "",
             factor: 1.0,
             help: "More: it pulls harder and shifts more often. Less: fewer shifts.",

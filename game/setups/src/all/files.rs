@@ -20,6 +20,8 @@ pub(super) struct Own {
     pub unknown: Vec<Unknown>,
     /// The file has something else.
     pub is_changed: bool,
+    /// Its name may be that of another one, since it was made before those had been read.
+    pub is_unsure: bool,
 }
 
 /// What the store is still to answer.
@@ -27,6 +29,9 @@ pub(super) struct Files {
     /// The note with the name of the setup that the car had in the last game, and then its file.
     note: Option<Ticket>,
     recalled: Option<(String, Ticket)>,
+    /// What the note says. Without a note, that is Standard.
+    noted: String,
+    noting: Option<Ticket>,
     list: Option<Ticket>,
     /// Those of the list that are being read, and those that have come.
     waiting: Vec<(String, Ticket)>,
@@ -45,6 +50,8 @@ impl Files {
         Files {
             note: None,
             recalled: None,
+            noted: line_of(&Choice::standard()),
+            noting: None,
             list: None,
             waiting: Vec::new(),
             read: Vec::new(),
@@ -72,13 +79,14 @@ impl Setups {
     }
 
     /// The next game begins with the setup that the car has now.
-    pub(super) fn remember(&self, store: &Store) {
-        let name = match &self.on_choice {
-            Choice::Preset(at) => self.presets.get(*at).map_or(String::new(), |preset| preset.name.to_lowercase()),
-            Choice::Own(file) => file.clone(),
-        };
-        // If that fails, a message about the setup itself comes too.
-        drop(store.write(&SETUP, &self.folder, format!("# The setup that the car had last.\n{name}\n").into_bytes()));
+    pub(super) fn remember(&mut self, store: &Store) {
+        let line = line_of(&self.on_choice);
+        if line == self.files.noted {
+            return;
+        }
+        let text = format!("# The setup that the car had last.\n{line}\n");
+        self.files.noting = Some(store.write(&SETUP, &self.folder, text.into_bytes()));
+        self.files.noted = line;
     }
 
     pub(super) fn list(&mut self, store: &Store) {
@@ -87,42 +95,62 @@ impl Setups {
         self.files.read = Vec::new();
     }
 
-    /// Once per frame, for what the files say. Gives the car if the setup of the last game has come now.
-    pub fn pass(&mut self, store: &Store) -> Option<Dressed> {
+    /// Once per frame, for what the files say. Gives the car if the setup of the last game has come now. That is left for
+    /// later unless `can_dress`, since it would end a lap.
+    pub fn pass(&mut self, store: &Store, can_dress: bool) -> Option<Dressed> {
         self.take_list(store);
         self.take_files();
         self.take_saved();
+        if !can_dress {
+            return None;
+        }
         let is_new = self.take_note(store);
         self.take_recalled().or(is_new)
     }
 
     /// Whether the player has chosen something before the files came.
     fn has_chosen(&self) -> bool {
-        self.on_choice != Choice::Preset(0) || self.chosen != Choice::Preset(0)
+        self.on_choice != Choice::standard() || self.chosen != Choice::standard()
     }
 
     fn take_note(&mut self, store: &Store) -> Option<Dressed> {
         let answer = self.files.note.as_ref()?.take()?;
         self.files.note = None;
-        let Ok(Answer::Bytes(bytes)) = answer else { return None };
-        let text = std::str::from_utf8(&bytes).ok()?;
-        let name = text.lines().map(|line| line.trim()).find(|line| !line.is_empty() && !line.starts_with('#'))?;
+        let bytes = match answer {
+            Ok(Answer::Bytes(bytes)) => bytes,
+            // The first game, or one without a folder.
+            Err(Problem::Missing | Problem::Busy) => return None,
+            _ => Vec::new(),
+        };
         if self.has_chosen() {
             return None;
         }
-        if let Some(at) = self.presets.iter().position(|preset| preset.name.eq_ignore_ascii_case(name)) {
-            self.on_choice = Choice::Preset(at);
-            self.chosen = Choice::Preset(at);
-            return self.recalled();
+        match std::str::from_utf8(&bytes).ok().and_then(choice_of) {
+            Some(Choice::Preset(name)) => {
+                let choice = Choice::Preset(name);
+                self.files.noted = line_of(&choice);
+                self.chosen = choice.clone();
+                self.on_choice = choice;
+                self.recalled()
+            }
+            Some(Choice::Own(file)) => {
+                self.files.noted = line_of(&Choice::Own(file.clone()));
+                let ticket = store.read(&SETUP, &format!("{}/{file}", self.folder));
+                self.files.recalled = Some((file, ticket));
+                None
+            }
+            None => {
+                self.files.noted = String::new();
+                self.notice = String::from("The note of the last game's setup can't be read. The car is Standard.");
+                None
+            }
         }
-        let ticket = store.read(&SETUP, &format!("{}/{name}", self.folder));
-        self.files.recalled = Some((String::from(name), ticket));
-        None
     }
 
     /// The car gets what is chosen, if that is anything else than its own values.
     fn recalled(&mut self) -> Option<Dressed> {
-        self.on = self.now();
+        self.on_saved = self.saved(&self.chosen).cloned().unwrap_or(Setup::new("Standard"));
+        self.on = self.garage.fit(&self.on_saved);
         if self.on.values.iter().any(|value| value.is_some()) { Some(self.dressed()) } else { None }
     }
 
@@ -211,6 +239,16 @@ impl Setups {
             }
         }
         own.sort_by(|a, b| a.file.cmp(&b.file));
+        for at in 0..own.len() {
+            if !std::mem::replace(&mut own[at].is_unsure, false) {
+                continue;
+            }
+            let name = own[at].setup.name.clone();
+            if own.iter().enumerate().any(|(other, taken)| other != at && taken.setup.name == name) {
+                own[at].setup.name = next_title(&own);
+                own[at].is_changed = true;
+            }
+        }
         self.own = own;
     }
 
@@ -236,16 +274,19 @@ impl Setups {
                     if let Some(at) = self.own_at(&file) {
                         self.own[at].is_changed = true;
                     }
-                    if !self.files.has_failed {
-                        self.files.has_failed = true;
-                        let text = format!("Your setups can't be saved, and last until the game ends: {}", told(&problem));
-                        self.message = text.clone();
-                        self.notice = text;
-                    }
+                    self.tell_failure(&problem);
                 }
             }
         }
         self.files.saving = saving;
+        if let Some(answer) = self.files.noting.as_ref().and_then(|ticket| ticket.take()) {
+            self.files.noting = None;
+            if let Err(problem) = answer {
+                // The next page that closes tries it again.
+                self.files.noted = String::new();
+                self.tell_failure(&problem);
+            }
+        }
         let mut deleting = Vec::new();
         for ticket in std::mem::take(&mut self.files.deleting) {
             match ticket.take() {
@@ -257,17 +298,41 @@ impl Setups {
         self.files.deleting = deleting;
     }
 
-    /// Deletes the chosen one if it is an own one. Standard is chosen then.
+    fn tell_failure(&mut self, problem: &Problem) {
+        if !self.files.has_failed {
+            self.files.has_failed = true;
+            let text = format!("Your setups can't be saved, and last until the game ends: {}", told(problem));
+            self.message = text.clone();
+            self.notice = text;
+        }
+    }
+
+    /// Deletes the chosen one if it is an own one. Standard is chosen then, and the car keeps what it has until
+    /// the page closes.
     pub(super) fn delete(&mut self, store: &Store) {
         let Choice::Own(file) = self.chosen.clone() else { return };
         let Some(at) = self.own_at(&file) else { return };
         self.own.remove(at);
         self.files.deleting.push(store.delete(&SETUP, &format!("{}/{file}", self.folder)));
-        self.chosen = Choice::Preset(0);
-        // The car keeps its values until the page closes, but there is no name for them any more.
-        if self.on_choice == Choice::Own(file) {
-            self.on_choice = Choice::Preset(0);
-        }
+        self.chosen = Choice::standard();
+    }
+}
+
+/// A setup in the note.
+fn line_of(choice: &Choice) -> String {
+    match choice {
+        Choice::Preset(name) => format!("preset {name}"),
+        Choice::Own(file) => format!("own {file}"),
+    }
+}
+
+/// The setup that a note names.
+fn choice_of(note: &str) -> Option<Choice> {
+    let line = note.lines().map(|line| line.trim()).find(|line| !line.is_empty() && !line.starts_with('#'))?;
+    match line.split_once(' ')? {
+        ("preset", name) => Some(Choice::Preset(String::from(name))),
+        ("own", file) => Some(Choice::Own(String::from(file))),
+        _ => None,
     }
 }
 
@@ -277,7 +342,7 @@ fn read(file: &str, answer: Result<Answer, Problem>) -> Result<Own, &'static str
             Ok(text) => {
                 let read = parse_setup(text);
                 let complaint = read.errors.first().map(|error| format!("{file}{}, {error}", SETUP.ending));
-                Ok(Own { file: String::from(file), setup: read.setup, complaint, unknown: read.unknown, is_changed: false })
+                Ok(Own { file: String::from(file), setup: read.setup, complaint, unknown: read.unknown, is_changed: false, is_unsure: false })
             }
             Err(_) => Err("isn't text"),
         },

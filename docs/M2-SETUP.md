@@ -115,11 +115,11 @@ It opens from the start screen and the pause.
 
 | Value | What the page says | Held to it by |
 |---|---|---|
-| Front bar | Softer: the front grips more and the car turns in willingly. Stiffer: it runs wide sooner and stays calm. | Grip on a circle, tail in the hairpin |
-| Rear bar | Stiffer: the tail helps to turn. Softer: it stays put, and you can go on the throttle earlier. | The same, and the slide out of a damp corner |
-| Front, rear springs | Work like the bars. Stiffer ones make the car lean less. Change both ends to keep the balance. | The same, and lean at 1 g |
-| Differential, on the throttle | More: both rear wheels push alike, and the car runs wide out of corners. Less: it turns better under power. | Steering needed at 150 m |
-| Differential, off the throttle | More: the car stays straighter when you lift or brake. Less: it turns in more easily. | Tail, on and off the brakes |
+| Front bar | Softer: the front grips more and the car turns in willingly. Stiffer: it runs wide sooner and stays calm. | Grip on a circle, tail, lean |
+| Rear bar | Stiffer: the tail helps to turn. Softer: it stays put, and you can go on the throttle earlier. | Tail, slide out of a damp corner, lean |
+| Front, rear springs | Work like the bars. Stiffer ones make the car lean less. Change both ends to keep the balance. | Tail, lean |
+| Differential, on the throttle | More: both rear wheels push alike, and the car runs wide out of corners. Less: it turns better under power. | Steering needed on a circle of 150 m |
+| Differential, off the throttle | More: the car stays straighter when you lift or brake. Less: it turns in more easily. | Tail, also with ABS |
 | Brake balance | The front's share. More: stable on the brakes. Less: the tail comes round when you brake into a corner. | Tail |
 | Final drive | More: it pulls harder and shifts more often. Less: fewer shifts. | 0 to 100 km/h |
 
@@ -143,9 +143,9 @@ It opens from the start screen and the pause.
 
 ### When a change counts
 
-**As the page closes,** by Back or by driving on, and only if a value of the car differs. The page says so from the first difference on: "The car gets this when you close the page." In a drive it adds: "The lap ends, and you go on from a standstill." If the game quits with the page open, the next game has what was chosen there.
+**As the page closes,** by Back or by driving on, and only if a value of the car differs. The page says so from the first difference on: "The car gets this when you close the page." In a drive it adds: "The lap ends, and you go on from a standstill, on new tyres." If the game quits with the page open, the next game has what was chosen there.
 
-`fit`, `with_setup` and `parse_car` take place in that same frame, and the car goes to the session before the pause ends. So no tick runs with the old car, and there is nothing to wait for. A setup is either **on**, which means that the car has it, or **chosen** on the page, until the page closes. If the car were refused, which the check should rule out, the old setup stays on, with a message.
+`fit`, `with_setup` and `parse_car` take place in that same frame, and the car goes to the session before the pause ends. So no tick runs with the old car, and there is nothing to wait for. A setup is either **on**, which means that the car has it, or **chosen** on the page, until the page closes. If the car were refused, which the check should rule out, the old car stays, with a message.
 
 | Overlap | What happens |
 |---|---|
@@ -156,7 +156,7 @@ It opens from the start screen and the pause.
 | The car is in the air, on its roof or off the track | As with F5: it stands where it was, and T brings it back |
 | `--compare` with F5 | All files count as the first one's car, so setups go on each of them |
 
-**The next start** brings back the setup that was on. The file `setups/roadster.txt` names it, since the settings hold only numbers. It is read while the track loads, and the first drive waits for it for at most 0.5 s. If it comes later, the car gets it on the start screen. If it is missing or damaged, the car is Standard, a message says so, and the note stays until the player chooses. A script has it only with `--data`.
+**The next start** brings back the setup that was on. The file `setups/roadster.txt` names it, since the settings hold only numbers. It is read while the track loads, and the setup's own file after that, for which the first drive waits for at most 0.5 s. What comes later goes on the car on the start screen and never during a drive. If either file is damaged or missing, the car is Standard and a message says so, until the page has closed once. A preset is noted by its name, so a car without it is Standard. A script has a setup only with `--data`.
 
 ### What can go wrong with the files
 
@@ -181,7 +181,7 @@ It opens from the start screen and the pause.
 | Change on the start screen and in the pause, drive, F5, quit, start again. The recording plays back alike, with the cars that it should have. | `game/check.sh` |
 | The cars themselves | `tools/check_setups` |
 
-**`tools/check_setups`** writes changed car files with `simlab/setups` and runs the programs on them that check Standard. `ci.sh` runs ten cars, the three setups and the loosest, softest and stiffest that are allowed, in one and a half minutes. `--all` adds 150 at random, half of them near the limits, and takes 25 minutes. Run it when the car, the tyres, the aids, the kerbs or the ranges change.
+**`tools/check_setups`** writes changed car files with `simlab/setups` and runs the programs on them that check Standard. `ci.sh` runs ten cars, the three setups and the loosest, softest and stiffest that are allowed, in one and a half minutes. `--all` adds 150 at random, a third of them near the limits, and takes 25 minutes. Run it when the car, the tyres, the aids, the kerbs or the ranges change.
 
 | Row | Limit |
 |---|---|

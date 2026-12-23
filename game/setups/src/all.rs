@@ -20,9 +20,16 @@ pub const MOST_OWN: usize = 50;
 /// Which setup it is. An own one goes by its file, since two may have the same name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Choice {
-    /// By its number among those that come with the car. 0 is Standard, which every car has.
-    Preset(usize),
+    /// One that comes with the car, by its name. Another car may not have it, and is Standard then.
+    Preset(String),
     Own(String),
+}
+
+impl Choice {
+    /// Every car has it.
+    fn standard() -> Choice {
+        Choice::Preset(String::from("Standard"))
+    }
 }
 
 /// What a page's answer leads to.
@@ -45,10 +52,12 @@ pub struct Setups {
     own: Vec<Own>,
     /// On the page.
     chosen: Choice,
-    /// What the car has, as `fit` made it.
+    /// What the car has, as `fit` made it, and as it was saved. What the player changes on the page is in neither.
     on: Setup,
+    on_saved: Setup,
     on_choice: Choice,
     files: files::Files,
+    is_open: bool,
     sheet: Sheet,
     /// Why the last step of this value went no further.
     stop: Option<(Value, Stop)>,
@@ -76,10 +85,12 @@ impl Setups {
             presets: garage.presets(),
             garage,
             own: Vec::new(),
-            chosen: Choice::Preset(0),
+            chosen: Choice::standard(),
             on: Setup::new("Standard"),
-            on_choice: Choice::Preset(0),
+            on_saved: Setup::new("Standard"),
+            on_choice: Choice::standard(),
             files: files::Files::new(),
+            is_open: false,
             sheet: Sheet::Values,
             stop: None,
             message: String::new(),
@@ -119,20 +130,18 @@ impl Setups {
         Dressed { text: with_setup(&self.text, &self.on) }
     }
 
-    /// The car's file was read anew, and has another car now. The setup goes over to it as far as it allows. The rest is
-    /// as before if the text is no car.
+    /// The car's file was read anew, and has another car now. The setup that is on goes over to it as far as it allows.
+    /// The rest is as before if the text is no car.
     pub fn change_car(&mut self, text: &str) -> Result<Dressed, String> {
         let garage = parse_garage(text).map_err(|error| format!("{error}"))?;
         self.text = String::from(text);
         self.presets = garage.presets();
         self.garage = garage;
-        // A preset may be gone.
-        for choice in [&mut self.chosen, &mut self.on_choice] {
-            if matches!(choice, Choice::Preset(at) if *at >= self.presets.len()) {
-                *choice = Choice::Preset(0);
-            }
+        // A preset is the new car's own, if that has it.
+        if let Choice::Preset(_) = self.on_choice {
+            self.on_saved = self.saved(&self.on_choice).cloned().unwrap_or(Setup::new("Standard"));
         }
-        self.on = self.fitted(&self.on_choice).unwrap_or(self.garage.fit(&self.on));
+        self.on = self.garage.fit(&self.on_saved);
         self.stop = None;
         Ok(self.dressed())
     }
@@ -144,25 +153,29 @@ impl Setups {
         self.stop = None;
         self.message = String::new();
         self.notice = String::new();
+        self.is_open = true;
         self.list(store);
     }
 
     /// The page closes, or the game ends. What the player has changed is saved. Gives the car if it is another one now.
     pub fn close(&mut self, store: &Store) -> Option<Dressed> {
         self.save(store);
-        let Some(next) = self.fitted(&self.chosen) else { return None };
+        if !self.is_open {
+            return None;
+        }
+        self.is_open = false;
+        let next = self.now();
         let has_changed = next.values != self.on.values;
         self.on = next;
-        if self.on_choice != self.chosen {
-            self.on_choice = self.chosen.clone();
-            self.remember(store);
-        }
+        self.on_saved = self.saved(&self.chosen).cloned().unwrap_or(Setup::new("Standard"));
+        self.on_choice = self.chosen.clone();
+        self.remember(store);
         if has_changed { Some(self.dressed()) } else { None }
     }
 
     /// Whether closing the page would change the car.
     fn is_pending(&self) -> bool {
-        self.fitted(&self.chosen).is_some_and(|next| next.values != self.on.values)
+        self.now().values != self.on.values
     }
 
     fn own_at(&self, file: &str) -> Option<usize> {
@@ -172,7 +185,7 @@ impl Setups {
     /// As it was saved, whether this car takes it or not.
     fn saved(&self, choice: &Choice) -> Option<&Setup> {
         match choice {
-            Choice::Preset(at) => self.presets.get(*at),
+            Choice::Preset(name) => self.presets.iter().find(|preset| preset.name == *name),
             Choice::Own(file) => self.own_at(file).map(|at| &self.own[at].setup),
         }
     }
@@ -182,7 +195,7 @@ impl Setups {
         self.saved(choice).map(|setup| self.garage.fit(setup))
     }
 
-    /// The chosen one. It is Standard if its file has gone meanwhile.
+    /// The chosen one, or Standard if this car or the folder hasn't got it any more.
     fn now(&self) -> Setup {
         self.fitted(&self.chosen).unwrap_or(Setup::new("Standard"))
     }
@@ -233,7 +246,9 @@ impl Setups {
         }
         let name = files::free_name(file, &self.own);
         let setup = Setup { name: files::next_title(&self.own), values: setup.values };
-        self.own.push(Own { file: name.clone(), setup, complaint: None, unknown: Vec::new(), is_changed: true });
+        // Until the others have been read, one of them may have the same name.
+        let is_unsure = self.is_reading();
+        self.own.push(Own { file: name.clone(), setup, complaint: None, unknown: Vec::new(), is_changed: true, is_unsure });
         self.chosen = Choice::Own(name);
         true
     }

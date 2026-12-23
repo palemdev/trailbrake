@@ -193,8 +193,8 @@ impl<'a> Game<'a> {
     }
 
     /// What the files of the setups have said since the last frame.
-    fn follow_setups(&mut self) {
-        if let Some(dressed) = self.setups.pass(&self.store) {
+    fn follow_setups(&mut self, is_before_drive: bool) {
+        if let Some(dressed) = self.setups.pass(&self.store, is_before_drive) {
             self.wear(&dressed);
         }
         if let Some(notice) = self.setups.take_notice() {
@@ -387,8 +387,14 @@ impl<'a> Game<'a> {
         self.notice.show(self.painter.hud(), short(&message, path), LONG);
     }
 
-    /// All that a reading of the session tells the driver.
-    pub fn follow(&mut self, backend: &mut Backend, reading: &Reading, frame_time: f64) -> Result<(), String> {
+    /// All that a reading of the session tells the driver. `is_before_drive` if the car waits on the start screen.
+    pub fn follow(
+        &mut self,
+        backend: &mut Backend,
+        reading: &Reading,
+        frame_time: f64,
+        is_before_drive: bool,
+    ) -> Result<(), String> {
         self.notice_roll(reading);
         self.notice_jumps(backend, reading)?;
         self.notice_lost_recording();
@@ -396,7 +402,7 @@ impl<'a> Game<'a> {
         if let Some(complaint) = self.keeper.pass(&self.store, &self.settings, frame_time) {
             self.warn(complaint);
         }
-        self.follow_setups();
+        self.follow_setups(is_before_drive);
         self.notice.pass(self.painter.hud(), frame_time);
         Ok(())
     }

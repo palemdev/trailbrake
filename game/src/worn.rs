@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 use store::Store;
 use tb_types::CarInfo;
 
-/// How long the first drive waits for the setup of the last game. It has been read while the track was loading.
+/// How long the first drive waits for the setup of the last game. The note that names it has been read while the track was
+/// loading, and its file is a small one.
 const RECALL_MS: u64 = 500;
 
 /// What a setup changes. The shapes of the car stay.
@@ -30,11 +31,11 @@ impl Worn {
 }
 
 /// The car that the first drive begins with: `own` with the setup of the last game, if it had one. What comes too late, the
-/// car gets while it stands on the start screen.
+/// car gets on the start screen.
 pub fn first(own: Worn, setups: &mut Setups, store: &Store) -> Worn {
     let began = Instant::now();
     loop {
-        if let Some(dressed) = setups.pass(store) {
+        if let Some(dressed) = setups.pass(store, true) {
             return match Worn::of(&dressed) {
                 Ok(worn) => worn,
                 Err(message) => {

@@ -1,4 +1,5 @@
-//! The parser of our data files, such as cars and tracks.
+//! The parser of our data files, such as cars and tracks, and the writer of those that the game keeps, such as the
+//! settings.
 //!
 //! A line is `name = value`, a `[section]`, a row of numbers, or blank. A comment goes from `#` to the end of its line.
 //! A name stands in one section and only once there, and a section begins only once. Units are SI, and a comment tells
@@ -17,13 +18,18 @@
 //!
 //! The code that reads a file asks a `Reader` for each field once, by its name. What it never asks for is unknown, so a
 //! typing mistake can't go unnoticed, and there is no second list of names to keep.
+//!
+//! `read` refuses a file for one mistake. `read_leniently` is for files of the player's own: it makes the best of any text,
+//! tells every mistake, and gives what it doesn't know to a `Writer`, so that an older version of the game loses nothing.
 
 mod parse;
 mod reader;
 #[cfg(test)]
 mod tests;
+mod writer;
 
-pub use reader::{read, Reader, Row};
+pub use reader::{read, read_leniently, Lenient, Reader, Row, Unknown};
+pub use writer::Writer;
 
 /// What is wrong with a file.
 #[derive(Clone, Debug, PartialEq, Eq)]

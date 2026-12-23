@@ -10,14 +10,48 @@ use super::TextError;
 /// It fails if anything is malformed, repeated, missing or never asked for, and tells of the first such line. A field
 /// that is missing has no line and comes last. It takes any text without panicking, if `take` does.
 pub fn read<T>(text: &str, take: impl FnOnce(&mut Reader<'_>) -> T) -> Result<T, TextError> {
-    let mut reader = Reader { sections: Vec::new(), error: None };
+    let mut reader = Reader { sections: Vec::new(), errors: Vec::new(), keeps_all_errors: false };
     parse(text, &mut reader);
     let result = take(&mut reader);
     reader.refuse_unknown();
-    match reader.error {
+    match reader.errors.pop() {
         Some(error) => Err(error),
         None => Ok(result),
     }
+}
+
+/// What `read_leniently` makes of a file.
+pub struct Lenient<T> {
+    pub value: T,
+    /// All mistakes in the order of their lines, and then those without one.
+    pub errors: Vec<TextError>,
+    /// What `take` never asked for, which isn't a mistake here.
+    pub unknown: Vec<Unknown>,
+}
+
+/// The lines of a section that nobody asked for, without comments.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unknown {
+    pub(super) section: String,
+    pub(super) lines: Vec<UnknownLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum UnknownLine {
+    Field { name: String, value: String },
+    Row(String),
+}
+
+/// Reads a file as well as it can. `take` should ask for its fields by `number_or` and `choice_or`, since what the others
+/// can't read is 0 or empty.
+pub fn read_leniently<T>(text: &str, take: impl FnOnce(&mut Reader<'_>) -> T) -> Lenient<T> {
+    let mut reader = Reader { sections: Vec::new(), errors: Vec::new(), keeps_all_errors: true };
+    parse(text, &mut reader);
+    let value = take(&mut reader);
+    let unknown = reader.unknown();
+    let mut errors = reader.errors;
+    errors.sort_by_key(|error| if error.line == 0 { usize::MAX } else { error.line });
+    Lenient { value, errors, unknown }
 }
 
 /// Gives the values of a file by section and name.
@@ -26,7 +60,9 @@ pub fn read<T>(text: &str, take: impl FnOnce(&mut Reader<'_>) -> T) -> Result<T,
 /// code between has to take such values without panicking: it must not index a list that may be empty.
 pub struct Reader<'a> {
     pub(super) sections: Vec<Section<'a>>,
-    error: Option<TextError>,
+    /// Only the first one in the file, unless it `keeps_all_errors`.
+    errors: Vec<TextError>,
+    keeps_all_errors: bool,
 }
 
 /// One line of a table with columns.
@@ -48,13 +84,15 @@ impl<'a> Reader<'a> {
     /// Adds a mistake that only the caller can see, such as a value out of its range. `line` is 0 if it isn't about one
     /// line. The first line in the file wins.
     pub fn refuse(&mut self, line: usize, message: String) {
-        let is_first = match &self.error {
-            Some(error) => line > 0 && (error.line == 0 || line < error.line),
-            None => true,
-        };
-        if is_first {
-            self.error = Some(TextError { line, message });
+        if !self.keeps_all_errors {
+            if let Some(error) = self.errors.last() {
+                if line == 0 || (error.line > 0 && line >= error.line) {
+                    return;
+                }
+            }
+            self.errors.clear();
         }
+        self.errors.push(TextError { line, message });
     }
 
     /// For a section that a file may leave out.
@@ -78,6 +116,29 @@ impl<'a> Reader<'a> {
         match self.find(section, name) {
             Some(value) => self.number_in(value.line, name, value.text),
             None => 0.0,
+        }
+    }
+
+    /// A finite number from `least` to `most`. Without the field it is `default`, and that isn't a mistake. With a wrong one
+    /// it is `default` too.
+    pub fn number_or(&mut self, section: &str, name: &str, default: f64, least: f64, most: f64) -> f64 {
+        let Some(value) = self.look_for(section, name) else { return default };
+        let text = value.text;
+        match text.parse::<f64>() {
+            Ok(number) if number >= least && number <= most => number,
+            _ => {
+                let message = format!("`{name}` needs a number from {least} to {most}, found `{text}`");
+                self.refuse(value.line, message);
+                default
+            }
+        }
+    }
+
+    /// One of a few names, by its place in `names`. Without the field, or with a wrong one, it is `default`.
+    pub fn choice_or(&mut self, section: &str, name: &str, names: &[&str], default: usize) -> usize {
+        match self.look_for(section, name) {
+            Some(value) => self.choice_in(value, name, names).unwrap_or(default),
+            None => default,
         }
     }
 
@@ -137,14 +198,20 @@ impl<'a> Reader<'a> {
 
     /// One of a few names, by its place in `names`.
     pub fn choice(&mut self, section: &str, name: &str, names: &[&str]) -> usize {
-        let Some(value) = self.find(section, name) else { return 0 };
+        match self.find(section, name) {
+            Some(value) => self.choice_in(value, name, names).unwrap_or(0),
+            None => 0,
+        }
+    }
+
+    fn choice_in(&mut self, value: Value<'_>, name: &str, names: &[&str]) -> Option<usize> {
         for i in 0..names.len() {
             if names[i] == value.text {
-                return i;
+                return Some(i);
             }
         }
         self.refuse(value.line, format!("`{name}` has to be one of {}, found `{}`", joined(names), value.text));
-        0
+        None
     }
 
     /// The rows below the field `columns`, which has to be exactly `columns`. There may be none.
@@ -190,7 +257,16 @@ impl<'a> Reader<'a> {
         None
     }
 
+    /// A field that has to be there.
     fn find(&mut self, section: &str, name: &str) -> Option<Value<'a>> {
+        let found = self.look_for(section, name);
+        if found.is_none() {
+            self.refuse(0, format!("[{section}] lacks `{name}`"));
+        }
+        found
+    }
+
+    fn look_for(&mut self, section: &str, name: &str) -> Option<Value<'a>> {
         if let Some(place) = self.place_of(section) {
             let found = &mut self.sections[place];
             found.is_known = true;
@@ -201,7 +277,6 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        self.refuse(0, format!("[{section}] lacks `{name}`"));
         None
     }
 
@@ -218,6 +293,33 @@ impl<'a> Reader<'a> {
             return 0.0;
         }
         number
+    }
+
+    /// A section that repeats another was refused, and is left out. So each field is there only once.
+    fn unknown(&self) -> Vec<Unknown> {
+        let mut unknown = Vec::new();
+        for i in 0..self.sections.len() {
+            let section = &self.sections[i];
+            if self.place_of(section.name) != Some(i) {
+                continue;
+            }
+            let mut lines = Vec::new();
+            for field in &section.fields {
+                if field.is_known {
+                    continue;
+                }
+                lines.push(UnknownLine::Field { name: String::from(field.name), value: String::from(field.value) });
+                if field.name == COLUMNS {
+                    for row in &section.rows {
+                        lines.push(UnknownLine::Row(String::from(row.content)));
+                    }
+                }
+            }
+            if !lines.is_empty() || !section.is_known {
+                unknown.push(Unknown { section: String::from(section.name), lines });
+            }
+        }
+        unknown
     }
 
     fn refuse_unknown(&mut self) {

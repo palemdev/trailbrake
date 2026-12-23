@@ -21,7 +21,7 @@ pub(super) const CONTROLS: [[&str; 3]; 12] = [
     ["Next camera", "Y", "C"],
     ["Mouse steering", "-", "M, on and off"],
     ["Reload car file", "-", "F5"],
-    ["Fullscreen or window", "-", "F11"],
+    ["Fullscreen", "-", "F11"],
     ["Quit", "-", "F10, in a pause"],
 ];
 const NOTES: [&str; 2] = [

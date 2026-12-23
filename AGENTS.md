@@ -22,6 +22,10 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 Whenever something is ready for the owner to test, run `tools/install-test`. It installs the checkout as "Trailbrake Test" in their app launcher, with an icon and a name of its own. Commit first, since the title shows the commit. Then tell them which version is installed and what to try.
 
+## Releases on itch.io
+
+Only the owner publishes, by hand. Prepare the build, texts and pictures ([docs/ITCH.md](docs/ITCH.md)), and never run `tools/publish` without `--local`, `butler push`, or change the page.
+
 ## Before you write Rattle
 
 Rattle is not Rust, and its proof language AnTT is not Lean or Agda. Read the matching skill first.

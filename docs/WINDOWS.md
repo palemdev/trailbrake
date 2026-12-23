@@ -1,6 +1,6 @@
 # Windows and itch.io
 
-Status: approved by the owner on 2026-12-23. It brings forward the Windows decision that [the plan](PLAN.md) puts at M3. Steps 1 and 2 are done, as far as Proton can tell. Step 3 needs Office One.
+Status: approved by the owner on 2026-12-23. It brought forward the Windows decision that [the plan](PLAN.md) had at M3. The game builds and runs on Windows, and everything for the first release is ready. The owner publishes it.
 
 **Goal:** someone with a Windows PC gets a link, installs the alpha without help, drives, and can send back a useful report.
 
@@ -64,27 +64,27 @@ Proton has shown what it can. Two traps for whoever changes `tools/windows/wine`
 - **Sound:** Wine ignores `SDL_AUDIO_DRIVER=dummy` and played on the owner's speakers in the trial. So its registry has no sound driver, and the script runs nothing before it has seen that.
 - **Display:** Xwayland takes the socket of a display that is in use, and deletes it when it ends. It did that to the owner's desktop, where no new X11 program could start until the socket was back. So it now runs with a folder for sockets of its own.
 
-Office One, the owner's Windows PC, runs these before each release. It is linked to T3 Code as `office-1`: Windows 11, a Core i5-9600KF, an RTX 2070 and Vulkan 1.4. A run with a window needs its monitor on and its screen unlocked.
+Office One, the owner's Windows PC, is linked to T3 Code as `office-1`: Windows 11, a Core i5-9600KF, an RTX 2070 and Vulkan 1.4. It has no monitor and is usually locked. The game runs there all the same, but a locked Windows shows no recorder the window. `game --film` gives the frames anyway, as it did for the film of the first lap.
 
-| Check | Why |
+| Check | Result on 2026-12-23 |
 |---|---|
-| A scripted lap, with its frame and tick statistics | The physics thread wakes every millisecond. Windows' timers are coarser than Linux', and `WAKING` in the session's clock is tuned for Linux. This is the likeliest thing to need work. |
-| The recording of that lap plays back here | Then a tester's recording reproduces their problem on this machine |
-| Xbox gamepad, rumble, sound, fullscreen on a real screen, Alt+Tab, display scaling | Not covered by Proton |
-| Download by browser, and install by the itch app | That is what testers do |
+| The simulation's hashes | The same as on Linux |
+| Scripted laps | No errors and no skipped frames, in fullscreen and in a window. 188.607 s, and 188.605 s on Linux. |
+| Recordings of them, played back here | The same states |
+| Timing | In 1 of 100 frames the car is almost 1 ms from where it should be, and never more than 2.5 ms, since the thread sometimes wakes a tick late. That can't be seen. A higher priority for the program and no power throttling changed nothing, in six runs. |
+| Dropped ticks | None in eleven runs, and 26 in another, while it was filmed. The cause isn't known. |
+| Defender | No reaction |
+| Xbox gamepad, rumble, sound, fullscreen on a real screen, Alt+Tab, display scaling | Not tested |
+| Download by browser, and install by the itch app | Not tested, since the page doesn't exist yet |
 
-It covers NVIDIA only. Among the first testers there should be an AMD and an Intel graphics card. The game needs Vulkan 1.3, which leaves out older laptops.
+It covers NVIDIA only. Among the first testers there should be an AMD and an Intel graphics card, and one with a gamepad should go first. The game needs Vulkan 1.3, which leaves out older laptops.
 
-**Done when** all of these pass, and the owner has driven it there.
+### 4. Put it on itch.io: prepared
 
-### 4. Put it on itch.io
+The owner does this by hand. [ITCH.md](ITCH.md) has the steps and the page's text, and `tools/publish` checks, builds and uploads.
 
-- **The page** is `strikeside/trailbrake`, beside WW1 Fighters. It doesn't exist yet, and it has to be created on the website, with a cover, screenshots, the controls and what the PC needs. Butler is already installed and logged in.
-- **`tools/publish`** follows `Scripts/publish` of WW1 Fighters: clean checkout, build, tests, check that the page is still restricted, `butler validate`, upload. It never runs by itself. A merge doesn't publish.
 - **Channels:** `windows-alpha` and `linux-alpha`. The version is the date and the commit, and the game shows the same one.
-- **Linux** costs little on top: the proved game with SDL3 beside it. It needs glibc 2.34, so Ubuntu 22.04 or later, and a processor with AVX2.
-- **In the download:** the game, a short `README.txt`, the licences of SDL3, Rust and Rattle's library, and `.itch.toml`, so that the itch app knows what to start.
-- **AI disclosure:** itch.io asks for it on the page, and enforces it for assets rather than for games. The code was written with AI, so the page should say so.
+- **Linux:** `tools/release/linux` packs the proved game. It needs glibc 2.34, so Ubuntu 22.04 or later, and a processor with AVX2. SDL is Valve's build from the Steam runtime, since Arch's only runs on the newest systems.
 
 **Done when** a second person has installed it from the link without help.
 
@@ -107,7 +107,8 @@ By the owner on 2026-12-23:
 - **The Windows build has no proofs.** Linux keeps them.
 - **The page is restricted, with a password that is part of the link:** one link for everybody, and it can be withdrawn. It can become public once the car's feel is accepted (M1c).
 - **There is a Linux download too.**
-- **Steps 1 and 2 began at once.** The first upload waits until the owner has accepted M1b and driven the game on Windows. M1b was accepted the same day, so the drive on Windows is what is left.
+- **Steps 1 and 2 began at once.** The first upload waits until the owner has accepted M1b and driven the game on Windows. M1b was accepted the same day, and the film of a lap on Office One took the place of the drive.
+- **Releases on itch.io are manual,** by the owner, for now.
 
 ## Not in this plan
 

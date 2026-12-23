@@ -9,6 +9,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <knownfolders.h>
+#include <psapi.h>
 #include <shlobj.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -173,9 +174,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE before, PWSTR arguments, int s
     DWORD code = 1;
     WaitForSingleObject(process.hProcess, INFINITE);
     GetExitCodeProcess(process.hProcess, &code);
+    // Read before our own line below, since only the game's words are for the message.
+    const wchar_t *said = log_file != INVALID_HANDLE_VALUE ? last_lines(log_file, begin) : L"";
+    PROCESS_MEMORY_COUNTERS memory;
+    if (log_file != INVALID_HANDLE_VALUE && GetProcessMemoryInfo(process.hProcess, &memory, sizeof memory)) {
+        print(command, L"memory, says Windows: %llu MB at most", (unsigned long long)memory.PeakWorkingSetSize >> 20);
+        write_line(log_file, command);
+    }
     if (code == 0) return 0;
 
-    const wchar_t *said = log_file != INVALID_HANDLE_VALUE ? last_lines(log_file, begin) : L"";
     const wchar_t *advice = L"";
     if (code == STATUS_DLL_NOT_FOUND || code == DAMAGED_IMAGE || code == STATUS_ENTRYPOINT_NOT_FOUND) {
         said = L"Files of the game are missing or damaged. Unpack or install it again. An antivirus program may also have "

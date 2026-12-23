@@ -155,7 +155,7 @@ impl Statistics {
              validation errors: {}\n\
              {}\n\
              start: window after {:.0} ms, car after {:.0} ms; {} pieces with {} vertices, longest frame meanwhile {:.0} ms\n\
-             memory: {} MB at most",
+             memory: {}",
             stats.frames,
             stats.skipped_frames,
             times.quantile(0.5),
@@ -194,16 +194,17 @@ impl Statistics {
     }
 }
 
-/// Of the program so far, in MB, without the GPU's. 0 if Linux doesn't tell.
-fn most_memory() -> u64 {
-    let Ok(status) = std::fs::read_to_string("/proc/self/status") else { return 0 };
+/// Of the program so far, without the GPU's.
+fn most_memory() -> String {
+    let unknown = String::from("not known here");
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else { return unknown };
     for line in status.lines() {
         if let Some(rest) = line.strip_prefix("VmHWM:") {
             let kilobytes = rest.trim().trim_end_matches(" kB").parse::<u64>().unwrap_or(0);
-            return kilobytes / 1024;
+            return format!("{} MB at most", kilobytes / 1024);
         }
     }
-    0
+    unknown
 }
 
 fn shown(previous: &Snapshot, latest: &Snapshot, share: f64) -> Shown {

@@ -13,6 +13,8 @@ set -euo pipefail
 exec 9> /tmp/trailbrake-gpu.lock
 flock 9
 
+# With the lock held, a folder that is still there is what a killed run left.
+rm -rf "${XDG_RUNTIME_DIR:?}"/trailbrake-??????
 folder=$(mktemp -d "${XDG_RUNTIME_DIR:?}/trailbrake-XXXXXX")
 compositor=
 finish() {
@@ -33,9 +35,11 @@ CONFIG
 cat >> "$folder/config" <<CONFIG
 exec echo "\$WAYLAND_DISPLAY \$SWAYSOCK" > "$folder/ready.new" && mv "$folder/ready.new" "$folder/ready"
 CONFIG
+# The copy has no file capabilities. With them, Linux would drop the request to end with this script.
+cp "$(command -v sway)" "$folder/sway"
 env -u DISPLAY -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK \
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 \
-    setpriv --pdeathsig TERM sway --unsupported-gpu --config "$folder/config" > "$folder/log" 2>&1 9>&- &
+    setpriv --pdeathsig TERM "$folder/sway" --unsupported-gpu --config "$folder/config" > "$folder/log" 2>&1 9>&- &
 compositor=$!
 
 for _ in $(seq 100); do

@@ -5,7 +5,7 @@
 use math::{FORWARD, IDENTITY, ZERO};
 use std::hint::black_box;
 use std::time::Instant;
-use tb_types::{AidsReport, Body, ControlInput, LapTime, Snapshot, SurfaceKind, TrackInfo, TrackPoint, Wheel};
+use tb_types::{AidsReport, Body, ControlInput, LapTime, Ribs, Snapshot, SurfaceKind, TrackInfo, TrackPoint, Wheel};
 use timing::Timer;
 
 const LENGTH: f64 = 4300.0;
@@ -35,6 +35,7 @@ fn main() {
         wear: 0.0,
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
+        ribs: Ribs::NONE,
     };
     let mut now = Snapshot {
         tick: 0,

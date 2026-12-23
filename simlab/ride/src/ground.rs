@@ -18,7 +18,7 @@ impl Road for Hills {
         let slope = |ahead: f64, back: f64| if (ahead - back).abs() < 0.01 { (ahead - back) / 0.002 } else { 0.0 };
         let at = |x: f64, y: f64| (self.height)(point.x + x, point.y + y);
         let normal = vec3(-slope(at(0.001, 0.0), at(-0.001, 0.0)), -slope(at(0.0, 0.001), at(0.0, -0.001)), 1.0);
-        Ground { point: vec3(point.x, point.y, at(0.0, 0.0)), normal: normal.normalized_or(UP), surface: Surface::ASPHALT }
+        Ground::even(vec3(point.x, point.y, at(0.0, 0.0)), normal.normalized_or(UP), Surface::ASPHALT)
     }
 }
 

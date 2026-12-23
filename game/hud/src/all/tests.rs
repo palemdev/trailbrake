@@ -7,7 +7,7 @@ use super::tyre::{grip, Grip};
 use super::Hud;
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
-use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
+use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Ribs, Snapshot, SurfaceKind, Wheel, WHITE};
 
 const FULL_HD: (u32, u32) = (1920, 1080);
 /// Turns per minute into rad/s.
@@ -63,6 +63,7 @@ fn wheel(load: f64) -> Wheel {
         wear: 0.0,
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
+        ribs: Ribs::NONE,
     }
 }
 
@@ -468,6 +469,37 @@ fn a_tyre_shows_its_temperature_and_its_tread() {
     snapshot.wheels[3].wear = 1.0;
     let shown = quads(&snapshot);
     assert!(count_at(&shown, 185.0, 972.0, 3.0, 64.0) == 1);
+}
+
+#[test]
+fn each_tyre_has_its_own_numbers() {
+    let sheet = Sheet::new();
+    let mut snapshot = driving();
+    for (i, (temperature, wear)) in [(41.0, 0.125), (52.0, 0.25), (63.0, 0.375), (68.0, 0.5)].into_iter().enumerate() {
+        (snapshot.wheels[i].tread_temperature, snapshot.wheels[i].wear) = (temperature, wear);
+    }
+    let shown = quads(&snapshot);
+    // Text to the outside of each picture, whose foot is at 952 in front and 1036 behind. The tread's bar is between them.
+    for (digits, height, from, bar, foot) in [
+        ("41", 56.0, 45.0, 94.0, 952.0),
+        ("52", 48.0, 190.0, 185.0, 952.0),
+        ("63", 40.0, 45.0, 94.0, 1036.0),
+        ("68", 32.0, 190.0, 185.0, 1036.0),
+    ] {
+        let mut read = String::new();
+        for quad in &shown {
+            let (x, y) = (quad.x as f64, quad.y as f64);
+            for digit in b'0'..=b'9' {
+                if let Some(cell) = size_of(&sheet, 13.0).cell(digit) {
+                    if x >= from && x < from + 45.0 && y > foot - 64.0 && y < foot && shows(&sheet, quad, cell) {
+                        read.push(digit as char);
+                    }
+                }
+            }
+        }
+        assert!(read == digits, "{read} for {digits}");
+        assert!(count_at(&shown, bar, foot - height, 3.0, height) == 1);
+    }
 }
 
 #[test]

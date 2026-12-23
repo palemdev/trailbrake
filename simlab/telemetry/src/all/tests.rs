@@ -1,7 +1,7 @@
 //! Against numbers and texts that were worked out by hand.
 
 use math::{vec3, Quat, UP, ZERO};
-use tb_types::{AidsReport, Body, ControlInput, Lap, Snapshot, SurfaceKind, TrackPoint, Wheel, GRAVITY};
+use tb_types::{AidsReport, Body, ControlInput, Lap, Ribs, Snapshot, SurfaceKind, TrackPoint, Wheel, GRAVITY};
 
 use super::canvas::{thinned, tick_text, ticks, Scale};
 use super::*;
@@ -26,6 +26,7 @@ fn turning(tick: u64) -> Snapshot {
         wear: 0.0,
         condition: 1.0,
         surface: SurfaceKind::Kerb,
+        ribs: Ribs::NONE,
     };
     let orientation = Quat::about(UP, 1.0);
     Snapshot {
@@ -88,6 +89,26 @@ fn a_sample_has_the_cars_own_axes() {
         (Channel::Understeer, 0.019905),
     ] {
         assert_near(sample.get(channel), value, 1e-6);
+    }
+}
+
+#[test]
+fn each_tyre_has_its_own_channels() {
+    let mut snapshot = turning(0);
+    for (i, wheel) in snapshot.wheels.iter_mut().enumerate() {
+        let i = i as f64;
+        (wheel.tread_temperature, wheel.wear, wheel.condition) = (40.0 + i, 0.1 + 0.1 * i, 0.9 - 0.1 * i);
+    }
+    let sample = Sample::of(&snapshot, Lap::Out, 0);
+    for (i, (tread, wear, condition)) in [
+        (Channel::Tread0, Channel::Wear0, Channel::Condition0),
+        (Channel::Tread1, Channel::Wear1, Channel::Condition1),
+        (Channel::Tread2, Channel::Wear2, Channel::Condition2),
+        (Channel::Tread3, Channel::Wear3, Channel::Condition3),
+    ].into_iter().enumerate() {
+        let wheel = &snapshot.wheels[i];
+        assert!(sample.get(tread) == wheel.tread_temperature);
+        assert!(sample.get(wear) == wheel.wear && sample.get(condition) == wheel.condition);
     }
 }
 

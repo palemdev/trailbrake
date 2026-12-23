@@ -347,6 +347,7 @@ pub fn rumble(car: &Car, report: &mut Report) {
     let flat = TestRoad::FLAT;
     // The left wheels run at 0.75 m.
     let beside = |surface, height| TestRoad::beside(0.3, height, surface);
+    let ribbed = TestRoad { ribs: 0.008, ..beside(KERB, 0.0) };
     let row = |name, kmh, stick, brake, low, high| {
         Feel { name, road: flat, kmh, gear: 4, stick, throttle: None, brake, low, high }
     };
@@ -361,8 +362,9 @@ pub fn rumble(car: &Car, report: &mut Report) {
         row("wheels locked          ", 100.0, 0.0, 1.0, (0.7, 0.95), (0.3, 0.4)),
         Feel { gear: 2, throttle: Some(1.0), ..row("power slide            ", 45.0, 0.8, 0.0, (0.8, 1.0), (0.2, 0.4)) },
         Feel { gear: 2, throttle: Some(1.0), ..row("at the limiter         ", 85.0, 0.0, 0.0, SILENT, (0.05, 0.12)) },
-        Feel { road: TestRoad { strip: Some((0.3, 0.0, KERB)), ..flat }, ..row("left wheels on a kerb  ", 60.0, 0.0, 0.0, (0.3, 0.5), (0.1, 0.25)) },
-        Feel { road: TestRoad { strip: Some((0.3, 0.0, KERB)), ..flat }, ..row("the same, faster       ", 130.0, 0.0, 0.0, (0.25, 0.5), (0.1, 0.25)) },
+        Feel { road: beside(KERB, 0.0), ..row("left on a smooth kerb  ", 60.0, 0.0, 0.0, (0.1, 0.17), (0.03, 0.09)) },
+        Feel { road: ribbed, ..row("left wheels on ribs    ", 60.0, 0.0, 0.0, (0.3, 0.5), (0.1, 0.25)) },
+        Feel { road: ribbed, ..row("the same, faster       ", 130.0, 0.0, 0.0, (0.25, 0.5), (0.1, 0.25)) },
         Feel { road: beside(GRASS, 0.0), ..row("left wheels on grass   ", 80.0, 0.0, 0.0, (0.1, 0.3), (0.05, 0.2)) },
         Feel { road: TestRoad::of(GRASS), ..row("on grass               ", 80.0, 0.0, 0.0, (0.25, 0.35), (0.1, 0.2)) },
         Feel { road: TestRoad::of(GRAVEL), ..row("in gravel              ", 80.0, 0.0, 0.0, (0.5, 0.65), (0.3, 0.4)) },

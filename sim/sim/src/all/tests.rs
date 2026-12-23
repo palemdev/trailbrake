@@ -5,7 +5,7 @@ use aids::Slips;
 use chassis::{AxleParams, ChassisParams};
 use math::{clamp, vec3, Lut, Quat, FORWARD, UP, ZERO};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
-use tb_types::{Aids, Ground, Plane, Surface, SurfaceKind, TrackPoint, DT, GRAVITY};
+use tb_types::{Aids, Ground, Plane, Ribs, Surface, SurfaceKind, TrackPoint, Under, DT, GRAVITY};
 use tyre::{MagicFormula, Rubber, Tread, TyreInput, TyreModel, TyreOutput, TyreState};
 
 use super::compose::{heat_of, step as step_parts, Aiding, Drive, Grip, Parts};
@@ -457,7 +457,8 @@ fn input_is_cleaned() {
 /// Checks that a step on `state` gives the fault, changes nothing else, and stays that way.
 fn expect_fault<T: Grip>(tyre: &T, state: State, fault: Fault) {
     let (chassis, body) = (chassis(), body());
-    let own = car();
+    // Live tyres, since T and a fault keep the set as it was before the failed step.
+    let own = live_car();
     let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels, aids: aiding(&own), heat: heat_of(&own) };
     let mut faulted = state;
     assert!(step_parts(&parts, &FLAT, &mut faulted, &REST, DT) == Err(fault));
@@ -931,7 +932,7 @@ impl Road for Stairs {
         let step = (point.x / 100.0).floor();
         *near = Segment(step.max(0.0) as u32);
         let surface = Surface { kind: SurfaceKind::Kerb, ..Surface::ASPHALT };
-        Ground { point: vec3(point.x, point.y, 0.1 * step), normal: UP, surface }
+        Ground::even(vec3(point.x, point.y, 0.1 * step), UP, surface)
     }
 
     fn place(&self, point: Vec3, near: &mut Segment) -> Option<TrackPoint> {
@@ -1010,6 +1011,122 @@ fn a_snapshot_shows_the_car() {
     assert!(again.epoch == 1 && again.wheels[1].angle == 0.0 && again.tick == 100);
 }
 
+/// Level ground whose planes are tilted as somebody likes, with ribs that every wheel is on.
+struct Ribbed {
+    normal: Vec3,
+    base: Vec3,
+    ribs: Vec3,
+}
+
+impl Road for Ribbed {
+    fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
+        Ground { normal: self.normal, base: self.base, ..Ground::even(vec3(point.x, point.y, 0.0), UP, Surface::ASPHALT) }
+    }
+
+    fn under(&self, _point: Vec3, _near: &mut Segment) -> Under {
+        Under { surface: Surface::ASPHALT, rib_height: 0.008, ribs: self.ribs }
+    }
+}
+
+/// A car on its roof, whose wheels touch nothing, slides over ribs as if there were none.
+#[test]
+fn the_body_goes_by_the_ground_without_ribs() {
+    let car = car();
+    let slope = vec3(0.1, 0.0, 1.0).normalized_or(UP);
+    let slide = |normal: Vec3, base: Vec3| {
+        let mut state = at_rest();
+        state.chassis.velocity.x = 12.0;
+        state.chassis.orientation = Quat::about(FORWARD, 3.0);
+        state.chassis.position.z = 0.8;
+        for _ in 0..1500 {
+            step(&car, &Ribbed { normal, base, ribs: ZERO }, &mut state, &REST).unwrap();
+        }
+        state.chassis
+    };
+    let even = slide(UP, UP);
+    assert!(even.velocity.x < 8.0 && even.position.z < 0.8);
+    assert!(slide(slope, UP) == even && slide(UP, slope) != even);
+    // The wheels do feel them.
+    let stand = |normal: Vec3, base: Vec3| {
+        let mut state = at_rest();
+        step(&car, &Ribbed { normal, base, ribs: ZERO }, &mut state, &REST).unwrap();
+        state.chassis
+    };
+    assert!(stand(slope, UP) != stand(UP, UP) && stand(UP, slope) == stand(UP, UP));
+}
+
+/// Whoever puts a car on ribs gets it square on the kerb, and not on the slope of one rib.
+#[test]
+fn a_car_is_put_on_the_ground_without_ribs() {
+    let slope = vec3(-0.05, 0.0, 1.0).normalized_or(UP);
+    let put = |normal: Vec3, base: Vec3| {
+        let chassis = standing(&car(), &Ribbed { normal, base, ribs: ZERO }, ZERO, FORWARD).chassis;
+        (chassis.position, chassis.orientation)
+    };
+    assert!(put(slope, UP) == put(UP, UP) && put(UP, slope) == put(slope, slope) && put(UP, slope) != put(UP, UP));
+}
+
+/// Ribs that only the wheels may look at. Elsewhere it gives nothing that can be used.
+struct UnderWheels {
+    ribbed: Ribbed,
+    hubs: [Vec3; 4],
+}
+
+impl Road for UnderWheels {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        let ground = self.ribbed.ground(point, near);
+        let is_wheel = self.hubs.iter().any(|hub| (point.x - hub.x).abs() + (point.y - hub.y).abs() < 0.01);
+        if is_wheel { ground } else { Ground { base: vec3(f64::NAN, 0.0, 1.0), ..ground } }
+    }
+}
+
+/// However steep a rib is under a wheel, the body is as far from the ground as without it. So it doesn't look for the
+/// ground itself, which would give the same and take its time.
+#[test]
+fn ribs_do_not_bring_the_body_near_the_ground() {
+    let car = car();
+    let slope = vec3(0.3, 0.0, 1.0).normalized_or(UP);
+    let once = |normal: Vec3, base: Vec3| {
+        let mut state = at_rest();
+        let hubs = chassis::wheel_centres(&car.chassis, &state.chassis);
+        step(&car, &UnderWheels { ribbed: Ribbed { normal, base, ribs: ZERO }, hubs }, &mut state, &REST).is_ok()
+    };
+    assert!(once(UP, UP) && once(slope, UP) && !once(UP, slope));
+}
+
+#[test]
+fn bad_ground_below_the_ribs_faults() {
+    for base in [vec3(f64::NAN, 0.0, 1.0), vec3(0.0, 0.0, f64::INFINITY)] {
+        let bad = Ribbed { normal: UP, base, ribs: ZERO };
+        assert!(step(&car(), &bad, &mut at_rest(), &REST) == Err(Fault::NotFinite));
+    }
+}
+
+#[test]
+fn a_snapshot_counts_the_ribs_that_a_wheel_crosses() {
+    let car = car();
+    // 2 in a metre, across the way that a car goes which faces along x.
+    let road = Ribbed { normal: UP, base: UP, ribs: vec3(2.0, 0.0, 0.0) };
+    let rates = |velocity: Vec3, turning: f64| {
+        let mut state = at_rest();
+        state.chassis.velocity = velocity;
+        state.chassis.angular_velocity = vec3(0.0, 0.0, turning);
+        let seen = Observer::new(&car).begin(&car, &road, &state);
+        assert!(seen.wheels.iter().all(|wheel| wheel.ribs.height == 0.008));
+        seen.wheels.map(|wheel| wheel.ribs.rate)
+    };
+    assert!(rates(vec3(10.0, 3.0, -1.0), 0.0) == [20.0; 4] && rates(vec3(-10.0, 0.0, 0.0), 0.0) == [20.0; 4]);
+    assert!(rates(vec3(0.0, 10.0, 0.0), 0.0) == [0.0; 4] && rates(ZERO, 0.0) == [0.0; 4]);
+    // In a left turn the left wheels are slower, by half the track width for each rad/s.
+    let turning = rates(vec3(10.0, 0.0, 0.0), 1.0);
+    assert!(near(turning[0], 2.0 * (10.0 - 0.73), 1e-9) && near(turning[1], 2.0 * (10.0 + 0.73), 1e-9));
+    // On ground without ribs there is nothing to hear.
+    let mut state = at_rest();
+    state.chassis.velocity.x = 10.0;
+    let plain = Observer::new(&car).begin(&car, &FLAT, &state);
+    assert!(plain.wheels.iter().all(|wheel| wheel.ribs == Ribs::NONE));
+}
+
 /// The snapshot's angles against what the contacts make of the same wheels.
 #[test]
 fn wheels_look_as_they_roll() {
@@ -1018,7 +1135,7 @@ fn wheels_look_as_they_roll() {
     let mut state = at_rest();
     state.chassis.travel = [0.03, -0.02, 0.05, -0.06];
     state.chassis.orientation = Quat::about(UP, 0.7).times(Quat::about(FORWARD, 0.05));
-    let level = Ground { point: ZERO, normal: UP, surface: Surface::ASPHALT };
+    let level = Ground::even(ZERO, UP, Surface::ASPHALT);
     for steering in [-1.0, -0.3, 0.0, 0.6, 1.0] {
         let input = ControlInput { steering, ..REST };
         let seen = Observer::new(&car).after(&car, &FLAT, &state, &input, &Feedback::NONE);

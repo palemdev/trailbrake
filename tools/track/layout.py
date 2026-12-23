@@ -13,6 +13,15 @@ HEADING = 90.0
 # How a kerb is built, by how fast the corner is: width and height. Fast ones are flat and wide, so that a car stays
 # calm on them. Slow ones are higher, so that cutting costs something.
 FAST, MEDIUM, SLOW = (1.5, 0.025), (1.2, 0.035), (1.0, 0.050)
+# Ribs that rattle: how high they are from valley to top, and how far apart. The kerb's height is half way up.
+RIBS, SMOOTH = (0.008, 0.45), (0.0, 0.0)
+
+
+def ribs(kerb, place):
+    """On every exit, and at the apex of medium corners, where one may lean on the kerb. Fast corners would lift the
+    light inner wheel, slow ones are high enough already, and at the entries one brakes."""
+    return RIBS if place == "exit" or (place == "apex" and kerb == MEDIUM) else SMOOTH
+
 
 # Corner(number, name, side, [(radius, angle), ...], [easing curves], bank, width, kerb)
 # The bank leans into the turn. The easing curves are longer at the exit, where the throttle opens.

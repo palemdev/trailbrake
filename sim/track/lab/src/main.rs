@@ -7,7 +7,8 @@
 //!     $lab map TRACK OUT.svg       the track from above
 //!     tools/offscreen $lab pictures TRACK SHADER_FOLDER OUT_FOLDER [DISTANCE]...
 //!
-//! The last one draws a map and some views, or those from the driver's place and from above at the given distances.
+//! The last one draws a map and some views, or those at the given distances: from the driver's place, from above, and of
+//! the kerbs there.
 //! Each image is OUT_FOLDER/NAME.rgba, and `magick -size 1600x900 -depth 8 NAME.rgba NAME.png` makes a PNG of it.
 
 use math::{Mat4, UP, Vec3, vec3};
@@ -234,13 +235,23 @@ impl Studio {
     /// From where a driver's head is, from behind and above a car, and from a tower beside the track.
     fn along(&mut self, track: &Track, distance: f64) -> Result<(), Error> {
         let here = track.centre(distance);
-        let name = format!("at_{distance:.0}");
+        let name = format!("at_{distance}");
         let ahead = track.centre(distance + 25.0).position;
         self.draw(&format!("{name}_driver"), here.position + UP * 1.1, ahead + UP * 0.9, UP, 1.05)?;
         let behind = track.centre(distance - 7.0);
         self.draw(&format!("{name}_chase"), behind.position + UP * 2.4, ahead + UP * 0.5, UP, 0.95)?;
         let tower = track.centre(distance - 45.0);
-        self.draw(&format!("{name}_tower"), tower.position - tower.left * 14.0 + UP * 22.0, ahead, UP, 0.95)
+        self.draw(&format!("{name}_tower"), tower.position - tower.left * 14.0 + UP * 22.0, ahead, UP, 0.95)?;
+        // From close by, as from beside a car that stands on it.
+        let tops = track.kerb_tops(distance);
+        for (side, sign, width) in [(0, 1.0, here.width_left), (1, -1.0, here.width_right)] {
+            if tops[side] > 0.0 {
+                let kerb = here.position + here.left * (sign * (width + tops[side]));
+                let eye = kerb - here.forward * 2.5 - here.left * (sign * 1.6) + UP * 1.2;
+                self.draw(&format!("{name}_kerb_{}", if side == 0 { "left" } else { "right" }), eye, kerb, UP, 0.8)?;
+            }
+        }
+        Ok(())
     }
 }
 

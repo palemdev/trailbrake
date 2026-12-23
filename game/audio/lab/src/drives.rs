@@ -5,8 +5,8 @@ use math::{clamp, vec3};
 use sim::Car;
 use tb_types::{Blow, Road, SurfaceKind, RPM_PER_RAD_S};
 
-pub const NAMES: [&str; 15] = [
-    "idle", "gears", "lift", "limiter", "steady", "sweep", "corner", "lockup", "launch", "kerb", "crash", "pause", "start", "drive", "cruise",
+pub const NAMES: [&str; 17] = [
+    "idle", "gears", "lift", "limiter", "steady", "sweep", "corner", "lockup", "launch", "kerb", "smooth", "ribs", "crash", "pause", "start", "drive", "cruise",
 ];
 
 pub fn run(name: &str, car: &Car, take: &mut Take) {
@@ -20,7 +20,9 @@ pub fn run(name: &str, car: &Car, take: &mut Take) {
         "corner" => corner(car, take),
         "lockup" => lockup(car, take),
         "launch" => launch(car, take),
-        "kerb" => kerb(car, take),
+        "kerb" => kerb(car, take, 0.008),
+        "smooth" => kerb(car, take, 0.0),
+        "ribs" => ribs(car, take),
         "crash" => crash(car, take),
         "pause" => pause(car, take),
         "start" => start(car, take),
@@ -154,17 +156,28 @@ fn aim<R: Road>(stage: &mut Stage<R>, offset: f64) {
     stage.control.steering = clamp(1.5 * (wanted - nose.y), -0.3, 0.3);
 }
 
+/// Four seconds at each of four speeds with the left wheels on ribs, for `check.py ribs`.
+fn ribs(car: &Car, take: &mut Take) {
+    for (speed, gear) in [(8.0, 1), (18.0, 3), (36.0, 4), (54.0, 6)] {
+        let mut stage = Stage::new(car, Verge { edge: 0.3, width: 1.2, beyond: SurfaceKind::Grass, ribs: 0.008 }, speed, gear);
+        stage.run(take, 4.0, |s, _| {
+            s.hold(speed);
+            aim(s, 0.0);
+        });
+    }
+}
+
 /// Over a kerb with two wheels at three speeds, then onto grass and onto gravel.
-fn kerb(car: &Car, take: &mut Take) {
+fn kerb(car: &Car, take: &mut Take, ribs: f64) {
     for speed in [15.0, 28.0, 45.0] {
-        let mut stage = Stage::new(car, Verge { edge: 1.5, width: 1.2, beyond: SurfaceKind::Grass }, speed, 3 + 2 * (speed > 40.0) as usize);
+        let mut stage = Stage::new(car, Verge { edge: 1.5, width: 1.2, beyond: SurfaceKind::Grass, ribs }, speed, 3 + 2 * (speed > 40.0) as usize);
         stage.run(take, 4.0, |s, t| {
             s.hold(speed);
             aim(s, if t < 2.2 { 1.3 } else { 0.0 });
         });
     }
     for beyond in [SurfaceKind::Grass, SurfaceKind::Gravel] {
-        let mut stage = Stage::new(car, Verge { edge: 1.5, width: 0.8, beyond }, 28.0, 3);
+        let mut stage = Stage::new(car, Verge { edge: 1.5, width: 0.8, beyond, ribs }, 28.0, 3);
         stage.run(take, 5.0, |s, t| {
             s.control.throttle = if t < 1.0 { 0.3 } else { 0.0 };
             aim(s, 6.0);

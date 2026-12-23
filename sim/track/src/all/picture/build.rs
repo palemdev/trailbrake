@@ -29,6 +29,11 @@ impl Builder {
         }
     }
 
+    /// How many there are so far.
+    pub fn triangles(&self) -> usize {
+        self.indices.len() / 3
+    }
+
     /// Four vertices, counterclockwise as seen from outside.
     pub fn quad(&mut self, a: u32, b: u32, c: u32, d: u32) {
         self.triangle(a, b, c);

@@ -124,12 +124,12 @@ columns = distance, left, right, banking
 860, 6, 6, 0
 
 [kerbs]
-# At the inside and at the exit of each bend.
-columns = from, to, side, width, height
-240, 300, 1, 1.0, 0.06
-730, 780, 1, 1.0, 0.05
-340, 390, -1, 1.2, 0.05
-830, 880, -1, 1.2, 0.05
+# At the inside and at the exit of each bend, where it has ribs of 8 mm, 45 cm apart.
+columns = from, to, side, width, height, ribs, pitch
+240, 300, 1, 1.0, 0.06, 0, 0
+730, 780, 1, 1.0, 0.05, 0, 0
+340, 390, -1, 1.2, 0.05, 0.008, 0.45
+830, 880, -1, 1.2, 0.05, 0.008, 0.45
 
 [ground]
 # Asphalt and then gravel outside the first bend, and only gravel outside the second one.

@@ -2,6 +2,7 @@ mod drawn;
 mod lookup;
 mod oval;
 mod reading;
+mod ribs;
 mod shape;
 mod wall;
 

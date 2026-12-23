@@ -66,17 +66,30 @@ fn a_table_that_would_take_too_long_is_refused() {
 fn bad_rows_are_refused_with_their_line() {
     let kerb = line_of("240, 300, 1, 1.0");
     for (to, words) in [
-        ("240, 300, 2, 1.0, 0.06", "a side is"),
-        ("240, 1300, 1, 1.0, 0.06", "from 0 to the length, 954.2"),
-        ("-1, 300, 1, 1.0, 0.06", "from 0 to the length"),
-        ("240, 300, 1, 9, 0.06", "a kerb's width"),
-        ("240, 300, 1, 1.0, 0.3", "a kerb's height"),
-        ("240, 300, 1, 0.25, 0.06", "divided by its width"),
-        ("240, 241, 1, 1.0, 0.06", "a kerb's length"),
-        ("240, 300, 1, 1.0", "has 5 numbers"),
-        ("240, nan, 1, 1.0, 0.06", "finite"),
+        ("240, 300, 2, 1.0, 0.06, 0, 0", "a side is"),
+        ("240, 1300, 1, 1.0, 0.06, 0, 0", "from 0 to the length, 954.2"),
+        ("-1, 300, 1, 1.0, 0.06, 0, 0", "from 0 to the length"),
+        ("240, 300, 1, 9, 0.06, 0, 0", "a kerb's width"),
+        ("240, 300, 1, 1.0, 0.3, 0, 0", "a kerb's height"),
+        ("240, 300, 1, 0.25, 0.06, 0, 0", "divided by its width"),
+        ("240, 241, 1, 1.0, 0.06, 0, 0", "a kerb's length"),
+        ("240, 300, 1, 1.0, 0.06", "has 7 numbers"),
+        ("240, nan, 1, 1.0, 0.06, 0, 0", "finite"),
+        ("240, 300, 1, 1.0, 0.06, 0.008, 0", "has 0 for both"),
+        ("240, 300, 1, 1.0, 0.06, 0, 0.45", "has 0 for both"),
+        ("240, 300, 1, 1.0, 0.06, -0.008, 0.45", "a kerb's ribs in m"),
+        ("240, 300, 1, 1.0, 0.06, 0.016, 0.6", "from 0 to 0.015"),
+        // The valleys would be below the asphalt.
+        ("240, 300, 1, 1.0, 0.003, 0.008, 0.45", "from 0 to 0.006"),
+        ("240, 300, 1, 1.0, 0.06, 0.008, 0.39", "from 0.4 to 2"),
+        ("240, 300, 1, 1.0, 0.06, 0.008, 1e300", "from 0.4 to 2"),
+        ("240, 300, 1, 1.0, 0.06, 0.015, 0.44", "divided by their pitch"),
+        // 5.79 m are 13 ribs of 0.445 m, and not of 0.4501 m as asked for.
+        ("100, 105.79, 1, 1.0, 0.06, 0.015, 0.4501", "divided by their pitch"),
+        // The inside of the bend is 2.61 m long here: 7 ribs of 0.37 m, though 0.4 m are allowed.
+        ("280, 283, 1, 1.0, 0.06, 0.008, 0.401", "a whole number of them"),
     ] {
-        let error = refused("240, 300, 1, 1.0, 0.06", to);
+        let error = refused("240, 300, 1, 1.0, 0.06, 0, 0", to);
         assert!(error.line == kerb && error.message.contains(words));
     }
     let strip = line_of("620, 810, -1, 3");
@@ -116,7 +129,7 @@ fn a_centreline_has_to_leave_room() {
     // A bend whose radius is 50 m, with 45 m of asphalt inside.
     let wide = refused("230, 6, 6, -0.10", "205, 40, 6, -0.02").message;
     assert!(wide.contains("too fast"));
-    let kerbs = hairpins(17.0, "[kerbs]\ncolumns = from, to, side, width, height\n305, 320, 1, 3, 0.05\n");
+    let kerbs = hairpins(17.0, "[kerbs]\ncolumns = from, to, side, width, height, ribs, pitch\n305, 320, 1, 3, 0.05, 0, 0\n");
     let error = parse_track(&kerbs).unwrap_err();
     assert!(error.message.contains("the bend at") && error.message.contains("8.0 m to the left"));
     // Its points begin in line 7, and the 31st of them is the bend's first.

@@ -16,11 +16,15 @@ pub struct Style {
     pub grip: f64,
     /// How often to go over the line for a quicker one. Each round takes about as long as the whole rest of the plan.
     pub rounds: usize,
+    /// Whether the line may put the wheels of one side on top of the kerbs.
+    pub uses_kerbs: bool,
 }
 
 impl Style {
     /// At the limit, with both wheels of a side on the asphalt.
-    pub const FAST: Style = Style { margin: 1.15, grip: 1.0, rounds: 6 };
+    pub const FAST: Style = Style { margin: 1.15, grip: 1.0, rounds: 6, uses_kerbs: false };
+    /// The same, but with the kerbs as a part of the road.
+    pub const KERBS: Style = Style { uses_kerbs: true, ..Style::FAST };
 }
 
 /// One place on the line.

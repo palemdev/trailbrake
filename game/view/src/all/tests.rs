@@ -1,7 +1,7 @@
 //! The pictures as numbers. The car is a round one, so that distances can be worked out by hand.
 
 use math::{vec3, wrap_half, Quat, Vec3, FORWARD, LEFT, UP, ZERO};
-use tb_types::{AidsReport, AxleInfo, Body, ControlInput, SurfaceKind, Wheel};
+use tb_types::{AidsReport, AxleInfo, Body, ControlInput, Ribs, SurfaceKind, Wheel};
 
 use super::pose::blend_snapshots;
 use super::*;
@@ -74,6 +74,7 @@ fn wheel_at(x: f64, y: f64) -> Wheel {
         wear: 0.0,
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
+        ribs: Ribs::NONE,
     }
 }
 

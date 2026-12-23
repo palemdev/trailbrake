@@ -11,3 +11,11 @@ Noted on 2026-12-23, at the release after M1c. Once everything is built and prov
 - **What can't be parallel:** tests with a window, in `game/check.sh` and `tools/windows/check --window`. They share one invisible desktop and measure times, so they would disturb each other. `game/check.sh` also drives a whole lap in real time, which takes over 3 minutes.
 - **It still has to show** which part failed, and to fail as a whole then.
 - `tools/publish` runs `ci.sh` too, so each release would gain from it.
+
+## A road that isn't perfectly smooth
+
+Noted on 2026-12-23, with the kerbs of M2. Kerbs have ribs now, and the rest of the road is as smooth as glass. The same means could give it small bumps: a shape in the track file, already smoothed as a tyre's footprint does it, that the wheels feel and the body doesn't.
+
+- **It changes every lap,** the feel of the car that the owner has accepted, and what lap times can be compared with.
+- **ABS needs work first.** On ribs of 10 mm it stops later than locked wheels at 50 km/h and below. [M2-KERBS.md](M2-KERBS.md) has a change in reserve that helps, but costs a little elsewhere.
+- **The step gets slower** wherever there are bumps, which would be everywhere. On kerbs it is about a tenth.

@@ -21,7 +21,7 @@ From the owner's brief and decisions of 2026-12-23:
 - Input: Xbox controller, mouse and keyboard first. Direct-drive wheels must be possible later.
 - Cars and tracks are fictional. Tracks may be inspired by real ones.
 - Single player first, designed with multiplayer in mind. Racing AI comes after the first iteration.
-- Linux now. Windows is wanted later. Rattle cannot target Windows today; the owner accepted starting with this unresolved and revisiting it at M3.
+- Linux, with proofs. Windows since 2026-12-23, without them: Rattle cannot target it, so stock Rust compiles the same source. [WINDOWS.md](WINDOWS.md) has the route, and the plan for an alpha on itch.io.
 - Language: Rattle, chosen as an experiment ("let's try").
 - Third-party code in the game is limited to SDL3 and Vulkan, plus the GPU driver and C library that they need. Build-time tools (Bazel, gcc, the `glslc` shader compiler) are not counted.
 - One known exception: Rattle's stock link of a program with foreign code also links Rust's standard library, as trusted code. S1 reports whether a C-only link avoids that.
@@ -219,7 +219,7 @@ The thresholds are starting proposals. The speed budget leaves room for 20 AI ca
 | M1b | The real car and track | All M1 packages are merged and the vehicle test suite passes |
 | M1c | Feel | ABS and traction control work and can be switched off; the owner accepts the car after driving sessions; `simlab` has its verdict; `codec` is proved |
 | M2 | Depth | Tyre temperature and wear, kerbs, replays and ghosts, time trial, imported car model, lighting, menus, car setup; tyre model promoted to level 1 |
-| M3 | Wheels, and the Windows decision | Direct-drive force feedback and pedals work; the owner has chosen a Windows route or dropped it |
+| M3 | Wheels | Direct-drive force feedback and pedals work. The Windows decision was here, and was made early, on 2026-12-23. |
 | M4 | AI opponents | AI cars race through the same `ControlInput`; car-to-car contact |
 | M5 | Multiplayer | Dedicated server from the headless simulator, with client prediction |
 
@@ -343,7 +343,7 @@ Not started. The owner moved ABS and traction control here from M2 on 2026-12-23
 | Risk | Response |
 |---|---|
 | Rattle is an unmaintained research preview with known holes. A compiler bug has no upstream fix. | The M0 gate. If S2 shows the `.rs` simulation crates compile with stock Rust, `ci.sh` keeps them compiling on every merge. That is the exit route and a possible Windows route. Level 1 `.rt` crates would have to be ported by hand, which is why they stay few and small. |
-| No Windows target. | Accepted by the owner for now. Decided at M3. |
+| No Windows target. | Stock Rust builds the game for Windows, without proofs, which the owner accepted on 2026-12-23. `ci.sh` compares its results with those of Rattle's build. |
 | Proof builds limit parallel work. | S0 measures the limit and `tools/rbuild` enforces it. Agents beyond it still write and test with unproved builds. |
 | A panic aborts the game. | Fault prevention inside `step` (section 3), tests, and level 1 promotion of hot parts over time. |
 | No line-level debug information in Rattle code. | Telemetry, logging, and reproducing every problem headless from a recorded input. The C backend keeps normal C tooling. |

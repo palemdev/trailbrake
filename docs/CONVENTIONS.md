@@ -50,10 +50,18 @@ The same program with the same inputs gives the same bits, and stock Rust gives 
 ## Adding a package
 
 1. Copy the shape of `sim/tyre`: `BUILD.bazel`; `src/lib.rt`, which only names the target and exports `all`; the code in `src/all.rs` and `src/all/*.rs`. The crate has the target's name, which can't be `core`, `alloc`, `std`, `os`, `access`, `heap` or `global`.
-2. Put it into `sim/` if the simulation or `simlab` uses it, and else into `game/`. One in `sim/` also needs `src/stock.rs` and a place in the list of `sim/stock.sh`.
+2. Put it into `sim/` if the simulation or `simlab` uses it, and else into `game/`. Each also needs `src/stock.rs`, for stock Rust, and a place in the list of `sim/stock.sh`, or of `tools/windows/build` if it is in `game/`.
 3. Add a `rattle_test`, with `proved = False` as everywhere. Rattle doesn't find tests by itself. A program that links the backend needs `cc_deps = []` and `foreign_stack = 4 << 20`.
 4. Keep a crate near 1,000 lines without its tests.
 5. Run `tools/rbuild test //PACKAGE:test` often, and `./ci.sh` before you report.
+
+## Windows
+
+The game for Windows is the same source, compiled by stock Rust and Clang without proofs. [WINDOWS.md](WINDOWS.md) has the details, and `ci.sh` builds and compares it. `tools/windows/setup` gets the toolchain once per machine.
+
+- C in `backend/` uses SDL and standard C. What only Linux has goes behind `#ifndef _WIN32`.
+- C functions are declared only in the one block of `backend/tb_backend/src/all/ffi.rs`, with numbers, references to structs, and slices as arguments. `stock.py` beside it stops at anything else, because stock Rust passes a slice to C in another way.
+- Run programs for Windows with `tools/windows/wine`, and never with Wine itself, which would play sound. Never start Xwayland without a folder for its sockets of its own, as that script has: it breaks the owner's desktop.
 
 ## Traps in Rattle
 

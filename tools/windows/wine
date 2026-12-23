@@ -1,0 +1,99 @@
+#!/bin/bash
+# Runs a program for Windows under the Wine of Steam's Proton. Nothing appears or sounds on the owner's desktop.
+#
+#   tools/windows/wine PROGRAM.exe [ARG]...            for one without a window
+#   tools/windows/wine --window PROGRAM.exe [ARG]...   on the invisible desktop of tools/offscreen
+#   tools/windows/wine --data                          says where the programs find %LOCALAPPDATA%
+#
+# It gives the program's exit code, of which Linux keeps the lowest 8 bits. This Windows is made in the toolchain's
+# folder when it is first needed, and all worktrees share it.
+set -euo pipefail
+here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
+source "$here/versions.sh"
+
+proton="$HOME/.steam/steam/steamapps/common/Proton - Experimental/files"
+[ -x "$proton/bin/wine" ] || { echo "wine: Steam has no 'Proton - Experimental' here" >&2; exit 1; }
+home=$toolchain/wine
+prefix=$home/prefix
+
+start() { # in place of this shell
+    # No entries in the owner's menus, and no offers to install .NET.
+    exec env HOME="$home" WINEPREFIX="$prefix" WINEDEBUG="${WINEDEBUG:--all}" \
+        WINEDLLOVERRIDES="winemenubuilder.exe=d;mscoree=d;mshtml=d;${WINEDLLOVERRIDES:-}" \
+        LD_LIBRARY_PATH="$proton/lib/x86_64-linux-gnu:$proton/lib" "$proton/bin/wine" "$@"
+}
+run() { (start "$@"); }
+
+# Wine doesn't pass SDL_AUDIO_DRIVER on, and would play on the real speakers. So it has no driver for sound at all.
+is_silent() {
+    awk '/^\[/ { inside = index($0, "[Software\\\\Wine\\\\Drivers]") == 1 } inside && /^"Audio"=""\r?$/ { found = 1 }
+        END { exit !found }' "$prefix/user.reg" 2> /dev/null
+}
+
+prepare() {
+    mkdir -p "$home"
+    exec 8> "$home/lock"
+    flock 8
+    if ! is_silent; then
+        env -u DISPLAY -u WAYLAND_DISPLAY bash -c "$(declare -f start run); $(declare -p proton home prefix)
+            run wineboot -i && run reg add 'HKCU\\Software\\Wine\\Drivers' /v Audio /d '' /f" > "$home/log.txt" 2>&1 8>&-
+        # It writes the registry to its file when it ends, which takes a few seconds.
+        for _ in $(seq 100); do
+            is_silent && break
+            sleep 0.2
+        done
+        is_silent || { echo "wine: couldn't switch the sound off, so nothing is run. See $home/log.txt" >&2; exit 1; }
+    fi
+    exec 8>&-
+}
+
+case ${1:-} in
+    --data)
+        prepare
+        echo "$prefix/drive_c/users/steamuser/AppData/Local" # Proton gives everybody this name.
+        ;;
+    --window)
+        shift
+        prepare
+        exec "$here/../offscreen" "$(realpath "$0")" --inside "$@"
+        ;;
+    --inside)
+        # On the invisible desktop, which only speaks Wayland, while this Wine only speaks X11. Xwayland takes the socket
+        # of any display, also the owner's, and deletes it when it ends. So it gets a folder for sockets of its own.
+        shift
+        exec bwrap --dev-bind / / --tmpfs /tmp/.X11-unix "$(realpath "$0")" --with-display "$@"
+        ;;
+    --with-display)
+        shift
+        mountpoint -q /tmp/.X11-unix || { echo "wine: use --window" >&2; exit 2; }
+        work=$(mktemp -d)
+        exec 7> "$work/display"
+        Xwayland -geometry 1600x900 -nolisten local -displayfd 7 -noreset > "$work/log" 2>&1 &
+        server=$!
+        game=
+        trap 'kill $game $server 2> /dev/null || true; rm -rf "$work"' EXIT
+        trap 'exit 124' TERM INT
+        for _ in $(seq 100); do
+            [ ! -s "$work/display" ] || break
+            sleep 0.1
+        done
+        [ -s "$work/display" ] || { echo "wine: Xwayland didn't start:" >&2; cat "$work/log" >&2; exit 1; }
+        DISPLAY=:$(cat "$work/display")
+        export DISPLAY
+        status=0
+        unset WAYLAND_DISPLAY SDL_VIDEO_DRIVER
+        start "$@" 7>&- &
+        game=$!
+        wait $game || status=$?
+        exit "$status"
+        ;;
+    "" | -*)
+        sed -n '2,10s/^# \{0,1\}//p' "$0" >&2
+        exit 2
+        ;;
+    *)
+        prepare
+        unset DISPLAY WAYLAND_DISPLAY
+        run "$@"
+        ;;
+esac

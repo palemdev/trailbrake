@@ -1,0 +1,66 @@
+#!/bin/bash
+# Uploads the game for Windows and Linux to its page on itch.io. Only the owner runs it, by hand.
+#
+#   tools/publish           checks and builds everything, asks, and uploads
+#   tools/publish --local   only makes target/release/Trailbrake-{windows,linux}.zip, and contacts nobody
+#
+# It uploads what is on GitHub's main, and nothing if the page is open to everybody. docs/ITCH.md has the page's text.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
+page=strikeside/trailbrake
+
+stop() {
+    echo "publish: $*. Nothing was uploaded." >&2
+    exit 1
+}
+[ -n "$page" ] || stop "there is no page"
+is_restricted() {
+    local answer
+    answer=$(curl -sS --max-time 20 -w '\n%{http_code}' "https://${page%/*}.itch.io/${page#*/}") || return 1
+    # With a password, the page may answer with 200 and ask for it.
+    [[ ${answer##*$'\n'} =~ ^(200|403|404)$ ]] &&
+        grep -qiE 'has been restricted by the author|password is required to view this page' <<< "$answer"
+}
+
+# One function, called by the last line, so that no part of this file does anything by itself.
+main() {
+    case ${1:-} in
+        --local) local_only=1 ;;
+        "") local_only= ;;
+        *) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    esac
+    if [ -z "$local_only" ]; then
+        [ -t 0 ] || stop "it needs a person to confirm"
+        [ -z "$(git status --porcelain)" ] || stop "there are uncommitted changes"
+        git fetch -q origin main
+        [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "this isn't the main of GitHub"
+        is_restricted || stop "the page https://${page%/*}.itch.io/${page#*/} doesn't exist or isn't restricted"
+    fi
+
+    head=$(git rev-parse HEAD)
+    if [ -z "$local_only" ]; then
+        echo "== All tests, which takes a few minutes"
+        log=target/publish.txt
+        mkdir -p target
+        ./ci.sh > "$log" 2>&1 || { tail -n 20 "$log" >&2; stop "ci.sh failed, see $log"; }
+    fi
+    tools/windows/build
+    tools/release/linux
+    rm -f target/release/*.zip
+    (cd target/windows && zip -qr ../release/Trailbrake-windows.zip Trailbrake)
+    (cd target/release/linux && zip -qr ../Trailbrake-linux.zip Trailbrake)
+    version=$(cat target/release/linux/Trailbrake/program/version)
+    ls -lh target/release/*.zip
+    [ -z "$local_only" ] || exit 0
+
+    butler validate --platform windows --arch amd64 target/windows/Trailbrake
+    butler validate --platform linux --arch amd64 target/release/linux/Trailbrake
+    [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed meanwhile"
+    is_restricted || stop "the page isn't restricted any more"
+    read -rp "Upload $version to $page? Type yes: " answer
+    [ "$answer" = yes ] || stop "not confirmed"
+    butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
+    butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
+    butler status "$page"
+}
+main "$@"

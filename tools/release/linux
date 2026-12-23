@@ -1,0 +1,48 @@
+#!/bin/bash
+# Makes target/release/linux/Trailbrake, the proved game with all that it needs, for others to play on Linux.
+# SDL is Valve's build from the Steam runtime, since the one of this machine only runs on the newest systems.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
+
+sdl=3.4.20+ds-1+steamrt3.1+bsrt3.1
+sdl_hash=1d07e3be2247de92e72cde28976b766ecb889adb06233c989c3c3cded76ebe98
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/trailbrake/sdl-$sdl.deb
+if [ ! -e "$cache" ]; then
+    curl -fsSL --create-dirs -o "$cache.new" \
+        "https://repo.steampowered.com/steamrt3/apt/pool/main/libs/libsdl3/libsdl3-0_${sdl}_amd64.deb"
+    mv "$cache.new" "$cache"
+fi
+echo "$sdl_hash  $cache" | sha256sum --check --quiet || { rm -f "$cache"; exit 1; }
+
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+tools/rbuild build //game //backend:shaders > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
+
+version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
+[ -z "$(git status --porcelain)" ] || version="$version, changed"
+out=$PWD/target/release/linux
+ship=$out/Trailbrake
+rm -rf "$out"
+mkdir -p "$ship/program/shaders" "$out/sdl"
+bsdtar -xOf "$cache" data.tar.xz | bsdtar -xf - -C "$out/sdl"
+
+install -m 755 bazel-bin/game/game "$ship/program/game"
+install -m 755 "$(realpath "$out"/sdl/usr/lib/x86_64-linux-gnu/libSDL3.so.0)" "$ship/program/libSDL3.so.0"
+install -m 644 bazel-bin/backend/shaders/*.spv "$ship/program/shaders/"
+cp -r content "$ship/program/content"
+echo "$version" > "$ship/program/version"
+install -m 755 tools/release/start-linux "$ship/Trailbrake"
+printf '[[actions]]\nname = "play"\npath = "Trailbrake"\n' > "$ship/.itch.toml"
+sed "s/VERSION/$version/" tools/release/README-linux.txt > "$ship/README.txt"
+{
+    echo "Trailbrake contains SDL 3 and the library of Rattle. Their licences are below."
+    printf '\n\n======== SDL ========\n\n'
+    cat "$out/sdl/usr/share/doc/libsdl3-0/copyright"
+    printf '\n\n======== Rattle ========\n\n'
+    cat .claude/skills/rattle/{NOTICE,LICENSE}
+} > "$ship/LICENCES.txt"
+rm -rf "$out/sdl"
+
+newest=$(objdump -T "$ship"/program/{game,libSDL3.so.0} | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+[ "$newest" = GLIBC_2.34 ] || { echo "release/linux: it needs $newest now, and README-linux.txt says 2.34" >&2; exit 1; }
+echo "release/linux: target/release/linux/Trailbrake is $version, $(du -sh "$ship" | cut -f1)"

@@ -1,0 +1,29 @@
+#!/bin/bash
+# Starts the game, keeps its log, and says why if it can't run.
+here=$(dirname "$(realpath "$0")")
+data=${XDG_DATA_HOME:-$HOME/.local/share}/trailbrake
+export SDL_APP_ID=trailbrake
+
+tell() {
+    echo "Trailbrake: $1" >&2
+    if command -v zenity > /dev/null; then zenity --error --title=Trailbrake --no-markup --text="$1" 2> /dev/null
+    elif command -v kdialog > /dev/null; then kdialog --title Trailbrake --error "$1" 2> /dev/null
+    elif command -v notify-send > /dev/null; then notify-send Trailbrake "$1" 2> /dev/null
+    fi
+}
+
+grep -qw avx2 /proc/cpuinfo || { tell "This processor has no AVX2, which the game needs."; exit 1; }
+mkdir -p "$data"
+[ ! -e "$data/log.txt" ] || mv -f "$data/log.txt" "$data/log-before.txt"
+name="Trailbrake $(cat "$here/program/version")"
+{ echo "$name"; uname -srm; } > "$data/log.txt"
+cd "$here/program" || exit 1
+LD_LIBRARY_PATH="$here/program${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./game --name "$name" --content content \
+    --shaders shaders --recordings "$data/recordings" "$@" >> "$data/log.txt" 2>&1
+status=$?
+[ "$status" = 0 ] || tell "The game stopped (code $status).
+
+$(tail -n 3 "$data/log.txt")
+
+If you report this, please send $data/log.txt along."
+exit "$status"

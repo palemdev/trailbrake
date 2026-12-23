@@ -1,0 +1,80 @@
+#!/bin/bash
+# Checks what tools/windows/build made, against Rattle's build and under Proton's Wine.
+#
+#   tools/windows/check            what needs no window: the simulation and recordings give the same bits as on Linux.
+#                                  ci.sh runs this.
+#   tools/windows/check --window   then also the game itself, on the invisible desktop: a drive, its recording, and
+#                                  what the launcher says when the game fails. This takes about two minutes.
+#
+# Wine isn't Windows. Drivers, timers, gamepads and sound have to be tested on a real PC.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
+wine=tools/windows/wine
+made=target/windows
+track=content/tracks/falkenbruch.track
+[ -x "$made/Trailbrake/Trailbrake.exe" ] || { echo "check: run tools/windows/build first" >&2; exit 1; }
+case ${1:-} in
+    "" | --window) ;;
+    *) sed -n '2,11s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+
+fail() {
+    echo "FAILED tools/windows/check: $*" >&2
+    exit 1
+}
+
+tools/rbuild build //simlab //sim/replay/tool > /dev/null 2>&1 || fail "the build for Linux"
+
+# The scripts of the simulation want programs, so each gets one that starts it under Wine.
+for name in simlab replay_tool; do
+    printf '#!/bin/bash\nexec "%s" "%s" "$@"\n' "$PWD/$wine" "$PWD/$made/tools/$name.exe" > "$made/work/$name"
+    chmod +x "$made/work/$name"
+done
+$wine $made/tools/layout.exe || fail "the structs of the backend's interface"
+sim/same_hashes.sh bazel-bin/simlab/simlab "$made/work/simlab"
+sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool "$made/work/replay_tool"
+sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool "$made/work/replay_tool" $track
+[ "${1:-}" = --window ] || exit 0
+
+folder=$($wine --data)/Trailbrake
+log=$folder/log.txt
+rm -rf "$folder"
+picture=$made/drive.ppm
+
+echo "== a drive of 15 s"
+# --mute besides Wine's own silence, in case that ever fails.
+timeout -k 5 900 $wine --window $made/Trailbrake/Trailbrake.exe --mute --script drive --frames 900 \
+    --picture "Z:$PWD/$picture" || { cat "$log" >&2; fail "the drive ended with $?"; }
+sed 's/^/  /' "$log"
+grep -q ' 0 dropped, 0 faults,' "$log" || fail "the drive dropped ticks or had faults"
+[ "$(head -c 2 $picture)" = P6 ] || fail "there is no picture"
+recording=$(ls "$folder"/recordings/*.replay)
+bazel-bin/sim/replay/tool/tool play "$recording" --on $track | tail -n 1 | sed 's/^/  played back on Linux: /'
+
+# The launcher shows a message and waits for somebody to read it, so these are ended from outside.
+expect() { # WHAT TEXT_IN_THE_LOG FOLDER ARGUMENT...
+    local what=$1 text=$2 program=$PWD/$3/Trailbrake.exe status=0
+    shift 3
+    echo "== $what"
+    rm -f "$log"
+    tools/offscreen timeout -k 5 12 "$PWD/$wine" --inside "$program" --mute "$@" 2> /dev/null || status=$?
+    [ "$status" = 124 ] || fail "the launcher ended with $status and didn't wait with a message"
+    tail -n +4 "$log" | sed 's/^/  /'
+    grep -q "$text" "$log" || fail "the log doesn't say '$text'"
+}
+broken=$made/broken
+rm -rf "$broken"
+cp -r $made/Trailbrake $broken
+expect "a car that isn't there" "can't read the car file nothing.car" $made/Trailbrake --car nothing.car
+echo rubbish > $broken/program/shaders/line.frag.spv
+expect "a damaged shader" 'shaders in shaders are missing or damaged' $broken
+rm $broken/program/SDL3.dll
+expect "a missing DLL" 'the game ended with code C0000135' $broken
+rm -r $broken/program
+expect "nothing but the launcher" "The game's files are missing" $broken
+WINEDLLOVERRIDES='vulkan-1=d' expect "a PC without Vulkan" 'this PC has no Vulkan' $made/Trailbrake
+VK_DRIVER_FILES=/nowhere VK_ICD_FILENAMES=/nowhere \
+    expect "Vulkan without a driver for it" 'the game ended with code 1' $made/Trailbrake
+rm -rf "$broken"
+
+echo "tools/windows/check: everything passes"

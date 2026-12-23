@@ -58,4 +58,10 @@ sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool content/tracks/falkenbruch.track
 
+echo "== Windows"
+# The game compiles for it, and the simulation gives the same bits there. What needs a window is for
+# tools/windows/check --window.
+tools/windows/build
+tools/windows/check
+
 echo "ci.sh: everything passes"

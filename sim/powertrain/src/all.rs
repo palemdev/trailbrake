@@ -166,7 +166,8 @@ pub fn step(params: &PowertrainParams, state: &mut PowertrainState, input: &Powe
         return PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [0.0; 4], clutch_torque: 0.0, engine_torque: 0.0 };
     }
     let asked = clamp(input.throttle, 0.0, 1.0);
-    gearbox::advance(params, state, input.shift_up, input.shift_down, dt);
+    let is_dragged = gearbox::is_dragged(params, &input.ground_torque);
+    gearbox::advance(params, state, input.shift_up, input.shift_down, is_dragged, dt);
     let throttle = gearbox::throttle(params, state, asked);
     let engine_torque = engine::torque(params, state, throttle, asked);
     let clutch_limit = gearbox::clutch_limit(params, state, asked);

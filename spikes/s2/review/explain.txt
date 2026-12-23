@@ -1,0 +1,18 @@
+LAUNCH in my integration, by clutch law and driver
+  their clutch, their driver, shift at 0.97  (5.571600000000354, {5: 0.96, 10: 1.78, 15: 2.52, 20: 3.61, 25: 4.83}, [(1, 55.9, 2.6), (2, 83.9, 4.29)])
+  their clutch, full throttle, 0.998         (6.787099999997521, {5: 1.0, 10: 2.29, 15: 3.38, 20: 4.74, 25: 6.04}, [(1, 24.6, 1.41), (2, 33.6, 2.08)])
+  clutch by engine speed only, full throttle (5.371000000000821, {5: 0.88, 10: 1.65, 15: 2.4, 20: 3.42, 25: 4.63}, [(1, 55.9, 2.48), (2, 83.9, 4.1)])
+PEAK on 50 m, with the pitch that I left out and the body at 0.470 m
+  as built        9.34 m/s^2, front lighter by 127 N, loads [786, 3718, 1237, 4139], steer 0.127, sideslip -0.042
+  open            9.75 m/s^2, front lighter by 151 N, loads [711, 3770, 1187, 4216], steer 0.122, sideslip -0.052
+  no trail        9.42 m/s^2, front lighter by 133 N, loads [771, 3728, 1227, 4155], steer 0.122, sideslip -0.044
+  open, no trail  9.83 m/s^2, front lighter by 157 N, loads [694, 3779, 1178, 4232], steer 0.117, sideslip -0.055
+STEADY TURN, the same
+  as built 20 m/s 0.0115 rad: ay 1.231, gain 5.340 1/s, shafts differ by 90.5 N m, moment -234 N m, roll 0.33 deg, loads [2097, 2484, 2453, 2836]
+  as built 20 m/s 0.0200 rad: ay 2.369, gain 5.922 1/s, shafts differ by 93.5 N m, moment -245 N m, roll 0.63 deg, loads [1918, 2661, 2278, 3014]
+  as built 20 m/s 0.0400 rad: ay 4.916, gain 6.145 1/s, shafts differ by 107.3 N m, moment -285 N m, roll 1.31 deg, loads [1512, 3056, 1887, 3415]
+  open     20 m/s 0.0115 rad: ay 1.579, gain 6.850 1/s, shafts differ by -0.0 N m, moment -4 N m, roll 0.42 deg, loads [2042, 2538, 2400, 2890]
+  open     20 m/s 0.0200 rad: ay 2.732, gain 6.830 1/s, shafts differ by -0.0 N m, moment -7 N m, roll 0.73 deg, loads [1860, 2717, 2222, 3071]
+  open     20 m/s 0.0400 rad: ay 5.352, gain 6.690 1/s, shafts differ by 0.0 N m, moment -11 N m, roll 1.43 deg, loads [1442, 3122, 1822, 3485]
+  as built 30 m/s 0.0120 rad: ay 2.122, gain 5.895 1/s, shafts differ by 112.7 N m, moment -293 N m, roll 0.57 deg, loads [1949, 2615, 2361, 3020]
+  open     30 m/s 0.0120 rad: ay 2.880, gain 8.000 1/s, shafts differ by -0.0 N m, moment -6 N m, roll 0.77 deg, loads [1828, 2732, 2245, 3140]

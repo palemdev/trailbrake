@@ -245,9 +245,10 @@ air_area = 0.36
 # Estimate: rubber on asphalt takes 910 W s^(1/2) / m^2K, and 70% of the tread touches the road.
 road_conduction = 640
 # By the temperature of the tread, 0.7 of the surface and 0.3 of the core. A patent of Goodyear (US 9434409) has a fit for
-# wide, sporty road tyres with its best at 70 and 11% less at 90. This one is milder by choice. The cold end is an
-# estimate. From 35 to 70 nothing changes: a clean lap goes from 38 to 57, and has the grip of [front_tyre] and
-# [rear_tyre].
+# wide, sporty road tyres with its best at 70 and 11% less at 90. This one is milder by choice. The same fit has 13% less
+# at 48 and 34% less at 35, so it speaks against a range as wide as here. That is a choice too: from 35 to 70 nothing
+# changes, since a clean lap goes from 38 to 57 and is to have the grip of [front_tyre] and [rear_tyre]. The cold end is
+# an estimate.
 grip = 20 : 0.90, 35 : 1, 70 : 1, 90 : 0.94, 110 : 0.87, 140 : 0.76, 180 : 0.65
 
 [tyre_wear]

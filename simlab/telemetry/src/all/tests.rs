@@ -92,6 +92,26 @@ fn a_sample_has_the_cars_own_axes() {
 }
 
 #[test]
+fn each_tyre_has_its_own_channels() {
+    let mut snapshot = turning(0);
+    for (i, wheel) in snapshot.wheels.iter_mut().enumerate() {
+        let i = i as f64;
+        (wheel.tread_temperature, wheel.wear, wheel.condition) = (40.0 + i, 0.1 + 0.1 * i, 0.9 - 0.1 * i);
+    }
+    let sample = Sample::of(&snapshot, Lap::Out, 0);
+    for (i, (tread, wear, condition)) in [
+        (Channel::Tread0, Channel::Wear0, Channel::Condition0),
+        (Channel::Tread1, Channel::Wear1, Channel::Condition1),
+        (Channel::Tread2, Channel::Wear2, Channel::Condition2),
+        (Channel::Tread3, Channel::Wear3, Channel::Condition3),
+    ].into_iter().enumerate() {
+        let wheel = &snapshot.wheels[i];
+        assert!(sample.get(tread) == wheel.tread_temperature);
+        assert!(sample.get(wear) == wheel.wear && sample.get(condition) == wheel.condition);
+    }
+}
+
+#[test]
 fn what_is_not_known_is_nan() {
     let mut snapshot = turning(0);
     snapshot.place = None;

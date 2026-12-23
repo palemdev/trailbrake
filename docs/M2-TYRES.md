@@ -90,7 +90,7 @@ The core's share keeps a clean lap at full grip: at the end of a straight the su
 | Number | Source |
 |---|---|
 | Two temperatures, heat by sliding power, cooling by air and road, wear by sliding power | West and Limebeer 2022 [1], for a racing car. Our heat share (0.5), capacities and conductances are **estimates** near theirs, scaled to our tyre's size. |
-| Grip best up to 70 °C, 6% less at 90 | Goodyear's patent [2] has a fit for road tyres: best at 70 °C, 11% less at 90, with wide bounds. Ours is milder by choice, since those tyres are wide and sporty. |
+| Grip best up to 70 °C, 6% less at 90 | Goodyear's patent [2] has a fit for road tyres: best at 70 °C, 11% less at 90, with wide bounds. Ours is milder by choice, since those tyres are wide and sporty. The same fit has 13% less at 48 °C and 34% less at 35, so it speaks against full grip from 35 °C on. That is a choice, so that a clean lap stays as it was. |
 | About 200 laps a set | Fits 3 to 6 track days for a Michelin Cup 2, by press and dealers. Our tyre is harder, so this is rather too quick. |
 | 0.7 and 0.3, loss by cold, start of the range at 35 °C, loose ground, faster wear when hot | **Estimates.** We found no measurements for road tyres. |
 | Less grip by wear | **A choice for the game.** Real road tyres often keep their dry grip until they harden. |

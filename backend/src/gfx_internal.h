@@ -16,6 +16,12 @@
 // image is acquired with a fence, which the CPU waits for with a timeout. So a hidden window, for which
 // the compositor gives no images, can never stall the queue.
 //
+// How frames are paced: never by VK_PRESENT_MODE_FIFO_KHR on Wayland. If the compositor has no
+// wp_fifo_v1, as sway 1.12, NVIDIA's vkQueuePresentKHR (620.85) waits there without a timeout for the
+// frame callback of the last frame, which never comes once the window is hidden or on a workspace that
+// isn't shown. A mailbox swapchain never waits in a present. With vsync, a frame then waits until the
+// last one is on the screen, with a timeout. See `pace` in gfx_swapchain.c.
+//
 // Functions return TB_* codes unless they say otherwise. A function that fails has logged why.
 #ifndef TB_GFX_INTERNAL_H
 #define TB_GFX_INTERNAL_H
@@ -32,6 +38,7 @@
 
 #define TB_MS UINT64_C(1000000)
 #define TB_ACQUIRE_TIMEOUT (100 * TB_MS)   // for the compositor to hand over an image
+#define TB_PACE_TIMEOUT (100 * TB_MS)      // for the compositor to show a frame
 #define TB_FRAME_TIMEOUT (1000 * TB_MS)    // for the GPU to finish an earlier frame
 #define TB_GPU_TIMEOUT (10000 * TB_MS)     // for the GPU where there is no frame to skip
 
@@ -152,6 +159,8 @@ typedef struct TbChain {
     bool holding;           // `image` is acquired and not yet presented
     bool acquiring;         // `acquired` will be signalled
     uint32_t image;
+    uint64_t last_id;       // with present_wait: the id of the last presentation, counted from 1
+    uint64_t awaited_id;    // and the last one that was waited for
     bool accept_suboptimal; // a new swapchain didn't help, so don't try again until the window changes
     uint64_t serial;        // once retired: its last possible use on the queue
 } TbChain;
@@ -187,6 +196,8 @@ typedef struct TbGfx {
     VkSampleCountFlagBits samples;
     bool surface_maintenance; // the instance extensions that swapchain maintenance needs
     bool swapchain_maintenance;
+    bool present_wait;
+    PFN_vkWaitForPresentKHR wait_for_present; // if present_wait
     VkDevice device;
     uint32_t queue_family;
     VkQueue queue;
@@ -222,9 +233,12 @@ typedef struct TbGfx {
     TbChain chain;
     TbChain retired[TB_MAX_RETIRED_CHAINS]; // oldest first
     uint32_t retired_count;
+    uint64_t last_present; // SDL's clock
+    uint64_t slow_until;   // until then, frames needn't be on the screen after one refresh
     bool window_changed; // compare the size of the window with the swapchain
     bool chain_stale;    // make a new swapchain
     bool surface_lost;   // make a new surface
+    bool surface_loss_logged; // since the last frame that was presented
 
     uint64_t frames_presented;
     uint64_t frames_skipped;

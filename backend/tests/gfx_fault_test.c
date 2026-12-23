@@ -10,6 +10,7 @@
 // link: -Wl,--wrap=vkQueuePresentKHR,--wrap=vkGetPhysicalDeviceSurfaceCapabilitiesKHR
 // link: -Wl,--wrap=vkGetPhysicalDeviceSurfaceFormatsKHR,--wrap=vkEnumerateDeviceExtensionProperties
 // link: -Wl,--wrap=vkGetPhysicalDeviceProperties,--wrap=vkGetSemaphoreCounterValue
+// link: -Wl,--wrap=vkGetDeviceProcAddr,--wrap=vkGetPhysicalDeviceSurfacePresentModesKHR
 //
 // Makes Vulkan calls fail one at a time, and pretends to be a lesser GPU. The linker sends the
 // backend's calls through the functions below. Nothing may crash, hang or leak: the validation layer
@@ -26,7 +27,9 @@ static uint32_t fail_count = 1; // and fail this many in a row
 static VkResult fail_with;
 static const char *fired; // the function that failed
 static uint32_t allocations;
-static bool hide_maintenance, hide_msaa, hide_rgba, slow_gpu;
+static bool hide_maintenance, hide_present_wait, hide_msaa, hide_rgba, slow_gpu;
+static bool hide_mailbox, hide_immediate;
+static VkPresentModeKHR used_mode; // of the last swapchain
 
 static void arm(const char *name, uint32_t at, uint32_t count, VkResult result) {
     calls = 0;
@@ -79,7 +82,6 @@ WRAP_CREATE(vkCreatePipelineLayout, VkPipelineLayoutCreateInfo, VkPipelineLayout
 WRAP_CREATE(vkCreateSemaphore, VkSemaphoreCreateInfo, VkSemaphore)
 WRAP_CREATE(vkCreateFence, VkFenceCreateInfo, VkFence)
 WRAP_CREATE(vkCreateCommandPool, VkCommandPoolCreateInfo, VkCommandPool)
-WRAP_CREATE(vkCreateSwapchainKHR, VkSwapchainCreateInfoKHR, VkSwapchainKHR)
 WRAP(vkBindBufferMemory, (VkDevice device, VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize offset),
      (device, buffer, memory, offset))
 WRAP(vkBindImageMemory, (VkDevice device, VkImage image, VkDeviceMemory memory, VkDeviceSize offset),
@@ -128,6 +130,48 @@ VkResult __wrap_vkGetPhysicalDeviceSurfaceFormatsKHR(VkPhysicalDevice physical, 
     return result;
 }
 
+VkResult __real_vkCreateSwapchainKHR(VkDevice, const VkSwapchainCreateInfoKHR *, const VkAllocationCallbacks *,
+                                     VkSwapchainKHR *);
+VkResult __wrap_vkCreateSwapchainKHR(VkDevice, const VkSwapchainCreateInfoKHR *, const VkAllocationCallbacks *,
+                                     VkSwapchainKHR *);
+VkResult __wrap_vkCreateSwapchainKHR(VkDevice device, const VkSwapchainCreateInfoKHR *info,
+                                     const VkAllocationCallbacks *a, VkSwapchainKHR *out) {
+    used_mode = info->presentMode;
+    return due("vkCreateSwapchainKHR") ? fail_with : __real_vkCreateSwapchainKHR(device, info, a, out);
+}
+
+VkResult __real_vkGetPhysicalDeviceSurfacePresentModesKHR(VkPhysicalDevice, VkSurfaceKHR, uint32_t *,
+                                                          VkPresentModeKHR *);
+VkResult __wrap_vkGetPhysicalDeviceSurfacePresentModesKHR(VkPhysicalDevice, VkSurfaceKHR, uint32_t *,
+                                                          VkPresentModeKHR *);
+VkResult __wrap_vkGetPhysicalDeviceSurfacePresentModesKHR(VkPhysicalDevice physical, VkSurfaceKHR surface,
+                                                          uint32_t *count, VkPresentModeKHR *out) {
+    if (due("vkGetPhysicalDeviceSurfacePresentModesKHR")) {
+        return fail_with;
+    }
+    VkResult result = __real_vkGetPhysicalDeviceSurfacePresentModesKHR(physical, surface, count, out);
+    for (uint32_t i = 0; out && i < *count; i++) {
+        if ((hide_mailbox && out[i] == VK_PRESENT_MODE_MAILBOX_KHR) ||
+            (hide_immediate && out[i] == VK_PRESENT_MODE_IMMEDIATE_KHR)) {
+            out[i] = VK_PRESENT_MODE_FIFO_KHR;
+        }
+    }
+    return result;
+}
+
+static PFN_vkWaitForPresentKHR real_wait_for_present;
+static VkResult VKAPI_CALL wait_for_present(VkDevice device, VkSwapchainKHR chain, uint64_t id, uint64_t timeout) {
+    return due("vkWaitForPresentKHR") ? fail_with : real_wait_for_present(device, chain, id, timeout);
+}
+
+PFN_vkVoidFunction __real_vkGetDeviceProcAddr(VkDevice, const char *);
+PFN_vkVoidFunction __wrap_vkGetDeviceProcAddr(VkDevice, const char *);
+PFN_vkVoidFunction __wrap_vkGetDeviceProcAddr(VkDevice device, const char *name) {
+    CHECK(strcmp(name, "vkWaitForPresentKHR") == 0);
+    real_wait_for_present = (PFN_vkWaitForPresentKHR)__real_vkGetDeviceProcAddr(device, name);
+    return real_wait_for_present ? (PFN_vkVoidFunction)wait_for_present : NULL;
+}
+
 // On a slow GPU, nothing is complete until it was waited for. Without this, the GPU is always faster
 // than the test, and synchronization validation has nothing to look at between submissions.
 VkResult __real_vkGetSemaphoreCounterValue(VkDevice, VkSemaphore, uint64_t *);
@@ -171,8 +215,10 @@ VkResult __wrap_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice, const cha
 VkResult __wrap_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice physical, const char *layer, uint32_t *count,
                                                      VkExtensionProperties *out) {
     VkResult result = __real_vkEnumerateDeviceExtensionProperties(physical, layer, count, out);
-    for (uint32_t i = 0; out && hide_maintenance && i < *count; i++) {
-        if (strcmp(out[i].extensionName, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) == 0) {
+    for (uint32_t i = 0; out && i < *count; i++) {
+        const char *name = out[i].extensionName;
+        if ((hide_maintenance && strcmp(name, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) == 0) ||
+            (hide_present_wait && strcmp(name, VK_KHR_PRESENT_WAIT_EXTENSION_NAME) == 0)) {
             out[i].extensionName[0] = '-';
         }
     }
@@ -192,6 +238,8 @@ void __wrap_vkGetPhysicalDeviceProperties(VkPhysicalDevice physical, VkPhysicalD
 
 static const char *shader_dir;
 static SDL_Window *window;
+static const TbConfig VSYNC = {
+    .width = 320, .height = 180, .flags = TB_INIT_VALIDATION | TB_INIT_VSYNC, .audio_rate = 48000};
 static const TbConfig CONFIG = {
     .width = 320, .height = 180, .flags = TB_INIT_VALIDATION, .audio_rate = 48000};
 
@@ -338,9 +386,9 @@ static void frames_work(void) {
     CHECK(shown == 6);
 }
 
-static void open_window(void) {
+static void open_window(const TbConfig *config) {
     arm(NULL, 0, 0, VK_SUCCESS);
-    CHECK_CODE(TB_OK, tb_gfx_init(window, &CONFIG, shader_dir));
+    CHECK_CODE(TB_OK, tb_gfx_init(window, config, shader_dir));
     frames_work();
 }
 
@@ -352,9 +400,42 @@ typedef struct Fault {
     bool in_recreate; // make a new swapchain while the fault is armed
 } Fault;
 
+static uint32_t run_faults(const Fault *faults, size_t fault_count) {
+    uint32_t points = 0;
+    for (size_t i = 0; i < fault_count; i++) {
+        const Fault *fault = &faults[i];
+        for (uint32_t at = 1; at <= 3; at++) {
+            for (uint32_t count = 1; count <= 6; count += 5) { // once, and several times in a row
+                arm(fault->name, at, count, fault->result);
+                bool was_worst = false;
+                for (int j = 0; j < 10; j++) {
+                    tb_gfx.chain_stale = tb_gfx.chain_stale || (fault->in_recreate && j % 3 == 0);
+                    int32_t code = frame();
+                    bool allowed = code == TB_OK || code == fault->code || (count > 1 && code == TB_SKIPPED);
+                    if (!allowed) {
+                        fprintf(stderr, "%s, result %d, call %u: %d\n", fault->name, (int)fault->result, at, code);
+                        exit(1);
+                    }
+                    was_worst = was_worst || code == fault->code;
+                }
+                points += fired != NULL;
+                // An error has to be reported. (Except that of a look at an old swapchain, which is
+                // looked at again in the next frame.) A frame that would be skipped may be saved.
+                CHECK(!fired || was_worst || fault->code >= 0 || strcmp(fault->name, "vkWaitForFences") == 0);
+                arm(NULL, 0, 0, VK_SUCCESS);
+                frames_work();
+                CHECK(validation_errors() == 0);
+            }
+        }
+    }
+    return points;
+}
+
 static void test_window_faults(void) {
     static const VkResult no_memory = VK_ERROR_OUT_OF_DEVICE_MEMORY;
     static const Fault faults[] = {
+        {"vkGetPhysicalDeviceSurfacePresentModesKHR", VK_ERROR_SURFACE_LOST_KHR, TB_SKIPPED, true},
+        {"vkGetPhysicalDeviceSurfacePresentModesKHR", no_memory, TB_ERR_GRAPHICS, true},
         {"vkAcquireNextImageKHR", VK_TIMEOUT, TB_SKIPPED, false},
         {"vkAcquireNextImageKHR", VK_ERROR_OUT_OF_DATE_KHR, TB_OK, false}, // the same call tries again
         {"vkAcquireNextImageKHR", VK_ERROR_SURFACE_LOST_KHR, TB_SKIPPED, false},
@@ -385,41 +466,15 @@ static void test_window_faults(void) {
         {"vkCreateImageView", no_memory, TB_ERR_GRAPHICS, true},
         {"vkCreateImage", no_memory, TB_ERR_GRAPHICS, true},
     };
-    open_window();
-    uint32_t points = 0;
-    for (size_t i = 0; i < sizeof faults / sizeof *faults; i++) {
-        const Fault *fault = &faults[i];
-        for (uint32_t at = 1; at <= 3; at++) {
-            for (uint32_t count = 1; count <= 6; count += 5) { // once, and several times in a row
-                arm(fault->name, at, count, fault->result);
-                bool was_worst = false;
-                for (int j = 0; j < 10; j++) {
-                    tb_gfx.chain_stale = tb_gfx.chain_stale || (fault->in_recreate && j % 3 == 0);
-                    int32_t code = frame();
-                    bool allowed = code == TB_OK || code == fault->code || (count > 1 && code == TB_SKIPPED);
-                    if (!allowed) {
-                        fprintf(stderr, "%s, result %d, call %u: %d\n", fault->name, (int)fault->result, at, code);
-                        exit(1);
-                    }
-                    was_worst = was_worst || code == fault->code;
-                }
-                points += fired != NULL;
-                // An error has to be reported. (Except that of a look at an old swapchain, which is
-                // looked at again in the next frame.) A frame that would be skipped may be saved.
-                CHECK(!fired || was_worst || fault->code >= 0 || strcmp(fault->name, "vkWaitForFences") == 0);
-                arm(NULL, 0, 0, VK_SUCCESS);
-                frames_work();
-                CHECK(validation_errors() == 0);
-            }
-        }
-    }
+    open_window(&CONFIG);
+    uint32_t points = run_faults(faults, sizeof faults / sizeof *faults);
     printf("%u failures with a window\n", points);
     CHECK(points > 120);
     tb_gfx_shutdown();
     CHECK(validation_errors() == 0);
 
     // Always suboptimal, as on some compositors: that mustn't make a new swapchain in every frame.
-    open_window();
+    open_window(&CONFIG);
     TbStats before = {0}, after = {0};
     tb_gfx_stats(&before);
     arm("vkQueuePresentKHR", 1, UINT32_MAX - 1, VK_SUBOPTIMAL_KHR);
@@ -434,11 +489,88 @@ static void test_window_faults(void) {
     CHECK(validation_errors() == 0);
 }
 
+static void test_vsync(void) {
+    static const Fault faults[] = {
+        {"vkWaitForPresentKHR", VK_TIMEOUT, TB_SKIPPED, false},
+        {"vkWaitForPresentKHR", VK_SUBOPTIMAL_KHR, TB_OK, false},
+        {"vkWaitForPresentKHR", VK_ERROR_OUT_OF_DATE_KHR, TB_OK, false}, // the same call replaces the swapchain
+        {"vkWaitForPresentKHR", VK_ERROR_SURFACE_LOST_KHR, TB_OK, false},
+        {"vkWaitForPresentKHR", VK_ERROR_OUT_OF_DEVICE_MEMORY, TB_ERR_GRAPHICS, false},
+        {"vkWaitForPresentKHR", VK_TIMEOUT, TB_SKIPPED, true},
+        {"vkQueuePresentKHR", VK_ERROR_OUT_OF_DATE_KHR, TB_SKIPPED, false},
+        {"vkQueuePresentKHR", VK_ERROR_SURFACE_LOST_KHR, TB_SKIPPED, false},
+        {"vkAcquireNextImageKHR", VK_TIMEOUT, TB_SKIPPED, false},
+    };
+    open_window(&VSYNC);
+    CHECK(tb_gfx.present_wait);
+    uint32_t points = run_faults(faults, sizeof faults / sizeof *faults);
+    printf("%u failures with vsync\n", points);
+    CHECK(points > 40);
+
+    // Nobody sees the frames, and nothing else tells us: every other call still tries one.
+    arm("vkWaitForPresentKHR", 1, UINT32_MAX - 1, VK_TIMEOUT);
+    (void)frame(); // may be in the second after a slow frame
+    tb_gfx.slow_until = 0;
+    int shown = 0;
+    for (int i = 0; i < 20; i++) {
+        int32_t code = frame();
+        CHECK(code == TB_OK || code == TB_SKIPPED);
+        shown += code == TB_OK;
+    }
+    CHECK(shown == 10);
+    // The compositor needs more than a refresh for each frame: only the first call waits for that.
+    arm(NULL, 0, 0, VK_SUCCESS);
+    frames_work();
+    tb_gfx.slow_until = SDL_GetTicksNS() + 10000 * TB_MS;
+    arm("vkWaitForPresentKHR", 1, UINT32_MAX - 1, VK_TIMEOUT);
+    for (int i = 0; i < 20; i++) {
+        CHECK_CODE(TB_OK, frame());
+    }
+    CHECK(calls == 20);
+    arm(NULL, 0, 0, VK_SUCCESS);
+    tb_gfx_shutdown();
+    CHECK(validation_errors() == 0);
+
+    // A driver without VK_KHR_present_wait: a timer sets the pace.
+    hide_present_wait = true;
+    open_window(&VSYNC);
+    CHECK(!tb_gfx.present_wait);
+    uint64_t start = SDL_GetTicksNS();
+    for (int i = 0; i < 30; i++) {
+        CHECK_CODE(TB_OK, frame());
+    }
+    double ms = (double)(SDL_GetTicksNS() - start) / 1e6;
+    CHECK(ms > 480 && ms < 700); // 60 Hz
+    tb_gfx_shutdown();
+    CHECK(validation_errors() == 0);
+    hide_present_wait = false;
+}
+
+// A FIFO swapchain can block for ever on Wayland, so the backend never makes one there.
+static void test_present_modes(void) {
+    CHECK(strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0);
+    for (int i = 0; i < 2; i++) {
+        const TbConfig *config = i ? &VSYNC : &CONFIG;
+        open_window(config);
+        CHECK(used_mode == VK_PRESENT_MODE_MAILBOX_KHR);
+        tb_gfx_shutdown();
+        hide_mailbox = true;
+        open_window(config);
+        CHECK(used_mode == VK_PRESENT_MODE_IMMEDIATE_KHR);
+        tb_gfx_shutdown();
+        hide_immediate = true;
+        CHECK_CODE(TB_ERR_GRAPHICS, tb_gfx_init(window, config, shader_dir));
+        hide_mailbox = hide_immediate = false;
+        CHECK(validation_errors() == 0);
+    }
+}
+
 static void test_window_lost_device(void) {
     static const char *const names[] = {"vkQueueSubmit2", "vkQueuePresentKHR", "vkAcquireNextImageKHR",
-                                        "vkWaitSemaphores", "vkWaitForFences", "vkCreateSwapchainKHR"};
+                                        "vkWaitSemaphores", "vkWaitForFences", "vkCreateSwapchainKHR",
+                                        "vkWaitForPresentKHR"};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-        open_window();
+        open_window(&VSYNC);
         arm(names[i], 1, UINT32_MAX - 1, VK_ERROR_DEVICE_LOST);
         tb_gfx.chain_stale = true;
         int32_t code = TB_OK;
@@ -467,7 +599,7 @@ static void test_window_init(void) {
 static void test_lesser_gpu(void) {
     hide_maintenance = true;
     hide_msaa = true;
-    open_window();
+    open_window(&CONFIG);
     CHECK(!tb_gfx.swapchain_maintenance && tb_gfx.samples == VK_SAMPLE_COUNT_1_BIT);
     for (int i = 0; i < 20; i++) {
         tb_gfx.chain_stale = i % 4 == 0;
@@ -483,7 +615,7 @@ static void test_lesser_gpu(void) {
 }
 
 static void test_bgra(void) {
-    open_window();
+    open_window(&CONFIG);
     CHECK(tb_gfx.format == VK_FORMAT_R8G8B8A8_SRGB);
     int32_t mesh = square_create((float[]){1, 1, 1, 1});
     int32_t texture = tb_gfx_texture_create(1, 1, ORANGE);
@@ -501,7 +633,7 @@ static void test_bgra(void) {
 
 // Frames, uploads and offscreen images overlap on the GPU, and meshes and textures die in flight.
 static void test_slow_gpu(void) {
-    open_window();
+    open_window(&CONFIG);
     slow_gpu = true;
     for (int i = 0; i < 40; i++) {
         int32_t mesh = square_create((float[]){1, 1, 1, 1});
@@ -535,6 +667,8 @@ int main(int argc, char **argv) {
     CHECK(window != NULL);
     test_window_init();
     test_window_faults();
+    test_vsync();
+    test_present_modes();
     test_window_lost_device();
     test_lesser_gpu();
     test_bgra();

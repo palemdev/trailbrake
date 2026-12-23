@@ -26,6 +26,7 @@
 
 static float fake_density = 0.0f; // 0: ask SDL
 static int asked_width, asked_height;
+static bool refuse_audio = false;
 
 SDL_Window *__real_SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags);
 SDL_Window *__wrap_SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags);
@@ -36,9 +37,22 @@ bool __wrap_SDL_SetWindowSize(SDL_Window *window, int w, int h);
 bool __real_SDL_PutAudioStreamData(SDL_AudioStream *stream, const void *data, int bytes);
 bool __wrap_SDL_PutAudioStreamData(SDL_AudioStream *stream, const void *data, int bytes);
 
+SDL_AudioStream *__real_SDL_OpenAudioDeviceStream(SDL_AudioDeviceID device, const SDL_AudioSpec *spec,
+                                                  SDL_AudioStreamCallback feed, void *data);
+SDL_AudioStream *__wrap_SDL_OpenAudioDeviceStream(SDL_AudioDeviceID device, const SDL_AudioSpec *spec,
+                                                  SDL_AudioStreamCallback feed, void *data);
+
+SDL_AudioStream *__wrap_SDL_OpenAudioDeviceStream(SDL_AudioDeviceID device, const SDL_AudioSpec *spec,
+                                                  SDL_AudioStreamCallback feed, void *data) {
+    if (!refuse_audio) return __real_SDL_OpenAudioDeviceStream(device, spec, feed, data);
+    SDL_SetError("refused by the test");
+    return NULL;
+}
+
 // The dummy driver has no Vulkan, so the flag is checked here and taken out.
 SDL_Window *__wrap_SDL_CreateWindow(const char *title, int w, int h, SDL_WindowFlags flags) {
-    CHECK(flags == (SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY));
+    CHECK(flags == (SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
+                    | SDL_WINDOW_HIDDEN));
     if (strcmp(SDL_GetCurrentVideoDriver(), "dummy") == 0) flags &= ~SDL_WINDOW_VULKAN;
     return __real_SDL_CreateWindow(title, w, h, flags);
 }
@@ -364,9 +378,38 @@ static void test_no_video(void) {
     check_dead(start(0), TB_ERR_PLATFORM);
 }
 
+static uint64_t underruns(void) {
+    TbStats stats;
+    CHECK(tb_stats(&stats) == TB_OK);
+    return stats.audio_underruns;
+}
+
+// The game goes on, and what it pushes is dropped, however much it is. Bad calls are still refused.
 static void test_no_audio_device(void) {
     setenv("SDL_AUDIO_DRIVER", "none-such", 1);
-    check_dead(start(0), TB_ERR_PLATFORM);
+    CHECK(start(0) == TB_OK);
+    static float samples[48000] = { 0.5f, NAN };
+    for (int i = 0; i < 10; i++) {
+        CHECK(tb_audio_push(samples, COUNT(samples)) == TB_OK);
+        CHECK(tb_audio_queued() == 0);
+    }
+    CHECK(tb_audio_push(garbage(), 0) == TB_OK);
+    CHECK(tb_audio_push(NULL, 1) == TB_ERR_ARGUMENT);
+    CHECK(underruns() == 0);
+    on_other_thread(false, true);
+    TbEvent out[8];
+    (void)drain(out, 8);
+    CHECK(tb_shutdown() == TB_OK);
+    call_all_refused(true, false);
+}
+
+// The driver is there, but it can't open an output.
+static void test_no_audio_output(void) {
+    refuse_audio = true;
+    CHECK(start(0) == TB_OK);
+    CHECK(tb_audio_push((const float[]){ 0.5f }, 1) == TB_OK);
+    CHECK(tb_audio_queued() == 0);
+    CHECK(tb_shutdown() == TB_OK);
 }
 
 static void test_no_graphics(void) {
@@ -629,10 +672,13 @@ static void test_window(void) {
     CHECK(drain(out, 8) == 0 && stub.window_changes == before + 2);
 
     // The event for the size is out of the slice's reach, but the graphics part hears of it.
+    sleep_ms(300); // then the window may have any size again
+    CHECK(drain(out, 8) == 0);
+    before = stub.window_changes;
     push(event_of(SDL_EVENT_QUIT));
     CHECK(SDL_SetWindowSize(window, 320, 200));
     CHECK(drain(out, 1) == 1 && out[0].kind == TB_EVENT_QUIT);
-    CHECK(stub.window_changes == before + 3);
+    CHECK(stub.window_changes == before + 1);
     CHECK(drain(out, 8) == 1 && out[0].kind == TB_EVENT_RESIZED && out[0].a == 320);
 
     // Minimised is reported once per change, and leaving a maximised state is not "restored".
@@ -665,6 +711,63 @@ static void test_window(void) {
     fake_density = NAN;
     CHECK(tb_window_set_size(1200, 900) == TB_OK && asked_width == 1200 && asked_height == 900);
     fake_density = 0.0f;
+    CHECK(tb_shutdown() == TB_OK);
+}
+
+static void check_limits(int min_width, int min_height, int max_width, int max_height) {
+    SDL_Window *window = tb_platform_window();
+    int width = -1, height = -1;
+    CHECK(SDL_GetWindowMinimumSize(window, &width, &height) && width == min_width && height == min_height);
+    CHECK(SDL_GetWindowMaximumSize(window, &width, &height) && width == max_width && height == max_height);
+}
+
+// Hyprland follows only the limits of a window. They hold the new size for a moment, then the user can
+// resize the window again.
+static void test_resize_limits(void) {
+    TbEvent out[8];
+    CHECK(start(TB_INIT_NO_AUDIO) == TB_OK);
+    CHECK((SDL_GetWindowFlags(tb_platform_window()) & SDL_WINDOW_HIDDEN) == 0);
+    check_limits(640, 480, 640, 480); // so that it floats
+    sleep_ms(300);
+    (void)drain(out, 8);
+    check_limits(0, 0, 0, 0);
+    CHECK(tb_window_set_size(300, 200) == TB_OK);
+    (void)drain(out, 8);
+    check_limits(300, 200, 300, 200);
+    CHECK(tb_window_set_size(900, 100) == TB_OK); // larger and smaller than the limits
+    (void)drain(out, 8);
+    check_limits(900, 100, 900, 100);
+    sleep_ms(150);
+    CHECK(tb_window_set_size(16384, 1) == TB_OK); // begins the wait anew
+    sleep_ms(150);
+    (void)drain(out, 8);
+    check_limits(16384, 1, 16384, 1);
+    sleep_ms(150);
+    (void)drain(out, 8);
+    check_limits(0, 0, 0, 0);
+    int width = 0, height = 0;
+    CHECK(SDL_GetWindowSize(tb_platform_window(), &width, &height) && width == 16384 && height == 1);
+    CHECK(tb_window_set_size(640, 480) == TB_OK);
+    CHECK(tb_shutdown() == TB_OK); // while it is pending
+}
+
+// The graphics part has to look at its swapchain after anything that may change the size in pixels.
+static void test_window_changes(void) {
+    static const SDL_EventType types[] = {
+        SDL_EVENT_WINDOW_SHOWN, SDL_EVENT_WINDOW_EXPOSED, SDL_EVENT_WINDOW_RESIZED,
+        SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, SDL_EVENT_WINDOW_MINIMIZED, SDL_EVENT_WINDOW_MAXIMIZED,
+        SDL_EVENT_WINDOW_RESTORED, SDL_EVENT_WINDOW_DISPLAY_CHANGED, SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED,
+        SDL_EVENT_WINDOW_ENTER_FULLSCREEN, SDL_EVENT_WINDOW_LEAVE_FULLSCREEN,
+    };
+    TbEvent out[8];
+    CHECK(start(TB_INIT_NO_AUDIO) == TB_OK);
+    discard_events();
+    for (size_t i = 0; i < COUNT(types); i++) {
+        const int before = stub.window_changes;
+        push_window_event(types[i], 640, 480);
+        (void)drain(out, 8);
+        CHECK(stub.window_changes == before + 1);
+    }
     CHECK(tb_shutdown() == TB_OK);
 }
 
@@ -849,12 +952,6 @@ static void test_pads(void) {
 }
 
 // ---- Audio -----------------------------------------------------------------------------------
-
-static uint64_t underruns(void) {
-    TbStats stats;
-    CHECK(tb_stats(&stats) == TB_OK);
-    return stats.audio_underruns;
-}
 
 static void wait_until_played(void) {
     int32_t queued;
@@ -1328,8 +1425,9 @@ static void test_fuzz(void) {
 // Not part of the normal run: a real window and a quiet tone, for two seconds, under the GPU lock.
 // The stub draws nothing, so on Wayland the window exists without being shown.
 static void test_desktop(void) {
-    unsetenv("SDL_VIDEO_DRIVER");
-    unsetenv("SDL_AUDIO_DRIVER");
+    // The sound stays with the dummy driver: a test may not play on the owner's speakers.
+    CHECK(getenv("SWAYSOCK") != NULL); // set by tools/offscreen
+    setenv("SDL_VIDEO_DRIVER", "wayland", 1);
     CHECK(start(0) == TB_OK);
     printf("    video %s, audio %s, density %g\n", SDL_GetCurrentVideoDriver(), SDL_GetCurrentAudioDriver(),
            (double)SDL_GetWindowPixelDensity(tb_platform_window()));
@@ -1370,12 +1468,15 @@ static const struct Case {
     { "init_arguments", test_init_arguments },
     { "no_video", test_no_video },
     { "no_audio_device", test_no_audio_device },
+    { "no_audio_output", test_no_audio_output },
     { "no_graphics", test_no_graphics },
     { "headless", test_headless },
     { "arguments", test_arguments },
     { "events", test_events },
     { "event_flood", test_event_flood },
     { "window", test_window },
+    { "resize_limits", test_resize_limits },
+    { "window_changes", test_window_changes },
     { "dense_window", test_dense_window },
     { "signals", test_signals },
     { "pads", test_pads },

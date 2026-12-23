@@ -68,7 +68,13 @@ fn forces_have_the_documented_signs() {
     // Its top leans to the left.
     let lean = settled(&tyre(), &TyreInput { camber: 0.05, ..rolling(20.0, 0.0, 0.0) });
     assert!(near(lean.left, 1.0 * 0.05 * LOAD, 2.0) && near(lean.aligning, 0.0, 1e-9));
-    assert!(drive.rolling < 0.0 && settled(&tyre(), &rolling(-20.0, 0.0, 0.0)).rolling > 0.0);
+}
+
+#[test]
+fn rolling_resistance_is_a_limit_at_any_speed() {
+    for speed in [-20.0, 0.0, 1e-6, 20.0] {
+        assert!(near(settled(&tyre(), &rolling(speed, 0.0, 0.0)).rolling, 0.012 * LOAD * RADIUS, 1e-9));
+    }
 }
 
 #[test]
@@ -278,13 +284,20 @@ fn slope_too_steep_for_the_grip_lets_go() {
     assert!(block.forward > 1.0);
 }
 
+/// One step of a wheel's spin, with rolling resistance as the friction that it is.
+fn spun(spin: f64, out: &TyreOutput, inertia: f64) -> f64 {
+    let free = spin - 0.001 * RADIUS * out.forward / inertia;
+    let most = 0.001 * out.rolling / inertia;
+    free - clamp(free, -most, most)
+}
+
 #[test]
 fn free_wheel_rolls_up_to_speed_and_stops() {
     let mut state = REST;
     let mut spin = 0.0;
     let turn = |state: &mut TyreState, spin: f64, speed: f64| {
         let out = tyre().step(state, &TyreInput { forward: speed, spin, ..rolling(speed, 0.0, 0.0) });
-        spin + 0.001 * (out.rolling - RADIUS * out.forward) / 1.0
+        spun(spin, &out, 1.0)
     };
     for _ in 0..1_000 {
         spin = turn(&mut state, spin, 10.0);
@@ -304,7 +317,7 @@ fn heavily_loaded_light_wheel_stays_stable() {
         for _ in 0..3_000 {
             let input = TyreInput { load: 10_000.0, forward: speed, spin, ..rolling(speed, 0.0, 0.0) };
             let out = tyre().step(&mut state, &input);
-            spin += 0.001 * (out.rolling - RADIUS * out.forward) / 0.9;
+            spin = spun(spin, &out, 0.9);
         }
         assert!(near(spin * RADIUS, speed, 0.01 + 0.002 * speed), "{speed}: {}", spin * RADIUS);
     }

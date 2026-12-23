@@ -39,7 +39,7 @@ fn car() -> PowertrainParams {
 }
 
 fn pedals(throttle: f64, brake: f64) -> PowertrainInput {
-    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], dt: DT }
+    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], dt: DT }
 }
 
 fn in_gear(params: &PowertrainParams, gear: i32, cage: f64) -> PowertrainState {
@@ -227,6 +227,60 @@ fn locked_wheel_holds_until_the_ground_is_stronger() {
     let out = step(&params, &mut state, &input);
     assert!(near(out.brake_torque[0], -714.0, 1e-9));
     assert!(near(state.wheel_spin[0], DT * 86.0 / 0.9, 1e-9));
+}
+
+#[test]
+fn rolling_resistance_holds_a_wheel_and_lets_it_go() {
+    let params = car();
+    let neutral = PowertrainState { gear: 0, next_gear: 0, ..initial(&params) };
+    let mut input = PowertrainInput { rolling_limit: [10.0; 4], ..pedals(0.0, 0.0) };
+    // The rear wheels turn as one, since the differential holds them together.
+    input.ground_torque = [9.9, -9.9, 9.9, 9.9];
+    let mut state = neutral;
+    for _ in 0..1_000 {
+        let out = step(&params, &mut state, &input);
+        // Nothing reaches the uprights.
+        assert!(out.brake_torque == [0.0; 4] && out.drive_torque[2].abs() < 1e-6);
+    }
+    for wheel in 0..4 {
+        assert!(state.wheel_spin[wheel].abs() < 1e-8);
+    }
+    input.ground_torque = [12.0, -12.0, 12.0, 12.0];
+    step(&params, &mut state, &input);
+    for wheel in 0..4 {
+        let expected = if wheel == 1 { -DT * 2.0 / 0.9 } else { DT * 2.0 / 0.9 };
+        assert!(near(state.wheel_spin[wheel], expected, 1e-8));
+    }
+    // Against a wheel that turns, all of it acts, in either direction.
+    input.ground_torque = [0.0; 4];
+    for spin in [20.0, -20.0] {
+        state = PowertrainState { wheel_spin: [spin; 4], ..neutral };
+        step(&params, &mut state, &input);
+        for wheel in 0..4 {
+            assert!(near(state.wheel_spin[wheel], spin - spin.signum() * DT * 10.0 / 0.9, 1e-9));
+        }
+    }
+}
+
+#[test]
+fn rolling_resistance_adds_to_the_brakes_only_when_they_give_all() {
+    let params = car();
+    let neutral = PowertrainState { gear: 0, next_gear: 0, ..initial(&params) };
+    let mut input = PowertrainInput { rolling_limit: [10.0; 4], ..pedals(0.0, 0.1) };
+    // The brakes give 142.8 N m in front and 67.2 N m at the rear.
+    input.ground_torque = [100.0, 150.0, 60.0, 70.0];
+    let mut state = neutral;
+    let out = step(&params, &mut state, &input);
+    for wheel in 0..4 {
+        assert!(state.wheel_spin[wheel].abs() < 1e-8);
+    }
+    assert!(near(out.brake_torque[0], -100.0, 1e-6) && near(out.brake_torque[1], -142.8, 1e-6));
+    state = PowertrainState { wheel_spin: [30.0; 4], ..neutral };
+    input.ground_torque = [0.0; 4];
+    let out = step(&params, &mut state, &input);
+    assert!(near(out.brake_torque[1], -142.8, 1e-9) && near(out.brake_torque[3], -67.2, 1e-6));
+    assert!(near(state.wheel_spin[1], 30.0 - DT * 152.8 / 0.9, 1e-9));
+    assert!(near(state.wheel_spin[3], 30.0 - DT * 77.2 / 0.9, 1e-8));
 }
 
 #[test]
@@ -480,10 +534,12 @@ fn friction_only_takes_energy() {
             engine_torque: 0.0,
             clutch_limit: 320.0 * noise(&mut seed),
             brake: if i % 3 == 0 { 0.0 } else { noise(&mut seed) },
+            ground_torque: [0.0; 4],
+            rolling_limit: [0.0, 10.0, 300.0 * noise(&mut seed), 10.0 * noise(&mut seed)],
             dt: DT,
         };
         let before = state;
-        driveline::advance(&params, &mut state, &turning, &[0.0; 4]);
+        driveline::advance(&params, &mut state, &turning);
         assert!(energy(&params, &state) <= energy(&params, &before) * (1.0 + 1e-12));
         for wheel in 0..2 {
             assert!(before.wheel_spin[wheel] * state.wheel_spin[wheel] >= 0.0);

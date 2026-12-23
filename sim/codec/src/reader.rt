@@ -139,6 +139,41 @@ impl<'a> Reader<'a> {
         Some(f64::from_bits(bits))
     }
 
+    /// Reads a number of `write_short_u64`. More bytes than the number needs give `None`.
+    #[total]
+    pub fn read_short_u64(&mut self) -> Option<u64>
+        ensures { specs.Reads specs.short_u64 self.old result self.new }
+    {
+        self.read_groups(9)
+    }
+
+    /// One byte, and at most `more` after it.
+    #[total]
+    fn read_groups(&mut self, more: u32) -> Option<u64>
+        requires { more ≤ 9 }
+        ensures { specs.Reads (specs.grouped more) self.old result self.new }
+    {
+        let mut ahead = Reader { left: self.left };
+        let byte = ahead.read_u8()?;
+        if more == 0 {
+            if byte > 1 {
+                return None;
+            }
+            self.left = ahead.left;
+            return Some(byte as u64);
+        }
+        if byte < 128 {
+            self.left = ahead.left;
+            return Some(byte as u64);
+        }
+        let high = ahead.read_groups(more - 1)?;
+        if high == 0 {
+            return None;
+        }
+        self.left = ahead.left;
+        Some((byte - 128) as u64 + 128 * high)
+    }
+
     /// Reads a length and then that many bytes. A length above `limit` gives `None`.
     #[total]
     pub fn read_bytes(&mut self, limit: u32) -> Option<&'a [u8]>

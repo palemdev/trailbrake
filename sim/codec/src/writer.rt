@@ -109,6 +109,28 @@ impl Writer {
         self.write_u64(value.to_bits());
     }
 
+    /// Writes a number that is often small: one byte below 128, two below 16384, and ten at most.
+    #[total]
+    pub fn write_short_u64(&mut self, value: u64)
+        ensures { specs.Writes specs.short_u64 value self.old self.new }
+    {
+        self.write_groups(value, 9);
+    }
+
+    /// One byte, and at most `more` after it.
+    #[total]
+    fn write_groups(&mut self, value: u64, more: u32)
+        requires { value < 2 * 128 ^ more }
+        ensures { specs.Writes (specs.grouped more) value self.old self.new }
+    {
+        if more == 0 || value < 128 {
+            self.write_u8(value as u8);
+            return;
+        }
+        self.write_u8((128 + value % 128) as u8);
+        self.write_groups(value / 128, more - 1);
+    }
+
     /// Writes the length and then the bytes. If there are more than `limit`, it writes nothing and gives `None`.
     #[total]
     pub fn write_bytes(&mut self, value: &[u8], limit: u32) -> Option<()>

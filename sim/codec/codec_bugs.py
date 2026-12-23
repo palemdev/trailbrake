@@ -2,16 +2,15 @@
 """Plants one bug at a time in the codec, builds it, and prints the goal that fails.
 
 It edits this worktree and puts each file back, so commit first. Run it with no argument for all bugs, or with a
-part of a bug's name. It exits with 1 if a bug gets through, or if a
-harmless change is refused."""
+part of a bug's name. It exits with 1 if a bug gets through, or if a harmless change is refused."""
 
 import pathlib
 import re
 import subprocess
 import sys
 
-CODEC = pathlib.Path(__file__).resolve().parent / "codec"
-ROOT = CODEC.parents[2]
+CODEC = pathlib.Path(__file__).resolve().parent
+ROOT = CODEC.parents[1]
 READER, WRITER, SPECS = "src/reader.rt", "src/writer.rt", "specs/Lib.antt"
 
 # The claim, the bug, the file, the text to replace (its first match), and what replaces it.
@@ -42,6 +41,17 @@ BUGS = [
     ("the spec itself", "the format gives both flags the same byte", SPECS, "[ cond flag 1 0 ]", "[ cond flag 1 1 ]"),
     ("the spec itself", "the format doesn't hold every u16", SPECS, "u16 = number 2",
      "u16 = record { Holds = λ n. n < 9; encode = little_endian 2 }"),
+    ("round trip", "read_short_u64 stops after nine bytes", READER, "self.read_groups(9)", "self.read_groups(8)"),
+    ("round trip", "write_short_u64 drops the last byte's bit", WRITER, "self.write_groups(value / 128, more - 1);",
+     "self.write_groups(if more == 1 { 0 } else { value / 128 }, more - 1);"),
+    ("sequences", "read_short_u64 doesn't step over the bytes it gives", READER,
+     "        self.left = ahead.left;\n        Some((byte - 128) as u64", "        Some((byte - 128) as u64"),
+    ("total", "read_groups lets a large number overflow", READER,
+     "            if byte > 1 {\n                return None;\n            }\n            self.left", "            self.left"),
+    ("canonical", "read_short_u64 accepts bytes that the number doesn't need", READER,
+     "        if high == 0 {\n            return None;\n        }\n", ""),
+    ("what the short format is for", "a short number always takes ten bytes", SPECS,
+     "cond (ltb n 128) [ n ] ((128 + n % 128) ∷ groups more (n / 128))", "(128 + n % 128) ∷ groups more (n / 128)"),
     ("total", "read_bytes trusts the length", READER, "ahead.left.split_at_checked(len as usize)?",
      "ahead.left.split_at(len as usize)"),
     ("total", "read_bool indexes without a check", READER, "let byte = ahead.read_u8()?;",
@@ -67,6 +77,7 @@ BUGS = [
 HARMLESS = [
     ("read_bool compares with 0", READER, "Some(byte == 1)", "Some(byte != 0)"),
     ("read_bytes compares the other way round", READER, "if len > limit {", "if limit < len {"),
+    ("read_short_u64 checks for a byte too many the other way round", READER, "if high == 0 {", "if high < 1 {"),
     ("write_u16 pushes each byte", WRITER,
      "u16 value self.old self.new }\n    {\n        self.bytes.extend_from_slice(&value.to_le_bytes());",
      "u16 value self.old self.new }\n    {\n        self.bytes.push((value % 256) as u8);\n"
@@ -75,7 +86,7 @@ HARMLESS = [
 
 
 def build():
-    done = subprocess.run(["tools/rbuild", "build", "//spikes/s3/codec"], cwd=ROOT, capture_output=True, text=True)
+    done = subprocess.run(["tools/rbuild", "build", "//sim/codec"], cwd=ROOT, capture_output=True, text=True)
     return done.returncode, done.stdout + done.stderr
 
 
@@ -92,7 +103,7 @@ def planted(name, old, new):
 
 def main():
     if subprocess.run(["git", "status", "--porcelain", CODEC], cwd=ROOT, capture_output=True, text=True).stdout:
-        sys.exit("commit spikes/s3/codec first")
+        sys.exit("commit sim/codec first")
     missed = 0
     for claim, bug, name, old, new in BUGS:
         if len(sys.argv) > 1 and sys.argv[1] not in bug:

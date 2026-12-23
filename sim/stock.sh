@@ -9,17 +9,23 @@ cd "$(dirname "$0")/.."
 mkdir -p "$out"
 # From the lowest crate up, each with its folder. Each may use all those before it.
 crates=(elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre
-    powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing)
+    powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing codec:sim/codec)
 
 read -ra chosen <<<"${STOCK_FLAGS:--C overflow-checks=on}"
 flags=(--edition 2024 -L "$out" --out-dir "$out" -C opt-level=3 "${chosen[@]}")
 below=()
 for entry in "${crates[@]}"; do
     crate=${entry%%:*} source=${entry#*:}
-    rustc "${flags[@]}" "${below[@]}" --crate-type rlib --crate-name "$crate" "$source/src/stock.rs"
+    root=$source/src/stock.rs
+    if [ -e "$source/stock.py" ]; then
+        # Plain Rattle, whose contracts stock Rust can't read. The script writes the same code without them.
+        "$source/stock.py" "$out/$crate"
+        root=$out/$crate/stock.rs
+    fi
+    rustc "${flags[@]}" "${below[@]}" --crate-type rlib --crate-name "$crate" "$root"
     below+=(--extern "$crate=$out/lib$crate.rlib")
     if [ "${1:-}" != build ]; then
-        rustc "${flags[@]}" "${below[@]}" --test --crate-name "${crate}_tests" "$source/src/stock.rs"
+        rustc "${flags[@]}" "${below[@]}" --test --crate-name "${crate}_tests" "$root"
         "$out/${crate}_tests" --quiet
     fi
 done

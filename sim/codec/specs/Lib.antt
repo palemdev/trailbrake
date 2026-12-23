@@ -2,7 +2,7 @@
 
 pub mod Allows
 pub mod Lemmas
-from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use little_endian
 from Rattle.core.specs.Numbers.Int use Fits, unsigned
 from RattleIeee.Bits use to_bits
@@ -11,6 +11,7 @@ from RattleIntegers.Integer use ℤ
 from RattleOwnership.References use RefValue
 from RattleSep.Proofs.Ieee.Class use fits
 from RattleTriples.Tests use T
+from native.Bool use ltb
 from native.List use length
 from std.Bool use Bool, cond
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -42,6 +43,19 @@ u32 = number 4
 
 abbrev pub u64 : Format ℕ
 u64 = number 8
+
+-- Seven bits in each byte, the lowest first, and 128 on top if another byte follows. Up to `more` bytes may follow the
+-- first, and the last of those holds one bit.
+abbrev pub groups : (more n : ℕ) → Bytes
+groups zero n = [ n ]
+groups (suc more) n = cond (ltb n 128) [ n ] ((128 + n % 128) ∷ groups more (n / 128))
+
+abbrev pub grouped : (more : ℕ) → Format ℕ
+grouped more = record { Holds = λ n. n < 2 * 128 ^ more; encode = groups more }
+
+-- Any `u64`, in one byte if it is below 128, and in ten at most.
+abbrev pub short_u64 : Format ℕ
+short_u64 = grouped 9
 
 -- Two's complement in `count` bytes.
 abbrev pub signed : (count : ℕ) → Format ℤ

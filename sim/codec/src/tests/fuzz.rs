@@ -43,7 +43,7 @@ impl Random {
 
     fn field(&mut self) -> Field {
         let word = self.word();
-        match self.below(11) {
+        match self.below(12) {
             0 => Field::Header(word as u32, self.next() as u16),
             1 => Field::U8(word as u8),
             2 => Field::U16(word as u16),
@@ -54,6 +54,7 @@ impl Random {
             7 => Field::Bool(word % 2 == 1),
             8 => Field::F32(f32::from_bits(word as u32)),
             9 => Field::F64(f64::from_bits(word)),
+            10 => Field::ShortU64(word >> self.below(64)),
             _ => Field::Bytes(self.bytes(20), self.below(24) as u32),
         }
     }
@@ -69,6 +70,24 @@ fn number(bytes: &[u8], at: usize, count: usize) -> Option<u64> {
         value |= (bytes[at + i] as u64) << (8 * i);
     }
     Some(value)
+}
+
+/// The short number at `at` and its bytes. `None` if it is cut off, too large, or longer than it has to be.
+fn short_number(bytes: &[u8], at: usize) -> Option<(u64, usize)> {
+    let mut value = 0u128;
+    let mut used = 0;
+    loop {
+        let byte = number(bytes, at + used, 1)?;
+        value |= ((byte & 127) as u128) << (7 * used);
+        used += 1;
+        if byte < 128 {
+            let is_shortest = byte > 0 || used == 1;
+            return if is_shortest && value <= u64::MAX as u128 { Some((value as u64, used)) } else { None };
+        }
+        if used == 10 {
+            return None;
+        }
+    }
 }
 
 #[test]
@@ -92,6 +111,8 @@ fn known_bytes() {
     writer.write_u16(0x1234);
     writer.write_u32(0x1234_5678);
     writer.write_u64(0x0123_4567_89ab_cdef);
+    writer.write_short_u64(127);
+    writer.write_short_u64(300);
     writer.write_i32(-2);
     writer.write_i64(i64::MIN);
     writer.write_bool(true);
@@ -104,6 +125,7 @@ fn known_bytes() {
         0x54, 0x52, 0x42, 0x4b, 0x02, 0x01, // The header, whose magic reads "TRBK"
         0xab, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12, // u8, u16, u32
         0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01, // u64
+        0x7f, 0xac, 0x02, // Short numbers: 300 is 2 * 128 + 44
         0xfe, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0x80, // i32, i64
         1, 0, 0, 0, 0x80, 0x3f, 0, 0, 0, 0, 0, 0, 0, 0xc0, // The flags, f32, f64
         3, 0, 0, 0, b'a', b'b', b'c',
@@ -136,6 +158,14 @@ fn malformed_input_gives_none() {
     assert!(Reader::new(&[3, 0, 0, 0, 7, 8, 9]).read_bytes(2).is_none());
     assert!(Reader::new(&[3, 0, 0, 0, 7, 8]).read_bytes(9).is_none());
     assert!(Reader::new(&[3, 0, 0, 0, 7, 8, 9]).read_bytes(3).unwrap() == &[7, 8, 9]);
+    // 0 and 1 with a byte that isn't needed, a number that stops too early, 2^64, and one that never stops.
+    assert!(Reader::new(&[0x80, 0]).read_short_u64().is_none());
+    assert!(Reader::new(&[0x81, 0]).read_short_u64().is_none());
+    assert!(Reader::new(&[0x80]).read_short_u64().is_none());
+    assert!(Reader::new(&[]).read_short_u64().is_none());
+    assert!(Reader::new(&[128, 128, 128, 128, 128, 128, 128, 128, 128, 2]).read_short_u64().is_none());
+    assert!(Reader::new(&[255; 40]).read_short_u64().is_none());
+    assert!(Reader::new(&[255, 255, 255, 255, 255, 255, 255, 255, 255, 1]).read_short_u64() == Some(u64::MAX));
     // Another magic number, and a version that is cut short.
     assert!(Reader::new(&[1, 0, 0, 0, 5, 0]).read_header(2).is_none());
     assert!(Reader::new(&[1, 0, 0, 0, 5]).read_header(1).is_none());
@@ -155,7 +185,7 @@ fn random_bytes_agree_with_a_second_decoder() {
             let mut writer = Writer::new();
             let (limit, magic) = (random.below(6) as u32, random.below(4) as u32);
             // How many bytes the value takes by the second decoder, and whether the codec gave the same value.
-            let (expected, same) = match random.below(11) {
+            let (expected, same) = match random.below(12) {
                 0 => {
                     let read = reader.read_u8();
                     read.inspect(|it| writer.write_u8(*it));
@@ -207,6 +237,12 @@ fn random_bytes_agree_with_a_second_decoder() {
                     read.inspect(|it| writer.write_header(magic, *it));
                     let found = number(&bytes, at, 6).filter(|it| *it as u32 == magic);
                     (found.map(|_| 6), read.map(|it| it as u64) == found.map(|it| it >> 32))
+                }
+                10 => {
+                    let read = reader.read_short_u64();
+                    read.inspect(|it| writer.write_short_u64(*it));
+                    let found = short_number(&bytes, at);
+                    (found.map(|it| it.1), read == found.map(|it| it.0))
                 }
                 _ => {
                     let read = reader.read_bytes(limit);

@@ -1,7 +1,7 @@
 -- What the tests' fields are written as.
 
 from Prim.Native.Nat use ℕ
-from Rattle.codec.specs use Bytes, bool, byte_string, f32, f64, header, i32, i64, u16, u32, u64, u8
+from Rattle.codec.specs use Bytes, bool, byte_string, f32, f64, header, i32, i64, short_u64, u16, u32, u64, u8
 from Rattle.codec.types use tests-Field
 from native.Bool use leb
 from native.List use length
@@ -14,6 +14,7 @@ encode (tests-Field.U8 value) = u8.encode value
 encode (tests-Field.U16 value) = u16.encode value
 encode (tests-Field.U32 value) = u32.encode value
 encode (tests-Field.U64 value) = u64.encode value
+encode (tests-Field.ShortU64 value) = short_u64.encode value
 encode (tests-Field.I32 value) = i32.encode value
 encode (tests-Field.I64 value) = i64.encode value
 encode (tests-Field.Bool value) = bool.encode value

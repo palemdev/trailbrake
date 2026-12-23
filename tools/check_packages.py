@@ -25,6 +25,8 @@ RULES = [
     # The car sees a track only through the trait `Road`, and timing sees the car only as a `Snapshot`.
     ("sim/track", PLAIN),
     ("sim/timing", PLAIN),
+    # It is proved correct, and rests on nothing of ours.
+    ("sim/codec", ()),
     ("sim/", (*CAR, *PLAIN)),
     ("simlab", ("sim", "simlab", *PLAIN)),
     ("backend", ("types", *LOWEST)),

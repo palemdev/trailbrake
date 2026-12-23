@@ -1,9 +1,10 @@
-//! Reads and writes numbers, flags, floats and byte strings as little-endian bytes, for snapshots, replays
-//! and network packets.
+//! Reads and writes numbers, flags, floats and byte strings as little-endian bytes, for replays and network packets.
 //!
 //! `specs/Lib.antt` says what each value's bytes are, what `Writes` and `Reads` promise, and why that covers any
 //! sequence of values. Every function is `#[total]`, so it ends and never panics, and none has a `requires`.
 //! `specs/Allows.antt` says that the reader gets no memory from the heap.
+//!
+//! Stock Rust compiles the same code without its contracts, which `stock.py` takes out.
 
 #![targets("x86_64-linux")]
 

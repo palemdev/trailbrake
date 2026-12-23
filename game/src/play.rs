@@ -66,6 +66,8 @@ fn driven(
     began: Instant,
 ) -> Result<String, String> {
     let NewCar { car, file, info, shapes } = car;
+    // Until somebody uses it. A pointer that stays is no reason not to drive.
+    let _ = backend.set_mouse(MouseMode::Hidden);
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
     let mut painter = Painter::new(backend, &info, shapes)?;
     let mut track_for_script = None;
@@ -191,9 +193,15 @@ impl Run<'_, '_> {
                 self.pages.notice_fault(&reading);
             }
             let is_driving = reading.phase == Phase::Running && !self.pages.is_open();
-            // While the mouse steers, it stays in the window.
-            let is_captured = self.devices.has_mouse() && is_driving;
-            self.game.set_mouse(backend, if is_captured { MouseMode::Captured } else { MouseMode::Shown });
+            let mode = if self.pages.has_pointer() {
+                MouseMode::Shown
+            } else if self.devices.has_mouse() && is_driving {
+                // While the mouse steers, it stays in the window.
+                MouseMode::Captured
+            } else {
+                MouseMode::Hidden
+            };
+            self.game.set_mouse(backend, mode);
             let mut shown = self.pages.shown();
             self.game.show(backend, &mut shown)?;
             let heard = match &shown {

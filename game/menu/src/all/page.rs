@@ -58,6 +58,8 @@ pub enum Kind {
     Slider { value: f64, least: f64, most: f64, step: f64, unit: String },
     /// A line of a table. Its label is the first column, and these are the others.
     Row(Vec<String>),
+    /// The same, but each of these can have the focus and be chosen by itself, such as the keys of a control.
+    Cells(Vec<String>),
     /// A heading over the items that follow, with the headings of a table's other columns.
     Heading(Vec<String>),
     /// The label is all there is. It may take several lines.
@@ -98,7 +100,7 @@ impl Item {
 
     /// Whether left and right do something with it.
     pub(super) fn has_value(&self) -> bool {
-        matches!(self.kind, Kind::Switch(_) | Kind::Choice { .. } | Kind::Slider { .. })
+        matches!(self.kind, Kind::Switch(_) | Kind::Choice { .. } | Kind::Slider { .. } | Kind::Cells(_))
     }
 }
 
@@ -107,6 +109,8 @@ impl Item {
 pub enum Answer {
     /// A button or a row.
     Chosen(Id),
+    /// One of the cells of an item, by its number.
+    Cell(Id, usize),
     /// The second action.
     Second(Id),
     Switched(Id, bool),

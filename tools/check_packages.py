@@ -40,6 +40,7 @@ RULES = [
     # Tools to look at one package. They may use everything.
     ("game/view/lab", ANY),
     ("game/hud/lab", ANY),
+    ("game/menu/lab", ANY),
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/store/lab", ANY),

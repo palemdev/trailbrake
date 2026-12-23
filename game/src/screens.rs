@@ -142,13 +142,23 @@ pub struct Pages {
 impl Pages {
     /// `letters` is the texture of `canvas::letters()`.
     pub fn new(letters: Texture, devices: &Devices) -> Pages {
-        let device = if devices.has_pads() { Device::Gamepad } else { Device::Keyboard };
-        Pages { menu: Menu::new(letters, device), stack: Vec::new(), seen_fault: None }
+        let pads = devices.pads();
+        let device = pads.last().map_or(Device::Keyboard, |(_, kind)| Device::Gamepad(*kind));
+        let mut menu = Menu::new(letters, device);
+        for (pad, kind) in pads {
+            menu.meet(pad, kind);
+        }
+        Pages { menu, stack: Vec::new(), seen_fault: None }
     }
 
     /// The car waits then.
     pub fn is_open(&self) -> bool {
         !self.stack.is_empty()
+    }
+
+    /// Whether the player uses the mouse on a page, and so has to see it.
+    pub fn has_pointer(&self) -> bool {
+        self.is_open() && self.menu.device() == Device::Mouse
     }
 
     pub fn open_start_screen(&mut self) {
@@ -304,7 +314,7 @@ impl Pages {
     }
 
     /// The open page. `top` is how much of the window a notice takes, in pixels.
-    pub fn quads(&self, game: &Game, size: (u32, u32), top: f64) -> Vec<Quad> {
+    pub fn quads(&mut self, game: &Game, size: (u32, u32), top: f64) -> Vec<Quad> {
         match self.stack.last() {
             Some(open) => self.menu.quads(&open.screen.page(game), size, top),
             None => Vec::new(),

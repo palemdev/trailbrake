@@ -100,7 +100,7 @@ impl<'a> Game<'a> {
             has_track,
             last_lap: None,
             has_rolled_over: false,
-            mouse: MouseMode::Shown,
+            mouse: MouseMode::Hidden,
             is_fullscreen: !options.window,
             writer,
             lost_recording: None,

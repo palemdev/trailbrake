@@ -44,7 +44,7 @@ pub(super) fn page() -> Page {
 pub(super) fn in_brief(device: Device) -> Vec<Item> {
     let mut items = vec![Item::heading("Controls")];
     for [control, pad, keys] in &CONTROLS[..NEEDED] {
-        items.push(Item::fact(control, if device == Device::Gamepad { pad } else { keys }));
+        items.push(Item::fact(control, if let Device::Gamepad(_) = device { pad } else { keys }));
     }
     items
 }

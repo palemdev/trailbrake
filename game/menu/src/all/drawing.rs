@@ -1,62 +1,71 @@
 //! A page as rectangles.
 
-use super::layout::{layout, Layout, Row, LINE, PAD, SMALL, TEXT, TITLE};
-use super::navigation::{Device, Menu};
+use super::layout::{bar_left, column, layout, word_room, Layout, Row, ARROW, BAR, CHIP, LINE, PAD, REACH, SMALL, TAB, TEXT, TITLE};
+use super::navigation::Menu;
 use super::page::{Item, Kind, Page};
 use canvas::{cleaned, faded, wrapped, Align, Area, Canvas, Colour, AMBER, CORNER, DARK, INK, QUIET, TRACK};
 use math::{clamp_finite, divide_or};
 use tb_types::Quad;
 
-/// The share of the panel's width at which a table's second column and a fact's value begin.
-const COLUMN: f64 = 0.36;
-const BAR: f64 = 200.0;
-/// Between a slider's bar and the right edge, for its value.
-const VALUE: f64 = 84.0;
 const SWITCH: (f64, f64) = (44.0, 22.0);
 
 impl Menu {
     /// The page, and what darkens the picture behind it. `size` is the window's, and `top` is how much of it is taken by
     /// a notice above, all in pixels.
-    pub fn quads(&self, page: &Page, size: (u32, u32), top: f64) -> Vec<Quad> {
+    ///
+    /// What the pointer hits goes by the last call.
+    pub fn quads(&mut self, page: &Page, size: (u32, u32), top: f64) -> Vec<Quad> {
+        self.size = size;
+        self.top = top;
+        let page = readable(page);
+        let focused = self.focused(&page);
+        let view = self.view(&page);
         let mut canvas = Canvas::new(&self.sheet, self.letters, size.0 as f64, size.1 as f64);
         let window = canvas.window();
         if page.darkness > 0.0 {
             canvas.fill(window, [0.0, 0.0, 0.0, clamp_finite(page.darkness, 0.0, 1.0) as f32]);
         }
-        let page = readable(page);
-        let place = layout(&canvas, &page, top);
+        let place = layout(&canvas, &page, &view);
+        self.first = place.first;
+        let cell = self.cell;
         let mut drawing = Drawing { canvas, place };
         drawing.head(&page);
-        let focused = self.focused(&page);
         for i in 0..drawing.place.rows.len() {
             let row = drawing.place.rows[i].clone();
             let item = &page.items[row.item];
-            drawing.item(&row, item, focused == Some(row.item));
+            drawing.item(&row, item, focused == Some(row.item), cell);
         }
+        drawing.scroll_bar();
         let item = focused.map(|place| &page.items[place]);
         drawing.help(item);
-        drawing.hints(&page, item, self.device);
+        drawing.hints();
         drawing.canvas.into_quads()
     }
 }
 
 /// With texts that the typeface can write.
-fn readable(page: &Page) -> Page {
+pub(super) fn readable(page: &Page) -> Page {
     let mut clean = page.clone();
     tidy(&mut clean.title);
     tidy(&mut clean.subtitle);
     tidy(&mut clean.text);
+    if let Some(back) = &mut clean.back {
+        tidy(back);
+    }
     for tab in &mut clean.tabs {
         tidy(tab);
     }
     for item in &mut clean.items {
         tidy(&mut item.label);
         tidy(&mut item.help);
+        if let Some(second) = &mut item.second {
+            tidy(second);
+        }
         if let Some(reason) = &mut item.why_not {
             tidy(reason);
         }
         match &mut item.kind {
-            Kind::Row(columns) | Kind::Heading(columns) | Kind::Choice { options: columns, .. } => {
+            Kind::Row(columns) | Kind::Cells(columns) | Kind::Heading(columns) | Kind::Choice { options: columns, .. } => {
                 for column in columns {
                     tidy(column);
                 }
@@ -90,12 +99,6 @@ impl Drawing<'_> {
         let grid = self.place.grid;
         let capital = self.canvas.fitting(text, grid.scale * capital, grid.scale * room);
         self.canvas.text_across(grid.across(x), grid.y + grid.scale * y, align, capital, text, colour);
-    }
-
-    /// In units of the design.
-    fn measured(&self, text: &str, capital: f64) -> f64 {
-        let scale = self.place.grid.scale;
-        divide_or(self.canvas.measure(text, scale * capital), scale, 0.0)
     }
 
     fn panel(&mut self, x: f64, y: f64, w: f64, h: f64, corner: f64, colour: Colour) {
@@ -135,17 +138,18 @@ impl Drawing<'_> {
             let colour = if is_open { INK } else { QUIET };
             self.write_across(left + 0.5 * wide, top + 18.0, Align::Centre, TEXT, wide - 12.0, &page.tabs[i], colour);
             let grid = self.place.grid;
-            let line = grid.area(left, top + 38.0, wide, 3.0);
+            let line = grid.area(left, top + TAB - 3.0, wide, 3.0);
             self.canvas.fill(Area { h: grid.line(3.0), ..line }, if is_open { AMBER } else { TRACK });
         }
     }
 
-    fn item(&mut self, row: &Row, item: &Item, has_focus: bool) {
+    /// `cell` is the one with the focus, in an item that has some.
+    fn item(&mut self, row: &Row, item: &Item, has_focus: bool, cell: usize) {
         let (width, top, height) = (self.place.width, row.top, row.height);
         let (right, middle) = (width - PAD, top + 0.5 * height);
         let room = width - 2.0 * PAD;
         if has_focus {
-            self.panel(PAD - 20.0, top + 2.0, room + 40.0, height - 4.0, 6.0, faded(INK, 0.12));
+            self.panel(PAD - REACH, top + 2.0, room + 2.0 * REACH, height - 4.0, 6.0, faded(INK, 0.12));
             let grid = self.place.grid;
             let mark = grid.area(PAD - 14.0, top + 11.0, 4.0, height - 22.0);
             self.canvas.fill(Area { w: grid.line(4.0), ..mark }, AMBER);
@@ -172,12 +176,11 @@ impl Drawing<'_> {
                 let word = if *at < options.len() { options[*at].as_str() } else { "" };
                 let end = |is_there: bool| if is_there && can_be_used { AMBER } else { faded(QUIET, 0.5) };
                 self.write_across(right, middle, Align::Right, TEXT, 20.0, ">", end(at + 1 < options.len()));
-                self.write_across(right - 24.0, middle, Align::Right, TEXT, half - 60.0, word, colour);
-                let left = right - 24.0 - self.measured(word, TEXT).min(half - 60.0) - 12.0;
-                self.write_across(left, middle, Align::Right, TEXT, 20.0, "<", end(*at > 0));
+                self.write_across(right - ARROW, middle, Align::Right, TEXT, word_room(width), word, colour);
+                self.write_across(row.before, middle, Align::Right, TEXT, 20.0, "<", end(*at > 0));
             }
             Kind::Slider { value, least, most, step, unit } => {
-                let left = right - VALUE - BAR;
+                let left = bar_left(width);
                 self.write_across(PAD, middle, Align::Left, TEXT, left - PAD - 16.0, &item.label, colour);
                 let share = clamp_finite(divide_or(*value - *least, *most - *least, 0.0), 0.0, 1.0);
                 self.panel(left, middle - 4.0, BAR, 8.0, 4.0, faded(INK, 0.2));
@@ -187,15 +190,22 @@ impl Drawing<'_> {
                 let (x, y) = (grid.x + grid.scale * (left + BAR * share), grid.y + grid.scale * middle);
                 self.canvas.disc(x, y, grid.scale * 9.0, colour);
                 let text = written(*value, *step, unit);
-                self.write_across(right, middle, Align::Right, TEXT, VALUE - 16.0, &text, colour);
+                self.write_across(right, middle, Align::Right, TEXT, right - left - BAR - 16.0, &text, colour);
             }
             Kind::Row(columns) => self.columns(&item.label, columns, middle, TEXT, colour, colour),
+            Kind::Cells(cells) => {
+                if has_focus && !cells.is_empty() {
+                    let (left, wide) = column(width, cells.len(), cell.min(cells.len() - 1));
+                    self.panel(left - 10.0, top + 7.0, wide - 4.0, height - 14.0, 5.0, faded(INK, 0.16));
+                }
+                self.columns(&item.label, cells, middle, TEXT, colour, colour);
+            }
             Kind::Heading(columns) => {
                 self.columns(&item.label, columns, middle + 6.0, SMALL, QUIET, QUIET);
                 self.rule(top + height - 3.0);
             }
             Kind::Fact(value) => {
-                let at = COLUMN * width;
+                let (at, _) = column(width, 1, 0);
                 self.write_across(PAD, middle, Align::Left, SMALL, at - PAD - 12.0, &item.label, QUIET);
                 self.write_across(at, middle, Align::Left, SMALL, right - at, value, INK);
             }
@@ -214,11 +224,11 @@ impl Drawing<'_> {
             self.write_across(PAD, y, Align::Left, capital, right - PAD, label, first);
             return;
         }
-        let start = COLUMN * width;
+        let (start, _) = column(width, others.len(), 0);
         self.write_across(PAD, y, Align::Left, capital, start - PAD - 12.0, label, first);
-        let wide = (right - start) / others.len() as f64;
         for i in 0..others.len() {
-            self.write_across(start + wide * i as f64, y, Align::Left, capital, wide - 12.0, &others[i], colour);
+            let (left, wide) = column(width, others.len(), i);
+            self.write_across(left, y, Align::Left, capital, wide - 12.0, &others[i], colour);
         }
     }
 
@@ -237,46 +247,25 @@ impl Drawing<'_> {
         }
     }
 
-    /// Which buttons do what now, by the device in use.
-    fn hints(&mut self, page: &Page, item: Option<&Item>, device: Device) {
-        let is_pad = device == Device::Gamepad;
-        let name = |pad: &'static str, key: &'static str| if is_pad { pad } else { key };
-        let mut hints: Vec<(&str, &str)> = Vec::new();
-        if let Some(item) = item {
-            if item.why_not.is_none() {
-                match item.kind {
-                    Kind::Switch(_) => hints.push((name("A", "Enter"), "Switch")),
-                    Kind::Slider { .. } => hints.push(("< >", "Change")),
-                    Kind::Choice { .. } => hints.push((name("A", "Enter"), "Next")),
-                    _ => hints.push((name("A", "Enter"), "Choose")),
-                }
-                if let Some(second) = &item.second {
-                    hints.push((name("X", "Delete"), second));
-                }
-            }
-        }
-        if page.tabs.len() > 1 {
-            hints.push((name("LB RB", "Page up, down"), "Tabs"));
-        }
-        if let Some(back) = &page.back {
-            hints.push((name("B", "Escape"), back));
-        }
+    /// Which buttons do what now.
+    fn hints(&mut self) {
         let top = self.place.hints_top;
         self.rule(top);
         let middle = top + 28.0;
-        let mut x = PAD;
-        for &(button, what) in &hints {
-            let wide = self.measured(button, SMALL) + 16.0;
-            let next = x + wide + 10.0 + self.measured(what, SMALL);
-            // What doesn't fit is left out. The most useful ones come first.
-            if next > self.place.width - PAD + 1.0 {
-                break;
-            }
-            self.panel(x, middle - 13.0, wide, 26.0, 5.0, faded(INK, 0.16));
-            self.write_across(x + 8.0, middle, Align::Left, SMALL, wide, button, INK);
-            self.write_across(x + wide + 10.0, middle, Align::Left, SMALL, next, what, QUIET);
-            x = next + 28.0;
+        for hint in std::mem::take(&mut self.place.hints) {
+            self.panel(hint.x, middle - 0.5 * CHIP, hint.chip, CHIP, 5.0, faded(INK, 0.16));
+            self.write_across(hint.x + 8.0, middle, Align::Left, SMALL, hint.chip, &hint.button, INK);
+            self.write_across(hint.x + hint.chip + 10.0, middle, Align::Left, SMALL, hint.width, &hint.what, QUIET);
         }
+    }
+
+    /// Which part of a long list is in sight, at its right.
+    fn scroll_bar(&mut self) {
+        let Some((from, to)) = self.place.part else { return };
+        let (top, height) = (self.place.list_top + 4.0, self.place.list_height - 8.0);
+        let left = self.place.width - 0.5 * (PAD - REACH) - 3.0;
+        self.panel(left, top, 6.0, height, 3.0, faded(INK, 0.1));
+        self.panel(left, top + from * height, 6.0, (to - from) * height, 3.0, faded(INK, 0.45));
     }
 }
 

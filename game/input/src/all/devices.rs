@@ -267,9 +267,13 @@ impl Devices {
         if let Device::Pad(id) = self.used { Some(id) } else { None }
     }
 
-    /// Whether there is a gamepad, used or not.
-    pub fn has_pads(&self) -> bool {
-        !self.pads.is_empty()
+    /// All gamepads, used or not, in the order in which they came.
+    pub fn pads(&self) -> Vec<(PadId, PadKind)> {
+        let mut pads = Vec::new();
+        for pad in &self.pads {
+            pads.push((pad.id, pad.kind));
+        }
+        pads
     }
 
     /// Straight ahead with the mouse's wheel, for a car that was put somewhere else.

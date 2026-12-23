@@ -70,6 +70,64 @@ fn a_slide_warms_and_wears_the_tyre_that_slides() {
     }
 }
 
+/// With other tyres in front than behind, so that they can't be mixed up.
+fn uneven_car() -> Car {
+    let mut car = live_car();
+    (car.chassis.front.tyre_width, car.chassis.rear.tyre_width) = (0.1, 0.3);
+    (car.front_tyre.rolling_resistance, car.rear_tyre.rolling_resistance) = (0.01, 0.02);
+    car
+}
+
+#[test]
+fn heat_comes_from_how_the_wheel_moves() {
+    let car = uneven_car();
+    let heat = heat_of(&car);
+    let ahead = TyreInput { load: 3000.0, forward: 20.0, left: 0.0, spin: 50.0, radius: 0.4, camber: 0.0, dt: 0.001 };
+    let output = TyreOutput { sliding: 700.0, ..NO_FORCE };
+    // The input, and then the rolling heat in front in W and the speed over the ground in m/s.
+    for (input, rolling, speed) in [
+        (ahead, 600.0, 20.0),
+        // Backwards it warms alike.
+        (TyreInput { forward: -20.0, spin: -50.0, ..ahead }, 600.0, 20.0),
+        // Sideways the wind and the road cool too.
+        (TyreInput { forward: 3.0, left: -4.0, spin: 0.0, ..ahead }, 0.0, 5.0),
+        // A locked wheel doesn't bend, and one that spins at rest does.
+        (TyreInput { spin: 0.0, ..ahead }, 0.0, 20.0),
+        (TyreInput { forward: 0.0, ..ahead }, 600.0, 0.0),
+    ] {
+        for (axle, width) in [(0, 0.1), (1, 0.3)] {
+            let work = heat.work(&input, &output, axle);
+            assert!(near(work.rolling, rolling * (axle + 1) as f64, 1e-9) && near(work.speed, speed, 1e-9));
+            assert!(work.width == width && work.load == 3000.0 && work.sliding == 700.0 && work.dt == 0.001);
+        }
+    }
+}
+
+#[test]
+fn each_axle_cools_by_its_own_width() {
+    let car = uneven_car();
+    let mut state = rolling_at(20.0);
+    state.treads = [Tread { surface: 100.0, core: 100.0, wear: 0.0 }; 4];
+    told(&car, &mut state, 0.0, 0.0);
+    let lost = state.treads.map(|tread| 100.0 - tread.surface);
+    assert!(lost[0] > 0.0 && lost[2] > 1.3 * lost[0] && near(lost[0], lost[1], 1e-9) && near(lost[2], lost[3], 1e-9));
+}
+
+#[test]
+fn a_wheel_in_the_air_cools_by_the_wind_alone() {
+    let car = live_car();
+    let hot = Tread { surface: 100.0, core: 80.0, wear: 0.3 };
+    let mut state = rolling_at(20.0);
+    state.chassis.position.z += 10.0;
+    state.treads = [hot; 4];
+    told(&car, &mut state, 0.0, 0.0);
+    for tread in &state.treads {
+        // 16 + 2.7 * 20 = 70 W/m^2K on 0.36 m^2, and 70 W/K into the core.
+        assert!(near(tread.surface, 100.0 - (25.2 * 80.0 + 70.0 * 20.0) * DT / 900.0, 1e-5));
+        assert!(near(tread.core, 80.0 + (70.0 * 20.0 - 0.4 * 25.2 * 60.0) * DT / 11_000.0, 1e-6) && tread.wear == 0.3);
+    }
+}
+
 /// Tyres that keep all their heat, on a car that stops with locked wheels: what it had in speed is in the treads, but for
 /// what the brakes took until the wheels stood.
 #[test]

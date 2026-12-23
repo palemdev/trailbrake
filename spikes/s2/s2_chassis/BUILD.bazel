@@ -3,6 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "s2_chassis",
     deps = [
+        "//elementary",
         "//spikes/s2/s2_math",
         "@rattle//library/std",
     ],

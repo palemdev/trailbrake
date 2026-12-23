@@ -4,7 +4,6 @@
 //!     s2_bench time CAR INPUTS            the final hash, and the time of a step
 //!     s2_bench hashes CAR INPUTS OUT      the state's hash after every step
 //!     s2_bench state CAR INPUTS STEP      the state's bits before and after that step
-//!     s2_bench functions OUT              the elementary functions' results on fixed inputs
 
 use s2_math::{Vec3, clamp};
 use s2_sim::{Car, ControlInput, Plane, State};
@@ -21,12 +20,11 @@ const BATCH: usize = 20;
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
     let done = match words.len() {
-        3 if words[1] == "functions" => functions(&words[2]),
         4 if words[1] == "record" => with_car(&words[2], |car| record(car, &words[3])),
         4 if words[1] == "time" => with_car(&words[2], |car| time(car, &read(&words[3])?)),
         5 if words[1] == "hashes" => with_car(&words[2], |car| hashes(car, &read(&words[3])?, &words[4])),
         5 if words[1] == "state" => with_car(&words[2], |car| states(car, &read(&words[3])?, &words[4])),
-        _ => Err("usage: s2_bench record|time|hashes|state CAR INPUTS [OUT|STEP], or s2_bench functions OUT".to_string()),
+        _ => Err("usage: s2_bench record|time|hashes|state CAR INPUTS [OUT|STEP]".to_string()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -192,25 +190,4 @@ fn states(car: &Car, inputs: &[ControlInput], step: &str) -> Result<(), String> 
     }
     println!("{state:?}");
     Ok(())
-}
-
-/// A few million angles would hide nothing, but 100,000 of each size already show a difference.
-fn functions(path: &str) -> Result<(), String> {
-    let mut out = create(path)?;
-    let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
-    for _ in 0..100_000 {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        // Between -8 and 8, which holds every angle, slip and slope of the simulation.
-        let x = (seed >> 11) as f64 / (1u64 << 49) as f64 - 8.0;
-        let y = ((seed.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 11) as f64 / (1u64 << 49) as f64) - 8.0;
-        let (sin, cos, atan, atan2, sqrt) = (x.sin(), x.cos(), x.atan(), x.atan2(y), x.abs().sqrt());
-        write!(out, "{:x} {:x}", x.to_bits(), y.to_bits()).map_err(said)?;
-        for result in [sin, cos, atan, atan2, sqrt, x * y + x / y] {
-            write!(out, " {:x}", result.to_bits()).map_err(said)?;
-        }
-        writeln!(out).map_err(said)?;
-    }
-    out.flush().map_err(said)
 }

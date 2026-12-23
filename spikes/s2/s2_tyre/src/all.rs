@@ -136,19 +136,21 @@ impl MagicFormula {
 
         // Friction limits slip, camber and damping together, so all three are slips here.
         let lean = s2_math::divide_or(self.camber_thrust, self.stiffness_left, 0.0) * clamp(input.camber, -1.5, 1.5);
-        let damping_forward = motion.damping_forward(self.relaxation_forward, self.stiffness_forward * load);
-        let damping_left = motion.damping_left(self.relaxation_left, self.stiffness_left * load);
+        let damped = motion.damped_share();
+        let damping_forward = motion.damping_forward(damped, self.relaxation_forward, self.stiffness_forward * load);
+        let damping_left = motion.damping_left(damped, self.relaxation_left, self.stiffness_left * load);
         let slip_forward = scale_forward * (state.slip_ratio + damping_forward);
         let slip_left = scale_left * (state.slip_tangent + damping_left);
         let total_left = slip_left + scale_left * lean;
         let size = (slip_forward * slip_forward + total_left * total_left).sqrt();
 
-        let per_forward = formula::force_per_slip(size, self.shape_forward, self.curvature_forward);
-        let per_left = formula::force_per_slip(size, self.shape_left, self.curvature_left);
+        let angle = elementary::atan(size);
+        let per_forward = formula::force_per_slip(size, angle, self.shape_forward, self.curvature_forward);
+        let per_left = formula::force_per_slip(size, angle, self.shape_left, self.curvature_left);
         let peak_left = friction_left * load;
 
         // Camber moves the force to the side but not back, so only slip has a lever arm.
-        let trail = self.trail * (TRAIL_SHAPE * size.atan()).cos() * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
+        let trail = self.trail * elementary::cos(TRAIL_SHAPE * angle) * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
         TyreOutput {
             forward: friction_forward * load * per_forward * slip_forward,
             left: peak_left * per_left * total_left,

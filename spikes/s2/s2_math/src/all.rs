@@ -92,8 +92,8 @@ impl Quat {
     /// The rotation by `angle` radians about the unit vector `axis`.
     pub fn about(axis: Vec3, angle: f64) -> Quat {
         let half = 0.5 * angle;
-        let s = half.sin();
-        Quat { w: half.cos(), x: axis.x * s, y: axis.y * s, z: axis.z * s }
+        let (s, c) = elementary::sin_cos(half);
+        Quat { w: c, x: axis.x * s, y: axis.y * s, z: axis.z * s }
     }
 
     /// First `other`, then `self`.

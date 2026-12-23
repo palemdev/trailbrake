@@ -1,6 +1,7 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 _DEPS = [
+    "//elementary",
     "//spikes/s2/s2_chassis",
     "//spikes/s2/s2_data",
     "//spikes/s2/s2_math",

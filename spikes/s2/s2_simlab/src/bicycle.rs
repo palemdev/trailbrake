@@ -164,29 +164,31 @@ impl<'a> Bicycle<'a> {
             let straight = self.straight((acceleration * radius).sqrt());
             // The car points into the circle, so a part of its acceleration is forwards.
             let inwards = rear_slip - rear.distance / radius;
-            let forwards = mass * acceleration * inwards.sin();
-            let sideways = mass * acceleration * inwards.cos();
+            let (forward_share, sideways_share) = elementary::sin_cos(inwards);
+            let forwards = mass * acceleration * forward_share;
+            let sideways = mass * acceleration * sideways_share;
             let backwards = forwards * self.estimate.mass_height / wheelbase;
             let front_load = straight.front_load - backwards;
             let rear_load = straight.rear_load + backwards;
             let front_lean = self.lean(front, acceleration);
             let front_most = most_sideways(front, front_load, &front_lean);
             let rear_most = most_sideways(rear, rear_load, &self.lean(rear, acceleration));
-            let front_slip = slip_for(front, front_most / front_load, 1.0).atan();
+            let front_slip = elementary::atan(slip_for(front, front_most / front_load, 1.0));
             let steering = wheelbase / radius + front_slip - rear_slip;
+            let (steering_sin, steering_cos) = elementary::sin_cos(steering);
             let surplus = 2.0 * front_lean.moved / front_load * front_most;
             let couple =
-                (self.locking_moment(push) + surplus * steering.sin() * 0.5 * front.params.track) / wheelbase;
+                (self.locking_moment(push) + surplus * steering_sin * 0.5 * front.params.track) / wheelbase;
 
             let by_front =
-                (front_most * steering.cos() - couple) * wheelbase / (rear.distance * mass * inwards.cos());
+                (front_most * steering_cos - couple) * wheelbase / (rear.distance * mass * sideways_share);
             let rear_force = sideways * front.distance / wheelbase - couple;
-            push = straight.drag + straight.rolling + front_most * steering.sin() + forwards;
+            push = straight.drag + straight.rolling + front_most * steering_sin + forwards;
             let across = rear_force / rear_most;
             let along = push / rear_most * rear.tyre.grip_left / rear.tyre.grip_forward;
             let share = (across * across + along * along).sqrt();
             let slip = slip_for(rear, rear_most / rear_load, share.min(1.0)) * across / share.max(1e-9);
-            rear_slip = 0.5 * (rear_slip + slip.atan());
+            rear_slip = 0.5 * (rear_slip + elementary::atan(slip));
             let by_rear = acceleration / share.max(1e-9);
             acceleration = 0.8 * acceleration + 0.2 * by_front.min(by_rear);
         }

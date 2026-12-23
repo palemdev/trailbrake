@@ -12,11 +12,12 @@ mkdir -p target && mv target.txt target/build.txt
 cp $top/bazel-bin/spikes/s2_probe/bench/s2_bench target/rattle
 
 stock() { # NAME FLAG...
-    local out=target/$1 below=() crate; shift
+    local out=target/$1 below=() source crate; shift
     mkdir -p "$out"
     local flags=(--edition 2024 -L "$out" --out-dir "$out" -C opt-level=3 "$@")
-    for crate in s2_math s2_tyre s2_powertrain s2_chassis s2_sim s2_data; do
-        rustc "${flags[@]}" "${below[@]}" --crate-type rlib --crate-name $crate "$top/spikes/s2/$crate/src/stock.rs"
+    for source in elementary spikes/s2/{s2_math,s2_tyre,s2_powertrain,s2_chassis,s2_sim,s2_data}; do
+        crate=$(basename "$source")
+        rustc "${flags[@]}" "${below[@]}" --crate-type rlib --crate-name $crate "$top/$source/src/stock.rs"
         below+=(--extern "$crate=$out/lib$crate.rlib")
     done
     rustc "${flags[@]}" "${below[@]}" --crate-name s2_bench src/main.rs

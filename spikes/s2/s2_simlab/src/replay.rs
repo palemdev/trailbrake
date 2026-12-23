@@ -1,9 +1,10 @@
-//! What needs a recorded drive: determinism, telemetry and timing.
+//! What needs a long drive: determinism, telemetry and timing.
 
-use crate::drive::{Driver, FLAT, Run, speed, varied, yaw_rate};
+use crate::drive::{Driver, FLAT, Run, speed, standing_on, varied, yaw_rate};
 use crate::estimate::KMH;
 use crate::report::{Report, shown};
-use s2_sim::{Car, ControlInput, State};
+use s2_math::vec3;
+use s2_sim::{Car, ControlInput, Plane, State};
 use std::fs::File;
 use std::hint::black_box;
 use std::io::{self, BufWriter, Write};
@@ -48,8 +49,12 @@ impl Hashes {
 
     fn add(&mut self, state: &State) {
         if state.tick % 50 == 0 {
-            self.value = (self.value ^ s2_sim::hash(state)).wrapping_mul(0x0000_0100_0000_01b3);
+            self.mix(state);
         }
+    }
+
+    fn mix(&mut self, state: &State) {
+        self.value = (self.value ^ s2_sim::hash(state)).wrapping_mul(0x0000_0100_0000_01b3);
     }
 }
 
@@ -84,6 +89,31 @@ pub fn determinism(car: &Car, report: &mut Report) {
     }
     let differs = replay(car, &changed);
     report.holds("replay with one input changed", differs != wanted, &format!("{differs:016x}, expected another hash"));
+}
+
+/// Prints a hash of all the states so far for each second of two drives. `ci.sh` compares what two compilers' programs
+/// print, so nothing here may depend on the time or the machine.
+pub fn hashes(car: &Car, report: &mut Report) {
+    drive_hashes(car, report, "240 s on the flat", FLAT, s2_sim::initial(car), 240);
+    let normal = vec3(0.06, -0.08, 1.0).normalized_or(FLAT.normal);
+    let slope = Plane { normal, grip: 0.7 };
+    drive_hashes(car, report, "120 s on a slope with less grip", slope, standing_on(car, normal), 120);
+}
+
+fn drive_hashes(car: &Car, report: &mut Report, name: &str, ground: Plane, start: State, seconds: u32) {
+    report.title(&format!("hashes: {name}"));
+    let mut run = Run::new(car, ground, start);
+    let mut driver = Driver::new(car);
+    let mut hashes = Hashes::new();
+    for second in 1..seconds + 1 {
+        while run.fault.is_none() && run.seconds() < second as f64 {
+            let input = varied(&mut driver, &run.state, run.seconds());
+            run.step(&input);
+            hashes.mix(&run.state);
+        }
+        report.note(&format!("{second:>3} s, {:>5.1} m/s, {:016x}", speed(&run.state), hashes.value));
+    }
+    run.check_fault(report);
 }
 
 const HEADER: &str = "time,x,y,z,speed,yaw_rate,acceleration_x,acceleration_y,acceleration_z,engine_speed,gear,\

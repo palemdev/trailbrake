@@ -19,8 +19,9 @@ const SLIP_PER_SPEED: f64 = 4.0;
 const RELEASE_SPEED: f64 = 5.0;
 
 pub(super) struct Motion {
-    /// The hub's speed over the ground.
+    /// The hub's velocity over the ground.
     pub(super) forward: f64,
+    pub(super) left: f64,
     pub(super) radius: f64,
     /// Sliding of the tread, in the direction of the force that it causes.
     slide_forward: f64,
@@ -33,11 +34,13 @@ impl Motion {
         let forward = bounded(input.forward);
         let radius = input.radius.min(10.0).max(0.0);
         let surface = bounded(input.spin * radius);
+        let left = bounded(input.left);
         Motion {
             forward,
+            left,
             radius,
             slide_forward: surface - forward,
-            slide_left: -bounded(input.left),
+            slide_left: -left,
             dt: clamp(input.dt, 0.0, 0.1),
         }
     }

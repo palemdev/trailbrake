@@ -1,28 +1,35 @@
 //! Rumble from what the car does.
 
+use input::Rumbler;
 use tb_backend::Backend;
-use tb_types::{PadId, Phase, Snapshot};
+use tb_types::{CarInfo, PadId, Phase, Snapshot};
 
-/// A strength is sent this often, and lasts a little longer, so that it neither has gaps nor outlives the game.
-const EVERY_SECONDS: f64 = 0.05;
+/// A strength is sent this often at most, which is with every frame at 60 Hz, also with one that comes early. So the ribs
+/// of a kerb come through. It lasts longer, so that a slow frame leaves no gap, but doesn't outlive the game for long.
+const EVERY_SECONDS: f64 = 0.012;
 const LASTS_MS: u32 = 150;
 
 pub struct Rumble {
+    rumbler: Rumbler,
     /// Seconds since the last one was sent.
     waited: f64,
     is_on: bool,
 }
 
 impl Rumble {
-    pub fn new() -> Rumble {
-        Rumble { waited: 0.0, is_on: false }
+    pub fn new(car: &CarInfo) -> Rumble {
+        Rumble { rumbler: Rumbler::new(car), waited: 0.0, is_on: false }
+    }
+
+    pub fn change_car(&mut self, car: &CarInfo) {
+        self.rumbler = Rumbler::new(car);
     }
 
     /// Once per frame.
     pub fn feed(&mut self, backend: &mut Backend, pad: Option<PadId>, latest: &Snapshot, phase: Phase, frame_time: f64) {
         self.waited += frame_time;
         let Some(pad) = pad else { return };
-        let (low, high) = if phase == Phase::Running { input::rumble(latest) } else { (0.0, 0.0) };
+        let (low, high) = if phase == Phase::Running { self.rumbler.strengths(latest) } else { (0.0, 0.0) };
         let is_on = low > 0.0 || high > 0.0;
         // Silence is sent once, and at once.
         if if is_on { self.waited < EVERY_SECONDS } else { !self.is_on } {

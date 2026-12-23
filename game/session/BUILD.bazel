@@ -10,7 +10,10 @@ rattle_library(
     deps = [
         "//game/input",
         "//sim/math",
+        "//sim/replay",
         "//sim/sim",
+        "//sim/timing",
+        "//sim/track",
         "//types:tb_types",
         "@rattle//library/std",
     ],

@@ -49,7 +49,28 @@ struct Shown {
     tick: f64,
 }
 
+/// How the program came to its first frame. Times are in seconds since it began.
+pub struct Start {
+    window: f64,
+    first_frame: f64,
+    /// While the track was loading.
+    longest_frame: f64,
+    pieces: usize,
+    vertices: usize,
+}
+
+impl Start {
+    /// `window` is when the backend was ready.
+    pub fn at(window: f64) -> Start {
+        Start { window, first_frame: 0.0, longest_frame: 0.0, pieces: 0, vertices: 0 }
+    }
+}
+
 pub struct Statistics {
+    start: Start,
+    /// In ms: the sound that was left when a frame added to it.
+    queued: Histogram,
+    least_queued: f64,
     /// In ms, between two frames that were both shown.
     frame_times: Histogram,
     /// In ms, from reading the car to handing over its picture.
@@ -61,13 +82,36 @@ pub struct Statistics {
 }
 
 impl Statistics {
-    pub fn new() -> Statistics {
+    pub fn new(start: Start) -> Statistics {
         Statistics {
+            start,
+            queued: Histogram::new(0.5),
+            least_queued: f64::INFINITY,
             frame_times: Histogram::new(0.02),
             ages: Histogram::new(0.02),
             unevenness: Histogram::new(1.0),
             before: None,
             average_frame: 1.0 / 60.0,
+        }
+    }
+
+    /// The track's picture is on the GPU.
+    pub fn loaded(&mut self, pieces: usize, vertices: usize, longest_frame: f64) {
+        self.start = Start { pieces, vertices, longest_frame, ..self.start };
+    }
+
+    pub fn first_frame(&mut self, at: f64) {
+        self.start.first_frame = at;
+    }
+
+    /// Once per frame, with the seconds of sound that were still queued. `None` is without sound.
+    pub fn queued(&mut self, seconds: Option<f64>) {
+        // The first frame finds nothing.
+        if let Some(seconds) = seconds {
+            if seconds > 0.0 || self.queued.total > 0 {
+                self.queued.add(seconds * 1e3);
+                self.least_queued = self.least_queued.min(seconds * 1e3);
+            }
         }
     }
 
@@ -108,7 +152,10 @@ impl Statistics {
              age of the picture: median {:.2} ms, 99% {:.2} ms\n\
              car against time: median {:.0} us, 99% {:.0} us, most {:.0} us\n\
              ticks: {} steps, {} dropped, {} faults, longest step {} us\n\
-             validation errors: {}",
+             validation errors: {}\n\
+             {}\n\
+             start: window after {:.0} ms, car after {:.0} ms; {} pieces with {} vertices, longest frame meanwhile {:.0} ms\n\
+             memory: {} MB at most",
             stats.frames,
             stats.skipped_frames,
             times.quantile(0.5),
@@ -124,8 +171,39 @@ impl Statistics {
             timing.faults,
             timing.longest_step_us,
             stats.validation_errors,
+            self.sound(stats),
+            self.start.window * 1e3,
+            self.start.first_frame * 1e3,
+            self.start.pieces,
+            self.start.vertices,
+            self.start.longest_frame * 1e3,
+            most_memory(),
         )
     }
+
+    fn sound(&self, stats: &Stats) -> String {
+        if self.queued.total == 0 {
+            return String::from("sound: none");
+        }
+        format!(
+            "sound: {} underruns; left when a frame came: median {:.0} ms, least {:.0} ms",
+            stats.audio_underruns,
+            self.queued.quantile(0.5),
+            self.least_queued,
+        )
+    }
+}
+
+/// Of the program so far, in MB, without the GPU's. 0 if Linux doesn't tell.
+fn most_memory() -> u64 {
+    let Ok(status) = std::fs::read_to_string("/proc/self/status") else { return 0 };
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("VmHWM:") {
+            let kilobytes = rest.trim().trim_end_matches(" kB").parse::<u64>().unwrap_or(0);
+            return kilobytes / 1024;
+        }
+    }
+    0
 }
 
 fn shown(previous: &Snapshot, latest: &Snapshot, share: f64) -> Shown {

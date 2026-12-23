@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compiles the simulation with stock Rust, without Cargo or Rattle, and runs its tests. Run it from anywhere.
 #   stock.sh        tests of every crate, then the simulator
-#   stock.sh build  only the programs, at sim/target/{simlab,probe,step_bench}
+#   stock.sh build  only the programs, at sim/target/{simlab,probe,step_bench,replay_tool}
 # STOCK_OUT is another folder for the output, and STOCK_FLAGS are flags in place of the default ones.
 set -euo pipefail
 out=$(realpath -m "${STOCK_OUT:-$(dirname "$0")/target}")
@@ -9,21 +9,29 @@ cd "$(dirname "$0")/.."
 mkdir -p "$out"
 # From the lowest crate up, each with its folder. Each may use all those before it.
 crates=(elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre
-    powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing)
+    powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing codec:sim/codec
+    replay:sim/replay)
 
 read -ra chosen <<<"${STOCK_FLAGS:--C overflow-checks=on}"
 flags=(--edition 2024 -L "$out" --out-dir "$out" -C opt-level=3 "${chosen[@]}")
 below=()
 for entry in "${crates[@]}"; do
     crate=${entry%%:*} source=${entry#*:}
-    rustc "${flags[@]}" "${below[@]}" --crate-type rlib --crate-name "$crate" "$source/src/stock.rs"
+    root=$source/src/stock.rs
+    if [ -e "$source/stock.py" ]; then
+        # Plain Rattle, whose contracts stock Rust can't read. The script writes the same code without them.
+        "$source/stock.py" "$out/$crate"
+        root=$out/$crate/stock.rs
+    fi
+    rustc "${flags[@]}" "${below[@]}" --crate-type rlib --crate-name "$crate" "$root"
     below+=(--extern "$crate=$out/lib$crate.rlib")
     if [ "${1:-}" != build ]; then
-        rustc "${flags[@]}" "${below[@]}" --test --crate-name "${crate}_tests" "$source/src/stock.rs"
+        rustc "${flags[@]}" "${below[@]}" --test --crate-name "${crate}_tests" "$root"
         "$out/${crate}_tests" --quiet
     fi
 done
 rustc "${flags[@]}" "${below[@]}" --crate-name probe sim/elementary/probe/src/main.rs
 rustc "${flags[@]}" "${below[@]}" --crate-name step_bench simlab/bench/src/main.rs
+rustc "${flags[@]}" "${below[@]}" --crate-name replay_tool sim/replay/tool/src/main.rs
 rustc "${flags[@]}" "${below[@]}" --crate-name simlab simlab/src/main.rs
 [ "${1:-}" = build ] || "$out/simlab"

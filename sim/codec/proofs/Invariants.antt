@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.codec.specs use Bytes
+from RattleOwnership.References use MutValue
+
+-- Each call may read or write one byte less than the one before it.
+abbrev pub writer-impl-Writer-write_groups-size {𝓁} : MutValue Bytes → ℕ → ℕ → ℕ
+writer-impl-Writer-write_groups-size _ _ more = more
+
+abbrev pub reader-impl-Reader-a-read_groups-size {𝓁} : MutValue Bytes → ℕ → ℕ
+reader-impl-Reader-a-read_groups-size _ more = more

@@ -25,6 +25,12 @@ RULES = [
     # The car sees a track only through the trait `Road`, and timing sees the car only as a `Snapshot`.
     ("sim/track", PLAIN),
     ("sim/timing", PLAIN),
+    # It is proved correct, and rests on nothing of ours.
+    ("sim/codec", ()),
+    # A program that records and plays, for the checks.
+    ("sim/replay/tool", ("sim", *PLAIN)),
+    # Its tests drive the real car, and need `car_file` for that.
+    ("sim/replay", ("sim/codec", "sim/car_file", *CAR, *PLAIN)),
     ("sim/", (*CAR, *PLAIN)),
     ("simlab", ("sim", "simlab", *PLAIN)),
     ("backend", ("types", *LOWEST)),

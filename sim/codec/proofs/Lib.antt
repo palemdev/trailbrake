@@ -1,0 +1,74 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.codec.crate.needs use
+    reader-impl-Reader-a-read_bool-returns-in_err-byte-goal,
+    reader-impl-Reader-a-read_groups-overflow_add-result-goal,
+    reader-impl-Reader-a-read_groups-overflow_mul-result-goal,
+    reader-impl-Reader-a-read_groups-returns-in_err-byte-goal
+from Rattle.codec.specs use Bytes, groups
+from RattleSep.Proofs.Ieee.Bits use of_bits-fits, of_bits-to_bits, to_bits-lt, to_bits-of_bits
+from native.Bool use ltb
+from native.Decide use dec_lt
+from native.List use drop_left, take-append-drop, take_left
+from std.Bool use cond
+from native.Nat use pow-le-pow_right
+from std.List use [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+pub ruleset default_tactic = (auto, append_assoc, take_left, drop_left, take-append-drop, of_bits-to_bits,
+    to_bits-of_bits, of_bits-fits, to_bits-lt)
+
+-- No flag's byte starts the input, since no byte does.
+pub reader-impl-Reader-a-read_bool-returns-in_err-byte {𝓁}
+    : reader-impl-Reader-a-read_bool-returns-in_err-byte-goal {𝓁}
+reader-impl-Reader-a-read_bool-returns-in_err-byte known = record {
+  round_trip = λ flag rest _ starts.
+      grind (known.read_u8-byte.ensures.value.round_trip (cond flag 1 0) rest, starts);
+  canonical = grind;
+  unread = grind;
+}
+
+-- Every number has at least one byte, which fits.
+pub groups-first : (more n : ℕ) → n < 2 * 128 ^ more
+    → (byte : ℕ) × (later : Bytes) × (byte < 256 ^ 1) × (groups more n ≡ byte ∷ later)
+groups-first zero n small = (n, [], grind, refl)
+groups-first (suc more) n small =
+    let cases : (n < 128) ⊎ (128 ≤ n) = omega in
+    elim cases [
+      | inl low ↦ (n, [], omega, grind)
+      | inr high ↦ (128 + n % 128, groups more (n / 128), grind, grind)
+    ]
+
+-- No number's bytes start the input, since no byte does.
+pub reader-impl-Reader-a-read_groups-returns-in_err-byte {𝓁}
+    : reader-impl-Reader-a-read_groups-returns-in_err-byte-goal {𝓁}
+reader-impl-Reader-a-read_groups-returns-in_err-byte known = record {
+  round_trip = λ n rest holds starts.
+      let (byte, later, fits, same) = groups-first known.args.more n holds in
+      grind (known.read_u8-byte.ensures.value.round_trip byte (later ++ rest) fits, starts, same);
+  canonical = grind;
+  unread = grind;
+}
+
+-- What follows a byte is small enough to be shifted by seven bits.
+pub shifted-fits : (more high : ℕ) → more ≤ 9 → ¬ (more ≡ 0) → high < 2 * 128 ^ (more - 1)
+    → 128 * high + 128 ≤ 2 ^ 64
+shifted-fits more high most some small =
+    let grows : 128 ^ (more - 1) ≤ 128 ^ 8 = pow-le-pow_right {n = 128} omega {i = more - 1} {j = 8} omega in
+    omega (grows, small)
+
+pub reader-impl-Reader-a-read_groups-overflow_mul-result {𝓁}
+    : reader-impl-Reader-a-read_groups-overflow_mul-result-goal {𝓁}
+reader-impl-Reader-a-read_groups-overflow_mul-result known =
+    let holds = (known.read_groups-high.ensures.value.canonical _ known.in_ok-high.is).0 in
+    omega (shifted-fits known.args.more _ known.requires known.if-more-eq0.is holds)
+
+pub reader-impl-Reader-a-read_groups-overflow_add-result {𝓁}
+    : reader-impl-Reader-a-read_groups-overflow_add-result-goal {𝓁}
+reader-impl-Reader-a-read_groups-overflow_add-result known =
+    let holds = (known.read_groups-high.ensures.value.canonical _ known.in_ok-high.is).0 in
+    omega (shifted-fits known.args.more _ known.requires known.if-more-eq0.is holds, known.ranges-value-field-0.value)

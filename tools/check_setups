@@ -2,7 +2,7 @@
 """Drives the car with setups from all over what a player may choose, and checks that none is one to be afraid of.
 
     check_setups [CAR_FILE]          ten cars and the page's sentences, for ci.sh: about a minute
-    check_setups --all [CAR_FILE]    150 more at random, about a quarter of an hour
+    check_setups --all [CAR_FILE]    150 more at random, 25 minutes
 
 Run the second one when the car, its ranges and limits, the tyres, the aids or the kerbs change. `simlab/setups` writes
 the cars, and the programs that check the car as it is drive them. A setup may miss some of their limits, which were

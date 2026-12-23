@@ -60,7 +60,7 @@ A tyre that warms and wears changes the car during a test. So `simlab`, its prog
 
 ## Setups of the car
 
-`[setup]` in the car's file says which of eight values a player may change, how far, and by which limits, and [M2-SETUP.md](M2-SETUP.md) says why. After a change to the car's values, the tyres, the aids, the kerbs or those ranges, run `tools/check_setups --all`, which takes about half an hour. If a setup spins too early, tune `limits`. If only Standard has a new number, look first whether the car itself has become loose.
+`[setup]` in the car's file says which of eight values a player may change, how far, and by which limits, and [M2-SETUP.md](M2-SETUP.md) says why. After a change to the car's values, the tyres, the aids, the kerbs or those ranges, run `tools/check_setups --all`, which takes 25 minutes. If a setup spins too early, tune `limits`. If only Standard has a new number, look first whether the car itself has become loose.
 
 ## Adding a package
 

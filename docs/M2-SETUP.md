@@ -181,7 +181,7 @@ It opens from the start screen and the pause.
 | Change on the start screen and in the pause, drive, F5, quit, start again. The recording plays back alike, with the cars that it should have. | `game/check.sh` |
 | The cars themselves | `tools/check_setups` |
 
-**`tools/check_setups`** writes changed car files with `simlab/setups` and runs the programs on them that check Standard. `ci.sh` runs ten cars, the three setups and the loosest, softest and stiffest that are allowed, in one and a half minutes. `--all` adds 150 at random, half of them near the limits, and takes about half an hour. Run it when the car, the tyres, the aids, the kerbs or the ranges change.
+**`tools/check_setups`** writes changed car files with `simlab/setups` and runs the programs on them that check Standard. `ci.sh` runs ten cars, the three setups and the loosest, softest and stiffest that are allowed, in one and a half minutes. `--all` adds 150 at random, half of them near the limits, and takes 25 minutes. Run it when the car, the tyres, the aids, the kerbs or the ranges change.
 
 | Row | Limit |
 |---|---|

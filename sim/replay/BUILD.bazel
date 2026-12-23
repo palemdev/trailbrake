@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "replay",
+    test_deps = ["//sim/car_file"],
+    deps = [
+        "//sim/chassis",
+        "//sim/codec",
+        "//sim/math",
+        "//sim/powertrain",
+        "//sim/sim",
+        "//sim/tyre",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":replay",
+    proved = False,
+)

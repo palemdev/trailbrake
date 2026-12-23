@@ -3,6 +3,7 @@
 use super::{controls, plain, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Page};
+use settings::Sheet;
 use tb_types::Command;
 
 const CONTINUE: Id = 1;
@@ -27,7 +28,7 @@ impl Pause {
             Item::button(START_SCREEN, "Start screen").with_help("Ends this drive."),
             Item::button(QUIT, "Quit"),
         ];
-        items.extend(controls::in_brief(game.device));
+        items.extend(controls::in_brief(game.device, &game.names));
         Page {
             subtitle: game.title(),
             is_sudden: self.is_sudden,
@@ -42,7 +43,7 @@ pub(super) fn answer(answer: &Answer) -> Step {
         Answer::Chosen(CONTINUE) => Step::Drive(None),
         Answer::Chosen(AGAIN) => Step::Drive(Some(Command::Reset)),
         Answer::Chosen(RECOVER) => Step::Drive(Some(Command::Recover)),
-        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings),
+        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
         Answer::Chosen(START_SCREEN) => Step::StartScreen,
         Answer::Chosen(QUIT) => Step::Open(Screen::Quit),
         _ => plain(answer),

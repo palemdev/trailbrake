@@ -10,7 +10,8 @@ YOU NEED
   An Xbox controller is best. Keyboard and mouse work too.
 
 CONTROLS
-  The game starts paused and lists all of them. Start or Escape goes on.
+  The start screen shows the main ones, and "Settings" lists them all and lets
+  you change them. Start or Escape opens the pause while you drive.
 
 IF SOMETHING IS WRONG
   Write to the person who gave you the game. Say what happened, and send:
@@ -23,6 +24,10 @@ IF SOMETHING IS WRONG
 
   The game sends nothing by itself. A recording holds the car, the track's
   name, your inputs and how the car moved. The log names folders on your PC.
+
+SETTINGS
+  They are in settings.txt in the same folder. Without that file, the game
+  starts with its defaults.
 
 REMOVE IT
   Delete this folder, and the one above.

@@ -25,12 +25,12 @@ if [ "${1:-}" != --inside ]; then
     listed=$(sed -n 's/^axiom tb_backend::all::ffi::\([a-z_]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort)
     declared=$(grep -oP '\bfn \Ktb_[a-z_]+' backend/tb_backend/src/all/ffi.rs | sort)
     all=$(grep -c '^axiom ' bazel-bin/game/game.verdict.axioms || true)
-    if [ "$listed" != "$declared" ] || [ "$all" != 21 ] || [ "$(wc -l <<< "$listed")" != 21 ]; then
-        echo "FAILED check.sh: the verdict doesn't assume just the 21 functions of ffi.rs:"
+    if [ "$listed" != "$declared" ] || [ "$all" != 22 ] || [ "$(wc -l <<< "$listed")" != 22 ]; then
+        echo "FAILED check.sh: the verdict doesn't assume just the 22 functions of ffi.rs:"
         diff <(echo "$declared") <(sed -n 's/^axiom \([^,]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort) || true
         exit 1
     fi
-    echo "  the 21 functions of tb_backend's ffi, and nothing else"
+    echo "  the 22 functions of tb_backend's ffi, and nothing else"
     exec env SDL_AUDIO_DRIVER=dummy tools/offscreen game/check.sh --inside "${1:-20}"
 fi
 
@@ -361,7 +361,7 @@ hands() { # NAME LEAST_STEPS LINE..
     shift 2
     printf '%s\n' "$@" > "$out/$name.hands"
     HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so \
-        start "$name" 40 --recordings "$out/recordings" "${options[@]}"
+        start "$name" 40 --data "$out/players/$name" --recordings "$out/recordings" "${options[@]}"
     finish "$name" "$least"
     replays "$name" 0
 }
@@ -419,7 +419,10 @@ printf '%s\n' "4000 key 19 1" "4050 key 19 0" "4500 key 41 1" "4550 key 41 0" "5
 handed() { # NAME ARGS..
     local name=$1
     shift
-    HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so start "$name" 40 "$@"
+    # Hands go through the list from the top.
+    sort -n -s -o "$out/$name.hands" "$out/$name.hands"
+    HANDS=$out/$name.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so \
+        start "$name" 40 --data "$out/players/$name" "$@"
 }
 handed stopped --recordings "$out/recordings" --fault-at-pause
 finish stopped 2700 3
@@ -470,6 +473,109 @@ finish sample 1300
 [ "$steps" -le 2000 ] || fail "the session's car drove while a page showed another drive"
 replays sample 0
 
+echo "== Settings, by the gamepad, the keys and the mouse, that outlast the game"
+# Each of these is a time, a key or button, and its number: it is pressed for 40 ms.
+taps() {
+    local tap at what number
+    for tap in "$@"; do
+        IFS=: read -r at what number <<< "$tap"
+        printf '%s\n' "$at $what $number 1" "$((at + 40)) $what $number 0"
+    done
+}
+player=$out/players/settings
+is_set() { # LINE WHEN
+    grep -qx "$1" "$player/settings.txt" || fail "$2, \"$1\" isn't in the settings"
+}
+# Down to "Settings", ABS off, two tabs on, the volume two steps down, back, and out at once.
+{ taps 3500:button:12 3600:button:0 3800:button:0 4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
+  echo "4700 quit 0 0"; } > "$out/by-pad.hands"
+handed by-pad --data "$player"
+finish by-pad 0
+is_set "abs = off" "by the gamepad"
+is_set "volume = 90" "by the gamepad"
+# With the keys: the quality, the scale and the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by that, and 1
+# switches ABS on, since it was off.
+{ taps 3500:key:81 3600:key:40 3750:key:78 3800:key:81 3850:key:79 3900:key:81 3950:key:79 4000:key:81 4050:key:79 \
+      4200:key:78 4250:key:78 4300:key:81 4350:key:81 4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
+  printf '%s\n' "5200 key 44 1" "7000 quit 0 0"; } > "$out/by-keys.hands"
+handed by-keys --data "$player" --recordings "$out/recordings"
+finish by-keys 1700
+replays by-keys 0
+expect "$(state "$(sed -n 's/^recording: //p' "$out/by-keys")" 1500 y) > -39" "the new key for the throttle doesn't drive"
+[ "$(switches by-keys ABS)" = "on " ] || fail "ABS went $(switches by-keys ABS)"
+for line in "quality = low" "scale = 50" "speed_unit = mph" "throttle = 44, 82" "abs = on" "volume = 90"; do is_set "$line" "by the keys"; done
+# The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
+# A picture of each page by --picture shows where these are.
+mouse=()
+for spot in 3500:125:278 4000:665:195 4500:460:115 5000:542:195; do
+    IFS=: read -r at x y <<< "$spot"
+    mouse+=("$at point $x $y" "$((at + 20)) point $((x + 10)) $y" "$((at + 40)) click 1 1" "$((at + 60)) click 1 0")
+done
+printf '%s\n' "${mouse[@]}" "5500 quit 0 0" > "$out/by-mouse.hands"
+handed by-mouse --data "$player"
+finish by-mouse 0
+is_set "traction_control = off" "by the mouse"
+engine=$(sed -n 's/^engine = //p' "$player/settings.txt")
+[ "${engine:-0}" -ge 40 ] && [ "${engine:-0}" -le 60 ] || fail "the engine is at $engine% after a click in the middle"
+# There is a pointer once the mouse moves, and none for who doesn't use it.
+grep -q "the pointer is shown" "$out/by-mouse.err" || fail "the pointer can't be seen on a page"
+! grep -q "the pointer is shown" "$out/by-keys.err" || fail "there is a pointer without a mouse"
+
+echo "== Settings: the mouse speed, by the same push on two speeds"
+aside=()
+for speed in 50 200; do
+    mkdir -p "$out/players/speed$speed"
+    printf '[controls]\nmouse_speed = %s\n' "$speed" > "$out/players/speed$speed/settings.txt"
+    { taps 3500:key:19 4000:key:16; echo "4100 key 26 1"; echo "5000 mouse 60 0"; echo "7000 quit 0 0"; } > "$out/speed$speed.hands"
+    handed "speed$speed" --recordings "$out/recordings"
+    finish "speed$speed" 2500
+    aside+=("$(state "$(sed -n 's/^recording: //p' "$out/speed$speed")" 3000 x)")
+done
+expect "${aside[0]} > 0.02 && ${aside[1]} > 2 * ${aside[0]}" "the mouse speed changes nothing"
+
+echo "== A minimised window pauses"
+{ taps 3500:key:19; printf '%s\n' "4500 small 1 0" "5000 small 0 0" "7500 quit 0 0"; } > "$out/small.hands"
+handed small --recordings "$out/recordings"
+finish small 700
+[ "$steps" -le 1300 ] || fail "the game went on while it was minimised"
+replays small 0
+
+echo "== Settings: a gamepad that goes on each page, also while one waits for a new button"
+for tab in 0 1 2 3; do
+    {
+        taps 3500:button:12 3600:button:0
+        for i in $(seq "$tab"); do taps $((3700 + 60 * i)):button:10; done
+        [ "$tab" != 3 ] || taps 4000:button:12 4050:button:12 4100:button:14 4150:button:14 4200:button:0
+        # The key can't become a button, and moves nothing. Escape twice, and "Quit?" stays unanswered.
+        echo "4400 unplug 0 0"
+        taps 4600:key:44 4800:key:41 5000:key:19
+        echo "6000 quit 0 0"
+    } > "$out/unplugged$tab.hands"
+    handed "unplugged$tab" --recordings "$out/recordings"
+    finish "unplugged$tab" 800
+    replays "unplugged$tab" 0
+    [ ! -e "$out/players/unplugged$tab/settings.txt" ] || fail "a gamepad that went changed a setting"
+done
+
+echo "== Settings: a damaged file, and a folder that can't be written"
+printf '[controls]\nrumble = loud\nwheel = 900\n[driving]\nabs = off\n' > "$player/settings.txt"
+cp "$player/settings.txt" "$out/damaged-before"
+echo "4000 quit 0 0" > "$out/damaged.hands"
+handed damaged --data "$player"
+finish damaged 0
+grep -q "settings.txt, line 2: .rumble. needs a number" "$out/damaged.err" || fail "a wrong line isn't told"
+cmp -s "$player/settings.txt" "$out/damaged-before" || fail "a damaged file changed without need"
+{ taps 3500:key:19 4000:key:30; echo "6000 quit 0 0"; } > "$out/mended.hands"
+handed mended --data "$player" --recordings "$out/recordings"
+finish mended 2000
+cmp -s "$player/settings.txt.damaged" "$out/damaged-before" || fail "the damaged file is gone"
+for line in "abs = on" "rumble = 100" "wheel = 900"; do is_set "$line" "after a damaged file"; done
+{ taps 3500:key:19 4000:key:30 6000:key:30; echo "8000 quit 0 0"; } > "$out/nowhere.hands"
+handed nowhere --data /proc/none-such --recordings "$out/recordings"
+finish nowhere 4000
+[ "$(grep -c "settings can't be saved" "$out/nowhere.err")" = 1 ] || fail "settings that can't be saved aren't told once"
+[ "$(switches nowhere ABS)" = "off on " ] || fail "without a folder, ABS went $(switches nowhere ABS)"
+
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }
 is_size() { # WANTED WHEN
@@ -482,7 +588,8 @@ is_size() { # WANTED WHEN
 printf '%s\n' "5000 key 68 1" "5100 key 68 0" "9000 key 68 1" "9100 key 68 0" "10000 key 19 1" "10100 key 19 0" \
     "11000 key 67 1" "11100 key 67 0" "12500 key 41 1" "12600 key 41 0" "13000 key 67 1" > "$out/full.hands"
 shape=()
-HANDS=$out/full.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so start full 40 --recordings "$out/recordings"
+HANDS=$out/full.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so \
+    start full 40 --data "$out/players/full" --recordings "$out/recordings"
 is_size 1920x1080 "at the start"
 sleep 5
 is_size 1280x720 "after F11"

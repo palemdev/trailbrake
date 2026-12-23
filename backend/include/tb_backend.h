@@ -64,13 +64,19 @@ int32_t tb_shutdown(void);
 #define TB_EVENT_FOCUS 3u          // a: 1 gained, 0 lost
 #define TB_EVENT_MINIMISED 4u      // a: 1 minimised, 0 restored
 #define TB_EVENT_KEY 5u            // a: SDL scancode, b: 1 down, 0 up (repeats are dropped)
-#define TB_EVENT_MOUSE_MOVE 6u     // x, y: relative motion in pixels, or in the mouse's own steps while captured
-#define TB_EVENT_MOUSE_BUTTON 7u   // a: SDL button, b: 1 down, 0 up
+#define TB_EVENT_MOUSE_MOVE 6u     // x, y: relative motion in pixels, or in the mouse's own steps while captured;
+                                   // a, b: the pointer's place in the window, in pixels; no meaning while captured
+#define TB_EVENT_MOUSE_BUTTON 7u   // a: SDL button, b: 1 down, 0 up; x, y: the place, whole pixels
 #define TB_EVENT_MOUSE_WHEEL 8u    // x, y
-#define TB_EVENT_PAD_ADDED 9u      // device
+#define TB_EVENT_PAD_ADDED 9u      // device, a: TB_PAD_*
 #define TB_EVENT_PAD_REMOVED 10u   // device
 #define TB_EVENT_PAD_BUTTON 11u    // device, a: SDL_GamepadButton, b: 1 down, 0 up
 #define TB_EVENT_PAD_AXIS 12u      // device, a: SDL_GamepadAxis, x: -1 to 1, or 0 to 1 for a trigger
+#define TB_EVENT_FULLSCREEN 13u    // a: 1 the window covers the monitor, 0 it no longer does
+
+// What the buttons of a pad are called.
+#define TB_PAD_XBOX 0              // A, B, X and Y; also for a pad that SDL doesn't know
+#define TB_PAD_PLAYSTATION 1       // cross, circle, square and triangle
 
 typedef struct TbEvent {
     uint64_t time_ns; // SDL's clock, which starts near tb_init
@@ -93,11 +99,20 @@ int32_t tb_pad_rumble(uint32_t device, float low, float high, uint32_t duration_
 int32_t tb_window_set_size(uint32_t width, uint32_t height);
 int32_t tb_window_minimise(void);
 int32_t tb_window_restore(void);
-// Covers the monitor or, if the window does so already, goes back to a window.
-int32_t tb_window_toggle_fullscreen(void);
-// While `on` isn't 0, the pointer is hidden and stays in the window, and TB_EVENT_MOUSE_MOVE never stops at an
-// edge. The window system lets go of the pointer while the window doesn't have the focus.
-int32_t tb_mouse_capture(uint32_t on);
+// Covers the monitor, or goes back to a window if `on` is 0. TB_EVENT_FULLSCREEN tells what became of it.
+int32_t tb_window_set_fullscreen(uint32_t on);
+
+#define TB_MOUSE_SHOWN 0u    // also after tb_init
+#define TB_MOUSE_HIDDEN 1u   // no pointer above the window, which it can leave
+// The pointer is hidden and stays in the window, and TB_EVENT_MOUSE_MOVE never stops at an edge. The window system lets
+// go of the pointer while the window doesn't have the focus.
+#define TB_MOUSE_CAPTURED 2u
+int32_t tb_mouse_mode(uint32_t mode); // TB_MOUSE_*
+
+// What the player's keyboard layout calls a key, such as "Z" for SDL's scancode of Y on a German keyboard. Writes UTF-8
+// without a terminating zero and returns its length: 0 if the key has no name. TB_ERR_LIMIT if it doesn't fit.
+// TB_ERR_STATE without a window.
+int32_t tb_key_name(uint32_t scancode, uint8_t *out, size_t out_len);
 
 typedef struct TbStats {
     uint64_t frames;             // presented

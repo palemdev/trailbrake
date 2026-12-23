@@ -330,26 +330,42 @@ int32_t tb_window_restore(void) {
     return window_request(SDL_RestoreWindow(window), "restoring the window");
 }
 
-// Any thread: `admit`. No arguments. TB_ERR_STATE without a window. It goes by what the window system last said, since
-// the user can also change it there.
-int32_t tb_window_toggle_fullscreen(void) {
+// Any thread: `admit`. Any argument: only whether it is 0 counts. TB_ERR_STATE without a window.
+int32_t tb_window_set_fullscreen(uint32_t on) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
     SDL_Window *window = tb_platform_window();
     if (window == NULL) return TB_ERR_STATE;
-    const bool is_full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
-    return window_request(SDL_SetWindowFullscreen(window, !is_full), "changing between fullscreen and a window");
+    return window_request(SDL_SetWindowFullscreen(window, on != 0), "changing between fullscreen and a window");
 }
 
-// Any thread: `admit`. Any argument: only whether it is 0 counts. TB_ERR_STATE without a window. SDL returns at
-// once, since a window system only gets a message.
-int32_t tb_mouse_capture(uint32_t on) {
+// Any thread: `admit`. Any argument: a mode that doesn't exist is refused. TB_ERR_STATE without a window. SDL returns
+// at once, since a window system only gets a message.
+int32_t tb_mouse_mode(uint32_t mode) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
+    if (mode > TB_MOUSE_CAPTURED) return TB_ERR_ARGUMENT;
     if (tb_platform_window() == NULL) return TB_ERR_STATE;
-    if (tb_platform_capture_mouse(on != 0)) return TB_OK;
-    tb_log("capturing the mouse: %s", SDL_GetError());
+    if (tb_platform_mouse_mode(mode)) return TB_OK;
+    tb_log("changing the mouse's mode: %s", SDL_GetError());
     return TB_ERR_PLATFORM;
+}
+
+// Any thread: `admit`. Any arguments: SDL only sees a scancode that it has, and at most `out_len` bytes are written.
+// SDL reads the layout from its own table, and its text lives until the next poll at least.
+int32_t tb_key_name(uint32_t scancode, uint8_t *out, size_t out_len) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (scancode >= SDL_SCANCODE_COUNT) return TB_ERR_ARGUMENT;
+    if (tb_platform_window() == NULL) return TB_ERR_STATE;
+    const SDL_Keycode key = SDL_GetKeyFromScancode((SDL_Scancode)scancode, SDL_KMOD_NONE, false);
+    const char *name = SDL_GetKeyName(key);
+    const size_t length = strlen(name);
+    if (length == 0) return 0;
+    if (length > out_len || length > INT32_MAX) return TB_ERR_LIMIT;
+    if (out == NULL) return TB_ERR_ARGUMENT;
+    memcpy(out, name, length);
+    return (int32_t)length;
 }
 
 // Any thread: `admit`. Any arguments: null is refused, and one whole struct is written.

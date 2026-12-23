@@ -1,6 +1,6 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
-use hud::Hud;
+use hud::{Hud, Style};
 use math::{UP, Vec3, ZERO};
 use session::Reading;
 use tb_backend::{Backend, Error};
@@ -10,8 +10,8 @@ use view::{Angle, Picture, Placed, Viewer, World};
 
 use crate::bodywork::{Body, CarShapes};
 
-/// There are fewer angles than this.
-const MOST_ANGLES: usize = 16;
+/// In the order of the settings.
+const ANGLES: [Angle; 4] = [Angle::Chase, Angle::Cockpit, Angle::Bonnet, Angle::Top];
 
 /// One car's camera, display and meshes.
 pub struct Look {
@@ -34,6 +34,8 @@ pub struct Painter {
     track: Option<Track>,
     scenery: Vec<Placed>,
     outline: Vec<Vec3>,
+    /// Of every display.
+    pub style: Style,
 }
 
 /// What one frame shows.
@@ -60,6 +62,7 @@ impl Painter {
             track: None,
             scenery: Vec::new(),
             outline: Vec::new(),
+            style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
         };
         painter.own.set_up(&painter.scenery, &painter.outline);
         Ok(painter)
@@ -137,8 +140,18 @@ impl Painter {
         self.car_meshes
     }
 
-    pub fn next_angle(&mut self) {
-        self.guest.as_mut().unwrap_or(&mut self.own).viewer.next_angle();
+    /// The next camera on another drive's car. That on the session's stays.
+    pub fn next_angle_on_guest(&mut self) {
+        if let Some(guest) = &mut self.guest {
+            guest.viewer.next_angle();
+        }
+    }
+
+    /// The camera on the session's car, by its number in the settings.
+    pub fn set_angle(&mut self, number: usize) {
+        if let Some(angle) = ANGLES.get(number) {
+            turn_to(&mut self.own.viewer, *angle);
+        }
     }
 
     /// The camera of the session's car, as if it hadn't seen anything yet.
@@ -172,6 +185,7 @@ impl Painter {
         look.hud.set_laps(seen.reading.laps);
         look.hud.set_aids(seen.aids, latest);
         look.hud.set_automatic(seen.is_automatic);
+        look.hud.set_style(&self.style);
         let quads = if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() };
         Painted { picture, quads }
     }
@@ -203,7 +217,7 @@ impl Look {
 }
 
 pub fn turn_to(viewer: &mut Viewer, angle: Angle) {
-    for _ in 0..MOST_ANGLES {
+    for _ in 0..ANGLES.len() {
         if viewer.angle() == angle {
             break;
         }

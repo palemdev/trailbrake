@@ -44,6 +44,15 @@ echo "== The car's model"
 tools/rbuild build //game/model/lab
 bazel-bin/game/model/lab/lab content/cars/roadster.model content/cars/roadster.car | tail -n 1
 
+echo "== Window, devices and sound of the backend"
+mkdir -p target
+backend/tests/platform.sh > target/platform.txt 2>&1 || { cat target/platform.txt; exit 1; }
+tail -n 1 target/platform.txt
+
+echo "== Saving files"
+tools/rbuild build //game/store/lab
+game/store/lab/check.sh
+
 echo "== How the car drives"
 # The vehicle suite, and a second model of the car in Python that has to agree.
 bazel-bin/simlab/simlab all > target/simlab.txt || { cat target/simlab.txt; exit 1; }

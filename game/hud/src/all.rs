@@ -26,6 +26,16 @@ use math::Vec3;
 use revs::Revs;
 use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 
+/// How the driver wants the display, and what the messages call the controls.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Style {
+    /// Miles per hour instead of kilometres.
+    pub is_mph: bool,
+    pub has_frame_rate: bool,
+    /// Where the throttle is, such as `right trigger or W`.
+    pub throttle: String,
+}
+
 pub struct Hud {
     letters: Texture,
     sheet: Sheet,
@@ -37,6 +47,7 @@ pub struct Hud {
     map: Option<Map>,
     lamps: Lamps,
     is_automatic: bool,
+    style: Style,
     /// It holds only characters that the typeface has.
     notice: Option<String>,
 }
@@ -57,6 +68,7 @@ impl Hud {
             map: None,
             lamps: Lamps::new(),
             is_automatic: false,
+            style: Style { is_mph: false, has_frame_rate: true, throttle: String::from("right trigger") },
             notice: None,
         }
     }
@@ -88,6 +100,13 @@ impl Hud {
         self.is_automatic = is_automatic;
     }
 
+    /// Until the next call.
+    pub fn set_style(&mut self, style: &Style) {
+        if self.style != *style {
+            self.style = style.clone();
+        }
+    }
+
     /// Up to three lines for the driver, such as why a file can't be read, until the next call. Long ones are wrapped and
     /// then cut, and a character that the typeface lacks shows as a question mark.
     pub fn set_notice(&mut self, notice: Option<String>) {
@@ -112,7 +131,9 @@ impl Hud {
         // A narrow window gets a smaller display, so that its two halves never meet.
         let scale = (height / DESIGN_HEIGHT).min(width / gauges::WIDTH);
         gauges::draw(&mut canvas, self, snapshot, scale);
-        gauges::frame_rate(&mut canvas, frames_per_second, scale);
+        if self.style.has_frame_rate {
+            gauges::frame_rate(&mut canvas, frames_per_second, scale);
+        }
         if let Some(times) = &self.laps {
             laps::draw(&mut canvas, times, &self.finished, scale);
         }
@@ -122,7 +143,7 @@ impl Hud {
         if phase == Phase::Running {
             let top = self.draw_notice(&mut canvas, scale);
             if snapshot.is_stalled {
-                messages::stalled(&mut canvas, scale, top);
+                messages::stalled(&mut canvas, scale, top, &self.style.throttle);
             }
         }
         canvas.into_quads()

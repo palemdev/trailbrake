@@ -17,16 +17,18 @@ usage: game [OPTION]...
   --car FILE       the car to drive; F5 reads it again
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
                    this is given more than once
-  --window         open in a window and not in fullscreen; F11 changes it at any time
+  --window         open in a window, whatever the settings say; F11 changes it at any time
   --no-abs         start with ABS off; 1 or the D-pad's left switches it at any time
   --no-tc          start with traction control off; 2 or the D-pad's right switches it at any time
   --manual         start with shifting by hand; 3 or the D-pad's up switches it at any time
   --cold-tyres     new tyres are as cold as the air, at the start, after a reset and with F5
   --mute           no sound
-  --quality LEVEL  low, medium or high, for shadows and grain. Left out, it is medium, or low without a graphics card
-  --scale PERCENT  how large the world is drawn before it fills the image, from 50 to 100. Left out, it is 100, or 70
-                   with the low quality
-  --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
+  --quality LEVEL  low, medium or high, for shadows and grain, instead of the player's setting
+  --scale PERCENT  how large the world is drawn before it fills the image, instead of the player's setting: 50, 60, 70, 80,
+                   90 or 100
+  --data DIR       the player's folder, for the settings and all else that the game keeps: $XDG_DATA_HOME/trailbrake if
+                   left out
+  --recordings DIR where each drive is recorded: recordings in the player's folder if left out
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
   --shaders DIR    where the compiled shaders are
   --name NAME      the window's title
@@ -39,7 +41,7 @@ For tests:
   --fault-at-pause the simulation fails just as a pause opens
   --fail-upload N  with F5, the graphics card doesn't take the new car's mesh number N, from 0 on
   --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, models, or lap, which
-                   needs a track. This is recorded only with --recordings
+                   needs a track. This is recorded only with --recordings, and reads and saves settings only with --data
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
@@ -70,14 +72,16 @@ pub struct Options {
     pub track: Option<String>,
     pub shaders: String,
     pub name: String,
-    /// Those that are on at the start.
+    /// Those that an option doesn't switch off for this run. The settings say which are on otherwise.
     pub aids: Aids,
-    /// Whether the gears change by themselves at the start.
+    /// The same for automatic shifting.
     pub is_automatic: bool,
     pub new_tyres: NewTyres,
     pub mute: bool,
     pub graphics: Graphics,
     pub window: bool,
+    /// The player's folder. `None` if there is none, and in a script that isn't given one.
+    pub data: Option<String>,
     /// The folder for them. `None` records nothing.
     pub recordings: Option<String>,
     pub frames: Option<u64>,
@@ -121,6 +125,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         mute: false,
         graphics: Graphics::AUTOMATIC,
         window: false,
+        data: None,
         recordings: None,
         frames: None,
         script: None,
@@ -192,8 +197,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 wants_plane = true;
                 continue;
             }
-            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames"
-            | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
+            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
+            | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
             | "--scale" | "--fail-upload" => {}
             _ => return Err(format!("there is no option {name}")),
         }
@@ -212,6 +217,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--content" => content = value,
             "--shaders" => options.shaders = value,
             "--name" => options.name = value,
+            "--data" => options.data = Some(value),
             "--recordings" => options.recordings = Some(value),
             "--size" => options.size = Some(size(&value)?),
             "--quality" => match Quality::ALL.into_iter().find(|quality| quality.name() == value) {
@@ -219,8 +225,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 None => return Err(format!("--quality needs low, medium or high, and not {value}")),
             },
             "--scale" => match value.parse::<u32>() {
-                Ok(scale) if (50..=100).contains(&scale) => options.graphics.scale = Some(scale),
-                _ => return Err(format!("--scale needs a whole number from 50 to 100, and not {value}")),
+                Ok(scale) if (50..=100).contains(&scale) && scale % 10 == 0 => options.graphics.scale = Some(scale),
+                _ => return Err(format!("--scale needs 50, 60, 70, 80, 90 or 100, and not {value}")),
             },
             "--looks" => options.task = Task::Looks(value),
             "--picture" => options.picture = Some(value),
@@ -239,9 +245,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     if !wants_plane {
         options.track = track.or(DEFAULT_TRACK.map(|file| format!("{content}/tracks/{file}")));
     }
-    // The recordings of tests would push the driver's out.
-    if options.recordings.is_none() && options.script.is_none() {
-        options.recordings = own_folder().map(|folder| format!("{folder}/trailbrake/recordings"));
+    // Tests mustn't change the player's settings, and their recordings would push the driver's out.
+    if options.script.is_none() {
+        if options.data.is_none() {
+            options.data = own_folder().map(|folder| format!("{folder}/trailbrake"));
+        }
+        if options.recordings.is_none() {
+            options.recordings = options.data.as_ref().map(|folder| format!("{folder}/recordings"));
+        }
     }
     if options.track.is_none() && options.script == Some(Script::Lap) {
         return Err(String::from("the script lap needs a track"));

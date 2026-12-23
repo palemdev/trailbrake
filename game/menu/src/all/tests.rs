@@ -1,8 +1,10 @@
-use super::layout::layout;
+mod pointing;
+
+use super::layout::{layout, View};
 use super::navigation::stepped;
 use super::{Answer, Device, Item, Kind, Menu, Page, Place};
 use canvas::{Canvas, Sheet};
-use tb_types::{Event, PadId, Texture, WHITE};
+use tb_types::{Event, PadId, PadKind, Texture, WHITE};
 
 const LETTERS: Texture = WHITE;
 const PAD: PadId = PadId(7);
@@ -106,7 +108,7 @@ impl Player {
         answers
     }
 
-    fn drawn(&self) -> String {
+    fn drawn(&mut self) -> String {
         format!("{:?}", self.menu.quads(&self.page, (1920, 1080), 0.0))
     }
 
@@ -322,7 +324,7 @@ fn hints_go_by_the_device_used_last() {
     let by_keys = player.drawn();
     player.does(button(12, true));
     player.does(button(11, true));
-    assert!(player.menu.device() == Device::Gamepad && player.focus() == 1);
+    assert!(player.menu.device() == Device::Gamepad(PadKind::Xbox) && player.focus() == 1);
     assert!(player.drawn() != by_keys);
     player.does(Event::PadRemoved(PAD));
     assert!(player.drawn() == by_keys);
@@ -331,7 +333,7 @@ fn hints_go_by_the_device_used_last() {
 #[test]
 fn everything_is_in_the_window_and_below_a_notice() {
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
         let mut long = full();
         long.place = place;
         long.darkness = 0.0;
@@ -357,7 +359,8 @@ fn everything_is_in_the_window_and_below_a_notice() {
                 player.menu.open(Some(5));
                 let sheet = Sheet::new();
                 let canvas = Canvas::new(&sheet, LETTERS, size.0 as f64, size.1 as f64);
-                let place = layout(&canvas, page, top);
+                let view = View { top, first: 0, focus: Some(5), follows: true, device: Device::Keyboard };
+                let place = layout(&canvas, page, &view);
                 let (left, upper) = (place.grid.across(0.0), place.grid.down(0.0));
                 let (right, lower) = (place.grid.across(place.width), place.grid.down(place.height));
                 assert!(left >= 0.0 && upper >= top.floor() && right <= size.0 as f64 && lower <= size.1 as f64);
@@ -381,7 +384,7 @@ fn everything_is_in_the_window_and_below_a_notice() {
 
 #[test]
 fn a_window_without_a_size_does_no_harm() {
-    let player = Player::on(full());
+    let mut player = Player::on(full());
     for size in [(0, 0), (1, 1), (1, 4000), (4000, 1)] {
         for quad in player.menu.quads(&player.page, size, 0.0) {
             for number in [quad.x, quad.y, quad.w, quad.h] {
@@ -389,4 +392,76 @@ fn a_window_without_a_size_does_no_harm() {
             }
         }
     }
+}
+
+/// Three tabs. The first one has a slider, and the page behind the others begins with a switch.
+fn with_tabs(tab: usize) -> Page {
+    let tabs = vec![String::from("Sound"), String::from("Display"), String::from("Driving")];
+    let items = if tab == 0 {
+        vec![item(1, slider(50.0)), item(2, slider(50.0))]
+    } else {
+        vec![item(3, Kind::Switch(true)), item(4, slider(50.0))]
+    };
+    Page { tabs, tab, ..page(items) }
+}
+
+/// Or the volume that is being turned down would go on as fullscreen that is switched off.
+#[test]
+fn what_is_held_ends_with_its_tab() {
+    for by_stick in [false, true] {
+        let mut player = Player::on(with_tabs(0));
+        let left = if by_stick { stick(0, -1.0) } else { button(13, true) };
+        assert!(player.does(left) == [Answer::Moved(1, 45.0)]);
+        assert!(player.does(button(9, true)) == [Answer::LetGo(1), Answer::Tab(2)]);
+        player.page = with_tabs(2);
+        assert!(player.wait(1.0).is_empty() && player.focus() == 3);
+        // The stick trembles, and is still the same push.
+        assert!(player.does(stick(0, -0.9)).is_empty() || !by_stick);
+        assert!(player.wait(1.0).is_empty());
+        player.does(stick(0, 0.0));
+        assert!(player.does(stick(0, -1.0)) == [Answer::Switched(3, false)]);
+    }
+}
+
+#[test]
+fn a_held_direction_never_flips_a_switch() {
+    let mut player = Player::on(with_tabs(1));
+    assert!(player.does(key(LEFT, true)) == [Answer::Switched(3, false)]);
+    // Something else switches it on again.
+    assert!(player.wait(1.0).is_empty());
+}
+
+#[test]
+fn what_is_held_doesnt_count_for_the_next_page() {
+    let mut player = Player::on(with_tabs(0));
+    assert!(player.does(key(LEFT, true)) == [Answer::Moved(1, 45.0)]);
+    player.menu.open(None);
+    assert!(player.wait(1.0).is_empty());
+    assert!(player.does(key(LEFT, false)).is_empty());
+}
+
+#[test]
+fn each_sudden_page_waits_anew() {
+    let mut player = Player::on(full());
+    player.wait(1.0);
+    player.page.is_sudden = true;
+    player.menu.open(None);
+    player.wait(0.1);
+    assert!(player.taps(ENTER).is_empty() && player.taps(ESCAPE).is_empty());
+    player.wait(0.21);
+    assert!(player.taps(ENTER) == [Answer::Chosen(1)]);
+}
+
+/// Another one that lies on the desk may run out of power.
+#[test]
+fn the_hints_go_by_the_gamepad_in_use() {
+    let mut player = Player::on(full());
+    let other = PadId(9);
+    player.does(Event::PadAdded { pad: PAD, kind: PadKind::Xbox });
+    player.does(Event::PadAdded { pad: other, kind: PadKind::PlayStation });
+    player.does(button(12, true));
+    player.does(Event::PadRemoved(other));
+    assert!(player.menu.device() == Device::Gamepad(PadKind::Xbox));
+    player.does(Event::PadRemoved(PAD));
+    assert!(player.menu.device() == Device::Keyboard);
 }

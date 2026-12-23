@@ -17,13 +17,13 @@ use crate::game::Game;
 use input::Devices;
 use menu::{Answer, Device, Id, Item, Menu, Page, Place};
 use session::Reading;
+use ::settings::Sheet;
 use tb_types::{Aids, CarInfo, Command, Event, Phase, Quad, Texture};
 
 pub enum Screen {
     Start,
     Pause(pause::Pause),
-    Settings,
-    Controls,
+    Settings(Sheet),
     /// After three faults.
     Stopped,
     /// Whether to quit.
@@ -63,6 +63,10 @@ impl Screen {
     fn pass(&mut self, game: &mut Game, frame_time: f64) -> Step {
         match self {
             Screen::Sample(sample) => sample.pass(game, frame_time),
+            Screen::Settings(sheet) => {
+                sheet.pass(frame_time);
+                Step::Stay
+            }
             _ => Step::Stay,
         }
     }
@@ -71,8 +75,7 @@ impl Screen {
         match self {
             Screen::Start => start::page(game),
             Screen::Pause(pause) => pause.page(game),
-            Screen::Settings => settings::page(game),
-            Screen::Controls => controls::page(),
+            Screen::Settings(sheet) => settings::page(sheet, game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(),
             Screen::Sample(sample) => sample.page(),
@@ -83,11 +86,18 @@ impl Screen {
         match self {
             Screen::Start => start::answer(answer, game),
             Screen::Pause(_) => pause::answer(answer),
-            Screen::Settings => settings::answer(answer, game),
-            Screen::Controls => plain(answer),
+            Screen::Settings(sheet) => settings::answer(sheet, answer, game),
             Screen::Stopped => stopped::answer(answer),
             Screen::Quit => quit::answer(answer),
             Screen::Sample(sample) => sample.answer(answer),
+        }
+    }
+
+    /// Whether the page takes an event before anything else can, as while it waits for a new key.
+    fn grabs(&mut self, event: &Event, game: &mut Game) -> bool {
+        match self {
+            Screen::Settings(sheet) => sheet.handle(event, &mut game.settings),
+            _ => false,
         }
     }
 
@@ -142,13 +152,23 @@ pub struct Pages {
 impl Pages {
     /// `letters` is the texture of `canvas::letters()`.
     pub fn new(letters: Texture, devices: &Devices) -> Pages {
-        let device = if devices.has_pads() { Device::Gamepad } else { Device::Keyboard };
-        Pages { menu: Menu::new(letters, device), stack: Vec::new(), seen_fault: None }
+        let pads = devices.pads();
+        let device = pads.last().map_or(Device::Keyboard, |(_, kind)| Device::Gamepad(*kind));
+        let mut menu = Menu::new(letters, device);
+        for (pad, kind) in pads {
+            menu.meet(pad, kind);
+        }
+        Pages { menu, stack: Vec::new(), seen_fault: None }
     }
 
     /// The car waits then.
     pub fn is_open(&self) -> bool {
         !self.stack.is_empty()
+    }
+
+    /// Whether the player uses the mouse on a page, and so has to see it.
+    pub fn has_pointer(&self) -> bool {
+        self.is_open() && self.menu.device() == Device::Mouse
     }
 
     pub fn open_start_screen(&mut self) {
@@ -183,6 +203,10 @@ impl Pages {
     ) -> bool {
         if *event == Event::Quit {
             return false;
+        }
+        if self.stack.last_mut().is_some_and(|open| open.screen.grabs(event, game)) {
+            self.menu.watch(event);
+            return true;
         }
         let was_open = self.is_open();
         let mut goes_on = true;
@@ -304,7 +328,7 @@ impl Pages {
     }
 
     /// The open page. `top` is how much of the window a notice takes, in pixels.
-    pub fn quads(&self, game: &Game, size: (u32, u32), top: f64) -> Vec<Quad> {
+    pub fn quads(&mut self, game: &Game, size: (u32, u32), top: f64) -> Vec<Quad> {
         match self.stack.last() {
             Some(open) => self.menu.quads(&open.screen.page(game), size, top),
             None => Vec::new(),

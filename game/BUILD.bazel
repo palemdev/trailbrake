@@ -9,6 +9,8 @@ _DEPS = [
     "//game/menu",
     "//game/model",
     "//game/session",
+    "//game/settings",
+    "//game/store",
     "//game/view",
     "//sim/car_file",
     "//sim/math",

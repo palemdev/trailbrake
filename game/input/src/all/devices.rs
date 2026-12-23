@@ -1,7 +1,8 @@
 //! What the driver holds, on which device.
 
+use super::controls::{fixed_button, fixed_key, Control, Controls};
 use math::clamp_finite;
-use tb_types::{Aids, Command, Event, PadId, RawInput, Source};
+use tb_types::{Aids, Command, Event, PadId, PadKind, RawInput, Source};
 
 /// The stick has no effect up to the first share of its way, which hides that it never comes back quite to the
 /// centre, and has its full effect from the second one on, which a worn stick may just reach.
@@ -12,19 +13,8 @@ const TAKE_OVER: f64 = 0.05;
 /// How far the mouse moves from straight ahead to full steering, in pixels. The filter makes less of it the faster the
 /// car is, so near the centre, 100 pixels are 2.3 degrees of the road wheels at 30 km/h, and 0.6 at 100 km/h.
 const MOUSE_RANGE: f64 = 800.0;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Button {
-    West,
-    North,
-    Back,
-    Start,
-    LeftShoulder,
-    RightShoulder,
-    PadUp,
-    PadLeft,
-    PadRight,
-}
+/// The slowest and the fastest that the player can make the mouse, as a share of the range above.
+const MOUSE_SPEEDS: (f64, f64) = (0.25, 4.0);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Axis {
@@ -32,22 +22,6 @@ pub(super) enum Axis {
     StickRight,
     LeftTrigger,
     RightTrigger,
-}
-
-/// By SDL's numbers, which go by the place of a button and not by what is printed on it.
-pub(super) fn button_of(button: u32) -> Option<Button> {
-    Some(match button {
-        2 => Button::West,
-        3 => Button::North,
-        4 => Button::Back,
-        6 => Button::Start,
-        9 => Button::LeftShoulder,
-        10 => Button::RightShoulder,
-        11 => Button::PadUp,
-        13 => Button::PadLeft,
-        14 => Button::PadRight,
-        _ => return None,
-    })
 }
 
 /// By SDL's numbers.
@@ -65,68 +39,31 @@ const LEFT_BUTTON: u32 = 1;
 const MIDDLE_BUTTON: u32 = 2;
 const RIGHT_BUTTON: u32 = 3;
 
+/// What a key or a button does.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Control {
-    Left,
-    Right,
-    Throttle,
-    Brake,
-    ShiftUp,
-    ShiftDown,
-    /// Switches steering by mouse on or off.
-    Mouse,
+enum Job {
+    /// For the car's controls and the mouse.
+    Hold(Control),
     Ask(Command),
 }
 
-/// By SDL's numbers. They stand for places, so W, A, S and D are together on every keyboard layout.
-fn control_of_key(scancode: u32) -> Option<Control> {
-    Some(match scancode {
-        // A, and the arrow to the left.
-        4 | 80 => Control::Left,
-        // D, and the arrow to the right.
-        7 | 79 => Control::Right,
-        // W, and the arrow up.
-        26 | 82 => Control::Throttle,
-        // S, and the arrow down.
-        22 | 81 => Control::Brake,
-        // E and Q.
-        8 => Control::ShiftUp,
-        20 => Control::ShiftDown,
-        // R.
-        21 => Control::Ask(Command::Reset),
-        // T.
-        23 => Control::Ask(Command::Recover),
-        // Escape and P.
-        41 | 19 => Control::Ask(Command::TogglePause),
-        // C.
-        6 => Control::Ask(Command::NextCamera),
-        // 1, 2 and 3.
-        30 => Control::Ask(Command::ToggleAbs),
-        31 => Control::Ask(Command::ToggleTractionControl),
-        32 => Control::Ask(Command::ToggleAutomatic),
-        // F5.
-        62 => Control::Ask(Command::ReloadCar),
-        // F10 and F11.
-        67 => Control::Ask(Command::Leave),
-        68 => Control::Ask(Command::ToggleFullscreen),
-        // M.
-        16 => Control::Mouse,
-        _ => return None,
+fn job_of(control: Control) -> Job {
+    Job::Ask(match control {
+        Control::Recover => Command::Recover,
+        Control::Reset => Command::Reset,
+        Control::Pause => Command::TogglePause,
+        Control::NextCamera => Command::NextCamera,
+        Control::Abs => Command::ToggleAbs,
+        Control::TractionControl => Command::ToggleTractionControl,
+        Control::Automatic => Command::ToggleAutomatic,
+        Control::Left
+        | Control::Right
+        | Control::Throttle
+        | Control::Brake
+        | Control::ShiftUp
+        | Control::ShiftDown
+        | Control::Mouse => return Job::Hold(control),
     })
-}
-
-fn control_of_button(button: Button) -> Control {
-    match button {
-        Button::West => Control::Ask(Command::Recover),
-        Button::North => Control::Ask(Command::NextCamera),
-        Button::Back => Control::Ask(Command::Reset),
-        Button::Start => Control::Ask(Command::TogglePause),
-        Button::LeftShoulder => Control::ShiftDown,
-        Button::RightShoulder => Control::ShiftUp,
-        Button::PadUp => Control::Ask(Command::ToggleAutomatic),
-        Button::PadLeft => Control::Ask(Command::ToggleAbs),
-        Button::PadRight => Control::Ask(Command::ToggleTractionControl),
-    }
 }
 
 /// Steering, throttle and brake, as in `RawInput`.
@@ -139,12 +76,28 @@ struct Held {
 
 const NOTHING: Held = Held { steering: 0.0, throttle: 0.0, brake: 0.0 };
 
+impl Held {
+    /// A key or a button is held that is on `control`. Of left and right, the one that comes last counts.
+    fn add(&mut self, control: Option<Control>) {
+        match control {
+            Some(Control::Left) => self.steering = 1.0,
+            Some(Control::Right) => self.steering = -1.0,
+            Some(Control::Throttle) => self.throttle = 1.0,
+            Some(Control::Brake) => self.brake = 1.0,
+            _ => {}
+        }
+    }
+}
+
 struct Pad {
     id: PadId,
+    kind: PadKind,
+    /// On the stick and the triggers.
     held: Held,
     /// What was held when another device took over, or less if it has come back since.
     left_at: Held,
-    pressed: Vec<Button>,
+    /// Buttons that are down and mean something, the last one pressed at the end.
+    pressed: Vec<u32>,
 }
 
 impl Pad {
@@ -187,8 +140,9 @@ struct Mouse {
 impl Mouse {
     const LET_GO: Mouse = Mouse { held: NOTHING, notch: 0.0 };
 
-    fn moved(&mut self, right: f64) {
-        self.held.steering = clamp_finite(self.held.steering - clamp_finite(right, -1e6, 1e6) / MOUSE_RANGE, -1.0, 1.0);
+    fn moved(&mut self, right: f64, speed: f64) {
+        let turned = speed * clamp_finite(right, -1e6, 1e6) / MOUSE_RANGE;
+        self.held.steering = clamp_finite(self.held.steering - turned, -1.0, 1.0);
     }
 
     fn press(&mut self, button: u32, down: bool) {
@@ -248,15 +202,17 @@ enum Device {
 
 /// The state of the keyboard, the mouse and the gamepads. It lives on the main thread.
 ///
-/// The device that was used last counts. The mouse is never used by chance: M switches it on, with the wheel straight
-/// ahead, and M, a key for steering or a gamepad switch it off. Meanwhile its left button is the throttle, the right one
+/// The device that was used last counts. The mouse is never used by chance: its key switches it on, with the wheel
+/// straight ahead, and that key, one for steering or a gamepad switch it off. Meanwhile its left button is the throttle, the right one
 /// the brake, the middle one brings the wheel back to straight ahead, and the scroll wheel shifts. The keys for the
 /// pedals and for shifting work along with it.
 pub struct Devices {
+    controls: Controls,
     /// Scancodes of the keys that are down and mean something, the last one pressed at the end.
     keys: Vec<u32>,
     pads: Vec<Pad>,
     mouse: Mouse,
+    mouse_speed: f64,
     used: Device,
     shift_up: u32,
     shift_down: u32,
@@ -265,13 +221,49 @@ pub struct Devices {
 impl Devices {
     pub fn new() -> Devices {
         Devices {
+            controls: Controls::standard(),
             keys: Vec::new(),
             pads: Vec::new(),
             mouse: Mouse::LET_GO,
+            mouse_speed: 1.0,
             used: Device::Keyboard,
             shift_up: 0,
             shift_down: 0,
         }
+    }
+
+    pub fn controls(&self) -> &Controls {
+        &self.controls
+    }
+
+    /// Lets go of all keys and buttons, so that none goes on with a job that it no longer has. The stick and the triggers
+    /// always have the same, and stay as they stand.
+    pub fn set_controls(&mut self, controls: Controls) {
+        if self.controls != controls {
+            self.controls = controls;
+            self.keys.clear();
+            for i in 0..self.pads.len() {
+                self.pads[i].pressed.clear();
+            }
+        }
+    }
+
+    /// 1 is the standard, and 2 turns the wheel twice as far.
+    pub fn set_mouse_speed(&mut self, speed: f64) {
+        let (slowest, fastest) = MOUSE_SPEEDS;
+        self.mouse_speed = if speed.is_finite() { clamp_finite(speed, slowest, fastest) } else { 1.0 };
+    }
+
+    /// What the buttons are called on the gamepad that is used, or else on the last one that came.
+    pub fn pad_kind(&self) -> PadKind {
+        let mut kind = PadKind::Xbox;
+        for pad in &self.pads {
+            if self.used == Device::Pad(pad.id) {
+                return pad.kind;
+            }
+            kind = pad.kind;
+        }
+        kind
     }
 
     /// The gamepad that is used now, for rumble.
@@ -279,9 +271,13 @@ impl Devices {
         if let Device::Pad(id) = self.used { Some(id) } else { None }
     }
 
-    /// Whether there is a gamepad, used or not.
-    pub fn has_pads(&self) -> bool {
-        !self.pads.is_empty()
+    /// All gamepads, used or not, in the order in which they came.
+    pub fn pads(&self) -> Vec<(PadId, PadKind)> {
+        let mut pads = Vec::new();
+        for pad in &self.pads {
+            pads.push((pad.id, pad.kind));
+        }
+        pads
     }
 
     /// Straight ahead with the mouse's wheel, for a car that was put somewhere else.
@@ -323,8 +319,8 @@ impl Devices {
                 commands.push(Command::Pause);
             }
             Event::Key { scancode, down } => self.key(scancode, down, commands),
-            Event::MouseMove { x, .. } if self.has_mouse() => self.mouse.moved(x as f64),
-            Event::MouseButton { button, down } if self.has_mouse() => self.mouse.press(button, down),
+            Event::MouseMove { x, .. } if self.has_mouse() => self.mouse.moved(x as f64, self.mouse_speed),
+            Event::MouseButton { button, down, .. } if self.has_mouse() => self.mouse.press(button, down),
             Event::MouseWheel { y, .. } if self.has_mouse() => {
                 let way = self.mouse.scrolled(y as f64);
                 if way > 0.0 {
@@ -333,17 +329,13 @@ impl Devices {
                     self.shift_down = self.shift_down.wrapping_add(1);
                 }
             }
-            Event::PadAdded(id) => {
+            Event::PadAdded { pad: id, kind } => {
                 if self.place_of(id).is_none() {
-                    self.pads.push(Pad { id, held: NOTHING, left_at: NOTHING, pressed: Vec::new() });
+                    self.pads.push(Pad { id, kind, held: NOTHING, left_at: NOTHING, pressed: Vec::new() });
                 }
             }
             Event::PadRemoved(id) => self.remove(id, commands),
-            Event::PadButton { pad, button, down } => {
-                if let Some(button) = button_of(button) {
-                    self.button(pad, button, down, commands);
-                }
-            }
+            Event::PadButton { pad, button, down } => self.button(pad, button, down, commands),
             Event::PadAxis { pad, axis, value } => {
                 if let Some(axis) = axis_of(axis) {
                     self.axis(pad, axis, value as f64);
@@ -375,7 +367,11 @@ impl Devices {
     }
 
     fn key(&mut self, scancode: u32, down: bool, commands: &mut Vec<Command>) {
-        let Some(control) = control_of_key(scancode) else { return };
+        let job = match (fixed_key(scancode), self.controls.of_key(scancode)) {
+            (Some(command), _) => Job::Ask(command),
+            (None, Some(control)) => job_of(control),
+            (None, None) => return,
+        };
         let mut place = None;
         for i in 0..self.keys.len() {
             if self.keys[i] == scancode {
@@ -388,14 +384,19 @@ impl Devices {
             }
             (None, true) => {
                 self.keys.push(scancode);
-                self.press(control, Device::Keyboard, commands);
+                self.press(job, Device::Keyboard, commands);
             }
             // A repeat, or the end of a press from before the focus was lost.
             _ => {}
         }
     }
 
-    fn button(&mut self, id: PadId, button: Button, down: bool, commands: &mut Vec<Command>) {
+    fn button(&mut self, id: PadId, button: u32, down: bool, commands: &mut Vec<Command>) {
+        let job = match (fixed_button(button), self.controls.of_button(button)) {
+            (Some(command), _) => Job::Ask(command),
+            (None, Some(control)) => job_of(control),
+            (None, None) => return,
+        };
         let Some(pad) = self.place_of(id) else { return };
         let pressed = &mut self.pads[pad].pressed;
         let mut place = None;
@@ -410,7 +411,7 @@ impl Devices {
             }
             (None, true) => {
                 pressed.push(button);
-                self.press(control_of_button(button), Device::Pad(id), commands);
+                self.press(job, Device::Pad(id), commands);
             }
             _ => {}
         }
@@ -426,12 +427,15 @@ impl Devices {
 
     /// Something new was pressed on `device`. What isn't for driving leaves the source as it is, so that the camera
     /// can be changed on the keyboard without letting go of the gamepad's throttle.
-    fn press(&mut self, control: Control, device: Device, commands: &mut Vec<Command>) {
-        match control {
-            Control::Ask(command) => {
+    fn press(&mut self, job: Job, device: Device, commands: &mut Vec<Command>) {
+        let control = match job {
+            Job::Ask(command) => {
                 commands.push(command);
                 return;
             }
+            Job::Hold(control) => control,
+        };
+        match control {
             Control::Mouse => {
                 let next = if self.has_mouse() { Device::Keyboard } else { Device::Mouse };
                 self.mouse = Mouse::LET_GO;
@@ -440,7 +444,7 @@ impl Devices {
             }
             Control::ShiftUp => self.shift_up = self.shift_up.wrapping_add(1),
             Control::ShiftDown => self.shift_down = self.shift_down.wrapping_add(1),
-            Control::Left | Control::Right | Control::Throttle | Control::Brake => {}
+            _ => {}
         }
         let is_steering = control == Control::Left || control == Control::Right;
         if self.has_mouse() && device == Device::Keyboard && !is_steering {
@@ -471,23 +475,18 @@ impl Devices {
     }
 
     fn held_on(&self, id: PadId) -> Held {
-        match self.place_of(id) {
-            Some(place) => self.pads[place].held,
-            None => NOTHING,
+        let Some(place) = self.place_of(id) else { return NOTHING };
+        let mut held = self.pads[place].held;
+        for &button in &self.pads[place].pressed {
+            held.add(self.controls.of_button(button));
         }
+        held
     }
 
-    /// Of left and right, the one that was pressed last counts.
     fn held_on_keys(&self) -> Held {
         let mut held = NOTHING;
         for &scancode in &self.keys {
-            match control_of_key(scancode) {
-                Some(Control::Left) => held.steering = 1.0,
-                Some(Control::Right) => held.steering = -1.0,
-                Some(Control::Throttle) => held.throttle = 1.0,
-                Some(Control::Brake) => held.brake = 1.0,
-                _ => {}
-            }
+            held.add(self.controls.of_key(scancode));
         }
         held
     }

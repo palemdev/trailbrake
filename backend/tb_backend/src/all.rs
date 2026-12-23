@@ -76,6 +76,16 @@ pub enum Frame {
     Skipped,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MouseMode {
+    /// As it is at the start.
+    Shown,
+    /// No pointer above the window, which it can leave.
+    Hidden,
+    /// The pointer is hidden and stays in the window, so that a mouse can steer without reaching an edge.
+    Captured,
+}
+
 #[derive(Clone, Copy)]
 pub struct Config {
     /// Of the window, in pixels. The window system may choose another size, which comes as `Event::Resized`.
@@ -163,14 +173,31 @@ impl Backend {
         done(ffi::tb_window_restore())
     }
 
-    /// Between a window and one that covers the monitor.
-    pub fn toggle_fullscreen(&mut self) -> Result<(), Error> {
-        done(ffi::tb_window_toggle_fullscreen())
+    /// Covers the monitor or goes back to a window. `Event::Fullscreen` tells what became of it.
+    pub fn set_fullscreen(&mut self, on: bool) -> Result<(), Error> {
+        done(ffi::tb_window_set_fullscreen(if on { 1 } else { 0 }))
     }
 
-    /// Hides the pointer and keeps it in the window, so that a mouse can steer without reaching an edge.
-    pub fn capture_mouse(&mut self, on: bool) -> Result<(), Error> {
-        done(ffi::tb_mouse_capture(if on { 1 } else { 0 }))
+    pub fn set_mouse(&mut self, mode: MouseMode) -> Result<(), Error> {
+        done(ffi::tb_mouse_mode(match mode {
+            MouseMode::Shown => 0,
+            MouseMode::Hidden => 1,
+            MouseMode::Captured => 2,
+        }))
+    }
+
+    /// What the player's keyboard layout calls the key at a place, by SDL's number of it. `None` if it has no name.
+    pub fn key_name(&self, scancode: u32) -> Option<String> {
+        let mut bytes = [0u8; 64];
+        let length = ffi::tb_key_name(scancode, &mut bytes);
+        if length <= 0 || length as usize > bytes.len() {
+            return None;
+        }
+        let mut name = Vec::new();
+        for i in 0..length as usize {
+            name.push(bytes[i]);
+        }
+        String::from_utf8(name).ok()
     }
 
     pub fn stats(&self) -> Result<Stats, Error> {

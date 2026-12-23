@@ -1,0 +1,255 @@
+//! The one list of what the player can set, apart from the keys and buttons.
+//!
+//! To add a setting, add it to `Setting` and to `Setting::ALL`, and give it a row here. Then it is in the file, on its page
+//! and has a default. A name in the file never gets another meaning: what means something else needs a new name.
+
+/// Something with one number: 0 or 1 for a switch, a place in a list for a choice, and percent for a slider.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Setting {
+    Abs,
+    TractionControl,
+    Automatic,
+    Fullscreen,
+    Quality,
+    Scale,
+    SpeedUnit,
+    Camera,
+    FrameRate,
+    Volume,
+    EngineVolume,
+    TyreVolume,
+    Rumble,
+    MouseSpeed,
+}
+
+pub(super) const COUNT: usize = 14;
+
+impl Setting {
+    /// In the order of the pages and the file.
+    pub const ALL: [Setting; COUNT] = [
+        Setting::Abs,
+        Setting::TractionControl,
+        Setting::Automatic,
+        Setting::Fullscreen,
+        Setting::Quality,
+        Setting::Scale,
+        Setting::SpeedUnit,
+        Setting::Camera,
+        Setting::FrameRate,
+        Setting::Volume,
+        Setting::EngineVolume,
+        Setting::TyreVolume,
+        Setting::Rumble,
+        Setting::MouseSpeed,
+    ];
+
+    /// In `ALL`.
+    pub(super) fn place(self) -> usize {
+        for i in 0..COUNT {
+            if Setting::ALL[i] == self {
+                return i;
+            }
+        }
+        0
+    }
+
+    /// Whether it makes a sound louder, which one has to hear to set it.
+    pub fn is_heard(self) -> bool {
+        self.row().tab == Tab::Sound
+    }
+
+    pub(super) fn row(self) -> Row {
+        match self {
+            Setting::Abs => Row {
+                tab: Tab::Driving,
+                name: "abs",
+                label: "ABS",
+                help: "Keeps braked wheels from locking.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::TractionControl => Row {
+                tab: Tab::Driving,
+                name: "traction_control",
+                label: "Traction control",
+                help: "Keeps driven wheels from spinning.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Automatic => Row {
+                tab: Tab::Driving,
+                name: "automatic_shifting",
+                label: "Automatic shifting",
+                help: "You can still shift yourself at any time.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Fullscreen => Row {
+                tab: Tab::Display,
+                name: "fullscreen",
+                label: "Fullscreen",
+                help: "F11 switches it at any time.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            // `Values::graphics` knows what these two mean.
+            Setting::Quality => Row {
+                tab: Tab::Display,
+                name: "quality",
+                label: "Quality",
+                help: "Shadows and surfaces. Automatic is medium, or low without a graphics card.",
+                range: Range::Choice {
+                    names: &["automatic", "low", "medium", "high"],
+                    labels: &["Automatic", "Low", "Medium", "High"],
+                },
+                default: 0.0,
+            },
+            Setting::Scale => Row {
+                tab: Tab::Display,
+                name: "scale",
+                label: "Resolution of the world",
+                help: "Less is faster and less sharp. Automatic is 100%, or 70% with the low quality.",
+                range: Range::Choice {
+                    names: &["automatic", "50", "60", "70", "80", "90", "100"],
+                    labels: &["Automatic", "50%", "60%", "70%", "80%", "90%", "100%"],
+                },
+                default: 0.0,
+            },
+            Setting::SpeedUnit => Row {
+                tab: Tab::Display,
+                name: "speed_unit",
+                label: "Unit of speed",
+                help: "",
+                range: Range::Choice { names: &["km/h", "mph"], labels: &["km/h", "mph"] },
+                default: 0.0,
+            },
+            Setting::Camera => Row {
+                tab: Tab::Display,
+                name: "camera",
+                label: "Camera",
+                help: "The next drive begins with the one you used last.",
+                range: Range::Choice {
+                    names: &["behind", "cockpit", "bonnet", "above"],
+                    labels: &["Behind the car", "In the cockpit", "On the bonnet", "From above"],
+                },
+                default: 0.0,
+            },
+            Setting::FrameRate => Row {
+                tab: Tab::Display,
+                name: "frame_rate",
+                label: "Show the frame rate",
+                help: "At the top right while you drive.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Volume => Row {
+                tab: Tab::Sound,
+                name: "volume",
+                label: "Overall volume",
+                help: "",
+                range: VOLUME,
+                default: 100.0,
+            },
+            Setting::EngineVolume => Row {
+                tab: Tab::Sound,
+                name: "engine",
+                label: "Engine",
+                help: "",
+                range: VOLUME,
+                default: 100.0,
+            },
+            Setting::TyreVolume => Row {
+                tab: Tab::Sound,
+                name: "tyres",
+                label: "Tyres",
+                help: "They tell you when the car begins to slide.",
+                range: VOLUME,
+                default: 100.0,
+            },
+            Setting::Rumble => Row {
+                tab: Tab::Controls,
+                name: "rumble",
+                label: "Rumble",
+                help: "How strongly the gamepad shakes.",
+                range: Range::Percent { least: 0.0, most: 100.0, step: 5.0 },
+                default: 100.0,
+            },
+            Setting::MouseSpeed => Row {
+                tab: Tab::Controls,
+                name: "mouse_speed",
+                label: "Mouse speed",
+                help: "How far the mouse turns the steering wheel, if you steer with it.",
+                range: Range::Percent { least: 25.0, most: 400.0, step: 5.0 },
+                default: 100.0,
+            },
+        }
+    }
+}
+
+const VOLUME: Range = Range::Percent { least: 0.0, most: 100.0, step: 5.0 };
+
+/// A part of the settings, on the screen and in the file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Tab {
+    Driving,
+    Display,
+    Sound,
+    Controls,
+}
+
+impl Tab {
+    pub(super) const ALL: [Tab; 4] = [Tab::Driving, Tab::Display, Tab::Sound, Tab::Controls];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Tab::Driving => "Driving",
+            Tab::Display => "Display",
+            Tab::Sound => "Sound",
+            Tab::Controls => "Controls",
+        }
+    }
+
+    /// Of the section in the file.
+    pub(super) fn section(self) -> &'static str {
+        match self {
+            Tab::Driving => "driving",
+            Tab::Display => "display",
+            Tab::Sound => "sound",
+            Tab::Controls => "controls",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Range {
+    Switch,
+    /// `names` are for the file.
+    Choice { names: &'static [&'static str], labels: &'static [&'static str] },
+    Percent { least: f64, most: f64, step: f64 },
+}
+
+pub(super) struct Row {
+    pub(super) tab: Tab,
+    /// In the file.
+    pub(super) name: &'static str,
+    pub(super) label: &'static str,
+    pub(super) help: &'static str,
+    pub(super) range: Range,
+    pub(super) default: f64,
+}
+
+impl Row {
+    /// The nearest value that it can have, and the default for what isn't a number.
+    pub(super) fn fitted(&self, value: f64) -> f64 {
+        if !value.is_finite() {
+            return self.default;
+        }
+        match self.range {
+            Range::Switch => if value > 0.5 { 1.0 } else { 0.0 },
+            Range::Choice { names, .. } => {
+                math::clamp(value.round(), 0.0, (names.len() as f64 - 1.0).max(0.0))
+            }
+            Range::Percent { least, most, .. } => math::clamp(value, least, most),
+        }
+    }
+}

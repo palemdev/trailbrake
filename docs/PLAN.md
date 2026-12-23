@@ -125,7 +125,7 @@ Simulation faults. A panic aborts the game, and a check after the step cannot ca
 - Car and track files are validated when loaded. `step` may assume valid parameters.
 - Every table lookup clamps its index, and every divisor is checked before use.
 - A non-finite or out-of-range value sets a fault. `step` returns the fault, and the faulted state stops integrating. The fault is part of the snapshot, so replays agree.
-- The session layer recovers: it restores the last good snapshot, resets the car to the track, invalidates the lap and logs the event. Three faults within ten seconds pause the session with a message.
+- The session layer recovers: it restores the last good snapshot, resets the car to the track, invalidates the lap and logs the event. Three faults within ten seconds stop the drive, and a page says so.
 - Tests treat any fault as a failure.
 
 ## 4. Stack
@@ -168,6 +168,8 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 
 | Area | States | Rules |
 |---|---|---|
+| Program | Loading, Driving, Menu (a stack of pages), Ending | The car drives only while no page is open. Lost focus, a lost gamepad and a minimised window open the pause, and the third fault in ten seconds opens a page that takes the place of all others. The end saves the settings. |
+| Settings file | Read, Changed, Saving, Refused | One save at a time, a second after the last change. A change during a save is saved after it. A damaged file moves aside first. After a refusal, the next change tries again. |
 | Session | Loading, Ready, Running, Paused, Resetting, Recovering, Closing | A reset or a fault changes the epoch and invalidates the current lap. A reset requested during recovery replaces it. |
 | Simulation clock | Running, Paused, Stopped | Ticks are numbered. If the thread falls more than 20 ticks behind real time, it drops the debt and counts the event. Shutdown stops and joins the simulation thread, then audio, then the backend. |
 | Input device | Connected, Disconnected | On disconnect, steering and throttle go to zero and the session pauses. Losing window focus pauses too. |

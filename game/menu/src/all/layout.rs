@@ -1,7 +1,10 @@
 //! Where everything on a page is, in units of the design. Drawing and pointing both go by it.
 
+use super::navigation::{Device, Press};
 use super::page::{Item, Kind, Page, Place};
 use canvas::{wrapped, Canvas, Grid};
+use math::{clamp_finite, divide_or};
+use tb_types::PadKind;
 
 /// Heights of a capital.
 pub(super) const TITLE: f64 = 26.0;
@@ -11,6 +14,18 @@ pub(super) const SMALL: f64 = 12.0;
 pub(super) const PAD: f64 = 36.0;
 /// From one line of a text to the next.
 pub(super) const LINE: f64 = 26.0;
+/// How far the mark of the focus reaches beyond the texts.
+pub(super) const REACH: f64 = 20.0;
+/// The way of a slider.
+pub(super) const BAR: f64 = 200.0;
+/// Between a slider's bar and the right edge, for its value.
+pub(super) const VALUE: f64 = 84.0;
+/// Of an arrow beside the value of a choice.
+pub(super) const ARROW: f64 = 24.0;
+/// Of a tab, with the line below it.
+pub(super) const TAB: f64 = 41.0;
+/// Of a hint.
+pub(super) const CHIP: f64 = 26.0;
 
 const DESIGN_HEIGHT: f64 = 1080.0;
 /// Between the panel and the window's edge.
@@ -24,8 +39,29 @@ const HELP: f64 = 68.0;
 const HINTS: f64 = 60.0;
 /// Text that is still larger than this share of its design is read well in a small window.
 const LEAST_SCALE: f64 = 0.75;
+/// A page that is a bit too long gets smaller, down to this share. A longer one keeps its size, and its list scrolls.
+const LEAST_SHRINKING: f64 = 0.8;
+/// A list that scrolls has at least room for this, so that a small window shows more than one row.
+const LEAST_LIST: f64 = 3.0 * HEADING;
 /// The most lines of a text and of an item that is one.
 const LINES: usize = 3;
+/// The share of the panel's width at which a table's second column and a fact's value begin.
+const COLUMN: f64 = 0.36;
+/// How far from a slider's bar a click still counts for it.
+const NEAR_BAR: f64 = 12.0;
+
+/// What the layout goes by, besides the page.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct View {
+    /// How much of the window is taken above, in pixels.
+    pub(super) top: f64,
+    /// The first item of the list to show, if it scrolls.
+    pub(super) first: usize,
+    pub(super) focus: Option<usize>,
+    /// Whether the list scrolls to the focus.
+    pub(super) follows: bool,
+    pub(super) device: Device,
+}
 
 /// An item's place, over the panel's whole width.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +71,22 @@ pub(super) struct Row {
     pub(super) height: f64,
     /// Of an item that is a text.
     pub(super) lines: Vec<String>,
+    /// The right end of the arrow to the choice before this one.
+    pub(super) before: f64,
+}
+
+/// What a button does now, at the bottom of the page. A click on it does the same.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Hint {
+    pub(super) x: f64,
+    /// Of the button's name with what is around it.
+    pub(super) chip: f64,
+    /// Of all of it.
+    pub(super) width: f64,
+    pub(super) button: String,
+    /// Beside the button's name. Empty if that says it all.
+    pub(super) what: String,
+    pub(super) press: Option<Press>,
 }
 
 pub(super) struct Layout {
@@ -46,16 +98,43 @@ pub(super) struct Layout {
     pub(super) text: Vec<String>,
     pub(super) text_top: f64,
     pub(super) tabs_top: f64,
+    /// Of what scrolls.
+    pub(super) list_top: f64,
+    pub(super) list_height: f64,
+    /// Only those in sight.
     pub(super) rows: Vec<Row>,
+    /// The first item in sight that scrolls.
+    pub(super) first: usize,
+    /// Which part of the list is in sight, from 0 to 1, if not all of it.
+    pub(super) part: Option<(f64, f64)>,
     /// `None` for a page whose items have no help.
     pub(super) help_top: Option<f64>,
     pub(super) hints_top: f64,
+    pub(super) hints: Vec<Hint>,
+}
+
+/// What is at a place in the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Spot {
+    Tab(usize),
+    Item(usize, Part),
+    Hint(Press),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Part {
+    Whole,
+    /// A slider's bar, with the share of its way.
+    Bar(f64),
+    /// The arrow to the choice before this one.
+    Before,
+    Cell(usize),
 }
 
 fn width_of(place: Place) -> f64 {
     match place {
         Place::Side => 620.0,
-        Place::Centre => 860.0,
+        Place::Wide | Place::Centre => 860.0,
         // Between the gauges in the lower corners.
         Place::Bar => 1080.0,
     }
@@ -65,71 +144,342 @@ fn has_help(item: &Item) -> bool {
     item.is_selectable() && (!item.help.is_empty() || item.why_not.is_some())
 }
 
-/// `top` is how much of the window is taken above, in pixels.
-pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, top: f64) -> Layout {
+/// Where a table's other column begins and how wide it is.
+pub(super) fn column(width: f64, count: usize, at: usize) -> (f64, f64) {
+    let start = COLUMN * width;
+    let wide = (width - PAD - start) / count.max(1) as f64;
+    (start + wide * at as f64, wide)
+}
+
+/// The most that the value of a choice takes.
+pub(super) fn word_room(width: f64) -> f64 {
+    0.5 * (width - 2.0 * PAD) - 72.0
+}
+
+/// The left end of a slider's bar.
+pub(super) fn bar_left(width: f64) -> f64 {
+    width - PAD - VALUE - BAR
+}
+
+/// The page in the window. The list scrolls if it is too long.
+pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     let window = canvas.window();
+    let top = view.top;
     let width = width_of(page.place);
     let (wide, high) = (window.w.max(1.0), (window.h - top).max(1.0));
-    let mut scale = (window.h / DESIGN_HEIGHT).max(LEAST_SCALE).min(wide / (width + 2.0 * MARGIN));
-    let mut made = stacked(canvas, page, width, scale);
+    let largest = (window.h / DESIGN_HEIGHT).max(LEAST_SCALE).min(wide / (width + 2.0 * MARGIN));
+    let mut scale = largest;
+    let mut made = Stack::of(canvas, page, width, scale);
     // Lines may break in other places at another size, so it is tried again.
     for _ in 0..4 {
-        let fitting = high / (made.height + 2.0 * MARGIN);
+        let whole = high / (made.around() + made.list() + 2.0 * MARGIN);
+        let least = high / (made.around() + made.list().min(LEAST_LIST) + 2.0 * MARGIN);
+        let fitting = if whole < LEAST_SHRINKING * largest { largest } else { whole }.min(least);
         if scale <= fitting {
             break;
         }
         scale = fitting;
-        made = stacked(canvas, page, width, scale);
+        made = Stack::of(canvas, page, width, scale);
     }
-    let (w, h) = (scale * width, scale * made.height);
+    let room = high / scale - 2.0 * MARGIN - made.around();
+    let mut place = made.with_list(page, view, width, room);
+    for row in &mut place.rows {
+        if let Kind::Choice { options, at } = &page.items[row.item].kind {
+            let word = options.get(*at).map_or("", |option| option.as_str());
+            let wide = divide_or(canvas.measure(word, scale * TEXT), scale, 0.0);
+            row.before = width - PAD - ARROW - wide.min(word_room(width)) - 12.0;
+        }
+    }
+    let (w, h) = (scale * width, scale * place.height);
     let middle = top + 0.5 * (window.h - top - h);
+    // The tabs stay under the pointer, however long the page of each is.
+    let middle = if page.tabs.is_empty() { middle } else { middle.min(top + scale * MARGIN) };
     let (x, y) = match page.place {
-        Place::Side => (2.0 * scale * MARGIN, middle),
+        Place::Side | Place::Wide => (2.0 * scale * MARGIN, middle),
         Place::Centre => (0.5 * (window.w - w), middle),
         Place::Bar => (0.5 * (window.w - w), window.h - h - scale * MARGIN),
     };
     // A narrow window has no room for the larger distance.
-    made.grid = Grid { x: x.min(window.w - w - scale * MARGIN).max(0.0), y: y.max(0.0), scale };
-    made
+    place.grid = Grid { x: x.min(window.w - w - scale * MARGIN).max(0.0), y: y.max(0.0), scale };
+    let item = view.focus.and_then(|focus| page.items.get(focus));
+    place.hints = hints(canvas, scale, width, page, item, view.device);
+    place
 }
 
-/// One thing below the other.
-fn stacked(canvas: &Canvas<'_>, page: &Page, width: f64, scale: f64) -> Layout {
-    let room = scale * (width - 2.0 * PAD);
-    let text = if page.text.is_empty() {
-        Vec::new()
-    } else {
-        wrapped(canvas, &page.text, scale * TEXT, room, LINES)
-    };
-    let text_top = HEAD;
-    let mut y = text_top;
-    if !text.is_empty() {
-        y += LINE * text.len() as f64 + 16.0;
-    }
-    let tabs_top = y;
-    if !page.tabs.is_empty() {
-        y += TABS;
-    }
-    let mut rows = Vec::new();
-    for (item, it) in page.items.iter().enumerate() {
-        let mut lines = Vec::new();
-        let height = match &it.kind {
-            Kind::Heading(_) => HEADING,
-            Kind::Fact(_) => FACT,
-            Kind::Text => {
-                lines = wrapped(canvas, &it.label, scale * SMALL, room, LINES);
-                LINE * lines.len() as f64 + 8.0
-            }
-            _ => ROW,
+/// One thing below the other, before it is known how much of the list is in sight.
+struct Stack {
+    text: Vec<String>,
+    tabs_top: f64,
+    list_top: f64,
+    /// Where each item begins, from the first one, and where the last one ends.
+    tops: Vec<f64>,
+    /// Of the items that are texts, with their places.
+    texts: Vec<(usize, Vec<String>)>,
+    has_help: bool,
+}
+
+impl Stack {
+    fn of(canvas: &Canvas<'_>, page: &Page, width: f64, scale: f64) -> Stack {
+        let room = scale * (width - 2.0 * PAD);
+        let text = if page.text.is_empty() {
+            Vec::new()
+        } else {
+            wrapped(canvas, &page.text, scale * TEXT, room, LINES)
         };
-        rows.push(Row { item, top: y, height, lines });
-        y += height;
+        let mut y = HEAD;
+        if !text.is_empty() {
+            y += LINE * text.len() as f64 + 16.0;
+        }
+        let tabs_top = y;
+        if !page.tabs.is_empty() {
+            y += TABS;
+        }
+        let list_top = y;
+        let mut tops = vec![0.0];
+        let mut texts = Vec::new();
+        let mut end = 0.0;
+        for (i, item) in page.items.iter().enumerate() {
+            end += match &item.kind {
+                Kind::Heading(_) => HEADING,
+                Kind::Fact(_) => FACT,
+                Kind::Text => {
+                    let lines = wrapped(canvas, &item.label, scale * SMALL, room, LINES);
+                    let height = LINE * lines.len() as f64 + 8.0;
+                    texts.push((i, lines));
+                    height
+                }
+                _ => ROW,
+            };
+            tops.push(end);
+        }
+        Stack { text, tabs_top, list_top, tops, texts, has_help: page.items.iter().any(has_help) }
     }
-    let help_top = if page.items.iter().any(has_help) { Some(y + 12.0) } else { None };
-    if help_top.is_some() {
-        y += HELP;
+
+    /// The height of the whole list.
+    fn list(&self) -> f64 {
+        self.tops[self.tops.len() - 1]
     }
-    let hints_top = y + 8.0;
-    let grid = Grid { x: 0.0, y: 0.0, scale };
-    Layout { grid, width, height: hints_top + HINTS, text, text_top, tabs_top, rows, help_top, hints_top }
+
+    /// The height of all but the list.
+    fn around(&self) -> f64 {
+        self.list_top + if self.has_help { 12.0 + HELP } else { 0.0 } + 8.0 + HINTS
+    }
+
+    /// `room` is the height that the list may have.
+    fn with_list(mut self, page: &Page, view: &View, width: f64, room: f64) -> Layout {
+        let count = page.items.len();
+        // Numbers that should be equal may differ a little.
+        let room = room + 0.01;
+        let is_whole = count == 0 || self.list() <= room;
+        // The headings of a table stay above it.
+        let fixed = match page.items.first() {
+            Some(Item { kind: Kind::Heading(columns), .. }) if !is_whole && count > 1 && !columns.is_empty() => 1,
+            _ => 0,
+        };
+        let below = self.tops[fixed];
+        let (first, end) = if is_whole { (0, count) } else { self.in_sight(page, view, fixed, room - below) };
+        let mut rows = Vec::new();
+        for item in (0..fixed).chain(first..end) {
+            let mut lines = Vec::new();
+            for (place, its) in &mut self.texts {
+                if *place == item {
+                    lines = std::mem::take(its);
+                }
+            }
+            let above = if item < fixed { 0.0 } else { self.tops[first] - below };
+            let top = self.list_top + self.tops[item] - above;
+            rows.push(Row { item, top, height: self.tops[item + 1] - self.tops[item], lines, before: 0.0 });
+        }
+        let whole = self.list();
+        let list_height = if is_whole { whole } else { room };
+        let part = if is_whole {
+            None
+        } else {
+            let share = |at: usize| divide_or(self.tops[at] - below, whole - below, 0.0);
+            Some((share(first), share(end)))
+        };
+        let mut y = self.list_top + list_height;
+        let help_top = if self.has_help { Some(y + 12.0) } else { None };
+        if help_top.is_some() {
+            y += 12.0 + HELP;
+        }
+        let hints_top = y + 8.0;
+        Layout {
+            grid: Grid { x: 0.0, y: 0.0, scale: 1.0 },
+            width,
+            height: hints_top + HINTS,
+            text: self.text,
+            text_top: HEAD,
+            tabs_top: self.tabs_top,
+            list_top: self.list_top + below,
+            list_height: list_height - below,
+            rows,
+            first,
+            part,
+            help_top,
+            hints_top,
+            hints: Vec::new(),
+        }
+    }
+
+    /// Whether the items from `first` to `last` fit.
+    fn fits(&self, first: usize, last: usize, room: f64) -> bool {
+        self.tops[last + 1] - self.tops[first] <= room
+    }
+
+    /// The first item to show, and the one after the last. The first `fixed` ones don't scroll.
+    fn in_sight(&self, page: &Page, view: &View, fixed: usize, room: f64) -> (usize, usize) {
+        let count = page.items.len();
+        let mut first = view.first.clamp(fixed, count - 1);
+        if let (Some(focus), true) = (view.focus, view.follows) {
+            // The headings above the focus are to be seen with it, and so is what comes after the last one of all.
+            let mut from = focus;
+            while from > fixed && !page.items[from - 1].is_selectable() {
+                from -= 1;
+            }
+            let mut to = focus;
+            while to + 1 < count && !page.items[to + 1].is_selectable() {
+                to += 1;
+            }
+            if to + 1 < count {
+                to = focus;
+            }
+            while first < from && !self.fits(first, to, room) {
+                first += 1;
+            }
+            first = first.min(from);
+            while first < focus && !self.fits(first, focus, room) {
+                first += 1;
+            }
+        }
+        // No empty place below the last item.
+        while first > fixed && self.fits(first - 1, count - 1, room) {
+            first -= 1;
+        }
+        let mut end = first + 1;
+        while end < count && self.fits(first, end, room) {
+            end += 1;
+        }
+        (first, end)
+    }
+}
+
+/// Which buttons do what now, by the device in use. The mouse needs none, but for what it can click on.
+fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<&Item>, device: Device) -> Vec<Hint> {
+    // The keys, a pad for the Xbox, and one for the PlayStation.
+    let by_device = |names: [&'static str; 3]| match device {
+        Device::Keyboard => names[0],
+        Device::Gamepad(PadKind::Xbox) => names[1],
+        Device::Gamepad(PadKind::PlayStation) => names[2],
+        Device::Mouse => "",
+    };
+    let is_mouse = device == Device::Mouse;
+    let mut found: Vec<(&str, &str, Option<Press>)> = Vec::new();
+    if let Some(item) = item {
+        if item.why_not.is_none() {
+            if !is_mouse {
+                let choose = by_device(["Enter", "A", "Cross"]);
+                let (button, what) = match item.kind {
+                    Kind::Switch(_) => (choose, "Switch"),
+                    Kind::Slider { .. } => ("< >", "Change"),
+                    Kind::Choice { .. } => (choose, "Next"),
+                    _ => (choose, "Choose"),
+                };
+                found.push((button, what, None));
+            }
+            if let Some(second) = &item.second {
+                found.push(if is_mouse {
+                    ("Right click", second, None)
+                } else {
+                    (by_device(["Delete", "X", "Square"]), second, Some(Press::Second))
+                });
+            }
+        }
+    }
+    if let Some(back) = &page.back {
+        found.push((by_device(["Escape", "B", "Circle"]), back, Some(Press::Back)));
+    }
+    if page.tabs.len() > 1 && !is_mouse {
+        found.push((by_device(["Page up, down", "LB RB", "L1 R1"]), "Tabs", None));
+    }
+    let measured = |text: &str| divide_or(canvas.measure(text, scale * SMALL), scale, 0.0);
+    let mut hints = Vec::new();
+    let mut x = PAD;
+    for (button, what, press) in found {
+        let (button, what) = if button.is_empty() { (what, "") } else { (button, what) };
+        let chip = measured(button) + 16.0;
+        let whole = if what.is_empty() { chip } else { chip + 10.0 + measured(what) };
+        // What doesn't fit is left out. The most useful ones come first.
+        if x + whole > width - PAD + 1.0 {
+            break;
+        }
+        hints.push(Hint { x, chip, width: whole, button: String::from(button), what: String::from(what), press });
+        x += whole + 28.0;
+    }
+    hints
+}
+
+impl Layout {
+    /// What is at a place in the window's pixels.
+    pub(super) fn spot(&self, page: &Page, at: [i32; 2]) -> Option<Spot> {
+        // The middle of the pixel.
+        let x = divide_or(at[0] as f64 + 0.5 - self.grid.x, self.grid.scale, -1.0);
+        let y = divide_or(at[1] as f64 + 0.5 - self.grid.y, self.grid.scale, -1.0);
+        let is_in = |from: f64, size: f64, value: f64| value >= from && value < from + size;
+        let right = self.width - PAD;
+        let count = page.tabs.len();
+        if count > 0 && is_in(self.tabs_top - 8.0, TAB + 8.0, y) && is_in(PAD, right - PAD, x) {
+            let tab = ((x - PAD) / (right - PAD) * count as f64) as usize;
+            return Some(Spot::Tab(tab.min(count - 1)));
+        }
+        if is_in(PAD - REACH, right - PAD + 2.0 * REACH, x) {
+            for row in &self.rows {
+                if is_in(row.top, row.height, y) {
+                    let item = &page.items[row.item];
+                    if !item.is_selectable() {
+                        return None;
+                    }
+                    return Some(Spot::Item(row.item, self.part_of(row, item, x)));
+                }
+            }
+        }
+        if is_in(self.hints_top + 28.0 - 0.7 * CHIP, 1.4 * CHIP, y) {
+            for hint in &self.hints {
+                if is_in(hint.x, hint.width, x) {
+                    return hint.press.map(Spot::Hint);
+                }
+            }
+        }
+        None
+    }
+
+    fn part_of(&self, row: &Row, item: &Item, x: f64) -> Part {
+        match &item.kind {
+            Kind::Slider { .. } => {
+                let left = bar_left(self.width);
+                if x >= left - NEAR_BAR && x <= left + BAR + NEAR_BAR { Part::Bar(self.share_at(x)) } else { Part::Whole }
+            }
+            Kind::Choice { .. } if x >= row.before - 1.5 * ARROW && x < row.before + 6.0 => Part::Before,
+            Kind::Cells(cells) => {
+                for i in 0..cells.len() {
+                    let (left, wide) = column(self.width, cells.len(), i);
+                    if x >= left - 8.0 && x < left + wide - 8.0 {
+                        return Part::Cell(i);
+                    }
+                }
+                Part::Whole
+            }
+            _ => Part::Whole,
+        }
+    }
+
+    /// The share of a slider's way that is at `x`.
+    fn share_at(&self, x: f64) -> f64 {
+        clamp_finite((x - bar_left(self.width)) / BAR, 0.0, 1.0)
+    }
+
+    /// The same for a pixel of the window, while a slider is dragged.
+    pub(super) fn dragged(&self, at: [i32; 2]) -> f64 {
+        self.share_at(divide_or(at[0] as f64 + 0.5 - self.grid.x, self.grid.scale, 0.0))
+    }
 }

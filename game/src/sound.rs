@@ -9,11 +9,11 @@
 //! unplayed, and uses the count only to put that right. So each frame adds as much sound as it lasted, which the voice
 //! needs to be even.
 
-use audio::{Voice, Volumes};
+use audio::{example, Voice, Volumes};
 use math::clamp;
 use session::Reading;
 use tb_backend::Backend;
-use tb_types::{CarInfo, Phase};
+use tb_types::{CarInfo, Phase, Snapshot};
 
 /// Samples per second.
 pub const RATE: u32 = 48_000;
@@ -33,11 +33,12 @@ const FORGETTING: f64 = 0.05;
 const RESERVE: f64 = 0.25;
 /// So many frames in a row whose sound was gone at once mean that there is no device.
 const LOST_FRAMES: u32 = 10;
+/// How long one hears the example after the last change of a volume, in s.
+const EXAMPLE: f64 = 1.5;
 
 pub struct Sound {
     voice: Voice,
-    /// Of everything, from 0 to 1.
-    volume: f64,
+    volumes: Volumes,
     samples: Vec<f32>,
     /// How much sound isn't played yet, in s.
     unplayed: f64,
@@ -49,13 +50,16 @@ pub struct Sound {
     next_voice: Option<Voice>,
     lost_frames: u32,
     is_on: bool,
+    example: Snapshot,
+    /// Seconds that are left of it.
+    example_time: f64,
 }
 
 impl Sound {
-    pub fn new(car: &CarInfo, volume: f64) -> Sound {
+    pub fn new(car: &CarInfo, volumes: Volumes) -> Sound {
         Sound {
-            voice: voice(car, volume),
-            volume,
+            voice: voice(car, volumes),
+            volumes,
             samples: Vec::new(),
             unplayed: 0.0,
             longest_frame: 0.0,
@@ -63,19 +67,27 @@ impl Sound {
             next_voice: None,
             lost_frames: 0,
             is_on: true,
+            example: example(car),
+            example_time: 0.0,
         }
     }
 
     pub fn change_car(&mut self, car: &CarInfo) {
-        self.next_voice = Some(voice(car, self.volume));
+        self.next_voice = Some(voice(car, self.volumes));
+        self.example = example(car);
     }
 
-    pub fn set_volume(&mut self, volume: f64) {
-        self.volume = volume;
-        self.voice.set_volumes(volumes(volume));
+    pub fn set_volumes(&mut self, volumes: Volumes) {
+        self.volumes = volumes;
+        self.voice.set_volumes(volumes);
         if let Some(next) = &mut self.next_voice {
-            next.set_volumes(volumes(volume));
+            next.set_volumes(volumes);
         }
+    }
+
+    /// Lets one hear how loud it is, while the car waits.
+    pub fn try_out(&mut self) {
+        self.example_time = EXAMPLE;
     }
 
     /// Once per frame. Gives how many seconds were still queued, or `None` without sound. The game goes on without it, so
@@ -100,6 +112,7 @@ impl Sound {
             ahead = ahead.max(RESERVE);
         }
         self.was_running = Some(is_running);
+        self.example_time = if is_running { 0.0 } else { (self.example_time - frame_time).max(0.0) };
 
         let queued = queued as f64 / RATE as f64;
         self.unplayed = clamp(self.unplayed - frame_time, queued, queued + BLOCK);
@@ -112,7 +125,14 @@ impl Sound {
                 self.voice.play(None, &mut self.samples);
                 self.voice = next;
             } else {
-                self.voice.play(if is_running { Some(&reading.latest) } else { None }, &mut self.samples);
+                let heard = if is_running {
+                    Some(&reading.latest)
+                } else if self.example_time > 0.0 {
+                    Some(&self.example)
+                } else {
+                    None
+                };
+                self.voice.play(heard, &mut self.samples);
             }
             self.is_on = backend.push_audio(&self.samples).is_ok() && self.is_heard(backend);
         }
@@ -127,12 +147,8 @@ impl Sound {
     }
 }
 
-fn volumes(volume: f64) -> Volumes {
-    Volumes { engine: volume, tyres: volume, around: volume }
-}
-
-fn voice(car: &CarInfo, volume: f64) -> Voice {
+fn voice(car: &CarInfo, volumes: Volumes) -> Voice {
     let mut voice = Voice::new(car, RATE);
-    voice.set_volumes(volumes(volume));
+    voice.set_volumes(volumes);
     voice
 }

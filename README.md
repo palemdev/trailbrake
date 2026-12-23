@@ -2,7 +2,7 @@
 
 A sim racing game with its own engine and physics, written in [Rattle](https://github.com/anthropics/rattle). The name is a working title.
 
-**Status:** M0, the test of Rattle, is done, and the project goes on with it. The results are in [docs/SPIKES.md](docs/SPIKES.md), and the plan is in [docs/PLAN.md](docs/PLAN.md). M1a, the first drive, and M1b, the real car and track, are accepted too. Next is M1c, the feel of the car. `tools/install-test` installs it as "Trailbrake Test", and `tools/play` builds and starts the checkout. The controls are in [docs/M1B.md](docs/M1B.md). [docs/CONVENTIONS.md](docs/CONVENTIONS.md) tells how the code is laid out.
+**Status:** M0, the test of Rattle, is done, and the project goes on with it. The results are in [docs/SPIKES.md](docs/SPIKES.md), and the plan is in [docs/PLAN.md](docs/PLAN.md). M1a, the first drive, and M1b, the real car and track, are accepted too. Next is M1c, the feel of the car. `tools/install-test` installs it as "Trailbrake Test", and `tools/play` builds and starts the checkout. The start screen shows the controls, and both keep their settings and recordings in `~/.local/share/trailbrake-test-data`, apart from those of the released game. [docs/CONVENTIONS.md](docs/CONVENTIONS.md) tells how the code is laid out.
 
 ## Setup
 

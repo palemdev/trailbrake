@@ -1,0 +1,169 @@
+//! What the thread does with the disk.
+
+use super::names;
+use super::{Answer, Entry, Outcome, Problem};
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Read, Write};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+/// On Windows, a virus scanner may have a new file open for a moment, and then it can't be renamed.
+const TRIES: u32 = 3;
+const BETWEEN_TRIES_MS: u64 = 25;
+/// An unfinished file is left over if it is older than this, in seconds. Another game may be writing a younger one.
+const LEFT_OVER: u64 = 60;
+/// Folders in folders, as deep as names go.
+const DEPTH: u32 = 4;
+/// No more files than this are looked at for leftovers, since the player may have chosen a folder with anything in it.
+const MOST_LOOKED_AT: u32 = 10_000;
+
+fn problem(error: io::Error) -> Problem {
+    if error.kind() == ErrorKind::NotFound { Problem::Missing } else { Problem::Other(format!("{error}")) }
+}
+
+/// For a path that is being made, so nothing can be missing.
+fn trouble(what: &str, path: &str, error: io::Error) -> Problem {
+    Problem::Other(format!("can't {what} {path}: {error}"))
+}
+
+#[unconfined]
+pub(super) fn write(path: &str, bytes: &[u8]) -> Outcome {
+    if let Some((folder, _)) = path.rsplit_once('/') {
+        fs::create_dir_all(folder).map_err(|error| trouble("make the folder", folder, error))?;
+    }
+    let unfinished = names::unfinished(path, std::process::id());
+    let written = match filled(&unfinished, bytes) {
+        Ok(()) => moved(&unfinished, path),
+        Err(error) => Err(error),
+    };
+    match written {
+        Ok(()) => Ok(Answer::Done),
+        Err(error) => {
+            let _ = fs::remove_file(&unfinished);
+            Err(trouble("write", path, error))
+        }
+    }
+}
+
+/// The file is on the disk and closed after this, since Windows renames no open one.
+#[unconfined]
+fn filled(path: &str, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
+#[unconfined]
+fn moved(from: &str, to: &str) -> io::Result<()> {
+    insisting(|| fs::rename(from, to))
+}
+
+#[unconfined]
+pub(super) fn insisting(mut rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
+    let mut tries = 1;
+    loop {
+        match rename() {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                if tries >= TRIES || error.kind() == ErrorKind::NotFound {
+                    return Err(error);
+                }
+            }
+        }
+        tries += 1;
+        thread::sleep(Duration::from_millis(BETWEEN_TRIES_MS));
+    }
+}
+
+#[unconfined]
+pub(super) fn read(path: &str, most: usize, is_whole: bool) -> Outcome {
+    // Opening something else than a file, such as a pipe, may wait forever.
+    if !fs::metadata(path).map_err(problem)?.is_file() {
+        return Err(Problem::Other(format!("{path} isn't a file")));
+    }
+    let file = File::open(path).map_err(problem)?;
+    let mut bytes = Vec::new();
+    // One more than allowed shows that there are too many.
+    let limit = if is_whole { (most as u64).saturating_add(1) } else { most as u64 };
+    file.take(limit).read_to_end(&mut bytes).map_err(problem)?;
+    if bytes.len() > most { Err(Problem::TooLarge) } else { Ok(Answer::Bytes(bytes)) }
+}
+
+#[unconfined]
+pub(super) fn list(folder: &str, ending: &str) -> Outcome {
+    let mut files = Vec::new();
+    let entries = match fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Answer::Files(files)),
+        Err(error) => return Err(problem(error)),
+    };
+    for entry in entries {
+        let Ok(entry) = entry else { continue };
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        let Some(stem) = name.strip_suffix(ending) else { continue };
+        // Only what can be read by its name again.
+        if names::plain(stem).is_none_or(|plain| plain != stem) {
+            continue;
+        }
+        let Ok(metadata) = entry.metadata() else { continue };
+        if metadata.is_file() {
+            let modified = metadata.modified().map_or(0, seconds_since_1970);
+            files.push(Entry { name: String::from(stem), bytes: metadata.len(), modified });
+        }
+    }
+    files.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    Ok(Answer::Files(files))
+}
+
+fn seconds_since_1970(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH).map_or(0, |passed| passed.as_secs())
+}
+
+#[unconfined]
+pub(super) fn rename(from: &str, to: &str) -> Outcome {
+    if let Some((folder, _)) = to.rsplit_once('/') {
+        if fs::metadata(from).is_ok() {
+            fs::create_dir_all(folder).map_err(|error| trouble("make the folder", folder, error))?;
+        }
+    }
+    moved(from, to).map(|()| Answer::Done).map_err(problem)
+}
+
+#[unconfined]
+pub(super) fn delete(path: &str) -> Outcome {
+    fs::remove_file(path).map(|()| Answer::Done).map_err(problem)
+}
+
+/// Removes the unfinished files that a crash left over. It doesn't matter if that fails.
+#[unconfined]
+pub(super) fn tidy(folder: &str) {
+    let mut left = MOST_LOOKED_AT;
+    tidy_within(folder, DEPTH, &mut left);
+}
+
+#[unconfined]
+fn tidy_within(folder: &str, depth: u32, left: &mut u32) {
+    let Ok(entries) = fs::read_dir(folder) else { return };
+    let now = seconds_since_1970(SystemTime::now());
+    for entry in entries {
+        if *left == 0 {
+            return;
+        }
+        *left -= 1;
+        let Ok(entry) = entry else { continue };
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        // Of the entry itself, so a link leads nowhere.
+        let Ok(metadata) = entry.metadata() else { continue };
+        let path = format!("{folder}/{name}");
+        if metadata.is_dir() {
+            if depth > 1 {
+                tidy_within(&path, depth - 1, left);
+            }
+        } else if names::is_unfinished(&name) && metadata.is_file() {
+            let modified = metadata.modified().map_or(now, seconds_since_1970);
+            if now > modified.saturating_add(LEFT_OVER) {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+}

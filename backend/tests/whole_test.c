@@ -167,8 +167,9 @@ static void call_all_refused(int32_t one, int32_t other) {
     REFUSED(tb_window_set_size(100, 100));
     REFUSED(tb_window_minimise());
     REFUSED(tb_window_restore());
-    REFUSED(tb_window_toggle_fullscreen());
-    REFUSED(tb_mouse_capture(1));
+    REFUSED(tb_window_set_fullscreen(1));
+    REFUSED(tb_mouse_mode(1));
+    REFUSED(tb_key_name(26, bad, many));
     REFUSED(tb_stats(bad));
     REFUSED(tb_graphics_set(TB_QUALITY_LOW, 100));
     REFUSED(tb_mesh_create(bad, many, bad, many));
@@ -237,7 +238,7 @@ static void poll_events(void) {
         count = CALL(tb_poll_events(events, COUNT(events)));
         CHECK(count >= 0 && count <= (int32_t)COUNT(events));
         for (int32_t i = 0; i < count; i++) {
-            CHECK(events[i].kind >= TB_EVENT_QUIT && events[i].kind <= TB_EVENT_PAD_AXIS);
+            CHECK(events[i].kind >= TB_EVENT_QUIT && events[i].kind <= TB_EVENT_FULLSCREEN);
             kinds_seen |= 1u << events[i].kind;
         }
     } while (count == (int32_t)COUNT(events));
@@ -583,13 +584,20 @@ static void window_case(uint32_t flags) {
     EXPECT(TB_OK, tb_window_minimise()); // sway leaves the window as it is
     (void)play(200);
     EXPECT(TB_OK, tb_window_restore());
-    EXPECT(TB_OK, tb_window_toggle_fullscreen());
+    kinds_seen = 0;
+    EXPECT(TB_OK, tb_window_set_fullscreen(1));
     play_until_size(1920, 1080);
-    EXPECT(TB_OK, tb_window_toggle_fullscreen());
+    EXPECT(TB_OK, tb_window_set_fullscreen(1));
+    (void)play(200);
+    play_until_size(1920, 1080);
+    CHECK(kinds_seen & 1u << TB_EVENT_FULLSCREEN);
+    EXPECT(TB_OK, tb_window_set_fullscreen(0));
     play_until_size(520, 310);
-    EXPECT(TB_OK, tb_mouse_capture(1));
-    EXPECT(TB_OK, tb_mouse_capture(1));
-    EXPECT(TB_OK, tb_mouse_capture(0));
+    EXPECT(TB_OK, tb_mouse_mode(TB_MOUSE_CAPTURED));
+    EXPECT(TB_OK, tb_mouse_mode(TB_MOUSE_CAPTURED));
+    EXPECT(TB_OK, tb_mouse_mode(TB_MOUSE_HIDDEN));
+    EXPECT(TB_OK, tb_mouse_mode(TB_MOUSE_SHOWN));
+    EXPECT(TB_ERR_ARGUMENT, tb_mouse_mode(3));
     (void)play(200);
 
     // Hidden and shown while frames are drawn. A window that nobody sees gets no answer from the
@@ -661,8 +669,9 @@ static void test_headless(void) {
     EXPECT(TB_ERR_STATE, tb_window_set_size(100, 100));
     EXPECT(TB_ERR_STATE, tb_window_minimise());
     EXPECT(TB_ERR_STATE, tb_window_restore());
-    EXPECT(TB_ERR_STATE, tb_window_toggle_fullscreen());
-    EXPECT(TB_ERR_STATE, tb_mouse_capture(1));
+    EXPECT(TB_ERR_STATE, tb_window_set_fullscreen(1));
+    EXPECT(TB_ERR_STATE, tb_mouse_mode(1));
+    EXPECT(TB_ERR_STATE, tb_key_name(26, NULL, 0));
     EXPECT(TB_ERR_STATE, tb_audio_push(NULL, 0));
     EXPECT(TB_ERR_STATE, tb_audio_queued());
     const TbStats now = stats();

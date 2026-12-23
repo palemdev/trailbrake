@@ -38,6 +38,7 @@ if [ "${1:-}" = --remove ]; then
     rm -rf "$place" "$place.old" "$place.new"
     rm -f "$entry" "$icons"/*/apps/"$id".{png,svg}
     refresh
+    [ ! -e "$data/$id-data" ] || echo "install-test: the settings and recordings stay in $data/$id-data"
     echo "install-test: removed"
     exit
 fi
@@ -92,8 +93,10 @@ cat > "$place.new/start" <<'END'
 # Starts the installed test version. What it says goes to log.txt, and a failure also to a notification.
 here=$(dirname "$(realpath "$0")")
 export SDL_APP_ID=trailbrake-test
+# Its settings and recordings are its own, so it can't harm those of the released game.
+data=${XDG_DATA_HOME:-$HOME/.local/share}/trailbrake-test-data
 "$here/empty-workspace"
-"$here/game" --name "Trailbrake Test ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders"@COMPARE@ "$@" \
+"$here/game" --name "Trailbrake Test ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders" --data "$data"@COMPARE@ "$@" \
     > "$here/log.txt" 2>&1
 status=$?
 if [ "$status" != 0 ]; then

@@ -4,7 +4,7 @@ use super::map::Map;
 use super::number::{clock, difference, fixed};
 use super::gauges::{AMBER, BLUE, INK, QUIET};
 use super::tyre::{grip, Grip};
-use super::Hud;
+use super::{Hud, Style};
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
 use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Ribs, Snapshot, SurfaceKind, Wheel, WHITE};
@@ -523,13 +523,38 @@ fn only_letters_that_exist_are_written() {
 }
 
 #[test]
+fn the_driver_chooses_the_style() {
+    let mut hud = Hud::new(&car(), WHITE);
+    let mut stalled = driving();
+    stalled.is_stalled = true;
+    let count = |hud: &Hud, snapshot: &Snapshot| hud.quads(snapshot, Phase::Running, 144.0, FULL_HD).len();
+    let (before, before_stalled) = (count(&hud, &driving()), count(&hud, &stalled));
+    let mut style = Style { is_mph: true, has_frame_rate: true, throttle: String::from("right trigger or \u{fc}W") };
+    hud.set_style(&style);
+    // 120 km/h are 75 mph, which has one digit less and one letter less. A letter that the typeface lacks is a question mark.
+    assert!(count(&hud, &driving()) == before - 2);
+    assert!(count(&hud, &stalled) == before_stalled - 2 + 4);
+    // `144 fps` has six letters on a panel of 7 quads.
+    style.has_frame_rate = false;
+    hud.set_style(&style);
+    assert!(count(&hud, &driving()) == before - 2 - 6 - 7);
+    // The longest name of a key stays on the panel, which is 480 wide in the middle.
+    style.throttle = "WW ".repeat(30);
+    hud.set_style(&style);
+    for quad in hud.quads(&stalled, Phase::Running, 144.0, FULL_HD) {
+        let is_advice = quad.y > 151.0 + 60.0 && quad.y < 151.0 + 104.0 && quad.x > 400.0 && quad.x < 1500.0;
+        assert!(!is_advice || (quad.x >= 720.0 && quad.x + quad.w <= 1200.0));
+    }
+}
+
+#[test]
 fn a_stalled_engine_is_explained() {
     let hud = Hud::new(&car(), WHITE);
     let count = |snapshot: &Snapshot, phase: Phase| hud.quads(snapshot, phase, 60.0, FULL_HD).len();
     let mut stalled = driving();
     stalled.is_stalled = true;
-    // "Engine stalled" and what to do have 13 and 40 letters, on a panel of 7 quads.
-    assert!(count(&stalled, Phase::Running) == count(&driving(), Phase::Running) + 13 + 40 + 7);
+    // "Engine stalled" and what to do have 13 and 37 letters, on a panel of 7 quads.
+    assert!(count(&stalled, Phase::Running) == count(&driving(), Phase::Running) + 13 + 37 + 7);
     assert!(count(&stalled, Phase::Paused) == count(&driving(), Phase::Paused));
     // Beside a menu, the display is the same but for messages.
     assert!(count(&driving(), Phase::Paused) == count(&driving(), Phase::Running));

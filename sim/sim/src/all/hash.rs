@@ -93,6 +93,7 @@ impl Fnv {
             wheel_spin,
             drive_torque,
             freed,
+            blind,
             stuck,
             probing,
             looseness,
@@ -109,6 +110,7 @@ impl Fnv {
         self.add_floats(wheel_spin);
         self.add_floats([slope, drive_torque, freed[0], freed[1]]);
         self.add_floats([stuck, probing, looseness, apart]);
+        self.add_float(blind);
         self.add_floats(turning);
         self.add_floats(brakes);
         self.add_float(throttle);

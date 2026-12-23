@@ -10,6 +10,10 @@ const LEAST_SPEED: f64 = 0.7;
 /// Throttle by slip, in 1/s, and by how fast that changes.
 const BY_SLIP: f64 = 25.0;
 const BY_CHANGE: f64 = 5.0;
+/// The tail comes out when the car slides to the outside, by this angle in rad, and the wheels get this share of their slip
+/// then. One slip for every ground would be too much on a damp road, or too little on a dry one.
+const TAIL_OUT: f64 = 0.07;
+const LEAST_TAIL: f64 = 0.3;
 const OPENS: f64 = 5.0;
 const CLOSES: f64 = 40.0;
 
@@ -32,7 +36,10 @@ pub(super) fn advance(
         return 1.0;
     }
     let least = LEAST_SPEED + 3.0 * state.looseness;
-    let goal = target(&params.traction_control, (1.45 * turning_share(state)).min(1.0))
+    // The body points further into the turn than it goes.
+    let slides = -state.left * math::sign(sensors.yaw_rate) / state.forward.abs().max(5.0);
+    let goal = clamp(1.0 - slides / TAIL_OUT, LEAST_TAIL, 1.0)
+        * target(&params.traction_control, (1.45 * turning_share(state)).min(1.0))
         .max(least / state.forward.abs().max(2.0));
     let rate = clamp(BY_SLIP * (goal - slip) - BY_CHANGE * change * clamp(2.5 * slip / goal - 1.5, 0.0, 1.0), -CLOSES, OPENS);
     let before = state.caps.throttle.min(if rate < 0.0 { sensors.throttle } else { 1.0 });

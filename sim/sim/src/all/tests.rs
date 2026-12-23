@@ -470,7 +470,7 @@ fn aids_keep_the_wheels_turning() {
 #[test]
 fn no_number_of_the_aids_may_be_a_nan() {
     let good = rolling_at(10.0);
-    for case in 0..25 {
+    for case in 0..26 {
         let mut state = good;
         let aids = &mut state.aids;
         match case {
@@ -488,6 +488,7 @@ fn no_number_of_the_aids_may_be_a_nan() {
             21 => aids.stuck = f64::NAN,
             22 => aids.probing = f64::NAN,
             23 => aids.looseness = f64::NAN,
+            24 => aids.blind = f64::NAN,
             _ => (aids.apart, aids.drive_slip) = (f64::NAN, 0.0),
         }
         expect_fault(&RUBBER, state, Fault::NotFinite);
@@ -517,6 +518,33 @@ fn the_gyroscope_leans_with_the_car() {
     assert!(near(super::compose::sensors(&state, &REST).yaw_rate, 0.7, 1e-12));
 }
 
+/// If the wheels turn too slowly for the car, the control unit doesn't know better.
+#[test]
+fn the_control_unit_only_knows_what_its_sensors_say() {
+    let car = car();
+    let mut state = rolling_at(20.0);
+    state.chassis.velocity = vec3(30.0, 0.0, 0.0);
+    step(&car, &FLAT, &mut state, &REST).unwrap();
+    assert!(near(state.aids.forward, 20.0, 0.6));
+}
+
+#[test]
+fn a_cap_works_in_the_tick_that_sets_it() {
+    let car = car();
+    let (mut bare, mut aided) = (rolling_at(30.0), rolling_at(30.0));
+    let brake = ControlInput { brake: 1.0, ..REST };
+    for _ in 0..200 {
+        step(&car, &FLAT, &mut bare, &brake).unwrap();
+        step(&car, &FLAT, &mut aided, &ControlInput { aids: Aids::ALL, ..brake }).unwrap();
+        let is_held = aided.aids.caps.brakes[0] < 1.0;
+        assert!(is_held == (aided.powertrain.wheel_spin[0] > bare.powertrain.wheel_spin[0]));
+        if is_held {
+            return;
+        }
+    }
+    panic!("ABS never did anything");
+}
+
 /// Of a car whose axles have nothing in common, since many a car has the same wheels at both.
 #[test]
 fn the_control_unit_knows_its_car() {
@@ -526,7 +554,12 @@ fn the_control_unit_knows_its_car() {
     (car.chassis.front.unsprung_mass, car.chassis.rear.unsprung_mass) = (20.0, 35.0);
     (car.powertrain.brake_torque, car.powertrain.brake_bias) = (4000.0, 0.75);
     let build = super::compose::build_of(&car);
-    assert!(build.radius == [0.28, 0.33] && build.aside == [0.7, 0.8]);
+    // The rolling radius is a third of the tyre's sink less.
+    let (front, rear) = (&car.chassis.front, &car.chassis.rear);
+    let load = 0.5 * build.mass * GRAVITY / (front.position - rear.position);
+    assert!(near(build.radius[0], 0.28 + load * rear.position / (3.0 * front.tyre_stiffness), 1e-12));
+    assert!(near(build.radius[1], 0.33 - load * front.position / (3.0 * rear.tyre_stiffness), 1e-12));
+    assert!(build.aside == [0.7, 0.8]);
     assert!(build.ahead == [car.chassis.front.position, car.chassis.rear.position] && build.ahead[1] < 0.0);
     assert!(build.brake_torque == [1500.0, 500.0] && build.mass == car.chassis.sprung_mass + 110.0);
     assert!(build.wheel_inertia == car.powertrain.wheel_inertia && build.steering_lock == car.chassis.steering_lock);

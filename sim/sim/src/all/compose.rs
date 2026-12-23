@@ -5,7 +5,7 @@
 //! same step as on the wheels. If they came a step late, a car held by its brakes would creep.
 
 use aids::{AidsParams, Build, Caps, Sensors};
-use chassis::{ChassisParams, WheelContact, WheelForce};
+use chassis::{AxleParams, ChassisParams, WheelContact, WheelForce};
 use math::{clamp, clamp_finite, vec3, Vec3};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
 use tb_types::{ControlInput, Fault, Ground, Road, Surface, GRAVITY};
@@ -71,13 +71,19 @@ pub(super) struct Aiding<'a> {
 pub(super) fn build_of(car: &super::Car) -> Build {
     let (front, rear) = (&car.chassis.front, &car.chassis.rear);
     let drive = &car.powertrain;
+    let mass = car.chassis.sprung_mass + 2.0 * (front.unsprung_mass + rear.unsprung_mass);
+    // The tread keeps most of its length, so the rolling radius follows a third of what the car's weight presses in.
+    let rolls = |axle: &AxleParams, other: &AxleParams| {
+        let share = math::divide_or(other.position, other.position - axle.position, 0.5);
+        axle.tyre_radius - math::divide_or(mass * GRAVITY * share, 6.0 * axle.tyre_stiffness, 0.0)
+    };
     Build {
         ahead: [front.position, rear.position],
         aside: [0.5 * front.track, 0.5 * rear.track],
-        radius: [front.tyre_radius, rear.tyre_radius],
+        radius: [rolls(front, rear), rolls(rear, front)],
         steering_lock: car.chassis.steering_lock,
         wheel_inertia: drive.wheel_inertia,
-        mass: car.chassis.sprung_mass + 2.0 * (front.unsprung_mass + rear.unsprung_mass),
+        mass,
         drag: car.chassis.drag,
         brake_torque: [
             0.5 * drive.brake_torque * drive.brake_bias,

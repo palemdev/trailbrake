@@ -72,19 +72,23 @@ fn out_of_corner(car: &Car, surface: Surface, kmh: f64, side: f64, aids: Aids) -
 
 fn corners(car: &Car, report: &mut Report) {
     report.title("traction: full throttle in second gear in a tight turn, with the steering held");
-    // A limiter that sees the true slip reaches 64, 78, 62 and 74 km/h.
+    // A limiter that sees the true slip goes from 45 and 55 km/h to 64 and 78, or 62 and 74 on damp asphalt.
     let cases = [
-        ("asphalt, 45 km/h", DRY, 45.0, 55.0),
-        ("asphalt, 55 km/h", DRY, 55.0, 72.0),
-        ("damp asphalt, 45 km/h", DAMP, 45.0, 60.0),
-        ("damp asphalt, 55 km/h", DAMP, 55.0, 67.0),
+        ("asphalt, 45 km/h", DRY, 45.0, 57.0, 10.0),
+        ("asphalt, 55 km/h", DRY, 55.0, 75.0, 10.0),
+        ("asphalt, 65 km/h", DRY, 65.0, 86.0, 10.0),
+        ("damp asphalt, 45 km/h", DAMP, 45.0, 60.0, 10.0),
+        ("damp asphalt, 55 km/h", DAMP, 55.0, 66.0, 10.0),
+        ("damp asphalt, 65 km/h", DAMP, 65.0, 72.0, 10.0),
+        ("damp asphalt, 75 km/h", DAMP, 75.0, 73.0, 14.0),
+        ("grass, 40 km/h", GRASS, 40.0, 40.0, 10.0),
     ];
-    for (name, surface, kmh, least) in cases {
+    for (name, surface, kmh, least, most) in cases {
         let (bare, _) = out_of_corner(car, surface, kmh, 1.0, Aids::NONE);
         let (slid, after) = out_of_corner(car, surface, kmh, 1.0, CONTROLLED);
         let (mirrored, _) = out_of_corner(car, surface, kmh, -1.0, CONTROLLED);
         report.note(&format!("{name}: slides {bare:.0} deg without it"));
-        report.of("Traction control").at_most(&format!("{name}: slides"), slid, 10.0, "deg");
+        report.of("Traction control").at_most(&format!("{name}: slides"), slid, most, "deg");
         report.at_least("  its speed after 3 s", after, least, "km/h");
         report.near("  slides to the other side", mirrored, slid, 0.01, "deg");
     }

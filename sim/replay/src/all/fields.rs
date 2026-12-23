@@ -103,8 +103,8 @@ fields! {
         engine_speed, is_stalled, gear, next_gear, shift_left, queued_shift, seen_up, seen_down, wheel_spin,
     }
     AidsState {
-        is_awake, push_forward, push_left, forward, left, slope, wheel_spin, drive_torque, freed, stuck, probing, looseness,
-        apart, turning, is_braking, drive_slip, caps,
+        is_awake, push_forward, push_left, forward, left, slope, wheel_spin, drive_torque, freed, blind, stuck, probing,
+        looseness, apart, turning, is_braking, drive_slip, caps,
     }
     Caps { brakes, throttle }
     Blow { tick, speed }

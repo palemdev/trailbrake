@@ -73,14 +73,14 @@ As the prototype showed, one law for every wheel does better than switching betw
 - **What turns a wheel** follows from its own acceleration and its brake's torque: the road, and at the back also the engine. A brake of just that torque holds the slip where it is, and a little less or more brings it to the target. So a wheel that is already locked is let go too. The rate is limited by the tyre's lag, a relaxation length of 0.15 m.
 - **Front wheels each for itself, rear wheels by the worse one,** so that the rear keeps the car straight. With one side on grass, the front brakes part at a limited rate, and less the more the car turns beyond what the steering explains. If the tail comes out, the rear wheels get less slip.
 - **The target falls with cornering,** by a function that TC shares.
-- **Loose ground** slows the car by more than the air and the tyres' grip explain. The target rises with that, up to 0.32 in gravel, where a fixed one needed 57.7 m from 100 km/h instead of 43.3.
+- **Loose ground** slows the car by more than the air, the tyres and turned front wheels explain. The target rises with that, up to 0.32 in gravel, where a fixed one needed 57.7 m from 100 km/h instead of 43.3.
 - **Below 7 km/h ABS lets go,** and takes hold again above 10 km/h, so the car stops fully and holds on a slope. This applies to ABS alone, not to TC. ABS doesn't work backwards.
 
 ### TC
 
 - Each rear wheel's speed is compared with the reference, corrected for the turn. The target is a slip ratio that falls with cornering, but never less than a slip speed of 0.7 m/s, and more on loose ground, or the car would dig itself into gravel.
 - The cap follows the slip and its change. It doesn't rise during a shift.
-- **Slip alone is enough.** No corner row needs the yaw rate.
+- **A tail that comes out takes back more.** One target for turning is too much on a damp road or too little on a dry one, so it falls with the car's slide as the control unit estimates it, down to 30% at 0.07 rad.
 - It never brakes a wheel and never steers. A slide with the foot off the throttle is still the driver's.
 
 ### Settings
@@ -88,7 +88,7 @@ As the prototype showed, one law for every wheel does better than switching betw
 - `types` gets `Aids { has_abs, has_traction_control }` in `RawInput` and `ControlInput`. The game owns the setting and stamps it on every `RawInput`, a script's too. The filter passes it on and the recorder writes it. So a switch in mid-lap plays back alike.
 - `NONE` has both off, so existing manoeuvres and labs go on testing the bare car. The game starts with both on; `--no-abs` and `--no-tc` start without. The setting survives resets, recoveries and reloads, and isn't saved between runs, since there is no settings file until M2.
 - Switching takes effect on the next tick, on and off, without a ramp. Twice within one frame is no change. Letting go of a pedal opens its caps at once.
-- A reset, a recovery or a reload starts the aids from `aids::initial`, with the car at rest. Numbers in their state that aren't finite, or are out of range, are a fault (`fault.rs`).
+- A reset, a recovery or a reload starts the aids from `aids::initial`, with the car at rest. Numbers in their state that aren't finite are a fault (`fault.rs`). The caps can't leave 0 to 1, whatever the state is.
 - `Snapshot` gets `aids: AidsReport { brakes, throttle, reference_speed }`, read from the state and not returned by the step, which would cost time.
 - Target slips and rates go into the car file as `[abs]` and `[traction_control]`, required like every other field.
 
@@ -165,6 +165,22 @@ A change to `types` proves every crate again, so all shared changes come togethe
 ### Step 5: review, then the second test version
 
 An agent that hasn't worked on it reviews before the owner drives: signs, units and frames, what goes into `Sensors`, slopes and banking, and everything in the physics that changed since the M1b review. It plants bugs, and the checks have to notice them. Then `./ci.sh`, `game/check.sh` and `tools/install-test`.
+
+**Done.** The review planted 60 bugs. The checks missed 17 of them, and tests notice each now. It found five faults, all in what the control unit believes:
+
+| It took | Which cost | Now |
+|---|---|---|
+| Turned front wheels on asphalt for loose ground, since a part of their push to the side goes backwards | 17 to 22° of slide at full throttle and full stick; the car didn't steer under full brakes | At most 4°. The balance of forces has the front wheels' angle in it. |
+| A slope for loose ground, or gravel for a slope | 76.9 m on gravel 20% downhill, where locked wheels take 64.5 m; slower up a damp hill than without TC | At 15%, 50.1 m against 56.8 m, and quicker up the hill than without |
+| The slope before braking for the slope during it | Up to 46% longer stops than with locked wheels, from 160 km/h | Shorter in every case of `simlab hills`. A wheel that ABS has let go of puts the speed and the slope right. |
+| A wheel that hops over a hump for a faster car | 8 m from 100 km/h | 2.6 m, where the true speed would lose 2.1 m |
+| A car parked on more than 21% for one that rolls | Crept with the brake held | Stands |
+
+Two more came up on the way. The control unit took the unloaded tyre's radius, and so 1.7% too much speed. And a foot that let up and came down again found the brakes nearly shut, which took 85 m instead of 63 m with a pumped pedal.
+
+TC was tuned with the first fault in it. With `slip_turning` at 0.095 and the rule for the tail, the car leaves dry corners at 58 and 77 km/h where it was 56 and 74, and slides by at most 10° up to 65 km/h on damp asphalt, where 65 gave 17° before.
+
+**Known limits.** Half a pedal, pumped four times a second, stops 9% later with ABS than without. At 75 km/h on damp asphalt, full throttle with the steering held slides the car by 12°. The control unit knows the torque on the driveshafts exactly, where a real one would estimate it from the engine.
 
 ### Step 6: balance and speed
 

@@ -6,7 +6,7 @@
 
 use super::reference::GroundSpeed;
 use super::{LOOSE_SLIP, target, turning_share, AidsParams, AidsState, Build, Sensors};
-use math::clamp;
+use math::{clamp, divide_or};
 use tb_types::Aids;
 
 /// ABS stops below the first of these speeds in m/s, and begins above the second one. They are 7 and 10 km/h.
@@ -44,19 +44,25 @@ const LEAST_TAIL: f64 = 0.2;
 /// Finds what turns each wheel, and from it what the ground does: what slows the car and isn't the air or a tyre's grip
 /// is ground that gives way.
 pub(super) fn weigh(build: &Build, state: &mut AidsState, sensors: &Sensors, ground: &GroundSpeed, dt: f64) {
-    let mut force = 0.0;
+    let mut held = [0.0; 2];
     for wheel in 0..4 {
         let axle = wheel / 2;
         let gained = build.wheel_inertia * (sensors.wheel_spin[wheel] - state.wheel_spin[wheel]) / dt;
         let braked = build.brake_torque[axle] * sensors.brake.min(state.caps.brakes[wheel]);
         state.turning[wheel] += dt / AVERAGED * (gained + braked - state.turning[wheel]);
-        force += state.turning[wheel] / build.radius[axle];
+        held[axle] += state.turning[wheel] / build.radius[axle];
     }
     // A standing wheel's brake does less than it could.
     let stands = sensors.wheel_spin.iter().any(|spin| spin.abs() < 1.0);
-    let held = force - state.drive_torque / build.radius[1];
+    // Front wheels that are turned push to the car's side, and that a part of it backwards.
+    let front_share = divide_or(-build.ahead[1], build.ahead[0] - build.ahead[1], 0.5);
+    let aside = build.mass * front_share * state.push_left;
+    let front = divide_or(held[0] + aside * ground.sin, ground.cos, held[0]);
+    let rear = held[1] - state.drive_torque / build.radius[1];
     let speed = state.forward;
-    let extra = -build.mass * ground.gain - build.drag * speed * speed.abs() - held;
+    // The accelerometer shows what pushes the car, and no slope is a part of that.
+    let pushed = build.mass * (ground.gain + state.slope);
+    let extra = -pushed - build.drag * speed * speed.abs() - front - rear;
     let loose = clamp((extra / build.mass - LOOSE.0) / (LOOSE.1 - LOOSE.0), 0.0, 1.0);
     if !stands && speed > 1.0 {
         state.looseness += dt / LOOKS * (loose - state.looseness);
@@ -116,8 +122,10 @@ pub(super) fn advance(
         return [1.0; 4];
     }
     for wheel in 0..4 {
-        let before = state.caps.brakes[wheel].min(if was_on { 1.0 } else { sensors.brake });
-        caps[wheel] = clamp(caps[wheel], before - CLOSES * dt, before + OPENS * dt);
+        let before = state.caps.brakes[wheel].min(sensors.brake);
+        let cap = clamp(caps[wheel], before - CLOSES * dt, before + OPENS * dt);
+        // A foot that lets up and comes down again finds the brake as open as at first.
+        caps[wheel] = if cap < sensors.brake { cap } else { 1.0 };
     }
     caps
 }

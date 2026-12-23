@@ -169,6 +169,8 @@ fn slips_out_of_range_are_refused() {
         assert!(!AidsParams { abs: Slips { slip, slip_turning: 0.05 }, ..PARAMS }.is_valid());
         assert!(!AidsParams { traction_control: Slips { slip: 0.1, slip_turning: slip }, ..PARAMS }.is_valid());
     }
+    // A turn never leaves more than a straight line.
+    assert!(!AidsParams { abs: Slips { slip: 0.1, slip_turning: 0.11 }, ..PARAMS }.is_valid());
 }
 
 /// Rolling in a steady turn without slip, with another radius and track at each axle.
@@ -277,4 +279,119 @@ fn short_slides_dont_add_up() {
         has_probed = has_probed || state.probing > 0.0;
     }
     assert!(!has_probed);
+}
+
+/// At an even speed uphill the accelerometer shows gravity's part.
+#[test]
+fn it_learns_the_slope_from_rolling_wheels() {
+    let climb = |push: f64, ticks: usize| {
+        let mut state = initial();
+        run(&mut state, Aids::NONE, &rolling(20.0), 200);
+        state.push_forward = push;
+        run(&mut state, Aids::NONE, &rolling(20.0), ticks);
+        state
+    };
+    // It takes some tenths of a second, or each bump would be a slope.
+    let soon = climb(1.0, 50).slope;
+    assert!(soon > 0.02 && soon < 0.1);
+    let state = climb(1.0, 4000);
+    assert!(near(state.slope, 0.98, 0.01) && near(state.forward, 20.0, 0.01));
+    assert!(near(climb(12.0, 4000).slope, 2.5, 1e-9) && near(climb(-12.0, 4000).slope, -2.5, 1e-9));
+}
+
+/// Once ABS has let go of a wheel, that shows how far the speed has gone wrong, and the slope that did it.
+#[test]
+fn a_freed_wheel_puts_the_speed_and_the_slope_right() {
+    let mut state = initial();
+    // However long it rolled before, only the braking counts.
+    run(&mut state, Aids::NONE, &rolling(30.0), 3000);
+    state.push_forward = -4.0;
+    let mut speed = 30.0;
+    for i in 0..2300 {
+        // An unseen slope takes 1 m/s^2 more, and the wheels nearly lock until their brakes are let go.
+        speed -= 5.0 * DT;
+        if i == 2000 {
+            assert!(near(state.forward, speed + 2.0, 0.25));
+            state.caps.brakes = [0.0; 4];
+        }
+        let share = if i < 2000 { 0.8 } else { 1.0 };
+        let sensors = Sensors { brake: if i < 2000 { 1.0 } else { 0.04 }, ..rolling(share * speed) };
+        run(&mut state, Aids::NONE, &sensors, 1);
+    }
+    assert!(near(state.forward, speed, 0.2) && near(state.slope, 1.0, 0.2));
+}
+
+/// How loose it takes the ground to be when the car is slowed by so much more, in m/s^2, than by its tyres.
+fn looseness(build: &Build, steering: f64, push_left: f64, slope: f64, more: f64) -> f64 {
+    let brake = 0.9;
+    let angle = steering * build.steering_lock;
+    // Each front wheel pushes to the side and brakes, and both of these turn with it.
+    let front = 2.0 * build.brake_torque[0] * brake / build.radius[0];
+    let rear = 2.0 * build.brake_torque[1] * brake / build.radius[1];
+    let share = build.ahead[1] / (build.ahead[1] - build.ahead[0]);
+    let (sin, cos) = (elementary::sin(angle), elementary::cos(angle));
+    let aside = (build.mass * share * push_left + front * sin) / cos;
+    let mut state = initial();
+    state.is_awake = true;
+    state.slope = slope;
+    state.forward = 20.0;
+    let wheel_spin = [20.0 / build.radius[0], 20.0 / build.radius[0], 20.0 / build.radius[1], 20.0 / build.radius[1]];
+    state.wheel_spin = wheel_spin;
+    for _ in 0..1500 {
+        // Held there, so that nothing but the balance of forces is looked at.
+        (state.forward, state.left, state.slope) = (20.0, 0.0, slope);
+        state.push_left = push_left;
+        let air = build.drag * 400.0;
+        state.push_forward = (-(front * cos + aside * sin + rear + air) / build.mass - more) / 0.98;
+        step(&PARAMS, build, &mut state, Aids::NONE, &Sensors { wheel_spin, steering, brake, ..rolling(0.0) }, DT);
+    }
+    state.looseness
+}
+
+#[test]
+fn only_ground_that_gives_way_is_loose() {
+    let build = Build { ahead: [1.1, -1.4], radius: [0.27, 0.34], brake_torque: [1200.0, 300.0], ..BUILD };
+    for (steering, push_left) in [(0.0, 0.0), (0.8, 6.0), (-0.8, -6.0), (1.0, 3.0)] {
+        for slope in [0.0, 2.0, -2.0] {
+            assert!(looseness(&build, steering, push_left, slope, 0.8) < 0.01);
+            assert!(near(looseness(&build, steering, push_left, slope, 1.4), 0.5, 0.03));
+            assert!(looseness(&build, steering, push_left, slope, 2.0) > 0.95);
+        }
+    }
+}
+
+/// A car understeers more the faster it goes, and what it turns beyond that is its tail.
+#[test]
+fn a_tail_that_comes_out_gets_its_tyres_back() {
+    let speed = 39.0;
+    let steering = 0.1;
+    let steered = steering * BUILD.steering_lock * speed / (2.4 + 0.0025 * speed * speed);
+    let rear_brake = |yaw_rate: f64| {
+        let mut state = initial();
+        let turning = Sensors { yaw_rate, steering, ..rolling(speed) };
+        run(&mut state, Aids::ALL, &turning, 200);
+        let slips = Sensors { wheel_spin: turning.wheel_spin.map(|spin| 0.93 * spin), brake: 1.0, ..turning };
+        run(&mut state, Aids::ALL, &slips, 30).brakes[2]
+    };
+    assert!(near(rear_brake(steered + 0.1), rear_brake(steered), 0.05));
+    assert!(rear_brake(steered + 0.45) < rear_brake(steered) - 0.1);
+}
+
+/// The slide counts, and not that the body points a little to the outside in a slow turn.
+#[test]
+fn traction_control_takes_back_more_when_the_tail_comes_out() {
+    let throttle = |left: f64| {
+        let mut state = initial();
+        let sensors = Sensors { yaw_rate: 0.5, ..rolling(15.0) };
+        run(&mut state, Aids::ALL, &sensors, 200);
+        let mut caps = Caps::OPEN;
+        for _ in 0..60 {
+            state.left = left;
+            let [a, b, c, d] = sensors.wheel_spin;
+            let spins = Sensors { wheel_spin: [a, b, 1.08 * c, 1.08 * d], throttle: 1.0, ..sensors };
+            caps = run(&mut state, Aids::ALL, &spins, 1);
+        }
+        caps.throttle
+    };
+    assert!(near(throttle(0.0), throttle(1.0), 0.02) && throttle(-1.0) < throttle(0.0) - 0.05);
 }

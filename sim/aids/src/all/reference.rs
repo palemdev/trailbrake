@@ -18,7 +18,7 @@ const LEARNS: f64 = 40.0;
 const MOST_SLOPE: f64 = 2.5;
 /// How much faster than the accelerometer says the speed may go to that of the wheels, in m/s^2: up, down with free
 /// wheels, down with braked wheels that nearly roll, and down with others.
-const UP: f64 = 60.0;
+const UP: f64 = 15.0;
 const DOWN_FREE: f64 = 20.0;
 const DOWN_BRAKED: f64 = 1.0;
 const DOWN_SLIPPING: f64 = 0.1;
@@ -26,8 +26,11 @@ const DOWN_SLIPPING: f64 = 0.1;
 const NEARLY_ROLLS: f64 = 0.05;
 /// A car that shows less than this in m/s^2 while all wheels stand, stands too.
 const STANDS: f64 = 2.0;
+/// So does one that was last seen to go slower than this in m/s, or a steep slope would seem to push it on and on.
+const CREEPS: f64 = 0.3;
 /// A wheel whose brake has been open for so long in s turns as fast as the road again.
 const SPINS_UP: f64 = 0.2;
+const LEAST_BLIND: f64 = 0.5;
 /// Wheels that stand while the car slows down harder than this in m/s^2, and by so much in m/s, are locked. ABS lets go
 /// below less than that, so the control unit has lost the speed. It opens the rear brakes for so long in s.
 const SLIDES: f64 = 2.5;
@@ -44,6 +47,9 @@ pub(super) struct GroundSpeed {
     pub(super) wheels: [f64; 4],
     /// The car's acceleration in m/s^2.
     pub(super) gain: f64,
+    /// Of the angle by which the front wheels are turned.
+    pub(super) sin: f64,
+    pub(super) cos: f64,
 }
 
 struct Pose {
@@ -103,14 +109,23 @@ pub(super) fn advance(build: &Build, state: &mut AidsState, sensors: &Sensors, d
     let error = best - carried;
     let slips = -way * error > NEARLY_ROLLS * carried.abs().max(3.0);
     state.stuck = if are_locked && push < -SLIDES { state.stuck - push * dt } else { 0.0 };
-    let down = if !is_braked || is_freed || (are_locked && push.abs() < STANDS) {
+    let down = if !is_braked || (are_locked && (push.abs() < STANDS || state.forward.abs() < CREEPS)) {
         DOWN_FREE
     } else if slips {
         DOWN_SLIPPING
     } else {
         DOWN_BRAKED
     };
-    state.forward = carried + way * clamp(way * FOLLOWS * error, -down, UP) * dt;
+    state.blind = if is_braked { state.blind + dt } else { 0.0 };
+    if is_braked && is_freed && way * error < 0.0 {
+        // The wheel that ABS has let go of shows how far the speed was off, and so by how much the slope was since the
+        // wheels last told it.
+        state.slope = clamp(state.slope - error / state.blind.max(LEAST_BLIND), -MOST_SLOPE, MOST_SLOPE);
+        state.forward = best;
+        state.blind = 0.0;
+    } else {
+        state.forward = carried + way * clamp(way * FOLLOWS * error, -down, UP) * dt;
+    }
     state.probing = (state.probing - dt).max(0.0);
     if state.probing > 0.0 && state.probing < PROBES - PROBES_LEAST {
         let gained = (sensors.wheel_spin[2] - state.wheel_spin[2]).max(sensors.wheel_spin[3] - state.wheel_spin[3]);
@@ -123,7 +138,7 @@ pub(super) fn advance(build: &Build, state: &mut AidsState, sensors: &Sensors, d
         state.stuck = 0.0;
         state.probing = PROBES;
     }
-    if !is_braked && error.abs() < 0.5 {
+    if !is_braked && error.abs() < 2.0 {
         state.slope = clamp(state.slope - LEARNS * error * dt, -MOST_SLOPE, MOST_SLOPE);
     }
     let left = clamp(state.push_left, -MOST_PUSH, MOST_PUSH) - sensors.yaw_rate * state.forward;
@@ -136,7 +151,7 @@ pub(super) fn advance(build: &Build, state: &mut AidsState, sensors: &Sensors, d
         let across = state.left + sensors.yaw_rate * build.ahead[axle];
         wheels[wheel] = (state.forward - sensors.yaw_rate * side) * poses[wheel].cos + across * poses[wheel].sin;
     }
-    GroundSpeed { wheels, gain: push }
+    GroundSpeed { wheels, gain: push, sin: front.sin, cos: front.cos }
 }
 
 /// Positive for a wheel that turns faster than the road.

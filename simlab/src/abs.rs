@@ -207,13 +207,23 @@ fn changes(car: &Car, report: &mut Report) {
     let firm = slowing_after(&mut same, 0.5);
     report.at_least("from grass onto asphalt: braking after 0.3 s", slowing / firm, 0.9, "of asphalt's");
 
+    // Half of the time the foot is nearly off the pedal, and then it presses all the way.
+    let pumped = |low: f64| {
+        let mut trip = Trip::new(car, Patch::of(DRY), rolling(car, START, 3), ABS);
+        trip.brake_to(NEARLY, |trip| pedals(0.0, 0.0, if trip.seconds * 4.0 % 1.0 < 0.5 { 1.0 } else { low }));
+        trip.distance
+    };
+    let (off, nearly_off) = (pumped(0.0), pumped(0.015));
+    report.at_most("a pedal pumped four times a second", off, 66.0, "m");
+    report.near("  with a foot that never quite lets go", nearly_off, off, 2.0, "m");
+
     let humps = |aids: Aids| {
         let mut trip = Trip::new(car, Humps, rolling(car, START, 3), aids);
         trip.brake_to(NEARLY, |_| pedals(0.0, 0.0, 1.0));
         trip
     };
     let (bare, aided) = (humps(Aids::NONE), humps(ABS));
-    report.at_most("over humps, against locked wheels", aided.distance / bare.distance, 1.05, "times");
+    report.at_most("over humps, against locked wheels", aided.distance / bare.distance, 0.9, "times");
     report.at_most("  longest that a wheel stood", aided.locked, 0.2, "s");
 
     let mut state = rolling(car, 110.0 * KMH, 0);

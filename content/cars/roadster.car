@@ -231,11 +231,12 @@ rolling_resistance = 0.013
 [abs]
 # Less stops later on grass, and more on damp asphalt.
 slip = 0.10
-# This hardly matters from 0.04 to 0.08: `simlab abs` has a bend, a change of lane and split grip.
+# For a turn at 9.5 m/s^2. A full pedal leaves less than that for turning, so this hardly matters from 0.04 to 0.08.
 slip_turning = 0.05
 
 [traction_control]
 # Less takes longer from rest on grass, and more on damp asphalt.
 slip = 0.14
-# At 0.10 the car slides 14 degrees out of a corner on damp asphalt. Less is slow out of dry ones.
-slip_turning = 0.085
+# More slides further out of corners on damp asphalt, and less is slow out of dry ones. When the tail comes out, the
+# control unit takes back more by itself.
+slip_turning = 0.095

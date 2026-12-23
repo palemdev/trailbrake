@@ -1,5 +1,5 @@
-//! Situations in which the aids do worse than they should, from the review of M1c: `simlab gaps`. They aren't part of
-//! `all` until they pass. Then each belongs into `abs.rs` or `traction.rs`.
+//! Where the control unit of ABS and traction control may take one thing for another: a slope or turned wheels for loose
+//! ground, a hump for speed, and a slope on which the car stands for a push.
 
 use crate::aided::{DAMP, DRY, GRASS, GRAVEL, Patch, Trip, pedals};
 use crate::drive::{Driver, rolling, speed, standing_on, yaw_rate};
@@ -11,7 +11,7 @@ use tb_types::{Aids, DT, Ground, Road, Segment, Surface};
 
 const NEARLY: f64 = 10.0 * KMH;
 
-pub fn gaps(car: &Car, report: &mut Report) {
+pub fn hills(car: &Car, report: &mut Report) {
     turns(car, report);
     slopes(car, report);
     changing_slopes(car, report);
@@ -29,7 +29,7 @@ fn full_stick(car: &Car, speed: f64) -> f64 {
 
 /// Asphalt is firm, however far the front wheels are turned.
 fn turns(car: &Car, report: &mut Report) {
-    report.title("gaps: a full stick on even ground, and then a full pedal");
+    report.title("hills: a full stick on even ground, and then a full pedal");
     for (name, surface, kmh) in [
         ("asphalt, 40 km/h", DRY, 40.0),
         ("asphalt, 60 km/h", DRY, 60.0),
@@ -99,7 +99,7 @@ fn stop(car: &Car, hill: Hill, kmh: f64, pedal: f64, aids: Aids) -> f64 {
 }
 
 fn slopes(car: &Car, report: &mut Report) {
-    report.title("gaps: a slope isn't loose ground, nor the other way round");
+    report.title("hills: a slope isn't loose ground, nor the other way round");
     for (name, surface, slope, limit) in [
         ("asphalt, 15% uphill", DRY, 0.15, 29.5),
         ("asphalt, 20% uphill", DRY, 0.20, 28.5),
@@ -128,7 +128,7 @@ fn slopes(car: &Car, report: &mut Report) {
 }
 
 fn changing_slopes(car: &Car, report: &mut Report) {
-    report.title("gaps: the slope changes while the car brakes from 160 km/h, against locked wheels");
+    report.title("hills: the slope changes while the car brakes from 160 km/h, against locked wheels");
     for (name, surface, from, to, length) in [
         ("asphalt, level to 8% uphill", DRY, 0.0, 0.08, 60.0),
         ("asphalt, 5% down to 5% up", DRY, -0.05, 0.05, 60.0),
@@ -155,8 +155,9 @@ impl Road for Hump {
     }
 }
 
+/// If it knew the true speed, ABS would lose 2.1 m from 100 km/h.
 fn humps(car: &Car, report: &mut Report) {
-    report.title("gaps: one hump, against even ground. With the true speed, ABS loses 2.1 m from 100 km/h");
+    report.title("hills: a full pedal over one hump, against even ground");
     for (kmh, limit) in [(100.0, 4.0), (140.0, 5.0)] {
         let stop = |is_there: bool| {
             let mut trip = Trip::new(car, Hump { is_there }, rolling(car, kmh * KMH, 3), Aids::ALL);
@@ -168,7 +169,7 @@ fn humps(car: &Car, report: &mut Report) {
 }
 
 fn parked(car: &Car, report: &mut Report) {
-    report.title("gaps: 30 s on the brake, with the nose up a slope of 25%");
+    report.title("hills: 30 s on the brake, with the nose up a slope of 25%");
     let normal = vec3(-0.25, 0.0, 1.0).normalized_or(UP);
     let mut trip = Trip::new(car, Patch { normal, ..Patch::of(DRY) }, standing_on(car, normal), Aids::ALL);
     trip.go_on(1.0, |_| pedals(0.0, 0.0, 1.0));

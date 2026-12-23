@@ -199,7 +199,7 @@ Vehicle test suite, run headless in `simlab`. `simlab` also owns the closed-loop
 | Launch and acceleration | 0 to 100 km/h within 5% of an independent integration of grip, torque, gearing, drag and shifts |
 | Gearing | Wheel speed at the rev limit in each gear within 1% of the gearing calculation; top speed where power meets drag within 3% |
 | Braking | 100 to 0 km/h distance within 5% of a per-axle estimate that includes load transfer and brake bias; a locked wheel stays stable down to rest |
-| ABS | Full stops on asphalt, a kerb, damp asphalt, grass and gravel are shorter than with locked wheels, and no wheel locks; with grass on one side the car turns less than 10° in the first second, and a driver keeps it within 1.5 m; it follows a bend and changes lane with the pedal down; on a 10% slope it stops and stays |
+| ABS | Full stops on asphalt, a kerb, damp asphalt, grass and gravel are shorter than with locked wheels, and no wheel locks; with grass on one side the car turns less than 10° in the first second, and a driver keeps it within 1.5 m; it follows a bend and changes lane with the pedal down; on a 10% slope it stops and stays; slopes that change, humps and turned wheels don't mislead it |
 | Traction control | From rest at most 0.1 s slower to 100 km/h than without it, and faster on damp asphalt, grass and gravel; full throttle out of a tight corner slides the car by at most 10° |
 | Skidpad | On a 50 m radius with slowly rising speed, peak lateral acceleration within 5% of an estimate from tyre grip and load transfer; a stiffer front anti-roll bar increases understeer |
 | Step steer | Yaw gain and rise time within 10% of a linear bicycle model at low lateral acceleration; no divergence at high |

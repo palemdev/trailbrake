@@ -50,7 +50,8 @@ fn is_finite(state: &State) -> bool {
 
 fn is_aiding_finite(aids: &AidsState) -> bool {
     let mut sum = aids.push_forward + aids.push_left + aids.forward + aids.left + aids.slope + aids.drive_torque;
-    sum += aids.freed[0] + aids.freed[1] + aids.stuck + aids.probing + aids.looseness + aids.apart + aids.drive_slip;
+    sum += aids.freed[0] + aids.freed[1] + aids.blind + aids.stuck + aids.probing + aids.looseness;
+    sum += aids.apart + aids.drive_slip;
     sum += aids.caps.throttle;
     for wheel in 0..4 {
         sum += aids.wheel_spin[wheel] + aids.turning[wheel] + aids.caps.brakes[wheel];

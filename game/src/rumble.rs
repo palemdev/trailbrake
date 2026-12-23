@@ -7,11 +7,6 @@ use tb_backend::{Backend, PadId};
 const EVERY_SECONDS: f64 = 0.05;
 const LASTS_MS: u32 = 150;
 
-/// STAND-IN for `input::rumble`, which has the same signature. Once that exists, delete this and call it below.
-fn strengths(_snapshot: &Snapshot) -> (f64, f64) {
-    (0.0, 0.0)
-}
-
 pub struct Rumble {
     /// Seconds since the last one was sent.
     waited: f64,
@@ -27,7 +22,7 @@ impl Rumble {
     pub fn feed(&mut self, backend: &mut Backend, pad: Option<PadId>, latest: &Snapshot, phase: Phase, frame_time: f64) {
         self.waited += frame_time;
         let Some(pad) = pad else { return };
-        let (low, high) = if phase == Phase::Running { strengths(latest) } else { (0.0, 0.0) };
+        let (low, high) = if phase == Phase::Running { input::rumble(latest) } else { (0.0, 0.0) };
         let is_on = low > 0.0 || high > 0.0;
         // Silence is sent once, and at once.
         if if is_on { self.waited < EVERY_SECONDS } else { !self.is_on } {

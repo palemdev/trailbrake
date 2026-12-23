@@ -1,0 +1,586 @@
+use super::friction::{solve, Hold, Joint, JOINTS};
+use super::*;
+
+const DT: f64 = 0.001;
+const RADIUS: f64 = 0.3;
+const MASS: f64 = 1000.0;
+
+fn car() -> PowertrainParams {
+    let torque = vec![
+        (0.0, 60.0),
+        (105.0, 120.0),
+        (210.0, 160.0),
+        (315.0, 185.0),
+        (420.0, 200.0),
+        (525.0, 208.0),
+        (630.0, 208.0),
+        (735.0, 202.0),
+        (785.0, 190.0),
+        (840.0, 165.0),
+    ];
+    PowertrainParams {
+        torque: Lut::new(torque).unwrap(),
+        engine_braking: Lut::new(vec![(0.0, 12.0), (105.0, 15.0), (420.0, 28.0), (785.0, 45.0)]).unwrap(),
+        engine_inertia: 0.12,
+        idle_speed: 95.0,
+        speed_limit: 785.0,
+        clutch_capacity: 320.0,
+        gear_ratios: vec![3.13, 2.05, 1.48, 1.16, 0.97, 0.81],
+        reverse_ratio: 3.1,
+        final_ratio: 4.1,
+        efficiency: 0.93,
+        shift_time: 0.08,
+        differential_preload: 60.0,
+        differential_ramp: 0.35,
+        brake_torque: 4200.0,
+        brake_bias: 0.68,
+        wheel_inertia: 0.9,
+    }
+}
+
+fn pedals(throttle: f64, brake: f64) -> PowertrainInput {
+    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], dt: DT }
+}
+
+fn in_gear(params: &PowertrainParams, gear: i32, cage: f64) -> PowertrainState {
+    let speed = cage * gearbox::ratio(params, gear);
+    PowertrainState { gear, next_gear: gear, engine_speed: speed, wheel_spin: [cage; 4], ..initial(params) }
+}
+
+fn near(a: f64, b: f64, tolerance: f64) -> bool {
+    (a - b).abs() <= tolerance
+}
+
+fn energy(params: &PowertrainParams, state: &PowertrainState) -> f64 {
+    let mut sum = 0.5 * params.engine_inertia * state.engine_speed * state.engine_speed;
+    for spin in state.wheel_spin {
+        sum += 0.5 * params.wheel_inertia * spin * spin;
+    }
+    sum
+}
+
+/// Runs with a dynamometer that holds the rear wheels at `cage`, until all is steady.
+fn on_dyno(params: &PowertrainParams, gear: i32, cage: f64, throttle: f64) -> (PowertrainState, PowertrainOutput) {
+    let mut state = in_gear(params, gear, cage);
+    let mut input = pedals(throttle, 0.0);
+    let mut out = step(params, &mut state, &input);
+    for _ in 0..3000 {
+        for i in 2..4 {
+            input.ground_torque[i] = -out.drive_torque[i] + 50.0 * (cage - state.wheel_spin[i]);
+        }
+        out = step(params, &mut state, &input);
+    }
+    (state, out)
+}
+
+/// Rolls a car along a straight line on tyres that slip in proportion to force, up to `grip`.
+struct Road {
+    speed: f64,
+    distance: f64,
+    grip: [f64; 4],
+    slope: f64,
+}
+
+fn roll(params: &PowertrainParams, state: &mut PowertrainState, road: &mut Road, input: &PowertrainInput) -> PowertrainOutput {
+    let mut input = *input;
+    let mut push = -MASS * 9.81 * road.slope;
+    for i in 0..4 {
+        let slide = state.wheel_spin[i] * RADIUS - road.speed;
+        let force = clamp(4000.0 * slide, -road.grip[i], road.grip[i]);
+        input.ground_torque[i] = -force * RADIUS;
+        push += force;
+    }
+    let out = step(params, state, &input);
+    road.speed += DT * push / MASS;
+    road.distance += DT * road.speed;
+    out
+}
+
+fn dry(speed: f64) -> Road {
+    Road { speed, distance: 0.0, grip: [2700.0, 2700.0, 3000.0, 3000.0], slope: 0.0 }
+}
+
+#[test]
+fn parameters_are_checked() {
+    assert!(car().is_valid());
+    assert!(!PowertrainParams { wheel_inertia: 0.0, ..car() }.is_valid());
+    assert!(!PowertrainParams { gear_ratios: vec![], ..car() }.is_valid());
+    assert!(!PowertrainParams { gear_ratios: vec![2.0, 3.0], ..car() }.is_valid());
+    assert!(!PowertrainParams { efficiency: f64::NAN, ..car() }.is_valid());
+    assert!(!PowertrainParams { torque: Lut::new(vec![(0.0, 100.0), (500.0, -1.0)]).unwrap(), ..car() }.is_valid());
+}
+
+#[test]
+fn engine_idles_and_does_not_creep() {
+    let params = car();
+    // From a rev in neutral, and from a dip.
+    for speed in [400.0, 60.0] {
+        let mut state = PowertrainState { engine_speed: speed, gear: 0, next_gear: 0, ..initial(&params) };
+        for _ in 0..5_000 {
+            step(&params, &mut state, &pedals(0.0, 0.0));
+        }
+        assert!(near(state.engine_speed, 95.0, 0.5) && !state.is_stalled);
+    }
+    let mut state = initial(&params);
+    let before = state;
+    for _ in 0..60_000 {
+        let out = step(&params, &mut state, &pedals(0.0, 0.0));
+        assert_eq!(out.clutch_torque, 0.0);
+    }
+    assert_eq!(state.wheel_spin, before.wheel_spin);
+}
+
+#[test]
+fn dyno_shows_the_torque_curve_and_the_gearing() {
+    let params = car();
+    let mut best_power: f64 = 0.0;
+    for (gear, overall) in [(1, 3.13 * 4.1), (3, 1.48 * 4.1), (6, 0.81 * 4.1), (-1, -3.1 * 4.1)] {
+        for speed in [250.0, 420.0, 600.0, 735.0] {
+            let (state, out) = on_dyno(&params, gear, speed / overall, 1.0);
+            let engine = params.torque.at(speed);
+            let shafts = out.drive_torque[2] + out.drive_torque[3];
+            assert!(near(state.engine_speed, speed, 1e-3 * speed), "{gear} {speed} {}", state.engine_speed);
+            assert!(near(out.clutch_torque, engine, 0.5), "{gear} {speed} {}", out.clutch_torque);
+            assert!(near(shafts, 0.93 * overall * engine, 0.01 * shafts.abs()), "{gear} {speed} {shafts}");
+            assert!(near(out.drive_torque[2], out.drive_torque[3], 1e-6));
+            best_power = best_power.max(out.clutch_torque * state.engine_speed);
+        }
+    }
+    // 200 hp.
+    assert!(near(best_power, 149_100.0, 1_500.0), "{best_power}");
+}
+
+#[test]
+fn closed_throttle_brakes_the_wheels_through_the_losses() {
+    let params = car();
+    let (_, out) = on_dyno(&params, 3, 420.0 / (1.48 * 4.1), 0.0);
+    let shafts = out.drive_torque[2] + out.drive_torque[3];
+    assert!(near(out.clutch_torque, -28.0, 0.1));
+    assert!(near(shafts, -28.0 * 1.48 * 4.1 * 1.07, 1.0), "{shafts}");
+}
+
+#[test]
+fn limiter_holds_the_engine_in_every_gear() {
+    let params = car();
+    for gear in 1..7 {
+        let mut state = in_gear(&params, gear, 60.0);
+        state.engine_speed = 700.0;
+        state.wheel_spin = [700.0 / gearbox::ratio(&params, gear); 4];
+        for _ in 0..8_000 {
+            step(&params, &mut state, &pedals(1.0, 0.0));
+        }
+        let expected = 785.0 / (params.gear_ratios[(gear - 1) as usize] * 4.1);
+        assert!(near(state.wheel_spin[2], expected, 0.01 * expected), "{gear} {}", state.wheel_spin[2]);
+        let before = state;
+        step(&params, &mut state, &pedals(1.0, 0.0));
+        assert!(near(state.engine_speed, before.engine_speed, 1e-6));
+    }
+}
+
+/// With the clutch locked, engine and wheels turn as one inertia.
+#[test]
+fn acceleration_matches_the_effective_inertia() {
+    let params = PowertrainParams { efficiency: 1.0, ..car() };
+    for gear in [1, 2, 6] {
+        let ratio = gearbox::ratio(&params, gear);
+        let mut state = in_gear(&params, gear, 420.0 / ratio);
+        let input = PowertrainInput { ground_torque: [0.0, 0.0, -300.0, -300.0], ..pedals(1.0, 0.0) };
+        let before = state;
+        step(&params, &mut state, &input);
+        let inertia = 2.0 * 0.9 + 0.12 * ratio * ratio;
+        let expected = (200.0 * ratio - 600.0) / inertia;
+        assert!(near((state.wheel_spin[2] - before.wheel_spin[2]) / DT, expected, 1e-4 * expected.abs()));
+        assert!(near(state.engine_speed, state.wheel_spin[3] * ratio, 1e-6));
+    }
+}
+
+#[test]
+fn brakes_split_by_the_bias_and_oppose_the_spin() {
+    let params = car();
+    let mut state = PowertrainState { gear: 0, next_gear: 0, wheel_spin: [50.0, 50.0, 50.0, 50.0], ..initial(&params) };
+    let out = step(&params, &mut state, &pedals(0.0, 0.5));
+    assert!(near(out.brake_torque[0], -0.5 * 4200.0 * 0.68 / 2.0, 1e-6));
+    assert!(near(out.brake_torque[3], -0.5 * 4200.0 * 0.32 / 2.0, 1e-6));
+    assert!(near(state.wheel_spin[0], 50.0 - DT * 714.0 / 0.9, 1e-9));
+    state.wheel_spin = [-50.0; 4];
+    assert!(step(&params, &mut state, &pedals(0.0, 0.5)).brake_torque[1] > 700.0);
+}
+
+#[test]
+fn locked_wheel_holds_until_the_ground_is_stronger() {
+    let params = car();
+    let mut state = initial(&params);
+    let mut input = pedals(0.0, 0.5);
+    input.ground_torque = [600.0, -600.0, 300.0, -300.0];
+    for _ in 0..10_000 {
+        let out = step(&params, &mut state, &input);
+        for i in 0..4 {
+            assert!(state.wheel_spin[i].abs() < 1e-8);
+        }
+        assert!(near(out.brake_torque[0], -600.0, 1e-6) && near(out.brake_torque[1], 600.0, 1e-6));
+        for i in 2..4 {
+            // The differential may carry some, but nothing is left over.
+            assert!(near(out.brake_torque[i] + out.drive_torque[i], -input.ground_torque[i], 1e-3));
+        }
+    }
+    input.ground_torque = [800.0, 0.0, 0.0, 0.0];
+    let out = step(&params, &mut state, &input);
+    assert!(near(out.brake_torque[0], -714.0, 1e-9));
+    assert!(near(state.wheel_spin[0], DT * 86.0 / 0.9, 1e-9));
+}
+
+#[test]
+fn car_stands_on_a_slope_and_brakes_to_rest() {
+    let params = car();
+    let mut state = in_gear(&params, 4, 100.0);
+    let mut road = Road { slope: 0.1, ..dry(30.0) };
+    let mut least: f64 = 0.0;
+    for _ in 0..6_000 {
+        roll(&params, &mut state, &mut road, &pedals(0.0, 1.0));
+        least = least.min(road.speed);
+    }
+    assert!(!state.is_stalled && near(state.engine_speed, 95.0, 1.0));
+    assert!(least > -0.1);
+    // Only the viscous stand-in for the tyre lets it creep, at 981 N over 4 x 4000 N s/m.
+    for _ in 0..1_000 {
+        let before = road.speed;
+        roll(&params, &mut state, &mut road, &pedals(0.0, 1.0));
+        assert!(near(road.speed, before, 1e-9) && near(road.speed, -981.0 / 16_000.0, 1e-6));
+        assert!(state.wheel_spin[0] == 0.0 && state.wheel_spin[2].abs() < 1e-8);
+    }
+}
+
+#[test]
+fn differential_sends_torque_to_the_wheel_with_grip() {
+    let params = car();
+    let mut state = in_gear(&params, 2, 20.0);
+    let mut last = [0.0; 4];
+    // The right wheel is on ice, and a dynamometer holds the left one.
+    for _ in 0..1_500 {
+        let mut input = pedals(0.6, 0.0);
+        input.ground_torque[2] = -last[2] + 50.0 * (20.0 - state.wheel_spin[2]);
+        last = step(&params, &mut state, &input).drive_torque;
+    }
+    assert!(state.wheel_spin[3] > state.wheel_spin[2] + 1.0);
+    // It gives the left one more, by the preload and the ramp.
+    let sum = last[2] + last[3];
+    let difference = last[2] - last[3];
+    assert!(near(difference, 60.0 + 0.35 * sum / 0.93, 0.005 * difference), "{difference} {sum}");
+}
+
+#[test]
+fn differential_turns_as_one_until_it_breaks_away() {
+    let params = car();
+    let mut state = PowertrainState { gear: 0, next_gear: 0, wheel_spin: [30.0; 4], ..initial(&params) };
+    let mut input = pedals(0.0, 0.0);
+    input.ground_torque = [0.0, 0.0, 29.0, -29.0];
+    step(&params, &mut state, &input);
+    assert!(near(state.wheel_spin[2], state.wheel_spin[3], 1e-6));
+    input.ground_torque = [0.0, 0.0, 40.0, -40.0];
+    let out = step(&params, &mut state, &input);
+    // The preload is the difference between the shafts, so each gets half.
+    assert!(near(out.drive_torque[2], -30.0, 1e-6) && near(out.drive_torque[3], 30.0, 1e-6));
+    assert!(near(state.wheel_spin[2] - state.wheel_spin[3], 2.0 * DT * 10.0 / 0.9, 1e-6));
+}
+
+#[test]
+fn shifts_take_their_time_and_queue_one() {
+    let params = car();
+    let mut state = in_gear(&params, 1, 30.0);
+    let mut input = pedals(1.0, 0.0);
+    input.shift_up = 1;
+    let out = step(&params, &mut state, &input);
+    assert!(state.gear == 1 && state.next_gear == 2 && out.clutch_torque == 0.0);
+    for i in 1..80 {
+        // Two more requests come during the shift. The second is dropped.
+        input.shift_up = if i > 40 { 3 } else if i > 20 { 2 } else { 1 };
+        step(&params, &mut state, &input);
+        assert!(state.gear == 1);
+    }
+    step(&params, &mut state, &input);
+    assert!(state.gear == 2 && state.next_gear == 3 && state.queued_shift == 0);
+    for _ in 0..80 {
+        step(&params, &mut state, &input);
+    }
+    assert!(state.gear == 3 && state.next_gear == 3 && state.shift_left == 0.0);
+    for _ in 0..500 {
+        step(&params, &mut state, &input);
+    }
+    assert!(state.gear == 3);
+}
+
+#[test]
+fn shift_counters_wrap() {
+    let params = car();
+    let mut state = PowertrainState { seen_up: u32::MAX, seen_down: u32::MAX, ..in_gear(&params, 2, 20.0) };
+    let mut input = pedals(0.0, 0.0);
+    input.shift_up = 0;
+    input.shift_down = u32::MAX;
+    step(&params, &mut state, &input);
+    assert!(state.next_gear == 3 && state.queued_shift == 0);
+    // From MAX to 1 is two requests.
+    let mut state = PowertrainState { seen_down: u32::MAX, ..in_gear(&params, 3, 10.0) };
+    let input = PowertrainInput { shift_down: 1, ..pedals(0.0, 0.0) };
+    for _ in 0..200 {
+        step(&params, &mut state, &input);
+    }
+    assert!(state.gear == 1 && state.next_gear == 1);
+}
+
+#[test]
+fn gears_run_from_reverse_to_top() {
+    let params = car();
+    let mut state = initial(&params);
+    let mut input = pedals(0.0, 0.0);
+    for expected in [0, -1, -1] {
+        input.shift_down += 1;
+        for _ in 0..100 {
+            step(&params, &mut state, &input);
+        }
+        assert_eq!(state.gear, expected);
+    }
+    for expected in [0, 1, 2, 3, 4, 5, 6, 6] {
+        input.shift_up += 1;
+        for _ in 0..100 {
+            step(&params, &mut state, &input);
+        }
+        assert_eq!(state.gear, expected);
+    }
+    // At speed, neither a gear that would over-rev the engine nor reverse goes in.
+    let mut state = in_gear(&params, 3, 120.0);
+    step(&params, &mut state, &PowertrainInput { shift_down: 1, ..pedals(0.0, 0.0) });
+    assert_eq!(state.next_gear, 3);
+    let mut state = in_gear(&params, 0, 20.0);
+    step(&params, &mut state, &PowertrainInput { shift_down: 1, ..pedals(0.0, 0.0) });
+    assert_eq!(state.next_gear, 0);
+}
+
+#[test]
+fn throttle_is_blipped_down_and_cut_up() {
+    let params = car();
+    for (gear, up, down) in [(4, 0, 1), (3, 1, 0)] {
+        let mut state = in_gear(&params, gear, 75.0);
+        let start = state.engine_speed;
+        // The driver does the opposite.
+        let input = PowertrainInput { shift_up: up, shift_down: down, ..pedals(up as f64, 0.0) };
+        while state.next_gear == state.gear {
+            step(&params, &mut state, &input);
+        }
+        while state.next_gear != state.gear {
+            step(&params, &mut state, &input);
+        }
+        if down == 1 {
+            let wanted = 75.0 * gearbox::ratio(&params, 3);
+            assert!(near(state.engine_speed, wanted, 0.05 * wanted), "{} {wanted}", state.engine_speed);
+        } else {
+            assert!(state.engine_speed < start - 15.0);
+        }
+    }
+}
+
+#[test]
+fn stalled_engine_stops_and_starts_again() {
+    let params = car();
+    let mut state = PowertrainState { engine_speed: 30.0, ..initial(&params) };
+    step(&params, &mut state, &pedals(0.0, 0.0));
+    assert!(state.is_stalled);
+    for _ in 0..1_000 {
+        step(&params, &mut state, &pedals(0.0, 0.0));
+    }
+    assert!(state.is_stalled && state.engine_speed == 0.0);
+    // It doesn't hold the wheels.
+    state.wheel_spin = [10.0; 4];
+    assert!(step(&params, &mut state, &pedals(0.0, 0.0)).clutch_torque == 0.0);
+    state.wheel_spin = [0.0; 4];
+    let mut time = 0.0;
+    while state.is_stalled && time < 2.0 {
+        step(&params, &mut state, &pedals(0.2, 1.0));
+        time += DT;
+    }
+    assert!(time > 0.1 && time < 0.6, "{time}");
+    for _ in 0..1_000 {
+        step(&params, &mut state, &pedals(0.0, 1.0));
+    }
+    assert!(!state.is_stalled && near(state.engine_speed, 95.0, 1.0));
+}
+
+#[test]
+fn hard_braking_in_any_gear_does_not_stall() {
+    let params = car();
+    for gear in [1, 3, 6, -1] {
+        let ratio = gearbox::ratio(&params, gear);
+        let mut state = in_gear(&params, gear, 600.0 / ratio);
+        for _ in 0..3_000 {
+            step(&params, &mut state, &pedals(0.0, 1.0));
+            assert!(!state.is_stalled && state.engine_speed > 60.0);
+        }
+        assert!(state.wheel_spin[2].abs() < 1e-8);
+    }
+}
+
+#[test]
+fn car_launches_and_changes_up_to_speed() {
+    let params = car();
+    let mut state = initial(&params);
+    let mut road = dry(0.0);
+    let mut input = pedals(1.0, 0.0);
+    let mut time = 0.0;
+    while road.speed < 100.0 / 3.6 && time < 20.0 {
+        if state.engine_speed > 760.0 && state.gear == state.next_gear && state.gear < 6 {
+            input.shift_up += 1;
+        }
+        roll(&params, &mut state, &mut road, &input);
+        time += DT;
+        assert!(!state.is_stalled);
+    }
+    // At best 6000 N of grip, or 149 kW less losses. Both give over 4.6 s together.
+    assert!(time > 4.6 && time < 6.5, "{time}");
+}
+
+#[test]
+fn reverse_drives_backwards() {
+    let params = car();
+    let mut state = in_gear(&params, -1, 0.0);
+    state.engine_speed = 95.0;
+    let mut road = dry(0.0);
+    let mut first = 0.0;
+    for i in 0..3_000 {
+        let out = roll(&params, &mut state, &mut road, &pedals(0.5, 0.0));
+        if i == 500 {
+            first = out.drive_torque[2];
+        }
+    }
+    assert!(first < 0.0 && road.speed < -5.0 && state.wheel_spin[2] < 0.0);
+    for _ in 0..3_000 {
+        roll(&params, &mut state, &mut road, &pedals(0.0, 1.0));
+    }
+    assert!(road.speed.abs() < 1e-6 && !state.is_stalled);
+}
+
+/// Numbers that look random, from 0 to 1.
+fn noise(seed: &mut u64) -> f64 {
+    *seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+    ((*seed >> 33) as f64) / ((1u64 << 31) as f64)
+}
+
+#[test]
+fn friction_only_takes_energy() {
+    let params = car();
+    let mut seed = 1;
+    for i in 0..50_000 {
+        let gear = (i % 8) - 1;
+        let mut state = in_gear(&params, gear, 0.0);
+        state.engine_speed = 700.0 * noise(&mut seed);
+        for wheel in 0..4 {
+            // Some start equal, and some at rest.
+            let spin = 120.0 * noise(&mut seed) - 40.0;
+            state.wheel_spin[wheel] = if noise(&mut seed) < 0.3 { 0.0 } else { spin };
+        }
+        let turning = driveline::Turning {
+            engine_torque: 0.0,
+            clutch_limit: 320.0 * noise(&mut seed),
+            brake: if i % 3 == 0 { 0.0 } else { noise(&mut seed) },
+            dt: DT,
+        };
+        let before = state;
+        driveline::advance(&params, &mut state, &turning, &[0.0; 4]);
+        assert!(energy(&params, &state) <= energy(&params, &before) * (1.0 + 1e-12));
+        for wheel in 0..2 {
+            assert!(before.wheel_spin[wheel] * state.wheel_spin[wheel] >= 0.0);
+        }
+    }
+}
+
+/// Every step of a drive: what the engine puts in is stored, taken by the ground, or lost.
+#[test]
+fn energy_balances_over_a_drive() {
+    let params = car();
+    let mut state = in_gear(&params, 2, 30.0);
+    let mut lost = 0.0;
+    let mut seed = 7;
+    for i in 0..20_000 {
+        let mut input = pedals(noise(&mut seed), if i % 1000 < 200 { noise(&mut seed) } else { 0.0 });
+        for wheel in 0..4 {
+            input.ground_torque[wheel] = 5.0 * (30.0 + 10.0 * noise(&mut seed) - state.wheel_spin[wheel]);
+        }
+        input.shift_up = (i / 4000) as u32;
+        let before = state;
+        let out = step(&params, &mut state, &input);
+        let engine = params.engine_inertia * (state.engine_speed - before.engine_speed) / DT + out.clutch_torque;
+        let mut work = engine * 0.5 * (state.engine_speed + before.engine_speed);
+        for wheel in 0..4 {
+            let torque = input.ground_torque[wheel] + out.brake_torque[wheel] + out.drive_torque[wheel];
+            let mean = 0.5 * (state.wheel_spin[wheel] + before.wheel_spin[wheel]);
+            // The reported torques are all that moves a wheel.
+            assert!(near(state.wheel_spin[wheel], before.wheel_spin[wheel] + DT * torque / 0.9, 1e-8));
+            work += input.ground_torque[wheel] * mean;
+        }
+        lost += work * DT - (energy(&params, &state) - energy(&params, &before));
+    }
+    assert!(lost > 0.0);
+}
+
+/// Checks the answer against its definition, for joints with very different limits.
+#[test]
+fn friction_meets_its_definition() {
+    let mut seed = 3;
+    for i in 0..100_000 {
+        let half = 6.0 * noise(&mut seed) * if i % 5 == 0 { -1.0 } else { 1.0 };
+        let mut limits = [0.0; JOINTS];
+        for j in 0..JOINTS {
+            let pick = noise(&mut seed);
+            limits[j] = if pick < 0.2 { 0.0 } else { 3000.0 * pick * noise(&mut seed) };
+        }
+        let joints = [
+            Joint { arms: [-1.0, half, half], limit: limits[0] },
+            Joint { arms: [0.0, 0.5, -0.5], limit: limits[1] },
+            Joint { arms: [0.0, 0.5, 0.5], limit: limits[2] },
+            Joint { arms: [0.0, 1.0, 0.0], limit: limits[3] },
+            Joint { arms: [0.0, 0.0, 1.0], limit: limits[4] },
+        ];
+        let scale = if i % 2 == 0 { 100.0 } else { 1.0 };
+        let speeds = [scale * noise(&mut seed), scale * (noise(&mut seed) - 0.5), scale * (noise(&mut seed) - 0.5)];
+        let inertias = [0.12, 0.9, 0.9];
+        let impulses = solve(&joints, &speeds, &inertias, &mut [Hold::Sticks; JOINTS], DT);
+        let mut ends = speeds;
+        for part in 0..3 {
+            for j in 0..JOINTS {
+                ends[part] += joints[j].arms[part] * impulses[j] / inertias[part];
+            }
+        }
+        for j in 0..JOINTS {
+            let limit = limits[j] * DT;
+            let slip = joints[j].arms[0] * ends[0] + joints[j].arms[1] * ends[1] + joints[j].arms[2] * ends[2];
+            assert!(impulses[j].abs() <= limit * (1.0 + 1e-9));
+            let is_right = if slip > 1e-6 {
+                near(impulses[j], -limit, 1e-9)
+            } else {
+                slip >= -1e-6 || near(impulses[j], limit, 1e-9)
+            };
+            assert!(is_right, "case {i}, joint {j}: slip {slip}, impulse {}, limit {limit}", impulses[j]);
+        }
+    }
+}
+
+#[test]
+fn odd_states_and_inputs_do_no_harm() {
+    let params = car();
+    for gear in [i32::MIN, -2, 7, i32::MAX] {
+        for next_gear in [i32::MIN, 0, i32::MAX] {
+            let mut state = PowertrainState { gear, next_gear, queued_shift: 1, ..initial(&params) };
+            for i in 0..200 {
+                let input = PowertrainInput { shift_up: i * 7, shift_down: i * 3, ..pedals(9.0, -4.0) };
+                step(&params, &mut state, &input);
+            }
+            assert!(state.engine_speed.is_finite() && state.wheel_spin[2].is_finite());
+        }
+    }
+    let mut state = initial(&params);
+    let bad = PowertrainInput { ground_torque: [f64::NAN; 4], ..pedals(f64::NAN, f64::INFINITY) };
+    step(&params, &mut state, &bad);
+    // The simulation has to be able to notice.
+    assert!(state.wheel_spin[0].is_nan() && state.wheel_spin[2].is_nan());
+    let mut state = initial(&params);
+    let out = step(&params, &mut state, &PowertrainInput { dt: 0.0, ..pedals(1.0, 0.0) });
+    assert!(state == initial(&params) && out.clutch_torque == 0.0);
+}

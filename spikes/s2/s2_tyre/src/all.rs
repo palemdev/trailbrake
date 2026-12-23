@@ -1,6 +1,17 @@
-//! Tyre forces from slip. STUB: the types and signatures are fixed, the bodies are not written.
+//! Tyre forces from slip.
 //!
 //! In the wheel's contact frame, x points where the wheel rolls, y to its left and z out of the ground.
+//!
+//! The slip in `TyreState` lags behind the wheel's motion by the relaxation length. At a standstill
+//! that makes it the deflection of a spring, so a parked car is held without sliding.
+
+mod formula;
+mod slip;
+#[cfg(test)]
+mod tests;
+
+use s2_math::clamp;
+use slip::Motion;
 
 /// What one tyre keeps between steps: slip that lags behind by the relaxation length.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,7 +55,7 @@ pub trait TyreModel {
 /// A Pacejka-style model with load sensitivity and combined slip.
 #[derive(Clone, Copy, Debug)]
 pub struct MagicFormula {
-    /// Peak friction at `nominal_load`, and how much each falls when the load doubles.
+    /// Peak friction at `nominal_load`, and the fraction of it that is lost when the load doubles.
     pub grip_forward: f64,
     pub grip_left: f64,
     pub load_sensitivity: f64,
@@ -66,15 +77,109 @@ pub struct MagicFormula {
     pub rolling_resistance: f64,
 }
 
+/// Loads above this in N are cut to it, so that the forces stay finite.
+const GREATEST_LOAD: f64 = 1e6;
+/// The rolling speed in m/s at which rolling resistance and pneumatic trail reach their full size.
+const ROLLING_SPEED: f64 = 0.1;
+const TRAIL_SPEED: f64 = 1.0;
+/// How fast the pneumatic trail vanishes as the tyre starts to slide.
+const TRAIL_SHAPE: f64 = 1.1;
+
+const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 };
+
+fn is_within(x: f64, low: f64, high: f64) -> bool {
+    x >= low && x <= high
+}
+
 impl MagicFormula {
     /// Whether every parameter is finite and in a range that `step` can work with.
     pub fn is_valid(&self) -> bool {
-        false
+        self.has_valid_grip() && self.has_valid_curves() && self.has_valid_lengths()
+    }
+
+    fn has_valid_grip(&self) -> bool {
+        is_within(self.grip_forward, 0.01, 5.0)
+            && is_within(self.grip_left, 0.01, 5.0)
+            && is_within(self.load_sensitivity, 0.0, 0.5)
+            && is_within(self.nominal_load, 100.0, 1e5)
+    }
+
+    fn has_valid_curves(&self) -> bool {
+        is_within(self.stiffness_forward, 1.0, 50.0)
+            && is_within(self.stiffness_left, 1.0, 50.0)
+            && is_within(self.shape_forward, 1.0, 2.0)
+            && is_within(self.shape_left, 1.0, 2.0)
+            && is_within(self.curvature_forward, -20.0, 1.0)
+            && is_within(self.curvature_left, -20.0, 1.0)
+    }
+
+    fn has_valid_lengths(&self) -> bool {
+        is_within(self.camber_thrust, 0.0, 5.0)
+            && is_within(self.trail, 0.0, 0.2)
+            && is_within(self.relaxation_forward, 0.1, 2.0)
+            && is_within(self.relaxation_left, 0.1, 2.0)
+            && is_within(self.rolling_resistance, 0.0, 0.2)
+    }
+
+    /// Peak friction at `load`. It falls in a straight line, by `load_sensitivity` of the nominal
+    /// value for each `nominal_load`.
+    fn friction(&self, grip: f64, load: f64) -> f64 {
+        let excess = s2_math::divide_or(load, self.nominal_load, 1.0) - 1.0;
+        grip * clamp(1.0 - self.load_sensitivity * excess, 0.2, 2.0)
+    }
+
+    /// The forces of a tyre with this lagged slip under `load`, which is above 0.
+    fn forces(&self, state: &TyreState, motion: &Motion, input: &TyreInput, load: f64) -> TyreOutput {
+        let (scale_forward, scale_left) = self.slip_scales(load);
+        let friction_forward = self.friction(self.grip_forward, load);
+        let friction_left = self.friction(self.grip_left, load);
+
+        // Friction limits slip, camber and damping together, so all three are slips here.
+        let lean = s2_math::divide_or(self.camber_thrust, self.stiffness_left, 0.0) * clamp(input.camber, -1.5, 1.5);
+        let damping_forward = motion.damping_forward(self.relaxation_forward, self.stiffness_forward * load);
+        let damping_left = motion.damping_left(self.relaxation_left, self.stiffness_left * load);
+        let slip_forward = scale_forward * (state.slip_ratio + damping_forward);
+        let slip_left = scale_left * (state.slip_tangent + damping_left);
+        let total_left = slip_left + scale_left * lean;
+        let size = (slip_forward * slip_forward + total_left * total_left).sqrt();
+
+        let per_forward = formula::force_per_slip(size, self.shape_forward, self.curvature_forward);
+        let per_left = formula::force_per_slip(size, self.shape_left, self.curvature_left);
+        let peak_left = friction_left * load;
+
+        // Camber moves the force to the side but not back, so only slip has a lever arm.
+        let trail = self.trail * (TRAIL_SHAPE * size.atan()).cos() * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
+        let resistance = self.rolling_resistance * load * motion.radius;
+        TyreOutput {
+            forward: friction_forward * load * per_forward * slip_forward,
+            left: peak_left * per_left * total_left,
+            aligning: -trail * peak_left * per_left * slip_left,
+            rolling: -resistance * clamp(motion.surface / ROLLING_SPEED, -1.0, 1.0),
+        }
+    }
+
+    /// What turns the slip ratio and the slip tangent into the formula's own slip.
+    fn slip_scales(&self, load: f64) -> (f64, f64) {
+        let forward = self.friction(self.grip_forward, load);
+        let left = self.friction(self.grip_left, load);
+        (
+            formula::slip_scale(self.stiffness_forward, self.shape_forward, forward),
+            formula::slip_scale(self.stiffness_left, self.shape_left, left),
+        )
     }
 }
 
 impl TyreModel for MagicFormula {
-    fn step(&self, _state: &mut TyreState, _input: &TyreInput) -> TyreOutput {
-        TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 }
+    fn step(&self, state: &mut TyreState, input: &TyreInput) -> TyreOutput {
+        let motion = Motion::of(input);
+        let load = clamp(input.load, 0.0, GREATEST_LOAD);
+        if !(load > 0.0) {
+            slip::release(state, &motion, self.relaxation_forward, self.relaxation_left);
+            return NO_FORCE;
+        }
+        slip::follow(state, &motion, self.relaxation_forward, self.relaxation_left);
+        let (scale_forward, scale_left) = self.slip_scales(load);
+        slip::hold(state, &motion, scale_forward, scale_left);
+        self.forces(state, &motion, input, load)
     }
 }

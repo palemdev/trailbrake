@@ -1,7 +1,8 @@
 //! Hands the car's sound to the backend, a little ahead of time.
 //!
 //! The queue has to last from one frame to the next, and the longer it is, the later one hears what the car does. So it
-//! is as long as it takes to get over a frame of 50 ms, and grows only on a computer whose frames take longer than that.
+//! begins with what even frames need. The first one that is held up leaves a gap, and the queue then stays long enough
+//! for others like it, until they are some seconds ago.
 //!
 //! The device takes a whole block at once, but plays it evenly. What it has taken and not yet played is somewhere between
 //! nothing and a block, and so the count of queued samples jumps. `Sound` therefore goes by its own clock for how much is
@@ -17,16 +18,16 @@ use tb_types::{CarInfo, Phase};
 /// Samples per second.
 pub const RATE: u32 = 48_000;
 
-/// The longest frame that has to pass unheard, in s.
-const GAP: f64 = 0.055;
-/// What the device takes at once, in s. 1024 samples are SDL's choice at this rate.
-const BLOCK: f64 = 1024.0 / RATE as f64;
+/// The longest frame that always has to pass unheard, in s.
+const GAP: f64 = 0.03;
+/// What the device takes at once, in s. The backend asks for 256 samples.
+const BLOCK: f64 = 256.0 / RATE as f64;
 /// In s, for a held-up frame's own work, and for a device that comes for its block a little early.
 const SPARE: f64 = 0.01;
 /// No queue is longer than this, in s. The backend holds 2 s.
 const MOST: f64 = 0.5;
 /// How much of the longest frame is forgotten in each second.
-const FORGETTING: f64 = 0.2;
+const FORGETTING: f64 = 0.05;
 /// The queue at the start and at the beginning of a pause, in s. A new window's second frame takes 0.1 s, and so do those
 /// of a window that is hidden, as it often is in a pause.
 const RESERVE: f64 = 0.25;

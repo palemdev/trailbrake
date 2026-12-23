@@ -249,6 +249,7 @@ impl Game<'_> {
             match command {
                 Command::Quit => return false,
                 Command::Reset => self.session.reset(),
+                Command::Recover => self.session.recover(),
                 Command::Pause => self.session.set_paused(true),
                 Command::TogglePause => match self.session.read().phase {
                     Phase::Running => self.session.set_paused(true),
@@ -287,14 +288,14 @@ impl Game<'_> {
         self.notice.show(&mut self.painter.hud, short(&message, &self.options.car), LONG);
     }
 
-    /// It is told until the car stands again, since nothing but the driver's reset gets it up.
+    /// It is told until the car stands again, since nothing but the driver's command gets it up.
     fn notice_roll(&mut self, reading: &Reading) {
         if reading.has_rolled_over == self.has_rolled_over {
             return;
         }
         self.has_rolled_over = reading.has_rolled_over;
         if self.has_rolled_over {
-            let text = String::from("The car has rolled over. Reset it to go back to the start");
+            let text = String::from("The car has rolled over. X or T puts it back on the track");
             self.notice.show(&mut self.painter.hud, text, f64::INFINITY);
         } else {
             self.notice.end(&mut self.painter.hud);

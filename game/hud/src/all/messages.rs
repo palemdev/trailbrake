@@ -10,26 +10,27 @@ const TEXT: f64 = 14.0;
 const SMALL: f64 = 11.0;
 
 /// What each control does, on a gamepad and on the keyboard.
-pub(super) const CONTROLS: [[&str; 3]; 9] = [
+pub(super) const CONTROLS: [[&str; 3]; 10] = [
     ["Steer", "Left stick", "A and D, or left and right"],
     ["Throttle", "Right trigger", "W or up"],
     ["Brake", "Left trigger", "S or down"],
     ["Shift up, down", "Right, left shoulder", "E, Q"],
-    ["Reset", "Back (view)", "R"],
+    ["Back to the start", "Back (view)", "R"],
+    ["Back on the track", "X", "T"],
     ["Pause", "Start (menu)", "Escape or P"],
     ["Next camera", "Y", "C"],
     ["Mouse steering", "-", "M, on and off"],
     ["Reload car file", "-", "F5"],
 ];
 const NOTES: [&str; 2] = [
-    "The cameras are behind the car, on its bonnet and above it. To quit, close the window.",
+    "Cameras: behind the car, cockpit, bonnet and above. To quit, close the window.",
     "The car starts in first gear. For reverse, stop and shift down twice.",
 ];
 const RESET: usize = 4;
-const PAUSE: usize = 5;
+const PAUSE: usize = 6;
 
 const LIST_WIDTH: f64 = 760.0;
-const LIST_HEIGHT: f64 = 574.0;
+const LIST_HEIGHT: f64 = 610.0;
 const COLUMNS: [f64; 3] = [40.0, 236.0, 466.0];
 const ROW: f64 = 36.0;
 
@@ -65,7 +66,7 @@ pub(super) fn stopped(canvas: &mut Canvas<'_>, phase: Phase, loaded: &Option<Str
     let (title, advice, marked) = match phase {
         Phase::Running => return,
         Phase::Paused => ("Paused", "Press Start or Escape to drive", PAUSE),
-        Phase::Faulted => ("Simulation stopped", "It failed three times in ten seconds. Reset to go on.", RESET),
+        Phase::Faulted => ("Simulation stopped", "It failed three times in ten seconds. Go back to the start.", RESET),
     };
     let window = canvas.window();
     let scale = scale_for(canvas, scale, top, LIST_WIDTH + 32.0, LIST_HEIGHT + 32.0);

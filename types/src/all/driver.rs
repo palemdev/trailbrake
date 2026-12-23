@@ -58,6 +58,8 @@ pub enum Command {
     Quit,
     /// Back to the start, at rest.
     Reset,
+    /// To where the car was last on the track, at rest.
+    Recover,
     TogglePause,
     /// The devices are gone or the window lost its focus.
     Pause,

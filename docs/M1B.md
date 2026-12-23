@@ -22,6 +22,23 @@ M1b ends when the car laps a real track: walls, kerbs, grass, lap times and soun
 
 The orchestrator owns `types`, `sim/math`, `text`, `backend`, `docs` and `ci.sh`. If one of these lacks something, work around it in your own package, and say so in your report.
 
+## Controls
+
+| Does | Gamepad | Keyboard |
+|---|---|---|
+| Steer | Left stick | A and D, or left and right |
+| Throttle | Right trigger | W or up |
+| Brake | Left trigger | S or down |
+| Shift up, down | Right, left shoulder | E, Q |
+| Back to the start | Back (view) | R |
+| Back on the track | X | T |
+| Pause | Start (menu) | Escape or P |
+| Next camera | Y | C |
+| Mouse steering | | M |
+| Reload the car file | | F5 |
+
+With the mouse, the left button is the throttle, the right one the brake, the middle one centres the wheel, and scrolling shifts.
+
 ## Track files
 
 The track and the content agree on this format of `tb_text`. Distances run along the centreline from the start line, the way one drives, and wrap at the end. A `from` or `to` within 0.1 m of the lap's length is the start line. `side` is `1` for left and `-1` for right. A range whose ends are equal is the whole lap. Offsets and widths are along the surface.

@@ -144,15 +144,20 @@ grep -q "^sound: 0 underruns" "$out/lifecycle" || fail "lifecycle had gaps in it
 replays lifecycle 13
 
 echo "== Sound, also with frames that are held up by 50 ms"
+gaps() { sed -n 's/^sound: \([0-9]*\) underruns.*/\1/p' "$out/$1"; }
 for rate in 60 30; do
+    # Even frames leave no gap. A frame that is held up may leave one, and the queue then expects those that follow.
     # Other work on this machine can hold a frame up for longer, but hardly three times in a row.
-    for attempt in 1 2 3; do
-        start "sound$rate" 40 --script drive --frame-rate $rate --stall 50 --frames $((rate * 8))
-        finish "sound$rate" 7000
-        ! grep -q "^sound: 0 underruns" "$out/sound$rate" || break
-        echo "  attempt $attempt had gaps"
+    for stall in 0 50; do
+        most=$((stall / 25))
+        for attempt in 1 2 3; do
+            start "sound$rate" 40 --script drive --frame-rate $rate --stall $stall --frames $((rate * 8))
+            finish "sound$rate" 7000
+            [ "$(gaps "sound$rate")" -gt "$most" ] || break
+            echo "  attempt $attempt had $(gaps "sound$rate") gaps"
+        done
+        [ "$(gaps "sound$rate")" -le "$most" ] || fail "there were gaps in the sound at $rate Hz, held up by $stall ms"
     done
-    grep -q "^sound: 0 underruns" "$out/sound$rate" || fail "there were gaps in the sound at $rate Hz"
 done
 # With 25 older recordings, of which 19 and the new one stay, and a file that is none of ours.
 mkdir "$out/many"

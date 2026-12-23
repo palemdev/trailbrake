@@ -15,6 +15,7 @@ const MOUSE_RANGE: f64 = 800.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Button {
+    West,
     North,
     Back,
     Start,
@@ -33,6 +34,7 @@ pub(super) enum Axis {
 /// By SDL's numbers, which go by the place of a button and not by what is printed on it.
 pub(super) fn button_of(button: u32) -> Option<Button> {
     Some(match button {
+        2 => Button::West,
         3 => Button::North,
         4 => Button::Back,
         6 => Button::Start,
@@ -86,6 +88,8 @@ fn control_of_key(scancode: u32) -> Option<Control> {
         20 => Control::ShiftDown,
         // R.
         21 => Control::Ask(Command::Reset),
+        // T.
+        23 => Control::Ask(Command::Recover),
         // Escape and P.
         41 | 19 => Control::Ask(Command::TogglePause),
         // C.
@@ -100,6 +104,7 @@ fn control_of_key(scancode: u32) -> Option<Control> {
 
 fn control_of_button(button: Button) -> Control {
     match button {
+        Button::West => Control::Ask(Command::Recover),
         Button::North => Control::Ask(Command::NextCamera),
         Button::Back => Control::Ask(Command::Reset),
         Button::Start => Control::Ask(Command::TogglePause),

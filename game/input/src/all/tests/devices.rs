@@ -11,6 +11,7 @@ const E: u32 = 8;
 const P: u32 = 19;
 const Q: u32 = 20;
 const R: u32 = 21;
+const T: u32 = 23;
 const S: u32 = 22;
 const W: u32 = 26;
 const ESCAPE: u32 = 41;
@@ -21,6 +22,7 @@ const LEFT: u32 = 80;
 const DOWN: u32 = 81;
 const UP: u32 = 82;
 
+const WEST: u32 = 2;
 const NORTH: u32 = 3;
 const BACK: u32 = 4;
 const START: u32 = 6;
@@ -122,7 +124,7 @@ fn shifts_once_per_press() {
 fn asks_once_per_press() {
     let mut devices = with_pads(1);
     for (scancode, command) in [
-        (R, Command::Reset), (F5, Command::ReloadCar), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
+        (R, Command::Reset), (T, Command::Recover), (F5, Command::ReloadCar), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
     ] {
         assert!(key(&mut devices, scancode, true) == vec![command]);
         assert!(key(&mut devices, scancode, true).is_empty());
@@ -130,7 +132,7 @@ fn asks_once_per_press() {
         assert!(key(&mut devices, scancode, true) == vec![command]);
     }
     for (place, command) in [
-        (BACK, Command::Reset), (START, Command::TogglePause), (NORTH, Command::NextCamera),
+        (BACK, Command::Reset), (WEST, Command::Recover), (START, Command::TogglePause), (NORTH, Command::NextCamera),
     ] {
         assert!(button(&mut devices, 1, place, true) == vec![command]);
         assert!(button(&mut devices, 1, place, true).is_empty());
@@ -447,7 +449,7 @@ fn numbers_are_those_of_sdl() {
             buttons += 1;
         }
     }
-    assert!(buttons == 5);
+    assert!(buttons == 6 && button_of(2) == Some(Button::West));
     assert!(button_of(3) == Some(Button::North) && button_of(4) == Some(Button::Back));
     assert!(button_of(6) == Some(Button::Start) && button_of(9) == Some(Button::LeftShoulder));
     assert!(button_of(10) == Some(Button::RightShoulder));

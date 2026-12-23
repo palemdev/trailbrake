@@ -10,6 +10,8 @@
 
 #define RING_SECONDS 2u     // more than this ahead would be noticeable latency, not safety
 #define SILENCE_SAMPLES 512
+// What the device takes at once. SDL's own choice is 1024 at 48 kHz, which is 21 ms of delay.
+#define BLOCK_SAMPLES "256"
 
 // Touched by the owner thread only, and by `feed` while the stream exists.
 static SDL_AudioStream *stream = NULL;
@@ -78,6 +80,7 @@ int32_t tb_audio_init(uint32_t rate) {
         return TB_ERR_LIMIT;
     }
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return go_on_silently("starting SDL's audio");
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, BLOCK_SAMPLES);
     const SDL_AudioSpec spec = { SDL_AUDIO_F32, 1, (int)rate };
     stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed, NULL);
     if (stream == NULL || !SDL_ResumeAudioStreamDevice(stream)) {

@@ -1,7 +1,8 @@
 -- What the clock promises, in terms of the table at the top of `timing`.
 --
 -- `After` is about one tick. `Round` puts ticks together: a time is only ever given for a lap that drove past every
--- sector's start in order, and `lemmas/Rounds.antt` proves it from `After` alone.
+-- sector's start in order, and `lemmas/Rounds.antt` proves it from `After` alone. `EveryTickIsDecided` says that
+-- `After` leaves nothing open.
 
 pub mod Allows
 pub mod Lemmas
@@ -132,6 +133,7 @@ pub record Sound (course : Course) (state : State) : Type 0 where
   pub ahead : (running : Running) → state.stage ≡ Timed running
       → (place : ℕ) × (state.place ≡ Some place)
         × (running.is_whole ≡ true → Ahead course.starts place running.sector)
+  pub counted : (running : Running) → state.stage ≡ Timed running → running.sector ≤ length course.starts
 
 -- ---- One tick
 
@@ -149,6 +151,7 @@ pub record Keeps (course : Course) (before : Running) (way : Way) (is_off : Bool
       → (way.is_jump ≡ false ⊎ Ahead course.starts way.place before.sector) → running.is_whole ≡ true
   pub ahead : running.is_whole ≡ true → Ahead course.starts way.place running.sector
   pub lost : running.is_whole ≡ false → Sector course.starts way.place running.sector
+  pub counted : before.sector ≤ length course.starts → running.sector ≤ length course.starts
 
 abbrev pub GoesOn : Course → Stage → Way → Bool → Stage → Type 0
 GoesOn course (Timed before) way is_off stage =
@@ -263,6 +266,14 @@ pub record After (course : Course) (old : State) (sight : Sight) (news : News) (
       → old.place ≡ Some from → seen_at course sight ≡ Some to → (Near course from to → ⊥) → new.stage ≡ Out
   pub stays_out : news ≡ Nothing → old.stage ≡ Out → (sight.is_faulted ≡ true ⊎ Follows old.seen sight)
       → new.stage ≡ Out
+  -- A tick that shows no place, such as one with a fault, moves nothing.
+  pub unseen : (sight.is_faulted ≡ true ⊎ Follows old.seen sight) → seen_at course sight ≡ None
+      → new.place ≡ old.place × (old.stage ≡ Waiting → new.stage ≡ Waiting)
+        × ((before running : Running) → old.stage ≡ Timed before → new.stage ≡ Timed running
+          → running.sector ≡ before.sector)
+  -- The first place that is known is where the car begins.
+  pub found : sight.is_faulted ≡ false → Follows old.seen sight → old.place ≡ None
+      → new.place ≡ seen_at course sight × new.stage ≡ old.stage
   pub saw : sight.is_faulted ≡ false → new.seen ≡ Some (sight.epoch, sight.tick)
   pub blind : sight.is_faulted ≡ true → new.seen ≡ old.seen × new.place ≡ old.place × news ≡ Nothing
   pub never_worse : (best : ℕ) → old.best ≡ Some best
@@ -319,3 +330,15 @@ EveryTimeIsARound =
     → Sound course end
     → After course end last (Completed lap is_best) after
     → Round course first begin steps last lap
+
+-- ---- Nothing is left open
+
+-- The contract of `after` allows one outcome of a tick and no other, for any state and any sight. So a clock that
+-- brought other news or went to another state wouldn't be proved. `Sound` holds for each `Clock`, since it is the
+-- type's invariant. `lemmas/Decided.antt` proves this.
+abbrev pub EveryTickIsDecided : Type 0
+EveryTickIsDecided =
+    (course : Course) (old one other : State) (sight : Sight) (news others : News)
+    → Sound course one → Sound course other
+    → After course old sight news one → After course old sight others other
+    → (news ≡ others) × (one ≡ other)

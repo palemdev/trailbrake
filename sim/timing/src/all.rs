@@ -43,8 +43,8 @@
 //!   its time, `sector` is where the car is.
 //! - **Off** is a car that touches the ground, but with no wheel over asphalt or a kerb. One wheel is enough to be on
 //!   the track, as in real racing. Wheels in the air count by what is below them, so that lifting one in a corner makes
-//!   no difference, and a car that flies isn't judged before it lands. Run-off areas of asphalt can't be told from the
-//!   track.
+//!   no difference, and a car that flies isn't judged before it lands. Run-off areas of asphalt are off, since they are
+//!   a surface of their own, `SurfaceKind::RunOff`.
 //! - **No place for a while,** as on a road without a centreline, stops nothing. When it comes back, the car has either
 //!   moved by up to 5 m since, which counts as driven, or has jumped.
 //! - **At the start,** the car usually stands before the line and drives its way there as `Lap::Out`. If it stands less

@@ -316,7 +316,7 @@ pub(super) fn heat_of(car: &super::Car) -> Heat<'_> {
 
 impl Heat<'_> {
     /// `axle` is 0 in front and 1 behind.
-    fn work(&self, input: &TyreInput, output: &TyreOutput, axle: usize) -> Work {
+    pub(super) fn work(&self, input: &TyreInput, output: &TyreOutput, axle: usize) -> Work {
         Work {
             sliding: output.sliding,
             // Loose ground resists by far more, but then the ground bends and not the tyre.

@@ -5,6 +5,7 @@ rattle_library(
     deps = [
         "//sim/elementary",
         "//sim/math",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )

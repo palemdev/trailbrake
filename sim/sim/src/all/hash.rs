@@ -5,9 +5,10 @@
 use chassis::ChassisState;
 use math::{Quat, Vec3};
 use powertrain::PowertrainState;
+use tb_types::{Fault, Segment};
 use tyre::TyreState;
 
-use super::{Fault, State};
+use super::State;
 
 const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -91,7 +92,7 @@ fn fault_code(fault: Option<Fault>) -> u64 {
 
 /// FNV-1a over the bits of every field, so that two runs can be compared.
 pub fn hash(state: &State) -> u64 {
-    let State { tick, chassis, tyres, powertrain, fault } = *state;
+    let State { tick, chassis, tyres, powertrain, segments, fault } = *state;
     let mut fnv = Fnv { value: OFFSET };
     fnv.add(tick);
     fnv.add_chassis(chassis);
@@ -99,6 +100,10 @@ pub fn hash(state: &State) -> u64 {
         fnv.add_tyre(tyres[wheel]);
     }
     fnv.add_powertrain(powertrain);
+    for wheel in 0..4 {
+        let Segment(number) = segments[wheel];
+        fnv.add(number as u64);
+    }
     fnv.add(fault_code(fault));
     fnv.value
 }

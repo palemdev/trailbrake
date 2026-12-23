@@ -4,9 +4,11 @@ rattle_library(
     name = "sim",
     deps = [
         "//sim/chassis",
+        "//sim/elementary",
         "//sim/math",
         "//sim/powertrain",
         "//sim/tyre",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )

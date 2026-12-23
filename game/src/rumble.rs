@@ -1,7 +1,7 @@
 //! Rumble from what the car does.
 
-use play::{Phase, Snapshot};
-use tb_backend::{Backend, PadId};
+use tb_backend::Backend;
+use tb_types::{PadId, Phase, Snapshot};
 
 /// A strength is sent this often, and lasts a little longer, so that it neither has gaps nor outlives the game.
 const EVERY_SECONDS: f64 = 0.05;

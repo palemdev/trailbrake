@@ -4,14 +4,12 @@ _DEPS = [
     "//backend/tb_backend",
     "//game/hud",
     "//game/input",
-    "//game/play",
     "//game/session",
     "//game/view",
     "//sim/car_file",
-    "//sim/chassis",
     "//sim/math",
-    "//sim/powertrain",
     "//sim/sim",
+    "//types:tb_types",
     "@rattle//library/std",
 ]
 

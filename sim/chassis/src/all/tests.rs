@@ -4,8 +4,8 @@
 use super::geometry::{hub, scrub_of};
 use super::suspension::strut_forces;
 use super::*;
+use tb_types::{Ground, Surface, DT, GRAVITY};
 
-const DT: f64 = 0.001;
 const FREE: WheelForce = WheelForce { forward: 0.0, left: 0.0, aligning: 0.0, axle_torque: 0.0 };
 
 fn table(points: &[(f64, f64)]) -> Lut {
@@ -83,7 +83,7 @@ fn without_losses() -> ChassisParams {
 }
 
 fn plane(normal: Vec3) -> [Ground; 4] {
-    [Ground { point: ZERO, normal, grip: 1.0 }; 4]
+    [Ground { point: ZERO, normal, surface: Surface::ASPHALT }; 4]
 }
 
 fn flat() -> [Ground; 4] {

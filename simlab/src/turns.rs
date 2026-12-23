@@ -1,10 +1,11 @@
 //! The turns that check the physics. Each compares what the car does with `bicycle`.
 
 use crate::bicycle::{Bicycle, rise_time};
-use crate::drive::{Driver, FLAT, Run, cruising_gear, rolling, speed, yaw_rate};
+use crate::drive::{Driver, Run, cruising_gear, rolling, speed, yaw_rate};
 use crate::estimate::{Estimate, GRAVITY};
 use crate::report::{Report, shown};
-use sim::{Car, DT};
+use sim::Car;
+use tb_types::{DT, Plane};
 
 struct Cornering {
     speed: f64,
@@ -75,7 +76,7 @@ fn compare(car: &Car, report: &mut Report, seen: &Cornering, angle: f64) {
 /// Averages over the last of six seconds.
 fn turn(car: &Car, report: &mut Report, angle: f64) -> Cornering {
     let target = 20.0;
-    let mut run = Run::new(car, FLAT, rolling(car, target, cruising_gear(car, target)));
+    let mut run = Run::new(car, Plane::FLAT, rolling(car, target, cruising_gear(car, target)));
     let driver = Driver::new(car);
     let steering = angle / car.chassis.steering_lock;
     let mut sum = Cornering { speed: 0.0, turning: 0.0, felt: 0.0, to_left: 0.0, rack_force: 0.0, has_fault: false };
@@ -137,7 +138,7 @@ pub fn skidpad(car: &Car, report: &mut Report) {
 fn circle(car: &Car, report: &mut Report) -> Circle {
     let start = 18.0;
     let wheelbase = Estimate::of(car).wheelbase;
-    let mut run = Run::new(car, FLAT, rolling(car, start, cruising_gear(car, start)));
+    let mut run = Run::new(car, Plane::FLAT, rolling(car, start, cruising_gear(car, start)));
     let driver = Driver::new(car);
     let mut seen = Circle { peak: 0.0, steering: f64::NAN };
     let (mut angle, mut turning, mut curvature) = (0.0, 0.0, 0.0);
@@ -183,7 +184,7 @@ pub fn step_steer(car: &Car, report: &mut Report) {
 
 fn step(car: &Car, report: &mut Report) {
     let (target, angle) = (30.0, 0.012);
-    let mut run = Run::new(car, FLAT, rolling(car, target, cruising_gear(car, target)));
+    let mut run = Run::new(car, Plane::FLAT, rolling(car, target, cruising_gear(car, target)));
     let driver = Driver::new(car);
     while run.seconds() < 2.0 && run.step(&driver.input(0.0, driver.hold(&run.state, target), 0.0)) {}
     let mut rates: Vec<f64> = Vec::new();

@@ -4,6 +4,7 @@ load(":c_link.bzl", "c_linked_binary")
 
 _DEPS = [
     "//backend/tb_backend",
+    "//types:tb_types",
     "@rattle//library/std",
 ]
 

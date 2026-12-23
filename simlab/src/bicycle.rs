@@ -6,10 +6,11 @@
 //! nearly constant moment: at its limit it is friction, so no linear model has it. The model here has it
 //! as that, so it can be compared with the car as it is.
 
-use crate::estimate::{Estimate, GRAVITY, slip_at, stiffness_scale};
 use chassis::AxleParams;
+use crate::estimate::{Estimate, GRAVITY, slip_at, stiffness_scale};
 use math::clamp;
-use sim::{Car, DT};
+use sim::Car;
+use tb_types::DT;
 use tyre::MagicFormula;
 
 struct Axle<'a> {

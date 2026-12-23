@@ -4,10 +4,11 @@
 //! solved without it and it is added to the body's acceleration at the end.
 
 use math::{divide_or, vec3, Vec3, UP, ZERO};
+use tb_types::GRAVITY;
 
 use super::geometry::{axle_of, hub, scrub_of};
 use super::suspension::strut_forces;
-use super::{ChassisParams, ChassisState, WheelContact, WheelForce, GRAVITY};
+use super::{ChassisParams, ChassisState, WheelContact, WheelForce};
 
 /// A force through some point, and a moment.
 #[derive(Clone, Copy)]

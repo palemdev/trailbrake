@@ -7,14 +7,15 @@ set -euo pipefail
 out=$(realpath -m "${STOCK_OUT:-$(dirname "$0")/target}")
 cd "$(dirname "$0")/.."
 mkdir -p "$out"
-# From the lowest crate up. Each may use all those before it.
-crates=(sim/elementary sim/math sim/tyre sim/powertrain sim/chassis sim/sim sim/car_file)
+# From the lowest crate up, each with its folder. Each may use all those before it.
+crates=(elementary:sim/elementary math:sim/math tb_types:types tyre:sim/tyre powertrain:sim/powertrain
+    chassis:sim/chassis sim:sim/sim car_file:sim/car_file)
 
 read -ra chosen <<<"${STOCK_FLAGS:--C overflow-checks=on}"
 flags=(--edition 2024 -L "$out" --out-dir "$out" -C opt-level=3 "${chosen[@]}")
 below=()
-for source in "${crates[@]}"; do
-    crate=$(basename "$source")
+for entry in "${crates[@]}"; do
+    crate=${entry%%:*} source=${entry#*:}
     rustc "${flags[@]}" "${below[@]}" --crate-type rlib --crate-name "$crate" "$source/src/stock.rs"
     below+=(--extern "$crate=$out/lib$crate.rlib")
     if [ "${1:-}" != build ]; then

@@ -1,21 +1,26 @@
-//! One car as one step function.
+//! One car as one step function, and what others may see of it.
 //!
-//! It reads no clock and does no IO. Equal states and inputs give equal results.
+//! `step` reads no clock and does no IO. Equal states and inputs give equal results.
 
-use chassis::{ChassisParams, ChassisState, Ground};
-use math::{Vec3, UP};
+use chassis::{ChassisParams, ChassisState};
+use math::{Vec3, ZERO};
 use powertrain::{PowertrainParams, PowertrainState};
+use tb_types::{ControlInput, Fault, Road, Segment};
 use tyre::{MagicFormula, TyreState};
 
 mod compose;
 mod fault;
 mod hash;
+mod info;
+mod observer;
+mod standing;
 #[cfg(test)]
 mod tests;
 
 pub use hash::hash;
-
-pub const DT: f64 = 0.001;
+pub use info::info;
+pub use observer::Observer;
+pub use standing::standing;
 
 #[derive(Clone, Debug)]
 pub struct Car {
@@ -31,70 +36,42 @@ impl Car {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ControlInput {
-    /// -1 to 1, positive to the left.
-    pub steering: f64,
-    /// 0 to 1.
-    pub throttle: f64,
-    pub brake: f64,
-    /// Counts of the requests so far, which wrap.
-    pub shift_up: u32,
-    pub shift_down: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Fault {
-    /// A number in the state stopped being finite.
-    NotFinite,
-    /// A speed, spin or position left the range that the model is good for.
-    OutOfRange,
-}
-
+/// All that a step depends on, apart from the car, the road and the input.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct State {
     pub tick: u64,
     pub chassis: ChassisState,
     pub tyres: [TyreState; 4],
     pub powertrain: PowertrainState,
+    /// Where each wheel found the road last.
+    pub segments: [Segment; 4],
     pub fault: Option<Fault>,
 }
 
-/// What the driver feels, and what telemetry plots.
+/// What a step finds out on its way that isn't part of the state. `Observer` puts it into the snapshot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Feedback {
+    /// In N, positive if it turns the wheels to the left.
     pub rack_force: f64,
+    /// Of each wheel in N, never negative.
     pub loads: [f64; 4],
-    /// Acceleration of the body without gravity, in its own axes.
+    /// Acceleration of the body in m/s^2 without gravity, in its own axes.
     pub acceleration: Vec3,
 }
 
-/// Where the ground is. A real track replaces `Plane` later.
-pub trait Surface {
-    fn below(&self, point: Vec3) -> Ground;
+impl Feedback {
+    /// In free fall.
+    pub const NONE: Feedback = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
 }
 
-/// Goes through the origin. The normal doesn't need to have length 1.
-#[derive(Clone, Copy, Debug)]
-pub struct Plane {
-    pub normal: Vec3,
-    pub grip: f64,
-}
-
-impl Surface for Plane {
-    fn below(&self, point: Vec3) -> Ground {
-        // A normal that isn't finite has to reach the simulation, which stops with a fault.
-        let normal = if self.normal.is_finite() { self.normal.normalized_or(UP) } else { self.normal };
-        Ground { point: point - normal * point.dot(normal), normal, grip: self.grip }
-    }
-}
-
+/// At rest above the origin, at the design position and facing x, in first gear.
 pub fn initial(car: &Car) -> State {
     State {
         tick: 0,
         chassis: chassis::initial(&car.chassis),
         tyres: [TyreState { slip_ratio: 0.0, slip_tangent: 0.0 }; 4],
         powertrain: powertrain::initial(&car.powertrain),
+        segments: [Segment::UNKNOWN; 4],
         fault: None,
     }
 }
@@ -103,12 +80,12 @@ pub fn initial(car: &Car) -> State {
 ///
 /// If the state is or would become unusable, it keeps its last good value and only gets the fault.
 /// Inputs are clamped, and one that isn't finite counts as zero.
-pub fn step<S: Surface>(car: &Car, surface: &S, state: &mut State, input: &ControlInput) -> Result<Feedback, Fault> {
+pub fn step<R: Road>(car: &Car, road: &R, state: &mut State, input: &ControlInput) -> Result<Feedback, Fault> {
     let parts = compose::Parts {
         chassis: &car.chassis,
         front_tyre: &car.front_tyre,
         rear_tyre: &car.rear_tyre,
         drive: &car.powertrain,
     };
-    compose::step(&parts, surface, state, input)
+    compose::step(&parts, road, state, input)
 }

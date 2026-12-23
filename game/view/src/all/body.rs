@@ -3,11 +3,10 @@
 //! Lengths are in m. x is from the body's centre of mass, as the axles' positions are, and z is from the ground when
 //! the car is at rest. The parts are placed by the axles, so that they fit another car too.
 
-use chassis::ChassisParams;
 use math::{vec3, Vec3};
+use tb_types::{CarInfo, Shape};
 
 use super::mesh::{slice, tapered, Builder, Colour};
-use super::Shape;
 
 /// The middle of the driver's helmet.
 pub(super) const HEAD: Vec3 = Vec3 { x: -0.30, y: 0.33, z: 1.05 };
@@ -27,17 +26,17 @@ const NOSE_HALF: f64 = 0.44;
 /// The same at the rear, where the wheels don't turn.
 const TAIL_HALF: f64 = 0.56;
 
-pub(super) fn shape(params: &ChassisParams) -> Shape {
+pub(super) fn shape(car: &CarInfo) -> Shape {
     let mut builder = Builder::new();
-    builder.offset = vec3(0.0, 0.0, -params.mass_height);
-    let front = params.front.position;
-    let rear = params.rear.position;
-    front_end(&mut builder, front, params.front.track * 0.5 + 0.12);
-    fenders(&mut builder, front, params.front.track * 0.5 + 0.05, NOSE_HALF - 0.02, params.front.tyre_radius);
-    fenders(&mut builder, rear, params.rear.track * 0.5 + 0.13, TAIL_HALF - 0.02, params.rear.tyre_radius);
+    builder.offset = vec3(0.0, 0.0, -car.mass_height);
+    let front = car.front.position;
+    let rear = car.rear.position;
+    front_end(&mut builder, front, car.front.track * 0.5 + 0.12);
+    fenders(&mut builder, front, car.front.track * 0.5 + 0.05, NOSE_HALF - 0.02, car.front.wheel_radius);
+    fenders(&mut builder, rear, car.rear.track * 0.5 + 0.13, TAIL_HALF - 0.02, car.rear.wheel_radius);
     middle(&mut builder, front, rear);
     driver(&mut builder);
-    rear_end(&mut builder, rear, params.rear.track * 0.5 + 0.12);
+    rear_end(&mut builder, rear, car.rear.track * 0.5 + 0.12);
     builder.finish()
 }
 

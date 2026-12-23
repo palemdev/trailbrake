@@ -1,5 +1,4 @@
-//! The world as seen by a camera that follows the car: meshes, transforms and lines. It is data for the backend, and
-//! this crate never calls the backend.
+//! The world as seen by a camera that follows the car: meshes, transforms and lines, as plain data.
 //!
 //! The ground is taken to be the plane z = 0, as on M1a's flat plane. Positions are `f64` until they are relative to
 //! the camera, so a picture is as steady far from the origin as near it.
@@ -18,12 +17,9 @@ mod wheel;
 
 use follow::Follow;
 use landmarks::Landmark;
-use play::Snapshot;
-use pose::Pose;
-use chassis::ChassisParams;
 use math::{clamp, divide_or, vec3, Vec3, IDENTITY};
-use sim::Car;
-use tb_backend::{Camera, Draw, LineVertex, Mesh, Vertex};
+use pose::Pose;
+use tb_types::{Camera, CarInfo, Draw, LineVertex, Mesh, Shape, Snapshot};
 
 /// Towards the sun: (-4, 8, 19) / 21, whose length is 1. It stands high, so that shadows stay small.
 const SUN: Vec3 = Vec3 { x: -0.19047619047619047, y: 0.38095238095238093, z: 0.9047619047619048 };
@@ -35,18 +31,11 @@ const SKY: [f64; 3] = [0.36, 0.56, 0.80];
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
-/// Vertices and triangles, before they are a `Mesh`.
-#[derive(Clone, Debug)]
-pub struct Shape {
-    pub vertices: Vec<Vertex>,
-    pub indices: Vec<u32>,
-}
-
 /// The shapes that the caller has to upload, in this order.
-pub fn shapes(car: &Car) -> Shapes<Shape> {
+pub fn shapes(car: &CarInfo) -> Shapes<Shape> {
     Shapes {
-        body: body::shape(&car.chassis),
-        wheel: wheel::shape(car.chassis.front.tyre_radius),
+        body: body::shape(car),
+        wheel: wheel::shape(&car.front),
         ground: ground::shape(),
         cone: landmarks::shape(),
     }
@@ -79,40 +68,18 @@ pub struct Picture {
     pub lines: Vec<LineVertex>,
 }
 
-/// One of the shapes in the world. A `Mesh` comes only from the backend, so this is what the tests look at.
-struct Item {
-    kind: Kind,
-    transform: [f32; 16],
-    tint: [f32; 4],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Body,
-    Wheel,
-    Ground,
-    Cone,
-}
-
-/// A picture without the backend's handles.
-struct View {
-    camera: Camera,
-    items: Vec<Item>,
-    lines: Vec<LineVertex>,
-}
-
 /// The camera, which swings after the car.
 pub struct Viewer {
     angle: Angle,
-    chassis: ChassisParams,
+    car: CarInfo,
     landmarks: Vec<Landmark>,
     /// `None` until the first call of `look`.
     follow: Option<Follow>,
 }
 
 impl Viewer {
-    pub fn new(car: &Car) -> Viewer {
-        Viewer { angle: Angle::Chase, chassis: car.chassis.clone(), landmarks: landmarks::all(), follow: None }
+    pub fn new(car: &CarInfo) -> Viewer {
+        Viewer { angle: Angle::Chase, car: car.clone(), landmarks: landmarks::all(), follow: None }
     }
 
     pub fn next_angle(&mut self) {
@@ -138,53 +105,38 @@ impl Viewer {
         size: (u32, u32),
         meshes: &Shapes<Mesh>,
     ) -> Picture {
-        let view = self.view(previous, latest, share, frame_time, size);
-        let mut draws = Vec::new();
-        for item in &view.items {
-            let mesh = match item.kind {
-                Kind::Body => meshes.body,
-                Kind::Wheel => meshes.wheel,
-                Kind::Ground => meshes.ground,
-                Kind::Cone => meshes.cone,
-            };
-            draws.push(Draw::new(mesh, item.transform, item.tint));
-        }
-        Picture { camera: view.camera, draws, lines: view.lines }
-    }
-
-    fn view(&mut self, previous: &Snapshot, latest: &Snapshot, share: f64, frame_time: f64, size: (u32, u32)) -> View {
         let start = if previous.epoch == latest.epoch { previous } else { latest };
-        let pose = pose::blend(&self.chassis, start, latest, clamp(share, 0.0, 1.0));
-        let follow = follow::advance(&self.follow, latest.epoch, &pose.chassis, clamp(frame_time, 0.0, 1.0));
+        let pose = pose::blend_snapshots(start, latest, clamp(share, 0.0, 1.0));
+        let follow = follow::advance(&self.follow, latest.epoch, &pose.body, clamp(frame_time, 0.0, 1.0));
         self.follow = Some(follow);
 
         let eye = match self.angle {
-            Angle::Chase => camera::chase(&pose.chassis, &follow),
-            Angle::Cockpit => camera::cockpit(&self.chassis, &pose.chassis),
-            Angle::Top => camera::top(&pose.chassis, &follow),
+            Angle::Chase => camera::chase(&pose.body, &follow),
+            Angle::Cockpit => camera::cockpit(&self.car, &pose.body),
+            Angle::Top => camera::top(&pose.body, &follow),
         };
         let lens = camera::lens(eye.field, size);
-        View {
+        Picture {
             camera: camera::camera(&eye, &lens),
-            items: self.items(&pose, eye.position),
-            lines: ground::grid(&eye, lens.pixels, pose.chassis.velocity),
+            draws: self.draws(&pose, eye.position, meshes),
+            lines: ground::grid(&eye, lens.pixels, pose.body.velocity),
         }
     }
 
-    fn items(&self, pose: &Pose, eye: Vec3) -> Vec<Item> {
-        let mut items = Vec::new();
+    fn draws(&self, pose: &Pose, eye: Vec3, meshes: &Shapes<Mesh>) -> Vec<Draw> {
+        let mut draws = Vec::new();
         // It goes with the camera. Only the lines and landmarks on it stand still.
         let below = place::Place { position: vec3(0.0, 0.0, -eye.z), orientation: IDENTITY, scale: vec3(1.0, 1.0, 1.0) };
-        items.push(Item { kind: Kind::Ground, transform: place::matrix(&below), tint: WHITE });
+        draws.push(Draw::new(meshes.ground, place::matrix(&below), WHITE));
 
         let body = place::Place {
-            position: pose.chassis.position - eye,
-            orientation: pose.chassis.orientation,
+            position: pose.body.position - eye,
+            orientation: pose.body.orientation,
             scale: vec3(1.0, 1.0, 1.0),
         };
-        with_shadow(&mut items, Kind::Body, &body, eye.z, WHITE);
+        with_shadow(&mut draws, meshes.body, &body, eye.z, WHITE);
         // One mesh serves both axles.
-        let rear = divide_or(self.chassis.rear.tyre_radius, self.chassis.front.tyre_radius, 1.0);
+        let rear = divide_or(self.car.rear.wheel_radius, self.car.front.wheel_radius, 1.0);
         for i in 0..4 {
             let size = if i < 2 { 1.0 } else { rear };
             let wheel = place::Place {
@@ -192,7 +144,7 @@ impl Viewer {
                 orientation: pose.wheels[i].orientation,
                 scale: vec3(size, 1.0, size),
             };
-            with_shadow(&mut items, Kind::Wheel, &wheel, eye.z, WHITE);
+            with_shadow(&mut draws, meshes.wheel, &wheel, eye.z, WHITE);
         }
         for landmark in &self.landmarks {
             let cone = place::Place {
@@ -200,14 +152,14 @@ impl Viewer {
                 orientation: IDENTITY,
                 scale: vec3(landmark.width, landmark.width, landmark.height),
             };
-            with_shadow(&mut items, Kind::Cone, &cone, eye.z, landmark.tint);
+            with_shadow(&mut draws, meshes.cone, &cone, eye.z, landmark.tint);
         }
-        items
+        draws
     }
 }
 
 /// The shadow is the mesh itself, pressed flat onto the ground along the sun's rays.
-fn with_shadow(items: &mut Vec<Item>, kind: Kind, place: &place::Place, eye_height: f64, tint: [f32; 4]) {
-    items.push(Item { kind, transform: place::matrix(place), tint });
-    items.push(Item { kind, transform: place::shadow(place, eye_height), tint: BLACK });
+fn with_shadow(draws: &mut Vec<Draw>, mesh: Mesh, place: &place::Place, eye_height: f64, tint: [f32; 4]) {
+    draws.push(Draw::new(mesh, place::matrix(place), tint));
+    draws.push(Draw::new(mesh, place::shadow(place, eye_height), BLACK));
 }

@@ -1,9 +1,10 @@
 //! Cones that stand still in the world: a straight, a slalom and a circle to drive round. They show where the car
 //! is and how fast it goes.
 
-use super::mesh::{Builder, Colour};
-use super::Shape;
 use math::vec3;
+use tb_types::Shape;
+
+use super::mesh::{Builder, Colour};
 
 const LIGHT: Colour = [1.0, 1.0, 1.0];
 const BAND: Colour = [0.30, 0.30, 0.30];

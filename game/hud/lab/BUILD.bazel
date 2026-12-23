@@ -10,11 +10,10 @@ rattle_binary(
     deps = [
         "//backend/tb_backend",
         "//game/hud",
-        "//game/play",
         "//sim/car_file",
         "//sim/math",
-        "//sim/powertrain",
         "//sim/sim",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )

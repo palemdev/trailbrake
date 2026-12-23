@@ -3,9 +3,8 @@
 //! It knows only the speed, not how the car slides, so it never helps: at one speed, one place of the stick always
 //! ends at one angle of the road wheels. `game/input/lab` shows what the constants do to the car.
 
-use play::{RawInput, Source};
 use math::{clamp, clamp_finite, toward};
-use sim::ControlInput;
+use tb_types::{ControlInput, RawInput, Source};
 
 /// What the filter knows of the car, from `content/cars/roadster.car`. Angles are of the road wheels, in rad.
 /// Another car steers by the wrong limits until these come from its data.

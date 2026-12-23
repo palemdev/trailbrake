@@ -1,9 +1,7 @@
 //! Puts shapes together from flat and round pieces.
 
 use math::{vec3, Quat, Vec3, FORWARD, IDENTITY, UP, ZERO};
-use tb_backend::Vertex;
-
-use super::Shape;
+use tb_types::{Shape, Vertex};
 
 pub(super) type Colour = [f64; 3];
 

@@ -9,13 +9,11 @@ rattle_binary(
     proved = False,
     deps = [
         "//backend/tb_backend",
-        "//game/play",
         "//game/view",
         "//sim/car_file",
-        "//sim/chassis",
         "//sim/math",
-        "//sim/powertrain",
         "//sim/sim",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )

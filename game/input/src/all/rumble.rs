@@ -1,7 +1,7 @@
 //! From the tyres to the two motors of a gamepad.
 
-use play::Snapshot;
 use math::clamp;
+use tb_types::{Snapshot, Wheel};
 
 /// The slips at which the tyres of `content/cars/roadster.car` push hardest: the slip ratio, and the tangent of
 /// the slip angle.
@@ -19,20 +19,19 @@ const MOVING: f64 = 4.0;
 /// The strengths of the low and the high motor, from 0 to 1. The low one hums when the front tyres slide or lock, and
 /// the high one buzzes when the rear ones slide or spin, so the driver can tell which end is going.
 pub fn rumble(snapshot: &Snapshot) -> (f64, f64) {
-    if snapshot.state.fault.is_some() {
+    if snapshot.fault.is_some() {
         return (0.0, 0.0);
     }
-    let speed = snapshot.state.chassis.velocity.length();
+    let speed = snapshot.body.velocity.length();
     let share = clamp((speed - CREEPING) / (MOVING - CREEPING), 0.0, 1.0);
-    let front = sliding(snapshot, 0).max(sliding(snapshot, 1));
-    let rear = sliding(snapshot, 2).max(sliding(snapshot, 3));
+    let front = sliding(&snapshot.wheels[0]).max(sliding(&snapshot.wheels[1]));
+    let rear = sliding(&snapshot.wheels[2]).max(sliding(&snapshot.wheels[3]));
     (share * front, share * rear)
 }
 
 /// How much one tyre slides, from 0 to 1. A number that isn't finite counts as none.
-fn sliding(snapshot: &Snapshot, wheel: usize) -> f64 {
-    let tyre = &snapshot.state.tyres[wheel];
-    let (ratio, tangent) = (tyre.slip_ratio / PEAK_RATIO, tyre.slip_tangent / PEAK_TANGENT);
+fn sliding(wheel: &Wheel) -> f64 {
+    let (ratio, tangent) = (wheel.slip_ratio / PEAK_RATIO, wheel.slip_tangent / PEAK_TANGENT);
     let slip = (ratio * ratio + tangent * tangent).sqrt();
-    clamp((slip - START) / (FULL - START), 0.0, 1.0) * clamp(snapshot.feedback.loads[wheel] / LOAD, 0.0, 1.0)
+    clamp((slip - START) / (FULL - START), 0.0, 1.0) * clamp(wheel.load / LOAD, 0.0, 1.0)
 }

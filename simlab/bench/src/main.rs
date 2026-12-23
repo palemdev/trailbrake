@@ -5,15 +5,15 @@
 //!     step_bench hashes CAR INPUTS OUT      the state's hash after every step
 //!     step_bench state CAR INPUTS STEP      the state's bits before and after that step
 
-use math::{Vec3, clamp};
-use sim::{Car, ControlInput, Plane, State};
+use math::clamp;
+use sim::{Car, State};
 use std::fs::File;
 use std::hint::black_box;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Instant;
+use tb_types::{ControlInput, Plane};
 
-const FLAT: Plane = Plane { normal: Vec3 { x: 0.0, y: 0.0, z: 1.0 }, grip: 1.0 };
 const STEPS: usize = 60_000;
 const BATCH: usize = 20;
 
@@ -117,7 +117,7 @@ fn record(car: &Car, path: &str) -> Result<(), String> {
         let input = drive(car, &state, tick, &mut shifts);
         let (steering, throttle, brake) = (input.steering.to_bits(), input.throttle.to_bits(), input.brake.to_bits());
         writeln!(out, "{steering:x} {throttle:x} {brake:x} {:x} {:x}", input.shift_up, input.shift_down).map_err(said)?;
-        if let Err(fault) = sim::step(car, &FLAT, &mut state, &input) {
+        if let Err(fault) = sim::step(car, &Plane::FLAT, &mut state, &input) {
             return Err(format!("{fault:?} at step {tick}"));
         }
         fastest = fastest.max(forward_speed(&state));
@@ -135,7 +135,7 @@ fn step_times(car: &Car, inputs: &[ControlInput], batch: usize) -> (Vec<u64>, u6
     let mut before = Instant::now();
     while next + batch <= inputs.len() {
         for i in next..next + batch {
-            let _ = black_box(sim::step(car, &FLAT, &mut state, &inputs[i]));
+            let _ = black_box(sim::step(car, &Plane::FLAT, &mut state, &inputs[i]));
         }
         next += batch;
         let now = Instant::now();
@@ -173,7 +173,7 @@ fn hashes(car: &Car, inputs: &[ControlInput], path: &str) -> Result<(), String> 
     let mut out = create(path)?;
     let mut state = sim::initial(car);
     for input in inputs {
-        let _ = sim::step(car, &FLAT, &mut state, input);
+        let _ = sim::step(car, &Plane::FLAT, &mut state, input);
         writeln!(out, "{:016x}", sim::hash(&state)).map_err(said)?;
     }
     out.flush().map_err(said)
@@ -186,7 +186,7 @@ fn states(car: &Car, inputs: &[ControlInput], step: &str) -> Result<(), String> 
         if i == step {
             println!("{state:?}");
         }
-        let _ = sim::step(car, &FLAT, &mut state, &inputs[i]);
+        let _ = sim::step(car, &Plane::FLAT, &mut state, &inputs[i]);
     }
     println!("{state:?}");
     Ok(())

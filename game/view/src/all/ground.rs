@@ -1,11 +1,11 @@
 //! The ground: a plain disc that goes with the camera, and lines that stand still on it.
 
 use math::{blend, smooth_step, vec3, Vec3, FORWARD, LEFT, UP};
-use tb_backend::LineVertex;
+use tb_types::{LineVertex, Shape};
 
 use super::camera::Eye;
 use super::mesh::{angles_of, Builder, Colour};
-use super::{Shape, AMBIENT, SKY, SUN};
+use super::{AMBIENT, SKY, SUN};
 
 const ASPHALT: Colour = [0.150, 0.158, 0.165];
 /// How much of the sky's colour the ground takes on at the horizon. Less than all of it, so that the horizon shows.

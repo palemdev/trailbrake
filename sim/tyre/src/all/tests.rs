@@ -322,3 +322,47 @@ fn heavily_loaded_light_wheel_stays_stable() {
         assert!(near(spin * RADIUS, speed, 0.01 + 0.002 * speed), "{speed}: {}", spin * RADIUS);
     }
 }
+
+/// Where a tyre pushes hardest, by trying every slip.
+#[test]
+fn the_peak_is_where_the_force_is() {
+    let mut other = tyre();
+    other.shape_forward = 1.7;
+    other.curvature_forward = -2.0;
+    for tyre in [tyre(), other] {
+        let peak = tyre.peak();
+        for load in [1000.0, LOAD, 6000.0] {
+            let (mut best, mut most) = (0.0, 0.0);
+            for i in 1..500 {
+                let slip = 0.001 * i as f64;
+                let input = TyreInput { load, ..rolling(20.0, slip, 0.0) };
+                let force = settled(&tyre, &input).forward;
+                if force > most {
+                    (best, most) = (slip, force);
+                }
+            }
+            let (ratio, _) = tyre.peak_slips(&peak, load);
+            assert!(near(ratio, best, 0.0011));
+            assert!(near(tyre.grip_used(&peak, &TyreState { slip_ratio: -ratio, slip_tangent: 0.0 }, load), 1.0, 1e-9));
+        }
+    }
+}
+
+#[test]
+fn grip_is_used_by_both_slips_together() {
+    // The roadster's front tyre, whose file says that the most force comes at a slip ratio of 0.12 and at 9.5 degrees.
+    let mut tyre = tyre();
+    tyre.grip_forward = 1.15;
+    tyre.grip_left = 1.10;
+    tyre.stiffness_left = 15.0;
+    tyre.shape_forward = 1.6;
+    tyre.shape_left = 1.35;
+    tyre.curvature_forward = 0.1;
+    tyre.curvature_left = -1.0;
+    let peak = tyre.peak();
+    let used = |slip_ratio: f64, slip_tangent: f64| tyre.grip_used(&peak, &TyreState { slip_ratio, slip_tangent }, 2304.0);
+    assert!(near(used(0.12, 0.0), 1.0, 0.03) && near(used(-0.12, 0.0), 1.0, 0.03));
+    assert!(near(used(0.0, 0.1673), 1.0, 0.03) && used(0.0, 0.0) == 0.0);
+    // Both at once are a longer way from the middle.
+    assert!(near(used(0.12, 0.1673), 1.414, 0.04));
+}

@@ -1,16 +1,21 @@
 //! Runs with small stand-ins for the tyres and the powertrain, so that what `step` itself adds can be
 //! checked against numbers worked out by hand.
 
-use chassis::{AxleParams, ChassisParams, Ground, GRAVITY};
-use math::{clamp, vec3, Lut, Quat, Vec3, ZERO};
+use chassis::{AxleParams, ChassisParams};
+use math::{clamp, vec3, Lut, Quat, FORWARD, UP, ZERO};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
+use tb_types::{Ground, Plane, Surface, SurfaceKind, TrackPoint, DT, GRAVITY};
 use tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
 
 use super::compose::{step as step_parts, Drive, Grip, Parts};
 use super::*;
 
-const REST: ControlInput = ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 };
-const FLAT: Plane = Plane { normal: Vec3 { x: 0.0, y: 0.0, z: 1.0 }, grip: 1.0 };
+const REST: ControlInput = ControlInput::NONE;
+const FLAT: Plane = Plane::FLAT;
+
+fn slippery(grip: f64) -> Surface {
+    Surface { grip, ..Surface::ASPHALT }
+}
 
 /// A patch of rubber bristles that stick, bend and slip. `TyreState` holds how far they are bent in m.
 struct Bristles {
@@ -31,8 +36,8 @@ impl TyreModel for Bristles {
 }
 
 impl Grip for Bristles {
-    fn on(&self, grip: f64) -> Bristles {
-        Bristles { friction: self.friction * grip }
+    fn on(&self, surface: &Surface) -> Bristles {
+        Bristles { friction: self.friction * surface.grip }
     }
 }
 
@@ -55,7 +60,7 @@ impl TyreModel for Push {
 }
 
 impl Grip for Push {
-    fn on(&self, _grip: f64) -> Push {
+    fn on(&self, _surface: &Surface) -> Push {
         *self
     }
 }
@@ -71,7 +76,7 @@ impl TyreModel for Recorder {
 }
 
 impl Grip for Recorder {
-    fn on(&self, _grip: f64) -> Recorder {
+    fn on(&self, _surface: &Surface) -> Recorder {
         Recorder
     }
 }
@@ -203,7 +208,7 @@ fn near(a: f64, b: f64, tolerance: f64) -> bool {
 fn run<T: Grip, D: Drive>(tyre: &T, drive: &D, surface: &Plane, state: &mut State, input: &ControlInput, steps: usize) -> Feedback {
     let chassis = chassis();
     let parts = Parts { chassis: &chassis, front_tyre: tyre, rear_tyre: tyre, drive };
-    let mut last = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
+    let mut last = Feedback::NONE;
     for _ in 0..steps {
         last = step_parts(&parts, surface, state, input).unwrap();
     }
@@ -220,7 +225,7 @@ fn at_rest_on(turn: Quat) -> (State, Plane) {
     let normal = turn.rotate(FLAT.normal);
     state.chassis.position = normal * 0.46;
     state.chassis.orientation = turn;
-    (state, Plane { normal, grip: 1.0 })
+    (state, Plane { normal, ..FLAT })
 }
 
 fn rolling_at(speed: f64) -> State {
@@ -231,16 +236,6 @@ fn rolling_at(speed: f64) -> State {
 }
 
 const RUBBER: Bristles = Bristles { friction: 1.1 };
-
-#[test]
-fn a_plane_projects_points_onto_itself() {
-    let plane = Plane { normal: vec3(0.0, -3.0, 4.0), grip: 0.7 };
-    let ground: Ground = plane.below(vec3(5.0, 1.0, 2.0));
-    // The point is (-3 + 8) / 5 = 1 m above the plane, along (0, -0.6, 0.8).
-    assert!((ground.point - vec3(5.0, 1.6, 1.2)).length() < 1e-12);
-    assert!((ground.normal - vec3(0.0, -0.6, 0.8)).length() < 1e-12 && ground.grip == 0.7);
-    assert!((Plane { normal: ZERO, grip: 1.0 }.below(vec3(1.0, 2.0, 3.0)).point - vec3(1.0, 2.0, 0.0)).length() < 1e-12);
-}
 
 #[test]
 fn stands_still_for_a_minute() {
@@ -299,7 +294,7 @@ fn falls_freely_without_weight() {
 
 /// Drives at 30 m/s with an orientation, locks the wheels, and gives what speed is lost in 1 s.
 fn slides(grip: f64, heading: f64) -> (f64, Feedback) {
-    let plane = Plane { grip, ..FLAT };
+    let plane = Plane { surface: slippery(grip), ..FLAT };
     let mut state = rolling_at(30.0);
     state.chassis.orientation = Quat::about(FLAT.normal, heading);
     let braked = ControlInput { brake: 1.0, ..REST };
@@ -330,8 +325,13 @@ fn locked_wheels_stop_the_car_with_the_grip_of_the_ground() {
 #[test]
 fn real_tyres_lose_grip_with_the_ground() {
     let tyre = magic_formula();
-    let wet = tyre.on(0.5);
+    let wet = tyre.on(&slippery(0.5));
     assert!(wet.grip_forward == 0.6 && wet.grip_left == 0.575 && wet.stiffness_left == tyre.stiffness_left);
+    let deep = tyre.on(&Surface { rolling_resistance: 0.25, ..Surface::ASPHALT });
+    assert!(deep.rolling_resistance == 0.262 && deep.grip_left == tyre.grip_left);
+    // On asphalt it is the same tyre, bit for bit.
+    let dry = tyre.on(&Surface::ASPHALT);
+    assert!(dry.grip_forward == tyre.grip_forward && dry.rolling_resistance == tyre.rolling_resistance);
 }
 
 #[test]
@@ -436,7 +436,12 @@ fn a_bad_surface_faults() {
     let chassis = chassis();
     let parts = Parts { chassis: &chassis, front_tyre: &RUBBER, rear_tyre: &RUBBER, drive: &Wheels };
     let good = rolling_at(10.0);
-    for plane in [Plane { grip: f64::NAN, ..FLAT }, Plane { normal: vec3(0.0, 0.0, f64::INFINITY), ..FLAT }] {
+    let sticky = Surface { rolling_resistance: f64::NAN, ..Surface::ASPHALT };
+    for plane in [
+        Plane { surface: slippery(f64::NAN), ..FLAT },
+        Plane { surface: sticky, ..FLAT },
+        Plane { normal: vec3(0.0, 0.0, f64::INFINITY), ..FLAT },
+    ] {
         let mut state = good;
         assert!(step_parts(&parts, &plane, &mut state, &REST) == Err(Fault::NotFinite));
         assert!(state == State { fault: Some(Fault::NotFinite), ..good });
@@ -486,6 +491,7 @@ fn changed(state: &State, field: usize) -> Option<State> {
         33..=36 => s.powertrain.wheel_spin[field - 33] += 1e-9,
         37..=40 => s.tyres[field - 37].slip_ratio += 1e-9,
         41..=44 => s.tyres[field - 41].slip_tangent += 1e-9,
+        45..=48 => s.segments[field - 45] = Segment(7),
         _ => return None,
     }
     Some(s)
@@ -502,7 +508,7 @@ fn the_hash_sees_every_field() {
         seen.push(value);
         field += 1;
     }
-    assert!(field == 45 && hash(&state) == seen[0]);
+    assert!(field == 49 && hash(&state) == seen[0]);
 }
 
 #[test]
@@ -524,7 +530,7 @@ fn the_whole_car_steps() {
 
 /// Steps the whole car, and fails on a fault.
 fn drive(car: &Car, plane: &Plane, state: &mut State, input: &ControlInput, steps: usize) -> Feedback {
-    let mut last = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
+    let mut last = Feedback::NONE;
     for _ in 0..steps {
         last = step(car, plane, state, input).unwrap();
     }
@@ -694,4 +700,136 @@ fn turns_like_a_bicycle_model_at_low_acceleration() {
     let (soft_front, acceleration) = excess_steering(&car);
     let expected = acceleration / GRAVITY * (1.0 / 16.0 - 1.0 / 20.0);
     assert!(acceleration > 1.0 && near(soft_front, expected, 0.05 * expected));
+}
+
+/// A staircase: 100 m, then 0.1 m up, and so on. Each step is a segment.
+struct Stairs;
+
+impl Road for Stairs {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        let step = (point.x / 100.0).floor();
+        *near = Segment(step.max(0.0) as u32);
+        let surface = Surface { kind: SurfaceKind::Kerb, ..Surface::ASPHALT };
+        Ground { point: vec3(point.x, point.y, 0.1 * step), normal: UP, surface }
+    }
+
+    fn place(&self, point: Vec3, near: &mut Segment) -> Option<TrackPoint> {
+        Some(TrackPoint { distance: point.x, offset: near.0 as f64 })
+    }
+}
+
+#[test]
+fn each_wheel_remembers_its_segment() {
+    let car = car();
+    let mut state = standing(&car, &Stairs, vec3(250.0, 3.0, 9.0), FORWARD);
+    // The third step, 0.2 m up.
+    assert!(state.segments == [Segment(2); 4] && state.chassis.position == vec3(250.0, 3.0, 0.2 + 0.46));
+    // Its rear wheels come from the step below.
+    state.chassis.position.x = 299.5;
+    let first = step(&car, &Stairs, &mut state, &REST).unwrap();
+    assert!(state.segments == [Segment(3), Segment(3), Segment(2), Segment(2)] && first.loads[0] > 2.0 * first.loads[2]);
+    // The initial state knows none, and the first step finds them.
+    let mut lost = initial(&car);
+    assert!(lost.segments == [Segment::UNKNOWN; 4]);
+    step(&car, &Stairs, &mut lost, &REST).unwrap();
+    assert!(lost.segments == [Segment(0); 4]);
+}
+
+#[test]
+fn a_car_stands_square_on_a_slope() {
+    // It falls by 3 in 4 along y.
+    let slope = Plane { normal: vec3(0.0, 0.6, 0.8), ..FLAT };
+    let facing = Quat::about(UP, 0.5).times(Quat::about(FORWARD, 0.5)).rotate(FORWARD);
+    let level = standing(&car(), &FLAT, vec3(30.0, -7.0, 0.6), facing).chassis;
+    assert!((level.position - vec3(30.0, -7.0, 0.46)).length() < 1e-12);
+    assert!((level.orientation.rotate(FORWARD) - vec3(0.5f64.cos(), 0.5f64.sin(), 0.0)).length() < 1e-12);
+
+    let tilted = standing(&car(), &slope, vec3(5.0, 4.0, -2.5), FORWARD).chassis;
+    // The point is 0.4 above the plane: 4 * 0.6 - 2.5 * 0.8. The foot is (5, 3.76, -2.82).
+    let expected = vec3(5.0, 3.76, -2.82) + slope.normal * 0.46;
+    assert!((tilted.position - expected).length() < 1e-9);
+    assert!((tilted.orientation.rotate(UP) - slope.normal).length() < 1e-9);
+    assert!((tilted.orientation.rotate(FORWARD) - FORWARD).length() < 1e-9);
+    assert!(tilted.velocity == ZERO);
+}
+
+#[test]
+fn a_snapshot_shows_the_car() {
+    let car = car();
+    let mut observer = Observer::new(&car);
+    let mut state = standing(&car, &Stairs, vec3(250.0, 3.0, 0.0), FORWARD);
+    let first = observer.begin(&car, &Stairs, &state);
+    assert!(first.epoch == 0 && first.tick == 0 && first.control == REST && first.gear == 1 && first.fault.is_none());
+    // The tyre at rest sinks by 2344.59 N on 200 kN/m, and the hub is that much lower.
+    assert!((first.wheels[0].centre - vec3(1.25, 0.73, 0.31 - 0.46 - 2344.59 / 200_000.0)).length() < 1e-7);
+    assert!(near(first.wheels[1].load, 2344.59, 0.01) && first.wheels[1].is_touching());
+    // The camber thrust of the four wheels lifts the body a little in the first step.
+    assert!(near(first.acceleration.z, GRAVITY, 0.05) && first.wheels[3].surface == SurfaceKind::Kerb);
+    assert!(first.place == Some(TrackPoint { distance: 250.0, offset: 2.0 }) && state.segments == [Segment(2); 4]);
+
+    // An input beyond its range counts as full lock, which is 0.55 rad.
+    let input = ControlInput { steering: 3.0, ..REST };
+    // Rolling: 10 rad in the 100 ms to come.
+    state.chassis.velocity.x = 31.0;
+    state.powertrain.wheel_spin = [100.0; 4];
+    let mut angles = 0.0;
+    let mut last = first;
+    for _ in 0..100 {
+        let feedback = step(&car, &Stairs, &mut state, &input).unwrap();
+        last = observer.after(&car, &Stairs, &state, &input, &feedback);
+        angles += state.powertrain.wheel_spin[1] * DT;
+        assert!(last.wheels[1].load == feedback.loads[1] && last.rack_force == feedback.rack_force);
+        assert!(last.wheels[1].angle >= 0.0 && last.wheels[1].angle < 6.283185307179587);
+    }
+    assert!(angles > 7.0 && near(math::wrap_half(last.wheels[1].angle - angles), 0.0, 1e-12));
+    assert!(last.tick == 100 && last.epoch == 0 && last.control.steering == 1.0);
+    assert!(last.wheels[0].steer == 0.55 && last.wheels[2].steer == 0.0);
+    assert!(last.body.position == state.chassis.position && last.wheels[1].spin == state.powertrain.wheel_spin[1]);
+    let again = observer.begin(&car, &Stairs, &state);
+    assert!(again.epoch == 1 && again.wheels[1].angle == 0.0 && again.tick == 100);
+}
+
+/// The snapshot's angles against what the contacts make of the same wheels.
+#[test]
+fn wheels_look_as_they_roll() {
+    let mut car = car();
+    car.chassis.front.toe = table(&[(-0.07, -0.01), (0.07, 0.02)]);
+    let mut state = at_rest();
+    state.chassis.travel = [0.03, -0.02, 0.05, -0.06];
+    state.chassis.orientation = Quat::about(UP, 0.7).times(Quat::about(FORWARD, 0.05));
+    let level = Ground { point: ZERO, normal: UP, surface: Surface::ASPHALT };
+    for steering in [-1.0, -0.3, 0.0, 0.6, 1.0] {
+        let input = ControlInput { steering, ..REST };
+        let seen = Observer::new(&car).after(&car, &FLAT, &state, &input, &Feedback::NONE);
+        let contacts = chassis::contacts(&car.chassis, &state.chassis, steering, &[level; 4]);
+        let centres = chassis::wheel_centres(&car.chassis, &state.chassis);
+        for i in 0..4 {
+            let wheel = &seen.wheels[i];
+            let axle = seen.body.orientation.times(wheel.direction()).rotate(math::LEFT);
+            assert!((axle.cross(UP).normalized_or(ZERO) - contacts[i].forward).length() < 1e-12);
+            assert!(near((-axle.z).asin(), contacts[i].camber, 1e-12));
+            let centre = seen.body.position + seen.body.orientation.rotate(wheel.centre);
+            assert!((centre - centres[i]).length() < 1e-12);
+        }
+    }
+}
+
+#[test]
+fn a_car_is_described() {
+    let car = car();
+    let info = info(&car);
+    assert!(near(info.front.load_at_rest, 2344.59, 0.01) && near(info.rear.load_at_rest, 2560.41, 0.01));
+    assert!(info.gear_count() == 6 && info.wheelbase() == 2.4 && info.axle_of(1).position == 1.25);
+    assert!(info.axle_of(2).position == -1.15 && info.front.wheel_radius == 0.31);
+    // The most that the tyre gives sideways at its load at rest is at the peak, and grip_used says so on any ground.
+    let peak = car.front_tyre.peak();
+    for grip in [1.0, 0.4] {
+        let tyre = car.front_tyre.on(&slippery(grip));
+        let (ratio, tangent) = tyre.peak_slips(&peak, 2344.59);
+        let state = TyreState { slip_ratio: ratio, slip_tangent: 0.0 };
+        assert!(near(tyre.grip_used(&peak, &state, 2344.59), 1.0, 1e-9));
+        let state = TyreState { slip_ratio: 0.0, slip_tangent: -tangent };
+        assert!(near(tyre.grip_used(&peak, &state, 2344.59), 1.0, 1e-9));
+    }
+    assert!(near(info.front.peak_slip_ratio, car.front_tyre.peak_slips(&peak, 2344.59).0, 1e-6));
 }

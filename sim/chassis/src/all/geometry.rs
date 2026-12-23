@@ -1,8 +1,9 @@
 //! Where the wheels are.
 
 use math::{divide_or, vec3, Vec3};
+use tb_types::GRAVITY;
 
-use super::{AxleParams, ChassisParams, ChassisState, GRAVITY};
+use super::{AxleParams, ChassisParams, ChassisState};
 
 pub(super) fn is_front(wheel: usize) -> bool {
     wheel < 2
@@ -31,10 +32,20 @@ pub(super) fn sprung_load(params: &ChassisParams, wheel: usize) -> f64 {
     0.5 * share * params.sprung_mass * GRAVITY
 }
 
+/// What the ground carries at rest under one wheel, in N.
+fn static_load(params: &ChassisParams, wheel: usize) -> f64 {
+    sprung_load(params, wheel) + axle_of(params, wheel).unsprung_mass * GRAVITY
+}
+
+/// The load of each front wheel and of each rear wheel in N, when the car stands on level ground.
+pub fn loads_at_rest(params: &ChassisParams) -> (f64, f64) {
+    (static_load(params, 0), static_load(params, 2))
+}
+
 /// How far the tyre is pressed in at rest.
 pub(super) fn static_squash(params: &ChassisParams, wheel: usize) -> f64 {
     let axle = axle_of(params, wheel);
-    divide_or(sprung_load(params, wheel) + axle.unsprung_mass * GRAVITY, axle.tyre_stiffness, 0.0)
+    divide_or(static_load(params, wheel), axle.tyre_stiffness, 0.0)
 }
 
 /// From the body's centre of mass to the wheel's centre, in the body's axes.
@@ -56,4 +67,33 @@ pub fn wheel_centres(params: &ChassisParams, state: &ChassisState) -> [Vec3; 4] 
         wheel_centre(params, state, 2),
         wheel_centre(params, state, 3),
     ]
+}
+
+/// How far a wheel points to the left and how far its top leans to the left, in rad and in the body's axes.
+#[inline]
+pub(super) fn angles_of(params: &ChassisParams, state: &ChassisState, steering: f64, wheel: usize) -> (f64, f64) {
+    let axle = axle_of(params, wheel);
+    let side = side_of(wheel);
+    let steer = if is_front(wheel) { steering * params.steering_lock } else { 0.0 };
+    (steer - side * axle.toe.at(state.travel[wheel]), side * axle.camber.at(state.travel[wheel]))
+}
+
+/// Where a wheel is and points, in the body's axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelPose {
+    /// From the body's centre of mass.
+    pub centre: Vec3,
+    /// How far it points to the left, in rad.
+    pub steer: f64,
+    /// How far its top leans to the left, in rad.
+    pub lean: f64,
+}
+
+/// `steering` is -1 to 1, positive to the left. `contacts` goes by the same.
+pub fn wheel_poses(params: &ChassisParams, state: &ChassisState, steering: f64) -> [WheelPose; 4] {
+    let pose = |wheel: usize| {
+        let (steer, lean) = angles_of(params, state, steering, wheel);
+        WheelPose { centre: hub(params, state, wheel), steer, lean }
+    };
+    [pose(0), pose(1), pose(2), pose(3)]
 }

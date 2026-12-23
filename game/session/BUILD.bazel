@@ -2,23 +2,22 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "session",
-    test_deps = ["//sim/tyre"],
+    test_deps = [
+        "//sim/chassis",
+        "//sim/powertrain",
+        "//sim/tyre",
+    ],
     deps = [
         "//game/input",
-        "//game/play",
-        "//sim/chassis",
-        "//sim/elementary",
         "//sim/math",
-        "//sim/powertrain",
         "//sim/sim",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )
 
 rattle_test(
     name = "test",
-    cc_deps = [],
     crate = ":session",
-    foreign_stack = 4 << 20,
     proved = False,
 )

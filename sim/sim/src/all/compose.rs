@@ -4,13 +4,14 @@
 //! needs another: contacts, tyres, powertrain, body. So brakes and driveshafts act on the body in the
 //! same step as on the wheels. If they came a step late, a car held by its brakes would creep.
 
-use chassis::{ChassisParams, Ground, WheelContact, WheelForce, GRAVITY};
+use chassis::{ChassisParams, WheelContact, WheelForce};
 use math::{clamp_finite, vec3, Vec3};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
+use tb_types::{ControlInput, Fault, Ground, Road, Surface, DT, GRAVITY};
 use tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
 
 use super::fault::fault_in;
-use super::{ControlInput, Fault, Feedback, State, Surface, DT};
+use super::{Feedback, State};
 
 /// Whatever turns the wheels. The tests replace it.
 pub(super) trait Drive {
@@ -23,14 +24,19 @@ impl Drive for PowertrainParams {
     }
 }
 
-/// A tyre model that can be put on ground of another grip.
+/// A tyre model that can be put on another ground.
 pub(super) trait Grip: TyreModel {
-    fn on(&self, grip: f64) -> Self;
+    fn on(&self, surface: &Surface) -> Self;
 }
 
 impl Grip for MagicFormula {
-    fn on(&self, grip: f64) -> MagicFormula {
-        MagicFormula { grip_forward: self.grip_forward * grip, grip_left: self.grip_left * grip, ..*self }
+    fn on(&self, surface: &Surface) -> MagicFormula {
+        MagicFormula {
+            grip_forward: self.grip_forward * surface.grip,
+            grip_left: self.grip_left * surface.grip,
+            rolling_resistance: self.rolling_resistance + surface.rolling_resistance,
+            ..*self
+        }
     }
 }
 
@@ -42,9 +48,9 @@ pub(super) struct Parts<'a, T, D> {
     pub(super) drive: &'a D,
 }
 
-pub(super) fn step<S: Surface, T: Grip, D: Drive>(
+pub(super) fn step<R: Road, T: Grip, D: Drive>(
     parts: &Parts<T, D>,
-    surface: &S,
+    road: &R,
     state: &mut State,
     input: &ControlInput,
 ) -> Result<Feedback, Fault> {
@@ -57,7 +63,7 @@ pub(super) fn step<S: Surface, T: Grip, D: Drive>(
         return Err(fault);
     }
     let mut next = *state;
-    let result = match advance(parts, surface, &mut next, &cleaned(input)) {
+    let result = match advance(parts, road, &mut next, &cleaned(input)) {
         Some(feedback) => checked(feedback, &next),
         None => Err(Fault::NotFinite),
     };
@@ -78,7 +84,8 @@ fn checked(feedback: Feedback, state: &State) -> Result<Feedback, Fault> {
     }
 }
 
-fn cleaned(input: &ControlInput) -> ControlInput {
+/// Within its ranges, and finite.
+pub(super) fn cleaned(input: &ControlInput) -> ControlInput {
     ControlInput {
         steering: clamp_finite(input.steering, -1.0, 1.0),
         throttle: clamp_finite(input.throttle, 0.0, 1.0),
@@ -98,14 +105,14 @@ fn is_finite(feedback: &Feedback) -> bool {
         && d.is_finite()
 }
 
-/// `None` if the surface gives numbers that aren't finite. The parts might hide those.
-fn advance<S: Surface, T: Grip, D: Drive>(
+/// `None` if the road gives numbers that aren't finite. The parts might hide those.
+fn advance<R: Road, T: Grip, D: Drive>(
     parts: &Parts<T, D>,
-    surface: &S,
+    road: &R,
     state: &mut State,
     input: &ControlInput,
 ) -> Option<Feedback> {
-    let ground = ground_below(parts.chassis, surface, state);
+    let ground = ground_below(parts.chassis, road, state);
     if !are_finite(&ground) {
         return None;
     }
@@ -136,8 +143,8 @@ fn advance<S: Surface, T: Grip, D: Drive>(
 
 fn are_finite(ground: &[Ground; 4]) -> bool {
     for wheel in 0..4 {
-        let Ground { point, normal, grip } = ground[wheel];
-        if !point.is_finite() || !normal.is_finite() || !grip.is_finite() {
+        let Ground { point, normal, surface: Surface { grip, rolling_resistance, .. } } = ground[wheel];
+        if !point.is_finite() || !normal.is_finite() || !grip.is_finite() || !rolling_resistance.is_finite() {
             return false;
         }
     }
@@ -149,14 +156,10 @@ fn without_gravity(acceleration: Vec3) -> Vec3 {
     acceleration + vec3(0.0, 0.0, GRAVITY)
 }
 
-fn ground_below<S: Surface>(params: &ChassisParams, surface: &S, state: &State) -> [Ground; 4] {
+fn ground_below<R: Road>(params: &ChassisParams, road: &R, state: &mut State) -> [Ground; 4] {
     let centres = chassis::wheel_centres(params, &state.chassis);
-    [
-        surface.below(centres[0]),
-        surface.below(centres[1]),
-        surface.below(centres[2]),
-        surface.below(centres[3]),
-    ]
+    let [a, b, c, d] = &mut state.segments;
+    [road.ground(centres[0], a), road.ground(centres[1], b), road.ground(centres[2], c), road.ground(centres[3], d)]
 }
 
 fn tyre_step<T: Grip>(
@@ -177,7 +180,7 @@ fn tyre_step<T: Grip>(
         dt: DT,
     };
     let mut kept: TyreState = state.tyres[wheel];
-    let output = tyre.on(ground[wheel].grip).step(&mut kept, &input);
+    let output = tyre.on(&ground[wheel].surface).step(&mut kept, &input);
     state.tyres[wheel] = kept;
     output
 }

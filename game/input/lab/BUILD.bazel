@@ -4,14 +4,13 @@ rattle_binary(
     name = "lab",
     o3 = True,
     deps = [
-        "//game/input/feel",
-        "//game/play",
+        "//game/input",
         "//sim/car_file",
         "//sim/chassis",
         "//sim/math",
         "//sim/powertrain",
         "//sim/sim",
-        "//sim/tyre",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )

@@ -744,3 +744,22 @@ fn odd_states_and_inputs_do_no_harm() {
     let out = step(&params, &mut state, &PowertrainInput { dt: 0.0, ..pedals(1.0, 0.0) });
     assert!(state == initial(&params) && out.clutch_torque == 0.0);
 }
+
+#[test]
+fn shifts_come_where_the_next_gear_pushes_harder() {
+    const RPM: f64 = std::f64::consts::PI / 30.0;
+    let mut params = car();
+    params.speed_limit = 7500.0 * RPM;
+    params.gear_ratios = vec![3.30, 2.25, 1.68];
+    // With the same torque everywhere the lower gear is always stronger, so only the limiter calls for a shift.
+    params.torque = Lut::new(vec![(0.0, 200.0)]).unwrap();
+    assert!(params.shift_speeds() == vec![0.94 * params.speed_limit; 2]);
+
+    // Torque that falls from 200 at 4000 rpm to 100 at 8000. First gives 3.3 (300 - n / 40), and second at 0.682 n
+    // gives 2.25 (300 - 0.682 n / 40), if n is above 5867. They are equal at 990 - 0.0825 n = 675 - 0.0384 n, which is
+    // n = 7135, and beyond the 7050 of the limiter's hint. A steeper fall to 50 comes earlier: 3.3 (350 - 3 n / 80)
+    // is 2.25 (350 - 0.682 * 3 n / 80) at n = 5545, where second turns at 3781 and so gives 450: 3.3 * 142 = 469. So
+    // the two meet a little later, where 3.3 (350 - 3 n / 80) = 450, at n = 5697.
+    params.torque = Lut::new(vec![(4000.0 * RPM, 200.0), (8000.0 * RPM, 50.0)]).unwrap();
+    assert!(near(params.shift_speeds()[0] / RPM, 5697.0, 36.0));
+}

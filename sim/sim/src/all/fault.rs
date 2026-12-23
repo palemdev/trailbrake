@@ -3,8 +3,9 @@
 use chassis::ChassisState;
 use math::{vec3, Vec3};
 use powertrain::PowertrainState;
+use tb_types::Fault;
 
-use super::{Fault, State};
+use super::State;
 
 /// Far beyond what the car can do, and well within what the model computes sensibly.
 const MOST_DISTANCE: f64 = 100_000.0;

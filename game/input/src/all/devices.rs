@@ -1,8 +1,6 @@
 //! What the driver holds, on which device.
-//!
-//! It is generic over the gamepads' ids, since only the backend can make a `PadId` and the tests need some.
 
-use play::{Command, RawInput, Source};
+use tb_types::{Command, Event, PadId, RawInput, Source};
 
 /// The stick has no effect up to the first share of its way, which hides that it never comes back quite to the
 /// centre, and has its full effect from the second one on, which a worn stick may just reach.
@@ -10,17 +8,6 @@ const STICK_RANGE: (f64, f64) = (0.12, 0.97);
 const TRIGGER_RANGE: (f64, f64) = (0.04, 0.98);
 /// A gamepad takes over once a stick or a trigger is this much further out than when it was last let go or left.
 const TAKE_OVER: f64 = 0.05;
-
-pub(super) enum Change<P> {
-    Quit,
-    FocusLost,
-    /// By SDL's number of the key's place on the keyboard.
-    Key { scancode: u32, down: bool },
-    Added(P),
-    Removed(P),
-    Button { pad: P, button: Button, down: bool },
-    Axis { pad: P, axis: Axis, value: f64 },
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Button {
@@ -37,6 +24,28 @@ pub(super) enum Axis {
     StickRight,
     LeftTrigger,
     RightTrigger,
+}
+
+/// By SDL's numbers, which go by the place of a button and not by what is printed on it.
+pub(super) fn button_of(button: u32) -> Option<Button> {
+    Some(match button {
+        3 => Button::North,
+        4 => Button::Back,
+        6 => Button::Start,
+        9 => Button::LeftShoulder,
+        10 => Button::RightShoulder,
+        _ => return None,
+    })
+}
+
+/// By SDL's numbers.
+pub(super) fn axis_of(axis: u32) -> Option<Axis> {
+    Some(match axis {
+        0 => Axis::StickRight,
+        4 => Axis::LeftTrigger,
+        5 => Axis::RightTrigger,
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,15 +103,15 @@ struct Held {
 
 const NOTHING: Held = Held { steering: 0.0, throttle: 0.0, brake: 0.0 };
 
-struct Pad<P> {
-    id: P,
+struct Pad {
+    id: PadId,
     held: Held,
     /// What was held when another device took over, or less if it has come back since.
     left_at: Held,
     pressed: Vec<Button>,
 }
 
-impl<P> Pad<P> {
+impl Pad {
     fn release(&mut self) {
         self.held = NOTHING;
         self.left_at = NOTHING;
@@ -153,27 +162,28 @@ fn has_moved_out(now: f64, before: f64) -> bool {
     now.abs() > from + TAKE_OVER
 }
 
-/// All the devices.
-pub(super) struct Hands<P> {
+/// The state of the keyboard and the gamepads. It lives on the main thread.
+pub struct Devices {
     /// Scancodes of the keys that are down and mean something, the last one pressed at the end.
     keys: Vec<u32>,
-    pads: Vec<Pad<P>>,
+    pads: Vec<Pad>,
     /// The gamepad that was used last, or `None` for the keyboard.
-    used: Option<P>,
+    used: Option<PadId>,
     shift_up: u32,
     shift_down: u32,
 }
 
-impl<P: Copy + PartialEq> Hands<P> {
-    pub(super) fn new() -> Hands<P> {
-        Hands { keys: Vec::new(), pads: Vec::new(), used: None, shift_up: 0, shift_down: 0 }
+impl Devices {
+    pub fn new() -> Devices {
+        Devices { keys: Vec::new(), pads: Vec::new(), used: None, shift_up: 0, shift_down: 0 }
     }
 
-    pub(super) fn pad(&self) -> Option<P> {
+    /// The gamepad that is used now, for rumble.
+    pub fn pad(&self) -> Option<PadId> {
         self.used
     }
 
-    pub(super) fn raw(&self) -> RawInput {
+    pub fn raw(&self) -> RawInput {
         let (held, source) = match self.used {
             Some(id) => (self.held_on(id), Source::Gamepad),
             None => (self.held_on_keys(), Source::Keyboard),
@@ -188,29 +198,32 @@ impl<P: Copy + PartialEq> Hands<P> {
         }
     }
 
-    pub(super) fn handle(&mut self, change: Change<P>, commands: &mut Vec<Command>) {
-        match change {
-            Change::Quit => commands.push(Command::Quit),
-            Change::FocusLost => {
+    /// Takes in one event, and adds what it asks for to `commands`.
+    pub fn handle(&mut self, event: &Event, commands: &mut Vec<Command>) {
+        match *event {
+            Event::Quit => commands.push(Command::Quit),
+            Event::Focus(false) => {
                 self.release();
                 commands.push(Command::Pause);
             }
-            Change::Key { scancode, down } => self.key(scancode, down, commands),
-            Change::Added(id) => {
+            Event::Key { scancode, down } => self.key(scancode, down, commands),
+            Event::PadAdded(id) => {
                 if self.place_of(id).is_none() {
                     self.pads.push(Pad { id, held: NOTHING, left_at: NOTHING, pressed: Vec::new() });
                 }
             }
-            Change::Removed(id) => self.remove(id, commands),
-            Change::Button { pad, button, down } => self.button(pad, button, down, commands),
-            Change::Axis { pad, axis, value } => {
-                if let Some(place) = self.place_of(pad) {
-                    self.pads[place].set(axis, value);
-                    if self.used != Some(pad) && self.pads[place].takes_over() {
-                        self.use_device(Some(pad));
-                    }
+            Event::PadRemoved(id) => self.remove(id, commands),
+            Event::PadButton { pad, button, down } => {
+                if let Some(button) = button_of(button) {
+                    self.button(pad, button, down, commands);
                 }
             }
+            Event::PadAxis { pad, axis, value } => {
+                if let Some(axis) = axis_of(axis) {
+                    self.axis(pad, axis, value as f64);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -222,7 +235,7 @@ impl<P: Copy + PartialEq> Hands<P> {
         }
     }
 
-    fn remove(&mut self, id: P, commands: &mut Vec<Command>) {
+    fn remove(&mut self, id: PadId, commands: &mut Vec<Command>) {
         if let Some(place) = self.place_of(id) {
             self.pads.remove(place);
         }
@@ -255,7 +268,7 @@ impl<P: Copy + PartialEq> Hands<P> {
         }
     }
 
-    fn button(&mut self, id: P, button: Button, down: bool, commands: &mut Vec<Command>) {
+    fn button(&mut self, id: PadId, button: Button, down: bool, commands: &mut Vec<Command>) {
         let Some(pad) = self.place_of(id) else { return };
         let pressed = &mut self.pads[pad].pressed;
         let mut place = None;
@@ -276,9 +289,17 @@ impl<P: Copy + PartialEq> Hands<P> {
         }
     }
 
+    fn axis(&mut self, id: PadId, axis: Axis, value: f64) {
+        let Some(place) = self.place_of(id) else { return };
+        self.pads[place].set(axis, value);
+        if self.used != Some(id) && self.pads[place].takes_over() {
+            self.use_device(Some(id));
+        }
+    }
+
     /// Something new was pressed on `device`. What isn't for driving leaves the source as it is, so that the camera
     /// can be changed on the keyboard without letting go of the gamepad's throttle.
-    fn press(&mut self, control: Control, device: Option<P>, commands: &mut Vec<Command>) {
+    fn press(&mut self, control: Control, device: Option<PadId>, commands: &mut Vec<Command>) {
         match control {
             Control::Ask(command) => {
                 commands.push(command);
@@ -291,7 +312,7 @@ impl<P: Copy + PartialEq> Hands<P> {
         self.use_device(device);
     }
 
-    fn use_device(&mut self, device: Option<P>) {
+    fn use_device(&mut self, device: Option<PadId>) {
         if self.used == device {
             return;
         }
@@ -303,7 +324,7 @@ impl<P: Copy + PartialEq> Hands<P> {
         self.used = device;
     }
 
-    fn place_of(&self, id: P) -> Option<usize> {
+    fn place_of(&self, id: PadId) -> Option<usize> {
         for i in 0..self.pads.len() {
             if self.pads[i].id == id {
                 return Some(i);
@@ -312,7 +333,7 @@ impl<P: Copy + PartialEq> Hands<P> {
         None
     }
 
-    fn held_on(&self, id: P) -> Held {
+    fn held_on(&self, id: PadId) -> Held {
         match self.place_of(id) {
             Some(place) => self.pads[place].held,
             None => NOTHING,

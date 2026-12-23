@@ -1,15 +1,16 @@
 //! What needs a long drive: determinism, telemetry and timing.
 
-use crate::drive::{Driver, FLAT, Run, speed, standing_on, varied, yaw_rate};
+use crate::drive::{Driver, Run, speed, standing_on, varied, yaw_rate};
 use crate::estimate::KMH;
 use crate::report::{Report, shown};
-use math::vec3;
-use sim::{Car, ControlInput, Plane, State};
+use math::{UP, vec3};
+use sim::{Car, State};
 use std::fs::File;
 use std::hint::black_box;
 use std::io::{self, BufWriter, Write};
 use std::thread;
 use std::time::Instant;
+use tb_types::{ControlInput, Plane, Surface};
 
 struct Recording {
     inputs: Vec<ControlInput>,
@@ -18,7 +19,7 @@ struct Recording {
 
 /// Drives in a closed loop for `seconds`, and keeps the input of every step.
 fn record(car: &Car, report: &mut Report, seconds: f64) -> Recording {
-    let mut run = Run::new(car, FLAT, sim::initial(car));
+    let mut run = Run::new(car, Plane::FLAT, sim::initial(car));
     let mut driver = Driver::new(car);
     let mut inputs = Vec::new();
     let mut hashes = Hashes::new();
@@ -59,7 +60,7 @@ impl Hashes {
 }
 
 fn replay(car: &Car, inputs: &[ControlInput]) -> u64 {
-    let mut run = Run::new(car, FLAT, sim::initial(car));
+    let mut run = Run::new(car, Plane::FLAT, sim::initial(car));
     let mut hashes = Hashes::new();
     for i in 0..inputs.len() {
         if !run.step(&inputs[i]) {
@@ -94,9 +95,9 @@ pub fn determinism(car: &Car, report: &mut Report) {
 /// Prints a hash of all the states so far for each second of two drives. `ci.sh` compares what two compilers' programs
 /// print, so nothing here may depend on the time or the machine.
 pub fn hashes(car: &Car, report: &mut Report) {
-    drive_hashes(car, report, "240 s on the flat", FLAT, sim::initial(car), 240);
-    let normal = vec3(0.06, -0.08, 1.0).normalized_or(FLAT.normal);
-    let slope = Plane { normal, grip: 0.7 };
+    drive_hashes(car, report, "240 s on the flat", Plane::FLAT, sim::initial(car), 240);
+    let normal = vec3(0.06, -0.08, 1.0).normalized_or(UP);
+    let slope = Plane { normal, surface: Surface { grip: 0.7, ..Surface::ASPHALT } };
     drive_hashes(car, report, "120 s on a slope with less grip", slope, standing_on(car, normal), 120);
 }
 
@@ -150,7 +151,7 @@ pub fn csv(car: &Car, report: &mut Report, path: &str) {
 fn write_channels(car: &Car, report: &mut Report, path: &str) -> io::Result<(u64, f64)> {
     let mut out = BufWriter::new(File::create(path)?);
     writeln!(out, "{HEADER}")?;
-    let mut run = Run::new(car, FLAT, sim::initial(car));
+    let mut run = Run::new(car, Plane::FLAT, sim::initial(car));
     let mut driver = Driver::new(car);
     let (mut rows, mut last) = (0, 0.0);
     while run.seconds() < 20.0 {
@@ -247,7 +248,7 @@ fn step_times(car: &Car, inputs: &[ControlInput], batch: usize) -> Times {
     let mut before = Instant::now();
     while next + batch <= inputs.len() {
         for i in next..next + batch {
-            let _ = black_box(sim::step(car, &FLAT, &mut state, &inputs[i]));
+            let _ = black_box(sim::step(car, &Plane::FLAT, &mut state, &inputs[i]));
         }
         next += batch;
         let now = Instant::now();

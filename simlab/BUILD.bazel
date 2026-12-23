@@ -8,6 +8,7 @@ _DEPS = [
     "//sim/powertrain",
     "//sim/sim",
     "//sim/tyre",
+    "//types:tb_types",
     "@rattle//library/std",
 ]
 

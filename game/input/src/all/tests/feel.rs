@@ -1,10 +1,6 @@
-use super::*;
-use play::{RawInput, Snapshot, Source};
-use chassis::ChassisState;
+use super::super::*;
 use math::{vec3, IDENTITY, ZERO};
-use powertrain::PowertrainState;
-use sim::{ControlInput, Fault, Feedback, State};
-use tyre::TyreState;
+use tb_types::{Body, ControlInput, Fault, RawInput, Snapshot, Source, SurfaceKind, Wheel};
 
 const LOCK: f64 = 0.5585;
 /// 100 km/h.
@@ -251,40 +247,37 @@ fn tick_length_hardly_matters() {
     }
 }
 
-fn snapshot(speed: f64, slips: [(f64, f64); 4]) -> Snapshot {
-    let mut tyres = [TyreState { slip_ratio: 0.0, slip_tangent: 0.0 }; 4];
-    for wheel in 0..4 {
-        tyres[wheel] = TyreState { slip_ratio: slips[wheel].0, slip_tangent: slips[wheel].1 };
+fn wheel((slip_ratio, slip_tangent): (f64, f64)) -> Wheel {
+    Wheel {
+        centre: ZERO,
+        steer: 0.0,
+        lean: 0.0,
+        angle: 0.0,
+        spin: 0.0,
+        load: 2500.0,
+        slip_ratio,
+        slip_tangent,
+        grip_used: 0.0,
+        surface: SurfaceKind::Asphalt,
     }
+}
+
+/// `slips` has the ratio and the tangent of each wheel.
+fn snapshot(speed: f64, slips: [(f64, f64); 4]) -> Snapshot {
     Snapshot {
-        state: State {
-            tick: 0,
-            chassis: ChassisState {
-                position: ZERO,
-                velocity: vec3(speed, 0.0, 0.0),
-                orientation: IDENTITY,
-                angular_velocity: ZERO,
-                travel: [0.0; 4],
-                travel_speed: [0.0; 4],
-            },
-            tyres,
-            powertrain: PowertrainState {
-                engine_speed: 100.0,
-                is_stalled: false,
-                gear: 1,
-                next_gear: 1,
-                shift_left: 0.0,
-                queued_shift: 0,
-                seen_up: 0,
-                seen_down: 0,
-                wheel_spin: [0.0; 4],
-            },
-            fault: None,
-        },
+        tick: 0,
         epoch: 0,
-        wheel_angle: [0.0; 4],
-        control: ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 },
-        feedback: Feedback { rack_force: 0.0, loads: [2500.0; 4], acceleration: ZERO },
+        fault: None,
+        body: Body { position: ZERO, velocity: vec3(speed, 0.0, 0.0), orientation: IDENTITY, angular_velocity: ZERO },
+        acceleration: ZERO,
+        wheels: [wheel(slips[0]), wheel(slips[1]), wheel(slips[2]), wheel(slips[3])],
+        engine_speed: 100.0,
+        is_stalled: false,
+        gear: 1,
+        next_gear: 1,
+        control: ControlInput::NONE,
+        rack_force: 0.0,
+        place: None,
     }
 }
 
@@ -310,10 +303,12 @@ fn rumble_is_off_when_nothing_slides() {
     // At rest, in the air and after a fault.
     assert!(rumble(&snapshot(0.0, [(-1.0, 0.5); 4])) == (0.0, 0.0));
     let mut flying = sliding;
-    flying.feedback.loads = [0.0; 4];
+    for wheel in &mut flying.wheels {
+        wheel.load = 0.0;
+    }
     assert!(rumble(&flying) == (0.0, 0.0));
     let mut faulted = sliding;
-    faulted.state.fault = Some(Fault::NotFinite);
+    faulted.fault = Some(Fault::NotFinite);
     assert!(rumble(&faulted) == (0.0, 0.0));
 }
 
@@ -323,9 +318,9 @@ fn rumble_survives_bad_numbers() {
         for case in 0..3 {
             let mut odd = snapshot(30.0, [(0.5, 0.5); 4]);
             match case {
-                0 => odd.state.tyres[0].slip_ratio = bad,
-                1 => odd.state.chassis.velocity.x = bad,
-                _ => odd.feedback.loads[2] = bad,
+                0 => odd.wheels[0].slip_ratio = bad,
+                1 => odd.body.velocity.x = bad,
+                _ => odd.wheels[2].load = bad,
             }
             let (low, high) = rumble(&odd);
             assert!(low >= 0.0 && low <= 1.0 && high >= 0.0 && high <= 1.0);

@@ -14,7 +14,7 @@ Each crate's `src/all.rs` starts as a stub whose public types and signatures are
 | View | `game/view` |
 | HUD | `game/hud` |
 
-`game/play` holds the shared types and belongs to the orchestrator.
+The shared types were in `game/play`, and are in `types/` since.
 
 ## Controls
 

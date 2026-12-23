@@ -13,12 +13,12 @@ mod runner;
 #[cfg(test)]
 mod tests;
 
-use play::{Phase, RawInput, Snapshot};
 use runner::{News, Orders, Runner};
-use sim::{Car, Plane};
+use sim::Car;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use tb_types::{Phase, RawInput, Road, Snapshot};
 
 /// What the thread saw of its own timing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,12 +97,12 @@ pub struct Session {
 impl Session {
     /// `None` if the car isn't valid.
     #[unconfined]
-    pub fn start(car: Car, surface: Plane) -> Option<Session> {
+    pub fn start<R: Road + Send + 'static>(car: Car, road: R) -> Option<Session> {
         if !car.is_valid() {
             return None;
         }
         let start = Instant::now();
-        let runner = Runner::new(car, surface, 0);
+        let runner = Runner::new(car, road, 0);
         let shared = Arc::new(Mutex::new(Shared::new(runner.latest)));
         let its_shared = shared.clone();
         let thread = thread::spawn(move || run(&its_shared, runner, &start));
@@ -157,7 +157,7 @@ fn micros(since: &Instant) -> u64 {
 
 /// The thread of the car.
 #[unconfined]
-fn run(shared: &Mutex<Shared>, mut runner: Runner, start: &Instant) -> Timing {
+fn run<R: Road>(shared: &Mutex<Shared>, mut runner: Runner<R>, start: &Instant) -> Timing {
     let mut longest = 0;
     loop {
         let orders = shared.lock().unwrap().take_orders();

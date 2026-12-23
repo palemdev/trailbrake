@@ -1,6 +1,6 @@
 //! Speed, gear, revs, pedals and messages, as rectangles on the screen.
 //!
-//! Everything here is plain data: a `Snapshot` goes in, and quads come out. Nothing calls the backend.
+//! Everything here is plain data: a `Snapshot` goes in, and quads come out.
 //!
 //! At the bottom right is what the driver does: revs, gear, speed, brake, throttle and steering. At the bottom left is
 //! what the car does with it: load and slip of each tyre, and the acceleration.
@@ -17,12 +17,9 @@ mod tests;
 mod tyre;
 
 use canvas::Canvas;
-use play::{Phase, Snapshot};
 use revs::Revs;
-use sim::Car;
 use sheet::Sheet;
-use tb_backend::{Quad, Texture};
-use tyre::Limits;
+use tb_types::{CarInfo, Phase, Quad, Snapshot, Texture};
 
 /// An image with all the letters, for the caller to upload.
 pub struct Letters {
@@ -41,11 +38,7 @@ pub struct Hud {
     letters: Texture,
     sheet: Sheet,
     revs: Revs,
-    front: Limits,
-    rear: Limits,
-    /// Of each wheel, in m and in N.
-    radii: [f64; 4],
-    loads_at_rest: [f64; 4],
+    car: CarInfo,
 }
 
 /// The height of the window that the design is made for.
@@ -53,17 +46,8 @@ const DESIGN_HEIGHT: f64 = 1080.0;
 
 impl Hud {
     /// `letters` is the texture made from `letters()`.
-    pub fn new(car: &Car, letters: Texture) -> Hud {
-        let (front, rear) = (car.chassis.front.tyre_radius, car.chassis.rear.tyre_radius);
-        Hud {
-            letters,
-            sheet: Sheet::new(),
-            revs: Revs::of(&car.powertrain),
-            front: Limits::of(&car.front_tyre),
-            rear: Limits::of(&car.rear_tyre),
-            radii: [front, front, rear, rear],
-            loads_at_rest: tyre::loads_at_rest(car),
-        }
+    pub fn new(car: &CarInfo, letters: Texture) -> Hud {
+        Hud { letters, sheet: Sheet::new(), revs: Revs::of(car), car: car.clone() }
     }
 
     /// The rectangles of one frame, for a window of `size` pixels. All are finite and inside the window. There are a
@@ -75,7 +59,7 @@ impl Hud {
         let scale = (height / DESIGN_HEIGHT).min(width / gauges::WIDTH);
         gauges::draw(&mut canvas, self, snapshot, scale);
         gauges::frame_rate(&mut canvas, frames_per_second, scale);
-        if snapshot.state.powertrain.is_stalled && phase == Phase::Running {
+        if snapshot.is_stalled && phase == Phase::Running {
             messages::stalled(&mut canvas, scale);
         }
         messages::stopped(&mut canvas, phase, scale);

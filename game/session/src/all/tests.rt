@@ -3,17 +3,14 @@
 use super::clock::{Clock, TICK, WAKING, share};
 use super::runner::{News, Orders, Runner};
 use super::{Session, Shared};
-use play::{Phase, RawInput, Snapshot};
 use chassis::{AxleParams, ChassisParams};
-use math::{Lut, Quat, Vec3, ZERO, vec3};
+use math::{Lut, Quat, ZERO, vec3};
 use powertrain::PowertrainParams;
-use sim::{Car, Plane};
-use tyre::MagicFormula;
-use std::f64::consts::TAU;
+use sim::Car;
 use std::thread;
 use std::time::Duration;
-
-const FLAT: Plane = Plane { normal: Vec3 { x: 0.0, y: 0.0, z: 1.0 }, grip: 1.0 };
+use tb_types::{Phase, Plane, RawInput, Snapshot, Surface};
+use tyre::MagicFormula;
 
 fn table(points: &[(f64, f64)]) -> Lut {
     Lut::new(points.to_vec()).unwrap()
@@ -99,7 +96,7 @@ fn car() -> Car {
 
 /// The thread and the lock, without either. It wakes `delay` after it asked to.
 struct Stage {
-    runner: Runner,
+    runner: Runner<Plane>,
     shared: Shared,
     wakes: u64,
     delay: u64,
@@ -107,7 +104,7 @@ struct Stage {
 
 impl Stage {
     fn new() -> Stage {
-        let runner = Runner::new(car(), FLAT, 0);
+        let runner = Runner::new(car(), Plane::FLAT, 0);
         let shared = Shared::new(runner.latest);
         Stage { runner, shared, wakes: TICK, delay: 0 }
     }
@@ -135,7 +132,7 @@ impl Stage {
     fn shown(&self, now: u64) -> f64 {
         let reading = self.shared.reading(now);
         assert!(reading.share >= 0.0 && reading.share <= 1.0);
-        let (from, to) = (reading.previous.state.tick as f64, reading.latest.state.tick as f64);
+        let (from, to) = (reading.previous.tick as f64, reading.latest.tick as f64);
         from + (to - from) * reading.share
     }
 
@@ -238,7 +235,7 @@ fn a_long_stall_is_dropped_and_counted() {
     let runner = &stage.runner;
     assert!(runner.clock.dropped == 50 && runner.steps == 150 && runner.faults == 0);
     // The car's own ticks have no gap.
-    assert!(stage.shared.latest.state.tick == 150 && stage.shared.previous.state.tick == 149);
+    assert!(stage.shared.latest.tick == 150 && stage.shared.previous.tick == 149);
 }
 
 #[test]
@@ -274,7 +271,7 @@ fn shifts_reach_the_car() {
     let mut stage = Stage::new();
     stage.shared.orders.raw = pressed(1, 0);
     stage.run_to(200_500);
-    assert!(stage.shared.latest.state.powertrain.gear == 2);
+    assert!(stage.shared.latest.gear == 2);
     assert!(stage.shared.latest.control.shift_up == 1);
 }
 
@@ -287,19 +284,19 @@ fn a_reset_goes_back_to_the_start() {
     stage.shared.orders.raw = pressed(3, 0);
     stage.shared.orders.wants_reset = true;
     let news = stage.turn(301_020).unwrap();
-    assert!(news.snapshot.state == sim::initial(&car()));
-    assert!(news.snapshot.epoch == 1 && news.snapshot.wheel_angle == [0.0; 4]);
+    let expected = Snapshot { epoch: 1, ..Runner::new(car(), Plane::FLAT, 0).latest };
+    assert!(news.snapshot == expected);
     let reading = stage.shared.reading(301_030);
     assert!(reading.previous.epoch == 0 && reading.share == 1.0 && reading.phase == Phase::Running);
 
     stage.wakes = 301_050;
     stage.run_to(600_500);
     let latest = stage.shared.latest;
-    assert!(latest.epoch == 1 && latest.state.powertrain.gear == 1 && latest.state.tick == 300);
+    assert!(latest.epoch == 1 && latest.gear == 1 && latest.tick == 300);
     // A new press works.
     stage.shared.orders.raw = pressed(4, 0);
     stage.run_to(800_500);
-    assert!(stage.shared.latest.state.powertrain.gear == 2);
+    assert!(stage.shared.latest.gear == 2);
 }
 
 #[test]
@@ -311,7 +308,7 @@ fn a_reset_during_a_pause_shows_and_stays_paused() {
     stage.shared.orders.wants_reset = true;
     stage.run_to(200_000);
     let reading = stage.shared.reading(200_000);
-    assert!(reading.latest.epoch == 1 && reading.latest.state.tick == 0 && reading.phase == Phase::Paused);
+    assert!(reading.latest.epoch == 1 && reading.latest.tick == 0 && reading.phase == Phase::Paused);
     assert!(stage.runner.steps == 50);
 }
 
@@ -325,7 +322,7 @@ fn shifts_during_a_pause_do_not_count() {
     stage.run_to(150_000);
     stage.shared.orders.is_paused = false;
     stage.run_to(400_000);
-    assert!(stage.shared.latest.state.powertrain.gear == 1);
+    assert!(stage.shared.latest.gear == 1);
 }
 
 #[test]
@@ -342,43 +339,43 @@ fn a_fault_puts_the_car_upright_where_it_was() {
     stage.shared.orders.raw = pressed(1, 0);
     stage.run_to(101_500);
     let good = stage.shared.latest;
-    assert!(good.epoch == 0 && good.state.chassis.position.x > 29.0);
+    assert!(good.epoch == 0 && good.body.position.x > 29.0);
 
     stage.spoil();
     stage.run_to(102_500);
     let reading = stage.shared.reading(102_500);
-    let state = reading.latest.state;
+    let body = reading.latest.body;
     assert!(reading.latest.epoch == 1 && reading.share == 1.0 && reading.phase == Phase::Running);
-    assert!(state.fault.is_none() && stage.runner.faults == 1);
-    let (seen, last) = (state.chassis.position, good.state.chassis.position);
+    assert!(reading.latest.fault.is_none() && stage.runner.faults == 1);
+    let (seen, last) = (body.position, good.body.position);
     assert!(near(seen.x, last.x, 1e-9) && near(seen.y, last.y, 1e-9) && near(seen.z, 0.46, 1e-9));
-    assert!(state.chassis.velocity == ZERO && state.chassis.angular_velocity == ZERO);
+    assert!(body.velocity == ZERO && body.angular_velocity == ZERO);
     // Upright, and still heading to the left.
-    let ahead = state.chassis.orientation.rotate(vec3(1.0, 0.0, 0.0));
-    let above = state.chassis.orientation.rotate(up);
+    let ahead = body.orientation.rotate(vec3(1.0, 0.0, 0.0));
+    let above = body.orientation.rotate(up);
     assert!((ahead - vec3(0.0, 1.0, 0.0)).length() < 0.02 && (above - up).length() < 1e-9);
 
     // It stands there, and the old press doesn't shift.
     stage.run_to(1_000_500);
-    let later = stage.shared.latest.state;
-    assert!((later.chassis.position - seen).length() < 0.01 && later.powertrain.gear == 1);
+    let later = stage.shared.latest;
+    assert!((later.body.position - seen).length() < 0.01 && later.gear == 1);
     assert!(stage.runner.faults == 1);
 }
 
 #[test]
 fn a_recovered_car_stands_square_on_a_slope() {
     // It falls by 3 in 4 along y.
-    let slope = Plane { normal: vec3(0.0, 0.6, 0.8), grip: 1.0 };
+    let slope = Plane { normal: vec3(0.0, 0.6, 0.8), surface: Surface::ASPHALT };
     let mut runner = Runner::new(car(), slope, 0);
-    runner.latest.state.chassis.position = vec3(5.0, 4.0, -2.5);
+    runner.latest.body.position = vec3(5.0, 4.0, -2.5);
     runner.state.chassis.velocity.x = f64::NAN;
     let orders = Orders { raw: RawInput::NONE, is_paused: false, wants_reset: false, should_stop: false };
-    let chassis = runner.turn(1000, &orders).unwrap().snapshot.state.chassis;
+    let body = runner.turn(1000, &orders).unwrap().snapshot.body;
     // The point is 0.4 above the plane: 4 * 0.6 - 2.5 * 0.8. The foot is (5, 3.76, -2.82).
     let expected = vec3(5.0, 3.76, -2.82) + slope.normal * 0.46;
-    assert!((chassis.position - expected).length() < 1e-9);
-    assert!((chassis.orientation.rotate(vec3(0.0, 0.0, 1.0)) - slope.normal).length() < 1e-9);
-    assert!((chassis.orientation.rotate(vec3(1.0, 0.0, 0.0)) - vec3(1.0, 0.0, 0.0)).length() < 1e-9);
+    assert!((body.position - expected).length() < 1e-9);
+    assert!((body.orientation.rotate(vec3(0.0, 0.0, 1.0)) - slope.normal).length() < 1e-9);
+    assert!((body.orientation.rotate(vec3(1.0, 0.0, 0.0)) - vec3(1.0, 0.0, 0.0)).length() < 1e-9);
 }
 
 #[test]
@@ -426,47 +423,23 @@ fn rarer_faults_go_on() {
 }
 
 #[test]
-fn wheel_angles_add_up_and_wrap() {
-    let mut stage = Stage::new();
-    // Rolling at 31 m/s on wheels of about 0.3 m: 100 rad/s, which is 10 rad in 100 ms.
-    let state = &mut stage.runner.state;
-    state.chassis.velocity = vec3(31.0, 0.0, 0.0);
-    state.powertrain.wheel_spin = [100.0; 4];
-    state.powertrain.gear = 0;
-    state.powertrain.next_gear = 0;
-    let mut total = 0.0;
-    let mut before = 0.0;
-    for step in 1..101 {
-        stage.run_to(step * 1000);
-        let latest: Snapshot = stage.shared.latest;
-        for wheel in 0..4 {
-            assert!(latest.wheel_angle[wheel] >= 0.0 && latest.wheel_angle[wheel] < TAU);
-        }
-        let now = latest.wheel_angle[0];
-        total += if now < before { now + TAU - before } else { now - before };
-        before = now;
-    }
-    assert!(near(total, 10.0, 0.5));
-}
-
-#[test]
 #[unconfined]
 fn a_car_that_is_not_valid_does_not_start() {
     let mut bad = car();
     bad.chassis.sprung_mass = -1.0;
-    assert!(Session::start(bad, FLAT).is_none());
+    assert!(Session::start(bad, Plane::FLAT).is_none());
 }
 
 #[test]
 #[unconfined]
 fn the_real_thread_steps_pauses_and_stops() {
-    let session = Session::start(car(), FLAT).unwrap();
+    let session = Session::start(car(), Plane::FLAT).unwrap();
     session.drive(&pressed(1, 0));
     thread::sleep(Duration::from_millis(200));
     let reading = session.read();
-    assert!(reading.phase == Phase::Running && reading.latest.state.tick > 100);
-    assert!(reading.latest.state.tick == reading.previous.state.tick + 1);
-    assert!(reading.latest.state.powertrain.gear == 2);
+    assert!(reading.phase == Phase::Running && reading.latest.tick > 100);
+    assert!(reading.latest.tick == reading.previous.tick + 1);
+    assert!(reading.latest.gear == 2);
 
     session.set_paused(true);
     thread::sleep(Duration::from_millis(20));
@@ -484,9 +457,9 @@ fn the_real_thread_steps_pauses_and_stops() {
 #[test]
 #[unconfined]
 fn a_session_ends_at_once_or_when_it_is_dropped() {
-    let timing = Session::start(car(), FLAT).unwrap().stop();
+    let timing = Session::start(car(), Plane::FLAT).unwrap().stop();
     assert!(timing.dropped == 0 && timing.faults == 0);
-    let session = Session::start(car(), FLAT).unwrap();
+    let session = Session::start(car(), Plane::FLAT).unwrap();
     session.set_paused(true);
     let shared = session.shared.clone();
     drop(session);

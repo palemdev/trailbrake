@@ -50,3 +50,30 @@ pub(super) fn update_stall(params: &PowertrainParams, state: &mut PowertrainStat
         state.is_stalled = state.engine_speed < STALL_SHARE * params.idle_speed;
     }
 }
+
+/// A driver who shifts up at this share of the limiter's speed still has the time to react.
+const LAST_SHARE: f64 = 0.94;
+
+impl PowertrainParams {
+    /// Where to shift up, for each gear from first but the top one: the engine speed in rad/s from which the next gear
+    /// pushes harder, or a little below the limiter.
+    pub fn shift_speeds(&self) -> Vec<f64> {
+        let mut speeds = Vec::new();
+        for gear in 1..self.gear_ratios.len() {
+            speeds.push(self.shift_speed(self.gear_ratios[gear - 1], self.gear_ratios[gear]));
+        }
+        speeds
+    }
+
+    fn shift_speed(&self, ratio: f64, next: f64) -> f64 {
+        let last = LAST_SHARE * self.speed_limit;
+        for i in 100..200 {
+            let speed = last * i as f64 / 200.0;
+            let after = speed * divide_or(next, ratio, 1.0);
+            if self.torque.at(after) * next > self.torque.at(speed) * ratio {
+                return speed;
+            }
+        }
+        last
+    }
+}

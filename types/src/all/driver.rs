@@ -1,19 +1,15 @@
-//! What the parts of the game hand to one another. It is plain data, and depends on no window and no thread.
-//!
-//! `input` makes a `RawInput` on the main thread, `session` steps the car with it on its own thread and publishes
-//! `Snapshot`s, and `view` and `hud` turn those into something to draw.
-
-use sim::{ControlInput, Feedback, State};
+//! What the driver does.
 
 /// What the driver does with the devices, before the steering filter. All values are finite.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RawInput {
-    /// -1 to 1, positive to the left as everywhere, with the dead zone taken out.
+    /// -1 to 1, positive to the left, with the dead zone taken out.
     pub steering: f64,
     /// 0 to 1.
     pub throttle: f64,
+    /// 0 to 1.
     pub brake: f64,
-    /// Counts of the requests so far, which wrap.
+    /// How often a shift was asked for so far. The counts wrap, and what counts is the difference to the last one.
     pub shift_up: u32,
     pub shift_down: u32,
     pub source: Source,
@@ -32,6 +28,27 @@ impl RawInput {
         RawInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0, source: Source::Keyboard };
 }
 
+/// What the car gets for one tick, after the steering filter. The simulation clamps each value to its range, and takes
+/// one that isn't finite as 0.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlInput {
+    /// -1 to 1, positive to the left. It is the share of the car's steering lock.
+    pub steering: f64,
+    /// 0 to 1.
+    pub throttle: f64,
+    /// 0 to 1.
+    pub brake: f64,
+    /// Counts, as in `RawInput`. They are not levels, so that a tick neither drops nor repeats a shift.
+    pub shift_up: u32,
+    pub shift_down: u32,
+}
+
+impl ControlInput {
+    /// Hands off everything.
+    pub const NONE: ControlInput =
+        ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 };
+}
+
 /// What the driver asks for apart from driving.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -44,23 +61,11 @@ pub enum Command {
     NextCamera,
 }
 
+/// What the session does with the car.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Running,
     Paused,
     /// Three faults came within ten seconds. Only a reset goes on from here.
     Faulted,
-}
-
-/// The car at the end of one tick, with all that a picture of it needs.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Snapshot {
-    pub state: State,
-    /// Changes with every discontinuity: a reset or a recovery. Never blend across two epochs.
-    pub epoch: u64,
-    /// How far each wheel has turned in radians, from 0 to 2 pi, positive when rolling forward.
-    pub wheel_angle: [f64; 4],
-    /// After the steering filter.
-    pub control: ControlInput,
-    pub feedback: Feedback,
 }

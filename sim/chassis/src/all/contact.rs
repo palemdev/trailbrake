@@ -1,9 +1,10 @@
 //! How each wheel meets the ground.
 
 use math::{clamp, vec3, Vec3, LEFT, UP};
+use tb_types::Ground;
 
-use super::geometry::{axle_of, hub, is_front, scrub_of, side_of};
-use super::{AxleParams, ChassisParams, ChassisState, Ground, WheelContact};
+use super::geometry::{angles_of, axle_of, hub, scrub_of};
+use super::{AxleParams, ChassisParams, ChassisState, WheelContact};
 
 /// How much of a tyre's sink its effective rolling radius follows. The tread is a belt that hardly gets
 /// shorter when the tyre flattens at the bottom, so a radial tyre rolls almost as far in a turn as it
@@ -30,10 +31,10 @@ fn contact(params: &ChassisParams, state: &ChassisState, steering: f64, ground: 
     let radius = clamp(height, 0.5 * axle.tyre_radius, axle.tyre_radius);
     let effective = axle.tyre_radius - SINK_SHARE * (axle.tyre_radius - radius);
 
-    let pose = wheel_pose(params, state, steering, wheel);
-    let axis = state.orientation.rotate(pose.axis);
+    let aim = aim_of(params, state, steering, wheel);
+    let axis = state.orientation.rotate(aim.axis);
     // Only a wheel that lies flat needs the fallback, which is then in the ground plane.
-    let forward = axis.cross(normal).normalized_or(state.orientation.rotate(pose.forward));
+    let forward = axis.cross(normal).normalized_or(state.orientation.rotate(aim.forward));
     let left = normal.cross(forward);
 
     let hub_velocity = state.velocity
@@ -57,22 +58,18 @@ fn contact(params: &ChassisParams, state: &ChassisState, steering: f64, ground: 
 }
 
 /// A wheel's directions in the body's axes.
-struct WheelPose {
+struct Aim {
     /// Where it points, across the body's z axis.
     forward: Vec3,
     /// Along the axle, to the wheel's left.
     axis: Vec3,
 }
 
-fn wheel_pose(params: &ChassisParams, state: &ChassisState, steering: f64, wheel: usize) -> WheelPose {
-    let axle = axle_of(params, wheel);
-    let side = side_of(wheel);
-    let steer = if is_front(wheel) { steering * params.steering_lock } else { 0.0 };
-    let heading = steer - side * axle.toe.at(state.travel[wheel]);
-    let lean = side * axle.camber.at(state.travel[wheel]);
-    let (sin, cos) = elementary::sin_cos(heading);
+fn aim_of(params: &ChassisParams, state: &ChassisState, steering: f64, wheel: usize) -> Aim {
+    let (steer, lean) = angles_of(params, state, steering, wheel);
+    let (sin, cos) = elementary::sin_cos(steer);
     let (lean_sin, lean_cos) = elementary::sin_cos(lean);
-    WheelPose { forward: vec3(cos, sin, 0.0), axis: vec3(-sin, cos, 0.0) * lean_cos - UP * lean_sin }
+    Aim { forward: vec3(cos, sin, 0.0), axis: vec3(-sin, cos, 0.0) * lean_cos - UP * lean_sin }
 }
 
 /// The ground pushes and never pulls.

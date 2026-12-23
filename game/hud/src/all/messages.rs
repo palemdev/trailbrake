@@ -2,7 +2,7 @@
 
 use super::canvas::{faded, Align, Area, Canvas, Grid};
 use super::gauges::{AMBER, CORNER, DARK, INK, PANEL, QUIET};
-use play::Phase;
+use tb_types::Phase;
 
 const TITLE: f64 = 28.0;
 const TEXT: f64 = 14.0;

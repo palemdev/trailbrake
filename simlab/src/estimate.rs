@@ -2,7 +2,8 @@
 //! simulation. They treat the car as a point with quasi-static wheel loads.
 
 use math::clamp;
-use sim::{Car, DT};
+use sim::Car;
+use tb_types::DT;
 use tyre::MagicFormula;
 
 pub const GRAVITY: f64 = 9.81;

@@ -1,8 +1,7 @@
 //! Where the camera is, and its matrix.
 
-use chassis::{ChassisParams, ChassisState};
 use math::{clamp, vec3, Mat4, Vec3, FORWARD, LEFT, UP};
-use tb_backend::Camera;
+use tb_types::{Body, Camera, CarInfo};
 
 use super::body::HEAD;
 use super::follow::Follow;
@@ -34,8 +33,8 @@ impl Eye {
 }
 
 /// From 0 at rest towards 1, and 0.5 at 40 m/s.
-fn growth(chassis: &ChassisState) -> f64 {
-    let speed = chassis.velocity.length();
+fn growth(body: &Body) -> f64 {
+    let speed = body.velocity.length();
     speed / (speed + 40.0)
 }
 
@@ -44,22 +43,22 @@ fn degrees(angle: f64) -> f64 {
 }
 
 /// Behind the car and above it, looking a little ahead of it.
-pub(super) fn chase(chassis: &ChassisState, follow: &Follow) -> Eye {
-    let growth = growth(chassis);
+pub(super) fn chase(body: &Body, follow: &Follow) -> Eye {
+    let growth = growth(body);
     let ahead = follow.direction();
-    let car = vec3(chassis.position.x, chassis.position.y, follow.height());
+    let car = vec3(body.position.x, body.position.y, follow.height());
     let position = car - ahead * (5.1 + 1.2 * growth) + vec3(0.0, 0.0, 1.55);
     let looked_at = car + ahead * 5.0 + vec3(0.0, 0.0, 0.25);
     Eye::new(position, looked_at - position, UP, degrees(50.0 + 16.0 * growth))
 }
 
 /// Fixed to the body, so it rolls and pitches with it.
-pub(super) fn cockpit(params: &ChassisParams, chassis: &ChassisState) -> Eye {
+pub(super) fn cockpit(car: &CarInfo, body: &Body) -> Eye {
     // The front of the helmet, whose inside would be seen from its middle.
-    let head = vec3(HEAD.x + 0.17, HEAD.y, HEAD.z + 0.02 - params.mass_height);
-    let turn = chassis.orientation;
+    let head = vec3(HEAD.x + 0.17, HEAD.y, HEAD.z + 0.02 - car.mass_height);
+    let turn = body.orientation;
     Eye::new(
-        chassis.position + turn.rotate(head),
+        body.position + turn.rotate(head),
         turn.rotate(vec3(1.0, 0.0, -0.08)),
         turn.rotate(UP),
         degrees(60.0),
@@ -67,10 +66,10 @@ pub(super) fn cockpit(params: &ChassisParams, chassis: &ChassisState) -> Eye {
 }
 
 /// Straight down, with the direction of travel up.
-pub(super) fn top(chassis: &ChassisState, follow: &Follow) -> Eye {
-    let growth = growth(chassis);
+pub(super) fn top(body: &Body, follow: &Follow) -> Eye {
+    let growth = growth(body);
     let ahead = follow.direction();
-    let car = vec3(chassis.position.x, chassis.position.y, follow.height());
+    let car = vec3(body.position.x, body.position.y, follow.height());
     let position = car + ahead * (4.0 + 14.0 * growth) + vec3(0.0, 0.0, 26.0 + 36.0 * growth);
     Eye::new(position, vec3(0.0, 0.0, -1.0), ahead, degrees(50.0))
 }

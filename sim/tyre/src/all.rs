@@ -6,12 +6,15 @@
 //! that makes it the deflection of a spring, so a parked car is held without sliding.
 
 mod formula;
+mod peak;
 mod slip;
 #[cfg(test)]
 mod tests;
 
 use math::{clamp, is_within};
 use slip::Motion;
+
+pub use peak::Peak;
 
 /// What one tyre keeps between steps: slip that lags behind by the relaxation length.
 #[derive(Clone, Copy, Debug, PartialEq)]

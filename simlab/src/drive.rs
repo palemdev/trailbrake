@@ -2,12 +2,9 @@
 
 use crate::estimate::{Estimate, SHIFT_POINT};
 use crate::report::Report;
-use math::{Quat, UP, Vec3, ZERO, clamp, vec3};
-use sim::{Car, ControlInput, DT, Fault, Feedback, Plane, State};
-
-pub const FLAT: Plane = Plane { normal: Vec3 { x: 0.0, y: 0.0, z: 1.0 }, grip: 1.0 };
-pub const NO_INPUT: ControlInput =
-    ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 };
+use math::{Quat, UP, Vec3, clamp, vec3};
+use sim::{Car, Feedback, State};
+use tb_types::{ControlInput, DT, Fault, Plane};
 
 pub struct Run<'a> {
     pub car: &'a Car,
@@ -21,8 +18,7 @@ pub struct Run<'a> {
 
 impl<'a> Run<'a> {
     pub fn new(car: &'a Car, ground: Plane, state: State) -> Run<'a> {
-        let feedback = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
-        Run { car, ground, state, feedback, fault: None, steps: 0 }
+        Run { car, ground, state, feedback: Feedback::NONE, fault: None, steps: 0 }
     }
 
     /// False once the simulation has reported a fault.

@@ -18,10 +18,7 @@ mod valid;
 
 pub use contact::contacts;
 pub use dynamics::advance;
-pub use geometry::wheel_centres;
-
-/// In m/s^2, along the world's -z axis.
-pub const GRAVITY: f64 = 9.81;
+pub use geometry::{loads_at_rest, wheel_centres, wheel_poses, WheelPose};
 
 /// One axle. Its two sides are mirror images.
 #[derive(Clone, Debug)]
@@ -83,15 +80,6 @@ pub struct ChassisState {
     /// Each wheel's travel from its design position along the body's z axis, up being positive.
     pub travel: [f64; 4],
     pub travel_speed: [f64; 4],
-}
-
-/// The ground under one wheel. The plane goes through `point`.
-#[derive(Clone, Copy, Debug)]
-pub struct Ground {
-    pub point: Vec3,
-    pub normal: Vec3,
-    /// Multiplies the tyre's grip.
-    pub grip: f64,
 }
 
 /// What the tyre model needs of one wheel, worked out before the forces are known.

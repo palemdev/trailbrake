@@ -1,10 +1,11 @@
 //! The manoeuvres along a straight line that check the physics. Each compares what the car does with `estimate`.
 
-use crate::drive::{Driver, FLAT, NO_INPUT, Run, rolling, speed, standing_on};
+use crate::drive::{Driver, Run, rolling, speed, standing_on};
 use crate::estimate::{Estimate, KMH};
 use crate::report::{Report, shown};
 use math::{Vec3, vec3};
-use sim::{Car, ControlInput, Plane};
+use sim::Car;
+use tb_types::{ControlInput, Plane};
 
 const SETTLING: f64 = 2.0;
 
@@ -32,8 +33,8 @@ pub fn rest(car: &Car, report: &mut Report) {
 /// Lets the car settle, and then watches for 60 s whether it moves.
 fn stand<'a>(car: &'a Car, report: &mut Report, name: &str, normal: Vec3, brake: f64) -> Run<'a> {
     report.title(&format!("rest: {name}"));
-    let input = ControlInput { brake, ..NO_INPUT };
-    let mut run = Run::new(car, Plane { normal, grip: 1.0 }, standing_on(car, normal));
+    let input = ControlInput { brake, ..ControlInput::NONE };
+    let mut run = Run::new(car, Plane { normal, ..Plane::FLAT }, standing_on(car, normal));
     let start = run.state.chassis.position;
     while run.seconds() < SETTLING && run.step(&input) {}
     let settled = run.state.chassis.position;
@@ -59,7 +60,7 @@ pub fn launch(car: &Car, report: &mut Report) {
 
 fn pull_away(car: &Car, report: &mut Report, is_limited: bool) {
     let target = 100.0 * KMH;
-    let mut run = Run::new(car, FLAT, sim::initial(car));
+    let mut run = Run::new(car, Plane::FLAT, sim::initial(car));
     let mut driver = Driver::new(car);
     let mut shifts = 0;
     let mut most_slip = 0.0_f64;
@@ -101,7 +102,7 @@ pub fn brake(car: &Car, report: &mut Report) {
 
 /// The distance from 100 km/h. The car brakes from a little more, so that it has pitched by then.
 fn stop(car: &Car, report: &mut Report, locks: bool) -> Option<f64> {
-    let mut run = Run::new(car, FLAT, rolling(car, 115.0 * KMH, 0));
+    let mut run = Run::new(car, Plane::FLAT, rolling(car, 115.0 * KMH, 0));
     let driver = Driver::new(car);
     let mut start = run.state.chassis.position;
     let mut is_timed = false;

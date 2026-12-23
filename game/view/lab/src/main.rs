@@ -5,19 +5,20 @@
 //!
 //! Each image is OUT_FOLDER/NAME.rgba. `magick -size 1280x720 -depth 8 NAME.rgba NAME.png` makes a PNG of it.
 
-use play::Snapshot;
-use math::{vec3, Quat, ZERO};
-use sim::{Car, ControlInput, Feedback, Plane, State, DT};
+use math::{vec3, Quat};
+use sim::{Car, Observer, State};
 use std::process::ExitCode;
-use tb_backend::{Backend, Config, Error, Mesh, Scene};
-use view::{Shape, Shapes, Viewer};
+use tb_backend::{Backend, Config, Error};
+use tb_types::{ControlInput, Mesh, Plane, Scene, Shape, Snapshot, DT};
+use view::{Shapes, Viewer};
 
-const REST: ControlInput = ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 };
+const REST: ControlInput = ControlInput::NONE;
 
 /// The car as `session` runs it, with the last two ticks.
 struct Drive {
     car: Car,
-    surface: Plane,
+    state: State,
+    observer: Observer,
     previous: Snapshot,
     latest: Snapshot,
 }
@@ -25,15 +26,15 @@ struct Drive {
 impl Drive {
     fn new(car: &Car) -> Drive {
         let state = sim::initial(car);
-        let feedback = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
-        let still = Snapshot { state, epoch: 0, wheel_angle: [0.0; 4], control: REST, feedback };
-        Drive { car: car.clone(), surface: Plane { normal: vec3(0.0, 0.0, 1.0), grip: 1.0 }, previous: still, latest: still }
+        let mut observer = Observer::new(car);
+        let still = observer.begin(car, &Plane::FLAT, &state);
+        Drive { car: car.clone(), state, observer, previous: still, latest: still }
     }
 
     /// Rolls straight ahead in a gear that suits the speed.
     fn at_speed(car: &Car, speed: f64, gear: i32) -> Drive {
         let mut drive = Drive::new(car);
-        let state: &mut State = &mut drive.latest.state;
+        let state = &mut drive.state;
         state.chassis.velocity = vec3(speed, 0.0, 0.0);
         state.powertrain.wheel_spin = [speed / 0.302; 4];
         state.powertrain.gear = gear;
@@ -45,15 +46,11 @@ impl Drive {
 
     fn step(&mut self, control: ControlInput) {
         self.previous = self.latest;
-        let next = &mut self.latest;
-        match sim::step(&self.car, &self.surface, &mut next.state, &control) {
-            Ok(feedback) => next.feedback = feedback,
+        match sim::step(&self.car, &Plane::FLAT, &mut self.state, &control) {
+            Ok(feedback) => {
+                self.latest = self.observer.after(&self.car, &Plane::FLAT, &self.state, &control, &feedback);
+            }
             Err(fault) => println!("fault: {fault:?}"),
-        }
-        next.control = control;
-        for i in 0..4 {
-            let turned = next.wheel_angle[i] + next.state.powertrain.wheel_spin[i] * DT;
-            next.wheel_angle[i] = turned.rem_euclid(2.0 * std::f64::consts::PI);
         }
     }
 
@@ -63,11 +60,15 @@ impl Drive {
         }
     }
 
-    /// The driver's steering and the car's place, but sliding: the car points `angle` to the left of where it goes.
-    fn turned(&mut self, angle: f64) {
+    /// The car's place, but sliding: it points `angle` to the left of where it goes, and the driver steers by `steering`.
+    fn turned(&mut self, angle: f64, steering: f64) {
         for snapshot in [&mut self.previous, &mut self.latest] {
-            let chassis = &mut snapshot.state.chassis;
-            chassis.orientation = Quat::about(vec3(0.0, 0.0, 1.0), angle).times(chassis.orientation);
+            let body = &mut snapshot.body;
+            body.orientation = Quat::about(vec3(0.0, 0.0, 1.0), angle).times(body.orientation);
+            let more = (steering - snapshot.control.steering) * self.car.chassis.steering_lock;
+            snapshot.wheels[0].steer += more;
+            snapshot.wheels[1].steer += more;
+            snapshot.control.steering = steering;
         }
     }
 }
@@ -101,7 +102,7 @@ impl Studio {
 
     /// From all three angles, with a camera that has settled.
     fn draw_all(&mut self, name: &str, drive: &Drive) -> Result<(), Error> {
-        let mut viewer = Viewer::new(&drive.car);
+        let mut viewer = Viewer::new(&sim::info(&drive.car));
         for angle in ["chase", "cockpit", "top"] {
             self.draw(&format!("{name}_{angle}"), &mut viewer, drive, 0.0)?;
             viewer.next_angle();
@@ -121,25 +122,23 @@ fn poses(studio: &mut Studio, car: &Car) -> Result<(), Error> {
 
     let mut corner = Drive::at_speed(car, 22.0, 3);
     corner.steps(ControlInput { steering: 0.15, throttle: 0.35, ..REST }, 2.5);
-    println!("corner: {:?}", corner.latest.feedback.acceleration);
+    println!("corner: {:?}", corner.latest.acceleration);
     studio.draw_all("corner", &corner)?;
 
     let mut brake = Drive::at_speed(car, 45.0, 4);
     brake.steps(ControlInput { throttle: 0.3, ..REST }, 0.5);
     brake.steps(ControlInput { brake: 0.65, ..REST }, 0.6);
-    println!("brake: {:?}", brake.latest.feedback.acceleration);
+    println!("brake: {:?}", brake.latest.acceleration);
     studio.draw_all("brake", &brake)?;
 
     for (name, degrees) in [("slide", 20.0f64), ("spin", 60.0)] {
         // To the left, with the wheels turned against it.
         let mut slide = Drive::at_speed(car, 22.0, 3);
         slide.steps(ControlInput { steering: 0.15, throttle: 0.35, ..REST }, 1.5);
-        let now = slide.latest.state.chassis;
+        let now = slide.latest.body;
         let ahead = now.orientation.rotate(vec3(1.0, 0.0, 0.0));
         let slips = now.velocity.y.atan2(now.velocity.x) - ahead.y.atan2(ahead.x);
-        slide.turned(degrees * std::f64::consts::PI / 180.0 + slips);
-        slide.previous.control.steering = -0.45;
-        slide.latest.control.steering = -0.45;
+        slide.turned(degrees * std::f64::consts::PI / 180.0 + slips, -0.45);
         studio.draw_all(name, &slide)?;
     }
 
@@ -152,7 +151,7 @@ fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error
     let config =
         Config { width, height, audio_rate: 48000, validation: true, headless: true, audio: false, vsync: false };
     let mut backend = Backend::start(&config, "Trailbrake view lab", &words[2])?;
-    let shapes = view::shapes(car);
+    let shapes = view::shapes(&sim::info(car));
     let meshes = Shapes {
         body: Studio::upload(&mut backend, "body", &shapes.body)?,
         wheel: Studio::upload(&mut backend, "wheel", &shapes.wheel)?,

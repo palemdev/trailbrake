@@ -1,0 +1,332 @@
+//! Keys, buttons and axes go by SDL's numbers.
+
+use super::super::devices::{axis_of, button_of, Axis, Button};
+use super::super::Devices;
+use tb_types::{Command, Event, PadId, RawInput, Source};
+
+const A: u32 = 4;
+const C: u32 = 6;
+const D: u32 = 7;
+const E: u32 = 8;
+const P: u32 = 19;
+const Q: u32 = 20;
+const R: u32 = 21;
+const S: u32 = 22;
+const W: u32 = 26;
+const ESCAPE: u32 = 41;
+const RIGHT: u32 = 79;
+const LEFT: u32 = 80;
+const DOWN: u32 = 81;
+const UP: u32 = 82;
+
+const NORTH: u32 = 3;
+const BACK: u32 = 4;
+const START: u32 = 6;
+const LEFT_SHOULDER: u32 = 9;
+const RIGHT_SHOULDER: u32 = 10;
+
+const STICK_RIGHT: u32 = 0;
+const LEFT_TRIGGER: u32 = 4;
+const RIGHT_TRIGGER: u32 = 5;
+
+/// Returns the commands that the event caused.
+fn give(devices: &mut Devices, event: Event) -> Vec<Command> {
+    let mut commands = Vec::new();
+    devices.handle(&event, &mut commands);
+    commands
+}
+
+fn key(devices: &mut Devices, scancode: u32, down: bool) -> Vec<Command> {
+    give(devices, Event::Key { scancode, down })
+}
+
+fn button(devices: &mut Devices, pad: u32, button: u32, down: bool) -> Vec<Command> {
+    give(devices, Event::PadButton { pad: PadId(pad), button, down })
+}
+
+fn axis(devices: &mut Devices, pad: u32, axis: u32, value: f32) {
+    assert!(give(devices, Event::PadAxis { pad: PadId(pad), axis, value }).is_empty());
+}
+
+fn with_pads(count: u32) -> Devices {
+    let mut devices = Devices::new();
+    for pad in 1..count + 1 {
+        assert!(give(&mut devices, Event::PadAdded(PadId(pad))).is_empty());
+    }
+    devices
+}
+
+fn is_released(raw: &RawInput) -> bool {
+    raw.steering == 0.0 && raw.throttle == 0.0 && raw.brake == 0.0
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-6
+}
+
+#[test]
+fn keys_steer_left_positive() {
+    for (scancode, steering, throttle, brake) in [
+        (A, 1.0, 0.0, 0.0), (LEFT, 1.0, 0.0, 0.0), (D, -1.0, 0.0, 0.0), (RIGHT, -1.0, 0.0, 0.0),
+        (W, 0.0, 1.0, 0.0), (UP, 0.0, 1.0, 0.0), (S, 0.0, 0.0, 1.0), (DOWN, 0.0, 0.0, 1.0),
+    ] {
+        let mut devices = with_pads(0);
+        assert!(key(&mut devices, scancode, true).is_empty());
+        let raw = devices.raw();
+        assert!(raw.steering == steering && raw.throttle == throttle && raw.brake == brake);
+        assert!(raw.source == Source::Keyboard);
+        key(&mut devices, scancode, false);
+        assert!(is_released(&devices.raw()));
+    }
+}
+
+#[test]
+fn last_steering_key_counts() {
+    let mut devices = with_pads(0);
+    key(&mut devices, A, true);
+    key(&mut devices, D, true);
+    assert!(devices.raw().steering == -1.0);
+    key(&mut devices, D, false);
+    assert!(devices.raw().steering == 1.0);
+    // Two keys for one thing: it ends with the second one.
+    key(&mut devices, LEFT, true);
+    key(&mut devices, A, false);
+    assert!(devices.raw().steering == 1.0);
+    key(&mut devices, LEFT, false);
+    assert!(devices.raw().steering == 0.0);
+}
+
+#[test]
+fn shifts_once_per_press() {
+    let mut devices = with_pads(1);
+    for _ in 0..5 {
+        key(&mut devices, E, true);
+    }
+    assert!(devices.raw().shift_up == 1 && devices.raw().shift_down == 0);
+    key(&mut devices, E, false);
+    key(&mut devices, E, true);
+    key(&mut devices, Q, true);
+    assert!(devices.raw().shift_up == 2 && devices.raw().shift_down == 1);
+    for _ in 0..3 {
+        button(&mut devices, 1, RIGHT_SHOULDER, true);
+    }
+    button(&mut devices, 1, LEFT_SHOULDER, true);
+    // The counts go on across devices.
+    assert!(devices.raw().shift_up == 3 && devices.raw().shift_down == 2);
+    assert!(devices.raw().source == Source::Gamepad);
+}
+
+#[test]
+fn asks_once_per_press() {
+    let mut devices = with_pads(1);
+    for (scancode, command) in [
+        (R, Command::Reset), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
+    ] {
+        assert!(key(&mut devices, scancode, true) == vec![command]);
+        assert!(key(&mut devices, scancode, true).is_empty());
+        assert!(key(&mut devices, scancode, false).is_empty());
+        assert!(key(&mut devices, scancode, true) == vec![command]);
+    }
+    for (place, command) in [
+        (BACK, Command::Reset), (START, Command::TogglePause), (NORTH, Command::NextCamera),
+    ] {
+        assert!(button(&mut devices, 1, place, true) == vec![command]);
+        assert!(button(&mut devices, 1, place, true).is_empty());
+        assert!(button(&mut devices, 1, place, false).is_empty());
+    }
+    assert!(give(&mut devices, Event::Quit) == vec![Command::Quit]);
+}
+
+#[test]
+fn asking_keeps_the_source() {
+    let mut devices = with_pads(1);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
+    key(&mut devices, C, true);
+    assert!(devices.raw().throttle == 1.0 && devices.raw().source == Source::Gamepad && devices.pad() == Some(PadId(1)));
+    key(&mut devices, W, true);
+    button(&mut devices, 1, START, true);
+    assert!(devices.raw().source == Source::Keyboard && devices.pad() == None);
+}
+
+#[test]
+fn stick_and_triggers_are_rescaled() {
+    let mut devices = with_pads(1);
+    // Halfway between 0.12 and 0.97, to the right.
+    axis(&mut devices, 1, STICK_RIGHT, 0.545);
+    assert!(near(devices.raw().steering, -0.5));
+    axis(&mut devices, 1, STICK_RIGHT, -0.545);
+    assert!(near(devices.raw().steering, 0.5));
+    axis(&mut devices, 1, STICK_RIGHT, 0.12);
+    assert!(devices.raw().steering == 0.0);
+    // It starts at 0 and not with a jump.
+    axis(&mut devices, 1, STICK_RIGHT, 0.1201);
+    assert!(devices.raw().steering < 0.0 && devices.raw().steering > -0.001);
+    for full in [0.97, 0.98, 1.0] {
+        axis(&mut devices, 1, STICK_RIGHT, -full);
+        assert!(devices.raw().steering == 1.0);
+    }
+    // Halfway between 0.04 and 0.98.
+    axis(&mut devices, 1, RIGHT_TRIGGER, 0.51);
+    axis(&mut devices, 1, LEFT_TRIGGER, 0.04);
+    assert!(near(devices.raw().throttle, 0.5) && devices.raw().brake == 0.0);
+    axis(&mut devices, 1, LEFT_TRIGGER, 1.0);
+    assert!(devices.raw().brake == 1.0);
+}
+
+#[test]
+fn bad_values_stay_in_range() {
+    let mut devices = with_pads(1);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 0.5);
+    for value in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e38, -1e38, 7.0, -7.0, -0.0, 1e-38] {
+        for place in [STICK_RIGHT, LEFT_TRIGGER, RIGHT_TRIGGER] {
+            axis(&mut devices, 1, place, value);
+            let raw = devices.raw();
+            assert!(raw.steering >= -1.0 && raw.steering <= 1.0);
+            assert!(raw.throttle >= 0.0 && raw.throttle <= 1.0 && raw.brake >= 0.0 && raw.brake <= 1.0);
+        }
+    }
+    axis(&mut devices, 1, STICK_RIGHT, f32::NAN);
+    assert!(devices.raw().steering == 0.0);
+}
+
+#[test]
+fn drifting_pad_does_not_take_over() {
+    let mut devices = with_pads(1);
+    key(&mut devices, W, true);
+    for value in [0.02, -0.11, 0.1199, -0.04, 0.0] {
+        axis(&mut devices, 1, STICK_RIGHT, value);
+        axis(&mut devices, 1, LEFT_TRIGGER, 0.03);
+        assert!(devices.raw().source == Source::Keyboard && devices.raw().throttle == 1.0);
+    }
+    axis(&mut devices, 1, STICK_RIGHT, 0.4);
+    assert!(devices.raw().source == Source::Gamepad && devices.raw().throttle == 0.0 && devices.pad() == Some(PadId(1)));
+}
+
+#[test]
+fn resting_thumb_does_not_take_over() {
+    let mut devices = with_pads(1);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 0.8);
+    key(&mut devices, W, true);
+    assert!(devices.raw().source == Source::Keyboard);
+    // The finger trembles, and then lets go.
+    for value in [0.81, 0.79, 0.82, 0.5, 0.2, 0.0] {
+        axis(&mut devices, 1, RIGHT_TRIGGER, value);
+        assert!(devices.raw().source == Source::Keyboard);
+    }
+    axis(&mut devices, 1, RIGHT_TRIGGER, 0.3);
+    assert!(devices.raw().source == Source::Gamepad);
+}
+
+#[test]
+fn slow_push_takes_over() {
+    let mut devices = with_pads(1);
+    key(&mut devices, W, true);
+    for i in 0..100 {
+        axis(&mut devices, 1, STICK_RIGHT, 0.01 * i as f32);
+    }
+    assert!(devices.raw().source == Source::Gamepad && devices.raw().steering == -1.0);
+}
+
+#[test]
+fn losing_the_pad_in_use_releases_and_pauses() {
+    let mut devices = with_pads(2);
+    // A key that is still down mustn't drive on after the pad is gone.
+    key(&mut devices, W, true);
+    axis(&mut devices, 2, RIGHT_TRIGGER, 1.0);
+    axis(&mut devices, 2, STICK_RIGHT, 1.0);
+    button(&mut devices, 2, RIGHT_SHOULDER, true);
+    assert!(give(&mut devices, Event::PadRemoved(PadId(1))).is_empty());
+    assert!(devices.raw().throttle == 1.0 && devices.pad() == Some(PadId(2)));
+    assert!(give(&mut devices, Event::PadRemoved(PadId(2))) == vec![Command::Pause]);
+    assert!(is_released(&devices.raw()) && devices.raw().shift_up == 1 && devices.pad() == None);
+    // Events that come late mean nothing.
+    axis(&mut devices, 2, RIGHT_TRIGGER, 1.0);
+    assert!(button(&mut devices, 2, START, true).is_empty());
+    assert!(give(&mut devices, Event::PadRemoved(PadId(2))).is_empty());
+    assert!(is_released(&devices.raw()));
+    // The key works again once it is pressed anew, and so does the pad once it is back.
+    key(&mut devices, W, false);
+    key(&mut devices, W, true);
+    assert!(devices.raw().throttle == 1.0);
+    give(&mut devices, Event::PadAdded(PadId(2)));
+    assert!(devices.raw().source == Source::Keyboard);
+    axis(&mut devices, 2, LEFT_TRIGGER, 1.0);
+    assert!(devices.raw().brake == 1.0 && devices.raw().throttle == 0.0 && devices.pad() == Some(PadId(2)));
+}
+
+#[test]
+fn pad_that_comes_twice_keeps_its_state() {
+    let mut devices = with_pads(1);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
+    give(&mut devices, Event::PadAdded(PadId(1)));
+    assert!(devices.raw().throttle == 1.0);
+    give(&mut devices, Event::PadRemoved(PadId(1)));
+    axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
+    assert!(is_released(&devices.raw()));
+}
+
+#[test]
+fn last_used_pad_counts() {
+    let mut devices = with_pads(2);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
+    axis(&mut devices, 2, LEFT_TRIGGER, 1.0);
+    assert!(devices.pad() == Some(PadId(2)) && devices.raw().throttle == 0.0 && devices.raw().brake == 1.0);
+    button(&mut devices, 1, LEFT_SHOULDER, true);
+    assert!(devices.pad() == Some(PadId(1)) && devices.raw().throttle == 1.0 && devices.raw().brake == 0.0);
+}
+
+#[test]
+fn losing_the_focus_releases_everything() {
+    let mut devices = with_pads(1);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
+    key(&mut devices, W, true);
+    key(&mut devices, A, true);
+    assert!(give(&mut devices, Event::Focus(false)) == vec![Command::Pause]);
+    assert!(is_released(&devices.raw()));
+    // Their ends may never come, or come late.
+    key(&mut devices, A, false);
+    assert!(is_released(&devices.raw()));
+    key(&mut devices, A, true);
+    assert!(devices.raw().steering == 1.0 && devices.raw().throttle == 0.0);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 0.0);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
+    assert!(devices.raw().throttle == 1.0);
+}
+
+#[test]
+fn other_events_mean_nothing() {
+    let mut devices = Devices::new();
+    let mut commands = Vec::new();
+    for event in [
+        Event::Key { scancode: W, down: true },
+        Event::Key { scancode: 9999, down: true },
+        Event::MouseMove { x: 5.0, y: f32::NAN },
+        Event::Resized { width: 1, height: 1 },
+        Event::Focus(true),
+    ] {
+        devices.handle(&event, &mut commands);
+    }
+    assert!(commands.is_empty() && devices.raw().throttle == 1.0 && devices.pad().is_none());
+    devices.handle(&Event::Focus(false), &mut commands);
+    devices.handle(&Event::Quit, &mut commands);
+    assert!(commands == vec![Command::Pause, Command::Quit]);
+    assert!(devices.raw() == RawInput::NONE);
+}
+
+/// From SDL_gamepad.h.
+#[test]
+fn numbers_are_those_of_sdl() {
+    let mut buttons = 0;
+    for number in 0..40 {
+        if button_of(number).is_some() {
+            buttons += 1;
+        }
+    }
+    assert!(buttons == 5);
+    assert!(button_of(3) == Some(Button::North) && button_of(4) == Some(Button::Back));
+    assert!(button_of(6) == Some(Button::Start) && button_of(9) == Some(Button::LeftShoulder));
+    assert!(button_of(10) == Some(Button::RightShoulder));
+    assert!(axis_of(0) == Some(Axis::StickRight) && axis_of(4) == Some(Axis::LeftTrigger));
+    assert!(axis_of(5) == Some(Axis::RightTrigger));
+    assert!(axis_of(1).is_none() && axis_of(2).is_none() && axis_of(3).is_none() && axis_of(6).is_none());
+}

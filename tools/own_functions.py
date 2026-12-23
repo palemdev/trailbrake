@@ -29,7 +29,7 @@ def main():
         sys.exit(__doc__)
     failed = False
     for folder in sys.argv[1:]:
-        files = [f for f in Path(folder).rglob("*") if f.suffix in (".rs", ".rt") and "target" not in f.parts and f.name != "tests.rs"]
+        files = [f for f in Path(folder).rglob("*") if f.suffix in (".rs", ".rt") and not {"target", "tests"} & {*f.parts, f.stem}]
         if not files:
             sys.exit(f"own_functions.py: no source in {folder}")
         for file in sorted(files):

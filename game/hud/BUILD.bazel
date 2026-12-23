@@ -3,21 +3,14 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "hud",
     deps = [
-        "//backend/tb_backend",
-        "//game/play",
-        "//sim/chassis",
         "//sim/math",
-        "//sim/powertrain",
-        "//sim/sim",
-        "//sim/tyre",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )
 
 rattle_test(
     name = "test",
-    cc_deps = [],
     crate = ":hud",
-    foreign_stack = 4 << 20,
     proved = False,
 )

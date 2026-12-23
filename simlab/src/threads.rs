@@ -1,13 +1,14 @@
 //! The simulation on a thread of its own, as the game runs it. It publishes its latest two states under a
 //! mutex, and the reader blends them unless something discontinuous came between.
 
-use crate::drive::{Driver, FLAT, Run, varied};
+use crate::drive::{Driver, Run, varied};
 use crate::report::Report;
 use math::Vec3;
-use sim::{Car, Fault, State};
+use sim::{Car, State};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+use tb_types::{Fault, Plane};
 
 const STEPS: u64 = 1000;
 /// The car is put back to its start after this many steps, which is a discontinuity.
@@ -41,13 +42,13 @@ fn read(shared: &Mutex<Shared>) -> (Frame, Frame, bool) {
 
 /// Steps about once a millisecond, so that the reader sees it under way.
 fn simulate(car: &Car, shared: &Mutex<Shared>) {
-    let mut run = Run::new(car, FLAT, sim::initial(car));
+    let mut run = Run::new(car, Plane::FLAT, sim::initial(car));
     let mut driver = Driver::new(car);
     let mut epoch = 0;
     for step in 0..STEPS {
         if step == RESET_AT {
             epoch += 1;
-            run = Run::new(car, FLAT, sim::initial(car));
+            run = Run::new(car, Plane::FLAT, sim::initial(car));
             driver = Driver::new(car);
         } else {
             let input = varied(&mut driver, &run.state, run.seconds());

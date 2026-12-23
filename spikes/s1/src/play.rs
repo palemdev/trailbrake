@@ -4,7 +4,8 @@ use crate::scene;
 use crate::simulation::{self, Simulation};
 use std::thread;
 use std::time::Duration;
-use tb_backend::{Backend, Config, Error, Event, Frame, PadId, Quad, Scene};
+use tb_backend::{Backend, Config, Error, Frame};
+use tb_types::{Event, PadId, Quad, Scene};
 
 const AXES: usize = 6;
 const FIRST_TRIGGER: usize = 4;

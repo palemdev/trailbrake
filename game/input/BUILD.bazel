@@ -1,11 +1,20 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "input",
     deps = [
         "//backend/tb_backend",
+        "//game/input/feel",
         "//game/play",
-        "//spikes/s2/s2_sim",
         "@rattle//library/std",
     ],
+)
+
+# The backend is linked in, since the events' types are from its crate, but no test calls it.
+rattle_test(
+    name = "test",
+    cc_deps = [],
+    crate = ":input",
+    foreign_stack = 4 << 20,
+    proved = False,
 )

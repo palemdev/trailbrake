@@ -14,7 +14,7 @@ use math::{Quat, Vec3};
 use powertrain::PowertrainState;
 use sim::State;
 use tb_types::{Blow, Fault, Segment};
-use tyre::TyreState;
+use tyre::{Tread, TyreState};
 
 use super::format::{Checksum, Stop};
 
@@ -96,9 +96,10 @@ macro_rules! numbers {
 }
 
 fields! {
-    State { tick, chassis, tyres, powertrain, aids, segments, last_blow, fault }
+    State { tick, chassis, tyres, treads, powertrain, aids, segments, last_blow, fault }
     ChassisState { position, velocity, orientation, angular_velocity, travel, travel_speed }
     TyreState { slip_ratio, slip_tangent }
+    Tread { surface, core, wear }
     PowertrainState {
         engine_speed, is_stalled, gear, next_gear, shift_left, queued_shift, seen_up, seen_down, wheel_spin,
     }

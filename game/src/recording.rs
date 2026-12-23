@@ -1,15 +1,15 @@
-//! Records each drive into a file, for `sim/replay` to play back.
+//! Records each drive into a file of its own, for `sim/replay` to play back.
 //!
 //! The car's thread hands over a block once a second and never waits for the disk: a thread of its own writes. If that
-//! fails, the game says so once and goes on without a recording. A game that ends early leaves a good recording that
-//! lacks a second at most.
+//! fails, the game says so once, this drive goes on without a recording, and the next one tries again. A game that ends
+//! early leaves a good recording that lacks a second at most.
 
 use crate::complain;
 use replay::{CarFile, Header, Recorder, TrackFile};
 use session::{Jump, Tape};
 use sim::State;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,6 +18,8 @@ use tb_types::ControlInput;
 /// The folder keeps so many recordings, and the oldest ones go.
 const KEPT: usize = 100;
 const ENDING: &str = ".replay";
+/// If the name of this second is taken, so many later ones are tried.
+const LATER: u64 = 10;
 
 /// What a recording begins with, apart from the car.
 pub struct Label {
@@ -29,19 +31,25 @@ pub struct Label {
 
 /// Between the car's thread and the one that writes. Both hold the lock only to move a block.
 struct Exchange {
-    full: Vec<Vec<u8>>,
+    /// With the number of the drive.
+    full: Vec<(u64, Vec<u8>)>,
     /// Written, and ready to be filled again.
     empty: Vec<Vec<u8>>,
     is_finished: bool,
-    has_failed: bool,
+    /// The last drive whose file couldn't be written.
+    failed: Option<u64>,
 }
 
 type Shared = Arc<(Mutex<Exchange>, Condvar)>;
 
-/// The end in the hands of the car's thread. The recording is complete when it is dropped.
+/// The end in the hands of the car's thread. The last recording is complete when it is dropped.
 pub struct Recording {
     label: Label,
     shared: Shared,
+    /// False without a folder.
+    is_on: bool,
+    /// The number of this drive, from 1 on.
+    drive: u64,
     /// `None` before the start and once there is nothing more to record.
     recorder: Option<Recorder>,
 }
@@ -50,24 +58,24 @@ pub struct Recording {
 /// `Recording` has to be gone by then.
 pub struct Writer {
     /// `None` once it was waited for.
-    thread: Option<JoinHandle<Option<String>>>,
+    thread: Option<JoinHandle<Vec<String>>>,
     shared: Shared,
 }
 
 impl Writer {
-    /// Waits until all is written, once the `Recording` is gone. Gives the file's path, or `None` if nobody drove or it
-    /// failed.
-    pub fn finish(mut self) -> Option<String> {
+    /// Waits until all is written, once the `Recording` is gone. Gives the files' paths, one for each drive that somebody
+    /// drove and that didn't fail.
+    pub fn finish(mut self) -> Vec<String> {
         self.wait()
     }
 
-    fn wait(&mut self) -> Option<String> {
-        self.thread.take().and_then(|thread| thread.join().ok().flatten())
+    fn wait(&mut self) -> Vec<String> {
+        self.thread.take().and_then(|thread| thread.join().ok()).unwrap_or_default()
     }
 
-    /// Nothing more is written then.
-    pub fn has_failed(&self) -> bool {
-        self.shared.0.lock().unwrap().has_failed
+    /// The number of the last drive whose file couldn't be written.
+    pub fn failed(&self) -> Option<u64> {
+        self.shared.0.lock().unwrap().failed
     }
 }
 
@@ -79,17 +87,17 @@ impl Drop for Writer {
 
 /// `None` as the folder records nothing.
 pub fn start(folder: &Option<String>, label: Label) -> (Recording, Option<Writer>) {
-    let exchange = Exchange { full: Vec::new(), empty: Vec::new(), is_finished: false, has_failed: folder.is_none() };
+    let exchange = Exchange { full: Vec::new(), empty: Vec::new(), is_finished: false, failed: None };
     let shared: Shared = Arc::new((Mutex::new(exchange), Condvar::new()));
     let writer = folder.clone().map(|folder| {
         let (theirs, track) = (shared.clone(), label.track_name.clone());
         Writer { thread: Some(thread::spawn(move || write(&folder, &track, &theirs))), shared: shared.clone() }
     });
-    (Recording { label, shared, recorder: None }, writer)
+    (Recording { label, shared, is_on: folder.is_some(), drive: 0, recorder: None }, writer)
 }
 
 impl Recording {
-    /// A game that was opened and closed again leaves no file.
+    /// A drive in which nobody drove leaves no file.
     fn end(&mut self) {
         if let Some(recorder) = self.recorder.take() {
             if recorder.ticks() > 0 {
@@ -102,12 +110,12 @@ impl Recording {
         let Some(block) = block else { return };
         let (exchange, bell) = &*self.shared;
         let mut held = exchange.lock().unwrap();
-        if held.has_failed {
+        if held.failed == Some(self.drive) {
             drop(held);
             self.recorder = None;
             return;
         }
-        held.full.push(block);
+        held.full.push((self.drive, block));
         let empty = held.empty.pop();
         drop(held);
         bell.notify_one();
@@ -119,6 +127,10 @@ impl Recording {
 
 impl Tape for Recording {
     fn jump(&mut self, why: Jump, file: &Option<CarFile>, state: &State) {
+        if why == Jump::Start {
+            self.end();
+            self.drive += 1;
+        }
         let Some(file) = file else {
             // What was driven so far stays.
             self.end();
@@ -126,7 +138,7 @@ impl Tape for Recording {
         };
         let why = match why {
             Jump::Start => {
-                if !self.shared.0.lock().unwrap().has_failed {
+                if self.is_on {
                     let Label { track, program, .. } = &self.label;
                     let header = Header { car: file.clone(), track: track.clone(), program: program.clone() };
                     self.recorder = Some(Recorder::new(&header, state));
@@ -162,64 +174,108 @@ impl Drop for Recording {
     }
 }
 
-/// The thread's whole life. The file begins with the first block.
-fn write(folder: &str, track: &str, shared: &Shared) -> Option<String> {
+/// The file of one drive.
+struct Open {
+    drive: u64,
+    file: File,
+    path: String,
+}
+
+/// The thread's whole life. A file begins with a drive's first block. Gives the paths of all files.
+fn write(folder: &str, track: &str, shared: &Shared) -> Vec<String> {
     let (exchange, bell) = &**shared;
-    let mut open: Option<(File, String)> = None;
-    let mut blocks = Vec::new();
+    let mut paths = Vec::new();
+    let mut open: Option<Open> = None;
+    let mut failed = None;
+    let mut blocks: Vec<(u64, Vec<u8>)> = Vec::new();
     loop {
         let mut held = exchange.lock().unwrap();
-        held.empty.append(&mut blocks);
+        while let Some((_, block)) = blocks.pop() {
+            held.empty.push(block);
+        }
         while held.full.is_empty() && !held.is_finished {
             held = bell.wait(held).unwrap();
         }
         std::mem::swap(&mut held.full, &mut blocks);
         let is_finished = held.is_finished;
         drop(held);
-        if let Err(message) = append(folder, track, &mut open, &blocks) {
-            complain(&format!("this drive isn't recorded: {message}"));
-            exchange.lock().unwrap().has_failed = true;
-            return None;
+        for (drive, block) in &blocks {
+            // The rest of a drive without its middle would be worth nothing.
+            if failed == Some(*drive) {
+                continue;
+            }
+            if let Err(message) = append(folder, track, &mut open, &mut paths, *drive, block) {
+                complain(&format!("this drive isn't recorded: {message}"));
+                if open.take().is_some_and(|open| open.drive == *drive) {
+                    paths.pop();
+                }
+                failed = Some(*drive);
+                exchange.lock().unwrap().failed = failed;
+            }
         }
         if is_finished {
-            return open.map(|(_, path)| path);
+            return paths;
         }
     }
 }
 
+/// Another drive begins another file, whose path goes to the end of `paths`.
 fn append(
     folder: &str,
     track: &str,
-    open: &mut Option<(File, String)>,
-    blocks: &[Vec<u8>],
+    open: &mut Option<Open>,
+    paths: &mut Vec<String>,
+    drive: u64,
+    block: &[u8],
 ) -> Result<(), String> {
-    if blocks.is_empty() {
-        return Ok(());
+    if open.as_ref().is_none_or(|open| open.drive != drive) {
+        // The one before is complete, also if this one can't be made.
+        *open = None;
+        let (file, path) = create(folder, track)?;
+        paths.push(path.clone());
+        *open = Some(Open { drive, file, path });
     }
-    if open.is_none() {
-        fs::create_dir_all(folder).map_err(|error| format!("can't make the folder {folder}: {error}"))?;
-        make_room(folder);
-        let path = format!("{folder}/{}", name(seconds_since_1970(), track));
-        let file = File::create_new(&path).map_err(|error| format!("can't write {path}: {error}"))?;
-        *open = Some((file, path));
-    }
-    if let Some((file, path)) = open {
-        for block in blocks {
-            file.write_all(block).map_err(|error| format!("can't write {path}: {error}"))?;
+    match open {
+        Some(Open { file, path, .. }) => {
+            file.write_all(block).map_err(|error| format!("can't write {path}: {error}"))
         }
+        None => Ok(()),
     }
-    Ok(())
 }
 
-/// Takes the oldest recordings away, so that one more makes `KEPT`. A file that somebody renamed isn't one of them. It
-/// doesn't matter if that fails.
-fn make_room(folder: &str) {
+/// A new file with a name of its own. Two drives, or two games, may begin in the same second.
+fn create(folder: &str, track: &str) -> Result<(File, String), String> {
+    fs::create_dir_all(folder).map_err(|error| format!("can't make the folder {folder}: {error}"))?;
+    let now = seconds_since_1970();
+    let mut message = String::new();
+    for later in 0..=LATER {
+        let name = name(now + later, track);
+        let path = format!("{folder}/{name}");
+        match File::create_new(&path) {
+            Ok(file) => {
+                make_room(folder, &name);
+                return Ok((file, path));
+            }
+            Err(error) => {
+                message = format!("can't write {path}: {error}");
+                if error.kind() != ErrorKind::AlreadyExists {
+                    break;
+                }
+            }
+        }
+    }
+    Err(message)
+}
+
+/// Takes the oldest recordings away, so that `KEPT` stay, and `new` among them whatever its name. A file that somebody
+/// renamed isn't one of them. It doesn't matter if that fails.
+fn make_room(folder: &str, new: &str) {
     let Ok(entries) = fs::read_dir(folder) else { return };
     let mut names = Vec::new();
     for entry in entries {
         let Ok(entry) = entry else { continue };
         let Ok(name) = entry.file_name().into_string() else { continue };
-        if is_our_name(&name) {
+        if is_our_name(&name) && name != new {
             names.push(name);
         }
     }

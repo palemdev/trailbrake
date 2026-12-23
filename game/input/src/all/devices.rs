@@ -279,6 +279,16 @@ impl Devices {
         if let Device::Pad(id) = self.used { Some(id) } else { None }
     }
 
+    /// Whether there is a gamepad, used or not.
+    pub fn has_pads(&self) -> bool {
+        !self.pads.is_empty()
+    }
+
+    /// Straight ahead with the mouse's wheel, for a car that was put somewhere else.
+    pub fn centre_mouse(&mut self) {
+        self.mouse.held.steering = 0.0;
+    }
+
     /// Whether the mouse steers. The pointer should then be hidden and kept in the window, or it stops at the edge of the
     /// screen, and a click beside the window takes the focus away.
     pub fn has_mouse(&self) -> bool {

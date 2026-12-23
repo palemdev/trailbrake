@@ -1,10 +1,11 @@
 //! What kerbs do to a car, on a track file of their own and with the lookups of the real one.
 //!
-//!     kerbs check CAR_FILE    straight along, in a bend, across, and with a foot flat on the pedals
-//!     kerbs time CAR_FILE     how long a step and a whole tick take beside a kerb and on one
+//!     kerbs check CAR    straight along, in a bend, across, and with a foot flat on the pedals
+//!     kerbs time CAR     how long a step and a whole tick take beside a kerb and on one
 //!
-//! `check` compares ribbed kerbs with smooth ones, and exits with 1 if a limit isn't met. Its last lines are hashes of
-//! the drives, so its output is the same text from two compilers that simulate the same.
+//! `CAR` is a file or `FILE@TYRES`, as `garage` says. `check` compares ribbed kerbs with smooth ones, and exits with 1 if
+//! a limit isn't met. It has hashes of the drives, so its output is the same text from two compilers that simulate the
+//! same. Its limits are for tyres with all of their grip, so cold, hot or worn ones slide off the line in a bend.
 
 mod across;
 mod along;
@@ -29,7 +30,7 @@ pub const KMH: f64 = 1.0 / 3.6;
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
     if words.len() != 3 || !matches!(words[1].as_str(), "check" | "time") {
-        eprintln!("usage: kerbs check|time CAR_FILE");
+        eprintln!("usage: kerbs check|time CAR");
         return ExitCode::from(2);
     }
     let car = match load(&words[2]) {
@@ -54,7 +55,8 @@ fn main() -> ExitCode {
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-fn load(path: &str) -> Result<Car, String> {
+fn load(name: &str) -> Result<Car, String> {
+    let path = garage::file_of(name);
     let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
-    car_file::parse_car(&text).map_err(|error| format!("{path}: {error}"))
+    garage::load(name, &text)
 }

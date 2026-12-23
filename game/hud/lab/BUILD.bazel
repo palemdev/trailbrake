@@ -9,6 +9,7 @@ rattle_binary(
     proved = False,
     deps = [
         "//backend/tb_backend",
+        "//game/canvas",
         "//game/hud",
         "//sim/car_file",
         "//sim/math",

@@ -26,6 +26,8 @@ fn axle(position: f64) -> AxleInfo {
         load_at_rest: 2450.0,
         peak_slip_ratio: 0.1,
         peak_slip_tangent: 0.15,
+        warm_from: 30.0,
+        warm_to: 80.0,
     }
 }
 
@@ -56,6 +58,9 @@ fn wheel_at(x: f64, y: f64) -> Wheel {
         slip_ratio: 0.0,
         slip_tangent: 0.0,
         grip_used: 0.0,
+        tread_temperature: 50.0,
+        wear: 0.0,
+        condition: 1.0,
         surface: SurfaceKind::Asphalt,
         ribs: Ribs::NONE,
     }

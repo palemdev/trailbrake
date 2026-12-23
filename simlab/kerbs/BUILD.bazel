@@ -6,7 +6,6 @@ rattle_binary(
     o3 = True,
     proved = False,
     deps = [
-        "//sim/car_file",
         "//sim/chassis",
         "//sim/elementary",
         "//sim/math",
@@ -14,6 +13,7 @@ rattle_binary(
         "//sim/sim",
         "//sim/track",
         "//sim/tyre",
+        "//simlab/garage",
         "//text:tb_text",
         "//types:tb_types",
         "@rattle//library/std",

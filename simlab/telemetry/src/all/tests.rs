@@ -22,6 +22,9 @@ fn turning(tick: u64) -> Snapshot {
         slip_ratio: 0.01,
         slip_tangent,
         grip_used,
+        tread_temperature: 50.0,
+        wear: 0.0,
+        condition: 1.0,
         surface: SurfaceKind::Kerb,
         ribs: Ribs::NONE,
     };

@@ -1,0 +1,313 @@
+//! The pages of the game: which one is open, and what the driver's presses do there.
+//!
+//! Each screen has a file of its own in `screens/`. To add one, write its file, add it to `Screen`, and open it from
+//! another one's `answer`. A screen gives a new `Page` whenever it is asked, from what is true then, and says with a
+//! `Step` where to go on. The car waits as long as any is open.
+
+mod controls;
+mod pause;
+mod quit;
+mod sample;
+mod settings;
+mod start;
+mod stopped;
+
+use crate::files::CarShapes;
+use crate::game::Game;
+use input::Devices;
+use menu::{Answer, Device, Id, Item, Menu, Page, Place};
+use session::Reading;
+use tb_types::{Aids, CarInfo, Command, Event, Phase, Quad, Texture};
+
+pub enum Screen {
+    Start,
+    Pause(pause::Pause),
+    Settings,
+    Controls,
+    /// After three faults.
+    Stopped,
+    /// Whether to quit.
+    Quit,
+    /// Shows another drive, for tests.
+    Sample(sample::Sample),
+}
+
+/// Where to go from a page.
+pub enum Step {
+    Stay,
+    /// To the page before, or to the car from the first one.
+    Back,
+    Open(Screen),
+    /// Closes all pages and drives, after this command if there is one.
+    Drive(Option<Command>),
+    /// Stays on the page and does this.
+    Do(Command),
+    /// Ends the drive. The next one begins from the start screen.
+    StartScreen,
+    Quit,
+}
+
+/// Another drive, which a page shows in place of the session's. Its picture and its sound go by this, but laps, notices,
+/// statistics and rumble only by the session.
+pub struct Shown {
+    /// Its phase says whether it moves.
+    pub reading: Reading,
+    pub aids: Aids,
+    pub is_automatic: bool,
+    /// Its car, with the first one and whenever it changes. Nothing is shown before that.
+    pub car: Option<(CarInfo, CarShapes)>,
+}
+
+impl Screen {
+    /// Once per frame, for what takes time.
+    fn pass(&mut self, game: &mut Game, frame_time: f64) -> Step {
+        match self {
+            Screen::Sample(sample) => sample.pass(game, frame_time),
+            _ => Step::Stay,
+        }
+    }
+
+    fn page(&self, game: &Game) -> Page {
+        match self {
+            Screen::Start => start::page(game),
+            Screen::Pause(pause) => pause.page(game),
+            Screen::Settings => settings::page(game),
+            Screen::Controls => controls::page(),
+            Screen::Stopped => stopped::page(game),
+            Screen::Quit => quit::page(),
+            Screen::Sample(sample) => sample.page(),
+        }
+    }
+
+    fn answer(&mut self, answer: &Answer, game: &mut Game) -> Step {
+        match self {
+            Screen::Start => start::answer(answer, game),
+            Screen::Pause(_) => pause::answer(answer),
+            Screen::Settings => settings::answer(answer, game),
+            Screen::Controls => plain(answer),
+            Screen::Stopped => stopped::answer(answer),
+            Screen::Quit => quit::answer(answer),
+            Screen::Sample(sample) => sample.answer(answer),
+        }
+    }
+
+    /// Another drive in place of the session's.
+    fn shown(&mut self) -> Option<Shown> {
+        match self {
+            Screen::Sample(sample) => sample.shown(),
+            _ => None,
+        }
+    }
+}
+
+/// What a page does with an answer that it has no other use for.
+fn plain(answer: &Answer) -> Step {
+    match answer {
+        Answer::Back => Step::Back,
+        Answer::Go => Step::Drive(None),
+        _ => Step::Stay,
+    }
+}
+
+/// A page on the left with these items, which the others change to what they need.
+fn side(title: &str, items: Vec<Item>) -> Page {
+    Page {
+        title: String::from(title),
+        subtitle: String::new(),
+        text: String::new(),
+        tabs: Vec::new(),
+        tab: 0,
+        items,
+        place: Place::Side,
+        darkness: 0.5,
+        is_sudden: false,
+        back: Some(String::from("Back")),
+    }
+}
+
+struct Open {
+    screen: Screen,
+    /// Where the focus was when another page opened above it.
+    focus: Option<Id>,
+}
+
+/// The pages that are open, each above the one that it was opened from.
+pub struct Pages {
+    menu: Menu,
+    stack: Vec<Open>,
+    /// The epoch of the last fault that opened a page, so that it does so only once.
+    seen_fault: Option<u64>,
+}
+
+impl Pages {
+    /// `letters` is the texture of `canvas::letters()`.
+    pub fn new(letters: Texture, devices: &Devices) -> Pages {
+        let device = if devices.has_pads() { Device::Gamepad } else { Device::Keyboard };
+        Pages { menu: Menu::new(letters, device), stack: Vec::new(), seen_fault: None }
+    }
+
+    /// The car waits then.
+    pub fn is_open(&self) -> bool {
+        !self.stack.is_empty()
+    }
+
+    pub fn open_start_screen(&mut self) {
+        self.stack.clear();
+        self.open(Screen::Start);
+    }
+
+    fn open(&mut self, screen: Screen) {
+        if let Some(below) = self.stack.last_mut() {
+            below.focus = self.menu.focus();
+        }
+        self.stack.push(Open { screen, focus: None });
+        self.menu.open(None);
+    }
+
+    /// The simulation has given up, so nothing else is left to do, whatever page is open.
+    pub fn notice_fault(&mut self, reading: &Reading) {
+        if reading.phase == Phase::Faulted && self.seen_fault != Some(reading.latest.epoch) {
+            self.seen_fault = Some(reading.latest.epoch);
+            self.stack.clear();
+            self.open(Screen::Stopped);
+        }
+    }
+
+    /// Takes in one event. What the car or the game is to do goes to `commands`. False if the game is to end.
+    pub fn handle(
+        &mut self,
+        event: &Event,
+        devices: &mut Devices,
+        game: &mut Game,
+        commands: &mut Vec<Command>,
+    ) -> bool {
+        if *event == Event::Quit {
+            return false;
+        }
+        let was_open = self.is_open();
+        let mut goes_on = true;
+        let mut is_used = false;
+        if let Some(open) = self.stack.last() {
+            let page = open.screen.page(game);
+            let mut answers = Vec::new();
+            is_used = self.menu.handle(event, &page, &mut answers);
+            goes_on = self.act(&answers, game, commands);
+        } else {
+            self.menu.watch(event);
+        }
+        // What a page acted on has no other effect, until it is pressed anew.
+        let is_loose = match event {
+            Event::MouseMove { .. } => was_open || !game.is_mouse_captured(),
+            _ => false,
+        };
+        if !goes_on || is_used || is_loose {
+            return goes_on;
+        }
+        let mut asked = Vec::new();
+        devices.handle(event, &mut asked);
+        if *event == Event::Minimised(true) {
+            asked.push(Command::Pause);
+        }
+        for command in asked {
+            goes_on = goes_on && self.obey(command, game, commands);
+        }
+        goes_on
+    }
+
+    /// One of the player's own controls. False if the game is to end.
+    fn obey(&mut self, command: Command, game: &mut Game, commands: &mut Vec<Command>) -> bool {
+        match command {
+            Command::Quit => false,
+            // Not by a key that was hit by mistake at 200 km/h.
+            Command::Leave => !self.is_open(),
+            Command::ToggleFullscreen | Command::ReloadCar => {
+                commands.push(command);
+                true
+            }
+            Command::TogglePause | Command::Pause if !self.is_open() => {
+                self.open(Screen::Pause(pause::Pause { is_sudden: command == Command::Pause }));
+                true
+            }
+            Command::Pause => true,
+            Command::TogglePause => {
+                let takes_it = match self.stack.last() {
+                    Some(open) => self.menu.takes_choices(&open.screen.page(game)),
+                    None => false,
+                };
+                if takes_it { self.act(&[Answer::Go], game, commands) } else { true }
+            }
+            _ if self.is_open() => self.act(&[Answer::Asked(command)], game, commands),
+            _ => {
+                commands.push(command);
+                true
+            }
+        }
+    }
+
+    /// Once per frame: what is held repeats, and what takes time goes on. False if the game is to end.
+    pub fn pass(&mut self, game: &mut Game, frame_time: f64, commands: &mut Vec<Command>) -> bool {
+        game.device = self.menu.device();
+        let Some(open) = self.stack.last_mut() else { return true };
+        let step = open.screen.pass(game, frame_time);
+        if !self.take(step, game, commands) {
+            return false;
+        }
+        let Some(open) = self.stack.last() else { return true };
+        let page = open.screen.page(game);
+        let mut answers = Vec::new();
+        self.menu.pass(frame_time, &page, &mut answers);
+        self.act(&answers, game, commands)
+    }
+
+    /// False if the game is to end.
+    fn act(&mut self, answers: &[Answer], game: &mut Game, commands: &mut Vec<Command>) -> bool {
+        for answer in answers {
+            let Some(open) = self.stack.last_mut() else { return true };
+            let step = open.screen.answer(answer, game);
+            // The rest was meant for this page.
+            let stays = matches!(step, Step::Stay | Step::Do(_));
+            if !self.take(step, game, commands) {
+                return false;
+            }
+            if !stays {
+                break;
+            }
+        }
+        true
+    }
+
+    fn take(&mut self, step: Step, game: &mut Game, commands: &mut Vec<Command>) -> bool {
+        match step {
+            Step::Stay => {}
+            Step::Back => {
+                self.stack.pop();
+                self.menu.open(self.stack.last().and_then(|open| open.focus));
+            }
+            Step::Open(screen) => self.open(screen),
+            Step::Drive(command) => {
+                self.stack.clear();
+                commands.extend(command);
+            }
+            Step::Do(command) => commands.push(command),
+            Step::StartScreen => {
+                game.begin_drive();
+                self.open_start_screen();
+            }
+            Step::Quit => return false,
+        }
+        true
+    }
+
+    /// Another drive in place of the session's, if the open page has one.
+    pub fn shown(&mut self) -> Option<Shown> {
+        self.stack.last_mut().and_then(|open| open.screen.shown())
+    }
+
+    /// The open page. `top` is how much of the window a notice takes, in pixels.
+    pub fn quads(&self, game: &Game, size: (u32, u32), top: f64) -> Vec<Quad> {
+        match self.stack.last() {
+            Some(open) => self.menu.quads(&open.screen.page(game), size, top),
+            None => Vec::new(),
+        }
+    }
+}

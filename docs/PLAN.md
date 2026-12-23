@@ -118,7 +118,7 @@ Rules for level 1 code:
 - Anything it calls is also plain Rattle with matching marks.
 - It sits at the leaves of the dependency graph and stays small, because it cannot be compiled by stock Rust (section 12).
 
-Level 1 in M1 is `codec` alone: a byte-level reader and writer for integers and float bits. Its claims are that reading back what was written gives the same values, and that the reader ends without panicking on any input and returns `None` for malformed data. The mapping from the simulation's `State` to bytes stays at level 2, since the struct changes whenever the physics does. Candidates after the first drive, depending on S3's measured cost: the lap-timing state machine, the track-grid index and the telemetry ring buffer. The tyre model follows in M2.
+Level 1 in M1 is `codec` alone: a byte-level reader and writer for integers and float bits. Its claims are that reading back what was written gives the same values, and that the reader ends without panicking on any input and returns `None` for malformed data. The mapping from the simulation's `State` to bytes stays at level 2, since the struct changes whenever the physics does. Candidates after the first drive, depending on S3's measured cost: the lap-timing state machine, the track-grid index and the telemetry ring buffer. The tyre model was to follow in M2, and the owner put that off on 2026-12-23.
 
 Simulation faults. A panic aborts the game, and a check after the step cannot catch one, so faults are prevented inside `step`:
 
@@ -181,7 +181,7 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 - **Chassis:** one rigid body with six degrees of freedom. Four unsprung masses, each with vertical travel, tyre vertical stiffness, and spin.
 - **Suspension:** springs, bump and rebound damping, anti-roll bars, motion ratios, bump and droop stops, roll-centre heights and anti-dive and anti-squat as parameters. Camber and toe change with travel through lookup tables.
 - **Steering:** geometry with caster and trail. Tyre aligning torque and trail give the rack force in `Feedback`.
-- **Tyres:** a Pacejka-style Magic Formula with load sensitivity, combined slip, aligning torque, relaxation length, rolling resistance and a low-speed treatment. It sits behind an internal trait so that a physical thermal model can replace it in M2.
+- **Tyres:** a Pacejka-style Magic Formula with load sensitivity, combined slip, aligning torque, relaxation length, rolling resistance and a low-speed treatment. Since M2 each tyre also has a temperature of its surface and of its core, and wear, which together scale its grip and nothing else ([M2-TYRES.md](M2-TYRES.md)).
 - **Powertrain:** engine torque curve and inertia, clutch, sequential gearbox, limited-slip differential with preload, brakes with bias, and wheel spin. One package owns every rotating part, since they form one stiff coupled system. Stick-slip is handled explicitly for the clutch, the differential and locked brakes.
 - **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. Automatic shifting is in `game/input`, since it only presses the driver's buttons. ABS and traction control are in `sim/aids`, a control unit that knows only what a car's sensors would tell it.
 - **Contact:** projection from world to track coordinates, surface types on and beside the track, normal force that can only push, wheel lift, and impulse collision against walls.
@@ -204,13 +204,14 @@ Vehicle test suite, run headless in `simlab`. `simlab` also owns the closed-loop
 | Skidpad | On a 50 m radius with slowly rising speed, peak lateral acceleration within 5% of an estimate from tyre grip and load transfer; a stiffer front anti-roll bar increases understeer |
 | Step steer | Yaw gain and rise time within 10% of a linear bicycle model at low lateral acceleration; no divergence at high |
 | Steering torque | Rack force self-centres, with the correct sign on both sides |
+| Tyre heat | On tyres held cold, hot or worn, and with one axle hot, stops and turns within 5% of what the grip explains; after a locked stop from high speed or a long slide the axle that slid has lost at least 5% of its grip, and 10 s later at most 1%; loose ground heats no more than asphalt; half the timestep changes the temperatures by at most 0.5 °C |
 | Bump and landing | A 5 cm step at speed and a 20 cm drop raise no fault and settle |
 | Reverse | The car drives and brakes backwards without a fault |
 | Timestep | Halving the step changes a reference lap's end state by less than 1% |
 | Determinism | Two runs of one recorded input give identical state hashes |
 | Speed | One car step has a median of at most 10 microseconds and a 99th percentile of at most 50, over 60 s of driving |
 
-`simlab/lap` adds that a lap with both aids is at most 0.3 s slower than a clean one without, and that a driver whose pedals are all or nothing stays on the track with them.
+`simlab/lap` adds that a lap with both aids is at most 0.3 s slower than a clean one without, and that a driver whose pedals are all or nothing stays on the track with them. On live tyres a clean lap changes by at most 0.2 s, and a cold start costs 0.3 to 1.2 s in the first one. All other tests hold the tyres warm and new, and `simlab/check/conditions.sh` runs the suite and the input lab on others.
 
 The thresholds are starting proposals. The speed budget leaves room for 20 AI cars and for re-simulation in multiplayer.
 
@@ -222,7 +223,7 @@ The thresholds are starting proposals. The speed budget leaves room for 20 AI ca
 | M1a | First drive of a slice | The owner drives a box car on a flat plane with a gamepad |
 | M1b | The real car and track | All M1 packages are merged and the vehicle test suite passes |
 | M1c | Feel | ABS and traction control work and can be switched off; the owner accepts the car after driving sessions; `simlab` has its verdict; `codec` is proved |
-| M2 | Depth | Tyre temperature and wear, kerbs, replays and ghosts, time trial, imported car model, lighting, menus, car setup; tyre model promoted to level 1 |
+| M2 | Depth | Tyre temperature and wear, kerbs, replays and ghosts, time trial, imported car model, lighting, menus, car setup |
 | M3 | Wheels | Direct-drive force feedback and pedals work. The Windows decision was here, and was made early, on 2026-12-23. |
 | M4 | AI opponents | AI cars race through the same `ControlInput`; car-to-car contact |
 | M5 | Multiplayer | Dedicated server from the headless simulator, with client prediction |

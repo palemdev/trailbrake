@@ -17,13 +17,13 @@ const ROUNDNESS: f64 = 0.6;
 /// The measures of the letters at one size, in pixels. All are whole, but the strokes of very small letters may be half a
 /// pixel wider.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Measures {
+pub struct Measures {
     /// Height of a capital and of a digit.
-    pub(super) capital: f64,
-    pub(super) small: f64,
+    pub capital: f64,
+    pub small: f64,
     /// How far a p goes below the baseline.
-    pub(super) below: f64,
-    pub(super) stroke: f64,
+    pub below: f64,
+    pub stroke: f64,
 }
 
 impl Measures {

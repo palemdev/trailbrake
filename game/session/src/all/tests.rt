@@ -3,7 +3,7 @@
 use super::clock::{Clock, TICK, WAKING, share};
 use super::course::kept_on;
 use super::runner::{News, Orders, Prepared, Runner};
-use super::{Course, Jump, Session, Shared, Stand, Tape};
+use super::{Course, Jump, NewTyres, Session, Shared, Stand, Tape};
 use aids::{AidsParams, Slips};
 use chassis::{AxleParams, ChassisParams};
 use math::{Lut, Quat, Vec3, ZERO, vec3};
@@ -16,7 +16,7 @@ use tb_types::{
     Aids, ControlInput, Ground, Lap, Phase, Plane, RawInput, Road, Segment, Snapshot, Source, Surface, SurfaceKind, TrackInfo,
     TrackPoint,
 };
-use tyre::MagicFormula;
+use tyre::{MagicFormula, Rubber, Tread};
 
 fn table(points: &[(f64, f64)]) -> Lut {
     Lut::new(points.to_vec()).unwrap()
@@ -118,6 +118,22 @@ fn car() -> Car {
             abs: Slips { slip: 0.1, slip_turning: 0.05 },
             traction_control: Slips { slip: 0.14, slip_turning: 0.085 },
         },
+        rubber: Rubber {
+            start_surface: 45.0,
+            start_core: 55.0,
+            surface_capacity: 900.0,
+            core_capacity: 11_000.0,
+            conduction: 70.0,
+            heat_share: 0.5,
+            air_area: 0.36,
+            road_conduction: 640.0,
+            grip: table(&[(20.0, 0.9), (35.0, 1.0), (70.0, 1.0), (180.0, 0.65)]),
+            wear_energy: 110e6,
+            wear_heat: 70.0,
+            wear_span: 20.0,
+            worn_grip: table(&[(0.0, 1.0), (1.0, 0.92)]),
+        },
+        held: None,
     }
 }
 
@@ -141,8 +157,8 @@ impl Stage<Plane, ()> {
 
 impl<C: Course, T: Tape> Stage<C, T> {
     fn on(course: C, tape: T) -> Stage<C, T> {
-        let runner = Runner::new(prepared(), course, tape, 0);
-        let shared = Shared::new(runner.news(0));
+        let runner = Runner::new(prepared(), NewTyres::Warm, course, tape, 0);
+        let shared = Shared::new(runner.news(0), NewTyres::Warm);
         Stage { runner, shared, wakes: TICK, delay: 0 }
     }
 
@@ -343,7 +359,7 @@ fn a_reset_goes_back_to_the_start() {
     stage.shared.orders.raw = pressed(3, 0);
     stage.shared.orders.wants_reset = true;
     let news = stage.turn(301_020).unwrap();
-    let expected = Snapshot { epoch: 1, ..Runner::new(prepared(), Plane::FLAT, (), 0).latest };
+    let expected = Snapshot { epoch: 1, ..Runner::new(prepared(), NewTyres::Warm, Plane::FLAT, (), 0).latest };
     assert!(news.snapshot == expected);
     let reading = stage.shared.reading(301_030);
     assert!(reading.previous.epoch == 0 && reading.share == 1.0 && reading.phase == Phase::Running);
@@ -425,7 +441,7 @@ fn a_fault_puts_the_car_upright_where_it_was() {
 fn a_recovered_car_stands_square_on_a_slope() {
     // It falls by 3 in 4 along y.
     let slope = Plane { normal: vec3(0.0, 0.6, 0.8), surface: Surface::ASPHALT };
-    let mut runner = Runner::new(prepared(), slope, (), 0);
+    let mut runner = Runner::new(prepared(), NewTyres::Warm, slope, (), 0);
     runner.latest.body.position = vec3(5.0, 4.0, -2.5);
     runner.state.chassis.velocity.x = f64::NAN;
     let body = runner.turn(1000, Orders::new()).unwrap().snapshot.body;
@@ -648,9 +664,10 @@ fn other_file() -> Option<CarFile> {
     CarFile::new("another car")
 }
 
-/// 100 kg heavier than `car()`, and standing 2 cm higher.
+/// 100 kg heavier than `car()`, standing 2 cm higher, and with new tyres that are a bit warmer.
 fn other_car() -> Car {
     let mut other = car();
+    other.rubber.start_surface += 5.0;
     other.chassis.sprung_mass += 100.0;
     other.chassis.mass_height += 0.02;
     other
@@ -721,6 +738,118 @@ fn another_car_comes_also_during_a_pause_and_after_faults() {
     assert!(stage.shared.reading(0).phase == Phase::Running);
 }
 
+/// Four that can't be mistaken for each other, nor for new ones.
+const USED: [Tread; 4] = [
+    Tread { surface: 71.0, core: 61.0, wear: 0.1 },
+    Tread { surface: 72.0, core: 62.0, wear: 0.2 },
+    Tread { surface: 73.0, core: 63.0, wear: 0.3 },
+    Tread { surface: 74.0, core: 64.0, wear: 0.4 },
+];
+const WARM: [Tread; 4] = [Tread { surface: 45.0, core: 55.0, wear: 0.0 }; 4];
+const OTHER_WARM: [Tread; 4] = [Tread { surface: 50.0, core: 55.0, wear: 0.0 }; 4];
+
+/// One turn on used tyres with these orders, which leads to a jump. Gives the tyres after it.
+fn tyres_after(why: Jump, give: impl Fn(&mut Orders)) -> [Tread; 4] {
+    let mut stage = Stage::on(Ring::new(), ());
+    stage.run_to(100_500);
+    stage.runner.state.treads = USED;
+    give(&mut stage.shared.orders);
+    let now = stage.wakes;
+    let news = stage.turn(now).unwrap();
+    assert!(news.last_jump == why && news.snapshot.epoch > 0);
+    // The snapshot is of the same tyres.
+    for wheel in 0..4 {
+        assert!(news.snapshot.wheels[wheel].wear == stage.runner.state.treads[wheel].wear);
+    }
+    stage.runner.state.treads
+}
+
+#[test]
+fn each_jump_fits_the_right_tyres() {
+    assert!(tyres_after(Jump::Recovery, |orders| orders.wants_recovery = true) == USED);
+    assert!(tyres_after(Jump::Fault, |orders| orders.wants_fault = true) == USED);
+    assert!(tyres_after(Jump::Reset, |orders| orders.wants_reset = true) == WARM);
+    let next = || Prepared::of(other_car(), other_file());
+    assert!(tyres_after(Jump::Reload, |orders| orders.next_car = next()) == OTHER_WARM);
+    // The other car comes first, and its tyres stay on when it is put back on the road.
+    let both = |orders: &mut Orders| {
+        orders.next_car = next();
+        orders.wants_recovery = true;
+    };
+    assert!(tyres_after(Jump::Recovery, both) == OTHER_WARM);
+    let all = |orders: &mut Orders| {
+        both(orders);
+        orders.wants_reset = true;
+    };
+    assert!(tyres_after(Jump::Reset, all) == OTHER_WARM);
+}
+
+#[test]
+fn a_wish_for_cold_tyres_counts_from_the_next_set_on() {
+    let cold = [Rubber::COLD; 4];
+    let wishing = |orders: &mut Orders| orders.new_tyres = NewTyres::Cold;
+    let with = |give: fn(&mut Orders)| {
+        move |orders: &mut Orders| {
+            wishing(orders);
+            give(orders);
+        }
+    };
+    assert!(tyres_after(Jump::Reset, with(|orders| orders.wants_reset = true)) == cold);
+    assert!(tyres_after(Jump::Start, with(|orders| orders.wants_begin = true)) == cold);
+    assert!(tyres_after(Jump::Reload, with(|orders| orders.next_car = Prepared::of(other_car(), None))) == cold);
+    assert!(tyres_after(Jump::Recovery, with(|orders| orders.wants_recovery = true)) == USED);
+    assert!(tyres_after(Jump::Fault, with(|orders| orders.wants_fault = true)) == USED);
+
+    // The wish stays, and by itself it changes nothing.
+    let mut stage = Stage::new();
+    stage.shared.orders.new_tyres = NewTyres::Cold;
+    stage.run_to(100_500);
+    assert!(stage.runner.state.treads[0].core > 54.0);
+    stage.shared.orders.wants_reset = true;
+    let now = stage.wakes;
+    stage.turn(now);
+    assert!(stage.runner.state.treads == cold);
+    assert!(Runner::new(prepared(), NewTyres::Cold, Plane::FLAT, (), 0).state.treads == cold);
+    assert!(Runner::new(prepared(), NewTyres::Warm, Plane::FLAT, (), 0).state.treads == WARM);
+}
+
+#[test]
+fn tyres_that_went_bad_are_replaced() {
+    for bad in [f64::NAN, -1.0, 1e9] {
+        let mut stage = Stage::new();
+        stage.run_to(100_500);
+        stage.runner.state.treads = USED;
+        stage.runner.state.treads[2].core = bad;
+        let now = stage.wakes;
+        assert!(stage.turn(now).unwrap().last_jump == Jump::Fault);
+        assert!(stage.runner.state.treads == WARM && stage.runner.faults == 1);
+    }
+}
+
+#[test]
+fn tyres_only_change_while_the_car_steps() {
+    let mut stage = Stage::new();
+    stage.run_to(100_500);
+    stage.shared.orders.is_paused = true;
+    stage.run_to(110_000);
+    let before = stage.runner.state.treads;
+    stage.run_to(10_000_000);
+    assert!(stage.runner.state.treads == before && before != WARM);
+    // After three faults too, until a reset.
+    stage.shared.orders.is_paused = false;
+    for _ in 0..3 {
+        stage.shared.orders.wants_fault = true;
+        stage.run_to(stage.wakes + 100_000);
+    }
+    stage.runner.state.treads = USED;
+    stage.run_to(stage.wakes + 10_000_000);
+    assert!(stage.shared.reading(0).phase == Phase::Faulted && stage.runner.state.treads == USED);
+    stage.shared.orders.wants_reset = true;
+    let now = stage.wakes;
+    stage.turn(now);
+    assert!(stage.runner.state.treads == WARM);
+}
+
 /// Carries the car once around the ring at 90 m/s, a bit further each tick, from just before the line to just after it.
 fn carry_around(stage: &mut Stage<Ring, ()>) {
     for tick in 0..3_600 {
@@ -748,6 +877,63 @@ fn another_car_has_no_laps_yet() {
     stage.run_to(stage.wakes);
     let laps = stage.shared.reading(0).laps.unwrap();
     assert!(laps.lap == Lap::None && laps.last.is_none() && laps.best.is_none());
+}
+
+#[test]
+fn a_new_drive_has_no_laps_yet() {
+    let mut stage = Stage::on(Ring::new(), ());
+    carry_around(&mut stage);
+    let epoch = stage.latest().epoch;
+    assert!(stage.shared.reading(0).laps.unwrap().best.is_some());
+    // A reset keeps them.
+    stage.shared.orders.wants_reset = true;
+    stage.run_to(stage.wakes);
+    assert!(stage.shared.reading(0).laps.unwrap().best.is_some());
+    // One in the same turn gives way.
+    stage.shared.orders.wants_reset = true;
+    stage.shared.orders.wants_begin = true;
+    stage.shared.orders.is_paused = true;
+    stage.run_to(stage.wakes);
+    let steps = stage.runner.steps;
+    stage.run_to(stage.wakes + 100_000);
+    let reading = stage.shared.reading(0);
+    let laps = reading.laps.unwrap();
+    assert!(laps.lap == Lap::None && laps.last.is_none() && laps.best.is_none());
+    // The epochs go on, so that the picture and the sound know of it.
+    assert!(reading.latest.epoch == epoch + 2 && reading.last_jump == Jump::Start && reading.latest.tick == 0);
+    assert!(reading.phase == Phase::Paused && stage.runner.steps == steps);
+}
+
+#[test]
+fn a_new_drive_goes_on_after_three_faults() {
+    let mut stage = Stage::new();
+    for _ in 0..3 {
+        stage.shared.orders.wants_fault = true;
+        stage.run_to(stage.wakes + 100_000);
+    }
+    assert!(stage.shared.reading(0).phase == Phase::Faulted);
+    stage.shared.orders.wants_begin = true;
+    stage.run_to(stage.wakes + 100_000);
+    assert!(stage.shared.reading(0).phase == Phase::Running);
+    // And those before don't count.
+    stage.shared.orders.wants_fault = true;
+    stage.run_to(stage.wakes + 100_000);
+    assert!(stage.shared.reading(0).phase == Phase::Running && stage.runner.faults == 4);
+}
+
+/// The car ends the old drive, so its recording has the change, and the new drive's begins with the new car.
+#[test]
+fn a_car_that_comes_with_a_new_drive_is_in_both() {
+    let mut stage = Stage::on(Ring::new(), Twin::new());
+    stage.shared.orders.raw = RawInput { throttle: 1.0, source: Source::Gamepad, ..RawInput::NONE };
+    stage.run_to(500_500);
+    stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    stage.shared.orders.wants_begin = true;
+    stage.run_to(1_000_500);
+    let tape = &stage.runner.tape;
+    assert!(tape.jumps == [Jump::Start, Jump::Reload, Jump::Start]);
+    assert!(tape.differing == 0 && tape.ticks == stage.runner.steps);
+    assert!(stage.latest().body.velocity.length() > 0.5);
 }
 
 #[test]
@@ -933,21 +1119,21 @@ fn a_tape_has_every_switch_of_the_aids() {
 fn a_car_that_is_not_valid_does_not_start() {
     let mut bad = car();
     bad.chassis.sprung_mass = -1.0;
-    assert!(Session::start(bad, None, Plane::FLAT, ()).is_none());
+    assert!(Session::start(bad, None, NewTyres::Warm, Plane::FLAT, (), false).is_none());
 }
 
 #[test]
 #[unconfined]
 fn the_real_thread_steps_pauses_and_stops() {
-    let session = Session::start(car(), None, Plane::FLAT, ()).unwrap();
-    session.drive(&pressed(1, 0));
+    let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), false).unwrap();
+    session.drive(&pressed(1, 0), false);
     thread::sleep(Duration::from_millis(200));
     let reading = session.read();
     assert!(reading.phase == Phase::Running && reading.latest.tick > 100);
     assert!(reading.latest.tick == reading.previous.tick + 1);
     assert!(reading.latest.gear == 2);
 
-    session.set_paused(true);
+    session.drive(&pressed(1, 0), true);
     thread::sleep(Duration::from_millis(20));
     let held = session.read();
     thread::sleep(Duration::from_millis(50));
@@ -968,11 +1154,20 @@ fn the_real_thread_steps_pauses_and_stops() {
 
 #[test]
 #[unconfined]
+fn a_session_that_starts_paused_does_not_even_do_one_tick() {
+    for _ in 0..20 {
+        let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), true).unwrap();
+        thread::sleep(Duration::from_millis(5));
+        assert!(session.read().phase == Phase::Paused && session.stop().steps == 0);
+    }
+}
+
+#[test]
+#[unconfined]
 fn a_session_ends_at_once_or_when_it_is_dropped() {
-    let timing = Session::start(car(), None, Plane::FLAT, ()).unwrap().stop();
+    let timing = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), false).unwrap().stop();
     assert!(timing.dropped == 0 && timing.faults == 0);
-    let session = Session::start(car(), None, Plane::FLAT, ()).unwrap();
-    session.set_paused(true);
+    let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), true).unwrap();
     let shared = session.shared.clone();
     drop(session);
     // Only this one is left, so the thread has ended.

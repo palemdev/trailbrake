@@ -9,7 +9,7 @@ use chassis::{AxleParams, ChassisParams, WheelContact, WheelForce};
 use math::{clamp, clamp_finite, vec3, Vec3};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
 use tb_types::{ControlInput, Fault, Ground, Road, Surface, GRAVITY};
-use tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
+use tyre::{MagicFormula, Rubber, TyreInput, TyreModel, TyreOutput, TyreState, Work};
 
 use super::fault::fault_in;
 use super::shell::BodyParams;
@@ -36,19 +36,15 @@ impl Drive for PowertrainParams {
     }
 }
 
-/// A tyre model that can be put on another ground.
+/// A tyre model that can be put on another ground, and has more or less grip by its condition.
 pub(super) trait Grip: TyreModel {
-    fn on(&self, surface: &Surface) -> Self;
+    /// `condition` is the share of its grip that the tyre has, as `Rubber::grip_of` gives it.
+    fn on(&self, surface: &Surface, condition: f64) -> Self;
 }
 
 impl Grip for MagicFormula {
-    fn on(&self, surface: &Surface) -> MagicFormula {
-        MagicFormula {
-            grip_forward: self.grip_forward * surface.grip,
-            grip_left: self.grip_left * surface.grip,
-            rolling_resistance: self.rolling_resistance + surface.rolling_resistance,
-            ..*self
-        }
+    fn on(&self, surface: &Surface, condition: f64) -> MagicFormula {
+        self.with_grip(surface.grip * condition, surface.rolling_resistance)
     }
 }
 
@@ -60,6 +56,17 @@ pub(super) struct Parts<'a, T, D> {
     pub(super) rear_tyre: &'a T,
     pub(super) drive: &'a D,
     pub(super) aids: Aiding<'a>,
+    pub(super) heat: Heat<'a>,
+}
+
+/// What warms and wears the tyres.
+pub(super) struct Heat<'a> {
+    pub(super) rubber: &'a Rubber,
+    /// Whether the tyres stay as they are, for tests.
+    pub(super) is_held: bool,
+    /// Of the tyres in front and behind: the width in m, and the rolling resistance on hard ground by load.
+    pub(super) widths: [f64; 2],
+    pub(super) resistances: [f64; 2],
 }
 
 /// What keeps the wheels from locking and spinning.
@@ -199,10 +206,10 @@ fn advance<R: Road, T: Grip, D: Drive>(
     ];
     let contacts = chassis::contacts(parts.chassis, &state.chassis, input.steering, &ground);
     let tyres = [
-        tyre_step(parts.front_tyre, state, &contacts, &ground, upright[0], dt, 0),
-        tyre_step(parts.front_tyre, state, &contacts, &ground, upright[1], dt, 1),
-        tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[2], dt, 2),
-        tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[3], dt, 3),
+        tyre_step(parts.front_tyre, &parts.heat, state, &contacts, &ground, upright[0], dt, 0),
+        tyre_step(parts.front_tyre, &parts.heat, state, &contacts, &ground, upright[1], dt, 1),
+        tyre_step(parts.rear_tyre, &parts.heat, state, &contacts, &ground, upright[2], dt, 2),
+        tyre_step(parts.rear_tyre, &parts.heat, state, &contacts, &ground, upright[3], dt, 3),
     ];
     let road_spin = road_spin(parts.chassis, &state.chassis);
     let sensed = sensors(state, input);
@@ -277,6 +284,7 @@ fn stand(params: &ChassisParams, ground: &mut [Ground; 4], normals: &[Vec3; 4], 
 /// `upright` is how much of its camber thrust the tyre has. One that lies on its side would push the car along.
 fn tyre_step<T: Grip>(
     tyre: &T,
+    heat: &Heat,
     state: &mut State,
     contacts: &[WheelContact; 4],
     ground: &[Ground; 4],
@@ -295,9 +303,37 @@ fn tyre_step<T: Grip>(
         dt,
     };
     let mut kept: TyreState = state.tyres[wheel];
-    let output = tyre.on(&ground[wheel].surface).step(&mut kept, &input);
+    let condition = heat.rubber.grip_of(&state.treads[wheel]);
+    let output = tyre.on(&ground[wheel].surface, condition).step(&mut kept, &input);
     state.tyres[wheel] = kept;
+    if !heat.is_held {
+        heat.rubber.step(&mut state.treads[wheel], &heat.work(&input, &output, wheel / 2));
+    }
     output
+}
+
+pub(super) fn heat_of(car: &super::Car) -> Heat<'_> {
+    Heat {
+        rubber: &car.rubber,
+        is_held: car.held.is_some(),
+        widths: [car.chassis.front.tyre_width, car.chassis.rear.tyre_width],
+        resistances: [car.front_tyre.rolling_resistance, car.rear_tyre.rolling_resistance],
+    }
+}
+
+impl Heat<'_> {
+    /// `axle` is 0 in front and 1 behind.
+    fn work(&self, input: &TyreInput, output: &TyreOutput, axle: usize) -> Work {
+        Work {
+            sliding: output.sliding,
+            // Loose ground resists by far more, but then the ground bends and not the tyre.
+            rolling: self.resistances[axle] * input.load * (input.spin * input.radius).abs(),
+            load: input.load,
+            speed: (input.forward * input.forward + input.left * input.left).sqrt(),
+            width: self.widths[axle],
+            dt: input.dt,
+        }
+    }
 }
 
 fn drive_input(

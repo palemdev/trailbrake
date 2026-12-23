@@ -3,11 +3,9 @@
 //! Everything here is plain data: a `Snapshot` goes in, and quads come out.
 //!
 //! At the bottom right is what the driver does: revs, gear, speed, the aids, brake, throttle and steering. At the
-//! bottom left is what the car does with it: load and slip of each tyre, and the acceleration. At the top left are the
+//! bottom left is what the car does with it: load, slip, temperature and wear of each tyre, and the acceleration. At the top left are the
 //! lap times, and at the top right a map of the track. The middle stays free but for messages.
 
-mod canvas;
-mod face;
 mod gauges;
 mod lamps;
 mod laps;
@@ -16,32 +14,17 @@ mod messages;
 mod notice;
 mod number;
 mod revs;
-mod sheet;
 #[cfg(test)]
 mod tests;
 mod tyre;
 
-use canvas::Canvas;
+use canvas::{cleaned, Canvas, Sheet};
 use lamps::Lamps;
 use laps::Finished;
 use map::Map;
 use math::Vec3;
 use revs::Revs;
-use sheet::Sheet;
 use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
-
-/// An image with all the letters, for the caller to upload.
-pub struct Letters {
-    pub width: u32,
-    pub height: u32,
-    /// Four bytes for each pixel.
-    pub rgba: Vec<u8>,
-}
-
-/// Draws the typeface, which is our own. It takes some milliseconds, so call it once at the start.
-pub fn letters() -> Letters {
-    sheet::paint()
-}
 
 pub struct Hud {
     letters: Texture,
@@ -54,16 +37,15 @@ pub struct Hud {
     map: Option<Map>,
     lamps: Lamps,
     is_automatic: bool,
-    /// These two hold only characters that the typeface has.
+    /// It holds only characters that the typeface has.
     notice: Option<String>,
-    title: Option<String>,
 }
 
 /// The height of the window that the design is made for.
 const DESIGN_HEIGHT: f64 = 1080.0;
 
 impl Hud {
-    /// `letters` is the texture made from `letters()`.
+    /// `letters` is the texture made from `canvas::letters()`.
     pub fn new(car: &CarInfo, letters: Texture) -> Hud {
         Hud {
             letters,
@@ -76,7 +58,6 @@ impl Hud {
             lamps: Lamps::new(),
             is_automatic: false,
             notice: None,
-            title: None,
         }
     }
 
@@ -111,7 +92,7 @@ impl Hud {
     /// then cut, and a character that the typeface lacks shows as a question mark.
     pub fn set_notice(&mut self, notice: Option<String>) {
         self.notice = match &notice {
-            Some(text) => notice::cleaned(text),
+            Some(text) => cleaned(text),
             None => None,
         };
     }
@@ -122,13 +103,9 @@ impl Hud {
         self.map = Map::of(&outline);
     }
 
-    /// Which track and car are loaded, for the pause screen. It has room for about 50 characters.
-    pub fn set_title(&mut self, title: String) {
-        self.title = notice::cleaned(&title);
-    }
-
     /// The rectangles of one frame, for a window of `size` pixels. All are finite and inside the window. There are a
-    /// few hundred at most.
+    /// few hundred at most. Unless the car runs, the notice isn't among them, since it belongs on top of what covers the
+    /// display then: see `notice`.
     pub fn quads(&self, snapshot: &Snapshot, phase: Phase, frames_per_second: f64, size: (u32, u32)) -> Vec<Quad> {
         let (width, height) = (size.0 as f64, size.1 as f64);
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
@@ -142,15 +119,27 @@ impl Hud {
         if let Some(map) = &self.map {
             map.draw(&mut canvas, snapshot.body.position, scale);
         }
-        messages::darken(&mut canvas, phase);
-        let top = match &self.notice {
-            Some(text) => notice::draw(&mut canvas, text, scale),
-            None => 0.0,
-        };
-        if snapshot.is_stalled && phase == Phase::Running {
-            messages::stalled(&mut canvas, scale, top);
+        if phase == Phase::Running {
+            let top = self.draw_notice(&mut canvas, scale);
+            if snapshot.is_stalled {
+                messages::stalled(&mut canvas, scale, top);
+            }
         }
-        messages::stopped(&mut canvas, phase, &self.title, scale, top);
         canvas.into_quads()
+    }
+
+    /// The notice alone, and how far down from the top it reaches in pixels, which is 0 if there is none.
+    pub fn notice(&self, size: (u32, u32)) -> (Vec<Quad>, f64) {
+        let (width, height) = (size.0 as f64, size.1 as f64);
+        let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
+        let bottom = self.draw_notice(&mut canvas, (height / DESIGN_HEIGHT).min(width / gauges::WIDTH));
+        (canvas.into_quads(), bottom)
+    }
+
+    fn draw_notice(&self, canvas: &mut Canvas<'_>, scale: f64) -> f64 {
+        match &self.notice {
+            Some(text) => notice::draw(canvas, text, scale),
+            None => 0.0,
+        }
     }
 }

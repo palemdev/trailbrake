@@ -1,7 +1,6 @@
 //! What the pages show of the laps, and watching one again.
 
 use store::Store;
-use std::sync::Arc;
 use tb_types::{Aids, CarInfo};
 use trace::Path;
 

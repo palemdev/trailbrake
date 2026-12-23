@@ -24,7 +24,7 @@ The orchestrator owns `types`, `sim/math`, `text`, `backend`, `docs` and `ci.sh`
 
 ## Track files
 
-The track and the content agree on this format of `tb_text`. Distances run along the centreline from the start line, the way one drives, and wrap at the end. `side` is `1` for left and `-1` for right.
+The track and the content agree on this format of `tb_text`. Distances run along the centreline from the start line, the way one drives, and wrap at the end. `side` is `1` for left and `-1` for right. A range whose ends are equal is the whole lap. Offsets and widths are along the surface.
 
 | Section | Holds |
 |---|---|
@@ -33,9 +33,9 @@ The track and the content agree on this format of `tb_text`. Distances run along
 | `[profile]` | Rows of `distance left right banking`: the asphalt's width on each side in m, and the angle in rad by which the surface leans, positive if its left side is higher. It is blended smoothly between rows. |
 | `[kerbs]` | Rows of `from to side width height` |
 | `[ground]` | Rows of `from to side kind width`, from the edge of the asphalt or kerb outwards, in the order in which they lie. `kind` is 0 asphalt, 2 grass and 3 gravel. Beyond the last there is grass. |
-| `[walls]` | Rows of `from to side offset height`, the offset from the centreline |
+| `[walls]` | Rows of `from to side offset height`, the offset from the centreline. Rows that meet are one wall. |
 | `[stands]` | Rows of `from to side offset depth height`: grandstands, for the picture only |
-| `[trees]` | Rows of `from to side offset depth density`: forest, for the picture only |
+| `[trees]` | Rows of `from to side offset depth density`: forest, for the picture only. The density is trees per m². |
 
 ## Rules for every agent
 

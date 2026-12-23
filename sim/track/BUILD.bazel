@@ -1,11 +1,18 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "track",
     deps = [
+        "//sim/elementary",
         "//sim/math",
         "//text:tb_text",
         "//types:tb_types",
         "@rattle//library/std",
     ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":track",
+    proved = False,
 )

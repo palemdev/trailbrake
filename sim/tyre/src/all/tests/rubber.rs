@@ -81,6 +81,18 @@ fn grip_goes_with_the_tread_and_with_wear() {
     assert!(near(rubber.grip_of(&worn), 0.94 * 0.95, 1e-9));
 }
 
+#[test]
+fn the_range_of_a_share_ends_where_the_grip_does() {
+    let (from, to) = rubber().range_of(0.97);
+    assert!(near(from, 30.5, 1e-9) && near(to, 80.0, 1e-9));
+    // The ends of the table go on for ever, up to what a tyre can have.
+    assert!(rubber().range_of(0.6) == (0.0, 400.0));
+    // Only the nearest falls count.
+    let wavy = table(&[(0.0, 1.0), (10.0, 0.8), (20.0, 1.0), (30.0, 0.8), (40.0, 1.0), (60.0, 1.0), (80.0, 0.8), (90.0, 1.0)]);
+    let (from, to) = Rubber { grip: wavy, ..rubber() }.range_of(0.9);
+    assert!(near(from, 35.0, 1e-9) && near(to, 70.0, 1e-9));
+}
+
 /// With nothing around it that is cooler, all that goes in stays in.
 #[test]
 fn no_heat_is_lost_between_surface_and_core() {

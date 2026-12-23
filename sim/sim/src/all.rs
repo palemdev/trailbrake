@@ -65,6 +65,11 @@ impl Car {
     pub fn new_tyres(&self) -> [Tread; 4] {
         self.held.unwrap_or([self.rubber.start(); 4])
     }
+
+    /// A set that is as cold as the air, or the one that is held.
+    pub fn cold_tyres(&self) -> [Tread; 4] {
+        self.held.unwrap_or([Rubber::COLD; 4])
+    }
 }
 
 /// All that a step depends on, apart from the car, the road and the input.

@@ -165,6 +165,26 @@ impl Rubber {
         self.grip.at(tread.temperature()) * self.worn_grip.at(tread.wear)
     }
 
+    /// The temperatures around the reference between which a new tyre has this share of its grip, which is below 1. Where
+    /// it never has less, the range ends at the limits of a tyre's temperature.
+    pub fn range_of(&self, share: f64) -> (f64, f64) {
+        let (mut from, mut to) = (0.0, HOTTEST);
+        let middle = REFERENCE.temperature();
+        let points = self.grip.points();
+        for i in 1..points.len() {
+            let ((x0, y0), (x1, y1)) = (points[i - 1], points[i]);
+            if (y0 < share) != (y1 < share) {
+                let crossing = clamp(x0 + (x1 - x0) * math::divide_or(share - y0, y1 - y0, 0.0), 0.0, HOTTEST);
+                if crossing < middle {
+                    from = crossing;
+                } else if crossing < to {
+                    to = crossing;
+                }
+            }
+        }
+        (from, to)
+    }
+
     /// Lets a tyre warm, cool and wear for a step. A number that isn't finite leaves one in `tread`.
     pub fn step(&self, tread: &mut Tread, work: &Work) {
         let Tread { surface, core, wear } = *tread;

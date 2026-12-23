@@ -16,6 +16,7 @@ mod tape;
 mod tests;
 
 pub use course::{Course, Stand};
+pub use runner::NewTyres;
 pub use tape::{Jump, Tape};
 
 use replay::CarFile;
@@ -63,8 +64,8 @@ struct Shared {
 }
 
 impl Shared {
-    fn new(first: News) -> Shared {
-        Shared { orders: Orders::new(), previous: first.snapshot, news: first }
+    fn new(first: News, new_tyres: NewTyres) -> Shared {
+        Shared { orders: Orders { new_tyres, ..Orders::new() }, previous: first.snapshot, news: first }
     }
 
     fn publish(&mut self, news: &News) {
@@ -105,15 +106,15 @@ impl Session {
     /// `None` if the car isn't valid. `tape` hears of all that happens, and `()` is one that records nothing. `file` is
     /// only for the tape.
     #[unconfined]
-    pub fn start<C, T>(car: Car, file: Option<CarFile>, course: C, tape: T) -> Option<Session>
+    pub fn start<C, T>(car: Car, file: Option<CarFile>, new_tyres: NewTyres, course: C, tape: T) -> Option<Session>
     where
         C: Course + Send + 'static,
         T: Tape + Send + 'static,
     {
         let prepared = Prepared::of(car, file)?;
         let start = Instant::now();
-        let runner = Runner::new(prepared, course, tape, 0);
-        let shared = Arc::new(Mutex::new(Shared::new(runner.news(0))));
+        let runner = Runner::new(prepared, new_tyres, course, tape, 0);
+        let shared = Arc::new(Mutex::new(Shared::new(runner.news(0), new_tyres)));
         let its_shared = shared.clone();
         let thread = thread::spawn(move || run(&its_shared, runner, &start));
         Some(Session { shared, start, thread: Some(thread) })
@@ -124,18 +125,19 @@ impl Session {
         self.shared.lock().unwrap().orders.raw = *input;
     }
 
-    /// Back to the start, at rest. Shifts that `drive` was told of before don't count any more. A pause stays.
+    /// Back to the start, at rest and on new tyres. Shifts that `drive` was told of before don't count any more. A pause stays.
     pub fn reset(&self) {
         self.shared.lock().unwrap().orders.wants_reset = true;
     }
 
-    /// Back to where the car was last on the road, at rest and facing along the track. The run goes on, but its lap doesn't
-    /// count. After three faults only a reset helps.
+    /// Back to where the car was last on the road, at rest and facing along the track, on the same tyres. The run goes on, but
+    /// its lap doesn't count. After three faults only a reset helps.
     pub fn recover(&self) {
         self.shared.lock().unwrap().orders.wants_recovery = true;
     }
 
-    /// Goes on with another car, which stands where the last one was, and with laps from none. False if it isn't valid, and then nothing changes.
+    /// Goes on with another car, which stands where the last one was, on new tyres and with laps from none. False if it
+    /// isn't valid, and then nothing changes.
     /// This takes a little time, but the thread of the car doesn't wait for it.
     pub fn change_car(&self, car: Car, file: Option<CarFile>) -> bool {
         let Some(prepared) = Prepared::of(car, file) else { return false };
@@ -146,6 +148,11 @@ impl Session {
     /// For tests: the next step fails, as if the car's state had gone bad.
     pub fn provoke_fault(&self) {
         self.shared.lock().unwrap().orders.wants_fault = true;
+    }
+
+    /// Counts from the next new set on, and not for the tyres that are on the car.
+    pub fn set_new_tyres(&self, new_tyres: NewTyres) {
+        self.shared.lock().unwrap().orders.new_tyres = new_tyres;
     }
 
     /// Shifts that `drive` is told of during a pause don't count.

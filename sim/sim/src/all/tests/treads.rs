@@ -138,3 +138,22 @@ fn warm_new_tyres_change_nothing() {
     drive(&car(), &FLAT, &mut other, &input, 2000);
     assert!(one.treads != other.treads && State { treads: other.treads, ..one } == other);
 }
+
+#[test]
+fn a_snapshot_tells_how_each_tyre_is() {
+    let car = live_car();
+    let mut state = rolling_at(20.0);
+    let slip = TyreState { slip_ratio: 0.0, slip_tangent: 0.05 };
+    state.tyres = [slip; 4];
+    let used = Tread { surface: 100.0, core: 60.0, wear: 0.5 };
+    state.treads[2] = used;
+    let seen = Observer::new(&car).begin(&car, &FLAT, &state);
+    let (warm, hot) = (&seen.wheels[3], &seen.wheels[2]);
+    assert!(warm.tread_temperature == 48.0 && warm.wear == 0.0 && warm.condition == 1.0);
+    assert!(near(hot.tread_temperature, 88.0, 1e-9) && hot.wear == 0.5);
+    assert!(hot.condition == car.rubber.grip_of(&used) && hot.condition < 0.95);
+    // The same slip takes more of what is left.
+    assert!(hot.grip_used > 1.04 * warm.grip_used && warm.grip_used > 0.1);
+    let info = info(&car);
+    assert!(near(info.rear.warm_from, 30.5, 1e-9) && near(info.rear.warm_to, 70.0 + 40.0 * 0.03 / 0.13, 1e-9));
+}

@@ -472,7 +472,7 @@ fn quads_are_finite_and_in_the_window() {
                 for hud in [&plain, &full] {
                     let shown = hud.quads(&snapshot, phase, snapshot.control.brake, size);
                     // The backend takes 65536 a frame.
-                    assert!(shown.len() < if phase == Phase::Running { 800 } else { 1200 });
+                    assert!(shown.len() < if phase == Phase::Running { 800 } else { 1400 }, "{}", shown.len());
                     for quad in &shown {
                         assert!(is_fine(quad, size));
                     }

@@ -16,6 +16,10 @@ Rattle is not installed system-wide. It lives in `/home/pat/Projects/rattle-tool
 
 Never open a window or play a sound on the owner's desktop: it takes their focus while they work. Run anything that opens a window or uses the GPU as `tools/offscreen COMMAND`, which gives it an invisible desktop on the real GPU. Set `SDL_AUDIO_DRIVER=dummy` for tests of sound. The exception is a check that the owner has agreed to run by hand.
 
+## Test versions for the owner
+
+Whenever something is ready for the owner to test, run `tools/install-test`. It installs the checkout as "Trailbrake Test" in their app launcher, with an icon and a name of its own. Commit first, since the title shows the commit. Then tell them which version is installed and what to try.
+
 ## Before you write Rattle
 
 Rattle is not Rust, and its proof language AnTT is not Lean or Agda. Read the matching skill first.

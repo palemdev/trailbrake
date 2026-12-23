@@ -6,6 +6,7 @@ pub const USAGE: &str = "\
 usage: game [OPTION]...
   --car FILE       the car to drive
   --shaders DIR    where the compiled shaders are
+  --name NAME      the window's title
 For tests:
   --go             start driving at once, and not paused
   --frames N       quit after so many frames
@@ -16,6 +17,7 @@ For tests:
 pub struct Options {
     pub car: String,
     pub shaders: String,
+    pub name: String,
     pub frames: Option<u64>,
     pub script: Option<Script>,
     pub picture: Option<String>,
@@ -34,6 +36,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut options = Options {
         car: String::from("spikes/s2/data/roadster.car"),
         shaders: String::from("bazel-bin/backend/shaders"),
+        name: String::from("Trailbrake"),
         frames: None,
         script: None,
         picture: None,
@@ -54,7 +57,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 options.go = true;
                 continue;
             }
-            "--car" | "--shaders" | "--frames" | "--script" | "--picture" => {}
+            "--car" | "--shaders" | "--name" | "--frames" | "--script" | "--picture" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -65,6 +68,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         match name {
             "--car" => options.car = value,
             "--shaders" => options.shaders = value,
+            "--name" => options.name = value,
             "--picture" => options.picture = Some(value),
             "--frames" => match value.parse::<u64>() {
                 Ok(frames) => options.frames = Some(frames),

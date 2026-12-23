@@ -49,7 +49,7 @@ pub fn play(options: &Options, car: Car) -> Result<String, String> {
         audio: false,
         vsync: true,
     };
-    let mut backend = match Backend::start(&config, "Trailbrake", &options.shaders) {
+    let mut backend = match Backend::start(&config, &options.name, &options.shaders) {
         Ok(backend) => backend,
         Err(Error::File) => return Err(format!("the shaders in {} are missing or damaged", options.shaders)),
         Err(error) => return Err(format!("can't open the window: {error:?}")),

@@ -2,7 +2,7 @@
 
 use math::{vec3, Spline, Vec3};
 use sim::{Car, Feedback, Observer, State};
-use tb_types::{ControlInput, Fault, Lap, LapTime, LapTimes, Phase, Plane, Snapshot, SurfaceKind, DT, KMH_PER_M_S, RPM_PER_RAD_S};
+use tb_types::{Aids, ControlInput, Fault, Lap, LapTime, LapTimes, Phase, Plane, Snapshot, SurfaceKind, DT, KMH_PER_M_S, RPM_PER_RAD_S};
 
 pub struct Scene {
     pub name: &'static str,
@@ -14,6 +14,8 @@ pub struct Scene {
     pub laps: Option<(LapTimes, LapTimes)>,
     pub notice: Option<&'static str>,
     pub title: &'static str,
+    /// What the driver has switched on.
+    pub aids: Aids,
     /// Where the car is on the track, as a share of a lap, if there is a track.
     pub place: Option<f64>,
 }
@@ -98,7 +100,13 @@ pub fn all(car: &Car) -> Vec<Scene> {
     let mut scenes = Vec::new();
     let mut add = |name: &'static str, snapshot: Snapshot, phase: Phase, is_bright: bool| {
         let (laps, notice, title, place) = (None, None, "", None);
-        scenes.push(Scene { name, snapshot, phase, frames_per_second: 143.7, is_bright, laps, notice, title, place });
+        let aids = match name {
+            // Nothing keeps the wheels of the first two from slipping.
+            "locked" | "sliding" | "aids-off" | "aids-off-paused" => Aids::NONE,
+            "aids-without-tc" => Aids { has_traction_control: false, ..Aids::ALL },
+            _ => Aids::ALL,
+        };
+        scenes.push(Scene { name, snapshot, phase, frames_per_second: 143.7, is_bright, laps, notice, title, aids, place });
     };
     let standing = drive(car, sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
     add("standstill", standing, Phase::Running, false);
@@ -118,6 +126,17 @@ pub fn all(car: &Car) -> Vec<Scene> {
     add("shift-hint", drive(car, rolling(car, 23.0, 2), input(-0.02, 1.0, 0.0), 0.25), Phase::Running, true);
     add("locked", drive(car, rolling(car, 35.0, 4), input(0.0, 0.0, 1.0), 0.6), Phase::Running, false);
     add("sliding", drive(car, rolling(car, 22.0, 2), input(-0.5, 1.0, 0.0), 1.0), Phase::Running, false);
+
+    let aided = |control: ControlInput| ControlInput { aids: Aids::ALL, ..control };
+    let braked = drive(car, rolling(car, 35.0, 4), aided(input(0.0, 0.0, 1.0)), 0.6);
+    let launched = drive(car, rolling(car, 12.5, 2), aided(input(0.4, 1.0, 0.0)), 1.0);
+    add("aids-on", corner, Phase::Running, false);
+    add("aids-abs-acts", braked, Phase::Running, false);
+    add("aids-abs-acts-bright", braked, Phase::Running, true);
+    add("aids-tc-acts", launched, Phase::Running, false);
+    add("aids-without-tc", braked, Phase::Running, false);
+    add("aids-off", corner, Phase::Running, false);
+    add("aids-off-paused", corner, Phase::Paused, false);
 
     let mut stalled = standing;
     stalled.is_stalled = true;
@@ -150,6 +169,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
             laps,
             notice: None,
             title: "",
+            aids: Aids::ALL,
             place: Some(place),
         };
         match name {

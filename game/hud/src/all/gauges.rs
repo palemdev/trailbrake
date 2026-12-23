@@ -1,6 +1,7 @@
 //! What is on the screen while driving. Numbers here are units of the design: see `Grid`.
 
 use super::canvas::{faded, Align, Area, Canvas, Colour, Grid};
+use super::lamps;
 use super::number::fixed;
 use super::sheet::DIAL_INNER;
 use super::tyre::{self, Grip};
@@ -22,7 +23,7 @@ const GRASS: Colour = [0.05, 0.36, 0.04, 1.0];
 const GRAVEL: Colour = [0.55, 0.36, 0.14, 1.0];
 const KERB_RED: Colour = [0.42, 0.03, 0.02, 1.0];
 /// Behind a bar, where it isn't filled.
-const TRACK: Colour = [1.0, 1.0, 1.0, 0.09];
+pub(super) const TRACK: Colour = [1.0, 1.0, 1.0, 0.09];
 
 pub(super) const MARGIN: f64 = 24.0;
 pub(super) const PAD: f64 = 20.0;
@@ -67,6 +68,7 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scal
     rev_bar(canvas, &right, hud, snapshot);
     gear(canvas, &right, hud, snapshot);
     speed(canvas, &right, snapshot);
+    lamps::draw(canvas, &right, &hud.lamps, snapshot);
     pedals(canvas, &right, snapshot);
     steering(canvas, &right, snapshot);
     tyres(canvas, &left, hud, snapshot);

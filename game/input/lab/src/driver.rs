@@ -1,10 +1,9 @@
 //! A driver with a thumb on a stick, or with fingers on keys. They see the car late, and move at a limited speed.
 
 use crate::bench::{Bench, Look};
-use feel::Filter;
-use play::{RawInput, Source};
-use s2_math::clamp;
-use s2_sim::DT;
+use input::Filter;
+use math::clamp;
+use tb_types::{RawInput, Source, DT};
 
 /// A thumb takes 80 ms from the centre to the edge.
 const THUMB_STEP: f64 = DT / 0.08;

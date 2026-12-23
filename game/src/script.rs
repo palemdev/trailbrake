@@ -1,7 +1,6 @@
 //! Drivers for tests, in place of the devices.
 
-use play::{Command, RawInput, Snapshot, Source};
-use s2_powertrain::PowertrainParams;
+use tb_types::{CarInfo, Command, RawInput, Snapshot, Source};
 
 /// The scripts start over after this many seconds.
 const ROUND: f64 = 24.0;
@@ -42,7 +41,7 @@ impl Driver {
     }
 
     /// What the driver does `seconds` after the start, going by what the car did last.
-    pub fn next(&mut self, seconds: f64, latest: &Snapshot, params: &PowertrainParams, commands: &mut Vec<Command>) -> RawInput {
+    pub fn next(&mut self, seconds: f64, latest: &Snapshot, car: &CarInfo, commands: &mut Vec<Command>) -> RawInput {
         let phase = seconds % ROUND;
         (self.raw.steering, self.raw.throttle, self.raw.brake) = if phase < 10.0 {
             (0.0, 1.0, 0.0)
@@ -55,7 +54,7 @@ impl Driver {
         } else {
             (0.0, 0.0, 0.8)
         };
-        self.shift(seconds, latest, params);
+        self.shift(seconds, latest, car);
         match self.script {
             Script::Drive => {
                 for (at, command) in [
@@ -87,16 +86,15 @@ impl Driver {
         self.before < due && due <= seconds
     }
 
-    fn shift(&mut self, seconds: f64, latest: &Snapshot, params: &PowertrainParams) {
-        let powertrain = &latest.state.powertrain;
+    fn shift(&mut self, seconds: f64, latest: &Snapshot, car: &CarInfo) {
         if seconds - self.shifted_at < SHIFT_PAUSE {
             return;
         }
-        let revs = powertrain.engine_speed / params.speed_limit;
-        if revs > 0.93 && powertrain.gear < params.gear_ratios.len() as i32 {
+        let revs = latest.engine_speed / car.speed_limit;
+        if revs > 0.93 && latest.gear < car.gear_count() {
             self.raw.shift_up = self.raw.shift_up.wrapping_add(1);
             self.shifted_at = seconds;
-        } else if revs < 0.4 && powertrain.gear > 1 {
+        } else if revs < 0.4 && latest.gear > 1 {
             self.raw.shift_down = self.raw.shift_down.wrapping_add(1);
             self.shifted_at = seconds;
         }

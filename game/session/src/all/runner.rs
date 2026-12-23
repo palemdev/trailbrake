@@ -2,11 +2,9 @@
 //! so that the tests can run it without a thread.
 
 use input::Filter;
-use play::{RawInput, Snapshot};
-use s2_chassis::ChassisState;
-use s2_math::{Quat, Vec3, ZERO, vec3};
-use s2_sim::{Car, ControlInput, DT, Feedback, Plane, State, Surface};
-use std::f64::consts::TAU;
+use math::{vec3, FORWARD};
+use sim::{Car, Observer, State};
+use tb_types::{RawInput, Road, Snapshot, DT};
 
 use super::clock::Clock;
 
@@ -14,8 +12,6 @@ use super::clock::Clock;
 const IDLE: u64 = 4000;
 /// A third fault within so many ticks, which are ten seconds, ends the run.
 const FAULT_WINDOW: u64 = 10_000;
-
-const HANDS_OFF: ControlInput = ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 };
 
 /// What the main thread wants now.
 #[derive(Clone, Copy)]
@@ -57,9 +53,10 @@ impl Presses {
     }
 }
 
-pub(super) struct Runner {
+pub(super) struct Runner<R> {
     car: Car,
-    surface: Plane,
+    road: R,
+    observer: Observer,
     pub(super) clock: Clock,
     pub(super) state: State,
     filter: Filter,
@@ -76,13 +73,15 @@ pub(super) struct Runner {
     pub(super) faults: u64,
 }
 
-impl Runner {
-    pub(super) fn new(car: Car, surface: Plane, now: u64) -> Runner {
-        let state = s2_sim::initial(&car);
-        let latest = standing_still(&car, &surface, &state, 0);
+impl<R: Road> Runner<R> {
+    pub(super) fn new(car: Car, road: R, now: u64) -> Runner<R> {
+        let state = sim::initial(&car);
+        let mut observer = Observer::new(&car);
+        let latest = observer.begin(&car, &road, &state);
         Runner {
             car,
-            surface,
+            road,
+            observer,
             clock: Clock::new(now),
             state,
             filter: Filter::new(),
@@ -102,7 +101,7 @@ impl Runner {
         if orders.wants_reset {
             self.is_faulted = false;
             self.recent_faults = [None; 2];
-            self.begin(s2_sim::initial(&self.car), &orders.raw);
+            self.begin(sim::initial(&self.car), &orders.raw);
             return Some(self.news(now));
         }
         if orders.is_paused || self.is_faulted {
@@ -136,10 +135,9 @@ impl Runner {
         let speed = vec3(velocity.x, velocity.y, 0.0).length();
         let control = self.filter.step(&counted, speed, DT);
         self.steps += 1;
-        match s2_sim::step(&self.car, &self.surface, &mut self.state, &control) {
+        match sim::step(&self.car, &self.road, &mut self.state, &control) {
             Ok(feedback) => {
-                let wheel_angle = turned(&self.latest.wheel_angle, &self.state.powertrain.wheel_spin);
-                self.latest = Snapshot { state: self.state, epoch: self.latest.epoch, wheel_angle, control, feedback };
+                self.latest = self.observer.after(&self.car, &self.road, &self.state, &control, &feedback);
             }
             Err(_) => self.recover(raw),
         }
@@ -152,10 +150,9 @@ impl Runner {
             self.is_faulted = self.steps - step <= FAULT_WINDOW;
         }
         self.recent_faults = [self.recent_faults[1], Some(self.steps)];
-        let last = self.latest.state;
-        let mut state = s2_sim::initial(&self.car);
-        state.tick = last.tick;
-        stand(&mut state.chassis, &last.chassis, self.car.chassis.mass_height, &self.surface);
+        let last = &self.latest.body;
+        let mut state = sim::standing(&self.car, &self.road, last.position, last.orientation.rotate(FORWARD));
+        state.tick = self.latest.tick;
         self.begin(state, raw);
     }
 
@@ -165,43 +162,6 @@ impl Runner {
         self.filter = Filter::new();
         self.up = Presses::after(raw.shift_up);
         self.down = Presses::after(raw.shift_down);
-        self.latest = standing_still(&self.car, &self.surface, &state, self.latest.epoch + 1);
+        self.latest = self.observer.begin(&self.car, &self.road, &state);
     }
-}
-
-/// The snapshot of a car at rest. No step led to it, so its feedback is what the first one will give.
-fn standing_still(car: &Car, surface: &Plane, state: &State, epoch: u64) -> Snapshot {
-    let mut next = *state;
-    let feedback = match s2_sim::step(car, surface, &mut next, &HANDS_OFF) {
-        Ok(feedback) => feedback,
-        Err(_) => Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO },
-    };
-    Snapshot { state: *state, epoch, wheel_angle: [0.0; 4], control: HANDS_OFF, feedback }
-}
-
-/// Moves a car at rest above the origin to where `last` is, square on the ground and with the same heading.
-fn stand(chassis: &mut ChassisState, last: &ChassisState, height: f64, surface: &Plane) {
-    let up: Vec3 = vec3(0.0, 0.0, 1.0);
-    let ground = surface.below(last.position);
-    let axis = up.cross(ground.normal);
-    let tilt = Quat::about(axis.normalized_or(up), axis.length().atan2(up.dot(ground.normal)));
-    let ahead = tilt.inverse().rotate(last.orientation.rotate(vec3(1.0, 0.0, 0.0)));
-    chassis.position = ground.point + ground.normal * height;
-    chassis.orientation = tilt.times(Quat::about(up, ahead.y.atan2(ahead.x)));
-}
-
-/// The wheels' angles one tick later. No wheel gets near a full turn in a tick.
-fn turned(angles: &[f64; 4], spin: &[f64; 4]) -> [f64; 4] {
-    let mut next = *angles;
-    for wheel in 0..4 {
-        next[wheel] = wrapped(angles[wheel] + spin[wheel] * DT);
-    }
-    next
-}
-
-/// An angle from -2 pi to 4 pi, brought to at least 0 and less than 2 pi.
-pub(super) fn wrapped(angle: f64) -> f64 {
-    let positive = if angle < 0.0 { angle + TAU } else { angle };
-    // A tiny negative angle has just become 2 pi itself.
-    if positive >= TAU { positive - TAU } else { positive }
 }

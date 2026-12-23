@@ -5,7 +5,7 @@
 
 use super::face::{self, Drawing, End, Measures, Stroke};
 use super::Letters;
-use s2_math::clamp;
+use math::clamp;
 
 pub(super) const WIDTH: u32 = 2048;
 

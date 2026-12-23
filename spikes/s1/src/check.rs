@@ -4,7 +4,8 @@ use crate::scene;
 use crate::simulation::{self, Simulation, State};
 use std::thread;
 use std::time::{Duration, Instant};
-use tb_backend::{Backend, Config, Draw, Error, Event, Frame, LineVertex, Mesh, Quad, Scene, Stats};
+use tb_backend::{Backend, Config, Error, Frame, Stats};
+use tb_types::{Draw, Event, LineVertex, Mesh, Quad, Scene};
 
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 180;

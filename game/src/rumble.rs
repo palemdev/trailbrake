@@ -1,7 +1,7 @@
 //! Rumble from what the car does.
 
-use play::{Phase, Snapshot};
-use tb_backend::{Backend, PadId};
+use tb_backend::Backend;
+use tb_types::{PadId, Phase, Snapshot};
 
 /// A strength is sent this often, and lasts a little longer, so that it neither has gaps nor outlives the game.
 const EVERY_SECONDS: f64 = 0.05;
@@ -36,5 +36,5 @@ impl Rumble {
 }
 
 fn narrowed(strength: f64) -> f32 {
-    s2_math::clamp(strength, 0.0, 1.0) as f32
+    math::clamp(strength, 0.0, 1.0) as f32
 }

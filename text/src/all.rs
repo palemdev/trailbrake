@@ -1,0 +1,44 @@
+//! The parser of our data files, such as cars and tracks.
+//!
+//! A line is `name = value`, a `[section]`, a row of numbers, or blank. A comment goes from `#` to the end of its line.
+//! A name stands in one section and only once there, and a section begins only once. Units are SI, and a comment tells
+//! them. A value is one of these:
+//!
+//! ```text
+//! [example]
+//! mass = 880                   # A number.
+//! gears = 3.30, 2.25, 1.68     # A list of numbers.
+//! torque = 0 : 60, 576 : 215   # A table: pairs whose first numbers increase.
+//! title = Old Harbour          # Words.
+//! columns = x, y, width        # The names of the columns, and below it a row of numbers for each line.
+//! 0.0, 0.0, 12
+//! 10.0, 0.5, 12
+//! ```
+//!
+//! The code that reads a file asks a `Reader` for each field once, by its name. What it never asks for is unknown, so a
+//! typing mistake can't go unnoticed, and there is no second list of names to keep.
+
+mod parse;
+mod reader;
+#[cfg(test)]
+mod tests;
+
+pub use reader::{read, Reader, Row};
+
+/// What is wrong with a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextError {
+    /// From 1, or 0 if it isn't about one line.
+    pub line: usize,
+    /// Without the line.
+    pub message: String,
+}
+
+impl std::fmt::Display for TextError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.line > 0 {
+            write!(f, "line {}: ", self.line)?;
+        }
+        write!(f, "{}", self.message)
+    }
+}

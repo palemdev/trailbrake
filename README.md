@@ -2,14 +2,14 @@
 
 A sim racing game with its own engine and physics, written in [Rattle](https://github.com/anthropics/rattle). The name is a working title.
 
-**Status:** M0, the test of Rattle, is done, and the project goes on with it. The results are in [docs/SPIKES.md](docs/SPIKES.md), and the plan is in [docs/PLAN.md](docs/PLAN.md). M1a, the first drive, is accepted too. `tools/install-test` installs it as "Trailbrake Test", and `tools/play` builds and starts the checkout. The controls are in [docs/M1A.md](docs/M1A.md).
+**Status:** M0, the test of Rattle, is done, and the project goes on with it. The results are in [docs/SPIKES.md](docs/SPIKES.md), and the plan is in [docs/PLAN.md](docs/PLAN.md). M1a, the first drive, is accepted too. `tools/install-test` installs it as "Trailbrake Test", and `tools/play` builds and starts the checkout. The controls are in [docs/M1A.md](docs/M1A.md). [docs/CONVENTIONS.md](docs/CONVENTIONS.md) tells how the code is laid out.
 
 ## Setup
 
 Rattle targets x86-64 Linux only and has to be built from source, which takes four to six hours. On this machine it is already built in `~/Projects/rattle-toolchain`. Builds go through a queue that sets everything up:
 
 ```sh
-tools/rbuild quick //spikes/s2/s2_simlab   # compile and run the headless simulator, without proofs
+tools/rbuild quick //simlab   # compile and run the headless simulator, without proofs
 ./ci.sh                                    # prove, build and test everything
 ```
 

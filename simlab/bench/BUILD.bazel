@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Times one step on a recorded drive. `fallback = False` fails the build if full optimisation gives up.
+rattle_binary(
+    name = "step_bench",
+    fallback = False,
+    o3 = True,
+    deps = [
+        "//sim/car_file",
+        "//sim/chassis",
+        "//sim/math",
+        "//sim/powertrain",
+        "//sim/sim",
+        "//sim/tyre",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

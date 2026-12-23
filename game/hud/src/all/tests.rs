@@ -3,15 +3,10 @@ use super::face;
 use super::messages::CONTROLS;
 use super::number::fixed;
 use super::sheet::{Cell, Sheet, Size, WIDTH};
-use super::tyre::{grip, Grip, Limits};
+use super::tyre::{grip, Grip};
 use super::{letters, Hud};
-use play::{Phase, Snapshot};
-use s2_chassis::{AxleParams, ChassisParams};
-use s2_math::{vec3, Lut};
-use s2_powertrain::PowertrainParams;
-use s2_sim::{Car, ControlInput, Feedback};
-use s2_tyre::MagicFormula;
-use tb_backend::{Quad, WHITE};
+use math::{vec3, IDENTITY, ZERO};
+use tb_types::{AxleInfo, Body, CarInfo, ControlInput, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
 
 const FULL_HD: (u32, u32) = (1920, 1080);
 /// Turns per minute into rad/s.
@@ -21,109 +16,75 @@ fn near(a: f64, b: f64, by: f64) -> bool {
     (a - b).abs() <= by
 }
 
-fn flat(value: f64) -> Lut {
-    Lut::new(vec![(0.0, value)]).unwrap()
-}
-
-fn axle(position: f64, unsprung_mass: f64) -> AxleParams {
-    AxleParams {
+fn axle(position: f64, load_at_rest: f64) -> AxleInfo {
+    AxleInfo {
         position,
         track: 1.5,
-        spring: 3e4,
-        bump_damping: 2e3,
-        rebound_damping: 4e3,
-        anti_roll: 1e4,
-        bump_travel: 0.06,
-        droop_travel: 0.07,
-        stop_stiffness: 2e5,
-        roll_centre: 0.05,
-        unsprung_mass,
-        tyre_radius: 0.306,
-        tyre_stiffness: 2e5,
-        tyre_damping: 300.0,
-        camber: flat(0.0),
-        toe: flat(0.0),
+        wheel_radius: 0.306,
+        wheel_width: 0.2,
+        load_at_rest,
+        peak_slip_ratio: 0.12,
+        peak_slip_tangent: 0.167,
     }
 }
 
-fn front_tyre() -> MagicFormula {
-    MagicFormula {
-        grip_forward: 1.15,
-        grip_left: 1.10,
-        load_sensitivity: 0.08,
-        nominal_load: 2500.0,
-        stiffness_forward: 24.0,
-        stiffness_left: 15.0,
-        shape_forward: 1.6,
-        shape_left: 1.35,
-        curvature_forward: 0.1,
-        curvature_left: -1.0,
-        camber_thrust: 0.9,
-        trail: 0.025,
-        relaxation_forward: 0.15,
-        relaxation_left: 0.45,
-        rolling_resistance: 0.013,
+/// Much like content/cars/roadster.car, but with the same torque at every speed, so that only the limiter calls for a
+/// shift.
+fn car() -> CarInfo {
+    CarInfo {
+        front: axle(1.245, 2304.0),
+        rear: axle(-1.105, 2601.0),
+        mass_height: 0.47,
+        steering_lock: 0.5585,
+        idle_speed: 850.0 * RPM,
+        speed_limit: 7500.0 * RPM,
+        shift_speeds: vec![7050.0 * RPM; 5],
     }
 }
 
-/// The numbers of spikes/s2/data/roadster.car that the display uses, but with the same torque at every speed.
-fn car() -> Car {
-    Car {
-        chassis: ChassisParams {
-            sprung_mass: 880.0,
-            inertia: vec3(270.0, 1050.0, 1200.0),
-            mass_height: 0.47,
-            front: axle(1.245, 28.0),
-            rear: axle(-1.105, 32.0),
-            steering_lock: 0.5585,
-            steering_trail: 0.021,
-            steering_arm: 0.12,
-            drag: 0.39,
-            downforce_front: 0.05,
-            downforce_rear: 0.10,
-        },
-        powertrain: PowertrainParams {
-            torque: flat(200.0),
-            engine_braking: flat(30.0),
-            engine_inertia: 0.12,
-            idle_speed: 850.0 * RPM,
-            speed_limit: 7500.0 * RPM,
-            clutch_capacity: 320.0,
-            gear_ratios: vec![3.30, 2.25, 1.68, 1.32, 1.04, 0.80],
-            reverse_ratio: 3.20,
-            final_ratio: 4.1,
-            efficiency: 0.92,
-            shift_time: 0.15,
-            differential_preload: 60.0,
-            differential_ramp: 0.35,
-            differential_coast_ramp: 0.20,
-            brake_torque: 4500.0,
-            brake_bias: 0.70,
-            wheel_inertia: 1.0,
-        },
-        front_tyre: front_tyre(),
-        rear_tyre: front_tyre(),
+fn wheel(load: f64) -> Wheel {
+    Wheel {
+        centre: ZERO,
+        steer: 0.0,
+        lean: 0.0,
+        angle: 0.0,
+        spin: 0.0,
+        load,
+        slip_ratio: 0.0,
+        slip_tangent: 0.0,
+        grip_used: 0.0,
+        surface: SurfaceKind::Asphalt,
     }
 }
 
 fn standing() -> Snapshot {
     Snapshot {
-        state: s2_sim::initial(&car()),
+        tick: 0,
         epoch: 0,
-        wheel_angle: [0.0; 4],
-        control: ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 },
-        feedback: Feedback { rack_force: 0.0, loads: [2300.0, 2300.0, 2600.0, 2600.0], acceleration: vec3(0.0, 0.0, 9.81) },
+        fault: None,
+        body: Body { position: ZERO, velocity: ZERO, orientation: IDENTITY, angular_velocity: ZERO },
+        acceleration: vec3(0.0, 0.0, 9.81),
+        wheels: [wheel(2300.0), wheel(2300.0), wheel(2600.0), wheel(2600.0)],
+        engine_speed: 850.0 * RPM,
+        is_stalled: false,
+        gear: 1,
+        next_gear: 1,
+        control: ControlInput::NONE,
+        rack_force: 0.0,
+        place: None,
     }
 }
 
 /// 120 km/h in third with 4000 rpm, half throttle and half steering to the left.
 fn driving() -> Snapshot {
     let mut snapshot = standing();
-    snapshot.state.chassis.velocity = vec3(120.0 / 3.6, 0.0, 0.0);
-    snapshot.state.powertrain.gear = 3;
-    snapshot.state.powertrain.next_gear = 3;
-    snapshot.state.powertrain.engine_speed = 4000.0 * RPM;
-    snapshot.state.powertrain.wheel_spin = [110.0; 4];
+    snapshot.body.velocity = vec3(120.0 / 3.6, 0.0, 0.0);
+    snapshot.gear = 3;
+    snapshot.next_gear = 3;
+    snapshot.engine_speed = 4000.0 * RPM;
+    for wheel in &mut snapshot.wheels {
+        wheel.spin = 110.0;
+    }
     snapshot.control.throttle = 0.5;
     snapshot.control.steering = 0.5;
     snapshot
@@ -132,17 +93,18 @@ fn driving() -> Snapshot {
 /// Nothing in it is a sensible number.
 fn broken(value: f64) -> Snapshot {
     let mut snapshot = driving();
-    snapshot.state.chassis.velocity = vec3(value, value, value);
-    snapshot.state.powertrain.engine_speed = value;
-    snapshot.state.powertrain.gear = i32::MIN;
-    snapshot.state.powertrain.next_gear = i32::MAX;
-    snapshot.state.powertrain.wheel_spin = [value; 4];
-    for wheel in 0..4 {
-        snapshot.state.tyres[wheel].slip_ratio = value;
-        snapshot.state.tyres[wheel].slip_tangent = -value;
+    snapshot.body.velocity = vec3(value, value, value);
+    snapshot.engine_speed = value;
+    snapshot.gear = i32::MIN;
+    snapshot.next_gear = i32::MAX;
+    for wheel in &mut snapshot.wheels {
+        wheel.spin = value;
+        wheel.load = value;
+        wheel.slip_ratio = value;
+        wheel.slip_tangent = -value;
+        wheel.grip_used = value;
     }
-    snapshot.feedback.loads = [value; 4];
-    snapshot.feedback.acceleration = vec3(value, -value, value);
+    snapshot.acceleration = vec3(value, -value, value);
     snapshot.control = ControlInput { steering: value, throttle: value, brake: value, shift_up: 0, shift_down: 0 };
     snapshot
 }
@@ -291,7 +253,7 @@ fn speed_is_where_it_belongs() {
     assert!(places(&quads(&standing()), &sheet, 72.0, b'0') == [(1745.0, 938.0)]);
     // It is the same going backwards.
     let mut back = driving();
-    back.state.chassis.velocity = vec3(-120.0 / 3.6, 0.0, 0.0);
+    back.body.velocity = vec3(-120.0 / 3.6, 0.0, 0.0);
     assert!(places(&quads(&back), &sheet, 72.0, b'1') == [(1641.0, 938.0)]);
 }
 
@@ -300,7 +262,7 @@ fn the_gear_to_come_is_shown() {
     let sheet = Sheet::new();
     assert!(places(&quads(&driving()), &sheet, 43.0, b'3').len() == 1);
     let mut shifting = driving();
-    shifting.state.powertrain.next_gear = 4;
+    shifting.next_gear = 4;
     let shown = quads(&shifting);
     assert!(places(&shown, &sheet, 43.0, b'3').is_empty() && places(&shown, &sheet, 43.0, b'4').len() == 1);
 }
@@ -334,82 +296,60 @@ fn the_dot_goes_where_the_car_is_pushed() {
     let mut snapshot = driving();
     let dot = |snapshot: &Snapshot, x: f64, y: f64| count_at(&quads(snapshot), x - 6.0, y - 6.0, 12.0, 12.0) == 1;
     assert!(dot(&snapshot, 316.0, 946.0));
-    snapshot.feedback.acceleration = vec3(0.0, 9.81, 9.81);
+    snapshot.acceleration = vec3(0.0, 9.81, 9.81);
     assert!(dot(&snapshot, 277.0, 946.0));
-    snapshot.feedback.acceleration = vec3(-9.81, 0.0, 9.81);
+    snapshot.acceleration = vec3(-9.81, 0.0, 9.81);
     assert!(dot(&snapshot, 316.0, 985.0));
     // 5 g is beyond the edge, where it stays.
-    snapshot.feedback.acceleration = vec3(49.05, 0.0, 9.81);
+    snapshot.acceleration = vec3(49.05, 0.0, 9.81);
     assert!(dot(&snapshot, 316.0, 888.0));
 }
 
 #[test]
 fn shifts_are_hinted_where_they_help() {
-    let revs = super::Revs::of(&car().powertrain);
+    let revs = super::Revs::of(&car());
     assert!(near(revs.limit, 7500.0, 1e-6) && revs.end == 8000.0 && revs.step == 1000.0 && near(revs.idle, 850.0, 1e-6));
-    // With the same torque everywhere the lower gear is always stronger, so only the limiter calls for a shift.
-    let mut state = driving().state.powertrain;
-    state.engine_speed = 7049.0 * RPM;
-    assert!(!revs.wants_shift(&state, 1.0));
-    state.engine_speed = 7051.0 * RPM;
-    assert!(revs.wants_shift(&state, 1.0) && !revs.wants_shift(&state, 0.0));
+    let mut snapshot = driving();
+    snapshot.control.throttle = 1.0;
+    snapshot.engine_speed = 7049.0 * RPM;
+    assert!(!revs.wants_shift(&snapshot));
+    snapshot.engine_speed = 7051.0 * RPM;
+    assert!(revs.wants_shift(&snapshot));
+    snapshot.control.throttle = 0.0;
+    assert!(!revs.wants_shift(&snapshot));
+    snapshot.control.throttle = 1.0;
     for gear in [-1, 0, 6] {
-        state.gear = gear;
-        state.next_gear = gear;
-        assert!(!revs.wants_shift(&state, 1.0));
+        snapshot.gear = gear;
+        snapshot.next_gear = gear;
+        assert!(!revs.wants_shift(&snapshot));
     }
-
-    // Torque that falls from 200 at 4000 rpm to 100 at 8000. First gives 3.3 (300 - n / 40), and second at 0.682 n
-    // gives 2.25 (300 - 0.682 n / 40), if n is above 5867. They are equal at 990 - 0.0825 n = 675 - 0.0384 n, which is
-    // n = 7135, and beyond the 7050 of the limiter's hint. A steeper fall to 50 comes earlier: 3.3 (350 - 3 n / 80)
-    // is 2.25 (350 - 0.682 * 3 n / 80) at n = 5545, where second turns at 3781 and so gives 450: 3.3 * 142 = 469. So
-    // the two meet a little later, where 3.3 (350 - 3 n / 80) = 450, at n = 5697.
-    let mut steep = car().powertrain;
-    steep.torque = Lut::new(vec![(4000.0 * RPM, 200.0), (8000.0 * RPM, 50.0)]).unwrap();
-    let revs = super::Revs::of(&steep);
-    state.gear = 1;
-    state.next_gear = 1;
-    state.engine_speed = 5650.0 * RPM;
-    assert!(!revs.wants_shift(&state, 1.0));
-    state.engine_speed = 5750.0 * RPM;
-    assert!(revs.wants_shift(&state, 1.0));
-}
-
-#[test]
-fn slip_is_measured_against_the_peak() {
-    // The car's data says that the most force comes at a slip ratio of 0.12 and at 9.5 degrees.
-    let limits = Limits::of(&front_tyre());
-    assert!(near(limits.used(0.12, 0.0, 2304.0), 1.0, 0.03));
-    assert!(near(limits.used(-0.12, 0.0, 2304.0), 1.0, 0.03));
-    assert!(near(limits.used(0.0, 0.1673, 2304.0), 1.0, 0.03));
-    assert!(limits.used(0.0, 0.0, 2304.0) == 0.0);
-    // Both at once are a longer way from the middle.
-    assert!(near(limits.used(0.12, 0.1673, 2304.0), 1.414, 0.04));
+    // Each gear has its own.
+    let mut early = car();
+    early.shift_speeds[0] = 5700.0 * RPM;
+    let revs = super::Revs::of(&early);
+    snapshot.gear = 1;
+    snapshot.next_gear = 1;
+    snapshot.engine_speed = 5650.0 * RPM;
+    assert!(!revs.wants_shift(&snapshot));
+    snapshot.engine_speed = 5750.0 * RPM;
+    assert!(revs.wants_shift(&snapshot));
 }
 
 #[test]
 fn tyres_are_told_apart() {
-    let mut state = driving().state;
-    let seen = |state: &s2_sim::State, used: f64, load: f64| grip(state, 0, used, load, 0.306);
-    assert!(seen(&state, 0.5, 2000.0) == Grip::Calm);
-    assert!(seen(&state, 1.0, 2000.0) == Grip::Near);
-    assert!(seen(&state, 2.0, 2000.0) == Grip::Sliding);
-    assert!(seen(&state, 2.0, 0.0) == Grip::Calm);
-    state.powertrain.wheel_spin[0] = 0.0;
-    assert!(seen(&state, 2.0, 2000.0) == Grip::Locked);
+    let fast = 120.0 / 3.6;
+    let seen = |spin: f64, grip_used: f64, load: f64, speed: f64| {
+        grip(&Wheel { spin, grip_used, ..wheel(load) }, speed, 0.306)
+    };
+    assert!(seen(110.0, 0.5, 2000.0, fast) == Grip::Calm);
+    assert!(seen(110.0, 1.0, 2000.0, fast) == Grip::Near);
+    assert!(seen(110.0, 2.0, 2000.0, fast) == Grip::Sliding);
+    assert!(seen(110.0, 2.0, 0.0, fast) == Grip::Calm);
+    assert!(seen(0.0, 2.0, 2000.0, fast) == Grip::Locked);
     // A parked car's tyres may be wound up, but they hold.
-    state.chassis.velocity = vec3(0.0, 0.0, 0.0);
-    assert!(seen(&state, 2.0, 2000.0) == Grip::Calm);
+    assert!(seen(0.0, 2.0, 2000.0, 0.0) == Grip::Calm);
     // Wheels that spin on the spot slide.
-    state.powertrain.wheel_spin[0] = 50.0;
-    assert!(seen(&state, 2.0, 2000.0) == Grip::Sliding);
-}
-
-#[test]
-fn loads_at_rest_carry_the_car() {
-    let [a, b, c, d] = super::tyre::loads_at_rest(&car());
-    assert!(near(a, 2304.0, 1.0) && a == b && near(c, 2601.0, 1.0) && c == d);
-    assert!(near(a + b + c + d, 9810.0, 1e-6));
+    assert!(seen(50.0, 2.0, 2000.0, 0.0) == Grip::Sliding);
 }
 
 #[test]
@@ -422,7 +362,7 @@ fn only_letters_that_exist_are_written() {
     let hud = Hud::new(&car(), WHITE);
     let sheet = Sheet::new();
     let mut stalled = driving();
-    stalled.state.powertrain.is_stalled = true;
+    stalled.is_stalled = true;
     for snapshot in [driving(), stalled, broken(f64::NAN)] {
         for phase in [Phase::Running, Phase::Paused, Phase::Faulted] {
             // A character without a drawing would show as a question mark, which no text here has.
@@ -443,7 +383,7 @@ fn a_stop_is_explained() {
     let sheet = Sheet::new();
     let count = |snapshot: &Snapshot, phase: Phase| hud.quads(snapshot, phase, 60.0, FULL_HD).len();
     let mut stalled = driving();
-    stalled.state.powertrain.is_stalled = true;
+    stalled.is_stalled = true;
     // "Engine stalled" and what to do have 13 and 40 letters, on a panel of 7 quads.
     assert!(count(&stalled, Phase::Running) == count(&driving(), Phase::Running) + 13 + 40 + 7);
     assert!(count(&stalled, Phase::Paused) == count(&driving(), Phase::Paused));

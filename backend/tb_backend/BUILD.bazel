@@ -7,5 +7,8 @@ rattle_library(
     cc_deps = ["//backend"],
     # For the constant in layout.rs.
     const_eval = True,
-    deps = ["@rattle//library/std"],
+    deps = [
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
 )

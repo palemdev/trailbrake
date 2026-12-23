@@ -1,12 +1,11 @@
 //! The car with the filter in front of it, and what one sees of it from outside.
 
-use feel::Filter;
-use play::{RawInput, Snapshot, Source};
-use s2_math::{Vec3, vec3};
-use s2_sim::{Car, ControlInput, DT, Feedback, Plane, State};
+use input::Filter;
+use math::vec3;
+use sim::{Car, Observer, State};
+use tb_types::{ControlInput, Plane, RawInput, Snapshot, Source, DT};
 
 pub const KMH: f64 = 1.0 / 3.6;
-const FLAT: Plane = Plane { normal: Vec3 { x: 0.0, y: 0.0, z: 1.0 }, grip: 1.0 };
 /// That the tyres roll on at rest, in m. The car's data has it.
 const RADIUS: f64 = 0.302;
 
@@ -40,7 +39,8 @@ pub struct Bench<'a> {
     /// The driver's hands.
     pub raw: RawInput,
     pub control: ControlInput,
-    feedback: Feedback,
+    observer: Observer,
+    latest: Snapshot,
     pub ticks: u32,
     pub has_fault: bool,
 }
@@ -60,19 +60,22 @@ impl<'a> Bench<'a> {
     /// `gear` is a forward one that the car has.
     pub fn in_gear(car: &'a Car, source: Source, speed: f64, gear: usize) -> Bench<'a> {
         let spin = speed / RADIUS;
-        let mut state = s2_sim::initial(car);
+        let mut state = sim::initial(car);
         state.chassis.velocity = vec3(speed, 0.0, 0.0);
         state.powertrain.wheel_spin = [spin; 4];
         state.powertrain.engine_speed = engine_speed(car, spin, gear).max(car.powertrain.idle_speed);
         state.powertrain.gear = gear as i32;
         state.powertrain.next_gear = gear as i32;
+        let mut observer = Observer::new(car);
+        let latest = observer.begin(car, &Plane::FLAT, &state);
         Bench {
             car,
             state,
             filter: Filter::new(),
             raw: RawInput { source, ..RawInput::NONE },
-            control: ControlInput { steering: 0.0, throttle: 0.0, brake: 0.0, shift_up: 0, shift_down: 0 },
-            feedback: Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: vec3(0.0, 0.0, 0.0) },
+            control: ControlInput::NONE,
+            observer,
+            latest,
             ticks: 0,
             has_fault: false,
         }
@@ -90,8 +93,10 @@ impl<'a> Bench<'a> {
 
     /// One tick with `control` as it is, past the filter.
     pub fn advance(&mut self) {
-        match s2_sim::step(self.car, &FLAT, &mut self.state, &self.control) {
-            Ok(feedback) => self.feedback = feedback,
+        match sim::step(self.car, &Plane::FLAT, &mut self.state, &self.control) {
+            Ok(feedback) => {
+                self.latest = self.observer.after(self.car, &Plane::FLAT, &self.state, &self.control, &feedback);
+            }
             Err(_) => self.has_fault = true,
         }
         self.ticks += 1;
@@ -126,18 +131,12 @@ impl<'a> Bench<'a> {
 
     /// The strengths of the gamepad's motors.
     pub fn rumble(&self) -> (f64, f64) {
-        feel::rumble(&Snapshot {
-            state: self.state,
-            epoch: 0,
-            wheel_angle: [0.0; 4],
-            control: self.control,
-            feedback: self.feedback,
-        })
+        input::rumble(&self.latest)
     }
 
     /// The throttle that about holds a speed.
     pub fn holding(&self, speed: f64) -> f64 {
-        s2_math::clamp(0.1 + 0.5 * (speed - self.look().speed), 0.0, 1.0)
+        math::clamp(0.1 + 0.5 * (speed - self.look().speed), 0.0, 1.0)
     }
 }
 

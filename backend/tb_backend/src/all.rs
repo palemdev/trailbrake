@@ -1,19 +1,21 @@
 //! The window, the GPU, gamepads and sound, through the C backend.
 //!
 //! `Backend` stands for the running backend. It can't leave the thread that started it, so the backend only ever
-//! sees one thread. No foreign function, raw result code or raw event is visible outside this crate.
+//! sees one thread. No foreign function, raw result code or raw event is visible outside this crate. What it draws and
+//! reports is in `tb_types`, so that only the program itself has to depend on this crate.
 
 mod event;
 mod ffi;
 mod layout;
-mod types;
+mod stats;
 
-pub use event::{Event, PadId};
 pub use layout::LAYOUT;
-pub use types::{Camera, Draw, LineVertex, Mesh, Quad, Stats, Texture, Vertex, WHITE};
+pub use stats::Stats;
 
+use event::event_of;
 use ffi::{RawConfig, RawEvent};
 use std::marker::PhantomData;
+use tb_types::{Event, Mesh, PadId, Scene, Texture, Vertex};
 
 /// How many events cross at a time.
 const EVENT_BATCH: usize = 64;
@@ -89,16 +91,6 @@ pub struct Config {
     pub vsync: bool,
 }
 
-/// What to draw. Quads are on top of lines and meshes, and later ones on top of earlier ones.
-#[derive(Clone, Copy)]
-pub struct Scene<'a> {
-    pub camera: &'a Camera,
-    pub draws: &'a [Draw],
-    /// Two for each line.
-    pub lines: &'a [LineVertex],
-    pub quads: &'a [Quad],
-}
-
 /// The running backend, which ends when this is dropped.
 pub struct Backend {
     /// A raw pointer is neither `Send` nor `Sync`, so this isn't either.
@@ -138,7 +130,7 @@ impl Backend {
         for _ in 0..MAX_BATCHES {
             let count = value(ffi::tb_poll_events(&mut raw))? as usize;
             for i in 0..count.min(EVENT_BATCH) {
-                if let Some(event) = Event::of(&raw[i]) {
+                if let Some(event) = event_of(&raw[i]) {
                     events.push(event);
                 }
             }

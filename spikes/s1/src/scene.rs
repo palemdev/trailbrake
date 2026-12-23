@@ -1,6 +1,7 @@
 //! The things that S1 draws. The camera looks along x, with y to the left and z up.
 
-use tb_backend::{Backend, Camera, Draw, Error, LineVertex, Mesh, Quad, Vertex};
+use tb_backend::{Backend, Error};
+use tb_types::{Camera, Draw, LineVertex, Mesh, Quad, Vertex};
 
 const NEAR: f32 = 0.1;
 

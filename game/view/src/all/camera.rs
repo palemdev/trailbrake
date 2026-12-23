@@ -1,8 +1,7 @@
 //! Where the camera is, and its matrix.
 
-use s2_chassis::{ChassisParams, ChassisState};
-use s2_math::{clamp, vec3, Vec3};
-use tb_backend::Camera;
+use math::{clamp, vec3, Mat4, Vec3, FORWARD, LEFT, UP};
+use tb_types::{Body, Camera, CarInfo};
 
 use super::body::HEAD;
 use super::follow::Follow;
@@ -27,15 +26,15 @@ impl Eye {
     /// `up` only has to point roughly up. It can't be along `forward`.
     fn new(position: Vec3, forward: Vec3, up: Vec3, field: f64) -> Eye {
         let position = vec3(position.x, position.y, position.z.max(LEAST_HEIGHT));
-        let forward = forward.normalized_or(vec3(1.0, 0.0, 0.0));
-        let left = up.cross(forward).normalized_or(vec3(0.0, 1.0, 0.0));
+        let forward = forward.normalized_or(FORWARD);
+        let left = up.cross(forward).normalized_or(LEFT);
         Eye { position, forward, left, up: forward.cross(left), field }
     }
 }
 
 /// From 0 at rest towards 1, and 0.5 at 40 m/s.
-fn growth(chassis: &ChassisState) -> f64 {
-    let speed = chassis.velocity.length();
+fn growth(body: &Body) -> f64 {
+    let speed = body.velocity.length();
     speed / (speed + 40.0)
 }
 
@@ -44,33 +43,33 @@ fn degrees(angle: f64) -> f64 {
 }
 
 /// Behind the car and above it, looking a little ahead of it.
-pub(super) fn chase(chassis: &ChassisState, follow: &Follow) -> Eye {
-    let growth = growth(chassis);
+pub(super) fn chase(body: &Body, follow: &Follow) -> Eye {
+    let growth = growth(body);
     let ahead = follow.direction();
-    let car = vec3(chassis.position.x, chassis.position.y, follow.height());
+    let car = vec3(body.position.x, body.position.y, follow.height());
     let position = car - ahead * (5.1 + 1.2 * growth) + vec3(0.0, 0.0, 1.55);
     let looked_at = car + ahead * 5.0 + vec3(0.0, 0.0, 0.25);
-    Eye::new(position, looked_at - position, vec3(0.0, 0.0, 1.0), degrees(50.0 + 16.0 * growth))
+    Eye::new(position, looked_at - position, UP, degrees(50.0 + 16.0 * growth))
 }
 
 /// Fixed to the body, so it rolls and pitches with it.
-pub(super) fn cockpit(params: &ChassisParams, chassis: &ChassisState) -> Eye {
+pub(super) fn cockpit(car: &CarInfo, body: &Body) -> Eye {
     // The front of the helmet, whose inside would be seen from its middle.
-    let head = vec3(HEAD.x + 0.17, HEAD.y, HEAD.z + 0.02 - params.mass_height);
-    let turn = chassis.orientation;
+    let head = vec3(HEAD.x + 0.17, HEAD.y, HEAD.z + 0.02 - car.mass_height);
+    let turn = body.orientation;
     Eye::new(
-        chassis.position + turn.rotate(head),
+        body.position + turn.rotate(head),
         turn.rotate(vec3(1.0, 0.0, -0.08)),
-        turn.rotate(vec3(0.0, 0.0, 1.0)),
+        turn.rotate(UP),
         degrees(60.0),
     )
 }
 
 /// Straight down, with the direction of travel up.
-pub(super) fn top(chassis: &ChassisState, follow: &Follow) -> Eye {
-    let growth = growth(chassis);
+pub(super) fn top(body: &Body, follow: &Follow) -> Eye {
+    let growth = growth(body);
     let ahead = follow.direction();
-    let car = vec3(chassis.position.x, chassis.position.y, follow.height());
+    let car = vec3(body.position.x, body.position.y, follow.height());
     let position = car + ahead * (4.0 + 14.0 * growth) + vec3(0.0, 0.0, 26.0 + 36.0 * growth);
     Eye::new(position, vec3(0.0, 0.0, -1.0), ahead, degrees(50.0))
 }
@@ -98,15 +97,16 @@ pub(super) fn lens(field: f64, size: (u32, u32)) -> Lens {
 pub(super) fn camera(eye: &Eye, lens: &Lens) -> Camera {
     let (x, y, z) = (eye.left * -lens.across, eye.up * -lens.upward, eye.forward);
     // The rows are x, y, depth and w. Depth is NEAR / w, so it is 1 at NEAR and 0 at infinity.
-    #[rustfmt::skip]
-    let view_projection = [
-        x.x as f32, y.x as f32, 0.0, z.x as f32,
-        x.y as f32, y.y as f32, 0.0, z.y as f32,
-        x.z as f32, y.z as f32, 0.0, z.z as f32,
-        0.0, 0.0, NEAR as f32, 0.0,
-    ];
+    let view_projection = Mat4 {
+        columns: [
+            [x.x, y.x, 0.0, z.x],
+            [x.y, y.y, 0.0, z.y],
+            [x.z, y.z, 0.0, z.z],
+            [0.0, 0.0, NEAR, 0.0],
+        ],
+    };
     Camera {
-        view_projection,
+        view_projection: view_projection.to_f32(),
         sun_direction: [SUN.x as f32, SUN.y as f32, SUN.z as f32],
         ambient: AMBIENT as f32,
         clear_colour: [SKY[0] as f32, SKY[1] as f32, SKY[2] as f32, 1.0],

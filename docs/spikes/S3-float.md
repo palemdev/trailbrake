@@ -1,5 +1,7 @@
 # S3: what a proof of floating-point physics costs
 
+> **A record of M0.** The code is still in `spikes/s3/spring*`. The game doesn't use it.
+
 Measured on 2026-12-23 with Rattle `3237c1496`. The other half of S3, the codec, is in `S3-codec.md`.
 
 ## Result

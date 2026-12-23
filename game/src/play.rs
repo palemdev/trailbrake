@@ -7,14 +7,13 @@ use crate::script::Driver;
 use crate::statistics::Statistics;
 use hud::Hud;
 use input::Devices;
-use play::{Command, Phase, RawInput};
-use s2_math::vec3;
-use s2_sim::{Car, Plane};
 use session::{Reading, Session};
+use sim::Car;
 use std::thread;
 use std::time::{Duration, Instant};
-use tb_backend::{Backend, Config, Error, Event, Frame, Mesh, Scene, Texture, Vertex};
-use view::{Picture, Shape, Shapes, Viewer};
+use tb_backend::{Backend, Config, Error, Frame};
+use tb_types::{CarInfo, Command, Event, Mesh, Phase, Plane, Quad, RawInput, Scene, Shape, Texture, Vertex};
+use view::{Picture, Shapes, Viewer};
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
@@ -29,7 +28,7 @@ struct Painter {
 }
 
 impl Painter {
-    fn paint(&mut self, reading: &Reading, frame_time: f64, frames_per_second: f64, size: (u32, u32)) -> (Picture, Vec<tb_backend::Quad>) {
+    fn paint(&mut self, reading: &Reading, frame_time: f64, frames_per_second: f64, size: (u32, u32)) -> (Picture, Vec<Quad>) {
         let Reading { previous, latest, share, phase } = reading;
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
@@ -82,7 +81,7 @@ fn uploaded(backend: &mut Backend, shape: &Shape) -> Result<Mesh, String> {
     made.map_err(graphics)
 }
 
-fn painter(backend: &mut Backend, car: &Car) -> Result<Painter, String> {
+fn painter(backend: &mut Backend, car: &CarInfo) -> Result<Painter, String> {
     let shapes = view::shapes(car);
     let meshes = Shapes {
         body: uploaded(backend, &shapes.body)?,
@@ -129,14 +128,13 @@ fn obey(commands: &[Command], session: &Session, viewer: &mut Viewer) -> bool {
 }
 
 fn driven(backend: &mut Backend, options: &Options, car: Car) -> Result<String, String> {
-    let mut painter = painter(backend, &car)?;
+    let info = sim::info(&car);
+    let mut painter = painter(backend, &info)?;
     let mut devices = Devices::new();
     let mut script = options.script.map(Driver::new);
     let mut rumble = Rumble::new();
     let mut statistics = Statistics::new();
-    let powertrain = car.powertrain.clone();
-    let ground = Plane { normal: vec3(0.0, 0.0, 1.0), grip: 1.0 };
-    let Some(session) = Session::start(car, ground) else {
+    let Some(session) = Session::start(car, Plane::FLAT) else {
         return Err(String::from("the car isn't valid"));
     };
     // The driver begins when ready, and the pause lists the controls.
@@ -156,7 +154,7 @@ fn driven(backend: &mut Backend, options: &Options, car: Car) -> Result<String, 
         if let Some(driver) = &mut script {
             // A script doesn't care about the focus or the keys, but the window can still be closed.
             commands.retain(|command| *command == Command::Quit);
-            raw = driver.next(start.elapsed().as_secs_f64(), &session.read().latest, &powertrain, &mut commands);
+            raw = driver.next(start.elapsed().as_secs_f64(), &session.read().latest, &info, &mut commands);
         }
         // Before the commands, so that a reset knows of the shifts that came with it and doesn't apply them.
         session.drive(&raw);

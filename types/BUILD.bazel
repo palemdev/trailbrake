@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Every other crate depends on it, so a change here proves everything again. Only the orchestrator changes it.
+rattle_library(
+    name = "tb_types",
+    deps = [
+        "//sim/math",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":tb_types",
+    proved = False,
+)

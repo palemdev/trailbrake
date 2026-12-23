@@ -1,5 +1,7 @@
 # S3: what the codec's proof cost
 
+> **A record of M0.** The code is still in `spikes/s3/codec`, until M1b's `codec` package takes it over.
+
 Done on 2026-12-23 by one agent. **It passes: every claim is proved, at 0.43 proof lines for each code line,** where the limit is 10. No contract was weakened, no public function has a `requires`, and there is no axiom, `unproved` or `proved = False`.
 
 It took 10 and a half minutes of agent time up to the last planted bug, and 12 with this page and `ci.sh`. Don't budget other proofs from that. A codec suits Rattle's `grind` tactic unusually well: there are no loops, the arithmetic is on numbers of fixed size, and Rattle's library already had the contracts for `from_le_bytes` and the lemmas on float bits.

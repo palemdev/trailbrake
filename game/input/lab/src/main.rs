@@ -1,7 +1,7 @@
 //! Drives the car through the steering filter with a scripted thumb and scripted fingers, and prints what the car
 //! does. The filter's constants were chosen with it.
 //!
-//!     lab [map|full|lane|swerve|flick|bends|hairpin|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR]
+//!     lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR]
 //!
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
@@ -19,8 +19,8 @@ use report::Report;
 use sim::Car;
 use std::process::ExitCode;
 
-const NAMES: [&str; 18] = [
-    "map", "full", "lane", "swerve", "flick", "bends", "hairpin", "exit", "slide", "catch", "brake", "ground", "kerb", "mouse", "rumble",
+const NAMES: [&str; 19] = [
+    "map", "full", "lane", "swerve", "flick", "bends", "hairpin", "trail", "exit", "slide", "catch", "brake", "ground", "kerb", "mouse", "rumble",
     "abs", "aided", "gears",
 ];
 
@@ -41,7 +41,7 @@ fn main() -> ExitCode {
             run(name, &car, &mut report);
         }
     } else if !run(name, &car, &mut report) {
-        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR]");
+        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR]");
         return ExitCode::from(2);
     }
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
@@ -57,6 +57,7 @@ fn run(name: &str, car: &Car, report: &mut Report) -> bool {
         "flick" => track::flick(car, report),
         "bends" => track::bends(car, report),
         "hairpin" => track::hairpin(car, report),
+        "trail" => track::trail(car, report),
         "exit" => track::exit(car, report),
         "catch" => track::catch(car, report),
         "ground" => track::ground(car, report),

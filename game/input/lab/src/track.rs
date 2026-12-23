@@ -6,7 +6,7 @@ use crate::driver::{moved, Driver};
 use crate::report::{name_of, Report};
 use crate::road::{TestRoad, GRASS, GRAVEL, KERB};
 use sim::Car;
-use tb_types::{Source, Surface, DT};
+use tb_types::{Aids, Source, Surface, DT};
 
 const SOURCES: [Source; 2] = [Source::Gamepad, Source::Keyboard];
 
@@ -109,77 +109,161 @@ pub fn bends(car: &Car, report: &mut Report) {
     }
 }
 
-/// Hard on the brakes from 140 km/h, into the turn with them, off them bit by bit, and out once the nose has come round
-/// by 150 degrees. The driver steers and brakes by feel and never answers a slide.
+/// How a driver takes a hairpin.
+#[derive(Clone, Copy)]
+struct Approach {
+    source: Source,
+    aids: Aids,
+    /// Of the road along x, as in `TestRoad`.
+    climb: f64,
+    /// Where they brake from, where they turn in, and what they want to be down to in the turn, in km/h.
+    from: f64,
+    turn_in: f64,
+    least: f64,
+    /// How much of the brakes they take into the turn. They let go of it as they steer.
+    share: f64,
+}
+
+/// What came of it. Angles are in degrees and speeds in km/h.
+struct Round {
+    tail: f64,
+    /// The lowest slip ratios.
+    front: f64,
+    rear: f64,
+    slowest: f64,
+    /// After how many seconds the nose had come round by 150 degrees, or 0.
+    turned: f64,
+    out: f64,
+    has_fault: bool,
+}
+
+/// Hard on the brakes, into the turn with them, off them bit by bit, and out once the nose has come round by 150
+/// degrees. The driver steers and brakes by feel and never answers a slide.
+fn round(car: &Car, approach: &Approach) -> Round {
+    let Approach { source, turn_in, least, share, .. } = *approach;
+    // A key can only be let go sooner, which is what these shares mean there.
+    let until = turn_in - (turn_in - least) * share;
+    let mut bench = Bench::on(car, TestRoad::uphill(approach.climb), source, approach.from * KMH, highest_gear(car, approach.from));
+    bench.raw.aids = approach.aids;
+    // Before the turn, a driver with ABS leaves the slip to it.
+    let straight = if source == Source::Keyboard || approach.aids.has_abs { 1.0 } else { 0.66 };
+    let (mut tail, mut front, mut rear, mut slowest) = (0.0_f64, 0.0_f64, 0.0_f64, 1e9_f64);
+    let (mut begun, mut turned) = (0.0, 0.0);
+    while bench.seconds() < 14.0 && (turned == 0.0 || bench.seconds() < turned + begun + 1.5) {
+        let now = bench.look();
+        let kmh = now.speed / KMH;
+        if begun == 0.0 && kmh < turn_in {
+            begun = bench.seconds();
+            // Down by three gears.
+            bench.raw.shift_down = 2;
+        }
+        let heading = if now.heading < -30.0 { now.heading + 360.0 } else { now.heading };
+        let is_out = turned > 0.0;
+        let brake = if begun == 0.0 {
+            straight
+        } else if is_out || kmh < until || slowest < until {
+            0.0
+        } else if source == Source::Keyboard {
+            1.0
+        } else {
+            // The thumb goes out as the finger comes back.
+            0.66 * share * (1.0 - bench.raw.steering) + 0.15 * share
+        };
+        let hand = if begun == 0.0 || is_out {
+            0.0
+        } else if source == Source::Keyboard {
+            1.0
+        } else {
+            0.85
+        };
+        steer(&mut bench, hand);
+        let throttle = if is_out { 0.6 } else if brake == 0.0 { bench.holding(least * KMH) } else { 0.0 };
+        pedals(&mut bench, throttle, brake);
+        bench.step();
+        let now = bench.look();
+        slowest = if begun > 0.0 { slowest.min(now.speed / KMH) } else { slowest };
+        tail = tail.max(now.tail.abs());
+        if now.speed > 3.0 {
+            front = front.min(now.front_drag);
+            rear = rear.min(now.rear_drag);
+        }
+        if turned == 0.0 && begun > 0.0 && heading > 150.0 {
+            turned = bench.seconds() - begun;
+        }
+        if tail > 90.0 {
+            break;
+        }
+    }
+    Round { tail, front, rear, slowest, turned, out: bench.look().speed / KMH, has_fault: bench.has_fault }
+}
+
+const MOST_TAIL_ON_BRAKES: f64 = 20.0;
+
 pub fn hairpin(car: &Car, report: &mut Report) {
     report.title("hairpin: from 140 km/h into a turn of 150 degrees, turning in at 80 km/h and braking down to 50 km/h");
     report.line("  source    brakes in the turn  tail  furthest slip ratio front  rear  slowest km/h  turned after  out at km/h");
     for source in SOURCES {
         for share in [0.0, 0.4, 0.7, 1.0] {
-            // A key can only be let go sooner, which is what these shares mean there.
-            let until = 80.0 - 30.0 * share;
-            let mut bench = Bench::new(car, source, 140.0 * KMH);
-            let (mut tail, mut front, mut rear, mut slowest) = (0.0_f64, 0.0_f64, 0.0_f64, 1e9_f64);
-            let (mut begun, mut turned) = (0.0, 0.0);
-            while bench.seconds() < 14.0 && (turned == 0.0 || bench.seconds() < turned + begun + 1.5) {
-                let now = bench.look();
-                let kmh = now.speed / KMH;
-                if begun == 0.0 && kmh < 80.0 {
-                    begun = bench.seconds();
-                    // Down by three gears.
-                    bench.raw.shift_down = 2;
-                }
-                let heading = if now.heading < -30.0 { now.heading + 360.0 } else { now.heading };
-                let is_out = turned > 0.0;
-                let brake = if begun == 0.0 {
-                    if source == Source::Keyboard { 1.0 } else { 0.66 }
-                } else if is_out || kmh < until || slowest < until {
-                    0.0
-                } else if source == Source::Keyboard {
-                    1.0
-                } else {
-                    // The thumb goes out as the finger comes back.
-                    0.66 * share * (1.0 - bench.raw.steering) + 0.15 * share
-                };
-                let hand = if begun == 0.0 {
-                    0.0
-                } else if is_out {
-                    0.0
-                } else if source == Source::Keyboard {
-                    1.0
-                } else {
-                    0.85
-                };
-                steer(&mut bench, hand);
-                let throttle = if is_out { 0.6 } else if brake == 0.0 { bench.holding(50.0 * KMH) } else { 0.0 };
-                pedals(&mut bench, throttle, brake);
-                bench.step();
-                let now = bench.look();
-                slowest = if begun > 0.0 { slowest.min(now.speed / KMH) } else { slowest };
-                tail = tail.max(now.tail.abs());
-                if now.speed > 3.0 {
-                    front = front.min(now.front_drag);
-                    rear = rear.min(now.rear_drag);
-                }
-                if turned == 0.0 && begun > 0.0 && heading > 150.0 {
-                    turned = bench.seconds() - begun;
-                }
-                if tail > 90.0 {
-                    break;
-                }
-            }
+            let approach = Approach { source, aids: Aids::NONE, climb: 0.0, from: 140.0, turn_in: 80.0, least: 50.0, share };
+            let Round { tail, front, rear, slowest, turned, out, has_fault } = round(car, &approach);
             let time = if turned > 0.0 { format!("{turned:.2} s") } else { String::from("never") };
             report.line(&format!(
-                "  {}  {share:18.1}  {tail:4.0}  {front:25.2}  {rear:4.2}  {slowest:12.0}  {time:>12}  {:11.0}",
-                name_of(source), bench.look().speed / KMH,
+                "  {}  {share:18.1}  {tail:4.0}  {front:25.2}  {rear:4.2}  {slowest:12.0}  {time:>12}  {out:11.0}",
+                name_of(source),
             ));
             let label = format!("{}, {share} of the brakes", name_of(source));
             // A trigger does what the finger does, so a wheel locks if the driver asks for too much.
             let has_locked = source == Source::Keyboard && (front < -0.3 || rear < -0.3);
-            let holds = !bench.has_fault && turned > 0.0 && tail < 20.0 && !has_locked;
+            let holds = !has_fault && turned > 0.0 && tail < MOST_TAIL_ON_BRAKES && !has_locked;
             report.check(holds, &format!("hairpin with the {label}: round without a spin or a locked wheel"));
         }
     }
+}
+
+/// Turning in faster and faster with some of the brakes, until the car spins. How fast that is tells a loose setup from a
+/// calm one, and every car spins at last, since nobody answers the slide.
+pub fn trail(car: &Car, report: &mut Report) {
+    const ABS: Aids = Aids { has_abs: true, has_traction_control: false };
+    const FASTEST: f64 = 120.0;
+    report.title("trail: braking into a turn of 150 degrees, faster and faster until the car spins, with the worst share of the brakes");
+    report.line("  aids  road      source    spins at km/h  tail at 80 km/h  tail at the last speed before");
+    // The last number is the speed up to which nobody should spin.
+    for (aids, aids_name, climb, road_name, least) in [
+        (Aids::NONE, "none", 0.0, "level   ", 80.0),
+        (Aids::NONE, "none", -0.08, "downhill", 75.0),
+        (ABS, "ABS ", 0.0, "level   ", 100.0),
+        (ABS, "ABS ", -0.08, "downhill", 90.0),
+    ] {
+        for source in SOURCES {
+            let (mut turn_in, mut at_80, mut last, mut has_spun, mut has_fault) = (75.0, 0.0, 0.0, false, false);
+            while !has_spun && turn_in <= FASTEST {
+                let mut worst = 0.0_f64;
+                for share in [0.3, 0.5, 0.6, 0.7, 0.8, 0.9] {
+                    let approach = Approach { source, aids, climb, from: turn_in + 60.0, turn_in, least: turn_in - 30.0, share };
+                    let result = round(car, &approach);
+                    worst = worst.max(result.tail);
+                    has_fault = has_fault || result.has_fault;
+                }
+                if turn_in == 80.0 {
+                    at_80 = worst;
+                }
+                if worst > 45.0 {
+                    has_spun = true;
+                } else {
+                    last = worst;
+                    turn_in += 5.0;
+                }
+            }
+            report.line(&format!("  {aids_name}  {road_name}  {}  {turn_in:13.0}  {at_80:15.1}  {last:29.1}", name_of(source)));
+            let label = format!("{} {}, {}", aids_name.trim_end(), road_name.trim_end(), name_of(source).trim_end());
+            report.check(!has_fault && turn_in > least, &format!("trail with {label}: no spin up to {least:.0} km/h"));
+        }
+    }
+}
+
+/// The one that `Bench::new` takes.
+fn highest_gear(car: &Car, kmh: f64) -> usize {
+    Bench::new(car, Source::Gamepad, kmh * KMH).state.powertrain.gear as usize
 }
 
 /// Out of a corner in second gear. The driver opens the throttle over a time and the steering with it.

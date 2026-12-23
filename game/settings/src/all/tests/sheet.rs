@@ -1,0 +1,192 @@
+use super::super::{Names, Setting, Settings, Sheet};
+use super::standard;
+use input::{Control, Controls};
+use menu::{Answer, Kind, Page};
+use tb_types::{Event, PadId, PadKind};
+
+const ESCAPE: u32 = 41;
+const SPACE: u32 = 44;
+const T: u32 = 23;
+const W: u32 = 26;
+const START: u32 = 6;
+const CONTROLS_TAB: usize = 3;
+
+fn page(sheet: &Sheet, settings: &Settings) -> Page {
+    let names = Names::of(settings.present().controls(), PadKind::PlayStation, |_| None);
+    sheet.page(settings, &names)
+}
+
+/// Of the item with this label.
+fn find(page: &Page, label: &str) -> menu::Item {
+    page.items.iter().find(|item| item.label == label).unwrap().clone()
+}
+
+fn key(scancode: u32) -> Event {
+    Event::Key { scancode, down: true }
+}
+
+fn button(button: u32) -> Event {
+    Event::PadButton { pad: PadId(1), button, down: true }
+}
+
+/// Waits for a new key or button for a control.
+fn choose(settings: &mut Settings, label: &str, cell: usize) -> Sheet {
+    let mut sheet = Sheet::new();
+    assert!(sheet.answer(&Answer::Tab(CONTROLS_TAB), settings, true));
+    let id = find(&page(&sheet, settings), label).id;
+    assert!(!sheet.is_waiting());
+    assert!(sheet.answer(&Answer::Cell(id, cell), settings, true) && sheet.is_waiting());
+    sheet
+}
+
+fn cells(page: &Page, label: &str) -> Vec<String> {
+    match find(page, label).kind {
+        Kind::Cells(cells) => cells,
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn every_setting_is_on_a_page_and_can_be_changed_there() {
+    let mut settings = standard();
+    let mut sheet = Sheet::new();
+    let mut seen = 0;
+    for tab in 0..4 {
+        assert!(sheet.answer(&Answer::Tab(tab), &mut settings, false));
+        let now = page(&sheet, &settings);
+        assert!(now.tab == tab && now.tabs.len() == 4);
+        // Each item has an id of its own.
+        for i in 0..now.items.len() {
+            for j in 0..i {
+                assert!(!now.items[i].is_selectable() || now.items[i].id != now.items[j].id);
+            }
+        }
+        for item in &now.items {
+            let before = settings.clone();
+            let answer = match &item.kind {
+                Kind::Switch(is_on) => Answer::Switched(item.id, !is_on),
+                Kind::Choice { options, at } => {
+                    assert!(*at < options.len());
+                    Answer::Picked(item.id, at + 1)
+                }
+                Kind::Slider { value, step, .. } => Answer::Moved(item.id, value - step),
+                _ => continue,
+            };
+            seen += 1;
+            assert!(sheet.answer(&answer, &mut settings, false));
+            assert!(settings.present() != before.present() && settings.saved() == settings.present());
+            assert!(page(&sheet, &settings) != now);
+            if item.second.is_some() {
+                assert!(sheet.answer(&Answer::Second(item.id), &mut settings, false));
+                assert!(settings.present() == before.present());
+            }
+        }
+    }
+    assert!(seen == Setting::ALL.len());
+    for answer in [Answer::Back, Answer::Go] {
+        assert!(!sheet.answer(&answer, &mut settings, false));
+    }
+}
+
+#[test]
+fn a_new_key_takes_the_place() {
+    let mut settings = standard();
+    let mut sheet = choose(&mut settings, "Throttle", 0);
+    let waiting = page(&sheet, &settings);
+    assert!(cells(&waiting, "Throttle")[0] == "...");
+    assert!(find(&waiting, "Brake").help == "Press the new key for \"Throttle\", or Escape to leave it. 5 s");
+    // The end of the press that chose the place, and the stick, are for others.
+    assert!(!sheet.handle(&Event::Key { scancode: 40, down: false }, &mut settings));
+    assert!(!sheet.handle(&Event::PadAxis { pad: PadId(1), axis: 0, value: 0.5 }, &mut settings));
+    assert!(sheet.handle(&key(SPACE), &mut settings) && !sheet.is_waiting());
+    assert!(settings.present().controls().of_key(SPACE) == Some(Control::Throttle));
+    assert!(settings.present().controls().of_key(W).is_none() && settings.saved() == settings.present());
+    assert!(find(&page(&sheet, &settings), "Throttle").help == "\"Throttle\" has a new key.");
+    // Now the same key is for the page again.
+    assert!(!sheet.handle(&key(SPACE), &mut settings));
+}
+
+#[test]
+fn two_controls_swap_and_an_empty_place_takes_the_key() {
+    let mut settings = standard();
+    let mut sheet = choose(&mut settings, "Throttle", 0);
+    assert!(sheet.handle(&key(T), &mut settings));
+    let controls = *settings.present().controls();
+    assert!(controls.of_key(T) == Some(Control::Throttle) && controls.of_key(W) == Some(Control::Recover));
+    assert!(find(&page(&sheet, &settings), "Pause").help.contains("have swapped their keys"));
+
+    // Up is one of two keys, so it can go, but P is the only one of its control.
+    let mut sheet = choose(&mut settings, "Next camera", 1);
+    assert!(sheet.handle(&key(82), &mut settings));
+    assert!(settings.present().controls().on(Control::Throttle).keys == [Some(T), None]);
+    assert!(find(&page(&sheet, &settings), "Pause").help == "\"Next camera\" has that key now, and \"Throttle\" doesn't.");
+    let before = settings.clone();
+    let mut sheet = choose(&mut settings, "Shift up", 1);
+    assert!(sheet.handle(&key(19), &mut settings) && settings == before);
+    assert!(find(&page(&sheet, &settings), "Pause").help == "That is the only key of \"Pause\", so nothing has changed.");
+    for fixed in [62, 67, 68, 227] {
+        let mut sheet = choose(&mut settings, "Shift up", 0);
+        assert!(sheet.handle(&key(fixed), &mut settings) && settings == before && !sheet.is_waiting());
+        assert!(find(&page(&sheet, &settings), "Pause").help.starts_with("That key always does the same"));
+    }
+
+    let id = find(&page(&sheet, &settings), "All keys and buttons as they were").id;
+    assert!(sheet.answer(&Answer::Chosen(id), &mut settings, false));
+    assert!(*settings.present().controls() == Controls::standard());
+}
+
+#[test]
+fn a_new_button_goes_by_the_gamepad() {
+    let mut settings = standard();
+    let mut sheet = choose(&mut settings, "Shift up", 2);
+    assert!(find(&page(&sheet, &settings), "Pause").help.contains("or Options to leave it"));
+    // A key doesn't count, and what goes back elsewhere does.
+    assert!(sheet.handle(&key(SPACE), &mut settings) && sheet.is_waiting());
+    assert!(sheet.handle(&button(1), &mut settings) && !sheet.is_waiting());
+    assert!(cells(&page(&sheet, &settings), "Shift up") == ["E", "-", "Circle"]);
+    // For a key, buttons don't count.
+    let mut sheet = choose(&mut settings, "Shift up", 0);
+    assert!(sheet.handle(&button(0), &mut settings) && sheet.is_waiting());
+    // Without a gamepad there is nothing to press.
+    let mut sheet = Sheet::new();
+    sheet.answer(&Answer::Tab(CONTROLS_TAB), &mut settings, false);
+    let id = find(&page(&sheet, &settings), "Brake").id;
+    assert!(sheet.answer(&Answer::Cell(id, 2), &mut settings, false) && !sheet.is_waiting());
+    assert!(find(&page(&sheet, &settings), "Brake").help == "Connect a gamepad to change its buttons.");
+}
+
+#[test]
+fn waiting_stops() {
+    let click = Event::MouseButton { button: 1, down: true, at: [5, 5] };
+    let mut settings = standard();
+    let before = settings.clone();
+    for (cell, event) in [(0, key(ESCAPE)), (2, key(ESCAPE)), (0, button(START)), (2, button(START)), (1, button(1)), (0, click)] {
+        let mut sheet = choose(&mut settings, "Back to the start", cell);
+        assert!(sheet.handle(&event, &mut settings) && !sheet.is_waiting() && settings == before);
+        assert!(!sheet.handle(&event, &mut settings));
+    }
+    // The rest of the game hears of these too.
+    for event in [Event::Focus(false), Event::Minimised(true), Event::PadRemoved(PadId(1))] {
+        let mut sheet = choose(&mut settings, "Back to the start", 0);
+        assert!(!sheet.handle(&event, &mut settings) && !sheet.is_waiting() && settings == before);
+    }
+    let mut sheet = choose(&mut settings, "Back to the start", 0);
+    sheet.pass(4.9);
+    assert!(sheet.is_waiting() && find(&page(&sheet, &settings), "Pause").help.ends_with(" 1 s"));
+    sheet.pass(0.2);
+    assert!(!sheet.is_waiting() && !sheet.handle(&key(SPACE), &mut settings) && settings == before);
+}
+
+#[test]
+fn names_go_by_the_layout() {
+    // A French keyboard has a Z where others have the W.
+    let french = |scancode: u32| if scancode == W { Some(String::from("Z")) } else { None };
+    let names = Names::of(&Controls::standard(), PadKind::Xbox, french);
+    assert!(names.keys(Control::Throttle) == "Z or Up arrow" && names.key(Control::Throttle) == "Z");
+    assert!(names.keys(Control::Recover) == "T" && names.button(Control::Recover) == "X");
+    assert!(names.button(Control::Mouse) == "-" && names.start() == "Start (menu)");
+    let mut controls = Controls::standard();
+    assert!(controls.assign_key(Control::Recover, true, W).is_ok());
+    let names = Names::of(&controls, PadKind::Xbox, french);
+    assert!(names.keys(Control::Throttle) == "Up arrow" && names.keys(Control::Recover) == "T or Z");
+}

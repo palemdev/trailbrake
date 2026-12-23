@@ -1,8 +1,11 @@
-use super::layout::layout;
+mod pointing;
+
+use super::drawing::written;
+use super::layout::{layout, View};
 use super::navigation::stepped;
 use super::{Answer, Device, Item, Kind, Menu, Page, Place};
 use canvas::{Canvas, Sheet};
-use tb_types::{Event, PadId, Texture, WHITE};
+use tb_types::{Event, PadId, PadKind, Texture, WHITE};
 
 const LETTERS: Texture = WHITE;
 const PAD: PadId = PadId(7);
@@ -106,7 +109,7 @@ impl Player {
         answers
     }
 
-    fn drawn(&self) -> String {
+    fn drawn(&mut self) -> String {
         format!("{:?}", self.menu.quads(&self.page, (1920, 1080), 0.0))
     }
 
@@ -322,7 +325,7 @@ fn hints_go_by_the_device_used_last() {
     let by_keys = player.drawn();
     player.does(button(12, true));
     player.does(button(11, true));
-    assert!(player.menu.device() == Device::Gamepad && player.focus() == 1);
+    assert!(player.menu.device() == Device::Gamepad(PadKind::Xbox) && player.focus() == 1);
     assert!(player.drawn() != by_keys);
     player.does(Event::PadRemoved(PAD));
     assert!(player.drawn() == by_keys);
@@ -331,7 +334,7 @@ fn hints_go_by_the_device_used_last() {
 #[test]
 fn everything_is_in_the_window_and_below_a_notice() {
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
         let mut long = full();
         long.place = place;
         long.darkness = 0.0;
@@ -357,7 +360,8 @@ fn everything_is_in_the_window_and_below_a_notice() {
                 player.menu.open(Some(5));
                 let sheet = Sheet::new();
                 let canvas = Canvas::new(&sheet, LETTERS, size.0 as f64, size.1 as f64);
-                let place = layout(&canvas, page, top);
+                let view = View { top, first: 0, focus: Some(5), follows: true, device: Device::Keyboard };
+                let place = layout(&canvas, page, &view);
                 let (left, upper) = (place.grid.across(0.0), place.grid.down(0.0));
                 let (right, lower) = (place.grid.across(place.width), place.grid.down(place.height));
                 assert!(left >= 0.0 && upper >= top.floor() && right <= size.0 as f64 && lower <= size.1 as f64);
@@ -381,7 +385,7 @@ fn everything_is_in_the_window_and_below_a_notice() {
 
 #[test]
 fn a_window_without_a_size_does_no_harm() {
-    let player = Player::on(full());
+    let mut player = Player::on(full());
     for size in [(0, 0), (1, 1), (1, 4000), (4000, 1)] {
         for quad in player.menu.quads(&player.page, size, 0.0) {
             for number in [quad.x, quad.y, quad.w, quad.h] {
@@ -389,4 +393,12 @@ fn a_window_without_a_size_does_no_harm() {
             }
         }
     }
+}
+
+#[test]
+fn a_sliders_value_has_the_decimals_that_it_needs() {
+    assert!(written(65.0, 5.0, "%") == "65%" && written(12.0, 1.0, "N/mm") == "12 N/mm");
+    // Its steps are whole, and it isn't.
+    assert!(written(26.5, 1.0, "") == "26.5" && written(4.0, 0.1, "") == "4.0" && written(0.35, 0.05, "") == "0.35");
+    assert!(written(-0.5, 0.25, "s") == "-0.50 s" && written(36.800000000000004, 1.0, "") == "36.8");
 }

@@ -1,6 +1,6 @@
 //! From C's flat struct to an `Event`.
 
-use tb_types::{Event, PadId};
+use tb_types::{Event, PadId, PadKind};
 
 use super::ffi::RawEvent;
 
@@ -14,13 +14,14 @@ pub(super) fn event_of(raw: &RawEvent) -> Option<Event> {
         3 => Event::Focus(raw.a != 0),
         4 => Event::Minimised(raw.a != 0),
         5 => Event::Key { scancode: a, down },
-        6 => Event::MouseMove { x: raw.x, y: raw.y },
-        7 => Event::MouseButton { button: a, down },
+        6 => Event::MouseMove { x: raw.x, y: raw.y, at: [raw.a, raw.b] },
+        7 => Event::MouseButton { button: a, down, at: [raw.x as i32, raw.y as i32] },
         8 => Event::MouseWheel { x: raw.x, y: raw.y },
-        9 => Event::PadAdded(pad),
+        9 => Event::PadAdded { pad, kind: if raw.a == 1 { PadKind::PlayStation } else { PadKind::Xbox } },
         10 => Event::PadRemoved(pad),
         11 => Event::PadButton { pad, button: a, down },
         12 => Event::PadAxis { pad, axis: a, value: raw.x },
+        13 => Event::Fullscreen(raw.a != 0),
         _ => return None,
     })
 }

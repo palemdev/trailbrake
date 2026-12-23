@@ -13,17 +13,23 @@ tell() {
 }
 
 grep -qw avx2 /proc/cpuinfo || { tell "This processor has no AVX2, which the game needs."; exit 1; }
-mkdir -p "$data"
-[ ! -e "$data/log.txt" ] || mv -f "$data/log.txt" "$data/log-before.txt"
+# A folder that can't be written costs the log, but not the game.
+mkdir -p "$data" 2> /dev/null
+[ ! -e "$data/log.txt" ] || mv -f "$data/log.txt" "$data/log-before.txt" 2> /dev/null
+log=$data/log.txt
+if ! { : > "$log"; } 2> /dev/null; then
+    log=$(mktemp 2> /dev/null) || log=/dev/null
+    echo "Trailbrake: $data can't be written, so the log is in $log" >&2
+fi
 name="Trailbrake $(cat "$here/program/version")"
-{ echo "$name"; uname -srm; } > "$data/log.txt"
+{ echo "$name"; uname -srm; } > "$log"
 cd "$here/program" || exit 1
 LD_LIBRARY_PATH="$here/program${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./game --name "$name" --content content \
-    --shaders shaders --recordings "$data/recordings" "$@" >> "$data/log.txt" 2>&1
+    --shaders shaders --data "$data" "$@" >> "$log" 2>&1
 status=$?
 [ "$status" = 0 ] || tell "The game stopped (code $status).
 
-$(tail -n 3 "$data/log.txt")
+$(tail -n 3 "$log")
 
-If you report this, please send $data/log.txt along."
+If you report this, please send $log along."
 exit "$status"

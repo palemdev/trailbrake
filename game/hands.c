@@ -4,8 +4,10 @@
 //   HANDS=FILE LD_PRELOAD=hands.so game ...
 //
 // Each line of the file is a time in ms since the game's first look at its events, what happens, and two numbers:
-//   axis AXIS VALUE | button BUTTON DOWN | key SCANCODE DOWN | mouse RIGHT DOWN | quit 0 0
-// The gamepad is there before the game asks for one.
+//   axis AXIS VALUE | button BUTTON DOWN | key SCANCODE DOWN | mouse RIGHT DOWN | point X Y | click BUTTON DOWN |
+//   wheel RIGHT AWAY | unplug 0 0 | quit 0 0
+// `mouse` is a push, and `point` a place in the window, where clicks are then. The gamepad is there before the game asks
+// for one.
 #define _GNU_SOURCE
 #include <SDL3/SDL.h>
 #include <dlfcn.h>
@@ -22,7 +24,9 @@ typedef struct {
 static Act acts[64];
 static int count, next;
 static Uint64 began;
+static float x, y; // of the pointer
 static SDL_Joystick *pad;
+static SDL_JoystickID pad_id;
 
 static void give_up(const char *what) {
     fprintf(stderr, "hands: %s: %s\n", what, SDL_GetError());
@@ -46,7 +50,8 @@ bool SDL_Init(SDL_InitFlags flags) {
     desc.vendor_id = 0x1209;
     desc.product_id = 0xffff;
     desc.name = "check.sh";
-    pad = SDL_OpenJoystick(SDL_AttachVirtualJoystick(&desc));
+    pad_id = SDL_AttachVirtualJoystick(&desc);
+    pad = SDL_OpenJoystick(pad_id);
     if (pad == NULL) give_up("no gamepad");
     SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
     SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
@@ -72,6 +77,27 @@ static void act(const Act *it) {
         event.type = SDL_EVENT_MOUSE_MOTION;
         event.motion.xrel = (float)it->a;
         event.motion.yrel = (float)it->b;
+        event.motion.x = x;
+        event.motion.y = y;
+    } else if (strcmp(it->what, "point") == 0) {
+        event.type = SDL_EVENT_MOUSE_MOTION;
+        event.motion.xrel = (float)it->a - x;
+        event.motion.yrel = (float)it->b - y;
+        event.motion.x = x = (float)it->a;
+        event.motion.y = y = (float)it->b;
+    } else if (strcmp(it->what, "click") == 0) {
+        event.type = it->b != 0 ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+        event.button.button = (Uint8)it->a;
+        event.button.down = it->b != 0;
+        event.button.x = x;
+        event.button.y = y;
+    } else if (strcmp(it->what, "wheel") == 0) {
+        event.type = SDL_EVENT_MOUSE_WHEEL;
+        event.wheel.x = (float)it->a;
+        event.wheel.y = (float)it->b;
+    } else if (strcmp(it->what, "unplug") == 0) {
+        SDL_DetachVirtualJoystick(pad_id);
+        return;
     } else {
         event.type = SDL_EVENT_QUIT;
     }

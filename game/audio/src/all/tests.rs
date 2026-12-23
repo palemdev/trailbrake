@@ -1,5 +1,5 @@
 use super::tools::{Chance, Filter, HIGHEST_RATE, LOWEST_RATE};
-use super::{Pace, Voice, Volumes};
+use super::{example, Pace, Voice, Volumes};
 use math::{vec3, IDENTITY};
 use tb_types::{AidsReport, AxleInfo, Blow, Body, CarInfo, ControlInput, Fault, Snapshot, SurfaceKind, Wheel, RPM_PER_RAD_S};
 
@@ -338,4 +338,17 @@ fn pace_recovers_and_takes_any_number() {
         assert!(pace.next(1500, elapsed) <= 6000);
     }
     assert!(Pace::new(0).next(0, 1.0) <= 1);
+}
+
+/// One sets the volume of the engine and of the tyres by it, so it has to have both.
+#[test]
+fn the_example_has_an_engine_and_tyres() {
+    let mut powers = Vec::new();
+    for (engine, tyres) in [(1.0, 1.0), (1.0, 0.0), (0.0, 1.0), (0.0, 0.0)] {
+        let mut voice = Voice::new(&car(), RATE);
+        voice.set_volumes(Volumes { engine, tyres, around: 0.0 });
+        powers.push(power(&play(&mut voice, Some(&example(&car())), 1.0)));
+    }
+    assert!(powers[1] > 1e-4 && powers[2] > 1e-4);
+    assert!(powers[0] > powers[1] && powers[0] > powers[2] && powers[3] < 1e-9);
 }

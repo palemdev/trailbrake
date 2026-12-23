@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "settings",
+    deps = [
+        "//game/input",
+        "//game/menu",
+        "//game/store",
+        "//sim/math",
+        "//text:tb_text",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":settings",
+    proved = False,
+)

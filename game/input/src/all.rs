@@ -3,6 +3,7 @@
 //!
 //! `Devices` belongs to the main thread, and `Filter` and `Shifter` to the simulation's.
 
+mod controls;
 mod devices;
 mod filter;
 mod motion;
@@ -11,6 +12,7 @@ mod shifter;
 #[cfg(test)]
 mod tests;
 
+pub use controls::{button_name, key_name, Binding, Control, Controls, Refusal};
 pub use devices::Devices;
 pub use filter::Filter;
 pub use motion::Motion;

@@ -1,17 +1,17 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
-use hud::{Hud, Race};
+use hud::{Hud, Race, Style};
 use math::Vec3;
 use session::Reading;
 use tb_backend::{Backend, Error};
 use tb_types::{Aids, CarInfo, LapTimes, Mesh, Phase, Quad, Shape, Texture, Vertex};
 use track::Track;
-use view::{Details, Ghost, Picture, Placed, Shapes, Viewer};
+use view::{Angle, Details, Ghost, Picture, Placed, Shapes, Viewer};
 
 use crate::files::CarShapes;
 
-/// There are fewer angles than this.
-const MOST_ANGLES: usize = 16;
+/// In the order of the settings.
+const ANGLES: [Angle; 4] = [Angle::Chase, Angle::Cockpit, Angle::Bonnet, Angle::Top];
 
 /// One car's camera, display and meshes.
 struct Look {
@@ -31,6 +31,8 @@ pub struct Painter {
     track: Option<Track>,
     scenery: Vec<Placed>,
     outline: Vec<Vec3>,
+    /// Of every display.
+    pub style: Style,
 }
 
 /// What one frame shows.
@@ -44,8 +46,9 @@ impl Painter {
         let letters = canvas::letters();
         let letters = backend.create_texture(letters.width, letters.height, &letters.rgba).map_err(graphics)?;
         let own = Look::new(backend, car, shapes, letters)?;
+        let style = Style { is_mph: false, has_frame_rate: true, throttle: String::new() };
         let mut painter =
-            Painter { own, guest: None, letters, track: None, scenery: Vec::new(), outline: Vec::new() };
+            Painter { own, guest: None, letters, track: None, scenery: Vec::new(), outline: Vec::new(), style };
         painter.own.set_up(&painter.scenery, &painter.outline);
         Ok(painter)
     }
@@ -95,8 +98,18 @@ impl Painter {
         }
     }
 
-    pub fn next_angle(&mut self) {
-        self.guest.as_mut().unwrap_or(&mut self.own).viewer.next_angle();
+    /// The next camera on another drive's car. That on the session's stays.
+    pub fn next_angle_on_guest(&mut self) {
+        if let Some(guest) = &mut self.guest {
+            guest.viewer.next_angle();
+        }
+    }
+
+    /// The camera on the session's car, by its number in the settings.
+    pub fn set_angle(&mut self, number: usize) {
+        if let Some(angle) = ANGLES.get(number) {
+            self.own.turn_to(*angle);
+        }
     }
 
     /// Where the camera of the session's car was in its last picture.
@@ -125,6 +138,7 @@ impl Painter {
         look.hud.set_race(seen.race);
         look.hud.set_aids(seen.aids, latest);
         look.hud.set_automatic(seen.is_automatic);
+        look.hud.set_style(&self.style);
         let quads = if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() };
         Painted { picture, quads }
     }
@@ -157,8 +171,11 @@ impl Look {
 
     /// From the same angle.
     fn look_as(&mut self, other: &Look) {
-        let angle = other.viewer.angle();
-        for _ in 0..MOST_ANGLES {
+        self.turn_to(other.viewer.angle());
+    }
+
+    fn turn_to(&mut self, angle: Angle) {
+        for _ in 0..ANGLES.len() {
             if self.viewer.angle() == angle {
                 break;
             }

@@ -31,6 +31,8 @@ pub struct Loaded {
     pub vertices: usize,
     /// In seconds.
     pub longest_frame: f64,
+    /// What the window system last said meanwhile.
+    pub last_fullscreen: Option<bool>,
 }
 
 /// `None` if the window was closed.
@@ -39,7 +41,7 @@ pub fn load(
     devices: &mut Devices,
     making: Making<(NewTrack, Vec<Piece>)>,
 ) -> Result<Option<Loaded>, String> {
-    let mut frames = Frames { before: Instant::now(), longest: 0.0 };
+    let mut frames = Frames { before: Instant::now(), longest: 0.0, fullscreen: None };
     while !making.is_done() {
         if !frames.next(backend, devices, 0.0)? {
             return Ok(None);
@@ -64,7 +66,7 @@ pub fn load(
         }
     }
     let outline = outline_of(&track.track);
-    Ok(Some(Loaded { track, scenery, outline, vertices, longest_frame: frames.longest }))
+    Ok(Some(Loaded { track, scenery, outline, vertices, longest_frame: frames.longest, last_fullscreen: frames.fullscreen }))
 }
 
 fn outline_of(track: &Track) -> Vec<Vec3> {
@@ -83,6 +85,7 @@ pub fn start(path: &str) -> Result<Making<(NewTrack, Vec<Piece>)>, String> {
 struct Frames {
     before: Instant,
     longest: f64,
+    fullscreen: Option<bool>,
 }
 
 impl Frames {
@@ -94,8 +97,10 @@ impl Frames {
         let mut commands = Vec::new();
         for event in &events {
             devices.handle(event, &mut commands);
-            if *event == Event::Quit {
-                return Ok(false);
+            match *event {
+                Event::Quit => return Ok(false),
+                Event::Fullscreen(is_fullscreen) => self.fullscreen = Some(is_fullscreen),
+                _ => {}
             }
         }
         let stats = backend.stats().map_err(graphics)?;

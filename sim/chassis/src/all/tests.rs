@@ -282,10 +282,16 @@ fn cornering_moves_load_outwards_by_the_closed_form() {
     let (stiff_front, stiff_rear) = corner_at_6(&stiff);
     assert!(stiff_front > front + 50.0 && stiff_rear < rear - 50.0);
 
+    // The share that setups go by.
+    for (params, front, rear) in [(&base, front, rear), (&stiff, stiff_front, stiff_rear)] {
+        assert!(near(front_transfer_share(params), front / (front + rear), 0.003));
+    }
+
     let mut raised = base.clone();
     raised.rear.roll_centre = 0.25;
     let (raised_front, raised_rear) = corner_at_6(&raised);
     assert!(raised_front < front - 50.0 && raised_rear > rear + 50.0);
+    assert!(near(front_transfer_share(&raised), raised_front / (raised_front + raised_rear), 0.003));
 }
 
 #[test]

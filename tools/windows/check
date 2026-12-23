@@ -46,7 +46,7 @@ picture=$made/drive.ppm
 echo "== a drive of 15 s"
 # --mute besides Wine's own silence, in case that ever fails.
 timeout -k 5 900 $wine --window $made/Trailbrake/Trailbrake.exe --mute --script drive --frames 900 \
-    --picture "Z:$PWD/$picture" || { cat "$log" >&2; fail "the drive ended with $?"; }
+    --recordings "Z:$folder/recordings" --picture "Z:$PWD/$picture" || { cat "$log" >&2; fail "the drive ended with $?"; }
 sed 's/^/  /' "$log"
 grep -q ' 0 dropped, 0 faults,' "$log" || fail "the drive dropped ticks or had faults"
 [ "$(head -c 2 $picture)" = P6 ] || fail "there is no picture"

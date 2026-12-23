@@ -44,14 +44,22 @@ RULES = [
     # Tools to look at one package. They may use everything.
     ("game/view/lab", ANY),
     ("game/hud/lab", ANY),
+    ("game/menu/lab", ANY),
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
+    ("game/store/lab", ANY),
     ("game/session", ("sim", "types", "game/input")),
     # Which laps count, and how the present one compares. It hears of them from the session.
     ("game/laps", ("game/session", "sim", *PLAIN)),
+    # Any package may keep files in it, and it knows nothing of what is in them.
+    ("game/store", ()),
     # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),
+    # What a setup may change is in the car's file. It has a page, and files of the player's.
+    ("game/setups", ("game/menu", "game/store", "sim/car_file", "text")),
+    # It has a page, a file and the player's keys, and so it uses the packages for these.
+    ("game/settings", ("game/menu", "game/store", "game/input", "types", "text", *LOWEST)),
     # The screen, the sound and the devices, which know neither the physics nor the backend.
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.

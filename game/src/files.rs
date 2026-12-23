@@ -17,6 +17,8 @@ pub struct NewCar {
     pub number: u64,
     /// `None` if it is too long for a recording.
     pub file: Option<CarFile>,
+    /// What its file says.
+    pub text: String,
     pub info: CarInfo,
     pub shapes: CarShapes,
 }
@@ -42,7 +44,7 @@ pub fn read_car(path: &str) -> Result<NewCar, String> {
     if file.is_none() {
         complain(&format!("{path} is too long to be recorded, so the drive isn't"));
     }
-    Ok(NewCar { car, number: laps::number_of_car(&text), file, info, shapes })
+    Ok(NewCar { car, number: laps::number_of_car(&text), file, text, info, shapes })
 }
 
 pub struct NewTrack {

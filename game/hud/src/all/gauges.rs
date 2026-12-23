@@ -37,6 +37,8 @@ pub(super) const RATE_HEIGHT: f64 = 24.0;
 /// The narrowest window that has room for both panels at full size.
 pub(super) const WIDTH: f64 = 2.0 * PANEL_WIDTH + 3.0 * MARGIN;
 
+const KM_PER_MILE: f64 = 1.609344;
+
 /// The outer ring of the g-meter, so that the inner one is 1 g.
 const DIAL_G: f64 = 1.0 / DIAL_INNER;
 /// A tyre's picture is full at this many times its load at rest.
@@ -63,7 +65,7 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scal
     }
     rev_bar(canvas, &right, hud, snapshot);
     gear(canvas, &right, hud, snapshot);
-    speed(canvas, &right, snapshot);
+    speed(canvas, &right, snapshot, hud.style.is_mph);
     lamps::draw(canvas, &right, &hud.lamps, snapshot);
     pedals(canvas, &right, snapshot);
     steering(canvas, &right, snapshot);
@@ -154,11 +156,12 @@ pub(super) fn gear_name(gear: i32) -> String {
     }
 }
 
-fn speed(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot) {
-    let kmh = KMH_PER_M_S * snapshot.body.velocity.length();
+fn speed(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot, is_mph: bool) {
+    let (unit, name) = if is_mph { (KMH_PER_M_S / KM_PER_MILE, "mph") } else { (KMH_PER_M_S, "km/h") };
+    let speed = unit * snapshot.body.velocity.length();
     let baseline = grid.down(70.0 + SPEED);
-    canvas.text(grid.across(268.0), baseline, Align::Right, grid.scale * SPEED, &fixed(kmh, 0, 999.0), INK);
-    canvas.text(grid.across(272.0), baseline, Align::Left, grid.scale * LABEL, "km/h", QUIET);
+    canvas.text(grid.across(268.0), baseline, Align::Right, grid.scale * SPEED, &fixed(speed, 0, 999.0), INK);
+    canvas.text(grid.across(272.0), baseline, Align::Left, grid.scale * LABEL, name, QUIET);
 }
 
 /// Brake and throttle, side by side as the pedals are.

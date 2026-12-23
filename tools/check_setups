@@ -1,0 +1,281 @@
+#!/usr/bin/python3 -I
+"""Drives the car with setups from all over what a player may choose, and checks that none is one to be afraid of.
+
+    check_setups [CAR_FILE]          ten cars and the page's sentences, for ci.sh: about a minute
+    check_setups --all [CAR_FILE]    150 more at random, 25 minutes
+
+Run the second one when the car, its ranges and limits, the tyres, the aids or the kerbs change. `simlab/setups` writes
+the cars, and the programs that check the car as it is drive them. A setup may miss some of their limits, which were
+drawn close around that car. MISSES says which, by how much, and why. docs/M2-SETUP.md has the design.
+"""
+import collections
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parents[1]
+PROGRAMS = {name.rsplit("/", 1)[-1]: name for name in
+            ("simlab/setups", "simlab", "simlab/ride", "simlab/lap", "game/input/lab")}
+TRACK = "content/tracks/falkenbruch.track"
+# Of simlab. The others are about the program or about parts that no setup changes.
+MANOEUVRES = "coast launch gearing brake abs traction hills skidpad step corner bumps reverse timestep".split()
+
+# Rows of simlab: program's manoeuvre, the row, and what a setup has to keep instead of the row's own limit. A number
+# within the row's own limit is always fine.
+MOST, LEAST = "most", "least"
+MISSES = [
+    # More grip in front than Standard's rear can follow makes ABS and traction control work harder.
+    ("traction", r"its speed after 3 s", LEAST, 0.92, "a locked or open differential puts less power down in a tight turn"),
+    ("traction", r"damp asphalt, 65 km/h: slides", MOST, 1.2, "a loose car slides further before traction control holds it"),
+    ("traction", r"damp asphalt, 75 km/h: slides", MOST, 1.15, "the same"),
+    ("traction", r"both pedals, with ABS", MOST, 1.1, "a short final drive pushes harder against the brakes"),
+    ("abs", r"a pedal pumped four times a second", MOST, 1.04, "the brake balance isn't the best one"),
+    ("abs", r"hands off: most turned", MOST, 1.05, "half on grass, the brake balance pulls the car round a little more"),
+    ("abs", r"furthest aside", MOST, 1.05, "the same, with the driver steering"),
+    ("abs", r"then slid straight on for", LEAST, 0.0, "it only shows that another row has something to catch"),
+    ("hills", r"20% uphill, to 50 km/h", MOST, 1.04, "by the same differential"),
+    ("step", r"time to 90% of it", None, 0.15, "the estimate has no bars, and a car with stiff ones answers sooner"),
+]
+# Checks of the lab, which have no number of their own. The number is in the last row before them that fits the second
+# pattern, at that place among its numbers.
+LAB_MISSES = [
+    (r"with the foot down: not caught", None, None, None, "a calm car is caught even so, which is no fault"),
+    (r"asphalt: 100 km/h comes as soon as by hand", r"^  asphalt, aids", 0, lambda s: s < 5.9, "a longer final drive"),
+    (r"asphalt +(?:60|100) km/h: a key needs at most", r"^  asphalt +KMH ", (4, 3), lambda key, best: key < 1.25 * best,
+     "the filter is made for the car's own brake balance"),
+    (r"left grass +60 km/h: a key needs at most", r"^  left grass +60 ", (3, 2), lambda key, best: key < 1.3 * best, "the same"),
+    (r"left gravel 100 km/h: a key doesn't lock", r"^  left gravel +100 ", 5, lambda slip: slip > -0.5, "the same"),
+    (r"the full brake at \d+ frames", r"^  WHAT .* ", (-2, -1), lambda low, high: low < 0.2 and high < 0.05,
+     "with more brake in front, its tyres slide a little between the pulses, which one hardly feels"),
+    (r"driving off, damp at \d+ frames", r"^  WHAT .* ", (-2, -1), lambda low, high: low < 0.4 and high < 0.37,
+     "with a long final drive the engine pulls just as hard as damp asphalt holds, so the wheels slide a little on their own"),
+    (r"keyboard: gets there without a slide", r"^  keyboard .* s  ", (-1, 2), lambda off, tail: abs(off) < 0.5 and tail < 6.0,
+     "it ends a few centimetres further aside"),
+    (r"one press after 0.3 s: caught", None, None, None, "a slow driver may need a second press in a loose car"),
+]
+
+# The hairpin at 80 km/h.
+MOST_TAIL = 20.0
+# The speeds in km/h at which a car may spin that brakes into a bend, by aids and road. Standard has 90, 85, 110, 100.
+SPINS = {"none level": 85, "none downhill": 80, "ABS level": 100, "ABS downhill": 90}
+# Of the cars just outside the limits, at least this share is worse than that, or the limits are too tight.
+WORSE_OUTSIDE = 0.25
+# Tyres that are driven hard differ. The rear ones have this much of their grip, for Standard and Steady.
+WORN_REAR = 0.987
+
+# What the setup's page says in WORDS. The numbers of SENTENCES are held to it, so change both together.
+WORDS = "game/setups/src/all/words.rs"
+SAID = [
+    "Softer: the front grips more and the car turns in willingly. Stiffer: it runs wide sooner and stays calm.",
+    "Stiffer: the tail helps to turn. Softer: it stays put, and you can go on the throttle earlier.",
+    "They work like the front bar. Stiffer ones also make the car lean less. Change both ends to keep the balance.",
+    "They work like the rear bar. Stiffer ones also make the car lean less. Change both ends to keep the balance.",
+    "More: both rear wheels push alike, and the car runs wide out of corners. Less: it turns better under power.",
+    "More: the car stays straighter when you lift or brake. Less: it turns in more easily.",
+    "The front's share. More: stable on the brakes. Less: the tail comes round when you brake into a corner.",
+    "More: it pulls harder and shifts more often. Less: fewer shifts.",
+]
+# With one step more of a value, a number goes up (1) or down (-1).
+SENTENCES = [
+    ("FrontBar", "grip on a circle", -1), ("FrontBar", "tail", -1), ("FrontBar", "lean", -1),
+    ("RearBar", "tail", 1), ("RearBar", "slide on the throttle", 1), ("RearBar", "lean", -1),
+    ("FrontSpring", "tail", -1), ("FrontSpring", "lean", -1),
+    ("RearSpring", "tail", 1), ("RearSpring", "lean", -1),
+    ("PowerRamp", "steering", 1),
+    ("CoastRamp", "tail", -1), ("CoastRamp", "tail with ABS", -1),
+    ("BrakeBias", "tail", -1), ("BrakeBias", "tail with ABS", -1),
+    ("FinalRatio", "time to 100 km/h", -1),
+]
+
+
+def numbers(text):
+    return [float(number) for number in re.findall(r"(?<![\w.])-?\d+(?:\.\d+)?(?:e-?\d+)?(?![\w.])", text)]
+
+
+class Check:
+    def __init__(self, folder, is_whole):
+        self.folder = folder
+        self.is_whole = is_whole
+        self.failed = 0
+        self.missed = collections.Counter()
+
+    def run(self, program, *words):
+        path = TOP / "bazel-bin" / PROGRAMS[program] / program
+        done = subprocess.run(["nice", str(path), *words], capture_output=True, text=True, cwd=TOP)
+        if done.returncode not in (0, 1) or "panicked" in done.stderr:
+            self.fail(f"{program} {' '.join(words)} exits with {done.returncode}: {done.stderr.strip()[-300:]}")
+        return done.stdout
+
+    def path(self, name):
+        return str(self.folder / f"{name}.car")
+
+    def fail(self, text):
+        self.failed += 1
+        print(f"  FAIL  {text}", flush=True)
+
+    def require(self, holds, text):
+        if not holds:
+            self.fail(text)
+
+    # What a car does.
+
+    def simlab(self, name):
+        for manoeuvre in MANOEUVRES:
+            for line in self.run("simlab", manoeuvre, self.path(name)).splitlines():
+                if line.startswith("  FAIL  ") and not self.is_known(manoeuvre, line):
+                    self.fail(f"{name}: simlab {manoeuvre}: {' '.join(line.split()[1:])}")
+
+    def is_known(self, manoeuvre, line):
+        value, limit = (numbers(part)[-1 if at == 0 else 0] if numbers(part) else None
+                        for at, part in enumerate(re.sub(r"\([^)]*\)", "", line).split(", expected ")[:2])) \
+            if ", expected " in line else (None, None)
+        for where, row, side, share, _ in MISSES:
+            if where != manoeuvre or not re.search(row, line) or value is None or limit is None:
+                continue
+            is_near = {MOST: value <= share * limit, LEAST: value >= share * limit,
+                       None: abs(value / limit - 1.0) <= share}[side]
+            if is_near:
+                self.missed[f"{manoeuvre}: {row}"] += 1
+                return True
+        return False
+
+    def lab(self, name):
+        """All of the lab but the hairpins, which `tails` judges."""
+        lines = self.run("lab", "all", self.path(name)).splitlines()
+        for at, line in enumerate(lines):
+            if not line.startswith("  FAIL  ") or re.search(r"  FAIL  (hairpin|trail) with", line):
+                continue
+            if not self.is_known_in_lab(line, lines[:at]):
+                self.fail(f"{name}: lab: {line.split('  FAIL  ')[1]}")
+        self.tails(name, lines)
+
+    def is_known_in_lab(self, line, before):
+        for check, row, places, holds, _ in LAB_MISSES:
+            found = re.search(check, line)
+            if not found:
+                continue
+            if row is not None:
+                kmh = re.search(r"(\d+) km/h", line)
+                what = re.search(r"FAIL  (.*?) at \d+ frames", line)
+                row = row.replace("KMH", kmh.group(1) if kmh else "").replace("WHAT", what.group(1) if what else "")
+                rows = [numbers(old) for old in before if re.search(row, old)]
+                places = places if isinstance(places, tuple) else (places,)
+                if not rows or not all(holds(*(values[place] for place in places)) for values in rows[-1:]):
+                    return False
+            self.missed[f"lab: {check}"] += 1
+            return True
+        return False
+
+    def tails(self, name, lines):
+        tails = hairpin(lines)
+        self.require(len(tails) == 8 and max(tails) < MOST_TAIL, f"{name}: the tail comes round in the hairpin: {tails}")
+        for way, (speed, _) in spins(lines).items():
+            self.require(speed >= SPINS[way], f"{name}: spins at {speed:.0f} km/h, {way}, and may at {SPINS[way]}")
+
+    def laps(self, name):
+        # A driver who has practised comes closer to the limit, and takes five times as long.
+        first = [] if self.is_whole else ["unpractised"]
+        for words in (first, ["unpractised", "aids"], ["unpractised", "aids", "keys"]):
+            text = self.run("lap", TRACK, "laps", "2", *words, "car", self.path(name))
+            laps = re.findall(r"^ +\d+ +(\d+\.\d+) .*%\s+(\d+)(?:\s+from rest)?\s*$", text, re.M)
+            is_on = "beside the track: 0.00 s on run-off, 0.00 s on grass, 0.00 s on gravel" in text
+            self.require(len(laps) == 2 and all(off == "0" for _, off in laps) and is_on,
+                         f"{name}: laps {' '.join(words)}: {laps or text[-200:]}")
+
+    # What the page says.
+
+    def told(self, name):
+        """The numbers that SENTENCES speak of."""
+        trail = spins(self.run("lab", "trail", self.path(name)).splitlines())
+        plane = self.run("ride", "plane", self.path(name))
+        traction = self.run("simlab", "traction", self.path(name))
+        pad = self.run("simlab", "skidpad", self.path(name))
+        wide = plane.split("circle of 150 m")[1]
+        return {
+            "tail": trail["none level"][1],
+            "tail with ABS": trail["ABS level"][1],
+            "grip on a circle": float(re.search(r"peak lateral acceleration +([\d.]+)", pad).group(1)),
+            "lean": float(re.search(r"roll ([\d.]+) deg/g", plane).group(1)),
+            "steering": float(re.search(r"0\.5 g +([\d.]+) deg", wide).group(1)),
+            "slide on the throttle": float(re.search(r"damp asphalt, 65 km/h: slides +([\d.]+) deg, expected", traction).group(1)),
+            "time to 100 km/h": float(re.search(r"(?:ok|FAIL) +asphalt, to 100 km/h +([\d.]+)", traction).group(1)),
+        }
+
+    def sentences(self, pool, names):
+        values = sorted({value for value, _, _ in SENTENCES})
+        cars = [f"{side}-{value}" for value in values for side in ("more", "less")]
+        missing = [car for car in cars if car not in names]
+        self.require(not missing, f"no such steps from Standard: {missing}")
+        words = (TOP / WORDS).read_text()
+        for said in SAID:
+            self.require(f'"{said}"' in words, f"{WORDS} no longer says: {said}")
+        cars = [car for car in cars if car in names]
+        told = dict(zip(cars, pool.map(self.told, cars)))
+        for value, what, sign in SENTENCES:
+            if f"more-{value}" in told and f"less-{value}" in told:
+                more, less = told[f"more-{value}"][what], told[f"less-{value}"][what]
+                print(f"  {value:12} {what:22} {less:8.3f} to {more:8.3f}")
+                self.require(sign * (more - less) > 0, f"more of {value} takes {what} the wrong way: {less} to {more}")
+
+    def worn(self, name):
+        text = Path(self.path(name)).read_text()
+        front, rear = text.split("\n[rear_tyre]\n")
+        rear = re.sub(r"^(grip_(?:forward|left) = )([\d.]+)", lambda old: f"{old[1]}{float(old[2]) * WORN_REAR:.5f}", rear, flags=re.M)
+        Path(self.path(f"{name}-worn")).write_text(front + "\n[rear_tyre]\n" + rear)
+        tails = hairpin(self.run("lab", "hairpin", self.path(f"{name}-worn")).splitlines())
+        self.require(tails and max(tails) < MOST_TAIL, f"{name} with 1.3% less grip behind: the tail comes round: {tails}")
+
+    def is_worse(self, name):
+        lines = self.run("lab", "hairpin", self.path(name)).splitlines() + self.run("lab", "trail", self.path(name)).splitlines()
+        return max(hairpin(lines)) >= MOST_TAIL or any(speed < SPINS[way] for way, (speed, _) in spins(lines).items())
+
+
+def hairpin(lines):
+    rows = [re.match(r"  (?:stick   |keyboard) +(?:0\.0|0\.4|0\.7|1\.0) +(\d+) +-\d\.\d\d +-\d\.\d\d +\d+ ", line) for line in lines]
+    return [float(row.group(1)) for row in rows if row][:8]
+
+
+def spins(lines):
+    """By aids and road, for the stick: the speed at which the car spins, and the tail at 80 km/h."""
+    rows = [re.match(r"  (none|ABS ) +(level|downhill) +stick +(\d+) +([\d.]+) ", line) for line in lines]
+    return {f"{row.group(1).strip()} {row.group(2)}": (float(row.group(3)), float(row.group(4))) for row in rows if row}
+
+
+def main():
+    words = [word for word in sys.argv[1:] if word != "--all"]
+    is_whole = "--all" in sys.argv[1:]
+    car = words[0] if words else "content/cars/roadster.car"
+    # Each by itself, since building them together would share no more.
+    for package in PROGRAMS.values():
+        subprocess.run([TOP / "tools/rbuild", "build", f"//{package}"], check=True, cwd=TOP, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(max(2, (os.cpu_count() or 4) * 2 // 3)) as pool:
+        check = Check(Path(folder), is_whole)
+        listed = [line.split() for line in check.run("setups", car, folder, "150" if is_whole else "9").splitlines()]
+        names = [line[0] for line in listed]
+        outside = [name for name in names if name.startswith("outside")]
+        special = ["standard", "steady", "lively", "softest", "stiffest", "loosest-on-brakes", "loosest-on-throttle"]
+        drawn = [name for name in names if re.match(r"near|random", name)]
+        driven = special + (drawn + [name for name in names if re.match(r"most|least", name)] if is_whole else drawn[:3])
+        print(f"{len(driven)} cars that a player may have")
+        jobs = [pool.submit(what, name) for name in driven for what in (check.simlab, check.lab, check.laps)]
+        jobs += [pool.submit(check.worn, name) for name in ("standard", "steady")]
+        worse = list(pool.map(check.is_worse, outside if is_whole else []))
+        for job in jobs:
+            job.result()
+        for row, count in sorted(check.missed.items()):
+            print(f"  {count:4} a little past their limit: {row}")
+        if is_whole:
+            print(f"{sum(worse)} of {len(worse)} cars just outside the limits are worse than a player may have")
+            check.require(sum(worse) >= WORSE_OUTSIDE * len(worse), "the limits are too tight")
+        print("what the page says, one step less and one step more")
+        check.sentences(pool, names)
+    print(f"check_setups: {check.failed} failed" if check.failed else "check_setups: everything passes")
+    return 1 if check.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

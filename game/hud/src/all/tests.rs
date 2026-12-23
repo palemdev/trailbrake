@@ -5,7 +5,7 @@ use super::number::{clock, difference, fixed, short};
 use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, GREEN, INK, QUIET};
 use super::tyre::{grip, Grip};
-use super::{Hud, Race, Rival, Sector};
+use super::{Hud, Race, Rival, Sector, Style};
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
 use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
@@ -479,6 +479,37 @@ fn a_tyre_shows_its_temperature_and_its_tread() {
 }
 
 #[test]
+fn each_tyre_has_its_own_numbers() {
+    let sheet = Sheet::new();
+    let mut snapshot = driving();
+    for (i, (temperature, wear)) in [(41.0, 0.125), (52.0, 0.25), (63.0, 0.375), (68.0, 0.5)].into_iter().enumerate() {
+        (snapshot.wheels[i].tread_temperature, snapshot.wheels[i].wear) = (temperature, wear);
+    }
+    let shown = quads(&snapshot);
+    // Text to the outside of each picture, whose foot is at 952 in front and 1036 behind. The tread's bar is between them.
+    for (digits, height, from, bar, foot) in [
+        ("41", 56.0, 45.0, 94.0, 952.0),
+        ("52", 48.0, 190.0, 185.0, 952.0),
+        ("63", 40.0, 45.0, 94.0, 1036.0),
+        ("68", 32.0, 190.0, 185.0, 1036.0),
+    ] {
+        let mut read = String::new();
+        for quad in &shown {
+            let (x, y) = (quad.x as f64, quad.y as f64);
+            for digit in b'0'..=b'9' {
+                if let Some(cell) = size_of(&sheet, 13.0).cell(digit) {
+                    if x >= from && x < from + 45.0 && y > foot - 64.0 && y < foot && shows(&sheet, quad, cell) {
+                        read.push(digit as char);
+                    }
+                }
+            }
+        }
+        assert!(read == digits, "{read} for {digits}");
+        assert!(count_at(&shown, bar, foot - height, 3.0, height) == 1);
+    }
+}
+
+#[test]
 fn only_letters_that_exist_are_written() {
     let hud = Hud::new(&car(), WHITE);
     let sheet = Sheet::new();
@@ -499,13 +530,38 @@ fn only_letters_that_exist_are_written() {
 }
 
 #[test]
+fn the_driver_chooses_the_style() {
+    let mut hud = Hud::new(&car(), WHITE);
+    let mut stalled = driving();
+    stalled.is_stalled = true;
+    let count = |hud: &Hud, snapshot: &Snapshot| hud.quads(snapshot, Phase::Running, 144.0, FULL_HD).len();
+    let (before, before_stalled) = (count(&hud, &driving()), count(&hud, &stalled));
+    let mut style = Style { is_mph: true, has_frame_rate: true, throttle: String::from("right trigger or \u{fc}W") };
+    hud.set_style(&style);
+    // 120 km/h are 75 mph, which has one digit less and one letter less. A letter that the typeface lacks is a question mark.
+    assert!(count(&hud, &driving()) == before - 2);
+    assert!(count(&hud, &stalled) == before_stalled - 2 + 4);
+    // `144 fps` has six letters on a panel of 7 quads.
+    style.has_frame_rate = false;
+    hud.set_style(&style);
+    assert!(count(&hud, &driving()) == before - 2 - 6 - 7);
+    // The longest name of a key stays on the panel, which is 480 wide in the middle.
+    style.throttle = "WW ".repeat(30);
+    hud.set_style(&style);
+    for quad in hud.quads(&stalled, Phase::Running, 144.0, FULL_HD) {
+        let is_advice = quad.y > 151.0 + 60.0 && quad.y < 151.0 + 104.0 && quad.x > 400.0 && quad.x < 1500.0;
+        assert!(!is_advice || (quad.x >= 720.0 && quad.x + quad.w <= 1200.0));
+    }
+}
+
+#[test]
 fn a_stalled_engine_is_explained() {
     let hud = Hud::new(&car(), WHITE);
     let count = |snapshot: &Snapshot, phase: Phase| hud.quads(snapshot, phase, 60.0, FULL_HD).len();
     let mut stalled = driving();
     stalled.is_stalled = true;
-    // "Engine stalled" and what to do have 13 and 40 letters, on a panel of 7 quads.
-    assert!(count(&stalled, Phase::Running) == count(&driving(), Phase::Running) + 13 + 40 + 7);
+    // "Engine stalled" and what to do have 13 and 37 letters, on a panel of 7 quads.
+    assert!(count(&stalled, Phase::Running) == count(&driving(), Phase::Running) + 13 + 37 + 7);
     assert!(count(&stalled, Phase::Paused) == count(&driving(), Phase::Paused));
     // Beside a menu, the display is the same but for messages.
     assert!(count(&driving(), Phase::Paused) == count(&driving(), Phase::Running));

@@ -5,6 +5,15 @@
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PadId(pub u32);
 
+/// What a gamepad's buttons are called.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PadKind {
+    /// A, B, X and Y, as on most.
+    Xbox,
+    /// Cross, circle, square and triangle.
+    PlayStation,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Event {
     Quit,
@@ -13,14 +22,17 @@ pub enum Event {
     /// Whether the window has the focus now.
     Focus(bool),
     Minimised(bool),
+    /// Whether the window covers the monitor now, whoever asked for it.
+    Fullscreen(bool),
     /// SDL's number of the key's place on the keyboard. Repeats are left out.
     Key { scancode: u32, down: bool },
-    /// Relative, in pixels, to the right and down.
-    MouseMove { x: f32, y: f32 },
-    /// SDL's number of the button: 1 is left, 2 middle and 3 right.
-    MouseButton { button: u32, down: bool },
+    /// By how many pixels, to the right and down. `at` is the pointer's place in pixels from the window's top left, also
+    /// outside of it while a button is held. While the mouse is captured, it means nothing.
+    MouseMove { x: f32, y: f32, at: [i32; 2] },
+    /// SDL's number of the button: 1 is left, 2 middle and 3 right. `at` is as above.
+    MouseButton { button: u32, down: bool, at: [i32; 2] },
     MouseWheel { x: f32, y: f32 },
-    PadAdded(PadId),
+    PadAdded { pad: PadId, kind: PadKind },
     PadRemoved(PadId),
     /// SDL's number of the button's place on the gamepad.
     PadButton { pad: PadId, button: u32, down: bool },

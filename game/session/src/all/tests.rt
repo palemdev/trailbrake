@@ -1252,6 +1252,14 @@ fn the_real_thread_steps_pauses_and_stops() {
     thread::sleep(Duration::from_millis(50));
     let changed = session.read();
     assert!(changed.latest.epoch == 2 && changed.reloads == 1 && changed.phase == Phase::Paused);
+    // Only the next set is cold.
+    let warmth = || session.read().latest.wheels[0].tread_temperature;
+    session.set_new_tyres(NewTyres::Cold);
+    thread::sleep(Duration::from_millis(50));
+    assert!(warmth() > 40.0);
+    session.reset();
+    thread::sleep(Duration::from_millis(50));
+    assert!((warmth() - 20.0).abs() < 1e-9);
     let mut notes = Vec::new();
     session.take_notes(&mut notes);
     assert!(notes[0] == Note::Jump(Jump::Start) && samples_in(&notes).len() > 7);

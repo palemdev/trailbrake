@@ -1,10 +1,12 @@
 # The page on itch.io
 
-Releases are manual, by the owner, since 2026-12-23. Agents prepare the build, the texts and the pictures. They don't create or change the page, and they don't run `tools/publish`.
+An agent makes each release, and only after the owner's go-ahead for that very release. The same holds for creating or changing the page.
 
 ## The first time
 
-1. Go to [itch.io/game/new](https://itch.io/game/new), signed in as StrikeSide, and fill in:
+The page can only be made in a browser that is signed in as StrikeSide, by the owner or by an agent that they told to.
+
+1. Go to [itch.io/game/new](https://itch.io/game/new) and fill in:
 
    | Field | Value |
    |---|---|
@@ -29,12 +31,15 @@ Releases are manual, by the owner, since 2026-12-23. Agents prepare the build, t
 
 ## Each release
 
-```sh
-cd ~/Projects/trailbrake
-tools/publish
-```
+1. The agent says which commit of `main` it would release, and what is new since the last one.
+2. The owner gives the go-ahead.
+3. The agent runs this in a clean checkout of that commit:
 
-It runs all tests, builds both downloads, shows the version, and uploads only after you type `yes`. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if the page isn't restricted. `tools/publish --local` only makes the two zip files in `target/release`.
+   ```sh
+   tools/publish --approved COMMIT
+   ```
+
+It runs all tests, builds both downloads and uploads them. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if the page isn't restricted. `tools/publish --local` only makes the two zip files in `target/release`.
 
 People with the itch app get the update by themselves. The others download it again.
 

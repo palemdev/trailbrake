@@ -1,6 +1,6 @@
 # Windows and itch.io
 
-Status: approved by the owner on 2026-12-23. It brought forward the Windows decision that [the plan](PLAN.md) had at M3. The game builds and runs on Windows, and everything for the first release is ready. The owner publishes it.
+Status: approved by the owner on 2026-12-23. It brought forward the Windows decision that [the plan](PLAN.md) had at M3. The game builds and runs on Windows, and everything for the first release is ready. It waits for the owner's go-ahead.
 
 **Goal:** someone with a Windows PC gets a link, installs the alpha without help, drives, and can send back a useful report.
 
@@ -81,7 +81,7 @@ It covers NVIDIA only. Among the first testers there should be an AMD and an Int
 
 ### 4. Put it on itch.io: prepared
 
-The owner does this by hand. [ITCH.md](ITCH.md) has the steps and the page's text, and `tools/publish` checks, builds and uploads.
+It waits for the owner's go-ahead. [ITCH.md](ITCH.md) has the steps and the page's text, and `tools/publish` checks, builds and uploads.
 
 - **Channels:** `windows-alpha` and `linux-alpha`. The version is the date and the commit, and the game shows the same one.
 - **Linux:** `tools/release/linux` packs the proved game. It needs glibc 2.34, so Ubuntu 22.04 or later, and a processor with AVX2. SDL is Valve's build from the Steam runtime, since Arch's only runs on the newest systems.
@@ -108,7 +108,7 @@ By the owner on 2026-12-23:
 - **The page is restricted, with a password that is part of the link:** one link for everybody, and it can be withdrawn. It can become public once the car's feel is accepted (M1c).
 - **There is a Linux download too.**
 - **Steps 1 and 2 began at once.** The first upload waits until the owner has accepted M1b and driven the game on Windows. M1b was accepted the same day, and the film of a lap on Office One took the place of the drive.
-- **Releases on itch.io are manual,** by the owner, for now.
+- **Each release on itch.io needs the owner's go-ahead.** An agent then does it.
 
 ## Not in this plan
 

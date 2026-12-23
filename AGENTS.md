@@ -24,7 +24,7 @@ Whenever something is ready for the owner to test, run `tools/install-test`. It 
 
 ## Releases on itch.io
 
-Only the owner publishes, by hand. Prepare the build, texts and pictures ([docs/ITCH.md](docs/ITCH.md)), and never run `tools/publish` without `--local`, `butler push`, or change the page.
+An agent does the release, but only after the owner's go-ahead for that very release. Say which commit it is and what is new, wait for their answer, and then run `tools/publish --approved COMMIT`. An earlier go-ahead, a merge or passing tests don't count, and changes to the page need one too. Without it, only `tools/publish --local` is allowed. [docs/ITCH.md](docs/ITCH.md) has the steps.
 
 ## Before you write Rattle
 

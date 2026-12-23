@@ -1,8 +1,9 @@
 #!/bin/bash
-# Uploads the game for Windows and Linux to its page on itch.io. Only the owner runs it, by hand.
+# Uploads the game for Windows and Linux to its page on itch.io. Every release needs the owner's go-ahead.
 #
-#   tools/publish           checks and builds everything, asks, and uploads
-#   tools/publish --local   only makes target/release/Trailbrake-{windows,linux}.zip, and contacts nobody
+#   tools/publish                     checks and builds everything, asks, and uploads
+#   tools/publish --approved COMMIT   the same without asking, for an agent that the owner told to release this commit
+#   tools/publish --local             only makes target/release/Trailbrake-{windows,linux}.zip, and contacts nobody
 #
 # It uploads what is on GitHub's main, and nothing if the page is open to everybody. docs/ITCH.md has the page's text.
 set -euo pipefail
@@ -24,13 +25,17 @@ is_restricted() {
 
 # One function, called by the last line, so that no part of this file does anything by itself.
 main() {
-    case ${1:-} in
-        --local) local_only=1 ;;
-        "") local_only= ;;
-        *) sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    local_only= approved=
+    case "$#${1:-}" in
+        0) ;;
+        1--local) local_only=1 ;;
+        2--approved) approved=$2 ;;
+        *) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
     if [ -z "$local_only" ]; then
-        [ -t 0 ] || stop "it needs a person to confirm"
+        [ -n "$approved" ] || [ -t 0 ] || stop "it needs the owner to confirm, or --approved COMMIT"
+        [ -z "$approved" ] || { [[ $approved =~ ^[0-9a-f]{7,40}$ ]] && [[ $(git rev-parse HEAD) = "$approved"* ]]; } ||
+            stop "the approved commit isn't the one that is checked out"
         [ -z "$(git status --porcelain)" ] || stop "there are uncommitted changes"
         git fetch -q origin main
         [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "this isn't the main of GitHub"
@@ -57,8 +62,10 @@ main() {
     butler validate --platform linux --arch amd64 target/release/linux/Trailbrake
     [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed meanwhile"
     is_restricted || stop "the page isn't restricted any more"
-    read -rp "Upload $version to $page? Type yes: " answer
-    [ "$answer" = yes ] || stop "not confirmed"
+    if [ -z "$approved" ]; then
+        read -rp "Upload $version to $page? Type yes: " answer
+        [ "$answer" = yes ] || stop "not confirmed"
+    fi
     butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
     butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
     butler status "$page"

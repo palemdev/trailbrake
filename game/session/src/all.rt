@@ -9,16 +9,22 @@
 #![dialect(Rust)]
 
 mod clock;
+mod course;
 mod runner;
+mod tape;
 #[cfg(test)]
 mod tests;
 
-use runner::{News, Orders, Runner};
+pub use course::{Course, Stand};
+pub use tape::{Jump, Tape};
+
+use replay::CarFile;
+use runner::{News, Orders, Prepared, Runner};
 use sim::Car;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tb_types::{Phase, RawInput, Road, Snapshot};
+use tb_types::{LapTimes, Phase, RawInput, Snapshot};
 
 /// What the thread saw of its own timing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,50 +45,51 @@ pub struct Reading {
     /// Where between them the picture should be now, from 0 to 1. It is 1 across two epochs.
     pub share: f64,
     pub phase: Phase,
+    /// `None` on a road without laps.
+    pub laps: Option<LapTimes>,
+    /// What began the latest epoch.
+    pub last_jump: Jump,
+    /// How often another car took the place of the first. `latest` is of the car that came last.
+    pub reloads: u64,
+    /// It lies on its side or its roof, and doesn't get up by itself.
+    pub has_rolled_over: bool,
 }
 
 struct Shared {
     orders: Orders,
     previous: Snapshot,
-    latest: Snapshot,
-    /// When the latest was due, in microseconds since the start.
-    latest_at: u64,
-    is_faulted: bool,
+    /// The latest snapshot and what goes with it. Its time is in microseconds since the start.
+    news: News,
 }
 
 impl Shared {
-    fn new(first: Snapshot) -> Shared {
-        let orders = Orders { raw: RawInput::NONE, is_paused: false, wants_reset: false, should_stop: false };
-        Shared { orders, previous: first, latest: first, latest_at: 0, is_faulted: false }
-    }
-
-    /// For the car's thread. A reset is given once.
-    fn take_orders(&mut self) -> Orders {
-        let orders = self.orders;
-        self.orders.wants_reset = false;
-        orders
+    fn new(first: News) -> Shared {
+        Shared { orders: Orders::new(), previous: first.snapshot, news: first }
     }
 
     fn publish(&mut self, news: &News) {
-        self.previous = self.latest;
-        self.latest = news.snapshot;
-        self.latest_at = news.at;
-        self.is_faulted = news.is_faulted;
+        self.previous = self.news.snapshot;
+        self.news = *news;
     }
 
     fn reading(&self, now: u64) -> Reading {
-        let is_one_run = self.previous.epoch == self.latest.epoch;
+        let news = &self.news;
+        let is_one_run = self.previous.epoch == news.snapshot.epoch;
         Reading {
             previous: self.previous,
-            latest: self.latest,
-            share: if is_one_run { clock::share(now, self.latest_at) } else { 1.0 },
-            phase: if self.is_faulted {
+            latest: news.snapshot,
+            share: if is_one_run { clock::share(now, news.at) } else { 1.0 },
+            phase: if news.is_faulted {
                 Phase::Faulted
             } else if self.orders.is_paused {
                 Phase::Paused
             } else {
                 Phase::Running
             },
+            laps: news.laps,
+            last_jump: news.last_jump,
+            reloads: news.reloads,
+            has_rolled_over: news.has_rolled_over,
         }
     }
 }
@@ -95,15 +102,18 @@ pub struct Session {
 }
 
 impl Session {
-    /// `None` if the car isn't valid.
+    /// `None` if the car isn't valid. `tape` hears of all that happens, and `()` is one that records nothing. `file` is
+    /// only for the tape.
     #[unconfined]
-    pub fn start<R: Road + Send + 'static>(car: Car, road: R) -> Option<Session> {
-        if !car.is_valid() {
-            return None;
-        }
+    pub fn start<C, T>(car: Car, file: Option<CarFile>, course: C, tape: T) -> Option<Session>
+    where
+        C: Course + Send + 'static,
+        T: Tape + Send + 'static,
+    {
+        let prepared = Prepared::of(car, file)?;
         let start = Instant::now();
-        let runner = Runner::new(car, road, 0);
-        let shared = Arc::new(Mutex::new(Shared::new(runner.latest)));
+        let runner = Runner::new(prepared, course, tape, 0);
+        let shared = Arc::new(Mutex::new(Shared::new(runner.news(0))));
         let its_shared = shared.clone();
         let thread = thread::spawn(move || run(&its_shared, runner, &start));
         Some(Session { shared, start, thread: Some(thread) })
@@ -117,6 +127,25 @@ impl Session {
     /// Back to the start, at rest. Shifts that `drive` was told of before don't count any more. A pause stays.
     pub fn reset(&self) {
         self.shared.lock().unwrap().orders.wants_reset = true;
+    }
+
+    /// Back to where the car was last on the road, at rest and facing along the track. The run goes on, but its lap doesn't
+    /// count. After three faults only a reset helps.
+    pub fn recover(&self) {
+        self.shared.lock().unwrap().orders.wants_recovery = true;
+    }
+
+    /// Goes on with another car, which stands where the last one was, and with laps from none. False if it isn't valid, and then nothing changes.
+    /// This takes a little time, but the thread of the car doesn't wait for it.
+    pub fn change_car(&self, car: Car, file: Option<CarFile>) -> bool {
+        let Some(prepared) = Prepared::of(car, file) else { return false };
+        self.shared.lock().unwrap().orders.next_car = Some(prepared);
+        true
+    }
+
+    /// For tests: the next step fails, as if the car's state had gone bad.
+    pub fn provoke_fault(&self) {
+        self.shared.lock().unwrap().orders.wants_fault = true;
     }
 
     /// Shifts that `drive` is told of during a pause don't count.
@@ -157,10 +186,10 @@ fn micros(since: &Instant) -> u64 {
 
 /// The thread of the car.
 #[unconfined]
-fn run<R: Road>(shared: &Mutex<Shared>, mut runner: Runner<R>, start: &Instant) -> Timing {
+fn run<C: Course, T: Tape>(shared: &Mutex<Shared>, mut runner: Runner<C, T>, start: &Instant) -> Timing {
     let mut longest = 0;
     loop {
-        let orders = shared.lock().unwrap().take_orders();
+        let orders = shared.lock().unwrap().orders.take();
         if orders.should_stop {
             return Timing {
                 steps: runner.steps,
@@ -170,7 +199,7 @@ fn run<R: Road>(shared: &Mutex<Shared>, mut runner: Runner<R>, start: &Instant) 
             };
         }
         let before = micros(start);
-        let news = runner.turn(before, &orders);
+        let news = runner.turn(before, orders);
         let after = micros(start);
         if let Some(news) = news {
             longest = longest.max(after - before);

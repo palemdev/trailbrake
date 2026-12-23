@@ -122,6 +122,8 @@ fn obey(commands: &[Command], session: &Session, viewer: &mut Viewer) -> bool {
                 Phase::Faulted => {}
             },
             Command::NextCamera => viewer.next_angle(),
+            // Nothing asks for it yet.
+            Command::ReloadCar => {}
         }
     }
     true

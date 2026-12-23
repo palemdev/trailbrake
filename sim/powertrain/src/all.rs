@@ -18,6 +18,8 @@ pub struct PowertrainParams {
     /// Torque in N m that a closed throttle takes, by engine speed.
     pub engine_braking: Lut,
     pub engine_inertia: f64,
+    /// Only for the sound.
+    pub cylinders: u32,
     pub idle_speed: f64,
     /// Fuel is cut above this, in rad/s.
     pub speed_limit: f64,
@@ -48,6 +50,8 @@ impl PowertrainParams {
 
     fn has_valid_engine(&self) -> bool {
         is_within(self.engine_inertia, 0.01, 10.0)
+            && self.cylinders >= 1
+            && self.cylinders <= 16
             && is_within(self.idle_speed, 20.0, 500.0)
             && is_within(self.speed_limit, 2.0 * self.idle_speed, 3000.0)
             && is_within(self.clutch_capacity, 1.0, 1e5)
@@ -135,6 +139,8 @@ pub struct PowertrainOutput {
     pub brake_torque: [f64; 4],
     pub drive_torque: [f64; 4],
     pub clutch_torque: f64,
+    /// On the crankshaft without the clutch.
+    pub engine_torque: f64,
 }
 
 /// The state at rest, idling in first gear.
@@ -157,7 +163,7 @@ pub fn initial(params: &PowertrainParams) -> PowertrainState {
 pub fn step(params: &PowertrainParams, state: &mut PowertrainState, input: &PowertrainInput) -> PowertrainOutput {
     let dt = clamp(input.dt, 0.0, 0.1);
     if !(dt > 0.0) {
-        return PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [0.0; 4], clutch_torque: 0.0 };
+        return PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [0.0; 4], clutch_torque: 0.0, engine_torque: 0.0 };
     }
     let asked = clamp(input.throttle, 0.0, 1.0);
     gearbox::advance(params, state, input.shift_up, input.shift_down, dt);

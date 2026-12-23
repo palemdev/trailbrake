@@ -31,6 +31,7 @@ stop_stiffness = 200000
 roll_centre = 0.04
 unsprung_mass = 28
 tyre_radius = 0.306
+tyre_width = 0.205
 tyre_stiffness = 200000
 tyre_damping = 300
 camber = -0.07 : -0.010, 0 : -0.035, 0.06 : -0.059
@@ -49,12 +50,14 @@ stop_stiffness = 200000
 roll_centre = 0.08
 unsprung_mass = 32
 tyre_radius = 0.306
+tyre_width = 0.205
 tyre_stiffness = 210000
 tyre_damping = 300
 camber = 0 : -0.026
 toe = -0.07 : 0.001, 0.06 : 0.003
 
 [powertrain]
+cylinders = 4
 torque = 0 : 60, 576 : 215, 838 : 150
 engine_braking = 0 : 0, 105 : 12, 785 : 55
 engine_inertia = 0.12
@@ -159,7 +162,7 @@ fn reads_every_field() {
     assert!(axle.spring == 36800.0 && axle.bump_damping == 2930.0 && axle.rebound_damping == 4690.0);
     assert!(axle.anti_roll == 3000.0 && axle.bump_travel == 0.06 && axle.droop_travel == 0.07);
     assert!(axle.stop_stiffness == 200000.0 && axle.roll_centre == 0.08 && axle.unsprung_mass == 32.0);
-    assert!(axle.tyre_radius == 0.306 && axle.tyre_stiffness == 210000.0 && axle.tyre_damping == 300.0);
+    assert!(axle.tyre_width == 0.205 && axle.tyre_radius == 0.306 && axle.tyre_stiffness == 210000.0 && axle.tyre_damping == 300.0);
     assert!(axle.camber.at(0.02) == -0.026 && axle.toe.at(-0.07) == 0.001 && axle.toe.at(1.0) == 0.003);
     assert!(chassis.front.camber.at(0.0) == -0.035 && chassis.front.toe.at(0.0) == 0.0);
 
@@ -185,6 +188,16 @@ fn reads_every_field() {
 }
 
 #[test]
+fn counts_only_whole_cylinders() {
+    assert!(parse_car(VALID).unwrap().powertrain.cylinders == 4);
+    for text in ["4.5", "-4", "1e12"] {
+        let error = error_of(&VALID.replace("cylinders = 4", &format!("cylinders = {text}")));
+        assert!(error.line > 0 && error.message.contains("whole"), "{}", error.message);
+    }
+    assert!(parse_car(&VALID.replace("cylinders = 4", "cylinders = 0")).is_err());
+}
+
+#[test]
 fn reports_each_missing_field() {
     let mut line = 0;
     let mut fields = 0;
@@ -197,7 +210,7 @@ fn reports_each_missing_field() {
             assert!(error.message.contains(name.trim()), "{}", error.message);
         }
     }
-    assert!(fields == 9 + 2 * 16 + 17 + 2 * 15);
+    assert!(fields == 9 + 2 * 17 + 18 + 2 * 15);
 }
 
 #[test]

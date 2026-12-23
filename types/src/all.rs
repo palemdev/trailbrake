@@ -18,7 +18,7 @@ mod road;
 mod tests;
 mod units;
 
-pub use car::{AxleInfo, Body, CarInfo, Fault, Snapshot, Wheel};
+pub use car::{AxleInfo, Blow, Body, CarInfo, Fault, Snapshot, Wheel};
 pub use device::{Event, PadId};
 pub use driver::{Command, ControlInput, Phase, RawInput, Source};
 pub use laps::{Lap, LapTime, LapTimes, TrackInfo};

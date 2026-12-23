@@ -51,6 +51,7 @@ impl AxleParams {
             && is_within(self.roll_centre, -1.0, 1.0)
             && is_within(self.unsprung_mass, 1.0, 1000.0)
             && is_within(self.tyre_radius, 0.05, 2.0)
+            && is_within(self.tyre_width, 0.02, 1.0)
             && is_within(self.tyre_stiffness, 1000.0, 1e7)
             && is_within(self.tyre_damping, 0.0, 1e6)
             && is_small_angle(&self.camber)

@@ -40,6 +40,8 @@ pub struct AxleParams {
     pub roll_centre: f64,
     pub unsprung_mass: f64,
     pub tyre_radius: f64,
+    /// In m. The model rolls on a line, so only others go by it.
+    pub tyre_width: f64,
     pub tyre_stiffness: f64,
     pub tyre_damping: f64,
     /// Radians by travel in m, up being positive. Negative camber leans the top inwards, and

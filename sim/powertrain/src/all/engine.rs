@@ -55,6 +55,15 @@ pub(super) fn update_stall(params: &PowertrainParams, state: &mut PowertrainStat
 const LAST_SHARE: f64 = 0.94;
 
 impl PowertrainParams {
+    /// The most that the engine gives between idle and the limiter, in N m.
+    pub fn peak_torque(&self) -> f64 {
+        let mut peak: f64 = 1.0;
+        for i in 0..201 {
+            peak = peak.max(self.torque.at(self.idle_speed + (self.speed_limit - self.idle_speed) * i as f64 / 200.0));
+        }
+        peak
+    }
+
     /// Where to shift up, for each gear from first but the top one: the engine speed in rad/s from which the next gear
     /// pushes harder, or a little below the limiter.
     pub fn shift_speeds(&self) -> Vec<f64> {

@@ -88,7 +88,7 @@ struct Wheels;
 
 impl Drive for Wheels {
     fn step(&self, state: &mut PowertrainState, input: &PowertrainInput) -> PowertrainOutput {
-        let mut output = PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [0.0; 4], clutch_torque: 0.0 };
+        let mut output = PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [0.0; 4], clutch_torque: 0.0, engine_torque: 0.0 };
         for wheel in 0..4 {
             let drive = if wheel >= 2 { 600.0 * input.throttle } else { 0.0 };
             let needed = -state.wheel_spin[wheel] / input.dt - drive - input.ground_torque[wheel];
@@ -111,7 +111,7 @@ impl Drive for Steady {
         let ground = input.ground_torque;
         state.engine_speed = ground[0];
         state.shift_left = input.rolling_limit[3];
-        PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [-ground[0], -ground[1], -ground[2], -ground[3]], clutch_torque: 0.0 }
+        PowertrainOutput { brake_torque: [0.0; 4], drive_torque: [-ground[0], -ground[1], -ground[2], -ground[3]], clutch_torque: 0.0, engine_torque: 0.0 }
     }
 }
 
@@ -133,6 +133,7 @@ fn axle(position: f64, spring: f64, anti_roll: f64, unsprung_mass: f64) -> AxleP
         roll_centre: 0.06,
         unsprung_mass,
         tyre_radius: 0.31,
+        tyre_width: 0.2,
         tyre_stiffness: 200_000.0,
         tyre_damping: 500.0,
         camber: table(&[(-0.07, 0.0), (0.07, -0.04)]),
@@ -182,6 +183,7 @@ fn car() -> Car {
         torque: table(&[(0.0, 60.0), (105.0, 120.0), (315.0, 185.0), (525.0, 208.0), (735.0, 202.0), (840.0, 165.0)]),
         engine_braking: table(&[(0.0, 12.0), (105.0, 15.0), (420.0, 28.0), (785.0, 45.0)]),
         engine_inertia: 0.12,
+        cylinders: 4,
         idle_speed: 95.0,
         speed_limit: 785.0,
         clutch_capacity: 320.0,

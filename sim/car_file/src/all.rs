@@ -70,6 +70,7 @@ fn axle(file: &mut Reader<'_>, section: &str) -> AxleParams {
         roll_centre: file.number(section, "roll_centre"),
         unsprung_mass: file.number(section, "unsprung_mass"),
         tyre_radius: file.number(section, "tyre_radius"),
+        tyre_width: file.number(section, "tyre_width"),
         tyre_stiffness: file.number(section, "tyre_stiffness"),
         tyre_damping: file.number(section, "tyre_damping"),
         camber: file.table(section, "camber"),
@@ -83,6 +84,7 @@ fn powertrain(file: &mut Reader<'_>) -> PowertrainParams {
         torque: file.table(section, "torque"),
         engine_braking: file.table(section, "engine_braking"),
         engine_inertia: file.number(section, "engine_inertia"),
+        cylinders: count(file, section, "cylinders"),
         idle_speed: file.number(section, "idle_speed"),
         speed_limit: file.number(section, "speed_limit"),
         clutch_capacity: file.number(section, "clutch_capacity"),
@@ -98,6 +100,16 @@ fn powertrain(file: &mut Reader<'_>) -> PowertrainParams {
         brake_bias: file.number(section, "brake_bias"),
         wheel_inertia: file.number(section, "wheel_inertia"),
     }
+}
+
+fn count(file: &mut Reader<'_>, section: &str, name: &str) -> u32 {
+    let number = file.number(section, name);
+    let whole = number as u32;
+    if whole as f64 != number {
+        let line = file.line_of(section, name);
+        file.refuse(line, format!("{name} has to be a whole number"));
+    }
+    whole
 }
 
 fn tyre(file: &mut Reader<'_>, section: &str) -> MagicFormula {

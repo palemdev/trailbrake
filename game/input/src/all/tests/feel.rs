@@ -272,12 +272,14 @@ fn snapshot(speed: f64, slips: [(f64, f64); 4]) -> Snapshot {
         acceleration: ZERO,
         wheels: [wheel(slips[0]), wheel(slips[1]), wheel(slips[2]), wheel(slips[3])],
         engine_speed: 100.0,
+        engine_torque: 0.0,
         is_stalled: false,
         gear: 1,
         next_gear: 1,
         control: ControlInput::NONE,
         rack_force: 0.0,
         place: None,
+        last_blow: None,
     }
 }
 

@@ -22,6 +22,7 @@ fn car() -> PowertrainParams {
         torque: Lut::new(torque).unwrap(),
         engine_braking: Lut::new(vec![(0.0, 12.0), (105.0, 15.0), (420.0, 28.0), (785.0, 45.0)]).unwrap(),
         engine_inertia: 0.12,
+        cylinders: 4,
         idle_speed: 95.0,
         speed_limit: 785.0,
         clutch_capacity: 320.0,

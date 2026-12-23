@@ -57,11 +57,13 @@ pub struct Feedback {
     pub loads: [f64; 4],
     /// Acceleration of the body in m/s^2 without gravity, in its own axes.
     pub acceleration: Vec3,
+    /// On the crankshaft without the clutch, in N m.
+    pub engine_torque: f64,
 }
 
 impl Feedback {
     /// In free fall.
-    pub const NONE: Feedback = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO };
+    pub const NONE: Feedback = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO, engine_torque: 0.0 };
 }
 
 /// At rest above the origin, at the design position and facing x, in first gear.

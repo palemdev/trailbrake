@@ -51,6 +51,8 @@ roll_centre = 0.04
 unsprung_mass = 28
 # 205/50 R16: 8 inches of rim and 0.5 * 205 mm of sidewall are 203 + 103 = 306 mm.
 tyre_radius = 0.306
+# For the picture.
+tyre_width = 0.205
 # The tyre sinks by 2304 / 200000 = 11.5 mm. The wheel hops at sqrt((200000 + 26500) / 28) / 2 pi = 14.3 Hz.
 tyre_stiffness = 200000
 # Rubber gives little: 6% of the wheel's critical 2 * sqrt(226500 * 28) = 5037.
@@ -82,6 +84,7 @@ roll_centre = 0.08
 unsprung_mass = 32
 # 225/45 R16 is 203 + 101 = 304 mm. The same number as in front keeps the car level.
 tyre_radius = 0.306
+tyre_width = 0.225
 # The tyre sinks by 2601 / 210000 = 12.4 mm.
 tyre_stiffness = 210000
 tyre_damping = 300
@@ -91,6 +94,8 @@ camber = -0.07 : -0.0017, 0 : -0.0262, 0.06 : -0.0471
 toe = -0.07 : 0.0007, 0 : 0.0017, 0.06 : 0.0026
 
 [powertrain]
+# In line. Only the sound goes by it.
+cylinders = 4
 # 200 hp is 149.1 kW. At 7000 rpm (733.0 rad/s) that takes 149100 / 733.0 = 203.4 N m. The peak is 215 at
 # 5500 rpm. The points are at 0, 1000, 2000, 3000, 4000, 5500, 7000, 7500 and 8000 rpm. At 7500 the power
 # is down to 145 kW.

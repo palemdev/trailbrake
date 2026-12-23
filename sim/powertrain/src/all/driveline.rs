@@ -151,5 +151,6 @@ pub(super) fn advance(
         ],
         drive_torque: [0.0, 0.0, shafts[0], shafts[1]],
         clutch_torque: torques[CLUTCH],
+        engine_torque: turning.engine_torque,
     }
 }

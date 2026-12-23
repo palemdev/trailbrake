@@ -100,12 +100,15 @@ impl Observer {
             acceleration: feedback.acceleration,
             wheels,
             engine_speed: state.powertrain.engine_speed,
+            engine_torque: feedback.engine_torque,
             is_stalled: state.powertrain.is_stalled,
             gear: state.powertrain.gear,
             next_gear: state.powertrain.next_gear,
             control,
             rack_force: feedback.rack_force,
             place: road.place(state.chassis.position, &mut near[0]),
+            // The step doesn't know walls yet.
+            last_blow: None,
         }
     }
 }

@@ -35,6 +35,8 @@ fn car() -> CarInfo {
         steering_lock: 0.5,
         idle_speed: 95.0,
         speed_limit: 785.0,
+        peak_torque: 215.0,
+        cylinders: 4,
         shift_speeds: vec![740.0, 740.0],
     }
 }
@@ -64,12 +66,14 @@ fn at_rest() -> Snapshot {
         acceleration: vec3(0.0, 0.0, 9.81),
         wheels: [wheel_at(1.2, 0.75), wheel_at(1.2, -0.75), wheel_at(-1.2, 0.75), wheel_at(-1.2, -0.75)],
         engine_speed: 95.0,
+        engine_torque: 0.0,
         is_stalled: false,
         gear: 1,
         next_gear: 1,
         control: ControlInput::NONE,
         rack_force: 0.0,
         place: None,
+        last_blow: None,
     }
 }
 

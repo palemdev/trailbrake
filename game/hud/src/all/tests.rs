@@ -38,6 +38,8 @@ fn car() -> CarInfo {
         steering_lock: 0.5585,
         idle_speed: 850.0 * RPM,
         speed_limit: 7500.0 * RPM,
+        peak_torque: 215.0,
+        cylinders: 4,
         shift_speeds: vec![7050.0 * RPM; 5],
     }
 }
@@ -66,12 +68,14 @@ fn standing() -> Snapshot {
         acceleration: vec3(0.0, 0.0, 9.81),
         wheels: [wheel(2300.0), wheel(2300.0), wheel(2600.0), wheel(2600.0)],
         engine_speed: 850.0 * RPM,
+        engine_torque: 0.0,
         is_stalled: false,
         gear: 1,
         next_gear: 1,
         control: ControlInput::NONE,
         rack_force: 0.0,
         place: None,
+        last_blow: None,
     }
 }
 

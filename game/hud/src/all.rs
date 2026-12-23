@@ -19,7 +19,7 @@ mod tyre;
 use canvas::Canvas;
 use revs::Revs;
 use sheet::Sheet;
-use tb_types::{CarInfo, Phase, Quad, Snapshot, Texture};
+use tb_types::{CarInfo, LapTimes, Phase, Quad, Snapshot, Texture};
 
 /// An image with all the letters, for the caller to upload.
 pub struct Letters {
@@ -39,6 +39,8 @@ pub struct Hud {
     sheet: Sheet,
     revs: Revs,
     car: CarInfo,
+    laps: Option<LapTimes>,
+    notice: Option<String>,
 }
 
 /// The height of the window that the design is made for.
@@ -47,7 +49,17 @@ const DESIGN_HEIGHT: f64 = 1080.0;
 impl Hud {
     /// `letters` is the texture made from `letters()`.
     pub fn new(car: &CarInfo, letters: Texture) -> Hud {
-        Hud { letters, sheet: Sheet::new(), revs: Revs::of(car), car: car.clone() }
+        Hud { letters, sheet: Sheet::new(), revs: Revs::of(car), car: car.clone(), laps: None, notice: None }
+    }
+
+    /// `None` on a road without a lap. STUB: not shown yet.
+    pub fn set_laps(&mut self, laps: Option<LapTimes>) {
+        self.laps = laps;
+    }
+
+    /// A line for the driver, such as why a file can't be read, until the next call. STUB: not shown yet.
+    pub fn set_notice(&mut self, notice: Option<String>) {
+        self.notice = notice;
     }
 
     /// The rectangles of one frame, for a window of `size` pixels. All are finite and inside the window. There are a

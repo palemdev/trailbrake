@@ -99,6 +99,7 @@ fn is_finite(feedback: &Feedback) -> bool {
     let [a, b, c, d] = feedback.loads;
     feedback.rack_force.is_finite()
         && feedback.acceleration.is_finite()
+        && feedback.engine_torque.is_finite()
         && a.is_finite()
         && b.is_finite()
         && c.is_finite()
@@ -138,6 +139,7 @@ fn advance<R: Road, T: Grip, D: Drive>(
         rack_force,
         loads: [contacts[0].load, contacts[1].load, contacts[2].load, contacts[3].load],
         acceleration: before.orientation.inverse().rotate(without_gravity(gained)),
+        engine_torque: driven.engine_torque,
     })
 }
 

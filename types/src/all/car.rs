@@ -19,6 +19,9 @@ pub struct Snapshot {
     pub wheels: [Wheel; 4],
     /// Of the crankshaft in rad/s, never negative.
     pub engine_speed: f64,
+    /// What burning and friction put on the crankshaft in N m, without the clutch: below 0 when the engine brakes. It is
+    /// how hard the engine works, also while the limiter or a shift cuts the fuel.
+    pub engine_torque: f64,
     /// The engine stands still, and the starter turns it once the driver presses the throttle.
     pub is_stalled: bool,
     /// -1 is reverse, 0 neutral, 1 first gear.
@@ -31,6 +34,18 @@ pub struct Snapshot {
     pub rack_force: f64,
     /// The body's centre of mass on the track, or `None` on a road that has no centreline.
     pub place: Option<TrackPoint>,
+    /// The last time the car hit something in this epoch.
+    pub last_blow: Option<Blow>,
+}
+
+/// The car hit a wall. Frames come more rarely than ticks, so a snapshot keeps the last one, and a new tick means a new
+/// blow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blow {
+    /// When it began.
+    pub tick: u64,
+    /// How fast the body moved into the wall in m/s, positive.
+    pub speed: f64,
 }
 
 /// The car without its wheels, as a rigid body.
@@ -109,6 +124,10 @@ pub struct CarInfo {
     pub idle_speed: f64,
     /// Fuel is cut above this engine speed in rad/s.
     pub speed_limit: f64,
+    /// The greatest `Snapshot::engine_torque` in N m, above 0.
+    pub peak_torque: f64,
+    /// Of a four-stroke engine that fires evenly, at least 1.
+    pub cylinders: u32,
     /// From first gear on: the engine speed in rad/s at which to shift up for the most acceleration. The top gear has
     /// none.
     pub shift_speeds: Vec<f64>,

@@ -59,6 +59,8 @@ pub enum Command {
     /// The devices are gone or the window lost its focus.
     Pause,
     NextCamera,
+    /// Read the car's file again and go on with it.
+    ReloadCar,
 }
 
 /// What the session does with the car.

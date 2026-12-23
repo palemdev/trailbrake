@@ -1,6 +1,8 @@
 //! Lap times. They are whole ticks, which are milliseconds.
 
-/// What timing needs to know of a track once.
+use math::Vec3;
+
+/// What doesn't change about a track, for timing and for the session.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrackInfo {
     /// Of the centreline once round, in m.
@@ -8,6 +10,10 @@ pub struct TrackInfo {
     /// Where the second sector and the later ones begin, as distances from the start line in m that increase. The first
     /// begins at the start line, so there is one more sector than numbers here.
     pub sector_starts: Vec<f64>,
+    /// Where a car begins, on the ground a little before the start line, in the world.
+    pub start: Vec3,
+    /// The way it faces there, as seen from above. It needn't have length 1.
+    pub start_facing: Vec3,
 }
 
 /// What the car is doing for the clock.

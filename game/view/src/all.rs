@@ -61,6 +61,16 @@ pub enum Angle {
     Top,
 }
 
+/// A part of the world that stands still, such as a piece of a track.
+#[derive(Clone, Copy, Debug)]
+pub struct Placed {
+    pub mesh: Mesh,
+    /// Of the mesh, in the world.
+    pub origin: Vec3,
+    /// No point of the mesh is further from the origin than this, in m.
+    pub radius: f64,
+}
+
 /// What one frame shows apart from the HUD.
 pub struct Picture {
     pub camera: Camera,
@@ -73,13 +83,19 @@ pub struct Viewer {
     angle: Angle,
     car: CarInfo,
     landmarks: Vec<Landmark>,
+    scenery: Vec<Placed>,
     /// `None` until the first call of `look`.
     follow: Option<Follow>,
 }
 
 impl Viewer {
     pub fn new(car: &CarInfo) -> Viewer {
-        Viewer { angle: Angle::Chase, car: car.clone(), landmarks: landmarks::all(), follow: None }
+        Viewer { angle: Angle::Chase, car: car.clone(), landmarks: landmarks::all(), scenery: Vec::new(), follow: None }
+    }
+
+    /// What to show in place of the endless plane with its cones. Without any, it shows that plane. STUB: not shown yet.
+    pub fn set_scenery(&mut self, scenery: Vec<Placed>) {
+        self.scenery = scenery;
     }
 
     pub fn next_angle(&mut self) {

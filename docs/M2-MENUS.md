@@ -1,6 +1,6 @@
 # M2: menus and settings
 
-Status: approved by the owner on 2026-12-23. Steps 1 to 3 are done.
+Status: approved by the owner on 2026-12-23. Steps 1 to 6 are done, and step 7 is under way.
 
 ## Overview
 
@@ -95,7 +95,7 @@ If the focus or the gamepad in use is lost on a page, repeats, a dragged slider 
 |---|---|---|
 | `game/canvas` | Typeface, its image, `Canvas`, wrapped text, moved out of `hud` | `types`, `math` |
 | `game/menu` | The parts of a page, focus, repeat, pointer, drawing | the same, `canvas` |
-| `game/settings` | Values, table, file, the settings pages | the same, `text`, `input`, `menu` |
+| `game/settings` | Values, table, file, the settings pages | `types`, `math`, `text`, `input`, `menu`, `store` |
 | `game/store` | Files in the player's folder | nothing of ours |
 
 A `Page` has a title, tabs, items, whether it is a panel or a bar at the bottom, and how dark the picture behind it is. An item has an id, a label, a line of help, perhaps a second action, and is a button, switch, choice, slider (least, most, step, unit; it tells changes and the letting go), row of a table with columns, assigned key, heading or text. One that can't be used now says why. Lists scroll by whole rows. Focus goes by the id, so a page may change between frames.
@@ -124,8 +124,8 @@ fn shown(&mut self) -> Option<Shown>;                           // another drive
 
 - **All take effect at once.** A slider for sound plays a fixed sample, with the engine at steady revs and tyres that slide, since a car at rest has no tyre sound. A change of the rumble gives a short pulse on the pad in the hand.
 - **Each setting has a saved and a present value.** Options on the command line set only the present one. A change by the player sets both, of that setting alone.
-- **Fullscreen** can be changed by the window system too. The switch then follows, without saving. F11 turns round what was asked last. If a setting fails, such as a picture quality that the card can't do, the game puts the last good value back and says so.
-- **Assigning**: each control has two keys and one button. Choose a place, then press the new key within 5 s; Escape or Start stops. If the key has another job, the two swap, and into an empty place it moves. A control never loses its last key: that is refused with a line that says so. Fixed are Escape, Start, F5, F10, F11, the stick and the triggers. The menu's keys keep their meaning on pages, whatever they do while driving. "Defaults" sets all back.
+- **Fullscreen** can be changed by the window system too. The switch then follows, without saving. F11 turns round what holds now, or what was just asked for. If a setting fails, such as a picture quality that the card can't do, the game puts the last good value back and says so.
+- **Assigning**: each control has two keys and one button. Choose a place, then press the new key within 5 s; Escape, Start or a click stops. If the key has another job, the two swap, and into an empty place it moves. A control never loses its last key: that is refused with a line that says so. Fixed are Escape, Start, F5, F10, F11, the stick and the triggers. The menu's keys keep their meaning on pages, whatever they do while driving. "Defaults" sets all back.
 
 ### The file
 
@@ -136,6 +136,7 @@ fn shown(&mut self) -> Option<Shown>;                           // another drive
 | No file, or a field is missing, as in an older one | Defaults, without a word |
 | Fields that this version doesn't know | They are written back as they were, so going back to an older version loses nothing. A field never changes its meaning: a new meaning gets a new name. |
 | A wrong line, or one out of range | Its default, and the start screen names the line. The file stays until the player changes something, and is then renamed to `settings.txt.damaged` before the new one is written. |
+| A control that the file says nothing about, such as a new one, whose own key has another job by now | It gets a free key, and nothing else changes |
 | Keys that clash, a control without one; a file that isn't text or is over 64 KiB | All keys get their defaults, and in the last two cases everything does. The rest is as for a wrong line. |
 | It can't be read in three tries or within 1 s, or can't be renamed | Defaults or what was read, a message, and nothing is saved in this run |
 | Saving fails, or there is no folder | Settings hold until the game ends. One message, and another try with the next change. |

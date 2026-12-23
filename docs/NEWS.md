@@ -2,6 +2,14 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
+## Menus and settings
+
+- **A start screen and menus** for the gamepad, the keyboard and the mouse. Start or Escape opens the pause while you drive.
+- **Settings that are kept:** the driving aids, fullscreen, km/h or mph, the camera, the volume of the engine and the tyres, and how strongly the gamepad rumbles.
+- **Your own keys and buttons:** choose any of them under Settings, Controls, and press the new one.
+
+I'd like to know: did you find everything without help, and which setting do you miss?
+
 ## ABS, traction control and automatic shifting
 
 - **ABS and traction control:** the wheels no longer lock when you brake fully, or spin when you accelerate. Switch them with 1 and 2, or left and right on the D-pad. A lamp beside the speed shows when each one works, and a gamepad rumbles.

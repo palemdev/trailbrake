@@ -236,8 +236,12 @@ static uint32_t find_queue_family(VkPhysicalDevice device) {
     return UINT32_MAX;
 }
 
-// Fills in the maintenance feature only if the device has the extension.
-static bool is_usable(VkPhysicalDevice device, uint32_t *family, bool *maintenance) {
+typedef struct Candidate {
+    uint32_t family;
+    bool maintenance, present_wait;
+} Candidate;
+
+static bool is_usable(VkPhysicalDevice device, Candidate *out) {
     VkPhysicalDeviceProperties properties;
     vkGetPhysicalDeviceProperties(device, &properties);
     if (properties.apiVersion < VK_API_VERSION_1_3) {
@@ -245,14 +249,26 @@ static bool is_usable(VkPhysicalDevice device, uint32_t *family, bool *maintenan
     }
     Extensions all = extensions_of(device, NULL);
     bool swapchain = has_extension(&all, VK_KHR_SWAPCHAIN_EXTENSION_NAME);
-    *maintenance = tb_gfx.surface_maintenance && has_extension(&all, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+    out->maintenance = tb_gfx.surface_maintenance && has_extension(&all, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+    out->present_wait = swapchain && tb_gfx.window && has_extension(&all, VK_KHR_PRESENT_ID_EXTENSION_NAME) &&
+                        has_extension(&all, VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
     free(all.items);
+    // The features of an extension may only be asked for if the device has it.
+    VkPhysicalDevicePresentWaitFeaturesKHR wait_features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR,
+    };
+    VkPhysicalDevicePresentIdFeaturesKHR id_features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR,
+        .pNext = &wait_features,
+    };
+    void *optional = out->present_wait ? &id_features : NULL;
     VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT chain_features = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT,
+        .pNext = optional,
     };
     VkPhysicalDeviceVulkan13Features features13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-        .pNext = *maintenance ? &chain_features : NULL,
+        .pNext = out->maintenance ? &chain_features : optional,
     };
     VkPhysicalDeviceVulkan12Features features12 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
@@ -263,13 +279,14 @@ static bool is_usable(VkPhysicalDevice device, uint32_t *family, bool *maintenan
         .pNext = &features12,
     };
     vkGetPhysicalDeviceFeatures2(device, &features);
-    *maintenance = *maintenance && chain_features.swapchainMaintenance1;
+    out->maintenance = out->maintenance && chain_features.swapchainMaintenance1;
+    out->present_wait = out->present_wait && id_features.presentId && wait_features.presentWait;
     VkFormatProperties depth;
     vkGetPhysicalDeviceFormatProperties(device, VK_FORMAT_D32_SFLOAT, &depth);
-    *family = find_queue_family(device);
+    out->family = find_queue_family(device);
     return (swapchain || !tb_gfx.window) && features12.timelineSemaphore && features13.synchronization2 &&
            features13.dynamicRendering &&
-           (depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) && *family != UINT32_MAX;
+           (depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) && out->family != UINT32_MAX;
 }
 
 static int32_t choose_device(void) {
@@ -281,9 +298,8 @@ static int32_t choose_device(void) {
     }
     int best = -1;
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t family = 0;
-        bool maintenance = false;
-        if (!is_usable(devices[i], &family, &maintenance)) {
+        Candidate candidate = {0};
+        if (!is_usable(devices[i], &candidate)) {
             continue;
         }
         VkPhysicalDeviceProperties properties;
@@ -295,8 +311,9 @@ static int32_t choose_device(void) {
             best = score;
             tb_gfx.physical = devices[i];
             tb_gfx.limits = properties.limits;
-            tb_gfx.queue_family = family;
-            tb_gfx.swapchain_maintenance = maintenance;
+            tb_gfx.queue_family = candidate.family;
+            tb_gfx.swapchain_maintenance = candidate.maintenance;
+            tb_gfx.present_wait = candidate.present_wait;
         }
     }
     if (best < 0) {
@@ -311,7 +328,7 @@ static int32_t choose_device(void) {
 }
 
 static int32_t create_device(void) {
-    const char *names[2];
+    const char *names[4];
     uint32_t count = 0;
     if (tb_gfx.window) {
         names[count++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
@@ -319,13 +336,28 @@ static int32_t create_device(void) {
     if (tb_gfx.swapchain_maintenance) {
         names[count++] = VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
     }
+    if (tb_gfx.present_wait) {
+        names[count++] = VK_KHR_PRESENT_ID_EXTENSION_NAME;
+        names[count++] = VK_KHR_PRESENT_WAIT_EXTENSION_NAME;
+    }
+    VkPhysicalDevicePresentWaitFeaturesKHR wait_features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR,
+        .presentWait = VK_TRUE,
+    };
+    VkPhysicalDevicePresentIdFeaturesKHR id_features = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR,
+        .pNext = &wait_features,
+        .presentId = VK_TRUE,
+    };
+    void *optional = tb_gfx.present_wait ? &id_features : NULL;
     VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT chain_features = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT,
+        .pNext = optional,
         .swapchainMaintenance1 = VK_TRUE,
     };
     VkPhysicalDeviceVulkan13Features features13 = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-        .pNext = tb_gfx.swapchain_maintenance ? &chain_features : NULL,
+        .pNext = tb_gfx.swapchain_maintenance ? &chain_features : optional,
         .synchronization2 = VK_TRUE,
         .dynamicRendering = VK_TRUE,
     };
@@ -355,6 +387,11 @@ static int32_t create_device(void) {
         return tb_gfx_fail(result, "vkCreateDevice");
     }
     vkGetDeviceQueue(tb_gfx.device, tb_gfx.queue_family, 0, &tb_gfx.queue);
+    if (tb_gfx.present_wait) {
+        tb_gfx.wait_for_present =
+            (PFN_vkWaitForPresentKHR)vkGetDeviceProcAddr(tb_gfx.device, "vkWaitForPresentKHR");
+        tb_gfx.present_wait = tb_gfx.wait_for_present != NULL;
+    }
 
     const VkSemaphoreTypeCreateInfo type = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,

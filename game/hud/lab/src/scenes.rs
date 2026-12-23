@@ -106,7 +106,8 @@ pub fn all(car: &Car) -> Vec<Scene> {
             "aids-without-tc" => Aids { has_traction_control: false, ..Aids::ALL },
             _ => Aids::ALL,
         };
-        scenes.push(Scene { name, snapshot, phase, frames_per_second: 143.7, is_bright, laps, notice, title, aids, place });
+        let frames_per_second = 143.7;
+        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, notice, title, aids, place });
     };
     let standing = drive(car, sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
     add("standstill", standing, Phase::Running, false);

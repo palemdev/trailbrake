@@ -1,6 +1,12 @@
 //! Uses the proved spring from ordinary code, and tests it with random bit patterns.
 
 use spring::force;
+use spring_tyre::curve;
+
+/// The grip of a tyre that carries `load`, as a force.
+pub fn grip(load: f64, slip: f64) -> f64 {
+    load * curve(slip * 10.0, 1.6, -0.5)
+}
 
 /// The speed, after a second, of a mass that hangs on the spring.
 pub fn settle(mass: f64, stiffness: f64, damping: f64) -> f64 {
@@ -97,5 +103,34 @@ mod tests {
     #[test]
     fn it_settles() {
         assert!(settle(250.0, 20000.0, 3000.0).abs() < 0.01);
+    }
+
+    fn check_curve(slip: f64, shape: f64, curvature: f64) {
+        let result = curve(slip, shape, curvature);
+        assert!(result >= -1.0 && result <= 1.0);
+        assert!(!(slip >= 1.0e-9) || result >= 0.0);
+    }
+
+    #[test]
+    fn curve_random_bits() {
+        let mut random = Random(0x2545f4914f6cdd1d);
+        for _ in 0..200000 {
+            check_curve(random.float(100.0), random.float(2.0), random.float(20.0));
+        }
+    }
+
+    // Worked out elsewhere, with Python.
+    #[test]
+    fn curve_known_values() {
+        for (slip, shape, curvature, expected) in [
+            (1.0, 1.5, 0.5, 0.8880794138946253),
+            (0.1, 1.3, -2.0, 0.13005273471268555),
+            (100.0, 2.0, -20.0, 0.0009667512258984387),
+            (3.0, 1.9, 1.0, 0.9914316267105712),
+        ] {
+            assert!((curve(slip, shape, curvature) - expected).abs() <= 1.0e-11);
+        }
+        assert!(curve(f64::NAN, 1.5, 0.5) == 0.0);
+        assert!((grip(4000.0, 0.1) - 3892.134131165012).abs() < 1.0e-6);
     }
 }

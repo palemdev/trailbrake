@@ -1,0 +1,17 @@
+# Trailbrake
+
+A sim racing game with its own engine and physics, written in [Rattle](https://github.com/anthropics/rattle). The name is a working title.
+
+**Status:** planning. No game code exists yet. The plan is in [docs/PLAN.md](docs/PLAN.md).
+
+## Setup
+
+Rattle targets x86-64 Linux only and has to be built from source, which takes four to six hours. On this machine it is already built in `~/Projects/rattle-toolchain`. Load it in every shell:
+
+```sh
+. ~/Projects/rattle-toolchain/env.sh   # puts Bazel on the PATH
+```
+
+## Agent skills
+
+`.claude/skills/rattle` and `.claude/skills/antt` are copied unchanged from the Rattle repository at commit `3237c1496`, under the Apache License 2.0. Each folder carries that repository's `LICENSE` and `NOTICE`.

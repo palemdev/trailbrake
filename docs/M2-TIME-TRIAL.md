@@ -1,6 +1,6 @@
 # M2: time trial, ghosts and replays
 
-Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 4, except for recording format 4 and the header's writer, which wait for the setup and the menus. The ghost is a pattern of holes until the looks' see-through car is merged.
+Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 6. The owner hasn't tried 5 and 6 yet. Step 7, the camera beside the track, is left. The ghost is a pattern of holes until the looks' see-through car is merged.
 
 ## Overview
 
@@ -90,7 +90,7 @@ A lap has `Rules`: three numbers that have to be equal, or its time isn't compar
 | A lap is | Then |
 |---|---|
 | Finished, and valid | If it belongs to those above, it counts at once for table, ghost and display, and goes to the store. A lap with a break in its path is shown but not kept. |
-| Being saved | Quitting stops the session first, takes its last notes, and then waits for the store, up to its 2 s. |
+| Being saved | Quitting stops the session first, takes its last notes, and then waits for the store, up to 5 s. |
 | Saved | Only now are laps deleted that no longer belong to those above, and only files that this run has listed. If the folder couldn't be listed in full, none are. |
 | Not saved, such as on a full disk | A notice, once. The lap counts until the game ends, and nothing is deleted for it. |
 
@@ -121,7 +121,7 @@ A new crate `sim/trace` knows only `types`, `math`, `text` and `codec`.
 
 ### Files
 
-`laps/falkenbruch/roadster/115604-20261223-141502.lap` in the player's folder, with the time in ms and the date. The menus' `store` writes, lists and reads it. The recordings stay where they are.
+`laps/falkenbruch/roadster/0115604-2026-12-23-141502z.lap` in the player's folder, with the time in ms and the date in UTC. `laps/falkenbruch/roadster.txt` says which lap the player picked, if any. The menus' `store` writes, lists and reads it. The recordings stay where they are.
 
 A file has a header as text in the format of our data files, with a checksum: rules, names of track and car, `CarInfo` by field, setup, program, date, time, sectors, aids. A field that is missing in an older file gets a default. The channels and the blocks follow.
 
@@ -132,7 +132,7 @@ A file has a header as text in the format of our data files, with a checksum: ru
 | Numbers that no car has, or absurd sizes | Every number is held to its channel's range, and every length is checked before memory is taken: a header of 16 KiB, 256 channels, an hour. |
 | `laps` can't be read | An empty table and a notice. Driving goes on. |
 
-**Recording format 4** gets `sim::PHYSICS`, so that a recording of other physics is refused with a clear message, and the setup's text beside the car file. It comes once, with the setup plan's groundwork.
+**Recording format 4** has `sim::PHYSICS`, so that a recording of other physics is refused with a clear message. It needs no text of the setup: the car's file in it is the one with the setup's values.
 
 ### Watching
 
@@ -144,7 +144,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | Playing | At 1/4, 1/2, 1, 2 or 4 times the speed, and with sound only at 1 | Pause; the end, and paused there; focus or gamepad lost: paused |
 | Paused | The picture stands, and cameras still change | Play, from the beginning if it is at the end |
 
-- **Controls** are a bar at the bottom, made of the menus' own parts: play or pause, a slider for the time, and the speed. The slider moves by 2 s and repeats while held, which makes 20 s a second. Shifting down or up goes to the lap before or after, and the camera's button changes the camera. Back leaves, also while opening.
+- **Controls** are a bar at the bottom, made of the menus' own parts: play or pause, a slider for the time, and the speed. The slider moves by 2 s and repeats while held, which makes 20 s a second. Cells below it go to the lap before or after, and to the next camera, as the camera's own button does. Back leaves, also while opening.
 - **Every jump, in the path or by the player, is a new epoch,** so cameras and sound begin afresh. The cameras' springs go by the replay's time.
 - **It holds the path as it was when opened,** and the car's `CarInfo` from the file. So F5, or a reload that ends meanwhile, changes only the paused drive. The menus' loop gives picture and sound the session's car again at the end.
 - **The track** has to have the same number as the file's, or the lap can't be watched and the list says why.
@@ -168,8 +168,8 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | 3c. In parallel | `game/view`, `mesh.frag` | `set_ghost`. Until the looks' see-through car is there, a pattern of holes by the tint's alpha. | A picture from the game. **Done.** |
 | 3d. In parallel | `tools/track`, `game/check.sh` | `start = -250`. The checks that need the long straight use a copy with -40. | `simlab/lap`: the first lap within 0.3 s of the second. **Done:** 0.15 s. |
 | 4. Ghost and gap from memory, after the menus' step 1 | `game/laps` | The best lap of this run | `check.sh`: laps valid, invalid, with a reset, a recovery, F5 and a pause. **Done. First test version.** |
-| 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/laps` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a full disk and quitting right after the line |
-| 6. List and player, after the menus' step 3 | `game/src/screens/` | The section above, with today's cameras | A script goes through every state and overlap. Each moment equals the drive's snapshot within step 1's limits. **Second test version.** |
+| 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/laps` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a disk that can't be written, and quitting right after the line. **Done.** |
+| 6. List and player, after the menus' step 3 | `game/src/screens/` | The section above, with today's cameras | A script goes through every state and overlap. Each moment equals the drive's snapshot within step 1's limits. **Done. Second test version.** |
 | 7. Beside the track | `game/view`, `game/src` | The posts and the camera | From each post the car is in sight until the next one takes over |
 | 8. Review | All | An agent that hasn't worked on it plants bugs, which the checks have to notice | `ci.sh`, `game/check.sh`, `tools/windows/check --window` with a lap file that Linux wrote |
 
@@ -179,12 +179,12 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 |---|---|
 | `types` | Nothing. `timing::Details` says whether a lap will get a time. |
 | `sim/sim`, `simlab/physics` | `PHYSICS`, as above. **Done.** |
-| Recording format | 4, as above, together with the setup plan |
+| Recording format | 4, as above. **Done.** |
 | `text` | `digest(text, without)`, which leaves out sections and single fields. **Done.** The header uses the menus' writer and lenient reader. |
 | Track file | `start = -250`; `tools/track/check.py` allows up to 400 m. **Done.** |
 | `session` | `take_notes`, and `stop` gives the last ones. `Reading::details` has the sectors. **Done:** 0.1 µs a tick, and 5 to 8 µs at worst. |
 | `tools/check_packages.py`, `sim/stock.sh` | `sim/trace` and `game/laps`. **Done.** |
-| **From the menus** | As planned there: the store with folders and `read_start`, `Shown`, the bar, driving controls as answers, and two settings (ghost on or off, the picked lap). Besides that, `Shown` has to carry the replay's speed, and a screen has to hear that focus or gamepad are lost. Entries: "Laps" on the start screen and in the pause, and there also "Ghost" and "Watch this drive". |
+| **From the menus** | As planned there: the store with folders and `read_start`, `Shown`, the bar, driving controls as answers, and two settings (ghost on or off, the picked lap). Besides that, `Shown` has to carry the replay's speed, and a screen has to hear that focus or gamepad are lost. Entries: "Laps" on the start screen and in the pause, and there also "Watch this drive". The ghost's switch is among the settings, under "Display". The picked lap is in a file of its own, since each car has one on each track. **Done.** |
 | **From the looks** | The see-through car, as planned there. We say how solid it is in each frame. A lap that is watched finds its car's model by the car's name. |
 | **From the tyres** | After every reset the same warm tyres, as planned there. Its new fields become channels. |
 | **From the kerbs** | A change to the ground gives a new `PHYSICS`, and one to the track file a new track number, so laps from before no longer drive as ghosts. `Wheel::ribs` becomes a channel, for the sound. |

@@ -6,7 +6,7 @@ use tb_types::{Aids, CarInfo};
 use trace::Path;
 
 use super::race::Laps;
-use super::table::{told, Loading, Opened};
+use super::table::{Loading, Opened};
 
 /// A lap in the list.
 #[derive(Clone, Debug, PartialEq)]

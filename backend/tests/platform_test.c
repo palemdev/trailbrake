@@ -125,6 +125,7 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_window_set_size(0, UINT32_MAX));
     REFUSED(tb_window_minimise());
     REFUSED(tb_window_restore());
+    REFUSED(tb_window_toggle_fullscreen());
     REFUSED(tb_mouse_capture(1));
     REFUSED(tb_stats(bad));
     REFUSED(tb_mesh_create(bad, 100, bad, 300));
@@ -426,6 +427,7 @@ static void test_headless(void) {
     CHECK(tb_window_set_size(0, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_minimise() == TB_ERR_STATE);
     CHECK(tb_window_restore() == TB_ERR_STATE);
+    CHECK(tb_window_toggle_fullscreen() == TB_ERR_STATE);
     CHECK(tb_mouse_capture(1) == TB_ERR_STATE);
     TbCamera camera = good_camera();
     uint8_t rgba[2 * 3 * 4] = { 0 };

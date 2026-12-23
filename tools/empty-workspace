@@ -1,0 +1,20 @@
+#!/bin/bash
+# On Hyprland, goes to the next workspace that has no windows, so that the game gets a screen of its own. It stays if the
+# present one is empty. Elsewhere, and in tools/offscreen, it does nothing. It never fails.
+#
+# Omarchy gives each monitor ten workspaces: 1 to 10, 11 to 20 and so on. It stays within those of the present monitor.
+[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl jq > /dev/null || exit 0
+here=$(hyprctl activeworkspace -j 2> /dev/null | jq -r '.id' 2> /dev/null)
+taken=$(hyprctl workspaces -j 2> /dev/null | jq -r '.[] | select(.windows > 0) | .id' 2> /dev/null)
+[[ "$here" =~ ^[1-9][0-9]*$ ]] || exit 0
+first=$(((here - 1) / 10 * 10))
+for step in {0..9}; do
+    next=$((first + (here - 1 + step) % 10 + 1))
+    grep -qx "$next" <<< "$taken" && continue
+    [ "$step" = 0 ] && exit 0
+    # Hyprland before 0.55 has no Lua.
+    [ "$(hyprctl dispatch "hl.dsp.focus({ workspace = \"$next\" })" 2> /dev/null)" = ok ] ||
+        hyprctl dispatch workspace "$next" > /dev/null 2>&1
+    exit 0
+done
+exit 0

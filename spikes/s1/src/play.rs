@@ -152,6 +152,7 @@ fn played(shaders: &str) -> Result<(), Error> {
         headless: false,
         audio: true,
         vsync: true,
+        fullscreen: false,
     };
     let mut backend = Backend::start(&config, "Trailbrake S1", shaders)?;
     let cube = scene::cube(&mut backend)?;

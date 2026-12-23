@@ -89,6 +89,8 @@ pub struct Config {
     pub headless: bool,
     pub audio: bool,
     pub vsync: bool,
+    /// The window covers the monitor, and has the size above once it no longer does.
+    pub fullscreen: bool,
 }
 
 /// The running backend, which ends when this is dropped.
@@ -112,6 +114,9 @@ impl Backend {
         }
         if config.vsync {
             flags |= ffi::INIT_VSYNC;
+        }
+        if config.fullscreen {
+            flags |= ffi::INIT_FULLSCREEN;
         }
         let raw = RawConfig { width: config.width, height: config.height, flags, audio_rate: config.audio_rate };
         done(ffi::tb_init(&raw, title.as_bytes(), shader_dir.as_bytes()))?;
@@ -156,6 +161,11 @@ impl Backend {
 
     pub fn restore(&mut self) -> Result<(), Error> {
         done(ffi::tb_window_restore())
+    }
+
+    /// Between a window and one that covers the monitor.
+    pub fn toggle_fullscreen(&mut self) -> Result<(), Error> {
+        done(ffi::tb_window_toggle_fullscreen())
     }
 
     /// Hides the pointer and keeps it in the window, so that a mouse can steer without reaching an edge.

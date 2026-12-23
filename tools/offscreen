@@ -6,6 +6,7 @@
 #
 # It starts a headless sway, waits for the machine's one GPU lock, runs COMMAND in the current folder
 # and returns its exit code. swaymsg works in COMMAND, for example to resize, hide or close a window.
+# Real gamepads are out of its reach.
 # Sound still goes to the real device, so tests of it should set SDL_AUDIO_DRIVER=dummy.
 set -euo pipefail
 [ $# -gt 0 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
@@ -53,6 +54,10 @@ if [ ! -e "$folder/ready" ]; then
     exit 1
 fi
 read -r display socket < "$folder/ready"
+
+# The owner may play meanwhile. Their gamepad would drive COMMAND's game too, and shake. This leaves only the one that
+# game/hands.c makes up.
+export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xffff
 
 status=0
 env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY="$display" SWAYSOCK="$socket" \

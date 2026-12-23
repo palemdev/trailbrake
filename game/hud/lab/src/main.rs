@@ -40,7 +40,7 @@ fn run(shaders: &str, car: &str, folder: &str) -> Result<(), String> {
 
     let letters = timed_letters();
     let config =
-        Config { width: 64, height: 64, audio_rate: 48000, validation: false, headless: true, audio: false, vsync: false };
+        Config { width: 64, height: 64, audio_rate: 48000, validation: false, headless: true, audio: false, vsync: false, fullscreen: false };
     let mut backend = Backend::start(&config, "hud lab", shaders).map_err(|error| format!("start: {error:?}"))?;
     let texture = backend
         .create_texture(letters.width, letters.height, &letters.rgba)

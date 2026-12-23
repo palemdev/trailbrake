@@ -38,6 +38,7 @@ extern "C" {
 #define TB_INIT_HEADLESS 2u    // no window; only tb_draw_offscreen works
 #define TB_INIT_NO_AUDIO 4u    // the two functions for sound return TB_ERR_STATE
 #define TB_INIT_VSYNC 8u
+#define TB_INIT_FULLSCREEN 16u  // the window covers the monitor, and has its size only once it no longer does
 
 typedef struct TbConfig {
     uint32_t width;    // of the window, in pixels: 1 to 16384
@@ -82,13 +83,15 @@ typedef struct TbEvent {
 int32_t tb_poll_events(TbEvent *out, size_t out_len);
 // Strengths are 0 to 1. TB_ERR_ARGUMENT if there is no such pad; TB_ERR_PLATFORM if it can't rumble.
 int32_t tb_pad_rumble(uint32_t device, float low, float high, uint32_t duration_ms);
-// These three ask the window system, which may take a while or not do it. TB_ERR_STATE without a window.
+// These four ask the window system, which may take a while or not do it. TB_ERR_STATE without a window.
 // Sizes are in pixels, 1 to 16384. TB_EVENT_RESIZED tells the real one: it can be a pixel off on a scaled
 // monitor, and a tiled window keeps its own. The user can't resize the window until a tb_poll_events that
 // comes a quarter of a second after the request.
 int32_t tb_window_set_size(uint32_t width, uint32_t height);
 int32_t tb_window_minimise(void);
 int32_t tb_window_restore(void);
+// Covers the monitor or, if the window does so already, goes back to a window.
+int32_t tb_window_toggle_fullscreen(void);
 // While `on` isn't 0, the pointer is hidden and stays in the window, and TB_EVENT_MOUSE_MOVE never stops at an
 // edge. The window system lets go of the pointer while the window doesn't have the focus.
 int32_t tb_mouse_capture(uint32_t on);

@@ -40,6 +40,7 @@ pub fn play(
         headless: false,
         audio: !options.mute,
         vsync: true,
+        fullscreen: !options.window,
     };
     let mut backend = match Backend::start(&config, &options.name, &options.shaders) {
         Ok(backend) => backend,
@@ -201,7 +202,7 @@ impl Game<'_> {
                     Trick::Fault => self.session.provoke_fault(),
                 }
             }
-            if !self.obey(&commands) {
+            if !self.obey(backend, &commands) {
                 break;
             }
             self.go_on_with_reload();
@@ -251,10 +252,21 @@ impl Game<'_> {
     }
 
     /// False if the game is to end.
-    fn obey(&mut self, commands: &[Command]) -> bool {
+    fn obey(&mut self, backend: &mut Backend, commands: &[Command]) -> bool {
         for command in commands {
             match command {
                 Command::Quit => return false,
+                // Not by a key that was hit by mistake at 200 km/h.
+                Command::Leave => {
+                    if self.session.read().phase != Phase::Running {
+                        return false;
+                    }
+                }
+                Command::ToggleFullscreen => {
+                    if let Err(error) = backend.toggle_fullscreen() {
+                        complain(&format!("the window stays as it is: {error:?}"));
+                    }
+                }
                 Command::Reset => self.session.reset(),
                 Command::Recover => self.session.recover(),
                 Command::Pause => self.session.set_paused(true),

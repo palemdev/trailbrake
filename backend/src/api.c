@@ -34,7 +34,8 @@
 #define MAX_WINDOW_SIDE 16384u
 #define MIN_AUDIO_RATE 8000u
 #define MAX_AUDIO_RATE 192000u
-#define ALL_INIT_FLAGS (TB_INIT_VALIDATION | TB_INIT_HEADLESS | TB_INIT_NO_AUDIO | TB_INIT_VSYNC)
+#define ALL_INIT_FLAGS (TB_INIT_VALIDATION | TB_INIT_HEADLESS | TB_INIT_NO_AUDIO | TB_INIT_VSYNC \
+    | TB_INIT_FULLSCREEN)
 #define ALL_DRAW_FLAGS (TB_DRAW_SHADOW | TB_DRAW_CLEAR)
 #define TITLE_BYTES 256u       // with the terminating zero; well below Wayland's 4096-byte messages
 #define SHADER_DIR_BYTES 4096u // Linux's PATH_MAX, which counts the terminating zero too
@@ -322,6 +323,17 @@ int32_t tb_window_restore(void) {
     SDL_Window *window = tb_platform_window();
     if (window == NULL) return TB_ERR_STATE;
     return window_request(SDL_RestoreWindow(window), "restoring the window");
+}
+
+// Any thread: `admit`. No arguments. TB_ERR_STATE without a window. It goes by what the window system last said, since
+// the user can also change it there.
+int32_t tb_window_toggle_fullscreen(void) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    SDL_Window *window = tb_platform_window();
+    if (window == NULL) return TB_ERR_STATE;
+    const bool is_full = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    return window_request(SDL_SetWindowFullscreen(window, !is_full), "changing between fullscreen and a window");
 }
 
 // Any thread: `admit`. Any argument: only whether it is 0 counts. TB_ERR_STATE without a window. SDL returns at

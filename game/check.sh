@@ -20,12 +20,12 @@ if [ "${1:-}" != --inside ]; then
     listed=$(sed -n 's/^axiom tb_backend::all::ffi::\([a-z_]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort)
     declared=$(grep -oP '\bfn \Ktb_[a-z_]+' backend/tb_backend/src/all/ffi.rs | sort)
     all=$(grep -c '^axiom ' bazel-bin/game/game.verdict.axioms || true)
-    if [ "$listed" != "$declared" ] || [ "$all" != 19 ] || [ "$(wc -l <<< "$listed")" != 19 ]; then
-        echo "FAILED check.sh: the verdict doesn't assume just the 19 functions of ffi.rs:"
+    if [ "$listed" != "$declared" ] || [ "$all" != 20 ] || [ "$(wc -l <<< "$listed")" != 20 ]; then
+        echo "FAILED check.sh: the verdict doesn't assume just the 20 functions of ffi.rs:"
         diff <(echo "$declared") <(sed -n 's/^axiom \([^,]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort) || true
         exit 1
     fi
-    echo "  the 19 functions of tb_backend's ffi, and nothing else"
+    echo "  the 20 functions of tb_backend's ffi, and nothing else"
     exec env SDL_AUDIO_DRIVER=dummy tools/offscreen game/check.sh --inside "${1:-20}"
 fi
 
@@ -46,11 +46,14 @@ window() {
     swaymsg "[app_id=\"trailbrake\"] $*" > /dev/null || fail "swaymsg $*"
 }
 
+# How `start` opens the game. Most runs need a window, to resize it.
+shape=(--window)
+
 # A hung game ignores SIGTERM, so SIGKILL follows.
 start() { # NAME SECONDS ARGS..
     local name=$1 limit=$2
     shift 2
-    timeout -k 5 "$limit" bazel-bin/game/game --validation "$@" > "$out/$name" 2> "$out/$name.err" &
+    timeout -k 5 "$limit" bazel-bin/game/game --validation "${shape[@]}" "$@" > "$out/$name" 2> "$out/$name.err" &
     running=$!
     for _ in $(seq 100); do
         swaymsg -t get_tree | grep -q '"app_id": "trailbrake"' && return
@@ -219,6 +222,25 @@ file=$(sed -n 's/^recording: //p' "$out/mouse")
 across=$(bazel-bin/sim/replay/tool/tool state "$file" "$steps" --on "$track" | sed -n 's/^ *x: \([-0-9.e]*\),$/\1/p' | head -n 1)
 echo "  the car is $across m aside"
 awk "BEGIN { exit !(\"$across\" != \"\" && $across < 0.3 && $across > -0.3) }" || fail "a mouse that moved in a pause steered the car"
+
+echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
+size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }
+is_size() { # WANTED WHEN
+    for _ in $(seq 20); do
+        [ "$(size)" != "$1" ] || return 0
+        sleep 0.1
+    done
+    fail "$2, the game is $(size) and not $1"
+}
+printf '%s\n' "5000 key 68 1" "5100 key 68 0" "9000 key 68 1" "9100 key 68 0" "10000 key 41 1" "10100 key 41 0" \
+    "11000 key 67 1" "11100 key 67 0" "12500 key 41 1" "12600 key 41 0" "13000 key 67 1" > "$out/full.hands"
+shape=()
+HANDS=$out/full.hands SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 LD_PRELOAD=$out/hands.so start full 40 --recordings "$out/recordings"
+is_size 1920x1080 "at the start"
+sleep 5
+is_size 1280x720 "after F11"
+finish full 2000
+shape=(--window)
 
 echo "== Losing the focus pauses"
 # A window has the focus only if there is a keyboard, and wtype makes one.

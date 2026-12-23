@@ -17,6 +17,8 @@ const W: u32 = 26;
 const ESCAPE: u32 = 41;
 const M: u32 = 16;
 const F5: u32 = 62;
+const F10: u32 = 67;
+const F11: u32 = 68;
 const RIGHT: u32 = 79;
 const LEFT: u32 = 80;
 const DOWN: u32 = 81;
@@ -124,7 +126,7 @@ fn shifts_once_per_press() {
 fn asks_once_per_press() {
     let mut devices = with_pads(1);
     for (scancode, command) in [
-        (R, Command::Reset), (T, Command::Recover), (F5, Command::ReloadCar), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
+        (R, Command::Reset), (T, Command::Recover), (F5, Command::ReloadCar), (F10, Command::Leave), (F11, Command::ToggleFullscreen), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
     ] {
         assert!(key(&mut devices, scancode, true) == vec![command]);
         assert!(key(&mut devices, scancode, true).is_empty());

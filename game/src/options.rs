@@ -11,6 +11,7 @@ usage: game [OPTION]...
   --track FILE     the track to drive on
   --plane          drive on an endless plane instead of a track
   --car FILE       the car to drive; F5 reads it again
+  --window         open in a window and not in fullscreen; F11 changes it at any time
   --mute           no sound
   --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
@@ -33,6 +34,7 @@ pub struct Options {
     pub shaders: String,
     pub name: String,
     pub mute: bool,
+    pub window: bool,
     /// The folder for them. `None` records nothing.
     pub recordings: Option<String>,
     pub frames: Option<u64>,
@@ -63,6 +65,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
         mute: false,
+        window: false,
         recordings: None,
         frames: None,
         script: None,
@@ -84,6 +87,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--go" => {
                 options.go = true;
+                continue;
+            }
+            "--window" => {
+                options.window = true;
                 continue;
             }
             "--mute" => {

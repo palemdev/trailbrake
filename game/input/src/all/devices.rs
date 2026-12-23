@@ -96,6 +96,9 @@ fn control_of_key(scancode: u32) -> Option<Control> {
         6 => Control::Ask(Command::NextCamera),
         // F5.
         62 => Control::Ask(Command::ReloadCar),
+        // F10 and F11.
+        67 => Control::Ask(Command::Leave),
+        68 => Control::Ask(Command::ToggleFullscreen),
         // M.
         16 => Control::Mouse,
         _ => return None,

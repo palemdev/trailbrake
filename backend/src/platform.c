@@ -93,8 +93,10 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
     }
     if (headless) return TB_OK;
 
+    const bool fullscreen = (config->flags & TB_INIT_FULLSCREEN) != 0;
     const SDL_WindowFlags flags =
-        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN
+        | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
     window = SDL_CreateWindow(title, (int)config->width, (int)config->height, flags);
     if (window == NULL) {
         tb_log("opening the window: %s", SDL_GetError());
@@ -103,14 +105,14 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
     }
     // Tiling window managers let a window float if its limits allow only one size when it appears. So set
     // them first and show it then; otherwise its size would be up to the layout, now and later.
-    tb_platform_set_size(config->width, config->height);
+    if (!fullscreen) tb_platform_set_size(config->width, config->height);
     if (!SDL_ShowWindow(window)) {
         tb_log("showing the window: %s", SDL_GetError());
         tb_platform_shutdown();
         return TB_ERR_PLATFORM;
     }
     // The density is known only once the window is on a monitor.
-    if (pixel_density() != 1.0f) tb_platform_set_size(config->width, config->height);
+    if (!fullscreen && pixel_density() != 1.0f) tb_platform_set_size(config->width, config->height);
     if (!SDL_GetWindowSizeInPixels(window, &last_width, &last_height)) last_width = last_height = 0;
     return TB_OK;
 }

@@ -410,7 +410,7 @@ fn benchmark(studio: &Studio, car: &Car, road: &HillRoad) {
 
 fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error> {
     let config =
-        Config { width, height, audio_rate: 48000, validation: true, headless: true, audio: false, vsync: false };
+        Config { width, height, audio_rate: 48000, validation: true, headless: true, audio: false, vsync: false, fullscreen: false };
     let mut backend = Backend::start(&config, "Trailbrake view lab", &words[2])?;
     let mut triangles = Vec::new();
     let mut upload = |shape: &Shape| -> Result<Mesh, Error> {

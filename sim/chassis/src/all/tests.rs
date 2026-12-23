@@ -6,7 +6,7 @@ use super::suspension::strut_forces;
 use super::*;
 use tb_types::{Ground, Surface, DT, GRAVITY};
 
-const FREE: WheelForce = WheelForce { forward: 0.0, left: 0.0, aligning: 0.0, axle_torque: 0.0 };
+const FREE: WheelForce = WheelForce { forward: 0.0, left: 0.0, aligning: 0.0, axle_torque: 0.0, upright_torque: 0.0, angular_momentum: 0.0 };
 
 fn table(points: &[(f64, f64)]) -> Lut {
     Lut::new(points.to_vec()).unwrap()
@@ -29,6 +29,8 @@ fn sports_car() -> ChassisParams {
             droop_travel: 0.07,
             stop_stiffness: 150_000.0,
             roll_centre: 0.05,
+            brake_slope: 0.0,
+            drive_slope: 0.0,
             unsprung_mass: 32.0,
             tyre_radius: 0.31,
             tyre_width: 0.2,
@@ -48,6 +50,8 @@ fn sports_car() -> ChassisParams {
             droop_travel: 0.07,
             stop_stiffness: 150_000.0,
             roll_centre: 0.09,
+            brake_slope: 0.0,
+            drive_slope: 0.0,
             unsprung_mass: 36.0,
             tyre_radius: 0.31,
             tyre_width: 0.2,
@@ -57,9 +61,12 @@ fn sports_car() -> ChassisParams {
             toe: table(&[(-0.07, 0.001), (0.0, 0.003), (0.07, 0.005)]),
         },
         steering_lock: 0.55,
+        ackermann: 0.0,
         steering_trail: 0.02,
         steering_arm: 0.13,
         drag: 0.38,
+        side_drag: 1.8,
+        drag_height: 0.5,
         downforce_front: 0.08,
         downforce_rear: 0.15,
     }
@@ -378,10 +385,10 @@ fn a_mirrored_input_gives_the_mirrored_state() {
     one.travel = [0.01, -0.02, 0.03, 0.0];
     let mut other = mirrored(&one);
     let forces = [
-        WheelForce { forward: 100.0, left: 900.0, aligning: -20.0, axle_torque: 40.0 },
-        WheelForce { forward: -200.0, left: 1500.0, aligning: 10.0, axle_torque: -90.0 },
-        WheelForce { forward: 700.0, left: 800.0, aligning: 5.0, axle_torque: 300.0 },
-        WheelForce { forward: 400.0, left: -300.0, aligning: 0.0, axle_torque: 10.0 },
+        WheelForce { forward: 100.0, left: 900.0, aligning: -20.0, axle_torque: 40.0, ..FREE },
+        WheelForce { forward: -200.0, left: 1500.0, aligning: 10.0, axle_torque: -90.0, ..FREE },
+        WheelForce { forward: 700.0, left: 800.0, aligning: 5.0, axle_torque: 300.0, ..FREE },
+        WheelForce { forward: 400.0, left: -300.0, aligning: 0.0, axle_torque: 10.0, ..FREE },
     ];
     let mut swapped = [FREE; 4];
     for wheel in 0..4 {
@@ -615,6 +622,7 @@ fn conservation_errors(params: &ChassisParams, start: ChassisState, scale: f64, 
                 left: 2000.0 * scale * (1.3 * phase).cos(),
                 aligning: 80.0 * scale * phase.cos(),
                 axle_torque: 600.0 * scale * (0.7 * phase).sin(),
+                ..FREE
             };
             forces[wheel] = force;
             let contact = now[wheel];

@@ -38,6 +38,13 @@ pub struct AxleParams {
     pub stop_stiffness: f64,
     /// Height above the ground.
     pub roll_centre: f64,
+    /// The suspension as seen from the side, which gives anti-dive and anti-squat: how far a wheel
+    /// moves away from the car's middle per metre of bump. `brake_slope` is for its contact point while
+    /// it turns with its upright, and `drive_slope` for its centre. They are the slopes of the lines
+    /// from these points to the side-view swing centre, and 0 is none. docs/physics/chassis.md has the
+    /// percentages.
+    pub brake_slope: f64,
+    pub drive_slope: f64,
     pub unsprung_mass: f64,
     pub tyre_radius: f64,
     /// In m. The model rolls on a line, so only others go by it.
@@ -60,13 +67,22 @@ pub struct ChassisParams {
     pub mass_height: f64,
     pub front: AxleParams,
     pub rear: AxleParams,
-    /// Road-wheel angle in rad at full input, positive to the left.
+    /// Road-wheel angle in rad at full input, positive to the left. It is the angle of a single wheel
+    /// in the middle of the axle.
     pub steering_lock: f64,
+    /// How much more the inner wheel turns than the outer one: 0 is parallel, and with 1 both roll about
+    /// one centre without slip at walking pace.
+    pub ackermann: f64,
     /// Mechanical trail in m, from caster.
     pub steering_trail: f64,
     pub steering_arm: f64,
-    /// Force coefficients in N/(m/s)^2. Lift ones push down.
+    /// Force coefficients in N/(m/s)^2. Lift ones push down at the axles. `side_drag` is the drag of the
+    /// car's flank, and gives the side force at small angles too.
     pub drag: f64,
+    pub side_drag: f64,
+    /// Above the ground, where drag and side force act. It is 0 if the lift was measured at the wheels in
+    /// a wind tunnel, since that has the drag's moment in it.
+    pub drag_height: f64,
     pub downforce_front: f64,
     pub downforce_rear: f64,
 }
@@ -115,6 +131,11 @@ pub struct WheelForce {
     pub aligning: f64,
     /// About the axle in N m, that brakes and driveshafts put on the wheel.
     pub axle_torque: f64,
+    /// The part of `axle_torque` that the upright reacts: that of a brake on the upright, and the drive
+    /// of a live axle or a motor in the hub. The body reacts the rest directly.
+    pub upright_torque: f64,
+    /// Of the wheel about its axle in kg m^2/s, positive when rolling forward.
+    pub angular_momentum: f64,
 }
 
 /// At rest above the origin, at the design position and facing x. On level ground through the

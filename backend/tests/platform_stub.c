@@ -1,0 +1,166 @@
+#include "platform_stub.h"
+#include <math.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#define MAX_HANDLES 64
+
+Stub stub;
+static bool open_now = false;
+static pthread_t owner;
+static bool meshes[MAX_HANDLES];
+static bool textures[MAX_HANDLES]; // 0 is the white one
+
+_Noreturn void check_failed(const char *file, int line, const char *what) {
+    fprintf(stderr, "%s:%d: failed: %s\n", file, line, what);
+    _exit(1);
+}
+
+// Plain reads of `open_now` and `owner`: if a call ever came from a second thread, the thread
+// sanitizer would report it here as well.
+static void check_owner(void) {
+    CHECK(open_now);
+    CHECK(pthread_equal(owner, pthread_self()));
+}
+
+static void check_floats(const float *values, size_t count) {
+    for (size_t i = 0; i < count; i++) CHECK(isfinite(values[i]));
+}
+
+static bool known(const bool *handles, int32_t handle) {
+    return handle >= 0 && handle < MAX_HANDLES && handles[handle];
+}
+
+static int32_t add(bool *handles, int first) {
+    for (int i = first; i < MAX_HANDLES; i++) {
+        if (handles[i]) continue;
+        handles[i] = true;
+        return i;
+    }
+    return TB_ERR_LIMIT;
+}
+
+int32_t tb_gfx_init(SDL_Window *window, const TbConfig *config, const char *shader_dir) {
+    CHECK(!open_now);
+    CHECK((window == NULL) == ((config->flags & TB_INIT_HEADLESS) != 0));
+    CHECK(strlen(shader_dir) < sizeof stub.shader_dir);
+    strcpy(stub.shader_dir, shader_dir);
+    stub.init_flags = config->flags;
+    stub.inits++;
+    if (stub.init_result != TB_OK) return stub.init_result;
+    owner = pthread_self();
+    textures[0] = true;
+    open_now = true;
+    return TB_OK;
+}
+
+void tb_gfx_shutdown(void) {
+    check_owner();
+    CHECK(SDL_WasInit(SDL_INIT_EVENTS) != 0); // the window has to outlive the swapchain
+    open_now = false;
+    stub.shutdowns++;
+}
+
+void tb_gfx_window_changed(void) {
+    check_owner();
+    stub.window_changes++;
+}
+
+int32_t tb_gfx_mesh_create(const TbVertex *vertices, size_t vertex_count, const uint32_t *indices, size_t index_count) {
+    check_owner();
+    CHECK(vertices != NULL && vertex_count >= 1 && vertex_count <= TB_MAX_VERTICES);
+    CHECK(indices != NULL && index_count >= 3 && index_count <= TB_MAX_INDICES && index_count % 3 == 0);
+    for (size_t i = 0; i < vertex_count; i++) {
+        check_floats(vertices[i].position, 3);
+        check_floats(vertices[i].normal, 3);
+        check_floats(vertices[i].colour, 4);
+    }
+    for (size_t i = 0; i < index_count; i++) {
+        if (indices[i] >= vertex_count) return TB_ERR_ARGUMENT;
+    }
+    return add(meshes, 0);
+}
+
+int32_t tb_gfx_mesh_destroy(int32_t mesh) {
+    check_owner();
+    if (!known(meshes, mesh)) return TB_ERR_ARGUMENT;
+    meshes[mesh] = false;
+    return TB_OK;
+}
+
+int32_t tb_gfx_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba) {
+    check_owner();
+    CHECK(width >= 1 && width <= TB_MAX_TEXTURE_SIDE && height >= 1 && height <= TB_MAX_TEXTURE_SIDE);
+    volatile uint32_t sum = 0; // reads all of it, for the address sanitizer
+    for (size_t i = 0; i < (size_t)width * height * 4; i++) sum = sum + rgba[i];
+    return add(textures, 1);
+}
+
+int32_t tb_gfx_texture_destroy(int32_t texture) {
+    check_owner();
+    if (texture == 0 || !known(textures, texture)) return TB_ERR_ARGUMENT;
+    textures[texture] = false;
+    return TB_OK;
+}
+
+static int32_t check_scene(const TbScene *scene) {
+    check_owner();
+    CHECK(scene->camera != NULL);
+    CHECK(scene->draw_count <= TB_MAX_DRAWS && (scene->draw_count == 0) == (scene->draws == NULL));
+    CHECK(scene->line_vertex_count <= TB_MAX_LINE_VERTICES
+          && (scene->line_vertex_count == 0) == (scene->lines == NULL));
+    CHECK(scene->quad_count <= TB_MAX_QUADS && (scene->quad_count == 0) == (scene->quads == NULL));
+    check_floats(scene->camera->view_projection, 16);
+    check_floats(scene->camera->sun_direction, 3);
+    check_floats(&scene->camera->ambient, 1);
+    check_floats(scene->camera->clear_colour, 4);
+    for (size_t i = 0; i < scene->line_vertex_count; i++) {
+        check_floats(scene->lines[i].position, 3);
+        check_floats(scene->lines[i].colour, 4);
+    }
+    bool handles_good = true;
+    for (size_t i = 0; i < scene->draw_count; i++) {
+        const TbDraw *draw = &scene->draws[i];
+        check_floats(draw->transform, 16);
+        check_floats(draw->tint, 4);
+        CHECK(draw->flags == 0);
+        handles_good = handles_good && known(meshes, draw->mesh);
+    }
+    for (size_t i = 0; i < scene->quad_count; i++) {
+        const TbQuad *quad = &scene->quads[i];
+        const float corners[8] = { quad->x, quad->y, quad->w, quad->h, quad->u0, quad->v0, quad->u1, quad->v1 };
+        check_floats(corners, 8);
+        check_floats(quad->colour, 4);
+        CHECK(quad->flags == 0);
+        handles_good = handles_good && known(textures, quad->texture);
+    }
+    if (!handles_good) return TB_ERR_ARGUMENT;
+    stub.scenes++;
+    return TB_OK;
+}
+
+int32_t tb_gfx_frame(const TbScene *scene) {
+    CHECK((stub.init_flags & TB_INIT_HEADLESS) == 0);
+    return check_scene(scene);
+}
+
+int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, uint8_t *rgba) {
+    CHECK(width >= 1 && width <= TB_MAX_OFFSCREEN_SIDE && height >= 1 && height <= TB_MAX_OFFSCREEN_SIDE);
+    int32_t result = check_scene(scene);
+    if (result == TB_OK) memset(rgba, 0x5a, (size_t)width * height * 4);
+    return result;
+}
+
+int32_t tb_gfx_provoke_validation(void) {
+    check_owner();
+    CHECK((stub.init_flags & TB_INIT_VALIDATION) != 0);
+    return TB_OK;
+}
+
+void tb_gfx_stats(TbStats *out) {
+    check_owner();
+    out->frames = stub.scenes;
+    out->swapchains_created = 1;
+}

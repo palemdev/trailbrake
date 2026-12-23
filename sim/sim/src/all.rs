@@ -24,7 +24,7 @@ pub use hash::hash;
 pub use info::info;
 pub use observer::Observer;
 pub use shell::BodyParams;
-pub use standing::standing;
+pub use standing::{has_rolled_over, standing};
 
 #[derive(Clone, Debug)]
 pub struct Car {

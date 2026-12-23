@@ -466,6 +466,27 @@ fn a_car_slides_on_its_roof_and_its_side() {
     }
 }
 
+/// Next to a wall that its tail would be in, so it also has to come out of that.
+#[test]
+fn a_car_that_rolled_over_is_put_back_and_drives_off() {
+    let car = car();
+    let walls = beside(1.0);
+    let yard = Yard { walls: &walls };
+    let mut state = turned(FORWARD, 2.4, 1.8);
+    for _ in 0..3000 {
+        step(&car, &yard, &mut state, &REST).unwrap();
+    }
+    assert!(has_rolled_over(&state));
+    let there = state.chassis;
+    state = standing(&car, &yard, there.position, vec3(1.0, -0.2, 0.0));
+    assert!(!has_rolled_over(&state) && (state.chassis.position - there.position).z.abs() < 1.0);
+    for _ in 0..3000 {
+        step(&car, &yard, &mut state, &ControlInput { throttle: 0.5, ..REST }).unwrap();
+    }
+    assert!(!has_rolled_over(&state) && state.chassis.velocity.x > 5.0, "{:?}", state.chassis);
+    assert!(depth(&car, &yard, &state) < 0.01);
+}
+
 /// Thrown at the ground in any way, it comes to rest without a fault, and never gets into it by more than 2 cm.
 #[test]
 fn a_car_that_rolls_over_comes_to_rest() {

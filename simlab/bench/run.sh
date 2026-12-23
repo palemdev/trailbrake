@@ -32,3 +32,5 @@ for round in $(seq "$rounds"); do
         "$out/$each" time $car "$out/inputs"
     done
 done
+echo "with walls, by Rattle"
+"$out/rattle" walls $car "$out/inputs"

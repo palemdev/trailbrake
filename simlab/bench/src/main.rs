@@ -4,15 +4,16 @@
 //!     step_bench time CAR INPUTS            the final hash, and the time of a step
 //!     step_bench hashes CAR INPUTS OUT      the state's hash after every step
 //!     step_bench state CAR INPUTS STEP      the state's bits before and after that step
+//!     step_bench walls CAR INPUTS           the time of a step beside walls that the car doesn't touch, and against one
 
-use math::clamp;
+use math::{clamp, vec3, Vec3};
 use sim::{Car, State};
 use std::fs::File;
 use std::hint::black_box;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Instant;
-use tb_types::{ControlInput, Plane};
+use tb_types::{Barrier, ControlInput, Ground, Plane, Road, Segment};
 
 const STEPS: usize = 60_000;
 const BATCH: usize = 20;
@@ -22,9 +23,10 @@ fn main() -> ExitCode {
     let done = match words.len() {
         4 if words[1] == "record" => with_car(&words[2], |car| record(car, &words[3])),
         4 if words[1] == "time" => with_car(&words[2], |car| time(car, &read(&words[3])?)),
+        4 if words[1] == "walls" => with_car(&words[2], |car| walls(car, &read(&words[3])?)),
         5 if words[1] == "hashes" => with_car(&words[2], |car| hashes(car, &read(&words[3])?, &words[4])),
         5 if words[1] == "state" => with_car(&words[2], |car| states(car, &read(&words[3])?, &words[4])),
-        _ => Err("usage: step_bench record|time|hashes|state CAR INPUTS [OUT|STEP]".to_string()),
+        _ => Err("usage: step_bench record|time|walls|hashes|state CAR INPUTS [OUT|STEP]".to_string()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,
@@ -127,15 +129,33 @@ fn record(car: &Car, path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Level ground with a wall along x on each side.
+struct Lane {
+    half_width: f64,
+}
+
+impl Road for Lane {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        Plane::FLAT.ground(point, near)
+    }
+
+    fn barrier(&self, point: Vec3, _near: &mut Segment) -> Option<Barrier> {
+        let side = if point.y > 0.0 { 1.0 } else { -1.0 };
+        let depth = side * point.y - self.half_width;
+        let normal = vec3(0.0, -side, 0.0);
+        Some(Barrier { point: vec3(point.x, side * self.half_width, point.z), normal, depth })
+    }
+}
+
 /// Nanoseconds for each `batch` steps.
-fn step_times(car: &Car, inputs: &[ControlInput], batch: usize) -> (Vec<u64>, u64) {
+fn step_times<R: Road>(car: &Car, road: &R, inputs: &[ControlInput], batch: usize) -> (Vec<u64>, State) {
     let mut times = Vec::with_capacity(inputs.len() / batch + 1);
     let mut state = sim::initial(car);
     let mut next = 0;
     let mut before = Instant::now();
     while next + batch <= inputs.len() {
         for i in next..next + batch {
-            let _ = black_box(sim::step(car, &Plane::FLAT, &mut state, &inputs[i]));
+            let _ = black_box(sim::step(car, road, &mut state, &inputs[i]));
         }
         next += batch;
         let now = Instant::now();
@@ -143,7 +163,7 @@ fn step_times(car: &Car, inputs: &[ControlInput], batch: usize) -> (Vec<u64>, u6
         before = now;
     }
     times.sort_unstable();
-    (times, sim::hash(&state))
+    (times, state)
 }
 
 fn quantile(sorted: &[u64], share: f64) -> f64 {
@@ -154,9 +174,10 @@ fn quantile(sorted: &[u64], share: f64) -> f64 {
 }
 
 fn time(car: &Car, inputs: &[ControlInput]) -> Result<(), String> {
-    let (_, warm) = step_times(car, inputs, BATCH);
-    let (batches, _) = step_times(car, inputs, BATCH);
-    let (singles, hash) = step_times(car, inputs, 1);
+    let (_, warm) = step_times(car, &Plane::FLAT, inputs, BATCH);
+    let (batches, _) = step_times(car, &Plane::FLAT, inputs, BATCH);
+    let (singles, last) = step_times(car, &Plane::FLAT, inputs, 1);
+    let (warm, hash) = (sim::hash(&warm), sim::hash(&last));
     println!(
         "median {:.3} us, 99th percentile {:.3} us, 99.9th {:.3} us, longest {:.1} us, {} steps, hash {hash:016x}{}",
         quantile(&batches, 0.5) / BATCH as f64,
@@ -166,6 +187,29 @@ fn time(car: &Car, inputs: &[ControlInput]) -> Result<(), String> {
         inputs.len(),
         if warm == hash { "" } else { ", AND ANOTHER HASH BEFORE" }
     );
+    Ok(())
+}
+
+/// Straight ahead on half throttle, so that the walls are all that differs. In the narrow lane the car steers a little
+/// to the left, and scrapes along.
+fn walls(car: &Car, inputs: &[ControlInput]) -> Result<(), String> {
+    let straight = vec![ControlInput { throttle: 0.5, ..ControlInput::NONE }; inputs.len()];
+    let left = vec![ControlInput { throttle: 0.5, steering: 0.02, ..ControlInput::NONE }; inputs.len()];
+    step_times(car, &Plane::FLAT, &straight, BATCH);
+    for (name, half_width, drive) in
+        [("no wall near", 50.0, &straight), ("a wall 0.6 m beside it", 1.5, &straight), ("scraping along one", 1.5, &left)]
+    {
+        let road = Lane { half_width };
+        let (batches, _) = step_times(car, &road, drive, BATCH);
+        let (singles, last) = step_times(car, &road, drive, 1);
+        println!(
+            "{name:<24} median {:.3} us, 99th percentile {:.3} us, {:.1} m/s and {:.2} m to the left at the end",
+            quantile(&batches, 0.5) / BATCH as f64,
+            quantile(&singles, 0.99),
+            forward_speed(&last),
+            last.chassis.position.y
+        );
+    }
     Ok(())
 }
 

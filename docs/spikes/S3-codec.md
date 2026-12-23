@@ -2,7 +2,7 @@
 
 Done on 2026-12-23 by one agent. **It passes: every claim is proved, at 0.43 proof lines for each code line,** where the limit is 10. No contract was weakened, no public function has a `requires`, and there is no axiom, `unproved` or `proved = False`.
 
-It took 13 minutes of agent time up to the last planted bug. Don't budget other proofs from that. A codec suits Rattle's `grind` tactic unusually well: there are no loops, the arithmetic is on numbers of fixed size, and Rattle's library already had the contracts for `from_le_bytes` and the lemmas on float bits.
+It took 10 and a half minutes of agent time up to the last planted bug, and 12 with this page and `ci.sh`. Don't budget other proofs from that. A codec suits Rattle's `grind` tactic unusually well: there are no loops, the arithmetic is on numbers of fixed size, and Rattle's library already had the contracts for `from_le_bytes` and the lemmas on float bits.
 
 ## The claims
 
@@ -53,7 +53,7 @@ I asked what a lazy or hostile implementation could still do.
 | Tests: code | 297 |
 | Tests: contracts, spec and proof | 54 |
 
-Proof, contracts and spec together are 1.44 lines for each code line. Reading the claims costs more than proving them did.
+Proof, contracts and spec together are 1.44 lines for each code line. The two scripts, `codec_lines.py` and `codec_bugs.py`, aren't counted.
 
 | Stage | Ended at | Time |
 |---|---|---|
@@ -61,10 +61,10 @@ Proof, contracts and spec together are 1.44 lines for each code line. Reading th
 | Proving the reader and the writer | 10:15:30 | 37 s |
 | Sequences, malformed cases and tests of the codec | 10:18:16 | 2 min 46 s |
 | `codec_user` | 10:19:03 | 47 s |
-| Planted bugs, with 52 builds | 10:22:14 | 3 min 11 s |
-| This page and the last check | See the commit | |
+| Planted bugs, with 48 builds | 10:22:14 | 3 min 11 s |
+| This page and `ci.sh` | 10:23:46 | 1 min 32 s |
 
-There were 12 runs of `.dev`, 2 to 3 s each. The other builds and tests were 9 before the planted bugs. The proofs of the reader and the writer took 4 runs of `.dev`: one with a mistake in the spec, one that left 9 goals in 7 functions, one that left 1, and one that passed. The largest build took 2.6 GB.
+There were 12 runs of `.dev`, of 1 to 3 s each, 48 builds for the planted bugs (which ran twice, since two of them first failed for another reason than the claim, and were replaced), and 8 other builds and tests. The proofs of the reader and the writer took 4 runs of `.dev`: one with a mistake in the spec, one that left 9 goals in 7 functions, one that left 1, and one that passed. The largest build took 2.6 GB.
 
 ## Planted bugs
 
@@ -106,7 +106,7 @@ Little. These took a second try:
 
 - **A spec record that holds a predicate is in `Type 1`.** `record Format (A : Type 0) : Type 0` is refused with a message about "the logic's level".
 - **One goal needed a hint:** when `read_bool` has no byte to read, `grind` has to be told to try the byte of the flag.
-- **A `match` of eleven arms that join was too much for `grind`.** With `return` in each arm, every arm is its own goal, and nine of the eleven were proved with no help in each function or more.
+- **A `match` of eleven arms that join was too much for `grind`.** With `return` in each arm, every arm is its own goal. Then only the byte string's was left in each of the two functions, and each took one line.
 - **A crate with `#![total]` can't have ordinary tests in `.rs` files,** since they can't say `#[partial]`. So each function is marked `#[total]` instead.
 - **A constant can't call `u32::from_le_bytes`** without `const_eval = True`, so `codec_user` writes its magic number as a literal.
 
@@ -121,7 +121,7 @@ Little. These took a second try:
 
 ## Advice for the next crate
 
-1. **Write the contract as a relation between the state before, the result and the state after,** and use one for every function. All ten readers share `Reads`.
+1. **Write the contract as a relation between the state before, the result and the state after,** and use one for every function. All eleven `read_` functions share `Reads`.
 2. **Specify one direction only.** The spec has just the encoder. The reader's contract speaks of the encoder's bytes, so there is no second decoder in the spec that could be wrong in the same way.
 3. **Add library lemmas to `default_tactic` before you answer a goal by hand.** Eight lemmas closed 8 of the 9 goals that were open.
 4. **Work on a copy and commit it at the end.** `let mut ahead = Reader { left: self.left }` makes "nothing changes on failure" follow at once.

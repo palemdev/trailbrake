@@ -43,6 +43,9 @@ impl Histogram {
 }
 
 /// How long the graphics card worked on each image, in ms.
+///
+/// A card with little to do slows its clock down, so in a window at 60 Hz an image can take ten times as long as it would
+/// have to. Only the times of `--measure`, which leaves no pauses, can be compared.
 pub struct GpuTimes {
     /// How many the backend had timed at the last look.
     seen: u64,

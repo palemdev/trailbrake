@@ -221,7 +221,9 @@ fn folder(name: &str) -> String {
     path
 }
 
-const LONG: Duration = Duration::from_secs(10);
+fn long() -> Duration {
+    Duration::from_secs(10)
+}
 
 #[test]
 #[unconfined]
@@ -231,11 +233,11 @@ fn the_end_tries_again_what_has_failed() {
     let store = Store::new(Some(path.clone()));
     let Opened { mut keeper, mut settings, .. } = begin(Err(Problem::Missing));
     settings.choose(Setting::Rumble, 30.0);
-    assert!(!keeper.finish(&store, &mut settings, LONG));
+    assert!(!keeper.finish(&store, &mut settings, long()));
     std::fs::remove_file(&path).unwrap();
     assert!(keeper.pass(&store, &mut settings, 5.0).is_none());
-    assert!(keeper.finish(&store, &mut settings, LONG));
-    assert!(Keeper::open_within(&store, LONG).settings.present().number(Setting::Rumble) == 30.0);
+    assert!(keeper.finish(&store, &mut settings, long()));
+    assert!(Keeper::open_within(&store, long()).settings.present().number(Setting::Rumble) == 30.0);
     let _ = std::fs::remove_dir_all(&path);
 }
 
@@ -252,8 +254,8 @@ fn no_answer_from_the_disk_isnt_a_missing_file() {
     if settings.present().is_on(Setting::Abs) {
         assert!(complaint.unwrap().contains("can't be read"));
         settings.toggle(Setting::Automatic);
-        assert!(!keeper.finish(&store, &mut settings, LONG));
-        assert!(!Keeper::open_within(&store, LONG).settings.present().is_on(Setting::Abs));
+        assert!(!keeper.finish(&store, &mut settings, long()));
+        assert!(!Keeper::open_within(&store, long()).settings.present().is_on(Setting::Abs));
     }
     let _ = std::fs::remove_dir_all(&path);
 }

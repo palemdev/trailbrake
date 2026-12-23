@@ -15,7 +15,7 @@ pub fn has_rolled_over(state: &State) -> bool {
 }
 
 /// At rest and square on the ground near `point`, facing the way that `facing` does as seen from above it. The engine
-/// idles in first gear, and the tick is 0. `car` has to be valid.
+/// idles in first gear, the tyres are new, and the tick is 0. `car` has to be valid.
 pub fn standing<R: Road>(car: &Car, road: &R, point: Vec3, facing: Vec3) -> State {
     let mut near = Segment::UNKNOWN;
     let ground = road.ground(point, &mut near);

@@ -88,7 +88,7 @@ impl Observer {
                 load,
                 slip_ratio: slip.slip_ratio,
                 slip_tangent: slip.slip_tangent,
-                grip_used: tyre.on(&surface).grip_used(peak, slip, load),
+                grip_used: tyre.on(&surface, car.rubber.grip_of(&state.treads[i])).grip_used(peak, slip, load),
                 surface: surface.kind,
             }
         };

@@ -24,6 +24,9 @@ pub struct Practised {
 }
 
 pub fn practise<L: Layout>(car: &Car, layout: &L, style: &Style, pedals: Pedals, wants_practice: bool) -> Practised {
+    // What it learns has to fit every lap, so its tyres stay as they are.
+    let held = car.with_held_tyres();
+    let car = if car.held.is_none() { &held } else { car };
     let course = course(layout);
     let limits = Limits::of(car);
     let first = Plan::new(&course, &limits, style);

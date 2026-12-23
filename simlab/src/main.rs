@@ -1,8 +1,10 @@
 //! The headless simulator: it drives the car through manoeuvres and checks them against estimates that
 //! come from the car's data.
 //!
-//!     simlab MANOEUVRE [CAR_FILE]
-//!     simlab csv FILE [CAR_FILE]
+//!     simlab MANOEUVRE [CAR]
+//!     simlab csv FILE [CAR]
+//!
+//! `CAR` is `FILE@TYRES`, as `garage` says: `@live` is the game's car on tyres that warm and wear.
 //!
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
@@ -24,19 +26,19 @@ mod threads;
 mod traction;
 mod turns;
 
+use garage::CAR_FILE;
 use report::Report;
 use sim::Car;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: simlab MANOEUVRE [CAR_FILE]
-       simlab csv FILE [CAR_FILE]
+const USAGE: &str = "usage: simlab MANOEUVRE [CAR]
+       simlab csv FILE [CAR]
 manoeuvres: rest, symmetry, coast, launch, gearing, brake, abs, traction, hills, skidpad, step, corner, bumps, reverse,
             timestep, determinism, threads, bench,
             or all (the default), which includes csv and ends with the table of the vehicle test suite,
             or hashes, to compare what two compilers make of the simulation,
-            or numbers, for simlab/check/handling.py";
-
-const CAR_FILE: &str = "content/cars/roadster.car";
+            or numbers, for simlab/check/handling.py
+CAR is FILE@TYRES, with tyres that are live, cold-start, warm (the default), cold, hot, worn, front-hot or rear-hot";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
@@ -47,10 +49,10 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let path = word(&words, car_at, CAR_FILE);
-    let car = match load(path) {
+    let car = match garage::load(path) {
         Ok(car) => car,
         Err(message) => {
-            eprintln!("{path}: {message}");
+            eprintln!("{message}");
             return ExitCode::from(2);
         }
     };
@@ -65,17 +67,6 @@ fn main() -> ExitCode {
 
 fn word<'a>(words: &'a [String], at: usize, default: &'a str) -> &'a str {
     if at < words.len() { words[at].as_str() } else { default }
-}
-
-fn load(path: &str) -> Result<Car, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => return Err(format!("{error}")),
-    };
-    match car_file::parse_car(&text) {
-        Ok(car) => Ok(car),
-        Err(error) => Err(format!("{error}")),
-    }
 }
 
 /// In the order of the suite's table. `csv` comes with them, and has an argument of its own.

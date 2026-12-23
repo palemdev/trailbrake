@@ -6,12 +6,13 @@ use chassis::{AxleParams, ChassisParams};
 use math::{clamp, vec3, Lut, Quat, FORWARD, UP, ZERO};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
 use tb_types::{Aids, Ground, Plane, Surface, SurfaceKind, TrackPoint, DT, GRAVITY};
-use tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
+use tyre::{MagicFormula, Rubber, Tread, TyreInput, TyreModel, TyreOutput, TyreState};
 
-use super::compose::{step as step_parts, Aiding, Drive, Grip, Parts};
+use super::compose::{heat_of, step as step_parts, Aiding, Drive, Grip, Parts};
 use super::*;
 
 mod touching;
+mod treads;
 
 const REST: ControlInput = ControlInput::NONE;
 const FLAT: Plane = Plane::FLAT;
@@ -34,13 +35,13 @@ impl TyreModel for Bristles {
         let scale = if size > most { most / size } else { 1.0 };
         state.slip_ratio *= scale;
         state.slip_tangent *= scale;
-        TyreOutput { forward: forward * scale, left: left * scale, aligning: -0.03 * left * scale, rolling: 0.0 }
+        TyreOutput { forward: forward * scale, left: left * scale, aligning: -0.03 * left * scale, rolling: 0.0, sliding: 0.0 }
     }
 }
 
 impl Grip for Bristles {
-    fn on(&self, surface: &Surface) -> Bristles {
-        Bristles { friction: self.friction * surface.grip }
+    fn on(&self, surface: &Surface, condition: f64) -> Bristles {
+        Bristles { friction: self.friction * surface.grip * condition }
     }
 }
 
@@ -63,7 +64,7 @@ impl TyreModel for Push {
 }
 
 impl Grip for Push {
-    fn on(&self, _surface: &Surface) -> Push {
+    fn on(&self, _surface: &Surface, _condition: f64) -> Push {
         *self
     }
 }
@@ -79,12 +80,12 @@ impl TyreModel for Recorder {
 }
 
 impl Grip for Recorder {
-    fn on(&self, _surface: &Surface) -> Recorder {
+    fn on(&self, _surface: &Surface, _condition: f64) -> Recorder {
         Recorder
     }
 }
 
-const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 };
+const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0, sliding: 0.0 };
 
 /// 600 N m of throttle on each rear wheel, and brakes that hold up to 1500 N m on each wheel.
 struct Wheels;
@@ -212,7 +213,31 @@ fn car() -> Car {
         brake_bias: 0.68,
         wheel_inertia: 0.9,
     };
-    Car { chassis: chassis(), body: body(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula(), aids: AIDS }
+    let held = Some([Rubber::REFERENCE; 4]);
+    Car { chassis: chassis(), body: body(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula(), rubber: rubber(), aids: AIDS, held }
+}
+
+/// The same with tyres that warm and wear.
+fn live_car() -> Car {
+    Car { held: None, ..car() }
+}
+
+fn rubber() -> Rubber {
+    Rubber {
+        start_surface: 45.0,
+        start_core: 55.0,
+        surface_capacity: 900.0,
+        core_capacity: 11_000.0,
+        conduction: 70.0,
+        heat_share: 0.5,
+        air_area: 0.36,
+        road_conduction: 640.0,
+        grip: table(&[(20.0, 0.9), (35.0, 1.0), (70.0, 1.0), (110.0, 0.87), (180.0, 0.65)]),
+        wear_energy: 110e6,
+        wear_heat: 70.0,
+        wear_span: 20.0,
+        worn_grip: table(&[(0.0, 1.0), (1.0, 0.92)]),
+    }
 }
 
 const AIDS: AidsParams = AidsParams {
@@ -233,7 +258,7 @@ fn near(a: f64, b: f64, tolerance: f64) -> bool {
 fn run<T: Grip, D: Drive>(tyre: &T, drive: &D, surface: &Plane, state: &mut State, input: &ControlInput, steps: usize) -> Feedback {
     let (chassis, body) = (chassis(), body());
     let own = car();
-    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive, aids: aiding(&own) };
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive, aids: aiding(&own), heat: heat_of(&own) };
     let mut last = Feedback::NONE;
     for _ in 0..steps {
         last = step_parts(&parts, surface, state, input, DT).unwrap();
@@ -289,7 +314,7 @@ fn stands_still_for_a_minute() {
 
 #[test]
 fn forces_act_in_the_step_that_makes_them() {
-    let push = Push { output: TyreOutput { forward: 500.0, left: 0.0, aligning: 0.0, rolling: 7.0 } };
+    let push = Push { output: TyreOutput { forward: 500.0, left: 0.0, aligning: 0.0, rolling: 7.0, sliding: 0.0 } };
     let mut state = at_rest();
     let first = run(&push, &Steady, &FLAT, &mut state, &REST, 1);
     assert!(first.acceleration.x > 1.0 && state.chassis.velocity.x > 0.001 && state.tick == 1);
@@ -351,13 +376,17 @@ fn locked_wheels_stop_the_car_with_the_grip_of_the_ground() {
 #[test]
 fn real_tyres_lose_grip_with_the_ground() {
     let tyre = magic_formula();
-    let wet = tyre.on(&slippery(0.5));
+    let wet = tyre.on(&slippery(0.5), 1.0);
     assert!(wet.grip_forward == 0.6 && wet.grip_left == 0.575 && wet.stiffness_left == tyre.stiffness_left);
-    let deep = tyre.on(&Surface { rolling_resistance: 0.25, ..Surface::ASPHALT });
+    let deep = tyre.on(&Surface { rolling_resistance: 0.25, ..Surface::ASPHALT }, 1.0);
     assert!(deep.rolling_resistance == 0.262 && deep.grip_left == tyre.grip_left);
     // On asphalt it is the same tyre, bit for bit.
-    let dry = tyre.on(&Surface::ASPHALT);
+    let dry = tyre.on(&Surface::ASPHALT, 1.0);
     assert!(dry.grip_forward == tyre.grip_forward && dry.rolling_resistance == tyre.rolling_resistance);
+    // Heat and wear only take grip, and count together with the ground.
+    let worn = tyre.on(&slippery(0.5), 0.5);
+    assert!(worn.grip_forward == 0.3 && worn.grip_left == 0.2875 && worn.stiffness_forward == tyre.stiffness_forward);
+    assert!(worn.rolling_resistance == tyre.rolling_resistance && worn.relaxation_left == tyre.relaxation_left);
 }
 
 #[test]
@@ -367,7 +396,7 @@ fn each_tyre_gets_its_own_wheel() {
     let rear = Push { output: TyreOutput { forward: -200.0, ..NO_FORCE } };
     let mut state = at_rest();
     let own = car();
-    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &front, rear_tyre: &rear, drive: &Wheels, aids: aiding(&own) };
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &front, rear_tyre: &rear, drive: &Wheels, aids: aiding(&own), heat: heat_of(&own) };
     step_parts(&parts, &FLAT, &mut state, &REST, DT).unwrap();
     let spin = state.powertrain.wheel_spin;
     assert!(spin[0] < 0.0 && spin[1] == spin[0] && spin[2] > 0.0 && spin[3] == spin[2]);
@@ -429,7 +458,7 @@ fn input_is_cleaned() {
 fn expect_fault<T: Grip>(tyre: &T, state: State, fault: Fault) {
     let (chassis, body) = (chassis(), body());
     let own = car();
-    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels, aids: aiding(&own) };
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels, aids: aiding(&own), heat: heat_of(&own) };
     let mut faulted = state;
     assert!(step_parts(&parts, &FLAT, &mut faulted, &REST, DT) == Err(fault));
     let expected = State { fault: Some(fault), ..state };
@@ -569,7 +598,7 @@ fn the_control_unit_knows_its_car() {
 #[test]
 fn a_bad_state_faults_and_stops() {
     let good = rolling_at(10.0);
-    let mut bad = [good; 14];
+    let mut bad = [good; 20];
     bad[0].chassis.velocity.y = f64::NAN;
     bad[1].chassis.orientation.w = f64::NAN;
     bad[2].chassis.travel[3] = f64::INFINITY;
@@ -584,8 +613,14 @@ fn a_bad_state_faults_and_stops() {
     bad[11].aids.forward = f64::NAN;
     bad[12].aids.caps.brakes[3] = f64::NAN;
     bad[13].aids.push_left = f64::INFINITY;
-    for case in 0..14 {
-        expect_fault(&RUBBER, bad[case], if case < 6 || case > 10 { Fault::NotFinite } else { Fault::OutOfRange });
+    bad[14].treads[0].surface = f64::NAN;
+    bad[15].treads[1].core = f64::INFINITY;
+    bad[16].treads[3].wear = f64::NAN;
+    bad[17].treads[2].surface = -1.0;
+    bad[18].treads[0].core = 1000.0;
+    bad[19].treads[1].wear = 1.5;
+    for case in 0..20 {
+        expect_fault(&RUBBER, bad[case], if case < 6 || (case > 10 && case < 17) { Fault::NotFinite } else { Fault::OutOfRange });
     }
 }
 
@@ -593,7 +628,7 @@ fn a_bad_state_faults_and_stops() {
 fn a_bad_surface_faults() {
     let (chassis, body) = (chassis(), body());
     let own = car();
-    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &RUBBER, rear_tyre: &RUBBER, drive: &Wheels, aids: aiding(&own) };
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &RUBBER, rear_tyre: &RUBBER, drive: &Wheels, aids: aiding(&own), heat: heat_of(&own) };
     let good = rolling_at(10.0);
     let sticky = Surface { rolling_resistance: f64::NAN, ..Surface::ASPHALT };
     for plane in [
@@ -1007,7 +1042,7 @@ fn a_car_is_described() {
     // The most that the tyre gives sideways at its load at rest is at the peak, and grip_used says so on any ground.
     let peak = car.front_tyre.peak();
     for grip in [1.0, 0.4] {
-        let tyre = car.front_tyre.on(&slippery(grip));
+        let tyre = car.front_tyre.on(&slippery(grip), 1.0);
         let (ratio, tangent) = tyre.peak_slips(&peak, 2344.59);
         let state = TyreState { slip_ratio: ratio, slip_tangent: 0.0 };
         assert!(near(tyre.grip_used(&peak, &state, 2344.59), 1.0, 1e-9));

@@ -128,7 +128,7 @@ fn fault_code(fault: Option<Fault>) -> u64 {
 
 /// FNV-1a over the bits of every field, so that two runs can be compared.
 pub fn hash(state: &State) -> u64 {
-    let State { tick, chassis, tyres, powertrain, aids, segments, last_blow, fault } = *state;
+    let State { tick, chassis, tyres, treads: _, powertrain, aids, segments, last_blow, fault } = *state;
     let mut fnv = Fnv { value: OFFSET };
     fnv.add(tick);
     fnv.add_chassis(chassis);

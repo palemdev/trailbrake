@@ -7,7 +7,7 @@ use chassis::{ChassisParams, ChassisState};
 use math::{Vec3, ZERO};
 use powertrain::{PowertrainParams, PowertrainState};
 use tb_types::{Blow, ControlInput, Fault, Road, Segment, DT};
-use tyre::{MagicFormula, TyreState};
+use tyre::{MagicFormula, Rubber, Tread, TyreState};
 
 mod compose;
 mod fault;
@@ -34,7 +34,11 @@ pub struct Car {
     pub powertrain: PowertrainParams,
     pub front_tyre: MagicFormula,
     pub rear_tyre: MagicFormula,
+    pub rubber: Rubber,
     pub aids: AidsParams,
+    /// The tyres stay in this condition, front left first, so that a test sees nothing else change. A car from a file has
+    /// none held, and neither does one in the game, since no recording would say so.
+    pub held: Option<[Tread; 4]>,
 }
 
 impl Car {
@@ -44,7 +48,22 @@ impl Car {
             && self.powertrain.is_valid()
             && self.front_tyre.is_valid()
             && self.rear_tyre.is_valid()
+            && self.rubber.is_valid()
             && self.aids.is_valid()
+    }
+
+    /// The same car with tyres that neither warm nor wear, and have just the grip that the car file gives them.
+    pub fn with_held_tyres(&self) -> Car {
+        self.with_tyres_held_at([Rubber::REFERENCE; 4])
+    }
+
+    pub fn with_tyres_held_at(&self, treads: [Tread; 4]) -> Car {
+        Car { held: Some(treads), ..self.clone() }
+    }
+
+    /// A warm set, or the one that is held.
+    pub fn new_tyres(&self) -> [Tread; 4] {
+        self.held.unwrap_or([self.rubber.start(); 4])
     }
 }
 
@@ -54,6 +73,8 @@ pub struct State {
     pub tick: u64,
     pub chassis: ChassisState,
     pub tyres: [TyreState; 4],
+    /// How warm and worn each tyre is. All else about the tyres is gone when the car is put somewhere else.
+    pub treads: [Tread; 4],
     pub powertrain: PowertrainState,
     pub aids: AidsState,
     /// Where each wheel found the road last.
@@ -81,12 +102,13 @@ impl Feedback {
     pub const NONE: Feedback = Feedback { rack_force: 0.0, loads: [0.0; 4], acceleration: ZERO, engine_torque: 0.0 };
 }
 
-/// At rest above the origin, at the design position and facing x, in first gear.
+/// At rest above the origin, at the design position and facing x, in first gear and on new tyres.
 pub fn initial(car: &Car) -> State {
     State {
         tick: 0,
         chassis: chassis::initial(&car.chassis),
         tyres: [TyreState { slip_ratio: 0.0, slip_tangent: 0.0 }; 4],
+        treads: car.new_tyres(),
         powertrain: powertrain::initial(&car.powertrain),
         aids: aids::initial(),
         segments: [Segment::UNKNOWN; 4],
@@ -122,6 +144,7 @@ pub fn step_by<R: Road>(
         rear_tyre: &car.rear_tyre,
         drive: &car.powertrain,
         aids: compose::Aiding { params: &car.aids, build: compose::build_of(car) },
+        heat: compose::heat_of(car),
     };
     compose::step(&parts, road, state, input, dt)
 }

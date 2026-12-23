@@ -1,13 +1,13 @@
 load("@rattle//bazel:rules.bzl", "rattle_binary")
 
 _DEPS = [
-    "//sim/car_file",
     "//sim/chassis",
     "//sim/elementary",
     "//sim/math",
     "//sim/powertrain",
     "//sim/sim",
     "//sim/tyre",
+    "//simlab/garage",
     "//types:tb_types",
     "@rattle//library/std",
 ]

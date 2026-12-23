@@ -4,7 +4,7 @@ mod motion;
 mod rumble;
 
 use math::{vec3, IDENTITY, ZERO};
-use tb_types::{AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel};
+use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Snapshot, SurfaceKind, Wheel};
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
@@ -68,6 +68,7 @@ fn snapshot(speed: f64) -> Snapshot {
         gear: 3,
         next_gear: 3,
         control: ControlInput::NONE,
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: None,
         last_blow: None,

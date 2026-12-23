@@ -1,7 +1,7 @@
 //! What the driver holds, on which device.
 
 use math::clamp_finite;
-use tb_types::{Command, Event, PadId, RawInput, Source};
+use tb_types::{Aids, Command, Event, PadId, RawInput, Source};
 
 /// The stick has no effect up to the first share of its way, which hides that it never comes back quite to the
 /// centre, and has its full effect from the second one on, which a worn stick may just reach.
@@ -272,6 +272,7 @@ impl Devices {
         self.used == Device::Mouse
     }
 
+    /// Without aids, since the game keeps what the driver has switched on.
     pub fn raw(&self) -> RawInput {
         let (held, source) = match self.used {
             Device::Pad(id) => (self.held_on(id), Source::Gamepad),
@@ -285,6 +286,7 @@ impl Devices {
             shift_up: self.shift_up,
             shift_down: self.shift_down,
             source,
+            aids: Aids::NONE,
         }
     }
 

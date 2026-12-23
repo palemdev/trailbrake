@@ -136,7 +136,7 @@ impl Driver {
     }
 
     pub fn input(&self, steering: f64, throttle: f64, brake: f64) -> ControlInput {
-        ControlInput { steering, throttle, brake, shift_up: self.up, shift_down: self.down }
+        ControlInput { steering, throttle, brake, shift_up: self.up, shift_down: self.down, ..ControlInput::NONE }
     }
 
     /// Full throttle, less what would spin the rear wheels past their peak.

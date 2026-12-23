@@ -41,7 +41,7 @@ fn car() -> PowertrainParams {
 }
 
 fn pedals(throttle: f64, brake: f64) -> PowertrainInput {
-    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], road_spin: 0.0, dt: DT }
+    PowertrainInput { throttle, throttle_cap: 1.0, brake: [brake; 4], shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], road_spin: 0.0, dt: DT }
 }
 
 fn in_gear(params: &PowertrainParams, gear: i32, cage: f64) -> PowertrainState {
@@ -206,6 +206,46 @@ fn brakes_split_by_the_bias_and_oppose_the_spin() {
     assert!(near(state.wheel_spin[0], 50.0 - DT * 714.0 / 0.9, 1e-9));
     state.wheel_spin = [-50.0; 4];
     assert!(step(&params, &mut state, &pedals(0.0, 0.5)).brake_torque[1] > 700.0);
+}
+
+#[test]
+fn each_brake_has_its_own_pedal() {
+    let params = car();
+    let mut state = PowertrainState { gear: 0, next_gear: 0, wheel_spin: [50.0; 4], ..initial(&params) };
+    let input = PowertrainInput { brake: [0.0, 0.5, 1.0, 0.25], ..pedals(0.0, 0.0) };
+    let out = step(&params, &mut state, &input);
+    let (front, rear) = (4200.0 * 0.68 / 2.0, 4200.0 * 0.32 / 2.0);
+    assert!(out.brake_torque[0] == 0.0 && near(out.brake_torque[1], -0.5 * front, 1e-6));
+    // The differential's preload hands some torque from one to the other, but no brake gives more than it has.
+    assert!(near(out.brake_torque[2], -rear, 1e-6) && near(out.brake_torque[3], -0.25 * rear, 1e-6));
+}
+
+/// Traction control may take the engine's push, but not make it brake, and leaves the shifts and the starter alone.
+#[test]
+fn a_cap_on_the_throttle_only_takes_push_away() {
+    let params = car();
+    let pull = |state: PowertrainState, throttle: f64, throttle_cap: f64| {
+        let mut state = state;
+        let out = step(&params, &mut state, &PowertrainInput { throttle_cap, ..pedals(throttle, 0.0) });
+        (out.drive_torque[2] + out.drive_torque[3], state)
+    };
+    // Free wheels get only the little that turns them faster.
+    let rolling = in_gear(&params, 2, 60.0);
+    let (open, all) = pull(rolling, 1.0, 1.0);
+    let (half, _) = pull(rolling, 1.0, 0.5);
+    let (none, _) = pull(rolling, 1.0, 0.0);
+    let (lifted, _) = pull(rolling, 0.0, 1.0);
+    assert!(open > 2.0 * half && half > none + 100.0);
+    assert!(none.abs() < 1.0 && lifted < -30.0);
+    // One above the pedal changes nothing.
+    assert!(pull(rolling, 0.4, 1.0).1 == pull(rolling, 0.4, 0.7).1);
+    assert!(all.gear == 2);
+    // A stalled engine starts all the same.
+    let mut stalled = PowertrainState { engine_speed: 0.0, is_stalled: true, ..initial(&params) };
+    for _ in 0..2000 {
+        step(&params, &mut stalled, &PowertrainInput { throttle_cap: 0.0, ..pedals(1.0, 0.0) });
+    }
+    assert!(!stalled.is_stalled);
 }
 
 #[test]
@@ -452,7 +492,7 @@ fn gears_run_from_reverse_to_top() {
     step(&params, &mut state, &PowertrainInput { shift_down: 1, ..pedals(0.0, 0.0) });
     assert_eq!(state.next_gear, 0);
     // One downshift too many stays in first gear, also with the rear wheels locked.
-    let mut state = in_gear(&params, 2, 40.0);
+    let mut state = in_gear(&params, 2, 60.0);
     for _ in 0..200 {
         step(&params, &mut state, &PowertrainInput { shift_down: 2, ..pedals(0.0, 0.0) });
     }
@@ -638,7 +678,7 @@ fn friction_only_takes_energy() {
         let turning = driveline::Turning {
             engine_torque: 0.0,
             clutch_limit: 320.0 * noise(&mut seed),
-            brake: if i % 3 == 0 { 0.0 } else { noise(&mut seed) },
+            brake: [if i % 3 == 0 { 0.0 } else { noise(&mut seed) }; 4],
             ground_torque: [0.0; 4],
             rolling_limit: [0.0, 10.0, 300.0 * noise(&mut seed), 10.0 * noise(&mut seed)],
             dt: DT,
@@ -879,7 +919,7 @@ fn long_wild_drives_do_no_harm() {
             if i % 150 == 0 {
                 let pick = noise(&mut seed);
                 input.throttle = if pick < 0.3 { 0.0 } else if pick < 0.6 { 1.0 } else { noise(&mut seed) };
-                input.brake = if noise(&mut seed) < 0.7 { 0.0 } else { noise(&mut seed) };
+                input.brake = [if noise(&mut seed) < 0.7 { 0.0 } else { noise(&mut seed) }; 4];
                 let shift = noise(&mut seed);
                 input.shift_up += if shift < 0.12 { 1 } else { 0 };
                 input.shift_down += if shift > 0.9 { 1 + (i as u32 / 150) % 3 } else { 0 };

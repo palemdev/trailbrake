@@ -1,5 +1,6 @@
 //! What makes a state unusable.
 
+use aids::AidsState;
 use chassis::ChassisState;
 use math::Vec3;
 use powertrain::PowertrainState;
@@ -34,6 +35,7 @@ fn is_finite(state: &State) -> bool {
         && chassis.angular_velocity.is_finite()
         && state.powertrain.engine_speed.is_finite()
         && state.powertrain.shift_left.is_finite()
+        && is_aiding_finite(&state.aids)
         && state.last_blow.is_none_or(|blow| blow.speed.is_finite());
     for wheel in 0..4 {
         is_finite = is_finite
@@ -44,6 +46,17 @@ fn is_finite(state: &State) -> bool {
             && state.tyres[wheel].slip_tangent.is_finite();
     }
     is_finite
+}
+
+fn is_aiding_finite(aids: &AidsState) -> bool {
+    let mut sum = aids.push_forward + aids.push_left + aids.forward + aids.left + aids.slope + aids.drive_torque;
+    sum += aids.freed[0] + aids.freed[1] + aids.stuck + aids.probing + aids.looseness + aids.apart + aids.drive_slip;
+    sum += aids.caps.throttle;
+    for wheel in 0..4 {
+        sum += aids.wheel_spin[wheel] + aids.turning[wheel] + aids.caps.brakes[wheel];
+    }
+    // One that isn't finite makes the sum so, and none is large enough for the others to do it.
+    sum.is_finite()
 }
 
 /// Any way up will do: a car on its side or its roof lies there until it is put back.

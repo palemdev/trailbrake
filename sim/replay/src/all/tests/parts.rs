@@ -3,7 +3,7 @@
 use codec::{Reader, Writer};
 use math::vec3;
 use sim::State;
-use tb_types::{ControlInput, Fault, Segment};
+use tb_types::{Aids, ControlInput, Fault, Segment};
 
 use super::super::fields::Field;
 use super::super::format::Stop;
@@ -68,7 +68,7 @@ fn each_byte_of_a_state_counts() {
         }
     }
     // Only flags and choices have bytes that mean nothing.
-    assert!(refused > 10 && refused < 40);
+    assert!(refused > 10 && refused < 60);
     for length in 0..bytes.len() {
         assert!(decoded(&bytes[..length]) == Err(Stop::Cut));
     }
@@ -91,12 +91,14 @@ fn any_bits_of_an_input_come_back() {
             brake,
             shift_up: random.next() as u32,
             shift_down: random.below(2) as u32,
+            aids: Aids { has_abs: random.below(2) == 0, has_traction_control: random.below(9) == 0 },
         };
         let again = from.changed_by(&to.change_to(&input));
         assert!(again.steering.to_bits() == steering.to_bits());
         assert!(again.throttle.to_bits() == throttle.to_bits());
         assert!(again.brake.to_bits() == brake.to_bits());
         assert!(again.shift_up == input.shift_up && again.shift_down == input.shift_down);
+        assert!(again.aids == input.aids);
     }
 }
 
@@ -113,7 +115,7 @@ fn a_steady_rate_costs_nothing() {
     // One bit less than expected, and two shifts.
     input.throttle = f64::from_bits((input.throttle + 0.125).to_bits() - 1);
     input.shift_up = 2;
-    assert!(inputs.change_to(&input) == Change { numbers: [0, 1, 0], shift_up: 2, shift_down: 0 });
+    assert!(inputs.change_to(&input) == Change { numbers: [0, 1, 0], shift_up: 2, shift_down: 0, aids: None });
 }
 
 #[test]

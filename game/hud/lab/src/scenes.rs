@@ -56,7 +56,7 @@ fn just_done(ticks: u64, is_valid: bool, best: Option<u64>) -> Option<(LapTimes,
 }
 
 fn input(steering: f64, throttle: f64, brake: f64) -> ControlInput {
-    ControlInput { steering, throttle, brake, shift_up: 0, shift_down: 0 }
+    ControlInput { steering, throttle, brake, ..ControlInput::NONE }
 }
 
 /// The car on its way at `speed` m/s in `gear`.

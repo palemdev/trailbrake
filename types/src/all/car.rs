@@ -30,12 +30,28 @@ pub struct Snapshot {
     pub next_gear: i32,
     /// What the tick was driven with, clamped to its ranges.
     pub control: ControlInput,
+    pub aids: AidsReport,
     /// The force along the steering rack in N that the tyres put on it, positive if it turns the wheels to the left.
     pub rack_force: f64,
     /// The body's centre of mass on the track, or `None` on a road that has no centreline.
     pub place: Option<TrackPoint>,
     /// The last time the car hit something in this epoch.
     pub last_blow: Option<Blow>,
+}
+
+/// What ABS and traction control do. An aid that is off, or has nothing to do, lets the pedals go all the way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AidsReport {
+    /// How far each wheel's brake may follow the pedal, 0 to 1. ABS acts where this is below `control.brake`.
+    pub brakes: [f64; 4],
+    /// The same for the throttle and traction control.
+    pub throttle: f64,
+    /// How fast the control unit takes the car to be going in m/s, positive forward.
+    pub reference_speed: f64,
+}
+
+impl AidsReport {
+    pub const NONE: AidsReport = AidsReport { brakes: [1.0; 4], throttle: 1.0, reference_speed: 0.0 };
 }
 
 /// The car hit a wall. Frames come more rarely than ticks, so a snapshot keeps the last one, and a new tick means a new

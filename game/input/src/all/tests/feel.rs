@@ -1,6 +1,6 @@
 use super::super::*;
 use super::{car, near};
-use tb_types::{CarInfo, ControlInput, RawInput, Source};
+use tb_types::{Aids, CarInfo, ControlInput, RawInput, Source};
 
 const LOCK: f64 = 0.5585;
 /// 100 km/h.
@@ -368,6 +368,7 @@ fn never_jumps_or_leaves_its_range() {
             shift_up: i,
             shift_down: i / 2,
             source,
+            aids: Aids { has_abs: i % 2 == 0, has_traction_control: i % 3 == 0 },
         };
         let motion = Motion {
             forward: if i % 7 == 0 { value } else { 20.0 },
@@ -376,7 +377,7 @@ fn never_jumps_or_leaves_its_range() {
             braking: if i % 17 < 5 { value } else { 0.9 },
         };
         let now = filter.step(&input, &motion, TICK);
-        assert!(is_in_range(&now) && now.shift_up == i && now.shift_down == i / 2);
+        assert!(is_in_range(&now) && now.shift_up == i && now.shift_down == i / 2 && now.aids == input.aids);
         assert!((now.steering - before.steering).abs() < STEERING_STEP);
         assert!((now.throttle - before.throttle).abs() < PEDAL_STEP && (now.brake - before.brake).abs() < PEDAL_STEP);
         before = now;

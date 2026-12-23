@@ -1,13 +1,14 @@
 //! Runs with small stand-ins for the tyres and the powertrain, so that what `step` itself adds can be
 //! checked against numbers worked out by hand.
 
+use aids::Slips;
 use chassis::{AxleParams, ChassisParams};
 use math::{clamp, vec3, Lut, Quat, FORWARD, UP, ZERO};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
-use tb_types::{Ground, Plane, Surface, SurfaceKind, TrackPoint, DT, GRAVITY};
+use tb_types::{Aids, Ground, Plane, Surface, SurfaceKind, TrackPoint, DT, GRAVITY};
 use tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
 
-use super::compose::{step as step_parts, Drive, Grip, Parts};
+use super::compose::{step as step_parts, Aiding, Drive, Grip, Parts};
 use super::*;
 
 mod touching;
@@ -94,7 +95,7 @@ impl Drive for Wheels {
         for wheel in 0..4 {
             let drive = if wheel >= 2 { 600.0 * input.throttle } else { 0.0 };
             let needed = -state.wheel_spin[wheel] / input.dt - drive - input.ground_torque[wheel];
-            let most = 1500.0 * input.brake;
+            let most = 1500.0 * input.brake[wheel];
             let brake = clamp(needed, -most, most);
             state.wheel_spin[wheel] += (drive + brake + input.ground_torque[wheel]) * input.dt;
             output.brake_torque[wheel] = brake;
@@ -211,7 +212,17 @@ fn car() -> Car {
         brake_bias: 0.68,
         wheel_inertia: 0.9,
     };
-    Car { chassis: chassis(), body: body(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula() }
+    Car { chassis: chassis(), body: body(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula(), aids: AIDS }
+}
+
+const AIDS: AidsParams = AidsParams {
+    abs: Slips { slip: 0.1, slip_turning: 0.05 },
+    traction_control: Slips { slip: 0.14, slip_turning: 0.085 },
+};
+
+/// What the car needs for them. They work if the input says so.
+fn aiding(car: &Car) -> Aiding<'_> {
+    Aiding { params: &car.aids, build: super::compose::build_of(car) }
 }
 
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
@@ -221,7 +232,8 @@ fn near(a: f64, b: f64, tolerance: f64) -> bool {
 /// Steps with one tyre model at all wheels, and fails on a fault.
 fn run<T: Grip, D: Drive>(tyre: &T, drive: &D, surface: &Plane, state: &mut State, input: &ControlInput, steps: usize) -> Feedback {
     let (chassis, body) = (chassis(), body());
-    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive };
+    let own = car();
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive, aids: aiding(&own) };
     let mut last = Feedback::NONE;
     for _ in 0..steps {
         last = step_parts(&parts, surface, state, input, DT).unwrap();
@@ -354,7 +366,8 @@ fn each_tyre_gets_its_own_wheel() {
     let front = Push { output: TyreOutput { forward: 500.0, ..NO_FORCE } };
     let rear = Push { output: TyreOutput { forward: -200.0, ..NO_FORCE } };
     let mut state = at_rest();
-    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &front, rear_tyre: &rear, drive: &Wheels };
+    let own = car();
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &front, rear_tyre: &rear, drive: &Wheels, aids: aiding(&own) };
     step_parts(&parts, &FLAT, &mut state, &REST, DT).unwrap();
     let spin = state.powertrain.wheel_spin;
     assert!(spin[0] < 0.0 && spin[1] == spin[0] && spin[2] > 0.0 && spin[3] == spin[2]);
@@ -415,7 +428,8 @@ fn input_is_cleaned() {
 /// Checks that a step on `state` gives the fault, changes nothing else, and stays that way.
 fn expect_fault<T: Grip>(tyre: &T, state: State, fault: Fault) {
     let (chassis, body) = (chassis(), body());
-    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels };
+    let own = car();
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels, aids: aiding(&own) };
     let mut faulted = state;
     assert!(step_parts(&parts, &FLAT, &mut faulted, &REST, DT) == Err(fault));
     let expected = State { fault: Some(fault), ..state };
@@ -425,10 +439,37 @@ fn expect_fault<T: Grip>(tyre: &T, state: State, fault: Fault) {
     assert!(hash(&faulted) == hash(&expected));
 }
 
+/// Of a whole car, with what the snapshot says of it.
+#[test]
+fn aids_keep_the_wheels_turning() {
+    let car = car();
+    let stopping = |aids: Aids| {
+        let mut state = rolling_at(30.0);
+        let mut observer = Observer::new(&car);
+        let mut last = observer.begin(&car, &FLAT, &state);
+        let input = ControlInput { brake: 1.0, shift_up: 1, aids, ..REST };
+        for _ in 0..1000 {
+            let feedback = step(&car, &FLAT, &mut state, &input).unwrap();
+            last = observer.after(&car, &FLAT, &state, &input, &feedback);
+        }
+        last
+    };
+    let (bare, aided) = (stopping(Aids::NONE), stopping(Aids::ALL));
+    assert!(bare.wheels[0].spin.abs() < 1.0 && bare.aids.brakes == [1.0; 4] && bare.aids.throttle == 1.0);
+    let speed = aided.body.velocity.x;
+    assert!(speed < bare.body.velocity.x - 1.0 && aided.control.aids == Aids::ALL);
+    for wheel in 0..4 {
+        assert!(aided.wheels[wheel].spin * 0.306 > 0.7 * speed && aided.aids.brakes[wheel] < 0.95);
+    }
+    // Both know how fast the car goes, whether an aid is on or not.
+    assert!(near(aided.aids.reference_speed, speed, 0.5));
+    assert!(near(bare.aids.reference_speed, bare.body.velocity.x, 0.5));
+}
+
 #[test]
 fn a_bad_state_faults_and_stops() {
     let good = rolling_at(10.0);
-    let mut bad = [good; 11];
+    let mut bad = [good; 14];
     bad[0].chassis.velocity.y = f64::NAN;
     bad[1].chassis.orientation.w = f64::NAN;
     bad[2].chassis.travel[3] = f64::INFINITY;
@@ -440,15 +481,19 @@ fn a_bad_state_faults_and_stops() {
     bad[8].chassis.travel[0] = -3.0;
     bad[9].powertrain.engine_speed = 1e6;
     bad[10].chassis.angular_velocity.x = -60.0;
-    for case in 0..11 {
-        expect_fault(&RUBBER, bad[case], if case < 6 { Fault::NotFinite } else { Fault::OutOfRange });
+    bad[11].aids.forward = f64::NAN;
+    bad[12].aids.caps.brakes[3] = f64::NAN;
+    bad[13].aids.push_left = f64::INFINITY;
+    for case in 0..14 {
+        expect_fault(&RUBBER, bad[case], if case < 6 || case > 10 { Fault::NotFinite } else { Fault::OutOfRange });
     }
 }
 
 #[test]
 fn a_bad_surface_faults() {
     let (chassis, body) = (chassis(), body());
-    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &RUBBER, rear_tyre: &RUBBER, drive: &Wheels };
+    let own = car();
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &RUBBER, rear_tyre: &RUBBER, drive: &Wheels, aids: aiding(&own) };
     let good = rolling_at(10.0);
     let sticky = Surface { rolling_resistance: f64::NAN, ..Surface::ASPHALT };
     for plane in [

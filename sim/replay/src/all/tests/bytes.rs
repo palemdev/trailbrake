@@ -1,6 +1,6 @@
 //! The format, byte by byte, and how much of it there is.
 
-use tb_types::ControlInput;
+use tb_types::{Aids, ControlInput};
 
 use super::*;
 
@@ -21,6 +21,9 @@ fn entries_are_as_documented() {
     // The throttle was expected to go on by as much again.
     session.tick(&ControlInput { throttle: 1.0, shift_down: 300, ..rest });
     session.tick(&ControlInput { throttle: 1.0, shift_down: 300, ..rest });
+    let on = Aids { has_abs: false, has_traction_control: true };
+    session.tick(&ControlInput { throttle: 1.0, shift_down: 300, aids: on, ..rest });
+    session.tick(&ControlInput { throttle: 1.0, shift_down: 300, ..rest });
     let file = session.finish();
     let entries = &file[header_length()..];
     let expected = [
@@ -28,16 +31,17 @@ fn entries_are_as_documented() {
         128 + 2 + 8, 128, 128, 128, 128, 128, 128, 128, 0xf0, 0x7f, // 0x7fe0 << 48 in groups of seven bits,
         0, 0xac, 0x02, // no shift up, and 300 down.
         128 + 2, 255, 255, 255, 255, 255, 255, 255, 0xef, 0x7f, // One less, since it is negative.
-        5, 1, 0,
+        5, 1, // Another one.
+        128 + 16, 2, 128 + 16, 0, 0, // Traction control goes on and off, and the end.
     ];
     assert!(entries[..expected.len()] == expected);
     let end = expected.len();
     assert!(entries.len() == end + 16);
-    assert!(entries[end..end + 8] == session.hashes[4].to_le_bytes());
+    assert!(entries[end..end + 8] == session.hashes[6].to_le_bytes());
     // The checksum is over all that comes before it.
     let sum = FileHash::of(&file[..file.len() - 8]).0;
     assert!(entries[end + 8..] == sum.to_le_bytes());
-    assert!(file[..6] == *b"TBRP\x02\x00");
+    assert!(file[..6] == *b"TBRP\x03\x00");
 }
 
 /// A car that nobody touches takes 20 bytes a second: 3 for the ticks and 17 for the check.
@@ -65,6 +69,7 @@ fn blocks_have_a_bounded_size() {
             brake: f64::from_bits(random.next()),
             shift_up: random.next() as u32,
             shift_down: random.next() as u32,
+            aids: Aids { has_abs: random.below(2) == 0, has_traction_control: random.below(2) == 0 },
         };
         if let Some(block) = recorder.tick(&input, &state) {
             size += block.len();
@@ -72,7 +77,7 @@ fn blocks_have_a_bounded_size() {
             recorder.reuse(block);
         }
     }
-    assert!(size > 5 * 35_000 && size < 5 * 41_017 + 1000);
+    assert!(size > 5 * 35_000 && size < 5 * 42_017 + 1000);
     assert!(largest < 34 * 1024);
 }
 

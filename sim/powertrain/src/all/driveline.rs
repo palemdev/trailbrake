@@ -23,7 +23,7 @@ const CLOSE_ENOUGH: f64 = 0.001;
 pub(super) struct Turning {
     pub(super) engine_torque: f64,
     pub(super) clutch_limit: f64,
-    pub(super) brake: f64,
+    pub(super) brake: [f64; 4],
     pub(super) ground_torque: [f64; 4],
     pub(super) rolling_limit: [f64; 4],
     pub(super) dt: f64,
@@ -31,8 +31,8 @@ pub(super) struct Turning {
 
 impl Turning {
     /// The greatest torque of one brake on an axle that gets this share of all.
-    fn brake_limit(&self, params: &PowertrainParams, share: f64) -> f64 {
-        0.5 * self.brake * params.brake_torque * share
+    fn brake_limit(&self, params: &PowertrainParams, share: f64, wheel: usize) -> f64 {
+        0.5 * self.brake[wheel] * params.brake_torque * share
     }
 
     /// The greatest torque of the brake and of rolling resistance together. Both work against the
@@ -56,13 +56,14 @@ fn joints(params: &PowertrainParams, turning: &Turning, ratio: f64, cage_torque:
     let ramp = if cage_torque < 0.0 { params.differential_coast_ramp } else { params.differential_ramp };
     let locking = params.differential_preload + ramp * input;
     let loss = (1.0 - params.efficiency) * input;
-    let brake = turning.brake_limit(params, 1.0 - params.brake_bias);
+    let share = 1.0 - params.brake_bias;
+    let (left, right) = (turning.brake_limit(params, share, 2), turning.brake_limit(params, share, 3));
     [
         Joint { arms: [-1.0, 0.5 * ratio, 0.5 * ratio], limit: turning.clutch_limit },
         Joint { arms: [0.0, 0.5, -0.5], limit: locking },
         Joint { arms: [0.0, 0.5, 0.5], limit: loss },
-        Joint { arms: [0.0, 1.0, 0.0], limit: turning.wheel_limit(brake, 2) },
-        Joint { arms: [0.0, 0.0, 1.0], limit: turning.wheel_limit(brake, 3) },
+        Joint { arms: [0.0, 1.0, 0.0], limit: turning.wheel_limit(left, 2) },
+        Joint { arms: [0.0, 0.0, 1.0], limit: turning.wheel_limit(right, 3) },
     ]
 }
 
@@ -120,7 +121,7 @@ fn advance_rear(
 
 /// One undriven wheel. Returns the brake's torque. Friction stops the wheel but never turns it back.
 fn advance_front(params: &PowertrainParams, spin: &mut f64, turning: &Turning, wheel: usize) -> f64 {
-    let brake = turning.brake_limit(params, params.brake_bias);
+    let brake = turning.brake_limit(params, params.brake_bias, wheel);
     let limit = turning.wheel_limit(brake, wheel);
     let free = *spin + turning.dt * turning.ground_torque[wheel] / params.wheel_inertia;
     let stopping = -free * params.wheel_inertia / turning.dt;
@@ -141,13 +142,13 @@ pub(super) fn advance(
     let front_left = advance_front(params, &mut state.wheel_spin[0], turning, 0);
     let front_right = advance_front(params, &mut state.wheel_spin[1], turning, 1);
     let (torques, shafts) = advance_rear(params, state, turning);
-    let brake = turning.brake_limit(params, 1.0 - params.brake_bias);
+    let share = 1.0 - params.brake_bias;
     PowertrainOutput {
         brake_torque: [
             front_left,
             front_right,
-            brake_part(torques[LEFT_WHEEL], brake),
-            brake_part(torques[RIGHT_WHEEL], brake),
+            brake_part(torques[LEFT_WHEEL], turning.brake_limit(params, share, 2)),
+            brake_part(torques[RIGHT_WHEEL], turning.brake_limit(params, share, 3)),
         ],
         drive_torque: [0.0, 0.0, shafts[0], shafts[1]],
         clutch_torque: torques[CLUTCH],

@@ -4,6 +4,7 @@ use super::clock::{Clock, TICK, WAKING, share};
 use super::course::kept_on;
 use super::runner::{News, Orders, Prepared, Runner};
 use super::{Course, Jump, Session, Shared, Stand, Tape};
+use aids::{AidsParams, Slips};
 use chassis::{AxleParams, ChassisParams};
 use math::{Lut, Quat, Vec3, ZERO, vec3};
 use powertrain::PowertrainParams;
@@ -113,6 +114,10 @@ fn car() -> Car {
         },
         front_tyre: tyre.clone(),
         rear_tyre: tyre,
+        aids: AidsParams {
+            abs: Slips { slip: 0.1, slip_turning: 0.05 },
+            traction_control: Slips { slip: 0.14, slip_turning: 0.085 },
+        },
     }
 }
 

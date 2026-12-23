@@ -13,7 +13,7 @@ use std::hint::black_box;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 use std::time::Instant;
-use tb_types::{Barrier, ControlInput, Ground, Plane, Road, Segment};
+use tb_types::{Aids, Barrier, ControlInput, Ground, Plane, Road, Segment};
 
 const STEPS: usize = 60_000;
 const BATCH: usize = 20;
@@ -57,10 +57,10 @@ fn read(path: &str) -> Result<Vec<ControlInput>, String> {
     let text = std::fs::read_to_string(path).map_err(said)?;
     let mut inputs = Vec::new();
     for line in text.lines() {
-        let mut words = [0u64; 5];
+        let mut words = [0u64; 6];
         let mut count = 0;
         for word in line.split(' ') {
-            if count < 5 {
+            if count < 6 {
                 words[count] = u64::from_str_radix(word, 16).map_err(|_| format!("{path}: bad line: {line}"))?;
             }
             count += 1;
@@ -71,6 +71,7 @@ fn read(path: &str) -> Result<Vec<ControlInput>, String> {
             brake: f64::from_bits(words[2]),
             shift_up: words[3] as u32,
             shift_down: words[4] as u32,
+            aids: Aids { has_abs: words[5] & 1 != 0, has_traction_control: words[5] & 2 != 0 },
         });
     }
     Ok(inputs)
@@ -107,7 +108,7 @@ fn drive(car: &Car, state: &State, tick: usize, shifts: &mut (u32, u32)) -> Cont
     } else {
         (-0.04, 0.0, 0.2)
     };
-    ControlInput { steering, throttle, brake, shift_up: shifts.0, shift_down: shifts.1 }
+    ControlInput { steering, throttle, brake, shift_up: shifts.0, shift_down: shifts.1, aids: Aids::NONE }
 }
 
 fn record(car: &Car, path: &str) -> Result<(), String> {
@@ -118,7 +119,8 @@ fn record(car: &Car, path: &str) -> Result<(), String> {
     for tick in 0..STEPS {
         let input = drive(car, &state, tick, &mut shifts);
         let (steering, throttle, brake) = (input.steering.to_bits(), input.throttle.to_bits(), input.brake.to_bits());
-        writeln!(out, "{steering:x} {throttle:x} {brake:x} {:x} {:x}", input.shift_up, input.shift_down).map_err(said)?;
+        let aids = input.aids.has_abs as u64 + 2 * input.aids.has_traction_control as u64;
+        writeln!(out, "{steering:x} {throttle:x} {brake:x} {:x} {:x} {aids:x}", input.shift_up, input.shift_down).map_err(said)?;
         if let Err(fault) = sim::step(car, &Plane::FLAT, &mut state, &input) {
             return Err(format!("{fault:?} at step {tick}"));
         }

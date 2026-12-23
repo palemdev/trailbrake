@@ -60,6 +60,11 @@ impl Painter {
         self.set_up();
     }
 
+    /// It shows from the next `change_car` on.
+    pub fn set_title(&mut self, title: String) {
+        self.title = title;
+    }
+
     /// All that the viewer and the display know apart from the car.
     fn set_up(&mut self) {
         self.viewer.set_scenery(self.scenery.clone());

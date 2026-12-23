@@ -5,7 +5,7 @@
 use math::{FORWARD, IDENTITY, ZERO};
 use std::hint::black_box;
 use std::time::Instant;
-use tb_types::{Body, ControlInput, LapTime, Snapshot, SurfaceKind, TrackInfo, TrackPoint, Wheel};
+use tb_types::{AidsReport, Body, ControlInput, LapTime, Snapshot, SurfaceKind, TrackInfo, TrackPoint, Wheel};
 use timing::Timer;
 
 const LENGTH: f64 = 4300.0;
@@ -46,6 +46,7 @@ fn main() {
         gear: 1,
         next_gear: 1,
         control: ControlInput::NONE,
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: None,
         last_blow: None,

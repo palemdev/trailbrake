@@ -11,6 +11,8 @@ usage: game [OPTION]...
   --track FILE     the track to drive on
   --plane          drive on an endless plane instead of a track
   --car FILE       the car to drive; F5 reads it again
+  --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
+                   this is given more than once
   --window         open in a window and not in fullscreen; F11 changes it at any time
   --mute           no sound
   --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
@@ -29,6 +31,8 @@ For tests:
 
 pub struct Options {
     pub car: String,
+    /// The files that F5 goes on to, in turn.
+    pub compare: Vec<String>,
     /// `None` is the plane.
     pub track: Option<String>,
     pub shaders: String,
@@ -52,8 +56,8 @@ pub enum Parsed {
     Help,
 }
 
-/// `args` starts with the program's name. The last of several equal options counts. The defaults are for a start from
-/// the repository's top folder, and `tools/play` gives better ones.
+/// `args` starts with the program's name. The last of several equal options counts, but for `--compare`. The
+/// defaults are for a start from the repository's top folder, and `tools/play` gives better ones.
 pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut content = String::from("content");
     let mut car = None;
@@ -61,6 +65,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut wants_plane = false;
     let mut options = Options {
         car: String::new(),
+        compare: Vec::new(),
         track: None,
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
@@ -101,8 +106,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 wants_plane = true;
                 continue;
             }
-            "--track" | "--car" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames" | "--script"
-            | "--frame-rate" | "--stall" | "--picture" => {}
+            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--recordings" | "--frames"
+            | "--script" | "--frame-rate" | "--stall" | "--picture" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -116,6 +121,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 wants_plane = false;
             }
             "--car" => car = Some(value),
+            "--compare" => options.compare.push(value),
             "--content" => content = value,
             "--shaders" => options.shaders = value,
             "--name" => options.name = value,

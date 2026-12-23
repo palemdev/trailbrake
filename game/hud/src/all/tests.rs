@@ -9,7 +9,7 @@ use super::sheet::{Cell, Sheet, Size, WIDTH};
 use super::tyre::{grip, Grip};
 use super::{letters, Hud};
 use math::{vec3, Vec3, IDENTITY, ZERO};
-use tb_types::{AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
+use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
 
 const FULL_HD: (u32, u32) = (1920, 1080);
 /// Turns per minute into rad/s.
@@ -76,6 +76,7 @@ fn standing() -> Snapshot {
         gear: 1,
         next_gear: 1,
         control: ControlInput::NONE,
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: None,
         last_blow: None,
@@ -112,7 +113,7 @@ fn broken(value: f64) -> Snapshot {
         wheel.grip_used = value;
     }
     snapshot.acceleration = vec3(value, -value, value);
-    snapshot.control = ControlInput { steering: value, throttle: value, brake: value, shift_up: 0, shift_down: 0 };
+    snapshot.control = ControlInput { steering: value, throttle: value, brake: value, ..ControlInput::NONE };
     snapshot
 }
 

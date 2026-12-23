@@ -7,6 +7,7 @@
 //!
 //! This is ordinary code. What is proved is the codec below it: see `sim/codec`.
 
+use aids::{AidsState, Caps};
 use chassis::ChassisState;
 use codec::{Reader, Writer};
 use math::{Quat, Vec3};
@@ -95,12 +96,17 @@ macro_rules! numbers {
 }
 
 fields! {
-    State { tick, chassis, tyres, powertrain, segments, last_blow, fault }
+    State { tick, chassis, tyres, powertrain, aids, segments, last_blow, fault }
     ChassisState { position, velocity, orientation, angular_velocity, travel, travel_speed }
     TyreState { slip_ratio, slip_tangent }
     PowertrainState {
         engine_speed, is_stalled, gear, next_gear, shift_left, queued_shift, seen_up, seen_down, wheel_spin,
     }
+    AidsState {
+        is_awake, push_forward, push_left, forward, left, slope, wheel_spin, drive_torque, freed, stuck, probing, looseness,
+        apart, turning, is_braking, drive_slip, caps,
+    }
+    Caps { brakes, throttle }
     Blow { tick, speed }
     Vec3 { x, y, z }
     Quat { w, x, y, z }
@@ -162,6 +168,24 @@ impl<T: Field> Field for [T; 4] {
 
     fn describe(names: &mut Checksum) {
         names.add_name("four");
+        T::describe(names);
+    }
+}
+
+/// One for each side.
+impl<T: Field> Field for [T; 2] {
+    fn write(&self, to: &mut Writer) {
+        for item in self {
+            item.write(to);
+        }
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<[T; 2], Stop> {
+        Ok([T::read(from)?, T::read(from)?])
+    }
+
+    fn describe(names: &mut Checksum) {
+        names.add_name("two");
         T::describe(names);
     }
 }

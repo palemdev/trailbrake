@@ -1,7 +1,7 @@
 //! Against numbers and texts that were worked out by hand.
 
 use math::{vec3, Quat, UP, ZERO};
-use tb_types::{Body, ControlInput, Lap, Snapshot, SurfaceKind, TrackPoint, Wheel, GRAVITY};
+use tb_types::{AidsReport, Body, ControlInput, Lap, Snapshot, SurfaceKind, TrackPoint, Wheel, GRAVITY};
 
 use super::canvas::{thinned, tick_text, ticks, Scale};
 use super::*;
@@ -42,7 +42,8 @@ fn turning(tick: u64) -> Snapshot {
         is_stalled: false,
         gear: 3,
         next_gear: 3,
-        control: ControlInput { steering: 0.25, throttle: 0.5, brake: 0.0, shift_up: 0, shift_down: 0 },
+        control: ControlInput { steering: 0.25, throttle: 0.5, ..ControlInput::NONE },
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: Some(TrackPoint { distance: tick as f64 * 0.02, offset: -1.5 }),
         last_blow: None,

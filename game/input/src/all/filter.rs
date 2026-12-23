@@ -216,6 +216,7 @@ impl Filter {
             brake: self.brake,
             shift_up: raw.shift_up,
             shift_down: raw.shift_down,
+            aids: raw.aids,
         }
     }
 

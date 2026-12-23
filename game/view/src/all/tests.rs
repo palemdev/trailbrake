@@ -1,7 +1,7 @@
 //! The pictures as numbers. The car is a round one, so that distances can be worked out by hand.
 
 use math::{vec3, wrap_half, Quat, Vec3, FORWARD, LEFT, UP, ZERO};
-use tb_types::{AxleInfo, Body, ControlInput, SurfaceKind, Wheel};
+use tb_types::{AidsReport, AxleInfo, Body, ControlInput, SurfaceKind, Wheel};
 
 use super::pose::blend_snapshots;
 use super::*;
@@ -73,6 +73,7 @@ fn at_rest() -> Snapshot {
         gear: 1,
         next_gear: 1,
         control: ControlInput::NONE,
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: None,
         last_blow: None,

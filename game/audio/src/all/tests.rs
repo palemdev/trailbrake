@@ -1,7 +1,7 @@
 use super::tools::{Chance, Filter, HIGHEST_RATE, LOWEST_RATE};
 use super::{Pace, Voice, Volumes};
 use math::{vec3, IDENTITY};
-use tb_types::{AxleInfo, Blow, Body, CarInfo, ControlInput, Fault, Snapshot, SurfaceKind, Wheel, RPM_PER_RAD_S};
+use tb_types::{AidsReport, AxleInfo, Blow, Body, CarInfo, ControlInput, Fault, Snapshot, SurfaceKind, Wheel, RPM_PER_RAD_S};
 
 const RATE: u32 = 48000;
 
@@ -46,6 +46,7 @@ fn shot(rpm: f64, torque: f64, throttle: f64, speed: f64) -> Snapshot {
         gear: 3,
         next_gear: 3,
         control: ControlInput { throttle, ..ControlInput::NONE },
+        aids: AidsReport::NONE,
         rack_force: 0.0,
         place: None,
         last_blow: None,

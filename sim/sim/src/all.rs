@@ -2,6 +2,7 @@
 //!
 //! `step` reads no clock and does no IO. Equal states and inputs give equal results.
 
+use aids::{AidsParams, AidsState};
 use chassis::{ChassisParams, ChassisState};
 use math::{Vec3, ZERO};
 use powertrain::{PowertrainParams, PowertrainState};
@@ -33,6 +34,7 @@ pub struct Car {
     pub powertrain: PowertrainParams,
     pub front_tyre: MagicFormula,
     pub rear_tyre: MagicFormula,
+    pub aids: AidsParams,
 }
 
 impl Car {
@@ -42,6 +44,7 @@ impl Car {
             && self.powertrain.is_valid()
             && self.front_tyre.is_valid()
             && self.rear_tyre.is_valid()
+            && self.aids.is_valid()
     }
 }
 
@@ -52,6 +55,7 @@ pub struct State {
     pub chassis: ChassisState,
     pub tyres: [TyreState; 4],
     pub powertrain: PowertrainState,
+    pub aids: AidsState,
     /// Where each wheel found the road last.
     pub segments: [Segment; 4],
     /// The last time the body hit a wall. For a moment after it, only a harder blow is a new one.
@@ -84,6 +88,7 @@ pub fn initial(car: &Car) -> State {
         chassis: chassis::initial(&car.chassis),
         tyres: [TyreState { slip_ratio: 0.0, slip_tangent: 0.0 }; 4],
         powertrain: powertrain::initial(&car.powertrain),
+        aids: aids::initial(),
         segments: [Segment::UNKNOWN; 4],
         last_blow: None,
         fault: None,
@@ -116,6 +121,7 @@ pub fn step_by<R: Road>(
         front_tyre: &car.front_tyre,
         rear_tyre: &car.rear_tyre,
         drive: &car.powertrain,
+        aids: compose::Aiding { params: &car.aids, build: compose::build_of(car) },
     };
     compose::step(&parts, road, state, input, dt)
 }

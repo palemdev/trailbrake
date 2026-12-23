@@ -1,7 +1,7 @@
 //! What the outside sees of a car.
 
 use math::wrap_turn;
-use tb_types::{Body, ControlInput, Road, Snapshot, Wheel, DT};
+use tb_types::{AidsReport, Body, ControlInput, Road, Snapshot, Wheel, DT};
 use tyre::{MagicFormula, Peak};
 
 use super::compose::{cleaned, Grip};
@@ -111,6 +111,11 @@ impl Observer {
             gear: state.powertrain.gear,
             next_gear: state.powertrain.next_gear,
             control,
+            aids: AidsReport {
+                brakes: state.aids.caps.brakes,
+                throttle: state.aids.caps.throttle,
+                reference_speed: state.aids.forward,
+            },
             rack_force: feedback.rack_force,
             place: road.place(state.chassis.position, &mut near[0]),
             last_blow: state.last_blow,

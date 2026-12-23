@@ -7,7 +7,7 @@ mod parts;
 
 use math::{clamp, vec3, Vec3, FORWARD, UP};
 use sim::{Car, Observer, State};
-use tb_types::{Barrier, ControlInput, Fault, Ground, Plane, Road, Segment, Snapshot, Surface, DT};
+use tb_types::{Aids, Barrier, ControlInput, Fault, Ground, Plane, Road, Segment, Snapshot, Surface, DT};
 
 use super::*;
 
@@ -193,6 +193,7 @@ impl<R: Road> Session<R> {
                 goal.brake = if random.below(4) == 0 { share(random) } else { 0.0 };
                 self.input.shift_up = self.input.shift_up.wrapping_add(random.below(2) as u32);
                 self.input.shift_down = self.input.shift_down.wrapping_sub(random.below(2) as u32);
+                self.input.aids = Aids { has_abs: tick % 800 == 0, has_traction_control: tick % 1200 != 0 };
             }
             let toward = |from: f64, to: f64, rate: f64| from + clamp(to - from, -rate * DT, rate * DT);
             self.input.steering = toward(self.input.steering, goal.steering, 2.0);
@@ -276,6 +277,41 @@ fn a_drive_comes_back_bit_for_bit() {
     let (first, second) = (Jump::Reload(other_car_file()), Jump::Reload(car_file()));
     let expected = [Jump::Reset, Jump::Reset, first, Jump::Reset, Jump::Recovery, second];
     assert!(jumps == expected);
+}
+
+/// They are switched in every place where the file's entries change, and while they act.
+#[test]
+fn aids_come_back() {
+    let abs = Aids { has_abs: true, has_traction_control: false };
+    let traction_control = Aids { has_abs: false, has_traction_control: true };
+    let mut session = Session::new();
+    let full = |aids| ControlInput { throttle: 1.0, aids, ..ControlInput::NONE };
+    let braking = |aids| ControlInput { brake: 1.0, aids, ..ControlInput::NONE };
+    // On the first tick, between ticks that are all the same, and on both sides of a check.
+    for (aids, ticks) in [(Aids::ALL, 1), (Aids::NONE, 1), (traction_control, 997), (Aids::NONE, 1), (Aids::ALL, 1), (traction_control, 5000)] {
+        for _ in 0..ticks {
+            session.tick(&full(aids));
+        }
+    }
+    for (aids, ticks) in [(Aids::NONE, 300), (abs, 300), (Aids::NONE, 200), (Aids::ALL, 100)] {
+        for _ in 0..ticks {
+            session.tick(&braking(aids));
+        }
+        let acts = session.snapshots[session.snapshots.len() - 1].aids.brakes[0] < 1.0;
+        assert!(acts == aids.has_abs);
+    }
+    // Neither a jump nor another car touches the setting.
+    session.reset();
+    session.tick(&full(Aids::ALL));
+    session.reload(other_car_file());
+    session.tick(&full(Aids::ALL));
+    let mut player = player(Recording::open(session.finish()).unwrap());
+    let mut seen = 1;
+    while player.advance().is_some() {
+        assert!(*player.latest() == session.snapshots[seen]);
+        seen += 1;
+    }
+    assert!(seen == session.snapshots.len() && player.divergence().is_none());
 }
 
 /// The hash is after every 1000 ticks, so it names the second in which the drives part.

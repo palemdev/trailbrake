@@ -4,6 +4,7 @@
 //! needs another: contacts, tyres, powertrain, body. So brakes and driveshafts act on the body in the
 //! same step as on the wheels. If they came a step late, a car held by its brakes would creep.
 
+use aids::{AidsParams, Build, Caps, Sensors};
 use chassis::{ChassisParams, WheelContact, WheelForce};
 use math::{clamp, clamp_finite, vec3, Vec3};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
@@ -58,6 +59,44 @@ pub(super) struct Parts<'a, T, D> {
     pub(super) front_tyre: &'a T,
     pub(super) rear_tyre: &'a T,
     pub(super) drive: &'a D,
+    pub(super) aids: Aiding<'a>,
+}
+
+/// What keeps the wheels from locking and spinning.
+pub(super) struct Aiding<'a> {
+    pub(super) params: &'a AidsParams,
+    pub(super) build: Build,
+}
+
+pub(super) fn build_of(car: &super::Car) -> Build {
+    let (front, rear) = (&car.chassis.front, &car.chassis.rear);
+    let drive = &car.powertrain;
+    Build {
+        ahead: [front.position, rear.position],
+        aside: [0.5 * front.track, 0.5 * rear.track],
+        radius: [front.tyre_radius, rear.tyre_radius],
+        steering_lock: car.chassis.steering_lock,
+        wheel_inertia: drive.wheel_inertia,
+        mass: car.chassis.sprung_mass + 2.0 * (front.unsprung_mass + rear.unsprung_mass),
+        drag: car.chassis.drag,
+        brake_torque: [
+            0.5 * drive.brake_torque * drive.brake_bias,
+            0.5 * drive.brake_torque * (1.0 - drive.brake_bias),
+        ],
+    }
+}
+
+fn sensors(state: &State, input: &ControlInput) -> Sensors {
+    let drive = &state.powertrain;
+    Sensors {
+        wheel_spin: drive.wheel_spin,
+        yaw_rate: state.chassis.orientation.inverse().rotate(state.chassis.angular_velocity).z,
+        steering: input.steering,
+        throttle: input.throttle,
+        brake: input.brake,
+        gear: drive.gear,
+        is_shifting: drive.next_gear != drive.gear,
+    }
 }
 
 pub(super) fn step<R: Road, T: Grip, D: Drive>(
@@ -105,6 +144,7 @@ pub(super) fn cleaned(input: &ControlInput) -> ControlInput {
         brake: clamp_finite(input.brake, 0.0, 1.0),
         shift_up: input.shift_up,
         shift_down: input.shift_down,
+        aids: input.aids,
     }
 }
 
@@ -153,7 +193,9 @@ fn advance<R: Road, T: Grip, D: Drive>(
         tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[3], dt, 3),
     ];
     let road_spin = road_spin(parts.chassis, &state.chassis);
-    let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &contacts, &tyres, road_spin, dt));
+    let sensed = sensors(state, input);
+    let caps = aids::step(parts.aids.params, &parts.aids.build, &mut state.aids, input.aids, &sensed, dt);
+    let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &caps, &contacts, &tyres, road_spin, dt));
     let momentum = state.powertrain.wheel_spin.map(|spin| spin * parts.drive.wheel_inertia());
     let forces = [
         wheel_force(&tyres, &driven, momentum[0], 0),
@@ -168,10 +210,14 @@ fn advance<R: Road, T: Grip, D: Drive>(
         touch(parts.chassis, parts.body, road, near, &before, state, dt)?;
     }
     let gained = (state.chassis.velocity - before.velocity) * (1.0 / dt);
+    let acceleration = before.orientation.inverse().rotate(without_gravity(gained));
+    state.aids.push_forward = acceleration.x;
+    state.aids.push_left = acceleration.y;
+    state.aids.drive_torque = driven.drive_torque[2] + driven.drive_torque[3];
     Some(Feedback {
         rack_force,
         loads: [contacts[0].load, contacts[1].load, contacts[2].load, contacts[3].load],
-        acceleration: before.orientation.inverse().rotate(without_gravity(gained)),
+        acceleration,
         engine_torque: driven.engine_torque,
     })
 }
@@ -243,6 +289,7 @@ fn tyre_step<T: Grip>(
 
 fn drive_input(
     input: &ControlInput,
+    caps: &Caps,
     contacts: &[WheelContact; 4],
     tyres: &[TyreOutput; 4],
     road_spin: f64,
@@ -250,7 +297,8 @@ fn drive_input(
 ) -> PowertrainInput {
     PowertrainInput {
         throttle: input.throttle,
-        brake: input.brake,
+        throttle_cap: caps.throttle,
+        brake: caps.brakes.map(|cap| input.brake.min(cap)),
         shift_up: input.shift_up,
         shift_down: input.shift_down,
         ground_torque: [

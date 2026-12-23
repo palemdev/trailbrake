@@ -3,6 +3,8 @@
 #
 #   tools/install-test            build and install, in place of the test version before
 #   tools/install-test --remove   take it away again
+#   tools/install-test --compare FILE...
+#                                 the same as the first, and F5 goes on to each of these cars in turn
 #
 # It is a copy with an icon and a window of its own, so later work in the repository doesn't change it, and it can
 # stand beside the real game. It opens no window. The version is in the window's title and in the launcher.
@@ -39,7 +41,15 @@ if [ "${1:-}" = --remove ]; then
     echo "install-test: removed"
     exit
 fi
-[ $# = 0 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+others=()
+if [ "${1:-}" = --compare ] && [ $# -gt 1 ]; then
+    others=("${@:2}")
+    set --
+fi
+[ $# = 0 ] || { sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+for other in "${others[@]}"; do
+    [ -f "$other" ] || { echo "install-test: there is no file $other" >&2; exit 2; }
+done
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
@@ -63,6 +73,18 @@ mkdir -p "$place.new/shaders" "$data/applications" "$icons"/{48x48,128x128,256x2
 install -m 755 bazel-bin/game/game "$place.new/game"
 install -m 644 bazel-bin/backend/shaders/*.spv "$place.new/shaders/"
 cp -r content "$place.new/content"
+compare=
+for other in "${others[@]}"; do
+    name=$(basename "$other")
+    [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || { echo "install-test: $name isn't a plain name for a file" >&2; exit 2; }
+    # One that is in the content already is itself, and another one mustn't take its place.
+    cmp -s "$other" "$place.new/content/cars/$name" || [ ! -e "$place.new/content/cars/$name" ] || {
+        echo "install-test: there are two different cars named $name" >&2
+        exit 2
+    }
+    install -m 644 "$other" "$place.new/content/cars/$name"
+    compare+=" --compare \"\$here/content/cars/$name\""
+done
 install -m 755 tools/empty-workspace "$place.new/empty-workspace"
 echo "$version" > "$place.new/version"
 cat > "$place.new/start" <<'END'
@@ -71,7 +93,7 @@ cat > "$place.new/start" <<'END'
 here=$(dirname "$(realpath "$0")")
 export SDL_APP_ID=trailbrake-test
 "$here/empty-workspace"
-"$here/game" --name "Trailbrake Test ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders" "$@" \
+"$here/game" --name "Trailbrake Test ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders"@COMPARE@ "$@" \
     > "$here/log.txt" 2>&1
 status=$?
 if [ "$status" != 0 ]; then
@@ -79,6 +101,7 @@ if [ "$status" != 0 ]; then
 fi
 exit "$status"
 END
+sed -i "s|@COMPARE@|$(sed 's/[&|\\]/\\&/g' <<< "$compare")|" "$place.new/start"
 chmod 755 "$place.new/start"
 
 for size in 48 128 256 512; do

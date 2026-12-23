@@ -5,7 +5,7 @@
 //! floats as whole numbers, which wraps, so nothing is rounded and any bits come back, those of a NaN too. Between
 //! floats of about the same size, equal steps are nearly equal steps of the bits.
 
-use tb_types::ControlInput;
+use tb_types::{Aids, ControlInput};
 
 /// How an input differs from the expected one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,10 +16,12 @@ pub(super) struct Change {
     /// How many shifts were asked for since the last tick.
     pub(super) shift_up: u32,
     pub(super) shift_down: u32,
+    /// The new setting, if it changed.
+    pub(super) aids: Option<Aids>,
 }
 
 impl Change {
-    pub(super) const NONE: Change = Change { numbers: [0; 3], shift_up: 0, shift_down: 0 };
+    pub(super) const NONE: Change = Change { numbers: [0; 3], shift_up: 0, shift_down: 0, aids: None };
 }
 
 /// The bits of one number, and by how much they went up in the last tick.
@@ -29,28 +31,31 @@ struct Course {
     step: u64,
 }
 
-/// The last input and what is expected next. Recorder and player each keep one, and both begin with hands off.
+/// The last input and what is expected next. Recorder and player each keep one, and both begin with hands off and
+/// without aids.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Inputs {
     courses: [Course; 3],
     shift_up: u32,
     shift_down: u32,
+    aids: Aids,
 }
 
 impl Inputs {
     pub(super) fn new() -> Inputs {
-        Inputs { courses: [Course { bits: 0, step: 0 }; 3], shift_up: 0, shift_down: 0 }
+        Inputs { courses: [Course { bits: 0, step: 0 }; 3], shift_up: 0, shift_down: 0, aids: Aids::NONE }
     }
 
     /// Takes in the next input, and says how it differs.
     pub(super) fn change_to(&mut self, input: &ControlInput) -> Change {
         // It names every field, so that a new one can't be forgotten.
-        let ControlInput { steering, throttle, brake, shift_up, shift_down } = *input;
+        let ControlInput { steering, throttle, brake, shift_up, shift_down, aids } = *input;
         let new = [steering.to_bits(), throttle.to_bits(), brake.to_bits()];
         let mut change = Change {
             numbers: [0; 3],
             shift_up: shift_up.wrapping_sub(self.shift_up),
             shift_down: shift_down.wrapping_sub(self.shift_down),
+            aids: if aids == self.aids { None } else { Some(aids) },
         };
         for i in 0..3 {
             let Course { bits, step } = self.courses[i];
@@ -59,6 +64,7 @@ impl Inputs {
         }
         self.shift_up = shift_up;
         self.shift_down = shift_down;
+        self.aids = aids;
         change
     }
 
@@ -71,12 +77,14 @@ impl Inputs {
         }
         self.shift_up = self.shift_up.wrapping_add(change.shift_up);
         self.shift_down = self.shift_down.wrapping_add(change.shift_down);
+        self.aids = change.aids.unwrap_or(self.aids);
         ControlInput {
             steering: f64::from_bits(self.courses[0].bits),
             throttle: f64::from_bits(self.courses[1].bits),
             brake: f64::from_bits(self.courses[2].bits),
             shift_up: self.shift_up,
             shift_down: self.shift_down,
+            aids: self.aids,
         }
     }
 }

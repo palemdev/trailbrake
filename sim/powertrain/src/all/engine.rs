@@ -24,6 +24,12 @@ fn starter_torque(params: &PowertrainParams, braking: f64) -> f64 {
     braking + divide_or(params.engine_inertia * params.idle_speed, STARTER_TIME, 0.0)
 }
 
+/// The throttle at which the engine neither pulls nor brakes.
+pub(super) fn coasting_throttle(params: &PowertrainParams, speed: f64) -> f64 {
+    let braking = params.engine_braking.at(speed);
+    clamp(divide_or(braking, params.torque.at(speed) + braking, 0.0), 0.0, 1.0)
+}
+
 /// Torque on the crankshaft without the clutch. `asked` is the driver's throttle, and `throttle`
 /// what the gearbox makes of it.
 pub(super) fn torque(params: &PowertrainParams, state: &PowertrainState, throttle: f64, asked: f64) -> f64 {

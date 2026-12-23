@@ -2,6 +2,7 @@
 //!
 //! The patterns below name every field, so that a new one can't be forgotten.
 
+use aids::{AidsState, Caps};
 use chassis::ChassisState;
 use math::{Quat, Vec3};
 use powertrain::PowertrainState;
@@ -80,6 +81,39 @@ impl Fnv {
         self.add(seen_down as u64);
         self.add_floats(wheel_spin);
     }
+
+    fn add_aids(&mut self, state: AidsState) {
+        let AidsState {
+            is_awake,
+            push_forward,
+            push_left,
+            forward,
+            left,
+            slope,
+            wheel_spin,
+            drive_torque,
+            freed,
+            stuck,
+            probing,
+            looseness,
+            apart,
+            turning,
+            is_braking,
+            drive_slip,
+            caps,
+        } = state;
+        let Caps { brakes, throttle } = caps;
+        self.add(if is_awake { 1 } else { 0 });
+        self.add(if is_braking { 1 } else { 0 });
+        self.add_floats([push_forward, push_left, forward, left]);
+        self.add_floats(wheel_spin);
+        self.add_floats([slope, drive_torque, freed[0], freed[1]]);
+        self.add_floats([stuck, probing, looseness, apart]);
+        self.add_floats(turning);
+        self.add_floats(brakes);
+        self.add_float(throttle);
+        self.add_float(drive_slip);
+    }
 }
 
 fn fault_code(fault: Option<Fault>) -> u64 {
@@ -92,7 +126,7 @@ fn fault_code(fault: Option<Fault>) -> u64 {
 
 /// FNV-1a over the bits of every field, so that two runs can be compared.
 pub fn hash(state: &State) -> u64 {
-    let State { tick, chassis, tyres, powertrain, segments, last_blow, fault } = *state;
+    let State { tick, chassis, tyres, powertrain, aids, segments, last_blow, fault } = *state;
     let mut fnv = Fnv { value: OFFSET };
     fnv.add(tick);
     fnv.add_chassis(chassis);
@@ -100,6 +134,7 @@ pub fn hash(state: &State) -> u64 {
         fnv.add_tyre(tyres[wheel]);
     }
     fnv.add_powertrain(powertrain);
+    fnv.add_aids(aids);
     for wheel in 0..4 {
         let Segment(number) = segments[wheel];
         fnv.add(number as u64);

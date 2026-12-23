@@ -95,3 +95,7 @@ the forward part of the centripetal acceleration move to the rear.
 - Behaviour far past the limit: spins, long slides, a locked wheel while steering.
 - Shared assumptions. My model also has linear load sensitivity, combined slip by similarity and the loaded radius as
   rolling radius, as the simulator does, so agreement says nothing about whether real tyres behave that way.
+
+## After the fixes
+
+Findings 1 to 6 were fixed on 2026-12-23. `probe.txt` is this probe's output before them, and `probe_after.txt` after. The probe itself only gained the new field `rolling_limit`. Plain full throttle to 100 km/h went from 6.68 s to 5.52 s, and lateral acceleration at 0.005 rad and 20 m/s from 0.436 to 0.509 m/s^2, where finding 2 predicted 0.510.

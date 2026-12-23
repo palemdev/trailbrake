@@ -366,7 +366,7 @@ fn stand(car: &Car) {
         s.next_gear = 3;
         s.wheel_spin = [60.0, 60.0, 60.0, 61.0];
         s.engine_speed = 60.5 * 1.68 * 4.1;
-        let i = s2_powertrain::PowertrainInput { throttle, brake: 0.0, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], dt: 1e-6 };
+        let i = s2_powertrain::PowertrainInput { throttle, brake: 0.0, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], dt: 1e-6 };
         let o = s2_powertrain::step(p, &mut s, &i);
         println!("  throttle {throttle}: clutch {:.1} N m, cage {:.1}, shafts {:.1?}, difference {:.1}", o.clutch_torque, o.clutch_torque * 1.68 * 4.1, &o.drive_torque[2..], o.drive_torque[2] - o.drive_torque[3]);
     }

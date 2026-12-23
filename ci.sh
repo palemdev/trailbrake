@@ -24,7 +24,7 @@ if git grep -nE '\b(unproved|unproved_tests|axioms)\b *=' -- 'spikes/s2/*BUILD.b
 fi
 
 # The library's elementary functions give other bits with each compiler.
-spikes/s2/own_functions.py elementary spikes/s2/s2_*
+spikes/s2/own_functions.py elementary spikes/s2/s2_* game/input/feel
 
 echo "== Build and prove"
 tools/rbuild ${1:+"$1"} build //...
@@ -35,6 +35,10 @@ spikes/s2_probe/verdict.py //spikes/s2/s2_simlab
 
 echo "== Test"
 tools/rbuild test --test_tag_filters=-gpu //...
+
+echo "== Steering and pedals"
+tools/rbuild build //game/input/lab
+bazel-bin/game/input/lab/lab | tail -n 1
 
 echo "== Stock Rust"
 spikes/s2/stock.sh

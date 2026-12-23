@@ -58,7 +58,7 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 > **Trailbrake is an early test version of a sim racing game.** One open sports car and one track, the Falkenbruchring, with a physics engine of its own that calculates the car a thousand times a second.
 >
-> There are no menus, opponents or settings yet. What I'd like to know is how the car feels, and whether the game runs on your PC.
+> There are no opponents yet. What I'd like to know is how the car feels, and whether the game runs on your PC.
 >
 > **Start**
 >
@@ -71,7 +71,7 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 > - A graphics card with Vulkan 1.3, and its newest driver
 > - Best with an Xbox controller. Keyboard and mouse work too.
 >
-> **Controls:** the game starts paused and lists them. Start or Escape goes on. F11 changes between fullscreen and a window, and F10 quits from a pause.
+> **Controls:** the start screen shows the main ones, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
 >
 > **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing by itself.
 >

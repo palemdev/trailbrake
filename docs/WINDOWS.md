@@ -49,7 +49,7 @@ What differs from the Linux build:
 | Before | Now |
 |---|---|
 | Looked for `content` and the shaders in the current folder | Finds them beside the program |
-| Recorded nothing, since Windows doesn't set `$HOME` | `%LOCALAPPDATA%\Trailbrake\recordings` |
+| Recorded nothing, since Windows doesn't set `$HOME` | `%LOCALAPPDATA%\Trailbrake\recordings`, beside the settings. The launcher names the folder by `--data`. |
 | Errors went to a terminal | A message box, and `log.txt` in `%LOCALAPPDATA%\Trailbrake`. The log of the time before stays as `log-before.txt`. |
 | Without Vulkan, Windows complained about a missing DLL | Our own message, which says what to install |
 | Always a window of 1280 by 720 | Fullscreen, and F11 changes it, as on Linux |

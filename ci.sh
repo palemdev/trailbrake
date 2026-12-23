@@ -6,22 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Rattle doesn't find tests by itself, so a crate without a rattle_test would pass with its tests unrun.
-unregistered=0
-while IFS= read -r build; do
-    package=$(dirname "$build")
-    if [ -d "$package/src" ] && grep -rqF '#[test]' "$package/src" && ! grep -q '^rattle_test(' "$build"; then
-        echo "ci.sh: $package has tests, but its BUILD.bazel has no rattle_test" >&2
-        unregistered=1
-    fi
-done < <(git ls-files --cached --others --exclude-standard -- 'BUILD.bazel' '*/BUILD.bazel')
-[ "$unregistered" = 0 ]
-
-# A crate may list modules that it leaves unproved, and a program still gets a verdict if it reaches nothing in them.
-if git grep -nE '\b(unproved|unproved_tests|axioms)\b *=' -- 'sim/*BUILD.bazel' 'simlab/*BUILD.bazel'; then
-    echo "ci.sh: a simulation crate can't leave anything unproved or assume anything" >&2
-    exit 1
-fi
+# What may depend on what, that no crate assumes anything, and that all tests are run.
+tools/check_packages.py
 
 # The library's elementary functions give other bits with each compiler.
 tools/own_functions.py sim simlab types text game/input/src game/session

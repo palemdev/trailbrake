@@ -1,0 +1,94 @@
+#!/usr/bin/python3 -I
+"""Checks the BUILD.bazel files: what depends on what, that nothing is left unproved, and that tests are run.
+
+    check_packages.py
+
+docs/CONVENTIONS.md has the reasons. The first rule below whose folder fits a package is the one that counts, so a new
+package under sim/ or game/ needs no change here.
+"""
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+LOWEST = ("sim/elementary", "sim/math")
+PLAIN = LOWEST + ("types", "text")
+CAR = ("sim/tyre", "sim/powertrain", "sim/chassis", "sim/sim")
+ANY = ("",)
+# A folder, and the folders whose packages it may use besides its own. One with a slash at its end has packages that
+# may not use each other.
+RULES = [
+    ("sim/elementary", ()),
+    ("sim/math", ("sim/elementary",)),
+    ("types", LOWEST),
+    ("text", LOWEST),
+    # The car sees a track only through the trait `Road`, and timing sees the car only as a `Snapshot`.
+    ("sim/track", PLAIN),
+    ("sim/timing", PLAIN),
+    ("sim/", (*CAR, *PLAIN)),
+    ("simlab", ("sim", "simlab", *PLAIN)),
+    ("backend", ("types", *LOWEST)),
+    # Tools to look at one package. They may use everything.
+    ("game/view/lab", ANY),
+    ("game/hud/lab", ANY),
+    ("game/input/lab", ANY),
+    ("game/audio/lab", ANY),
+    ("game/session", ("sim", "types", "game/input")),
+    # The screen, the sound and the devices, which know neither the physics nor the backend.
+    ("game/", ("types", *LOWEST)),
+    # The program, which puts everything together.
+    ("game", ANY),
+    ("spikes", ANY),
+    ("", ()),
+]
+# The only targets that may assume anything are the game and the spike before it, which call the backend.
+MAY_ASSUME = {"game", "spikes/s1"}
+
+
+def is_in(package, folder):
+    return folder == "" or package == folder or package.startswith(folder if folder.endswith("/") else folder + "/")
+
+
+def problems(package, text, folder):
+    own, allowed = next((own, allowed) for own, allowed in RULES if is_in(package, own))
+    if own and not own.endswith("/"):
+        allowed = (own, *allowed)
+    for label in sorted(set(re.findall(r'"//([^":]*)', text))):
+        if label not in (package, "visibility") and not any(is_in(label, prefix) for prefix in allowed):
+            yield f"can't depend on //{label}"
+
+    rules = re.findall(r"^(rattle_\w+)\((.*?)^\)", text, re.M | re.S)
+    names = [rule for rule, _ in rules]
+    for word in ("axioms", "unproved", "unproved_tests"):
+        if package not in MAY_ASSUME and re.search(rf"^\s*{word} *=", text, re.M):
+            yield f"can't have `{word}`"
+    for rule, body in rules:
+        if rule == "rattle_library" and re.search(r"\bproved *= *False", body):
+            yield "a library has to be proved"
+    # Rattle doesn't find tests by itself, so they would pass without being run.
+    sources = [f for f in (folder / "src").rglob("*") if f.suffix in (".rs", ".rt")] if (folder / "src").is_dir() else []
+    if "rattle_test" not in names and any("#[test]" in f.read_text() for f in sources):
+        yield "has tests, but no rattle_test"
+
+
+def main():
+    top = Path(__file__).resolve().parents[1]
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--", "BUILD.bazel", "*/BUILD.bazel"],
+        cwd=top, check=True, capture_output=True, text=True,
+    ).stdout.split()
+    failed = False
+    for name in sorted(set(listed)):
+        file = top / name
+        if not file.exists():
+            continue
+        package = str(Path(name).parent).removeprefix(".")
+        text = re.sub(r"#.*", "", file.read_text())
+        for problem in problems(package, text, file.parent):
+            print(f"{name}: {problem}", file=sys.stderr)
+            failed = True
+    return failed
+
+
+if __name__ == "__main__":
+    sys.exit(main())

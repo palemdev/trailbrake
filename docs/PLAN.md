@@ -154,7 +154,7 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 ## 5. Architecture rules
 
 - **The simulation is a pure library.** `step(state, inputs)` advances a fixed 1 ms and returns a status. It reads no clock, does no IO and knows nothing about rendering. All state is one plain value that can be copied and encoded.
-- **Dependencies point one way.** `math` and `tb_types` are below everything. The simulation crates and `simlab` depend only on them and on each other. `view`, `hud`, `audio` and `input` depend only on them too: they see a car as a `Snapshot` and a `CarInfo`, produce plain data and never call the backend. Only `tb_backend`, which declares the C functions, and the `game` binary touch foreign code.
+- **Dependencies point one way.** `math` and `tb_types` are below everything. The simulation crates and `simlab` depend only on them and on each other. `view`, `hud`, `audio` and `input` depend only on them too: they see a car as a `Snapshot` and a `CarInfo`, produce plain data and never call the backend. Only `tb_backend`, which declares the C functions, and the `game` binary touch foreign code. `tools/check_packages.py` enforces this.
 - **Three threads.** The main thread owns the window, polls events and submits frames. The simulation thread steps. Audio is fed from the main thread at first.
 - **Handoff.** The simulation publishes its latest two states under a `Mutex`, with an epoch counter that changes on any discontinuity. The renderer interpolates between the two only when their epochs match.
 - **One input struct, one feedback struct.** The main thread reads raw device state. The steering filter runs on the simulation thread once per tick, since it depends on car speed, and produces `ControlInput`. Gear shifts are counters, not levels, so that a 1 ms step neither drops nor repeats one. Each step gives back the steering-rack force from day one, and the `Snapshot` carries it for a wheel later.
@@ -162,7 +162,7 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 - **Deterministic for one binary.** Same binary and same inputs give the same states. Replays record the car and track file hashes, the first snapshot, the `ControlInput` of every tick after the steering filter, and every reset and reload.
 - **`f64` in the simulation, camera-relative `f32` in rendering.**
 - **Cars and tracks are data.** The track is generated from a centreline plus width, banking and elevation profiles.
-- **Conventions:** ISO 8855 vehicle axes (x forward, y left, z up), right-handed, SI units.
+- **Conventions:** ISO 8855 vehicle axes (x forward, y left, z up), right-handed, SI units. The rest is in [CONVENTIONS.md](CONVENTIONS.md).
 
 ## 6. States and lifecycles
 

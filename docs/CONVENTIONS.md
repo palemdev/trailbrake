@@ -1,0 +1,71 @@
+# Conventions
+
+What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architecture, and the comments in [types/](../types/src/all.rs) say what each field means, down to its unit, sign and range.
+
+## Quantities
+
+- **Axes:** x forward, y left, z up, right-handed. This holds for the world, the body and a wheel, whose axle is y. Rotations follow the right-hand rule, and whatever has a side is positive to the left: steering, yaw, lean, slip, and the offset from the centreline. The body's origin is its centre of mass.
+- **Units:** SI, with angles in radians and engine speeds in rad/s. Only the last step before a person converts, with the constants of `tb_types`: km/h, rpm and degrees exist on the screen, and in comments and reports.
+- **Numbers:** `f64`. Pictures and sound are `f32`, and places in a picture are relative to the camera before they are narrowed.
+- **Wheels** are arrays of four: front left, front right, rear left, rear right. Colours are linear RGBA. Matrices are stored column by column.
+- **Names** are whole words in British English, without the unit: `engine_speed`, not `engine_rpm`. Booleans begin with `is_`, `has_` or `wants_`. The comment on a field gives its unit and sign, unless they follow from this page.
+- **Ranges:** steering is -1 to 1, and pedals are 0 to 1. A public function takes any number without panicking and says in its comment what it does with one that isn't finite. `math::clamp_finite` and `math::divide_or` help.
+
+## Time
+
+- A tick is `DT`, which is 1 ms. Time in the simulation is a count of ticks, never a sum of seconds. Lap times are ticks too.
+- A `Snapshot` is the car at the end of a tick. Its `epoch` changes with every jump: a reset, a recovery or a reload. Never blend, difference or time across two epochs.
+- Shifts are counters that wrap, not levels. Compare them by `wrapping_sub`.
+
+## Packages
+
+```
+game                                             the program: window, threads, files
+session                                          runs input and sim on a thread
+tb_backend | view  hud  input  audio | simlab    each group knows only what is below it
+           |                         | car_file  codec
+           |                         | sim  chassis  powertrain  tyre  |  track  |  timing
+types   text                                     plain data; the parser of data files
+math
+elementary
+```
+
+- **The physics never depends on the screen side,** and `view`, `hud`, `input` and `audio` depend on neither the physics nor the backend. They see a car as a `Snapshot` and a `CarInfo`. `track` and `timing` don't know the car's crates: a car finds the ground through the trait `Road`. `tools/check_packages.py` enforces all this in `ci.sh`, from the rules at its top.
+- **`types` and `math` are below everything,** so each change to a signature there proves every crate again. Only the orchestrator changes `types`.
+- A `lab` folder has a tool to look at one package. It may use everything.
+
+## Determinism
+
+The same program with the same inputs gives the same bits, and stock Rust gives them too. `ci.sh` compares the two. In `sim/`, `simlab/` and all that the simulation's thread runs:
+
+- Call `elementary::sin`, `cos`, `atan` and `atan2` instead of the methods of `f64`, and use no `tan`, `exp`, `powf` or `mul_add`. `sqrt` is fine.
+- Read no clock, no file and no random numbers, and don't depend on the order of a hash map.
+- Everything that changes the next tick is in `sim::State`, and `sim/sim/src/all/hash.rs` hashes each field.
+- `a + b + c` in another order has other last bits. If you rewrite a formula, compare the hashes of `simlab hashes`, and say so if they change.
+
+## Data files
+
+[text/src/all.rs](../text/src/all.rs) shows the format with an example, and [roadster.car](../content/cars/roadster.car) is a real file. Units are SI. Write above each value where it comes from, with the calculation. Code reads a file with `tb_text::read`, asks for each field once, checks ranges with `Reader::refuse`, and is tested with mutated files, as in [car_file](../sim/car_file/src/all/tests.rs).
+
+## Adding a package
+
+1. Copy the shape of `sim/tyre`: `BUILD.bazel`; `src/lib.rt`, which only names the target and exports `all`; the code in `src/all.rs` and `src/all/*.rs`. The crate has the target's name, which can't be `core`, `alloc`, `std`, `os`, `access`, `heap` or `global`.
+2. Put it into `sim/` if the simulation or `simlab` uses it, and else into `game/`. One in `sim/` also needs `src/stock.rs` and a place in the list of `sim/stock.sh`.
+3. Add a `rattle_test`, with `proved = False` as everywhere. Rattle doesn't find tests by itself. A program that links the backend needs `cc_deps = []` and `foreign_stack = 4 << 20`.
+4. Keep a crate near 1,000 lines without its tests.
+5. Run `tools/rbuild test //PACKAGE:test` often, and `./ci.sh` before you report.
+
+## Traps in Rattle
+
+Write plain Rust, as in the crates here, and the proofs are automatic. The [spikes](SPIKES.md) have the details. What has cost time so far:
+
+- **A proof shows memory safety and nothing else.** Wrong physics, a bad index, an overflow and an endless loop all pass it. A panic ends the program, and `catch_unwind` can't stop it.
+- **A green build is no evidence of a proof,** since `proved = False` builds green too. `tools/verdict.py` looks. A failed build also leaves the old program in `bazel-bin/`, so read the build's result before you measure.
+- **Tests can't print** in a library, and a failure only says that something panicked, without the message or line. Split a test to find the place. A test that doesn't compile breaks the crate itself.
+- **Not in the dialect:** `include_bytes!`, `std::arch`, constants that depend on a type parameter, and some rarer methods. A method exists if `rattle/library/{core,alloc,std}/src` in the toolchain has it.
+- **Not proved automatically:** raw pointers, `UnsafeCell`, `from_raw_parts`, and `Send` or `Sync` written by hand. Copy with `to_le_bytes`, and hand over between threads with a `Mutex`. `Any` and a few other parts of `std` aren't proved at all.
+- **Closures, iterators, generics, trait objects, hash maps and `?` work.** Code in the step stays generic, without `dyn`, and without allocating.
+- **A clock or a sleep needs `#[unconfined]`,** which only a `.rt` file can say. See `game/session`.
+- **`println!` panics** if nobody reads the output. The game uses `writeln!` and drops the error.
+- **Structs that cross to C** need a line in `backend/tb_backend/layout`, since a verdict doesn't compare them with the header.
+- **Returning more from the step costs time:** 96 more bytes took 1.5% longer. Measure with `simlab/bench/run.sh`.

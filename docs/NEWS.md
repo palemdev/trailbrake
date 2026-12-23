@@ -2,13 +2,15 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Menus and settings
+## Menus, settings and car setup
 
 - **A start screen and menus** for the gamepad, the keyboard and the mouse. Start or Escape opens the pause while you drive.
 - **Settings that are kept:** the driving aids, fullscreen, km/h or mph, the camera, the volume of the engine and the tyres, and how strongly the gamepad rumbles.
 - **Your own keys and buttons:** choose any of them under Settings, Controls, and press the new one.
 
-I'd like to know: did you find everything without help, and which setting do you miss?
+- **Car setup:** choose Standard, Steady or Lively, or change bars, springs, the differential, brakes and gears yourself. The page says what each of them does, and "What is the car doing?" finds the right one for you.
+
+I'd like to know: did you find everything without help, which setting do you miss, and which setup do you like best?
 
 ## ABS, traction control and automatic shifting
 

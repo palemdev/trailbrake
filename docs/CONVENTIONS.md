@@ -23,7 +23,7 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 game                                             the program: window, threads, files
 session                                          runs input and sim on a thread
 tb_backend | view  settings  audio  store     | simlab
-           |       hud  menu  input           | car_file  codec
+           |       hud  menu  input  setups   | car_file  codec
            |       canvas                     |
            |                               | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
@@ -38,6 +38,7 @@ Each group knows only what is below it.
 - **A new page** is a file in `game/src/screens/`, whose parent `screens.rs` says how to add it. `menu` turns its plain data into rectangles and presses into answers.
 - **A new setting** is an entry in `game/settings/src/all/table.rs`, which gives it a place on its page and in the file, and a line in `Game::apply` in `game/src/game.rs` that does what follows from it.
 - **A file of the player's** goes through `game/store`, on its thread, since a save takes longer than a frame. The package that owns such files has a constant `Kind`, and checks what it reads.
+- **`setups` is the one screen package that reads a car's file,** through `car_file`, since a setup is a changed car file. It never drives.
 - A `lab` folder has a tool to look at one package. It may use everything.
 
 ## Determinism
@@ -56,6 +57,10 @@ A tyre that warms and wears changes the car during a test. So `simlab`, its prog
 ## Data files
 
 [text/src/all.rs](../text/src/all.rs) shows the format with an example, and [roadster.car](../content/cars/roadster.car) is a real file. Units are SI. Write above each value where it comes from, with the calculation. Code reads a file with `tb_text::read`, asks for each field once, checks ranges with `Reader::refuse`, and is tested with mutated files, as in [car_file](../sim/car_file/src/all/tests.rs).
+
+## Setups of the car
+
+`[setup]` in the car's file says which of eight values a player may change, how far, and by which limits, and [M2-SETUP.md](M2-SETUP.md) says why. After a change to the car's values, the tyres, the aids, the kerbs or those ranges, run `tools/check_setups --all`, which takes about half an hour. If a setup spins too early, tune `limits`. If only Standard has a new number, look first whether the car itself has become loose.
 
 ## Adding a package
 

@@ -50,9 +50,9 @@ RULES = [
     # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),
-    # It has a page, a file and the player's keys, and so it uses the packages for these.
-    # Its rules are the car's, which its file has.
+    # What a setup may change is in the car's file. It has a page, and files of the player's.
     ("game/setups", ("game/menu", "game/store", "sim/car_file", "text")),
+    # It has a page, a file and the player's keys, and so it uses the packages for these.
     ("game/settings", ("game/menu", "game/store", "game/input", "types", "text", *LOWEST)),
     # The screen, the sound and the devices, which know neither the physics nor the backend.
     ("game/", ("types", *LOWEST)),

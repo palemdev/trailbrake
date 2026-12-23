@@ -68,17 +68,19 @@ At all times the reference falls no faster than the accelerometer says, or four 
 
 ### ABS
 
-- **Each wheel is in Apply, Hold or Release.** Release begins when slip goes beyond the target, or early when the wheel slows much faster than the car. It goes on while slip is beyond the target and the wheel isn't speeding up, so a wheel that is already locked is let go too. Hold lasts until slip is below a second, lower threshold. Then Apply raises the cap at a limited rate. Rates are per second and slower than the tyre's lag, which is about 27 ms at 20 km/h.
-- **Front wheels each for itself, rear wheels by the worse one,** so that the rear keeps the car straight. With one side on grass, the measured yaw rate limits how fast the better front wheel's cap rises.
+As the prototype showed, one law for every wheel does better than switching between applying, holding and releasing.
+
+- **What turns a wheel** follows from its own acceleration and its brake's torque: the road, and at the back also the engine. A brake of just that torque holds the slip where it is, and a little less or more brings it to the target. So a wheel that is already locked is let go too. The rate is limited by the tyre's lag, a relaxation length of 0.15 m.
+- **Front wheels each for itself, rear wheels by the worse one,** so that the rear keeps the car straight. With one side on grass, the front brakes part at a limited rate, and less the more the car turns beyond what the steering explains. If the tail comes out, the rear wheels get less slip.
 - **The target falls with cornering,** by a function that TC shares.
-- **Loose ground:** one fixed target is tried first. If gravel or grass misses its row, the front wheels estimate the tyre's force from brake torque and wheel acceleration, and release once it stops rising.
+- **Loose ground** slows the car by more than the air and the tyres' grip explain. The target rises with that, up to 0.32 in gravel, where a fixed one needed 57.7 m from 100 km/h instead of 43.3.
 - **Below 7 km/h ABS lets go,** and takes hold again above 10 km/h, so the car stops fully and holds on a slope. This applies to ABS alone, not to TC. ABS doesn't work backwards.
 
 ### TC
 
-- Each rear wheel's speed is compared with the reference, corrected for the turn. Above about 20 km/h the target is a slip ratio that falls with cornering. Below that it is a slip speed of 2 to 3 m/s, or the car would dig itself into gravel.
-- The cap doesn't rise during a shift. Its rates stay below the swing of the driven wheels on their tyres, about 10 Hz in first gear.
-- **Slip alone is measured first.** Only if the corner rows fail does the yaw rate come in: signed, only for oversteer under power, behind what steering and speed explain, with a lag and a dead band.
+- Each rear wheel's speed is compared with the reference, corrected for the turn. The target is a slip ratio that falls with cornering, but never less than a slip speed of 0.7 m/s, and more on loose ground, or the car would dig itself into gravel.
+- The cap follows the slip and its change. It doesn't rise during a shift.
+- **Slip alone is enough.** No corner row needs the yaw rate.
 - It never brakes a wheel and never steers. A slide with the foot off the throttle is still the driver's.
 
 ### Settings
@@ -112,10 +114,33 @@ One agent, on a branch that isn't merged, without touching `types`: the car file
 
 It delivers the table with and without aids, the final layout of `Sensors`, state and parameters, and the time per step. A row that can't be met comes back with its numbers and the reason before anything is built on it.
 
+**Done,** on the branch `m1c-prototype`: `simlab aids` prints the rows. Metres with a full pedal:
+
+| | Bare | With ABS | Limiter with true slip |
+|---|---|---|---|
+| Asphalt, 100 to 0 km/h | 47.5 | 34.4 | 34.1 |
+| 100 to 10 km/h: asphalt / kerb / damp | 45.4 / 48.4 / 63.7 | 34.1 / 35.7 / 44.7 | 34.0 / 35.6 / 44.4 |
+| 100 to 10 km/h: grass / gravel | 98.5 / 47.7 | 77.2 / 43.3 | 74.8 / 43.0 |
+| Left wheels on grass, hands off | 57.8, spins | 48.3, turns 7° | |
+| Left wheels on grass, steered | 57.9, spins | 50.6, 0.9 m aside | 45.0, 1.6 m aside |
+| 60 m bend: metres, and off the line | 19.0, 2.63 m | 16.1, 0.07 m | 15.2, 0.10 m |
+
+| | Bare | With TC | Limiter |
+|---|---|---|---|
+| 0 to 100 km/h: asphalt / damp | 5.56 / 6.71 s | 5.56 / 6.45 s | 5.56 / 6.18 s |
+| Grass to 60 km/h / gravel to 30 km/h | 17.1 / 7.3 s | 8.9 / 5.9 s | 8.4 / 4.2 s |
+| Out of a corner at 45 / 55 km/h, after 3 s | spins | 56 / 74 km/h | 64 / 78 km/h |
+
+- **Laps:** the clean driver takes 115.55 s with the aids and 115.57 without. One whose fingers only press or let go, at most every 0.15 s, laps cleanly in 117 s with them, and has a wheel off the road for 5 to 16 s of every lap without.
+- **One step** takes 1.95 to 1.97 µs in the median with the aids, 0.14 more than before. That leaves nearly nothing up to 2 µs.
+- **Bare car:** with both aids off, the hashes equal `main`'s and all 149 checks pass.
+- **Missed:** the 45 km/h corner reaches 88% of the limiter's speed after 3 s, not 90%. More slip there costs margin on damp ground, so it waits for what the owner says about TC.
+- **For step 4:** partly pressed pedals belong in the split-grip rows, since the full pedal hid a spin at 140 km/h. Two groups of `game/input/lab` need a car without aids: with TC the slides that they catch never start.
+
 ### Step 2: the owner's first drive
 
-- `--compare FILE` for the game: F5 then reads the two car files in turn, and a notice names the one in use. `tools/install-test` can install a second file with it. This serves every later tuning round too.
-- First comparison: aids on and off. Second: today's balance and 10,000 / 5,000.
+- `--compare FILE` for the game, once or more: F5 then goes through the car files in turn, and a notice names the one in use. `tools/install-test --compare FILE...` installs them with it. This serves every later tuning round too. It is in the prototype's commits and moves over in step 3.
+- Three cars: with the aids, without them, and with them on the 10,000 / 5,000 bars.
 - Questions: does braking hard feel right, does TC take too much power away, and does the car run wide in slow corners?
 
 ### Step 3: groundwork, by the orchestrator, in one batch

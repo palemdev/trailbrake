@@ -1,0 +1,223 @@
+//! The ground: the road's own shape, kerbs on top of it, and the land around it.
+
+use super::land::Land;
+use super::line::{Frame, Line, SIGNS, side_of};
+use super::range::{Range, Touching};
+use math::{Vec3, vec3};
+use tb_types::{Surface, SurfaceKind};
+
+/// Painted concrete. Nobody seems to publish a value for dry kerbs, so this is a guess: a little less than asphalt.
+const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.92, rolling_resistance: 0.0 };
+/// Locked wheels on dry rye-grass have a friction of 0.37 where dry chipseal has 0.70 (Cenek, Jamieson and McLarin,
+/// Frictional characteristics of roadside grass types, 2005), which is 0.53 of it. A dry, short meadow has a peak of
+/// 0.45 against 0.8 to 1.0 on dry asphalt (Marks, Pavement skid resistance measurement and analysis in the forensic
+/// context, 2005), which is 0.5. A car's tyre rolls with 0.04 to 0.08 on medium hard soil (engineeringtoolbox.com,
+/// Rolling resistance).
+const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.50, rolling_resistance: 0.06 };
+/// Cars that coast through a gravel bed slow down by 0.24 g on average, and by 0.80 g with their brakes on (Ambroz and
+/// others, Decelerations of passenger vehicles on gravel arrester beds, Sustainability 12, 2020). The tyre brings the
+/// other 0.56 g. Marks has 0.40 to 0.70 for loose gravel.
+const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.55, rolling_resistance: 0.24 };
+
+/// Where a kerb begins and ends, it rises and falls over this length in m, or half its own.
+pub(super) const KERB_RAMP: f64 = 3.0;
+/// Up to these shares of its width a kerb rises, stays level, and falls to the ground behind it.
+pub(super) const KERB_TOP: (f64, f64) = (0.6, 0.75);
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Kerb {
+    pub range: Range,
+    pub side: usize,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A strip of some kind of ground.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Strip {
+    pub range: Range,
+    pub side: usize,
+    pub kind: SurfaceKind,
+    pub width: f64,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Ground {
+    pub line: Line,
+    pub land: Land,
+    pub kerbs: Vec<Kerb>,
+    pub strips: Vec<Strip>,
+    pub kerbs_at: Touching,
+    pub strips_at: Touching,
+}
+
+/// The height of the ground, and its slopes along the world's axes.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Lie {
+    pub height: f64,
+    pub slope_x: f64,
+    pub slope_y: f64,
+}
+
+impl Lie {
+    pub fn normal(&self) -> Vec3 {
+        let share = 1.0 / (self.slope_x * self.slope_x + self.slope_y * self.slope_y + 1.0).sqrt();
+        vec3(-self.slope_x * share, -self.slope_y * share, share)
+    }
+}
+
+pub(super) fn surface(kind: SurfaceKind) -> Surface {
+    match kind {
+        SurfaceKind::Asphalt => Surface::ASPHALT,
+        SurfaceKind::RunOff => Surface::RUN_OFF,
+        SurfaceKind::Kerb => KERB,
+        SurfaceKind::Grass => GRASS,
+        SurfaceKind::Gravel => GRAVEL,
+    }
+}
+
+/// From 0 to 1 and level at both ends, as `math::smooth_step`, with its slope. `x` is held to 0 to 1.
+#[inline]
+fn step(x: f64) -> (f64, f64) {
+    let x = math::clamp(x, 0.0, 1.0);
+    (x * x * (3.0 - 2.0 * x), 6.0 * x * (1.0 - x))
+}
+
+impl Kerb {
+    /// How much of its height it has so far past its start, and how that changes.
+    fn share_along(&self, past: f64, whole: f64) -> (f64, f64) {
+        if self.range.is_whole(whole) {
+            return (1.0, 0.0);
+        }
+        let ramp = KERB_RAMP.min(0.5 * self.range.reach);
+        if past < ramp {
+            let (share, slope) = step(past / ramp);
+            (share, slope / ramp)
+        } else {
+            let (share, slope) = step((self.range.reach - past) / ramp);
+            (share, -slope / ramp)
+        }
+    }
+
+    /// The same across it, from 0 at the asphalt to 1 at its outer edge.
+    fn share_across(share: f64) -> (f64, f64) {
+        if share < KERB_TOP.0 {
+            let (height, slope) = step(share / KERB_TOP.0);
+            (height, slope / KERB_TOP.0)
+        } else {
+            let fall = 1.0 - KERB_TOP.1;
+            let (height, slope) = step((1.0 - share) / fall);
+            (height, -slope / fall)
+        }
+    }
+}
+
+impl Ground {
+    /// The ground `across` m to the left of a place on the centreline, as seen from above.
+    #[inline]
+    pub fn lie(&self, at: &Frame, across: f64) -> Lie {
+        let side = side_of(across);
+        let sign = SIGNS[side];
+        let piece = &self.line.pieces[at.segment];
+        // Along the surface. Below, `_s` is a slope along the track where `across` stays the same, and `_n` one to the
+        // left.
+        let offset_n = 1.0 / at.level;
+        let offset = across * offset_n;
+        let offset_s = -offset * at.level_slope * offset_n;
+        let road = at.height + offset * at.lean;
+        let road_s = at.climb + offset * at.lean_slope + offset_s * at.lean;
+        let road_n = offset_n * at.lean;
+
+        // It only ever is 0 where the road's own shape doesn't count any more.
+        let pace = at.pace_at(across).max(0.05);
+        let to_world = |s: f64, n: f64| {
+            let along = s / pace;
+            (at.ahead_x * along - at.ahead_y * n, at.ahead_y * along + at.ahead_x * n)
+        };
+        let outward = sign * offset - piece.width[side].value(at.past);
+        if outward <= 0.0 {
+            let (slope_x, slope_y) = to_world(road_s, road_n);
+            return Lie { height: road, slope_x, slope_y };
+        }
+
+        let outward_s = sign * offset_s - piece.width[side].slope(at.past);
+        let outward_n = sign * offset_n;
+        let run = piece.run[side].value(at.past).max(0.1);
+        let share = outward / run;
+        let (away, away_slope) = step(share);
+        let (x, y) = at.point(across);
+        let land = self.land.at(x, y);
+        let gap = (land.height - road) * away_slope / run;
+        let mut height = road + (land.height - road) * away;
+        let mut own_s = road_s * (1.0 - away) + gap * (outward_s - share * piece.run[side].slope(at.past));
+        let mut own_n = road_n * (1.0 - away) + gap * outward_n;
+
+        let distance = at.segment as f64 * self.line.step + at.past;
+        for &number in self.kerbs_at.at(at.segment) {
+            let kerb = &self.kerbs[number as usize];
+            let past = kerb.range.past(distance, self.line.length);
+            if kerb.side == side && outward < kerb.width && past <= kerb.range.reach {
+                let (along, along_slope) = kerb.share_along(past, self.line.length);
+                let (across, across_slope) = Kerb::share_across(outward / kerb.width);
+                height += kerb.height * along * across;
+                let steep = kerb.height * along * across_slope / kerb.width;
+                own_s += kerb.height * along_slope * across + steep * outward_s;
+                own_n += steep * outward_n;
+            }
+        }
+        let (own_x, own_y) = to_world(own_s, own_n);
+        Lie { height, slope_x: own_x + land.x * away, slope_y: own_y + land.y * away }
+    }
+
+    #[inline]
+    pub fn kind(&self, at: &Frame, across: f64) -> SurfaceKind {
+        let side = side_of(across);
+        let mut outward = across.abs() / at.level - self.line.pieces[at.segment].width[side].value(at.past);
+        if outward <= 0.0 {
+            return SurfaceKind::Asphalt;
+        }
+        let distance = at.segment as f64 * self.line.step + at.past;
+        if let Some(kerb) = self.kerb(at.segment, distance, side) {
+            if outward <= kerb.width {
+                return SurfaceKind::Kerb;
+            }
+            outward -= kerb.width;
+        }
+        for &number in self.strips_at.at(at.segment) {
+            let strip = &self.strips[number as usize];
+            if strip.side == side && strip.range.holds(distance, self.line.length) {
+                if outward <= strip.width {
+                    return strip.kind;
+                }
+                outward -= strip.width;
+            }
+        }
+        SurfaceKind::Grass
+    }
+
+    /// `distance` is in the segment.
+    pub fn kerb(&self, segment: usize, distance: f64, side: usize) -> Option<&Kerb> {
+        for &number in self.kerbs_at.at(segment) {
+            let kerb = &self.kerbs[number as usize];
+            if kerb.side == side && kerb.range.holds(distance, self.line.length) {
+                return Some(kerb);
+            }
+        }
+        None
+    }
+
+    /// Along the surface from the asphalt's edge to where the last strip ends.
+    pub fn strips_end(&self, segment: usize, distance: f64, side: usize) -> f64 {
+        let mut end = match self.kerb(segment, distance, side) {
+            Some(kerb) => kerb.width,
+            None => 0.0,
+        };
+        for &number in self.strips_at.at(segment) {
+            let strip = &self.strips[number as usize];
+            if strip.side == side && strip.range.holds(distance, self.line.length) {
+                end += strip.width;
+            }
+        }
+        end
+    }
+}

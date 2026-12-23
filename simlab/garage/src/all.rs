@@ -20,16 +20,21 @@ fn even(temperature: f64) -> Tread {
     Tread { surface: temperature, core: temperature, wear: 0.0 }
 }
 
-/// Reads the file and fits the tyres. The error names the file.
-pub fn load(name: &str) -> Result<Car, String> {
-    let (path, tyres) = match name.rsplit_once('@') {
-        Some((path, tyres)) => (path, tyres),
-        None => (name, "warm"),
-    };
-    let path = if path.is_empty() { CAR_FILE } else { path };
-    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
-    let car = car_file::parse_car(&text).map_err(|error| format!("{path}: {error}"))?;
+/// The file that this name of a car means.
+pub fn file_of(name: &str) -> &str {
+    let (path, _) = parts(name);
+    if path.is_empty() { CAR_FILE } else { path }
+}
+
+/// The car of this name, whose file has this text. The error names the file.
+pub fn load(name: &str, text: &str) -> Result<Car, String> {
+    let car = car_file::parse_car(text).map_err(|error| format!("{}: {error}", file_of(name)))?;
+    let (_, tyres) = parts(name);
     fitted(&car, tyres).ok_or_else(|| format!("{tyres}: no such tyres. There are {TYRES}"))
+}
+
+fn parts(name: &str) -> (&str, &str) {
+    name.rsplit_once('@').unwrap_or((name, "warm"))
 }
 
 /// `None` if there are no such tyres.
@@ -70,6 +75,14 @@ mod tests {
             assert!(held.held.is_some() && sim::initial(&held).treads == held.new_tyres());
         }
         assert!(fitted(&car, "").is_none() && fitted(&car, "Warm").is_none());
+    }
+
+    #[test]
+    fn a_name_has_a_file_and_tyres() {
+        assert!(file_of("") == CAR_FILE && file_of("@live") == CAR_FILE);
+        assert!(file_of("a/b.car") == "a/b.car" && file_of("a@b/c.car@worn") == "a@b/c.car");
+        assert!(load("@live", TEXT).unwrap().held.is_none() && load("x.car", TEXT).unwrap().held.is_some());
+        assert!(load("x.car@flat", TEXT).unwrap_err().contains("flat") && load("x.car", "").unwrap_err().contains("x.car"));
     }
 
     #[test]

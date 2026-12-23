@@ -689,6 +689,9 @@ fn changed(state: &State, field: usize) -> Option<State> {
         49 => s.last_blow = Some(Blow { tick: 3, speed: 5.0 }),
         50 => s.last_blow = Some(Blow { tick: 4, speed: 5.0 }),
         51 => s.last_blow = Some(Blow { tick: 3, speed: 6.0 }),
+        52..=55 => s.treads[field - 52].surface += 1e-9,
+        56..=59 => s.treads[field - 56].core += 1e-9,
+        60..=63 => s.treads[field - 60].wear += 1e-9,
         _ => return None,
     }
     Some(s)
@@ -705,7 +708,7 @@ fn the_hash_sees_every_field() {
         seen.push(value);
         field += 1;
     }
-    assert!(field == 52 && hash(&state) == seen[0]);
+    assert!(field == 64 && hash(&state) == seen[0]);
 }
 
 #[test]

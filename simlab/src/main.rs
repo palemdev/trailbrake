@@ -49,7 +49,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let path = word(&words, car_at, CAR_FILE);
-    let car = match garage::load(path) {
+    let car = match load(path) {
         Ok(car) => car,
         Err(message) => {
             eprintln!("{message}");
@@ -63,6 +63,13 @@ fn main() -> ExitCode {
         run(name, word(&words, 2, ""), &car, &mut report);
     }
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// The car of this name, as `garage` says.
+fn load(name: &str) -> Result<Car, String> {
+    let path = garage::file_of(name);
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    garage::load(name, &text)
 }
 
 fn word<'a>(words: &'a [String], at: usize, default: &'a str) -> &'a str {

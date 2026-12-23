@@ -106,7 +106,7 @@ fn read(path: &str) -> Result<String, String> {
 }
 
 fn start(wishes: &Wishes) -> Result<bool, String> {
-    let car = garage::load(&wishes.car)?;
+    let car = garage::load(&wishes.car, &read(garage::file_of(&wishes.car))?)?;
     match wishes.track.as_str() {
         "oval" => Ok(go(wishes, &car, &Circuit::oval())),
         "harbour" => Ok(go(wishes, &car, &Circuit::harbour())),

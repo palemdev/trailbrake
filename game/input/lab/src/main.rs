@@ -28,7 +28,7 @@ fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
     let name = if words.len() > 1 { words[1].as_str() } else { "all" };
     let path = if words.len() > 2 { words[2].as_str() } else { CAR_FILE };
-    let car = match garage::load(path) {
+    let car = match load(path) {
         Ok(car) => car,
         Err(message) => {
             eprintln!("{message}");
@@ -71,4 +71,11 @@ fn run(name: &str, car: &Car, report: &mut Report) -> bool {
         _ => return false,
     }
     true
+}
+
+/// The car of this name, as `garage` says.
+fn load(name: &str) -> Result<Car, String> {
+    let path = garage::file_of(name);
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    garage::load(name, &text)
 }

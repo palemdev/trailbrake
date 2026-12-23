@@ -259,6 +259,22 @@ fn counts_only_whole_cylinders() {
 }
 
 #[test]
+fn refuses_tyres_that_cannot_be() {
+    for (sound, broken) in [
+        // Full grip begins above the temperature at which the tyre's own data hold.
+        ("grip = 20 : 0.90, 35 : 1, 70 : 1", "grip = 20 : 0.90, 60 : 1, 70 : 1"),
+        ("grip = 0 : 1, 0.5 : 0.98", "grip = 0 : 0.99, 0.5 : 0.98"),
+        ("start_core = 55", "start_core = 1000"),
+        ("surface_capacity = 900", "surface_capacity = 1"),
+        ("energy = 110e6", "energy = 0"),
+    ] {
+        assert!(VALID.contains(sound));
+        let error = parse_car(&VALID.replace(sound, broken)).unwrap_err();
+        assert!(error.line == 0 && error.message.contains("[tyre_heat] or [tyre_wear]"), "{}", error.message);
+    }
+}
+
+#[test]
 fn reports_each_missing_field() {
     let mut line = 0;
     let mut fields = 0;

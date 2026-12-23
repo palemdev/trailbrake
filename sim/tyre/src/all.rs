@@ -107,6 +107,16 @@ impl MagicFormula {
         self.has_valid_grip() && self.has_valid_curves() && self.has_valid_lengths()
     }
 
+    /// The same tyre with this share of its grip, on ground that adds this to its rolling resistance.
+    pub fn with_grip(&self, share: f64, resistance: f64) -> MagicFormula {
+        MagicFormula {
+            grip_forward: self.grip_forward * share,
+            grip_left: self.grip_left * share,
+            rolling_resistance: self.rolling_resistance + resistance,
+            ..*self
+        }
+    }
+
     fn has_valid_grip(&self) -> bool {
         is_within(self.grip_forward, 0.01, 5.0)
             && is_within(self.grip_left, 0.01, 5.0)

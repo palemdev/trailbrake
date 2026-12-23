@@ -44,13 +44,7 @@ pub(super) trait Grip: TyreModel {
 
 impl Grip for MagicFormula {
     fn on(&self, surface: &Surface, condition: f64) -> MagicFormula {
-        let grip = surface.grip * condition;
-        MagicFormula {
-            grip_forward: self.grip_forward * grip,
-            grip_left: self.grip_left * grip,
-            rolling_resistance: self.rolling_resistance + surface.rolling_resistance,
-            ..*self
-        }
+        self.with_grip(surface.grip * condition, surface.rolling_resistance)
     }
 }
 

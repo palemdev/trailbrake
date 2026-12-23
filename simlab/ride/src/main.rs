@@ -28,7 +28,9 @@ fn main() -> ExitCode {
     }
 }
 
-fn load(path: &str) -> Result<Car, String> {
+/// The car of this name, as `garage` says.
+fn load(name: &str) -> Result<Car, String> {
+    let path = garage::file_of(name);
     let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
-    car_file::parse_car(&text).map_err(|error| format!("{path}: {error}"))
+    garage::load(name, &text)
 }

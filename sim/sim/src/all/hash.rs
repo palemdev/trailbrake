@@ -7,7 +7,7 @@ use chassis::ChassisState;
 use math::{Quat, Vec3};
 use powertrain::PowertrainState;
 use tb_types::{Blow, Fault, Segment};
-use tyre::TyreState;
+use tyre::{Tread, TyreState};
 
 use super::State;
 
@@ -57,6 +57,13 @@ impl Fnv {
         let TyreState { slip_ratio, slip_tangent } = state;
         self.add_float(slip_ratio);
         self.add_float(slip_tangent);
+    }
+
+    fn add_tread(&mut self, state: Tread) {
+        let Tread { surface, core, wear } = state;
+        self.add_float(surface);
+        self.add_float(core);
+        self.add_float(wear);
     }
 
     fn add_powertrain(&mut self, state: PowertrainState) {
@@ -128,12 +135,13 @@ fn fault_code(fault: Option<Fault>) -> u64 {
 
 /// FNV-1a over the bits of every field, so that two runs can be compared.
 pub fn hash(state: &State) -> u64 {
-    let State { tick, chassis, tyres, treads: _, powertrain, aids, segments, last_blow, fault } = *state;
+    let State { tick, chassis, tyres, treads, powertrain, aids, segments, last_blow, fault } = *state;
     let mut fnv = Fnv { value: OFFSET };
     fnv.add(tick);
     fnv.add_chassis(chassis);
     for wheel in 0..4 {
         fnv.add_tyre(tyres[wheel]);
+        fnv.add_tread(treads[wheel]);
     }
     fnv.add_powertrain(powertrain);
     fnv.add_aids(aids);

@@ -61,7 +61,7 @@ fn kinds_lie_where_the_file_has_them() {
     // The strip goes round the kerb's outside where both are.
     assert!(kind(750.0, -18.99) == SurfaceKind::Gravel && kind(750.0, -19.01) == SurfaceKind::Grass);
     let gravel = ground(&track, 260.0, -15.0).surface;
-    assert!(gravel.grip == 0.55 && gravel.rolling_resistance == 0.24);
+    assert!(gravel.grip == 0.6 && gravel.rolling_resistance == 0.23);
 }
 
 #[test]

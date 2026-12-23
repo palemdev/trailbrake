@@ -1,6 +1,6 @@
 # Trailbrake plan
 
-Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 is done and accepted. M1a is under way.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 and M1a are done and accepted. The preparation of M1b is next.
 
 ## Overview
 

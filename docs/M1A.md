@@ -1,6 +1,6 @@
 # M1a working notes: the first drive
 
-The S2 car as a box on a flat plane, driven with a gamepad or the keyboard, with a camera that chases it. M1a ends when the owner has driven it and accepts it. It is a slice to learn from, so keep each part small and plain: section 5 and 6 of [the plan](PLAN.md) say what the full versions need later.
+The S2 car as a box on a flat plane, driven with a gamepad or the keyboard, with a camera that chases it. The owner accepted it on 2026-12-23. It is a slice to learn from, so keep each part small and plain: section 5 and 6 of [the plan](PLAN.md) say what the full versions need later.
 
 ## Pieces
 

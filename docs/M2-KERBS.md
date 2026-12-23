@@ -1,6 +1,6 @@
 # M2 working notes: kerbs
 
-Status: reviewed plan. The owner took both decisions as recommended on 2026-12-23, and step 1 has begun.
+Status: the owner took both decisions as recommended on 2026-12-23. Steps 1 to 4 are done on the branch `m2-kerbs`, and the owner's drive comes next. Section 9 has what came out.
 
 ## Overview
 
@@ -200,3 +200,21 @@ Both taken by the owner on 2026-12-23, as recommended.
 
 1. **Which kinds of kerb, and where?** Recommended: ribs on every exit and inside the medium corners, smooth kerbs elsewhere, and no sausage kerbs. Those would keep players from cutting corners, but they are as high as the car's floor, and `docs/TRACK.md` asks for flat kerbs.
 2. **Do kerbs count as track?** Recommended: yes, as today. The red and white edge is easy to see and now to feel, and it forgives small errors on a gamepad. The white line would be true to real racing, but it is stricter by the width of the kerb and spoils more laps. Changing it later would make kept lap times unfair, so it should be settled before the time trial is released.
+
+## 9. What came out
+
+| | Planned | Measured |
+|---|---|---|
+| Ribbed kerbs | 18 with 1,300 m | 18 with 1,302 m |
+| Least and most load of a wheel on ribs, 50 / 160 / 240 km/h | 1,303 to 3,579 / 1,145 to 3,916 / 881 to 4,372 N | 1,146 to 3,604 / 953 to 4,379 / 800 to 5,195 N, on a kerb that also lifts the car by 1 cm |
+| Drives of `simlab/kerbs` | The limits of section 4 | All 61 checks hold. ABS stops at most 3% later than on a smooth kerb, and 13% or more before locked wheels. |
+| Laps on kerbs | The limits of today's laps | They hold, also with both aids, and with keys and both aids: 14.5 s of each lap on kerbs, 7.6 s of it on ribs |
+| Ordinary laps | Unchanged | To the last bit. Only a car that was made to spin comes back 0.02 s later. |
+| Body and `base` | As if it always looked at the ground | To the last bit, in laps and in all drives |
+| Time of the simulation | Not slower off kerbs | Four laps take the same 5.7 s as before, on kerbs too |
+| Picture | 210,000 triangles, within 3 mm | 149,000 more triangles in 73 more pieces, within 3 mm |
+| Sound | Blows equal `rate` | At 29 to 190 km/h and 144, 60 and 50 Hz, with no gap |
+
+- **The kerb's edges in the picture.** The rows of points next to an edge fan out from the points that the asphalt has there, so both sides share every edge and no gap can open. A test compares them one by one.
+- **A car with a lower floor** differs from one that always looks at the ground when it brakes across a high kerb. That is so on smooth kerbs too, and on `main`: the quick check looks below the wheels, and a kerb between them can be 5 cm higher. The car of today isn't concerned. Setup should know, if its floor may come down.
+- **`simlab/kerbs` with a floor at 10 cm** fails where the car brakes across kerbs of 35 and 50 mm, with ribs or without: the floor strikes the kerb.

@@ -76,8 +76,9 @@ pub struct Drive {
     pub blows: Vec<Blow>,
     /// Ticks with at least one wheel on each of the `SURFACES`.
     pub touched: [u64; 3],
-    /// Ticks with at least one wheel on a kerb, and those with one that stands on nothing.
+    /// Ticks with at least one wheel on a kerb, those with one on ribs, and those with one that stands on nothing.
     pub kerb_ticks: u64,
+    pub rib_ticks: u64,
     pub air_ticks: u64,
     /// In s.
     pub time: f64,
@@ -107,6 +108,7 @@ pub fn drive<L: Layout>(car: &Car, layout: &L, limits: &Limits, plan: &Plan, ord
         blows: Vec::new(),
         touched: [0; 3],
         kerb_ticks: 0,
+        rib_ticks: 0,
         air_ticks: 0,
         time: 0.0,
         recorder: Recorder::new(SAMPLE_TICKS, MOST_SAMPLES),
@@ -148,6 +150,7 @@ pub fn drive<L: Layout>(car: &Car, layout: &L, limits: &Limits, plan: &Plan, ord
         }
         let is_on_kerb = |wheel: &Wheel| wheel.is_touching() && wheel.surface == SurfaceKind::Kerb;
         result.kerb_ticks += snapshot.wheels.iter().any(is_on_kerb) as u64;
+        result.rib_ticks += snapshot.wheels.iter().any(|wheel| wheel.is_touching() && wheel.ribs.height > 0.0) as u64;
         result.air_ticks += snapshot.wheels.iter().any(|wheel| !wheel.is_touching()) as u64;
         if let Some(blow) = snapshot.last_blow {
             if result.blows.last() != Some(&blow) {

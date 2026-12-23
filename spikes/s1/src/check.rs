@@ -8,10 +8,13 @@ use tb_backend::{Backend, Config, Draw, Error, Event, Frame, LineVertex, Mesh, Q
 
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 180;
-/// Between two readings of the offscreen image.
-const IMAGE_EVERY_MS: u64 = 500;
-/// A gap between two frames that only a hidden window explains.
-const HIDDEN_MS: u64 = 1500;
+/// After each such interval the offscreen image is read, and the frames in it are counted.
+const INTERVAL_MS: u64 = 500;
+/// A display shows more frames than this in an interval. The backend goes on trying while the window is hidden, and
+/// then the compositor takes a few frames a second at most.
+const FEW_FRAMES: u64 = 10;
+/// So many intervals in a row with few frames mean that the window is hidden.
+const HIDDEN_INTERVALS: u64 = 3;
 const AUDIO_RATE: u32 = 48000;
 
 struct Report {
@@ -91,8 +94,11 @@ struct Seen {
     resized: u64,
     shown: u64,
     skipped: u64,
-    longest_gap_ms: u64,
-    shown_after_gap: u64,
+    /// Intervals in a row with few frames, up to now and at most.
+    hidden: u64,
+    longest_hidden: u64,
+    /// Frames since the window was last hidden.
+    shown_since: u64,
     images: u64,
     images_while_hidden: u64,
     changed_images: u64,
@@ -119,12 +125,12 @@ fn millis(since: &Instant) -> u64 {
 fn check_window(seen: &Seen, stats: &Stats, seconds: u64, report: &mut Report) {
     report.check("frames shown", seen.shown > seconds * 10, &format!("{}, and {} skipped", seen.shown, seen.skipped));
     report.check("frames counted by the backend", stats.frames == seen.shown, &format!("{}", stats.frames));
-    report.check("resizes", seen.resized >= 2, &format!("{}", seen.resized));
+    report.check("resizes", seen.resized >= 4, &format!("{}", seen.resized));
     let swapchains = stats.swapchains_created;
-    report.check("swapchains created", swapchains >= 3, &format!("{swapchains}, the last {} x {}", stats.width, stats.height));
-    let gap = seen.longest_gap_ms;
-    report.check("hidden", gap >= HIDDEN_MS, &format!("no frame for {gap} ms"));
-    report.check("shown again", seen.shown_after_gap >= 20, &format!("{} frames since", seen.shown_after_gap));
+    report.check("swapchains created", swapchains >= 4, &format!("{swapchains}, the last {} x {}", stats.width, stats.height));
+    let hidden = seen.longest_hidden;
+    report.check("hidden", hidden >= HIDDEN_INTERVALS, &format!("for {} ms", hidden * INTERVAL_MS));
+    report.check("shown again", seen.shown_since >= 60, &format!("{} frames since", seen.shown_since));
     report.check("slowest call of draw", seen.slowest_call_ms < 600, &format!("{} ms", seen.slowest_call_ms));
     let images = format!("{} read, {} of them while hidden, {} differ", seen.images, seen.images_while_hidden, seen.changed_images);
     report.check("offscreen images", seen.images_while_hidden > 0 && seen.changed_images == 0, &images);
@@ -156,7 +162,7 @@ fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error
     let mut events = Vec::new();
     let mut quads = Vec::new();
     let mut before = simulation.read().1;
-    let (mut last_shown_ms, mut last_image_ms) = (0, 0);
+    let (mut interval_ms, mut shown_before) = (0, 0);
     let mut has_asked = false;
     // check.sh waits for this line.
     println!("ready");
@@ -200,27 +206,26 @@ fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error
         let frame = backend.draw(&Scene { camera: &camera, draws: &draws, lines: &grid, quads: &quads })?;
         seen.slowest_call_ms = seen.slowest_call_ms.max(millis(&call));
 
-        let now = millis(&start);
         if frame == Frame::Shown {
-            let gap = now - last_shown_ms;
-            if gap > seen.longest_gap_ms {
-                seen.longest_gap_ms = gap;
-                seen.shown_after_gap = 0;
-            }
-            last_shown_ms = now;
             seen.shown += 1;
-            seen.shown_after_gap += 1;
+            seen.shown_since += 1;
         } else {
             seen.skipped += 1;
             thread::sleep(Duration::from_millis(5));
         }
 
-        if now - last_image_ms >= IMAGE_EVERY_MS {
-            last_image_ms = now;
+        let now = millis(&start);
+        if now - interval_ms >= INTERVAL_MS {
+            seen.hidden = if seen.shown - shown_before <= FEW_FRAMES { seen.hidden + 1 } else { 0 };
+            seen.longest_hidden = seen.longest_hidden.max(seen.hidden);
+            if seen.hidden >= HIDDEN_INTERVALS {
+                seen.shown_since = 0;
+                seen.images_while_hidden += 1;
+            }
+            (interval_ms, shown_before) = (now, seen.shown);
             draw_fixed(&mut backend, cube, &mut image)?;
             seen.images += 1;
             seen.changed_images += (image != reference) as u64;
-            seen.images_while_hidden += (now - last_shown_ms > HIDDEN_MS) as u64;
             backend.push_audio(&[0.0; 4800])?;
         }
     }

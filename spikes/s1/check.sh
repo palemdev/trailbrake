@@ -100,11 +100,11 @@ def sleeps():
 before = sleeps()
 time.sleep(1)
 after = sleeps()
-rates = {thread: after[thread] - before.get(thread, 0) for thread in after}
-thread = max(rates, key=rates.get)
+rates = {thread: after[thread] - before.get(thread, 0) for thread in after if thread != process}
+thread = min(rates, key=lambda it: abs(rates[it] - 1000))
 print(f"  thread {thread - process} after the first, which slept {rates[thread]} times in 1 s", flush=True)
 SYS_tgkill = 234
-sys.exit(thread == process or rates[thread] < 800 or ctypes.CDLL(None).syscall(SYS_tgkill, process, thread, 15) != 0)
+sys.exit(abs(rates[thread] - 1000) > 200 or ctypes.CDLL(None).syscall(SYS_tgkill, process, thread, 15) != 0)
 PYTHON
 finish signal 1
 grep -q "^told to quit" "$out/signal" || fail "the signal didn't end the program"

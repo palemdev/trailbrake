@@ -217,6 +217,11 @@ before="20 0" after=$(tyre "$file" 1)
 holds "a > 19.9 && a < 20.5 && v < 1e-5" "a cold start"
 for jump in $(sed -n 's/^\(Recovery\|Fault\|Reload\|Reset\) at tick \([0-9]*\)$/\1:\2/p' "$out/tyres"); do
     tick=${jump#*:}
+    # A reset starts the state's ticks again, so it is as far before the script's 17 s as the state then counts.
+    if [ "${jump%:*}" = Reset ]; then
+        late=$(bazel-bin/sim/replay/tool/tool state "$file" 17000 --on "$track" | sed -n 's/^ *tick: \([0-9]*\),$/\1/p' | head -n 1)
+        tick=$((17000 - ${late:-0}))
+    fi
     # The game tells of a jump up to a frame later.
     before=$(tyre "$file" $((tick - 40))) after=$(tyre "$file" $((tick + 2)))
     echo "  ${jump%:*} at tick $tick: $before, then $after"

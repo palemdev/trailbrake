@@ -1,9 +1,11 @@
 //! The car with the filter in front of it, and what one sees of it from outside.
 
-use input::Filter;
+use input::{Filter, Motion, Rumbler};
 use math::vec3;
 use sim::{Car, Observer, State};
-use tb_types::{ControlInput, Plane, RawInput, Snapshot, Source, DT};
+use tb_types::{ControlInput, RawInput, Snapshot, Source, DT};
+
+use crate::road::TestRoad;
 
 pub const KMH: f64 = 1.0 / 3.6;
 /// That the tyres roll on at rest, in m. The car's data has it.
@@ -34,13 +36,15 @@ pub struct Look {
 
 pub struct Bench<'a> {
     car: &'a Car,
+    road: TestRoad,
     pub state: State,
     pub filter: Filter,
     /// The driver's hands.
     pub raw: RawInput,
     pub control: ControlInput,
     observer: Observer,
-    latest: Snapshot,
+    rumbler: Rumbler,
+    pub latest: Snapshot,
     pub ticks: u32,
     pub has_fault: bool,
 }
@@ -59,6 +63,11 @@ impl<'a> Bench<'a> {
 
     /// `gear` is a forward one that the car has.
     pub fn in_gear(car: &'a Car, source: Source, speed: f64, gear: usize) -> Bench<'a> {
+        Bench::on(car, TestRoad::FLAT, source, speed, gear)
+    }
+
+    /// Where the car begins, the road has to be level and at height 0.
+    pub fn on(car: &'a Car, road: TestRoad, source: Source, speed: f64, gear: usize) -> Bench<'a> {
         let spin = speed / RADIUS;
         let mut state = sim::initial(car);
         state.chassis.velocity = vec3(speed, 0.0, 0.0);
@@ -67,11 +76,14 @@ impl<'a> Bench<'a> {
         state.powertrain.gear = gear as i32;
         state.powertrain.next_gear = gear as i32;
         let mut observer = Observer::new(car);
-        let latest = observer.begin(car, &Plane::FLAT, &state);
+        let latest = observer.begin(car, &road, &state);
+        let info = sim::info(car);
         Bench {
             car,
+            road,
             state,
-            filter: Filter::new(),
+            filter: Filter::new(&info),
+            rumbler: Rumbler::new(&info),
             raw: RawInput { source, ..RawInput::NONE },
             control: ControlInput::NONE,
             observer,
@@ -87,15 +99,15 @@ impl<'a> Bench<'a> {
 
     /// One tick with the driver's hands as they are in `raw`.
     pub fn step(&mut self) {
-        self.control = self.filter.step(&self.raw, self.state.chassis.velocity.length(), DT);
+        self.control = self.filter.step(&self.raw, &Motion::of(&self.latest), DT);
         self.advance();
     }
 
     /// One tick with `control` as it is, past the filter.
     pub fn advance(&mut self) {
-        match sim::step(self.car, &Plane::FLAT, &mut self.state, &self.control) {
+        match sim::step(self.car, &self.road, &mut self.state, &self.control) {
             Ok(feedback) => {
-                self.latest = self.observer.after(self.car, &Plane::FLAT, &self.state, &self.control, &feedback);
+                self.latest = self.observer.after(self.car, &self.road, &self.state, &self.control, &feedback);
             }
             Err(_) => self.has_fault = true,
         }
@@ -131,7 +143,7 @@ impl<'a> Bench<'a> {
 
     /// The strengths of the gamepad's motors.
     pub fn rumble(&self) -> (f64, f64) {
-        input::rumble(&self.latest)
+        self.rumbler.strengths(&self.latest)
     }
 
     /// The throttle that about holds a speed.

@@ -6,7 +6,7 @@
 # It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
-# kind of moment, hot tyres that are kept or changed, laps with a ghost, sound at 60 and 30 Hz with frames that are held up, no sound,
+# kind of moment, hot tyres that are kept or changed, laps with a ghost that are saved, sound at 60 and 30 Hz with frames that are held up, no sound,
 # files with mistakes, a quit by a signal, a window that is closed, and one that loses the focus. Hands press the keys and
 # buttons of the pages: a fault as a pause opens, what is held while a page opens and closes, two drives in a second, and
 # reloads around the start screen. Then comes a whole lap, which takes over three minutes.
@@ -242,7 +242,7 @@ awk 'BEGIN {
     print "\n[profile]\ncolumns = distance, left, right, banking\n0, 5, 5, 0"
 }' > "$out/ring.track"
 sed 's/^sprung_mass *=.*/sprung_mass = 900/' content/cars/roadster.car > "$out/heavy.car"
-start ghost 240 --script ghost --track "$out/ring.track" --compare "$out/heavy.car" --mute
+start ghost 240 --script ghost --track "$out/ring.track" --compare "$out/heavy.car" --mute --data "$out/players/laps"
 await_lap() { # COUNT
     for _ in $(seq 2000); do
         [ "$(grep -c "^Lap of" "$out/ghost")" -lt "$1" ] || return 0
@@ -279,6 +279,10 @@ awk '
 sed 's/^/  /' "$out/events"
 expected="lap lap off recovery none ghost reset none ghost reload none lap reload none ghost lap "
 [ "$(cat "$out/events")" = "$expected" ] || fail "that isn't: $expected"
+
+valid=$(sed -n 's/^Lap of \([0-9.]*\) s, valid$/\1/p' "$out/ghost" | wc -l)
+saved() { find "$out/players/laps/laps" -name "*.lap" | wc -l; }
+[ "$(saved)" = "$valid" ] || fail "$valid laps counted, and $(saved) are saved"
 
 echo "== Sound, also with frames that are held up by 50 ms"
 gaps() { sed -n 's/^sound: \([0-9]*\) underruns.*/\1/p' "$out/$1"; }
@@ -470,8 +474,8 @@ player=$out/players/settings
 is_set() { # LINE WHEN
     grep -qx "$1" "$player/settings.txt" || fail "$2, \"$1\" isn't in the settings"
 }
-# Down past "Car setup" to "Settings", ABS off, two tabs on, the volume two steps down, back, and out at once.
-{ taps 3400:button:12 3500:button:12 3600:button:0 3800:button:0 4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
+# Down past "Laps" and "Car setup" to "Settings", ABS off, two tabs on, the volume two steps down, back, and out at once.
+{ taps 3400:button:12 3450:button:12 3500:button:12 3600:button:0 3800:button:0 4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
   echo "4700 quit 0 0"; } > "$out/by-pad.hands"
 handed by-pad --data "$player"
 finish by-pad 0
@@ -479,7 +483,7 @@ is_set "abs = off" "by the gamepad"
 is_set "volume = 90" "by the gamepad"
 # With the keys: the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by that, and 1
 # switches ABS on, since it was off.
-{ taps 3400:key:81 3500:key:81 3600:key:40 3800:key:78 3900:key:81 4000:key:79 4200:key:78 4250:key:78 4300:key:81 4350:key:81 \
+{ taps 3400:key:81 3450:key:81 3500:key:81 3600:key:40 3800:key:78 3900:key:81 4000:key:79 4200:key:78 4250:key:78 4300:key:81 4350:key:81 \
       4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
   printf '%s\n' "5200 key 44 1" "7000 quit 0 0"; } > "$out/by-keys.hands"
 handed by-keys --data "$player" --recordings "$out/recordings"
@@ -505,7 +509,7 @@ engine=$(sed -n 's/^engine = //p' "$player/settings.txt")
 echo "== Settings: a gamepad that goes on each page, also while one waits for a new button"
 for tab in 0 1 2 3; do
     {
-        taps 3400:button:12 3500:button:12 3600:button:0
+        taps 3400:button:12 3450:button:12 3500:button:12 3600:button:0
         for i in $(seq "$tab"); do taps $((3700 + 60 * i)):button:10; done
         [ "$tab" != 3 ] || taps 4000:button:12 4050:button:12 4100:button:14 4150:button:14 4200:button:0
         # The key can't become a button, and moves nothing. Escape twice, and "Quit?" stays unanswered.
@@ -547,8 +551,8 @@ bars() { # NAME
 cp content/cars/roadster.car "$out/test.car"
 # Down to "Car setup", down to the front bar, two steps up, back, and drive. Then the same in a pause with one step, and
 # on. F5 reads the car's file. The first of these new cars comes before the drive has a step.
-taps 3400:key:81 3500:key:40 3600:key:81 3650:key:81 3750:key:79 3850:key:79 3950:key:41 4100:key:19 5500:key:41 \
-    5600:key:81 5650:key:81 5700:key:81 5800:key:40 5900:key:81 5950:key:81 6050:key:79 6200:key:41 6350:key:41 \
+taps 3400:key:81 3450:key:81 3500:key:40 3600:key:81 3650:key:81 3750:key:79 3850:key:79 3950:key:41 4100:key:19 5500:key:41 \
+    5600:key:81 5645:key:81 5690:key:81 5735:key:81 5780:key:81 5830:key:40 5900:key:81 5950:key:81 6050:key:79 6200:key:41 6350:key:41 \
     7500:key:62 > "$out/setup.hands"
 echo "9000 quit 0 0" >> "$out/setup.hands"
 handed setup --data "$player" --car "$out/test.car" --recordings "$out/recordings"
@@ -563,6 +567,27 @@ handed dressed --data "$player" --car "$out/test.car" --recordings "$out/recordi
 finish dressed 1500
 replays dressed 0
 [ "$(bars dressed)" = "15000 " ] || fail "in the next game, the front bars were $(bars dressed)"
+
+echo "== Laps: the next game has the ghost, shows a lap again, and deletes one"
+# Straight over the line, 20 m ahead.
+{ taps 3400:key:19; printf '%s\n' "3500 key 26 1" "6000 key 26 0" "6500 quit 0 0"; } > "$out/again.hands"
+handed again --data "$out/players/laps" --track "$out/ring.track"
+finish again 2500
+# The script's first car is this one, and "best" is what the ghost drives in its last lap there.
+best=$(find "$out/players/laps/laps/ring/roadster" -name "*.lap" -printf '%f\n' | sort | head -n 1 | sed 's/^0*\([0-9]*\)-.*/\1/')
+drives=$(sed -n 's/^The ghost drives a lap of \([0-9.]*\) s$/\1/p' "$out/again" | tr -d . | tr '\n' ' ')
+[ "$drives" = "$best " ] || fail "the next game's ghost drives $drives and not $best"
+# "Laps", the best one, and "Watch". There it is stopped, goes on at a quarter, leaps on by the slider, has another
+# camera, and stops once more. Then back to the lap, and "Delete" with a yes.
+before=$(saved)
+taps 3400:key:81 3450:key:40 3800:key:40 4100:key:40 5000:key:40 5200:key:79 5300:key:40 5400:key:80 5500:key:40 6000:key:81 \
+    6100:key:79 6200:key:79 6300:key:79 6500:key:6 7000:key:19 7500:key:41 7800:key:81 7850:key:81 7950:key:40 8700:key:81 \
+    8800:key:40 > "$out/watch.hands"
+echo "9500 quit 0 0" >> "$out/watch.hands"
+handed watch --data "$out/players/laps" --track "$out/ring.track"
+finish watch 0
+[ "$(saved)" = $((before - 1)) ] || fail "$before laps became $(saved) by deleting one"
+[ -z "$(find "$out/players/laps/laps/ring/roadster" -name "*$best-*")" ] || fail "another lap than the best was deleted"
 
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }

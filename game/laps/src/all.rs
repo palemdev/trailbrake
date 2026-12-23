@@ -14,6 +14,7 @@
 
 mod head;
 mod list;
+mod playing;
 mod race;
 mod table;
 #[cfg(test)]
@@ -21,6 +22,7 @@ mod tests;
 
 pub use head::{Car, Rules};
 pub use list::{Film, Line, List, Opening, Timed};
+pub use playing::Playing;
 pub use race::{solidity, Laps, Now, Road, SectorEnd, Shown};
 pub use table::Rival;
 

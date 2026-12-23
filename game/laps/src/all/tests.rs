@@ -610,3 +610,89 @@ fn any_bytes_are_a_lap_or_none() {
         let _ = open(&changed, LENGTH);
     }
 }
+
+/// Whether the picture shows the car where it was `ticks` after the film's beginning.
+fn is_there(playing: &Playing, way: f64) -> bool {
+    let (previous, latest) = playing.around();
+    let share = playing.share();
+    let place = previous.snapshot.body.position.blend(latest.snapshot.body.position, share);
+    let angle = way / RADIUS;
+    let at = Quat::about(UP, angle).rotate(vec3(0.0, -RADIUS, 0.5));
+    previous.snapshot.epoch == latest.snapshot.epoch && (place - at).length() < 1e-3
+}
+
+#[test]
+fn a_film_shows_each_moment_of_the_drive() {
+    let mut drive = Drive::new();
+    drive.go(2.5 * LENGTH, 40.0);
+    // The path begins 50 m before the line, and the car needs a tick for 4 cm.
+    let mut playing = Playing::new(drive.laps.this_drive().unwrap());
+    assert!(playing.moves() && !playing.is_lap() && playing.car_name() == "one");
+    for i in 0..1000 {
+        assert!(near(playing.time(), i as f64 * 16.6, 1e-3) && is_there(&playing, -50.0 + 0.04 * playing.time()));
+        playing.go_on(0.0166);
+    }
+    // Slowly, between two ticks too.
+    for _ in 0..50 {
+        playing.go_on(0.00023);
+        assert!(is_there(&playing, -50.0 + 0.04 * playing.time()));
+    }
+    let epoch = playing.around().1.snapshot.epoch;
+    playing.leap(3000.0);
+    assert!(playing.around().1.snapshot.epoch != epoch && is_there(&playing, 70.0));
+    playing.leap(f64::MAX);
+    assert!(playing.time() == playing.length() && is_there(&playing, -50.0 + 0.04 * playing.length()));
+    playing.leap(-5.0);
+    assert!(playing.time() == 0.0);
+    // At the end it stops, and then begins again.
+    playing.go_on(1e6);
+    assert!(!playing.moves() && playing.time() == playing.length());
+    playing.go_on(1.0);
+    assert!(playing.time() == playing.length());
+    playing.toggle();
+    assert!(playing.moves() && playing.time() == 0.0);
+    playing.stop();
+    playing.go_on(1.0);
+    assert!(playing.time() == 0.0);
+}
+
+#[test]
+fn a_film_goes_from_lap_to_lap() {
+    let mut drive = Drive::new();
+    drive.go(2.5 * LENGTH, 40.0);
+    let mut playing = Playing::new(drive.laps.this_drive().unwrap());
+    // The lines are 50 and 650 m after the beginning.
+    let mut times = Vec::new();
+    for _ in 0..4 {
+        playing.on();
+        times.push(playing.time());
+    }
+    assert!(near(times[0], 1250.0, 2.0) && near(times[1], 16_250.0, 3.0) && near(times[2], 31_250.0, 3.0));
+    assert!(times[3] == times[2]);
+    playing.go_on(5.0);
+    playing.back();
+    assert!(playing.time() == times[2]);
+    playing.go_on(1.0);
+    playing.back();
+    assert!(playing.time() == times[1]);
+}
+
+/// Nothing is blended across a reset, and the cameras begin afresh there.
+#[test]
+fn a_film_leaps_where_the_car_did() {
+    let mut drive = Drive::new();
+    drive.go(300.0, 40.0);
+    drive.jump(Jump::Reset, -50.0);
+    drive.go(100.0, 40.0);
+    let mut playing = Playing::new(drive.laps.this_drive().unwrap());
+    let mut epochs = Vec::new();
+    while playing.moves() {
+        let (previous, latest) = playing.around();
+        let apart = (previous.snapshot.body.position - latest.snapshot.body.position).length();
+        assert!(apart < 0.05 && previous.snapshot.epoch == latest.snapshot.epoch);
+        epochs.push(latest.snapshot.epoch);
+        playing.go_on(0.0077);
+    }
+    epochs.dedup();
+    assert!(epochs.len() == 2);
+}

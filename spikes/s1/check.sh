@@ -69,12 +69,14 @@ window resize set 700 400
 sleep "$part"
 window move container to workspace 1
 sleep "$part"
-for i in $(seq 40); do window resize set $((300 + i * 10)) $((200 + i * 5)); done
+# Sway merges those that come faster than the window answers.
+for i in $(seq 40); do window resize set $((300 + i * 10)) $((200 + i * 5)); sleep 0.05; done
 sleep "$part"
 window fullscreen enable
 sleep "$part"
 window fullscreen disable
 finish long 0
+grep -q "^largest swapchain: 1920 x 1080$" "$out/long" || fail "the swapchain didn't follow the window to fullscreen"
 # The program can't count what comes after its last look, so the shutdown's errors are looked for here.
 complaints=$(grep -c "vulkan error" "$out/long.err" || true)
 [ "$complaints" = 1 ] || fail "$complaints validation errors on standard error, not just the deliberate one"

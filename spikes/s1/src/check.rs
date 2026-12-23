@@ -92,6 +92,8 @@ fn check_pixels(rgba: &[u8], report: &mut Report) {
 #[derive(Default)]
 struct Seen {
     resized: u64,
+    /// Of the swapchain, by its area.
+    largest: (u32, u32),
     shown: u64,
     skipped: u64,
     /// Intervals in a row with few frames, up to now and at most.
@@ -128,6 +130,7 @@ fn check_window(seen: &Seen, stats: &Stats, seconds: u64, report: &mut Report) {
     report.check("resizes", seen.resized >= 4, &format!("{}", seen.resized));
     let swapchains = stats.swapchains_created;
     report.check("swapchains created", swapchains >= 4, &format!("{swapchains}, the last {} x {}", stats.width, stats.height));
+    println!("largest swapchain: {} x {}", seen.largest.0, seen.largest.1);
     let hidden = seen.longest_hidden;
     report.check("hidden", hidden >= HIDDEN_INTERVALS, &format!("for {} ms", hidden * INTERVAL_MS));
     report.check("shown again", seen.shown_since >= 60, &format!("{} frames since", seen.shown_since));
@@ -194,6 +197,9 @@ fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error
         before = latest;
 
         let stats = backend.stats()?;
+        if stats.width as u64 * stats.height as u64 > seen.largest.0 as u64 * seen.largest.1 as u64 {
+            seen.largest = (stats.width, stats.height);
+        }
         let angle = simulation::blend(&previous, &latest, 0.5);
         let draws: [Draw; 2] = [
             scene::turned(cube, [6.0, 1.5, 0.0], angle, [1.0, 0.5, 0.2, 1.0]),

@@ -21,8 +21,9 @@ const CUT_SPAN: f64 = 0.1;
 const BLIP_GAIN: f64 = 0.05;
 /// A downshift is refused if it would take the engine beyond this multiple of its limit.
 const OVERREV_SHARE: f64 = 1.02;
-/// Reverse is refused while the rear wheels roll forward faster than this, in rad/s.
-const REVERSE_BELOW: f64 = 10.0;
+/// A shift down into neutral or reverse is refused while a wheel turns faster than this, in rad/s. Otherwise one
+/// downshift too many before a corner would leave the car without an engine.
+const STANDSTILL: f64 = 10.0;
 
 /// Engine speed divided by the speed of the differential's cage: 0 in neutral, negative in reverse.
 pub(super) fn ratio(params: &PowertrainParams, gear: i32) -> f64 {
@@ -41,6 +42,15 @@ fn cage_speed(state: &PowertrainState) -> f64 {
     0.5 * (state.wheel_spin[2] + state.wheel_spin[3])
 }
 
+/// Any wheel will do, since some may be locked.
+fn is_near_standstill(state: &PowertrainState) -> bool {
+    let mut fastest: f64 = 0.0;
+    for spin in state.wheel_spin {
+        fastest = fastest.max(spin.abs());
+    }
+    fastest < STANDSTILL
+}
+
 fn is_shifting(state: &PowertrainState) -> bool {
     state.next_gear != state.gear
 }
@@ -55,8 +65,8 @@ fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32)
         return None;
     }
     let next = state.gear - 1;
-    let is_safe = if next < 0 {
-        cage_speed(state) < REVERSE_BELOW
+    let is_safe = if next < 1 {
+        is_near_standstill(state)
     } else {
         cage_speed(state) * ratio(params, next) < OVERREV_SHARE * params.speed_limit
     };

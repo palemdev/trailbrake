@@ -91,11 +91,7 @@ fn flat() -> [Ground; 4] {
 }
 
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
-    let is_near = (a - b).abs() <= tolerance;
-    if !is_near {
-        println!("{a} is not {b} within {tolerance}");
-    }
-    is_near
+    (a - b).abs() <= tolerance
 }
 
 fn near_vector(a: Vec3, b: Vec3, tolerance: f64) -> bool {
@@ -608,9 +604,6 @@ fn forces_change_momentum_and_energy_by_what_they_put_in() {
     let start = moving_start(&params);
     let coarse = conservation_errors(&params, start, 1.0, 1e-3, 500);
     let fine = conservation_errors(&params, start, 1.0, 1e-4, 5000);
-    println!("momentum {} {}", coarse.momentum, fine.momentum);
-    println!("angular {} {}", coarse.angular, fine.angular);
-    println!("energy {} {}", coarse.energy, fine.energy);
     // The car has about 8000 kg m/s, 2000 kg m^2/s and 40 kJ. What is left is the step's error, which
     // goes with the step.
     assert!(coarse.momentum < 20.0 && fine.momentum < 0.15 * coarse.momentum);
@@ -626,9 +619,6 @@ fn a_free_spinning_car_keeps_its_momentum_and_energy() {
     start.angular_velocity = vec3(1.5, -2.0, 3.0);
     let coarse = conservation_errors(&params, start, 0.0, 1e-3, 1000);
     let fine = conservation_errors(&params, start, 0.0, 1e-4, 10_000);
-    println!("momentum {} {}", coarse.momentum, fine.momentum);
-    println!("angular {} {}", coarse.angular, fine.angular);
-    println!("energy {} {}", coarse.energy, fine.energy);
     let spin = angular_momentum(&params, &start).length();
     assert!(coarse.angular < 0.02 * spin && fine.angular < 0.15 * coarse.angular);
     assert!(coarse.energy < 0.02 * energy(&params, &start, &flat()) && fine.energy < 0.15 * coarse.energy);

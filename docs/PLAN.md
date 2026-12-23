@@ -145,7 +145,7 @@ The backend owns the window, swapchain, pipelines, buffers, command recording, s
 - **The C side validates everything.** It checks each handle, size and the calling thread, and returns an error code. Any argument on any thread must be safe, because Rattle assumes exactly that.
 - **Data crosses as plain values.** A frame is a draw list (mesh handle, transform and material numbers; lines; HUD quads). Meshes and textures are uploaded from slices. Events are drained into a slice of flat structs. Audio is pushed as a slice of samples.
 - **An offscreen target can be read back** into a caller's byte slice, so that image tests need no window.
-- **`foreign_stack` is 8 MiB** for any program that links the backend.
+- **`foreign_stack` is 4 MiB** for any program that links the backend. The main thread takes it out of `ulimit -s`, which is 8 MiB here, so the 8 MiB first planned crashes at the start (S0).
 
 Vulkan validation messages go to standard error through the validation layer's own settings, not through a callback.
 

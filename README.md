@@ -6,10 +6,11 @@ A sim racing game with its own engine and physics, written in [Rattle](https://g
 
 ## Setup
 
-Rattle targets x86-64 Linux only and has to be built from source, which takes four to six hours. On this machine it is already built in `~/Projects/rattle-toolchain`. Load it in every shell:
+Rattle targets x86-64 Linux only and has to be built from source, which takes four to six hours. On this machine it is already built in `~/Projects/rattle-toolchain`. Builds go through a queue that sets everything up:
 
 ```sh
-. ~/Projects/rattle-toolchain/env.sh   # puts Bazel on the PATH
+tools/rbuild quick //spikes/s2/s2_simlab   # compile and run the headless simulator, without proofs
+./ci.sh                                    # prove, build and test everything
 ```
 
 ## Agent skills

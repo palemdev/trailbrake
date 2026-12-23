@@ -195,11 +195,7 @@ fn car() -> Car {
 }
 
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
-    let is_near = (a - b).abs() <= tolerance;
-    if !is_near {
-        println!("{a} is not {b} within {tolerance}");
-    }
-    is_near
+    (a - b).abs() <= tolerance
 }
 
 /// Steps with one tyre model at all wheels, and fails on a fault.

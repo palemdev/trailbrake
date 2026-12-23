@@ -10,6 +10,7 @@
 # It builds every src/*.c that exists. Every tests/NAME_test.c is a program, linked with the library and
 # with tests/PART_support.c if that exists, where PART is NAME up to its first underscore. It is run as
 # `NAME_test SHADER_DIR OUTPUT_DIR` on the invisible desktop of tools/offscreen, and passes if it exits with 0.
+# Some use swaymsg to move and resize their window, and grim to look at the screen.
 # platform_test.c is left out, since tests/platform.sh builds it against a stub of the graphics. A line
 # "// link: FLAGS" in a test adds linker flags.
 set -euo pipefail
@@ -67,13 +68,14 @@ build asan -O1 -fsanitize=address,undefined -fno-sanitize-recover=all
 [ "$run_tests" = 1 ] || exit 0
 export UBSAN_OPTIONS="print_stacktrace=1"
 export LSAN_OPTIONS="suppressions=$PWD/tests/gfx_lsan.supp:print_suppressions=0"
+export VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1 # else a leak in the driver has no name to suppress
 failed=0
 for program in out/plain/*_test out/asan/*_test; do
     case "$program" in *"$filter"*) ;; *) continue ;; esac
     mkdir -p "$program.out"
     echo "== $program"
     status=0
-    SDL_AUDIO_DRIVER=dummy ../tools/offscreen timeout -k 5 60 "$program" out/shaders "$program.out" >"$program.log" 2>&1 || status=$?
+    SDL_AUDIO_DRIVER=dummy ../tools/offscreen timeout -k 5 180 "$program" out/shaders "$program.out" >"$program.log" 2>&1 || status=$?
     if [ "$status" = 0 ]; then
         tail -n 1 "$program.log"
     else

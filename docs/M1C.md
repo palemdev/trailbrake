@@ -114,7 +114,7 @@ One agent, on a branch that isn't merged, without touching `types`: the car file
 
 It delivers the table with and without aids, the final layout of `Sensors`, state and parameters, and the time per step. A row that can't be met comes back with its numbers and the reason before anything is built on it.
 
-**Done,** on the branch `m1c-prototype`: `simlab aids` prints the rows. Metres with a full pedal:
+**Done,** on the branch `m1c-prototype`: `simlab aids` prints the rows there, and `simlab abs` and `simlab traction` check them now. Metres with a full pedal:
 
 | | Bare | With ABS | Limiter with true slip |
 |---|---|---|---|
@@ -135,6 +135,7 @@ It delivers the table with and without aids, the final layout of `Sensors`, stat
 - **One step** takes 1.95 to 1.97 µs in the median with the aids, 0.14 more than before. That leaves nearly nothing up to 2 µs.
 - **Bare car:** with both aids off, the hashes equal `main`'s and all 149 checks pass.
 - **Missed:** the 45 km/h corner reaches 88% of the limiter's speed after 3 s, not 90%. More slip there costs margin on damp ground, so it waits for what the owner says about TC.
+- **Slopes:** the prototype's uphill stop began below 100 km/h. From 100 it takes 32.6 m (41.2 bare), and 37.9 downhill (52.7 bare).
 - **For step 4:** partly pressed pedals belong in the split-grip rows, since the full pedal hid a spin at 140 km/h. Two groups of `game/input/lab` need a car without aids: with TC the slides that they catch never start.
 
 ### Step 2: the owner's first drive

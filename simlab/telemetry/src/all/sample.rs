@@ -3,7 +3,9 @@
 use math::{FORWARD, LEFT};
 use tb_types::{Snapshot, DT, GRAVITY};
 
-const COUNT: usize = 51;
+const COUNT: usize = 58;
+/// The channels of each wheel.
+const PARTS: usize = 7;
 
 /// What is recorded. Its number is its column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,31 +50,41 @@ pub enum Channel {
     RearGrip,
     /// The epoch of the snapshot. Two samples with another one aren't neighbours.
     Epoch,
-    // Each wheel has the same six, in the order front left, front right, rear left, rear right.
+    /// How fast the control unit of ABS and traction control takes the car to be going.
+    ReferenceSpeed,
+    /// How far traction control lets the throttle open, and ABS the brake of the wheel that it holds back most. 1 if they
+    /// have nothing to do.
+    ThrottleCap,
+    BrakeCap,
+    // Each wheel has the same seven, in the order front left, front right, rear left, rear right.
     Load0,
     SlipAngle0,
     SlipRatio0,
     Grip0,
     Spin0,
     Surface0,
+    Cap0,
     Load1,
     SlipAngle1,
     SlipRatio1,
     Grip1,
     Spin1,
     Surface1,
+    Cap1,
     Load2,
     SlipAngle2,
     SlipRatio2,
     Grip2,
     Spin2,
     Surface2,
+    Cap2,
     Load3,
     SlipAngle3,
     SlipRatio3,
     Grip3,
     Spin3,
     Surface3,
+    Cap3,
 }
 
 use Channel::*;
@@ -106,30 +118,37 @@ pub const CHANNELS: [(Channel, &str, &str); COUNT] = [
     (FrontGrip, "front_grip_used", ""),
     (RearGrip, "rear_grip_used", ""),
     (Epoch, "epoch", ""),
+    (ReferenceSpeed, "reference_speed", "m/s"),
+    (ThrottleCap, "throttle_cap", ""),
+    (BrakeCap, "brake_cap", ""),
     (Load0, "front_left_load", "N"),
     (SlipAngle0, "front_left_slip_angle", "rad"),
     (SlipRatio0, "front_left_slip_ratio", ""),
     (Grip0, "front_left_grip_used", ""),
     (Spin0, "front_left_spin", "rad/s"),
     (Surface0, "front_left_surface", ""),
+    (Cap0, "front_left_brake_cap", ""),
     (Load1, "front_right_load", "N"),
     (SlipAngle1, "front_right_slip_angle", "rad"),
     (SlipRatio1, "front_right_slip_ratio", ""),
     (Grip1, "front_right_grip_used", ""),
     (Spin1, "front_right_spin", "rad/s"),
     (Surface1, "front_right_surface", ""),
+    (Cap1, "front_right_brake_cap", ""),
     (Load2, "rear_left_load", "N"),
     (SlipAngle2, "rear_left_slip_angle", "rad"),
     (SlipRatio2, "rear_left_slip_ratio", ""),
     (Grip2, "rear_left_grip_used", ""),
     (Spin2, "rear_left_spin", "rad/s"),
     (Surface2, "rear_left_surface", ""),
+    (Cap2, "rear_left_brake_cap", ""),
     (Load3, "rear_right_load", "N"),
     (SlipAngle3, "rear_right_slip_angle", "rad"),
     (SlipRatio3, "rear_right_slip_ratio", ""),
     (Grip3, "rear_right_grip_used", ""),
     (Spin3, "rear_right_spin", "rad/s"),
     (Surface3, "rear_right_surface", ""),
+    (Cap3, "rear_right_brake_cap", ""),
 ];
 
 /// Below this load in N a wheel says nothing about its axle.
@@ -183,6 +202,8 @@ impl Sample {
             (Gear, snapshot.gear as f64),
             (RackForce, snapshot.rack_force),
             (Epoch, snapshot.epoch as f64),
+            (ReferenceSpeed, snapshot.aids.reference_speed),
+            (ThrottleCap, snapshot.aids.throttle),
         ] {
             sample.set(channel, value);
         }
@@ -195,14 +216,17 @@ impl Sample {
         }
         for i in 0..4 {
             let wheel = &snapshot.wheels[i];
-            let at = Load0 as usize + 6 * i;
+            let at = Load0 as usize + PARTS * i;
             sample.values[at] = wheel.load;
             sample.values[at + 1] = elementary::atan(wheel.slip_tangent);
             sample.values[at + 2] = wheel.slip_ratio;
             sample.values[at + 3] = wheel.grip_used;
             sample.values[at + 4] = wheel.spin;
             sample.values[at + 5] = wheel.surface as u32 as f64;
+            sample.values[at + 6] = snapshot.aids.brakes[i];
         }
+        let [a, b, c, d] = snapshot.aids.brakes;
+        sample.set(BrakeCap, a.min(b).min(c.min(d)));
         let front = sample.axle(0, 1);
         let rear = sample.axle(2, 1);
         let inside = if snapshot.acceleration.y - level.y * GRAVITY < 0.0 { -1.0 } else { 1.0 };
@@ -223,7 +247,7 @@ impl Sample {
 
     /// `part` counts the wheel's channels from its load on.
     pub(super) fn wheel(&self, wheel: usize, part: usize) -> f64 {
-        self.values[Load0 as usize + 6 * (wheel % 4) + part % 6]
+        self.values[Load0 as usize + PARTS * (wheel % 4) + part % PARTS]
     }
 
     /// The mean of `wheel` over an axle, whose left wheel is `left`, by the wheels' loads. NaN if both are in the air.
@@ -239,10 +263,10 @@ impl Sample {
 
 /// The channel of a wheel that corresponds to one of the first wheel's.
 pub(super) fn of_wheel(channel: Channel, wheel: usize) -> Channel {
-    let (first, last) = (Load0 as usize, Surface0 as usize);
+    let (first, last) = (Load0 as usize, Cap0 as usize);
     let own = channel as usize;
     if own < first || own > last {
         return channel;
     }
-    CHANNELS[own + 6 * (wheel % 4)].0
+    CHANNELS[own + PARTS * (wheel % 4)].0
 }

@@ -75,6 +75,8 @@ fn usual() -> Vec<Strip<'static>> {
             ..strip("Understeer, front less rear slip angle in degrees", Channel::Understeer, DEGREES, (-3.0, 3.0), 90.0)
         },
         strip("Offset from the centreline, m, left is up", Channel::Offset, 1.0, (-5.0, 5.0), 80.0),
+        strip("Throttle that traction control allows, %", Channel::ThrottleCap, 100.0, (0.0, 100.0), 50.0),
+        strip("Brake that ABS allows, least of the wheels, %", Channel::BrakeCap, 100.0, (0.0, 100.0), 50.0),
     ]
 }
 

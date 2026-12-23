@@ -6,6 +6,8 @@
 //!
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
+mod abs;
+mod aided;
 mod bicycle;
 mod bumps;
 mod drive;
@@ -18,6 +20,7 @@ mod report;
 mod roads;
 mod speeds;
 mod threads;
+mod traction;
 mod turns;
 
 use report::Report;
@@ -26,7 +29,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: simlab MANOEUVRE [CAR_FILE]
        simlab csv FILE [CAR_FILE]
-manoeuvres: rest, symmetry, coast, launch, gearing, brake, skidpad, step, corner, bumps, reverse,
+manoeuvres: rest, symmetry, coast, launch, gearing, brake, abs, traction, skidpad, step, corner, bumps, reverse,
             timestep, determinism, threads, bench,
             or all (the default), which includes csv and ends with the table of the vehicle test suite,
             or hashes, to compare what two compilers make of the simulation,
@@ -75,9 +78,9 @@ fn load(path: &str) -> Result<Car, String> {
 }
 
 /// In the order of the suite's table. `csv` comes with them, and has an argument of its own.
-const ALL: [&str; 16] = [
-    "rest", "symmetry", "coast", "launch", "gearing", "brake", "skidpad", "step", "corner", "bumps", "reverse", "timestep",
-    "determinism", "csv", "threads", "bench",
+const ALL: [&str; 18] = [
+    "rest", "symmetry", "coast", "launch", "gearing", "brake", "abs", "traction", "skidpad", "step", "corner", "bumps", "reverse",
+    "timestep", "determinism", "csv", "threads", "bench",
 ];
 
 fn is_manoeuvre(name: &str) -> bool {
@@ -95,6 +98,8 @@ fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
         "coast" => speeds::coast(car, report),
         "launch" => manoeuvres::launch(car, report),
         "brake" => manoeuvres::brake(car, report),
+        "abs" => abs::abs(car, report),
+        "traction" => traction::traction(car, report),
         "corner" => turns::corner(car, report),
         "skidpad" => turns::skidpad(car, report),
         "step" => turns::step_steer(car, report),

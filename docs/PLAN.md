@@ -183,7 +183,7 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 - **Steering:** geometry with caster and trail. Tyre aligning torque and trail give the rack force in `Feedback`.
 - **Tyres:** a Pacejka-style Magic Formula with load sensitivity, combined slip, aligning torque, relaxation length, rolling resistance and a low-speed treatment. It sits behind an internal trait so that a physical thermal model can replace it in M2.
 - **Powertrain:** engine torque curve and inertia, clutch, sequential gearbox, limited-slip differential with preload, brakes with bias, and wheel spin. One package owns every rotating part, since they form one stiff coupled system. Stick-slip is handled explicitly for the clutch, the differential and locked brakes.
-- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. ABS and traction control come in M1c.
+- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. ABS and traction control are in `sim/aids`, a control unit that knows only what a car's sensors would tell it.
 - **Contact:** projection from world to track coordinates, surface types on and beside the track, normal force that can only push, wheel lift, and impulse collision against walls.
 - **Aero:** drag and front and rear downforce.
 - **Integration:** semi-implicit Euler at 1000 Hz to start. It is revisited if the standstill, low-speed or timestep tests fail.
@@ -199,6 +199,8 @@ Vehicle test suite, run headless in `simlab`. `simlab` also owns the closed-loop
 | Launch and acceleration | 0 to 100 km/h within 5% of an independent integration of grip, torque, gearing, drag and shifts |
 | Gearing | Wheel speed at the rev limit in each gear within 1% of the gearing calculation; top speed where power meets drag within 3% |
 | Braking | 100 to 0 km/h distance within 5% of a per-axle estimate that includes load transfer and brake bias; a locked wheel stays stable down to rest |
+| ABS | Full stops on asphalt, a kerb, damp asphalt, grass and gravel are shorter than with locked wheels, and no wheel locks; with grass on one side the car turns less than 10° in the first second, and a driver keeps it within 1.5 m; it follows a bend and changes lane with the pedal down; on a 10% slope it stops and stays |
+| Traction control | From rest at most 0.1 s slower to 100 km/h than without it, and faster on damp asphalt, grass and gravel; full throttle out of a tight corner slides the car by at most 10° |
 | Skidpad | On a 50 m radius with slowly rising speed, peak lateral acceleration within 5% of an estimate from tyre grip and load transfer; a stiffer front anti-roll bar increases understeer |
 | Step steer | Yaw gain and rise time within 10% of a linear bicycle model at low lateral acceleration; no divergence at high |
 | Steering torque | Rack force self-centres, with the correct sign on both sides |
@@ -207,6 +209,8 @@ Vehicle test suite, run headless in `simlab`. `simlab` also owns the closed-loop
 | Timestep | Halving the step changes a reference lap's end state by less than 1% |
 | Determinism | Two runs of one recorded input give identical state hashes |
 | Speed | One car step has a median of at most 10 microseconds and a 99th percentile of at most 50, over 60 s of driving |
+
+`simlab/lap` adds that a lap with both aids is at most 0.3 s slower than a clean one without, and that a driver whose pedals are all or nothing stays on the track with them.
 
 The thresholds are starting proposals. The speed budget leaves room for 20 AI cars and for re-simulation in multiplayer.
 

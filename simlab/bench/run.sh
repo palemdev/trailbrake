@@ -20,17 +20,20 @@ stock unchecked -C overflow-checks=off
 stock checked_whole -C overflow-checks=on $whole
 stock unchecked_whole -C overflow-checks=off $whole
 
-"$out/checked/step_bench" record $car "$out/inputs"
-"$out/rattle" hashes $car "$out/inputs" "$out/rattle.hashes"
-"$out/checked/step_bench" hashes $car "$out/inputs" "$out/checked.hashes"
-differs=$(cmp "$out/rattle.hashes" "$out/checked.hashes" 2>&1 || true)
-echo "first state that differs: ${differs:-none}"
-for round in $(seq "$rounds"); do
-    echo "round $round, load $(cut -d' ' -f1 /proc/loadavg)"
-    for each in rattle checked/step_bench unchecked/step_bench checked_whole/step_bench unchecked_whole/step_bench; do
-        printf '  %-24s ' "${each%/step_bench}"
-        "$out/$each" time $car "$out/inputs"
+for drive in record aided; do
+    inputs=$out/$drive.inputs
+    "$out/checked/step_bench" $drive $car "$inputs"
+    "$out/rattle" hashes $car "$inputs" "$out/rattle.hashes"
+    "$out/checked/step_bench" hashes $car "$inputs" "$out/checked.hashes"
+    differs=$(cmp "$out/rattle.hashes" "$out/checked.hashes" 2>&1 || true)
+    echo "first state that differs: ${differs:-none}"
+    for round in $(seq "$rounds"); do
+        echo "round $round, load $(cut -d' ' -f1 /proc/loadavg)"
+        for each in rattle checked/step_bench unchecked/step_bench checked_whole/step_bench unchecked_whole/step_bench; do
+            printf '  %-24s ' "${each%/step_bench}"
+            "$out/$each" time $car "$inputs"
+        done
     done
 done
 echo "with walls, by Rattle"
-"$out/rattle" walls $car "$out/inputs"
+"$out/rattle" walls $car "$out/record.inputs"

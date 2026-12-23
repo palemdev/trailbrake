@@ -1,6 +1,6 @@
 //! What needs a long drive: determinism, telemetry and timing.
 
-use crate::drive::{Driver, Run, speed, standing_on, varied, yaw_rate};
+use crate::drive::{Driver, Run, rough, speed, standing_on, varied, yaw_rate};
 use crate::estimate::KMH;
 use crate::report::{Report, shown};
 use math::{UP, vec3};
@@ -12,30 +12,43 @@ use std::thread;
 use std::time::Instant;
 use tb_types::{ControlInput, Plane, Surface};
 
+/// Who drives: what to do in this state, after these seconds.
+type Hands = fn(&mut Driver, &State, f64) -> ControlInput;
+
 struct Recording {
     inputs: Vec<ControlInput>,
     hash: u64,
+    /// The share of the steps in which ABS or traction control held a pedal back.
+    aided: f64,
 }
 
 /// Drives in a closed loop for `seconds`, and keeps the input of every step.
-fn record(car: &Car, report: &mut Report, seconds: f64) -> Recording {
+fn record(car: &Car, report: &mut Report, seconds: f64, hands: Hands) -> Recording {
     let mut run = Run::new(car, Plane::FLAT, sim::initial(car));
     let mut driver = Driver::new(car);
     let mut inputs = Vec::new();
     let mut hashes = Hashes::new();
     let mut fastest = 0.0_f64;
+    let mut aided = 0;
     while run.seconds() < seconds {
-        let input = varied(&mut driver, &run.state, run.seconds());
+        let input = hands(&mut driver, &run.state, run.seconds());
         inputs.push(input);
         if !run.step(&input) {
             break;
         }
         hashes.add(&run.state);
         fastest = fastest.max(speed(&run.state));
+        aided += is_aided(&run.state) as u32;
     }
     run.check_fault(report);
     report.at_least("greatest speed of the drive", fastest / KMH, 100.0, "km/h");
-    Recording { inputs, hash: hashes.value }
+    let aided = aided as f64 / f64::max(inputs.len() as f64, 1.0);
+    Recording { inputs, hash: hashes.value, aided }
+}
+
+fn is_aided(state: &State) -> bool {
+    let caps = &state.aids.caps;
+    caps.throttle < 1.0 || caps.brakes != [1.0; 4]
 }
 
 /// One number for the states of a whole run. It takes every 50th.
@@ -72,8 +85,14 @@ fn replay(car: &Car, inputs: &[ControlInput]) -> u64 {
 }
 
 pub fn determinism(car: &Car, report: &mut Report) {
-    report.title("determinism: 20 s of driving, replayed");
-    let recording = record(car, report, 20.0);
+    for (name, hands) in [("", varied as Hands), (" with both aids at work", rough as Hands)] {
+        report.title(&format!("determinism: 20 s of driving{name}, replayed"));
+        replayed(car, report, hands);
+    }
+}
+
+fn replayed(car: &Car, report: &mut Report, hands: Hands) {
+    let recording = record(car, report, 20.0, hands);
     let (other_car, other_inputs) = (car.clone(), recording.inputs.clone());
     let other = thread::spawn(move || replay(&other_car, &other_inputs));
     let here = replay(car, &recording.inputs);
@@ -87,29 +106,31 @@ pub fn determinism(car: &Car, report: &mut Report) {
     let mut changed = recording.inputs.clone();
     let middle = changed.len() / 2;
     if middle > 0 {
-        changed[middle].throttle = if changed[middle].throttle > 0.5 { 0.0 } else { 1.0 };
+        // Not the throttle, which is the gearbox's during a shift.
+        changed[middle].steering += 0.1;
     }
     let differs = replay(car, &changed);
     report.holds("replay with one input changed", differs != wanted, &format!("{differs:016x}"), "another hash");
 }
 
-/// Prints a hash of all the states so far for each second of two drives. `ci.sh` compares what two compilers' programs
+/// Prints a hash of all the states so far for each second of three drives. `ci.sh` compares what two compilers' programs
 /// print, so nothing here may depend on the time or the machine.
 pub fn hashes(car: &Car, report: &mut Report) {
-    drive_hashes(car, report, "240 s on the flat", Plane::FLAT, sim::initial(car), 240);
+    drive_hashes(car, report, "240 s on the flat", Plane::FLAT, sim::initial(car), 240, varied);
     let normal = vec3(0.06, -0.08, 1.0).normalized_or(UP);
     let slope = Plane { normal, surface: Surface { grip: 0.7, ..Surface::ASPHALT } };
-    drive_hashes(car, report, "120 s on a slope with less grip", slope, standing_on(car, normal), 120);
+    drive_hashes(car, report, "120 s on a slope with less grip", slope, standing_on(car, normal), 120, varied);
+    drive_hashes(car, report, "120 s on that slope with both aids at work", slope, standing_on(car, normal), 120, rough);
 }
 
-fn drive_hashes(car: &Car, report: &mut Report, name: &str, road: Plane, start: State, seconds: u32) {
+fn drive_hashes(car: &Car, report: &mut Report, name: &str, road: Plane, start: State, seconds: u32, hands: Hands) {
     report.title(&format!("hashes: {name}"));
     let mut run = Run::new(car, road, start);
     let mut driver = Driver::new(car);
     let mut hashes = Hashes::new();
     for second in 1..seconds + 1 {
         while run.fault.is_none() && run.seconds() < second as f64 {
-            let input = varied(&mut driver, &run.state, run.seconds());
+            let input = hands(&mut driver, &run.state, run.seconds());
             run.step(&input);
             hashes.mix(&run.state);
         }
@@ -120,7 +141,8 @@ fn drive_hashes(car: &Car, report: &mut Report, name: &str, road: Plane, start: 
 
 const HEADER: &str = "time,x,y,z,speed,yaw_rate,acceleration_x,acceleration_y,acceleration_z,engine_speed,gear,\
 throttle,brake,steering,rack_force,load_fl,load_fr,load_rl,load_rr,spin_fl,spin_fr,spin_rl,spin_rr,\
-travel_fl,travel_fr,travel_rl,travel_rr";
+travel_fl,travel_fr,travel_rl,travel_rr,\
+reference_speed,throttle_cap,brake_cap_fl,brake_cap_fr,brake_cap_rl,brake_cap_rr";
 
 pub fn csv(car: &Car, report: &mut Report, path: &str) {
     report.title(&format!("csv: 20 s of driving, 100 rows a second, to {path}"));
@@ -183,6 +205,8 @@ fn write_row(out: &mut BufWriter<File>, run: &Run<'_, Plane>, input: &ControlInp
     write_numbers(out, &feedback.loads)?;
     write_numbers(out, &powertrain.wheel_spin)?;
     write_numbers(out, &chassis.travel)?;
+    write_numbers(out, &[state.aids.forward, state.aids.caps.throttle])?;
+    write_numbers(out, &state.aids.caps.brakes)?;
     writeln!(out)
 }
 
@@ -198,8 +222,15 @@ const BATCH: usize = 20;
 /// The median comes from the time of 20 steps at once, which holds one reading of the clock. An average
 /// would hide a slow step, so the 99th percentile comes from single steps, and includes the clock.
 pub fn bench(car: &Car, report: &mut Report) {
-    report.title("bench: 60 s of varied driving");
-    let recording = record(car, report, 60.0);
+    for (name, hands) in [("varied driving", varied as Hands), ("driving with both aids at work", rough as Hands)] {
+        report.title(&format!("bench: 60 s of {name}"));
+        time(car, report, hands);
+    }
+}
+
+fn time(car: &Car, report: &mut Report, hands: Hands) {
+    let recording = record(car, report, 60.0, hands);
+    report.note(&format!("the aids hold a pedal back in {:.0}% of the steps", 100.0 * recording.aided));
     let inputs = &recording.inputs;
     let warm = replay(car, inputs);
     let wanted = recording.hash;

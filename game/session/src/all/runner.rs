@@ -4,9 +4,8 @@
 use input::Filter;
 use play::{RawInput, Snapshot};
 use chassis::ChassisState;
-use math::{Quat, Vec3, ZERO, vec3};
+use math::{FORWARD, Quat, UP, ZERO, vec3, wrap_turn};
 use sim::{Car, ControlInput, DT, Feedback, Plane, State, Surface};
-use std::f64::consts::TAU;
 
 use super::clock::Clock;
 
@@ -181,27 +180,18 @@ fn standing_still(car: &Car, surface: &Plane, state: &State, epoch: u64) -> Snap
 
 /// Moves a car at rest above the origin to where `last` is, square on the ground and with the same heading.
 fn stand(chassis: &mut ChassisState, last: &ChassisState, height: f64, surface: &Plane) {
-    let up: Vec3 = vec3(0.0, 0.0, 1.0);
     let ground = surface.below(last.position);
-    let axis = up.cross(ground.normal);
-    let tilt = Quat::about(axis.normalized_or(up), axis.length().atan2(up.dot(ground.normal)));
-    let ahead = tilt.inverse().rotate(last.orientation.rotate(vec3(1.0, 0.0, 0.0)));
+    let tilt = Quat::between(UP, ground.normal);
+    let ahead = tilt.inverse().rotate(last.orientation.rotate(FORWARD));
     chassis.position = ground.point + ground.normal * height;
-    chassis.orientation = tilt.times(Quat::about(up, ahead.y.atan2(ahead.x)));
+    chassis.orientation = tilt.times(Quat::about(UP, elementary::atan2(ahead.y, ahead.x)));
 }
 
 /// The wheels' angles one tick later. No wheel gets near a full turn in a tick.
 fn turned(angles: &[f64; 4], spin: &[f64; 4]) -> [f64; 4] {
     let mut next = *angles;
     for wheel in 0..4 {
-        next[wheel] = wrapped(angles[wheel] + spin[wheel] * DT);
+        next[wheel] = wrap_turn(angles[wheel] + spin[wheel] * DT);
     }
     next
-}
-
-/// An angle from -2 pi to 4 pi, brought to at least 0 and less than 2 pi.
-pub(super) fn wrapped(angle: f64) -> f64 {
-    let positive = if angle < 0.0 { angle + TAU } else { angle };
-    // A tiny negative angle has just become 2 pi itself.
-    if positive >= TAU { positive - TAU } else { positive }
 }

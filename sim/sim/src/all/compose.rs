@@ -5,7 +5,7 @@
 //! same step as on the wheels. If they came a step late, a car held by its brakes would creep.
 
 use chassis::{ChassisParams, Ground, WheelContact, WheelForce, GRAVITY};
-use math::{clamp, vec3, Vec3};
+use math::{clamp_finite, vec3, Vec3};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
 use tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
 
@@ -80,16 +80,12 @@ fn checked(feedback: Feedback, state: &State) -> Result<Feedback, Fault> {
 
 fn cleaned(input: &ControlInput) -> ControlInput {
     ControlInput {
-        steering: cleaned_axis(input.steering, -1.0),
-        throttle: cleaned_axis(input.throttle, 0.0),
-        brake: cleaned_axis(input.brake, 0.0),
+        steering: clamp_finite(input.steering, -1.0, 1.0),
+        throttle: clamp_finite(input.throttle, 0.0, 1.0),
+        brake: clamp_finite(input.brake, 0.0, 1.0),
         shift_up: input.shift_up,
         shift_down: input.shift_down,
     }
-}
-
-fn cleaned_axis(x: f64, low: f64) -> f64 {
-    if x.is_finite() { clamp(x, low, 1.0) } else { 0.0 }
 }
 
 fn is_finite(feedback: &Feedback) -> bool {

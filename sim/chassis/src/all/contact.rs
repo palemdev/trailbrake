@@ -1,8 +1,8 @@
 //! How each wheel meets the ground.
 
-use math::{clamp, vec3, Vec3};
+use math::{clamp, vec3, Vec3, LEFT, UP};
 
-use super::geometry::{axle_of, hub, is_front, scrub_of, side_of, LEFT, UP};
+use super::geometry::{axle_of, hub, is_front, scrub_of, side_of};
 use super::{AxleParams, ChassisParams, ChassisState, Ground, WheelContact};
 
 /// How much of a tyre's sink its effective rolling radius follows. The tread is a belt that hardly gets

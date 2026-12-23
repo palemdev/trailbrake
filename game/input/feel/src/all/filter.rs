@@ -4,7 +4,7 @@
 //! ends at one angle of the road wheels. `game/input/lab` shows what the constants do to the car.
 
 use play::{RawInput, Source};
-use math::clamp;
+use math::{clamp, clamp_finite, toward};
 use sim::ControlInput;
 
 /// What the filter knows of the car, from `content/cars/roadster.car`. Angles are of the road wheels, in rad.
@@ -102,10 +102,10 @@ impl Filter {
 
     /// `speed` is the car's speed over the ground in m/s. The result is always in range and finite.
     pub fn step(&mut self, raw: &RawInput, speed: f64, dt: f64) -> ControlInput {
-        let dt = held(dt, 0.0, LONGEST_TICK);
+        let dt = clamp_finite(dt, 0.0, LONGEST_TICK);
         let limits = Limits::at(if speed.is_finite() { speed.abs() } else { UNKNOWN_SPEED });
-        let steering = held(raw.steering, -1.0, 1.0);
-        let (throttle, brake) = (held(raw.throttle, 0.0, 1.0), held(raw.brake, 0.0, 1.0));
+        let steering = clamp_finite(raw.steering, -1.0, 1.0);
+        let (throttle, brake) = (clamp_finite(raw.throttle, 0.0, 1.0), clamp_finite(raw.brake, 0.0, 1.0));
         if steering * self.side < 0.0 {
             self.against = true;
         } else if steering * self.angle <= 0.0 {
@@ -164,22 +164,6 @@ impl Filter {
             turn_in
         };
         self.angle = toward(self.angle, goal, rate.min(QUICKEST) * dt);
-    }
-}
-
-/// `x` within its range, and 0 if it isn't a number.
-fn held(x: f64, low: f64, high: f64) -> f64 {
-    if x.is_finite() { clamp(x, low, high) } else { 0.0 }
-}
-
-/// One step from `from`, which ends exactly at `to`.
-fn toward(from: f64, to: f64, step: f64) -> f64 {
-    if to > from + step {
-        from + step
-    } else if to < from - step {
-        from - step
-    } else {
-        to
     }
 }
 

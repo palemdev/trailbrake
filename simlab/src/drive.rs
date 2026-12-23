@@ -2,7 +2,7 @@
 
 use crate::estimate::{Estimate, SHIFT_POINT};
 use crate::report::Report;
-use math::{Quat, Vec3, ZERO, clamp, vec3};
+use math::{Quat, UP, Vec3, ZERO, clamp, vec3};
 use sim::{Car, ControlInput, DT, Fault, Feedback, Plane, State};
 
 pub const FLAT: Plane = Plane { normal: Vec3 { x: 0.0, y: 0.0, z: 1.0 }, grip: 1.0 };
@@ -75,9 +75,7 @@ pub fn yaw_rate(state: &State) -> f64 {
 /// The initial state, turned so that the car stands square on a plane through the origin.
 pub fn standing_on(car: &Car, normal: Vec3) -> State {
     let mut state = sim::initial(car);
-    let up = vec3(0.0, 0.0, 1.0);
-    let axis = up.cross(normal);
-    let turn = Quat::about(axis.normalized_or(up), elementary::atan2(axis.length(), up.dot(normal)));
+    let turn = Quat::between(UP, normal);
     state.chassis.position = turn.rotate(state.chassis.position);
     state.chassis.orientation = turn;
     state

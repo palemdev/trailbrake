@@ -1,7 +1,7 @@
 //! Most tests play the thread themselves, with a made-up clock. The last ones run the real thread.
 
 use super::clock::{Clock, TICK, WAKING, share};
-use super::runner::{News, Orders, Runner, wrapped};
+use super::runner::{News, Orders, Runner};
 use super::{Session, Shared};
 use play::{Phase, RawInput, Snapshot};
 use chassis::{AxleParams, ChassisParams};
@@ -427,9 +427,6 @@ fn rarer_faults_go_on() {
 
 #[test]
 fn wheel_angles_add_up_and_wrap() {
-    assert!(wrapped(0.0) == 0.0 && wrapped(TAU) == 0.0 && wrapped(-1e-20) == 0.0);
-    assert!(near(wrapped(TAU + 0.5), 0.5, 1e-12) && near(wrapped(-0.5), TAU - 0.5, 1e-12));
-
     let mut stage = Stage::new();
     // Rolling at 31 m/s on wheels of about 0.3 m: 100 rad/s, which is 10 rad in 100 ms.
     let state = &mut stage.runner.state;

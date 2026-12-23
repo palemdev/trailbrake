@@ -3,7 +3,7 @@
 //! It reads no clock and does no IO. Equal states and inputs give equal results.
 
 use chassis::{ChassisParams, ChassisState, Ground};
-use math::{vec3, Vec3};
+use math::{Vec3, UP};
 use powertrain::{PowertrainParams, PowertrainState};
 use tyre::{MagicFormula, TyreState};
 
@@ -83,7 +83,8 @@ pub struct Plane {
 
 impl Surface for Plane {
     fn below(&self, point: Vec3) -> Ground {
-        let normal = self.normal.normalized_or(vec3(0.0, 0.0, 1.0));
+        // A normal that isn't finite has to reach the simulation, which stops with a fault.
+        let normal = if self.normal.is_finite() { self.normal.normalized_or(UP) } else { self.normal };
         Ground { point: point - normal * point.dot(normal), normal, grip: self.grip }
     }
 }

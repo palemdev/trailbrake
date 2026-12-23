@@ -10,7 +10,7 @@ mod slip;
 #[cfg(test)]
 mod tests;
 
-use math::clamp;
+use math::{clamp, is_within};
 use slip::Motion;
 
 /// What one tyre keeps between steps: slip that lags behind by the relaxation length.
@@ -86,10 +86,6 @@ const TRAIL_SPEED: f64 = 1.0;
 const TRAIL_SHAPE: f64 = 1.1;
 
 const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 };
-
-fn is_within(x: f64, low: f64, high: f64) -> bool {
-    x >= low && x <= high
-}
 
 impl MagicFormula {
     /// Whether every parameter is finite and in a range that `step` can work with.

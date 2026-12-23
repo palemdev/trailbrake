@@ -4,9 +4,6 @@ use math::{divide_or, vec3, Vec3};
 
 use super::{AxleParams, ChassisParams, ChassisState, GRAVITY};
 
-pub(super) const UP: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 1.0 };
-pub(super) const LEFT: Vec3 = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
-
 pub(super) fn is_front(wheel: usize) -> bool {
     wheel < 2
 }

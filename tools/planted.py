@@ -82,7 +82,7 @@ def case(f):
     return f
 
 
-MAIN="simlab/src/main.rs"; MATH="sim/math/src/all.rs"
+MAIN="simlab/src/main.rs"; MATH="sim/math/src/all.rs"; TABLE="sim/math/src/all/table.rs"
 TACTIC="""from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
@@ -140,7 +140,7 @@ def axiom_listed():
 def axiom_below_only():
     sub("sim/math/BUILD.bazel",'    name = "math",','    name = "math",\n    axioms = ["Prim.Axiom.lem"],')
 def unchecked(test):
-    sub(MATH,"            if self.points[middle].0 <= x {","            if (if middle "+test+" self.points.len() { unsafe { self.points.get_unchecked(middle).0 } } else { 0.0 }) <= x {")
+    sub(TABLE,"            if self.points[middle].0 <= x {","            if (if middle "+test+" self.points.len() { unsafe { self.points.get_unchecked(middle).0 } } else { 0.0 }) <= x {")
 @case
 def unsafe_right_noproof(): unchecked("<")
 @case
@@ -151,7 +151,7 @@ def unsafe_wrong():
     unchecked("<="); put("sim/math/proofs/Lib.antt",TACTIC)
 @case
 def unsafe_raw():
-    sub(MATH,"let (x1, y1) = self.points[high];","let (x1, y1) = unsafe { *self.points.as_ptr().add(high + 1) };")
+    sub(TABLE,"let (x1, y1) = self.points[high];","let (x1, y1) = unsafe { *self.points.as_ptr().add(high + 1) };")
 def contract(body):
     put("sim/math/src/slots.rt","""#[total]
 pub fn slot(index: usize, count: usize) -> usize
@@ -174,8 +174,8 @@ def contract_wrong_noproof():
 def contract_caller():
     """The dialect calls it without showing that count isn't 0."""
     contract("if index < count { index } else { count - 1 }")
-    sub(MATH,"use std::ops","use super::slots::slot;\nuse std::ops")
-    sub(MATH,"        let last = self.points.len() - 1;","        let last = slot(self.points.len(), self.points.len());")
+    sub(TABLE,"/// A piecewise","use crate::slots::slot;\n\n/// A piecewise")
+    sub(TABLE,"        let last = self.points.len() - 1;","        let last = slot(self.points.len(), self.points.len());")
 @case
 def race():
     """The simulation thread and the main thread write one plain counter."""
@@ -223,10 +223,10 @@ def wrong_sign():
     sub("sim/chassis/src/all/suspension.rs","        + axle.spring * travel","        - axle.spring * travel")
 @case
 def bad_index():
-    sub(MATH,"let (x1, y1) = self.points[high];","let (x1, y1) = self.points[high + 1];")
+    sub(TABLE,"let (x1, y1) = self.points[high];","let (x1, y1) = self.points[high + 1];")
 @case
 def forever():
-    sub(MATH,"            if self.points[middle].0 <= x {\n                low = middle;","            if self.points[middle].0 <= x {\n                low = low;")
+    sub(TABLE,"            if self.points[middle].0 <= x {\n                low = middle;","            if self.points[middle].0 <= x {\n                low = low;")
 @case
 def deep_recursion():
     sub("sim/sim/src/all.rs","pub fn initial(car: &Car) -> State {","fn deep(n: u64) -> u64 {\n    let mut kept = std::hint::black_box([n; 32]);\n    if n > 0 { kept[(n % 32) as usize] = deep(n - 1); }\n    kept[3] ^ kept[7]\n}\n\npub fn initial(car: &Car) -> State {")

@@ -1,12 +1,10 @@
 //! The ground: a plain disc that goes with the camera, and lines that stand still on it.
 
-use math::{vec3, Vec3};
+use math::{blend, smooth_step, vec3, Vec3, FORWARD, LEFT, UP};
 use tb_backend::LineVertex;
 
 use super::camera::Eye;
-use super::follow::smooth_step;
 use super::mesh::{angles_of, Builder, Colour};
-use super::pose::mix;
 use super::{Shape, AMBIENT, SKY, SUN};
 
 const ASPHALT: Colour = [0.150, 0.158, 0.165];
@@ -20,7 +18,6 @@ const SIDES: usize = 48;
 
 pub(super) fn shape() -> Shape {
     let mut builder = Builder::new();
-    let up = vec3(0.0, 0.0, 1.0);
     // The haze is in the colours, which the light then dims by this much.
     let light = AMBIENT + (1.0 - AMBIENT) * SUN.z;
     for i in 1..RINGS.len() {
@@ -28,10 +25,10 @@ pub(super) fn shape() -> Shape {
         for side in 0..SIDES {
             let (start, end) = angles_of(side, SIDES);
             let at = |radius: f64, angle: f64| vec3(radius * angle.cos(), radius * angle.sin(), 0.0);
-            let a = builder.vertex(at(RINGS[i - 1], start), up, inner);
-            let b = builder.vertex(at(RINGS[i], start), up, outer);
-            let c = builder.vertex(at(RINGS[i], end), up, outer);
-            let d = builder.vertex(at(RINGS[i - 1], end), up, inner);
+            let a = builder.vertex(at(RINGS[i - 1], start), UP, inner);
+            let b = builder.vertex(at(RINGS[i], start), UP, outer);
+            let c = builder.vertex(at(RINGS[i], end), UP, outer);
+            let d = builder.vertex(at(RINGS[i - 1], end), UP, inner);
             builder.joined(a, b, c, d);
         }
     }
@@ -41,9 +38,9 @@ pub(super) fn shape() -> Shape {
 fn hazy(distance: f64, light: f64) -> Colour {
     let share = HAZE * (1.0 - (-distance / HAZE_DISTANCE).exp());
     [
-        mix(ASPHALT[0], SKY[0] / light, share),
-        mix(ASPHALT[1], SKY[1] / light, share),
-        mix(ASPHALT[2], SKY[2] / light, share),
+        blend(ASPHALT[0], SKY[0] / light, share),
+        blend(ASPHALT[1], SKY[1] / light, share),
+        blend(ASPHALT[2], SKY[2] / light, share),
     ]
 }
 
@@ -79,8 +76,8 @@ pub(super) fn grid(eye: &Eye, pixels: f64, velocity: Vec3) -> Vec<LineVertex> {
         // Lines across the view are `pixels * height * step / distance^2` apart in the picture.
         let sight = (pixels * height * level.step / LEAST_PIXELS).sqrt();
         let reach = sight.min(level.step * MOST_LINES);
-        let along_x = (vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), velocity.y);
-        let along_y = (vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), velocity.x);
+        let along_x = (LEFT, FORWARD, velocity.y);
+        let along_y = (FORWARD, LEFT, velocity.x);
         // Those that the car crosses more slowly are the stronger ones.
         let is_x_first = velocity.y.abs() <= velocity.x.abs();
         for (across, along, speed) in if is_x_first { [along_x, along_y] } else { [along_y, along_x] } {

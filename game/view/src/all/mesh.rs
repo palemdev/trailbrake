@@ -1,6 +1,6 @@
 //! Puts shapes together from flat and round pieces.
 
-use math::{vec3, Quat, Vec3, IDENTITY, ZERO};
+use math::{vec3, Quat, Vec3, FORWARD, IDENTITY, UP, ZERO};
 use tb_backend::Vertex;
 
 use super::Shape;
@@ -65,7 +65,7 @@ impl Builder {
     /// A flat face of a solid that has `inside` in it, with the corners in order around it.
     fn face(&mut self, corners: [Vec3; 4], inside: Vec3, colour: Colour) {
         let [a, b, c, d] = corners;
-        let across = (c - a).cross(d - b).normalized_or(vec3(0.0, 0.0, 1.0));
+        let across = (c - a).cross(d - b).normalized_or(UP);
         let middle = (a + b + c + d) * 0.25;
         let is_outward = across.dot(middle - inside) >= 0.0;
         let normal = if is_outward { across } else { -across };
@@ -108,9 +108,9 @@ impl Builder {
     /// A piece of a surface of revolution about z, between two points (radius, z) and two angles. Outside is to the
     /// right on the way from the first point to the second, if the radius goes right and z goes up.
     pub fn sector(&mut self, from: (f64, f64), to: (f64, f64), angles: (f64, f64), colour: Colour) {
-        let slope = vec3(to.1 - from.1, 0.0, from.0 - to.0).normalized_or(vec3(1.0, 0.0, 0.0));
-        let start = Quat::about(vec3(0.0, 0.0, 1.0), angles.0);
-        let end = Quat::about(vec3(0.0, 0.0, 1.0), angles.1);
+        let slope = vec3(to.1 - from.1, 0.0, from.0 - to.0).normalized_or(FORWARD);
+        let start = Quat::about(UP, angles.0);
+        let end = Quat::about(UP, angles.1);
         let (low, high) = (vec3(from.0, 0.0, from.1), vec3(to.0, 0.0, to.1));
         let (i, j, k, l) = (
             self.vertex(start.rotate(low), start.rotate(slope), colour),

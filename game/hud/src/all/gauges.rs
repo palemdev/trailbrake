@@ -7,7 +7,7 @@ use super::sheet::DIAL_INNER;
 use super::tyre::{self, Grip};
 use super::Hud;
 use play::Snapshot;
-use math::clamp;
+use math::clamp_finite;
 
 /// Linear colours. White carries the values, and only what needs attention has a colour: amber, then red.
 pub(super) const INK: Colour = [0.88, 0.90, 0.92, 1.0];
@@ -47,7 +47,7 @@ const FULL_SLIP: f64 = 2.0;
 
 /// A share of a bar: 0 if the value isn't finite.
 fn share(value: f64) -> f64 {
-    if value.is_finite() { clamp(value, 0.0, 1.0) } else { 0.0 }
+    clamp_finite(value, 0.0, 1.0)
 }
 
 pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scale: f64) {

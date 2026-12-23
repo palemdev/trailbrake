@@ -7,6 +7,7 @@ rattle_library(
         "//game/input",
         "//game/play",
         "//sim/chassis",
+        "//sim/elementary",
         "//sim/math",
         "//sim/powertrain",
         "//sim/sim",

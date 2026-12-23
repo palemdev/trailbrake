@@ -66,7 +66,7 @@ fn simulate(car: &Car, shared: &Mutex<Shared>) {
 /// Where the car is drawn, `share` of the way from the previous state to the latest.
 fn blend(previous: &Frame, latest: &Frame, share: f64) -> Vec3 {
     let (from, to) = (previous.state.chassis.position, latest.state.chassis.position);
-    if previous.epoch == latest.epoch { from + (to - from) * share } else { to }
+    if previous.epoch == latest.epoch { from.blend(to, share) } else { to }
 }
 
 pub fn threads(car: &Car, report: &mut Report) {

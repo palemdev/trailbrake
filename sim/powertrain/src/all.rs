@@ -9,7 +9,7 @@ mod gearbox;
 #[cfg(test)]
 mod tests;
 
-use math::{clamp, Lut};
+use math::{clamp, is_within, Lut};
 
 #[derive(Clone, Debug)]
 pub struct PowertrainParams {
@@ -39,10 +39,6 @@ pub struct PowertrainParams {
     pub brake_bias: f64,
     /// Of one wheel with its tyre, disc and hub.
     pub wheel_inertia: f64,
-}
-
-fn is_within(x: f64, low: f64, high: f64) -> bool {
-    x >= low && x <= high
 }
 
 impl PowertrainParams {

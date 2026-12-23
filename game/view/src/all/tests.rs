@@ -2,16 +2,15 @@
 
 use play::Snapshot;
 use chassis::{AxleParams, ChassisParams, Ground};
-use math::{vec3, Lut, Quat, Vec3, ZERO};
+use math::{vec3, wrap_half, Lut, Quat, Vec3, UP, ZERO};
 use powertrain::PowertrainParams;
 use sim::{Car, ControlInput, Feedback};
 use tyre::MagicFormula;
 
-use super::pose::{blend, blend_angle};
+use super::pose::blend;
 use super::*;
 
 const PI: f64 = std::f64::consts::PI;
-const UP: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 1.0 };
 const SIZE: (u32, u32) = (1280, 720);
 const FRAME: f64 = 1.0 / 60.0;
 /// Where the items of a picture are: the ground, then the body, the wheels and the landmarks, each with its shadow.
@@ -315,19 +314,6 @@ fn a_wheel_rolls_forward() {
 }
 
 #[test]
-fn angles_blend_across_the_wrap() {
-    let turn = 2.0 * PI;
-    // Forward, from 0.1 before the wrap to 0.3 after it.
-    assert!(near(blend_angle(turn - 0.1, 0.3, 0.5), turn + 0.1, 1e-12));
-    // In reverse, the other way.
-    assert!(near(blend_angle(0.3, turn - 0.1, 0.5), 0.1, 1e-12));
-    assert!(near(blend_angle(0.3, turn - 0.1, 1.0), -0.1, 1e-12));
-    // Without the wrap.
-    assert!(near(blend_angle(1.0, 1.4, 0.25), 1.1, 1e-12) && near(blend_angle(1.4, 1.0, 0.25), 1.3, 1e-12));
-    assert!(blend_angle(2.0, 2.0, 0.7) == 2.0);
-}
-
-#[test]
 fn poses_blend_the_shortest_way() {
     let chassis = car().chassis;
     let before = moving(3.1, 10.0, 0.0);
@@ -418,7 +404,7 @@ fn a_spin_does_not_throw_the_picture_round() {
     for i in 1..(4.0 * PI / (yaw_rate * FRAME)) as usize {
         let heading = yaw_rate * FRAME * i as f64;
         let now = view_angle(&look(&mut viewer, &moving(heading, 15.0, 0.0), FRAME));
-        most = most.max(pose::wrapped(now - before).abs() / FRAME);
+        most = most.max(wrap_half(now - before).abs() / FRAME);
         before = now;
     }
     // From 60 degrees on, the camera gives back 0.35 of each degree, and the spring goes a little beyond.
@@ -468,7 +454,7 @@ fn does_not_lag_in_a_steady_turn_or_at_speed() {
         distance = (to_car.x * to_car.x + to_car.y * to_car.y).sqrt();
         assert!(distance > 5.0 && distance < 6.5);
         if i > 60 {
-            let behind = pose::wrapped(view_angle(&picture) - time);
+            let behind = wrap_half(view_angle(&picture) - time);
             assert!(near(behind, 0.0, 1e-3));
         }
     }

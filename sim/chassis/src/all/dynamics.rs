@@ -3,9 +3,9 @@
 //! Everything here is in the body's axes. Gravity pulls on every part alike, so the equations are
 //! solved without it and it is added to the body's acceleration at the end.
 
-use math::{divide_or, vec3, Vec3, ZERO};
+use math::{divide_or, vec3, Vec3, UP, ZERO};
 
-use super::geometry::{axle_of, hub, scrub_of, UP};
+use super::geometry::{axle_of, hub, scrub_of};
 use super::suspension::strut_forces;
 use super::{ChassisParams, ChassisState, WheelContact, WheelForce, GRAVITY};
 

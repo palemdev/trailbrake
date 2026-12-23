@@ -21,6 +21,8 @@ pub(super) enum Button {
     Start,
     LeftShoulder,
     RightShoulder,
+    PadLeft,
+    PadRight,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +42,8 @@ pub(super) fn button_of(button: u32) -> Option<Button> {
         6 => Button::Start,
         9 => Button::LeftShoulder,
         10 => Button::RightShoulder,
+        13 => Button::PadLeft,
+        14 => Button::PadRight,
         _ => return None,
     })
 }
@@ -94,6 +98,9 @@ fn control_of_key(scancode: u32) -> Option<Control> {
         41 | 19 => Control::Ask(Command::TogglePause),
         // C.
         6 => Control::Ask(Command::NextCamera),
+        // 1 and 2.
+        30 => Control::Ask(Command::ToggleAbs),
+        31 => Control::Ask(Command::ToggleTractionControl),
         // F5.
         62 => Control::Ask(Command::ReloadCar),
         // F10 and F11.
@@ -113,6 +120,8 @@ fn control_of_button(button: Button) -> Control {
         Button::Start => Control::Ask(Command::TogglePause),
         Button::LeftShoulder => Control::ShiftDown,
         Button::RightShoulder => Control::ShiftUp,
+        Button::PadLeft => Control::Ask(Command::ToggleAbs),
+        Button::PadRight => Control::Ask(Command::ToggleTractionControl),
     }
 }
 

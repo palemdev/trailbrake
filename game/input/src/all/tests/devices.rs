@@ -16,6 +16,8 @@ const S: u32 = 22;
 const W: u32 = 26;
 const ESCAPE: u32 = 41;
 const M: u32 = 16;
+const ONE: u32 = 30;
+const TWO: u32 = 31;
 const F5: u32 = 62;
 const F10: u32 = 67;
 const F11: u32 = 68;
@@ -30,6 +32,8 @@ const BACK: u32 = 4;
 const START: u32 = 6;
 const LEFT_SHOULDER: u32 = 9;
 const RIGHT_SHOULDER: u32 = 10;
+const PAD_LEFT: u32 = 13;
+const PAD_RIGHT: u32 = 14;
 
 const STICK_RIGHT: u32 = 0;
 const LEFT_TRIGGER: u32 = 4;
@@ -127,6 +131,7 @@ fn asks_once_per_press() {
     let mut devices = with_pads(1);
     for (scancode, command) in [
         (R, Command::Reset), (T, Command::Recover), (F5, Command::ReloadCar), (F10, Command::Leave), (F11, Command::ToggleFullscreen), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
+        (ONE, Command::ToggleAbs), (TWO, Command::ToggleTractionControl),
     ] {
         assert!(key(&mut devices, scancode, true) == vec![command]);
         assert!(key(&mut devices, scancode, true).is_empty());
@@ -135,6 +140,7 @@ fn asks_once_per_press() {
     }
     for (place, command) in [
         (BACK, Command::Reset), (WEST, Command::Recover), (START, Command::TogglePause), (NORTH, Command::NextCamera),
+        (PAD_LEFT, Command::ToggleAbs), (PAD_RIGHT, Command::ToggleTractionControl),
     ] {
         assert!(button(&mut devices, 1, place, true) == vec![command]);
         assert!(button(&mut devices, 1, place, true).is_empty());
@@ -152,6 +158,23 @@ fn asking_keeps_the_source() {
     key(&mut devices, W, true);
     button(&mut devices, 1, START, true);
     assert!(devices.raw().source == Source::Keyboard && devices.pad() == None);
+}
+
+/// Neither the throttle that is held nor the mouse is let go of.
+#[test]
+fn switching_an_aid_keeps_the_source() {
+    let mut devices = with_pads(1);
+    axis(&mut devices, 1, RIGHT_TRIGGER, 1.0);
+    let before = devices.raw();
+    assert!(key(&mut devices, ONE, true) == vec![Command::ToggleAbs] && devices.raw() == before);
+    key(&mut devices, W, true);
+    let before = devices.raw();
+    assert!(before.source == Source::Keyboard);
+    assert!(button(&mut devices, 1, PAD_RIGHT, true) == vec![Command::ToggleTractionControl] && devices.raw() == before);
+    let mut devices = with_mouse();
+    mouse_move(&mut devices, -400.0);
+    assert!(key(&mut devices, TWO, true) == vec![Command::ToggleTractionControl]);
+    assert!(devices.has_mouse() && near(devices.raw().steering, 0.5));
 }
 
 #[test]
@@ -451,10 +474,11 @@ fn numbers_are_those_of_sdl() {
             buttons += 1;
         }
     }
-    assert!(buttons == 6 && button_of(2) == Some(Button::West));
+    assert!(buttons == 8 && button_of(2) == Some(Button::West));
     assert!(button_of(3) == Some(Button::North) && button_of(4) == Some(Button::Back));
     assert!(button_of(6) == Some(Button::Start) && button_of(9) == Some(Button::LeftShoulder));
     assert!(button_of(10) == Some(Button::RightShoulder));
+    assert!(button_of(13) == Some(Button::PadLeft) && button_of(14) == Some(Button::PadRight));
     assert!(axis_of(0) == Some(Axis::StickRight) && axis_of(4) == Some(Axis::LeftTrigger));
     assert!(axis_of(5) == Some(Axis::RightTrigger));
     assert!(axis_of(1).is_none() && axis_of(2).is_none() && axis_of(3).is_none() && axis_of(6).is_none());

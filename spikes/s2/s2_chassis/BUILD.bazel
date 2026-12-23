@@ -1,4 +1,4 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "s2_chassis",
@@ -6,4 +6,10 @@ rattle_library(
         "//spikes/s2/s2_math",
         "@rattle//library/std",
     ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":s2_chassis",
+    proved = False,
 )

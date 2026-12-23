@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Renders the sound of drives into files, and measures what it costs. It never plays them. See src/main.rs.
+rattle_binary(
+    name = "lab",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//game/audio",
+        "//sim/car_file",
+        "//sim/chassis",
+        "//sim/math",
+        "//sim/powertrain",
+        "//sim/sim",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

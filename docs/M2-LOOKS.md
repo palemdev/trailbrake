@@ -1,6 +1,6 @@
 # M2: the car model and the lighting
 
-Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3 and L1 to L3 are done, and the car's grey shape waits for the owner's answer.
+Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3 and M2 are done, and the car's grey shape waits for the owner's answer.
 
 ## Overview
 
@@ -69,7 +69,7 @@ assets/cars/roadster.glb   tools/model/convert.py (stdlib)  → content/cars/roa
 content/cars/roadster.model   game/model, a new crate       → parts, uploaded like today's shapes
 ```
 
-- **glTF** is the exchange format, since Blender writes it and the format is open. The converter takes triangles, nodes with their transforms, normals, colours and named materials, and refuses anything else. It uses only `+ − × ÷` and roots, so `convert.py --check` in `ci.sh` gives the same bytes after a Python update.
+- **glTF** is the exchange format, since Blender writes it and the format is open. After a change to the `.glb` or to `roadster.car`, run `tools/model/convert.py` and commit the new `.model` with it. The converter takes triangles, nodes with their transforms, normals, colours and named materials, and refuses anything else. It uses only `+ − × ÷` and roots, so `convert.py --check` in `ci.sh` gives the same bytes after a Python update.
 - **Our own format** is little-endian and independent of the C structs: a version, the wheels' places and sizes, the driver's eye, the bonnet camera, the steering wheel's centre and axis, a table of parts, vertices, indices. About 3 MB, some 1 MB in the download.
 - **The reader** gets its numbers through `sim/codec`, which is proved never to panic, and uses no plain index of its own. The rest of the crate is proved memory-safe only, so a fuzz test goes with it: a damaged file has to end in a message and not in an abort. Before anything is allocated it refuses files over 20 MB, 300,000 vertices or 1,000,000 indices. It also refuses a missing, unknown or repeated part, an index that is too high, a number that isn't finite or is beyond 10 m, and an unknown material.
 - **Name:** `NAME.model` beside `NAME.car`, or else `roadster.model`, so cars of a `--compare` round have the body too. A field in the car file would make older recordings unreadable.
@@ -181,7 +181,7 @@ If a target is missed: draw near things first, then fewer samples per shadow, sm
 | L3, done | `backend`, `view` | Ghost and glass (`Viewer::set_ghost`), and a windscreen for the generated body | Pairs in both orders |
 | L4 | `backend`, `game/src` | Quality, resolution, the second pass, fallback | Each row of the table of states, with failures planted by `gfx_fault_test.c` |
 | M1 | `assets/cars` | Names of parts, places and materials in its README. The grey shape from outside, **which the owner sees**, and only then the details and the cabin. | The converter's checks |
-| M2 | `tools/model`, `game/model` | Converter and reader, tried with the box car | Each marked corner arrives in its place; cut and mutated files never panic |
+| M2, done | `tools/model`, `game/model` | Converter and reader, tried with the box car | Each marked corner arrives in its place; cut and mutated files never panic |
 | M3 | `view`, `game/src` | Parts in their places, the stand-in, F5 in its new order | Each row of both tables, with an upload that fails halfway; `game/check.sh` with a good, a damaged and a missing file |
 | 4 | all | The model in the new light, colours tuned, kerbs' materials | `--measure` on both cards against the targets |
 | 5 | all | A review by an agent that hasn't worked on it, which plants bugs; `ci.sh`; `game/check.sh`; `tools/windows/check --window`; Office One; README, ITCH, NEWS; `tools/install-test` | Every planted bug is noticed |

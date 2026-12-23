@@ -25,6 +25,7 @@ mod speeds;
 mod threads;
 mod traction;
 mod turns;
+mod tyres;
 
 use garage::CAR_FILE;
 use report::Report;
@@ -33,7 +34,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: simlab MANOEUVRE [CAR]
        simlab csv FILE [CAR]
-manoeuvres: rest, symmetry, coast, launch, gearing, brake, abs, traction, hills, skidpad, step, corner, bumps, reverse,
+manoeuvres: rest, symmetry, coast, launch, gearing, brake, abs, traction, hills, skidpad, step, corner, bumps, reverse, tyres,
             timestep, determinism, threads, bench,
             or all (the default), which includes csv and ends with the table of the vehicle test suite,
             or hashes, to compare what two compilers make of the simulation,
@@ -77,9 +78,9 @@ fn word<'a>(words: &'a [String], at: usize, default: &'a str) -> &'a str {
 }
 
 /// In the order of the suite's table. `csv` comes with them, and has an argument of its own.
-const ALL: [&str; 19] = [
+const ALL: [&str; 20] = [
     "rest", "symmetry", "coast", "launch", "gearing", "brake", "abs", "traction", "hills", "skidpad", "step", "corner", "bumps",
-    "reverse", "timestep", "determinism", "csv", "threads", "bench",
+    "reverse", "tyres", "timestep", "determinism", "csv", "threads", "bench",
 ];
 
 fn is_manoeuvre(name: &str) -> bool {
@@ -105,6 +106,7 @@ fn run(name: &str, csv_path: &str, car: &Car, report: &mut Report) {
         "gearing" => speeds::gearing(car, report),
         "bumps" => bumps::bumps(car, report),
         "reverse" => speeds::reverse(car, report),
+        "tyres" => tyres::tyres(car, report),
         "timestep" => lap::timestep(car, report),
         "determinism" => replay::determinism(car, report),
         "csv" => replay::csv(car, report, csv_path),

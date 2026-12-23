@@ -112,11 +112,11 @@ fn turn(car: &Car, report: &mut Report, angle: f64) -> Cornering {
     }
 }
 
-const RADIUS: f64 = 50.0;
+pub const RADIUS: f64 = 50.0;
 
-struct Circle {
+pub struct Circle {
     /// The most lateral acceleration while the car was still on the circle, to 2% of its radius.
-    peak: f64,
+    pub peak: f64,
     /// Of the road wheels in rad, when the lateral acceleration first got to 8 m/s^2.
     steering: f64,
 }
@@ -137,7 +137,7 @@ pub fn skidpad(car: &Car, report: &mut Report) {
 }
 
 /// Speeds up by 0.05 m/s each second and steers so that the path stays on the circle, until it can't.
-fn circle(car: &Car, report: &mut Report) -> Circle {
+pub fn circle(car: &Car, report: &mut Report) -> Circle {
     let start = 18.0;
     let wheelbase = Estimate::of(car).wheelbase;
     let mut run = Run::new(car, Plane::FLAT, rolling(car, start, cruising_gear(car, start)));

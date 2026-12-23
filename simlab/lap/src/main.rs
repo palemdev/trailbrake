@@ -146,6 +146,7 @@ fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L) -> bool {
         check::determinism(&mut report, car, layout, &practised);
         check::timestep(&mut report, car, layout, &practised);
         check::aids(&mut report, car, layout, &practised, &driven);
+        check::tyres(&mut report, car, layout, &practised, &driven);
         check::troubles(&mut report, car, layout, &practised);
         is_well &= report.finish();
     }

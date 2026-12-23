@@ -290,7 +290,7 @@ powertrain.final_ratio = 3.7, 4.3, 0.1
 # The front axle's least share of the load that a bend moves: on the throttle, and braking into a bend. This car has
 # 0.503. For the second one, what the brake balance and the coast ramp are above the car's own counts too, by the two
 # weights. Within these limits a car spins at most 10 km/h sooner than this one when it brakes into a bend.
-limits = 0.465, 0.48, 0.60, 0.06
+limits = 0.465, 0.482, 0.45, 0.06
 
 [steady]
 front_axle.anti_roll = 16000

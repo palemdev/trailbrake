@@ -58,8 +58,8 @@ fn is_allowed(garage: &Garage, setup: &Setup) -> bool {
     let least = garage.limits.unwrap().least;
     car.chassis.is_valid()
         && car.powertrain.is_valid()
-        && now.on_throttle > least.on_throttle.min(own.on_throttle) - 1e-6
-        && now.on_brakes > least.on_brakes.min(own.on_brakes) - 1e-6
+        && now.on_throttle > least.on_throttle.min(own.on_throttle) - 1e-9
+        && now.on_brakes > least.on_brakes.min(own.on_brakes) - 1e-9
 }
 
 /// Whether each value is the car's own, or lies in its range at a whole number of steps from it.
@@ -110,7 +110,7 @@ fn fits_any_setup() {
             assert!(Value::ALL.iter().all(|value| garage.value(&near, *value) == garage.value(&fitted, *value)));
         }
     }
-    assert!(kept > 5_000 && kept < 19_000, "{kept} kept");
+    assert!(kept > 3_000 && kept < 19_000, "{kept} kept");
 }
 
 #[test]

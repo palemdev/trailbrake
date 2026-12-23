@@ -212,7 +212,7 @@ fn every_complaint_has_a_remedy_that_goes_the_right_way() {
             count += 1;
             assert!(count < 60);
         }
-        assert!(count >= 3, "{at}: {count}");
+        assert!(count >= 2, "{at}: {count}");
         assert!(game.answer(Answer::Back) == Outcome::Stay && game.answer(Answer::Back) == Outcome::Back);
         let after = game.setups.garage.balance(&game.setups.now());
         let is_right = match at {

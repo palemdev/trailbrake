@@ -1,5 +1,7 @@
 use super::*;
 
+mod rubber;
+
 const RADIUS: f64 = 0.3;
 const LOAD: f64 = 2500.0;
 const REST: TyreState = TyreState { slip_ratio: 0.0, slip_tangent: 0.0 };

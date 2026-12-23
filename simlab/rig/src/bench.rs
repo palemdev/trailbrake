@@ -12,12 +12,7 @@ pub const DEGREE: f64 = std::f64::consts::PI / 180.0;
 
 /// The tyre on this ground, as `sim` puts it there.
 pub fn on(tyre: &MagicFormula, surface: &Surface) -> MagicFormula {
-    MagicFormula {
-        grip_forward: tyre.grip_forward * surface.grip,
-        grip_left: tyre.grip_left * surface.grip,
-        rolling_resistance: tyre.rolling_resistance + surface.rolling_resistance,
-        ..*tyre
-    }
+    tyre.with_grip(surface.grip, surface.rolling_resistance)
 }
 
 /// A wheel whose hub moves at `speed`, turned by the slip angle with this tangent.

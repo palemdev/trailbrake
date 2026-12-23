@@ -127,6 +127,23 @@ relaxation_forward = 0.16
 relaxation_left = 0.46
 rolling_resistance = 0.014
 
+[tyre_heat]
+start_surface = 45
+start_core = 55
+surface_capacity = 900
+core_capacity = 11000
+conduction = 70
+heat_share = 0.5
+air_area = 0.36
+road_conduction = 640
+grip = 20 : 0.90, 35 : 1, 70 : 1, 90 : 0.94, 110 : 0.87, 140 : 0.76, 180 : 0.65
+
+[tyre_wear]
+energy = 110e6
+heat = 71
+span = 20
+grip = 0 : 1, 0.5 : 0.98, 1 : 0.92
+
 [abs]
 slip = 0.1
 slip_turning = 0.05
@@ -217,6 +234,15 @@ fn reads_every_field() {
     assert!(tyre.camber_thrust == 0.91 && tyre.trail == 0.036 && tyre.relaxation_forward == 0.16);
     assert!(tyre.relaxation_left == 0.46 && tyre.rolling_resistance == 0.014);
 
+    let rubber = &car.rubber;
+    assert!(rubber.start_surface == 45.0 && rubber.start_core == 55.0);
+    assert!(rubber.surface_capacity == 900.0 && rubber.core_capacity == 11000.0 && rubber.conduction == 70.0);
+    assert!(rubber.heat_share == 0.5 && rubber.air_area == 0.36 && rubber.road_conduction == 640.0);
+    assert!(rubber.grip.at(27.5) == 0.95 && rubber.grip.at(90.0) == 0.94 && rubber.grip.at(500.0) == 0.65);
+    assert!(rubber.wear_energy == 110e6 && rubber.wear_heat == 71.0 && rubber.wear_span == 20.0);
+    assert!(rubber.worn_grip.at(0.5) == 0.98 && rubber.worn_grip.at(1.0) == 0.92);
+    assert!(car.held.is_none());
+
     let aids = &car.aids;
     assert!(aids.abs.slip == 0.1 && aids.abs.slip_turning == 0.05);
     assert!(aids.traction_control.slip == 0.14 && aids.traction_control.slip_turning == 0.085);
@@ -233,6 +259,22 @@ fn counts_only_whole_cylinders() {
 }
 
 #[test]
+fn refuses_tyres_that_cannot_be() {
+    for (sound, broken) in [
+        // Full grip begins above the temperature at which the tyre's own data hold.
+        ("grip = 20 : 0.90, 35 : 1, 70 : 1", "grip = 20 : 0.90, 60 : 1, 70 : 1"),
+        ("grip = 0 : 1, 0.5 : 0.98", "grip = 0 : 0.99, 0.5 : 0.98"),
+        ("start_core = 55", "start_core = 1000"),
+        ("surface_capacity = 900", "surface_capacity = 1"),
+        ("energy = 110e6", "energy = 0"),
+    ] {
+        assert!(VALID.contains(sound));
+        let error = parse_car(&VALID.replace(sound, broken)).unwrap_err();
+        assert!(error.line == 0 && error.message.contains("[tyre_heat] or [tyre_wear]"), "{}", error.message);
+    }
+}
+
+#[test]
 fn reports_each_missing_field() {
     let mut line = 0;
     let mut fields = 0;
@@ -245,7 +287,7 @@ fn reports_each_missing_field() {
             assert!(error.message.contains(name.trim()), "{}", error.message);
         }
     }
-    assert!(fields == 12 + 8 + 2 * 19 + 18 + 2 * 15 + 4);
+    assert!(fields == 12 + 8 + 2 * 19 + 18 + 2 * 15 + 9 + 4 + 4);
 }
 
 #[test]

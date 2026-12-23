@@ -7,7 +7,7 @@ use chassis::{AxleParams, ChassisParams};
 use powertrain::PowertrainParams;
 use sim::{BodyParams, Car};
 use tb_text::{Reader, TextError};
-use tyre::MagicFormula;
+use tyre::{MagicFormula, Rubber};
 
 #[cfg(test)]
 mod tests;
@@ -26,6 +26,8 @@ pub fn parse_car(text: &str) -> Result<Car, TextError> {
         "[front_tyre]"
     } else if !car.rear_tyre.is_valid() {
         "[rear_tyre]"
+    } else if !car.rubber.is_valid() {
+        "[tyre_heat] or [tyre_wear]"
     } else if !car.aids.abs.is_valid() {
         "[abs]"
     } else if !car.aids.traction_control.is_valid() {
@@ -44,8 +46,29 @@ fn read_car(text: &str) -> Result<Car, TextError> {
         powertrain: powertrain(file),
         front_tyre: tyre(file, "front_tyre"),
         rear_tyre: tyre(file, "rear_tyre"),
+        rubber: rubber(file),
         aids: AidsParams { abs: slips(file, "abs"), traction_control: slips(file, "traction_control") },
+        held: None,
     })
+}
+
+fn rubber(file: &mut Reader<'_>) -> Rubber {
+    let (heat, wear) = ("tyre_heat", "tyre_wear");
+    Rubber {
+        start_surface: file.number(heat, "start_surface"),
+        start_core: file.number(heat, "start_core"),
+        surface_capacity: file.number(heat, "surface_capacity"),
+        core_capacity: file.number(heat, "core_capacity"),
+        conduction: file.number(heat, "conduction"),
+        heat_share: file.number(heat, "heat_share"),
+        air_area: file.number(heat, "air_area"),
+        road_conduction: file.number(heat, "road_conduction"),
+        grip: file.table(heat, "grip"),
+        wear_energy: file.number(wear, "energy"),
+        wear_heat: file.number(wear, "heat"),
+        wear_span: file.number(wear, "span"),
+        worn_grip: file.table(wear, "grip"),
+    }
 }
 
 fn slips(file: &mut Reader<'_>, section: &str) -> Slips {

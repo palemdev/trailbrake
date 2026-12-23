@@ -1,6 +1,7 @@
 //! The command line.
 
 use crate::script::Script;
+use session::NewTyres;
 use tb_types::Aids;
 
 /// The track to drive on if no option says otherwise, as a file in the content folder's `tracks`. `None` is the plane.
@@ -18,6 +19,7 @@ usage: game [OPTION]...
   --no-abs         start with ABS off; 1 or the D-pad's left switches it at any time
   --no-tc          start with traction control off; 2 or the D-pad's right switches it at any time
   --manual         start with shifting by hand; 3 or the D-pad's up switches it at any time
+  --cold-tyres     new tyres are as cold as the air, at the start, after a reset and with F5
   --mute           no sound
   --recordings DIR where each drive is recorded: $XDG_DATA_HOME/trailbrake/recordings if left out
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
@@ -28,8 +30,8 @@ For tests:
   --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
   --fault-at-pause the simulation fails just as a pause opens
-  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, or lap, which needs a
-                   track. This is recorded only with --recordings
+  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, or lap, which needs
+                   a track. This is recorded only with --recordings
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
@@ -49,6 +51,7 @@ pub struct Options {
     pub aids: Aids,
     /// Whether the gears change by themselves at the start.
     pub is_automatic: bool,
+    pub new_tyres: NewTyres,
     pub mute: bool,
     pub window: bool,
     /// The folder for them. `None` records nothing.
@@ -86,6 +89,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         name: String::from("Trailbrake"),
         aids: Aids::ALL,
         is_automatic: true,
+        new_tyres: NewTyres::Warm,
         mute: false,
         window: false,
         recordings: None,
@@ -140,6 +144,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--manual" => {
                 options.is_automatic = false;
+                continue;
+            }
+            "--cold-tyres" => {
+                options.new_tyres = NewTyres::Cold;
                 continue;
             }
             "--mute" => {

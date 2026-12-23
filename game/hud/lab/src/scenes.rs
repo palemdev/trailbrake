@@ -127,6 +127,15 @@ pub fn all(car: &Car) -> Vec<Scene> {
     add("locked", drive(car, rolling(car, 35.0, 4), input(0.0, 0.0, 1.0), 0.6), Phase::Running, false);
     add("sliding", drive(car, rolling(car, 22.0, 2), input(-0.5, 1.0, 0.0), 1.0), Phase::Running, false);
 
+    // In front warm on the left and worn on the right, behind too cold and too hot.
+    let mut tyres = corner;
+    for (wheel, (temperature, wear)) in tyres.wheels.iter_mut().zip([(58.0, 0.12), (74.0, 0.88), (24.0, 0.0), (131.0, 1.0)]) {
+        wheel.tread_temperature = temperature;
+        wheel.wear = wear;
+    }
+    add("tyres", tyres, Phase::Running, false);
+    add("tyres-bright", tyres, Phase::Running, true);
+
     let aided = |control: ControlInput| ControlInput { aids: Aids::ALL, ..control };
     let braked = drive(car, rolling(car, 35.0, 4), aided(input(0.0, 0.0, 1.0)), 0.6);
     let launched = drive(car, rolling(car, 12.5, 2), aided(input(0.4, 1.0, 0.0)), 1.0);
@@ -154,6 +163,8 @@ pub fn all(car: &Car) -> Vec<Scene> {
     strange.engine_speed = f64::INFINITY;
     for (wheel, load) in strange.wheels.iter_mut().zip([f64::NAN, f64::INFINITY, -1.0, 1e300]) {
         wheel.load = load;
+        wheel.tread_temperature = load;
+        wheel.wear = load;
     }
     strange.acceleration = vec3(f64::NAN, 1e300, 0.0);
     strange.control = input(f64::NAN, f64::NAN, 2.0);

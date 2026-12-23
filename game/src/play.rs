@@ -88,11 +88,11 @@ fn driven(
                 track_for_script = Some(track.clone());
             }
             let (tape, writer) = recording::start(&options.recordings, label(track_file));
-            (Session::start(car, file, track, tape, waits), writer)
+            (Session::start(car, file, options.new_tyres, track, tape, waits), writer)
         }
         None => {
             let (tape, writer) = recording::start(&options.recordings, label(TrackFile::none()));
-            (Session::start(car, file, Plane::FLAT, tape, waits), writer)
+            (Session::start(car, file, options.new_tyres, Plane::FLAT, tape, waits), writer)
         }
     };
     let Some(session) = session else {

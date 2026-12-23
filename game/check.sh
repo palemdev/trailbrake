@@ -6,10 +6,10 @@
 # It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
-# kind of moment, sound at 60 and 30 Hz with frames that are held up, no sound, files with mistakes, a quit by a
-# signal, a window that is closed, and one that loses the focus. Hands press the keys and buttons of the pages: a fault
-# as a pause opens, what is held while a page opens and closes, two drives in a second, and reloads around the start
-# screen. Then comes a whole lap, which takes over three minutes.
+# kind of moment, hot tyres that are kept or changed, sound at 60 and 30 Hz with frames that are held up, no sound,
+# files with mistakes, a quit by a signal, a window that is closed, and one that loses the focus. Hands press the keys and
+# buttons of the pages: a fault as a pause opens, what is held while a page opens and closes, two drives in a second, and
+# reloads around the start screen. Then comes a whole lap, which takes over three minutes.
 # The recordings have to play back to the same bits. Any dropped tick, validation error, bad exit, or fault that nobody
 # asked for fails.
 set -euo pipefail
@@ -192,6 +192,41 @@ for tick in 3700 7500 12700 17700 22500; do
     ! abs_acts "$file" $tick || fail "ABS acts at tick $tick, though it is off"
 done
 
+echo "== Tyres that get hot, and are kept or changed"
+# The surface's temperature and the wear of the rear left tyre after this many ticks of a recording.
+tyre() { # FILE TICK
+    bazel-bin/sim/replay/tool/tool state "$1" "$2" --on "$track" | tr -d ' \n' |
+        sed -n 's/.*treads:\[Tread{[^}]*},Tread{[^}]*},Tread{surface:\([0-9.e-]*\),core:[0-9.e-]*,wear:\([0-9.e-]*\).*/\1 \2/p'
+}
+holds() { # CONDITION WHAT, with b and w of before the jump, and a and v of after it
+    awk "BEGIN { b = \"$before\" + 0; w = \"${before#* }\" + 0; a = \"$after\" + 0; v = \"${after#* }\" + 0; exit !($1) }" ||
+        fail "$2: the tyre went from $before to $after"
+}
+cp content/cars/roadster.car "$out/test.car"
+start tyres 60 --script tyres --no-abs --no-tc --cold-tyres --car "$out/test.car" --recordings "$out/recordings" --frames 1080
+await tyres "^Reload"
+sed -i 's/^start_core *=.*/start_core = 1000/' "$out/test.car"
+await tyres.err "the old car stays"
+finish tyres 16500 1
+grep -q "tyre_heat" "$out/tyres.err" || fail "the broken file's message doesn't name the tyres"
+jumps=$(sed -n 's/ at tick .*//p' "$out/tyres" | tr '\n' ' ')
+[ "$jumps" = "Recovery Fault Recovery Reload Reset " ] || fail "the jumps were: $jumps"
+replays tyres 6
+file=$(sed -n 's/^recording: //p' "$out/tyres")
+before="20 0" after=$(tyre "$file" 1)
+holds "a > 19.9 && a < 20.5 && v < 1e-5" "a cold start"
+for jump in $(sed -n 's/^\(Recovery\|Fault\|Reload\) at tick \([0-9]*\)$/\1:\2/p' "$out/tyres"); do
+    tick=${jump#*:}
+    # The game tells of a jump up to a frame later.
+    before=$(tyre "$file" $((tick - 40))) after=$(tyre "$file" $((tick + 2)))
+    echo "  ${jump%:*} at tick $tick: $before, then $after"
+    if [ "${jump%:*}" = Reload ]; then
+        holds "b > 30 && w > 1e-4 && a < 20.5 && v < 1e-5" "a reload"
+    else
+        holds "b > 30 && w > 1e-4 && a > b - 3 && a < b + 3 && v >= w && v < w + 1e-4" "a ${jump%:*}"
+    fi
+done
+
 echo "== Sound, also with frames that are held up by 50 ms"
 gaps() { sed -n 's/^sound: \([0-9]*\) underruns.*/\1/p' "$out/$1"; }
 for rate in 60 30; do
@@ -285,7 +320,7 @@ echo "== Pages: what is held while one opens and closes"
 state() { # FILE TICK FIELD [WHICH]
     bazel-bin/sim/replay/tool/tool state "$1" "$2" --on "$track" | sed -n "s/^ *$3: \([-0-9.e]*\),\$/\1/p" | sed -n "${4:-1}p"
 }
-holds() { # CONDITION WHAT
+expect() { # CONDITION WHAT
     awk "BEGIN { exit !($1) }" || fail "$2: $1"
 }
 # The arrow up moves the focus from "Drive", so it doesn't drive until it is pressed anew. It is then held over a pause,
@@ -298,15 +333,15 @@ hands arrow 2400 "3500 key 82 1" "4000 key 19 1" "4100 key 19 0" "5000 key 41 1"
 options=()
 file=$(sed -n 's/^recording: //p' "$out/arrow")
 # The car starts at y = -40.
-holds "$(state "$file" 900 y) < -39.9" "an arrow that the menu used drove the car"
-holds "$(state "$file" $((steps - 10)) y 2) > $(state "$file" 1600 y 2) + 2" "an arrow held over a pause didn't drive on"
+expect "$(state "$file" 900 y) < -39.9" "an arrow that the menu used drove the car"
+expect "$(state "$file" $((steps - 10)) y 2) > $(state "$file" 1600 y 2) + 2" "an arrow held over a pause didn't drive on"
 [ "$(state "$file" $((steps - 10)) seen_up)" = 0 ] || fail "a shift in a pause counted later"
 [ -z "$(switches arrow ABS)" ] || fail "a key on a page switched ABS"
 # The trigger drives on as it stands. The stick is down when the pause opens, so it moves nothing, and A goes on.
 hands trigger 1700 "3600 axis 5 32767" "4000 button 6 1" "4100 button 6 0" "4500 axis 1 32767" "5000 button 6 1" \
     "5100 button 6 0" "6000 button 0 1" "6100 button 0 0" "7000 quit 0 0"
 file=$(sed -n 's/^recording: //p' "$out/trigger")
-holds "$(state "$file" 900 y) > -39" "a trigger that was pulled on a page didn't drive"
+expect "$(state "$file" 900 y) > -39" "a trigger that was pulled on a page didn't drive"
 
 echo "== Pages: a fault as a pause opens, the third of which stops the drive, and a start from there"
 printf '%s\n' "4000 key 19 1" "4050 key 19 0" "4500 key 41 1" "4550 key 41 0" "5000 key 19 1" "5050 key 19 0" \

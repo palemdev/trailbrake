@@ -61,15 +61,15 @@ pub(super) fn walls(track: &Track, stations: &Stations, from: usize, to: usize, 
                 let low = (corner(i, ends.0, a.0, a.1), corner(i + 1, ends.1, a.0, a.1));
                 let high = (corner(i, ends.0, b.0, b.1), corner(i + 1, ends.1, b.0, b.1));
                 if side == 0 {
-                    builder.face(&[low.1, low.0, high.0, high.1], finish);
-                } else {
                     builder.face(&[low.0, low.1, high.1, high.0], finish);
+                } else {
+                    builder.face(&[low.1, low.0, high.0, high.1], finish);
                 }
             };
             face((0.0, -1.0), (0.0, 0.70), CONCRETE.times(shade));
             face((0.0, 0.70), (0.0, 1.0), BAND);
-            face((0.0, 1.0), (TOP, 1.0), CONCRETE.times(1.15 * shade));
-            face((TOP, 1.0), (TOP, -1.0), CONCRETE.times(0.85 * shade));
+            face((0.0, 1.0), (TOP, 1.0), CONCRETE.times(shade));
+            face((TOP, 1.0), (TOP, -1.0), CONCRETE.times(shade));
             // The end faces of a wall that doesn't go on.
             for (station, distance, is_end) in [(i, ends.0, false), (i + 1, ends.1, true)] {
                 let past = past + distance - middle;
@@ -81,7 +81,7 @@ pub(super) fn walls(track: &Track, stations: &Stations, from: usize, to: usize, 
                 if is_open && !wall.range.is_whole(line.length) {
                     let around = [(0.0, -1.0), (TOP, -1.0), (TOP, 1.0), (0.0, 1.0)];
                     let mut corners = around.map(|(further, share)| corner(station, distance, further, share));
-                    if (side == 0) == is_end {
+                    if (side == 0) != is_end {
                         corners.reverse();
                     }
                     builder.face(&corners, ORANGE);
@@ -157,7 +157,7 @@ pub(super) fn start(track: &Track, pieces: &mut Vec<Piece>) {
             builder.face(&corners, LINE);
         }
     }
-    builder.finish(pieces);
+    builder.finish_flat(pieces);
 }
 
 /// Boards at 150, 100 and 50 m before the car turns into a corner that it brakes hard for, on the outside.
@@ -273,14 +273,16 @@ pub(super) fn stands(track: &Track, pieces: &mut Vec<Piece>) {
                 let (low, high) = ((point(from, a.0, a.1), point(to, a.0, a.1)), (point(from, b.0, b.1), point(to, b.0, b.1)));
                 // The face looks to the track or up on the way from `a` to `b`.
                 if stand.side == 0 {
-                    builder.face(&[low.1, low.0, high.0, high.1], finish);
-                } else {
                     builder.face(&[low.0, low.1, high.1, high.0], finish);
+                } else {
+                    builder.face(&[low.1, low.0, high.0, high.1], finish);
                 }
             };
             let end = (first + PART).min(count);
             let tread = stand.depth / rows as f64;
             let rise = (stand.height - front) / rows as f64;
+            // How much of the sky a row sees from under the roof.
+            let open = |row: usize| 0.75 - 0.40 * row as f64 / rows as f64;
             for i in first..end {
                 for row in 0..rows {
                     let (out, up) = (row as f64 * tread, front + row as f64 * rise);
@@ -288,7 +290,7 @@ pub(super) fn stands(track: &Track, pieces: &mut Vec<Piece>) {
                     let finish = CROWD[((pick * 1.25 * CROWD.len() as f64) as usize).min(CROWD.len() - 1)];
                     // Those who sit in this row, before the step to the next one.
                     let finish = finish.times(0.8 + 0.3 * chance(row as i64, i as i64, 40 + number as u64));
-                    strip(i, i + 1, (out + 0.55 * tread, up), (out + 0.75 * tread, up + rise.max(0.75)), finish);
+                    strip(i, i + 1, (out + 0.55 * tread, up), (out + 0.75 * tread, up + rise.max(0.75)), finish.seeing(open(row)));
                 }
             }
             for i in (first..end).step_by(4) {
@@ -296,15 +298,15 @@ pub(super) fn stands(track: &Track, pieces: &mut Vec<Piece>) {
                 strip(i, next, (0.0, -FOOT), (0.0, front), BAND);
                 for row in 0..rows {
                     let (out, up) = (row as f64 * tread, front + row as f64 * rise);
-                    strip(i, next, (out, up), (out + tread, up), CONCRETE.times(0.8));
-                    strip(i, next, (out + tread, up), (out + tread, up + rise), CONCRETE.times(0.6));
+                    strip(i, next, (out, up), (out + tread, up), CONCRETE.seeing(0.8 * open(row)));
+                    strip(i, next, (out + tread, up), (out + tread, up + rise), CONCRETE.seeing(0.6 * open(row)));
                 }
                 // The back, then the roof from above, its edge and from below.
                 let top = stand.height + 3.4;
-                strip(i, next, (stand.depth, top), (stand.depth, -FOOT), STEEL.times(1.3));
+                strip(i, next, (stand.depth, top), (stand.depth, -FOOT), STEEL);
                 strip(i, next, (0.12 * stand.depth, top + 0.9), (stand.depth + 0.4, top), WHITE);
                 strip(i, next, (0.12 * stand.depth, top + 0.55), (0.12 * stand.depth, top + 0.9), BAND);
-                strip(i, next, (stand.depth + 0.4, top - 0.3), (0.12 * stand.depth, top + 0.55), CONCRETE.times(0.6));
+                strip(i, next, (stand.depth + 0.4, top - 0.3), (0.12 * stand.depth, top + 0.55), CONCRETE.seeing(0.6));
             }
             // Both ends are closed below the seats, and posts carry the roof.
             for (i, is_end) in [(first, false), (end, true)] {
@@ -314,10 +316,10 @@ pub(super) fn stands(track: &Track, pieces: &mut Vec<Piece>) {
                     let above = [(inner, stand.height), (stand.depth, stand.height), (stand.depth, top), (inner, top)];
                     for outline in [&below[..], &above[..]] {
                         let mut corners: Vec<Vec3> = outline.iter().map(|&(out, up)| point(i, out, up)).collect();
-                        if (stand.side == 0) == is_end {
+                        if (stand.side == 0) != is_end {
                             corners.reverse();
                         }
-                        builder.face(&corners, CONCRETE.times(0.7));
+                        builder.face(&corners, CONCRETE);
                     }
                 }
                 let at = line.frame_at(stand.range.from + stand.range.reach * i as f64 / count as f64);

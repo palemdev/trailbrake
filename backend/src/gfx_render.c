@@ -17,7 +17,7 @@ static int32_t scene_check(const TbScene *scene) {
         return TB_ERR_LIMIT;
     }
     for (size_t i = 0; i < scene->draw_count; i++) {
-        if ((scene->draws[i].flags & ~(TB_DRAW_SHADOW | TB_DRAW_CLEAR)) != 0 ||
+        if ((scene->draws[i].flags & ~TB_DRAW_ALL_FLAGS) != 0 ||
             !tb_gfx_mesh_find(scene->draws[i].mesh)) {
             return TB_ERR_ARGUMENT;
         }
@@ -30,8 +30,47 @@ static int32_t scene_check(const TbScene *scene) {
     return scene->line_vertex_count % 2 == 0 ? TB_OK : TB_ERR_ARGUMENT;
 }
 
-// Copies draws, lines and quads, in this order, into the context's buffer, which grows if it has to.
-static int32_t stream_fill(TbContext *context, const TbScene *scene) {
+static void copy_colour(float out[4], const float in[3]) {
+    memcpy(out, in, 3 * sizeof *in);
+}
+
+static void block_fill(TbContext *context, const TbLight *light) {
+    TbFrameBlock block = {0};
+    // In double, so that no finite float overflows.
+    double x = light->sun_direction[0], y = light->sun_direction[1], z = light->sun_direction[2];
+    double size = sqrt(x * x + y * y + z * z);
+    double scale = size > 0.0 ? 1.0 / size : 0.0;
+    block.sun[0] = (float)(x * scale);
+    block.sun[1] = (float)(y * scale);
+    block.sun[2] = (float)(z * scale);
+    block.sun[3] = light->haze_density;
+    copy_colour(block.sunlight, light->sun_colour);
+    block.sunlight[3] = light->tree_line;
+    copy_colour(block.horizon, light->horizon);
+    copy_colour(block.middle, light->middle);
+    copy_colour(block.zenith, light->zenith);
+    copy_colour(block.glow, light->glow);
+    copy_colour(block.from_above, light->from_above);
+    copy_colour(block.from_below, light->from_below);
+    copy_colour(block.trees, light->trees);
+    copy_colour(block.eye, light->eye);
+    memcpy(block.maps, light->maps, sizeof block.maps);
+    memcpy(block.car, light->car, sizeof block.car);
+    copy_colour(block.car_size, light->car_size);
+    for (uint32_t i = 0; i < TB_SHADOW_MAPS; i++) {
+        // A map is 2 wide in its own axes. The first row says how much of that a metre is.
+        const float *m = light->maps[i];
+        double per_metre = sqrt((double)m[0] * m[0] + (double)m[4] * m[4] + (double)m[8] * m[8]);
+        double texel = per_metre > 1e-6 ? 2.0 / (per_metre * tb_gfx.maps.side) : 0.0;
+        block.texels[i] = (float)texel;
+    }
+    memcpy(context->block.alloc.mapped, &block, sizeof block);
+}
+
+// Copies the light into the context's block, and draws, lines and quads, in this order, into its other buffer, which
+// grows if it has to.
+static int32_t buffers_fill(TbContext *context, const TbScene *scene) {
+    block_fill(context, &scene->camera->light);
     size_t draws = scene->draw_count * sizeof *scene->draws;
     size_t lines = scene->line_vertex_count * sizeof *scene->lines;
     size_t quads = scene->quad_count * sizeof *scene->quads;
@@ -61,36 +100,19 @@ static int32_t stream_fill(TbContext *context, const TbScene *scene) {
     return TB_OK;
 }
 
-static TbPush make_push(const TbCamera *camera) {
-    TbPush push;
-    memcpy(push.view_projection, camera->view_projection, sizeof push.view_projection);
-    // In double, so that no finite float overflows.
-    double x = camera->sun_direction[0], y = camera->sun_direction[1], z = camera->sun_direction[2];
-    double size = sqrt(x * x + y * y + z * z);
-    double scale = size > 0.0 ? 1.0 / size : 0.0;
-    push.sun[0] = (float)(x * scale);
-    push.sun[1] = (float)(y * scale);
-    push.sun[2] = (float)(z * scale);
-    push.sun[3] = fminf(fmaxf(camera->ambient, 0.0f), 1.0f);
-    memcpy(push.haze, camera->haze_colour, sizeof camera->haze_colour);
-    push.haze[3] = camera->haze_density;
-    return push;
-}
-
-// Either the shadows, or all other draws.
-static void record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline,
-                         bool shadows) {
+void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline, uint32_t mask,
+                         uint32_t wanted) {
     bool bound = false;
     for (size_t first = 0, end = 0; first < scene->draw_count; first = end) {
         // Draws of the same mesh in a row become one instanced draw.
         int32_t handle = scene->draws[first].mesh;
-        uint32_t kind = scene->draws[first].flags & TB_DRAW_SHADOW;
+        uint32_t kind = scene->draws[first].flags & mask;
         while (end < scene->draw_count && scene->draws[end].mesh == handle &&
-               (scene->draws[end].flags & TB_DRAW_SHADOW) == kind) {
+               (scene->draws[end].flags & mask) == kind) {
             end++;
         }
         const TbMesh *mesh = tb_gfx_mesh_find(handle);
-        if (!mesh || (kind != 0) != shadows) {
+        if (!mesh || kind != wanted) {
             continue;
         }
         if (!bound) {
@@ -121,8 +143,8 @@ static void record_quads(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize offs
     }
     const float clip_per_pixel[2] = {2.0f / (float)extent.width, 2.0f / (float)extent.height};
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[TB_PIPELINE_QUAD]);
-    vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       sizeof clip_per_pixel, clip_per_pixel);
+    vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof clip_per_pixel,
+                       clip_per_pixel);
     vkCmdBindVertexBuffers(cmd, 0, 1, &stream, &offset);
     for (size_t first = 0, end = 0; first < scene->quad_count; first = end) {
         int32_t handle = scene->quads[first].texture;
@@ -213,22 +235,22 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
         .height = (float)target->extent.height,
         .maxDepth = 1.0f,
     };
-    const TbPush push = make_push(scene->camera);
     VkDeviceSize lines_at = scene->draw_count * sizeof *scene->draws;
     VkDeviceSize quads_at = lines_at + scene->line_vertex_count * sizeof *scene->lines;
 
     tb_gfx_context_mark(context, TB_MARK_START);
+    tb_gfx_maps_record(cmd, stream, scene);
+    tb_gfx_context_mark(context, TB_MARK_SHADOWS);
     vkCmdBeginRendering(cmd, &rendering);
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &area);
-    vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                       sizeof push, &push);
-    record_draws(cmd, stream, scene, TB_PIPELINE_MESH, false);
+    vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+                       sizeof scene->camera->view_projection, scene->camera->view_projection);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 1, 1, &context->block_set, 0,
+                            NULL);
+    tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_MESH, TB_DRAW_UNSEEN, 0);
     record_lines(cmd, stream, lines_at, scene);
     tb_gfx_context_mark(context, TB_MARK_WORLD);
-    record_draws(cmd, stream, scene, TB_PIPELINE_SHADOW_FIND, true);
-    record_draws(cmd, stream, scene, TB_PIPELINE_SHADOW_APPLY, true);
-    tb_gfx_context_mark(context, TB_MARK_SHADOWS);
     record_quads(cmd, stream, quads_at, scene, target->extent); // last: it overwrites the push constants
     vkCmdEndRendering(cmd);
     tb_gfx_context_mark(context, TB_MARK_END);
@@ -249,7 +271,7 @@ static int32_t frame_draw(const TbScene *scene) {
         code = tb_gfx_context_begin(context, 0);
     }
     if (code == TB_OK) {
-        code = stream_fill(context, scene);
+        code = buffers_fill(context, scene);
     }
     if (code != TB_OK) {
         return code;
@@ -398,7 +420,7 @@ int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, 
         return code == TB_SKIPPED ? gpu_too_slow() : code;
     }
     tb_gfx_offscreen_free();
-    code = stream_fill(&off->context, scene);
+    code = buffers_fill(&off->context, scene);
     if (code == TB_OK) {
         code = tb_gfx_image_create(extent, tb_gfx.format, VK_SAMPLE_COUNT_1_BIT,
                                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,

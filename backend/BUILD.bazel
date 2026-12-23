@@ -35,13 +35,16 @@ cc_library(
 
 _SHADERS = glob(["shaders/*.vert", "shaders/*.frag"])
 
+# What they include.
+_SHADER_PARTS = glob(["shaders/*.glsl"]) + ["include/tb_material.h"]
+
 # bazel-bin/backend/shaders/NAME.spv, which is the folder that tb_init wants.
 [
     genrule(
         name = "compile_" + shader.removeprefix("shaders/"),
-        srcs = [shader],
+        srcs = [shader] + _SHADER_PARTS,
         outs = [shader + ".spv"],
-        cmd = "glslc --target-env=vulkan1.3 -O -Werror $< -o $@",
+        cmd = "glslc --target-env=vulkan1.3 -O -Werror $(location " + shader + ") -o $@",
     )
     for shader in _SHADERS
 ]

@@ -63,7 +63,16 @@ impl Builder {
     }
 
     /// Adds it to `pieces`, unless it is empty.
-    pub fn finish(mut self, pieces: &mut Vec<Piece>) {
+    pub fn finish(self, pieces: &mut Vec<Piece>) {
+        self.finish_as(true, pieces);
+    }
+
+    /// The same for what lies flat on the ground and throws no shadow.
+    pub fn finish_flat(self, pieces: &mut Vec<Piece>) {
+        self.finish_as(false, pieces);
+    }
+
+    fn finish_as(mut self, casts: bool, pieces: &mut Vec<Piece>) {
         if self.indices.is_empty() {
             return;
         }
@@ -81,7 +90,7 @@ impl Builder {
         }
         // For the rounding to `f32`.
         let radius = radius * (1.0 + 1e-6);
-        pieces.push(Piece { origin, radius, shape: Shape { vertices: self.vertices, indices: self.indices } });
+        pieces.push(Piece { origin, radius, casts, shape: Shape { vertices: self.vertices, indices: self.indices } });
     }
 }
 

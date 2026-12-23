@@ -54,7 +54,7 @@ pub fn load(
     while let Some(piece) = pieces.pop() {
         let mesh = upload(backend, &piece.shape)?;
         vertices += piece.shape.vertices.len();
-        scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius });
+        scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, casts: piece.casts });
         if began.elapsed().as_secs_f64() > UPLOAD_TIME {
             let share = scenery.len() as f32 / count as f32;
             if !frames.next(backend, devices, MADE + (1.0 - MADE) * share)? {
@@ -102,7 +102,7 @@ impl Frames {
         let (width, height) = (stats.width as f32, stats.height as f32);
         let (x, y, w, h) = (0.35 * width, 0.5 * height, 0.3 * width, (0.006 * height).max(2.0));
         let quads = [Quad::plain(x, y, w, h, RAIL), Quad::plain(x, y, w * share.clamp(0.02, 1.0), h, BAR)];
-        let scene = Scene { camera: &camera(), draws: &[], lines: &[], quads: &quads };
+        let scene = Scene { camera: &Camera::blank(DARK), draws: &[], lines: &[], quads: &quads };
         if backend.draw(&scene).map_err(graphics)? == tb_backend::Frame::Skipped {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -110,17 +110,5 @@ impl Frames {
         self.longest = self.longest.max(now.duration_since(self.before).as_secs_f64());
         self.before = now;
         Ok(true)
-    }
-}
-
-/// It sees nothing but the colour behind everything.
-fn camera() -> Camera {
-    Camera {
-        view_projection: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0],
-        sun_direction: [0.0, 0.0, 1.0],
-        ambient: 1.0,
-        clear_colour: DARK,
-        haze_colour: [0.0; 3],
-        haze_density: 0.0,
     }
 }

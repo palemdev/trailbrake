@@ -280,7 +280,7 @@ static int32_t draw(int32_t mesh, int32_t texture, uint32_t size) {
     Image image = image_create(size, size);
     int32_t code = tb_gfx_offscreen(size, size, &scene, image.rgba);
     if (code == TB_OK) {
-        image_expect(&image, size / 2, size / 2, 255, 255, 255, 0);
+        image_expect_light(&image, size / 2, size / 2, 1, 1, 1, 1);
         image_expect(&image, 1, 1, 200, 100, 0, 1);
     }
     free(image.rgba);

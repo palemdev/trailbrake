@@ -1,7 +1,7 @@
 //! The track as meshes, in colours alone. The ground is the function that wheels stand on, between points on it.
 //!
-//! Nothing lies in the plane of something else: lines on the asphalt and kerbs are parts of the ground's own mesh, the
-//! boxes of the grid lie 12 mm above it, and trees have their shadows 30 mm above the grass.
+//! Nothing lies in the plane of something else: lines on the asphalt and kerbs are parts of the ground's own mesh, and
+//! the boxes of the grid lie 12 mm above it.
 
 mod build;
 mod furniture;
@@ -76,11 +76,11 @@ fn ground_pieces(track: &Track, stations: &Stations, pieces: &mut Vec<Piece>) {
         let mut road = Builder::new();
         stations.road(track, from, to, &mut road);
         stations.kerbs(track, from, to, &mut road);
-        road.finish(pieces);
+        road.finish_flat(pieces);
         for side in 0..2 {
             let mut verge = Builder::new();
             stations.verge(track, from, to, side, &mut verge);
-            verge.finish(pieces);
+            verge.finish_flat(pieces);
         }
     }
     ground::land(track, stations, pieces);

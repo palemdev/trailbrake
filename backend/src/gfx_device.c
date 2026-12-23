@@ -471,6 +471,7 @@ static int32_t context_create_marks(TbContext *context) {
 
 static void context_destroy(TbContext *context) {
     tb_gfx_buffer_destroy(&context->stream);
+    tb_gfx_buffer_destroy(&context->block);
     vkDestroyQueryPool(tb_gfx.device, context->marks, NULL);
     vkDestroyCommandPool(tb_gfx.device, context->pool, NULL);
     *context = (TbContext){0};
@@ -566,9 +567,9 @@ void tb_gfx_context_times(TbContext *context) {
     tb_gfx.times = (TbTimes){
         .images = tb_gfx.times.images + 1,
         .image = ns_between(at[TB_MARK_START], at[TB_MARK_END]),
-        .world = ns_between(at[TB_MARK_START], at[TB_MARK_WORLD]),
-        .shadows = ns_between(at[TB_MARK_WORLD], at[TB_MARK_SHADOWS]),
-        .display = ns_between(at[TB_MARK_SHADOWS], at[TB_MARK_END]),
+        .shadows = ns_between(at[TB_MARK_START], at[TB_MARK_SHADOWS]),
+        .world = ns_between(at[TB_MARK_SHADOWS], at[TB_MARK_WORLD]),
+        .display = ns_between(at[TB_MARK_WORLD], at[TB_MARK_END]),
     };
 }
 
@@ -609,7 +610,7 @@ void tb_gfx_image_barrier(VkCommandBuffer cmd, const TbImageBarrier *barrier) {
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = barrier->image,
-        .subresourceRange = {.aspectMask = barrier->aspect, .levelCount = 1, .layerCount = 1},
+        .subresourceRange = {.aspectMask = barrier->aspect, .levelCount = 1, .layerCount = VK_REMAINING_ARRAY_LAYERS},
     };
     const VkDependencyInfo info = {
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,

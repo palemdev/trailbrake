@@ -1,14 +1,13 @@
 //! Where the camera is, and its matrix.
 
 use math::{clamp, vec3, Mat4, Vec3, FORWARD, LEFT, UP};
-use tb_types::{Body, Camera, CarInfo, Road};
+use tb_types::{Body, Camera, CarInfo, Light, Road};
 
 use super::cabin;
 use super::feel::Feel;
 use super::follow::Follow;
 use super::site::Site;
-use super::sky::{HAZE_DENSITY, HORIZON};
-use super::{Tripod, AMBIENT, SUN};
+use super::Tripod;
 
 /// Nothing nearer is drawn, in m. There is no far limit.
 const NEAR: f64 = 0.1;
@@ -120,7 +119,7 @@ pub(super) fn lens(field: f64, size: (u32, u32)) -> Lens {
     Lens { across: upward / shape, upward, pixels: 0.5 * height * upward }
 }
 
-pub(super) fn camera(eye: &Eye, lens: &Lens) -> Camera {
+pub(super) fn camera(eye: &Eye, lens: &Lens, light: Light) -> Camera {
     let (x, y, z) = (eye.left * -lens.across, eye.up * -lens.upward, eye.forward);
     // The rows are x, y, depth and w. Depth is NEAR / w, so it is 1 at NEAR and 0 at infinity.
     let view_projection = Mat4 {
@@ -131,13 +130,6 @@ pub(super) fn camera(eye: &Eye, lens: &Lens) -> Camera {
             [0.0, 0.0, NEAR, 0.0],
         ],
     };
-    let haze = HORIZON.colour.map(|part| part as f32);
-    Camera {
-        view_projection: view_projection.to_f32(),
-        sun_direction: [SUN.x as f32, SUN.y as f32, SUN.z as f32],
-        ambient: AMBIENT as f32,
-        clear_colour: [haze[0], haze[1], haze[2], 1.0],
-        haze_colour: haze,
-        haze_density: HAZE_DENSITY as f32,
-    }
+    let [red, green, blue] = light.horizon;
+    Camera { view_projection: view_projection.to_f32(), clear_colour: [red, green, blue, 1.0], light }
 }

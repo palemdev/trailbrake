@@ -1,7 +1,7 @@
 //! The world as seen by a camera that follows the car: meshes, transforms and lines, as plain data.
 //!
 //! There are two worlds. Without scenery, the ground is the plane z = 0 with a grid and cones, as on M1a's flat plane.
-//! With scenery, it is what the scenery shows, and the shadows and cameras go by a `Road` or by the wheels. Positions
+//! With scenery, it is what the scenery shows, and the cameras go by a `Road` or by the wheels. Positions
 //! are `f64` until they are relative to the camera, so a picture is as steady far from the origin as near it.
 
 mod body;
@@ -12,10 +12,12 @@ mod follow;
 mod ground;
 mod hull;
 mod landmarks;
+mod light;
 mod mesh;
 mod place;
 mod pose;
 mod scenery;
+mod shadows;
 mod site;
 mod sky;
 #[cfg(test)]
@@ -26,18 +28,17 @@ use camera::{Eye, Lens};
 use feel::Feel;
 use follow::Follow;
 use landmarks::Landmark;
+use light::Underside;
 use math::{clamp, divide_or, vec3, Vec3, IDENTITY};
 use place::Place;
 use pose::Pose;
+use shadows::Shadows;
 use site::{Footing, Site};
-use tb_types::{Camera, CarInfo, Draw, Ground, LineVertex, Mesh, Plane, Road, Segment, Shape, Snapshot};
+use tb_types::{Camera, CarInfo, Draw, LineVertex, Mesh, Plane, Road, Segment, Shape, Snapshot};
 
 /// Towards the sun: (-6, 6, 7) / 11, whose length is 1. It stands 40 degrees high in the afternoon, so that slopes and
 /// the car's sides differ in brightness.
 pub const SUN: Vec3 = Vec3 { x: -0.5454545454545454, y: 0.5454545454545454, z: 0.6363636363636364 };
-/// How bright a surface is that the sun doesn't reach, against 1 for one that faces the sun.
-pub const AMBIENT: f64 = 0.42;
-
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// How far the steering wheel turns for each radian of the front wheels, and at most in rad.
@@ -45,8 +46,6 @@ const STEERING_RATIO: f64 = 12.0;
 const MOST_STEERING: f64 = 7.0;
 /// Below this, a foot only rests on the pedal.
 const BRAKING: f64 = 0.02;
-/// How much nearer to the camera the shadows are on scenery, by their distance. See `place::shadow`.
-const SHADOW_PULL: f64 = 0.01;
 
 /// The shapes that the caller has to upload, in this order.
 pub fn shapes(car: &CarInfo) -> Shapes<Shape> {
@@ -78,27 +77,21 @@ pub fn details(car: &CarInfo) -> Details<Shape> {
         steering_wheel: cabin::steering_wheel(),
         brake_lights: body::brake_lights(car),
         caliper: wheel::caliper(&car.front),
-        body_shadow: body::shadow(car),
-        wheel_shadow: wheel::outline(&car.front),
-        gloom: body::gloom(car),
     }
 }
 
-/// What a picture has beyond the least. Some of the shapes have normals of length 0, which take no light from the sun.
+/// What a picture has beyond the least.
 #[derive(Clone, Copy, Debug)]
 pub struct Details<T> {
     /// Round the camera.
     pub sky: T,
     /// Around the scenery, up to the horizon.
     pub land: T,
-    /// The rest is part of the car, or its shadow.
+    /// The rest is part of the car.
     pub driver: T,
     pub steering_wheel: T,
     pub brake_lights: T,
     pub caliper: T,
-    pub body_shadow: T,
-    pub wheel_shadow: T,
-    pub gloom: T,
 }
 
 impl<T> Details<T> {
@@ -111,9 +104,6 @@ impl<T> Details<T> {
             steering_wheel: change(self.steering_wheel)?,
             brake_lights: change(self.brake_lights)?,
             caliper: change(self.caliper)?,
-            body_shadow: change(self.body_shadow)?,
-            wheel_shadow: change(self.wheel_shadow)?,
-            gloom: change(self.gloom)?,
         })
     }
 }
@@ -148,6 +138,8 @@ pub struct Placed {
     pub origin: Vec3,
     /// No point of the mesh is further from the origin than this, in m.
     pub radius: f64,
+    /// Whether it throws a shadow. The ground needn't, as long as no slope is steeper than the sun's rays.
+    pub casts: bool,
 }
 
 /// What one frame shows apart from the HUD.
@@ -200,8 +192,7 @@ impl Viewer {
         self.scenery = scenery;
     }
 
-    /// The meshes of `details`. Without them there is no sky, no driver, no steering wheel, no brake light and
-    /// nothing dark under the car.
+    /// The meshes of `details`. Without them there is no sky, no driver, no steering wheel and no brake light.
     pub fn set_details(&mut self, details: Details<Mesh>) {
         self.details = Some(details);
     }
@@ -250,7 +241,7 @@ impl Viewer {
     }
 
     /// The same on a road that the scenery shows, such as a `Track`. It keeps the cameras above its ground and out of its
-    /// walls, and the shadows lie on its ground. Without scenery, the road doesn't count.
+    /// walls. Without scenery, the road doesn't count.
     pub fn look_on<R: Road>(
         &mut self,
         road: &R,
@@ -305,121 +296,92 @@ impl Viewer {
         };
         let lens = camera::lens(eye.field, size);
         let has_scenery = !self.scenery.is_empty();
+        let shadows = Shadows::new(vec3(pose.body.position.x, pose.body.position.y, below.point.z), &eye);
+        let (middle, half) = body::underside_of(&self.car);
+        let orientation = pose.body.orientation;
+        let middle = pose.body.position - eye.position + orientation.rotate(middle);
+        let light = light::light(eye.position, &shadows, &Underside { middle, orientation, half });
         Picture {
-            camera: camera::camera(&eye, &lens),
-            draws: self.draws(pose, latest, &eye, &lens, &site, meshes),
+            camera: camera::camera(&eye, &lens, light),
+            draws: self.draws(pose, latest, &eye, &lens, &shadows, meshes),
             lines: if has_scenery { Vec::new() } else { ground::grid(&eye, lens.pixels, pose.body.velocity) },
         }
     }
 
-    fn draws<R: Road>(
+    fn draws(
         &self,
         pose: &Pose,
         latest: &Snapshot,
         eye: &Eye,
         lens: &Lens,
-        site: &Site<R>,
+        shadows: &Shadows,
         meshes: &Shapes<Mesh>,
     ) -> Vec<Draw> {
         let mut draws = Vec::new();
         let still = |position: Vec3| Place { position, orientation: IDENTITY, scale: vec3(1.0, 1.0, 1.0) };
         if self.scenery.is_empty() {
             // It goes with the camera. Only the lines and landmarks on it stand still.
-            draws.push(clear(meshes.ground, &still(vec3(0.0, 0.0, -eye.position.z))));
+            draws.push(Draw::new(meshes.ground, place::matrix(&still(vec3(0.0, 0.0, -eye.position.z))), WHITE));
         }
-        self.car_draws(&mut draws, pose, latest, eye.position, site, meshes);
+        self.car_draws(&mut draws, pose, latest, eye.position, meshes);
         if self.scenery.is_empty() {
-            let ground = Ground { point: vec3(0.0, 0.0, -eye.position.z), normal: math::UP, surface: Plane::FLAT.surface };
             for landmark in &self.landmarks {
+                let foot = vec3(landmark.x, landmark.y, 0.0);
                 let cone = Place {
-                    position: vec3(landmark.x, landmark.y, 0.0) - eye.position,
+                    position: foot - eye.position,
                     orientation: IDENTITY,
                     scale: vec3(landmark.width, landmark.width, landmark.height),
                 };
-                draws.push(Draw::new(meshes.cone, place::matrix(&cone), landmark.tint));
-                draws.push(shadow(meshes.cone, &cone, &ground, 0.0));
+                let flags = shadows.flags(foot, landmark.width.max(landmark.height) * 1.5);
+                draws.push(Draw { flags, ..Draw::new(meshes.cone, place::matrix(&cone), landmark.tint) });
             }
         } else {
-            scenery::draws(&mut draws, &self.scenery, eye, lens);
+            scenery::draws(&mut draws, &self.scenery, eye, lens, shadows);
         }
         // Last, since most of it is behind something.
         if let Some(details) = &self.details {
             if !self.scenery.is_empty() {
                 let land = still(vec3(0.0, 0.0, self.land_height - eye.position.z));
-                draws.push(clear(details.land, &land));
+                draws.push(Draw::new(details.land, place::matrix(&land), WHITE));
             }
-            draws.push(clear(details.sky, &still(math::ZERO)));
+            draws.push(Draw::new(details.sky, place::matrix(&still(math::ZERO)), WHITE));
         }
         draws
     }
 
-    fn car_draws<R: Road>(
-        &self,
-        draws: &mut Vec<Draw>,
-        pose: &Pose,
-        latest: &Snapshot,
-        eye: Vec3,
-        site: &Site<R>,
-        meshes: &Shapes<Mesh>,
-    ) {
-        let pull = if self.scenery.is_empty() { 0.0 } else { SHADOW_PULL };
-        let (body_shadow, wheel_shadow) = match &self.details {
-            Some(details) => (details.body_shadow, details.wheel_shadow),
-            None => (meshes.body, meshes.wheel),
+    /// All of it is in the smallest shadow map, which goes with the car.
+    fn car_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, latest: &Snapshot, eye: Vec3, meshes: &Shapes<Mesh>) {
+        const NEAR: u32 = Draw::MAPS[0];
+        let mut add = |mesh: Mesh, place: &Place, flags: u32| {
+            draws.push(Draw { flags, ..Draw::new(mesh, place::matrix(place), WHITE) });
         };
-        // The ground where the sun throws the shadow of a point.
-        let landing = |point: Vec3| {
-            let below = site.ground(point);
-            let drop = (point - below.point).dot(below.normal) / SUN.dot(below.normal).max(0.15);
-            let mut ground = site.ground(point - SUN * clamp(drop, 0.0, 30.0));
-            ground.point = ground.point - eye;
-            ground
-        };
-
-        let body = Place { position: pose.body.position - eye, orientation: pose.body.orientation, scale: vec3(1.0, 1.0, 1.0) };
-        let ground = landing(pose.body.position);
-        let place = place::matrix(&body);
-        draws.push(Draw::new(meshes.body, place, WHITE));
-        draws.push(shadow(body_shadow, &body, &ground, pull));
+        let whole = vec3(1.0, 1.0, 1.0);
+        let body = Place { position: pose.body.position - eye, orientation: pose.body.orientation, scale: whole };
+        add(meshes.body, &body, NEAR);
         // One mesh serves both axles.
         let rear = divide_or(self.car.rear.wheel_radius, self.car.front.wheel_radius, 1.0);
         for i in 0..4 {
             let size = if i < 2 { 1.0 } else { rear };
             let position = pose.wheels[i].position - eye;
-            let wheel = Place { position, orientation: pose.wheels[i].orientation, scale: vec3(size, 1.0, size) };
-            draws.push(Draw::new(meshes.wheel, place::matrix(&wheel), WHITE));
-            let ground = landing(pose.wheels[i].position);
-            draws.push(shadow(wheel_shadow, &wheel, &ground, pull));
+            add(meshes.wheel, &Place { position, orientation: pose.wheels[i].orientation, scale: vec3(size, 1.0, size) }, NEAR);
         }
         let Some(details) = &self.details else { return };
 
         for wheel in &pose.wheels {
-            let hub = Place { position: wheel.position - eye, orientation: wheel.hub, scale: vec3(1.0, 1.0, 1.0) };
-            draws.push(Draw::new(details.caliper, place::matrix(&hub), WHITE));
+            add(details.caliper, &Place { position: wheel.position - eye, orientation: wheel.hub, scale: whole }, NEAR);
         }
-        if self.angle != Angle::Cockpit {
-            draws.push(Draw::new(details.driver, place, WHITE));
-        }
+        // From their own eyes, only the driver's shadow shows.
+        let is_inside = self.tripod.is_none() && self.angle == Angle::Cockpit;
+        add(details.driver, &body, if is_inside { NEAR | Draw::UNSEEN } else { NEAR });
         let turned = clamp(pose.steer * STEERING_RATIO, -MOST_STEERING, MOST_STEERING);
         let steering_wheel = Place {
             position: body.position + body.orientation.rotate(cabin::wheel_place(&self.car)),
             orientation: body.orientation.times(cabin::wheel_turn(turned)),
-            scale: vec3(1.0, 1.0, 1.0),
+            scale: whole,
         };
-        draws.push(Draw::new(details.steering_wheel, place::matrix(&steering_wheel), WHITE));
+        add(details.steering_wheel, &steering_wheel, NEAR);
         if latest.control.brake > BRAKING {
-            draws.push(Draw::new(details.brake_lights, place, WHITE));
-        }
-        // It shrinks away as the car leaves the ground or tips over.
-        let height = (body.position - ground.point).dot(ground.normal) - self.car.mass_height;
-        let upright = body.orientation.rotate(math::UP).dot(ground.normal);
-        let size = 1.0 - (clamp(height - 0.08, 0.0, 0.4) + clamp(0.97 - upright, 0.0, 0.4)) / 0.4;
-        if size > 0.0 {
-            let gloom = Place { scale: vec3(size, size, 1.0), ..body };
-            let mut gloom = shadow(details.gloom, &gloom, &ground, pull);
-            // Its mesh has the strength for level ground already.
-            gloom.tint[3] /= sunlight(math::UP) as f32;
-            draws.push(gloom);
+            add(details.brake_lights, &body, 0);
         }
     }
 }
@@ -427,20 +389,4 @@ impl Viewer {
 fn pose_between(previous: &Snapshot, latest: &Snapshot, share: f64) -> Pose {
     let start = if previous.epoch == latest.epoch { previous } else { latest };
     pose::blend_snapshots(start, latest, clamp(share, 0.0, 1.0))
-}
-
-/// How much of the light on a surface is the sun's own, which is what a shadow takes.
-fn sunlight(normal: Vec3) -> f64 {
-    let sun = (1.0 - AMBIENT) * SUN.dot(normal).max(0.0);
-    sun / (sun + AMBIENT)
-}
-
-fn shadow(mesh: Mesh, place: &Place, ground: &Ground, pull: f64) -> Draw {
-    let tint = [1.0, 1.0, 1.0, sunlight(ground.normal) as f32];
-    Draw { flags: Draw::SHADOW, ..Draw::new(mesh, place::shadow(place, ground, pull), tint) }
-}
-
-/// What has the haze in its own colours.
-fn clear(mesh: Mesh, place: &Place) -> Draw {
-    Draw { flags: Draw::CLEAR, ..Draw::new(mesh, place::matrix(place), WHITE) }
 }

@@ -71,9 +71,30 @@ uint8_t srgb(float linear) {
     return (uint8_t)lroundf(value * 255.0f);
 }
 
+// A copy of `display` in light.glsl, with the numbers written out.
+void image_expect_light(const Image *image, uint32_t x, uint32_t y, float r, float g, float b, int tolerance) {
+    float peak = fmaxf(r, fmaxf(g, b)), light[3] = {r, g, b};
+    if (peak > 0.72f) {
+        float shown = 1 - 0.0784f / (peak - 0.44f);
+        float pale = 1 - 1 / (0.15f * (peak - shown) + 1);
+        for (int i = 0; i < 3; i++) {
+            light[i] = light[i] * shown / peak * (1 - pale) + shown * pale;
+        }
+    }
+    image_expect(image, x, y, srgb(light[0]), srgb(light[1]), srgb(light[2]), tolerance);
+}
+
 TbCamera camera_create(uint32_t width, uint32_t height) {
     const float near = 0.1f;
-    TbCamera camera = {.sun_direction = {-1, 0, 0}, .ambient = 0.25f, .clear_colour = {0.05f, 0.1f, 0.2f, 1}};
+    TbCamera camera = {
+        .clear_colour = {0.05f, 0.1f, 0.2f, 1},
+        .light = {
+            .sun_direction = {-1, 0, 0},
+            .sun_colour = {0.75f, 0.75f, 0.75f},
+            .from_above = {0.25f, 0.25f, 0.25f},
+            .from_below = {0.25f, 0.25f, 0.25f},
+        },
+    };
     float *m = camera.view_projection;
     m[3] = 1;                             // w = x
     m[4] = -(float)height / (float)width; // right is -y
@@ -95,18 +116,41 @@ TbDraw draw_at(int32_t mesh, const float scale[3], const float position[3], cons
     return draw;
 }
 
-int32_t square_create(const float colour[4]) {
+void map_place(TbLight *light, uint32_t map, const float middle[3], float half, float depth) {
+    const float *sun = light->sun_direction;
+    const float axes[3][3] = {{sun[1], -sun[0], 0}, {0, 0, 1}, {sun[0], sun[1], sun[2]}};
+    const float scale[3] = {1 / half, 1 / half, 0.5f / depth}, offset[3] = {0, 0, 0.5f};
+    float *m = light->maps[map];
+    for (int row = 0; row < 3; row++) {
+        m[12 + row] = offset[row];
+        for (int i = 0; i < 3; i++) {
+            m[i * 4 + row] = axes[row][i] * scale[row];
+            m[12 + row] -= axes[row][i] * scale[row] * middle[i];
+        }
+    }
+    m[15] = 1;
+}
+
+static int32_t square_with(const float colour[3], uint32_t surface) {
     TbVertex vertices[4];
     for (int i = 0; i < 4; i++) {
         vertices[i] = (TbVertex){
             .position = {0, i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f},
             .normal = {-1, 0, 0},
             .colour = {colour[0], colour[1], colour[2]},
-            .surface = (uint32_t)lroundf(colour[3] * 255) << 8,
+            .surface = surface,
         };
     }
     const uint32_t indices[] = {0, 1, 2, 2, 1, 3};
     return tb_gfx_mesh_create(vertices, 4, indices, 6);
+}
+
+int32_t square_create(const float colour[4]) {
+    return square_with(colour, (uint32_t)lroundf(colour[3] * 255) << 8 | TB_MATERIAL_PLAIN);
+}
+
+int32_t plate_create(const float colour[3], uint32_t material) {
+    return square_with(colour, 255u << 8 | material);
 }
 
 int32_t cube_create(void) {
@@ -116,7 +160,7 @@ int32_t cube_create(void) {
         uint32_t axis = face / 2;
         float side = face & 1 ? 1.0f : -1.0f;
         for (uint32_t i = 0; i < 4; i++) {
-            TbVertex vertex = {.colour = {1, 1, 1}};
+            TbVertex vertex = {.colour = {1, 1, 1}, .surface = 255u << 8};
             vertex.position[axis] = side;
             vertex.position[(axis + 1) % 3] = i & 1 ? 1.0f : -1.0f;
             vertex.position[(axis + 2) % 3] = i & 2 ? 1.0f : -1.0f;

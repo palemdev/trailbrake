@@ -1,4 +1,4 @@
-// The sizes and offsets of the interface's structs, and the numbers of the materials, in the order of tb_backend's layout.rs.
+// The sizes and offsets of the interface's structs, the flags of a draw and the numbers of the materials, in the order of tb_backend's layout.rs.
 #include "tb_backend.h"
 
 #define SIZE(type) sizeof(type)
@@ -24,12 +24,18 @@ static const uint64_t TABLE[] = {
     SIZE(TbQuad), AT(TbQuad, x), AT(TbQuad, y), AT(TbQuad, w), AT(TbQuad, h), AT(TbQuad, u0), AT(TbQuad, v0),
     AT(TbQuad, u1), AT(TbQuad, v1), AT(TbQuad, colour), AT(TbQuad, texture), AT(TbQuad, flags),
 
-    SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, sun_direction), AT(TbCamera, ambient),
-    AT(TbCamera, clear_colour), AT(TbCamera, haze_colour), AT(TbCamera, haze_density),
+    SIZE(TbLight), AT(TbLight, sun_direction), AT(TbLight, haze_density), AT(TbLight, sun_colour), AT(TbLight, tree_line),
+    AT(TbLight, horizon), AT(TbLight, middle), AT(TbLight, zenith), AT(TbLight, glow), AT(TbLight, from_above),
+    AT(TbLight, from_below), AT(TbLight, trees), AT(TbLight, eye), AT(TbLight, maps),
+    AT(TbLight, car), AT(TbLight, car_size),
+
+    SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, clear_colour), AT(TbCamera, light),
+
+    TB_DRAW_MAP_NEAR, TB_DRAW_MAP_MIDDLE, TB_DRAW_MAP_FAR, TB_DRAW_UNSEEN,
 
     TB_MATERIAL_PLAIN, TB_MATERIAL_GLOW, TB_MATERIAL_PAINT, TB_MATERIAL_PLASTIC, TB_MATERIAL_RUBBER, TB_MATERIAL_METAL,
     TB_MATERIAL_GLASS, TB_MATERIAL_ASPHALT, TB_MATERIAL_LINE, TB_MATERIAL_KERB, TB_MATERIAL_CONCRETE, TB_MATERIAL_GRAVEL,
-    TB_MATERIAL_GRASS, TB_MATERIAL_LEAVES, TB_MATERIAL_STEEL,
+    TB_MATERIAL_GRASS, TB_MATERIAL_LEAVES, TB_MATERIAL_STEEL, TB_MATERIAL_SKY,
 };
 
 uint64_t tb_layout_count(void);

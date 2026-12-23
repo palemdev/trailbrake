@@ -38,7 +38,6 @@
 #define MAX_AUDIO_RATE 192000u
 #define ALL_INIT_FLAGS (TB_INIT_VALIDATION | TB_INIT_HEADLESS | TB_INIT_NO_AUDIO | TB_INIT_VSYNC \
     | TB_INIT_FULLSCREEN)
-#define ALL_DRAW_FLAGS (TB_DRAW_SHADOW | TB_DRAW_CLEAR)
 #define TITLE_BYTES 256u       // with the terminating zero; well below Wayland's 4096-byte messages
 #define SHADER_DIR_BYTES 4096u // Linux's PATH_MAX, which counts the terminating zero too
 
@@ -48,7 +47,7 @@ _Static_assert(sizeof(TbEvent) == 32, "TbEvent");
 _Static_assert(sizeof(TbStats) == 72, "TbStats");
 _Static_assert(sizeof(TbVertex) == 40 && offsetof(TbVertex, surface) == 9 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
-_Static_assert(sizeof(TbCamera) == 28 * sizeof(float), "TbCamera");
+_Static_assert(sizeof(TbCamera) == 119 * sizeof(float), "TbCamera");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, mesh) == 20 * sizeof(float), "TbDraw");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, texture) == 12 * sizeof(float), "TbQuad");
 _Static_assert(sizeof(size_t) == 8, "products of checked lengths need 64 bits");
@@ -153,9 +152,7 @@ static bool within_one(float value) {
 
 // Finite, and with a haze that can only take light away.
 static bool valid_camera(const TbCamera *camera) {
-    const float *haze = camera->haze_colour;
-    return all_finite(camera, sizeof(TbCamera) / sizeof(float))
-        && within_one(haze[0]) && within_one(haze[1]) && within_one(haze[2]) && within_one(camera->haze_density);
+    return all_finite(camera, sizeof(TbCamera) / sizeof(float)) && within_one(camera->light.haze_density);
 }
 
 // Checks all of a scene but its handles, and replaces the addresses of empty slices by null. The other
@@ -173,7 +170,7 @@ static bool valid_scene(TbScene *scene) {
     if (!valid_camera(scene->camera)) return false;
     for (size_t i = 0; i < scene->draw_count; i++) {
         const TbDraw *draw = &scene->draws[i];
-        if ((draw->flags & ~ALL_DRAW_FLAGS) != 0
+        if ((draw->flags & ~TB_DRAW_ALL_FLAGS) != 0
             || !all_finite(draw, offsetof(TbDraw, mesh) / sizeof(float))) return false;
     }
     for (size_t i = 0; i < scene->quad_count; i++) {

@@ -4,16 +4,13 @@ use tb_types::{Barrier, Ground, Surface};
 
 use super::*;
 
-const DETAILS: Details<Mesh> = Details {
+pub(super) const DETAILS: Details<Mesh> = Details {
     sky: Mesh(11),
     land: Mesh(12),
     driver: Mesh(13),
     steering_wheel: Mesh(14),
     brake_lights: Mesh(15),
     caliper: Mesh(16),
-    body_shadow: Mesh(17),
-    wheel_shadow: Mesh(18),
-    gloom: Mesh(20),
 };
 
 /// A plane, with a wall across it if there is one.
@@ -57,10 +54,10 @@ fn standing_on(slope: &Slope, heading: f64) -> Snapshot {
     snapshot
 }
 
-fn on_scenery() -> Viewer {
+pub(super) fn on_scenery() -> Viewer {
     let mut viewer = Viewer::new(&car());
     viewer.set_details(DETAILS);
-    viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0 }]);
+    viewer.set_scenery(vec![Placed { mesh: Mesh(50), origin: vec3(10.0, 0.0, 7.0), radius: 30.0, casts: false }]);
     viewer
 }
 
@@ -68,12 +65,12 @@ fn on_road(viewer: &mut Viewer, road: &Slope, snapshot: &Snapshot) -> Picture {
     viewer.look_on(road, snapshot, snapshot, 1.0, FRAME, SIZE, &MESHES)
 }
 
-fn draw_of(picture: &Picture, mesh: Mesh) -> Option<&Draw> {
+pub(super) fn draw_of(picture: &Picture, mesh: Mesh) -> Option<&Draw> {
     picture.draws.iter().find(|draw| draw.mesh == mesh)
 }
 
 /// Where the camera is in the world.
-fn eye_of(picture: &Picture, snapshot: &Snapshot) -> Vec3 {
+pub(super) fn eye_of(picture: &Picture, snapshot: &Snapshot) -> Vec3 {
     match draw_of(picture, MESHES.body) {
         Some(body) => snapshot.body.position - place_of(body),
         None => ZERO,
@@ -105,7 +102,7 @@ fn draws_only_pieces_that_can_be_seen() {
     let mut pieces = Vec::new();
     let mut add = |x: f64, y: f64, radius: f64| {
         let mesh = Mesh(100 + pieces.len() as i32);
-        pieces.push(Placed { mesh, origin: vec3(x, y, 0.0), radius });
+        pieces.push(Placed { mesh, origin: vec3(x, y, 0.0), radius, casts: false });
     };
     add(100.0, 0.0, 10.0);
     add(-30.0, 0.0, 10.0);
@@ -178,55 +175,11 @@ fn leaves_open_what_two_wheels_cannot_tell() {
 }
 
 #[test]
-fn shadows_lie_on_a_slope() {
-    let slope = Slope::new(vec3(-0.08, 0.10, 1.0));
-    let snapshot = standing_on(&slope, 0.8);
-    let picture = on_road(&mut on_scenery(), &slope, &snapshot);
-    let eye = eye_of(&picture, &snapshot);
-    let mut count = 0;
-    for draw in &picture.draws {
-        if draw.mesh == DETAILS.body_shadow || draw.mesh == DETAILS.wheel_shadow {
-            count += 1;
-            // Along the ray from the camera, it is 1% nearer than a place 6 mm above the ground.
-            let place = eye + place_of(draw) * (1.0 / 0.99);
-            assert!(near((place - slope.ground.point).dot(slope.ground.normal), 0.006, 1e-5));
-            for axis in 0..3 {
-                assert!(near(axis_of(draw, axis).dot(slope.ground.normal), 0.0, 1e-6));
-            }
-            // It takes a little more light than on level ground, since this slope faces the sun.
-            assert!(draw.flags == Draw::SHADOW && draw.tint[3] > 0.47 && draw.tint[3] < 0.52);
-        }
-    }
-    assert!(count == 5);
-    // The shadow of the centre of mass is straight away from the sun.
-    let shadow = draw_of(&picture, DETAILS.body_shadow).map_or(ZERO, place_of);
-    let way = (eye + shadow * (1.0 / 0.99) - snapshot.body.position).normalized_or(UP);
-    assert!(are_near(way, -SUN, 1e-4));
-}
-
-#[test]
-fn the_haze_is_in_front_of_all_but_the_background() {
+fn there_is_haze_and_its_colour_is_the_horizons() {
     let slope = Slope::new(UP);
-    let picture = on_road(&mut on_scenery(), &slope, &standing_on(&slope, 0.0));
-    assert!(picture.camera.haze_density > 0.0 && picture.camera.haze_density < 0.001);
-    for draw in &picture.draws {
-        let is_background = draw.mesh == DETAILS.sky || draw.mesh == DETAILS.land;
-        assert!((draw.flags & Draw::CLEAR != 0) == is_background);
-    }
-    // The plane has its own.
-    let plane = look(&mut Viewer::new(&car()), &at_rest(), FRAME);
-    assert!(plane.draws[0].flags == Draw::CLEAR && plane.draws[1].flags == 0);
-}
-
-#[test]
-fn the_dark_under_the_car_goes_when_it_flies() {
-    let gloom_at = |height: f64| {
-        let snapshot = moved(&at_rest(), vec3(0.0, 0.0, height));
-        let mut viewer = Viewer::new(&car());
-        viewer.set_details(DETAILS);
-        draw_of(&look(&mut viewer, &snapshot, FRAME), DETAILS.gloom).map_or(0.0, |draw| axis_of(draw, 0).length())
-    };
-    assert!(near(gloom_at(0.0), 1.0, 1e-6) && near(gloom_at(0.28), 0.5, 1e-6) && gloom_at(0.6) == 0.0);
+    let Camera { light, clear_colour, .. } = on_road(&mut on_scenery(), &slope, &standing_on(&slope, 0.0)).camera;
+    assert!(light.haze_density > 0.0 && light.haze_density < 0.001);
+    assert!(clear_colour[..3] == light.horizon && clear_colour[3] == 1.0);
 }
 
 #[test]
@@ -344,7 +297,7 @@ fn the_steering_wheel_turns_with_the_wheels() {
         let place = place_of(wheel);
         assert!(place.x > 0.35 && place.x < 0.75 && near(place.y, 0.0, 1e-6) && place.z < -0.25 && place.z > -0.55);
         // The driver's own helmet would be in the way.
-        assert!(draw_of(&picture, DETAILS.driver).is_none());
+        assert!(draw_of(&picture, DETAILS.driver).is_some_and(|draw| draw.flags & Draw::UNSEEN != 0));
     }
 }
 

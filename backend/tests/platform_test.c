@@ -105,7 +105,7 @@ static void *garbage(void) {
 static TbCamera good_camera(void) {
     TbCamera camera;
     memset(&camera, 0, sizeof camera);
-    camera.sun_direction[2] = 1.0f;
+    camera.light.sun_direction[2] = 1.0f;
     return camera;
 }
 
@@ -529,25 +529,24 @@ static void test_arguments(void) {
         }
     }
     CHECK(FRAME() == TB_OK);
-    for (uint32_t flags = 0; flags <= (TB_DRAW_SHADOW | TB_DRAW_CLEAR); flags++) {
+    for (uint32_t flags = 0; flags <= TB_DRAW_ALL_FLAGS; flags++) {
         draw.flags = flags;
         CHECK(FRAME() == TB_OK);
     }
-    for (int bit = 2; bit < 32; bit++) {
-        draw.flags = 1u << bit | TB_DRAW_SHADOW;
+    for (int bit = 4; bit < 32; bit++) {
+        draw.flags = 1u << bit | TB_DRAW_MAP_NEAR;
         CHECK(FRAME() == TB_ERR_ARGUMENT);
     }
     draw.flags = 0;
-    float *const haze[] = { &camera.haze_colour[0], &camera.haze_colour[1], &camera.haze_colour[2],
-        &camera.haze_density };
-    for (size_t i = 0; i < COUNT(haze); i++) {
+    {
+        float *const haze = &camera.light.haze_density;
         const float good[] = { 1.0f, 0.5f, 1e-45f, -0.0f, 0.0f }, bad[] = { -1e-45f, 1.0000001f, -1.0f, 3e38f };
         for (size_t k = 0; k < COUNT(bad); k++) {
-            *haze[i] = bad[k];
+            *haze = bad[k];
             CHECK(FRAME() == TB_ERR_ARGUMENT);
         }
         for (size_t k = 0; k < COUNT(good); k++) {
-            *haze[i] = good[k];
+            *haze = good[k];
             CHECK(FRAME() == TB_OK);
         }
     }
@@ -1173,22 +1172,19 @@ static int32_t pick(const int32_t *handles, bool hostile, bool *known) {
 static void fuzz_scene(void) {
     bool hostile = one_in(2);
     TbCamera camera;
-    fill_floats(&camera, 28, hostile);
-    bool valid = floats_finite(&camera, 28);
-    float *const haze[] = { &camera.haze_colour[0], &camera.haze_colour[1], &camera.haze_colour[2],
-        &camera.haze_density };
-    for (size_t i = 0; i < COUNT(haze); i++) {
-        if (isfinite(*haze[i]) && !(hostile && one_in(30))) *haze[i] = (float)below(1001) / 1000.0f;
-        valid = valid && *haze[i] >= 0.0f && *haze[i] <= 1.0f;
-    }
+    fill_floats(&camera, sizeof camera / 4, hostile);
+    bool valid = floats_finite(&camera, sizeof camera / 4);
+    float *const haze = &camera.light.haze_density;
+    if (isfinite(*haze) && !(hostile && one_in(30))) *haze = (float)below(1001) / 1000.0f;
+    valid = valid && *haze >= 0.0f && *haze <= 1.0f;
 
     Slice draws = make_slice(sizeof(TbDraw), 20, TB_MAX_DRAWS, hostile);
     TbDraw *draw = draws.memory;
     for (size_t i = 0; draw != NULL && i < draws.length; i++) {
         fill_floats(&draw[i], 20, hostile);
         draw[i].mesh = pick(fuzz_meshes, hostile, &valid);
-        draw[i].flags = hostile && one_in(50) ? hostile_u32() : below(4);
-        valid = valid && draw[i].flags < 4 && floats_finite(&draw[i], 20) && draw[i].mesh >= 0;
+        draw[i].flags = hostile && one_in(50) ? hostile_u32() : below(TB_DRAW_ALL_FLAGS + 1);
+        valid = valid && draw[i].flags <= TB_DRAW_ALL_FLAGS && floats_finite(&draw[i], 20) && draw[i].mesh >= 0;
     }
     Slice lines = make_slice(sizeof(TbLineVertex), 60, TB_MAX_LINE_VERTICES, hostile);
     if (lines.memory != NULL) {

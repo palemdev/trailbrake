@@ -8,6 +8,7 @@
 //   gfx_shader.c     SPIR-V files
 //   gfx_pipeline.c   pipelines and their layout
 //   gfx_swapchain.c  surface and swapchain
+//   gfx_shadow.c     the shadow maps
 //   gfx_render.c     recording a scene, window frames, offscreen images
 //
 // How the GPU is synchronised: everything goes to one queue. Each submission signals the next value,
@@ -73,10 +74,13 @@ typedef enum TbMemory {
     TB_MEMORY_READBACK, // the CPU reads it
 } TbMemory;
 
-// These two leave `out` zeroed on failure. The destroy functions accept a zeroed object and zero it.
+// These three leave `out` zeroed on failure. The destroy functions accept a zeroed object and zero it.
 int32_t tb_gfx_buffer_create(VkDeviceSize size, VkBufferUsageFlags usage, TbMemory memory, TbBuffer *out);
 int32_t tb_gfx_image_create(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples,
                             VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out);
+// The same as an array of `layers` images, whose view shows them all. 0 is one image that is no array.
+int32_t tb_gfx_layers_create(VkExtent2D extent, uint32_t layers, VkFormat format, VkSampleCountFlagBits samples,
+                             VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out);
 void tb_gfx_buffer_destroy(TbBuffer *buffer);
 void tb_gfx_image_destroy(TbImage *image);
 void tb_gfx_memory_shutdown(void); // frees every block
@@ -118,6 +122,8 @@ typedef struct TbContext {
     VkCommandBuffer cmd;
     uint64_t serial; // of its last submission
     TbBuffer stream; // draws, lines and quads of a frame, or the staging buffer of an upload
+    TbBuffer block;            // a TbFrameBlock; null for uploads, as the next two
+    VkDescriptorSet block_set; // belongs to frame_pool
     VkQueryPool marks; // null for uploads, and if the GPU has no clock
     bool marked;       // its last submission wrote all marks, and nobody has read them
 } TbContext;
@@ -125,8 +131,8 @@ typedef struct TbContext {
 // Moments at which the GPU has finished all that came before.
 typedef enum TbMark {
     TB_MARK_START,
-    TB_MARK_WORLD,
     TB_MARK_SHADOWS,
+    TB_MARK_WORLD,
     TB_MARK_END,
     TB_MARK_COUNT
 } TbMark;
@@ -142,6 +148,13 @@ typedef struct TbAttachments {
     TbImage colour; // multisampled; null if the device has no 4x MSAA
     TbImage depth;
 } TbAttachments;
+
+typedef struct TbMaps {
+    TbImage image; // one layer for each map
+    VkImageView layers[TB_SHADOW_MAPS];
+    VkSampler sampler; // compares a depth with the map's
+    uint32_t side;     // in texels
+} TbMaps;
 
 // Everything of one offscreen image. It is only kept if the GPU didn't finish in time.
 typedef struct TbOffscreen {
@@ -185,7 +198,7 @@ typedef struct TbChain {
 typedef enum TbShader {
     TB_SHADER_MESH_VERT,
     TB_SHADER_MESH_FRAG,
-    TB_SHADER_SHADOW_FRAG,
+    TB_SHADER_MAP_VERT,
     TB_SHADER_LINE_VERT,
     TB_SHADER_LINE_FRAG,
     TB_SHADER_QUAD_VERT,
@@ -193,17 +206,28 @@ typedef enum TbShader {
     TB_SHADER_COUNT
 } TbShader;
 
-typedef struct TbPush {
-    float view_projection[16];
-    float sun[4];  // towards it, and the ambient light
-    float haze[4]; // its colour, and its density
-} TbPush;
+// The uniform block of light.glsl.
+typedef struct TbFrameBlock {
+    float sun[4];
+    float sunlight[4];
+    float horizon[4];
+    float middle[4];
+    float zenith[4];
+    float glow[4];
+    float from_above[4];
+    float from_below[4];
+    float trees[4];
+    float eye[4];
+    float maps[TB_SHADOW_MAPS][16];
+    float car[16];
+    float car_size[4];
+    float texels[4]; // of each map, in m
+} TbFrameBlock;
 
 typedef enum TbPipeline {
     TB_PIPELINE_MESH,
     TB_PIPELINE_LINE,
-    TB_PIPELINE_SHADOW_FIND,  // the two passes of shadow.frag
-    TB_PIPELINE_SHADOW_APPLY,
+    TB_PIPELINE_MAP,
     TB_PIPELINE_QUAD,
     TB_PIPELINE_COUNT
 } TbPipeline;
@@ -245,6 +269,9 @@ typedef struct TbGfx {
     VkSampler sampler;
     VkDescriptorSetLayout set_layout;
     VkDescriptorPool set_pool;
+    VkDescriptorSetLayout frame_layout; // set 1: what is the same for a whole image
+    VkDescriptorPool frame_pool;
+    TbMaps maps;
     VkPipelineLayout pipeline_layout;
     VkFormat format; // of what the pipelines draw into: 8-bit sRGB, as BGRA or RGBA
     VkPipeline pipelines[TB_PIPELINE_COUNT];
@@ -322,7 +349,7 @@ int32_t tb_gfx_shaders_load(const char *shader_dir);
 // what the instructions mean.
 bool tb_gfx_spirv_valid(const uint32_t *words, size_t count, uint32_t model);
 
-int32_t tb_gfx_pipeline_init(void); // sampler and layouts
+int32_t tb_gfx_pipeline_init(void); // samplers, layouts, shadow maps, and the contexts' uniform blocks
 int32_t tb_gfx_pipeline_set_format(VkFormat format); // makes the pipelines if the format is new
 void tb_gfx_pipeline_shutdown(void);
 
@@ -330,6 +357,14 @@ void tb_gfx_pipeline_shutdown(void);
 
 int32_t tb_gfx_attachments_create(VkExtent2D extent, TbAttachments *out);
 void tb_gfx_attachments_destroy(TbAttachments *attachments);
+
+int32_t tb_gfx_maps_create(void); // a failure leaves what tb_gfx_maps_destroy takes
+void tb_gfx_maps_destroy(void);
+// Draws all maps, and leaves them ready to be read by fragment shaders. Not inside of a rendering.
+void tb_gfx_maps_record(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene);
+// Records the draws whose flags, as far as they are in `mask`, are `wanted`. `stream` begins with all draws.
+void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline, uint32_t mask,
+                         uint32_t wanted);
 
 void tb_gfx_offscreen_free(void); // all but the context
 

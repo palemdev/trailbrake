@@ -6,16 +6,17 @@ use tb_types::{AidsReport, AxleInfo, Body, ControlInput, SurfaceKind, Wheel};
 use super::pose::blend_snapshots;
 use super::*;
 
+mod light;
 mod world;
 
 const PI: f64 = std::f64::consts::PI;
 const SIZE: (u32, u32) = (1280, 720);
 const FRAME: f64 = 1.0 / 60.0;
 const MESHES: Shapes<Mesh> = Shapes { body: Mesh(1), wheel: Mesh(2), ground: Mesh(3), cone: Mesh(4) };
-/// Where the draws of a picture are: the ground, then the body, the wheels and the landmarks, each with its shadow.
+/// Where the draws of a picture are: the ground, then the body, the wheels and the landmarks.
 const BODY: usize = 1;
-const FIRST_WHEEL: usize = 3;
-const FIRST_LANDMARK: usize = 11;
+const FIRST_WHEEL: usize = 2;
+const FIRST_LANDMARK: usize = 6;
 
 fn axle(position: f64) -> AxleInfo {
     AxleInfo {
@@ -150,6 +151,10 @@ fn is_finite(picture: &Picture) -> bool {
         }
         is_finite = is_finite && line.colour[3] >= 0.0 && line.colour[3] <= 1.0;
     }
+    let light = &picture.camera.light;
+    for x in light.maps.iter().flatten().chain(&light.car).chain(&light.car_size).chain(&light.eye) {
+        is_finite = is_finite && x.is_finite();
+    }
     is_finite && picture.lines.len() % 2 == 0
 }
 
@@ -172,7 +177,7 @@ fn all_shapes() -> Vec<Shape> {
         all.push(shape);
         Ok(())
     });
-    assert!(more.is_ok() && all.len() == 13);
+    assert!(more.is_ok() && all.len() == 10);
     all
 }
 
@@ -188,9 +193,7 @@ fn shapes_are_whole() {
             assert!((*index as usize) < shape.vertices.len());
         }
         for vertex in &shape.vertices {
-            // Without one, the sun doesn't count.
-            let normal = length_of(vertex.normal);
-            assert!((normal - 1.0).abs() < 1e-5 || normal == 0.0);
+            assert!((length_of(vertex.normal) - 1.0).abs() < 1e-5);
             assert!(length_of(vertex.position).is_finite() && length_of(vertex.colour) < 13.0);
         }
     }
@@ -341,7 +344,7 @@ fn chases_from_behind_and_above() {
         let (right, down, _) = project(&picture.camera, car);
         assert!(near(right, 0.0, 1e-5) && down > 0.1 && down < 0.7);
         for wheel in 0..4 {
-            let (right, down, _) = project(&picture.camera, place_of(&picture.draws[FIRST_WHEEL + 2 * wheel]));
+            let (right, down, _) = project(&picture.camera, place_of(&picture.draws[FIRST_WHEEL + wheel]));
             assert!(right.abs() < 0.5 && down > 0.1 && down < 0.9);
         }
         // Left is left: the left front wheel is on that side, and up is up.
@@ -562,7 +565,7 @@ fn takes_any_window() {
         }
         // The whole width of the car fits, in a window that is higher than wide too.
         let picture = viewer.look(&snapshot, &snapshot, 1.0, FRAME, size, &MESHES);
-        assert!(project(&picture.camera, place_of(&picture.draws[FIRST_WHEEL + 4])).0.abs() < 0.6);
+        assert!(project(&picture.camera, place_of(&picture.draws[FIRST_WHEEL + 2])).0.abs() < 0.6);
     }
 }
 
@@ -630,33 +633,12 @@ fn the_ground_never_hides_a_line() {
 }
 
 #[test]
-fn shadows_lie_on_the_ground() {
-    let mut snapshot = moving(0.4, 20.0, 0.4);
-    snapshot.body.orientation =
-        Quat::about(UP, 0.4).times(Quat::about(vec3(1.0, 0.0, 0.0), 0.1));
-    let picture = look(&mut Viewer::new(&car()), &snapshot, FRAME);
-    let ground = place_of(&picture.draws[0]).z;
-    let mut i = 2;
-    while i < picture.draws.len() {
-        let shadow = &picture.draws[i];
-        assert!(near(place_of(shadow).z, ground + 0.006, 1e-6));
-        for axis in 0..3 {
-            assert!(near(axis_of(shadow, axis).z, 0.0, 1e-6));
-        }
-        // The ground keeps the ambient light.
-        let sun = (1.0 - AMBIENT) * SUN.z;
-        assert!(shadow.flags == Draw::SHADOW && near(shadow.tint[3] as f64, sun / (sun + AMBIENT), 1e-6));
-        i += 2;
-    }
-}
-
-#[test]
 fn landmarks_stand_still_and_apart() {
     let car = car();
     let first = look(&mut Viewer::new(&car), &at_rest(), FRAME);
     let step = vec3(33.3, -7.7, 0.0);
     let second = look(&mut Viewer::new(&car), &moved(&at_rest(), step), FRAME);
-    assert!(first.draws.len() == second.draws.len() && first.draws.len() > 100);
+    assert!(first.draws.len() == second.draws.len() && first.draws.len() == FIRST_LANDMARK + landmarks::all().len());
     for i in FIRST_LANDMARK..first.draws.len() {
         assert!(are_near(place_of(&first.draws[i]) - step, place_of(&second.draws[i]), 1e-4));
     }

@@ -230,6 +230,11 @@ void tb_gfx_buffer_destroy(TbBuffer *buffer) {
 
 int32_t tb_gfx_image_create(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples,
                             VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out) {
+    return tb_gfx_layers_create(extent, 0, format, samples, usage, aspect, out);
+}
+
+int32_t tb_gfx_layers_create(VkExtent2D extent, uint32_t layers, VkFormat format, VkSampleCountFlagBits samples,
+                             VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out) {
     *out = (TbImage){0};
     VkImageCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -237,7 +242,7 @@ int32_t tb_gfx_image_create(VkExtent2D extent, VkFormat format, VkSampleCountFla
         .format = format,
         .extent = {extent.width, extent.height, 1},
         .mipLevels = 1,
-        .arrayLayers = 1,
+        .arrayLayers = layers > 0 ? layers : 1,
         .samples = samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = usage,
@@ -260,9 +265,9 @@ int32_t tb_gfx_image_create(VkExtent2D extent, VkFormat format, VkSampleCountFla
         VkImageViewCreateInfo view = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
             .image = out->handle,
-            .viewType = VK_IMAGE_VIEW_TYPE_2D,
+            .viewType = layers > 0 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D,
             .format = format,
-            .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = 1},
+            .subresourceRange = {.aspectMask = aspect, .levelCount = 1, .layerCount = info.arrayLayers},
         };
         result = vkCreateImageView(tb_gfx.device, &view, NULL, &out->view);
         if (result != VK_SUCCESS) {

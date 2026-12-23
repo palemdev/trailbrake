@@ -1,7 +1,7 @@
 //! The things that S1 draws. The camera looks along x, with y to the left and z up.
 
 use tb_backend::{Backend, Error};
-use tb_types::{Camera, Draw, LineVertex, Mesh, Quad, Vertex};
+use tb_types::{Camera, Draw, Light, LineVertex, Mesh, Quad, Vertex};
 
 const NEAR: f32 = 0.1;
 
@@ -16,11 +16,14 @@ pub fn camera(width: u32, height: u32) -> Camera {
     view_projection[14] = NEAR;
     Camera {
         view_projection,
-        sun_direction: [-1.0, 0.0, 0.0],
-        ambient: 0.25,
         clear_colour: [0.05, 0.1, 0.2, 1.0],
-        haze_colour: [0.0; 3],
-        haze_density: 0.0,
+        light: Light {
+            sun_direction: [-1.0, 0.0, 0.0],
+            sun_colour: [0.75; 3],
+            from_above: [0.25; 3],
+            from_below: [0.25; 3],
+            ..Light::NONE
+        },
     }
 }
 

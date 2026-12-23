@@ -1,15 +1,15 @@
-//! The size of each struct that crosses to C, the offset of each field, and the numbers of the materials, for
+//! The size of each struct that crosses to C, the offset of each field, a draw's flags and the numbers of the materials, for
 //! `//backend/tb_backend/layout`, which compares them with C's.
 
 use super::ffi::{RawConfig, RawEvent};
 use super::stats::Stats;
 use std::mem::{offset_of, size_of};
-use tb_types::{Camera, Draw, LineVertex, Material, Quad, Vertex};
+use tb_types::{Camera, Draw, Light, LineVertex, Material, Quad, Vertex};
 
-/// Each struct's size, then its fields' offsets, and in the end the materials, in the order of `layout.c`.
+/// Each struct's size, then its fields' offsets, and in the end the flags and the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 73] = [
+pub const LAYOUT: [usize; 91] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -61,13 +61,30 @@ pub const LAYOUT: [usize; 73] = [
     offset_of!(Quad, colour),
     offset_of!(Quad, texture),
     offset_of!(Quad, flags),
+    size_of::<Light>(),
+    offset_of!(Light, sun_direction),
+    offset_of!(Light, haze_density),
+    offset_of!(Light, sun_colour),
+    offset_of!(Light, tree_line),
+    offset_of!(Light, horizon),
+    offset_of!(Light, middle),
+    offset_of!(Light, zenith),
+    offset_of!(Light, glow),
+    offset_of!(Light, from_above),
+    offset_of!(Light, from_below),
+    offset_of!(Light, trees),
+    offset_of!(Light, eye),
+    offset_of!(Light, maps),
+    offset_of!(Light, car),
+    offset_of!(Light, car_size),
     size_of::<Camera>(),
     offset_of!(Camera, view_projection),
-    offset_of!(Camera, sun_direction),
-    offset_of!(Camera, ambient),
     offset_of!(Camera, clear_colour),
-    offset_of!(Camera, haze_colour),
-    offset_of!(Camera, haze_density),
+    offset_of!(Camera, light),
+    Draw::MAPS[0] as usize,
+    Draw::MAPS[1] as usize,
+    Draw::MAPS[2] as usize,
+    Draw::UNSEEN as usize,
     Material::Plain as usize,
     Material::Glow as usize,
     Material::Paint as usize,
@@ -83,4 +100,5 @@ pub const LAYOUT: [usize; 73] = [
     Material::Grass as usize,
     Material::Leaves as usize,
     Material::Steel as usize,
+    Material::Sky as usize,
 ];

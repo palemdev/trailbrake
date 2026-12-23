@@ -3,15 +3,13 @@
 use math::{vec3, Quat, Vec3, FORWARD, IDENTITY, UP, ZERO};
 use tb_types::{Finish, Shape};
 
-use super::AMBIENT;
-
 pub(super) struct Builder {
     shape: Shape,
     /// What is added next is turned by the first, and then moved by the second.
     pub turn: Quat,
     pub offset: Vec3,
-    /// Without light, what is added next always shows just its colour, whether the sun reaches it or not.
-    pub is_lit: bool,
+    /// How much of the sky what is added next sees, 0 to 1.
+    pub open: f64,
 }
 
 /// Which side of a surface is its outside.
@@ -42,7 +40,7 @@ pub(super) fn tapered(x: f64, low: f64, high: f64, half_low: f64, half_high: f64
 
 impl Builder {
     pub fn new() -> Builder {
-        Builder { shape: Shape { vertices: Vec::new(), indices: Vec::new() }, turn: IDENTITY, offset: ZERO, is_lit: true }
+        Builder { shape: Shape { vertices: Vec::new(), indices: Vec::new() }, turn: IDENTITY, offset: ZERO, open: 1.0 }
     }
 
     pub fn finish(self) -> Shape {
@@ -52,11 +50,9 @@ impl Builder {
     /// Gives its index.
     pub fn vertex(&mut self, position: Vec3, normal: Vec3, finish: Finish) -> u32 {
         let position = self.turn.rotate(position) + self.offset;
-        // The shader gives a vertex without a normal the ambient light alone.
-        let normal = if self.is_lit { self.turn.rotate(normal) } else { ZERO };
-        let finish = if self.is_lit { finish } else { finish.times(1.0 / AMBIENT) };
+        let normal = self.turn.rotate(normal);
         let index = self.shape.vertices.len() as u32;
-        self.shape.vertices.push(finish.vertex(position, normal));
+        self.shape.vertices.push(finish.seeing(finish.open * self.open).vertex(position, normal));
         index
     }
 
@@ -74,7 +70,6 @@ impl Builder {
         let middle = (a + b + c + d) * 0.25;
         let is_outward = across.dot(middle - inside) >= 0.0;
         let normal = if is_outward { across } else { -across };
-        let finish = self.shaded(normal, finish);
         let (i, j, k, l) = (
             self.vertex(a, normal, finish),
             self.vertex(b, normal, finish),
@@ -82,12 +77,6 @@ impl Builder {
             self.vertex(d, normal, finish),
         );
         if is_outward { self.joined(i, j, k, l) } else { self.joined(i, l, k, j) }
-    }
-
-    /// Darkens faces that look down or to the back a little, so that edges show even where the sun doesn't reach.
-    fn shaded(&self, normal: Vec3, finish: Finish) -> Finish {
-        let shade = if self.is_lit { 0.86 + 0.14 * normal.z + 0.05 * normal.x - 0.04 * normal.y.abs() } else { 1.0 };
-        finish.times(shade)
     }
 
     /// A smooth surface through rows of points, which all have the same length. It may close to a ring along the rows.
@@ -108,7 +97,6 @@ impl Builder {
         for (i, (points, across)) in rows.iter().zip(normals).enumerate() {
             let mut row = Vec::new();
             for (point, normal) in points.iter().zip(across) {
-                let finish = self.shaded(*normal, finish);
                 row.push(self.vertex(*point, *normal, finish));
             }
             for j in 1..row.len().min(before.len()) {

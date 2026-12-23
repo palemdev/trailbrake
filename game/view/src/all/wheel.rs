@@ -14,13 +14,13 @@ const TREAD: Finish = Finish::new(Material::Rubber, [0.045, 0.045, 0.048]);
 const MARK: Finish = Finish::new(Material::Rubber, [0.11, 0.11, 0.11]);
 const RIM: Finish = Finish::new(Material::Metal, [0.40, 0.41, 0.44]);
 const LIP: Finish = Finish::new(Material::Metal, [0.60, 0.61, 0.64]);
-const BARREL: Finish = Finish::new(Material::Steel, [0.07, 0.07, 0.078]);
+const BARREL: Finish = Finish::new(Material::Steel, [0.07, 0.07, 0.078]).seeing(0.35);
 const BRIGHT: Finish = Finish::new(Material::Paint, [0.95, 0.95, 0.95]);
 const LETTERS: Finish = Finish::new(Material::Rubber, [0.42, 0.42, 0.40]);
-const DISC: Finish = Finish::new(Material::Metal, [0.30, 0.29, 0.28]);
-const SLOT: Finish = Finish::new(Material::Steel, [0.10, 0.10, 0.10]);
-const HAT: Finish = Finish::new(Material::Steel, [0.05, 0.05, 0.055]);
-const CALIPER: Finish = Finish::new(Material::Paint, [0.70, 0.03, 0.02]);
+const DISC: Finish = Finish::new(Material::Metal, [0.30, 0.29, 0.28]).seeing(0.5);
+const SLOT: Finish = Finish::new(Material::Steel, [0.10, 0.10, 0.10]).seeing(0.5);
+const HAT: Finish = Finish::new(Material::Steel, [0.05, 0.05, 0.055]).seeing(0.5);
+const CALIPER: Finish = Finish::new(Material::Paint, [0.70, 0.03, 0.02]).seeing(0.5);
 
 /// How far the brake disc's faces are from the wheel's middle.
 const DISC_HALF: f64 = 0.014;
@@ -91,15 +91,6 @@ pub(super) fn caliper(axle: &AxleInfo) -> Shape {
         let back: Vec<Vec3> = line[6..12].iter().rev().copied().collect();
         builder.surface(&[line[0..6].to_vec(), back], Side::AwayFrom(middle), CALIPER);
     }
-    builder.finish()
-}
-
-/// A round bar, for the shadow.
-pub(super) fn outline(axle: &AxleInfo) -> Shape {
-    let mut builder = Builder::new();
-    builder.turn = Quat::about(FORWARD, -0.5 * std::f64::consts::PI);
-    let (radius, half) = (axle.wheel_radius, 0.5 * axle.wheel_width);
-    builder.round(&[(0.0, -half), (0.96 * radius, -half), (radius, -0.8 * half), (radius, 0.8 * half), (0.96 * radius, half), (0.0, half)], 24, TYRE);
     builder.finish()
 }
 

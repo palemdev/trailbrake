@@ -3,16 +3,15 @@
 //! Lengths are in m. x is from the body's centre of mass, as the axles' positions are, and z is from the ground when
 //! the car is at rest. The parts are placed by the axles, so that they fit another car too.
 
-use math::{vec3, Quat, Vec3, FORWARD, LEFT, UP};
+use math::{vec3, Quat, Vec3, LEFT};
 use tb_types::{CarInfo, Finish, Material, Shape};
 
 use super::cabin;
 use super::hull::{spread, Hull, Opening};
 use super::mesh::{angles_of, slice, tapered, Builder, Side};
-use super::sunlight;
 
-const PAINT: Finish = Finish::new(Material::Paint, [0.80, 0.36, 0.015]);
-const STRIPE: Finish = Finish::new(Material::Paint, [0.030, 0.030, 0.036]);
+const PAINT: Finish = Finish::new(Material::Paint, [0.78, 0.245, 0.007]);
+const STRIPE: Finish = Finish::new(Material::Paint, [0.016, 0.016, 0.018]);
 pub(super) const DARK: Finish = Finish::new(Material::Plastic, [0.030, 0.030, 0.034]);
 const SEAM: Finish = Finish::new(Material::Plastic, [0.10, 0.045, 0.006]);
 const METAL: Finish = Finish::new(Material::Metal, [0.42, 0.43, 0.46]);
@@ -21,7 +20,7 @@ const LAMP_GLASS: Finish = Finish::new(Material::Paint, [0.55, 0.60, 0.66]);
 const LAMP_HEART: Finish = Finish::new(Material::Metal, [1.5, 1.5, 1.4]);
 const REAR_LAMP: Finish = Finish::new(Material::Paint, [0.42, 0.012, 0.010]);
 const GLOW: Finish = Finish::new(Material::Glow, [1.0, 0.030, 0.018]);
-const GLOW_HEART: Finish = Finish::new(Material::Glow, [1.0, 0.42, 0.30]);
+const GLOW_HEART: Finish = Finish::new(Material::Glow, [1.0, 0.20, 0.12]);
 
 /// Half the width of the driver's and the passenger's place from the car's middle.
 pub(super) const SEAT: f64 = 0.33;
@@ -46,8 +45,11 @@ pub(super) fn shape(car: &CarInfo) -> Shape {
     markings(&mut builder, &hull, &opening);
     front_end(&mut builder, &hull, car);
     rear_end(&mut builder, &hull, car);
+    builder.open = 0.2;
     underside(&mut builder, car);
+    builder.open = 0.45;
     cabin::inside(&mut builder, &hull, &opening);
+    builder.open = 1.0;
     for side in [-1.0, 1.0] {
         fairing(&mut builder, &hull, opening.back + 0.02, side * SEAT);
         mirror(&mut builder, opening.front - 0.16, side);
@@ -127,7 +129,6 @@ fn lamp(builder: &mut Builder, x: f64, y: f64, size: f64, finish: Finish) {
 /// What shines when the driver brakes, over the dark lamps.
 pub(super) fn brake_lights(car: &CarInfo) -> Shape {
     let mut builder = builder(car);
-    builder.is_lit = false;
     let tail = Hull::new(car).tail();
     for side in [-1.0, 1.0] {
         lamp(&mut builder, tail - 0.010, side * LAMP_PLACE, 1.12, GLOW);
@@ -192,40 +193,8 @@ fn mirror(builder: &mut Builder, x: f64, side: f64) {
     builder.tube(&[vec3(x + 0.02, side * 0.73, 0.68), middle + vec3(0.02, 0.0, -0.02)], 0.012, 6, DARK);
 }
 
-/// Everything in one mesh, to be pressed flat onto the ground as a shadow.
-pub(super) fn shadow(car: &CarInfo) -> Shape {
-    let mut whole = shape(car);
-    let driver = cabin::driver(car);
-    let first = whole.vertices.len() as u32;
-    whole.vertices.extend(driver.vertices);
-    whole.indices.extend(driver.indices.iter().map(|index| index + first));
-    whole
-}
-
-/// The shadow from the sky's light, of which little gets under the car: strong in the middle, and as strong as the
-/// sun's at its edge. It lies as high as the sills, and goes to the ground along the sun's rays, so that its edge is
-/// always within the car's shadow.
-pub(super) fn gloom(car: &CarInfo) -> Shape {
-    let mut builder = builder(car);
+/// The middle of the underside, from the body's centre of mass, and half its length and width, with the wheels.
+pub(super) fn underside_of(car: &CarInfo) -> (Vec3, (f64, f64)) {
     let (back, front) = (car.rear.position - 0.55, car.front.position + 0.62);
-    let rings: [(f64, f64); 4] = [(0.0, 0.16), (0.55, 0.20), (0.8, 0.45), (1.0, 1.0)];
-    let mut before: Vec<u32> = Vec::new();
-    for (size, light) in rings {
-        // The vertices say how much of the light it takes.
-        let finish = Finish::new(Material::Plain, [0.0; 3]).seeing(1.0 - light * (1.0 - sunlight(UP)));
-        let mut row = Vec::new();
-        for i in 0..32 {
-            let angle = angles_of(i, 32).0;
-            // Between an ellipse and its rectangle.
-            let bulge = |c: f64| c.signum() * c.abs().sqrt();
-            let along = 0.5 * (back + front) + 0.5 * (front - back) * size * bulge(angle.cos());
-            row.push(builder.vertex(vec3(along, 0.70 * size * bulge(angle.sin()), 0.16), FORWARD, finish));
-        }
-        for i in 0..before.len() {
-            let next = (i + 1) % before.len();
-            builder.joined(before[i], row[i], row[next], before[next]);
-        }
-        before = row;
-    }
-    builder.finish()
+    (vec3(0.5 * (back + front), 0.0, 0.17 - car.mass_height), (0.5 * (front - back), 0.78))
 }

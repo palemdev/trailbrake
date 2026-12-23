@@ -22,6 +22,6 @@ pub use car::{AidsReport, AxleInfo, Blow, Body, CarInfo, Fault, Snapshot, Wheel}
 pub use device::{Event, PadId};
 pub use driver::{Aids, Command, ControlInput, Phase, RawInput, Source};
 pub use laps::{Lap, LapTime, LapTimes, TrackInfo};
-pub use picture::{Camera, Draw, Finish, LineVertex, Material, Mesh, Quad, Scene, Shape, Texture, Vertex, WHITE};
+pub use picture::{Camera, Draw, Finish, Light, LineVertex, Material, Mesh, Quad, Scene, Shape, Texture, Vertex, WHITE};
 pub use road::{Barrier, Ground, Plane, Road, Segment, Surface, SurfaceKind, TrackPoint};
 pub use units::{DT, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};

@@ -16,7 +16,7 @@ use std::hint::black_box;
 use std::process::ExitCode;
 use std::time::Instant;
 use tb_backend::{Backend, Config, Error};
-use tb_types::{Camera, Draw, Mesh, Road, Scene, Segment, SurfaceKind, TrackPoint};
+use tb_types::{Camera, Draw, Light, Mesh, Road, Scene, Segment, SurfaceKind, TrackPoint};
 use track::Track;
 
 const WIDTH: u32 = 1600;
@@ -192,7 +192,7 @@ struct Studio {
     folder: String,
 }
 
-/// The view's own sun and sky.
+/// Higher than the game's sun.
 const SUN: [f32; 3] = [-0.190476, 0.380952, 0.904762];
 const SKY: [f32; 4] = [0.36, 0.56, 0.80, 1.0];
 
@@ -210,7 +210,8 @@ impl Studio {
         let view_projection = Mat4 {
             columns: [[x.x, y.x, 0.0, z.x], [x.y, y.y, 0.0, z.y], [x.z, y.z, 0.0, z.z], [0.0, 0.0, NEAR, 0.0]],
         };
-        let camera = Camera { view_projection: view_projection.to_f32(), sun_direction: SUN, ambient: 0.42, clear_colour: SKY, haze_colour: [0.0; 3], haze_density: 0.0 };
+        let light = Light { sun_direction: SUN, sun_colour: [0.9; 3], from_above: [0.35; 3], from_below: [0.15; 3], ..Light::NONE };
+        let camera = Camera { view_projection: view_projection.to_f32(), clear_colour: SKY, light };
         let mut draws = Vec::new();
         for (mesh, origin) in &self.meshes {
             let at = *origin - eye;

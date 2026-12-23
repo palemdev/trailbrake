@@ -35,6 +35,7 @@ pub struct HillRoad {
 pub struct Part {
     pub origin: Vec3,
     pub radius: f64,
+    pub casts: bool,
     pub shape: Shape,
 }
 
@@ -149,7 +150,7 @@ impl HillRoad {
                 paint.quad([self.spot(&a, right), self.spot(&b, right), self.spot(&b, left), self.spot(&a, left)], UP, Finish::new(material, colour));
             }
         }
-        paint.finish()
+        paint.finish(false)
     }
 
     fn side_part(&self, from: f64, to: f64, number: usize) -> Part {
@@ -189,7 +190,7 @@ impl HillRoad {
             let green = 0.7 + 0.6 * random(4.0);
             paint.tree(foot, 8.0 + 8.0 * random(3.0), Finish::new(Material::Leaves, [0.028, 0.068, 0.022]).times(green));
         }
-        paint.finish()
+        paint.finish(true)
     }
 }
 
@@ -289,8 +290,8 @@ impl Paint {
         }
     }
 
-    fn finish(self) -> Part {
-        Part { origin: self.origin, radius: self.radius, shape: self.shape }
+    fn finish(self, casts: bool) -> Part {
+        Part { origin: self.origin, radius: self.radius, casts, shape: self.shape }
     }
 }
 

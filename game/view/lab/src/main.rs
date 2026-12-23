@@ -437,7 +437,7 @@ fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error
         vertices += part.shape.vertices.len();
         faces += part.shape.indices.len() / 3;
         most = most.max(part.shape.vertices.len());
-        scenery.push(Placed { mesh: upload(&part.shape)?, origin: part.origin, radius: part.radius });
+        scenery.push(Placed { mesh: upload(&part.shape)?, origin: part.origin, radius: part.radius, casts: part.casts });
     }
     println!("the road: {:.0} m, {} pieces, {vertices} vertices, {faces} triangles, at most {most} vertices each", road.length, scenery.len());
     for (name, mesh) in [
@@ -445,7 +445,6 @@ fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error
         ("wheel", meshes.wheel),
         ("driver", details.driver),
         ("steering wheel", details.steering_wheel),
-        ("body shadow", details.body_shadow),
         ("sky", details.sky),
         ("land", details.land),
     ] {

@@ -7,7 +7,7 @@
 //
 // api.c has already checked the state, the thread, that counts are within TB_MAX_*, that pointers of
 // non-empty slices are not null, that every float in a scene is finite, that draws have no unknown flags, and that
-// the haze is in its ranges. Each part checks what only it knows, such as handles and mesh indices. Results are the
+// the haze's density is 0 to 1. Each part checks what only it knows, such as handles and mesh indices. Results are the
 // TB_* codes.
 #ifndef TB_INTERNAL_H
 #define TB_INTERNAL_H

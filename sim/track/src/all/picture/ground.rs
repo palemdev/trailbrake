@@ -432,7 +432,7 @@ pub(super) fn land(track: &Track, stations: &Stations, pieces: &mut Vec<Piece>) 
                     }
                 }
             }
-            builder.finish(pieces);
+            builder.finish_flat(pieces);
         }
     }
 
@@ -449,7 +449,7 @@ pub(super) fn land(track: &Track, stations: &Stations, pieces: &mut Vec<Piece>) 
         let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| vertex(x, y, &mut builder));
         builder.quad(corners[0], corners[1], corners[2], corners[3]);
     }
-    builder.finish(pieces);
+    builder.finish_flat(pieces);
 }
 
 const HORIZON: f64 = 6000.0;
@@ -468,5 +468,5 @@ pub(super) fn undercoat(track: &Track, pieces: &mut Vec<Piece>) {
         &[vec3(land.x, land.y, z), vec3(end_x, land.y, z), vec3(end_x, end_y, z), vec3(land.x, end_y, z)],
         GRASS.times(0.8),
     );
-    builder.finish(pieces);
+    builder.finish_flat(pieces);
 }

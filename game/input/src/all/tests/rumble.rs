@@ -1,7 +1,7 @@
 use super::super::{rumble, Rumbler};
 use super::{car, near, snapshot, wheel};
 use std::f64::consts::TAU;
-use tb_types::{Blow, Fault, Snapshot, SurfaceKind, Wheel};
+use tb_types::{AidsReport, Blow, Fault, Snapshot, SurfaceKind, Wheel};
 
 fn felt(snapshot: &Snapshot) -> (f64, f64) {
     Rumbler::new(&car()).strengths(snapshot)
@@ -50,6 +50,112 @@ fn a_locked_wheel_is_heavy() {
     // One that hardly touches the ground counts for less: 460 N are half of 0.4 * 2300.
     locked.wheels[0].load = 460.0;
     assert!(near(felt(&locked).0, 0.35));
+}
+
+/// Braking at 30 m/s with a pedal at 0.9, which ABS holds at `cap` at the front left wheel.
+fn stopping(cap: f64) -> Snapshot {
+    let mut made = snapshot(30.0);
+    made.control.brake = 0.9;
+    made.aids.brakes[0] = cap;
+    made
+}
+
+/// Seen once a frame for 2 s: how often the low motor rises, and the most that the high one does.
+fn abs_pulses(snapshot: &Snapshot, frames_per_second: f64) -> (u32, f64) {
+    let (mut count, mut before, mut most) = (0, 0.0, 0.0_f64);
+    for frame in 0..(2.0 * frames_per_second) as u32 {
+        let tick = 5000 + (1000.0 * frame as f64 / frames_per_second) as u64;
+        let (low, high) = felt(&Snapshot { tick, ..*snapshot });
+        assert!(low == 0.0 || low == 0.7);
+        if low > before {
+            count += 1;
+        }
+        before = low;
+        most = most.max(high);
+    }
+    (count, most)
+}
+
+/// 2000 ticks have 23.8 times 84.
+#[test]
+fn abs_pulses_at_any_frame_rate() {
+    for frames_per_second in [30.0, 45.0, 60.0, 75.0, 144.0, 240.0] {
+        let (count, high) = abs_pulses(&stopping(0.5), frames_per_second);
+        assert!(count >= 23 && count <= 25 && high == 0.0);
+    }
+    // A cap that only follows the pedal is no aid at work.
+    for cap in [0.885, 0.9, 1.0] {
+        assert!(abs_pulses(&stopping(cap), 240.0) == (0, 0.0));
+    }
+}
+
+/// 5040 and 5082 are 60 and 60.5 times 84.
+#[test]
+fn abs_ends_with_its_last_tick() {
+    let at = |tick: u64, cap: f64| felt(&Snapshot { tick, ..stopping(cap) });
+    assert!(at(5040, 0.5) == (0.7, 0.0) && at(5081, 0.5) == (0.7, 0.0) && at(5082, 0.5) == (0.0, 0.0));
+    assert!(at(5041, 1.0) == (0.0, 0.0));
+    assert!(felt(&Snapshot { tick: 5041, fault: Some(Fault::NotFinite), ..stopping(0.5) }) == (0.0, 0.0));
+}
+
+#[test]
+fn abs_is_felt_through_gravel() {
+    let mut braked = on(SurfaceKind::Gravel, 20.0);
+    // The tick has a pause of ABS, and the ground is as strong as at the same tick without it.
+    braked.tick = 5082;
+    let (low, high) = felt(&braked);
+    braked.control.brake = 1.0;
+    braked.aids.brakes = [0.4; 4];
+    assert!(low > 0.0 && near(felt(&braked).0, 0.5 * low) && near(felt(&braked).1, high));
+    braked.tick = 5040;
+    assert!(felt(&braked).0 == 0.7);
+}
+
+#[test]
+fn traction_control_buzzes() {
+    let mut made = snapshot(0.0);
+    made.control.throttle = 0.8;
+    made.aids.throttle = 0.79;
+    assert!(felt(&made) == (0.0, 0.0));
+    made.aids.throttle = 0.4;
+    for tick in 5000..5200 {
+        assert!(felt(&Snapshot { tick, ..made }) == (0.0, 0.3));
+    }
+    // Both at once, with a rear brake that is let go in the middle of a pulse.
+    made.tick = 5050;
+    made.control.brake = 0.9;
+    made.aids.brakes[3] = 0.0;
+    made.body = snapshot(30.0).body;
+    assert!(felt(&made) == (0.7, 0.3));
+}
+
+/// In the pause after a pulse, so that only the wheels are felt.
+#[test]
+fn a_slip_that_an_aid_holds_is_not_felt_twice() {
+    let mut braked = stopping(0.5);
+    braked.tick = 5082;
+    braked.wheels[0].slip_ratio = -0.5;
+    braked.wheels[0].grip_used = 4.0;
+    assert!(felt(&braked) == (0.0, 0.0));
+    // The same at a wheel that ABS leaves alone, and with ABS off: halfway from 0.25 to 0.75.
+    let mut other = braked;
+    other.wheels[1] = braked.wheels[0];
+    assert!(near(felt(&other).0, 0.35));
+    braked.aids = AidsReport::NONE;
+    assert!(near(felt(&braked).0, 0.35) && near(felt(&braked).1, 0.35));
+
+    let mut spinning = snapshot(30.0);
+    spinning.control.throttle = 1.0;
+    spinning.wheels[2].slip_ratio = 1.0;
+    spinning.wheels[2].grip_used = 8.0;
+    assert!(felt(&spinning) == (0.9, 0.2));
+    spinning.aids.throttle = 0.3;
+    assert!(felt(&spinning) == (0.0, 0.3));
+    // A tail that comes out is the driver's: 0.3 of 0.5 to the side are 0.6 of 2.9167, which is halfway from 1 to 2.5.
+    spinning.wheels[2].slip_ratio = 0.4;
+    spinning.wheels[2].slip_tangent = -0.3;
+    spinning.wheels[2].grip_used = 1.75 / 0.6;
+    assert!(near(felt(&spinning).0, 0.45) && near(felt(&spinning).1, 0.3));
 }
 
 #[test]
@@ -160,7 +266,7 @@ fn it_works_without_the_car() {
 fn it_survives_bad_numbers() {
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300] {
         for kind in [SurfaceKind::Asphalt, SurfaceKind::Kerb, SurfaceKind::Gravel] {
-            for case in 0..7 {
+            for case in 0..9 {
                 let mut odd = on(kind, 30.0);
                 odd.wheels[0].grip_used = 1.5;
                 match case {
@@ -170,6 +276,12 @@ fn it_survives_bad_numbers() {
                     3 => odd.wheels[0].slip_ratio = bad,
                     4 => odd.wheels[0].angle = bad,
                     5 => odd.wheels[0].spin = bad,
+                    6 => odd.aids = AidsReport { brakes: [bad; 4], throttle: bad, reference_speed: bad },
+                    7 => {
+                        odd.control.brake = 1.0;
+                        odd.aids.brakes[0] = 0.0;
+                        odd.wheels[0].slip_tangent = bad;
+                    }
                     _ => odd.last_blow = Some(Blow { tick: u64::MAX, speed: bad }),
                 }
                 let (low, high) = felt(&odd);

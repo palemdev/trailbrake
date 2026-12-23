@@ -142,6 +142,16 @@ In the last half second no load moves by more than 0.4 N. After the crest the bo
 | 100 to 0 km/h | 36.11 m | 36.15 m |
 | Yaw response, to 90% | 0.166 s | 0.168 s |
 
+## Values that were questioned and stay
+
+The review of M1b asked about these. The owner likes how the car drives, so each stays until something measured or felt speaks against it.
+
+- **Weight split, 47% in front.** Usual for a light car with rear-wheel drive and its engine behind the front axle, or ahead of the rear one. The car file doesn't say which.
+- **Yaw inertia.** The body's 1200 kg m² is m a b. By hand, the wheels add 56 · (1.245² + 0.74²) + 64 · (1.105² + 0.75²) = 232, so the whole car has 1432. For the whole car m a b is 1000 · 1.246 · 1.104 = 1376. At a ratio of 1.04, a push at one axle hardly moves the other one sideways, which makes for a car that answers at once.
+- **Rebound, 0.8 of critical** against 0.5 in bump. That is firm, as on a sports car's dampers. A wheel follows the road less well behind a crest, and the body settles in one move.
+- **Load sensitivity, 0.08.** 0.12 cost half a second a lap in M1c, and led to no better balance.
+- **Caster, 4°.** More would centre the steering harder. Only a wheel with force feedback can show whether that is wanted, so it waits for M3.
+
 ## Left out
 
 - The wheel's mass moves only along z. The swing of the links reaches the tyre and the forces, but not the mass.

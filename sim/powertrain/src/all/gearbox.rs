@@ -35,9 +35,8 @@ const OPEN_SHARE: f64 = 1.15;
 /// A shift down into neutral or reverse is refused while a wheel turns faster than this, in rad/s. Otherwise one
 /// downshift too many before a corner would leave the car without an engine.
 const STANDSTILL: f64 = 10.0;
-/// Locked wheels stand still too, but the ground pulls harder on them than on those of a parked car: with more than this
-/// share of what the brakes can hold. For the roadster that is sliding at 0.15 g, or standing on a slope of 15%.
-const DRAG_SHARE: f64 = 0.1;
+/// The same for the car over the ground in m/s, since locked wheels stand still while it slides.
+const CRAWL: f64 = 3.0;
 
 /// Engine speed divided by the speed of the differential's cage: 0 in neutral, negative in reverse.
 pub(super) fn ratio(params: &PowertrainParams, gear: i32) -> f64 {
@@ -56,15 +55,6 @@ fn cage_speed(state: &PowertrainState) -> f64 {
     0.5 * (state.wheel_spin[2] + state.wheel_spin[3])
 }
 
-/// Whether the car slides on locked wheels, as far as the wheels can tell.
-pub(super) fn is_dragged(params: &PowertrainParams, ground_torque: &[f64; 4]) -> bool {
-    let mut sum = 0.0;
-    for torque in ground_torque {
-        sum += torque.abs();
-    }
-    sum > DRAG_SHARE * params.brake_torque
-}
-
 /// How fast the differential's cage would turn if the rear wheels rolled, in case that they are locked and the front
 /// ones aren't.
 fn rolling_speed(state: &PowertrainState) -> f64 {
@@ -72,12 +62,12 @@ fn rolling_speed(state: &PowertrainState) -> f64 {
 }
 
 /// Any wheel will do, since some may be locked.
-fn is_near_standstill(state: &PowertrainState) -> bool {
+fn is_near_standstill(state: &PowertrainState, ground_speed: f64) -> bool {
     let mut fastest: f64 = 0.0;
     for spin in state.wheel_spin {
         fastest = fastest.max(spin.abs());
     }
-    fastest < STANDSTILL
+    fastest < STANDSTILL && ground_speed.abs() < CRAWL
 }
 
 fn is_shifting(state: &PowertrainState) -> bool {
@@ -85,7 +75,7 @@ fn is_shifting(state: &PowertrainState) -> bool {
 }
 
 /// The gear next to the present one, if there is one and the car isn't too fast for it.
-fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32, is_dragged: bool) -> Option<i32> {
+fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32, ground_speed: f64) -> Option<i32> {
     let top = params.gear_ratios.len() as i32;
     if direction > 0 {
         return if state.gear < top { Some(state.gear + 1) } else { None };
@@ -95,24 +85,24 @@ fn neighbour(params: &PowertrainParams, state: &PowertrainState, direction: i32,
     }
     let next = state.gear - 1;
     let is_safe = if next < 1 {
-        is_near_standstill(state) && !is_dragged
+        is_near_standstill(state, ground_speed)
     } else {
         rolling_speed(state) * ratio(params, next) < OVERREV_SHARE * params.speed_limit
     };
     if is_safe { Some(next) } else { None }
 }
 
-fn start(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, is_dragged: bool) {
-    if let Some(next) = neighbour(params, state, direction, is_dragged) {
+fn start(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, ground_speed: f64) {
+    if let Some(next) = neighbour(params, state, direction, ground_speed) {
         state.next_gear = next;
         state.shift_left = params.shift_time;
     }
 }
 
 /// Starts a shift, or lets it wait for the current one. A second one that would wait is dropped.
-fn request(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, is_dragged: bool) {
+fn request(params: &PowertrainParams, state: &mut PowertrainState, direction: i32, ground_speed: f64) {
     if !is_shifting(state) {
-        start(params, state, direction, is_dragged);
+        start(params, state, direction, ground_speed);
     } else if state.queued_shift == 0 {
         state.queued_shift = direction;
     }
@@ -124,16 +114,16 @@ fn new_requests(now: u32, seen: u32) -> i32 {
     if count > 2 { 2 } else { count as i32 }
 }
 
-fn take_requests(params: &PowertrainParams, state: &mut PowertrainState, up: u32, down: u32, is_dragged: bool) {
+fn take_requests(params: &PowertrainParams, state: &mut PowertrainState, up: u32, down: u32, ground_speed: f64) {
     let net = new_requests(up, state.seen_up) - new_requests(down, state.seen_down);
     state.seen_up = up;
     state.seen_down = down;
     let direction = if net > 0 { 1 } else { -1 };
     if net != 0 {
-        request(params, state, direction, is_dragged);
+        request(params, state, direction, ground_speed);
     }
     if net > 1 || net < -1 {
-        request(params, state, direction, is_dragged);
+        request(params, state, direction, ground_speed);
     }
 }
 
@@ -143,7 +133,7 @@ pub(super) fn advance(
     state: &mut PowertrainState,
     up: u32,
     down: u32,
-    is_dragged: bool,
+    ground_speed: f64,
     dt: f64,
 ) {
     if is_shifting(state) {
@@ -155,11 +145,11 @@ pub(super) fn advance(
             let queued = state.queued_shift;
             state.queued_shift = 0;
             if queued != 0 {
-                start(params, state, queued, is_dragged);
+                start(params, state, queued, ground_speed);
             }
         }
     }
-    take_requests(params, state, up, down, is_dragged);
+    take_requests(params, state, up, down, ground_speed);
 }
 
 /// How far the engine is ahead of the gearbox, in rad/s.

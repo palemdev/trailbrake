@@ -25,6 +25,7 @@ fn pedals(throttle: f64) -> PowertrainInput {
         shift_down: 0,
         ground_torque: [0.0; 4],
         rolling_limit: [0.0; 4],
+        ground_speed: 0.0,
         dt: DT,
     }
 }

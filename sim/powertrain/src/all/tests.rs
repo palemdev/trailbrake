@@ -41,7 +41,7 @@ fn car() -> PowertrainParams {
 }
 
 fn pedals(throttle: f64, brake: f64) -> PowertrainInput {
-    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], dt: DT }
+    PowertrainInput { throttle, brake, shift_up: 0, shift_down: 0, ground_torque: [0.0; 4], rolling_limit: [0.0; 4], ground_speed: 0.0, dt: DT }
 }
 
 fn in_gear(params: &PowertrainParams, gear: i32, cage: f64) -> PowertrainState {
@@ -803,16 +803,17 @@ fn first_gear_at_high_revs_is_a_launch_and_not_a_kick() {
 fn reverse_waits_for_a_car_that_slides_on_locked_wheels() {
     let params = car();
     let down = PowertrainInput { shift_down: 1, ..pedals(0.0, 1.0) };
-    // All wheels stand. At full grip the ground turns each with 750 N m, on wet grass with 200 N m.
-    for torque in [750.0, 200.0] {
+    // All wheels stand.
+    for ground_speed in [38.0, 3.5, -3.5, f64::NAN] {
         let mut state = initial(&params);
-        step(&params, &mut state, &PowertrainInput { ground_torque: [torque; 4], ..down });
+        step(&params, &mut state, &PowertrainInput { ground_speed, ..down });
         assert!(state.next_gear == 1);
     }
-    // Parked on a slope of 10%, the ground turns all of them together with 294 N m, either way.
-    for torque in [0.0, 74.0, -74.0] {
+    // Once the car has stopped, its tyres may stay wound up against each other for as long as the brakes hold them.
+    for torque in [0.0, 234.0, 750.0] {
         let mut state = initial(&params);
-        step(&params, &mut state, &PowertrainInput { ground_torque: [torque; 4], ..down });
+        let ground_torque = [torque, torque, -torque, -torque];
+        step(&params, &mut state, &PowertrainInput { ground_torque, ..down });
         assert!(state.next_gear == 0);
     }
 }

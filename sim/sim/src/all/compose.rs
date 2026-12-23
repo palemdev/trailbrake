@@ -152,7 +152,8 @@ fn advance<R: Road, T: Grip, D: Drive>(
         tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[2], dt, 2),
         tyre_step(parts.rear_tyre, state, &contacts, &ground, upright[3], dt, 3),
     ];
-    let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &contacts, &tyres, dt));
+    let ground_speed = state.chassis.velocity.length();
+    let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &contacts, &tyres, ground_speed, dt));
     let momentum = state.powertrain.wheel_spin.map(|spin| spin * parts.drive.wheel_inertia());
     let forces = [
         wheel_force(&tyres, &driven, momentum[0], 0),
@@ -244,6 +245,7 @@ fn drive_input(
     input: &ControlInput,
     contacts: &[WheelContact; 4],
     tyres: &[TyreOutput; 4],
+    ground_speed: f64,
     dt: f64,
 ) -> PowertrainInput {
     PowertrainInput {
@@ -258,6 +260,7 @@ fn drive_input(
             ground_torque(&contacts[3], &tyres[3]),
         ],
         rolling_limit: [tyres[0].rolling, tyres[1].rolling, tyres[2].rolling, tyres[3].rolling],
+        ground_speed,
         dt,
     }
 }

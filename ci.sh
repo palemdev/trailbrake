@@ -23,6 +23,7 @@ tools/rbuild ${1:+"$1"} build //...
 echo "== Verdict"
 # A green build doesn't show that the simulator is proved, so this looks at where the program comes from.
 tools/verdict.py //simlab
+tools/verdict.py //simlab/lap
 
 echo "== Test"
 tools/rbuild test --test_tag_filters=-gpu //...
@@ -42,6 +43,10 @@ echo "== Tyres and driveline"
 tools/rbuild build //simlab/rig
 bazel-bin/simlab/rig/rig all target/rig > target/rig.txt || { cat target/rig.txt; exit 1; }
 tail -n 1 target/rig.txt
+
+echo "== Laps of the real track"
+bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track check > target/lap.txt || { cat target/lap.txt; exit 1; }
+tail -n 1 target/lap.txt
 
 echo "== Stock Rust"
 sim/stock.sh

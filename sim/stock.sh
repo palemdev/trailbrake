@@ -1,7 +1,7 @@
 #!/bin/bash
 # Compiles the simulation with stock Rust, without Cargo or Rattle, and runs its tests. Run it from anywhere.
 #   stock.sh        tests of every crate, then the simulator
-#   stock.sh build  only the programs, at sim/target/{simlab,probe,step_bench,replay_tool}
+#   stock.sh build  only the programs, at sim/target/{simlab,lap,probe,step_bench,replay_tool}
 # STOCK_OUT is another folder for the output, and STOCK_FLAGS are flags in place of the default ones.
 set -euo pipefail
 out=$(realpath -m "${STOCK_OUT:-$(dirname "$0")/target}")
@@ -10,7 +10,7 @@ mkdir -p "$out"
 # From the lowest crate up, each with its folder. Each may use all those before it.
 crates=(elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre
     powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing codec:sim/codec
-    replay:sim/replay)
+    replay:sim/replay telemetry:simlab/telemetry driver:simlab/lap/driver)
 
 read -ra chosen <<<"${STOCK_FLAGS:--C overflow-checks=on}"
 flags=(--edition 2024 -L "$out" --out-dir "$out" -C opt-level=3 "${chosen[@]}")
@@ -33,5 +33,6 @@ done
 rustc "${flags[@]}" "${below[@]}" --crate-name probe sim/elementary/probe/src/main.rs
 rustc "${flags[@]}" "${below[@]}" --crate-name step_bench simlab/bench/src/main.rs
 rustc "${flags[@]}" "${below[@]}" --crate-name replay_tool sim/replay/tool/src/main.rs
+rustc "${flags[@]}" "${below[@]}" --crate-name lap simlab/lap/src/main.rs
 rustc "${flags[@]}" "${below[@]}" --crate-name simlab simlab/src/main.rs
 [ "${1:-}" = build ] || "$out/simlab"

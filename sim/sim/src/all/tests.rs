@@ -871,3 +871,28 @@ fn a_car_is_described() {
     }
     assert!(near(info.front.peak_slip_ratio, car.front_tyre.peak_slips(&peak, 2344.59).0, 1e-6));
 }
+
+/// The tyres of a car that braked to a halt stay wound up against each other while the brakes hold the wheels.
+#[test]
+fn reverse_goes_in_with_the_brakes_on_but_not_in_a_slide() {
+    let car = car();
+    for brake in [0.3, 0.6, 1.0] {
+        let mut state = initial(&car);
+        let drive = |state: &mut State, input: &ControlInput, ticks: u32| {
+            for _ in 0..ticks {
+                step(&car, &FLAT, state, input).unwrap();
+            }
+        };
+        drive(&mut state, &ControlInput { throttle: 1.0, ..REST }, 3000);
+        assert!(state.chassis.velocity.x > 10.0);
+        // Two downshifts while it still slides or rolls leave it in first gear.
+        let mut input = ControlInput { brake, shift_down: 2, ..REST };
+        drive(&mut state, &input, 200);
+        assert!(state.powertrain.gear == 1 && state.chassis.velocity.x > 3.0);
+        drive(&mut state, &input, 8000);
+        assert!(state.chassis.velocity.length() < 0.01);
+        input.shift_down = 4;
+        drive(&mut state, &input, 500);
+        assert!(state.powertrain.gear == -1);
+    }
+}

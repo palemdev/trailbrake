@@ -33,6 +33,11 @@ mkdir -p target
 tools/rbuild build //game/input/lab
 bazel-bin/game/input/lab/lab | tail -n 1
 
+echo "== Window, devices and sound of the backend"
+mkdir -p target
+backend/tests/platform.sh > target/platform.txt 2>&1 || { cat target/platform.txt; exit 1; }
+tail -n 1 target/platform.txt
+
 echo "== Saving files"
 tools/rbuild build //game/store/lab
 game/store/lab/check.sh

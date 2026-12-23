@@ -14,6 +14,8 @@ const BETWEEN_TRIES_MS: u64 = 25;
 const LEFT_OVER: u64 = 60;
 /// Folders in folders, as deep as names go.
 const DEPTH: u32 = 4;
+/// No more files than this are looked at for leftovers, since the player may have chosen a folder with anything in it.
+const MOST_LOOKED_AT: u32 = 10_000;
 
 fn problem(error: io::Error) -> Problem {
     if error.kind() == ErrorKind::NotFound { Problem::Missing } else { Problem::Other(format!("{error}")) }
@@ -53,9 +55,14 @@ fn filled(path: &str, bytes: &[u8]) -> io::Result<()> {
 
 #[unconfined]
 fn moved(from: &str, to: &str) -> io::Result<()> {
+    insisting(|| fs::rename(from, to))
+}
+
+#[unconfined]
+pub(super) fn insisting(mut rename: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     let mut tries = 1;
     loop {
-        match fs::rename(from, to) {
+        match rename() {
             Ok(()) => return Ok(()),
             Err(error) => {
                 if tries >= TRIES || error.kind() == ErrorKind::NotFound {
@@ -130,14 +137,19 @@ pub(super) fn delete(path: &str) -> Outcome {
 /// Removes the unfinished files that a crash left over. It doesn't matter if that fails.
 #[unconfined]
 pub(super) fn tidy(folder: &str) {
-    tidy_within(folder, DEPTH);
+    let mut left = MOST_LOOKED_AT;
+    tidy_within(folder, DEPTH, &mut left);
 }
 
 #[unconfined]
-fn tidy_within(folder: &str, depth: u32) {
+fn tidy_within(folder: &str, depth: u32, left: &mut u32) {
     let Ok(entries) = fs::read_dir(folder) else { return };
     let now = seconds_since_1970(SystemTime::now());
     for entry in entries {
+        if *left == 0 {
+            return;
+        }
+        *left -= 1;
         let Ok(entry) = entry else { continue };
         let Ok(name) = entry.file_name().into_string() else { continue };
         // Of the entry itself, so a link leads nowhere.
@@ -145,7 +157,7 @@ fn tidy_within(folder: &str, depth: u32) {
         let path = format!("{folder}/{name}");
         if metadata.is_dir() {
             if depth > 1 {
-                tidy_within(&path, depth - 1);
+                tidy_within(&path, depth - 1, left);
             }
         } else if names::is_unfinished(&name) && metadata.is_file() {
             let modified = metadata.modified().map_or(now, seconds_since_1970);

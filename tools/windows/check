@@ -51,6 +51,19 @@ grep -q ' 0 dropped, 0 faults,' "$log" || fail "the drive dropped ticks or had f
 recording=$(ls "$folder"/recordings/*.replay)
 bazel-bin/sim/replay/tool/tool play "$recording" --on $track | tail -n 1 | sed 's/^/  played back on Linux: /'
 
+echo "== settings that are read, kept and saved"
+printf '[controls]\r\nrumble = loud\r\nmouse_speed = 150\r\n' > "$folder/settings.txt"
+cp "$folder/settings.txt" "$made/settings-before.txt"
+# The script switches ABS and traction control.
+timeout -k 5 900 $wine --window $made/Trailbrake/Trailbrake.exe --mute --script aids --frames 1425 ||
+    { cat "$log" >&2; fail "the drive ended with $?"; }
+grep -q "settings.txt, line 2: .rumble. needs a number" "$log" || fail "the log doesn't tell a wrong line of the settings"
+cmp "$folder/settings.txt.damaged" "$made/settings-before.txt" || fail "there is no copy of the damaged settings"
+for line in "rumble = 100" "mouse_speed = 150"; do
+    grep -qx "$line" "$folder/settings.txt" || fail "\"$line\" isn't in the settings"
+done
+! ls "$folder" | grep -q '\.part$' || fail "an unfinished file is left"
+
 # The launcher shows a message and waits for somebody to read it, so these are ended from outside.
 expect() { # WHAT TEXT_IN_THE_LOG FOLDER ARGUMENT...
     local what=$1 text=$2 program=$PWD/$3/Trailbrake.exe status=0

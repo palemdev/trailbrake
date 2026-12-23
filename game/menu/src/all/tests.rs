@@ -402,3 +402,75 @@ fn a_sliders_value_has_the_decimals_that_it_needs() {
     assert!(written(26.5, 1.0, "") == "26.5" && written(4.0, 0.1, "") == "4.0" && written(0.35, 0.05, "") == "0.35");
     assert!(written(-0.5, 0.25, "s") == "-0.50 s" && written(36.800000000000004, 1.0, "") == "36.8");
 }
+
+/// Three tabs. The first one has a slider, and the page behind the others begins with a switch.
+fn with_tabs(tab: usize) -> Page {
+    let tabs = vec![String::from("Sound"), String::from("Display"), String::from("Driving")];
+    let items = if tab == 0 {
+        vec![item(1, slider(50.0)), item(2, slider(50.0))]
+    } else {
+        vec![item(3, Kind::Switch(true)), item(4, slider(50.0))]
+    };
+    Page { tabs, tab, ..page(items) }
+}
+
+/// Or the volume that is being turned down would go on as fullscreen that is switched off.
+#[test]
+fn what_is_held_ends_with_its_tab() {
+    for by_stick in [false, true] {
+        let mut player = Player::on(with_tabs(0));
+        let left = if by_stick { stick(0, -1.0) } else { button(13, true) };
+        assert!(player.does(left) == [Answer::Moved(1, 45.0)]);
+        assert!(player.does(button(9, true)) == [Answer::LetGo(1), Answer::Tab(2)]);
+        player.page = with_tabs(2);
+        assert!(player.wait(1.0).is_empty() && player.focus() == 3);
+        // The stick trembles, and is still the same push.
+        assert!(player.does(stick(0, -0.9)).is_empty() || !by_stick);
+        assert!(player.wait(1.0).is_empty());
+        player.does(stick(0, 0.0));
+        assert!(player.does(stick(0, -1.0)) == [Answer::Switched(3, false)]);
+    }
+}
+
+#[test]
+fn a_held_direction_never_flips_a_switch() {
+    let mut player = Player::on(with_tabs(1));
+    assert!(player.does(key(LEFT, true)) == [Answer::Switched(3, false)]);
+    // Something else switches it on again.
+    assert!(player.wait(1.0).is_empty());
+}
+
+#[test]
+fn what_is_held_doesnt_count_for_the_next_page() {
+    let mut player = Player::on(with_tabs(0));
+    assert!(player.does(key(LEFT, true)) == [Answer::Moved(1, 45.0)]);
+    player.menu.open(None);
+    assert!(player.wait(1.0).is_empty());
+    assert!(player.does(key(LEFT, false)).is_empty());
+}
+
+#[test]
+fn each_sudden_page_waits_anew() {
+    let mut player = Player::on(full());
+    player.wait(1.0);
+    player.page.is_sudden = true;
+    player.menu.open(None);
+    player.wait(0.1);
+    assert!(player.taps(ENTER).is_empty() && player.taps(ESCAPE).is_empty());
+    player.wait(0.21);
+    assert!(player.taps(ENTER) == [Answer::Chosen(1)]);
+}
+
+/// Another one that lies on the desk may run out of power.
+#[test]
+fn the_hints_go_by_the_gamepad_in_use() {
+    let mut player = Player::on(full());
+    let other = PadId(9);
+    player.does(Event::PadAdded { pad: PAD, kind: PadKind::Xbox });
+    player.does(Event::PadAdded { pad: other, kind: PadKind::PlayStation });
+    player.does(button(12, true));
+    player.does(Event::PadRemoved(other));
+    assert!(player.menu.device() == Device::Gamepad(PadKind::Xbox));
+    player.does(Event::PadRemoved(PAD));
+    assert!(player.menu.device() == Device::Keyboard);
+}

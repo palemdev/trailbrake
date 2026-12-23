@@ -453,6 +453,28 @@ finish by-mouse 0
 is_set "traction_control = off" "by the mouse"
 engine=$(sed -n 's/^engine = //p' "$player/settings.txt")
 [ "${engine:-0}" -ge 40 ] && [ "${engine:-0}" -le 60 ] || fail "the engine is at $engine% after a click in the middle"
+# There is a pointer once the mouse moves, and none for who doesn't use it.
+grep -q "the pointer is shown" "$out/by-mouse.err" || fail "the pointer can't be seen on a page"
+! grep -q "the pointer is shown" "$out/by-keys.err" || fail "there is a pointer without a mouse"
+
+echo "== Settings: the mouse speed, by the same push on two speeds"
+aside=()
+for speed in 50 200; do
+    mkdir -p "$out/players/speed$speed"
+    printf '[controls]\nmouse_speed = %s\n' "$speed" > "$out/players/speed$speed/settings.txt"
+    { taps 3500:key:19 4000:key:16; echo "4100 key 26 1"; echo "5000 mouse 60 0"; echo "7000 quit 0 0"; } > "$out/speed$speed.hands"
+    handed "speed$speed" --recordings "$out/recordings"
+    finish "speed$speed" 2500
+    aside+=("$(state "$(sed -n 's/^recording: //p' "$out/speed$speed")" 3000 x)")
+done
+expect "${aside[0]} > 0.02 && ${aside[1]} > 2 * ${aside[0]}" "the mouse speed changes nothing"
+
+echo "== A minimised window pauses"
+{ taps 3500:key:19; printf '%s\n' "4500 small 1 0" "5000 small 0 0" "7500 quit 0 0"; } > "$out/small.hands"
+handed small --recordings "$out/recordings"
+finish small 700
+[ "$steps" -le 1300 ] || fail "the game went on while it was minimised"
+replays small 0
 
 echo "== Settings: a gamepad that goes on each page, also while one waits for a new button"
 for tab in 0 1 2 3; do

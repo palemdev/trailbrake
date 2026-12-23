@@ -147,7 +147,7 @@ impl<'a> Game<'a> {
         let most = Duration::from_millis(LAST_SAVE_MS);
         // A page that is still open closes now. The next game gives the car what is chosen there.
         self.setups.close(&self.store);
-        let is_saved = self.keeper.finish(&self.store, &self.settings, most);
+        let is_saved = self.keeper.finish(&self.store, &mut self.settings, most);
         if !self.store.finish(most) || !is_saved {
             complain("the last changes of the settings or the car's setup weren't saved");
         }
@@ -399,7 +399,7 @@ impl<'a> Game<'a> {
         self.notice_jumps(backend, reading)?;
         self.notice_lost_recording();
         self.log_laps(reading);
-        if let Some(complaint) = self.keeper.pass(&self.store, &self.settings, frame_time) {
+        if let Some(complaint) = self.keeper.pass(&self.store, &mut self.settings, frame_time) {
             self.warn(complaint);
         }
         self.follow_setups(is_before_drive);

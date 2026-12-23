@@ -12,7 +12,7 @@ use tb_text::Unknown;
 const MOST_BYTES: usize = 64 << 10;
 const NAME: &str = "settings";
 const FILE: Kind = Kind { ending: ".txt", most_bytes: MOST_BYTES };
-/// What the settings file is called before a new one takes its place, if something in it was wrong.
+/// A copy of the settings file from before a new one takes its place, if something in it was wrong.
 const DAMAGED: Kind = Kind { ending: ".txt.damaged", most_bytes: MOST_BYTES };
 
 /// How long nothing changes before a save, in seconds.
@@ -25,28 +25,48 @@ const MOST_READING_MS: u64 = 1000;
 /// What the store is to do next.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Order {
+    /// To read the file again.
+    Look,
+    /// To write this as `DAMAGED`.
+    Copy(Vec<u8>),
     MoveAway,
     Write(Vec<u8>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Given {
+    Look,
+    Copy,
     MoveAway,
-    /// With the count of changes that are in it.
-    Write(u64),
+    Write,
+}
+
+/// What has to happen to a file with mistakes before the first save. The file itself stays until the new one takes its
+/// place, so that a full disk or a crash can't cost what was right in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Damage {
+    None,
+    /// The file said this. The player may have corrected it since.
+    Seen(Vec<u8>),
+    /// The file says this now, and there is no copy yet.
+    Uncopied(Vec<u8>),
+    /// Nothing in it counts, and it isn't in memory, so it is moved away.
+    TooLarge,
 }
 
 /// Knows what is in the file.
 pub struct Keeper {
     /// `None` keeps nothing.
     unknown: Option<Vec<Unknown>>,
-    /// The file is to be moved away before the first save.
-    is_damaged: bool,
-    given: Option<Given>,
+    damage: Damage,
+    /// What the file said when it was read last.
+    found: Values,
+    /// With the count of changes at that time.
+    given: Option<(Given, u64)>,
     ticket: Option<Ticket>,
     /// How many changes the file has.
     confirmed: u64,
-    /// So many couldn't be saved, and it takes another one for the next try.
+    /// So many couldn't be saved, and it takes another one, or the end, for the next try.
     refused: Option<u64>,
     /// How many changes there were in the last frame.
     seen: u64,
@@ -66,12 +86,18 @@ pub struct Opened {
 impl Keeper {
     /// Reads and saves nothing.
     pub fn idle() -> Opened {
-        Opened { keeper: Keeper::new(None, false), settings: Settings::new(Values::standard()), complaint: None }
+        let values = Values::standard();
+        Opened { keeper: Keeper::new(None, Damage::None, values), settings: Settings::new(values), complaint: None }
     }
 
     /// Waits for the file, for up to a second.
     #[unconfined]
     pub fn open(store: &Store) -> Opened {
+        Keeper::open_within(store, Duration::from_millis(MOST_READING_MS))
+    }
+
+    #[unconfined]
+    pub(super) fn open_within(store: &Store, most: Duration) -> Opened {
         let began = Instant::now();
         let mut outcome = Err(Problem::Missing);
         for number in 0..TRIES {
@@ -83,7 +109,7 @@ impl Keeper {
                 if let Some(outcome) = ticket.take() {
                     break outcome;
                 }
-                if began.elapsed() >= Duration::from_millis(MOST_READING_MS) {
+                if began.elapsed() >= most {
                     return begin(Err(Problem::Other(String::from("the disk doesn't answer"))));
                 }
                 thread::sleep(Duration::from_millis(1));
@@ -95,10 +121,11 @@ impl Keeper {
         begin(outcome)
     }
 
-    fn new(unknown: Option<Vec<Unknown>>, is_damaged: bool) -> Keeper {
+    fn new(unknown: Option<Vec<Unknown>>, damage: Damage, found: Values) -> Keeper {
         Keeper {
             unknown,
-            is_damaged,
+            damage,
+            found,
             given: None,
             ticket: None,
             confirmed: 0,
@@ -109,15 +136,18 @@ impl Keeper {
         }
     }
 
-    /// Once per frame. Gives what the player has to know.
-    pub fn pass(&mut self, store: &Store, settings: &Settings, frame_time: f64) -> Option<String> {
+    /// Once per frame. Gives what the player has to know. The settings change only if the player has corrected a damaged
+    /// file since it was read.
+    pub fn pass(&mut self, store: &Store, settings: &mut Settings, frame_time: f64) -> Option<String> {
         self.work(store, settings, frame_time, false)
     }
 
     /// Saves what isn't saved yet, for up to `most`. False if something of it is lost.
     #[unconfined]
-    pub fn finish(&mut self, store: &Store, settings: &Settings, most: Duration) -> bool {
+    pub fn finish(&mut self, store: &Store, settings: &mut Settings, most: Duration) -> bool {
         let began = Instant::now();
+        // What failed may work by now.
+        self.refused = None;
         loop {
             self.work(store, settings, 0.0, true);
             if self.given.is_none() {
@@ -131,13 +161,15 @@ impl Keeper {
         }
     }
 
-    fn work(&mut self, store: &Store, settings: &Settings, frame_time: f64, is_end: bool) -> Option<String> {
+    fn work(&mut self, store: &Store, settings: &mut Settings, frame_time: f64, is_end: bool) -> Option<String> {
         let mut complaint = None;
         if let Some(outcome) = self.ticket.as_ref().and_then(|ticket| ticket.take()) {
             self.ticket = None;
-            complaint = self.answered(&outcome);
+            complaint = self.answered(outcome, settings);
         }
         match self.next(settings, frame_time, is_end) {
+            Some(Order::Look) => self.ticket = Some(store.read(&FILE, NAME)),
+            Some(Order::Copy(bytes)) => self.ticket = Some(store.write(&DAMAGED, NAME, bytes)),
             Some(Order::MoveAway) => self.ticket = Some(store.rename(&FILE, NAME, &DAMAGED, NAME)),
             Some(Order::Write(bytes)) => self.ticket = Some(store.write(&FILE, NAME, bytes)),
             None => {}
@@ -155,65 +187,94 @@ impl Keeper {
         if self.given.is_some() || changes == self.confirmed || self.refused == Some(changes) || !is_time {
             return None;
         }
-        if self.is_damaged {
-            self.given = Some(Given::MoveAway);
-            Some(Order::MoveAway)
-        } else {
-            self.given = Some(Given::Write(changes));
-            Some(Order::Write(file::write(settings.saved(), unknown)))
-        }
+        let (given, order) = match &self.damage {
+            Damage::None => (Given::Write, Order::Write(file::write(settings.saved(), unknown))),
+            Damage::Seen(_) => (Given::Look, Order::Look),
+            Damage::Uncopied(bytes) => (Given::Copy, Order::Copy(bytes.clone())),
+            Damage::TooLarge => (Given::MoveAway, Order::MoveAway),
+        };
+        self.given = Some((given, changes));
+        Some(order)
     }
 
     /// What became of the last order. Gives what the player has to know.
-    pub(super) fn answered(&mut self, outcome: &Outcome) -> Option<String> {
-        match (self.given.take()?, outcome) {
-            (Given::MoveAway, Ok(_) | Err(Problem::Missing)) => {
-                self.is_damaged = false;
-                None
+    pub(super) fn answered(&mut self, outcome: Outcome, settings: &mut Settings) -> Option<String> {
+        let (given, changes) = self.given.take()?;
+        let problem = match (given, outcome) {
+            (Given::Look, Ok(Answer::Bytes(bytes))) => {
+                self.look(bytes, settings);
+                return None;
             }
+            (Given::Look, Err(Problem::TooLarge)) => {
+                self.damage = Damage::TooLarge;
+                return None;
+            }
+            (Given::Look | Given::MoveAway, Err(Problem::Missing)) | (Given::Copy | Given::MoveAway, Ok(_)) => {
+                self.damage = Damage::None;
+                return None;
+            }
+            (Given::Write, Ok(_)) => {
+                self.confirmed = changes;
+                return None;
+            }
+            // The store gives nothing else for a file.
+            (Given::Look, Ok(_)) => return None,
             (Given::MoveAway, Err(problem)) => {
                 self.unknown = None;
                 self.has_complained = true;
-                let problem = words(problem);
-                Some(format!("The damaged settings.txt can't be renamed, so no change is saved until the next start: {problem}"))
+                let problem = words(&problem);
+                return Some(format!("The damaged settings.txt can't be renamed, so no change is saved until the next start: {problem}"));
             }
-            (Given::Write(changes), Ok(_)) => {
-                self.confirmed = changes;
-                None
-            }
-            (Given::Write(changes), Err(problem)) => {
-                self.refused = Some(changes);
-                if self.has_complained {
-                    return None;
-                }
-                self.has_complained = true;
-                Some(format!("The settings can't be saved, and hold until the game ends: {}", words(problem)))
-            }
+            (_, Err(problem)) => problem,
+        };
+        self.refused = Some(changes);
+        // The next try looks at the file again.
+        if let Damage::Uncopied(bytes) = &self.damage {
+            self.damage = Damage::Seen(bytes.clone());
         }
+        if self.has_complained {
+            return None;
+        }
+        self.has_complained = true;
+        Some(format!("The settings can't be saved, and hold until the game ends: {}", words(&problem)))
+    }
+
+    /// The damaged file says this now. If somebody has corrected it, that holds for all that the player hasn't changed in
+    /// the game since.
+    fn look(&mut self, bytes: Vec<u8>, settings: &mut Settings) {
+        if self.damage == Damage::Seen(bytes.clone()) {
+            self.damage = Damage::Uncopied(bytes);
+            return;
+        }
+        let found = file::read(bytes.clone());
+        settings.adopt(&self.found, &found.values);
+        self.found = found.values;
+        self.unknown = Some(found.unknown);
+        self.damage = if found.complaint.is_some() { Damage::Uncopied(bytes) } else { Damage::None };
     }
 }
 
 /// From what became of reading the file.
 pub(super) fn begin(outcome: Outcome) -> Opened {
-    let (found, is_damaged, is_kept) = match outcome {
+    let (found, damage, is_kept) = match outcome {
         Ok(Answer::Bytes(bytes)) => {
-            let found = file::read(bytes);
-            let is_damaged = found.complaint.is_some();
-            (found, is_damaged, true)
+            let found = file::read(bytes.clone());
+            let damage = if found.complaint.is_some() { Damage::Seen(bytes) } else { Damage::None };
+            (found, damage, true)
         }
         // Without a folder, the player hears of it with the first change.
-        Ok(_) | Err(Problem::Missing | Problem::Busy) => (Found::standard(), false, true),
+        Ok(_) | Err(Problem::Missing | Problem::Busy) => (Found::standard(), Damage::None, true),
         Err(Problem::TooLarge) => {
             let complaint = Some(String::from("settings.txt is too large, so all settings have their defaults"));
-            (Found { complaint, ..Found::standard() }, true, true)
+            (Found { complaint, ..Found::standard() }, Damage::TooLarge, true)
         }
         Err(problem) => {
             let problem = words(&problem);
             let complaint = format!("settings.txt can't be read, so no change is saved until the next start: {problem}");
-            (Found { complaint: Some(complaint), ..Found::standard() }, false, false)
+            (Found { complaint: Some(complaint), ..Found::standard() }, Damage::None, false)
         }
     };
-    let mut keeper = Keeper::new(if is_kept { Some(found.unknown) } else { None }, is_damaged);
+    let mut keeper = Keeper::new(if is_kept { Some(found.unknown) } else { None }, damage, found.values);
     keeper.has_complained = !is_kept;
     Opened { keeper, settings: Settings::new(found.values), complaint: found.complaint }
 }

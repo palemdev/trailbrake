@@ -85,7 +85,7 @@ fn a_click_does_what_the_key_does() {
     // The heading, beside the panel, and another button.
     let at = in_row(&player, 0, EDGE);
     assert!(clicks(&mut player, at).is_empty() && clicks(&mut player, [1900, 500]).is_empty());
-    assert!(!player.uses(Event::MouseButton { button: 3, down: true, at: [500, 500] }));
+    assert!(!player.uses(Event::MouseButton { button: 2, down: true, at: [500, 500] }));
     // It has no other effect wherever it is, but the end of a press always has.
     assert!(player.uses(click([1900, 500], true)) && !player.uses(click([1900, 500], false)));
 }
@@ -194,7 +194,65 @@ fn tabs_and_hints_can_be_clicked() {
         let at = pixel(&place, hint.x + 0.5 * hint.width, place.hints_top + 28.0 + 0.4 * CHIP);
         answers.extend(clicks(&mut player, at));
     }
-    assert!(answers == [Answer::Second(1), Answer::Back]);
+    // The other one only says what the right button does.
+    assert!(answers == [Answer::Back] && place.hints[0].button == "Right click" && place.hints[0].what == "Default");
+}
+
+fn clicks_right(player: &mut Player, at: [i32; 2]) -> Vec<Answer> {
+    player.does(moved(at));
+    let mut answers = player.does(Event::MouseButton { button: 3, down: true, at });
+    answers.extend(player.does(Event::MouseButton { button: 3, down: false, at }));
+    answers
+}
+
+/// It counts for what is below the pointer, whichever way it came.
+#[test]
+fn a_right_click_is_the_second_action() {
+    let mut sliders = Vec::new();
+    for id in 1..=3 {
+        sliders.push(Item { second: Some(String::from("Default")), ..item(id, slider(50.0)) });
+    }
+    let mut player = with_mouse(page(sliders));
+    for id in [3, 1, 2] {
+        // Also on the bar, which a left click moves.
+        for x in [EDGE, bar_left(seen(&player, SIZE, 0.0).width) + 10.0] {
+            let at = in_row(&player, id, x);
+            assert!(clicks_right(&mut player, at) == [Answer::Second(id)] && player.focus() == id);
+        }
+    }
+    assert!(clicks_right(&mut player, [1, 1]).is_empty());
+    // It has none, and a press by chance on a pointer that isn't there only shows it.
+    let mut player = with_mouse(full());
+    let at = in_row(&player, 2, EDGE);
+    assert!(clicks_right(&mut player, at).is_empty());
+    player.taps(DOWN);
+    player.does(Event::MouseButton { button: 3, down: true, at });
+    assert!(player.menu.device() == Device::Mouse);
+}
+
+/// Or a held key would go on with whatever the pointer comes across.
+#[test]
+fn what_is_held_ends_where_the_pointer_takes_the_focus() {
+    let mut player = with_mouse(page(vec![item(1, slider(50.0)), item(2, slider(50.0))]));
+    player.menu.open(Some(1));
+    player.wait(0.0);
+    let (same, other) = (in_row(&player, 1, EDGE), in_row(&player, 2, EDGE));
+    assert!(player.does(key(RIGHT, true)) == [Answer::Moved(1, 55.0)]);
+    player.does(moved(same));
+    player.does(moved([same[0] + 20, same[1]]));
+    assert!(!player.wait(0.5).is_empty());
+    assert!(player.does(moved(other)) == [Answer::LetGo(1)]);
+    assert!(player.focus() == 2 && player.wait(1.0).is_empty());
+}
+
+#[test]
+fn a_dragged_slider_doesnt_count_for_the_next_page() {
+    let mut player = with_mouse(page(vec![item(1, slider(50.0))]));
+    let at = in_row(&player, 1, bar_left(seen(&player, SIZE, 0.0).width) + 10.0);
+    player.does(moved(at));
+    assert!(!player.does(click(at, true)).is_empty());
+    player.menu.open(None);
+    assert!(player.does(moved([at[0] + 100, at[1]])).is_empty() && player.does(click(at, false)).is_empty());
 }
 
 #[test]
@@ -312,6 +370,9 @@ fn nobody_chooses_what_is_out_of_sight() {
     player.does(wheel(-10.0));
     player.drawn();
     assert!(player.taps(ESCAPE) == [Answer::Back]);
+    // Another tab isn't chosen in the list either.
+    player.page.tabs = vec![String::from("One"), String::from("Two")];
+    assert!(player.taps(78) == [Answer::Tab(1)]);
 }
 
 #[test]
@@ -360,6 +421,15 @@ fn hints_have_the_names_of_the_gamepad() {
     player.does(Event::PadAdded { pad: PadId(9), kind: PadKind::PlayStation });
     player.does(Event::PadButton { pad: PadId(9), button: 12, down: true });
     assert!(buttons(&player) == ["Cross", "Circle"]);
+    let volume = Item { second: Some(String::from("Default")), ..item(1, slider(50.0)) };
+    let tabs = vec![String::from("One"), String::from("Two")];
+    let mut rich = Player::on(Page { tabs, place: Place::Wide, ..page(vec![volume]) });
+    assert!(buttons(&rich) == ["< >", "Delete", "Escape", "Page up, down"]);
+    rich.does(button(0, true));
+    assert!(buttons(&rich) == ["< >", "X", "B", "LB RB"]);
+    rich.does(Event::PadAdded { pad: PadId(9), kind: PadKind::PlayStation });
+    rich.does(Event::PadButton { pad: PadId(9), button: 0, down: true });
+    assert!(buttons(&rich) == ["< >", "Square", "Circle", "L1 R1"]);
     player.does(button(12, true));
     assert!(buttons(&player) == ["A", "B"]);
     // While no page is open, too.

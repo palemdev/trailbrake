@@ -1,6 +1,6 @@
 //! Reads a recording's bytes and says how much of them is good.
 
-use sim::State;
+use sim::{Car, State};
 
 use super::format::{self, Checksum, Cursor, Entry, HeaderError, Stop, VERSION};
 use super::{FileHash, Header, Jump};
@@ -16,7 +16,8 @@ pub enum OpenError {
     OtherFields,
     /// It ends before the first tick could begin.
     TooShort,
-    /// Its header was changed after it was written.
+    /// Its header was changed after it was written, or its car file can't be read. That may also be since this program's
+    /// car files have other fields.
     Damaged,
 }
 
@@ -29,7 +30,7 @@ impl std::fmt::Display for OpenError {
             }
             OpenError::OtherFields => write!(f, "the recording is from a program whose car has other parts in its state"),
             OpenError::TooShort => write!(f, "the recording ends within its header"),
-            OpenError::Damaged => write!(f, "the recording's header is damaged"),
+            OpenError::Damaged => write!(f, "the recording's header is damaged, or its car file is for another version of the program"),
         }
     }
 }
@@ -42,7 +43,8 @@ pub enum End {
     /// It just stops, as after a crash. All whole entries count.
     Cut,
     /// The bytes were changed after they were written. It was noticed in the entry that begins at the byte `at`, and
-    /// the change is there or before, but behind the last good check. What follows that check doesn't count.
+    /// the change is there or before, but behind the last good check. What follows that check doesn't count. A reload
+    /// with a car file that can't be read counts as damage too.
     Damaged { at: usize },
 }
 
@@ -51,6 +53,8 @@ pub enum End {
 pub struct Recording {
     bytes: Vec<u8>,
     header: Header,
+    /// Of the header's file.
+    pub(super) car: Car,
     first: State,
     /// Where the entries begin.
     pub(super) start: Cursor,
@@ -67,8 +71,7 @@ struct Passed {
 }
 
 impl Recording {
-    /// Takes any bytes. The time goes by how many there are, not by what they say, and it allocates nothing but the
-    /// name of the program.
+    /// Takes any bytes. The time goes by how many there are, not by what they say, and so does the memory.
     pub fn open(mut bytes: Vec<u8>) -> Result<Recording, OpenError> {
         let (header, first, at) = match format::read_header(&bytes) {
             Ok(read) => read,
@@ -82,10 +85,11 @@ impl Recording {
                 });
             }
         };
+        let Ok(car) = header.car.car() else { return Err(OpenError::Damaged) };
         let start = Cursor::new(at);
         let (passed, checked_ticks, end) = check(&bytes, start);
         bytes.truncate(passed.cursor.at);
-        Ok(Recording { bytes, header, first, start, ticks: passed.ticks, checked_ticks, end })
+        Ok(Recording { bytes, header, car, first, start, ticks: passed.ticks, checked_ticks, end })
     }
 
     pub fn header(&self) -> &Header {
@@ -140,7 +144,7 @@ impl Iterator for Reloads<'_> {
     fn next(&mut self) -> Option<FileHash> {
         loop {
             if let Entry::Jump { why: Jump::Reload(car), .. } = self.recording.next(&mut self.cursor)? {
-                return Some(car);
+                return Some(car.hash());
             }
         }
     }
@@ -163,6 +167,11 @@ fn check(bytes: &[u8], start: Cursor) -> (Passed, u64, End) {
         match entry {
             Entry::Same { count } => now.ticks += count as u64,
             Entry::Tick { .. } => now.ticks += 1,
+            Entry::Jump { why: Jump::Reload(file), .. } => {
+                if file.car().is_err() {
+                    return (last_check, last_check.ticks, End::Damaged { at });
+                }
+            }
             Entry::Jump { .. } => {}
             Entry::Check { checksum: written, .. } | Entry::End { checksum: written, .. } => {
                 // The checksum itself is the last thing in the entry, in eight bytes.

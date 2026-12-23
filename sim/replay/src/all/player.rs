@@ -5,31 +5,33 @@ use tb_types::{ControlInput, Fault, Road, Snapshot};
 
 use super::format::{Cursor, Entry};
 use super::inputs::{Change, Inputs};
-use super::{FileHash, Jump, Recording};
+use super::{FileHash, Jump, Recording, TrackFile};
 
-/// Why a recording can't be played with these cars and this road.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why a recording can't be played on this road.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlayError {
-    /// None of the cars comes from the file that the recording was made with, at the start or at a reload.
-    MissingCar(FileHash),
-    /// That car isn't valid.
-    UnusableCar(FileHash),
-    /// The recording was made on another track.
-    OtherTrack(FileHash),
+    /// The recording was made on another track, or on another version of its file.
+    OtherTrack { recorded: TrackFile, given: FileHash },
 }
 
 impl std::fmt::Display for PlayError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            PlayError::MissingCar(file) => write!(f, "the recording needs the car file with hash {:016x}", file.0),
-            PlayError::UnusableCar(file) => write!(f, "the car of the file with hash {:016x} isn't valid", file.0),
-            PlayError::OtherTrack(file) => write!(f, "the recording needs the track file with hash {:016x}", file.0),
+        let PlayError::OtherTrack { recorded, given } = self;
+        if recorded.hash == FileHash::NO_FILE {
+            write!(f, "the recording was made on the flat plane")?;
+        } else {
+            write!(f, "the recording was made on the track `{}` with hash {:016x}", recorded.name, recorded.hash.0)?;
+        }
+        if *given == FileHash::NO_FILE {
+            write!(f, ", and this is the flat plane")
+        } else {
+            write!(f, ", and this track has hash {:016x}", given.0)
         }
     }
 }
 
 /// What `Player::advance` did.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Played {
     /// A tick. It ends in this fault if the recorded one did.
     Tick(Result<(), Fault>),
@@ -54,9 +56,8 @@ pub struct Divergence {
 #[derive(Clone, Debug)]
 pub struct Player<R> {
     recording: Recording,
-    cars: Vec<(FileHash, Car)>,
-    /// Which of the cars drives.
-    car: usize,
+    /// The one that drives now.
+    car: Car,
     road: R,
     cursor: Cursor,
     inputs: Inputs,
@@ -74,27 +75,19 @@ pub struct Player<R> {
 }
 
 impl<R: Road> Player<R> {
-    /// `cars` are those that the recording may need, with the hashes of their files, and `track` is the road's.
-    pub fn new(
-        recording: Recording,
-        cars: Vec<(FileHash, Car)>,
-        track: FileHash,
-        road: R,
-    ) -> Result<Player<R>, PlayError> {
-        if recording.header().track != track {
-            return Err(PlayError::OtherTrack(recording.header().track));
+    /// `track` is the hash of the file that the road came from, or `FileHash::NO_FILE`. The cars are in the recording.
+    pub fn new(recording: Recording, track: FileHash, road: R) -> Result<Player<R>, PlayError> {
+        let recorded = &recording.header().track;
+        if recorded.hash != track {
+            return Err(PlayError::OtherTrack { recorded: recorded.clone(), given: track });
         }
-        let car = usable(&cars, recording.header().car)?;
-        for reloaded in recording.reloads() {
-            usable(&cars, reloaded)?;
-        }
+        let car = recording.car.clone();
         let state = *recording.first();
-        let mut observer = Observer::new(&cars[car].1);
-        let latest = observer.begin(&cars[car].1, &road, &state);
+        let mut observer = Observer::new(&car);
+        let latest = observer.begin(&car, &road, &state);
         let cursor = recording.start;
         Ok(Player {
             recording,
-            cars,
             car,
             road,
             cursor,
@@ -126,7 +119,7 @@ impl<R: Road> Player<R> {
                 Entry::Tick { change } => return Some(self.tick(&change)),
                 Entry::Jump { hash, why, state } => {
                     self.compare(hash);
-                    self.jump(why, &state);
+                    self.jump(&why, &state);
                     return Some(Played::Jump(why));
                 }
                 // `tick` has seen to these. One is left only at the end of a recording without any ticks.
@@ -144,9 +137,8 @@ impl<R: Road> Player<R> {
     }
 
     fn step(&mut self, input: &ControlInput) -> Result<(), Fault> {
-        let car = &self.cars[self.car].1;
-        let feedback = sim::step(car, &self.road, &mut self.state, input)?;
-        self.latest = self.observer.after(car, &self.road, &self.state, input, &feedback);
+        let feedback = sim::step(&self.car, &self.road, &mut self.state, input)?;
+        self.latest = self.observer.after(&self.car, &self.road, &self.state, input, &feedback);
         self.latest.epoch += self.past_epochs;
         Ok(())
     }
@@ -172,15 +164,17 @@ impl<R: Road> Player<R> {
         }
     }
 
-    fn jump(&mut self, why: Jump, state: &State) {
+    fn jump(&mut self, why: &Jump, state: &State) {
         if let Jump::Reload(file) = why {
-            // `new` made sure that it is there.
-            self.car = find(&self.cars, file).unwrap_or(self.car);
+            // `Recording::open` made sure that it can be read.
+            if let Ok(car) = file.car() {
+                self.car = car;
+            }
             self.past_epochs = self.latest.epoch + 1;
-            self.observer = Observer::new(&self.cars[self.car].1);
+            self.observer = Observer::new(&self.car);
         }
         self.state = *state;
-        self.latest = self.observer.begin(&self.cars[self.car].1, &self.road, state);
+        self.latest = self.observer.begin(&self.car, &self.road, state);
         self.latest.epoch += self.past_epochs;
     }
 
@@ -195,7 +189,7 @@ impl<R: Road> Player<R> {
 
     /// The car that drives now.
     pub fn car(&self) -> &Car {
-        &self.cars[self.car].1
+        &self.car
     }
 
     pub fn recording(&self) -> &Recording {
@@ -212,13 +206,4 @@ impl<R: Road> Player<R> {
     pub fn divergence(&self) -> Option<Divergence> {
         self.divergence
     }
-}
-
-fn find(cars: &[(FileHash, Car)], file: FileHash) -> Option<usize> {
-    cars.iter().position(|car| car.0 == file)
-}
-
-fn usable(cars: &[(FileHash, Car)], file: FileHash) -> Result<usize, PlayError> {
-    let at = find(cars, file).ok_or(PlayError::MissingCar(file))?;
-    if cars[at].1.is_valid() { Ok(at) } else { Err(PlayError::UnusableCar(file)) }
 }

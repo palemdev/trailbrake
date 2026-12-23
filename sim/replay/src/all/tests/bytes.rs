@@ -37,7 +37,7 @@ fn entries_are_as_documented() {
     // The checksum is over all that comes before it.
     let sum = FileHash::of(&file[..file.len() - 8]).0;
     assert!(entries[end + 8..] == sum.to_le_bytes());
-    assert!(file[..6] == *b"TBRP\x01\x00");
+    assert!(file[..6] == *b"TBRP\x02\x00");
 }
 
 /// A car that nobody touches takes 20 bytes a second: 3 for the ticks and 17 for the check.

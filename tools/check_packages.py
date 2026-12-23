@@ -30,7 +30,7 @@ RULES = [
     ("sim/codec", ()),
     # A program that records and plays, for the checks.
     ("sim/replay/tool", ("sim", *PLAIN)),
-    # Its tests drive the real car, and need `car_file` for that.
+    # A recording holds the text of its car file.
     ("sim/replay", ("sim/codec", "sim/car_file", *CAR, *PLAIN)),
     ("sim/", (*CAR, *PLAIN)),
     ("simlab", ("sim", "simlab", *PLAIN)),

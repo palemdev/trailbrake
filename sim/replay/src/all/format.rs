@@ -1,13 +1,13 @@
 //! What the bytes of a recording are.
 //!
 //! ```text
-//! "TBRP"  version u16  fields u64  car u64  track u64  program: length u32, UTF-8  first State  checksum u64
+//! "TBRP"  version u16  fields u64  car: File  track: hash u64, name: Text  program: Text  first State  checksum u64
 //! entries, each a byte that says which it is, and then:
 //!   0 end       hash u64, checksum u64         Only a recording that was finished has it, and nothing follows.
 //!   1 check     hash u64, checksum u64         After every 1000 ticks, and nowhere else.
 //!   2 reset     hash u64, State
 //!   3 recovery  hash u64, State
-//!   4 reload    hash u64, car u64, State
+//!   4 reload    hash u64, car: File, State
 //!   5 same      count, short                   So many ticks whose input is as `Inputs` expects it.
 //!   128 + bits  a tick whose input differs     Bit 0 is steering, 1 throttle, 2 brake and 3 the shift counters.
 //!                                              Each that is set has its difference here, short, in that order. For
@@ -15,7 +15,8 @@
 //! ```
 //!
 //! A hash is that of the state before the entry. A checksum is over all bytes of the recording before it, so it tells
-//! a damaged file from a car that drove differently. "Short" is the codec's `write_short_u64`, and `inputs.rs` has the
+//! a damaged file from a car that drove differently. A Text is its length as a u32 and then UTF-8, and a File is the
+//! hash u64 of its text, and then the Text. "Short" is the codec's `write_short_u64`, and `inputs.rs` has the
 //! differences. Entries stand alone, so a file that ends anywhere is good up to its last whole entry.
 //!
 //! Since checks stand at fixed places, 1000 ticks take at least 20 bytes, and no count can ask for much work.
@@ -24,14 +25,16 @@ use codec::{Reader, Writer};
 use sim::State;
 
 use super::fields::{self, Field};
+use super::files::MOST_TEXT;
 use super::inputs::Change;
-use super::{FileHash, Header, Jump};
+use super::{CarFile, FileHash, Header, Jump, TrackFile};
 
 /// The file starts with "TBRP", whose first letter is the lowest byte.
 const MAGIC: u32 = 0x5052_4254;
 /// Counts up when the format changes, other than by the fields of the state.
-pub(super) const VERSION: u16 = 1;
-pub(super) const MOST_PROGRAM: u32 = 64;
+pub(super) const VERSION: u16 = 2;
+/// Of the program's and the track's name.
+const MOST_NAME: u32 = 64;
 /// A second.
 pub(super) const TICKS_PER_CHECK: u32 = 1000;
 
@@ -82,7 +85,7 @@ impl Checksum {
 }
 
 /// What a reader finds. Each kind has its own function to write it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Entry {
     End { hash: u64, checksum: u64 },
     Check { hash: u64, checksum: u64 },
@@ -101,16 +104,13 @@ fn append(bytes: &mut Vec<u8>, write: impl FnOnce(&mut Writer)) {
 /// Into an empty `bytes`. It gives the checksum of all of it.
 pub(super) fn write_header(bytes: &mut Vec<u8>, header: &Header, first: &State) -> Checksum {
     let Header { car, track, program } = header;
-    let mut length = program.len().min(MOST_PROGRAM as usize);
-    while !program.is_char_boundary(length) {
-        length -= 1;
-    }
     append(bytes, |to| {
         to.write_header(MAGIC, VERSION);
         to.write_u64(fields::description());
-        to.write_u64(car.0);
-        to.write_u64(track.0);
-        let _ = to.write_bytes(&program.as_bytes()[..length], MOST_PROGRAM);
+        write_car(to, car);
+        to.write_u64(track.hash.0);
+        write_name(to, &track.name);
+        write_name(to, program);
         first.write(to);
     });
     let mut checksum = Checksum::new();
@@ -138,9 +138,10 @@ pub(super) fn read_header(bytes: &[u8]) -> Result<(Header, State, usize), Header
     if number(&mut from)? != fields::description() {
         return Err(HeaderError::OtherFields);
     }
-    let car = FileHash(number(&mut from)?);
-    let track = FileHash(number(&mut from)?);
-    let program = read_program(&mut from)?;
+    let car = read_car(&mut from)?;
+    let hash = FileHash(number(&mut from)?);
+    let track = TrackFile { name: String::from(read_text(&mut from, MOST_NAME)?), hash };
+    let program = String::from(read_text(&mut from, MOST_NAME)?);
     let first = State::read(&mut from)?;
     let end = bytes.len() - from.remaining();
     let mut checksum = Checksum::new();
@@ -157,16 +158,37 @@ impl From<Stop> for HeaderError {
     }
 }
 
-fn read_program(from: &mut Reader<'_>) -> Result<String, Stop> {
-    let left = from.remaining();
-    match from.read_bytes(MOST_PROGRAM) {
-        Some(bytes) => match std::str::from_utf8(bytes) {
-            Ok(program) => Ok(String::from(program)),
-            Err(_) => Err(Stop::Damaged),
-        },
-        // Too long, or just not all there.
-        None => Err(if left < 4 + MOST_PROGRAM as usize { Stop::Cut } else { Stop::Damaged }),
+/// As much of it as there is room for.
+fn write_name(to: &mut Writer, name: &str) {
+    let mut length = name.len().min(MOST_NAME as usize);
+    while !name.is_char_boundary(length) {
+        length -= 1;
     }
+    let _ = to.write_bytes(&name.as_bytes()[..length], MOST_NAME);
+}
+
+fn write_car(to: &mut Writer, car: &CarFile) {
+    to.write_u64(car.hash().0);
+    // `CarFile::new` keeps to the limit.
+    let _ = to.write_bytes(car.text().as_bytes(), MOST_TEXT);
+}
+
+fn read_text<'a>(from: &mut Reader<'a>, limit: u32) -> Result<&'a str, Stop> {
+    match from.read_bytes(limit) {
+        Some(bytes) => std::str::from_utf8(bytes).map_err(|_| Stop::Damaged),
+        // It is too long, or not all there.
+        None => match from.read_u32() {
+            Some(length) if length > limit => Err(Stop::Damaged),
+            _ => Err(Stop::Cut),
+        },
+    }
+}
+
+/// Doesn't parse it, which `Recording::open` does once.
+fn read_car(from: &mut Reader<'_>) -> Result<CarFile, Stop> {
+    let hash = number(from)?;
+    let car = CarFile::new(read_text(from, MOST_TEXT)?).ok_or(Stop::Damaged)?;
+    if car.hash().0 == hash { Ok(car) } else { Err(Stop::Damaged) }
 }
 
 fn number(from: &mut Reader<'_>) -> Result<u64, Stop> {
@@ -201,7 +223,7 @@ fn write_checksum(bytes: &mut Vec<u8>, checksum: &mut Checksum) {
     checksum.add(&bytes[start..]);
 }
 
-pub(super) fn write_jump(bytes: &mut Vec<u8>, hash: u64, why: Jump, state: &State) {
+pub(super) fn write_jump(bytes: &mut Vec<u8>, hash: u64, why: &Jump, state: &State) {
     append(bytes, |to| {
         to.write_u8(match why {
             Jump::Reset => RESET,
@@ -210,7 +232,7 @@ pub(super) fn write_jump(bytes: &mut Vec<u8>, hash: u64, why: Jump, state: &Stat
         });
         to.write_u64(hash);
         if let Jump::Reload(car) = why {
-            to.write_u64(car.0);
+            write_car(to, car);
         }
         state.write(to);
     });
@@ -307,7 +329,7 @@ fn read_entry(from: &mut Reader<'_>) -> Result<Entry, Stop> {
             let why = match kind {
                 RESET => Jump::Reset,
                 RECOVERY => Jump::Recovery,
-                _ => Jump::Reload(FileHash(number(from)?)),
+                _ => Jump::Reload(read_car(from)?),
             };
             Ok(Entry::Jump { hash, why, state: State::read(from)? })
         }

@@ -9,7 +9,7 @@ use super::{Header, Jump};
 
 /// A block is handed over at each check, or earlier once it has this many bytes.
 const FULL: usize = 32 * 1024;
-/// What a block has room for. An entry that doesn't fit makes the block grow, which only costs time.
+/// What a block has room for. A car file that doesn't fit makes the block grow, which only costs time.
 const ROOM: usize = FULL + 2 * 1024;
 
 /// Takes every tick and gives blocks of bytes, which make up the file in the order in which they came.
@@ -75,10 +75,11 @@ impl Recorder {
         self.hand_over_if_full()
     }
 
-    /// Whenever the car is put into another state between two ticks. `state` is the new one.
+    /// Whenever the car is put into another state between two ticks. `state` is the new one. A reload copies the car
+    /// file's text.
     pub fn jump(&mut self, why: Jump, state: &State) -> Option<Vec<u8>> {
         self.write_same();
-        format::write_jump(&mut self.block, sim::hash(&self.latest), why, state);
+        format::write_jump(&mut self.block, sim::hash(&self.latest), &why, state);
         self.latest = *state;
         self.hand_over_if_full()
     }

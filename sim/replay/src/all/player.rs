@@ -65,8 +65,6 @@ pub struct Player<R> {
     same: u32,
     state: State,
     observer: Observer,
-    /// The epochs of the observers before this one. A new car needs a new observer.
-    past_epochs: u64,
     latest: Snapshot,
     ticks: u64,
     /// The tick of the last hash that was right.
@@ -95,7 +93,6 @@ impl<R: Road> Player<R> {
             same: 0,
             state,
             observer,
-            past_epochs: 0,
             latest,
             ticks: 0,
             same_at: 0,
@@ -139,7 +136,6 @@ impl<R: Road> Player<R> {
     fn step(&mut self, input: &ControlInput) -> Result<(), Fault> {
         let feedback = sim::step(&self.car, &self.road, &mut self.state, input)?;
         self.latest = self.observer.after(&self.car, &self.road, &self.state, input, &feedback);
-        self.latest.epoch += self.past_epochs;
         Ok(())
     }
 
@@ -170,12 +166,10 @@ impl<R: Road> Player<R> {
             if let Ok(car) = file.car() {
                 self.car = car;
             }
-            self.past_epochs = self.latest.epoch + 1;
-            self.observer = Observer::new(&self.car);
+            self.observer.change_car(&self.car);
         }
         self.state = *state;
         self.latest = self.observer.begin(&self.car, &self.road, state);
-        self.latest.epoch += self.past_epochs;
     }
 
     /// The car after the last tick without a fault, or after the last jump.

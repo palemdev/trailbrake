@@ -46,5 +46,6 @@ tools/rbuild build //sim/elementary/probe //simlab //sim/replay/tool
 sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
 sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool
+sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool content/tracks/falkenbruch.track
 
 echo "ci.sh: everything passes"

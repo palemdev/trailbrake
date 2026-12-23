@@ -42,7 +42,7 @@ def post(text):
     if not ADDRESS.fullmatch(address):
         sys.exit(f"announce: nothing was posted, since {WEBHOOK} isn't the address of a Discord webhook")
     # Nobody is notified by a name in the text.
-    body = json.dumps({"content": text, "allowed_mentions": {"parse": []}}).encode()
+    body = json.dumps({"username": "Trailbrake", "content": text, "allowed_mentions": {"parse": []}}).encode()
     headers = {"Content-Type": "application/json", "User-Agent": "release-announcer/1.0"}
     request = urllib.request.Request(address + "?wait=true", data=body, headers=headers)
     # The errors must not show the address.

@@ -145,7 +145,7 @@ It opens from the start screen and the pause.
 
 **As the page closes,** by Back or by driving on, and only if a value of the car differs. The page says so from the first difference on: "The car gets this when you close the page." In a drive it adds: "The lap ends, and you go on from a standstill, on new tyres." If the game quits with the page open, the next game has what was chosen there.
 
-`fit`, `with_setup` and `parse_car` take place in that same frame, and the car goes to the session before the pause ends. So no tick runs with the old car, and there is nothing to wait for. A setup is either **on**, which means that the car has it, or **chosen** on the page, until the page closes. If the car were refused, which the check should rule out, the old car stays, with a message.
+`fit`, `with_setup` and `parse_car` take place in that same frame and last 0.2 ms in all, and the car goes to the session before the pause ends. So no tick runs with the old car, and there is nothing to wait for. A setup is either **on**, which means that the car has it, or **chosen** on the page, until the page closes. If the car were refused, which the check should rule out, the old car stays, with a message.
 
 | Overlap | What happens |
 |---|---|

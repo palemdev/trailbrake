@@ -19,8 +19,7 @@ from Rattle.lemmas.specs.Sines use Near-sin
 from Rattle.spring.specs use between, clamped, whole as float
 from Rattle.spring.specs.Lemmas.Clamps use between_inside, clamped_by_value
 from Rattle.spring.specs.Lemmas.Rounded use Sized, mul_rounded
-from Rattle.spring_tyre.specs use
-    IsForward, IsNear, IsShare, IsSlipping, bent, curvature_of, exact_curve, shape_of, slip_of
+from Rattle.spring_tyre.specs use IsForward, IsShare, IsSlipping, bent, curvature_of, shape_of, slip_of
 from Rattle.spring_tyre.specs.Lemmas.Angles use Near-atan, atan_away, atan_below_slope, sin_forward
 from RattleFloats.Ieee use fits
 from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
@@ -119,7 +118,8 @@ mod _ (slip curvature : Float) {S E a : Float}
       let it = Near-sub binary64 slip_near (Near-atan S slip_near (of64 _ _ first)) (linear tt (reify atom)) in
       (it.0, linear it.1 (reify atom))
 
-  product_near : Near (whole 2040) (rat (6 // 10000000000000)) (mul binary64 E (sub binary64 S a)) (e * (s - atan s))
+  product_near : Near (whole 2040) (rat (6 // 10000000000000)) (mul binary64 E (sub binary64 S a))
+      (e * (s - atan s))
   product_near =
       let it = Near-mul binary64 curvature_near excess_near (linear tt (reify atom)) in
       (it.0, linear it.1 (reify atom))

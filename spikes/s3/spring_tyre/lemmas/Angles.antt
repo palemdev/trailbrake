@@ -4,7 +4,7 @@ use Prim.Native.Nat as Nat
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Numbers.Elementary.ArcLaws use In-atan, atan-zero, atan_nonneg, atan_nonpos
 from Rattle.core.specs.Lemmas.Numbers.Elementary.OfAngles use atan_bounded, pi
-from Rattle.core.specs.Lemmas.Numbers.Elementary.OfResults use AtLeast, Gave, nonneg, plus_zero
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfResults use Gave, nonneg, plus_zero
 from Rattle.core.specs.Lemmas.Numbers.Elementary.PiDigits use two_parts, π/2_within
 use Rattle.core.specs.Numbers.Elementary as Elementary
 from Rattle.core.specs.Numbers.Elementary use near

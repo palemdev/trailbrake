@@ -74,11 +74,13 @@ half = fin false 1 (negsuc 0)
 
 abbrev pub spring : (stiffness travel : Float) → Float
 spring k x =
-    mul binary64 (clamped k (whole 1000) (whole 1000000) (whole 1000)) (clamped x (minus half) half (whole 0))
+    mul binary64 (clamped k (whole 1000) (whole 1000000) (whole 1000))
+      (clamped x (minus half) half (whole 0))
 
 abbrev pub damper : (damping speed : Float) → Float
 damper c v =
-    mul binary64 (clamped c (whole 0) (whole 100000) (whole 0)) (clamped v (minus (whole 10)) (whole 10) (whole 0))
+    mul binary64 (clamped c (whole 0) (whole 100000) (whole 0))
+      (clamped v (minus (whole 10)) (whole 10) (whole 0))
 
 abbrev pub force : (stiffness damping travel speed : Float) → Float
 force k c x v = minus (add binary64 (spring k x) (damper c v))

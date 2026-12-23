@@ -3,24 +3,24 @@ mod Force ⦃this_target : ThisTarget⦄ where
 
 -- Why each claim on `force` holds.
 
-from Prim.Native.Nat use ℕ
+
 from Rattle.spring.specs use
-    IsAtMost, IsNear, IsUndamped, Opposes, between, clamped, damping_of, exact_force, force, half,
-    speed_of, spring, damper, stiffness_of, travel_of, whole
+    IsAtMost, IsNear, IsUndamped, Opposes, clamped, damping_of, exact_force, force, half, speed_of,
+    spring, damper, stiffness_of, travel_of, whole
 from Rattle.spring.specs.Lemmas.Clamps use between_inside, clamped-fits, clamped_by_value
-from Rattle.spring.specs.Lemmas.Rounded use Rounded, Sized, add_rounded, mul_rounded, product_size
-from RattleFloats.Ieee use Float, add, binary64, fits, mul
+from Rattle.spring.specs.Lemmas.Rounded use Rounded, Sized, add_rounded, mul_rounded
+from RattleFloats.Ieee use Float, add, binary64, fits
 use RattleFloats.Ieee as F
 from RattleSep.Proofs.Ieee.Class use NotNan
-from RattleFloats.Proofs.ErrorFree use Good, Held-val
+from RattleFloats.Proofs.ErrorFree use Held-val
 from RattleFloats.Proofs.FloatOps use neg_val
 from RattleFloats.Proofs.RoundRat use fl-nat
-from RattleFloats.Proofs.Rounding use fl-fl, fl-neg, fl_mono
+from RattleFloats.Proofs.Rounding use fl-fl, fl_mono
 from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
 from RattleFloats.Support.Numbers use T
 from RattleFloats.Value use HasVal, IsFinite, fl, val
-from reals.Rational.Rat use computes, nat, neg, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌<◌, ◌≤◌
-from std.Path use ap, ap₂, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+from reals.Rational.Rat use computes, nat, neg, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Path use ap, ap₂, refl, subst, ◌∙◌, ◌≡◌
 
 number : (x : Float) → IsFinite x → NotNan x
 number _ finite = grind_qf

@@ -5,14 +5,14 @@ from RattleFloats.Ieee use Float, binary64, eq, fits, fin, inf, lt, nan
 from RattleFloats.Proofs.FloatOps use eq_iff, lt_iff
 from RattleFloats.Support.Numbers use T
 from RattleFloats.Value use HasVal, IsFinite, val
-from RattleIntegers.Integer use ℤ
-from Prim.Native.Nat use ℕ
+
+
 from std.Bool use Bool
-from reals.Rational.Rat use max, min, ℚ, ◌<◌, ◌≤◌
+from reals.Rational.Rat use max, min, ℚ, ◌≤◌
 from reals.Rational.RatLaws use stable, total, ℚ_algebra, ≤_trans
 from reals.Solver.Order use max-≤, min-≤_left, ≤-max_left, ≤_refl
 from reals.Solver.Ring use cond_ind
-from std.Bool use cond, false, true
+from std.Bool use false, true
 from std.Path use ap, refl, subst₂, sym, ◌∙◌, ◌≡◌
 
 -- ---- `between` lies where it says.

@@ -4,24 +4,24 @@
 //! the car is at rest. The parts are placed by the axles, so that they fit another car too.
 
 use math::{vec3, Quat, Vec3, FORWARD, LEFT, UP};
-use tb_types::{CarInfo, Shape};
+use tb_types::{CarInfo, Finish, Material, Shape};
 
 use super::cabin;
 use super::hull::{spread, Hull, Opening};
-use super::mesh::{angles_of, slice, tapered, Builder, Colour, Side};
+use super::mesh::{angles_of, slice, tapered, Builder, Side};
 use super::sunlight;
 
-const PAINT: Colour = [0.80, 0.36, 0.015];
-const STRIPE: Colour = [0.030, 0.030, 0.036];
-pub(super) const DARK: Colour = [0.030, 0.030, 0.034];
-const SEAM: Colour = [0.10, 0.045, 0.006];
-const METAL: Colour = [0.42, 0.43, 0.46];
-const LAMP_RIM: Colour = [0.05, 0.05, 0.055];
-const LAMP_GLASS: Colour = [0.55, 0.60, 0.66];
-const LAMP_HEART: Colour = [1.5, 1.5, 1.4];
-const REAR_LAMP: Colour = [0.42, 0.012, 0.010];
-const GLOW: Colour = [1.0, 0.030, 0.018];
-const GLOW_HEART: Colour = [1.0, 0.42, 0.30];
+const PAINT: Finish = Finish::new(Material::Paint, [0.80, 0.36, 0.015]);
+const STRIPE: Finish = Finish::new(Material::Paint, [0.030, 0.030, 0.036]);
+pub(super) const DARK: Finish = Finish::new(Material::Plastic, [0.030, 0.030, 0.034]);
+const SEAM: Finish = Finish::new(Material::Plastic, [0.10, 0.045, 0.006]);
+const METAL: Finish = Finish::new(Material::Metal, [0.42, 0.43, 0.46]);
+const LAMP_RIM: Finish = Finish::new(Material::Plastic, [0.05, 0.05, 0.055]);
+const LAMP_GLASS: Finish = Finish::new(Material::Paint, [0.55, 0.60, 0.66]);
+const LAMP_HEART: Finish = Finish::new(Material::Metal, [1.5, 1.5, 1.4]);
+const REAR_LAMP: Finish = Finish::new(Material::Paint, [0.42, 0.012, 0.010]);
+const GLOW: Finish = Finish::new(Material::Glow, [1.0, 0.030, 0.018]);
+const GLOW_HEART: Finish = Finish::new(Material::Glow, [1.0, 0.42, 0.30]);
 
 /// Half the width of the driver's and the passenger's place from the car's middle.
 pub(super) const SEAT: f64 = 0.33;
@@ -110,7 +110,7 @@ const LAMP_PLACE: f64 = 0.46;
 const LAMP_HEIGHT: f64 = 0.585;
 
 /// A lying bar with round ends that looks to the back.
-fn lamp(builder: &mut Builder, x: f64, y: f64, size: f64, colour: Colour) {
+fn lamp(builder: &mut Builder, x: f64, y: f64, size: f64, finish: Finish) {
     let row = |far: f64| -> Vec<Vec3> {
         (0..25)
             .map(|i| {
@@ -121,7 +121,7 @@ fn lamp(builder: &mut Builder, x: f64, y: f64, size: f64, colour: Colour) {
             })
             .collect()
     };
-    builder.surface(&[row(0.0), row(1.0)], Side::AwayFrom(vec3(0.0, y, LAMP_HEIGHT)), colour);
+    builder.surface(&[row(0.0), row(1.0)], Side::AwayFrom(vec3(0.0, y, LAMP_HEIGHT)), finish);
 }
 
 /// What shines when the driver brakes, over the dark lamps.
@@ -211,13 +211,15 @@ pub(super) fn gloom(car: &CarInfo) -> Shape {
     let rings: [(f64, f64); 4] = [(0.0, 0.16), (0.55, 0.20), (0.8, 0.45), (1.0, 1.0)];
     let mut before: Vec<u32> = Vec::new();
     for (size, light) in rings {
+        // The vertices say how much of the light it takes.
+        let finish = Finish::new(Material::Plain, [0.0; 3]).seeing(1.0 - light * (1.0 - sunlight(UP)));
         let mut row = Vec::new();
         for i in 0..32 {
             let angle = angles_of(i, 32).0;
             // Between an ellipse and its rectangle.
             let bulge = |c: f64| c.signum() * c.abs().sqrt();
             let along = 0.5 * (back + front) + 0.5 * (front - back) * size * bulge(angle.cos());
-            row.push(builder.vertex(vec3(along, 0.70 * size * bulge(angle.sin()), 0.16), FORWARD, [light; 3]));
+            row.push(builder.vertex(vec3(along, 0.70 * size * bulge(angle.sin()), 0.16), FORWARD, finish));
         }
         for i in 0..before.len() {
             let next = (i + 1) % before.len();
@@ -225,10 +227,5 @@ pub(super) fn gloom(car: &CarInfo) -> Shape {
         }
         before = row;
     }
-    let mut shape = builder.finish();
-    for vertex in &mut shape.vertices {
-        let light = vertex.colour[0];
-        vertex.colour[3] = 1.0 - light * (1.0 - sunlight(UP)) as f32;
-    }
-    shape
+    builder.finish()
 }

@@ -32,7 +32,7 @@ pub fn cube(backend: &mut Backend) -> Result<Mesh, Error> {
         let axis = (face / 2) as usize;
         let side = if face % 2 == 1 { 1.0 } else { -1.0 };
         for corner in 0..4u32 {
-            let mut vertex = Vertex { position: [0.0; 3], normal: [0.0; 3], colour: WHITE };
+            let mut vertex = Vertex { position: [0.0; 3], normal: [0.0; 3], colour: [1.0; 3], surface: 0 };
             vertex.position[axis] = side;
             vertex.position[(axis + 1) % 3] = if corner % 2 == 1 { 1.0 } else { -1.0 };
             vertex.position[(axis + 2) % 3] = if corner / 2 == 1 { 1.0 } else { -1.0 };

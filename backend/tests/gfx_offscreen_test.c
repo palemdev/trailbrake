@@ -429,7 +429,7 @@ static void test_allocator(void) {
         live[at].level = level;
         for (uint32_t i = 0; i < count; i++) { // one triangle that fills the view, repeated
             const float corner[3][2] = {{-1, -1}, {3, -1}, {-1, 3}};
-            vertices[i] = (TbVertex){{0, corner[i % 3][0], corner[i % 3][1]}, {-1, 0, 0}, {level, level, level, 1}};
+            vertices[i] = (TbVertex){{0, corner[i % 3][0], corner[i % 3][1]}, {-1, 0, 0}, {level, level, level}, 0};
             indices[i] = i;
         }
         live[at].mesh = tb_gfx_mesh_create(vertices, count, indices, count);

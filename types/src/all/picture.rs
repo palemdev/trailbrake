@@ -4,7 +4,9 @@
 //! its namesake `Tb..` in `backend/include/tb_backend.h`, and `//backend/tb_backend/layout` compares them. All floats
 //! have to be finite, or the backend refuses the whole picture.
 //!
-//! Colours are linear RGBA, where 1 is as bright as white paper in the sun, and matrices are column by column.
+//! Colours are linear RGB or RGBA, where 1 is as bright as white paper in the sun, and matrices are column by column.
+
+use math::{blend, clamp, Vec3};
 
 /// A mesh on the GPU. Only the backend makes handles that stand for a real one. It refuses one whose mesh is gone, so a
 /// stale one does no harm.
@@ -27,7 +29,83 @@ pub struct Vertex {
     pub position: [f32; 3],
     /// Of length 1, out of the surface. With length 0, the surface gets the ambient light and never the sun's.
     pub normal: [f32; 3],
-    pub colour: [f32; 4],
+    pub colour: [f32; 3],
+    /// Bits 0 to 7 are the `Material`, which is the same at all corners of a triangle. Bits 8 to 15 say how much of the
+    /// sky the surface sees: 255 is all of it. The rest is 0. `Finish::vertex` fills it in.
+    pub surface: u32,
+}
+
+/// What a surface is made of. The numbers are those of `backend/include/tb_material.h`, which the shaders have too, and
+/// `//backend/tb_backend/layout` compares them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u32)]
+pub enum Material {
+    /// Dull, such as cloth, wood and paint on boards.
+    Plain = 0,
+    /// Its colour is its own light.
+    Glow = 1,
+    /// Of a car, under a clear coat.
+    Paint = 2,
+    /// And leather.
+    Plastic = 3,
+    Rubber = 4,
+    /// Bare metal, whose colour is that of its reflections.
+    Metal = 5,
+    Glass = 6,
+    Asphalt = 7,
+    /// Paint on asphalt.
+    Line = 8,
+    /// Paint on kerbs.
+    Kerb = 9,
+    Concrete = 10,
+    Gravel = 11,
+    Grass = 12,
+    Leaves = 13,
+    /// Metal with a dull coat, such as posts and roofs.
+    Steel = 14,
+}
+
+/// How a surface looks.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Finish {
+    pub material: Material,
+    pub colour: [f64; 3],
+    /// How much of the sky the surface sees, 0 to 1. The sun doesn't count here.
+    pub open: f64,
+}
+
+impl Finish {
+    /// In the open.
+    pub const fn new(material: Material, colour: [f64; 3]) -> Finish {
+        Finish { material, colour, open: 1.0 }
+    }
+
+    /// With each part of the colour times `by`.
+    pub fn times(self, by: f64) -> Finish {
+        let [red, green, blue] = self.colour;
+        Finish { colour: [red * by, green * by, blue * by], ..self }
+    }
+
+    /// Of this material, with `share` of the other one's colour.
+    pub fn mixed(self, other: Finish, share: f64) -> Finish {
+        let (one, two) = (self.colour, other.colour);
+        let colour = [blend(one[0], two[0], share), blend(one[1], two[1], share), blend(one[2], two[2], share)];
+        Finish { colour, open: blend(self.open, other.open, share), ..self }
+    }
+
+    pub fn seeing(self, open: f64) -> Finish {
+        Finish { open, ..self }
+    }
+
+    pub fn vertex(self, position: Vec3, normal: Vec3) -> Vertex {
+        let open = (clamp(self.open, 0.0, 1.0) * 255.0 + 0.5) as u32;
+        Vertex {
+            position: [position.x as f32, position.y as f32, position.z as f32],
+            normal: [normal.x as f32, normal.y as f32, normal.z as f32],
+            colour: [self.colour[0] as f32, self.colour[1] as f32, self.colour[2] as f32],
+            surface: self.material as u32 | open << 8,
+        }
+    }
 }
 
 /// Vertices and triangles, before they are a `Mesh`.

@@ -2,19 +2,20 @@
 
 use super::super::line::{SIGNS, side_of};
 use super::super::{Piece, Track};
-use super::build::{Builder, Colour, chance, mix, times};
+use super::build::{Builder, chance};
 use math::{UP, Vec3, vec3};
+use tb_types::{Finish, Material};
 
 /// Of all forests together. A larger number is thinned out evenly.
 const MOST: f64 = 7000.0;
 /// Trees of one square of this size in m are one mesh.
 const SQUARE: f64 = 75.0;
 
-const BARK: Colour = [0.085, 0.050, 0.028];
-const NEEDLES: Colour = [0.018, 0.068, 0.028];
-const LEAVES: Colour = [0.055, 0.125, 0.022];
-const AUTUMN: Colour = [0.150, 0.130, 0.022];
-const SHADOW: Colour = [0.030, 0.062, 0.014];
+const BARK: Finish = Finish::new(Material::Plain, [0.085, 0.050, 0.028]);
+const NEEDLES: Finish = Finish::new(Material::Leaves, [0.018, 0.068, 0.028]);
+const LEAVES: Finish = Finish::new(Material::Leaves, [0.055, 0.125, 0.022]);
+const AUTUMN: Finish = Finish::new(Material::Leaves, [0.150, 0.130, 0.022]);
+const SHADOW: Finish = Finish::new(Material::Grass, [0.030, 0.062, 0.014]);
 
 pub(super) fn forests(track: &Track, pieces: &mut Vec<Piece>) {
     let line = &track.lay.line;
@@ -110,18 +111,18 @@ fn tree(foot: Vec3, dice: impl Fn(u64) -> f64, builder: &mut Builder) {
     if dice(2) < 0.62 {
         let height = 11.5 * size;
         trunk(foot, 0.22 * size, 0.25 * height, turn, builder);
-        let colour = times(NEEDLES, 0.8 + 0.5 * dice(3));
+        let finish = NEEDLES.times(0.8 + 0.5 * dice(3));
         for (low, high, radius, shade) in [(0.16, 0.66, 2.5, 0.85), (0.44, 1.0, 1.75, 1.15)] {
             let top = foot + UP * (high * height);
             ring(foot + UP * (low * height), radius * size, turn + 3.0 * low, 6, |a, b, _| {
-                builder.face(&[a, b, top], times(colour, shade));
+                builder.face(&[a, b, top], finish.times(shade));
             });
         }
         return;
     }
     let height = 8.5 * size;
     trunk(foot, 0.26 * size, 0.42 * height, turn, builder);
-    let colour = mix(LEAVES, AUTUMN, dice(4) * dice(5));
+    let finish = LEAVES.mixed(AUTUMN, dice(4) * dice(5));
     // A crown of two rings with a tip above and below.
     let radius = 2.6 * size;
     let middle = foot + UP * (0.64 * height);
@@ -139,10 +140,10 @@ fn tree(foot: Vec3, dice: impl Fn(u64) -> f64, builder: &mut Builder) {
     for i in 0..5 {
         let next = (i + 1) % 5;
         let shade = 0.88 + 0.24 * dice(11 + i as u64 % 3);
-        builder.face(&[bottom, lower[next], lower[i]], times(colour, 0.62));
-        builder.face(&[lower[i], lower[next], upper[i]], times(colour, shade));
-        builder.face(&[lower[next], upper[next], upper[i]], times(colour, 1.05 * shade));
-        builder.face(&[upper[i], upper[next], top], times(colour, 1.18));
+        builder.face(&[bottom, lower[next], lower[i]], finish.times(0.62));
+        builder.face(&[lower[i], lower[next], upper[i]], finish.times(shade));
+        builder.face(&[lower[next], upper[next], upper[i]], finish.times(1.05 * shade));
+        builder.face(&[upper[i], upper[next], top], finish.times(1.18));
     }
 }
 

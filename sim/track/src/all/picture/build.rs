@@ -1,11 +1,8 @@
 //! Puts a mesh together, in the world's axes, and moves it to an origin of its own in the end.
 
 use super::super::Piece;
-use math::{UP, Vec3, vec3};
-use tb_types::{Shape, Vertex};
-
-/// Linear, 0 to 1.
-pub(super) type Colour = [f64; 3];
+use math::{UP, Vec3, ZERO, vec3};
+use tb_types::{Finish, Shape, Vertex};
 
 pub(super) struct Builder {
     points: Vec<Vec3>,
@@ -19,14 +16,10 @@ impl Builder {
         Builder { points: Vec::new(), vertices: Vec::new(), indices: Vec::new() }
     }
 
-    pub fn vertex(&mut self, point: Vec3, normal: Vec3, colour: Colour) -> u32 {
+    pub fn vertex(&mut self, point: Vec3, normal: Vec3, finish: Finish) -> u32 {
         let index = self.points.len() as u32;
         self.points.push(point);
-        self.vertices.push(Vertex {
-            position: [0.0; 3],
-            normal: [normal.x as f32, normal.y as f32, normal.z as f32],
-            colour: [colour[0] as f32, colour[1] as f32, colour[2] as f32, 1.0],
-        });
+        self.vertices.push(finish.vertex(ZERO, normal));
         index
     }
 
@@ -43,15 +36,15 @@ impl Builder {
     }
 
     /// A flat face, counterclockwise as seen from outside.
-    pub fn face(&mut self, corners: &[Vec3], colour: Colour) {
+    pub fn face(&mut self, corners: &[Vec3], finish: Finish) {
         if corners.len() < 3 {
             return;
         }
         let last = corners[corners.len() - 1];
         let normal = (corners[1] - corners[0]).cross(last - corners[0]).normalized_or(UP);
-        let first = self.vertex(corners[0], normal, colour);
+        let first = self.vertex(corners[0], normal, finish);
         for corner in &corners[1..] {
-            self.vertex(*corner, normal, colour);
+            self.vertex(*corner, normal, finish);
         }
         for i in 2..corners.len() as u32 {
             self.triangle(first, first + i - 1, first + i);
@@ -59,14 +52,14 @@ impl Builder {
     }
 
     /// A box without its bottom, from the middle of the bottom. `ahead` and `left` are half its length and width.
-    pub fn block(&mut self, middle: Vec3, ahead: Vec3, left: Vec3, height: f64, colour: Colour) {
+    pub fn block(&mut self, middle: Vec3, ahead: Vec3, left: Vec3, height: f64, finish: Finish) {
         let up = vec3(0.0, 0.0, height);
         let low = [middle + ahead + left, middle - ahead + left, middle - ahead - left, middle + ahead - left];
         for i in 0..4 {
             let (a, b) = (low[i], low[(i + 1) % 4]);
-            self.face(&[a, b, b + up, a + up], colour);
+            self.face(&[a, b, b + up, a + up], finish);
         }
-        self.face(&[low[0] + up, low[1] + up, low[2] + up, low[3] + up], colour);
+        self.face(&[low[0] + up, low[1] + up, low[2] + up, low[3] + up], finish);
     }
 
     /// Adds it to `pieces`, unless it is empty.
@@ -90,18 +83,6 @@ impl Builder {
         let radius = radius * (1.0 + 1e-6);
         pieces.push(Piece { origin, radius, shape: Shape { vertices: self.vertices, indices: self.indices } });
     }
-}
-
-pub(super) fn times(colour: Colour, by: f64) -> Colour {
-    [colour[0] * by, colour[1] * by, colour[2] * by]
-}
-
-pub(super) fn mix(one: Colour, other: Colour, share: f64) -> Colour {
-    [
-        math::blend(one[0], other[0], share),
-        math::blend(one[1], other[1], share),
-        math::blend(one[2], other[2], share),
-    ]
 }
 
 /// From 0 to 1, by two whole numbers and a third one that tells uses apart. It looks random, and is always the same.

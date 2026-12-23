@@ -90,10 +90,10 @@ static TbDraw draw_of(int32_t mesh) {
 
 static int32_t create_left_half(void) {
     const TbVertex vertices[] = {
-        {{-1, -1, 0.5f}, {0, 0, 1}, {1, 1, 1, 1}},
-        {{0, -1, 0.5f}, {0, 0, 1}, {1, 1, 1, 1}},
-        {{0, 1, 0.5f}, {0, 0, 1}, {1, 1, 1, 1}},
-        {{-1, 1, 0.5f}, {0, 0, 1}, {1, 1, 1, 1}},
+        {{-1, -1, 0.5f}, {0, 0, 1}, {1, 1, 1}, 0},
+        {{0, -1, 0.5f}, {0, 0, 1}, {1, 1, 1}, 0},
+        {{0, 1, 0.5f}, {0, 0, 1}, {1, 1, 1}, 0},
+        {{-1, 1, 0.5f}, {0, 0, 1}, {1, 1, 1}, 0},
     };
     const uint32_t indices[] = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2}; // seen from both sides
     return CALL(tb_mesh_create(vertices, 4, indices, COUNT(indices)));
@@ -300,8 +300,8 @@ static const float BAD_FLOATS[] = {NAN, -NAN, INFINITY, -INFINITY};
 static const int32_t BAD_HANDLES[] = {-1, INT32_MIN, INT32_MAX, 0x00010000, 0x7fff0001, 123456};
 
 static void hostile_meshes(void) {
-    TbVertex vertices[3] = {{{0, 0, 0}, {0, 0, 1}, {1, 1, 1, 1}}, {{1, 0, 0}, {0, 0, 1}, {1, 1, 1, 1}},
-                            {{0, 1, 0}, {0, 0, 1}, {1, 1, 1, 1}}};
+    TbVertex vertices[3] = {{{0, 0, 0}, {0, 0, 1}, {1, 1, 1}, 0}, {{1, 0, 0}, {0, 0, 1}, {1, 1, 1}, 0},
+                            {{0, 1, 0}, {0, 0, 1}, {1, 1, 1}, 0}};
     uint32_t indices[] = {0, 1, 2, 0};
     EXPECT(TB_ERR_ARGUMENT, tb_mesh_create(NULL, 3, indices, 3));
     EXPECT(TB_ERR_ARGUMENT, tb_mesh_create(vertices, 3, NULL, 3));
@@ -331,7 +331,8 @@ static void hostile_meshes(void) {
     for (int i = 0; i < 3; i++) {
         vertices[i].position[i] = i % 2 ? -3e38f : 3e38f;
         vertices[i].normal[2] = 1e-45f;
-        vertices[i].colour[3] = -3e38f;
+        vertices[i].colour[2] = -3e38f;
+        vertices[i].surface = UINT32_MAX;
     }
     const int32_t wild = CALL(tb_mesh_create(vertices, 3, indices, 3));
     CHECK(wild >= 0);
@@ -708,7 +709,8 @@ static void test_random(void) {
                     for (int k = 0; k < 3; k++) {
                         vertices[i].position[k] = any_float();
                     }
-                    vertices[i].colour[any(4)] = 1;
+                    vertices[i].colour[any(3)] = 1;
+                    vertices[i].surface = any(UINT32_MAX);
                 }
                 for (int i = 0; i < 12; i++) {
                     indices[i] = any(any(9) ? 8 : 9);

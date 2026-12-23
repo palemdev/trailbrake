@@ -191,7 +191,7 @@ fn shapes_are_whole() {
             // Without one, the sun doesn't count.
             let normal = length_of(vertex.normal);
             assert!((normal - 1.0).abs() < 1e-5 || normal == 0.0);
-            assert!(length_of(vertex.position).is_finite() && length_of([vertex.colour[0], vertex.colour[1], vertex.colour[2]]) < 13.0);
+            assert!(length_of(vertex.position).is_finite() && length_of(vertex.colour) < 13.0);
         }
     }
     let count = |shape: &Shape| shape.indices.len() / 3;

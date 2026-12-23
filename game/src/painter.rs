@@ -1,10 +1,10 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
 use hud::Hud;
-use math::Vec3;
+use math::{UP, Vec3, ZERO};
 use session::Reading;
 use tb_backend::{Backend, Error};
-use tb_types::{Aids, CarInfo, Mesh, Phase, Quad, Shape, Texture, Vertex};
+use tb_types::{Aids, CarInfo, Finish, Material, Mesh, Phase, Quad, Shape, Texture};
 use track::Track;
 use view::{Angle, Details, Picture, Placed, Shapes, Viewer};
 
@@ -138,7 +138,7 @@ pub fn graphics(error: Error) -> String {
 pub fn upload(backend: &mut Backend, shape: &Shape) -> Result<Mesh, String> {
     let made = if shape.vertices.is_empty() || shape.indices.is_empty() {
         // The backend refuses a mesh with nothing in it, so this is a triangle without an area.
-        let corner = Vertex { position: [0.0; 3], normal: [0.0, 0.0, 1.0], colour: [0.0; 4] };
+        let corner = Finish::new(Material::Plain, [0.0; 3]).vertex(ZERO, UP);
         backend.create_mesh(&[corner; 3], &[0, 1, 2])
     } else {
         backend.create_mesh(&shape.vertices, &shape.indices)

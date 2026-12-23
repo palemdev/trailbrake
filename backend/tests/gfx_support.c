@@ -101,7 +101,8 @@ int32_t square_create(const float colour[4]) {
         vertices[i] = (TbVertex){
             .position = {0, i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f},
             .normal = {-1, 0, 0},
-            .colour = {colour[0], colour[1], colour[2], colour[3]},
+            .colour = {colour[0], colour[1], colour[2]},
+            .surface = (uint32_t)lroundf(colour[3] * 255) << 8,
         };
     }
     const uint32_t indices[] = {0, 1, 2, 2, 1, 3};
@@ -115,7 +116,7 @@ int32_t cube_create(void) {
         uint32_t axis = face / 2;
         float side = face & 1 ? 1.0f : -1.0f;
         for (uint32_t i = 0; i < 4; i++) {
-            TbVertex vertex = {.colour = {1, 1, 1, 1}};
+            TbVertex vertex = {.colour = {1, 1, 1}};
             vertex.position[axis] = side;
             vertex.position[(axis + 1) % 3] = i & 1 ? 1.0f : -1.0f;
             vertex.position[(axis + 2) % 3] = i & 2 ? 1.0f : -1.0f;

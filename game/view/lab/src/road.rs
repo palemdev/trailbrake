@@ -2,7 +2,7 @@
 //! degrees, kerbs, walls, trees and stands. It answers as a `Road` too, so that the simulated car drives on it.
 
 use math::{clamp, smooth_step, vec3, Spline, Vec3, UP, ZERO};
-use tb_types::{Barrier, Ground, Road, Segment, Shape, Surface, SurfaceKind, TrackPoint, Vertex};
+use tb_types::{Barrier, Finish, Ground, Material, Road, Segment, Shape, Surface, SurfaceKind, TrackPoint};
 
 /// Between two places where the road is known, in m.
 const STEP: f64 = 2.0;
@@ -133,20 +133,20 @@ impl HillRoad {
             for k in 1..edges.len() {
                 let (right, left) = (edges[k - 1], edges[k]);
                 let middle = 0.5 * (left + right).abs();
-                let colour = if middle < EDGE - 0.30 {
-                    if middle < 2.2 { [0.125, 0.128, 0.134] } else { [0.150, 0.153, 0.158] }
+                let (material, colour) = if middle < EDGE - 0.30 {
+                    (Material::Asphalt, if middle < 2.2 { [0.125, 0.128, 0.134] } else { [0.150, 0.153, 0.158] })
                 } else if middle < EDGE - 0.15 {
-                    [0.72, 0.72, 0.70]
+                    (Material::Line, [0.72, 0.72, 0.70])
                 } else if middle < EDGE {
-                    [0.150, 0.153, 0.158]
+                    (Material::Asphalt, [0.150, 0.153, 0.158])
                 } else if middle < KERB && self.has_kerb(&a) {
-                    if row % 2 == 0 { [0.62, 0.035, 0.030] } else { [0.72, 0.72, 0.70] }
+                    (Material::Kerb, if row % 2 == 0 { [0.62, 0.035, 0.030] } else { [0.72, 0.72, 0.70] })
                 } else if middle < WALL && middle > KERB && a.curvature.abs() > 0.008 {
-                    [0.36, 0.31, 0.23]
+                    (Material::Gravel, [0.36, 0.31, 0.23])
                 } else {
-                    grass[row / 5 % 2]
+                    (Material::Grass, grass[row / 5 % 2])
                 };
-                paint.quad([self.spot(&a, right), self.spot(&b, right), self.spot(&b, left), self.spot(&a, left)], UP, colour);
+                paint.quad([self.spot(&a, right), self.spot(&b, right), self.spot(&b, left), self.spot(&a, left)], UP, Finish::new(material, colour));
             }
         }
         paint.finish()
@@ -162,9 +162,9 @@ impl HillRoad {
                 let foot = [self.spot(&a, side * WALL), self.spot(&b, side * WALL)];
                 let back = [self.spot(&a, side * (WALL + 0.4)), self.spot(&b, side * (WALL + 0.4))];
                 let up = UP * WALL_HEIGHT;
-                let colour = if (row + number) % 6 == 0 { [0.62, 0.05, 0.04] } else { [0.52, 0.53, 0.55] };
-                paint.quad([foot[0], foot[1], foot[1] + up, foot[0] + up], a.left * -side, colour);
-                paint.quad([foot[0] + up, foot[1] + up, back[1] + up, back[0] + up], UP, colour);
+                let finish = Finish::new(Material::Concrete, if (row + number) % 6 == 0 { [0.62, 0.05, 0.04] } else { [0.52, 0.53, 0.55] });
+                paint.quad([foot[0], foot[1], foot[1] + up, foot[0] + up], a.left * -side, finish);
+                paint.quad([foot[0] + up, foot[1] + up, back[1] + up, back[0] + up], UP, finish);
             }
         }
         let start = self.frame(from);
@@ -174,12 +174,12 @@ impl HillRoad {
             for row in 0..9 {
                 let (low, high) = (row as f64, row as f64 + 1.0);
                 let corner = |f: &Frame, step: f64, height: f64| self.spot(f, 20.0 + 1.2 * step) + UP * (1.5 + 0.8 * height);
-                let colour = [[0.30, 0.32, 0.36], [0.55, 0.20, 0.10], [0.10, 0.20, 0.45]][row % 3];
-                paint.quad([corner(&start, low, low), corner(&end, low, low), corner(&end, low, high), corner(&start, low, high)], start.left * -1.0, colour);
-                paint.quad([corner(&start, low, high), corner(&end, low, high), corner(&end, high, high), corner(&start, high, high)], UP, [0.35, 0.36, 0.38]);
+                let people = Finish::new(Material::Plain, [[0.30, 0.32, 0.36], [0.55, 0.20, 0.10], [0.10, 0.20, 0.45]][row % 3]);
+                paint.quad([corner(&start, low, low), corner(&end, low, low), corner(&end, low, high), corner(&start, low, high)], start.left * -1.0, people);
+                paint.quad([corner(&start, low, high), corner(&end, low, high), corner(&end, high, high), corner(&start, high, high)], UP, Finish::new(Material::Concrete, [0.35, 0.36, 0.38]));
             }
             let roof = |f: &Frame, offset: f64| self.spot(f, offset) + UP * 12.0;
-            paint.quad([roof(&start, 19.0), roof(&end, 19.0), roof(&end, 33.0), roof(&start, 33.0)], UP, [0.75, 0.76, 0.78]);
+            paint.quad([roof(&start, 19.0), roof(&end, 19.0), roof(&end, 33.0), roof(&start, 33.0)], UP, Finish::new(Material::Steel, [0.75, 0.76, 0.78]));
         }
         for tree in 0..26 {
             let seed = (number * 26 + tree) as f64;
@@ -187,7 +187,7 @@ impl HillRoad {
             let side = if tree % 2 == 0 { 1.0 } else { -1.0 };
             let foot = self.spot(&self.frame(from + (to - from) * random(1.0)), side * (36.0 + 28.0 * random(2.0)));
             let green = 0.7 + 0.6 * random(4.0);
-            paint.tree(foot, 8.0 + 8.0 * random(3.0), [0.028 * green, 0.068 * green, 0.022 * green]);
+            paint.tree(foot, 8.0 + 8.0 * random(3.0), Finish::new(Material::Leaves, [0.028, 0.068, 0.022]).times(green));
         }
         paint.finish()
     }
@@ -252,28 +252,24 @@ impl Paint {
         Paint { origin, radius: 0.0, shape: Shape { vertices: Vec::new(), indices: Vec::new() } }
     }
 
-    fn corner(&mut self, place: Vec3, normal: Vec3, colour: [f64; 3]) -> u32 {
+    fn corner(&mut self, place: Vec3, normal: Vec3, finish: Finish) -> u32 {
         let p = place - self.origin;
         self.radius = self.radius.max(p.length());
-        self.shape.vertices.push(Vertex {
-            position: [p.x as f32, p.y as f32, p.z as f32],
-            normal: [normal.x as f32, normal.y as f32, normal.z as f32],
-            colour: [colour[0] as f32, colour[1] as f32, colour[2] as f32, 1.0],
-        });
+        self.shape.vertices.push(finish.vertex(p, normal));
         self.shape.vertices.len() as u32 - 1
     }
 
     /// `out` is roughly the side that it is seen from.
-    fn quad(&mut self, corners: [Vec3; 4], out: Vec3, colour: [f64; 3]) {
+    fn quad(&mut self, corners: [Vec3; 4], out: Vec3, finish: Finish) {
         let [a, b, c, d] = corners;
         let normal = (c - a).cross(d - b).normalized_or(out);
         let normal = if normal.dot(out) < 0.0 { -normal } else { normal };
-        let [i, j, k, l] = [a, b, c, d].map(|corner| self.corner(corner, normal, colour));
+        let [i, j, k, l] = [a, b, c, d].map(|corner| self.corner(corner, normal, finish));
         self.shape.indices.extend([i, j, k, i, k, l]);
     }
 
     /// Two cones on a trunk.
-    fn tree(&mut self, foot: Vec3, height: f64, colour: [f64; 3]) {
+    fn tree(&mut self, foot: Vec3, height: f64, finish: Finish) {
         const SIDES: usize = 7;
         for (low, high, far) in [(0.0, 0.25, 0.02), (0.14, 0.72, 0.20), (0.42, 1.0, 0.14)] {
             for i in 0..SIDES {
@@ -283,11 +279,11 @@ impl Paint {
                 };
                 let (a, b) = (out(i), out(i + 1));
                 let normal = (a + b + UP * 0.7).normalized_or(UP);
-                let brown = if far < 0.05 { [0.07, 0.045, 0.03] } else { colour };
+                let finish = if far < 0.05 { Finish::new(Material::Plain, [0.07, 0.045, 0.03]) } else { finish };
                 let foot = foot + UP * (low * height);
-                let i = self.corner(foot + a * (far * height), normal, brown.map(|part| 0.6 * part));
-                let j = self.corner(foot + b * (far * height), normal, brown.map(|part| 0.6 * part));
-                let k = self.corner(foot + UP * ((high - low) * height), normal, brown);
+                let i = self.corner(foot + a * (far * height), normal, finish.times(0.6));
+                let j = self.corner(foot + b * (far * height), normal, finish.times(0.6));
+                let k = self.corner(foot + UP * ((high - low) * height), normal, finish);
                 self.shape.indices.extend([i, j, k]);
             }
         }

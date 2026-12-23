@@ -2,15 +2,15 @@
 //! cross section a point is. The wheel arches and the cockpit are cut out of it.
 
 use math::{clamp, vec3, Vec3, LEFT};
-use tb_types::CarInfo;
+use tb_types::{CarInfo, Finish, Material};
 
-use super::mesh::{Builder, Colour, Side};
+use super::mesh::{Builder, Side};
 
 /// How far the arches are cut around the wheels' centres at rest. A tyre in full bump just fits.
 pub(super) const ARCH: f64 = 0.066;
 /// How much higher the body's axles are than its wheels' centres at rest, which the tyres' sink lowers.
 const SINK: f64 = 0.012;
-const DEEP: Colour = [0.012, 0.012, 0.014];
+const DEEP: Finish = Finish::new(Material::Plain, [0.012, 0.012, 0.014]);
 
 /// Cross sections: x from an axle, and then half widths and heights from the ground in m.
 ///
@@ -149,25 +149,25 @@ impl Hull {
 
     /// The part of the skin over these places along the car, on both sides. `part` gives where it begins and ends round
     /// the cross section. It lies `lift` above the skin.
-    pub fn patch(&self, builder: &mut Builder, places: &[f64], columns: usize, lift: f64, colour: Colour, part: impl Fn(f64) -> (f64, f64)) {
+    pub fn patch(&self, builder: &mut Builder, places: &[f64], columns: usize, lift: f64, finish: Finish, part: impl Fn(f64) -> (f64, f64)) {
         let around = |x: f64, i: usize| {
             let (from, to) = part(x);
             from + (to - from) * i as f64 / columns.max(1) as f64
         };
-        self.cover(builder, places, columns, lift, colour, around);
+        self.cover(builder, places, columns, lift, finish, around);
     }
 
     /// The skin itself between two bounds. Its points are at the same places round the car wherever they are within the
     /// bounds, so that neighbouring parts meet without gaps.
-    fn skin(&self, builder: &mut Builder, places: &[f64], colour: Colour, part: impl Fn(f64) -> (f64, f64)) {
+    fn skin(&self, builder: &mut Builder, places: &[f64], finish: Finish, part: impl Fn(f64) -> (f64, f64)) {
         let around = |x: f64, i: usize| {
             let (from, to) = part(x);
             clamp(i as f64 / COLUMNS as f64, from, to)
         };
-        self.cover(builder, places, COLUMNS, 0.0, colour, around);
+        self.cover(builder, places, COLUMNS, 0.0, finish, around);
     }
 
-    fn cover(&self, builder: &mut Builder, places: &[f64], columns: usize, lift: f64, colour: Colour, around: impl Fn(f64, usize) -> f64) {
+    fn cover(&self, builder: &mut Builder, places: &[f64], columns: usize, lift: f64, finish: Finish, around: impl Fn(f64, usize) -> f64) {
         let (mut points, mut normals) = (Vec::new(), Vec::new());
         for &x in places {
             let (mut row, mut across) = (Vec::new(), Vec::new());
@@ -180,11 +180,11 @@ impl Hull {
             points.push(row);
             normals.push(across);
         }
-        both_sides(builder, &points, &normals, colour);
+        both_sides(builder, &points, &normals, finish);
     }
 
     /// An oval that lies on the upper side, on both sides of the car.
-    pub fn oval(&self, builder: &mut Builder, middle: (f64, f64), size: (f64, f64), lift: f64, colour: Colour) {
+    pub fn oval(&self, builder: &mut Builder, middle: (f64, f64), size: (f64, f64), lift: f64, finish: Finish) {
         let (mut points, mut normals) = (Vec::new(), Vec::new());
         for ring in 0..4 {
             let far = ring as f64 / 3.0;
@@ -200,11 +200,11 @@ impl Hull {
             points.push(row);
             normals.push(across);
         }
-        both_sides(builder, &points, &normals, colour);
+        both_sides(builder, &points, &normals, finish);
     }
 
     /// All of the skin but the openings, and dark wells behind the arches.
-    pub fn shell(&self, builder: &mut Builder, opening: &Opening, paint: Colour) {
+    pub fn shell(&self, builder: &mut Builder, opening: &Opening, paint: Finish) {
         let (front, rear, radius) = (self.front, self.rear, self.radius);
         let whole = |_: f64| (0.0, 1.0);
         let mut nose = spread(front + radius, self.nose() - 0.16, 5);
@@ -247,14 +247,14 @@ impl Hull {
     }
 
     /// Closes the skin at its nose or tail.
-    pub fn cap(&self, builder: &mut Builder, x: f64, colour: Colour) {
+    pub fn cap(&self, builder: &mut Builder, x: f64, finish: Finish) {
         // A fan from the middle to the whole outline.
         let mut outline: Vec<Vec3> = (0..COLUMNS + 1).map(|i| self.at(x, i as f64 / COLUMNS as f64)).collect();
         outline.extend((0..COLUMNS).rev().map(|i| self.at(x, i as f64 / COLUMNS as f64)).map(|p| vec3(p.x, -p.y, p.z)));
         outline.push(outline[0]);
         let middle = vec3(x, 0.0, 0.5 * (outline[0].z + outline[COLUMNS].z));
         let rows = [vec![middle; outline.len()], outline];
-        builder.surface(&rows, Side::AwayFrom(vec3(0.0, 0.0, 0.4)), colour);
+        builder.surface(&rows, Side::AwayFrom(vec3(0.0, 0.0, 0.4)), finish);
     }
 }
 
@@ -294,12 +294,12 @@ pub(super) fn spread(from: f64, to: f64, parts: usize) -> Vec<f64> {
     (0..parts + 1).map(|i| from + (to - from) * i as f64 / parts.max(1) as f64).collect()
 }
 
-fn both_sides(builder: &mut Builder, points: &[Vec<Vec3>], normals: &[Vec<Vec3>], colour: Colour) {
+fn both_sides(builder: &mut Builder, points: &[Vec<Vec3>], normals: &[Vec<Vec3>], finish: Finish) {
     let mirrored = |rows: &[Vec<Vec3>]| -> Vec<Vec<Vec3>> {
         rows.iter().map(|row| row.iter().map(|p| vec3(p.x, -p.y, p.z)).collect()).collect()
     };
-    builder.surface_with(points, normals, colour);
-    builder.surface_with(&mirrored(points), &mirrored(normals), colour);
+    builder.surface_with(points, normals, finish);
+    builder.surface_with(&mirrored(points), &mirrored(normals), finish);
 }
 
 /// Halves `from..to` until it is found where `is_before` ends.

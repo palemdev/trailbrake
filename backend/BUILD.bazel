@@ -8,7 +8,10 @@ package(default_visibility = ["//visibility:public"])
 cc_library(
     name = "backend",
     srcs = glob(["src/*.c", "src/*.h"]),
-    hdrs = ["include/tb_backend.h"],
+    hdrs = [
+        "include/tb_backend.h",
+        "include/tb_material.h",
+    ],
     copts = [
         "-std=c17",
         "-O2",

@@ -1,11 +1,9 @@
 //! Puts shapes together from flat, round and smooth pieces.
 
 use math::{vec3, Quat, Vec3, FORWARD, IDENTITY, UP, ZERO};
-use tb_types::{Shape, Vertex};
+use tb_types::{Finish, Shape};
 
 use super::AMBIENT;
-
-pub(super) type Colour = [f64; 3];
 
 pub(super) struct Builder {
     shape: Shape,
@@ -52,17 +50,13 @@ impl Builder {
     }
 
     /// Gives its index.
-    pub fn vertex(&mut self, position: Vec3, normal: Vec3, colour: Colour) -> u32 {
+    pub fn vertex(&mut self, position: Vec3, normal: Vec3, finish: Finish) -> u32 {
         let position = self.turn.rotate(position) + self.offset;
         // The shader gives a vertex without a normal the ambient light alone.
         let normal = if self.is_lit { self.turn.rotate(normal) } else { ZERO };
-        let colour = if self.is_lit { colour } else { colour.map(|part| part / AMBIENT) };
+        let finish = if self.is_lit { finish } else { finish.times(1.0 / AMBIENT) };
         let index = self.shape.vertices.len() as u32;
-        self.shape.vertices.push(Vertex {
-            position: [position.x as f32, position.y as f32, position.z as f32],
-            normal: [normal.x as f32, normal.y as f32, normal.z as f32],
-            colour: [colour[0] as f32, colour[1] as f32, colour[2] as f32, 1.0],
-        });
+        self.shape.vertices.push(finish.vertex(position, normal));
         index
     }
 
@@ -74,30 +68,30 @@ impl Builder {
     }
 
     /// A flat face of a solid that has `inside` in it, with the corners in order around it.
-    fn face(&mut self, corners: [Vec3; 4], inside: Vec3, colour: Colour) {
+    fn face(&mut self, corners: [Vec3; 4], inside: Vec3, finish: Finish) {
         let [a, b, c, d] = corners;
         let across = (c - a).cross(d - b).normalized_or(UP);
         let middle = (a + b + c + d) * 0.25;
         let is_outward = across.dot(middle - inside) >= 0.0;
         let normal = if is_outward { across } else { -across };
-        let colour = self.shaded(normal, colour);
+        let finish = self.shaded(normal, finish);
         let (i, j, k, l) = (
-            self.vertex(a, normal, colour),
-            self.vertex(b, normal, colour),
-            self.vertex(c, normal, colour),
-            self.vertex(d, normal, colour),
+            self.vertex(a, normal, finish),
+            self.vertex(b, normal, finish),
+            self.vertex(c, normal, finish),
+            self.vertex(d, normal, finish),
         );
         if is_outward { self.joined(i, j, k, l) } else { self.joined(i, l, k, j) }
     }
 
     /// Darkens faces that look down or to the back a little, so that edges show even where the sun doesn't reach.
-    fn shaded(&self, normal: Vec3, colour: Colour) -> Colour {
+    fn shaded(&self, normal: Vec3, finish: Finish) -> Finish {
         let shade = if self.is_lit { 0.86 + 0.14 * normal.z + 0.05 * normal.x - 0.04 * normal.y.abs() } else { 1.0 };
-        colour.map(|part| part * shade)
+        finish.times(shade)
     }
 
     /// A smooth surface through rows of points, which all have the same length. It may close to a ring along the rows.
-    pub fn surface(&mut self, rows: &[Vec<Vec3>], side: Side, colour: Colour) {
+    pub fn surface(&mut self, rows: &[Vec<Vec3>], side: Side, finish: Finish) {
         let sign = if is_outward(rows, side) { 1.0 } else { -1.0 };
         let mut normals = normals(rows);
         for row in &mut normals {
@@ -105,17 +99,17 @@ impl Builder {
                 *normal = *normal * sign;
             }
         }
-        self.surface_with(rows, &normals, colour);
+        self.surface_with(rows, &normals, finish);
     }
 
     /// The same with the normals known.
-    pub fn surface_with(&mut self, rows: &[Vec<Vec3>], normals: &[Vec<Vec3>], colour: Colour) {
+    pub fn surface_with(&mut self, rows: &[Vec<Vec3>], normals: &[Vec<Vec3>], finish: Finish) {
         let mut before: Vec<u32> = Vec::new();
         for (i, (points, across)) in rows.iter().zip(normals).enumerate() {
             let mut row = Vec::new();
             for (point, normal) in points.iter().zip(across) {
-                let colour = self.shaded(*normal, colour);
-                row.push(self.vertex(*point, *normal, colour));
+                let finish = self.shaded(*normal, finish);
+                row.push(self.vertex(*point, *normal, finish));
             }
             for j in 1..row.len().min(before.len()) {
                 let (a, b, c, d) = (before[j - 1], before[j], row[j], row[j - 1]);
@@ -127,7 +121,7 @@ impl Builder {
     }
 
     /// A round bar along points, open at its ends.
-    pub fn tube(&mut self, points: &[Vec3], radius: f64, sides: usize, colour: Colour) {
+    pub fn tube(&mut self, points: &[Vec3], radius: f64, sides: usize, finish: Finish) {
         for i in 1..points.len() {
             let (from, to) = (points[i - 1], points[i]);
             let along = (to - from).normalized_or(FORWARD);
@@ -143,56 +137,56 @@ impl Builder {
                     })
                     .collect()
             };
-            self.surface(&[ring(ends[0]), ring(ends[1])], Side::AwayFrom((from + to) * 0.5), colour);
+            self.surface(&[ring(ends[0]), ring(ends[1])], Side::AwayFrom((from + to) * 0.5), finish);
         }
     }
 
     /// What lies between two slices whose middles are at `y`.
-    pub fn solid(&mut self, y: f64, back: Slice, front: Slice, colour: Colour) {
+    pub fn solid(&mut self, y: f64, back: Slice, front: Slice, finish: Finish) {
         let [a, b, c, d] = corners(y, back);
         let [e, f, g, h] = corners(y, front);
         let inside = (a + b + c + d + e + f + g + h) * 0.125;
-        self.face([a, b, c, d], inside, colour);
-        self.face([e, f, g, h], inside, colour);
-        self.face([a, b, f, e], inside, colour);
-        self.face([b, c, g, f], inside, colour);
-        self.face([c, d, h, g], inside, colour);
-        self.face([d, a, e, h], inside, colour);
+        self.face([a, b, c, d], inside, finish);
+        self.face([e, f, g, h], inside, finish);
+        self.face([a, b, f, e], inside, finish);
+        self.face([b, c, g, f], inside, finish);
+        self.face([c, d, h, g], inside, finish);
+        self.face([d, a, e, h], inside, finish);
     }
 
     /// The same on both sides of the car.
-    pub fn pair(&mut self, y: f64, back: Slice, front: Slice, colour: Colour) {
-        self.solid(y, back, front, colour);
-        self.solid(-y, back, front, colour);
+    pub fn pair(&mut self, y: f64, back: Slice, front: Slice, finish: Finish) {
+        self.solid(y, back, front, finish);
+        self.solid(-y, back, front, finish);
     }
 
     /// From one corner to the opposite one.
-    pub fn block(&mut self, from: Vec3, to: Vec3, colour: Colour) {
+    pub fn block(&mut self, from: Vec3, to: Vec3, finish: Finish) {
         let half = 0.5 * (to.y - from.y);
-        self.solid(0.5 * (from.y + to.y), slice(from.x, from.z, to.z, half), slice(to.x, from.z, to.z, half), colour);
+        self.solid(0.5 * (from.y + to.y), slice(from.x, from.z, to.z, half), slice(to.x, from.z, to.z, half), finish);
     }
 
     /// A piece of a surface of revolution about z, between two points (radius, z) and two angles. Outside is to the
     /// right on the way from the first point to the second, if the radius goes right and z goes up.
-    pub fn sector(&mut self, from: (f64, f64), to: (f64, f64), angles: (f64, f64), colour: Colour) {
+    pub fn sector(&mut self, from: (f64, f64), to: (f64, f64), angles: (f64, f64), finish: Finish) {
         let slope = vec3(to.1 - from.1, 0.0, from.0 - to.0).normalized_or(FORWARD);
         let start = Quat::about(UP, angles.0);
         let end = Quat::about(UP, angles.1);
         let (low, high) = (vec3(from.0, 0.0, from.1), vec3(to.0, 0.0, to.1));
         let (i, j, k, l) = (
-            self.vertex(start.rotate(low), start.rotate(slope), colour),
-            self.vertex(end.rotate(low), end.rotate(slope), colour),
-            self.vertex(end.rotate(high), end.rotate(slope), colour),
-            self.vertex(start.rotate(high), start.rotate(slope), colour),
+            self.vertex(start.rotate(low), start.rotate(slope), finish),
+            self.vertex(end.rotate(low), end.rotate(slope), finish),
+            self.vertex(end.rotate(high), end.rotate(slope), finish),
+            self.vertex(start.rotate(high), start.rotate(slope), finish),
         );
         self.joined(i, j, k, l);
     }
 
     /// The whole way round, for each step from one point of `profile` to the next.
-    pub fn round(&mut self, profile: &[(f64, f64)], sides: usize, colour: Colour) {
+    pub fn round(&mut self, profile: &[(f64, f64)], sides: usize, finish: Finish) {
         for i in 1..profile.len() {
             for side in 0..sides {
-                self.sector(profile[i - 1], profile[i], angles_of(side, sides), colour);
+                self.sector(profile[i - 1], profile[i], angles_of(side, sides), finish);
             }
         }
     }

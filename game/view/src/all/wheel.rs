@@ -2,25 +2,25 @@
 //! its brake disc.
 
 use math::{vec3, Quat, Vec3, FORWARD, UP};
-use tb_types::{AxleInfo, Shape};
+use tb_types::{AxleInfo, Finish, Material, Shape};
 
-use super::mesh::{angles_of, slice, Builder, Colour, Side};
+use super::mesh::{angles_of, slice, Builder, Side};
 
 const SIDES: usize = 40;
 const SPOKES: usize = 5;
 
-const TYRE: Colour = [0.030, 0.030, 0.033];
-const TREAD: Colour = [0.045, 0.045, 0.048];
-const MARK: Colour = [0.11, 0.11, 0.11];
-const RIM: Colour = [0.40, 0.41, 0.44];
-const LIP: Colour = [0.60, 0.61, 0.64];
-const BARREL: Colour = [0.07, 0.07, 0.078];
-const BRIGHT: Colour = [0.95, 0.95, 0.95];
-const LETTERS: Colour = [0.42, 0.42, 0.40];
-const DISC: Colour = [0.30, 0.29, 0.28];
-const SLOT: Colour = [0.10, 0.10, 0.10];
-const HAT: Colour = [0.05, 0.05, 0.055];
-const CALIPER: Colour = [0.70, 0.03, 0.02];
+const TYRE: Finish = Finish::new(Material::Rubber, [0.030, 0.030, 0.033]);
+const TREAD: Finish = Finish::new(Material::Rubber, [0.045, 0.045, 0.048]);
+const MARK: Finish = Finish::new(Material::Rubber, [0.11, 0.11, 0.11]);
+const RIM: Finish = Finish::new(Material::Metal, [0.40, 0.41, 0.44]);
+const LIP: Finish = Finish::new(Material::Metal, [0.60, 0.61, 0.64]);
+const BARREL: Finish = Finish::new(Material::Steel, [0.07, 0.07, 0.078]);
+const BRIGHT: Finish = Finish::new(Material::Paint, [0.95, 0.95, 0.95]);
+const LETTERS: Finish = Finish::new(Material::Rubber, [0.42, 0.42, 0.40]);
+const DISC: Finish = Finish::new(Material::Metal, [0.30, 0.29, 0.28]);
+const SLOT: Finish = Finish::new(Material::Steel, [0.10, 0.10, 0.10]);
+const HAT: Finish = Finish::new(Material::Steel, [0.05, 0.05, 0.055]);
+const CALIPER: Finish = Finish::new(Material::Paint, [0.70, 0.03, 0.02]);
 
 /// How far the brake disc's faces are from the wheel's middle.
 const DISC_HALF: f64 = 0.014;
@@ -58,13 +58,13 @@ pub(super) fn shape(axle: &AxleInfo) -> Shape {
     }
     for face in [1.0, -1.0] {
         for i in 0..SPOKES {
-            let colour = if i == 0 { BRIGHT } else { RIM };
+            let finish = if i == 0 { BRIGHT } else { RIM };
             for lean in [-0.17, 0.17] {
                 // The spokes of both faces are at the same places.
                 let angle = (angles_of(i, SPOKES).0 + lean) * face;
                 builder.turn = to_axle.times(face_turn(face)).times(Quat::about(UP, angle));
                 let hub = slice(0.030, 0.052, half_width - 0.022, 0.015);
-                builder.solid(0.0, hub, slice(0.645 * radius, half_width - 0.045, half_width - 0.013, 0.011), colour);
+                builder.solid(0.0, hub, slice(0.645 * radius, half_width - 0.045, half_width - 0.013, 0.011), finish);
             }
         }
         builder.turn = to_axle.times(face_turn(face));

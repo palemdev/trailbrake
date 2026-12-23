@@ -1,15 +1,15 @@
-//! The size of each struct that crosses to C and the offset of each field, for `//backend/tb_backend/layout`,
-//! which compares them with C's.
+//! The size of each struct that crosses to C, the offset of each field, and the numbers of the materials, for
+//! `//backend/tb_backend/layout`, which compares them with C's.
 
 use super::ffi::{RawConfig, RawEvent};
 use super::stats::Stats;
 use std::mem::{offset_of, size_of};
-use tb_types::{Camera, Draw, LineVertex, Quad, Vertex};
+use tb_types::{Camera, Draw, LineVertex, Material, Quad, Vertex};
 
-/// Each struct's size, then its fields' offsets, in the order of `layout.c`.
+/// Each struct's size, then its fields' offsets, and in the end the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 57] = [
+pub const LAYOUT: [usize; 73] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -40,6 +40,7 @@ pub const LAYOUT: [usize; 57] = [
     offset_of!(Vertex, position),
     offset_of!(Vertex, normal),
     offset_of!(Vertex, colour),
+    offset_of!(Vertex, surface),
     size_of::<LineVertex>(),
     offset_of!(LineVertex, position),
     offset_of!(LineVertex, colour),
@@ -67,4 +68,19 @@ pub const LAYOUT: [usize; 57] = [
     offset_of!(Camera, clear_colour),
     offset_of!(Camera, haze_colour),
     offset_of!(Camera, haze_density),
+    Material::Plain as usize,
+    Material::Glow as usize,
+    Material::Paint as usize,
+    Material::Plastic as usize,
+    Material::Rubber as usize,
+    Material::Metal as usize,
+    Material::Glass as usize,
+    Material::Asphalt as usize,
+    Material::Line as usize,
+    Material::Kerb as usize,
+    Material::Concrete as usize,
+    Material::Gravel as usize,
+    Material::Grass as usize,
+    Material::Leaves as usize,
+    Material::Steel as usize,
 ];

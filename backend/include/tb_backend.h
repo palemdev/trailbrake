@@ -14,6 +14,7 @@
 #ifndef TB_BACKEND_H
 #define TB_BACKEND_H
 
+#include "tb_material.h"
 #include <stddef.h>
 #include <stdint.h>
 
@@ -120,7 +121,10 @@ int32_t tb_stats(TbStats *out);
 typedef struct TbVertex {
     float position[3];
     float normal[3]; // of length 0: only the ambient light reaches it
-    float colour[4]; // linear RGBA
+    float colour[3]; // linear RGB
+    // Bits 0 to 7: TB_MATERIAL_*, the same at all corners of a triangle. Bits 8 to 15: how much of the sky the surface
+    // sees, where 255 is all of it. Any number is safe.
+    uint32_t surface;
 } TbVertex;
 
 typedef struct TbLineVertex {
@@ -130,9 +134,10 @@ typedef struct TbLineVertex {
 
 // TbDraw.flags
 //
-// A shadow takes light from the meshes and lines behind it, and leaves their colours as they are. Of its own colour
-// only alpha counts: how much of the light it takes, 0 to 1. Where several lie on each other, whether in one mesh or in
-// many, the strongest counts and the others don't. Shadows hide nothing, and they need clear_colour[3] to be 1.
+// A shadow takes light from the meshes and lines behind it, and leaves their colours as they are. How much of the light
+// it takes, 0 to 1, is bits 8 to 15 of its vertices' surface times the tint's alpha. Where several lie on each other,
+// whether in one mesh or in many, the strongest counts and the others don't. Shadows hide nothing, and they need
+// clear_colour[3] to be 1.
 #define TB_DRAW_SHADOW 1u
 #define TB_DRAW_CLEAR 2u // the camera's haze leaves it as it is, such as the sky
 

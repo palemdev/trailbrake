@@ -473,9 +473,10 @@ static void test_arguments(void) {
     CHECK(tb_mesh_create(garbage(), TB_MAX_VERTICES + 1u, indices, 3) == TB_ERR_ARGUMENT);
     CHECK(tb_mesh_create(garbage(), SIZE_MAX / sizeof(TbVertex) + 2, indices, 3) == TB_ERR_ARGUMENT);
     CHECK(tb_mesh_create(garbage(), 3, indices, SIZE_MAX) == TB_ERR_ARGUMENT);
-    vertices[2].colour[3] = INFINITY;
+    vertices[2].colour[2] = INFINITY;
     CHECK(tb_mesh_create(vertices, 3, indices, 3) == TB_ERR_ARGUMENT);
-    vertices[2].colour[3] = FLT_MAX;
+    vertices[2].colour[2] = FLT_MAX;
+    vertices[1].surface = UINT32_MAX; // NaN, if it were a float
     int32_t mesh = tb_mesh_create(vertices, 3, indices, 3);
     CHECK(mesh >= 0);
 
@@ -1246,9 +1247,11 @@ static void fuzz_mesh(void) {
     Slice vertices = make_slice(sizeof(TbVertex), 30, TB_MAX_VERTICES, hostile);
     Slice indices = make_slice(sizeof(uint32_t), 90, TB_MAX_INDICES, hostile);
     bool valid = vertices.valid && indices.valid && vertices.length > 0 && indices.length > 0 && indices.length % 3 == 0;
-    if (vertices.memory != NULL) {
-        fill_floats(vertices.memory, vertices.length * 10, hostile);
-        valid = valid && floats_finite(vertices.memory, vertices.length * 10);
+    TbVertex *vertex = vertices.memory;
+    for (size_t i = 0; vertex != NULL && i < vertices.length; i++) {
+        fill_floats(&vertex[i], 9, hostile);
+        vertex[i].surface = hostile_u32(); // any number is fine
+        valid = valid && floats_finite(&vertex[i], 9);
     }
     uint32_t *index = indices.memory;
     for (size_t i = 0; index != NULL && i < indices.length; i++) {
@@ -1415,7 +1418,7 @@ static void test_fuzz(void) {
     pthread_t threads[2]; // these call everything with garbage at the same time
     start_hammers(threads, COUNT(threads));
     for (size_t i = 0; i < FUZZ_MESHES; i++) fuzz_meshes[i] = fuzz_textures[i] = -1;
-    const TbVertex vertex = { { 0, 0, 0 }, { 0, 0, 1 }, { 1, 1, 1, 1 } };
+    const TbVertex vertex = { { 0, 0, 0 }, { 0, 0, 1 }, { 1, 1, 1 }, 0 };
     const uint32_t indices[3] = { 0, 0, 0 };
     fuzz_meshes[0] = tb_mesh_create(&vertex, 1, indices, 3);
     CHECK(fuzz_meshes[0] >= 0);

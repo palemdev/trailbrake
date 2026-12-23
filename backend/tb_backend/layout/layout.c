@@ -1,4 +1,4 @@
-// The sizes and offsets of the interface's structs, in the order of tb_backend's layout.rs.
+// The sizes and offsets of the interface's structs, and the numbers of the materials, in the order of tb_backend's layout.rs.
 #include "tb_backend.h"
 
 #define SIZE(type) sizeof(type)
@@ -15,7 +15,7 @@ static const uint64_t TABLE[] = {
     AT(TbStats, timed_images), AT(TbStats, image_ns), AT(TbStats, world_ns), AT(TbStats, shadows_ns),
     AT(TbStats, display_ns),
 
-    SIZE(TbVertex), AT(TbVertex, position), AT(TbVertex, normal), AT(TbVertex, colour),
+    SIZE(TbVertex), AT(TbVertex, position), AT(TbVertex, normal), AT(TbVertex, colour), AT(TbVertex, surface),
 
     SIZE(TbLineVertex), AT(TbLineVertex, position), AT(TbLineVertex, colour),
 
@@ -26,6 +26,10 @@ static const uint64_t TABLE[] = {
 
     SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, sun_direction), AT(TbCamera, ambient),
     AT(TbCamera, clear_colour), AT(TbCamera, haze_colour), AT(TbCamera, haze_density),
+
+    TB_MATERIAL_PLAIN, TB_MATERIAL_GLOW, TB_MATERIAL_PAINT, TB_MATERIAL_PLASTIC, TB_MATERIAL_RUBBER, TB_MATERIAL_METAL,
+    TB_MATERIAL_GLASS, TB_MATERIAL_ASPHALT, TB_MATERIAL_LINE, TB_MATERIAL_KERB, TB_MATERIAL_CONCRETE, TB_MATERIAL_GRAVEL,
+    TB_MATERIAL_GRASS, TB_MATERIAL_LEAVES, TB_MATERIAL_STEEL,
 };
 
 uint64_t tb_layout_count(void);

@@ -46,7 +46,7 @@
 _Static_assert(sizeof(TbConfig) == 16, "TbConfig");
 _Static_assert(sizeof(TbEvent) == 32, "TbEvent");
 _Static_assert(sizeof(TbStats) == 72, "TbStats");
-_Static_assert(sizeof(TbVertex) == 10 * sizeof(float), "TbVertex");
+_Static_assert(sizeof(TbVertex) == 40 && offsetof(TbVertex, surface) == 9 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
 _Static_assert(sizeof(TbCamera) == 28 * sizeof(float), "TbCamera");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, mesh) == 20 * sizeof(float), "TbDraw");
@@ -378,7 +378,9 @@ int32_t tb_mesh_create(const TbVertex *vertices, size_t vertex_count,
     if (vertex_count == 0 || !valid_slice(vertices, vertex_count, TB_MAX_VERTICES)
         || index_count == 0 || !valid_slice(indices, index_count, TB_MAX_INDICES)
         || index_count % 3 != 0) return TB_ERR_ARGUMENT;
-    if (!all_finite(vertices, vertex_count * (sizeof(TbVertex) / sizeof(float)))) return TB_ERR_ARGUMENT;
+    for (size_t i = 0; i < vertex_count; i++) {
+        if (!all_finite(&vertices[i], offsetof(TbVertex, surface) / sizeof(float))) return TB_ERR_ARGUMENT;
+    }
     return tb_gfx_mesh_create(vertices, vertex_count, indices, index_count);
 }
 

@@ -75,7 +75,7 @@ int32_t tb_gfx_mesh_create(const TbVertex *vertices, size_t vertex_count, const 
     for (size_t i = 0; i < vertex_count; i++) {
         check_floats(vertices[i].position, 3);
         check_floats(vertices[i].normal, 3);
-        check_floats(vertices[i].colour, 4);
+        check_floats(vertices[i].colour, 3);
     }
     for (size_t i = 0; i < index_count; i++) {
         if (indices[i] >= vertex_count) return TB_ERR_ARGUMENT;

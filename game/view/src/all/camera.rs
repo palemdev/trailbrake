@@ -131,12 +131,13 @@ pub(super) fn camera(eye: &Eye, lens: &Lens) -> Camera {
             [0.0, 0.0, NEAR, 0.0],
         ],
     };
+    let haze = HORIZON.colour.map(|part| part as f32);
     Camera {
         view_projection: view_projection.to_f32(),
         sun_direction: [SUN.x as f32, SUN.y as f32, SUN.z as f32],
         ambient: AMBIENT as f32,
-        clear_colour: [HORIZON[0] as f32, HORIZON[1] as f32, HORIZON[2] as f32, 1.0],
-        haze_colour: HORIZON.map(|part| part as f32),
+        clear_colour: [haze[0], haze[1], haze[2], 1.0],
+        haze_colour: haze,
         haze_density: HAZE_DENSITY as f32,
     }
 }

@@ -10,10 +10,11 @@ const uint DRAW_CLEAR = 2; // TB_DRAW_CLEAR
 
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec3 normal;
-layout(location = 2) in vec4 colour;
+layout(location = 2) in vec3 colour;
 layout(location = 3) in mat4 transform; // locations 3 to 6
 layout(location = 7) in vec4 tint;
 layout(location = 8) in uint flags;
+layout(location = 9) in uvec4 surface; // the material, and how much of the sky it sees, 0 to 255
 
 layout(location = 0) out vec3 world_normal;
 layout(location = 1) out vec4 out_colour;
@@ -29,7 +30,7 @@ void main() {
     vec3 x = transform[0].xyz, y = transform[1].xyz, z = transform[2].xyz;
     mat3 cofactor = mat3(cross(y, z), cross(z, x), cross(x, y));
     world_normal = cofactor * normal * (dot(x, cofactor[0]) < 0.0 ? -1.0 : 1.0);
-    out_colour = colour * tint;
+    out_colour = vec4(colour, float(surface.y) / 255.0) * tint;
     place = world.xyz;
     haze_density = (flags & DRAW_CLEAR) != 0 ? 0.0 : push.haze.a;
 }

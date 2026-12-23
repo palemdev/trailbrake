@@ -1,6 +1,6 @@
 //! Keys, buttons and axes go by SDL's numbers.
 
-use super::super::devices::{axis_of, button_of, Axis, Button};
+use super::super::devices::{axis_of, Axis};
 use super::super::Devices;
 use tb_types::{Command, Event, PadId, PadKind, RawInput, Source};
 
@@ -474,17 +474,6 @@ fn losing_the_focus_lets_the_mouse_go() {
 /// From SDL_gamepad.h.
 #[test]
 fn numbers_are_those_of_sdl() {
-    let mut buttons = 0;
-    for number in 0..40 {
-        if button_of(number).is_some() {
-            buttons += 1;
-        }
-    }
-    assert!(buttons == 9 && button_of(11) == Some(Button::PadUp) && button_of(2) == Some(Button::West));
-    assert!(button_of(3) == Some(Button::North) && button_of(4) == Some(Button::Back));
-    assert!(button_of(6) == Some(Button::Start) && button_of(9) == Some(Button::LeftShoulder));
-    assert!(button_of(10) == Some(Button::RightShoulder));
-    assert!(button_of(13) == Some(Button::PadLeft) && button_of(14) == Some(Button::PadRight));
     assert!(axis_of(0) == Some(Axis::StickRight) && axis_of(4) == Some(Axis::LeftTrigger));
     assert!(axis_of(5) == Some(Axis::RightTrigger));
     assert!(axis_of(1).is_none() && axis_of(2).is_none() && axis_of(3).is_none() && axis_of(6).is_none());

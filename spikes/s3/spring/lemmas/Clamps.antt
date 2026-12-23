@@ -13,7 +13,7 @@ from reals.Rational.RatLaws use stable, total, ℚ_algebra, ≤_trans
 from reals.Solver.Order use max-≤, min-≤_left, ≤-max_left, ≤_refl
 from reals.Solver.Ring use cond_ind
 from std.Bool use cond, false, true
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst₂, sym, ◌∙◌, ◌≡◌
 
 -- ---- `between` lies where it says.
 
@@ -83,6 +83,18 @@ clamped_is_between _ (nan _ _ _) _ _ never _ _ _ = absurd never
 clamped_is_between _ (inf _) _ _ never _ _ _ = absurd never
 clamped_is_between _ _ (nan _ _ _) _ _ never _ _ = absurd never
 clamped_is_between _ _ (inf _) _ _ never _ _ = absurd never
+
+-- The same, for literals whose values are given.
+pub clamped_by_value : (x low high if_nan : Float) {a b c : ℚ}
+    → (val low ≡ a) × (val high ≡ b) × (val if_nan ≡ c)
+    → IsFinite low × IsFinite high × IsFinite if_nan
+    → a ≤ b
+    → HasVal (clamped x low high if_nan) (between a b c x)
+clamped_by_value x low high if_nan (l, h, n) finite order =
+    let (p, v) =
+      clamped_is_between x low high if_nan finite.0 finite.1 finite.2
+        (subst₂ ◌≤◌ (sym l) (sym h) order) in
+    (p, v ∙ λ i. between (l i) (h i) (n i) x)
 
 -- A format that holds all four numbers holds the result.
 pub clamped-fits : (x low high if_nan : Float)

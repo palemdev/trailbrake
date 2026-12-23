@@ -7,7 +7,7 @@ from Prim.Native.Nat use ℕ
 from Rattle.spring.specs use
     IsAtMost, IsNear, IsUndamped, Opposes, between, clamped, damping_of, exact_force, force, half,
     speed_of, spring, damper, stiffness_of, travel_of, whole
-from Rattle.spring.specs.Lemmas.Clamps use between_inside, clamped-fits, clamped_is_between
+from Rattle.spring.specs.Lemmas.Clamps use between_inside, clamped-fits, clamped_by_value
 from Rattle.spring.specs.Lemmas.Rounded use Rounded, Sized, add_rounded, mul_rounded, product_size
 from RattleFloats.Ieee use Float, add, binary64, fits, mul
 use RattleFloats.Ieee as F
@@ -41,17 +41,6 @@ literals : (val (whole 0) ≡ 𝟘)
 unfolding val computes
 literals = (refl, refl, refl, refl, refl, refl, refl, refl)
 
-input : (x low high if_nan : Float) {a b c : ℚ}
-    → (val low ≡ a) × (val high ≡ b) × (val if_nan ≡ c)
-    → IsFinite low × IsFinite high × IsFinite if_nan
-    → a ≤ b
-    → HasVal (clamped x low high if_nan) (between a b c x)
-input x low high if_nan (l, h, n) finite order =
-    let (p, v) =
-      clamped_is_between x low high if_nan finite.0 finite.1 finite.2
-        (subst₂ ◌≤◌ (sym l) (sym h) order) in
-    (p, v ∙ λ i. between (l i) (h i) (n i) x)
-
 abbrev stiffness : Float → Float
 stiffness k = clamped k (whole 1000) (whole 1000000) (whole 1000)
 
@@ -70,19 +59,19 @@ sum k c x v = add binary64 (spring k x) (damper c v)
 mod _ (k c x v : Float) where
   stiffness_is : HasVal (stiffness k) (stiffness_of k)
   unfolding computes
-  stiffness_is = input k _ _ _ (literals.3, literals.5, literals.3) (tt, tt, tt) tt
+  stiffness_is = clamped_by_value k _ _ _ (literals.3, literals.5, literals.3) (tt, tt, tt) tt
 
   damping_is : HasVal (damping c) (damping_of c)
   unfolding computes
-  damping_is = input c _ _ _ (literals.0, literals.4, literals.0) (tt, tt, tt) tt
+  damping_is = clamped_by_value c _ _ _ (literals.0, literals.4, literals.0) (tt, tt, tt) tt
 
   travel_is : HasVal (travel x) (travel_of x)
   unfolding computes
-  travel_is = input x _ _ _ (literals.7, literals.6, literals.0) (tt, tt, tt) tt
+  travel_is = clamped_by_value x _ _ _ (literals.7, literals.6, literals.0) (tt, tt, tt) tt
 
   speed_is : HasVal (speed v) (speed_of v)
   unfolding computes
-  speed_is = input v _ _ _ (literals.2, literals.1, literals.0) (tt, tt, tt) tt
+  speed_is = clamped_by_value v _ _ _ (literals.2, literals.1, literals.0) (tt, tt, tt) tt
 
   stiffness_range : (nat 1000 ≤ stiffness_of k) × (stiffness_of k ≤ nat 1000000)
   unfolding computes

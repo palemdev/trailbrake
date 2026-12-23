@@ -1,0 +1,79 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Curve
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.core.specs.Numbers.Elementary use Near64
+from Rattle.lemmas.specs.Near use Near
+from Rattle.lemmas.specs.Prelude use rat, whole, ℝ_field
+from Rattle.spring_tyre.crate.needs use
+    curve-at-returns-clause-finite,
+    curve-not_nan_mul-angle-goal, curve-not_nan_mul-bent-goal, curve-not_nan_sub-bent-goal,
+    curve-not_nan_sub-excess-goal, curve-returns-clause-accurate-goal,
+    curve-returns-clause-bounded-goal, curve-returns-clause-finite-goal,
+    curve-returns-clause-forward-goal
+from Rattle.spring_tyre.crate.proofs.Curve use
+    accurate, angle_number, bent_forward, bent_near, bent_number, bounded,
+    excess_number, finite, forward, product_number, slack
+from Rattle.spring_tyre.specs use bent, curvature_of, slip_of
+from RattleIeee.Arithmetic use mul
+from RattleIeee.Float use binary64
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- ---- Up to the angle, each operation's result is a number.
+
+pub curve-not_nan_sub-excess {𝓁} : curve-not_nan_sub-excess-goal {𝓁}
+curve-not_nan_sub-excess known =
+    excess_number known.args.slip known.args.curvature known.clamped-slip.ensures.value known.clamped-curvature.ensures.value
+      known.atan.ensures.near
+
+pub curve-not_nan_mul-bent {𝓁} : curve-not_nan_mul-bent-goal {𝓁}
+curve-not_nan_mul-bent known =
+    rw known.excess.is (
+      product_number known.args.slip known.args.curvature known.clamped-slip.ensures.value known.clamped-curvature.ensures.value
+        known.atan.ensures.near)
+
+pub curve-not_nan_sub-bent {𝓁} : curve-not_nan_sub-bent-goal {𝓁}
+curve-not_nan_sub-bent known =
+    rw known.excess.is (
+      bent_number known.args.slip known.args.curvature known.clamped-slip.ensures.value known.clamped-curvature.ensures.value
+        known.atan.ensures.near)
+
+pub curve-not_nan_mul-angle {𝓁} : curve-not_nan_mul-angle-goal {𝓁}
+curve-not_nan_mul-angle known =
+    angle_number known.args.shape {x = bent (rat (slip_of known.args.slip)) (rat (curvature_of known.args.curvature))} known.clamped-shape.ensures.value (
+      rw (known.bent.is, known.excess.is) (
+        bent_near known.args.slip known.args.curvature known.clamped-slip.ensures.value known.clamped-curvature.ensures.value
+          known.atan.ensures.near)) known.atan-2.ensures.near
+
+-- ---- The claims
+
+mod _ {𝓁} (known : curve-at-returns-clause-finite {𝓁}) where
+  bent_is : Near (whole 2140) slack known.bent.result
+      (bent (rat (slip_of known.args.slip)) (rat (curvature_of known.args.curvature)))
+  bent_is =
+      rw (known.bent.is, known.excess.is) (
+        bent_near known.args.slip known.args.curvature known.clamped-slip.ensures.value known.clamped-curvature.ensures.value
+          known.atan.ensures.near)
+
+  third : Near64 (Elementary.sin (mul binary64 known.clamped-shape.result known.atan-2.result)) known.sin.result
+  third = rw (← known.angle.is) known.sin.ensures.near
+
+pub curve-returns-clause-finite {𝓁} : curve-returns-clause-finite-goal {𝓁}
+curve-returns-clause-finite known =
+    finite known.args.shape known.clamped-shape.ensures.value (bent_is known) known.atan-2.ensures.near (third known)
+
+pub curve-returns-clause-bounded {𝓁} : curve-returns-clause-bounded-goal {𝓁}
+curve-returns-clause-bounded known =
+    bounded known.args.shape known.clamped-shape.ensures.value (bent_is known) known.atan-2.ensures.near (third known)
+
+pub curve-returns-clause-accurate {𝓁} : curve-returns-clause-accurate-goal {𝓁}
+curve-returns-clause-accurate known =
+    accurate known.args.shape known.clamped-shape.ensures.value (bent_is known) known.atan-2.ensures.near (third known)
+
+pub curve-returns-clause-forward {𝓁} : curve-returns-clause-forward-goal {𝓁}
+curve-returns-clause-forward known slips =
+    forward known.args.shape known.clamped-shape.ensures.value (bent_is known) known.atan-2.ensures.near (third known) (
+      rw (known.bent.is, known.excess.is) (
+        bent_forward known.args.slip known.args.curvature known.clamped-slip.ensures.value known.clamped-curvature.ensures.value
+          known.atan.ensures.near slips))

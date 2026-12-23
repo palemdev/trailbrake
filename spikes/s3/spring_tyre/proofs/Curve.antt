@@ -1,0 +1,240 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Curve ⦃this_target : ThisTarget⦄ where
+
+-- Why each claim on `curve` holds. Each step of the code has a real number that it stands for.
+
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfAngles use
+    atan_bounded, atan_plus, half_pi, pi, sin_bounded
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfExponentials use finite_no_nan
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfResults use Gave, minus_one, of64, one, plus_zero
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.core.specs.Numbers.Elementary use Near64
+from Rattle.lemmas.specs.Floats use le_true, rat-neg
+from Rattle.lemmas.specs.Near use Near, Near-mul, Near-sub
+from Rattle.lemmas.specs.Prelude use
+    Float, In, ap, atom, binary64, follows, linear, neg, of_≡, rat, whole, ℝ, ℝ_field, 𝟘, 𝟙, ◌&◌,
+    ◌*◌, ◌-◌, ◌//◌, ◌≤±◌, ◌≤◌, ◌✕◌, ◌≡◌
+from Rattle.lemmas.specs.Reals use bit
+from Rattle.lemmas.specs.Sines use Near-sin
+from Rattle.spring.specs use between, clamped, whole as float
+from Rattle.spring.specs.Lemmas.Clamps use between_inside, clamped_by_value
+from Rattle.spring.specs.Lemmas.Rounded use Sized, mul_rounded
+from Rattle.spring_tyre.specs use
+    IsForward, IsNear, IsShare, IsSlipping, bent, curvature_of, exact_curve, shape_of, slip_of
+from Rattle.spring_tyre.specs.Lemmas.Angles use Near-atan, atan_away, atan_below_slope, sin_forward
+from RattleFloats.Ieee use fits
+from RattleFloats.Proofs.Bounds use T_of_true, true_of_T
+from RattleFloats.Proofs.ErrorFree use Held-val
+from RattleFloats.Proofs.FloatOps use le_iff
+from RattleFloats.Proofs.Real use rat_mono, rat_reflects
+from RattleFloats.Proofs.Rounding use fl_mono, fl_nonneg
+use RattleFloats.Solve.Rat as InQ
+from RattleFloats.Rounds use real
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+from RattleIeee.Arithmetic use mul, sub
+from RattleIeee.Float use neg as minus
+from RattleSep.Proofs.Ieee.Class use NotNan
+from reals.Analysis.Atan use atan
+from reals.Analysis.Trig use sin
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ
+from std.Path use refl, subst
+
+number : (x : Float) → IsFinite x → NotNan x
+number _ finite = grind_qf
+
+-- ---- The clamped inputs
+
+literals : (val (float 0) ≡ Q.𝟘)
+    × (val (float 1) ≡ nat 1)
+    × (val (float 2) ≡ nat 2)
+    × (val (float 100) ≡ nat 100)
+    × (val (minus (float 20)) ≡ Q.neg (nat 20))
+unfolding val computes
+literals = (refl, refl, refl, refl, refl)
+
+mod _ (x : Float) where
+  unfolding computes
+
+  slip_is : HasVal (clamped x (float 0) (float 100) (float 0)) (slip_of x)
+  slip_is = clamped_by_value x _ _ _ (literals.0, literals.3, literals.0) (tt, tt, tt) tt
+
+  shape_is : HasVal (clamped x (float 1) (float 2) (float 1)) (shape_of x)
+  shape_is = clamped_by_value x _ _ _ (literals.1, literals.2, literals.1) (tt, tt, tt) tt
+
+  curvature_is : HasVal (clamped x (minus (float 20)) (float 1) (float 0)) (curvature_of x)
+  curvature_is = clamped_by_value x _ _ _ (literals.4, literals.1, literals.0) (tt, tt, tt) tt
+
+inside : (low high if_nan : ℚ) (x : Float)
+    → low Q.≤ if_nan
+    → if_nan Q.≤ high
+    → In {R = ℝ} (rat low) (rat high) (rat (between low high if_nan x))
+inside low high if_nan x h k =
+    let (l, m) = between_inside low high if_nan x h k in
+    (rat_mono _ _ l, rat_mono _ _ m)
+
+mod _ where
+  unfolding follows
+
+  given : (size : ℝ) (x : Float) (q : ℚ) → HasVal x q → rat q ≤± size → Near size 𝟘 x (rat q)
+  given size x q (finite, value) small = (finite, linear (small & of_≡ (ap rat value)) (reify atom))
+
+-- What rounding may add up to in the bent slip.
+abbrev pub slack : ℝ
+slack = rat (9 // 10000000000000)
+
+-- ---- The slip with its curvature
+
+mod _ (slip curvature : Float) {S E a : Float}
+    (slip_clamped : S ≡ clamped slip (float 0) (float 100) (float 0))
+    (curvature_clamped : E ≡ clamped curvature (minus (float 20)) (float 1) (float 0))
+    (first : Near64 (Elementary.atan S) a) where
+  unfolding follows
+
+  abbrev s : ℝ
+  s = rat (slip_of slip)
+
+  abbrev e : ℝ
+  e = rat (curvature_of curvature)
+
+  s_range : In 𝟘 (whole 100) s
+  unfolding computes
+  s_range = linear (inside Q.𝟘 (nat 100) Q.𝟘 slip tt tt) (reify atom)
+
+  e_range : In (neg (whole 20)) 𝟙 e
+  unfolding computes
+  e_range = linear
+        (inside (Q.neg (nat 20)) (nat 1) Q.𝟘 curvature tt tt & of_≡ (rat-neg (nat 20)))
+        (reify atom)
+
+  slip_near : Near (whole 100) 𝟘 S s
+  slip_near = given _ S _ (rw slip_clamped (slip_is slip)) (linear s_range (reify atom))
+
+  curvature_near : Near (whole 20) 𝟘 E e
+  curvature_near = given _ E _ (rw curvature_clamped (curvature_is curvature)) (linear e_range (reify atom))
+
+  excess_near : Near (whole 102) (bit 46) (sub binary64 S a) (s - atan s)
+  excess_near =
+      let it = Near-sub binary64 slip_near (Near-atan S slip_near (of64 _ _ first)) (linear tt (reify atom)) in
+      (it.0, linear it.1 (reify atom))
+
+  product_near : Near (whole 2040) (rat (6 // 10000000000000)) (mul binary64 E (sub binary64 S a)) (e * (s - atan s))
+  product_near =
+      let it = Near-mul binary64 curvature_near excess_near (linear tt (reify atom)) in
+      (it.0, linear it.1 (reify atom))
+
+  pub bent_near :
+      Near (whole 2140) slack (sub binary64 S (mul binary64 E (sub binary64 S a))) (bent s e)
+  bent_near =
+      let it = Near-sub binary64 slip_near product_near (linear tt (reify atom)) in
+      (it.0, linear it.1 (reify atom))
+
+  pub excess_number : NotNan (sub binary64 S a)
+  excess_number = number _ excess_near.0
+
+  pub product_number : NotNan (mul binary64 E (sub binary64 S a))
+  product_number = number _ product_near.0
+
+  pub bent_number : NotNan (sub binary64 S (mul binary64 E (sub binary64 S a)))
+  bent_number = number _ bent_near.0
+
+  -- Below a curvature of 1, the bent slip is at least the arctangent, which outweighs the error.
+  pub bent_forward :
+      IsSlipping slip → 𝟘 ≤ real (sub binary64 S (mul binary64 E (sub binary64 S a)))
+  bent_forward slips =
+      let away = atan_away s (rat (1 // 2000000000)) (linear tt (reify atom)) (linear slips (reify atom)) in
+      let below = atan_below_slope s s_range.0 in
+      linear (bent_near.1 & away & e_range.1 ✕ below & below) (reify atom)
+
+-- ---- The angle
+
+between_shape : (x : Float) → (nat 1 Q.≤ shape_of x) × (shape_of x Q.≤ nat 2)
+unfolding computes
+between_shape x = between_inside _ _ _ x tt tt
+
+-- `PI` is exactly twice `FRAC_PI_2`.
+twice : (nat 2 Q.* val (half_pi binary64) Q.≤ val (pi binary64)) × (val (pi binary64) Q.≤ nat 4)
+unfolding val computes
+twice = (tt, tt)
+
+pi_held : fl binary64 (val (pi binary64)) ≡ val (pi binary64)
+unfolding val fits
+pi_held = Held-val (pi binary64) (tt, tt)
+
+by_halves : (c b : ℚ)
+    → (nat 1 Q.≤ c) × (c Q.≤ nat 2)
+    → (Q.𝟘 Q.≤ b) × (b Q.≤ val (half_pi binary64))
+    → (Q.𝟘 Q.≤ c Q.* b) × (c Q.* b Q.≤ val (pi binary64)) × Sized (nat 4) (c Q.* b)
+by_halves c b (l, h) (p, q) =
+    (InQ.lin (l InQ.✕ p InQ.& p) (reify InQ.atom) unfold InQ.follows in tt,
+      InQ.lin (h InQ.✕ p InQ.& q InQ.& twice.0) (reify InQ.atom) unfold InQ.follows in tt,
+      (InQ.lin (l InQ.✕ p InQ.& p) (reify InQ.atom) unfold InQ.follows in tt,
+        InQ.lin (h InQ.✕ p InQ.& q InQ.& twice) (reify InQ.atom) unfold InQ.follows in tt))
+
+mod _ (shape : Float) {C B b : Float} {x : ℝ}
+    (shape_clamped : C ≡ clamped shape (float 1) (float 2) (float 1))
+    (near : Near (whole 2140) slack B x)
+    (second : Near64 (Elementary.atan B) b) where
+  unfolding follows
+
+  shape_known : HasVal C (shape_of shape)
+  shape_known = rw shape_clamped (shape_is shape)
+
+  gave : Gave binary64 (Elementary.atan B) b
+  gave = of64 _ _ second
+
+  abbrev c : ℝ
+  c = rat (shape_of shape)
+
+  c_range : In 𝟙 (whole 2) c
+  unfolding computes
+  c_range = linear (inside (nat 1) (nat 2) (nat 1) shape tt tt) (reify atom)
+
+  pub angle_near : Near (rat (316 // 100)) (rat (6 // 1000000000000)) (mul binary64 C b) (c * atan x)
+  angle_near =
+      let shape_near : Near (whole 2) 𝟘 C c = given _ C _ shape_known (linear c_range (reify atom)) in
+      let it = Near-mul binary64 shape_near (Near-atan B near gave) (linear tt (reify atom)) in
+      (it.0, linear it.1 (reify atom))
+
+  pub angle_number : NotNan (mul binary64 C b)
+  angle_number = number _ angle_near.0
+
+  -- ---- The sine
+
+  mod _ {r : Float} (third : Near64 (Elementary.sin (mul binary64 C b)) r) where
+    sine : Gave binary64 (Elementary.sin (mul binary64 C b)) r
+    sine = of64 _ _ third
+
+    pub finite : IsFinite r
+    finite = (Near-sin binary64 _ angle_near sine).0
+
+    pub accurate : real r - sin (c * atan x) ≤± rat (1 // 100000000000)
+    accurate = linear (Near-sin binary64 _ angle_near sine).1 (reify atom)
+
+    pub bounded : IsShare r
+    unfolding val
+    bounded =
+        let (_, low, high) = sin_bounded binary64 _ r angle_near.0 sine in
+        linear
+          (le_true minus_one r tt finite low & le_true r one finite tt high & of_≡ (rat-neg Q.𝟙))
+          (reify atom)
+
+    -- The angle is at most the float `PI`, since the arctangent is at most the float half of it.
+    pub forward : 𝟘 ≤ real B → IsForward r
+    unfolding val
+    forward ahead =
+        let (b_finite, _, most) = atan_bounded binary64 B b (finite_no_nan B near.0) gave in
+        let start = true_of_T _ ((le_iff plus_zero B tt near.0).1 (rat_reflects _ _ ahead)) in
+        let least = atan_plus binary64 B b start gave in
+        let low : Q.𝟘 Q.≤ val b = (le_iff plus_zero b tt b_finite).0 (T_of_true _ least) in
+        let high : val b Q.≤ val (half_pi binary64) = (le_iff b _ b_finite tt).0 (T_of_true _ most) in
+        let turned = by_halves (val C) (val b) (rw shape_known.1 (between_shape shape)) (low, high) in
+        let step = mul_rounded 4 C b (omega, omega) shape_known.0 b_finite turned.2 in
+        sin_forward (mul binary64 C b) r angle_near.0 finite
+          (rat_mono _ _ (rw step.value (fl_nonneg binary64 _ turned.0)),
+            rat_mono _ _ (
+              rw step.value (
+                subst (λ q. fl binary64 (val C Q.* val b) Q.≤ q) pi_held
+                  (fl_mono binary64 _ _ turned.1))))
+          sine

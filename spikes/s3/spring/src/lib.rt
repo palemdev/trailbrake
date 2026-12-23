@@ -27,7 +27,7 @@ pub fn force(stiffness: f64, damping: f64, travel: f64, speed: f64) -> f64
 
 /// `value` moved into the range from `low` to `high`, or `if_nan`.
 #[total]
-fn clamped(value: f64, low: f64, high: f64, if_nan: f64) -> f64
+pub fn clamped(value: f64, low: f64, high: f64, if_nan: f64) -> f64
     ensures { result ≡ specs.clamped value low high if_nan }
 {
     if value < low {

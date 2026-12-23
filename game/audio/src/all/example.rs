@@ -24,6 +24,9 @@ pub fn example(car: &CarInfo) -> Snapshot {
         slip_ratio: 0.0,
         slip_tangent: SLIP_TANGENT,
         grip_used: GRIP_USED,
+        tread_temperature: 0.5 * (axle.warm_from + axle.warm_to),
+        wear: 0.0,
+        condition: 1.0,
         surface: SurfaceKind::Asphalt,
     };
     Snapshot {

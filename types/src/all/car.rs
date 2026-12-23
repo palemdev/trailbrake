@@ -102,6 +102,12 @@ pub struct Wheel {
     /// Both slips together, by the slip with the most force on this ground and under this load: 0 rolls freely, and
     /// beyond 1 the tyre slides. It has no upper limit.
     pub grip_used: f64,
+    /// The tread's temperature in degrees Celsius, as it counts for grip.
+    pub tread_temperature: f64,
+    /// 0 for a new tyre, and 1 for one that is used up.
+    pub wear: f64,
+    /// The share of its grip that heat and wear leave the tyre, 1 for a warm and new one.
+    pub condition: f64,
     /// What it stands on, or would if it touched the ground.
     pub surface: SurfaceKind,
 }
@@ -184,4 +190,7 @@ pub struct AxleInfo {
     /// The slip ratio and the slip tangent that give the most force on dry asphalt under `load_at_rest`, each alone.
     pub peak_slip_ratio: f64,
     pub peak_slip_tangent: f64,
+    /// Between these temperatures of the tread in degrees Celsius, heat and cold cost the tyre less than 3% of its grip.
+    pub warm_from: f64,
+    pub warm_to: f64,
 }

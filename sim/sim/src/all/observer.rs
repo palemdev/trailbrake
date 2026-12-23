@@ -79,6 +79,8 @@ impl Observer {
                 if i < 2 { (&car.front_tyre, &self.front) } else { (&car.rear_tyre, &self.rear) };
             let slip = &state.tyres[i];
             let load = feedback.loads[i];
+            let tread = &state.treads[i];
+            let condition = car.rubber.grip_of(tread);
             Wheel {
                 centre: poses[i].centre,
                 steer: poses[i].steer,
@@ -88,7 +90,10 @@ impl Observer {
                 load,
                 slip_ratio: slip.slip_ratio,
                 slip_tangent: slip.slip_tangent,
-                grip_used: tyre.on(&surface).grip_used(peak, slip, load),
+                grip_used: tyre.on(&surface, condition).grip_used(peak, slip, load),
+                tread_temperature: tread.temperature(),
+                wear: tread.wear,
+                condition,
                 surface: surface.kind,
             }
         };

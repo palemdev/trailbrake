@@ -3,7 +3,7 @@
 //! Everything here is plain data: a `Snapshot` goes in, and quads come out.
 //!
 //! At the bottom right is what the driver does: revs, gear, speed, the aids, brake, throttle and steering. At the
-//! bottom left is what the car does with it: load and slip of each tyre, and the acceleration. At the top left are the
+//! bottom left is what the car does with it: load, slip, temperature and wear of each tyre, and the acceleration. At the top left are the
 //! lap times, and at the top right a map of the track. The middle stays free but for messages.
 
 mod gauges;

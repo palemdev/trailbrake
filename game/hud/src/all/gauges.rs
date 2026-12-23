@@ -2,7 +2,7 @@
 
 use super::lamps;
 use super::number::fixed;
-use super::tyre::{self, Grip};
+use super::tyre::{self, Grip, Warmth};
 use super::Hud;
 use canvas::{faded, Align, Area, Canvas, Colour, Grid, DIAL_INNER};
 pub(super) use canvas::{AMBER, CORNER, DARK, GREEN, INK, PANEL, QUIET, TRACK};
@@ -11,6 +11,8 @@ use tb_types::{Snapshot, SurfaceKind, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};
 
 /// Linear, and only for what is worse than amber says.
 const RED: Colour = [1.0, 0.07, 0.04, 1.0];
+/// A tyre that is too cold for its full grip. One that is too hot is amber.
+pub(super) const BLUE: Colour = [0.12, 0.42, 1.0, 1.0];
 /// What a wheel stands on, behind its picture.
 const GRASS: Colour = [0.05, 0.36, 0.04, 1.0];
 const GRAVEL: Colour = [0.55, 0.36, 0.14, 1.0];
@@ -45,6 +47,8 @@ const FULL_LOAD: f64 = 2.5;
 const FRAME: f64 = 3.0;
 /// The slip bar is full at this many times the slip with the most force.
 const FULL_SLIP: f64 = 2.0;
+/// With less than this share of its tread, a tyre is due for a change.
+const LITTLE_TREAD: f64 = 0.2;
 
 /// A share of a bar: 0 if the value isn't finite.
 fn share(value: f64) -> f64 {
@@ -186,7 +190,8 @@ fn steering(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot) {
 
 /// Seen from above, so the front wheels are at the top. Each picture fills with the load, and a thin line across it is
 /// the load at rest. The bar beside it is the slip, and its mark is where the tyre gives the most force. Beside the
-/// asphalt, the picture's back shows what the wheel stands on, and a word says it.
+/// asphalt, the picture's back shows what the wheel stands on, and a word says it. On the other side are the tread that
+/// is left, as a thin bar, and its temperature.
 fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
     let (width, height) = (24.0, 64.0);
     for number in 0..4 {
@@ -201,8 +206,8 @@ fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
             Grip::Locked => (RED, "LOCK"),
         };
 
-        // Mirrored about the car's middle: text, tyre, slip.
-        let (tile, bar) = if is_left { (74.0, 102.0) } else { (128.0, 118.0) };
+        // Mirrored about the car's middle: text, tread, tyre, slip.
+        let (tread, tile, bar) = if is_left { (70.0, 78.0, 106.0) } else { (161.0, 132.0, 122.0) };
         let place = grid.area(tile, y, width, height);
         let framed = grid.area(tile - FRAME, y - FRAME, width + 2.0 * FRAME, height + 2.0 * FRAME);
         let ground = if wheel.is_touching() { wheel.surface } else { SurfaceKind::Asphalt };
@@ -239,10 +244,20 @@ fn tyres(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
         let peak = grid.area(bar, y + height * (1.0 - 1.0 / FULL_SLIP), 6.0, 2.0);
         canvas.fill(Area { h: grid.line(2.0), ..peak }, QUIET);
 
-        let (x, align) = if is_left { (66.0, Align::Right) } else { (160.0, Align::Left) };
+        let left = height * share(1.0 - wheel.wear);
+        canvas.fill(grid.area(tread, y, 3.0, height), if left > 0.0 { TRACK } else { RED });
+        let rubber = if left < LITTLE_TREAD * height { AMBER } else { QUIET };
+        canvas.fill(grid.area(tread, y + height - left, 3.0, left), rubber);
+
+        let (x, align) = if is_left { (66.0, Align::Right) } else { (168.0, Align::Left) };
         let x = grid.across(x);
-        let kilonewtons = fixed(wheel.load / 1000.0, 1, 99.9);
-        canvas.text(x, grid.down(y + 0.5 * height), align, grid.scale * VALUE, &kilonewtons, INK);
+        let warmth = match tyre::warmth(wheel, axle) {
+            Warmth::Cold => BLUE,
+            Warmth::Right => INK,
+            Warmth::Hot => AMBER,
+        };
+        let degrees = fixed(wheel.tread_temperature, 0, 999.0);
+        canvas.text(x, grid.down(y + 0.5 * height), align, grid.scale * VALUE, &degrees, warmth);
         canvas.text(x, grid.down(y + 0.5 * height + 18.0), align, grid.scale * LABEL, word, colour);
         canvas.text(x, grid.down(y + 0.5 * height - 21.0), align, grid.scale * LABEL, below, QUIET);
     }

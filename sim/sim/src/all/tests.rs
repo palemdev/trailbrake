@@ -457,7 +457,8 @@ fn input_is_cleaned() {
 /// Checks that a step on `state` gives the fault, changes nothing else, and stays that way.
 fn expect_fault<T: Grip>(tyre: &T, state: State, fault: Fault) {
     let (chassis, body) = (chassis(), body());
-    let own = car();
+    // Live tyres, since T and a fault keep the set as it was before the failed step.
+    let own = live_car();
     let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels, aids: aiding(&own), heat: heat_of(&own) };
     let mut faulted = state;
     assert!(step_parts(&parts, &FLAT, &mut faulted, &REST, DT) == Err(fault));

@@ -166,11 +166,15 @@ fn nothing_makes_the_step_swing() {
 }
 
 #[test]
-fn a_nan_stays_one() {
+fn a_number_that_is_not_finite_stays() {
     let sliding = worked(&rubber(), rubber().start(), &Work { sliding: f64::NAN, ..IDLE }, 1);
     assert!(sliding.surface.is_nan() && sliding.wear.is_nan() && !sliding.is_valid());
     let rolling = worked(&rubber(), rubber().start(), &Work { rolling: f64::NAN, ..IDLE }, 1);
     assert!(rolling.core.is_nan() && !rolling.is_valid());
+    for power in [f64::INFINITY, f64::NEG_INFINITY] {
+        let endless = worked(&rubber(), rubber().start(), &Work { sliding: power, rolling: power, ..IDLE }, 1);
+        assert!(!endless.surface.is_finite() && !endless.core.is_finite() && !endless.wear.is_finite());
+    }
 }
 
 /// The power that the tyre gives out as heat, against force times the speed of the tread over the ground.
@@ -188,6 +192,10 @@ fn sliding_is_force_times_speed() {
     assert!(settled(&tyre(), &TyreInput { load: 0.0, ..rolling(20.0, 0.5, 0.5) }).sliding == 0.0);
     // Loose ground slides itself, so the tread takes only a part, and what digs in counts for nothing.
     let loose = MagicFormula { rolling_resistance: 0.3, ..tyre() };
-    let dug = settled(&loose, &TyreInput { spin: 0.0, ..rolling(20.0, 0.0, 0.0) });
-    assert!(dug.sliding > 0.0 && dug.sliding < 0.7 * -dug.forward * 20.0);
+    let input = TyreInput { spin: 0.0, ..rolling(20.0, 0.0, 0.0) };
+    let dug = settled(&loose, &input);
+    let (wedge, _) = ground::wedge(0.3, input.load, &Motion::of(&input));
+    assert!(wedge < -0.2 * input.load);
+    let expected = ground::firmness(0.3) * (wedge - dug.forward) * 20.0;
+    assert!(near(dug.sliding, expected, 1e-6 * expected) && expected > 1000.0);
 }

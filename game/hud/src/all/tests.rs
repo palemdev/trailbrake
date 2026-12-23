@@ -472,6 +472,37 @@ fn a_tyre_shows_its_temperature_and_its_tread() {
 }
 
 #[test]
+fn each_tyre_has_its_own_numbers() {
+    let sheet = Sheet::new();
+    let mut snapshot = driving();
+    for (i, (temperature, wear)) in [(41.0, 0.125), (52.0, 0.25), (63.0, 0.375), (68.0, 0.5)].into_iter().enumerate() {
+        (snapshot.wheels[i].tread_temperature, snapshot.wheels[i].wear) = (temperature, wear);
+    }
+    let shown = quads(&snapshot);
+    // Text to the outside of each picture, whose foot is at 952 in front and 1036 behind. The tread's bar is between them.
+    for (digits, height, from, bar, foot) in [
+        ("41", 56.0, 45.0, 94.0, 952.0),
+        ("52", 48.0, 190.0, 185.0, 952.0),
+        ("63", 40.0, 45.0, 94.0, 1036.0),
+        ("68", 32.0, 190.0, 185.0, 1036.0),
+    ] {
+        let mut read = String::new();
+        for quad in &shown {
+            let (x, y) = (quad.x as f64, quad.y as f64);
+            for digit in b'0'..=b'9' {
+                if let Some(cell) = size_of(&sheet, 13.0).cell(digit) {
+                    if x >= from && x < from + 45.0 && y > foot - 64.0 && y < foot && shows(&sheet, quad, cell) {
+                        read.push(digit as char);
+                    }
+                }
+            }
+        }
+        assert!(read == digits, "{read} for {digits}");
+        assert!(count_at(&shown, bar, foot - height, 3.0, height) == 1);
+    }
+}
+
+#[test]
 fn only_letters_that_exist_are_written() {
     let hud = Hud::new(&car(), WHITE);
     let sheet = Sheet::new();

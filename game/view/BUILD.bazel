@@ -1,4 +1,4 @@
-load("@rattle//bazel:rules.bzl", "rattle_library")
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "view",
@@ -9,6 +9,16 @@ rattle_library(
         "//spikes/s2/s2_math",
         "//spikes/s2/s2_powertrain",
         "//spikes/s2/s2_sim",
+        "//spikes/s2/s2_tyre",
         "@rattle//library/std",
     ],
+)
+
+rattle_test(
+    name = "test",
+    # The backend is linked, but no test calls it.
+    cc_deps = [],
+    crate = ":view",
+    foreign_stack = 4 << 20,
+    proved = False,
 )

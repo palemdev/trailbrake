@@ -29,7 +29,8 @@ pub(super) struct Post {
     pub(super) wheel: usize,
 }
 
-/// They are at most 1 m apart on a car of up to 5 m by 2 m, so the end of a wall can't get in between them.
+/// On a car of 4 m by 1.7 m they are less than 1 m apart, so a wall's end of that width can't get in between them. Its
+/// corners still can, by up to 0.3 m.
 pub(super) const POSTS: usize = 14;
 /// The ends of the posts and the corners of the roof.
 pub(super) const POINTS: usize = 2 * POSTS + 2;

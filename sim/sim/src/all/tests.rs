@@ -917,6 +917,29 @@ fn reverse_goes_in_while_the_car_rolls_backwards_but_not_sideways() {
     }
 }
 
+/// The car points backwards for a moment in each spin. A driver who shifts down too often must not end up in reverse.
+#[test]
+fn reverse_stays_out_in_a_spin() {
+    let car = car();
+    for speed in [12.0, 18.0, 25.0] {
+        for yaw_rate in [2.0, 4.0, 6.0] {
+            for brake in [0.0, 0.5, 1.0] {
+                let mut state = rolling_at(speed);
+                state.powertrain.gear = 2;
+                state.powertrain.next_gear = 2;
+                state.chassis.angular_velocity.z = yaw_rate;
+                for tick in 0..5000 {
+                    let input = ControlInput { brake, shift_down: 1 + tick / 250, ..REST };
+                    step(&car, &FLAT, &mut state, &input).unwrap();
+                    let ahead = state.chassis.orientation.rotate(FORWARD).dot(state.chassis.velocity);
+                    let is_wrong = state.powertrain.gear < 0 && ahead > 3.0;
+                    assert!(!is_wrong, "{speed} m/s, {yaw_rate} rad/s, brake {brake}: reverse at {ahead} m/s in tick {tick}");
+                }
+            }
+        }
+    }
+}
+
 /// A tyre is a spring of a few cm. What a slide leaves in it mustn't throw the car back when the slide ends.
 #[test]
 fn a_slide_that_ends_does_not_throw_the_car_back() {
@@ -932,7 +955,7 @@ fn a_slide_that_ends_does_not_throw_the_car_back() {
                     step(&car, &FLAT, &mut state, &ControlInput { brake, ..REST }).unwrap();
                     back = back.max(-state.chassis.velocity.y);
                 }
-                assert!(back < 1.0, "{forward} m/s ahead and {left} m/s aside, brake {brake}: back at {back} m/s");
+                assert!(back < 0.8, "{forward} m/s ahead and {left} m/s aside, brake {brake}: back at {back} m/s");
             }
         }
     }

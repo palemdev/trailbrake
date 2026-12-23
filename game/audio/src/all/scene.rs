@@ -3,6 +3,13 @@
 use math::{blend, clamp, clamp_finite, divide_or, smooth_step};
 use tb_types::{CarInfo, Snapshot, SurfaceKind, Wheel};
 
+/// Ribs of a kerb this high in m make all of their sound, and higher ones up to half as much again.
+const RIBS: f64 = 0.008;
+/// A tyre on ribs with this share of its load at rest counts as one that stands on them with all of it.
+const ON_RIBS: f64 = 0.3;
+/// Below this share of their sound, ribs begin or end.
+const FEW_RIBS: f64 = 0.02;
+
 /// Beyond what any car does, in rad/s and m/s. The sound stays the same from there on.
 const FASTEST_ENGINE: f64 = 2000.0;
 const FASTEST: f64 = 150.0;
@@ -46,7 +53,8 @@ pub struct Tyre {
     pub grip_used: f64,
     /// Of the tread over the ground in m/s.
     pub slip_speed: f64,
-    /// By the load at rest, up to 2.5.
+    /// By the load at rest, up to 2.5. On ribs it swings quicker than there are snapshots, so there it only says whether
+    /// the tyre is on the ground.
     pub load: f64,
     /// How far it is locked, from 0 to 1.
     pub lock: f64,
@@ -54,6 +62,10 @@ pub struct Tyre {
     pub kerb: f64,
     pub grass: f64,
     pub gravel: f64,
+    /// How high the ribs of the kerb below it are, by those with all of the sound, up to 1.5.
+    pub ribs: f64,
+    /// How many it crosses in a second.
+    pub rib_rate: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -111,6 +123,8 @@ impl Scene {
 impl Tyre {
     fn of(wheel: &Wheel, speed: f64, radius: f64, load_at_rest: f64) -> Tyre {
         let load = clamp_finite(divide_or(wheel.load, load_at_rest, 0.0), 0.0, 2.5);
+        let ribs = clamp_finite(wheel.ribs.height / RIBS, 0.0, 1.5);
+        let load = blend(load, clamp(load / ON_RIBS, 0.0, 1.0), ribs.min(1.0));
         let ratio = clamp_finite(wheel.slip_ratio, -100.0, 100.0);
         let sideways = speed * clamp_finite(wheel.slip_tangent, -3.0, 3.0);
         // The slip ratio means little for a car that hardly moves, while its wheels may well spin.
@@ -125,10 +139,21 @@ impl Tyre {
             kerb: is(SurfaceKind::Kerb),
             grass: is(SurfaceKind::Grass),
             gravel: is(SurfaceKind::Gravel),
+            ribs,
+            rib_rate: clamp_finite(wheel.ribs.rate, 0.0, FASTEST / 0.4),
         }
     }
 
     fn toward(&self, other: &Tyre, share: f64) -> Tyre {
+        // Where ribs end, their rate stays until they have faded, and where they begin, it is there at once. If it came
+        // from 0 or went there, each kerb would begin and end with a howl.
+        let rib_rate = if other.ribs < FEW_RIBS {
+            self.rib_rate
+        } else if self.ribs < FEW_RIBS {
+            other.rib_rate
+        } else {
+            blend(self.rib_rate, other.rib_rate, share)
+        };
         Tyre {
             grip_used: blend(self.grip_used, other.grip_used, share),
             slip_speed: blend(self.slip_speed, other.slip_speed, share),
@@ -138,6 +163,8 @@ impl Tyre {
             kerb: blend(self.kerb, other.kerb, share),
             grass: blend(self.grass, other.grass, share),
             gravel: blend(self.gravel, other.gravel, share),
+            ribs: blend(self.ribs, other.ribs, share),
+            rib_rate,
         }
     }
 }

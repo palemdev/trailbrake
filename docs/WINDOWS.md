@@ -107,7 +107,7 @@ By the owner on 2026-12-23:
 - **The Windows build has no proofs.** Linux keeps them.
 - **The page is restricted, with a password that is part of the link:** one link for everybody, and it can be withdrawn. It can become public once the car's feel is accepted (M1c).
 - **There is a Linux download too.**
-- **Steps 1 and 2 began at once.** The first upload waits until the owner has accepted M1b and driven the game on Windows.
+- **Steps 1 and 2 began at once.** The first upload waits until the owner has accepted M1b and driven the game on Windows. M1b was accepted the same day, so the drive on Windows is what is left.
 
 ## Not in this plan
 

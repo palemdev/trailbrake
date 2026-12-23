@@ -1,6 +1,6 @@
 # M1b working notes: the real car and track
 
-M1b ends when the car laps a real track: walls, kerbs, grass, lap times and sound, with the vehicle test suite of [the plan](PLAN.md), section 7, passing. Read [CONVENTIONS.md](CONVENTIONS.md) first: it says how to write and add a package, and which traps Rattle has. [TRACK.md](TRACK.md) says what the track is like.
+The owner accepted it on 2026-12-23. It ended with the car lapping a real track: walls, kerbs, grass, lap times and sound, with the vehicle test suite of [the plan](PLAN.md), section 7, passing. Read [CONVENTIONS.md](CONVENTIONS.md) first: it says how to write and add a package, and which traps Rattle has. [TRACK.md](TRACK.md) says what the track is like.
 
 ## Pieces
 

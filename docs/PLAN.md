@@ -183,7 +183,7 @@ Vulkan validation messages go to standard error, and are counted by a callback t
 - **Steering:** geometry with caster and trail. Tyre aligning torque and trail give the rack force in `Feedback`.
 - **Tyres:** a Pacejka-style Magic Formula with load sensitivity, combined slip, aligning torque, relaxation length, rolling resistance and a low-speed treatment. It sits behind an internal trait so that a physical thermal model can replace it in M2.
 - **Powertrain:** engine torque curve and inertia, clutch, sequential gearbox, limited-slip differential with preload, brakes with bias, and wheel spin. One package owns every rotating part, since they form one stiff coupled system. Stick-slip is handled explicitly for the clutch, the differential and locked brakes.
-- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. ABS and traction control wait for M2.
+- **Driver aids needed on a gamepad:** auto-clutch, anti-stall and shift logic with throttle blip. ABS and traction control come in M1c.
 - **Contact:** projection from world to track coordinates, surface types on and beside the track, normal force that can only push, wheel lift, and impulse collision against walls.
 - **Aero:** drag and front and rear downforce.
 - **Integration:** semi-implicit Euler at 1000 Hz to start. It is revisited if the standstill, low-speed or timestep tests fail.
@@ -217,8 +217,8 @@ The thresholds are starting proposals. The speed budget leaves room for 20 AI ca
 | M0 | Foundations and the Rattle decision | Build capacity is measured, the three spikes are measured, and the owner has decided go or no-go |
 | M1a | First drive of a slice | The owner drives a box car on a flat plane with a gamepad |
 | M1b | The real car and track | All M1 packages are merged and the vehicle test suite passes |
-| M1c | Feel | The owner accepts the car after driving sessions; `simlab` has its verdict; `codec` is proved |
-| M2 | Depth | Tyre temperature and wear, kerbs, replays and ghosts, time trial, imported car model, lighting, menus, car setup, ABS and traction control; tyre model promoted to level 1 |
+| M1c | Feel | ABS and traction control work and can be switched off; the owner accepts the car after driving sessions; `simlab` has its verdict; `codec` is proved |
+| M2 | Depth | Tyre temperature and wear, kerbs, replays and ghosts, time trial, imported car model, lighting, menus, car setup; tyre model promoted to level 1 |
 | M3 | Wheels | Direct-drive force feedback and pedals work. The Windows decision was here, and was made early, on 2026-12-23. |
 | M4 | AI opponents | AI cars race through the same `ControlInput`; car-to-car contact |
 | M5 | Multiplayer | Dedicated server from the headless simulator, with client prediction |
@@ -313,6 +313,13 @@ Audio, live HUD graphs and the cockpit camera start after the first full-car dri
 
 ### M1c: feel
 
+Not started. The owner moved ABS and traction control here from M2 on 2026-12-23, since on a gamepad one hardly feels a wheel that locks or spins.
+
+- **ABS and traction control.** They work in the simulation's tick, on the brake torque of each wheel and on the throttle. The driver can switch each of them off, the display shows when they act, and a recording holds their settings, so that it plays back alike. They keep the slip near the tyre's peak and use only what a real car's sensors would tell. `simlab` compares both ways:
+  - Full braking in a straight line, in a bend, with the left wheels on grass, and on gravel. With ABS the car can still be steered.
+  - Full throttle from rest and out of a slow corner. With traction control the car doesn't spin.
+- **Balance.** The test driver's laps of the Falkenbruchring use 73% of the front tyres' grip in the middle of slow corners and 50% of the rear ones'. The physics review proposed anti-roll bars of 7,000 in front and 8,000 at the back instead of 12,000 and 3,000, with less preload in the differential. It also asked whether the weight split, the yaw inertia, the load sensitivity, the caster and the rebound damping fit a mid-engined car.
+- **Sound.** The owner finds it good enough for a first build. It can get better here or later.
 - One agent per row of the vehicle test suite that still fails.
 - A performance pass on the simulation step and the frame time.
 - An independent physics review that looks for sign, unit and reference-frame errors.

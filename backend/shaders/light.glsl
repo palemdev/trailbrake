@@ -190,6 +190,23 @@ vec3 lit(Surface s) {
     return result;
 }
 
+// A thin pane. Its alpha says how much of what is behind it is gone, and its colour is what comes instead: the sky and the
+// sun, mirrored by both of its sides, and a little of its own colour.
+vec4 glass(vec3 normal, vec3 view, vec3 colour, float open, float sunny, float curve) {
+    const float OWN = 0.08;
+    float to_view = max(abs(dot(normal, view)), 1e-3);
+    float edge = pow(1.0 - to_view, 5.0);
+    float once = 0.04 + 0.96 * edge;
+    float mirrored = 2.0 * once / (1.0 + once);
+    float to_sun = max(dot(normal, frame.sun.xyz), 0.0);
+    vec3 sunlight = frame.sunlight.rgb * sunny;
+    Surface s = Surface(normal, view, colour, open, sunny, LOOKS[TB_MATERIAL_GLASS], curve);
+    vec3 own = colour * (sunlight * to_sun + around(normal) * open);
+    vec3 light = own * OWN * (1.0 - mirrored) + mirrored * reflected(reflect(-view, normal), s.look.rough) * open
+        + sunlight * highlight(s, vec3(0.04), s.look.rough, to_sun, to_view);
+    return vec4(light, 1.0 - (1.0 - mirrored) * (1.0 - OWN));
+}
+
 // ---- Grain -----------------------------------------------------------------------------------
 
 float chance(ivec2 cell) {

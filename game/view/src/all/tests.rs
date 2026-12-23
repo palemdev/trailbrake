@@ -6,6 +6,7 @@ use tb_types::{AidsReport, AxleInfo, Body, ControlInput, SurfaceKind, Wheel};
 use super::pose::blend_snapshots;
 use super::*;
 
+mod ghost;
 mod light;
 mod world;
 
@@ -182,7 +183,7 @@ fn all_shapes() -> Vec<Shape> {
         all.push(shape);
         Ok(())
     });
-    assert!(more.is_ok() && all.len() == 10);
+    assert!(more.is_ok() && all.len() == 11);
     all
 }
 

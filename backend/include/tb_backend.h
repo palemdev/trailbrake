@@ -139,11 +139,16 @@ typedef struct TbLineVertex {
 #define TB_DRAW_MAP_MIDDLE 2u // [1]
 #define TB_DRAW_MAP_FAR 4u    // [2]
 #define TB_DRAW_UNSEEN 8u     // it is only there for its shadow, and the camera doesn't see it
-#define TB_DRAW_ALL_FLAGS 15u
+// What shows the things behind it, with at most one of these. It is drawn after all others, in the scene's order, so what
+// is further away has to come first. It isn't in anything's way, except that a ghost hides what comes after it.
+#define TB_DRAW_GHOST 16u     // as solid as the tint's alpha says. Ghosts in a row are one thing without insides.
+#define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, whatever its vertices say
+#define TB_DRAW_SEE_THROUGH (TB_DRAW_GHOST | TB_DRAW_GLASS)
+#define TB_DRAW_ALL_FLAGS 63u
 
 typedef struct TbDraw {
     float transform[16]; // model to camera-relative world
-    float tint[4];       // multiplies the vertex colour; its alpha multiplies how much of the sky the surface sees
+    float tint[4];       // multiplies the vertex colour; its alpha counts only for a ghost, from 0 to 1
     int32_t mesh;
     uint32_t flags;      // TB_DRAW_*
 } TbDraw;

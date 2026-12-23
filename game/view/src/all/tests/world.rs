@@ -11,6 +11,7 @@ pub(super) const DETAILS: Details<Mesh> = Details {
     steering_wheel: Mesh(14),
     brake_lights: Mesh(15),
     caliper: Mesh(16),
+    glass: Mesh(17),
 };
 
 /// A plane, with a wall across it if there is one.
@@ -86,9 +87,10 @@ fn scenery_replaces_the_plane() {
     let eye = eye_of(&picture, &snapshot);
     let place = draw_of(&picture, Mesh(50)).map_or(ZERO, place_of);
     assert!(are_near(place, vec3(10.0, 0.0, 7.0) - eye, 1e-5));
-    // The land is 3 m below the lowest origin, and the sky is the last draw, round the camera.
+    // The land is 3 m below the lowest origin, and the sky is the last solid draw, round the camera.
     assert!(near(draw_of(&picture, DETAILS.land).map_or(0.0, |land| place_of(land).z), 4.0 - eye.z, 1e-5));
-    assert!(picture.draws.last().is_some_and(|draw| draw.mesh == DETAILS.sky && place_of(draw) == ZERO));
+    let last = picture.draws.iter().filter(|draw| draw.flags & Draw::GLASS == 0).last();
+    assert!(last.is_some_and(|draw| draw.mesh == DETAILS.sky && place_of(draw) == ZERO));
 
     viewer.set_scenery(Vec::new());
     let picture = look(&mut viewer, &at_rest(), FRAME);

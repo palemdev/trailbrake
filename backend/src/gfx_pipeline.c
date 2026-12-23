@@ -11,7 +11,8 @@ typedef struct PipelineDesc {
     bool depth_test, depth_write;
     VkCompareOp depth_compare;
     const VkPipelineColorBlendAttachmentState *blend;
-    bool is_map; // draws no colours, but a depth of 16 bits
+    bool is_map;   // draws no colours, but a depth of 16 bits
+    uint32_t kind; // of the mesh's fragment shader: 0 solid, 1 a ghost, 2 glass
 } PipelineDesc;
 
 #define NO_SHADER TB_SHADER_COUNT
@@ -74,6 +75,18 @@ static const VkPipelineColorBlendAttachmentState OVER = {
     .alphaBlendOp = VK_BLEND_OP_ADD,
     .colorWriteMask = RGBA,
 };
+// For a colour that is multiplied by its alpha already, so that light mirrored by glass stays whole.
+static const VkPipelineColorBlendAttachmentState ONTO = {
+    .blendEnable = true,
+    .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+    .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+    .colorBlendOp = VK_BLEND_OP_ADD,
+    .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+    .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+    .alphaBlendOp = VK_BLEND_OP_ADD,
+    .colorWriteMask = RGBA,
+};
+static const VkPipelineColorBlendAttachmentState NOTHING = {.colorWriteMask = 0};
 #define MESH_INPUT VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, \
     mesh_bindings, COUNT(mesh_bindings), mesh_attributes, COUNT(mesh_attributes)
 
@@ -81,27 +94,42 @@ static const VkPipelineColorBlendAttachmentState OVER = {
 static const PipelineDesc PIPELINES[TB_PIPELINE_COUNT] = {
     [TB_PIPELINE_MESH] = {
         TB_SHADER_MESH_VERT, TB_SHADER_MESH_FRAG, MESH_INPUT,
-        true, true, VK_COMPARE_OP_GREATER, &OPAQUE, false,
+        true, true, VK_COMPARE_OP_GREATER, &OPAQUE, false, 0,
+    },
+    [TB_PIPELINE_GHOST_DEPTH] = {
+        TB_SHADER_MESH_VERT, NO_SHADER, MESH_INPUT,
+        true, true, VK_COMPARE_OP_GREATER, &NOTHING, false, 0,
+    },
+    [TB_PIPELINE_GHOST] = {
+        TB_SHADER_MESH_VERT, TB_SHADER_MESH_FRAG, MESH_INPUT,
+        true, false, VK_COMPARE_OP_EQUAL, &ONTO, false, 1,
+    },
+    [TB_PIPELINE_GLASS] = {
+        TB_SHADER_MESH_VERT, TB_SHADER_MESH_FRAG, MESH_INPUT,
+        true, false, VK_COMPARE_OP_GREATER, &ONTO, false, 2,
     },
     // "or equal", so that a line on a surface wins where depths are the same.
     [TB_PIPELINE_LINE] = {
         TB_SHADER_LINE_VERT, TB_SHADER_LINE_FRAG, VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
         line_bindings, COUNT(line_bindings), line_attributes, COUNT(line_attributes),
-        true, false, VK_COMPARE_OP_GREATER_OR_EQUAL, &OVER, false,
+        true, false, VK_COMPARE_OP_GREATER_OR_EQUAL, &OVER, false, 0,
     },
     // Pushed away from the sun a little, or a surface would throw a shadow on itself. light.glsl does the rest.
     [TB_PIPELINE_MAP] = {
         TB_SHADER_MAP_VERT, NO_SHADER, MESH_INPUT,
-        true, true, VK_COMPARE_OP_GREATER, NULL, true,
+        true, true, VK_COMPARE_OP_GREATER, NULL, true, 0,
     },
     [TB_PIPELINE_QUAD] = {
         TB_SHADER_QUAD_VERT, TB_SHADER_QUAD_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
         quad_bindings, COUNT(quad_bindings), quad_attributes, COUNT(quad_attributes),
-        false, false, VK_COMPARE_OP_ALWAYS, &OVER, false,
+        false, false, VK_COMPARE_OP_ALWAYS, &OVER, false, 0,
     },
 };
 
 static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out) {
+    const bool has_frag = desc->frag != NO_SHADER;
+    const VkSpecializationMapEntry kind = {.constantID = 0, .offset = 0, .size = sizeof desc->kind};
+    const VkSpecializationInfo special = {1, &kind, sizeof desc->kind, &desc->kind};
     const VkPipelineShaderStageCreateInfo stages[] = {
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -112,8 +140,9 @@ static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-            .module = desc->is_map ? VK_NULL_HANDLE : tb_gfx.shaders[desc->frag],
+            .module = has_frag ? tb_gfx.shaders[desc->frag] : VK_NULL_HANDLE,
             .pName = "main",
+            .pSpecializationInfo = desc->frag == TB_SHADER_MESH_FRAG ? &special : NULL,
         },
     };
     const VkPipelineVertexInputStateCreateInfo input = {
@@ -172,7 +201,7 @@ static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out
     const VkGraphicsPipelineCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = &rendering,
-        .stageCount = desc->is_map ? 1 : COUNT(stages),
+        .stageCount = has_frag ? COUNT(stages) : 1,
         .pStages = stages,
         .pVertexInputState = &input,
         .pInputAssemblyState = &assembly,

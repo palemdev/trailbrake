@@ -226,6 +226,9 @@ typedef struct TbFrameBlock {
 
 typedef enum TbPipeline {
     TB_PIPELINE_MESH,
+    TB_PIPELINE_GHOST_DEPTH, // its nearest surfaces, before TB_PIPELINE_GHOST draws just those
+    TB_PIPELINE_GHOST,
+    TB_PIPELINE_GLASS,
     TB_PIPELINE_LINE,
     TB_PIPELINE_MAP,
     TB_PIPELINE_QUAD,
@@ -362,9 +365,13 @@ int32_t tb_gfx_maps_create(void); // a failure leaves what tb_gfx_maps_destroy t
 void tb_gfx_maps_destroy(void);
 // Draws all maps, and leaves them ready to be read by fragment shaders. Not inside of a rendering.
 void tb_gfx_maps_record(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene);
-// Records the draws whose flags, as far as they are in `mask`, are `wanted`. `stream` begins with all draws.
-void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline, uint32_t mask,
-                         uint32_t wanted);
+// Which of a scene's draws: from `from` until before `to`, those whose flags, as far as they are in `mask`, are `wanted`.
+typedef struct TbWhich {
+    size_t from, to;
+    uint32_t mask, wanted;
+} TbWhich;
+// `stream` begins with all of the scene's draws.
+void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline, TbWhich which);
 
 void tb_gfx_offscreen_free(void); // all but the context
 

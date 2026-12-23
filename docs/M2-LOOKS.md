@@ -1,6 +1,6 @@
 # M2: the car model and the lighting
 
-Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin.
+Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 and L2 are done.
 
 ## Overview
 
@@ -36,6 +36,8 @@ Step 1 measured the graphics card on 2026-12-23 with `--measure`, at commit dbe1
 | RTX 2070, 3440x1440 | 0.68 ms | 0.87 ms | 0.62, 0.15, 0.10 |
 | RTX 3080, 1920x1080 | 0.24 to 0.28 ms | 0.30 ms | 0.20, 0.07, 0.03 |
 | RTX 3080, 3440x1440 | 0.42 ms | | |
+
+With materials, sky and shadow maps (L1 and L2), the RTX 3080 takes 0.34 ms in the median of a lap at 1920x1080 and 0.42 ms in the slowest view: 0.31 for the world, 0.09 for the shadow maps, 0.03 for the display. That is a fifth of its target.
 
 Both cards slow down when they have little to do: the RTX 2070 ran at 1,100 to 1,550 of its 2,100 MHz. So these times are somewhat too long.
 
@@ -171,11 +173,11 @@ If a target is missed: draw near things first, then fewer samples per shadow, sm
 
 | | Package | Delivers | Check |
 |---|---|---|---|
-| 1 | `backend`, `game/src`, `tools/looks` | GPU times per pass, read back without waiting. `--measure`: a scripted lap, drawn without a window or a clock, so that every PC draws the same images. It ends with those times, and testers can run it too. It has to work on Office One, which has no monitor and is usually locked. References of today, and today's times on both cards. | Planted faults are noticed: a lamp that stays dark, no shadow below one wheel, a car shifted by a pixel, a colour 5 of 255 off |
-| 2 | a branch that isn't merged, without proofs | A prototype of the light on the real track: one shadow map, then three, then materials and sky, each measured on both cards | The final fields of the shared structs, and the targets confirmed or corrected |
-| 3 | `types`, `backend`, `view`, `sim/track` | The shared changes of section 5, with those of the other plans if they are ready | `tools/looks` finds today's pictures unchanged, `simlab hashes` equals `main`'s |
-| L1 | `backend`, `view`, `sim/track` | Materials, sky and curve, with a uniform buffer per frame. Baked shading goes. | Exact values; new references; hashes |
-| L2 | the same | Shadow maps and the dark patch. The flat shadows, their two pipelines and the painted patches under trees go. | Pairs; a stand outside the picture throws its shadow into it; hashes |
+| 1, done | `backend`, `game/src`, `tools/looks` | GPU times per pass, read back without waiting. `--measure`: a scripted lap, drawn without a window or a clock, so that every PC draws the same images. It ends with those times, and testers can run it too. It has to work on Office One, which has no monitor and is usually locked. References of today, and today's times on both cards. | Planted faults are noticed: a lamp that stays dark, no shadow below one wheel, a car shifted by a pixel, a colour 5 of 255 off |
+| 2 | none | Dropped. The prototype was to find the fields of the shared structs and the cost of each part. Step 1 showed so much room that L1 and L2 were built directly, and measured one after the other. | |
+| 3, done | `types`, `backend`, `view`, `sim/track` | The shared changes of section 5, with those of the other plans if they are ready | `tools/looks` finds today's pictures unchanged, `simlab hashes` equals `main`'s |
+| L1, done | `backend`, `view`, `sim/track` | Materials, sky and curve, with a uniform buffer per frame. Baked shading goes. | Exact values; new references; hashes |
+| L2, done | the same | Shadow maps and the dark patch. The flat shadows, their two pipelines and the painted patches under trees go. | Pairs; a stand outside the picture throws its shadow into it; hashes |
 | L3 | `backend`, `view` | Ghost and glass | Pairs in both orders |
 | L4 | `backend`, `game/src` | Quality, resolution, the second pass, fallback | Each row of the table of states, with failures planted by `gfx_fault_test.c` |
 | M1 | `assets/cars` | Names of parts, places and materials in its README. The grey shape from outside, **which the owner sees**, and only then the details and the cabin. | The converter's checks |
@@ -190,9 +192,9 @@ L steps are the light, M steps the model. **In parallel:** M1 can start at once,
 
 | Where | What |
 |---|---|
-| `types` | `Vertex`: RGBA becomes RGB and `surface`, a number with the material, the same at all corners of a triangle, and how much of the sky is hidden. It stays at 40 bytes. New: `Light` with the maps' matrices, the car's box and the camera's place, and `Material`. `Scene` gets both and the list of what throws shadows. `Draw` gets flags for a ghost and for glass. Its flag for flat shadows, which then take their strength from `surface`, goes with L2. |
+| `types` | `Vertex`: RGBA becomes RGB and `surface`, a number with the material, the same at all corners of a triangle, and how much of the sky is hidden. It stays at 40 bytes. New: `Light`, a part of `Camera`, with the maps' matrices, the car's underside and the camera's place; `Material` and `Finish`. `Draw` gets a flag for each shadow map that it throws a shadow into, one for things that only throw a shadow, and those for a ghost and for glass. Its flag for flat shadows is gone. |
 | `backend` | The same in C; the check for finite numbers skips `surface`. A uniform buffer and a second set of descriptors, since push constants have 32 bytes left. `TbStats` gets the GPU times, the kind of card, and quality wanted and in use. `tb_graphics_set` is new, so with menus' `tb_key_name` the verdict assumes 22 functions instead of 20, a number that `game/check.sh` holds. No compute shaders, and no optional features. |
-| `sim/track` | Each colour gets a material, and a piece says whether it throws shadows |
+| `sim/track` | Each colour gets a material, and a piece says whether it throws shadows (`Builder::finish_flat` for those that don't). The faces of walls and stands were inside out, and are turned. |
 | `game/model` | New crate, with `stock.rs`, a place in `tools/windows/build`, and a rule in `check_packages.py` that lets it use `sim/codec` |
 | `ci.sh`, `game/check.sh` | `convert.py --check`. `tools/looks` runs inside `check.sh`'s own invisible desktop, since a second one would wait for the first one's lock. |
 | `sim::State`, recording format, car and track files | Nothing |

@@ -133,10 +133,10 @@ pub struct LineVertex {
 pub struct Draw {
     /// From the mesh's axes to the world's, with the camera at the origin.
     pub transform: [f32; 16],
-    /// Multiplies the vertices' colour, and its alpha how much of the sky they see.
+    /// Multiplies the vertices' colour. Its alpha says how solid a ghost is, from 0 to 1, and else nothing.
     pub tint: [f32; 4],
     pub mesh: Mesh,
-    /// `UNSEEN` and any of `MAPS`.
+    /// Any of `MAPS`, `UNSEEN`, and one of `GHOST` and `GLASS`.
     pub flags: u32,
 }
 
@@ -145,6 +145,11 @@ impl Draw {
     pub const MAPS: [u32; Light::MAPS] = [1, 2, 4];
     /// It is only there for its shadow, and the camera doesn't see it.
     pub const UNSEEN: u32 = 8;
+    /// It shows what is behind it. Such things are drawn after all others, in their order here, so what is further away has
+    /// to come first. Ghosts in a row are one thing, whose insides don't show. A ghost hides what comes after it.
+    pub const GHOST: u32 = 16;
+    /// The same, with the look of glass.
+    pub const GLASS: u32 = 32;
 
     pub fn new(mesh: Mesh, transform: [f32; 16], tint: [f32; 4]) -> Draw {
         Draw { transform, tint, mesh, flags: 0 }

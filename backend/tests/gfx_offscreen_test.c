@@ -270,6 +270,90 @@ static void test_below_car(const char *out_dir) {
     CHECK(validation_errors() == 0);
 }
 
+// Plates in front of a grey wall, all in full light. A ghost of 0.25 leaves three quarters of what is behind it.
+static void test_see_through(const char *out_dir) {
+    const float half[4] = {0.5f, 0.5f, 0.5f, 1}, white[3] = {1, 1, 1}, black[3] = {0, 0, 0};
+    const float red[4] = {0.7f, 0, 0, 0.25f}, green[4] = {0, 0.7f, 0, 0.25f}, blue[4] = {0, 0, 0.7f, 1};
+    int32_t grey = square_create(half), plate = plate_create(white, TB_MATERIAL_PLAIN), pane = plate_create(black, TB_MATERIAL_GLASS);
+    CHECK(grey >= 0 && plate >= 0 && pane >= 0);
+    TbCamera camera = camera_create(WIDTH, HEIGHT);
+    Image image = image_create(WIDTH, HEIGHT);
+    const TbDraw wall = draw_at(grey, (float[]){1, 9, 9}, (float[]){9, 0, 0}, WHITE);
+    TbDraw near = draw_at(plate, ONE, (float[]){3, 0, 0}, red), far = draw_at(plate, ONE, (float[]){4, 0, 0}, green);
+    TbDraw solid = draw_at(plate, ONE, (float[]){6, 0, 0}, blue), glass = draw_at(pane, ONE, (float[]){5, 0, 0}, WHITE);
+    near.flags = far.flags = TB_DRAW_GHOST;
+    glass.flags = TB_DRAW_GLASS;
+#define DRAW(...) do { \
+        TbDraw list[] = {__VA_ARGS__}; \
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, list, sizeof list / sizeof *list, NULL, 0, NULL, 0}, &image)); \
+        CHECK(image.rgba[(180 * WIDTH + 320) * 4 + 3] == 255); \
+    } while (0)
+#define EXPECT_MIDDLE(r, g, b) image_expect_light(&image, 320, 180, r, g, b, 1)
+    // Also if it comes before the wall.
+    DRAW(near, wall);
+    EXPECT_MIDDLE(0.375f + 0.175f, 0.375f, 0.375f);
+    image_expect_light(&image, 180, 180, 0.5f, 0.5f, 0.5f, 1);
+    // Ghosts in a row are one thing, of which only the nearest surface shows, in either order.
+    DRAW(wall, near, far);
+    image_save(&image, out_dir, "ghosts");
+    EXPECT_MIDDLE(0.375f + 0.175f, 0.375f, 0.375f);
+    DRAW(wall, far, near);
+    EXPECT_MIDDLE(0.375f + 0.175f, 0.375f, 0.375f);
+    // What is solid hides a ghost behind it, and shows through one before it.
+    DRAW(solid, wall, near);
+    EXPECT_MIDDLE(0.175f, 0, 0.525f);
+    solid.transform[12] = 2;
+    DRAW(near, solid, wall);
+    EXPECT_MIDDLE(0, 0, 0.7f);
+    // As solid as can be, it looks like anything else. With 0, there is nothing. An unseen one isn't there either.
+    near.tint[3] = 1;
+    DRAW(wall, near);
+    EXPECT_MIDDLE(0.7f, 0, 0);
+    near.tint[3] = 0;
+    DRAW(wall, near);
+    EXPECT_MIDDLE(0.5f, 0.5f, 0.5f);
+    near.tint[3] = 0.25f;
+    near.flags |= TB_DRAW_UNSEEN;
+    DRAW(wall, near);
+    EXPECT_MIDDLE(0.5f, 0.5f, 0.5f);
+    near.flags = TB_DRAW_GHOST;
+
+    // The sun from behind lights no side that we see. Then black glass that mirrors a black sky only takes light away: 8%,
+    // and what its two sides mirror, 2 * 0.04 / 1.04 where one looks straight at it. The wall has 0.125 left.
+    camera.light.sun_direction[0] = 1;
+    const float left = 0.92f * (1 - 0.08f / 1.04f), lit = 0.125f;
+#define EXPECT_ABOVE(r, g, b) image_expect_light(&image, 320, 160, r, g, b, 1) // where it mirrors the sky
+    DRAW(glass, wall);
+    EXPECT_ABOVE(lit * left, lit * left, lit * left);
+    // A sky of 0.5 comes back from both sides.
+    for (int i = 0; i < 3; i++) {
+        camera.light.horizon[i] = camera.light.middle[i] = camera.light.zenith[i] = 0.5f;
+    }
+    DRAW(glass, wall);
+    const float sky = 0.5f * 0.08f / 1.04f;
+    EXPECT_ABOVE(lit * left + sky, lit * left + sky, lit * left + sky);
+    // The nearer thing comes last. Here that is the ghost, whose red has a light of 0.25.
+    DRAW(wall, glass, near);
+    image_save(&image, out_dir, "ghost_before_glass");
+    const float behind = 0.75f * (lit * left + sky);
+    EXPECT_ABOVE(behind + 0.25f * 0.175f, behind, behind);
+    // And here the glass, with 2.5 m between it and the camera.
+    glass.transform[12] = 2.5f;
+    DRAW(wall, near, glass);
+    EXPECT_ABOVE((0.75f * lit + 0.25f * 0.175f) * left + sky, 0.75f * lit * left + sky, 0.75f * lit * left + sky);
+    // A ghost hides glass behind it that comes after it. So the caller has to sort.
+    glass.transform[12] = 5;
+    DRAW(wall, near, glass);
+    EXPECT_ABOVE(0.75f * lit + 0.25f * 0.175f, 0.75f * lit, 0.75f * lit);
+#undef DRAW
+#undef EXPECT_MIDDLE
+#undef EXPECT_ABOVE
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(grey));
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(plate));
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(pane));
+    free(image.rgba);
+}
+
 // Plates straight ahead, one after the other, whose light can be worked out by hand.
 static void test_materials(void) {
     const float colour[3] = {0.5f, 0.3f, 0.1f};
@@ -431,7 +515,7 @@ static void test_arguments(void) {
         CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_mesh_destroy(bad[i]));
     }
     TbDraw flagged = draw_at(mesh, ONE, (float[]){4, 0, 0}, WHITE);
-    for (int bit = 4; bit < 32; bit++) {
+    for (int bit = 6; bit < 32; bit++) {
         flagged.flags = 1u << bit;
         CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, &flagged, 1, NULL, 0, NULL, 0}, &image));
     }
@@ -736,6 +820,7 @@ int main(int argc, char **argv) {
     test_scene(argv[2]);
     test_shadows(argv[2]);
     test_below_car(argv[2]);
+    test_see_through(argv[2]);
     test_materials();
     test_haze(argv[2]);
     test_arguments();

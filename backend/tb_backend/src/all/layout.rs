@@ -9,7 +9,7 @@ use tb_types::{Camera, Draw, Light, LineVertex, Material, Quad, Vertex};
 /// Each struct's size, then its fields' offsets, and in the end the flags and the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 91] = [
+pub const LAYOUT: [usize; 93] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -85,6 +85,8 @@ pub const LAYOUT: [usize; 91] = [
     Draw::MAPS[1] as usize,
     Draw::MAPS[2] as usize,
     Draw::UNSEEN as usize,
+    Draw::GHOST as usize,
+    Draw::GLASS as usize,
     Material::Plain as usize,
     Material::Glow as usize,
     Material::Paint as usize,

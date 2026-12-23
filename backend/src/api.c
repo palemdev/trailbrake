@@ -170,7 +170,7 @@ static bool valid_scene(TbScene *scene) {
     if (!valid_camera(scene->camera)) return false;
     for (size_t i = 0; i < scene->draw_count; i++) {
         const TbDraw *draw = &scene->draws[i];
-        if ((draw->flags & ~TB_DRAW_ALL_FLAGS) != 0
+        if ((draw->flags & ~TB_DRAW_ALL_FLAGS) != 0 || (draw->flags & TB_DRAW_SEE_THROUGH) == TB_DRAW_SEE_THROUGH
             || !all_finite(draw, offsetof(TbDraw, mesh) / sizeof(float))) return false;
     }
     for (size_t i = 0; i < scene->quad_count; i++) {

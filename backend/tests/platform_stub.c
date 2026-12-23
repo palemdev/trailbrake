@@ -125,7 +125,7 @@ static int32_t check_scene(const TbScene *scene) {
         const TbDraw *draw = &scene->draws[i];
         check_floats(draw->transform, 16);
         check_floats(draw->tint, 4);
-        CHECK((draw->flags & ~TB_DRAW_ALL_FLAGS) == 0);
+        CHECK((draw->flags & ~TB_DRAW_ALL_FLAGS) == 0 && draw->flags / TB_DRAW_GHOST != 3);
         handles_good = handles_good && known(meshes, draw->mesh);
     }
     for (size_t i = 0; i < scene->quad_count; i++) {

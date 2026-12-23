@@ -530,10 +530,10 @@ static void test_arguments(void) {
     }
     CHECK(FRAME() == TB_OK);
     for (uint32_t flags = 0; flags <= TB_DRAW_ALL_FLAGS; flags++) {
-        draw.flags = flags;
-        CHECK(FRAME() == TB_OK);
+        draw.flags = flags; // a ghost can't be glass too
+        CHECK(FRAME() == ((flags & TB_DRAW_GHOST) != 0 && (flags & TB_DRAW_GLASS) != 0 ? TB_ERR_ARGUMENT : TB_OK));
     }
-    for (int bit = 4; bit < 32; bit++) {
+    for (int bit = 6; bit < 32; bit++) {
         draw.flags = 1u << bit | TB_DRAW_MAP_NEAR;
         CHECK(FRAME() == TB_ERR_ARGUMENT);
     }
@@ -1183,8 +1183,8 @@ static void fuzz_scene(void) {
     for (size_t i = 0; draw != NULL && i < draws.length; i++) {
         fill_floats(&draw[i], 20, hostile);
         draw[i].mesh = pick(fuzz_meshes, hostile, &valid);
-        draw[i].flags = hostile && one_in(50) ? hostile_u32() : below(TB_DRAW_ALL_FLAGS + 1);
-        valid = valid && draw[i].flags <= TB_DRAW_ALL_FLAGS && floats_finite(&draw[i], 20) && draw[i].mesh >= 0;
+        draw[i].flags = hostile && one_in(50) ? hostile_u32() : below(one_in(200) ? TB_DRAW_ALL_FLAGS + 1 : TB_DRAW_GLASS + 16);
+        valid = valid && draw[i].flags <= TB_DRAW_ALL_FLAGS && draw[i].flags / TB_DRAW_GHOST != 3 && floats_finite(&draw[i], 20) && draw[i].mesh >= 0;
     }
     Slice lines = make_slice(sizeof(TbLineVertex), 60, TB_MAX_LINE_VERTICES, hostile);
     if (lines.memory != NULL) {

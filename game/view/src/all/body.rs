@@ -17,6 +17,7 @@ const SEAM: Finish = Finish::new(Material::Plastic, [0.10, 0.045, 0.006]);
 const METAL: Finish = Finish::new(Material::Metal, [0.42, 0.43, 0.46]);
 const LAMP_RIM: Finish = Finish::new(Material::Plastic, [0.05, 0.05, 0.055]);
 const LAMP_GLASS: Finish = Finish::new(Material::Paint, [0.55, 0.60, 0.66]);
+const GLASS: Finish = Finish::new(Material::Glass, [0.10, 0.12, 0.12]);
 const LAMP_HEART: Finish = Finish::new(Material::Metal, [1.5, 1.5, 1.4]);
 const REAR_LAMP: Finish = Finish::new(Material::Paint, [0.42, 0.012, 0.010]);
 const GLOW: Finish = Finish::new(Material::Glow, [1.0, 0.030, 0.018]);
@@ -191,6 +192,28 @@ fn mirror(builder: &mut Builder, x: f64, side: f64) {
     builder.surface(&[ring(-0.03, 1.0), ring(-0.03, 0.88), ring(-0.03, 0.0)], away, DARK);
     builder.surface(&[ring(-0.032, 0.86), ring(-0.032, 0.0)], away, LAMP_GLASS);
     builder.tube(&[vec3(x + 0.02, side * 0.73, 0.68), middle + vec3(0.02, 0.0, -0.02)], 0.012, 6, DARK);
+}
+
+/// A low pane, bent round the front of the cockpit. The driver looks over it.
+pub(super) fn windscreen(car: &CarInfo) -> Shape {
+    const COLUMNS: usize = 20;
+    let mut builder = builder(car);
+    let (hull, front) = (Hull::new(car), opening(car).front);
+    // From the skin up, `share` of the way.
+    let row = |share: f64| -> Vec<Vec3> {
+        (0..COLUMNS + 1)
+            .map(|i| {
+                let across = 2.0 * i as f64 / COLUMNS as f64 - 1.0;
+                let (y, bend) = (0.60 * across, across * across);
+                let x = front + 0.075 - 0.17 * bend * bend;
+                let foot = hull.at(x, hull.at_width(x, y.abs())).z;
+                vec3(x - 0.13 * share, y * (1.0 - 0.06 * share), foot + (0.165 - 0.07 * bend * bend) * share)
+            })
+            .collect()
+    };
+    let rows = [row(0.0), row(0.35), row(0.7), row(1.0)];
+    builder.surface(&rows, Side::Towards(vec3(front + 5.0, 0.0, 1.5)), GLASS);
+    builder.finish()
 }
 
 /// The middle of the underside, from the body's centre of mass, and half its length and width, with the wheels.

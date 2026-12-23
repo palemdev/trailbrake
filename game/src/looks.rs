@@ -10,11 +10,13 @@ use math::{vec3, Quat, Vec3, LEFT};
 use sim::Observer;
 use tb_types::{ControlInput, Plane, Road, Snapshot};
 use track::Piece;
-use view::{Angle, Tripod};
+use view::{Angle, Ghost, Tripod};
 
 const SIZE: (u32, u32) = (640, 360);
 /// How long the car stands before the picture, in ticks, until its springs have settled.
 const SETTLING: usize = 400;
+/// How solid the ghost is.
+const GHOST: f64 = 0.45;
 
 /// One picture.
 #[derive(Clone, Copy)]
@@ -27,6 +29,8 @@ pub struct View {
     brake: f64,
     /// How fast the camera thinks that it goes, in m/s, since a fast one sees more.
     speed: f64,
+    /// How far a ghost is ahead of the car, and to its left.
+    ghost: Option<Place>,
     /// Above the ground in m, with the nose up by this angle.
     jump: Option<(f64, f64)>,
     pub has_display: bool,
@@ -35,8 +39,8 @@ pub struct View {
 /// In m along the centreline, and to its left.
 #[derive(Clone, Copy)]
 pub struct Place {
-    distance: f64,
-    offset: f64,
+    pub distance: f64,
+    pub offset: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +58,7 @@ fn still(name: &'static str) -> View {
         steering: 0.0,
         brake: 0.0,
         speed: 0.0,
+        ghost: None,
         jump: None,
         has_display: false,
     }
@@ -101,6 +106,13 @@ pub fn views() -> Vec<View> {
             camera: beside(vec3(-3.0, -2.6, 0.7), vec3(0.2, -0.3, -0.2), 45.0),
             ..still("kerb")
         },
+        // One ahead, and one between the camera and the car's windscreen.
+        View { place: at(1230.0, 0.0), ghost: at(9.0, 1.5), speed: 30.0, ..still("ghost") },
+        View {
+            camera: beside(vec3(4.2, 2.6, 0.8), vec3(0.2, 0.0, 0.05), 40.0),
+            ghost: at(0.6, 1.9),
+            ..still("ghost_near")
+        },
         View { place: at(700.0, 0.0), jump: Some((0.9, 0.1)), speed: 40.0, ..still("jump") },
         View {
             place: at(4100.0, 0.0),
@@ -140,13 +152,25 @@ pub fn set_up(stage: &mut Stage, view: &View) -> Result<Snapshot, String> {
         Eye::Beside(tripod) => stage.painter.viewer.set_tripod(Some(tripod)),
         Eye::Game(angle) => stage.painter.turn_to(angle),
     }
-    match view.place {
+    let (point, facing, left) = match view.place {
         Some(Place { distance, offset }) => {
             let centre = stage.track.centre(distance);
-            standing(stage, &stage.track, centre.position + centre.left * offset, centre.forward, view)
+            (centre.position + centre.left * offset, centre.forward, centre.left)
         }
-        None => standing(stage, &Plane::FLAT, math::ZERO, math::FORWARD, view),
-    }
+        None => (math::ZERO, math::FORWARD, LEFT),
+    };
+    let stand = |stage: &Stage, point: Vec3| match view.place {
+        Some(_) => standing(stage, &stage.track, point, facing, view),
+        None => standing(stage, &Plane::FLAT, point, facing, view),
+    };
+    let ghost = match view.ghost {
+        Some(Place { distance, offset }) => {
+            Some(Ghost { car: stand(stage, point + facing * distance + left * offset)?, solid: GHOST })
+        }
+        None => None,
+    };
+    stage.painter.viewer.set_ghost(ghost);
+    stand(stage, point)
 }
 
 fn standing<R: Road>(stage: &Stage, road: &R, point: Vec3, facing: Vec3, view: &View) -> Result<Snapshot, String> {

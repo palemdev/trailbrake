@@ -6,7 +6,10 @@ layout(location = 0) in vec3 world_normal;
 layout(location = 1) in vec4 colour;
 layout(location = 2) in vec3 place;
 layout(location = 3) flat in uint material;
+layout(location = 4) flat in float solid;
 layout(location = 0) out vec4 out_colour;
+
+layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass
 
 void main() {
     float far = length(place);
@@ -23,6 +26,13 @@ void main() {
         normal = -normal;
     }
 
+    if (KIND == 2) {
+        vec4 seen = glass(normal, -direction, colour.rgb, clamp(colour.a, 0.0, 1.0), sunny(place, normal, dot(normal, frame.sun.xyz)),
+                          dot(across, across) + dot(down, down));
+        float clear = exp(-far * frame.sun.w);
+        out_colour = vec4(display(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
+        return;
+    }
     vec3 light;
     if (material == TB_MATERIAL_SKY) {
         light = sky(direction) + sun_disc(direction);
@@ -37,5 +47,6 @@ void main() {
         light = lit(Surface(normal, -direction, speckled, open, sun, LOOKS[kind], dot(across, across) + dot(down, down)));
         light = mix(hazy(direction), light, exp(-far * frame.sun.w));
     }
-    out_colour = vec4(dithered(display(light), gl_FragCoord.xy), 1.0);
+    float share = KIND == 1 ? clamp(solid, 0.0, 1.0) : 1.0;
+    out_colour = vec4(dithered(display(light), gl_FragCoord.xy) * share, share);
 }

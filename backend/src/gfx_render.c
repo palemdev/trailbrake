@@ -100,19 +100,19 @@ static int32_t buffers_fill(TbContext *context, const TbScene *scene) {
     return TB_OK;
 }
 
-void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline, uint32_t mask,
-                         uint32_t wanted) {
+void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline, TbWhich which) {
+    const uint32_t mask = which.mask;
     bool bound = false;
-    for (size_t first = 0, end = 0; first < scene->draw_count; first = end) {
+    for (size_t first = which.from, end = first; first < which.to; first = end) {
         // Draws of the same mesh in a row become one instanced draw.
         int32_t handle = scene->draws[first].mesh;
         uint32_t kind = scene->draws[first].flags & mask;
-        while (end < scene->draw_count && scene->draws[end].mesh == handle &&
+        while (end < which.to && scene->draws[end].mesh == handle &&
                (scene->draws[end].flags & mask) == kind) {
             end++;
         }
         const TbMesh *mesh = tb_gfx_mesh_find(handle);
-        if (!mesh || kind != wanted) {
+        if (!mesh || kind != which.wanted) {
             continue;
         }
         if (!bound) {
@@ -124,6 +124,24 @@ void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *sc
         vkCmdBindVertexBuffers(cmd, 0, 2, buffers, offsets);
         vkCmdBindIndexBuffer(cmd, mesh->buffer.handle, mesh->index_offset, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(cmd, mesh->index_count, (uint32_t)(end - first), 0, 0, (uint32_t)first);
+    }
+}
+
+// In the scene's order. All other draws have to be there already.
+static void record_see_through(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene) {
+    const uint32_t mask = TB_DRAW_SEE_THROUGH | TB_DRAW_UNSEEN;
+    for (size_t first = 0, end = 0; first < scene->draw_count; first = end) {
+        const uint32_t kind = scene->draws[first].flags & TB_DRAW_SEE_THROUGH;
+        while (end < scene->draw_count && (scene->draws[end].flags & TB_DRAW_SEE_THROUGH) == kind) {
+            end++;
+        }
+        const TbWhich which = {first, end, mask, kind};
+        if (kind == TB_DRAW_GHOST) {
+            tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_GHOST_DEPTH, which);
+            tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_GHOST, which);
+        } else if (kind == TB_DRAW_GLASS) {
+            tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_GLASS, which);
+        }
     }
 }
 
@@ -248,8 +266,10 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
                        sizeof scene->camera->view_projection, scene->camera->view_projection);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 1, 1, &context->block_set, 0,
                             NULL);
-    tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_MESH, TB_DRAW_UNSEEN, 0);
+    tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_MESH,
+                        (TbWhich){0, scene->draw_count, TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH, 0});
     record_lines(cmd, stream, lines_at, scene);
+    record_see_through(cmd, stream, scene);
     tb_gfx_context_mark(context, TB_MARK_WORLD);
     record_quads(cmd, stream, quads_at, scene, target->extent); // last: it overwrites the push constants
     vkCmdEndRendering(cmd);

@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "s2_sim",
+    deps = [
+        "//spikes/s2/s2_chassis",
+        "//spikes/s2/s2_math",
+        "//spikes/s2/s2_powertrain",
+        "//spikes/s2/s2_tyre",
+        "@rattle//library/std",
+    ],
+)

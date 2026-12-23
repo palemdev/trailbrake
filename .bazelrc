@@ -1,0 +1,15 @@
+# Rattle's own flags, from its .bazelrc.
+build --@rules_rust//rust/toolchain/channel=nightly
+build --incompatible_strict_action_env
+build --sandbox_default_allow_network=false
+build --keep_going
+test --test_output=errors
+test --test_timeout=600,1800,10800,10800
+
+# Every build tree shares these, so that Rattle's logic and library are proved once and not once per tree.
+common --repository_cache=/home/pat/.cache/trailbrake/repositories
+common --disk_cache=/home/pat/.cache/trailbrake/actions
+common --experimental_disk_cache_gc_max_size=30G
+common --experimental_disk_cache_gc_idle_delay=2m
+
+try-import %workspace%/user.bazelrc

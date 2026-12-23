@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "s2_data",
+    deps = [
+        "//spikes/s2/s2_sim",
+        "@rattle//library/std",
+    ],
+)

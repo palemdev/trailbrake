@@ -1,0 +1,26 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+_DEPS = [
+    "//spikes/s2/s2_chassis",
+    "//spikes/s2/s2_data",
+    "//spikes/s2/s2_math",
+    "//spikes/s2/s2_powertrain",
+    "//spikes/s2/s2_sim",
+    "//spikes/s2/s2_tyre",
+    "@rattle//library/std",
+]
+
+# The one that counts: it gets a verdict, at full optimisation.
+rattle_binary(
+    name = "s2_simlab",
+    o3 = True,
+    deps = _DEPS,
+)
+
+# The same program without proofs, for quick runs.
+rattle_binary(
+    name = "s2_simlab_fast",
+    o3 = True,
+    proved = False,
+    deps = _DEPS,
+)

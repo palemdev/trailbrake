@@ -1,0 +1,27 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+# Compares the structs of tb_backend.h, as C lays them out, with tb_backend's, as Rattle does. It is a crate of its own
+# so that no program has to assume the function that it calls.
+cc_library(
+    name = "table",
+    srcs = ["layout.c"],
+    deps = ["//backend"],
+)
+
+rattle_library(
+    name = "tb_layout",
+    cc_deps = [":table"],
+    deps = [
+        "//backend/tb_backend",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    cc_deps = [],
+    crate = ":tb_layout",
+    foreign_stack = 4 << 20,
+    proved = False,
+)

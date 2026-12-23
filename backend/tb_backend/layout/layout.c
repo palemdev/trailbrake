@@ -1,0 +1,39 @@
+// The sizes and offsets of the interface's structs, in the order of tb_backend's layout.rs.
+#include "tb_backend.h"
+
+#define SIZE(type) sizeof(type)
+#define AT(type, field) offsetof(type, field)
+
+static const uint64_t TABLE[] = {
+    SIZE(TbConfig), AT(TbConfig, width), AT(TbConfig, height), AT(TbConfig, flags), AT(TbConfig, audio_rate),
+
+    SIZE(TbEvent), AT(TbEvent, time_ns), AT(TbEvent, kind), AT(TbEvent, device), AT(TbEvent, a), AT(TbEvent, b),
+    AT(TbEvent, x), AT(TbEvent, y),
+
+    SIZE(TbStats), AT(TbStats, frames), AT(TbStats, skipped_frames), AT(TbStats, swapchains_created),
+    AT(TbStats, validation_errors), AT(TbStats, audio_underruns), AT(TbStats, width), AT(TbStats, height),
+
+    SIZE(TbVertex), AT(TbVertex, position), AT(TbVertex, normal), AT(TbVertex, colour),
+
+    SIZE(TbLineVertex), AT(TbLineVertex, position), AT(TbLineVertex, colour),
+
+    SIZE(TbDraw), AT(TbDraw, transform), AT(TbDraw, tint), AT(TbDraw, mesh), AT(TbDraw, flags),
+
+    SIZE(TbQuad), AT(TbQuad, x), AT(TbQuad, y), AT(TbQuad, w), AT(TbQuad, h), AT(TbQuad, u0), AT(TbQuad, v0),
+    AT(TbQuad, u1), AT(TbQuad, v1), AT(TbQuad, colour), AT(TbQuad, texture), AT(TbQuad, flags),
+
+    SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, sun_direction), AT(TbCamera, ambient),
+    AT(TbCamera, clear_colour),
+};
+
+uint64_t tb_layout_count(void);
+uint64_t tb_layout_at(uint64_t index);
+
+uint64_t tb_layout_count(void) {
+    return sizeof TABLE / sizeof TABLE[0];
+}
+
+// 2^64 - 1 past the end.
+uint64_t tb_layout_at(uint64_t index) {
+    return index < tb_layout_count() ? TABLE[index] : UINT64_MAX;
+}

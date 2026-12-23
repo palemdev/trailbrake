@@ -1,6 +1,7 @@
 //! Transforms from a mesh to the world relative to the camera.
 
 use math::{Mat3, Mat4, Quat, Vec3};
+use tb_types::Ground;
 
 use super::SUN;
 
@@ -8,6 +9,7 @@ use super::SUN;
 /// tells planes apart that are far closer than this.
 const SHADOW_LIFT: f64 = 0.006;
 
+#[derive(Clone, Copy)]
 pub(super) struct Place {
     /// Relative to the camera.
     pub position: Vec3,
@@ -20,16 +22,16 @@ pub(super) fn matrix(place: &Place) -> [f32; 16] {
     Mat4::of(&Mat3::of(place.orientation, place.scale), place.position).to_f32()
 }
 
-/// Lands every point on the ground, straight away from the sun.
-pub(super) fn shadow(place: &Place, eye_height: f64) -> [f32; 16] {
+/// Lands every point on the ground, straight away from the sun. The ground is relative to the camera. The shadow comes
+/// nearer to the camera by `pull` of its distance, which moves nothing in the picture and keeps it in front of a road
+/// whose picture differs from `ground` by a little.
+pub(super) fn shadow(place: &Place, ground: &Ground, pull: f64) -> [f32; 16] {
     let Mat3 { x, y, z } = Mat3::of(place.orientation, place.scale);
-    let ground = SHADOW_LIFT - eye_height;
-    let position = along_sun(place.position, place.position.z - ground);
-    let flat = Mat3 { x: along_sun(x, x.z), y: along_sun(y, y.z), z: along_sun(z, z.z) };
-    Mat4::of(&flat, position).to_f32()
-}
-
-/// `v` after it has sunk by `drop`.
-fn along_sun(v: Vec3, drop: f64) -> Vec3 {
-    v - SUN * (drop / SUN.z)
+    let normal = ground.normal;
+    // The sun is never lower than this over the ground.
+    let sink = SUN * (1.0 / SUN.dot(normal).max(0.15));
+    let flat = |v: Vec3| (v - sink * v.dot(normal)) * (1.0 - pull);
+    let above = place.position - ground.point - normal * SHADOW_LIFT;
+    let position = (place.position - sink * above.dot(normal)) * (1.0 - pull);
+    Mat4::of(&Mat3 { x: flat(x), y: flat(y), z: flat(z) }, position).to_f32()
 }

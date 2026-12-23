@@ -1,14 +1,15 @@
 //! The ground: a plain disc that goes with the camera, and lines that stand still on it.
 
-use math::{blend, smooth_step, vec3, Vec3, FORWARD, LEFT, UP};
+use math::{smooth_step, vec3, Vec3, FORWARD, LEFT, UP};
 use tb_types::{LineVertex, Shape};
 
 use super::camera::Eye;
 use super::mesh::{angles_of, Builder, Colour};
-use super::{AMBIENT, SKY, SUN};
+use super::sky::hazy;
+use super::{AMBIENT, SUN};
 
-const ASPHALT: Colour = [0.150, 0.158, 0.165];
-/// How much of the sky's colour the ground takes on at the horizon. Less than all of it, so that the horizon shows.
+pub(super) const ASPHALT: Colour = [0.150, 0.158, 0.165];
+/// How much of the haze's colour the ground takes on at the horizon. Less than all of it, so that the horizon shows.
 const HAZE: f64 = 0.62;
 /// How far the haze takes to get two thirds as thick as it gets, in m.
 const HAZE_DISTANCE: f64 = 350.0;
@@ -18,10 +19,12 @@ const SIDES: usize = 48;
 
 pub(super) fn shape() -> Shape {
     let mut builder = Builder::new();
-    // The haze is in the colours, which the light then dims by this much.
+    builder.is_lit = false;
     let light = AMBIENT + (1.0 - AMBIENT) * SUN.z;
+    let sunny = ASPHALT.map(|part| part * light);
     for i in 1..RINGS.len() {
-        let (inner, outer) = (hazy(RINGS[i - 1], light), hazy(RINGS[i], light));
+        let colour = |radius: f64| hazy(sunny, HAZE * (1.0 - (-radius / HAZE_DISTANCE).exp()));
+        let (inner, outer) = (colour(RINGS[i - 1]), colour(RINGS[i]));
         for side in 0..SIDES {
             let (start, end) = angles_of(side, SIDES);
             let at = |radius: f64, angle: f64| vec3(radius * angle.cos(), radius * angle.sin(), 0.0);
@@ -33,15 +36,6 @@ pub(super) fn shape() -> Shape {
         }
     }
     builder.finish()
-}
-
-fn hazy(distance: f64, light: f64) -> Colour {
-    let share = HAZE * (1.0 - (-distance / HAZE_DISTANCE).exp());
-    [
-        blend(ASPHALT[0], SKY[0] / light, share),
-        blend(ASPHALT[1], SKY[1] / light, share),
-        blend(ASPHALT[2], SKY[2] / light, share),
-    ]
 }
 
 struct Level {

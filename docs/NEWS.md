@@ -1,0 +1,16 @@
+# What is new for the players
+
+Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
+
+## ABS, traction control and automatic shifting
+
+- **ABS and traction control:** the wheels no longer lock when you brake fully, or spin when you accelerate. Switch them with 1 and 2, or left and right on the D-pad. A lamp beside the speed shows when each one works, and a gamepad rumbles.
+- **Automatic shifting** is on at the start. Switch it with 3, or up on the D-pad. You can still shift by hand at any time.
+- **Keyboard and mouse:** with ABS on, the brake now goes all the way down.
+- Recordings from older versions can't be played back any more.
+
+I'd like to know: does the car feel right, do the aids help or get in the way, and is the rumble too strong or too weak?
+
+## The first test version
+
+- One open sports car and one track, the Falkenbruchring, on Windows and Linux.

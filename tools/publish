@@ -5,7 +5,8 @@
 #   tools/publish --approved COMMIT   the same without asking, for an agent that the owner told to release this commit
 #   tools/publish --local             only makes target/release/Trailbrake-{windows,linux}.zip, and contacts nobody
 #
-# It uploads what is on GitHub's main, and nothing if the page is open to everybody. docs/ITCH.md has the page's text.
+# It uploads what is on GitHub's main, and nothing if the page is open to everybody. Then it posts the newest section of
+# docs/NEWS.md to Discord. docs/ITCH.md has the details.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 page=strikeside/trailbrake
@@ -23,6 +24,10 @@ is_restricted() {
         grep -qiE 'has been restricted by the author|password is required to view this page' <<< "$answer"
 }
 
+news() { # COMMIT: the newest section of docs/NEWS.md there
+    git show "$1:docs/NEWS.md" 2> /dev/null | awk '/^## /{n++} n==1'
+}
+
 # One function, called by the last line, so that no part of this file does anything by itself.
 main() {
     local_only= approved=
@@ -30,7 +35,7 @@ main() {
         0) ;;
         1--local) local_only=1 ;;
         2--approved) approved=$2 ;;
-        *) sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+        *) sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
     if [ -z "$local_only" ]; then
         [ -n "$approved" ] || [ -t 0 ] || stop "it needs the owner to confirm, or --approved COMMIT"
@@ -40,6 +45,12 @@ main() {
         git fetch -q origin main
         [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "this isn't the main of GitHub"
         is_restricted || stop "the page https://${page%/*}.itch.io/${page#*/} doesn't exist or isn't restricted"
+        # The version of an upload ends with its commit.
+        last=$(butler status "$page:linux-alpha" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9a-f]{7,40}' | cut -d ' ' -f 2) ||
+            stop "itch.io doesn't say what the last release was"
+        [ -n "$(news HEAD)" ] && [ "$(news HEAD)" != "$(news "$last")" ] ||
+            stop "docs/NEWS.md doesn't say what is new since $last"
+        tools/release/announce --show "$last" > /dev/null || stop "there is no message for Discord"
     fi
 
     head=$(git rev-parse HEAD)
@@ -69,5 +80,8 @@ main() {
     butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
     butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
     butler status "$page"
+    # The release is out by now, so this is no reason to fail.
+    tools/release/announce "${version#alpha }" ||
+        echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
 }
 main "$@"

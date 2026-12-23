@@ -33,19 +33,26 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 
 ## Each release
 
-1. The agent says which commit of `main` it would release, and what is new since the last one.
-2. The owner gives the go-ahead.
-3. The agent runs this in a clean checkout of that commit:
+1. The agent writes a section at the top of [NEWS.md](NEWS.md), for the players, and merges it.
+2. The agent says which commit of `main` it would release, and shows the owner that section.
+3. The owner gives the go-ahead, for the release and the post.
+4. The agent runs this in a clean checkout of that commit:
 
    ```sh
    tools/publish --approved COMMIT
    ```
 
-It runs all tests, builds both downloads and uploads them. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if the page isn't restricted. `tools/publish --local` only makes the two zip files in `target/release`.
+It runs all tests, builds both downloads, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if the page isn't restricted. `tools/publish --local` only makes the two zip files in `target/release`.
 
 People with the itch app get the update by themselves. The others download it again.
 
 The check that the page is restricted goes by the words that itch.io shows to strangers. If itch.io changes them, the script stops before it uploads anything.
+
+## Discord
+
+`tools/release/announce` posts to the channel for releases, after the upload has worked. If only the post fails, the release is out all the same, and `tools/publish` says how to post it again. `tools/release/announce --show VERSION` prints the message without posting it. The link in it is the plain one, without the page's password.
+
+It uses a webhook, which can only write to that one channel. So Trailbrake Bot needs no more rights than it has. To set it up again: in Discord, open the channel's settings, "Integrations", "Webhooks", "New Webhook", "Copy Webhook URL", and put that address into `~/.config/trailbrake/discord-webhook`, readable by the owner alone. It is a secret and doesn't belong in this repository. Deleting the webhook in Discord makes it worthless.
 
 ## The description
 

@@ -1,0 +1,73 @@
+#!/usr/bin/python3 -I
+"""Posts the newest section of docs/NEWS.md to the Discord channel for releases.
+
+    announce --show VERSION     prints the message, and contacts nobody
+    announce VERSION            posts it
+
+tools/publish runs it after an upload. The address to post to is a Discord webhook, which can do nothing but write to
+that one channel. Whoever has it can write there, so it isn't in the repository but in
+~/.config/trailbrake/discord-webhook. docs/ITCH.md says how to make one.
+"""
+import json
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+NEWS = Path(__file__).resolve().parents[2] / "docs/NEWS.md"
+WEBHOOK = Path.home() / ".config/trailbrake/discord-webhook"
+ADDRESS = re.compile(r"https://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+")
+PAGE = "https://strikeside.itch.io/trailbrake"
+# Discord takes no longer message.
+MOST = 2000
+
+
+def message(version):
+    sections = re.split(r"^## ", NEWS.read_text(), flags=re.M)
+    if len(sections) < 2:
+        sys.exit(f"announce: {NEWS} has no section")
+    title, _, text = sections[1].partition("\n")
+    # In angle brackets, Discord shows a link without a preview, which would only say that the page has a password.
+    made = f"## Trailbrake: {title.strip()}\n{text.strip()}\n\n**Get it:** <{PAGE}>\n-# Version: {version}. The itch app updates by itself."
+    if len(made) > MOST:
+        sys.exit(f"announce: the message has {len(made)} characters, and Discord takes {MOST}")
+    return made
+
+
+def post(text):
+    if not WEBHOOK.exists():
+        sys.exit(f"announce: nothing was posted, since there is no {WEBHOOK}")
+    address = WEBHOOK.read_text().strip()
+    if not ADDRESS.fullmatch(address):
+        sys.exit(f"announce: nothing was posted, since {WEBHOOK} isn't the address of a Discord webhook")
+    # Nobody is notified by a name in the text.
+    body = json.dumps({"content": text, "allowed_mentions": {"parse": []}}).encode()
+    headers = {"Content-Type": "application/json", "User-Agent": "release-announcer/1.0"}
+    request = urllib.request.Request(address + "?wait=true", data=body, headers=headers)
+    # The errors must not show the address.
+    try:
+        with urllib.request.urlopen(request, timeout=20) as answer:
+            answer.read()
+    except urllib.error.HTTPError as error:
+        sys.exit(f"announce: Discord refused the message with {error.code}")
+    except OSError as error:
+        sys.exit(f"announce: Discord can't be reached, so look there before you try again: {type(error).__name__}")
+    print("announce: posted to Discord")
+
+
+def main():
+    words = sys.argv[1:]
+    show = words[:1] == ["--show"]
+    if show:
+        words = words[1:]
+    if len(words) != 1 or words[0].startswith("-"):
+        sys.exit(__doc__)
+    text = message(words[0])
+    if show:
+        print(text)
+    else:
+        post(text)
+
+
+main()

@@ -32,7 +32,7 @@ Once the owner has approved work and it is merged into `main` and pushed, remove
 
 ## Releases on itch.io
 
-An agent does the release, but only after the owner's go-ahead for that very release. Say which commit it is and what is new, wait for their answer, and then run `tools/publish --approved COMMIT`. An earlier go-ahead, a merge or passing tests don't count, and changes to the page need one too. Without it, only `tools/publish --local` is allowed. [docs/ITCH.md](docs/ITCH.md) has the steps.
+An agent does the release, but only after the owner's go-ahead for that very release. Say which commit it is and what is new, show them the top of `docs/NEWS.md`, which goes to Discord with the release, wait for their answer, and then run `tools/publish --approved COMMIT`. An earlier go-ahead, a merge or passing tests don't count, and changes to the page need one too. Without it, only `tools/publish --local` is allowed. [docs/ITCH.md](docs/ITCH.md) has the steps.
 
 ## Before you write Rattle
 

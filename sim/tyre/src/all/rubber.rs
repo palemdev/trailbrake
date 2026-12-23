@@ -75,7 +75,8 @@ const STILL_AIR: f64 = 16.0;
 const MOVING_AIR: f64 = 2.7;
 /// The sidewall cools the core, by this much of what the air cools the tread. An estimate.
 const SIDEWALL: f64 = 0.4;
-/// The tread lies on the road for this many metres, at this load in N. The length grows with the root of the load.
+/// The tread lies on the road for this many metres at this load in N, and for longer in proportion to the load. So what
+/// the road takes grows with the root of it.
 const PATCH_LENGTH: f64 = 0.1;
 const PATCH_LOAD: f64 = 2500.0;
 /// Temperatures are cut to this. Rubber burns long before it.
@@ -201,9 +202,11 @@ impl Rubber {
     }
 }
 
-/// `clamp` from 0, but a NaN stays one, so that the simulation notices it.
+/// `clamp` from 0, but a number that isn't finite stays as it is, so that the simulation notices it.
 fn held(x: f64, most: f64) -> f64 {
-    if x > most {
+    if !x.is_finite() {
+        x
+    } else if x > most {
         most
     } else if x < 0.0 {
         0.0

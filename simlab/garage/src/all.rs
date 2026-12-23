@@ -85,6 +85,26 @@ mod tests {
         assert!(load("x.car@flat", TEXT).unwrap_err().contains("flat") && load("x.car", "").unwrap_err().contains("x.car"));
     }
 
+    /// Against numbers from here, since all other tests ask the same tyres what they should do. Whoever tunes the car file
+    /// has to look at them again.
+    #[test]
+    fn each_condition_costs_what_its_name_says() {
+        let car = car_file::parse_car(TEXT).unwrap();
+        for (tyres, front, rear) in [
+            ("warm", 1.0, 1.0),
+            ("cold", 0.90, 0.90),
+            ("hot", 0.87, 0.87),
+            ("worn", 0.92, 0.92),
+            ("front-hot", 0.94, 1.0),
+            ("rear-hot", 1.0, 0.94),
+        ] {
+            let grips = fitted(&car, tyres).unwrap().new_tyres().map(|tread| car.rubber.grip_of(&tread));
+            for (grip, expected) in grips.iter().zip([front, front, rear, rear]) {
+                assert!((grip - expected).abs() < 0.02);
+            }
+        }
+    }
+
     #[test]
     fn only_the_named_axle_has_less_grip() {
         let car = car_file::parse_car(TEXT).unwrap();

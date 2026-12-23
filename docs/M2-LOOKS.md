@@ -1,6 +1,6 @@
 # M2: the car model and the lighting
 
-Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 and L2 are done.
+Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3 and L1 to L3 are done, and the car's grey shape waits for the owner's answer.
 
 ## Overview
 
@@ -37,7 +37,7 @@ Step 1 measured the graphics card on 2026-12-23 with `--measure`, at commit dbe1
 | RTX 3080, 1920x1080 | 0.24 to 0.28 ms | 0.30 ms | 0.20, 0.07, 0.03 |
 | RTX 3080, 3440x1440 | 0.42 ms | | |
 
-With materials, sky and shadow maps (L1 and L2), the RTX 3080 takes 0.34 ms in the median of a lap at 1920x1080 and 0.42 ms in the slowest view: 0.31 for the world, 0.09 for the shadow maps, 0.03 for the display. That is a fifth of its target.
+With materials, sky, shadow maps and glass (L1 to L3), the RTX 3080 takes 0.34 ms in the median of a lap at 1920x1080. The slowest view takes 0.46 ms, with a ghost right before the camera: 0.35 for the world, 0.09 for the shadow maps, 0.03 for the display. That is a fifth of its target.
 
 Both cards slow down when they have little to do: the RTX 2070 ran at 1,100 to 1,550 of its 2,100 MHz. So these times are somewhat too long.
 
@@ -163,7 +163,7 @@ If a target is missed: draw near things first, then fewer samples per shadow, sm
 
 ### How it is checked without anyone looking
 
-- **`tools/looks`** draws 18 fixed views of the shipped car on the shipped track at 640x360: the car from five sides, cockpit, braking, steering, a jump, stands, forest, a crest, a ghost before and behind the car, glass against the sky, the stand-in body, Low and High. Each block of 16x16 pixels may differ from the reference by about 2 of 255 on average. Such a block notices a dark lamp, which a limit for the whole picture would let through. It fails if the game showed the stand-in where the model belongs.
+- **`tools/looks`** draws some 20 fixed views of the shipped car on the shipped track at 640x360: the car from five sides, cockpit, braking, steering, a jump, stands, forest, a crest, a ghost before and behind the car, glass against the sky, the stand-in body, Low and High. Each block of 16x16 pixels may differ from the reference by about 2 of 255 on average. Such a block notices a dark lamp, which a limit for the whole picture would let through. It fails if the game showed the stand-in where the model belongs.
 - **The references** (a few MB) belong to this machine and its driver, and are replaced by `--accept`, in a commit of its own, at most once per merge into `main`.
 - **Pairs** need no reference: braking and not, with and without the ghost, the shadow with its map moved by parts of a step and across a seam.
 - **Exact values** in `gfx_offscreen_test.c`, only in the middle of plain surfaces: plates of known materials, the curve at five brightnesses, inside and outside a shadow, each level and scale. `gfx_window_test.c` covers the second pass, resizing and the display's colours.
@@ -178,7 +178,7 @@ If a target is missed: draw near things first, then fewer samples per shadow, sm
 | 3, done | `types`, `backend`, `view`, `sim/track` | The shared changes of section 5, with those of the other plans if they are ready | `tools/looks` finds today's pictures unchanged, `simlab hashes` equals `main`'s |
 | L1, done | `backend`, `view`, `sim/track` | Materials, sky and curve, with a uniform buffer per frame. Baked shading goes. | Exact values; new references; hashes |
 | L2, done | the same | Shadow maps and the dark patch. The flat shadows, their two pipelines and the painted patches under trees go. | Pairs; a stand outside the picture throws its shadow into it; hashes |
-| L3 | `backend`, `view` | Ghost and glass | Pairs in both orders |
+| L3, done | `backend`, `view` | Ghost and glass (`Viewer::set_ghost`), and a windscreen for the generated body | Pairs in both orders |
 | L4 | `backend`, `game/src` | Quality, resolution, the second pass, fallback | Each row of the table of states, with failures planted by `gfx_fault_test.c` |
 | M1 | `assets/cars` | Names of parts, places and materials in its README. The grey shape from outside, **which the owner sees**, and only then the details and the cabin. | The converter's checks |
 | M2 | `tools/model`, `game/model` | Converter and reader, tried with the box car | Each marked corner arrives in its place; cut and mutated files never panic |
@@ -202,7 +202,7 @@ L steps are the light, M steps the model. **In parallel:** M1 can start at once,
 With the other plans:
 
 - **Kerbs** gives each surface one of the materials: asphalt, painted line, painted kerb, concrete, gravel, grass, leaves, metal. A new one is a line in the table. Kerbs owns shapes, looks owns colours. Raised kerbs throw no shadow, as part of the ground.
-- **Time trial** gives `view` the ghost's `Snapshot` and how solid it is, and decides itself when it fades. At 0 it isn't drawn.
+- **Time trial** gives `Viewer::set_ghost` the ghost's `Snapshot` and how solid it is, and decides itself when it fades. At 0 it isn't drawn.
 - **Menus** puts the two settings on its Display page. They take effect at once, also while paused, and the display keeps its colours. Its step 1 splits `play.rs` before M3 changes the reload there.
 - **Tyres** and **setup** need nothing: wear stays invisible, and camber and ride height show already. The arches clear a tyre over today's bump travel by 6 mm, so a setup that lets a wheel come up further needs a word to us.
 

@@ -198,6 +198,16 @@ impl Garage {
         self.balance_of(&self.car_with(setup))
     }
 
+    /// How far a setup is from the nearer one of the limits, as a share like those of `Balance`. It is infinite for a car
+    /// that has none.
+    pub fn margin(&self, setup: &Setup) -> f64 {
+        let Some(limits) = self.limits else { return f64::INFINITY };
+        let (own, now) = (self.balance_of(&self.car), self.balance(setup));
+        let on_throttle = now.on_throttle - limits.least.on_throttle.min(own.on_throttle);
+        let on_brakes = now.on_brakes - limits.least.on_brakes.min(own.on_brakes);
+        on_throttle.min(on_brakes)
+    }
+
     /// The nearest setup that this car may drive with. A value that can't be changed goes, and the others go to their
     /// nearest step. If that is loose enough to spin, or no valid car, all go back towards the car's own values, a step
     /// each in turn. Fitting twice changes nothing more.
@@ -284,9 +294,9 @@ impl Garage {
         if !car.chassis.is_valid() || !car.powertrain.is_valid() {
             return Some(Stop::Range);
         }
-        // A car that is looser than the limits itself may have setups that are no looser.
+        // A car that is looser than the limits itself may have setups that are no looser. The slack is for the last bits of
+        // a sum.
         let (own, now) = (self.balance_of(&self.car), self.balance_of(&car));
-        // For the last bits of a sum.
         let slack = 1e-9;
         if now.on_brakes < limits.least.on_brakes.min(own.on_brakes) - slack {
             Some(Stop::Brakes)

@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Writes car files with setups from all over what a player may choose, for tools/check_setups. See src/main.rs.
+rattle_binary(
+    name = "setups",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//sim/car_file",
+        "@rattle//library/std",
+    ],
+)

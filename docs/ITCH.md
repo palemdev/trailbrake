@@ -4,6 +4,8 @@ An agent makes each release, and only after the owner's go-ahead for that very r
 
 ## The first time
 
+This was done on 2026-12-23. It is kept in case the page has to be made again, and as a record of its settings.
+
 The page can only be made in a browser that is signed in as StrikeSide, by the owner or by an agent that they told to.
 
 1. Go to [itch.io/game/new](https://itch.io/game/new) and fill in:
@@ -27,7 +29,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 3. Save the page.
 4. Run `tools/publish` as below.
 5. Reload the page's settings. Both uploads should have the mark of their system, Windows or Linux. Tick it if it is missing, and save.
-6. Copy the link with the password, which itch.io shows beside the password, and open it in a private window. That is what your testers will see.
+6. Open `https://strikeside.itch.io/trailbrake?password=PASSWORD` in a private window. That link is what testers get, and it needs no typing. The password is in the page's settings, and doesn't belong in this repository.
 
 ## Each release
 
@@ -43,7 +45,7 @@ It runs all tests, builds both downloads and uploads them. Without `--approved` 
 
 People with the itch app get the update by themselves. The others download it again.
 
-The check that the page is restricted goes by the words that itch.io shows to strangers. Those of a page with a password haven't been seen yet, so the first run may stop there for no reason. Nothing is uploaded then.
+The check that the page is restricted goes by the words that itch.io shows to strangers. If itch.io changes them, the script stops before it uploads anything.
 
 ## The description
 

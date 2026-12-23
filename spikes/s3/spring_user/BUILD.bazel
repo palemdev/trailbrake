@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# Calls the proved force and curve from the Rust dialect, with no proof of its own.
+rattle_library(
+    name = "spring_user",
+    deps = [
+        "//spikes/s3/spring",
+        "//spikes/s3/spring_tyre",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":spring_user",
+)

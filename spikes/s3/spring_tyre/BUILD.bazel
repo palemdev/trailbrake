@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# A curve like the tyre's, to see how far proofs reach with the library's sine and arctangent.
+rattle_library(
+    name = "spring_tyre",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//spikes/s3/spring",
+        "@rattle//examples/ray_tracer/lemmas",
+    ],
+)

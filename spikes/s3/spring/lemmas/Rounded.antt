@@ -1,0 +1,63 @@
+-- What one operation on floats gives, if the exact result is at most n in size.
+
+use Prim.Native.Nat as N
+from Prim.Native.Nat use ℕ, ◌^◌
+use RattleFloats.Ieee as F
+from RattleFloats.Ieee use Float, binary64
+from RattleFloats.Proofs.FloatOps use InRange, add_val, mul_val, sub_val
+from RattleFloats.Proofs.RoundRat use fl-nat
+from RattleFloats.Proofs.Rounding use fl-neg, fl_error, fl_mono
+from RattleFloats.Rounds use bit
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+from reals.Rational.Rat use nat, neg, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Rational.RatLaws use nat_mono, ℚ_algebra
+from reals.Solver.Order use abs-≤
+from std.Path use ◌≡◌
+
+-- x is from -a to a.
+abbrev pub Sized : ℚ → ℚ → Type 0
+Sized a x = (neg a ≤ x) × (x ≤ a)
+
+-- r is the float nearest to x, whose size is at most n.
+pub record Rounded (n : ℕ) (r : Float) (x : ℚ) : Type 0 where
+  pub finite : IsFinite r
+  pub value : val r ≡ fl binary64 x
+  pub size : Sized (nat n) (val r)
+  pub error : Sized (nat n * bit 52) (val r - x)
+
+pub rounds : (n : ℕ) (r : Float) (x : ℚ)
+    → (N.◌≤◌ 1 n) × (N.◌≤◌ n (2 ^ 53))
+    → Sized (nat n) x
+    → (InRange binary64 x → HasVal r (fl binary64 x))
+    → Rounded n r x
+rounds n r x (some, few) (low, high) gives =
+    let least : nat 1 ≤ nat n = nat_mono 1 n some in
+    let most : nat n ≤ nat (2 ^ 53) = nat_mono n (2 ^ 53) few in
+    let (finite, value) = gives (lin (low & high & most) (reify atom) unfold follows in tt) in
+    let whole = fl-nat binary64 n few in
+    let small = abs-≤ ℚ_algebra x (nat n) high (lin low (reify atom) unfold follows in tt) in
+    record {
+      finite = finite;
+      value = value;
+      size =
+        lin
+          (value
+            & whole
+            & fl-neg binary64 (nat n)
+            & fl_mono binary64 _ _ low
+            & fl_mono binary64 _ _ high)
+          (reify atom) unfold follows in tt;
+      error =
+        lin (value & fl_error binary64 x & small & least) (reify atom) unfold follows in tt;
+    }
+
+mod _ (n : ℕ) (x y : Float) (few : (N.◌≤◌ 1 n) × (N.◌≤◌ n (2 ^ 53))) (p : IsFinite x) (q : IsFinite y) where
+  pub add_rounded : Sized (nat n) (val x + val y) → Rounded n (F.add binary64 x y) (val x + val y)
+  add_rounded small = rounds n _ _ few small (add_val binary64 x y p q)
+
+  pub sub_rounded : Sized (nat n) (val x - val y) → Rounded n (F.sub binary64 x y) (val x - val y)
+  sub_rounded small = rounds n _ _ few small (sub_val binary64 x y p q)
+
+  pub mul_rounded : Sized (nat n) (val x * val y) → Rounded n (F.mul binary64 x y) (val x * val y)
+  mul_rounded small = rounds n _ _ few small (mul_val binary64 x y p q)

@@ -32,6 +32,10 @@ RULES = [
     ("sim/replay/tool", ("sim", *PLAIN)),
     # A recording holds the text of its car file.
     ("sim/replay", ("sim/codec", "sim/car_file", *CAR, *PLAIN)),
+    # A program that compares paths with the drives that they were made of.
+    ("sim/trace/tool", ("sim", *PLAIN)),
+    # A path is what the outside sees of a car, so it doesn't know the physics.
+    ("sim/trace", ("sim/codec", *PLAIN)),
     # They see the car as its control unit does, through sensors, so they can't reach what else the physics knows.
     ("sim/aids", PLAIN),
     ("sim/", (*CAR, *PLAIN)),

@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Turns a recording into a path, and says how far the path is from the drive.
+rattle_binary(
+    name = "tool",
+    o3 = True,
+    deps = [
+        "//sim/math",
+        "//sim/replay",
+        "//sim/timing",
+        "//sim/trace",
+        "//sim/track",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

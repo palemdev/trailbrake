@@ -5,8 +5,8 @@
 #   tools/windows/build [OPTION]...
 #   --zip     also target/windows/Trailbrake.zip
 #
-# target/windows/tools gets the simulator and the replay tool, for tools/windows/check. It takes seconds, and doesn't
-# use the queue of tools/rbuild.
+# target/windows/tools gets the simulator and the tools for recordings and paths, for tools/windows/check. It takes
+# seconds, and doesn't use the queue of tools/rbuild.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
 source tools/windows/versions.sh
@@ -39,7 +39,7 @@ echo "== the simulation"
 # As in Rattle, an overflow is a panic, and a panic ends the program.
 flags=(--target "$target" -C "linker=$cc" -C target-feature=+crt-static -C overflow-checks=on -C panic=abort)
 STOCK_OUT=$out/crates STOCK_FLAGS="${flags[*]}" sim/stock.sh build
-cp "$out"/crates/{simlab,replay_tool}.exe "$out/tools/"
+cp "$out"/crates/{simlab,replay_tool,trace_tool}.exe "$out/tools/"
 
 echo "== the backend"
 # The headers of Vulkan are the system's, as for Linux, without the rest of /usr/include.

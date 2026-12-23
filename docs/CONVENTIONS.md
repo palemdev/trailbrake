@@ -23,7 +23,7 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 game                                             the program: window, threads, files
 session                                          runs input and sim on a thread
 tb_backend | view  hud  input  audio | simlab    each group knows only what is below it
-           |                         | car_file  codec
+           |                         | car_file  codec  trace
            |                         | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
 math

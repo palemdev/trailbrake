@@ -52,11 +52,12 @@ echo "== Stock Rust"
 sim/stock.sh
 
 echo "== The same results from both compilers"
-tools/rbuild build //sim/elementary/probe //simlab //sim/replay/tool
+tools/rbuild build //sim/elementary/probe //simlab //sim/replay/tool //sim/trace/tool
 sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
 sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool content/tracks/falkenbruch.track
+sim/trace/tool/compare.sh bazel-bin/sim/trace/tool/tool sim/target/trace_tool
 
 echo "== Windows"
 # The game compiles for it, and the simulation gives the same bits there. What needs a window is for

@@ -164,7 +164,8 @@ sed -i 's/^sprung_mass *=.*/sprung_mass = 900/' "$out/test.car"
 await aids "^Reload"
 sed -i 's/^sprung_mass *=.*/sprung_mass = heavy/' "$out/test.car"
 await aids.err "the old car stays"
-finish aids 23100 1
+# 1425 frames at 60 Hz are 23.75 s, of which 0.8 are a pause. The screen may be a little faster than that.
+finish aids 22900 1
 jumps=$(sed -n 's/ at tick .*//p' "$out/aids" | tr '\n' ' ')
 [ "$jumps" = "Reset Reload Fault " ] || fail "the jumps were: $jumps"
 # Both start on, and what is switched twice in one frame says nothing.

@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# One small program for each construct, all tagged `manual` since some of them are meant to fail.
+# probe.sh builds them, runs them, and compares them with stock Rust.
+[
+    rattle_binary(
+        name = "p_" + file.removeprefix("src/").removesuffix(".rs"),
+        # For a static whose value a library function makes, and `thread_local!`.
+        const_eval = file in ["src/atomics.rs", "src/tables.rs", "src/own_iterator.rs", "src/snapshot_cell.rs"],
+        srcs = glob(["src/*.rs"]),
+        o3 = True,
+        root = file,
+        tags = ["manual"],
+        deps = ["@rattle//library/std"],
+    )
+    for file in glob(["src/*.rs"])
+]

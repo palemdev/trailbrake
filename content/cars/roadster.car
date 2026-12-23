@@ -46,10 +46,11 @@ rebound_damping = 3750
 # Roll stiffness: springs 26500 * 1.48^2 / 2 = 29020 and bar 12000 * 1.48^2 = 26280 N m/rad here, and
 # 41400 + 6750 at the rear. That is 103460 in all, 53% of it in front, so the car understeers a little
 # at its limit. The body rolls about an axis 0.41 m below its centre of mass: 880 * 9.81 * 0.41 / 103460 is
-# 2.0 degrees per g. Its own weight pulls on it as it leans, and the tyres give too. That makes 2.6.
+# 2.0 degrees per g. Its own weight pulls on it as it leans, and the tyres give too. That makes 2.7, and the
+# spinning wheels add 0.07.
 anti_roll = 12000
-# Braking at 1.1 g moves 1100 * 9.81 * 0.449 / 2.35 = 2062 N to the front, which is 39 mm of travel. That
-# leaves 21 mm for bumps.
+# Braking at 1.1 g moves 1100 * 9.81 * 0.449 / 2.35 = 2062 N to the front, which is 39 mm of travel. Anti-dive
+# takes 18% off that, which leaves 28 mm for bumps.
 bump_travel = 0.06
 # The spring's static deflection is 206.9 * 9.81 / 26500 = 77 mm, so a wheel at its droop stop still pushes.
 droop_travel = 0.07
@@ -58,9 +59,10 @@ stop_stiffness = 200000
 # Low, for little jacking, and lower than at the rear.
 roll_centre = 0.04
 # Side-view swing centre 0.16 m above the ground and 3.2 m behind the axle, as with wishbones 0.25 m apart whose
-# pivots lie at 4.5 degrees to each other, which is what someone read off a model of an MX-5. The contact point moves forward in bump by 0.16 / 3.2 = 0.05. With 70% of the brakes in
-# front, that is 0.70 * 0.05 * 2.35 / 0.449 = 18% anti-dive. Nothing measured was found for such a car. On
-# forums, textbooks are quoted with 8 to 20%, and a Viper with 34%.
+# pivots lie at 4.5 degrees to each other, which is what someone read off a model of an MX-5. The contact point
+# moves forward in bump by 0.16 / 3.2 = 0.05. With 70% of the brakes in front, that is 0.70 * 0.05 * 2.35 / 0.449
+# = 18% anti-dive. Nothing measured was found for such a car. On forums, textbooks are quoted with 8 to 20%, and a
+# Viper with 34%.
 brake_slope = 0.05
 # The wheel's centre, 0.294 m up, is above the swing centre, so it moves back over a bump: (0.16 - 0.294) / 3.2.
 drive_slope = -0.042
@@ -74,7 +76,7 @@ tyre_stiffness = 200000
 # Rubber gives little: 6% of the wheel's critical 2 * sqrt(226500 * 28) = 5037.
 tyre_damping = 300
 # -2 degrees at rest, and 0.23 degrees more per cm of bump. At 1 g the outer wheel rises 26 mm, which
-# takes back 0.6 of the 2.6 degrees that it leans out with the body.
+# takes back 0.6 of the 2.8 degrees that it leans out with the body.
 camber = -0.07 : -0.0070, 0 : -0.0349, 0.06 : -0.0593
 # None at rest. It toes out by 0.05 degrees in full bump, which adds a little understeer.
 toe = -0.07 : 0.0009, 0 : 0, 0.06 : -0.0009

@@ -7,6 +7,7 @@ use super::messages::CONTROLS;
 use super::notice::{cleaned, wrapped};
 use super::number::{clock, difference, fixed};
 use super::sheet::{Cell, Sheet, Size, WIDTH};
+use super::gauges::{AMBER, BLUE, INK, QUIET};
 use super::tyre::{grip, Grip};
 use super::{letters, Hud};
 use math::{vec3, Vec3, IDENTITY, ZERO};
@@ -29,6 +30,8 @@ fn axle(position: f64, load_at_rest: f64) -> AxleInfo {
         load_at_rest,
         peak_slip_ratio: 0.12,
         peak_slip_tangent: 0.167,
+        warm_from: 30.0,
+        warm_to: 80.0,
     }
 }
 
@@ -60,6 +63,9 @@ fn wheel(load: f64) -> Wheel {
         slip_ratio: 0.0,
         slip_tangent: 0.0,
         grip_used: 0.0,
+        tread_temperature: 50.0,
+        wear: 0.0,
+        condition: 1.0,
         surface: SurfaceKind::Asphalt,
     }
 }
@@ -113,6 +119,8 @@ fn broken(value: f64) -> Snapshot {
         wheel.slip_ratio = value;
         wheel.slip_tangent = -value;
         wheel.grip_used = value;
+        wheel.tread_temperature = value;
+        wheel.wear = value;
     }
     snapshot.acceleration = vec3(value, -value, value);
     snapshot.aids = AidsReport { brakes: [value; 4], throttle: value, reference_speed: value };
@@ -490,6 +498,43 @@ fn tyres_are_told_apart() {
     assert!(seen(0.0, 2.0, 2000.0, 0.0) == Grip::Calm);
     // Wheels that spin on the spot slide.
     assert!(seen(50.0, 2.0, 2000.0, 0.0) == Grip::Sliding);
+}
+
+/// The rear right tyre's temperature is the only text of its size to the right of its picture, and the tread's bar is
+/// beside that.
+#[test]
+fn a_tyre_shows_its_temperature_and_its_tread() {
+    let sheet = Sheet::new();
+    let mut snapshot = driving();
+    for (temperature, digits, colour) in [(24.4, "24", BLUE), (30.0, "30", INK), (80.0, "80", INK), (131.0, "131", AMBER)] {
+        snapshot.wheels[3].tread_temperature = temperature;
+        let shown = quads(&snapshot);
+        let mut read = String::new();
+        for quad in &shown {
+            let is_there = quad.x >= 190.0 && quad.x < 235.0 && quad.y > 960.0 && quad.y < 1010.0;
+            for digit in b'0'..=b'9' {
+                if let Some(cell) = size_of(&sheet, 13.0).cell(digit) {
+                    if is_there && shows(&sheet, quad, cell) {
+                        read.push(digit as char);
+                        for i in 0..3 {
+                            assert!(near(quad.colour[i] as f64, colour[i] as f64, 1e-6));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(read == digits, "{read} for {digits}");
+    }
+    // The picture's foot is at the panel's lower edge less its margin: 1080 - 24 - 20.
+    for (wear, height, colour) in [(0.0, 64.0, QUIET), (0.25, 48.0, QUIET), (0.875, 8.0, AMBER)] {
+        snapshot.wheels[3].wear = wear;
+        let shown = quads(&snapshot);
+        let bar = shown.iter().find(|quad| is_at(quad, 185.0, 1036.0 - height, 3.0, height) && quad.colour[0] == colour[0]);
+        assert!(bar.is_some());
+    }
+    snapshot.wheels[3].wear = 1.0;
+    let shown = quads(&snapshot);
+    assert!(count_at(&shown, 185.0, 972.0, 3.0, 64.0) == 1);
 }
 
 #[test]

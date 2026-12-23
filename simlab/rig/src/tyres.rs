@@ -29,6 +29,29 @@ pub fn run(car: &Car, report: &mut Report) {
     }
     plots(car, report);
     against_published(car, report);
+    conditions(car, report);
+}
+
+/// Heat, cold and wear take grip, and leave the rest of the tyre alone.
+fn conditions(car: &Car, report: &mut Report) {
+    report.title("tyre: front, cold, hot and worn");
+    let warm = &car.front_tyre;
+    for tyres in ["warm", "cold", "hot", "worn"] {
+        let Some(fitted) = garage::fitted(car, tyres) else {
+            report.holds(tyres, false, "no such tyres");
+            continue;
+        };
+        let share = car.rubber.grip_of(&fitted.new_tyres()[FRONT]);
+        report.within(&format!("{tyres}: share of the grip"), share, 0.8, 1.0, "");
+        let tyre = warm.with_grip(share, 0.0);
+        let (_, forward) = greatest(400, 0.001, |slip| push(&tyre, slip, LOAD));
+        let (_, left) = greatest(250, 0.1, |degrees| turn(&tyre, tangent(degrees), LOAD));
+        report.near(&format!("{tyres}: peak friction forward"), forward, share * warm.grip_forward, 0.1, "");
+        report.near(&format!("{tyres}: peak friction sideways"), left, share * warm.grip_left, 0.1, "");
+        report.near(&format!("{tyres}: stiffness forward"), push(&tyre, 0.001, LOAD) / 0.001, warm.stiffness_forward, 0.5, "");
+        report.near(&format!("{tyres}: stiffness sideways"), turn(&tyre, 0.001, LOAD) / 0.001, warm.stiffness_left, 0.5, "");
+        relaxation(&tyre, report);
+    }
 }
 
 /// The force over the load.

@@ -3,9 +3,9 @@
 use math::{FORWARD, LEFT};
 use tb_types::{Snapshot, DT, GRAVITY};
 
-const COUNT: usize = 58;
+const COUNT: usize = 70;
 /// The channels of each wheel.
-const PARTS: usize = 7;
+const PARTS: usize = 10;
 
 /// What is recorded. Its number is its column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,7 +56,7 @@ pub enum Channel {
     /// have nothing to do.
     ThrottleCap,
     BrakeCap,
-    // Each wheel has the same seven, in the order front left, front right, rear left, rear right.
+    // Each wheel has the same ten, in the order front left, front right, rear left, rear right.
     Load0,
     SlipAngle0,
     SlipRatio0,
@@ -64,6 +64,9 @@ pub enum Channel {
     Spin0,
     Surface0,
     Cap0,
+    Tread0,
+    Wear0,
+    Condition0,
     Load1,
     SlipAngle1,
     SlipRatio1,
@@ -71,6 +74,9 @@ pub enum Channel {
     Spin1,
     Surface1,
     Cap1,
+    Tread1,
+    Wear1,
+    Condition1,
     Load2,
     SlipAngle2,
     SlipRatio2,
@@ -78,6 +84,9 @@ pub enum Channel {
     Spin2,
     Surface2,
     Cap2,
+    Tread2,
+    Wear2,
+    Condition2,
     Load3,
     SlipAngle3,
     SlipRatio3,
@@ -85,6 +94,9 @@ pub enum Channel {
     Spin3,
     Surface3,
     Cap3,
+    Tread3,
+    Wear3,
+    Condition3,
 }
 
 use Channel::*;
@@ -128,6 +140,9 @@ pub const CHANNELS: [(Channel, &str, &str); COUNT] = [
     (Spin0, "front_left_spin", "rad/s"),
     (Surface0, "front_left_surface", ""),
     (Cap0, "front_left_brake_cap", ""),
+    (Tread0, "front_left_tread_temperature", "C"),
+    (Wear0, "front_left_wear", ""),
+    (Condition0, "front_left_condition", ""),
     (Load1, "front_right_load", "N"),
     (SlipAngle1, "front_right_slip_angle", "rad"),
     (SlipRatio1, "front_right_slip_ratio", ""),
@@ -135,6 +150,9 @@ pub const CHANNELS: [(Channel, &str, &str); COUNT] = [
     (Spin1, "front_right_spin", "rad/s"),
     (Surface1, "front_right_surface", ""),
     (Cap1, "front_right_brake_cap", ""),
+    (Tread1, "front_right_tread_temperature", "C"),
+    (Wear1, "front_right_wear", ""),
+    (Condition1, "front_right_condition", ""),
     (Load2, "rear_left_load", "N"),
     (SlipAngle2, "rear_left_slip_angle", "rad"),
     (SlipRatio2, "rear_left_slip_ratio", ""),
@@ -142,6 +160,9 @@ pub const CHANNELS: [(Channel, &str, &str); COUNT] = [
     (Spin2, "rear_left_spin", "rad/s"),
     (Surface2, "rear_left_surface", ""),
     (Cap2, "rear_left_brake_cap", ""),
+    (Tread2, "rear_left_tread_temperature", "C"),
+    (Wear2, "rear_left_wear", ""),
+    (Condition2, "rear_left_condition", ""),
     (Load3, "rear_right_load", "N"),
     (SlipAngle3, "rear_right_slip_angle", "rad"),
     (SlipRatio3, "rear_right_slip_ratio", ""),
@@ -149,6 +170,9 @@ pub const CHANNELS: [(Channel, &str, &str); COUNT] = [
     (Spin3, "rear_right_spin", "rad/s"),
     (Surface3, "rear_right_surface", ""),
     (Cap3, "rear_right_brake_cap", ""),
+    (Tread3, "rear_right_tread_temperature", "C"),
+    (Wear3, "rear_right_wear", ""),
+    (Condition3, "rear_right_condition", ""),
 ];
 
 /// Below this load in N a wheel says nothing about its axle.
@@ -224,6 +248,9 @@ impl Sample {
             sample.values[at + 4] = wheel.spin;
             sample.values[at + 5] = wheel.surface as u32 as f64;
             sample.values[at + 6] = snapshot.aids.brakes[i];
+            sample.values[at + 7] = wheel.tread_temperature;
+            sample.values[at + 8] = wheel.wear;
+            sample.values[at + 9] = wheel.condition;
         }
         let [a, b, c, d] = snapshot.aids.brakes;
         sample.set(BrakeCap, a.min(b).min(c.min(d)));
@@ -263,7 +290,7 @@ impl Sample {
 
 /// The channel of a wheel that corresponds to one of the first wheel's.
 pub(super) fn of_wheel(channel: Channel, wheel: usize) -> Channel {
-    let (first, last) = (Load0 as usize, Cap0 as usize);
+    let (first, last) = (Load0 as usize, Condition0 as usize);
     let own = channel as usize;
     if own < first || own > last {
         return channel;

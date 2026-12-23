@@ -1,7 +1,7 @@
 //! The test bench for the tyres, the engine and the driveline. It sweeps them on their own, draws what they do, and
 //! checks it against the car's data, hand calculations and published tyres.
 //!
-//!     rig [PART] [FOLDER] [CAR_FILE]
+//!     rig [PART] [FOLDER] [CAR]
 //!
 //! Each plot goes into FOLDER as NAME.svg, and its numbers as NAME.csv. It exits with 1 if a check fails, and with 2 if
 //! it can't start.
@@ -17,15 +17,14 @@ mod surfaces;
 mod swings;
 mod tyres;
 
+use garage::CAR_FILE;
 use report::Report;
 use sim::Car;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: rig [PART] [FOLDER] [CAR_FILE]
+const USAGE: &str = "usage: rig [PART] [FOLDER] [CAR]
 parts: tyres, ground, dyno, road, swings, or all (the default)";
 const FOLDER: &str = "simlab/rig/target";
-const CAR_FILE: &str = "content/cars/roadster.car";
-
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
     let part = word(&words, 1, "all");
@@ -39,7 +38,7 @@ fn main() -> ExitCode {
     let car = match load(path) {
         Ok(car) => car,
         Err(message) => {
-            eprintln!("{path}: {message}");
+            eprintln!("{message}");
             return ExitCode::from(2);
         }
     };
@@ -58,17 +57,13 @@ fn main() -> ExitCode {
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-fn word<'a>(words: &'a [String], at: usize, default: &'a str) -> &'a str {
-    if at < words.len() { words[at].as_str() } else { default }
+/// The car of this name, as `garage` says.
+fn load(name: &str) -> Result<Car, String> {
+    let path = garage::file_of(name);
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    garage::load(name, &text)
 }
 
-fn load(path: &str) -> Result<Car, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => return Err(format!("{error}")),
-    };
-    match car_file::parse_car(&text) {
-        Ok(car) => Ok(car),
-        Err(error) => Err(format!("{error}")),
-    }
+fn word<'a>(words: &'a [String], at: usize, default: &'a str) -> &'a str {
+    if at < words.len() { words[at].as_str() } else { default }
 }

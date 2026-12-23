@@ -302,6 +302,8 @@ fn info() -> CarInfo {
         load_at_rest: 2452.5,
         peak_slip_ratio: 0.12,
         peak_slip_tangent: 0.16,
+        warm_from: 30.0,
+        warm_to: 80.0,
     };
     CarInfo {
         front: axle(1.25),
@@ -330,6 +332,9 @@ fn driving(position: Vec3, angle: f64, speed: f64) -> Snapshot {
         slip_ratio: 0.0,
         slip_tangent: 0.0,
         grip_used: 0.0,
+        tread_temperature: 50.0,
+        wear: 0.0,
+        condition: 1.0,
         surface: SurfaceKind::Asphalt,
     };
     Snapshot {

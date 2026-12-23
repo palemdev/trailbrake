@@ -6,7 +6,7 @@
 # It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
-# kind of moment, sound at 60 and 30 Hz with frames that are held up, no sound, files with mistakes, a quit by a
+# kind of moment, hot tyres that are kept or changed, sound at 60 and 30 Hz with frames that are held up, no sound, files with mistakes, a quit by a
 # signal, a window that is closed, and one that loses the focus. Then comes a whole lap, which takes over three minutes.
 # The recordings have to play back to the same bits. Before all that, the game draws fixed views, which have to look as
 # before (tools/looks), and measures the graphics card. Any dropped tick, validation error, bad exit, or fault that nobody
@@ -192,6 +192,41 @@ done
 # Off while braking, since the pause, after the reset, after the good reload, and after the broken one and the fault.
 for tick in 3700 7500 12700 17700 22500; do
     ! abs_acts "$file" $tick || fail "ABS acts at tick $tick, though it is off"
+done
+
+echo "== Tyres that get hot, and are kept or changed"
+# The surface's temperature and the wear of the rear left tyre after this many ticks of a recording.
+tyre() { # FILE TICK
+    bazel-bin/sim/replay/tool/tool state "$1" "$2" --on "$track" | tr -d ' \n' |
+        sed -n 's/.*treads:\[Tread{[^}]*},Tread{[^}]*},Tread{surface:\([0-9.e-]*\),core:[0-9.e-]*,wear:\([0-9.e-]*\).*/\1 \2/p'
+}
+holds() { # CONDITION WHAT, with b and w of before the jump, and a and v of after it
+    awk "BEGIN { b = \"$before\" + 0; w = \"${before#* }\" + 0; a = \"$after\" + 0; v = \"${after#* }\" + 0; exit !($1) }" ||
+        fail "$2: the tyre went from $before to $after"
+}
+cp content/cars/roadster.car "$out/test.car"
+start tyres 60 --script tyres --no-abs --no-tc --cold-tyres --car "$out/test.car" --recordings "$out/recordings" --frames 1080
+await tyres "^Reload"
+sed -i 's/^start_core *=.*/start_core = 1000/' "$out/test.car"
+await tyres.err "the old car stays"
+finish tyres 16500 1
+grep -q "tyre_heat" "$out/tyres.err" || fail "the broken file's message doesn't name the tyres"
+jumps=$(sed -n 's/ at tick .*//p' "$out/tyres" | tr '\n' ' ')
+[ "$jumps" = "Recovery Fault Recovery Reload Reset " ] || fail "the jumps were: $jumps"
+replays tyres 6
+file=$(sed -n 's/^recording: //p' "$out/tyres")
+before="20 0" after=$(tyre "$file" 1)
+holds "a > 19.9 && a < 20.5 && v < 1e-5" "a cold start"
+for jump in $(sed -n 's/^\(Recovery\|Fault\|Reload\) at tick \([0-9]*\)$/\1:\2/p' "$out/tyres"); do
+    tick=${jump#*:}
+    # The game tells of a jump up to a frame later.
+    before=$(tyre "$file" $((tick - 40))) after=$(tyre "$file" $((tick + 2)))
+    echo "  ${jump%:*} at tick $tick: $before, then $after"
+    if [ "${jump%:*}" = Reload ]; then
+        holds "b > 30 && w > 1e-4 && a < 20.5 && v < 1e-5" "a reload"
+    else
+        holds "b > 30 && w > 1e-4 && a > b - 3 && a < b + 3 && v >= w && v < w + 1e-4" "a ${jump%:*}"
+    fi
 done
 
 echo "== Sound, also with frames that are held up by 50 ms"

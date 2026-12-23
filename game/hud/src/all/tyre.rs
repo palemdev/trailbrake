@@ -1,6 +1,6 @@
-//! How near each tyre is to the end of its grip.
+//! How near each tyre is to the end of its grip, and whether heat or cold takes some of it.
 
-use tb_types::Wheel;
+use tb_types::{AxleInfo, Wheel};
 
 /// Of the slip that gives the most force: where a tyre comes near its limit, and where it clearly slides. Between
 /// them the force hardly changes.
@@ -35,5 +35,23 @@ pub(super) fn grip(wheel: &Wheel, speed: f64, radius: f64) -> Grip {
         Grip::Near
     } else {
         Grip::Calm
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Warmth {
+    Cold,
+    /// It has nearly all its grip.
+    Right,
+    Hot,
+}
+
+pub(super) fn warmth(wheel: &Wheel, axle: &AxleInfo) -> Warmth {
+    if wheel.tread_temperature < axle.warm_from {
+        Warmth::Cold
+    } else if wheel.tread_temperature > axle.warm_to {
+        Warmth::Hot
+    } else {
+        Warmth::Right
     }
 }

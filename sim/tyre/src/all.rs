@@ -8,6 +8,7 @@
 mod formula;
 mod ground;
 mod peak;
+mod rubber;
 mod slip;
 #[cfg(test)]
 mod tests;
@@ -16,6 +17,7 @@ use math::{clamp, is_within};
 use slip::Motion;
 
 pub use peak::Peak;
+pub use rubber::{Rubber, Tread, Work};
 
 /// What one tyre keeps between steps: slip that lags behind by the relaxation length.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,9 +52,12 @@ pub struct TyreOutput {
     /// Rolling resistance about the axle as the greatest moment that it can give, never negative. It
     /// acts like dry friction: all of it against a wheel that turns, and what it takes to hold one at rest.
     pub rolling: f64,
+    /// The power in W that the tread turns into heat as it slides, never negative. On loose ground it is a part of the
+    /// whole, since there the ground gives way too.
+    pub sliding: f64,
 }
 
-/// A later thermal model replaces `MagicFormula` behind this.
+/// `Rubber` says how warm and worn the tyre is, and what that leaves of its grip.
 pub trait TyreModel {
     fn step(&self, state: &mut TyreState, input: &TyreInput) -> TyreOutput;
 }
@@ -94,12 +99,22 @@ const TRAIL_SPEED: f64 = 1.0;
 /// and after a swerve it takes 2.2 s to calm down. That was 1.4 s with a trail that never ended, and is 1.8 s now.
 const TRAIL_SHAPE: f64 = 1.35;
 
-const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0 };
+const NO_FORCE: TyreOutput = TyreOutput { forward: 0.0, left: 0.0, aligning: 0.0, rolling: 0.0, sliding: 0.0 };
 
 impl MagicFormula {
     /// Whether every parameter is finite and in a range that `step` can work with.
     pub fn is_valid(&self) -> bool {
         self.has_valid_grip() && self.has_valid_curves() && self.has_valid_lengths()
+    }
+
+    /// The same tyre with this share of its grip, on ground that adds this to its rolling resistance.
+    pub fn with_grip(&self, share: f64, resistance: f64) -> MagicFormula {
+        MagicFormula {
+            grip_forward: self.grip_forward * share,
+            grip_left: self.grip_left * share,
+            rolling_resistance: self.rolling_resistance + resistance,
+            ..*self
+        }
     }
 
     fn has_valid_grip(&self) -> bool {
@@ -161,11 +176,14 @@ impl MagicFormula {
         // Camber moves the force to the side but not back, so only slip has a lever arm.
         let lever = elementary::cos(TRAIL_SHAPE * angle).max(0.0);
         let trail = self.trail * lever * clamp(motion.forward / TRAIL_SPEED, -1.0, 1.0);
+        let (forward, left) = (friction_forward * load * per_forward * slip_forward, peak_left * per_left * total_left);
         TyreOutput {
-            forward: friction_forward * load * per_forward * slip_forward + wedge_forward,
-            left: peak_left * per_left * total_left + wedge_left,
+            forward: forward + wedge_forward,
+            left: left + wedge_left,
             aligning: -trail * peak_left * per_left * slip_left,
             rolling: self.rolling_resistance * load * motion.radius,
+            // How soft loose ground is stands in for how little of the sliding is the tread's.
+            sliding: firmness * motion.power(forward, left),
         }
     }
 

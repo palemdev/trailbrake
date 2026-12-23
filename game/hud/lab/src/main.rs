@@ -1,0 +1,152 @@
+//! Draws the display in some situations, without a window, and writes an image of each for a person to look at.
+//!
+//!   tools/rbuild build //game/hud/lab //backend:shaders
+//!   tools/offscreen bazel-bin/game/hud/lab/lab bazel-bin/backend/shaders spikes/s2/data/roadster.car FOLDER
+//!
+//! FOLDER has to exist. The images are PPM files, which `magick a.ppm a.png` converts.
+
+mod scenes;
+
+use hud::{Hud, Letters};
+use play::{Phase, Snapshot};
+use scenes::Scene;
+use std::process::ExitCode;
+use std::time::Instant;
+use tb_backend::{Backend, Camera, Config, Quad, Texture};
+
+const SIZES: [(u32, u32); 3] = [(1280, 720), (1920, 1080), (3840, 2160)];
+/// Only the first two scenes come in these.
+const ODD_SIZES: [(u32, u32); 6] = [(2560, 1440), (3440, 1440), (1024, 768), (600, 1000), (320, 180), (64, 64)];
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() != 4 {
+        eprintln!("usage: lab SHADERS CAR FOLDER");
+        return ExitCode::FAILURE;
+    }
+    match run(&args[1], &args[2], &args[3]) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("lab: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(shaders: &str, car: &str, folder: &str) -> Result<(), String> {
+    let text = std::fs::read_to_string(car).map_err(|error| format!("{car}: {error}"))?;
+    let car = s2_data::parse_car(&text).map_err(|error| format!("line {}: {}", error.line, error.message))?;
+
+    let letters = timed_letters();
+    let config =
+        Config { width: 64, height: 64, audio_rate: 48000, validation: false, headless: true, audio: false, vsync: false };
+    let mut backend = Backend::start(&config, "hud lab", shaders).map_err(|error| format!("start: {error:?}"))?;
+    let texture = backend
+        .create_texture(letters.width, letters.height, &letters.rgba)
+        .map_err(|error| format!("texture: {error:?}"))?;
+    let begin = Instant::now();
+    let hud = Hud::new(&car, texture);
+    println!("Hud::new takes {} us", begin.elapsed().as_micros());
+
+    save_letters(&letters, &format!("{folder}/letters.ppm"))?;
+    draw(&mut backend, &sheet_quads(&letters, texture), (letters.width, letters.height), &format!("{folder}/sheet.ppm"))?;
+
+    let scenes = scenes::all(&car);
+    for (i, scene) in scenes.iter().enumerate() {
+        for size in SIZES {
+            show(&mut backend, &hud, scene, size, folder)?;
+        }
+        if i < 2 || scene.phase == Phase::Paused || scene.name == "stalled" {
+            for size in ODD_SIZES {
+                show(&mut backend, &hud, scene, size, folder)?;
+            }
+        }
+    }
+    time_quads(&hud, &scenes[1].snapshot);
+    Ok(())
+}
+
+fn timed_letters() -> Letters {
+    let mut letters = hud::letters();
+    for _ in 0..5 {
+        let begin = Instant::now();
+        letters = hud::letters();
+        println!("letters() takes {} us for {} x {}", begin.elapsed().as_micros(), letters.width, letters.height);
+    }
+    letters
+}
+
+fn time_quads(hud: &Hud, snapshot: &Snapshot) {
+    let begin = Instant::now();
+    let mut count = 0;
+    for _ in 0..1000 {
+        count += hud.quads(snapshot, Phase::Running, 144.0, (3840, 2160)).len();
+    }
+    println!("quads() takes {} ns for {} quads", begin.elapsed().as_nanos() / 1000, count / 1000);
+}
+
+fn show(backend: &mut Backend, hud: &Hud, scene: &Scene, size: (u32, u32), folder: &str) -> Result<(), String> {
+    let mut quads = background(size, scene.is_bright);
+    let display = hud.quads(&scene.snapshot, scene.phase, scene.frames_per_second, size);
+    let count = display.len();
+    for quad in display {
+        quads.push(quad);
+    }
+    let path = format!("{folder}/{}-{}x{}.ppm", scene.name, size.0, size.1);
+    println!("{path}: {count} quads");
+    draw(backend, &quads, size, &path)
+}
+
+/// Sky above, ground below, and a white band where they meet, as a glaring wall might be.
+fn background(size: (u32, u32), is_bright: bool) -> Vec<Quad> {
+    let (width, height) = (size.0 as f32, size.1 as f32);
+    let sky = if is_bright { [0.75, 0.85, 0.95, 1.0] } else { [0.20, 0.42, 0.80, 1.0] };
+    let ground = if is_bright { [0.65, 0.62, 0.55, 1.0] } else { [0.09, 0.10, 0.09, 1.0] };
+    let horizon = (height * 0.45).round();
+    let mut quads = Vec::new();
+    quads.push(Quad::plain(0.0, 0.0, width, horizon, sky));
+    quads.push(Quad::plain(0.0, horizon, width, height - horizon, ground));
+    let (band, line) = ((height * 0.02).round(), (height * 0.01).round());
+    quads.push(Quad::plain(0.0, horizon, width, band, [0.9, 0.9, 0.9, 1.0]));
+    // White lines on the road, which run under the panels.
+    for i in 0..5 {
+        quads.push(Quad::plain(0.0, (height * (0.6 + 0.09 * i as f32)).round(), width, line, [0.8, 0.8, 0.8, 1.0]));
+    }
+    quads
+}
+
+fn sheet_quads(letters: &Letters, texture: Texture) -> Vec<Quad> {
+    let (width, height) = (letters.width as f32, letters.height as f32);
+    let mut quads = Vec::new();
+    quads.push(Quad::plain(0.0, 0.0, width, height, [0.02, 0.02, 0.03, 1.0]));
+    quads.push(Quad::textured([0.0, 0.0, width, height], [0.0, 0.0, 1.0, 1.0], [0.9, 0.9, 0.9, 1.0], texture));
+    quads
+}
+
+fn draw(backend: &mut Backend, quads: &[Quad], size: (u32, u32), path: &str) -> Result<(), String> {
+    let camera = Camera {
+        view_projection: [0.0; 16],
+        sun_direction: [0.0, 0.0, 1.0],
+        ambient: 1.0,
+        clear_colour: [0.0, 0.0, 0.0, 1.0],
+    };
+    let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
+    let scene = tb_backend::Scene { camera: &camera, draws: &[], lines: &[], quads };
+    backend.draw_offscreen(size.0, size.1, &scene, &mut rgba).map_err(|error| format!("{path}: {error:?}"))?;
+    save(path, size, &rgba, false)
+}
+
+/// Only the alpha, as shades of grey.
+fn save_letters(letters: &Letters, path: &str) -> Result<(), String> {
+    save(path, (letters.width, letters.height), &letters.rgba, true)
+}
+
+fn save(path: &str, size: (u32, u32), rgba: &[u8], only_alpha: bool) -> Result<(), String> {
+    let mut bytes = format!("P6\n{} {}\n255\n", size.0, size.1).into_bytes();
+    for i in 0..rgba.len() / 4 {
+        for j in 0..3 {
+            bytes.push(rgba[4 * i + if only_alpha { 3 } else { j }]);
+        }
+    }
+    std::fs::write(path, &bytes).map_err(|error| format!("{path}: {error}"))
+}

@@ -1,0 +1,156 @@
+use std::marker::Model;
+
+/// The bytes that are left to read. Contracts see it as the list of those bytes.
+///
+/// Each `read_` function gives `None` if the bytes don't start with a value of its format, and then it reads
+/// nothing. No function here allocates, so a length that lies costs nothing.
+#[derive(Drop)]
+pub struct Reader<'a> {
+    left: &'a [u8],
+}
+
+impl<'a> Model for Reader<'a> {
+    ghost Value = { List ℕ };
+    ghost Reader = { λ left. left.now };
+}
+
+impl<'a> Reader<'a> {
+    #[total]
+    pub fn new(bytes: &'a [u8]) -> Reader<'a>
+        ensures { result ≡ bytes.now }
+    {
+        Reader { left: bytes }
+    }
+
+    /// How many bytes are left.
+    #[total]
+    pub fn remaining(&self) -> usize
+        ensures { result ≡ length self.now }
+    {
+        self.left.len()
+    }
+
+    /// Gives `None` if any bytes are left. Call it last, or trailing bytes go unnoticed.
+    #[total]
+    pub fn finish(self) -> Option<()>
+        ensures { result ≡ Some tt ↔ self ≡ [] }
+    {
+        if self.left.len() == 0 { Some(()) } else { None }
+    }
+
+    /// Checks the magic number, and gives the version. The caller decides which versions it knows.
+    #[total]
+    pub fn read_header(&mut self, magic: u32) -> Option<u16>
+        ensures { specs.Reads (specs.header magic) self.old result self.new }
+    {
+        let mut ahead = Reader { left: self.left };
+        if ahead.read_u32()? != magic {
+            return None;
+        }
+        let version = ahead.read_u16()?;
+        self.left = ahead.left;
+        Some(version)
+    }
+
+    #[total]
+    fn read_array<const N: usize>(&mut self) -> Option<[u8; N]>
+        ensures { specs.Reads (specs.raw N) self.old result self.new }
+    {
+        let (front, rest) = self.left.split_first_chunk::<N>()?;
+        self.left = rest;
+        Some(*front)
+    }
+
+    #[total]
+    pub fn read_u8(&mut self) -> Option<u8>
+        ensures { specs.Reads specs.u8 self.old result self.new }
+    {
+        let bytes = self.read_array()?;
+        Some(u8::from_le_bytes(bytes))
+    }
+
+    #[total]
+    pub fn read_u16(&mut self) -> Option<u16>
+        ensures { specs.Reads specs.u16 self.old result self.new }
+    {
+        let bytes = self.read_array()?;
+        Some(u16::from_le_bytes(bytes))
+    }
+
+    #[total]
+    pub fn read_u32(&mut self) -> Option<u32>
+        ensures { specs.Reads specs.u32 self.old result self.new }
+    {
+        let bytes = self.read_array()?;
+        Some(u32::from_le_bytes(bytes))
+    }
+
+    #[total]
+    pub fn read_u64(&mut self) -> Option<u64>
+        ensures { specs.Reads specs.u64 self.old result self.new }
+    {
+        let bytes = self.read_array()?;
+        Some(u64::from_le_bytes(bytes))
+    }
+
+    #[total]
+    pub fn read_i32(&mut self) -> Option<i32>
+        ensures { specs.Reads specs.i32 self.old result self.new }
+    {
+        let bits = self.read_u32()?;
+        Some(bits.cast_signed())
+    }
+
+    #[total]
+    pub fn read_i64(&mut self) -> Option<i64>
+        ensures { specs.Reads specs.i64 self.old result self.new }
+    {
+        let bits = self.read_u64()?;
+        Some(bits.cast_signed())
+    }
+
+    /// Only the bytes 0 and 1 are flags.
+    #[total]
+    pub fn read_bool(&mut self) -> Option<bool>
+        ensures { specs.Reads specs.bool self.old result self.new }
+    {
+        let mut ahead = Reader { left: self.left };
+        let byte = ahead.read_u8()?;
+        if byte > 1 {
+            return None;
+        }
+        self.left = ahead.left;
+        Some(byte == 1)
+    }
+
+    #[total]
+    pub fn read_f32(&mut self) -> Option<f32>
+        ensures { specs.Reads specs.f32 self.old result self.new }
+    {
+        let bits = self.read_u32()?;
+        Some(f32::from_bits(bits))
+    }
+
+    #[total]
+    pub fn read_f64(&mut self) -> Option<f64>
+        ensures { specs.Reads specs.f64 self.old result self.new }
+    {
+        let bits = self.read_u64()?;
+        Some(f64::from_bits(bits))
+    }
+
+    /// Reads a length and then that many bytes. A length above `limit` gives `None`.
+    #[total]
+    pub fn read_bytes(&mut self, limit: u32) -> Option<&'a [u8]>
+        ensures { specs.Reads (specs.byte_string limit) self.old (specs.seen result) self.new }
+    {
+        let mut ahead = Reader { left: self.left };
+        let len = ahead.read_u32()?;
+        if len > limit {
+            return None;
+        }
+        let (value, rest) = ahead.left.split_at_checked(len as usize)?;
+        self.left = rest;
+        Some(value)
+    }
+}

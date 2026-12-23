@@ -25,8 +25,19 @@ Read in the code at 6a24a97, counted with a scratch program built by stock Rust,
 | Vertices | 40 bytes: position, normal, RGBA. Alpha is 1 except in the car's shadow shapes. No material, no texture coordinates. |
 | Car | About 15,600 triangles with its four wheels, made in code from `CarInfo`, so it follows the car file on F5. Shading is baked into its colours. No glass. Steering, camber, spin and ride height already come from `Snapshot`. `view` has about 2,500 lines without tests. |
 | Track | 585 pieces, 1,204,382 vertices (48 MB), 564,356 triangles, drawn in the order of the list. Ground, walls, stands and trees are separate pieces. |
-| Frame | 6.94 ms in the median, held by the 144 Hz of the owner's 3440x1440 monitor (RTX 3080). **The graphics card's time isn't known.** The window opens after 0.33 s, and the download has about 4 MB. |
+| Frame | 6.94 ms in the median, held by the 144 Hz of the owner's 3440x1440 monitor (RTX 3080). Of that, the graphics card works for less than half a millisecond, see the table below. The window opens after 0.33 s, and the download has about 4 MB. |
 | Checks | `gfx_offscreen_test.c` compares single pixels and counts validation errors, synchronisation included. `game/view/lab` draws portraits and an invented road, and nothing compares its pictures. |
+
+Step 1 measured the graphics card on 2026-12-23 with `--measure`, at commit dbe19d0. So the targets in section 3 leave eight to ten times today's cost.
+
+| Median time for an image | Lap | Slowest view, from behind the car | of which world, shadows, display |
+|---|---|---|---|
+| RTX 2070 (Office One), 1920x1080 | 0.47 ms | 0.57 ms | 0.37, 0.14, 0.06 |
+| RTX 2070, 3440x1440 | 0.68 ms | 0.87 ms | 0.62, 0.15, 0.10 |
+| RTX 3080, 1920x1080 | 0.24 to 0.28 ms | 0.30 ms | 0.20, 0.07, 0.03 |
+| RTX 3080, 3440x1440 | 0.42 ms | | |
+
+Both cards slow down when they have little to do: the RTX 2070 ran at 1,100 to 1,550 of its 2,100 MHz. So these times are somewhat too long.
 
 ## 2. In and out
 

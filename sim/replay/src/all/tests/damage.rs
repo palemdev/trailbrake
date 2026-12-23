@@ -298,3 +298,19 @@ fn a_car_file_that_is_too_long_is_damage() {
     });
     assert!(matches!(recording.end(), End::Damaged { .. }));
 }
+
+/// A text that isn't what its hash says is damage, and with the right hash the same bytes are only cut off, since no
+/// state follows.
+#[test]
+fn a_hash_must_be_that_of_the_text() {
+    let file = car_file();
+    for (hash, is_damage) in [(file.hash().0, false), (file.hash().0 ^ 1, true)] {
+        let recording = with_entries(|to| {
+            to.write_u8(4);
+            to.write_u64(0);
+            to.write_u64(hash);
+            let _ = to.write_bytes(file.text().as_bytes(), u32::MAX);
+        });
+        assert!(matches!(recording.end(), End::Damaged { .. }) == is_damage);
+    }
+}

@@ -135,4 +135,6 @@ fn files_have_their_own_hashes() {
     // The published value of FNV-1a for "a".
     assert!(FileHash::of(b"a") == FileHash(0xaf63_dc4c_8601_ec8c));
     assert!(FileHash::of(b"mass = 880") != FileHash::of(b"mass = 881"));
+    let track = TrackFile::new("a.track", b"bytes");
+    assert!(track.name == "a.track" && track.hash == FileHash::of(b"bytes"));
 }

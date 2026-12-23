@@ -61,6 +61,8 @@ fn near(a: Vec3, b: Vec3) -> bool {
 }
 
 const LAMP: [f32; 3] = [0.55, 0.60, 0.66];
+const MIRROR: [f32; 3] = [0.75, 0.78, 0.80];
+const CLOTH: [f32; 3] = [0.085, 0.080, 0.080];
 const ALLOY: [f32; 3] = [0.42, 0.43, 0.46];
 const DISC: [f32; 3] = [0.30, 0.29, 0.28];
 const CALIPER: [f32; 3] = [0.70, 0.03, 0.02];
@@ -69,12 +71,12 @@ const CALIPER: [f32; 3] = [0.70, 0.03, 0.02];
 fn marks_on_the_body_arrive() {
     let model = read_model(&box_car()).unwrap();
     let body = &model.parts.body;
-    // The nose's lamp and the left side's mirror look the same, and reach from one to the other.
-    assert_reach(body, Material::Paint, LAMP, [[0.20, 2.12], [0.10, 0.88], [-0.17, -0.02]]);
-    let nose: Vec<&Vertex> = body.vertices.iter().filter(|v| v.colour == LAMP && v.position[0] > 2.0).collect();
-    assert!(nose.len() == 24 && nose.iter().all(|v| v.position[1] < 0.21 && v.position[2] < -0.11));
-    let side: Vec<&Vertex> = body.vertices.iter().filter(|v| v.colour == LAMP && v.position[0] < 1.0).collect();
-    assert!(side.len() == 24 && side.iter().all(|v| v.position[1] > 0.85 && v.position[2] > -0.08));
+    // The nose's lamp and the left side's mirror.
+    assert_reach(body, Material::Paint, LAMP, [[2.10, 2.12], [0.10, 0.20], [-0.17, -0.12]]);
+    assert_reach(body, Material::Metal, MIRROR, [[0.20, 0.30], [0.86, 0.88], [-0.07, -0.02]]);
+    for colour in [LAMP, MIRROR] {
+        assert!(body.vertices.iter().filter(|v| v.colour == colour).count() == 24);
+    }
     // The roof.
     assert_reach(body, Material::Plastic, [0.030, 0.030, 0.034], [[-0.70, -0.66], [0.30, 0.40], [0.76, 0.78]]);
     assert_reach(body, Material::Paint, [0.016, 0.016, 0.018], [[-1.80, -1.70], [-0.10, 0.10], [0.25, 0.255]]);
@@ -85,7 +87,7 @@ fn marks_on_the_body_arrive() {
 #[test]
 fn turned_nodes_arrive() {
     let Model { places, parts } = read_model(&box_car()).unwrap();
-    assert_reach(&parts.cabin, Material::Plain, [0.055, 0.050, 0.050], [[-0.60, -0.40], [0.10, 0.50], [0.09, 0.33]]);
+    assert_reach(&parts.cabin, Material::Plain, CLOTH, [[-0.60, -0.40], [0.10, 0.50], [0.09, 0.33]]);
     // Its top is 0.12 to 0.16 m from the centre and 0.02 m thick, and leans forward by 0.38 rad.
     assert_reach(&parts.steering_wheel, Material::Metal, ALLOY, [[0.035224, 0.068634], [-0.02, 0.02], [0.107731, 0.152296]]);
     assert!(near(places.steering_wheel, vec3(0.315, 0.33, 0.225)));
@@ -147,7 +149,7 @@ fn skies_arrive() {
         own.dedup();
         own
     };
-    assert!(skies(&model.parts.cabin, [0.055, 0.050, 0.050]) == [51]);
+    assert!(skies(&model.parts.cabin, CLOTH) == [51]);
     assert!(skies(&model.parts.driver, [0.030, 0.055, 0.20]) == [103]);
     assert!(skies(&model.parts.driver, [0.80, 0.80, 0.80]) == [153]);
     assert!(skies(&model.parts.body, ALLOY) == [255]);

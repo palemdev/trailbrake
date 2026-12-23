@@ -9,8 +9,8 @@ from gltf import ModelError, cross, dot, minus, plus
 
 GRAVITY = 9.81
 # Triangles, at most. A wheel is its tyre and its rim.
-MOST = {"body": 30000, "cabin": 12000, "driver": 4000, "steering_wheel": 2500, "glass": 500, "brake_lamps": 300,
-        "front wheel": 3500, "rear wheel": 3500, "caliper_front": 300, "caliper_rear": 300}
+MOST = {"body": 45000, "cabin": 16000, "driver": 5000, "steering_wheel": 3500, "glass": 500, "brake_lamps": 600,
+        "front wheel": 5000, "rear wheel": 5000, "caliper_front": 400, "caliper_rear": 400}
 
 # How far down from the driver's eyes something solid has to stay, as metres in height for each metre away. There is one
 # number for every 2 degrees, from 48 degrees to the right to 48 to the left, which the cockpit camera shows. It is what

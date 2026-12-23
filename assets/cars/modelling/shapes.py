@@ -121,3 +121,44 @@ def creased(mesh, angle=35.0):
     points, normals = p.reshape(-1, 3), unit(normals.reshape(-1, 3))
     keys, first, inverse = np.unique(np.round(np.concatenate([points, normals], axis=1), 5), axis=0, return_index=True, return_inverse=True)
     return Mesh(points[first], inverse.reshape(-1, 3), normals[first])
+
+
+def aimed(mesh, place, way, up=(0, 0, 1)):
+    """What was turned about y, such as by `lathe`, put to this place with its y in this direction."""
+    way = unit(np.asarray(way, float))
+    side = np.cross(way, up)
+    side = unit(side if np.linalg.norm(side) > 0.05 else np.cross(way, [1.0, 0, 0]))
+    return mesh.turned(np.stack([side, way, np.cross(side, way)], axis=1)).moved(place)
+
+
+def bezel(radius, thick, high, segments=28, is_round=False):
+    """A round frame about y, whose inner edge has this radius. It stands on y = 0."""
+    outer = radius + thick
+    top = [(outer, 0.6 * high), (radius + 0.75 * thick, high), (radius + 0.25 * thick, high), (radius, 0.6 * high)] if is_round else [(outer - 0.2 * thick, high), (radius, high)]
+    return lathe([(outer, 0), *top, (radius, 0)], segments, 60)
+
+
+def thread(line, out, wide=0.0022, is_closed=False):
+    """A flat seam along a line, seen from where `out` points at each of its places."""
+    line = np.asarray(line, float)
+    out = unit(np.broadcast_to(np.asarray(out, float), line.shape))
+    way = np.roll(line, -1, axis=0) - np.roll(line, 1, axis=0) if is_closed else np.gradient(line, axis=0)
+    side = 0.5 * wide * unit(np.cross(out, way))
+    rows = np.stack([line - side, line + side], axis=1)
+    shades = np.repeat(out[:, None], 2, axis=1)
+    if is_closed:
+        rows, shades = np.concatenate([rows, rows[:1]]), np.concatenate([shades, shades[:1]])
+    mesh = grid(rows, shades)
+    a, b, c = mesh.points[mesh.triangles[0]]
+    return mesh if np.cross(b - a, c - a) @ mesh.normals[mesh.triangles[0][0]] > 0 else mesh.flipped_winding()
+
+
+def dome(radius, high, segments=20, rows=4):
+    """A flat ball on y = 0, up to `high`."""
+    turn = np.linspace(0, 0.5 * np.pi, rows + 1)
+    return lathe([(radius * np.cos(a), high * np.sin(a)) for a in turn], segments, 80)
+
+
+def bolt(radius, high, sides=6):
+    """The head of a screw, or a nut."""
+    return creased(lathe([(radius, -high), (radius, 0.8 * high), (0.8 * radius, high), (0, high)], sides, 10), 30)

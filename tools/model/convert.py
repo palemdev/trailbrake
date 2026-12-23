@@ -24,7 +24,7 @@ from gltf import ModelError, refuse_if
 TOP = Path(__file__).resolve().parents[2]
 
 # --- How it looks: the game's material and a linear colour for each material of the glTF file ---------------------------
-# From game/view/src/all/{body,wheel,cabin}.rs, whose names are behind each line.
+# From game/view/src/all/{body,wheel,cabin}.rs, whose names are behind the lines. The others are the model's own.
 LOOKS = {
     "paint": ("Paint", (0.78, 0.245, 0.007)),  # PAINT
     "stripe": ("Paint", (0.016, 0.016, 0.018)),  # STRIPE
@@ -36,12 +36,19 @@ LOOKS = {
     "glass": ("Glass", (0.10, 0.12, 0.12)),  # GLASS
     "lamp": ("Paint", (0.55, 0.60, 0.66)),  # LAMP_GLASS
     "brake lamp": ("Paint", (0.42, 0.012, 0.010)),  # REAR_LAMP, while not braking
-    "mirror": ("Paint", (0.55, 0.60, 0.66)),  # LAMP_GLASS, which mirror() uses
-    "cloth": ("Plain", (0.055, 0.050, 0.050)),  # CLOTH
+    "mirror": ("Metal", (0.75, 0.78, 0.80)),
+    "cloth": ("Plain", (0.085, 0.080, 0.080)),
     "leather": ("Plastic", (0.022, 0.022, 0.024)),  # LEATHER
     "suit": ("Plain", (0.030, 0.055, 0.20)),  # OVERALL
     "helmet": ("Paint", (0.80, 0.80, 0.80)),  # HELMET
     "visor": ("Paint", (0.015, 0.020, 0.035)),  # VISOR
+    "lining": ("Plain", (0.040, 0.040, 0.044)),
+    "steel": ("Steel", (0.12, 0.12, 0.13)),  # SPOKE
+    "instrument": ("Plastic", (0.010, 0.010, 0.012)),
+    "marking": ("Plain", (0.80, 0.80, 0.76)),
+    "mark": ("Plain", (0.85, 0.55, 0.03)),  # MARK
+    "belt": ("Plain", (0.55, 0.035, 0.020)),
+    "thread": ("Plain", (0.62, 0.20, 0.012)),
 }
 
 # --- The format, as in game/model/src/all.rs ----------------------------------------------------------------------------

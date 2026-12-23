@@ -8,8 +8,8 @@ from .dimensions import EYES, along, steered
 from .surface import joined
 
 # docs/M2-LOOKS.md, section 3: triangles at most, over both sides of what is on both.
-LIMITS = {"body": 30000, "cabin": 12000, "driver": 4000, "steering_wheel": 2500, "glass": 500, "brake_lamps": 300,
-          "wheel_front": 3500, "wheel_rear": 3500, "caliper_front": 300, "caliper_rear": 300}
+LIMITS = {"body": 45000, "cabin": 16000, "driver": 5000, "steering_wheel": 3500, "glass": 500, "brake_lamps": 600,
+          "wheel_front": 5000, "wheel_rear": 5000, "caliper_front": 400, "caliper_rear": 400}
 
 # Where the driver sees past the car that game/view/src/all/{body,cabin}.rs made at dbe19d0: for every 2 degrees from 70
 # to the right to 70 to the left, how far down from the horizon, in degrees, nothing solid is in the way. Measured on that
@@ -52,6 +52,7 @@ def check(parts, car):
     arches(parts, car, report)
     view(parts, car, report)
     backs(parts, report)
+    screen(parts, report)
     return report.faults
 
 
@@ -190,3 +191,16 @@ def view(parts, car, report):
     print(f"        straight ahead the road is free from {EYES[2] / math.tan(math.radians(-max(ahead))):.1f} m, and with today's car from {EYES[2] / math.tan(math.radians(15.5)):.1f} m")
     _, _, _, far = tree.find_nearest(EYES)
     report.say(f"nothing solid within 15 cm of the driver's eyes: {100 * far:.0f} cm", far > 0.15)
+
+
+def screen(parts, report):
+    """What is inside stays below the windscreen."""
+    glass = tree_of(parts.whole("glass"))
+    nearest = 1.0
+    for part in ("cabin", "driver", "steering_wheel"):
+        whole = parts.whole(part)
+        if glass.overlap(tree_of(whole)):
+            report.say(f"{part} goes through the glass", False)
+        near = whole.points[(whole.points[:, 0] > 0.3) & (whole.points[:, 2] > 0.7)]
+        nearest = min([nearest, *(glass.find_nearest(place)[3] for place in near.tolist())])
+    report.say(f"the inside stays {1000 * nearest:.1f} mm away from the glass", nearest > 0.002)

@@ -1,0 +1,184 @@
+//! Runs the car on a thread of its own, in real time.
+//!
+//! The thread takes the driver's orders, does the tick that is due, publishes it and sleeps until the next one. Both
+//! threads hold the lock only to copy, so neither waits for the other's work.
+//!
+//! `#[unconfined]` marks what reads the clock or sleeps. Rattle asks for it in a library, and it assumes nothing, but
+//! only a `.rt` file can say it.
+
+#![dialect(Rust)]
+
+mod clock;
+mod runner;
+#[cfg(test)]
+mod tests;
+
+use play::{Phase, RawInput, Snapshot};
+use runner::{News, Orders, Runner};
+use s2_sim::{Car, Plane};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+/// What the thread saw of its own timing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timing {
+    pub steps: u64,
+    /// Ticks that were given up because the thread fell too far behind.
+    pub dropped: u64,
+    pub faults: u64,
+    pub longest_step_us: u64,
+}
+
+/// What `Session::read` gives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Reading {
+    /// The two latest snapshots.
+    pub previous: Snapshot,
+    pub latest: Snapshot,
+    /// Where between them the picture should be now, from 0 to 1. It is 1 across two epochs.
+    pub share: f64,
+    pub phase: Phase,
+}
+
+struct Shared {
+    orders: Orders,
+    previous: Snapshot,
+    latest: Snapshot,
+    /// When the latest was due, in microseconds since the start.
+    latest_at: u64,
+    is_faulted: bool,
+}
+
+impl Shared {
+    fn new(first: Snapshot) -> Shared {
+        let orders = Orders { raw: RawInput::NONE, is_paused: false, wants_reset: false, should_stop: false };
+        Shared { orders, previous: first, latest: first, latest_at: 0, is_faulted: false }
+    }
+
+    /// For the car's thread. A reset is given once.
+    fn take_orders(&mut self) -> Orders {
+        let orders = self.orders;
+        self.orders.wants_reset = false;
+        orders
+    }
+
+    fn publish(&mut self, news: &News) {
+        self.previous = self.latest;
+        self.latest = news.snapshot;
+        self.latest_at = news.at;
+        self.is_faulted = news.is_faulted;
+    }
+
+    fn reading(&self, now: u64) -> Reading {
+        let is_one_run = self.previous.epoch == self.latest.epoch;
+        Reading {
+            previous: self.previous,
+            latest: self.latest,
+            share: if is_one_run { clock::share(now, self.latest_at) } else { 1.0 },
+            phase: if self.is_faulted {
+                Phase::Faulted
+            } else if self.orders.is_paused {
+                Phase::Paused
+            } else {
+                Phase::Running
+            },
+        }
+    }
+}
+
+pub struct Session {
+    shared: Arc<Mutex<Shared>>,
+    start: Instant,
+    /// `None` once it is stopped.
+    thread: Option<JoinHandle<Timing>>,
+}
+
+impl Session {
+    /// `None` if the car isn't valid.
+    #[unconfined]
+    pub fn start(car: Car, surface: Plane) -> Option<Session> {
+        if !car.is_valid() {
+            return None;
+        }
+        let start = Instant::now();
+        let runner = Runner::new(car, surface, 0);
+        let shared = Arc::new(Mutex::new(Shared::new(runner.latest)));
+        let its_shared = shared.clone();
+        let thread = thread::spawn(move || run(&its_shared, runner, &start));
+        Some(Session { shared, start, thread: Some(thread) })
+    }
+
+    /// What the driver does from now on.
+    pub fn drive(&self, input: &RawInput) {
+        self.shared.lock().unwrap().orders.raw = *input;
+    }
+
+    /// Back to the start, at rest. Shifts that `drive` was told of before don't count any more. A pause stays.
+    pub fn reset(&self) {
+        self.shared.lock().unwrap().orders.wants_reset = true;
+    }
+
+    /// Shifts that `drive` is told of during a pause don't count.
+    pub fn set_paused(&self, is_paused: bool) {
+        self.shared.lock().unwrap().orders.is_paused = is_paused;
+    }
+
+    #[unconfined]
+    pub fn read(&self) -> Reading {
+        let held = self.shared.lock().unwrap();
+        held.reading(micros(&self.start))
+    }
+
+    /// Stops the thread and waits for it.
+    pub fn stop(mut self) -> Timing {
+        self.end().unwrap_or(Timing { steps: 0, dropped: 0, faults: 0, longest_step_us: 0 })
+    }
+
+    /// `None` if the thread was stopped before.
+    fn end(&mut self) -> Option<Timing> {
+        let thread = self.thread.take()?;
+        self.shared.lock().unwrap().orders.should_stop = true;
+        thread.join().ok()
+    }
+}
+
+/// So that the thread also ends if the game gives up early.
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.end();
+    }
+}
+
+#[unconfined]
+fn micros(since: &Instant) -> u64 {
+    since.elapsed().as_micros() as u64
+}
+
+/// The thread of the car.
+#[unconfined]
+fn run(shared: &Mutex<Shared>, mut runner: Runner, start: &Instant) -> Timing {
+    let mut longest = 0;
+    loop {
+        let orders = shared.lock().unwrap().take_orders();
+        if orders.should_stop {
+            return Timing {
+                steps: runner.steps,
+                dropped: runner.clock.dropped,
+                faults: runner.faults,
+                longest_step_us: longest,
+            };
+        }
+        let before = micros(start);
+        let news = runner.turn(before, &orders);
+        let after = micros(start);
+        if let Some(news) = news {
+            longest = longest.max(after - before);
+            shared.lock().unwrap().publish(&news);
+        }
+        let next = runner.next_turn(after);
+        if next > after {
+            thread::sleep(Duration::from_micros(next - after));
+        }
+    }
+}

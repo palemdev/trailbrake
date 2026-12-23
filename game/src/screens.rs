@@ -5,7 +5,9 @@
 //! `Step` where to go on. The car waits as long as any is open.
 
 mod controls;
+mod laps;
 mod pause;
+mod player;
 mod quit;
 mod sample;
 mod settings;
@@ -34,6 +36,14 @@ pub enum Screen {
     Stopped,
     /// Whether to quit.
     Quit,
+    /// Those with this car on this track.
+    Laps,
+    /// One of them, by its name.
+    Lap(String),
+    /// Whether to delete it.
+    Delete(String),
+    /// Shows a lap or a drive again.
+    Player(Box<player::Player>),
     /// Shows another drive, for tests.
     Sample(sample::Sample),
 }
@@ -58,6 +68,8 @@ pub enum Step {
 pub struct Shown {
     /// Its phase says whether it moves.
     pub reading: Reading,
+    /// How fast its time goes. It has a sound only at 1.
+    pub speed: f64,
     pub aids: Aids,
     pub is_automatic: bool,
     /// Its car, with the first one and whenever it changes. Nothing is shown before that.
@@ -69,6 +81,8 @@ impl Screen {
     fn pass(&mut self, game: &mut Game, frame_time: f64) -> Step {
         match self {
             Screen::Sample(sample) => sample.pass(game, frame_time),
+            Screen::Player(player) => player.pass(frame_time),
+            Screen::Lap(name) => laps::pass(name, game),
             Screen::Settings(sheet) => {
                 sheet.pass(frame_time);
                 Step::Stay
@@ -85,6 +99,10 @@ impl Screen {
             Screen::Setups { is_driving } => setups::page(*is_driving, game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(),
+            Screen::Laps => laps::page(game),
+            Screen::Lap(name) => laps::page_of(name, game),
+            Screen::Delete(name) => laps::question(name, game),
+            Screen::Player(player) => player.page(),
             Screen::Sample(sample) => sample.page(),
         }
     }
@@ -97,6 +115,10 @@ impl Screen {
             Screen::Setups { .. } => setups::answer(answer, game),
             Screen::Stopped => stopped::answer(answer),
             Screen::Quit => quit::answer(answer),
+            Screen::Laps => laps::answer(answer, game),
+            Screen::Lap(name) => laps::answer_of(name, answer, game),
+            Screen::Delete(name) => laps::answer_question(name, answer, game),
+            Screen::Player(player) => player.answer(answer),
             Screen::Sample(sample) => sample.answer(answer),
         }
     }
@@ -113,6 +135,7 @@ impl Screen {
     fn shown(&mut self) -> Option<Shown> {
         match self {
             Screen::Sample(sample) => sample.shown(),
+            Screen::Player(player) => player.shown(),
             _ => None,
         }
     }
@@ -265,7 +288,8 @@ impl Pages {
                 self.open(Screen::Pause(pause::Pause { is_sudden: command == Command::Pause }));
                 true
             }
-            Command::Pause => true,
+            // The focus or the gamepad is gone. A page that shows something stops it.
+            Command::Pause => self.act(&[Answer::Asked(command)], game, commands),
             Command::TogglePause => {
                 let takes_it = match self.stack.last() {
                     Some(open) => self.menu.takes_choices(&open.screen.page(game)),

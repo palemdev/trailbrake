@@ -1,7 +1,7 @@
 //! The start screen, with the car on the track behind it.
 
 use super::sample::Sample;
-use super::{controls, plain, setups, side, Screen, Step};
+use super::{controls, laps, plain, setups, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Page};
 use settings::Sheet;
@@ -11,11 +11,15 @@ const SAMPLE: Id = 2;
 const SETTINGS: Id = 3;
 const QUIT: Id = 4;
 const SETUP: Id = 5;
+const LAPS: Id = 6;
 
 pub(super) fn page(game: &Game) -> Page {
     let mut items = vec![Item::button(DRIVE, "Drive")];
     if game.options.has_sample_page {
         items.push(Item::button(SAMPLE, "Another drive"));
+    }
+    if game.laps.has_track() {
+        items.push(laps::entry(LAPS));
     }
     items.push(setups::entry(SETUP, game));
     items.push(Item::button(SETTINGS, "Settings"));
@@ -37,6 +41,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
             game.open_setups();
             Step::Open(Screen::Setups { is_driving: false })
         }
+        Answer::Chosen(LAPS) => Step::Open(Screen::Laps),
         Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
         Answer::Chosen(QUIT) => Step::Quit,
         Answer::Back => Step::Open(Screen::Quit),

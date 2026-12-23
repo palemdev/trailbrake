@@ -49,13 +49,15 @@ pub fn read_car(path: &str) -> Result<NewCar, String> {
 
 pub struct NewTrack {
     pub track: Track,
+    /// See `laps::number_of_track`.
+    pub number: u64,
     pub file: TrackFile,
 }
 
 pub fn read_track(path: &str) -> Result<NewTrack, String> {
     let (track, text) = parsed("track", path, track::parse_track)?;
     let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
-    Ok(NewTrack { track, file: TrackFile::new(name, text.as_bytes()) })
+    Ok(NewTrack { track, number: laps::number_of_track(&text), file: TrackFile::new(name, text.as_bytes()) })
 }
 
 /// The name of a file without its folder and its ending.

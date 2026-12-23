@@ -28,6 +28,7 @@ use math::Vec3;
 use revs::Revs;
 use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 
+pub use number::{clock, short};
 pub use race::{Race, Rival, Sector};
 
 /// How the driver wants the display, and what the messages call the controls.

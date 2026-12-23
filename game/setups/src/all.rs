@@ -9,7 +9,7 @@ mod page;
 mod tests;
 mod words;
 
-use car_file::{parse_garage, with_setup, Garage, Setup, Stop, Value};
+use car_file::{parse_garage, with_setup, write_setup, Garage, Setup, Stop, Value};
 use files::Own;
 use page::Sheet;
 use store::Store;
@@ -128,6 +128,11 @@ impl Setups {
     /// The text of the car's file with the setup that the car has.
     pub fn dressed(&self) -> Dressed {
         Dressed { text: with_setup(&self.text, &self.on) }
+    }
+
+    /// The setup that the car has, as its own file would have it.
+    pub fn written(&self) -> String {
+        write_setup(&self.on, &[])
     }
 
     /// The car's file was read anew, and has another car now. The setup that is on goes over to it as far as it allows.

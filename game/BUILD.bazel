@@ -18,6 +18,7 @@ _DEPS = [
     "//sim/replay",
     "//sim/sim",
     "//sim/timing",
+    "//sim/trace",
     "//sim/track",
     "//types:tb_types",
     "@rattle//library/std",

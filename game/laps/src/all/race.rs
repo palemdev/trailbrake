@@ -2,11 +2,14 @@
 
 use math::{clamp, wrap_turn, Vec3};
 use session::{Jump, Lapped, Note, Reading};
+use std::sync::Arc;
+use store::Store;
 use tb_types::{Lap, LapTimes, Snapshot, DT};
 use timing::Pace;
 use trace::{Recorder, View};
 
-use super::table::{Kept, Table};
+use super::head::{Car, Head, Rules};
+use super::table::{Goal, Kept, Rival, Table};
 
 /// The drive so far is kept for its last hour, in ticks.
 const REMEMBERED: u64 = 3_600_000;
@@ -32,13 +35,13 @@ const THERE_AT_EYE: f64 = 6.0;
 pub struct Shown {
     /// Those of the reading, but with the best lap that the present one goes against.
     pub times: Option<LapTimes>,
-    /// By how many ticks the player got here later than the ghost, and below 0 earlier. `None` without a ghost, and on a
-    /// lap that gets no time.
+    /// By how many ticks the player got here later than the ghost, and below 0 earlier. `None` without a ghost, with one
+    /// from an earlier version, and on a lap that gets no time.
     pub gap: Option<f64>,
     /// The sector that ended a moment ago.
     pub sector: Option<SectorEnd>,
-    /// The time of the ghost's lap, also once it is through with that and gone. `None` while there is no lap.
-    pub against: Option<u64>,
+    /// What the ghost's lap is and its time, also once it is through with that and gone. `None` while there is no lap.
+    pub against: Option<(Rival, u64)>,
     /// The ghost's car now, and how solid it is from 0 to 1 before `solidity`.
     pub ghost: Option<(Snapshot, f64)>,
 }
@@ -60,14 +63,6 @@ pub struct SectorEnd {
     pub is_best: bool,
 }
 
-/// What a lap goes against, from its first tick to its last.
-#[derive(Clone, Debug, Default)]
-struct Goal {
-    ghost: Option<std::sync::Arc<Kept>>,
-    best: Option<u64>,
-    sectors: Vec<u64>,
-}
-
 /// The lap that the last reading was on, or whatever else the car did.
 struct Present {
     epoch: u64,
@@ -84,60 +79,120 @@ struct Present {
     gap: Option<(u64, f64)>,
 }
 
+/// A track with laps.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Road {
+    /// Of its file, without the folder and the ending.
+    pub name: String,
+    /// See `number_of_track`.
+    pub number: u64,
+    /// Of the centreline once round, in m.
+    pub length: f64,
+}
+
+/// For a lap that ends now.
+#[derive(Clone, Debug, Default)]
+pub struct Now {
+    /// Since 1970.
+    pub seconds: u64,
+    /// The same for a file's name, such as `2026-12-23-141502Z`.
+    pub stamp: String,
+}
+
 /// It lasts from the first drive of the game to the last.
 pub struct Laps {
-    /// Of the track in m, or `None` on a road without laps.
-    length: Option<f64>,
-    /// The number of the car that the latest note is of.
-    car: u64,
-    /// Of one that the session has, but hasn't told of yet.
-    next_car: Option<u64>,
-    /// The present drive.
-    recorder: Recorder,
+    /// `None` on a road without laps.
+    pub(super) road: Option<Road>,
+    /// `sim::PHYSICS`, and the program's name for the files.
+    pub(super) physics: u64,
+    program: String,
+    /// The car that the latest note is of.
+    pub(super) car: Arc<Car>,
+    /// One that the session has, but hasn't told of yet.
+    next_car: Option<Arc<Car>>,
+    /// The present drive, and the laps in it that got a time.
+    pub(super) recorder: Recorder,
+    pub(super) lapped: Vec<Lapped>,
     /// Where the car was in it since the present lap began: the place along the track in m, and the time.
     places: Vec<(f64, u64)>,
-    /// By the car's number. There are only as many as the player gave the game.
-    tables: Vec<(u64, Table)>,
+    /// One for each name of a car. There are only as many as the player gave the game.
+    pub(super) tables: Vec<Table>,
     present: Option<Present>,
 }
 
 impl Laps {
-    /// `length` is that of the track, and `car` the number of the car that the session starts with.
-    pub fn new(length: Option<f64>, car: u64) -> Laps {
-        Laps {
-            length,
-            car,
+    /// `car` is the one that the session starts with.
+    pub fn new(road: Option<Road>, car: Arc<Car>, physics: u64, program: &str) -> Laps {
+        let mut laps = Laps {
+            road,
+            physics,
+            program: String::from(program),
+            car: car.clone(),
             next_car: None,
             recorder: Recorder::new(),
+            lapped: Vec::new(),
             places: Vec::new(),
             tables: Vec::new(),
             present: None,
+        };
+        laps.meet(&car);
+        laps
+    }
+
+    fn meet(&mut self, car: &Car) {
+        if let Some(road) = &self.road {
+            if self.tables.iter().all(|table| table.car != car.name) {
+                self.tables.push(Table::new(&road.name, &car.name));
+            }
         }
     }
 
-    /// The session has been given another car, which counts from its next `Jump::Reload` on.
-    pub fn expect_car(&mut self, car: u64) {
+    /// The session has been given another car, or this one with another setup. It counts from the next `Jump::Reload` on.
+    pub fn expect_car(&mut self, car: Arc<Car>) {
+        self.meet(&car);
         self.next_car = Some(car);
     }
 
+    /// The car that the session was given last.
+    pub fn last_car(&self) -> &Arc<Car> {
+        self.next_car.as_ref().unwrap_or(&self.car)
+    }
+
+    /// `None` on a road without laps.
+    pub(super) fn rules(&self) -> Option<Rules> {
+        self.road.as_ref().map(|road| Rules { physics: self.physics, car: self.car.number, track: road.number })
+    }
+
+    pub(super) fn table(&self) -> Option<&Table> {
+        self.tables.iter().find(|table| table.car == self.car.name)
+    }
+
+    pub(super) fn table_mut(&mut self) -> Option<&mut Table> {
+        let name = &self.car.name;
+        self.tables.iter_mut().find(|table| table.car == *name)
+    }
+
     /// All that happened since the last call.
-    pub fn hear(&mut self, notes: &[Note]) {
+    pub fn hear(&mut self, notes: &[Note], now: &Now) {
         for note in notes {
             match note {
                 Note::Jump(why) => {
                     self.places.clear();
                     if *why == Jump::Reload {
-                        self.car = self.next_car.take().unwrap_or(self.car);
+                        self.car = self.next_car.take().unwrap_or(self.car.clone());
                     }
                     // One path has one car.
                     if matches!(why, Jump::Reload | Jump::Start) {
                         self.recorder = Recorder::new();
+                        self.lapped.clear();
                     }
                 }
                 Note::Sample { sample, is_break } => {
                     self.recorder.push(sample, *is_break);
-                    self.recorder.forget_before(sample.time.saturating_sub(REMEMBERED));
-                    let is_old = self.places.first().is_some_and(|first| sample.time - first.1 > REMEMBERED);
+                    let first = sample.time.saturating_sub(REMEMBERED);
+                    self.recorder.forget_before(first);
+                    self.lapped.retain(|lap| lap.end >= first);
+                    let is_old = self.places.first().is_some_and(|place| place.1 < first);
                     if *is_break || is_old {
                         self.places.clear();
                     }
@@ -146,8 +201,9 @@ impl Laps {
                     }
                 }
                 Note::Lap(lap) => {
+                    self.lapped.push(*lap);
                     if lap.is_valid {
-                        self.keep(lap);
+                        self.keep(lap, now);
                     }
                     // The next lap began where this one ended.
                     self.places.retain(|place| place.1 >= lap.end);
@@ -157,33 +213,55 @@ impl Laps {
     }
 
     /// A lap whose path has a hole can't be driven against, so it only shows as the last one.
-    fn keep(&mut self, lap: &Lapped) {
+    fn keep(&mut self, lap: &Lapped, now: &Now) {
         let from = lap.end - lap.ticks;
-        let Some(length) = self.length else { return };
+        let (Some(road), Some(rules)) = (&self.road, self.rules()) else { return };
         let Some(path) = self.recorder.path().and_then(|drive| drive.piece(from, lap.end)) else { return };
         let of_lap = self.places.iter().filter(|place| place.1 >= from && place.1 <= lap.end);
-        let Some(pace) = Pace::new(length, of_lap.map(|place| (place.0, place.1 - from))) else { return };
-        let car = self.car;
+        let Some(pace) = Pace::new(road.length, of_lap.map(|place| (place.0, place.1 - from))) else { return };
+        let head = Head {
+            rules,
+            track: road.name.clone(),
+            car: Car::clone(&self.car),
+            setup_name: String::new(),
+            program: self.program.clone(),
+            time: now.seconds,
+            ticks: lap.ticks,
+            splits: lap.splits.as_slice().to_vec(),
+            aids: lap.aids,
+            is_automatic: lap.is_automatic,
+        };
         let kept = Kept { ticks: lap.ticks, splits: lap.splits, path, pace };
-        match self.tables.iter_mut().find(|table| table.0 == car) {
-            Some((_, table)) => table.add(kept),
-            None => {
-                let mut table = Table::default();
-                table.add(kept);
-                self.tables.push((car, table));
-            }
+        if let Some(table) = self.table_mut() {
+            table.add(head, kept, &now.stamp);
         }
     }
 
     fn goal(&self) -> Goal {
-        match self.tables.iter().find(|table| table.0 == self.car) {
-            Some((_, table)) => Goal {
-                ghost: table.best.clone(),
-                best: table.best.as_ref().map(|best| best.ticks),
-                sectors: table.sectors.clone(),
-            },
-            None => Goal::default(),
+        match (self.table(), self.rules()) {
+            (Some(table), Some(rules)) => table.goal(rules),
+            _ => Goal::default(),
         }
+    }
+
+    /// Once per frame, for the files. Whatever comes from them counts from the next lap on.
+    pub fn pass(&mut self, store: &Store) {
+        let (rules, length) = (self.rules(), self.road.as_ref().map_or(0.0, |road| road.length));
+        let name = self.car.name.clone();
+        for table in &mut self.tables {
+            let rules = if table.car == name { rules } else { None };
+            table.pass(store, rules, length);
+        }
+    }
+
+    /// Some lap isn't on the disk yet. The game has to pass on until it is.
+    pub fn is_saving(&self) -> bool {
+        self.tables.iter().any(|table| table.is_saving())
+    }
+
+    /// What the player has to hear about the files, only once.
+    pub fn take_notice(&mut self) -> Option<String> {
+        self.tables.iter_mut().find_map(|table| table.take_notice())
     }
 
     /// What goes with this reading.
@@ -202,19 +280,19 @@ impl Laps {
                 Some(old) if old.laps != laps => Some(old.goal),
                 _ => None,
             };
-            let view = goal.ghost.as_ref().map(|ghost| View::new(ghost.path.clone()));
+            let view = goal.ghost.as_ref().map(|(_, ghost)| View::new(ghost.path.clone()));
             self.present = Some(Present { epoch: latest.epoch, began, laps, goal, view, before, gap: None });
         }
         let Some(present) = &mut self.present else { return Shown::NOTHING };
         let ticks = if let Lap::Timed { ticks, .. } = times.lap { Some(ticks) } else { None };
-        present.gap = match (ticks, &present.goal.ghost, latest.place) {
+        present.gap = match (ticks, present.goal.measure(), latest.place) {
             (Some(ticks), Some(ghost), Some(place)) if reading.details.is_whole => {
                 gap(&present.gap, &ghost.pace, ticks, place.distance)
             }
             _ => None,
         };
         let ghost = match (ticks, &present.goal.ghost, &mut present.view) {
-            (Some(ticks), Some(ghost), Some(view)) => {
+            (Some(ticks), Some((_, ghost)), Some(view)) => {
                 // The picture is between the last two ticks, and so is the ghost.
                 let time = (ticks as f64 - 1.0 + reading.share).max(0.0);
                 ghost_at(view, ghost.ticks, time)
@@ -225,7 +303,7 @@ impl Laps {
             times: Some(LapTimes { best: present.goal.best, ..times }),
             gap: present.gap.map(|gap| gap.1),
             sector: sector(present, reading, &times),
-            against: ticks.and(present.goal.ghost.as_ref()).map(|ghost| ghost.ticks),
+            against: ticks.and(present.goal.ghost.as_ref()).map(|(rival, ghost)| (*rival, ghost.ticks)),
             ghost,
         }
     }
@@ -269,7 +347,7 @@ fn sector(present: &Present, reading: &Reading, times: &LapTimes) -> Option<Sect
     if since >= SECTOR_SHOWN {
         return None;
     }
-    let against = goal.ghost.as_ref().and_then(|ghost| ghost.splits.as_slice().get(index).copied());
+    let against = goal.measure().and_then(|ghost| ghost.splits.as_slice().get(index).copied());
     let is_best = is_valid && goal.sectors.get(index).is_none_or(|best| splits[index] < *best);
     Some(SectorEnd { number: index as u32 + 1, ticks: splits[index], against, is_valid, is_best })
 }

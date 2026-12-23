@@ -132,6 +132,6 @@ impl Sample {
             reloads: 0,
             has_rolled_over: false,
         };
-        Some(Shown { reading, aids: Aids::ALL, is_automatic: false, car: self.car.take() })
+        Some(Shown { reading, speed: 1.0, aids: Aids::ALL, is_automatic: false, car: self.car.take() })
     }
 }

@@ -32,7 +32,7 @@ pub(super) const NO_TIME: &str = "-:--.---";
 const LONGEST: u64 = 359_999_999;
 
 /// Ticks as minutes, seconds and thousandths, like 1:23.456, and from an hour on like 1:01:23.456.
-pub(super) fn clock(ticks: u64) -> String {
+pub fn clock(ticks: u64) -> String {
     let ticks = ticks.min(LONGEST);
     let (seconds, minutes, hours) = (ticks / 1000, ticks / 60_000, ticks / 3_600_000);
     let mut text = String::new();
@@ -49,7 +49,7 @@ pub(super) fn clock(ticks: u64) -> String {
 }
 
 /// Like `clock`, but below a minute without the minutes: 38.123.
-pub(super) fn short(ticks: u64) -> String {
+pub fn short(ticks: u64) -> String {
     let text = clock(ticks);
     match text.strip_prefix("0:") {
         // Not "05.123" either.

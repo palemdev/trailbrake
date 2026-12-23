@@ -50,7 +50,7 @@ RULES = [
     ("game/store/lab", ANY),
     ("game/session", ("sim", "types", "game/input")),
     # Which laps count, and how the present one compares. It hears of them from the session.
-    ("game/laps", ("game/session", "sim", *PLAIN)),
+    ("game/laps", ("game/session", "game/store", "sim", *PLAIN)),
     # Any package may keep files in it, and it knows nothing of what is in them.
     ("game/store", ()),
     # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.

@@ -4,6 +4,7 @@ rattle_library(
     name = "laps",
     deps = [
         "//game/session",
+        "//game/store",
         "//sim/math",
         "//sim/timing",
         "//sim/trace",

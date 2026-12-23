@@ -14,12 +14,14 @@ use crate::{complain, say};
 use audio::Volumes;
 use hud::{Race, Rival, Sector};
 use input::{Control, Devices};
-use laps::Laps;
+use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
 use session::{Jump, Note, Reading, Session, Timing};
 use settings::{Keeper, Names, Opened, Setting, Settings, Values};
 use setups::{Dressed, Outcome, Setups};
-use std::time::Duration;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 use store::Store;
 use tb_backend::{Backend, MouseMode};
 use tb_types::{Aids, CarInfo, Command, PadId, PadKind, Phase, RawInput, Snapshot, DT};
@@ -27,6 +29,8 @@ use view::Ghost;
 
 /// How long the end waits for the settings to be saved, and then for all other files.
 const LAST_SAVE_MS: u64 = 1000;
+/// The same for laps, which are larger.
+const LAST_LAPS_MS: u64 = 5000;
 /// How many cameras there are.
 const CAMERAS: usize = 4;
 
@@ -73,9 +77,9 @@ pub struct Game<'a> {
     /// The latest epoch that the picture has seen.
     epoch: u64,
     has_track: bool,
-    laps: Laps,
-    /// The time of the ghost's lap.
-    against: Option<u64>,
+    pub laps: Laps,
+    /// The ghost's lap and its time.
+    against: Option<(laps::Rival, u64)>,
     /// The session's latest.
     notes: Vec<Note>,
     has_rolled_over: bool,
@@ -158,12 +162,24 @@ impl<'a> Game<'a> {
         // A page that is still open closes now. The next game gives the car what is chosen there.
         self.setups.close(&self.store);
         let is_saved = self.keeper.finish(&self.store, &self.settings, most);
-        if !self.store.finish(most) || !is_saved {
-            complain("the last changes of the settings or the car's setup weren't saved");
-        }
-        let Game { session, mut notes, writer, .. } = self;
+        let Game { session, mut notes, writer, mut laps, store, .. } = self;
         let timing = session.stop(&mut notes);
         log_laps(&notes);
+        // The last notes may end a lap, so the laps come before the store ends.
+        laps.hear(&notes, &recording::now());
+        let began = Instant::now();
+        while laps.is_saving() && began.elapsed() < Duration::from_millis(LAST_LAPS_MS) {
+            laps.pass(&store);
+            thread::sleep(Duration::from_millis(1));
+        }
+        if let Some(notice) = laps.take_notice() {
+            complain(&notice);
+        } else if laps.is_saving() {
+            complain("the last laps weren't saved");
+        }
+        if !store.finish(most) || !is_saved {
+            complain("the last changes of the settings or the car's setup weren't saved");
+        }
         // The session has dropped its tape, so the last recording is complete.
         (timing, writer.map_or(Vec::new(), |writer| writer.finish()))
     }
@@ -198,6 +214,9 @@ impl<'a> Game<'a> {
         if !self.session.change_car(car, file) {
             return self.warn(String::from("The car stays as it was, since the setup makes no valid one"));
         }
+        // The session's next car, also if that is still on its way.
+        let last = laps::Car::clone(self.laps.last_car());
+        self.laps.expect_car(Arc::new(laps::Car { info: info.clone(), setup: self.setups.written(), ..last }));
         match &mut self.reload {
             Reload::Waiting { info: next, .. } => *next = info,
             _ => self.info = info,
@@ -388,7 +407,9 @@ impl<'a> Game<'a> {
                     Ok(Worn { car, file, info }) => {
                         // The session may take it at once, but the laps hear of that only in this thread.
                         if self.session.change_car(car, file) {
-                            self.laps.expect_car(of_car);
+                            let (name, setup) = (String::from(stem(path)), self.setups.written());
+                            let expected = laps::Car { name, number: of_car, info: info.clone(), setup };
+                            self.laps.expect_car(Arc::new(expected));
                             self.reload = Reload::Waiting { info, shapes, file: number };
                             return;
                         }
@@ -416,7 +437,11 @@ impl<'a> Game<'a> {
         self.notice_lost_recording();
         self.session.take_notes(&mut self.notes);
         log_laps(&self.notes);
-        self.laps.hear(&self.notes);
+        self.laps.hear(&self.notes, &recording::now());
+        self.laps.pass(&self.store);
+        if let Some(notice) = self.laps.take_notice() {
+            self.warn(notice);
+        }
         if let Some(complaint) = self.keeper.pass(&self.store, &self.settings, frame_time) {
             self.warn(complaint);
         }
@@ -538,10 +563,14 @@ impl<'a> Game<'a> {
         if own.against != self.against {
             self.against = own.against;
             say(&match own.against {
-                Some(ticks) => format!("The ghost drives a lap of {:.3} s", ticks as f64 * DT),
+                Some((laps::Rival::Earlier, ticks)) => {
+                    format!("The ghost drives a lap of {:.3} s from an earlier version", ticks as f64 * DT)
+                }
+                Some((_, ticks)) => format!("The ghost drives a lap of {:.3} s", ticks as f64 * DT),
                 None => String::from("There is no ghost"),
             });
         }
+        let has_ghost = self.settings.present().is_on(Setting::Ghost);
         let seen = match shown {
             Some(Shown { reading, aids, is_automatic, .. }) if self.has_guest => Seen {
                 reading,
@@ -556,14 +585,30 @@ impl<'a> Game<'a> {
                 reading,
                 laps: own.times,
                 race: race_of(&own),
-                ghost: own.ghost.map(|(car, there)| self.ghost(reading, car, there)),
+                ghost: own.ghost.filter(|_| has_ghost).map(|(car, there)| self.ghost(reading, car, there)),
                 aids: self.aids(),
                 is_automatic: self.is_automatic(),
                 has_display,
             },
         };
         let (frame_time, frames_per_second) = times;
+        // The camera's springs belong to the time in the picture.
+        let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
+        let frame_time = speed * frame_time;
         self.painter.paint(&seen, frame_time, frames_per_second, size)
+    }
+
+    /// The ghost of the next laps. `None` is the best lap.
+    pub fn pick_lap(&mut self, name: Option<&str>) {
+        self.laps.pick(&self.store, name);
+    }
+
+    pub fn delete_lap(&mut self, name: &str) {
+        self.laps.delete(&self.store, name);
+    }
+
+    pub fn film(&self, name: &str) -> Result<Film, Opening> {
+        self.laps.film(&self.store, name)
     }
 
     fn ghost(&self, reading: &Reading, car: Snapshot, there: f64) -> Ghost {
@@ -600,7 +645,12 @@ fn race_of(shown: &laps::Shown) -> Race {
         let laps::SectorEnd { number, ticks, against, is_valid, is_best } = end;
         Sector { number, ticks, against, is_valid, is_best }
     });
-    Race { rival: shown.against.map(|_| Rival::Best), gap: shown.gap, sector }
+    let rival = shown.against.map(|(rival, _)| match rival {
+        laps::Rival::Best => Rival::Best,
+        laps::Rival::Picked => Rival::Picked,
+        laps::Rival::Earlier => Rival::Earlier,
+    });
+    Race { rival, gap: shown.gap, sector }
 }
 
 fn volumes(values: &Values) -> Volumes {

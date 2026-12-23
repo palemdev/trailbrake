@@ -7,13 +7,59 @@ use tb_types::{Aids, Body, Lap, Phase, Snapshot, SurfaceKind, TrackInfo, TrackPo
 use timing::Timer;
 use trace::{Sample, Sampler, EVERY};
 
+mod files;
+
+use super::head::Head;
+use super::table::open;
 use super::*;
+use std::sync::Arc;
+use store::Store;
+use tb_types::{AxleInfo, CarInfo};
 
 const LENGTH: f64 = 600.0;
 const RADIUS: f64 = LENGTH / TAU;
 
 fn track() -> TrackInfo {
     TrackInfo { length: LENGTH, sector_starts: vec![200.0, 400.0], start: ZERO, start_facing: math::FORWARD }
+}
+
+const PHYSICS: u64 = 7;
+/// The sha of nothing in particular.
+const ROAD_NUMBER: u64 = 0xfeed_0000_0000_0001;
+
+fn road() -> Option<Road> {
+    Some(Road { name: String::from("ring"), number: ROAD_NUMBER, length: LENGTH })
+}
+
+fn info() -> CarInfo {
+    let axle = |position: f64| AxleInfo {
+        position,
+        track: 1.5,
+        wheel_radius: 0.31,
+        wheel_width: 0.205,
+        load_at_rest: 2700.0,
+        peak_slip_ratio: 0.08,
+        peak_slip_tangent: 0.11,
+        warm_from: 60.0,
+        warm_to: 100.0,
+    };
+    CarInfo {
+        front: axle(1.2),
+        rear: axle(-1.3),
+        mass_height: 0.45,
+        steering_lock: 0.6,
+        idle_speed: 90.0,
+        speed_limit: 700.0,
+        peak_torque: 210.5,
+        cylinders: 4,
+        shift_speeds: vec![20.0, 31.25],
+        gear_ratios: vec![3.1, 2.0, 1.4],
+    }
+}
+
+fn car(name: &str, number: u64) -> Arc<Car> {
+    let setup = String::from("[setup]\nname = Wet\n\n[values]\nfront_bar = 12000\n");
+    Arc::new(Car { name: String::from(name), number, info: info(), setup })
 }
 
 struct Drive {
@@ -34,7 +80,7 @@ impl Drive {
     /// 50 m before the line.
     fn new() -> Drive {
         let mut drive = Drive {
-            laps: Laps::new(Some(LENGTH), 1),
+            laps: Laps::new(road(), car("one", 1), PHYSICS, "Trailbrake test"),
             timer: Timer::new(&track()),
             sampler: Sampler::new(EVERY),
             notes: Vec::new(),
@@ -124,11 +170,17 @@ impl Drive {
         }
     }
 
+    fn now(&self) -> Now {
+        let seconds = 1_800_000_000 + self.time / 1000;
+        Now { seconds, stamp: format!("2027-01-15-{seconds}Z") }
+    }
+
     /// A frame of the game: its reading, then its notes.
     fn look(&mut self, share: f64) -> Shown {
         let reading = self.reading(share);
         if self.hears {
-            self.laps.hear(&self.notes);
+            let now = self.now();
+            self.laps.hear(&self.notes, &now);
             self.notes.clear();
         }
         self.laps.follow(&reading)
@@ -144,6 +196,11 @@ impl Drive {
         }
         self.look(1.0)
     }
+}
+
+/// `files.rt` can't say `ghost`, which is a word of Rattle there.
+fn ghost_of(shown: &Shown) -> Option<TrackPoint> {
+    shown.ghost.and_then(|(car, _)| car.place)
 }
 
 fn near(a: f64, b: f64, by: f64) -> bool {
@@ -299,7 +356,7 @@ fn each_car_has_its_own_laps() {
     drive.go(2.0 * LENGTH - 0.05, 50.0);
     drive.tick(50.0, true);
     drive.tick(50.0, true);
-    drive.laps.expect_car(2);
+    drive.laps.expect_car(car("two", 2));
     drive.jump(Jump::Reload, 10.0);
     let shown = drive.look(1.0);
     assert!(shown.times.unwrap().best.is_none() && shown.ghost.is_none());
@@ -308,7 +365,7 @@ fn each_car_has_its_own_laps() {
     let shown = drive.go(2.5 * LENGTH, 30.0);
     assert!(is_lap(shown.times.unwrap().best, 20_000));
     // Back to the first car, which had the quicker lap.
-    drive.laps.expect_car(1);
+    drive.laps.expect_car(car("one", 1));
     drive.jump(Jump::Reload, -10.0);
     let shown = drive.go(300.0, 50.0);
     assert!(near(shown.times.unwrap().best.unwrap() as f64, 12_000.0, 20.0) && near(shown.gap.unwrap(), 0.0, 25.0));
@@ -320,7 +377,7 @@ fn another_car_before_the_line_does_not_have_the_last_ones_best() {
     drive.go(LENGTH, 40.0);
     drive.jump(Jump::Reset, -50.0);
     assert!(drive.look(1.0).times.unwrap().best.is_some());
-    drive.laps.expect_car(2);
+    drive.laps.expect_car(car("two", 2));
     drive.jump(Jump::Reload, -40.0);
     assert!(drive.look(1.0).times.unwrap().best.is_none());
 }
@@ -424,7 +481,7 @@ fn a_ghost_that_is_done_rolls_on_and_fades() {
         drive.tick(20.0, true);
     }
     let shown = drive.look(1.0);
-    assert!(shown.ghost.is_none() && shown.gap.is_some() && is_lap(shown.against, 15_000));
+    assert!(shown.ghost.is_none() && shown.gap.is_some() && shown.against.unwrap().0 == Rival::Best && is_lap(shown.against.map(|rival| rival.1), 15_000));
 }
 
 /// While the session goes on between a reading and its notes, the notes know more than the reading.
@@ -435,7 +492,7 @@ fn notes_that_are_ahead_of_the_reading_change_nothing_yet() {
     let reading = drive.reading(1.0);
     drive.tick(40.0, true);
     drive.tick(40.0, true);
-    drive.laps.hear(&drive.notes);
+    drive.laps.hear(&drive.notes, &Now::default());
     drive.notes.clear();
     assert!(drive.laps.follow(&reading).times.unwrap().best.is_none());
     let shown = drive.look(1.0);
@@ -459,4 +516,97 @@ fn a_ghost_that_is_near_is_not_in_the_way() {
 fn a_car_is_the_same_whatever_its_comments_say() {
     assert!(number_of_car("[body]\nmass = 5 # kg\n") == number_of_car("[body]\r\n\r\nmass = 5"));
     assert!(number_of_car("[body]\nmass = 5") != number_of_car("[body]\nmass = 6"));
+    assert!(number_of_car("[body]\nmass = 5") == number_of_car("[body]\nmass = 5\n[steady]\nfront_axle.spring = 7"));
+}
+
+#[test]
+fn a_track_is_the_same_under_another_name() {
+    let one = "[track]\nname = A\nstart = 5\nwidth = 9\n[trees]\n1, 2\n";
+    assert!(number_of_track(one) == number_of_track("[track]\nname = B\nstart = 6\nwidth = 9\n"));
+    assert!(number_of_track(one) != number_of_track("[track]\nname = A\nstart = 5\nwidth = 10\n"));
+}
+
+#[test]
+fn without_a_folder_only_the_best_laps_stay_in_memory() {
+    let store = Store::new(None);
+    let mut drive = Drive::new();
+    drive.laps.pass(&store);
+    drive.go(0.001, 40.0);
+    for i in 0..15 {
+        drive.go(LENGTH * (i + 1) as f64 + 0.001, 30.0 + 0.5 * i as f64);
+        drive.laps.pass(&store);
+    }
+    let list = drive.laps.list();
+    assert!(list.lines.len() == 10 && !drive.laps.is_saving() && drive.laps.take_notice().is_none());
+    assert!(drive.laps.film(&store, &list.lines[9].name).is_ok());
+}
+
+#[test]
+fn a_head_comes_back_whole() {
+    let head = head();
+    let text = head.text();
+    let back = Head::of(&text).unwrap();
+    let expected = Head { car: Car { setup: String::new(), ..head.car.clone() }, setup_name: String::from("Wet"), ..head };
+    assert!(back == expected);
+}
+
+fn head() -> Head {
+    Head {
+        rules: Rules { physics: u64::MAX, car: 1, track: 0x8000_0000_0000_0000 },
+        track: String::from("ring"),
+        car: Car::clone(&car("one", 1)),
+        setup_name: String::new(),
+        program: String::from("Trailbrake 0.3 (abc)"),
+        time: 1_800_000_000,
+        ticks: 95_123,
+        splits: vec![30_000, 30_001, 35_122],
+        aids: Aids { has_abs: true, has_traction_control: false },
+        is_automatic: true,
+    }
+}
+
+/// Whatever is in the folder, the game goes on. A panic would end it on Windows, also on another thread.
+#[test]
+fn any_bytes_are_a_lap_or_none() {
+    let text = head().text();
+    let mut state = 1u32;
+    let mut random = |below: usize| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as usize % below
+    };
+    let letters: Vec<char> = text.chars().collect();
+    let others = ['-', '9', '0', 'e', '.', ',', '=', '\n', ' ', 'n'];
+    for _ in 0..3000 {
+        let mut changed = letters.clone();
+        for _ in 0..1 + random(3) {
+            let at = random(changed.len());
+            match random(3) {
+                0 => changed[at] = others[random(others.len())],
+                1 => changed.truncate(at + 1),
+                _ => changed.insert(at, others[random(others.len())]),
+            }
+        }
+        let changed: String = changed.into_iter().collect();
+        if let Some(head) = Head::of(&changed) {
+            assert!(head.ticks > 0 && !head.splits.is_empty() && !head.car.info.gear_ratios.is_empty());
+        }
+    }
+    let mut drive = Drive::new();
+    drive.go(LENGTH + 1.0, 40.0);
+    let film = drive.laps.film(&Store::new(None), &drive.laps.list().lines[0].name).ok().unwrap();
+    let ticks = film.path.end() - film.path.start();
+    let good = Head { ticks, splits: vec![ticks], ..head() };
+    let bytes = trace::file::write(&good.text(), &film.path).unwrap();
+    assert!(open(&bytes, LENGTH).is_some() && open(&bytes, 0.0).is_none());
+    for _ in 0..400 {
+        let mut changed = bytes.clone();
+        for _ in 0..1 + random(3) {
+            let at = random(changed.len());
+            changed[at] ^= 1 << random(8);
+        }
+        if random(4) == 0 {
+            changed.truncate(random(bytes.len()));
+        }
+        let _ = open(&changed, LENGTH);
+    }
 }

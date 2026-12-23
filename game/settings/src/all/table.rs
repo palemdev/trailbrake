@@ -12,6 +12,7 @@ pub enum Setting {
     Fullscreen,
     SpeedUnit,
     Camera,
+    Ghost,
     FrameRate,
     Volume,
     EngineVolume,
@@ -20,7 +21,7 @@ pub enum Setting {
     MouseSpeed,
 }
 
-pub(super) const COUNT: usize = 12;
+pub(super) const COUNT: usize = 13;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -31,6 +32,7 @@ impl Setting {
         Setting::Fullscreen,
         Setting::SpeedUnit,
         Setting::Camera,
+        Setting::Ghost,
         Setting::FrameRate,
         Setting::Volume,
         Setting::EngineVolume,
@@ -106,6 +108,14 @@ impl Setting {
                     labels: &["Behind the car", "In the cockpit", "On the bonnet", "From above"],
                 },
                 default: 0.0,
+            },
+            Setting::Ghost => Row {
+                tab: Tab::Display,
+                name: "ghost",
+                label: "Show the ghost",
+                help: "The car of your best lap, or of one you picked. The gap to it is shown either way.",
+                range: Range::Switch,
+                default: 1.0,
             },
             Setting::FrameRate => Row {
                 tab: Tab::Display,

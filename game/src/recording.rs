@@ -301,12 +301,34 @@ pub fn stamp_of_now() -> String {
     stamp(seconds_since_1970())
 }
 
+/// For a lap that ends now.
+pub fn now() -> laps::Now {
+    let seconds = seconds_since_1970();
+    laps::Now { seconds, stamp: stamp(seconds) }
+}
+
 /// Such as `2026-12-23-141530Z`. The time is UTC, so it goes on evenly when clocks change.
 fn stamp(seconds: u64) -> String {
     let (year, month, day) = date(seconds / 86_400);
     let of_day = seconds % 86_400;
     let (hour, minute, second) = (of_day / 3600, of_day / 60 % 60, of_day % 60);
     format!("{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}Z")
+}
+
+/// How long ago that was, for people. After a month it is the day.
+pub fn ago(seconds: u64) -> String {
+    let passed = seconds_since_1970().saturating_sub(seconds);
+    match passed {
+        0..60 => String::from("just now"),
+        60..3600 => format!("{} min ago", passed / 60),
+        3600..86_400 => format!("{} h ago", passed / 3600),
+        86_400..172_800 => String::from("1 day ago"),
+        172_800..2_592_000 => format!("{} days ago", passed / 86_400),
+        _ => {
+            let (year, month, day) = date(seconds / 86_400);
+            format!("{year:04}-{month:02}-{day:02}")
+        }
+    }
 }
 
 fn is_our_name(name: &str) -> bool {

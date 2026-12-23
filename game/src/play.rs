@@ -12,9 +12,10 @@ use crate::statistics::{Start, Statistics};
 use crate::worn::{first, Worn};
 use crate::{picture, say, sound};
 use input::Devices;
-use laps::Laps;
+use laps::{Laps, Road};
 use replay::TrackFile;
 use session::{Reading, Session};
+use std::sync::Arc;
 use settings::{Opened, Setting};
 use setups::Setups;
 use std::thread;
@@ -82,12 +83,13 @@ fn driven(
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
     let mut painter = Painter::new(backend, &info, shapes)?;
     let mut track_for_script = None;
+    let mut road = None;
     let mut is_fullscreen = None;
     let mut devices = Devices::new();
     // The driver begins when ready, on the start screen.
     let waits = options.script.is_none() && !options.go;
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
-    let label = |track| Label { track, track_name, program: options.name.clone() };
+    let label = |track| Label { track, track_name: track_name.clone(), program: options.name.clone() };
     let own = Worn { car, file, info };
     let (session, writer, info) = match track {
         Some(making) => {
@@ -98,7 +100,8 @@ fn driven(
             };
             is_fullscreen = last_fullscreen;
             statistics.loaded(scenery.len(), vertices, longest_frame);
-            let NewTrack { track, file: track_file } = track;
+            let NewTrack { track, number, file: track_file } = track;
+            road = Some(Road { name: track_name.clone(), number, length: track.info().length });
             painter.show_track(track.clone(), scenery, outline);
             if options.script.is_some() {
                 track_for_script = Some(track.clone());
@@ -118,8 +121,13 @@ fn driven(
     };
     let mut script = options.script.map(|script| Driver::new(script, track_for_script));
     let mut pages = Pages::new(painter.letters(), &devices);
-    let length = painter.track().as_ref().map(|track| track.info().length);
-    let laps = Laps::new(length, number);
+    let own = laps::Car {
+        name: String::from(stem(&options.car)),
+        number,
+        info: info.clone(),
+        setup: setups.written(),
+    };
+    let laps = Laps::new(road, Arc::new(own), sim::PHYSICS, &options.name);
     let mut game = Game::new(options, session, painter, info, laps, writer, store, opened, setups);
     if let Some(is_fullscreen) = is_fullscreen {
         game.notice_fullscreen(is_fullscreen);
@@ -227,7 +235,11 @@ impl Run<'_, '_> {
             let mut shown = self.pages.shown();
             self.game.show(backend, &mut shown)?;
             let heard = match &shown {
-                Some(shown) if self.game.has_guest() => &shown.reading,
+                Some(shown) if self.game.has_guest() => {
+                    // Slower or faster, it would sound like another engine.
+                    let phase = if shown.speed == 1.0 { shown.reading.phase } else { Phase::Paused };
+                    &Reading { phase, ..shown.reading }
+                }
                 _ => &reading,
             };
             self.statistics.queued(self.game.feed(backend, self.devices, &reading, heard, frame_time));

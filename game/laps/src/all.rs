@@ -8,14 +8,29 @@
 //! gap, its sectors and its end are all compared with the same times. The ghost is where its car was after the same time,
 //! so whatever stops the lap's clock stops the ghost too.
 
+//!
+//! **Valid laps are files** in the player's folder, which `Laps::pass` reads and writes through the store. `head.rs` says
+//! what is in one besides the path, and `table.rs` which laps are kept. `list.rs` is for the pages.
+
+mod head;
+mod list;
 mod race;
 mod table;
 #[cfg(test)]
 mod tests;
 
-pub use race::{solidity, Laps, SectorEnd, Shown};
+pub use head::{Car, Rules};
+pub use list::{Film, Line, List, Opening, Timed};
+pub use race::{solidity, Laps, Now, Road, SectorEnd, Shown};
+pub use table::Rival;
 
-/// The number of a car's file. Laps of cars with different numbers aren't compared.
+/// The number of a car's file, before any setup. Laps of cars with different numbers aren't compared.
 pub fn number_of_car(text: &str) -> u64 {
-    tb_text::digest(text, &[])
+    // What a setup may change, and the setups that come with the car. They don't change the car without one.
+    tb_text::digest(text, &[("setup", ""), ("steady", ""), ("lively", "")])
+}
+
+/// The number of a track's file, without what a lap doesn't notice.
+pub fn number_of_track(text: &str) -> u64 {
+    tb_text::digest(text, &[("track", "name"), ("track", "start"), ("stands", ""), ("trees", "")])
 }

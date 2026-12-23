@@ -82,7 +82,7 @@ If the focus or the gamepad in use is lost on a page, repeats, a dragged slider 
 | Change a value | Left, right | Left, right | Click or drag the bar |
 | Back | B | Escape | "Back" at the bottom |
 | Tabs | Shoulders | Page up, page down | Click |
-| Second action, such as "default" | X | Delete | Click its hint |
+| Second action, such as "default" | X | Delete | Right click. A hint for it can't be clicked, since the pointer passes other items on the way there |
 | Continue, or drive from the start screen | Start | P, or what else pauses | |
 
 - Held directions repeat after 0.4 s, ten times a second. The stick counts from 60% of its way and lets go below 40%.
@@ -134,12 +134,12 @@ fn shown(&mut self) -> Option<Shown>;                           // another drive
 | Found | Then |
 |---|---|
 | No file, or a field is missing, as in an older one | Defaults, without a word |
-| Fields that this version doesn't know | They are written back as they were, so going back to an older version loses nothing. A field never changes its meaning: a new meaning gets a new name. |
-| A wrong line, or one out of range | Its default, and the start screen names the line. The file stays until the player changes something, and is then renamed to `settings.txt.damaged` before the new one is written. |
+| Fields that this version doesn't know | They are written back as they were, so going back to an older version loses nothing. Only a control whose key got another job here loses it, or two jobs would cost the player all keys in the newer version. A field never changes its meaning: a new meaning gets a new name. |
+| A wrong line, or one out of range | Its default, and the start screen names the line. The file stays until the player changes something. Then the game looks at it again: if somebody has corrected it, that counts for all that the player hasn't changed. Otherwise a copy goes to `settings.txt.damaged`, and only then the new one takes its place, so that a full disk or a crash costs nothing that was right. |
 | A control that the file says nothing about, such as a new one, whose own key has another job by now | It gets a free key, and nothing else changes |
-| Keys that clash, a control without one; a file that isn't text or is over 64 KiB | All keys get their defaults, and in the last two cases everything does. The rest is as for a wrong line. |
-| It can't be read in three tries or within 1 s, or can't be renamed | Defaults or what was read, a message, and nothing is saved in this run |
-| Saving fails, or there is no folder | Settings hold until the game ends. One message, and another try with the next change. |
+| Keys that clash, a control without one; a file that isn't text, or is over 64 KiB and is then renamed | All keys get their defaults, and in the last two cases everything does. The rest is as for a wrong line. |
+| It can't be read in three tries or within 1 s, or is too large and can't be renamed | Defaults or what was read, a message, and nothing is saved in this run |
+| Saving fails, or there is no folder | Settings hold until the game ends. One message, and another try with the next change and at the end. |
 
 It is saved one second after the last change, and at the end. The table counts its changes, and a save that ends confirms only those it was given, so a change during a save is saved after it. The end waits for up to 2 s, and the log says if something wasn't saved.
 
@@ -155,7 +155,7 @@ ticket.take() -> Option<Result<Answer, Problem>> // each frame; Missing, TooLarg
 ```
 
 - **One thread does everything in order,** so a read sees the write before it. At most 64 requests wait, and one more is Busy at once. A dropped ticket's answer is thrown away. `list` gives names, sizes and times.
-- **Write, sync, rename,** with the file closed before the rename. The new file's name has the process id until then, so two games at once can't mix their files: the last one saved counts. On Windows a virus scanner may hold a file, so a rename is tried three times, 25 ms apart. What a crash leaves over is removed at a later start, once it is a minute old, since another game may be writing it.
+- **Write, sync, rename,** with the file closed before the rename. The new file's name has the process id until then, so two games at once can't mix their files: the last one saved counts. On Windows a virus scanner may hold a file, so a rename is tried three times, 25 ms apart. What a crash leaves over is removed at a later start, once it is a minute old, since another game may be writing it. That happens after the first answer, and stops after 10,000 files, since `--data` may name any folder.
 - **Names** have up to four parts of letters, digits and hyphens, each at most 64 long, in small letters on the disk so that case makes no difference, and none that Windows reserves. The package that owns a kind checks the contents. Recordings go on through their own writer, since they grow while one drives, and no page lists them.
 
 ## 4. Steps
@@ -173,6 +173,14 @@ ticket.take() -> Option<Result<Answer, Problem>> // each frame; Missing, TooLarg
 | 7 | all | A review by an agent that hasn't worked on it, which plants bugs; PLAN.md's table of states, README, ITCH, NEWS; `tools/install-test` | Every planted bug is noticed. `ci.sh`, `game/check.sh`, `tools/windows/check --window`. A list of 100 rows costs the main thread at most 0.3 ms in 99 of 100 frames. |
 
 Step 1 comes first and waits for nobody. 2a, 2b and 2c run in parallel. 3 needs 2a, 4 needs 2 and 3, and 6 can run beside 5. The other plans can write pages after 1 and store files after 2b.
+
+### What the review found
+
+Ten faults and 16 of 30 planted bugs that no test noticed, on 2026-12-24. All ten are fixed, and 15 of the 16 are noticed now. No test can notice a missing sync without a power cut. What stays as it is:
+
+- F5 and F11 do nothing while the game loads, which takes half a second.
+- A `settings.txt` that is a symbolic link becomes a plain file with the first save, since a rename replaces the link.
+- Each movement of the mouse costs up to 8 us on today's pages, but 63 us on a list of 100 rows. With a mouse of 1000 Hz that is 1 ms in a frame of 60 Hz. Whoever makes the first long list, such as the laps, should let only the last movement in a frame count.
 
 ## 5. Shared changes
 

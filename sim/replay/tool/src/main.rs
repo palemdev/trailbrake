@@ -1,47 +1,49 @@
 //! Records a drive to a file, plays it back, and says where it comes out differently.
 //!
 //!     tool record FILE CAR [OTHER_CAR]     drives for a minute; with another car, it goes on with that one midway
-//!     tool play FILE CAR...                plays it, with the car files that it needs, and compares the hashes
-//!     tool hashes FILE FROM TO CAR...      the hash of the state after each of these ticks, counted from 1
-//!     tool state FILE TICK CAR...          the whole state after that tick
-//!     tool time FILE CAR...                what recording this drive costs the thread that simulates
+//!     tool play FILE                       plays it, and compares the hashes
+//!     tool hashes FILE FROM TO             the hash of the state after each of these ticks, counted from 1
+//!     tool state FILE TICK                 the whole state after that tick
+//!     tool time FILE                       what recording this drive costs the thread that simulates
+//!
+//! With `--on TRACK` the road is that track file, and without it the flat plane. A recording has its cars with it, but
+//! of the track only the name and the hash.
 //!
 //! `play` exits with 1 if the drive comes out differently or if the file is damaged. A file that is only cut off is
-//! fine. The road is the flat plane.
+//! fine.
 
 mod drive;
 
-use replay::{End, FileHash, Header, Player, Recorder, Recording};
+use drive::Place;
+use replay::{CarFile, End, Header, Player, Recorder, Recording, TrackFile};
 use sim::{Car, State};
 use std::fs::File;
 use std::hint::black_box;
 use std::io::{self, BufWriter, Write};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
-use tb_types::{ControlInput, Plane, DT};
+use tb_types::{ControlInput, Plane, Road, DT};
+use track::Track;
 
 const USAGE: &str = "usage: tool record FILE CAR [OTHER_CAR]
-       tool play FILE CAR...
-       tool hashes FILE FROM TO CAR...
-       tool state FILE TICK CAR...
-       tool time FILE CAR...";
+       tool play FILE
+       tool hashes FILE FROM TO
+       tool state FILE TICK
+       tool time FILE
+Each can end with --on TRACK.";
 /// The recording's name for what wrote it. The bits go by the physics, so the hashes tell the rest.
 const PROGRAM: &str = "sim/replay/tool";
 
-type Cars = Vec<(FileHash, Car)>;
+type Cars = Vec<(CarFile, Car)>;
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
-    let done = match (word(&words, 1), words.len()) {
-        ("record", 4 | 5) => record(&words[2], &words[3..]),
-        ("play", 4..) => play(&words[2], &words[3..]),
-        ("hashes", 6..) => hashes(&words[2], &words[3], &words[4], &words[5..]),
-        ("state", 5..) => state(&words[2], &words[3], &words[4..]),
-        ("time", 4..) => time(&words[2], &words[3..]),
-        _ => {
-            eprintln!("{USAGE}");
-            return ExitCode::from(2);
-        }
+    let end = words.len();
+    let done = if end > 2 && words[end - 2] == "--on" {
+        on_track(&words[end - 1]).and_then(|place| run(place, &words[..end - 2]))
+    } else {
+        run(Place { road: Plane::FLAT, track: TrackFile::none(), start: None }, &words)
     };
     match done {
         Ok(true) => ExitCode::SUCCESS,
@@ -51,6 +53,25 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+fn run<R: Road>(place: Place<R>, words: &[String]) -> Result<bool, String> {
+    match (word(words, 1), words.len()) {
+        ("record", 4 | 5) => record(place, &words[2], &words[3..]),
+        ("play", 3) => play(place, &words[2]),
+        ("hashes", 5) => hashes(place, &words[2], &words[3], &words[4]),
+        ("state", 4) => state(place, &words[2], &words[3]),
+        ("time", 3) => time(place, &words[2]),
+        _ => Err(String::from(USAGE)),
+    }
+}
+
+fn on_track(path: &str) -> Result<Place<Track>, String> {
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let road = track::parse_track(&text).map_err(|error| format!("{path}: {error}"))?;
+    let name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path);
+    let start = Some((road.info().start, road.info().start_facing));
+    Ok(Place { road, track: TrackFile::new(name, text.as_bytes()), start })
 }
 
 fn word(words: &[String], at: usize) -> &str {
@@ -66,23 +87,25 @@ fn load(paths: &[String]) -> Result<Cars, String> {
     for path in paths {
         let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
         let car = car_file::parse_car(&text).map_err(|error| format!("{path}: {error}"))?;
-        cars.push((FileHash::of(text.as_bytes()), car));
+        let file = CarFile::new(&text).ok_or_else(|| format!("{path}: it is too long for a recording"))?;
+        cars.push((file, car));
     }
     Ok(cars)
 }
 
-fn open(path: &str, cars: &[String]) -> Result<Player<Plane>, String> {
+fn open<R: Road>(place: Place<R>, path: &str) -> Result<Player<R>, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
     let recording = Recording::open(bytes).map_err(|error| format!("{path}: {error}"))?;
-    Player::new(recording, load(cars)?, FileHash::NO_FILE, Plane::FLAT).map_err(|error| format!("{path}: {error}"))
+    Player::new(recording, place.track.hash, place.road).map_err(|error| format!("{path}: {error}"))
 }
 
-fn record(path: &str, cars: &[String]) -> Result<bool, String> {
+fn record<R: Road>(place: Place<R>, path: &str, cars: &[String]) -> Result<bool, String> {
     let cars = load(cars)?;
+    let header = Header { car: cars[0].0.clone(), track: place.track.clone(), program: String::from(PROGRAM) };
     let mut file = BufWriter::new(File::create(path).map_err(|error| format!("{path}: {error}"))?);
     let mut result = Ok(());
     let mut size = 0;
-    let ticks = drive::drive(&cars, header(&cars), |block| {
+    let ticks = drive::drive(&place, &cars, &header, |block| {
         size += block.len();
         if result.is_ok() {
             result = file.write_all(block);
@@ -93,12 +116,8 @@ fn record(path: &str, cars: &[String]) -> Result<bool, String> {
     Ok(true)
 }
 
-fn header(cars: &Cars) -> Header {
-    Header { car: cars[0].0, track: FileHash::NO_FILE, program: String::from(PROGRAM) }
-}
-
-fn play(path: &str, cars: &[String]) -> Result<bool, String> {
-    let mut player = open(path, cars)?;
+fn play<R: Road>(place: Place<R>, path: &str) -> Result<bool, String> {
+    let mut player = open(place, path)?;
     let (size, ticks) = (player.recording().len(), player.recording().ticks());
     let seconds = ticks as f64 * DT;
     println!("recorded by {}", player.recording().header().program);
@@ -132,8 +151,8 @@ fn number(word: &str) -> Result<u64, String> {
 }
 
 /// Calls `each` with the count and the state after every tick from the first of these to the last.
-fn visit(
-    player: &mut Player<Plane>,
+fn visit<R: Road>(
+    player: &mut Player<R>,
     from: u64,
     to: u64,
     mut each: impl FnMut(u64, &State) -> io::Result<()>,
@@ -151,16 +170,16 @@ fn visit(
     Ok(())
 }
 
-fn hashes(path: &str, from: &str, to: &str, cars: &[String]) -> Result<bool, String> {
-    let mut player = open(path, cars)?;
+fn hashes<R: Road>(place: Place<R>, path: &str, from: &str, to: &str) -> Result<bool, String> {
+    let mut player = open(place, path)?;
     let mut out = BufWriter::new(io::stdout());
     visit(&mut player, number(from)?, number(to)?, |tick, state| writeln!(out, "{tick} {:016x}", sim::hash(state)))?;
     out.flush().map_err(said)?;
     Ok(true)
 }
 
-fn state(path: &str, tick: &str, cars: &[String]) -> Result<bool, String> {
-    let mut player = open(path, cars)?;
+fn state<R: Road>(place: Place<R>, path: &str, tick: &str) -> Result<bool, String> {
+    let mut player = open(place, path)?;
     let tick = number(tick)?;
     let mut out = BufWriter::new(io::stdout());
     visit(&mut player, tick, tick, |_, state| writeln!(out, "{state:#?}"))?;
@@ -169,8 +188,8 @@ fn state(path: &str, tick: &str, cars: &[String]) -> Result<bool, String> {
 }
 
 /// Records the same ticks again from memory, without the simulation or the jumps in between.
-fn time(path: &str, cars: &[String]) -> Result<bool, String> {
-    let mut player = open(path, cars)?;
+fn time<R: Road>(place: Place<R>, path: &str) -> Result<bool, String> {
+    let mut player = open(place, path)?;
     let first = *player.recording().first();
     let mut ticks: Vec<(ControlInput, State)> = Vec::new();
     let mut seen = 0;

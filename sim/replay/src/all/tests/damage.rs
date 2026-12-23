@@ -7,7 +7,7 @@ use tb_types::ControlInput;
 use super::*;
 
 /// Plays all there is, and compares each tick that has a check behind it.
-fn play(recording: Recording, session: &Session) {
+fn play(recording: Recording, session: &Session<Plane>) {
     let (ticks, checked) = (recording.ticks(), recording.checked_ticks());
     let mut player = player(recording);
     while let Some(played) = player.advance() {
@@ -19,12 +19,22 @@ fn play(recording: Recording, session: &Session) {
     assert!(player.divergence().is_none());
 }
 
+/// Bytes before the entries.
+fn header_length() -> usize {
+    Recorder::new(&header(), &sim::initial(&car())).flush().len()
+}
+
+/// No entry is longer than a reload.
+fn longest_entry() -> usize {
+    car_file().text().len() + 1000
+}
+
 /// Each length of the file is readable, and has all ticks that were written whole.
 #[test]
 fn a_cut_loses_only_what_follows() {
     let mut session = full_session();
     let file = session.finish();
-    let start = Recorder::new(&header(), &sim::initial(&car())).flush().len();
+    let (start, longest) = (header_length(), longest_entry());
     let mut last = 0;
     let mut blocks = session.blocks.iter();
     let mut next_block = blocks.next();
@@ -37,7 +47,7 @@ fn a_cut_loses_only_what_follows() {
         }
         let recording = opened.unwrap();
         assert!(recording.end() == End::Cut);
-        assert!(recording.ticks() >= last && recording.len() <= length && length - recording.len() < 400);
+        assert!(recording.ticks() >= last && recording.len() <= length && length - recording.len() < longest);
         assert!(recording.ticks() - recording.checked_ticks() <= 1000);
         last = recording.ticks();
         if let Some((written, ticks)) = next_block {
@@ -59,20 +69,21 @@ fn a_cut_loses_only_what_follows() {
 fn a_changed_byte_is_noticed() {
     let mut session = full_session();
     let file = session.finish();
+    let (start, longest) = (header_length(), longest_entry());
     let mut random = Random(21);
     for round in 0..3000 {
         let mut changed = file.clone();
-        let at = if round < 600 { round } else { random.below(file.len()) };
+        let at = if round < 1000 { random.below(start) } else { random.below(file.len()) };
         changed[at] ^= 1 + random.below(255) as u8;
         let Ok(recording) = Recording::open(changed) else {
-            assert!(at < 600);
+            assert!(at < start);
             continue;
         };
         assert!(recording.end() != End::Finished);
         assert!(recording.checked_ticks() < session.hashes.len() as u64);
         if let End::Damaged { at: noticed } = recording.end() {
             assert!(recording.ticks() == recording.checked_ticks());
-            assert!(recording.len() <= at && noticed + 500 > at);
+            assert!(recording.len() <= at && noticed + longest > at);
         }
         if round % 30 == 0 && recording.end() != End::Cut {
             play(recording, &session);
@@ -86,15 +97,16 @@ fn survives_mutations() {
     let mut session = Session::new();
     let mut random = Random(33);
     session.drive(1300, &mut random);
-    session.reload(OTHER_CAR, other_car());
+    session.reload(other_car_file());
     session.drive(900, &mut random);
     let file = session.finish();
+    let start = header_length();
     let mut opened = 0;
     for round in 0..4000 {
         let mut changed = file.clone();
         for _ in 0..1 + random.below(4) {
             // Mostly behind the header, since nothing opens with a changed one.
-            let from = if random.below(10) == 0 { 0 } else { 600.min(changed.len()) };
+            let from = if random.below(10) == 0 { 0 } else { start.min(changed.len()) };
             let at = from + random.below(changed.len() - from + 1);
             match random.below(6) {
                 0 => changed.truncate(at),
@@ -118,12 +130,9 @@ fn survives_mutations() {
             assert!(recording.ticks() <= 1000 * (1 + recording.len() as u64 / 20));
             if round % 40 == 0 {
                 let checked = recording.checked_ticks();
-                if let Ok(mut player) =
-                    Player::new(recording, vec![(CAR, car()), (OTHER_CAR, other_car())], TRACK, FLAT)
-                {
-                    while player.advance().is_some() {
-                        assert!(player.ticks() > checked || player.divergence().is_none());
-                    }
+                let mut player = player(recording);
+                while player.advance().is_some() {
+                    assert!(player.ticks() > checked || player.divergence().is_none());
                 }
             }
         }
@@ -226,19 +235,66 @@ fn other_formats_are_refused() {
         Recording::open(changed).err().unwrap()
     };
     assert!(with(0, b'X') == OpenError::NotARecording);
-    assert!(with(4, 2) == OpenError::OtherVersion(2));
-    assert!(with(5, 1) == OpenError::OtherVersion(257));
-    // The description of the fields, the hashes, and the length and the letters of the program's name.
+    assert!(with(4, 1) == OpenError::OtherVersion(1));
+    assert!(with(5, 1) == OpenError::OtherVersion(258));
     assert!(with(6, file[6] ^ 1) == OpenError::OtherFields);
-    assert!(with(14, file[14] ^ 1) == OpenError::Damaged);
-    assert!(with(22, file[22] ^ 1) == OpenError::Damaged);
-    assert!(with(30, 255) == OpenError::Damaged);
-    assert!(with(33, 255) == OpenError::Damaged);
-    assert!(with(34, 0xff) == OpenError::Damaged);
+    // The car's hash, the highest byte of its text's length, its text, and what follows it: the track's hash and its
+    // name's length, and the program's name with a letter that isn't UTF-8.
+    let track = 26 + car_file().text().len();
+    for at in [14, 25, 26, track, track + 8, track + 16] {
+        assert!(with(at, 0xff) == OpenError::Damaged);
+    }
     assert!(Recording::open(Vec::new()).err() == Some(OpenError::NotARecording));
     // Something after the end.
     let mut longer = file.clone();
     longer.push(0);
     let recording = Recording::open(longer).unwrap();
     assert!(recording.end() == End::Damaged { at: file.len() } && recording.len() == file.len());
+}
+
+/// Everything is right but the text. The checksum is too, as in a file from somebody who knows the format, or from a
+/// program whose cars had other parts.
+#[test]
+fn a_car_that_cant_be_read_is_damage() {
+    let state = sim::initial(&car());
+    let text = car_file().text().replace("sprung_mass = 880", "sprung_mass = -1");
+    let odd = [String::new(), String::from("not a car"), text, "[a]\n".repeat(2000), "a = b\n".repeat(2000)];
+    for text in odd {
+        let file = CarFile::new(&text).unwrap();
+        let recorder = Recorder::new(&Header { car: file.clone(), ..header() }, &state);
+        assert!(Recording::open(recorder.finish()).err() == Some(OpenError::Damaged));
+
+        // In a reload, all that comes before the last check still plays.
+        let mut session = Session::new();
+        session.drive(1500, &mut Random(4));
+        session.recorder.jump(Jump::Reload(file), &state);
+        session.recorder.tick(&ControlInput::NONE, &state);
+        let recording = Recording::open(session.finish()).unwrap();
+        assert!(matches!(recording.end(), End::Damaged { .. }) && recording.ticks() == 1000);
+        assert!(recording.reloads().next().is_none());
+        play(recording, &session);
+    }
+}
+
+#[test]
+fn a_car_file_that_is_too_long_is_damage() {
+    let text = "#".repeat(64 * 1024 + 1);
+    let lines = "\n".repeat(2001);
+    for text in [text, lines] {
+        let recording = with_entries(|to| {
+            to.write_u8(4);
+            to.write_u64(0);
+            to.write_u64(FileHash::of(text.as_bytes()).0);
+            let _ = to.write_bytes(text.as_bytes(), u32::MAX);
+        });
+        assert!(matches!(recording.end(), End::Damaged { .. }));
+    }
+    // A length of 4 GB with nothing behind it.
+    let recording = with_entries(|to| {
+        to.write_u8(4);
+        to.write_u64(0);
+        to.write_u64(0);
+        to.write_u32(u32::MAX);
+    });
+    assert!(matches!(recording.end(), End::Damaged { .. }));
 }

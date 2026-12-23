@@ -121,8 +121,11 @@ fn a_long_name_is_cut_between_characters() {
     // 63 bytes, and then two that don't fit whole.
     let mut long = "x".repeat(63);
     long.push('é');
-    let mut file = Recorder::new(&Header { program: long, ..header() }, &sim::initial(&car())).finish();
-    assert!(Recording::open(file.clone()).unwrap().header().program == "x".repeat(63));
+    let track = TrackFile { name: long.clone(), hash: FileHash(5) };
+    let mut file = Recorder::new(&Header { program: long, track, ..header() }, &sim::initial(&car())).finish();
+    let recording = Recording::open(file.clone()).unwrap();
+    assert!(recording.header().program == "x".repeat(63));
+    assert!(recording.header().track == TrackFile { name: "x".repeat(63), hash: FileHash(5) });
     file.truncate(50);
     assert!(Recording::open(file).err() == Some(OpenError::TooShort));
 }

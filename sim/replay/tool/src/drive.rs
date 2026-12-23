@@ -1,15 +1,32 @@
 //! A drive by a script, with all that a session does to a car: ticks, resets, a fault and its recovery, and a reload.
 
-use math::{clamp, toward, FORWARD};
-use replay::{FileHash, Header, Jump, Recorder};
+use math::{clamp, toward, Vec3, FORWARD};
+use replay::{CarFile, Header, Jump, Recorder, TrackFile};
 use sim::{Car, State};
-use tb_types::{ControlInput, Plane, DT};
+use tb_types::{ControlInput, Road, DT};
 
-const ROAD: Plane = Plane::FLAT;
 /// A frame of the screen, in ticks. The driver's hands are looked at once per frame.
 const FRAME: u64 = 7;
 
-struct Session<'a, W> {
+/// Where it drives.
+pub struct Place<R> {
+    pub road: R,
+    pub track: TrackFile,
+    /// Where a track has the car begin, and where the car looks there. The plane has no such place.
+    pub start: Option<(Vec3, Vec3)>,
+}
+
+impl<R: Road> Place<R> {
+    fn initial(&self, car: &Car) -> State {
+        match self.start {
+            Some((point, facing)) => sim::standing(car, &self.road, point, facing),
+            None => sim::initial(car),
+        }
+    }
+}
+
+struct Session<'a, R, W> {
+    place: &'a Place<R>,
     car: &'a Car,
     state: State,
     /// The last state without a fault.
@@ -18,7 +35,7 @@ struct Session<'a, W> {
     write: W,
 }
 
-impl<W: FnMut(&[u8])> Session<'_, W> {
+impl<R: Road, W: FnMut(&[u8])> Session<'_, R, W> {
     fn keep(&mut self, block: Option<Vec<u8>>) {
         if let Some(block) = block {
             (self.write)(&block);
@@ -27,7 +44,7 @@ impl<W: FnMut(&[u8])> Session<'_, W> {
     }
 
     fn tick(&mut self, input: &ControlInput) {
-        let result = sim::step(self.car, &ROAD, &mut self.state, input);
+        let result = sim::step(self.car, &self.place.road, &mut self.state, input);
         let block = self.recorder.tick(input, &self.state);
         self.keep(block);
         if result.is_ok() {
@@ -35,7 +52,7 @@ impl<W: FnMut(&[u8])> Session<'_, W> {
             return;
         }
         let body = &self.good.chassis;
-        let mut state = sim::standing(self.car, &ROAD, body.position, body.orientation.rotate(FORWARD));
+        let mut state = sim::standing(self.car, &self.place.road, body.position, body.orientation.rotate(FORWARD));
         state.tick = self.good.tick;
         self.jump(Jump::Recovery, state);
     }
@@ -53,14 +70,14 @@ impl<W: FnMut(&[u8])> Session<'_, W> {
 
 /// Drives for a minute with the first car, and from 40 s on with the last. It gives each block to `write`, and the
 /// number of ticks at the end.
-pub fn drive(cars: &[(FileHash, Car)], header: Header, write: impl FnMut(&[u8])) -> u64 {
-    let first = sim::initial(&cars[0].1);
-    let mut session =
-        Session { car: &cars[0].1, state: first, good: first, recorder: Recorder::new(&header, &first), write };
+pub fn drive<R: Road>(place: &Place<R>, cars: &[(CarFile, Car)], header: &Header, write: impl FnMut(&[u8])) -> u64 {
+    let first = place.initial(&cars[0].1);
+    let recorder = Recorder::new(header, &first);
+    let mut session = Session { place, car: &cars[0].1, state: first, good: first, recorder, write };
     let mut hands = Hands { stick: 0.0, input: ControlInput::NONE };
     for tick in 0..60_000 {
         match tick {
-            20_300 => session.jump(Jump::Reset, sim::initial(session.car)),
+            20_300 => session.jump(Jump::Reset, place.initial(session.car)),
             32_100 => {
                 // Faster than any car, so the next step faults.
                 let mut wrong = session.state;
@@ -70,7 +87,7 @@ pub fn drive(cars: &[(FileHash, Car)], header: Header, write: impl FnMut(&[u8]))
             40_000 => {
                 let last = cars.len() - 1;
                 session.car = &cars[last].1;
-                session.jump(Jump::Reload(cars[last].0), session.state);
+                session.jump(Jump::Reload(cars[last].0.clone()), session.state);
             }
             _ => {}
         }

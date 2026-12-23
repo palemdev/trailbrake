@@ -10,6 +10,7 @@ rattle_binary(
         "//sim/math",
         "//sim/replay",
         "//sim/sim",
+        "//sim/track",
         "//types:tb_types",
         "@rattle//library/std",
     ],

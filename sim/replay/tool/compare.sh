@@ -1,9 +1,11 @@
 #!/bin/bash
 # Checks that two builds of the tool record the same bytes, and that each plays the other's recording to the last bit.
 # If not, it names the first tick that differs and the numbers in it.
-#   compare.sh RATTLE STOCK    such as bazel-bin/sim/replay/tool/tool and sim/target/replay_tool
+#   compare.sh RATTLE STOCK [TRACK]    such as bazel-bin/sim/replay/tool/tool and sim/target/replay_tool
+# The road is the flat plane, or the track file.
 set -euo pipefail
-rattle=$(realpath "$1") stock=$(realpath "$2")
+rattle=$(realpath "$1") stock=$(realpath "$2") on=()
+[ $# -lt 3 ] || on=(--on "$(realpath "$3")")
 cd "$(dirname "$0")/../../.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -16,13 +18,13 @@ if cmp -s "${cars[@]}"; then
 fi
 
 failed=0
-"$rattle" record "$work/rattle" "${cars[@]}" >/dev/null
-"$stock" record "$work/stock" "${cars[@]}" >/dev/null
+"$rattle" record "$work/rattle" "${cars[@]}" "${on[@]}" >/dev/null
+"$stock" record "$work/stock" "${cars[@]}" "${on[@]}" >/dev/null
 cmp "$work/rattle" "$work/stock" || failed=1
 
 for from in rattle stock; do
     for by in rattle stock; do
-        if "${!by}" play "$work/$from" "${cars[@]}" >"$work/said"; then
+        if "${!by}" play "$work/$from" "${on[@]}" >"$work/said"; then
             continue
         fi
         failed=1
@@ -30,7 +32,7 @@ for from in rattle stock; do
         # The hash is there once a second. Both play that second again, and say the hash of each tick.
         read -r after by_tick < <(sed -nE 's/^DIVERGED after tick ([0-9]+) and by tick ([0-9]+):.*/\1 \2/p' "$work/said") || continue
         for each in rattle stock; do
-            "${!each}" hashes "$work/$from" $((after + 1)) "$by_tick" "${cars[@]}" >"$work/$each.hashes"
+            "${!each}" hashes "$work/$from" $((after + 1)) "$by_tick" "${on[@]}" >"$work/$each.hashes"
         done
         tick=$(diff "$work/rattle.hashes" "$work/stock.hashes" | sed -nE 's/^< ([0-9]+) .*/\1/p' | head -n 1 || true)
         if [ -z "$tick" ]; then
@@ -39,7 +41,7 @@ for from in rattle stock; do
         fi
         echo "  the first tick that differs is $tick, with - for Rattle's state and + for stock Rust's:"
         for each in rattle stock; do
-            "${!each}" state "$work/$from" "$tick" "${cars[@]}" >"$work/$each.state"
+            "${!each}" state "$work/$from" "$tick" "${on[@]}" >"$work/$each.state"
         done
         diff -U 2 "$work/rattle.state" "$work/stock.state" | tail -n +4 | head -n 40 || true
     done

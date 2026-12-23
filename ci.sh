@@ -24,7 +24,7 @@ if git grep -nE '\b(unproved|unproved_tests|axioms)\b *=' -- 'sim/*BUILD.bazel' 
 fi
 
 # The library's elementary functions give other bits with each compiler.
-tools/own_functions.py sim simlab types game/input/src game/session
+tools/own_functions.py sim simlab types text game/input/src game/session
 
 echo "== Build and prove"
 tools/rbuild ${1:+"$1"} build //...

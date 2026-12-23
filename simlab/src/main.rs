@@ -63,10 +63,7 @@ fn load(path: &str) -> Result<Car, String> {
     };
     match car_file::parse_car(&text) {
         Ok(car) => Ok(car),
-        Err(error) => {
-            let place = if error.line == 0 { String::new() } else { format!("line {}: ", error.line) };
-            Err(format!("{place}{}", error.message))
-        }
+        Err(error) => Err(format!("{error}")),
     }
 }
 

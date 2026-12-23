@@ -8,6 +8,13 @@ pub struct Lut {
     points: Vec<(f64, f64)>,
 }
 
+/// 0 everywhere.
+impl Default for Lut {
+    fn default() -> Lut {
+        Lut { points: vec![(0.0, 0.0)] }
+    }
+}
+
 impl Lut {
     /// `None` unless there is a point, all are finite, and the first numbers strictly increase.
     pub fn new(points: Vec<(f64, f64)>) -> Option<Lut> {

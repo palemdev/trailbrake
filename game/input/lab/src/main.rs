@@ -46,7 +46,7 @@ fn load(path: &str) -> Result<Car, String> {
     };
     match car_file::parse_car(&text) {
         Ok(car) => Ok(car),
-        Err(error) => Err(format!("line {}: {}", error.line, error.message)),
+        Err(error) => Err(format!("{error}")),
     }
 }
 

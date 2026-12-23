@@ -1,8 +1,9 @@
-//! These test `read_car` for what a file has to look like, since `parse_car` also asks the physics
-//! crates whether its values make sense.
+//! These test `read_car` for what a file has to look like, since `parse_car` also asks the physics crates whether its
+//! values make sense.
 
-use super::{DataError, is_known, parse_car, read_car};
+use super::{parse_car, read_car};
 use sim::Car;
+use tb_text::TextError;
 
 const VALID: &str = "\
 # A car.
@@ -107,7 +108,7 @@ relaxation_left = 0.46
 rolling_resistance = 0.014
 ";
 
-fn error_of(text: &str) -> DataError {
+fn error_of(text: &str) -> TextError {
     match read_car(text) {
         Ok(_) => panic!("the text was accepted"),
         Err(error) => error,
@@ -242,7 +243,6 @@ fn accepts_layout() {
     assert!(read_car(&VALID.replace("\n", "\r\n")).is_ok());
     assert!(read_car(&VALID.replace(" = ", "=")).is_ok());
     assert!(read_car(&VALID.replace("[", "  [ ")).is_ok());
-    assert!(!is_known("", "drag") && is_known("chassis", "drag"));
 }
 
 /// Marsaglia's xorshift, so that a failure repeats.
@@ -300,7 +300,7 @@ fn joined(a: &[char], b: &[char], c: &[char]) -> Vec<char> {
     all
 }
 
-fn check_result(text: &str, result: Result<Car, DataError>) -> bool {
+fn check_result(text: &str, result: Result<Car, TextError>) -> bool {
     match result {
         Ok(car) => {
             assert!(car.chassis.mass_height.is_finite() && !car.powertrain.gear_ratios.is_empty());

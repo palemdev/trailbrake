@@ -35,7 +35,7 @@ fn main() -> ExitCode {
 
 fn run(shaders: &str, car: &str, folder: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(car).map_err(|error| format!("{car}: {error}"))?;
-    let car = car_file::parse_car(&text).map_err(|error| format!("line {}: {}", error.line, error.message))?;
+    let car = car_file::parse_car(&text).map_err(|error| format!("{error}"))?;
 
     let letters = timed_letters();
     let config =

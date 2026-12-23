@@ -43,7 +43,7 @@ fn with_car(path: &str, run: impl Fn(&Car) -> Result<(), String>) -> Result<(), 
     let text = std::fs::read_to_string(path).map_err(said)?;
     match car_file::parse_car(&text) {
         Ok(car) => run(&car),
-        Err(error) => Err(format!("{path}: line {}: {}", error.line, error.message)),
+        Err(error) => Err(format!("{path}: {error}")),
     }
 }
 

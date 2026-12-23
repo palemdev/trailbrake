@@ -146,6 +146,11 @@ int32_t tb_gfx_frame(const TbScene *scene) {
     return check_scene(scene);
 }
 
+int32_t tb_gfx_frame_wait(void) {
+    CHECK((stub.init_flags & TB_INIT_HEADLESS) == 0);
+    return TB_OK;
+}
+
 int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, uint8_t *rgba) {
     CHECK(width >= 1 && width <= TB_MAX_OFFSCREEN_SIDE && height >= 1 && height <= TB_MAX_OFFSCREEN_SIDE);
     int32_t result = check_scene(scene);

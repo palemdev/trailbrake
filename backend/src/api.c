@@ -381,6 +381,14 @@ int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_c
     return tb_gfx_frame(&scene);
 }
 
+// Any thread: `admit`. TB_ERR_STATE without a window.
+int32_t tb_frame_wait(void) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (tb_platform_window() == NULL) return TB_ERR_STATE;
+    return tb_gfx_frame_wait();
+}
+
 // Any thread: `admit`. Any arguments: as for tb_frame_draw, and `valid_image` ties the length of the
 // output to the size, so the graphics part writes exactly the slice.
 int32_t tb_draw_offscreen(uint32_t width, uint32_t height, const TbCamera *camera,

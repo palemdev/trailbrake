@@ -52,6 +52,8 @@ struct Shown {
 pub struct Statistics {
     /// In ms, between two frames that were both shown.
     frame_times: Histogram,
+    /// In ms, from reading the car to handing over its picture.
+    ages: Histogram,
     /// In us: how much further the car went from one frame to the next than time did, or less far.
     unevenness: Histogram,
     before: Option<Shown>,
@@ -62,6 +64,7 @@ impl Statistics {
     pub fn new() -> Statistics {
         Statistics {
             frame_times: Histogram::new(0.02),
+            ages: Histogram::new(0.02),
             unevenness: Histogram::new(1.0),
             before: None,
             average_frame: 1.0 / 60.0,
@@ -85,8 +88,10 @@ impl Statistics {
         self.before = if now.tick > 0.0 { Some(now) } else { None };
     }
 
-    pub fn shown(&mut self, frame_time: f64) {
+    /// `age` is the seconds from reading the car to the end of the draw call.
+    pub fn shown(&mut self, frame_time: f64, age: f64) {
         self.frame_times.add(frame_time * 1e3);
+        self.ages.add(age * 1e3);
     }
 
     /// Over about the last half second.
@@ -100,6 +105,7 @@ impl Statistics {
         format!(
             "frames: {} shown, {} skipped\n\
              frame time: median {:.2} ms, 99% {:.2} ms, longest {:.2} ms\n\
+             age of the picture: median {:.2} ms, 99% {:.2} ms\n\
              car against time: median {:.0} us, 99% {:.0} us, most {:.0} us\n\
              ticks: {} steps, {} dropped, {} faults, longest step {} us\n\
              validation errors: {}",
@@ -108,6 +114,8 @@ impl Statistics {
             times.quantile(0.5),
             times.quantile(0.99),
             times.most,
+            self.ages.quantile(0.5),
+            self.ages.quantile(0.99),
             uneven.quantile(0.5),
             uneven.quantile(0.99),
             uneven.most,

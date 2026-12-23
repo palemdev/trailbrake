@@ -234,6 +234,7 @@ typedef struct TbGfx {
     TbChain retired[TB_MAX_RETIRED_CHAINS]; // oldest first
     uint32_t retired_count;
     uint64_t last_present; // SDL's clock
+    bool paced;            // tb_frame_wait has waited for the next frame already
     uint64_t slow_until;   // until then, frames needn't be on the screen after one refresh
     bool window_changed; // compare the size of the window with the swapchain
     bool chain_stale;    // make a new swapchain
@@ -305,6 +306,7 @@ int32_t tb_gfx_surface_format(VkFormat *out);
 // Makes `chain` ready with an acquired image, and sets up a swapchain if needed. TB_SKIPPED if there is
 // nothing to draw to.
 int32_t tb_gfx_chain_acquire(void);
+int32_t tb_gfx_chain_wait(void);
 int32_t tb_gfx_chain_present(void); // the acquired image. TB_SKIPPED if it was not shown.
 void tb_gfx_chain_collect(void);
 void tb_gfx_chain_shutdown(void);

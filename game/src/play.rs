@@ -139,6 +139,8 @@ fn driven(backend: &mut Backend, options: &Options, car: Car) -> Result<String, 
     let Some(session) = Session::start(car, ground) else {
         return Err(String::from("the car isn't valid"));
     };
+    // The driver begins when ready, and the pause lists the controls.
+    session.set_paused(script.is_none() && !options.go);
 
     let start = Instant::now();
     let mut read_at = start;
@@ -147,6 +149,8 @@ fn driven(backend: &mut Backend, options: &Options, car: Car) -> Result<String, 
     let mut commands = Vec::new();
     while options.frames.is_none_or(|most| frames < most) {
         commands.clear();
+        // First of all, so that the picture shows what the driver does now and not a frame ago.
+        backend.wait().map_err(graphics)?;
         take_events(backend, &mut devices, &mut commands)?;
         let mut raw: RawInput = devices.raw();
         if let Some(driver) = &mut script {
@@ -173,7 +177,7 @@ fn driven(backend: &mut Backend, options: &Options, car: Car) -> Result<String, 
         let scene = Scene { camera: &picture.camera, draws: &picture.draws, lines: &picture.lines, quads: &quads };
         let is_shown = backend.draw(&scene).map_err(graphics)? == Frame::Shown;
         if is_shown && was_shown {
-            statistics.shown(frame_time);
+            statistics.shown(frame_time, read_at.elapsed().as_secs_f64());
         }
         if !is_shown {
             thread::sleep(Duration::from_millis(HIDDEN_PAUSE_MS));

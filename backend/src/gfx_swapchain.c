@@ -522,12 +522,27 @@ static int32_t pace(void) {
     return TB_OK;
 }
 
-int32_t tb_gfx_chain_acquire(void) {
+static bool is_hidden(void) {
     // SDL reports a window as occluded when the compositor has suspended it.
-    if (SDL_GetWindowFlags(tb_gfx.window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED)) {
+    return SDL_GetWindowFlags(tb_gfx.window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN | SDL_WINDOW_OCCLUDED);
+}
+
+// The time to begin a frame has come even if `pace` ran out of time, since then a new frame has to try.
+int32_t tb_gfx_chain_wait(void) {
+    if (is_hidden()) {
         return TB_SKIPPED;
     }
-    int32_t code = pace();
+    int32_t code = tb_gfx.paced ? TB_OK : pace();
+    tb_gfx.paced = code == TB_OK || code == TB_SKIPPED;
+    return code;
+}
+
+int32_t tb_gfx_chain_acquire(void) {
+    if (is_hidden()) {
+        return TB_SKIPPED;
+    }
+    int32_t code = tb_gfx.paced ? TB_OK : pace();
+    tb_gfx.paced = false;
     if (code != TB_OK) {
         return code;
     }

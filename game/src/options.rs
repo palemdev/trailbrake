@@ -7,6 +7,7 @@ usage: game [OPTION]...
   --car FILE       the car to drive
   --shaders DIR    where the compiled shaders are
 For tests:
+  --go             start driving at once, and not paused
   --frames N       quit after so many frames
   --script NAME    drive by a script instead of the devices: drive, restless
   --picture FILE   write the last frame as a PPM image
@@ -19,6 +20,7 @@ pub struct Options {
     pub script: Option<Script>,
     pub picture: Option<String>,
     pub validation: bool,
+    pub go: bool,
 }
 
 pub enum Parsed {
@@ -36,6 +38,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         script: None,
         picture: None,
         validation: false,
+        go: false,
     };
     let mut at = 1;
     while at < args.len() {
@@ -45,6 +48,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--help" | "-h" => return Ok(Parsed::Help),
             "--validation" => {
                 options.validation = true;
+                continue;
+            }
+            "--go" => {
+                options.go = true;
                 continue;
             }
             "--car" | "--shaders" | "--frames" | "--script" | "--picture" => {}

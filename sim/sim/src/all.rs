@@ -5,26 +5,31 @@
 use chassis::{ChassisParams, ChassisState};
 use math::{Vec3, ZERO};
 use powertrain::{PowertrainParams, PowertrainState};
-use tb_types::{ControlInput, Fault, Road, Segment};
+use tb_types::{Blow, ControlInput, Fault, Road, Segment, DT};
 use tyre::{MagicFormula, TyreState};
 
 mod compose;
 mod fault;
 mod hash;
+mod impulse;
 mod info;
 mod observer;
+mod shell;
 mod standing;
 #[cfg(test)]
 mod tests;
+mod touch;
 
 pub use hash::hash;
 pub use info::info;
 pub use observer::Observer;
+pub use shell::BodyParams;
 pub use standing::standing;
 
 #[derive(Clone, Debug)]
 pub struct Car {
     pub chassis: ChassisParams,
+    pub body: BodyParams,
     pub powertrain: PowertrainParams,
     pub front_tyre: MagicFormula,
     pub rear_tyre: MagicFormula,
@@ -32,7 +37,11 @@ pub struct Car {
 
 impl Car {
     pub fn is_valid(&self) -> bool {
-        self.chassis.is_valid() && self.powertrain.is_valid() && self.front_tyre.is_valid() && self.rear_tyre.is_valid()
+        self.chassis.is_valid()
+            && self.body.is_valid()
+            && self.powertrain.is_valid()
+            && self.front_tyre.is_valid()
+            && self.rear_tyre.is_valid()
     }
 }
 
@@ -45,6 +54,8 @@ pub struct State {
     pub powertrain: PowertrainState,
     /// Where each wheel found the road last.
     pub segments: [Segment; 4],
+    /// The last time the body hit a wall. For a moment after it, only a harder blow is a new one.
+    pub last_blow: Option<Blow>,
     pub fault: Option<Fault>,
 }
 
@@ -74,6 +85,7 @@ pub fn initial(car: &Car) -> State {
         tyres: [TyreState { slip_ratio: 0.0, slip_tangent: 0.0 }; 4],
         powertrain: powertrain::initial(&car.powertrain),
         segments: [Segment::UNKNOWN; 4],
+        last_blow: None,
         fault: None,
     }
 }
@@ -83,11 +95,27 @@ pub fn initial(car: &Car) -> State {
 /// If the state is or would become unusable, it keeps its last good value and only gets the fault.
 /// Inputs are clamped, and one that isn't finite counts as zero.
 pub fn step<R: Road>(car: &Car, road: &R, state: &mut State, input: &ControlInput) -> Result<Feedback, Fault> {
+    step_by(car, road, state, input, DT)
+}
+
+/// `step` with another length of the tick in s, for tests of the timestep. `is_valid` promises a stable car only up to
+/// `DT`.
+///
+/// Whatever counts ticks still takes each for a `DT`: `State::tick` and so `Snapshot::tick`, the ticks after a blow in
+/// which only a harder one is new, and the wheels' angles in `Observer`.
+pub fn step_by<R: Road>(
+    car: &Car,
+    road: &R,
+    state: &mut State,
+    input: &ControlInput,
+    dt: f64,
+) -> Result<Feedback, Fault> {
     let parts = compose::Parts {
         chassis: &car.chassis,
+        body: &car.body,
         front_tyre: &car.front_tyre,
         rear_tyre: &car.rear_tyre,
         drive: &car.powertrain,
     };
-    compose::step(&parts, road, state, input)
+    compose::step(&parts, road, state, input, dt)
 }

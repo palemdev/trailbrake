@@ -10,6 +10,8 @@ use tyre::{MagicFormula, TyreInput, TyreModel, TyreOutput, TyreState};
 use super::compose::{step as step_parts, Drive, Grip, Parts};
 use super::*;
 
+mod touching;
+
 const REST: ControlInput = ControlInput::NONE;
 const FLAT: Plane = Plane::FLAT;
 
@@ -158,6 +160,11 @@ fn chassis() -> ChassisParams {
     }
 }
 
+/// 4 m long, and flat on top.
+fn body() -> BodyParams {
+    BodyParams { nose: 2.1, tail: -1.9, width: 1.72, floor: 0.12, deck: 0.7, roof: 1.2, roof_position: -0.5, roof_width: 1.1 }
+}
+
 fn magic_formula() -> MagicFormula {
     MagicFormula {
         grip_forward: 1.2,
@@ -199,7 +206,7 @@ fn car() -> Car {
         brake_bias: 0.68,
         wheel_inertia: 0.9,
     };
-    Car { chassis: chassis(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula() }
+    Car { chassis: chassis(), body: body(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula() }
 }
 
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
@@ -208,11 +215,11 @@ fn near(a: f64, b: f64, tolerance: f64) -> bool {
 
 /// Steps with one tyre model at all wheels, and fails on a fault.
 fn run<T: Grip, D: Drive>(tyre: &T, drive: &D, surface: &Plane, state: &mut State, input: &ControlInput, steps: usize) -> Feedback {
-    let chassis = chassis();
-    let parts = Parts { chassis: &chassis, front_tyre: tyre, rear_tyre: tyre, drive };
+    let (chassis, body) = (chassis(), body());
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive };
     let mut last = Feedback::NONE;
     for _ in 0..steps {
-        last = step_parts(&parts, surface, state, input).unwrap();
+        last = step_parts(&parts, surface, state, input, DT).unwrap();
     }
     last
 }
@@ -338,12 +345,12 @@ fn real_tyres_lose_grip_with_the_ground() {
 
 #[test]
 fn each_tyre_gets_its_own_wheel() {
-    let chassis = chassis();
+    let (chassis, body) = (chassis(), body());
     let front = Push { output: TyreOutput { forward: 500.0, ..NO_FORCE } };
     let rear = Push { output: TyreOutput { forward: -200.0, ..NO_FORCE } };
     let mut state = at_rest();
-    let parts = Parts { chassis: &chassis, front_tyre: &front, rear_tyre: &rear, drive: &Wheels };
-    step_parts(&parts, &FLAT, &mut state, &REST).unwrap();
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &front, rear_tyre: &rear, drive: &Wheels };
+    step_parts(&parts, &FLAT, &mut state, &REST, DT).unwrap();
     let spin = state.powertrain.wheel_spin;
     assert!(spin[0] < 0.0 && spin[1] == spin[0] && spin[2] > 0.0 && spin[3] == spin[2]);
 
@@ -402,14 +409,14 @@ fn input_is_cleaned() {
 
 /// Checks that a step on `state` gives the fault, changes nothing else, and stays that way.
 fn expect_fault<T: Grip>(tyre: &T, state: State, fault: Fault) {
-    let chassis = chassis();
-    let parts = Parts { chassis: &chassis, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels };
+    let (chassis, body) = (chassis(), body());
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: tyre, rear_tyre: tyre, drive: &Wheels };
     let mut faulted = state;
-    assert!(step_parts(&parts, &FLAT, &mut faulted, &REST) == Err(fault));
+    assert!(step_parts(&parts, &FLAT, &mut faulted, &REST, DT) == Err(fault));
     let expected = State { fault: Some(fault), ..state };
     // Hashes, since a NaN isn't equal to itself.
     assert!(hash(&faulted) == hash(&expected));
-    assert!(step_parts(&parts, &FLAT, &mut faulted, &REST) == Err(fault));
+    assert!(step_parts(&parts, &FLAT, &mut faulted, &REST, DT) == Err(fault));
     assert!(hash(&faulted) == hash(&expected));
 }
 
@@ -427,7 +434,7 @@ fn a_bad_state_faults_and_stops() {
     bad[7].chassis.position.y = -1e9;
     bad[8].chassis.travel[0] = -3.0;
     bad[9].powertrain.engine_speed = 1e6;
-    bad[10].chassis.orientation = Quat::about(vec3(1.0, 0.0, 0.0), 2.0);
+    bad[10].chassis.angular_velocity.x = -60.0;
     for case in 0..11 {
         expect_fault(&RUBBER, bad[case], if case < 6 { Fault::NotFinite } else { Fault::OutOfRange });
     }
@@ -435,8 +442,8 @@ fn a_bad_state_faults_and_stops() {
 
 #[test]
 fn a_bad_surface_faults() {
-    let chassis = chassis();
-    let parts = Parts { chassis: &chassis, front_tyre: &RUBBER, rear_tyre: &RUBBER, drive: &Wheels };
+    let (chassis, body) = (chassis(), body());
+    let parts = Parts { chassis: &chassis, body: &body, front_tyre: &RUBBER, rear_tyre: &RUBBER, drive: &Wheels };
     let good = rolling_at(10.0);
     let sticky = Surface { rolling_resistance: f64::NAN, ..Surface::ASPHALT };
     for plane in [
@@ -445,7 +452,7 @@ fn a_bad_surface_faults() {
         Plane { normal: vec3(0.0, 0.0, f64::INFINITY), ..FLAT },
     ] {
         let mut state = good;
-        assert!(step_parts(&parts, &plane, &mut state, &REST) == Err(Fault::NotFinite));
+        assert!(step_parts(&parts, &plane, &mut state, &REST, DT) == Err(Fault::NotFinite));
         assert!(state == State { fault: Some(Fault::NotFinite), ..good });
     }
 }
@@ -494,6 +501,9 @@ fn changed(state: &State, field: usize) -> Option<State> {
         37..=40 => s.tyres[field - 37].slip_ratio += 1e-9,
         41..=44 => s.tyres[field - 41].slip_tangent += 1e-9,
         45..=48 => s.segments[field - 45] = Segment(7),
+        49 => s.last_blow = Some(Blow { tick: 3, speed: 5.0 }),
+        50 => s.last_blow = Some(Blow { tick: 4, speed: 5.0 }),
+        51 => s.last_blow = Some(Blow { tick: 3, speed: 6.0 }),
         _ => return None,
     }
     Some(s)
@@ -510,7 +520,7 @@ fn the_hash_sees_every_field() {
         seen.push(value);
         field += 1;
     }
-    assert!(field == 49 && hash(&state) == seen[0]);
+    assert!(field == 52 && hash(&state) == seen[0]);
 }
 
 #[test]
@@ -528,6 +538,27 @@ fn the_whole_car_steps() {
     }
     assert!(state == again && hash(&state) == hash(&again) && hash(&state) != hash(&initial(&car)));
     assert!(near(state.chassis.position.z, 0.46, 0.02));
+}
+
+/// Two halves of a tick against a whole one, and a second of them, in which the car speeds up and turns.
+#[test]
+fn a_tick_can_have_another_length() {
+    let car = car();
+    let input = ControlInput { steering: 0.05, throttle: 0.5, ..REST };
+    let (mut whole, mut halves) = (rolling_at(20.0), rolling_at(20.0));
+    for ticks in [1, 999] {
+        for _ in 0..ticks {
+            step(&car, &FLAT, &mut whole, &input).unwrap();
+            for _ in 0..2 {
+                step_by(&car, &FLAT, &mut halves, &input, 0.5 * DT).unwrap();
+            }
+        }
+        // The error of a tick is of the order of its length: speeds of m/s^2 * DT, and what they add up to.
+        let (a, b, slack) = (&whole.chassis, &halves.chassis, if ticks == 1 { 0.001 } else { 0.03 });
+        assert!((a.velocity - b.velocity).length() < slack && (a.position - b.position).length() < slack);
+        assert!(near(a.angular_velocity.z, b.angular_velocity.z, slack));
+    }
+    assert!(halves.tick == 2 * whole.tick && whole.chassis.position.y > 0.5);
 }
 
 /// Steps the whole car, and fails on a fault.

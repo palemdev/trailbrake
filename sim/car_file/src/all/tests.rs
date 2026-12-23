@@ -18,6 +18,16 @@ drag = 0.39
 downforce_front = 0.05
 downforce_rear = 0.10
 
+[body]
+nose = 2.1
+tail = -1.8
+width = 1.74
+floor = 0.12
+deck = 0.7
+roof = 1.2
+roof_position = -0.6
+roof_width = 1.1
+
 [front_axle]
 position = 1.245
 track = 1.48
@@ -157,6 +167,10 @@ fn reads_every_field() {
     assert!(chassis.steering_trail == 0.02 && chassis.steering_arm == 0.12);
     assert!(chassis.drag == 0.39 && chassis.downforce_front == 0.05 && chassis.downforce_rear == 0.10);
 
+    let body = &car.body;
+    assert!(body.nose == 2.1 && body.tail == -1.8 && body.width == 1.74 && body.floor == 0.12);
+    assert!(body.deck == 0.7 && body.roof == 1.2 && body.roof_position == -0.6 && body.roof_width == 1.1);
+
     let axle = &chassis.rear;
     assert!(chassis.front.position == 1.245 && axle.position == -1.105 && axle.track == 1.5);
     assert!(axle.spring == 36800.0 && axle.bump_damping == 2930.0 && axle.rebound_damping == 4690.0);
@@ -210,7 +224,7 @@ fn reports_each_missing_field() {
             assert!(error.message.contains(name.trim()), "{}", error.message);
         }
     }
-    assert!(fields == 9 + 2 * 17 + 18 + 2 * 15);
+    assert!(fields == 9 + 8 + 2 * 17 + 18 + 2 * 15);
 }
 
 #[test]

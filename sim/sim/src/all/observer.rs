@@ -107,8 +107,7 @@ impl Observer {
             control,
             rack_force: feedback.rack_force,
             place: road.place(state.chassis.position, &mut near[0]),
-            // The step doesn't know walls yet.
-            last_blow: None,
+            last_blow: state.last_blow,
         }
     }
 }

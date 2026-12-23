@@ -23,6 +23,22 @@ drag = 0.39
 downforce_front = 0.05
 downforce_rear = 0.10
 
+[body]
+# What touches a wall, or the ground if the car bottoms out or rolls over. Sizes are those of an open two-seater such
+# as the Mazda MX-5 ND: 3.92 m long, 1.74 m wide and 1.23 m high, on a wheelbase of 2.31 m. The overhangs are those of
+# the picture, 0.87 m in front and 0.74 m behind the axles: 1.245 + 0.87 and -1.105 - 0.74, so it is 3.96 m long.
+nose = 2.115
+tail = -1.845
+width = 1.74
+# Above the ground at rest. The MX-5 has 0.135 m with its driver, and this car is a little lower.
+floor = 0.12
+# The bonnet and the boot of the picture.
+deck = 0.72
+# The hoop behind the seats, 0.66 m behind the centre of mass and 1.10 m wide.
+roof = 1.24
+roof_position = -0.66
+roof_width = 1.10
+
 [front_axle]
 # The body's mass is 53% rearwards. Hand: the front wheels carry (880 * 1.105 / 2.35 + 56) * 9.81 =
 # 4609 N, which is 2304 N each and 47% of the car. The wheelbase is 1.245 + 1.105 = 2.35.

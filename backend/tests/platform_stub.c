@@ -18,6 +18,10 @@ _Noreturn void check_failed(const char *file, int line, const char *what) {
     _exit(1);
 }
 
+pthread_t stub_owner(void) {
+    return owner;
+}
+
 // Plain reads of `open_now` and `owner`: if a call ever came from a second thread, the thread
 // sanitizer would report it here as well.
 static void check_owner(void) {

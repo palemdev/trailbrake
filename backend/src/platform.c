@@ -119,6 +119,7 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
 
 // Also called after a part of tb_platform_init has failed.
 void tb_platform_shutdown(void) {
+    const bool wheels_ended = tb_wheels_shutdown();
     for (size_t i = 0; i < MAX_PADS; i++) {
         if (pads[i].id != 0) SDL_CloseGamepad(pads[i].gamepad);
         pads[i] = (Pad){ 0, NULL };
@@ -126,7 +127,8 @@ void tb_platform_shutdown(void) {
     if (window != NULL) SDL_DestroyWindow(window);
     window = NULL;
     resize_until = 0;
-    SDL_Quit();
+    // With a wheel that hangs, SDL is left to the end of the process.
+    if (wheels_ended) SDL_Quit();
 }
 
 SDL_Window *tb_platform_window(void) {
@@ -327,6 +329,23 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
         out->x = axis_value(event->gaxis.axis, event->gaxis.value);
         return event->gaxis.axis < SDL_GAMEPAD_AXIS_COUNT && find_pad(event->gaxis.which) != NULL;
 
+    // SDL reports a gamepad as a joystick too, and tb_wheels_open refuses it.
+    case SDL_EVENT_JOYSTICK_ADDED:
+        out->kind = TB_EVENT_WHEEL_ADDED;
+        out->device = event->jdevice.which;
+        return tb_wheels_open(event->jdevice.which);
+    case SDL_EVENT_JOYSTICK_REMOVED:
+        out->kind = TB_EVENT_WHEEL_REMOVED;
+        out->device = event->jdevice.which;
+        return tb_wheels_close(event->jdevice.which);
+    case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
+    case SDL_EVENT_JOYSTICK_BUTTON_UP:
+        out->kind = TB_EVENT_WHEEL_BUTTON;
+        out->device = event->jbutton.which;
+        out->a = event->jbutton.button;
+        out->b = event->jbutton.down;
+        return event->jbutton.button < TB_WHEEL_BUTTONS && tb_wheels_has(event->jbutton.which);
+
     default:
         return false;
     }
@@ -338,6 +357,7 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
 int32_t tb_platform_poll(TbEvent *out, size_t out_len) {
     SDL_PumpEvents();
     if (window != NULL) end_resize();
+    tb_wheels_sweep();
 
     bool resized = false;
     int width = 0, height = 0;

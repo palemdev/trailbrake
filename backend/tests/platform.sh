@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds and runs the tests of api.c, platform.c and audio.c: plain, with the address and undefined
+# Builds and runs the tests of api.c, platform.c, wheel.c and audio.c: plain, with the address and undefined
 # behaviour sanitizers, and with the thread sanitizer. Needs no window, sound or GPU.
 #
 #   backend/tests/platform.sh              all of it
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 out=$(mktemp -d "${TMPDIR:-/tmp}/tb-platform.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
-sources=(src/api.c src/platform.c src/audio.c tests/platform_stub.c tests/platform_test.c)
+sources=(src/api.c src/platform.c src/wheel.c src/audio.c tests/platform_stub.c tests/platform_test.c)
 wrapped=(SDL_CreateWindow SDL_GetWindowPixelDensity SDL_SetWindowSize SDL_PutAudioStreamData SDL_OpenAudioDeviceStream)
 flags=(-std=c17 -Iinclude -g -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -pthread)
 

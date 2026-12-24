@@ -177,6 +177,7 @@ start simlab "$crates/simlab" all
 start kerbs "$crates/kerbs" check content/cars/roadster.car
 start kerbs-live "$crates/kerbs" check @live
 start wheel "$crates/wheel_lab" check
+start wheels backend/tests/wheel.sh
 start laps "$crates/lap" $track check
 suites=("${running[@]}") suite_names=("${names[@]}")
 running=() names=()

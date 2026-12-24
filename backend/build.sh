@@ -11,7 +11,8 @@
 # with tests/PART_support.c if that exists, where PART is NAME up to its first underscore. It is run as
 # `NAME_test SHADER_DIR OUTPUT_DIR` on the invisible desktop of tools/offscreen, and passes if it exits with 0.
 # Some use swaymsg to move and resize their window, and grim to look at the screen.
-# platform_test.c is left out, since tests/platform.sh builds it against a stub of the graphics. A line
+# platform_test.c and wheel_test.c are left out, since tests/platform.sh and tests/wheel.sh build them against a stub
+# of the graphics. A line
 # "// link: FLAGS" in a test adds linker flags.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -52,7 +53,7 @@ build() { # NAME FLAGS...
     ar rcs "$dir/libtb_backend.a" "$dir"/obj/*.o
     local test name support link
     for test in tests/*_test.c; do
-        [ -e "$test" ] && [ "$test" != tests/platform_test.c ] || continue
+        [ -e "$test" ] && [ "$test" != tests/platform_test.c ] && [ "$test" != tests/wheel_test.c ] || continue
         name="$(basename "$test" .c)"
         support="tests/${name%%_*}_support.c"
         [ -e "$support" ] || support=""

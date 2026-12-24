@@ -1,6 +1,6 @@
 # M3: wheels
 
-Status: draft of 2026-12-24. The owner made the decisions in section 8 the same day. Steps 1 to 3 have begun.
+Status: draft of 2026-12-24. The owner made the decisions in section 8 the same day. Steps 1 to 3 are built and tested with stock Rust on the Mac. Step 4 waits for M4's step 5.
 
 ## Overview
 
@@ -198,7 +198,7 @@ Then there are strength, damping (100% is the rule above), the car's range (540,
 |---|---|---|---|
 | 1. The force | `game/wheel`, `simlab/wheel` | The torque's rules, and the made-up wheel around the real car. It now also has the 16-bit steps of a real sensor, standing, and hands that hold the rim loosely. | The limits below |
 | 2. The last word | `game/wheel/limit` | The limiter | Each row of its table, 10 million random orders. Its proofs come later. |
-| 3. The exchange | `backend` | The thread, a real-time one where the system has that, axes of all devices, the one new function, both stand-ins | Both stand-ins: reversed, hanging, unplugged, refusing the effect, dying. `platform_test` on the Mac, and `tools/wheel-linux` in Docker. |
+| 3. The exchange | `backend` | The thread, a real-time one where the system has that, axes of all devices, the one new function, both stand-ins | Both stand-ins: reversed, hanging, unplugged, refusing the effect, dying. `backend/tests/wheel.sh` on the Mac, and `wheel_linux.sh` in Docker. |
 | 4. The wheel drives | `types`, `game/input`, `game/session` | `Source::Wheel`, calibration, past the limits for sticks, the trait | Recordings play back to the same hashes. Gamepad and keys give the same bits as before. |
 | 5. Setup and display | `game/settings`, `game/src/screens`, `game/hud`, `game/view` | The page, assigning axes, the bar, the report | The page by a script, with stand-ins that answer wrongly at each step |
 | 6. Together | all | A whole drive with the stand-in | **First test version,** for the owner |
@@ -231,7 +231,16 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 
 **For step 3,** on the Mac: 99.9% of the exchanges at most 0.5 ms late over a minute, and the car's thread loses no tick while the base hangs for 5 s.
 
-**The recipe for Docker,** since it took a few attempts: the container needs `--device-cgroup-rule` for `c 10:223` and `c 13:*`, and makes the device files by `mknod`. `privileged` isn't needed. There is no udev, so `SDL_JOYSTICK_DISABLE_UDEV=1` and `SDL_JOYSTICK_DEVICE` name the device, and udev's library must be there anyway. SDL takes a device for a wheel only if it also has a Y axis and a trigger or a further axis.
+**What step 3 showed,** by `backend/tests/wheel.sh` on the Mac, plain and with the address and thread sanitizers, and by `wheel_linux.sh` in Docker:
+
+- 1000 exchanges a second, none over 0.5 ms late in 5 s, and the longest gap 1.12 ms. The full minute hasn't been run, and neither has a game beside it.
+- While the base hangs, neither the car's nor the main thread waited more than 2.4 ms. A base that never answers holds up the end of the game by one second.
+- A wheel is unplugged, refuses, or is slow; four devices take turns; and the force that nobody renews ends after 50 ms.
+- Through SDL and the kernel of Linux, the rim centres, survives 1.5 s of silence, and is let go when the game is killed.
+
+**Known limits:** SDL holds a lock while it *opens* a device's force. A base that hangs just then would stop the main thread too, which can happen in the setup or at the start, but not while driving. Rust doesn't know the new functions yet. That comes with the `types` in step 4.
+
+**What the stand-in for Linux needs,** since it took a few attempts: two `--device-cgroup-rule`, but not `privileged`; device files by `mknod`; and, without udev, `SDL_JOYSTICK_DISABLE_UDEV=1` and `SDL_JOYSTICK_DEVICE`. SDL takes a device for a joystick only if it also has a Y axis and a trigger or a further axis.
 
 ## 5. Shared changes
 

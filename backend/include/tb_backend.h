@@ -73,6 +73,9 @@ int32_t tb_shutdown(void);
 #define TB_EVENT_PAD_BUTTON 11u    // device, a: SDL_GamepadButton, b: 1 down, 0 up
 #define TB_EVENT_PAD_AXIS 12u      // device, a: SDL_GamepadAxis, x: -1 to 1, or 0 to 1 for a trigger
 #define TB_EVENT_FULLSCREEN 13u    // a: 1 the window covers the monitor, 0 it no longer does
+#define TB_EVENT_WHEEL_ADDED 14u   // device; see "Wheels and pedals"
+#define TB_EVENT_WHEEL_REMOVED 15u // device
+#define TB_EVENT_WHEEL_BUTTON 16u  // device, a: button, below TB_WHEEL_BUTTONS, b: 1 down, 0 up
 
 // What the buttons of a pad are called.
 #define TB_PAD_XBOX 0              // A, B, X and Y; also for a pad that SDL doesn't know
@@ -113,6 +116,68 @@ int32_t tb_mouse_mode(uint32_t mode); // TB_MOUSE_*
 // without a terminating zero and returns its length: 0 if the key has no name. TB_ERR_LIMIT if it doesn't fit.
 // TB_ERR_STATE without a window.
 int32_t tb_key_name(uint32_t scancode, uint8_t *out, size_t out_len);
+
+// ---- Wheels and pedals -----------------------------------------------------------------------
+//
+// Every joystick that isn't a gamepad: a wheel, pedals with a plug of their own, or anything else. Buttons come as
+// events. Axes don't, since they have to be quicker: a thread of the backend reads them a thousand times a second and
+// sends the wheel its force. `tb_wheel_swap` is the way to that thread.
+
+#define TB_MAX_WHEELS 4u
+#define TB_WHEEL_AXES 8u      // of each device; the rest is ignored
+#define TB_WHEEL_BUTTONS 128u
+#define TB_WHEEL_NAME_BYTES 64u
+
+typedef struct TbWheelAxes {
+    uint32_t device;  // 0: nothing here
+    // Since the device was looked at, at most 2^32 - 1. If it grows, the device hangs, and `axes` are old. They are as
+    // the device sends them; an axis that hasn't moved yet may be 0, wherever it is.
+    uint32_t age_ns;
+    int16_t axes[TB_WHEEL_AXES];
+} TbWheelAxes;
+
+// Gives the force and takes the axes of all devices. `level` is -1 to 1, a share of the most that the base can do, for
+// the device of `tb_wheel_use` and held to its limit. What its sign means is up to the device. It holds until the next
+// call, but at most 50 ms. `out` has room for TB_MAX_WHEELS.
+//
+// The one function for ANY thread. It never waits, whatever the device does. TB_ERR_STATE before tb_init has ended and
+// after tb_shutdown has begun; TB_ERR_ARGUMENT for a level out of its range, which is then taken as 0.
+int32_t tb_wheel_swap(float level, TbWheelAxes *out);
+
+// Which device gets the force, or 0 for none, and the most that it may get, 0 to 1. Nothing is ever sent to a device
+// that this wasn't called for. It takes a moment; TbWheelStats.force tells what became of it. To try a device again
+// that refused, call it again.
+int32_t tb_wheel_use(uint32_t device, float most);
+
+typedef struct TbWheelAbout {
+    uint32_t vendor;     // USB numbers
+    uint32_t product;
+    uint32_t axes;       // at most TB_WHEEL_AXES
+    uint32_t buttons;
+    uint32_t is_wheel;   // 1 if SDL knows it as one; many wheels it doesn't know
+    uint32_t has_force;
+    uint32_t name_length;
+    uint8_t name[TB_WHEEL_NAME_BYTES]; // UTF-8, without a terminating zero
+} TbWheelAbout;
+
+int32_t tb_wheel_about(uint32_t device, TbWheelAbout *out);
+
+#define TB_FORCE_NONE 0u
+#define TB_FORCE_OPENING 1u  // if it stays so, the device hangs
+#define TB_FORCE_READY 2u
+#define TB_FORCE_REFUSED 3u  // it can't, or it failed ten times in a row; standard error has the reason
+
+typedef struct TbWheelStats {
+    uint64_t rounds;          // of the thread, one a millisecond
+    uint64_t late_rounds;     // that came over 0.5 ms late
+    uint64_t sends;           // of a force that had changed
+    uint64_t longest_gap_ns;  // between two rounds
+    uint64_t longest_send_ns; // without one that hasn't returned yet
+    uint32_t force;           // TB_FORCE_*
+    uint32_t send_every_ms;   // 1, or 2 or 4 for a device that is slow
+} TbWheelStats;
+
+int32_t tb_wheel_stats(TbWheelStats *out);
 
 typedef struct TbStats {
     uint64_t frames;             // presented

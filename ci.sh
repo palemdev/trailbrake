@@ -47,6 +47,7 @@ bazel-bin/game/model/lab/lab content/cars/roadster.model content/cars/roadster.c
 echo "== Window, devices and sound of the backend"
 mkdir -p target
 backend/tests/platform.sh > target/platform.txt 2>&1 || { cat target/platform.txt; exit 1; }
+backend/tests/wheel.sh > target/wheels.txt 2>&1 || { cat target/wheels.txt; exit 1; }
 tail -n 1 target/platform.txt
 
 echo "== Saving files"

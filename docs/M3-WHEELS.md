@@ -107,12 +107,13 @@ By the kernel's source, a base that never answers may block a call for 30 s.
 |---|---|
 | Main | Events, menus, the setup page. Reads buttons as before. |
 | The car's | In each tick: takes the newest angle and pedals, steps the car, works out the torque, limits it, and hands it over |
-| Exchange, new, in the backend | Every millisecond: reads all axes and sends the newest torque. It alone calls SDL's force functions, which SDL says aren't safe from several threads. |
+| The eyes, new, in the backend | Every millisecond: read all axes |
+| The motor, new, in the backend | Every millisecond: sends the newest torque. It alone calls SDL's force functions, which SDL says aren't safe from several threads. It never waits for SDL's lock on joysticks, which SDL holds while it looks for new devices. The two were one thread at first, the exchange, and the review showed that the force then stays on for as long as the lock is held. |
 
 - The car's thread and the exchange swap numbers by one function that only copies and never waits. It is the one function of the backend that may be called from another thread than the main one.
 - The session doesn't know the backend. It gets the wheel through a trait, as it gets the recording through `Tape`. `()` is no wheel.
 - Steering and pedals of a wheel no longer wait for a frame. Paddles and buttons still do.
-- **A base that hangs** stops only the exchange. The car's thread sees that its numbers are old, and the game pauses as if the wheel were unplugged. On quitting, the game waits at most one second for that thread and then ends anyway.
+- **A base that hangs** stops only the motor's thread, and its axes count as old then. The car's thread sees that its numbers are old, and the game pauses as if the wheel were unplugged. On quitting, the game waits at most one second for that thread and then ends anyway.
 - If one call takes longer than 2 ms, the exchange goes down to 500 and then 250 a second, and the report says so.
 
 ### From rack to rim
@@ -130,7 +131,7 @@ A new crate, `game/wheel`, of plain functions that know neither the backend nor 
 
 **Strength** is a share of the real car's force. It starts at 40%, at most about 5 N m on the road, which is what that maker gives for performance cars. On a weaker base it starts at what the base can do. That is the first number to ask testers about.
 
-**The base's own strength** can't be read: the game sends a share of the most that it can do. So the setup asks for it, with a list from 2 to 25 N m. "I don't know" counts as 25, so that a mistake makes the force too weak and never too strong.
+**The base's own strength** can't be read: the game sends a share of the most that it can do. So the setup asks for it, with a list from 2 to 35 N m, which the strongest base on sale has as far as we found. "I don't know" counts as 40, so that a mistake makes the force too weak and never too strong.
 
 ### The last word
 
@@ -146,7 +147,8 @@ A limiter sees every torque just before it leaves. It knows nothing of cars.
 
 - **Permissions,** all needed: set up, a drive is running, the window has the focus, the wheel is the device in use, and its numbers are at most 50 ms old.
 - **Always:** never more than the limit in N m, and never a change of more than 2 N m in 1 ms at full strength. The kerbs need 1.41.
-- **Locked** follows if the rim turns at over 1050 °/s against the car's force for 0.1 s, which is what a wrong direction looks like. Damping doesn't count, since it is against every movement. The quickest arms of the test driver reach 981 °/s. The game says what happened, and one press in the pause menu switches the force on again.
+- **A thread that is late** makes up for the time that it missed, but the force changes by at most 2 ms' worth at once.
+- **Locked** follows if the rim turns at over 1050 °/s against the car's force for 0.1 s, which is what a wrong direction looks like. Damping doesn't count, since it is against every movement. The quickest arms of the test driver reach 981 °/s. The game says what happened, and one press in the pause menu switches the force on again. The lock outlasts another setting, a pulled plug, another car and another drive. Besides that press, only a passed test of the motor ends it.
 - The backend checks size and age again in C, so a mistake or a hang on the other side can't get past it.
 
 This is a candidate for level 1 (section 8): in whole numbers it is small, and what it promises is easy to say.
@@ -164,6 +166,7 @@ This is a candidate for level 1 (section 8): in whole numbers it is small, and w
 | Another device is used | Falls | That one drives. The wheel takes over again by a pedal or button, **not by turning**, since the force turns it too. |
 | A pedal that hasn't moved yet | | Counts as not pressed until it was seen at rest once. SDL reports the middle until then, which would be half throttle. |
 | The game crashes | The system ends it. Seen on Linux, not yet on Windows. | |
+| The wheel's plug is in and it answers, but it always reports the same angle | **Stays,** as for a hand that holds the rim still. The game can't tell the two apart. | Drives on with that angle |
 | The whole process is frozen, as by a debugger, or the base no longer listens | **May stay at the last value.** Nothing in the game can prevent this, only the switch on the base. | |
 
 ### Setting up
@@ -278,6 +281,20 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 - The force ends after a pause (108 ms), an unplugged wheel (7 ms), a key that takes over (106 ms), a motor that refuses (14 ms), and a rim that is thrown (271 ms), and it stays away.
 - **While a base hangs, it keeps its last force:** 407 ms for a hang of 400. Nothing in the game can end that, as section 3 says.
 - The first try on screen showed that Enter pressed twice went past the question about the strength, and left the focus on "Drive without a force". Now each step begins with its first line, and what is still held counts for nothing.
+
+**What the review of step 7 showed.** An agent that hadn't worked on it planted 101 bugs. The tests noticed 71. Of the other 30, 8 are covered by another safeguard or can't be met by a player. It found no way to a force before a passed test, and no wrong sign. It did find these, and all are mended and have a test:
+
+- The lock after a runaway went away as soon as any setting changed, and by its reading also with another drive or a pulled plug.
+- The force stayed on while SDL held its lock (see the threads in section 3).
+- "I don't know" counted as 25 N m, and there are stronger bases.
+- A turn that was 40 ms late could turn the force round by 12.8 N m in one step.
+- Four devices that were replaced by four others between two frames were lost.
+
+One more came up afterwards, through a ride on a computer that was too busy: the rim's rate was taken anew every ms, also if the device had told nothing new. With a report only every 8 or 16 ms, which older wheels may have, it fell and rose between two of them. With a wrong direction, only 12 of 48 made-up wheels were locked, and the rim reached 2300 °/s. The rate now comes from the time between two reports, and `simlab/wheel` tries slow ones too.
+
+New tests and rides are for 17 of the 22 bugs that mattered. **Not covered yet:** a pedal's state that a new drive forgets, a running test that a new drive doesn't clear (its page can't be left for one), one of two ways in which a refused motor counts, and the settling time of 50 ms.
+
+**What stays, and has no remedy in the game:** a player who says 2 N m for a base of 25 and holds the rim during the test feels up to 19 N m. The page asks for the real number and for hands off, and says why.
 
 ### Owed on the Linux PC
 

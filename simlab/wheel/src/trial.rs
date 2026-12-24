@@ -111,8 +111,9 @@ pub fn trials(report: &mut Report) {
     let (mut wrong, mut found, mut count) = (0, 0, 0);
     let mut chance = 0x2545_f491_4f6c_dd1du64;
     for is_reversed in [false, true] {
-        for i in 0..1000 {
-            let hard = 0.05 * 1.004f64.powi(i);
+        let mut hard = 0.05;
+        for _ in 0..1000 {
+            hard *= 1.004;
             let mut pull = 0.0;
             let tried = tried(Base { is_reversed, ..USUAL }, 25.0, |tick, angle, _| {
                 if tick % 150 == 0 {

@@ -16,8 +16,8 @@ const TESTING: u64 = 1000;
 
 /// What the main thread wants with the wheel.
 pub(super) enum WheelOrder {
-    /// `None` is no wheel.
-    Fit(Option<Fitting>, Option<RigReader>),
+    /// `None` is no wheel. The last one says that the rim ran away before.
+    Fit(Option<Fitting>, Option<RigReader>, bool),
     Test { rig: Rig, base: f64 },
 }
 
@@ -64,6 +64,9 @@ pub(super) struct Cockpit<L> {
     /// Of the car that the seat was made for.
     steering: Steering,
     epoch: u64,
+    /// The rim ran away from its push. It outlasts the seat, since the player changes a setting or pulls the plug without
+    /// a thought of that. Only the player's wish or a passed test of the motor ends it.
+    pub(super) is_locked: bool,
     /// The count of the main thread's orders, and when it last changed.
     heard: u32,
     heard_at: u64,
@@ -73,7 +76,7 @@ const LET_GO: Hands = Hands { angle: 0.0, throttle: 0.0, brake: 0.0 };
 
 impl<L: Line> Cockpit<L> {
     pub(super) fn new(line: L, car: &CarNow, now: u64) -> Cockpit<L> {
-        Cockpit { line, job: Job::Nothing, steering: car.steering, epoch: car.epoch, heard: 0, heard_at: now }
+        Cockpit { line, job: Job::Nothing, steering: car.steering, epoch: car.epoch, is_locked: false, heard: 0, heard_at: now }
     }
 
     /// Before each turn of the engine, with its orders and its car. `now` is in us.
@@ -84,8 +87,13 @@ impl<L: Line> Cockpit<L> {
         }
         let is_heard = now.saturating_sub(self.heard_at) < SILENCE;
         match orders.wheel.take() {
-            Some(WheelOrder::Fit(Some(fitting), before)) => self.fit(fitting, before, car),
-            Some(WheelOrder::Fit(None, _)) => self.leave(),
+            Some(WheelOrder::Fit(fitting, before, was_locked)) => {
+                self.is_locked = self.is_locked || was_locked;
+                match fitting {
+                    Some(fitting) => self.fit(fitting, before, car),
+                    None => self.leave(),
+                }
+            }
             Some(WheelOrder::Test { rig, base }) => {
                 self.leave();
                 if let Some(bench) = Bench::new(&rig, base) {
@@ -104,7 +112,7 @@ impl<L: Line> Cockpit<L> {
         self.epoch = car.epoch;
 
         match &mut self.job {
-            Job::Nothing => {}
+            Job::Nothing => self.is_locked = self.is_locked && !orders.wants_force,
             Job::Drive { seat, hands, .. } => {
                 if has_jumped {
                     seat.jump();
@@ -120,13 +128,19 @@ impl<L: Line> Cockpit<L> {
                     // Until the game pauses, the car goes on around its bend and neither brakes nor speeds up.
                     Err(_) => Hands { angle: hands.angle, ..LET_GO },
                 };
+                self.is_locked = seat.is_locked();
                 if is_used {
                     let Hands { throttle, brake, .. } = *hands;
                     orders.raw = RawInput { steering: seat.steering(hands), throttle, brake, ..orders.raw };
                 }
             }
             // The car stands still for it, and somebody has to be there who can stop it.
-            Job::Test(bench) => bench.turn(&mut self.line, orders.is_paused && is_heard, now),
+            Job::Test(bench) => {
+                bench.turn(&mut self.line, orders.is_paused && is_heard, now);
+                if matches!(bench.outcome(), Outcome::Found(_)) || orders.wants_force {
+                    self.is_locked = false;
+                }
+            }
         }
     }
 
@@ -137,7 +151,10 @@ impl<L: Line> Cockpit<L> {
             _ => (None, LET_GO),
         };
         self.leave();
-        if let Some(seat) = Seat::new(&fitting, &car.steering, own.or(before).as_ref()) {
+        if let Some(mut seat) = Seat::new(&fitting, &car.steering, own.or(before).as_ref()) {
+            if self.is_locked {
+                seat.lock();
+            }
             self.job = Job::Drive { seat, fitting, hands };
         }
     }

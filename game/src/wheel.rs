@@ -10,6 +10,8 @@ use tb_backend::{Backend, WheelForce, WheelPort, WheelStats};
 use tb_types::{AllWheelAxes, Phase, WheelId};
 use wheel_desk::{Desk, Filing, Motor, Present, Want};
 use wheel_file::Known;
+use wheel::Outcome;
+use wheel_limit::Phase as Limit;
 use wheel_seat::{Bench, Fitting, Line};
 
 const FILE: Kind = Kind { ending: ".txt", most_bytes: 16 << 10 };
@@ -47,6 +49,15 @@ enum Told {
 /// What the backend was asked for last: which device, how much, and whether it is for a test.
 type Use = (WheelId, f64, bool);
 
+/// The device whose motor is needed for this, and no more of it than that.
+fn use_for(want: &Want) -> Option<Use> {
+    match want {
+        Want::Drive(fitting) if fitting.motor.is_some() => Some((fitting.rig.rim.at.wheel, fitting.most(), false)),
+        Want::Test { rig, base } => Some((rig.rim.at.wheel, Bench::most(*base), true)),
+        _ => None,
+    }
+}
+
 pub struct Wheel {
     pub desk: Desk,
     way: Way,
@@ -62,6 +73,8 @@ pub struct Wheel {
     /// It outlasts a session, so that nobody has to let go of a pedal for the next one.
     reader: Option<RigReader>,
     is_driven: bool,
+    /// The rim ran away, and the player hasn't asked for the force since. For the next session.
+    is_locked: bool,
     opening: Option<Ticket>,
     saving: Option<Ticket>,
     has_complained: bool,
@@ -83,6 +96,7 @@ impl Wheel {
             test: None,
             reader: None,
             is_driven: false,
+            is_locked: false,
             opening: if store.has_folder() { Some(store.read(&FILE, SETUP)) } else { None },
             saving: None,
             has_complained: false,
@@ -116,9 +130,13 @@ impl Wheel {
         self.since += frame_time;
         // What became of the last wish comes first, since the page may wish for something else then.
         let motor = self.motor(backend);
+        self.desk.set_locked(self.is_locked);
         self.desk.pass(is_open, motor, self.now.map(|now| now.status), frame_time);
         if let (Told::Test, Some(test)) = (self.told, self.test) {
             self.desk.tested(test.outcome, test.progress);
+            if let Outcome::Found(_) = test.outcome {
+                self.is_locked = false;
+            }
         }
         self.follow(backend, session);
         match self.desk.want() {
@@ -161,11 +179,7 @@ impl Wheel {
     /// never begins in the middle.
     fn follow(&mut self, backend: &mut Backend, session: &Session) {
         let want = self.desk.want();
-        let used = match want {
-            Want::Drive(fitting) if fitting.motor.is_some() => Some((fitting.rig.rim.at.wheel, fitting.most(), false)),
-            Want::Test { rig, base } => Some((rig.rim.at.wheel, Bench::most(base), true)),
-            _ => None,
-        };
+        let used = use_for(&want);
         if used != self.used {
             let is_same_way = match (used, self.used) {
                 (Some((new, _, is_test)), Some((old, _, was_test))) => new == old && is_test == was_test,
@@ -196,9 +210,9 @@ impl Wheel {
 
     fn tell(&self, session: &Session) {
         match (self.told, self.desk.want()) {
-            (Told::Drive(fitting), _) => session.fit_wheel(Some(fitting), self.reader),
+            (Told::Drive(fitting), _) => session.fit_wheel(Some(fitting), self.reader, self.is_locked),
             (Told::Test, Want::Test { rig, base }) => session.test_motor(rig, base),
-            _ => session.fit_wheel(None, None),
+            _ => session.fit_wheel(None, None, self.is_locked),
         }
     }
 
@@ -217,6 +231,7 @@ impl Wheel {
         (self.now, self.test) = (reading.wheel, reading.test);
         let Some(now) = &self.now else { return false };
         self.reader = Some(now.reader);
+        self.is_locked = now.status.phase == Limit::Locked;
         if now.status.lost.is_none() {
             devices.see_pedals(now.hands.throttle, now.hands.brake);
         }
@@ -225,6 +240,13 @@ impl Wheel {
             devices.leave_wheel();
         }
         hangs
+    }
+
+    /// The player wants the force again, after the rim ran away.
+    pub fn unlock(&mut self, session: &Session) {
+        self.is_locked = false;
+        self.desk.set_locked(false);
+        session.unlock_wheel();
     }
 
     /// For the display.
@@ -325,6 +347,35 @@ impl Wheel {
             Some(Filing::Write(bytes)) => self.saving = Some(store.write(&FILE, SETUP, bytes)),
             Some(Filing::Delete) => self.saving = Some(store.delete(&FILE, SETUP)),
             None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use input::{AxisAt, PedalAxis, Rig, RimAxis};
+    use wheel::{Found, Tuning};
+
+    #[test]
+    fn the_backend_gives_no_more_than_is_needed() {
+        let at = |axis| AxisAt { wheel: WheelId(4), axis };
+        let pedal = |axis| PedalAxis { at: at(axis), rest: 0, end: 32767, from: 0.0, to: 1.0 };
+        let rig = Rig {
+            rim: RimAxis { at: at(0), left: -32768, right: 32767, half_turn: 7.0 },
+            throttle: pedal(1),
+            brake: pedal(2),
+        };
+        let tuning = Tuning { half_range: 7.0, strength: 0.4, damping: 1.0, base: 20.0, inertia: 0.05, delay: 0.005 };
+        let found = Found { is_reversed: false, inertia: 0.05, delay: 0.005, friction: 0.1 };
+        let fitting = Fitting { rig, tuning, motor: Some(found) };
+        // 40% of 16 N m on a base of 20, and 1.5 N m for the test.
+        let Some((wheel, most, false)) = use_for(&Want::Drive(fitting)) else { panic!() };
+        assert!(wheel == WheelId(4) && (most - 0.32).abs() < 1e-9);
+        let Some((wheel, most, true)) = use_for(&Want::Test { rig, base: 20.0 }) else { panic!() };
+        assert!(wheel == WheelId(4) && (most - 0.075).abs() < 1e-9);
+        for want in [Want::Nothing, Want::Look, Want::Drive(Fitting { motor: None, ..fitting })] {
+            assert!(use_for(&want).is_none());
         }
     }
 }

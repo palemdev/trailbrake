@@ -399,20 +399,21 @@ fn what_the_player_chooses_holds_and_stays_within_its_limits() {
 }
 
 #[test]
+fn a_new_setup_knows_nothing_of_the_old_motor() {
+    let mut player = Player::fitted(None);
+    assert!(fitting_of(&player.desk).motor.is_some());
+    player.set_up();
+    assert!(fitting_of(&player.desk).motor.is_none());
+    player.choose("Drive without a force");
+    let Want::Drive(fitting) = player.desk.want() else { panic!() };
+    assert!(fitting.motor.is_none());
+}
+
+#[test]
 fn a_wheel_that_ran_away_waits_for_the_player() {
     let mut player = Player::fitted(None);
     assert!(!player.has("Force on again"));
-    let status = Status {
-        phase: Phase::Locked,
-        torque: 0.0,
-        most: 5.0,
-        is_at_limit: false,
-        lost: None,
-        pushed: 9,
-        at_limit: 1,
-        locks: 1,
-    };
-    player.desk.pass(true, Motor::Ready, Some(status), 0.01);
+    player.desk.set_locked(true);
     assert!(player.desk.is_locked() && player.fact("Force").starts_with("Off"));
     let unlock = player.id_of("Force on again");
     assert!(player.desk.answer(&Answer::Chosen(unlock)) == Next::Unlock);

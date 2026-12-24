@@ -1,19 +1,24 @@
-// Steering wheels and pedals: every joystick that isn't a gamepad. A thread of its own, the exchange, reads their axes
-// and sends the wheel's force, a thousand times a second.
+// Steering wheels and pedals: every joystick that isn't a gamepad. Two threads of their own, a thousand times a second:
+// the eyes read the axes, and the motor sends the wheel's force.
 //
 // Who may touch what:
-//   the owner     opens and closes joysticks, in tb_wheel_*; starts and ends the exchange
-//   the exchange  every call for force, since SDL's part for it isn't safe from several threads; and
-//                 SDL_UpdateJoysticks, which is safe from any
-//   any thread    tb_wheels_swap, which touches only atomics and never waits
+//   the owner   opens and closes joysticks, in tb_wheel_*; starts and ends both threads
+//   the eyes    SDL_UpdateJoysticks and the axes
+//   the motor   every call for force, since SDL's part for it isn't safe from several threads
+//   any thread  tb_wheels_swap, which touches only atomics and never waits
+//
+// They are two because of SDL's lock for joysticks. SDL holds it while it looks for new devices, and that takes as long as
+// Windows or a driver likes. The eyes have to wait for it. The motor doesn't, but for the moment when it opens a force, so
+// that a force can always end. The axes are old then, which the reader sees by their time.
 //
 // Each device has a `Slot`, and only its state says whose turn it is:
 //
-//   FREE --owner--> OPEN --owner--> LEAVING --exchange--> GONE --owner--> FREE
+//   FREE --owner--> OPEN --owner--> LEAVING --motor--> LET_GO --eyes--> GONE --owner--> FREE
 //
 // A call for force may hang for as long as the device does; the kernel of Linux waits up to 30 s for a driver. Then only
-// the exchange hangs. Its axes get old, which the reader sees by their time, and tb_wheels_shutdown gives it up after a
-// second. It then still uses SDL, so SDL may not be ended, and the process has to end soon.
+// the motor hangs. The reader sees that too, since the axes of the device with the force count as old as the motor's last
+// round. tb_wheels_shutdown gives a thread up after a second. It then still uses SDL, so SDL may not be ended, and the
+// process has to end soon.
 //
 // The force ends by itself if no new number comes for FRESH_NS, whatever the rest of the program does.
 #include "tb_internal.h"
@@ -38,7 +43,7 @@
 // So many failures in a row, and the device doesn't want this force.
 #define MOST_FAILURES 10u
 
-enum { FREE, OPEN, LEAVING, GONE };
+enum { FREE, OPEN, LEAVING, LET_GO, GONE };
 
 typedef struct Slot {
     _Atomic int state;
@@ -46,17 +51,20 @@ typedef struct Slot {
     SDL_Joystick *joystick;
     int axes;
     _Atomic uint32_t id; // atomic, since tb_wheels_swap may look while the slot changes hands
-    // From the exchange. Two words of four axes each, and the time of the look, which is written last.
+    // From the eyes. Two words of four axes each, and the time of the look, which is written last.
     _Atomic uint64_t axis_words[2];
     _Atomic uint64_t seen_ns;
 } Slot;
 
 static Slot slots[TB_MAX_WHEELS];
-static SDL_Thread *exchange_thread = NULL; // the owner's
+static SDL_Thread *eyes_thread = NULL, *motor_thread = NULL; // the owner's
+// Those that came while no slot was free. The owner's.
+static SDL_JoystickID waiting[2 * TB_MAX_WHEELS];
 static bool has_force_part = false;        // the owner's: SDL_INIT_HAPTIC succeeded
 
 static _Atomic bool wants_end = false;
-static _Atomic bool has_ended = true;
+static _Atomic bool eyes_ended = true, motor_ended = true;
+static _Atomic uint64_t motor_ns = 0; // when the motor's last round ended
 // The device that gets the force, or 0, and the most that it may get, 0 to 32767. In one word, so that a limit never
 // meets another device. The number of the request is in it too, so that asking again tries again.
 static _Atomic uint64_t wanted_use = 0;
@@ -73,9 +81,9 @@ static _Atomic uint64_t longest_gap_ns = 0;
 static _Atomic uint64_t longest_send_ns = 0;
 static _Atomic uint32_t send_every = 1;
 
-// ---- The exchange ----------------------------------------------------------------------------
+// ---- The motor -------------------------------------------------------------------------------
 
-// Used by the exchange only.
+// Used by the motor only.
 typedef struct Force {
     SDL_Haptic *haptic; // null if none is open
     SDL_JoystickID id;
@@ -197,6 +205,56 @@ static void force_follow(Force *force) {
     }
 }
 
+static int level_now(const Force *force) {
+    const uint64_t since = atomic_load_explicit(&wanted_ns, memory_order_acquire);
+    const uint64_t now = SDL_GetTicksNS();
+    if (since == 0 || (now > since && now - since > FRESH_NS)) return 0;
+    const int level = atomic_load_explicit(&wanted_level, memory_order_relaxed);
+    return SDL_clamp(level, -force->most, force->most);
+}
+
+// Waits for the next ms. `last` is when the last round ended.
+static void keep_pace(uint64_t *due, uint64_t *last) {
+    const uint64_t now = SDL_GetTicksNS();
+    if (*last != 0) {
+        note(&longest_gap_ns, now - *last);
+        if (now - *last > PERIOD_NS + PERIOD_NS / 2) atomic_fetch_add_explicit(&late_rounds, 1, memory_order_relaxed);
+    }
+    *last = now;
+    *due += PERIOD_NS;
+    if (*due > now) SDL_DelayNS(*due - now);
+    else *due = now; // what was missed is gone
+}
+
+static int SDLCALL run_motor(void *unused) {
+    (void)unused;
+    hurry();
+    Force force = { 0 };
+    uint64_t due = SDL_GetTicksNS(), last = 0;
+    for (uint64_t round = 0; !atomic_load(&wants_end); round++) {
+        for (size_t i = 0; i < TB_MAX_WHEELS; i++) {
+            if (atomic_load(&slots[i].state) != LEAVING) continue;
+            if (force.haptic != NULL && force.id == slots[i].id) force_close(&force, TB_FORCE_NONE);
+            atomic_store(&slots[i].state, LET_GO);
+        }
+        force_follow(&force);
+        if (force.haptic != NULL && round % atomic_load_explicit(&send_every, memory_order_relaxed) == 0) {
+            if (!force_send(&force, level_now(&force)) && force.failures >= MOST_FAILURES) {
+                tb_log("the wheel refuses its force: %s", SDL_GetError());
+                force_close(&force, TB_FORCE_REFUSED);
+            }
+        }
+        atomic_store_explicit(&motor_ns, SDL_GetTicksNS(), memory_order_relaxed);
+        keep_pace(&due, &last);
+    }
+    if (force.haptic != NULL) (void)force_send(&force, 0);
+    force_close(&force, TB_FORCE_NONE);
+    atomic_store(&motor_ended, true);
+    return 0;
+}
+
+// ---- The eyes --------------------------------------------------------------------------------
+
 static void look(Slot *slot) {
     uint64_t words[2] = { 0, 0 };
     for (int axis = 0; axis < slot->axes; axis++) {
@@ -207,54 +265,21 @@ static void look(Slot *slot) {
     atomic_store_explicit(&slot->seen_ns, SDL_GetTicksNS(), memory_order_release);
 }
 
-static int level_now(const Force *force) {
-    const uint64_t since = atomic_load_explicit(&wanted_ns, memory_order_acquire);
-    const uint64_t now = SDL_GetTicksNS();
-    if (since == 0 || (now > since && now - since > FRESH_NS)) return 0;
-    const int level = atomic_load_explicit(&wanted_level, memory_order_relaxed);
-    return SDL_clamp(level, -force->most, force->most);
-}
-
-static int SDLCALL exchange(void *unused) {
+static int SDLCALL run_eyes(void *unused) {
     (void)unused;
     hurry();
-    Force force = { 0 };
-    uint64_t due = SDL_GetTicksNS();
-    uint64_t last = due;
-    for (uint64_t round = 0; !atomic_load(&wants_end); round++) {
+    uint64_t due = SDL_GetTicksNS(), last = 0;
+    while (!atomic_load(&wants_end)) {
         SDL_UpdateJoysticks();
         for (size_t i = 0; i < TB_MAX_WHEELS; i++) {
-            Slot *slot = &slots[i];
-            const int state = atomic_load(&slot->state);
-            if (state == OPEN) {
-                look(slot);
-            } else if (state == LEAVING) {
-                if (force.haptic != NULL && force.id == slot->id) force_close(&force, TB_FORCE_NONE);
-                atomic_store(&slot->state, GONE);
-            }
+            const int state = atomic_load(&slots[i].state);
+            if (state == OPEN) look(&slots[i]);
+            else if (state == LET_GO) atomic_store(&slots[i].state, GONE);
         }
-        force_follow(&force);
-        if (force.haptic != NULL && round % atomic_load_explicit(&send_every, memory_order_relaxed) == 0) {
-            if (!force_send(&force, level_now(&force)) && force.failures >= MOST_FAILURES) {
-                tb_log("the wheel refuses its force: %s", SDL_GetError());
-                force_close(&force, TB_FORCE_REFUSED);
-            }
-        }
-
-        const uint64_t now = SDL_GetTicksNS();
-        if (round > 0) {
-            note(&longest_gap_ns, now - last);
-            if (now - last > PERIOD_NS + PERIOD_NS / 2) atomic_fetch_add_explicit(&late_rounds, 1, memory_order_relaxed);
-        }
-        last = now;
         atomic_fetch_add_explicit(&rounds, 1, memory_order_relaxed);
-        due += PERIOD_NS;
-        if (due > now) SDL_DelayNS(due - now);
-        else due = now; // what was missed is gone
+        keep_pace(&due, &last);
     }
-    if (force.haptic != NULL) (void)force_send(&force, 0);
-    force_close(&force, TB_FORCE_NONE);
-    atomic_store(&has_ended, true);
+    atomic_store(&eyes_ended, true);
     return 0;
 }
 
@@ -267,7 +292,26 @@ static Slot *find(SDL_JoystickID id) {
     return NULL;
 }
 
-// Frees the slots that the exchange has let go.
+// SDL tells of each device only once, so whoever found no slot is told of again when there is one.
+static void call_the_next(void) {
+    for (size_t i = 0; i < SDL_arraysize(waiting); i++) {
+        if (waiting[i] == 0) continue;
+        SDL_Event event = { 0 };
+        event.type = SDL_EVENT_JOYSTICK_ADDED;
+        event.jdevice.which = waiting[i];
+        waiting[i] = 0;
+        SDL_PushEvent(&event);
+        return;
+    }
+}
+
+static void forget_waiting(SDL_JoystickID id) {
+    for (size_t i = 0; i < SDL_arraysize(waiting); i++) {
+        if (waiting[i] == id) waiting[i] = 0;
+    }
+}
+
+// Frees the slots that both threads have let go.
 void tb_wheels_sweep(void) {
     for (size_t i = 0; i < TB_MAX_WHEELS; i++) {
         if (atomic_load(&slots[i].state) != GONE) continue;
@@ -275,20 +319,29 @@ void tb_wheels_sweep(void) {
         slots[i].joystick = NULL;
         slots[i].id = 0;
         atomic_store(&slots[i].state, FREE);
+        call_the_next();
     }
 }
 
-static bool begin_exchange(void) {
-    if (exchange_thread != NULL) return true;
+static bool begin_threads(void) {
+    if (motor_thread != NULL && eyes_thread != NULL) return true;
     // Only now, so that a player without a wheel never pays for it.
     has_force_part = SDL_InitSubSystem(SDL_INIT_HAPTIC);
     if (!has_force_part) tb_log("no force for wheels: %s", SDL_GetError());
     atomic_store(&wants_end, false);
-    atomic_store(&has_ended, false);
-    exchange_thread = SDL_CreateThread(exchange, "tb wheels", NULL);
-    if (exchange_thread != NULL) return true;
-    atomic_store(&has_ended, true);
-    tb_log("starting the thread for wheels: %s", SDL_GetError());
+    if (motor_thread == NULL) {
+        atomic_store(&motor_ns, 0);
+        atomic_store(&motor_ended, false);
+        motor_thread = SDL_CreateThread(run_motor, "tb wheel motor", NULL);
+        if (motor_thread == NULL) atomic_store(&motor_ended, true);
+    }
+    if (motor_thread != NULL) {
+        atomic_store(&eyes_ended, false);
+        eyes_thread = SDL_CreateThread(run_eyes, "tb wheel eyes", NULL);
+        if (eyes_thread != NULL) return true;
+        atomic_store(&eyes_ended, true);
+    }
+    tb_log("starting the threads for wheels: %s", SDL_GetError());
     return false;
 }
 
@@ -310,7 +363,7 @@ bool tb_wheels_open(SDL_JoystickID id) {
         atomic_store(&slot->axis_words[0], 0);
         atomic_store(&slot->axis_words[1], 0);
         atomic_store(&slot->seen_ns, 0);
-        if (!begin_exchange()) {
+        if (!begin_threads()) {
             SDL_CloseJoystick(joystick);
             slot->joystick = NULL;
             slot->id = 0;
@@ -319,11 +372,17 @@ bool tb_wheels_open(SDL_JoystickID id) {
         atomic_store(&slot->state, OPEN);
         return true;
     }
+    for (size_t i = 0; i < SDL_arraysize(waiting); i++) {
+        if (waiting[i] != 0) continue;
+        waiting[i] = id;
+        return false;
+    }
     tb_log("ignoring joystick %u: %u are open already", (unsigned)id, TB_MAX_WHEELS);
     return false;
 }
 
 bool tb_wheels_close(SDL_JoystickID id) {
+    forget_waiting(id);
     Slot *slot = find(id);
     if (slot == NULL) return false;
     atomic_store(&slot->state, LEAVING);
@@ -376,20 +435,27 @@ void tb_wheels_stats(TbWheelStats *out) {
     out->send_every_ms = atomic_load(&send_every);
 }
 
+// Waits for the end of a thread until `end`. False if it is left behind.
+static bool end_thread(SDL_Thread **thread, const _Atomic bool *ended, uint64_t end) {
+    if (*thread == NULL) return true;
+    while (!atomic_load(ended) && SDL_GetTicksNS() < end) SDL_DelayNS(PERIOD_NS);
+    const bool is_over = atomic_load(ended);
+    if (is_over) SDL_WaitThread(*thread, NULL);
+    else SDL_DetachThread(*thread);
+    *thread = NULL;
+    return is_over;
+}
+
 bool tb_wheels_shutdown(void) {
-    if (exchange_thread != NULL) {
-        atomic_store(&wants_end, true);
-        const uint64_t began = SDL_GetTicksNS();
-        while (!atomic_load(&has_ended) && SDL_GetTicksNS() - began < SHUTDOWN_NS) SDL_DelayNS(PERIOD_NS);
-        if (!atomic_load(&has_ended)) {
-            tb_log("the wheel doesn't answer, so its thread is left behind");
-            SDL_DetachThread(exchange_thread);
-            exchange_thread = NULL;
-            return false;
-        }
-        SDL_WaitThread(exchange_thread, NULL);
-        exchange_thread = NULL;
+    atomic_store(&wants_end, true);
+    const uint64_t end = SDL_GetTicksNS() + SHUTDOWN_NS;
+    const bool motor_over = end_thread(&motor_thread, &motor_ended, end);
+    const bool eyes_over = end_thread(&eyes_thread, &eyes_ended, end);
+    if (!motor_over || !eyes_over) {
+        tb_log("the wheel doesn't answer, so its thread is left behind");
+        return false;
     }
+    SDL_zeroa(waiting);
     for (size_t i = 0; i < TB_MAX_WHEELS; i++) {
         if (atomic_load(&slots[i].state) == FREE) continue;
         SDL_CloseJoystick(slots[i].joystick);
@@ -405,11 +471,15 @@ void tb_wheels_swap(float level, TbWheelAxes *out) {
     const uint64_t now = SDL_GetTicksNS();
     atomic_store_explicit(&wanted_ns, now, memory_order_release);
     memset(out, 0, TB_MAX_WHEELS * sizeof *out);
+    // The device that the motor pushes is only as fresh as the motor.
+    const uint32_t pushed = (uint32_t)(atomic_load(&wanted_use) >> 32);
+    const uint64_t beat = atomic_load_explicit(&motor_ns, memory_order_relaxed);
     for (size_t i = 0; i < TB_MAX_WHEELS; i++) {
         Slot *slot = &slots[i];
         if (atomic_load(&slot->state) != OPEN) continue;
-        const uint64_t seen = atomic_load_explicit(&slot->seen_ns, memory_order_acquire);
+        uint64_t seen = atomic_load_explicit(&slot->seen_ns, memory_order_acquire);
         if (seen == 0) continue; // nobody has looked yet
+        if (slot->id == pushed && beat != 0 && beat < seen) seen = beat;
         out[i].device = slot->id;
         out[i].age_ns = now > seen ? (uint32_t)SDL_min(now - seen, UINT32_MAX) : 0;
         for (size_t axis = 0; axis < TB_WHEEL_AXES; axis++) {

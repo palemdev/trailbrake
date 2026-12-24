@@ -25,12 +25,14 @@ pub struct Base {
     pub back: usize,
     /// The force is renewed every so many ticks.
     pub every: usize,
+    /// The device tells its angle every so many ticks.
+    pub reports: usize,
     /// The device turns the sign round, and doesn't say so.
     pub is_reversed: bool,
 }
 
 pub const USUAL: Base =
-    Base { inertia: 0.05, friction: 0.1, most: 25.0, there: 3, back: 3, every: 1, is_reversed: false };
+    Base { inertia: 0.05, friction: 0.1, most: 25.0, there: 3, back: 3, every: 1, reports: 1, is_reversed: false };
 /// The motor follows an order with this delay in s.
 const LAG: f64 = 0.002;
 /// Friction that grows with the rate, in N m s/rad.
@@ -45,6 +47,7 @@ pub struct Device {
     seen: VecDeque<f64>,
     sent: VecDeque<f64>,
     held: f64,
+    told: f64,
     tick: usize,
 }
 
@@ -58,13 +61,14 @@ impl Device {
             seen: VecDeque::from(vec![0.0; base.back + 1]),
             sent: VecDeque::from(vec![0.0; base.there + 1]),
             held: 0.0,
+            told: 0.0,
             tick: 0,
         }
     }
 
     /// The angle that it reports.
     pub fn read(&self) -> f64 {
-        self.seen[0]
+        self.told
     }
 
     /// A tick with this share of the motor's force, and this torque by the hands in N m.
@@ -87,6 +91,9 @@ impl Device {
         }
         self.seen.push_back((self.angle / STEP).round() * STEP);
         self.seen.pop_front();
+        if self.tick % self.base.reports == 0 {
+            self.told = self.seen[0];
+        }
     }
 }
 
@@ -100,7 +107,7 @@ pub struct Wheel {
 
 /// What a setup finds out if it measures well.
 pub fn tuning_of(base: &Base, strength: f64) -> Tuning {
-    let delay = (base.there + base.back + base.every) as f64 * DT + LAG;
+    let delay = (base.there + base.back + base.every + base.reports - 1) as f64 * DT + LAG;
     Tuning { half_range: HALF_RANGE, strength, damping: 1.0, base: base.most, inertia: base.inertia, delay }
 }
 

@@ -44,6 +44,23 @@ fn a_turning_rim_is_held_back() {
     assert!(rim.rate() == 0.0 && rim.push(1000.0, 30.0).torque == 0.0);
 }
 
+/// Most older wheels tell a new angle only every 2 to 16 ms.
+#[test]
+fn the_rate_holds_between_two_reports() {
+    for every in [1, 2, 4, 8, 16] {
+        let mut rim = rim_at(TUNING, 0.0);
+        for i in 1..=200 {
+            rim.see((i / every * every) as f64 * 0.02, 1e-3);
+            assert!(i < 100 || (rim.rate() - 20.0).abs() < 0.5, "{every}, {i}: {}", rim.rate());
+        }
+        // Then it stands still.
+        for _ in 0..every / 2 + 50 {
+            rim.see(4.0, 1e-3);
+        }
+        assert!(rim.rate() < 0.1, "{every}: {}", rim.rate());
+    }
+}
+
 #[test]
 fn past_the_lock_there_is_a_spring() {
     let past = |angle: f64| rim_at(TUNING, angle).push(0.0, 0.0).torque;

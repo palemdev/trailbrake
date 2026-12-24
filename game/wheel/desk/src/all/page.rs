@@ -4,14 +4,14 @@ use super::{Desk, Motor, Next, Present, Stage, Trouble, Waiting, PATIENCE};
 use input::{label, Again, Ask, Control, RigFinder, WheelButton};
 use menu::{Answer, Id, Item, Kind, Page, Place};
 use wheel::{Failure, SLOW};
-use wheel_limit::Phase;
 use wheel_seat::Fitting;
 
 /// How far the rim turns, or how far the car's does, from one end to the other, in degrees.
 const TURNS: [u32; 7] = [270, 360, 540, 720, 900, 1080, 1440];
 pub(super) const USUAL_TURN: usize = 4;
 /// In N m. The last one is for whoever doesn't know: a mistake then makes the force too weak, and never too strong.
-const BASES: [f64; 12] = [2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 18.0, 21.0, wheel::STRONGEST_BASE];
+const BASES: [f64; 16] =
+    [2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 18.0, 21.0, 25.0, 27.0, 32.0, 35.0, wheel::STRONGEST_BASE];
 pub(super) const UNKNOWN_BASE: usize = BASES.len() - 1;
 /// How long nobody can start the test of the motor by a key that was still meant for the step before, in seconds.
 const READING: f64 = 1.0;
@@ -81,17 +81,17 @@ pub(super) fn page(desk: &Desk) -> Page {
         ),
         Stage::Find(finder) => (String::from(asked(finder.ask())), vec![Item::button(NEXT, "Done")]),
         Stage::Strength(_) => (
-            String::from("How strong is the base? A wrong number here makes the force wrong, so look it up."),
+            String::from("How strong is the base? Look it up: if it is stronger than you say, every force is too strong."),
             vec![
                 Item::new(BASE, "Its strongest torque", Kind::Choice { options: bases(), at: desk.base })
-                    .with_help("If you don't know, leave it. The force is weaker then, but never too strong."),
+                    .with_help("If you don't know, leave it. The force is far weaker then, and a small base may not pass its test."),
                 Item::button(NEXT, "Continue"),
             ],
         ),
         Stage::Ready => (
             String::from(
                 "Now the game tests the motor. The wheel moves by itself for about six seconds, and not far. Take your hands \
-                 off the rim, and everything else away from it. Know where the switch is that turns the base off.",
+                 off the rim, and everything else away from it: it pushes harder if something holds it. Know where the switch is that turns the base off.",
             ),
             vec![
                 Item::button(START, "Test the motor").with_help("Any other page or window stops it."),
@@ -176,7 +176,8 @@ fn words(trouble: Trouble) -> &'static str {
         Trouble::Failed(Failure::NotCentred) => "The wheel was too far from its middle.",
         Trouble::Failed(Failure::Restless) => "The wheel didn't rest, so something else moves it.",
         Trouble::Failed(Failure::NoMovement) => {
-            "The wheel didn't move. Is somebody holding it, or is its force off or low in the maker's software?"
+            "The wheel didn't move. Is somebody holding it, is its force off or low in the maker's software, or is the base \
+             weaker than you said?"
         }
         Trouble::Failed(Failure::Unclear) => "The wheel didn't move as it was pushed. Hands off, and once more.",
         Trouble::Failed(Failure::TooStrong) => "The base is far stronger than you said, so the game doesn't use its force.",
@@ -268,10 +269,10 @@ fn state(desk: &Desk, fitting: &Fitting) -> &'static str {
     if fitting.motor.is_none() {
         return "None, since the motor has not passed its test";
     }
-    match (desk.motor, desk.status.map(|status| status.phase)) {
-        (_, Some(Phase::Locked)) => "Off, since the wheel ran away",
-        (Motor::Refused, _) => "None, since the wheel refuses it",
-        (Motor::Ready, _) => "On, as soon as you drive with the wheel",
+    match desk.motor {
+        _ if desk.is_locked() => "Off, since the wheel ran away",
+        Motor::Refused => "None, since the wheel refuses it",
+        Motor::Ready => "On, as soon as you drive with the wheel",
         _ => "Waits for the wheel",
     }
 }

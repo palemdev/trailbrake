@@ -51,7 +51,7 @@ impl Prepared {
 }
 
 pub(super) struct Runner<C, T> {
-    car: Car,
+    pub(super) car: Car,
     file: Option<CarFile>,
     course: C,
     pub(super) tape: T,

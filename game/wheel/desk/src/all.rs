@@ -12,7 +12,6 @@ use menu::{Answer, Page};
 use tb_types::{AllWheelAxes, Event, WheelId};
 use wheel::{Failure, Found, Outcome, Tuning, ROOM};
 use wheel_file::{Kept, Known};
-use wheel_limit::Phase;
 use wheel_seat::{Fitting, Status};
 
 /// The strength at first, as a share of a real car's without power steering.
@@ -106,6 +105,8 @@ pub struct Desk {
     fitted: Option<(Fitting, WheelButtons)>,
     motor: Motor,
     status: Option<Status>,
+    /// The rim ran away, and the player hasn't switched the force on again.
+    is_locked: bool,
     /// How the last test ended, for the report.
     last_test: Option<Result<Found, Trouble>>,
     /// How many have ended.
@@ -142,6 +143,7 @@ impl Desk {
             fitted: None,
             motor: Motor::None,
             status: None,
+            is_locked: false,
             last_test: None,
             tests: 0,
             is_open: false,
@@ -226,7 +228,12 @@ impl Desk {
 
     /// Whether the rim ran away, and only the player can switch the force on again.
     pub fn is_locked(&self) -> bool {
-        self.status.is_some_and(|status| status.phase == Phase::Locked)
+        self.is_locked
+    }
+
+    /// Tells whether the rim ran away. It holds also while no wheel is there to say so.
+    pub fn set_locked(&mut self, is_locked: bool) {
+        self.is_locked = is_locked;
     }
 
     /// Once per frame: how the wheel does, and whether its page is open.

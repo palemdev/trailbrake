@@ -11,7 +11,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
         Next::Back => Step::Back,
         Next::Drive => Step::Drive(None),
         Next::Unlock => {
-            game.session.unlock_wheel();
+            game.wheel.unlock(&game.session);
             Step::Stay
         }
     }

@@ -13,7 +13,8 @@ For people who have a wheel and want to help. The wheel in Trailbrake is experim
 
 1. Plug in the wheel and the pedals, and close other games.
 2. Go to Settings, Controls, "Steering wheel", and follow the page. Keyboard, mouse or gamepad work there, the wheel's own buttons don't.
-3. For the test of the motor, take your hands off the rim. The wheel moves by itself for about six seconds, by some degrees to each side.
+3. **Give the real strength of the base.** If it is stronger than you say, every force is too strong.
+4. For the test of the motor, take your hands off the rim, and let nothing touch it. The wheel moves by itself for about six seconds, by some degrees to each side.
 
 If it says that the motor doesn't pass, note the sentence and send the report (below). You can drive without a force.
 

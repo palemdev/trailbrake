@@ -10,6 +10,7 @@ static void *real_function(const char *name) {
     if (strcmp(name, "SDL_Init") == 0) return (void *)SDL_Init;
     if (strcmp(name, "SDL_ShowCursor") == 0) return (void *)SDL_ShowCursor;
     if (strcmp(name, "SDL_HideCursor") == 0) return (void *)SDL_HideCursor;
+    if (strcmp(name, "SDL_Quit") == 0) return (void *)SDL_Quit;
     return (void *)SDL_PumpEvents;
 }
 
@@ -18,6 +19,7 @@ static void *real_function(const char *name) {
 #define SDL_ShowCursor hands_show_cursor
 #define SDL_HideCursor hands_hide_cursor
 #define SDL_PumpEvents hands_pump_events
+#define SDL_Quit hands_quit
 // Of the made-up wheel in game/base.c, which calls none of SDL's.
 #define SDL_IsJoystickHaptic base_IsJoystickHaptic
 #define SDL_OpenHapticFromJoystick base_OpenHapticFromJoystick
@@ -32,6 +34,7 @@ static void *real_function(const char *name) {
 #undef SDL_ShowCursor
 #undef SDL_HideCursor
 #undef SDL_PumpEvents
+#undef SDL_Quit
 #undef SDL_IsJoystickHaptic
 #undef SDL_OpenHapticFromJoystick
 #undef SDL_GetHapticFeatures
@@ -49,6 +52,7 @@ IN_PLACE_OF(SDL_Init, hands_init);
 IN_PLACE_OF(SDL_ShowCursor, hands_show_cursor);
 IN_PLACE_OF(SDL_HideCursor, hands_hide_cursor);
 IN_PLACE_OF(SDL_PumpEvents, hands_pump_events);
+IN_PLACE_OF(SDL_Quit, hands_quit);
 IN_PLACE_OF(SDL_IsJoystickHaptic, base_IsJoystickHaptic);
 IN_PLACE_OF(SDL_OpenHapticFromJoystick, base_OpenHapticFromJoystick);
 IN_PLACE_OF(SDL_GetHapticFeatures, base_GetHapticFeatures);

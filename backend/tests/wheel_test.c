@@ -305,6 +305,65 @@ static void crowd(void) {
     CHECK(tb_shutdown() == TB_OK && atomic_load(&closes) == (int)TB_MAX_WHEELS);
 }
 
+// All go and others come before anybody looks. Each one still counts.
+static void swapped(void) {
+    begin();
+    SDL_JoystickID ids[TB_MAX_WHEELS];
+    for (size_t i = 0; i < TB_MAX_WHEELS; i++) ids[i] = attach_wheel();
+    CHECK(tb_wheel_use(ids[0], 1.0f) == TB_OK);
+    await_force(TB_FORCE_READY);
+    for (size_t i = 0; i < TB_MAX_WHEELS; i++) CHECK(SDL_DetachVirtualJoystick(ids[i]));
+    for (size_t i = 0; i < TB_MAX_WHEELS; i++) ids[i] = attach(SDL_JOYSTICK_TYPE_WHEEL, 3, "Another wheel");
+    size_t left = 0, came = 0;
+    for (int i = 0; i < 1000 && came < TB_MAX_WHEELS; i++) {
+        TbEvent event;
+        while (tb_poll_events(&event, 1) == 1) {
+            left += event.kind == TB_EVENT_WHEEL_REMOVED;
+            came += event.kind == TB_EVENT_WHEEL_ADDED;
+        }
+        wait_ms(1);
+    }
+    CHECK(left == TB_MAX_WHEELS && came == TB_MAX_WHEELS);
+    for (size_t i = 0; i < TB_MAX_WHEELS; i++) CHECK(swap_for(5, 0.0f, ids[i]).device == ids[i]);
+    // One that waits and goes again never counts.
+    const SDL_JoystickID extra = attach(SDL_JOYSTICK_TYPE_WHEEL, 3, "One too many");
+    TbEvent event;
+    wait_ms(20);
+    CHECK(tb_poll_events(&event, 1) == 0);
+    CHECK(SDL_DetachVirtualJoystick(extra) && SDL_DetachVirtualJoystick(ids[0]));
+    CHECK(await(TB_EVENT_WHEEL_REMOVED).device == ids[0]);
+    for (int i = 0; i < 30; i++) {
+        CHECK(tb_poll_events(&event, 1) == 0);
+        wait_ms(1);
+    }
+    CHECK(tb_shutdown() == TB_OK);
+}
+
+// SDL holds its lock while it looks for new devices, for as long as the system likes. The force has to end meanwhile.
+static void locked(void) {
+    begin();
+    const uint32_t wheel = attach_wheel();
+    CHECK(tb_wheel_use(wheel, 1.0f) == TB_OK);
+    await_force(TB_FORCE_READY);
+    for (int case_ = 0; case_ < 2; case_++) {
+        swap_for(20, 0.5f, wheel);
+        CHECK(atomic_load(&motor_level) > 16000);
+        SDL_LockJoysticks();
+        // Once by a 0, and once since nobody renews it.
+        TbWheelAxes all[TB_MAX_WHEELS];
+        for (int i = 0; i < 100; i++) {
+            if (case_ == 0) CHECK(tb_wheel_swap(0.0f, all) == TB_OK);
+            wait_ms(1);
+        }
+        const int level = atomic_load(&motor_level);
+        CHECK(tb_wheel_swap(0.0f, all) == TB_OK);
+        SDL_UnlockJoysticks();
+        CHECK(level == 0 && all[0].age_ns > 60 * SDL_NS_PER_MS);
+    }
+    CHECK(swap_for(20, 0.0f, wheel).age_ns < 20 * SDL_NS_PER_MS);
+    CHECK(tb_shutdown() == TB_OK);
+}
+
 static void refused(void) {
     begin();
     const uint32_t wheel = attach_wheel();
@@ -437,6 +496,7 @@ static void race(void) {
 
 static const struct { const char *name; void (*run)(void); } CASES[] = {
     { "nobody", nobody }, { "axes", axes }, { "force", force }, { "unplugged", unplugged }, { "crowd", crowd },
+    { "swapped", swapped }, { "locked", locked },
     { "refused", refused }, { "hangs", hangs }, { "slow", slow }, { "pace", pace }, { "race", race },
 };
 

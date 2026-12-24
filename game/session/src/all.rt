@@ -242,8 +242,10 @@ impl Session {
     /// The steering wheel, by which the car drives whenever `drive` gives `Source::Wheel`. It gets a force only while the car
     /// drives by it, and only if its motor was tested. That force ends within a tenth of a second if `drive` isn't called
     /// for half a second. `before` is from the last session's reading. `None` lets go of the wheel.
-    pub fn fit_wheel(&self, fitting: Option<Fitting>, before: Option<RigReader>) {
-        self.shared.lock().unwrap().orders.wheel = Some(WheelOrder::Fit(fitting, before));
+    /// `is_locked` says that the rim ran away in the last session, and that the player hasn't asked for the force since. This
+    /// session remembers its own.
+    pub fn fit_wheel(&self, fitting: Option<Fitting>, before: Option<RigReader>, is_locked: bool) {
+        self.shared.lock().unwrap().orders.wheel = Some(WheelOrder::Fit(fitting, before, is_locked));
     }
 
     /// Tests the motor, which turns the rim by itself for some seconds. It fails if the car doesn't wait. `base` is the

@@ -20,6 +20,9 @@ use wheel_limit::{Limiter, Phase, FALL};
 
 /// The backend lets go of a force that nobody renews for so long, in ms. After such a gap it has to begin from nothing.
 const GAP: u64 = 50;
+/// The motor sees only the last of the steps that are made up for after a delay. So the force changes by at most as much as
+/// in so many ms, however late it is. Its way to nothing isn't held up.
+const CATCH_UP: u64 = 2;
 /// Between two looks at the rim, in us. Less than this says nothing about its rate.
 const LEAST_LOOK: u64 = 500;
 
@@ -175,6 +178,17 @@ impl Seat {
         self.limiter.unlock();
     }
 
+    /// It ran away before, in a seat that this one takes the place of. Only `unlock` ends that.
+    pub fn lock(&mut self) {
+        self.limiter.lock();
+        self.was_locked = true;
+        self.status.phase = Phase::Locked;
+    }
+
+    pub fn is_locked(&self) -> bool {
+        self.limiter.phase() == Phase::Locked
+    }
+
     pub fn reader(&self) -> &RigReader {
         &self.reader
     }
@@ -223,7 +237,8 @@ impl Seat {
         let push = self.rim.push(feel.rack_force, feel.speed);
         let (wanted, telling) = (milli(push.torque), milli(push.force));
         let rate = clamp_finite(self.rim.rate().to_degrees(), -1e6, 1e6) as i32;
-        for _ in 0..since {
+        for i in 0..since {
+            let wanted = if i + CATCH_UP < since { self.given } else { wanted };
             self.given = self.limiter.next(wanted, telling, rate, may);
         }
 

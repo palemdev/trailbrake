@@ -5,7 +5,7 @@
 //
 // Each line of the file is a time in ms since the game's first look at its events, what happens, and two numbers:
 //   axis AXIS VALUE | button BUTTON DOWN | key SCANCODE DOWN | mouse RIGHT DOWN | point X Y | click BUTTON DOWN |
-//   wheel RIGHT AWAY | unplug 0 0 | small DOWN 0 | quit 0 0
+//   wheel RIGHT AWAY | unplug 0 0 | small DOWN 0 | focus HAS 0 | quit 0 0
 // and what game/base.c says for its steering wheel, which is there too if BASE names a file.
 // `mouse` is a push, and `point` a place in the window, where clicks are then. The gamepad is there before the game asks
 // for one. `small` minimises the window or brings it back, which no
@@ -114,6 +114,8 @@ static void act(const Act *it) {
         event.type = it->a != 0 ? SDL_EVENT_WINDOW_MINIMIZED : SDL_EVENT_WINDOW_RESTORED;
         event.window.windowID = SDL_GetWindowID(windows[0]);
         SDL_free(windows);
+    } else if (strcmp(it->what, "focus") == 0) {
+        event.type = it->a != 0 ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
     } else if (strcmp(it->what, "unplug") == 0) {
         SDL_DetachVirtualJoystick(pad_id);
         return;
@@ -138,6 +140,18 @@ bool SDL_HideCursor(void) {
 void SDL_PumpEvents(void) {
     void (*real)(void) = dlsym(RTLD_NEXT, "SDL_PumpEvents");
     if (began == 0) began = SDL_GetTicks();
-    while (next < count && acts[next].at <= (int)(SDL_GetTicks() - began)) act(&acts[next++]);
+    const Uint64 now = SDL_GetTicks();
+    while (next < count && acts[next].at <= (int)(now - began)) {
+        // With the made-up wheel, a late picture moves all that follows. Otherwise a pedal could be pressed and let go in the
+        // same moment, and the game would never see it.
+        if (getenv("BASE") != NULL) began = now - (Uint64)acts[next].at;
+        act(&acts[next++]);
+    }
+    real();
+}
+
+void SDL_Quit(void) {
+    void (*real)(void) = dlsym(RTLD_NEXT, "SDL_Quit");
+    base_end();
     real();
 }

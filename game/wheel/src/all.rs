@@ -14,8 +14,9 @@ use math::{blend, clamp, clamp_finite, divide_or, smooth_step};
 
 /// The torque in N m that a limit at 100% strength leaves room for. The hardest ribs of a kerb come to 15.4.
 pub const ROOM: f64 = 16.0;
-/// The strongest base there is, in N m. One whose strength nobody knows counts as this strong, and so gets too little.
-pub const STRONGEST_BASE: f64 = 25.0;
+/// Stronger than any base that we know of, in N m: the strongest on sale has 35. One whose strength nobody knows counts as
+/// this strong, and so gets too little.
+pub const STRONGEST_BASE: f64 = 40.0;
 /// More delay than this there and back in s, and the full force makes the rim swing.
 pub const SLOW: f64 = 0.012;
 const SLOW_STRENGTH: f64 = 0.5;
@@ -29,6 +30,11 @@ const HEAVIER: f64 = 1.5;
 const STOP: f64 = 30.0;
 /// The rim's rate is smoothed over about this time in s, since a device reports its angle in steps.
 const SMOOTHING: f64 = 0.005;
+/// Many devices tell a new angle only every few ms. The rim keeps its rate until the next one, but for no more than so
+/// many times as long as the last one took.
+const OVERDUE: f64 = 1.5;
+/// The longest time in s between two angles that belong to one movement.
+const LONGEST_REPORT: f64 = 0.05;
 
 /// The part of the car that turns the rack's force into torque.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -107,13 +113,16 @@ pub struct Rim {
     ratio: f64,
     angle: Option<f64>,
     rate: f64,
+    /// How long the device has told the same angle, and how long it told the one before, in s.
+    same: f64,
+    before: f64,
 }
 
 impl Rim {
     pub fn new(tuning: &Tuning, steering: &Steering) -> Rim {
         let tuning = tuning.checked();
         let ratio = clamp_finite(steering.arm * steering.lock / tuning.half_range, 0.0, 0.1) * tuning.strength;
-        Rim { tuning, ratio, angle: None, rate: 0.0 }
+        Rim { tuning, ratio, angle: None, rate: 0.0, same: 0.0, before: 0.0 }
     }
 
     /// The angle that the device has reported, `dt` s after the last one.
@@ -121,17 +130,29 @@ impl Rim {
         if !angle.is_finite() || !(dt > 0.0) {
             return;
         }
-        if let Some(before) = self.angle {
-            let rate = (angle - before) / dt;
-            self.rate = clamp_finite(blend(self.rate, rate, dt / (dt + SMOOTHING)), -1000.0, 1000.0);
+        let Some(last) = self.angle else {
+            self.angle = Some(angle);
+            return;
+        };
+        self.same = (self.same + dt).min(LONGEST_REPORT);
+        if angle != last {
+            self.turn((angle - last) / self.same, self.same);
+            (self.before, self.same) = (self.same, 0.0);
+        } else if self.same > OVERDUE * self.before {
+            self.turn(0.0, dt);
         }
         self.angle = Some(angle);
+    }
+
+    /// It turned at this rate for `dt` s.
+    fn turn(&mut self, rate: f64, dt: f64) {
+        self.rate = clamp_finite(blend(self.rate, rate, dt / (dt + SMOOTHING)), -1000.0, 1000.0);
     }
 
     /// Forgets how the rim moved, for a device that has just come back.
     pub fn forget(&mut self) {
         self.angle = None;
-        self.rate = 0.0;
+        (self.rate, self.same, self.before) = (0.0, 0.0, 0.0);
     }
 
     /// In rad/s.

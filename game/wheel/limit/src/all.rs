@@ -10,7 +10,7 @@
 #[cfg(test)]
 mod tests;
 
-/// The strongest limit in mN m. No base on sale gives more.
+/// The highest limit that anybody can ask for, in mN m.
 pub const STRONGEST: i32 = 30_000;
 /// Calls from nothing to the whole torque, and back to nothing.
 pub const RISE: i32 = 500;
@@ -104,6 +104,11 @@ impl Limiter {
         } else {
             Phase::Off
         }
+    }
+
+    /// Whoever makes a new limiter in place of a locked one has to lock it too.
+    pub fn lock(&mut self) {
+        self.is_locked = true;
     }
 
     /// The player wants the force again. It rises from nothing, as after a pause.

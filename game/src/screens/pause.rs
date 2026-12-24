@@ -92,7 +92,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
         Answer::Chosen(AGAIN) if game.is_racing() => race_again(game),
         Answer::Chosen(AGAIN) => Step::Drive(Some(Command::Reset)),
         Answer::Chosen(FORCE) => {
-            game.session.unlock_wheel();
+            game.wheel.unlock(&game.session);
             Step::Stay
         }
         Answer::Chosen(RECOVER) => Step::Drive(Some(Command::Recover)),

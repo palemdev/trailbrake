@@ -105,6 +105,10 @@ pub fn hands_off(car: &Car, report: &mut Report) {
             check(&format!("{delay}, {:.0}%", 100.0 * strength), link, strength, most, &right);
         }
     }
+    // Older wheels tell their angle only every 4 to 16 ms.
+    for reports in [4, 8, 16] {
+        check(&format!("a report every {reports} ms, 40%"), Base { reports, ..quick }, 0.4, 0, &right);
+    }
     // Asked for the whole force, it gives half of it.
     check("10 + 10 ms, held to 50%", slow, 1.0, 0, &right);
     let wrong: [(&str, &dyn Fn(Tuning) -> Tuning); 4] = [
@@ -151,13 +155,13 @@ pub fn standing(car: &Car, report: &mut Report) {
 
 pub fn turned_round(car: &Car, report: &mut Report) {
     report.title("a device that turns the sign round, let go at 5 degrees");
-    for (strength, limit) in [(0.4, 1400.0), (0.2, 1400.0), (1.0, 1800.0)] {
+    for (strength, reports, limit) in [(0.4, 1, 1400.0), (0.2, 1, 1400.0), (1.0, 1, 1800.0), (0.4, 8, 1400.0), (0.4, 16, 1400.0)] {
         let (mut fastest, mut furthest, mut stopped, mut all) = (0.0_f64, 0.0_f64, 0, 0);
         for delay in [3, 10] {
             for inertia in INERTIAS {
                 for friction in FRICTIONS {
                     for speed in [2.0, 10.0, 30.0, 60.0] {
-                        let base = Base { inertia, friction, there: delay, back: delay, is_reversed: true, ..USUAL };
+                        let base = Base { inertia, friction, there: delay, back: delay, reports, is_reversed: true, ..USUAL };
                         let end = release(car, base, tuning_of(&base, strength), speed, 5_f64.to_radians(), 4000);
                         fastest = fastest.max(end.fastest);
                         furthest = furthest.max(end.furthest);
@@ -169,6 +173,6 @@ pub fn turned_round(car: &Car, report: &mut Report) {
         }
         let is_met = fastest < limit && (strength != 0.4 || stopped + 2 >= all);
         let detail = format!("{fastest:.0} degrees/s, below {limit:.0}; {stopped} of {all} locked or at rest, {furthest:.0} degrees");
-        report.holds(&format!("{:.0}%", 100.0 * strength), is_met, &detail);
+        report.holds(&format!("{:.0}%, a report every {reports} ms", 100.0 * strength), is_met, &detail);
     }
 }

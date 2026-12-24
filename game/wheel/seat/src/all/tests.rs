@@ -194,6 +194,28 @@ fn time_is_the_clocks_and_not_the_ticks() {
     assert!(fine.desk.level.abs() <= 0.8);
 }
 
+/// The motor sees only the last of the steps that are made up for.
+#[test]
+fn a_late_turn_makes_no_jump() {
+    for late in [2, 10, 40, 50] {
+        let mut drive = Drive::driving(&fitting());
+        let mut before = drive.desk.level;
+        for i in 0..100 {
+            drive.now += if i == 0 { late * MS } else { MS };
+            let _ = drive.seat.turn(&mut drive.desk, &Feel { rack_force: -HARD.rack_force, ..HARD }, true, drive.now);
+            // Two ms' worth of an eighth of the limit each.
+            assert!((drive.desk.level - before).abs() < 0.8 * 0.26, "{late} {i}");
+            before = drive.desk.level;
+        }
+        assert!((before + 0.8).abs() < 1e-3);
+        // But a force that has to go is as quick as the clock.
+        let mut ending = Drive::driving(&fitting());
+        ending.now += late * MS;
+        let _ = ending.seat.turn(&mut ending.desk, &HARD, false, ending.now);
+        assert!(ending.desk.level <= 0.8 * (1.0 - 0.01 * late as f64) + 1e-3);
+    }
+}
+
 #[test]
 fn a_rim_that_runs_away_is_let_go_until_the_player_says_so() {
     let mut drive = Drive::driving(&fitting());

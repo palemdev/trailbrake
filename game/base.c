@@ -6,12 +6,13 @@
 // Left is positive, and it is what the rim feels, whatever the game believes. Lines with # say what happened.
 //
 //   BASE_NM       how strong the motor is: 8 if left out
+//   BASE_OPENS    how many ms it takes to give its force to a game: 0 if left out
 //   BASE_REVERSED 1 if it turns the rim the other way than the game asks for
 //
 // What it adds to the list of hands.c:
 //   rim DEGREES MS     a hand takes the rim there, positive to the left, in so long, and holds it
 //   free 0 0           it lets go
-//   push NMM 0         it pushes with so many N mm instead, wherever the rim is
+//   push NMM MS        it pushes with so many N mm instead, wherever the rim is, for so long, and lets go
 //   pedal AXIS VALUE   1 is the throttle and 2 the brake. The value is what the device says: 32767 at rest, -32768 pressed
 //   knob BUTTON DOWN  a button on the wheel, from 0
 //   gone 0 0           the wheel is unplugged
@@ -29,11 +30,13 @@
 static FILE *base_file;
 static SDL_Joystick *base_stick;
 static SDL_JoystickID base_id;
+static SDL_Thread *base_thread;
+static SDL_AtomicInt base_ends;
 static double base_strength = 8.0;
 static SDL_AtomicInt base_level, base_hang, base_refuses, base_gone;
 static int base_device;
 // Of the hand.
-static SDL_AtomicInt hand_mode, hand_target, hand_time, hand_push; // mode: 0 nothing, 1 holds, 2 pushes
+static SDL_AtomicInt hand_mode, hand_target, hand_time, hand_push, push_time; // mode: 0 nothing, 1 holds, 2 pushes
 
 static double base_sign(double value) {
     return value > 0.0 ? 1.0 : value < 0.0 ? -1.0 : 0.0;
@@ -47,7 +50,7 @@ static int SDLCALL base_run(void *unused) {
     Uint64 since = 0;
     const Uint64 start = SDL_GetTicksNS();
     Uint64 before = start;
-    for (int round = 0;; round++) {
+    for (int round = 0; !SDL_GetAtomicInt(&base_ends); round++) {
         SDL_DelayNS(SDL_NS_PER_MS);
         const Uint64 now = SDL_GetTicksNS();
         const double dt = SDL_min(now - before, 20 * SDL_NS_PER_MS) * 1e-9;
@@ -55,7 +58,14 @@ static int SDLCALL base_run(void *unused) {
         const int level = levels[round % BASE_DELAY];
         levels[round % BASE_DELAY] = SDL_GetAtomicInt(&base_level);
         const double motor = level / 32767.0 * base_strength;
-        const int mode = SDL_GetAtomicInt(&hand_mode), goal = SDL_GetAtomicInt(&hand_target);
+        int mode = SDL_GetAtomicInt(&hand_mode);
+        const int goal = SDL_GetAtomicInt(&hand_target);
+        // Counted here, so that a late picture makes no push shorter.
+        if (mode == 2 && last_mode != 2) since = now;
+        if (mode == 2 && now - since > (Uint64)SDL_GetAtomicInt(&push_time) * SDL_NS_PER_MS) {
+            SDL_CompareAndSwapAtomicInt(&hand_mode, 2, 0);
+            mode = 0;
+        }
         if (mode == 1) {
             if (last_mode != 1 || goal != last_goal) (began_at = angle, since = now, last_goal = goal);
             const double share = SDL_min(1.0, (now - since) * 1e-6 / SDL_max(1, SDL_GetAtomicInt(&hand_time)));
@@ -109,7 +119,16 @@ static void base_plug(void) {
     if (base_stick == NULL) give_up("no wheel");
     SDL_SetJoystickVirtualAxis(base_stick, 1, 32767);
     SDL_SetJoystickVirtualAxis(base_stick, 2, 32767);
-    if (SDL_CreateThread(base_run, "made-up wheel", NULL) == NULL) give_up("no thread for the wheel");
+    base_thread = SDL_CreateThread(base_run, "made-up wheel", NULL);
+    if (base_thread == NULL) give_up("no thread for the wheel");
+}
+
+// Before SDL ends, which takes the joystick away.
+static void base_end(void) {
+    SDL_SetAtomicInt(&base_ends, 1);
+    if (base_thread != NULL) SDL_WaitThread(base_thread, NULL);
+    base_thread = NULL;
+    if (base_file != NULL) fflush(base_file);
 }
 
 // False if it isn't for the wheel.
@@ -122,6 +141,7 @@ static bool base_act(const char *what, int a, int b) {
         SDL_SetAtomicInt(&hand_mode, 0);
     } else if (strcmp(what, "push") == 0) {
         SDL_SetAtomicInt(&hand_push, a);
+        SDL_SetAtomicInt(&push_time, b);
         SDL_SetAtomicInt(&hand_mode, 2);
     } else if (strcmp(what, "pedal") == 0) {
         SDL_SetJoystickVirtualAxis(base_stick, a, (Sint16)b);
@@ -148,6 +168,7 @@ bool SDL_IsJoystickHaptic(SDL_Joystick *joystick) {
 
 SDL_Haptic *SDL_OpenHapticFromJoystick(SDL_Joystick *joystick) {
     (void)joystick;
+    if (getenv("BASE_OPENS") != NULL) SDL_Delay((Uint32)atoi(getenv("BASE_OPENS")));
     base_note("the force is opened", 0, 0);
     return (SDL_Haptic *)&base_device;
 }

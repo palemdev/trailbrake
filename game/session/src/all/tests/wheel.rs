@@ -129,7 +129,7 @@ impl<E: Engine> Lane<E> {
         let cockpit = Cockpit::new(desk.clone(), &engine.car(), 0);
         let mut orders = Orders::new();
         orders.raw = by_wheel();
-        orders.wheel = Some(WheelOrder::Fit(Some(fitting()), None));
+        orders.wheel = Some(WheelOrder::Fit(Some(fitting()), None, false));
         Lane { engine, cockpit, desk, orders, now: 0, wakes: 0, main_thread_hangs: false }
     }
 
@@ -210,8 +210,8 @@ fn whatever_takes_the_car_from_the_wheel_takes_the_force() {
         |lane| lane.orders.raw.source = Source::Gamepad,
         |lane| lane.orders.raw.source = Source::Keyboard,
         |lane| lane.desk.set(|base| base.is_there = false),
-        |lane| lane.orders.wheel = Some(WheelOrder::Fit(None, None)),
-        |lane| lane.orders.wheel = Some(WheelOrder::Fit(Some(Fitting { motor: None, ..fitting() }), None)),
+        |lane| lane.orders.wheel = Some(WheelOrder::Fit(None, None, false)),
+        |lane| lane.orders.wheel = Some(WheelOrder::Fit(Some(Fitting { motor: None, ..fitting() }), None, false)),
     ];
     for (i, break_it) in breaks.iter().enumerate() {
         let mut lane = in_a_bend();
@@ -277,7 +277,7 @@ fn without_the_devices_the_car_keeps_its_bend_and_gets_no_pedal() {
 fn it_goes_on_knowing_the_pedals() {
     let mut lane = in_a_bend();
     let throttle = |lane: &Alone| lane.engine.latest.control.throttle;
-    lane.orders.wheel = Some(WheelOrder::Fit(Some(Fitting { motor: None, ..fitting() }), None));
+    lane.orders.wheel = Some(WheelOrder::Fit(Some(Fitting { motor: None, ..fitting() }), None, false));
     lane.run(2);
     assert!(near(throttle(&lane), 0.3, 1e-3));
     let mut slower = car();
@@ -290,7 +290,7 @@ fn it_goes_on_knowing_the_pedals() {
     for (before, expected) in [(Some(reader), 0.3), (None, 0.0)] {
         let mut next = alone();
         next.desk.set(|base| base.pedals = [0.3, 0.0]);
-        next.orders.wheel = Some(WheelOrder::Fit(Some(fitting()), before));
+        next.orders.wheel = Some(WheelOrder::Fit(Some(fitting()), before, false));
         next.run(5);
         assert!(near(throttle(&next), expected, 1e-3));
     }
@@ -316,7 +316,7 @@ fn the_motor_is_tested_while_the_car_waits() {
         assert!(most > 0.01 && most * BASE <= 1.5 + 1e-9);
         assert!(lane.run(1000) == 0.0 && lane.engine.steps == 0 && lane.cockpit.wheel().is_none());
         // With what it found, the car can be driven.
-        lane.orders.wheel = Some(WheelOrder::Fit(Some(Fitting { motor: Some(found), ..fitting() }), None));
+        lane.orders.wheel = Some(WheelOrder::Fit(Some(Fitting { motor: Some(found), ..fitting() }), None, false));
         lane.run(10);
         assert!(lane.cockpit.test().is_none() && lane.cockpit.wheel().is_some());
     }
@@ -328,7 +328,7 @@ fn the_test_ends_at_once_if_somebody_wants_to_drive_or_nobody_is_there() {
         (0, |lane| lane.orders.is_paused = false),
         (500, |lane| lane.main_thread_hangs = true),
         (0, |lane| lane.desk.set(|base| base.is_there = false)),
-        (0, |lane| lane.orders.wheel = Some(WheelOrder::Fit(None, None))),
+        (0, |lane| lane.orders.wheel = Some(WheelOrder::Fit(None, None, false))),
     ];
     for (i, (patience, end)) in ends.into_iter().enumerate() {
         let mut lane = testing(false);
@@ -383,6 +383,103 @@ fn in_a_race_there_is_a_force_only_for_who_drives() {
     // Whoever leaves the race has no car.
     lane.engine.contest.step(&[race::Order { wish: race::Wish::Leave, ..race::Order::NONE }]);
     assert!(lane.engine.car().feel.is_none() && lane.is_let_go());
+    // The computer drives on behind the results, also a car that is still in the race.
+    lane.engine.player = 1;
+    assert!(lane.engine.news(0).race.unwrap().fate() == Fate::Racing && lane.engine.car().feel.is_none());
+}
+
+/// The rim is thrown to the left at 1150 degrees/s in a left bend, against a force to the right.
+fn run_away(lane: &mut Alone) {
+    for _ in 0..180 {
+        lane.desk.set(|base| base.angle = (base.angle + 0.02).min(HALF_TURN));
+        lane.run(1);
+    }
+    lane.desk.set(|base| base.angle = 1.0);
+    lane.run(110);
+    assert!(lane.cockpit.is_locked && lane.desk.level() == 0.0);
+}
+
+fn fit(lane: &mut Alone, fitting: Option<Fitting>) {
+    lane.orders.wheel = Some(WheelOrder::Fit(fitting, None, false));
+    lane.run(1);
+}
+
+#[test]
+fn a_rim_that_ran_away_stays_without_a_force_until_the_player_wants_it() {
+    let weaker = Fitting { tuning: Tuning { strength: 0.35, ..fitting().tuning }, ..fitting() };
+    let changes: [fn(&mut Alone, Fitting); 5] = [
+        |_, _| {},
+        // Another strength.
+        |lane, weaker| fit(lane, Some(weaker)),
+        // Unplugged, and plugged in again.
+        |lane, _| {
+            fit(lane, None);
+            lane.run(300);
+            fit(lane, Some(fitting()));
+        },
+        // Another car.
+        |lane, _| lane.engine.car.chassis.steering_arm *= 1.1,
+        // A test of the motor that finds nothing.
+        |lane, _| {
+            lane.orders.wheel = Some(WheelOrder::Test { rig: rig(), base: BASE });
+            lane.run(50);
+            fit(lane, Some(fitting()));
+        },
+    ];
+    for i in 0..changes.len() {
+        let mut lane = in_a_bend();
+        run_away(&mut lane);
+        changes[i](&mut lane, weaker);
+        lane.run(1);
+        // A pedal has to be seen at rest once after some of them.
+        lane.desk.set(|base| base.pedals = [0.0, 0.0]);
+        lane.run(20);
+        lane.desk.set(|base| base.pedals = [0.3, 0.0]);
+        assert!(lane.run(1500) == 0.0, "{i}");
+        lane.orders.wants_force = true;
+        let (soon, later) = (lane.run(50), lane.run(1000));
+        // It comes back over half a second.
+        assert!(soon < 0.25 * later && later > 0.03, "{i}: {soon} {later}");
+    }
+}
+
+#[test]
+fn a_lock_goes_over_to_the_next_session_and_ends_without_a_wheel_too() {
+    for wants_force in [false, true] {
+        let mut lane = in_a_bend();
+        lane.orders.wheel = Some(WheelOrder::Fit(Some(fitting()), None, true));
+        assert!(lane.run(1) < 0.2 && lane.run(800) == 0.0);
+        fit(&mut lane, None);
+        lane.orders.wants_force = wants_force;
+        lane.run(1);
+        fit(&mut lane, Some(fitting()));
+        assert!((lane.run(1500) > 0.03) == wants_force);
+    }
+}
+
+/// The same tyres push twice as hard on a rack with half the arm, and the rim feels the same. It would feel twice as much
+/// with the arm of the car before.
+#[test]
+fn another_car_has_another_steering() {
+    let (mut same, mut other) = (in_a_bend(), in_a_bend());
+    other.engine.car.chassis.steering_arm *= 0.5;
+    assert!(other.run(1) < 0.01);
+    same.run(1201);
+    other.run(1200);
+    let (before, now) = (same.desk.level(), other.desk.level());
+    assert!(near(now / before, 1.0, 0.05), "{now} {before}");
+}
+
+#[test]
+fn a_passed_test_of_the_motor_ends_a_lock() {
+    let mut lane = testing(false);
+    lane.orders.wheel = Some(WheelOrder::Fit(None, None, true));
+    lane.run(1);
+    lane.orders.wheel = Some(WheelOrder::Test { rig: rig(), base: BASE });
+    lane.run(12_000);
+    assert!(matches!(lane.cockpit.test().unwrap().outcome, Outcome::Found(_)));
+    fit(&mut lane, Some(fitting()));
+    assert!(!lane.cockpit.is_locked);
 }
 
 /// All of it on the real thread, and at the end the rim is free.
@@ -392,7 +489,7 @@ fn the_real_thread_holds_the_wheel_and_lets_go_of_it() {
     let desk = Desk::new();
     let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), desk.clone(), true).unwrap();
     assert!(session.read().wheel.is_none());
-    session.fit_wheel(Some(fitting()), None);
+    session.fit_wheel(Some(fitting()), None, false);
     thread::sleep(Duration::from_millis(20));
     let seen = session.read().wheel.unwrap();
     assert!(seen.hands.throttle == 0.0 && desk.0.lock().unwrap().swaps > 1);

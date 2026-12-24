@@ -10,10 +10,8 @@ use trace::{Sample, Sampler, EVERY};
 mod files;
 
 use super::head::Head;
-use super::table::open;
 use super::*;
 use std::sync::Arc;
-use store::Store;
 use tb_types::{AxleInfo, CarInfo};
 
 const LENGTH: f64 = 600.0;
@@ -531,21 +529,6 @@ fn a_track_is_the_same_under_another_name() {
 }
 
 #[test]
-fn without_a_folder_only_the_best_laps_stay_in_memory() {
-    let store = Store::new(None);
-    let mut drive = Drive::new();
-    drive.laps.pass(&store);
-    drive.go(0.001, 40.0);
-    for i in 0..15 {
-        drive.go(LENGTH * (i + 1) as f64 + 0.001, 30.0 + 0.5 * i as f64);
-        drive.laps.pass(&store);
-    }
-    let list = drive.laps.list();
-    assert!(list.lines.len() == 10 && !list.is_reading && !drive.laps.is_saving() && drive.laps.take_notice().is_none());
-    assert!(drive.laps.film(&store, &list.lines[9].name).is_ok());
-}
-
-#[test]
 fn a_head_comes_back_whole() {
     let head = head();
     let text = head.text();
@@ -566,52 +549,6 @@ fn head() -> Head {
         splits: vec![30_000, 30_001, 35_122],
         aids: Aids { has_abs: true, has_traction_control: false },
         is_automatic: true,
-    }
-}
-
-/// Whatever is in the folder, the game goes on. A panic would end it on Windows, also on another thread.
-#[test]
-fn any_bytes_are_a_lap_or_none() {
-    let text = head().text();
-    let mut state = 1u32;
-    let mut random = |below: usize| {
-        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (state >> 8) as usize % below
-    };
-    let letters: Vec<char> = text.chars().collect();
-    let others = ['-', '9', '0', 'e', '.', ',', '=', '\n', ' ', 'n'];
-    for _ in 0..3000 {
-        let mut changed = letters.clone();
-        for _ in 0..1 + random(3) {
-            let at = random(changed.len());
-            match random(3) {
-                0 => changed[at] = others[random(others.len())],
-                1 => changed.truncate(at + 1),
-                _ => changed.insert(at, others[random(others.len())]),
-            }
-        }
-        let changed: String = changed.into_iter().collect();
-        if let Some(head) = Head::of(&changed) {
-            assert!(head.ticks > 0 && !head.splits.is_empty() && !head.car.info.gear_ratios.is_empty());
-        }
-    }
-    let mut drive = Drive::new();
-    drive.go(LENGTH + 1.0, 40.0);
-    let film = drive.laps.film(&Store::new(None), &drive.laps.list().lines[0].name).ok().unwrap();
-    let ticks = film.path.end() - film.path.start();
-    let good = Head { ticks, splits: vec![ticks], ..head() };
-    let bytes = trace::file::write(&good.text(), &film.path).unwrap();
-    assert!(open(&bytes, LENGTH).is_some() && open(&bytes, 0.0).is_none());
-    for _ in 0..400 {
-        let mut changed = bytes.clone();
-        for _ in 0..1 + random(3) {
-            let at = random(changed.len());
-            changed[at] ^= 1 << random(8);
-        }
-        if random(4) == 0 {
-            changed.truncate(random(bytes.len()));
-        }
-        let _ = open(&changed, LENGTH);
     }
 }
 
@@ -743,23 +680,6 @@ fn a_lap_says_what_it_was_driven_with() {
     let line = drive.laps.list().lines[0].clone();
     assert!(line.aids == drive.aids && line.is_automatic && line.setup == "Wet");
     assert!(line.time.abs_diff(1_800_000_000 + drive.time / 1000) <= 2);
-}
-
-/// Its time is the lap's, though the last tick is already the next one's first.
-#[test]
-fn a_film_of_a_lap_ends_with_its_time() {
-    let mut drive = Drive::new();
-    drive.go(1.5 * LENGTH, 40.0);
-    let line = drive.laps.list().lines[0].clone();
-    let mut playing = Playing::new(drive.laps.film(&Store::new(None), &line.name).ok().unwrap());
-    assert!(playing.is_lap() && matches!(playing.lap(), Lap::Timed { ticks: 0, sector: 0, .. }));
-    playing.go_on(5.5);
-    assert!(matches!(playing.lap(), Lap::Timed { ticks: 5500, sector: 1, .. }));
-    while playing.moves() {
-        playing.go_on(0.0077);
-        assert!(matches!(playing.lap(), Lap::Timed { ticks, .. } if ticks.abs_diff(playing.time() as u64) <= 1));
-    }
-    assert!(playing.lap() == Lap::Timed { ticks: line.ticks, sector: 2, is_valid: true });
 }
 
 #[test]

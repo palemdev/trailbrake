@@ -1,7 +1,11 @@
 # What the scripts beside this file agree on. They read it with `source`.
 
 # The toolchain is outside the repository, so that all worktrees share it.
-toolchain=${TRAILBRAKE_WINDOWS_TOOLCHAIN:-/home/pat/Projects/windows-toolchain}
+if [ "$(uname)" = Darwin ]; then
+    toolchain=${TRAILBRAKE_WINDOWS_TOOLCHAIN:-$HOME/.trailbrake/windows-toolchain}
+else
+    toolchain=${TRAILBRAKE_WINDOWS_TOOLCHAIN:-/home/pat/Projects/windows-toolchain}
+fi
 
 rust=1.100.1       # as the system's rustc, which ci.sh compares with Rattle
 llvm_mingw=20261215

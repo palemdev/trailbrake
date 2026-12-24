@@ -294,7 +294,7 @@ Made by the owner on 2026-12-24:
 2. **The limiter will be proved at level 1, but not now.** Until then it is written in whole numbers, so that it can be, and tested. To prove: it never exceeds the limit, never changes faster than allowed, and without permission is at zero after 0.1 s and stays there. The two parts at level 1 so far have about one and three lines of proof for each line of code.
 3. **Brake balance on a button comes later, on its own.** It changes the car during a lap, which recordings can't hold, so it needs a new format.
 
-Still open: **who tries it with a real wheel.** Recommended is a tester with Windows and a direct-drive base. Until somebody has, M3 is experimental and not done.
+4. **It is released as experimental, and testers on Windows try it with their wheels.** The game and the page on itch.io say so. That release needs its own go-ahead, like any other. M3 is done once a tester with a direct-drive base has confirmed it.
 
 ## Sources
 

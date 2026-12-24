@@ -114,12 +114,14 @@ impl Stage {
             last_jump: Jump::Start,
             reloads: 0,
             has_rolled_over: false,
+            race: None,
         };
         let seen = Seen {
             reading: &reading,
             laps,
             race: Race::NONE,
             ghost: self.ghost.clone(),
+            others: &[],
             aids: Aids::ALL,
             is_automatic: false,
             has_display,

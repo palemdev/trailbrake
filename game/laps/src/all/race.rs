@@ -49,7 +49,7 @@ pub struct Shown {
 }
 
 impl Shown {
-    const NOTHING: Shown = Shown { times: None, gap: None, sector: None, against: None, ghost: None };
+    pub const NOTHING: Shown = Shown { times: None, gap: None, sector: None, against: None, ghost: None };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +153,12 @@ impl Laps {
     pub fn expect_car(&mut self, car: Arc<Car>) {
         self.meet(&car);
         self.next_car = Some(car);
+    }
+
+    /// Another session takes the place of the one so far, whose notes have all been heard. It begins with the car that the
+    /// old one was given last.
+    pub fn change_session(&mut self) {
+        self.car = self.next_car.take().unwrap_or(self.car.clone());
     }
 
     /// The car that the session was given last.

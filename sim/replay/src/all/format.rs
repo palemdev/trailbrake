@@ -36,7 +36,7 @@ const MAGIC: u32 = 0x5052_4254;
 /// Counts up when the format changes, other than by the fields of the state.
 pub(super) const VERSION: u16 = 4;
 /// Of the program's and the track's name.
-const MOST_NAME: u32 = 64;
+pub const MOST_NAME: u32 = 64;
 /// A second.
 pub(super) const TICKS_PER_CHECK: u32 = 1000;
 
@@ -54,7 +54,7 @@ const TRACTION_CONTROL: u8 = 2;
 
 /// Why there is nothing more to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Stop {
+pub enum Stop {
     /// The bytes end in the middle, as after a crash.
     Cut,
     /// No recorder writes such bytes.
@@ -63,16 +63,16 @@ pub(super) enum Stop {
 
 /// FNV-1a. It notices any change of a single byte.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Checksum {
+pub struct Checksum {
     value: u64,
 }
 
 impl Checksum {
-    pub(super) fn new() -> Checksum {
+    pub fn new() -> Checksum {
         Checksum { value: 0xcbf2_9ce4_8422_2325 }
     }
 
-    pub(super) fn add(&mut self, bytes: &[u8]) {
+    pub fn add(&mut self, bytes: &[u8]) {
         for byte in bytes {
             self.value = (self.value ^ *byte as u64).wrapping_mul(0x0000_0100_0000_01b3);
         }
@@ -84,7 +84,7 @@ impl Checksum {
         self.add(&[0]);
     }
 
-    pub(super) fn value(&self) -> u64 {
+    pub fn value(&self) -> u64 {
         self.value
     }
 }
@@ -169,7 +169,7 @@ impl From<Stop> for HeaderError {
 }
 
 /// As much of it as there is room for.
-fn write_name(to: &mut Writer, name: &str) {
+pub fn write_name(to: &mut Writer, name: &str) {
     let mut length = name.len().min(MOST_NAME as usize);
     while !name.is_char_boundary(length) {
         length -= 1;
@@ -177,13 +177,13 @@ fn write_name(to: &mut Writer, name: &str) {
     let _ = to.write_bytes(&name.as_bytes()[..length], MOST_NAME);
 }
 
-fn write_car(to: &mut Writer, car: &CarFile) {
+pub fn write_car(to: &mut Writer, car: &CarFile) {
     to.write_u64(car.hash().0);
     // `CarFile::new` keeps to the limit.
     let _ = to.write_bytes(car.text().as_bytes(), MOST_TEXT);
 }
 
-fn read_text<'a>(from: &mut Reader<'a>, limit: u32) -> Result<&'a str, Stop> {
+pub fn read_text<'a>(from: &mut Reader<'a>, limit: u32) -> Result<&'a str, Stop> {
     match from.read_bytes(limit) {
         Some(bytes) => std::str::from_utf8(bytes).map_err(|_| Stop::Damaged),
         // It is too long, or not all there.
@@ -195,7 +195,7 @@ fn read_text<'a>(from: &mut Reader<'a>, limit: u32) -> Result<&'a str, Stop> {
 }
 
 /// Doesn't parse it, which `Recording::open` does once.
-fn read_car(from: &mut Reader<'_>) -> Result<CarFile, Stop> {
+pub fn read_car(from: &mut Reader<'_>) -> Result<CarFile, Stop> {
     let hash = number(from)?;
     let car = CarFile::new(read_text(from, MOST_TEXT)?).ok_or(Stop::Damaged)?;
     if car.hash().0 == hash { Ok(car) } else { Err(Stop::Damaged) }
@@ -259,7 +259,8 @@ pub(super) fn write_tick(bytes: &mut Vec<u8>, change: &Change) {
     append(bytes, |to| write_change(to, change));
 }
 
-fn write_change(to: &mut Writer, change: &Change) {
+/// A byte with its highest bit set, whose lowest five say what follows, and that.
+pub fn write_change(to: &mut Writer, change: &Change) {
     let mut kind = TICK;
     for i in 0..3 {
         if change.numbers[i] != 0 {
@@ -288,7 +289,8 @@ fn write_change(to: &mut Writer, change: &Change) {
     }
 }
 
-fn read_change(from: &mut Reader<'_>, bits: u8) -> Result<Change, Stop> {
+/// `bits` are the lowest five of the first byte, which has been read.
+pub fn read_change(from: &mut Reader<'_>, bits: u8) -> Result<Change, Stop> {
     let mut change = Change::NONE;
     for i in 0..3 {
         if bits & (1 << i) != 0 {

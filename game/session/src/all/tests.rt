@@ -2,7 +2,8 @@
 
 use super::clock::{Clock, TICK, WAKING, share};
 use super::course::kept_on;
-use super::runner::{News, Orders, Prepared, Runner};
+use super::engine::{Engine, News, Orders};
+use super::runner::{Prepared, Runner};
 use super::{Course, Jump, Lapped, NewTyres, Note, Session, Shared, Stand, Tape};
 use aids::{AidsParams, Slips};
 use chassis::{AxleParams, ChassisParams};
@@ -19,6 +20,8 @@ use tb_types::{
 use timing::Splits;
 use trace::{Recorder, Sample};
 use tyre::{MagicFormula, Rubber, Tread};
+
+mod racing;
 
 fn table(points: &[(f64, f64)]) -> Lut {
     Lut::new(points.to_vec()).unwrap()
@@ -160,7 +163,7 @@ impl Stage<Plane, ()> {
 impl<C: Course, T: Tape> Stage<C, T> {
     fn on(course: C, tape: T) -> Stage<C, T> {
         let runner = Runner::new(prepared(), NewTyres::Warm, course, tape, 0);
-        let shared = Shared::new(runner.news(0), NewTyres::Warm);
+        let shared = Shared::new(runner.news(0), &runner);
         Stage { runner, shared, wakes: TICK, delay: 0 }
     }
 
@@ -172,7 +175,7 @@ impl<C: Course, T: Tape> Stage<C, T> {
         let orders: Orders = self.shared.orders.take();
         let news = self.runner.turn(now, orders);
         if let Some(news) = &news {
-            self.shared.publish(news, &mut self.runner.notebook.fresh);
+            self.shared.publish(news, &mut self.runner);
         }
         news
     }
@@ -1293,4 +1296,28 @@ fn a_session_ends_at_once_or_when_it_is_dropped() {
     drop(session);
     // Only this one is left, so the thread has ended.
     assert!(std::sync::Arc::strong_count(&shared) == 1);
+}
+
+#[test]
+#[unconfined]
+fn a_race_runs_on_the_real_thread_and_ends_at_once() {
+    let session = Session::start_race(racing::contest(&[0.8], 1), (), true).unwrap();
+    session.go_on_after(6);
+    thread::sleep(Duration::from_millis(20));
+    let mut others = Vec::new();
+    let reading = session.read_all(&mut others);
+    assert!(reading.phase == Phase::Paused && reading.latest.tick == 0 && reading.latest.epoch == 7);
+    assert!(others.len() == 1 && others[0].latest.epoch == 7);
+    // None of these does anything, or waits.
+    session.reset();
+    session.begin();
+    assert!(session.change_car(other_car(), None));
+    session.drive(&RawInput::NONE, false);
+    thread::sleep(Duration::from_millis(200));
+    let reading = session.read_all(&mut others);
+    assert!(reading.phase == Phase::Running && reading.latest.tick > 100 && reading.latest.epoch == 7);
+    assert!(others[0].latest.tick == reading.latest.tick && others[0].previous.tick + 1 == others[0].latest.tick);
+    let mut notes = Vec::new();
+    let timing = session.stop(&mut notes);
+    assert!(notes.is_empty() && timing.steps > 100 && timing.faults == 0);
 }

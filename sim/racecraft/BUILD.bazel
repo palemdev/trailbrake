@@ -1,0 +1,26 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# The opponents: a driver for each car that no person drives, and what makes a race of them.
+rattle_library(
+    name = "racecraft",
+    test_deps = [
+        "//sim/car_file",
+        "//sim/elementary",
+    ],
+    deps = [
+        "//sim/driver",
+        "//sim/math",
+        "//sim/race",
+        "//sim/sim",
+        "//sim/track",
+        "//text:tb_text",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":racecraft",
+    proved = False,
+)

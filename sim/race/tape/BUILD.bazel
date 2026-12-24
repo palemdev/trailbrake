@@ -1,0 +1,24 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "tape",
+    deps = [
+        "//sim/car_file",
+        "//sim/codec",
+        "//sim/race",
+        "//sim/racecraft",
+        "//sim/replay",
+        "//sim/sim",
+        "@rattle//library/std",
+    ],
+    test_deps = [
+        "//sim/track",
+        "//types:tb_types",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":tape",
+    proved = False,
+)

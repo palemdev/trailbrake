@@ -90,7 +90,7 @@ fn driven(
     // The driver begins when ready, on the start screen.
     let waits = options.script.is_none() && !options.go;
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
-    let label = |track| Label { track, track_name: track_name.clone(), program: options.name.clone() };
+    let mut label = Label { track: TrackFile::none(), track_name: track_name.clone(), program: options.name.clone() };
     let own = Worn { car, file, info };
     let new_tyres = new_tyres(opened.settings.present());
     let (session, writer, info) = match track {
@@ -104,16 +104,19 @@ fn driven(
             statistics.loaded(scenery.len(), vertices, longest_frame);
             let NewTrack { track, number, file: track_file } = track;
             road = Some(Road { name: track_name.clone(), number, length: track.info().length });
+            label.track = track_file;
             painter.show_track(track.clone(), scenery, outline);
             if options.script.is_some() {
                 track_for_script = Some(track.clone());
             }
-            let (tape, writer) = recording::start(&options.recordings, label(track_file));
+            let (tape, writer) = recording::start(&options.recordings, label.clone());
             let Worn { car, file, info } = first(own, &mut setups, &store);
+            // A race takes its place before the first tick.
+            let waits = waits || options.race.is_some();
             (Session::start(car, file, new_tyres, track, tape, waits), writer, info)
         }
         None => {
-            let (tape, writer) = recording::start(&options.recordings, label(TrackFile::none()));
+            let (tape, writer) = recording::start(&options.recordings, label.clone());
             let Worn { car, file, info } = first(own, &mut setups, &store);
             (Session::start(car, file, new_tyres, Plane::FLAT, tape, waits), writer, info)
         }
@@ -130,13 +133,15 @@ fn driven(
         setup: setups.dressed().setup,
     };
     let laps = Laps::new(road, Arc::new(own), sim::PHYSICS, &options.name);
-    let mut game = Game::new(options, session, painter, info, laps, writer, store, opened, setups);
+    let mut game = Game::new(options, session, label, painter, info, laps, writer, store, opened, setups);
     if let Some(is_fullscreen) = is_fullscreen {
         game.notice_fullscreen(is_fullscreen);
     }
     game.learn_names(backend, &devices, true);
     if waits {
         pages.open_start_screen();
+    } else if options.race.is_some() && !game.prepare_race() {
+        return Err(String::from("there can't be a race"));
     }
     let mut run = Run { game: &mut game, pages: &mut pages, devices: &mut devices, statistics: &mut statistics };
     let mut outcome = run.go(backend, &mut script, began);
@@ -197,7 +202,7 @@ impl Run<'_, '_> {
             }
             let mut raw = self.devices.raw();
             if let Some(driver) = script {
-                let reading = self.game.session.read();
+                let reading = self.game.read();
                 raw = driver.next(start.elapsed().as_secs_f64(), &reading.latest, &self.game.info, &mut tricks);
                 self.game.settings.suppose(Setting::Automatic, if raw.is_automatic { 1.0 } else { 0.0 });
                 for trick in &tricks {
@@ -209,7 +214,7 @@ impl Run<'_, '_> {
                     }
                 }
             }
-            let is_paused = is_held || self.pages.is_open();
+            let is_paused = is_held || self.pages.holds_the_car();
             self.game.learn_names(backend, self.devices, self.pages.is_open());
             self.game.drive(backend, self.devices, &raw, is_paused, &commands);
             if tricks.contains(&Trick::Fault) {
@@ -217,7 +222,7 @@ impl Run<'_, '_> {
             }
             self.game.go_on_with_reload(backend)?;
 
-            let reading = self.game.session.read();
+            let reading = self.game.read();
             let stats = backend.stats().map_err(graphics)?;
             let now = Instant::now();
             frame_time = now.duration_since(read_at).as_secs_f64();
@@ -226,6 +231,7 @@ impl Run<'_, '_> {
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if script.is_none() {
                 self.pages.notice_fault(&reading);
+                self.pages.notice_results(&reading);
             }
             let is_driving = reading.phase == Phase::Running && !self.pages.is_open();
             let mode = if self.pages.has_pointer() {
@@ -330,7 +336,7 @@ impl Run<'_, '_> {
     }
 
     fn take_picture(&mut self, backend: &mut Backend, path: &str) -> Result<(), String> {
-        let reading = self.game.session.read();
+        let reading = self.game.read();
         let mut shown = self.pages.shown();
         self.game.show(backend, &mut shown)?;
         let painted = self.paint(&reading, &shown, 0.0, (WIDTH, HEIGHT));

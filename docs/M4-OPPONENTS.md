@@ -1,6 +1,6 @@
 # M4: opponents
 
-Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. Nothing is built.
+Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. Steps 1 to 4 are built, and section 4 says what each has shown.
 
 ## Overview
 
@@ -137,14 +137,16 @@ Contact can't come after finished steps. One car would push another into a wall 
 
 ### The race
 
-A new crate `sim/race` has a fixed part (cars, lines, strengths) and a changing one (all that the next tick needs). Its `step` takes one order from the player: a `ControlInput`, and whether they ask to be put back. **Nothing outside decides anything about a race,** so putting back and faults move from the session into it.
+A new crate `sim/race` has a fixed part (track, cars, laps, grid) and a changing one (all that the next tick needs). **Nothing outside decides anything about a race,** so putting back and faults move from the session into it.
+
+**It fits a server too,** as agreed with M5. Its `step` takes an order for each place among the cars: a `ControlInput`, and the wish to be put back or to leave. It doesn't know who gives them. The opponents are in `sim/racecraft`, whose `Contest` asks their drivers and passes their orders on, so that a race still depends only on its start and on what its people did. Places keep their number and may be empty, each car has its own setup, and the race waits for whoever is marked as awaited. Being away and coming back isn't built, and M5 can add it as another state.
 
 | Phase | What happens | Leaves when |
 |---|---|---|
 | Ready | No tick runs. Each car stands 8 m behind the one before it, left and right by turns, the first one 8 m before the line. The straight there has 121 m, and 12 cars need 96. | The player is ready |
 | Lights | 3 to 5 s, by the seed. The race holds all cars on the brakes, in first gear and without throttle, so nobody can start too early. | Lights out |
-| Racing | | The player is finished or out |
-| Over | 3 s later the results open. The race goes on behind them, so that the others can finish. | All are finished or out, 60 s have passed, or the player leaves |
+| Racing | | All people are finished or out, or 60 s after the first of them has finished |
+| Over | 3 s later the results open. The race goes on behind them, so that the others can finish. | All are finished or out, but not before the results are open. Or 60 s have passed. When the last person leaves, the race ends in any phase. |
 
 | A car is | | Becomes |
 |---|---|---|
@@ -159,10 +161,11 @@ A new crate `sim/race` has a fixed part (cars, lines, strengths) and a changing 
 - **A lap counts** if the car went through all sectors in order, also with wheels off or after being put back. It then may have no valid time, but it is a lap of the race.
 - **Who misses the start of a sector** stays at that place in the order until they drive through it.
 - **The finish:** the first car ends its race after the last lap, and every other one when it next crosses the line, as in real racing. Two in the same tick go by who is further past the line, then by start number.
-- **The order:** finished cars by time, then those that still drive or wait by progress, then those that are out, by progress.
+- **The order:** finished cars by their laps and then by time, the others by progress, and those that are out last. By time alone, a car that was lapped and crosses the line just behind the winner would beat the second one. For the same reason, one that still drives is ahead of a finished one if it will have more laps at the line.
 
 **Being put back.** The place is never ahead of where the car was last on the road, so nobody gains. The race looks back from there every 5 m, up to 300 m. A place is free if no car is within 8 m and none arrives within 4 s. After 5 s of waiting, 8 m are enough, and among 60 places there is always one. If two wait, the lower start number goes first, one in a tick. The tyres stay as worn as they were, and the driver starts with a fresh memory.
 
+- **Whoever missed a sector's start** comes back 1 m before it at most, so that they can drive through it.
 - **Faults:** the third within 10 s puts a car out, as the session holds it today.
 - **Opponents** that lie on their roof or are stuck for 10 s wait too. After the third time in a race they are out.
 
@@ -186,8 +189,8 @@ If two of these come at once, quitting comes before a new race, and that before 
 
 A race gets a kind of file of its own. Single drives stay in format 4, so old recordings can still be read.
 
-- **It has the start:** seed, laps, grid, strengths, tyres, both car files, the track, the hash of the line, `PHYSICS`, and `race::RULES`. That is a digest like `PHYSICS`, which tells when a change makes drivers or rules behave differently.
-- **Then the player's orders,** coded as today's inputs, and a hash of the whole race each second. That covers drivers, sights, generator, clocks and progress, and not only the cars.
+- **It has the start:** seed, laps, grid, strengths, tyres, all car files, the hashes of the track and of the line, `PHYSICS`, and `racecraft::RULES`. That is a digest like `PHYSICS`, which tells when a change makes drivers or rules behave differently.
+- **Then the orders of its people,** who may be several, coded as today's inputs, and a hash of the whole race each second. That covers drivers, sights, generator, clocks and progress, and not only the cars.
 - **Another race is another file.** Races are counted apart, so they push no recordings of single drives out.
 
 ### Picture, sound, display
@@ -218,7 +221,16 @@ A race gets a kind of file of its own. Single drives stay in format 4, so old re
 
 Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also proves the new crates. Step 6 begins beside step 5 and goes on after the owner's first drive.
 
-**Owed:** the owner can't reach the Linux PC for now and wants to go on without it. So from step 1 on, everything was compiled and tested only with stock Rust on the Mac. Before a merge into `main`, `ci.sh` has to pass there, with the proofs, and `simlab/race` needs its `BUILD.bazel`.
+**Without the owner and the Linux PC:** the owner can't reach that PC for now, wants to go on without it, and can't drive test versions either. So everything is compiled and tested only with stock Rust on the Mac. Scripted drives, limits and pictures take the place of the test versions, and section 6 lists what only a person can judge.
+
+**Owed on Linux,** before anything here counts as proved or released:
+
+1. `ci.sh`: it proves every crate again and the new ones for the first time (`sim/driver`, `sim/race`, `sim/race/tape`, `sim/racecraft`), builds the new and changed `BUILD.bazel` files, which nobody has built, and compares both compilers.
+2. The line: whether Rattle's build practises to the same bytes as `content/tracks/falkenbruch.line`.
+3. `races rules check` and the recorded hashes of races, in Rattle's build.
+4. `game/check.sh`, with the race through its pages, and `tools/looks` on the RTX 3080.
+5. `tools/windows/build` and `tools/windows/check`.
+6. The time of a tick with 12 cars, and `--measure` with 12 cars on both cards.
 
 **Step 1 has to show,** each with its numbers:
 
@@ -264,6 +276,32 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 - One car's step takes as long as before, 1.7 µs, and beside a wall some 6% longer. Twelve cars take about 42 µs a tick. **Open:** all twelve in one pile that keeps pushing take 243 µs on average and 690 µs at most, which is above the limit for a tick in step 6.
 - A car that lands on another one is pushed off to the side, by 5 mm a tick, since blows are level.
 
+**What step 4 showed,** with stock Rust on the Mac. `sim/race` has 40 tests, `sim/racecraft` 12 and `sim/race/tape` 12. They cover the tables in section 3 as far as they concern the race itself: pausing, a new race and F5 belong to the session, in step 5. These also come at once: a fault or the wish to be put back in the tick at the line, both and leaving as the lights go out, two cars over the line in one tick, and three that wait in one tick.
+
+- **63 bugs were planted,** and the first tests noticed 49. After more tests, two are left that nobody could notice: lights that last a tick longer, and a tie that can't come up.
+- **Whole races on the real track,** with up to 16 cars and 3 laps and a person who looks at nobody, all came to an end and played back to the same hashes. All opponents finished. Among themselves they had no contact in six races of one lap with 12 cars.
+- **They only follow each other,** since passing comes in step 6. So they queue behind a player who stands on their line.
+- **The brake for a car ahead** was too weak in the experiment: behind a car that brakes fully, it hit at up to 5 m/s. With twice the gain and 0.3 s of distance there is no contact, from 18 to 39 m/s.
+- **A tick** of 12 cars with the opponents and the recording takes about 41 µs on average.
+- **Recordings** that are cut at any byte, changed or made up never panic, and a changed byte is always noticed.
+- `races rules check` tells whether opponents or rules have changed, as `physics check` does for the car.
+- **Left for step 6:** shares that vary from corner to corner, and allowing for worn tyres.
+- **Open:** neither Rattle's compiler nor Windows has run any of it, so whether they agree is owed. `ci.sh` and `tools/windows/check` now ask for it.
+
+**For step 5,** as agreed with the other milestones: the player's `RawInput` becomes a `ControlInput` in one place, for a drive and a race alike, since M3 connects the wheel there. M3 waits for the commit of step 5. More than one car in the picture is built by M5 or here, by whoever gets there first.
+
+**What step 5 showed,** with stock Rust on the Mac. The game takes `--race N` for 1 to 11 opponents, `--laps N` and `--strength N`.
+
+- **A session holds either a drive or a race,** both behind the private trait `Engine`. `Session::start_race` makes one with a race, and `read_all` gives the other cars, from the same ticks as the player's.
+- **A raw input becomes a control input in `game/session/src/all/hands.rs`,** for both. That is where M3 connects the wheel.
+- **Kept laps are the same bytes** after a race that was left in the middle, a drive, and quitting. A whole race of one lap, which the player's script finished, left no lap at all.
+- **Whole and broken-off races** with 1, 3 and 11 opponents dropped no tick and had no fault, and the longest step was 210 µs. Their recordings play back to the same hashes. The scripted player came second of two, and the results opened 3 s later.
+- **The graphics card** of an M1 Pro takes 3.2 ms with one opponent and 5.8 ms with 11, at 1280 by 720 and low quality. That is before step 7b.
+- **The pages** were driven by made-up keys, and their pictures looked at: start, pause at the lights, leave, start again, and a refused F5. `tools/macos/check` and `game/check.sh` do a part of it each time.
+- **44 bugs were planted** in the session and the view, and the first tests noticed 26. After more tests, one is left: a car that waits off the road on its roof could show the hint to put it back.
+- **Not as planned:** the race is prepared before the old session stops, and not after it, so that a failure leaves everything as it was. Closing the window ends the game without a question, and only the button to quit asks one.
+- **Still missing until step 7:** all cars are orange, the opponents make no sound, and the display shows the time trial's fields.
+
 **Limits for step 6,** as a first proposal. `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.
 
 | | Limit |
@@ -295,7 +333,7 @@ Rude scripts, all made so that the crash can be avoided:
 | `sim/chassis`, `sim/sim` | The share of the air, and `step_together`. The present `step` stays for one car. |
 | `types`, `backend` | `Light` gets four dark patches instead of one. With it change the C structs and their size checks, the uniform block and `light.glsl`. |
 | `game/model`, `tools/model/convert.py` | A mark for the car's paint, and a new version of the `.model` file |
-| `tools/check_packages.py` | Rules for `sim/driver`, `sim/racecraft`, `sim/race` and `sim/race/tape`, which has the recordings. The rule for `sim/` doesn't let them use each other or `sim/timing`. |
+| `tools/check_packages.py` | Rules for `sim/driver`, `sim/racecraft`, `sim/race` and `sim/race/tape`, which has the recordings. `sim/race` may use neither of the first two. |
 | `sim/stock.sh`, `ci.sh`, `tools/windows/build` | The new crates and the program `simlab/race`: its verdict, both compilers, and Windows, which takes the crates from `stock.sh` |
 | `game/src/measure.rs`, `game/src/looks.rs` | Scenes with 12 cars |
 | `docs/CONVENTIONS.md` | In a race, what changes the next tick is in the race's state and not only in `sim::State`. Its seed comes in as data, so "no random numbers" still holds. |
@@ -306,6 +344,8 @@ Rude scripts, all made so that the crash can be avoided:
 `sim/racecraft` is a crate of its own, since the driver has about 1,460 lines already.
 
 ## 6. How the owner accepts it
+
+The owner can't drive for now. These three are what no script can judge: how a blow and the tow feel, whether the opponents are fun to race and drive fairly, and whether the suggested strength is right.
 
 1. **First test version:** follow the opponent for a lap, then lean on it, hit it from behind, and brake in front of it. Do blows feel like two cars of a ton each? Does the tow help enough to notice?
 2. **Second test version:** three races of five laps, from the back, the middle and the front. Did somebody drive into you who shouldn't have? Could you pass, and were you passed? Is the suggested strength right?

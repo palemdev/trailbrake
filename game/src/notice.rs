@@ -5,7 +5,7 @@ use hud::Hud;
 /// Long enough to read a line.
 pub const SHORT: f64 = 4.0;
 /// For what the display shows too.
-const BRIEF: f64 = 2.0;
+pub const BRIEF: f64 = 2.0;
 /// For what one has to look up, such as a line in a file.
 pub const LONG: f64 = 20.0;
 

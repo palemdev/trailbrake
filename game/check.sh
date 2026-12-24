@@ -18,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [ "${1:-}" != --inside ]; then
-    tools/rbuild build //game //backend:shaders //sim/replay/tool
+    tools/rbuild build //game //backend:shaders //sim/replay/tool //simlab/race:races
 
     echo "== The verdict's assumptions"
     # A build without a verdict leaves an older file, but only if it fails.
@@ -534,6 +534,19 @@ handed sample --sample-page --recordings "$out/recordings"
 finish sample 1300
 [ "$steps" -le 2000 ] || fail "the session's car drove while a page showed another drive"
 replays sample 0
+
+echo "== Pages: a race, left in the middle, and then a drive"
+# Enter begins the race. After some seconds come Escape, two up to "Start screen", Enter, "Leave", and "Drive". The line is
+# for the real track only, whose start is in a bend.
+printf '%s\n' "4000 key 40 1" "4040 key 40 0" "10500 key 41 1" "10540 key 41 0" "10800 key 82 1" "10840 key 82 0" \
+    "11000 key 82 1" "11040 key 82 0" "11200 key 40 1" "11240 key 40 0" "11500 key 81 1" "11540 key 81 0" \
+    "11700 key 40 1" "11740 key 40 0" "12200 key 81 1" "12240 key 81 0" "12400 key 40 1" "12440 key 40 0" \
+    "14000 quit 0 0" > "$out/race.hands"
+handed race --track content/tracks/falkenbruch.track --race 3
+finish race 5000
+grep -q "^Race: Racing" "$out/race" || fail "the race didn't start"
+[ ! -e "$out/players/race/laps" ] || fail "a race left laps"
+bazel-bin/simlab/race/races play "$out/players/race/recordings/"*.race || fail "the race comes out differently"
 
 echo "== Settings, by the gamepad, the keys and the mouse, that outlast the game"
 # Each of these is a time, a key or button, and its number: it is pressed for 40 ms.

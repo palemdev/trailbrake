@@ -1,4 +1,5 @@
-//! Runs the car on a thread of its own, in real time.
+//! Runs the car on a thread of its own, in real time: alone, or in a race against others. A session has one of the two from
+//! its start to its end, so whoever wants the other one stops it and starts another session.
 //!
 //! The thread takes the driver's orders, does the tick that is due, publishes it and sleeps until the next one. Both
 //! threads hold the lock only to copy, so neither waits for the other's work.
@@ -10,7 +11,11 @@
 
 mod clock;
 mod course;
+mod engine;
+mod hands;
 mod notes;
+mod others;
+mod racer;
 mod runner;
 mod tape;
 #[cfg(test)]
@@ -18,12 +23,19 @@ mod tests;
 
 pub use course::{Course, Stand};
 pub use notes::{Lapped, Note};
+pub use others::OtherCar;
+pub use racer::{RaceNow, RaceTape, Standing};
 pub use runner::NewTyres;
 pub use tape::{Jump, Tape};
 
+use engine::{Engine, News, Orders};
 use notes::Mailbox;
+use others::Others;
+use race::MOST_CARS;
+use racecraft::Contest;
+use racer::Racer;
 use replay::CarFile;
-use runner::{News, Orders, Prepared, Runner};
+use runner::{Prepared, Runner};
 use sim::Car;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -39,6 +51,20 @@ pub struct Timing {
     pub dropped: u64,
     pub faults: u64,
     pub longest_step_us: u64,
+}
+
+impl Timing {
+    pub const NONE: Timing = Timing { steps: 0, dropped: 0, faults: 0, longest_step_us: 0 };
+
+    /// Of two sessions, one after the other.
+    pub fn and(self, next: Timing) -> Timing {
+        Timing {
+            steps: self.steps + next.steps,
+            dropped: self.dropped + next.dropped,
+            faults: self.faults + next.faults,
+            longest_step_us: self.longest_step_us.max(next.longest_step_us),
+        }
+    }
 }
 
 /// What `Session::read` gives.
@@ -60,6 +86,8 @@ pub struct Reading {
     pub reloads: u64,
     /// It lies on its side or its roof, and doesn't get up by itself.
     pub has_rolled_over: bool,
+    /// `None` for a drive alone.
+    pub race: Option<RaceNow>,
 }
 
 struct Shared {
@@ -67,17 +95,31 @@ struct Shared {
     previous: Snapshot,
     /// The latest snapshot and what goes with it. Its time is in microseconds since the start.
     news: News,
+    others: Others,
     mailbox: Mailbox,
+    /// Added to all epochs that anybody reads.
+    epochs: u64,
 }
 
 impl Shared {
-    fn new(first: News, new_tyres: NewTyres) -> Shared {
-        let orders = Orders { new_tyres, ..Orders::new() };
-        Shared { orders, previous: first.snapshot, news: first, mailbox: Mailbox::new() }
+    /// `first` is what `engine` begins with.
+    fn new(first: News, engine: &impl Engine) -> Shared {
+        let mut others = Others::new(MOST_CARS);
+        others.publish(|cars| engine.see_others(cars));
+        Shared {
+            orders: Orders::new(),
+            previous: first.snapshot,
+            news: first,
+            others,
+            mailbox: Mailbox::new(),
+            epochs: 0,
+        }
     }
 
-    fn publish(&mut self, news: &News, fresh: &mut Vec<Note>) {
-        self.mailbox.put(fresh);
+    /// What `engine` gave for its last turn.
+    fn publish(&mut self, news: &News, engine: &mut impl Engine) {
+        self.mailbox.put(engine.fresh_notes());
+        self.others.publish(|cars| engine.see_others(cars));
         self.previous = self.news.snapshot;
         self.news = *news;
     }
@@ -85,13 +127,14 @@ impl Shared {
     fn reading(&self, now: u64) -> Reading {
         let news = &self.news;
         let is_one_run = self.previous.epoch == news.snapshot.epoch;
+        let counted = |snapshot: Snapshot| Snapshot { epoch: snapshot.epoch.wrapping_add(self.epochs), ..snapshot };
         Reading {
-            previous: self.previous,
-            latest: news.snapshot,
+            previous: counted(self.previous),
+            latest: counted(news.snapshot),
             share: if is_one_run { clock::share(now, news.at) } else { 1.0 },
             phase: if news.is_faulted {
                 Phase::Faulted
-            } else if self.orders.is_paused {
+            } else if self.orders.is_paused || news.race.is_some_and(|race| race.phase == race::Phase::Ended) {
                 Phase::Paused
             } else {
                 Phase::Running
@@ -101,6 +144,7 @@ impl Shared {
             last_jump: news.last_jump,
             reloads: news.reloads,
             has_rolled_over: news.has_rolled_over,
+            race: news.race,
         }
     }
 }
@@ -128,15 +172,37 @@ impl Session {
         C: Course + Send + 'static,
         T: Tape + Send + 'static,
     {
-        let prepared = Prepared::of(car, file)?;
-        let start = Instant::now();
-        let runner = Runner::new(prepared, new_tyres, course, tape, 0);
-        let mut first = Shared::new(runner.news(0), new_tyres);
+        let runner = Runner::new(Prepared::of(car, file)?, new_tyres, course, tape, 0);
+        let mut first = Shared::new(runner.news(0), &runner);
+        first.orders.new_tyres = new_tyres;
+        Some(Session::run(first, runner, is_paused))
+    }
+
+    /// A race, which hasn't begun yet. The player is the first person in it. `None` if there is nobody, or no laps.
+    ///
+    /// `reset`, `begin`, `change_car` and `set_new_tyres` do nothing in a race: whoever wants one of these starts another
+    /// session. There are no notes either, so nothing that is driven in a race counts as a lap of the player's.
+    #[unconfined]
+    pub fn start_race<T: RaceTape + Send + 'static>(contest: Contest, tape: T, is_paused: bool) -> Option<Session> {
+        let racer = Racer::new(contest, tape, 0)?;
+        let first = Shared::new(racer.news(0), &racer);
+        Some(Session::run(first, racer, is_paused))
+    }
+
+    #[unconfined]
+    fn run<E: Engine + Send + 'static>(mut first: Shared, engine: E, is_paused: bool) -> Session {
         first.orders.is_paused = is_paused;
+        let start = Instant::now();
         let shared = Arc::new(Mutex::new(first));
         let its_shared = shared.clone();
-        let thread = thread::spawn(move || run(&its_shared, runner, &start));
-        Some(Session { shared, start, thread: Some(thread) })
+        let thread = thread::spawn(move || run(&its_shared, engine, &start));
+        Session { shared, start, thread: Some(thread) }
+    }
+
+    /// For a session that takes the place of another one: its epochs then go on after `last`, the latest one of that.
+    /// So nobody who goes by epochs mistakes one session's car for the other's.
+    pub fn go_on_after(&self, last: u64) {
+        self.shared.lock().unwrap().epochs = last.wrapping_add(1);
     }
 
     /// What the driver does from now on, and whether the car waits. One tick may still come after a pause. Shifts that it
@@ -188,6 +254,14 @@ impl Session {
         held.reading(micros(&self.start))
     }
 
+    /// The same, with all other cars in place of what is in `others`. They are from the same ticks as the reading.
+    #[unconfined]
+    pub fn read_all(&self, others: &mut Vec<OtherCar>) -> Reading {
+        let held = self.shared.lock().unwrap();
+        held.others.give(others, held.epochs);
+        held.reading(micros(&self.start))
+    }
+
     /// Puts all that happened since the last call into `notes`, in order, in place of what is in there. Call it once a
     /// frame, with the same `notes` each time. Whoever doesn't for 10 s loses samples.
     pub fn take_notes(&self, notes: &mut Vec<Note>) {
@@ -197,9 +271,15 @@ impl Session {
 
     /// Stops the thread and waits for it. `notes` gets the last ones, as from `take_notes`.
     pub fn stop(mut self, notes: &mut Vec<Note>) -> Timing {
+        self.halt(notes)
+    }
+
+    /// The same for a session that still has to be read, until another one takes its place. Nothing moves any more. The
+    /// tape is complete and gone.
+    pub fn halt(&mut self, notes: &mut Vec<Note>) -> Timing {
         let timing = self.end();
         self.take_notes(notes);
-        timing.unwrap_or(Timing { steps: 0, dropped: 0, faults: 0, longest_step_us: 0 })
+        timing.unwrap_or(Timing::NONE)
     }
 
     /// `None` if the thread was stopped before.
@@ -224,28 +304,23 @@ fn micros(since: &Instant) -> u64 {
 
 /// The thread of the car.
 #[unconfined]
-fn run<C: Course, T: Tape>(shared: &Mutex<Shared>, mut runner: Runner<C, T>, start: &Instant) -> Timing {
+fn run<E: Engine>(shared: &Mutex<Shared>, mut engine: E, start: &Instant) -> Timing {
     let mut longest = 0;
     loop {
         let orders = shared.lock().unwrap().orders.take();
         if orders.should_stop {
-            runner.notebook.finish();
-            shared.lock().unwrap().mailbox.put(&mut runner.notebook.fresh);
-            return Timing {
-                steps: runner.steps,
-                dropped: runner.clock.dropped,
-                faults: runner.faults,
-                longest_step_us: longest,
-            };
+            engine.finish();
+            shared.lock().unwrap().mailbox.put(engine.fresh_notes());
+            return Timing { longest_step_us: longest, ..engine.timing() };
         }
         let before = micros(start);
-        let news = runner.turn(before, orders);
+        let news = engine.turn(before, orders);
         let after = micros(start);
         if let Some(news) = news {
             longest = longest.max(after - before);
-            shared.lock().unwrap().publish(&news, &mut runner.notebook.fresh);
+            shared.lock().unwrap().publish(&news, &mut engine);
         }
-        let next = runner.next_turn(after);
+        let next = engine.next_turn(after);
         if next > after {
             thread::sleep(Duration::from_micros(next - after));
         }

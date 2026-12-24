@@ -1,7 +1,7 @@
 #!/bin/bash
 # Checks what tools/macos/build made. It opens no window and plays no sound.
 #
-#   tools/macos/check                the app off the screen, then all tests, in about a minute and a half
+#   tools/macos/check                the app off the screen, then all tests, in about two minutes
 #   tools/macos/check --validation   only the graphics, with Vulkan's own checker of errors. It is fetched into
 #                                    target/macos/validation the first time, and not installed.
 #
@@ -117,6 +117,24 @@ grep -q ' 0 dropped, 0 faults,' "$log" || fail "the drive dropped ticks or had f
 [ "$(head -c 2 "$work/drive.ppm")" = P6 ] || fail "there is no picture"
 "$crates/replay_tool" play "$work"/recordings/*.replay --on $track | tail -n 1 | sed 's/^/  played back: /'
 
+echo "== a race through its pages, left in the middle, and then a drive"
+clang -std=c17 -Wall -Werror -I"$brew/opt/sdl3/include" -dynamiclib -o "$work/hands.dylib" tools/macos/hands.c \
+    "$app/Contents/Frameworks/libSDL3.0.dylib"
+# Enter begins the race. After some seconds come Escape, two up to "Start screen", Enter, "Leave", and "Drive".
+printf '%s\n' "1500 key 40 1" "1540 key 40 0" "8000 key 41 1" "8040 key 41 0" "8300 key 82 1" "8340 key 82 0" \
+    "8500 key 82 1" "8540 key 82 0" "8700 key 40 1" "8740 key 40 0" "9000 key 81 1" "9040 key 81 0" "9200 key 40 1" \
+    "9240 key 40 0" "9700 key 81 1" "9740 key 81 0" "9900 key 40 1" "9940 key 40 0" "11500 quit 0 0" > "$work/race.hands"
+# The system's own programs, such as perl, drop DYLD_INSERT_LIBRARIES, so perl has to set it for the game itself.
+HANDS=$work/race.hands MINE=$work/hands.dylib perl -e \
+    'alarm 40; $ENV{DYLD_INSERT_LIBRARIES} = $ENV{MINE}; exec @ARGV or die "$ARGV[0]: $!\n"' \
+    "$app/Contents/MacOS/game" --shaders "$out/shaders" --mute --window --race 3 --data "$work/racer" > "$work/race.txt" 2>&1 ||
+    { cat "$work/race.txt" >&2; fail "the race ended with an error"; }
+grep -q '^Race: Racing' "$work/race.txt" || { cat "$work/race.txt" >&2; fail "the race didn't start"; }
+grep -q ' 0 dropped, 0 faults,' "$work/race.txt" || fail "the race dropped ticks or had faults"
+[ ! -e "$work/racer/laps" ] || fail "a race left laps"
+"$crates/races" play "$work"/racer/recordings/*.race | sed 's/^/  played back: /'
+"$crates/replay_tool" play "$work"/racer/recordings/*.replay --on $track | tail -n 1 | sed 's/^/  the drive after it: /'
+
 echo "== how it looks"
 tools/looks --of "$app/Contents/MacOS/game" "$out/shaders" | tail -n 1
 
@@ -172,6 +190,7 @@ echo "== the simulation, against the drives of Linux, and its suites"
 "$crates/layout"
 failed=
 start physics "$crates/physics" check
+start races "$crates/races" rules check
 start hashes "$crates/simlab" hashes
 start simlab "$crates/simlab" all
 start kerbs "$crates/kerbs" check content/cars/roadster.car
@@ -204,8 +223,9 @@ test_crate() { # NAME ROOT
 for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre aids:sim/aids \
     powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing \
     codec:sim/codec replay:sim/replay trace:sim/trace garage:simlab/garage telemetry:simlab/telemetry \
-    driver:sim/driver wheel_limit:game/wheel/limit wheel:game/wheel model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu \
-    input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file audio:game/audio session:game/session \
+    driver:sim/driver race:sim/race racecraft:sim/racecraft tape:sim/race/tape wheel_limit:game/wheel/limit wheel:game/wheel \
+    model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu input:game/input \
+    wheel_seat:game/wheel/seat wheel_file:game/wheel/file audio:game/audio session:game/session \
     store:game/store laps:game/laps settings:game/settings setups:game/setups; do
     crate=${entry%%:*} root=${entry#*:}/src/stock.rs
     [ ! -e "$tests/$crate/stock.rs" ] || root=$tests/$crate/stock.rs

@@ -6,6 +6,9 @@
 
 #[cfg(test)]
 mod tests;
+mod trial;
+
+pub use trial::{Failure, Found, Outcome, Trial, TRIAL_MOST};
 
 use math::{blend, clamp, clamp_finite, divide_or, smooth_step};
 
@@ -82,9 +85,10 @@ pub fn steering(angle: f64, half_range: f64) -> f64 {
     clamp_finite(divide_or(angle, half_range, 0.0), -1.0, 1.0)
 }
 
-/// The share of what the base can do, -1 to 1, that gives this torque in N m.
-pub fn level(torque: f64, base: f64) -> f64 {
-    clamp_finite(divide_or(torque, base, 0.0), -1.0, 1.0)
+/// The share of what the base can do, -1 to 1, that gives this torque in N m. `is_reversed` is what a `Trial` has found.
+pub fn level(torque: f64, base: f64, is_reversed: bool) -> f64 {
+    let level = clamp_finite(divide_or(torque, base, 0.0), -1.0, 1.0);
+    if is_reversed { -level } else { level }
 }
 
 /// What the motor should do, in N m.

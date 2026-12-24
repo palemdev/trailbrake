@@ -178,7 +178,14 @@ A page in the settings, by wheel, keyboard or gamepad. Nothing pushes before its
 | 4. Buttons | Presses one for each control, or skips it | As for the gamepad now |
 | 5. Force | Takes the hands off and presses a key | See below |
 
-**Step 5** pushes gently, from nothing up to at most 1.5 N m, and stops as soon as the rim has moved by 2°. It does so once in each direction. From this the game learns the sign, the delay and the inertia. In the made-up wheel, 1 N m showed itself after 18 to 31 ms. If the rim doesn't move, or moves differently each time, there is no force, and the page says so. Driving works anyway.
+**Step 5** is `Trial` in `game/wheel`. Two pushes grow slowly to each side, up to at most 1.5 N m, until the rim has moved by 2°. They show the direction and the friction. Two short ones then show the inertia and the delay. In between, the rim is braked gently. It takes about 6 s. There is no force, and the page says why, if:
+
+- the rim doesn't move, or somebody holds or turns it
+- the pushes don't agree with one another
+- it moves by over 40° or faster than 230 °/s
+- it seems lighter than any rim is. Then the base is far stronger than the player says, and every force would be too.
+
+Driving works anyway. What it showed on 200 made-up devices, half of them with the sign turned round: all directions right, the rim never went further than 27° or faster than 155 °/s, the inertia came out at 76 to 100% of the real one, and the delay at most 3.6 ms too long. Of 2000 tries with hands that pulled at random, 896 found the direction, and none a wrong one.
 
 Then there are strength, damping (100% is the rule above), the car's range (540, 720 or 900°), where the brake is full, and a small dead zone for each pedal. All of it is kept per device.
 

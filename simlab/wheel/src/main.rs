@@ -1,7 +1,8 @@
 //! The car, driven through a steering wheel that pushes back and doesn't exist. Nobody who works on this has a real one,
 //! so these are the checks that stand in for it. How it feels, no program can tell.
 //!
-//!     wheel check       hands off at all speeds, standing, a wheel with the sign turned round, and laps
+//!     wheel check       hands off at all speeds, standing, a wheel with the sign turned round, the setup's test of the
+//!                       motor, and laps
 //!     wheel time        how long the wheel's own part of a tick takes
 //!
 //! It exits with 1 if a limit isn't met. The limits are in docs/M3-WHEELS.md, section 4.
@@ -10,6 +11,7 @@ mod base;
 mod free;
 mod laps;
 mod report;
+mod trial;
 
 use base::{tuning_of, USUAL};
 use report::Report;
@@ -28,6 +30,7 @@ fn main() -> ExitCode {
             free::hands_off(&car, &mut report);
             free::standing(&car, &mut report);
             free::turned_round(&car, &mut report);
+            trial::trials(&mut report);
             laps::laps(&car, &car_text, &mut report);
             if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
@@ -53,5 +56,5 @@ fn time(car: &Car) {
     for i in 0..TICKS {
         wheel.step((i % 2000) as f64 - 1000.0, 30.0, 0.0);
     }
-    println!("{:.3} us a tick, with the made-up wheel; it ends at {:.3}", began.elapsed().as_secs_f64() * 1e6 / TICKS as f64, wheel.angle);
+    println!("{:.3} us a tick, with the made-up wheel; it ends at {:.3}", began.elapsed().as_secs_f64() * 1e6 / TICKS as f64, wheel.device.angle);
 }

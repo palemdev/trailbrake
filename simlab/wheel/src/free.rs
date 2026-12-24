@@ -52,15 +52,15 @@ fn release(car: &Car, base: Base, tuning: Tuning, speed: f64, angle: f64, ticks:
         let force = sim::step(car, &Plane::FLAT, &mut state, &input).map_or(0.0, |feedback| feedback.rack_force);
         wheel.step(force, state.chassis.velocity.length(), 0.0);
         if tick >= 1000 {
-            fastest = fastest.max(wheel.rate.abs());
-            furthest = furthest.max(wheel.angle.abs());
+            fastest = fastest.max(wheel.device.rate.abs());
+            furthest = furthest.max(wheel.device.angle.abs());
         }
         if tick + 1000 == ticks {
-            far = [wheel.angle; 2];
+            far = [wheel.device.angle; 2];
         } else if tick + 1000 > ticks {
             // The furthest to each side, and how far it has come back from there.
-            far = [far[0].max(wheel.angle), far[1].min(wheel.angle)];
-            back = [back[0].max(far[0] - wheel.angle), back[1].max(wheel.angle - far[1])];
+            far = [far[0].max(wheel.device.angle), far[1].min(wheel.device.angle)];
+            back = [back[0].max(far[0] - wheel.device.angle), back[1].max(wheel.device.angle - far[1])];
         }
     }
     Release {
@@ -135,9 +135,9 @@ pub fn standing(car: &Car, report: &mut Report) {
                     let force = sim::step(car, &Plane::FLAT, &mut state, &input).map_or(0.0, |f| f.rack_force);
                     wheel.step(force, state.chassis.velocity.length(), hands);
                     if tick < 1000 {
-                        crept = crept.max(wheel.angle.abs().to_degrees());
+                        crept = crept.max(wheel.device.angle.abs().to_degrees());
                     }
-                    if tick >= 1200 && wheel.rate.abs().to_degrees() > 5.0 {
+                    if tick >= 1200 && wheel.device.rate.abs().to_degrees() > 5.0 {
                         stopped = tick - 1200;
                     }
                 }

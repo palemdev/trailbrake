@@ -36,7 +36,8 @@ const LAG: f64 = 0.002;
 /// Friction that grows with the rate, in N m s/rad.
 const DRAG: f64 = 0.01;
 
-pub struct Wheel {
+/// The device alone.
+pub struct Device {
     base: Base,
     pub angle: f64,
     pub rate: f64,
@@ -45,6 +46,53 @@ pub struct Wheel {
     sent: VecDeque<f64>,
     held: f64,
     tick: usize,
+}
+
+impl Device {
+    pub fn new(base: Base) -> Device {
+        Device {
+            base,
+            angle: 0.0,
+            rate: 0.0,
+            motor: 0.0,
+            seen: VecDeque::from(vec![0.0; base.back + 1]),
+            sent: VecDeque::from(vec![0.0; base.there + 1]),
+            held: 0.0,
+            tick: 0,
+        }
+    }
+
+    /// The angle that it reports.
+    pub fn read(&self) -> f64 {
+        self.seen[0]
+    }
+
+    /// A tick with this share of the motor's force, and this torque by the hands in N m.
+    pub fn step(&mut self, level: f64, hands: f64) {
+        if self.tick % self.base.every == 0 {
+            self.held = level;
+        }
+        self.tick += 1;
+        self.sent.push_back(if self.base.is_reversed { -self.held } else { self.held });
+        let asked = self.sent.pop_front().unwrap_or(0.0) * self.base.most;
+        self.motor += (asked - self.motor) * (DT / (DT + LAG));
+
+        let free = self.rate + (self.motor + hands - DRAG * self.rate) / self.base.inertia * DT;
+        let brake = self.base.friction / self.base.inertia * DT;
+        self.rate = if free.abs() <= brake { 0.0 } else { free - brake * free.signum() };
+        self.angle += self.rate * DT;
+        if self.angle.abs() > HALF_RANGE {
+            self.angle = clamp(self.angle, -HALF_RANGE, HALF_RANGE);
+            self.rate = 0.0;
+        }
+        self.seen.push_back((self.angle / STEP).round() * STEP);
+        self.seen.pop_front();
+    }
+}
+
+/// The device with the game's own part.
+pub struct Wheel {
+    pub device: Device,
     rim: Rim,
     limiter: Limiter,
     tuning: Tuning,
@@ -65,14 +113,7 @@ impl Wheel {
             limiter.next(0, 0, 0, true);
         }
         Wheel {
-            base,
-            angle: 0.0,
-            rate: 0.0,
-            motor: 0.0,
-            seen: VecDeque::from(vec![0.0; base.back + 1]),
-            sent: VecDeque::from(vec![0.0; base.there + 1]),
-            held: 0.0,
-            tick: 0,
+            device: Device::new(base),
             rim: Rim::new(&tuning, &steering),
             limiter,
             tuning: tuning.checked(),
@@ -81,7 +122,7 @@ impl Wheel {
 
     /// The angle that the game knows.
     pub fn read(&self) -> f64 {
-        self.seen[0]
+        self.device.read()
     }
 
     /// What the car's steering is then.
@@ -90,7 +131,7 @@ impl Wheel {
     }
 
     pub fn motor(&self) -> f64 {
-        self.motor
+        self.device.motor
     }
 
     pub fn phase(&self) -> Phase {
@@ -99,33 +140,16 @@ impl Wheel {
 
     /// A tick with this force in the car's rack in N, at this speed in m/s, and this torque by the hands in N m.
     pub fn step(&mut self, rack_force: f64, speed: f64, hands: f64) {
-        self.rim.see(self.seen[0], DT);
+        self.rim.see(self.read(), DT);
         let push = self.rim.push(rack_force, speed);
         let [wanted, telling] = [push.torque, push.force].map(|torque| (torque * 1e3) as i32);
         let given = self.limiter.next(wanted, telling, self.rim.rate().to_degrees() as i32, true);
-        if self.tick % self.base.every == 0 {
-            self.held = level(given as f64 * 1e-3, self.tuning.base);
-        }
-        self.tick += 1;
-        self.sent.push_back(if self.base.is_reversed { -self.held } else { self.held });
-        let asked = self.sent.pop_front().unwrap_or(0.0) * self.base.most;
-        self.motor += (asked - self.motor) * (DT / (DT + LAG));
-
-        let free = self.rate + (self.motor + hands - DRAG * self.rate) / self.base.inertia * DT;
-        let brake = self.base.friction / self.base.inertia * DT;
-        self.rate = if free.abs() <= brake { 0.0 } else { free - brake * free.signum() };
-        self.angle += self.rate * DT;
-        if self.angle.abs() > HALF_RANGE {
-            self.angle = clamp(self.angle, -HALF_RANGE, HALF_RANGE);
-            self.rate = 0.0;
-        }
-        self.seen.push_back((self.angle / STEP).round() * STEP);
-        self.seen.pop_front();
+        self.device.step(level(given as f64 * 1e-3, self.tuning.base, false), hands);
     }
 
     /// Somebody holds the rim still at this angle.
     pub fn hold(&mut self, angle: f64) {
-        self.angle = angle;
-        self.rate = 0.0;
+        self.device.angle = angle;
+        self.device.rate = 0.0;
     }
 }

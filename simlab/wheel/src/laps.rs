@@ -45,7 +45,7 @@ fn drive(car: &Car, track: &Track, plan: &Plan, limits: &Limits, through: Option
         input.aids = Aids::ALL;
         if let Some((wheel, arms)) = &mut wheel {
             let goal = input.steering * HALF_RANGE;
-            let pull = arms.stiffness * (goal - wheel.angle) - arms.damping * wheel.rate - wheel.motor();
+            let pull = arms.stiffness * (goal - wheel.device.angle) - arms.damping * wheel.device.rate - wheel.motor();
             input.steering = wheel.steering();
             wheel.step(snapshot.rack_force, snapshot.body.velocity.length(), clamp(pull, -arms.most, arms.most));
             driven.locked |= wheel.phase() == Phase::Locked;

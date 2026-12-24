@@ -1,3 +1,5 @@
+mod trial;
+
 use super::*;
 
 const TUNING: Tuning =
@@ -54,7 +56,8 @@ fn past_the_lock_there_is_a_spring() {
 fn what_nobody_knows_makes_it_weaker() {
     let unknown = Tuning { base: f64::NAN, ..TUNING }.checked();
     assert!(unknown.base == STRONGEST_BASE);
-    assert!(level(5.0, unknown.base) < level(5.0, 8.0));
+    assert!(level(5.0, unknown.base, false) < level(5.0, 8.0, false));
+    assert!(level(5.0, 8.0, true) == -level(5.0, 8.0, false));
     assert!(Tuning { strength: f64::NAN, ..TUNING }.most() == 0.0);
     assert!(Tuning { delay: 0.02, ..TUNING }.most() == 8.0 && TUNING.most() == 16.0);
     assert!(Tuning { base: 2.5, ..TUNING }.most() == 2.5);
@@ -73,7 +76,7 @@ fn no_number_breaks_it() {
                     rim.see(b, c);
                     assert!(rim.push(a, b).torque.is_finite() && rim.push(b, c).torque.is_finite());
                 }
-                assert!(tuning.most().is_finite() && level(a, b).abs() <= 1.0 && steering(b, c).abs() <= 1.0);
+                assert!(tuning.most().is_finite() && level(a, b, false).abs() <= 1.0 && steering(b, c).abs() <= 1.0);
             }
         }
     }

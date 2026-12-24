@@ -8,6 +8,7 @@
 #define MAX_PRINTED_MESSAGES 100u
 
 static const char *const VALIDATION_LAYER = "VK_LAYER_KHRONOS_validation";
+static const char *const PORTABILITY_SUBSET = "VK_KHR_portability_subset"; // its macro is only in Vulkan's beta header
 
 // The layer may call back on any thread.
 static atomic_uint_fast64_t validation_errors;
@@ -351,8 +352,14 @@ static int32_t choose_device(void) {
 }
 
 static int32_t create_device(void) {
-    const char *names[4];
+    const char *names[5];
     uint32_t count = 0;
+    // A driver on top of Metal has this, and Vulkan then wants it enabled. We use nothing that such drivers lack.
+    Extensions all = extensions_of(tb_gfx.physical, NULL);
+    if (has_extension(&all, PORTABILITY_SUBSET)) {
+        names[count++] = PORTABILITY_SUBSET;
+    }
+    free(all.items);
     if (tb_gfx.window) {
         names[count++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     }

@@ -69,7 +69,7 @@ A tyre that warms and wears changes the car during a test. So `simlab`, its prog
 ## Adding a package
 
 1. Copy the shape of `sim/tyre`: `BUILD.bazel`; `src/lib.rt`, which only names the target and exports `all`; the code in `src/all.rs` and `src/all/*.rs`. The crate has the target's name, which can't be `core`, `alloc`, `std`, `os`, `access`, `heap` or `global`.
-2. Put it into `sim/` if the simulation or `simlab` uses it, and else into `game/`. Each also needs `src/stock.rs`, for stock Rust, and a place in the list of `sim/stock.sh`, or of `tools/windows/build` if it is in `game/`.
+2. Put it into `sim/` if the simulation or `simlab` uses it, and else into `game/`. Each also needs `src/stock.rs`, for stock Rust, and a place in the list of `sim/stock.sh`, or of `tools/windows/build` and `tools/macos/common.sh` if it is in `game/`.
 3. Add a `rattle_test`, with `proved = False` as everywhere. Rattle doesn't find tests by itself. A program that links the backend needs `cc_deps = []` and `foreign_stack = 4 << 20`.
 4. Keep a crate near 1,000 lines without its tests.
 5. Run `tools/rbuild test //PACKAGE:test` often, and `./ci.sh` before you report.

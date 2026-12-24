@@ -4,6 +4,8 @@
     tools/looks             build the game, draw and compare
     tools/looks --accept    draw, and take these pictures as the new ones to compare with
     tools/looks --inside    compare without a build and without an invisible desktop, for a script that has both
+    tools/looks --of GAME SHADERS
+                            compare those of another build, such as the one for macOS, and without Vulkan's checker
     tools/looks --test      see that the comparison notices small changes and lets tiny ones pass
 
 A picture that looks different fails. Its name, the place and three pictures are told then: how it was, how it is, and
@@ -113,10 +115,9 @@ def difference(before, now):
     return Picture(now.width, now.height, rows)
 
 
-def draw():
+def draw(game=GAME, shaders=TOP / "bazel-bin/backend/shaders", checks=("--validation",)):
     with tempfile.TemporaryDirectory() as folder:
-        command = [GAME, "--looks", folder, "--validation", "--content", TOP / "content"]
-        command += ["--shaders", TOP / "bazel-bin/backend/shaders"]
+        command = [game, "--looks", folder, *checks, "--content", TOP / "content", "--shaders", shaders]
         done = subprocess.run(command, capture_output=True, text=True, timeout=120)
         if done.returncode != 0 or "validation errors: 0\n" not in done.stdout or "vulkan error" in done.stderr:
             sys.exit(f"FAILED looks: the game ended with {done.returncode}\n{done.stdout}{done.stderr}")
@@ -190,6 +191,8 @@ def test():
 
 def main():
     words = sys.argv[1:]
+    if len(words) == 3 and words[0] == "--of":
+        sys.exit(0 if check(draw(words[1], words[2], ())) else 1)
     if any(word not in ("--accept", "--inside", "--test") for word in words):
         sys.exit(__doc__)
     if "--test" in words:

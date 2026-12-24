@@ -1,0 +1,22 @@
+#!/bin/bash
+# Installs what tools/macos/build needs, once per Mac: SDL, MoltenVK, Vulkan's headers, the compiler for shaders and the
+# converter for the icon, by Homebrew, and a Rust of our own version, by rustup. Your default Rust stays as it is.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source tools/macos/common.sh
+for tool in brew rustup clang; do
+    command -v $tool > /dev/null || { echo "setup: there is no $tool. It needs Homebrew, rustup and Xcode's tools." >&2; exit 1; }
+done
+missing=()
+for package in "${packages[@]}"; do
+    [ -d "$(brew --prefix)/opt/$package" ] || missing+=("$package")
+done
+if [ ${#missing[@]} -gt 0 ]; then
+    # Without these, Homebrew also upgrades other packages, and removes those that it thinks nobody needs.
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_AUTOREMOVE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 \
+        HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install "${missing[@]}"
+fi
+rustup which --toolchain "$rust" rustc > /dev/null 2>&1 ||
+    rustup toolchain install "$rust" --profile minimal --no-self-update
+need_toolchain
+echo "setup: everything is there. Now run tools/macos/build."

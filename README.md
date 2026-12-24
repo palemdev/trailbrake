@@ -13,6 +13,8 @@ tools/rbuild quick //simlab   # compile and run the headless simulator, without 
 ./ci.sh                                    # prove, build and test everything
 ```
 
+On a Mac, `tools/macos/setup` and then `tools/macos/build` make `target/macos/Trailbrake.app`, without proofs. [docs/MACOS.md](docs/MACOS.md) has the details.
+
 ## Agent skills
 
 `.claude/skills/rattle` and `.claude/skills/antt` are copied unchanged from the Rattle repository at commit `3237c1496`, under the Apache License 2.0. Each folder carries that repository's `LICENSE` and `NOTICE`.

@@ -1,0 +1,97 @@
+#!/bin/bash
+# Builds the game for this Mac, from the same source, with stock Rust and Clang: target/macos/Trailbrake.app. It has no
+# proofs, since Rattle makes programs for Linux only. docs/MACOS.md has the reasons. It takes about 20 seconds.
+#
+#   tools/macos/build
+#
+# target/macos/crates also gets the simulator and its tools, for tools/macos/check.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[ $# = 0 ] || { sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+source tools/macos/common.sh
+need_toolchain
+
+date=$(git show -s --format=%cs)
+version="alpha $date $(git rev-parse --short HEAD)"
+[ -z "$(git status --porcelain)" ] || version="$version, changed"
+
+rm -rf "$out"
+mkdir -p "$out/crates" "$out/objects" "$out/shaders" "$out/Trailbrake.iconset" \
+    "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
+
+wait_for() { # PROCESS...
+    local process
+    for process in "$@"; do wait "$process"; done
+}
+
+echo "== the backend, the shaders and the icon"
+warnings=(-Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+jobs=()
+for source in backend/src/*.c backend/tb_backend/layout/layout.c tools/macos/realtime.c; do
+    clang -std=c17 -O2 "${warnings[@]}" -Ibackend/include -I"$brew/opt/sdl3/include" \
+        -I"$brew/opt/vulkan-headers/include" -c "$source" -o "$out/objects/$(basename "$source" .c).o" &
+    jobs+=($!)
+done
+for shader in backend/shaders/*.vert backend/shaders/*.frag; do
+    "$brew/opt/shaderc/bin/glslc" --target-env=vulkan1.3 -O -Werror "$shader" \
+        -o "$out/shaders/$(basename "$shader").spv" &
+    jobs+=($!)
+done
+for size in 16 32 128 256 512; do
+    rsvg-convert -w $size -h $size assets/trailbrake.svg -o "$out/Trailbrake.iconset/icon_${size}x$size.png" &
+    jobs+=($!)
+    rsvg-convert -w $((2 * size)) -h $((2 * size)) assets/trailbrake.svg \
+        -o "$out/Trailbrake.iconset/icon_${size}x$size@2x.png" &
+    jobs+=($!)
+done
+wait_for "${jobs[@]}"
+
+echo "== the simulation"
+# As in Rattle, an overflow is a panic, and a panic ends the program.
+flags=(-C overflow-checks=on -C panic=abort)
+STOCK_OUT=$out/crates STOCK_FLAGS="${flags[*]}" sim/stock.sh build
+
+echo "== the game"
+game_crates "$out/crates" "${flags[@]}"
+# Copies, which find each other beside the program, whatever Homebrew does later.
+frameworks=$app/Contents/Frameworks
+for library in "$brew/opt/sdl3/lib/libSDL3.0.dylib" "$brew/opt/molten-vk/lib/libMoltenVK.dylib"; do
+    name=$(basename "$library")
+    cp -L "$library" "$frameworks/$name"
+    chmod 755 "$frameworks/$name"
+    # Its signature is void after this, and codesign makes a new one.
+    install_name_tool -id "@rpath/$name" "$frameworks/$name" 2> /dev/null
+    codesign --force --sign - "$frameworks/$name" 2> /dev/null
+done
+libraries=()
+for object in "$out"/objects/*.o; do
+    [ "$(basename "$object")" = layout.o ] || libraries+=(-C "link-arg=$object")
+done
+libraries+=(-C "link-arg=$frameworks/libSDL3.0.dylib" -C "link-arg=$frameworks/libMoltenVK.dylib")
+program=("${flags[@]}" --edition 2024 -C opt-level=3 --out-dir "$out/crates" -A dead_code "${below[@]}" "${libraries[@]}")
+jobs=()
+rustc "${program[@]}" -C link-arg=-Wl,-rpath,@executable_path/../Frameworks --crate-name game game/src/main.rs &
+jobs+=($!)
+rustc "${program[@]}" -C "link-arg=-Wl,-rpath,$frameworks" -C "link-arg=$out/objects/layout.o" \
+    --crate-name layout tools/windows/layout.rs &
+jobs+=($!)
+clang -std=c17 -Os "${warnings[@]}" "-DVERSION=\"$version\"" tools/macos/launcher.c -o "$app/Contents/MacOS/Trailbrake" &
+jobs+=($!)
+wait_for "${jobs[@]}"
+
+echo "== the app"
+cp "$out/crates/game" "$app/Contents/MacOS/game"
+if otool -L "$app/Contents/MacOS/game" "$frameworks"/*.dylib | grep "$brew"; then
+    echo "build: the app would need these files of Homebrew" >&2
+    exit 1
+fi
+cp -R content "$out/shaders" "$app/Contents/Resources/"
+iconutil --convert icns --output "$app/Contents/Resources/Trailbrake.icns" "$out/Trailbrake.iconset"
+sed -e "s/@VERSION@/$version/" -e "s/@NUMBERS@/$(echo "$date" | tr - .)/" -e "s/@SYSTEM@/$MACOSX_DEPLOYMENT_TARGET/" \
+    tools/macos/Info.plist > "$app/Contents/Info.plist"
+plutil -lint -s "$app/Contents/Info.plist"
+# Signed for this Mac only. Others need an Apple developer's signature.
+codesign --force --sign - "$app/Contents/MacOS/game"  2> /dev/null
+codesign --force --sign - "$app" 2> /dev/null
+codesign --verify --deep --strict "$app"
+echo "build: target/macos/Trailbrake.app is $version, $(du -sh "$app" | cut -f1 | tr -d ' ')"

@@ -18,7 +18,7 @@ Left out of [M2-SETUP.md](M2-SETUP.md) on 2026-12-23, where the measurements beh
 
 - **Dampers and ride height,** once the road is rough enough that they do something.
 - **Camber, toe and tyre pressure,** once the tyre's grip depends on them.
-- **Brake balance on a button while driving,** with the wheels in M3.
+- **Brake balance on a button while driving.** Not in M3: it needs a new format for recordings.
 - **Setups per track,** names that are typed, and taking over the setup of an old lap or of a ghost.
 - **A calmer Standard.** It spins if one brakes halfway into a bend from 110 km/h with ABS, or from 90 without, at nearly full stick and never answers the slide. Steady does so from 105, and with ABS not at all up to 120.
 

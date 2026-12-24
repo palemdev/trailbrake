@@ -1,0 +1,291 @@
+# M3: wheels
+
+Status: draft of 2026-12-24. The owner made the decisions in section 8 the same day. Steps 1 to 3 have begun.
+
+## Overview
+
+The game drives with a wheel and pedals, and the wheel pushes back as the car's steering would. **Nobody who builds it has a wheel**, so the plan is made around that.
+
+1. **Programs stand in for the wheel.** One is a wheel in the simulation, for how the force behaves. The other is a wheel that the computer believes in, for everything between the game and the driver. Both were tried for this plan, and both run on the Mac.
+2. **The force is already there.** The physics works out the steering rack's force in every tick. M3 turns it into torque at the rim, adds what keeps the rim calm, and changes nothing in the physics. Best laps and recordings stay.
+3. **The force has a thread of its own,** 1000 times a second. By the picture's rate a rim swings by itself, and kerbs can't be felt.
+4. **A strong wheel can hurt, so the game counts on being wrong.** It finds out which way the wheel turns before it pushes, starts weak, and one small part has the last word on every number that goes out.
+
+What no program can tell is how it feels. So M3 ends in two stages: **built**, which needs no wheel, and **confirmed**, which needs a person who has one.
+
+## 1. Where things stand
+
+Read in the code at d288238.
+
+| | Now |
+|---|---|
+| Rack force | In every `Snapshot`, in N. At most 1402 N in a steady bend. It centres the wheels, also with the gyroscopic part. |
+| Missing in it | Scrub radius, so braking on one side doesn't pull. Caster is 4°, and nobody could judge it yet. At a standstill there is no force at all. |
+| Input | `RawInput` once a frame. `game/input` limits steering by speed and slows it down, which is right for a stick and wrong for a wheel. |
+| Devices | The backend opens gamepads only. A wheel does nothing. |
+| Assigning | Keys and buttons, no axes |
+| Threads | The car's thread runs at 1000 Hz. The backend may be called from the main thread only. |
+| Recording | Holds the finished steering and pedals of each tick, so a wheel changes nothing in it |
+
+### The force, measured
+
+By a scratch program on an Apple M1 Pro, with stock Rust and the real physics on warm tyres. The made-up wheel has a rim and motor of 0.05 kg m², 0.1 N m of friction, a motor that lags by 2 ms, and 900° from stop to stop. These four are **estimates**.
+
+**Torque at the rim over a practised lap,** 1:1 as in a car without power steering:
+
+| | Half of the lap below | 90% | 99% | Most | Largest change in 1 ms |
+|---|---|---|---|---|---|
+| Usual line | 7.9 N m | 11.7 | 12.9 | 13.3 | 0.07 |
+| Over the kerbs | 7.8 N m | 11.6 | 13.2 | 15.4 | 1.41 |
+
+That is a lot. By a maker of wheels, compact cars have 2 to 3 N m at the rim and performance cars 5 to 7.
+
+**How often the force is renewed** matters on the ribs of a kerb, of which 90 pass in a second. The error there, at full strength:
+
+| Every | 2 ms | 4 ms | 8 ms | 16 ms |
+|---|---|---|---|---|
+| Error on the ribs | 0.31 N m | 0.78 | 1.37 | 1.39 |
+
+On smooth road 16 ms would do.
+
+**Hands off.** The rim is let go while the car rolls at 2 to 60 m/s, with three weights of rim and two frictions, 60 cases in all. In how many does it still swing in the eighth second?
+
+| Delay there and back, and rate | Damping | 100% of the force | 50% | 25% |
+|---|---|---|---|---|
+| 3 + 3 ms, 1000/s | None | 45 | 27 | 31 |
+| | Fixed, 0.3 N m s/rad | 9 | 12 | 11 |
+| | **0.2 + 0.2 × inertia × speed** | **0** | **0** | **2** |
+| 5 + 5 ms, 500/s | The same | 0 | 0 | 2 |
+| 10 + 10 ms, 250/s | The same | 17 | 0 | 1 |
+| 20 + 20 ms, 60/s | The same | 40 | 16 | 1 |
+
+- Players of other games complain about the same swinging on straights, and damping is the usual cure there too.
+- Damping has to grow with the car's speed and the rim's inertia, so the game must know the inertia.
+- A weak force isn't calm by itself: the car weaves on its own then.
+
+**The wrong direction.** Some wheel, driver or library always has the sign the other way round. Then the car's force drives the rim away from the centre, and the damping drives it too. Let go at 5°, in 48 cases of speed, delay, inertia and friction, the fastest rim:
+
+| Force | Nothing done | Every push fades on a fast rim |
+|---|---|---|
+| 100% | 6181 °/s | 1754 °/s |
+| 40% | 2840 °/s | 1352 °/s |
+| 20% | 1972 °/s | 1258 °/s |
+
+- At full force the rim has turned by 45° after 0.2 s. Nobody reacts in that time.
+- The fade takes away the push between 900 and 1300 °/s. **It has to take every push.** To take only those that speed the rim up sounds better and does nothing at all here, since the game believes that it is braking.
+- It costs nothing: with the right direction, as few rims swing as without it.
+- The game can notice the mistake, by a rim that turns at over 900 °/s against the push for 0.1 s. At 40%, that found 34 of the 48. Another 12 never got going, and 2 reached the stop. But by then the rim had turned by 180° or more. **So the direction must be known before the first drive,** and this is only the net below.
+
+**Laps through the wheel.** The test driver steered by torque on the made-up rim, and lapped cleanly in 115.75 s, against 115.61 s without a wheel. With 20 + 20 ms and 60/s it was 115.81 s. So the driver doesn't need a good force, and lap times can't judge one.
+
+### The stand-ins, tried
+
+| | On this Mac | In Docker's Linux, on this Mac |
+|---|---|---|
+| Wheel and pedals | SDL's virtual joysticks, which `platform_test.c` uses already | A program that is a USB wheel to the kernel, by `uinput` |
+| Force | The test program defines SDL's force functions itself | The real way: SDL 3.4.20, the kernel, the program |
+| Result | Recognised as a wheel, and the force centres its rim. Turned round, it runs away. | Recognised, and centres its rim |
+| 1000 times a second | With a real-time thread, never more than 0.1 ms late in 5 s. With an ordinary one, 362 of 4801 came over 0.5 ms late. | Reached, but with gaps of up to 14 ms. This Linux is no measure of time. |
+| The base stops answering for 1.5 s | Not tried | **SDL's call blocks for 1.5 s** |
+| The game is killed while it pushes | Not tried | The kernel ends the force at once |
+
+By the kernel's source, a base that never answers may block a call for 30 s.
+
+**What stands in for nothing:** Windows. Its way is DirectInput and the maker's driver, and most testers use it. A virtual wheel there (vJoy) has trouble with signed drivers on Windows 11 by reports in forums. Wine might reach the kernel's virtual wheel by its source. That needs the Linux PC and wasn't tried.
+
+## 2. In and out
+
+**In:** wheels with one force axis, separate pedals, several USB devices at once, a page to set them up, buttons and paddles, strength and a few settings of the force, a display of the force, a report file for testers, Linux and Windows.
+
+**Out:** clutch and H-shifter (the clutch works by itself as before), handbrake, lights and displays on wheels, motion seats, effects that aren't in the car such as a shaking engine, profiles per car, wheels on the Mac (Apple's old service for it is nothing to count on), and changes to the physics. Caster and scrub radius come after somebody has felt the force.
+
+## 3. Design
+
+### Who does what
+
+| Thread | Does |
+|---|---|
+| Main | Events, menus, the setup page. Reads buttons as before. |
+| The car's | In each tick: takes the newest angle and pedals, steps the car, works out the torque, limits it, and hands it over |
+| Exchange, new, in the backend | Every millisecond: reads all axes and sends the newest torque. It alone calls SDL's force functions, which SDL says aren't safe from several threads. |
+
+- The car's thread and the exchange swap numbers by one function that only copies and never waits. It is the one function of the backend that may be called from another thread than the main one.
+- The session doesn't know the backend. It gets the wheel through a trait, as it gets the recording through `Tape`. `()` is no wheel.
+- Steering and pedals of a wheel no longer wait for a frame. Paddles and buttons still do.
+- **A base that hangs** stops only the exchange. The car's thread sees that its numbers are old, and the game pauses as if the wheel were unplugged. On quitting, the game waits at most one second for that thread and then ends anyway.
+- If one call takes longer than 2 ms, the exchange goes down to 500 and then 250 a second, and the report says so.
+
+### From rack to rim
+
+A new crate, `game/wheel`, of plain functions that know neither the backend nor the physics.
+
+| Part | How |
+|---|---|
+| Force of the car | Rack force × steering arm × the car's lock ÷ half the rim's range × strength. At 900° that is 0.0085 N m for each N. |
+| Damping | 0.2 + 0.2 × inertia × speed, in N m s/rad, and at most half of inertia ÷ delay. The second limit is from theory, and step 1 has to check it. |
+| Standing | More damping below 3 m/s, about 0.8, since a parked wheel would be limp. An estimate. |
+| Stop | If the base turns further than the car, a firm spring at the car's lock |
+| Fast rim | Every push fades from 900 to 1300 °/s, whichever way it points |
+| Slow device | With more than 12 ms there and back, strength is held to 50%, since 100% swings there |
+
+**Strength** is a share of the real car's force. It starts at 40%, at most about 5 N m on the road, which is what that maker gives for performance cars. On a weaker base it starts at what the base can do. That is the first number to ask testers about.
+
+**The base's own strength** can't be read: the game sends a share of the most that it can do. So the setup asks for it, with a list from 2 to 25 N m. "I don't know" counts as 25, so that a mistake makes the force too weak and never too strong.
+
+### The last word
+
+A limiter sees every torque just before it leaves. It knows nothing of cars.
+
+| State | Force | Leaves it when |
+|---|---|---|
+| Off | None | All permissions are there → Rising |
+| Rising | Its share grows from 0 to 1 in 0.5 s | → On, or a permission goes → Falling |
+| On | As worked out | A permission goes → Falling |
+| Falling | Its share goes to 0 in 0.1 s | → Off |
+| Locked | None | The player switches the force on again |
+
+- **Permissions,** all needed: set up, a drive is running, the window has the focus, the wheel is the device in use, and its numbers are at most 50 ms old.
+- **Always:** never more than the limit in N m, and never a change of more than 2 N m in 1 ms at full strength. The kerbs need 1.41.
+- **Locked** follows if the rim turns at over 900 °/s against the push for 0.1 s, which is what a wrong direction looks like. A player with quick hands can do that too: the test driver's stiff arms did once, before the first lap. So the game says what happened, and one press in the pause menu switches the force on again. Step 1 looks for a better value.
+- The backend checks size and age again in C, so a mistake or a hang on the other side can't get past it.
+
+This is a candidate for level 1 (section 8): in whole numbers it is small, and what it promises is easy to say.
+
+### What happens when
+
+| Event | The force | The car |
+|---|---|---|
+| Pause, menu, lost focus | Falls in 0.1 s | Pauses, as now |
+| Going on | Rises in 0.5 s | Its steering is where the rim is |
+| Reset, put back, F5 | Falls, then rises | The same |
+| Fault of the simulation | Falls | As now |
+| Wheel or pedals unplugged | Gone with the device | Pauses and says what is missing, as for a gamepad |
+| Plugged in again | Rises after going on | Known by its USB number and name, and needs no new setup |
+| Another device is used | Falls | That one drives. The wheel takes over again by a pedal or button, **not by turning**, since the force turns it too. |
+| A pedal that hasn't moved yet | | Counts as not pressed until it was seen at rest once. SDL reports the middle until then, which would be half throttle. |
+| The game crashes | The system ends it. Seen on Linux, not yet on Windows. | |
+| The whole process is frozen, as by a debugger, or the base no longer listens | **May stay at the last value.** Nothing in the game can prevent this, only the switch on the base. | |
+
+### Setting up
+
+A page in the settings, by wheel, keyboard or gamepad. Nothing pushes before its last step.
+
+| Step | The player | The game learns |
+|---|---|---|
+| 1. Wheel | Turns it fully left, then right | Device, axis, direction, ends |
+| 2. Pedals | Presses each one fully, twice | Device, axis, rest and end. Two pedals on one axis work too. |
+| 3. Range and strength | Says how far the wheel turns (900° at first) and how strong it is | What can't be read |
+| 4. Buttons | Presses one for each control, or skips it | As for the gamepad now |
+| 5. Force | Takes the hands off and presses a key | See below |
+
+**Step 5** pushes gently, from nothing up to at most 1.5 N m, and stops as soon as the rim has moved by 2°. It does so once in each direction. From this the game learns the sign, the delay and the inertia. In the made-up wheel, 1 N m showed itself after 18 to 31 ms. If the rim doesn't move, or moves differently each time, there is no force, and the page says so. Driving works anyway.
+
+Then there are strength, damping (100% is the rule above), the car's range (540, 720 or 900°), where the brake is full, and a small dead zone for each pedal. All of it is kept per device.
+
+### What one sees
+
+- A bar for the force on the display, red where the base can do no more. It can be switched off.
+- The drawn steering wheel turns as far as the real one. It uses a ratio of 12 now, and the car has 14.
+- F3 shows the rate, the delay and the state of the limiter.
+
+### The report
+
+`wheel.txt`, beside the recordings, written by the setup and after each drive. It has the device's name and USB numbers, what SDL says it can do, everything that step 5 measured, rate and gaps, how often the base was at its limit, each lock with its reason, version and system. It holds nothing about the person. A tester sends it by hand, with the newest recording. The game can work out the car's force again from that recording, so a report such as "it jerked in the hairpin" can be looked into without a wheel.
+
+## 4. Steps
+
+| | Package | Delivers | Check |
+|---|---|---|---|
+| 1. The force | `game/wheel`, `simlab/wheel` | The torque's rules, and the made-up wheel around the real car. It now also has the 16-bit steps of a real sensor, standing, and hands that hold the rim loosely. | The limits below |
+| 2. The last word | `game/wheel/limit` | The limiter | Each row of its table, 10 million random orders. Its proofs come later. |
+| 3. The exchange | `backend` | The thread, a real-time one where the system has that, axes of all devices, the one new function, both stand-ins | Both stand-ins: reversed, hanging, unplugged, refusing the effect, dying. `platform_test` on the Mac, and `tools/wheel-linux` in Docker. |
+| 4. The wheel drives | `types`, `game/input`, `game/session` | `Source::Wheel`, calibration, past the limits for sticks, the trait | Recordings play back to the same hashes. Gamepad and keys give the same bits as before. |
+| 5. Setup and display | `game/settings`, `game/src/screens`, `game/hud`, `game/view` | The page, assigning axes, the bar, the report | The page by a script, with stand-ins that answer wrongly at each step |
+| 6. Together | all | A whole drive with the stand-in | **First test version,** for the owner |
+| 7. Review | all | An agent that hasn't worked on it plants bugs, first of all in signs, limits and states. Then `ci.sh`, `game/check.sh`, Windows, `NEWS.md`. | Every planted bug is noticed. **M3 is built.** |
+| 8. A real wheel | all | Sections 6 and 8 | **M3 is confirmed** |
+
+Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits for M4's step 5,** since both change the session, and has to serve races too.
+
+**Owed to Linux:** the owner can't reach the Linux PC for now. As in M4, everything is compiled by stock Rust until then. Before a merge into `main`, `ci.sh` has to pass there with the proofs.
+
+**Limits for step 1,** in the 60 cases of section 1:
+
+| | Limit |
+|---|---|
+| Still swinging after 8 s, up to 5 + 5 ms | None at 100% and 50%, 2 at 25% |
+| The same at 10 + 10 ms, with strength held to 50% | None |
+| Standing | Doesn't move by itself, and comes to rest within 0.5 s of a push |
+| Inertia or delay measured wrong by half | At most 3 of 60 swing |
+| Wrong direction, at the start strength | Never above 1400 °/s, and locked or at rest in at least 46 of 48 cases |
+| Right direction, hands off | Never locked |
+| Laps through the wheel | Clean, within 0.5 s of the lap without |
+| Time in a tick | At most 2 µs |
+
+**For step 3,** on the Mac: 99.9% of the exchanges at most 0.5 ms late over a minute, and the car's thread loses no tick while the base hangs for 5 s.
+
+**The recipe for Docker,** since it took a few attempts: the container needs `--device-cgroup-rule` for `c 10:223` and `c 13:*`, and makes the device files by `mknod`. `privileged` isn't needed. There is no udev, so `SDL_JOYSTICK_DISABLE_UDEV=1` and `SDL_JOYSTICK_DEVICE` name the device, and udev's library must be there anyway. SDL takes a device for a wheel only if it also has a Y axis and a trigger or a further axis.
+
+## 5. Shared changes
+
+| Where | What |
+|---|---|
+| `types` | `Source::Wheel`, events of wheels, and the numbers that are swapped. It proves everything again, so once and early. |
+| `backend/include/tb_backend.h` | New functions and structs, with their size checks. The rule about threads gets its one exception. |
+| `tools/check_packages.py` | `game/session` may use `game/wheel` |
+| `sim/stock.sh`, `tools/windows/build`, `tools/macos/common.sh`, `ci.sh` | The new crates |
+| `docs/CONVENTIONS.md` | The sign and unit of torque at the rim: positive turns it left, like the rack force |
+| `docs/PLAN.md` | M3 has two stages |
+| Physics, car and track files, kept laps, format 4 | Nothing |
+
+## 6. How it is accepted
+
+**By the owner, without a wheel,** after step 6. A stand-in is loaded with the game, as `game/hands.c` is for `game/check.sh`, and the gamepad's stick is the hands on its rim. On the Mac this way of loading is untried.
+
+1. Drive a lap with the gamepad and one with the keys. Is everything as before?
+2. Go through the setup with the stand-in. Does each step say clearly what to do? Do it wrong on purpose.
+3. Drive with it and watch the bar. Pause, reset, change to the gamepad, pull its plug.
+
+**By a person with a wheel,** after step 7. They need the game, one page of instructions, and about half an hour (an estimate).
+
+1. **First with the hands off the rim** and the base's own limit low. The setup, then rolling slowly.
+2. Three laps at the start strength. Is the direction right? Does it swing on the straight? Can you feel the front tyres give up in the hairpin, and the kerbs?
+3. Strength and damping up and down. Which would you keep?
+4. Pause, switch windows, pull the plug, and quit while driving.
+5. Send `wheel.txt`, the recording and the answers.
+
+Until somebody has done this, the wheel is marked **experimental** in the game and on itch.io, and there is no force until the player has gone through the setup.
+
+## 7. Risks
+
+| Risk | Response |
+|---|---|
+| Someone gets hurt by a strong base | No drive with force before the direction is known, a weak start, the fade, the lock, the limiter twice, and instructions that begin with the hands off and with where the base's switch is |
+| It works and feels bad | Expected at first. Each part has a setting, the report has the numbers, and a tester can try three strengths in a minute. Then caster and scrub radius are looked at. |
+| **Windows behaves differently,** and no stand-in covers it | As little code as possible depends on the system. The first tester should have Windows. If the Linux PC is back, Wine is tried. |
+| No tester is found | M3 stays built and experimental. M4 and M5 don't need it. |
+| A maker's driver adds its own damping or reverses the force | The setup measures what really arrives. The report names the device. |
+| The measured inertia is wrong | Step 1 checks errors of a half. Without a clear result there is no force. |
+| A base can't take 1000 changes a second | The exchange slows down by itself |
+| The model of a wheel is too kind | It is an estimate in four numbers. The first report replaces them by measured ones, and step 1's checks run again. |
+| M4 changes the session at the same time | Step 4 waits for it |
+
+## 8. Decisions
+
+Made by the owner on 2026-12-24:
+
+1. **Work starts as soon as M4 allows it.** Steps 1 to 3 don't need M4. Step 4 begins when M4's step 5 is committed, which the agents settle among themselves.
+2. **The limiter will be proved at level 1, but not now.** Until then it is written in whole numbers, so that it can be, and tested. To prove: it never exceeds the limit, never changes faster than allowed, and without permission is at zero after 0.1 s and stays there. The two parts at level 1 so far have about one and three lines of proof for each line of code.
+3. **Brake balance on a button comes later, on its own.** It changes the car during a lap, which recordings can't hold, so it needs a new format.
+
+Still open: **who tries it with a real wheel.** Recommended is a tester with Windows and a direct-drive base. Until somebody has, M3 is experimental and not done.
+
+## Sources
+
+- SDL 3.4.20, [its source](https://github.com/libsdl-org/SDL): threads, wheels that it knows, effects on each system
+- Linux: [force feedback](https://docs.kernel.org/input/ff.html), and `uinput.c`, `ff-core.c` and `evdev.c` of version 6.15
+- [Wheels under Linux](https://github.com/JacKeTUs/linux-steering-wheels), a list by users. Most direct-drive bases work with drivers of the kernel, some with an extra one.
+- Torque in real cars, [by Fanatec](https://www.fanatec.com/ww/en/explorer/products/racing-wheels-wheel-bases/how-realistic-is-fanatec-torque-compared-to-a-real-car/), whose business is wheels
+- Swinging and damping: [Fanatec's forum](https://forum.fanatec.com/discussion/comment/84654), [a guide to settings](https://simracingcockpit.gg/direct-drive-wheel-settings-guide/)
+- [vJoy and Windows 11](https://www.github.com/shauleiz/vJoy/issues/57)
+- Wine's `bus_udev.c`, for its way to the kernel's force

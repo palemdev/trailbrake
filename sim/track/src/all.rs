@@ -13,6 +13,7 @@ mod locate;
 mod picture;
 mod range;
 mod read;
+mod ribs;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -21,7 +22,7 @@ mod walls;
 use math::{Vec3, vec3};
 use surface::Ground as Lay;
 use tb_text::TextError;
-use tb_types::{Barrier, Ground, Road, Segment, Shape, SurfaceKind, TrackInfo, TrackPoint};
+use tb_types::{Barrier, Ground, Road, Segment, Shape, SurfaceKind, TrackInfo, TrackPoint, Under};
 use walls::Walls;
 
 /// A valid track, with what the lookups need.
@@ -83,6 +84,24 @@ impl Track {
         }
     }
 
+    /// From the asphalt's edge to the middle of a kerb's top in m on the left and on the right, along the surface. It is
+    /// 0 without a kerb, and grows and shrinks over the kerb's first and last 8 m.
+    pub fn kerb_tops(&self, distance: f64) -> [f64; 2] {
+        let line = &self.lay.line;
+        let (segment, past) = line.split(distance);
+        let distance = segment as f64 * line.step + past;
+        let mut tops = [0.0; 2];
+        for side in 0..2 {
+            if let Some(kerb) = self.lay.kerb(segment, distance, side) {
+                let (from, to) = surface::KERB_TOP;
+                let past = kerb.range.past(distance, line.length);
+                let end = if kerb.range.is_whole(line.length) { 8.0 } else { past.min(kerb.range.reach - past) };
+                tops[side] = 0.5 * (from + to) * kerb.width * math::smooth_step(0.0, 8.0, end);
+            }
+        }
+        tops
+    }
+
     /// From the centreline to the wall's face in m on the left and on the right, or `None` where there is no wall.
     pub fn walls(&self, distance: f64) -> [Option<f64>; 2] {
         let line = &self.lay.line;
@@ -108,9 +127,11 @@ impl Track {
 
     fn ground_of(&self, x: f64, y: f64, at: &line::Frame, across: f64) -> Ground {
         let lie = self.lay.lie(at, across);
+        let base = lie.base();
         Ground {
             point: vec3(x, y, lie.height),
-            normal: lie.normal(),
+            normal: if lie.ribs.is_some() { lie.normal() } else { base },
+            base,
             surface: surface::surface(self.lay.kind(at, across)),
         }
     }
@@ -128,11 +149,21 @@ impl Road for Track {
     fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
         if !point.is_finite() {
             *near = Segment::UNKNOWN;
-            return Ground { point: math::ZERO, normal: math::UP, surface: surface::surface(SurfaceKind::Grass) };
+            return Ground::even(math::ZERO, math::UP, surface::surface(SurfaceKind::Grass));
         }
         let (x, y) = (line::held(point.x), line::held(point.y));
         let found = self.locate(x, y, near);
         self.ground_of(point.x, point.y, &found.at, found.across)
+    }
+
+    fn under(&self, point: Vec3, near: &mut Segment) -> Under {
+        if !point.is_finite() {
+            *near = Segment::UNKNOWN;
+            return Under { surface: surface::surface(SurfaceKind::Grass), rib_height: 0.0, ribs: math::ZERO };
+        }
+        let found = self.locate(line::held(point.x), line::held(point.y), near);
+        let (rib_height, ribs) = self.lay.ribs(&found.at, found.across).unwrap_or((0.0, math::ZERO));
+        Under { surface: surface::surface(self.lay.kind(&found.at, found.across)), rib_height, ribs }
     }
 
     /// Walls stand upright and have no upper end, so that nothing flies over them. They are blocks 1 m thick. The

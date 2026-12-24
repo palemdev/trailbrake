@@ -140,9 +140,10 @@ def file_text(circuit):
     add("")
     add("[kerbs]")
     add("# Flat and wide in fast corners, higher in slow ones.")
-    add("columns = from, to, side, width, height")
-    for start, end, side, width, height, what in circuit.kerbs:
-        add(f"{number(start, 1)}, {number(end, 1)}, {side}, {number(width, 2)}, {number(height, 3)}  # {what}")
+    add("columns = from, to, side, width, height, ribs, pitch")
+    for start, end, side, width, height, ribs, pitch, what in circuit.kerbs:
+        shape = f"{number(width, 2)}, {number(height, 3)}, {number(ribs, 3)}, {number(pitch, 2)}"
+        add(f"{number(start, 1)}, {number(end, 1)}, {side}, {shape}  # {what}")
     add("")
     add("[ground]")
     add("# Kind 0 is asphalt, 2 grass and 3 gravel. Rows with the same distances lie side by side, from the track outwards.")

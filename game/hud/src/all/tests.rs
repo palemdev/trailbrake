@@ -7,7 +7,7 @@ use super::tyre::{grip, Grip};
 use super::Hud;
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
-use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Snapshot, SurfaceKind, Wheel, WHITE};
+use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Ribs, Snapshot, SurfaceKind, Wheel, WHITE};
 
 const FULL_HD: (u32, u32) = (1920, 1080);
 /// Turns per minute into rad/s.
@@ -63,6 +63,7 @@ fn wheel(load: f64) -> Wheel {
         wear: 0.0,
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
+        ribs: Ribs::NONE,
     }
 }
 

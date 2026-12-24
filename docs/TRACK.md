@@ -8,7 +8,7 @@ What to take from the present-day Hockenheimring:
 - **A fast first corner** that is taken with a lift or a dab of the brakes, right after the start.
 - **A technical middle part** after the hairpin: a fast kink into a slow, tightening sequence that rewards trail braking.
 - **A stadium section** to finish: medium and slow corners close together between grandstands, with one banked corner and a last double right-hander onto the start straight.
-- **Almost flat,** in a forest, with wide asphalt, flat kerbs, and run-off of asphalt and gravel.
+- **Almost flat,** in a forest, with wide asphalt, flat kerbs, and run-off of asphalt and gravel. Kerbs have ribs on every exit and inside the medium corners, and are smooth where one brakes.
 
 Targets for the layout:
 

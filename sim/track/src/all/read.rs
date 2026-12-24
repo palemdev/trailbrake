@@ -8,6 +8,7 @@ use super::land::Land;
 use super::line::{Cubic, Line, Piece, closed_cubics, length_of, rooms};
 use super::picture::{Forest, Scenery, Stand};
 use super::range::{Range, Touching};
+use super::ribs::Ribs;
 use super::surface::{Ground, Kerb, Strip};
 use super::walls::{self, Wall, Walls};
 use math::{Spline, blend, smooth_step, vec3};
@@ -26,6 +27,15 @@ const SLACK: f64 = 1.0;
 /// Ranges are written with rounded distances, so one that ends this near to the start line, in m, reaches it.
 const ROUNDING: f64 = 0.1;
 
+/// Higher ribs let the wheels of a fast car leave the ground, in m.
+const HIGHEST_RIBS: f64 = 0.015;
+/// Their height divided by their pitch. A rib is no steeper than three times that.
+const STEEPEST_RIBS: f64 = 1.0 / 30.0;
+/// In m. At 240 km/h a car crosses the closest ribs in 6 steps of the simulation.
+const LEAST_PITCH: f64 = 0.4;
+const MOST_PITCH: f64 = 2.0;
+const PITCH: &str = "the pitch of a kerb's ribs in m, with a whole number of them on the kerb,";
+
 struct Raw {
     name: String,
     sector_starts: Vec<f64>,
@@ -34,7 +44,7 @@ struct Raw {
     start_line: usize,
     points: Vec<Row<3>>,
     profile: Vec<Row<4>>,
-    kerbs: Vec<Row<5>>,
+    kerbs: Vec<Row<7>>,
     ground: Vec<Row<5>>,
     walls: Vec<Row<5>>,
     stands: Vec<Row<6>>,
@@ -50,7 +60,7 @@ pub(super) fn read_track(text: &str) -> Result<Track, TextError> {
         start_line: file.line_of("track", "start"),
         points: file.rows("centreline", ["x", "y", "z"]),
         profile: file.rows("profile", ["distance", "left", "right", "banking"]),
-        kerbs: optional(file, "kerbs", ["from", "to", "side", "width", "height"]),
+        kerbs: optional(file, "kerbs", ["from", "to", "side", "width", "height", "ribs", "pitch"]),
         ground: optional(file, "ground", ["from", "to", "side", "kind", "width"]),
         walls: optional(file, "walls", ["from", "to", "side", "offset", "height"]),
         stands: optional(file, "stands", ["from", "to", "side", "offset", "depth", "height"]),
@@ -101,13 +111,18 @@ fn build(raw: &Raw) -> Result<Track, TextError> {
     in_order("kerb", &ranged, length)?;
     let mut kerbs = Vec::new();
     for i in 0..ranged.len() {
-        let Row { line, values: [_, _, _, width, height] } = raw.kerbs[i];
+        let Row { line, values: [_, _, _, width, height, ribs, pitch] } = raw.kerbs[i];
         check(line, "a kerb's width in m", width, 0.2, 5.0)?;
         check(line, "a kerb's height in m", height, 0.0, 0.2)?;
         check(line, "a kerb's length in m", ranged[i].range.reach, 2.0, length)?;
         // Its steepest part. A car that drives over it at speed would only be thrown up.
         check(line, "a kerb's height divided by its width", height / width, 0.0, 0.2)?;
-        kerbs.push(Kerb { range: ranged[i].range, side: ranged[i].side, width, height });
+        if (ribs != 0.0) != (pitch != 0.0) {
+            return wrong(line, String::from("a kerb with ribs needs their height and their pitch, and a smooth one has 0 for both"));
+        }
+        check(line, "the height of a kerb's ribs in m", ribs, 0.0, (2.0 * height).min(HIGHEST_RIBS))?;
+        // Its ribs come further below, since they need the centreline.
+        kerbs.push(Kerb { range: ranged[i].range, side: ranged[i].side, width, height, ribs: None });
     }
     let kerbs_at = Touching::new(&ranges_of(&ranged), 0.0, count, step);
     let kerb_width = |node: usize, side: usize| {
@@ -179,6 +194,16 @@ fn build(raw: &Raw) -> Result<Track, TextError> {
     }
     let land = Land::new(&pieces);
     let line = Line::new(pieces, length);
+    for i in 0..kerbs.len() {
+        let Row { line: row, values: [_, _, _, _, _, height, pitch] } = raw.kerbs[i];
+        if height > 0.0 {
+            check(row, PITCH, pitch, LEAST_PITCH, MOST_PITCH)?;
+            let ribs = Ribs::new(&line, &kerbs[i].range, kerbs[i].side, 0.5 * kerbs[i].width, height, pitch);
+            check(row, PITCH, ribs.pitch, LEAST_PITCH, MOST_PITCH)?;
+            check(row, "the height of a kerb's ribs divided by their pitch", height / ribs.pitch, 0.0, STEEPEST_RIBS)?;
+            kerbs[i].ribs = Some(ribs);
+        }
+    }
     let info = info(raw, &line)?;
     Ok(Track { info, lay: Ground { line, land, kerbs, strips, kerbs_at, strips_at }, walls, scenery })
 }

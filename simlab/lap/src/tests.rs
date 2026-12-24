@@ -1,6 +1,6 @@
 //! The parts around the driver. Whether it laps in the real car is what `lap TRACK check` tests.
 
-use driver::{Mark, Plan, Slope};
+use driver::{Mark, Plan, Slope, Style};
 use math::{vec3, Vec3, UP};
 use tb_types::{Ground, Road, Segment, SurfaceKind, TrackInfo, TrackPoint};
 use telemetry::{Channel, Sample};
@@ -28,7 +28,7 @@ fn the_oval_is_as_long_as_its_parts() {
     let middle = oval.centre(300.0 + 0.5 * PI * 60.0);
     assert_near(middle.curvature, 1.0 / 60.0, 5e-4);
     assert_near(middle.position.x, 220.0, 0.2);
-    assert!(course(&oval).stations.len() == 320);
+    assert!(course(&oval, &Style::FAST).stations.len() == 320);
 }
 
 #[test]
@@ -100,6 +100,46 @@ impl Layout for Broken {
     fn centre(&self, distance: f64) -> Centre {
         self.0.centre(distance)
     }
+}
+
+/// The oval with a kerb to the left alone, whose top is 0.8 m from the asphalt's edge.
+struct OnTheLeft(Circuit);
+
+impl Road for OnTheLeft {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        self.0.ground(point, near)
+    }
+
+    fn place(&self, point: Vec3, near: &mut Segment) -> Option<TrackPoint> {
+        self.0.place(point, near)
+    }
+}
+
+impl Layout for OnTheLeft {
+    fn info(&self) -> &TrackInfo {
+        self.0.info()
+    }
+
+    fn centre(&self, distance: f64) -> Centre {
+        self.0.centre(distance)
+    }
+
+    fn kerb_tops(&self, _distance: f64) -> [f64; 2] {
+        [0.8, 0.0]
+    }
+}
+
+#[test]
+fn a_driver_who_uses_kerbs_has_more_room_on_their_side() {
+    let widths = |style: &Style| {
+        let first = course(&OnTheLeft(Circuit::oval()), style).stations[0];
+        (first.width_left, first.width_right)
+    };
+    assert!(widths(&Style::FAST) == (6.0, 6.0));
+    let (left, right) = widths(&Style::KERBS);
+    // Less the margin, the middle of a wheel 0.74 m from the car's own is on the top.
+    assert_near(left - 6.0, 0.8 + 0.8 * (Style::KERBS.margin - 0.74), 1e-9);
+    assert_near(right, 6.0, 0.0);
 }
 
 #[test]
@@ -221,7 +261,8 @@ fn the_command_line_is_read() {
     assert!(all.out.unwrap() == "o");
     assert!(read("lap oval").unwrap().laps == 10);
     let harder = read("lap oval grip 1.2 survey").unwrap();
-    assert!(harder.grip == 1.2 && !harder.wants_practice && harder.is_survey);
+    assert!(harder.style.grip == 1.2 && !harder.wants_practice && harder.is_survey);
+    assert!(!harder.style.uses_kerbs && read("lap oval kerbs").unwrap().style.uses_kerbs);
     for wrong in ["lap", "lap oval grip NaN", "lap oval grip 9", "lap oval laps", "lap oval laps 0", "lap oval laps x", "lap oval fast 3"] {
         assert!(read(wrong).is_none());
     }

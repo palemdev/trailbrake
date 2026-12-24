@@ -26,7 +26,11 @@ const REAR: Strength = Strength { low: 0.9, high: 0.2 };
 const LOCKING: (f64, f64) = (0.25, 0.75);
 const LOCKED: Strength = Strength { low: 0.7, high: 0.3 };
 
+/// On ribs of a kerb that are this high in m, or higher.
 const KERB: Strength = Strength { low: 0.5, high: 0.25 };
+const RIBS: f64 = 0.008;
+/// What a kerb without ribs has of that.
+const SMOOTH: f64 = 1.0 / 3.0;
 /// The pulses of a kerb in 1/s from which on they blur, and at which they are one hum. No motor follows quicker ones.
 const BLUR: (f64, f64) = (8.0, 20.0);
 /// What is left of a kerb between two pulses, and in the hum.
@@ -208,19 +212,24 @@ fn sideways(wheel: &Wheel) -> f64 {
     divide_or(tangent.abs(), (ratio * ratio + tangent * tangent).sqrt(), 0.0)
 }
 
-/// One pulse for each turn of the wheel, which is a ridge every 2 m or so. Those of a real kerb come closer, and quicker
-/// than a motor can follow at any speed. The front wheel counts if both wheels of a side are on the kerb.
+/// One pulse for each turn of the wheel, which is every 2 m or so. The ribs come closer, and quicker than a motor can
+/// follow at any speed. Of several wheels, the one on the highest ribs counts, and the first of those that are equal: the
+/// pulses of two would fill each other's pauses.
 fn kerb(wheels: &[Wheel; 4]) -> Strength {
+    let (mut strongest, mut most) = (None, 0.0);
     for wheel in wheels {
         if wheel.surface == SurfaceKind::Kerb && wheel.is_touching() {
-            let is_ridge = clamp_finite(wheel.angle, 0.0, TAU) < 0.5 * TAU;
-            let pulse = if is_ridge { 1.0 } else { BETWEEN };
-            let hum = 0.5 * (1.0 + BETWEEN);
-            let blurred = ramp(wheel.spin.abs() / TAU, BLUR);
-            return KERB.times(math::blend(pulse, hum, blurred));
+            let share = math::blend(SMOOTH, 1.0, ramp(wheel.ribs.height, (0.0, RIBS)));
+            if share > most {
+                (strongest, most) = (Some(wheel), share);
+            }
         }
     }
-    Strength::NONE
+    let Some(wheel) = strongest else { return Strength::NONE };
+    let pulse = if clamp_finite(wheel.angle, 0.0, TAU) < 0.5 * TAU { 1.0 } else { BETWEEN };
+    let hum = 0.5 * (1.0 + BETWEEN);
+    let blurred = ramp(wheel.spin.abs() / TAU, BLUR);
+    KERB.times(most * math::blend(pulse, hum, blurred))
 }
 
 /// Grass and gravel, by the roughest ground under a wheel and by how many wheels are on such ground.

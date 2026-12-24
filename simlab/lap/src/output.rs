@@ -52,6 +52,8 @@ pub fn accidents(drive: &Drive) {
         seconds.push(ticks as f64 * DT);
     }
     println!("beside the track: {:.2} s on run-off, {:.2} s on grass, {:.2} s on gravel", seconds[0], seconds[1], seconds[2]);
+    let [kerb, ribs, air] = [drive.kerb_ticks, drive.rib_ticks, drive.air_ticks].map(|ticks| ticks as f64 * DT);
+    println!("on kerbs: {kerb:.2} s, {ribs:.2} s of it on ribs, and {air:.2} s with a wheel in the air, of {:.1} s", drive.time);
     for blow in &drive.blows {
         println!("hit a wall after {:.2} s, {:.1} km/h into it", blow.tick as f64 * DT, blow.speed * KMH_PER_M_S);
     }

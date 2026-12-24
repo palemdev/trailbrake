@@ -77,7 +77,7 @@ impl Road for Hill {
         let height = self.from * x + 0.5 * (slope - self.from) * x + slope * (point.x - x);
         let normal = vec3(-slope, 0.0, 1.0).normalized_or(UP);
         let on = vec3(point.x, point.y, height);
-        Ground { point: point - normal * (point - on).dot(normal), normal, surface: self.surface }
+        Ground::even(point - normal * (point - on).dot(normal), normal, self.surface)
     }
 }
 
@@ -151,7 +151,7 @@ struct Hump {
 impl Road for Hump {
     fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
         let is_on = self.is_there && point.x > 15.0 && point.x < 16.0;
-        Ground { point: vec3(point.x, point.y, if is_on { 0.06 } else { 0.0 }), normal: UP, surface: DRY }
+        Ground::even(vec3(point.x, point.y, if is_on { 0.06 } else { 0.0 }), UP, DRY)
     }
 }
 

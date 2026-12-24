@@ -182,7 +182,7 @@ impl Road for Humps {
     fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
         let along = point.x - 20.0;
         let is_there = (along > 0.0 && along < 1.0) || (along > 12.0 && along < 13.0 && point.y > 0.0);
-        Ground { point: vec3(point.x, point.y, if is_there { 0.06 } else { 0.0 }), normal: UP, surface: DRY }
+        Ground::even(vec3(point.x, point.y, if is_there { 0.06 } else { 0.0 }), UP, DRY)
     }
 }
 

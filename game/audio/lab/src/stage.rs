@@ -1,10 +1,10 @@
 //! A car that drives, and a microphone.
 
 use audio::{Voice, Volumes};
-use math::vec3;
+use math::{vec3, Vec3, UP, ZERO};
 use sim::{Car, Observer, State};
-use tb_types::{ControlInput, Ground, Plane, Road, Segment, Snapshot, Surface, SurfaceKind, DT, KMH_PER_M_S, RPM_PER_RAD_S};
-use math::Vec3;
+use tb_types::{ControlInput, Ground, Plane, Road, Segment, Snapshot, Surface, SurfaceKind, Under, DT, KMH_PER_M_S, RPM_PER_RAD_S};
+use std::f64::consts::TAU;
 
 /// The sound of a drive, frame by frame, as the game would make it.
 pub struct Take {
@@ -67,6 +67,16 @@ pub struct Verge {
     pub edge: f64,
     pub width: f64,
     pub beyond: SurfaceKind,
+    /// From valley to top in m, every `PITCH` m. 0 is a smooth kerb.
+    pub ribs: f64,
+}
+
+pub const PITCH: f64 = 0.45;
+
+impl Verge {
+    fn has_ribs(&self, y: f64) -> bool {
+        self.ribs > 0.0 && y >= self.edge && y < self.edge + self.width
+    }
 }
 
 impl Road for Verge {
@@ -80,7 +90,22 @@ impl Road for Verge {
         } else {
             Surface { kind: SurfaceKind::Grass, grip: 0.45, rolling_resistance: 0.04 }
         };
-        Ground { point: vec3(point.x, point.y, 0.0), normal: vec3(0.0, 0.0, 1.0), surface }
+        if !self.has_ribs(point.y) {
+            return Ground::even(vec3(point.x, point.y, 0.0), UP, surface);
+        }
+        let (sin, cos) = (TAU * point.x / PITCH).sin_cos();
+        let slope = 0.5 * self.ribs * TAU / PITCH * sin;
+        let normal = vec3(-slope, 0.0, 1.0).normalized_or(UP);
+        Ground { point: vec3(point.x, point.y, -0.5 * self.ribs * cos), normal, base: UP, surface }
+    }
+
+    fn under(&self, point: Vec3, near: &mut Segment) -> Under {
+        let surface = self.ground(point, near).surface;
+        if self.has_ribs(point.y) {
+            Under { surface, rib_height: self.ribs, ribs: vec3(1.0 / PITCH, 0.0, 0.0) }
+        } else {
+            Under { surface, rib_height: 0.0, ribs: ZERO }
+        }
     }
 }
 

@@ -560,7 +560,7 @@ impl Road for Ridge {
     fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
         let height = (0.2 - 0.4 * (point.x - 10.0).abs()).max(0.0);
         let normal = if height > 0.0 { vec3(0.4 * (point.x - 10.0).signum(), 0.0, 1.0).normalized_or(UP) } else { UP };
-        Ground { point: vec3(point.x, point.y, height), normal, surface: Surface::ASPHALT }
+        Ground::even(vec3(point.x, point.y, height), normal, Surface::ASPHALT)
     }
 }
 

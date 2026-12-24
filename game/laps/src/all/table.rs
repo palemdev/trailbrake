@@ -19,10 +19,11 @@ const NOTE: Kind = Kind { ending: ".txt", most_bytes: 4096 };
 /// So many of the quickest laps are kept.
 const KEPT: usize = 10;
 /// No more heads are read. The quickest laps come first, since their names begin with the time.
-const MOST_FILES: usize = 400;
+const MOST_FILES: usize = 5000;
 /// So many heads at a time, which leaves room in the store's queue for others.
 const AT_ONCE: usize = 24;
-/// How often a save is tried while the store has too much to do.
+/// How often something is tried again that the disk refuses, once per frame. Another program may have a file open for a
+/// moment.
 const TRIES: u32 = 100;
 /// Between two looks at a path for its pace, in ticks.
 const PACE_EVERY: u64 = 20;
@@ -66,8 +67,9 @@ impl Goal {
     }
 }
 
+/// How far a file is on its way to the disk, or off it.
 enum Saving {
-    /// Still to be written, after so many tries.
+    /// Still to be asked for, after so many tries.
     New(u32),
     Writing(Ticket, u32),
     Saved,
@@ -83,6 +85,24 @@ pub(super) struct Entry {
     saving: Saving,
     /// Its path can't be read.
     pub(super) is_broken: bool,
+    /// How often the disk refused it.
+    refusals: u32,
+}
+
+/// Why there is no lap.
+pub(super) enum Failure {
+    /// It is there, but it isn't a lap.
+    Damaged,
+    Disk(Problem),
+}
+
+impl Failure {
+    pub(super) fn told(&self) -> String {
+        match self {
+            Failure::Damaged => String::from("its file is damaged"),
+            Failure::Disk(problem) => told(problem),
+        }
+    }
 }
 
 /// A path on its way from the disk.
@@ -94,18 +114,18 @@ pub(super) enum Loading {
 
 impl Loading {
     /// Itself again while it takes its time, and then the lap or why there is none. `length` is that of the track.
-    pub(super) fn pass(self, length: f64) -> Result<Loading, Result<Opened, String>> {
+    pub(super) fn pass(self, length: f64) -> Result<Loading, Result<Opened, Failure>> {
         match self {
             Loading::Reading(ticket) => match ticket.take() {
                 None => Ok(Loading::Reading(ticket)),
                 Some(Ok(Answer::Bytes(bytes))) => Ok(Loading::Opening(thread::spawn(move || open(&bytes, length)))),
-                Some(Ok(_)) => Err(Err(String::from("its file can't be read"))),
-                Some(Err(problem)) => Err(Err(told(&problem))),
+                Some(Ok(_)) => Err(Err(Failure::Damaged)),
+                Some(Err(problem)) => Err(Err(Failure::Disk(problem))),
             },
             Loading::Opening(thread) if !thread.is_finished() => Ok(Loading::Opening(thread)),
             Loading::Opening(thread) => match thread.join() {
                 Ok(Some(opened)) => Err(Ok(opened)),
-                _ => Err(Err(String::from("its file is damaged"))),
+                _ => Err(Err(Failure::Damaged)),
             },
         }
     }
@@ -147,8 +167,13 @@ pub(super) struct Table {
     folder: String,
     pub(super) entries: Vec<Entry>,
     pub(super) picked: Option<String>,
+    /// In this game.
+    has_chosen: bool,
     /// False until the store has been asked, without a folder too.
     has_begun: bool,
+    /// Still to be asked for.
+    wants_note: bool,
+    wants_list: bool,
     /// Without a folder nothing is saved, and nobody is told: the settings have done so.
     has_folder: bool,
     list: Option<Ticket>,
@@ -163,9 +188,13 @@ pub(super) struct Table {
     /// Files that are no laps or damaged ones, and those of newer versions of the format.
     pub(super) unreadable: usize,
     pub(super) newer: usize,
+    /// Files that were too many to be read.
+    pub(super) unread_files: usize,
     loading: Option<(String, Loading)>,
-    /// Nobody waits for these.
-    asides: Vec<Ticket>,
+    /// The picked lap's own file, which holds what is picked by the time it is written.
+    choice: Saving,
+    /// Files of laps that are gone from the list.
+    deletions: Vec<(String, Saving)>,
     /// The player has heard that laps can't be saved.
     has_told: bool,
     notice: String,
@@ -178,7 +207,10 @@ impl Table {
             folder: format!("laps/{}/{}", plain(track), plain(car)),
             entries: Vec::new(),
             picked: None,
+            has_chosen: false,
             has_begun: false,
+            wants_note: true,
+            wants_list: true,
             has_folder: true,
             list: None,
             note: None,
@@ -188,15 +220,17 @@ impl Table {
             knows_note: false,
             unreadable: 0,
             newer: 0,
+            unread_files: 0,
             loading: None,
-            asides: Vec::new(),
+            choice: Saving::Saved,
+            deletions: Vec::new(),
             has_told: false,
             notice: String::new(),
         }
     }
 
     pub(super) fn is_reading(&self) -> bool {
-        self.list.is_some() || !self.unread.is_empty() || !self.heads.is_empty()
+        self.has_folder && (self.wants_list || self.list.is_some() || !self.unread.is_empty() || !self.heads.is_empty())
     }
 
     pub(super) fn take_notice(&mut self) -> Option<String> {
@@ -213,7 +247,7 @@ impl Table {
 
     /// A lap that has just ended, if it is one of those that are kept. `stamp` is the time of now for its name.
     pub(super) fn add(&mut self, head: Head, kept: Kept, stamp: &str) {
-        let base = format!("{:07}-{}", head.ticks, plain(stamp));
+        let base = format!("{:07}-{}", head.ticks, stamp.to_ascii_lowercase());
         let mut name = base.clone();
         let mut number = 2;
         while self.entries.iter().any(|entry| entry.name == name) {
@@ -222,7 +256,7 @@ impl Table {
         }
         let rules = head.rules;
         let kept = Some(Arc::new(kept));
-        self.entries.push(Entry { name: name.clone(), head, kept, saving: Saving::New(0), is_broken: false });
+        self.entries.push(Entry { name: name.clone(), head, kept, saving: Saving::New(0), is_broken: false, refusals: 0 });
         if !self.is_kept(&name, rules) {
             self.entries.pop();
         }
@@ -247,6 +281,11 @@ impl Table {
     /// Whether a lap is among the quickest, has the best time of a sector, or is the one that the player picked.
     fn is_kept(&self, name: &str, rules: Rules) -> bool {
         let order = self.in_order(rules);
+        self.is_among(&order, name)
+    }
+
+    /// The same as if there were only these laps, which are in order.
+    fn is_among(&self, order: &[&Entry], name: &str) -> bool {
         if order.iter().take(KEPT).any(|entry| entry.name == name) || self.picked.as_deref() == Some(name) {
             return true;
         }
@@ -277,7 +316,7 @@ impl Table {
     }
 
     /// The lap that the ghost drives, whether its path is here yet or not.
-    fn rival(&self, rules: Rules) -> Option<(Rival, &Entry)> {
+    pub(super) fn rival(&self, rules: Rules) -> Option<(Rival, &Entry)> {
         if let Some(entry) = self.picked.as_ref().and_then(|name| self.entry(name)) {
             if entry.head.rules == rules && !entry.is_broken {
                 return Some((Rival::Picked, entry));
@@ -309,7 +348,14 @@ impl Table {
     pub(super) fn pass(&mut self, store: &Store, rules: Option<Rules>, length: f64) {
         if !self.has_begun {
             self.has_begun = true;
+            self.has_folder = store.has_folder();
+        }
+        if self.has_folder && self.wants_note {
+            self.wants_note = false;
             self.note = Some(store.read(&NOTE, &self.folder));
+        }
+        if self.has_folder && self.wants_list {
+            self.wants_list = false;
             self.list = Some(store.list(&LAP, &self.folder));
         }
         self.take_note();
@@ -319,15 +365,18 @@ impl Table {
         if let Some(rules) = rules {
             self.load(store, rules, length);
         }
-        self.asides.retain(|ticket| ticket.take().is_none());
     }
 
     fn take_note(&mut self) {
         let Some(answer) = self.note.as_ref().and_then(|note| note.take()) else { return };
         self.note = None;
+        self.wants_note = answer == Err(Problem::Busy);
         self.knows_note = matches!(answer, Ok(_) | Err(Problem::Missing));
-        // A choice that was made meanwhile counts.
-        if let (Ok(Answer::Bytes(bytes)), None) = (answer, &self.picked) {
+        // A choice that was made meanwhile counts, also that of the best lap.
+        if self.has_chosen {
+            return;
+        }
+        if let Ok(Answer::Bytes(bytes)) = answer {
             let text = String::from_utf8(bytes).unwrap_or_default();
             self.picked = tb_text::read_leniently(&text, |from| from.words_if("laps", "picked")).value;
         }
@@ -338,11 +387,12 @@ impl Table {
         self.list = None;
         match answer {
             Ok(Answer::Files(files)) => {
-                self.is_whole = files.len() <= MOST_FILES && self.knows_note;
+                self.unread_files = files.len().saturating_sub(MOST_FILES);
+                self.is_whole = files.len() <= MOST_FILES;
                 self.unread = files.into_iter().take(MOST_FILES).map(|file| file.name).collect();
                 self.unread.reverse();
             }
-            Err(Problem::Busy) => self.has_folder = false,
+            Err(Problem::Busy) => self.wants_list = true,
             Ok(_) => {}
             Err(problem) => self.notice = format!("Your laps can't be read: {}", told(&problem)),
         }
@@ -366,7 +416,7 @@ impl Table {
             match answer {
                 Ok(Answer::Bytes(bytes)) => match file::read_head(&bytes).map(|text| Head::of(&text)) {
                     Ok(Some(head)) => {
-                        self.entries.push(Entry { name, head, kept: None, saving: Saving::Saved, is_broken: false });
+                        self.entries.push(Entry { name, head, kept: None, saving: Saving::Saved, is_broken: false, refusals: 0 });
                     }
                     Err(FileError::OtherVersion(_)) => self.newer += 1,
                     _ => self.unreadable += 1,
@@ -395,7 +445,7 @@ impl Table {
                         saved = Some(self.entries[at].head.rules);
                         Saving::Saved
                     }
-                    Some(Err(Problem::Busy)) if tries < TRIES => Saving::New(tries + 1),
+                    Some(Err(problem)) if passes(&problem, tries) => Saving::New(tries.saturating_add(1)),
                     Some(Err(problem)) => {
                         self.tell_failure(&told(&problem));
                         Saving::Failed
@@ -406,7 +456,51 @@ impl Table {
             self.entries[at].saving = next;
         }
         if let Some(rules) = saved {
-            self.clear_out(store, rules);
+            self.clear_out(rules);
+        }
+        self.save_choice(store);
+        self.delete_files(store);
+    }
+
+    fn save_choice(&mut self, store: &Store) {
+        self.choice = match std::mem::replace(&mut self.choice, Saving::Saved) {
+            Saving::New(tries) => {
+                let mut to = tb_text::Writer::new();
+                if let Some(name) = &self.picked {
+                    to.words("laps", "picked", name);
+                }
+                let text = to.finish("The lap that the ghost drives. Without one, it is the best.");
+                Saving::Writing(store.write(&NOTE, &self.folder, text.into_bytes()), tries)
+            }
+            Saving::Writing(ticket, tries) => match ticket.take() {
+                None => Saving::Writing(ticket, tries),
+                Some(Ok(_)) => Saving::Saved,
+                Some(Err(problem)) if passes(&problem, tries) => Saving::New(tries.saturating_add(1)),
+                Some(Err(problem)) => {
+                    self.notice = format!("Your choice of the ghost can't be saved: {}", told(&problem));
+                    Saving::Failed
+                }
+            },
+            same => same,
+        };
+    }
+
+    fn delete_files(&mut self, store: &Store) {
+        for (name, state) in std::mem::take(&mut self.deletions) {
+            let next = match state {
+                Saving::New(tries) => Saving::Writing(store.delete(&LAP, &self.path_of(&name)), tries),
+                Saving::Writing(ticket, tries) => match ticket.take() {
+                    None => Saving::Writing(ticket, tries),
+                    Some(Ok(_) | Err(Problem::Missing)) => continue,
+                    Some(Err(problem)) if passes(&problem, tries) => Saving::New(tries.saturating_add(1)),
+                    Some(Err(problem)) => {
+                        self.notice = format!("A lap can't be deleted, and will be back: {}", told(&problem));
+                        continue;
+                    }
+                },
+                _ => continue,
+            };
+            self.deletions.push((name, next));
         }
     }
 
@@ -429,49 +523,43 @@ impl Table {
         }
     }
 
-    /// Only laps of these rules, whose files are known in full, and that are on the disk.
-    fn clear_out(&mut self, store: &Store, rules: Rules) {
-        if !self.is_whole || self.is_reading() {
+    /// Only laps of these rules, whose files are known in full, and that are on the disk. What isn't there yet may never
+    /// get there, so it pushes nothing out.
+    fn clear_out(&mut self, rules: Rules) {
+        if !self.is_whole || !self.knows_note || self.is_reading() {
             return;
         }
-        let gone: Vec<String> = self
-            .entries
-            .iter()
-            .filter(|entry| entry.head.rules == rules && matches!(entry.saving, Saving::Saved))
-            .filter(|entry| !self.is_kept(&entry.name, rules))
-            .map(|entry| entry.name.clone())
-            .collect();
+        let order = self.in_order(rules);
+        let safe: Vec<&Entry> = order.into_iter().filter(|entry| matches!(entry.saving, Saving::Saved)).collect();
+        let gone: Vec<String> =
+            safe.iter().filter(|entry| !self.is_among(&safe, &entry.name)).map(|entry| entry.name.clone()).collect();
         for name in gone {
-            self.remove(store, &name);
+            self.remove(&name);
         }
     }
 
-    fn remove(&mut self, store: &Store, name: &str) {
+    fn remove(&mut self, name: &str) {
         let Some(at) = self.entries.iter().position(|entry| entry.name == name) else { return };
         let entry = self.entries.remove(at);
         // The store does everything in order, so one that is being written is gone after that.
         if !matches!(entry.saving, Saving::New(_)) {
-            self.asides.push(store.delete(&LAP, &self.path_of(name)));
+            self.deletions.push((String::from(name), Saving::New(0)));
         }
     }
 
     /// The player doesn't want this lap any more.
-    pub(super) fn delete(&mut self, store: &Store, name: &str) {
-        self.remove(store, name);
+    pub(super) fn delete(&mut self, name: &str) {
+        self.remove(name);
         if self.picked.as_deref() == Some(name) {
-            self.pick(store, None);
+            self.pick(None);
         }
     }
 
     /// The ghost of the next lap. `None` is the best lap, whichever that is.
-    pub(super) fn pick(&mut self, store: &Store, name: Option<&str>) {
+    pub(super) fn pick(&mut self, name: Option<&str>) {
         self.picked = name.map(String::from);
-        let mut to = tb_text::Writer::new();
-        if let Some(name) = name {
-            to.words("laps", "picked", name);
-        }
-        let text = to.finish("The lap that the ghost drives. Without one, it is the best.");
-        self.asides.push(store.write(&NOTE, &self.folder, text.into_bytes()));
+        self.has_chosen = true;
+        self.choice = Saving::New(0);
     }
 
     /// Fetches the path of the ghost if that isn't here, and lets go of all others that are on the disk.
@@ -483,6 +571,9 @@ impl Table {
                     if let Some(entry) = self.entries.iter_mut().find(|entry| entry.name == name) {
                         match outcome {
                             Ok(Opened { kept, .. }) if kept.ticks == entry.head.ticks => entry.kept = Some(Arc::new(kept)),
+                            Err(Failure::Disk(problem)) if passes(&problem, entry.refusals) => {
+                                entry.refusals = entry.refusals.saturating_add(1);
+                            }
                             // The next best one takes its place.
                             _ => entry.is_broken = true,
                         }
@@ -517,10 +608,20 @@ impl Table {
         self.loading.is_some()
     }
 
-    /// A lap isn't on the disk yet, and may still get there.
+    /// Something isn't on the disk yet, or still there, and that may still change.
     pub(super) fn is_saving(&self) -> bool {
-        let waits = |entry: &Entry| matches!(entry.saving, Saving::New(_) | Saving::Writing(..));
-        self.has_folder && self.entries.iter().any(waits)
+        let waits = |saving: &Saving| matches!(saving, Saving::New(_) | Saving::Writing(..));
+        let is_on_its_way = !self.deletions.is_empty() || waits(&self.choice);
+        self.has_folder && (is_on_its_way || self.entries.iter().any(|entry| waits(&entry.saving)))
+    }
+}
+
+/// Whether to try once more after so many tries. The store is busy only for a while, however long.
+fn passes(problem: &Problem, tries: u32) -> bool {
+    match problem {
+        Problem::Busy => true,
+        Problem::Missing | Problem::TooLarge | Problem::BadName => false,
+        Problem::Other(_) => tries < TRIES,
     }
 }
 
@@ -534,13 +635,20 @@ pub(super) fn told(problem: &Problem) -> String {
     }
 }
 
-/// A part of a file's name that `store` takes.
+/// A part of a file's name that `store` takes. A name that isn't one gets a number, so that two never share a folder.
 fn plain(name: &str) -> String {
     let mut plain = String::new();
+    let mut digest: u32 = 0x811c_9dc5;
+    for byte in name.bytes() {
+        digest = (digest ^ byte as u32).wrapping_mul(0x0100_0193);
+    }
     for letter in name.chars() {
         if plain.len() < 40 {
             plain.push(if letter.is_ascii_alphanumeric() { letter.to_ascii_lowercase() } else { '-' });
         }
     }
-    if plain.is_empty() { String::from("x") } else { plain }
+    // Windows has devices of these names.
+    let is_reserved = ["con", "prn", "aux", "nul"].contains(&plain.as_str())
+        || plain.len() == 4 && (plain.starts_with("com") || plain.starts_with("lpt"));
+    if plain == name && !plain.is_empty() && !is_reserved { plain } else { format!("{plain}-{digest:08x}") }
 }

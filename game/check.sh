@@ -495,7 +495,7 @@ for line in "speed_unit = mph" "throttle = 44, 82" "abs = on" "volume = 90"; do 
 # The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
 # A picture of each page by --picture shows where these are.
 mouse=()
-for spot in 3500:125:265 4000:665:195 4500:460:115 5000:542:195; do
+for spot in 3500:125:282 4000:665:195 4500:460:115 5000:542:195; do
     IFS=: read -r at x y <<< "$spot"
     mouse+=("$at point $x $y" "$((at + 20)) point $((x + 10)) $y" "$((at + 40)) click 1 1" "$((at + 60)) click 1 0")
 done

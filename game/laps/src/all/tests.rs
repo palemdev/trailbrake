@@ -72,6 +72,8 @@ struct Drive {
     /// Along the track since the first line, in m.
     way: f64,
     time: u64,
+    aids: Aids,
+    is_automatic: bool,
     /// Notes don't reach the laps while it is false, as if they came late.
     hears: bool,
 }
@@ -88,6 +90,8 @@ impl Drive {
             latest: Sample::NOTHING.snapshot,
             way: -50.0,
             time: 0,
+            aids: Aids::NONE,
+            is_automatic: false,
             hears: true,
         };
         drive.jump(Jump::Start, -50.0);
@@ -150,8 +154,8 @@ impl Drive {
                 ticks: last.ticks,
                 splits: details.last,
                 is_valid: last.is_valid,
-                aids: Aids::NONE,
-                is_automatic: false,
+                aids: self.aids,
+                is_automatic: self.is_automatic,
             }));
         }
     }
@@ -537,7 +541,7 @@ fn without_a_folder_only_the_best_laps_stay_in_memory() {
         drive.laps.pass(&store);
     }
     let list = drive.laps.list();
-    assert!(list.lines.len() == 10 && !drive.laps.is_saving() && drive.laps.take_notice().is_none());
+    assert!(list.lines.len() == 10 && !list.is_reading && !drive.laps.is_saving() && drive.laps.take_notice().is_none());
     assert!(drive.laps.film(&store, &list.lines[9].name).is_ok());
 }
 
@@ -695,4 +699,71 @@ fn a_film_leaps_where_the_car_did() {
     }
     epochs.dedup();
     assert!(epochs.len() == 2);
+}
+
+/// After an hour at the start, too.
+#[test]
+fn the_first_lap_after_a_long_wait_is_kept() {
+    let mut drive = Drive::new();
+    drive.time = 3_595_000;
+    drive.tick(0.0, true);
+    for _ in 0..3 {
+        drive.look(1.0);
+    }
+    drive.go(1.2 * LENGTH, 40.0);
+    assert!(drive.laps.list().lines.len() == 1);
+    // An hour of it, in which the whole path goes by.
+    drive.time += 3_620_000;
+    drive.jump(Jump::Reset, -50.0);
+    drive.go(1.2 * LENGTH, 42.0);
+    assert!(drive.laps.list().lines.len() == 2);
+}
+
+/// As after a spin right there.
+#[test]
+fn a_car_that_rolls_back_over_the_line_is_not_a_lap_ahead() {
+    let mut drive = Drive::new();
+    drive.go(LENGTH + 0.1, 40.0);
+    drive.go(LENGTH + 0.2, 1.0);
+    for _ in 0..600 {
+        drive.tick(-0.6, true);
+        if let Some(gap) = drive.look(1.0).gap {
+            assert!(gap > -100.0 && gap < 1500.0);
+        }
+    }
+    assert!(drive.way < LENGTH);
+}
+
+#[test]
+fn a_lap_says_what_it_was_driven_with() {
+    let mut drive = Drive::new();
+    drive.aids = Aids { has_abs: true, has_traction_control: false };
+    drive.is_automatic = true;
+    drive.go(1.1 * LENGTH, 40.0);
+    let line = drive.laps.list().lines[0].clone();
+    assert!(line.aids == drive.aids && line.is_automatic && line.setup == "Wet");
+    assert!(line.time.abs_diff(1_800_000_000 + drive.time / 1000) <= 2);
+}
+
+/// Its time is the lap's, though the last tick is already the next one's first.
+#[test]
+fn a_film_of_a_lap_ends_with_its_time() {
+    let mut drive = Drive::new();
+    drive.go(1.5 * LENGTH, 40.0);
+    let line = drive.laps.list().lines[0].clone();
+    let mut playing = Playing::new(drive.laps.film(&Store::new(None), &line.name).ok().unwrap());
+    assert!(playing.is_lap() && matches!(playing.lap(), Lap::Timed { ticks: 0, sector: 0, .. }));
+    playing.go_on(5.5);
+    assert!(matches!(playing.lap(), Lap::Timed { ticks: 5500, sector: 1, .. }));
+    while playing.moves() {
+        playing.go_on(0.0077);
+        assert!(matches!(playing.lap(), Lap::Timed { ticks, .. } if ticks.abs_diff(playing.time() as u64) <= 1));
+    }
+    assert!(playing.lap() == Lap::Timed { ticks: line.ticks, sector: 2, is_valid: true });
+}
+
+#[test]
+fn a_sum_of_sectors_that_is_not_the_lap_is_no_lap() {
+    let text = Head { splits: vec![30_000, 30_001, 35_121], ..head() }.text();
+    assert!(Head::of(&text).is_none() && Head::of(&head().text()).is_some());
 }

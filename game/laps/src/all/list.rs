@@ -25,6 +25,8 @@ pub struct Line {
     /// The track is the same, so that its car can drive on it.
     pub is_same_track: bool,
     pub is_picked: bool,
+    /// The next lap goes against it.
+    pub is_ghost: bool,
     /// Its path can't be read.
     pub is_broken: bool,
 }
@@ -40,6 +42,8 @@ pub struct List {
     /// Files that are damaged or no laps, and those of newer versions of the game.
     pub unreadable: usize,
     pub newer: usize,
+    /// Those that were too many to be read.
+    pub unread_files: usize,
 }
 
 /// A lap or a drive to watch.
@@ -79,7 +83,7 @@ impl Opening {
                 let laps = vec![Timed { start: kept.path.start(), end: kept.path.end(), is_valid: true }];
                 Some(Ok(Film { path: kept.path, car: head.car.info, car_name: head.car.name, laps }))
             }
-            Err(Err(message)) => Some(Err(message)),
+            Err(Err(failure)) => Some(Err(failure.told())),
         }
     }
 }
@@ -91,6 +95,7 @@ impl Laps {
 
     pub fn list(&self) -> List {
         let (Some(table), Some(rules)) = (self.table(), self.rules()) else { return List::default() };
+        let ghost = table.rival(rules).map(|(_, entry)| entry.name.as_str());
         let mut lines = Vec::new();
         for entry in &table.entries {
             let head = &entry.head;
@@ -105,25 +110,28 @@ impl Laps {
                 is_current: head.rules == rules,
                 is_same_track: head.rules.track == rules.track,
                 is_picked: table.picked.as_deref() == Some(entry.name.as_str()),
+                is_ghost: ghost == Some(entry.name.as_str()),
                 is_broken: entry.is_broken,
             });
         }
         lines.sort_by_key(|line| (!line.is_current, line.ticks, line.time));
         let sectors = table.sectors(rules);
-        let ideal = if sectors.is_empty() { None } else { Some(sectors.iter().sum()) };
-        List { lines, ideal, is_reading: table.is_reading(), unreadable: table.unreadable, newer: table.newer }
+        // A track with more sectors than a lap keeps has none.
+        let is_whole = lines.iter().any(|line| line.is_current && line.splits.iter().sum::<u64>() == line.ticks);
+        let ideal = if is_whole { Some(sectors.iter().sum()) } else { None };
+        List { lines, ideal, is_reading: table.is_reading(), unreadable: table.unreadable, newer: table.newer, unread_files: table.unread_files }
     }
 
     /// The ghost of the next laps. `None` is the best lap, whichever that is.
-    pub fn pick(&mut self, store: &Store, name: Option<&str>) {
+    pub fn pick(&mut self, name: Option<&str>) {
         if let Some(table) = self.table_mut() {
-            table.pick(store, name);
+            table.pick(name);
         }
     }
 
-    pub fn delete(&mut self, store: &Store, name: &str) {
+    pub fn delete(&mut self, name: &str) {
         if let Some(table) = self.table_mut() {
-            table.delete(store, name);
+            table.delete(name);
         }
     }
 

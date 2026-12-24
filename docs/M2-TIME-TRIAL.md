@@ -91,8 +91,9 @@ A lap has `Rules`: three numbers that have to be equal, or its time isn't compar
 |---|---|
 | Finished, and valid | If it belongs to those above, it counts at once for table, ghost and display, and goes to the store. A lap with a break in its path is shown but not kept. |
 | Being saved | Quitting stops the session first, takes its last notes, and then waits for the store, up to 5 s. |
-| Saved | Only now are laps deleted that no longer belong to those above, and only files that this run has listed. If the folder couldn't be listed in full, none are. |
+| Saved | Only now are laps deleted that no longer belong to those above. Only laps that are on the disk themselves can push one out, and only files that this run has listed go. If the folder couldn't be listed in full, or the picked lap isn't known, none do. |
 | Not saved, such as on a full disk | A notice, once. The lap counts until the game ends, and nothing is deleted for it. |
+| Refused because the store is busy | It is tried again in each frame, as is every other request. |
 
 ### The ghost
 
@@ -121,7 +122,7 @@ A new crate `sim/trace` knows only `types`, `math`, `text` and `codec`.
 
 ### Files
 
-`laps/falkenbruch/roadster/0115604-2026-12-23-141502z.lap` in the player's folder, with the time in ms and the date in UTC. `laps/falkenbruch/roadster.txt` says which lap the player picked, if any. The menus' `store` writes, lists and reads it. The recordings stay where they are.
+`laps/falkenbruch/roadster/0115604-2026-12-23-141502z.lap` in the player's folder, with the time in ms and the date in UTC. `laps/falkenbruch/roadster.txt` says which lap the player picked, if any. A name with other signs than small letters, digits and hyphens gets a number, so that no two cars share a folder. The menus' `store` writes, lists and reads it. The recordings stay where they are.
 
 A file has a header as text in the format of our data files, with a checksum: rules, names of track and car, `CarInfo` by field, setup, program, date, time, sectors, aids. A field that is missing in an older file gets a default. The channels and the blocks follow.
 
@@ -144,7 +145,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | Playing | At 1/4, 1/2, 1, 2 or 4 times the speed, and with sound only at 1 | Pause; the end, and paused there; focus or gamepad lost: paused |
 | Paused | The picture stands, and cameras still change | Play, from the beginning if it is at the end |
 
-- **Controls** are a bar at the bottom, made of the menus' own parts: play or pause, a slider for the time, and the speed. The slider moves by 2 s and repeats while held, which makes 20 s a second. Cells below it go to the lap before or after, and to the next camera, as the camera's own button does. Back leaves, also while opening.
+- **Controls** are a bar at the bottom, made of the menus' own parts: play or pause, a slider for the time, and the speed. The slider moves by 2 s and repeats while held, which makes 20 s a second. Cells below it go to the lap before or after, and to the next camera, as the camera's own button does. Back leaves, also while opening. While the film plays and nobody touches anything for 3 s, the bar goes away.
 - **Every jump, in the path or by the player, is a new epoch,** so cameras and sound begin afresh. The cameras' springs go by the replay's time.
 - **It holds the path as it was when opened,** and the car's `CarInfo` from the file. So F5, or a reload that ends meanwhile, changes only the paused drive. The menus' loop gives picture and sound the session's car again at the end.
 - **The track** has to have the same number as the file's, or the lap can't be watched and the list says why.
@@ -171,7 +172,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/laps` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a disk that can't be written, and quitting right after the line. **Done.** |
 | 6. List and player, after the menus' step 3 | `game/src/screens/` | The section above, with today's cameras | A script goes through every state and overlap. Each moment equals the drive's snapshot within step 1's limits. **Done. Second test version.** |
 | 7. Beside the track | `game/view`, `game/src` | The posts and the camera | From each post the car is in sight until the next one takes over |
-| 8. Review | All | An agent that hasn't worked on it plants bugs, which the checks have to notice | `ci.sh`, `game/check.sh`, `tools/windows/check --window` with a lap file that Linux wrote |
+| 8. Review, **done for steps 5 and 6**: ten defects and 20 planted bugs that no test noticed, all mended or tested | All | An agent that hasn't worked on it plants bugs, which the checks have to notice | `ci.sh`, `game/check.sh`, `tools/windows/check --window` with a lap file that Linux wrote |
 
 ## 5. Shared changes
 

@@ -47,6 +47,8 @@ pub struct Hud {
     revs: Revs,
     car: CarInfo,
     laps: Option<LapTimes>,
+    /// How many got a time, if somebody says so.
+    count: Option<u64>,
     /// The lap before the present one, while the present one lasts.
     finished: Option<Finished>,
     race: Race,
@@ -70,6 +72,7 @@ impl Hud {
             revs: Revs::of(car),
             car: car.clone(),
             laps: None,
+            count: None,
             finished: None,
             race: Race::NONE,
             map: None,
@@ -81,10 +84,13 @@ impl Hud {
     }
 
     /// `None` on a road without a lap. Call it once a frame: from what changes, the display sees that a lap is complete,
-    /// and shows for some seconds how it compares with the best one before.
-    pub fn set_laps(&mut self, laps: Option<LapTimes>) {
+    /// and shows for some seconds how it compares with the best one before. `count` is how many laps got a time so far.
+    /// Without it, the display goes by the clock, and takes the end of a lap without a time for that of one with it.
+    pub fn set_laps(&mut self, laps: Option<LapTimes>, count: Option<u64>) {
+        let counts = self.count.zip(count);
+        self.count = count;
         self.finished = match (&self.laps, &laps) {
-            (Some(before), Some(now)) => match (laps::finished(before, now), now.lap) {
+            (Some(before), Some(now)) => match (laps::finished(before, now, counts), now.lap) {
                 (Some(finished), _) => Some(finished),
                 (None, Lap::Timed { .. }) => self.finished,
                 // After a reset, the next lap to begin isn't the one that followed.

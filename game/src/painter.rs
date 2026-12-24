@@ -134,7 +134,7 @@ impl Painter {
             Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size, &look.meshes),
             None => look.viewer.look(previous, latest, *share, camera_time, size, &look.meshes),
         };
-        look.hud.set_laps(seen.laps);
+        look.hud.set_laps(seen.laps, Some(seen.reading.details.laps));
         look.hud.set_race(seen.race);
         look.hud.set_aids(seen.aids, latest);
         look.hud.set_automatic(seen.is_automatic);

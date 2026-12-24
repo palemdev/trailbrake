@@ -136,7 +136,7 @@ fn width_of(place: Place) -> f64 {
         Place::Side => 620.0,
         Place::Wide | Place::Centre => 860.0,
         // Between the gauges in the lower corners.
-        Place::Bar => 1080.0,
+        Place::Bar => 1000.0,
     }
 }
 

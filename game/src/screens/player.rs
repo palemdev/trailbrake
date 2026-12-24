@@ -6,7 +6,7 @@ use hud::clock;
 use laps::{Film, Opening, Playing};
 use menu::{Answer, Id, Item, Kind, Page, Place};
 use session::{Jump, Reading};
-use tb_types::{CarInfo, Command, LapTimes, Phase, DT};
+use tb_types::{CarInfo, Command, Event, LapTimes, Phase, DT};
 use timing::Details;
 
 const SPEED: Id = 1;
@@ -17,6 +17,8 @@ const SPEEDS: [(&str, f64); 5] = [("1/4", 0.25), ("1/2", 0.5), ("1", 1.0), ("2",
 const NORMAL: usize = 2;
 /// Of the slider, in s.
 const STEP: f64 = 2.0;
+/// The bar goes away after that, in s.
+const HIDES_AFTER: f64 = 3.0;
 
 pub struct Player {
     title: String,
@@ -27,6 +29,10 @@ pub struct Player {
     car: Option<(CarInfo, CarShapes)>,
     /// In `SPEEDS`.
     speed: usize,
+    /// The focus or the gamepad went before the film was there.
+    is_held: bool,
+    /// Since the player last touched anything, in s.
+    idle: f64,
     /// Why there is nothing to see.
     problem: String,
 }
@@ -39,6 +45,8 @@ impl Player {
             playing: None,
             car: None,
             speed: NORMAL,
+            is_held: false,
+            idle: 0.0,
             problem: String::new(),
         };
         player.begin(film);
@@ -53,6 +61,8 @@ impl Player {
             playing: None,
             car: None,
             speed: NORMAL,
+            is_held: false,
+            idle: 0.0,
             problem: String::new(),
         }
     }
@@ -60,7 +70,11 @@ impl Player {
     fn begin(&mut self, film: Film) {
         let shapes = CarShapes::of(&film.car);
         self.car = Some((film.car.clone(), shapes));
-        self.playing = Some(Playing::new(film));
+        let mut playing = Playing::new(film);
+        if self.is_held {
+            playing.stop();
+        }
+        self.playing = Some(playing);
     }
 
     pub(super) fn pass(&mut self, frame_time: f64) -> Step {
@@ -73,7 +87,27 @@ impl Player {
         } else if let Some(playing) = &mut self.playing {
             playing.go_on(SPEEDS[self.speed].1 * frame_time);
         }
+        self.idle += frame_time;
         Step::Stay
+    }
+
+    /// Any key, button or movement of the mouse brings the bar back.
+    pub(super) fn notice(&mut self, event: &Event) {
+        let is_touch = match event {
+            Event::Key { .. } | Event::MouseMove { .. } | Event::MouseButton { .. } | Event::MouseWheel { .. } => true,
+            Event::PadButton { .. } => true,
+            // Not a stick that never quite rests.
+            Event::PadAxis { value, .. } => value.abs() > 0.5,
+            _ => false,
+        };
+        if is_touch {
+            self.idle = 0.0;
+        }
+    }
+
+    /// While the film plays by itself, nothing is in front of the car.
+    pub(super) fn is_out_of_sight(&self) -> bool {
+        self.idle > HIDES_AFTER && self.playing.as_ref().is_some_and(|playing| playing.moves())
     }
 
     pub(super) fn page(&self) -> Page {
@@ -105,7 +139,10 @@ impl Player {
         if let Answer::Back = answer {
             return Step::Back;
         }
-        let Some(playing) = &mut self.playing else { return Step::Stay };
+        let Some(playing) = &mut self.playing else {
+            self.is_held = self.is_held || *answer == Answer::Asked(Command::Pause);
+            return Step::Stay;
+        };
         match answer {
             Answer::Cell(SPEED, 0) | Answer::Go => playing.toggle(),
             Answer::Cell(SPEED, at) => self.speed = (at - 1).min(SPEEDS.len() - 1),
@@ -133,7 +170,7 @@ impl Player {
             latest: latest.snapshot,
             share: playing.share(),
             phase: if playing.moves() { Phase::Running } else { Phase::Paused },
-            laps: Some(LapTimes { lap: latest.lap, last: None, best: None }),
+            laps: Some(LapTimes { lap: playing.lap(), last: None, best: None }),
             details: Details::NONE,
             last_jump: Jump::Start,
             reloads: 0,

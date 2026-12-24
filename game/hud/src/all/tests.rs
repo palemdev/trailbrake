@@ -156,8 +156,8 @@ fn racing(gap: f64, is_best: bool) -> Race {
 fn full() -> Hud {
     let mut hud = Hud::new(&car(), WHITE);
     hud.set_aids(Aids::ALL, &aided());
-    hud.set_laps(Some(timed(107_000, None, Some(107_500))));
-    hud.set_laps(Some(timed(1500, Some(107_100), Some(107_100))));
+    hud.set_laps(Some(timed(107_000, None, Some(107_500))), None);
+    hud.set_laps(Some(timed(1500, Some(107_100), Some(107_100))), None);
     hud.set_map(square());
     hud.set_race(racing(-61_234.0, false));
     hud.set_notice(Some(String::from(LONG)));
@@ -701,7 +701,7 @@ fn the_clock_is_where_it_belongs() {
     let mut hud = Hud::new(&car(), WHITE);
     let without = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
     assert!(places(&without, &sheet, 43.0, b':').is_empty());
-    hud.set_laps(Some(timed(481_234, Some(108_019), Some(107_486))));
+    hud.set_laps(Some(timed(481_234, Some(108_019), Some(107_486))), None);
     let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
     assert!(places(&shown, &sheet, 43.0, b'8') == [(47.0, 73.0)]);
     assert!(places(&shown, &sheet, 16.0, b'9') == [(294.0, 133.0)]);
@@ -710,12 +710,12 @@ fn the_clock_is_where_it_belongs() {
     assert!(shown.len() > without.len() && count_at(&shown, 1641.0, 938.0, 42.0, 72.0) == 1);
 
     // With no time yet there are dashes: six in each of the three.
-    hud.set_laps(Some(LapTimes { lap: Lap::Out, last: None, best: None }));
+    hud.set_laps(Some(LapTimes { lap: Lap::Out, last: None, best: None }), None);
     let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
     assert!(places(&shown, &sheet, 43.0, b'-').len() == 6 && places(&shown, &sheet, 16.0, b'-').len() == 12);
 
     // From an hour on, it is written smaller and stays in its panel, which ends at 324.
-    hud.set_laps(Some(timed(u64::MAX, None, None)));
+    hud.set_laps(Some(timed(u64::MAX, None, None)), None);
     for quad in &hud.quads(&driving(), Phase::Running, 60.0, FULL_HD) {
         assert!(quad.y > 194.0 || quad.x > 960.0 || quad.x + quad.w <= 324.0);
     }
@@ -727,7 +727,7 @@ fn a_lap_that_does_not_count_is_marked() {
     let mut hud = Hud::new(&car(), WHITE);
     let mut times = timed(481_234, None, None);
     let look = |times: LapTimes, hud: &mut Hud| {
-        hud.set_laps(Some(times));
+        hud.set_laps(Some(times), None);
         hud.quads(&driving(), Phase::Running, 60.0, FULL_HD)
     };
     let valid = look(times, &mut hud);
@@ -752,20 +752,23 @@ fn a_lap_that_does_not_count_is_marked() {
 fn the_end_of_a_lap_is_noticed() {
     let done = |ticks: u64, best: Option<u64>| Some(Finished { lap: LapTime { ticks, is_valid: true }, best });
     // The first lap of all, and a quicker one.
-    assert!(finished(&timed(99_990, None, None), &timed(4, Some(100_000), Some(100_000))) == done(100_000, None));
-    let quicker = finished(&timed(98_990, Some(100_000), Some(100_000)), &timed(4, Some(99_000), Some(99_000)));
+    assert!(finished(&timed(99_990, None, None), &timed(4, Some(100_000), Some(100_000)), None) == done(100_000, None));
+    let quicker = finished(&timed(98_990, Some(100_000), Some(100_000)), &timed(4, Some(99_000), Some(99_000)), None);
     assert!(quicker == done(99_000, Some(100_000)) && quicker.unwrap().is_best());
     assert!(!done(100_000, Some(100_000)).unwrap().is_best() && done(100_000, None).unwrap().is_best());
     assert!(!Finished { lap: LapTime { ticks: 5, is_valid: false }, best: None }.is_best());
     // Nothing new.
     let times = timed(500, Some(100_000), Some(100_000));
-    assert!(finished(&times, &timed(507, Some(100_000), Some(100_000))).is_none() && finished(&times, &times).is_none());
+    assert!(finished(&times, &timed(507, Some(100_000), Some(100_000)), None).is_none() && finished(&times, &times, None).is_none());
     // A lap that takes just as long as the one before it.
-    let again = finished(&timed(99_990, Some(100_000), Some(100_000)), &timed(4, Some(100_000), Some(100_000)));
+    let again = finished(&timed(99_990, Some(100_000), Some(100_000)), &timed(4, Some(100_000), Some(100_000)), None);
     assert!(again == done(100_000, Some(100_000)));
     // After a reset there is no lap that ended.
     let out = LapTimes { lap: Lap::Out, ..times };
-    assert!(finished(&times, &out).is_none() && finished(&out, &timed(0, Some(100_000), Some(100_000))).is_none());
+    assert!(finished(&times, &out, None).is_none() && finished(&out, &timed(0, Some(100_000), Some(100_000)), None).is_none());
+    // With a count, the clock can begin anew without a lap that ended, as after a cut across the infield.
+    let (old, new) = (timed(99_990, Some(100_000), Some(100_000)), timed(4, Some(100_000), Some(100_000)));
+    assert!(finished(&old, &new, Some((1, 1))).is_none() && finished(&old, &new, Some((1, 2))) == done(100_000, Some(100_000)));
 }
 
 #[test]
@@ -777,23 +780,23 @@ fn a_finished_lap_is_shown_for_six_seconds() {
     };
     let (best, new) = (Some(100_000), Some(101_000));
     // One that was there before the display is no news.
-    hud.set_laps(Some(timed(100, best, best)));
+    hud.set_laps(Some(timed(100, best, best)), None);
     assert!(!is_shown(&hud));
-    hud.set_laps(Some(timed(100_990, best, best)));
+    hud.set_laps(Some(timed(100_990, best, best)), None);
     assert!(!is_shown(&hud));
-    hud.set_laps(Some(timed(6, new, best)));
+    hud.set_laps(Some(timed(6, new, best)), None);
     assert!(is_shown(&hud));
     // Each frame gives the times again, and in a pause they stand still.
-    hud.set_laps(Some(timed(5999, new, best)));
-    hud.set_laps(Some(timed(5999, new, best)));
+    hud.set_laps(Some(timed(5999, new, best)), None);
+    hud.set_laps(Some(timed(5999, new, best)), None);
     assert!(is_shown(&hud));
-    hud.set_laps(Some(timed(6000, new, best)));
+    hud.set_laps(Some(timed(6000, new, best)), None);
     assert!(!is_shown(&hud));
     // A reset ends it, also for the lap after the next out lap.
-    hud.set_laps(Some(timed(7, best, best)));
+    hud.set_laps(Some(timed(7, best, best)), None);
     assert!(is_shown(&hud));
-    hud.set_laps(Some(LapTimes { lap: Lap::Out, ..timed(0, best, best) }));
-    hud.set_laps(Some(timed(1, best, best)));
+    hud.set_laps(Some(LapTimes { lap: Lap::Out, ..timed(0, best, best) }), None);
+    hud.set_laps(Some(timed(1, best, best)), None);
     assert!(!is_shown(&hud));
 }
 
@@ -907,7 +910,7 @@ fn colour_of(quads: &[Quad], is_it: impl Fn(&Quad) -> bool) -> [f32; 4] {
 fn the_gap_is_in_the_middle_and_says_with_its_colour_who_leads() {
     let sheet = Sheet::new();
     let mut hud = Hud::new(&car(), WHITE);
-    hud.set_laps(Some(timed(481_234, None, None)));
+    hud.set_laps(Some(timed(481_234, None, None)), None);
     let look = |hud: &Hud| hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
     let without = look(&hud).len();
     let sign = |hud: &Hud, code: u8| {
@@ -925,17 +928,17 @@ fn the_gap_is_in_the_middle_and_says_with_its_colour_who_leads() {
     assert!(sign(&hud, b'0') == INK);
     // On a lap that doesn't count.
     hud.set_race(Race { gap: Some(-312.0), ..Race::NONE });
-    hud.set_laps(Some(LapTimes { lap: Lap::Timed { ticks: 500, sector: 0, is_valid: false }, last: None, best: None }));
+    hud.set_laps(Some(LapTimes { lap: Lap::Timed { ticks: 500, sector: 0, is_valid: false }, last: None, best: None }), None);
     assert!(sign(&hud, b'-') == QUIET);
     // Without laps there is none.
-    hud.set_laps(None);
+    hud.set_laps(None, None);
     assert!(look(&hud).len() == look(&Hud::new(&car(), WHITE)).len());
 }
 
 #[test]
 fn the_end_of_a_sector_is_green_if_nobody_was_quicker() {
     let mut hud = Hud::new(&car(), WHITE);
-    hud.set_laps(Some(timed(481_234, None, None)));
+    hud.set_laps(Some(timed(481_234, None, None)), None);
     let panel = |hud: &Hud| {
         let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
         // 74 high from 76 on, and the widest part of it is 54 high.
@@ -983,7 +986,7 @@ fn the_gap_and_the_sector_cover_nothing() {
 fn the_ghost_has_a_name() {
     let count = |rival: Option<Rival>| {
         let mut hud = Hud::new(&car(), WHITE);
-        hud.set_laps(Some(timed(481_234, None, None)));
+        hud.set_laps(Some(timed(481_234, None, None)), None);
         hud.set_race(Race { rival, ..Race::NONE });
         hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len()
     };

@@ -7,6 +7,7 @@ use super::*;
 use std::fs;
 use std::thread;
 use std::time::Duration;
+use store::Problem;
 
 /// A game after the other in one folder.
 struct Game {
@@ -65,11 +66,6 @@ impl Game {
             thread::sleep(Duration::from_millis(1));
         }
         assert!(quiet > 5);
-        // The deletions have no answer that anybody hears of, but the disk takes one after the other.
-        let last = self.store.list(&LAP, "laps");
-        while last.take().is_none() {
-            thread::sleep(Duration::from_millis(1));
-        }
     }
 
     /// Laps with these times, one after the other from the line on. The first one also has to get to the line.
@@ -125,7 +121,7 @@ fn the_next_game_has_the_laps_and_the_ghost() {
     let after = game.drive.laps.list();
     assert!(game.listed() == [150, 160] && after.unreadable == 0 && after.newer == 0 && !after.is_reading);
     assert!(after.lines[0].setup == "Wet" && after.lines[0].is_current && after.lines[0].splits.len() == 3);
-    // The name of a setup is known only from the file.
+    assert!(before.lines[0].setup == "Wet");
     for (one, other) in before.lines.iter().zip(&after.lines) {
         assert!((one.ticks, &one.splits, one.time, &one.name) == (other.ticks, &other.splits, other.time, &other.name));
     }
@@ -166,7 +162,7 @@ fn a_picked_lap_is_the_ghost_and_stays() {
     let mut game = Game::new("picked");
     game.laps(&[20.0, 15.0]);
     let slow = game.drive.laps.list().lines[1].name.clone();
-    game.drive.laps.pick(&game.store, Some(&slow));
+    game.drive.laps.pick(Some(&slow));
     let mut game = game.again();
     assert!(game.drive.laps.list().lines[1].is_picked);
     let shown = game.drive.go(LENGTH - 5.0, 30.0);
@@ -177,7 +173,7 @@ fn a_picked_lap_is_the_ghost_and_stays() {
     game.laps(&times);
     assert!(game.listed().len() == 11 && game.listed()[10] == 200);
     // Without a picked one it is the best again, also for the next game.
-    game.drive.laps.pick(&game.store, None);
+    game.drive.laps.pick(None);
     let mut game = game.again();
     let shown = game.drive.go(100.0, 40.0);
     assert!(shown.against.unwrap().0 == Rival::Best);
@@ -202,8 +198,8 @@ fn a_deleted_lap_is_gone() {
     let mut game = Game::new("deleted");
     game.laps(&[16.0, 15.0, 17.0]);
     let best = game.drive.laps.list().lines[0].name.clone();
-    game.drive.laps.pick(&game.store, Some(&best));
-    game.drive.laps.delete(&game.store, &best);
+    game.drive.laps.pick(Some(&best));
+    game.drive.laps.delete(&best);
     game.wait();
     assert!(game.listed() == [160, 170] && game.files().len() == 2);
     let mut game = game.again();
@@ -338,5 +334,212 @@ fn a_lap_can_be_watched_again() {
     let drive = game.drive.laps.this_drive().unwrap();
     assert!(drive.laps.len() == 2 && drive.laps[1].start == drive.laps[0].end && drive.path.end() > drive.laps[1].end - 20);
     assert!(game.film("0000000-nothing").is_err());
+    game.end();
+}
+
+/// So that the next requests are refused. It lasts as long as the disk needs for the first ones.
+#[unconfined]
+fn fill(store: &Store) {
+    for _ in 0..3 {
+        store.write(&LAP, "large", vec![1; 60_000_000]);
+    }
+    loop {
+        if let Some(Err(Problem::Busy)) = store.read(&LAP, "nothing").take() {
+            return;
+        }
+    }
+}
+
+#[test]
+#[unconfined]
+fn a_store_that_is_busy_costs_nothing() {
+    let mut game = Game::new("busy");
+    // The list.
+    fill(&game.store);
+    game.drive.laps.pass(&game.store);
+    game.wait();
+    // A save.
+    game.drive.go(LENGTH - 1.0, 40.0);
+    fill(&game.store);
+    game.drive.go(LENGTH + 0.001, 40.0);
+    game.drive.laps.pass(&game.store);
+    game.wait();
+    game.laps(&[14.0, 13.0]);
+    assert!(game.files().len() == 3 && game.drive.laps.take_notice().is_none());
+    // A choice and a deletion.
+    let names: Vec<String> = game.drive.laps.list().lines.iter().map(|line| line.name.clone()).collect();
+    fill(&game.store);
+    game.drive.laps.pick(Some(&names[1]));
+    game.drive.laps.delete(&names[2]);
+    game.drive.laps.pass(&game.store);
+    game.wait();
+    assert!(game.files().len() == 2 && game.drive.laps.take_notice().is_none());
+    // The heads, and the ghost's path.
+    assert!(game.store.finish(Duration::from_secs(30)));
+    let mut game = Game::on(game.folder, PHYSICS, 5_000_000);
+    fill(&game.store);
+    game.wait();
+    let list = game.drive.laps.list();
+    assert!(list.lines.len() == 2 && list.lines[1].is_ghost && list.lines[1].is_picked && !list.lines[1].is_broken);
+    assert!(game.drive.go(100.0, 40.0).against.unwrap().0 == Rival::Picked);
+    game.end();
+}
+
+/// Quicker laps that are only in memory are gone with the game.
+#[test]
+#[unconfined]
+fn laps_that_could_not_be_saved_push_nothing_out() {
+    let mut game = Game::new("pushed");
+    let times: Vec<f64> = (0..10).map(|i| 17.0 - 0.1 * i as f64).collect();
+    game.laps(&times);
+    let (good, bad) = (format!("{}/laps/ring", game.folder), format!("{}/laps/away", game.folder));
+    fs::rename(&good, &bad).unwrap();
+    fs::write(&good, b"in the way").unwrap();
+    game.laps(&[14.0, 13.9, 13.8, 13.7, 13.6]);
+    assert!(game.drive.laps.take_notice().unwrap().contains("can't be saved"));
+    fs::remove_file(&good).unwrap();
+    fs::rename(&bad, &good).unwrap();
+    game.laps(&[13.0]);
+    let game = game.again();
+    assert!(game.listed().len() == 10 && game.listed()[0] == 130 && game.listed()[1] == 161);
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn many_laps_of_other_rules_hide_none_of_today() {
+    let mut game = Game::new("many");
+    game.laps(&[15.0]);
+    let bytes = fs::read(&game.path(&game.files()[0])).unwrap();
+    for i in 0..600 {
+        // Quicker by their names. What is in them doesn't matter.
+        fs::write(&game.path(&format!("{i:07}-other.lap")), &bytes[..bytes.len().min(9000)]).unwrap();
+    }
+    let game = game.again();
+    let list = game.drive.laps.list();
+    assert!(list.lines.len() == 601 && list.unread_files == 0 && list.unreadable == 0);
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn cars_with_similar_names_share_nothing() {
+    let mut game = Game::new("names");
+    game.drive.laps = Laps::new(road(), car("mx_5", 1), PHYSICS, "Trailbrake test");
+    game.drive.jump(Jump::Start, -50.0);
+    game.laps(&[15.0]);
+    for name in ["mx-5", "MX_5", "mx 5", "con", ""] {
+        game.drive.laps.expect_car(car(name, 1));
+        game.drive.jump(Jump::Reload, -50.0);
+        game.drive.look(1.0);
+        game.wait();
+        assert!(game.drive.laps.list().lines.is_empty());
+        game.laps(&[15.0]);
+        assert!(game.drive.laps.list().lines.len() == 1 && game.drive.laps.take_notice().is_none());
+    }
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn a_picked_lap_from_before_an_update_is_not_compared() {
+    let mut game = Game::new("update");
+    game.laps(&[14.0]);
+    let mut game = game.again_with(2);
+    game.laps(&[17.0, 16.0]);
+    let slow = game.drive.laps.list().lines[1].name.clone();
+    game.drive.laps.pick(Some(&slow));
+    // The quickest of the newest version drives, and neither the picked nor the quickest of all.
+    let mut game = game.again_with(3);
+    let list = game.drive.laps.list();
+    assert!(list.lines.iter().all(|line| line.is_picked == (line.name == slow)));
+    let ghosts: Vec<u64> = list.lines.iter().filter(|line| line.is_ghost).map(|line| (line.ticks + 50) / 100).collect();
+    assert!(ghosts == [160]);
+    let shown = game.drive.go(100.0, 40.0);
+    assert!(shown.against.unwrap().0 == Rival::Earlier && is_lap(shown.against.map(|rival| rival.1), list.lines[1].ticks));
+    // One of today's comes first in the list, however slow it is.
+    game.drive.go(LENGTH + 0.001, 25.0);
+    game.wait();
+    let lines = game.drive.laps.list().lines;
+    assert!(lines[0].is_current && lines[0].is_ghost && lines[0].ticks > 20_000 && lines.len() == 4);
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn laps_of_a_track_that_changed_are_only_in_the_list() {
+    let mut game = Game::new("track");
+    game.laps(&[15.0]);
+    let mut game = game.again();
+    let changed = Road { number: ROAD_NUMBER + 1, ..road().unwrap() };
+    game.drive.laps = Laps::new(Some(changed), car("one", 1), PHYSICS, "Trailbrake test");
+    game.drive.jump(Jump::Start, -50.0);
+    game.wait();
+    let shown = game.drive.go(100.0, 40.0);
+    assert!(shown.against.is_none() && ghost_of(&shown).is_none());
+    let lines = game.drive.laps.list().lines;
+    assert!(lines.len() == 1 && !lines[0].is_same_track && !lines[0].is_current && !lines[0].is_ghost);
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn a_lap_that_is_deleted_while_it_is_saved_stays_away() {
+    let mut game = Game::new("both");
+    game.wait();
+    game.drive.go(LENGTH + 0.001, 40.0);
+    game.drive.laps.pass(&game.store);
+    let name = game.drive.laps.list().lines[0].name.clone();
+    game.drive.laps.delete(&name);
+    let game = game.again();
+    assert!(game.listed().is_empty() && game.files().is_empty());
+    game.end();
+}
+
+/// The file with the choice of the last game comes too late.
+#[test]
+#[unconfined]
+fn a_choice_that_is_made_early_counts() {
+    let mut game = Game::new("early");
+    game.laps(&[16.0, 15.0]);
+    let slow = game.drive.laps.list().lines[1].name.clone();
+    game.drive.laps.pick(Some(&slow));
+    game.wait();
+    assert!(game.store.finish(Duration::from_secs(10)));
+    let mut game = Game::on(game.folder, PHYSICS, 5_000_000);
+    game.drive.laps.pass(&game.store);
+    game.drive.laps.pick(None);
+    let game = game.again();
+    assert!(game.drive.laps.list().lines.iter().all(|line| !line.is_picked));
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn failed_laps_do_not_pile_up() {
+    let mut game = Game::new("pile");
+    fs::create_dir_all(&game.folder).unwrap();
+    fs::write(&format!("{}/laps", game.folder), b"in the way").unwrap();
+    let times: Vec<f64> = (0..15).map(|i| 17.0 - 0.1 * i as f64).collect();
+    game.laps(&times);
+    assert!(game.listed().len() == 10);
+    game.end();
+}
+
+/// The first of them stays, also in the next game.
+#[test]
+#[unconfined]
+fn of_two_equal_laps_the_earlier_one_is_the_ghost() {
+    let mut game = Game::new("equal");
+    game.laps(&[15.0, 15.0, 15.0, 15.0]);
+    let lines = game.drive.laps.list().lines;
+    let mut found = false;
+    for pair in lines.windows(2) {
+        found = found || pair[0].ticks == pair[1].ticks;
+        assert!(pair[0].ticks < pair[1].ticks || pair[0].time <= pair[1].time);
+    }
+    assert!(found && lines[0].is_ghost);
+    let game = game.again();
+    assert!(game.drive.laps.list().lines[0].name == lines[0].name && game.drive.laps.list().lines[0].is_ghost);
     game.end();
 }

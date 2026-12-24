@@ -126,6 +126,11 @@ impl Store {
         Store { folder, shared, thread }
     }
 
+    /// False if it refuses everything. Otherwise `Problem::Busy` passes.
+    pub fn has_folder(&self) -> bool {
+        self.folder.is_some()
+    }
+
     /// In place of the file that has the name, if there is one. Case makes no difference in a name.
     pub fn write(&self, kind: &Kind, name: &str, bytes: Vec<u8>) -> Ticket {
         if bytes.len() > kind.most_bytes {

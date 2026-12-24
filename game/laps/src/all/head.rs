@@ -25,6 +25,13 @@ pub struct Car {
     pub setup: String,
 }
 
+impl Car {
+    /// Empty if it has none.
+    pub(super) fn setup_name(&self) -> String {
+        read_leniently(&self.setup, |from| from.words_if("setup", "name")).value.unwrap_or_default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Head {
     pub rules: Rules,

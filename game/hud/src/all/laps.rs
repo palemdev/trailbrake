@@ -41,15 +41,19 @@ impl Finished {
     }
 }
 
-/// The lap that ended between two looks at the clock.
-pub(super) fn finished(before: &LapTimes, now: &LapTimes) -> Option<Finished> {
+/// The lap that ended between two looks at the clock. `counts` is how many had a time at each.
+pub(super) fn finished(before: &LapTimes, now: &LapTimes, counts: Option<(u64, u64)>) -> Option<Finished> {
     // Two laps can take equally long, and then only the clock shows that a new one began.
     let has_restarted = match (before.lap, now.lap) {
         (Lap::Timed { ticks: earlier, .. }, Lap::Timed { ticks, .. }) => ticks < earlier,
         _ => false,
     };
+    let has_ended = match counts {
+        Some((earlier, count)) => count != earlier,
+        None => has_restarted || now.last != before.last,
+    };
     match now.last {
-        Some(lap) if has_restarted || now.last != before.last => Some(Finished { lap, best: before.best }),
+        Some(lap) if has_ended => Some(Finished { lap, best: before.best }),
         _ => None,
     }
 }

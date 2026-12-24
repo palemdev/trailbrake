@@ -1,6 +1,6 @@
 //! A film that plays: which moment is shown. It knows no pictures and no pages.
 
-use tb_types::DT;
+use tb_types::{Lap, DT};
 use trace::{Sample, View};
 
 use super::list::Film;
@@ -15,6 +15,7 @@ pub struct Playing {
     /// Where laps begin and end, from the film's own beginning on.
     marks: Vec<f64>,
     is_lap: bool,
+    last_sector: u32,
     /// In the path's time.
     start: f64,
     length: f64,
@@ -44,6 +45,8 @@ impl Playing {
         }
         let is_lap = laps.len() == 1 && laps[0].start == path.start() && laps[0].end == path.end();
         let mut view = View::new(path);
+        let last = if length >= 1.0 { view.at(start + length - 1.0).lap } else { Lap::None };
+        let last_sector = if let Lap::Timed { sector, .. } = last { sector } else { 0 };
         let first = view.at(start);
         let seen_epoch = first.snapshot.epoch;
         let mut playing = Playing {
@@ -51,6 +54,7 @@ impl Playing {
             car_name,
             marks,
             is_lap,
+            last_sector,
             start,
             length,
             time: 0.0,
@@ -144,6 +148,17 @@ impl Playing {
     /// The ticks before and after the present time.
     pub fn around(&self) -> (&Sample, &Sample) {
         (&self.previous, &self.latest)
+    }
+
+    /// The clock. At the end of a lap, it shows that one's time, and not that the next one has begun.
+    pub fn lap(&self) -> Lap {
+        match (self.previous.lap, self.latest.lap) {
+            (_, Lap::Timed { ticks, .. }) if ticks > 0 || !self.is_lap || self.time < 1.0 => self.latest.lap,
+            (Lap::Timed { sector, is_valid, .. }, Lap::Timed { .. }) => {
+                Lap::Timed { ticks: self.length as u64, sector: sector.max(self.last_sector), is_valid }
+            }
+            (_, lap) => lap,
+        }
     }
 
     /// How far it is from the one to the other, 0 to 1.

@@ -127,6 +127,10 @@ impl Screen {
     fn grabs(&mut self, event: &Event, game: &mut Game) -> bool {
         match self {
             Screen::Settings(sheet) => sheet.handle(event, &mut game.settings),
+            Screen::Player(player) => {
+                player.notice(event);
+                false
+            }
             _ => false,
         }
     }
@@ -367,6 +371,7 @@ impl Pages {
     /// The open page. `top` is how much of the window a notice takes, in pixels.
     pub fn quads(&mut self, game: &Game, size: (u32, u32), top: f64) -> Vec<Quad> {
         match self.stack.last() {
+            Some(Open { screen: Screen::Player(player), .. }) if player.is_out_of_sight() => Vec::new(),
             Some(open) => self.menu.quads(&open.screen.page(game), size, top),
             None => Vec::new(),
         }

@@ -47,7 +47,7 @@ pub(super) fn page(game: &Game) -> Page {
                 cells.push(line.splits.get(i).map_or(String::from("-"), |ticks| short(*ticks)));
             }
             cells.push(ago(line.time));
-            let picked = if line.is_picked { "  ghost" } else { "" };
+            let picked = if line.is_ghost { "  ghost" } else { "" };
             let label = format!("{}{picked}", clock(line.ticks));
             items.push(Item::new(FIRST + at as Id, &label, Kind::Row(cells)).with_help(&driven_with(line)));
         }
@@ -57,12 +57,17 @@ pub(super) fn page(game: &Game) -> Page {
     }
     let mut remarks = Vec::new();
     if list.is_reading {
+        // Each one that comes would move the others.
+        items.clear();
         remarks.push(String::from("Your laps are being read."));
     } else if list.lines.is_empty() {
         remarks.push(String::from("There are none yet. Each lap that counts is saved here if it is among your ten quickest."));
     }
     if list.unreadable > 0 {
         remarks.push(format!("Files that can't be read: {}.", list.unreadable));
+    }
+    if list.unread_files > 0 {
+        remarks.push(format!("Files that are too many to be read: {}.", list.unread_files));
     }
     if list.newer > 0 {
         remarks.push(format!("Laps from a newer version of the game: {}.", list.newer));
@@ -119,7 +124,7 @@ pub(super) fn page_of(name: &str, game: &Game) -> Page {
     let refused = |item: Item, why: &str| Item { why_not: Some(String::from(why)), ..item };
     let watch = Item::button(WATCH, "Watch");
     let watch = if line.is_broken {
-        refused(watch, "Its file is damaged.")
+        refused(watch, "Its file can't be read.")
     } else if !line.is_same_track {
         refused(watch, "The track has changed since then.")
     } else {
@@ -130,8 +135,11 @@ pub(super) fn page_of(name: &str, game: &Game) -> Page {
     } else {
         Item::button(PICK, "Drive against this lap").with_help("Its ghost drives from your next lap on.")
     };
-    let pick = if line.is_broken {
-        refused(pick, "Its file is damaged.")
+    // A choice can always be undone.
+    let pick = if line.is_picked {
+        pick
+    } else if line.is_broken {
+        refused(pick, "Its file can't be read.")
     } else if !line.is_current {
         refused(pick, "The driving, the car or the track has changed since then.")
     } else {

@@ -13,6 +13,8 @@ use super::table::{Goal, Kept, Rival, Table};
 
 /// The drive so far is kept for its last hour, in ticks.
 const REMEMBERED: u64 = 3_600_000;
+/// Places older than that go once they are older by so much more, in ticks.
+const FORGOTTEN_AT_ONCE: u64 = 60_000;
 /// The gap changes once in so many ticks, or nobody could read it.
 const GAP_EVERY: u64 = 200;
 /// How long the end of a sector is shown.
@@ -192,9 +194,12 @@ impl Laps {
                     let first = sample.time.saturating_sub(REMEMBERED);
                     self.recorder.forget_before(first);
                     self.lapped.retain(|lap| lap.end >= first);
-                    let is_old = self.places.first().is_some_and(|place| place.1 < first);
-                    if *is_break || is_old {
+                    if *is_break {
                         self.places.clear();
+                    }
+                    // Not in each call, since the others move up.
+                    if self.places.first().is_some_and(|place| place.1 + FORGOTTEN_AT_ONCE < first) {
+                        self.places.retain(|place| place.1 >= first);
                     }
                     if let Some(place) = sample.snapshot.place {
                         self.places.push((place.distance, sample.time));
@@ -223,7 +228,7 @@ impl Laps {
             rules,
             track: road.name.clone(),
             car: Car::clone(&self.car),
-            setup_name: String::new(),
+            setup_name: self.car.setup_name(),
             program: self.program.clone(),
             time: now.seconds,
             ticks: lap.ticks,
@@ -287,7 +292,10 @@ impl Laps {
         let ticks = if let Lap::Timed { ticks, .. } = times.lap { Some(ticks) } else { None };
         present.gap = match (ticks, present.goal.measure(), latest.place) {
             (Some(ticks), Some(ghost), Some(place)) if reading.details.is_whole => {
-                gap(&present.gap, &ghost.pace, ticks, place.distance)
+                // A car that rolls back over the line is at the end of the track, but on the same lap.
+                let length = self.road.as_ref().map_or(0.0, |road| road.length);
+                let is_behind = reading.details.current.as_slice().is_empty() && place.distance > 0.5 * length;
+                gap(&present.gap, &ghost.pace, ticks, if is_behind { 0.0 } else { place.distance })
             }
             _ => None,
         };

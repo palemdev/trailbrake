@@ -92,10 +92,10 @@ fn timed_letters() -> Letters {
 
 /// Tells the display what the scene has besides the snapshot, and puts the car on the track.
 fn prepare(hud: &mut Hud, scene: &mut Scene, outline: &[Vec3]) {
-    hud.set_laps(None);
+    hud.set_laps(None, None);
     if let Some((before, now)) = scene.laps {
-        hud.set_laps(Some(before));
-        hud.set_laps(Some(now));
+        hud.set_laps(Some(before), None);
+        hud.set_laps(Some(now), None);
     }
     hud.set_race(scene.race);
     hud.set_notice(scene.notice.map(String::from));

@@ -600,11 +600,11 @@ impl<'a> Game<'a> {
 
     /// The ghost of the next laps. `None` is the best lap.
     pub fn pick_lap(&mut self, name: Option<&str>) {
-        self.laps.pick(&self.store, name);
+        self.laps.pick(name);
     }
 
     pub fn delete_lap(&mut self, name: &str) {
-        self.laps.delete(&self.store, name);
+        self.laps.delete(name);
     }
 
     pub fn film(&self, name: &str) -> Result<Film, Opening> {

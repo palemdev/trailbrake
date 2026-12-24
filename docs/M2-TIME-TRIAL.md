@@ -1,6 +1,6 @@
 # M2: time trial, ghosts and replays
 
-Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 8. The owner hasn't tried steps 5 to 7 yet.
+Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 8. The owner accepted M2 on 2026-12-24.
 
 ## Overview
 

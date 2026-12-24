@@ -1,6 +1,6 @@
 # Trailbrake plan
 
-Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0 and M1 are done, and the owner has accepted M0, M1a, M1b and M1c. M2 is built and in `main` since 2026-12-24. The owner had it merged before trying it, and so far has accepted the tyres, the kerbs and the car's shape. The rest waits for their drive.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0, M1 and M2 are done and accepted by the owner, M2 on 2026-12-24. The testers have M2 since the same day, as `7a761ff`.
 
 ## Overview
 

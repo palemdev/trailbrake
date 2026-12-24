@@ -1,6 +1,6 @@
 # M2: menus and settings
 
-Status: approved by the owner on 2026-12-23. All steps are done. The owner hasn't tried the menus yet.
+Status: approved by the owner on 2026-12-23. All steps are done, and the owner accepted M2 on 2026-12-24.
 
 ## Overview
 

@@ -138,6 +138,8 @@ impl Sample {
             reloads: 0,
             has_rolled_over: false,
             race: None,
+            wheel: None,
+            test: None,
         };
         Some(Shown { reading, speed: 1.0, aids: Aids::ALL, is_automatic: false, car: self.car.take() })
     }

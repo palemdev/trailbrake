@@ -53,7 +53,7 @@ struct Drive {
 
 impl Drive {
     fn new(fitting: &Fitting) -> Drive {
-        Drive { seat: Seat::new(fitting, &CAR).unwrap(), desk: Desk::new(), now: 5_000_000 }
+        Drive { seat: Seat::new(fitting, &CAR, None).unwrap(), desk: Desk::new(), now: 5_000_000 }
     }
 
     /// So many ms, and the highest force in them.
@@ -264,5 +264,5 @@ fn no_number_breaks_it() {
     }
     let mut bad = fitting();
     bad.rig.rim.right = bad.rig.rim.left;
-    assert!(Seat::new(&bad, &CAR).is_none());
+    assert!(Seat::new(&bad, &CAR, None).is_none());
 }

@@ -9,6 +9,8 @@ rattle_library(
     ],
     deps = [
         "//game/input",
+        "//game/wheel",
+        "//game/wheel/seat:wheel_seat",
         "//sim/math",
         "//sim/race",
         "//sim/racecraft",

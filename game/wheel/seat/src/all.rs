@@ -6,8 +6,11 @@
 //!
 //! Time is the clock's, and not counted in ticks: a game that was held up steps several at once.
 
+mod bench;
 #[cfg(test)]
 mod tests;
+
+pub use bench::Bench;
 
 use input::{Hands, Lost, Rig, RigReader};
 use math::clamp_finite;
@@ -104,9 +107,9 @@ pub struct Seat {
 }
 
 impl Seat {
-    /// `None` if the rig isn't valid. The first hands are off everything.
-    pub fn new(fitting: &Fitting, car: &Steering) -> Option<Seat> {
-        let reader = RigReader::new(&fitting.rig)?;
+    /// `None` if the rig isn't valid. The first hands are off everything. `before` is what read the same devices up to now.
+    pub fn new(fitting: &Fitting, car: &Steering, before: Option<&RigReader>) -> Option<Seat> {
+        let reader = RigReader::after(&fitting.rig, before)?;
         let tuning = fitting.tuned();
         let has_motor = fitting.motor.is_some();
         let most = if has_motor { tuning.most() } else { 0.0 };
@@ -170,6 +173,10 @@ impl Seat {
     /// The player wants the force again after the rim ran away.
     pub fn unlock(&mut self) {
         self.limiter.unlock();
+    }
+
+    pub fn reader(&self) -> &RigReader {
+        &self.reader
     }
 
     pub fn status(&self) -> Status {

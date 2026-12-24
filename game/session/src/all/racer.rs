@@ -8,12 +8,16 @@ use race::{Fate, Order, Phase, Wish, MOST_CARS};
 use racecraft::Contest;
 use tb_types::{LapTimes, RawInput, Snapshot};
 use timing::{Details, Timer};
+use wheel::Steering;
+use wheel_seat::Feel;
 
 use super::clock::Clock;
+use super::cockpit::CarNow;
 use super::engine::{Engine, News, Orders, IDLE};
 use super::hands::Hands;
 use super::notes::Note;
 use super::others::Seen;
+use super::runner::{speed_of, steering_of};
 use super::tape::Jump;
 use super::Timing;
 
@@ -98,6 +102,8 @@ pub(super) struct Racer<T> {
     pub(super) player: usize,
     pub(super) tape: T,
     hands: Hands,
+    /// The player's car's.
+    steering: Steering,
     pub(super) clock: Clock,
     /// The player's.
     timer: Timer,
@@ -122,7 +128,8 @@ impl<T: RaceTape> Racer<T> {
     /// For a race that hasn't begun yet. `None` if there is no person in it, or if it is on a track without laps.
     pub(super) fn new(contest: Contest, tape: T, now: u64) -> Option<Racer<T>> {
         let player = *contest.people().first()?;
-        let hands = Hands::new(&sim::info(contest.race().car(player)?));
+        let car = contest.race().car(player)?;
+        let (hands, steering) = (Hands::new(&sim::info(car)), steering_of(car));
         let latest = *contest.field().runners()[player].snapshot();
         let mut timer = Timer::new(contest.race().track().info());
         let laps = timer.after(&latest);
@@ -130,6 +137,7 @@ impl<T: RaceTape> Racer<T> {
             player,
             tape,
             hands,
+            steering,
             clock: Clock::new(now),
             details: timer.details(),
             timer,
@@ -239,6 +247,16 @@ impl<T: RaceTape> Engine for Racer<T> {
                 others.push(Seen { number, is_there: runner.is_on_road(), snapshot: *runner.snapshot() });
             }
         }
+    }
+
+    /// Nobody drives a car that waits beside the road or is out, and after the race a driver has the player's.
+    fn car(&self) -> CarNow {
+        let field = self.contest.field();
+        let is_there = matches!(field.runners()[self.player].fate(), Fate::Held | Fate::Racing | Fate::Finished(_));
+        let is_driven = is_there && !field.are_results_open() && !self.is_over();
+        let Snapshot { epoch, rack_force, .. } = self.latest;
+        let feel = if is_driven { Some(Feel { rack_force, speed: speed_of(&self.latest) }) } else { None };
+        CarNow { steering: self.steering, epoch, feel }
     }
 
     fn timing(&self) -> Timing {

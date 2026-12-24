@@ -22,6 +22,7 @@ use trace::{Recorder, Sample};
 use tyre::{MagicFormula, Rubber, Tread};
 
 mod racing;
+mod wheel;
 
 fn table(points: &[(f64, f64)]) -> Lut {
     Lut::new(points.to_vec()).unwrap()
@@ -1226,13 +1227,13 @@ fn a_tape_has_every_switch_of_the_aids() {
 fn a_car_that_is_not_valid_does_not_start() {
     let mut bad = car();
     bad.chassis.sprung_mass = -1.0;
-    assert!(Session::start(bad, None, NewTyres::Warm, Plane::FLAT, (), false).is_none());
+    assert!(Session::start(bad, None, NewTyres::Warm, Plane::FLAT, (), (), false).is_none());
 }
 
 #[test]
 #[unconfined]
 fn the_real_thread_steps_pauses_and_stops() {
-    let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), false).unwrap();
+    let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), (), false).unwrap();
     session.drive(&pressed(1, 0), false);
     thread::sleep(Duration::from_millis(200));
     let reading = session.read();
@@ -1279,7 +1280,7 @@ fn the_real_thread_steps_pauses_and_stops() {
 #[unconfined]
 fn a_session_that_starts_paused_does_not_even_do_one_tick() {
     for _ in 0..20 {
-        let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), true).unwrap();
+        let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), (), true).unwrap();
         thread::sleep(Duration::from_millis(5));
         assert!(session.read().phase == Phase::Paused && session.stop(&mut Vec::new()).steps == 0);
     }
@@ -1289,9 +1290,9 @@ fn a_session_that_starts_paused_does_not_even_do_one_tick() {
 #[unconfined]
 fn a_session_ends_at_once_or_when_it_is_dropped() {
     let timing =
-        Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), false).unwrap().stop(&mut Vec::new());
+        Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), (), false).unwrap().stop(&mut Vec::new());
     assert!(timing.dropped == 0 && timing.faults == 0);
-    let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), true).unwrap();
+    let session = Session::start(car(), None, NewTyres::Warm, Plane::FLAT, (), (), true).unwrap();
     let shared = session.shared.clone();
     drop(session);
     // Only this one is left, so the thread has ended.
@@ -1301,7 +1302,7 @@ fn a_session_ends_at_once_or_when_it_is_dropped() {
 #[test]
 #[unconfined]
 fn a_race_runs_on_the_real_thread_and_ends_at_once() {
-    let session = Session::start_race(racing::contest(&[0.8], 1), (), true).unwrap();
+    let session = Session::start_race(racing::contest(&[0.8], 1), (), (), true).unwrap();
     session.go_on_after(6);
     thread::sleep(Duration::from_millis(20));
     let mut others = Vec::new();

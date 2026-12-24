@@ -118,7 +118,7 @@ impl Rig {
 
 /// Reads a `Rig`. A pedal counts as let go until it was seen at rest once: a device doesn't say where an axis is before
 /// it moves, and SDL then gives the middle, which would be half throttle.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RigReader {
     rig: Rig,
     knows_throttle: bool,
@@ -129,6 +129,18 @@ impl RigReader {
     /// `None` if the rig isn't valid.
     pub fn new(rig: &Rig) -> Option<RigReader> {
         if rig.is_valid() { Some(RigReader { rig: *rig, knows_throttle: false, knows_brake: false }) } else { None }
+    }
+
+    /// The same, knowing what `before` knew of each pedal that is still the same one. A device that was plugged in again is
+    /// another one.
+    pub fn after(rig: &Rig, before: Option<&RigReader>) -> Option<RigReader> {
+        let mut reader = RigReader::new(rig)?;
+        if let Some(before) = before {
+            let is_same = |now: &PedalAxis, old: &PedalAxis| now.at == old.at && now.rest == old.rest && now.end == old.end;
+            reader.knows_throttle = before.knows_throttle && is_same(&rig.throttle, &before.rig.throttle);
+            reader.knows_brake = before.knows_brake && is_same(&rig.brake, &before.rig.brake);
+        }
+        Some(reader)
     }
 
     pub fn read(&mut self, all: &AllWheelAxes) -> Result<Hands, Lost> {

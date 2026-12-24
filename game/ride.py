@@ -5,7 +5,8 @@
 
 GAME is the program, HANDS the library made from game/hands.c, and FOLDER gets the files of each ride. It opens no window and
 plays no sound: the caller sees to that. It looks at the torque that the rim feels, as game/base.c wrote it down, and at what
-the game says. It takes about two minutes. NAME picks some of them.
+the game says. It takes about two minutes. NAME picks some of them, and
+without "setup" among them they take the setup that an earlier run left in FOLDER.
 """
 import os
 import re
@@ -308,7 +309,10 @@ def main():
     wanted = sys.argv[5:] or ["setup", "reversed", *SETUPS, *RIDES]
     print("== a setup from beginning to end, for a motor that turns either way")
     setups = {}
+    kept = f"{folder}/setup/data/steering-wheel.txt"
     for name in ("setup", "reversed"):
+        if name not in wanted and (name == "reversed" or os.path.exists(kept)):
+            continue
         setups[name] = start(program, shaders, hands, f"{folder}/{name}", setup(), [],
                              {"BASE_REVERSED": "1"} if name == "reversed" else None)
     for name, process in setups.items():
@@ -317,7 +321,6 @@ def main():
             look_at_setup(name, trace, f"{folder}/{name}")
         else:
             check(name, False, "there is a report")
-    kept = f"{folder}/setup/data/steering-wheel.txt"
     if not os.path.exists(kept):
         sys.exit("ride: there is no setup to drive with")
     print("== setups that end early, and a drive after each")

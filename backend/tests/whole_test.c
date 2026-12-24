@@ -345,7 +345,9 @@ static void hostile_meshes(void) {
     camera.view_projection[3] = 3e38f;
     camera.light.sun_colour[1] = -1e30f;
     camera.light.maps[0][5] = 3e38f;
-    camera.light.car[3] = -3e38f;
+    camera.light.cars[0][3] = -3e38f;
+    camera.light.car_sizes[0][2] = camera.light.car_sizes[1][2] = 3e38f;
+    camera.light.car_sizes[1][0] = -3e38f;
     camera.clear_colour[0] = 3e38f;
     TbDraw draw = draw_of(wild);
     draw.transform[5] = -3e38f;

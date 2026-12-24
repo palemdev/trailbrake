@@ -202,7 +202,7 @@ fn is_finite(picture: &Picture) -> bool {
         is_finite = is_finite && line.colour[3] >= 0.0 && line.colour[3] <= 1.0;
     }
     let light = &picture.camera.light;
-    for x in light.maps.iter().flatten().chain(&light.car).chain(&light.car_size).chain(&light.eye) {
+    for x in light.maps.iter().flatten().chain(light.cars.iter().flatten()).chain(light.car_sizes.iter().flatten()).chain(&light.eye) {
         is_finite = is_finite && x.is_finite();
     }
     is_finite && picture.lines.len() % 2 == 0

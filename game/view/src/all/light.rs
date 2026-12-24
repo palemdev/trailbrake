@@ -12,20 +12,26 @@ const HAZE_DENSITY: f32 = 1.0 / 4000.0;
 const SUN_COLOUR: [f32; 3] = [1.34, 1.22, 1.02];
 
 /// The car's underside, which hides the sky from the ground below it.
+#[derive(Clone, Copy)]
 pub(super) struct Underside {
     /// Its middle, from the camera.
     pub middle: Vec3,
     pub orientation: Quat,
     /// Half its length and width.
     pub half: (f64, f64),
+    /// From 0 to 1, of what it hides. At 0 it isn't there.
+    pub strength: f64,
 }
 
 /// Some light always comes from the sides.
 const MOST_HIDDEN: f32 = 0.92;
 
-/// For a camera at this place in the world.
-pub(super) fn light(eye: Vec3, shadows: &Shadows, underside: &Underside) -> Light {
-    let to_car = Mat3::of(underside.orientation, vec3(1.0, 1.0, 1.0)).transposed();
+/// For a camera at this place in the world. The cars that hide something come first.
+pub(super) fn light(eye: Vec3, shadows: &Shadows, undersides: &[Underside; Light::CARS]) -> Light {
+    let of_car = |underside: &Underside| {
+        let to_car = Mat3::of(underside.orientation, vec3(1.0, 1.0, 1.0)).transposed();
+        Mat4::of(&to_car, -to_car.apply(underside.middle)).to_f32()
+    };
     let part = |x: f64| x.rem_euclid(Light::GRAIN_WORLD) as f32;
     Light {
         sun_direction: [SUN.x as f32, SUN.y as f32, SUN.z as f32],
@@ -42,7 +48,7 @@ pub(super) fn light(eye: Vec3, shadows: &Shadows, underside: &Underside) -> Ligh
         trees: [0.030, 0.055, 0.030],
         eye: [part(eye.x), part(eye.y), part(eye.z)],
         maps: shadows.matrices(eye),
-        car: Mat4::of(&to_car, -to_car.apply(underside.middle)).to_f32(),
-        car_size: [underside.half.0 as f32, underside.half.1 as f32, MOST_HIDDEN],
+        cars: undersides.each_ref().map(of_car),
+        car_sizes: undersides.each_ref().map(|car| [car.half.0 as f32, car.half.1 as f32, MOST_HIDDEN * car.strength as f32]),
     }
 }

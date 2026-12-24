@@ -312,10 +312,12 @@ impl Viewer {
         let (middle, half) = body::underside_of(&self.car);
         let orientation = pose.body.orientation;
         let middle = pose.body.position - eye.position + orientation.rotate(middle);
-        let light = light::light(eye.position, &shadows, &Underside { middle, orientation, half });
+        let others = others::standing(&self.others, share, &eye, &lens, &shadows);
+        let own = Underside { middle, orientation, half, strength: 1.0 };
+        let light = light::light(eye.position, &shadows, &others::undersides(own, &self.car, &others, eye.position));
         Picture {
             camera: camera::camera(&eye, &lens, light),
-            draws: self.draws(pose, latest, share, &eye, &lens, &shadows),
+            draws: self.draws(pose, latest, &others, &eye, &lens, &shadows),
             lines: if has_scenery { Vec::new() } else { ground::grid(&eye, lens.pixels, pose.body.velocity) },
         }
     }
@@ -324,7 +326,7 @@ impl Viewer {
         &self,
         pose: &Pose,
         latest: &Snapshot,
-        share: f64,
+        others: &[Standing],
         eye: &Eye,
         lens: &Lens,
         shadows: &Shadows,
@@ -339,8 +341,7 @@ impl Viewer {
         let is_inside = self.tripod.is_none() && self.post.is_none() && self.angle == Angle::Cockpit;
         let driver = if is_inside { CASTS | Draw::UNSEEN } else { CASTS };
         car::draws(&mut draws, &self.shapes, pose, latest, eye.position, &Look { flags: CASTS, driver, tint: WHITE });
-        let others = others::standing(&self.others, share, eye, lens, shadows);
-        others::draws(&mut draws, &self.other_shapes, &others, eye.position);
+        others::draws(&mut draws, &self.other_shapes, others, eye.position);
         if self.scenery.is_empty() {
             for landmark in &self.landmarks {
                 let foot = vec3(landmark.x, landmark.y, 0.0);
@@ -361,7 +362,7 @@ impl Viewer {
             draws.push(Draw::new(self.world.land, place::matrix(&land), WHITE));
         }
         draws.push(Draw::new(self.world.sky, place::matrix(&still(math::ZERO)), WHITE));
-        self.see_through_draws(&mut draws, pose, &others, eye.position);
+        self.see_through_draws(&mut draws, pose, others, eye.position);
         draws
     }
 

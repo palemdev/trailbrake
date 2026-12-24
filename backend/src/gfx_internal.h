@@ -237,8 +237,8 @@ typedef struct TbFrameBlock {
     float trees[4];
     float eye[4];
     float maps[TB_SHADOW_MAPS][16];
-    float car[16];
-    float car_size[4];
+    float cars[TB_DARK_CARS][16];
+    float car_sizes[TB_DARK_CARS][4];
     float texels[4]; // of each map, in m
     float detail[4]; // samples in a row for a shadow's edge, whether there is grain, and TbLevel.map_mask
 } TbFrameBlock;

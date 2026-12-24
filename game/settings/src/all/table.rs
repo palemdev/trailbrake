@@ -9,6 +9,7 @@ pub enum Setting {
     Abs,
     TractionControl,
     Automatic,
+    NewTyres,
     Fullscreen,
     Quality,
     Scale,
@@ -23,7 +24,7 @@ pub enum Setting {
     MouseSpeed,
 }
 
-pub(super) const COUNT: usize = 15;
+pub(super) const COUNT: usize = 16;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -31,6 +32,7 @@ impl Setting {
         Setting::Abs,
         Setting::TractionControl,
         Setting::Automatic,
+        Setting::NewTyres,
         Setting::Fullscreen,
         Setting::Quality,
         Setting::Scale,
@@ -85,6 +87,14 @@ impl Setting {
                 help: "You can still shift yourself at any time.",
                 range: Range::Switch,
                 default: 1.0,
+            },
+            Setting::NewTyres => Row {
+                tab: Tab::Driving,
+                name: "new_tyres",
+                label: "Tyres at the start",
+                help: "Counts from the next start or reset on. Cold tyres grip less until they are warm.",
+                range: Range::Choice { names: &["warm", "cold"], labels: &["Warm", "Cold"] },
+                default: 0.0,
             },
             Setting::Fullscreen => Row {
                 tab: Tab::Display,

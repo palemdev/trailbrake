@@ -155,7 +155,7 @@ fn no_file_makes_it_panic() {
 /// A name in the file never gets another meaning, and neither do the defaults change by chance.
 #[test]
 fn the_names_and_defaults_are_these() {
-    let standard = "[driving]\nabs = on\ntraction_control = on\nautomatic_shifting = on\n\n\
+    let standard = "[driving]\nabs = on\ntraction_control = on\nautomatic_shifting = on\nnew_tyres = warm\n\n\
         [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = behind\nghost = on\nframe_rate = on\n\n\
         [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
         [controls]\nrumble = 100\nmouse_speed = 100\n\n\
@@ -174,6 +174,8 @@ fn the_names_and_defaults_are_these() {
         let found = read_text(&format!("[display]\n{words}\n"));
         assert!(found.complaint.is_none() && found.values.choice(setting) == place);
     }
+    let found = read_text("[driving]\nnew_tyres = cold\n");
+    assert!(found.complaint.is_none() && found.values.choice(Setting::NewTyres) == 1);
 }
 
 /// Two jobs for one key would cost the player all keys in the newer version.

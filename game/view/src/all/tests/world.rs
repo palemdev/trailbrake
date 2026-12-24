@@ -347,6 +347,26 @@ fn the_steering_wheel_turns_with_the_wheels() {
     }
 }
 
+/// One that went round with the wheel would sweep through the suspension.
+#[test]
+fn calipers_steer_and_do_not_turn() {
+    let mut snapshot = at_rest();
+    for wheel in snapshot.wheels.iter_mut() {
+        wheel.angle = 1.0;
+    }
+    snapshot.wheels[0].steer = 0.2;
+    let picture = look(&mut on_scenery(), &snapshot, FRAME);
+    for (axle, steer) in [(0, 0.2f64), (1, 0.0)] {
+        let (Some(wheel), Some(caliper)) = (draw_of(&picture, WHEELS[axle]), draw_of(&picture, CALIPERS[axle])) else {
+            panic!()
+        };
+        assert!(are_near(place_of(caliper), place_of(wheel), 1e-6));
+        assert!(are_near(axis_of(caliper, 1), axis_of(wheel, 1), 1e-6));
+        assert!(are_near(axis_of(caliper, 0), vec3(steer.cos(), steer.sin(), 0.0), 1e-6));
+        assert!(near(axis_of(wheel, 0).z, -f64::sin(1.0), 1e-6));
+    }
+}
+
 /// In the cockpit, the road shows from 6 m ahead of the driver's eyes on.
 #[test]
 fn the_car_hides_little_of_the_road() {

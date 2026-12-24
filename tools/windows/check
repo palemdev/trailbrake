@@ -3,8 +3,9 @@
 #
 #   tools/windows/check            what needs no window: the simulation and recordings give the same bits as on Linux.
 #                                  ci.sh runs this.
-#   tools/windows/check --window   then also the game itself, on the invisible desktop: a drive, its recording, and
-#                                  what the launcher says when the game fails. This takes about two minutes.
+#   tools/windows/check --window   then also the game itself, on the invisible desktop: a drive, its recording, a
+#                                  lap that the game for Linux reads, and what the launcher says when the game fails.
+#                                  This takes about three minutes.
 #
 # Wine isn't Windows. Drivers, timers, gamepads and sound have to be tested on a real PC.
 set -euo pipefail
@@ -23,7 +24,7 @@ fail() {
     exit 1
 }
 
-tools/rbuild build //simlab //sim/replay/tool //sim/trace/tool > /dev/null 2>&1 || fail "the build for Linux"
+tools/rbuild build //simlab //sim/replay/tool //sim/trace/tool //game:game_fast //backend:shaders > /dev/null 2>&1 || fail "the build for Linux"
 
 # The scripts of the simulation want programs, so each gets one that starts it under Wine.
 for name in simlab physics replay_tool trace_tool; do
@@ -77,6 +78,20 @@ for line in "rumble = 100" "mouse_speed = 150"; do
     grep -qx "$line" "$folder/settings.txt" || fail "\"$line\" isn't in the settings"
 done
 ! ls "$folder" | grep -q '\.part$' || fail "an unfinished file is left"
+
+echo "== a lap that is saved, and drives as the ghost in the game for Linux"
+game/ring.sh > "$made/ring.track"
+drives --script lap --frames 1700 --track "Z:$PWD/$made/ring.track" --data "Z:$folder/player" ||
+    { cat "$log" >&2; fail "the drive ended with $?"; }
+time=$(sed -n 's/^Lap of \([0-9.]*\) s, valid$/\1/p' "$log" | tr -d '\r')
+[ -n "$time" ] || fail "there was no lap"
+saved=$(find "$folder/player/laps/ring/roadster" -name '*.lap')
+[ "$(wc -l <<< "$saved")" = 1 ] && [ -s "$saved" ] || fail "the lap isn't in one file: $saved"
+tools/offscreen timeout -k 5 60 bazel-bin/game/game_fast --window --mute --script lap --frames 480 \
+    --track "$made/ring.track" --data "$folder/player" > "$made/ghost.txt" 2>&1 || fail "the game for Linux ended with $?"
+grep -qx "The ghost drives a lap of $time s" "$made/ghost.txt" ||
+    { cat "$made/ghost.txt" >&2; fail "the ghost isn't the lap of $time s"; }
+echo "  the lap of $time s"
 
 # The launcher shows a message and waits for somebody to read it, so these are ended from outside.
 expect() { # WHAT TEXT_IN_THE_LOG FOLDER ARGUMENT...

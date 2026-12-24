@@ -248,12 +248,7 @@ for jump in $(sed -n 's/^\(Recovery\|Fault\|Reload\|Reset\) at tick \([0-9]*\)$/
 done
 
 echo "== The ghost, over a pause, a lap off the track, a recovery, a reset and changes of the car"
-# A circle of 214 m.
-awk 'BEGIN {
-    print "[track]\nname = Ring\nsector_starts = 75, 150\nstart = -20\n\n[centreline]\ncolumns = x, y, z"
-    for (i = 0; i < 24; i++) printf "%.3f, %.3f, 0\n", 34 * sin(i * 0.2617993878), 34 - 34 * cos(i * 0.2617993878)
-    print "\n[profile]\ncolumns = distance, left, right, banking\n0, 5, 5, 0"
-}' > "$out/ring.track"
+game/ring.sh > "$out/ring.track"
 sed 's/^sprung_mass *=.*/sprung_mass = 900/' content/cars/roadster.car > "$out/heavy.car"
 start ghost 240 --script ghost --track "$out/ring.track" --compare "$out/heavy.car" --mute --data "$out/players/laps"
 await_lap() { # COUNT

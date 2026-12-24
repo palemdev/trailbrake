@@ -221,7 +221,16 @@ A race gets a kind of file of its own. Single drives stay in format 4, so old re
 
 Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also proves the new crates. Step 6 begins beside step 5 and goes on after the owner's first drive.
 
-**Owed:** the owner can't reach the Linux PC for now and wants to go on without it. So from step 1 on, everything was compiled and tested only with stock Rust on the Mac. Before a merge into `main`, `ci.sh` has to pass there, with the proofs, and nobody has built `simlab/race/BUILD.bazel` or the other new ones.
+**Without the owner and the Linux PC:** the owner can't reach that PC for now, wants to go on without it, and can't drive test versions either. So everything is compiled and tested only with stock Rust on the Mac. Scripted drives, limits and pictures take the place of the test versions, and section 6 lists what only a person can judge.
+
+**Owed on Linux,** before anything here counts as proved or released:
+
+1. `ci.sh`: it proves every crate again and the new ones for the first time (`sim/driver`, `sim/race`, `sim/race/tape`, `sim/racecraft`), builds the new and changed `BUILD.bazel` files, which nobody has built, and compares both compilers.
+2. The line: whether Rattle's build practises to the same bytes as `content/tracks/falkenbruch.line`.
+3. `races rules check` and the recorded hashes of races, in Rattle's build.
+4. `game/check.sh`, with the race through its pages, and `tools/looks` on the RTX 3080.
+5. `tools/windows/build` and `tools/windows/check`.
+6. The time of a tick with 12 cars, and `--measure` with 12 cars on both cards.
 
 **Step 1 has to show,** each with its numbers:
 
@@ -281,6 +290,18 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 
 **For step 5,** as agreed with the other milestones: the player's `RawInput` becomes a `ControlInput` in one place, for a drive and a race alike, since M3 connects the wheel there. M3 waits for the commit of step 5. More than one car in the picture is built by M5 or here, by whoever gets there first.
 
+**What step 5 showed,** with stock Rust on the Mac. The game takes `--race N` for 1 to 11 opponents, `--laps N` and `--strength N`.
+
+- **A session holds either a drive or a race,** both behind the private trait `Engine`. `Session::start_race` makes one with a race, and `read_all` gives the other cars, from the same ticks as the player's.
+- **A raw input becomes a control input in `game/session/src/all/hands.rs`,** for both. That is where M3 connects the wheel.
+- **Kept laps are the same bytes** after a race that was left in the middle, a drive, and quitting. A whole race of one lap, which the player's script finished, left no lap at all.
+- **Whole and broken-off races** with 1, 3 and 11 opponents dropped no tick and had no fault, and the longest step was 210 µs. Their recordings play back to the same hashes. The scripted player came second of two, and the results opened 3 s later.
+- **The graphics card** of an M1 Pro takes 3.2 ms with one opponent and 5.8 ms with 11, at 1280 by 720 and low quality. That is before step 7b.
+- **The pages** were driven by made-up keys, and their pictures looked at: start, pause at the lights, leave, start again, and a refused F5. `tools/macos/check` and `game/check.sh` do a part of it each time.
+- **44 bugs were planted** in the session and the view, and the first tests noticed 26. After more tests, one is left: a car that waits off the road on its roof could show the hint to put it back.
+- **Not as planned:** the race is prepared before the old session stops, and not after it, so that a failure leaves everything as it was. Closing the window ends the game without a question, and only the button to quit asks one.
+- **Still missing until step 7:** all cars are orange, the opponents make no sound, and the display shows the time trial's fields.
+
 **Limits for step 6,** as a first proposal. `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.
 
 | | Limit |
@@ -323,6 +344,8 @@ Rude scripts, all made so that the crash can be avoided:
 `sim/racecraft` is a crate of its own, since the driver has about 1,460 lines already.
 
 ## 6. How the owner accepts it
+
+The owner can't drive for now. These three are what no script can judge: how a blow and the tow feel, whether the opponents are fun to race and drive fairly, and whether the suggested strength is right.
 
 1. **First test version:** follow the opponent for a lap, then lean on it, hit it from behind, and brake in front of it. Do blows feel like two cars of a ton each? Does the tow help enough to notice?
 2. **Second test version:** three races of five laps, from the back, the middle and the front. Did somebody drive into you who shouldn't have? Could you pass, and were you passed? Is the suggested strength right?

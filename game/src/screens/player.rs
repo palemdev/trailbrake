@@ -217,6 +217,7 @@ impl Player {
             last_jump: Jump::Start,
             reloads: 0,
             has_rolled_over: false,
+            race: None,
         };
         let (aids, is_automatic) = (latest.snapshot.control.aids, latest.is_automatic);
         Some(Shown { reading, speed: SPEEDS[self.speed].1, aids, is_automatic, car: self.car.take() })

@@ -137,6 +137,7 @@ impl Sample {
             last_jump: Jump::Start,
             reloads: 0,
             has_rolled_over: false,
+            race: None,
         };
         Some(Shown { reading, speed: 1.0, aids: Aids::ALL, is_automatic: false, car: self.car.take() })
     }

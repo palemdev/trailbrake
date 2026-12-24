@@ -1,0 +1,87 @@
+//! The other cars of a race, which look alike.
+
+use math::clamp;
+use tb_types::{Draw, Mesh, Snapshot};
+
+use super::camera::{Eye, Lens};
+use super::car::{self, CarShapes, Look};
+use super::pose::Pose;
+use super::shadows::Shadows;
+use super::{pose_between, scenery, Vec3, WHITE};
+
+/// No point of a car is further from its centre of mass than this, in m.
+const RADIUS: f64 = 2.6;
+
+/// Another car, at the same time as the player's.
+#[derive(Clone, Debug)]
+pub struct Other {
+    /// The player's share lies between these, or the car is at `latest` if their epochs differ. The epochs have nothing to
+    /// do with the player's.
+    pub previous: Snapshot,
+    pub latest: Snapshot,
+    /// Whoever is at 1 is as solid as the player's car. Below that, one sees through the car, which then has no glass and
+    /// throws no shadow. At 0 it isn't there.
+    pub solid: f64,
+}
+
+/// One of them in a picture.
+pub(super) struct Standing<'a> {
+    pose: Pose,
+    latest: &'a Snapshot,
+    solid: f64,
+    /// Of `Draw`, for a solid one.
+    flags: u32,
+    /// From the camera.
+    pub(super) distance: f64,
+}
+
+/// Those that show or throw a shadow, from the furthest to the nearest.
+pub(super) fn standing<'a>(
+    others: &'a [Other],
+    share: f64,
+    eye: &Eye,
+    lens: &Lens,
+    shadows: &Shadows,
+) -> Vec<Standing<'a>> {
+    let mut standing = Vec::with_capacity(others.len());
+    for Other { previous, latest, solid } in others {
+        // Neither is a number that isn't one.
+        if !(*solid > 0.0) {
+            continue;
+        }
+        let pose = pose_between(previous, latest, share);
+        let place = pose.body.position;
+        // Unlike the player's, it may be far from the smallest shadow map, or beside it.
+        let mut flags = if *solid < 1.0 { 0 } else { shadows.flags(place, RADIUS) };
+        if !scenery::is_seen(eye, lens, place - eye.position, RADIUS) {
+            if flags == 0 {
+                continue;
+            }
+            flags |= Draw::UNSEEN;
+        }
+        standing.push(Standing { latest, solid: clamp(*solid, 0.0, 1.0), flags, distance: (place - eye.position).length(), pose });
+    }
+    standing.sort_by(|a, b| b.distance.total_cmp(&a.distance));
+    standing
+}
+
+/// The solid ones, without their glass.
+pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[Standing], eye: Vec3) {
+    for other in others.iter().filter(|other| other.solid == 1.0) {
+        let look = Look { flags: other.flags, driver: other.flags, tint: WHITE };
+        car::draws(draws, shapes, &other.pose, other.latest, eye, &look);
+    }
+}
+
+/// The glass of the solid ones, and the whole of the rest.
+pub(super) fn see_through_draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[Standing], eye: Vec3) {
+    for other in others {
+        if other.solid < 1.0 {
+            let tint = [1.0, 1.0, 1.0, other.solid as f32];
+            let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint };
+            car::draws(draws, shapes, &other.pose, other.latest, eye, &look);
+        } else if other.flags & Draw::UNSEEN == 0 {
+            car::glass(draws, shapes, &other.pose, eye);
+        }
+    }
+}

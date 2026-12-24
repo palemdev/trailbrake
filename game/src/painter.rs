@@ -2,11 +2,11 @@
 
 use hud::{Hud, Race, Style};
 use math::{UP, Vec3, ZERO};
-use session::Reading;
+use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
 use tb_types::{Aids, CarInfo, Finish, LapTimes, Material, Mesh, Phase, Quad, Shape, Texture};
 use track::{post_for, Post, Track};
-use view::{Angle, Ghost, Picture, Placed, Viewer, World};
+use view::{Angle, Ghost, Other, Picture, Placed, Viewer, World};
 
 use crate::bodywork::{Body, CarShapes};
 
@@ -29,6 +29,8 @@ pub struct Painter {
     own: Look,
     /// Of another drive's car, which a page shows in its place.
     guest: Option<Look>,
+    /// Of the opponents, if they don't look like the session's car.
+    rivals: Option<Look>,
     letters: Texture,
     world: World<Mesh>,
     /// How many meshes the graphics card has for cars.
@@ -61,6 +63,7 @@ impl Painter {
         let mut painter = Painter {
             own,
             guest: None,
+            rivals: None,
             letters,
             world,
             car_meshes,
@@ -118,6 +121,19 @@ impl Painter {
         new.look_as(&self.own);
         let old = std::mem::replace(&mut self.own, new);
         self.discard(backend, old)
+    }
+
+    /// What the other cars look like from now on: like this, which stays for all later races, or like the session's car.
+    pub fn show_rivals(&mut self, look: Option<Look>) {
+        if look.is_some() {
+            self.rivals = look;
+        }
+        let shapes = self.rivals.as_ref().unwrap_or(&self.own).meshes.clone();
+        self.own.viewer.set_other_shapes(shapes);
+    }
+
+    pub fn has_rivals(&self) -> bool {
+        self.rivals.is_some()
     }
 
     /// Shows another drive's car from now on. The session's keeps its place.
@@ -196,6 +212,8 @@ impl Painter {
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
         look.viewer.set_ghost(seen.ghost.clone());
+        let other = |car: &OtherCar| Other { previous: car.previous, latest: car.latest, solid: car.solid };
+        look.viewer.set_others(seen.others.iter().map(other));
         // A lap's last tick is already at the beginning of the next one.
         let post = previous.place.filter(|_| look.is_beside).and_then(|place| post_for(&self.posts, place.distance));
         look.viewer.set_post(post.map(|post| post.eye));
@@ -220,6 +238,8 @@ pub struct Seen<'a> {
     pub laps: Option<LapTimes>,
     pub race: Race,
     pub ghost: Option<Ghost>,
+    /// From the same ticks as the reading.
+    pub others: &'a [OtherCar],
     pub aids: Aids,
     pub is_automatic: bool,
     pub has_display: bool,

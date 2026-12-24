@@ -7,6 +7,9 @@ use tb_types::{Aids, Graphics, Quality};
 /// The track to drive on if no option says otherwise, as a file in the content folder's `tracks`. `None` is the plane.
 const DEFAULT_TRACK: Option<&str> = Some("falkenbruch.track");
 const DEFAULT_CAR: &str = "roadster.car";
+/// How many cars a race has room for besides the player's.
+const MOST_OPPONENTS: u64 = 11;
+const MOST_LAPS: u64 = 20;
 /// Of an image without a window, in pixels.
 const MOST_SIDE: u32 = 8192;
 
@@ -17,6 +20,9 @@ usage: game [OPTION]...
   --car FILE       the car to drive; F5 reads it again
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
                    this is given more than once
+  --race N         race against 1 to 11 opponents: the start screen has a race beside the drive alone
+  --laps N         how many laps a race has, up to 20: 3 if left out
+  --strength N     of the opponents, from 0 to 100: 70 if left out
   --window         open in a window, whatever the settings say; F11 changes it at any time
   --no-abs         start with ABS off; 1 or the D-pad's left switches it at any time
   --no-tc          start with traction control off; 2 or the D-pad's right switches it at any time
@@ -35,7 +41,7 @@ usage: game [OPTION]...
   --measure        drive a lap without a window, and say how long the graphics card takes for an image
   --size WxH       the images' size for --measure, in pixels: 1920x1080 if left out
 For tests:
-  --go             start driving at once, and not on the start screen
+  --go             start driving at once, and not on the start screen. With --race, that is the race
   --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
   --fault-at-pause the simulation fails just as a pause opens
@@ -60,8 +66,18 @@ pub enum Task {
     Looks(String),
 }
 
+/// What a race is like.
+pub struct RaceOptions {
+    pub opponents: usize,
+    pub laps: u32,
+    /// From 0 to 100.
+    pub strength: f64,
+}
+
 pub struct Options {
     pub task: Task,
+    /// `None` offers no races.
+    pub race: Option<RaceOptions>,
     /// Of images without a window, in pixels.
     pub size: Option<(u32, u32)>,
     pub car: String,
@@ -112,8 +128,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut car = None;
     let mut track = None;
     let mut wants_plane = false;
+    let (mut opponents, mut laps, mut strength) = (None, 3, 70);
     let mut options = Options {
         task: Task::Play,
+        race: None,
         size: None,
         car: String::new(),
         cars: String::new(),
@@ -201,7 +219,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
             | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
-            | "--scale" | "--fail-upload" => {}
+            | "--scale" | "--fail-upload" | "--race" | "--laps" | "--strength" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -235,6 +253,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--frames" => options.frames = Some(number(name, &value)?),
             "--frame-rate" => options.least_frame_time = 1.0 / number(name, &value)?.max(1) as f64,
             "--fail-upload" => options.failing_upload = Some(number(name, &value)?),
+            "--race" => opponents = Some(within(name, &value, 1, MOST_OPPONENTS)?),
+            "--laps" => laps = within(name, &value, 1, MOST_LAPS)?,
+            "--strength" => strength = within(name, &value, 0, 100)?,
             "--stall" => options.stall_ms = number(name, &value)?,
             _ => match Script::named(&value) {
                 Some(script) => options.script = Some(script),
@@ -246,6 +267,14 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     options.car = car.unwrap_or(format!("{}/{DEFAULT_CAR}", options.cars));
     if !wants_plane {
         options.track = track.or(DEFAULT_TRACK.map(|file| format!("{content}/tracks/{file}")));
+    }
+    options.race = opponents.map(|count| RaceOptions {
+        opponents: count as usize,
+        laps: laps as u32,
+        strength: strength as f64,
+    });
+    if options.track.is_none() && options.race.is_some() {
+        return Err(String::from("--race needs a track"));
     }
     // Tests mustn't change the player's settings, and their recordings would push the driver's out.
     if options.script.is_none() {
@@ -288,5 +317,12 @@ fn number(name: &str, value: &str) -> Result<u64, String> {
     match value.parse::<u64>() {
         Ok(number) => Ok(number),
         Err(_) => Err(format!("{name} needs a whole number, not {value}")),
+    }
+}
+
+fn within(name: &str, value: &str, least: u64, most: u64) -> Result<u64, String> {
+    match value.parse::<u64>() {
+        Ok(number) if (least..=most).contains(&number) => Ok(number),
+        _ => Err(format!("{name} needs a whole number from {least} to {most}, not {value}")),
     }
 }

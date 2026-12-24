@@ -5,20 +5,25 @@
 //! `Step` where to go on. The car waits as long as any is open.
 
 mod controls;
+mod end_race;
 mod laps;
 mod pause;
 mod player;
 mod quit;
+mod results;
 mod sample;
 mod settings;
 mod setups;
 mod start;
 mod stopped;
 
+pub use results::ordinal;
+
 use crate::bodywork::CarShapes;
 use crate::game::Game;
 use input::Devices;
 use menu::{Answer, Device, Id, Item, Menu, Page, Place};
+use race::Phase as RacePhase;
 use session::Reading;
 use ::settings::Sheet;
 use tb_types::{Aids, CarInfo, Command, Event, Phase, Quad, Texture};
@@ -36,6 +41,10 @@ pub enum Screen {
     Stopped,
     /// Whether to quit.
     Quit,
+    /// Whether to end a race, for this.
+    EndRace(end_race::Next),
+    /// Of a race.
+    Results,
     /// Those with this car on this track.
     Laps,
     /// One of them, by its name.
@@ -103,7 +112,9 @@ impl Screen {
             Screen::Settings(sheet) => settings::page(sheet, game),
             Screen::Setups { is_driving } => setups::page(*is_driving, game),
             Screen::Stopped => stopped::page(game),
-            Screen::Quit => quit::page(),
+            Screen::Quit => quit::page(game),
+            Screen::EndRace(next) => end_race::page(*next),
+            Screen::Results => results::page(game),
             Screen::Laps => laps::page(game),
             Screen::Lap(name) => laps::page_of(name, game),
             Screen::Delete(name) => laps::question(name, game),
@@ -120,6 +131,8 @@ impl Screen {
             Screen::Setups { .. } => setups::answer(answer, game),
             Screen::Stopped => stopped::answer(answer),
             Screen::Quit => quit::answer(answer),
+            Screen::EndRace(next) => end_race::answer(*next, answer, game),
+            Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),
             Screen::Lap(name) => laps::answer_of(name, answer, game),
             Screen::Delete(name) => laps::answer_question(name, answer, game),
@@ -164,6 +177,16 @@ fn plain(answer: &Answer) -> Step {
     }
 }
 
+/// Another race, if there can be one. The player stays on the page otherwise, where a notice says why.
+fn race_again(game: &mut Game) -> Step {
+    if game.prepare_race() { Step::Drive(None) } else { Step::Stay }
+}
+
+/// To the start screen, or first to the question whether the race is to end.
+fn to_start_screen(game: &Game) -> Step {
+    if game.is_race_on() { Step::Open(Screen::EndRace(end_race::Next::StartScreen)) } else { Step::StartScreen }
+}
+
 /// A page on the left with these items, which the others change to what they need.
 fn side(title: &str, items: Vec<Item>) -> Page {
     Page {
@@ -192,6 +215,8 @@ pub struct Pages {
     stack: Vec<Open>,
     /// The epoch of the last fault that opened a page, so that it does so only once.
     seen_fault: Option<u64>,
+    /// The results of the present race have been open.
+    has_seen_results: bool,
 }
 
 impl Pages {
@@ -203,12 +228,16 @@ impl Pages {
         for (pad, kind) in pads {
             menu.meet(pad, kind);
         }
-        Pages { menu, stack: Vec::new(), seen_fault: None }
+        Pages { menu, stack: Vec::new(), seen_fault: None, has_seen_results: false }
     }
 
-    /// The car waits then.
     pub fn is_open(&self) -> bool {
         !self.stack.is_empty()
+    }
+
+    /// The car waits then. A race goes on behind its results, so that the others can finish.
+    pub fn holds_the_car(&self) -> bool {
+        self.stack.last().is_some_and(|open| !matches!(open.screen, Screen::Results))
     }
 
     /// Whether the player uses the mouse on a page, and so has to see it.
@@ -227,6 +256,10 @@ impl Pages {
         self.stack.first().is_some_and(|open| matches!(open.screen, Screen::Start))
     }
 
+    fn is_asking_to_quit(&self) -> bool {
+        self.stack.last().is_some_and(|open| matches!(open.screen, Screen::Quit))
+    }
+
     fn open(&mut self, screen: Screen) {
         if let Some(below) = self.stack.last_mut() {
             below.focus = self.menu.focus();
@@ -242,6 +275,16 @@ impl Pages {
             self.stack.clear();
             self.open(Screen::Stopped);
         }
+    }
+
+    /// Opens the results of a race once.
+    pub fn notice_results(&mut self, reading: &Reading) {
+        let are_open = reading.race.is_some_and(|race| race.are_results_open || race.phase == RacePhase::Ended);
+        if are_open && !self.has_seen_results {
+            self.stack.clear();
+            self.open(Screen::Results);
+        }
+        self.has_seen_results = are_open;
     }
 
     /// Takes in one event. What the car or the game is to do goes to `commands`. False if the game is to end.
@@ -292,9 +335,18 @@ impl Pages {
     /// One of the player's own controls. False if the game is to end.
     fn obey(&mut self, command: Command, game: &mut Game, commands: &mut Vec<Command>) -> bool {
         match command {
-            Command::Quit => false,
             // Not by a key that was hit by mistake at 200 km/h.
-            Command::Leave => !self.is_open(),
+            Command::Leave if !self.is_open() => true,
+            // The second time is the answer to the question.
+            Command::Quit | Command::Leave if game.is_race_on() && !self.is_asking_to_quit() => {
+                self.open(Screen::Quit);
+                true
+            }
+            Command::Quit | Command::Leave => false,
+            Command::Reset if !self.is_open() && game.is_race_on() => {
+                self.open(Screen::EndRace(end_race::Next::Race));
+                true
+            }
             Command::ToggleFullscreen | Command::ReloadCar => {
                 commands.push(command);
                 true

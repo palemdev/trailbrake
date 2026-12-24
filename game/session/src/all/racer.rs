@@ -1,0 +1,247 @@
+//! A race against drivers of the computer, on the car's thread.
+//!
+//! The race decides everything by itself: when it begins, who is put back where, and when it ends. This only gives it the
+//! player's orders at the right time. It gives no notes of laps, since others may have towed the player, and only a drive
+//! alone counts there.
+
+use race::{Fate, Order, Phase, Wish, MOST_CARS};
+use racecraft::Contest;
+use tb_types::{LapTimes, RawInput, Snapshot};
+use timing::{Details, Timer};
+
+use super::clock::Clock;
+use super::engine::{Engine, News, Orders, IDLE};
+use super::hands::Hands;
+use super::notes::Note;
+use super::others::Seen;
+use super::tape::Jump;
+use super::Timing;
+
+/// The place where a race is recorded. As for a `Tape`, none of this may touch a file or wait for long.
+pub trait RaceTape {
+    /// After each tick, with the orders that the people gave for it.
+    fn tick(&mut self, people: &[Order], contest: &Contest);
+
+    /// Nothing comes after this. It is called once, also if the race is left in the middle.
+    fn finish(&mut self, contest: &Contest);
+}
+
+/// Records nothing.
+impl RaceTape for () {
+    fn tick(&mut self, _people: &[Order], _contest: &Contest) {}
+
+    fn finish(&mut self, _contest: &Contest) {}
+}
+
+/// How one car does in the race.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Standing {
+    /// As in `OtherCar`.
+    pub number: usize,
+    pub fate: Fate,
+    /// Since the line at the start, and below 0 on the grid.
+    pub metres: f64,
+}
+
+/// How the race is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RaceNow {
+    pub phase: Phase,
+    /// Since the lights went out, in ticks.
+    pub time: u64,
+    /// How many the race has.
+    pub laps: u32,
+    /// The player's number.
+    pub player: usize,
+    /// From 3 s after the player's finish on. A driver has their car then.
+    pub are_results_open: bool,
+    /// From the first car to the last.
+    order: [Option<Standing>; MOST_CARS],
+}
+
+impl RaceNow {
+    fn of(contest: &Contest, player: usize) -> RaceNow {
+        let field = contest.field();
+        let mut order = [None; MOST_CARS];
+        for (row, &number) in order.iter_mut().zip(field.order()) {
+            let runner = &field.runners()[number];
+            *row = Some(Standing { number, fate: runner.fate(), metres: runner.progress().metres() });
+        }
+        RaceNow {
+            phase: field.phase(),
+            time: field.time(),
+            laps: contest.race().laps(),
+            player,
+            are_results_open: field.are_results_open(),
+            order,
+        }
+    }
+
+    /// All cars from the first to the last.
+    pub fn standings(&self) -> impl Iterator<Item = &Standing> {
+        self.order.iter().flatten()
+    }
+
+    /// From 1 on.
+    pub fn place(&self) -> usize {
+        self.standings().take_while(|car| car.number != self.player).count() + 1
+    }
+
+    /// The player's.
+    pub fn fate(&self) -> Fate {
+        self.standings().find(|car| car.number == self.player).map_or(Fate::Empty, |car| car.fate)
+    }
+}
+
+pub(super) struct Racer<T> {
+    pub(super) contest: Contest,
+    pub(super) player: usize,
+    pub(super) tape: T,
+    hands: Hands,
+    pub(super) clock: Clock,
+    /// The player's.
+    timer: Timer,
+    laps: LapTimes,
+    details: Details,
+    latest: Snapshot,
+    last_jump: Jump,
+    /// The next tick has to know.
+    wants_back: bool,
+    /// The last turn found the race paused or at its end. It begins like that, so that no shift from before counts.
+    is_held: bool,
+    is_finished: bool,
+    /// The player's car had a fault and isn't back on the road yet.
+    has_failed: bool,
+    /// Stays empty.
+    no_notes: Vec<Note>,
+    steps: u64,
+    faults: u64,
+}
+
+impl<T: RaceTape> Racer<T> {
+    /// For a race that hasn't begun yet. `None` if there is no person in it, or if it is on a track without laps.
+    pub(super) fn new(contest: Contest, tape: T, now: u64) -> Option<Racer<T>> {
+        let player = *contest.people().first()?;
+        let hands = Hands::new(&sim::info(contest.race().car(player)?));
+        let latest = *contest.field().runners()[player].snapshot();
+        let mut timer = Timer::new(contest.race().track().info());
+        let laps = timer.after(&latest);
+        Some(Racer {
+            player,
+            tape,
+            hands,
+            clock: Clock::new(now),
+            details: timer.details(),
+            timer,
+            laps,
+            latest,
+            last_jump: Jump::Start,
+            wants_back: false,
+            is_held: true,
+            is_finished: false,
+            has_failed: false,
+            no_notes: Vec::new(),
+            steps: 0,
+            faults: 0,
+            contest,
+        })
+    }
+
+    fn is_over(&self) -> bool {
+        self.contest.field().phase() == Phase::Ended
+    }
+
+    pub(super) fn news(&self, at: u64) -> News {
+        let field = self.contest.field();
+        let is_there = field.runners()[self.player].is_on_road();
+        News {
+            snapshot: self.latest,
+            at,
+            is_faulted: false,
+            laps: Some(self.laps),
+            details: self.details,
+            last_jump: self.last_jump,
+            reloads: 0,
+            has_rolled_over: is_there && sim::has_rolled_over(&field.states()[self.player]),
+            race: Some(RaceNow::of(&self.contest, self.player)),
+        }
+    }
+
+    fn tick(&mut self, raw: &RawInput) {
+        let input = self.hands.control(raw, &self.latest);
+        let wish = if std::mem::take(&mut self.wants_back) { Wish::PutBack } else { Wish::None };
+        let orders = [Order { input, wish }];
+        self.contest.step(&orders);
+        self.tape.tick(&orders, &self.contest);
+        self.steps += 1;
+        let field = self.contest.field();
+        self.follow(*field.runners()[self.player].snapshot(), field.together().results()[self.player].is_err());
+    }
+
+    /// Sees what has become of the player's car in a tick.
+    pub(super) fn follow(&mut self, latest: Snapshot, is_faulty: bool) {
+        if is_faulty {
+            self.faults += 1;
+            self.has_failed = true;
+        }
+        if latest.epoch != self.latest.epoch {
+            self.last_jump = if std::mem::take(&mut self.has_failed) { Jump::Fault } else { Jump::Recovery };
+            // Its shifts go on counting, since the race goes on.
+            self.hands.let_go();
+        }
+        self.latest = latest;
+        self.laps = self.timer.after(&latest);
+        self.details = self.timer.details();
+    }
+}
+
+impl<T: RaceTape> Engine for Racer<T> {
+    /// A race has no reset and no other car: whoever wants one starts another race.
+    fn turn(&mut self, now: u64, orders: Orders) -> Option<News> {
+        self.wants_back |= orders.wants_recovery;
+        if self.is_over() {
+            self.finish();
+        }
+        if orders.is_paused || self.is_over() {
+            self.is_held = true;
+            return None;
+        }
+        if self.is_held {
+            self.is_held = false;
+            self.clock.restart(now);
+            self.hands.ignore_shifts(&orders.raw);
+        }
+        let at = self.clock.take(now)?;
+        self.tick(&orders.raw);
+        Some(self.news(at))
+    }
+
+    fn next_turn(&self, now: u64) -> u64 {
+        if self.is_held { now + IDLE } else { self.clock.due() }
+    }
+
+    fn finish(&mut self) {
+        if !self.is_finished {
+            self.is_finished = true;
+            self.tape.finish(&self.contest);
+        }
+    }
+
+    /// None, as said at the top.
+    fn fresh_notes(&mut self) -> &mut Vec<Note> {
+        &mut self.no_notes
+    }
+
+    fn see_others(&self, others: &mut Vec<Seen>) {
+        others.clear();
+        for (number, runner) in self.contest.field().runners().iter().enumerate() {
+            if number != self.player {
+                others.push(Seen { number, is_there: runner.is_on_road(), snapshot: *runner.snapshot() });
+            }
+        }
+    }
+
+    fn timing(&self) -> Timing {
+        Timing { steps: self.steps, dropped: self.clock.dropped, faults: self.faults, longest_step_us: 0 }
+    }
+}

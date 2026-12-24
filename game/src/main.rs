@@ -13,6 +13,7 @@ mod options;
 mod painter;
 mod picture;
 mod play;
+mod racing;
 mod recording;
 mod rumble;
 mod screens;

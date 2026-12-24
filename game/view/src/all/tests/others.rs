@@ -1,0 +1,135 @@
+//! Other cars beside the player's.
+
+use super::world::{draw_of, eye_of, on_scenery};
+use super::*;
+
+const OTHER_BODY: Mesh = Mesh(61);
+const OTHER_GLASS: Mesh = Mesh(62);
+
+/// A viewer that shows the others in shapes of their own, and the player's car at x = 0.
+fn stage() -> (Viewer, Snapshot) {
+    let mut viewer = on_scenery();
+    let CarShapes { pieces, places } = meshes_of(&car());
+    let other = |(part, mesh): (Part, Mesh)| match part {
+        Part::Body => (part, OTHER_BODY),
+        Part::Glass => (part, OTHER_GLASS),
+        _ => (part, mesh),
+    };
+    viewer.set_other_shapes(CarShapes { pieces: pieces.into_iter().map(other).collect(), places });
+    (viewer, moved(&at_rest(), vec3(0.0, 0.0, 7.0)))
+}
+
+fn at(own: &Snapshot, x: f64, y: f64) -> Other {
+    let latest = Snapshot { epoch: 70, ..moved(own, vec3(x, y, 0.0)) };
+    Other { previous: latest, latest, solid: 1.0 }
+}
+
+fn count(picture: &Picture, mesh: Mesh) -> usize {
+    picture.draws.iter().filter(|draw| draw.mesh == mesh).count()
+}
+
+#[test]
+fn others_stand_where_they_are_and_change_nothing_else() {
+    let (mut viewer, own) = stage();
+    let alone = look(&mut viewer, &own, FRAME);
+    viewer.set_others([at(&own, 20.0, 3.0), at(&own, 40.0, -3.0)]);
+    let picture = look(&mut viewer, &own, 0.0);
+    let eye = eye_of(&picture, &own);
+    let bodies: Vec<&Draw> = picture.draws.iter().filter(|draw| draw.mesh == OTHER_BODY).collect();
+    assert!(bodies.len() == 2 && is_finite(&picture));
+    // The furthest one first.
+    assert!(are_near(place_of(bodies[0]), vec3(40.0, -3.0, 7.5) - eye, 1e-5));
+    assert!(are_near(place_of(bodies[1]), vec3(20.0, 3.0, 7.5) - eye, 1e-5));
+    assert!(bodies.iter().all(|draw| draw.tint == WHITE && draw.flags & (Draw::GHOST | Draw::UNSEEN) == 0));
+    // Without them, it is the picture from before.
+    viewer.set_others([]);
+    let again = look(&mut viewer, &own, 0.0);
+    assert!(again.draws.len() == alone.draws.len() && count(&again, OTHER_BODY) == 0);
+    let of_own = |picture: &Picture| draw_of(picture, BODY_MESH).map(|draw| (draw.transform, draw.flags));
+    assert!(of_own(&again) == of_own(&picture));
+}
+
+/// The player's share goes with their snapshots, but their epochs are their own.
+#[test]
+fn others_move_between_their_ticks_but_never_slide_across_an_epoch() {
+    let (mut viewer, own) = stage();
+    let mut other = at(&own, 20.0, 0.0);
+    other.previous = moved(&other.latest, vec3(-1.0, 0.0, 0.0));
+    let x = |viewer: &mut Viewer, other: &Other, share: f64| {
+        viewer.set_others([other.clone()]);
+        let picture = viewer.look(&own, &own, share, 0.0, SIZE);
+        place_of(draw_of(&picture, OTHER_BODY).unwrap()).x + eye_of(&picture, &own).x
+    };
+    assert!(near(x(&mut viewer, &other, 0.25), 19.25, 1e-4) && near(x(&mut viewer, &other, 1.0), 20.0, 1e-4));
+    other.previous.epoch = 69;
+    assert!(near(x(&mut viewer, &other, 0.25), 20.0, 1e-4));
+}
+
+/// The smallest map goes with the player's car and has 8 m to each side. Whoever is further away is in the larger ones.
+#[test]
+fn others_throw_shadows_into_the_maps_that_they_reach() {
+    let (mut viewer, own) = stage();
+    let flags = |viewer: &mut Viewer, x: f64, y: f64| {
+        viewer.set_others([at(&own, x, y)]);
+        let picture = look(viewer, &own, 0.0);
+        draw_of(&picture, OTHER_BODY).map(|draw| draw.flags)
+    };
+    let [near, middle, far] = Draw::MAPS;
+    assert!(flags(&mut viewer, 3.0, 3.0) == Some(near | middle | far));
+    assert!(flags(&mut viewer, 30.0, 0.0) == Some(middle | far));
+    assert!(flags(&mut viewer, 150.0, 0.0) == Some(far));
+    // Its middle is outside of the smallest map here, but its nose isn't. A bit further, nothing of it is inside.
+    let reach = |viewer: &mut Viewer, y: f64| flags(viewer, 0.0, y).unwrap() & near != 0;
+    let edge = (0..200).map(|i| 0.1 * i as f64).find(|&y| !reach(&mut viewer, y)).unwrap();
+    assert!(edge > 14.0, "{edge}");
+    // Behind the camera, only its shadow is left, and further away nothing.
+    let behind = flags(&mut viewer, -15.0, 0.0).unwrap();
+    assert!(behind & Draw::UNSEEN != 0 && behind & middle != 0);
+    assert!(flags(&mut viewer, -900.0, 0.0).is_none());
+    viewer.set_others([at(&own, -15.0, 0.0)]);
+    let picture = look(&mut viewer, &own, 0.0);
+    assert!(count(&picture, OTHER_GLASS) == 0 && count(&picture, LAMPS) + count(&picture, DARK_LAMPS) == 0);
+}
+
+/// All that one sees through comes last, and the nearer the later.
+#[test]
+fn glass_goes_from_the_furthest_car_to_the_nearest() {
+    for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+        let (mut viewer, own) = stage();
+        // The chase camera is behind the player's car, and the first of these is between them.
+        let cars = [at(&own, -3.0, 0.0), at(&own, 20.0, 0.0), at(&own, 40.0, 0.0)];
+        viewer.set_others(order.map(|i| cars[i].clone()));
+        let picture = look(&mut viewer, &own, FRAME);
+        let eye = eye_of(&picture, &own);
+        let first = picture.draws.iter().position(|draw| draw.flags == Draw::GLASS).unwrap();
+        let glass = &picture.draws[first..];
+        assert!(glass.iter().all(|draw| draw.flags == Draw::GLASS));
+        let places: Vec<f64> = glass.iter().map(|draw| (place_of(draw) + eye).x.round()).collect();
+        assert!(places == [40.0, 20.0, 0.0, -3.0], "{places:?}");
+        assert!(glass[2].mesh == WINDSCREEN);
+    }
+}
+
+#[test]
+fn whoever_fades_is_seen_through_and_then_gone() {
+    let (mut viewer, own) = stage();
+    viewer.set_others([Other { solid: 0.3, ..at(&own, 20.0, 0.0) }, at(&own, 30.0, 0.0)]);
+    let picture = look(&mut viewer, &own, FRAME);
+    let bodies: Vec<&Draw> = picture.draws.iter().filter(|draw| draw.mesh == OTHER_BODY).collect();
+    assert!(bodies.len() == 2 && bodies[0].flags & Draw::GHOST == 0);
+    assert!(bodies[1].flags == Draw::GHOST && bodies[1].tint == [1.0, 1.0, 1.0, 0.3]);
+    // Only the solid one has glass, and nothing solid comes after the first that one sees through.
+    assert!(count(&picture, OTHER_GLASS) == 1);
+    let first = picture.draws.iter().position(|draw| draw.flags & (Draw::GHOST | Draw::GLASS) != 0).unwrap();
+    assert!(picture.draws[first..].iter().all(|draw| draw.flags & (Draw::GHOST | Draw::GLASS) != 0));
+    // It throws no shadow, so nothing of it is left behind the camera. More than solid is solid.
+    viewer.set_others([Other { solid: 0.3, ..at(&own, -15.0, 0.0) }]);
+    assert!(count(&look(&mut viewer, &own, FRAME), OTHER_BODY) == 0);
+    viewer.set_others([Other { solid: 1.5, ..at(&own, 20.0, 0.0) }]);
+    let picture = look(&mut viewer, &own, FRAME);
+    assert!(count(&picture, OTHER_BODY) == 1 && count(&picture, OTHER_GLASS) == 1);
+    for solid in [0.0, -1.0, f64::NAN] {
+        viewer.set_others([Other { solid, ..at(&own, 20.0, 0.0) }]);
+        assert!(count(&look(&mut viewer, &own, FRAME), OTHER_BODY) == 0);
+    }
+}

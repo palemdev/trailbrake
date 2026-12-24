@@ -117,7 +117,9 @@ pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, pose: &Pose
                 add(&whole(body.position + body.orientation.rotate(steering_wheel), orientation), look.flags);
             }
             // On the skin, whose shadow is enough.
-            Part::Lamps { are_lit } if *are_lit == brakes => add(&body, look.flags & Draw::GHOST),
+            Part::Lamps { are_lit } if *are_lit == brakes && look.flags & Draw::UNSEEN == 0 => {
+                add(&body, look.flags & Draw::GHOST)
+            }
             Part::Lamps { .. } | Part::Glass => {}
             Part::Wheels(which) => {
                 for (wheel, is_one) in pose.wheels.iter().zip(which) {

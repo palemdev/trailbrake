@@ -15,6 +15,7 @@ mod hull;
 mod landmarks;
 mod light;
 mod mesh;
+mod others;
 mod place;
 mod pose;
 mod scenery;
@@ -34,9 +35,11 @@ use light::Underside;
 use math::{clamp, vec3, Vec3, IDENTITY};
 use place::Place;
 use pose::Pose;
+use others::Standing;
 use shadows::Shadows;
 use site::{Footing, Site};
 pub use car::{generated, lit, CarShapes, Part, Places, FRONT, REAR};
+pub use others::Other;
 use tb_types::{Camera, CarInfo, Draw, LineVertex, Mesh, Plane, Road, Segment, Shape, Snapshot};
 
 /// Towards the sun: (-6, 6, 7) / 11, whose length is 1. It stands 40 degrees high in the afternoon, so that slopes and
@@ -136,6 +139,9 @@ pub struct Viewer {
     land_height: f64,
     has_motion: bool,
     ghost: Option<Ghost>,
+    others: Vec<Other>,
+    /// Of all others.
+    other_shapes: CarShapes<Mesh>,
     /// Where the camera was in the last picture.
     eye: Option<Vec3>,
     /// These are `None` until the first call of `look`.
@@ -153,6 +159,7 @@ impl Viewer {
             tripod: None,
             post: None,
             car: car.clone(),
+            other_shapes: shapes.clone(),
             shapes,
             world,
             landmarks: landmarks::all(),
@@ -160,6 +167,7 @@ impl Viewer {
             land_height: 0.0,
             has_motion: true,
             ghost: None,
+            others: Vec::new(),
             eye: None,
             follow: None,
             feel: None,
@@ -182,6 +190,17 @@ impl Viewer {
     /// The ghost is there until this is called again.
     pub fn set_ghost(&mut self, ghost: Option<Ghost>) {
         self.ghost = ghost;
+    }
+
+    /// What the others look like, from now on. At first they look like the player's car.
+    pub fn set_other_shapes(&mut self, shapes: CarShapes<Mesh>) {
+        self.other_shapes = shapes;
+    }
+
+    /// Those that are there until this is called again, in any order.
+    pub fn set_others(&mut self, others: impl IntoIterator<Item = Other>) {
+        self.others.clear();
+        self.others.extend(others);
     }
 
     /// Where the camera was in the last picture, in the world.
@@ -244,9 +263,9 @@ impl Viewer {
     ) -> Picture {
         let pose = pose_between(previous, latest, share);
         if self.scenery.is_empty() {
-            self.paint(&Plane::FLAT, &pose, latest, frame_time, size)
+            self.paint(&Plane::FLAT, &pose, latest, share, frame_time, size)
         } else {
-            self.paint(road, &pose, latest, frame_time, size)
+            self.paint(road, &pose, latest, share, frame_time, size)
         }
     }
 
@@ -255,6 +274,7 @@ impl Viewer {
         road: &R,
         pose: &Pose,
         latest: &Snapshot,
+        share: f64,
         frame_time: f64,
         size: (u32, u32),
     ) -> Picture {
@@ -295,12 +315,20 @@ impl Viewer {
         let light = light::light(eye.position, &shadows, &Underside { middle, orientation, half });
         Picture {
             camera: camera::camera(&eye, &lens, light),
-            draws: self.draws(pose, latest, &eye, &lens, &shadows),
+            draws: self.draws(pose, latest, share, &eye, &lens, &shadows),
             lines: if has_scenery { Vec::new() } else { ground::grid(&eye, lens.pixels, pose.body.velocity) },
         }
     }
 
-    fn draws(&self, pose: &Pose, latest: &Snapshot, eye: &Eye, lens: &Lens, shadows: &Shadows) -> Vec<Draw> {
+    fn draws(
+        &self,
+        pose: &Pose,
+        latest: &Snapshot,
+        share: f64,
+        eye: &Eye,
+        lens: &Lens,
+        shadows: &Shadows,
+    ) -> Vec<Draw> {
         let mut draws = Vec::new();
         let still = |position: Vec3| Place { position, orientation: IDENTITY, scale: vec3(1.0, 1.0, 1.0) };
         if self.scenery.is_empty() {
@@ -311,6 +339,8 @@ impl Viewer {
         let is_inside = self.tripod.is_none() && self.post.is_none() && self.angle == Angle::Cockpit;
         let driver = if is_inside { CASTS | Draw::UNSEEN } else { CASTS };
         car::draws(&mut draws, &self.shapes, pose, latest, eye.position, &Look { flags: CASTS, driver, tint: WHITE });
+        let others = others::standing(&self.others, share, eye, lens, shadows);
+        others::draws(&mut draws, &self.other_shapes, &others, eye.position);
         if self.scenery.is_empty() {
             for landmark in &self.landmarks {
                 let foot = vec3(landmark.x, landmark.y, 0.0);
@@ -331,12 +361,16 @@ impl Viewer {
             draws.push(Draw::new(self.world.land, place::matrix(&land), WHITE));
         }
         draws.push(Draw::new(self.world.sky, place::matrix(&still(math::ZERO)), WHITE));
-        self.see_through_draws(&mut draws, pose, eye.position);
+        self.see_through_draws(&mut draws, pose, &others, eye.position);
         draws
     }
 
-    /// The ghost and the windscreen. The nearer one has to come last.
-    fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, eye: Vec3) {
+    /// The ghost, the windscreens and whoever one sees through. The nearer one has to come last.
+    fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], eye: Vec3) {
+        let own = (pose.body.position - eye).length();
+        // They go from the furthest to the nearest.
+        let nearer = others.iter().position(|other| other.distance < own).unwrap_or(others.len());
+        others::see_through_draws(draws, &self.other_shapes, &others[..nearer], eye);
         let mut ghost = Vec::new();
         let mut is_nearer = false;
         if let Some(Ghost { car, solid }) = &self.ghost {
@@ -345,7 +379,7 @@ impl Viewer {
                 let tint = [1.0, 1.0, 1.0, clamp(*solid, 0.0, 1.0) as f32];
                 let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint };
                 car::draws(&mut ghost, &self.shapes, &place, car, eye, &look);
-                is_nearer = (place.body.position - eye).length() < (pose.body.position - eye).length();
+                is_nearer = (place.body.position - eye).length() < own;
             }
         }
         if !is_nearer {
@@ -353,6 +387,7 @@ impl Viewer {
         }
         car::glass(draws, &self.shapes, pose, eye);
         draws.append(&mut ghost);
+        others::see_through_draws(draws, &self.other_shapes, &others[nearer..], eye);
     }
 }
 

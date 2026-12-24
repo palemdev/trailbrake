@@ -1,4 +1,4 @@
-//! Records each drive into a file of its own, for `sim/replay` to play back.
+//! Records each drive into a file of its own, for `sim/replay` to play back, and each race for `sim/race/tape`.
 //!
 //! The car's thread hands over a block once a second and never waits for the disk: a thread of its own writes. If that
 //! fails, the game says so once, this drive goes on without a recording, and the next one tries again. A game that ends
@@ -6,7 +6,9 @@
 
 use crate::complain;
 use replay::{CarFile, Header, Recorder, TrackFile};
-use session::{Jump, Tape};
+use race::Order;
+use racecraft::Contest;
+use session::{Jump, RaceTape, Tape};
 use sim::State;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Write};
@@ -15,13 +17,15 @@ use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tb_types::ControlInput;
 
-/// The folder keeps so many recordings, and the oldest ones go.
+/// The folder keeps so many recordings of each kind, and the oldest ones go.
 const KEPT: usize = 100;
-const ENDING: &str = ".replay";
+const DRIVES: &str = ".replay";
+const RACES: &str = ".race";
 /// If the name of this second is taken, so many later ones are tried.
 const LATER: u64 = 10;
 
 /// What a recording begins with, apart from the car.
+#[derive(Clone)]
 pub struct Label {
     pub track: TrackFile,
     /// For the recording's own name.
@@ -42,10 +46,15 @@ struct Exchange {
 
 type Shared = Arc<(Mutex<Exchange>, Condvar)>;
 
+/// The car's thread's end of the exchange. The writer ends some time after this is dropped.
+struct Outlet {
+    shared: Shared,
+}
+
 /// The end in the hands of the car's thread. The last recording is complete when it is dropped.
 pub struct Recording {
     label: Label,
-    shared: Shared,
+    outlet: Outlet,
     /// False without a folder.
     is_on: bool,
     /// The number of this drive, from 1 on.
@@ -85,15 +94,59 @@ impl Drop for Writer {
     }
 }
 
+/// The same for one race.
+pub struct RaceRecording {
+    outlet: Outlet,
+    /// `None` without a folder, and once there is nothing more to record.
+    recorder: Option<tape::Recorder>,
+}
+
 /// `None` as the folder records nothing.
 pub fn start(folder: &Option<String>, label: Label) -> (Recording, Option<Writer>) {
+    let (outlet, writer) = open(folder, &label.track_name, DRIVES);
+    (Recording { label, outlet, is_on: folder.is_some(), drive: 0, recorder: None }, writer)
+}
+
+/// For a race that begins as `header` says.
+pub fn start_race(folder: &Option<String>, track: &str, header: &tape::Header) -> (RaceRecording, Option<Writer>) {
+    let (outlet, writer) = open(folder, track, RACES);
+    let recorder = if folder.is_some() { Some(tape::Recorder::new(header)) } else { None };
+    (RaceRecording { outlet, recorder }, writer)
+}
+
+fn open(folder: &Option<String>, track: &str, ending: &'static str) -> (Outlet, Option<Writer>) {
     let exchange = Exchange { full: Vec::new(), empty: Vec::new(), is_finished: false, failed: None };
     let shared: Shared = Arc::new((Mutex::new(exchange), Condvar::new()));
     let writer = folder.clone().map(|folder| {
-        let (theirs, track) = (shared.clone(), label.track_name.clone());
-        Writer { thread: Some(thread::spawn(move || write(&folder, &track, &theirs))), shared: shared.clone() }
+        let (theirs, track) = (shared.clone(), String::from(track));
+        Writer { thread: Some(thread::spawn(move || write(&folder, &track, ending, &theirs))), shared: shared.clone() }
     });
-    (Recording { label, shared, is_on: folder.is_some(), drive: 0, recorder: None }, writer)
+    (Outlet { shared }, writer)
+}
+
+impl Outlet {
+    /// Gives a used block for the next one, if there is one. False if this drive's file can't be written, so that no more
+    /// blocks are wanted.
+    fn send(&self, drive: u64, block: Vec<u8>) -> (bool, Option<Vec<u8>>) {
+        let (exchange, bell) = &*self.shared;
+        let mut held = exchange.lock().unwrap();
+        if held.failed == Some(drive) {
+            return (false, None);
+        }
+        held.full.push((drive, block));
+        let empty = held.empty.pop();
+        drop(held);
+        bell.notify_one();
+        (true, empty)
+    }
+}
+
+impl Drop for Outlet {
+    fn drop(&mut self) {
+        let (exchange, bell) = &*self.shared;
+        exchange.lock().unwrap().is_finished = true;
+        bell.notify_one();
+    }
 }
 
 impl Recording {
@@ -108,17 +161,10 @@ impl Recording {
 
     fn hand_over(&mut self, block: Option<Vec<u8>>) {
         let Some(block) = block else { return };
-        let (exchange, bell) = &*self.shared;
-        let mut held = exchange.lock().unwrap();
-        if held.failed == Some(self.drive) {
-            drop(held);
+        let (is_wanted, empty) = self.outlet.send(self.drive, block);
+        if !is_wanted {
             self.recorder = None;
-            return;
         }
-        held.full.push((self.drive, block));
-        let empty = held.empty.pop();
-        drop(held);
-        bell.notify_one();
         if let (Some(recorder), Some(empty)) = (&mut self.recorder, empty) {
             recorder.reuse(empty);
         }
@@ -168,9 +214,27 @@ impl Tape for Recording {
 impl Drop for Recording {
     fn drop(&mut self) {
         self.end();
-        let (exchange, bell) = &*self.shared;
-        exchange.lock().unwrap().is_finished = true;
-        bell.notify_one();
+    }
+}
+
+impl RaceTape for RaceRecording {
+    fn tick(&mut self, people: &[Order], contest: &Contest) {
+        let Some(recorder) = &mut self.recorder else { return };
+        let Some(block) = recorder.tick(people, contest) else { return };
+        match self.outlet.send(1, block) {
+            (true, Some(empty)) => recorder.reuse(empty),
+            (true, None) => {}
+            (false, _) => self.recorder = None,
+        }
+    }
+
+    /// A race that nobody has begun leaves no file.
+    fn finish(&mut self, contest: &Contest) {
+        if let Some(recorder) = self.recorder.take() {
+            if recorder.ticks() > 0 {
+                self.outlet.send(1, recorder.finish(contest));
+            }
+        }
     }
 }
 
@@ -182,7 +246,7 @@ struct Open {
 }
 
 /// The thread's whole life. A file begins with a drive's first block. Gives the paths of all files.
-fn write(folder: &str, track: &str, shared: &Shared) -> Vec<String> {
+fn write(folder: &str, track: &str, ending: &str, shared: &Shared) -> Vec<String> {
     let (exchange, bell) = &**shared;
     let mut paths = Vec::new();
     let mut open: Option<Open> = None;
@@ -204,8 +268,8 @@ fn write(folder: &str, track: &str, shared: &Shared) -> Vec<String> {
             if failed == Some(*drive) {
                 continue;
             }
-            if let Err(message) = append(folder, track, &mut open, &mut paths, *drive, block) {
-                complain(&format!("this drive isn't recorded: {message}"));
+            if let Err(message) = append(folder, track, ending, &mut open, &mut paths, *drive, block) {
+                complain(&format!("this {} isn't recorded: {message}", if ending == RACES { "race" } else { "drive" }));
                 if open.take().is_some_and(|open| open.drive == *drive) {
                     paths.pop();
                 }
@@ -223,6 +287,7 @@ fn write(folder: &str, track: &str, shared: &Shared) -> Vec<String> {
 fn append(
     folder: &str,
     track: &str,
+    ending: &str,
     open: &mut Option<Open>,
     paths: &mut Vec<String>,
     drive: u64,
@@ -231,7 +296,7 @@ fn append(
     if open.as_ref().is_none_or(|open| open.drive != drive) {
         // The one before is complete, also if this one can't be made.
         *open = None;
-        let (file, path) = create(folder, track)?;
+        let (file, path) = create(folder, track, ending)?;
         paths.push(path.clone());
         *open = Some(Open { drive, file, path });
     }
@@ -244,16 +309,16 @@ fn append(
 }
 
 /// A new file with a name of its own. Two drives, or two games, may begin in the same second.
-fn create(folder: &str, track: &str) -> Result<(File, String), String> {
+fn create(folder: &str, track: &str, ending: &str) -> Result<(File, String), String> {
     fs::create_dir_all(folder).map_err(|error| format!("can't make the folder {folder}: {error}"))?;
     let now = seconds_since_1970();
     let mut message = String::new();
     for later in 0..=LATER {
-        let name = name(now + later, track);
+        let name = name(now + later, track, ending);
         let path = format!("{folder}/{name}");
         match File::create_new(&path) {
             Ok(file) => {
-                make_room(folder, &name);
+                make_room(folder, &name, ending);
                 return Ok((file, path));
             }
             Err(error) => {
@@ -267,15 +332,15 @@ fn create(folder: &str, track: &str) -> Result<(File, String), String> {
     Err(message)
 }
 
-/// Takes the oldest recordings away, so that `KEPT` stay, and `new` among them whatever its name. A file that somebody
+/// Takes the oldest recordings of this kind away, so that `KEPT` stay, and `new` among them whatever its name. A file that somebody
 /// renamed isn't one of them. It doesn't matter if that fails.
-fn make_room(folder: &str, new: &str) {
+fn make_room(folder: &str, new: &str, ending: &str) {
     let Ok(entries) = fs::read_dir(folder) else { return };
     let mut names = Vec::new();
     for entry in entries {
         let Ok(entry) = entry else { continue };
         let Ok(name) = entry.file_name().into_string() else { continue };
-        if is_our_name(&name) && name != new {
+        if is_our_name(&name, ending) && name != new {
             names.push(name);
         }
     }
@@ -292,8 +357,8 @@ fn seconds_since_1970() -> u64 {
 }
 
 /// Such as `2026-12-23-141530Z-falkenbruch.replay`.
-fn name(seconds: u64, track: &str) -> String {
-    format!("{}-{track}{ENDING}", stamp(seconds))
+fn name(seconds: u64, track: &str, ending: &str) -> String {
+    format!("{}-{track}{ending}", stamp(seconds))
 }
 
 /// The time of now for the name of a file.
@@ -331,10 +396,10 @@ pub fn ago(seconds: u64) -> String {
     }
 }
 
-fn is_our_name(name: &str) -> bool {
+fn is_our_name(name: &str, ending: &str) -> bool {
     const PATTERN: &[u8] = b"0000-00-00-000000Z-";
     let bytes = name.as_bytes();
-    if bytes.len() < PATTERN.len() || !name.ends_with(ENDING) {
+    if bytes.len() < PATTERN.len() || !name.ends_with(ending) {
         return false;
     }
     for i in 0..PATTERN.len() {

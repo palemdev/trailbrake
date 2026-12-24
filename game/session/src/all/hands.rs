@@ -1,0 +1,69 @@
+//! What the driver does, as the car gets it. This is the one place where a `RawInput` becomes a `ControlInput`, for a drive
+//! alone and for a race.
+
+use input::{Filter, Motion, Shifter};
+use tb_types::{CarInfo, ControlInput, RawInput, Snapshot, DT};
+
+/// Counts the presses that are meant for the car. The devices' count also has those from before this run and from
+/// pauses.
+struct Presses {
+    seen: u32,
+    count: u32,
+}
+
+impl Presses {
+    fn after(seen: u32) -> Presses {
+        Presses { seen, count: 0 }
+    }
+
+    fn take(&mut self, now: u32) -> u32 {
+        self.count = self.count.wrapping_add(now.wrapping_sub(self.seen));
+        self.seen = now;
+        self.count
+    }
+
+    fn ignore(&mut self, now: u32) {
+        self.seen = now;
+    }
+}
+
+pub(super) struct Hands {
+    filter: Filter,
+    shifter: Shifter,
+    up: Presses,
+    down: Presses,
+}
+
+impl Hands {
+    pub(super) fn new(car: &CarInfo) -> Hands {
+        Hands { filter: Filter::new(car), shifter: Shifter::new(car), up: Presses::after(0), down: Presses::after(0) }
+    }
+
+    /// Once per tick, before the step. `latest` is the car at the end of the last tick.
+    pub(super) fn control(&mut self, raw: &RawInput, latest: &Snapshot) -> ControlInput {
+        let counted =
+            RawInput { shift_up: self.up.take(raw.shift_up), shift_down: self.down.take(raw.shift_down), ..*raw };
+        let motion = Motion::of(latest);
+        let (shift_up, shift_down) = self.shifter.step(&counted, latest, &motion, DT);
+        ControlInput { shift_up, shift_down, ..self.filter.step(&counted, &motion, DT) }
+    }
+
+    /// The shifts up to now came in a pause, and don't count.
+    pub(super) fn ignore_shifts(&mut self, raw: &RawInput) {
+        self.up.ignore(raw.shift_up);
+        self.down.ignore(raw.shift_down);
+    }
+
+    /// For a car that stands somewhere else and counts its shifts from 0 again.
+    pub(super) fn begin(&mut self, raw: &RawInput) {
+        self.filter.release();
+        self.shifter.release();
+        self.up = Presses::after(raw.shift_up);
+        self.down = Presses::after(raw.shift_down);
+    }
+
+    /// For a car that stands somewhere else but goes on counting its shifts, as in a race.
+    pub(super) fn let_go(&mut self) {
+        self.filter.release();
+    }
+}

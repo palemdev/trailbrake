@@ -134,10 +134,12 @@ impl Rim {
             self.angle = Some(angle);
             return;
         };
-        self.same = (self.same + dt).min(LONGEST_REPORT);
+        self.same += dt;
         if angle != last {
-            self.turn((angle - last) / self.same, self.same);
-            (self.before, self.same) = (self.same, 0.0);
+            // After a rest, nobody knows when in that time it began.
+            self.before = self.same.min(LONGEST_REPORT);
+            self.turn((angle - last) / self.before, self.before);
+            self.same = 0.0;
         } else if self.same > OVERDUE * self.before {
             self.turn(0.0, dt);
         }

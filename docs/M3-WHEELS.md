@@ -292,6 +292,8 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 
 One more came up afterwards, through a ride on a computer that was too busy: the rim's rate was taken anew every ms, also if the device had told nothing new. With a report only every 8 or 16 ms, which older wheels may have, it fell and rose between two of them. With a wrong direction, only 12 of 48 made-up wheels were locked, and the rim reached 2300 °/s. The rate now comes from the time between two reports, and `simlab/wheel` tries slow ones too.
 
+The backend's tests in a Linux container (debian:sid) found another: the first force that a Linux build gives to the wheel had no certain strength, since GCC from version 15 on clears only the first member of a union by `{ 0 }`. It is now cleared as a whole.
+
 New tests and rides are for 17 of the 22 bugs that mattered. **Not covered yet:** a pedal's state that a new drive forgets, a running test that a new drive doesn't clear (its page can't be left for one), one of two ways in which a refused motor counts, and the settling time of 50 ms.
 
 **What stays, and has no remedy in the game:** a player who says 2 N m for a base of 25 and holds the rim during the test feels up to 19 N m. The page asks for the real number and for hands off, and says why.

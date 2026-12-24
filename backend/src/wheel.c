@@ -162,7 +162,9 @@ static void force_open(Force *force, SDL_Joystick *joystick) {
         if ((SDL_GetHapticFeatures(force->haptic) & SDL_HAPTIC_CONSTANT) != 0) {
             // It lasts until it is changed. Changing the direction restarts the effect on some devices, so only the
             // level ever changes, and its sign is the direction.
-            force->data = (SDL_HapticEffect){ 0 };
+            // Not by `{ 0 }`: this is a union, and from version 15 on GCC then clears only its first member. The rest,
+            // such as the level, would be whatever was there before.
+            SDL_zero(force->data);
             force->data.type = SDL_HAPTIC_CONSTANT;
             force->data.constant.direction.type = SDL_HAPTIC_STEERING_AXIS;
             force->data.constant.length = SDL_HAPTIC_INFINITY;
@@ -296,7 +298,8 @@ static Slot *find(SDL_JoystickID id) {
 static void call_the_next(void) {
     for (size_t i = 0; i < SDL_arraysize(waiting); i++) {
         if (waiting[i] == 0) continue;
-        SDL_Event event = { 0 };
+        SDL_Event event;
+        SDL_zero(event);
         event.type = SDL_EVENT_JOYSTICK_ADDED;
         event.jdevice.which = waiting[i];
         waiting[i] = 0;

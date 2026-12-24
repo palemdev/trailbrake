@@ -62,6 +62,22 @@ fn the_rate_holds_between_two_reports() {
 }
 
 #[test]
+fn a_jerk_after_a_rest_ends_too() {
+    for rest in [0, 1, 49, 50, 51, 5000] {
+        let mut rim = rim_at(TUNING, 0.0);
+        for _ in 0..rest {
+            rim.see(0.0, 1e-3);
+        }
+        rim.see(0.5, 1e-3);
+        assert!(rim.rate() > 0.0);
+        for _ in 0..200 {
+            rim.see(0.5, 1e-3);
+        }
+        assert!(rim.rate() < 1e-3, "{rest}: {}", rim.rate());
+    }
+}
+
+#[test]
 fn past_the_lock_there_is_a_spring() {
     let past = |angle: f64| rim_at(TUNING, angle).push(0.0, 0.0).torque;
     assert!(past(7.8) == 0.0 && past(-7.8) == 0.0);

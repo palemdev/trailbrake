@@ -110,6 +110,21 @@ pub struct Wheel {
     pub condition: f64,
     /// What it stands on, or would if it touched the ground.
     pub surface: SurfaceKind,
+    /// Those of the kerb below it.
+    pub ribs: Ribs,
+}
+
+/// The ribs that a wheel rolls over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ribs {
+    /// From valley to top in m, 0 up to that of the kerb at its ends and its edges. It is 0 on all that has no ribs.
+    pub height: f64,
+    /// How many the wheel crosses in a second, never negative. It is 0 without ribs, and along them.
+    pub rate: f64,
+}
+
+impl Ribs {
+    pub const NONE: Ribs = Ribs { height: 0.0, rate: 0.0 };
 }
 
 impl Wheel {

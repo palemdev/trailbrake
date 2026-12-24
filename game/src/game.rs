@@ -161,7 +161,7 @@ impl<'a> Game<'a> {
         let most = Duration::from_millis(LAST_SAVE_MS);
         // A page that is still open closes now. The next game gives the car what is chosen there.
         self.setups.close(&self.store);
-        let is_saved = self.keeper.finish(&self.store, &self.settings, most);
+        let is_saved = self.keeper.finish(&self.store, &mut self.settings, most);
         let Game { session, mut notes, writer, mut laps, store, .. } = self;
         let timing = session.stop(&mut notes);
         log_laps(&notes);
@@ -216,7 +216,7 @@ impl<'a> Game<'a> {
         }
         // The session's next car, also if that is still on its way.
         let last = laps::Car::clone(self.laps.last_car());
-        self.laps.expect_car(Arc::new(laps::Car { info: info.clone(), setup: self.setups.written(), ..last }));
+        self.laps.expect_car(Arc::new(laps::Car { info: info.clone(), setup: self.setups.dressed().setup, ..last }));
         match &mut self.reload {
             Reload::Waiting { info: next, .. } => *next = info,
             _ => self.info = info,
@@ -407,7 +407,7 @@ impl<'a> Game<'a> {
                     Ok(Worn { car, file, info }) => {
                         // The session may take it at once, but the laps hear of that only in this thread.
                         if self.session.change_car(car, file) {
-                            let (name, setup) = (String::from(stem(path)), self.setups.written());
+                            let (name, setup) = (String::from(stem(path)), self.setups.dressed().setup);
                             let expected = laps::Car { name, number: of_car, info: info.clone(), setup };
                             self.laps.expect_car(Arc::new(expected));
                             self.reload = Reload::Waiting { info, shapes, file: number };
@@ -442,7 +442,7 @@ impl<'a> Game<'a> {
         if let Some(notice) = self.laps.take_notice() {
             self.warn(notice);
         }
-        if let Some(complaint) = self.keeper.pass(&self.store, &self.settings, frame_time) {
+        if let Some(complaint) = self.keeper.pass(&self.store, &mut self.settings, frame_time) {
             self.warn(complaint);
         }
         self.follow_setups(is_before_drive);

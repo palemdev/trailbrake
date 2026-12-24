@@ -388,7 +388,11 @@ fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<
                 found.push((button, what, None));
             }
             if let Some(second) = &item.second {
-                found.push((by_device(["Delete", "X", "Square"]), second, Some(Press::Second)));
+                found.push(if is_mouse {
+                    ("Right click", second, None)
+                } else {
+                    (by_device(["Delete", "X", "Square"]), second, Some(Press::Second))
+                });
             }
         }
     }
@@ -402,7 +406,7 @@ fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<
     let mut hints = Vec::new();
     let mut x = PAD;
     for (button, what, press) in found {
-        let (button, what) = if is_mouse { (what, "") } else { (button, what) };
+        let (button, what) = if button.is_empty() { (what, "") } else { (button, what) };
         let chip = measured(button) + 16.0;
         let whole = if what.is_empty() { chip } else { chip + 10.0 + measured(what) };
         // What doesn't fit is left out. The most useful ones come first.

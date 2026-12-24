@@ -101,7 +101,7 @@ fn slopes(ground: &Ground) -> (f64, f64) {
 
 /// No step and no kink anywhere, and the normal is that of the heights: over all segments' joints, kerbs, the edges of
 /// the asphalt, and where one stretch's land meets the next one's.
-fn check_smoothness(track: &Track, low: Vec3, high: Vec3, seed: u64) {
+pub(super) fn check_smoothness(track: &Track, low: Vec3, high: Vec3, seed: u64) {
     const STEP: f64 = 1e-3;
     let mut dice = Dice(seed);
     for i in 0..60_000 {

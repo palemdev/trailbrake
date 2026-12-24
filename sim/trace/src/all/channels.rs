@@ -3,7 +3,7 @@
 use math::{Quat, Vec3};
 use std::f64::consts::TAU;
 use tb_types::{
-    Aids, AidsReport, Blow, Body, ControlInput, Fault, Lap, Snapshot, SurfaceKind, TrackPoint, Wheel,
+    Aids, AidsReport, Blow, Body, ControlInput, Fault, Lap, Ribs, Snapshot, SurfaceKind, TrackPoint, Wheel,
 };
 
 use super::Sample;
@@ -140,6 +140,7 @@ fn wheel(to: &mut impl Visitor, i: usize, wheel: &mut Wheel) {
         wear,
         condition,
         surface,
+        ribs: Ribs { height, rate },
     } = wheel;
     vector(to, Some(i), ["centre.x", "centre.y", "centre.z"], 1e-4, 10.0, centre);
     let mut number = |name: &'static str, step: f64, low: f64, high: f64, value: &mut f64| {
@@ -156,6 +157,8 @@ fn wheel(to: &mut impl Visitor, i: usize, wheel: &mut Wheel) {
     number("tread_temperature", 0.1, -273.0, 2000.0, tread_temperature);
     number("wear", 1e-4, 0.0, 1.0, wear);
     number("condition", 1e-3, 0.0, 1.0, condition);
+    number("ribs.height", 1e-4, 0.0, 1.0, height);
+    number("ribs.rate", 0.1, 0.0, 1e5, rate);
     let mut kind = match surface {
         SurfaceKind::Asphalt => 0.0,
         SurfaceKind::Kerb => 1.0,

@@ -70,8 +70,13 @@ pub struct Setups {
 /// The car as its file with a setup has it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Dressed {
-    /// For the recording, and for `parse_car`.
+    /// For the recording, and for `parse_car`. It is `with_setup(&own, &parse_setup(&setup).setup)`, to the last byte.
     pub text: String,
+    /// The car's file before the setup. What tells two cars apart goes by this.
+    pub own: String,
+    /// The setup's name and the values that the car has other than its own, as in a player's file and at most 4 KiB.
+    /// Standard has only its name.
+    pub setup: String,
 }
 
 impl Setups {
@@ -127,12 +132,8 @@ impl Setups {
 
     /// The text of the car's file with the setup that the car has.
     pub fn dressed(&self) -> Dressed {
-        Dressed { text: with_setup(&self.text, &self.on) }
-    }
-
-    /// The setup that the car has, as its own file would have it.
-    pub fn written(&self) -> String {
-        write_setup(&self.on, &[])
+        let text = with_setup(&self.text, &self.on);
+        Dressed { text, own: self.text.clone(), setup: write_setup(&self.on, &[]) }
     }
 
     /// The car's file was read anew, and has another car now. The setup that is on goes over to it as far as it allows.

@@ -49,8 +49,10 @@ impl Near {
     }
 }
 
-/// Few cars are near a wall, so this asks the road once. `normals` are those of the ground under the wheels, in the
-/// body's axes. `None` if the road gives numbers that aren't finite.
+/// Few cars are near a wall, so this asks the road once. `bases` are those of the ground under the wheels, in the body's
+/// axes. The body goes by them and not by the normals: the slope of a rib under a wheel says nothing about the ground
+/// under the car's middle, and a floor that touches a ribbed kerb slides over it as over a smooth one. `None` if the
+/// road gives numbers that aren't finite.
 #[inline]
 pub(super) fn near<R: Road>(
     chassis: &ChassisParams,
@@ -58,7 +60,7 @@ pub(super) fn near<R: Road>(
     road: &R,
     state: &State,
     ground: &[Ground; 4],
-    normals: &[Vec3; 4],
+    bases: &[Vec3; 4],
     dt: f64,
 ) -> Option<Near> {
     let position = state.chassis.position;
@@ -72,8 +74,8 @@ pub(super) fn near<R: Road>(
         near.wall = -barrier.depth < body.reach(chassis.mass_height) + moves + SPARE;
     }
     for wheel in 0..4 {
-        let height = (position - ground[wheel].point).dot(ground[wheel].normal);
-        near.ground = near.ground || height - body.extent(chassis.mass_height, -normals[wheel]) < LOW;
+        let height = (position - ground[wheel].point).dot(ground[wheel].base);
+        near.ground = near.ground || height - body.extent(chassis.mass_height, -bases[wheel]) < LOW;
     }
     Some(near)
 }
@@ -113,11 +115,11 @@ pub(super) fn touch<R: Road>(
         }
         if near.ground {
             let ground = road.ground(centre, &mut segment);
-            if !ground.point.is_finite() || !ground.normal.is_finite() {
+            if !ground.point.is_finite() || !ground.base.is_finite() {
                 return None;
             }
-            let height = (centre - ground.point).dot(ground.normal);
-            found.add(&give, &free, &post, to_body.rotate(ground.normal), height, false);
+            let height = (centre - ground.point).dot(ground.base);
+            found.add(&give, &free, &post, to_body.rotate(ground.base), height, false);
         }
     }
     let count = found.count;

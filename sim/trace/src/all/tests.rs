@@ -5,7 +5,7 @@ mod paths;
 
 use math::{vec3, Quat, UP};
 use std::f64::consts::TAU;
-use tb_types::{Aids, Blow, Body, Lap, SurfaceKind, TrackPoint, DT};
+use tb_types::{Aids, Blow, Body, Lap, Ribs, SurfaceKind, TrackPoint, DT};
 
 use super::*;
 
@@ -52,6 +52,7 @@ pub(super) fn car(time: u64) -> Sample {
         snapshot.wheels[i].tread_temperature = 40.0 + i as f64 + time as f64 * DT;
         snapshot.wheels[i].wear = 1e-5 * time as f64 * DT;
         snapshot.wheels[i].condition = 1.0 - 1e-4 * time as f64 * DT;
+        snapshot.wheels[i].ribs = Ribs { height: 2e-3 * i as f64, rate: 80.0 + 0.5 * time as f64 * DT };
     }
     snapshot.wheels[2].surface = if time % 3000 < 1500 { SurfaceKind::Kerb } else { SurfaceKind::Gravel };
     snapshot.engine_speed = 300.0;
@@ -104,6 +105,8 @@ pub(super) fn is_close(a: &Sample, b: &Sample) -> bool {
             && (a.tread_temperature - b.tread_temperature).abs() < 0.051
             && (a.wear - b.wear).abs() < 5.1e-5
             && (a.condition - b.condition).abs() < 5.1e-4
+            && (a.ribs.height - b.ribs.height).abs() < 5.1e-5
+            && (a.ribs.rate - b.ribs.rate).abs() < 0.051
     };
     let is_same_place = match (one.place, other.place) {
         (Some(a), Some(b)) => (a.distance - b.distance).abs() < 0.01 && (a.offset - b.offset).abs() < 0.001,

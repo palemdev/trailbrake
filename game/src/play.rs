@@ -125,7 +125,7 @@ fn driven(
         name: String::from(stem(&options.car)),
         number,
         info: info.clone(),
-        setup: setups.written(),
+        setup: setups.dressed().setup,
     };
     let laps = Laps::new(road, Arc::new(own), sim::PHYSICS, &options.name);
     let mut game = Game::new(options, session, painter, info, laps, writer, store, opened, setups);

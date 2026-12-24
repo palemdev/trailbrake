@@ -73,7 +73,7 @@ impl Road for Dunes {
         let angle = point.x / WAVE;
         let normal = vec3(-0.5 / WAVE * elementary::cos(angle), 0.0, 1.0).normalized_or(UP);
         let height = 0.5 * elementary::sin(angle);
-        Ground { point: vec3(point.x, point.y, height), normal, surface: Surface::ASPHALT }
+        Ground::even(vec3(point.x, point.y, height), normal, Surface::ASPHALT)
     }
 
     fn barrier(&self, point: Vec3, _near: &mut Segment) -> Option<Barrier> {

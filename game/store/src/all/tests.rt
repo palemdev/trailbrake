@@ -1,7 +1,9 @@
+use super::disk::insisting;
 use super::names::{is_unfinished, plain, unfinished};
 use super::{Answer, Kind, Outcome, Problem, Queue, Store, Ticket, MOST_WAITING};
 use std::collections::VecDeque;
 use std::fs;
+use std::io::{Error, ErrorKind};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
@@ -193,11 +195,19 @@ fn only_old_leftovers_are_removed() {
         let file = fs::File::create(&format!("{path}/{name}")).unwrap();
         file.set_modified(old).unwrap();
     }
-    fs::write(&format!("{path}/new.lap.12.part"), b"x").unwrap();
+    // Another game may still be writing this one.
+    let file = fs::File::create(&format!("{path}/new.lap.12.part")).unwrap();
+    file.set_modified(SystemTime::now() - Duration::from_secs(30)).unwrap();
+    drop(file);
     assert!(store(&path).finish(Duration::from_secs(10)));
     let is_there = |name: &str| fs::metadata(&format!("{path}/{name}")).is_ok();
     assert!(!is_there("a.lap.12.part") && !is_there("deeper/b.lap.7.part"));
     assert!(is_there("mine.part") && is_there("c.lap") && is_there("new.lap.12.part"));
+    // The first answer comes before that.
+    fs::rename(&format!("{path}/c.lap"), &format!("{path}/c.lap.12.part")).unwrap();
+    let store = store(&path);
+    assert!(got(store.read(&LAP, "a")) == Err(Problem::Missing) && store.finish(Duration::from_secs(10)));
+    assert!(!is_there("c.lap.12.part"));
     let _ = fs::remove_dir_all(&path);
 }
 
@@ -222,4 +232,25 @@ fn unfinished_files_are_told_from_others() {
     for name in ["a.lap", ".part", "12.part", ".12.part", "a.part", "a.x1.part", "a.12.part2", "a.99999999999.part"] {
         assert!(!is_unfinished(name));
     }
+}
+
+/// A virus scanner lets go of it after a moment.
+#[test]
+#[unconfined]
+fn a_rename_is_tried_three_times() {
+    for fails in 0..5 {
+        let mut count = 0;
+        let result = insisting(|| {
+            count += 1;
+            if count > fails { Ok(()) } else { Err(Error::from(ErrorKind::PermissionDenied)) }
+        });
+        assert!(result.is_ok() == (fails < 3) && count == (fails + 1).min(3));
+    }
+    let mut count = 0;
+    assert!(insisting(|| {
+        count += 1;
+        Err(Error::from(ErrorKind::NotFound))
+    })
+    .is_err());
+    assert!(count == 1);
 }

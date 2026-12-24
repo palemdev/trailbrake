@@ -168,19 +168,21 @@ abs_acts() { # FILE TICK
         grep -o 'caps:Caps{brakes:\[[^]]*' | grep -q '[[,]0\.'
 }
 cp content/cars/roadster.car "$out/test.car"
-start aids 60 --script aids --car "$out/test.car" --recordings "$out/recordings" --frames 1425
+start aids 60 --script aids --car "$out/test.car" --recordings "$out/recordings" --frames 1465
 await aids "^Reset"
 sed -i 's/^sprung_mass *=.*/sprung_mass = 900/' "$out/test.car"
 await aids "^Reload"
 sed -i 's/^sprung_mass *=.*/sprung_mass = heavy/' "$out/test.car"
 await aids.err "the old car stays"
-# 1425 frames at 60 Hz are 23.75 s, of which 0.8 are a pause. The screen may be a little faster than that.
+# The last switches are after 23.8 s. The invisible screen isn't always as fast: 1465 frames took it 24.0 to 25.2 s, of
+# which 0.8 are a pause.
 finish aids 22900 1
 jumps=$(sed -n 's/ at tick .*//p' "$out/aids" | tr '\n' ' ')
 [ "$jumps" = "Reset Reload Fault " ] || fail "the jumps were: $jumps"
 # Both start on, and what is switched twice in one frame says nothing.
 [ "$(switches aids ABS)" = "off on off on off on off on off on " ] || fail "ABS went $(switches aids ABS)"
-[ "$(switches aids "Traction control")" = "off on off on off on off " ] ||
+# After 25 s the script's first switch comes again, which a slow screen still gets to.
+[[ "$(switches aids "Traction control")" =~ ^"off on off on off on off "("on ")?$ ]] ||
     fail "traction control went $(switches aids "Traction control")"
 # The fault is a jump of its own after the state is spoilt.
 replays aids 4
@@ -505,6 +507,28 @@ finish by-mouse 0
 is_set "traction_control = off" "by the mouse"
 engine=$(sed -n 's/^engine = //p' "$player/settings.txt")
 [ "${engine:-0}" -ge 40 ] && [ "${engine:-0}" -le 60 ] || fail "the engine is at $engine% after a click in the middle"
+# There is a pointer once the mouse moves, and none for who doesn't use it.
+grep -q "the pointer is shown" "$out/by-mouse.err" || fail "the pointer can't be seen on a page"
+! grep -q "the pointer is shown" "$out/by-keys.err" || fail "there is a pointer without a mouse"
+
+echo "== Settings: the mouse speed, by the same push on two speeds"
+aside=()
+for speed in 50 200; do
+    mkdir -p "$out/players/speed$speed"
+    printf '[controls]\nmouse_speed = %s\n' "$speed" > "$out/players/speed$speed/settings.txt"
+    { taps 3500:key:19 4000:key:16; echo "4100 key 26 1"; echo "5000 mouse 60 0"; echo "7000 quit 0 0"; } > "$out/speed$speed.hands"
+    handed "speed$speed" --recordings "$out/recordings"
+    finish "speed$speed" 2500
+    aside+=("$(state "$(sed -n 's/^recording: //p' "$out/speed$speed")" 3000 x)")
+done
+expect "${aside[0]} > 0.02 && ${aside[1]} > 2 * ${aside[0]}" "the mouse speed changes nothing"
+
+echo "== A minimised window pauses"
+{ taps 3500:key:19; printf '%s\n' "4500 small 1 0" "5000 small 0 0" "7500 quit 0 0"; } > "$out/small.hands"
+handed small --recordings "$out/recordings"
+finish small 700
+[ "$steps" -le 1300 ] || fail "the game went on while it was minimised"
+replays small 0
 
 echo "== Settings: a gamepad that goes on each page, also while one waits for a new button"
 for tab in 0 1 2 3; do

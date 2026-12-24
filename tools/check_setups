@@ -19,7 +19,7 @@ from pathlib import Path
 
 TOP = Path(__file__).resolve().parents[1]
 PROGRAMS = {name.rsplit("/", 1)[-1]: name for name in
-            ("simlab/setups", "simlab", "simlab/ride", "simlab/lap", "game/input/lab")}
+            ("simlab/setups", "simlab", "simlab/ride", "simlab/lap", "simlab/kerbs", "game/input/lab")}
 TRACK = "content/tracks/falkenbruch.track"
 # Of simlab. The others are about the program or about parts that no setup changes.
 MANOEUVRES = "coast launch gearing brake abs traction hills skidpad step corner bumps reverse timestep".split()
@@ -59,6 +59,15 @@ LAB_MISSES = [
 ]
 
 # The hairpin at 80 km/h.
+# Rows of the kerbs' program, the numbers in them, what a setup has to keep, and why it may miss the row's own limits.
+KERB_MISSES = [
+    (r"1\.0 m by 50 mm, braking", r" (\d+) ms in the air.* (\d+) m/s2.*smooth (\d+) ms", lambda air, jolt, smooth: jolt <= 200 and air <= 1.15 * smooth + 5,
+     "with soft springs in front the nose strikes the highest kerb, but the car is no longer in the air for it"),
+    (r"inner wheels +[\d.]+ km/h", r"wheels +([\d.]+) km/h, sliding by ([\d.]+) deg; smooth ([\d.]+)", lambda speed, slid, smooth: speed >= 0.965 * smooth and slid <= 10,
+     "an open differential puts less power down where one wheel hops over ribs"),
+    (r"outer wheels +[\d.]+ m off the line", r"wheels +([\d.]+) m off.*sliding by ([\d.]+) deg.*smooth ([\d.]+) m", lambda off, slid, smooth: off <= smooth + 0.2 and slid <= 8,
+     "a calm car has hardly more than the 0.9 g of this bend, and runs wide on a smooth kerb too"),
+]
 MOST_TAIL = 20.0
 # The speeds in km/h at which a car may spin that brakes into a bend, by aids and road. Standard has 90, 85, 110, 100.
 SPINS = {"none level": 85, "none downhill": 80, "ABS level": 100, "ABS downhill": 90}
@@ -105,7 +114,7 @@ class Check:
 
     def run(self, program, *words):
         path = TOP / "bazel-bin" / PROGRAMS[program] / program
-        done = subprocess.run(["nice", str(path), *words], capture_output=True, text=True, cwd=TOP)
+        done = subprocess.run(["nice", "-n", "19", str(path), *words], capture_output=True, text=True, cwd=TOP)
         if done.returncode not in (0, 1) or "panicked" in done.stderr:
             self.fail(f"{program} {' '.join(words)} exits with {done.returncode}: {done.stderr.strip()[-300:]}")
         return done.stdout
@@ -142,6 +151,20 @@ class Check:
                 self.missed[f"{manoeuvre}: {row}"] += 1
                 return True
         return False
+
+    def kerbs(self, name):
+        for line in self.run("kerbs", "check", self.path(name)).splitlines():
+            if line.startswith("  a fault "):
+                self.fail(f"{name}: kerbs: {line.strip()}")
+            if not line.startswith("  FAIL  "):
+                continue
+            for what, row, holds, _ in KERB_MISSES:
+                found = re.search(row, line)
+                if re.search(what, line) and found and holds(*map(float, found.groups())):
+                    self.missed[f"kerbs: {what}"] += 1
+                    break
+            else:
+                self.fail(f"{name}: kerbs: {' '.join(line.split()[1:])}")
 
     def lab(self, name):
         """All of the lab but the hairpins, which `tails` judges."""
@@ -261,7 +284,7 @@ def main():
         drawn = [name for name in names if re.match(r"near|random", name)]
         driven = special + (drawn + [name for name in names if re.match(r"most|least", name)] if is_whole else drawn[:3])
         print(f"{len(driven)} cars that a player may have")
-        jobs = [pool.submit(what, name) for name in driven for what in (check.simlab, check.lab, check.laps)]
+        jobs = [pool.submit(what, name) for name in driven for what in (check.simlab, check.lab, check.laps, check.kerbs)]
         jobs += [pool.submit(check.worn, name) for name in ("standard", "steady")]
         worse = list(pool.map(check.is_worse, outside if is_whole else []))
         for job in jobs:

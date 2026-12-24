@@ -36,6 +36,26 @@ pub struct Unknown {
     pub(super) lines: Vec<UnknownLine>,
 }
 
+impl Unknown {
+    /// Forgets the fields of `section` whose value `is_wrong`.
+    pub fn drop_fields(&mut self, section: &str, is_wrong: impl Fn(&str) -> bool) {
+        if self.section != section {
+            return;
+        }
+        let mut kept = Vec::new();
+        for line in &self.lines {
+            let is_kept = match line {
+                UnknownLine::Field { value, .. } => !is_wrong(value),
+                UnknownLine::Row(_) => true,
+            };
+            if is_kept {
+                kept.push(line.clone());
+            }
+        }
+        self.lines = kept;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum UnknownLine {
     Field { name: String, value: String },

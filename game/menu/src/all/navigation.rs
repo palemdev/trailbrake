@@ -23,6 +23,7 @@ const AWAKE: i64 = 8;
 const ROWS_PER_NOTCH: f64 = 3.0;
 /// SDL's number.
 const LEFT_BUTTON: u32 = 1;
+const RIGHT_BUTTON: u32 = 3;
 
 /// What was used last, which the hints go by. The game may still be driven with another one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +118,8 @@ pub struct Menu {
     pub(super) letters: Texture,
     pub(super) sheet: Sheet,
     pub(super) device: Device,
+    /// The gamepad that was used last.
+    pad: Option<PadId>,
     focus: Option<Id>,
     /// The place of the focus in the page, for when its item is gone.
     place: usize,
@@ -151,6 +154,7 @@ impl Menu {
             letters,
             sheet,
             device,
+            pad: None,
             focus: None,
             place: 0,
             held: None,
@@ -179,6 +183,11 @@ impl Menu {
         self.held = None;
         self.dragged = None;
         self.age = 0.0;
+        self.end_sticks();
+    }
+
+    /// Those that are held don't count until they were near their middle.
+    fn end_sticks(&mut self) {
         for i in 0..self.pads.len() {
             self.pads[i].is_ready = self.pads[i].is_near_the_middle();
         }
@@ -309,6 +318,15 @@ impl Menu {
                 }
                 true
             }
+            Event::MouseButton { button: RIGHT_BUTTON, down: true, at } => {
+                self.pointer = at;
+                if self.device == Device::Mouse {
+                    self.click_right(at, page, answers);
+                } else {
+                    self.use_device(Device::Mouse);
+                }
+                true
+            }
             Event::MouseButton { button: LEFT_BUTTON, down: false, .. } => {
                 self.drop_slider(answers);
                 false
@@ -364,12 +382,17 @@ impl Menu {
                 kind = pad.kind;
             }
         }
+        self.pad = Some(id);
         self.use_device(Device::Gamepad(kind));
     }
 
     fn forget(&mut self, id: PadId) {
         self.pads.retain(|pad| pad.id != id);
-        if matches!(self.device, Device::Gamepad(_)) {
+        let was_used = self.pad == Some(id);
+        if was_used {
+            self.pad = None;
+        }
+        if matches!(self.device, Device::Gamepad(_)) && (was_used || self.pads.is_empty()) {
             self.use_device(Device::Keyboard);
         }
     }
@@ -438,7 +461,8 @@ impl Menu {
             self.let_go(page, answers);
             self.held = Some(Held { press, from, wait: FIRST_REPEAT });
         }
-        if !self.follows && !self.is_focus_in_sight(page) && press != Press::Back {
+        let needs_focus = !matches!(press, Press::Back | Press::TabBefore | Press::TabAfter);
+        if needs_focus && !self.follows && !self.is_focus_in_sight(page) {
             // The wheel has left it behind. Nobody chooses what they don't see, so first it comes back.
             self.follows = true;
             return true;
@@ -486,7 +510,7 @@ impl Menu {
                     return false;
                 }
                 let by = if press == Press::TabAfter { 1 } else { count - 1 };
-                self.open_tab((page.tab.min(count - 1) + by) % count, answers);
+                self.open_tab((page.tab.min(count - 1) + by) % count, page, answers);
                 return true;
             }
             _ => {}
@@ -531,7 +555,10 @@ impl Menu {
         }
     }
 
-    fn open_tab(&mut self, tab: usize, answers: &mut Vec<Answer>) {
+    fn open_tab(&mut self, tab: usize, page: &Page, answers: &mut Vec<Answer>) {
+        // What is held was meant for an item of this one.
+        self.let_go(page, answers);
+        self.end_sticks();
         // It has other items, and none of them had the focus.
         self.show_from_the_top(None);
         answers.push(Answer::Tab(tab));
@@ -568,6 +595,11 @@ impl Menu {
         if let Some(id) = self.dragged {
             self.drag(id, seen.dragged(at), page, answers);
         } else if let Some(Spot::Item(place, part)) = seen.spot(page, at) {
+            if self.focused(page) != Some(place) {
+                // What is held was meant for the item that had the focus.
+                self.let_go(page, answers);
+                self.end_sticks();
+            }
             self.focus_on(place, part, page);
         }
     }
@@ -588,7 +620,7 @@ impl Menu {
         match self.seen(page).spot(page, at) {
             Some(Spot::Tab(tab)) => {
                 if tab != page.tab {
-                    self.open_tab(tab, answers);
+                    self.open_tab(tab, page, answers);
                 }
             }
             Some(Spot::Hint(press)) => {
@@ -616,6 +648,17 @@ impl Menu {
                 self.follows = false;
             }
             None => {}
+        }
+    }
+
+    /// The second action of what is below the pointer. A hint for it couldn't be clicked: on the way there, the pointer gives
+    /// the focus to other items.
+    fn click_right(&mut self, at: [i32; 2], page: &Page, answers: &mut Vec<Answer>) {
+        self.let_go(page, answers);
+        self.drop_slider(answers);
+        if let Some(Spot::Item(place, part)) = self.seen(page).spot(page, at) {
+            self.focus_on(place, part, page);
+            self.act(Press::Second, false, page, answers);
         }
     }
 
@@ -678,10 +721,10 @@ fn chosen(item: &Item, cell: usize) -> Option<Answer> {
     }
 }
 
-/// By left and right. A held key moves a slider, and changes nothing else again and again.
+/// By left and right. A held key moves a slider, and changes nothing else.
 fn changed(item: &Item, is_up: bool, is_repeat: bool) -> Option<Answer> {
     match &item.kind {
-        Kind::Switch(is_on) if *is_on != is_up => Some(Answer::Switched(item.id, is_up)),
+        Kind::Switch(is_on) if *is_on != is_up && !is_repeat => Some(Answer::Switched(item.id, is_up)),
         Kind::Choice { options, at } if !is_repeat => {
             let next = if is_up { at + 1 } else { at.wrapping_sub(1) };
             if next < options.len() { Some(Answer::Picked(item.id, next)) } else { None }

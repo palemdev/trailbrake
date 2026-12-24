@@ -1,7 +1,7 @@
 //! The car between two samples.
 
 use math::{blend, clamp, wrap_half, wrap_turn, Quat, Vec3};
-use tb_types::{AidsReport, Body, ControlInput, Lap, Snapshot, TrackPoint, Wheel, DT};
+use tb_types::{AidsReport, Body, ControlInput, Lap, Ribs, Snapshot, TrackPoint, Wheel, DT};
 
 use super::Sample;
 
@@ -123,6 +123,7 @@ fn wheel(a: &Wheel, b: &Wheel, share: f64, span: f64) -> Wheel {
         wear: number(a.wear, b.wear),
         condition: number(a.condition, b.condition),
         surface: a.surface,
+        ribs: Ribs { height: number(a.ribs.height, b.ribs.height), rate: number(a.ribs.rate, b.ribs.rate) },
     }
 }
 

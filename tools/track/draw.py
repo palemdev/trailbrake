@@ -92,7 +92,7 @@ def draw_map(circuit, lap, title, facts):
         sheet.path(whole, closed=True, fill="none", stroke=INK, stroke_width=1.6)
     # The road covers the inner half of its edge lines.
     band(0.0, circuit.length, lambda s: circuit.half_width(s), lambda s: -circuit.half_width(s), fill=ROAD)
-    for start, end, side, width, height, _ in circuit.kerbs:
+    for start, end, side, width, height, *_ in circuit.kerbs:
         count = max(2, round((end - start) / 6))
         for i in range(count):
             a, b = start + (end - start) * i / count, start + (end - start) * (i + 1) / count

@@ -1,6 +1,6 @@
 # M2: car setup
 
-Status: reviewed, approved by the owner on 2026-12-23, and built. They left the values and all testing to the checks, so no step waited for a drive of theirs. The limits are drawn on the car with live tyres and have to be drawn anew when the kerbs come.
+Status: reviewed, approved by the owner on 2026-12-23, and built. They left the values and all testing to the checks, so no step waited for a drive of theirs. The limits are drawn on the car with live tyres and ribbed kerbs.
 
 ## Overview
 
@@ -190,6 +190,7 @@ It opens from the start screen and the pause.
 | Speed from which a car spins, braking into a bend | The table in section 1 |
 | Laps without aids, with both, with keys for pedals | Valid, all wheels on the road |
 | ABS and TC | As for Standard, but for `MISSES` |
+| Kerbs, in all rows of `simlab/kerbs` | No fault, and no longer in the air than Standard may be. The nose of a softly sprung car may strike the highest kerb while it brakes. |
 | Just outside the limits | A quarter of them spins too early, or the limits are too tight |
 | Each sentence of the page | One step from Standard moves the number named beside it the right way |
 | The rear with 1.3% less grip | Standard and Steady stay below 20° |
@@ -201,6 +202,7 @@ It opens from the start screen and the pause.
 | Car file | `[setup]`, `[steady]`, `[lively]`, all optional |
 | `text` | Replacing the number of one field in a text |
 | `session`, `sim::State`, `types`, recording format, track file, backend, display | Nothing. **The time trial needn't wait for us with recording format 4.** |
+| **For the time trial** | `Setups::dressed()` gives the car that is on in three texts: `own`, the car's file before the setup, `setup`, its name and values as in a player's file, and `text`, both together. `car_file::with_setup(own, parse_setup(setup).setup)` gives `text` again to the last byte, so a header or a recording may keep the two parts. |
 | **From the time trial** | Its number for the car goes by the file before the setup, as planned there, and leaves out our three sections, or a wider range would empty the tables. A lap's header takes the setup's text, by the car's number. |
 | **From the menus** | The entry "Car setup" on both screens. In `menu`, a slider's value may have more decimals than its step. |
 | **From the tyres** | Word if the rear can lose more than 1% against the front in clean driving. Its held tyres are what our check drives on. |
@@ -220,7 +222,7 @@ It opens from the start screen and the pause.
 |---|---|
 | The limits rest on one manoeuvre, braking into a bend | It was always the first to go. `lab trail` drives it in eight ways, and laps, flick, swerve and TC are in the check. |
 | Hot rear tyres make a car spin after a drift | Standard too. If Lively is no fun then, it gets tamer. |
-| Kerbs may throw a car that is near a limit | The check runs again once they are in `main`, and the limits are drawn anew if need be. |
+| Kerbs may throw a car that is near a limit | All setups of the whole check have driven over them. |
 | The test driver isn't a person | It tells what spins, not what is fun. The owner accepts that, and the numbers stay easy to change in the car's file. |
 
 ## 8. Decisions

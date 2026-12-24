@@ -1,7 +1,7 @@
 use super::super::{rumble, Rumbler};
 use super::{car, near, snapshot, wheel};
 use std::f64::consts::TAU;
-use tb_types::{AidsReport, Blow, Fault, Snapshot, SurfaceKind, Wheel};
+use tb_types::{AidsReport, Blow, Fault, Ribs, Snapshot, SurfaceKind, Wheel};
 
 fn felt(snapshot: &Snapshot) -> (f64, f64) {
     Rumbler::new(&car()).strengths(snapshot)
@@ -176,9 +176,18 @@ fn it_is_off_at_rest_in_the_air_and_after_a_fault() {
     assert!(felt(&Snapshot { fault: Some(Fault::NotFinite), ..sliding }) == (0.0, 0.0));
 }
 
+/// All wheels on ribs of this height.
+fn on_ribs(height: f64, speed: f64) -> Snapshot {
+    let mut made = on(SurfaceKind::Kerb, speed);
+    for wheel in &mut made.wheels {
+        wheel.ribs = Ribs { height, rate: speed / 0.45 };
+    }
+    made
+}
+
 /// How often the low motor rises within a second on a kerb.
 fn pulses(speed: f64) -> u32 {
-    let mut made = on(SurfaceKind::Kerb, speed);
+    let mut made = on_ribs(0.008, speed);
     let (mut count, mut before) = (0, 0.0);
     for tick in 0..1000 {
         made.tick = tick;
@@ -200,7 +209,28 @@ fn a_kerb_pulses_by_speed() {
     let (slow, quick) = (pulses(6.0), pulses(12.0));
     assert!((slow == 3 || slow == 4) && (quick == 6 || quick == 7));
     // At 40 m/s there are more than 20 per s, which are one hum of half of the way from 0.2 to 1.
-    assert!(near(felt(&on(SurfaceKind::Kerb, 40.0)).0, 0.3) && pulses(40.0) <= 1);
+    assert!(near(felt(&on_ribs(0.008, 40.0)).0, 0.3) && pulses(40.0) <= 1);
+}
+
+#[test]
+fn a_kerb_shakes_by_its_ribs() {
+    // The middle of the hum is 0.6 of 0.5. A smooth kerb has a third, and ribs half as high two thirds.
+    assert!(near(felt(&on(SurfaceKind::Kerb, 40.0)).0, 0.1) && near(felt(&on_ribs(0.004, 40.0)).0, 0.2));
+    assert!(felt(&on_ribs(0.015, 40.0)) == felt(&on_ribs(0.008, 40.0)));
+    // However its load swings on them, as long as it stands on them.
+    for load in [1.0, 400.0, 2500.0, 9000.0] {
+        let mut made = on_ribs(0.008, 40.0);
+        for wheel in &mut made.wheels {
+            wheel.load = load;
+        }
+        assert!(felt(&made) == felt(&on_ribs(0.008, 40.0)));
+    }
+    // Ribs under one rear wheel are felt though the front ones are on a smooth kerb, unless that wheel is in the air.
+    let mut mixed = on(SurfaceKind::Kerb, 40.0);
+    mixed.wheels[3].ribs = Ribs { height: 0.008, rate: 90.0 };
+    assert!(near(felt(&mixed).0, 0.3) && near(felt(&mixed).1, 0.15));
+    mixed.wheels[3].load = 0.0;
+    assert!(near(felt(&mixed).0, 0.1));
 }
 
 #[test]
@@ -266,7 +296,7 @@ fn it_works_without_the_car() {
 fn it_survives_bad_numbers() {
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300] {
         for kind in [SurfaceKind::Asphalt, SurfaceKind::Kerb, SurfaceKind::Gravel] {
-            for case in 0..9 {
+            for case in 0..10 {
                 let mut odd = on(kind, 30.0);
                 odd.wheels[0].grip_used = 1.5;
                 match case {
@@ -282,6 +312,7 @@ fn it_survives_bad_numbers() {
                         odd.aids.brakes[0] = 0.0;
                         odd.wheels[0].slip_tangent = bad;
                     }
+                    8 => odd.wheels[0].ribs = Ribs { height: bad, rate: bad },
                     _ => odd.last_blow = Some(Blow { tick: u64::MAX, speed: bad }),
                 }
                 let (low, high) = felt(&odd);

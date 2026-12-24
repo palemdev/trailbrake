@@ -25,7 +25,7 @@ mod sampler;
 mod tests;
 
 use math::{IDENTITY, ZERO};
-use tb_types::{AidsReport, Body, ControlInput, Lap, Snapshot, SurfaceKind, Wheel};
+use tb_types::{AidsReport, Body, ControlInput, Lap, Ribs, Snapshot, SurfaceKind, Wheel};
 
 pub use path::{Path, Recorder, View};
 pub use sampler::{Sampler, EVERY};
@@ -56,6 +56,7 @@ const WHEEL: Wheel = Wheel {
     wear: 0.0,
     condition: 1.0,
     surface: SurfaceKind::Asphalt,
+    ribs: Ribs::NONE,
 };
 
 impl Sample {

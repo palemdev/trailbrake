@@ -958,44 +958,44 @@ columns = distance, left, right, banking
 
 [kerbs]
 # Flat and wide in fast corners, higher in slow ones.
-columns = from, to, side, width, height
-215, 262, 1, 1.5, 0.025  # Sägewerk, entry
-308.4, 445, -1, 1.5, 0.025  # Sägewerk, apex
-415.4, 518.7, 1, 1.5, 0.025  # Sägewerk, exit
-633.7, 674.7, -1, 1.2, 0.035  # Weiher, entry
-701.4, 735.8, 1, 1.2, 0.035  # Weiher, apex
-723.1, 790.8, -1, 1.2, 0.035  # Weiher, exit
-765.8, 804.8, 1, 1.2, 0.035  # Försterei, entry
-831.4, 896.9, -1, 1.2, 0.035  # Försterei, apex
-876.2, 966.9, 1, 1.2, 0.035  # Försterei, exit
-1240.6, 1320.6, -1, 1.5, 0.025  # Schneise, apex
-1622.7, 1702.7, 1, 1.5, 0.025  # Hochsitz, apex
-2070.9, 2103.9, 1, 1, 0.05  # Köhlerkehre, entry
-2119.7, 2160.4, -1, 1, 0.05  # Köhlerkehre, apex
-2149.6, 2206.4, 1, 1, 0.05  # Köhlerkehre, exit
-2421.4, 2462.4, 1, 1.5, 0.025  # Wildwechsel, entry
-2491, 2542.6, -1, 1.5, 0.025  # Wildwechsel, apex
-2528, 2597.6, 1, 1.5, 0.025  # Wildwechsel, exit
-2662.6, 2701.6, -1, 1, 0.05  # Dachsbau, entry
-2731.7, 2820.3, 1, 1, 0.05  # Dachsbau, apex
-2804.2, 2866.3, -1, 1, 0.05  # Dachsbau, exit
-2876.3, 2912.5, 1, 1.2, 0.035  # Holzplatz, entry
-2935, 2996.1, -1, 1.2, 0.035  # Holzplatz, apex
-2980.4, 3051.1, 1, 1.2, 0.035  # Holzplatz, exit
-3173.7, 3212.7, -1, 1.5, 0.025  # Steinbruch, entry
-3236.8, 3273.4, 1, 1.5, 0.025  # Steinbruch, apex
-3261.6, 3324.7, -1, 1.5, 0.025  # Steinbruch, exit
-3384.7, 3425.7, 1, 1.2, 0.035  # Stadiontor, entry
-3464, 3604.1, -1, 1.2, 0.035  # Stadiontor, apex
-3578.5, 3662.9, 1, 1.2, 0.035  # Stadiontor, exit
-3702.9, 3741.9, -1, 1, 0.05  # Schüssel, entry
-3770.1, 3845.3, 1, 1, 0.05  # Schüssel, apex
-3828.1, 3900.3, -1, 1, 0.05  # Schüssel, exit
-3965.3, 4004.3, 1, 1.2, 0.035  # Kanzel, entry
-4031.3, 4092.3, -1, 1.2, 0.035  # Kanzel, apex
-4078.8, 4144.8, 1, 1.2, 0.035  # Kanzel, exit and Heimkehr, entry
-4164.4, 4217.9, -1, 1.2, 0.035  # Heimkehr, apex
-4200.8, 4280.4, 1, 1.2, 0.035  # Heimkehr, exit
+columns = from, to, side, width, height, ribs, pitch
+215, 262, 1, 1.5, 0.025, 0, 0  # Sägewerk, entry
+308.4, 445, -1, 1.5, 0.025, 0, 0  # Sägewerk, apex
+415.4, 518.7, 1, 1.5, 0.025, 0.008, 0.45  # Sägewerk, exit
+633.7, 674.7, -1, 1.2, 0.035, 0, 0  # Weiher, entry
+701.4, 735.8, 1, 1.2, 0.035, 0.008, 0.45  # Weiher, apex
+723.1, 790.8, -1, 1.2, 0.035, 0.008, 0.45  # Weiher, exit
+765.8, 804.8, 1, 1.2, 0.035, 0, 0  # Försterei, entry
+831.4, 896.9, -1, 1.2, 0.035, 0.008, 0.45  # Försterei, apex
+876.2, 966.9, 1, 1.2, 0.035, 0.008, 0.45  # Försterei, exit
+1240.6, 1320.6, -1, 1.5, 0.025, 0, 0  # Schneise, apex
+1622.7, 1702.7, 1, 1.5, 0.025, 0, 0  # Hochsitz, apex
+2070.9, 2103.9, 1, 1, 0.05, 0, 0  # Köhlerkehre, entry
+2119.7, 2160.4, -1, 1, 0.05, 0, 0  # Köhlerkehre, apex
+2149.6, 2206.4, 1, 1, 0.05, 0.008, 0.45  # Köhlerkehre, exit
+2421.4, 2462.4, 1, 1.5, 0.025, 0, 0  # Wildwechsel, entry
+2491, 2542.6, -1, 1.5, 0.025, 0, 0  # Wildwechsel, apex
+2528, 2597.6, 1, 1.5, 0.025, 0.008, 0.45  # Wildwechsel, exit
+2662.6, 2701.6, -1, 1, 0.05, 0, 0  # Dachsbau, entry
+2731.7, 2820.3, 1, 1, 0.05, 0, 0  # Dachsbau, apex
+2804.2, 2866.3, -1, 1, 0.05, 0.008, 0.45  # Dachsbau, exit
+2876.3, 2912.5, 1, 1.2, 0.035, 0, 0  # Holzplatz, entry
+2935, 2996.1, -1, 1.2, 0.035, 0.008, 0.45  # Holzplatz, apex
+2980.4, 3051.1, 1, 1.2, 0.035, 0.008, 0.45  # Holzplatz, exit
+3173.7, 3212.7, -1, 1.5, 0.025, 0, 0  # Steinbruch, entry
+3236.8, 3273.4, 1, 1.5, 0.025, 0, 0  # Steinbruch, apex
+3261.6, 3324.7, -1, 1.5, 0.025, 0.008, 0.45  # Steinbruch, exit
+3384.7, 3425.7, 1, 1.2, 0.035, 0, 0  # Stadiontor, entry
+3464, 3604.1, -1, 1.2, 0.035, 0.008, 0.45  # Stadiontor, apex
+3578.5, 3662.9, 1, 1.2, 0.035, 0.008, 0.45  # Stadiontor, exit
+3702.9, 3741.9, -1, 1, 0.05, 0, 0  # Schüssel, entry
+3770.1, 3845.3, 1, 1, 0.05, 0, 0  # Schüssel, apex
+3828.1, 3900.3, -1, 1, 0.05, 0.008, 0.45  # Schüssel, exit
+3965.3, 4004.3, 1, 1.2, 0.035, 0, 0  # Kanzel, entry
+4031.3, 4092.3, -1, 1.2, 0.035, 0.008, 0.45  # Kanzel, apex
+4078.8, 4144.8, 1, 1.2, 0.035, 0.008, 0.45  # Kanzel, exit and Heimkehr, entry
+4164.4, 4217.9, -1, 1.2, 0.035, 0.008, 0.45  # Heimkehr, apex
+4200.8, 4280.4, 1, 1.2, 0.035, 0.008, 0.45  # Heimkehr, exit
 
 [ground]
 # Kind 0 is asphalt, 2 grass and 3 gravel. Rows with the same distances lie side by side, from the track outwards.

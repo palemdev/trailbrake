@@ -238,15 +238,21 @@ fn answered(outcome: Outcome) -> Ticket {
 /// The thread's whole life.
 #[unconfined]
 fn run(folder: &str, shared: &Shared) {
-    disk::tidy(folder);
     let (queue, bell) = &**shared;
+    let mut is_tidy = false;
     loop {
         let mut held = queue.lock().unwrap();
         while held.waiting.is_empty() && !held.is_finished {
             held = bell.wait(held).unwrap();
         }
-        let Some(Request { work, place }) = held.waiting.pop_front() else { return };
+        let next = held.waiting.pop_front();
         drop(held);
+        let Some(Request { work, place }) = next else {
+            if !is_tidy {
+                disk::tidy(folder);
+            }
+            return;
+        };
         let outcome = match work {
             Work::Write { path, bytes } => disk::write(&path, &bytes),
             Work::Read { path, most, is_whole } => disk::read(&path, most, is_whole),
@@ -255,5 +261,10 @@ fn run(folder: &str, shared: &Shared) {
             Work::Delete { path } => disk::delete(&path),
         };
         *place.lock().unwrap() = Some(outcome);
+        // Only now, since somebody waits for the first answer.
+        if !is_tidy {
+            is_tidy = true;
+            disk::tidy(folder);
+        }
     }
 }

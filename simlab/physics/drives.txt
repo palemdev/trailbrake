@@ -1,7 +1,7 @@
-digest 37ddfa0658f9c33e
+digest b01f4e8e3d5a679f
 lap 1: 39.885 s, valid
-lap 2: 38.146 s, valid
-lap 3: 70.183 s, invalid
-oval: ends at -125.53, 101.37, 0.47 m with 20.21 m/s
+lap 2: 38.147 s, valid
+lap 3: 70.448 s, invalid
+oval: ends at -120.47, 101.98, 0.47 m with 20.29 m/s
 slope without aids: ends at 82.32, 42.56, -1.06 m with 17.98 m/s
 slope with aids: ends at 117.89, 233.77, 12.10 m with 17.76 m/s

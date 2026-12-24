@@ -271,7 +271,8 @@ pub fn key_name(scancode: u32, on_layout: Option<&str>) -> String {
             is_plain = is_plain && letter >= ' ' && letter <= '~';
         }
         if has_signs && is_plain {
-            return String::from(name);
+            // By itself, a hyphen looks like no key at all.
+            return String::from(if name == "-" { "Minus" } else { name });
         }
     }
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -279,7 +280,7 @@ pub fn key_name(scancode: u32, on_layout: Option<&str>) -> String {
         return String::from(LETTERS[(scancode - 4) as usize] as char);
     }
     let sign = match scancode {
-        45 => "-",
+        45 => "Minus",
         46 => "=",
         47 => "[",
         48 => "]",

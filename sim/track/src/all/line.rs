@@ -24,6 +24,17 @@ pub(super) struct Cubic {
 }
 
 impl Cubic {
+    /// From a value and a slope to those `step` further on.
+    pub fn between(start: (f64, f64), end: (f64, f64), step: f64) -> Cubic {
+        let average = (end.0 - start.0) / step;
+        Cubic {
+            a: start.0,
+            b: start.1,
+            c: (3.0 * average - 2.0 * start.1 - end.1) / step,
+            d: (start.1 + end.1 - 2.0 * average) / (step * step),
+        }
+    }
+
     #[inline]
     pub fn value(&self, u: f64) -> f64 {
         self.a + u * (self.b + u * (self.c + u * self.d))

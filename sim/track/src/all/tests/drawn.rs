@@ -90,6 +90,79 @@ fn check_drawn(track: &Track, low: Vec3, high: Vec3, seed: u64) {
     }
 }
 
+/// On ribs it has to be closer, since a wheel that stands still is looked at from nearby.
+#[test]
+fn ribs_are_drawn_where_wheels_stand() {
+    let track = oval();
+    let map = Map::new(&picture::only_ground(&track), vec3(-190.0, -90.0, 0.0), vec3(320.0, 200.0, 0.0));
+    let mut dice = Dice(12);
+    let mut worst: f64 = 0.0;
+    for i in 0..40_000 {
+        let from = if i % 2 == 0 { 340.0 } else { 830.0 };
+        let distance = dice.between(from, from + 50.0);
+        let point = beside(&track, distance, -track.centre(distance).width_right - dice.between(0.01, 1.19));
+        let ground = track.ground(point, &mut Segment::UNKNOWN.clone());
+        let heights = map.heights(point.x, point.y);
+        assert!(!heights.is_empty());
+        for height in heights {
+            worst = worst.max((height - ground.point.z).abs());
+        }
+    }
+    assert!(worst > 0.0005 && worst < 0.003);
+}
+
+/// Along its sides, every edge of a ribbed kerb's mesh is one of the asphalt's or the verge's, with the same two ends.
+#[test]
+fn ribs_leave_no_gap() {
+    let track = oval();
+    // The two kerbs begin at 340 and at 830 m.
+    let past = |distance: f64| distance - if distance < 600.0 { 340.0 } else { 830.0 };
+    let mut own = Vec::new();
+    let mut others = Vec::new();
+    for piece in &picture::only_ground(&track) {
+        let point = |index: u32| {
+            let [x, y, z] = piece.shape.vertices[index as usize].position;
+            piece.origin + vec3(x as f64, y as f64, z as f64)
+        };
+        // Only the pieces of ribs have triangles whose corners all lie on a kerb.
+        let on_ribs = |index: u32| {
+            let mut near = Segment::UNKNOWN;
+            let place = track.place(point(index), &mut near).unwrap();
+            let past = past(place.distance);
+            let outward = -place.offset - track.centre(place.distance).width_right;
+            past > -0.01 && past < 50.01 && outward > -0.01 && outward < 1.21
+        };
+        let is_own = piece.shape.indices.iter().all(|&index| on_ribs(index));
+        for corners in piece.shape.indices.chunks(3) {
+            for i in 0..3 {
+                let edge = (point(corners[i]), point(corners[(i + 1) % 3]));
+                if is_own { own.push(edge) } else { others.push(edge) }
+            }
+        }
+    }
+    assert!(own.len() > 2 * 110 * 3 * 50);
+    let meets = |one: &(Vec3, Vec3), other: &(Vec3, Vec3)| {
+        (one.0 - other.1).length() < 1e-5 && (one.1 - other.0).length() < 1e-5
+    };
+    let mut sides = 0;
+    for i in 0..own.len() {
+        // Its neighbour comes soon before it or after it.
+        let nearby = &own[i.saturating_sub(6000)..(i + 6000).min(own.len())];
+        if nearby.iter().any(|other| meets(&own[i], other)) {
+            continue;
+        }
+        let [a, b] = [own[i].0, own[i].1].map(|point| past(track.place(point, &mut Segment::UNKNOWN.clone()).unwrap().distance));
+        // Where the kerb begins and ends, there is grass before and behind it.
+        if (a.abs() < 0.01 && b.abs() < 0.01) || ((a - 50.0).abs() < 0.01 && (b - 50.0).abs() < 0.01) {
+            continue;
+        }
+        assert!(others.iter().any(|other| meets(&own[i], other)));
+        sides += 1;
+    }
+    // At least one on each side for each block of colour.
+    assert!(sides >= 2 * 2 * 37 && sides < 400);
+}
+
 /// How far the picture may be from the ground, in m.
 const ASPHALT: f64 = 0.004;
 const KERB: f64 = 0.008;

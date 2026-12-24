@@ -1,16 +1,19 @@
 //! The other cars of a race, which look alike.
 
 use math::clamp;
-use tb_types::{Draw, Mesh, Snapshot};
+use tb_types::{CarInfo, Draw, Light, Mesh, Snapshot};
 
 use super::camera::{Eye, Lens};
 use super::car::{self, CarShapes, Look};
+use super::light::Underside;
 use super::pose::Pose;
 use super::shadows::Shadows;
-use super::{pose_between, scenery, Vec3, WHITE};
+use super::{body, pose_between, scenery, Vec3, WHITE};
 
 /// No point of a car is further from its centre of mass than this, in m.
 const RADIUS: f64 = 2.6;
+/// The last dark place below a car is as strong as the others if the next car is this much further away, in m.
+const FADES: f64 = 2.0;
 
 /// Another car, at the same time as the player's.
 #[derive(Clone, Debug)]
@@ -63,6 +66,27 @@ pub(super) fn standing<'a>(
     }
     standing.sort_by(|a, b| b.distance.total_cmp(&a.distance));
     standing
+}
+
+/// The dark places below the player's car and the nearest others. `car` is the player's, since all are of one kind.
+///
+/// Whoever is about to lose the last place to another car has a weak one, so that none ever vanishes at once.
+pub(super) fn undersides(own: Underside, car: &CarInfo, others: &[Standing], eye: Vec3) -> [Underside; Light::CARS] {
+    let mut undersides = [Underside { strength: 0.0, ..own }; Light::CARS];
+    undersides[0] = own;
+    let (middle, half) = body::underside_of(car);
+    // They go from the furthest to the nearest.
+    let mut nearest = others.iter().rev().filter(|other| other.solid == 1.0);
+    for underside in &mut undersides[1..] {
+        let Some(Standing { pose, .. }) = nearest.next() else { return undersides };
+        let orientation = pose.body.orientation;
+        *underside = Underside { middle: pose.body.position - eye + orientation.rotate(middle), orientation, half, strength: 1.0 };
+    }
+    if let Some(next) = nearest.next() {
+        let last = &mut undersides[Light::CARS - 1];
+        last.strength = clamp((next.distance - last.middle.length()) / FADES, 0.0, 1.0);
+    }
+    undersides
 }
 
 /// The solid ones, without their glass.

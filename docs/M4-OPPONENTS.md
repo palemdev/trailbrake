@@ -302,6 +302,8 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 - **Not as planned:** the race is prepared before the old session stops, and not after it, so that a failure leaves everything as it was. Closing the window ends the game without a question, and only the button to quit asks one.
 - **Still missing until step 7:** all cars are orange, the opponents make no sound, and the display shows the time trial's fields.
 
+**What step 7a showed:** `Light` has `cars` and `car_sizes` for four dark places. The player's car and the three nearest others get one each, and the last fades before another car takes its place. The 22 pictures look as before, and Vulkan's checker finds nothing on the Mac.
+
 **Limits for step 6,** as a first proposal. `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.
 
 | | Limit |

@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #define TB_SHADOW_MAPS 3u
+#define TB_DARK_CARS 4u // that can have a dark place below them
 
 #ifdef __cplusplus
 extern "C" {
@@ -266,11 +267,11 @@ typedef struct TbLight {
     // the map, and z from 0 to 1 towards the sun. A place that is in none of them has no shadow, and in a map of zeros
     // everything is in the sun.
     float maps[TB_SHADOW_MAPS][16];
-    // The dark place below the car, from which the sky isn't seen. `car` goes from camera-relative world space to the
-    // car's axes, in m from the middle of its underside, with z up. `car_size` is half the underside's length, half its
-    // width, and how much of the sky it hides, 0 to 1.
-    float car[16];
-    float car_size[3];
+    // The dark places below cars, from which the sky isn't seen. `cars` go from camera-relative world space to each car's
+    // axes, in m from the middle of its underside, with z up. `car_sizes` are half the underside's length, half its width,
+    // and how much of the sky it hides, 0 to 1. The first one that hides nothing ends the list.
+    float cars[TB_DARK_CARS][16];
+    float car_sizes[TB_DARK_CARS][3];
 } TbLight;
 
 typedef struct TbCamera {

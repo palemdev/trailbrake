@@ -1,5 +1,6 @@
 //! Other cars beside the player's.
 
+use super::light::within;
 use super::world::{draw_of, eye_of, on_scenery};
 use super::*;
 
@@ -132,4 +133,32 @@ fn whoever_fades_is_seen_through_and_then_gone() {
         viewer.set_others([Other { solid, ..at(&own, 20.0, 0.0) }]);
         assert!(count(&look(&mut viewer, &own, FRAME), OTHER_BODY) == 0);
     }
+}
+
+/// The player's car and the three nearest others have one. The last fades before another car takes its place.
+#[test]
+fn the_nearest_cars_have_dark_places_below_them() {
+    let (mut viewer, own) = stage();
+    let mut places = |xs: &[f64]| {
+        viewer.set_others(xs.iter().map(|x| at(&own, *x, 3.0)).collect::<Vec<_>>());
+        let picture = look(&mut viewer, &own, 0.0);
+        let (eye, light) = (eye_of(&picture, &own), picture.camera.light);
+        let strengths = light.car_sizes.map(|size| size[2] / light.car_sizes[0][2]);
+        for (matrix, x) in light.cars.iter().zip([0.0].iter().chain(xs)) {
+            let y = if *x == 0.0 { 0.0 } else { 3.0 };
+            let below = within(matrix, eye, own.body.position + vec3(*x, y, 0.0));
+            assert!(xs.len() > 3 || (below.x.abs() < 0.1 && near(below.y, 0.0, 1e-4)), "{below:?}");
+        }
+        strengths
+    };
+    assert!(places(&[]) == [1.0, 0.0, 0.0, 0.0]);
+    assert!(places(&[10.0, 20.0]) == [1.0, 1.0, 1.0, 0.0]);
+    assert!(places(&[10.0, 20.0, 30.0]) == [1.0; 4]);
+    assert!(places(&[50.0, 10.0, 20.0, 30.0]) == [1.0; 4]);
+    let [.., last] = places(&[31.0, 10.0, 20.0, 30.0]);
+    assert!(last > 0.3 && last < 0.7, "{last}");
+    assert!(places(&[30.0, 10.0, 20.0, 30.0])[3] == 0.0);
+    // Whom one sees through has none.
+    viewer.set_others([Other { solid: 0.9, ..at(&own, 10.0, 0.0) }]);
+    assert!(look(&mut viewer, &own, 0.0).camera.light.car_sizes[1][2] == 0.0);
 }

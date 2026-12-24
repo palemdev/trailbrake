@@ -42,7 +42,7 @@ void main() {
         // An unknown number looks like the last material.
         uint kind = min(material, uint(TB_MATERIAL_COUNT - 1));
         vec3 speckled = colour.rgb * speckle(kind, place + frame.eye.xyz, pixel);
-        float open = clamp(colour.a, 0.0, 1.0) * beside_car(place, normal);
+        float open = clamp(colour.a, 0.0, 1.0) * beside_cars(place, normal);
         float sun = sunny(place, normal, dot(normal, frame.sun.xyz));
         light = lit(Surface(normal, -direction, speckled, open, sun, LOOKS[kind], dot(across, across) + dot(down, down)));
         light = mix(hazy(direction), light, exp(-far * frame.sun.w));

@@ -4,7 +4,7 @@ use super::world::{draw_of, eye_of, on_scenery};
 use super::*;
 
 /// By one of the matrices of the light, for a place in the world.
-fn within(matrix: &[f32; 16], eye: Vec3, place: Vec3) -> Vec3 {
+pub(super) fn within(matrix: &[f32; 16], eye: Vec3, place: Vec3) -> Vec3 {
     let from = place - eye;
     let row = |i: usize| {
         matrix[i] as f64 * from.x + matrix[4 + i] as f64 * from.y + matrix[8 + i] as f64 * from.z + matrix[12 + i] as f64
@@ -134,10 +134,11 @@ fn the_dark_place_goes_with_the_car() {
     let turn = snapshot.body.orientation;
     // The test's car has its axles at 1.2 and -1.2 m, and its centre of mass 0.5 m above the ground.
     let middle = snapshot.body.position + turn.rotate(vec3(0.035, 0.0, -0.33));
-    assert!(are_near(within(&light.car, eye, middle), ZERO, 1e-5));
-    assert!(are_near(within(&light.car, eye, middle + turn.rotate(vec3(1.0, 2.0, 3.0))), vec3(1.0, 2.0, 3.0), 1e-5));
-    let [length, width, strength] = light.car_size;
+    assert!(are_near(within(&light.cars[0], eye, middle), ZERO, 1e-5));
+    assert!(are_near(within(&light.cars[0], eye, middle + turn.rotate(vec3(1.0, 2.0, 3.0))), vec3(1.0, 2.0, 3.0), 1e-5));
+    let [length, width, strength] = light.car_sizes[0];
     assert!(length > 1.7 && length < 1.85 && width > 0.7 && width < 0.85 && strength > 0.5 && strength <= 1.0);
+    assert!(light.car_sizes[1][2] == 0.0);
 }
 
 #[test]

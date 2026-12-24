@@ -217,11 +217,12 @@ pub struct Light {
     /// go from -1 to 1 across the map, and z from 0 to 1 towards the sun. A place in none of them has no shadow, and in a
     /// map of zeros everything is in the sun.
     pub maps: [[f32; 16]; Light::MAPS],
-    /// The dark place below the car, from which the sky isn't seen: from the world's axes to the car's, in m from the
+    /// The dark places below cars, from which the sky isn't seen: from the world's axes to each car's, in m from the
     /// middle of its underside, with z up.
-    pub car: [f32; 16],
-    /// Half the underside's length and width in m, and how much of the sky it hides, 0 to 1.
-    pub car_size: [f32; 3],
+    pub cars: [[f32; 16]; Light::CARS],
+    /// Half of each underside's length and width in m, and how much of the sky it hides, 0 to 1. The first one that hides
+    /// nothing ends the list.
+    pub car_sizes: [[f32; 3]; Light::CARS],
 }
 
 impl Light {
@@ -229,6 +230,8 @@ impl Light {
     pub const GRAIN_WORLD: f64 = 256.0;
     /// How many shadow maps there are.
     pub const MAPS: usize = 3;
+    /// How many cars can have a dark place below them.
+    pub const CARS: usize = 4;
 
     /// For a picture without a world.
     pub const NONE: Light = Light {
@@ -245,8 +248,8 @@ impl Light {
         trees: [0.0; 3],
         eye: [0.0; 3],
         maps: [[0.0; 16]; Light::MAPS],
-        car: [0.0; 16],
-        car_size: [0.0; 3],
+        cars: [[0.0; 16]; Light::CARS],
+        car_sizes: [[0.0; 3]; Light::CARS],
     };
 }
 

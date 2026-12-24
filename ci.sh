@@ -17,6 +17,13 @@ sim/timing/clock/for_stock.py --check
 tools/track/track.py --check
 tools/track/test_track.py
 
+# The car's model is made from what Blender wrote, and fits the car file.
+tools/model/convert.py --check
+tools/model/test_convert.py
+
+# That the comparison of pictures in game/check.sh notices small changes.
+tools/looks --test
+
 echo "== Build and prove"
 tools/rbuild ${1:+"$1"} build //...
 
@@ -32,6 +39,10 @@ echo "== Steering and pedals"
 mkdir -p target
 tools/rbuild build //game/input/lab
 bazel-bin/game/input/lab/lab | tail -n 1
+
+echo "== The car's model"
+tools/rbuild build //game/model/lab
+bazel-bin/game/model/lab/lab content/cars/roadster.model content/cars/roadster.car | tail -n 1
 
 echo "== Window, devices and sound of the backend"
 mkdir -p target

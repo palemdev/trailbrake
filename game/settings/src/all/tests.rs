@@ -6,6 +6,7 @@ mod sheet;
 
 use super::values::{Settings, Values};
 use super::Setting;
+use tb_types::{Graphics, Quality};
 
 fn standard() -> Settings {
     Settings::new(Values::standard())
@@ -46,4 +47,24 @@ fn an_option_holds_for_this_run_only() {
     settings.toggle(Setting::Abs);
     assert!(!settings.present().is_on(Setting::Abs) && !settings.saved().is_on(Setting::Abs));
     assert!(settings.saved().number(Setting::Volume) == 50.0);
+}
+
+#[test]
+fn the_graphics_are_what_the_page_says() {
+    let mut settings = standard();
+    assert!(settings.present().graphics() == Graphics::AUTOMATIC);
+    for (number, quality) in [(1.0, Quality::Low), (2.0, Quality::Medium), (3.0, Quality::High)] {
+        settings.choose(Setting::Quality, number);
+        assert!(settings.present().graphics() == Graphics { quality: Some(quality), scale: None });
+    }
+    for (number, scale) in [(1.0, 50), (2.0, 60), (3.0, 70), (4.0, 80), (5.0, 90), (6.0, 100)] {
+        settings.choose(Setting::Scale, number);
+        assert!(settings.present().graphics() == Graphics { quality: Some(Quality::High), scale: Some(scale) });
+        // The option for this run says the same with other words, and the file keeps what the player chose.
+        let mut other = standard();
+        other.suppose_graphics(settings.present().graphics());
+        assert!(other.present() == settings.present() && other.saved() == standard().saved());
+    }
+    settings.suppose_graphics(Graphics::AUTOMATIC);
+    assert!(settings.present() == settings.saved());
 }

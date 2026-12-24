@@ -26,6 +26,8 @@ pub enum Script {
     Aids,
     /// Heats the tyres under full throttle and full brakes, and has them changed or kept, in the order of `TYRES`.
     Tyres,
+    /// Reads the car's file and its model again every few seconds, in the order of `MODELS`.
+    Models,
     /// Follows the middle of the track, well below the limit, and lets the car shift by itself. The others shift by hand.
     Lap,
     /// Laps in which something happens, in the order of `GHOST`. It drives like `Lap`.
@@ -45,6 +47,7 @@ impl Script {
             "lifecycle" => Some(Script::Lifecycle),
             "aids" => Some(Script::Aids),
             "tyres" => Some(Script::Tyres),
+            "models" => Some(Script::Models),
             "lap" => Some(Script::Lap),
             "ghost" => Some(Script::Ghost),
             _ => None,
@@ -141,6 +144,15 @@ const TYRES: [(f64, Trick); 8] = [
     (16.0, Trick::Do(Command::Reset)),
 ];
 
+/// `game/check.sh` changes the files before each of these.
+const MODELS: [(f64, Trick); 5] = [
+    (3.0, Trick::Do(Command::ReloadCar)),
+    (6.0, Trick::Do(Command::ReloadCar)),
+    (9.0, Trick::Do(Command::ReloadCar)),
+    (12.0, Trick::Do(Command::ReloadCar)),
+    (15.0, Trick::Do(Command::ReloadCar)),
+];
+
 /// After how many times over the line, and how far from it in m. `game/check.sh` has a small ring for this, starts with
 /// `--compare`, and expects just these laps and ghosts. On the third lap, the car also leaves the track.
 const GHOST: [(u32, f64, Trick); 5] = [
@@ -216,6 +228,7 @@ impl Driver {
             Script::Lifecycle => self.play(&LIFECYCLE, seconds, tricks),
             Script::Aids => self.play(&AIDS, seconds, tricks),
             Script::Tyres => self.play(&TYRES, seconds, tricks),
+            Script::Models => self.play(&MODELS, seconds, tricks),
             Script::Restless => match self.frames % 40 {
                 10 | 17 => tricks.push(Trick::Do(Command::TogglePause)),
                 25 => tricks.push(Trick::Do(Command::NextCamera)),

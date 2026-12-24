@@ -4,6 +4,7 @@ use math::{vec3, Mat3, Mat4, Vec3, IDENTITY};
 use tb_types::Draw;
 
 use super::camera::{Eye, Lens};
+use super::shadows::Shadows;
 use super::{Placed, WHITE};
 
 /// Nothing whose nearest point is further away is drawn, in m. It is larger than most tracks.
@@ -24,13 +25,19 @@ fn is_seen(eye: &Eye, lens: &Lens, place: Vec3, radius: f64) -> bool {
         && radius * lens.pixels > LEAST_PIXELS * distance
 }
 
-pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], eye: &Eye, lens: &Lens) {
+/// What the camera sees, and what throws a shadow on that.
+pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], eye: &Eye, lens: &Lens, shadows: &Shadows) {
+    let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
     for piece in pieces {
         let place = piece.origin - eye.position;
-        if is_seen(eye, lens, place, piece.radius) {
-            let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
-            draws.push(Draw::new(piece.mesh, Mat4::of(&axes, place).to_f32(), WHITE));
+        let mut flags = if piece.casts { shadows.flags(piece.origin, piece.radius) } else { 0 };
+        if !is_seen(eye, lens, place, piece.radius) {
+            if flags == 0 {
+                continue;
+            }
+            flags |= Draw::UNSEEN;
         }
+        draws.push(Draw { flags, ..Draw::new(piece.mesh, Mat4::of(&axes, place).to_f32(), WHITE) });
     }
 }
 

@@ -7,7 +7,7 @@
 //
 // api.c has already checked the state, the thread, that counts are within TB_MAX_*, that pointers of
 // non-empty slices are not null, that every float in a scene is finite, that draws have no unknown flags, and that
-// the haze is in its ranges. Each part checks what only it knows, such as handles and mesh indices. Results are the
+// the haze's density is 0 to 1. Each part checks what only it knows, such as handles and mesh indices. Results are the
 // TB_* codes.
 #ifndef TB_INTERNAL_H
 #define TB_INTERNAL_H
@@ -62,6 +62,7 @@ int32_t tb_gfx_frame(const TbScene *scene);
 int32_t tb_gfx_frame_wait(void);
 int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, uint8_t *rgba);
 int32_t tb_gfx_provoke_validation(void);
+int32_t tb_gfx_graphics_set(uint32_t quality, uint32_t scale);
 void tb_gfx_stats(TbStats *out); // fills all but audio_underruns
 
 #endif

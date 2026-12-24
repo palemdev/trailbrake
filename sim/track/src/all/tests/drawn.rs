@@ -1,4 +1,5 @@
 use super::*;
+use tb_types::Material;
 
 /// Triangles by the squares of the map that they touch.
 struct Map {
@@ -215,4 +216,44 @@ fn pieces_are_sound() {
         }
     }
     assert!(pieces.len() < 400 && triangles < 150_000 && vertices < 400_000);
+}
+
+/// Its normals could all be wrong together with the order of its corners, so ask the track where it is.
+#[test]
+fn walls_and_stands_look_to_the_track() {
+    let track = oval();
+    let (mut walls, mut seats) = (0, 0);
+    for piece in track.pieces() {
+        assert!(piece.casts || piece.shape.vertices.iter().all(|vertex| vertex.normal[2] > 0.5));
+        for corners in piece.shape.indices.chunks(3) {
+            let mut point = piece.origin;
+            for &index in corners {
+                let [x, y, z] = piece.shape.vertices[index as usize].position;
+                point = point + vec3(x as f64, y as f64, z as f64) * (1.0 / 3.0);
+            }
+            let vertex = &piece.shape.vertices[corners[0] as usize];
+            let [x, y, z] = vertex.normal;
+            let normal = vec3(x as f64, y as f64, z as f64);
+            let mut near = Segment::UNKNOWN;
+            let Some(place) = track.place(point, &mut near) else { continue };
+            let left = track.centre(place.distance).left;
+            let inward = if place.offset > 0.0 { -left } else { left };
+            let material = vertex.surface & 255;
+            if material == Material::Concrete as u32 && z.abs() < 1e-6 {
+                if let Some(barrier) = track.barrier(point, &mut near) {
+                    // The end of a wall looks along the track, and its back is further away.
+                    if barrier.depth.abs() < 0.01 && normal.dot(track.centre(place.distance).forward).abs() < 0.5 {
+                        assert!(normal.dot(inward) > 0.9);
+                        walls += 1;
+                    }
+                }
+            }
+            // People lean back a little. Trunks, which are of the same material, stand upright.
+            if material == Material::Plain as u32 && z > 0.05 {
+                assert!(normal.dot(inward) > 0.0);
+                seats += 1;
+            }
+        }
+    }
+    assert!(walls > 200 && seats > 200);
 }

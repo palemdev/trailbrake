@@ -1,21 +1,21 @@
 //! What is inside the car: the cockpit, the steering wheel and the driver.
 
-use math::{vec3, Quat, Vec3, FORWARD, LEFT, ZERO};
-use tb_types::{CarInfo, Shape};
+use math::{vec3, Quat, Vec3, LEFT, ZERO};
+use tb_types::{CarInfo, Finish, Material, Shape};
 
 use super::body::{builder, opening, DARK, SEAT};
 use super::hull::{Hull, Opening};
-use super::mesh::{angles_of, slice, tapered, Builder, Colour, Side};
+use super::mesh::{angles_of, slice, tapered, Builder, Side};
 
-const LINING: Colour = [0.020, 0.020, 0.023];
-const DASHBOARD: Colour = [0.026, 0.026, 0.029];
-const CLOTH: Colour = [0.055, 0.050, 0.050];
-const LEATHER: Colour = [0.022, 0.022, 0.024];
-const MARK: Colour = [0.85, 0.55, 0.03];
-const SPOKE: Colour = [0.12, 0.12, 0.13];
-const OVERALL: Colour = [0.030, 0.055, 0.20];
-const HELMET: Colour = [0.80, 0.80, 0.80];
-const VISOR: Colour = [0.015, 0.020, 0.035];
+const LINING: Finish = Finish::new(Material::Plain, [0.020, 0.020, 0.023]);
+const DASHBOARD: Finish = Finish::new(Material::Plastic, [0.026, 0.026, 0.029]);
+const CLOTH: Finish = Finish::new(Material::Plain, [0.055, 0.050, 0.050]);
+const LEATHER: Finish = Finish::new(Material::Plastic, [0.022, 0.022, 0.024]);
+const MARK: Finish = Finish::new(Material::Plain, [0.85, 0.55, 0.03]);
+const SPOKE: Finish = Finish::new(Material::Steel, [0.12, 0.12, 0.13]);
+const OVERALL: Finish = Finish::new(Material::Plain, [0.030, 0.055, 0.20]);
+const HELMET: Finish = Finish::new(Material::Paint, [0.80, 0.80, 0.80]);
+const VISOR: Finish = Finish::new(Material::Paint, [0.015, 0.020, 0.035]);
 
 /// The middle of the driver's helmet, from the ground.
 pub(super) const HEAD: Vec3 = Vec3 { x: -0.27, y: SEAT, z: 1.03 };
@@ -84,14 +84,16 @@ pub(super) fn wheel_place(car: &CarInfo) -> Vec3 {
     vec3(opening(car).front - WHEEL_BACK, SEAT, WHEEL_HEIGHT - car.mass_height)
 }
 
-/// From the steering wheel's mesh to the body, turned by `angle` to the left.
-pub(super) fn wheel_turn(angle: f64) -> Quat {
-    Quat::about(LEFT, WHEEL_LEAN).times(Quat::about(FORWARD, -angle))
+/// From a steering wheel that is round x to the car's.
+pub(super) fn wheel_lean() -> Quat {
+    Quat::about(LEFT, WHEEL_LEAN)
 }
 
-/// Round x, which goes away from the driver, with its top at z.
+/// Around its middle.
 pub(super) fn steering_wheel() -> Shape {
     let mut builder = Builder::new();
+    // Before that, it is round x, which goes away from the driver, with its top at z.
+    builder.turn = wheel_lean();
     const RING: usize = 32;
     let ring = |i: usize| -> Vec<Vec3> {
         let angle = angles_of(i % RING, RING).0;
@@ -116,7 +118,7 @@ pub(super) fn steering_wheel() -> Shape {
     }
     builder.block(vec3(0.004, -0.018, -0.80 * WHEEL_RADIUS), vec3(0.012, 0.018, -0.03), SPOKE);
     // The boss, and the column behind it.
-    builder.turn = Quat::about(LEFT, 0.5 * std::f64::consts::PI);
+    builder.turn = wheel_lean().times(Quat::about(LEFT, 0.5 * std::f64::consts::PI));
     builder.round(&[(0.0, -0.014), (0.036, -0.010), (0.042, 0.004), (0.036, 0.020), (0.020, 0.030), (0.020, 0.16)], 16, LEATHER);
     builder.finish()
 }
@@ -142,7 +144,7 @@ pub(super) fn driver(car: &CarInfo) -> Shape {
     builder.surface(&torso, Side::AwayFrom(vec3(-0.27, SEAT, 0.6)), OVERALL);
     let wheel = wheel_place(car) + vec3(0.0, 0.0, car.mass_height);
     for side in [-1.0, 1.0] {
-        let hand = wheel + wheel_turn(0.0).rotate(vec3(-0.01, side * WHEEL_RADIUS, 0.02));
+        let hand = wheel + wheel_lean().rotate(vec3(-0.01, side * WHEEL_RADIUS, 0.02));
         let elbow = vec3(-0.08, SEAT + side * 0.235, 0.60);
         builder.tube(&[vec3(-0.29, SEAT + side * 0.18, 0.79), elbow, hand], 0.043, 8, OVERALL);
         builder.tube(&[hand - vec3(0.03, 0.0, 0.0), hand + vec3(0.03, 0.0, 0.01)], 0.035, 8, DARK);

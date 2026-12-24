@@ -156,7 +156,7 @@ fn no_file_makes_it_panic() {
 #[test]
 fn the_names_and_defaults_are_these() {
     let standard = "[driving]\nabs = on\ntraction_control = on\nautomatic_shifting = on\n\n\
-        [display]\nfullscreen = on\nspeed_unit = km/h\ncamera = behind\nghost = on\nframe_rate = on\n\n\
+        [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = behind\nghost = on\nframe_rate = on\n\n\
         [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
         [controls]\nrumble = 100\nmouse_speed = 100\n\n\
         [keys]\nleft = 4, 80\nright = 7, 79\nthrottle = 26, 82\nbrake = 22, 81\nshift_up = 8\nshift_down = 20\n\
@@ -166,7 +166,9 @@ fn the_names_and_defaults_are_these() {
         back_on_the_track = 2\nback_to_the_start = 4\npause = none\nnext_camera = 3\nabs = 13\ntraction_control = 14\n\
         automatic_shifting = 11\nmouse_steering = none\n";
     assert!(text_of(&Found::standard()).ends_with(standard));
-    for (words, setting, place) in [("speed_unit = mph", Setting::SpeedUnit, 1), ("camera = cockpit", Setting::Camera, 1),
+    for (words, setting, place) in [("speed_unit = mph", Setting::SpeedUnit, 1), ("quality = low", Setting::Quality, 1),
+        ("quality = medium", Setting::Quality, 2), ("quality = high", Setting::Quality, 3), ("scale = 50", Setting::Scale, 1),
+        ("scale = 70", Setting::Scale, 3), ("scale = 100", Setting::Scale, 6), ("camera = cockpit", Setting::Camera, 1),
         ("camera = bonnet", Setting::Camera, 2), ("camera = above", Setting::Camera, 3)]
     {
         let found = read_text(&format!("[display]\n{words}\n"));

@@ -1,7 +1,7 @@
 //! Shows a lap or a drive again, from its path. Nothing is simulated.
 
 use super::{side, Shown, Step};
-use crate::files::CarShapes;
+use crate::bodywork::{Body, CarShapes};
 use hud::clock;
 use laps::{Film, Opening, Playing};
 use menu::{Answer, Id, Item, Kind, Page, Place};
@@ -22,6 +22,8 @@ const HIDES_AFTER: f64 = 3.0;
 
 pub struct Player {
     title: String,
+    /// Of the session's car. The film's gets the same if it fits.
+    body: Body,
     opening: Option<Opening>,
     /// `None` until the film is there.
     playing: Option<Playing>,
@@ -38,9 +40,10 @@ pub struct Player {
 }
 
 impl Player {
-    pub(super) fn new(title: &str, film: Film) -> Player {
+    pub(super) fn new(title: &str, film: Film, body: &Body) -> Player {
         let mut player = Player {
             title: String::from(title),
+            body: body.clone(),
             opening: None,
             playing: None,
             car: None,
@@ -54,9 +57,10 @@ impl Player {
     }
 
     /// Its path is still on its way from the disk.
-    pub(super) fn waiting(title: &str, opening: Opening) -> Player {
+    pub(super) fn waiting(title: &str, opening: Opening, body: &Body) -> Player {
         Player {
             title: String::from(title),
+            body: body.clone(),
             opening: Some(opening),
             playing: None,
             car: None,
@@ -68,7 +72,8 @@ impl Player {
     }
 
     fn begin(&mut self, film: Film) {
-        let shapes = CarShapes::of(&film.car);
+        let body = self.body.on(&film.car);
+        let shapes = CarShapes { shapes: body.shapes(&film.car), body };
         self.car = Some((film.car.clone(), shapes));
         let mut playing = Playing::new(film);
         if self.is_held {

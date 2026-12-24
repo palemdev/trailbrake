@@ -1,37 +1,26 @@
 //! The ground: a plain disc that goes with the camera, and lines that stand still on it.
 
 use math::{smooth_step, vec3, Vec3, FORWARD, LEFT, UP};
-use tb_types::{LineVertex, Shape};
+use tb_types::{Finish, LineVertex, Material, Shape};
 
 use super::camera::Eye;
-use super::mesh::{angles_of, Builder, Colour};
-use super::sky::hazy;
-use super::{AMBIENT, SUN};
+use super::mesh::{angles_of, Builder};
 
-const ASPHALT: Colour = [0.150, 0.158, 0.165];
-/// How much of the haze's colour the ground takes on at the horizon. Less than all of it, so that the horizon shows.
-const HAZE: f64 = 0.62;
-/// How far the haze takes to get two thirds as thick as it gets, in m.
-const HAZE_DISTANCE: f64 = 350.0;
+const ASPHALT: Finish = Finish::new(Material::Asphalt, [0.150, 0.158, 0.165]);
 
 const RINGS: [f64; 11] = [0.0, 15.0, 40.0, 80.0, 150.0, 250.0, 400.0, 700.0, 1200.0, 3000.0, 20_000.0];
 const SIDES: usize = 48;
 
 pub(super) fn shape() -> Shape {
     let mut builder = Builder::new();
-    builder.is_lit = false;
-    let light = AMBIENT + (1.0 - AMBIENT) * SUN.z;
-    let sunny = ASPHALT.map(|part| part * light);
     for i in 1..RINGS.len() {
-        let colour = |radius: f64| hazy(sunny, HAZE * (1.0 - (-radius / HAZE_DISTANCE).exp()));
-        let (inner, outer) = (colour(RINGS[i - 1]), colour(RINGS[i]));
         for side in 0..SIDES {
             let (start, end) = angles_of(side, SIDES);
             let at = |radius: f64, angle: f64| vec3(radius * angle.cos(), radius * angle.sin(), 0.0);
-            let a = builder.vertex(at(RINGS[i - 1], start), UP, inner);
-            let b = builder.vertex(at(RINGS[i], start), UP, outer);
-            let c = builder.vertex(at(RINGS[i], end), UP, outer);
-            let d = builder.vertex(at(RINGS[i - 1], end), UP, inner);
+            let a = builder.vertex(at(RINGS[i - 1], start), UP, ASPHALT);
+            let b = builder.vertex(at(RINGS[i], start), UP, ASPHALT);
+            let c = builder.vertex(at(RINGS[i], end), UP, ASPHALT);
+            let d = builder.vertex(at(RINGS[i - 1], end), UP, ASPHALT);
             builder.joined(a, b, c, d);
         }
     }

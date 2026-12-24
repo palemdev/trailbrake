@@ -5,16 +5,18 @@ use super::super::line::{Frame, SIGNS};
 use super::super::ribs::Ribs;
 use super::super::surface::{Kerb, wave};
 use super::super::{Piece, Track};
-use super::build::{Builder, Colour, times};
-use super::ground::{PAINT, PROFILE, RED, Stations, on_ground};
+use super::build::Builder;
+use super::ground::{PROFILE, RED, Stations, WHITE, on_ground};
 use math::blend;
+use tb_types::Finish;
 
 /// Rows of points for each rib: in the valley, half way up, on top, and half way down.
 const ROWS: f64 = 4.0;
 /// So many ribs have the same colour, which is about as long as the parts of a smooth kerb.
 const BLOCK: f64 = 3.0;
-/// How much darker a valley is than the top, as a share. The sky lights it less, and dirt stays in it.
-const DARKER: f64 = 0.25;
+/// How much of the sky a valley doesn't see, and how much darker the dirt makes it, as shares.
+const HIDDEN: f64 = 0.45;
+const DIRT: f64 = 0.12;
 /// Points across the kerb but for its edges.
 const COLUMNS: usize = 8;
 /// A piece is full from here on. The parts between two cross-sections have at most some 200 each.
@@ -47,10 +49,10 @@ impl Stations {
                     self.ribbed(track, i, kerb, ribs, &mut builder);
                 }
                 if builder.triangles() > FULL {
-                    std::mem::replace(&mut builder, Builder::new()).finish(pieces);
+                    std::mem::replace(&mut builder, Builder::new()).finish_flat(pieces);
                 }
             }
-            builder.finish(pieces);
+            builder.finish_flat(pieces);
         }
     }
 
@@ -77,7 +79,7 @@ impl Stations {
         rows.push(Row { at: *self.frame(station + 1), past: past(half) });
 
         let number = (ribs.count(middle).0 / BLOCK) as i64;
-        let colour = if number % 2 == 0 { RED } else { PAINT };
+        let finish = if number % 2 == 0 { RED } else { WHITE };
         let sign = SIGNS[kerb.side];
         let point = |row: &Row, column: usize, builder: &mut Builder| {
             let edge = line.pieces[row.at.segment].width[kerb.side].value(row.at.past);
@@ -86,7 +88,7 @@ impl Stations {
             // The ribs fade towards the edges, and so does the shade in their valleys.
             let height = track.lay.ribs(&row.at, offset * row.at.level).map_or(0.0, |(height, _)| height);
             let depth = (1.0 - wave(ribs.count(row.past).0).0) * height / ribs.height;
-            builder.vertex(point, normal, shaded(colour, depth))
+            builder.vertex(point, normal, shaded(finish, depth))
         };
         let mut grid = Vec::with_capacity(rows.len() * COLUMNS);
         for row in &rows {
@@ -121,6 +123,6 @@ impl Stations {
 }
 
 /// `depth` is 0 on top of a rib and 1 in a valley.
-fn shaded(colour: Colour, depth: f64) -> Colour {
-    times(colour, blend(1.0, 1.0 - DARKER, depth))
+fn shaded(finish: Finish, depth: f64) -> Finish {
+    finish.times(blend(1.0, 1.0 - DIRT, depth)).seeing(blend(1.0, 1.0 - HIDDEN, depth))
 }

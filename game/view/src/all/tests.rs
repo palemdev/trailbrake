@@ -6,16 +6,28 @@ use tb_types::{AidsReport, AxleInfo, Body, ControlInput, Ribs, SurfaceKind, Whee
 use super::pose::blend_snapshots;
 use super::*;
 
+mod ghost;
+mod light;
 mod world;
 
 const PI: f64 = std::f64::consts::PI;
 const SIZE: (u32, u32) = (1280, 720);
 const FRAME: f64 = 1.0 / 60.0;
-const MESHES: Shapes<Mesh> = Shapes { body: Mesh(1), wheel: Mesh(2), ground: Mesh(3), cone: Mesh(4) };
-/// Where the draws of a picture are: the ground, then the body, the wheels and the landmarks, each with its shadow.
+const WORLD: World<Mesh> = World { ground: Mesh(1), cone: Mesh(2), sky: Mesh(3), land: Mesh(4) };
+/// Of the parts of the car, for the front axle and the rear one where they differ.
+const BODY_MESH: Mesh = Mesh(11);
+const WHEELS: [Mesh; 2] = [Mesh(12), Mesh(13)];
+const CALIPERS: [Mesh; 2] = [Mesh(14), Mesh(15)];
+const DRIVER: Mesh = Mesh(16);
+const STEERING_WHEEL: Mesh = Mesh(17);
+const LAMPS: Mesh = Mesh(18);
+const DARK_LAMPS: Mesh = Mesh(19);
+const WINDSCREEN: Mesh = Mesh(20);
+/// Where the draws of a picture are: the ground, then the body, the wheels with their calipers, the driver, the steering
+/// wheel and the landmarks. The sky and the windscreen come last.
 const BODY: usize = 1;
-const FIRST_WHEEL: usize = 3;
-const FIRST_LANDMARK: usize = 11;
+const FIRST_WHEEL: usize = 2;
+const FIRST_LANDMARK: usize = 12;
 
 fn axle(position: f64) -> AxleInfo {
     AxleInfo {
@@ -101,8 +113,40 @@ fn moved(snapshot: &Snapshot, by: Vec3) -> Snapshot {
     moved
 }
 
+fn mesh_of(part: Part) -> Mesh {
+    match part {
+        Part::Body => BODY_MESH,
+        Part::Driver => DRIVER,
+        Part::SteeringWheel => STEERING_WHEEL,
+        Part::Lamps { are_lit: true } => LAMPS,
+        Part::Lamps { are_lit: false } => DARK_LAMPS,
+        Part::Glass => WINDSCREEN,
+        Part::Wheels(which) => WHEELS[if which[0] { 0 } else { 1 }],
+        Part::Calipers(which) => CALIPERS[if which[0] { 0 } else { 1 }],
+    }
+}
+
+fn meshes_of(car: &CarInfo) -> CarShapes<Mesh> {
+    let CarShapes { pieces, places } = generated(car);
+    CarShapes { pieces: pieces.iter().map(|(part, _)| (*part, mesh_of(*part))).collect(), places }
+}
+
+fn viewer_of(car: &CarInfo) -> Viewer {
+    Viewer::new(car, meshes_of(car), WORLD)
+}
+
+/// The generated shape of a part.
+fn shape_of(car: &CarInfo, wanted: Part) -> Shape {
+    for (part, shape) in generated(car).pieces {
+        if part == wanted {
+            return shape;
+        }
+    }
+    panic!()
+}
+
 fn look(viewer: &mut Viewer, snapshot: &Snapshot, frame_time: f64) -> Picture {
-    viewer.look(snapshot, snapshot, 1.0, frame_time, SIZE, &MESHES)
+    viewer.look(snapshot, snapshot, 1.0, frame_time, SIZE)
 }
 
 fn near(a: f64, b: f64, tolerance: f64) -> bool {
@@ -156,6 +200,10 @@ fn is_finite(picture: &Picture) -> bool {
         }
         is_finite = is_finite && line.colour[3] >= 0.0 && line.colour[3] <= 1.0;
     }
+    let light = &picture.camera.light;
+    for x in light.maps.iter().flatten().chain(&light.car).chain(&light.car_size).chain(&light.eye) {
+        is_finite = is_finite && x.is_finite();
+    }
     is_finite && picture.lines.len() % 2 == 0
 }
 
@@ -172,13 +220,12 @@ fn bounds(shape: &Shape) -> ([f32; 3], [f32; 3]) {
 }
 
 fn all_shapes() -> Vec<Shape> {
-    let Shapes { body, wheel, ground, cone } = shapes(&car());
-    let mut all = vec![body, wheel, ground, cone];
-    let more = details(&car()).try_map(|shape| -> Result<(), ()> {
+    let World { ground, cone, sky, land } = world();
+    let mut all = vec![ground, cone, sky, land];
+    for (_, shape) in generated(&car()).pieces {
         all.push(shape);
-        Ok(())
-    });
-    assert!(more.is_ok() && all.len() == 13);
+    }
+    assert!(all.len() == 13);
     all
 }
 
@@ -194,14 +241,13 @@ fn shapes_are_whole() {
             assert!((*index as usize) < shape.vertices.len());
         }
         for vertex in &shape.vertices {
-            // Without one, the sun doesn't count.
-            let normal = length_of(vertex.normal);
-            assert!((normal - 1.0).abs() < 1e-5 || normal == 0.0);
-            assert!(length_of(vertex.position).is_finite() && length_of([vertex.colour[0], vertex.colour[1], vertex.colour[2]]) < 13.0);
+            assert!((length_of(vertex.normal) - 1.0).abs() < 1e-5);
+            assert!(length_of(vertex.position).is_finite() && length_of(vertex.colour) < 13.0);
         }
     }
     let count = |shape: &Shape| shape.indices.len() / 3;
-    assert!(count(&shapes(&car()).body) < 7000 && count(&shapes(&car()).wheel) < 2000);
+    let count_of = |part: Part| count(&shape_of(&car(), part));
+    assert!(count_of(Part::Body) < 7000 && count_of(Part::Wheels(FRONT)) < 2000);
 }
 
 #[test]
@@ -221,10 +267,15 @@ fn triangles_go_round_their_normals() {
 
 #[test]
 fn shapes_have_the_cars_size() {
-    let shapes = shapes(&car());
-    let (low, high) = bounds(&shapes.wheel);
-    assert!((high[0] - 0.3).abs() < 1e-5 && (low[2] + 0.3).abs() < 1e-5 && (high[1] - 0.1).abs() < 1e-5);
-    let (low, high) = bounds(&shapes.body);
+    let mut car = car();
+    // Each axle has wheels of its own.
+    car.rear.wheel_radius = 0.33;
+    car.rear.wheel_width = 0.24;
+    for (which, radius, width) in [(FRONT, 0.3, 0.2), (REAR, 0.33, 0.24)] {
+        let (low, high) = bounds(&shape_of(&car, Part::Wheels(which)));
+        assert!((high[0] - radius).abs() < 1e-5 && (low[2] + radius).abs() < 1e-5 && (high[1] - 0.5 * width).abs() < 1e-5);
+    }
+    let (low, high) = bounds(&shape_of(&car, Part::Body));
     // The ground is 0.5 m below the centre of mass.
     assert!(low[2] > -0.41 && low[2] < -0.35 && high[2] < 0.8);
     // It goes beyond the wheels at 1.2 m by their radius, and is not much wider than the track.
@@ -235,7 +286,7 @@ fn shapes_have_the_cars_size() {
 /// In full bump, the tyres stay clear of the arches above them.
 #[test]
 fn wheels_fit_under_the_body() {
-    let shape = shapes(&car()).body;
+    let shape = shape_of(&car(), Part::Body);
     for vertex in &shape.vertices {
         let [x, y, z] = vertex.position;
         // Over the tyre at rest, whose centre is 0.29 m above the ground.
@@ -260,11 +311,11 @@ fn wheels_touch_the_ground_at_rest() {
         assert!(are_near(pose.wheels[i].position, vec3(end, side, 0.29), 1e-9));
     }
     // The body's lowest point is a hand above the ground.
-    let (low, _) = bounds(&shapes(&car).body);
+    let (low, _) = bounds(&shape_of(&car, Part::Body));
     let bottom = pose.body.position.z + low[2] as f64;
     assert!(bottom > 0.09 && bottom < 0.15);
     // The picture has them in the same places, relative to each other.
-    let picture = look(&mut Viewer::new(&car), &at_rest(), FRAME);
+    let picture = look(&mut viewer_of(&car), &at_rest(), FRAME);
     let ground = place_of(&picture.draws[0]);
     assert!(near(place_of(&picture.draws[FIRST_WHEEL]).z - ground.z, 0.29, 1e-6));
     assert!(near(place_of(&picture.draws[BODY]).z - ground.z, 0.5, 1e-6));
@@ -320,11 +371,11 @@ fn never_blends_across_epochs() {
     let before = moved(&at_rest(), vec3(100.0, 0.0, 0.0));
     let mut after = at_rest();
     after.epoch = 4;
-    let mut viewer = Viewer::new(&car);
+    let mut viewer = viewer_of(&car);
     // Turned round before the reset, so that the camera has to swing back at once.
     look(&mut viewer, &moved(&moving(PI, 0.0, 0.0), vec3(100.0, 0.0, 0.0)), FRAME);
-    let picture = viewer.look(&before, &after, 0.3, FRAME, SIZE, &MESHES);
-    let fresh = look(&mut Viewer::new(&car), &after, FRAME);
+    let picture = viewer.look(&before, &after, 0.3, FRAME, SIZE);
+    let fresh = look(&mut viewer_of(&car), &after, FRAME);
     assert!(picture.camera.view_projection == fresh.camera.view_projection);
     for i in 0..picture.draws.len() {
         assert!(picture.draws[i].transform == fresh.draws[i].transform);
@@ -333,7 +384,7 @@ fn never_blends_across_epochs() {
 
 #[test]
 fn chases_from_behind_and_above() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     for heading in [0.0, 1.0, -2.5, PI] {
         let mut snapshot = moving(heading, 15.0, heading);
         snapshot.epoch = (heading * 10.0) as i64 as u64;
@@ -347,7 +398,7 @@ fn chases_from_behind_and_above() {
         let (right, down, _) = project(&picture.camera, car);
         assert!(near(right, 0.0, 1e-5) && down > 0.1 && down < 0.7);
         for wheel in 0..4 {
-            let (right, down, _) = project(&picture.camera, place_of(&picture.draws[FIRST_WHEEL + 2 * wheel]));
+            let (right, down, _) = project(&picture.camera, place_of(&picture.draws[FIRST_WHEEL + wheel]));
             assert!(right.abs() < 0.5 && down > 0.1 && down < 0.9);
         }
         // Left is left: the left front wheel is on that side, and up is up.
@@ -360,17 +411,17 @@ fn chases_from_behind_and_above() {
 fn a_slide_shows_as_an_angle_of_the_car() {
     let slide = 20.0 * PI / 180.0;
     // It goes along x and points to the left.
-    let picture = look(&mut Viewer::new(&car()), &moving(slide, 20.0, 0.0), FRAME);
+    let picture = look(&mut viewer_of(&car()), &moving(slide, 20.0, 0.0), FRAME);
     // 0.7 of it is taken over by the camera, so it looks 6 degrees to the left of where the car goes.
     assert!(near(view_angle(&picture), 0.3 * slide, 1e-6));
     // Slowly, the camera goes by where the car points.
-    let picture = look(&mut Viewer::new(&car()), &moving(slide, 1.5, 0.0), FRAME);
+    let picture = look(&mut viewer_of(&car()), &moving(slide, 1.5, 0.0), FRAME);
     assert!(near(view_angle(&picture), slide, 1e-6));
 }
 
 #[test]
 fn is_steady_at_rest_and_in_reverse() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     for i in 0..200 {
         // A speed that flickers around zero, and then a reverse gear.
         let speed = if i < 100 { 1e-3 * ((i % 3) as f64 - 1.0) } else { -0.1 * (i - 100) as f64 };
@@ -381,7 +432,7 @@ fn is_steady_at_rest_and_in_reverse() {
 
 #[test]
 fn a_spin_does_not_throw_the_picture_round() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     // Along x at 15 m/s, while the car turns round at 2.5 rad/s, twice.
     let yaw_rate = 2.5;
     let mut before = view_angle(&look(&mut viewer, &moving(0.0, 15.0, 0.0), 0.0));
@@ -399,7 +450,7 @@ fn a_spin_does_not_throw_the_picture_round() {
 /// The camera's direction after 1.5 s in which the car starts to turn, at a frame rate and with a tick of 1 ms.
 fn after_turning_in(frames_per_second: f64) -> f64 {
     let heading_at = |time: f64| if time > 0.2 { 0.6 * (time - 0.2) * (time - 0.2) } else { 0.0 };
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     look(&mut viewer, &moving(0.0, 0.0, 0.0), 0.0);
     let mut angle = 0.0;
     for i in 1..(1.5 * frames_per_second + 0.5) as usize + 1 {
@@ -409,7 +460,7 @@ fn after_turning_in(frames_per_second: f64) -> f64 {
         let previous = moving(heading_at(tick * 0.001), 0.0, 0.0);
         let latest = moving(heading_at((tick + 1.0) * 0.001), 0.0, 0.0);
         let share = time * 1000.0 - tick;
-        angle = view_angle(&viewer.look(&previous, &latest, share, 1.0 / frames_per_second, SIZE, &MESHES));
+        angle = view_angle(&viewer.look(&previous, &latest, share, 1.0 / frames_per_second, SIZE));
     }
     angle
 }
@@ -428,7 +479,7 @@ fn swings_the_same_at_any_frame_rate() {
 #[test]
 fn does_not_lag_in_a_steady_turn_or_at_speed() {
     let car = car();
-    let mut viewer = Viewer::new(&car);
+    let mut viewer = viewer_of(&car);
     let mut distance = 0.0;
     for i in 0..300 {
         let time = i as f64 * FRAME;
@@ -462,7 +513,7 @@ fn settles_after_a_jump() {
 
 #[test]
 fn copes_with_any_frame_time() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     look(&mut viewer, &moving(0.0, 20.0, 0.0), 0.0);
     for frame_time in [0.0, 1e-12, 1e-7, 1.0, 1e9, -1.0, f64::NAN, f64::INFINITY, 0.0] {
         let picture = look(&mut viewer, &moving(1.0, 20.0, 1.0), frame_time);
@@ -476,7 +527,7 @@ fn copes_with_any_frame_time() {
 
 #[test]
 fn stays_above_the_ground() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     for height in [0.5, 0.0, -20.0] {
         let mut snapshot = moved(&at_rest(), vec3(0.0, 0.0, height - 0.5));
         // Nose up, so that the cockpit looks at the sky and the chase camera would be low.
@@ -491,7 +542,7 @@ fn stays_above_the_ground() {
 
 #[test]
 fn angles_take_turns() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     assert!(viewer.angle() == Angle::Chase);
     viewer.next_angle();
     assert!(viewer.angle() == Angle::Cockpit);
@@ -520,7 +571,7 @@ fn looks_the_same_far_from_the_origin() {
     let car = car();
     // A whole number of the widest grid's steps.
     let far = vec3(50_000.0, -50_000.0, 0.0);
-    let (mut here, mut there) = (Viewer::new(&car), Viewer::new(&car));
+    let (mut here, mut there) = (viewer_of(&car), viewer_of(&car));
     for _ in 0..4 {
         for i in 0..5 {
             let time = i as f64 * FRAME;
@@ -529,8 +580,8 @@ fn looks_the_same_far_from_the_origin() {
                 wheel.angle = 1.0 + time;
             }
             let after = moved(&before, vec3(0.03, 0.006, 0.0));
-            let a = here.look(&before, &after, 0.37, FRAME, SIZE, &MESHES);
-            let b = there.look(&moved(&before, far), &moved(&after, far), 0.37, FRAME, SIZE, &MESHES);
+            let a = here.look(&before, &after, 0.37, FRAME, SIZE);
+            let b = there.look(&moved(&before, far), &moved(&after, far), 0.37, FRAME, SIZE);
             assert!(a.camera.view_projection == b.camera.view_projection);
             for i in 0..FIRST_LANDMARK {
                 for k in 0..16 {
@@ -552,11 +603,11 @@ fn looks_the_same_far_from_the_origin() {
 
 #[test]
 fn takes_any_window() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     let snapshot = moving(0.0, 20.0, 0.0);
     for size in [(0, 0), (0, 720), (1280, 0), (1, 16384), (16384, 1), (u32::MAX, 1), (1, u32::MAX), (720, 1280), (3440, 1440)] {
         for _ in 0..4 {
-            let picture = viewer.look(&snapshot, &snapshot, 1.0, FRAME, size, &MESHES);
+            let picture = viewer.look(&snapshot, &snapshot, 1.0, FRAME, size);
             assert!(is_finite(&picture) && picture.lines.len() < 1 << 20);
             // Pixels are square: a step to the left takes as many of them as a step up.
             let m = &picture.camera.view_projection;
@@ -567,14 +618,14 @@ fn takes_any_window() {
             viewer.next_angle();
         }
         // The whole width of the car fits, in a window that is higher than wide too.
-        let picture = viewer.look(&snapshot, &snapshot, 1.0, FRAME, size, &MESHES);
-        assert!(project(&picture.camera, place_of(&picture.draws[FIRST_WHEEL + 4])).0.abs() < 0.6);
+        let picture = viewer.look(&snapshot, &snapshot, 1.0, FRAME, size);
+        assert!(project(&picture.camera, place_of(&picture.draws[FIRST_WHEEL + 2])).0.abs() < 0.6);
     }
 }
 
 #[test]
 fn depth_is_reversed() {
-    let picture = look(&mut Viewer::new(&car()), &at_rest(), FRAME);
+    let picture = look(&mut viewer_of(&car()), &at_rest(), FRAME);
     let m = &picture.camera.view_projection;
     // The row of depth is only the near distance, so depth is 0.1 / w: 1 at 0.1 m and 0 at infinity.
     assert!(m[2] == 0.0 && m[6] == 0.0 && m[10] == 0.0 && m[14] == 0.1);
@@ -592,7 +643,7 @@ fn lines_stand_still_on_the_ground() {
     let car = car();
     for shift in [0.0, 0.7, 3.1, 1234.5] {
         let snapshot = moved(&at_rest(), vec3(shift, 0.5 * shift, 0.0));
-        let picture = look(&mut Viewer::new(&car), &snapshot, FRAME);
+        let picture = look(&mut viewer_of(&car), &snapshot, FRAME);
         let eye = snapshot.body.position - place_of(&picture.draws[BODY]);
         assert!(picture.lines.len() > 1000);
         for i in 0..picture.lines.len() / 2 {
@@ -614,7 +665,7 @@ fn lines_stand_still_on_the_ground() {
 /// shows whole only if it is nearer than the ground in the next row.
 #[test]
 fn the_ground_never_hides_a_line() {
-    let mut viewer = Viewer::new(&car());
+    let mut viewer = viewer_of(&car());
     for _ in 0..4 {
         let picture = look(&mut viewer, &at_rest(), FRAME);
         let height = -place_of(&picture.draws[0]).z;
@@ -636,34 +687,14 @@ fn the_ground_never_hides_a_line() {
 }
 
 #[test]
-fn shadows_lie_on_the_ground() {
-    let mut snapshot = moving(0.4, 20.0, 0.4);
-    snapshot.body.orientation =
-        Quat::about(UP, 0.4).times(Quat::about(vec3(1.0, 0.0, 0.0), 0.1));
-    let picture = look(&mut Viewer::new(&car()), &snapshot, FRAME);
-    let ground = place_of(&picture.draws[0]).z;
-    let mut i = 2;
-    while i < picture.draws.len() {
-        let shadow = &picture.draws[i];
-        assert!(near(place_of(shadow).z, ground + 0.006, 1e-6));
-        for axis in 0..3 {
-            assert!(near(axis_of(shadow, axis).z, 0.0, 1e-6));
-        }
-        // The ground keeps the ambient light.
-        let sun = (1.0 - AMBIENT) * SUN.z;
-        assert!(shadow.flags == Draw::SHADOW && near(shadow.tint[3] as f64, sun / (sun + AMBIENT), 1e-6));
-        i += 2;
-    }
-}
-
-#[test]
 fn landmarks_stand_still_and_apart() {
     let car = car();
-    let first = look(&mut Viewer::new(&car), &at_rest(), FRAME);
+    let first = look(&mut viewer_of(&car), &at_rest(), FRAME);
     let step = vec3(33.3, -7.7, 0.0);
-    let second = look(&mut Viewer::new(&car), &moved(&at_rest(), step), FRAME);
-    assert!(first.draws.len() == second.draws.len() && first.draws.len() > 100);
-    for i in FIRST_LANDMARK..first.draws.len() {
+    let second = look(&mut viewer_of(&car), &moved(&at_rest(), step), FRAME);
+    let end = FIRST_LANDMARK + landmarks::all().len();
+    assert!(first.draws.len() == second.draws.len() && first.draws.len() == end + 2);
+    for i in FIRST_LANDMARK..end {
         assert!(are_near(place_of(&first.draws[i]) - step, place_of(&second.draws[i]), 1e-4));
     }
     let all = landmarks::all();
@@ -675,48 +706,4 @@ fn landmarks_stand_still_and_apart() {
             assert!((x * x + y * y).sqrt() > 3.0);
         }
     }
-}
-
-fn ghost_of(picture: &Picture) -> Vec<&Draw> {
-    picture.draws.iter().filter(|draw| draw.flags & Draw::SHADOW == 0 && draw.tint[3] < 1.0).collect()
-}
-
-#[test]
-fn a_ghost_is_a_car_without_shadows() {
-    let mut viewer = Viewer::new(&car());
-    let here = moving(0.0, 30.0, 0.0);
-    let there = moved(&moving(0.4, 30.0, 0.4), vec3(10.0, 2.0, 0.0));
-    let without = look(&mut viewer, &here, FRAME);
-    assert!(ghost_of(&without).is_empty());
-    viewer.set_ghost(Some(Ghost { car: there, solid: 0.5 }));
-    let with = look(&mut viewer, &here, 0.0);
-    let ghost = ghost_of(&with);
-    assert!(ghost.len() == 5 && with.draws.len() == without.draws.len() + 5);
-    assert!(ghost.iter().all(|draw| draw.tint == [1.0, 1.0, 1.0, 0.5]));
-    // The player's car is where it was, and the ghost 10 m ahead with its nose to the left.
-    let ahead = place_of(ghost[0]) - place_of(&with.draws[BODY]);
-    assert!(ghost[0].mesh == MESHES.body && are_near(ahead, vec3(10.0, 2.0, 0.0), 1e-4));
-    assert!(are_near(axis_of(ghost[0], 0), vec3(0.4f64.cos(), 0.4f64.sin(), 0.0), 1e-6));
-    let eye = viewer.eye().unwrap();
-    assert!(are_near(place_of(&with.draws[BODY]), here.body.position - eye, 1e-4));
-
-    // One that is as good as gone isn't drawn, and neither is one that was taken away.
-    for ghost in [Some(Ghost { car: there, solid: 0.0 }), Some(Ghost { car: there, solid: f64::NAN }), None] {
-        viewer.set_ghost(ghost);
-        assert!(look(&mut viewer, &here, 0.0).draws.len() == without.draws.len());
-    }
-}
-
-#[test]
-fn a_ghost_that_brakes_shows_it() {
-    let mut viewer = Viewer::new(&car());
-    viewer.set_details(details(&car()).try_map(|_| Ok::<Mesh, ()>(Mesh(9))).unwrap());
-    let mut there = moved(&at_rest(), vec3(20.0, 0.0, 0.0));
-    let mut count = |there: &Snapshot| {
-        viewer.set_ghost(Some(Ghost { car: *there, solid: 0.4 }));
-        ghost_of(&look(&mut viewer, &at_rest(), FRAME)).len()
-    };
-    let rolling = count(&there);
-    there.control.brake = 1.0;
-    assert!(rolling == 10 && count(&there) == 11);
 }

@@ -6,11 +6,13 @@
 # It builds the proved game and looks at what its verdict assumes. A script then drives on the default track for 20 s, or
 # as long as asked, while the window is resized, hidden, shown and made fullscreen. Short runs follow: many resets and
 # pauses on the plane, every way in which a run goes on elsewhere or stops, ABS and traction control switched at every
-# kind of moment, hot tyres that are kept or changed, laps with a ghost that are saved, sound at 60 and 30 Hz with frames that are held up, no sound,
-# files with mistakes, a quit by a signal, a window that is closed, and one that loses the focus. Hands press the keys and
-# buttons of the pages: a fault as a pause opens, what is held while a page opens and closes, two drives in a second, and
-# reloads around the start screen. Then comes a whole lap, which takes over three minutes.
-# The recordings have to play back to the same bits. Any dropped tick, validation error, bad exit, or fault that nobody
+# kind of moment, hot tyres that are kept or changed, laps with a ghost that are saved, a model that is damaged or missing,
+# sound at 60 and 30 Hz with frames that are held up, no sound, files with mistakes, a quit by a signal, a window that is
+# closed, and one that loses the focus. Hands press the keys and buttons of the pages: a fault as a pause opens, what is
+# held while a page opens and closes, two drives in a second, and reloads around the start screen. Then comes a whole lap,
+# which takes over three minutes.
+# The recordings have to play back to the same bits. Before all that, the game draws fixed views, which have to look as
+# before (tools/looks), and measures the graphics card. Any dropped tick, validation error, bad exit, or fault that nobody
 # asked for fails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,12 +25,12 @@ if [ "${1:-}" != --inside ]; then
     listed=$(sed -n 's/^axiom tb_backend::all::ffi::\([a-z_]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort)
     declared=$(grep -oP '\bfn \Ktb_[a-z_]+' backend/tb_backend/src/all/ffi.rs | sort)
     all=$(grep -c '^axiom ' bazel-bin/game/game.verdict.axioms || true)
-    if [ "$listed" != "$declared" ] || [ "$all" != 21 ] || [ "$(wc -l <<< "$listed")" != 21 ]; then
-        echo "FAILED check.sh: the verdict doesn't assume just the 21 functions of ffi.rs:"
+    if [ "$listed" != "$declared" ] || [ "$all" != 22 ] || [ "$(wc -l <<< "$listed")" != 22 ]; then
+        echo "FAILED check.sh: the verdict doesn't assume just the 22 functions of ffi.rs:"
         diff <(echo "$declared") <(sed -n 's/^axiom \([^,]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort) || true
         exit 1
     fi
-    echo "  the 21 functions of tb_backend's ffi, and nothing else"
+    echo "  the 22 functions of tb_backend's ffi, and nothing else"
     exec env SDL_AUDIO_DRIVER=dummy tools/offscreen game/check.sh --inside "${1:-20}"
 fi
 
@@ -111,6 +113,15 @@ replays() { # NAME JUMPS..
         shift || true
     done
 }
+
+echo "== The car and the track from fixed places, against earlier pictures"
+tools/looks --inside || fail "the game looks different"
+
+echo "== The graphics card's times, over a lap and for each place"
+timeout -k 5 120 bazel-bin/game/game --measure --size 640x360 --validation > "$out/measure" 2>&1 || fail "--measure ended with $?"
+sed 's/^/  /' "$out/measure"
+grep -q "^graphics card: median [0-9.]* ms" "$out/measure" || fail "--measure gave no time"
+grep -qx "validation errors: 0" "$out/measure" || fail "--measure had validation errors"
 
 echo "== $seconds s of driving, resizing, hiding and showing"
 start drive $((seconds * 3 + 30)) --script drive --frames $((seconds * 60)) --picture "$out/picture"
@@ -285,6 +296,57 @@ expected="lap lap off recovery none ghost reset none ghost reload none lap reloa
 valid=$(sed -n 's/^Lap of \([0-9.]*\) s, valid$/\1/p' "$out/ghost" | wc -l)
 saved() { find "$out/players/laps/laps" -name "*.lap" | wc -l; }
 [ "$(saved)" = "$valid" ] || fail "$valid laps counted, and $(saved) are saved"
+
+echo "== The car's model: good, damaged, for other wheels, missing, and one that the graphics card doesn't take"
+# Which bodies the car got with F5, in turn.
+bodies() { sed -n "s/^The car's body is //p" "$out/$1" | tr '\n' ' '; }
+# Until the car's file has been read again so many times.
+reloaded() { # NAME TIMES
+    for _ in $(seq 150); do
+        [ "$(grep -c "^The car's body is " "$out/$1")" -lt "$2" ] || return 0
+        sleep 0.1
+    done
+    fail "$1 didn't read the car $2 times"
+}
+mkdir -p "$out/no-content"
+cp content/cars/roadster.car "$out/test.car"
+cp content/cars/roadster.model "$out/test.model"
+start models 60 --plane --script models --car "$out/test.car" --content "$out/no-content" --frames 1080
+sleep 1
+head -c 100000 content/cars/roadster.model > "$out/test.model"
+reloaded models 1
+cp content/cars/roadster.model "$out/test.model"
+sed -i 's/^track *= 1.48.*/track = 1.40/' "$out/test.car"
+reloaded models 2
+cp content/cars/roadster.car "$out/test.car"
+reloaded models 3
+rm "$out/test.model"
+reloaded models 4
+cp content/cars/roadster.model "$out/test.model"
+finish models 16500
+[ "$(bodies models)" = "test.model made up test.model made up test.model " ] || fail "the bodies were: $(bodies models)"
+for text in "test.model can't be used: .*cut off" "test.model doesn't fit .*front wheel's" "test.car has no model"; do
+    [ "$(grep -c "$text" "$out/models.err")" = 1 ] || fail "the log doesn't say once: $text"
+done
+# As many as one car has, so none was left behind.
+grep -qx "body: test.model, 19 meshes of cars" "$out/models" || fail "there is another body, or old meshes are left"
+
+# The old car stays, and none of the new one's meshes.
+start upload 60 --plane --script models --car "$out/test.car" --fail-upload 7 --frames 420
+finish upload 6000
+[ "$(grep -c "the old car stays: .*graphics card" "$out/upload.err")" = 2 ] || fail "an upload that fails isn't told"
+[ "$(grep -c "^Reload" "$out/upload")" = 0 ] || fail "the simulation took a car that the graphics card didn't"
+grep -qx "body: test.model, 19 meshes of cars" "$out/upload" || fail "a failed upload left meshes behind"
+
+# At the start, there is no model from before. One that is common to all cars is beside the content's.
+echo nonsense > "$out/test.model"
+start damaged 30 --plane --script drive --car "$out/test.car" --frames 60
+finish damaged 500
+grep -qx "body: made up, 9 meshes of cars" "$out/damaged" || fail "a damaged model doesn't give the made-up body"
+rm "$out/test.model"
+start common 30 --plane --script drive --car "$out/test.car" --frames 60
+finish common 500
+grep -qx "body: roadster.model, 19 meshes of cars" "$out/common" || fail "the car didn't get the common model"
 
 echo "== Sound, also with frames that are held up by 50 ms"
 gaps() { sed -n 's/^sound: \([0-9]*\) underruns.*/\1/p' "$out/$1"; }
@@ -483,17 +545,17 @@ handed by-pad --data "$player"
 finish by-pad 0
 is_set "abs = off" "by the gamepad"
 is_set "volume = 90" "by the gamepad"
-# With the keys: the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by that, and 1
+# With the keys: the quality, the scale and the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by that, and 1
 # switches ABS on, since it was off.
-{ taps 3400:key:81 3450:key:81 3500:key:81 3600:key:40 3800:key:78 3900:key:81 4000:key:79 4200:key:78 4250:key:78 4300:key:81 4350:key:81 \
-      4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
+{ taps 3400:key:81 3450:key:81 3500:key:81 3600:key:40 3750:key:78 3800:key:81 3850:key:79 3900:key:81 3950:key:79 4000:key:81 4050:key:79 \
+      4200:key:78 4250:key:78 4300:key:81 4350:key:81 4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
   printf '%s\n' "5200 key 44 1" "7000 quit 0 0"; } > "$out/by-keys.hands"
 handed by-keys --data "$player" --recordings "$out/recordings"
 finish by-keys 1700
 replays by-keys 0
 expect "$(state "$(sed -n 's/^recording: //p' "$out/by-keys")" 1500 y) > -39" "the new key for the throttle doesn't drive"
 [ "$(switches by-keys ABS)" = "on " ] || fail "ABS went $(switches by-keys ABS)"
-for line in "speed_unit = mph" "throttle = 44, 82" "abs = on" "volume = 90"; do is_set "$line" "by the keys"; done
+for line in "quality = low" "scale = 50" "speed_unit = mph" "throttle = 44, 82" "abs = on" "volume = 90"; do is_set "$line" "by the keys"; done
 # The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
 # A picture of each page by --picture shows where these are.
 mouse=()

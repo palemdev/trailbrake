@@ -14,8 +14,11 @@
 #ifndef TB_BACKEND_H
 #define TB_BACKEND_H
 
+#include "tb_material.h"
 #include <stddef.h>
 #include <stdint.h>
+
+#define TB_SHADOW_MAPS 3u
 
 #ifdef __cplusplus
 extern "C" {
@@ -119,6 +122,18 @@ typedef struct TbStats {
     uint64_t audio_underruns;
     uint32_t width;              // of the swapchain, or 0
     uint32_t height;
+    // How long the GPU worked on the last image that it finished, of the window or offscreen. That is known one or
+    // two frames after it was drawn.
+    uint64_t timed_images;       // how many had their time taken; stays 0 if the GPU has no clock
+    uint32_t image_ns;           // the whole image; 2^32 - 1 if it was longer
+    uint32_t world_ns;           // meshes and lines, up to the finished picture of the world
+    uint32_t shadows_ns;         // the shadow maps, which come first
+    uint32_t display_ns;         // the quads, and before them the world's picture made larger
+    // Of tb_graphics_set. What was wanted, or chosen if it was left to the backend, is in use from the next image on.
+    uint32_t wanted_quality;     // TB_QUALITY_LOW to TB_QUALITY_HIGH
+    uint32_t quality;            // in use
+    uint32_t scale;              // in use, in percent
+    uint32_t lacks_memory;       // 1 if there wasn't enough for what was wanted, so that something else is in use
 } TbStats;
 
 int32_t tb_stats(TbStats *out);
@@ -127,8 +142,11 @@ int32_t tb_stats(TbStats *out);
 
 typedef struct TbVertex {
     float position[3];
-    float normal[3]; // of length 0: only the ambient light reaches it
-    float colour[4]; // linear RGBA
+    float normal[3]; // of length 1
+    float colour[3]; // linear RGB
+    // Bits 0 to 7: TB_MATERIAL_*, the same at all corners of a triangle. Bits 8 to 15: how much of the sky the surface
+    // sees, where 255 is all of it. Any number is safe.
+    uint32_t surface;
 } TbVertex;
 
 typedef struct TbLineVertex {
@@ -136,17 +154,21 @@ typedef struct TbLineVertex {
     float colour[4];
 } TbLineVertex;
 
-// TbDraw.flags
-//
-// A shadow takes light from the meshes and lines behind it, and leaves their colours as they are. Of its own colour
-// only alpha counts: how much of the light it takes, 0 to 1. Where several lie on each other, whether in one mesh or in
-// many, the strongest counts and the others don't. Shadows hide nothing, and they need clear_colour[3] to be 1.
-#define TB_DRAW_SHADOW 1u
-#define TB_DRAW_CLEAR 2u // the camera's haze leaves it as it is, such as the sky
+// TbDraw.flags. The first three say in which shadow maps the mesh is, so that it throws its shadow there.
+#define TB_DRAW_MAP_NEAR 1u   // TbLight.maps[0]
+#define TB_DRAW_MAP_MIDDLE 2u // [1]
+#define TB_DRAW_MAP_FAR 4u    // [2]
+#define TB_DRAW_UNSEEN 8u     // it is only there for its shadow, and the camera doesn't see it
+// What shows the things behind it, with at most one of these. It is drawn after all others, in the scene's order, so what
+// is further away has to come first. It isn't in anything's way, except that a ghost hides what comes after it.
+#define TB_DRAW_GHOST 16u     // as solid as the tint's alpha says. Ghosts in a row are one thing without insides.
+#define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, whatever its vertices say
+#define TB_DRAW_SEE_THROUGH (TB_DRAW_GHOST | TB_DRAW_GLASS)
+#define TB_DRAW_ALL_FLAGS 63u
 
 typedef struct TbDraw {
     float transform[16]; // model to camera-relative world
-    float tint[4];       // multiplies the vertex colour
+    float tint[4];       // multiplies the vertex colour; its alpha counts only for a ghost, from 0 to 1
     int32_t mesh;
     uint32_t flags;      // TB_DRAW_*
 } TbDraw;
@@ -160,14 +182,47 @@ typedef struct TbQuad {
     uint32_t flags; // 0
 } TbQuad;
 
+// The light of the world. Colours are linear RGB, and a white surface that faces a sun of colour 1, and gets no other
+// light, looks as bright as 1. shaders/light.glsl says what the parts of the sky mean.
+typedef struct TbLight {
+    float sun_direction[3];    // towards the sun, unit length
+    float haze_density;        // 0 to 1 per metre: of the light from d metres away, exp(-d * density) gets through
+    float sun_colour[3];
+    float tree_line;           // the sine of the angle that the trees round the horizon cover, in reflections
+    float horizon[3];          // the sky's colours, from the horizon up; and of the haze
+    float middle[3];
+    float zenith[3];
+    float glow[3];             // around the sun
+    float from_above[3];       // what a surface gets from the sky if it looks up, and from the ground if it looks down
+    float from_below[3];
+    float trees[3];
+    float eye[3];              // the camera's place in the world, each part modulo 256 m, for the grain of the ground
+    // From camera-relative world space to the shadow maps, from the smallest to the largest: x and y from -1 to 1 across
+    // the map, and z from 0 to 1 towards the sun. A place that is in none of them has no shadow, and in a map of zeros
+    // everything is in the sun.
+    float maps[TB_SHADOW_MAPS][16];
+    // The dark place below the car, from which the sky isn't seen. `car` goes from camera-relative world space to the
+    // car's axes, in m from the middle of its underside, with z up. `car_size` is half the underside's length, half its
+    // width, and how much of the sky it hides, 0 to 1.
+    float car[16];
+    float car_size[3];
+} TbLight;
+
 typedef struct TbCamera {
     float view_projection[16]; // to Vulkan clip space: y down, depth 0 (far) to 1 (near), reversed
-    float sun_direction[3];    // towards the sun, unit length
-    float ambient;             // 0 to 1
     float clear_colour[4];
-    float haze_colour[3];      // linear RGB, each 0 to 1; in front of meshes and lines, and not of clear_colour
-    float haze_density;        // 0 to 1 per metre: of the light from d metres away, exp(-d * density) gets through
+    TbLight light;
 } TbCamera;
+
+#define TB_QUALITY_AUTO 0u   // medium, or low without a graphics card of its own
+#define TB_QUALITY_LOW 1u    // two coarse shadow maps with hard edges, no grain
+#define TB_QUALITY_MEDIUM 2u
+#define TB_QUALITY_HIGH 3u   // finer shadows
+
+// From the next image on, also offscreen. `scale` says how large the world is drawn before it fills the image, in percent
+// of its width and height: 50 to 100, or 0 for 100, but 70 with the low quality. Quads keep their full size. If there isn't
+// enough memory, the settings stay as they were, and at the start or for a larger window the quality falls. TbStats tells.
+int32_t tb_graphics_set(uint32_t quality, uint32_t scale);
 
 // Copies the data. Returns a handle. `indices` are triangles; each has to be below `vertex_count`.
 int32_t tb_mesh_create(const TbVertex *vertices, size_t vertex_count,
@@ -177,7 +232,8 @@ int32_t tb_mesh_destroy(int32_t mesh);
 int32_t tb_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba, size_t rgba_len);
 int32_t tb_texture_destroy(int32_t texture);
 
-// Draws and presents one frame: the meshes, then the lines, the shadows and the quads. Returns TB_OK, TB_SKIPPED or an error. Recreates the swapchain itself.
+// Draws and presents one frame: the meshes, then the lines and the quads. Returns TB_OK, TB_SKIPPED or an error.
+// Recreates the swapchain itself.
 //
 // TB_SKIPPED means that nothing was presented, and that the next call tries again. There are two kinds:
 //   - The window has no area, or is minimised, hidden, or suspended by the compositor. The call returns at

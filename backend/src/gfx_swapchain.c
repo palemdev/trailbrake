@@ -1,10 +1,47 @@
 #include "gfx_internal.h"
 #include <SDL3/SDL_vulkan.h>
 
-int32_t tb_gfx_attachments_create(VkExtent2D extent, TbAttachments *out) {
-    *out = (TbAttachments){0};
+// A descriptor set of its own to read the world's picture with.
+static int32_t world_set_create(TbAttachments *out) {
+    const VkDescriptorSetAllocateInfo info = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = tb_gfx.world_pool,
+        .descriptorSetCount = 1,
+        .pSetLayouts = &tb_gfx.set_layout,
+    };
+    VkResult result = vkAllocateDescriptorSets(tb_gfx.device, &info, &out->world_set);
+    if (result != VK_SUCCESS) {
+        out->world_set = VK_NULL_HANDLE;
+        return tb_gfx_fail(result, "vkAllocateDescriptorSets");
+    }
+    const VkDescriptorImageInfo image = {
+        .imageView = out->world.view,
+        .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+    };
+    const VkWriteDescriptorSet write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = out->world_set,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .pImageInfo = &image,
+    };
+    vkUpdateDescriptorSets(tb_gfx.device, 1, &write, 0, NULL);
+    return TB_OK;
+}
+
+int32_t tb_gfx_attachments_create(VkExtent2D final, TbAttachments *out) {
+    const VkExtent2D extent = tb_gfx_world_extent(final);
+    *out = (TbAttachments){.extent = extent};
     int32_t code = TB_OK;
-    if (tb_gfx.samples != VK_SAMPLE_COUNT_1_BIT) {
+    if (tb_gfx.used.scale < 100) {
+        code = tb_gfx_image_create(extent, tb_gfx.format, VK_SAMPLE_COUNT_1_BIT,
+                                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                   VK_IMAGE_ASPECT_COLOR_BIT, &out->world);
+        if (code == TB_OK) {
+            code = world_set_create(out);
+        }
+    }
+    if (code == TB_OK && tb_gfx.samples != VK_SAMPLE_COUNT_1_BIT) {
         code = tb_gfx_image_create(extent, tb_gfx.format, tb_gfx.samples,
                                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
                                    VK_IMAGE_ASPECT_COLOR_BIT, &out->colour);
@@ -24,6 +61,11 @@ int32_t tb_gfx_attachments_create(VkExtent2D extent, TbAttachments *out) {
 void tb_gfx_attachments_destroy(TbAttachments *attachments) {
     tb_gfx_image_destroy(&attachments->colour);
     tb_gfx_image_destroy(&attachments->depth);
+    tb_gfx_image_destroy(&attachments->world);
+    if (attachments->world_set) {
+        (void)vkFreeDescriptorSets(tb_gfx.device, tb_gfx.world_pool, 1, &attachments->world_set);
+    }
+    *attachments = (TbAttachments){0};
 }
 
 // ---- Surface ---------------------------------------------------------------------------------
@@ -332,6 +374,12 @@ static int32_t chain_create(const VkSurfaceCapabilitiesKHR *surface, VkExtent2D 
     result = chain_fill(&chain);
     code = result == VK_SUCCESS ? tb_gfx_attachments_create(extent, &chain.attachments)
                                 : chain_fail(result, "setting up the swapchain");
+    while (result == VK_SUCCESS && code == TB_ERR_GRAPHICS && tb_gfx.used.quality > TB_QUALITY_LOW) {
+        code = tb_gfx_settings_lower();
+        if (code == TB_OK) {
+            code = tb_gfx_attachments_create(extent, &chain.attachments);
+        }
+    }
     if (code != TB_OK) {
         chain_destroy(&chain);
         return code;

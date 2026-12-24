@@ -1,15 +1,15 @@
-//! The size of each struct that crosses to C and the offset of each field, for `//backend/tb_backend/layout`,
-//! which compares them with C's.
+//! The size of each struct that crosses to C, the offset of each field, a draw's flags and the numbers of the materials, for
+//! `//backend/tb_backend/layout`, which compares them with C's.
 
 use super::ffi::{RawConfig, RawEvent};
 use super::stats::Stats;
 use std::mem::{offset_of, size_of};
-use tb_types::{Camera, Draw, LineVertex, Quad, Vertex};
+use tb_types::{Camera, Draw, Light, LineVertex, Material, Quad, Quality, Vertex};
 
-/// Each struct's size, then its fields' offsets, in the order of `layout.c`.
+/// Each struct's size, then its fields' offsets, and in the end the flags and the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 52] = [
+pub const LAYOUT: [usize; 100] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -31,10 +31,20 @@ pub const LAYOUT: [usize; 52] = [
     offset_of!(Stats, audio_underruns),
     offset_of!(Stats, width),
     offset_of!(Stats, height),
+    offset_of!(Stats, timed_images),
+    offset_of!(Stats, image_ns),
+    offset_of!(Stats, world_ns),
+    offset_of!(Stats, shadows_ns),
+    offset_of!(Stats, display_ns),
+    offset_of!(Stats, wanted_quality),
+    offset_of!(Stats, used_quality),
+    offset_of!(Stats, scale),
+    offset_of!(Stats, lacks_memory),
     size_of::<Vertex>(),
     offset_of!(Vertex, position),
     offset_of!(Vertex, normal),
     offset_of!(Vertex, colour),
+    offset_of!(Vertex, surface),
     size_of::<LineVertex>(),
     offset_of!(LineVertex, position),
     offset_of!(LineVertex, colour),
@@ -55,11 +65,49 @@ pub const LAYOUT: [usize; 52] = [
     offset_of!(Quad, colour),
     offset_of!(Quad, texture),
     offset_of!(Quad, flags),
+    size_of::<Light>(),
+    offset_of!(Light, sun_direction),
+    offset_of!(Light, haze_density),
+    offset_of!(Light, sun_colour),
+    offset_of!(Light, tree_line),
+    offset_of!(Light, horizon),
+    offset_of!(Light, middle),
+    offset_of!(Light, zenith),
+    offset_of!(Light, glow),
+    offset_of!(Light, from_above),
+    offset_of!(Light, from_below),
+    offset_of!(Light, trees),
+    offset_of!(Light, eye),
+    offset_of!(Light, maps),
+    offset_of!(Light, car),
+    offset_of!(Light, car_size),
     size_of::<Camera>(),
     offset_of!(Camera, view_projection),
-    offset_of!(Camera, sun_direction),
-    offset_of!(Camera, ambient),
     offset_of!(Camera, clear_colour),
-    offset_of!(Camera, haze_colour),
-    offset_of!(Camera, haze_density),
+    offset_of!(Camera, light),
+    Draw::MAPS[0] as usize,
+    Draw::MAPS[1] as usize,
+    Draw::MAPS[2] as usize,
+    Draw::UNSEEN as usize,
+    Draw::GHOST as usize,
+    Draw::GLASS as usize,
+    Material::Plain as usize,
+    Material::Glow as usize,
+    Material::Paint as usize,
+    Material::Plastic as usize,
+    Material::Rubber as usize,
+    Material::Metal as usize,
+    Material::Glass as usize,
+    Material::Asphalt as usize,
+    Material::Line as usize,
+    Material::Kerb as usize,
+    Material::Concrete as usize,
+    Material::Gravel as usize,
+    Material::Grass as usize,
+    Material::Leaves as usize,
+    Material::Steel as usize,
+    Material::Sky as usize,
+    Quality::Low as usize,
+    Quality::Medium as usize,
+    Quality::High as usize,
 ];

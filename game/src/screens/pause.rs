@@ -60,7 +60,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
         }
         Answer::Chosen(LAPS) => Step::Open(Screen::Laps),
         Answer::Chosen(WATCH) => match game.laps.this_drive() {
-            Some(film) => Step::Open(Screen::Player(Box::new(Player::new("This drive", film)))),
+            Some(film) => Step::Open(Screen::Player(Box::new(Player::new("This drive", film, game.painter.body())))),
             None => Step::Stay,
         },
         Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),

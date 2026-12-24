@@ -10,6 +10,8 @@ pub enum Setting {
     TractionControl,
     Automatic,
     Fullscreen,
+    Quality,
+    Scale,
     SpeedUnit,
     Camera,
     Ghost,
@@ -21,7 +23,7 @@ pub enum Setting {
     MouseSpeed,
 }
 
-pub(super) const COUNT: usize = 13;
+pub(super) const COUNT: usize = 15;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -30,6 +32,8 @@ impl Setting {
         Setting::TractionControl,
         Setting::Automatic,
         Setting::Fullscreen,
+        Setting::Quality,
+        Setting::Scale,
         Setting::SpeedUnit,
         Setting::Camera,
         Setting::Ghost,
@@ -89,6 +93,29 @@ impl Setting {
                 help: "F11 switches it at any time.",
                 range: Range::Switch,
                 default: 1.0,
+            },
+            // `Values::graphics` knows what these two mean.
+            Setting::Quality => Row {
+                tab: Tab::Display,
+                name: "quality",
+                label: "Quality",
+                help: "Shadows and surfaces. Automatic is medium, or low without a graphics card.",
+                range: Range::Choice {
+                    names: &["automatic", "low", "medium", "high"],
+                    labels: &["Automatic", "Low", "Medium", "High"],
+                },
+                default: 0.0,
+            },
+            Setting::Scale => Row {
+                tab: Tab::Display,
+                name: "scale",
+                label: "Resolution of the world",
+                help: "Less is faster and less sharp. Automatic is 100%, or 70% with the low quality.",
+                range: Range::Choice {
+                    names: &["automatic", "50", "60", "70", "80", "90", "100"],
+                    labels: &["Automatic", "50%", "60%", "70%", "80%", "90%", "100%"],
+                },
+                default: 0.0,
             },
             Setting::SpeedUnit => Row {
                 tab: Tab::Display,

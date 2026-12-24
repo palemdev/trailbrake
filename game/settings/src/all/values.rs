@@ -2,6 +2,11 @@
 
 use super::table::{Setting, COUNT};
 use input::Controls;
+use tb_types::{Graphics, Quality};
+
+/// The choices of `Setting::Scale` after the first one, in percent.
+const LEAST_SCALE: u32 = 50;
+const SCALE_STEP: u32 = 10;
 
 /// A value for each setting, always one that it can have.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -36,6 +41,18 @@ impl Values {
     /// Of what is set in percent, with 1 for 100%.
     pub fn share(&self, setting: Setting) -> f64 {
         0.01 * self.number(setting)
+    }
+
+    pub fn graphics(&self) -> Graphics {
+        let quality = match self.choice(Setting::Quality) {
+            0 => None,
+            number => Quality::ALL.get(number - 1).copied(),
+        };
+        let scale = match self.choice(Setting::Scale) {
+            0 => None,
+            number => Some(LEAST_SCALE + SCALE_STEP * (number as u32 - 1)),
+        };
+        Graphics { quality, scale }
     }
 
     pub fn controls(&self) -> &Controls {
@@ -105,6 +122,17 @@ impl Settings {
     /// For this run only.
     pub fn suppose(&mut self, setting: Setting, number: f64) {
         self.present.set(setting, number);
+    }
+
+    /// The same for what isn't left to the game. A scale that isn't in the list becomes the next lower one.
+    pub fn suppose_graphics(&mut self, graphics: Graphics) {
+        if let Some(quality) = graphics.quality {
+            self.suppose(Setting::Quality, quality as u32 as f64);
+        }
+        if let Some(scale) = graphics.scale {
+            let above = scale.max(LEAST_SCALE) - LEAST_SCALE;
+            self.suppose(Setting::Scale, (1 + above / SCALE_STEP) as f64);
+        }
     }
 
     /// The file said `before`, and says `now`. What the player hasn't changed since follows it.

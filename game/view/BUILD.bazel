@@ -2,6 +2,8 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "view",
+    # For the constants that call `Finish::new`.
+    const_eval = True,
     deps = [
         "//sim/math",
         "//types:tb_types",

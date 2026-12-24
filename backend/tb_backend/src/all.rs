@@ -15,7 +15,7 @@ pub use stats::Stats;
 use event::event_of;
 use ffi::{RawConfig, RawEvent};
 use std::marker::PhantomData;
-use tb_types::{Event, Mesh, PadId, Scene, Texture, Vertex};
+use tb_types::{Event, Graphics, Mesh, PadId, Scene, Texture, Vertex};
 
 /// How many events cross at a time.
 const EVENT_BATCH: usize = 64;
@@ -204,6 +204,13 @@ impl Backend {
         let mut stats = Stats::EMPTY;
         done(ffi::tb_stats(&mut stats))?;
         Ok(stats)
+    }
+
+    /// From the next image on, also offscreen. If there isn't enough memory for it, everything stays as it was, and `stats`
+    /// tells. A scale outside of its limits is an `Argument` error.
+    pub fn set_graphics(&mut self, graphics: Graphics) -> Result<(), Error> {
+        let quality = graphics.quality.map_or(0, |quality| quality as u32);
+        done(ffi::tb_graphics_set(quality, graphics.scale.unwrap_or(0)))
     }
 
     /// `indices` are triangles.

@@ -2,11 +2,13 @@
 
 use crate::script::Script;
 use session::NewTyres;
-use tb_types::Aids;
+use tb_types::{Aids, Graphics, Quality};
 
 /// The track to drive on if no option says otherwise, as a file in the content folder's `tracks`. `None` is the plane.
 const DEFAULT_TRACK: Option<&str> = Some("falkenbruch.track");
 const DEFAULT_CAR: &str = "roadster.car";
+/// Of an image without a window, in pixels.
+const MOST_SIDE: u32 = 8192;
 
 pub const USAGE: &str = "\
 usage: game [OPTION]...
@@ -21,29 +23,50 @@ usage: game [OPTION]...
   --manual         start with shifting by hand; 3 or the D-pad's up switches it at any time
   --cold-tyres     new tyres are as cold as the air, at the start, after a reset and with F5
   --mute           no sound
+  --quality LEVEL  low, medium or high, for shadows and grain, instead of the player's setting
+  --scale PERCENT  how large the world is drawn before it fills the image, instead of the player's setting: 50, 60, 70, 80,
+                   90 or 100
   --data DIR       the player's folder, for the settings and all else that the game keeps: $XDG_DATA_HOME/trailbrake if
                    left out
   --recordings DIR where each drive is recorded: recordings in the player's folder if left out
   --content DIR    where cars/ and tracks/ are, for what the options above don't name
   --shaders DIR    where the compiled shaders are
   --name NAME      the window's title
+  --measure        drive a lap without a window, and say how long the graphics card takes for an image
+  --size WxH       the images' size for --measure, in pixels: 1920x1080 if left out
 For tests:
   --go             start driving at once, and not on the start screen
   --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
   --fault-at-pause the simulation fails just as a pause opens
-  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, lap or ghost,
-                   of which the last two need a track. This is recorded only with --recordings, and reads and saves
-                   settings only with --data
+  --fail-upload N  with F5, the graphics card doesn't take the new car's mesh number N, from 0 on
+  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, models, lap or
+                   ghost, of which the last two need a track. This is recorded only with --recordings, and reads and
+                   saves settings only with --data
   --frame-rate N   draw no more frames than this each second
   --stall MS       hold up one frame each second for so long
   --picture FILE   write the last frame as a PPM image
   --film           write each frame to the standard output, as rows of RGBA pixels of the window's size, for ffmpeg. What
                    the game says goes to the standard error then. It works even where nothing can film the screen.
+  --looks DIR      draw the car and the track from fixed places, one PPM image each, for tools/looks. --size is 640x360
+                   if left out
   --validation     check every use of Vulkan";
 
+/// What the program is to do.
+pub enum Task {
+    Play,
+    Measure,
+    /// With the folder for the pictures.
+    Looks(String),
+}
+
 pub struct Options {
+    pub task: Task,
+    /// Of images without a window, in pixels.
+    pub size: Option<(u32, u32)>,
     pub car: String,
+    /// The content's folder for cars.
+    pub cars: String,
     /// The files that F5 goes on to, in turn.
     pub compare: Vec<String>,
     /// `None` is the plane.
@@ -56,6 +79,7 @@ pub struct Options {
     pub is_automatic: bool,
     pub new_tyres: NewTyres,
     pub mute: bool,
+    pub graphics: Graphics,
     pub window: bool,
     /// The player's folder. `None` if there is none, and in a script that isn't given one.
     pub data: Option<String>,
@@ -72,6 +96,7 @@ pub struct Options {
     pub go: bool,
     pub has_sample_page: bool,
     pub fails_at_pause: bool,
+    pub failing_upload: Option<u64>,
 }
 
 pub enum Parsed {
@@ -87,7 +112,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut track = None;
     let mut wants_plane = false;
     let mut options = Options {
+        task: Task::Play,
+        size: None,
         car: String::new(),
+        cars: String::new(),
         compare: Vec::new(),
         track: None,
         shaders: String::from("bazel-bin/backend/shaders"),
@@ -96,6 +124,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         is_automatic: true,
         new_tyres: NewTyres::Warm,
         mute: false,
+        graphics: Graphics::AUTOMATIC,
         window: false,
         data: None,
         recordings: None,
@@ -109,6 +138,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         go: false,
         has_sample_page: false,
         fails_at_pause: false,
+        failing_upload: None,
     };
     let mut at = 1;
     while at < args.len() {
@@ -134,6 +164,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--window" => {
                 options.window = true;
+                continue;
+            }
+            "--measure" => {
+                options.task = Task::Measure;
                 continue;
             }
             "--film" => {
@@ -164,8 +198,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 wants_plane = true;
                 continue;
             }
-            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings" | "--frames"
-            | "--script" | "--frame-rate" | "--stall" | "--picture" => {}
+            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
+            | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
+            | "--scale" | "--fail-upload" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -185,9 +220,20 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--name" => options.name = value,
             "--data" => options.data = Some(value),
             "--recordings" => options.recordings = Some(value),
+            "--size" => options.size = Some(size(&value)?),
+            "--quality" => match Quality::ALL.into_iter().find(|quality| quality.name() == value) {
+                Some(quality) => options.graphics.quality = Some(quality),
+                None => return Err(format!("--quality needs low, medium or high, and not {value}")),
+            },
+            "--scale" => match value.parse::<u32>() {
+                Ok(scale) if (50..=100).contains(&scale) && scale % 10 == 0 => options.graphics.scale = Some(scale),
+                _ => return Err(format!("--scale needs 50, 60, 70, 80, 90 or 100, and not {value}")),
+            },
+            "--looks" => options.task = Task::Looks(value),
             "--picture" => options.picture = Some(value),
             "--frames" => options.frames = Some(number(name, &value)?),
             "--frame-rate" => options.least_frame_time = 1.0 / number(name, &value)?.max(1) as f64,
+            "--fail-upload" => options.failing_upload = Some(number(name, &value)?),
             "--stall" => options.stall_ms = number(name, &value)?,
             _ => match Script::named(&value) {
                 Some(script) => options.script = Some(script),
@@ -195,7 +241,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             },
         }
     }
-    options.car = car.unwrap_or(format!("{content}/cars/{DEFAULT_CAR}"));
+    options.cars = format!("{content}/cars");
+    options.car = car.unwrap_or(format!("{}/{DEFAULT_CAR}", options.cars));
     if !wants_plane {
         options.track = track.or(DEFAULT_TRACK.map(|file| format!("{content}/tracks/{file}")));
     }
@@ -211,6 +258,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     if options.track.is_none() && options.script.is_some_and(|script| script.follows_track()) {
         return Err(String::from("this script needs a track"));
     }
+    if let (None, Task::Measure | Task::Looks(_)) = (&options.track, &options.task) {
+        return Err(String::from("--measure and --looks need a track"));
+    }
     Ok(Parsed::Play(options))
 }
 
@@ -219,6 +269,17 @@ fn own_folder() -> Option<String> {
     match std::env::var("XDG_DATA_HOME") {
         Ok(folder) if folder.starts_with('/') => Some(folder),
         _ => std::env::var("HOME").ok().map(|home| format!("{home}/.local/share")),
+    }
+}
+
+/// Such as 1920x1080.
+fn size(value: &str) -> Result<(u32, u32), String> {
+    let sides = value.split_once('x').map(|(width, height)| (width.parse::<u32>(), height.parse::<u32>()));
+    match sides {
+        Some((Ok(width), Ok(height))) if (1..=MOST_SIDE).contains(&width) && (1..=MOST_SIDE).contains(&height) => {
+            Ok((width, height))
+        }
+        _ => Err(format!("--size needs a width and a height up to {MOST_SIDE}, such as 1920x1080, and not {value}")),
     }
 }
 

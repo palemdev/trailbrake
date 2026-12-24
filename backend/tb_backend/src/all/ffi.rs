@@ -57,6 +57,7 @@ unsafe extern "C" {
     pub safe fn tb_key_name(scancode: u32, out: &mut [u8]) -> i32;
     pub safe fn tb_stats(out: &mut Stats) -> i32;
 
+    pub safe fn tb_graphics_set(quality: u32, scale: u32) -> i32;
     pub safe fn tb_mesh_create(vertices: &[Vertex], indices: &[u32]) -> i32;
     pub safe fn tb_mesh_destroy(mesh: i32) -> i32;
     pub safe fn tb_texture_create(width: u32, height: u32, rgba: &[u8]) -> i32;

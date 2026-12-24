@@ -51,6 +51,9 @@ RULES = [
     ("game/session", ("sim", "types", "game/input")),
     # Which laps count, and how the present one compares. It hears of them from the session.
     ("game/laps", ("game/session", "game/store", "sim", *PLAIN)),
+    # It reads a file, whose bytes come through the codec.
+    ("game/model/lab", ANY),
+    ("game/model", ("sim/codec", "types", *LOWEST)),
     # Any package may keep files in it, and it knows nothing of what is in them.
     ("game/store", ()),
     # What draws text and rectangles: the display and the pages share the canvas, and know nothing of each other.

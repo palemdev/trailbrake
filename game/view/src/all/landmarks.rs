@@ -2,13 +2,13 @@
 //! is and how fast it goes.
 
 use math::vec3;
-use tb_types::Shape;
+use tb_types::{Finish, Material, Shape};
 
-use super::mesh::{Builder, Colour};
+use super::mesh::Builder;
 
-const LIGHT: Colour = [1.0, 1.0, 1.0];
-const BAND: Colour = [0.30, 0.30, 0.30];
-const FOOT: Colour = [0.12, 0.12, 0.12];
+const LIGHT: Finish = Finish::new(Material::Plain, [1.0, 1.0, 1.0]);
+const BAND: Finish = Finish::new(Material::Plain, [0.30, 0.30, 0.30]);
+const FOOT: Finish = Finish::new(Material::Plain, [0.12, 0.12, 0.12]);
 
 const ORANGE: [f32; 4] = [1.0, 0.20, 0.02, 1.0];
 const RED: [f32; 4] = [0.75, 0.03, 0.03, 1.0];

@@ -68,6 +68,11 @@ void tb_gfx_window_changed(void) {
     stub.window_changes++;
 }
 
+int32_t tb_gfx_graphics_set(uint32_t quality, uint32_t scale) {
+    check_owner();
+    return quality <= TB_QUALITY_HIGH && scale <= 100 ? TB_OK : TB_ERR_ARGUMENT;
+}
+
 int32_t tb_gfx_mesh_create(const TbVertex *vertices, size_t vertex_count, const uint32_t *indices, size_t index_count) {
     check_owner();
     CHECK(vertices != NULL && vertex_count >= 1 && vertex_count <= TB_MAX_VERTICES);
@@ -75,7 +80,7 @@ int32_t tb_gfx_mesh_create(const TbVertex *vertices, size_t vertex_count, const 
     for (size_t i = 0; i < vertex_count; i++) {
         check_floats(vertices[i].position, 3);
         check_floats(vertices[i].normal, 3);
-        check_floats(vertices[i].colour, 4);
+        check_floats(vertices[i].colour, 3);
     }
     for (size_t i = 0; i < index_count; i++) {
         if (indices[i] >= vertex_count) return TB_ERR_ARGUMENT;
@@ -113,11 +118,9 @@ static int32_t check_scene(const TbScene *scene) {
           && (scene->line_vertex_count == 0) == (scene->lines == NULL));
     CHECK(scene->quad_count <= TB_MAX_QUADS && (scene->quad_count == 0) == (scene->quads == NULL));
     check_floats(scene->camera->view_projection, 16);
-    check_floats(scene->camera->sun_direction, 3);
-    check_floats(&scene->camera->ambient, 1);
     check_floats(scene->camera->clear_colour, 4);
-    for (int i = 0; i < 3; i++) CHECK(scene->camera->haze_colour[i] >= 0 && scene->camera->haze_colour[i] <= 1);
-    CHECK(scene->camera->haze_density >= 0 && scene->camera->haze_density <= 1);
+    check_floats((const float *)&scene->camera->light, sizeof(TbLight) / sizeof(float));
+    CHECK(scene->camera->light.haze_density >= 0 && scene->camera->light.haze_density <= 1);
     for (size_t i = 0; i < scene->line_vertex_count; i++) {
         check_floats(scene->lines[i].position, 3);
         check_floats(scene->lines[i].colour, 4);
@@ -127,7 +130,7 @@ static int32_t check_scene(const TbScene *scene) {
         const TbDraw *draw = &scene->draws[i];
         check_floats(draw->transform, 16);
         check_floats(draw->tint, 4);
-        CHECK((draw->flags & ~(TB_DRAW_SHADOW | TB_DRAW_CLEAR)) == 0);
+        CHECK((draw->flags & ~TB_DRAW_ALL_FLAGS) == 0 && draw->flags / TB_DRAW_GHOST != 3);
         handles_good = handles_good && known(meshes, draw->mesh);
     }
     for (size_t i = 0; i < scene->quad_count; i++) {

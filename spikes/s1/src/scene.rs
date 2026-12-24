@@ -1,7 +1,7 @@
 //! The things that S1 draws. The camera looks along x, with y to the left and z up.
 
 use tb_backend::{Backend, Error};
-use tb_types::{Camera, Draw, LineVertex, Mesh, Quad, Vertex};
+use tb_types::{Camera, Draw, Light, LineVertex, Mesh, Quad, Vertex};
 
 const NEAR: f32 = 0.1;
 
@@ -16,11 +16,14 @@ pub fn camera(width: u32, height: u32) -> Camera {
     view_projection[14] = NEAR;
     Camera {
         view_projection,
-        sun_direction: [-1.0, 0.0, 0.0],
-        ambient: 0.25,
         clear_colour: [0.05, 0.1, 0.2, 1.0],
-        haze_colour: [0.0; 3],
-        haze_density: 0.0,
+        light: Light {
+            sun_direction: [-1.0, 0.0, 0.0],
+            sun_colour: [0.75; 3],
+            from_above: [0.25; 3],
+            from_below: [0.25; 3],
+            ..Light::NONE
+        },
     }
 }
 
@@ -32,7 +35,7 @@ pub fn cube(backend: &mut Backend) -> Result<Mesh, Error> {
         let axis = (face / 2) as usize;
         let side = if face % 2 == 1 { 1.0 } else { -1.0 };
         for corner in 0..4u32 {
-            let mut vertex = Vertex { position: [0.0; 3], normal: [0.0; 3], colour: WHITE };
+            let mut vertex = Vertex { position: [0.0; 3], normal: [0.0; 3], colour: [1.0; 3], surface: 0 };
             vertex.position[axis] = side;
             vertex.position[(axis + 1) % 3] = if corner % 2 == 1 { 1.0 } else { -1.0 };
             vertex.position[(axis + 2) % 3] = if corner / 2 == 1 { 1.0 } else { -1.0 };

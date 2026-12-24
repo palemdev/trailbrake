@@ -204,14 +204,17 @@ fn ribs_are_drawn_in_blocks_with_dark_valleys() {
                     let height = track.under(at, &mut near).rib_height;
                     let distance = place_of(at).distance;
                     let valley = 1.0 - surface::wave(count(distance)).0;
-                    let shade = 1.0 - 0.25 * valley * height / ribs.height;
+                    let depth = valley * height / ribs.height;
+                    let shade = 1.0 - 0.12 * depth;
                     darkest = darkest.min(shade);
+                    let open = (vertex.surface >> 8) as f64 / 255.0;
+                    assert!((open - (1.0 - 0.45 * depth)).abs() < 0.03);
                     for part in 0..3 {
                         assert!((vertex.colour[part] as f64 - shade * colours[block][part]).abs() < 0.01);
                     }
                 }
             }
         }
-        assert!(blocks[0] > 1000 && blocks[1] > 1000 && darkest < 0.76);
+        assert!(blocks[0] > 1000 && blocks[1] > 1000 && darkest < 0.89);
     }
 }

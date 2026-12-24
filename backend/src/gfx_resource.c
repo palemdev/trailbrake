@@ -97,7 +97,7 @@ static bool mesh_is_valid(const TbVertex *vertices, size_t vertex_count, const u
     }
     for (size_t i = 0; i < vertex_count; i++) {
         if (!all_finite(vertices[i].position, 3) || !all_finite(vertices[i].normal, 3) ||
-            !all_finite(vertices[i].colour, 4)) {
+            !all_finite(vertices[i].colour, 3)) {
             return false;
         }
     }

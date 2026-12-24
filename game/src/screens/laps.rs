@@ -163,8 +163,8 @@ pub(super) fn answer_of(name: &str, answer: &Answer, game: &mut Game) -> Step {
         Answer::Chosen(WATCH) => {
             let title = line_of(name, game).map_or(String::from("Lap"), |line| format!("Lap of {}", clock(line.ticks)));
             Step::Open(Screen::Player(Box::new(match game.film(name) {
-                Ok(film) => Player::new(&title, film),
-                Err(opening) => Player::waiting(&title, opening),
+                Ok(film) => Player::new(&title, film, game.painter.body()),
+                Err(opening) => Player::waiting(&title, opening, game.painter.body()),
             })))
         }
         Answer::Chosen(PICK) => {

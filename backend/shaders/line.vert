@@ -1,8 +1,6 @@
 #version 460
 layout(push_constant) uniform Push {
     mat4 view_projection;
-    vec4 sun;
-    vec4 haze;
 } push;
 
 layout(location = 0) in vec3 position;

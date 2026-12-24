@@ -2,9 +2,12 @@
 //!
 //! Everything that is only for tests is an option, and `options.rs` lists them.
 
+mod bodywork;
 mod files;
 mod game;
 mod loading;
+mod looks;
+mod measure;
 mod notice;
 mod options;
 mod painter;
@@ -15,10 +18,12 @@ mod rumble;
 mod screens;
 mod script;
 mod sound;
+mod stage;
 mod statistics;
 mod worn;
 
-use options::{Options, Parsed};
+use bodywork::Models;
+use options::{Options, Parsed, Task};
 use settings::{Keeper, Opened, Setting};
 use std::io::Write;
 use std::process::ExitCode;
@@ -44,14 +49,21 @@ fn main() -> ExitCode {
 
 /// The files come before the window, so that a mistake in one is all that one sees.
 fn started(options: &Options, began: Instant) -> Result<(), String> {
-    let car = files::read_car(&options.car)?;
+    let car = files::read_car(&options.car, &Models::new(&options.cars))?;
     let track = match &options.track {
         Some(path) => Some(loading::start(path)?),
         None => None,
     };
-    let store = Store::new(options.data.clone());
-    let opened = settled(options, &store);
-    say(&play::play(options, car, track, store, opened, began)?);
+    let report = match &options.task {
+        Task::Play => {
+            let store = Store::new(options.data.clone());
+            let opened = settled(options, &store);
+            play::play(options, car, track, store, opened, began)?
+        }
+        Task::Measure => measure::measure(options, car, track)?,
+        Task::Looks(folder) => looks::draw_all(options, car, track, folder)?,
+    };
+    say(&report);
     Ok(())
 }
 
@@ -69,6 +81,7 @@ fn settled(options: &Options, store: &Store) -> Opened {
             opened.settings.suppose(setting, 0.0);
         }
     }
+    opened.settings.suppose_graphics(options.graphics);
     opened
 }
 

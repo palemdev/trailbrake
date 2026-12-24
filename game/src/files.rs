@@ -1,14 +1,14 @@
 //! Cars and tracks from their files, and what the picture needs of them. Whatever may take longer than a frame has a
 //! thread of its own.
 
+use crate::bodywork::{CarShapes, Models};
 use crate::complain;
 use replay::{CarFile, TrackFile};
 use sim::Car;
 use std::fmt::Display;
 use std::thread::{self, JoinHandle};
-use tb_types::{CarInfo, Shape};
+use tb_types::CarInfo;
 use track::{Piece, Track};
-use view::{Details, Shapes};
 
 /// A valid car with all that the main thread needs of it.
 pub struct NewCar {
@@ -23,23 +23,11 @@ pub struct NewCar {
     pub shapes: CarShapes,
 }
 
-/// What the picture shows of a car, and what else depends on none.
-pub struct CarShapes {
-    pub least: Shapes<Shape>,
-    pub details: Details<Shape>,
-}
-
-impl CarShapes {
-    pub fn of(info: &CarInfo) -> CarShapes {
-        CarShapes { least: view::shapes(info), details: view::details(info) }
-    }
-}
-
 /// The message of a failure begins with the file and the line.
-pub fn read_car(path: &str) -> Result<NewCar, String> {
+pub fn read_car(path: &str, models: &Models) -> Result<NewCar, String> {
     let (car, text) = parsed("car", path, car_file::parse_car)?;
     let info = sim::info(&car);
-    let shapes = CarShapes::of(&info);
+    let shapes = models.find(path, &info);
     let file = CarFile::new(&text);
     if file.is_none() {
         complain(&format!("{path} is too long to be recorded, so the drive isn't"));
@@ -98,10 +86,10 @@ impl<T> Making<T> {
     }
 }
 
-/// Reads a car's file beside the game.
-pub fn start_reading(path: &str) -> Making<Result<NewCar, String>> {
-    let path = String::from(path);
-    Making { thread: thread::spawn(move || read_car(&path)) }
+/// Reads a car's file, and its model's, beside the game.
+pub fn start_reading(path: &str, models: &Models) -> Making<Result<NewCar, String>> {
+    let (path, models) = (String::from(path), models.clone());
+    Making { thread: thread::spawn(move || read_car(&path, &models)) }
 }
 
 /// Makes the picture of a track, and gives the track back with it.

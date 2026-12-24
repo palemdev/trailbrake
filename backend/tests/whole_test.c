@@ -70,10 +70,13 @@ static void expect(int32_t wanted, int32_t code, int line) {
 // ---- A scene ---------------------------------------------------------------------------------
 
 static const char *shader_dir;
-static int32_t left_half; // a white mesh
+static int32_t left_half; // a white mesh, in light so bright that it shows as white
 
 static TbCamera camera_of(float red, float green, float blue) { // draws in clip space
-    TbCamera camera = {.sun_direction = {0, 0, 1}, .ambient = 1, .clear_colour = {red, green, blue, 1}};
+    TbCamera camera = {
+        .clear_colour = {red, green, blue, 1},
+        .light = {.sun_direction = {0, 0, 1}, .from_above = {99, 99, 99}, .from_below = {99, 99, 99}},
+    };
     for (int i = 0; i < 16; i += 5) {
         camera.view_projection[i] = 1;
     }
@@ -90,10 +93,10 @@ static TbDraw draw_of(int32_t mesh) {
 
 static int32_t create_left_half(void) {
     const TbVertex vertices[] = {
-        {{-1, -1, 0.5f}, {0, 0, 1}, {1, 1, 1, 1}},
-        {{0, -1, 0.5f}, {0, 0, 1}, {1, 1, 1, 1}},
-        {{0, 1, 0.5f}, {0, 0, 1}, {1, 1, 1, 1}},
-        {{-1, 1, 0.5f}, {0, 0, 1}, {1, 1, 1, 1}},
+        {{-1, -1, 0.5f}, {0, 0, 1}, {1, 1, 1}, 255u << 8},
+        {{0, -1, 0.5f}, {0, 0, 1}, {1, 1, 1}, 255u << 8},
+        {{0, 1, 0.5f}, {0, 0, 1}, {1, 1, 1}, 255u << 8},
+        {{-1, 1, 0.5f}, {0, 0, 1}, {1, 1, 1}, 255u << 8},
     };
     const uint32_t indices[] = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2}; // seen from both sides
     return CALL(tb_mesh_create(vertices, 4, indices, COUNT(indices)));
@@ -168,6 +171,7 @@ static void call_all_refused(int32_t one, int32_t other) {
     REFUSED(tb_mouse_mode(1));
     REFUSED(tb_key_name(26, bad, many));
     REFUSED(tb_stats(bad));
+    REFUSED(tb_graphics_set(TB_QUALITY_LOW, 100));
     REFUSED(tb_mesh_create(bad, many, bad, many));
     REFUSED(tb_mesh_destroy(1));
     REFUSED(tb_texture_create(100, 100, bad, 40000));
@@ -301,8 +305,8 @@ static const float BAD_FLOATS[] = {NAN, -NAN, INFINITY, -INFINITY};
 static const int32_t BAD_HANDLES[] = {-1, INT32_MIN, INT32_MAX, 0x00010000, 0x7fff0001, 123456};
 
 static void hostile_meshes(void) {
-    TbVertex vertices[3] = {{{0, 0, 0}, {0, 0, 1}, {1, 1, 1, 1}}, {{1, 0, 0}, {0, 0, 1}, {1, 1, 1, 1}},
-                            {{0, 1, 0}, {0, 0, 1}, {1, 1, 1, 1}}};
+    TbVertex vertices[3] = {{{0, 0, 0}, {0, 0, 1}, {1, 1, 1}, 0}, {{1, 0, 0}, {0, 0, 1}, {1, 1, 1}, 0},
+                            {{0, 1, 0}, {0, 0, 1}, {1, 1, 1}, 0}};
     uint32_t indices[] = {0, 1, 2, 0};
     EXPECT(TB_ERR_ARGUMENT, tb_mesh_create(NULL, 3, indices, 3));
     EXPECT(TB_ERR_ARGUMENT, tb_mesh_create(vertices, 3, NULL, 3));
@@ -332,13 +336,16 @@ static void hostile_meshes(void) {
     for (int i = 0; i < 3; i++) {
         vertices[i].position[i] = i % 2 ? -3e38f : 3e38f;
         vertices[i].normal[2] = 1e-45f;
-        vertices[i].colour[3] = -3e38f;
+        vertices[i].colour[2] = -3e38f;
+        vertices[i].surface = UINT32_MAX;
     }
     const int32_t wild = CALL(tb_mesh_create(vertices, 3, indices, 3));
     CHECK(wild >= 0);
     TbCamera camera = camera_of(0, 0, 0);
     camera.view_projection[3] = 3e38f;
-    camera.ambient = -1e30f;
+    camera.light.sun_colour[1] = -1e30f;
+    camera.light.maps[0][5] = 3e38f;
+    camera.light.car[3] = -3e38f;
     camera.clear_colour[0] = 3e38f;
     TbDraw draw = draw_of(wild);
     draw.transform[5] = -3e38f;
@@ -392,7 +399,7 @@ static void hostile_scenes(bool with_window) {
     // One float after the other, in every struct.
     float *const parts[] = {(float *)&scene.camera, (float *)&scene.draws[1], (float *)&scene.lines[1],
                             (float *)&scene.quads[1]};
-    const size_t floats[] = {28, 20, 7, 12};
+    const size_t floats[] = {sizeof(TbCamera) / sizeof(float), 20, 7, 12};
     for (size_t part = 0; part < COUNT(parts); part++) {
         for (size_t at = 0; at < floats[part]; at++) {
             const float before = parts[part][at];
@@ -410,15 +417,23 @@ static void hostile_scenes(bool with_window) {
         expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
     }
     scene = good_scene();
-    scene.draws[0].flags = TB_DRAW_SHADOW;
-    scene.draws[1].flags = TB_DRAW_SHADOW | TB_DRAW_CLEAR;
-    scene.camera.haze_colour[1] = scene.camera.haze_density = 1;
-    expect_scene(TB_OK, &scene, with_window, __LINE__);
-    scene.draws[1].flags = 4;
-    expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
-    for (size_t at = 24; at < 28; at++) { // the haze
+    scene.draws[0].flags = TB_DRAW_MAP_NEAR | TB_DRAW_MAP_FAR;
+    scene.camera.light.haze_density = 1;
+    // A draw may be a ghost or glass, and not both.
+    const uint32_t others = TB_DRAW_ALL_FLAGS & ~TB_DRAW_SEE_THROUGH;
+    const uint32_t good[] = {others, others | TB_DRAW_GHOST, others | TB_DRAW_GLASS};
+    for (size_t i = 0; i < COUNT(good); i++) {
+        scene.draws[1].flags = good[i];
+        expect_scene(TB_OK, &scene, with_window, __LINE__);
+    }
+    const uint32_t bad_flags[] = {TB_DRAW_SEE_THROUGH, TB_DRAW_ALL_FLAGS, TB_DRAW_ALL_FLAGS + 1, 0x80000000u};
+    for (size_t i = 0; i < COUNT(bad_flags); i++) {
+        scene.draws[1].flags = bad_flags[i];
+        expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
+    }
+    for (int i = 0; i < 2; i++) {
         scene = good_scene();
-        ((float *)&scene.camera)[at] = at % 2 ? 1.001f : -0.001f;
+        scene.camera.light.haze_density = i ? 1.001f : -0.001f;
         expect_scene(TB_ERR_ARGUMENT, &scene, with_window, __LINE__);
     }
     scene = good_scene();
@@ -451,6 +466,9 @@ static void hostile_scenes(bool with_window) {
 
 static void hostile_others(void) {
     EXPECT(TB_ERR_ARGUMENT, tb_stats(NULL));
+    EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_HIGH + 1, 0));
+    EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_LOW, 49));
+    EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_LOW, UINT32_MAX));
     EXPECT(TB_ERR_ARGUMENT, tb_poll_events(NULL, 1));
     EXPECT(0, tb_poll_events(NULL, 0));
     EXPECT(TB_ERR_ARGUMENT, tb_pad_rumble(999, 0.5f, 0.5f, 10));
@@ -589,6 +607,7 @@ static void window_case(uint32_t flags) {
         {"move scratchpad", "scratchpad show"},
     };
     for (size_t i = 0; i < 2 * COUNT(hide_and_show); i++) {
+        EXPECT(TB_OK, tb_graphics_set(TB_QUALITY_LOW + (uint32_t)i % 3, i % 2 ? 100 : 50));
         sway(hide_and_show[i % COUNT(hide_and_show)][0]);
         (void)play(200);
         shown = play(400);
@@ -711,13 +730,14 @@ static void test_random(void) {
         uint32_t indices[12];
         int32_t *handle = &handles[any(COUNT(handles))];
         int32_t code = 0;
-        switch (any(12)) {
+        switch (any(13)) {
             case 0:
                 for (int i = 0; i < 8; i++) {
                     for (int k = 0; k < 3; k++) {
                         vertices[i].position[k] = any_float();
                     }
-                    vertices[i].colour[any(4)] = 1;
+                    vertices[i].colour[any(3)] = 1;
+                    vertices[i].surface = any(UINT32_MAX);
                 }
                 for (int i = 0; i < 12; i++) {
                     indices[i] = any(any(9) ? 8 : 9);
@@ -738,14 +758,15 @@ static void test_random(void) {
             case 6:
                 code = any(4) ? 0 : CALL(tb_window_set_size(any(700), any(500)));
                 break;
+            case 7: code = any(4) ? 0 : CALL(tb_graphics_set(any(5), any(2) ? 0 : 45 + any(60))); break;
             default:
                 scene.camera.view_projection[any(16)] = any_float();
                 scene.draws[1].transform[any(16)] = any_float();
                 scene.draws[1].mesh = any(2) ? left_half : *handle;
-                scene.draws[0].flags = any(4);
-                scene.draws[1].flags = any(20) ? any(4) : 4;
-                scene.camera.haze_colour[any(3)] = (float)any(101) / 100;
-                scene.camera.haze_density = any(20) ? (float)any(101) / 100 : any_float();
+                scene.draws[0].flags = any(48);
+                scene.draws[1].flags = any(65);
+                ((float *)&scene.camera.light)[any(sizeof(TbLight) / sizeof(float))] = any_float();
+                scene.camera.light.haze_density = any(20) ? (float)any(101) / 100 : any_float();
                 scene.lines[1].position[any(3)] = any_float();
                 scene.quads[1].w = any_float();
                 scene.quads[1].texture = any(2) ? 0 : *handle;

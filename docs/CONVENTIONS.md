@@ -23,10 +23,10 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 game                                             the program: window, threads, files
 laps                                             which laps count, the ghost and the gap
 session                                          runs input and sim on a thread
-tb_backend | view  settings  audio  store     | simlab
-           |       hud  menu  input  setups   | car_file  codec  trace
-           |       canvas                     |
-           |                               | sim  chassis  powertrain  tyre  aids  |  track  |  timing
+tb_backend | view  settings  audio  store  model | simlab
+           |       hud  menu  input  setups      | car_file  codec  trace
+           |       canvas                        |
+           |                                     | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
 math
 elementary
@@ -34,12 +34,14 @@ elementary
 
 Each group knows only what is below it.
 
-- **The physics never depends on the screen side,** and `view`, `hud`, `menu`, `input` and `audio` depend on neither the physics nor the backend. They see a car as a `Snapshot` and a `CarInfo`. `track` and `timing` don't know the car's crates: a car finds the ground through the trait `Road`. `tools/check_packages.py` enforces all this in `ci.sh`, from the rules at its top.
+- **The physics never depends on the screen side,** and `view`, `hud`, `menu`, `input` and `audio` depend on neither the physics nor the backend. They see a car as a `Snapshot` and a `CarInfo`. `model`, which reads the car's model, is like them, but uses `codec`. `track` and `timing` don't know the car's crates: a car finds the ground through the trait `Road`. `tools/check_packages.py` enforces all this in `ci.sh`, from the rules at its top.
 - **`types` and `math` are below everything,** so each change to a signature there proves every crate again. Only the orchestrator changes `types`.
 - **A new page** is a file in `game/src/screens/`, whose parent `screens.rs` says how to add it. `menu` turns its plain data into rectangles and presses into answers.
 - **A new setting** is an entry in `game/settings/src/all/table.rs`, which gives it a place on its page and in the file, and a line in `Game::apply` in `game/src/game.rs` that does what follows from it.
 - **A file of the player's** goes through `game/store`, on its thread, since a save takes longer than a frame. The package that owns such files has a constant `Kind`, and checks what it reads.
 - **`setups` is the one screen package that reads a car's file,** through `car_file`, since a setup is a changed car file. It never drives.
+- **What is drawn** is a `Shape` whose corners have a `Finish`: a colour, a `Material`, and how much of the sky they see. The table of the materials is in `backend/shaders/light.glsl`. What lies flat on the ground throws no shadow.
+- **The car's model** is `content/cars/NAME.model`, beside `NAME.car`. [assets/cars](../assets/cars/README.md) says how it is made and converted. Without one, or with one whose wheels don't fit the car, the game draws a made-up body.
 - A `lab` folder has a tool to look at one package. It may use everything.
 
 ## Determinism

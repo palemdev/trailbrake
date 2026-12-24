@@ -1,0 +1,147 @@
+//! What the picture shows of a car: its parts, how each of them moves, and how it is drawn.
+
+use math::{clamp, vec3, Quat, Vec3, FORWARD};
+use tb_types::{CarInfo, Draw, Finish, Material, Mesh, Shape, Snapshot};
+
+use super::place::{self, Place};
+use super::pose::Pose;
+use super::{body, cabin, wheel};
+
+/// How far the steering wheel turns for each radian of the front wheels, and at most in rad.
+const STEERING_RATIO: f64 = 12.0;
+const MOST_STEERING: f64 = 7.0;
+/// Below this, a foot only rests on the pedal.
+const BRAKING: f64 = 0.02;
+/// The player's car is in the smallest shadow map, which goes with it.
+pub(super) const CASTS: u32 = Draw::MAPS[0];
+
+/// What a shape is of a car. The axes are the car's: x forward, y left, z up. The origin is the body's centre of mass
+/// unless something else is said.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// With all that is fixed to it.
+    Body,
+    /// Hidden from the cockpit camera.
+    Driver,
+    /// Around its own centre, turned as it is in the car when it steers straight ahead.
+    SteeringWheel,
+    /// The brake lamps as they are while the car brakes, or while it doesn't.
+    Lamps { are_lit: bool },
+    /// See-through.
+    Glass,
+    /// Around the centre of a wheel, and turns with it. These wheels have one, in the order of `Snapshot::wheels`.
+    Wheels([bool; 4]),
+    /// The same for what steers and leans with the wheel but doesn't turn.
+    Calipers([bool; 4]),
+}
+
+pub const FRONT: [bool; 4] = [true, true, false, false];
+pub const REAR: [bool; 4] = [false, false, true, true];
+
+/// In m from the body's centre of mass.
+#[derive(Clone, Copy, Debug)]
+pub struct Places {
+    /// Between the driver's eyes.
+    pub eye: Vec3,
+    pub bonnet_camera: Vec3,
+    pub steering_wheel: Vec3,
+    /// The steering wheel turns about this. It has length 1 and points away from the driver.
+    pub steering_axis: Vec3,
+}
+
+/// A car as shapes to upload, or as the meshes that became of them.
+#[derive(Clone, Debug)]
+pub struct CarShapes<T> {
+    /// More than one may be of the same part.
+    pub pieces: Vec<(Part, T)>,
+    pub places: Places,
+}
+
+/// A car that is made up from what the simulation knows of it, for when there is no model.
+pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
+    let from_ground = |place: Vec3| place - vec3(0.0, 0.0, car.mass_height);
+    CarShapes {
+        pieces: vec![
+            (Part::Body, body::shape(car)),
+            (Part::Wheels(FRONT), wheel::shape(&car.front)),
+            (Part::Wheels(REAR), wheel::shape(&car.rear)),
+            (Part::Calipers(FRONT), wheel::caliper(&car.front)),
+            (Part::Calipers(REAR), wheel::caliper(&car.rear)),
+            (Part::Driver, cabin::driver(car)),
+            (Part::SteeringWheel, cabin::steering_wheel()),
+            // The body has the dark ones, and these are over them.
+            (Part::Lamps { are_lit: true }, body::brake_lights(car)),
+            (Part::Glass, body::windscreen(car)),
+        ],
+        places: Places {
+            eye: from_ground(cabin::EYES),
+            bonnet_camera: from_ground(vec3(car.front.position - 0.42, 0.0, 1.0)),
+            steering_wheel: cabin::wheel_place(car),
+            steering_axis: cabin::wheel_lean().rotate(FORWARD),
+        },
+    }
+}
+
+/// The same lamps while they shine.
+pub fn lit(lamps: &Shape) -> Shape {
+    const GLOW: Finish = Finish::new(Material::Glow, [1.0, 0.030, 0.018]);
+    let wide = |[x, y, z]: [f32; 3]| vec3(x as f64, y as f64, z as f64);
+    let vertices = lamps.vertices.iter().map(|vertex| GLOW.vertex(wide(vertex.position), wide(vertex.normal))).collect();
+    Shape { vertices, indices: lamps.indices.clone() }
+}
+
+/// How the parts of a car are drawn: with these flags, and others for the driver.
+pub(super) struct Look {
+    pub flags: u32,
+    pub driver: u32,
+    pub tint: [f32; 4],
+}
+
+/// All but the glass.
+pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, pose: &Pose, latest: &Snapshot, eye: Vec3, look: &Look) {
+    let whole = |position: Vec3, orientation: Quat| Place { position, orientation, scale: vec3(1.0, 1.0, 1.0) };
+    let body = whole(pose.body.position - eye, pose.body.orientation);
+    let brakes = latest.control.brake > BRAKING;
+    for (part, mesh) in &shapes.pieces {
+        let mut add = |place: &Place, flags: u32| {
+            draws.push(Draw { flags, ..Draw::new(*mesh, place::matrix(place), look.tint) });
+        };
+        match part {
+            Part::Body => add(&body, look.flags),
+            Part::Driver => add(&body, look.driver),
+            Part::SteeringWheel => {
+                let Places { steering_wheel, steering_axis, .. } = shapes.places;
+                // To the left, which is against the clock for the driver.
+                let turned = clamp(pose.steer * STEERING_RATIO, -MOST_STEERING, MOST_STEERING);
+                let orientation = body.orientation.times(Quat::about(steering_axis, -turned));
+                add(&whole(body.position + body.orientation.rotate(steering_wheel), orientation), look.flags);
+            }
+            // On the skin, whose shadow is enough.
+            Part::Lamps { are_lit } if *are_lit == brakes => add(&body, look.flags & Draw::GHOST),
+            Part::Lamps { .. } | Part::Glass => {}
+            Part::Wheels(which) => {
+                for (wheel, is_one) in pose.wheels.iter().zip(which) {
+                    if *is_one {
+                        add(&whole(wheel.position - eye, wheel.orientation), look.flags);
+                    }
+                }
+            }
+            Part::Calipers(which) => {
+                for (wheel, is_one) in pose.wheels.iter().zip(which) {
+                    if *is_one {
+                        add(&whole(wheel.position - eye, wheel.hub), look.flags);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn glass(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, pose: &Pose, eye: Vec3) {
+    let body = Place { position: pose.body.position - eye, orientation: pose.body.orientation, scale: vec3(1.0, 1.0, 1.0) };
+    for (part, mesh) in &shapes.pieces {
+        if let Part::Glass = part {
+            draws.push(Draw { flags: Draw::GLASS, ..Draw::new(*mesh, place::matrix(&body), super::WHITE) });
+        }
+    }
+}

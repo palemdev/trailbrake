@@ -56,6 +56,8 @@ pub struct Piece {
     pub origin: Vec3,
     /// No point of the shape is further from the origin than this, in m.
     pub radius: f64,
+    /// Whether it throws a shadow. The ground doesn't, since the sun reaches all its slopes.
+    pub casts: bool,
     pub shape: Shape,
 }
 

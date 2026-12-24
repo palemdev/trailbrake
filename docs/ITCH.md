@@ -21,7 +21,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
    | Uploads | None here. `tools/publish` adds them. |
    | Description | The text below |
    | Genre, tags | Racing. `driving`, `simulation`, `3d`, `low-poly` |
-   | AI generation disclosure | Yes. The code was written with AI. |
+   | AI generation disclosure | Yes. The code was written with AI, and the car's model was made with it. |
    | Community | Comments, or off if the reports should come to you only |
    | Visibility | **Restricted**, with "Also allow a password to view page" |
 
@@ -73,6 +73,8 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 >
 > **Controls:** the start screen shows the main ones, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
 >
+> **Too slow?** Choose a lower quality or resolution in the settings, under "Display". The weakest graphics card that the game was tried on is an RTX 2070.
+>
 > **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing by itself.
 >
-> The code was written with the help of AI.
+> The code was written, and the car's model made, with the help of AI.

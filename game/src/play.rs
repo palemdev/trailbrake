@@ -75,6 +75,7 @@ fn driven(
     opened: Opened,
     began: Instant,
 ) -> Result<String, String> {
+    backend.set_graphics(opened.settings.present().graphics()).map_err(graphics)?;
     let NewCar { car, number, file, text, info, shapes } = car;
     // It asks which setup the last game had, and that answer comes while the track is loading.
     let mut setups = Setups::new(stem(&options.car), &text, &store)?;
@@ -142,9 +143,11 @@ fn driven(
         outcome = run.take_picture(backend, path);
     }
     // Also after a failure, which mustn't cost what the player has just set.
+    let body = format!("\nbody: {}, {} meshes of cars", game.painter.body().name(), game.painter.car_meshes());
     let (timing, paths) = game.end();
     outcome?;
     let mut report = statistics.report(&backend.stats().map_err(graphics)?, &timing);
+    report.push_str(&body);
     for path in &paths {
         report.push_str(&format!("\nrecording: {path}"));
     }
@@ -211,14 +214,15 @@ impl Run<'_, '_> {
             if tricks.contains(&Trick::Fault) {
                 self.game.session.provoke_fault();
             }
-            self.game.go_on_with_reload();
+            self.game.go_on_with_reload(backend)?;
 
             let reading = self.game.session.read();
+            let stats = backend.stats().map_err(graphics)?;
             let now = Instant::now();
             frame_time = now.duration_since(read_at).as_secs_f64();
             read_at = now;
             self.statistics.read(&reading, frame_time);
-            self.game.follow(backend, &reading, frame_time, self.pages.has_start_screen())?;
+            self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if script.is_none() {
                 self.pages.notice_fault(&reading);
             }
@@ -244,7 +248,7 @@ impl Run<'_, '_> {
             };
             self.statistics.queued(self.game.feed(backend, self.devices, &reading, heard, frame_time));
 
-            let stats = backend.stats().map_err(graphics)?;
+            self.statistics.drawn(&stats);
             let size = (stats.width.max(1), stats.height.max(1));
             let painted = self.paint(&reading, &shown, frame_time, size);
             let is_shown = backend.draw(&scene_of(&painted)).map_err(graphics)? == Frame::Shown;

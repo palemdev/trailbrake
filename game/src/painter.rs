@@ -1,24 +1,24 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
 use hud::{Hud, Race, Style};
-use math::Vec3;
+use math::{UP, Vec3, ZERO};
 use session::Reading;
 use tb_backend::{Backend, Error};
-use tb_types::{Aids, CarInfo, LapTimes, Mesh, Phase, Quad, Shape, Texture, Vertex};
+use tb_types::{Aids, CarInfo, Finish, LapTimes, Material, Mesh, Phase, Quad, Shape, Texture};
 use track::Track;
-use view::{Angle, Details, Ghost, Picture, Placed, Shapes, Viewer};
+use view::{Angle, Ghost, Picture, Placed, Viewer, World};
 
-use crate::files::CarShapes;
+use crate::bodywork::{Body, CarShapes};
 
 /// In the order of the settings.
 const ANGLES: [Angle; 4] = [Angle::Chase, Angle::Cockpit, Angle::Bonnet, Angle::Top];
 
 /// One car's camera, display and meshes.
-struct Look {
+pub struct Look {
     viewer: Viewer,
     hud: Hud,
-    meshes: Shapes<Mesh>,
-    details: Details<Mesh>,
+    meshes: view::CarShapes<Mesh>,
+    pub body: Body,
 }
 
 pub struct Painter {
@@ -27,6 +27,9 @@ pub struct Painter {
     /// Of another drive's car, which a page shows in its place.
     guest: Option<Look>,
     letters: Texture,
+    world: World<Mesh>,
+    /// How many meshes the graphics card has for cars.
+    car_meshes: usize,
     /// What the scenery shows, for the camera and the shadows.
     track: Option<Track>,
     scenery: Vec<Placed>,
@@ -45,10 +48,22 @@ impl Painter {
     pub fn new(backend: &mut Backend, car: &CarInfo, shapes: CarShapes) -> Result<Painter, String> {
         let letters = canvas::letters();
         let letters = backend.create_texture(letters.width, letters.height, &letters.rgba).map_err(graphics)?;
-        let own = Look::new(backend, car, shapes, letters)?;
-        let style = Style { is_mph: false, has_frame_rate: true, throttle: String::new() };
-        let mut painter =
-            Painter { own, guest: None, letters, track: None, scenery: Vec::new(), outline: Vec::new(), style };
+        let world = view::world().try_map(|shape| upload(backend, &shape))?;
+        let mut car_meshes = 0;
+        let CarShapes { shapes, body } = shapes;
+        let meshes = upload_car(backend, &mut car_meshes, shapes, None).map_err(graphics)?;
+        let own = Look::new(car, meshes, body, letters, &world);
+        let mut painter = Painter {
+            own,
+            guest: None,
+            letters,
+            world,
+            car_meshes,
+            track: None,
+            scenery: Vec::new(),
+            outline: Vec::new(),
+            style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
+        };
         painter.own.set_up(&painter.scenery, &painter.outline);
         Ok(painter)
     }
@@ -71,21 +86,39 @@ impl Painter {
         self.own.set_up(&self.scenery, &self.outline);
     }
 
+    /// Gives another car's meshes to the graphics card. If that fails, it has none of them, and the picture stays as it
+    /// is. `failing` is `--fail-upload`.
+    pub fn prepare(
+        &mut self,
+        backend: &mut Backend,
+        car: &CarInfo,
+        shapes: CarShapes,
+        failing: Option<u64>,
+    ) -> Result<Look, Error> {
+        let CarShapes { shapes, body } = shapes;
+        let meshes = upload_car(backend, &mut self.car_meshes, shapes, failing)?;
+        Ok(Look::new(car, meshes, body, self.letters, &self.world))
+    }
+
+    /// Of a car that isn't to be shown after all.
+    pub fn discard(&mut self, backend: &mut Backend, look: Look) -> Result<(), String> {
+        destroy(backend, &mut self.car_meshes, &look.meshes).map_err(graphics)
+    }
+
     /// The camera stays the same one. The display forgets its notice.
-    pub fn change_car(&mut self, backend: &mut Backend, car: &CarInfo, shapes: CarShapes) -> Result<(), String> {
-        let mut new = Look::new(backend, car, shapes, self.letters)?;
+    pub fn change_car(&mut self, backend: &mut Backend, mut new: Look) -> Result<(), String> {
         new.set_up(&self.scenery, &self.outline);
         new.look_as(&self.own);
-        std::mem::replace(&mut self.own, new).destroy(backend)
+        let old = std::mem::replace(&mut self.own, new);
+        self.discard(backend, old)
     }
 
     /// Shows another drive's car from now on. The session's keeps its place.
-    pub fn show_guest(&mut self, backend: &mut Backend, car: &CarInfo, shapes: CarShapes) -> Result<(), String> {
-        let mut new = Look::new(backend, car, shapes, self.letters)?;
+    pub fn show_guest(&mut self, backend: &mut Backend, mut new: Look) -> Result<(), String> {
         new.set_up(&self.scenery, &self.outline);
         new.look_as(self.guest.as_ref().unwrap_or(&self.own));
         match self.guest.replace(new) {
-            Some(old) => old.destroy(backend),
+            Some(old) => self.discard(backend, old),
             None => Ok(()),
         }
     }
@@ -93,9 +126,18 @@ impl Painter {
     /// Back to the session's car.
     pub fn dismiss_guest(&mut self, backend: &mut Backend) -> Result<(), String> {
         match self.guest.take() {
-            Some(old) => old.destroy(backend),
+            Some(old) => self.discard(backend, old),
             None => Ok(()),
         }
+    }
+
+    /// Of the session's car.
+    pub fn body(&self) -> &Body {
+        &self.own.body
+    }
+
+    pub fn car_meshes(&self) -> usize {
+        self.car_meshes
     }
 
     /// The next camera on another drive's car. That on the session's stays.
@@ -108,13 +150,25 @@ impl Painter {
     /// The camera on the session's car, by its number in the settings.
     pub fn set_angle(&mut self, number: usize) {
         if let Some(angle) = ANGLES.get(number) {
-            self.own.turn_to(*angle);
+            turn_to(&mut self.own.viewer, *angle);
         }
     }
 
     /// Where the camera of the session's car was in its last picture.
     pub fn eye(&self) -> Option<Vec3> {
         self.own.viewer.eye()
+    }
+
+    /// The camera of the session's car, as if it hadn't seen anything yet.
+    pub fn renew_viewer(&mut self, car: &CarInfo) -> &mut Viewer {
+        self.own.viewer = Viewer::new(car, self.own.meshes.clone(), self.world);
+        self.own.set_up(&self.scenery, &self.outline);
+        &mut self.own.viewer
+    }
+
+    /// The camera of the session's car.
+    pub fn viewer(&mut self) -> &mut Viewer {
+        &mut self.own.viewer
     }
 
     /// The display that has the notices, whoever's car is in the picture.
@@ -131,8 +185,8 @@ impl Painter {
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
         look.viewer.set_ghost(seen.ghost.clone());
         let picture = match &self.track {
-            Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size, &look.meshes),
-            None => look.viewer.look(previous, latest, *share, camera_time, size, &look.meshes),
+            Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size),
+            None => look.viewer.look(previous, latest, *share, camera_time, size),
         };
         look.hud.set_laps(seen.laps, Some(seen.reading.details.laps));
         look.hud.set_race(seen.race);
@@ -157,39 +211,28 @@ pub struct Seen<'a> {
 }
 
 impl Look {
-    fn new(backend: &mut Backend, car: &CarInfo, shapes: CarShapes, letters: Texture) -> Result<Look, String> {
-        let (meshes, details) = upload_all(backend, shapes)?;
-        Ok(Look { viewer: Viewer::new(car), hud: Hud::new(car, letters), meshes, details })
+    fn new(car: &CarInfo, meshes: view::CarShapes<Mesh>, body: Body, letters: Texture, world: &World<Mesh>) -> Look {
+        Look { viewer: Viewer::new(car, meshes.clone(), *world), hud: Hud::new(car, letters), meshes, body }
     }
 
     /// All that the viewer and the display know apart from the car.
     fn set_up(&mut self, scenery: &[Placed], outline: &[Vec3]) {
         self.viewer.set_scenery(scenery.to_vec());
-        self.viewer.set_details(self.details);
         self.hud.set_map(outline.to_vec());
     }
 
     /// From the same angle.
     fn look_as(&mut self, other: &Look) {
-        self.turn_to(other.viewer.angle());
+        turn_to(&mut self.viewer, other.viewer.angle());
     }
+}
 
-    fn turn_to(&mut self, angle: Angle) {
-        for _ in 0..ANGLES.len() {
-            if self.viewer.angle() == angle {
-                break;
-            }
-            self.viewer.next_angle();
+pub fn turn_to(viewer: &mut Viewer, angle: Angle) {
+    for _ in 0..ANGLES.len() {
+        if viewer.angle() == angle {
+            break;
         }
-    }
-
-    fn destroy(self, backend: &mut Backend) -> Result<(), String> {
-        let Look { meshes, details, .. } = self;
-        for mesh in [meshes.body, meshes.wheel, meshes.ground, meshes.cone] {
-            backend.destroy_mesh(mesh).map_err(graphics)?;
-        }
-        details.try_map(|mesh| backend.destroy_mesh(mesh)).map_err(graphics)?;
-        Ok(())
+        viewer.next_angle();
     }
 }
 
@@ -202,23 +245,47 @@ pub fn graphics(error: Error) -> String {
 }
 
 pub fn upload(backend: &mut Backend, shape: &Shape) -> Result<Mesh, String> {
-    let made = if shape.vertices.is_empty() || shape.indices.is_empty() {
+    create(backend, shape).map_err(graphics)
+}
+
+fn create(backend: &mut Backend, shape: &Shape) -> Result<Mesh, Error> {
+    if shape.vertices.is_empty() || shape.indices.is_empty() {
         // The backend refuses a mesh with nothing in it, so this is a triangle without an area.
-        let corner = Vertex { position: [0.0; 3], normal: [0.0, 0.0, 1.0], colour: [0.0; 4] };
+        let corner = Finish::new(Material::Plain, [0.0; 3]).vertex(ZERO, UP);
         backend.create_mesh(&[corner; 3], &[0, 1, 2])
     } else {
         backend.create_mesh(&shape.vertices, &shape.indices)
-    };
-    made.map_err(graphics)
+    }
 }
 
-fn upload_all(backend: &mut Backend, shapes: CarShapes) -> Result<(Shapes<Mesh>, Details<Mesh>), String> {
-    let CarShapes { least, details } = shapes;
-    let meshes = Shapes {
-        body: upload(backend, &least.body)?,
-        wheel: upload(backend, &least.wheel)?,
-        ground: upload(backend, &least.ground)?,
-        cone: upload(backend, &least.cone)?,
-    };
-    Ok((meshes, details.try_map(|shape| upload(backend, &shape))?))
+/// All of them or none. `count` is of the meshes that the graphics card has for cars.
+fn upload_car(
+    backend: &mut Backend,
+    count: &mut usize,
+    shapes: view::CarShapes<Shape>,
+    failing: Option<u64>,
+) -> Result<view::CarShapes<Mesh>, Error> {
+    let mut meshes = view::CarShapes { pieces: Vec::new(), places: shapes.places };
+    for (part, shape) in &shapes.pieces {
+        let made = if failing == Some(meshes.pieces.len() as u64) { Err(Error::Limit) } else { create(backend, shape) };
+        match made {
+            Ok(mesh) => {
+                meshes.pieces.push((*part, mesh));
+                *count += 1;
+            }
+            Err(error) => {
+                destroy(backend, count, &meshes)?;
+                return Err(error);
+            }
+        }
+    }
+    Ok(meshes)
+}
+
+fn destroy(backend: &mut Backend, count: &mut usize, meshes: &view::CarShapes<Mesh>) -> Result<(), Error> {
+    for (_, mesh) in &meshes.pieces {
+        backend.destroy_mesh(*mesh)?;
+        *count -= 1;
+    }
+    Ok(())
 }

@@ -1,14 +1,13 @@
 //! Where the camera is, and its matrix.
 
 use math::{clamp, vec3, Mat4, Vec3, FORWARD, LEFT, UP};
-use tb_types::{Body, Camera, CarInfo, Road};
+use tb_types::{Body, Camera, Light, Road};
 
-use super::cabin;
+use super::car::Places;
 use super::feel::Feel;
 use super::follow::Follow;
 use super::site::Site;
-use super::sky::{HAZE_DENSITY, HORIZON};
-use super::{AMBIENT, SUN};
+use super::Tripod;
 
 /// Nothing nearer is drawn, in m. There is no far limit.
 const NEAR: f64 = 0.1;
@@ -66,11 +65,11 @@ const BANK_SHARE: f64 = 0.5;
 
 /// From the driver's eyes, or from above the bonnet if `is_outside`. It is fixed to the body, so it rolls and pitches
 /// with it.
-pub(super) fn onboard<R: Road>(car: &CarInfo, body: &Body, feel: &Feel, site: &Site<R>, is_outside: bool) -> Eye {
+pub(super) fn onboard<R: Road>(places: &Places, body: &Body, feel: &Feel, site: &Site<R>, is_outside: bool) -> Eye {
     let (place, down, field) = if is_outside {
-        (vec3(car.front.position - 0.42, 0.0, 1.00 - car.mass_height), 0.075, 58.0)
+        (places.bonnet_camera, 0.075, 58.0)
     } else {
-        (cabin::EYES + feel.head - vec3(0.0, 0.0, car.mass_height), 0.085, 56.0)
+        (places.eye + feel.head, 0.085, 56.0)
     };
     let turn = body.orientation;
     let position = body.position + turn.rotate(place);
@@ -90,6 +89,14 @@ pub(super) fn top<R: Road>(body: &Body, follow: &Follow, site: &Site<R>) -> Eye 
     let car = vec3(body.position.x, body.position.y, follow.height());
     let position = car + ahead * (4.0 + 14.0 * growth) + vec3(0.0, 0.0, 26.0 + 36.0 * growth);
     Eye::new(position, site.height(position), vec3(0.0, 0.0, -1.0), ahead, degrees(50.0))
+}
+
+/// Where the tripod is, which goes with the car.
+pub(super) fn standing<R: Road>(tripod: &Tripod, body: &Body, site: &Site<R>) -> Eye {
+    let turn = body.orientation;
+    let position = body.position + turn.rotate(tripod.eye);
+    let forward = turn.rotate(tripod.target - tripod.eye);
+    Eye::new(position, site.height(position), forward, turn.rotate(UP), degrees(tripod.field))
 }
 
 pub(super) struct Lens {
@@ -112,7 +119,7 @@ pub(super) fn lens(field: f64, size: (u32, u32)) -> Lens {
     Lens { across: upward / shape, upward, pixels: 0.5 * height * upward }
 }
 
-pub(super) fn camera(eye: &Eye, lens: &Lens) -> Camera {
+pub(super) fn camera(eye: &Eye, lens: &Lens, light: Light) -> Camera {
     let (x, y, z) = (eye.left * -lens.across, eye.up * -lens.upward, eye.forward);
     // The rows are x, y, depth and w. Depth is NEAR / w, so it is 1 at NEAR and 0 at infinity.
     let view_projection = Mat4 {
@@ -123,12 +130,6 @@ pub(super) fn camera(eye: &Eye, lens: &Lens) -> Camera {
             [0.0, 0.0, NEAR, 0.0],
         ],
     };
-    Camera {
-        view_projection: view_projection.to_f32(),
-        sun_direction: [SUN.x as f32, SUN.y as f32, SUN.z as f32],
-        ambient: AMBIENT as f32,
-        clear_colour: [HORIZON[0] as f32, HORIZON[1] as f32, HORIZON[2] as f32, 1.0],
-        haze_colour: HORIZON.map(|part| part as f32),
-        haze_density: HAZE_DENSITY as f32,
-    }
+    let [red, green, blue] = light.horizon;
+    Camera { view_projection: view_projection.to_f32(), clear_colour: [red, green, blue, 1.0], light }
 }

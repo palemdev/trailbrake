@@ -257,14 +257,35 @@ static void run(const char *shader_dir, uint32_t flags) {
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(cube));
     start = now_ms();
     tb_gfx_shutdown(); // while the window is hidden
-    printf("shutdown took %.0f ms\n", now_ms() - start);
+    printf("  the shutdown took %.0f ms\n", now_ms() - start);
     CHECK(now_ms() - start < 3000);
     CHECK(validation_errors() == 0);
     SDL_DestroyWindow(window);
 }
 
+// Each run has a process of its own, as the game opens the graphics card once. NVIDIA's driver 620.85.02 takes 12 s in
+// vkDestroyDevice for the third device that a process opens and closes, if that one drew without vsync, whatever flags,
+// clock or quality it had. In the first and the second one, the same run takes 0.04 to 0.08 s. The driver spins there.
+static int run_all(char **argv) {
+    static const char *const names[] = {"vsync", "fast", "vsync-waits", "fast-waits"};
+    for (int i = 0; i < 4; i++) {
+        char line[1024];
+        int length = snprintf(line, sizeof line, "exec '%s' '%s' '%s' %s", argv[0], argv[1], argv[2], names[i]);
+        CHECK(length > 0 && length < (int)sizeof line);
+        fflush(stdout);
+        CHECK(system(line) == 0);
+    }
+    puts("gfx_window_test: passed");
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    CHECK(argc == 3);
+    CHECK(argc == 3 || argc == 4);
+    if (argc == 3) {
+        return run_all(argv);
+    }
+    const bool vsync = strncmp(argv[3], "vsync", 5) == 0;
+    waits = strstr(argv[3], "waits") != NULL;
     CHECK(SDL_Init(SDL_INIT_VIDEO));
     TbConfig config = {.width = 1, .height = 1, .flags = TB_INIT_HEADLESS | TB_INIT_VALIDATION, .audio_rate = 48000};
     CHECK_CODE(TB_OK, tb_gfx_init(NULL, &config, argv[1]));
@@ -275,18 +296,13 @@ int main(int argc, char **argv) {
     image_save(&reference, argv[2], "reference");
     tb_gfx_shutdown();
 
-    run(argv[1], TB_INIT_VSYNC);
-    run(argv[1], 0);
-    waits = true;
-    drawing_ms = 0;
-    drawn = 0;
-    run(argv[1], TB_INIT_VSYNC);
-    // The waiting is done before, so that input read in between is fresh.
-    printf("  after tb_gfx_frame_wait, a frame takes %.2f ms on average\n", drawing_ms / drawn);
-    CHECK(drawing_ms / drawn < 4);
-    run(argv[1], 0);
+    run(argv[1], vsync ? TB_INIT_VSYNC : 0);
+    if (vsync && waits) {
+        // The waiting is done before, so that input read in between is fresh.
+        printf("  after tb_gfx_frame_wait, a frame takes %.2f ms on average\n", drawing_ms / drawn);
+        CHECK(drawing_ms / drawn < 4);
+    }
     free(reference.rgba);
     SDL_Quit();
-    puts("gfx_window_test: passed");
     return 0;
 }

@@ -6,16 +6,18 @@ use crate::files::{self, stem, Making, NewCar};
 use crate::notice::{Notice, LONG, SHORT};
 use crate::options::Options;
 use crate::painter::{graphics, Look, Painted, Painter, Seen};
-use crate::recording::Writer;
+use crate::recording::{self, Writer};
 use crate::rumble::Rumble;
 use crate::screens::Shown;
 use crate::sound::Sound;
+use crate::worn::Worn;
 use crate::{complain, say};
 use audio::Volumes;
 use input::{Control, Devices};
-use menu::Device;
+use menu::{Answer, Device};
 use session::{Jump, Reading, Session, Timing};
 use settings::{Keeper, Names, Opened, Setting, Settings, Values};
+use setups::{Dressed, Outcome, Setups};
 use std::time::Duration;
 use store::Store;
 use tb_backend::{Backend, Error, MouseMode, Stats};
@@ -56,6 +58,7 @@ pub struct Game<'a> {
     applied: Option<Values>,
     keeper: Keeper,
     store: Store,
+    pub setups: Setups,
     /// Of the keys and buttons, for the pages and the messages.
     pub names: Names,
     /// What the hints of pages go by.
@@ -94,6 +97,7 @@ impl<'a> Game<'a> {
         writer: Option<Writer>,
         store: Store,
         opened: Opened,
+        setups: Setups,
     ) -> Game<'a> {
         let Opened { keeper, settings, complaint } = opened;
         let has_track = painter.track().is_some();
@@ -116,6 +120,7 @@ impl<'a> Game<'a> {
             applied: None,
             keeper,
             store,
+            setups,
             names: Names::of(settings.present().controls(), PadKind::Xbox, |_| None),
             device: Device::Keyboard,
             raw: RawInput::NONE,
@@ -151,18 +156,61 @@ impl<'a> Game<'a> {
     /// Ends the session, and gives its timing and the paths of the recordings.
     pub fn end(mut self) -> (Timing, Vec<String>) {
         let most = Duration::from_millis(LAST_SAVE_MS);
+        // A page that is still open closes now. The next game gives the car what is chosen there.
+        self.setups.close(&self.store);
         let is_saved = self.keeper.finish(&self.store, &mut self.settings, most);
         if !self.store.finish(most) || !is_saved {
-            complain("the last changes of the settings weren't saved");
+            complain("the last changes of the settings or the car's setup weren't saved");
         }
         let timing = self.session.stop();
         // The session has dropped its tape, so the last recording is complete.
         (timing, self.writer.map_or(Vec::new(), |writer| writer.finish()))
     }
 
-    /// The names of the track and the car.
+    /// The names of the track and the car, and of its setup if it has one.
     pub fn title(&self) -> String {
-        title(self.options, self.file)
+        let title = title(self.options, self.file);
+        if self.setups.has_changes() { format!("{title}, {}", self.setups.name()) } else { title }
+    }
+
+    pub fn open_setups(&mut self) {
+        self.setups.open(&self.store);
+    }
+
+    pub fn answer_setups(&mut self, answer: &Answer) -> Outcome {
+        self.setups.answer(answer, &self.store, &recording::stamp_of_now())
+    }
+
+    /// The car gets what is chosen now. It has it before the pause ends, so no step is driven without it.
+    pub fn close_setups(&mut self) {
+        if let Some(dressed) = self.setups.close(&self.store) {
+            self.wear(&dressed);
+        }
+    }
+
+    /// Of the car that has been handed over last, a setup changes nothing that the picture or the sound shows.
+    fn wear(&mut self, dressed: &Dressed) {
+        let Worn { car, file, info } = match Worn::of(dressed) {
+            Ok(worn) => worn,
+            Err(message) => return self.warn(message),
+        };
+        if !self.session.change_car(car, file) {
+            return self.warn(String::from("The car stays as it was, since the setup makes no valid one"));
+        }
+        match &mut self.reload {
+            Reload::Waiting { info: next, .. } => *next = info,
+            _ => self.info = info,
+        }
+    }
+
+    /// What the files of the setups have said since the last frame.
+    fn follow_setups(&mut self, is_before_drive: bool) {
+        if let Some(dressed) = self.setups.pass(&self.store, is_before_drive) {
+            self.wear(&dressed);
+        }
+        if let Some(notice) = self.setups.take_notice() {
+            self.warn(notice);
+        }
     }
 
     pub fn is_mouse_captured(&self) -> bool {
@@ -342,15 +390,23 @@ impl<'a> Game<'a> {
         };
         let path = car_file(self.options, number);
         let message = match making.take() {
-            Ok(Ok(NewCar { car, file, info, shapes })) => {
+            // First what may fail without a trace. Then it gets the setup that the car had, which changes nothing that the
+            // picture shows.
+            Ok(Ok(NewCar { text, info, shapes, .. })) => {
                 match self.painter.prepare(backend, &info, shapes, self.options.failing_upload) {
                     Ok(look) => {
-                        if self.session.change_car(car, file) {
-                            self.reload = Reload::Waiting { info, look, file: number };
-                            return Ok(());
-                        }
+                        let message = match self.setups.change_car(&text).and_then(|dressed| Worn::of(&dressed)) {
+                            Ok(Worn { car, file, info }) => {
+                                if self.session.change_car(car, file) {
+                                    self.reload = Reload::Waiting { info, look, file: number };
+                                    return Ok(());
+                                }
+                                String::from("the car isn't valid")
+                            }
+                            Err(message) => message,
+                        };
                         self.painter.discard(backend, look)?;
-                        format!("{path}: the car isn't valid")
+                        format!("{path}: {message}")
                     }
                     Err(Error::DeviceLost) => return Err(graphics(Error::DeviceLost)),
                     Err(error) => format!("{path}: the graphics card doesn't take the car's picture ({error:?})"),
@@ -363,13 +419,15 @@ impl<'a> Game<'a> {
         Ok(())
     }
 
-    /// All that a reading of the session and the graphics card tell the driver.
+    /// All that a reading of the session and the graphics card tell the driver. `is_before_drive` if the car waits on the
+    /// start screen.
     pub fn follow(
         &mut self,
         backend: &mut Backend,
         reading: &Reading,
         stats: &Stats,
         frame_time: f64,
+        is_before_drive: bool,
     ) -> Result<(), String> {
         self.notice_roll(reading);
         self.notice_jumps(backend, reading)?;
@@ -379,6 +437,7 @@ impl<'a> Game<'a> {
         if let Some(complaint) = self.keeper.pass(&self.store, &mut self.settings, frame_time) {
             self.warn(complaint);
         }
+        self.follow_setups(is_before_drive);
         self.notice.pass(self.painter.hud(), frame_time);
         Ok(())
     }

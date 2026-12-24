@@ -20,6 +20,7 @@ mod script;
 mod sound;
 mod stage;
 mod statistics;
+mod worn;
 
 use bodywork::Models;
 use options::{Options, Parsed, Task};

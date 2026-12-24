@@ -486,8 +486,8 @@ player=$out/players/settings
 is_set() { # LINE WHEN
     grep -qx "$1" "$player/settings.txt" || fail "$2, \"$1\" isn't in the settings"
 }
-# Down to "Settings", ABS off, two tabs on, the volume two steps down, back, and out at once.
-{ taps 3500:button:12 3600:button:0 3800:button:0 4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
+# Down past "Car setup" to "Settings", ABS off, two tabs on, the volume two steps down, back, and out at once.
+{ taps 3400:button:12 3500:button:12 3600:button:0 3800:button:0 4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
   echo "4700 quit 0 0"; } > "$out/by-pad.hands"
 handed by-pad --data "$player"
 finish by-pad 0
@@ -495,7 +495,7 @@ is_set "abs = off" "by the gamepad"
 is_set "volume = 90" "by the gamepad"
 # With the keys: the quality, the scale and the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by that, and 1
 # switches ABS on, since it was off.
-{ taps 3500:key:81 3600:key:40 3750:key:78 3800:key:81 3850:key:79 3900:key:81 3950:key:79 4000:key:81 4050:key:79 \
+{ taps 3400:key:81 3500:key:81 3600:key:40 3750:key:78 3800:key:81 3850:key:79 3900:key:81 3950:key:79 4000:key:81 4050:key:79 \
       4200:key:78 4250:key:78 4300:key:81 4350:key:81 4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
   printf '%s\n' "5200 key 44 1" "7000 quit 0 0"; } > "$out/by-keys.hands"
 handed by-keys --data "$player" --recordings "$out/recordings"
@@ -507,7 +507,7 @@ for line in "quality = low" "scale = 50" "speed_unit = mph" "throttle = 44, 82" 
 # The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
 # A picture of each page by --picture shows where these are.
 mouse=()
-for spot in 3500:125:278 4000:665:195 4500:460:115 5000:542:195; do
+for spot in 3500:125:265 4000:665:195 4500:460:115 5000:542:195; do
     IFS=: read -r at x y <<< "$spot"
     mouse+=("$at point $x $y" "$((at + 20)) point $((x + 10)) $y" "$((at + 40)) click 1 1" "$((at + 60)) click 1 0")
 done
@@ -543,7 +543,7 @@ replays small 0
 echo "== Settings: a gamepad that goes on each page, also while one waits for a new button"
 for tab in 0 1 2 3; do
     {
-        taps 3500:button:12 3600:button:0
+        taps 3400:button:12 3500:button:12 3600:button:0
         for i in $(seq "$tab"); do taps $((3700 + 60 * i)):button:10; done
         [ "$tab" != 3 ] || taps 4000:button:12 4050:button:12 4100:button:14 4150:button:14 4200:button:0
         # The key can't become a button, and moves nothing. Escape twice, and "Quit?" stays unanswered.
@@ -575,6 +575,32 @@ handed nowhere --data /proc/none-such --recordings "$out/recordings"
 finish nowhere 4000
 [ "$(grep -c "settings can't be saved" "$out/nowhere.err")" = 1 ] || fail "settings that can't be saved aren't told once"
 [ "$(switches nowhere ABS)" = "off on " ] || fail "without a folder, ABS went $(switches nowhere ABS)"
+
+echo "== The car's setup: changed on the start screen and in a pause, kept over a reload, and on again in the next game"
+player=$out/players/setups
+# The front bar of each car that a recording has, in N/m.
+bars() { # NAME
+    grep -a "^anti_roll" "$(sed -n 's/^recording: //p' "$out/$1")" | sed -n 's/.*= *//p' | awk 'NR % 2' | tr '\n' ' '
+}
+cp content/cars/roadster.car "$out/test.car"
+# Down to "Car setup", down to the front bar, two steps up, back, and drive. Then the same in a pause with one step, and
+# on. F5 reads the car's file. The first of these new cars comes before the drive has a step.
+taps 3400:key:81 3500:key:40 3600:key:81 3650:key:81 3750:key:79 3850:key:79 3950:key:41 4100:key:19 5500:key:41 \
+    5600:key:81 5650:key:81 5700:key:81 5800:key:40 5900:key:81 5950:key:81 6050:key:79 6200:key:41 6350:key:41 \
+    7500:key:62 > "$out/setup.hands"
+echo "9000 quit 0 0" >> "$out/setup.hands"
+handed setup --data "$player" --car "$out/test.car" --recordings "$out/recordings"
+finish setup 3500
+[ "$(grep -c "^Reload at tick" "$out/setup")" = 3 ] || fail "two setups and a reload aren't three new cars"
+replays setup 3
+[ "$(bars setup)" = "12000 14000 15000 15000 " ] || fail "the front bars were $(bars setup)"
+own=$(find "$player/setups" -mindepth 2 -type f)
+grep -qx "front_axle.anti_roll = 15000" "$own" || fail "the setup isn't in one file: $own"
+{ taps 3500:key:19; echo "5500 quit 0 0"; } > "$out/dressed.hands"
+handed dressed --data "$player" --car "$out/test.car" --recordings "$out/recordings"
+finish dressed 1500
+replays dressed 0
+[ "$(bars dressed)" = "15000 " ] || fail "in the next game, the front bars were $(bars dressed)"
 
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }

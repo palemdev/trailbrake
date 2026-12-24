@@ -291,12 +291,22 @@ fn seconds_since_1970() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |passed| passed.as_secs())
 }
 
-/// Such as `2026-12-23-141530Z-falkenbruch.replay`. The time is UTC, so it goes on evenly when clocks change.
+/// Such as `2026-12-23-141530Z-falkenbruch.replay`.
 fn name(seconds: u64, track: &str) -> String {
+    format!("{}-{track}{ENDING}", stamp(seconds))
+}
+
+/// The time of now for the name of a file.
+pub fn stamp_of_now() -> String {
+    stamp(seconds_since_1970())
+}
+
+/// Such as `2026-12-23-141530Z`. The time is UTC, so it goes on evenly when clocks change.
+fn stamp(seconds: u64) -> String {
     let (year, month, day) = date(seconds / 86_400);
     let of_day = seconds % 86_400;
     let (hour, minute, second) = (of_day / 3600, of_day / 60 % 60, of_day % 60);
-    format!("{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}Z-{track}{ENDING}")
+    format!("{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}Z")
 }
 
 fn is_our_name(name: &str) -> bool {

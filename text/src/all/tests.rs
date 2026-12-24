@@ -1,4 +1,4 @@
-use super::{read, read_leniently, Lenient, Reader, Row, TextError, Writer};
+use super::{read, read_leniently, with_number, Lenient, Reader, Row, TextError, Writer};
 
 const VALID: &str = "\
 # A circuit.
@@ -274,6 +274,20 @@ fn reads_long_tables() {
     }
     let rows = read(&text, |reader| reader.rows("centreline", ["x", "y", "width"])).unwrap();
     assert!(rows.len() == 20_000 && rows[19_999] == Row { line: 20_002, values: [19_999.0, 9999.5, 12.0] });
+}
+
+#[test]
+fn changes_one_number_and_nothing_else() {
+    let text = "# mass = 1\n[a]\nmass = 880   # kg\nheight=2\r\n[ b ]\n  mass = 1 # b = 3\n mass_height = 5";
+    let changed = |section: &str, name: &str, value: f64| with_number(text, section, name, value);
+    assert!(changed("a", "mass", 900.5) == Some(text.replace("mass = 880 ", "mass = 900.5 ")));
+    assert!(changed("a", "height", -0.25) == Some(text.replace("height=2", "height = -0.25")));
+    assert!(changed("b", "mass", 7.0) == Some(text.replace("  mass = 1 #", "mass = 7 #")));
+    assert!(changed("b", "mass_height", 1e-7) == Some(text.replace(" mass_height = 5", "mass_height = 0.0000001")));
+    for (section, name) in [("b", "height"), ("c", "mass"), ("a", "b"), ("", "mass"), ("a", "")] {
+        assert!(changed(section, name, 1.0).is_none());
+    }
+    assert!(changed("a", "mass", f64::NAN).is_none() && changed("a", "mass", f64::INFINITY).is_none());
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -78,6 +78,10 @@ tail -n 1 target/kerbs.txt
 bazel-bin/simlab/kerbs/kerbs check @live > target/kerbs-live.txt || { cat target/kerbs-live.txt; exit 1; }
 tail -n 1 target/kerbs-live.txt
 
+echo "== Setups of the car"
+tools/check_setups > target/setups.txt || { cat target/setups.txt; exit 1; }
+tail -n 1 target/setups.txt
+
 echo "== Stock Rust"
 sim/stock.sh
 

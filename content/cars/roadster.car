@@ -276,3 +276,32 @@ slip = 0.14
 # More slides further out of corners on damp asphalt, and less is slow out of dry ones. When the tail comes out, the
 # control unit takes back more by itself.
 slip_turning = 0.095
+
+# What a player may change: least, most and step. docs/M2-SETUP.md has what each value does, and tools/check_setups
+# drives cars from all over these ranges.
+[setup]
+front_axle.anti_roll = 8000, 20000, 1000
+rear_axle.anti_roll = 0, 6000, 1000
+front_axle.spring = 22500, 34500, 1000
+rear_axle.spring = 30800, 46800, 1000
+powertrain.differential_ramp = 0.15, 0.55, 0.05
+powertrain.differential_coast_ramp = 0.10, 0.50, 0.05
+powertrain.brake_bias = 0.67, 0.73, 0.01
+powertrain.final_ratio = 3.7, 4.3, 0.1
+# The front axle's least share of the load that a bend moves: on the throttle, and braking into a bend. This car has
+# 0.503. For the second one, what the brake balance and the coast ramp are above the car's own counts too, by the two
+# weights. Within these limits a car spins at most 10 km/h sooner than this one when it brakes into a bend.
+limits = 0.465, 0.482, 0.45, 0.06
+
+[steady]
+front_axle.anti_roll = 16000
+rear_axle.anti_roll = 2000
+powertrain.differential_coast_ramp = 0.40
+powertrain.brake_bias = 0.71
+
+[lively]
+front_axle.anti_roll = 10000
+rear_axle.anti_roll = 4000
+powertrain.differential_ramp = 0.20
+powertrain.differential_coast_ramp = 0.30
+powertrain.brake_bias = 0.71

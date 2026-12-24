@@ -215,6 +215,8 @@ Vehicle test suite, run headless in `simlab`. `simlab` also owns the closed-loop
 
 `simlab/lap` adds that a lap with both aids is at most 0.3 s slower than a clean one without, and that a driver whose pedals are all or nothing stays on the track with them. On live tyres a clean lap changes by at most 0.2 s, and a cold start costs 0.3 to 1.2 s in the first one. All other tests hold the tyres warm and new, and `simlab/check/conditions.sh` runs the suite and the input lab on others.
 
+A player may change eight values of the car within limits, and `tools/check_setups` runs most of this suite, the input lab and laps on setups from all over them ([M2-SETUP.md](M2-SETUP.md)).
+
 The thresholds are starting proposals. The speed budget leaves room for 20 AI cars and for re-simulation in multiplayer.
 
 ## 8. Milestones

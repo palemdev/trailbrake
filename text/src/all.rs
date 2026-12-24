@@ -23,11 +23,13 @@
 //! tells every mistake, and gives what it doesn't know to a `Writer`, so that an older version of the game loses nothing.
 
 mod parse;
+mod patch;
 mod reader;
 #[cfg(test)]
 mod tests;
 mod writer;
 
+pub use patch::with_number;
 pub use reader::{read, read_leniently, Lenient, Reader, Row, Unknown};
 pub use writer::Writer;
 

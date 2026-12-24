@@ -9,11 +9,13 @@ use crate::recording::{self, Label};
 use crate::screens::{Pages, Shown};
 use crate::script::{Driver, Trick};
 use crate::statistics::{Start, Statistics};
+use crate::worn::{first, Worn};
 use crate::{picture, say, sound};
 use input::Devices;
 use replay::TrackFile;
 use session::{Reading, Session};
 use settings::{Opened, Setting};
+use setups::Setups;
 use std::thread;
 use std::time::{Duration, Instant};
 use store::Store;
@@ -72,7 +74,9 @@ fn driven(
     began: Instant,
 ) -> Result<String, String> {
     backend.set_graphics(opened.settings.present().graphics()).map_err(graphics)?;
-    let NewCar { car, file, info, shapes } = car;
+    let NewCar { car, file, text, info, shapes } = car;
+    // It asks which setup the last game had, and that answer comes while the track is loading.
+    let mut setups = Setups::new(stem(&options.car), &text, &store)?;
     // Until somebody uses it. A pointer that stays is no reason not to drive.
     let _ = backend.set_mouse(MouseMode::Hidden);
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
@@ -84,7 +88,8 @@ fn driven(
     let waits = options.script.is_none() && !options.go;
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
     let label = |track| Label { track, track_name, program: options.name.clone() };
-    let (session, writer) = match track {
+    let own = Worn { car, file, info };
+    let (session, writer, info) = match track {
         Some(making) => {
             // The backend tells of each gamepad once, and that is now.
             let loaded = loading::load(backend, &mut devices, making)?;
@@ -99,11 +104,13 @@ fn driven(
                 track_for_script = Some(track.clone());
             }
             let (tape, writer) = recording::start(&options.recordings, label(track_file));
-            (Session::start(car, file, options.new_tyres, track, tape, waits), writer)
+            let Worn { car, file, info } = first(own, &mut setups, &store);
+            (Session::start(car, file, options.new_tyres, track, tape, waits), writer, info)
         }
         None => {
             let (tape, writer) = recording::start(&options.recordings, label(TrackFile::none()));
-            (Session::start(car, file, options.new_tyres, Plane::FLAT, tape, waits), writer)
+            let Worn { car, file, info } = first(own, &mut setups, &store);
+            (Session::start(car, file, options.new_tyres, Plane::FLAT, tape, waits), writer, info)
         }
     };
     let Some(session) = session else {
@@ -111,7 +118,7 @@ fn driven(
     };
     let mut script = options.script.map(|script| Driver::new(script, track_for_script));
     let mut pages = Pages::new(painter.letters(), &devices);
-    let mut game = Game::new(options, session, painter, info, writer, store, opened);
+    let mut game = Game::new(options, session, painter, info, writer, store, opened, setups);
     if let Some(is_fullscreen) = is_fullscreen {
         game.notice_fullscreen(is_fullscreen);
     }
@@ -204,7 +211,7 @@ impl Run<'_, '_> {
             frame_time = now.duration_since(read_at).as_secs_f64();
             read_at = now;
             self.statistics.read(&reading, frame_time);
-            self.game.follow(backend, &reading, &stats, frame_time)?;
+            self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if script.is_none() {
                 self.pages.notice_fault(&reading);
             }

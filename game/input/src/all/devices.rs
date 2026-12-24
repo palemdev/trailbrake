@@ -1,8 +1,9 @@
 //! What the driver holds, on which device.
 
 use super::controls::{fixed_button, fixed_key, Control, Controls};
+use super::rig::{Rig, WheelButton, WheelButtons};
 use math::clamp_finite;
-use tb_types::{Aids, Command, Event, PadId, PadKind, RawInput, Source};
+use tb_types::{Aids, Command, Event, PadId, PadKind, RawInput, Source, WheelId};
 
 /// The stick has no effect up to the first share of its way, which hides that it never comes back quite to the
 /// centre, and has its full effect from the second one on, which a worn stick may just reach.
@@ -170,6 +171,17 @@ impl Mouse {
     }
 }
 
+/// A steering wheel with its pedals, once it is set up.
+struct Wheel {
+    rig: Rig,
+    buttons: WheelButtons,
+    /// The pedals, as the car's thread last read them. The steering stays 0 here.
+    held: Held,
+    left_at: Held,
+    /// Buttons that are down and mean something.
+    pressed: Vec<WheelButton>,
+}
+
 /// How far `value` is between the two ends of `range`, from 0 to 1 and with its sign. 0 if it isn't a number.
 fn beyond(value: f64, range: (f64, f64)) -> f64 {
     let (start, end) = range;
@@ -198,6 +210,7 @@ enum Device {
     Keyboard,
     Mouse,
     Pad(PadId),
+    Wheel,
 }
 
 /// The state of the keyboard, the mouse and the gamepads. It lives on the main thread.
@@ -206,6 +219,9 @@ enum Device {
 /// straight ahead, and that key, one for steering or a gamepad switch it off. Meanwhile its left button is the throttle, the right one
 /// the brake, the middle one brings the wheel back to straight ahead, and the scroll wheel shifts. The keys for the
 /// pedals and for shifting work along with it.
+///
+/// A steering wheel takes over by a pedal, a paddle or a button for driving, and not by turning, since its motor turns it
+/// too.
 pub struct Devices {
     controls: Controls,
     /// Scancodes of the keys that are down and mean something, the last one pressed at the end.
@@ -213,6 +229,7 @@ pub struct Devices {
     pads: Vec<Pad>,
     mouse: Mouse,
     mouse_speed: f64,
+    wheel: Option<Wheel>,
     used: Device,
     shift_up: u32,
     shift_down: u32,
@@ -226,6 +243,7 @@ impl Devices {
             pads: Vec::new(),
             mouse: Mouse::LET_GO,
             mouse_speed: 1.0,
+            wheel: None,
             used: Device::Keyboard,
             shift_up: 0,
             shift_down: 0,
@@ -291,12 +309,62 @@ impl Devices {
         self.used == Device::Mouse
     }
 
+    /// With `None`, or with another rig than before, nothing on the old one counts any more.
+    pub fn set_wheel(&mut self, wheel: Option<(Rig, WheelButtons)>) {
+        if let (Some(old), Some((rig, buttons))) = (&mut self.wheel, wheel) {
+            if old.rig == rig {
+                if old.buttons != buttons {
+                    old.buttons = buttons;
+                    old.pressed.clear();
+                }
+                return;
+            }
+        }
+        self.wheel = match wheel {
+            Some((rig, buttons)) if rig.is_valid() => {
+                Some(Wheel { rig, buttons, held: NOTHING, left_at: NOTHING, pressed: Vec::new() })
+            }
+            _ => None,
+        };
+        if self.has_wheel() && self.wheel.is_none() {
+            self.used = Device::Keyboard;
+        }
+    }
+
+    /// Whether the steering wheel drives.
+    pub fn has_wheel(&self) -> bool {
+        self.used == Device::Wheel
+    }
+
+    /// Where the pedals are, 0 to 1, as the car's thread reads them, also while another device drives.
+    pub fn see_pedals(&mut self, throttle: f64, brake: f64) {
+        let is_used = self.has_wheel();
+        let Some(wheel) = &mut self.wheel else { return };
+        let (throttle, brake) = (clamp_finite(throttle, 0.0, 1.0), clamp_finite(brake, 0.0, 1.0));
+        wheel.held = Held { steering: 0.0, throttle, brake };
+        if is_used {
+            return;
+        }
+        let left = wheel.left_at;
+        wheel.left_at = Held {
+            steering: 0.0,
+            throttle: nearer(throttle, left.throttle),
+            brake: nearer(brake, left.brake),
+        };
+        if has_moved_out(throttle, left.throttle) || has_moved_out(brake, left.brake) {
+            self.use_device(Device::Wheel);
+        }
+    }
+
+    /// With a steering wheel, the car's thread puts in where the rim and the pedals are by then.
+    ///
     /// Without aids and shifted by hand, since the game keeps what the driver has switched on.
     pub fn raw(&self) -> RawInput {
         let (held, source) = match self.used {
             Device::Pad(id) => (self.held_on(id), Source::Gamepad),
             Device::Keyboard => (self.held_on_keys(), Source::Keyboard),
             Device::Mouse => (self.held_on_mouse(), Source::Mouse),
+            Device::Wheel => (self.wheel.as_ref().map_or(NOTHING, |wheel| wheel.held), Source::Wheel),
         };
         RawInput {
             steering: held.steering,
@@ -341,6 +409,10 @@ impl Devices {
                     self.axis(pad, axis, value as f64);
                 }
             }
+            Event::WheelButton { wheel, button, down } => {
+                self.wheel_button(WheelButton { wheel, button }, down, commands);
+            }
+            Event::WheelRemoved(id) => self.remove_wheel(id, commands),
             _ => {}
         }
     }
@@ -351,6 +423,11 @@ impl Devices {
         self.mouse = Mouse::LET_GO;
         for i in 0..self.pads.len() {
             self.pads[i].release();
+        }
+        if let Some(wheel) = &mut self.wheel {
+            wheel.pressed.clear();
+            // The pedals tell where they are all the time, so one that is held is no new press.
+            wheel.left_at = wheel.held;
         }
     }
 
@@ -363,6 +440,47 @@ impl Devices {
             self.release();
             self.used = Device::Keyboard;
             commands.push(Command::Pause);
+        }
+    }
+
+    /// The rig stays, since the device can come back. The game then sets it up anew with the new id.
+    fn remove_wheel(&mut self, id: WheelId, commands: &mut Vec<Command>) {
+        let Some(wheel) = &mut self.wheel else { return };
+        let mut i = 0;
+        while i < wheel.pressed.len() {
+            if wheel.pressed[i].wheel == id {
+                wheel.pressed.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        let is_needed = wheel.rig.uses(id);
+        // A box of buttons beside the wheel may go. The car can still be driven.
+        if is_needed && self.has_wheel() {
+            self.release();
+            self.used = Device::Keyboard;
+            commands.push(Command::Pause);
+        }
+    }
+
+    fn wheel_button(&mut self, button: WheelButton, down: bool, commands: &mut Vec<Command>) {
+        let Some(wheel) = &mut self.wheel else { return };
+        let Some(control) = wheel.buttons.control(button) else { return };
+        let mut place = None;
+        for i in 0..wheel.pressed.len() {
+            if wheel.pressed[i] == button {
+                place = Some(i);
+            }
+        }
+        match (place, down) {
+            (Some(i), false) => {
+                wheel.pressed.remove(i);
+            }
+            (None, true) => {
+                wheel.pressed.push(button);
+                self.press(job_of(control), Device::Wheel, commands);
+            }
+            _ => {}
         }
     }
 
@@ -460,6 +578,11 @@ impl Devices {
         if let Device::Pad(id) = self.used {
             if let Some(place) = self.place_of(id) {
                 self.pads[place].left_at = self.pads[place].held;
+            }
+        }
+        if self.has_wheel() {
+            if let Some(wheel) = &mut self.wheel {
+                wheel.left_at = wheel.held;
             }
         }
         self.used = device;

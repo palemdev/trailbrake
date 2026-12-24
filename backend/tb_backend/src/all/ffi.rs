@@ -4,9 +4,10 @@
 //! returns, and that it doesn't end the process. `backend/src/api.c` argues that for each one. `//backend/tb_backend/layout`
 //! checks that the structs match the header. A `&[T]` is an address and a length, as two arguments of C.
 
-use tb_types::{Camera, Draw, LineVertex, Quad, Vertex};
+use tb_types::{AllWheelAxes, Camera, Draw, LineVertex, Quad, Vertex};
 
 use super::stats::Stats;
+use super::wheel::{RawAbout, WheelStats};
 
 pub const INIT_VALIDATION: u32 = 1;
 pub const INIT_HEADLESS: u32 = 2;
@@ -49,6 +50,11 @@ unsafe extern "C" {
 
     pub safe fn tb_poll_events(out: &mut [RawEvent]) -> i32;
     pub safe fn tb_pad_rumble(device: u32, low: f32, high: f32, duration_ms: u32) -> i32;
+    /// `out` is the array that C expects.
+    pub safe fn tb_wheel_swap(level: f32, out: &mut AllWheelAxes) -> i32;
+    pub safe fn tb_wheel_use(device: u32, most: f32) -> i32;
+    pub safe fn tb_wheel_about(device: u32, out: &mut RawAbout) -> i32;
+    pub safe fn tb_wheel_stats(out: &mut WheelStats) -> i32;
     pub safe fn tb_window_set_size(width: u32, height: u32) -> i32;
     pub safe fn tb_window_minimise() -> i32;
     pub safe fn tb_window_restore() -> i32;

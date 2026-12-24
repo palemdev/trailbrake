@@ -1,6 +1,6 @@
 # M3: wheels
 
-Status: draft of 2026-12-24. The owner made the decisions in section 8 the same day. Steps 1 to 3 are built and tested with stock Rust on the Mac. Step 4 waits for M4's step 5.
+Status: draft of 2026-12-24. The owner made the decisions in section 8 the same day. Steps 1 to 3 are built and tested with stock Rust on the Mac, and so is the part of step 4 outside `game/session`. The rest of it waits for M4's step 5.
 
 ## Overview
 
@@ -238,9 +238,27 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 - A wheel is unplugged, refuses, or is slow; four devices take turns; and the force that nobody renews ends after 50 ms.
 - Through SDL and the kernel of Linux, the rim centres, survives 1.5 s of silence, and is let go when the game is killed.
 
-**Known limits:** SDL holds a lock while it *opens* a device's force. A base that hangs just then would stop the main thread too, which can happen in the setup or at the start, but not while driving. Rust doesn't know the new functions yet. That comes with the `types` in step 4.
+**Known limits:** SDL holds a lock while it *opens* a device's force. A base that hangs just then would stop the main thread too, which can happen in the setup or at the start, but not while driving.
 
 **What the stand-in for Linux needs,** since it took a few attempts: two `--device-cgroup-rule`, but not `privileged`; device files by `mknod`; and, without udev, `SDL_JOYSTICK_DISABLE_UDEV=1` and `SDL_JOYSTICK_DEVICE`. SDL takes a device for a joystick only if it also has a Y axis and a trigger or a further axis.
+
+**What step 4 has so far:** the types, the Rust side of the backend, and in `game/input` the calibration (`RigReader`), the buttons, and how a wheel takes over from other devices.
+
+- Rim and pedals go through the filter as they are. The rim is tied to the road wheels, so nothing may lie between them.
+- The steering lab prints the same bytes as before for the stick, the keys and the mouse, in all 280 checks.
+- 31 bugs were planted in the new code. The tests caught 27 at first, and all of them after four additions.
+- The way for the car's thread was tried from a second thread with a real backend, but no device: it refuses a number that isn't one, and works no more once the backend has ended.
+
+### Owed on the Linux PC
+
+Nothing of M3 has been compiled by Rattle yet. Until that PC can be reached:
+
+- `ci.sh`, and with it the proofs of memory safety for `game/wheel`, `game/wheel/limit`, `simlab/wheel` and everything that changed: `types`, `backend/tb_backend`, `game/input`
+- the limiter's own proofs (section 8)
+- `tools/windows/check`, which compares the Windows build with the proved one
+- `backend/tests/platform.sh`, and `wheel_linux.sh` on a real Linux
+- `backend/tb_backend/layout` as Rattle lays the structs out. Stock Rust and C agree on the Mac.
+- the build of `tools/windows/setup` and `build` on Linux, since both were changed for the Mac
 
 ## 5. Shared changes
 

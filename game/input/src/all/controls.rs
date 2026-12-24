@@ -24,7 +24,7 @@ pub enum Control {
     Mouse,
 }
 
-const COUNT: usize = 14;
+pub(super) const COUNT: usize = 14;
 
 impl Control {
     /// Each one stands at its place in `Controls`.
@@ -45,7 +45,7 @@ impl Control {
         Control::Mouse,
     ];
 
-    fn place(self) -> usize {
+    pub(super) fn place(self) -> usize {
         match self {
             Control::Left => 0,
             Control::Right => 1,

@@ -3,13 +3,14 @@
 
 use super::ffi::{RawConfig, RawEvent};
 use super::stats::Stats;
+use super::wheel::{RawAbout, WheelStats};
 use std::mem::{offset_of, size_of};
-use tb_types::{Camera, Draw, Light, LineVertex, Material, Quad, Quality, Vertex};
+use tb_types::{AllWheelAxes, Camera, Draw, Light, LineVertex, Material, Quad, Quality, Vertex, WheelAxes};
 
 /// Each struct's size, then its fields' offsets, and in the end the flags and the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 100] = [
+pub const LAYOUT: [usize; 122] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -40,6 +41,28 @@ pub const LAYOUT: [usize; 100] = [
     offset_of!(Stats, used_quality),
     offset_of!(Stats, scale),
     offset_of!(Stats, lacks_memory),
+    size_of::<WheelAxes>(),
+    offset_of!(WheelAxes, device),
+    offset_of!(WheelAxes, age),
+    offset_of!(WheelAxes, axes),
+    size_of::<AllWheelAxes>(),
+    size_of::<RawAbout>(),
+    offset_of!(RawAbout, vendor),
+    offset_of!(RawAbout, product),
+    offset_of!(RawAbout, axes),
+    offset_of!(RawAbout, buttons),
+    offset_of!(RawAbout, is_wheel),
+    offset_of!(RawAbout, has_force),
+    offset_of!(RawAbout, name_length),
+    offset_of!(RawAbout, name),
+    size_of::<WheelStats>(),
+    offset_of!(WheelStats, rounds),
+    offset_of!(WheelStats, late_rounds),
+    offset_of!(WheelStats, sends),
+    offset_of!(WheelStats, longest_gap),
+    offset_of!(WheelStats, longest_send),
+    offset_of!(WheelStats, force),
+    offset_of!(WheelStats, send_every),
     size_of::<Vertex>(),
     offset_of!(Vertex, position),
     offset_of!(Vertex, normal),

@@ -40,6 +40,8 @@ pub enum Source {
     /// The mouse turns a wheel, so the steering is where the driver put it. The pedals are buttons or keys, which are
     /// all or nothing.
     Mouse,
+    /// A steering wheel and pedals, which are a car's own. Everything is where the driver put it.
+    Wheel,
 }
 
 impl RawInput {

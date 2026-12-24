@@ -1,16 +1,18 @@
-//! The window, the GPU, gamepads and sound, through the C backend.
+//! The window, the GPU, gamepads, steering wheels and sound, through the C backend.
 //!
 //! `Backend` stands for the running backend. It can't leave the thread that started it, so the backend only ever
-//! sees one thread. No foreign function, raw result code or raw event is visible outside this crate. What it draws and
+//! sees one thread, except by a `WheelPort`. No foreign function, raw result code or raw event is visible outside this crate. What it draws and
 //! reports is in `tb_types`, so that only the program itself has to depend on this crate.
 
 mod event;
 mod ffi;
 mod layout;
 mod stats;
+mod wheel;
 
 pub use layout::LAYOUT;
 pub use stats::Stats;
+pub use wheel::{WheelAbout, WheelForce, WheelPort, WheelStats};
 
 use event::event_of;
 use ffi::{RawConfig, RawEvent};

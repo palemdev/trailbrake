@@ -2,6 +2,7 @@ mod controls;
 mod devices;
 mod feel;
 mod motion;
+mod rig;
 mod rumble;
 mod shifter;
 

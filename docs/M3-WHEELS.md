@@ -295,6 +295,7 @@ Made by the owner on 2026-12-24:
 3. **Brake balance on a button comes later, on its own.** It changes the car during a lap, which recordings can't hold, so it needs a new format.
 
 4. **It is released as experimental, and testers on Windows try it with their wheels.** The game and the page on itch.io say so. That release needs its own go-ahead, like any other. M3 is done once a tester with a direct-drive base has confirmed it.
+5. **If the Linux PC is still out of reach by then, this release may be for Windows only, without `ci.sh`, without proofs and without a test on Windows before it.** The checks on the Mac have to pass. The news say that nobody has run it on Windows yet, and there is no force until the player has gone through the setup. `ci.sh` is still due before the merge into `main`. The upload from the Mac needs a way around `tools/publish`, which wants both systems, and the owner's sign-in for itch.io and the Discord webhook.
 
 ## Sources
 

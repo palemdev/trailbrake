@@ -120,9 +120,9 @@ pub fn views() -> Vec<View> {
         View { place: at(3470.0, 2.0), speed: 45.0, ..still("stands") },
         View { place: at(1200.0, -2.0), speed: 55.0, ..still("forest") },
         View { place: at(330.0, 0.0), speed: 30.0, steering: -0.2, ..still("corner") },
-        // With the right wheels on it.
+        // One with ribs, with the right wheels on it.
         View {
-            place: at(350.0, -7.3),
+            place: at(870.0, -7.3),
             camera: beside(vec3(-3.0, -2.6, 0.7), vec3(0.2, -0.3, -0.2), 45.0),
             ..still("kerb")
         },

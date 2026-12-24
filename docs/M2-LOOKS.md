@@ -1,6 +1,6 @@
 # M2: the car model and the lighting
 
-Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3, M2 and M3 are done. L4 and M1 are done too, and the kerbs with ribs and the settings in the menu are in. With the model, an RTX 3080 takes 0.51 ms for an image of a lap at 1920x1080 on Medium, and 0.80 ms for the slowest view. On High it is 0.68 and 1.07, and on Low 0.22 and 0.30. The owner saw the car's grey shape on 2026-12-23 and accepted it. They haven't judged the details, the cabin and the light yet.
+Status: reviewed by four independent reviewers on 2026-12-23, whose findings are merged. The owner made the three decisions in section 8 the same day and had the work begin. Steps 1, 3, L1 to L3, M2 and M3 are done. L4 and M1 are done too, and the kerbs with ribs and the settings in the menu are in. With the detailed model and ribbed kerbs, an RTX 3080 takes 0.64 ms for an image of a lap at 1920x1080 on Medium, and 0.83 ms for the slowest view. On High it is 0.69 and 1.10, and on Low 0.32 and 0.34. The owner saw the car's grey shape on 2026-12-23 and accepted it. They haven't judged the details, the cabin and the light yet.
 
 ## Overview
 

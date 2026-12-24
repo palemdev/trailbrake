@@ -37,11 +37,17 @@ for shader in backend/shaders/*.vert backend/shaders/*.frag; do
         -o "$out/shaders/$(basename "$shader").spv" &
     jobs+=($!)
 done
+icon() { # SIDE NAME
+    # macOS wants a margin round the tile, of 100 in 1024.
+    local tile=$(($1 * 824 / 1024))
+    local margin=$((($1 - tile) / 2))
+    rsvg-convert -w $tile -h $tile --page-width "$1" --page-height "$1" --left $margin --top $margin \
+        .t3/trailbrake.svg -o "$out/Trailbrake.iconset/$2.png"
+}
 for size in 16 32 128 256 512; do
-    rsvg-convert -w $size -h $size assets/trailbrake.svg -o "$out/Trailbrake.iconset/icon_${size}x$size.png" &
+    icon $size "icon_${size}x$size" &
     jobs+=($!)
-    rsvg-convert -w $((2 * size)) -h $((2 * size)) assets/trailbrake.svg \
-        -o "$out/Trailbrake.iconset/icon_${size}x$size@2x.png" &
+    icon $((2 * size)) "icon_${size}x$size@2x" &
     jobs+=($!)
 done
 wait_for "${jobs[@]}"

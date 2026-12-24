@@ -83,7 +83,7 @@ done
 
 pictures=()
 for size in 16 24 32 48 64 128 256; do
-    rsvg-convert -w $size -h $size assets/trailbrake.svg -o "$out/work/$size.png"
+    rsvg-convert -w $size -h $size .t3/trailbrake.svg -o "$out/work/$size.png"
     pictures+=("$out/work/$size.png")
 done
 tools/windows/icon.py "$out/work/trailbrake.ico" "${pictures[@]}"

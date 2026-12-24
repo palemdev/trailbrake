@@ -279,6 +279,15 @@ done
 # As many as one car has, so none was left behind.
 grep -qx "body: test.model, 19 meshes of cars" "$out/models" || fail "there is another body, or old meshes are left"
 
+# The model from before doesn't stay either if the car has other wheels since.
+start tuned 30 --plane --script models --car "$out/test.car" --content "$out/no-content" --frames 300
+head -c 100000 content/cars/roadster.model > "$out/test.model"
+sed -i 's/^track *= 1.48.*/track = 1.40/' "$out/test.car"
+finish tuned 4000
+[ "$(bodies tuned)" = "made up " ] || fail "a car with other wheels got the body: $(bodies tuned)"
+cp content/cars/roadster.car "$out/test.car"
+cp content/cars/roadster.model "$out/test.model"
+
 # The old car stays, and none of the new one's meshes.
 start upload 60 --plane --script models --car "$out/test.car" --fail-upload 7 --frames 420
 finish upload 6000
@@ -503,6 +512,7 @@ finish by-keys 1700
 replays by-keys 0
 expect "$(state "$(sed -n 's/^recording: //p' "$out/by-keys")" 1500 y) > -39" "the new key for the throttle doesn't drive"
 [ "$(switches by-keys ABS)" = "on " ] || fail "ABS went $(switches by-keys ABS)"
+grep -qx "quality: low, at a scale of 50%" "$out/by-keys" || fail "the picture hasn't the quality of the settings"
 for line in "quality = low" "scale = 50" "speed_unit = mph" "throttle = 44, 82" "abs = on" "volume = 90"; do is_set "$line" "by the keys"; done
 # The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
 # A picture of each page by --picture shows where these are.

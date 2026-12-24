@@ -101,6 +101,9 @@ fn what_is_out_of_sight_still_throws_its_shadow() {
     assert!(flags_of(vec3(-500.0, 0.0, 1.0), 5.0, true).is_none());
     // So high above, towards the sun, that its shadow falls on the car.
     assert!(flags_of(SUN * 300.0, 5.0, true) == Some(near_map | middle | far | Draw::UNSEEN));
+    // The smallest map reaches 25.4 m away from the sun, so only the larger one of these comes up into it.
+    assert!(flags_of(SUN * -30.0, 10.0, true).is_some_and(|flags| flags & near_map != 0));
+    assert!(flags_of(SUN * -30.0, 3.0, true).is_some_and(|flags| flags & near_map == 0));
 }
 
 #[test]

@@ -157,8 +157,9 @@ fn damaged_rows_never_panic() {
     assert!(good > 30 && good < 570);
 }
 
-/// What the light and the eye go by: each point of the mesh has the normal of the wheels' ground, the blocks are red and
-/// white in turn, three ribs each and red first, and valleys are a quarter darker, less so where the ribs fade.
+/// What the light and the eye go by: each triangle looks up, each point of the mesh has the normal of the wheels' ground,
+/// the blocks are red and white in turn, three ribs each and red first, and valleys are a quarter darker, less so where
+/// the ribs fade.
 #[test]
 fn ribs_are_drawn_in_blocks_with_dark_valleys() {
     for track in [ribbed_oval(), ribbed_pins("0.008, 0.45")] {
@@ -176,6 +177,8 @@ fn ribs_are_drawn_in_blocks_with_dark_valleys() {
                 piece.origin + vec3(x as f64, y as f64, z as f64)
             };
             for corners in piece.shape.indices.chunks(3) {
+                let across = (point(corners[1]) - point(corners[0])).cross(point(corners[2]) - point(corners[0]));
+                assert!(across.z > 0.0);
                 let middle = (point(corners[0]) + point(corners[1]) + point(corners[2])) * (1.0 / 3.0);
                 let place = place_of(middle);
                 let side = if place.offset > 0.0 { 0 } else { 1 };

@@ -466,9 +466,11 @@ static uint32_t run_faults(const Fault *faults, size_t fault_count) {
                 }
                 points += fired != NULL;
                 // An error has to be reported. (Except that of a look at an old swapchain, which is
-                // looked at again in the next frame.) A frame that would be skipped may be saved.
-                CHECK(!fired || was_worst || fault->code >= 0 || strcmp(fault->name, "vkWaitForFences") == 0 ||
-                      stats_now().lacks_memory);
+                // looked at again in the next frame, and of one image, which is made once more without the old
+                // swapchain.) A frame that would be skipped may be saved.
+                const bool is_tried_again = strcmp(fault->name, "vkWaitForFences") == 0 ||
+                                            (count == 1 && strncmp(fault->name, "vkCreateImage", 13) == 0);
+                CHECK(!fired || was_worst || fault->code >= 0 || is_tried_again || stats_now().lacks_memory);
                 arm(NULL, 0, 0, VK_SUCCESS);
                 CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_MEDIUM, at == 2 ? 60 : 100));
                 frames_work();

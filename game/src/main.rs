@@ -21,6 +21,7 @@ mod script;
 mod sound;
 mod stage;
 mod statistics;
+mod wheel;
 mod worn;
 
 use bodywork::Models;

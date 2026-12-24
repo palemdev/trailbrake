@@ -321,3 +321,23 @@ pub fn button_name(button: u32, kind: PadKind) -> String {
         PadKind::PlayStation => playstation,
     })
 }
+
+/// What the player calls it.
+pub fn label(control: Control) -> &'static str {
+    match control {
+        Control::Left => "Steer left",
+        Control::Right => "Steer right",
+        Control::Throttle => "Throttle",
+        Control::Brake => "Brake",
+        Control::ShiftUp => "Shift up",
+        Control::ShiftDown => "Shift down",
+        Control::Recover => "Back on the track",
+        Control::Reset => "Back to the start",
+        Control::Pause => "Pause",
+        Control::NextCamera => "Next camera",
+        Control::Abs => "ABS on, off",
+        Control::TractionControl => "Traction control on, off",
+        Control::Automatic => "Automatic on, off",
+        Control::Mouse => "Mouse steering on, off",
+    }
+}

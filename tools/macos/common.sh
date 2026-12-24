@@ -32,7 +32,7 @@ game_crates() { # FOLDER FLAG...
         below+=(--extern "${crate#lib}=$library")
     done
     for entry in tb_backend:backend/tb_backend model:game/model view:game/view canvas:game/canvas hud:game/hud \
-        menu:game/menu input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file audio:game/audio session:game/session \
+        menu:game/menu input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk audio:game/audio session:game/session \
         store:game/store laps:game/laps settings:game/settings setups:game/setups; do
         crate=${entry%%:*} source=${entry#*:}
         root=$source/src/stock.rs

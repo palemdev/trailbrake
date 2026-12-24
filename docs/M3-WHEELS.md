@@ -1,6 +1,6 @@
 # M3: wheels
 
-Status: draft of 2026-12-24. The owner made the decisions in section 8 the same day. Steps 1 to 3 are built and tested with stock Rust on the Mac, and so is the part of step 4 outside `game/session`. The rest of it waits for M4's step 5.
+Status: 2026-12-24. The owner made the decisions in section 8 that day. Steps 1 to 6 are built and tested with stock Rust on the Mac, with programs in place of a wheel. Nobody has run it with a real wheel or on Windows, and nothing of it is proved.
 
 ## Overview
 
@@ -168,7 +168,7 @@ This is a candidate for level 1 (section 8): in whole numbers it is small, and w
 
 ### Setting up
 
-A page in the settings, by wheel, keyboard or gamepad. Nothing pushes before its last step.
+A page in the settings, by mouse, keyboard or gamepad. The wheel's own buttons don't move through it. Nothing pushes before its last step.
 
 | Step | The player | The game learns |
 |---|---|---|
@@ -193,8 +193,8 @@ Then there are strength, damping (100% is the rule above), the car's range (540,
 ### What one sees
 
 - A bar for the force on the display, red where the base can do no more. It can be switched off.
-- The drawn steering wheel turns as far as the real one. It uses a ratio of 12 now, and the car has 14.
-- F3 shows the rate, the delay and the state of the limiter.
+- The drawn steering wheel turns as far as the real one. With any other device, and in other cars, it goes by the front wheels with a ratio of 12, as before. The car has 14.
+- The game has no F3 display. So the wheel's page shows the delay, the inertia and the state, and `wheel.txt` has the rate.
 
 ### The report
 
@@ -264,12 +264,28 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 - `game/wheel/file` keeps a setup by the USB numbers and names of its devices. A single mistake in the file refuses all of it, and then there is no force until the wheel is set up again.
 - 52 bugs were planted in the first three. The tests catch 44. Of the other 8, 4 take away one of several safeguards for the same thing, and 4 make no difference that a player could meet.
 
+**What steps 4 and 5 are now:**
+
+- `game/session` has the `Cockpit`: the wheel on the car's thread, for a drive alone and for a race. There is a force only while the wheel drives, nothing is paused, and the main thread has been heard of in the last 500 ms.
+- `game/wheel/desk` has the page and says what should be. It gives no orders, so a page that closes in the middle of something leaves nothing behind. `game/src/wheel.rs` is the one place that carries them out.
+- The setup is kept in `steering-wheel.txt` and the report in `wheel.txt`, both in the player's folder.
+- If the setup is saved while a box of buttons isn't plugged in, that box's buttons are lost and have to be chosen again.
+
+**What step 6 showed,** by `game/ride.py`, which `tools/macos/check` runs. The whole game runs with a made-up wheel (`game/base.c`): a motor of 8 N m, a rim with a weight and friction, a delay of 4 ms, and a hand that holds, throws or lets go. It looks at the torque that the rim feels.
+
+- The setup, by keys, for a motor that turns either way: nothing pushes before the test, the test takes at most 0.7 N m and moves the rim by 8°, and it finds the direction both times.
+- In a bend to the left the rim is pulled to the right with 3.4 N m, and the other way round. Hands off, it is within 1° of its middle after 2.5 s. The torque never changes by more than 0.4 N m in a ms.
+- The force ends after a pause (108 ms), an unplugged wheel (7 ms), a key that takes over (106 ms), a motor that refuses (14 ms), and a rim that is thrown (271 ms), and it stays away.
+- **While a base hangs, it keeps its last force:** 407 ms for a hang of 400. Nothing in the game can end that, as section 3 says.
+- The first try on screen showed that Enter pressed twice went past the question about the strength, and left the focus on "Drive without a force". Now each step begins with its first line, and what is still held counts for nothing.
+
 ### Owed on the Linux PC
 
 Nothing of M3 has been compiled by Rattle yet. Until that PC can be reached:
 
-- `ci.sh`, and with it the proofs of memory safety for `game/wheel`, `game/wheel/limit`, `game/wheel/seat`, `game/wheel/file`, `simlab/wheel` and everything that changed: `types`, `backend/tb_backend`, `game/input`
+- `ci.sh`, and with it the proofs of memory safety for `game/wheel`, `game/wheel/limit`, `game/wheel/seat`, `game/wheel/file`, `game/wheel/desk`, `simlab/wheel` and everything that changed: `types`, `backend/tb_backend`, `game/input`, `game/session`, `game/settings`, `game/hud`, `game/view`, `game/src`
 - the limiter's own proofs (section 8)
+- `game/check.sh`, which now has the ride with the made-up wheel too. `tools/offscreen` lets only one gamepad through, by a list for gamepads, which should leave the made-up wheel alone. Nobody has tried it.
 - `tools/windows/check`, which compares the Windows build with the proved one
 - `backend/tests/platform.sh`, and `wheel_linux.sh` on a real Linux
 - `backend/tb_backend/layout` as Rattle lays the structs out. Stock Rust and C agree on the Mac.
@@ -302,6 +318,16 @@ Nothing of M3 has been compiled by Rattle yet. Until that PC can be reached:
 3. Strength and damping up and down. Which would you keep?
 4. Pause, switch windows, pull the plug, and quit while driving.
 5. Send `wheel.txt`, the recording and the answers.
+
+[WHEEL-TEST.md](WHEEL-TEST.md) is that page of instructions.
+
+**What only a person or a real wheel can tell:**
+
+- how it feels: weight, damping at 100%, the loss of grip in front, the kerbs, and whether 40% is a good start
+- whether a real base takes 1000 changes a second, what its delay is, and what its driver adds
+- whether the test of the motor works by a hand's breadth from a real person: rims that aren't balanced, stiff belts, cogging
+- whether DirectInput on Windows gives a motor to a game in a window, and takes it back when the game loses the focus or crashes
+- whether real pedals and wheels are told apart, and whether the words of the page are clear
 
 Until somebody has done this, the wheel is marked **experimental** in the game and on itch.io, and there is no force until the player has gone through the setup.
 

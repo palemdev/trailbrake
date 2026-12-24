@@ -44,6 +44,8 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 
 It runs all tests, builds both downloads, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if the page isn't restricted. `tools/publish --local` only makes the two zip files in `target/release`.
 
+`tools/publish --windows-only --approved COMMIT` does the same on a Mac, for Windows alone, for as long as the Linux PC is away. It needs `butler`, a login and the Discord webhook there. Nothing is proved then, and nobody has run that version on Windows, so `docs/NEWS.md` has to say so. The download for Linux stays the old one.
+
 People with the itch app get the update by themselves. The others download it again.
 
 The check that the page is restricted goes by the words that itch.io shows to strangers. If itch.io changes them, the script stops before it uploads anything.

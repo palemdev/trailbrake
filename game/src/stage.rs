@@ -126,6 +126,8 @@ impl Stage {
             others: &[],
             aids: Aids::ALL,
             is_automatic: false,
+            force: None,
+            rim: None,
             has_display,
         };
         let painted = self.painter.paint(&seen, seconds, 60.0, self.size);

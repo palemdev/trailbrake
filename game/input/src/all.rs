@@ -14,7 +14,7 @@ mod shifter;
 #[cfg(test)]
 mod tests;
 
-pub use controls::{button_name, key_name, Binding, Control, Controls, Refusal};
+pub use controls::{button_name, key_name, label, Binding, Control, Controls, Refusal};
 pub use devices::Devices;
 pub use filter::Filter;
 pub use finder::{Again, Ask, RigFinder};

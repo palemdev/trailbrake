@@ -415,7 +415,7 @@ finish closed 0
 grep -qx 'recording: none' "$out/closed" && [ ! -e "$XDG_DATA_HOME" ] || fail "a game without a drive left a recording"
 
 echo "== A gamepad that is there from the start, and a mouse that moves in a pause"
-cc -shared -fPIC -Wall -Werror -o "$out/hands.so" game/hands.c -lSDL3
+cc -shared -fPIC -Wall -Werror -o "$out/hands.so" game/hands.c -lSDL3 -lm
 # What `hands` adds to the command.
 options=()
 hands() { # NAME LEAST_STEPS LINE..
@@ -732,6 +732,10 @@ sleep 5
 is_size 1280x720 "after F11"
 finish full 2000
 shape=(--window)
+
+echo "== A made-up steering wheel: its setup, rides with it, and what can go wrong"
+game/ride.py "$PWD/bazel-bin/game/game" bazel-bin/backend/shaders "$out/hands.so" "$out/ride" > "$out/ride.txt" 2>&1 ||
+    { cat "$out/ride.txt"; fail "the steering wheel"; }
 
 echo "== Losing the focus pauses"
 # A window has the focus only if there is a keyboard, and wtype makes one.

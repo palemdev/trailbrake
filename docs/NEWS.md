@@ -2,6 +2,15 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
+## Steering wheels, as an experiment
+
+- **You can drive with a steering wheel and pedals, and the wheel pushes back:** you feel the grip of the front tyres, and the kerbs. Set it up under Settings, Controls, "Steering wheel". That takes about two minutes, and until then there is no force.
+- **Nobody has tried this with a real wheel yet.** I don't have one, so a program stood in for it. Nobody has started this version on Windows yet either.
+- **Please be careful, above all with a direct-drive base.** Set its strength low in its own software first, know where its switch is, and take your hands off for the test of the motor. If the game freezes, the wheel may go on pushing until you switch the base off.
+- Separate pedals with their own USB plug work too. The clutch works by itself, and there are no handbrakes or H-shifters yet.
+
+If you have a wheel, I'd like to know: which one, does it pull the right way, does it swing by itself on the straight, and which strength did you keep? The game writes a file about it, `wheel.txt`, in the folder where your recordings are. Please send it with your answer.
+
 ## Ghosts, menus, car setup and a new car
 
 - **Race your own ghost.** Your best lap drives with you as a see-through car. The gap to it is at the top of the screen, and each sector shows how you compare. Your ten quickest laps for each car and track are saved.

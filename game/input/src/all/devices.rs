@@ -230,6 +230,8 @@ pub struct Devices {
     mouse: Mouse,
     mouse_speed: f64,
     wheel: Option<Wheel>,
+    /// All steering wheels, pedals and the like that are plugged in, in the order in which they came.
+    wheels: Vec<WheelId>,
     used: Device,
     shift_up: u32,
     shift_down: u32,
@@ -244,6 +246,7 @@ impl Devices {
             mouse: Mouse::LET_GO,
             mouse_speed: 1.0,
             wheel: None,
+            wheels: Vec::new(),
             used: Device::Keyboard,
             shift_up: 0,
             shift_down: 0,
@@ -331,6 +334,19 @@ impl Devices {
         }
     }
 
+    /// What is plugged in and might be a wheel, pedals or buttons, whether it is set up or not.
+    pub fn wheels(&self) -> &[WheelId] {
+        &self.wheels
+    }
+
+    /// The steering wheel is there but doesn't answer, so the car can't be driven with it until the next pedal or button.
+    pub fn leave_wheel(&mut self) {
+        if self.has_wheel() {
+            self.release();
+            self.used = Device::Keyboard;
+        }
+    }
+
     /// Whether the steering wheel drives.
     pub fn has_wheel(&self) -> bool {
         self.used == Device::Wheel
@@ -412,7 +428,15 @@ impl Devices {
             Event::WheelButton { wheel, button, down } => {
                 self.wheel_button(WheelButton { wheel, button }, down, commands);
             }
-            Event::WheelRemoved(id) => self.remove_wheel(id, commands),
+            Event::WheelAdded(id) => {
+                if !self.wheels.contains(&id) {
+                    self.wheels.push(id);
+                }
+            }
+            Event::WheelRemoved(id) => {
+                self.wheels.retain(|other| *other != id);
+                self.remove_wheel(id, commands);
+            }
             _ => {}
         }
     }

@@ -14,6 +14,6 @@ mod values;
 
 pub use keeper::{Keeper, Opened};
 pub use names::Names;
-pub use sheet::Sheet;
+pub use sheet::{Sheet, WHEEL};
 pub use table::Setting;
 pub use values::{Settings, Values};

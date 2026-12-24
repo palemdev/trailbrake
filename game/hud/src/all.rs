@@ -58,6 +58,16 @@ pub struct Hud {
     style: Style,
     /// It holds only characters that the typeface has.
     notice: Option<String>,
+    force: Option<Force>,
+}
+
+/// What a steering wheel's motor does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Force {
+    /// Of the most that it may, -1 to 1 and positive to the left.
+    pub share: f64,
+    /// The car wants more than that.
+    pub is_at_limit: bool,
 }
 
 /// The height of the window that the design is made for.
@@ -80,6 +90,7 @@ impl Hud {
             is_automatic: false,
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::from("right trigger") },
             notice: None,
+            force: None,
         }
     }
 
@@ -116,6 +127,11 @@ impl Hud {
     /// Whether the gears change by themselves, which a word below the gear says. It is off in a new display.
     pub fn set_automatic(&mut self, is_automatic: bool) {
         self.is_automatic = is_automatic;
+    }
+
+    /// The force of the driver's steering wheel, below the bar for the steering. `None` shows none.
+    pub fn set_force(&mut self, force: Option<Force>) {
+        self.force = force;
     }
 
     /// Until the next call.

@@ -156,7 +156,7 @@ fn no_file_makes_it_panic() {
 #[test]
 fn the_names_and_defaults_are_these() {
     let standard = "[driving]\nabs = on\ntraction_control = on\nautomatic_shifting = on\nnew_tyres = warm\n\n\
-        [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = behind\nghost = on\nframe_rate = on\n\n\
+        [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = behind\nghost = on\nframe_rate = on\nwheel_force = on\n\n\
         [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
         [controls]\nrumble = 100\nmouse_speed = 100\n\n\
         [keys]\nleft = 4, 80\nright = 7, 79\nthrottle = 26, 82\nbrake = 22, 81\nshift_up = 8\nshift_down = 20\n\

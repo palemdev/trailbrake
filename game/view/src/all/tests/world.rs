@@ -347,6 +347,23 @@ fn the_steering_wheel_turns_with_the_wheels() {
     }
 }
 
+#[test]
+fn a_real_steering_wheel_turns_the_one_in_the_car() {
+    let mut viewer = on_scenery();
+    viewer.next_angle();
+    let mut snapshot = at_rest();
+    snapshot.wheels[0].steer = 0.05;
+    snapshot.wheels[1].steer = 0.05;
+    for (rim, turned) in [(Some(1.0), 1.0), (Some(-7.5), -7.5), (Some(0.0), 0.0), (Some(f64::NAN), 0.6), (None, 0.6)] {
+        viewer.set_rim(rim);
+        let picture = look(&mut viewer, &snapshot, FRAME);
+        let Some(wheel) = draw_of(&picture, STEERING_WHEEL) else { panic!() };
+        let up = cabin::wheel_lean().rotate(UP);
+        let top = axis_of(wheel, 0) * up.x + axis_of(wheel, 1) * up.y + axis_of(wheel, 2) * up.z;
+        assert!(near(top.y, f64::sin(turned), 1e-5));
+    }
+}
+
 /// One that went round with the wheel would sweep through the suspension.
 #[test]
 fn calipers_steer_and_do_not_turn() {

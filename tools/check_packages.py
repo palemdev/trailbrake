@@ -79,6 +79,8 @@ RULES = [
     ("game/wheel/seat", ("game/wheel", "game/input", "types", *LOWEST)),
     # The setup of a wheel as a file.
     ("game/wheel/file", ("game/wheel", "game/input", "types", "text", *LOWEST)),
+    # The setup's page, and what the game knows of the wheel.
+    ("game/wheel/desk", ("game/wheel", "game/input", "game/menu", "types", *LOWEST)),
     ("game/wheel", ("types", *LOWEST)),
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.

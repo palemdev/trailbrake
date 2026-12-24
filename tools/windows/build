@@ -63,7 +63,7 @@ llvm-dlltool -m i386:x86-64 -d "$out/work/vulkan.def" -l "$out/work/libvulkan-1.
 echo "== the game"
 # From the lowest crate up, as in sim/stock.sh, on top of its crates.
 crates=(tb_backend:backend/tb_backend model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu
-    input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file
+    input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk
     audio:game/audio session:game/session store:game/store
     laps:game/laps settings:game/settings setups:game/setups)
 flags+=(--edition 2024 -L "$out/crates" --out-dir "$out/crates" -C opt-level=3)

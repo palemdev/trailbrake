@@ -5,7 +5,7 @@ use super::number::{clock, difference, fixed, short};
 use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, GREEN, INK, QUIET};
 use super::tyre::{grip, Grip};
-use super::{Hud, Race, Rival, Sector, Style};
+use super::{Force, Hud, Race, Rival, Sector, Style};
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
 use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Ribs, Snapshot, SurfaceKind, Wheel, WHITE};
@@ -162,6 +162,7 @@ fn full() -> Hud {
     hud.set_map(square());
     hud.set_race(racing(-61_234.0, false));
     hud.set_notice(Some(String::from(LONG)));
+    hud.set_force(Some(Force { share: -0.5, is_at_limit: true }));
     hud
 }
 
@@ -282,6 +283,27 @@ fn bars_are_as_long_as_their_values() {
     let shown = quads(&right);
     assert!(count_at(&shown, 1710.0, 1026.0, 166.0, 10.0) == 1);
     assert!(count_at(&shown, 1846.0, 938.0, 12.0, 54.0) == 2);
+}
+
+#[test]
+fn the_force_of_the_wheel_is_below_the_steering() {
+    let bars = |force: Option<Force>| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_force(force);
+        hud.quads(&driving(), Phase::Running, 60.0, (1920, 1080))
+    };
+    let without = bars(None);
+    // Of 166 to each side of the middle at 1710. NaN is none.
+    for (share, x, w) in [(0.5, 1627.0, 83.0), (-1.0, 1710.0, 166.0), (-7.0, 1710.0, 166.0), (f64::NAN, 0.0, 0.0)] {
+        let colours = [false, true].map(|is_at_limit| {
+            let shown = bars(Some(Force { share, is_at_limit }));
+            assert!(count_at(&shown, 1544.0, 1042.0, 332.0, 5.0) == 1);
+            assert!(shown.len() == without.len() + if w > 0.0 { 2 } else { 1 });
+            shown.iter().find(|quad| is_at(quad, x, 1042.0, w, 5.0)).map(|quad| quad.colour)
+        });
+        assert!(colours[0].is_some() == (w > 0.0) && (w == 0.0 || colours[0] != colours[1]));
+    }
+    assert!(count_at(&without, 1544.0, 1042.0, 332.0, 5.0) == 0);
 }
 
 /// ABS holds one wheel at 0.5 of a full brake, and traction control has as much to do.

@@ -284,6 +284,37 @@ fn unplugging_what_drives_pauses() {
 }
 
 #[test]
+fn every_device_is_known_whether_it_is_set_up_or_not() {
+    let mut devices = Devices::new();
+    assert!(devices.wheels().is_empty());
+    for id in [BASE, WheelId(77), BASE, PEDALS] {
+        assert!(give(&mut devices, Event::WheelAdded(id)).is_empty());
+    }
+    assert!(devices.wheels() == [BASE, WheelId(77), PEDALS] && !devices.has_wheel());
+    give(&mut devices, Event::WheelRemoved(BASE));
+    give(&mut devices, Event::WheelRemoved(BOX));
+    assert!(devices.wheels() == [WheelId(77), PEDALS]);
+}
+
+#[test]
+fn a_wheel_that_does_not_answer_lets_go_until_the_next_press() {
+    let mut devices = devices();
+    devices.see_pedals(1.0, 0.0);
+    devices.leave_wheel();
+    assert!(!devices.has_wheel() && devices.raw() == RawInput::NONE);
+    // The foot that is still there doesn't count, but a new press does.
+    devices.see_pedals(1.0, 0.0);
+    assert!(!devices.has_wheel());
+    devices.see_pedals(0.0, 0.0);
+    devices.see_pedals(0.6, 0.0);
+    assert!(devices.has_wheel());
+    // It takes nothing from another device.
+    give(&mut devices, Event::Key { scancode: W, down: true });
+    devices.leave_wheel();
+    assert!(devices.raw().source == Source::Keyboard && devices.raw().throttle == 1.0);
+}
+
+#[test]
 fn a_button_that_is_held_counts_once_and_not_after_its_device_went() {
     let mut devices = devices();
     let down = Event::WheelButton { wheel: BASE, button: 4, down: true };

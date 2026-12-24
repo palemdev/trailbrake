@@ -16,6 +16,7 @@ const QUIT: Id = 6;
 const SETUP: Id = 7;
 const LAPS: Id = 8;
 const WATCH: Id = 9;
+const FORCE: Id = 10;
 
 pub struct Pause {
     /// The focus or the gamepad was lost, and nobody asked for a pause.
@@ -43,6 +44,7 @@ impl Pause {
             Item::button(START_SCREEN, "Start screen").with_help("Ends this drive."),
             Item::button(QUIT, "Quit"),
         ]);
+        add_force(&mut items, game);
         items.extend(controls::in_brief(game.device, &game.names));
         Page {
             subtitle: game.title(),
@@ -64,6 +66,7 @@ impl Pause {
             Item::button(START_SCREEN, "Start screen").with_help("Ends this race."),
             Item::button(QUIT, "Quit"),
         ];
+        add_force(&mut items, game);
         items.extend(controls::in_brief(game.device, &game.names));
         Page {
             subtitle: game.title(),
@@ -74,12 +77,24 @@ impl Pause {
     }
 }
 
+/// Below what continues, if the steering wheel ran away from its force.
+fn add_force(items: &mut Vec<Item>, game: &Game) {
+    if game.wheel.desk.is_locked() {
+        let help = "It went off since the wheel turned fast against it. If it does so again, set the wheel up again.";
+        items.insert(1, Item::button(FORCE, "Wheel's force on again").with_help(help));
+    }
+}
+
 pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
     match answer {
         Answer::Chosen(CONTINUE) => Step::Drive(None),
         Answer::Chosen(AGAIN) if game.is_race_on() => Step::Open(Screen::EndRace(end_race::Next::Race)),
         Answer::Chosen(AGAIN) if game.is_racing() => race_again(game),
         Answer::Chosen(AGAIN) => Step::Drive(Some(Command::Reset)),
+        Answer::Chosen(FORCE) => {
+            game.session.unlock_wheel();
+            Step::Stay
+        }
         Answer::Chosen(RECOVER) => Step::Drive(Some(Command::Recover)),
         Answer::Chosen(SETUP) => {
             game.open_setups();

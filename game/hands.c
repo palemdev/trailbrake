@@ -6,6 +6,7 @@
 // Each line of the file is a time in ms since the game's first look at its events, what happens, and two numbers:
 //   axis AXIS VALUE | button BUTTON DOWN | key SCANCODE DOWN | mouse RIGHT DOWN | point X Y | click BUTTON DOWN |
 //   wheel RIGHT AWAY | unplug 0 0 | small DOWN 0 | quit 0 0
+// and what game/base.c says for its steering wheel, which is there too if BASE names a file.
 // `mouse` is a push, and `point` a place in the window, where clicks are then. The gamepad is there before the game asks
 // for one. `small` minimises the window or brings it back, which no
 // desktop without a panel can do.
@@ -24,7 +25,9 @@ typedef struct {
     int a, b;
 } Act;
 
-static Act acts[64];
+#define MOST_ACTS 256
+
+static Act acts[MOST_ACTS];
 static int count, next;
 static Uint64 began;
 static float x, y; // of the pointer
@@ -36,12 +39,14 @@ static void give_up(const char *what) {
     exit(3);
 }
 
+#include "base.c"
+
 bool SDL_Init(SDL_InitFlags flags) {
     bool (*real)(SDL_InitFlags) = dlsym(RTLD_NEXT, "SDL_Init");
     if (!real(flags)) return false;
     FILE *file = fopen(getenv("HANDS"), "r");
     if (file == NULL) give_up("no list");
-    while (count < 64 && fscanf(file, "%d %7s %d %d", &acts[count].at, acts[count].what, &acts[count].a, &acts[count].b) == 4) count++;
+    while (count < MOST_ACTS && fscanf(file, "%d %7s %d %d", &acts[count].at, acts[count].what, &acts[count].a, &acts[count].b) == 4) count++;
     fclose(file);
 
     SDL_VirtualJoystickDesc desc;
@@ -58,10 +63,13 @@ bool SDL_Init(SDL_InitFlags flags) {
     if (pad == NULL) give_up("no gamepad");
     SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
     SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+    base_plug();
     return true;
 }
 
 static void act(const Act *it) {
+    base_note(it->what, it->a, it->b);
+    if (base_act(it->what, it->a, it->b)) return;
     SDL_Event event;
     memset(&event, 0, sizeof event);
     if (strcmp(it->what, "axis") == 0) {

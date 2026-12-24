@@ -1,6 +1,7 @@
 use super::*;
 use input::{AxisAt, PedalAxis, RimAxis};
 use tb_types::{WheelAxes, WheelId};
+use wheel::Outcome;
 
 const WHEEL: WheelId = WheelId(4);
 const HALF_TURN: f64 = 7.853981633974483;
@@ -265,4 +266,84 @@ fn no_number_breaks_it() {
     let mut bad = fitting();
     bad.rig.rim.right = bad.rig.rim.left;
     assert!(Seat::new(&bad, &CAR, None).is_none());
+}
+
+/// A rim on a base of 8 N m, which turns by what the last call asked for.
+fn turn_rim(desk: &mut Desk, state: &mut (f64, f64), way: f64) {
+    let push = way * 8.0 * desk.level;
+    let (angle, rate) = *state;
+    let friction = 0.1;
+    let next = if rate == 0.0 && push.abs() <= friction {
+        0.0
+    } else {
+        let against = if rate != 0.0 { math::sign(rate) } else { math::sign(push) };
+        let next = rate + (push - against * friction) / 0.05 * 1e-3;
+        if next * rate < 0.0 { 0.0 } else { next }
+    };
+    *state = (angle + next * 1e-3, next);
+    desk.all.0[2].axes[0] = (-state.0 / HALF_TURN * 32767.0).round() as i16;
+}
+
+#[test]
+fn the_bench_finds_out_which_way_the_motor_turns() {
+    assert!((Bench::most(8.0) - 1.5 / 8.0).abs() < 1e-9);
+    for way in [1.0, -1.0] {
+        let mut bench = Bench::new(&fitting().rig, 8.0).unwrap();
+        let (mut desk, mut state, mut now) = (Desk::new(), (0.0, 0.0), 7_000_000);
+        let mut time = 0;
+        while bench.outcome() == Outcome::Running && time < 20_000 {
+            now += MS;
+            time += 1;
+            bench.turn(&mut desk, true, now);
+            assert!(desk.level.abs() <= Bench::most(8.0) + 1e-9 && bench.progress() <= 1.0);
+            turn_rim(&mut desk, &mut state, way);
+        }
+        let Outcome::Found(found) = bench.outcome() else { panic!("{:?}", bench.outcome()) };
+        assert!(found.is_reversed == (way < 0.0) && found.inertia > 0.03 && found.inertia < 0.07, "{found:?}");
+        for _ in 0..101 {
+            now += MS;
+            bench.turn(&mut desk, true, now);
+        }
+        assert!(desk.level == 0.0);
+    }
+}
+
+#[test]
+fn the_bench_lets_go_when_it_may_not_or_sees_nothing() {
+    for case in 0..4 {
+        let mut bench = Bench::new(&fitting().rig, 8.0).unwrap();
+        let (mut desk, mut now, mut most) = (Desk::new(), 7_000_000, 0.0f64);
+        // The rim is held, so the slow push grows.
+        for _ in 0..1000 {
+            now += MS;
+            bench.turn(&mut desk, true, now);
+            most = most.max(desk.level);
+        }
+        assert!(most > 0.05 && bench.outcome() == Outcome::Running);
+        match case {
+            0 => {}
+            1 => desk.works = false,
+            2 => desk.all = AllWheelAxes::NONE,
+            _ => now += 400 * MS,
+        }
+        for _ in 0..102 {
+            now += MS;
+            bench.turn(&mut desk, case != 0, now);
+        }
+        assert!(bench.outcome() == Outcome::Failed(wheel::Failure::Lost) && desk.level == 0.0, "{case}");
+        // For good.
+        (desk.works, desk.all) = (true, Desk::new().all);
+        for _ in 0..500 {
+            now += MS;
+            bench.turn(&mut desk, true, now);
+            assert!(desk.level == 0.0);
+        }
+    }
+}
+
+#[test]
+fn a_bench_needs_a_strength_that_exists() {
+    for base in [0.0, 0.4, -8.0, 1000.0, f64::NAN, f64::INFINITY] {
+        assert!(Bench::new(&fitting().rig, base).is_none());
+    }
 }

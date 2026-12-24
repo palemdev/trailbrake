@@ -92,7 +92,7 @@ pub(super) fn undersides(own: Underside, car: &CarInfo, others: &[Standing], eye
 /// The solid ones, without their glass.
 pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[Standing], eye: Vec3) {
     for other in others.iter().filter(|other| other.solid == 1.0) {
-        let look = Look { flags: other.flags, driver: other.flags, tint: WHITE };
+        let look = Look { flags: other.flags, driver: other.flags, tint: WHITE, rim: None };
         car::draws(draws, shapes, &other.pose, other.latest, eye, &look);
     }
 }
@@ -102,7 +102,7 @@ pub(super) fn see_through_draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>,
     for other in others {
         if other.solid < 1.0 {
             let tint = [1.0, 1.0, 1.0, other.solid as f32];
-            let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint };
+            let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint, rim: None };
             car::draws(draws, shapes, &other.pose, other.latest, eye, &look);
         } else if other.flags & Draw::UNSEEN == 0 {
             car::glass(draws, shapes, &other.pose, eye);

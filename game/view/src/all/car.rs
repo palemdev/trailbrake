@@ -95,6 +95,8 @@ pub(super) struct Look {
     pub flags: u32,
     pub driver: u32,
     pub tint: [f32; 4],
+    /// How far its steering wheel is turned in rad, if somebody knows. It goes by the front wheels otherwise.
+    pub rim: Option<f64>,
 }
 
 /// All but the glass.
@@ -112,7 +114,7 @@ pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, pose: &Pose
             Part::SteeringWheel => {
                 let Places { steering_wheel, steering_axis, .. } = shapes.places;
                 // To the left, which is against the clock for the driver.
-                let turned = clamp(pose.steer * STEERING_RATIO, -MOST_STEERING, MOST_STEERING);
+                let turned = look.rim.unwrap_or(clamp(pose.steer * STEERING_RATIO, -MOST_STEERING, MOST_STEERING));
                 let orientation = body.orientation.times(Quat::about(steering_axis, -turned));
                 add(&whole(body.position + body.orientation.rotate(steering_wheel), orientation), look.flags);
             }

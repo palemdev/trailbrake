@@ -11,15 +11,16 @@ use crate::recording::{self, Label, Writer};
 use crate::rumble::Rumble;
 use crate::screens::{ordinal, Shown};
 use crate::sound::Sound;
+use crate::wheel::Wheel;
 use crate::worn::Worn;
 use crate::{complain, say};
 use audio::Volumes;
-use hud::{Race, Rival, Sector};
+use hud::{Force, Race, Rival, Sector};
 use input::{Control, Devices};
 use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
 use race::{Fate, Phase as RacePhase};
-use session::{Jump, NewTyres, Note, OtherCar, RaceNow, Reading, Session, Timing};
+use session::{Jump, NewTyres, Note, OtherCar, RaceNow, Reading, Session, Timing, WheelNow};
 use settings::{Keeper, Names, Opened, Setting, Settings, Values};
 use setups::{Dressed, Outcome, Setups};
 use std::sync::Arc;
@@ -27,7 +28,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use store::Store;
 use tb_backend::{Backend, Error, MouseMode, Stats};
-use tb_types::{Aids, CarInfo, Command, PadId, PadKind, Phase, RawInput, Snapshot, DT};
+use tb_types::{Aids, CarInfo, Command, PadId, PadKind, Phase, RawInput, Snapshot, Source, DT};
 use view::Ghost;
 
 /// How long the end waits for the settings to be saved, and then for all other files.
@@ -89,6 +90,7 @@ pub struct Game<'a> {
     new_tyres: NewTyres,
     keeper: Keeper,
     store: Store,
+    pub wheel: Wheel,
     pub setups: Setups,
     /// Of the keys and buttons, for the pages and the messages.
     pub names: Names,
@@ -110,6 +112,8 @@ pub struct Game<'a> {
     notes: Vec<Note>,
     /// What the notices say as long as it holds.
     lasting: Option<String>,
+    /// The wheel had run away in the last frame, and has no force.
+    was_locked: bool,
     /// Of the graphics card, and the driver has been told.
     lacks_memory: bool,
     /// What the backend was asked for last.
@@ -138,6 +142,7 @@ impl<'a> Game<'a> {
         store: Store,
         opened: Opened,
         setups: Setups,
+        wheel: Wheel,
     ) -> Game<'a> {
         let Opened { keeper, settings, complaint } = opened;
         let has_track = painter.track().is_some();
@@ -169,6 +174,7 @@ impl<'a> Game<'a> {
             new_tyres: new_tyres(settings.present()),
             keeper,
             store,
+            wheel,
             setups,
             names: Names::of(settings.present().controls(), PadKind::Xbox, |_| None),
             device: Device::Keyboard,
@@ -181,6 +187,7 @@ impl<'a> Game<'a> {
             against: None,
             notes: Vec::new(),
             lasting: None,
+            was_locked: false,
             lacks_memory: false,
             mouse: MouseMode::Hidden,
             is_fullscreen: settings.present().is_on(Setting::Fullscreen),
@@ -210,6 +217,7 @@ impl<'a> Game<'a> {
         let most = Duration::from_millis(LAST_SAVE_MS);
         // A page that is still open closes now. The next game gives the car what is chosen there.
         self.setups.close(&self.store);
+        self.wheel.save(&self.store, true);
         let is_saved = self.keeper.finish(&self.store, &mut self.settings, most);
         let Game { session, mut notes, writer, mut old_writers, mut laps, store, timing, .. } = self;
         let timing = timing.and(session.stop(&mut notes));
@@ -302,14 +310,15 @@ impl<'a> Game<'a> {
                 self.dress_opponents(backend);
                 let (tape, writer) =
                     recording::start_race(&self.options.recordings, &self.label.track_name, &header);
-                (Session::start_race(contest, tape, true), writer)
+                (Session::start_race(contest, tape, self.wheel.way(), true), writer)
             }
             Next::Drive => {
                 let (tape, writer) = recording::start(&self.options.recordings, self.label.clone());
                 let Worn { car, file, .. } = own;
+                let line = self.wheel.way();
                 let session = match self.painter.track() {
-                    Some(track) => Session::start(car, file, self.new_tyres, track.clone(), tape, true),
-                    None => Session::start(car, file, self.new_tyres, tb_types::Plane::FLAT, tape, true),
+                    Some(track) => Session::start(car, file, self.new_tyres, track.clone(), tape, line, true),
+                    None => Session::start(car, file, self.new_tyres, tb_types::Plane::FLAT, tape, line, true),
                 };
                 (session, writer)
             }
@@ -317,6 +326,7 @@ impl<'a> Game<'a> {
         // The car was valid in the session before, and the race has a person and laps.
         let Some(session) = session else { return self.warn(String::from("The next drive can't begin")) };
         session.go_on_after(last);
+        self.wheel.change_session(&session);
         self.session = session;
         self.old_writers.extend(std::mem::replace(&mut self.writer, writer));
         self.lost_recording = None;
@@ -482,6 +492,28 @@ impl<'a> Game<'a> {
         } else {
             self.wants_begin = true;
         }
+    }
+
+    /// Once per frame, before the driver's hands are looked at. `is_open` is for the wheel's page.
+    pub fn pass_wheel(&mut self, backend: &mut Backend, devices: &mut Devices, is_open: bool, frame_time: f64) {
+        if let Some(notice) = self.wheel.pass(backend, devices, &self.session, &self.store, is_open, frame_time) {
+            self.warn(notice);
+        }
+    }
+
+    /// What a reading says of the steering wheel. True if the game has to pause, since it no longer answers.
+    pub fn see_wheel(&mut self, backend: &Backend, devices: &mut Devices, reading: &Reading) -> bool {
+        self.wheel.report(backend, &self.store, reading.phase, self.raw.source == Source::Wheel);
+        let hangs = self.wheel.see(devices, reading);
+        if hangs {
+            self.warn(String::from("The steering wheel or its pedals no longer answer"));
+        }
+        let is_locked = self.wheel.desk.is_locked();
+        if is_locked && !self.was_locked {
+            self.warn(String::from("The wheel turned fast against its force, so that is off. The pause menu switches it on again"));
+        }
+        self.was_locked = is_locked;
+        hangs
     }
 
     /// Gives the session what the driver does in this frame, and then does what else was asked for.
@@ -858,6 +890,8 @@ impl<'a> Game<'a> {
                 others: &[],
                 aids: *aids,
                 is_automatic: *is_automatic,
+                force: None,
+                rim: None,
                 has_display: true,
             },
             _ => Seen {
@@ -868,6 +902,8 @@ impl<'a> Game<'a> {
                 others: &self.others,
                 aids: self.aids(),
                 is_automatic: self.is_automatic(),
+                force: self.force(),
+                rim: self.driven_wheel().map(|wheel| wheel.hands.angle),
                 has_display,
             },
         };
@@ -876,6 +912,20 @@ impl<'a> Game<'a> {
         let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
         let frame_time = speed * frame_time;
         self.painter.paint(&seen, frame_time, frames_per_second, size)
+    }
+
+    /// `None` if something else drives.
+    fn driven_wheel(&self) -> Option<&WheelNow> {
+        self.wheel.now().filter(|_| self.raw.source == Source::Wheel)
+    }
+
+    fn force(&self) -> Option<Force> {
+        let status = self.driven_wheel()?.status;
+        // Without a motor there is nothing to show.
+        if !(status.most > 0.0) || !self.settings.present().is_on(Setting::WheelForce) {
+            return None;
+        }
+        Some(Force { share: status.torque / status.most, is_at_limit: status.is_at_limit })
     }
 
     /// The ghost of the next laps. `None` is the best lap.

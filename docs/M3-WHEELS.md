@@ -261,13 +261,14 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 
 - `RigFinder` in `game/input` finds the axes, and `Trial` in `game/wheel` tests the motor.
 - `game/wheel/seat` is the one place that decides whether there may be a force. Without a passed test of the motor there is none, for three reasons that don't depend on one another. After a stall of over 50 ms, a lost device or a car that was put elsewhere, it begins from nothing.
-- 52 bugs were planted in these. The tests catch 44. Of the other 8, 4 take away one of several safeguards for the same thing, and 4 make no difference that a player could meet.
+- `game/wheel/file` keeps a setup by the USB numbers and names of its devices. A single mistake in the file refuses all of it, and then there is no force until the wheel is set up again.
+- 52 bugs were planted in the first three. The tests catch 44. Of the other 8, 4 take away one of several safeguards for the same thing, and 4 make no difference that a player could meet.
 
 ### Owed on the Linux PC
 
 Nothing of M3 has been compiled by Rattle yet. Until that PC can be reached:
 
-- `ci.sh`, and with it the proofs of memory safety for `game/wheel`, `game/wheel/limit`, `game/wheel/seat`, `simlab/wheel` and everything that changed: `types`, `backend/tb_backend`, `game/input`
+- `ci.sh`, and with it the proofs of memory safety for `game/wheel`, `game/wheel/limit`, `game/wheel/seat`, `game/wheel/file`, `simlab/wheel` and everything that changed: `types`, `backend/tb_backend`, `game/input`
 - the limiter's own proofs (section 8)
 - `tools/windows/check`, which compares the Windows build with the proved one
 - `backend/tests/platform.sh`, and `wheel_linux.sh` on a real Linux

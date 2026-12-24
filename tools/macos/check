@@ -205,7 +205,7 @@ for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text
     powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing \
     codec:sim/codec replay:sim/replay trace:sim/trace garage:simlab/garage telemetry:simlab/telemetry \
     driver:sim/driver wheel_limit:game/wheel/limit wheel:game/wheel model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu \
-    input:game/input wheel_seat:game/wheel/seat audio:game/audio session:game/session \
+    input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file audio:game/audio session:game/session \
     store:game/store laps:game/laps settings:game/settings setups:game/setups; do
     crate=${entry%%:*} root=${entry#*:}/src/stock.rs
     [ ! -e "$tests/$crate/stock.rs" ] || root=$tests/$crate/stock.rs

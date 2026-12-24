@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "wheel_file",
+    deps = [
+        "//game/input",
+        "//game/wheel",
+        "//game/wheel/seat:wheel_seat",
+        "//text:tb_text",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":wheel_file",
+    proved = False,
+)

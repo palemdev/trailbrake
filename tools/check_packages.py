@@ -70,6 +70,8 @@ RULES = [
     ("game/wheel/limit", ()),
     # Where a wheel's numbers, its force and the limiter meet.
     ("game/wheel/seat", ("game/wheel", "game/input", "types", *LOWEST)),
+    # The setup of a wheel as a file.
+    ("game/wheel/file", ("game/wheel", "game/input", "types", "text", *LOWEST)),
     ("game/wheel", ("types", *LOWEST)),
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.

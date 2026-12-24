@@ -139,3 +139,18 @@ fn the_dark_place_goes_with_the_car() {
     let [length, width, strength] = light.car_size;
     assert!(length > 1.7 && length < 1.85 && width > 0.7 && width < 0.85 && strength > 0.5 && strength <= 1.0);
 }
+
+#[test]
+fn shadows_are_round_the_car_that_a_post_films() {
+    let mut viewer = on_scenery();
+    viewer.set_post(Some(vec3(160.0, 10.0, 9.0)));
+    let snapshot = moved(&at_rest(), vec3(0.0, 0.0, 7.0));
+    let picture = look(&mut viewer, &snapshot, FRAME);
+    let eye = eye_of(&picture, &snapshot);
+    for (map, reach) in [(0, 4.0), (1, 25.0), (2, 120.0)] {
+        for side in [-1.0, 1.0] {
+            let at = snapshot.body.position + vec3(0.0, side * reach, 0.0);
+            assert!(is_in(within(&picture.camera.light.maps[map], eye, at)));
+        }
+    }
+}

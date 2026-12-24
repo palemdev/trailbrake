@@ -81,7 +81,12 @@ impl Screen {
     fn pass(&mut self, game: &mut Game, frame_time: f64) -> Step {
         match self {
             Screen::Sample(sample) => sample.pass(game, frame_time),
-            Screen::Player(player) => player.pass(frame_time),
+            Screen::Player(player) => {
+                if let Some(name) = player.put_off().map(String::from) {
+                    player.ask_again(game.film(&name));
+                }
+                player.pass(frame_time)
+            }
             Screen::Lap(name) => laps::pass(name, game),
             Screen::Settings(sheet) => {
                 sheet.pass(frame_time);
@@ -143,6 +148,11 @@ impl Screen {
             _ => None,
         }
     }
+
+    /// Nothing is in front of the picture for now.
+    fn is_out_of_sight(&self) -> bool {
+        if let Screen::Player(player) = self { player.is_out_of_sight() } else { false }
+    }
 }
 
 /// What a page does with an answer that it has no other use for.
@@ -203,7 +213,8 @@ impl Pages {
 
     /// Whether the player uses the mouse on a page, and so has to see it.
     pub fn has_pointer(&self) -> bool {
-        self.is_open() && self.menu.device() == Device::Mouse
+        let is_hidden = self.stack.last().is_some_and(|open| open.screen.is_out_of_sight());
+        self.is_open() && !is_hidden && self.menu.device() == Device::Mouse
     }
 
     pub fn open_start_screen(&mut self) {
@@ -368,10 +379,19 @@ impl Pages {
         self.stack.last_mut().and_then(|open| open.screen.shown())
     }
 
+    /// The graphics card has no room for the car of that drive.
+    pub fn refuse_shown(&mut self) {
+        match self.stack.last_mut().map(|open| &mut open.screen) {
+            Some(Screen::Player(player)) => player.refuse(),
+            Some(Screen::Sample(sample)) => sample.refuse(),
+            _ => {}
+        }
+    }
+
     /// The open page. `top` is how much of the window a notice takes, in pixels.
     pub fn quads(&mut self, game: &Game, size: (u32, u32), top: f64) -> Vec<Quad> {
         match self.stack.last() {
-            Some(Open { screen: Screen::Player(player), .. }) if player.is_out_of_sight() => Vec::new(),
+            Some(open) if open.screen.is_out_of_sight() => Vec::new(),
             Some(open) => self.menu.quads(&open.screen.page(game), size, top),
             None => Vec::new(),
         }

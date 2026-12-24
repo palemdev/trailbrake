@@ -7,6 +7,8 @@ use math::{vec3, Quat, UP};
 use std::f64::consts::TAU;
 use tb_types::{Aids, Blow, Body, Lap, Ribs, SurfaceKind, TrackPoint, DT};
 
+use super::block::Table;
+use super::channels::{visit, Channel, Visitor};
 use super::*;
 
 pub(super) const RADIUS: f64 = 100.0;
@@ -127,4 +129,32 @@ pub(super) fn is_close(a: &Sample, b: &Sample) -> bool {
         && a.is_automatic == b.is_automatic
         && one.last_blow == other.last_blow
         && one.control.aids == other.control.aids
+}
+
+/// A file names its columns, so two names that change places give a wrong path without any error.
+#[test]
+fn a_wheels_columns_keep_their_names() {
+    let names = Table::own().names;
+    let of_first: Vec<&str> = names.iter().filter_map(|name| name.strip_prefix("wheel0.")).collect();
+    assert!(of_first.starts_with(&["centre.x", "centre.y", "centre.z", "steer", "lean", "angle", "spin", "load"]));
+    let last = ["tread_temperature", "wear", "condition", "ribs.height", "ribs.rate", "surface", "brake_cap"];
+    assert!(of_first.ends_with(&last));
+    // The value of each is where its name is.
+    let mut sample = Sample::NOTHING;
+    sample.snapshot.wheels[0].ribs = Ribs { height: 0.003, rate: 80.0 };
+    let mut finder = Finder { found: Vec::new() };
+    visit(&mut sample, &mut finder);
+    assert!(finder.found == [("ribs.height", 0.003), ("ribs.rate", 80.0)]);
+}
+
+struct Finder {
+    found: Vec<(&'static str, f64)>,
+}
+
+impl Visitor for Finder {
+    fn number(&mut self, channel: Channel, value: &mut f64) {
+        if channel.wheel == Some(0) && channel.name.starts_with("ribs") {
+            self.found.push((channel.name, *value));
+        }
+    }
 }

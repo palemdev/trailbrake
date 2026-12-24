@@ -141,7 +141,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 
 | State | What happens | Leaves when |
 |---|---|---|
-| Opening | The store reads the file. The present drive is there at once. | Read: playing. Failed: back to the list with a message. Back: what arrives later is dropped. |
+| Opening | The store reads the file. The present drive is there at once. | Read: playing. Failed: the page says why, and stays until the player closes it. Back: what arrives later is dropped. |
 | Playing | At 1/4, 1/2, 1, 2 or 4 times the speed, and with sound only at 1 | Pause; the end, and paused there; focus or gamepad lost: paused |
 | Paused | The picture stands, and cameras still change | Play, from the beginning if it is at the end |
 
@@ -172,7 +172,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/laps` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a disk that can't be written, and quitting right after the line. **Done.** |
 | 6. List and player, after the menus' step 3 | `game/src/screens/` | The section above, with today's cameras | A script goes through every state and overlap. Each moment equals the drive's snapshot within step 1's limits. **Done. Second test version.** |
 | 7. Beside the track | `sim/track`, `game/view`, `game/src` | The posts and the camera | From each post the car is in sight until the next one takes over. **Done:** 25 posts on the Falkenbruchring. |
-| 8. Review, **done for steps 5 and 6**: ten defects and 20 planted bugs that no test noticed, all mended or tested | All | An agent that hasn't worked on it plants bugs, which the checks have to notice | `ci.sh`, `game/check.sh`, `tools/windows/check --window` with a lap file that Linux wrote |
+| 8. Review, **done**: for steps 5 and 6, ten defects and 20 planted bugs that no test noticed, and for the list, the player and the cameras ten more defects, all mended or tested, apart from a gamepad that is unplugged while it is used only on pages | All | An agent that hasn't worked on it plants bugs, which the checks have to notice | `ci.sh`, `game/check.sh`, `tools/windows/check --window` with a lap file that Linux wrote |
 
 ## 5. Shared changes
 

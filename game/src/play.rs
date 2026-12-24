@@ -238,7 +238,10 @@ impl Run<'_, '_> {
             };
             self.game.set_mouse(backend, mode);
             let mut shown = self.pages.shown();
-            self.game.show(backend, &mut shown)?;
+            if !self.game.show(backend, &mut shown)? {
+                self.pages.refuse_shown();
+                shown = None;
+            }
             let heard = match &shown {
                 Some(shown) if self.game.has_guest() => {
                     // Slower or faster, it would sound like another engine.

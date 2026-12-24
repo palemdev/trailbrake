@@ -233,6 +233,13 @@ impl Recorder {
         if blocks.is_empty() { None } else { Some(Path { table: self.table.clone(), blocks }) }
     }
 
+    /// How long the path so far is, in ticks.
+    pub fn length(&self) -> u64 {
+        let first = self.blocks.first().map(|block| block.start).or(self.rows.times.first().copied());
+        let last = self.rows.times.last().copied().or(self.blocks.last().map(|block| block.end));
+        last.unwrap_or(0).saturating_sub(first.unwrap_or(0))
+    }
+
     /// Lets go of what ended before this time, except for the block that isn't finished.
     pub fn forget_before(&mut self, time: u64) {
         let gone = self.blocks.iter().take_while(|block| block.end < time).count();

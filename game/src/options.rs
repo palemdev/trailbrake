@@ -39,7 +39,7 @@ For tests:
   --sample-page    add a page to the start screen that shows another drive
   --frames N       quit after so many frames
   --fault-at-pause the simulation fails just as a pause opens
-  --fail-upload N  with F5, the graphics card doesn't take the new car's mesh number N, from 0 on
+  --fail-upload N  with F5 or a lap to watch, the graphics card doesn't take the car's mesh number N, from 0
   --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, models, lap or
                    ghost, of which the last two need a track. This is recorded only with --recordings, and reads and
                    saves settings only with --data

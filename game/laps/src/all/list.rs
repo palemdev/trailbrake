@@ -1,11 +1,11 @@
 //! What the pages show of the laps, and watching one again.
 
-use store::Store;
+use store::{Problem, Store};
 use tb_types::{Aids, CarInfo};
 use trace::Path;
 
 use super::race::Laps;
-use super::table::{Loading, Opened};
+use super::table::{Failure, Loading, Opened};
 
 /// A lap in the list.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +55,7 @@ pub struct Film {
     pub car_name: String,
     /// The laps in it that got a time, in order.
     pub laps: Vec<Timed>,
+    pub has_track: bool,
 }
 
 /// In the time of the path.
@@ -69,6 +70,11 @@ pub struct Timed {
 pub struct Opening {
     loading: Option<Loading>,
     length: f64,
+    name: String,
+    /// Without a folder, the disk stays busy forever.
+    can_wait: bool,
+    /// The disk had too much to do, and will have less.
+    is_put_off: bool,
 }
 
 impl Opening {
@@ -81,10 +87,19 @@ impl Opening {
             }
             Err(Ok(Opened { head, kept })) => {
                 let laps = vec![Timed { start: kept.path.start(), end: kept.path.end(), is_valid: true }];
-                Some(Ok(Film { path: kept.path, car: head.car.info, car_name: head.car.name, laps }))
+                Some(Ok(Film { path: kept.path, car: head.car.info, car_name: head.car.name, laps, has_track: true }))
+            }
+            Err(Err(Failure::Disk(Problem::Busy))) if self.can_wait => {
+                self.is_put_off = true;
+                None
             }
             Err(Err(failure)) => Some(Err(failure.told())),
         }
+    }
+
+    /// The lap that has to be asked for once more.
+    pub fn put_off(&self) -> Option<&str> {
+        if self.is_put_off { Some(&self.name) } else { None }
     }
 }
 
@@ -138,15 +153,21 @@ impl Laps {
     /// A lap to watch. It is there at once if its path is in memory.
     pub fn film(&self, store: &Store, name: &str) -> Result<Film, Opening> {
         let length = self.road.as_ref().map_or(0.0, |road| road.length);
-        let Some(table) = self.table() else { return Err(Opening { loading: None, length }) };
+        let opening = |loading, can_wait| Opening { loading, length, name: String::from(name), can_wait, is_put_off: false };
+        let Some(table) = self.table() else { return Err(opening(None, false)) };
         if let Some(entry) = table.entry(name) {
             if let Some(kept) = &entry.kept {
                 let laps = vec![Timed { start: kept.path.start(), end: kept.path.end(), is_valid: true }];
                 let (car, car_name) = (entry.head.car.info.clone(), entry.head.car.name.clone());
-                return Ok(Film { path: kept.path.clone(), car, car_name, laps });
+                return Ok(Film { path: kept.path.clone(), car, car_name, laps, has_track: true });
             }
         }
-        Err(Opening { loading: Some(table.fetch(store, name)), length })
+        Err(opening(Some(table.fetch(store, name)), table.has_folder))
+    }
+
+    /// Whether there is anything of this drive to watch.
+    pub fn has_drive(&self) -> bool {
+        self.recorder.length() > 0
     }
 
     /// The drive so far, or its last hour. `None` until the car has moved.
@@ -159,6 +180,6 @@ impl Laps {
                 laps.push(Timed { start, end: lap.end, is_valid: lap.is_valid });
             }
         }
-        Some(Film { path, car: self.car.info.clone(), car_name: self.car.name.clone(), laps })
+        Some(Film { path, car: self.car.info.clone(), car_name: self.car.name.clone(), laps, has_track: self.has_track() })
     }
 }

@@ -32,7 +32,8 @@ impl Pause {
         if game.laps.has_track() {
             items.push(laps::entry(LAPS));
         }
-        items.push(Item::button(WATCH, "Watch this drive"));
+        let why_not = if game.laps.has_drive() { None } else { Some(String::from("This drive has only just begun.")) };
+        items.push(Item { why_not, ..Item::button(WATCH, "Watch this drive") });
         items.extend([
             setups::entry(SETUP, game),
             Item::button(SETTINGS, "Settings"),

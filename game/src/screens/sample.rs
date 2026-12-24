@@ -99,6 +99,11 @@ impl Sample {
         Step::Stay
     }
 
+    pub(super) fn refuse(&mut self) {
+        self.drive = None;
+        self.problem = String::from("The graphics card doesn't take the car's picture.");
+    }
+
     pub(super) fn page(&self) -> Page {
         let items = vec![Item::new(MOVES, "Moves", Kind::Switch(self.moves)), Item::button(CLOSE, "Close")];
         Page {

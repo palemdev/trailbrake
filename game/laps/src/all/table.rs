@@ -175,7 +175,7 @@ pub(super) struct Table {
     wants_note: bool,
     wants_list: bool,
     /// Without a folder nothing is saved, and nobody is told: the settings have done so.
-    has_folder: bool,
+    pub(super) has_folder: bool,
     list: Option<Ticket>,
     note: Option<Ticket>,
     /// Names whose heads are still to be read, the next one last.

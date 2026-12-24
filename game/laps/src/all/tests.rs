@@ -687,3 +687,22 @@ fn a_sum_of_sectors_that_is_not_the_lap_is_no_lap() {
     let text = Head { splits: vec![30_000, 30_001, 35_121], ..head() }.text();
     assert!(Head::of(&text).is_none() && Head::of(&head().text()).is_some());
 }
+
+#[test]
+fn nothing_is_between_the_ticks_of_a_leap() {
+    let mut drive = Drive::new();
+    drive.go(300.0, 40.0);
+    drive.jump(Jump::Reset, -50.0);
+    drive.go(100.0, 40.0);
+    let film = drive.laps.this_drive().unwrap();
+    let breaks = film.path.breaks();
+    assert!(!breaks.is_empty());
+    let start = film.path.start();
+    let mut playing = Playing::new(film);
+    for at in breaks {
+        playing.leap((at - start) as f64 - 0.5);
+        let (previous, latest) = playing.around();
+        let apart = (previous.snapshot.body.position - latest.snapshot.body.position).length();
+        assert!(apart < 0.05);
+    }
+}

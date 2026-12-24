@@ -77,3 +77,70 @@ fn there_is_a_post_for_any_place() {
     }
     assert!(post_for(&posts, f64::NAN).is_some() && post_for(&[], 3.0).is_none());
 }
+
+#[test]
+fn the_eye_is_in_front_of_its_own_wall() {
+    let walls = "[walls]\ncolumns = from, to, side, offset, height\n0, 0, 1, 9, 1\n0, 0, -1, 15, 1\n";
+    let track = parse_track(&hairpins(60.0, walls)).unwrap();
+    for post in track.posts() {
+        let place = track.place(post.eye, &mut Segment::UNKNOWN.clone()).unwrap();
+        assert!((place.offset - 7.5).abs() < 0.2 || (place.offset + 13.5).abs() < 0.2);
+    }
+}
+
+/// So wide that one sees as far from the inside.
+#[test]
+fn on_a_wide_circle_they_stand_outside() {
+    let mut text = String::from("[track]\nname = S\nsector_starts = 100\nstart = 0\n[centreline]\ncolumns = x, y, z\n");
+    for i in 0..48 {
+        let a = std::f64::consts::TAU * i as f64 / 48.0;
+        text.push_str(&format!("{}, {}, 0\n", 300.0 * a.cos(), 300.0 * a.sin()));
+    }
+    text.push_str("[profile]\ncolumns = distance, left, right, banking\n0, 5, 6, 0\n");
+    for post in parse_track(&text).unwrap().posts() {
+        assert!(post.eye.x.hypot(post.eye.y) > 300.0);
+    }
+}
+
+#[test]
+fn boards_stand_where_they_are_drawn() {
+    let track = oval();
+    let pieces = track.pieces();
+    let feet = board_feet(&track);
+    assert!(!feet.is_empty());
+    for foot in feet {
+        let top = foot + math::UP * 2.2;
+        assert!(pieces.iter().any(|piece| piece.shape.vertices.iter().any(|vertex| {
+            let [x, y, z] = vertex.position;
+            let at = piece.origin + vec3(x as f64, y as f64, z as f64);
+            (at.z - top.z).abs() < 0.05 && (at - top).length() < 1.1
+        })));
+    }
+}
+
+#[test]
+fn one_does_not_see_through_the_right_wall() {
+    let walls = "[walls]\ncolumns = from, to, side, offset, height\n0, 0, -1, 8, 1\n";
+    let track = parse_track(&hairpins(60.0, walls)).unwrap();
+    for (offset, seen) in [(-7.0, true), (-10.0, false), (-12.0, false), (7.0, true)] {
+        assert!(sees(&track, beside(&track, 50.0, offset) + math::UP * 2.0, 100.0, 0.3) == seen);
+    }
+}
+
+/// On asphalt nobody stands, however little room there is beside it.
+#[test]
+fn no_post_stands_on_the_road() {
+    let narrow = "[walls]\ncolumns = from, to, side, offset, height\n0, 0, 1, 5.5, 1\n0, 0, -1, 6.5, 1\n";
+    for (apart, walls) in [(60.0, narrow), (60.0, ""), (26.0, "")] {
+        let track = parse_track(&hairpins(apart, walls)).unwrap();
+        let posts = track.posts();
+        assert!(!posts.is_empty() && posts[0].from == 0.0);
+        for post in posts {
+            let mut near = Segment::UNKNOWN;
+            let place = track.place(post.eye, &mut near).unwrap();
+            let centre = track.centre(place.distance);
+            let is_beside = place.offset > centre.width_left || -place.offset > centre.width_right;
+            assert!(is_beside || post.eye.z - track.ground(post.eye, &mut near).point.z > 5.0);
+        }
+    }
+}

@@ -1,4 +1,4 @@
-load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
 
 _DEPS = [
     "//backend/tb_backend",
@@ -43,4 +43,12 @@ rattle_binary(
     o3 = True,
     proved = False,
     deps = _DEPS,
+)
+
+rattle_test(
+    name = "test",
+    cc_deps = [],
+    crate = ":game_fast",
+    foreign_stack = 4 << 20,
+    proved = False,
 )

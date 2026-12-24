@@ -15,6 +15,7 @@ pub struct Playing {
     /// Where laps begin and end, from the film's own beginning on.
     marks: Vec<f64>,
     is_lap: bool,
+    has_track: bool,
     last_sector: u32,
     /// In the path's time.
     start: f64,
@@ -32,7 +33,7 @@ pub struct Playing {
 impl Playing {
     /// It begins at once.
     pub fn new(film: Film) -> Playing {
-        let Film { path, car_name, laps, .. } = film;
+        let Film { path, car_name, laps, has_track, .. } = film;
         let start = path.start() as f64;
         let length = path.end() as f64 - start;
         let mut marks = vec![0.0];
@@ -54,6 +55,7 @@ impl Playing {
             car_name,
             marks,
             is_lap,
+            has_track,
             last_sector,
             start,
             length,
@@ -69,8 +71,10 @@ impl Playing {
     }
 
     fn look(&mut self) {
-        self.latest = self.view.at(self.start + self.time.ceil().min(self.length));
-        self.previous = self.view.at(self.start + self.time.floor());
+        let latest = self.time.ceil().min(self.length);
+        self.latest = self.view.at(self.start + latest);
+        // Also at a whole tick, since a lap's last one is already at the beginning of the next lap.
+        self.previous = self.view.at(self.start + (latest - 1.0).max(0.0));
         // Where the car leaps in between, there is nothing to blend.
         if self.previous.snapshot.epoch != self.latest.snapshot.epoch {
             self.previous = self.latest;
@@ -139,6 +143,11 @@ impl Playing {
     /// It is a lap from line to line, and not a drive.
     pub fn is_lap(&self) -> bool {
         self.is_lap
+    }
+
+    /// On the plane there are no laps.
+    pub fn has_track(&self) -> bool {
+        self.has_track
     }
 
     pub fn car_name(&self) -> &str {

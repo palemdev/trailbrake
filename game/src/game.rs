@@ -574,11 +574,18 @@ impl<'a> Game<'a> {
 
     /// Gives the picture and the sound to the car of the drive that a page shows, and back to the session's once none
     /// does. A drive whose car hasn't come yet isn't shown.
-    pub fn show(&mut self, backend: &mut Backend, shown: &mut Option<Shown>) -> Result<(), String> {
+    pub fn show(&mut self, backend: &mut Backend, shown: &mut Option<Shown>) -> Result<bool, String> {
         match shown {
             Some(shown) => {
                 if let Some((info, shapes)) = shown.car.take() {
-                    let look = self.painter.prepare(backend, &info, shapes, None).map_err(graphics)?;
+                    let look = match self.painter.prepare(backend, &info, shapes, self.options.failing_upload) {
+                        Ok(look) => look,
+                        Err(Error::DeviceLost) => return Err(graphics(Error::DeviceLost)),
+                        Err(error) => {
+                            complain(&format!("the graphics card doesn't take the picture of the car to show ({error:?})"));
+                            return Ok(false);
+                        }
+                    };
                     self.painter.show_guest(backend, look)?;
                     if let Some(sound) = &mut self.sound {
                         sound.change_car(&info);
@@ -595,7 +602,7 @@ impl<'a> Game<'a> {
             }
             None => {}
         }
-        Ok(())
+        Ok(true)
     }
 
     pub fn has_guest(&self) -> bool {

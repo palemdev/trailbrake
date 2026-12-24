@@ -691,6 +691,14 @@ handed watch --data "$out/players/laps" --track "$out/ring.track"
 finish watch 0
 [ "$(saved)" = $((before - 1)) ] || fail "$before laps became $(saved) by deleting one"
 [ "$(as_good)" = $((equals - 1)) ] || fail "another lap than the best was deleted"
+grep -q "^body: .*, 19 meshes of cars" "$out/watch" || fail "the watched lap's car left meshes behind"
+# "Laps", the best one, and "Watch", but the graphics card has no room for its car. The page says so, and closes.
+{ taps 3400:key:81 3450:key:40 3800:key:40 4100:key:40 6000:key:41; echo "7000 quit 0 0"; } > "$out/full-card.hands"
+handed full-card --data "$out/players/laps" --track "$out/ring.track" --fail-upload 7
+finish full-card 0
+[ "$(grep -c "graphics card doesn't take the picture of the car to show" "$out/full-card.err")" = 1 ] ||
+    fail "a watched car that the graphics card refuses isn't told once"
+grep -q "^body: .*, 19 meshes of cars" "$out/full-card" || fail "a refused car left meshes behind"
 
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }

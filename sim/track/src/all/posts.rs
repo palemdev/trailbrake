@@ -14,8 +14,11 @@ pub struct Post {
 
 /// Of a camera above the ground in m.
 const HEIGHT: f64 = 2.2;
-/// How far it stays in front of a wall in m, and from the asphalt's edge at most.
+/// Where there is no other place, over the walls.
+const HIGH: f64 = 6.0;
+/// How far it stays in front of a wall in m, and from the asphalt's edge at least and at most.
 const WALL_GAP: f64 = 1.5;
+const LEAST_ASIDE: f64 = 1.5;
 const MOST_ASIDE: f64 = 12.0;
 /// It takes over at least and at most so far before the car passes it in m, and keeps the car for `AFTER`.
 const LEAST_BEFORE: f64 = 30.0;
@@ -55,7 +58,7 @@ pub(super) fn all(track: &Track) -> Vec<Post> {
         while before <= MOST_BEFORE {
             for side in [1.0, -1.0] {
                 let at = from + before;
-                let eye = eye_at(track, at, side);
+                let Some(eye) = eye_at(track, at, side) else { continue };
                 let to = seen_until(track, &boards, eye, from, at + AFTER);
                 let bend = track.centre(at).curvature;
                 let is_outside = bend.abs() > LEAST_BEND && bend * side < 0.0;
@@ -66,7 +69,10 @@ pub(super) fn all(track: &Track) -> Vec<Post> {
             }
             before += STEP;
         }
-        let Some((_, to, eye)) = best else { break };
+        let (to, eye) = match best {
+            Some((_, to, eye)) => (to, eye),
+            None => (from + MOST_BEFORE, above_edge(track, from + 0.5 * MOST_BEFORE)),
+        };
         posts.push(Post { from, eye });
         // Where one sees next to nothing, there is still a camera.
         from = to.max(from + LEAST_BEFORE);
@@ -74,14 +80,29 @@ pub(super) fn all(track: &Track) -> Vec<Post> {
     posts
 }
 
-/// `side` is 1 on the left and -1 on the right.
-fn eye_at(track: &Track, distance: f64, side: f64) -> Vec3 {
+/// `side` is 1 on the left and -1 on the right. `None` if there is no room between the asphalt and the wall, or if
+/// another part of the track is there.
+fn eye_at(track: &Track, distance: f64, side: f64) -> Option<Vec3> {
     let centre = track.centre(distance);
     let [left, right] = track.walls(distance);
     let (edge, wall) = if side > 0.0 { (centre.width_left, left) } else { (centre.width_right, right) };
+    let least = edge + LEAST_ASIDE;
     let aside = edge + MOST_ASIDE;
-    let offset = wall.map_or(aside.min(FREE - 1.0), |wall| aside.min(wall - WALL_GAP));
-    track.ground_at(TrackPoint { distance, offset: side * offset }).point + UP * HEIGHT
+    let offset = wall.map_or(aside.min(FREE - 1.0).max(least), |wall| aside.min(wall - WALL_GAP));
+    if offset < least {
+        return None;
+    }
+    let eye = track.ground_at(TrackPoint { distance, offset: side * offset }).point + UP * HEIGHT;
+    let place = track.place(eye, &mut Segment::UNKNOWN.clone())?;
+    let there = track.centre(place.distance);
+    let is_beside = place.offset > there.width_left + 1.0 || -place.offset > there.width_right + 1.0;
+    if is_beside { Some(eye) } else { None }
+}
+
+/// So high that no car touches it, and that one sees over a wall.
+fn above_edge(track: &Track, distance: f64) -> Vec3 {
+    let offset = track.centre(distance).width_left + LEAST_ASIDE;
+    track.ground_at(TrackPoint { distance, offset }).point + UP * HIGH
 }
 
 /// From the camera at `eye` one sees the car all the way from `from` to there, but not beyond `most`.

@@ -5,7 +5,7 @@
 //! same step as on the wheels. If they came a step late, a car held by its brakes would creep.
 
 use aids::{AidsParams, Build, Caps, Sensors};
-use chassis::{AxleParams, ChassisParams, WheelContact, WheelForce};
+use chassis::{AxleParams, ChassisParams, ChassisState, WheelContact, WheelForce};
 use math::{clamp, clamp_finite, vec3, Vec3};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
 use tb_types::{ControlInput, Fault, Ground, Road, Surface, GRAVITY};
@@ -13,7 +13,7 @@ use tyre::{MagicFormula, Rubber, TyreInput, TyreModel, TyreOutput, TyreState, Wo
 
 use super::fault::fault_in;
 use super::shell::BodyParams;
-use super::touch::{near, touch};
+use super::touch::{near, touch, Near};
 use super::{Feedback, State};
 
 /// Whatever turns the wheels. The tests replace it.
@@ -119,27 +119,37 @@ pub(super) fn step<R: Road, T: Grip, D: Drive>(
     input: &ControlInput,
     dt: f64,
 ) -> Result<Feedback, Fault> {
-    if let Some(fault) = state.fault {
-        return Err(fault);
-    }
-    // The state is checked first too, since its fields are public.
-    if let Some(fault) = fault_in(state) {
-        state.fault = Some(fault);
-        return Err(fault);
-    }
+    is_usable(state)?;
     let mut next = *state;
     let result = match advance(parts, road, &mut next, &cleaned(input), dt) {
         Some(feedback) => checked(feedback, &next),
         None => Err(Fault::NotFinite),
     };
-    match result {
-        Ok(_) => *state = next,
-        Err(fault) => state.fault = Some(fault),
-    }
+    keep(state, &next, &result);
     result
 }
 
-fn checked(feedback: Feedback, state: &State) -> Result<Feedback, Fault> {
+/// The state is checked before a step too, since its fields are public.
+pub(super) fn is_usable(state: &mut State) -> Result<(), Fault> {
+    if let Some(fault) = state.fault {
+        return Err(fault);
+    }
+    if let Some(fault) = fault_in(state) {
+        state.fault = Some(fault);
+        return Err(fault);
+    }
+    Ok(())
+}
+
+/// The step's outcome, or the last good state with the fault.
+pub(super) fn keep(state: &mut State, next: &State, result: &Result<Feedback, Fault>) {
+    match result {
+        Ok(_) => *state = *next,
+        Err(fault) => state.fault = Some(*fault),
+    }
+}
+
+pub(super) fn checked(feedback: Feedback, state: &State) -> Result<Feedback, Fault> {
     if !is_finite(&feedback) {
         return Err(Fault::NotFinite);
     }
@@ -180,6 +190,35 @@ fn advance<R: Road, T: Grip, D: Drive>(
     input: &ControlInput,
     dt: f64,
 ) -> Option<Feedback> {
+    let free = free(parts, road, state, input, 1.0, dt)?;
+    if free.near.is_any() {
+        touch(parts.chassis, parts.body, road, free.near, &free.before, state, dt)?;
+    }
+    Some(finish(&free, state, dt))
+}
+
+/// What a step knows once all forces have acted, but before the body has touched anything.
+#[derive(Clone, Copy)]
+pub(super) struct Free {
+    /// The chassis at the start of the tick.
+    pub(super) before: ChassisState,
+    pub(super) near: Near,
+    rack_force: f64,
+    loads: [f64; 4],
+    engine_torque: f64,
+    drive_torque: f64,
+}
+
+/// The first part of a step: the state as it would be if nothing were in the way. `air` is the share of the drag.
+#[inline(always)]
+pub(super) fn free<R: Road, T: Grip, D: Drive>(
+    parts: &Parts<T, D>,
+    road: &R,
+    state: &mut State,
+    input: &ControlInput,
+    air: f64,
+    dt: f64,
+) -> Option<Free> {
     let mut ground = ground_below(parts.chassis, road, state);
     if !are_finite(&ground) {
         return None;
@@ -223,22 +262,32 @@ fn advance<R: Road, T: Grip, D: Drive>(
         wheel_force(&tyres, &driven, momentum[3], 3),
     ];
     let before = state.chassis;
-    let rack_force = chassis::advance(parts.chassis, &mut state.chassis, &contacts, &forces, dt);
+    let rack_force = chassis::advance(parts.chassis, &mut state.chassis, &contacts, &forces, air, dt);
     state.tick = state.tick.wrapping_add(1);
-    if near.is_any() {
-        touch(parts.chassis, parts.body, road, near, &before, state, dt)?;
-    }
-    let gained = (state.chassis.velocity - before.velocity) * (1.0 / dt);
-    let acceleration = before.orientation.inverse().rotate(without_gravity(gained));
-    state.aids.push_forward = acceleration.x;
-    state.aids.push_left = acceleration.y;
-    state.aids.drive_torque = driven.drive_torque[2] + driven.drive_torque[3];
-    Some(Feedback {
+    Some(Free {
+        before,
+        near,
         rack_force,
         loads: [contacts[0].load, contacts[1].load, contacts[2].load, contacts[3].load],
-        acceleration,
         engine_torque: driven.engine_torque,
+        drive_torque: driven.drive_torque[2] + driven.drive_torque[3],
     })
+}
+
+/// The last part, once the body has stopped at whatever it touches.
+#[inline(always)]
+pub(super) fn finish(free: &Free, state: &mut State, dt: f64) -> Feedback {
+    let gained = (state.chassis.velocity - free.before.velocity) * (1.0 / dt);
+    let acceleration = free.before.orientation.inverse().rotate(without_gravity(gained));
+    state.aids.push_forward = acceleration.x;
+    state.aids.push_left = acceleration.y;
+    state.aids.drive_torque = free.drive_torque;
+    Feedback {
+        rack_force: free.rack_force,
+        loads: free.loads,
+        acceleration,
+        engine_torque: free.engine_torque,
+    }
 }
 
 fn are_finite(ground: &[Ground; 4]) -> bool {

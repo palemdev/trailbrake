@@ -55,7 +55,7 @@ fn errors(dt: f64) -> (f64, f64) {
                     angular_momentum: 25.0 / 0.3,
                 };
             }
-            advance(&params, &mut state, &now, &forces, dt);
+            advance(&params, &mut state, &now, &forces, 1.0, dt);
             step += 1;
         }
         let ChassisState { position: p, velocity: v, angular_velocity: w, travel: t, .. } = state;

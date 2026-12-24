@@ -8,8 +8,8 @@ use super::super::impulse::{stop, Contact, Give, Motion};
 use super::*;
 
 /// Level ground between walls that are flat and endless, each with a point and a normal.
-struct Yard<'a> {
-    walls: &'a [(Vec3, Vec3)],
+pub(super) struct Yard<'a> {
+    pub(super) walls: &'a [(Vec3, Vec3)],
 }
 
 impl Road for Yard<'_> {
@@ -30,12 +30,12 @@ impl Road for Yard<'_> {
 }
 
 /// Across the road, `x` in front of the origin.
-fn ahead(x: f64) -> [(Vec3, Vec3); 1] {
+pub(super) fn ahead(x: f64) -> [(Vec3, Vec3); 1] {
     [(vec3(x, 0.0, 0.0), vec3(-1.0, 0.0, 0.0))]
 }
 
 /// Along the road, `y` to the left of the origin.
-fn beside(y: f64) -> [(Vec3, Vec3); 1] {
+pub(super) fn beside(y: f64) -> [(Vec3, Vec3); 1] {
     [(vec3(0.0, y, 0.0), vec3(0.0, -1.0, 0.0))]
 }
 
@@ -58,23 +58,23 @@ impl Road for WallEnd {
 }
 
 /// Marsaglia's xorshift, so that a failure repeats.
-struct Random(u64);
+pub(super) struct Random(pub(super) u64);
 
 impl Random {
     /// From -1 to 1.
-    fn next(&mut self) -> f64 {
+    pub(super) fn next(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 11) as f64 / (1u64 << 52) as f64 - 1.0
     }
 
-    fn vector(&mut self, size: f64) -> Vec3 {
+    pub(super) fn vector(&mut self, size: f64) -> Vec3 {
         vec3(self.next(), self.next(), self.next()) * size
     }
 }
 
-fn hubs(car: &Car, state: &State) -> [Vec3; 4] {
+pub(super) fn hubs(car: &Car, state: &State) -> [Vec3; 4] {
     let mut hubs = chassis::wheel_centres(&car.chassis, &state.chassis);
     for hub in &mut hubs {
         *hub = state.chassis.orientation.inverse().rotate(*hub - state.chassis.position);
@@ -84,7 +84,7 @@ fn hubs(car: &Car, state: &State) -> [Vec3; 4] {
 
 /// Of the body and of four wheels as points, in the world: momentum, angular momentum about the origin, and energy of
 /// motion.
-fn totals(car: &Car, state: &State) -> (Vec3, Vec3, f64) {
+pub(super) fn totals(car: &Car, state: &State) -> (Vec3, Vec3, f64) {
     let (params, chassis) = (&car.chassis, &state.chassis);
     let turn = chassis.orientation;
     let spin = turn.inverse().rotate(chassis.angular_velocity);
@@ -449,7 +449,7 @@ fn a_wall_beside_the_car_changes_nothing() {
     assert!(one == other && hash(&one) == hash(&other) && one.last_blow.is_none());
 }
 
-fn turned(axis: Vec3, angle: f64, height: f64) -> State {
+pub(super) fn turned(axis: Vec3, angle: f64, height: f64) -> State {
     let mut state = at_rest();
     state.chassis.orientation = Quat::about(axis, angle);
     state.chassis.position = vec3(0.0, 0.0, height);

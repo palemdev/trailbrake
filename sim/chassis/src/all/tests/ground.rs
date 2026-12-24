@@ -86,7 +86,7 @@ fn ride(params: &ChassisParams, hills: Hills, start: ChassisState, seconds: f64,
     let mut seen = Ride { end: start, contacts: now, highest: 0.0, sharpest: 0.0, in_the_air: 0.0, most_gained: 0.0, gained: 0.0, restless: 0.0 };
     let steps = (seconds / dt) as usize;
     for step in 0..steps {
-        advance(params, &mut state, &now, &[FREE; 4], dt);
+        advance(params, &mut state, &now, &[FREE; 4], 1.0, dt);
         let ground = grounds(&state);
         let next = contacts(params, &state, 0.0, &ground);
         for wheel in 0..4 {

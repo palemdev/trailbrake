@@ -1,0 +1,334 @@
+# M4: opponents
+
+Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. Nothing is built.
+
+## Overview
+
+The player races against up to 11 cars that a computer drives, over a few laps from a standing start. The opponents have the player's car and the player's physics, and touch, block and tow like real ones.
+
+1. **The driver exists already.** `simlab/lap/driver` laps the Falkenbruchring cleanly in 115.6 s. It gets what it lacks: eyes for other cars.
+2. **Overtaking is the work, so it comes first.** Not running into others is one simple rule, but with only that rule nobody ever passes anybody (section 1). An experiment on today's driver has to show clean passes before anything is built on it.
+3. **Races are run without a picture first.** `simlab` drives them by the dozen and counts contacts and passes, so racecraft is tuned by numbers before the owner judges it.
+4. **A race is as deterministic as a lap.** A recording needs only the start and what the player did, and the server of M5 can run the same code.
+
+"AI" here means planning and rules, and no trained network. A network would need a training setup and weights that nobody can read or tune, and what it is good at, a quick lap, the driver does already.
+
+## 1. Where things stand
+
+Read in the code at 1fd0a8a.
+
+| | Now |
+|---|---|
+| Driver | Follows a `Plan`, a line with a speed at each place, and gives a `ControlInput`. It sees only a `Snapshot`. It finds its way back after a spin, and reverses after standing still for 1.5 s. It knows no other cars. |
+| Simulation | `sim::step` moves one car. The body hits walls and the ground by impulses, inside the step (`touch.rs`, `impulse.rs`). A second car doesn't exist for it, and neither does its air. |
+| Session | One car, one thread, 1 ms a tick. It decides by itself when a car is put back, and starts once, before the start screen. |
+| Laps | `timing::Timer` drops a lap when the car is put back. Every valid lap goes into the time trial's table. |
+| Picture | One car and a ghost. `Light` has room for the dark patch below one car. |
+| Sound | One `Voice`, mono |
+| Recording | Format 4: one car's inputs, and its whole state at each reset, recovery and reload |
+
+Measured with a scratch program on an Apple M1 Pro, all by stock Rust. The Linux PC has to confirm the times.
+
+| Time | |
+|---|---|
+| Finding the line from nothing, and practising on it | 3.9 s, and 13 s |
+| Working out the speeds for a line that is known | 0.31 ms for the whole lap |
+| One car in one tick: step, snapshot, driver | 2.1, 0.6 and 0.1 µs |
+| **12 cars in one tick**, without racecraft | **37 µs of the 1000 that there are** |
+| One car's sound | 0.18 ms for a frame at 60 Hz |
+
+**Skill is one number.** The driver uses only a share of the grip, and laps cleanly at each:
+
+| Share of the grip | 1.00, practised | 1.00 | 0.95 | 0.90 | 0.85 | 0.80 | 0.70 |
+|---|---|---|---|---|---|---|---|
+| Flying lap | 115.7 s | 117.7 | 119.5 | 121.5 | 123.9 | 126.7 | 133.1 |
+
+The notes of M1 and M2 have 115.6 s for the driver's best lap. Slower hands and feet changed the lap by 0.02 s, so they are no use for this.
+
+**Twelve cars for four minutes,** with shares from 0.90 to 1.00:
+
+| Drivers | Time that cars spent inside each other | Passes after the first 20 s |
+|---|---|---|
+| Ignore each other | 203 s, summed over all pairs | not counted |
+| Brake for a car that is in their way | 5.7 s, all of it at the start | **None**, also with the slowest in front |
+
+The 5.7 s begin within five seconds of the start, nearly all before the line: both columns pull onto the racing line at once.
+
+With two cars, the quicker one gained about 4 s a lap on its own, and still sat 9 m behind the other after four minutes.
+
+**Leaving the line** is safe if it isn't sudden. The driver was sent to a random place across the track every 4 s, bends included, at a share of 0.95 and on the line that it hadn't practised:
+
+| Time for the move | Off its path, 99% of the time below | Wheels off the track |
+|---|---|---|
+| 1.5 s | 2.3 m | 1.3 s |
+| 2.5 s | 1.1 m | none |
+| 4 s | 0.2 m | none |
+
+**A tow** with 15% less drag gains 0.27 s, about 15 m, on the kilometre before the hairpin. With 30% it is 0.55 s, about 30 m. That is for a driver who plans with the lower drag. **Today's driver would throw it away:** it holds the speed of its plan, which counts on full drag, and lifts as soon as it is some 0.1 m/s above it.
+
+**Worn tyres:** at the limit, a driver who doesn't allow for wear drifts from 0.5 to 2.0 m off its line in ten laps.
+
+## 2. In and out
+
+**In:** 1 to 11 opponents, 3 to 20 laps, strength, place on the grid, standing start, contact between cars, tow, places and gaps on the display, results, other cars in picture, shadow, sound and rumble, recordings of races.
+
+**Out:** damage, penalties, flags, qualifying, pit stops, championships, other car types, names and characters, saved races and watching one again, and opponents in the time trial. Mirrors stay out too, so the display has to show who is beside the player.
+
+## 3. Design
+
+### The line
+
+`content/tracks/falkenbruch.line` has the offset and the share of grip at each of 1,280 places. `simlab/lap` writes it, for the car as it is in its file, which the setups page calls Standard. It names the track and the car by their hashes.
+
+- **`ci.sh` and the game both check it:** the hashes, the number of places, and that every number is finite and on the asphalt. The reader is tested with mutated files, as `car_file` is.
+- **The opponents always drive Standard,** since the line and its limits belong to that car. The player drives the setup that they chose. Both are fixed when the race begins.
+- **Without a good line there are no races** on that track, and the menu says so.
+
+### Strength
+
+- **The player sets a number from 0 to 100,** which stands for shares of the grip from 0.60 to the practised line. What 0.60 is worth in seconds has yet to be measured. The field spreads around the number, so there is always somebody to fight.
+- **The first suggestion comes from the player's best lap,** by the table above. Without one, it is a share of 0.85.
+- **The opponents' order on the grid comes from the seed.** Lined up by strength, nobody would ever pass.
+- **Laps vary.** Each opponent's share changes a little from corner to corner, by a generator whose seed is part of the race.
+- **They allow for their tyres:** the share is multiplied by the lowest `Wheel::condition` of the four, in the plan and in the steering's limit.
+- **No help for whoever is behind,** and no extra power for anybody.
+
+### Racecraft
+
+Ten times a second, each opponent compares about seven ways through the next 6 s, which are 150 to 400 m: its line, the present offset, and moves to both sides. Following, passing, staying side by side and going back to the line all come from this one comparison.
+
+**What a way costs.** The unit is seconds: the time to its end, plus what is lost to cars in the way, less a bonus for each car that it gets past or gets half beside before the next braking. Without the bonus, following wins for ever, since a car that is 3% quicker gains only 9 m in 300.
+
+**The speeds of a way** begin at the car's own speed, gear and place across the track, and end at a speed from which the plan's next bend can still be made. Today's calculation is only for a closed lap, so this is new code. It knows the share of the air, so a driver in a tow gets quicker, and brakes earlier for it.
+
+| Rule | |
+|---|---|
+| **Sees what a person could** | Snapshots that are 0.2 s old, moved on to now along the track |
+| **Expects** | Opponents to follow the way that they chose. The player to keep their offset, and to be no quicker than the place allows, or every braking zone would be a surprise. |
+| **Moves** | Take 2.5 s, and longer where the bend already takes the grip. Down to 1.5 s only to avoid somebody. |
+| **Commits** | A pass goes on until the car is clear, or is given up if it isn't half beside at the braking point. Each new comparison goes on from the move under way. |
+| **Leaves room** | From the first overlap, bumper to bumper, until clear. Between the sides 1.2 m while one of them moves, and 0.5 m after that. Where three don't fit, the last to arrive brakes. |
+| **Brakes for a car ahead** | In every tick, whatever the comparison says, by the same sights. If no way fits, the car stays at its offset and brakes. |
+| **Defends** | One move for each straight, before the braking, and never towards a car that overlaps. This comes last, once the rest meets its limits. |
+| **Gives way** | A car that comes back after a spin waits until nobody arrives within 4 s |
+| **Reverses** | Only with 10 m free behind. Standing in a queue or at the lights isn't being stuck. |
+
+**Cost:** seven ways take an estimated 150 µs. Only one car decides in a tick, so that is 18 µs a tick on average. The buffers are made at the start, since nothing in a tick allocates.
+
+**The cheaper alternative** is tried beside it in step 1: five lanes beside the line, whose speeds are worked out once for each race. A decision then only looks them up. If it passes as well, it is taken. It didn't, so the comparison of ways stays (see section 4).
+
+### Several cars in one step
+
+A new `sim::step_together` moves all cars, and `sim::step` stays as it is.
+
+1. **Air.** Each car's share of it follows from where all cars were after the last tick, so their order doesn't matter.
+2. **Forces.** Each car goes as far as today's step does before it looks for walls.
+3. **Contact.** Cars that are near each other form a group. All contacts of a group, with cars, walls and the ground, are solved in rounds as `stop` does today, always in the same order. It uses the speeds at the end of the tick, so a blow is found before the cars are inside each other. At 100 m/s they close 10 cm in a tick.
+4. **The rest.** Accelerometer, ABS, feedback and the check for faults come after contact, as they do now for walls.
+
+Contact can't come after finished steps. One car would push another into a wall that this one had already dealt with, the second pair would undo the first, and neither the ABS nor the snapshot would feel the blow.
+
+- **Shape:** the body's outline as seen from above, with rounded corners. Cars whose heights don't overlap don't touch. The impulse acts level, and the wheels' travel goes along as with walls.
+- **Energy never grows.** The argument in `impulse.rs` holds for a whole group, if both cars give way and the bounce scales all impulses at once.
+- **If 40 rounds aren't enough,** what is left of an overlap is pushed out over the next ticks, as `way_out` does.
+- **`State::last_blow` gets the blow,** so sound and rumble work as with walls. It hides weaker blows that follow, so the tools count contacts from the solver.
+
+**Tow.** Behind a car, drag falls by up to 25%, less with distance and to the side, and is gone after about 40 m. Of several cars ahead, the strongest tow counts. Downforce stays. A car alone has a share of exactly 1, and multiplying by that changes no bit, so `PHYSICS` stays and **the players' best laps still count**. The ABS keeps counting on full drag, as a real one would. Its tests run once more with a share of 0.75.
+
+### The race
+
+A new crate `sim/race` has a fixed part (cars, lines, strengths) and a changing one (all that the next tick needs). Its `step` takes one order from the player: a `ControlInput`, and whether they ask to be put back. **Nothing outside decides anything about a race,** so putting back and faults move from the session into it.
+
+| Phase | What happens | Leaves when |
+|---|---|---|
+| Ready | No tick runs. Each car stands 8 m behind the one before it, left and right by turns, the first one 8 m before the line. The straight there has 121 m, and 12 cars need 96. | The player is ready |
+| Lights | 3 to 5 s, by the seed. The race holds all cars on the brakes, in first gear and without throttle, so nobody can start too early. | Lights out |
+| Racing | | The player is finished or out |
+| Over | 3 s later the results open. The race goes on behind them, so that the others can finish. | All are finished or out, 60 s have passed, or the player leaves |
+
+| A car is | | Becomes |
+|---|---|---|
+| Held | At the lights | Racing, at lights out |
+| Racing | | Finished at the line, or waiting after a fault, when stuck, or when the player asks |
+| Waiting | Off the road: nobody sees, hits or follows it | Racing, once a place is free. Out, by the rule below |
+| Finished | Its time and place are fixed. The driver takes it on at a share of 0.7, the player's too once the results are open. A fault now only takes it off the road. | |
+| Out | Off the road for good | |
+
+**Places.** Each car has its progress in metres since the line, below 0 on the grid. It grows and falls with what the car drives, so a car just over the line is ahead of one just before it.
+
+- **A lap counts** if the car went through all sectors in order, also with wheels off or after being put back. It then may have no valid time, but it is a lap of the race.
+- **Who misses the start of a sector** stays at that place in the order until they drive through it.
+- **The finish:** the first car ends its race after the last lap, and every other one when it next crosses the line, as in real racing. Two in the same tick go by who is further past the line, then by start number.
+- **The order:** finished cars by time, then those that still drive or wait by progress, then those that are out, by progress.
+
+**Being put back.** The place is never ahead of where the car was last on the road, so nobody gains. The race looks back from there every 5 m, up to 300 m. A place is free if no car is within 8 m and none arrives within 4 s. After 5 s of waiting, 8 m are enough, and among 60 places there is always one. If two wait, the lower start number goes first, one in a tick. The tyres stay as worn as they were, and the driver starts with a fresh memory.
+
+- **Faults:** the third within 10 s puts a car out, as the session holds it today.
+- **Opponents** that lie on their roof or are stuck for 10 s wait too. After the third time in a race they are out.
+
+**In a tick,** the order is: player's order and drivers, the cars' step, faults, progress and finishes, putting back, phase. A car that faults in a tick can't finish in it.
+
+| The player | Lights | Racing | Over |
+|---|---|---|---|
+| Pauses, or the window loses focus | No tick runs, so the race doesn't know of it | the same | the same |
+| Asks to be put back | Nothing | Waits for a place | Nothing |
+| Starts again | A new race with another seed | the same, after a question | the same, without one |
+| Goes to the start screen, or quits | The race ends | the same, after a question | the same, without one |
+| Presses F5 or changes the setup | Refused, with a notice | the same | the same |
+
+If two of these come at once, quitting comes before a new race, and that before being put back.
+
+**Beginning and ending.** The session has either a drive or a race, and changes between them only from the start screen or the race page. Today it starts once and stays. The old one stops completely first. Then the line is read and checked and all buffers are made. If that fails, the player gets a notice and stays on the page.
+
+**The time trial is safe,** since a session with a race gives no notes of laps at all. A tow would make them quicker. There is no ghost, and the pages for laps and for watching the drive aren't offered.
+
+### Recording
+
+A race gets a kind of file of its own. Single drives stay in format 4, so old recordings can still be read.
+
+- **It has the start:** seed, laps, grid, strengths, tyres, both car files, the track, the hash of the line, `PHYSICS`, and `race::RULES`. That is a digest like `PHYSICS`, which tells when a change makes drivers or rules behave differently.
+- **Then the player's orders,** coded as today's inputs, and a hash of the whole race each second. That covers drivers, sights, generator, clocks and progress, and not only the cars.
+- **Another race is another file.** Races are counted apart, so they push no recordings of single drives out.
+
+### Picture, sound, display
+
+- **Colours:** the car's paint becomes a mesh of its own, in white, for body, cabin and driver. `Draw::tint` then gives each car its colour without another upload. For that, the converter marks this paint in the model's file, since stripe, lamps and helmet have the same material.
+- **Speed:** cars that share a mesh are drawn together, which the backend does already if they stand in a row. Beyond some distance, the inside of the cabin, the steering wheel and the calipers are left out. Twelve cars have 1.0 million triangles, and the whole track has 0.71. Only if it is still too slow does a simpler model get made. The target stays at 4.5 ms on the RTX 2070.
+- **Shadows:** each car goes into every map that it reaches, by `Shadows::flags`. The smallest map alone counts within 8 m of the player, so a car beside them would have no shadow otherwise. The dark patch gets room for the four nearest cars.
+- **Glass** of all cars is drawn from the furthest to the nearest. All cars of an image are from the same tick, each with its own epoch, so one that is put back doesn't slide across the picture.
+- **Sound:** the three loudest opponents get a simplified voice, by distance. A voice changes to another car only if that one is clearly louder, and fades in between. It stays mono in M4.
+- **Display:** the starting lights, place, lap, gaps to the car ahead and behind, dots on the map, and an arrow at the side when a car is beside the player. `game/src` turns the race's state into what `hud` shows, since `hud` doesn't know `sim`.
+
+## 4. Steps
+
+| | Package | Delivers | Check |
+|---|---|---|---|
+| 1. Passing, as an experiment | `simlab/race` | Two to twelve cars on today's driver, without contact, with less drag as a tow. The comparison of ways, and the five lanes. | See below. **If neither passes cleanly, stop and tell the owner.** |
+| 2. Groundwork | `sim/driver`, `simlab/lap`, `content` | The driver moves from `simlab`. The line's file. Speeds for a part of the lap. | `lap check` and all hashes as before. A bad line is refused. |
+| 3. Several cars | `sim/chassis`, `sim/sim` | `step_together` with contact and tow | See below |
+| 4. A race without a picture | `sim/race`, `sim/race/tape`, `simlab/race` | Phases, states, places, putting back, the brake for a car ahead, recordings and `RULES` | Each row of each table in section 3, also two at once. A race plays back to the same hashes, and both compilers and Windows agree. Damaged files never panic. |
+| 5. One opponent in the game | `game/session`, `game/view`, `game/src` | `--race 1`: a second car that one sees and hits. It is recorded. | **First test version.** Kept laps are the same bytes after a race, also after quitting in the middle. |
+| 6. Racecraft | `sim/racecraft`, `simlab/race` | The winner of step 1, with room, variation and, at the end, defence | The limits below |
+| 7a. First | `types`, `backend` | Four dark patches in `Light`. It comes before the rest, since a change there proves everything again. | `tools/looks` unchanged |
+| 7b. In parallel | `game/view`, `game/model` | Colours, shadows, glass, less detail far away | `--measure` with 12 cars on both cards; `tools/looks` unchanged for the player's car |
+| 7c. In parallel | `game/audio` | Voices of others | 12 cars add at most 0.5 ms to a frame, and no click when a voice changes cars |
+| 7d. In parallel | `game/hud`, `game/src/screens` | Display, race page, results | No overlaps at any size; each state by a script |
+| 8. Together | all | A whole race | **Second test version** |
+| 9. Review | all | An agent that hasn't worked on it plants bugs. Then `ci.sh`, `game/check.sh`, Windows, `NEWS.md`. | Every planted bug is noticed |
+
+Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also proves the new crates. Step 6 begins beside step 5 and goes on after the owner's first drive.
+
+**Owed:** the owner can't reach the Linux PC for now and wants to go on without it. So from step 1 on, everything was compiled and tested only with stock Rust on the Mac. Before a merge into `main`, `ci.sh` has to pass there, with the proofs, and `simlab/race` needs its `BUILD.bazel`.
+
+**Step 1 has to show,** each with its numbers:
+
+- A car whose own lap is 3% quicker gets past at the hairpin, from the left and from the right, and is still ahead 300 m later.
+- Two cars go through the hairpin and through a quick bend side by side, without overlapping.
+- Twelve cars get away from the grid without overlapping, up to the end of the first bend.
+- A car in a tow arrives earlier than alone, and still makes the bend.
+- How far off its path the practised line lets a driver be, for moves of 1.5 to 4 s.
+
+**What step 1 showed,** on the Mac with stock Rust, by `simlab/race/trials.sh`. The comparison of ways works well enough to go on with, and the five lanes don't. Overlaps are counted, since cars still go through each other.
+
+| | Ways | Five lanes |
+|---|---|---|
+| Past at the hairpin, starting 8 to 24 m behind, free choice | 11 of 12 | 9 of 12 |
+| The same with the slow car kept right, so past on the left | 12 of 12 | 5 of 12 |
+| The same with the slow car kept left, so past on the right | 11 of 12, one overlap of 0.7 m | 12 of 12 |
+| Side by side through the hairpin, and through the quick bend | 12 of 12, 12 of 12 | 7 of 12, 8 of 12 |
+| 12 cars from the grid to 550 m, 24 starts | No overlap; two just after 550 m | 13 overlaps, in 8 of the 24 starts, and wheels off the track |
+| 1 km in a tow of 25%, against 20.22 s alone | 20.08 s, and it makes the bend | 20.08 s, the same |
+| Time of a tick with 12 cars | About 50 µs | About 41 µs |
+
+- The quicker car's lap was 2.9 to 3.4% shorter. From 32 or 40 m behind it often doesn't get to the slow car before the bend.
+- **Races of two laps aren't clean yet:** 18 overlaps in 8 races, with 176 passes. Most are in the hairpin, where several cars change their minds many times a second, so that what they announce to the others is worth little. Holding on to a move, more distance and more room were tried. Each only trades overlaps for passes or for wheels off the track. This is the main work of step 6.
+- **Moves need time.** Off the path, in 90% of the moves and at most, at the full pace: 4.2 and 9.4 m in moves of 1.5 s, 2.2 and 7.5 m in 2 s, 0.7 and 3.3 m in 3 s, and 0.4 and 1.1 m in 4 s. Without a move it is 0.5 m at most. The worst ones cross the whole track in a bend. So a move in a bend has to take 3 s or more, or be short.
+- Drivers have to count on the tow when they plan, or they don't pull out in time.
+
+**What step 2 showed,** so far only with stock Rust on the Mac. `lap check`, also over kerbs, and the hashes are the same as on `main`, and a line that is read back gives the practised plan to the last bit. Refused are a line of another track or car, a wrong number of rows, one that leaves the asphalt, a grip that practice can't give, and damaged files. `ci.sh` practises again and compares the file. It hasn't run yet, so nothing here is proved, and whether Rattle writes the same bytes is open.
+
+**Step 3 has to show:**
+
+- Every hash that today's checks print is unchanged. A car in a race that nobody is near has the same bits as one alone.
+- Two cars keep their momentum, and energy never grows in a blow. Swapped or mirrored cars give the same result.
+- Three cars in a row, a car pressed against a wall for 10 s, a banked road, a car on its roof, and one that flies over another.
+- 100,000 random blows without a fault, and never more than 5 cm inside each other afterwards, up to 130 m/s.
+
+**What step 3 showed,** with stock Rust on the Mac. The step is `sim::Together`, which keeps its room from tick to tick, and the tests are in `sim/sim/src/all/tests/together.rs`.
+
+- All hashes, `PHYSICS`, the laps and the drives over kerbs are the same as on `main`, and a car that nobody is near has the same bits as one alone.
+- Momentum is kept and energy never grew in 20,000 random blows. Swapped cars give the same blow to 1e-6 m/s.
+- 100,000 random blows at up to 130 m/s left no fault, and no car more than 5 cm inside another one. That test takes 90 s, so it only runs with `--ignored`.
+- Three in a row, 10 s against a wall, a bank, a car on its roof, one that flies over another, and the ABS in a tow all have a test.
+- In `simlab/race`, cars now really touch. 12 of 12 pairs still get through both bends, and 8 starts have no contact up to 550 m. Two races of two laps have 9 contacts, at up to 6.9 m/s.
+- One car's step takes as long as before, 1.7 µs, and beside a wall some 6% longer. Twelve cars take about 42 µs a tick. **Open:** all twelve in one pile that keeps pushing take 243 µs on average and 690 µs at most, which is above the limit for a tick in step 6.
+- A car that lands on another one is pushed off to the side, by 5 mm a tick, since blows are level.
+
+**Limits for step 6,** as a first proposal. `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.
+
+| | Limit |
+|---|---|
+| Contacts above 2 m/s, from the end of the first bend on | 1 a race on average, none above 5 m/s |
+| The same from the start to the end of the first bend | 2 a race on average |
+| The stranger is hit from behind | Never |
+| A car whose own lap is 3% quicker starts right behind another one | Past within 3 laps, and still ahead 300 m later, in 45 of 50 runs |
+| Two cars reach a bend side by side | Both get through without a contact above 1 m/s, in 48 of 50 runs |
+| Changes of mind, there and back | At most 4 a minute for each car |
+| No wheel on asphalt or a kerb | At most 1 s for each car and race |
+| Cars that are out | At most 1 in 100, and no fault at all |
+| One race over 20 laps | The same limits |
+| Time of a tick on the Linux PC, in Rattle's build | 100 µs on average, 300 µs in 99.9% of ticks, never above 500 µs |
+
+Rude scripts, all made so that the crash can be avoided:
+
+| Another car | Limit |
+|---|---|
+| Brakes fully at 55 m/s, 20 m ahead | No contact |
+| Stands on the line, in sight for 300 m | No contact |
+| Comes the wrong way at 30 m/s, with 4 m free beside it | No contact |
+| Weaves by 2 m to both sides every 4 s | None above 2 m/s |
+
+## 5. Shared changes
+
+| Where | What |
+|---|---|
+| `sim/chassis`, `sim/sim` | The share of the air, and `step_together`. The present `step` stays for one car. |
+| `types`, `backend` | `Light` gets four dark patches instead of one. With it change the C structs and their size checks, the uniform block and `light.glsl`. |
+| `game/model`, `tools/model/convert.py` | A mark for the car's paint, and a new version of the `.model` file |
+| `tools/check_packages.py` | Rules for `sim/driver`, `sim/racecraft`, `sim/race` and `sim/race/tape`, which has the recordings. The rule for `sim/` doesn't let them use each other or `sim/timing`. |
+| `sim/stock.sh`, `ci.sh`, `tools/windows/build` | The new crates and the program `simlab/race`: its verdict, both compilers, and Windows, which takes the crates from `stock.sh` |
+| `game/src/measure.rs`, `game/src/looks.rs` | Scenes with 12 cars |
+| `docs/CONVENTIONS.md` | In a race, what changes the next tick is in the race's state and not only in `sim::State`. Its seed comes in as data, so "no random numbers" still holds. |
+| `docs/PLAN.md` | M4 before M3 |
+| Car and track files, settings of the time trial, kept laps, format 4 | Nothing |
+| The port to macOS, on branch `macos` | It changes `sim/stock.sh` too. Whoever comes second merges that. |
+
+`sim/racecraft` is a crate of its own, since the driver has about 1,460 lines already.
+
+## 6. How the owner accepts it
+
+1. **First test version:** follow the opponent for a lap, then lean on it, hit it from behind, and brake in front of it. Do blows feel like two cars of a ton each? Does the tow help enough to notice?
+2. **Second test version:** three races of five laps, from the back, the middle and the front. Did somebody drive into you who shouldn't have? Could you pass, and were you passed? Is the suggested strength right?
+3. Go off, get put back, pause during the lights, and quit in the middle of a race. Is that what you expected?
+
+## 7. Risks
+
+| Risk | Response |
+|---|---|
+| Racecraft takes far longer than the rest | Step 1 tells before anything depends on it. Defence can wait until after the second test version. Fewer than 11 opponents would change decision 2, so that is the owner's to say. |
+| The start: with the simple rule, cars only got into each other there | Each car keeps its column until there is room on the line. The start has a limit of its own. |
+| The track is hard to pass on: every car has the same speed on the straight | The tow, and the spread of strengths. The hairpin was laid out for it. If both aren't enough, the tow gets stronger. |
+| Contact changes how a single car drives | It has its own way through the code, and all hashes are compared |
+| Many cars in one heap take too long for a tick | Heaps of 12 cars are among the measured cases. The rounds have an upper limit. |
+| 12 detailed cars are too slow on weak cards | Drawing together, less detail far away, then a simpler model |
+| Contact makes a car climb or spin wildly | Impulses act level, unless the first test version shows that it looks wrong |
+| Good numbers, but no fun | Two test versions, the first before racecraft is built |
+
+## 8. Decisions
+
+Made by the owner on 2026-12-24:
+
+1. **M4 comes before M3.** Opponents need nothing from the wheels.
+2. **Up to 11 opponents.** The straight before the line has room for 12 cars.
+3. **Honest opponents.** They have the same car and physics as the player, and nobody is sped up or slowed down to keep the field together.
+4. **No damage and no penalties in M4.** A blow costs time by itself, and a shortcut only shows as an invalid lap. This is looked at again after the second test version.

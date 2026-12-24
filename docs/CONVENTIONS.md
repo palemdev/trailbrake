@@ -26,6 +26,7 @@ session                                          runs input and sim on a thread
 tb_backend | view  settings  audio  store  model | simlab
            |       hud  menu  input  setups      | car_file  codec  trace
            |       canvas                        |
+           |                                     | driver
            |                                     | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
 math
@@ -50,7 +51,7 @@ The same program with the same inputs gives the same bits, and stock Rust gives 
 
 - Call `elementary::sin`, `cos`, `atan` and `atan2` instead of the methods of `f64`, and use no `tan`, `exp`, `powf` or `mul_add`. `sqrt` is fine.
 - Read no clock, no file and no random numbers, and don't depend on the order of a hash map.
-- Everything that changes the next tick is in `sim::State`, and `sim/sim/src/all/hash.rs` hashes each field. `sim/replay/src/all/fields.rs` names each one too, so that recordings hold it.
+- Everything that changes the next tick is in `sim::State`, also with several cars in `sim::Together`, and `sim/sim/src/all/hash.rs` hashes each field. `sim/replay/src/all/fields.rs` names each one too, so that recordings hold it.
 - `simlab/physics` tells when a change makes the car drive differently, or times laps differently. `ci.sh` then fails until you run `physics rounding` or `physics driving`, as it explains. The second one ends the players' best times, so say so in the commit. After a merge of two such changes, run it once more.
 - `a + b + c` in another order has other last bits. If you rewrite a formula, compare the hashes of `simlab hashes`, and say so if they change.
 
@@ -61,6 +62,8 @@ A tyre that warms and wears changes the car during a test. So `simlab`, its prog
 ## Data files
 
 [text/src/all.rs](../text/src/all.rs) shows the format with an example, and [roadster.car](../content/cars/roadster.car) is a real file. Units are SI. Write above each value where it comes from, with the calculation. Code reads a file with `tb_text::read`, asks for each field once, checks ranges with `Reader::refuse`, and is tested with mutated files, as in [car_file](../sim/car_file/src/all/tests.rs).
+
+`content/tracks/NAME.line` is the practised line for `NAME.track`, which the opponents drive. It belongs to one track and one car, and names both by a digest. After a change to the track, the car, the physics or the driver, `ci.sh` says if the line is another one now, and what to do.
 
 ## Setups of the car
 

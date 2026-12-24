@@ -11,6 +11,7 @@ use tyre::{MagicFormula, Rubber, Tread, TyreInput, TyreModel, TyreOutput, TyreSt
 use super::compose::{heat_of, step as step_parts, Aiding, Drive, Grip, Parts};
 use super::*;
 
+mod together;
 mod touching;
 mod treads;
 

@@ -71,6 +71,7 @@ typedef struct TbImage {
 
 typedef enum TbMemory {
     TB_MEMORY_GPU,      // device local if possible, not mapped
+    TB_MEMORY_CARD,     // device local or none: what the graphics card draws to is far too slow anywhere else
     TB_MEMORY_UPLOAD,   // the CPU writes it in order
     TB_MEMORY_READBACK, // the CPU reads it
 } TbMemory;
@@ -78,10 +79,10 @@ typedef enum TbMemory {
 // These three leave `out` zeroed on failure. The destroy functions accept a zeroed object and zero it.
 int32_t tb_gfx_buffer_create(VkDeviceSize size, VkBufferUsageFlags usage, TbMemory memory, TbBuffer *out);
 int32_t tb_gfx_image_create(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples,
-                            VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out);
+                            VkImageUsageFlags usage, VkImageAspectFlags aspect, TbMemory memory, TbImage *out);
 // The same as an array of `layers` images, whose view shows them all. 0 is one image that is no array.
 int32_t tb_gfx_layers_create(VkExtent2D extent, uint32_t layers, VkFormat format, VkSampleCountFlagBits samples,
-                             VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out);
+                             VkImageUsageFlags usage, VkImageAspectFlags aspect, TbMemory memory, TbImage *out);
 void tb_gfx_buffer_destroy(TbBuffer *buffer);
 void tb_gfx_image_destroy(TbImage *image);
 void tb_gfx_memory_shutdown(void); // frees every block
@@ -382,7 +383,7 @@ void tb_gfx_pipeline_shutdown(void);
 
 // ---- Swapchain and rendering -----------------------------------------------------------------
 
-int32_t tb_gfx_attachments_create(VkExtent2D extent, TbAttachments *out);
+int32_t tb_gfx_attachments_create(VkExtent2D extent, TbMemory memory, TbAttachments *out);
 void tb_gfx_attachments_destroy(TbAttachments *attachments);
 
 int32_t tb_gfx_map_sampler_create(void);
@@ -403,7 +404,8 @@ void tb_gfx_offscreen_free(void); // all but the context
 
 // ---- Quality ---------------------------------------------------------------------------------
 
-const TbLevel *tb_gfx_level(void);         // the one in use
+const TbLevel *tb_gfx_level(void);
+TbMemory tb_gfx_level_memory(void); // for the images whose size depends on the settings         // the one in use
 TbSettings tb_gfx_settings_wanted(void);   // as asked, with numbers in place of "automatic"
 bool tb_gfx_settings_lack_memory(void);
 VkExtent2D tb_gfx_world_extent(VkExtent2D extent); // for a final image of this size

@@ -18,6 +18,12 @@ const TbLevel *tb_gfx_level(void) {
     return &LEVELS[tb_gfx.used.quality];
 }
 
+// A card whose memory is full can draw to the computer's, but far too slowly. So a level above the lowest counts as one
+// that doesn't fit then. The lowest takes what it gets, since there is nothing below it.
+TbMemory tb_gfx_level_memory(void) {
+    return tb_gfx.is_discrete && tb_gfx.used.quality > TB_QUALITY_LOW ? TB_MEMORY_CARD : TB_MEMORY_GPU;
+}
+
 static uint32_t scale_for(uint32_t quality) {
     if (tb_gfx.asked.scale != 0) {
         return tb_gfx.asked.scale;
@@ -116,7 +122,7 @@ int32_t tb_gfx_settings_apply(void) {
         code = tb_gfx_maps_create(side, &maps);
     }
     if (code == TB_OK && new_attachments) {
-        code = tb_gfx_attachments_create(tb_gfx.chain.extent, &attachments);
+        code = tb_gfx_attachments_create(tb_gfx.chain.extent, tb_gfx_level_memory(), &attachments);
     }
     if (code != TB_OK) {
         tb_gfx_maps_destroy(&maps);

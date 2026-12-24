@@ -8,7 +8,7 @@ int32_t tb_gfx_maps_create(uint32_t side, TbMaps *out) {
     *out = (TbMaps){.side = side};
     int32_t code = tb_gfx_layers_create((VkExtent2D){side, side}, TB_SHADOW_MAPS, MAP_FORMAT, VK_SAMPLE_COUNT_1_BIT,
                                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                        VK_IMAGE_ASPECT_DEPTH_BIT, &out->image);
+                                        VK_IMAGE_ASPECT_DEPTH_BIT, tb_gfx_level_memory(), &out->image);
     for (uint32_t i = 0; i < TB_SHADOW_MAPS && code == TB_OK; i++) {
         const VkImageViewCreateInfo view = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,

@@ -60,13 +60,18 @@ grep -q ' 0 dropped, 0 faults,' "$log" || fail "the drive dropped ticks or had f
 recording=$(ls "$folder"/recordings/*.replay)
 bazel-bin/sim/replay/tool/tool play "$recording" --on $track | tail -n 1 | sed 's/^/  played back on Linux: /'
 
-echo "== settings that are read, kept and saved"
+echo "== settings that are read, kept and saved, and a car whose folders stand between backslashes"
 printf '[controls]\r\nrumble = loud\r\nmouse_speed = 150\r\n' > "$folder/settings.txt"
 cp "$folder/settings.txt" "$made/settings-before.txt"
+# The model beside the car counts before the game's own, and shows that it was found by being damaged.
+mkdir "$folder/cars"
+cp content/cars/roadster.car "$folder/cars/mine.car"
+echo nonsense > "$folder/cars/roadster.model"
 # The script switches ABS and traction control.
-drives --script aids --frames 1425 ||
+drives --script aids --frames 1425 --car "Z:${folder//\//\\}\\cars\\mine.car" ||
     { cat "$log" >&2; fail "the drive ended with $?"; }
 grep -q "settings.txt, line 2: .rumble. needs a number" "$log" || fail "the log doesn't tell a wrong line of the settings"
+grep -q "cars.roadster.model can't be used" "$log" || fail "the model beside the car wasn't found"
 cmp "$folder/settings.txt.damaged" "$made/settings-before.txt" || fail "there is no copy of the damaged settings"
 for line in "rumble = 100" "mouse_speed = 150"; do
     grep -qx "$line" "$folder/settings.txt" || fail "\"$line\" isn't in the settings"

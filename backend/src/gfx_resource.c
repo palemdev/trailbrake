@@ -210,7 +210,7 @@ static int32_t texture_upload(TbTexture *texture, VkExtent2D extent, const uint8
     VkDeviceSize size = (VkDeviceSize)extent.width * extent.height * 4;
     int32_t code = tb_gfx_image_create(extent, VK_FORMAT_R8G8B8A8_SRGB, VK_SAMPLE_COUNT_1_BIT,
                                        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                       VK_IMAGE_ASPECT_COLOR_BIT, &texture->image);
+                                       VK_IMAGE_ASPECT_COLOR_BIT, TB_MEMORY_GPU, &texture->image);
     if (code == TB_OK && !texture->set) {
         const VkDescriptorSetAllocateInfo info = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,

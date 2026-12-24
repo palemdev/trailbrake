@@ -29,14 +29,14 @@ static int32_t world_set_create(TbAttachments *out) {
     return TB_OK;
 }
 
-int32_t tb_gfx_attachments_create(VkExtent2D final, TbAttachments *out) {
+int32_t tb_gfx_attachments_create(VkExtent2D final, TbMemory memory, TbAttachments *out) {
     const VkExtent2D extent = tb_gfx_world_extent(final);
     *out = (TbAttachments){.extent = extent};
     int32_t code = TB_OK;
     if (tb_gfx.used.scale < 100) {
         code = tb_gfx_image_create(extent, tb_gfx.format, VK_SAMPLE_COUNT_1_BIT,
                                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                   VK_IMAGE_ASPECT_COLOR_BIT, &out->world);
+                                   VK_IMAGE_ASPECT_COLOR_BIT, memory, &out->world);
         if (code == TB_OK) {
             code = world_set_create(out);
         }
@@ -44,13 +44,13 @@ int32_t tb_gfx_attachments_create(VkExtent2D final, TbAttachments *out) {
     if (code == TB_OK && tb_gfx.samples != VK_SAMPLE_COUNT_1_BIT) {
         code = tb_gfx_image_create(extent, tb_gfx.format, tb_gfx.samples,
                                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
-                                   VK_IMAGE_ASPECT_COLOR_BIT, &out->colour);
+                                   VK_IMAGE_ASPECT_COLOR_BIT, memory, &out->colour);
     }
     if (code == TB_OK) {
         code = tb_gfx_image_create(
             extent, VK_FORMAT_D32_SFLOAT, tb_gfx.samples,
             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
-            VK_IMAGE_ASPECT_DEPTH_BIT, &out->depth);
+            VK_IMAGE_ASPECT_DEPTH_BIT, memory, &out->depth);
     }
     if (code != TB_OK) {
         tb_gfx_attachments_destroy(out);
@@ -372,12 +372,19 @@ static int32_t chain_create(const VkSurfaceCapabilitiesKHR *surface, VkExtent2D 
     }
     tb_gfx.chains_created++;
     result = chain_fill(&chain);
-    code = result == VK_SUCCESS ? tb_gfx_attachments_create(extent, &chain.attachments)
+    code = result == VK_SUCCESS ? tb_gfx_attachments_create(extent, tb_gfx_level_memory(), &chain.attachments)
                                 : chain_fail(result, "setting up the swapchain");
+    if (result == VK_SUCCESS && code == TB_ERR_GRAPHICS && tb_gfx.retired_count > 0) {
+        // The images of the old size are still there. The settings would stay low for good, so those go first.
+        code = retired_collect(TB_ACQUIRE_TIMEOUT);
+        if (code == TB_OK) {
+            code = tb_gfx_attachments_create(extent, tb_gfx_level_memory(), &chain.attachments);
+        }
+    }
     while (result == VK_SUCCESS && code == TB_ERR_GRAPHICS && tb_gfx.used.quality > TB_QUALITY_LOW) {
         code = tb_gfx_settings_lower();
         if (code == TB_OK) {
-            code = tb_gfx_attachments_create(extent, &chain.attachments);
+            code = tb_gfx_attachments_create(extent, tb_gfx_level_memory(), &chain.attachments);
         }
     }
     if (code != TB_OK) {

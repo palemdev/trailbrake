@@ -121,7 +121,9 @@ static bool allocate_from_type(const VkMemoryRequirements *need, uint32_t type, 
 
 static int32_t allocate(const VkMemoryRequirements *need, TbMemory memory, bool images, TbAlloc *out) {
     VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-    VkMemoryPropertyFlags required = memory == TB_MEMORY_GPU ? 0 : host;
+    VkMemoryPropertyFlags required = memory == TB_MEMORY_GPU    ? 0
+                                     : memory == TB_MEMORY_CARD ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+                                                                : host;
     VkMemoryPropertyFlags preferred = memory == TB_MEMORY_GPU        ? VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
                                       : memory == TB_MEMORY_READBACK ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT
                                                                      : 0;
@@ -229,12 +231,12 @@ void tb_gfx_buffer_destroy(TbBuffer *buffer) {
 }
 
 int32_t tb_gfx_image_create(VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples,
-                            VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out) {
-    return tb_gfx_layers_create(extent, 0, format, samples, usage, aspect, out);
+                            VkImageUsageFlags usage, VkImageAspectFlags aspect, TbMemory memory, TbImage *out) {
+    return tb_gfx_layers_create(extent, 0, format, samples, usage, aspect, memory, out);
 }
 
 int32_t tb_gfx_layers_create(VkExtent2D extent, uint32_t layers, VkFormat format, VkSampleCountFlagBits samples,
-                             VkImageUsageFlags usage, VkImageAspectFlags aspect, TbImage *out) {
+                             VkImageUsageFlags usage, VkImageAspectFlags aspect, TbMemory memory, TbImage *out) {
     *out = (TbImage){0};
     VkImageCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
@@ -256,7 +258,7 @@ int32_t tb_gfx_layers_create(VkExtent2D extent, uint32_t layers, VkFormat format
     }
     VkMemoryRequirements need;
     vkGetImageMemoryRequirements(tb_gfx.device, out->handle, &need);
-    int32_t code = allocate(&need, TB_MEMORY_GPU, true, &out->alloc);
+    int32_t code = allocate(&need, memory, true, &out->alloc);
     if (code == TB_OK) {
         result = vkBindImageMemory(tb_gfx.device, out->handle, out->alloc.memory, out->alloc.offset);
         code = result == VK_SUCCESS ? TB_OK : tb_gfx_fail(result, "vkBindImageMemory");

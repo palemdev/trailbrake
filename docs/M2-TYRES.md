@@ -176,7 +176,7 @@ New checks:
 | **From the time trial** | The three values per wheel in its path, and "unknown" instead of 0 for older paths, which the display then leaves out. After R, tyres are new, and warm unless the player wants them cold. A cold start only ever costs time, so it doesn't split the table of laps. After an hour without R, wear costs about 0.2 s a lap. |
 | **From the setup** | No tyre value is a setup value. A change of setup fits a new set. |
 | **From the kerbs** | One contact point per wheel, as planned there. Its grip per ground and our factor multiply. |
-| **From the menus** | A setting on the Driving page, "Tyres at the start": warm or cold, warm by default, saved. Until the menus are merged, the option `--cold-tyres` sets it. |
+| **From the menus** | A setting on the Driving page, "Tyres at the start": warm or cold, warm by default, saved. The option `--cold-tyres` sets it for one run. |
 | **From the looks** | Nothing |
 
 ## 6. Acceptance by the owner
@@ -233,4 +233,4 @@ These agree with section 1, so the steering help stays as it is. `simlab/check/c
 
 - The range of full grip begins at 35 °C instead of 40.
 - The check of loose ground compares only the core, as planned, and not wear. On grass the driven wheels spin all the time and on asphalt hardly, so they wear more there.
-- `PHYSICS` and the setting in the menus wait for the time trial and the menus to be merged. Until then there is the option `--cold-tyres`.
+- `PHYSICS` waits for the time trial to be merged. The setting in the menus came with the setups.

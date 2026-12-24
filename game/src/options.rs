@@ -53,6 +53,7 @@ pub struct Options {
     pub aids: Aids,
     /// The same for automatic shifting.
     pub is_automatic: bool,
+    /// `Cold` for this run. The settings say so otherwise.
     pub new_tyres: NewTyres,
     pub mute: bool,
     pub window: bool,

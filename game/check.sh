@@ -431,9 +431,10 @@ handed by-pad --data "$player"
 finish by-pad 0
 is_set "abs = off" "by the gamepad"
 is_set "volume = 90" "by the gamepad"
-# With the keys: the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by that, and 1
-# switches ABS on, since it was off.
-{ taps 3400:key:81 3500:key:81 3600:key:40 3800:key:78 3900:key:81 4000:key:79 4200:key:78 4250:key:78 4300:key:81 4350:key:81 \
+# With the keys: cold tyres, the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by
+# that, and 1 switches ABS on, since it was off.
+{ taps 3400:key:81 3500:key:81 3600:key:40 3650:key:81 3700:key:81 3750:key:81 3800:key:79 3850:key:78 \
+      3900:key:81 4000:key:79 4200:key:78 4250:key:78 4300:key:81 4350:key:81 \
       4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
   printf '%s\n' "5200 key 44 1" "7000 quit 0 0"; } > "$out/by-keys.hands"
 handed by-keys --data "$player" --recordings "$out/recordings"
@@ -441,7 +442,11 @@ finish by-keys 1700
 replays by-keys 0
 expect "$(state "$(sed -n 's/^recording: //p' "$out/by-keys")" 1500 y) > -39" "the new key for the throttle doesn't drive"
 [ "$(switches by-keys ABS)" = "on " ] || fail "ABS went $(switches by-keys ABS)"
-for line in "speed_unit = mph" "throttle = 44, 82" "abs = on" "volume = 90"; do is_set "$line" "by the keys"; done
+after=$(tyre "$(sed -n 's/^recording: //p' "$out/by-keys")" 1)
+holds "a > 19.9 && a < 20.5" "a first drive after cold tyres were set"
+for line in "new_tyres = cold" "speed_unit = mph" "throttle = 44, 82" "abs = on" "volume = 90"; do
+    is_set "$line" "by the keys"
+done
 # The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
 # A picture of each page by --picture shows where these are.
 mouse=()

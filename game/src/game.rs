@@ -14,7 +14,7 @@ use crate::{complain, say};
 use audio::Volumes;
 use input::{Control, Devices};
 use menu::{Answer, Device};
-use session::{Jump, Reading, Session, Timing};
+use session::{Jump, NewTyres, Reading, Session, Timing};
 use settings::{Keeper, Names, Opened, Setting, Settings, Values};
 use setups::{Dressed, Outcome, Setups};
 use std::time::Duration;
@@ -54,6 +54,8 @@ pub struct Game<'a> {
     pub settings: Settings,
     /// Those that hold already. `None` before the first frame.
     applied: Option<Values>,
+    /// What the session was told.
+    new_tyres: NewTyres,
     keeper: Keeper,
     store: Store,
     pub setups: Setups,
@@ -111,6 +113,7 @@ impl<'a> Game<'a> {
             reloads: 0,
             notice: Notice::new(),
             applied: None,
+            new_tyres: new_tyres(settings.present()),
             keeper,
             store,
             setups,
@@ -403,8 +406,22 @@ impl<'a> Game<'a> {
             self.warn(complaint);
         }
         self.follow_setups(is_before_drive);
+        self.follow_new_tyres(is_before_drive);
         self.notice.pass(self.painter.hud(), frame_time);
         Ok(())
+    }
+
+    /// A car that waits for its first drive already has tyres, and gets others by beginning anew.
+    fn follow_new_tyres(&mut self, is_before_drive: bool) {
+        let new_tyres = new_tyres(self.settings.present());
+        if new_tyres == self.new_tyres {
+            return;
+        }
+        self.new_tyres = new_tyres;
+        self.session.set_new_tyres(new_tyres);
+        if is_before_drive {
+            self.session.begin();
+        }
     }
 
     /// It is told until the car stands again, since nothing but the driver's command gets it up.
@@ -547,6 +564,11 @@ impl<'a> Game<'a> {
             }
         }
     }
+}
+
+/// How warm the tyres of the next new set are.
+pub fn new_tyres(values: &Values) -> NewTyres {
+    if values.choice(Setting::NewTyres) == 1 { NewTyres::Cold } else { NewTyres::Warm }
 }
 
 fn volumes(values: &Values) -> Volumes {

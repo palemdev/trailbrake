@@ -451,3 +451,34 @@ fn ribs_shake_neither_the_shadows_nor_the_camera() {
         }
     }
 }
+
+#[test]
+fn a_camera_beside_the_track_looks_after_the_car() {
+    let mut viewer = on_scenery();
+    let post = vec3(10.0, 20.0, 9.0);
+    viewer.set_post(Some(post));
+    let mut sizes = Vec::new();
+    // Past the camera, and up to 180 m away. From any angle that the usual camera has.
+    for x in [-150.0, -40.0, 0.0, 10.0, 60.0, 190.0] {
+        let mut snapshot = moved(&at_rest(), vec3(x, 0.0, 7.0));
+        snapshot.epoch = 50;
+        viewer.next_angle();
+        let picture = look(&mut viewer, &snapshot, FRAME);
+        assert!(is_finite(&picture) && are_near(eye_of(&picture, &snapshot), post, 1e-4));
+        assert!(viewer.eye() == Some(post));
+        let middle = snapshot.body.position - post;
+        let (across, upward, _) = project(&picture.camera, middle);
+        assert!(near(across, 0.0, 1e-4) && near(upward, 0.0, 1e-4));
+        let (_, above, _) = project(&picture.camera, middle + vec3(0.0, 0.0, 1.0));
+        // Down is positive in a picture.
+        sizes.push(-above);
+        // The driver is there, also if the usual camera is in the cockpit, and shadows are around the car.
+        let near_car = picture.draws.iter().filter(|draw| WHEELS.contains(&draw.mesh)).count();
+        assert!(near_car == 4 && picture.draws.iter().all(|draw| draw.flags & Draw::UNSEEN == 0));
+    }
+    // A metre is a third of the way from the middle to the top, wherever the car is.
+    assert!(sizes.iter().all(|size| near(*size, 1.0 / 3.2, 0.03)));
+    viewer.set_post(None);
+    let snapshot = moved(&at_rest(), vec3(0.0, 0.0, 7.0));
+    assert!(!are_near(eye_of(&look(&mut viewer, &snapshot, FRAME), &snapshot), post, 1.0));
+}

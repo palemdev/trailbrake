@@ -56,6 +56,15 @@ fn check(track: &Track) -> Result<(), String> {
     let start = Instant::now();
     let pieces = track.pieces();
     println!("the picture took {} ms", start.elapsed().as_millis());
+    let start = Instant::now();
+    let posts = track.posts();
+    println!("{} cameras beside the track took {} ms", posts.len(), start.elapsed().as_millis());
+    for (i, post) in posts.iter().enumerate() {
+        let to = posts.get(i + 1).map_or(track.info().length, |next| next.from);
+        let mut near = Segment::UNKNOWN;
+        let place = track.place(post.eye, &mut near).map_or((0.0, 0.0), |place| (place.distance, place.offset));
+        println!("  {:.0} to {:.0} m from {:.0} m, {:.1} m to the left", post.from, to, place.0, place.1);
+    }
     let (mut vertices, mut triangles, mut most) = (0, 0, 0);
     let mut widest: f64 = 0.0;
     for piece in &pieces {

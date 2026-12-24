@@ -36,14 +36,14 @@ pub(super) struct Shadows {
 }
 
 impl Shadows {
-    /// `car` is on or near the ground, and in the world.
-    pub fn new(car: Vec3, eye: &Eye) -> Shadows {
+    /// `car` is on or near the ground, and in the world. A camera that `is_far` from it sees little but what is around it.
+    pub fn new(car: Vec3, eye: &Eye, is_far: bool) -> Shadows {
         let right = UP.cross(SUN).normalized_or(UP);
         let axes = [right, SUN.cross(right), SUN];
         let level = vec3(eye.forward.x, eye.forward.y, 0.0);
         let map = |i: usize| {
             let half = HALVES[i];
-            let around = if i == 0 { car } else { vec3(eye.position.x, eye.position.y, car.z) + level * AHEAD[i] };
+            let around = if i == 0 || is_far { car } else { vec3(eye.position.x, eye.position.y, car.z) + level * AHEAD[i] };
             let step = 2.0 * half / TEXELS;
             let snapped = |axis: Vec3| (around.dot(axis) / step).round() * step;
             let middle = vec3(snapped(axes[0]), snapped(axes[1]), snapped(axes[2]));

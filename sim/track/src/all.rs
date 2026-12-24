@@ -11,6 +11,7 @@ mod land;
 mod line;
 mod locate;
 mod picture;
+mod posts;
 mod range;
 mod read;
 mod ribs;
@@ -20,6 +21,7 @@ mod tests;
 mod walls;
 
 use math::{Vec3, vec3};
+pub use posts::{post_for, Post};
 use surface::Ground as Lay;
 use tb_text::TextError;
 use tb_types::{Barrier, Ground, Road, Segment, Shape, SurfaceKind, TrackInfo, TrackPoint, Under};
@@ -136,6 +138,11 @@ impl Track {
             base,
             surface: surface::surface(self.lay.kind(at, across)),
         }
+    }
+
+    /// Cameras beside the track, for a lap that is watched. It takes some 100 ms.
+    pub fn posts(&self) -> Vec<Post> {
+        posts::all(self)
     }
 
     /// Everything that stands still: asphalt with its lines, kerbs, grass, gravel, walls and what is beside the track.

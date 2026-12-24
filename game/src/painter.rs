@@ -5,7 +5,7 @@ use math::{UP, Vec3, ZERO};
 use session::Reading;
 use tb_backend::{Backend, Error};
 use tb_types::{Aids, CarInfo, Finish, LapTimes, Material, Mesh, Phase, Quad, Shape, Texture};
-use track::Track;
+use track::{post_for, Post, Track};
 use view::{Angle, Ghost, Picture, Placed, Viewer, World};
 
 use crate::bodywork::{Body, CarShapes};
@@ -19,6 +19,8 @@ pub struct Look {
     hud: Hud,
     meshes: view::CarShapes<Mesh>,
     pub body: Body,
+    /// The camera is beside the track.
+    is_beside: bool,
 }
 
 pub struct Painter {
@@ -34,6 +36,8 @@ pub struct Painter {
     track: Option<Track>,
     scenery: Vec<Placed>,
     outline: Vec<Vec3>,
+    /// Cameras beside the track.
+    posts: Vec<Post>,
     /// Of every display.
     pub style: Style,
 }
@@ -62,6 +66,7 @@ impl Painter {
             track: None,
             scenery: Vec::new(),
             outline: Vec::new(),
+            posts: Vec::new(),
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
         };
         painter.own.set_up(&painter.scenery, &painter.outline);
@@ -80,6 +85,7 @@ impl Painter {
 
     /// The track's picture, and points of its centreline for the map. Without any, there is a plane and no map.
     pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, outline: Vec<Vec3>) {
+        self.posts = track.posts();
         self.track = Some(track);
         self.scenery = scenery;
         self.outline = outline;
@@ -140,10 +146,15 @@ impl Painter {
         self.car_meshes
     }
 
-    /// The next camera on another drive's car. That on the session's stays.
+    /// The next camera on another drive's car, of which the last one is beside the track. That on the session's stays.
     pub fn next_angle_on_guest(&mut self) {
         if let Some(guest) = &mut self.guest {
-            guest.viewer.next_angle();
+            if guest.viewer.angle() == ANGLES[ANGLES.len() - 1] && !guest.is_beside && !self.posts.is_empty() {
+                guest.is_beside = true;
+            } else {
+                guest.is_beside = false;
+                guest.viewer.next_angle();
+            }
         }
     }
 
@@ -184,6 +195,8 @@ impl Painter {
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
         look.viewer.set_ghost(seen.ghost.clone());
+        let post = latest.place.filter(|_| look.is_beside).and_then(|place| post_for(&self.posts, place.distance));
+        look.viewer.set_post(post.map(|post| post.eye));
         let picture = match &self.track {
             Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size),
             None => look.viewer.look(previous, latest, *share, camera_time, size),
@@ -212,7 +225,7 @@ pub struct Seen<'a> {
 
 impl Look {
     fn new(car: &CarInfo, meshes: view::CarShapes<Mesh>, body: Body, letters: Texture, world: &World<Mesh>) -> Look {
-        Look { viewer: Viewer::new(car, meshes.clone(), *world), hud: Hud::new(car, letters), meshes, body }
+        Look { viewer: Viewer::new(car, meshes.clone(), *world), hud: Hud::new(car, letters), meshes, body, is_beside: false }
     }
 
     /// All that the viewer and the display know apart from the car.
@@ -224,6 +237,7 @@ impl Look {
     /// From the same angle.
     fn look_as(&mut self, other: &Look) {
         turn_to(&mut self.viewer, other.viewer.angle());
+        self.is_beside = other.is_beside;
     }
 }
 

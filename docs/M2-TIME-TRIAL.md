@@ -1,6 +1,6 @@
 # M2: time trial, ghosts and replays
 
-Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 6. The owner hasn't tried 5 and 6 yet. Step 7, the camera beside the track, is left.
+Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 8. The owner hasn't tried steps 5 to 7 yet.
 
 ## Overview
 
@@ -149,7 +149,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 - **Every jump, in the path or by the player, is a new epoch,** so cameras and sound begin afresh. The cameras' springs go by the replay's time.
 - **It holds the path as it was when opened,** and the car's `CarInfo` from the file. So F5, or a reload that ends meanwhile, changes only the paused drive. The menus' loop gives picture and sound the session's car again at the end.
 - **The track** has to have the same number as the file's, or the lap can't be watched and the list says why.
-- **Beside the track**: posts 2 m high inside the walls, on the outside of bends, about every 150 m. The camera turns with the car and zooms so that it keeps its size. The game works the posts out from the track and gives them to `view`, which doesn't know tracks. Driving doesn't offer this camera.
+- **Beside the track**: posts 2 m high inside the walls, rather on the outside of bends, about every 170 m. The camera turns with the car and zooms so that it keeps its size. `Track::posts` works them out, by whether one sees the car from there over hills and past walls until the next post takes over. `view` gets the place alone, since it doesn't know tracks. It is the last one of "Next camera" while a lap or a drive is watched, and driving doesn't offer it.
 
 ### The display
 
@@ -171,7 +171,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | 4. Ghost and gap from memory, after the menus' step 1 | `game/laps` | The best lap of this run | `check.sh`: laps valid, invalid, with a reset, a recovery, F5 and a pause. **Done. First test version.** |
 | 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/laps` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a disk that can't be written, and quitting right after the line. **Done.** |
 | 6. List and player, after the menus' step 3 | `game/src/screens/` | The section above, with today's cameras | A script goes through every state and overlap. Each moment equals the drive's snapshot within step 1's limits. **Done. Second test version.** |
-| 7. Beside the track | `game/view`, `game/src` | The posts and the camera | From each post the car is in sight until the next one takes over |
+| 7. Beside the track | `sim/track`, `game/view`, `game/src` | The posts and the camera | From each post the car is in sight until the next one takes over. **Done:** 25 posts on the Falkenbruchring. |
 | 8. Review, **done for steps 5 and 6**: ten defects and 20 planted bugs that no test noticed, all mended or tested | All | An agent that hasn't worked on it plants bugs, which the checks have to notice | `ci.sh`, `game/check.sh`, `tools/windows/check --window` with a lap file that Linux wrote |
 
 ## 5. Shared changes

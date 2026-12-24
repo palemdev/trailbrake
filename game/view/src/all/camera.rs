@@ -99,6 +99,16 @@ pub(super) fn standing<R: Road>(tripod: &Tripod, body: &Body, site: &Site<R>) ->
     Eye::new(position, site.height(position), forward, turn.rotate(UP), degrees(tripod.field))
 }
 
+/// Half of the height that a camera beside the track shows at the car, in m.
+const SHOWN: f64 = 3.2;
+
+/// At a place of the world. It turns with the car, and zooms so that the car keeps its size.
+pub(super) fn beside<R: Road>(place: Vec3, body: &Body, site: &Site<R>) -> Eye {
+    let way = body.position - place;
+    let field = 2.0 * (SHOWN / way.length().max(1.0)).atan();
+    Eye::new(place, site.height(place), way, UP, clamp(field, degrees(1.5), degrees(75.0)))
+}
+
 pub(super) struct Lens {
     /// How far from the picture's middle, in halves of its width and height, a point is whose offset is as large as
     /// its depth.

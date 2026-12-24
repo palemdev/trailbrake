@@ -1,7 +1,7 @@
 //! The loop of the main thread, which owns the window. The car runs on the thread of `session`.
 
 use crate::files::{stem, Making, NewCar, NewTrack};
-use crate::game::Game;
+use crate::game::{new_tyres, Game};
 use crate::loading::{self, Loaded};
 use crate::options::Options;
 use crate::painter::{graphics, Painted, Painter};
@@ -89,6 +89,7 @@ fn driven(
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
     let label = |track| Label { track, track_name, program: options.name.clone() };
     let own = Worn { car, file, info };
+    let new_tyres = new_tyres(opened.settings.present());
     let (session, writer, info) = match track {
         Some(making) => {
             // The backend tells of each gamepad once, and that is now.
@@ -105,12 +106,12 @@ fn driven(
             }
             let (tape, writer) = recording::start(&options.recordings, label(track_file));
             let Worn { car, file, info } = first(own, &mut setups, &store);
-            (Session::start(car, file, options.new_tyres, track, tape, waits), writer, info)
+            (Session::start(car, file, new_tyres, track, tape, waits), writer, info)
         }
         None => {
             let (tape, writer) = recording::start(&options.recordings, label(TrackFile::none()));
             let Worn { car, file, info } = first(own, &mut setups, &store);
-            (Session::start(car, file, options.new_tyres, Plane::FLAT, tape, waits), writer, info)
+            (Session::start(car, file, new_tyres, Plane::FLAT, tape, waits), writer, info)
         }
     };
     let Some(session) = session else {

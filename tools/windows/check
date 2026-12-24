@@ -37,14 +37,21 @@ sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool "$made/work/replay_too
 [ "${1:-}" = --window ] || exit 0
 
 folder=$($wine --data)/Trailbrake
+# All worktrees share this Wine, and so the game's folder in it.
+exec 6> "$(dirname "$folder")/check.lock"
+flock 6
 log=$folder/log.txt
 rm -rf "$folder"
 picture=$made/drive.ppm
 
+# The time counts from when the invisible desktop is free. --mute is besides Wine's own silence, in case that ever fails.
+drives() {
+    tools/offscreen timeout -k 5 300 "$PWD/$wine" --inside "$PWD/$made/Trailbrake/Trailbrake.exe" --mute "$@"
+}
+
 echo "== a drive of 15 s"
-# --mute besides Wine's own silence, in case that ever fails.
-timeout -k 5 900 $wine --window $made/Trailbrake/Trailbrake.exe --mute --script drive --frames 900 \
-    --recordings "Z:$folder/recordings" --picture "Z:$PWD/$picture" || { cat "$log" >&2; fail "the drive ended with $?"; }
+drives --script drive --frames 900 --recordings "Z:$folder/recordings" \
+    --picture "Z:$PWD/$picture" || { cat "$log" >&2; fail "the drive ended with $?"; }
 sed 's/^/  /' "$log"
 grep -q ' 0 dropped, 0 faults,' "$log" || fail "the drive dropped ticks or had faults"
 [ "$(head -c 2 $picture)" = P6 ] || fail "there is no picture"
@@ -55,7 +62,7 @@ echo "== settings that are read, kept and saved"
 printf '[controls]\r\nrumble = loud\r\nmouse_speed = 150\r\n' > "$folder/settings.txt"
 cp "$folder/settings.txt" "$made/settings-before.txt"
 # The script switches ABS and traction control.
-timeout -k 5 900 $wine --window $made/Trailbrake/Trailbrake.exe --mute --script aids --frames 1425 ||
+drives --script aids --frames 1425 ||
     { cat "$log" >&2; fail "the drive ended with $?"; }
 grep -q "settings.txt, line 2: .rumble. needs a number" "$log" || fail "the log doesn't tell a wrong line of the settings"
 cmp "$folder/settings.txt.damaged" "$made/settings-before.txt" || fail "there is no copy of the damaged settings"

@@ -24,6 +24,7 @@ mod worn;
 
 use bodywork::Models;
 use options::{Options, Parsed, Task};
+use session::NewTyres;
 use settings::{Keeper, Opened, Setting};
 use std::io::Write;
 use std::process::ExitCode;
@@ -80,6 +81,9 @@ fn settled(options: &Options, store: &Store) -> Opened {
         if is_off {
             opened.settings.suppose(setting, 0.0);
         }
+    }
+    if options.new_tyres == NewTyres::Cold {
+        opened.settings.suppose(Setting::NewTyres, 1.0);
     }
     opened.settings.suppose_graphics(options.graphics);
     opened

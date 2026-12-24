@@ -70,8 +70,13 @@ bazel-bin/simlab/rig/rig all target/rig > target/rig.txt || { cat target/rig.txt
 tail -n 1 target/rig.txt
 
 echo "== Laps of the real track"
-bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track check > target/lap.txt || { cat target/lap.txt; exit 1; }
+bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track check line target/falkenbruch.line > target/lap.txt || { cat target/lap.txt; exit 1; }
 tail -n 1 target/lap.txt
+# The opponents drive this line, so it has to be the one of today's track, car and driver.
+cmp target/falkenbruch.line content/tracks/falkenbruch.line || {
+    echo "the practised line has changed: copy target/falkenbruch.line to content/tracks/ and commit it"
+    exit 1
+}
 bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track kerbs laps 4 check > target/lap-kerbs.txt || { cat target/lap-kerbs.txt; exit 1; }
 tail -n 1 target/lap-kerbs.txt
 

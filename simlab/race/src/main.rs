@@ -1,14 +1,13 @@
-//! An experiment for M4: can the driver of `simlab/lap` overtake? Cars go through each other, and that is counted.
+//! An experiment for M4: can the driver of `sim/driver` overtake? Cars go through each other, and that is counted.
 //!
-//!     race LINE solo SHARE            two flying laps alone
-//!     race LINE pass left|right|any   a quicker car behind a slower one, before the hairpin
-//!     race LINE beside hairpin|quick  two equal cars side by side into a bend
-//!     race LINE start CARS SEED LAPS  from the grid
-//!     race LINE tow                   what a tow is worth
-//!     race LINE moves SHARE           how far off its path a car gets in moves of 1.5 to 4 s
+//!     race solo SHARE            two flying laps alone
+//!     race pass left|right|any   a quicker car behind a slower one, before the hairpin
+//!     race beside hairpin|quick  two equal cars side by side into a bend
+//!     race start CARS SEED LAPS  from the grid
+//!     race tow                   what a tow is worth
+//!     race moves SHARE           how far off its path a car gets in moves of 1.5 to 4 s
 //!
-//! `LINE` is what `lap TRACK line FILE` writes. `lanes` at the end looks speeds up instead of working them out, and
-//! `trace` prints what happens.
+//! `lanes` at the end looks speeds up instead of working them out, and `trace` tells what led to each contact.
 
 mod field;
 mod road;
@@ -30,20 +29,22 @@ fn main() {
     let word = |i: usize| words.get(i).map_or("", |word| word.as_str());
     let number = |i: usize, usual: f64| word(i).parse::<f64>().unwrap_or(usual);
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"));
-    let car = garage::load("", &read(garage::CAR_FILE)).unwrap();
-    let track = track::parse_track(&read("content/tracks/falkenbruch.track")).unwrap();
-    let road = Circuit::new(&car, track, &read(word(0))).unwrap();
+    let (car_text, track_text) = (read(garage::CAR_FILE), read("content/tracks/falkenbruch.track"));
+    let car = garage::load("", &car_text).unwrap();
+    let track = track::parse_track(&track_text).unwrap();
+    let origin = driver::Origin::of(&track_text, &car_text);
+    let road = Circuit::new(&car, track, &read("content/tracks/falkenbruch.line"), &origin).unwrap();
     let rules = |tow| Rules { tow, looks_up };
-    match word(1) {
+    match word(0) {
         "solo" => {
-            for i in 2..words.len() {
+            for i in 1..words.len() {
                 println!("share {}: {:?}", word(i), solo(&road, &car, number(i, 1.0)));
             }
         }
-        "pass" => pass(&road, &car, rules(TOW), word(2), traces, looks_up),
-        "beside" => beside(&road, &car, word(2), looks_up, traces),
-        "start" => start(&road, &car, rules(TOW), number(2, 12.0) as usize, number(3, 1.0) as u64, number(4, 0.0), traces),
-        "moves" => moves(&road, &car, number(2, 1.0)),
+        "pass" => pass(&road, &car, rules(TOW), word(1), traces, looks_up),
+        "beside" => beside(&road, &car, word(1), looks_up, traces),
+        "start" => start(&road, &car, rules(TOW), number(1, 12.0) as usize, number(2, 1.0) as u64, number(3, 0.0), traces),
+        "moves" => moves(&road, &car, number(1, 1.0)),
         "tow" => tow(&road, &car, looks_up),
         _ => eprintln!("see src/main.rs"),
     }

@@ -218,6 +218,8 @@ A race gets a kind of file of its own. Single drives stay in format 4, so old re
 
 Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also proves the new crates. Step 6 begins beside step 5 and goes on after the owner's first drive.
 
+**Owed:** the owner can't reach the Linux PC for now and wants to go on without it. So from step 1 on, everything was compiled and tested only with stock Rust on the Mac. Before a merge into `main`, `ci.sh` has to pass there, with the proofs, and `simlab/race` needs its `BUILD.bazel`.
+
 **Step 1 has to show,** each with its numbers:
 
 - A car whose own lap is 3% quicker gets past at the hairpin, from the left and from the right, and is still ahead 300 m later.
@@ -242,6 +244,8 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 - **Races of two laps aren't clean yet:** 18 overlaps in 8 races, with 176 passes. Most are in the hairpin, where several cars change their minds many times a second, so that what they announce to the others is worth little. Holding on to a move, more distance and more room were tried. Each only trades overlaps for passes or for wheels off the track. This is the main work of step 6.
 - **Moves need time.** Off the path, in 90% of the moves and at most, at the full pace: 4.2 and 9.4 m in moves of 1.5 s, 2.2 and 7.5 m in 2 s, 0.7 and 3.3 m in 3 s, and 0.4 and 1.1 m in 4 s. Without a move it is 0.5 m at most. The worst ones cross the whole track in a bend. So a move in a bend has to take 3 s or more, or be short.
 - Drivers have to count on the tow when they plan, or they don't pull out in time.
+
+**What step 2 showed,** so far only with stock Rust on the Mac. `lap check`, also over kerbs, and the hashes are the same as on `main`, and a line that is read back gives the practised plan to the last bit. Refused are a line of another track or car, a wrong number of rows, one that leaves the asphalt, a grip that practice can't give, and damaged files. `ci.sh` practises again and compares the file. It hasn't run yet, so nothing here is proved, and whether Rattle writes the same bytes is open.
 
 **Step 3 has to show:**
 

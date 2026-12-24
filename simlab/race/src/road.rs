@@ -1,6 +1,6 @@
 //! The track and the practised line, as the racers know them.
 
-use driver::{braked_caps, Course, Limits, Plan, Spot, Station};
+use driver::{braked_caps, Course, Limits, Origin, Plan, PractisedLine, Spot, Station};
 use sim::Car;
 use track::{Centre, Track};
 
@@ -24,21 +24,14 @@ pub struct Circuit {
 }
 
 impl Circuit {
-    pub fn new(car: &Car, track: Track, line: &str) -> Result<Circuit, String> {
+    pub fn new(car: &Car, track: Track, line: &str, origin: &Origin) -> Result<Circuit, String> {
         let limits = Limits::of(car);
         let course = Course::new(track.info().length, |distance| {
             let Centre { position, forward, left, width_left, width_right, .. } = track.centre(distance);
             Station { distance, position, forward, left, width_left, width_right }
         });
-        let (mut own, mut grips) = (Vec::new(), Vec::new());
-        for row in line.lines().filter(|row| !row.starts_with('#')) {
-            let (offset, grip) = row.split_once(',').ok_or("a row of the line needs two numbers")?;
-            own.push(offset.trim().parse::<f64>().map_err(|_| "a bad offset")?);
-            grips.push(grip.trim().parse::<f64>().map_err(|_| "a bad grip")?);
-        }
-        if own.len() != course.stations.len() {
-            return Err(format!("the line has {} places, and the track {}", own.len(), course.stations.len()));
-        }
+        let PractisedLine { offsets: own, grips } =
+            PractisedLine::read(line, origin, &course).map_err(|error| error.to_string())?;
         let mut offsets = vec![own];
         for lane in LANES {
             offsets.push(course.stations.iter().map(|station| lane_at(station, lane)).collect());

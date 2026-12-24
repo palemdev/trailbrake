@@ -6,7 +6,8 @@
 //! plots and tables, and `check` fails unless all goes as it should. `grip 1.2` drives without practice as if the tyres
 //! had 20% more grip than they have, to see what happens beside the track. `survey` looks for steps in the ground. `aids`
 //! drives with ABS and traction control, and `keys` with pedals that are all or nothing. `kerbs` takes a line that goes
-//! over the kerbs, where the usual one stays beside them. `line` writes the practised line, for `simlab/race`.
+//! over the kerbs, where the usual one stays beside them. `line` writes the practised line, which the opponents drive. It
+//! needs a track file, and practice with the usual pedals and style.
 //!
 //! `CAR` is `FILE@TYRES`, as `garage` says: `@live` is the game's car on tyres that warm and wear. The practice is always
 //! on held ones.
@@ -24,7 +25,7 @@ mod survey;
 mod tests;
 
 use garage::CAR_FILE;
-use driver::Style;
+use driver::{Origin, PractisedLine, Style};
 use layout::{Circuit, Layout};
 use run::Pedals;
 use sim::Car;
@@ -103,6 +104,10 @@ fn wishes(words: &[String]) -> Option<Wishes> {
         }
         i += 1;
     }
+    let has = |word: &str| words[2..].iter().any(|other| other == word);
+    if wishes.line.is_some() && (!wishes.wants_practice || has("aids") || has("keys") || has("kerbs")) {
+        return None;
+    }
     Some(wishes)
 }
 
@@ -111,19 +116,22 @@ fn read(path: &str) -> Result<String, String> {
 }
 
 fn start(wishes: &Wishes) -> Result<bool, String> {
-    let car = garage::load(&wishes.car, &read(garage::file_of(&wishes.car))?)?;
+    let car_text = read(garage::file_of(&wishes.car))?;
+    let car = garage::load(&wishes.car, &car_text)?;
     match wishes.track.as_str() {
-        "oval" => Ok(go(wishes, &car, &Circuit::oval())),
-        "harbour" => Ok(go(wishes, &car, &Circuit::harbour())),
+        "oval" | "harbour" if wishes.line.is_some() => Err(String::from("only the line of a track file can be kept")),
+        "oval" => Ok(go(wishes, &car, &Circuit::oval(), None)),
+        "harbour" => Ok(go(wishes, &car, &Circuit::harbour(), None)),
         path => {
-            let track = track::parse_track(&read(path)?).map_err(|error| format!("{path}: {error}"))?;
-            Ok(go(wishes, &car, &track))
+            let text = read(path)?;
+            let track = track::parse_track(&text).map_err(|error| format!("{path}: {error}"))?;
+            Ok(go(wishes, &car, &track, Some(Origin::of(&text, &car_text))))
         }
     }
 }
 
 /// Whether all went well.
-fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L) -> bool {
+fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L, origin: Option<Origin>) -> bool {
     if wishes.is_survey {
         survey::print(&survey::survey(layout));
     }
@@ -144,8 +152,8 @@ fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L) -> bool {
             is_well = false;
         }
     }
-    if let Some(path) = &wishes.line {
-        if let Err(error) = std::fs::write(path, output::line(plan)) {
+    if let (Some(path), Some(origin)) = (&wishes.line, &origin) {
+        if let Err(error) = keep(path, &practised, origin) {
             eprintln!("{path}: {error}");
             is_well = false;
         }
@@ -164,6 +172,17 @@ fn go<L: Layout>(wishes: &Wishes, car: &Car, layout: &L) -> bool {
         is_well &= report.finish();
     }
     is_well
+}
+
+/// Writes the line, if it reads back as it is.
+fn keep(path: &str, practised: &practice::Practised, origin: &Origin) -> Result<(), String> {
+    let line = PractisedLine::of(&practised.plan);
+    let text = line.text(origin);
+    let again = PractisedLine::read(&text, origin, &practised.course).map_err(|error| error.to_string())?;
+    if again != line || again.plan(&practised.course, &practised.limits, 1.0).marks != practised.plan.marks {
+        return Err(String::from("the line doesn't read back as it was"));
+    }
+    std::fs::write(path, text).map_err(|error| error.to_string())
 }
 
 /// Without the folders and the ending.

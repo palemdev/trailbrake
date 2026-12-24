@@ -26,6 +26,7 @@ session                                          runs input and sim on a thread
 tb_backend | view  settings  audio  store  model | simlab
            |       hud  menu  input  setups      | car_file  codec  trace
            |       canvas                        |
+           |                                     | driver
            |                                     | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
 math
@@ -61,6 +62,8 @@ A tyre that warms and wears changes the car during a test. So `simlab`, its prog
 ## Data files
 
 [text/src/all.rs](../text/src/all.rs) shows the format with an example, and [roadster.car](../content/cars/roadster.car) is a real file. Units are SI. Write above each value where it comes from, with the calculation. Code reads a file with `tb_text::read`, asks for each field once, checks ranges with `Reader::refuse`, and is tested with mutated files, as in [car_file](../sim/car_file/src/all/tests.rs).
+
+`content/tracks/NAME.line` is the practised line for `NAME.track`, which the opponents drive. It belongs to one track and one car, and names both by a digest. After a change to the track, the car, the physics or the driver, `ci.sh` says if the line is another one now, and what to do.
 
 ## Setups of the car
 

@@ -7,6 +7,9 @@ use super::line::curvature;
 use super::profile::{profile, Spot};
 use super::*;
 
+mod practised;
+mod window;
+
 const PI: f64 = std::f64::consts::PI;
 const LEVEL: Slope = Slope { along: 0.0, sin: 0.0, cos: 1.0, dip: 0.0 };
 

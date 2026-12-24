@@ -2,6 +2,7 @@ load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
 
 _DEPS = [
     "//sim/chassis",
+    "//sim/driver",
     "//sim/elementary",
     "//sim/math",
     "//sim/powertrain",
@@ -10,7 +11,6 @@ _DEPS = [
     "//sim/track",
     "//sim/tyre",
     "//simlab/garage",
-    "//simlab/lap/driver",
     "//simlab/telemetry",
     "//text:tb_text",
     "//types:tb_types",

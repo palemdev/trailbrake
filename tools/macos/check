@@ -202,7 +202,7 @@ test_crate() { # NAME ROOT
 for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre aids:sim/aids \
     powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing \
     codec:sim/codec replay:sim/replay trace:sim/trace garage:simlab/garage telemetry:simlab/telemetry \
-    driver:simlab/lap/driver model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu \
+    driver:sim/driver model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu \
     input:game/input audio:game/audio session:game/session store:game/store laps:game/laps settings:game/settings \
     setups:game/setups; do
     crate=${entry%%:*} root=${entry#*:}/src/stock.rs

@@ -1,6 +1,6 @@
 load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
-# The seed of the later opponents: a plan of the lap as plain data, and a driver that follows it.
+# The opponents' driver, and that of simlab/lap: a plan of the lap as plain data, and a driver that follows it.
 rattle_library(
     name = "driver",
     deps = [
@@ -10,6 +10,7 @@ rattle_library(
         "//sim/powertrain",
         "//sim/sim",
         "//sim/tyre",
+        "//text:tb_text",
         "//types:tb_types",
         "@rattle//library/std",
     ],

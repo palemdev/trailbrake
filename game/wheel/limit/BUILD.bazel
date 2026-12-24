@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "wheel_limit",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":wheel_limit",
+    proved = False,
+)

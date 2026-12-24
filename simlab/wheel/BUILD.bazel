@@ -1,0 +1,21 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Drives the car through a steering wheel that doesn't exist. See src/main.rs.
+rattle_binary(
+    name = "wheel",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//game/wheel",
+        "//game/wheel/limit:wheel_limit",
+        "//sim/chassis",
+        "//sim/driver",
+        "//sim/math",
+        "//sim/sim",
+        "//sim/timing",
+        "//sim/track",
+        "//simlab/garage",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

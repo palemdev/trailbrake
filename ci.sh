@@ -87,6 +87,11 @@ tail -n 1 target/kerbs.txt
 bazel-bin/simlab/kerbs/kerbs check @live > target/kerbs-live.txt || { cat target/kerbs-live.txt; exit 1; }
 tail -n 1 target/kerbs-live.txt
 
+echo "== A steering wheel"
+tools/rbuild build //simlab/wheel
+bazel-bin/simlab/wheel/wheel check > target/wheel.txt || { cat target/wheel.txt; exit 1; }
+tail -n 1 target/wheel.txt
+
 echo "== Setups of the car"
 tools/check_setups > target/setups.txt || { cat target/setups.txt; exit 1; }
 tail -n 1 target/setups.txt
@@ -102,6 +107,8 @@ sim/target/physics check
 # With `&&` after it, a difference wouldn't stop this script.
 sim/target/kerbs check content/cars/roadster.car | diff target/kerbs.txt -
 echo "the same drives over kerbs"
+sim/target/wheel_lab check | diff target/wheel.txt -
+echo "the same steering wheel"
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool sim/target/replay_tool content/tracks/falkenbruch.track
 sim/trace/tool/compare.sh bazel-bin/sim/trace/tool/tool sim/target/trace_tool

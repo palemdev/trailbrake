@@ -122,10 +122,10 @@ A new crate, `game/wheel`, of plain functions that know neither the backend nor 
 | Part | How |
 |---|---|
 | Force of the car | Rack force × steering arm × the car's lock ÷ half the rim's range × strength. At 900° that is 0.0085 N m for each N. |
-| Damping | 0.2 + 0.2 × inertia × speed, in N m s/rad, and at most half of inertia ÷ delay. The second limit is from theory, and step 1 has to check it. |
+| Damping | 0.2 + 0.3 × inertia × speed, in N m s/rad, and at most half of inertia ÷ delay. Section 1 measured with 0.2 in place of 0.3. The rest is a margin, since a rim that is heavier than believed swings. |
 | Standing | More damping below 3 m/s, about 0.8, since a parked wheel would be limp. An estimate. |
 | Stop | If the base turns further than the car, a firm spring at the car's lock |
-| Fast rim | Every push fades from 900 to 1300 °/s, whichever way it points |
+| Fast rim | Every push fades from 900 to 1200 °/s, whichever way it points. Up to 1300, a rim at 40% still got to 1425. |
 | Slow device | With more than 12 ms there and back, strength is held to 50%, since 100% swings there |
 
 **Strength** is a share of the real car's force. It starts at 40%, at most about 5 N m on the road, which is what that maker gives for performance cars. On a weaker base it starts at what the base can do. That is the first number to ask testers about.
@@ -146,7 +146,7 @@ A limiter sees every torque just before it leaves. It knows nothing of cars.
 
 - **Permissions,** all needed: set up, a drive is running, the window has the focus, the wheel is the device in use, and its numbers are at most 50 ms old.
 - **Always:** never more than the limit in N m, and never a change of more than 2 N m in 1 ms at full strength. The kerbs need 1.41.
-- **Locked** follows if the rim turns at over 900 °/s against the push for 0.1 s, which is what a wrong direction looks like. A player with quick hands can do that too: the test driver's stiff arms did once, before the first lap. So the game says what happened, and one press in the pause menu switches the force on again. Step 1 looks for a better value.
+- **Locked** follows if the rim turns at over 1050 °/s against the car's force for 0.1 s, which is what a wrong direction looks like. Damping doesn't count, since it is against every movement. The quickest arms of the test driver reach 981 °/s. The game says what happened, and one press in the pause menu switches the force on again.
 - The backend checks size and age again in C, so a mistake or a hang on the other side can't get past it.
 
 This is a candidate for level 1 (section 8): in whole numbers it is small, and what it promises is easy to say.
@@ -221,6 +221,13 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 | Right direction, hands off | Never locked |
 | Laps through the wheel | Clean, within 0.5 s of the lap without |
 | Time in a tick | At most 2 µs |
+
+**What steps 1 and 2 showed,** by `simlab/wheel` and with stock Rust on the Mac: all 24 checks pass, and the wheel's part of a tick takes 0.02 µs. The limiter kept its promises in 10.8 million random orders.
+
+- A wheel that turns the sign round gets to 1377 °/s at 40%, and is locked or at rest in 48 of 48 cases. At 20% it gets to 1206 °/s and is locked in 38 of 48. **It may still reach the stop,** 450° away, before that. So the setup has to find the direction, and this can't replace it.
+- With the car standing or nearly so, there is too little force to tell a wrong direction from a player who turns the wheel quickly. There, only the fade and the setup protect.
+- Two of 60 rims swing if they are twice as heavy as believed.
+- The driver laps in 116.05 to 116.12 s through the wheel, against 115.90 s without.
 
 **For step 3,** on the Mac: 99.9% of the exchanges at most 0.5 ms late over a minute, and the car's thread loses no tick while the base hangs for 5 s.
 

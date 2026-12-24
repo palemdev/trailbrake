@@ -176,6 +176,7 @@ start hashes "$crates/simlab" hashes
 start simlab "$crates/simlab" all
 start kerbs "$crates/kerbs" check content/cars/roadster.car
 start kerbs-live "$crates/kerbs" check @live
+start wheel "$crates/wheel_lab" check
 start laps "$crates/lap" $track check
 suites=("${running[@]}") suite_names=("${names[@]}")
 running=() names=()
@@ -202,7 +203,7 @@ test_crate() { # NAME ROOT
 for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre aids:sim/aids \
     powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing \
     codec:sim/codec replay:sim/replay trace:sim/trace garage:simlab/garage telemetry:simlab/telemetry \
-    driver:sim/driver model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu \
+    driver:sim/driver wheel_limit:game/wheel/limit wheel:game/wheel model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu \
     input:game/input audio:game/audio session:game/session store:game/store laps:game/laps settings:game/settings \
     setups:game/setups; do
     crate=${entry%%:*} root=${entry#*:}/src/stock.rs

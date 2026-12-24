@@ -39,6 +39,8 @@ RULES = [
     # They see the car as its control unit does, through sensors, so they can't reach what else the physics knows.
     ("sim/aids", PLAIN),
     ("sim/", (*CAR, *PLAIN)),
+    # The car, driven through the wheel's own rules.
+    ("simlab/wheel", ("sim", "simlab", "game/wheel", *PLAIN)),
     ("simlab", ("sim", "simlab", *PLAIN)),
     ("backend", ("types", *LOWEST)),
     # Tools to look at one package. They may use everything.
@@ -48,7 +50,7 @@ RULES = [
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/store/lab", ANY),
-    ("game/session", ("sim", "types", "game/input")),
+    ("game/session", ("sim", "types", "game/input", "game/wheel")),
     # Which laps count, and how the present one compares. It hears of them from the session.
     ("game/laps", ("game/session", "game/store", "sim", *PLAIN)),
     # It reads a file, whose bytes come through the codec.
@@ -64,6 +66,9 @@ RULES = [
     # It has a page, a file and the player's keys, and so it uses the packages for these.
     ("game/settings", ("game/menu", "game/store", "game/input", "types", "text", *LOWEST)),
     # The screen, the sound and the devices, which know neither the physics nor the backend.
+    # What a wheel pushes, and the limiter with the last word on it, which knows nothing at all.
+    ("game/wheel/limit", ()),
+    ("game/wheel", ("types", *LOWEST)),
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.
     ("game", ANY),

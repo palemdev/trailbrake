@@ -1,6 +1,6 @@
 # M2: time trial, ghosts and replays
 
-Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 6. The owner hasn't tried 5 and 6 yet. Step 7, the camera beside the track, is left. The ghost is a pattern of holes until the looks' see-through car is merged.
+Status: reviewed, and decided by the owner on 2026-12-23 (section 8). Built: steps 1 to 6. The owner hasn't tried 5 and 6 yet. Step 7, the camera beside the track, is left.
 
 ## Overview
 
@@ -166,7 +166,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | 2. Groundwork | `text`, `sim/sim`, `simlab`, `ci.sh`, `game/session` | Section 5 | A changed constant, kerb height or lap rule fails `ci.sh`. `simlab hashes` equal `main`'s. A lap that ends one tick before F5 or the end of the game is there, once and with the right car. Time per tick as before. |
 | 3a. In parallel | `sim/timing` | `Pace` | Against itself, a lap that goes forward has a gap of 0 within 1 ms. **Done.** |
 | 3b. In parallel | `game/hud` | Gap, sector, ghost's word, room for the menus' bar | No overlaps at any size that the tests have, and pictures from its lab. **Done**, without the room for the bar. |
-| 3c. In parallel | `game/view`, `mesh.frag` | `set_ghost`. Until the looks' see-through car is there, a pattern of holes by the tint's alpha. | A picture from the game. **Done.** |
+| 3c. In parallel | `game/view`, `mesh.frag` | `set_ghost`, first with a pattern of holes, and since the looks are merged with their see-through car. | A picture from the game. **Done.** |
 | 3d. In parallel | `tools/track`, `game/check.sh` | `start = -250`. The checks that need the long straight use a copy with -40. | `simlab/lap`: the first lap within 0.3 s of the second. **Done:** 0.15 s. |
 | 4. Ghost and gap from memory, after the menus' step 1 | `game/laps` | The best lap of this run | `check.sh`: laps valid, invalid, with a reset, a recovery, F5 and a pause. **Done. First test version.** |
 | 5. Table and files, after the menus' steps 2a and 2b | `sim/trace`, `game/laps` | The header, files, table, choice of the ghost | Damaged headers never panic. A second start finds the laps; every row of the tables for laps and files, also a disk that can't be written, and quitting right after the line. **Done.** |
@@ -186,7 +186,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 | `session` | `take_notes`, and `stop` gives the last ones. `Reading::details` has the sectors. **Done:** 0.1 µs a tick, and 5 to 8 µs at worst. |
 | `tools/check_packages.py`, `sim/stock.sh` | `sim/trace` and `game/laps`. **Done.** |
 | **From the menus** | As planned there: the store with folders and `read_start`, `Shown`, the bar, driving controls as answers, and two settings (ghost on or off, the picked lap). Besides that, `Shown` has to carry the replay's speed, and a screen has to hear that focus or gamepad are lost. Entries: "Laps" on the start screen and in the pause, and there also "Watch this drive". The ghost's switch is among the settings, under "Display". The picked lap is in a file of its own, since each car has one on each track. **Done.** |
-| **From the looks** | The see-through car, as planned there. We say how solid it is in each frame. A lap that is watched finds its car's model by the car's name. |
+| **From the looks** | The see-through car, as planned there. We say how solid it is in each frame. **Done.** A lap that is watched gets the model of the car that is in the game, if it fits that lap's car, and else a made-up body. Once there are more cars, it has to find the model by its car's name. |
 | **From the tyres** | After every reset the same warm tyres, as planned there. Its new fields become channels. |
 | **From the kerbs** | A change to the ground gives a new `PHYSICS`, and one to the track file a new track number, so laps from before no longer drive as ghosts. `Wheel::ribs` becomes a channel, for the sound. |
 | **From the setup** | A setup is text of at most 4 KiB with a name in it, kept apart from the car file. A change of it is a reload of the car. |
@@ -201,7 +201,7 @@ Two screens in the menus' sense: the list of laps, and the player. The drive sta
 
 | Risk | Response |
 |---|---|
-| Kerbs or walls are too quick for 50 samples a second | Not today's: step 1 measured them. The kerbs' plan makes them rougher, so its branch runs `sim/trace/tool measure` on a new recording before it is merged. |
+| Kerbs or walls are too quick for 50 samples a second | Not today's: step 1 measured them. The kerbs' plan makes them rougher, so it was measured again: over ribs of 8 mm, the place is within 0.1 mm, its turn within 0.06 mrad and a wheel's centre within 1.3 mm. |
 | The ghost is in the way | It fades when near, and one switch hides it. The owner judges it at the first test version. |
 | Every merge that changes the physics empties the tables | Meant so. Players only notice at a release, and the old best stays as the ghost. |
 | Menus or looks come later than planned | Steps 1 to 4 need only the menus' first step, which is under way |

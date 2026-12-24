@@ -545,8 +545,8 @@ handed by-pad --data "$player"
 finish by-pad 0
 is_set "abs = off" "by the gamepad"
 is_set "volume = 90" "by the gamepad"
-# With the keys: the quality, the scale and the unit of speed, and the fourth control, the throttle, on the space bar. Then it drives by that, and 1
-# switches ABS on, since it was off.
+# With the keys: the quality, the scale and the unit of speed, and the fourth control, the throttle, on the space bar.
+# Then it drives by that, and 1 switches ABS on, since it was off.
 { taps 3400:key:81 3450:key:81 3500:key:81 3600:key:40 3750:key:78 3800:key:81 3850:key:79 3900:key:81 3950:key:79 4000:key:81 4050:key:79 \
       4200:key:78 4250:key:78 4300:key:81 4350:key:81 4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
   printf '%s\n' "5200 key 44 1" "7000 quit 0 0"; } > "$out/by-keys.hands"

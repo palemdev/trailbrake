@@ -1,11 +1,13 @@
 //! The cameras beside the track.
 
-use super::super::posts::sees;
+use super::super::picture::board_feet;
+use super::super::posts::{hides, sees};
 use super::*;
 
 /// From each camera one sees the car until the next one takes over, and none is on the asphalt or behind a wall.
 fn check(track: &Track) -> Vec<Post> {
     let posts = track.posts();
+    let boards = board_feet(track);
     let length = track.info().length;
     assert!(!posts.is_empty() && posts[0].from == 0.0);
     for (i, post) in posts.iter().enumerate() {
@@ -14,7 +16,9 @@ fn check(track: &Track) -> Vec<Post> {
         assert!(to - post.from <= 200.0);
         let mut distance = post.from;
         while distance < to {
+            let car = track.centre(distance).position;
             assert!(sees(track, post.eye, distance, 0.0));
+            assert!(!boards.iter().any(|board| hides(*board + math::UP, post.eye, car)));
             assert!((track.centre(distance).position - post.eye).length() < 200.0);
             assert!(post_for(&posts, distance) == Some(post));
             distance += 3.0;
@@ -50,6 +54,17 @@ fn one_sees_neither_through_walls_nor_far_beside_the_road() {
     assert!(!sees(&track, eye - math::UP * 4.0, 150.0, 0.0));
     // The middle between two straights that are 60 m apart is 30 m from both.
     assert!(!sees(&track, eye, track.info().length * 0.5 + 100.0, 0.0));
+}
+
+#[test]
+fn a_board_hides_the_car_only_near_the_camera() {
+    let (eye, car) = (vec3(0.0, 0.0, 2.0), vec3(100.0, 0.0, 0.0));
+    for (x, y, is_hidden) in
+        [(20.0, 0.0, true), (20.0, 1.0, true), (20.0, -2.0, false), (70.0, 0.0, false), (-5.0, 0.0, false)]
+    {
+        assert!(hides(vec3(x, y, 0.0), eye, car) == is_hidden);
+    }
+    assert!(!hides(eye, eye, eye));
 }
 
 #[test]

@@ -160,16 +160,35 @@ pub(super) fn start(track: &Track, pieces: &mut Vec<Piece>) {
     builder.finish_flat(pieces);
 }
 
+/// How far before a corner its boards are in m, with the digits on them.
+const BOARDS: [(f64, &[usize]); 3] = [(150.0, &[1, 5, 0]), (100.0, &[1, 0, 0]), (50.0, &[5, 0])];
+
+/// The place of a board and the ground below it. `side` is 0 on the left.
+fn board_at(track: &Track, turn: f64, before: f64, side: usize) -> (Frame, Vec3) {
+    let at = track.lay.line.frame_at(turn - before);
+    let foot = on_ground(track, &at, SIGNS[side] * post_offset(track, &at, side, 3.0)).0;
+    (at, foot)
+}
+
+/// The ground below each board, for the cameras that have to look past them.
+pub(super) fn board_feet(track: &Track, pace: &Pace) -> Vec<Vec3> {
+    let mut feet = Vec::new();
+    for &(turn, inside) in &pace.corners {
+        for (before, _) in BOARDS {
+            feet.push(board_at(track, turn, before, 1 - inside).1);
+        }
+    }
+    feet
+}
+
 /// Boards at 150, 100 and 50 m before the car turns into a corner that it brakes hard for, on the outside.
 pub(super) fn boards(track: &Track, pace: &Pace, pieces: &mut Vec<Piece>) {
-    let line = &track.lay.line;
     for &(turn, inside) in &pace.corners {
         let mut builder = Builder::new();
         let side = 1 - inside;
-        for (before, digits) in [(150.0, &[1usize, 5, 0][..]), (100.0, &[1, 0, 0]), (50.0, &[5, 0])] {
-            let at = line.frame_at(turn - before);
+        for (before, digits) in BOARDS {
+            let (at, foot) = board_at(track, turn, before, side);
             let (ahead, left) = axes(&at);
-            let foot = on_ground(track, &at, SIGNS[side] * post_offset(track, &at, side, 3.0)).0;
             for aside in [-0.55, 0.55] {
                 builder.block(foot + left * aside - UP * FOOT, ahead * 0.04, left * 0.05, 1.0 + FOOT, STEEL);
             }

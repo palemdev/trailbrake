@@ -46,6 +46,11 @@ pub(super) struct Scenery {
 /// About how much of the track is in one piece, in m.
 const CHUNK: f64 = 60.0;
 
+/// The ground below each board beside the track.
+pub(super) fn board_feet(track: &Track) -> Vec<math::Vec3> {
+    furniture::board_feet(track, &speed::Pace::new(&track.lay.line))
+}
+
 pub(super) fn pieces(track: &Track) -> Vec<Piece> {
     let mut pieces = Vec::new();
     let stations = Stations::new(track);

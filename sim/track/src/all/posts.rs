@@ -1,9 +1,9 @@
 //! Where somebody would stand to film a lap: posts beside the track, each for the stretch that one sees from it.
 
-use math::{Vec3, UP};
+use math::{vec3, Vec3, UP};
 use tb_types::{Road, Segment, TrackPoint};
 
-use super::Track;
+use super::{picture, Track};
 
 /// A camera beside the track, for the cars from `from` in m up to where the next one takes over.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,6 +29,8 @@ const SIGHT_STEP: f64 = 5.0;
 const CAR: f64 = 0.6;
 /// In m, since only some places are tried.
 const SPARE: f64 = 0.3;
+/// So far from the middle of a board, one looks past it, in m.
+const BOARD: f64 = 1.6;
 /// Without a wall, trees and stands may begin so far from the centreline in m.
 const FREE: f64 = 20.0;
 /// How many metres of sight it is worth to stand on the outside of a bend.
@@ -44,6 +46,7 @@ pub fn post_for(posts: &[Post], distance: f64) -> Option<&Post> {
 /// Once round the track, the first one from its start on.
 pub(super) fn all(track: &Track) -> Vec<Post> {
     let length = track.info.length;
+    let boards = picture::board_feet(track);
     let mut posts = Vec::new();
     let mut from = 0.0;
     while from < length {
@@ -53,7 +56,7 @@ pub(super) fn all(track: &Track) -> Vec<Post> {
             for side in [1.0, -1.0] {
                 let at = from + before;
                 let eye = eye_at(track, at, side);
-                let to = seen_until(track, eye, from, at + AFTER);
+                let to = seen_until(track, &boards, eye, from, at + AFTER);
                 let bend = track.centre(at).curvature;
                 let is_outside = bend.abs() > LEAST_BEND && bend * side < 0.0;
                 let worth = to - from + if is_outside { OUTSIDE } else { 0.0 };
@@ -82,17 +85,26 @@ fn eye_at(track: &Track, distance: f64, side: f64) -> Vec3 {
 }
 
 /// From the camera at `eye` one sees the car all the way from `from` to there, but not beyond `most`.
-fn seen_until(track: &Track, eye: Vec3, from: f64, most: f64) -> f64 {
+fn seen_until(track: &Track, boards: &[Vec3], eye: Vec3, from: f64, most: f64) -> f64 {
     let mut to = from;
     let mut next = from;
     while next <= most {
-        if !sees(track, eye, next, SPARE) {
+        let car = track.centre(next).position;
+        if !sees(track, eye, next, SPARE) || boards.iter().any(|board| hides(*board, eye, car)) {
             return to;
         }
         to = next;
         next += 0.5 * STEP;
     }
     to
+}
+
+/// A board in the nearer half of the way to the car covers all of it. Behind one that is further off, the car is gone
+/// for a moment only.
+pub(super) fn hides(board: Vec3, eye: Vec3, car: Vec3) -> bool {
+    let (way, there) = (vec3(car.x - eye.x, car.y - eye.y, 0.0), vec3(board.x - eye.x, board.y - eye.y, 0.0));
+    let along = there.dot(way) / way.dot(way).max(1.0);
+    along > 0.0 && along < 0.5 && (there - way * along).length() < BOARD
 }
 
 /// No hill, wall or tree is between the camera and a car in the middle of the road, or nearer than `spare` to the line

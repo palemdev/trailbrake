@@ -35,7 +35,7 @@ const MAGIC: u32 = 0x4d43_4254;
 /// Counts up when the format changes.
 const VERSION: u16 = 1;
 /// More than this is refused before anything is allocated.
-const MOST_BYTES: usize = 20_000_000;
+pub const MOST_BYTES: usize = 20_000_000;
 const MOST_VERTICES: u32 = 300_000;
 const MOST_INDICES: u32 = 1_000_000;
 /// Of a vertex and of an index in the file.

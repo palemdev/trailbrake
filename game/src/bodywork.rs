@@ -3,7 +3,7 @@
 //! A model is made for one car's wheels, and a driver may change the car's file at any time. So a car without a model
 //! that fits is nothing bad, but the driver has to hear of it after F5. A model that can't be read is always a mistake.
 
-use crate::complain;
+use crate::{complain, files};
 use model::{mirrored, Model};
 use std::io::ErrorKind;
 use std::sync::Arc;
@@ -93,7 +93,7 @@ impl Models {
             complain(&format!("{car} has no model, so its body is made up"));
             return made_up(String::from("It has no model, so its body is made up"), false);
         };
-        let name = path.rsplit_once('/').map_or(path.as_str(), |(_, name)| name);
+        let (_, name) = files::parts(&path);
         match bytes.and_then(|bytes| model::read_model(&bytes)) {
             Ok(model) => match model.check_fit(info) {
                 Ok(()) => Body { model: Some(Arc::new(model)), name: String::from(name), problem: None },
@@ -120,11 +120,17 @@ impl Models {
     /// The first file that there is, with what is in it.
     fn read(&self, car: &str) -> Option<(String, Result<Vec<u8>, String>)> {
         let own = format!("{}.model", car.strip_suffix(".car").unwrap_or(car));
-        let beside = match car.rsplit_once('/') {
-            Some((folder, _)) => format!("{folder}/{COMMON}"),
-            None => String::from(COMMON),
+        let beside = match files::parts(car) {
+            (Some(folder), _) => format!("{folder}/{COMMON}"),
+            (None, _) => String::from(COMMON),
         };
         for path in [own, beside, format!("{}/{COMMON}", self.folder)] {
+            // Something far too large isn't even read, since that takes long and may take all the memory.
+            let size = std::fs::metadata(&path).map_or(0, |about| about.len());
+            if size > model::MOST_BYTES as u64 {
+                let reason = format!("it has {size} bytes, and at most {} are allowed", model::MOST_BYTES);
+                return Some((path, Err(reason)));
+            }
             match std::fs::read(&path) {
                 Ok(bytes) => return Some((path, Ok(bytes))),
                 Err(error) if error.kind() == ErrorKind::NotFound => {}

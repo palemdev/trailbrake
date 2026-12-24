@@ -503,10 +503,10 @@ int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, 
     if (code == TB_OK) {
         code = tb_gfx_image_create(extent, tb_gfx.format, VK_SAMPLE_COUNT_1_BIT,
                                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                                   VK_IMAGE_ASPECT_COLOR_BIT, &off->image);
+                                   VK_IMAGE_ASPECT_COLOR_BIT, TB_MEMORY_GPU, &off->image);
     }
     if (code == TB_OK) {
-        code = tb_gfx_attachments_create(extent, &off->attachments);
+        code = tb_gfx_attachments_create(extent, TB_MEMORY_GPU, &off->attachments);
     }
     if (code == TB_OK) {
         code = tb_gfx_buffer_create(size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, TB_MEMORY_READBACK, &off->readback);

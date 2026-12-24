@@ -29,6 +29,7 @@ static uint32_t fail_count = 1; // and fail this many in a row
 static VkResult fail_with;
 static const char *fired; // the function that failed
 static uint32_t allocations;
+static bool is_card_full; // there is only the memory of the computer
 static bool hide_maintenance, hide_present_wait, hide_msaa, hide_rgba, slow_gpu;
 static bool hide_mailbox, hide_immediate, hide_clock, hide_card;
 static VkPresentModeKHR used_mode; // of the last swapchain
@@ -198,6 +199,9 @@ VkResult __wrap_vkAllocateMemory(VkDevice, const VkMemoryAllocateInfo *, const V
 VkResult __wrap_vkAllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *a,
                                  VkDeviceMemory *out) {
     allocations++;
+    if (is_card_full && tb_gfx.memory.memoryTypes[info->memoryTypeIndex].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
     return due("vkAllocateMemory") ? fail_with : __real_vkAllocateMemory(device, info, a, out);
 }
 
@@ -614,6 +618,38 @@ static void test_settings(void) {
         frames_work();
         CHECK(stats_now().quality == TB_QUALITY_LOW && stats_now().scale == 50 && !stats_now().lacks_memory);
     }
+
+    // There is no memory for a new size of the window. Without the images of the old size, there may be. Otherwise the level
+    // falls, once or twice, and every frame still comes.
+    for (uint32_t count = 1; count <= 3; count++) {
+        CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_HIGH, 0));
+        frames_work();
+        CHECK(stats_now().quality == TB_QUALITY_HIGH && !stats_now().lacks_memory);
+        arm("vkCreateImage", 1, count, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+        tb_gfx.chain_stale = true;
+        frames_work();
+        TbStats stats = stats_now();
+        CHECK(fired && stats.wanted_quality == TB_QUALITY_HIGH && stats.lacks_memory == (count > 1));
+        CHECK(stats.quality == TB_QUALITY_HIGH + 1 - count && stats.scale == (count == 3 ? 70 : 100));
+        arm(NULL, 0, 0, VK_SUCCESS);
+    }
+
+    // The card is full, while the computer still has memory. That one is only for the lowest level.
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_LOW, 0));
+    frames_work();
+    is_card_full = true;
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_HIGH, 0));
+    frames_work();
+    CHECK(stats_now().quality == TB_QUALITY_LOW && stats_now().lacks_memory);
+    tb_gfx_shutdown();
+    CHECK(validation_errors() == 0);
+    open_window(&CONFIG);
+    frames_work();
+    CHECK(stats_now().quality == TB_QUALITY_LOW && stats_now().wanted_quality == TB_QUALITY_MEDIUM && stats_now().lacks_memory);
+    is_card_full = false;
+    CHECK_CODE(TB_OK, tb_gfx_graphics_set(TB_QUALITY_AUTO, 0));
+    frames_work();
+    CHECK(stats_now().quality == TB_QUALITY_MEDIUM && !stats_now().lacks_memory);
     tb_gfx_shutdown();
     CHECK(validation_errors() == 0);
 }

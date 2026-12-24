@@ -300,6 +300,12 @@ echo nonsense > "$out/test.model"
 start damaged 30 --plane --script drive --car "$out/test.car" --frames 60
 finish damaged 500
 grep -qx "body: made up, 9 meshes of cars" "$out/damaged" || fail "a damaged model doesn't give the made-up body"
+# Far too large a file isn't read.
+truncate -s 30000000 "$out/test.model"
+start huge 30 --plane --script drive --car "$out/test.car" --frames 60
+finish huge 500
+grep -qx "body: made up, 9 meshes of cars" "$out/huge" || fail "a huge model doesn't give the made-up body"
+grep -q "test.model can't be used: it has 30000000 bytes" "$out/huge.err" || fail "the log doesn't say that the model is too large"
 rm "$out/test.model"
 start common 30 --plane --script drive --car "$out/test.car" --frames 60
 finish common 500

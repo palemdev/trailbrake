@@ -40,13 +40,21 @@ pub struct NewTrack {
 
 pub fn read_track(path: &str) -> Result<NewTrack, String> {
     let (track, text) = parsed("track", path, track::parse_track)?;
-    let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+    let (_, name) = parts(path);
     Ok(NewTrack { track, file: TrackFile::new(name, text.as_bytes()) })
+}
+
+/// The folder that a path names, if it does, and the file's name. Windows takes two characters between them.
+pub fn parts(path: &str) -> (Option<&str>, &str) {
+    match path.rfind(|c: char| c == '/' || c == std::path::MAIN_SEPARATOR) {
+        Some(at) => (Some(&path[..at]), &path[at + 1..]),
+        None => (None, path),
+    }
 }
 
 /// The name of a file without its folder and its ending.
 pub fn stem(path: &str) -> &str {
-    let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+    let (_, name) = parts(path);
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 

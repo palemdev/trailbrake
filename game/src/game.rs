@@ -658,9 +658,9 @@ fn car_file(options: &Options, number: usize) -> &str {
 
 /// A message without the folders of the file that it begins with.
 fn short(message: &str, path: &str) -> String {
-    match (path.rsplit_once('/'), message.strip_prefix(path)) {
-        (Some((_, name)), Some(rest)) => format!("{name}{rest}"),
-        _ => String::from(message),
+    match message.strip_prefix(path) {
+        Some(rest) => format!("{}{rest}", files::parts(path).1),
+        None => String::from(message),
     }
 }
 

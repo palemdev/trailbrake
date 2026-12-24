@@ -50,13 +50,15 @@ struct Response {
     angular: Vec3,
 }
 
-/// Integrates over `dt` with semi-implicit Euler. Returns the steering rack's force in N, positive
+/// Integrates over `dt` with semi-implicit Euler. `air` is the share of its drag that the car feels: 1 on its own, and less
+/// in the tow of another one. Returns the steering rack's force in N, positive
 /// if it turns the wheels to the left.
 pub fn advance(
     params: &ChassisParams,
     state: &mut ChassisState,
     contacts: &[WheelContact; 4],
     forces: &[WheelForce; 4],
+    air: f64,
     dt: f64,
 ) -> f64 {
     let struts = strut_forces(params, state);
@@ -66,7 +68,7 @@ pub fn advance(
         corner(params, state, &contacts[2], &forces[2], struts[2], 2),
         corner(params, state, &contacts[3], &forces[3], struts[3], 3),
     ];
-    let response = respond(params, state, &corners);
+    let response = respond(params, state, &corners, air);
     integrate(state, &corners, response, dt);
     rack_force(params, forces, &corners)
 }
@@ -116,13 +118,13 @@ fn corner(
 }
 
 /// Drag above or below the centre of mass, and downforce at the axles. The car's shape presses it down
-/// only when it drives forwards.
-fn air(params: &ChassisParams, velocity: Vec3) -> Wrench {
+/// only when it drives forwards. `share` is that of the drag along the car.
+fn air(params: &ChassisParams, velocity: Vec3, share: f64) -> Wrench {
     let speed = velocity.length();
     let pressure = if velocity.x > 0.0 { velocity.x * velocity.x } else { 0.0 };
     let front = params.downforce_front * pressure;
     let rear = params.downforce_rear * pressure;
-    let drag = vec3(params.drag * velocity.x, params.side_drag * velocity.y, params.drag * velocity.z) * -speed;
+    let drag = vec3(params.drag * share * velocity.x, params.side_drag * velocity.y, params.drag * velocity.z) * -speed;
     let lift = vec3(0.0, front * params.front.position + rear * params.rear.position, 0.0);
     Wrench {
         force: drag - UP * (front + rear),
@@ -132,10 +134,10 @@ fn air(params: &ChassisParams, velocity: Vec3) -> Wrench {
 
 /// Solves for the body's accelerations. Along x and y the wheels add to its mass; along z they don't,
 /// since they slide.
-fn respond(params: &ChassisParams, state: &ChassisState, corners: &[Corner; 4]) -> Response {
+fn respond(params: &ChassisParams, state: &ChassisState, corners: &[Corner; 4], share_of_air: f64) -> Response {
     let to_body = state.orientation.inverse();
     let spin = to_body.rotate(state.angular_velocity);
-    let total = total_wrench(params, corners, air(params, to_body.rotate(state.velocity)), spin);
+    let total = total_wrench(params, corners, air(params, to_body.rotate(state.velocity), share_of_air), spin);
 
     let mut mass = params.sprung_mass;
     let mut lever = ZERO;

@@ -70,6 +70,30 @@ impl Contact {
         -motion.at(self.arm).dot(self.normal)
     }
 
+    pub(super) fn forget(&mut self) {
+        (self.push, self.drag) = (0.0, ZERO);
+    }
+
+    /// One round of `stop`. Gives by how much it changed the car's speed in m/s, about.
+    #[inline(always)]
+    pub(super) fn correct(&mut self, give: &Give, motion: &mut Motion, dt: f64) -> f64 {
+        let excess = self.closing(motion) - self.allowed(dt);
+        let push = (self.push + excess * self.per_closing).max(0.0);
+        *motion = motion.plus(&give.gain(self.arm, self.normal * (push - self.push)), 1.0);
+        let pushed = (push - self.push).abs() * give.share;
+        self.push = push;
+
+        let speed = motion.at(self.arm);
+        let sliding = speed - self.normal * speed.dot(self.normal);
+        let wanted = self.drag - sliding * self.per_sliding;
+        let (size, limit) = (wanted.length(), self.friction * push);
+        let drag = if size > limit { wanted * (limit / size) } else { wanted };
+        *motion = motion.plus(&give.gain(self.arm, drag - self.drag), 1.0);
+        let dragged = (drag - self.drag).length() * give.share;
+        self.drag = drag;
+        pushed.max(dragged)
+    }
+
     /// The closing speed at which it just touches at the end of a tick.
     pub(super) fn allowed(&self, dt: f64) -> f64 {
         self.gap.max(0.0) / dt
@@ -94,6 +118,7 @@ impl Motion {
 }
 
 /// How the car gives way to an impulse on its body, the wheels included.
+#[derive(Clone, Copy)]
 pub(super) struct Give {
     /// By 1 N s along the body's x or y axis, and along its z axis.
     share: f64,
@@ -143,6 +168,10 @@ impl Give {
         }
     }
 
+    pub(super) fn share(&self) -> f64 {
+        self.share
+    }
+
     /// What an impulse in N s at `arm` adds to the motion.
     pub(super) fn gain(&self, arm: Vec3, impulse: Vec3) -> Motion {
         let turning = arm.cross(impulse)
@@ -166,26 +195,12 @@ const CLOSE_ENOUGH: f64 = 1e-6;
 /// what the others did, and each correction takes energy out.
 pub(super) fn stop(give: &Give, contacts: &mut [Contact], motion: &mut Motion, dt: f64) {
     for contact in contacts.iter_mut() {
-        contact.push = 0.0;
-        contact.drag = ZERO;
+        contact.forget();
     }
     for _ in 0..MOST_ROUNDS {
         let mut most = 0.0_f64;
         for contact in contacts.iter_mut() {
-            let excess = contact.closing(motion) - contact.allowed(dt);
-            let push = (contact.push + excess * contact.per_closing).max(0.0);
-            *motion = motion.plus(&give.gain(contact.arm, contact.normal * (push - contact.push)), 1.0);
-            most = most.max((push - contact.push).abs() * give.share);
-            contact.push = push;
-
-            let speed = motion.at(contact.arm);
-            let sliding = speed - contact.normal * speed.dot(contact.normal);
-            let wanted = contact.drag - sliding * contact.per_sliding;
-            let (size, limit) = (wanted.length(), contact.friction * push);
-            let drag = if size > limit { wanted * (limit / size) } else { wanted };
-            *motion = motion.plus(&give.gain(contact.arm, drag - contact.drag), 1.0);
-            most = most.max((drag - contact.drag).length() * give.share);
-            contact.drag = drag;
+            most = most.max(contact.correct(give, motion, dt));
         }
         if !(most > CLOSE_ENOUGH) {
             break;

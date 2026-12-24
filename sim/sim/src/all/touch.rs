@@ -17,10 +17,10 @@ const WALL_FRICTION: f64 = 0.3;
 /// Of a car that slides on its side or its roof. Tests on asphalt give 0.4 to 0.5.
 const GROUND_FRICTION: f64 = 0.45;
 /// The share of its speed that a car bounces back with. Crash tests give 0.3 at walking pace, and 0.1 from 50 km/h on.
-const BOUNCE: f64 = 0.15;
+pub(super) const BOUNCE: f64 = 0.15;
 /// In m/s. Whatever closes more slowly doesn't bounce and is no blow, since a car that leans on a wall gets a hundredth
 /// of that in each tick.
-const BLOW_SPEED: f64 = 0.5;
+pub(super) const BLOW_SPEED: f64 = 0.5;
 /// In m. A car's side gives, so a wall bears on the whole of an upright edge once this little is left between them. An
 /// edge that met it with one end alone would throw the car over at any lean.
 const CRUSH: f64 = 0.1;
@@ -29,12 +29,12 @@ const BLOW_TICKS: u64 = 100;
 /// In m. The body looks for the ground itself if it is nearer than this to a plane that a wheel stands on.
 const LOW: f64 = 0.04;
 /// In m. Points that stay further away than this aren't looked at.
-const SPARE: f64 = 0.03;
+pub(super) const SPARE: f64 = 0.03;
 /// A body that is deeper in something than this in m is moved out of it, by a share of the rest in each tick and by
 /// no more than a step in m. That happens to a car that is put there, and at the edge of a step in the ground.
-const DEPTH: f64 = 0.002;
-const DEPTH_SHARE: f64 = 0.2;
-const DEPTH_STEP: f64 = 0.005;
+pub(super) const DEPTH: f64 = 0.002;
+pub(super) const DEPTH_SHARE: f64 = 0.2;
+pub(super) const DEPTH_STEP: f64 = 0.005;
 
 /// What the body is near to.
 #[derive(Clone, Copy)]
@@ -91,16 +91,55 @@ pub(super) fn touch<R: Road>(
     state: &mut State,
     dt: f64,
 ) -> Option<()> {
-    let to_body = before.orientation.inverse();
-    let mut hubs = chassis::wheel_centres(chassis, before);
-    for hub in &mut hubs {
-        *hub = to_body.rotate(*hub - before.position);
+    let stance = Stance::of(chassis, before, state);
+    let mut found = find(chassis, body, road, near, before, state, &stance, dt)?;
+    let count = found.count;
+    settle(&stance, &mut found.contacts[..count], before, state, dt);
+    Some(())
+}
+
+/// The car as impulses see it, in the axes of its body at the start of the tick.
+#[derive(Clone, Copy)]
+pub(super) struct Stance {
+    pub(super) give: Give,
+    pub(super) hubs: [Vec3; 4],
+    /// How it would move on if it touched nothing.
+    pub(super) free: Motion,
+}
+
+impl Stance {
+    #[inline]
+    pub(super) fn of(chassis: &ChassisParams, before: &ChassisState, state: &State) -> Stance {
+        let to_body = before.orientation.inverse();
+        let mut hubs = chassis::wheel_centres(chassis, before);
+        for hub in &mut hubs {
+            *hub = to_body.rotate(*hub - before.position);
+        }
+        Stance {
+            give: Give::of(chassis, &hubs),
+            hubs,
+            free: Motion {
+                linear: to_body.rotate(state.chassis.velocity),
+                angular: to_body.rotate(state.chassis.angular_velocity),
+            },
+        }
     }
-    let give = Give::of(chassis, &hubs);
-    let free = Motion {
-        linear: to_body.rotate(state.chassis.velocity),
-        angular: to_body.rotate(state.chassis.angular_velocity),
-    };
+}
+
+/// Where the body is about to touch a wall or the ground. `None` if the road gives numbers that aren't finite.
+#[inline]
+pub(super) fn find<R: Road>(
+    chassis: &ChassisParams,
+    body: &BodyParams,
+    road: &R,
+    near: Near,
+    before: &ChassisState,
+    state: &State,
+    stance: &Stance,
+    dt: f64,
+) -> Option<Found> {
+    let Stance { give, free, .. } = stance;
+    let to_body = before.orientation.inverse();
     let mut found = Found { contacts: [Contact::NONE; 2 * POINTS], count: 0, dt };
     for post in body.posts(chassis.mass_height) {
         let centre = before.position + before.orientation.rotate((post.low + post.high) * 0.5);
@@ -110,7 +149,7 @@ pub(super) fn touch<R: Road>(
                 if !barrier.depth.is_finite() || !barrier.normal.is_finite() {
                     return None;
                 }
-                found.add(&give, &free, &post, to_body.rotate(barrier.normal), -barrier.depth, true);
+                found.add(give, free, &post, to_body.rotate(barrier.normal), -barrier.depth, true);
             }
         }
         if near.ground {
@@ -119,21 +158,23 @@ pub(super) fn touch<R: Road>(
                 return None;
             }
             let height = (centre - ground.point).dot(ground.base);
-            found.add(&give, &free, &post, to_body.rotate(ground.base), height, false);
+            found.add(give, free, &post, to_body.rotate(ground.base), height, false);
         }
     }
-    let count = found.count;
-    settle(&give, &mut found.contacts[..count], &hubs, &free, before, state, dt);
-    Some(())
+    Some(found)
 }
 
-struct Found {
+pub(super) struct Found {
     contacts: [Contact; 2 * POINTS],
     count: usize,
     dt: f64,
 }
 
 impl Found {
+    pub(super) fn contacts(&self) -> &[Contact] {
+        &self.contacts[..self.count]
+    }
+
     /// The points of a post against a plane, whose distance from the post's middle is `gap`.
     fn add(&mut self, give: &Give, motion: &Motion, post: &Post, normal: Vec3, gap: f64, is_wall: bool) {
         let middle = (post.low + post.high) * 0.5;
@@ -159,14 +200,13 @@ impl Found {
 
 /// Changes nothing if no contact closes within the tick.
 fn settle(
-    give: &Give,
+    stance: &Stance,
     contacts: &mut [Contact],
-    hubs: &[Vec3; 4],
-    free: &Motion,
     before: &ChassisState,
     state: &mut State,
     dt: f64,
 ) {
+    let Stance { give, free, .. } = stance;
     let (mut fastest, mut fastest_wall, mut is_touching) = (0.0_f64, 0.0_f64, false);
     // What a blow has left to go in m. It comes that much early, at most a tick's way, or it would lose its bounce.
     let mut early = 0.0_f64;
@@ -195,8 +235,15 @@ fn settle(
         stop(give, contacts, &mut motion, dt);
     }
     let shift = way_out(contacts, &motion, dt);
+    push(stance, &motion, shift, before, state, dt);
+    if fastest_wall > BLOW_SPEED {
+        note(state, fastest_wall);
+    }
+}
 
-    let gained = motion.plus(free, -1.0);
+/// Gives the car this motion in place of the free one, and moves it by `shift`, which is in the body's axes too.
+pub(super) fn push(stance: &Stance, motion: &Motion, shift: Vec3, before: &ChassisState, state: &mut State, dt: f64) {
+    let gained = motion.plus(&stance.free, -1.0);
     let chassis = &mut state.chassis;
     let (linear, angular) = (before.orientation.rotate(gained.linear), before.orientation.rotate(gained.angular));
     chassis.velocity += linear;
@@ -205,12 +252,9 @@ fn settle(
     chassis.orientation = chassis.orientation.advanced(angular, dt);
     for wheel in 0..4 {
         // The wheels go on along the body's z axis, where nothing but the struts holds them.
-        let carried = gained.at(hubs[wheel]).z;
+        let carried = gained.at(stance.hubs[wheel]).z;
         chassis.travel_speed[wheel] -= carried;
         chassis.travel[wheel] -= carried * dt;
-    }
-    if fastest_wall > BLOW_SPEED {
-        note(state, fastest_wall);
     }
 }
 
@@ -225,7 +269,7 @@ fn way_out(contacts: &[Contact], motion: &Motion, dt: f64) -> Vec3 {
     shift
 }
 
-fn note(state: &mut State, speed: f64) {
+pub(super) fn note(state: &mut State, speed: f64) {
     let is_new = match state.last_blow {
         Some(last) => speed > last.speed || state.tick.wrapping_sub(last.tick) > BLOW_TICKS,
         None => true,

@@ -1,4 +1,4 @@
-//! An experiment for M4: can the driver of `sim/driver` overtake? Cars go through each other, and that is counted.
+//! An experiment for M4: can the driver of `sim/driver` overtake? It counts how often cars touch.
 //!
 //!     race solo SHARE            two flying laps alone
 //!     race pass left|right|any   a quicker car behind a slower one, before the hairpin
@@ -17,7 +17,6 @@ use field::{Entry, Field, Rules};
 use road::{Circuit, TARGETS};
 
 const ALL: [bool; TARGETS] = [true; TARGETS];
-const TOW: f64 = 0.25;
 
 fn main() {
     let mut words: Vec<String> = std::env::args().skip(1).collect();
@@ -34,16 +33,16 @@ fn main() {
     let track = track::parse_track(&track_text).unwrap();
     let origin = driver::Origin::of(&track_text, &car_text);
     let road = Circuit::new(&car, track, &read("content/tracks/falkenbruch.line"), &origin).unwrap();
-    let rules = |tow| Rules { tow, looks_up };
+    let rules = || Rules { looks_up };
     match word(0) {
         "solo" => {
             for i in 1..words.len() {
                 println!("share {}: {:?}", word(i), solo(&road, &car, number(i, 1.0)));
             }
         }
-        "pass" => pass(&road, &car, rules(TOW), word(1), traces, looks_up),
+        "pass" => pass(&road, &car, word(1), traces, looks_up),
         "beside" => beside(&road, &car, word(1), looks_up, traces),
-        "start" => start(&road, &car, rules(TOW), number(1, 12.0) as usize, number(2, 1.0) as u64, number(3, 0.0), traces),
+        "start" => start(&road, &car, rules(), number(1, 12.0) as usize, number(2, 1.0) as u64, number(3, 0.0), traces),
         "moves" => moves(&road, &car, number(1, 1.0)),
         "tow" => tow(&road, &car, looks_up),
         _ => eprintln!("see src/main.rs"),
@@ -56,7 +55,7 @@ fn entry(progress: f64, target: usize, share: f64) -> Entry {
 
 /// The times of two flying laps in s.
 fn solo(road: &Circuit, car: &sim::Car, share: f64) -> [f64; 2] {
-    let mut field = Field::new(road, car, Rules { tow: 0.0, looks_up: false }, &[entry(-60.0, 0, share)]);
+    let mut field = Field::new(road, car, Rules { looks_up: false }, &[entry(-60.0, 0, share)]);
     let mut at = [0.0; 4];
     for lap in 0..3 {
         while field.racers[0].progress < lap as f64 * road.course.length && field.tick < 900_000 {
@@ -76,7 +75,7 @@ fn trace(field: &Field) {
 }
 
 /// A slow car, and one behind it that is quicker, from the bend before the long straight on.
-fn pass(road: &Circuit, car: &sim::Car, how: Rules, side: &str, traces: bool, looks_up: bool) {
+fn pass(road: &Circuit, car: &sim::Car, side: &str, traces: bool, looks_up: bool) {
     // To pass on the left, the slow car has to be on the right, and may not use the rest.
     let allowed = match side {
         "left" => [false, true, true, false, false, false],
@@ -90,7 +89,7 @@ fn pass(road: &Circuit, car: &sim::Car, how: Rules, side: &str, traces: bool, lo
             let quick = slow + 0.1;
             let slow_one = Entry { free_from, allowed, ..entry(700.0, 0, slow) };
             let quick_one = Entry { free_from, ..entry(700.0 - gap, 0, quick) };
-            let mut field = Field::new(road, car, Rules { tow: how.tow, looks_up }, &[slow_one, quick_one]);
+            let mut field = Field::new(road, car, Rules { looks_up }, &[slow_one, quick_one]);
             field.tells = traces;
             let mut past = None;
             while field.racers[0].progress < 2500.0 && field.tick < 200_000 {
@@ -119,9 +118,10 @@ fn pass(road: &Circuit, car: &sim::Car, how: Rules, side: &str, traces: bool, lo
 fn told(field: &Field) -> String {
     let sum = |of: fn(&field::Racer) -> u64| field.racers.iter().map(of).sum::<u64>();
     format!(
-        "room {:.2} m, {} times inside, wheels off {} ms, lost {} ms, {} changes",
+        "room {:.2} m, {} times touching at up to {:.1} m/s, wheels off {} ms, lost {} ms, {} changes",
         field.least_room,
         field.inside.len(),
+        field.hardest,
         sum(|racer| racer.off_ticks),
         sum(|racer| racer.lost_ticks),
         sum(|racer| racer.changes as u64),
@@ -134,7 +134,7 @@ fn beside(road: &Circuit, car: &sim::Car, bend: &str, looks_up: bool, traces: bo
     for lanes in [(2, 4), (4, 2), (1, 3), (5, 3)] {
         for back in [0.0, 1.5, 3.0] {
             let entries = [entry(from, lanes.0, 0.95), entry(from - back, lanes.1, 0.95)];
-            let mut field = Field::new(road, car, Rules { tow: TOW, looks_up }, &entries);
+            let mut field = Field::new(road, car, Rules { looks_up }, &entries);
             let mut beside = 0;
             while field.racers.iter().any(|racer| racer.progress < to) && field.tick < 120_000 {
                 field.step();
@@ -208,9 +208,9 @@ fn start(road: &Circuit, car: &sim::Car, how: Rules, count: usize, seed: u64, la
 
 /// Two equal cars with the second one in the tow, which may not pass.
 fn tow(road: &Circuit, car: &sim::Car, looks_up: bool) {
-    for tow in [0.0, 0.15, 0.25] {
+    {
         let entries = [entry(700.0, 0, 0.95), Entry { free_from: f64::MAX, ..entry(680.0, 0, 0.95) }];
-        let mut field = Field::new(road, car, Rules { tow, looks_up }, &entries);
+        let mut field = Field::new(road, car, Rules { looks_up }, &entries);
         let mut at = [[0.0; 2]; 2];
         let mut fastest: f64 = 0.0;
         while field.racers[1].progress < 2250.0 && field.tick < 120_000 {
@@ -225,7 +225,7 @@ fn tow(road: &Circuit, car: &sim::Car, looks_up: bool) {
             fastest = fastest.max(field.racers[1].speed());
         }
         println!(
-            "tow {tow}: 950 to 1950 m in {:.2} s ahead and {:.2} s behind, which reached {:.1} m/s; {}",
+            "tow: 950 to 1950 m in {:.2} s ahead and {:.2} s behind, which reached {:.1} m/s; {}",
             at[0][1] - at[0][0],
             at[1][1] - at[1][0],
             fastest,
@@ -240,7 +240,7 @@ fn moves(road: &Circuit, car: &sim::Car, share: f64) {
         let mut errors: Vec<(f64, i32, usize, usize)> = Vec::new();
         let (mut off, mut lost) = (0, 0);
         for first in 0..4 {
-            let mut field = Field::new(road, car, Rules { tow: 0.0, looks_up: false }, &[entry(-60.0, 0, share)]);
+            let mut field = Field::new(road, car, Rules { looks_up: false }, &[entry(-60.0, 0, share)]);
             let mut target = 0;
             // Every 5 s, begun at other places in each lap.
             let mut next = 8_000 + 1_250 * first as u64;

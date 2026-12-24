@@ -254,6 +254,16 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 - Three cars in a row, a car pressed against a wall for 10 s, a banked road, a car on its roof, and one that flies over another.
 - 100,000 random blows without a fault, and never more than 5 cm inside each other afterwards, up to 130 m/s.
 
+**What step 3 showed,** with stock Rust on the Mac. The step is `sim::Together`, which keeps its room from tick to tick, and the tests are in `sim/sim/src/all/tests/together.rs`.
+
+- All hashes, `PHYSICS`, the laps and the drives over kerbs are the same as on `main`, and a car that nobody is near has the same bits as one alone.
+- Momentum is kept and energy never grew in 20,000 random blows. Swapped cars give the same blow to 1e-6 m/s.
+- 100,000 random blows at up to 130 m/s left no fault, and no car more than 5 cm inside another one. That test takes 90 s, so it only runs with `--ignored`.
+- Three in a row, 10 s against a wall, a bank, a car on its roof, one that flies over another, and the ABS in a tow all have a test.
+- In `simlab/race`, cars now really touch. 12 of 12 pairs still get through both bends, and 8 starts have no contact up to 550 m. Two races of two laps have 9 contacts, at up to 6.9 m/s.
+- One car's step takes as long as before, 1.7 µs, and beside a wall some 6% longer. Twelve cars take about 42 µs a tick. **Open:** all twelve in one pile that keeps pushing take 243 µs on average and 690 µs at most, which is above the limit for a tick in step 6.
+- A car that lands on another one is pushed off to the side, by 5 mm a tick, since blows are level.
+
 **Limits for step 6,** as a first proposal. `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.
 
 | | Limit |

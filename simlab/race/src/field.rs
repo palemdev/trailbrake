@@ -1,12 +1,12 @@
-//! Several cars on the track at once. They go through each other, and that is counted.
+//! Several cars on the track at once. They hit each other, and that is counted.
 
 use driver::{Driver, Hands, Mode, Plan};
 use math::{clamp, vec3, Vec3};
-use sim::{Car, Observer, State};
-use tb_types::{Aids, Snapshot, SurfaceKind, DT};
+use sim::{Car, Observer, State, Together};
+use tb_types::{Aids, ControlInput, Snapshot, SurfaceKind, DT};
 
 use crate::road::{Circuit, TARGETS};
-use crate::ways::{follow, tow, Desk, Future, Seen, Situation, Way, LENGTH, WIDTH};
+use crate::ways::{follow, Desk, Future, Seen, Situation, Way, LENGTH, WIDTH};
 
 /// Ticks from one decision of a car to its next one, and by how many ticks it sees the others late.
 const THINKS: u64 = 100;
@@ -27,8 +27,6 @@ pub struct Entry {
 
 pub struct Racer {
     pub entry: Entry,
-    car: Car,
-    state: State,
     observer: Observer,
     pub snapshot: Snapshot,
     driver: Driver,
@@ -54,8 +52,6 @@ pub struct Racer {
 }
 
 pub struct Rules {
-    /// How much of the drag a tow takes at most.
-    pub tow: f64,
     pub looks_up: bool,
 }
 
@@ -67,13 +63,18 @@ pub struct Field<'a> {
     /// Ticks that each pair spent inside each other, and the least room between cars that were beside each other, in m.
     pub inside: Vec<(usize, usize, f64, u64)>,
     pub least_room: f64,
+    /// The fastest that any two hit each other in m/s.
+    pub hardest: f64,
     /// Tells of each contact what led to it.
     pub tells: bool,
-    drag: f64,
+    cars: Vec<Car>,
+    states: Vec<State>,
+    inputs: Vec<ControlInput>,
+    together: Together,
 }
 
 impl Racer {
-    fn new(road: &Circuit, car: &Car, entry: Entry) -> Racer {
+    fn new(road: &Circuit, car: &Car, entry: Entry) -> (Racer, State) {
         let distance = entry.progress.rem_euclid(road.course.length);
         let place = road.track.centre(distance);
         let offset = road.offsets[entry.target][road.station(distance)];
@@ -81,10 +82,8 @@ impl Racer {
         let mut observer = Observer::new(car);
         let snapshot = observer.begin(car, &road.track, &state);
         let base = road.plan(0, entry.share);
-        Racer {
+        let racer = Racer {
             entry,
-            car: car.clone(),
-            state,
             observer,
             snapshot,
             driver: Driver::new(&road.limits, &sim::info(car), Hands::QUICK, DT),
@@ -104,7 +103,8 @@ impl Racer {
             worst_error: 0.0,
             log: Vec::new(),
             first_off: None,
-        }
+        };
+        (racer, state)
     }
 
     pub fn offset(&self) -> f64 {
@@ -124,35 +124,40 @@ impl Racer {
 
 impl<'a> Field<'a> {
     pub fn new(road: &'a Circuit, car: &Car, rules: Rules, entries: &[Entry]) -> Field<'a> {
-        let racers = entries.iter().map(|entry| Racer::new(road, car, *entry)).collect();
-        Field { road, rules, racers, tick: 0, inside: Vec::new(), least_room: 99.0, tells: false, drag: car.chassis.drag }
+        let count = entries.len();
+        let (racers, states) = entries.iter().map(|entry| Racer::new(road, car, *entry)).unzip();
+        Field {
+            road,
+            rules,
+            racers,
+            tick: 0,
+            inside: Vec::new(),
+            least_room: 99.0,
+            hardest: 0.0,
+            tells: false,
+            cars: vec![car.clone(); count],
+            states,
+            inputs: vec![ControlInput::NONE; count],
+            together: Together::new(count),
+        }
     }
 
     pub fn step(&mut self) {
         let seen: Vec<Seen> = self.racers.iter().map(|racer| racer.seen(self.tick)).collect();
         for own in 0..self.racers.len() {
-            self.racers[own].air = self.air(own);
+            self.drive(own, &seen);
+        }
+        self.together.step(&self.cars, &self.road.track, &mut self.states, &self.inputs);
+        for touch in self.together.touches() {
+            self.hardest = self.hardest.max(touch.speed);
         }
         for own in 0..self.racers.len() {
-            self.drive(own, &seen);
+            self.after(own);
         }
         self.tick += 1;
         if self.tick % 5 == 0 {
             self.judge();
         }
-    }
-
-    /// The share of the drag that is left behind the others.
-    fn air(&self, own: usize) -> f64 {
-        let me = &self.racers[own];
-        let mut most: f64 = 0.0;
-        for (i, other) in self.racers.iter().enumerate() {
-            let behind = other.progress - me.progress - LENGTH;
-            if i != own {
-                most = most.max(tow(behind, (other.offset() - me.offset()).abs()));
-            }
-        }
-        1.0 - self.rules.tow * most
     }
 
     fn drive(&mut self, own: usize, seen: &[Seen]) {
@@ -181,7 +186,7 @@ impl<'a> Field<'a> {
                 speed: me.speed(),
                 gear: me.snapshot.gear.max(1) as usize - 1,
                 air: me.air,
-                tow: self.rules.tow,
+                tow: sim::TOW,
                 share: me.entry.share,
                 others: &near,
                 allowed,
@@ -202,9 +207,16 @@ impl<'a> Field<'a> {
             input.brake = input.brake.max((0.35 * over).min(0.9));
         }
         input.aids = Aids::ALL;
-        me.car.chassis.drag = self.drag * me.air;
-        let Ok(feedback) = sim::step(&me.car, &self.road.track, &mut me.state, &input) else { return };
-        me.snapshot = me.observer.after(&me.car, &self.road.track, &me.state, &input, &feedback);
+        self.inputs[own] = input;
+    }
+
+    /// Sees what has become of a car in this tick.
+    fn after(&mut self, own: usize) {
+        let tick = self.tick;
+        let me = &mut self.racers[own];
+        me.air = self.together.airs()[own];
+        let Ok(feedback) = &self.together.results()[own] else { return };
+        me.snapshot = me.observer.after(&self.cars[own], &self.road.track, &self.states[own], &self.inputs[own], feedback);
         if let Some(place) = me.snapshot.place {
             let length = self.road.course.length;
             let moved = place.distance - me.distance;

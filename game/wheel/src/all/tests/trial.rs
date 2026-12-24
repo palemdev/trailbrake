@@ -4,17 +4,17 @@ use super::super::*;
 
 const DT: f64 = 1e-3;
 
-/// A rim without friction to speak of that answers after 5 ms. `sides` is what the motor makes of a push in each of the
-/// trial's four pushes, and nothing brakes it but the trial.
+/// A rim that answers after 5 ms.
 struct Rim {
     angle: f64,
     rate: f64,
     sent: [f64; 5],
+    inertia: f64,
 }
 
 impl Rim {
-    fn new() -> Rim {
-        Rim { angle: 0.0, rate: 0.0, sent: [0.0; 5] }
+    fn new(inertia: f64) -> Rim {
+        Rim { angle: 0.0, rate: 0.0, sent: [0.0; 5], inertia }
     }
 
     fn step(&mut self, torque: f64) {
@@ -23,20 +23,29 @@ impl Rim {
             self.sent[i - 1] = self.sent[i];
         }
         self.sent[4] = torque;
-        self.rate += torque_now / 0.04 * DT;
-        let brake = 0.1 / 0.04 * DT;
+        self.rate += torque_now / self.inertia * DT;
+        let brake = 0.1 / self.inertia * DT;
         self.rate = if self.rate.abs() <= brake { 0.0 } else { self.rate - brake * self.rate.signum() };
         self.angle += self.rate * DT;
     }
 }
 
+/// `sides` is what the motor makes of each of the four pushes, until the rim stands still after it.
 fn run(sides: [f64; 4]) -> (Trial, f64) {
-    let (mut trial, mut rim, mut most) = (Trial::new(), Rim::new(), 0.0f64);
+    run_on(0.04, sides)
+}
+
+fn run_on(inertia: f64, sides: [f64; 4]) -> (Trial, f64) {
+    let (mut trial, mut rim, mut most) = (Trial::new(), Rim::new(inertia), 0.0f64);
+    let mut side = sides[0];
     for _ in 0..30_000 {
         let push = trial.progress() * 4.0;
         let torque = trial.next(Some(rim.angle), DT);
         most = most.max(torque.abs());
-        rim.step(torque * sides[(push as usize).min(3)]);
+        if torque == 0.0 && rim.rate == 0.0 {
+            side = sides[(push as usize).min(3)];
+        }
+        rim.step(torque * side);
     }
     (trial, most)
 }
@@ -60,8 +69,18 @@ fn it_finds_what_the_device_is() {
 fn a_direction_that_changes_is_none() {
     for sides in [[1.0, -1.0, 1.0, 1.0], [-1.0, 1.0, 1.0, 1.0], [1.0, 1.0, -1.0, -1.0], [1.0, 1.0, 1.0, -1.0], [-1.0, -1.0, 1.0, -1.0]] {
         let (trial, _) = run(sides);
-        assert!(!matches!(trial.outcome(), Outcome::Found(_) | Outcome::Running));
+        assert!(failed(&trial) == Some(Failure::Unclear));
+        // Where the slow pushes don't agree, there is no quick one.
+        assert!(sides[0] == sides[1] || trial.progress() == 0.5);
     }
+    // Neither is a push that has far more effect than the other.
+    assert!(failed(&run([1.0, 1.0, 1.0, 2.5]).0) == Some(Failure::Unclear));
+}
+
+#[test]
+fn a_rim_lighter_than_any_is_on_a_base_that_is_too_strong() {
+    assert!(failed(&run_on(0.008, [1.0; 4]).0) == Some(Failure::TooStrong));
+    assert!(matches!(run_on(0.02, [1.0; 4]).0.outcome(), Outcome::Found(_)));
 }
 
 #[test]

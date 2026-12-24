@@ -68,6 +68,8 @@ RULES = [
     # The screen, the sound and the devices, which know neither the physics nor the backend.
     # What a wheel pushes, and the limiter with the last word on it, which knows nothing at all.
     ("game/wheel/limit", ()),
+    # Where a wheel's numbers, its force and the limiter meet.
+    ("game/wheel/seat", ("game/wheel", "game/input", "types", *LOWEST)),
     ("game/wheel", ("types", *LOWEST)),
     ("game/", ("types", *LOWEST)),
     # The program, which puts everything together.

@@ -167,6 +167,14 @@ fn what_moves_along_makes_it_unclear() {
         player.go(2, 2, 0);
     }
     assert!(player.finder.confirm() == Err(Again::Several));
+    // Also if the later one moves a bit further.
+    player.press(2, 1, 0, &[30000, 30000]);
+    player.press(2, 2, 0, &[31000, 31000]);
+    assert!(player.finder.confirm() == Err(Again::Several));
+    // The rim is no throttle.
+    player.go(0, 0, 0);
+    player.press(0, 0, 0, &[32767, 32767]);
+    assert!(player.finder.confirm() == Err(Again::Taken) && player.finder.ask() == Ask::Throttle);
     player.throttle();
     // The same pedal again is no brake, and neither is the rim.
     player.press(2, 2, 32767, &[-32768, -32768]);

@@ -13,6 +13,7 @@ mod limits;
 mod line;
 mod plan;
 mod profile;
+mod window;
 #[cfg(test)]
 mod tests;
 
@@ -22,3 +23,5 @@ pub use learn::{axle_used, Feel};
 pub use limits::{Gear, Limits, Row, Slope};
 pub use line::racing_line;
 pub use plan::{Mark, Plan, Style};
+pub use profile::Spot;
+pub use window::{braked_caps, window, Entry};

@@ -115,7 +115,7 @@ Ten times a second, each opponent compares about seven ways through the next 6 s
 
 **Cost:** seven ways take an estimated 150 µs. Only one car decides in a tick, so that is 18 µs a tick on average. The buffers are made at the start, since nothing in a tick allocates.
 
-**The cheaper alternative** is tried beside it in step 1: five lanes beside the line, whose speeds are worked out once for each race. A decision then only looks them up. If it passes as well, it is taken.
+**The cheaper alternative** is tried beside it in step 1: five lanes beside the line, whose speeds are worked out once for each race. A decision then only looks them up. If it passes as well, it is taken. It didn't, so the comparison of ways stays (see section 4).
 
 ### Several cars in one step
 
@@ -225,6 +225,23 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 - Twelve cars get away from the grid without overlapping, up to the end of the first bend.
 - A car in a tow arrives earlier than alone, and still makes the bend.
 - How far off its path the practised line lets a driver be, for moves of 1.5 to 4 s.
+
+**What step 1 showed,** on the Mac with stock Rust, by `simlab/race/trials.sh`. The comparison of ways works well enough to go on with, and the five lanes don't. Overlaps are counted, since cars still go through each other.
+
+| | Ways | Five lanes |
+|---|---|---|
+| Past at the hairpin, starting 8 to 24 m behind, free choice | 11 of 12 | 9 of 12 |
+| The same with the slow car kept right, so past on the left | 12 of 12 | 5 of 12 |
+| The same with the slow car kept left, so past on the right | 11 of 12, one overlap of 0.7 m | 12 of 12 |
+| Side by side through the hairpin, and through the quick bend | 12 of 12, 12 of 12 | 7 of 12, 8 of 12 |
+| 12 cars from the grid to 550 m, 24 starts | No overlap; two just after 550 m | 13 overlaps, in 8 of the 24 starts, and wheels off the track |
+| 1 km in a tow of 25%, against 20.22 s alone | 20.08 s, and it makes the bend | 20.08 s, the same |
+| Time of a tick with 12 cars | About 50 µs | About 41 µs |
+
+- The quicker car's lap was 2.9 to 3.4% shorter. From 32 or 40 m behind it often doesn't get to the slow car before the bend.
+- **Races of two laps aren't clean yet:** 18 overlaps in 8 races, with 176 passes. Most are in the hairpin, where several cars change their minds many times a second, so that what they announce to the others is worth little. Holding on to a move, more distance and more room were tried. Each only trades overlaps for passes or for wheels off the track. This is the main work of step 6.
+- **Moves need time.** Off the path, in 90% of the moves and at most, at the full pace: 4.2 and 9.4 m in moves of 1.5 s, 2.2 and 7.5 m in 2 s, 0.7 and 3.3 m in 3 s, and 0.4 and 1.1 m in 4 s. Without a move it is 0.5 m at most. The worst ones cross the whole track in a bend. So a move in a bend has to take 3 s or more, or be short.
+- Drivers have to count on the tow when they plan, or they don't pull out in time.
 
 **Step 3 has to show:**
 

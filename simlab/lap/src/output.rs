@@ -122,6 +122,15 @@ pub fn planned(plan: &Plan) -> Vec<Sample> {
     samples
 }
 
+/// The plan as a line that can be read again.
+pub fn line(plan: &Plan) -> String {
+    let mut text = String::from("# At even distances from the start line: the offset from the centreline in m, and the share of the grip.\n");
+    for mark in &plan.marks {
+        text.push_str(&format!("{:?}, {:?}\n", mark.offset, mark.grip));
+    }
+    text
+}
+
 /// Writes the plots and tables of the last lap of a drive into `folder`, which is made if it isn't there.
 pub fn files(folder: &str, track: &str, practised: &Practised, drive: &Drive) -> io::Result<()> {
     std::fs::create_dir_all(folder)?;

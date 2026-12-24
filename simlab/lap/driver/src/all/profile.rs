@@ -8,22 +8,22 @@ use super::limits::{Limits, Slope};
 
 /// One place on the line.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Spot {
+pub struct Spot {
     /// To the next place in m.
-    pub(super) spacing: f64,
+    pub spacing: f64,
     /// Of the line in 1/m as seen from above, positive in a left turn.
-    pub(super) bend: f64,
-    pub(super) slope: Slope,
+    pub bend: f64,
+    pub slope: Slope,
     /// How much of the tyres' grip to use, 1 being all of it.
-    pub(super) grip: f64,
+    pub grip: f64,
 }
 
 /// No bend is slower than this in m/s, whatever the line does.
-const LEAST_SPEED: f64 = 3.0;
+pub(super) const LEAST_SPEED: f64 = 3.0;
 const MOST_SPEED: f64 = 110.0;
 
 /// What the tyres hold at one place and speed, as accelerations in m/s^2.
-struct Held {
+pub(super) struct Held {
     /// What the turn leaves of the brakes and of the push.
     brake_left: f64,
     push_left: f64,
@@ -34,7 +34,7 @@ struct Held {
     sideways: f64,
 }
 
-fn held(limits: &Limits, spot: &Spot, speed: f64) -> Held {
+pub(super) fn held(limits: &Limits, spot: &Spot, speed: f64) -> Held {
     let row = limits.at(speed);
     let (sideways, _) = spot.slope.turned(spot.bend, speed);
     let scale = spot.grip * limits.pressed(&spot.slope, spot.bend, speed);
@@ -44,7 +44,7 @@ fn held(limits: &Limits, spot: &Spot, speed: f64) -> Held {
 }
 
 /// The greatest speed at which the tyres hold the bend.
-fn turning_speed(limits: &Limits, spot: &Spot) -> f64 {
+pub(super) fn turning_speed(limits: &Limits, spot: &Spot) -> f64 {
     let bend = spot.bend.abs();
     let side = if spot.bend < 0.0 { -1.0 } else { 1.0 };
     let mut speed: f64 = 30.0;
@@ -58,7 +58,7 @@ fn turning_speed(limits: &Limits, spot: &Spot) -> f64 {
 }
 
 /// The hardest braking, positive, on the way to a place where the speed is known.
-fn braking(limits: &Limits, spot: &Spot, held: &Held) -> f64 {
+pub(super) fn braking(limits: &Limits, spot: &Spot, held: &Held) -> f64 {
     let row = limits.at(held.speed);
     row.brake * held.scale * held.brake_left + row.resistance - spot.slope.along
 }
@@ -126,7 +126,7 @@ pub(super) fn profile(limits: &Limits, spots: &[Spot]) -> Profile {
     Profile { speeds, time, roughness }
 }
 
-fn accelerating(limits: &Limits, spot: &Spot, held: &Held, gear: usize, is_shifting: bool) -> f64 {
+pub(super) fn accelerating(limits: &Limits, spot: &Spot, held: &Held, gear: usize, is_shifting: bool) -> f64 {
     let row = limits.at(held.speed);
     if is_shifting || limits.gears.is_empty() {
         return spot.slope.along - row.resistance;

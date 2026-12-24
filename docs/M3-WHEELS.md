@@ -174,6 +174,7 @@ A page in the settings, by wheel, keyboard or gamepad. Nothing pushes before its
 |---|---|---|
 | 1. Wheel | Turns it fully left, then right | Device, axis, direction, ends |
 | 2. Pedals | Presses each one fully, twice | Device, axis, rest and end. Two pedals on one axis work too. |
+| | Takes the feet off both | Whether they rest where they should. Somebody who still pressed one when they said that it was done would have it turned round: full throttle without a foot. |
 | 3. Range and strength | Says how far the wheel turns (900° at first) and how strong it is | What can't be read |
 | 4. Buttons | Presses one for each control, or skips it | As for the gamepad now |
 | 5. Force | Takes the hands off and presses a key | See below |

@@ -676,17 +676,18 @@ replays dressed 0
 [ "$(bars dressed)" = "15000 " ] || fail "in the next game, the front bars were $(bars dressed)"
 
 echo "== Laps: the next game has the ghost, shows a lap again, and deletes one"
-# Straight over the line, 20 m ahead.
-{ taps 3400:key:19; printf '%s\n' "3500 key 26 1" "6000 key 26 0" "6500 quit 0 0"; } > "$out/again.hands"
-handed again --data "$out/players/laps" --track "$out/ring.track"
-finish again 2500
+# From rest, so that the ghost gets away.
+start again 30 --script lap --mute --data "$out/players/laps" --track "$out/ring.track" --frames 480
+finish again 7000
 # The script's first car is this one, and "best" is what the ghost drives in its last lap there.
 best=$(find "$out/players/laps/laps/ring/roadster" -name "*.lap" -printf '%f\n' | sort | head -n 1 | sed 's/^0*\([0-9]*\)-.*/\1/')
 drives=$(sed -n 's/^The ghost drives a lap of \([0-9.]*\) s$/\1/p' "$out/again" | tr -d . | tr '\n' ' ')
 [ "$drives" = "$best " ] || fail "the next game's ghost drives $drives and not $best"
 # "Laps", the best one, and "Watch". There it is stopped, goes on at a quarter, leaps on by the slider, has another
 # camera, and stops once more. Then back to the lap, and "Delete" with a yes.
-before=$(saved)
+# Another lap may have taken just as long.
+as_good() { find "$out/players/laps/laps/ring/roadster" -name "*$best-*" | wc -l; }
+before=$(saved) equals=$(as_good)
 taps 3400:key:81 3450:key:40 3800:key:40 4100:key:40 5000:key:40 5200:key:79 5300:key:40 5400:key:80 5500:key:40 6000:key:81 \
     6100:key:79 6200:key:79 6300:key:79 6500:key:6 7000:key:19 7500:key:41 7800:key:81 7850:key:81 7950:key:40 8700:key:81 \
     8800:key:40 > "$out/watch.hands"
@@ -694,7 +695,7 @@ echo "9500 quit 0 0" >> "$out/watch.hands"
 handed watch --data "$out/players/laps" --track "$out/ring.track"
 finish watch 0
 [ "$(saved)" = $((before - 1)) ] || fail "$before laps became $(saved) by deleting one"
-[ -z "$(find "$out/players/laps/laps/ring/roadster" -name "*$best-*")" ] || fail "another lap than the best was deleted"
+[ "$(as_good)" = $((equals - 1)) ] || fail "another lap than the best was deleted"
 
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }

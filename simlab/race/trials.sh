@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../.."
 out=target/race${1:+-$1}
 mkdir -p "$out"
 rm -f "$out"/*.txt
-run() { sim/target/race "$@" $lanes > "$out/$(echo "$*" | tr ' ' '-').txt" 2>&1 & }
+run() { sim/target/races "$@" $lanes > "$out/$(echo "$*" | tr ' ' '-').txt" 2>&1 & }
 lanes=${1:-}
 run tow
 for share in 1 0.95 0.9; do run moves $share; done

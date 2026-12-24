@@ -26,7 +26,9 @@ session                                          runs input and sim on a thread
 tb_backend | view  settings  audio  store  model | simlab
            |       hud  menu  input  setups      | car_file  codec  trace
            |       canvas                        |
-           |                                     | driver
+           |                                     | tape
+           |                                     | racecraft
+           |                                     | race  driver
            |                                     | sim  chassis  powertrain  tyre  aids  |  track  |  timing
 types   text                                     plain data; the parser of data files
 math
@@ -36,6 +38,7 @@ elementary
 Each group knows only what is below it.
 
 - **The physics never depends on the screen side,** and `view`, `hud`, `menu`, `input` and `audio` depend on neither the physics nor the backend. They see a car as a `Snapshot` and a `CarInfo`. `model`, which reads the car's model, is like them, but uses `codec`. `track` and `timing` don't know the car's crates: a car finds the ground through the trait `Road`. `tools/check_packages.py` enforces all this in `ci.sh`, from the rules at its top.
+- **A race** is `sim/race`: phases, laps, places and putting back, for whoever gives the orders. It doesn't know the opponents, so that a server can use it too. `sim/racecraft` has the opponents, and its `Contest` joins the two. `sim/race/tape` records what the people did.
 - **`types` and `math` are below everything,** so each change to a signature there proves every crate again. Only the orchestrator changes `types`.
 - **A new page** is a file in `game/src/screens/`, whose parent `screens.rs` says how to add it. `menu` turns its plain data into rectangles and presses into answers.
 - **A new setting** is an entry in `game/settings/src/all/table.rs`, which gives it a place on its page and in the file, and a line in `Game::apply` in `game/src/game.rs` that does what follows from it.
@@ -53,6 +56,7 @@ The same program with the same inputs gives the same bits, and stock Rust gives 
 - Read no clock, no file and no random numbers, and don't depend on the order of a hash map.
 - Everything that changes the next tick is in `sim::State`, also with several cars in `sim::Together`, and `sim/sim/src/all/hash.rs` hashes each field. `sim/replay/src/all/fields.rs` names each one too, so that recordings hold it.
 - `simlab/physics` tells when a change makes the car drive differently, or times laps differently. `ci.sh` then fails until you run `physics rounding` or `physics driving`, as it explains. The second one ends the players' best times, so say so in the commit. After a merge of two such changes, run it once more.
+- `simlab/race` does the same for races. If `races rules check` fails, run `races rules write` and commit what it writes. Recordings of races from before can't be played then.
 - `a + b + c` in another order has other last bits. If you rewrite a formula, compare the hashes of `simlab hashes`, and say so if they change.
 
 ## Tyres in tests

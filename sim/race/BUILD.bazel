@@ -1,0 +1,25 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# The rules of a race, for a game against the computer and for a server alike: it takes an order for each car, and
+# doesn't know who gives it.
+rattle_library(
+    name = "race",
+    test_deps = [
+        "//sim/car_file",
+        "//sim/elementary",
+    ],
+    deps = [
+        "//sim/math",
+        "//sim/sim",
+        "//sim/track",
+        "//sim/tyre",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":race",
+    proved = False,
+)

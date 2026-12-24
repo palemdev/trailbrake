@@ -1,4 +1,15 @@
-//! An experiment for M4: can the driver of `sim/driver` overtake? It counts how often cars touch.
+//! Races without a picture. Run it at the top of the repository.
+//!
+//!     races whole CARS LAPS SEED [FILE]   a race from the grid to the end, with a person who doesn't look out for others.
+//!                                         It is recorded, into the file if there is one, and has to play back.
+//!     races play FILE                     such a file, or one of the game's
+//!     races check                         some short races, whose results have to make sense
+//!     races hashes                        what two compilers or two systems have to agree on
+//!     races rules check|write             whether opponents and rules are as before; `write` puts what they are now into
+//!                                         `racecraft::RULES`, and older recordings of races can't be played any more
+//!
+//! The rest is the experiment of M4 with overtaking, which goes into `sim/racecraft` later. It counts how often cars
+//! touch.
 //!
 //!     race solo SHARE            two flying laps alone
 //!     race pass left|right|any   a quicker car behind a slower one, before the hairpin
@@ -11,15 +22,38 @@
 
 mod field;
 mod road;
+mod rules;
 mod ways;
+mod whole;
 
 use field::{Entry, Field, Rules};
 use road::{Circuit, TARGETS};
 
 const ALL: [bool; TARGETS] = [true; TARGETS];
 
-fn main() {
-    let mut words: Vec<String> = std::env::args().skip(1).collect();
+fn main() -> std::process::ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let done = match words.first().map(|word| word.as_str()) {
+        Some("whole") => whole::whole(&words[1..]),
+        Some("play") => whole::play(&words[1..]),
+        Some("check") => whole::check(),
+        Some("hashes") => rules::hashes(),
+        Some("rules") => rules::rules(&words[1..]),
+        _ => {
+            experiment(words);
+            return std::process::ExitCode::SUCCESS;
+        }
+    };
+    match done {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("races: {message}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+fn experiment(mut words: Vec<String>) {
     let mut take = |name: &str| {
         let found = words.iter().position(|word| word == name);
         found.map(|i| words.remove(i)).is_some()

@@ -472,3 +472,22 @@ fn the_brakes_do_not_lock_in_a_tow() {
     // Drag gives a tenth of the braking at this speed, so a quarter less makes the way 1 or 2% longer.
     assert!(ways[1] > ways[0] && ways[1] < 1.03 * ways[0], "{ways:?}");
 }
+
+/// Three cars in one place: one that is there, one apart, and an empty place. Each is as if it were alone.
+#[test]
+fn nobody_touches_a_car_that_is_apart_or_absent() {
+    let cars = vec![car(); 3];
+    let first = put(0.0, 0.0, 0.0, 0.0, 30.0);
+    let mut alone = first;
+    let mut states = [first; 3];
+    let mut together = Together::new(3);
+    let presences = [Presence::Full, Presence::Apart, Presence::Absent];
+    for _ in 0..300 {
+        let feedback = step(&car(), &NO_WALLS, &mut alone, &REST);
+        together.step_with(&cars, &NO_WALLS, &mut states, &[REST; 3], &presences);
+        assert!(together.results()[0] == feedback && together.results()[1] == feedback);
+        assert!(together.results()[2] == Ok(Feedback::NONE));
+        assert!(together.touches().is_empty() && together.airs() == [1.0; 3]);
+    }
+    assert!(states[0] == alone && states[1] == alone && states[2] == first);
+}

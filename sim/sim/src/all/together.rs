@@ -22,6 +22,17 @@ pub struct Touch {
     pub speed: f64,
 }
 
+/// How a place takes part in a step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    /// It touches the others and tows them.
+    Full,
+    /// It drives, but as if it were alone on the road, and the others don't notice it.
+    Apart,
+    /// Nobody is there. Its state stays as it is, and its feedback is `Feedback::NONE`.
+    Absent,
+}
+
 /// The first part of a car's step.
 #[derive(Clone, Copy)]
 struct Begun {
@@ -87,11 +98,23 @@ impl Together {
     /// Advances all cars by `DT`, as `step` does with one. There are as many `states` and `inputs` as `cars`; what is
     /// left over stays as it is. A car with a fault stays where it is, and the others go through it.
     pub fn step<R: Road>(&mut self, cars: &[Car], road: &R, states: &mut [State], inputs: &[ControlInput]) {
+        self.step_with(cars, road, states, inputs, &[]);
+    }
+
+    /// The same with places that are empty, and cars that nobody touches. One without a presence is `Full`.
+    pub fn step_with<R: Road>(
+        &mut self,
+        cars: &[Car],
+        road: &R,
+        states: &mut [State],
+        inputs: &[ControlInput],
+        presences: &[Presence],
+    ) {
         let count = cars.len().min(states.len()).min(inputs.len());
         self.results.clear();
         self.touches.clear();
-        self.begin(&cars[..count], road, states, inputs);
-        self.look(cars);
+        self.begin(&cars[..count], road, states, inputs, presences);
+        self.look(cars, presences);
         for i in 0..count {
             if self.groups[i] == i && self.is_alone(i) {
                 self.touch_alone(&cars[i], road, i);
@@ -107,6 +130,7 @@ impl Together {
                     keep(&mut states[i], &begun.next, &result);
                     result
                 }
+                None if presence(presences, i) == Presence::Absent => Ok(Feedback::NONE),
                 None => {
                     // Either it had a fault before, or the road gave numbers that aren't finite.
                     let fault = states[i].fault.unwrap_or(Fault::NotFinite);
@@ -119,13 +143,21 @@ impl Together {
     }
 
     /// Where all cars were after the last tick says who tows whom, so their order makes no difference.
-    fn begin<R: Road>(&mut self, cars: &[Car], road: &R, states: &mut [State], inputs: &[ControlInput]) {
+    fn begin<R: Road>(
+        &mut self,
+        cars: &[Car],
+        road: &R,
+        states: &mut [State],
+        inputs: &[ControlInput],
+        presences: &[Presence],
+    ) {
+        let is_full = |i: usize| presence(presences, i) == Presence::Full;
         self.airs.clear();
         self.begun.clear();
         for i in 0..cars.len() {
             let mut most = 0.0_f64;
             for other in 0..cars.len() {
-                if other != i && states[other].fault.is_none() {
+                if other != i && is_full(i) && is_full(other) && states[other].fault.is_none() {
                     let (own, its) = (&states[i].chassis, &states[other].chassis);
                     most = most.max(tow(own, &cars[i].body, its, &cars[other].body));
                 }
@@ -135,7 +167,7 @@ impl Together {
         for i in 0..cars.len() {
             let car = &cars[i];
             let mut begun = None;
-            if is_usable(&mut states[i]).is_ok() {
+            if presence(presences, i) != Presence::Absent && is_usable(&mut states[i]).is_ok() {
                 let mut next = states[i];
                 let parts = super::parts_of(car);
                 if let Some(free) = free(&parts, road, &mut next, &cleaned(&inputs[i]), self.airs[i], DT) {
@@ -148,7 +180,7 @@ impl Together {
     }
 
     /// Finds the cars that touch each other, and which hang together by that.
-    fn look(&mut self, cars: &[Car]) {
+    fn look(&mut self, cars: &[Car], presences: &[Presence]) {
         let count = self.begun.len();
         self.groups.clear();
         self.groups.extend(0..count);
@@ -156,6 +188,9 @@ impl Together {
         self.all_meetings.clear();
         for b in 1..count {
             for a in 0..b {
+                if presence(presences, a) != Presence::Full || presence(presences, b) != Presence::Full {
+                    continue;
+                }
                 let (Some(one), Some(other)) = (&self.begun[a], &self.begun[b]) else { continue };
                 let bodies = [&one.free.before, &other.free.before];
                 let speeds = one.next.chassis.velocity.length() + other.next.chassis.velocity.length();
@@ -249,4 +284,8 @@ impl Together {
             }
         }
     }
+}
+
+fn presence(presences: &[Presence], i: usize) -> Presence {
+    presences.get(i).copied().unwrap_or(Presence::Full)
 }

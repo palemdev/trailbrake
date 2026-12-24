@@ -31,7 +31,7 @@ pub use observer::Observer;
 pub use physics::PHYSICS;
 pub use shell::BodyParams;
 pub use standing::{has_rolled_over, standing};
-pub use together::{Together, Touch};
+pub use together::{Presence, Together, Touch};
 
 #[derive(Clone, Debug)]
 pub struct Car {

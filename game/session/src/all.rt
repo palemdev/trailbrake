@@ -1,10 +1,10 @@
-//! Runs the car on a thread of its own, in real time: alone, or in a race against others. A session has one of the two from
-//! its start to its end, so whoever wants the other one stops it and starts another session.
+//! Runs the car on a thread of its own, in real time: alone, in a race against others, or on a server. A session has one of
+//! these from its start to its end, so whoever wants the other one stops it and starts another session.
 //!
 //! The thread takes the driver's orders, does the tick that is due, publishes it and sleeps until the next one. Both
 //! threads hold the lock only to copy, so neither waits for the other's work.
 //!
-//! `#[unconfined]` marks what reads the clock or sleeps. Rattle asks for it in a library, and it assumes nothing, but
+//! `#[unconfined]` marks what reads the clock, sleeps or uses the net. Rattle asks for it in a library, and it assumes nothing, but
 //! only a `.rt` file can say it.
 
 #![dialect(Rust)]
@@ -15,6 +15,7 @@ mod course;
 mod engine;
 mod hands;
 mod notes;
+mod online;
 mod others;
 mod racer;
 mod runner;
@@ -25,6 +26,7 @@ mod tests;
 pub use cockpit::{TestNow, WheelNow};
 pub use course::{Course, Stand};
 pub use notes::{Lapped, Note};
+pub use online::{Connection, End, Invitation, OnlineNow};
 pub use others::OtherCar;
 pub use racer::{RaceNow, RaceTape, Standing};
 pub use runner::NewTyres;
@@ -33,7 +35,9 @@ pub use tape::{Jump, Tape};
 use cockpit::{Cockpit, WheelOrder};
 use engine::{Engine, News, Orders};
 use input::{Rig, RigReader};
+use link::Lookup;
 use notes::Mailbox;
+use online::Online;
 use others::Others;
 use race::MOST_CARS;
 use racecraft::Contest;
@@ -106,6 +110,8 @@ struct Shared {
     news: News,
     others: Others,
     mailbox: Mailbox,
+    /// `None` unless the drive is on a server.
+    online: Option<Arc<OnlineNow>>,
     wheel: Option<WheelNow>,
     test: Option<TestNow>,
     /// Added to all epochs that anybody reads.
@@ -122,6 +128,7 @@ impl Shared {
             previous: first.snapshot,
             news: first,
             others,
+            online: None,
             mailbox: Mailbox::new(),
             wheel: None,
             test: None,
@@ -147,6 +154,8 @@ impl Shared {
             share: if is_one_run { clock::share(now, news.at) } else { 1.0 },
             phase: if news.is_faulted {
                 Phase::Faulted
+            } else if news.has_no_pause {
+                Phase::Running
             } else if self.orders.is_paused || news.race.is_some_and(|race| race.phase == race::Phase::Ended) {
                 Phase::Paused
             } else {
@@ -210,8 +219,30 @@ impl Session {
         Some(Session::run(first, racer, line, is_paused))
     }
 
+    /// A drive on a server, beginning with the lookup of its name. `online` says how it goes.
+    ///
+    /// A pause only takes the driver's hands away. `reset` leads to the start on new tyres, `recover` onto the road, and
+    /// both take the way to the server and back. `begin`, `change_car` and `set_new_tyres` do nothing, and there are no
+    /// notes.
     #[unconfined]
-    fn run<E, L>(mut first: Shared, engine: E, line: L, is_paused: bool) -> Session
+    pub fn start_online<L: Line + Send + 'static>(invitation: Invitation, line: L) -> Session {
+        let Invitation { request, world, place } = invitation;
+        let online = Online::new(request, world);
+        let first = Shared::new(online.news(0), &online);
+        Session::run_with(first, online, line, false, Some(Net { lookup: Some(Lookup::start(place)), line: None }))
+    }
+
+    #[unconfined]
+    fn run<E, L>(first: Shared, engine: E, line: L, is_paused: bool) -> Session
+    where
+        E: Engine + Send + 'static,
+        L: Line + Send + 'static,
+    {
+        Session::run_with(first, engine, line, is_paused, None)
+    }
+
+    #[unconfined]
+    fn run_with<E, L>(mut first: Shared, engine: E, line: L, is_paused: bool, net: Option<Net>) -> Session
     where
         E: Engine + Send + 'static,
         L: Line + Send + 'static,
@@ -220,7 +251,7 @@ impl Session {
         let start = Instant::now();
         let shared = Arc::new(Mutex::new(first));
         let its_shared = shared.clone();
-        let thread = thread::spawn(move || run(&its_shared, engine, line, &start));
+        let thread = thread::spawn(move || run(&its_shared, engine, line, net, &start));
         Session { shared, start, thread: Some(thread) }
     }
 
@@ -282,6 +313,21 @@ impl Session {
         let Some(prepared) = Prepared::of(car, file) else { return false };
         self.shared.lock().unwrap().orders.next_car = Some(prepared);
         true
+    }
+
+    /// How it is on the server, or `None` for any other drive.
+    pub fn online(&self) -> Option<Arc<OnlineNow>> {
+        self.shared.lock().unwrap().online.clone()
+    }
+
+    /// Whether the player wants the race on the server to begin before practice is over.
+    pub fn set_ready(&self, is_ready: bool) {
+        self.shared.lock().unwrap().orders.is_ready = is_ready;
+    }
+
+    /// The setup on a server, in the order of `car_file::Value::ALL`. It leads to the start, once practice allows it.
+    pub fn change_setup(&self, values: [Option<f64>; 8]) {
+        self.shared.lock().unwrap().orders.next_setup = Some(values);
     }
 
     /// For tests: the next step fails, as if the car's state had gone bad.
@@ -348,9 +394,51 @@ fn micros(since: &Instant) -> u64 {
     since.elapsed().as_micros() as u64
 }
 
+/// The way to a server.
+struct Net {
+    /// Until the name is found, or isn't.
+    lookup: Option<Lookup>,
+    line: Option<link::Line>,
+}
+
+/// So many packets at once, and then the car has to go on.
+const MOST_PACKETS: usize = 100;
+
+impl Net {
+    /// What has arrived goes to `engine`.
+    #[unconfined]
+    fn receive<E: Engine>(&mut self, engine: &mut E, start: &Instant) {
+        if let Some(found) = self.lookup.as_ref().and_then(|lookup| lookup.take()) {
+            self.lookup = None;
+            match found {
+                Ok(line) => {
+                    self.line = Some(line);
+                    engine.connect(micros(start), link::secret());
+                }
+                Err(message) => engine.fail(message),
+            }
+        }
+        let Some(line) = &self.line else { return };
+        let mut bytes = [0; wire::MOST_BYTES];
+        for _ in 0..MOST_PACKETS {
+            let Some((length, from)) = line.receive(&mut bytes) else { break };
+            engine.hear(micros(start), from, &bytes[..length]);
+        }
+    }
+
+    #[unconfined]
+    fn send<E: Engine>(&self, engine: &mut E) {
+        for (to, bytes) in engine.take_packets() {
+            if let Some(line) = &self.line {
+                line.send(to, &bytes);
+            }
+        }
+    }
+}
+
 /// The thread of the car.
 #[unconfined]
-fn run<E: Engine, L: Line>(shared: &Mutex<Shared>, mut engine: E, line: L, start: &Instant) -> Timing {
+fn run<E: Engine, L: Line>(shared: &Mutex<Shared>, mut engine: E, line: L, mut net: Option<Net>, start: &Instant) -> Timing {
     let mut longest = 0;
     let mut cockpit = Cockpit::new(line, &engine.car(), micros(start));
     let mut had_wheel = false;
@@ -359,8 +447,14 @@ fn run<E: Engine, L: Line>(shared: &Mutex<Shared>, mut engine: E, line: L, start
         if orders.should_stop {
             cockpit.leave();
             engine.finish();
+            if let Some(net) = &net {
+                net.send(&mut engine);
+            }
             shared.lock().unwrap().mailbox.put(engine.fresh_notes());
             return Timing { longest_step_us: longest, ..engine.timing() };
+        }
+        if let Some(net) = &mut net {
+            net.receive(&mut engine, start);
         }
         let before = micros(start);
         cockpit.turn(&mut orders, &engine.car(), before);
@@ -368,6 +462,12 @@ fn run<E: Engine, L: Line>(shared: &Mutex<Shared>, mut engine: E, line: L, start
         let after = micros(start);
         if news.is_some() {
             longest = longest.max(after - before);
+        }
+        if let Some(net) = &net {
+            net.send(&mut engine);
+            if let Some(online) = engine.fresh_online() {
+                shared.lock().unwrap().online = Some(online);
+            }
         }
         let (wheel, test) = (cockpit.wheel(), cockpit.test());
         let has_wheel = wheel.is_some() || test.is_some();

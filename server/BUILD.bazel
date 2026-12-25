@@ -1,0 +1,25 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
+
+# The server that anybody can run. docs/SERVER.md says how.
+rattle_binary(
+    name = "server",
+    o3 = True,
+    deps = [
+        "//net/host",
+        "//net/link",
+        "//net/wire",
+        "//sim/car_file",
+        "//sim/sim",
+        "//sim/track",
+        "//simlab/physics/drives",
+        "//text:tb_text",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":server",
+    proved = False,
+)

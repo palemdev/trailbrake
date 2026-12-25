@@ -148,6 +148,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             reloads: self.reloads,
             has_rolled_over: sim::has_rolled_over(&self.state),
             race: None,
+            has_no_pause: false,
         }
     }
 

@@ -142,6 +142,12 @@ game/ride.py "$app/Contents/MacOS/game" "$out/shaders" "$work/hands.dylib" "$wor
     { cat "$work/ride.txt" >&2; fail "the steering wheel"; }
 sed 's/^/  /' <<< "$(grep -c '^  ok' "$work/ride.txt") checks, 0 failed"
 
+echo "== on a server: the pages, a race, and who can't play"
+game/online.py "$app/Contents/MacOS/game" "$out/shaders" "$work/hands.dylib" "$crates/trailbrake_server" "$crates/crowd" \
+    "$work/online" > "$work/online.txt" 2>&1 || { cat "$work/online.txt" >&2; fail "playing on a server"; }
+sed 's/^/  /' <<< "$(grep -c '^  ok' "$work/online.txt") checks, 0 failed"
+server/check.sh "$crates/trailbrake_server" "$crates/crowd" "$work/server" | sed 's/^/  /'
+
 echo "== how it looks"
 tools/looks --of "$app/Contents/MacOS/game" "$out/shaders" | tail -n 1
 
@@ -230,8 +236,9 @@ test_crate() { # NAME ROOT
 }
 for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text tyre:sim/tyre aids:sim/aids \
     powertrain:sim/powertrain chassis:sim/chassis sim:sim/sim car_file:sim/car_file track:sim/track timing:sim/timing \
-    codec:sim/codec replay:sim/replay trace:sim/trace garage:simlab/garage telemetry:simlab/telemetry \
+    codec:sim/codec fields:sim/fields replay:sim/replay trace:sim/trace garage:simlab/garage telemetry:simlab/telemetry \
     driver:sim/driver race:sim/race racecraft:sim/racecraft tape:sim/race/tape wheel_limit:game/wheel/limit wheel:game/wheel \
+    wire:net/wire guest:net/guest host:net/host link:net/link drives:simlab/physics/drives \
     model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu input:game/input \
     wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk audio:game/audio session:game/session \
     store:game/store laps:game/laps settings:game/settings setups:game/setups; do
@@ -241,6 +248,7 @@ for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text
     [ ${#running[@]} -lt 6 ] || collect
 done
 start test-game test_crate game game/src/main.rs
+start test-server test_crate server server/src/main.rs
 collect
 running=("${suites[@]}") names=("${suite_names[@]}")
 collect

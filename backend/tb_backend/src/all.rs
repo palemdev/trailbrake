@@ -188,6 +188,11 @@ impl Backend {
         }))
     }
 
+    /// Whether the player writes something. Only then there are `Event::Typed`.
+    pub fn set_typing(&mut self, on: bool) -> Result<(), Error> {
+        done(ffi::tb_typing(if on { 1 } else { 0 }))
+    }
+
     /// What the player's keyboard layout calls the key at a place, by SDL's number of it. `None` if it has no name.
     pub fn key_name(&self, scancode: u32) -> Option<String> {
         let mut bytes = [0u8; 64];

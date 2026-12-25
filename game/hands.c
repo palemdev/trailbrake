@@ -5,7 +5,7 @@
 //
 // Each line of the file is a time in ms since the game's first look at its events, what happens, and two numbers:
 //   axis AXIS VALUE | button BUTTON DOWN | key SCANCODE DOWN | mouse RIGHT DOWN | point X Y | click BUTTON DOWN |
-//   wheel RIGHT AWAY | unplug 0 0 | small DOWN 0 | focus HAS 0 | quit 0 0
+//   wheel RIGHT AWAY | type CODE 0 | unplug 0 0 | small DOWN 0 | focus HAS 0 | quit 0 0
 // and what game/base.c says for its steering wheel, which is there too if BASE names a file.
 // `mouse` is a push, and `point` a place in the window, where clicks are then. The gamepad is there before the game asks
 // for one. `small` minimises the window or brings it back, which no
@@ -108,6 +108,12 @@ static void act(const Act *it) {
         event.type = SDL_EVENT_MOUSE_WHEEL;
         event.wheel.x = (float)it->a;
         event.wheel.y = (float)it->b;
+    } else if (strcmp(it->what, "type") == 0) {
+        // A character, as the keyboard's layout has it. SDL follows the text only once the event is taken.
+        static char texts[128][2];
+        texts[it->a & 127][0] = (char)(it->a & 127);
+        event.type = SDL_EVENT_TEXT_INPUT;
+        event.text.text = texts[it->a & 127];
     } else if (strcmp(it->what, "small") == 0) {
         SDL_Window **windows = SDL_GetWindows(NULL);
         if (windows == NULL || windows[0] == NULL) give_up("no window");

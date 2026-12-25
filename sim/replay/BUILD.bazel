@@ -8,6 +8,7 @@ rattle_library(
         "//sim/car_file",
         "//sim/chassis",
         "//sim/codec",
+        "//sim/fields",
         "//sim/math",
         "//sim/powertrain",
         "//sim/sim",

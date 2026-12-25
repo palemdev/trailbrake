@@ -10,6 +10,8 @@ A sim racing game with its own engine and physics, written in [Rattle](https://g
 
 **Steering wheels with force feedback (M3) are in `main` as an experiment, and not proved yet either.** `ci.sh` hasn't run on them. Nobody has tried them on Windows, or with a real wheel: a made-up one stood in for it on the Mac. "Owed on the Linux PC" in [docs/M3-WHEELS.md](docs/M3-WHEELS.md) says what is still to be done. **A strong wheel can hurt your hands, so read [docs/WHEEL-TEST.md](docs/WHEEL-TEST.md) before you connect one.** Without its setup in the game, a wheel gets no force.
 
+**Driving with others over the internet (M5) is in `main` as an experiment, and not proved yet either.** `ci.sh` hasn't run on it, nobody has tried it on Windows, and so far only scripted players have driven together, on one Mac. The program for a server is part of the repository, so anybody can run one. "Owed" in [docs/M5-MULTIPLAYER.md](docs/M5-MULTIPLAYER.md) says what is still to be done.
+
 The code was written, and the car's model made, with the help of AI.
 
 ## Build it
@@ -39,6 +41,10 @@ tools/rbuild quick //simlab   # compile and run the headless simulator, without 
 ### For Windows
 
 The game for Windows is built on Linux, also with stock Rust and without proofs. [docs/WINDOWS.md](docs/WINDOWS.md) has the details.
+
+### A server for several players
+
+`tools/server/build` makes the server for Linux in `target/server/linux`, also on a Mac. The ones for Windows and macOS come with the game's builds. [docs/SERVER.md](docs/SERVER.md) says how anybody can run one, and [docs/M5-MULTIPLAYER.md](docs/M5-MULTIPLAYER.md) how it works.
 
 ## Taking part
 

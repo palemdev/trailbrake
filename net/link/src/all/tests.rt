@@ -1,0 +1,106 @@
+use std::time::{Duration, Instant};
+
+use super::*;
+
+fn place(text: &str) -> Option<(String, u16)> {
+    place_of(text, 7).ok().map(|place| (place.host, place.port))
+}
+
+#[test]
+fn addresses_are_read_as_people_write_them() {
+    let is = |text: &str, host: &str, port: u16| assert_eq!(place(text), Some((String::from(host), port)), "{text}");
+    is("play.example.org", "play.example.org", 7);
+    is(" play.example.org:5000 ", "play.example.org", 5000);
+    is("192.168.1.20", "192.168.1.20", 7);
+    is("192.168.1.20:1", "192.168.1.20", 1);
+    is("::1", "::1", 7);
+    is("2001:db8::7", "2001:db8::7", 7);
+    is("[2001:db8::7]", "2001:db8::7", 7);
+    is("[2001:db8::7]:65535", "2001:db8::7", 65535);
+}
+
+#[test]
+fn what_is_no_address_is_refused() {
+    let long = "a".repeat(254);
+    for text in ["", "  ", ":5", "a b", "a:", "a:0", "a:65536", "a:-1", "a:x", "[::1", "[::1]5", "[]:5", "http://a", "a\u{e9}", &long] {
+        assert_eq!(place(text), None, "{text}");
+    }
+}
+
+/// Waits for a packet, but not for ever.
+#[unconfined]
+fn wait<T>(receive: impl Fn(&mut [u8]) -> Option<T>, into: &mut [u8]) -> Option<T> {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(2) {
+        if let Some(found) = receive(into) {
+            return Some(found);
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    None
+}
+
+#[unconfined]
+fn there_and_back(host: &str) {
+    let port = Port::open(0).unwrap();
+    let line = Line::open(&Place { host: String::from(host), port: port.number() }).unwrap();
+    line.send(None, b"hello");
+    let mut bytes = [0; 100];
+    let (length, from) = wait(|into| port.receive(into), &mut bytes).unwrap();
+    assert_eq!(&bytes[..length], b"hello");
+    port.send(&from, b"yes");
+    let (length, address) = wait(|into| line.receive(into), &mut bytes).unwrap();
+    assert_eq!(&bytes[..length], b"yes");
+    line.send(Some(address), b"more");
+    while let Some((length, other)) = wait(|into| port.receive(into), &mut bytes) {
+        if &bytes[..length] == b"more" {
+            assert_eq!(from, other);
+            return;
+        }
+    }
+    panic!("the second packet didn't arrive");
+}
+
+#[test]
+#[unconfined]
+fn packets_go_there_and_back() {
+    there_and_back("127.0.0.1");
+    there_and_back("localhost");
+}
+
+#[test]
+#[unconfined]
+fn a_port_is_taken_only_once() {
+    let port = Port::open(0).unwrap();
+    assert!(Port::open(port.number()).is_err());
+}
+
+#[test]
+#[unconfined]
+fn packets_of_others_do_not_count() {
+    let port = Port::open(0).unwrap();
+    let line = Line::open(&Place { host: String::from("127.0.0.1"), port: port.number() }).unwrap();
+    line.send(None, b"hello");
+    let mut bytes = [0; 100];
+    let (_, from) = wait(|into| port.receive(into), &mut bytes).unwrap();
+    let stranger = Port::open(0).unwrap();
+    stranger.send(&from, b"bad");
+    port.send(&from, b"good");
+    let (length, _) = wait(|into| line.receive(into), &mut bytes).unwrap();
+    assert_eq!(&bytes[..length], b"good");
+}
+
+#[test]
+#[unconfined]
+fn a_name_is_looked_up_beside_the_game() {
+    let lookup = Lookup::start(Place { host: String::from("127.0.0.1"), port: 9 });
+    assert!(wait(|_| lookup.take(), &mut []).unwrap().is_ok());
+    // It is given once.
+    assert!(lookup.take().is_none());
+}
+
+#[test]
+#[unconfined]
+fn secrets_differ() {
+    assert_ne!(secret(), secret());
+}

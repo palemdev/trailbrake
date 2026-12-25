@@ -2,12 +2,18 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Races and steering wheels
+## Races, driving with others, and steering wheels
 
 **Races**
 
-- **Race up to 11 opponents.** Choose "Race" on the start screen, and how many, how strong and how many laps. They have your car and your physics, pass, defend and leave room.
-- Starting lights, your place and the gaps are on the screen, and arrows show who is beside you.
+- **Race up to 11 opponents.** Choose "Race" on the start screen, and how many, how strong and how many laps. They have your car and your physics, pass, defend and leave room. Cars touch, and one behind another has a tow.
+- Starting lights, your place and the gaps are on the screen, and arrows show who is beside you. There is no damage and no penalty yet.
+
+**Drive with others, as an experiment**
+
+- **Up to twelve people over the internet.** Under "Multiplayer", type the server's address and your name. First you drive freely, and then you race.
+- **Anybody can run a server.** It's a download of its own, and its README says how. All need the same version.
+- Only programs have played this yet, so expect surprises.
 
 **Steering wheels, as an experiment**
 
@@ -17,7 +23,8 @@ Each release has a section here, the newest first, written for the people who te
 - Separate pedals with their own USB plug work too. The clutch works by itself. There are no handbrakes or H-shifters yet.
 
 I'd like to know:
-- Are the opponents fair, and too quick or too slow?
+- Are the opponents fun and fair, and which strength suits you? Does the game run smoothly with 11 of them?
+- Do other people drive smoothly on your screen, does your own car twitch, and are touches fair?
 - Which wheel do you have, does it pull the right way, does it swing by itself on the straight, and which strength did you keep? Please send `wheel.txt` from the folder with your recordings.
 
 ## Ghosts, menus, car setup and a new car

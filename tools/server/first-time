@@ -1,0 +1,30 @@
+#!/bin/bash
+# Prepares a machine with systemd for tools/server/deploy. An administrator runs it there once, as root:
+#
+#   first-time "PUBLIC SSH KEY"
+#
+# It makes the user `trailbrake`, who can log in only with that key, owns only /opt/trailbrake-server, and may restart
+# only that one service. It needs trailbrake-server.service beside it. Running it again does no harm. It opens no port:
+# that is `ufw allow 47800/udp`, and the owner decides about it.
+set -euo pipefail
+[ $# = 1 ] && [ "$(id -u)" = 0 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[[ $1 =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa)\ [A-Za-z0-9+/=]+(\ [^\"]*)?$ ]] || { echo "first-time: that isn't a public key" >&2; exit 1; }
+unit=$(dirname "$(realpath "$0")")/trailbrake-server.service
+[ -e "$unit" ] || { echo "first-time: $unit is missing" >&2; exit 1; }
+place=/opt/trailbrake-server
+
+id trailbrake > /dev/null 2>&1 || useradd --system --create-home --home-dir /home/trailbrake --shell /bin/bash trailbrake
+install -d -o trailbrake -g trailbrake -m 755 "$place" "$place/releases"
+install -d -o trailbrake -g trailbrake -m 700 /home/trailbrake/.ssh
+echo "restrict $1" > /home/trailbrake/.ssh/authorized_keys
+chown trailbrake: /home/trailbrake/.ssh/authorized_keys
+chmod 600 /home/trailbrake/.ssh/authorized_keys
+systemctl=$(command -v systemctl)
+echo "trailbrake ALL=(root) NOPASSWD: $systemctl restart trailbrake-server" > /etc/sudoers.d/trailbrake-server.new
+chmod 440 /etc/sudoers.d/trailbrake-server.new
+visudo -cqf /etc/sudoers.d/trailbrake-server.new
+mv /etc/sudoers.d/trailbrake-server.new /etc/sudoers.d/trailbrake-server
+install -m 644 "$unit" /etc/systemd/system/trailbrake-server.service
+systemctl daemon-reload
+systemctl enable trailbrake-server
+echo "first-time: ready for tools/server/deploy"

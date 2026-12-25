@@ -1,6 +1,6 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
-use hud::{Force, Hud, Race, RaceView, Style};
+use hud::{Force, Hud, Race, RaceView, Style, Table};
 use math::{UP, Vec3, ZERO};
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
@@ -9,6 +9,7 @@ use track::{post_for, Post, Track};
 use view::{Angle, Ghost, Other, Picture, Placed, Viewer, World};
 
 use crate::bodywork::{Body, CarShapes};
+use crate::online;
 
 /// In the order of `Setting::Camera`.
 const ANGLES: [Angle; 4] = [Angle::Chase, Angle::Cockpit, Angle::Bonnet, Angle::Top];
@@ -235,8 +236,9 @@ impl Painter {
             livery: livery(car.number),
         };
         look.viewer.set_others(seen.others.iter().map(other));
-        // A lap's last tick is already at the beginning of the next one.
         look.viewer.set_rim(seen.rim);
+        look.viewer.set_livery(seen.livery);
+        // A lap's last tick is already at the beginning of the next one.
         let post = previous.place.filter(|_| look.is_beside).and_then(|place| post_for(&self.posts, place.distance));
         look.viewer.set_post(post.map(|post| post.eye));
         let picture = match &self.track {
@@ -250,6 +252,9 @@ impl Painter {
         look.hud.set_automatic(seen.is_automatic);
         look.hud.set_force(seen.force);
         look.hud.set_style(&self.style);
+        look.hud.set_table(seen.table.clone());
+        let eye = look.viewer.eye().unwrap_or(ZERO);
+        look.hud.set_tags(online::tags(seen.names, seen.others, *share, &picture.camera, eye, size));
         let quads = if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() };
         Painted { picture, quads }
     }
@@ -266,11 +271,17 @@ pub struct Seen<'a> {
     pub ghost: Option<Ghost>,
     /// From the same ticks as the reading.
     pub others: &'a [OtherCar],
+    /// Of the other cars, by their numbers. Only these have one above them.
+    pub names: &'a [(usize, String)],
+    /// Who is on the server.
+    pub table: Option<Table>,
     pub aids: Aids,
     pub is_automatic: bool,
     /// Of the driver's steering wheel: its force, and its angle in rad. `None` if they drive with something else.
     pub force: Option<Force>,
     pub rim: Option<f64>,
+    /// The paint of the car itself, if it is somebody else's.
+    pub livery: Option<[f32; 3]>,
     pub has_display: bool,
 }
 

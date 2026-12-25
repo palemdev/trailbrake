@@ -221,6 +221,7 @@ pub(super) fn write_wish(bytes: &mut Vec<u8>, person: usize, wish: Wish) {
         Wish::None => return,
         Wish::PutBack => 1,
         Wish::Leave => 2,
+        Wish::Away => 3,
     };
     append(bytes, |to| {
         to.write_u8(WISH);
@@ -308,6 +309,7 @@ impl Cursor {
                 match byte(from)? {
                     1 => Ok(Entry::Wish { person, wish: Wish::PutBack }),
                     2 => Ok(Entry::Wish { person, wish: Wish::Leave }),
+                    3 => Ok(Entry::Wish { person, wish: Wish::Away }),
                     _ => Err(Stop::Damaged),
                 }
             }

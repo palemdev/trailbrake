@@ -1,0 +1,25 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# The server without its sockets and its clock.
+rattle_library(
+    name = "host",
+    test_deps = ["//net/guest"],
+    deps = [
+        "//net/wire",
+        "//sim/car_file",
+        "//sim/math",
+        "//sim/race",
+        "//sim/sim",
+        "//sim/timing",
+        "//sim/track",
+        "//sim/tyre",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":host",
+    proved = False,
+)

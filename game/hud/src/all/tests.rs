@@ -5,7 +5,7 @@ use super::number::{clock, difference, fixed, short};
 use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, GREEN, INK, QUIET};
 use super::tyre::{grip, Grip};
-use super::{Dot, Force, Hud, Lights, Race, RaceView, Rival, Sector, Style, LAMPS};
+use super::{Dot, Force, Hud, Lights, Race, RaceView, Rival, Row, Sector, Style, Table, Tag, LAMPS};
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
 use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Ribs, Snapshot, SurfaceKind, Wheel, WHITE};
@@ -153,7 +153,22 @@ fn racing(gap: f64, is_best: bool) -> Race {
     Race { rival: Some(Rival::Earlier), gap: Some(gap), sector: Some(sector) }
 }
 
-/// Shows all there is at once.
+fn tag(x: f64, y: f64, solid: f64) -> Tag {
+    Tag { text: String::from("WWWWWWWWWWWWWWWW"), x, y, solid }
+}
+
+/// With names and times as wide as they get.
+fn crowd(count: usize) -> Table {
+    let row = |i: usize| Row {
+        name: String::from("WWWWWWWWWWWWWWWW"),
+        value: String::from("99:59:59.999"),
+        is_own: i == 1,
+        is_quiet: i == 2,
+    };
+    Table { title: String::from("A server with a name"), note: String::from("12:34"), rows: (0..count).map(row).collect() }
+}
+
+/// Shows all there is at once, but for the names above cars, which may be anywhere.
 fn full() -> Hud {
     let mut hud = Hud::new(&car(), WHITE);
     hud.set_aids(Aids::ALL, &aided());
@@ -162,6 +177,7 @@ fn full() -> Hud {
     hud.set_map(square());
     hud.set_race(racing(-61_234.0, false));
     hud.set_notice(Some(String::from(LONG)));
+    hud.set_table(Some(crowd(12)));
     hud.set_force(Some(Force { share: -0.5, is_at_limit: true }));
     hud
 }
@@ -615,7 +631,8 @@ const WINDOWS: [(u32, u32); 10] = [
 
 #[test]
 fn quads_are_finite_and_in_the_window() {
-    let (plain, full) = (Hud::new(&car(), WHITE), full());
+    let (plain, mut full) = (Hud::new(&car(), WHITE), full());
+    full.set_tags((0..11).map(|i| tag(100.0 * i as f64, 60.0 * i as f64, 0.1 * i as f64)).collect());
     let values = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300, 1e-300];
     for size in WINDOWS {
         for i in 0..values.len() + 2 {
@@ -628,7 +645,7 @@ fn quads_are_finite_and_in_the_window() {
                 for hud in [&plain, &full] {
                     let shown = hud.quads(&snapshot, phase, snapshot.control.brake, size);
                     // The backend takes 65536 a frame.
-                    assert!(shown.len() < 800, "{}", shown.len());
+                    assert!(shown.len() < 2000, "{}", shown.len());
                     for quad in &shown {
                         assert!(is_fine(quad, size));
                     }
@@ -1017,6 +1034,50 @@ fn the_ghost_has_a_name() {
     // NONE, BEST LAP, PICKED LAP and EARLIER VERSION.
     assert!(count(Some(Rival::Best)) == none + 3 && count(Some(Rival::Picked)) == none + 5);
     assert!(count(Some(Rival::Earlier)) == none + 10);
+}
+
+/// The panel is below the clock and ends above the tyres, also with more rows than it has room for.
+#[test]
+fn the_table_covers_nothing() {
+    let (mut with, mut without) = (full(), full());
+    with.set_notice(None);
+    without.set_notice(None);
+    without.set_table(None);
+    with.set_table(Some(crowd(40)));
+    for size in WINDOWS {
+        if size.0 < 64 || size.1 < 64 {
+            continue;
+        }
+        let others = without.quads(&driving(), Phase::Running, 60.0, size);
+        let shown = with.quads(&driving(), Phase::Running, 60.0, size);
+        assert!(shown.len() > others.len() + 12);
+        let is_known = |quad: &Quad| others.iter().any(|other| is_at(other, quad.x as f64, quad.y as f64, quad.w as f64, quad.h as f64));
+        for quad in shown.iter().filter(|quad| !is_known(quad)) {
+            assert!(is_fine(quad, size));
+            assert!(!others.iter().any(|other| meet(other, quad)));
+        }
+    }
+}
+
+#[test]
+fn a_name_is_shown_where_all_of_it_fits() {
+    let count = |tags: Vec<Tag>| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_tags(tags);
+        hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len()
+    };
+    let none = count(Vec::new());
+    assert!(count(vec![tag(900.0, 500.0, 1.0)]) >= none + 16);
+    assert!(count(vec![tag(900.0, 500.0, 0.3), tag(1400.0, 500.0, 5.0)]) >= none + 32);
+    // Two on top of each other could only be read worse.
+    assert!(count(vec![tag(900.0, 500.0, 1.0), tag(910.0, 510.0, 1.0)]) == count(vec![tag(910.0, 510.0, 1.0)]));
+    for (x, y) in [(3.0, 500.0), (1917.0, 500.0), (900.0, 4.0), (900.0, 1090.0), (-1e300, 5.0), (f64::NAN, 500.0), (900.0, f64::INFINITY)] {
+        assert!(count(vec![tag(x, y, 1.0)]) == none, "{x} {y}");
+    }
+    for solid in [0.0, -1.0, f64::NAN] {
+        assert!(count(vec![tag(900.0, 500.0, solid)]) == none);
+    }
+    assert!(count(vec![Tag { text: String::from("\u{4e2d}"), ..tag(900.0, 500.0, 1.0) }]) >= none);
 }
 
 fn running(lights: Lights) -> RaceView {

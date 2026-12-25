@@ -1,0 +1,23 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "wire",
+    test_deps = [
+        "//sim/car_file",
+        "//sim/track",
+    ],
+    deps = [
+        "//sim/codec",
+        "//sim/fields",
+        "//sim/math",
+        "//sim/sim",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":wire",
+    proved = False,
+)

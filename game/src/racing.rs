@@ -123,7 +123,8 @@ pub fn some_seed() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |passed| passed.as_nanos() as u64)
 }
 
-fn read(path: &str) -> Result<String, String> {
+/// Of the content.
+pub fn read(path: &str) -> Result<String, String> {
     // Git may have made the ends of the lines those of Windows, and the hashes are of the files as they are elsewhere.
     std::fs::read_to_string(path)
         .map(|text| text.replace('\r', ""))

@@ -1,11 +1,4 @@
-//! How a state becomes bytes: the fields one after another, in the order of the lists below.
-//!
-//! **A new field** of `State`, or of a struct inside it, goes into its list here by its name, and that is all. Until
-//! then this file doesn't compile: the compiler says that a pattern doesn't mention the field. A field of a new struct
-//! needs a list of its own for that struct, and one of a new enum needs a `choices!`. Old recordings are then refused
-//! as `OpenError::OtherFields`, since `describe` says something else, so there is no version to count up.
-//!
-//! This is ordinary code. What is proved is the codec below it: see `sim/codec`.
+//! The lists of all fields, and how each kind of value is written.
 
 use aids::{AidsState, Caps};
 use chassis::ChassisState;
@@ -16,9 +9,9 @@ use sim::State;
 use tb_types::{Blow, Fault, Segment};
 use tyre::{Tread, TyreState};
 
-use super::format::{Checksum, Stop};
+use super::{Checksum, Stop};
 
-pub(super) trait Field: Sized {
+pub trait Field: Sized {
     fn write(&self, to: &mut Writer);
     fn read(from: &mut Reader<'_>) -> Result<Self, Stop>;
     /// Adds the names and types of all that `write` writes.
@@ -211,7 +204,7 @@ impl<T: Field> Field for Option<T> {
 }
 
 /// Which fields this program's states have.
-pub(super) fn description() -> u64 {
+pub fn description() -> u64 {
     let mut names = Checksum::new();
     State::describe(&mut names);
     names.value()

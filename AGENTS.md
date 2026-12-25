@@ -48,6 +48,10 @@ Once the owner has approved work and it is merged into `main` and pushed, remove
 
 An agent does the release, but only after the owner's go-ahead for that very release. Say which commit it is and what is new, show them the top of `docs/NEWS.md`, which goes to Discord with the release, wait for their answer, and then run `tools/publish --approved COMMIT`. An earlier go-ahead, a merge or passing tests don't count, and changes to the page need one too. Without it, only `tools/publish --local` is allowed. [docs/ITCH.md](docs/ITCH.md) has the steps.
 
+## The owner's game server
+
+The owner's game server is a rented Linux server. Installing the Trailbrake server there, each `tools/server/deploy`, and opening a port need the owner's go-ahead for that very step. This repository is public, so nothing about that server goes into it, not even its name or address, and neither has a place in the game or the server program: no default address, no entry in a list.
+
 ## Before you write Rattle
 
 Rattle is not Rust, and its proof language AnTT is not Lean or Agda. Read the matching skill first.

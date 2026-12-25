@@ -58,6 +58,9 @@ pub enum Kind {
     /// One of several, by its number.
     Choice { options: Vec<String>, at: usize },
     Slider { value: f64, least: f64, most: f64, step: f64, unit: String },
+    /// Something that the player writes, at most `most` characters of printable ASCII. `empty` stands there while it is
+    /// empty, such as an example.
+    Field { text: String, most: usize, empty: String },
     /// A line of a table. Its label is the first column, and these are the others.
     Row(Vec<String>),
     /// The same, but each of these can have the focus and be chosen by itself, such as the keys of a control.
@@ -119,6 +122,8 @@ pub enum Answer {
     Picked(Id, usize),
     /// A slider's new value, while it still moves.
     Moved(Id, f64),
+    /// What is in a field now.
+    Typed(Id, String),
     /// The slider was let go.
     LetGo(Id),
     /// Another tab.

@@ -1,0 +1,39 @@
+[Unit]
+Description=Trailbrake server
+After=network-online.target
+Wants=network-online.target
+# Five faults in ten minutes, and it stays down.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+ExecStart=/opt/trailbrake-server/current/trailbrake-server
+Restart=on-failure
+RestartSec=5
+# A user without a home, a password or files, who exists only while it runs.
+DynamicUser=yes
+# It may read its folder and use the net, and nothing else.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# So that it can't harm what else runs there.
+MemoryMax=256M
+CPUQuota=150%
+TasksMax=16
+LogRateLimitIntervalSec=60
+LogRateLimitBurst=1000
+
+[Install]
+WantedBy=multi-user.target

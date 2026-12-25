@@ -75,6 +75,14 @@ pub struct Result {
     pub seen: Seen,
 }
 
+/// Whether this program, on this computer, drives as those do that the best laps and the hashes come from.
+pub fn are_as_built() -> bool {
+    let Ok(car) = car_file::parse_car(include_str!("reference.car")) else { return false };
+    let Ok(track) = track::parse_track(include_str!("reference.track")) else { return false };
+    let digest = format!("digest {:016x}", all(&car, &track).digest);
+    include_str!("drives.txt").lines().next() == Some(digest.as_str())
+}
+
 pub fn all(car: &Car, track: &Track) -> Result {
     let mut result = Result { digest: 0, figures: Vec::new(), seen: Seen::default() };
     let mut digest = Digest { value: OFFSET };

@@ -69,7 +69,9 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapT
     panel(canvas, view, times, scale);
     lights(canvas, view.lights, scale);
     let window = canvas.window();
-    let aside = (scale * ASIDE).min(0.36 * window.w);
+    // Right of the panel on the left, which reaches down to the middle on a full server.
+    let free = 0.5 * window.w - scale * (MARGIN + laps::WIDTH + 8.0 + ARROW);
+    let aside = (scale * ASIDE).min(free);
     if view.is_beside_left {
         arrow(canvas, 0.5 * window.w - aside, -1.0, scale);
     }

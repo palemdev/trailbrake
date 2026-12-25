@@ -389,6 +389,16 @@ int32_t tb_mouse_mode(uint32_t mode) {
     return TB_ERR_PLATFORM;
 }
 
+// Any thread: `admit`. Any argument: every other number than 0 is on. TB_ERR_STATE without a window. SDL returns at once.
+int32_t tb_typing(uint32_t on) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (tb_platform_window() == NULL) return TB_ERR_STATE;
+    if (tb_platform_typing(on != 0)) return TB_OK;
+    tb_log("reading what is typed: %s", SDL_GetError());
+    return TB_ERR_PLATFORM;
+}
+
 // Any thread: `admit`. Any arguments: SDL only sees a scancode that it has, and at most `out_len` bytes are written.
 // SDL reads the layout from its own table, and its text lives until the next poll at least.
 int32_t tb_key_name(uint32_t scancode, uint8_t *out, size_t out_len) {

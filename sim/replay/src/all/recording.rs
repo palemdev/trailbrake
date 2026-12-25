@@ -2,7 +2,9 @@
 
 use sim::{Car, State};
 
-use super::format::{self, Checksum, Cursor, Entry, HeaderError, Stop, VERSION};
+use fields::{Checksum, Stop};
+
+use super::format::{self, Cursor, Entry, HeaderError, VERSION};
 use super::{FileHash, Header, Jump};
 
 /// Why a file can't be played at all.

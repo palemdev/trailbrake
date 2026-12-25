@@ -14,15 +14,14 @@
 //! **To play,** open a `Recording` and make a `Player`. Recordings are untrusted: any bytes are fine. One that stops
 //! in the middle, because the program crashed, is good up to there.
 //!
-//! `format.rs` says what the bytes are, and `fields.rs` how a state becomes bytes. **After adding a field to the
-//! state,** add its name to the list in `fields.rs`. The crate doesn't compile before that.
+//! `format.rs` says what the bytes are, and `sim/fields` how a state becomes bytes. **After adding a field to the
+//! state,** add its name to the list there. The crate doesn't compile before that.
 //!
 //! `parts` has what recordings of races, in `sim/race/tape`, share with these.
 //!
 //! Ticks are counted from the start of the recording. `State::tick` isn't that count, since a reset sets it to 0.
 //! Pauses and ticks that the session dropped aren't recorded, since the car doesn't notice them.
 
-mod fields;
 mod files;
 mod format;
 mod inputs;

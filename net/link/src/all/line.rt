@@ -1,0 +1,93 @@
+//! A player's side.
+
+use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use super::Place;
+
+/// A name with more addresses than this is tried at the first ones.
+const MOST_ADDRESSES: usize = 8;
+/// Windows reports errors about earlier packets, as in `Port`.
+const MOST_ERRORS: usize = 16;
+
+/// A socket for each address of the server, by its number.
+pub struct Line {
+    ends: Vec<(UdpSocket, SocketAddr)>,
+}
+
+impl Line {
+    /// It looks the name up, which may take many seconds.
+    #[unconfined]
+    pub fn open(place: &Place) -> Result<Line, String> {
+        let found = match (place.host.as_str(), place.port).to_socket_addrs() {
+            Ok(found) => found,
+            Err(_) => return Err(format!("{} wasn't found", place.host)),
+        };
+        let mut ends: Vec<(UdpSocket, SocketAddr)> = Vec::new();
+        for address in found {
+            if ends.len() == MOST_ADDRESSES || ends.iter().any(|(_, other)| *other == address) {
+                continue;
+            }
+            let own = if address.is_ipv6() { ("::", 0) } else { ("0.0.0.0", 0) };
+            let Ok(socket) = UdpSocket::bind(own) else { continue };
+            if socket.set_nonblocking(true).is_ok() {
+                ends.push((socket, address));
+            }
+        }
+        if ends.is_empty() { Err(format!("there is no way to {}", place.host)) } else { Ok(Line { ends }) }
+    }
+
+    /// To one address, or to all. If it can't be sent, it is lost, as any packet may be.
+    #[unconfined]
+    pub fn send(&self, to: Option<usize>, bytes: &[u8]) {
+        for (i, (socket, address)) in self.ends.iter().enumerate() {
+            if to.is_none_or(|to| to == i) {
+                let _ = socket.send_to(bytes, *address);
+            }
+        }
+    }
+
+    /// The next packet that is there: how long it is, and from which address. What others send doesn't count.
+    #[unconfined]
+    pub fn receive(&self, into: &mut [u8]) -> Option<(usize, usize)> {
+        for (i, (socket, address)) in self.ends.iter().enumerate() {
+            for _ in 0..MOST_ERRORS {
+                match socket.recv_from(into) {
+                    Ok((length, from)) if from.ip() == address.ip() && from.port() == address.port() => return Some((length, i)),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                    _ => {}
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Opens a line on a thread of its own. Whoever loses interest drops it, and the thread ends by itself.
+pub struct Lookup {
+    found: Arc<Mutex<Option<Result<Line, String>>>>,
+}
+
+impl Lookup {
+    #[unconfined]
+    pub fn start(place: Place) -> Lookup {
+        let found = Arc::new(Mutex::new(None));
+        let to = Arc::clone(&found);
+        thread::spawn(move || {
+            let line = Line::open(&place);
+            if let Ok(mut to) = to.lock() {
+                *to = Some(line);
+            }
+        });
+        Lookup { found }
+    }
+
+    /// `None` as long as it looks. The line is given once.
+    pub fn take(&self) -> Option<Result<Line, String>> {
+        match self.found.lock() {
+            Ok(mut found) => found.take(),
+            Err(_) => Some(Err(String::from("the lookup of the name failed"))),
+        }
+    }
+}

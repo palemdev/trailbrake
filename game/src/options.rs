@@ -23,6 +23,9 @@ usage: game [OPTION]...
   --race N         race against 1 to 11 opponents, whatever the settings say
   --laps N         how many laps a race has, up to 20: 3 if left out
   --strength N     of the opponents, from 0 to 100: 70 if left out
+  --join ADDRESS   drive with others on this server at once: a name or an address, with a colon and the port if that isn't
+                   47800
+  --player NAME    what the others call you there, in place of the name from the page Multiplayer
   --window         open in a window, whatever the settings say; F11 changes it at any time
   --no-abs         start with ABS off; 1 or the D-pad's left switches it at any time
   --no-tc          start with traction control off; 2 or the D-pad's right switches it at any time
@@ -77,6 +80,10 @@ pub struct Options {
     pub task: Task,
     /// `None` leaves it to the settings.
     pub race: Option<RaceOptions>,
+    /// `None` begins alone.
+    pub join: Option<String>,
+    /// The player's name for others. `None` is the one that they wrote on the page for that.
+    pub player: Option<String>,
     /// Of images without a window, in pixels.
     pub size: Option<(u32, u32)>,
     pub car: String,
@@ -131,6 +138,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut options = Options {
         task: Task::Play,
         race: None,
+        join: None,
+        player: None,
         size: None,
         car: String::new(),
         cars: String::new(),
@@ -218,7 +227,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
             | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
-            | "--scale" | "--fail-upload" | "--race" | "--laps" | "--strength" => {}
+            | "--scale" | "--fail-upload" | "--join" | "--player" | "--race" | "--laps" | "--strength" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -252,6 +261,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--frames" => options.frames = Some(number(name, &value)?),
             "--frame-rate" => options.least_frame_time = 1.0 / number(name, &value)?.max(1) as f64,
             "--fail-upload" => options.failing_upload = Some(number(name, &value)?),
+            "--join" => options.join = Some(value),
+            "--player" => options.player = Some(value),
             "--race" => opponents = Some(within(name, &value, 1, MOST_OPPONENTS)?),
             "--laps" => laps = within(name, &value, 1, MOST_LAPS)?,
             "--strength" => strength = within(name, &value, 0, 100)?,
@@ -274,6 +285,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     });
     if options.track.is_none() && options.race.is_some() {
         return Err(String::from("--race needs a track"));
+    }
+    if options.track.is_none() && options.join.is_some() {
+        return Err(String::from("--join needs a track"));
     }
     // Tests mustn't change the player's settings, and their recordings would push the driver's out.
     if options.script.is_none() {

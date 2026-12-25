@@ -1,6 +1,6 @@
 //! The pause.
 
-use super::{controls, end_race, laps, plain, race_again, setups, side, to_start_screen, Screen, Step};
+use super::{controls, end_race, laps, online, plain, race_again, setups, side, to_start_screen, Screen, Step};
 use super::player::Player;
 use crate::game::Game;
 use menu::{Answer, Id, Item, Page};
@@ -25,6 +25,9 @@ pub struct Pause {
 
 impl Pause {
     pub(super) fn page(&self, game: &Game) -> Page {
+        if game.is_online() {
+            return online::pause(game, self.is_sudden);
+        }
         if game.is_racing() {
             return self.page_of_race(game);
         }
@@ -86,6 +89,9 @@ fn add_force(items: &mut Vec<Item>, game: &Game) {
 }
 
 pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
+    if game.is_online() {
+        return online::answer_pause(answer, game);
+    }
     match answer {
         Answer::Chosen(CONTINUE) => Step::Drive(None),
         Answer::Chosen(AGAIN) if game.is_race_on() => Step::Open(Screen::EndRace(end_race::Next::Race)),

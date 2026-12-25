@@ -28,10 +28,12 @@ RULES = [
     ("sim/timing", PLAIN),
     # It is proved correct, and rests on nothing of ours.
     ("sim/codec", ()),
+    # A state as bytes, for recordings and for the connection.
+    ("sim/fields", ("sim/codec", *CAR, *PLAIN)),
     # A program that records and plays, for the checks.
     ("sim/replay/tool", ("sim", *PLAIN)),
     # A recording holds the text of its car file.
-    ("sim/replay", ("sim/codec", "sim/car_file", *CAR, *PLAIN)),
+    ("sim/replay", ("sim/codec", "sim/fields", "sim/car_file", *CAR, *PLAIN)),
     # A program that compares paths with the drives that they were made of.
     ("sim/trace/tool", ("sim", *PLAIN)),
     # A path is what the outside sees of a car, so it doesn't know the physics.
@@ -46,9 +48,21 @@ RULES = [
     # They see the car as its control unit does, through sensors, so they can't reach what else the physics knows.
     ("sim/aids", PLAIN),
     ("sim/", (*CAR, *PLAIN)),
+    # Every server drives these before it runs, to see whether its computer gives the same results.
+    ("simlab/physics/drives", ("sim/car_file", "sim/timing", "sim/track", *CAR, *PLAIN)),
     # The car, driven through the wheel's own rules.
     ("simlab/wheel", ("sim", "simlab", "game/wheel", *PLAIN)),
     ("simlab", ("sim", "simlab", *PLAIN)),
+    # The packets, which know no socket and no clock. Only their tests need a car and a track.
+    ("net/wire", ("sim/codec", "sim/fields", "sim/car_file", "sim/track", *CAR, *PLAIN)),
+    # Both sides of a connection, which get the bytes and the time from outside.
+    ("net/guest", ("net/wire", "sim/car_file", "sim/track", *CAR, *PLAIN)),
+    ("net/host", ("net/wire", "net/guest", "sim/car_file", "sim/race", "sim/timing", "sim/track", *CAR, *PLAIN)),
+    # Sockets, which know nothing of what is in a packet.
+    ("net/link", ()),
+    # Scripted players, who drive as the opponents do.
+    ("server/crowd", ("net/guest", "net/link", "net/wire", "simlab/garage", "sim", *PLAIN)),
+    ("server", ("net/host", "net/link", "net/wire", "simlab/physics/drives", "sim", *PLAIN)),
     ("backend", ("types", *LOWEST)),
     # Tools to look at one package. They may use everything.
     ("game/view/lab", ANY),
@@ -57,7 +71,7 @@ RULES = [
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/store/lab", ANY),
-    ("game/session", ("sim", "types", "game/input", "game/wheel")),
+    ("game/session", ("sim", "types", "game/input", "game/wheel", "net")),
     # Which laps count, and how the present one compares. It hears of them from the session.
     ("game/laps", ("game/session", "game/store", "sim", *PLAIN)),
     # It reads a file, whose bytes come through the codec.

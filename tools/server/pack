@@ -1,0 +1,54 @@
+#!/bin/bash
+# Puts the folder together that people download to run a server.
+#
+#   tools/server/pack PROGRAM FOLDER VERSION [LICENCE]...
+#
+# The builds call it, with the licences of what else is in the program. The version has to be that of the game, letter for letter, or nobody can join.
+set -euo pipefail
+[ $# -ge 3 ] || { sed -n '2,6s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+program=$1 folder=$2 version=$3
+shift 3
+top=$(cd "$(dirname "$0")/../.." && pwd)
+[ ! -e "$folder" ] || { echo "pack: $folder is there already" >&2; exit 1; }
+mkdir -p "$folder/content/cars" "$folder/content/tracks"
+# Only what the server reads. No game needs these from here.
+cp "$top/content/cars/roadster.car" "$folder/content/cars/"
+cp "$top"/content/tracks/*.track "$folder/content/tracks/"
+echo "$version" > "$folder/version"
+
+licences() {
+    echo "The Trailbrake server is under the MIT License, which is below. It contains the standard library of Rust, under the MIT licence or the Apache licence 2.0."
+    echo "The one for Linux also contains musl, copyright 2005-2020 Rich Felker and others, under the MIT licence."
+    printf '\n\n======== Trailbrake ========\n\n'
+    cat "$top/LICENSE"
+    local file
+    for file in "$@"; do
+        printf '\n\n======== %s ========\n\n' "$(basename "$file")"
+        cat "$file"
+    done
+}
+rust=$(dirname "$(dirname "$(command -v rustc)")")/share/doc/rust/licenses
+papers=()
+for name in MIT Apache-2.0; do
+    [ ! -e "$rust/$name.txt" ] || papers+=("$rust/$name.txt")
+done
+papers+=("$@")
+[ ${#papers[@]} -ge 2 ] || { echo "pack: the licences of Rust aren't in $rust" >&2; exit 1; }
+
+case $program in
+    *.exe)
+        cp "$program" "$folder/trailbrake-server.exe"
+        # The window stays open, so that one can read why it ended.
+        printf '@echo off\r\ncd /d "%%~dp0"\r\ntrailbrake-server.exe %%*\r\npause\r\n' > "$folder/Start server.cmd"
+        sed $'s/$/\r/' "$top/server/server.txt" > "$folder/server.txt"
+        { echo "Trailbrake server, $version"; echo; cat "$top/docs/SERVER.md"; } | sed $'s/$/\r/' > "$folder/README.txt"
+        licences "${papers[@]}" | LC_ALL=C sed $'s/\r*$/\r/' > "$folder/LICENCES.txt"
+        ;;
+    *)
+        install -m 755 "$program" "$folder/trailbrake-server"
+        cp "$top/server/server.txt" "$folder/"
+        { echo "Trailbrake server, $version"; echo; cat "$top/docs/SERVER.md"; } > "$folder/README.txt"
+        licences "${papers[@]}" > "$folder/LICENCES.txt"
+        cp "$top/tools/server/trailbrake-server.service" "$folder/"
+        ;;
+esac

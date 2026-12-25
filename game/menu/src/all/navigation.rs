@@ -45,6 +45,8 @@ pub(super) enum Press {
     Back,
     TabBefore,
     TabAfter,
+    /// The last character of a field.
+    Erase,
 }
 
 /// What a held direction comes from, so that only its own end counts.
@@ -97,6 +99,14 @@ fn press_of_key(scancode: u32) -> Option<Press> {
         _ => return None,
     })
 }
+
+/// Whether a key may write something, or belongs to that: the letters, digits and signs, those of the number pad, space and
+/// backspace.
+fn is_for_writing(scancode: u32) -> bool {
+    matches!(scancode, 4..=39 | 42 | 44..=56 | 84..=87 | 89..=100)
+}
+
+const BACKSPACE: u32 = 42;
 
 fn press_of_button(button: u32) -> Option<Press> {
     Some(match button {
@@ -280,7 +290,14 @@ impl Menu {
             }
             Event::Key { scancode, down: true } => {
                 self.use_device(Device::Keyboard);
-                press_of_key(scancode).is_some_and(|press| self.press(press, Origin::Key(scancode), page, answers))
+                // While the player writes, no letter means anything else.
+                let writes = self.wants_text(page) && is_for_writing(scancode);
+                let press = if writes && scancode == BACKSPACE { Some(Press::Erase) } else { press_of_key(scancode) };
+                press.is_some_and(|press| self.press(press, Origin::Key(scancode), page, answers)) || writes
+            }
+            Event::Typed(character) => {
+                self.write(character, page, answers);
+                true
             }
             Event::PadButton { pad, button, down: true } => {
                 self.use_pad(pad);
@@ -340,6 +357,28 @@ impl Menu {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Whether the focus is on a field, and the backend has to say what is typed.
+    pub fn wants_text(&self, page: &Page) -> bool {
+        self.focused(page).is_some_and(|place| {
+            let item = &page.items[place];
+            item.why_not.is_none() && matches!(item.kind, Kind::Field { .. })
+        })
+    }
+
+    fn write(&mut self, character: char, page: &Page, answers: &mut Vec<Answer>) {
+        let Some(place) = self.focused(page) else { return };
+        let item = &page.items[place];
+        if let (Kind::Field { text, most, .. }, None) = (&item.kind, &item.why_not) {
+            let is_printable = character == ' ' || character.is_ascii_graphic();
+            if is_printable && text.chars().count() < *most {
+                let mut longer = text.clone();
+                longer.push(character);
+                answers.push(Answer::Typed(item.id, longer));
+            }
+            self.follows = true;
         }
     }
 
@@ -457,7 +496,7 @@ impl Menu {
     fn press(&mut self, press: Press, from: Origin, page: &Page, answers: &mut Vec<Answer>) -> bool {
         self.drop_slider(answers);
         // Of two directions, the last one counts.
-        if matches!(press, Press::Up | Press::Down | Press::Left | Press::Right) {
+        if matches!(press, Press::Up | Press::Down | Press::Left | Press::Right | Press::Erase) {
             self.let_go(page, answers);
             self.held = Some(Held { press, from, wait: FIRST_REPEAT });
         }
@@ -539,6 +578,15 @@ impl Menu {
                     answers.extend(changed(item, press == Press::Right, is_repeat));
                 }
                 item.has_value()
+            }
+            Press::Erase => {
+                if let (Kind::Field { text, .. }, None) = (&item.kind, &item.why_not) {
+                    let mut shorter = text.clone();
+                    if shorter.pop().is_some() {
+                        answers.push(Answer::Typed(item.id, shorter));
+                    }
+                }
+                true
             }
             Press::Choose => {
                 if item.why_not.is_none() && !is_too_early {
@@ -713,7 +761,7 @@ impl Menu {
 
 fn chosen(item: &Item, cell: usize) -> Option<Answer> {
     match &item.kind {
-        Kind::Button | Kind::Row(_) => Some(Answer::Chosen(item.id)),
+        Kind::Button | Kind::Row(_) | Kind::Field { .. } => Some(Answer::Chosen(item.id)),
         Kind::Cells(cells) if !cells.is_empty() => Some(Answer::Cell(item.id, cell.min(cells.len() - 1))),
         Kind::Switch(is_on) => Some(Answer::Switched(item.id, !*is_on)),
         Kind::Choice { options, at } if !options.is_empty() => Some(Answer::Picked(item.id, (*at + 1) % options.len())),

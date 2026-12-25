@@ -1,0 +1,32 @@
+//! Sockets for UDP, which send and receive bytes and know nothing of what is in them.
+//!
+//! `Port` is the server's side: one port, over IPv4 and IPv6. `Line` is a player's: a name may stand for several
+//! addresses, and which one works shows only when one answers. Nothing here waits but the lookup of a name, which
+//! `Lookup` does on a thread of its own.
+//!
+//! `#[unconfined]` marks what uses the network, a thread or random numbers. Rattle asks for it in a library, and it
+//! assumes nothing, but only a `.rt` file can say it.
+
+#![dialect(Rust)]
+
+mod line;
+mod place;
+mod port;
+#[cfg(test)]
+mod tests;
+
+pub use line::{Line, Lookup};
+pub use place::{place_of, Place};
+pub use port::Port;
+
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+
+/// The server's port, unless one says otherwise.
+pub const USUAL_PORT: u16 = 47800;
+
+/// Nobody can guess it. The library takes the keys of its hash maps from the system's random numbers.
+#[unconfined]
+pub fn secret() -> u64 {
+    RandomState::new().build_hasher().finish()
+}

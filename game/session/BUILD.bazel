@@ -3,6 +3,8 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "session",
     test_deps = [
+        "//net/host",
+        "//sim/car_file",
         "//sim/aids",
         "//sim/chassis",
         "//sim/powertrain",
@@ -11,6 +13,9 @@ rattle_library(
         "//game/input",
         "//game/wheel",
         "//game/wheel/seat:wheel_seat",
+        "//net/guest",
+        "//net/link",
+        "//net/wire",
         "//sim/math",
         "//sim/race",
         "//sim/racecraft",

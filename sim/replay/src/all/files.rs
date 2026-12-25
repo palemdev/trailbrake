@@ -3,7 +3,7 @@
 use sim::Car;
 use std::sync::Arc;
 
-use super::format::{Checksum, Stop};
+use fields::{Checksum, Stop};
 
 /// A car file may have so many bytes and lines. The roadster's has 10 kB in 210 lines.
 pub(super) const MOST_TEXT: u32 = 64 * 1024;

@@ -6,7 +6,7 @@
 #   tools/publish --windows-only --approved COMMIT
 #                                     only the Windows version, from a Mac, for as long as the Linux PC is away. There is no
 #                                     Rattle there, so tools/macos/check takes the place of ci.sh, and nothing is proved.
-#   tools/publish --local             only makes target/release/Trailbrake-{windows,linux}.zip, and contacts nobody
+#   tools/publish --local             only makes target/release/Trailbrake{,Server}-{windows,linux}.zip, and contacts nobody
 #
 # It uploads what is on GitHub's main, and nothing if the page is open to everybody. Then it posts the newest section of
 # docs/NEWS.md to Discord. docs/ITCH.md has the details.
@@ -31,14 +31,28 @@ news() { # COMMIT: the newest section of docs/NEWS.md there
     git show "$1:docs/NEWS.md" 2> /dev/null | awk '/^## /{n++} n==1'
 }
 
+# Everybody needs the version of the server that they play on, so the servers go out with every game.
+validate_servers() {
+    butler validate --platform windows --arch amd64 target/windows/TrailbrakeServer
+    butler validate --platform linux --arch amd64 target/server/linux/TrailbrakeServer
+    [ "$(tr -d '\r' < target/windows/TrailbrakeServer/version)" = "$version" ] &&
+        [ "$(cat target/server/linux/TrailbrakeServer/version)" = "$version" ] || stop "a server isn't $version"
+}
+push_servers() {
+    butler push target/windows/TrailbrakeServer "$page:server-windows-alpha" --userversion "${version#alpha }"
+    butler push target/server/linux/TrailbrakeServer "$page:server-linux-alpha" --userversion "${version#alpha }"
+}
+
 publish_windows() {
     # As tools/windows/build names it.
     version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
     grep -aq "$version" target/windows/Trailbrake/README.txt || stop "the Windows version isn't $version"
     butler validate --platform windows --arch amd64 target/windows/Trailbrake
+    validate_servers
     [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed meanwhile"
     is_restricted || stop "the page isn't restricted any more"
     butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
+    push_servers
     butler status "$page"
     tools/release/announce "${version#alpha }" ||
         echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
@@ -89,6 +103,7 @@ main() {
         fi
     fi
     tools/windows/build
+    tools/server/build
     if [ -n "$windows_only" ]; then
         publish_windows
         exit
@@ -97,12 +112,15 @@ main() {
     rm -f target/release/*.zip
     (cd target/windows && zip -qr ../release/Trailbrake-windows.zip Trailbrake)
     (cd target/release/linux && zip -qr ../Trailbrake-linux.zip Trailbrake)
+    (cd target/windows && zip -qr ../release/TrailbrakeServer-windows.zip TrailbrakeServer)
+    (cd target/server/linux && zip -qr ../../release/TrailbrakeServer-linux.zip TrailbrakeServer)
     version=$(cat target/release/linux/Trailbrake/program/version)
     ls -lh target/release/*.zip
     [ -z "$local_only" ] || exit 0
 
     butler validate --platform windows --arch amd64 target/windows/Trailbrake
     butler validate --platform linux --arch amd64 target/release/linux/Trailbrake
+    validate_servers
     [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed meanwhile"
     is_restricted || stop "the page isn't restricted any more"
     if [ -z "$approved" ]; then
@@ -111,6 +129,7 @@ main() {
     fi
     butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
     butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
+    push_servers
     butler status "$page"
     # The release is out by now, so this is no reason to fail.
     tools/release/announce "${version#alpha }" ||

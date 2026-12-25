@@ -17,6 +17,9 @@ _DEPS = [
     "//game/wheel/desk:wheel_desk",
     "//game/wheel/file:wheel_file",
     "//game/wheel/seat:wheel_seat",
+    "//net/guest",
+    "//net/link",
+    "//net/wire",
     "//sim/car_file",
     "//sim/driver",
     "//sim/math",
@@ -28,6 +31,7 @@ _DEPS = [
     "//sim/timing",
     "//sim/trace",
     "//sim/track",
+    "//text:tb_text",
     "//types:tb_types",
     "@rattle//library/std",
 ]

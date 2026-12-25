@@ -4,11 +4,13 @@
 use crate::bodywork::{Models, Problem};
 use crate::files::{self, stem, Making, NewCar};
 use crate::notice::{Notice, LONG, SHORT};
+use crate::online::{self, Wish};
 use crate::options::Options;
-use crate::painter::{graphics, Look, Painted, Painter, Seen};
+use crate::painter::{graphics, livery, Look, Painted, Painter, Seen};
 use crate::racing::{self, GridPlace, Prepared, RaceOptions, Ring};
 use crate::recording::{self, Label, Writer};
 use crate::rumble::Rumble;
+use crate::servers::Servers;
 use crate::screens::{ordinal, Shown};
 use crate::sound::Sound;
 use crate::standings::Standings;
@@ -21,7 +23,9 @@ use input::{Control, Devices};
 use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
 use race::{Fate, Phase as RacePhase};
-use session::{Jump, NewTyres, Note, OtherCar, RaceNow, Reading, Session, Timing, WheelNow};
+use session::{
+    Connection, Invitation, Jump, NewTyres, Note, OnlineNow, OtherCar, RaceNow, Reading, Session, Timing, WheelNow,
+};
 use settings::{Keeper, Names, Opened, Setting, Settings, Values};
 use setups::{Dressed, Outcome, Setups};
 use std::sync::Arc;
@@ -31,6 +35,7 @@ use store::Store;
 use tb_backend::{Backend, Error, MouseMode, Stats};
 use tb_types::{Aids, CarInfo, Command, PadId, PadKind, Phase, RawInput, Snapshot, Source, DT};
 use view::Ghost;
+use wire::Phase as OnlinePhase;
 
 /// How long the end waits for the settings to be saved, and then for all other files.
 const LAST_SAVE_MS: u64 = 1000;
@@ -53,6 +58,7 @@ enum Next {
     /// On the start screen, where it waits.
     Drive,
     Race(Box<Prepared>),
+    Online(Box<Invitation>),
 }
 
 pub struct Game<'a> {
@@ -64,6 +70,16 @@ pub struct Game<'a> {
     /// Whether the session is a race, and how it was in the last reading.
     is_race: bool,
     pub race: Option<RaceNow>,
+    /// Whether the session is on a server, and how it was in the last reading.
+    is_online: bool,
+    online: Option<Arc<OnlineNow>>,
+    pub servers: Servers,
+    /// The last one asked for, to try it again.
+    wish: Option<Wish>,
+    /// The player has nothing against an early race.
+    is_ready: bool,
+    /// Of the players on the server, by the numbers of their cars.
+    players: Vec<(usize, String)>,
     /// The cars besides the session's, from its last reading.
     others: Vec<OtherCar>,
     /// `None` before the first race.
@@ -120,6 +136,7 @@ pub struct Game<'a> {
     lacks_memory: bool,
     /// What the backend was asked for last.
     mouse: MouseMode,
+    is_typing: bool,
     /// The same, or what the window system has done since.
     is_fullscreen: bool,
     /// The gamepads that the names go by.
@@ -144,6 +161,7 @@ impl<'a> Game<'a> {
         store: Store,
         opened: Opened,
         setups: Setups,
+        servers: Servers,
         wheel: Wheel,
     ) -> Game<'a> {
         let Opened { keeper, settings, complaint } = opened;
@@ -159,6 +177,12 @@ impl<'a> Game<'a> {
             next: None,
             is_race: false,
             race: None,
+            is_online: false,
+            online: None,
+            servers,
+            wish: None,
+            is_ready: false,
+            players: Vec::new(),
             others: Vec::new(),
             ring: None,
             races: 0,
@@ -193,6 +217,7 @@ impl<'a> Game<'a> {
             was_locked: false,
             lacks_memory: false,
             mouse: MouseMode::Hidden,
+            is_typing: false,
             is_fullscreen: settings.present().is_on(Setting::Fullscreen),
             pads: Vec::new(),
             settings,
@@ -256,7 +281,56 @@ impl<'a> Game<'a> {
 
     /// Whether a race is being driven whose end somebody would regret.
     pub fn is_race_on(&self) -> bool {
-        self.is_race && self.race.is_some_and(|race| race.phase == RacePhase::Racing)
+        let is_driven = self.race.is_some_and(|race| {
+            // On a server, others may race while the player watches.
+            race.phase == RacePhase::Racing && (self.is_race || matches!(race.fate(), Fate::Racing | Fate::Waiting { .. }))
+        });
+        (self.is_race || self.is_online) && is_driven
+    }
+
+    pub fn is_online(&self) -> bool {
+        self.is_online
+    }
+
+    /// `None` without a server, and before the first news of one.
+    pub fn online(&self) -> Option<&OnlineNow> {
+        self.online.as_deref()
+    }
+
+    pub fn wish(&self) -> Option<&Wish> {
+        self.wish.as_ref()
+    }
+
+    /// Asks a server for a place, in the next frame. False if there is no asking, which a notice explains.
+    pub fn join(&mut self, wish: Wish) -> bool {
+        // The others see the standard car, and the server drives it.
+        let has_other_car = car_file(self.options, self.file) != racing::opponents_car(&self.options.cars);
+        let invitation = if has_other_car {
+            Err(String::from("only the roadster drives there"))
+        } else {
+            online::invitation(&wish, self.options, self.painter.track(), &self.setups.dressed().setup)
+        };
+        self.wish = Some(wish);
+        match invitation {
+            Ok(invitation) => {
+                self.next = Some(Next::Online(Box::new(invitation)));
+                self.online = None;
+                true
+            }
+            Err(message) => {
+                self.warn(format!("You can't join: {message}"));
+                false
+            }
+        }
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.is_ready
+    }
+
+    pub fn set_ready(&mut self, is_ready: bool) {
+        self.is_ready = is_ready;
+        self.session.set_ready(is_ready);
     }
 
     /// Makes all that another race needs, while the present session stays as it is. The race takes its place in the next
@@ -307,6 +381,10 @@ impl<'a> Game<'a> {
 
         self.new_tyres = new_tyres(self.settings.present());
         self.is_race = matches!(next, Next::Race(_));
+        self.is_online = matches!(next, Next::Online(_));
+        self.online = None;
+        self.is_ready = false;
+        self.players.clear();
         let (session, writer) = match next {
             Next::Race(prepared) => {
                 let Prepared { contest, header } = *prepared;
@@ -314,6 +392,11 @@ impl<'a> Game<'a> {
                 let (tape, writer) =
                     recording::start_race(&self.options.recordings, &self.label.track_name, &header);
                 (Session::start_race(contest, tape, self.wheel.way(), true), writer)
+            }
+            // Nothing of it is recorded, and its laps stay on the server.
+            Next::Online(invitation) => {
+                self.dress_opponents(backend);
+                (Some(Session::start_online(*invitation, self.wheel.way())), None)
             }
             Next::Drive => {
                 let (tape, writer) = recording::start(&self.options.recordings, self.label.clone());
@@ -392,7 +475,10 @@ impl<'a> Game<'a> {
         if self.is_race {
             return;
         }
-        if !self.session.change_car(car, file) {
+        if self.is_online {
+            let dressed = self.setups.dressed();
+            self.session.change_setup(online::values(&dressed.setup));
+        } else if !self.session.change_car(car, file) {
             return self.warn(String::from("The car stays as it was, since the setup makes no valid one"));
         }
         // The session's next car, also if that is still on its way.
@@ -495,9 +581,9 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// The car goes back to the start for a new drive. A race ends for that.
+    /// The car goes back to the start for a new drive. A race ends for that, and a server is left.
     pub fn begin_drive(&mut self) {
-        if self.is_race {
+        if self.is_race || self.is_online || self.next.is_some() {
             self.next = Some(Next::Drive);
         } else {
             self.wants_begin = true;
@@ -603,6 +689,10 @@ impl<'a> Game<'a> {
                 let text = String::from("The car stays as it is until the race is over");
                 self.notice.show(self.painter.hud(), text, SHORT);
             }
+            Command::ReloadCar if self.is_online => {
+                let text = String::from("On a server, everybody drives the same car");
+                self.notice.show(self.painter.hud(), text, SHORT);
+            }
             Command::ReloadCar => {
                 if let Reload::Idle = self.reload {
                     let file = (self.file + 1) % (1 + self.options.compare.len());
@@ -672,6 +762,7 @@ impl<'a> Game<'a> {
         frame_time: f64,
         is_before_drive: bool,
     ) -> Result<(), String> {
+        self.notice_online();
         self.notice_race(reading);
         self.notice_lasting(reading);
         self.notice_jumps(backend, reading)?;
@@ -685,6 +776,9 @@ impl<'a> Game<'a> {
             self.warn(notice);
         }
         if let Some(complaint) = self.keeper.pass(&self.store, &mut self.settings, frame_time) {
+            self.warn(complaint);
+        }
+        if let Some(complaint) = self.servers.pass(&self.store) {
             self.warn(complaint);
         }
         self.follow_setups(is_before_drive);
@@ -703,6 +797,34 @@ impl<'a> Game<'a> {
         self.session.set_new_tyres(new_tyres);
         if is_before_drive {
             self.session.begin();
+        }
+    }
+
+    fn notice_online(&mut self) {
+        if !self.is_online {
+            return;
+        }
+        let now = self.session.online();
+        let before = std::mem::replace(&mut self.online, now);
+        let Some(now) = &self.online else { return };
+        if before.as_ref().map(|before| &before.connection) != Some(&now.connection) {
+            say(&format!("Server: {:?}", now.connection));
+            if let (Connection::Online, Some(wish)) = (&now.connection, &self.wish) {
+                self.servers.remember(&wish.address);
+            }
+        }
+        if before.as_ref().map(|before| before.phase()) != Some(now.phase()) {
+            say(&format!("Server: {:?} at tick {}", now.phase(), now.tick));
+        }
+        if let Some(board) = &now.board {
+            if before.as_ref().and_then(|before| before.board.as_ref()).is_none_or(|old| !Arc::ptr_eq(old, board)) {
+                self.players = board.players.iter().map(|entry| (entry.place as usize, entry.name.clone())).collect();
+            }
+        }
+        // It is for one race only.
+        let is_practice = now.phase() == OnlinePhase::Practice;
+        if self.is_ready && !is_practice {
+            self.set_ready(false);
         }
     }
 
@@ -727,6 +849,12 @@ impl<'a> Game<'a> {
     }
 
     fn lasting(&self, reading: &Reading) -> Option<String> {
+        if let Some(now) = &self.online {
+            let text = online::lasting(now, &self.names.keys(Control::Recover));
+            if text.is_some() {
+                return text;
+            }
+        }
         if let Some(race) = &reading.race {
             let text = match race.fate() {
                 Fate::Held => String::from("Get ready. The race starts within a few seconds"),
@@ -873,7 +1001,8 @@ impl<'a> Game<'a> {
     ) -> Painted {
         // Also behind another drive, so that it doesn't miss where a lap begins.
         // A race has no ghost, and its laps are only the display's.
-        let own = if reading.race.is_some() {
+        // Neither has a drive on a server.
+        let own = if reading.race.is_some() || self.is_online {
             laps::Shown { times: reading.laps, ..laps::Shown::NOTHING }
         } else {
             self.laps.follow(reading)
@@ -891,7 +1020,12 @@ impl<'a> Game<'a> {
         let has_ghost = self.settings.present().is_on(Setting::Ghost);
         let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
         let standings = &mut self.standings;
-        let race_view = reading.race.map(|race| standings.look(&race, &reading.latest, &self.others, length));
+        // Who watches sees the race of the car in the picture.
+        let followed = self.online.as_ref().and_then(|now| now.followed);
+        let race_view = reading.race.map(|mut race| {
+            race.player = followed.unwrap_or(race.player);
+            standings.look(&race, &reading.latest, &self.others, length)
+        });
         let seen = match shown {
             Some(Shown { reading, aids, is_automatic, .. }) if self.has_guest => Seen {
                 reading,
@@ -900,10 +1034,13 @@ impl<'a> Game<'a> {
                 race_view: None,
                 ghost: None,
                 others: &[],
+                names: &[],
+                table: None,
                 aids: *aids,
                 is_automatic: *is_automatic,
                 force: None,
                 rim: None,
+                livery: None,
                 has_display: true,
             },
             _ => Seen {
@@ -913,10 +1050,13 @@ impl<'a> Game<'a> {
                 race_view,
                 ghost: own.ghost.filter(|_| has_ghost).map(|(car, there)| self.ghost(reading, car, there)),
                 others: &self.others,
+                names: &self.players,
+                table: self.online.as_ref().and_then(|now| online::table(now, &reading.race)),
                 aids: self.aids(),
                 is_automatic: self.is_automatic(),
                 force: self.force(),
                 rim: self.driven_wheel().map(|wheel| wheel.hands.angle),
+                livery: followed.map(livery),
                 has_display,
             },
         };
@@ -927,9 +1067,10 @@ impl<'a> Game<'a> {
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }
 
-    /// `None` if something else drives.
+    /// `None` if something else drives, or if the picture shows the car of somebody else.
     fn driven_wheel(&self) -> Option<&WheelNow> {
-        self.wheel.now().filter(|_| self.raw.source == Source::Wheel)
+        let is_watching = self.online.as_ref().is_some_and(|now| now.followed.is_some());
+        self.wheel.now().filter(|_| self.raw.source == Source::Wheel && !is_watching)
     }
 
     fn force(&self) -> Option<Force> {
@@ -960,6 +1101,16 @@ impl<'a> Game<'a> {
         // The camera moves little from one frame to the next.
         let solid = laps::solidity(there, car.body.position, own, self.painter.eye());
         Ghost { car, solid }
+    }
+
+    /// While the player writes, the backend tells of characters too.
+    pub fn set_typing(&mut self, backend: &mut Backend, is_typing: bool) {
+        if is_typing != self.is_typing {
+            self.is_typing = is_typing;
+            if let Err(error) = backend.set_typing(is_typing) {
+                complain(&format!("what is typed can't be read: {error:?}"));
+            }
+        }
     }
 
     /// A failure only costs the mouse, so it is told once and not tried again until the next change.

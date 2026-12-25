@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 tools/check_packages.py
 
 # The library's elementary functions give other bits with each compiler.
-tools/own_functions.py sim simlab types text game/input/src game/session
+tools/own_functions.py sim simlab types text game/input/src game/session net server
 
 # Stock Rust compiles a copy of the clock without its contracts, and the track file is made from its layout.
 sim/timing/clock/for_stock.py --check
@@ -32,6 +32,7 @@ echo "== Verdict"
 tools/verdict.py //simlab
 tools/verdict.py //simlab/lap
 tools/verdict.py //simlab/race:races
+tools/verdict.py //server
 
 echo "== Test"
 tools/rbuild test --test_tag_filters=-gpu //...
@@ -89,6 +90,10 @@ bazel-bin/simlab/race/races check > target/races.txt || { cat target/races.txt; 
 tail -n 1 target/races.txt
 # How well the opponents race. After a change to them, run it without --few.
 tools/check_races bazel-bin/simlab/race/races --few
+
+echo "== The server"
+tools/rbuild build //server //server/crowd
+server/check.sh bazel-bin/server/server bazel-bin/server/crowd/crowd target/server
 
 echo "== Kerbs"
 tools/rbuild build //simlab/kerbs

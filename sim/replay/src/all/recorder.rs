@@ -3,7 +3,9 @@
 use sim::State;
 use tb_types::ControlInput;
 
-use super::format::{self, Checksum, TICKS_PER_CHECK};
+use fields::Checksum;
+
+use super::format::{self, TICKS_PER_CHECK};
 use super::inputs::{Change, Inputs};
 use super::{Header, Jump};
 

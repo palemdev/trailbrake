@@ -180,3 +180,26 @@ fn old_shifts_are_forgotten() {
         assert!(field.states()[0].powertrain.gear == 1 && field.states()[0].powertrain.next_gear == 1);
     }
 }
+
+/// It keeps what it has done, and others drive through where it was.
+#[test]
+fn who_is_away_comes_back_when_they_want() {
+    let race = race(2, 2);
+    let mut field = race.begin();
+    let away = wishes(2, &[(1, Wish::Away)]);
+    // On the grid it stays where it is.
+    for _ in 0..race.lights() {
+        assert!(field.runners()[1].is_on_road());
+        race.step(&mut field, &away);
+    }
+    assert!(field.phase() == Phase::Racing && field.time() == 0);
+    race.step(&mut field, &away);
+    assert!(is_waiting(&field, 1) && !field.runners()[1].is_on_road());
+    let metres = field.runners()[1].progress().metres();
+    for _ in 0..20_000 {
+        race.step(&mut field, &away);
+    }
+    assert!(is_waiting(&field, 1) && field.runners()[1].progress().metres() == metres);
+    race.step(&mut field, &[]);
+    assert!(field.runners()[1].fate() == Fate::Racing && field.runners()[1].is_on_road());
+}

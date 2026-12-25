@@ -53,6 +53,9 @@ pub enum Wish {
     None,
     /// Onto the road again. It counts only for a car that races.
     PutBack,
+    /// Off the road for as long as the wish lasts, as for a player whose connection is gone. It keeps its laps and its
+    /// progress, and is put back afterwards.
+    Away,
     /// Out of the race, for good. A car that has finished keeps its place.
     Leave,
 }

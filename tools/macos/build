@@ -4,7 +4,7 @@
 #
 #   tools/macos/build
 #
-# target/macos/crates also gets the simulator and its tools, for tools/macos/check.
+# target/macos/TrailbrakeServer is the server. target/macos/crates also gets the simulator and its tools, for tools/macos/check.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [ $# = 0 ] || { sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2; }
@@ -92,6 +92,8 @@ if otool -L "$app/Contents/MacOS/game" "$frameworks"/*.dylib | grep "$brew"; the
     exit 1
 fi
 cp -R content "$out/shaders" "$app/Contents/Resources/"
+# A server takes only players with its own version.
+echo "$version" > "$app/Contents/Resources/version"
 iconutil --convert icns --output "$app/Contents/Resources/Trailbrake.icns" "$out/Trailbrake.iconset"
 sed -e "s/@VERSION@/$version/" -e "s/@NUMBERS@/$(echo "$date" | tr - .)/" -e "s/@SYSTEM@/$MACOSX_DEPLOYMENT_TARGET/" \
     tools/macos/Info.plist > "$app/Contents/Info.plist"
@@ -100,4 +102,6 @@ plutil -lint -s "$app/Contents/Info.plist"
 codesign --force --sign - "$app/Contents/MacOS/game"  2> /dev/null
 codesign --force --sign - "$app" 2> /dev/null
 codesign --verify --deep --strict "$app"
+tools/server/pack "$out/crates/trailbrake_server" "$out/TrailbrakeServer" "$version"
+rm "$out/TrailbrakeServer/trailbrake-server.service"
 echo "build: target/macos/Trailbrake.app is $version, $(du -sh "$app" | cut -f1 | tr -d ' ')"

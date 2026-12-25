@@ -82,14 +82,7 @@ impl Ring {
         let own = own.file.clone().ok_or("the car's file is too long")?;
         let mut places = vec![Place::Person(own)];
         places.extend(field_of(race.strength, race.opponents, seed).into_iter().map(Place::Driver));
-        // The player has the number 0.
-        let mut grid: Vec<usize> = (1..places.len()).collect();
-        let ahead = match race.grid {
-            GridPlace::Back => grid.len(),
-            GridPlace::Middle => grid.len() / 2,
-            GridPlace::Front => 0,
-        };
-        grid.insert(ahead, 0);
+        let grid = grid_of(race.opponents, race.grid);
         let header = Header {
             circuit: self.files.clone(),
             grid,
@@ -108,6 +101,18 @@ impl Ring {
     }
 }
 
+/// The numbers of the cars from the front to the back. The player has the number 0.
+fn grid_of(opponents: usize, place: GridPlace) -> Vec<usize> {
+    let mut grid: Vec<usize> = (1..=opponents).collect();
+    let ahead = match place {
+        GridPlace::Back => grid.len(),
+        GridPlace::Middle => grid.len() / 2,
+        GridPlace::Front => 0,
+    };
+    grid.insert(ahead, 0);
+    grid
+}
+
 /// What the game calls a car. Its number stays the same for the whole race.
 pub fn name_of(number: usize, player: usize) -> String {
     if number == player { String::from("You") } else { format!("Opponent {}", if number > player { number } else { number + 1 }) }
@@ -123,4 +128,24 @@ fn read(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path)
         .map(|text| text.replace('\r', ""))
         .map_err(|error| format!("can't read the file {path}: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_player_starts_where_they_want_to() {
+        assert!(grid_of(3, GridPlace::Front) == [0, 1, 2, 3] && grid_of(3, GridPlace::Back) == [1, 2, 3, 0]);
+        assert!(grid_of(4, GridPlace::Middle) == [1, 2, 0, 3, 4] && grid_of(1, GridPlace::Back) == [1, 0]);
+    }
+
+    /// Opponents count from 1 on, whatever number the player has.
+    #[test]
+    fn names_leave_the_player_out() {
+        let names = |player: usize| (0..3).map(|number| name_of(number, player)).collect::<Vec<_>>();
+        assert!(names(0) == ["You", "Opponent 1", "Opponent 2"]);
+        assert!(names(1) == ["Opponent 1", "You", "Opponent 2"]);
+        assert!(names(2) == ["Opponent 1", "Opponent 2", "You"]);
+    }
 }

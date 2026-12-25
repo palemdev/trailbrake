@@ -53,7 +53,7 @@ pub struct RaceNow {
     pub laps: u32,
     /// The player's number.
     pub player: usize,
-    /// From 3 s after the player's finish on. A driver has their car then.
+    /// From 3 s after the player finished or was out. A driver has the car then, if it finished.
     pub are_results_open: bool,
     /// From the first car to the last.
     order: [Option<Standing>; MOST_CARS],

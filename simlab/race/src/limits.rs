@@ -375,6 +375,8 @@ pub fn limits(words: &[String]) -> Result<(), String> {
         hard.len(),
         fastest(&mut hard.iter().copied().filter(|contact| contact.ahead != STRANGER))
     );
+    let own = || all.contacts.iter().filter(|contact| contact.speed > 2.0 && contact.behind == STRANGER);
+    println!("  and the stranger drove into others {} times, at up to {:.1} m/s", own().count(), fastest(&mut own()));
     println!("  {} pairs came into a bend side by side, and {} of them hit each other", all.abreast, all.abreast_hit);
     let limits = [
         Limit {

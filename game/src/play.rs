@@ -231,7 +231,7 @@ impl Run<'_, '_> {
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if script.is_none() {
                 self.pages.notice_fault(&reading);
-                self.pages.notice_results(&reading);
+                self.pages.notice_results(reading.race.as_ref());
             }
             let is_driving = reading.phase == Phase::Running && !self.pages.is_open();
             let mode = if self.pages.has_pointer() {

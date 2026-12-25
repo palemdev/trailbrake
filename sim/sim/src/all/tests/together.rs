@@ -228,6 +228,25 @@ fn a_blow_goes_through_three_cars_in_a_row() {
     assert!(states.iter().all(|state| state.chassis.position.y.abs() < 0.05));
 }
 
+/// Each pair of a pile gets its blow, however many there are.
+#[test]
+fn every_pair_of_a_long_row_is_told() {
+    let mut states: Vec<State> = (0..8).map(|i| put(3.98 * i as f64, 0.0, 0.0, 0.0, 8.0 - i as f64)).collect();
+    let cars = vec![car(); states.len()];
+    let inputs = vec![REST; states.len()];
+    let mut together = Together::new(states.len());
+    let mut told = vec![false; states.len()];
+    for _ in 0..60 {
+        together.step(&cars, &NO_WALLS, &mut states, &inputs);
+        for touch in together.touches() {
+            let (a, b) = (touch.cars[0].min(touch.cars[1]), touch.cars[0].max(touch.cars[1]));
+            assert!(b == a + 1);
+            told[a] = true;
+        }
+    }
+    assert!(told[..7].iter().all(|is_told| *is_told), "{told:?}");
+}
+
 #[test]
 fn a_car_is_held_between_a_wall_and_a_pushing_car() {
     let walls = ahead(7.0);

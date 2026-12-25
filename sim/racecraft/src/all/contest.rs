@@ -136,8 +136,10 @@ impl Contest {
                 Some(person) => {
                     let wish = people.get(person).map_or(Order::NONE.wish, |order| order.wish);
                     let own = self.order_of(seat);
-                    // They may still leave.
-                    if wish == race::Wish::Leave { Order { wish, ..own } } else { own }
+                    // They may still leave. The driver may not do so for them, since the race would end with that while
+                    // others are on their way.
+                    let wish = if wish == race::Wish::Leave { wish } else { race::Wish::None };
+                    Order { wish, ..own }
                 }
                 None => self.order_of(seat),
             };

@@ -211,6 +211,25 @@ mod tests {
         assert!(follow(&mut standings, 65_000).lap == 3);
     }
 
+    /// Who is home still has a time to compare with, and who waits off the road has none.
+    #[test]
+    fn a_gap_needs_a_car_that_drives_or_has_finished() {
+        let race = |time: u64, ahead: Fate, behind: Fate| {
+            let car = |number: usize, fate: Fate, lead: f64| Standing { number, fate, metres: lead + 0.05 * time as f64 };
+            RaceNow::new(Phase::Racing, time, 3, 2, &[car(5, ahead, 100.0), car(2, Fate::Racing, 0.0), car(0, behind, -50.0)])
+        };
+        let home = Fate::Finished(race::Finish { ticks: 14_000, past: 0.0, laps: 3 });
+        let gaps = |ahead: Fate, behind: Fate| {
+            let mut standings = Standings::new();
+            follow(&mut standings, 14_990);
+            let view = standings.look(&race(15_000, ahead, behind), &at(15_000, 0.0, 0.0), &[], LENGTH);
+            (view.ahead.is_some(), view.behind.is_some())
+        };
+        assert!(gaps(home, Fate::Racing) == (true, true));
+        assert!(gaps(Fate::Waiting { since: 1 }, Fate::Waiting { since: 1 }) == (false, false));
+        assert!(gaps(Fate::Racing, Fate::Out) == (true, false));
+    }
+
     /// Another race knows nothing about the one before it, also if its first look comes after the start.
     #[test]
     fn another_race_begins_with_no_gaps() {

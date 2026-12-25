@@ -6,6 +6,8 @@ A sim racing game with its own engine and physics, written in [Rattle](https://g
 
 **Status:** an early test version, with one open sports car and one track, the Falkenbruchring. The first three milestones are done: the test of Rattle (M0), the first drive with the real car, the track and their feel (M1), and ghosts, menus, car setup, tyre heat and a new look (M2). [docs/PLAN.md](docs/PLAN.md) has the plan and what comes next, and [docs/CONVENTIONS.md](docs/CONVENTIONS.md) tells how the code is laid out.
 
+**Races against computer opponents (M4) are in `main`, but not proved yet.** The Linux PC with Rattle was out of reach when they were merged on 2026-12-25, so `ci.sh` hasn't run on them, and nobody has tried them on Windows or judged how they race. They were tested with stock Rust on a Mac. The list "Owed on Linux" in [docs/M4-OPPONENTS.md](docs/M4-OPPONENTS.md) says what is still to be done.
+
 The code was written, and the car's model made, with the help of AI.
 
 ## Build it

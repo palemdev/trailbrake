@@ -10,6 +10,7 @@
 #![dialect(Rust)]
 
 mod clock;
+mod cockpit;
 mod course;
 mod engine;
 mod hands;
@@ -21,6 +22,7 @@ mod tape;
 #[cfg(test)]
 mod tests;
 
+pub use cockpit::{TestNow, WheelNow};
 pub use course::{Course, Stand};
 pub use notes::{Lapped, Note};
 pub use others::OtherCar;
@@ -28,7 +30,9 @@ pub use racer::{RaceNow, RaceTape, Standing};
 pub use runner::NewTyres;
 pub use tape::{Jump, Tape};
 
+use cockpit::{Cockpit, WheelOrder};
 use engine::{Engine, News, Orders};
+use input::{Rig, RigReader};
 use notes::Mailbox;
 use others::Others;
 use race::MOST_CARS;
@@ -42,6 +46,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 use tb_types::{LapTimes, Phase, RawInput, Snapshot};
 use timing::Details;
+use wheel_seat::{Fitting, Line};
 
 /// What the thread saw of its own timing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +93,10 @@ pub struct Reading {
     pub has_rolled_over: bool,
     /// `None` for a drive alone.
     pub race: Option<RaceNow>,
+    /// `None` without a steering wheel, or while its motor is tested.
+    pub wheel: Option<WheelNow>,
+    /// The test of the motor, until `fit_wheel` ends it.
+    pub test: Option<TestNow>,
 }
 
 struct Shared {
@@ -97,6 +106,8 @@ struct Shared {
     news: News,
     others: Others,
     mailbox: Mailbox,
+    wheel: Option<WheelNow>,
+    test: Option<TestNow>,
     /// Added to all epochs that anybody reads.
     epochs: u64,
 }
@@ -112,6 +123,8 @@ impl Shared {
             news: first,
             others,
             mailbox: Mailbox::new(),
+            wheel: None,
+            test: None,
             epochs: 0,
         }
     }
@@ -145,6 +158,8 @@ impl Shared {
             reloads: news.reloads,
             has_rolled_over: news.has_rolled_over,
             race: news.race,
+            wheel: self.wheel,
+            test: self.test,
         }
     }
 }
@@ -158,24 +173,26 @@ pub struct Session {
 
 impl Session {
     /// `None` if the car isn't valid. `tape` hears of all that happens, and `()` is one that records nothing. `file` is
-    /// only for the tape. If it starts paused, no tick passes before `drive` says so.
+    /// only for the tape. `line` is the way to a steering wheel, and `()` is none. If it starts paused, no tick passes before `drive` says so.
     #[unconfined]
-    pub fn start<C, T>(
+    pub fn start<C, T, L>(
         car: Car,
         file: Option<CarFile>,
         new_tyres: NewTyres,
         course: C,
         tape: T,
+        line: L,
         is_paused: bool,
     ) -> Option<Session>
     where
         C: Course + Send + 'static,
         T: Tape + Send + 'static,
+        L: Line + Send + 'static,
     {
         let runner = Runner::new(Prepared::of(car, file)?, new_tyres, course, tape, 0);
         let mut first = Shared::new(runner.news(0), &runner);
         first.orders.new_tyres = new_tyres;
-        Some(Session::run(first, runner, is_paused))
+        Some(Session::run(first, runner, line, is_paused))
     }
 
     /// A race, which hasn't begun yet. The player is the first person in it. `None` if there is nobody, or no laps.
@@ -183,19 +200,27 @@ impl Session {
     /// `reset`, `begin`, `change_car` and `set_new_tyres` do nothing in a race: whoever wants one of these starts another
     /// session. There are no notes either, so nothing that is driven in a race counts as a lap of the player's.
     #[unconfined]
-    pub fn start_race<T: RaceTape + Send + 'static>(contest: Contest, tape: T, is_paused: bool) -> Option<Session> {
+    pub fn start_race<T, L>(contest: Contest, tape: T, line: L, is_paused: bool) -> Option<Session>
+    where
+        T: RaceTape + Send + 'static,
+        L: Line + Send + 'static,
+    {
         let racer = Racer::new(contest, tape, 0)?;
         let first = Shared::new(racer.news(0), &racer);
-        Some(Session::run(first, racer, is_paused))
+        Some(Session::run(first, racer, line, is_paused))
     }
 
     #[unconfined]
-    fn run<E: Engine + Send + 'static>(mut first: Shared, engine: E, is_paused: bool) -> Session {
+    fn run<E, L>(mut first: Shared, engine: E, line: L, is_paused: bool) -> Session
+    where
+        E: Engine + Send + 'static,
+        L: Line + Send + 'static,
+    {
         first.orders.is_paused = is_paused;
         let start = Instant::now();
         let shared = Arc::new(Mutex::new(first));
         let its_shared = shared.clone();
-        let thread = thread::spawn(move || run(&its_shared, engine, &start));
+        let thread = thread::spawn(move || run(&its_shared, engine, line, &start));
         Session { shared, start, thread: Some(thread) }
     }
 
@@ -211,6 +236,27 @@ impl Session {
         let mut held = self.shared.lock().unwrap();
         held.orders.raw = *input;
         held.orders.is_paused = is_paused;
+        held.orders.count = held.orders.count.wrapping_add(1);
+    }
+
+    /// The steering wheel, by which the car drives whenever `drive` gives `Source::Wheel`. It gets a force only while the car
+    /// drives by it, and only if its motor was tested. That force ends within a tenth of a second if `drive` isn't called
+    /// for half a second. `before` is from the last session's reading. `None` lets go of the wheel.
+    /// `is_locked` says that the rim ran away in the last session, and that the player hasn't asked for the force since. This
+    /// session remembers its own.
+    pub fn fit_wheel(&self, fitting: Option<Fitting>, before: Option<RigReader>, is_locked: bool) {
+        self.shared.lock().unwrap().orders.wheel = Some(WheelOrder::Fit(fitting, before, is_locked));
+    }
+
+    /// Tests the motor, which turns the rim by itself for some seconds. It fails if the car doesn't wait. `base` is the
+    /// base's strength in N m. The outcome stays in the readings until `fit_wheel`.
+    pub fn test_motor(&self, rig: Rig, base: f64) {
+        self.shared.lock().unwrap().orders.wheel = Some(WheelOrder::Test { rig, base });
+    }
+
+    /// The force again, after the rim ran away from it.
+    pub fn unlock_wheel(&self) {
+        self.shared.lock().unwrap().orders.wants_force = true;
     }
 
     /// A new drive: back to the start, at rest, with laps from none, and with a recording of its own. A car that is to be
@@ -304,23 +350,36 @@ fn micros(since: &Instant) -> u64 {
 
 /// The thread of the car.
 #[unconfined]
-fn run<E: Engine>(shared: &Mutex<Shared>, mut engine: E, start: &Instant) -> Timing {
+fn run<E: Engine, L: Line>(shared: &Mutex<Shared>, mut engine: E, line: L, start: &Instant) -> Timing {
     let mut longest = 0;
+    let mut cockpit = Cockpit::new(line, &engine.car(), micros(start));
+    let mut had_wheel = false;
     loop {
-        let orders = shared.lock().unwrap().orders.take();
+        let mut orders = shared.lock().unwrap().orders.take();
         if orders.should_stop {
+            cockpit.leave();
             engine.finish();
             shared.lock().unwrap().mailbox.put(engine.fresh_notes());
             return Timing { longest_step_us: longest, ..engine.timing() };
         }
         let before = micros(start);
+        cockpit.turn(&mut orders, &engine.car(), before);
         let news = engine.turn(before, orders);
         let after = micros(start);
-        if let Some(news) = news {
+        if news.is_some() {
             longest = longest.max(after - before);
-            shared.lock().unwrap().publish(&news, &mut engine);
         }
-        let next = engine.next_turn(after);
+        let (wheel, test) = (cockpit.wheel(), cockpit.test());
+        let has_wheel = wheel.is_some() || test.is_some();
+        if news.is_some() || has_wheel || had_wheel {
+            let mut held = shared.lock().unwrap();
+            (held.wheel, held.test) = (wheel, test);
+            if let Some(news) = news {
+                held.publish(&news, &mut engine);
+            }
+        }
+        had_wheel = has_wheel;
+        let next = engine.next_turn(after).min(cockpit.next_turn(after));
         if next > after {
             thread::sleep(Duration::from_micros(next - after));
         }

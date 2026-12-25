@@ -40,5 +40,6 @@ pub fn name_of(source: Source) -> &'static str {
         Source::Gamepad => "stick   ",
         Source::Keyboard => "keyboard",
         Source::Mouse => "mouse   ",
+        Source::Wheel => "wheel   ",
     }
 }

@@ -2,6 +2,7 @@
 //
 //   api.c       the public functions: state, thread and argument checks, then a call to a part
 //   platform.c  SDL: window, events, gamepads, rumble
+//   wheel.c     SDL: wheels, pedals and their force, on a thread of its own
 //   audio.c     SDL: the audio stream
 //   gfx*.c      Vulkan
 //
@@ -44,6 +45,16 @@ bool tb_platform_set_size(uint32_t width, uint32_t height); // needs a window
 bool tb_platform_mouse_mode(uint32_t mode);                 // needs a window; TB_MOUSE_*
 int32_t tb_platform_poll(TbEvent *out, size_t out_len);
 int32_t tb_platform_rumble(uint32_t device, float low, float high, uint32_t duration_ms);
+
+bool tb_wheels_open(SDL_JoystickID id);  // false if it isn't one, or there is no room
+bool tb_wheels_close(SDL_JoystickID id); // false if it isn't open
+bool tb_wheels_has(SDL_JoystickID id);
+void tb_wheels_sweep(void); // closes for good what the thread has let go
+int32_t tb_wheels_about(uint32_t id, TbWheelAbout *out);
+int32_t tb_wheels_use(uint32_t id, float most);
+void tb_wheels_stats(TbWheelStats *out);
+void tb_wheels_swap(float level, TbWheelAxes *out); // on any thread
+bool tb_wheels_shutdown(void); // false if a device hangs: then SDL is still in use, and has to stay
 
 int32_t tb_audio_init(uint32_t rate);
 void tb_audio_shutdown(void);

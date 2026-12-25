@@ -7,7 +7,11 @@
 // backend, here and in the parts, is touched only after `admit` or by the thread that is inside
 // tb_init or tb_shutdown, which is that same thread. So no two threads ever share it, and a refused
 // call reads no argument memory and never enters SDL or Vulkan. (The audio callback runs on SDL's
-// own thread; audio.c shares only atomics and a ring buffer with it.)
+// own thread; audio.c shares only atomics and a ring buffer with it. The thread for wheels is
+// wheel.c's own, and shares only atomics and the slots described there.)
+//
+// tb_wheel_swap is the one function for any thread. It doesn't run `admit`, reads `stage`, and touches
+// only atomics of wheel.c, which are there from the start of the process to its end.
 //
 // The owner is a thread-local flag and not a stored thread id, because an id can be reused: if the
 // owner ended without tb_shutdown, a later thread could inherit its id, but never its flag.
@@ -45,6 +49,9 @@
 _Static_assert(sizeof(TbConfig) == 16, "TbConfig");
 _Static_assert(sizeof(TbEvent) == 32, "TbEvent");
 _Static_assert(sizeof(TbStats) == 88, "TbStats");
+_Static_assert(sizeof(TbWheelAxes) == 24, "TbWheelAxes");
+_Static_assert(sizeof(TbWheelAbout) == 92, "TbWheelAbout");
+_Static_assert(sizeof(TbWheelStats) == 48, "TbWheelStats");
 _Static_assert(sizeof(TbVertex) == 40 && offsetof(TbVertex, surface) == 9 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
 _Static_assert(sizeof(TbCamera) == 176 * sizeof(float), "TbCamera");
@@ -290,6 +297,37 @@ int32_t tb_pad_rumble(uint32_t device, float low, float high, uint32_t duration_
     if (!all_finite(&low, 1) || !all_finite(&high, 1)
         || low < 0.0f || low > 1.0f || high < 0.0f || high > 1.0f) return TB_ERR_ARGUMENT;
     return tb_platform_rumble(device, low, high, duration_ms);
+}
+
+// Any thread at any moment, also while the owner is inside another function; see the top. Any
+// arguments: a level that isn't from -1 to 1 counts as 0, and `out` is Rattle's to be valid.
+int32_t tb_wheel_swap(float level, TbWheelAxes *out) {
+    if (atomic_load_explicit(&stage, memory_order_acquire) != STAGE_RUNNING) return TB_ERR_STATE;
+    if (out == NULL) return TB_ERR_ARGUMENT;
+    const bool valid = all_finite(&level, 1) && level >= -1.0f && level <= 1.0f;
+    tb_wheels_swap(valid ? level : 0.0f, out);
+    return valid ? TB_OK : TB_ERR_ARGUMENT;
+}
+
+int32_t tb_wheel_use(uint32_t device, float most) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (!all_finite(&most, 1) || !within_one(most)) return TB_ERR_ARGUMENT;
+    return tb_wheels_use(device, most);
+}
+
+int32_t tb_wheel_about(uint32_t device, TbWheelAbout *out) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    return out == NULL ? TB_ERR_ARGUMENT : tb_wheels_about(device, out);
+}
+
+int32_t tb_wheel_stats(TbWheelStats *out) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (out == NULL) return TB_ERR_ARGUMENT;
+    tb_wheels_stats(out);
+    return TB_OK;
 }
 
 // The result of a window request that SDL accepted or refused.

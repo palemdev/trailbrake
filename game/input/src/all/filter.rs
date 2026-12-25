@@ -199,11 +199,17 @@ impl Filter {
             Source::Gamepad => self.steer_by_place(steering, STICK_LINEAR, &limits, dt),
             Source::Mouse => self.steer_by_place(steering, MOUSE_LINEAR, &limits, dt),
             Source::Keyboard => self.steer_by_key(steering, &limits, dt),
+            // The rim is tied to the road wheels, as in a car. Anything between them would feel like a loose joint.
+            Source::Wheel => self.angle = steering * self.car.lock,
         }
         match raw.source {
             Source::Gamepad => {
                 self.throttle = toward(self.throttle, throttle, TRIGGER_RATE * dt);
                 self.brake = toward(self.brake, brake, TRIGGER_RATE * dt);
+            }
+            Source::Wheel => {
+                self.throttle = throttle;
+                self.brake = brake;
             }
             Source::Keyboard | Source::Mouse => {
                 self.throttle = pressed(self.throttle, throttle, KEY_THROTTLE_RATE, dt);

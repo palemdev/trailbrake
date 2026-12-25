@@ -17,6 +17,7 @@ mod settings;
 mod setups;
 mod start;
 mod stopped;
+mod wheel;
 
 pub use results::ordinal;
 
@@ -33,6 +34,8 @@ pub enum Screen {
     Start,
     Pause(pause::Pause),
     Settings(Sheet),
+    /// The steering wheel's.
+    Wheel,
     /// Of the car. `Game::setups` has what is chosen there.
     Setups {
         /// Whether there is a drive to go on with.
@@ -113,6 +116,7 @@ impl Screen {
             Screen::Start => start::page(game),
             Screen::Pause(pause) => pause.page(game),
             Screen::Settings(sheet) => settings::page(sheet, game),
+            Screen::Wheel => game.wheel.desk.page(),
             Screen::Setups { is_driving } => setups::page(*is_driving, game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(game),
@@ -132,6 +136,7 @@ impl Screen {
             Screen::Start => start::answer(answer, game),
             Screen::Pause(_) => pause::answer(answer, game),
             Screen::Settings(sheet) => settings::answer(sheet, answer, game),
+            Screen::Wheel => wheel::answer(answer, game),
             Screen::Setups { .. } => setups::answer(answer, game),
             Screen::Stopped => stopped::answer(answer),
             Screen::Quit => quit::answer(answer),
@@ -150,6 +155,7 @@ impl Screen {
     fn grabs(&mut self, event: &Event, game: &mut Game) -> bool {
         match self {
             Screen::Settings(sheet) => sheet.handle(event, &mut game.settings),
+            Screen::Wheel => game.wheel.desk.handle(event),
             Screen::Player(player) => {
                 player.notice(event);
                 false
@@ -222,6 +228,8 @@ pub struct Pages {
     seen_fault: Option<u64>,
     /// The results of the present race have been open.
     has_seen_results: bool,
+    /// Of the steering wheel's setup, the step that the menu knows.
+    wheel_step: u64,
     /// The race waits although the results are open, since the player paused it or can't see it.
     is_waiting: bool,
 }
@@ -235,7 +243,7 @@ impl Pages {
         for (pad, kind) in pads {
             menu.meet(pad, kind);
         }
-        Pages { menu, stack: Vec::new(), seen_fault: None, has_seen_results: false, is_waiting: false }
+        Pages { menu, stack: Vec::new(), seen_fault: None, has_seen_results: false, wheel_step: 0, is_waiting: false }
     }
 
     pub fn is_open(&self) -> bool {
@@ -265,6 +273,16 @@ impl Pages {
     /// Whether no drive has begun, though other pages may be open above the start screen.
     pub fn has_start_screen(&self) -> bool {
         self.stack.first().is_some_and(|open| matches!(open.screen, Screen::Start))
+    }
+
+    /// Whether the steering wheel's page is open, and not only below another one.
+    pub fn has_wheel_page(&self) -> bool {
+        self.stack.last().is_some_and(|open| matches!(open.screen, Screen::Wheel))
+    }
+
+    /// A pause that nobody asked for, as when a device is gone.
+    pub fn pause(&mut self, game: &mut Game, commands: &mut Vec<Command>) {
+        self.obey(Command::Pause, game, commands);
     }
 
     fn is_asking_to_quit(&self) -> bool {
@@ -425,11 +443,24 @@ impl Pages {
         if !self.take(step, game, commands) {
             return false;
         }
+        self.follow_wheel(game);
         let Some(open) = self.stack.last() else { return true };
         let page = open.screen.page(game);
         let mut answers = Vec::new();
         self.menu.pass(frame_time, &page, &mut answers);
         self.act(&answers, game, commands)
+    }
+
+    /// A step of the wheel's setup is a page of its own, so what is still held doesn't count for it.
+    /// True if there is another one.
+    fn follow_wheel(&mut self, game: &Game) -> bool {
+        let step = game.wheel.desk.steps();
+        let is_new = step != self.wheel_step && self.has_wheel_page();
+        if is_new {
+            self.menu.open(None);
+        }
+        self.wheel_step = step;
+        is_new
     }
 
     /// False if the game is to end.
@@ -442,7 +473,7 @@ impl Pages {
             if !self.take(step, game, commands) {
                 return false;
             }
-            if !stays {
+            if self.follow_wheel(game) || !stays {
                 break;
             }
         }
@@ -501,7 +532,7 @@ mod tests {
 
     fn pages() -> Pages {
         let menu = Menu::new(tb_types::WHITE, Device::Keyboard);
-        Pages { menu, stack: Vec::new(), seen_fault: None, has_seen_results: false, is_waiting: false }
+        Pages { menu, stack: Vec::new(), seen_fault: None, has_seen_results: false, wheel_step: 0, is_waiting: false }
     }
 
     fn race(phase: RacePhase) -> RaceNow {

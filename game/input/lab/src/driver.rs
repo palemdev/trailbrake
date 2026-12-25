@@ -45,19 +45,19 @@ impl Driver {
     pub fn steer(&mut self, bench: &mut Bench, angle: f64) {
         if bench.ticks % DECISION == 0 {
             self.goal = match bench.raw.source {
-                Source::Gamepad | Source::Mouse => place_for(bench, angle),
+                Source::Gamepad | Source::Mouse | Source::Wheel => place_for(bench, angle),
                 Source::Keyboard => key_for(angle, bench.look().steering),
             };
         }
         bench.raw.steering = match bench.raw.source {
-            Source::Gamepad | Source::Mouse => moved(bench.raw.steering, self.goal),
+            Source::Gamepad | Source::Mouse | Source::Wheel => moved(bench.raw.steering, self.goal),
             Source::Keyboard => self.goal,
         };
     }
 
     pub fn throttle(&self, bench: &mut Bench, pedal: f64) {
         bench.raw.throttle = match bench.raw.source {
-            Source::Gamepad | Source::Mouse => moved(bench.raw.throttle, pedal),
+            Source::Gamepad | Source::Mouse | Source::Wheel => moved(bench.raw.throttle, pedal),
             // Taps, as many as it takes.
             Source::Keyboard => if pedal > bench.control.throttle { 1.0 } else { 0.0 },
         };

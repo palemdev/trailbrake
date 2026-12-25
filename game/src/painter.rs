@@ -1,6 +1,6 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
-use hud::{Hud, Race, RaceView, Style};
+use hud::{Force, Hud, Race, RaceView, Style};
 use math::{UP, Vec3, ZERO};
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
@@ -236,6 +236,7 @@ impl Painter {
         };
         look.viewer.set_others(seen.others.iter().map(other));
         // A lap's last tick is already at the beginning of the next one.
+        look.viewer.set_rim(seen.rim);
         let post = previous.place.filter(|_| look.is_beside).and_then(|place| post_for(&self.posts, place.distance));
         look.viewer.set_post(post.map(|post| post.eye));
         let picture = match &self.track {
@@ -247,6 +248,7 @@ impl Painter {
         look.hud.set_race_view(seen.race_view.clone());
         look.hud.set_aids(seen.aids, latest);
         look.hud.set_automatic(seen.is_automatic);
+        look.hud.set_force(seen.force);
         look.hud.set_style(&self.style);
         let quads = if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() };
         Painted { picture, quads }
@@ -266,6 +268,9 @@ pub struct Seen<'a> {
     pub others: &'a [OtherCar],
     pub aids: Aids,
     pub is_automatic: bool,
+    /// Of the driver's steering wheel: its force, and its angle in rad. `None` if they drive with something else.
+    pub force: Option<Force>,
+    pub rim: Option<f64>,
     pub has_display: bool,
 }
 

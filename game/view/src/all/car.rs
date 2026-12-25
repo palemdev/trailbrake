@@ -153,6 +153,8 @@ pub(super) struct Look {
     pub livery: [f32; 3],
     /// So far away that nobody misses the small parts.
     pub is_far: bool,
+    /// How far its steering wheel is turned in rad, if somebody knows. It goes by the front wheels otherwise.
+    pub rim: Option<f64>,
 }
 
 /// A car to draw.
@@ -191,7 +193,7 @@ fn piece(draws: &mut Vec<Draw>, places: &Places, part: Part, mesh: Mesh, car: &D
         Part::SteeringWheel => {
             let Places { steering_wheel, steering_axis, .. } = *places;
             // To the left, which is against the clock for the driver.
-            let turned = clamp(pose.steer * STEERING_RATIO, -MOST_STEERING, MOST_STEERING);
+            let turned = look.rim.unwrap_or(clamp(pose.steer * STEERING_RATIO, -MOST_STEERING, MOST_STEERING));
             let orientation = body.orientation.times(Quat::about(steering_axis, -turned));
             add(&whole(body.position + body.orientation.rotate(steering_wheel), orientation), look.flags, look.tint);
         }

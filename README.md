@@ -8,6 +8,8 @@ A sim racing game with its own engine and physics, written in [Rattle](https://g
 
 **Races against computer opponents (M4) are in `main`, but not proved yet.** The Linux PC with Rattle was out of reach when they were merged on 2026-12-25, so `ci.sh` hasn't run on them, and nobody has tried them on Windows or judged how they race. They were tested with stock Rust on a Mac. The list "Owed on Linux" in [docs/M4-OPPONENTS.md](docs/M4-OPPONENTS.md) says what is still to be done.
 
+**Steering wheels with force feedback (M3) are in `main` as an experiment, and not proved yet either.** `ci.sh` hasn't run on them. Nobody has tried them on Windows, or with a real wheel: a made-up one stood in for it on the Mac. "Owed on the Linux PC" in [docs/M3-WHEELS.md](docs/M3-WHEELS.md) says what is still to be done.
+
 The code was written, and the car's model made, with the help of AI.
 
 ## Build it

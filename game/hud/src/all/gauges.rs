@@ -3,7 +3,7 @@
 use super::lamps;
 use super::number::fixed;
 use super::tyre::{self, Grip, Warmth};
-use super::Hud;
+use super::{Force, Hud};
 use canvas::{faded, Align, Area, Canvas, Colour, Grid, DIAL_INNER};
 pub(super) use canvas::{AMBER, CORNER, DARK, GREEN, INK, PANEL, QUIET, TRACK};
 use math::clamp_finite;
@@ -69,6 +69,9 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scal
     lamps::draw(canvas, &right, &hud.lamps, snapshot);
     pedals(canvas, &right, snapshot);
     steering(canvas, &right, snapshot);
+    if let Some(force) = &hud.force {
+        push(canvas, &right, force);
+    }
     tyres(canvas, &left, hud, snapshot);
     g_meter(canvas, &left, snapshot);
 }
@@ -186,6 +189,15 @@ fn steering(canvas: &mut Canvas<'_>, grid: &Grid, snapshot: &Snapshot) {
     let line = grid.line(2.0);
     let notch = grid.area(middle, y - 3.0, 2.0, height + 6.0);
     canvas.fill(Area { x: notch.x - (0.5 * line).floor(), w: line, ..notch }, QUIET);
+}
+
+/// The same for the force of the driver's steering wheel, thin and close below. It is red where the wheel can't do more.
+fn push(canvas: &mut Canvas<'_>, grid: &Grid, force: &Force) {
+    let (y, height, half) = (174.0, 5.0, 0.5 * PANEL_WIDTH - PAD);
+    let middle = PAD + half;
+    canvas.fill(grid.area(PAD, y, 2.0 * half, height), TRACK);
+    let (left, right) = (half * share(force.share), half * share(-force.share));
+    canvas.fill(grid.area(middle - left, y, left + right, height), if force.is_at_limit { RED } else { AMBER });
 }
 
 /// Seen from above, so the front wheels are at the top. Each picture fills with the load, and a thin line across it is

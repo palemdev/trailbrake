@@ -130,6 +130,7 @@ pub struct Viewer {
     angle: Angle,
     tripod: Option<Tripod>,
     post: Option<Vec3>,
+    rim: Option<f64>,
     car: CarInfo,
     shapes: CarShapes<Mesh>,
     world: World<Mesh>,
@@ -158,6 +159,7 @@ impl Viewer {
             angle: Angle::Chase,
             tripod: None,
             post: None,
+            rim: None,
             car: car.clone(),
             other_shapes: shapes.clone(),
             shapes,
@@ -225,6 +227,12 @@ impl Viewer {
     /// A camera beside the track in place of the usual one, at this place of the world. It looks after the car.
     pub fn set_post(&mut self, post: Option<Vec3>) {
         self.post = post;
+    }
+
+    /// How far the driver's own steering wheel is turned, in rad and positive to the left, for the one in the car. `None`
+    /// goes by the front wheels.
+    pub fn set_rim(&mut self, rim: Option<f64>) {
+        self.rim = rim.filter(|rim| rim.is_finite());
     }
 
     pub fn angle(&self) -> Angle {
@@ -340,7 +348,7 @@ impl Viewer {
         // From their own eyes, only the driver's shadow shows.
         let is_inside = self.tripod.is_none() && self.post.is_none() && self.angle == Angle::Cockpit;
         let driver = if is_inside { CASTS | Draw::UNSEEN } else { CASTS };
-        let look = Look { flags: CASTS, driver, tint: WHITE, livery: self.shapes.livery, is_far: false };
+        let look = Look { flags: CASTS, driver, tint: WHITE, livery: self.shapes.livery, is_far: false, rim: self.rim };
         car::draws(&mut draws, &self.shapes, &[Drawn { pose, latest, look }], eye.position);
         others::draws(&mut draws, &self.other_shapes, others, eye.position);
         if self.scenery.is_empty() {
@@ -380,7 +388,7 @@ impl Viewer {
                 let place = pose_between(car, car, 1.0);
                 let tint = [1.0, 1.0, 1.0, clamp(*solid, 0.0, 1.0) as f32];
                 let livery = self.shapes.livery;
-                let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint, livery, is_far: false };
+                let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint, livery, is_far: false, rim: None };
                 car::draws(&mut ghost, &self.shapes, &[Drawn { pose: &place, latest: car, look }], eye);
                 is_nearer = (place.body.position - eye).length() < own;
             }

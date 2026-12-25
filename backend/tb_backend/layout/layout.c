@@ -16,6 +16,17 @@ static const uint64_t TABLE[] = {
     AT(TbStats, display_ns), AT(TbStats, wanted_quality), AT(TbStats, quality),
     AT(TbStats, scale), AT(TbStats, lacks_memory),
 
+    SIZE(TbWheelAxes), AT(TbWheelAxes, device), AT(TbWheelAxes, age_ns), AT(TbWheelAxes, axes),
+    TB_MAX_WHEELS * sizeof(TbWheelAxes),
+
+    SIZE(TbWheelAbout), AT(TbWheelAbout, vendor), AT(TbWheelAbout, product), AT(TbWheelAbout, axes),
+    AT(TbWheelAbout, buttons), AT(TbWheelAbout, is_wheel), AT(TbWheelAbout, has_force), AT(TbWheelAbout, name_length),
+    AT(TbWheelAbout, name),
+
+    SIZE(TbWheelStats), AT(TbWheelStats, rounds), AT(TbWheelStats, late_rounds), AT(TbWheelStats, sends),
+    AT(TbWheelStats, longest_gap_ns), AT(TbWheelStats, longest_send_ns), AT(TbWheelStats, force),
+    AT(TbWheelStats, send_every_ms),
+
     SIZE(TbVertex), AT(TbVertex, position), AT(TbVertex, normal), AT(TbVertex, colour), AT(TbVertex, surface),
 
     SIZE(TbLineVertex), AT(TbLineVertex, position), AT(TbLineVertex, colour),

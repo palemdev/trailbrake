@@ -4,6 +4,7 @@
 #define TB_PLATFORM_STUB_H
 
 #include "../src/tb_internal.h"
+#include <pthread.h>
 
 typedef struct Stub {
     int32_t init_result; // what tb_gfx_init returns; set before tb_init
@@ -15,6 +16,8 @@ typedef struct Stub {
 } Stub;
 
 extern Stub stub;
+
+pthread_t stub_owner(void); // the thread that called tb_init
 
 // Prints the failed check and ends the process, from any thread.
 _Noreturn void check_failed(const char *file, int line, const char *what);

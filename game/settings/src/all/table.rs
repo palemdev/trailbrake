@@ -17,6 +17,7 @@ pub enum Setting {
     Camera,
     Ghost,
     FrameRate,
+    WheelForce,
     Volume,
     EngineVolume,
     TyreVolume,
@@ -28,7 +29,7 @@ pub enum Setting {
     GridPlace,
 }
 
-pub(super) const COUNT: usize = 20;
+pub(super) const COUNT: usize = 21;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -44,6 +45,7 @@ impl Setting {
         Setting::Camera,
         Setting::Ghost,
         Setting::FrameRate,
+        Setting::WheelForce,
         Setting::Volume,
         Setting::EngineVolume,
         Setting::TyreVolume,
@@ -167,6 +169,14 @@ impl Setting {
                 name: "frame_rate",
                 label: "Show the frame rate",
                 help: "At the top right while you drive.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::WheelForce => Row {
+                tab: Tab::Display,
+                name: "wheel_force",
+                label: "Show the wheel's force",
+                help: "Below the bar for the steering, if you drive with a steering wheel. Red is all that it may give.",
                 range: Range::Switch,
                 default: 1.0,
             },

@@ -14,6 +14,32 @@ pub enum PadKind {
     PlayStation,
 }
 
+/// A steering wheel, pedals with a plug of their own, or another device that isn't a gamepad, from its `WheelAdded` to
+/// its `WheelRemoved`. Never 0.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct WheelId(pub u32);
+
+/// Where the axes of one such device are. It crosses to C as it is, as `TbWheelAxes`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(C)]
+pub struct WheelAxes {
+    /// The number of its `WheelId`, or 0 if there is nothing here.
+    pub device: u32,
+    /// How long ago that was, in ns. If it grows, the device hangs.
+    pub age: u32,
+    /// As the device sends them. One that hasn't moved yet may be 0, wherever it is.
+    pub axes: [i16; 8],
+}
+
+/// All of them, in no order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(C)]
+pub struct AllWheelAxes(pub [WheelAxes; 4]);
+
+impl AllWheelAxes {
+    pub const NONE: AllWheelAxes = AllWheelAxes([WheelAxes { device: 0, age: 0, axes: [0; 8] }; 4]);
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Event {
     Quit,
@@ -38,4 +64,9 @@ pub enum Event {
     PadButton { pad: PadId, button: u32, down: bool },
     /// SDL's number of the axis. The value is -1 to 1, positive to the right and down, or 0 to 1 for a trigger.
     PadAxis { pad: PadId, axis: u32, value: f32 },
+    /// Its axes are too quick for events. The car's thread asks for them.
+    WheelAdded(WheelId),
+    WheelRemoved(WheelId),
+    /// The device's own number of the button, below 128.
+    WheelButton { wheel: WheelId, button: u32, down: bool },
 }

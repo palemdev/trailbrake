@@ -100,7 +100,7 @@ pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[S
     let mut cars = Vec::with_capacity(others.len());
     for other in others.iter().filter(|other| other.solid == 1.0) {
         let is_far = other.distance > FAR;
-        let look = Look { flags: other.flags, driver: other.flags, tint: WHITE, livery: other.livery, is_far };
+        let look = Look { flags: other.flags, driver: other.flags, tint: WHITE, livery: other.livery, is_far, rim: None };
         cars.push(Drawn { pose: &other.pose, latest: other.latest, look });
     }
     car::draws(draws, shapes, &cars, eye);
@@ -112,7 +112,7 @@ pub(super) fn see_through_draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>,
         if other.solid < 1.0 {
             let tint = [1.0, 1.0, 1.0, other.solid as f32];
             let is_far = other.distance > FAR;
-            let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint, livery: other.livery, is_far };
+            let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint, livery: other.livery, is_far, rim: None };
             car::draws(draws, shapes, &[Drawn { pose: &other.pose, latest: other.latest, look }], eye);
         } else if other.flags & Draw::UNSEEN == 0 {
             car::glass(draws, shapes, &other.pose, eye);

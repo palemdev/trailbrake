@@ -42,8 +42,10 @@ STOCK_OUT=$out/crates STOCK_FLAGS="${flags[*]}" sim/stock.sh build
 cp "$out"/crates/{simlab,physics,races,replay_tool,trace_tool}.exe "$out/tools/"
 
 echo "== the backend"
-# The headers of Vulkan are the system's, as for Linux, without the rest of /usr/include.
-ln -s /usr/include/vulkan /usr/include/vk_video "$out/work/include/"
+# The headers of Vulkan are the system's, as for Linux, without the rest of that folder. On a Mac they are Homebrew's.
+headers=/usr/include
+[ "$(uname)" != Darwin ] || headers=$(brew --prefix)/include
+ln -s "$headers/vulkan" "$headers/vk_video" "$out/work/include/"
 objects=()
 for source in backend/src/*.c backend/tb_backend/layout/layout.c; do
     object=$out/work/$(basename "$source" .c).o
@@ -61,8 +63,9 @@ llvm-dlltool -m i386:x86-64 -d "$out/work/vulkan.def" -l "$out/work/libvulkan-1.
 echo "== the game"
 # From the lowest crate up, as in sim/stock.sh, on top of its crates.
 crates=(tb_backend:backend/tb_backend model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu
-    input:game/input audio:game/audio session:game/session store:game/store laps:game/laps
-    settings:game/settings setups:game/setups)
+    input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk
+    audio:game/audio session:game/session store:game/store
+    laps:game/laps settings:game/settings setups:game/setups)
 flags+=(--edition 2024 -L "$out/crates" --out-dir "$out/crates" -C opt-level=3)
 below=()
 for library in "$out"/crates/lib*.rlib; do
@@ -88,9 +91,11 @@ for size in 16 24 32 48 64 128 256; do
 done
 tools/windows/icon.py "$out/work/trailbrake.ico" "${pictures[@]}"
 cp tools/windows/trailbrake.manifest "$out/work/"
+IFS=- read -r year month day <<< "$date"
+numbers=$year,$((10#$month)),$((10#$day)),0
 resource() { # FILE
     x86_64-w64-mingw32-windres -I"$out/work" -DVERSION="\\\"$version\\\"" -DFILE="\\\"$1\\\"" \
-        -DNUMBERS="$(date -d "$date" +%-Y,%-m,%-d,0)" tools/windows/resources.rc "$out/work/${1%.exe}.res.o"
+        -DNUMBERS="$numbers" tools/windows/resources.rc "$out/work/${1%.exe}.res.o"
 }
 resource game.exe
 resource Trailbrake.exe
@@ -118,7 +123,7 @@ cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$ship/program/"
 cp "$sdl_folder/bin/SDL3.dll" "$out/tools/"
 cp -r content "$ship/program/content"
 printf '[[actions]]\nname = "play"\npath = "Trailbrake.exe"\n' > "$ship/.itch.toml"
-sed -e "s/VERSION/$version/" -e 's/$/\r/' tools/windows/README.txt > "$ship/README.txt"
+sed -e "s/VERSION/$version/" -e $'s/$/\r/' tools/windows/README.txt > "$ship/README.txt"
 {
     echo "Trailbrake is under the MIT License. It contains parts of the following. All licences are below."
     printf '\n  SDL 3, in SDL3.dll\n  The Rust standard library, in game.exe\n  mingw-w64 and LLVM, in both programs\n'
@@ -129,7 +134,7 @@ sed -e "s/VERSION/$version/" -e 's/$/\r/' tools/windows/README.txt > "$ship/READ
         printf '\n\n======== %s ========\n\n' "${file#"$toolchain/"}"
         cat "$file"
     done
-} | sed 's/\r*$/\r/' > "$ship/LICENCES.txt"
+} | LC_ALL=C sed $'s/\r*$/\r/' > "$ship/LICENCES.txt"
 if [ -n "$wants_zip" ]; then
     (cd "$out" && zip -qr Trailbrake.zip Trailbrake)
 fi

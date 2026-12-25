@@ -117,6 +117,8 @@ impl Stage {
             reloads: 0,
             has_rolled_over: false,
             race: None,
+            wheel: None,
+            test: None,
         };
         let seen = Seen {
             reading: &reading,
@@ -127,6 +129,8 @@ impl Stage {
             others: &self.others,
             aids: Aids::ALL,
             is_automatic: false,
+            force: None,
+            rim: None,
             has_display,
         };
         let painted = self.painter.paint(&seen, seconds, 60.0, self.size);

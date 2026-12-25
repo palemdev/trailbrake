@@ -3,6 +3,7 @@
 use tb_types::{LapTimes, RawInput, Snapshot};
 use timing::Details;
 
+use super::cockpit::{CarNow, WheelOrder};
 use super::notes::Note;
 use super::others::Seen;
 use super::racer::RaceNow;
@@ -30,6 +31,9 @@ pub(super) trait Engine {
     /// Puts all other cars into `others`, as they are in the snapshot that the last turn gave.
     fn see_others(&self, others: &mut Vec<Seen>);
 
+    /// The player's car as the last turn left it, for the steering wheel.
+    fn car(&self) -> CarNow;
+
     /// Without the longest step, which only the thread knows.
     fn timing(&self) -> Timing;
 }
@@ -40,12 +44,17 @@ pub(super) struct Orders {
     pub(super) is_paused: bool,
     pub(super) should_stop: bool,
     pub(super) new_tyres: NewTyres,
+    /// How often the main thread has given its orders.
+    pub(super) count: u32,
     // The rest is given once.
     pub(super) wants_begin: bool,
     pub(super) wants_reset: bool,
     pub(super) wants_recovery: bool,
     pub(super) wants_fault: bool,
     pub(super) next_car: Option<Prepared>,
+    pub(super) wheel: Option<WheelOrder>,
+    /// Again, after the rim ran away.
+    pub(super) wants_force: bool,
 }
 
 impl Orders {
@@ -60,13 +69,16 @@ impl Orders {
             wants_recovery: false,
             wants_fault: false,
             next_car: None,
+            count: 0,
+            wheel: None,
+            wants_force: false,
         }
     }
 
     /// For the car's thread.
     pub(super) fn take(&mut self) -> Orders {
-        let Orders { raw, is_paused, should_stop, new_tyres, .. } = *self;
-        let rest = Orders { raw, is_paused, should_stop, new_tyres, ..Orders::new() };
+        let Orders { raw, is_paused, should_stop, new_tyres, count, .. } = *self;
+        let rest = Orders { raw, is_paused, should_stop, new_tyres, count, ..Orders::new() };
         std::mem::replace(self, rest)
     }
 }

@@ -2,15 +2,23 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Races against opponents
+## Races and steering wheels
 
-- **Race against up to 11 opponents.** Choose "Race" on the start screen, then how many there are, how many laps, how strong they are and where you start.
-- **They drive the same car as you,** with the same grip and engine, and nobody is sped up or slowed down behind your back. They overtake, defend and leave you room beside them.
-- **Cars touch and tow.** You can lean on others and push them, and behind another car there is less air to push away, so you are quicker on the straight.
-- **On the screen** you see the starting lights, your place, the lap, the gaps ahead and behind, everybody on the map, and an arrow when a car is beside you. You hear the cars around you too.
-- Laps in a race don't count as best laps, since others may tow you. There is no damage and no penalty yet.
+**Races**
 
-I'd like to know: are the opponents fun to race, and do they drive fairly? Which strength suits you? Does a blow feel right, and does the tow help enough to notice? Does it run smoothly with 11 opponents, and on which graphics card?
+- **Race up to 11 opponents.** Choose "Race" on the start screen, and how many, how strong and how many laps. They have your car and your physics, pass, defend and leave room.
+- Starting lights, your place and the gaps are on the screen, and arrows show who is beside you.
+
+**Steering wheels, as an experiment**
+
+- **Wheel and pedals work, and the wheel pushes back.** Set it up under Settings, Controls, "Steering wheel". Until then there is no force.
+- **Nobody has tried this with a real wheel yet,** nor started this version on Windows.
+- **Please be careful, above all with a direct-drive base.** Set its strength low in its own software first, know where its switch is, and take your hands off for the test of the motor. If the game freezes, the wheel may go on pushing until you switch the base off.
+- Separate pedals with their own USB plug work too. The clutch works by itself. There are no handbrakes or H-shifters yet.
+
+I'd like to know:
+- Are the opponents fair, and too quick or too slow?
+- Which wheel do you have, does it pull the right way, does it swing by itself on the straight, and which strength did you keep? Please send `wheel.txt` from the folder with your recordings.
 
 ## Ghosts, menus, car setup and a new car
 

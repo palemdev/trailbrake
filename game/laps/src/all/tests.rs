@@ -170,6 +170,8 @@ impl Drive {
             reloads: 0,
             has_rolled_over: false,
             race: None,
+            wheel: None,
+            test: None,
         }
     }
 

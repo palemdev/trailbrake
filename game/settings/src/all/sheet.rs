@@ -3,7 +3,7 @@
 use super::names::Names;
 use super::table::{Range, Setting, Tab};
 use super::values::Settings;
-use input::{Control, Controls, Refusal};
+use input::{label, Control, Controls, Refusal};
 use menu::{Answer, Id, Item, Kind, Page, Place};
 use tb_types::Event;
 
@@ -11,6 +11,8 @@ use tb_types::Event;
 const SETTINGS: Id = 1;
 const CONTROLS: Id = 100;
 const DEFAULTS: Id = 200;
+/// The button that opens the steering wheel's page. The caller has to do that.
+pub const WHEEL: Id = 201;
 
 /// How long a new key may take, in seconds.
 const PATIENCE: f64 = 5.0;
@@ -81,6 +83,7 @@ impl Sheet {
     }
 
     fn add_controls(&self, items: &mut Vec<Item>, names: &Names) {
+        items.push(Item::button(WHEEL, "Steering wheel").with_help("Sets up a wheel with pedals. This is experimental."));
         let columns = vec![String::from("Key"), String::from("Second key"), String::from("Gamepad")];
         items.push(Item::new(0, "", Kind::Heading(columns)));
         let help = self.help(names);
@@ -140,7 +143,7 @@ impl Sheet {
                     self.waiting = Some(Waiting { control, cell, left: PATIENCE });
                 }
             }
-            Answer::Back | Answer::Go | Answer::Asked(_) => return false,
+            Answer::Chosen(WHEEL) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
             _ => {}
         }
         true
@@ -273,24 +276,4 @@ fn setting_of(id: Id) -> Option<Setting> {
 
 fn control_of(id: Id) -> Option<Control> {
     if id < CONTROLS { None } else { Control::ALL.get((id - CONTROLS) as usize).copied() }
-}
-
-/// What the player calls it.
-fn label(control: Control) -> &'static str {
-    match control {
-        Control::Left => "Steer left",
-        Control::Right => "Steer right",
-        Control::Throttle => "Throttle",
-        Control::Brake => "Brake",
-        Control::ShiftUp => "Shift up",
-        Control::ShiftDown => "Shift down",
-        Control::Recover => "Back on the track",
-        Control::Reset => "Back to the start",
-        Control::Pause => "Pause",
-        Control::NextCamera => "Next camera",
-        Control::Abs => "ABS on, off",
-        Control::TractionControl => "Traction control on, off",
-        Control::Automatic => "Automatic on, off",
-        Control::Mouse => "Mouse steering on, off",
-    }
 }

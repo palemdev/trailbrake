@@ -9,6 +9,7 @@ use crate::recording::{self, Label};
 use crate::screens::{Pages, Shown};
 use crate::script::{Driver, Trick};
 use crate::statistics::{Start, Statistics};
+use crate::wheel::Wheel;
 use crate::worn::{first, Worn};
 use crate::{picture, say, sound};
 use input::Devices;
@@ -87,6 +88,7 @@ fn driven(
     let mut road = None;
     let mut is_fullscreen = None;
     let mut devices = Devices::new();
+    let wheel = Wheel::new(backend, &store, &options.name);
     // The driver begins when ready, on the start screen.
     let waits = options.script.is_none() && !options.go;
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
@@ -113,12 +115,12 @@ fn driven(
             let Worn { car, file, info } = first(own, &mut setups, &store);
             // A race takes its place before the first tick.
             let waits = waits || options.race.is_some();
-            (Session::start(car, file, new_tyres, track, tape, waits), writer, info)
+            (Session::start(car, file, new_tyres, track, tape, wheel.way(), waits), writer, info)
         }
         None => {
             let (tape, writer) = recording::start(&options.recordings, label.clone());
             let Worn { car, file, info } = first(own, &mut setups, &store);
-            (Session::start(car, file, new_tyres, Plane::FLAT, tape, waits), writer, info)
+            (Session::start(car, file, new_tyres, Plane::FLAT, tape, wheel.way(), waits), writer, info)
         }
     };
     let Some(session) = session else {
@@ -133,7 +135,7 @@ fn driven(
         setup: setups.dressed().setup,
     };
     let laps = Laps::new(road, Arc::new(own), sim::PHYSICS, &options.name);
-    let mut game = Game::new(options, session, label, painter, info, laps, writer, store, opened, setups);
+    let mut game = Game::new(options, session, label, painter, info, laps, writer, store, opened, setups, wheel);
     if let Some(is_fullscreen) = is_fullscreen {
         game.notice_fullscreen(is_fullscreen);
     }
@@ -200,6 +202,7 @@ impl Run<'_, '_> {
                 self.game.session.provoke_fault();
                 thread::sleep(Duration::from_millis(FAULT_MS));
             }
+            self.game.pass_wheel(backend, self.devices, self.pages.has_wheel_page(), frame_time);
             let mut raw = self.devices.raw();
             if let Some(driver) = script {
                 let reading = self.game.read();
@@ -223,6 +226,9 @@ impl Run<'_, '_> {
             self.game.go_on_with_reload(backend)?;
 
             let reading = self.game.read();
+            if self.game.see_wheel(backend, self.devices, &reading) {
+                self.pages.pause(self.game, &mut commands);
+            }
             let stats = backend.stats().map_err(graphics)?;
             let now = Instant::now();
             frame_time = now.duration_since(read_at).as_secs_f64();

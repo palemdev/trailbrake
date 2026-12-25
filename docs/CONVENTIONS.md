@@ -4,8 +4,8 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 
 ## Quantities
 
-- **Axes:** x forward, y left, z up, right-handed. This holds for the world, the body and a wheel, whose axle is y. Rotations follow the right-hand rule, and whatever has a side is positive to the left: steering, yaw, lean, slip, and the offset from the centreline. The body's origin is its centre of mass.
-- **Units:** SI, with angles in radians and engine speeds in rad/s. Only the last step before a person converts, with the constants of `tb_types`: km/h, rpm and degrees exist on the screen, and in comments and reports. The one exception is the temperature of tyres, which is in degrees Celsius everywhere.
+- **Axes:** x forward, y left, z up, right-handed. This holds for the world, the body and a wheel, whose axle is y. Rotations follow the right-hand rule, and whatever has a side is positive to the left: steering, yaw, lean, slip, the offset from the centreline, and the torque at the rim of a steering wheel. The body's origin is its centre of mass.
+- **Units:** SI, with angles in radians and engine speeds in rad/s. Torque at the rim is in N m, and only `game/wheel` turns it into the share of its strength that a motor is told. Only the last step before a person converts, with the constants of `tb_types`: km/h, rpm and degrees exist on the screen, and in comments and reports. The one exception is the temperature of tyres, which is in degrees Celsius everywhere.
 - **Numbers:** `f64`. Pictures and sound are `f32`, and places in a picture are relative to the camera before they are narrowed.
 - **Wheels** are arrays of four: front left, front right, rear left, rear right. Colours are linear RGBA. Matrices are stored column by column.
 - **Names** are whole words in British English, without the unit: `engine_speed`, not `engine_rpm`. Booleans begin with `is_`, `has_` or `wants_`. The comment on a field gives its unit and sign, unless they follow from this page.

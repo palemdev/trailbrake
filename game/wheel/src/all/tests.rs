@@ -1,0 +1,133 @@
+mod trial;
+
+use super::*;
+
+const TUNING: Tuning =
+    Tuning { half_range: 7.854, strength: 1.0, damping: 1.0, base: 25.0, inertia: 0.05, delay: 0.008 };
+const ROADSTER: Steering = Steering { lock: 0.5585, arm: 0.12 };
+
+fn rim_at(tuning: Tuning, angle: f64) -> Rim {
+    let mut rim = Rim::new(&tuning, &ROADSTER);
+    rim.see(angle, 1e-3);
+    rim
+}
+
+#[test]
+fn the_force_is_that_of_a_real_car() {
+    let rim = rim_at(TUNING, 0.0);
+    assert!((rim.push(1402.0, 30.0).torque - 11.96).abs() < 0.01 && rim.push(-1402.0, 30.0).torque == -rim.push(1402.0, 30.0).torque);
+    let half = rim_at(Tuning { strength: 0.5, ..TUNING }, 0.0);
+    assert!((half.push(1402.0, 30.0).torque - 5.98).abs() < 0.01);
+    // A quicker steering is a heavier one.
+    let quick = rim_at(Tuning { half_range: 0.5 * 7.854, ..TUNING }, 0.0);
+    assert!((quick.push(1402.0, 30.0).torque - 23.93).abs() < 0.01);
+}
+
+#[test]
+fn damping_grows_with_speed_and_inertia_but_not_past_the_delay() {
+    let damping = |tuning: Tuning, speed: f64| Rim::new(&tuning, &ROADSTER).damping(speed);
+    assert!((damping(TUNING, 30.0) - 0.65).abs() < 1e-9 && (damping(TUNING, 60.0) - 1.1).abs() < 1e-9);
+    assert!(damping(TUNING, -30.0) == damping(TUNING, 30.0));
+    assert!((damping(TUNING, 0.0) - 0.8).abs() < 1e-9);
+    let late = Tuning { delay: 0.05, ..TUNING };
+    assert!((damping(late, 60.0) - 0.5).abs() < 1e-9);
+}
+
+#[test]
+fn a_turning_rim_is_held_back() {
+    let mut rim = rim_at(TUNING, 0.0);
+    for i in 1..100 {
+        rim.see(i as f64 * 2e-3, 1e-3);
+    }
+    assert!((rim.rate() - 2.0).abs() < 1e-3 && (rim.push(0.0, 30.0).torque + 1.3).abs() < 1e-3);
+    rim.forget();
+    assert!(rim.rate() == 0.0 && rim.push(1000.0, 30.0).torque == 0.0);
+}
+
+/// Most older wheels tell a new angle only every 2 to 16 ms.
+#[test]
+fn the_rate_holds_between_two_reports() {
+    for every in [1, 2, 4, 8, 16] {
+        let mut rim = rim_at(TUNING, 0.0);
+        for i in 1..=200 {
+            rim.see((i / every * every) as f64 * 0.02, 1e-3);
+            assert!(i < 100 || (rim.rate() - 20.0).abs() < 0.5, "{every}, {i}: {}", rim.rate());
+        }
+        // Then it stands still.
+        for _ in 0..every / 2 + 50 {
+            rim.see(4.0, 1e-3);
+        }
+        assert!(rim.rate() < 0.1, "{every}: {}", rim.rate());
+    }
+}
+
+/// A busy computer sees a report some ms late now and then. The lock after a runaway starts anew with every dip.
+#[test]
+fn a_late_report_makes_no_dip() {
+    let mut rim = rim_at(TUNING, 0.0);
+    let mut now = 0;
+    for round in 0..40 {
+        for gap in [1, 1, 2, 1, 4, 1, 1, 5, 1, 3] {
+            for i in 1..=gap {
+                let seen = if i < gap { now } else { now + gap };
+                rim.see(seen as f64 * 0.026, 1e-3);
+                assert!(round < 5 || (rim.rate() - 26.0).abs() < 0.3, "{}", rim.rate());
+            }
+            now += gap;
+        }
+    }
+}
+
+#[test]
+fn a_jerk_after_a_rest_ends_too() {
+    for rest in [0, 1, 49, 50, 51, 5000] {
+        let mut rim = rim_at(TUNING, 0.0);
+        for _ in 0..rest {
+            rim.see(0.0, 1e-3);
+        }
+        rim.see(0.5, 1e-3);
+        assert!(rim.rate() > 0.0);
+        for _ in 0..200 {
+            rim.see(0.5, 1e-3);
+        }
+        assert!(rim.rate() < 1e-3, "{rest}: {}", rim.rate());
+    }
+}
+
+#[test]
+fn past_the_lock_there_is_a_spring() {
+    let past = |angle: f64| rim_at(TUNING, angle).push(0.0, 0.0).torque;
+    assert!(past(7.8) == 0.0 && past(-7.8) == 0.0);
+    assert!((past(8.054) + 6.0).abs() < 1e-9 && (past(-8.054) - 6.0).abs() < 1e-9);
+    assert!(steering(8.054, 7.854) == 1.0 && steering(-3.927, 7.854) == -0.5);
+}
+
+#[test]
+fn what_nobody_knows_makes_it_weaker() {
+    let unknown = Tuning { base: f64::NAN, ..TUNING }.checked();
+    assert!(unknown.base == STRONGEST_BASE);
+    assert!(level(5.0, unknown.base, false) < level(5.0, 8.0, false));
+    assert!(level(5.0, 8.0, true) == -level(5.0, 8.0, false));
+    assert!(Tuning { strength: f64::NAN, ..TUNING }.most() == 0.0);
+    assert!(Tuning { delay: 0.02, ..TUNING }.most() == 8.0 && TUNING.most() == 16.0);
+    assert!(Tuning { base: 2.5, ..TUNING }.most() == 2.5);
+}
+
+#[test]
+fn no_number_breaks_it() {
+    let odd = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -1.0, 1e300, -1e300, 1e-300, 3.0];
+    for a in odd {
+        for b in odd {
+            for c in odd {
+                let tuning = Tuning { half_range: a, strength: b, damping: c, base: a, inertia: b, delay: c };
+                let mut rim = Rim::new(&tuning, &Steering { lock: a, arm: c });
+                for angle in [a, b, c, 0.1] {
+                    rim.see(angle, 1e-3);
+                    rim.see(b, c);
+                    assert!(rim.push(a, b).torque.is_finite() && rim.push(b, c).torque.is_finite());
+                }
+                assert!(tuning.most().is_finite() && level(a, b, false).abs() <= 1.0 && steering(b, c).abs() <= 1.0);
+            }
+        }
+    }
+}

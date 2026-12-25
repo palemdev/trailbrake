@@ -7,8 +7,11 @@ use sim::{Car, Observer, State};
 use tb_types::{Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint};
 use timing::{Details, Timer};
 use tyre::Tread;
+use wheel::Steering;
+use wheel_seat::Feel;
 
 use super::clock::Clock;
+use super::cockpit::CarNow;
 use super::course::{Course, Stand};
 use super::engine::{Engine, News, Orders, IDLE};
 use super::hands::Hands;
@@ -48,7 +51,7 @@ impl Prepared {
 }
 
 pub(super) struct Runner<C, T> {
-    car: Car,
+    pub(super) car: Car,
     file: Option<CarFile>,
     course: C,
     pub(super) tape: T,
@@ -288,6 +291,12 @@ impl<C: Course, T: Tape> Engine for Runner<C, T> {
         others.clear();
     }
 
+    fn car(&self) -> CarNow {
+        let Snapshot { epoch, rack_force, .. } = self.latest;
+        let feel = if self.is_faulted { None } else { Some(Feel { rack_force, speed: speed_of(&self.latest) }) };
+        CarNow { steering: steering_of(&self.car), epoch, feel }
+    }
+
     fn timing(&self) -> Timing {
         Timing { steps: self.steps, dropped: self.clock.dropped, faults: self.faults, longest_step_us: 0 }
     }
@@ -302,6 +311,15 @@ fn new_set(car: &Car, new_tyres: NewTyres) -> [Tread; 4] {
         NewTyres::Warm => car.new_tyres(),
         NewTyres::Cold => car.cold_tyres(),
     }
+}
+
+pub(super) fn steering_of(car: &Car) -> Steering {
+    Steering { lock: car.chassis.steering_lock, arm: car.chassis.steering_arm }
+}
+
+/// In m/s, whichever way it goes.
+pub(super) fn speed_of(car: &Snapshot) -> f64 {
+    car.body.velocity.length()
 }
 
 /// Run-off beside the track isn't the road.

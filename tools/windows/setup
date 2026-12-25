@@ -1,7 +1,7 @@
 #!/bin/bash
 # Fetches the toolchain for tools/windows/build: about 200 MB to download, and 1.4 GB on disk. It has stock Rust with
 # the library for Windows, a C compiler that makes Windows programs, and SDL. Each file has to have the hash below.
-# Nothing is installed in the system.
+# Nothing is installed in the system. It works on Linux with an x86-64 processor, and on a Mac with an Apple one.
 #
 #   tools/windows/setup            fetch it, unless it is there
 #   tools/windows/setup --again    fetch it even so
@@ -22,22 +22,35 @@ fetch() { # URL SHA256 FOLDER PATH_IN_ARCHIVE COMPONENTS_TO_STRIP
     local file=$work/download
     echo "setup: $1"
     curl -sSfL --retry 3 -o "$file" "$1"
-    echo "$2  $file" | sha256sum --check --quiet
+    # The sha256sum of macOS can't check by itself.
+    [ "$(sha256sum < "$file" | cut -d ' ' -f 1)" = "$2" ] || { echo "setup: this has the wrong hash: $1" >&2; exit 1; }
     mkdir -p "$work/$3"
     tar -xf "$file" -C "$work/$3" --strip-components="$5" ${4:+"$4"}
     rm "$file"
 }
 
 dist=https://static.rust-lang.org/dist
-host=x86_64-unknown-linux-gnu
-fetch "$dist/rustc-$rust-$host.tar.xz" e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e \
+case "$(uname) $(uname -m)" in
+    "Linux x86_64")
+        host=x86_64-unknown-linux-gnu clang=ubuntu-22.04-x86_64
+        rustc_hash=e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e
+        std_hash=27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1
+        clang_hash=7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be ;;
+    "Darwin arm64")
+        host=aarch64-apple-darwin clang=macos-universal
+        rustc_hash=48a4996564c1abca4cc127fb6c4a074fa3f30a5a4e28541352410507dd994201
+        std_hash=8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84
+        clang_hash=b4351e7d29b9b0a706802a29e9006b0c617e06608d8d781d521d463c783bf46c ;;
+    *) echo "setup: there are no hashes for $(uname) $(uname -m) here" >&2; exit 1 ;;
+esac
+fetch "$dist/rustc-$rust-$host.tar.xz" "$rustc_hash" \
     rust "rustc-$rust-$host/rustc" 2
-fetch "$dist/rust-std-$rust-$host.tar.xz" 27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1 \
+fetch "$dist/rust-std-$rust-$host.tar.xz" "$std_hash" \
     rust "rust-std-$rust-$host/rust-std-$host" 2
 fetch "$dist/rust-std-$rust-$target.tar.xz" 3bb7db0c0ccd10dd6f4c4f15929d0a0f7552e6972a3957121c3252d69369d3d7 \
     rust "rust-std-$rust-$target/rust-std-$target" 2
-fetch "https://github.com/mstorsjo/llvm-mingw/releases/download/$llvm_mingw/llvm-mingw-$llvm_mingw-ucrt-ubuntu-22.04-x86_64.tar.xz" \
-    7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be llvm "" 1
+fetch "https://github.com/mstorsjo/llvm-mingw/releases/download/$llvm_mingw/llvm-mingw-$llvm_mingw-ucrt-$clang.tar.xz" \
+    "$clang_hash" llvm "" 1
 fetch "https://github.com/libsdl-org/SDL/releases/download/release-$sdl/SDL3-devel-$sdl-mingw.tar.gz" \
     ae41d22d9ce52214e9d691415caaa1205d9e3eedd0a903a87b0202dba73975c0 sdl "" 1
 

@@ -24,7 +24,7 @@ pub enum Control {
     Mouse,
 }
 
-const COUNT: usize = 14;
+pub(super) const COUNT: usize = 14;
 
 impl Control {
     /// Each one stands at its place in `Controls`.
@@ -45,7 +45,7 @@ impl Control {
         Control::Mouse,
     ];
 
-    fn place(self) -> usize {
+    pub(super) fn place(self) -> usize {
         match self {
             Control::Left => 0,
             Control::Right => 1,
@@ -320,4 +320,24 @@ pub fn button_name(button: u32, kind: PadKind) -> String {
         PadKind::Xbox => xbox,
         PadKind::PlayStation => playstation,
     })
+}
+
+/// What the player calls it.
+pub fn label(control: Control) -> &'static str {
+    match control {
+        Control::Left => "Steer left",
+        Control::Right => "Steer right",
+        Control::Throttle => "Throttle",
+        Control::Brake => "Brake",
+        Control::ShiftUp => "Shift up",
+        Control::ShiftDown => "Shift down",
+        Control::Recover => "Back on the track",
+        Control::Reset => "Back to the start",
+        Control::Pause => "Pause",
+        Control::NextCamera => "Next camera",
+        Control::Abs => "ABS on, off",
+        Control::TractionControl => "Traction control on, off",
+        Control::Automatic => "Automatic on, off",
+        Control::Mouse => "Mouse steering on, off",
+    }
 }

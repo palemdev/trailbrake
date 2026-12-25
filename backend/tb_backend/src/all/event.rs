@@ -1,6 +1,6 @@
 //! From C's flat struct to an `Event`.
 
-use tb_types::{Event, PadId, PadKind};
+use tb_types::{Event, PadId, PadKind, WheelId};
 
 use super::ffi::RawEvent;
 
@@ -22,6 +22,9 @@ pub(super) fn event_of(raw: &RawEvent) -> Option<Event> {
         11 => Event::PadButton { pad, button: a, down },
         12 => Event::PadAxis { pad, axis: a, value: raw.x },
         13 => Event::Fullscreen(raw.a != 0),
+        14 => Event::WheelAdded(WheelId(raw.device)),
+        15 => Event::WheelRemoved(WheelId(raw.device)),
+        16 => Event::WheelButton { wheel: WheelId(raw.device), button: a, down },
         _ => return None,
     })
 }

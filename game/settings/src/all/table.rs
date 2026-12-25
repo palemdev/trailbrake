@@ -144,7 +144,7 @@ impl Setting {
                     names: &["behind", "cockpit", "bonnet", "above"],
                     labels: &["Behind the car", "In the cockpit", "On the bonnet", "From above"],
                 },
-                default: 0.0,
+                default: 1.0,
             },
             Setting::Ghost => Row {
                 tab: Tab::Display,

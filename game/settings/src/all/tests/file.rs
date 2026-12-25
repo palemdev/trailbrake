@@ -68,13 +68,13 @@ fn what_a_newer_version_wrote_is_kept() {
 
 #[test]
 fn a_wrong_line_is_told_and_the_rest_counts() {
-    let text = "[driving]\nabs = off\n[controls]\nrumble = loud\nmouse_speed = 1000\n[display]\ncamera = cockpit\n";
+    let text = "[driving]\nabs = off\n[controls]\nrumble = loud\nmouse_speed = 1000\n[display]\ncamera = bonnet\n";
     let found = read_text(text);
     let complaint = found.complaint.unwrap();
     assert!(complaint.starts_with("settings.txt, line 4: `rumble` needs a number from 0 to 100, found `loud` (1 more)."));
     let mut values = Values::standard();
     values.set(Setting::Abs, 0.0);
-    values.set(Setting::Camera, 1.0);
+    values.set(Setting::Camera, 2.0);
     assert!(found.values == values);
     for text in ["abs = on", "[driving]\nabs\n", "[driving]\nabs = yes", "[driving]\nabs = on\nabs = on", "\u{0}"] {
         let found = read_text(text);
@@ -156,7 +156,7 @@ fn no_file_makes_it_panic() {
 #[test]
 fn the_names_and_defaults_are_these() {
     let standard = "[driving]\nabs = on\ntraction_control = on\nautomatic_shifting = on\nnew_tyres = warm\n\n\
-        [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = behind\nghost = on\nframe_rate = on\n\n\
+        [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = cockpit\nghost = on\nframe_rate = on\n\n\
         [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
         [controls]\nrumble = 100\nmouse_speed = 100\n\n\
         [keys]\nleft = 4, 80\nright = 7, 79\nthrottle = 26, 82\nbrake = 22, 81\nshift_up = 8\nshift_down = 20\n\

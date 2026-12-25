@@ -2,7 +2,7 @@
 
 `roadster.glb` is the shape of Trailbrake's car. Claude made it for this project, with the script `roadster.py`, which builds everything from numbers. Nothing in it was taken from another model, a scan, a photograph or a generator, and it has no textures.
 
-**Licence:** part of Trailbrake, all rights as the repository.
+**Licence:** the [MIT License](../../LICENSE), as the rest of Trailbrake.
 
 The car is our own invention: a small open two-seater with a hoop behind each seat. It has no badge, and it should stay free of anything that recalls a real make, such as a known grille, lamp or outline.
 

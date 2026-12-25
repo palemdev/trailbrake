@@ -120,8 +120,10 @@ cp -r content "$ship/program/content"
 printf '[[actions]]\nname = "play"\npath = "Trailbrake.exe"\n' > "$ship/.itch.toml"
 sed -e "s/VERSION/$version/" -e 's/$/\r/' tools/windows/README.txt > "$ship/README.txt"
 {
-    echo "Trailbrake contains parts of the following. Their licences are below."
+    echo "Trailbrake is under the MIT License. It contains parts of the following. All licences are below."
     printf '\n  SDL 3, in SDL3.dll\n  The Rust standard library, in game.exe\n  mingw-w64 and LLVM, in both programs\n'
+    printf '\n\n======== Trailbrake ========\n\n'
+    cat LICENSE
     for file in "$toolchain/sdl/LICENSE.txt" "$toolchain"/rust/share/doc/rust/licenses/{MIT,Apache-2.0}.txt \
         "$toolchain/llvm/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" "$toolchain/llvm/LICENSE.TXT"; do
         printf '\n\n======== %s ========\n\n' "${file#"$toolchain/"}"

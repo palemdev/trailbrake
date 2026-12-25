@@ -1,6 +1,6 @@
 # M4: opponents
 
-Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. Steps 1 to 7 are built, and section 4 says what each has shown.
+Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. All steps are built and tested on the Mac, two limits are missed, and what needs the Linux PC is owed. Section 4 says what each step has shown, and where the code differs from this design.
 
 ## Overview
 
@@ -321,6 +321,28 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 - **The results** with twelve rows fit on their page. Driving scripts have no pages, so a changed copy of the game opened it, and its rows have a test now. A person who never finishes keeps the race open, as section 3 says, until they leave.
 - **A very slow person,** with 0.45 of the grip and in front of all eleven opponents, is passed by all of them within 105 s in 14 of 16 races, seeds 501 to 516, and never hit by them. In that crowd they change their minds 7 times a minute, where 4 is the limit for the races of step 6.
 - **`game/check.sh` needs three changes** that only show on Linux, and M5 has made them on its branch: three scripts go one entry too few down the start screen, and the numbers of meshes are 21 in place of 19, and 10 in place of 9.
+
+**What step 9 showed.** An agent that hadn't worked on it read everything, planted 59 bugs, and the tests noticed 40.
+
+- **One real fault:** a driver that took a finished person's car home and got stuck could leave the race for them, which ended it for everybody. That is mended, with a test.
+- **Smaller ones, mended too:** the race went on behind its results when the player paused or looked away, and the race's hash left out what a driver defends, its way and its plan.
+- **The tests now notice** nine more of the bugs, planted again one by one, and a tenth in the results. The other nine hardly matter, but for two: a finished opponent off the road that vanishes from the picture, and a pile whose room is counted one too small.
+- **Not mended:** the player isn't told if an earlier session's recording fails while it is still being written.
+- **What the limits don't count:** the stranger's own hits from behind, which are now printed beside them. They also stop when the stranger finishes. The reviewer let ten races run on, and nobody touched.
+
+**Where the code differs from section 3,** and stays so:
+
+| Section 3 | The code |
+|---|---|
+| The first strength comes from the best lap | It is always 70, a share of 0.88 |
+| The field spreads around the number | No share is above 1.0, so at strength 100 half the field is equally quick. From bend to bend it varies by up to 0.015 more or less. |
+| Worn tyres count in the plan and in the steering's limit | Only in the plan |
+| A way costs seconds, and there are about seven | It costs metres, and there are six |
+| A move takes 2.5 s, or 1.5 s to avoid somebody | 1.3 to 3.5 s, by how far across it goes |
+| 1.2 m between the sides while one moves | 0.8 m |
+| After a spin, a car waits until nobody arrives within 4 s | There is no such rule |
+| Finished cars go on at a share of 0.7 | The player's does. An opponent takes 0.7 of its own share. |
+| Never defends towards a car that overlaps | It chooses no such lane, but keeps one that it has chosen before |
 
 **What step 6 showed,** with stock Rust on the Mac. `tools/check_races` drives all of it, and the numbers below are for the seeds that it uses. Two limits are missed.
 

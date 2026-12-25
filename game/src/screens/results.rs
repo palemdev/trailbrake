@@ -84,10 +84,33 @@ pub fn ordinal(place: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use race::Phase;
+    use session::Standing;
 
     #[test]
     fn places_have_the_right_endings() {
         let all: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 22, 111].map(ordinal).into();
         assert!(all == ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "111th"]);
+    }
+
+    /// The player, number 2, was lapped.
+    #[test]
+    fn each_row_tells_how_far_behind_the_winner_a_car_was() {
+        let finished = |ticks: u64, laps: u32| Fate::Finished(Finish { ticks, past: 0.0, laps });
+        let fates = [
+            (4, finished(300_250, 3)),
+            (1, finished(301_500, 3)),
+            (2, finished(300_900, 2)),
+            (5, finished(302_000, 1)),
+            (3, Fate::Racing),
+            (0, Fate::Out),
+        ];
+        let cars: Vec<Standing> = fates.map(|(number, fate)| Standing { number, fate, metres: 0.0 }).into();
+        let race = RaceNow::new(Phase::Over, 303_000, 3, 2, &cars);
+        let (names, results): (Vec<String>, Vec<String>) = rows(&race).into_iter().unzip();
+        assert!(results == ["5:00.250", "+1.250", "1 lap behind", "2 laps behind", "On the way", "Out"], "{results:?}");
+        assert!(names[2] == format!("3  {}", name_of(2, 2)) && names[0] == format!("1  {}", name_of(4, 2)));
+        assert!(title_of(&race) == "You came 3rd");
+        assert!(title_of(&RaceNow::new(Phase::Over, 303_000, 3, 3, &cars)) == "You didn't finish");
     }
 }

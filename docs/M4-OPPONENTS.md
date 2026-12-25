@@ -314,6 +314,14 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 - **The page** has the settings for opponents, laps, strength and place at the start, and they are kept. "Race" is now second on the start screen, so the made-up keys and clicks in `game/check.sh` moved. Only those in `tools/macos/check` have run.
 - **24 bugs were planted:** ten in the sound, seven in the display and seven in what it is told. The first tests missed 17. After more tests, one is left that nobody could hear: a voice for another car glides from the old one's place while it fades in. Writing the tests also brought up a real fault: who came late to a race would have seen gaps of 0.0 s.
 
+**What step 8 showed,** by scripts in place of the second test version:
+
+- **A race of 3 laps with 11 opponents** in the game, from the grid to the finish: no tick dropped, no fault, and the recording of 386,958 ticks plays back to the same end. The longest step was 1.3 ms, on a busy Mac.
+- **The scripted player is slow,** with 185 s for a lap where the opponents need 124 s. It was lapped, so it finished at the line after two laps, in the twelfth place, as section 3 says.
+- **The results** with twelve rows fit on their page. Driving scripts have no pages, so a changed copy of the game opened it, and its rows have a test now. A person who never finishes keeps the race open, as section 3 says, until they leave.
+- **A very slow person,** with 0.45 of the grip and in front of all eleven opponents, is passed by all of them within 105 s in 14 of 16 races, seeds 501 to 516, and never hit by them. In that crowd they change their minds 7 times a minute, where 4 is the limit for the races of step 6.
+- **`game/check.sh` needs three changes** that only show on Linux, and M5 has made them on its branch: three scripts go one entry too few down the start screen, and the numbers of meshes are 21 in place of 19, and 10 in place of 9.
+
 **What step 6 showed,** with stock Rust on the Mac. `tools/check_races` drives all of it, and the numbers below are for the seeds that it uses. Two limits are missed.
 
 | | Measured | Limit |
@@ -330,11 +338,11 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 | Rude scripts, 8 runs of each | No contact at all | See below |
 
 - **The limit that is missed:** in race 132, the stranger swerves into an opponent and spins it, which then slides over the grass for 5.91 s. In the other 49 races, no opponent is off the road. All contacts above 2 m/s are with the stranger, who doesn't look to the side.
-- **Over 20 laps,** the stranger touched an opponent once, at up to 2.0 m/s. With so few pairs, a single one breaks the limit.
+- **Over 20 laps,** the stranger touched an opponent once, at up to 2.0 m/s. With so few pairs, a single one breaks the limit. Three more such races, from seed 302, had 203 pairs and no hit.
 - **One attempt to mend the first** was to keep 0.45 m instead of 0.30 m of extra room from a car that one can only guess about. Then nobody left the road, but the hardest contact was 5.66 m/s, in race 101, which breaks another limit. So the room is as it was, the limit stays as it is, and it is missed.
 - **Whoever brakes hard** in front did so from 38 to 50 m/s and 10 to 25 m ahead, not from 55 m/s and 20 m: the car behind can't get closer than that at such speed.
 - **Defence** is one move to the inside, and then the car holds its line. Without it, all limits held as well, but one race had a contact of 6.7 m/s.
-- **There are about 21 passes in a race.**
+- **There are about 21 passes in a race.** While other agents used the Mac, it took 56 µs for a tick on average, 214 µs in 99.9% of them and 1,773 µs at most, which is above the 500. Only a quiet computer can tell whether the program or the Mac is to blame.
 - **`races rules`** now lets a person swerve into others, since the opponents had become so careful that no blow was left in it.
 
 **Limits for step 6.** `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.

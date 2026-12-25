@@ -9,7 +9,7 @@ script stops if it doesn't find the thread's function.
 import sys
 from pathlib import Path
 
-START = """fn run<E: Engine, L: Line>(shared: &Mutex<Shared>, mut engine: E, line: L, start: &Instant) -> Timing {
+START = """fn run<E: Engine, L: Line>(shared: &Mutex<Shared>, mut engine: E, line: L, mut net: Option<Net>, start: &Instant) -> Timing {
 """
 CALL = """    // SAFETY: it takes nothing, and changes only how the calling thread is scheduled.
     unsafe { tb_macos_realtime() };

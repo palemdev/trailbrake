@@ -28,7 +28,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 2. Add the pictures from [assets/itch](../assets/itch): `cover.jpg` as the cover, and the screenshots.
 3. Save the page.
 4. Run `tools/publish` as below.
-5. Reload the page's settings. Both uploads should have the mark of their system, Windows or Linux. Tick it if it is missing, and save.
+5. Reload the page's settings. All four uploads should have the mark of their system, Windows or Linux. Tick it if it is missing, and save.
 6. Open `https://strikeside.itch.io/trailbrake?password=PASSWORD` in a private window. That link is what testers get, and it needs no typing. The password is in the page's settings, and doesn't belong in this repository.
 
 ## Each release
@@ -42,9 +42,11 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
    tools/publish --approved COMMIT
    ```
 
-It runs all tests, builds both downloads, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if the page isn't restricted. `tools/publish --local` only makes the two zip files in `target/release`.
+It runs all tests, builds the downloads of the game and of the server, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if the page isn't restricted. `tools/publish --local` only makes the zip files in `target/release`.
 
-`tools/publish --windows-only --approved COMMIT` does the same on a Mac, for Windows alone, for as long as the Linux PC is away. It needs `butler`, a login and the Discord webhook there. Nothing is proved then, and nobody has run that version on Windows, so `docs/NEWS.md` has to say so. The download for Linux stays the old one.
+`tools/publish --windows-only --approved COMMIT` does the same on a Mac, for Windows alone, for as long as the Linux PC is away. It needs `butler`, a login and the Discord webhook there. Nothing is proved then, and nobody has run that version on Windows, so `docs/NEWS.md` has to say so. The download of the game for Linux stays the old one, but the server's for Linux is new, since it can be built on a Mac.
+
+The server goes out with every game, as `server-windows-alpha` and `server-linux-alpha`, because both need the same version. After a release, the owner's own server needs it too, or nobody can join: that is `tools/server/deploy`, with a go-ahead of its own.
 
 People with the itch app get the update by themselves. The others download it again.
 

@@ -77,6 +77,7 @@ int32_t tb_shutdown(void);
 #define TB_EVENT_WHEEL_ADDED 14u   // device; see "Wheels and pedals"
 #define TB_EVENT_WHEEL_REMOVED 15u // device
 #define TB_EVENT_WHEEL_BUTTON 16u  // device, a: button, below TB_WHEEL_BUTTONS, b: 1 down, 0 up
+#define TB_EVENT_TYPED 17u         // a: a character that was typed or pasted, 0x20 to 0x7e; only while tb_typing is on
 
 // What the buttons of a pad are called.
 #define TB_PAD_XBOX 0              // A, B, X and Y; also for a pad that SDL doesn't know
@@ -112,6 +113,11 @@ int32_t tb_window_set_fullscreen(uint32_t on);
 // go of the pointer while the window doesn't have the focus.
 #define TB_MOUSE_CAPTURED 2u
 int32_t tb_mouse_mode(uint32_t mode); // TB_MOUSE_*
+
+// Whether the player writes something: then TB_EVENT_TYPED comes too, as the keyboard's layout has it, and Ctrl or Command
+// with V gives what is in the clipboard, at most 256 characters of it. What can't be a TB_EVENT_TYPED is left out. The
+// events of the keys come as always. TB_ERR_STATE without a window.
+int32_t tb_typing(uint32_t on);
 
 // What the player's keyboard layout calls a key, such as "Z" for SDL's scancode of Y on a German keyboard. Writes UTF-8
 // without a terminating zero and returns its length: 0 if the key has no name. TB_ERR_LIMIT if it doesn't fit.

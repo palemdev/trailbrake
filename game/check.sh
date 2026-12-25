@@ -324,7 +324,7 @@ for text in "test.model can't be used: .*cut off" "test.model doesn't fit .*fron
     [ "$(grep -c "$text" "$out/models.err")" = 1 ] || fail "the log doesn't say once: $text"
 done
 # As many as one car has, so none was left behind.
-grep -qx "body: test.model, 19 meshes of cars" "$out/models" || fail "there is another body, or old meshes are left"
+grep -qx "body: test.model, 21 meshes of cars" "$out/models" || fail "there is another body, or old meshes are left"
 
 # The model from before doesn't stay either if the car has other wheels since.
 start tuned 30 --plane --script models --car "$out/test.car" --content "$out/no-content" --frames 300
@@ -340,23 +340,23 @@ start upload 60 --plane --script models --car "$out/test.car" --fail-upload 7 --
 finish upload 6000
 [ "$(grep -c "the old car stays: .*graphics card" "$out/upload.err")" = 2 ] || fail "an upload that fails isn't told"
 [ "$(grep -c "^Reload" "$out/upload")" = 0 ] || fail "the simulation took a car that the graphics card didn't"
-grep -qx "body: test.model, 19 meshes of cars" "$out/upload" || fail "a failed upload left meshes behind"
+grep -qx "body: test.model, 21 meshes of cars" "$out/upload" || fail "a failed upload left meshes behind"
 
 # At the start, there is no model from before. One that is common to all cars is beside the content's.
 echo nonsense > "$out/test.model"
 start damaged 30 --plane --script drive --car "$out/test.car" --frames 60
 finish damaged 500
-grep -qx "body: made up, 9 meshes of cars" "$out/damaged" || fail "a damaged model doesn't give the made-up body"
+grep -qx "body: made up, 10 meshes of cars" "$out/damaged" || fail "a damaged model doesn't give the made-up body"
 # Far too large a file isn't read.
 truncate -s 30000000 "$out/test.model"
 start huge 30 --plane --script drive --car "$out/test.car" --frames 60
 finish huge 500
-grep -qx "body: made up, 9 meshes of cars" "$out/huge" || fail "a huge model doesn't give the made-up body"
+grep -qx "body: made up, 10 meshes of cars" "$out/huge" || fail "a huge model doesn't give the made-up body"
 grep -q "test.model can't be used: it has 30000000 bytes" "$out/huge.err" || fail "the log doesn't say that the model is too large"
 rm "$out/test.model"
 start common 30 --plane --script drive --car "$out/test.car" --frames 60
 finish common 500
-grep -qx "body: roadster.model, 19 meshes of cars" "$out/common" || fail "the car didn't get the common model"
+grep -qx "body: roadster.model, 21 meshes of cars" "$out/common" || fail "the car didn't get the common model"
 
 echo "== Sound, also with frames that are held up by 50 ms"
 gaps() { sed -n 's/^sound: \([0-9]*\) underruns.*/\1/p' "$out/$1"; }
@@ -527,8 +527,8 @@ while read -r file; do
 done < "$out/files"
 
 echo "== Pages: another drive, which leaves the session's alone"
-# Two down is "Another drive". The first Enter opens it, and Escape closes it.
-printf '%s\n' "3900 key 81 1" "3950 key 81 0" "4000 key 81 1" "4050 key 81 0" \
+# Three down is "Another drive". The first Enter opens it, and Escape closes it.
+printf '%s\n' "3800 key 81 1" "3850 key 81 0" "3900 key 81 1" "3950 key 81 0" "4000 key 81 1" "4050 key 81 0" \
     "4100 key 40 1" "4150 key 40 0" "5000 key 6 1" "5050 key 6 0" \
     "6500 key 41 1" "6550 key 41 0" "7000 key 19 1" "7050 key 19 0" "8500 quit 0 0" > "$out/sample.hands"
 handed sample --sample-page --recordings "$out/recordings"
@@ -563,9 +563,9 @@ player=$out/players/settings
 is_set() { # LINE WHEN
     grep -qx "$1" "$player/settings.txt" || fail "$2, \"$1\" isn't in the settings"
 }
-# Down past "Race", "Laps" and "Car setup" to "Settings", ABS off, two tabs on, the volume two steps down, back, and
-# out at once.
-{ taps 3350:button:12 3400:button:12 3450:button:12 3500:button:12 3600:button:0 3800:button:0 \
+# Down past "Race", "Multiplayer", "Laps" and "Car setup" to "Settings", ABS off, two tabs on, the volume two steps down,
+# back, and out at once.
+{ taps 3300:button:12 3350:button:12 3400:button:12 3450:button:12 3500:button:12 3600:button:0 3800:button:0 \
       4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
   echo "4700 quit 0 0"; } > "$out/by-pad.hands"
 handed by-pad --data "$player"
@@ -574,7 +574,7 @@ is_set "abs = off" "by the gamepad"
 is_set "volume = 90" "by the gamepad"
 # With the keys: cold tyres, the quality, the scale and the unit of speed, and the fourth control, the throttle, on the
 # space bar. Then it drives by that, and 1 switches ABS on, since it was off.
-{ taps 3350:key:81 3400:key:81 3450:key:81 3500:key:81 3600:key:40 3650:key:81 3700:key:81 3750:key:81 \
+{ taps 3300:key:81 3350:key:81 3400:key:81 3450:key:81 3500:key:81 3600:key:40 3650:key:81 3700:key:81 3750:key:81 \
       3800:key:79 3850:key:78 \
       3900:key:81 3950:key:79 4000:key:81 4050:key:79 4100:key:81 4150:key:79 4200:key:78 4250:key:78 4300:key:81 4350:key:81 \
       4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
@@ -593,7 +593,7 @@ done
 # The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
 # A picture of each page by --picture shows where these are.
 mouse=()
-for spot in 3500:125:300 4000:665:195 4500:460:115 5000:542:195; do
+for spot in 3500:125:317 4000:665:195 4500:460:115 5000:542:195; do
     IFS=: read -r at x y <<< "$spot"
     mouse+=("$at point $x $y" "$((at + 20)) point $((x + 10)) $y" "$((at + 40)) click 1 1" "$((at + 60)) click 1 0")
 done
@@ -671,7 +671,7 @@ bars() { # NAME
 cp content/cars/roadster.car "$out/test.car"
 # Down to "Car setup", down to the front bar, two steps up, back, and drive. Then the same in a pause with one step, and
 # on. F5 reads the car's file. The first of these new cars comes before the drive has a step.
-taps 3400:key:81 3450:key:81 3500:key:40 3600:key:81 3650:key:81 3750:key:79 3850:key:79 3950:key:41 4100:key:19 5500:key:41 \
+taps 3300:key:81 3350:key:81 3400:key:81 3450:key:81 3500:key:40 3600:key:81 3650:key:81 3750:key:79 3850:key:79 3950:key:41 4100:key:19 5500:key:41 \
     5600:key:81 5645:key:81 5690:key:81 5735:key:81 5780:key:81 5830:key:40 5900:key:81 5950:key:81 6050:key:79 6200:key:41 6350:key:41 \
     7500:key:62 > "$out/setup.hands"
 echo "9000 quit 0 0" >> "$out/setup.hands"
@@ -701,7 +701,7 @@ drives=$(sed -n 's/^The ghost drives a lap of \([0-9.]*\) s$/\1/p' "$out/again" 
 # Another lap may have taken just as long.
 as_good() { find "$out/players/laps/laps/ring/roadster" -name "*$best-*" | wc -l; }
 before=$(saved) equals=$(as_good)
-taps 3400:key:81 3450:key:40 3800:key:40 4100:key:40 5000:key:40 5200:key:79 5300:key:40 5400:key:80 5500:key:40 6000:key:81 \
+taps 3300:key:81 3350:key:81 3400:key:81 3450:key:40 3800:key:40 4100:key:40 5000:key:40 5200:key:79 5300:key:40 5400:key:80 5500:key:40 6000:key:81 \
     6100:key:79 6200:key:79 6300:key:79 6500:key:6 7000:key:19 7500:key:41 7800:key:81 7850:key:81 7950:key:40 8700:key:81 \
     8800:key:40 > "$out/watch.hands"
 echo "9500 quit 0 0" >> "$out/watch.hands"
@@ -709,14 +709,14 @@ handed watch --data "$out/players/laps" --track "$out/ring.track"
 finish watch 0
 [ "$(saved)" = $((before - 1)) ] || fail "$before laps became $(saved) by deleting one"
 [ "$(as_good)" = $((equals - 1)) ] || fail "another lap than the best was deleted"
-grep -q "^body: .*, 19 meshes of cars" "$out/watch" || fail "the watched lap's car left meshes behind"
+grep -q "^body: .*, 21 meshes of cars" "$out/watch" || fail "the watched lap's car left meshes behind"
 # "Laps", the best one, and "Watch", but the graphics card has no room for its car. The page says so, and closes.
-{ taps 3400:key:81 3450:key:40 3800:key:40 4100:key:40 6000:key:41; echo "7000 quit 0 0"; } > "$out/full-card.hands"
+{ taps 3300:key:81 3350:key:81 3400:key:81 3450:key:40 3800:key:40 4100:key:40 6000:key:41; echo "7000 quit 0 0"; } > "$out/full-card.hands"
 handed full-card --data "$out/players/laps" --track "$out/ring.track" --fail-upload 7
 finish full-card 0
 [ "$(grep -c "graphics card doesn't take the picture of the car to show" "$out/full-card.err")" = 1 ] ||
     fail "a watched car that the graphics card refuses isn't told once"
-grep -q "^body: .*, 19 meshes of cars" "$out/full-card" || fail "a refused car left meshes behind"
+grep -q "^body: .*, 21 meshes of cars" "$out/full-card" || fail "a refused car left meshes behind"
 
 echo "== Fullscreen, a window, fullscreen again, and out by F10, which does nothing while the car drives"
 size() { swaymsg -t get_tree | jq -r '.. | objects | select(.app_id? == "trailbrake") | "\(.rect.width)x\(.rect.height)"'; }
@@ -741,6 +741,12 @@ shape=(--window)
 echo "== A made-up steering wheel: its setup, rides with it, and what can go wrong"
 game/ride.py "$PWD/bazel-bin/game/game" bazel-bin/backend/shaders "$out/hands.so" "$out/ride" > "$out/ride.txt" 2>&1 ||
     { cat "$out/ride.txt"; fail "the steering wheel"; }
+
+echo "== On a server: the pages, a race, and who can't play"
+tools/rbuild build //server //server/crowd
+game/online.py "$PWD/bazel-bin/game/game" bazel-bin/backend/shaders "$out/hands.so" "$PWD/bazel-bin/server/server" \
+    "$PWD/bazel-bin/server/crowd/crowd" "$out/online" > "$out/online.txt" 2>&1 ||
+    { cat "$out/online.txt"; fail "playing on a server"; }
 
 echo "== Losing the focus pauses"
 # A window has the focus only if there is a keyboard, and wtype makes one.

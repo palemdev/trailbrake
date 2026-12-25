@@ -16,9 +16,9 @@ const NARROWEST: f64 = 440.0;
 /// Between the panel's left edge and the text, with the mark in it.
 const INDENT: f64 = 28.0;
 
-/// `above` is how far down the top of the window is taken, in units of the design. Gives the place in the window below the
+/// `above` is how far down the top of the window is taken in the middle, and `at_the_sides` there, in units of the design. Gives the place in the window below the
 /// notice, in pixels from the top.
-pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, above: f64, scale: f64) -> f64 {
+pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, above: f64, at_the_sides: f64, scale: f64) -> f64 {
     let window = canvas.window();
     if !(scale > 0.0) {
         return 0.0;
@@ -29,7 +29,7 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, above: f64, scale: f64) 
     let (room, top) = if between >= NARROWEST {
         (between, above.max(0.0) + if above > 0.0 { GAP } else { MARGIN })
     } else {
-        (window.w / scale - 2.0 * MARGIN - INDENT - PAD, laps::BOTTOM.max(map::BOTTOM) + MARGIN)
+        (window.w / scale - 2.0 * MARGIN - INDENT - PAD, laps::BOTTOM.max(map::BOTTOM).max(at_the_sides) + MARGIN)
     };
     let capital = scale * TEXT;
     let lines = wrapped(canvas, text, capital, scale * room.min(WIDEST), LINES);

@@ -149,7 +149,7 @@ fn entries_have_to_make_sense() {
     assert!(open(&[3, 0, 1]) == (End::Cut, 0, start));
     assert!(open(&[3, 0, 1, 3, 1, 2, 2, 5]) == (End::Cut, 5, start + 8));
     assert!(open(&[3, 0, 1, 3, 0, 1]) == damaged(3));
-    assert!(open(&[3, 2, 1]) == damaged(0) && open(&[3, 0, 3]) == damaged(0) && open(&[3, 0, 0]) == damaged(0));
+    assert!(open(&[3, 2, 1]) == damaged(0) && open(&[3, 0, 4]) == damaged(0) && open(&[3, 0, 0]) == damaged(0));
     // Neither an end nor a check may follow a wish, and a check only 1000 ticks.
     let sums = [0; 16];
     let with_sums = |entries: &[u8]| [entries, &sums].concat();

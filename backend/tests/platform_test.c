@@ -127,6 +127,7 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_window_restore());
     REFUSED(tb_window_set_fullscreen(1));
     REFUSED(tb_mouse_mode(99));
+    REFUSED(tb_typing(1));
     REFUSED(tb_key_name(UINT32_MAX, bad, 100));
     REFUSED(tb_stats(bad));
     REFUSED(tb_graphics_set(UINT32_MAX, UINT32_MAX));
@@ -432,6 +433,7 @@ static void test_headless(void) {
     CHECK(tb_window_set_fullscreen(1) == TB_ERR_STATE);
     CHECK(tb_mouse_mode(TB_MOUSE_HIDDEN) == TB_ERR_STATE);
     CHECK(tb_key_name(SDL_SCANCODE_W, garbage(), 100) == TB_ERR_STATE);
+    CHECK(tb_typing(1) == TB_ERR_STATE);
     TbCamera camera = good_camera();
     uint8_t rgba[2 * 3 * 4] = { 0 };
     CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0) == TB_ERR_STATE);
@@ -934,6 +936,82 @@ static void test_key_names(void) {
     CHECK(tb_shutdown() == TB_OK);
 }
 
+static void push_text(const char *text) {
+    SDL_Event event = event_of(SDL_EVENT_TEXT_INPUT);
+    event.text.text = text;
+    push(event);
+}
+
+static void push_v(SDL_Keymod mod, bool down) {
+    SDL_Event key = event_of(down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP);
+    key.key.scancode = SDL_SCANCODE_V;
+    key.key.mod = mod;
+    key.key.down = down;
+    push(key);
+}
+
+// How many of the events are characters, which are those of `text` in this order.
+static size_t count_typed(const TbEvent *out, size_t count, const char *text) {
+    size_t found = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (out[i].kind != TB_EVENT_TYPED) continue;
+        CHECK(text[found] != 0 && out[i].a == text[found]);
+        found++;
+    }
+    return found;
+}
+
+static void test_typing(void) {
+    CHECK(start(TB_INIT_NO_AUDIO) == TB_OK);
+    SDL_Window *window = tb_platform_window();
+    static TbEvent out[1024];
+    CHECK(SDL_SetClipboardText("from the\tclipboard\n"));
+    discard_events();
+
+    // Nothing of it before anybody asks.
+    push_text("abc");
+    push_v(SDL_KMOD_LCTRL, true);
+    CHECK(drain(out, 1024) == 1 && out[0].kind == TB_EVENT_KEY);
+
+    CHECK(tb_typing(1) == TB_OK && tb_typing(7) == TB_OK && SDL_TextInputActive(window));
+    push_text("a B\x7f~\xc3\xa4!");
+    push_text(NULL);
+    push_text("");
+    CHECK(count_typed(out, drain(out, 1024), "a B~!") == 5);
+    // One at a time, and in the order in which it came.
+    push_text("xy");
+    push_v(SDL_KMOD_NONE, true);
+    push_text("z");
+    CHECK(tb_poll_events(out, 1) == 1 && out[0].kind == TB_EVENT_TYPED && out[0].a == 'x' && out[0].b == 0);
+    CHECK(tb_poll_events(out, 1) == 1 && out[0].kind == TB_EVENT_TYPED && out[0].a == 'y');
+    CHECK(tb_poll_events(out, 1) == 1 && out[0].kind == TB_EVENT_KEY);
+    CHECK(tb_poll_events(out, 1) == 1 && out[0].kind == TB_EVENT_TYPED && out[0].a == 'z');
+    CHECK(tb_poll_events(out, 1) == 0);
+
+    push_v(SDL_KMOD_LCTRL, true);
+    push_v(SDL_KMOD_LCTRL, false);
+    push_v(SDL_KMOD_RGUI, true);
+    CHECK(count_typed(out, drain(out, 1024), "from theclipboardfrom theclipboard") == 34);
+
+    // A long one is cut off, and there is room again once it was read.
+    char many[1000];
+    memset(many, 'm', sizeof many);
+    many[sizeof many - 1] = 0;
+    CHECK(SDL_SetClipboardText(many));
+    discard_events();
+    push_v(SDL_KMOD_LCTRL, true);
+    CHECK(count_typed(out, drain(out, 1024), many) == 256);
+    push_text("more");
+    CHECK(count_typed(out, drain(out, 1024), "more") == 4);
+
+    // What wasn't read yet is gone with the end.
+    push_text("lost");
+    CHECK(tb_poll_events(out, 1) == 1);
+    CHECK(tb_typing(0) == TB_OK && !SDL_TextInputActive(window));
+    CHECK(tb_typing(1) == TB_OK && drain(out, 1024) == 0);
+    CHECK(tb_shutdown() == TB_OK);
+}
+
 static void test_mouse_modes(void) {
     CHECK(start(TB_INIT_NO_AUDIO) == TB_OK);
     SDL_Window *window = tb_platform_window();
@@ -1364,7 +1442,7 @@ static void fuzz_texture(void) {
 }
 
 static void check_event(const TbEvent *event) {
-    CHECK(event->kind >= TB_EVENT_QUIT && event->kind <= TB_EVENT_FULLSCREEN);
+    CHECK(event->kind >= TB_EVENT_QUIT && (event->kind <= TB_EVENT_FULLSCREEN || event->kind == TB_EVENT_TYPED));
     CHECK(isfinite(event->x) && isfinite(event->y));
     CHECK((event->device != 0) == (event->kind >= TB_EVENT_PAD_ADDED && event->kind <= TB_EVENT_PAD_AXIS));
     switch (event->kind) {
@@ -1376,6 +1454,7 @@ static void check_event(const TbEvent *event) {
     case TB_EVENT_FULLSCREEN:
     case TB_EVENT_MINIMISED: CHECK((event->a == 0 || event->a == 1) && event->b == 0); break;
     case TB_EVENT_KEY: CHECK(event->a >= 0 && event->a < SDL_SCANCODE_COUNT && (event->b == 0 || event->b == 1)); break;
+    case TB_EVENT_TYPED: CHECK(event->a >= 0x20 && event->a <= 0x7e && event->b == 0); break;
     case TB_EVENT_PAD_BUTTON: CHECK(event->a >= 0 && event->a < SDL_GAMEPAD_BUTTON_COUNT); break;
     case TB_EVENT_PAD_AXIS:
         CHECK(event->a >= 0 && event->a < SDL_GAMEPAD_AXIS_COUNT && event->x >= -1.0f && event->x <= 1.0f);
@@ -1397,7 +1476,7 @@ static void fuzz_push_event(void) {
         SDL_EVENT_WINDOW_FOCUS_LOST, SDL_EVENT_WINDOW_CLOSE_REQUESTED, SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP,
         SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP, SDL_EVENT_MOUSE_WHEEL,
         SDL_EVENT_GAMEPAD_AXIS_MOTION, SDL_EVENT_GAMEPAD_BUTTON_DOWN, SDL_EVENT_GAMEPAD_BUTTON_UP,
-        SDL_EVENT_GAMEPAD_ADDED, SDL_EVENT_GAMEPAD_REMAPPED, SDL_EVENT_FINGER_DOWN, SDL_EVENT_USER, 0x7ffe,
+        SDL_EVENT_GAMEPAD_ADDED, SDL_EVENT_GAMEPAD_REMAPPED, SDL_EVENT_TEXT_INPUT, SDL_EVENT_FINGER_DOWN, SDL_EVENT_USER, 0x7ffe,
     };
     SDL_Event event;
     unsigned char *bytes = (unsigned char *)&event;
@@ -1410,6 +1489,8 @@ static void fuzz_push_event(void) {
         if (one_in(2)) event.key.scancode = (SDL_Scancode)below(SDL_SCANCODE_COUNT);
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
         event.button.down = one_in(2);
+    } else if (event.type == SDL_EVENT_TEXT_INPUT) {
+        event.text.text = one_in(9) ? NULL : "any\x01\xc3\xa4 text";
     } else if (event.type >= SDL_EVENT_GAMEPAD_AXIS_MOTION && event.type <= SDL_EVENT_GAMEPAD_REMAPPED) {
         if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) {
             event.gbutton.down = one_in(2);
@@ -1531,6 +1612,7 @@ static void test_fuzz(void) {
             CHECK(tb_mouse_mode(mode) == (mode <= 2 ? TB_OK : TB_ERR_ARGUMENT));
             const int32_t covered = tb_window_set_fullscreen(hostile_u32());
             CHECK(covered == TB_OK || covered == TB_ERR_PLATFORM);
+            CHECK(tb_typing(hostile_u32()) == TB_OK);
             const uint32_t scancode = one_in(2) ? below(SDL_SCANCODE_COUNT + 2) : hostile_u32();
             uint8_t name[32];
             memset(name, 0xee, sizeof name);
@@ -1613,6 +1695,7 @@ static const struct Case {
     { "pads", test_pads },
     { "pad-kinds", test_pad_kinds },
     { "key-names", test_key_names },
+    { "typing", test_typing },
     { "mouse-modes", test_mouse_modes },
     { "audio", test_audio },
     { "audio_stream", test_audio_stream },

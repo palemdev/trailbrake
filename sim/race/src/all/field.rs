@@ -227,11 +227,11 @@ impl Field {
         let runner = &mut self.runners[place];
         match (wish, runner.fate) {
             (Wish::None, _) | (_, Fate::Empty) => {}
-            (Wish::PutBack, Fate::Racing) => {
+            (Wish::PutBack | Wish::Away, Fate::Racing) => {
                 runner.fate = Fate::Waiting { since: self.tick };
                 runner.is_on_road = false;
             }
-            (Wish::PutBack, _) => {}
+            (Wish::PutBack | Wish::Away, _) => {}
             (Wish::Leave, fate) => {
                 if !matches!(fate, Fate::Finished(_)) {
                     runner.fate = Fate::Out;

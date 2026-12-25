@@ -1,0 +1,100 @@
+#!/bin/bash
+# Puts this commit's server on the owner's machine, and takes it back if it doesn't answer. Every deployment needs the
+# owner's go-ahead, and so does everything else on that machine.
+#
+#   tools/server/deploy --approved COMMIT   builds this commit, tests it there, switches over, and asks it from here
+#   tools/server/deploy --back              the version before again
+#   tools/server/deploy --state             only looks: which versions are there, and whether it answers
+#
+# TRAILBRAKE_SERVER_ADDRESS is the address that players use, such as server.example. TRAILBRAKE_SERVER_SSH is the command
+# that leads to the machine, such as "ssh -o BatchMode=yes trailbrake@server.example", as a user who may write
+# /opt/trailbrake-server and restart that one service. tools/server/first-time makes that user. Neither has a default,
+# since this repository is public.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+ADDRESS=${TRAILBRAKE_SERVER_ADDRESS:?"which address do players use? The comment in this script says more"}
+SSH=(${TRAILBRAKE_SERVER_SSH:?"which command leads to the machine? The comment in this script says more"})
+place=/opt/trailbrake-server
+
+stop() {
+    echo "deploy: $*" >&2
+    exit 1
+}
+there() { "${SSH[@]}" "$@"; }
+# The program for this computer asks, from outside.
+answers() {
+    local asker=${TRAILBRAKE_SERVER_ASKER:-target/macos/crates/trailbrake_server}
+    [ -x "$asker" ] || asker=bazel-bin/server/server
+    [ -x "$asker" ] || stop "there is no program to ask the server with. Run tools/macos/build or tools/rbuild build //server"
+    "$asker" --probe "$ADDRESS"
+}
+# Whether the server answers with this version, for which it gets a few seconds.
+runs() { # VERSION
+    local said
+    for _ in 1 2 3; do
+        sleep 1
+        said=$(answers 2> /dev/null) || continue
+        case $said in *"version $1, content"*) echo "  $said"; return ;; esac
+    done
+    return 1
+}
+# One link names the version that runs, and is replaced in one step.
+switch_to() { # FOLDER_IN_RELEASES
+    there "set -e; cd $place; [ -x 'releases/$1/trailbrake-server' ]; ln -sfn 'releases/$1' next; mv -T next current; sudo -n systemctl restart trailbrake-server"
+}
+
+case "$#${1:-}" in
+    1--state)
+        there "cd $place; echo \"now: \$(readlink current)\"; echo \"before: \$(cat before 2> /dev/null)\"; ls releases"
+        answers
+        exit
+        ;;
+    1--back)
+        before=$(there "cat $place/before") || stop "there is no version before"
+        now=$(there "readlink $place/current")
+        switch_to "$before"
+        there "echo '${now#releases/}' > $place/before"
+        version=$(there "cat $place/current/version")
+        runs "$version" || stop "$version is there again, but it doesn't answer"
+        echo "deploy: $version runs again"
+        exit
+        ;;
+    2--approved) approved=$2 ;;
+    *) sed -n '2,14s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+
+[[ $approved =~ ^[0-9a-f]{7,40}$ ]] && [[ $(git rev-parse HEAD) = "$approved"* ]] ||
+    stop "the approved commit isn't the one that is checked out"
+[ -z "$(git status --porcelain)" ] || stop "there are uncommitted changes"
+answers > /dev/null 2>&1 && had_answer=1 || had_answer=
+[ -z "$had_answer" ] || { echo "deploy: players there now are cut off by this:"; answers; }
+
+name=$(git rev-parse --short HEAD)
+now=$(there "readlink $place/current || true") || stop "there is no way to that machine"
+now=${now#releases/}
+[ "$now" != "$name" ] || stop "$name runs there already"
+tools/server/build
+made=target/server/linux/TrailbrakeServer
+version=$(cat "$made/version")
+
+echo "deploy: $version goes to $place/releases/$name"
+# server.txt is the owner's own once it is there: a new version doesn't replace it.
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$made" -czf - . | there "set -e; cd $place; rm -rf 'releases/$name.new'; mkdir -p 'releases/$name.new'
+    tar -xzf - -C 'releases/$name.new'; [ -e server.txt ] || cp 'releases/$name.new/server.txt' .
+    ln -sf ../../server.txt 'releases/$name.new/server.txt'
+    'releases/$name.new/trailbrake-server' --check || { rm -rf 'releases/$name.new'; exit 1; }
+    rm -rf 'releases/$name'; mv 'releases/$name.new' 'releases/$name'" || stop "it isn't fit to run there, so nothing was changed"
+
+switch_to "$name" || stop "it couldn't be started. Look with --state"
+if ! runs "$version"; then
+    [ -n "$now" ] || stop "$version doesn't answer at $ADDRESS, and there is no version before it"
+    switch_to "$now"
+    [ -n "$had_answer" ] || stop "$version doesn't answer at $ADDRESS, and the one before didn't either. That one is back"
+    runs "$(there "cat $place/current/version")" || stop "$version doesn't answer, and neither does the one before now"
+    stop "$version doesn't answer, so the one before runs again"
+fi
+[ -z "$now" ] || there "echo '$now' > $place/before"
+# The last three stay.
+there "cd $place/releases; ls -1t | tail -n +4 | while read -r old; do
+    [ \"releases/\$old\" = \"\$(readlink ../current)\" ] || [ \"\$old\" = \"\$(cat ../before)\" ] || rm -rf \"./\$old\"; done"
+echo "deploy: $version runs at $ADDRESS"

@@ -28,6 +28,12 @@ static uint64_t resize_until = 0;
 // The size at the last poll, to notice a change whose event is still queued.
 static int last_width = 0;
 static int last_height = 0;
+// Whether the caller wants to know what is written, and what of that waits for a poll, the oldest first.
+static bool typing = false;
+#define MAX_TYPED 256u
+static char typed[MAX_TYPED];
+static size_t typed_at = 0;
+static size_t typed_end = 0;
 
 // ---- Lifecycle -------------------------------------------------------------------------------
 
@@ -127,6 +133,8 @@ void tb_platform_shutdown(void) {
     if (window != NULL) SDL_DestroyWindow(window);
     window = NULL;
     resize_until = 0;
+    typing = false;
+    typed_at = typed_end = 0;
     // With a wheel that hangs, SDL is left to the end of the process.
     if (wheels_ended) SDL_Quit();
 }
@@ -218,6 +226,29 @@ static int32_t pixel_of(float place, float density) {
     return (int32_t)floorf(SDL_clamp(finite_or(place * density, 0.0f), -1e6f, 1e6f));
 }
 
+// Takes what can be a TB_EVENT_TYPED, as far as there is room. The rest of a long text gets lost.
+static void keep_typed(const char *text) {
+    if (!typing || text == NULL) return;
+    if (typed_at == typed_end) typed_at = typed_end = 0;
+    for (; *text != 0 && typed_end < MAX_TYPED; text++) {
+        if (*text >= 0x20 && *text <= 0x7e) typed[typed_end++] = *text;
+    }
+}
+
+static void paste(void) {
+    char *text = SDL_GetClipboardText(); // the caller's to free, and empty if there is none
+    keep_typed(text);
+    SDL_free(text);
+}
+
+bool tb_platform_typing(bool on) {
+    if (on == typing) return true;
+    typed_at = typed_end = 0;
+    if (!(on ? SDL_StartTextInput(window) : SDL_StopTextInput(window))) return false;
+    typing = on;
+    return true;
+}
+
 // Translates one SDL event. False if there is nothing to report. Sets `*resized` if the swapchain has
 // to be looked at. Ids, axes and buttons are checked because any code in the process can push events.
 static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
@@ -274,10 +305,17 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP:
         if (event->key.repeat) return false;
+        if (typing && event->key.down && event->key.scancode == SDL_SCANCODE_V
+            && (event->key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0) {
+            paste();
+        }
         out->kind = TB_EVENT_KEY;
         out->a = (int32_t)event->key.scancode;
         out->b = event->key.down;
         return out->a >= 0 && out->a < SDL_SCANCODE_COUNT;
+    case SDL_EVENT_TEXT_INPUT:
+        keep_typed(event->text.text);
+        return false;
     case SDL_EVENT_MOUSE_MOTION: {
         // A captured mouse reports its own steps, whatever the monitor's scale.
         const bool captured = window != NULL && SDL_GetWindowRelativeMouseMode(window);
@@ -371,6 +409,13 @@ int32_t tb_platform_poll(TbEvent *out, size_t out_len) {
     size_t count = 0;
     SDL_Event event;
     for (uint32_t taken = 0; taken < MAX_EVENTS_PER_POLL && count < out_len; taken++) {
+        if (typed_at < typed_end) {
+            memset(&out[count], 0, sizeof out[count]);
+            out[count].time_ns = SDL_GetTicksNS();
+            out[count].kind = TB_EVENT_TYPED;
+            out[count++].a = typed[typed_at++];
+            continue;
+        }
         if (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) != 1) break;
         TbEvent translated;
         if (translate(&event, &translated, &resized)) out[count++] = translated;

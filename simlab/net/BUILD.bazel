@@ -1,0 +1,20 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "net",
+    o3 = True,
+    deps = [
+        "//sim/chassis",
+        "//sim/codec",
+        "//sim/driver",
+        "//sim/math",
+        "//sim/powertrain",
+        "//sim/replay",
+        "//sim/sim",
+        "//sim/track",
+        "//sim/tyre",
+        "//simlab/garage",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

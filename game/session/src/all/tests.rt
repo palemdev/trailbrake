@@ -21,6 +21,7 @@ use timing::Splits;
 use trace::{Recorder, Sample};
 use tyre::{MagicFormula, Rubber, Tread};
 
+mod online;
 mod racing;
 mod wheel;
 

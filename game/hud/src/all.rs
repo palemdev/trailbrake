@@ -4,9 +4,9 @@
 //!
 //! At the bottom right is what the driver does: revs, gear, speed, the aids, brake, throttle and steering. At the
 //! bottom left is what the car does with it: load, slip, temperature and wear of each tyre, and the acceleration. At the top left are the
-//! lap times, and at the top right a map of the track. At the top in the middle is the gap to the ghost. The rest of the
-//! middle stays free but for messages. In a race, the place and the gaps to others replace the lap times, and the starting
-//! lights the gap to the ghost.
+//! lap times, with the others on a server below them, and at the top right a map of the track. At the top in the middle is
+//! the gap to the ghost. The rest of the middle stays free but for messages. In a race, the place and the gaps to others
+//! replace the lap times, and the starting lights the gap to the ghost.
 
 mod gauges;
 mod lamps;
@@ -18,6 +18,8 @@ mod number;
 mod race;
 mod race_view;
 mod revs;
+mod table;
+mod tags;
 #[cfg(test)]
 mod tests;
 mod tyre;
@@ -33,6 +35,8 @@ use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 pub use number::{clock, short};
 pub use race::{Race, Rival, Sector};
 pub use race_view::{Dot, Lights, RaceView, LAMPS};
+pub use table::{Row, Table};
+pub use tags::Tag;
 
 /// How the driver wants the display, and what the messages call the controls.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +66,8 @@ pub struct Hud {
     style: Style,
     /// It holds only characters that the typeface has.
     notice: Option<String>,
+    tags: Vec<Tag>,
+    table: Option<Table>,
     force: Option<Force>,
 }
 
@@ -95,6 +101,8 @@ impl Hud {
             is_automatic: false,
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::from("right trigger") },
             notice: None,
+            tags: Vec::new(),
+            table: None,
             force: None,
         }
     }
@@ -160,6 +168,16 @@ impl Hud {
         };
     }
 
+    /// The names above other cars, the nearest one last, until the next call.
+    pub fn set_tags(&mut self, tags: Vec<Tag>) {
+        self.tags = tags;
+    }
+
+    /// Who is on the server, until the next call. `None` when driving alone.
+    pub fn set_table(&mut self, table: Option<Table>) {
+        self.table = table;
+    }
+
     /// Points of the track's centreline in the world, in the order of driving. The first is on the start line, and the
     /// last is joined to it. Some hundred are enough. Without any, there is no map.
     pub fn set_map(&mut self, outline: Vec<Vec3>) {
@@ -174,7 +192,12 @@ impl Hud {
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
         // A narrow window gets a smaller display, so that its two halves never meet.
         let scale = (height / DESIGN_HEIGHT).min(width / gauges::WIDTH);
+        // Below all else, since they belong to the world.
+        tags::draw(&mut canvas, &self.tags, scale);
         gauges::draw(&mut canvas, self, snapshot, scale);
+        if let Some(table) = &self.table {
+            table::draw(&mut canvas, table, scale);
+        }
         if self.style.has_frame_rate {
             gauges::frame_rate(&mut canvas, frames_per_second, scale);
         }
@@ -194,7 +217,8 @@ impl Hud {
                 None if self.laps.is_some() && race::is_shown(&self.race) => race::BOTTOM,
                 _ => 0.0,
             };
-            let top = self.draw_notice(&mut canvas, above, scale);
+            let at_the_sides = self.table.as_ref().map_or(0.0, table::bottom);
+            let top = self.draw_notice(&mut canvas, above, at_the_sides, scale);
             if snapshot.is_stalled {
                 messages::stalled(&mut canvas, scale, top, &self.style.throttle);
             }
@@ -206,14 +230,14 @@ impl Hud {
     pub fn notice(&self, size: (u32, u32)) -> (Vec<Quad>, f64) {
         let (width, height) = (size.0 as f64, size.1 as f64);
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
-        let bottom = self.draw_notice(&mut canvas, 0.0, (height / DESIGN_HEIGHT).min(width / gauges::WIDTH));
+        let bottom = self.draw_notice(&mut canvas, 0.0, 0.0, (height / DESIGN_HEIGHT).min(width / gauges::WIDTH));
         (canvas.into_quads(), bottom)
     }
 
-    /// `above` is where what is above it ends, in units of the design.
-    fn draw_notice(&self, canvas: &mut Canvas<'_>, above: f64, scale: f64) -> f64 {
+    /// `above` is where what is above it ends, and `at_the_sides` where the table does, in units of the design.
+    fn draw_notice(&self, canvas: &mut Canvas<'_>, above: f64, at_the_sides: f64, scale: f64) -> f64 {
         match &self.notice {
-            Some(text) => notice::draw(canvas, text, above, scale),
+            Some(text) => notice::draw(canvas, text, above, at_the_sides, scale),
             None => 0.0,
         }
     }

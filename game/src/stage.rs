@@ -126,11 +126,14 @@ impl Stage {
             race: Race::NONE,
             race_view: None,
             ghost: self.ghost.clone(),
+            names: &[],
+            table: None,
             others: &self.others,
             aids: Aids::ALL,
             is_automatic: false,
             force: None,
             rim: None,
+            livery: None,
             has_display,
         };
         let painted = self.painter.paint(&seen, seconds, 60.0, self.size);

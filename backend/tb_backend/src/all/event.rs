@@ -25,6 +25,8 @@ pub(super) fn event_of(raw: &RawEvent) -> Option<Event> {
         14 => Event::WheelAdded(WheelId(raw.device)),
         15 => Event::WheelRemoved(WheelId(raw.device)),
         16 => Event::WheelButton { wheel: WheelId(raw.device), button: a, down },
+        // The backend sends nothing but printable ASCII.
+        17 => Event::Typed(a.min(0x7e) as u8 as char),
         _ => return None,
     })
 }

@@ -6,8 +6,10 @@ use crate::loading::{self, Loaded};
 use crate::options::Options;
 use crate::painter::{graphics, Painted, Painter};
 use crate::recording::{self, Label};
+use crate::online::Wish;
 use crate::screens::{Pages, Shown};
 use crate::script::{Driver, Trick};
+use crate::servers::Servers;
 use crate::statistics::{Start, Statistics};
 use crate::wheel::Wheel;
 use crate::worn::{first, Worn};
@@ -32,6 +34,8 @@ const HEIGHT: u32 = 720;
 const HIDDEN_PAUSE_MS: u64 = 10;
 /// For `--fault-at-pause`: long enough for the car's thread to do its next tick.
 const FAULT_MS: u64 = 5;
+/// How long `--join` waits for the player's name. It was asked for before the track was loaded.
+const SERVERS_MS: u64 = 500;
 
 /// Gives the statistics, or says what went wrong. `began` is when the program did.
 pub fn play(
@@ -80,6 +84,7 @@ fn driven(
     let NewCar { car, number, file, text, info, shapes } = car;
     // It asks which setup the last game had, and that answer comes while the track is loading.
     let mut setups = Setups::new(stem(&options.car), &text, &store)?;
+    let mut servers = Servers::new(&store);
     // Until somebody uses it. A pointer that stays is no reason not to drive.
     let _ = backend.set_mouse(MouseMode::Hidden);
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
@@ -114,7 +119,7 @@ fn driven(
             let (tape, writer) = recording::start(&options.recordings, label.clone());
             let Worn { car, file, info } = first(own, &mut setups, &store);
             // A race takes its place before the first tick.
-            let waits = waits || options.race.is_some();
+            let waits = waits || options.race.is_some() || options.join.is_some();
             (Session::start(car, file, new_tyres, track, tape, wheel.way(), waits), writer, info)
         }
         None => {
@@ -135,12 +140,19 @@ fn driven(
         setup: setups.dressed().setup,
     };
     let laps = Laps::new(road, Arc::new(own), sim::PHYSICS, &options.name);
-    let mut game = Game::new(options, session, label, painter, info, laps, writer, store, opened, setups, wheel);
+    if options.join.is_some() {
+        servers.wait(&store, Duration::from_millis(SERVERS_MS));
+    }
+    let mut game = Game::new(options, session, label, painter, info, laps, writer, store, opened, setups, servers, wheel);
     if let Some(is_fullscreen) = is_fullscreen {
         game.notice_fullscreen(is_fullscreen);
     }
     game.learn_names(backend, &devices, true);
-    if waits {
+    if let Some(address) = options.join.clone() {
+        let name = options.player.clone().unwrap_or(game.servers.player());
+        let is_asking = game.join(Wish { address, name });
+        pages.open_multiplayer(is_asking);
+    } else if waits {
         pages.open_start_screen();
     } else if options.race.is_some() && !game.prepare_race() {
         return Err(String::from("there can't be a race"));
@@ -238,6 +250,7 @@ impl Run<'_, '_> {
             if script.is_none() {
                 self.pages.notice_fault(&reading);
                 self.pages.notice_results(reading.race.as_ref());
+                self.pages.notice_connection(self.game);
             }
             let is_driving = reading.phase == Phase::Running && !self.pages.is_open();
             let mode = if self.pages.has_pointer() {
@@ -249,6 +262,7 @@ impl Run<'_, '_> {
                 MouseMode::Hidden
             };
             self.game.set_mouse(backend, mode);
+            self.game.set_typing(backend, self.pages.wants_text(self.game));
             let mut shown = self.pages.shown();
             if !self.game.show(backend, &mut shown)? {
                 self.pages.refuse_shown();

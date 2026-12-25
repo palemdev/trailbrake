@@ -131,6 +131,7 @@ pub struct Viewer {
     tripod: Option<Tripod>,
     post: Option<Vec3>,
     rim: Option<f64>,
+    livery: Option<[f32; 3]>,
     car: CarInfo,
     shapes: CarShapes<Mesh>,
     world: World<Mesh>,
@@ -160,6 +161,7 @@ impl Viewer {
             tripod: None,
             post: None,
             rim: None,
+            livery: None,
             car: car.clone(),
             other_shapes: shapes.clone(),
             shapes,
@@ -233,6 +235,11 @@ impl Viewer {
     /// goes by the front wheels.
     pub fn set_rim(&mut self, rim: Option<f64>) {
         self.rim = rim.filter(|rim| rim.is_finite());
+    }
+
+    /// The paint of the car itself, in linear light. `None` is its own.
+    pub fn set_livery(&mut self, livery: Option<[f32; 3]>) {
+        self.livery = livery;
     }
 
     pub fn angle(&self) -> Angle {
@@ -348,7 +355,8 @@ impl Viewer {
         // From their own eyes, only the driver's shadow shows.
         let is_inside = self.tripod.is_none() && self.post.is_none() && self.angle == Angle::Cockpit;
         let driver = if is_inside { CASTS | Draw::UNSEEN } else { CASTS };
-        let look = Look { flags: CASTS, driver, tint: WHITE, livery: self.shapes.livery, is_far: false, rim: self.rim };
+        let livery = self.livery.unwrap_or(self.shapes.livery);
+        let look = Look { flags: CASTS, driver, tint: WHITE, livery, is_far: false, rim: self.rim };
         car::draws(&mut draws, &self.shapes, &[Drawn { pose, latest, look }], eye.position);
         others::draws(&mut draws, &self.other_shapes, others, eye.position);
         if self.scenery.is_empty() {

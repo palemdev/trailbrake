@@ -18,6 +18,13 @@ const MOST_TRAVEL_SPEED: f64 = 100.0;
 const MOST_WHEEL_SPIN: f64 = 2000.0;
 const MOST_ENGINE_SPEED: f64 = 5000.0;
 
+impl State {
+    /// Whether its numbers are finite and near what a car can do, for a state that came from elsewhere.
+    pub fn is_in_range(&self) -> bool {
+        fault_in(self).is_none()
+    }
+}
+
 pub(super) fn fault_in(state: &State) -> Option<Fault> {
     if !is_finite(state) {
         Some(Fault::NotFinite)

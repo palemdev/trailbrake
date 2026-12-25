@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "fields",
+    deps = [
+        "//sim/aids",
+        "//sim/chassis",
+        "//sim/codec",
+        "//sim/math",
+        "//sim/powertrain",
+        "//sim/sim",
+        "//sim/tyre",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

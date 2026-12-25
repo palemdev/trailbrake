@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The game's side of a connection, without its sockets and its clock. Its tests are those of `net/host`, which run both.
+rattle_library(
+    name = "guest",
+    deps = [
+        "//net/wire",
+        "//sim/car_file",
+        "//sim/math",
+        "//sim/sim",
+        "//sim/track",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

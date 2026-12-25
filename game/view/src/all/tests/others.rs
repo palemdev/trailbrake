@@ -188,6 +188,18 @@ fn each_has_its_own_colour() {
     assert!(own.tint == [BLUE[0], BLUE[1], BLUE[2], 0.5]);
 }
 
+#[test]
+fn the_car_in_the_middle_may_be_somebody_elses() {
+    let (mut viewer, own) = stage();
+    let mut tint = |livery: Option<[f32; 3]>| {
+        viewer.set_livery(livery);
+        let picture = look(&mut viewer, &own, FRAME);
+        picture.draws.iter().find(|draw| draw.mesh == LIVERY).map(|draw| draw.tint)
+    };
+    assert!(tint(Some(BLUE)) == Some([BLUE[0], BLUE[1], BLUE[2], 1.0]));
+    assert!(tint(None) == Some([0.78, 0.245, 0.007, 1.0]));
+}
+
 /// The graphics card draws a row of the same mesh at once.
 #[test]
 fn the_same_parts_stand_in_a_row() {

@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Drives that use as much of the simulation as they can. `simlab/physics` compares them, and so does each server.
+rattle_library(
+    name = "drives",
+    deps = [
+        "//sim/car_file",
+        "//sim/math",
+        "//sim/sim",
+        "//sim/timing",
+        "//sim/track",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

@@ -9,8 +9,6 @@
 //! nothing here: a lap knows its car and its track besides. What two compilers or two systems make of the drives has to
 //! be the same too.
 
-mod drives;
-
 use drives::Seen;
 use std::process::ExitCode;
 
@@ -59,7 +57,7 @@ fn run(word: &str) -> Result<bool, String> {
     }
     let is_same = word != "check" || check(&now)?;
     if !has_seen_all(&result.seen) {
-        println!("Change simlab/physics/src/drives.rs until they have it all, since they would miss what they don't touch.");
+        println!("Change simlab/physics/drives until they have it all, since they would miss what they don't touch.");
         return Ok(false);
     }
     match word {

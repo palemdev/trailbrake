@@ -1,12 +1,11 @@
 //! The state, the inputs and the header, each on its own.
 
 use codec::{Reader, Writer};
+use fields::{Checksum, Field, Stop};
 use math::vec3;
 use sim::State;
 use tb_types::{Aids, ControlInput, Fault, Segment};
 
-use super::super::fields::Field;
-use super::super::format::Stop;
 use super::super::inputs::{Change, Inputs};
 use super::*;
 
@@ -72,6 +71,41 @@ fn each_byte_of_a_state_counts() {
     for length in 0..bytes.len() {
         assert!(decoded(&bytes[..length]) == Err(Stop::Cut));
     }
+}
+
+/// A crash can cut a file, but it can't make up a byte.
+#[test]
+fn damage_is_told_from_an_early_end() {
+    assert!(Fault::read(&mut Reader::new(&[200])) == Err(Stop::Damaged));
+    assert!(Fault::read(&mut Reader::new(&[])) == Err(Stop::Cut));
+    assert!(bool::read(&mut Reader::new(&[2])) == Err(Stop::Damaged));
+    assert!(bool::read(&mut Reader::new(&[])) == Err(Stop::Cut));
+}
+
+/// The gear that is in comes before the one that is on its way. Read and written the other way round alike, nobody else
+/// would notice.
+#[test]
+fn the_fields_have_their_order() {
+    let state = state();
+    let first_change = |change: &dyn Fn(&mut State)| {
+        let mut other = state;
+        change(&mut other);
+        encoded(&state).iter().zip(encoded(&other)).position(|(a, b)| *a != b).unwrap()
+    };
+    let speed = first_change(&|state| state.powertrain.engine_speed += 1.0);
+    let gear = first_change(&|state| state.powertrain.gear = 3);
+    let next_gear = first_change(&|state| state.powertrain.next_gear += 1);
+    assert!(speed < gear && gear < next_gear);
+}
+
+#[test]
+fn names_have_an_end() {
+    let of = |names: [&str; 2]| {
+        let mut sum = Checksum::new();
+        names.iter().for_each(|name| sum.add_name(name));
+        sum.value()
+    };
+    assert!(of(["ab", "c"]) != of(["a", "bc"]));
 }
 
 #[test]

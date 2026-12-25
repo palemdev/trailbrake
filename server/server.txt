@@ -1,0 +1,28 @@
+# The settings of the Trailbrake server. After a change, start it again. A line that is missing means its usual value.
+
+[server]
+
+# What players see.
+name = Trailbrake server
+
+# The UDP port, for IPv4 and IPv6. It has to be open in the firewall, and at home the router has to pass it on.
+port = 47800
+
+# How many may play at once, from 1 to 12.
+most_players = 12
+
+# How many of them may come from one address, so that a household can play together.
+most_per_address = 4
+
+# How long practice lasts before a race, in minutes. A race needs two players, and begins earlier if all press "Ready".
+# With 0, practice never ends.
+practice_minutes = 10
+
+# How many laps a race has, from 1 to 100.
+race_laps = 5
+
+# Whether cars can touch and tow each other: yes or no.
+contact = yes
+
+# A file in content/tracks. Players need the same one.
+track = falkenbruch.track

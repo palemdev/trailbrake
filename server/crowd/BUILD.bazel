@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Scripted players for a running server.
+rattle_binary(
+    name = "crowd",
+    o3 = True,
+    deps = [
+        "//net/guest",
+        "//net/link",
+        "//net/wire",
+        "//sim/car_file",
+        "//sim/driver",
+        "//sim/sim",
+        "//sim/track",
+        "//simlab/garage",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

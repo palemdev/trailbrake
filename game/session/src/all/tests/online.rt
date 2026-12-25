@@ -1,0 +1,461 @@
+//! A drive on a server, with a real `Host` on a made-up net and with a made-up clock. The last test uses real sockets.
+
+use super::*;
+use super::super::online::{Connection, End, Online};
+use super::super::{Invitation, OtherCar};
+use guest::{Request, World};
+use host::{Address, Host, Settings};
+use std::sync::Arc;
+use wire::{Proof, ToPlayer, ToServer};
+
+const CAR: &str = include_str!("roadster.car");
+const TRACK: &str = include_str!("reference.track");
+
+fn settings() -> Settings {
+    Settings {
+        name: String::from("Test"),
+        most_players: 12,
+        most_per_address: 12,
+        practice_minutes: 0,
+        race_laps: 1,
+        has_contact: true,
+    }
+}
+
+fn hosts_world() -> host::World {
+    host::World {
+        version: String::from("v"),
+        content: wire::content_of(CAR, TRACK),
+        garage: car_file::parse_garage(CAR).unwrap(),
+        track: Arc::new(track::parse_track(TRACK).unwrap()),
+    }
+}
+
+fn joining(name: &str, version: &str) -> (Request, World) {
+    let host::World { content, garage, track, .. } = hosts_world();
+    let request = Request { name: String::from(name), version: String::from(version), content, setup: [None; 8] };
+    (request, World { garage, track })
+}
+
+struct Seat {
+    online: Online,
+    shared: Shared,
+    raw: RawInput,
+    is_paused: bool,
+    next: u64,
+}
+
+/// A server and its players. Packets take 20 ms.
+struct Party {
+    host: Host,
+    seats: Vec<Seat>,
+    now: u64,
+    flying: Vec<(u64, Option<usize>, usize, Vec<u8>)>,
+    is_cut: bool,
+}
+
+fn address(seat: usize) -> Address {
+    Address { ip: [seat as u8 + 1; 16], port: 5 }
+}
+
+const DELAY: u64 = 20_000;
+
+impl Party {
+    fn new(settings: Settings) -> Party {
+        Party { host: Host::new(settings, hosts_world(), [5, 6], 0), seats: Vec::new(), now: 0, flying: Vec::new(), is_cut: false }
+    }
+
+    fn join(&mut self, name: &str) {
+        self.join_as(name, "v");
+    }
+
+    fn join_as(&mut self, name: &str, version: &str) {
+        let (request, world) = joining(name, version);
+        let mut online = Online::new(request, world);
+        let shared = Shared::new(online.news(0), &online);
+        online.connect(self.now, 77 + self.seats.len() as u64);
+        let raw = RawInput { aids: Aids::ALL, is_automatic: true, ..RawInput::NONE };
+        self.seats.push(Seat { online, shared, raw, is_paused: false, next: self.now });
+    }
+
+    fn run(&mut self, ms: u64) {
+        for _ in 0..ms * 4 {
+            self.now += 250;
+            let now = self.now;
+            let (here, flying) = std::mem::take(&mut self.flying).into_iter().partition(|packet| packet.0 <= now);
+            self.flying = flying;
+            for (_, to, from, bytes) in here {
+                match to {
+                    _ if self.is_cut => {}
+                    Some(seat) => self.seats[seat].online.hear(now, 0, &bytes),
+                    None => self.host.hear(now, address(from), &bytes),
+                }
+            }
+            self.host.advance(now);
+            for (to, bytes) in self.host.take_packets() {
+                self.flying.push((now + DELAY, Some(to.ip[0] as usize - 1), 0, bytes));
+            }
+            for (number, seat) in self.seats.iter_mut().enumerate() {
+                if now < seat.next {
+                    continue;
+                }
+                seat.shared.orders.raw = seat.raw;
+                seat.shared.orders.is_paused = seat.is_paused;
+                let orders = seat.shared.orders.take();
+                if let Some(news) = seat.online.turn(now, orders) {
+                    seat.shared.publish(&news, &mut seat.online);
+                }
+                if let Some(online) = seat.online.fresh_online() {
+                    seat.shared.online = Some(online);
+                }
+                seat.next = seat.online.next_turn(now);
+                for (_, bytes) in seat.online.take_packets() {
+                    self.flying.push((now + DELAY, None, number, bytes));
+                }
+            }
+        }
+    }
+
+    fn reading(&self, seat: usize) -> super::super::Reading {
+        self.seats[seat].shared.reading(self.now)
+    }
+
+    fn connection(&self, seat: usize) -> Connection {
+        self.seats[seat].shared.online.as_ref().unwrap().connection.clone()
+    }
+
+    fn others(&self, seat: usize) -> Vec<OtherCar> {
+        let mut cars = Vec::new();
+        self.seats[seat].shared.others.give(&mut cars, 0);
+        cars
+    }
+
+    fn speed(&self, seat: usize) -> f64 {
+        self.reading(seat).latest.body.velocity.length()
+    }
+}
+
+#[test]
+fn one_drives_with_others_and_sees_them() {
+    let mut party = Party::new(settings());
+    party.join("Anna");
+    party.join("Ben");
+    party.run(1000);
+    assert_eq!(party.connection(0), Connection::Online);
+    let online = party.seats[1].shared.online.clone().unwrap();
+    assert_eq!(online.own().unwrap().name, "Ben");
+    assert_eq!(party.others(1).len(), 1);
+    party.seats[0].raw.throttle = 1.0;
+    party.run(3000);
+    assert!(party.speed(0) > 8.0);
+    // Ben has Anna's car near where the server has it.
+    let seen = party.others(1)[0];
+    assert!((seen.latest.body.velocity.length() - party.speed(0)).abs() < 1.0);
+    assert!(seen.previous.epoch == seen.latest.epoch && seen.solid > 0.2);
+    // The picture is less than two ticks behind.
+    let reading = party.reading(0);
+    assert_eq!(reading.latest.tick, reading.previous.tick + 1);
+    assert_eq!(reading.phase, Phase::Running);
+}
+
+#[test]
+fn a_pause_only_takes_the_hands_away() {
+    let mut party = Party::new(settings());
+    party.join("Anna");
+    party.run(1000);
+    party.seats[0].raw.throttle = 1.0;
+    party.run(3000);
+    party.seats[0].is_paused = true;
+    party.seats[0].raw.shift_up += 3;
+    let before = party.reading(0);
+    party.run(1000);
+    let after = party.reading(0);
+    assert!(after.latest.tick > before.latest.tick + 900);
+    assert_eq!(after.latest.control.throttle, 0.0);
+    assert_eq!(after.phase, Phase::Running);
+    assert!(party.speed(0) > 1.0);
+}
+
+/// Presses during a pause aren't for the car, and after a jump the counts begin again.
+#[test]
+fn only_presses_at_the_wheel_shift() {
+    let mut party = Party::new(settings());
+    party.join("Anna");
+    party.seats[0].raw.is_automatic = false;
+    party.seats[0].raw.shift_up = 40;
+    party.run(1000);
+    let gear = |party: &Party| party.reading(0).latest.gear;
+    let first = gear(&party);
+    party.seats[0].raw.throttle = 1.0;
+    party.run(2500);
+    party.seats[0].raw.shift_up += 1;
+    party.run(1500);
+    party.seats[0].raw.shift_up += 1;
+    party.run(1000);
+    let driven = gear(&party);
+    assert_eq!(driven, 3);
+    party.seats[0].is_paused = true;
+    party.seats[0].raw.shift_up += 1;
+    party.run(200);
+    party.seats[0].is_paused = false;
+    party.run(500);
+    assert_eq!(gear(&party), driven);
+    party.seats[0].raw.throttle = 0.0;
+    party.seats[0].shared.orders.wants_reset = true;
+    party.run(1000);
+    assert_eq!(gear(&party), first);
+}
+
+/// A server that says whatever a test wants.
+struct Fake {
+    online: Online,
+    version: u32,
+    now: u64,
+}
+
+impl Fake {
+    fn new() -> Fake {
+        let (request, world) = joining("Anna", "v");
+        let content = request.content;
+        let mut online = Online::new(request, world);
+        online.connect(0, 7);
+        let packets = online.take_packets();
+        let Some(ToServer::Hello { number, .. }) = ToServer::read(&packets[0].1) else { panic!("no hello") };
+        let (version, name) = (String::from("v"), String::new());
+        let proof = Proof { number, version, content, name, players: 0, most_players: 12, proof: 1 };
+        online.hear(1000, 0, &ToPlayer::Proof(proof).write());
+        online.hear(2000, 0, &ToPlayer::Accepted { number, connection: 9, place: 0, tick: 1000 }.write());
+        Fake { online, version: 0, now: 2000 }
+    }
+
+    fn tell(&mut self, board: &wire::Board) {
+        self.version += 1;
+        let parts = wire::Parts::cut(&board.write());
+        for (part, bytes) in parts.iter().enumerate() {
+            let (part, count, bytes) = (part as u8, parts.len() as u8, bytes.clone());
+            let packet = ToPlayer::Board { connection: 9, version: self.version, part, count, bytes };
+            self.online.hear(self.now, 0, &packet.write());
+        }
+        for _ in 0..5 {
+            self.now += 1000;
+            self.online.turn(self.now, Orders::new());
+        }
+    }
+}
+
+fn board(phase: wire::Phase, fates: &[wire::Fate]) -> wire::Board {
+    let entry = |(place, fate): (usize, &wire::Fate)| wire::Entry {
+        place: place as u8,
+        stage: wire::Stage::Present,
+        name: format!("P{place}"),
+        setup: [None; 8],
+        setup_number: 0,
+        is_ready: false,
+        best: None,
+        last: None,
+        fate: *fate,
+    };
+    let players = fates.iter().enumerate().map(entry).collect();
+    wire::Board { name: String::from("Fake"), phase, ends: None, go_at: 0, laps: 3, has_contact: true, players }
+}
+
+/// Without places from the server: those with more laps, then those who were quicker, then who didn't finish.
+#[test]
+fn results_have_their_order() {
+    let mut fake = Fake::new();
+    let done = |ticks, laps| wire::Fate::Finished { ticks, laps };
+    let fates = [wire::Fate::Out, done(90_000, 2), wire::Fate::Racing, done(100_000, 3), done(99_000, 3)];
+    fake.tell(&board(wire::Phase::Results, &fates));
+    let race = fake.online.news(0).race.unwrap();
+    let order: Vec<usize> = race.standings().map(|standing| standing.number).collect();
+    assert_eq!(order, [4, 3, 1, 2, 0]);
+}
+
+#[test]
+fn who_is_away_is_shown_so() {
+    let mut fake = Fake::new();
+    let mut board = board(wire::Phase::Race, &[wire::Fate::Racing, wire::Fate::Racing]);
+    board.players[1].stage = wire::Stage::Away;
+    fake.tell(&board);
+    let race = fake.online.news(0).race.unwrap();
+    let fates: Vec<race::Fate> = race.standings().map(|standing| standing.fate).collect();
+    assert_eq!(fates, [race::Fate::Racing, race::Fate::Waiting { since: 0 }]);
+}
+
+/// The display shows a new time by the count, and other news don't count.
+#[test]
+fn each_lap_is_counted() {
+    let mut fake = Fake::new();
+    let mut board = board(wire::Phase::Practice, &[wire::Fate::None]);
+    fake.tell(&board);
+    let before = fake.online.news(0).details.laps;
+    for (number, ticks) in [70_000, 69_000, 68_500].into_iter().enumerate() {
+        board.players[0].last = Some(tb_types::LapTime { ticks, is_valid: true });
+        fake.tell(&board);
+        fake.tell(&board);
+        assert_eq!(fake.online.news(0).details.laps, before + number as u64 + 1);
+    }
+}
+
+#[test]
+fn being_put_back_is_a_jump_and_the_car_can_be_driven_again() {
+    let mut party = Party::new(settings());
+    party.join("Anna");
+    party.run(1000);
+    party.seats[0].raw.throttle = 1.0;
+    party.run(5000);
+    let before = party.reading(0).latest;
+    party.seats[0].shared.orders.wants_reset = true;
+    party.run(200);
+    let after = party.reading(0).latest;
+    assert_eq!(after.epoch, before.epoch + 1);
+    assert!((after.body.position - before.body.position).length() > 10.0);
+    party.run(3000);
+    assert_eq!(party.reading(0).latest.epoch, after.epoch);
+    assert!(party.speed(0) > 5.0);
+}
+
+#[test]
+fn a_lost_connection_is_told_and_comes_back() {
+    let mut party = Party::new(settings());
+    party.join("Anna");
+    party.run(1000);
+    party.is_cut = true;
+    party.run(2500);
+    assert_eq!(party.connection(0), Connection::Lost);
+    party.is_cut = false;
+    party.run(1000);
+    assert_eq!(party.connection(0), Connection::Online);
+}
+
+#[test]
+fn a_wheel_feels_only_the_players_own_car_and_only_while_the_server_hears_them() {
+    let mut party = Party::new(Settings { practice_minutes: 1, ..settings() });
+    let feel = |party: &Party, seat: usize| party.seats[seat].online.car().feel;
+    party.join("Anna");
+    party.join("Ben");
+    assert!(feel(&party, 0).is_none());
+    party.run(1000);
+    party.seats[0].raw.throttle = 1.0;
+    party.run(3000);
+    let felt = feel(&party, 0).unwrap();
+    assert!((felt.speed - party.speed(0)).abs() < 1.0e-9 && felt.speed > 8.0);
+    assert_eq!(felt.rack_force, party.reading(0).latest.rack_force);
+    party.is_cut = true;
+    party.run(2500);
+    assert!(feel(&party, 0).is_none());
+    party.is_cut = false;
+    party.run(1000);
+    assert!(feel(&party, 0).is_some());
+    // One who watches sees a car that somebody else drives.
+    for seat in &mut party.seats {
+        seat.shared.orders.is_ready = true;
+    }
+    party.run(11_000);
+    party.join("Cleo");
+    party.run(2000);
+    assert!(party.seats[2].shared.online.as_ref().unwrap().followed.is_some());
+    assert!(feel(&party, 2).is_none());
+}
+
+#[test]
+fn reasons_for_an_end_are_told() {
+    let mut party = Party::new(settings());
+    party.join_as("Anna", "older");
+    party.run(1000);
+    let why = guest::Why::OtherVersion(String::from("v"));
+    assert_eq!(party.connection(0), Connection::Over(End::Because(why)));
+    // Nothing moves, and nobody is told that something runs.
+    assert_eq!(party.reading(0).latest.tick, 0);
+    let (request, world) = joining("Anna", "v");
+    let mut online = Online::new(request, world);
+    online.fail(String::from("no.such.place wasn't found"));
+    assert!(online.turn(1, Orders::new()).is_none());
+    assert_eq!(online.fresh_online().unwrap().connection, Connection::Over(End::NotFound(String::from("no.such.place wasn't found"))));
+    assert!(online.fresh_online().is_none());
+}
+
+#[test]
+fn a_race_is_told_as_one_against_the_computer() {
+    let mut party = Party::new(Settings { practice_minutes: 1, ..settings() });
+    for name in ["Anna", "Ben"] {
+        party.join(name);
+    }
+    party.run(1000);
+    assert!(party.reading(0).race.is_none());
+    for seat in &mut party.seats {
+        seat.shared.orders.is_ready = true;
+    }
+    party.run(3000);
+    assert_eq!(party.reading(0).race.unwrap().phase, race::Phase::Ready);
+    party.run(8000);
+    let now = party.reading(0).race.unwrap();
+    assert_eq!((now.phase, now.fate()), (race::Phase::Lights, race::Fate::Held));
+    // One who comes now watches, and sees one of the others.
+    party.join("Cleo");
+    party.seats[1].raw.throttle = 1.0;
+    party.run(8000);
+    let now = party.reading(1).race.unwrap();
+    assert_eq!((now.phase, now.place(), now.laps), (race::Phase::Racing, 1, 1));
+    assert_eq!(party.reading(0).race.unwrap().place(), 2);
+    assert_eq!(now.standings().count(), 2);
+    let online = party.seats[2].shared.online.clone().unwrap();
+    let followed = online.followed.unwrap();
+    assert_eq!(party.others(2).len(), 1);
+    party.seats[2].shared.orders.wants_recovery = true;
+    party.run(200);
+    let next = party.seats[2].shared.online.clone().unwrap().followed.unwrap();
+    assert_ne!(followed, next);
+}
+
+#[test]
+fn another_setup_leads_to_the_start() {
+    let mut party = Party::new(settings());
+    party.join("Anna");
+    party.run(1000);
+    party.seats[0].raw.throttle = 1.0;
+    party.run(3000);
+    let before = party.reading(0).latest.epoch;
+    let mut values = [None; 8];
+    values[0] = Some(0.0);
+    party.seats[0].shared.orders.next_setup = Some(values);
+    party.run(500);
+    assert!(party.reading(0).latest.epoch > before);
+    let online = party.seats[0].shared.online.clone().unwrap();
+    assert!(online.own().unwrap().setup[0].is_some());
+}
+
+#[test]
+#[unconfined]
+fn it_plays_over_real_sockets() {
+    let port = link::Port::open(0).unwrap();
+    let place = link::Place { host: String::from("localhost"), port: port.number() };
+    let (request, world) = joining("Anna", "v");
+    let session = Session::start_online(Invitation { request, world, place }, ());
+    let mut host = Host::new(settings(), hosts_world(), [1, 2], 0);
+    let start = std::time::Instant::now();
+    let mut bytes = [0; 1201];
+    let mut is_good = false;
+    while start.elapsed() < Duration::from_secs(5) && !is_good {
+        let now = start.elapsed().as_micros() as u64;
+        while let Some((length, from)) = port.receive(&mut bytes) {
+            host.hear(now, Address { ip: from.ip().octets(), port: from.port() }, &bytes[..length]);
+        }
+        host.advance(now);
+        for (to, bytes) in host.take_packets() {
+            port.send(&std::net::SocketAddrV6::new(to.ip.into(), to.port, 0, 0), &bytes);
+        }
+        let is_online = session.online().is_some_and(|online| online.connection == Connection::Online);
+        is_good = is_online && session.read().latest.tick > 300;
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(is_good);
+    // The server hears of the end.
+    session.stop(&mut Vec::new());
+    thread::sleep(Duration::from_millis(20));
+    while let Some((length, from)) = port.receive(&mut bytes) {
+        host.hear(9_000_000, Address { ip: from.ip().octets(), port: from.port() }, &bytes[..length]);
+    }
+    host.advance(9_000_000);
+    assert_eq!(host.player_count(), 0);
+}

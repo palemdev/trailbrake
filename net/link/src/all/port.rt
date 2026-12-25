@@ -1,0 +1,110 @@
+//! The server's side.
+
+use std::io::ErrorKind;
+use std::net::{Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket};
+use std::time::Duration;
+
+/// Some errors that `receive` meets are about an earlier packet. After so many in a row it gives up until the next call.
+const MOST_ERRORS: usize = 16;
+
+/// One or two sockets on the same port, which together hear IPv4 and IPv6. An IPv4 address is written as IPv6 does it,
+/// `::ffff:1.2.3.4`.
+pub struct Port {
+    /// What it sends to IPv4 goes by the last one.
+    sockets: Vec<UdpSocket>,
+    /// Whether the last one knows only IPv4.
+    has_four: bool,
+}
+
+impl Port {
+    /// Linux and macOS give an IPv6 socket the packets of IPv4 too, and Windows doesn't. Which it is shows by trying. 0
+    /// is any port that is free.
+    #[unconfined]
+    pub fn open(port: u16) -> Result<Port, String> {
+        let failed = |error: std::io::Error| format!("the UDP port {port} can't be used: {error}");
+        let mut sockets = Vec::new();
+        let mut number = port;
+        match UdpSocket::bind((Ipv6Addr::UNSPECIFIED, port)) {
+            Ok(six) => {
+                number = six.local_addr().map_err(failed)?.port();
+                sockets.push(six);
+            }
+            // Another program has it. Without this, the server would go on with IPv4 alone.
+            Err(error) if error.kind() == ErrorKind::AddrInUse => return Err(failed(error)),
+            Err(_) => {}
+        }
+        let has_four = match sockets.first() {
+            Some(six) => !hears_four(six, number),
+            None => true,
+        };
+        if has_four {
+            sockets.push(UdpSocket::bind(("0.0.0.0", number)).map_err(failed)?);
+        }
+        for socket in &sockets {
+            socket.set_nonblocking(true).map_err(failed)?;
+        }
+        Ok(Port { sockets, has_four })
+    }
+
+    #[unconfined]
+    pub fn number(&self) -> u16 {
+        match self.sockets[0].local_addr() {
+            Ok(address) => address.port(),
+            Err(_) => 0,
+        }
+    }
+
+    /// The next packet that is there: how long it is, and from whom. One that is longer than `into` is cut, or left out.
+    #[unconfined]
+    pub fn receive(&self, into: &mut [u8]) -> Option<(usize, SocketAddrV6)> {
+        for socket in &self.sockets {
+            // Windows reports here that an earlier packet didn't arrive, and packets that are too long. Neither counts.
+            for _ in 0..MOST_ERRORS {
+                match socket.recv_from(into) {
+                    Ok((length, from)) => return Some((length, as_six(from))),
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => break,
+                    Err(_) => {}
+                }
+            }
+        }
+        None
+    }
+
+    /// If it can't be sent, it is lost, as any packet may be.
+    #[unconfined]
+    pub fn send(&self, to: &SocketAddrV6, bytes: &[u8]) {
+        let four = if self.has_four { to.ip().to_ipv4_mapped() } else { None };
+        let _ = match four {
+            Some(four) => self.sockets[self.sockets.len() - 1].send_to(bytes, (four, to.port())),
+            None => self.sockets[0].send_to(bytes, to),
+        };
+    }
+}
+
+fn as_six(address: SocketAddr) -> SocketAddrV6 {
+    match address {
+        SocketAddr::V6(six) => six,
+        SocketAddr::V4(four) => SocketAddrV6::new(four.ip().to_ipv6_mapped(), four.port(), 0, 0),
+    }
+}
+
+/// Whether a packet to 127.0.0.1 arrives here.
+#[unconfined]
+fn hears_four(socket: &UdpSocket, port: u16) -> bool {
+    let Ok(other) = UdpSocket::bind(("127.0.0.1", 0)) else { return true };
+    let secret = super::secret().to_le_bytes();
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(200)));
+    if other.send_to(&secret, ("127.0.0.1", port)).is_err() {
+        return false;
+    }
+    let mut bytes = [0; 64];
+    // Others may be sending to this port already, so it looks at a few.
+    for _ in 0..8 {
+        if let Ok((length, _)) = socket.recv_from(&mut bytes) {
+            if length == 8 && bytes[..8] == secret {
+                return true;
+            }
+        }
+    }
+    false
+}

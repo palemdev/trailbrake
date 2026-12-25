@@ -22,6 +22,8 @@ pub(super) struct Seen {
     /// Off the road, nobody sees it.
     pub(super) is_there: bool,
     pub(super) snapshot: Snapshot,
+    /// As in `OtherCar`.
+    pub(super) solid: f64,
 }
 
 /// Of the last two ticks. Each turn overwrites the older one, so that this takes no memory while cars drive.
@@ -56,7 +58,7 @@ impl Others {
                 number: seen.number,
                 previous: from(&before.unwrap_or(seen).snapshot),
                 latest: from(&seen.snapshot),
-                solid: 1.0,
+                solid: seen.solid,
             });
         }
     }

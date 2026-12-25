@@ -1,10 +1,14 @@
-//! What the car's thread runs: a drive alone or a race. Both take the same orders and publish the same news.
+//! What the car's thread runs: a drive alone, a race, or a drive on a server. All take the same orders and publish the same news.
+
+use std::sync::Arc;
 
 use tb_types::{LapTimes, RawInput, Snapshot};
 use timing::Details;
+use wire::Values;
 
 use super::cockpit::{CarNow, WheelOrder};
 use super::notes::Note;
+use super::online::OnlineNow;
 use super::others::Seen;
 use super::racer::RaceNow;
 use super::runner::{NewTyres, Prepared};
@@ -13,6 +17,9 @@ use super::Timing;
 
 /// How often a car that stands still because of a pause or a fault looks for new orders, in microseconds.
 pub(super) const IDLE: u64 = 4000;
+
+/// Each with the number of the address that it goes to, or `None` for all.
+pub(super) type Packets = Vec<(Option<usize>, Vec<u8>)>;
 
 /// It is told the time and the orders and reads no clock, so that the tests can run it without a thread.
 pub(super) trait Engine {
@@ -36,6 +43,27 @@ pub(super) trait Engine {
 
     /// Without the longest step, which only the thread knows.
     fn timing(&self) -> Timing;
+
+    // What follows is only for a drive on a server.
+
+    /// The way to the server is open. `seed` is random.
+    fn connect(&mut self, _now: u64, _seed: u64) {}
+
+    /// There is none, and this says why.
+    fn fail(&mut self, _message: String) {}
+
+    /// A packet from this one of the server's addresses.
+    fn hear(&mut self, _now: u64, _from: usize, _bytes: &[u8]) {}
+
+    /// What is to be sent now.
+    fn take_packets(&mut self) -> Packets {
+        Vec::new()
+    }
+
+    /// `None` if it is as before.
+    fn fresh_online(&mut self) -> Option<Arc<OnlineNow>> {
+        None
+    }
 }
 
 /// What the main thread wants now.
@@ -44,6 +72,8 @@ pub(super) struct Orders {
     pub(super) is_paused: bool,
     pub(super) should_stop: bool,
     pub(super) new_tyres: NewTyres,
+    /// For a race on a server.
+    pub(super) is_ready: bool,
     /// How often the main thread has given its orders.
     pub(super) count: u32,
     // The rest is given once.
@@ -52,6 +82,7 @@ pub(super) struct Orders {
     pub(super) wants_recovery: bool,
     pub(super) wants_fault: bool,
     pub(super) next_car: Option<Prepared>,
+    pub(super) next_setup: Option<Values>,
     pub(super) wheel: Option<WheelOrder>,
     /// Again, after the rim ran away.
     pub(super) wants_force: bool,
@@ -63,12 +94,14 @@ impl Orders {
             raw: RawInput::NONE,
             is_paused: false,
             should_stop: false,
+            is_ready: false,
             wants_begin: false,
             new_tyres: NewTyres::Warm,
             wants_reset: false,
             wants_recovery: false,
             wants_fault: false,
             next_car: None,
+            next_setup: None,
             count: 0,
             wheel: None,
             wants_force: false,
@@ -77,8 +110,8 @@ impl Orders {
 
     /// For the car's thread.
     pub(super) fn take(&mut self) -> Orders {
-        let Orders { raw, is_paused, should_stop, new_tyres, count, .. } = *self;
-        let rest = Orders { raw, is_paused, should_stop, new_tyres, count, ..Orders::new() };
+        let Orders { raw, is_paused, should_stop, new_tyres, is_ready, count, .. } = *self;
+        let rest = Orders { raw, is_paused, should_stop, new_tyres, is_ready, count, ..Orders::new() };
         std::mem::replace(self, rest)
     }
 }
@@ -96,4 +129,6 @@ pub(super) struct News {
     pub(super) reloads: u64,
     pub(super) has_rolled_over: bool,
     pub(super) race: Option<RaceNow>,
+    /// It goes on whatever the player does.
+    pub(super) has_no_pause: bool,
 }

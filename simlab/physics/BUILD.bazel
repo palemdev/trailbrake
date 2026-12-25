@@ -6,11 +6,9 @@ rattle_binary(
     o3 = True,
     deps = [
         "//sim/car_file",
-        "//sim/math",
         "//sim/sim",
-        "//sim/timing",
         "//sim/track",
-        "//types:tb_types",
+        "//simlab/physics/drives",
         "@rattle//library/std",
     ],
 )

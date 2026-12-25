@@ -11,7 +11,7 @@ use tyre::Tread;
 use super::dice::Dice;
 use super::field::{Fate, Field, Finish, Phase, Runner};
 use super::progress::{Gates, Progress};
-use super::{Order, GRID_GAP, MOST_CARS, MOST_LAPS};
+use super::{Order, Wish, GRID_GAP, MOST_CARS, MOST_LAPS};
 
 /// In ticks, which are ms.
 const LEAST_LIGHTS: u64 = 3_000;
@@ -70,6 +70,7 @@ pub struct Race {
     grid: Vec<usize>,
     /// How long the lights stay on, in ticks.
     lights: u64,
+    has_contact: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -129,7 +130,13 @@ impl Race {
             laps,
             grid: grid.to_vec(),
             lights: LEAST_LIGHTS + Dice::new(seed).below(MORE_LIGHTS + 1),
+            has_contact: true,
         })
+    }
+
+    /// The same race, in which cars drive through each other and give no tow.
+    pub fn without_contact(self) -> Race {
+        Race { has_contact: false, ..self }
     }
 
     pub fn track(&self) -> &Track {
@@ -153,6 +160,11 @@ impl Race {
 
     pub fn laps(&self) -> u32 {
         self.laps
+    }
+
+    /// For so many ticks from the first one, all cars are held on the brakes.
+    pub fn lights(&self) -> u64 {
+        self.lights
     }
 
     /// The places from the first car on the grid to the last.
@@ -233,7 +245,11 @@ impl Race {
                 field.forget_shifts(place, &given);
             }
             let is_there = field.runners[place].is_on_road;
-            field.presences[place] = if is_there { Presence::Full } else { Presence::Absent };
+            field.presences[place] = match (is_there, self.has_contact) {
+                (false, _) => Presence::Absent,
+                (true, true) => Presence::Full,
+                (true, false) => Presence::Apart,
+            };
         }
         let Field { together, states, inputs, presences, .. } = field;
         together.step_with(&self.cars, self.track(), states, inputs, presences);
@@ -286,6 +302,9 @@ impl Race {
     fn put_one_back(&self, field: &mut Field, order: &impl Fn(usize) -> Order) {
         for place in 0..self.count() {
             let Fate::Waiting { since } = field.runners[place].fate else { continue };
+            if order(place).wish == Wish::Away {
+                continue;
+            }
             let Some(at) = self.free_place(field, place, field.tick - since) else { continue };
             let old = field.states[place].treads;
             let treads = if old.iter().all(|tread| tread.is_valid()) { old } else { self.treads(place) };

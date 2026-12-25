@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+# The sockets of the server and of the game, and the lookup of names.
+rattle_library(
+    name = "link",
+    deps = ["@rattle//library/std"],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":link",
+    proved = False,
+)

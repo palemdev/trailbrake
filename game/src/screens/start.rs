@@ -13,11 +13,13 @@ const QUIT: Id = 4;
 const SETUP: Id = 5;
 const LAPS: Id = 6;
 const RACE: Id = 7;
+const MULTIPLAYER: Id = 8;
 
 pub(super) fn page(game: &Game) -> Page {
     let mut items = vec![Item::button(DRIVE, "Drive")];
     if game.options.track.is_some() {
         items.push(Item::button(RACE, "Race").with_help("Against up to 11 opponents."));
+        items.push(Item::button(MULTIPLAYER, "Multiplayer").with_help("With others, on a server that anybody can run."));
     }
     if game.options.has_sample_page {
         items.push(Item::button(SAMPLE, "Another drive"));
@@ -41,6 +43,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
     match answer {
         Answer::Chosen(DRIVE) => Step::Drive(None),
         Answer::Chosen(RACE) => Step::Open(Screen::Race),
+        Answer::Chosen(MULTIPLAYER) => Step::Open(Screen::Multiplayer),
         Answer::Chosen(SAMPLE) => Step::Open(Screen::Sample(Sample::new(game))),
         Answer::Chosen(SETUP) => {
             game.open_setups();

@@ -3,7 +3,9 @@
 # that is ready to ship. It has no proofs, since Rattle makes programs for Linux only. docs/WINDOWS.md has the reasons.
 #
 #   tools/windows/build [OPTION]...
-#   --zip     also target/windows/Trailbrake.zip
+#   --zip     also target/windows/Trailbrake.zip and TrailbrakeServer.zip
+#
+# target/windows/TrailbrakeServer is the server, a download of its own.
 #
 # target/windows/tools gets the simulator and the tools for recordings and paths, for tools/windows/check. It takes
 # seconds, and doesn't use the queue of tools/rbuild.
@@ -16,7 +18,7 @@ wants_zip=
 for option in "$@"; do
     case $option in
         --zip) wants_zip=1 ;;
-        *) sed -n '2,10s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+        *) sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
 done
 
@@ -135,7 +137,10 @@ sed -e "s/VERSION/$version/" -e $'s/$/\r/' tools/windows/README.txt > "$ship/REA
         cat "$file"
     done
 } | LC_ALL=C sed $'s/\r*$/\r/' > "$ship/LICENCES.txt"
+echo "$version" > "$ship/program/version"
+tools/server/pack "$out/crates/trailbrake_server.exe" "$out/TrailbrakeServer" "$version" "$toolchain/llvm/LICENSE.TXT" \
+    "$toolchain/llvm/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt"
 if [ -n "$wants_zip" ]; then
-    (cd "$out" && zip -qr Trailbrake.zip Trailbrake)
+    (cd "$out" && zip -qr Trailbrake.zip Trailbrake && zip -qr TrailbrakeServer.zip TrailbrakeServer)
 fi
 echo "build: target/windows/Trailbrake is $version, $(du -sh "$ship" | cut -f1)"

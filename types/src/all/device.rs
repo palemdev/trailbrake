@@ -52,6 +52,8 @@ pub enum Event {
     Fullscreen(bool),
     /// SDL's number of the key's place on the keyboard. Repeats are left out.
     Key { scancode: u32, down: bool },
+    /// A character that was typed or pasted, printable ASCII, while the backend was asked for them. The key comes too.
+    Typed(char),
     /// By how many pixels, to the right and down. `at` is the pointer's place in pixels from the window's top left, also
     /// outside of it while a button is held. While the mouse is captured, it means nothing.
     MouseMove { x: f32, y: f32, at: [i32; 2] },

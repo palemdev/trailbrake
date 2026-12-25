@@ -60,7 +60,7 @@ pub struct RaceNow {
     /// From 3 s after the player finished or was out. A driver has the car then, if it finished.
     pub are_results_open: bool,
     /// From the first car to the last.
-    order: [Option<Standing>; MOST_CARS],
+    pub(super) order: [Option<Standing>; MOST_CARS],
 }
 
 impl RaceNow {
@@ -181,6 +181,7 @@ impl<T: RaceTape> Racer<T> {
             reloads: 0,
             has_rolled_over: is_there && sim::has_rolled_over(&field.states()[self.player]),
             race: Some(RaceNow::of(&self.contest, self.player)),
+            has_no_pause: false,
         }
     }
 
@@ -253,7 +254,7 @@ impl<T: RaceTape> Engine for Racer<T> {
         others.clear();
         for (number, runner) in self.contest.field().runners().iter().enumerate() {
             if number != self.player {
-                others.push(Seen { number, is_there: runner.is_on_road(), snapshot: *runner.snapshot() });
+                others.push(Seen { number, is_there: runner.is_on_road(), snapshot: *runner.snapshot(), solid: 1.0 });
             }
         }
     }

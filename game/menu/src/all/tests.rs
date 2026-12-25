@@ -474,3 +474,83 @@ fn the_hints_go_by_the_gamepad_in_use() {
     player.does(Event::PadRemoved(PAD));
     assert!(player.menu.device() == Device::Keyboard);
 }
+
+const FIELD: u32 = 9;
+const BACKSPACE: u32 = 42;
+
+fn with_field(text: &str) -> Page {
+    let field = Kind::Field { text: String::from(text), most: 5, empty: String::from("example.org") };
+    page(vec![Item { second: Some(String::from("Clear")), ..item(FIELD, field) }, item(1, Kind::Button)])
+}
+
+/// The page gets what was written, as its owner would do it.
+fn write(player: &mut Player, answers: Vec<Answer>) {
+    for answer in answers {
+        if let Answer::Typed(FIELD, text) = answer {
+            player.page = with_field(&text);
+        }
+    }
+}
+
+fn written_in(player: &Player) -> &str {
+    if let Kind::Field { text, .. } = &player.page.items[0].kind { text } else { "no field" }
+}
+
+#[test]
+fn a_field_takes_what_is_typed() {
+    let mut player = Player::on(with_field(""));
+    assert!(player.menu.wants_text(&player.page));
+    for character in ['a', ' ', '\n', '\u{e4}', '\u{7f}', '~', ':', '1', '2'] {
+        let answers = player.does(Event::Typed(character));
+        write(&mut player, answers);
+    }
+    assert!(written_in(&player) == "a ~:1");
+    // One goes at once, and the others only while the key is held.
+    let answers = player.does(key(BACKSPACE, true));
+    write(&mut player, answers);
+    assert!(written_in(&player) == "a ~:");
+    for _ in 0..20 {
+        let answers = player.wait(0.1);
+        write(&mut player, answers);
+    }
+    assert!(written_in(&player) == "");
+    player.does(key(BACKSPACE, false));
+    player.page = with_field("ab");
+    assert!(player.wait(5.0).is_empty());
+    assert!(player.taps(ENTER) == [Answer::Chosen(FIELD)] && player.taps(DELETE) == [Answer::Second(FIELD)]);
+}
+
+/// Or a T in a name would put the car back on the track.
+#[test]
+fn letters_have_no_other_use_while_one_writes() {
+    let mut player = Player::on(with_field("ab"));
+    for scancode in [4, W, 39, BACKSPACE, 44, 55, 99] {
+        assert!(player.uses(key(scancode, true)) && !player.uses(key(scancode, false)));
+    }
+    // F11 and the shift key mean what they always do.
+    assert!(!player.uses(key(68, true)) && !player.uses(key(225, true)));
+    player.taps(DOWN);
+    player.wait(0.0);
+    assert!(player.focus() == 1 && !player.menu.wants_text(&player.page));
+    assert!(!player.uses(key(W, true)) && !player.uses(key(BACKSPACE, true)));
+    assert!(player.does(Event::Typed('a')).is_empty());
+    player.taps(UP);
+    player.page.items[0].why_not = Some(String::from("Not now."));
+    assert!(!player.menu.wants_text(&player.page) && player.does(Event::Typed('a')).is_empty());
+}
+
+#[test]
+fn a_field_shows_its_text_or_what_could_be_there() {
+    let mut player = Player::on(with_field(""));
+    let empty = player.drawn();
+    player.page = with_field("WWWWW");
+    let full = player.drawn();
+    player.page = with_field("WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW");
+    let longer = player.drawn();
+    assert!(empty != full && full != longer);
+    for size in SIZES {
+        for quad in player.menu.quads(&player.page, size, 0.0) {
+            assert!(quad.x >= 0.0 && quad.x + quad.w <= size.0 as f32 + 0.01 && quad.y + quad.h <= size.1 as f32 + 0.01);
+        }
+    }
+}

@@ -242,7 +242,7 @@ fn an_opponent_off_the_road_is_not_there() {
         (snapshot.tick, snapshot.epoch, snapshot.body.position.x) = (tick, epoch, x);
         snapshot
     };
-    let seen = |number: usize, is_there: bool, snapshot: Snapshot| Seen { number, is_there, snapshot };
+    let seen = |number: usize, is_there: bool, snapshot: Snapshot| Seen { number, is_there, snapshot, solid: 1.0 };
     let mut others = Others::new(3);
     let mut cars = Vec::new();
     others.give(&mut cars, 0);

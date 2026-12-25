@@ -9,6 +9,8 @@ use tb_types::{Snapshot, DT};
 
 /// The cars' times are kept for each of these pieces of the race, in m.
 const PIECE: f64 = 20.0;
+/// No race is longer, in m. A server may say anything.
+const LONGEST: f64 = 1e6;
 /// A lamp comes on so often, in ticks. All of them are on before the shortest wait of 3 s ends.
 const LAMP: u64 = 500;
 /// How long the display says that the race goes on, in ticks.
@@ -30,6 +32,7 @@ struct Trail {
 
 impl Trail {
     fn go_on(&mut self, metres: f64, time: f64) {
+        let metres = metres.min(LONGEST);
         // Where it was before the first look, nobody knows.
         let (from, since) = self.last.unwrap_or((metres, f64::NAN));
         while self.times.len() as f64 * PIECE <= metres {
@@ -194,6 +197,15 @@ mod tests {
             time += 17;
         }
         standings.look(&race(until), &at(until, 0.0, 0.0), &[], LENGTH)
+    }
+
+    #[test]
+    fn a_car_that_is_nowhere_takes_no_room() {
+        let mut trail = Trail::default();
+        for metres in [-1e300, 1e300, f64::INFINITY, f64::NAN, -5.0] {
+            trail.go_on(metres, 1.0);
+            assert!(trail.times.len() <= (LONGEST / PIECE) as usize + 1);
+        }
     }
 
     fn is_near(gap: Option<f64>, seconds: f64) -> bool {

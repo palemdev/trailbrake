@@ -71,6 +71,10 @@ pub(super) fn readable(page: &Page) -> Page {
                 }
             }
             Kind::Fact(value) => tidy(value),
+            Kind::Field { text, empty, .. } => {
+                tidy(text);
+                tidy(empty);
+            }
             _ => {}
         }
     }
@@ -191,6 +195,22 @@ impl Drawing<'_> {
                 self.canvas.disc(x, y, grid.scale * 9.0, colour);
                 let text = written(*value, *step, unit);
                 self.write_across(right, middle, Align::Right, TEXT, right - left - BAR - 16.0, &text, colour);
+            }
+            Kind::Field { text, empty, .. } => {
+                let (left, wide) = column(width, 1, 0);
+                self.write_across(PAD, middle, Align::Left, TEXT, left - PAD - 16.0, &item.label, colour);
+                self.panel(left - 10.0, top + 5.0, wide + 10.0, height - 10.0, 5.0, faded(INK, if has_focus { 0.16 } else { 0.08 }));
+                let room = wide - 20.0;
+                let (word, colour) = if text.is_empty() { (empty, faded(QUIET, 0.7)) } else { (text, colour) };
+                self.write_across(left, middle, Align::Left, TEXT, room, word, colour);
+                if has_focus && can_be_used {
+                    // The next character comes here.
+                    let grid = self.place.grid;
+                    let capital = self.canvas.fitting(text, grid.scale * TEXT, grid.scale * room);
+                    let end = left + self.canvas.measure(text, capital) / grid.scale + 3.0;
+                    let mark = grid.area(end, middle - 10.0, 2.0, 20.0);
+                    self.canvas.fill(Area { w: grid.line(2.0), ..mark }, AMBER);
+                }
             }
             Kind::Row(columns) => self.columns(&item.label, columns, middle, TEXT, colour, colour),
             Kind::Cells(cells) => {

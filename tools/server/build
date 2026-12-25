@@ -1,0 +1,29 @@
+#!/bin/bash
+# Builds the server for Linux: target/server/linux/TrailbrakeServer is a folder that is ready to ship. It is one static
+# program for any 64-bit x86 processor, made with stock Rust on Linux or a Mac, and without proofs. The servers for
+# Windows and macOS come with tools/windows/build and tools/macos/build.
+#
+#   tools/server/build [--zip]
+#
+# Not for AVX2: a build for that drove wrongly under emulation, and the server compares its reference drives with
+# `--check`. In a container this runs it: docker run --rm --platform linux/amd64 -v FOLDER:/s:ro busybox /s/trailbrake-server --check
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+case "$#${1:-}" in 0 | 1--zip) ;; *) sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
+rust=1.100.1 # as for Windows and macOS
+target=x86_64-unknown-linux-musl
+# Rustup's Rust, since a system's own one has no other targets.
+rustc=$(rustup which --toolchain "$rust" rustc 2> /dev/null) && PATH=$(dirname "$rustc"):$PATH
+[ -d "$(rustc --print sysroot)/lib/rustlib/$target" ] || {
+    echo "server/build: run: rustup toolchain install $rust --profile minimal --target $target" >&2
+    exit 1
+}
+version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
+[ -z "$(git status --porcelain)" ] || version="$version, changed"
+out=$PWD/target/server/linux
+rm -rf "$out"
+mkdir -p "$out/crates"
+STOCK_OUT=$out/crates STOCK_FLAGS="--target $target -C linker=rust-lld -C overflow-checks=on -C panic=abort" sim/stock.sh build
+tools/server/pack "$out/crates/trailbrake_server" "$out/TrailbrakeServer" "$version"
+[ -z "${1:-}" ] || (cd "$out" && zip -qr ../TrailbrakeServer-linux.zip TrailbrakeServer)
+echo "server/build: target/server/linux/TrailbrakeServer is $version, $(du -sh "$out/TrailbrakeServer" | cut -f1)"

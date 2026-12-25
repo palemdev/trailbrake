@@ -2,11 +2,13 @@
 //!
 //! Each screen has a file of its own in `screens/`. To add one, write its file, add it to `Screen`, and open it from
 //! another one's `answer`. A screen gives a new `Page` whenever it is asked, from what is true then, and says with a
-//! `Step` where to go on. The car waits as long as any is open.
+//! `Step` where to go on. The car waits as long as any is open, or rolls on with nobody at the wheel on a server.
 
 mod controls;
 mod end_race;
 mod laps;
+mod multiplayer;
+mod online;
 mod pause;
 mod player;
 mod quit;
@@ -26,13 +28,17 @@ use crate::game::Game;
 use input::Devices;
 use menu::{Answer, Device, Id, Item, Menu, Page, Place};
 use race::Phase as RacePhase;
-use session::{RaceNow, Reading};
+use session::{Connection, RaceNow, Reading};
 use ::settings::Sheet;
 use tb_types::{Aids, CarInfo, Command, Event, Phase, Quad, Texture};
 
 pub enum Screen {
     Start,
     Pause(pause::Pause),
+    /// Whom to drive with.
+    Multiplayer,
+    /// On the way to a server, or after the connection has ended.
+    Connecting,
     Settings(Sheet),
     /// The steering wheel's.
     Wheel,
@@ -103,6 +109,7 @@ impl Screen {
                 player.pass(frame_time)
             }
             Screen::Lap(name) => laps::pass(name, game),
+            Screen::Connecting => online::pass_connecting(game),
             Screen::Settings(sheet) => {
                 sheet.pass(frame_time);
                 Step::Stay
@@ -115,6 +122,8 @@ impl Screen {
         match self {
             Screen::Start => start::page(game),
             Screen::Pause(pause) => pause.page(game),
+            Screen::Multiplayer => multiplayer::page(game),
+            Screen::Connecting => online::connecting(game),
             Screen::Settings(sheet) => settings::page(sheet, game),
             Screen::Wheel => game.wheel.desk.page(),
             Screen::Setups { is_driving } => setups::page(*is_driving, game),
@@ -135,6 +144,8 @@ impl Screen {
         match self {
             Screen::Start => start::answer(answer, game),
             Screen::Pause(_) => pause::answer(answer, game),
+            Screen::Multiplayer => multiplayer::answer(answer, game),
+            Screen::Connecting => online::answer_connecting(answer, game),
             Screen::Settings(sheet) => settings::answer(sheet, answer, game),
             Screen::Wheel => wheel::answer(answer, game),
             Screen::Setups { .. } => setups::answer(answer, game),
@@ -270,6 +281,28 @@ impl Pages {
         self.open(Screen::Start);
     }
 
+    /// Above the start screen. `is_asking` if the game is on the way to a server already.
+    pub fn open_multiplayer(&mut self, is_asking: bool) {
+        self.open_start_screen();
+        self.open(Screen::Multiplayer);
+        if is_asking {
+            self.open(Screen::Connecting);
+        }
+    }
+
+    /// Whether the player writes something now.
+    pub fn wants_text(&self, game: &Game) -> bool {
+        self.stack.last().is_some_and(|open| self.menu.wants_text(&open.screen.page(game)))
+    }
+
+    /// The server has gone or doesn't want the player, whatever page is open.
+    pub fn notice_connection(&mut self, game: &Game) {
+        let is_over = game.online().is_some_and(|now| matches!(now.connection, Connection::Over(_)));
+        if is_over && !self.stack.iter().any(|open| matches!(open.screen, Screen::Connecting)) {
+            self.open_multiplayer(true);
+        }
+    }
+
     /// Whether no drive has begun, though other pages may be open above the start screen.
     pub fn has_start_screen(&self) -> bool {
         self.stack.first().is_some_and(|open| matches!(open.screen, Screen::Start))
@@ -402,7 +435,7 @@ impl Pages {
                 true
             }
             Command::Quit | Command::Leave => false,
-            Command::Reset if !self.is_open() && game.is_race_on() => {
+            Command::Reset if !self.is_open() && game.is_race_on() && !game.is_online() => {
                 self.open(Screen::EndRace(end_race::Next::Race));
                 true
             }

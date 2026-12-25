@@ -35,6 +35,11 @@ On a MacBook Pro with an M1 Pro and macOS 26.7:
 
 "Automatic" quality is low at 70% here, as on every graphics card without memory of its own. This one can do more.
 
-## Not in this plan
+## The download for others
 
-A download for others. The app is signed for the Mac that built it only, and needs its version of macOS or a newer one. Others would need a signature by a paid Apple developer account, and Apple's check.
+What `tools/macos/build` makes is signed for that Mac only, and needs its version of macOS or a newer one. `tools/release/macos` makes the app for others:
+
+- `build` takes SDL's own release instead of Homebrew's, and sets macOS 12 as the oldest system. It checks that no part needs a newer one. Then `tools/macos/check` can try the app.
+- `sign` signs it with the owner's "Developer ID Application" certificate, sends it to Apple for its automatic check, attaches the answer, and puts `target/release/macos/Trailbrake` together. `sign --without-apple` leaves Apple out, to try the rest.
+
+It has only run on macOS 26 so far. That it starts on macOS 12 to 15 is what its parts say, and nobody has tried it.

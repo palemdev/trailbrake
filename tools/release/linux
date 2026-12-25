@@ -1,50 +1,84 @@
 #!/bin/bash
 # Makes target/release/linux/Trailbrake, the proved game with all that it needs, for others to play on Linux.
+#
+#   tools/release/linux           from Rattle's build, on the Linux PC
+#   tools/release/linux --stock   from stock Rust, without proofs, also on a Mac: tools/release/stock-linux builds it
+#
 # SDL is Valve's build from the Steam runtime, since the one of this machine only runs on the newest systems.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
 
+stock=
+case "$#${1:-}" in 0) ;; 1--stock) stock=1 ;; *) sed -n '2,6s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
+
 sdl=3.4.20+ds-1+steamrt3.1+bsrt3.1
 sdl_hash=1d07e3be2247de92e72cde28976b766ecb889adb06233c989c3c3cded76ebe98
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/trailbrake/sdl-$sdl.deb
-if [ ! -e "$cache" ]; then
-    curl -fsSL --create-dirs -o "$cache.new" \
-        "https://repo.steampowered.com/steamrt3/apt/pool/main/libs/libsdl3/libsdl3-0_${sdl}_amd64.deb"
-    mv "$cache.new" "$cache"
-fi
-echo "$sdl_hash  $cache" | sha256sum --check --quiet || { rm -f "$cache"; exit 1; }
+decor=0.2.2-1~steamrt3.1+bsrt3.1
+decor_hash=44c6af33449def020f9c4ed7fb6b7be77a6abe7a6f05157e6abbd110372d8641
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/trailbrake
+
+fetch() { # FILE HASH PATH: a package of the Steam runtime
+    if [ ! -e "$1" ]; then
+        curl -fsSL --create-dirs -o "$1.new" "https://repo.steampowered.com/steamrt3/apt/pool/main/$3"
+        mv "$1.new" "$1"
+    fi
+    # The sha256sum of macOS can't check by itself.
+    [ "$(sha256sum < "$1" | cut -d ' ' -f 1)" = "$2" ] || { rm -f "$1"; echo "release/linux: $3 has the wrong hash" >&2; exit 1; }
+}
+fetch "$cache/sdl-$sdl.deb" "$sdl_hash" "libs/libsdl3/libsdl3-0_${sdl}_amd64.deb"
+fetch "$cache/libdecor-$decor.deb" "$decor_hash" "libd/libdecor-0/libdecor-0-0_${decor}_amd64.deb"
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-tools/rbuild build //game //backend:shaders > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
+if [ -n "$stock" ]; then
+    tools/release/stock-linux target/linux-stock > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
+    game=target/linux-stock/game shaders=target/linux-stock/shaders
+else
+    tools/rbuild build //game //backend:shaders > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
+    game=bazel-bin/game/game shaders=bazel-bin/backend/shaders
+fi
 
 version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || version="$version, changed"
 out=$PWD/target/release/linux
 ship=$out/Trailbrake
 rm -rf "$out"
-mkdir -p "$ship/program/shaders" "$out/sdl"
-bsdtar -xOf "$cache" data.tar.xz | bsdtar -xf - -C "$out/sdl"
+mkdir -p "$ship"/program/{shaders,older} "$out/sdl"
+for package in "$cache/sdl-$sdl.deb" "$cache/libdecor-$decor.deb"; do
+    bsdtar -xOf "$package" data.tar.xz | bsdtar -xf - -C "$out/sdl"
+done
 
-install -m 755 bazel-bin/game/game "$ship/program/game"
+install -m 755 "$game" "$ship/program/game"
 install -m 755 "$(realpath "$out"/sdl/usr/lib/x86_64-linux-gnu/libSDL3.so.0)" "$ship/program/libSDL3.so.0"
-install -m 644 bazel-bin/backend/shaders/*.spv "$ship/program/shaders/"
+# For systems whose own is older than 0.2: start-linux decides.
+install -m 755 "$(realpath "$out"/sdl/usr/lib/x86_64-linux-gnu/libdecor-0.so.0)" "$ship/program/older/libdecor-0.so.0"
+install -m 644 "$shaders"/*.spv "$ship/program/shaders/"
 cp -r content "$ship/program/content"
 echo "$version" > "$ship/program/version"
 install -m 755 tools/release/start-linux "$ship/Trailbrake"
 printf '[[actions]]\nname = "play"\npath = "Trailbrake"\n' > "$ship/.itch.toml"
 sed "s/VERSION/$version/" tools/release/README-linux.txt > "$ship/README.txt"
 {
-    echo "Trailbrake is under the MIT License. It contains SDL 3 and the library of Rattle. All licences are below."
+    library="the library of Rattle"
+    [ -z "$stock" ] || library="the Rust standard library"
+    echo "Trailbrake is under the MIT License. It contains SDL 3, libdecor and $library. All licences are below."
     printf '\n\n======== Trailbrake ========\n\n'
     cat LICENSE
     printf '\n\n======== SDL ========\n\n'
     cat "$out/sdl/usr/share/doc/libsdl3-0/copyright"
-    printf '\n\n======== Rattle ========\n\n'
-    cat .claude/skills/rattle/{NOTICE,LICENSE}
+    printf '\n\n======== libdecor ========\n\n'
+    cat "$out/sdl/usr/share/doc/libdecor-0-0/copyright"
+    if [ -n "$stock" ]; then
+        source tools/windows/versions.sh
+        printf '\n\n======== Rust ========\n\n'
+        cat "$toolchain"/rust/share/doc/rust/licenses/{MIT,Apache-2.0}.txt
+    else
+        printf '\n\n======== Rattle ========\n\n'
+        cat .claude/skills/rattle/{NOTICE,LICENSE}
+    fi
 } > "$ship/LICENCES.txt"
 rm -rf "$out/sdl"
 
-newest=$(objdump -T "$ship"/program/{game,libSDL3.so.0} | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
-[ "$newest" = GLIBC_2.34 ] || { echo "release/linux: it needs $newest now, and README-linux.txt says 2.34" >&2; exit 1; }
+newest=$(objdump -T "$ship"/program/{game,libSDL3.so.0,older/libdecor-0.so.0} | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+[ "$(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -n 1)" = GLIBC_2.34 ] || { echo "release/linux: it needs $newest now, and README-linux.txt says 2.34" >&2; exit 1; }
 echo "release/linux: target/release/linux/Trailbrake is $version, $(du -sh "$ship" | cut -f1)"

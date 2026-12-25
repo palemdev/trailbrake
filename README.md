@@ -25,7 +25,7 @@ tools/macos/setup    # once: gets SDL, MoltenVK, the shader compiler and Rust 1.
 tools/macos/build    # makes target/macos/Trailbrake.app
 ```
 
-It uses stock Rust, so this build has no proofs. [docs/MACOS.md](docs/MACOS.md) has the details.
+It uses stock Rust, so this build has no proofs. [docs/MACOS.md](docs/MACOS.md) has the details. With Docker, a Mac also builds the game for Linux without proofs, by `tools/release/linux --stock`.
 
 ### On Linux, with proofs
 
@@ -40,7 +40,7 @@ tools/rbuild quick //simlab   # compile and run the headless simulator, without 
 
 ### For Windows
 
-The game for Windows is built on Linux, also with stock Rust and without proofs. [docs/WINDOWS.md](docs/WINDOWS.md) has the details.
+The game for Windows is built on Linux or a Mac, also with stock Rust and without proofs. [docs/WINDOWS.md](docs/WINDOWS.md) has the details.
 
 ### A server for several players
 

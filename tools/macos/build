@@ -61,7 +61,7 @@ echo "== the game"
 game_crates "$out/crates" "${flags[@]}"
 # Copies, which find each other beside the program, whatever Homebrew does later.
 frameworks=$app/Contents/Frameworks
-for library in "$brew/opt/sdl3/lib/libSDL3.0.dylib" "$brew/opt/molten-vk/lib/libMoltenVK.dylib"; do
+for library in "${TRAILBRAKE_SDL:-$brew/opt/sdl3/lib/libSDL3.0.dylib}" "$brew/opt/molten-vk/lib/libMoltenVK.dylib"; do
     name=$(basename "$library")
     cp -L "$library" "$frameworks/$name"
     chmod 755 "$frameworks/$name"
@@ -98,7 +98,7 @@ iconutil --convert icns --output "$app/Contents/Resources/Trailbrake.icns" "$out
 sed -e "s/@VERSION@/$version/" -e "s/@NUMBERS@/$(echo "$date" | tr - .)/" -e "s/@SYSTEM@/$MACOSX_DEPLOYMENT_TARGET/" \
     tools/macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"
-# Signed for this Mac only. Others need an Apple developer's signature.
+# Signed for this Mac only. For others, tools/release/macos signs it again.
 codesign --force --sign - "$app/Contents/MacOS/game"  2> /dev/null
 codesign --force --sign - "$app" 2> /dev/null
 codesign --verify --deep --strict "$app"

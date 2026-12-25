@@ -3,9 +3,10 @@
 #
 #   tools/publish                     checks and builds everything, asks, and uploads
 #   tools/publish --approved COMMIT   the same without asking, for an agent that the owner told to release this commit
-#   tools/publish --windows-only --approved COMMIT
-#                                     only the Windows version, from a Mac, for as long as the Linux PC is away. There is no
-#                                     Rattle there, so tools/macos/check takes the place of ci.sh, and nothing is proved.
+#   tools/publish --from-mac --approved COMMIT
+#                                     Windows, Linux and macOS, from a Mac, for as long as the Linux PC is away. There is no
+#                                     Rattle there, so tools/macos/check and tools/release/check-linux take the place of
+#                                     ci.sh, and nothing is proved.
 #   tools/publish --local             only makes target/release/Trailbrake{,Server}-{windows,linux}.zip, and contacts nobody
 #
 # It uploads what is on GitHub's main, and nothing if the page is open to everybody. Then it posts the newest section of
@@ -43,34 +44,54 @@ push_servers() {
     butler push target/server/linux/TrailbrakeServer "$page:server-linux-alpha" --userversion "${version#alpha }"
 }
 
-publish_windows() {
-    # As tools/windows/build names it.
-    version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
-    grep -aq "$version" target/windows/Trailbrake/README.txt || stop "the Windows version isn't $version"
+# Everything that an upload from a Mac needs, so that it doesn't stop half way.
+check_logins() {
+    xcrun notarytool history --keychain-profile trailbrake > /dev/null 2>&1 ||
+        stop "there is no login for Apple: xcrun notarytool store-credentials trailbrake"
+    [ -s ~/.config/trailbrake/discord-webhook ] || stop "there is no ~/.config/trailbrake/discord-webhook"
+    docker info > /dev/null 2>&1 || stop "Docker isn't running"
+}
+
+publish_from_mac() {
+    version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)" # as the builds name it
+    tools/release/linux --stock
+    tools/release/check-linux
+    is_unchanged
+    tools/release/macos sign
+    grep -aqxF "Trailbrake, $version" <(tr -d '\r' < target/windows/Trailbrake/README.txt) || stop "the Windows version isn't $version"
+    [ "$(cat target/release/linux/Trailbrake/program/version)" = "$version" ] || stop "the Linux version isn't $version"
+    [ "$(cat target/release/macos/Trailbrake/Trailbrake.app/Contents/Resources/version)" = "$version" ] || stop "the Mac version isn't $version"
     butler validate --platform windows --arch amd64 target/windows/Trailbrake
+    butler validate --platform linux --arch amd64 target/release/linux/Trailbrake
+    butler validate --platform osx --arch amd64 target/release/macos/Trailbrake # it knows no other processor for a Mac
     validate_servers
-    [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed meanwhile"
+    is_unchanged
     is_restricted || stop "the page isn't restricted any more"
     butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
+    butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
+    butler push target/release/macos/Trailbrake "$page:mac-alpha" --userversion "${version#alpha }"
     push_servers
     butler status "$page"
     tools/release/announce "${version#alpha }" ||
         echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
 }
+is_unchanged() {
+    [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed meanwhile"
+}
 
 # Functions, and the last line calls the main one, so that no part of this file does anything by itself.
 main() {
-    local_only= approved= windows_only=
-    if [ "${1:-}" = --windows-only ]; then
-        windows_only=1
+    local_only= approved= from_mac=
+    if [ "${1:-}" = --from-mac ]; then
+        from_mac=1
         shift
-        [ $# = 2 ] && [ "$(uname -s)" = Darwin ] || stop "--windows-only needs --approved COMMIT and a Mac"
+        [ $# = 2 ] && [ "$(uname -s)" = Darwin ] || stop "--from-mac needs --approved COMMIT and a Mac"
     fi
     case "$#${1:-}" in
         0) ;;
         1--local) local_only=1 ;;
         2--approved) approved=$2 ;;
-        *) sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+        *) sed -n '2,14s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
     esac
     if [ -z "$local_only" ]; then
         [ -n "$approved" ] || [ -t 0 ] || stop "it needs the owner to confirm, or --approved COMMIT"
@@ -80,10 +101,9 @@ main() {
         git fetch -q origin main
         [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "this isn't the main of GitHub"
         is_restricted || stop "the page https://${page%/*}.itch.io/${page#*/} doesn't exist or isn't restricted"
-        local channel=linux
-        [ -z "$windows_only" ] || channel=windows
+        [ -z "$from_mac" ] || check_logins
         # The version of an upload ends with its commit.
-        last=$(butler status "$page:$channel-alpha" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9a-f]{7,40}' | cut -d ' ' -f 2) ||
+        last=$(butler status "$page:windows-alpha" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9a-f]{7,40}' | cut -d ' ' -f 2) ||
             stop "itch.io doesn't say what the last release was"
         [ -n "$(news HEAD)" ] && [ "$(news HEAD)" != "$(news "$last")" ] ||
             stop "docs/NEWS.md doesn't say what is new since $last"
@@ -95,8 +115,8 @@ main() {
         echo "== All tests, which takes a few minutes"
         log=target/publish.txt
         mkdir -p target
-        if [ -n "$windows_only" ]; then
-            { tools/macos/build && tools/macos/check; } > "$log" 2>&1 ||
+        if [ -n "$from_mac" ]; then
+            { tools/release/macos build && tools/macos/check; } > "$log" 2>&1 ||
                 { tail -n 20 "$log" >&2; stop "the Mac's checks failed, see $log"; }
         else
             ./ci.sh > "$log" 2>&1 || { tail -n 20 "$log" >&2; stop "ci.sh failed, see $log"; }
@@ -104,8 +124,8 @@ main() {
     fi
     tools/windows/build
     tools/server/build
-    if [ -n "$windows_only" ]; then
-        publish_windows
+    if [ -n "$from_mac" ]; then
+        publish_from_mac
         exit
     fi
     tools/release/linux
@@ -121,7 +141,7 @@ main() {
     butler validate --platform windows --arch amd64 target/windows/Trailbrake
     butler validate --platform linux --arch amd64 target/release/linux/Trailbrake
     validate_servers
-    [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed meanwhile"
+    is_unchanged
     is_restricted || stop "the page isn't restricted any more"
     if [ -z "$approved" ]; then
         read -rp "Upload $version to $page? Type yes: " answer

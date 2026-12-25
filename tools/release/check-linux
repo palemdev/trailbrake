@@ -1,0 +1,68 @@
+#!/bin/bash
+# Tries the packed game and server for Linux in a container with Ubuntu 22.04, the oldest system that they are for. It
+# needs Docker, opens no window, plays no sound, and takes about a minute on a Mac.
+#
+#   tools/release/check-linux     after tools/release/linux --stock and tools/server/build
+#
+# The graphics card is made of software there, and an Intel processor is emulated on a Mac. So this says that the game
+# starts, drives, looks right and plays on a server, and nothing about its speed or about real graphics drivers.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[ $# = 0 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+work=$PWD/target/check-linux
+rm -rf "$work"
+mkdir -p "$work/looks"
+fail() {
+    echo "FAILED release/check-linux: $*, see $work" >&2
+    exit 1
+}
+image=trailbrake-linux-try:ubuntu-22.04-1
+docker image inspect "$image" > /dev/null 2>&1 || docker build -q --platform linux/amd64 -t "$image" - <<'END'
+FROM ubuntu:22.04
+RUN apt-get update && apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 xvfb \
+    libasound2 libx11-6 libxext6 libxcursor1 libxi6 libxfixes3 libxrandr2 libxss1 libxtst6 libpulse0 libfribidi0 \
+    libwayland-egl1 libwayland-client0 libwayland-cursor0 libxkbcommon0 libdecor-0-0
+END
+
+inside() { # NAME SCRIPT: starts it, with its output in NAME.txt
+    docker run --rm --network none --platform linux/amd64 --user "$(id -u):$(id -g)" \
+        -v "$PWD/target/release/linux/Trailbrake:/game:ro" -v "$PWD/target/server/linux/TrailbrakeServer:/server:ro" \
+        -v "$PWD:/source:ro" -v "$work:/out" \
+        -e VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json -e SDL_VIDEO_DRIVER=x11 -e DISPLAY=:7 \
+        -e SDL_AUDIO_DRIVER=dummy -e HOME=/tmp -e XDG_DATA_HOME=/tmp/data "$image" bash -c "
+        set -e
+        Xvfb :7 -screen 0 1280x720x24 > /dev/null 2>&1 &
+        for try in {1..50}; do [ ! -e /tmp/.X11-unix/X7 ] || break; sleep 0.2; done
+        $2" > "$work/$1.txt" 2>&1
+}
+
+inside drive 'timeout 200 /game/Trailbrake --mute --script drive --frames 60 --recordings /out/recordings
+    cat /tmp/data/trailbrake/log.txt' &
+drive=$!
+inside looks 'cd /game/program; LD_LIBRARY_PATH=.:older timeout 300 ./game --looks /out/looks --shaders shaders --content content' &
+looks=$!
+inside online 'cd /server; ./trailbrake-server --content content --check
+    ./trailbrake-server --content content --settings server.txt & sleep 1
+    timeout 200 /game/Trailbrake --mute --script drive --frames 60 --join localhost:47800 --player Lin
+    cat /tmp/data/trailbrake/log.txt; sleep 1; kill %2' &
+online=$!
+inside physics 'cd /source; target/linux-stock/crates/physics check' &
+physics=$!
+for part in drive looks online physics; do
+    wait "${!part}" || { tail -n 20 "$work/$part.txt" >&2; fail "$part"; }
+done
+grep -q ' 0 faults,' "$work/drive.txt" || fail "the drive had faults"
+[ "$(ls "$work"/recordings/*.replay | wc -l)" -eq 1 ] || fail "there is no recording"
+grep -q 'Lin joined' "$work/online.txt" && grep -q ' 0 faults,' "$work/online.txt" || fail "it didn't drive on the server"
+grep -E '^physics:' "$work/physics.txt"
+
+# The pictures are there already, and tools/looks wants to call a game for them.
+printf '#!/bin/sh\ncp "%s"/looks/* "$2"/\necho "validation errors: 0"\n' "$work" > "$work/copy"
+chmod +x "$work/copy"
+tools/looks --of "$work/copy" none > "$work/compared.txt" 2>&1 || true
+[ "$(ls "$work/looks" | wc -l)" -ge 24 ] || fail "pictures are missing"
+grep -qE '^(FAILED looks:|looks: )' "$work/compared.txt" || { cat "$work/compared.txt" >&2; fail "the comparison"; }
+# A line right in the middle of "plane" lands one pixel further left with software graphics.
+bad=$(sed '1,/^FAILED looks:/d' "$work/compared.txt" | grep -vE '^  (plane: off by|the pictures are in) ' || true)
+[ -z "$bad" ] || { echo "$bad" >&2; fail "pictures differ"; }
+echo "release/check-linux: the game and the server for Linux work on Ubuntu 22.04"

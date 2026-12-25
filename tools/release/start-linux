@@ -24,7 +24,15 @@ fi
 name="Trailbrake $(cat "$here/program/version")"
 { echo "$name"; uname -srm; } > "$log"
 cd "$here/program" || exit 1
-LD_LIBRARY_PATH="$here/program${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./game --name "$name" --content content \
+# SDL needs libdecor 0.2 for windows on Wayland, and Ubuntu 22.04 has 0.1. The system's own fits its desktop better, so
+# the one in the download only helps out where that is missing or too old.
+libraries=$here/program
+if LD_LIBRARY_PATH="$libraries${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd -r ./libSDL3.so.0 2>&1 |
+    grep -qE 'libdecor-0\.so\.0 => not found|undefined symbol: libdecor_'; then
+    libraries=$libraries:$here/program/older
+    echo "with the libdecor of the download" >> "$log"
+fi
+LD_LIBRARY_PATH="$libraries${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./game --name "$name" --content content \
     --shaders shaders --data "$data" "$@" >> "$log" 2>&1
 status=$?
 [ "$status" = 0 ] || tell "The game stopped (code $status).

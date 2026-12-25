@@ -3,8 +3,9 @@
 
 rust=1.100.1 # as for Windows
 packages=(sdl3 molten-vk vulkan-headers shaderc librsvg)
-# Homebrew's libraries are made for the system that they were installed on.
-MACOSX_DEPLOYMENT_TARGET=$(sw_vers -productVersion | cut -d. -f1).0
+# Homebrew's libraries are made for the system that they were installed on. tools/release/macos sets an older system, and
+# an SDL that runs there.
+MACOSX_DEPLOYMENT_TARGET=${TRAILBRAKE_MACOS:-$(sw_vers -productVersion | cut -d. -f1).0}
 export MACOSX_DEPLOYMENT_TARGET
 
 out=$PWD/target/macos

@@ -1,0 +1,88 @@
+#!/bin/bash
+# Makes target/release/macos/Trailbrake, the game for others to play on a Mac with Apple's processor, from macOS 12 on.
+#
+#   tools/release/macos build    builds target/macos/Trailbrake.app for such systems, for tools/macos/check to try
+#   tools/release/macos sign     signs that app, lets Apple check it, and puts the folder together
+#   tools/release/macos sign --without-apple
+#                                the same without Apple's check, to try it. Other Macs refuse to open that app.
+#
+# The signature needs a "Developer ID Application" certificate in the keychain. Apple's check needs a login, which
+# `xcrun notarytool store-credentials trailbrake` keeps in the keychain too.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+sdl=3.4.22 # as for Windows
+sdl_hash=9f5e89a9280b25ed82fc74f647d56fc75e5aac10da3e79851db43c9725365231
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/trailbrake/SDL3-$sdl
+oldest=12.0
+built=$PWD/target/macos/Trailbrake.app
+out=$PWD/target/release/macos
+ship=$out/Trailbrake
+app=$ship/Trailbrake.app
+
+stop() {
+    echo "release/macos: $*" >&2
+    exit 1
+}
+
+# SDL's own release, since Homebrew's runs only on the newest macOS.
+fetch_sdl() {
+    [ ! -e "$cache/ready" ] || return 0
+    rm -rf "$cache"
+    mkdir -p "$cache/disk"
+    curl -fsSL -o "$cache/sdl.dmg" "https://github.com/libsdl-org/SDL/releases/download/release-$sdl/SDL3-$sdl.dmg"
+    [ "$(shasum -a 256 "$cache/sdl.dmg" | cut -d ' ' -f 1)" = "$sdl_hash" ] || stop "this SDL has the wrong hash"
+    hdiutil attach -quiet -nobrowse -readonly -mountpoint "$cache/disk" "$cache/sdl.dmg"
+    lipo "$cache/disk/SDL3.xcframework/macos-arm64_x86_64/SDL3.framework/Versions/A/SDL3" -thin arm64 \
+        -output "$cache/libSDL3.0.dylib"
+    cp "$cache/disk/LICENSE.txt" "$cache/LICENSE.txt"
+    hdiutil detach -quiet "$cache/disk"
+    touch "$cache/ready"
+}
+
+case "${1:-} ${2:-}" in
+    "build ")
+        fetch_sdl
+        TRAILBRAKE_MACOS=$oldest TRAILBRAKE_SDL=$cache/libSDL3.0.dylib tools/macos/build
+        for file in "$built"/Contents/MacOS/* "$built"/Contents/Frameworks/*; do
+            needs=$(vtool -show-build "$file" | awk '$1 == "minos" {print $2}' | sort -V | tail -n 1)
+            [ "$(printf '%s\n' "$needs" "$oldest" | sort -V | tail -n 1)" = "$oldest" ] || stop "$file needs macOS $needs"
+        done
+        exit
+        ;;
+    "sign ") with_apple=1 ;;
+    "sign --without-apple") with_apple= ;;
+    *) sed -n '2,11s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+
+[ -d "$built" ] && [ -e "$cache/ready" ] || stop "run tools/release/macos build first"
+who=$(security find-identity -v -p codesigning | awk '/"Developer ID Application:/ {print $2; exit}')
+[ -n "$who" ] || stop "there is no Developer ID Application certificate in the keychain"
+version=$(cat "$built/Contents/Resources/version")
+rm -rf "$out"
+mkdir -p "$ship"
+ditto "$built" "$app"
+# From the inside out. Without the secure time and the hardened runtime, Apple refuses it.
+for file in "$app"/Contents/Frameworks/*.dylib "$app/Contents/MacOS/game" "$app"; do
+    codesign --force --options runtime --timestamp --sign "$who" "$file"
+done
+codesign --verify --deep --strict "$app"
+if [ -n "$with_apple" ]; then
+    ditto -c -k --keepParent "$app" "$out/apple.zip"
+    xcrun notarytool submit "$out/apple.zip" --keychain-profile trailbrake --wait --timeout 30m | tee "$out/apple.txt"
+    grep -q 'status: Accepted' "$out/apple.txt" || stop "Apple didn't accept it. Ask notarytool for the log of this id"
+    xcrun stapler staple "$app"
+    spctl --assess --type execute --verbose "$app"
+fi
+printf '[[actions]]\nname = "play"\npath = "Trailbrake.app"\n' > "$ship/.itch.toml"
+sed "s/VERSION/$version/" tools/release/README-macos.txt > "$ship/README.txt"
+rust=$(dirname "$(dirname "$(rustup which --toolchain 1.100.1 rustc)")")/share/doc/rust/licenses
+{
+    echo "Trailbrake is under the MIT License. It contains SDL 3, MoltenVK and the Rust standard library. All licences are below."
+    printf '\n\n======== Trailbrake ========\n\n'
+    cat LICENSE
+    for file in "$cache/LICENSE.txt" "$(brew --prefix)/opt/molten-vk/LICENSE" "$rust"/{MIT,Apache-2.0}.txt; do
+        printf '\n\n======== %s ========\n\n' "${file#"$HOME/"}"
+        cat "$file"
+    done
+} > "$ship/LICENCES.txt"
+echo "release/macos: target/release/macos/Trailbrake is $version, $(du -sh "$ship" | cut -f1 | tr -d ' ')"

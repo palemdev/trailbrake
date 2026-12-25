@@ -86,7 +86,7 @@ It covers NVIDIA only. Among the first testers there should be an AMD and an Int
 [ITCH.md](ITCH.md) has the steps and the page's text, and `tools/publish` checks, builds and uploads.
 
 - **Channels:** `windows-alpha` and `linux-alpha`. The version is the date and the commit, and the game shows the same one.
-- **Linux:** `tools/release/linux` packs the proved game. It needs glibc 2.34, so Ubuntu 22.04 or later, and a processor with AVX2. SDL is Valve's build from the Steam runtime, since Arch's only runs on the newest systems.
+- **Linux:** `tools/release/linux` packs the proved game, or with `--stock` one without proofs that a Mac can build. It needs glibc 2.34, so Ubuntu 22.04 or later, and a processor with AVX2. SDL is Valve's build from the Steam runtime, since Arch's only runs on the newest systems. It needs libdecor 0.2, which Ubuntu 22.04 doesn't have, so that comes along and is used only where the system's own is too old. Without it, the game didn't start there in a container.
 
 **Done when** a second person has installed it from the link without help.
 

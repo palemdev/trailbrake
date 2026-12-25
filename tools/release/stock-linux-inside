@@ -1,0 +1,55 @@
+#!/bin/bash
+# The part of tools/release/stock-linux that runs in its container: /source is the repository, and /out gets the game.
+set -euo pipefail
+cd /source
+cc=x86_64-linux-gnu-gcc
+# As in Rattle, an overflow is a panic, and a panic ends the program.
+flags=(--target x86_64-unknown-linux-gnu -C "linker=$cc" -C overflow-checks=on -C panic=abort)
+echo "== the simulation"
+STOCK_OUT=/out/crates STOCK_FLAGS="${flags[*]}" sim/stock.sh build
+
+echo "== the backend"
+objects=()
+for source in backend/src/*.c; do
+    object=/out/objects/$(basename "$source" .c).o
+    "$cc" -std=c17 -O2 -fno-omit-frame-pointer -fPIC -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes \
+        -Wmissing-prototypes -Ibackend/include -I/sdl -I/vulkan -c "$source" -o "$object"
+    objects+=("$object")
+done
+# SDL comes with the game and Vulkan with the graphics driver. To link, libraries with the names that we call are enough.
+library() { # PREFIX NAME
+    x86_64-linux-gnu-nm --undefined-only "${objects[@]}" | awk '{print $2}' | grep "^$1" | sort -u |
+        sed 's/.*/void &(void) {}/' > "/out/objects/$2.c"
+    "$cc" -shared -fPIC -Wl,-soname,"$2" "/out/objects/$2.c" -o "/out/objects/$2"
+}
+library SDL_ libSDL3.so.0
+library vk libvulkan.so.1
+
+echo "== the game"
+# From the lowest crate up, as in tools/windows/build.
+crates=(tb_backend:backend/tb_backend model:game/model view:game/view canvas:game/canvas hud:game/hud menu:game/menu
+    input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk
+    audio:game/audio session:game/session store:game/store
+    laps:game/laps settings:game/settings setups:game/setups)
+flags+=(--edition 2024 -L /out/crates --out-dir /out/crates -C opt-level=3 -A dead_code)
+below=()
+for library in /out/crates/lib*.rlib; do
+    crate=$(basename "$library" .rlib)
+    below+=(--extern "${crate#lib}=$library")
+done
+for entry in "${crates[@]}"; do
+    crate=${entry%%:*} source=${entry#*:}
+    root=$source/src/stock.rs
+    if [ -e "$source/stock.py" ]; then
+        "$source/stock.py" "/out/crates/$crate"
+        root=/out/crates/$crate/stock.rs
+    fi
+    rustc "${flags[@]}" "${below[@]}" --crate-type rlib --crate-name "$crate" "$root"
+    below+=(--extern "$crate=/out/crates/lib$crate.rlib")
+done
+libraries=()
+for object in "${objects[@]}" /out/objects/libSDL3.so.0 /out/objects/libvulkan.so.1; do
+    libraries+=(-C "link-arg=$object")
+done
+rustc "${flags[@]}" "${below[@]}" --crate-name game game/src/main.rs "${libraries[@]}" -C link-arg=-lm -C link-arg=-lpthread
+mv /out/crates/game /out/game

@@ -20,7 +20,7 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 ## How it looks, and how fast it draws
 
-- `tools/looks` draws the car and the track from 22 fixed places and compares them with `game/looks`. `game/check.sh` runs it too. If a picture changed, look at the three files that it names. If the change is wanted, run `tools/looks --accept` and commit the new pictures by themselves, at most once for each merge into `main`.
+- `tools/looks` draws the car and the track from 24 fixed places and compares them with `game/looks`. `game/check.sh` runs it too. If a picture changed, look at the three files that it names. If the change is wanted, run `tools/looks --accept` and commit the new pictures by themselves, at most once for each merge into `main`.
 - `tools/offscreen bazel-bin/game/game --measure` says how long the graphics card takes for an image, over a lap and at each of those places. It needs no window or monitor, and takes seconds. Compare only these times: while one plays, a card with little to do slows down, and an RTX 3080 then took 4.4 ms for an image that takes it 0.3 ms at most.
 
 ## Test versions for the owner

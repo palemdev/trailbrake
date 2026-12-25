@@ -63,7 +63,7 @@ pub(super) fn write(values: &Values, unknown: &[Unknown]) -> Vec<u8> {
                     writer.words(section, row.name, name);
                 }
             }
-            Range::Percent { .. } => writer.number(section, row.name, values.number(setting)),
+            Range::Percent { .. } | Range::Count { .. } => writer.number(section, row.name, values.number(setting)),
         }
     }
     for control in Control::ALL {
@@ -112,7 +112,7 @@ fn take(reader: &mut Reader<'_>) -> Values {
         let number = match row.range {
             Range::Switch => reader.choice_or(section, row.name, &SWITCH, row.default as usize) as f64,
             Range::Choice { names, .. } => reader.choice_or(section, row.name, names, row.default as usize) as f64,
-            Range::Percent { least, most, .. } => reader.number_or(section, row.name, row.default, least, most),
+            Range::Percent { least, most, .. } | Range::Count { least, most } => reader.number_or(section, row.name, row.default, least, most),
         };
         values.set(setting, number);
     }

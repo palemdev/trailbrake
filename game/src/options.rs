@@ -20,7 +20,7 @@ usage: game [OPTION]...
   --car FILE       the car to drive; F5 reads it again
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
                    this is given more than once
-  --race N         race against 1 to 11 opponents: the start screen has a race beside the drive alone
+  --race N         race against 1 to 11 opponents, whatever the settings say
   --laps N         how many laps a race has, up to 20: 3 if left out
   --strength N     of the opponents, from 0 to 100: 70 if left out
   --window         open in a window, whatever the settings say; F11 changes it at any time
@@ -66,17 +66,16 @@ pub enum Task {
     Looks(String),
 }
 
-/// What a race is like.
+/// What `--race` says of races, in place of the settings.
 pub struct RaceOptions {
-    pub opponents: usize,
-    pub laps: u32,
-    /// From 0 to 100.
-    pub strength: f64,
+    pub opponents: u64,
+    pub laps: u64,
+    pub strength: u64,
 }
 
 pub struct Options {
     pub task: Task,
-    /// `None` offers no races.
+    /// `None` leaves it to the settings.
     pub race: Option<RaceOptions>,
     /// Of images without a window, in pixels.
     pub size: Option<(u32, u32)>,
@@ -269,9 +268,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         options.track = track.or(DEFAULT_TRACK.map(|file| format!("{content}/tracks/{file}")));
     }
     options.race = opponents.map(|count| RaceOptions {
-        opponents: count as usize,
-        laps: laps as u32,
-        strength: strength as f64,
+        opponents: count,
+        laps,
+        strength,
     });
     if options.track.is_none() && options.race.is_some() {
         return Err(String::from("--race needs a track"));

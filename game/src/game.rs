@@ -3,14 +3,15 @@
 
 use crate::bodywork::{Models, Problem};
 use crate::files::{self, stem, Making, NewCar};
-use crate::notice::{Notice, BRIEF, LONG, SHORT};
+use crate::notice::{Notice, LONG, SHORT};
 use crate::options::Options;
 use crate::painter::{graphics, Look, Painted, Painter, Seen};
-use crate::racing::{self, Prepared, Ring};
+use crate::racing::{self, GridPlace, Prepared, RaceOptions, Ring};
 use crate::recording::{self, Label, Writer};
 use crate::rumble::Rumble;
 use crate::screens::{ordinal, Shown};
 use crate::sound::Sound;
+use crate::standings::Standings;
 use crate::wheel::Wheel;
 use crate::worn::Worn;
 use crate::{complain, say};
@@ -108,6 +109,7 @@ pub struct Game<'a> {
     pub laps: Laps,
     /// The ghost's lap and its time.
     against: Option<(laps::Rival, u64)>,
+    standings: Standings,
     /// The session's latest.
     notes: Vec<Note>,
     /// What the notices say as long as it holds.
@@ -185,6 +187,7 @@ impl<'a> Game<'a> {
             has_track,
             laps,
             against: None,
+            standings: Standings::new(),
             notes: Vec::new(),
             lasting: None,
             was_locked: false,
@@ -272,7 +275,7 @@ impl<'a> Game<'a> {
     }
 
     fn prepared(&mut self) -> Result<Prepared, String> {
-        let (Some(race), Some(path), Some(track)) = (&self.options.race, &self.options.track, self.painter.track()) else {
+        let (Some(path), Some(track)) = (&self.options.track, self.painter.track()) else {
             return Err(String::from("there is no track for it"));
         };
         if !matches!(self.reload, Reload::Idle) {
@@ -286,7 +289,7 @@ impl<'a> Game<'a> {
         self.races += 1;
         // Tests want the same race again.
         let seed = if self.options.script.is_some() { self.races } else { racing::some_seed() };
-        ring.prepare(race, &own, new_tyres(self.settings.present()), seed, &self.options.name)
+        ring.prepare(&race_options(self.settings.present()), &own, new_tyres(self.settings.present()), seed, &self.options.name)
     }
 
     /// The old session stops completely before the new one starts.
@@ -338,14 +341,21 @@ impl<'a> Game<'a> {
     fn dress_opponents(&mut self, backend: &mut Backend) {
         let path = racing::opponents_car(&self.options.cars);
         let mut look = None;
+        let mut heard = None;
         if !self.painter.has_rivals() && car_file(self.options, self.file) != path {
             // They look like the player's car if this fails.
             match files::read_car(&path, &self.models) {
                 Ok(NewCar { info, shapes, .. }) => match self.painter.prepare(backend, &info, shapes, None) {
-                    Ok(prepared) => look = Some(prepared),
+                    Ok(prepared) => (look, heard) = (Some(prepared), Some(info)),
                     Err(error) => complain(&format!("the graphics card doesn't take the opponents' car ({error:?})")),
                 },
                 Err(message) => complain(&message),
+            }
+        }
+        // The later races keep the first one's.
+        if !self.painter.has_rivals() {
+            if let Some(sound) = &mut self.sound {
+                sound.change_opponents(heard.as_ref().unwrap_or(&self.info));
             }
         }
         self.painter.show_rivals(look);
@@ -704,9 +714,6 @@ impl<'a> Game<'a> {
         }
         if let Some(race) = &self.race {
             say(&format!("Race: {:?} at tick {}, place {}", race.phase, reading.latest.tick, race.place()));
-            if race.phase == RacePhase::Racing {
-                self.notice.show(self.painter.hud(), String::from("Go!"), BRIEF);
-            }
         }
     }
 
@@ -851,7 +858,8 @@ impl<'a> Game<'a> {
         // On a page, the one in the hand may not be the one that drives.
         let pad = devices.pad().or(if own.phase == Phase::Running { None } else { devices.pads().last().map(|pad| pad.0) });
         self.rumble.feed(backend, pad, &own.latest, own.phase, frame_time);
-        self.sound.as_mut().and_then(|sound| sound.feed(backend, shown, frame_time))
+        let others: &[OtherCar] = if self.has_guest { &[] } else { &self.others };
+        self.sound.as_mut().and_then(|sound| sound.feed(backend, shown, others, frame_time))
     }
 
     /// The car of this frame, with its display unless that is hidden.
@@ -881,11 +889,15 @@ impl<'a> Game<'a> {
             });
         }
         let has_ghost = self.settings.present().is_on(Setting::Ghost);
+        let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
+        let standings = &mut self.standings;
+        let race_view = reading.race.map(|race| standings.look(&race, &reading.latest, &self.others, length));
         let seen = match shown {
             Some(Shown { reading, aids, is_automatic, .. }) if self.has_guest => Seen {
                 reading,
                 laps: reading.laps,
                 race: Race::NONE,
+                race_view: None,
                 ghost: None,
                 others: &[],
                 aids: *aids,
@@ -898,6 +910,7 @@ impl<'a> Game<'a> {
                 reading,
                 laps: own.times,
                 race: race_of(&own),
+                race_view,
                 ghost: own.ghost.filter(|_| has_ghost).map(|(car, there)| self.ghost(reading, car, there)),
                 others: &self.others,
                 aids: self.aids(),
@@ -981,6 +994,20 @@ fn race_of(shown: &laps::Shown) -> Race {
         laps::Rival::Earlier => Rival::Earlier,
     });
     Race { rival, gap: shown.gap, sector }
+}
+
+/// What the next race is like.
+fn race_options(values: &Values) -> RaceOptions {
+    RaceOptions {
+        opponents: values.number(Setting::Opponents) as usize,
+        laps: values.number(Setting::RaceLaps) as u32,
+        strength: values.number(Setting::Strength),
+        grid: match values.choice(Setting::GridPlace) {
+            0 => GridPlace::Back,
+            1 => GridPlace::Middle,
+            _ => GridPlace::Front,
+        },
+    }
 }
 
 /// How warm the tyres of the next new set are.

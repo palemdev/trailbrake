@@ -10,7 +10,7 @@ use math::clamp_finite;
 use tb_types::{Snapshot, SurfaceKind, GRAVITY, KMH_PER_M_S, RPM_PER_RAD_S};
 
 /// Linear, and only for what is worse than amber says.
-const RED: Colour = [1.0, 0.07, 0.04, 1.0];
+pub(super) const RED: Colour = [1.0, 0.07, 0.04, 1.0];
 /// A tyre that is too cold for its full grip. One that is too hot is amber.
 pub(super) const BLUE: Colour = [0.12, 0.42, 1.0, 1.0];
 /// What a wheel stands on, behind its picture.

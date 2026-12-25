@@ -34,6 +34,11 @@ impl Ring {
         let circuit = Circuit::read(Arc::new(track), &car, &line, &origin).map_err(|error| format!("{LINE}: {error}"))?;
         Ok(Ring { files, circuit })
     }
+
+    /// The people's car.
+    pub fn car(&self) -> sim::Car {
+        car_file::parse_car(self.files.car.text()).unwrap()
+    }
 }
 
 pub fn files(track: &str, car: &str, line: FileHash) -> Result<CircuitFiles, String> {
@@ -115,16 +120,19 @@ pub fn header(ring: &Ring, cars: usize, laps: u32, seed: u64) -> Header {
     }
 }
 
+pub fn course_of(track: &track::Track) -> driver::Course {
+    driver::Course::new(track.info().length, |distance| {
+        let track::Centre { position, forward, left, width_left, width_right, .. } = track.centre(distance);
+        driver::Station { distance, position, forward, left, width_left, width_right }
+    })
+}
+
 /// Drives a calculated line at 0.9 of the grip and looks at nobody, so there is trouble. Whenever it has stood for 5 s,
 /// it asks to be put back.
 fn reckless(ring: &Ring) -> impl FnMut(&Contest) -> Vec<Order> {
-    let car = car_file::parse_car(ring.files.car.text()).unwrap();
+    let car = ring.car();
     let limits = Limits::of(&car);
-    let track = ring.circuit.track();
-    let course = driver::Course::new(track.info().length, |distance| {
-        let track::Centre { position, forward, left, width_left, width_right, .. } = track.centre(distance);
-        driver::Station { distance, position, forward, left, width_left, width_right }
-    });
+    let course = course_of(ring.circuit.track());
     let plan = Plan::new(&course, &limits, &Style { grip: 0.9, ..Style::FAST });
     let mut own = Driver::new(&limits, &sim::info(&car), Hands::QUICK, DT);
     let mut stood = 0;

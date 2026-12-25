@@ -159,6 +159,7 @@ fn the_names_and_defaults_are_these() {
         [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = behind\nghost = on\nframe_rate = on\nwheel_force = on\n\n\
         [sound]\nvolume = 100\nengine = 100\ntyres = 100\n\n\
         [controls]\nrumble = 100\nmouse_speed = 100\n\n\
+        [race]\nopponents = 7\nlaps = 3\nstrength = 70\ngrid = back\n\n\
         [keys]\nleft = 4, 80\nright = 7, 79\nthrottle = 26, 82\nbrake = 22, 81\nshift_up = 8\nshift_down = 20\n\
         back_on_the_track = 23\nback_to_the_start = 21\npause = 19\nnext_camera = 6\nabs = 30\ntraction_control = 31\n\
         automatic_shifting = 32\nmouse_steering = 16\n\n\
@@ -174,6 +175,9 @@ fn the_names_and_defaults_are_these() {
         let found = read_text(&format!("[display]\n{words}\n"));
         assert!(found.complaint.is_none() && found.values.choice(setting) == place);
     }
+    let found = read_text("[race]\nopponents = 11\nlaps = 20\nstrength = 0\ngrid = front\n");
+    let race = [Setting::Opponents, Setting::RaceLaps, Setting::Strength, Setting::GridPlace];
+    assert!(found.complaint.is_none() && race.map(|setting| found.values.number(setting)) == [11.0, 20.0, 0.0, 2.0]);
     let found = read_text("[driving]\nnew_tyres = cold\n");
     assert!(found.complaint.is_none() && found.values.choice(Setting::NewTyres) == 1);
 }

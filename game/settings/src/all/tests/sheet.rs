@@ -1,4 +1,4 @@
-use super::super::{Names, Setting, Settings, Sheet};
+use super::super::{change, race_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -82,6 +82,19 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
             }
         }
     }
+    // Those of a race have a page of their own.
+    for item in race_items(&settings) {
+        let before = settings.clone();
+        let answer = match &item.kind {
+            Kind::Choice { at, .. } => Answer::Picked(item.id, at + 1),
+            Kind::Slider { value, step, .. } => Answer::Moved(item.id, value - step),
+            _ => panic!(),
+        };
+        seen += 1;
+        assert!(change(&answer, &mut settings) && settings.present() != before.present());
+        assert!(change(&Answer::Second(item.id), &mut settings) && settings.present() == before.present());
+    }
+    assert!(!change(&Answer::Back, &mut settings) && !change(&Answer::Chosen(1), &mut settings));
     assert!(seen == Setting::ALL.len());
     for answer in [Answer::Back, Answer::Go] {
         assert!(!sheet.answer(&answer, &mut settings, false));

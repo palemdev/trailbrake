@@ -8,6 +8,7 @@ use crate::painter::{graphics, turn_to};
 use crate::picture;
 use crate::stage::Stage;
 use math::{vec3, Quat, Vec3, LEFT};
+use session::OtherCar;
 use sim::Observer;
 use tb_types::{ControlInput, Graphics, Plane, Quality, Road, Snapshot};
 use track::Piece;
@@ -32,6 +33,8 @@ pub struct View {
     speed: f64,
     /// How far a ghost is ahead of the car, and to its left.
     ghost: Option<Place>,
+    /// The same for the other cars of a race.
+    others: &'static [Place],
     /// Above the ground in m, with the nose up by this angle.
     jump: Option<(f64, f64)>,
     pub has_display: bool,
@@ -64,12 +67,47 @@ fn still(name: &'static str) -> View {
         brake: 0.0,
         speed: 0.0,
         ghost: None,
+        others: &[],
         jump: None,
         has_display: false,
         graphics: None,
         is_made_up: false,
     }
 }
+
+const fn ahead(distance: f64, offset: f64) -> Place {
+    Place { distance, offset }
+}
+
+/// The grid in front of the last car.
+const GRID: [Place; 11] = [
+    ahead(8.0, 6.0),
+    ahead(16.0, 0.0),
+    ahead(24.0, 6.0),
+    ahead(32.0, 0.0),
+    ahead(40.0, 6.0),
+    ahead(48.0, 0.0),
+    ahead(56.0, 6.0),
+    ahead(64.0, 0.0),
+    ahead(72.0, 6.0),
+    ahead(80.0, 0.0),
+    ahead(88.0, 6.0),
+];
+
+/// All as close as they can be, which is the most work for the graphics card.
+const PACK: [Place; 11] = [
+    ahead(0.0, 2.4),
+    ahead(0.0, 4.8),
+    ahead(-5.0, 0.0),
+    ahead(-5.0, 2.4),
+    ahead(-5.0, 4.8),
+    ahead(-10.0, 0.0),
+    ahead(-10.0, 2.4),
+    ahead(-10.0, 4.8),
+    ahead(-15.0, 0.0),
+    ahead(-15.0, 2.4),
+    ahead(-15.0, 4.8),
+];
 
 fn on(quality: Quality) -> Option<Graphics> {
     Some(Graphics { quality: Some(quality), scale: None })
@@ -139,6 +177,13 @@ pub fn views() -> Vec<View> {
             camera: beside(vec3(-9.0, 4.0, 14.0), vec3(30.0, 0.0, 0.0), 60.0),
             ..still("far")
         },
+        View { place: at(60.0, -3.0), others: &GRID, ..still("grid") },
+        View {
+            place: at(140.0, -2.4),
+            camera: beside(vec3(6.5, 3.4, 1.6), vec3(-1.0, 2.0, -0.1), 55.0),
+            others: &PACK,
+            ..still("pack")
+        },
     ]
 }
 
@@ -196,6 +241,12 @@ pub fn set_up(stage: &mut Stage, view: &View) -> Result<Snapshot, String> {
         }
         None => None,
     };
+    let mut others = Vec::with_capacity(view.others.len());
+    for (number, by) in view.others.iter().enumerate() {
+        let latest = stand(stage, point + facing * by.distance + left * by.offset)?;
+        others.push(OtherCar { number, previous: latest, latest, solid: 1.0 });
+    }
+    stage.others = others;
     stand(stage, point)
 }
 

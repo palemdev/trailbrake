@@ -7,6 +7,7 @@ rattle_binary(
     deps = [
         "//sim/car_file",
         "//sim/driver",
+        "//sim/elementary",
         "//sim/math",
         "//sim/race",
         "//sim/race/tape",

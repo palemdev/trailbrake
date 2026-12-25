@@ -13,7 +13,8 @@
 //!
 //! All numbers are little-endian. A Place is x, y and z as f32, in m, and a Direction is the same with length 1. A Wheel
 //! is the Place of its centre at rest, its radius f32 and its width f32. The materials are those of `material` below, with
-//! numbers of the file's own, so that neither the game's nor the graphics card's can change what a file means.
+//! numbers of the file's own, so that neither the game's nor the graphics card's can change what a file means. One of them
+//! is the livery: paint that has another colour on another car. The file gives it the colour of the player's.
 //!
 //! The axes are the car's: x forward, y left, z up. Places are from its centre of mass. The points of `steering_wheel` are
 //! from that wheel's centre, and those of a tyre, a rim and a caliper from the centre of their wheel, which is a left one
@@ -33,7 +34,7 @@ use tb_types::{Finish, Material, Shape};
 /// The file starts with "TBCM", whose first letter is the lowest byte.
 const MAGIC: u32 = 0x4d43_4254;
 /// Counts up when the format changes.
-const VERSION: u16 = 1;
+const VERSION: u16 = 2;
 /// More than this is refused before anything is allocated.
 pub const MOST_BYTES: usize = 20_000_000;
 const MOST_VERTICES: u32 = 300_000;
@@ -64,6 +65,8 @@ const PARTS: [&str; 12] = [
 pub struct Model {
     pub places: Places,
     pub parts: Parts<Shape>,
+    /// The colour of all paint that may have another one, and of nothing else.
+    pub livery: [f32; 3],
 }
 
 /// In m from the body's centre of mass, in the car's axes.
@@ -121,6 +124,7 @@ pub struct WheelParts<T> {
 /// What the table says of the triangles of one finish.
 struct Piece {
     finish: Finish,
+    is_livery: bool,
     vertices: u32,
     indices: u32,
 }
@@ -146,6 +150,7 @@ pub fn read_model(bytes: &[u8]) -> Result<Model, String> {
     }
     let places = read_places(from)?;
     let table = read_table(from, vertices, indices)?;
+    let livery = livery_of(&table)?;
 
     let expected = vertices as u64 * VERTEX_BYTES + indices as u64 * INDEX_BYTES;
     let left = from.remaining() as u64;
@@ -179,7 +184,7 @@ pub fn read_model(bytes: &[u8]) -> Result<Model, String> {
         front: WheelParts { tyre: next()?, rim: next()?, caliper: next()? },
         rear: WheelParts { tyre: next()?, rim: next()?, caliper: next()? },
     };
-    Ok(Model { places, parts })
+    Ok(Model { places, parts, livery })
 }
 
 /// The same shape for the car's other side: left and right change places, and it still winds counterclockwise.
@@ -199,6 +204,26 @@ pub fn mirrored(shape: &Shape) -> Shape {
     Shape { vertices, indices }
 }
 
+/// The one colour of the livery. Whoever paints a car knows its vertices by that, so nothing else may have it.
+fn livery_of(table: &[Vec<Piece>]) -> Result<[f32; 3], String> {
+    let mut livery = None;
+    for piece in table.iter().flatten().filter(|piece| piece.is_livery) {
+        if livery.is_some_and(|colour| colour != piece.finish.colour) {
+            return Err(String::from("the livery has two colours"));
+        }
+        livery = Some(piece.finish.colour);
+    }
+    let Some(livery) = livery else { return Err(String::from("the model has no livery")) };
+    let is_taken = |piece: &Piece| !piece.is_livery && piece.finish == Finish { colour: livery, ..LIVERY };
+    if table.iter().flatten().any(is_taken) {
+        return Err(String::from("something else has the livery's colour"));
+    }
+    Ok([livery[0] as f32, livery[1] as f32, livery[2] as f32])
+}
+
+/// Of any colour.
+const LIVERY: Finish = Finish::new(Material::Paint, [0.0, 0.0, 0.0]);
+
 /// The game's material for a number in the file. `MATERIALS` in `convert.py` is the same list.
 fn material(number: u8) -> Option<Material> {
     match number {
@@ -210,6 +235,7 @@ fn material(number: u8) -> Option<Material> {
         5 => Some(Material::Metal),
         6 => Some(Material::Glass),
         7 => Some(Material::Steel),
+        8 => Some(LIVERY.material),
         _ => None,
     }
 }
@@ -309,7 +335,7 @@ fn read_piece(from: &mut Reader, name: &str) -> Result<Piece, String> {
     if indices == 0 || indices % 3 != 0 {
         return Err(format!("`{name}` has {indices} indices, which make no triangles"));
     }
-    Ok(Piece { finish: Finish::new(material, colour), vertices, indices })
+    Ok(Piece { finish: Finish::new(material, colour), is_livery: found == 8, vertices, indices })
 }
 
 fn read_vertices(from: &mut Reader, pieces: &[Piece], name: &str) -> Result<Shape, String> {

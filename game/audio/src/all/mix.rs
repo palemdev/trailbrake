@@ -9,7 +9,7 @@ const BENT: f64 = 0.8;
 const ATTACK: f64 = 0.0008;
 const RELEASE: f64 = 0.18;
 /// Brings the engine at full load to about 18 dB below the loudest sound there can be.
-const ENGINE: f64 = 0.21;
+pub const ENGINE: f64 = 0.21;
 
 pub struct Mix {
     rumble: Filter,
@@ -53,7 +53,7 @@ impl Mix {
 }
 
 /// The same up to `BENT`, and then ever less, up to 1.
-fn bent(x: f64) -> f64 {
+pub fn bent(x: f64) -> f64 {
     let over = x.abs() - BENT;
     if over <= 0.0 {
         return x;

@@ -23,9 +23,13 @@ pub enum Setting {
     TyreVolume,
     Rumble,
     MouseSpeed,
+    Opponents,
+    RaceLaps,
+    Strength,
+    GridPlace,
 }
 
-pub(super) const COUNT: usize = 17;
+pub(super) const COUNT: usize = 21;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -47,6 +51,10 @@ impl Setting {
         Setting::TyreVolume,
         Setting::Rumble,
         Setting::MouseSpeed,
+        Setting::Opponents,
+        Setting::RaceLaps,
+        Setting::Strength,
+        Setting::GridPlace,
     ];
 
     /// In `ALL`.
@@ -212,6 +220,38 @@ impl Setting {
                 range: Range::Percent { least: 25.0, most: 400.0, step: 5.0 },
                 default: 100.0,
             },
+            Setting::Opponents => Row {
+                tab: Tab::Race,
+                name: "opponents",
+                label: "Opponents",
+                help: "All of them drive the standard car.",
+                range: Range::Count { least: 1.0, most: 11.0 },
+                default: 7.0,
+            },
+            Setting::RaceLaps => Row {
+                tab: Tab::Race,
+                name: "laps",
+                label: "Laps",
+                help: "A lap takes about two and a half to three minutes.",
+                range: Range::Count { least: 1.0, most: 20.0 },
+                default: 3.0,
+            },
+            Setting::Strength => Row {
+                tab: Tab::Race,
+                name: "strength",
+                label: "Strength",
+                help: "How much of the tyres' grip the opponents use. Some are a little quicker than others.",
+                range: Range::Percent { least: 0.0, most: 100.0, step: 5.0 },
+                default: 70.0,
+            },
+            Setting::GridPlace => Row {
+                tab: Tab::Race,
+                name: "grid",
+                label: "Your place at the start",
+                help: "",
+                range: Range::Choice { names: &["back", "middle", "front"], labels: &["At the back", "In the middle", "At the front"] },
+                default: 0.0,
+            },
         }
     }
 }
@@ -225,9 +265,12 @@ pub(super) enum Tab {
     Display,
     Sound,
     Controls,
+    /// Has a page of its own, from which a race begins.
+    Race,
 }
 
 impl Tab {
+    /// Those on the page with the settings.
     pub(super) const ALL: [Tab; 4] = [Tab::Driving, Tab::Display, Tab::Sound, Tab::Controls];
 
     pub(super) fn label(self) -> &'static str {
@@ -236,6 +279,7 @@ impl Tab {
             Tab::Display => "Display",
             Tab::Sound => "Sound",
             Tab::Controls => "Controls",
+            Tab::Race => "Race",
         }
     }
 
@@ -246,6 +290,7 @@ impl Tab {
             Tab::Display => "display",
             Tab::Sound => "sound",
             Tab::Controls => "controls",
+            Tab::Race => "race",
         }
     }
 }
@@ -256,6 +301,8 @@ pub(super) enum Range {
     /// `names` are for the file.
     Choice { names: &'static [&'static str], labels: &'static [&'static str] },
     Percent { least: f64, most: f64, step: f64 },
+    /// A whole number.
+    Count { least: f64, most: f64 },
 }
 
 pub(super) struct Row {
@@ -280,6 +327,7 @@ impl Row {
                 math::clamp(value.round(), 0.0, (names.len() as f64 - 1.0).max(0.0))
             }
             Range::Percent { least, most, .. } => math::clamp(value, least, most),
+            Range::Count { least, most } => math::clamp(value.round(), least, most),
         }
     }
 }

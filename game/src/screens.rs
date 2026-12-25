@@ -10,6 +10,7 @@ mod laps;
 mod pause;
 mod player;
 mod quit;
+mod race_page;
 mod results;
 mod sample;
 mod settings;
@@ -44,6 +45,8 @@ pub enum Screen {
     Stopped,
     /// Whether to quit.
     Quit,
+    /// What the next race is like.
+    Race,
     /// Whether to end a race, for this.
     EndRace(end_race::Next),
     /// Of a race.
@@ -117,6 +120,7 @@ impl Screen {
             Screen::Setups { is_driving } => setups::page(*is_driving, game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(game),
+            Screen::Race => race_page::page(game),
             Screen::EndRace(next) => end_race::page(*next),
             Screen::Results => results::page(game),
             Screen::Laps => laps::page(game),
@@ -136,6 +140,7 @@ impl Screen {
             Screen::Setups { .. } => setups::answer(answer, game),
             Screen::Stopped => stopped::answer(answer),
             Screen::Quit => quit::answer(answer),
+            Screen::Race => race_page::answer(answer, game),
             Screen::EndRace(next) => end_race::answer(*next, answer, game),
             Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),

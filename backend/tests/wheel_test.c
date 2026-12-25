@@ -56,7 +56,9 @@ bool SDL_IsJoystickHaptic(SDL_Joystick *joystick) {
 
 SDL_Haptic *SDL_OpenHapticFromJoystick(SDL_Joystick *joystick) {
     check_thread();
-    CHECK(SDL_JoystickConnected(joystick));
+    CHECK(SDL_GetJoystickID(joystick) != 0); // nobody has closed it
+    // As SDL does if somebody has just pulled the plug.
+    if (!SDL_JoystickConnected(joystick)) return NULL;
     if (atomic_load(&refuses_open)) return NULL;
     CHECK(atomic_fetch_add(&opens, 1) == atomic_load(&closes));
     return (SDL_Haptic *)&a_device;

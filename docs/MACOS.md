@@ -35,7 +35,9 @@ On a MacBook Pro with an M1 Pro and macOS 26.7:
 
 "Automatic" quality is low at 70% here, as on every graphics card without memory of its own. This one can do more.
 
-## The download for others
+## A download for others
+
+The owner decided on 2026-12-25 that none goes online for now. The script for one is there, but Apple has never checked its app.
 
 What `tools/macos/build` makes is signed for that Mac only, and needs its version of macOS or a newer one. `tools/release/macos` makes the app for others:
 

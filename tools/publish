@@ -4,7 +4,7 @@
 #   tools/publish                     checks and builds everything, asks, and uploads
 #   tools/publish --approved COMMIT   the same without asking, for an agent that the owner told to release this commit
 #   tools/publish --from-mac --approved COMMIT
-#                                     Windows, Linux and macOS, from a Mac, for as long as the Linux PC is away. There is no
+#                                     Windows and Linux from a Mac, for as long as the Linux PC is away. There is no
 #                                     Rattle there, so tools/macos/check and tools/release/check-linux take the place of
 #                                     ci.sh, and nothing is proved.
 #   tools/publish --local             only makes target/release/Trailbrake{,Server}-{windows,linux}.zip, and contacts nobody
@@ -46,8 +46,6 @@ push_servers() {
 
 # Everything that an upload from a Mac needs, so that it doesn't stop half way.
 check_logins() {
-    xcrun notarytool history --keychain-profile trailbrake > /dev/null 2>&1 ||
-        stop "there is no login for Apple: xcrun notarytool store-credentials trailbrake"
     [ -s ~/.config/trailbrake/discord-webhook ] || stop "there is no ~/.config/trailbrake/discord-webhook"
     docker info > /dev/null 2>&1 || stop "Docker isn't running"
 }
@@ -56,20 +54,15 @@ publish_from_mac() {
     version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)" # as the builds name it
     tools/release/linux --stock
     tools/release/check-linux
-    is_unchanged
-    tools/release/macos sign
     grep -aqxF "Trailbrake, $version" <(tr -d '\r' < target/windows/Trailbrake/README.txt) || stop "the Windows version isn't $version"
     [ "$(cat target/release/linux/Trailbrake/program/version)" = "$version" ] || stop "the Linux version isn't $version"
-    [ "$(cat target/release/macos/Trailbrake/Trailbrake.app/Contents/Resources/version)" = "$version" ] || stop "the Mac version isn't $version"
     butler validate --platform windows --arch amd64 target/windows/Trailbrake
     butler validate --platform linux --arch amd64 target/release/linux/Trailbrake
-    butler validate --platform osx --arch amd64 target/release/macos/Trailbrake # it knows no other processor for a Mac
     validate_servers
     is_unchanged
     is_restricted || stop "the page isn't restricted any more"
     butler push target/windows/Trailbrake "$page:windows-alpha" --userversion "${version#alpha }"
     butler push target/release/linux/Trailbrake "$page:linux-alpha" --userversion "${version#alpha }"
-    butler push target/release/macos/Trailbrake "$page:mac-alpha" --userversion "${version#alpha }"
     push_servers
     butler status "$page"
     tools/release/announce "${version#alpha }" ||
@@ -116,7 +109,7 @@ main() {
         log=target/publish.txt
         mkdir -p target
         if [ -n "$from_mac" ]; then
-            { tools/release/macos build && tools/macos/check; } > "$log" 2>&1 ||
+            { tools/macos/build && tools/macos/check; } > "$log" 2>&1 ||
                 { tail -n 20 "$log" >&2; stop "the Mac's checks failed, see $log"; }
         else
             ./ci.sh > "$log" 2>&1 || { tail -n 20 "$log" >&2; stop "ci.sh failed, see $log"; }

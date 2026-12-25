@@ -2,9 +2,9 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Races, driving with others, steering wheels, and a Mac version
+## Races, driving with others, and steering wheels
 
-**Now for the Mac too,** with an M1 or later. Nobody has started this version on a real Windows or Linux PC yet, and its safety proofs haven't run, so tell me if it doesn't start.
+Nobody has started this version on a real Windows or Linux PC yet, and its safety proofs haven't run, so tell me if it doesn't start.
 
 **Races**
 

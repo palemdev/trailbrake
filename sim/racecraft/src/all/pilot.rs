@@ -130,7 +130,8 @@ impl Pilot {
                 self.begin(view.circuit, own.distance, own.offset);
             }
             self.way.left -= speed * DT;
-            if is_new || view.tick % THINKS == view.seat as u64 * THINKS / view.futures.len() as u64 {
+            // Also after the start, or all of them would decide in the tick in which the lights go out.
+            if view.tick % THINKS == view.seat as u64 * THINKS / view.futures.len() as u64 {
                 let situation = Situation {
                     tick: view.tick,
                     distance: own.distance,

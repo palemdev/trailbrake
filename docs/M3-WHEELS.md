@@ -308,7 +308,7 @@ Nothing of M3 has been compiled by Rattle yet. Until that PC can be reached:
 - the limiter's own proofs (section 8)
 - `game/check.sh`, which now has the ride with the made-up wheel too. `tools/offscreen` lets only one gamepad through, by a list for gamepads, which should leave the made-up wheel alone. Nobody has tried it.
 - `tools/windows/check`, which compares the Windows build with the proved one
-- `backend/tests/platform.sh`, and `wheel_linux.sh` on a real Linux
+- `wheel_linux.sh`, which needs a real Linux. `backend/tests/platform.sh` and `wheel.sh` pass in a Linux container on the Mac (debian:sid), plain and with the address and thread sanitizers.
 - `backend/tb_backend/layout` as Rattle lays the structs out. Stock Rust and C agree on the Mac.
 - the build of `tools/windows/setup` and `build` on Linux, since both were changed for the Mac
 

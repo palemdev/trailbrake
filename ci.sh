@@ -86,6 +86,8 @@ echo "== Races against the computer"
 bazel-bin/simlab/race/races rules check
 bazel-bin/simlab/race/races check > target/races.txt || { cat target/races.txt; exit 1; }
 tail -n 1 target/races.txt
+# How well the opponents race. After a change to them, run it without --few.
+tools/check_races bazel-bin/simlab/race/races --few
 
 echo "== Kerbs"
 tools/rbuild build //simlab/kerbs

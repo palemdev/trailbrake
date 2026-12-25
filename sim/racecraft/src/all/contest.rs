@@ -1,16 +1,15 @@
 //! A race of people against drivers of the computer.
 
 use driver::Limits;
-use race::{Digest, Entry, Fate, Field, Order, Race, Refusal};
+use race::{Dice, Digest, Entry, Fate, Field, Order, Race, Refusal};
 use sim::Car;
 use tb_types::ControlInput;
 
 use super::circuit::Circuit;
-use super::pilot::{Pilot, View};
+use super::future::Future;
+use super::pilot::{Pilot, View, THINKS};
 use super::sights::{Sight, Sights};
-
-/// Of the grip that a driver uses after the finish.
-const SLOW: f64 = 0.7;
+use super::ways::Desk;
 
 /// How all tyres begin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +43,7 @@ pub struct Start {
 
 pub struct Contest {
     pub(super) circuit: Circuit,
-    race: Race,
+    pub(super) race: Race,
     pub(super) field: Field,
     /// One for each seat, also for a person's, whose car one drives home. An empty seat has none.
     pub(super) pilots: Vec<Option<Pilot>>,
@@ -54,8 +53,15 @@ pub struct Contest {
     pub(super) is_handed_over: Vec<bool>,
     pub(super) sights: Sights,
     orders: Vec<Order>,
-    // Made anew for each car.
-    others: Vec<Sight>,
+    /// What each car is up to, as far as the others know.
+    pub(super) futures: Vec<Future>,
+    /// The greatest speeds of the best driver on the line, for guesses.
+    caps: Vec<f64>,
+    // Made anew in each tick.
+    seen: Vec<Option<Sight>>,
+    /// Whose futures are their own, and no guesses.
+    says_it: Vec<bool>,
+    desk: Desk,
 }
 
 impl Contest {
@@ -77,11 +83,13 @@ impl Contest {
         let entries: Vec<Option<Entry>> = seats.iter().map(entry).collect();
         let race = Race::new(circuit.track.clone(), &entries, *laps, grid, *seed)?;
         let field = race.begin();
+        let mut dice = Dice::new(!*seed);
         let pilot = |seat: &Seat| match seat {
             Seat::Empty => None,
-            Seat::Person(car) => Some(Pilot::new(circuit, car, &Limits::of(car), SLOW, SLOW)),
-            Seat::Driver(share) => Some(Pilot::new(circuit, &circuit.car, &circuit.limits, *share, SLOW * share.min(1.0))),
+            Seat::Person(car) => Some(Pilot::new(circuit, car, &Limits::of(car), 1.0, 0)),
+            Seat::Driver(share) => Some(Pilot::new(circuit, &circuit.car, &circuit.limits, *share, dice.number())),
         };
+        let standing = |runner: &race::Runner| Future::standing(0, runner.place().map_or(0.0, |at| at.offset));
         let people = (0..seats.len()).filter(|&seat| matches!(seats[seat], Seat::Person(_))).collect();
         Ok(Contest {
             pilots: seats.iter().map(pilot).collect(),
@@ -89,7 +97,11 @@ impl Contest {
             is_handed_over: vec![false; seats.len()],
             sights: Sights::new(&field, circuit.track()),
             orders: vec![Order::NONE; seats.len()],
-            others: Vec::with_capacity(seats.len()),
+            futures: field.runners().iter().map(standing).collect(),
+            caps: circuit.caps(1.0).swap_remove(0),
+            seen: vec![None; seats.len()],
+            says_it: vec![false; seats.len()],
+            desk: Desk::new(circuit),
             circuit: circuit.clone(),
             race,
             field,
@@ -117,6 +129,7 @@ impl Contest {
     /// One tick, with an order from each person. Without one, their hands are off. Once the results are open, a driver
     /// takes the cars of those who have finished.
     pub fn step(&mut self, people: &[Order]) {
+        self.see();
         for seat in 0..self.pilots.len() {
             self.orders[seat] = match self.people.iter().position(|&person| person == seat) {
                 Some(person) if !self.hands_over(seat) => people.get(person).copied().unwrap_or(Order::NONE),
@@ -133,6 +146,23 @@ impl Contest {
         self.sights.keep(&self.field, self.circuit.track());
     }
 
+    /// What all know of each other in this tick.
+    pub(super) fn see(&mut self) {
+        let tick = self.field.tick();
+        for (seat, runner) in self.field.runners().iter().enumerate() {
+            self.seen[seat] = self.sights.of(seat);
+            // A person says nothing, only the driver who takes their car home. Nor does it count who slides.
+            let is_driver = self.is_handed_over[seat] || !self.people.contains(&seat);
+            let slides = self.seen[seat].is_some_and(|sight| sight.slides);
+            self.says_it[seat] = is_driver && runner.is_on_road() && !slides;
+            if let (false, Some(sight)) = (self.says_it[seat], &self.seen[seat]) {
+                if tick % THINKS == 0 {
+                    self.futures[seat] = Future::guess(tick, &self.circuit, &self.caps, sight);
+                }
+            }
+        }
+    }
+
     fn hands_over(&mut self, seat: usize) -> bool {
         let is_home = matches!(self.field.runners()[seat].fate(), Fate::Finished(_));
         if is_home && self.field.are_results_open() && !self.is_handed_over[seat] {
@@ -147,23 +177,34 @@ impl Contest {
     /// Of a driver of the computer. Off the road and at the lights it keeps still.
     pub(super) fn order_of(&mut self, seat: usize) -> Order {
         let runner = &self.field.runners()[seat];
-        let still = Order { input: ControlInput { throttle: 0.0, brake: 1.0, ..self.orders[seat].input }, ..Order::NONE };
+        let input = ControlInput { throttle: 0.0, brake: 1.0, ..self.orders[seat].input };
+        let still = Order { input, ..Order::NONE };
         let Some(pilot) = &mut self.pilots[seat] else { return Order::NONE };
         if !runner.is_on_road() || runner.fate() == Fate::Held {
             return still;
         }
-        self.others.clear();
-        for other in 0..self.field.runners().len() {
-            if let (true, Some(sight)) = (other != seat, self.sights.of(other)) {
-                self.others.push(sight);
-            }
+        let (order, future) = pilot.order(
+            &View {
+                circuit: &self.circuit,
+                tick: self.field.tick(),
+                seat,
+                runner,
+                has_rolled_over: sim::has_rolled_over(&self.field.states()[seat]),
+                air: self.field.together().airs()[seat],
+                sights: &self.seen,
+                futures: &self.futures,
+            },
+            &mut self.desk,
+        );
+        if let (true, Some(future)) = (self.says_it[seat], future) {
+            self.futures[seat] = future;
         }
-        pilot.order(&View {
-            circuit: &self.circuit,
-            runner,
-            has_rolled_over: sim::has_rolled_over(&self.field.states()[seat]),
-            others: &self.others,
-        })
+        order
+    }
+
+    /// The way that an opponent is on, for tools: 0 is the line, and the others are lanes from right to left.
+    pub fn target(&self, seat: usize) -> Option<usize> {
+        if self.people.contains(&seat) { None } else { Some(self.pilots.get(seat)?.as_ref()?.target()) }
     }
 
     /// Over all that the next tick goes by: the field, and what the drivers know and are up to.
@@ -176,6 +217,7 @@ impl Contest {
                 pilot.add_to(&mut digest);
             }
         }
+        self.futures.iter().for_each(|future| future.add_to(&mut digest));
         self.sights.add_to(&mut digest);
         digest.value()
     }

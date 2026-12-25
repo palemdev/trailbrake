@@ -23,8 +23,8 @@ fn oval() -> Result<Ring, String> {
     Ok(Ring { files: files(&track_text, &car_text, FileHash(0))?, circuit: Circuit::unpractised(Arc::new(track), &car) })
 }
 
-/// Seven opponents and two people who never steer. The first one begins in the middle, runs into others and the wall,
-/// is put back twice and stands in the way for a while, and leaves. The second one begins last, and stays where it ends
+/// Seven opponents and two people. The first one begins in the middle, turns into the cars beside it on the way to the
+/// first bend, runs into the wall, is put back twice and stands in the way for a while, and leaves. The second one begins last, and stays where it ends
 /// up until the others are home. So there are queues, blows, places to look for and a finish.
 fn races() -> Result<Vec<Driven>, String> {
     let ring = oval()?;
@@ -48,8 +48,13 @@ fn race(ring: &Ring, seed: u64, tyres: Tyres) -> Result<Driven, String> {
     let driven = drive(ring, &header, |contest| {
         let time = contest.field().time();
         let input = |throttle: f64| ControlInput { throttle, aids: Aids::ALL, ..ControlInput::NONE };
+        let steering = match time {
+            4_000..5_500 => 0.2,
+            5_500..7_000 => -0.2,
+            _ => 0.0,
+        };
         let first = Order {
-            input: input(if (time / 10_000) % 2 == 0 { 1.0 } else { 0.0 }),
+            input: ControlInput { steering, ..input(if (time / 10_000) % 2 == 0 { 1.0 } else { 0.0 }) },
             wish: match time {
                 15_000 | 28_000 => Wish::PutBack,
                 50_000 => Wish::Leave,

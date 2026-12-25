@@ -228,7 +228,7 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 | The same at 10 + 10 ms, with strength held to 50% | None |
 | Standing | Doesn't move by itself, and comes to rest within 0.5 s of a push |
 | Inertia or delay measured wrong by half | At most 3 of 60 swing |
-| Wrong direction, at the start strength | Never above 1400 °/s, and locked or at rest in at least 46 of 48 cases |
+| Wrong direction, at the start strength | Never above 1400 °/s, and for a device that reports only every 8 or 16 ms, 12 °/s more for each ms, and locked or at rest in at least 46 of 48 cases |
 | Right direction, hands off | Never locked |
 | Laps through the wheel | Clean, within 0.5 s of the lap without |
 | Time in a tick | At most 2 µs |
@@ -291,6 +291,8 @@ Steps 1, 2 and 3 are independent of each other, and also of M4. **Step 4 waits f
 - Four devices that were replaced by four others between two frames were lost.
 
 One more came up afterwards, through a ride on a computer that was too busy: the rim's rate was taken anew every ms, also if the device had told nothing new. With a report only every 8 or 16 ms, which older wheels may have, it fell and rose between two of them. With a wrong direction, only 12 of 48 made-up wheels were locked, and the rim reached 2300 °/s. The rate now comes from the time between two reports, and `simlab/wheel` tries slow ones too: all 48 are locked or at rest. The rim gets a little faster there before that, 1466 °/s with a report every 8 ms and 1568 °/s with one every 16 ms, against 1377 °/s. The game can't know of it sooner, and the lightest rim gains 12 °/s in each ms.
+
+A throw on an awake computer then showed that one report that came 3 ms late was enough to restart the count of the lock, since the rate sank meanwhile. It now waits 4 ms longer than the last report took.
 
 The backend's tests in a Linux container (debian:sid) found another: the first force that a Linux build gives to the wheel had no certain strength, since GCC from version 15 on clears only the first member of a union by `{ 0 }`. It is now cleared as a whole.
 

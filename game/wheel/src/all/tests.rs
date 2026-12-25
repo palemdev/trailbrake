@@ -61,6 +61,23 @@ fn the_rate_holds_between_two_reports() {
     }
 }
 
+/// A busy computer sees a report some ms late now and then. The lock after a runaway starts anew with every dip.
+#[test]
+fn a_late_report_makes_no_dip() {
+    let mut rim = rim_at(TUNING, 0.0);
+    let mut now = 0;
+    for round in 0..40 {
+        for gap in [1, 1, 2, 1, 4, 1, 1, 5, 1, 3] {
+            for i in 1..=gap {
+                let seen = if i < gap { now } else { now + gap };
+                rim.see(seen as f64 * 0.026, 1e-3);
+                assert!(round < 5 || (rim.rate() - 26.0).abs() < 0.3, "{}", rim.rate());
+            }
+            now += gap;
+        }
+    }
+}
+
 #[test]
 fn a_jerk_after_a_rest_ends_too() {
     for rest in [0, 1, 49, 50, 51, 5000] {

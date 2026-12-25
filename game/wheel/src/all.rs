@@ -30,9 +30,9 @@ const HEAVIER: f64 = 1.5;
 const STOP: f64 = 30.0;
 /// The rim's rate is smoothed over about this time in s, since a device reports its angle in steps.
 const SMOOTHING: f64 = 0.005;
-/// Many devices tell a new angle only every few ms. The rim keeps its rate until the next one, but for no more than so
-/// many times as long as the last one took.
-const OVERDUE: f64 = 1.5;
+/// Many devices tell a new angle only every few ms. The rim keeps its rate until the next one is due, and for so many s
+/// more, since a busy computer sees it late now and then.
+const OVERDUE: f64 = 0.004;
 /// The longest time in s between two angles that belong to one movement.
 const LONGEST_REPORT: f64 = 0.05;
 
@@ -140,7 +140,7 @@ impl Rim {
             self.before = self.same.min(LONGEST_REPORT);
             self.turn((angle - last) / self.before, self.before);
             self.same = 0.0;
-        } else if self.same > OVERDUE * self.before {
+        } else if self.same > self.before + OVERDUE {
             self.turn(0.0, dt);
         }
         self.angle = Some(angle);

@@ -1,6 +1,6 @@
 # Trailbrake plan
 
-Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0, M1 and M2 are done and accepted by the owner, M2 on 2026-12-24. The testers have M2 since the same day, as `7a761ff`.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0, M1 and M2 are done and accepted by the owner, M2 on 2026-12-24. The testers have M2 since the same day, as `7a761ff`. M4 was merged on 2026-12-25 without `ci.sh` and without proofs, see section 4 of [M4-OPPONENTS.md](M4-OPPONENTS.md). M3 followed on the same day in the same way, and nobody has tried it on Windows or with a real wheel, see "Owed on the Linux PC" in [M3-WHEELS.md](M3-WHEELS.md).
 
 ## Overview
 
@@ -341,7 +341,7 @@ Done by the plan in [M1C.md](M1C.md), and accepted by the owner on 2026-12-23. T
 - **Builds go through `tools/rbuild`.** It is a machine-wide lock with N permits, with N from S0. It covers proof checks, verdicts and `ci.sh` alike, and passes Bazel a memory limit. It builds from a snapshot of the agent's tree in one of N fixed build trees. That bounds memory and disk, and stops an edit during a build from corrupting the result.
 - **Fast loop for tuning.** Unproved incremental builds are used while iterating, if S0 shows they are light enough to run outside the queue.
 - **Window and GPU tests stay off the owner's screens.** They run through `tools/offscreen`, which gives them an invisible desktop on the real GPU and holds a second lock, so one runs at a time. They are tagged `gpu`. Only checks that the owner runs by hand, such as a real gamepad, use the real desktop.
-- **Merging.** The orchestrator runs `ci.sh` on the merge candidate, and `main` advances only if it passes. The last passing `game` binary is kept.
+- **Merging.** The orchestrator runs `ci.sh` on the merge candidate, and `main` advances only if it passes. The last passing `game` binary is kept. Exception: while the Linux PC is out of reach, from 2026-12-25 on, finished milestones are merged on the checks of the Mac, and each plan lists what is owed. `ci.sh` is still due for them.
 - **Two kinds of agent.** Builders write level 2 code and tests. Provers write contracts and proofs for level 1 parts. Both read the Rattle skill first; provers also read the AnTT skill.
 - **"Done" is numeric.** Agents cannot feel a car. Acceptance is passing tests, plots, and images that the agent inspects.
 - **No shortcut to a passing proof.** An agent may not weaken a contract, add a `requires`, or add `proved = False`, `unproved` or `axioms` unless its task says so. A reviewer plants a bug in each proved claim and confirms that the build rejects it.

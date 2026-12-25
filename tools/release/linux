@@ -35,7 +35,9 @@ install -m 755 tools/release/start-linux "$ship/Trailbrake"
 printf '[[actions]]\nname = "play"\npath = "Trailbrake"\n' > "$ship/.itch.toml"
 sed "s/VERSION/$version/" tools/release/README-linux.txt > "$ship/README.txt"
 {
-    echo "Trailbrake contains SDL 3 and the library of Rattle. Their licences are below."
+    echo "Trailbrake is under the MIT License. It contains SDL 3 and the library of Rattle. All licences are below."
+    printf '\n\n======== Trailbrake ========\n\n'
+    cat LICENSE
     printf '\n\n======== SDL ========\n\n'
     cat "$out/sdl/usr/share/doc/libsdl3-0/copyright"
     printf '\n\n======== Rattle ========\n\n'

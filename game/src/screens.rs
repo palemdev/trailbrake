@@ -532,7 +532,7 @@ mod tests {
 
     fn pages() -> Pages {
         let menu = Menu::new(tb_types::WHITE, Device::Keyboard);
-        Pages { menu, stack: Vec::new(), seen_fault: None, has_seen_results: false, is_waiting: false }
+        Pages { menu, stack: Vec::new(), seen_fault: None, has_seen_results: false, wheel_step: 0, is_waiting: false }
     }
 
     fn race(phase: RacePhase) -> RaceNow {

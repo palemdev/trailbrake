@@ -155,7 +155,10 @@ pub fn standing(car: &Car, report: &mut Report) {
 
 pub fn turned_round(car: &Car, report: &mut Report) {
     report.title("a device that turns the sign round, let go at 5 degrees");
-    for (strength, reports, limit) in [(0.4, 1, 1400.0), (0.2, 1, 1400.0), (1.0, 1, 1800.0), (0.4, 8, 1400.0), (0.4, 16, 1400.0)] {
+    // Until a slow device tells of it, the rim goes on gaining speed. 6.4 N m give the lightest one, of 0.03 kg m^2, 12
+    // degrees/s in each ms.
+    let slower = |reports: usize| 1400.0 + 12.0 * reports as f64;
+    for (strength, reports, limit) in [(0.4, 1, 1400.0), (0.2, 1, 1400.0), (1.0, 1, 1800.0), (0.4, 8, slower(8)), (0.4, 16, slower(16))] {
         let (mut fastest, mut furthest, mut stopped, mut all) = (0.0_f64, 0.0_f64, 0, 0);
         for delay in [3, 10] {
             for inertia in INERTIAS {

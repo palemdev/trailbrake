@@ -6,23 +6,27 @@ use super::*;
 
 const OTHER_BODY: Mesh = Mesh(61);
 const OTHER_GLASS: Mesh = Mesh(62);
+const BLUE: [f32; 3] = [0.1, 0.2, 0.5];
 
 /// A viewer that shows the others in shapes of their own, and the player's car at x = 0.
 fn stage() -> (Viewer, Snapshot) {
     let mut viewer = on_scenery();
-    let CarShapes { pieces, places } = meshes_of(&car());
+    let CarShapes { pieces, places, livery } = meshes_of(&car());
     let other = |(part, mesh): (Part, Mesh)| match part {
         Part::Body => (part, OTHER_BODY),
         Part::Glass => (part, OTHER_GLASS),
         _ => (part, mesh),
     };
-    viewer.set_other_shapes(CarShapes { pieces: pieces.into_iter().map(other).collect(), places });
+    let mut pieces: Vec<(Part, Mesh)> = pieces.into_iter().map(other).collect();
+    // The generated car has it in its body.
+    pieces.push((Part::Cabin, CABIN));
+    viewer.set_other_shapes(CarShapes { pieces, places, livery });
     (viewer, moved(&at_rest(), vec3(0.0, 0.0, 7.0)))
 }
 
 fn at(own: &Snapshot, x: f64, y: f64) -> Other {
     let latest = Snapshot { epoch: 70, ..moved(own, vec3(x, y, 0.0)) };
-    Other { previous: latest, latest, solid: 1.0 }
+    Other { previous: latest, latest, solid: 1.0, livery: BLUE }
 }
 
 fn count(picture: &Picture, mesh: Mesh) -> usize {
@@ -161,4 +165,79 @@ fn the_nearest_cars_have_dark_places_below_them() {
     // Whom one sees through has none.
     viewer.set_others([Other { solid: 0.9, ..at(&own, 10.0, 0.0) }]);
     assert!(look(&mut viewer, &own, 0.0).camera.light.car_sizes[1][2] == 0.0);
+}
+
+/// The livery's shapes are white, so the tint is the colour.
+#[test]
+fn each_has_its_own_colour() {
+    let (mut viewer, own) = stage();
+    let red = [0.6, 0.0, 0.1];
+    viewer.set_others([at(&own, 20.0, 0.0), Other { livery: red, ..at(&own, 30.0, 0.0) }]);
+    let picture = look(&mut viewer, &own, FRAME);
+    let tints = |mesh: Mesh| -> Vec<[f32; 4]> {
+        picture.draws.iter().filter(|draw| draw.mesh == mesh).map(|draw| draw.tint).collect()
+    };
+    let solid = |[red, green, blue]: [f32; 3]| [red, green, blue, 1.0];
+    // The player's, and then the furthest one first.
+    assert!(tints(LIVERY) == [solid([0.78, 0.245, 0.007]), solid(red), solid(BLUE)]);
+    assert!(tints(BODY_MESH) == [WHITE] && tints(OTHER_BODY) == [WHITE; 2] && tints(DRIVER) == [WHITE; 3]);
+    // One that fades in has its colour too.
+    viewer.set_others([Other { solid: 0.5, ..at(&own, 20.0, 0.0) }]);
+    let picture = look(&mut viewer, &own, 0.0);
+    let own = picture.draws.iter().rev().find(|draw| draw.mesh == LIVERY).unwrap();
+    assert!(own.tint == [BLUE[0], BLUE[1], BLUE[2], 0.5]);
+}
+
+/// The graphics card draws a row of the same mesh at once.
+#[test]
+fn the_same_parts_stand_in_a_row() {
+    let (mut viewer, own) = stage();
+    viewer.set_others([10.0, 15.0, 20.0, 25.0, 30.0].map(|x| at(&own, x, 0.0)));
+    let picture = look(&mut viewer, &own, FRAME);
+    let start = picture.draws.iter().position(|draw| draw.mesh == OTHER_BODY).unwrap();
+    assert!(picture.draws[start..start + 5].iter().all(|draw| draw.mesh == OTHER_BODY));
+    for mesh in [CABIN, DRIVER, WHEELS[0], CALIPERS[1]] {
+        let places: Vec<usize> = (start..picture.draws.len()).filter(|i| picture.draws[*i].mesh == mesh).collect();
+        assert!(places.len() >= 5 && places[places.len() - 1] - places[0] == places.len() - 1);
+    }
+}
+
+#[test]
+fn far_cars_have_fewer_parts() {
+    let (mut viewer, own) = stage();
+    let alone = look(&mut viewer, &own, FRAME);
+    let eye = eye_of(&alone, &own);
+    for (distance, has_all) in [(39.0, true), (41.0, false)] {
+        for solid in [1.0, 0.5] {
+            viewer.set_others([Other { solid, ..at(&own, eye.x + distance, eye.y) }]);
+            let picture = look(&mut viewer, &own, 0.0);
+            let added = |mesh: Mesh| count(&picture, mesh) - count(&alone, mesh);
+            for mesh in [CABIN, STEERING_WHEEL] {
+                assert!(added(mesh) == if has_all { 1 } else { 0 });
+            }
+            assert!(added(CALIPERS[0]) == if has_all { 2 } else { 0 });
+            assert!(added(OTHER_BODY) == 1 && added(LIVERY) == 1 && added(DRIVER) == 1 && added(WHEELS[0]) == 2);
+        }
+    }
+}
+
+/// What a car's own colour is drawn on has left the other shapes, and nothing else has changed.
+#[test]
+fn a_split_car_is_whole() {
+    let triangles = |shape: &Shape| shape.indices.len() / 3;
+    let old = super::super::body::shape(&car());
+    let split = generated(&car());
+    let (body, livery) = (shape_of(&car(), Part::Body), shape_of(&car(), Part::Livery));
+    assert!(triangles(&body) + triangles(&livery) == triangles(&old) && triangles(&livery) > 100);
+    assert!(body.vertices.len() + livery.vertices.len() == old.vertices.len());
+    assert!(livery.vertices.iter().all(|vertex| vertex.colour == [1.0; 3]));
+    assert!(body.vertices.iter().all(|vertex| vertex.colour != split.livery));
+    // Every corner of the old shape is in one of the new ones, at the same place.
+    let mut of_body = body.indices.iter().map(|index| body.vertices[*index as usize]);
+    let mut of_livery = livery.indices.iter().map(|index| livery.vertices[*index as usize]);
+    for index in &old.indices {
+        let was = old.vertices[*index as usize];
+        let is = if was.colour == split.livery { of_livery.next() } else { of_body.next() }.unwrap();
+        assert!((is.position, is.normal, is.surface) == (was.position, was.normal, was.surface));
+    }
 }

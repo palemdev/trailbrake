@@ -24,11 +24,12 @@ fn a_ghost_is_a_whole_car() {
     let eye = eye_of(&picture, &snapshot);
     assert!(viewer.eye().is_some_and(|known| are_near(known, eye, 1e-4)));
     let ghost: Vec<&Draw> = picture.draws.iter().filter(|draw| is_ghost(draw)).collect();
-    // The body, the wheels, their calipers, the driver and the steering wheel.
-    assert!(ghost.len() == 11);
+    // The body, its livery, the wheels, their calipers, the driver and the steering wheel.
+    assert!(ghost.len() == 12);
     for draw in &ghost {
         // It throws no shadow.
-        assert!(draw.flags == Draw::GHOST && draw.tint == [1.0, 1.0, 1.0, 0.4]);
+        let [red, green, blue] = if draw.mesh == LIVERY { [0.78, 0.245, 0.007] } else { [1.0; 3] };
+        assert!(draw.flags == Draw::GHOST && draw.tint == [red, green, blue, 0.4]);
         assert!(draw.mesh != WINDSCREEN);
     }
     assert!(ghost[0].mesh == BODY_MESH && are_near(place_of(ghost[0]), vec3(20.0, 0.0, 7.5) - eye, 1e-5));
@@ -70,7 +71,7 @@ fn what_is_nearer_comes_later() {
             let last = picture.draws.iter().rposition(is_ghost);
             let glass = picture.draws.iter().position(|draw| draw.flags == Draw::GLASS);
             let (Some(first), Some(last), Some(glass)) = (first, last, glass) else { panic!() };
-            assert!(last - first == 10);
+            assert!(last - first == 11);
             // From behind the car, and from its cockpit, whose driver has the ghost at their back.
             if angle == 0 || ahead > 0.0 {
                 assert!((last < glass) == is_behind_glass);

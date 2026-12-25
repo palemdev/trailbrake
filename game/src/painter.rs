@@ -1,6 +1,6 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
-use hud::{Hud, Race, Style};
+use hud::{Hud, Race, RaceView, Style};
 use math::{UP, Vec3, ZERO};
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
@@ -10,9 +10,25 @@ use view::{Angle, Ghost, Other, Picture, Placed, Viewer, World};
 
 use crate::bodywork::{Body, CarShapes};
 
-/// In the order of the settings.
 /// In the order of `Setting::Camera`.
 const ANGLES: [Angle; 4] = [Angle::Chase, Angle::Cockpit, Angle::Bonnet, Angle::Top];
+
+/// The paint of the other cars, in linear light and by their number. None is close to the player's orange, and there is one
+/// for each car of a race, since on a server the player may have any number.
+const LIVERIES: [[f32; 3]; 12] = [
+    [0.020, 0.090, 0.500],
+    [0.600, 0.016, 0.020],
+    [0.740, 0.740, 0.720],
+    [0.010, 0.170, 0.060],
+    [0.780, 0.560, 0.020],
+    [0.022, 0.022, 0.026],
+    [0.090, 0.420, 0.640],
+    [0.200, 0.030, 0.260],
+    [0.300, 0.310, 0.330],
+    [0.330, 0.560, 0.050],
+    [0.620, 0.120, 0.260],
+    [0.180, 0.080, 0.030],
+];
 
 /// One car's camera, display and meshes.
 pub struct Look {
@@ -212,7 +228,12 @@ impl Painter {
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
         look.viewer.set_ghost(seen.ghost.clone());
-        let other = |car: &OtherCar| Other { previous: car.previous, latest: car.latest, solid: car.solid };
+        let other = |car: &OtherCar| Other {
+            previous: car.previous,
+            latest: car.latest,
+            solid: car.solid,
+            livery: livery(car.number),
+        };
         look.viewer.set_others(seen.others.iter().map(other));
         // A lap's last tick is already at the beginning of the next one.
         let post = previous.place.filter(|_| look.is_beside).and_then(|place| post_for(&self.posts, place.distance));
@@ -223,6 +244,7 @@ impl Painter {
         };
         look.hud.set_laps(seen.laps, Some(seen.reading.details.laps));
         look.hud.set_race(seen.race);
+        look.hud.set_race_view(seen.race_view.clone());
         look.hud.set_aids(seen.aids, latest);
         look.hud.set_automatic(seen.is_automatic);
         look.hud.set_style(&self.style);
@@ -237,6 +259,8 @@ pub struct Seen<'a> {
     /// In place of the reading's, whose best lap is only that of the present drive.
     pub laps: Option<LapTimes>,
     pub race: Race,
+    /// The race against others, which the display then shows in place of the laps.
+    pub race_view: Option<RaceView>,
     pub ghost: Option<Ghost>,
     /// From the same ticks as the reading.
     pub others: &'a [OtherCar],
@@ -261,6 +285,11 @@ impl Look {
         turn_to(&mut self.viewer, other.viewer.angle());
         self.is_beside = other.is_beside;
     }
+}
+
+/// Of the opponent with this number, which keeps it for the race.
+pub fn livery(number: usize) -> [f32; 3] {
+    LIVERIES[number % LIVERIES.len()]
 }
 
 pub fn turn_to(viewer: &mut Viewer, angle: Angle) {
@@ -301,7 +330,7 @@ fn upload_car(
     shapes: view::CarShapes<Shape>,
     failing: Option<u64>,
 ) -> Result<view::CarShapes<Mesh>, Error> {
-    let mut meshes = view::CarShapes { pieces: Vec::new(), places: shapes.places };
+    let mut meshes = view::CarShapes { pieces: Vec::new(), places: shapes.places, livery: shapes.livery };
     for (part, shape) in &shapes.pieces {
         let made = if failing == Some(meshes.pieces.len() as u64) { Err(Error::Limit) } else { create(backend, shape) };
         match made {
@@ -356,5 +385,16 @@ mod tests {
             _ => "Another",
         });
         assert!(labels == expected);
+    }
+
+    /// On a server the player may have any number, so each car of a full race has a paint of its own.
+    #[test]
+    fn no_two_cars_have_the_same_paint() {
+        for one in 0..LIVERIES.len() {
+            for two in 0..one {
+                let apart: f32 = (0..3).map(|i| (livery(one)[i] - livery(two)[i]).abs()).sum();
+                assert!(apart > 0.1, "{one} and {two}");
+            }
+        }
     }
 }

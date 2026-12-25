@@ -5,7 +5,8 @@
 //! At the bottom right is what the driver does: revs, gear, speed, the aids, brake, throttle and steering. At the
 //! bottom left is what the car does with it: load, slip, temperature and wear of each tyre, and the acceleration. At the top left are the
 //! lap times, and at the top right a map of the track. At the top in the middle is the gap to the ghost. The rest of the
-//! middle stays free but for messages.
+//! middle stays free but for messages. In a race, the place and the gaps to others replace the lap times, and the starting
+//! lights the gap to the ghost.
 
 mod gauges;
 mod lamps;
@@ -15,6 +16,7 @@ mod messages;
 mod notice;
 mod number;
 mod race;
+mod race_view;
 mod revs;
 #[cfg(test)]
 mod tests;
@@ -30,6 +32,7 @@ use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 
 pub use number::{clock, short};
 pub use race::{Race, Rival, Sector};
+pub use race_view::{Dot, Lights, RaceView, LAMPS};
 
 /// How the driver wants the display, and what the messages call the controls.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +55,7 @@ pub struct Hud {
     /// The lap before the present one, while the present one lasts.
     finished: Option<Finished>,
     race: Race,
+    race_view: Option<RaceView>,
     map: Option<Map>,
     lamps: Lamps,
     is_automatic: bool,
@@ -75,6 +79,7 @@ impl Hud {
             count: None,
             finished: None,
             race: Race::NONE,
+            race_view: None,
             map: None,
             lamps: Lamps::new(),
             is_automatic: false,
@@ -104,6 +109,11 @@ impl Hud {
     /// How the lap goes against the ghost's. Call it once a frame. Without laps, none of it is shown.
     pub fn set_race(&mut self, race: Race) {
         self.race = race;
+    }
+
+    /// The race against others, which takes the place of the lap times and of the ghost. Call it once a frame.
+    pub fn set_race_view(&mut self, view: Option<RaceView>) {
+        self.race_view = view;
     }
 
     /// What the driver has switched on, which is nothing in a new display. It isn't taken from the snapshot, since that
@@ -152,16 +162,23 @@ impl Hud {
         if self.style.has_frame_rate {
             gauges::frame_rate(&mut canvas, frames_per_second, scale);
         }
-        if let Some(times) = &self.laps {
+        if let Some(view) = &self.race_view {
+            race_view::draw(&mut canvas, view, self.laps.as_ref(), scale);
+        } else if let Some(times) = &self.laps {
             laps::draw(&mut canvas, times, &self.finished, self.race.rival, scale);
             race::draw(&mut canvas, &self.race, times, scale);
         }
         if let Some(map) = &self.map {
-            map.draw(&mut canvas, snapshot.body.position, scale);
+            let others = self.race_view.as_ref().map_or(&[][..], |view| &view.dots);
+            map.draw(&mut canvas, snapshot.body.position, others, scale);
         }
         if phase == Phase::Running {
-            let is_racing = self.laps.is_some() && race::is_shown(&self.race);
-            let top = self.draw_notice(&mut canvas, if is_racing { race::BOTTOM } else { 0.0 }, scale);
+            let above = match &self.race_view {
+                Some(view) if view.lights != Lights::None => race_view::LIGHTS_BOTTOM,
+                None if self.laps.is_some() && race::is_shown(&self.race) => race::BOTTOM,
+                _ => 0.0,
+            };
+            let top = self.draw_notice(&mut canvas, above, scale);
             if snapshot.is_stalled {
                 messages::stalled(&mut canvas, scale, top, &self.style.throttle);
             }

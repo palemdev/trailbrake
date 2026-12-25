@@ -1,5 +1,6 @@
-//! The track as seen from above, at the top right, with the car on it. x points to the right and y up.
+//! The track as seen from above, at the top right, with the cars on it. x points to the right and y up.
 
+use super::race_view::Dot;
 use super::gauges::{CORNER, DARK, INK, MARGIN, PANEL, QUIET, RATE_HEIGHT};
 use canvas::{Canvas, Grid, DASH_LENGTH, DASH_WAYS};
 use math::{clamp, Vec3};
@@ -110,7 +111,7 @@ impl Map {
         Some((clamp(x, -room, self.width + room), clamp(y, -room, self.height + room)))
     }
 
-    pub(super) fn draw(&self, canvas: &mut Canvas<'_>, car: Vec3, scale: f64) {
+    pub(super) fn draw(&self, canvas: &mut Canvas<'_>, car: Vec3, others: &[Dot], scale: f64) {
         let (width, height) = (self.width + 2.0 * PAD, self.height + 2.0 * PAD);
         let panel = Grid { x: canvas.window().w - scale * (MARGIN + width), y: scale * TOP, scale };
         canvas.panel(panel.area(0.0, 0.0, width, height), scale * CORNER, PANEL);
@@ -122,6 +123,14 @@ impl Map {
         }
         for dash in &self.start {
             canvas.dash(left + scale * dash.x, top + scale * dash.y, dash.way, scale * LINE, INK);
+        }
+        for other in others {
+            if let Some((x, y)) = self.place(other.place, 0.5 * PAD) {
+                let (x, y) = (left + scale * x, top + scale * y);
+                let [red, green, blue] = other.colour.map(|part| if part >= 0.0 { part.min(1.0) } else { 0.0 });
+                canvas.disc(x, y, (scale * 5.5).max(2.0), INK);
+                canvas.disc(x, y, (scale * 4.0).max(1.5), [red, green, blue, 1.0]);
+            }
         }
         if let Some((x, y)) = self.place(car, 0.5 * PAD) {
             let (x, y) = (left + scale * x, top + scale * y);

@@ -77,6 +77,15 @@ impl RaceNow {
         }
     }
 
+    /// With these cars, from the first to the last.
+    pub fn new(phase: Phase, time: u64, laps: u32, player: usize, cars: &[Standing]) -> RaceNow {
+        let mut order = [None; MOST_CARS];
+        for (row, car) in order.iter_mut().zip(cars) {
+            *row = Some(*car);
+        }
+        RaceNow { phase, time, laps, player, are_results_open: false, order }
+    }
+
     /// All cars from the first to the last.
     pub fn standings(&self) -> impl Iterator<Item = &Standing> {
         self.order.iter().flatten()

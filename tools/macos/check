@@ -120,10 +120,12 @@ grep -q ' 0 dropped, 0 faults,' "$log" || fail "the drive dropped ticks or had f
 echo "== a race through its pages, left in the middle, and then a drive"
 clang -std=c17 -Wall -Werror -I"$brew/opt/sdl3/include" -dynamiclib -o "$work/hands.dylib" tools/macos/hands.c \
     "$app/Contents/Frameworks/libSDL3.0.dylib"
-# Enter begins the race. After some seconds come Escape, two up to "Start screen", Enter, "Leave", and "Drive".
-printf '%s\n' "1500 key 40 1" "1540 key 40 0" "8000 key 41 1" "8040 key 41 0" "8300 key 82 1" "8340 key 82 0" \
+# Down, Enter and Enter begin the race through its page. After some seconds come Escape, two up to "Start screen", Enter,
+# "Leave", and "Drive", which has the focus.
+printf '%s\n' "1400 key 81 1" "1440 key 81 0" "1600 key 40 1" "1640 key 40 0" "1900 key 40 1" "1940 key 40 0" \
+    "8000 key 41 1" "8040 key 41 0" "8300 key 82 1" "8340 key 82 0" \
     "8500 key 82 1" "8540 key 82 0" "8700 key 40 1" "8740 key 40 0" "9000 key 81 1" "9040 key 81 0" "9200 key 40 1" \
-    "9240 key 40 0" "9700 key 81 1" "9740 key 81 0" "9900 key 40 1" "9940 key 40 0" "11500 quit 0 0" > "$work/race.hands"
+    "9240 key 40 0" "9900 key 40 1" "9940 key 40 0" "11500 quit 0 0" > "$work/race.hands"
 # The system's own programs, such as perl, drop DYLD_INSERT_LIBRARIES, so perl has to set it for the game itself.
 HANDS=$work/race.hands MINE=$work/hands.dylib perl -e \
     'alarm 40; $ENV{DYLD_INSERT_LIBRARIES} = $ENV{MINE}; exec @ARGV or die "$ARGV[0]: $!\n"' \
@@ -191,6 +193,7 @@ echo "== the simulation, against the drives of Linux, and its suites"
 failed=
 start physics "$crates/physics" check
 start races "$crates/races" rules check
+start opponents tools/check_races "$crates/races" --few
 start hashes "$crates/simlab" hashes
 start simlab "$crates/simlab" all
 start kerbs "$crates/kerbs" check content/cars/roadster.car

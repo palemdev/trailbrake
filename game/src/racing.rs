@@ -4,7 +4,6 @@
 //! own with its setup.
 
 use crate::files;
-use crate::options::RaceOptions;
 use crate::worn::Worn;
 use driver::Origin;
 use racecraft::{field_of, Circuit, Contest, Tyres};
@@ -17,6 +16,23 @@ use track::Track;
 
 /// In the content's folder for cars.
 const OPPONENTS_CAR: &str = "roadster.car";
+
+/// What a race is like.
+pub struct RaceOptions {
+    pub opponents: usize,
+    pub laps: u32,
+    /// From 0 to 100.
+    pub strength: f64,
+    pub grid: GridPlace,
+}
+
+/// Where the player starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GridPlace {
+    Back,
+    Middle,
+    Front,
+}
 
 /// The track with all that the opponents need of it. All races of a game use the same one.
 pub struct Ring {
@@ -55,7 +71,6 @@ impl Ring {
         Ok(Ring { circuit, files })
     }
 
-    /// The player stands behind all others.
     pub fn prepare(
         &self,
         race: &RaceOptions,
@@ -67,9 +82,17 @@ impl Ring {
         let own = own.file.clone().ok_or("the car's file is too long")?;
         let mut places = vec![Place::Person(own)];
         places.extend(field_of(race.strength, race.opponents, seed).into_iter().map(Place::Driver));
+        // The player has the number 0.
+        let mut grid: Vec<usize> = (1..places.len()).collect();
+        let ahead = match race.grid {
+            GridPlace::Back => grid.len(),
+            GridPlace::Middle => grid.len() / 2,
+            GridPlace::Front => 0,
+        };
+        grid.insert(ahead, 0);
         let header = Header {
             circuit: self.files.clone(),
-            grid: (1..places.len()).chain([0]).collect(),
+            grid,
             places,
             laps: race.laps,
             tyres: match new_tyres {

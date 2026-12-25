@@ -9,9 +9,9 @@
 //! unplayed, and uses the count only to put that right. So each frame adds as much sound as it lasted, which the voice
 //! needs to be even.
 
-use audio::{example, Voice, Volumes};
+use audio::{example, Other, Others, Voice, Volumes};
 use math::clamp;
-use session::Reading;
+use session::{OtherCar, Reading};
 use tb_backend::Backend;
 use tb_types::{CarInfo, Phase, Snapshot};
 
@@ -38,6 +38,7 @@ const EXAMPLE: f64 = 1.5;
 
 pub struct Sound {
     voice: Voice,
+    others: Others,
     volumes: Volumes,
     samples: Vec<f32>,
     /// How much sound isn't played yet, in s.
@@ -59,6 +60,7 @@ impl Sound {
     pub fn new(car: &CarInfo, volumes: Volumes) -> Sound {
         Sound {
             voice: voice(car, volumes),
+            others: others(car, volumes),
             volumes,
             samples: Vec::new(),
             unplayed: 0.0,
@@ -77,9 +79,15 @@ impl Sound {
         self.example = example(car);
     }
 
+    /// The one that all opponents drive. Those of the race before have to be silent by now, or they stop at once.
+    pub fn change_opponents(&mut self, car: &CarInfo) {
+        self.others = others(car, self.volumes);
+    }
+
     pub fn set_volumes(&mut self, volumes: Volumes) {
         self.volumes = volumes;
         self.voice.set_volumes(volumes);
+        self.others.set_volume(volumes.engine);
         if let Some(next) = &mut self.next_voice {
             next.set_volumes(volumes);
         }
@@ -91,8 +99,14 @@ impl Sound {
     }
 
     /// Once per frame. Gives how many seconds were still queued, or `None` without sound. The game goes on without it, so
-    /// nothing here is a failure.
-    pub fn feed(&mut self, backend: &mut Backend, reading: &Reading, frame_time: f64) -> Option<f64> {
+    /// nothing here is a failure. `others` are from the same ticks as the reading.
+    pub fn feed(
+        &mut self,
+        backend: &mut Backend,
+        reading: &Reading,
+        others: &[OtherCar],
+        frame_time: f64,
+    ) -> Option<f64> {
         if !self.is_on {
             return None;
         }
@@ -134,6 +148,9 @@ impl Sound {
                 };
                 self.voice.play(heard, &mut self.samples);
             }
+            let own = if is_running { Some(&reading.latest) } else { None };
+            let nearby: Vec<Other> = others.iter().map(other).collect();
+            self.others.play(own, &nearby, &mut self.samples);
             self.is_on = backend.push_audio(&self.samples).is_ok() && self.is_heard(backend);
         }
         Some(queued)
@@ -145,6 +162,16 @@ impl Sound {
         self.lost_frames = if is_gone { self.lost_frames + 1 } else { 0 };
         self.lost_frames < LOST_FRAMES
     }
+}
+
+fn others(car: &CarInfo, volumes: Volumes) -> Others {
+    let mut others = Others::new(car, RATE);
+    others.set_volume(volumes.engine);
+    others
+}
+
+fn other(car: &OtherCar) -> Other<'_> {
+    Other { number: car.number, snapshot: &car.latest, solid: car.solid }
 }
 
 fn voice(car: &CarInfo, volumes: Volumes) -> Voice {

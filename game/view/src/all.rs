@@ -27,7 +27,7 @@ mod tests;
 mod wheel;
 
 use camera::{Eye, Lens};
-use car::{Look, CASTS};
+use car::{Drawn, Look, CASTS};
 use feel::Feel;
 use follow::Follow;
 use landmarks::Landmark;
@@ -38,7 +38,7 @@ use pose::Pose;
 use others::Standing;
 use shadows::Shadows;
 use site::{Footing, Site};
-pub use car::{generated, lit, CarShapes, Part, Places, FRONT, REAR};
+pub use car::{generated, lit, split, CarShapes, Part, Places, FRONT, REAR};
 pub use others::Other;
 use tb_types::{Camera, CarInfo, Draw, LineVertex, Mesh, Plane, Road, Segment, Shape, Snapshot};
 
@@ -340,7 +340,8 @@ impl Viewer {
         // From their own eyes, only the driver's shadow shows.
         let is_inside = self.tripod.is_none() && self.post.is_none() && self.angle == Angle::Cockpit;
         let driver = if is_inside { CASTS | Draw::UNSEEN } else { CASTS };
-        car::draws(&mut draws, &self.shapes, pose, latest, eye.position, &Look { flags: CASTS, driver, tint: WHITE });
+        let look = Look { flags: CASTS, driver, tint: WHITE, livery: self.shapes.livery, is_far: false };
+        car::draws(&mut draws, &self.shapes, &[Drawn { pose, latest, look }], eye.position);
         others::draws(&mut draws, &self.other_shapes, others, eye.position);
         if self.scenery.is_empty() {
             for landmark in &self.landmarks {
@@ -378,8 +379,9 @@ impl Viewer {
             if *solid > 0.0 {
                 let place = pose_between(car, car, 1.0);
                 let tint = [1.0, 1.0, 1.0, clamp(*solid, 0.0, 1.0) as f32];
-                let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint };
-                car::draws(&mut ghost, &self.shapes, &place, car, eye, &look);
+                let livery = self.shapes.livery;
+                let look = Look { flags: Draw::GHOST, driver: Draw::GHOST, tint, livery, is_far: false };
+                car::draws(&mut ghost, &self.shapes, &[Drawn { pose: &place, latest: car, look }], eye);
                 is_nearer = (place.body.position - eye).length() < own;
             }
         }

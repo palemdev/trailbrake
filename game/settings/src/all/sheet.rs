@@ -54,12 +54,7 @@ impl Sheet {
 
     pub fn page(&self, settings: &Settings, names: &Names) -> Page {
         let mut items = Vec::new();
-        for i in 0..Setting::ALL.len() {
-            let setting = Setting::ALL[i];
-            if setting.row().tab == self.tab {
-                items.push(item(SETTINGS + i as Id, setting, settings));
-            }
-        }
+        add_settings(&mut items, self.tab, settings);
         if self.tab == Tab::Controls {
             self.add_controls(&mut items, names);
         }
@@ -127,18 +122,13 @@ impl Sheet {
     /// gamepad.
     pub fn answer(&mut self, answer: &Answer, settings: &mut Settings, has_pad: bool) -> bool {
         self.message = None;
+        if change(answer, settings) {
+            return true;
+        }
         match *answer {
             Answer::Tab(tab) => {
                 if let Some(tab) = Tab::ALL.get(tab) {
                     self.tab = *tab;
-                }
-            }
-            Answer::Switched(id, is_on) => self.choose(id, settings, if is_on { 1.0 } else { 0.0 }),
-            Answer::Picked(id, at) => self.choose(id, settings, at as f64),
-            Answer::Moved(id, value) => self.choose(id, settings, value),
-            Answer::Second(id) => {
-                if let Some(setting) = setting_of(id) {
-                    settings.choose(setting, setting.row().default);
                 }
             }
             Answer::Chosen(DEFAULTS) => settings.choose_controls(Controls::standard()),
@@ -154,12 +144,6 @@ impl Sheet {
             _ => {}
         }
         true
-    }
-
-    fn choose(&self, id: Id, settings: &mut Settings, value: f64) {
-        if let Some(setting) = setting_of(id) {
-            settings.choose(setting, value);
-        }
     }
 
     /// Once per frame.
@@ -198,6 +182,37 @@ impl Sheet {
         }
         true
     }
+}
+
+/// What a race is like, for its own page. The ids are those of the settings, from 1 to 99.
+pub fn race_items(settings: &Settings) -> Vec<Item> {
+    let mut items = Vec::new();
+    add_settings(&mut items, Tab::Race, settings);
+    items
+}
+
+fn add_settings(items: &mut Vec<Item>, tab: Tab, settings: &Settings) {
+    for i in 0..Setting::ALL.len() {
+        let setting = Setting::ALL[i];
+        if setting.row().tab == tab {
+            items.push(item(SETTINGS + i as Id, setting, settings));
+        }
+    }
+}
+
+/// Changes the setting that the answer is about. False if it is about something else.
+pub fn change(answer: &Answer, settings: &mut Settings) -> bool {
+    let (id, value) = match *answer {
+        Answer::Switched(id, is_on) => (id, if is_on { 1.0 } else { 0.0 }),
+        Answer::Picked(id, at) => (id, at as f64),
+        Answer::Moved(id, value) => (id, value),
+        Answer::Second(id) => (id, setting_of(id).map_or(0.0, |setting| setting.row().default)),
+        _ => return false,
+    };
+    if let Some(setting) = setting_of(id) {
+        settings.choose(setting, value);
+    }
+    true
 }
 
 /// Gives what became of it, for the player.
@@ -246,6 +261,7 @@ fn item(id: Id, setting: Setting, settings: &Settings) -> Item {
             Kind::Choice { options, at: settings.present().choice(setting) }
         }
         Range::Percent { least, most, step } => Kind::Slider { value, least, most, step, unit: String::from("%") },
+        Range::Count { least, most } => Kind::Slider { value, least, most, step: 1.0, unit: String::new() },
     };
     let second = if let Range::Switch = row.range { None } else { Some(String::from("Default")) };
     Item { second, ..Item::new(id, row.label, kind).with_help(row.help) }

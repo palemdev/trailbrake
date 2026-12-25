@@ -154,7 +154,7 @@ fn shapes_of(model: &Model) -> view::CarShapes<Shape> {
     let parts = &model.parts;
     let mut pieces = vec![
         (Part::Body, parts.body.clone()),
-        (Part::Body, parts.cabin.clone()),
+        (Part::Cabin, parts.cabin.clone()),
         (Part::Driver, parts.driver.clone()),
         (Part::SteeringWheel, parts.steering_wheel.clone()),
         (Part::Lamps { are_lit: false }, parts.brake_lamps.clone()),
@@ -177,5 +177,5 @@ fn shapes_of(model: &Model) -> view::CarShapes<Shape> {
         steering_wheel: model.places.steering_wheel,
         steering_axis: model.places.steering_axis,
     };
-    view::CarShapes { pieces, places }
+    view::split(view::CarShapes { pieces, places, livery: model.livery }, model.livery)
 }

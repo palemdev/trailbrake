@@ -1,6 +1,6 @@
 # M4: opponents
 
-Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. Steps 1 to 4 are built, and section 4 says what each has shown.
+Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. Steps 1 to 7 are built, and section 4 says what each has shown.
 
 ## Overview
 
@@ -70,7 +70,7 @@ With two cars, the quicker one gained about 4 s a lap on its own, and still sat 
 
 ## 2. In and out
 
-**In:** 1 to 11 opponents, 3 to 20 laps, strength, place on the grid, standing start, contact between cars, tow, places and gaps on the display, results, other cars in picture, shadow, sound and rumble, recordings of races.
+**In:** 1 to 11 opponents, 1 to 20 laps, strength, place on the grid, standing start, contact between cars, tow, places and gaps on the display, results, other cars in picture, shadow, sound and rumble, recordings of races.
 
 **Out:** damage, penalties, flags, qualifying, pit stops, championships, other car types, names and characters, saved races and watching one again, and opponents in the time trial. Mirrors stay out too, so the display has to show who is beside the player.
 
@@ -228,9 +228,10 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 1. `ci.sh`: it proves every crate again and the new ones for the first time (`sim/driver`, `sim/race`, `sim/race/tape`, `sim/racecraft`), builds the new and changed `BUILD.bazel` files, which nobody has built, and compares both compilers.
 2. The line: whether Rattle's build practises to the same bytes as `content/tracks/falkenbruch.line`.
 3. `races rules check` and the recorded hashes of races, in Rattle's build.
-4. `game/check.sh`, with the race through its pages, and `tools/looks` on the RTX 3080.
+4. `game/check.sh`, with the race through its pages and the new positions of its keys and clicks, and `tools/looks` on the RTX 3080, which hasn't drawn `grid` and `pack` yet.
 5. `tools/windows/build` and `tools/windows/check`.
-6. The time of a tick with 12 cars, and `--measure` with 12 cars on both cards.
+6. The time of a tick with 12 cars, by `races ticks`, `--measure` with 12 cars on both cards, and `lab cost` for the sound.
+7. `tools/check_races` without `--few`, in Rattle's build.
 
 **Step 1 has to show,** each with its numbers:
 
@@ -240,7 +241,7 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 - A car in a tow arrives earlier than alone, and still makes the bend.
 - How far off its path the practised line lets a driver be, for moves of 1.5 to 4 s.
 
-**What step 1 showed,** on the Mac with stock Rust, by `simlab/race/trials.sh`. The comparison of ways works well enough to go on with, and the five lanes don't. Overlaps are counted, since cars still go through each other.
+**What step 1 showed,** on the Mac with stock Rust, by a script that step 6 has removed again. The comparison of ways works well enough to go on with, and the five lanes don't. Overlaps are counted, since cars still go through each other.
 
 | | Ways | Five lanes |
 |---|---|---|
@@ -304,7 +305,39 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 
 **What step 7a showed:** `Light` has `cars` and `car_sizes` for four dark places. The player's car and the three nearest others get one each, and the last fades before another car takes its place. The 22 pictures look as before, and Vulkan's checker finds nothing on the Mac.
 
-**Limits for step 6,** as a first proposal. `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.
+**What steps 7b to 7d showed,** with stock Rust on the Mac:
+
+- **Colours:** the marks of the paint changed 4 bytes of the car's file, and the 22 old pictures look as before. There are 12 paints, one for each car, since on a server the player may have any number. Two new pictures for `tools/looks`, `grid` and `pack`, show twelve cars. They are from the M1 Pro, so the RTX 3080 has to confirm them.
+- **Speed:** the graphics card of an M1 Pro, at 1920x1080 and medium quality, takes 7.1 ms for twelve cars close together, 5.7 ms for the grid and 6.0 ms at the median of a lap alone.
+- **Sound:** eleven others take 244 µs at the median, on a busy Mac, for 1/60 s, of the 500 allowed.
+- **Display:** the panel of the race takes the place of the lap times, and nothing overlaps in any of the tested windows. The gaps come from when the car ahead was at the same place, so there is none before the first place that both have passed.
+- **The page** has the settings for opponents, laps, strength and place at the start, and they are kept. "Race" is now second on the start screen, so the made-up keys and clicks in `game/check.sh` moved. Only those in `tools/macos/check` have run.
+- **24 bugs were planted:** ten in the sound, seven in the display and seven in what it is told. The first tests missed 17. After more tests, one is left that nobody could hear: a voice for another car glides from the old one's place while it fades in. Writing the tests also brought up a real fault: who came late to a race would have seen gaps of 0.0 s.
+
+**What step 6 showed,** with stock Rust on the Mac. `tools/check_races` drives all of it, and the numbers below are for the seeds that it uses. Two limits are missed.
+
+| | Measured | Limit |
+|---|---|---|
+| Contacts above 2 m/s after the first bend, 50 races of 5 laps from seed 101 | 0.22 a race, the hardest at 3.99 m/s | 1, and 5 m/s |
+| From the start to the end of the first bend | 0.04 a race | 2 |
+| The stranger hit from behind | Never | Never |
+| Pairs side by side that hit each other faster than 1 m/s | 14 of 745, so 0.02 | 0.04 |
+| Changes of mind | 2.5 a minute and car | 4 |
+| **No wheel on asphalt or a kerb** | **5.91 s at most, in race 132** | **1 s** |
+| Cars out, and faults | None | 1 in 100, and none |
+| A car that is 3% quicker | Past in 48 of 50 runs, without a contact | 45 |
+| One race over 20 laps, seed 301 | **1 of 21 pairs side by side hit each other, so 0.05.** The other eight hold | 0.04, and the same |
+| Rude scripts, 8 runs of each | No contact at all | See below |
+
+- **The limit that is missed:** in race 132, the stranger swerves into an opponent and spins it, which then slides over the grass for 5.91 s. In the other 49 races, no opponent is off the road. All contacts above 2 m/s are with the stranger, who doesn't look to the side.
+- **Over 20 laps,** the stranger touched an opponent once, at up to 2.0 m/s. With so few pairs, a single one breaks the limit.
+- **One attempt to mend the first** was to keep 0.45 m instead of 0.30 m of extra room from a car that one can only guess about. Then nobody left the road, but the hardest contact was 5.66 m/s, in race 101, which breaks another limit. So the room is as it was, the limit stays as it is, and it is missed.
+- **Whoever brakes hard** in front did so from 38 to 50 m/s and 10 to 25 m ahead, not from 55 m/s and 20 m: the car behind can't get closer than that at such speed.
+- **Defence** is one move to the inside, and then the car holds its line. Without it, all limits held as well, but one race had a contact of 6.7 m/s.
+- **There are about 21 passes in a race.**
+- **`races rules`** now lets a person swerve into others, since the opponents had become so careful that no blow was left in it.
+
+**Limits for step 6.** `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.
 
 | | Limit |
 |---|---|
@@ -336,7 +369,7 @@ Rude scripts, all made so that the crash can be avoided:
 | `types`, `backend` | `Light` gets four dark patches instead of one. With it change the C structs and their size checks, the uniform block and `light.glsl`. |
 | `game/model`, `tools/model/convert.py` | A mark for the car's paint, and a new version of the `.model` file |
 | `tools/check_packages.py` | Rules for `sim/driver`, `sim/racecraft`, `sim/race` and `sim/race/tape`, which has the recordings. `sim/race` may use neither of the first two. |
-| `sim/stock.sh`, `ci.sh`, `tools/windows/build` | The new crates and the program `simlab/race`: its verdict, both compilers, and Windows, which takes the crates from `stock.sh` |
+| `sim/stock.sh`, `ci.sh`, `tools/windows/build` | The new crates and the program `simlab/race`: its verdict, `tools/check_races --few`, both compilers, and Windows, which takes the crates from `stock.sh` |
 | `game/src/measure.rs`, `game/src/looks.rs` | Scenes with 12 cars |
 | `docs/CONVENTIONS.md` | In a race, what changes the next tick is in the race's state and not only in `sim::State`. Its seed comes in as data, so "no random numbers" still holds. |
 | `docs/PLAN.md` | M4 before M3 |

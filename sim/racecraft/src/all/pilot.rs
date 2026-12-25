@@ -130,7 +130,8 @@ impl Pilot {
                 self.begin(view.circuit, own.distance, own.offset);
             }
             self.way.left -= speed * DT;
-            if is_new || view.tick % THINKS == view.seat as u64 * THINKS / view.futures.len() as u64 {
+            // Also after the start, or all of them would decide in the tick in which the lights go out.
+            if view.tick % THINKS == view.seat as u64 * THINKS / view.futures.len() as u64 {
                 let situation = Situation {
                     tick: view.tick,
                     distance: own.distance,
@@ -168,6 +169,18 @@ impl Pilot {
         (Order { input, wish: self.wish(view, most < 0.5, is_home) }, future)
     }
 
+    /// As if it had been stuck here for nearly long enough.
+    #[cfg(test)]
+    pub(super) fn hold_at(&mut self, position: Vec3) {
+        (self.stuck, self.anchor) = (STUCK_TIME - 1, position);
+    }
+
+    /// The same for the lane that it defends on.
+    #[cfg(test)]
+    pub(super) fn guard(&mut self) {
+        self.way.guard = Some((2, 40));
+    }
+
     fn wish(&mut self, view: &View<'_>, is_queueing: bool, is_home: bool) -> Wish {
         let position = view.runner.snapshot().body.position;
         let moved = vec3(position.x - self.anchor.x, position.y - self.anchor.y, 0.0).length();
@@ -192,9 +205,15 @@ impl Pilot {
         self.driver.memory().iter().for_each(|word| digest.add(*word));
         [self.anchor.x, self.anchor.y].iter().for_each(|number| digest.add_float(*number));
         [self.stuck, self.returns as u64, self.epoch].iter().for_each(|word| digest.add(*word));
-        // The rest of the way and the plan show in what the driver is up to, which `Contest` adds.
         digest.add(self.way.target as u64);
         digest.add_float(self.way.left);
+        digest.add(self.way.guard.map_or(0, |(lane, station)| 1 + lane as u64 + ((station as u64) << 8)));
+        self.way.offsets.iter().for_each(|offset| digest.add_float(*offset));
+        // The rest of a mark follows from these two and the track.
+        for mark in &self.plan.marks {
+            digest.add_float(mark.offset);
+            digest.add_float(mark.speed);
+        }
     }
 
     /// The car stands somewhere else than before. It begins on the way that it is nearest to.

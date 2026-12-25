@@ -1,6 +1,6 @@
 # M4: opponents
 
-Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. Steps 1 to 7 are built, and section 4 says what each has shown.
+Status: draft of 2026-12-24, reviewed and revised the same day. The owner made the decisions in section 8. All steps are built and tested on the Mac, the limits for the races hold there, and what needs the Linux PC is owed. Section 4 says what each step has shown, and where the code differs from this design.
 
 ## Overview
 
@@ -308,33 +308,63 @@ Steps 1 to 4 come one after the other, and each ends with `ci.sh`, which also pr
 **What steps 7b to 7d showed,** with stock Rust on the Mac:
 
 - **Colours:** the marks of the paint changed 4 bytes of the car's file, and the 22 old pictures look as before. There are 12 paints, one for each car, since on a server the player may have any number. Two new pictures for `tools/looks`, `grid` and `pack`, show twelve cars. They are from the M1 Pro, so the RTX 3080 has to confirm them.
-- **Speed:** the graphics card of an M1 Pro, at 1920x1080 and medium quality, takes 7.1 ms for twelve cars close together, 5.7 ms for the grid and 6.0 ms at the median of a lap alone.
-- **Sound:** eleven others take 244 µs at the median, on a busy Mac, for 1/60 s, of the 500 allowed.
+- **Speed:** the graphics card of an M1 Pro, at 1920x1080 and medium quality, takes 7.1 ms for twelve cars close together, 5.3 ms for the grid and 4.0 ms at the median of a lap alone.
+- **Sound:** eleven others take 229 µs at the median and 258 µs in 99%, for 1/60 s, of the 500 allowed.
 - **Display:** the panel of the race takes the place of the lap times, and nothing overlaps in any of the tested windows. The gaps come from when the car ahead was at the same place, so there is none before the first place that both have passed.
 - **The page** has the settings for opponents, laps, strength and place at the start, and they are kept. "Race" is now second on the start screen, so the made-up keys and clicks in `game/check.sh` moved. Only those in `tools/macos/check` have run.
 - **24 bugs were planted:** ten in the sound, seven in the display and seven in what it is told. The first tests missed 17. After more tests, one is left that nobody could hear: a voice for another car glides from the old one's place while it fades in. Writing the tests also brought up a real fault: who came late to a race would have seen gaps of 0.0 s.
 
-**What step 6 showed,** with stock Rust on the Mac. `tools/check_races` drives all of it, and the numbers below are for the seeds that it uses. Two limits are missed.
+**What step 8 showed,** by scripts in place of the second test version:
 
-| | Measured | Limit |
-|---|---|---|
-| Contacts above 2 m/s after the first bend, 50 races of 5 laps from seed 101 | 0.22 a race, the hardest at 3.99 m/s | 1, and 5 m/s |
-| From the start to the end of the first bend | 0.04 a race | 2 |
-| The stranger hit from behind | Never | Never |
-| Pairs side by side that hit each other faster than 1 m/s | 14 of 745, so 0.02 | 0.04 |
-| Changes of mind | 2.5 a minute and car | 4 |
-| **No wheel on asphalt or a kerb** | **5.91 s at most, in race 132** | **1 s** |
-| Cars out, and faults | None | 1 in 100, and none |
-| A car that is 3% quicker | Past in 48 of 50 runs, without a contact | 45 |
-| One race over 20 laps, seed 301 | **1 of 21 pairs side by side hit each other, so 0.05.** The other eight hold | 0.04, and the same |
-| Rude scripts, 8 runs of each | No contact at all | See below |
+- **A race of 3 laps with 11 opponents** in the game, from the grid to the finish: no tick dropped, no fault, and the recording of 386,958 ticks plays back to the same end. The longest step was 1.3 ms, on a busy Mac.
+- **The scripted player is slow,** with 185 s for a lap where the opponents need 124 s. It was lapped, so it finished at the line after two laps, in the twelfth place, as section 3 says.
+- **The results** with twelve rows fit on their page. Driving scripts have no pages, so a changed copy of the game opened it, and its rows have a test now. A person who never finishes keeps the race open, as section 3 says, until they leave.
+- **A very slow person,** with 0.45 of the grip and in front of all eleven opponents, is passed by all of them within 105 s in 14 of 16 races, seeds 501 to 516, and never hit by them. In that crowd they change their minds 7 times a minute, where 4 is the limit for the races of step 6.
+- **`game/check.sh` needs three changes** that only show on Linux, and M5 has made them on its branch: three scripts go one entry too few down the start screen, and the numbers of meshes are 21 in place of 19, and 10 in place of 9.
 
-- **The limit that is missed:** in race 132, the stranger swerves into an opponent and spins it, which then slides over the grass for 5.91 s. In the other 49 races, no opponent is off the road. All contacts above 2 m/s are with the stranger, who doesn't look to the side.
-- **Over 20 laps,** the stranger touched an opponent once, at up to 2.0 m/s. With so few pairs, a single one breaks the limit.
-- **One attempt to mend the first** was to keep 0.45 m instead of 0.30 m of extra room from a car that one can only guess about. Then nobody left the road, but the hardest contact was 5.66 m/s, in race 101, which breaks another limit. So the room is as it was, the limit stays as it is, and it is missed.
+**What step 9 showed.** An agent that hadn't worked on it read everything, planted 59 bugs, and the tests noticed 40.
+
+- **One real fault:** a driver that took a finished person's car home and got stuck could leave the race for them, which ended it for everybody. That is mended, with a test.
+- **Smaller ones, mended too:** the race went on behind its results when the player paused or looked away, and the race's hash left out what a driver defends, its way and its plan.
+- **The tests now notice** nine more of the bugs, planted again one by one, and a tenth in the results. The other nine hardly matter, but for two: a finished opponent off the road that vanishes from the picture, and a pile whose room is counted one too small.
+- **Not mended:** the player isn't told if an earlier session's recording fails while it is still being written.
+- **A slow tick at the start** came up while measuring, and is mended. Step 6 has the numbers. After it, all of `tools/macos/check` and all races ran again. The whole race in the game and the very slow person of step 8 are from before it.
+- **What the limits don't count:** the stranger's own hits from behind, which are now printed beside them. They also stop when the stranger finishes. The reviewer let ten races run on, and nobody touched.
+
+**Where the code differs from section 3,** and stays so:
+
+| Section 3 | The code |
+|---|---|
+| The first strength comes from the best lap | It is always 70, a share of 0.88 |
+| The field spreads around the number | No share is above 1.0, so at strength 100 half the field is equally quick. From bend to bend it varies by up to 0.015 more or less. |
+| Worn tyres count in the plan and in the steering's limit | Only in the plan |
+| A way costs seconds, and there are about seven | It costs metres, and there are six |
+| A move takes 2.5 s, or 1.5 s to avoid somebody | 1.3 to 3.5 s, by how far across it goes |
+| 1.2 m between the sides while one moves | 0.8 m |
+| After a spin, a car waits until nobody arrives within 4 s | There is no such rule |
+| Finished cars go on at a share of 0.7 | The player's does. An opponent takes 0.7 of its own share. |
+| Never defends towards a car that overlaps | It chooses no such lane, but keeps one that it has chosen before |
+
+**What step 6 showed,** with stock Rust on the Mac. `tools/check_races` drives all of it, and the numbers below are for the seeds that it uses. All limits hold, but two did not before step 9.
+
+| | Seeds 101 to 150 | Fresh seeds, 1001 to 1050 | Limit |
+|---|---|---|---|
+| Contacts above 2 m/s after the first bend, 50 races of 5 laps | 0.24 a race, the hardest at 3.95 m/s | 0.14, at 3.69 m/s | 1, and 5 m/s |
+| From the start to the end of the first bend | None | 0.04 a race | 2 |
+| The stranger hit from behind | Never | Never | Never |
+| Pairs side by side that hit each other faster than 1 m/s | 11 of 718 | 11 of 802 | 0.04 |
+| Changes of mind | 2.6 a minute and car | 2.7 | 4 |
+| No wheel on asphalt or a kerb | 0 s | 0 s | 1 s |
+| Cars out, and faults | None | None | 1 in 100, and none |
+
+A car that is 3% quicker gets past in 48 of 50 runs without a contact, where 45 are asked for. In 8 runs of each rude script, nobody is hit. The race over 20 laps, seed 301, keeps all limits, and so do three more from seed 302.
+
+- **Two limits were missed before,** and what mended them may be luck. In race 132, the stranger swerved into an opponent and spun it, which then slid over the grass for 5.91 s. Over 20 laps, one of only 21 pairs hit each other. Then step 9 changed when the drivers decide for the first time, for another reason, and every race went differently. Neither fault came back in 100 races of 5 laps and four of 20, but nothing in the program rules out that a stranger spins somebody again.
+- **One attempt to mend the first,** before that, was to keep 0.45 m instead of 0.30 m of extra room from a car that one can only guess about. Then nobody left the road, but the hardest contact was 5.66 m/s, in race 101, which breaks another limit. So the room is as it was.
+- **Most contacts are with the stranger,** who doesn't look to the side. In the 100 races, opponents hit each other five times above 2 m/s, at up to 3.6 m/s. The stranger also drives into others itself, 39 times and at up to 8.7 m/s, which no limit counts.
 - **Whoever brakes hard** in front did so from 38 to 50 m/s and 10 to 25 m ahead, not from 55 m/s and 20 m: the car behind can't get closer than that at such speed.
 - **Defence** is one move to the inside, and then the car holds its line. Without it, all limits held as well, but one race had a contact of 6.7 m/s.
-- **There are about 21 passes in a race.**
+- **There are 21 to 24 passes in a race.** On a quiet Mac, a tick takes 54 µs on average and 206 µs in 99.9% of them. Taking the fastest of three equal races, which leaves out the Mac's own delays, the longest is 207 µs. It was 945 µs, in the tick in which the lights go out, when all drivers decided at once. Now each waits for its turn, which comes within 0.1 s. A pile of touching cars takes longer, up to 690 µs in the tests of step 3.
 - **`races rules`** now lets a person swerve into others, since the opponents had become so careful that no blow was left in it.
 
 **Limits for step 6.** `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.

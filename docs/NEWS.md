@@ -2,14 +2,23 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Steering wheels, as an experiment
+## Races and steering wheels
 
-- **You can drive with a steering wheel and pedals, and the wheel pushes back:** you feel the grip of the front tyres, and the kerbs. Set it up under Settings, Controls, "Steering wheel". That takes about two minutes, and until then there is no force.
-- **Nobody has tried this with a real wheel yet.** I don't have one, so a program stood in for it. Nobody has started this version on Windows yet either.
+**Races**
+
+- **Race up to 11 opponents.** Choose "Race" on the start screen, and how many, how strong and how many laps. They have your car and your physics, pass, defend and leave room.
+- Starting lights, your place and the gaps are on the screen, and arrows show who is beside you.
+
+**Steering wheels, as an experiment**
+
+- **Wheel and pedals work, and the wheel pushes back.** Set it up under Settings, Controls, "Steering wheel". Until then there is no force.
+- **Nobody has tried this with a real wheel yet,** nor started this version on Windows.
 - **Please be careful, above all with a direct-drive base.** Set its strength low in its own software first, know where its switch is, and take your hands off for the test of the motor. If the game freezes, the wheel may go on pushing until you switch the base off.
-- Separate pedals with their own USB plug work too. The clutch works by itself, and there are no handbrakes or H-shifters yet.
+- Separate pedals with their own USB plug work too. The clutch works by itself. There are no handbrakes or H-shifters yet.
 
-If you have a wheel, I'd like to know: which one, does it pull the right way, does it swing by itself on the straight, and which strength did you keep? The game writes a file about it, `wheel.txt`, in the folder where your recordings are. Please send it with your answer.
+I'd like to know:
+- Are the opponents fair, and too quick or too slow?
+- Which wheel do you have, does it pull the right way, does it swing by itself on the straight, and which strength did you keep? Please send `wheel.txt` from the folder with your recordings.
 
 ## Ghosts, menus, car setup and a new car
 

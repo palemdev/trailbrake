@@ -122,6 +122,11 @@ fn a_driver_takes_over_after_the_results() {
     let runner = &contest.field().runners()[0];
     assert!((contest.field().states()[0].chassis.position - before).length() > 50.0);
     assert!(runner.is_on_road() && runner.place().unwrap().offset.abs() < 6.5);
+    // A driver that gets stuck doesn't leave for them.
+    let position = contest.field().runners()[0].snapshot().body.position;
+    contest.pilots[0].as_mut().unwrap().hold_at(position);
+    contest.step(&[still]);
+    assert!(contest.field().phase() == Phase::Over);
     // They can still leave, which ends the race.
     contest.step(&[Order { wish: Wish::Leave, ..still }]);
     assert!(contest.field().phase() == Phase::Ended);
@@ -166,6 +171,9 @@ fn the_hash_has_the_drivers_memory() {
     assert!(contest.hash() != hash);
     let hash = contest.hash();
     contest.futures[1].offset[STEPS] += 0.001;
+    assert!(contest.hash() != hash);
+    let hash = contest.hash();
+    contest.pilots[1].as_mut().unwrap().guard();
     assert!(contest.hash() != hash);
 }
 

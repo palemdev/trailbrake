@@ -586,6 +586,19 @@ fn a_voice_changes_cars_without_a_click() {
     assert!(corner(&end) <= calm && is_silent(&end[RATE as usize / 10..]) && others.is_silent());
 }
 
+/// It is somewhere else then, and its engine turns at another speed at once.
+#[test]
+fn a_car_that_is_put_back_fades() {
+    let mut others = Others::new(&car(), RATE);
+    let mut other = beside(6.0, 6000.0);
+    let before = hear(&mut others, &[(0, other)], 0.5);
+    other.epoch += 1;
+    let during = hear(&mut others, &[(0, other)], 0.2);
+    // For a moment there is nearly nothing.
+    let quietest = during.chunks(96).map(power).fold(f64::MAX, f64::min);
+    assert!(quietest < 0.01 * power(&before[RATE as usize / 4..]), "{quietest}");
+}
+
 #[test]
 fn a_car_that_comes_sounds_higher_than_one_that_goes() {
     // 100 cycles of the engine per second give a four 200 pulses, and at 50 m/s 0.85 and 1.17 times as many.

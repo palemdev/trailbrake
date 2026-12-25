@@ -232,7 +232,7 @@ impl Setting {
                 tab: Tab::Race,
                 name: "laps",
                 label: "Laps",
-                help: "A lap takes about two and a half to three minutes.",
+                help: "A lap takes about two minutes.",
                 range: Range::Count { least: 1.0, most: 20.0 },
                 default: 3.0,
             },

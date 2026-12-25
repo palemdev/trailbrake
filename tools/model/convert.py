@@ -26,7 +26,7 @@ TOP = Path(__file__).resolve().parents[2]
 # --- How it looks: the game's material and a linear colour for each material of the glTF file ---------------------------
 # From game/view/src/all/{body,wheel,cabin}.rs, whose names are behind the lines. The others are the model's own.
 LOOKS = {
-    "paint": ("Paint", (0.78, 0.245, 0.007)),  # PAINT
+    "paint": ("Livery", (0.78, 0.245, 0.007)),  # PAINT
     "stripe": ("Paint", (0.016, 0.016, 0.018)),  # STRIPE
     "dark plastic": ("Plastic", (0.030, 0.030, 0.034)),  # DARK
     "alloy": ("Metal", (0.42, 0.43, 0.46)),  # METAL
@@ -53,9 +53,9 @@ LOOKS = {
 
 # --- The format, as in game/model/src/all.rs ----------------------------------------------------------------------------
 MAGIC = b"TBCM"
-VERSION = 1
-# The file's own numbers, which the reader turns into the game's.
-MATERIALS = {"Plain": 0, "Glow": 1, "Paint": 2, "Plastic": 3, "Rubber": 4, "Metal": 5, "Glass": 6, "Steel": 7}
+VERSION = 2
+# The file's own numbers, which the reader turns into the game's. Livery is the paint that each car has in its own colour.
+MATERIALS = {"Plain": 0, "Glow": 1, "Paint": 2, "Plastic": 3, "Rubber": 4, "Metal": 5, "Glass": 6, "Steel": 7, "Livery": 8}
 # The reader refuses more.
 MOST_BYTES, MOST_VERTICES, MOST_INDICES = 20_000_000, 300_000, 1_000_000
 

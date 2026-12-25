@@ -17,6 +17,8 @@
 //! `format.rs` says what the bytes are, and `fields.rs` how a state becomes bytes. **After adding a field to the
 //! state,** add its name to the list in `fields.rs`. The crate doesn't compile before that.
 //!
+//! `parts` has what recordings of races, in `sim/race/tape`, share with these.
+//!
 //! Ticks are counted from the start of the recording. `State::tick` isn't that count, since a reset sets it to 0.
 //! Pauses and ticks that the session dropped aren't recorded, since the car doesn't notice them.
 
@@ -24,6 +26,7 @@ mod fields;
 mod files;
 mod format;
 mod inputs;
+pub mod parts;
 mod player;
 mod recorder;
 mod recording;

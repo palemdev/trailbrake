@@ -36,6 +36,12 @@ pub(super) fn opening(car: &CarInfo) -> Opening {
     Opening { back: car.rear.position + 0.55, front: car.front.position - 0.60, half: 0.62 }
 }
 
+/// The colour of the paint, as the vertices have it.
+pub(super) fn livery() -> [f32; 3] {
+    let [red, green, blue] = PAINT.colour;
+    [red as f32, green as f32, blue as f32]
+}
+
 pub(super) fn shape(car: &CarInfo) -> Shape {
     let mut builder = builder(car);
     let hull = Hull::new(car);

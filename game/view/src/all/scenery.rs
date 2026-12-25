@@ -13,7 +13,7 @@ const SIGHT: f64 = 3000.0;
 const LEAST_PIXELS: f64 = 0.7;
 
 /// What the camera can see of a ball round `place`, which is relative to it.
-fn is_seen(eye: &Eye, lens: &Lens, place: Vec3, radius: f64) -> bool {
+pub(super) fn is_seen(eye: &Eye, lens: &Lens, place: Vec3, radius: f64) -> bool {
     let (ahead, left, up) = (place.dot(eye.forward), place.dot(eye.left), place.dot(eye.up));
     // How far it is outside each side of the picture, whose sides go out from the camera.
     let beyond = |offset: f64, spread: f64| (offset.abs() * spread - ahead) / (1.0 + spread * spread).sqrt();

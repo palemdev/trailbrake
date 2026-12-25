@@ -1,4 +1,4 @@
-//! One car as one step function, and what others may see of it.
+//! One car as one step function, and what others may see of it. `Together` does the same for cars that race each other.
 //!
 //! `step` reads no clock and does no IO. Equal states and inputs give equal results.
 
@@ -10,6 +10,7 @@ use tb_types::{Blow, ControlInput, Fault, Road, Segment, DT};
 use tyre::{MagicFormula, Rubber, Tread, TyreState};
 
 mod compose;
+mod crash;
 mod fault;
 mod hash;
 mod impulse;
@@ -20,14 +21,17 @@ mod shell;
 mod standing;
 #[cfg(test)]
 mod tests;
+mod together;
 mod touch;
 
+pub use crash::TOW;
 pub use hash::hash;
 pub use info::info;
 pub use observer::Observer;
 pub use physics::PHYSICS;
 pub use shell::BodyParams;
 pub use standing::{has_rolled_over, standing};
+pub use together::{Presence, Together, Touch};
 
 #[derive(Clone, Debug)]
 pub struct Car {
@@ -144,7 +148,11 @@ pub fn step_by<R: Road>(
     input: &ControlInput,
     dt: f64,
 ) -> Result<Feedback, Fault> {
-    let parts = compose::Parts {
+    compose::step(&parts_of(car), road, state, input, dt)
+}
+
+fn parts_of(car: &Car) -> compose::Parts<'_, MagicFormula, PowertrainParams> {
+    compose::Parts {
         chassis: &car.chassis,
         body: &car.body,
         front_tyre: &car.front_tyre,
@@ -152,6 +160,5 @@ pub fn step_by<R: Road>(
         drive: &car.powertrain,
         aids: compose::Aiding { params: &car.aids, build: compose::build_of(car) },
         heat: compose::heat_of(car),
-    };
-    compose::step(&parts, road, state, input, dt)
+    }
 }

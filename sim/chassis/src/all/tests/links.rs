@@ -39,7 +39,7 @@ fn struts(params: &ChassisParams, front: f64, rear: f64, by_upright: bool) -> ([
             let upright_torque = if by_upright { torque } else { 0.0 };
             forces[wheel] = WheelForce { forward, axle_torque: torque, upright_torque, ..FREE };
         }
-        advance(params, &mut state, &now, &forces, DT);
+        advance(params, &mut state, &now, &forces, 1.0, DT);
         now = contacts(params, &state, 0.0, &flat());
     }
     let mut pushed = strut_forces(params, &state);
@@ -101,7 +101,7 @@ fn spinning_wheels_lean_the_body_out_of_a_turn() {
         let mut state = initial(&params);
         state.angular_velocity.z = 0.5;
         let now = contacts(&params, &state, 0.0, &flat()).map(|contact| WheelContact { load: 0.0, ..contact });
-        advance(&params, &mut state, &now, &[WheelForce { angular_momentum, ..FREE }; 4], DT);
+        advance(&params, &mut state, &now, &[WheelForce { angular_momentum, ..FREE }; 4], 1.0, DT);
         state.angular_velocity
     };
     let gained = (after(160.0) - after(0.0)) * (1.0 / DT);

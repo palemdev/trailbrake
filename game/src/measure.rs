@@ -58,6 +58,7 @@ pub fn measure(
     stage.backend.set_graphics(usual).map_err(graphics)?;
     stage.dress(false)?;
     stage.painter.renew_viewer(&stage.info);
+    (stage.ghost, stage.others) = (None, Vec::new());
     let (car, info, track) = (stage.car.clone(), stage.info.clone(), stage.track.clone());
     let mut lap = Lap::begin(&car, &info, &track);
     let mut times = GpuTimes::after(stage.draw(&lap.latest, None, true, 0.0)?.timed_images);

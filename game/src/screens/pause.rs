@@ -1,6 +1,6 @@
 //! The pause.
 
-use super::{controls, laps, plain, setups, side, Screen, Step};
+use super::{controls, end_race, laps, plain, race_again, setups, side, to_start_screen, Screen, Step};
 use super::player::Player;
 use crate::game::Game;
 use menu::{Answer, Id, Item, Page};
@@ -24,6 +24,9 @@ pub struct Pause {
 
 impl Pause {
     pub(super) fn page(&self, game: &Game) -> Page {
+        if game.is_racing() {
+            return self.page_of_race(game);
+        }
         let mut items = vec![
             Item::button(CONTINUE, "Continue"),
             Item::button(AGAIN, "Start again").with_help("Back to the start, in the same drive."),
@@ -48,11 +51,34 @@ impl Pause {
             ..side("Paused", items)
         }
     }
+
+    /// Laps don't count in a race, and nobody changes their car on the way.
+    fn page_of_race(&self, game: &Game) -> Page {
+        let why_not = Some(String::from("Not during a race."));
+        let mut items = vec![
+            Item::button(CONTINUE, "Continue"),
+            Item::button(AGAIN, "Start again").with_help("Another race, from the grid."),
+            Item::button(RECOVER, "Back on the track").with_help("You wait beside it until there is room for you."),
+            Item { why_not, ..setups::entry(SETUP, game) },
+            Item::button(SETTINGS, "Settings"),
+            Item::button(START_SCREEN, "Start screen").with_help("Ends this race."),
+            Item::button(QUIT, "Quit"),
+        ];
+        items.extend(controls::in_brief(game.device, &game.names));
+        Page {
+            subtitle: game.title(),
+            is_sudden: self.is_sudden,
+            back: Some(String::from("Continue")),
+            ..side("Race paused", items)
+        }
+    }
 }
 
 pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
     match answer {
         Answer::Chosen(CONTINUE) => Step::Drive(None),
+        Answer::Chosen(AGAIN) if game.is_race_on() => Step::Open(Screen::EndRace(end_race::Next::Race)),
+        Answer::Chosen(AGAIN) if game.is_racing() => race_again(game),
         Answer::Chosen(AGAIN) => Step::Drive(Some(Command::Reset)),
         Answer::Chosen(RECOVER) => Step::Drive(Some(Command::Recover)),
         Answer::Chosen(SETUP) => {
@@ -65,7 +91,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
             None => Step::Stay,
         },
         Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
-        Answer::Chosen(START_SCREEN) => Step::StartScreen,
+        Answer::Chosen(START_SCREEN) => to_start_screen(game),
         Answer::Chosen(QUIT) => Step::Open(Screen::Quit),
         _ => plain(answer),
     }

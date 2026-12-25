@@ -49,8 +49,8 @@ const MOST_CHANGE: f64 = 0.03;
 const FINE_ERROR: f64 = 0.35;
 const ERROR_COST: f64 = 0.03;
 const BEFORE: usize = 14;
-const LEAST_GRIP: f64 = 0.7;
-const MOST_GRIP: f64 = 1.12;
+pub(super) const LEAST_GRIP: f64 = 0.7;
+pub(super) const MOST_GRIP: f64 = 1.12;
 
 impl Plan {
     /// Goes by one lap, which has a `Feel` for each mark. `share` is how much of the usual step to take, up to 1.

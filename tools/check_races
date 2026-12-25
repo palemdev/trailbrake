@@ -1,0 +1,20 @@
+#!/bin/bash
+# Whether the opponents race well: the limits of docs/M4-OPPONENTS.md.
+#   check_races PROGRAM         all of it, which takes many minutes on all cores
+#   check_races PROGRAM --few   four races, for ci.sh and tools/macos/check
+# PROGRAM is simlab/race: bazel-bin/simlab/race/races, or sim/target/races from stock Rust. The seeds are fixed, so equal
+# programs give equal races.
+set -euo pipefail
+[ $# -ge 1 ] || { sed -n '2,6s/^# //p' "$0" >&2; exit 2; }
+program=$(realpath "$1")
+cd "$(dirname "$0")/.."
+if [ "${2:-}" = --few ]; then
+    exec "$program" limits 4 3 1
+fi
+failed=
+"$program" rude || failed=1
+"$program" chase 50 || failed=1
+"$program" limits 50 5 101 || failed=1
+"$program" limits 1 20 301 || failed=1
+[ -z "$failed" ] || { echo "the opponents broke a limit" >&2; exit 1; }
+echo "the opponents keep all limits"

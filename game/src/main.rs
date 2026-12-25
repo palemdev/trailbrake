@@ -13,12 +13,14 @@ mod options;
 mod painter;
 mod picture;
 mod play;
+mod racing;
 mod recording;
 mod rumble;
 mod screens;
 mod script;
 mod sound;
 mod stage;
+mod standings;
 mod statistics;
 mod worn;
 
@@ -84,6 +86,11 @@ fn settled(options: &Options, store: &Store) -> Opened {
     }
     if options.new_tyres == NewTyres::Cold {
         opened.settings.suppose(Setting::NewTyres, 1.0);
+    }
+    if let Some(race) = &options.race {
+        opened.settings.suppose(Setting::Opponents, race.opponents as f64);
+        opened.settings.suppose(Setting::RaceLaps, race.laps as f64);
+        opened.settings.suppose(Setting::Strength, race.strength as f64);
     }
     opened.settings.suppose_graphics(options.graphics);
     opened

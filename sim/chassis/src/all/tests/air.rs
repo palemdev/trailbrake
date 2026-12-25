@@ -9,7 +9,7 @@ fn air_at(params: &ChassisParams, velocity: Vec3) -> (Vec3, Vec3) {
         let mut state = initial(params);
         let now = contacts(params, &state, 0.0, &flat()).map(|contact| WheelContact { load: 0.0, ..contact });
         state.velocity = velocity;
-        advance(params, &mut state, &now, &[FREE; 4], DT);
+        advance(params, &mut state, &now, &[FREE; 4], 1.0, DT);
         state
     };
     let mut calm = params.clone();
@@ -56,7 +56,7 @@ fn downforce_loads_each_axle_by_its_own() {
     for _ in 0..3000 {
         steady.velocity.x = 50.0;
         let now = contacts(&params, &steady, 0.0, &flat());
-        advance(&params, &mut steady, &now, &[FREE; 4], DT);
+        advance(&params, &mut steady, &now, &[FREE; 4], 1.0, DT);
     }
     let end = contacts(&params, &steady, 0.0, &flat());
     // 0.08 * 50^2 and 0.15 * 50^2.

@@ -9,19 +9,19 @@ use tb_types::{Aids, ControlInput};
 
 /// How an input differs from the expected one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Change {
+pub struct Change {
     /// Of steering, throttle and brake: the difference of the bits, folded so that small ones to either side are
     /// small numbers.
-    pub(super) numbers: [u64; 3],
+    pub numbers: [u64; 3],
     /// How many shifts were asked for since the last tick.
-    pub(super) shift_up: u32,
-    pub(super) shift_down: u32,
+    pub shift_up: u32,
+    pub shift_down: u32,
     /// The new setting, if it changed.
-    pub(super) aids: Option<Aids>,
+    pub aids: Option<Aids>,
 }
 
 impl Change {
-    pub(super) const NONE: Change = Change { numbers: [0; 3], shift_up: 0, shift_down: 0, aids: None };
+    pub const NONE: Change = Change { numbers: [0; 3], shift_up: 0, shift_down: 0, aids: None };
 }
 
 /// The bits of one number, and by how much they went up in the last tick.
@@ -34,7 +34,7 @@ struct Course {
 /// The last input and what is expected next. Recorder and player each keep one, and both begin with hands off and
 /// without aids.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Inputs {
+pub struct Inputs {
     courses: [Course; 3],
     shift_up: u32,
     shift_down: u32,
@@ -42,12 +42,12 @@ pub(super) struct Inputs {
 }
 
 impl Inputs {
-    pub(super) fn new() -> Inputs {
+    pub fn new() -> Inputs {
         Inputs { courses: [Course { bits: 0, step: 0 }; 3], shift_up: 0, shift_down: 0, aids: Aids::NONE }
     }
 
     /// Takes in the next input, and says how it differs.
-    pub(super) fn change_to(&mut self, input: &ControlInput) -> Change {
+    pub fn change_to(&mut self, input: &ControlInput) -> Change {
         // It names every field, so that a new one can't be forgotten.
         let ControlInput { steering, throttle, brake, shift_up, shift_down, aids } = *input;
         let new = [steering.to_bits(), throttle.to_bits(), brake.to_bits()];
@@ -69,7 +69,7 @@ impl Inputs {
     }
 
     /// The next input, from how it differs.
-    pub(super) fn changed_by(&mut self, change: &Change) -> ControlInput {
+    pub fn changed_by(&mut self, change: &Change) -> ControlInput {
         for i in 0..3 {
             let Course { bits, step } = self.courses[i];
             let step = step.wrapping_add(unfolded(change.numbers[i]));

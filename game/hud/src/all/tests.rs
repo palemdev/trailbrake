@@ -5,7 +5,7 @@ use super::number::{clock, difference, fixed, short};
 use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, GREEN, INK, QUIET};
 use super::tyre::{grip, Grip};
-use super::{Hud, Race, Rival, Sector, Style};
+use super::{Dot, Hud, Lights, Race, RaceView, Rival, Sector, Style, LAMPS};
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
 use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Ribs, Snapshot, SurfaceKind, Wheel, WHITE};
@@ -995,4 +995,182 @@ fn the_ghost_has_a_name() {
     // NONE, BEST LAP, PICKED LAP and EARLIER VERSION.
     assert!(count(Some(Rival::Best)) == none + 3 && count(Some(Rival::Picked)) == none + 5);
     assert!(count(Some(Rival::Earlier)) == none + 10);
+}
+
+fn running(lights: Lights) -> RaceView {
+    let dot = |x: f64, y: f64| Dot { place: vec3(x, y, 0.0), colour: [0.1, 0.2, 0.5] };
+    RaceView {
+        lights,
+        place: 12,
+        cars: 12,
+        lap: 19,
+        laps: 20,
+        has_finished: false,
+        ahead: Some(123.44),
+        behind: Some(0.26),
+        is_beside_left: true,
+        is_beside_right: true,
+        dots: vec![dot(1000.0, 0.0), dot(500.0, 0.0), dot(f64::NAN, 0.0), dot(1e9, -1e9)],
+    }
+}
+
+/// With the widest numbers.
+fn in_a_race(lights: Lights) -> Hud {
+    let mut hud = full();
+    hud.set_race_view(Some(running(lights)));
+    hud
+}
+
+const ALL_LIGHTS: [Lights; 5] = [Lights::None, Lights::Red(0), Lights::Red(3), Lights::Red(9), Lights::Go];
+
+fn is_same(a: &Quad, b: &Quad) -> bool {
+    (a.x, a.y, a.w, a.h, a.u0, a.v0, a.colour) == (b.x, b.y, b.w, b.h, b.u0, b.v0, b.colour)
+}
+
+/// The panels, the lights, the arrows, the gauges and the notice, in every window and state.
+#[test]
+fn nothing_overlaps_in_a_race() {
+    for size in WINDOWS {
+        if size.0 < 64 || size.1 < 64 {
+            continue;
+        }
+        for lights in ALL_LIGHTS {
+            for has_finished in [false, true] {
+                let mut hud = in_a_race(lights);
+                hud.set_notice(None);
+                let mut bare = in_a_race(Lights::None);
+                bare.set_notice(None);
+                let mut view = running(lights);
+                view.has_finished = has_finished;
+                hud.set_race_view(Some(view.clone()));
+                (view.lights, view.is_beside_left, view.is_beside_right) = (Lights::None, false, false);
+                bare.set_race_view(Some(view));
+                let shown = hud.quads(&driving(), Phase::Running, 60.0, size);
+                let without = bare.quads(&driving(), Phase::Running, 60.0, size);
+                assert!(shown.len() > without.len());
+                for quad in &shown {
+                    assert!(is_fine(quad, size));
+                }
+                // What came with the lights and the arrows meets nothing that was there before.
+                for quad in shown.iter().filter(|quad| !without.iter().any(|other| is_same(quad, other))) {
+                    for other in &without {
+                        assert!(!meet(quad, other), "{size:?} {lights:?} {quad:?} {other:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The panel is where the lap times are otherwise, and is no larger.
+#[test]
+fn a_race_replaces_the_lap_times() {
+    let shown = in_a_race(Lights::None).quads(&driving(), Phase::Paused, 60.0, FULL_HD);
+    let panel = Quad::plain(24.0, 24.0, 300.0, 195.0, INK);
+    let inside: Vec<&Quad> = shown.iter().filter(|quad| meet(quad, &panel)).collect();
+    assert!(inside.len() > 40);
+    for quad in inside {
+        assert!(quad.x >= 24.0 && quad.x + quad.w <= 324.0 && quad.y >= 24.0 && quad.y + quad.h <= 219.0);
+    }
+    // And nothing is in the middle at the top, where the ghost's gap was.
+    let middle = Quad::plain(894.0, 0.0, 132.0, race::BOTTOM as f32, INK);
+    assert!(!shown.iter().any(|quad| meet(quad, &middle)));
+}
+
+#[test]
+fn the_lights_come_on_one_by_one() {
+    let discs = |lights: Lights, colour: [f32; 4]| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_race_view(Some(running(lights)));
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        shown.iter().filter(|quad| quad.y < 90.0 && quad.colour == colour && quad.x > 700.0 && quad.x < 1220.0).count()
+    };
+    for count in 0..=LAMPS {
+        assert!(discs(Lights::Red(count), super::gauges::RED) == count as usize);
+    }
+    assert!(discs(Lights::Go, super::gauges::RED) == 0 && discs(Lights::Go, GREEN) == 2 && discs(Lights::None, GREEN) == 0);
+}
+
+#[test]
+fn each_arrow_is_on_its_side() {
+    let amber = |is_left: bool, is_right: bool| {
+        let mut hud = Hud::new(&car(), WHITE);
+        let view = RaceView { is_beside_left: is_left, is_beside_right: is_right, ..running(Lights::None) };
+        hud.set_race_view(Some(view));
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        let at = |from: f32, to: f32| {
+            shown.iter().filter(|q| q.colour == AMBER && q.x > from && q.x < to && q.y > 500.0 && q.y < 580.0).count()
+        };
+        (at(400.0, 960.0), at(960.0, 1500.0))
+    };
+    assert!(amber(false, false) == (0, 0) && amber(true, false) == (2, 0));
+    assert!(amber(false, true) == (0, 2) && amber(true, true) == (2, 2));
+}
+
+#[test]
+fn others_are_on_the_map_below_the_players_dot() {
+    let mut hud = in_a_race(Lights::None);
+    let blue = [0.1, 0.2, 0.5, 1.0];
+    let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+    let dots = |shown: &[Quad]| shown.iter().filter(|quad| quad.colour == blue).count();
+    // The one that is nowhere has none, and the one far away is at the edge.
+    assert!(dots(&shown) == 3);
+    hud.set_race_view(None);
+    assert!(dots(&hud.quads(&driving(), Phase::Running, 60.0, FULL_HD)) == 0);
+}
+
+/// What a change of the race alters is where it belongs.
+#[test]
+fn each_number_of_the_race_is_in_its_place() {
+    let shown = |view: RaceView| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_race_view(Some(view));
+        hud.quads(&driving(), Phase::Running, 60.0, FULL_HD)
+    };
+    let mut view = running(Lights::None);
+    (view.place, view.cars, view.lap, view.laps) = (3, 8, 1, 5);
+    (view.ahead, view.behind) = (Some(1.1), Some(1.1));
+    let before = shown(view.clone());
+    // From where to where the new shapes are, across and down.
+    let area = |change: fn(&mut RaceView)| {
+        let mut other = view.clone();
+        change(&mut other);
+        let mut area = (f32::MAX, 0.0f32, f32::MAX, 0.0f32);
+        for quad in shown(other).iter().filter(|quad| !before.iter().any(|old| is_same(quad, old))) {
+            area.0 = area.0.min(quad.x);
+            area.1 = area.1.max(quad.x + quad.w);
+            area.2 = area.2.min(quad.y);
+            area.3 = area.3.max(quad.y + quad.h);
+        }
+        assert!(area.0 < area.1, "nothing changed");
+        area
+    };
+    let (place, cars) = (area(|view| view.place = 4), area(|view| view.cars = 9));
+    assert!(place.0 < 60.0 && place.1 < cars.0 && cars.1 < 160.0, "{place:?} {cars:?}");
+    let (lap, laps) = (area(|view| view.lap = 2), area(|view| view.laps = 6));
+    assert!(lap.0 > 200.0 && lap.1 <= laps.0 && laps.1 < 324.0, "{lap:?} {laps:?}");
+    let (ahead, behind) = (area(|view| view.ahead = Some(1.2)), area(|view| view.behind = Some(1.2)));
+    assert!(ahead.2 > 125.0 && ahead.3 <= behind.2 && behind.3 < 180.0, "{ahead:?} {behind:?}");
+    // The word is where the lap was.
+    let finished = area(|view| view.has_finished = true);
+    assert!(finished.0 > 160.0 && finished.1 < 324.0 && finished.3 < 130.0, "{finished:?}");
+}
+
+/// The tip is at the outer end. The drawings of a dash are in the image in the order of its ways, and the one that rises
+/// to the right comes before the one that falls.
+#[test]
+fn each_arrow_points_away_from_the_car() {
+    let dashes = |is_left: bool| {
+        let mut hud = Hud::new(&car(), WHITE);
+        let view = RaceView { is_beside_left: is_left, is_beside_right: !is_left, ..running(Lights::None) };
+        hud.set_race_view(Some(view));
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        let arrow = shown.iter().filter(|q| q.colour == AMBER && q.y > 500.0 && q.y < 580.0);
+        let mut arrow: Vec<Quad> = arrow.cloned().collect();
+        assert!(arrow.len() == 2);
+        arrow.sort_by(|a, b| a.y.total_cmp(&b.y));
+        ((arrow[0].v0, arrow[0].u0), (arrow[1].v0, arrow[1].u0))
+    };
+    let (left, right) = (dashes(true), dashes(false));
+    assert!(left.0 < left.1 && right.0 == left.1 && right.1 == left.0);
 }

@@ -127,7 +127,7 @@ fn rolling(contacts: &[WheelContact; 4], forces: [WheelForce; 4]) -> [WheelForce
 fn run(params: &ChassisParams, state: &mut ChassisState, ground: &[Ground; 4], forces: [WheelForce; 4], steps: usize) -> [WheelContact; 4] {
     for _ in 0..steps {
         let now = contacts(params, state, 0.0, ground);
-        advance(params, state, &now, &rolling(&now, forces), DT);
+        advance(params, state, &now, &rolling(&now, forces), 1.0, DT);
     }
     contacts(params, state, 0.0, ground)
 }
@@ -170,7 +170,7 @@ fn settles_after_a_drop() {
             assert!(now[wheel].load >= 0.0);
             highest = highest.max(now[wheel].load);
         }
-        advance(&params, &mut state, &now, &[FREE; 4], DT);
+        advance(&params, &mut state, &now, &[FREE; 4], 1.0, DT);
         assert!(state.position.z > 0.3 && state.position.z < 0.74);
     }
     assert!(highest > 5000.0 && highest < 40_000.0);
@@ -227,7 +227,7 @@ fn axle_torque_pitches_the_body_the_other_way() {
     let mut state = initial(&params);
     let now = contacts(&params, &state, 0.0, &flat());
     let drive = WheelForce { axle_torque: 300.0, ..FREE };
-    advance(&params, &mut state, &now, &[FREE, FREE, drive, drive], DT);
+    advance(&params, &mut state, &now, &[FREE, FREE, drive, drive], 1.0, DT);
     // Drive turns the wheels about +y, so the nose goes up, and there is no net force.
     assert!(state.angular_velocity.y < 0.0);
     // The total momentum doesn't change, so the body moves only against its own wheels.
@@ -236,8 +236,8 @@ fn axle_torque_pitches_the_body_the_other_way() {
     let mut spun = initial(&params);
     let mut steady = initial(&params);
     let push = WheelForce { forward: 1000.0, ..FREE };
-    advance(&params, &mut spun, &now, &[FREE, FREE, push, push], DT);
-    advance(&params, &mut steady, &now, &rolling(&now, [FREE, FREE, push, push]), DT);
+    advance(&params, &mut spun, &now, &[FREE, FREE, push, push], 1.0, DT);
+    advance(&params, &mut steady, &now, &rolling(&now, [FREE, FREE, push, push]), 1.0, DT);
     assert!(steady.angular_velocity.y < spun.angular_velocity.y && spun.angular_velocity.y < 0.0);
 }
 
@@ -411,8 +411,8 @@ fn a_mirrored_input_gives_the_mirrored_state() {
         let a = contacts(&params, &one, 0.4, &flat());
         let b = contacts(&params, &other, -0.4, &flat());
         assert!((a[0].camber + b[1].camber).abs() < 1e-9 && (a[2].speed_left + b[3].speed_left).abs() < 1e-9);
-        let rack = advance(&params, &mut one, &a, &forces, DT);
-        let other_rack = advance(&params, &mut other, &b, &swapped, DT);
+        let rack = advance(&params, &mut one, &a, &forces, 1.0, DT);
+        let other_rack = advance(&params, &mut other, &b, &swapped, 1.0, DT);
         assert!((rack + other_rack).abs() < 1e-9);
     }
     let back = mirrored(&other);
@@ -470,7 +470,7 @@ fn rolling_without_slip_takes_and_gives_no_power() {
             let spin = now[wheel].speed_forward / now[wheel].rolling_radius;
             work += forces[wheel].axle_torque * (spin - axis.dot(state.angular_velocity)) * DT;
         }
-        advance(&params, &mut state, &now, &forces, DT);
+        advance(&params, &mut state, &now, &forces, 1.0, DT);
     }
     let gained = energy(&params, &state, &ground) - before;
     assert!(gained > 100_000.0 && near(work, gained, 0.001 * gained), "{work} {gained}");
@@ -617,7 +617,7 @@ fn conservation_errors(params: &ChassisParams, start: ChassisState, scale: f64, 
                     // What holds the brake turns with the upright too.
                     - force.upright_torque * upright_turn_of(params, wheel) * state.travel_speed[wheel]);
         }
-        advance(params, &mut state, &now, &forces, dt);
+        advance(params, &mut state, &now, &forces, 1.0, dt);
     }
     Errors {
         momentum: (momentum - centre_of_mass(params, &state).1 * total_mass(params)).length(),
@@ -691,7 +691,7 @@ fn damping_only_takes_energy() {
     let first = before;
     for _ in 0..3000 {
         let now = contacts(&params, &state, 0.0, &ground);
-        advance(&params, &mut state, &now, &[FREE; 4], DT);
+        advance(&params, &mut state, &now, &[FREE; 4], 1.0, DT);
         let after = energy(&params, &state, &ground);
         assert!(after < before + 0.05);
         before = after;
@@ -707,7 +707,7 @@ fn the_links_lift_the_body_on_the_loaded_side() {
     let mut state = initial(&params);
     let now = contacts(&params, &state, 0.0, &flat());
     let inwards = WheelForce { left: -1000.0, ..FREE };
-    advance(&params, &mut state, &now, &[inwards, FREE, FREE, FREE], DT);
+    advance(&params, &mut state, &now, &[inwards, FREE, FREE, FREE], 1.0, DT);
     assert!(state.velocity.z > 0.0 && state.travel_speed[0] < 0.0);
 }
 

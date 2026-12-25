@@ -31,6 +31,7 @@ echo "== Verdict"
 # A green build doesn't show that the simulator is proved, so this looks at where the program comes from.
 tools/verdict.py //simlab
 tools/verdict.py //simlab/lap
+tools/verdict.py //simlab/race:races
 
 echo "== Test"
 tools/rbuild test --test_tag_filters=-gpu //...
@@ -70,10 +71,23 @@ bazel-bin/simlab/rig/rig all target/rig > target/rig.txt || { cat target/rig.txt
 tail -n 1 target/rig.txt
 
 echo "== Laps of the real track"
-bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track check > target/lap.txt || { cat target/lap.txt; exit 1; }
+bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track check line target/falkenbruch.line > target/lap.txt || { cat target/lap.txt; exit 1; }
 tail -n 1 target/lap.txt
+# The opponents drive this line, so it has to be the one of today's track, car and driver.
+cmp target/falkenbruch.line content/tracks/falkenbruch.line || {
+    echo "the practised line has changed: copy target/falkenbruch.line to content/tracks/ and commit it"
+    exit 1
+}
 bazel-bin/simlab/lap/lap content/tracks/falkenbruch.track kerbs laps 4 check > target/lap-kerbs.txt || { cat target/lap-kerbs.txt; exit 1; }
 tail -n 1 target/lap-kerbs.txt
+
+echo "== Races against the computer"
+# Whether recorded races can still be played. If not, it says what to do.
+bazel-bin/simlab/race/races rules check
+bazel-bin/simlab/race/races check > target/races.txt || { cat target/races.txt; exit 1; }
+tail -n 1 target/races.txt
+# How well the opponents race. After a change to them, run it without --few.
+tools/check_races bazel-bin/simlab/race/races --few
 
 echo "== Kerbs"
 tools/rbuild build //simlab/kerbs
@@ -94,6 +108,7 @@ tools/rbuild build //sim/elementary/probe //simlab //sim/replay/tool //sim/trace
 sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
 sim/same_hashes.sh bazel-bin/simlab/simlab sim/target/simlab
 sim/target/physics check
+sim/target/races rules check
 # With `&&` after it, a difference wouldn't stop this script.
 sim/target/kerbs check content/cars/roadster.car | diff target/kerbs.txt -
 echo "the same drives over kerbs"

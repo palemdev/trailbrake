@@ -129,6 +129,40 @@ impl Driver {
         self.near
     }
 
+    /// The car stands or crawls since others are in its way. It isn't stuck then, and doesn't go backwards.
+    pub fn wait(&mut self) {
+        self.still = 0.0;
+        if self.mode == Mode::Reversing {
+            self.mode = Mode::Returning;
+        }
+    }
+
+    /// Takes the wheel from somebody else, whose last input this was.
+    pub fn take_over(&mut self, given: &ControlInput) {
+        self.given = *given;
+        self.near = None;
+        self.still = 0.0;
+    }
+
+    /// All that `drive` goes by besides its arguments, as bits, for a hash.
+    pub fn memory(&self) -> [u64; 12] {
+        let ControlInput { steering, throttle, brake, shift_up, shift_down, aids } = self.given;
+        [
+            self.mode as u64,
+            self.near.map_or(0, |near| near as u64 + 1),
+            self.epoch,
+            steering.to_bits(),
+            throttle.to_bits(),
+            brake.to_bits(),
+            shift_up as u64,
+            shift_down as u64,
+            aids.has_abs as u64 + 2 * aids.has_traction_control as u64,
+            self.error.to_bits(),
+            self.still.to_bits(),
+            self.waited.to_bits(),
+        ]
+    }
+
     /// Call it once for each tick, with the car as it is before that tick.
     pub fn drive(&mut self, plan: &Plan, snapshot: &Snapshot) -> ControlInput {
         if plan.marks.len() < 4 {

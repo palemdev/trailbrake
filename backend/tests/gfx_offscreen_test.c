@@ -243,11 +243,11 @@ static void test_below_car(const char *out_dir) {
     Image image = image_create(WIDTH, HEIGHT);
     // The underside is 0.1 m above the ground, 3 m long and 2 m wide.
     for (int i = 0; i < 16; i += 5) {
-        camera.light.car[i] = 1;
+        camera.light.cars[0][i] = 1;
     }
-    camera.light.car[12] = -6;
-    camera.light.car[14] = 1.9f;
-    memcpy(camera.light.car_size, (float[]){1.5f, 1, 0.8f}, 12);
+    camera.light.cars[0][12] = -6;
+    camera.light.cars[0][14] = 1.9f;
+    memcpy(camera.light.car_sizes[0], (float[]){1.5f, 1, 0.8f}, 12);
     CHECK_CODE(TB_OK, draw(&scene, &image));
     image_save(&image, out_dir, "below_car");
     const float middle = 1.5f / sqrtf(2.26f) / sqrtf(1.01f); // of the sky that the underside hides, as in light.glsl
@@ -257,12 +257,32 @@ static void test_below_car(const char *out_dir) {
     const float edge = 0.25f * (1 - 0.8f * 0.5f * 1.5f / sqrtf(2.26f));
     image_expect_light(&image, 290, 240, edge, edge, edge, 8); // it changes fast there
     image_expect_light(&image, 200, 240, 0.25f, 0.25f, 0.25f, 1);
+    // The last car of four is 4 m beside it. Each is as dark as one alone, and two in one place hide more.
+    for (int i = 1; i < 4; i++) {
+        memcpy(camera.light.cars[i], camera.light.cars[0], sizeof camera.light.cars[0]);
+        camera.light.cars[i][13] = i == 3 ? -4 : 60;
+        memcpy(camera.light.car_sizes[i], camera.light.car_sizes[0], sizeof camera.light.car_sizes[0]);
+    }
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    const float one = 0.25f * (1 - 0.8f * middle);
+    image_expect_light(&image, 320, 240, one, one, one, 2);
+    image_expect_light(&image, 200, 240, one, one, one, 2);
+    camera.light.cars[3][13] = 0;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    const float both = one * (1 - 0.8f * middle);
+    image_expect_light(&image, 320, 240, both, both, both, 2);
+    // The list ends at the first that hides nothing.
+    camera.light.cars[3][13] = -4;
+    camera.light.car_sizes[2][2] = 0;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    image_expect_light(&image, 320, 240, one, one, one, 2);
+    image_expect_light(&image, 200, 240, 0.25f, 0.25f, 0.25f, 1);
     // Above the underside there is nothing dark, and a car that hides nothing changes nothing.
-    camera.light.car[14] = 2.1f;
+    camera.light.cars[0][14] = 2.1f;
     CHECK_CODE(TB_OK, draw(&scene, &image));
     image_expect_light(&image, 320, 240, 0.25f, 0.25f, 0.25f, 1);
-    camera.light.car[14] = 1.9f;
-    camera.light.car_size[2] = 0;
+    camera.light.cars[0][14] = 1.9f;
+    camera.light.car_sizes[0][2] = 0;
     CHECK_CODE(TB_OK, draw(&scene, &image));
     image_expect_light(&image, 320, 240, 0.25f, 0.25f, 0.25f, 1);
     free(image.rgba);

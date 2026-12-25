@@ -18,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [ "${1:-}" != --inside ]; then
-    tools/rbuild build //game //backend:shaders //sim/replay/tool
+    tools/rbuild build //game //backend:shaders //sim/replay/tool //simlab/race:races
 
     echo "== The verdict's assumptions"
     # A build without a verdict leaves an older file, but only if it fails.
@@ -527,13 +527,28 @@ while read -r file; do
 done < "$out/files"
 
 echo "== Pages: another drive, which leaves the session's alone"
-# Down is "Another drive". The first Enter opens it, and Escape closes it.
-printf '%s\n' "4000 key 81 1" "4050 key 81 0" "4100 key 40 1" "4150 key 40 0" "5000 key 6 1" "5050 key 6 0" \
+# Two down is "Another drive". The first Enter opens it, and Escape closes it.
+printf '%s\n' "3900 key 81 1" "3950 key 81 0" "4000 key 81 1" "4050 key 81 0" \
+    "4100 key 40 1" "4150 key 40 0" "5000 key 6 1" "5050 key 6 0" \
     "6500 key 41 1" "6550 key 41 0" "7000 key 19 1" "7050 key 19 0" "8500 quit 0 0" > "$out/sample.hands"
 handed sample --sample-page --recordings "$out/recordings"
 finish sample 1300
 [ "$steps" -le 2000 ] || fail "the session's car drove while a page showed another drive"
 replays sample 0
+
+echo "== Pages: a race, left in the middle, and then a drive"
+# Down, Enter and Enter begin the race through its page. After some seconds come Escape, two up to "Start screen", Enter,
+# "Leave", and "Drive", which has the focus. The line is for the real track only, whose start is in a bend.
+printf '%s\n' "3800 key 81 1" "3840 key 81 0" "4000 key 40 1" "4040 key 40 0" "4300 key 40 1" "4340 key 40 0" \
+    "10500 key 41 1" "10540 key 41 0" "10800 key 82 1" "10840 key 82 0" \
+    "11000 key 82 1" "11040 key 82 0" "11200 key 40 1" "11240 key 40 0" "11500 key 81 1" "11540 key 81 0" \
+    "11700 key 40 1" "11740 key 40 0" "12400 key 40 1" "12440 key 40 0" \
+    "14000 quit 0 0" > "$out/race.hands"
+handed race --track content/tracks/falkenbruch.track --race 3
+finish race 5000
+grep -q "^Race: Racing" "$out/race" || fail "the race didn't start"
+[ ! -e "$out/players/race/laps" ] || fail "a race left laps"
+bazel-bin/simlab/race/races play "$out/players/race/recordings/"*.race || fail "the race comes out differently"
 
 echo "== Settings, by the gamepad, the keys and the mouse, that outlast the game"
 # Each of these is a time, a key or button, and its number: it is pressed for 40 ms.
@@ -548,8 +563,10 @@ player=$out/players/settings
 is_set() { # LINE WHEN
     grep -qx "$1" "$player/settings.txt" || fail "$2, \"$1\" isn't in the settings"
 }
-# Down past "Laps" and "Car setup" to "Settings", ABS off, two tabs on, the volume two steps down, back, and out at once.
-{ taps 3400:button:12 3450:button:12 3500:button:12 3600:button:0 3800:button:0 4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
+# Down past "Race", "Laps" and "Car setup" to "Settings", ABS off, two tabs on, the volume two steps down, back, and
+# out at once.
+{ taps 3350:button:12 3400:button:12 3450:button:12 3500:button:12 3600:button:0 3800:button:0 \
+      4000:button:10 4100:button:10 4300:button:13 4400:button:13 4600:button:1
   echo "4700 quit 0 0"; } > "$out/by-pad.hands"
 handed by-pad --data "$player"
 finish by-pad 0
@@ -557,7 +574,8 @@ is_set "abs = off" "by the gamepad"
 is_set "volume = 90" "by the gamepad"
 # With the keys: cold tyres, the quality, the scale and the unit of speed, and the fourth control, the throttle, on the
 # space bar. Then it drives by that, and 1 switches ABS on, since it was off.
-{ taps 3400:key:81 3450:key:81 3500:key:81 3600:key:40 3650:key:81 3700:key:81 3750:key:81 3800:key:79 3850:key:78 \
+{ taps 3350:key:81 3400:key:81 3450:key:81 3500:key:81 3600:key:40 3650:key:81 3700:key:81 3750:key:81 \
+      3800:key:79 3850:key:78 \
       3900:key:81 3950:key:79 4000:key:81 4050:key:79 4100:key:81 4150:key:79 4200:key:78 4250:key:78 4300:key:81 4350:key:81 \
       4400:key:81 4450:key:81 4600:key:40 4800:key:44 5000:key:19 6500:key:30
   printf '%s\n' "5200 key 44 1" "7000 quit 0 0"; } > "$out/by-keys.hands"
@@ -575,7 +593,7 @@ done
 # The mouse: "Settings", the switch of traction control, the tab of the sound, and the middle of the bar for the engine.
 # A picture of each page by --picture shows where these are.
 mouse=()
-for spot in 3500:125:282 4000:665:195 4500:460:115 5000:542:195; do
+for spot in 3500:125:300 4000:665:195 4500:460:115 5000:542:195; do
     IFS=: read -r at x y <<< "$spot"
     mouse+=("$at point $x $y" "$((at + 20)) point $((x + 10)) $y" "$((at + 40)) click 1 1" "$((at + 60)) click 1 0")
 done

@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Races without a picture. It isn't called `race`, since that is the crate with the rules.
+rattle_binary(
+    name = "races",
+    o3 = True,
+    deps = [
+        "//sim/car_file",
+        "//sim/driver",
+        "//sim/elementary",
+        "//sim/math",
+        "//sim/race",
+        "//sim/race/tape",
+        "//sim/racecraft",
+        "//sim/replay",
+        "//sim/sim",
+        "//sim/track",
+        "//simlab/garage",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

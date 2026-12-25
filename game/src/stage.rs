@@ -8,7 +8,7 @@ use crate::options::Options;
 use crate::painter::{graphics, upload, Painter, Seen};
 use crate::sound;
 use hud::Race;
-use session::{Jump, Reading};
+use session::{Jump, OtherCar, Reading};
 use sim::Car;
 use tb_backend::{Backend, Config, Error, Stats};
 use tb_types::{Aids, CarInfo, Graphics, LapTimes, Phase, Quality, Scene, Snapshot};
@@ -29,6 +29,8 @@ pub struct Stage {
     pub size: (u32, u32),
     /// Another car in the picture.
     pub ghost: Option<Ghost>,
+    /// Of a race.
+    pub others: Vec<OtherCar>,
     /// For the views that don't have their own.
     pub usual: Graphics,
     /// The last image.
@@ -71,7 +73,7 @@ impl Stage {
         let painter = Painter::new(&mut backend, &info, shapes)?;
         let (NewTrack { track, .. }, pieces) = making.take()?;
         let rgba = vec![0u8; width as usize * height as usize * 4];
-        Ok(Stage { backend, painter, car, info, body, track, pieces, size, ghost: None, usual, rgba })
+        Ok(Stage { backend, painter, car, info, body, track, pieces, size, ghost: None, others: Vec::new(), usual, rgba })
     }
 
     pub fn show_track(&mut self) -> Result<(), String> {
@@ -114,12 +116,15 @@ impl Stage {
             last_jump: Jump::Start,
             reloads: 0,
             has_rolled_over: false,
+            race: None,
         };
         let seen = Seen {
             reading: &reading,
             laps,
             race: Race::NONE,
+            race_view: None,
             ghost: self.ghost.clone(),
+            others: &self.others,
             aids: Aids::ALL,
             is_automatic: false,
             has_display,

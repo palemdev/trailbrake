@@ -1,5 +1,6 @@
 use super::tools::{Chance, Filter, HIGHEST_RATE, LOWEST_RATE};
-use super::{example, Pace, Voice, Volumes};
+use super::others::VOICES;
+use super::{example, Other, Others, Pace, Voice, Volumes};
 use math::{vec3, IDENTITY};
 use tb_types::{AidsReport, AxleInfo, Blow, Body, CarInfo, ControlInput, Fault, Ribs, Snapshot, SurfaceKind, Wheel, RPM_PER_RAD_S};
 
@@ -487,4 +488,153 @@ fn the_example_has_an_engine_and_tyres() {
     }
     assert!(powers[1] > 1e-4 && powers[2] > 1e-4);
     assert!(powers[0] > powers[1] && powers[0] > powers[2] && powers[3] < 1e-9);
+}
+
+/// Another car, so many metres to the left.
+fn beside(distance: f64, rpm: f64) -> Snapshot {
+    let mut snapshot = shot(rpm, 150.0, 1.0, 40.0);
+    snapshot.body.position.y += distance;
+    snapshot
+}
+
+/// Seconds of the others alone, heard from a car at 40 m/s.
+fn hear(others: &mut Others, cars: &[(usize, Snapshot)], seconds: f64) -> Vec<f32> {
+    hear_over(0.0, 1.0, others, cars, seconds)
+}
+
+/// The same over samples that are all `level`, with so much of each car there.
+fn hear_over(level: f32, solid: f64, others: &mut Others, cars: &[(usize, Snapshot)], seconds: f64) -> Vec<f32> {
+    let own = shot(4000.0, 100.0, 1.0, 40.0);
+    let list: Vec<Other> = cars.iter().map(|(number, snapshot)| Other { number: *number, snapshot, solid }).collect();
+    let mut samples = vec![level; (seconds * RATE as f64) as usize];
+    for block in samples.chunks_mut(480) {
+        others.play(Some(&own), &list, block);
+    }
+    samples
+}
+
+/// The sharpest corner in the sound. The air has dulled engines, but a click has all frequencies.
+fn corner(samples: &[f32]) -> f64 {
+    samples.windows(3).map(|three| (three[0] - 2.0 * three[1] + three[2]).abs() as f64).fold(0.0, f64::max)
+}
+
+#[test]
+fn others_are_quieter_from_further_away_and_silent_when_far() {
+    let mut last = f64::INFINITY;
+    for distance in [3.0, 10.0, 30.0, 90.0] {
+        let mut others = Others::new(&car(), RATE);
+        let samples = hear(&mut others, &[(0, beside(distance, 5000.0))], 0.5);
+        let now = power(&samples[RATE as usize / 4..]);
+        assert!(is_safe(&samples) && now > 0.0 && now < 0.5 * last);
+        last = now;
+    }
+    let mut others = Others::new(&car(), RATE);
+    assert!(is_silent(&hear(&mut others, &[(0, beside(201.0, 5000.0))], 0.2)) && others.is_silent());
+    // Nobody near changes nothing about one's own car.
+    let mut samples = [0.9f32, -1.0, 0.85, 0.1];
+    others.play(Some(&beside(0.0, 4000.0)), &[], &mut samples);
+    assert!(samples == [0.9, -1.0, 0.85, 0.1]);
+}
+
+#[test]
+fn others_grow_dull_with_distance_and_end_before_they_are_too_far() {
+    let at = |distance: f64, solid: f64| {
+        let samples = hear_over(0.0, solid, &mut Others::new(&car(), RATE), &[(0, beside(distance, 5000.0))], 0.5);
+        samples[RATE as usize / 4..].to_vec()
+    };
+    let sharpness = |samples: &[f32]| corner(samples) / power(samples).sqrt();
+    assert!(sharpness(&at(120.0, 1.0)) < 0.7 * sharpness(&at(4.0, 1.0)));
+    // By the distance alone it would be 0.6 of the power.
+    assert!(power(&at(195.0, 1.0)) < 0.03 * power(&at(150.0, 1.0)));
+    // Half of a car is half as loud.
+    let half = power(&at(20.0, 0.5)) / power(&at(20.0, 1.0));
+    assert!((half - 0.25).abs() < 0.01, "{half}");
+}
+
+#[test]
+fn others_over_a_loud_sound_are_bent_and_not_cut() {
+    let near = [(0, beside(3.0, 6000.0))];
+    let highest = |level: f32| {
+        let samples = hear_over(level, 1.0, &mut Others::new(&car(), RATE), &near, 0.5);
+        samples.iter().fold(0.0f32, |most, x| most.max(*x)) - level
+    };
+    assert!(highest(0.7) < 0.9 * highest(0.0), "{} {}", highest(0.7), highest(0.0));
+}
+
+/// A car comes near, so one voice leaves the car that it was for. No corner is sharper then than those
+/// within the sound of the engines.
+#[test]
+fn a_voice_changes_cars_without_a_click() {
+    let mut others = Others::new(&car(), RATE);
+    let place = |i: usize| (i, beside(20.0 + i as f64, 4000.0 + 300.0 * i as f64));
+    let mut cars: Vec<(usize, Snapshot)> = (0..4).map(place).collect();
+    let before = hear(&mut others, &cars, 0.5);
+    // Only a little louder than the quietest of the three, so nothing changes.
+    cars[3].1.body.position.y = 17.0;
+    hear(&mut others, &cars, 0.2);
+    assert!((0..VOICES).all(|number| others.has(number)) && !others.has(3));
+    cars[3].1.body.position.y = 12.0;
+    let during = hear(&mut others, &cars, 0.3);
+    assert!(others.has(3) && others.has(0) && others.has(1) && !others.has(2));
+    let after = hear(&mut others, &cars, 2.0);
+    let calm = corner(&before[RATE as usize / 4..]).max(corner(&after));
+    assert!(corner(&during) <= calm, "{} and {calm}", corner(&during));
+    // All are gone, or the game waits.
+    let end = hear(&mut others, &[], 0.2);
+    // They don't stop at once.
+    assert!(power(&end[..480]) > 0.3 * power(&after[after.len() - 4800..]));
+    assert!(corner(&end) <= calm && is_silent(&end[RATE as usize / 10..]) && others.is_silent());
+}
+
+/// It is somewhere else then, and its engine turns at another speed at once.
+#[test]
+fn a_car_that_is_put_back_fades() {
+    let mut others = Others::new(&car(), RATE);
+    let mut other = beside(6.0, 6000.0);
+    let before = hear(&mut others, &[(0, other)], 0.5);
+    other.epoch += 1;
+    let during = hear(&mut others, &[(0, other)], 0.2);
+    // For a moment there is nearly nothing.
+    let quietest = during.chunks(96).map(power).fold(f64::MAX, f64::min);
+    assert!(quietest < 0.01 * power(&before[RATE as usize / 4..]), "{quietest}");
+}
+
+#[test]
+fn a_car_that_comes_sounds_higher_than_one_that_goes() {
+    // 100 cycles of the engine per second give a four 200 pulses, and at 50 m/s 0.85 and 1.17 times as many.
+    let tone = |speed: f64, frequency: f64| {
+        let mut other = beside(10.0, 6000.0);
+        other.body.velocity = vec3(40.0, speed, 0.0);
+        let samples = hear(&mut Others::new(&car(), RATE), &[(0, other)], 1.0);
+        band(&samples[RATE as usize / 2..], frequency) / power(&samples[RATE as usize / 2..]).sqrt()
+    };
+    let (coming, going) = (200.0 * 343.0 / 293.0, 200.0 * 343.0 / 393.0);
+    assert!(tone(-50.0, coming) > 3.0 * tone(-50.0, going) && tone(50.0, going) > 3.0 * tone(50.0, coming));
+}
+
+#[test]
+fn any_others_give_safe_samples() {
+    let mut others = Others::new(&car(), RATE);
+    let numbers = [f64::NAN, f64::INFINITY, -1e300, 0.0, 1e300];
+    let mut samples = vec![0.99f32; 960];
+    for (i, x) in numbers.iter().enumerate() {
+        for (j, y) in numbers.iter().enumerate() {
+            let mut other = shot(*x, *y, *x, 10.0);
+            other.body.position.x = *y;
+            other.body.velocity = vec3(*x, *y, 0.0);
+            other.wheels[0].load = *x;
+            let own = beside(*x, 3000.0);
+            samples.fill(0.99);
+            let first = Other { number: i, snapshot: &other, solid: *y };
+            let list = [first, Other { number: j + 5, snapshot: &own, solid: 1.0 }];
+            others.play(Some(&shot(3000.0, 10.0, 0.5, 20.0)), &list, &mut samples);
+            others.play(Some(&own), &list, &mut samples);
+            assert!(is_safe(&samples));
+        }
+    }
+    others.set_volume(f64::NAN);
+    samples.fill(0.5);
+    let near = beside(5.0, 3000.0);
+    others.play(Some(&beside(0.0, 3000.0)), &[Other { number: 0, snapshot: &near, solid: 1.0 }], &mut samples);
+    assert!(samples.iter().all(|x| *x == 0.5));
 }

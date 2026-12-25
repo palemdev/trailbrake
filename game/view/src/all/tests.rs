@@ -8,6 +8,7 @@ use super::*;
 
 mod ghost;
 mod light;
+mod others;
 mod world;
 
 const PI: f64 = std::f64::consts::PI;
@@ -23,11 +24,14 @@ const STEERING_WHEEL: Mesh = Mesh(17);
 const LAMPS: Mesh = Mesh(18);
 const DARK_LAMPS: Mesh = Mesh(19);
 const WINDSCREEN: Mesh = Mesh(20);
+const LIVERY: Mesh = Mesh(21);
+const CABIN: Mesh = Mesh(22);
+const DRIVER_LIVERY: Mesh = Mesh(23);
 /// Where the draws of a picture are: the ground, then the body, the wheels with their calipers, the driver, the steering
-/// wheel and the landmarks. The sky and the windscreen come last.
+/// wheel, the livery and the landmarks. The sky and the windscreen come last.
 const BODY: usize = 1;
 const FIRST_WHEEL: usize = 2;
-const FIRST_LANDMARK: usize = 12;
+const FIRST_LANDMARK: usize = 13;
 
 fn axle(position: f64) -> AxleInfo {
     AxleInfo {
@@ -116,7 +120,10 @@ fn moved(snapshot: &Snapshot, by: Vec3) -> Snapshot {
 fn mesh_of(part: Part) -> Mesh {
     match part {
         Part::Body => BODY_MESH,
+        Part::Livery => LIVERY,
+        Part::Cabin => CABIN,
         Part::Driver => DRIVER,
+        Part::DriverLivery => DRIVER_LIVERY,
         Part::SteeringWheel => STEERING_WHEEL,
         Part::Lamps { are_lit: true } => LAMPS,
         Part::Lamps { are_lit: false } => DARK_LAMPS,
@@ -127,8 +134,8 @@ fn mesh_of(part: Part) -> Mesh {
 }
 
 fn meshes_of(car: &CarInfo) -> CarShapes<Mesh> {
-    let CarShapes { pieces, places } = generated(car);
-    CarShapes { pieces: pieces.iter().map(|(part, _)| (*part, mesh_of(*part))).collect(), places }
+    let CarShapes { pieces, places, livery } = generated(car);
+    CarShapes { pieces: pieces.iter().map(|(part, _)| (*part, mesh_of(*part))).collect(), places, livery }
 }
 
 fn viewer_of(car: &CarInfo) -> Viewer {
@@ -201,7 +208,7 @@ fn is_finite(picture: &Picture) -> bool {
         is_finite = is_finite && line.colour[3] >= 0.0 && line.colour[3] <= 1.0;
     }
     let light = &picture.camera.light;
-    for x in light.maps.iter().flatten().chain(&light.car).chain(&light.car_size).chain(&light.eye) {
+    for x in light.maps.iter().flatten().chain(light.cars.iter().flatten()).chain(light.car_sizes.iter().flatten()).chain(&light.eye) {
         is_finite = is_finite && x.is_finite();
     }
     is_finite && picture.lines.len() % 2 == 0
@@ -225,7 +232,7 @@ fn all_shapes() -> Vec<Shape> {
     for (_, shape) in generated(&car()).pieces {
         all.push(shape);
     }
-    assert!(all.len() == 13);
+    assert!(all.len() == 14);
     all
 }
 

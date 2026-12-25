@@ -55,8 +55,10 @@ static void block_fill(TbContext *context, const TbLight *light) {
     copy_colour(block.trees, light->trees);
     copy_colour(block.eye, light->eye);
     memcpy(block.maps, light->maps, sizeof block.maps);
-    memcpy(block.car, light->car, sizeof block.car);
-    copy_colour(block.car_size, light->car_size);
+    memcpy(block.cars, light->cars, sizeof block.cars);
+    for (uint32_t i = 0; i < TB_DARK_CARS; i++) {
+        copy_colour(block.car_sizes[i], light->car_sizes[i]);
+    }
     for (uint32_t i = 0; i < TB_SHADOW_MAPS; i++) {
         // A map is 2 wide in its own axes. The first row says how much of that a metre is.
         const float *m = light->maps[i];

@@ -18,8 +18,8 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 trees;
     vec4 eye;         // xyz: the camera's place in the world, for the grain
     mat4 maps[3];     // from a place to each shadow map
-    mat4 car;         // from a place to the car's axes, from the middle of its underside
-    vec4 car_size;    // half its length, half its width, how much of the sky it hides
+    mat4 cars[4];     // from a place to each car's axes, from the middle of its underside
+    vec4 car_sizes[4]; // half its length, half its width, how much of the sky it hides. One that hides none ends the list
     vec4 texels;      // the size of a texel of each map in m
     vec4 detail;      // samples in a row for a shadow's edge; 1 if there is grain; bit i says whether map i is there
 } frame;
@@ -140,16 +140,20 @@ float sunny(vec3 place, vec3 normal, float facing) {
     return sum + rest;
 }
 
-// How much of the sky a place still sees past the car above it: the car's underside is a rectangle.
-float beside_car(vec3 place, vec3 normal) {
-    vec3 at = (frame.car * vec4(place, 1.0)).xyz;
-    if (frame.car_size.z <= 0.0 || at.z >= 0.0) {
-        return 1.0;
+// How much of the sky a place still sees past the cars above it: a car's underside is a rectangle.
+float beside_cars(vec3 place, vec3 normal) {
+    float open = 1.0;
+    for (int car = 0; car < 4 && frame.car_sizes[car].z > 0.0; car++) {
+        vec3 at = (frame.cars[car] * vec4(place, 1.0)).xyz, size = frame.car_sizes[car].xyz;
+        if (at.z >= 0.0) {
+            continue;
+        }
+        vec2 low = at.xy - size.xy, high = at.xy + size.xy;
+        vec2 hidden = 0.5 * (high / sqrt(high * high + at.z * at.z) - low / sqrt(low * low + at.z * at.z));
+        float up = max((mat3(frame.cars[car]) * normal).z, 0.0);
+        open *= 1.0 - min(size.z, 1.0) * hidden.x * hidden.y * up;
     }
-    vec2 low = at.xy - frame.car_size.xy, high = at.xy + frame.car_size.xy;
-    vec2 hidden = 0.5 * (high / sqrt(high * high + at.z * at.z) - low / sqrt(low * low + at.z * at.z));
-    float up = max((mat3(frame.car) * normal).z, 0.0);
-    return 1.0 - min(frame.car_size.z, 1.0) * hidden.x * hidden.y * up;
+    return open;
 }
 
 // ---- Light on a surface ----------------------------------------------------------------------

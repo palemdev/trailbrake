@@ -6,6 +6,7 @@ Each release has a section here, the newest first, written for the people who te
 
 - **See who is around you.** When a car comes close, a radar appears above the road and shows it from above. Its edge turns red on the side where a car is beside you, and amber when one is behind. It replaces the arrows. You can switch it off under Settings, Display.
 - **Race on a server even if few people come.** Whoever runs one can write `opponents = yes` in `server.txt`. The computer's drivers then take the free places in each race, and one player is enough to start one. `strength` says how quick they are.
+- **The computer's drivers get away faster.** The strongest keep up with you off the line, and the weaker ones react a little later. Races that you recorded with an older version can't be played any more.
 - Whoever joins during a race still gets in and watches, as before.
 - All need the new version, the server too.
 - **The dashboard no longer flickers** in the driver's view. Its shadows are sharp and stand still now, also on low quality.

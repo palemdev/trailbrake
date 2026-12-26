@@ -22,7 +22,7 @@ fn a_shadow_falls_straight_away_from_the_sun() {
     let snapshot = moving(0.7, 30.0, 0.7);
     let picture = look(&mut viewer_of(&car()), &snapshot, FRAME);
     let eye = eye_of(&picture, &snapshot);
-    for matrix in &picture.camera.light.maps {
+    for matrix in &picture.camera.light.maps[..Light::CABIN] {
         let (foot, top) = (within(matrix, eye, vec3(3.0, 1.0, 0.0)), within(matrix, eye, vec3(3.0, 1.0, 0.0) + SUN * 4.0));
         assert!(near(foot.x, top.x, 1e-5) && near(foot.y, top.y, 1e-5) && top.z > foot.z + 1e-3);
     }
@@ -49,6 +49,29 @@ fn maps_move_by_whole_texels() {
             }
         }
         assert!(has_moved);
+    }
+}
+
+/// What the driver sees of the car would flicker if the map's texels moved over it.
+#[test]
+fn the_cabin_has_a_map_that_goes_with_the_car() {
+    let mut viewer = viewer_of(&car());
+    let cabin_of = |viewer: &mut Viewer, snapshot: &Snapshot| {
+        let picture = look(viewer, snapshot, FRAME);
+        (picture.camera.light.maps[Light::CABIN], eye_of(&picture, snapshot))
+    };
+    for angle in 0..4 {
+        assert!((cabin_of(&mut viewer, &at_rest()).0 == [0.0; 16]) == (angle != 1));
+        viewer.next_angle();
+    }
+    viewer.next_angle();
+    let at = vec3(0.6, 0.2, 0.3);
+    let mut first = None;
+    for i in 0..60 {
+        let snapshot = moved(&moving(0.7, 30.0, 0.7), vec3(0.37, 0.21, 0.003) * i as f64);
+        let (map, eye) = cabin_of(&mut viewer, &snapshot);
+        let now = within(&map, eye, snapshot.body.position + snapshot.body.orientation.rotate(at));
+        assert!(is_in(now) && are_near(now, *first.get_or_insert(now), 1e-5));
     }
 }
 
@@ -90,7 +113,7 @@ fn what_is_out_of_sight_still_throws_its_shadow() {
         draw_of(&look(&mut viewer, &at_rest(), FRAME), Mesh(100)).map(|draw| draw.flags)
     };
     // The camera is at x = -5.1 and looks along x, and the sun is behind it on the left.
-    let [near_map, middle, far] = Draw::MAPS;
+    let [near_map, middle, far, _] = Draw::MAPS;
     let behind = vec3(-20.0, 14.0, 9.0);
     assert!(flags_of(behind, 3.0, true) == Some(near_map | middle | far | Draw::UNSEEN));
     assert!(flags_of(behind, 3.0, false).is_none());
@@ -115,7 +138,8 @@ fn the_whole_car_throws_a_shadow() {
         let picture = look(&mut viewer, &snapshot, FRAME);
         for mesh in [BODY_MESH, WHEELS[0], WHEELS[1], DRIVER, STEERING_WHEEL, CALIPERS[0], CALIPERS[1]] {
             let is_hidden = mesh == DRIVER && angle == 1;
-            let wanted = if is_hidden { Draw::MAPS[0] | Draw::UNSEEN } else { Draw::MAPS[0] };
+            let cabin = if angle == 1 { Draw::MAPS[Light::CABIN] } else { 0 };
+            let wanted = Draw::MAPS[0] | cabin | if is_hidden { Draw::UNSEEN } else { 0 };
             assert!(draw_of(&picture, mesh).is_some_and(|draw| draw.flags == wanted));
         }
         for mesh in [LAMPS, WORLD.sky, WORLD.land] {

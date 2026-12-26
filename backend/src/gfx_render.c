@@ -60,16 +60,13 @@ static void block_fill(TbContext *context, const TbLight *light) {
         copy_colour(block.car_sizes[i], light->car_sizes[i]);
     }
     for (uint32_t i = 0; i < TB_SHADOW_MAPS; i++) {
-        // A map is 2 wide in its own axes. The first row says how much of that a metre is.
-        const float *m = light->maps[i];
-        double per_metre = sqrt((double)m[0] * m[0] + (double)m[4] * m[4] + (double)m[8] * m[8]);
-        double texel = per_metre > 1e-6 ? 2.0 / (per_metre * tb_gfx.maps.side) : 0.0;
-        block.texels[i] = (float)texel;
+        double per_metre = tb_gfx_map_per_metre(light, i);
+        block.texels[i] = per_metre > 0.0 ? (float)(2.0 / (per_metre * tb_gfx.maps.side)) : 0.0f;
     }
     const TbLevel *level = tb_gfx_level();
     block.detail[0] = (float)level->map_samples;
     block.detail[1] = level->grain ? 1.0f : 0.0f;
-    block.detail[2] = (float)level->map_mask;
+    block.detail[2] = (float)tb_gfx_map_mask(light);
     memcpy(context->block.alloc.mapped, &block, sizeof block);
 }
 

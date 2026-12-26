@@ -5,9 +5,9 @@
 #include "gfx_internal.h"
 
 static const TbLevel LEVELS[] = {
-    [TB_QUALITY_LOW] = {.map_side = 1024, .map_mask = 1u << 0 | 1u << 2, .map_samples = 1, .grain = false},
-    [TB_QUALITY_MEDIUM] = {.map_side = 2048, .map_mask = 7u, .map_samples = 3, .grain = true},
-    [TB_QUALITY_HIGH] = {.map_side = 3072, .map_mask = 7u, .map_samples = 4, .grain = true},
+    [TB_QUALITY_LOW] = {.map_side = 1024, .map_mask = 1u << 0 | 1u << 2 | 1u << 3, .map_samples = 1, .grain = false},
+    [TB_QUALITY_MEDIUM] = {.map_side = 2048, .map_mask = 15u, .map_samples = 3, .grain = true},
+    [TB_QUALITY_HIGH] = {.map_side = 3072, .map_mask = 15u, .map_samples = 4, .grain = true},
 };
 
 #define MIN_SCALE 50u

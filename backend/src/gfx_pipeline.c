@@ -33,7 +33,7 @@ typedef struct PipelineDesc {
 _Static_assert(sizeof(TbVertex) == 40 && sizeof(TbLineVertex) == 28, "vertex layout");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, tint) == 64, "draw layout");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, u0) == 16 && offsetof(TbQuad, colour) == 32, "quad layout");
-_Static_assert(sizeof(TbFrameBlock) == 704, "uniform block layout");
+_Static_assert(sizeof(TbFrameBlock) == 768, "uniform block layout");
 
 #define PUSH_SIZE 64u // a matrix; 128 bytes are guaranteed
 

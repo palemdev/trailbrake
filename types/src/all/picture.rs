@@ -142,7 +142,7 @@ pub struct Draw {
 
 impl Draw {
     /// For each of `Light::maps`, the flag that puts the mesh into it, so that it throws its shadow there.
-    pub const MAPS: [u32; Light::MAPS] = [1, 2, 4];
+    pub const MAPS: [u32; Light::MAPS] = [1, 2, 4, 64];
     /// It is only there for its shadow, and the camera doesn't see it.
     pub const UNSEEN: u32 = 8;
     /// It shows what is behind it. Such things are drawn after all others, in their order here, so what is further away has
@@ -213,9 +213,9 @@ pub struct Light {
     pub trees: [f32; 3],
     /// The camera's place in the world, each part modulo `GRAIN_WORLD`. The ground's grain goes by it.
     pub eye: [f32; 3],
-    /// From the world's axes with the camera at the origin to the shadow maps, from the smallest to the largest. x and y
-    /// go from -1 to 1 across the map, and z from 0 to 1 towards the sun. A place in none of them has no shadow, and in a
-    /// map of zeros everything is in the sun.
+    /// From the world's axes with the camera at the origin to the shadow maps. x and y go from -1 to 1 across the map, and
+    /// z from 0 to 1 towards the sun. The one at `CABIN` counts before the others, which go from the smallest to the
+    /// largest. A place in none of them has no shadow, and a map of zeros isn't there.
     pub maps: [[f32; 16]; Light::MAPS],
     /// The dark places below cars, from which the sky isn't seen: from the world's axes to each car's, in m from the
     /// middle of its underside, with z up.
@@ -229,7 +229,9 @@ impl Light {
     /// The ground's grain repeats after so many m.
     pub const GRAIN_WORLD: f64 = 256.0;
     /// How many shadow maps there are.
-    pub const MAPS: usize = 3;
+    pub const MAPS: usize = 4;
+    /// The map of what is right before the driver's eyes.
+    pub const CABIN: usize = 3;
     /// How many cars can have a dark place below them.
     pub const CARS: usize = 4;
 

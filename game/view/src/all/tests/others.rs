@@ -79,7 +79,7 @@ fn others_throw_shadows_into_the_maps_that_they_reach() {
         let picture = look(viewer, &own, 0.0);
         draw_of(&picture, OTHER_BODY).map(|draw| draw.flags)
     };
-    let [near, middle, far] = Draw::MAPS;
+    let [near, middle, far, _] = Draw::MAPS;
     assert!(flags(&mut viewer, 3.0, 3.0) == Some(near | middle | far));
     assert!(flags(&mut viewer, 30.0, 0.0) == Some(middle | far));
     assert!(flags(&mut viewer, 150.0, 0.0) == Some(far));

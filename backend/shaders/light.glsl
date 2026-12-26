@@ -17,7 +17,7 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 from_below;
     vec4 trees;
     vec4 eye;         // xyz: the camera's place in the world, for the grain
-    mat4 maps[3];     // from a place to each shadow map
+    mat4 maps[4];     // from a place to each shadow map. The last is the cabin's, and counts first
     mat4 cars[4];     // from a place to each car's axes, from the middle of its underside
     vec4 car_sizes[4]; // half its length, half its width, how much of the sky it hides. One that hides none ends the list
     vec4 texels;      // the size of a texel of each map in m
@@ -100,11 +100,10 @@ const float COAT_ROUGH = 0.09;
 //
 // A place is relative to the camera, in m.
 
-// How much of the sun gets to a place, by one map: the mean of 1, 9 or 16 smooth samples.
-float sunny_by(int map, vec3 at) {
+// How much of the sun gets to a place, by one map: the mean of `row` times `row` smooth samples.
+float sunny_by(int map, vec3 at, int row) {
     vec2 middle = at.xy * 0.5 + 0.5;
     float texel = 1.0 / float(textureSize(shadow_maps, 0).x);
-    int row = int(frame.detail.x);
     vec2 first = middle - 0.5 * float(row - 1) * texel;
     float sum = 0.0;
     for (int i = 0; i < row * row; i++) {
@@ -112,6 +111,8 @@ float sunny_by(int map, vec3 at) {
     }
     return sum / float(row * row);
 }
+
+const int CABIN = 3;
 
 // The smallest map that has the place counts. Near its edge, the next one takes over bit by bit. `facing` is the cosine
 // between the normal and the sun.
@@ -123,14 +124,17 @@ float sunny(vec3 place, vec3 normal, float facing) {
     // own shadow.
     vec3 out_of_it = normal * (0.5 + 2.0 * sqrt(max(1.0 - facing * facing, 0.0)));
     float sum = 0.0, rest = 1.0;
-    for (int map = 0; map < 3; map++) {
+    for (int i = 0; i < 4; i++) {
+        int map = (i + CABIN) % 4;
         if ((int(frame.detail.z) >> map & 1) == 0) {
             continue;
         }
         vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
         float inside = clamp((0.98 - max(abs(at.x), abs(at.y))) * 8.0, 0.0, 1.0);
         if (inside > 0.0) {
-            sum += rest * inside * sunny_by(map, at);
+            // The driver sees the cabin's from so near that its edges are smooth at every quality.
+            int row = map == CABIN ? max(int(frame.detail.x), 3) : int(frame.detail.x);
+            sum += rest * inside * sunny_by(map, at, row);
             rest *= 1.0 - inside;
         }
         if (rest <= 0.0) {

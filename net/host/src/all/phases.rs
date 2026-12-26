@@ -3,19 +3,26 @@
 //! | Phase | Becomes |
 //! |---|---|
 //! | Empty | Practice, with the first player |
-//! | Practice | Countdown, once two are present and either the time is up or all of them are ready |
-//! | Countdown, 10 s | Race. Practice, if fewer than two are left. |
+//! | Practice | Countdown, once enough are present and either the time is up or all of them are ready |
+//! | Countdown, 10 s | Race. Practice, if too few are left. |
 //! | Race | Results, once it is over for all, 60 s after the first has finished, or at the latest after 5 minutes for each lap |
 //! | Results, 30 s | Practice |
+//!
+//! Enough are two, or one if the computer's drivers fill the grid. Those have places from the start of a race to the end
+//! of its results. Their cars leave the road with the race. A player who comes in between and finds no free place gets
+//! that of the last one of them.
 //!
 //! Without anybody who is present or away, a race and its results end at once. Without anybody at all, each phase
 //! becomes Empty. These times count in ticks, and those of a silent connection by the clock.
 
-use race::{Entry, Order, Race};
+use race::Order;
+use racecraft::field_of;
 use tb_types::ControlInput;
 use wire::{hands_off, Fate, Phase, Stage, Wish};
 
-use super::{Host, Leaving, Note, Running};
+use super::player::Player;
+use super::running::{Plan, Running};
+use super::{Host, Leaving, Note};
 
 /// In ticks.
 const COUNTDOWN: u64 = 10_000;
@@ -31,6 +38,11 @@ impl Host {
         self.phase = phase;
         self.since = self.tick;
         self.notes.push(Note::Phase(phase));
+        if matches!(phase, Phase::Practice | Phase::Empty) {
+            for player in &mut self.players {
+                player.take_if(|player| player.is_computer);
+            }
+        }
         if phase != Phase::Practice {
             return;
         }
@@ -63,7 +75,17 @@ impl Host {
     }
 
     fn count(&self, stage: Stage) -> usize {
-        self.players.iter().flatten().filter(|player| player.stage == stage).count()
+        self.people().filter(|player| player.stage == stage).count()
+    }
+
+    /// The strength of the computer's drivers, if a race would have any.
+    fn opponents(&self) -> Option<f64> {
+        self.settings.opponents.filter(|_| self.world.circuit.is_some() && self.settings.most_players > 1)
+    }
+
+    /// So many people make a race.
+    fn enough(&self) -> usize {
+        if self.opponents().is_some() { 1 } else { 2 }
     }
 
     pub(super) fn change_phase(&mut self) {
@@ -75,13 +97,13 @@ impl Host {
         match self.phase {
             Phase::Empty => {}
             Phase::Practice => {
-                let are_ready = self.players.iter().flatten().all(|player| player.is_ready || player.stage != Stage::Present);
-                if self.settings.practice_minutes > 0 && present >= 2 && (is_up || are_ready) {
+                let are_ready = self.people().all(|player| player.is_ready || player.stage != Stage::Present);
+                if self.settings.practice_minutes > 0 && present >= self.enough() && (is_up || are_ready) {
                     self.enter(Phase::Countdown);
                 }
             }
             Phase::Countdown => {
-                if present < 2 {
+                if present < self.enough() {
                     self.enter(Phase::Practice);
                 } else if is_up {
                     self.begin_race();
@@ -89,7 +111,7 @@ impl Host {
             }
             Phase::Race => {
                 let Some(running) = &self.running else { return self.enter(Phase::Practice) };
-                let is_over = running.field.are_results_open() || self.tick - self.since >= running.race.laps() as u64 * MOST_FOR_A_LAP;
+                let is_over = running.field().are_results_open() || self.tick - self.since >= running.race().laps() as u64 * MOST_FOR_A_LAP;
                 if present + away == 0 {
                     self.enter(Phase::Practice);
                 } else if is_over {
@@ -104,23 +126,56 @@ impl Host {
         }
     }
 
-    /// The grid goes by the best laps, and those without one come last.
+    /// The computer's drivers take places until there are `most_players`, whoever has only just joined included. It gives
+    /// the share of the grip of each, by place.
+    fn seat_computers(&mut self, seed: u64) -> Vec<Option<f64>> {
+        let mut shares = vec![None; self.players.len()];
+        let Some(strength) = self.opponents() else { return shares };
+        let count = self.settings.most_players.saturating_sub(self.player_count());
+        let free: Vec<usize> = (0..self.players.len()).filter(|place| self.players[*place].is_none()).take(count).collect();
+        for (i, (place, share)) in free.iter().zip(field_of(strength, free.len(), seed)).enumerate() {
+            let Some(name) = self.free_name(&format!("Computer {}", i + 1)) else { continue };
+            self.players[*place] = Some(Player::computer(name, &self.world, self.now));
+            self.cars[*place] = self.world.garage.car().clone();
+            shares[*place] = Some(share);
+        }
+        shares
+    }
+
+    /// Whose place a player gets if there is no other.
+    pub(super) fn last_computer(&self) -> Option<usize> {
+        let is_computer = |place: &usize| self.players[*place].as_ref().is_some_and(|player| player.is_computer);
+        self.running.as_ref()?.field().order().iter().rev().copied().find(is_computer)
+    }
+
+    /// The place is free, and the car is out.
+    pub(super) fn send_home(&mut self, place: usize) {
+        self.players[place] = None;
+        if let Some(running) = &mut self.running {
+            running.send_home(place);
+        }
+    }
+
+    /// The grid goes by the best laps, and those without one come last. The computer's drivers stand behind the people.
     fn begin_race(&mut self) {
+        let seed = self.keys.seed(self.tick);
+        let shares = self.seat_computers(seed);
         let is_in = |place: usize| self.players[place].as_ref().is_some_and(|player| player.stage == Stage::Present);
         let mut grid: Vec<usize> = (0..self.players.len()).filter(|place| is_in(*place)).collect();
-        grid.sort_by_key(|place| self.players[*place].as_ref().and_then(|player| player.best).unwrap_or(u64::MAX));
-        let entry = |place: usize| {
-            let car = self.cars[place].clone();
-            if is_in(place) { Some(Entry { treads: car.new_tyres(), car, is_awaited: true }) } else { None }
+        grid.sort_by_key(|place| {
+            let player = self.players[*place].as_ref();
+            (shares[*place].is_some(), player.and_then(|player| player.best).unwrap_or(u64::MAX))
+        });
+        let car = |place: usize| (is_in(place) && shares[place].is_none()).then(|| self.cars[place].clone());
+        let cars: Vec<_> = (0..self.players.len()).map(car).collect();
+        let settings = &self.settings;
+        let plan = Plan { grid: &grid, laps: settings.race_laps, seed, has_contact: settings.has_contact };
+        let running = match &self.world.circuit {
+            Some(circuit) if shares.iter().any(|share| share.is_some()) => Running::mixed(circuit, &cars, &shares, &plan),
+            _ => Running::of_people(self.world.track.clone(), &cars, &plan),
         };
-        let entries: Vec<Option<Entry>> = (0..self.players.len()).map(entry).collect();
-        let seed = self.keys.seed(self.tick);
         // The track is too short, or a car can't be driven. Neither can happen with files that were checked at the start.
-        let Ok(race) = Race::new(self.world.track.clone(), &entries, self.settings.race_laps, &grid, seed) else {
-            return self.enter(Phase::Practice);
-        };
-        let race = if self.settings.has_contact { race } else { race.without_contact() };
-        let field = race.begin();
+        let Ok(mut running) = running else { return self.enter(Phase::Practice) };
         for place in 0..self.players.len() {
             let Some(player) = &mut self.players[place] else { continue };
             player.has_car = false;
@@ -137,19 +192,20 @@ impl Host {
             player.fate = Fate::Racing;
             player.wish = Wish::None;
             player.forget_laps(&self.world);
-            player.snapshot = *field.runners()[place].snapshot();
+            player.snapshot = *running.field().runners()[place].snapshot();
             player.time();
         }
-        let name = |player: &Option<super::Player>| {
+        let name = |player: &Option<Player>| {
             player.as_ref().filter(|player| player.is_racing).map_or(String::new(), |player| player.name.clone())
         };
         let names = self.players.iter().map(name).collect();
-        self.running = Some(Running { race, field, began: self.tick, names });
+        (running.began, running.names) = (self.tick, names);
+        self.running = Some(running);
         self.enter(Phase::Race);
     }
 
     pub(super) fn go_at(&self) -> u64 {
-        self.running.as_ref().map_or(0, |running| running.began + running.race.lights())
+        self.running.as_ref().map_or(0, |running| running.began + running.race().lights())
     }
 
     /// A tick of the race. Who has left stays in it as a car that is out.
@@ -162,6 +218,9 @@ impl Host {
                 order.wish = race::Wish::Leave;
                 continue;
             };
+            if player.is_computer {
+                continue;
+            }
             let taken = player.inbox.take(self.tick);
             order.input = taken.input;
             if player.stage == Stage::Away {
@@ -181,10 +240,13 @@ impl Host {
                 self.inputs[place] = ControlInput { throttle: 0.0, brake: 1.0, ..order.input };
             }
         }
-        running.race.step(&mut running.field, &orders);
+        running.step(&mut orders);
         for place in 0..self.players.len() {
             let Some(player) = self.players[place].as_mut().filter(|player| player.is_racing) else { continue };
-            let runner = &running.field.runners()[place];
+            if player.is_computer {
+                self.inputs[place] = orders[place].input;
+            }
+            let runner = &running.field().runners()[place];
             let fate = match runner.fate() {
                 race::Fate::Out | race::Fate::Empty => Fate::Out,
                 race::Fate::Finished(finish) => Fate::Finished { ticks: finish.ticks, laps: finish.laps },
@@ -204,7 +266,7 @@ impl Host {
                 player.epoch = player.epoch.wrapping_add(1);
                 player.wants_exact = true;
             }
-            if let Some(lap) = player.time() {
+            if let Some(lap) = player.time().filter(|_| !player.is_computer) {
                 self.notes.push(Note::Lap { name: player.name.clone(), ticks: lap.ticks, is_valid: lap.is_valid });
             }
         }
@@ -213,11 +275,11 @@ impl Host {
     /// Whoever is on the road drives on.
     fn end_race(&mut self) {
         let Some(running) = &self.running else { return };
-        for (i, &place) in running.field.order().iter().enumerate() {
+        for (i, &place) in running.field().order().iter().enumerate() {
             if running.names[place].is_empty() {
                 continue;
             }
-            let runner = &running.field.runners()[place];
+            let runner = &running.field().runners()[place];
             let (laps, ticks) = match runner.fate() {
                 race::Fate::Finished(finish) => (finish.laps, Some(finish.ticks)),
                 _ => (runner.progress().laps(), None),
@@ -225,11 +287,12 @@ impl Host {
             // Who has left after all counts too.
             self.notes.push(Note::Result { position: i + 1, name: running.names[place].clone(), laps, ticks });
             let Some(player) = self.players[place].as_mut().filter(|player| player.is_racing) else { continue };
-            player.has_car = runner.is_on_road();
+            // Nobody drives the computer's cars any more.
+            player.has_car = runner.is_on_road() && !player.is_computer;
             player.is_apart = false;
             player.recent_faults = [None; 2];
             player.observer.change_car(&self.cars[place]);
-            self.states[place] = running.field.states()[place];
+            self.states[place] = running.field().states()[place];
         }
         self.enter(Phase::Results);
     }
@@ -239,6 +302,9 @@ impl Host {
         let is_race = matches!(self.phase, Phase::Race);
         for place in 0..self.players.len() {
             let Some(player) = &mut self.players[place] else { continue };
+            if player.is_computer {
+                continue;
+            }
             if player.stage == Stage::Away {
                 if self.now - player.away_since >= PATIENCE {
                     self.remove(place, Leaving::Silent);

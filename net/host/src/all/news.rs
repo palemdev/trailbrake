@@ -37,7 +37,7 @@ impl Host {
             return;
         }
         let place = turn as usize / 2;
-        if self.players.get(place).is_some_and(|player| player.is_some()) {
+        if self.players.get(place).and_then(|player| player.as_ref()).is_some_and(|player| !player.is_computer) {
             self.tell_player(place);
         }
     }
@@ -104,9 +104,9 @@ impl Host {
         let state = self.states()[place];
         let mut standings = Vec::new();
         if let (Some(running), true) = (&self.running, matches!(self.phase, Phase::Race | Phase::Results)) {
-            for &place in running.field.order() {
+            for &place in running.field().order() {
                 if self.players[place].as_ref().is_some_and(|player| player.is_racing) {
-                    standings.push((place as u8, running.field.runners()[place].progress().metres()));
+                    standings.push((place as u8, running.field().runners()[place].progress().metres()));
                 }
             }
         }

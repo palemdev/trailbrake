@@ -104,7 +104,17 @@ pub(super) const SECOND: u64 = 1000;
 
 impl Net {
     pub(super) fn new(settings: Settings) -> Net {
+        Net::on(settings, world())
+    }
+
+    /// The computer's drivers take the free places in races.
+    pub(super) fn with_opponents(settings: Settings) -> Net {
         let world = world();
+        let circuit = Circuit::unpractised(world.track.clone(), world.garage.car());
+        Net::on(Settings { opponents: Some(70.0), ..settings }, World { circuit: Some(circuit), ..world })
+    }
+
+    fn on(settings: Settings, world: World) -> Net {
         Net {
             host: Host::new(settings, world.clone(), [1, 2], 0),
             world,
@@ -123,7 +133,7 @@ impl Net {
     }
 
     pub(super) fn join_with(&mut self, name: &str, weather: Weather, address: Address, setup: Values) -> usize {
-        let World { version, content, garage, track } = self.world.clone();
+        let World { version, content, garage, track, .. } = self.world.clone();
         let request = Request { name: String::from(name), version, content, setup };
         let guest = Guest::new(request, guest::World { garage, track }, self.random.next(), self.now);
         let hands = Hands::new(20.0, 1.5 - (self.seats.len() % 3) as f64 * 1.5);

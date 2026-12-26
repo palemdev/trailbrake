@@ -3,6 +3,8 @@
 use std::time::Instant;
 
 use host::World;
+use race::Phase;
+use racecraft::{field_of, Circuit, Contest, Seat, Start, Tyres};
 use sim::{State, Together};
 use tb_types::{Aids, ControlInput, DT};
 use wire::MOST_PLAYERS;
@@ -25,7 +27,32 @@ pub fn check(world: &World) -> Result<(), String> {
     if share > MOST_SHARE {
         return Err(String::from("this computer is too slow for a full server"));
     }
+    if let Some(circuit) = &world.circuit {
+        let (begin, share) = opponents(circuit)?;
+        say(&format!("with the computer's drivers in them {:.1}%, and {:.0} ms to begin a race", 100.0 * share, 1000.0 * begin));
+        if share > MOST_SHARE {
+            return Err(String::from("this computer is too slow for a full server with `opponents`"));
+        }
+    }
     Ok(())
+}
+
+/// How long it takes to begin a race of the computer's drivers alone, in s, and their share of a tick after the start,
+/// where all of them are close together.
+fn opponents(circuit: &Circuit) -> Result<(f64, f64), String> {
+    let seats = field_of(70.0, MOST_PLAYERS, 1).into_iter().map(Seat::Driver).collect();
+    let start = Start { seats, grid: (0..MOST_PLAYERS).collect(), laps: 1, tyres: Tyres::Warm, seed: 1 };
+    let clock = Instant::now();
+    let mut contest = Contest::new(circuit, &start).map_err(|refusal| refusal.to_string())?;
+    let begin = clock.elapsed().as_secs_f64();
+    while contest.field().phase() != Phase::Racing {
+        contest.step(&[]);
+    }
+    let clock = Instant::now();
+    for _ in 0..TICKS {
+        contest.step(&[]);
+    }
+    Ok((begin, clock.elapsed().as_secs_f64() / (TICKS as f64 * DT)))
 }
 
 /// A full field, side by side in rows along the track, as before a race.

@@ -24,5 +24,12 @@ race_laps = 5
 # Whether cars can touch and tow each other: yes or no.
 contact = yes
 
+# Whether drivers of the computer take the places in a race that no player has, up to most_players: yes or no. With yes,
+# one player is enough for a race.
+opponents = no
+
+# How strong these are, from 0 to 100.
+strength = 70
+
 # A file in content/tracks. Players need the same one.
 track = falkenbruch.track

@@ -184,6 +184,10 @@ impl Host {
             Err(why) => return self.refuse(from, number, why),
         };
         let Some(name) = self.free_name(name) else { return self.refuse(from, number, Refusal::Name) };
+        // Only now is it sure that they get in.
+        if self.players[place].is_some() {
+            self.send_home(place);
+        }
         let setup = self.fitted(setup);
         self.cars[place] = self.world.garage.car_with(&setup);
         let connection = self.keys.connection();
@@ -200,7 +204,7 @@ impl Host {
     }
 
     fn place_of(&self, is_it: impl Fn(&Player) -> bool) -> Option<usize> {
-        self.players.iter().position(|player| player.as_ref().is_some_and(&is_it))
+        self.players.iter().position(|player| player.as_ref().is_some_and(|player| !player.is_computer && is_it(player)))
     }
 
     fn accept(&mut self, place: usize) {
@@ -231,18 +235,18 @@ impl Host {
     }
 
     fn free_place(&self, from: &Address) -> Result<usize, Refusal> {
-        let from_here = self.players.iter().flatten().filter(|player| player.address.home() == from.home()).count();
+        let from_here = self.people().filter(|player| player.address.home() == from.home()).count();
         if self.player_count() >= self.settings.most_players {
             return Err(Refusal::Full);
         }
         if from_here >= self.settings.most_per_address {
             return Err(Refusal::TooManyFromHere);
         }
-        self.players.iter().position(|player| player.is_none()).ok_or(Refusal::Full)
+        self.players.iter().position(|player| player.is_none()).or(self.last_computer()).ok_or(Refusal::Full)
     }
 
     /// A second "Anna" becomes "Anna 2". `None` if nothing of the name can be shown.
-    fn free_name(&self, name: &str) -> Option<String> {
+    pub(super) fn free_name(&self, name: &str) -> Option<String> {
         let name = clean_name(name, MOST_NAME);
         if name.is_empty() {
             return None;

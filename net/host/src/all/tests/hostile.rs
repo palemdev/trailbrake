@@ -173,7 +173,7 @@ fn strangers_leave_nothing_behind() {
 /// A bad server, which has let somebody in and then sends anything. The game neither crashes nor hangs.
 #[test]
 fn a_bad_server_does_the_game_no_harm() {
-    let World { version, content, garage, track } = world();
+    let World { version, content, garage, track, .. } = world();
     let mut random = Random(79);
     for round in 0..12 {
         let request = guest::Request { name: String::from("Anna"), version: version.clone(), content, setup: [None; 8] };
@@ -290,7 +290,7 @@ fn host_board(random: &mut Random) -> wire::Board {
 /// Exact states and cars with numbers that no car has, just where the game takes them up. Whatever is shown is finite.
 #[test]
 fn a_bad_server_shows_no_impossible_cars() {
-    let World { version, content, garage, track } = world();
+    let World { version, content, garage, track, .. } = world();
     let mut random = Random(4242);
     let mut shown = [0; 2];
     for _ in 0..1500 {

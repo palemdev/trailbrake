@@ -38,6 +38,8 @@ pub(super) struct Player {
     pub(super) number: u64,
     pub(super) name: String,
     pub(super) stage: Stage,
+    /// A driver of the computer, whom no packet comes from and none goes to.
+    pub(super) is_computer: bool,
     /// Of the clock, in microseconds: the last packet, and since when it is away.
     pub(super) heard: u64,
     pub(super) away_since: u64,
@@ -90,6 +92,7 @@ impl Player {
             number,
             name,
             stage: Stage::Accepted,
+            is_computer: false,
             heard: now,
             away_since: 0,
             rate: Rate::new(),
@@ -116,6 +119,13 @@ impl Player {
             recent_faults: [None; 2],
             fate: Fate::None,
         }
+    }
+
+    /// A driver of the computer, in the car as it is and ready to race.
+    pub(super) fn computer(name: String, world: &World, now: u64) -> Player {
+        let nowhere = Address { ip: [0; 16], port: 0 };
+        let player = Player::new(nowhere, 0, 0, name, [None; 8], world, now);
+        Player { stage: Stage::Present, is_computer: true, ..player }
     }
 
     /// No laps yet, as at the start of a practice or a race.

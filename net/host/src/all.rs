@@ -18,13 +18,14 @@ mod keys;
 mod news;
 mod phases;
 mod player;
+mod running;
 #[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
 
 use car_file::Garage;
-use race::{Field, Race};
+use racecraft::Circuit;
 use sim::{Car, Presence, State, Together};
 use tb_types::ControlInput;
 use track::Track;
@@ -34,6 +35,7 @@ pub use race::MOST_LAPS;
 
 use keys::Keys;
 use player::Player;
+use running::Running;
 
 /// What the owner of the server chooses.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +51,9 @@ pub struct Settings {
     pub race_laps: u32,
     /// Whether cars touch and tow each other.
     pub has_contact: bool,
+    /// The strength from 0 to 100 of the computer's drivers, who take the places in a race that no player has, up to
+    /// `most_players`. `None` is a race of people alone. It needs a `circuit` in the `World`.
+    pub opponents: Option<f64>,
 }
 
 /// What everybody drives with. The game has to have the same.
@@ -60,6 +65,8 @@ pub struct World {
     pub content: u64,
     pub garage: Garage,
     pub track: Arc<Track>,
+    /// The track as the computer's drivers know it, if they are to race.
+    pub circuit: Option<Circuit>,
 }
 
 /// Who sent a packet. An IPv4 address is written as IPv6 does it, `::ffff:1.2.3.4`.
@@ -110,16 +117,6 @@ pub struct Counts {
     pub late: u64,
 }
 
-/// A race that is on, or has just been.
-struct Running {
-    race: Race,
-    field: Field,
-    /// The tick before its first one.
-    began: u64,
-    /// Of all who took part, by place, for the results. Somebody new may have the place by then.
-    names: Vec<String>,
-}
-
 pub struct Host {
     settings: Settings,
     world: World,
@@ -130,7 +127,7 @@ pub struct Host {
     now: u64,
     phase: Phase,
     since: u64,
-    /// By place, as all that follow.
+    /// By place, as all that follow. In a race and its results, the computer's drivers have places too.
     players: Vec<Option<Player>>,
     cars: Vec<Car>,
     states: Vec<State>,
@@ -198,8 +195,13 @@ impl Host {
         self.tick
     }
 
+    /// People, without the computer's drivers.
     pub fn player_count(&self) -> usize {
-        self.players.iter().flatten().count()
+        self.people().count()
+    }
+
+    fn people(&self) -> impl Iterator<Item = &Player> {
+        self.players.iter().flatten().filter(|player| !player.is_computer)
     }
 
     /// The car at a place, if it is on the road.
@@ -255,7 +257,7 @@ impl Host {
     /// Of all places. Those of cars that aren't on the road are old.
     fn states(&self) -> &[State] {
         match &self.running {
-            Some(running) if self.phase == Phase::Race => running.field.states(),
+            Some(running) if self.phase == Phase::Race => running.field().states(),
             _ => &self.states,
         }
     }
@@ -263,7 +265,7 @@ impl Host {
     fn is_on_road(&self, place: usize) -> bool {
         let Some(player) = self.players.get(place).and_then(|player| player.as_ref()) else { return false };
         match &self.running {
-            Some(running) if self.phase == Phase::Race => player.is_racing && running.field.runners()[place].is_on_road(),
+            Some(running) if self.phase == Phase::Race => player.is_racing && running.field().runners()[place].is_on_road(),
             _ => player.has_car,
         }
     }

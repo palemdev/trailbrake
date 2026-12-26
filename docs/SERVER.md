@@ -40,7 +40,9 @@ To see whether it can be reached, run this from another network:
 
 ## How a race comes about
 
-Everybody drives freely at first. The race begins after `practice_minutes`, or as soon as all have pressed "I'm ready to race", with at least two players. After the countdown they start from the grid. Who comes later watches until the race is over. With `practice_minutes = 0` there are no races, and practice never ends.
+Everybody drives freely at first. The race begins after `practice_minutes`, or as soon as all have pressed "I'm ready to race", with at least two players unless the computer fills the grid. After the countdown they start from the grid. Who comes later watches until the race is over. With `practice_minutes = 0` there are no races, and practice never ends.
+
+**With too few players, the computer can fill the grid.** Write `opponents = yes` in `server.txt`, and its drivers take the places that nobody has, up to `most_players`. Then one player is enough for a race. `strength`, from 0 to 100, says how quick they are, as in a race alone. They start behind the players, have no part in practice, and leave the road as soon as the results are shown. The race waits only for people. Who joins while it is on still gets in, and one of the computer's drivers gives up its place.
 
 Who loses the connection keeps their place for a while, and gets it back when the game reaches the server again.
 

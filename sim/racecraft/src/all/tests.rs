@@ -638,3 +638,29 @@ fn a_field_is_spread_around_its_strength() {
     assert!((0..20).any(|seed| field_of(50.0, 11, seed) != field_of(50.0, 11, 3)));
     assert!(field_of(-9.0, 1, 1) == [0.6] && field_of(f64::NAN, 1, 1) == [0.6] && field_of(900.0, 1, 1) == [1.0]);
 }
+
+/// It is out at once, on the grid as well as later, and the others race on. A person isn't sent home.
+#[test]
+fn a_driver_can_be_sent_home() {
+    let circuit = oval();
+    for time in [10, 9000] {
+        let mut contest = Contest::new(&circuit, &start(&[0.9, 0.8], 1)).unwrap();
+        for _ in 0..time {
+            drive(&mut contest);
+        }
+        let before = contest.hash();
+        contest.send_home(0);
+        contest.send_home(7);
+        assert!(contest.hash() == before);
+        contest.send_home(1);
+        assert!(contest.hash() != before);
+        drive(&mut contest);
+        let fate = |seat: usize| contest.field().runners()[seat].fate();
+        assert!(fate(1) == Fate::Out && !contest.field().runners()[1].is_on_road());
+        assert!(fate(0) != Fate::Out && fate(2) != Fate::Out);
+        while contest.field().phase() != Phase::Ended {
+            drive(&mut contest);
+        }
+        assert!(matches!(contest.field().runners()[2].fate(), Fate::Finished(_)) && contest.field().order()[2] == 1);
+    }
+}

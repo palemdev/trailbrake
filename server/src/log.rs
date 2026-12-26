@@ -94,7 +94,7 @@ fn words_of(note: &Note) -> String {
         }),
         Note::Result { position, name, laps, ticks } => match ticks {
             Some(ticks) => format!("{position}. {name}, {laps} laps in {}", lap_time(*ticks)),
-            None => format!("{position}. {name}, out after {laps} laps"),
+            None => format!("{position}. {name}, not finished after {laps} laps"),
         },
         Note::Stalled { ticks } => format!("this computer stood still, and {ticks} ms were left out"),
     }

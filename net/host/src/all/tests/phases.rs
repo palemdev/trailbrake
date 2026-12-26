@@ -201,7 +201,7 @@ fn who_is_away_comes_back_into_the_race() {
     net.run(10 * SECOND);
     let progress = |net: &Net| {
         let running = net.host.running.as_ref().unwrap();
-        running.field.runners()[net.guest(1).place()].progress().metres()
+        running.field().runners()[net.guest(1).place()].progress().metres()
     };
     net.seats[1].is_cut = true;
     net.run(5100);
@@ -306,4 +306,141 @@ fn the_slow_ones_get_a_minute() {
     let time = net.run_until(70 * SECOND, |net| net.host.phase() == Phase::Results);
     assert!(time > 59 * SECOND && time < 66 * SECOND, "{time}");
     assert!(net.has_note(|note| matches!(note, Note::Result { ticks: None, position: 2, .. })));
+}
+
+/// With the computer's drivers on the places that nobody has.
+fn mixed(settings: Settings, names: &[&str]) -> Net {
+    let mut net = Net::with_opponents(settings);
+    for name in names {
+        net.join(name, CALM);
+        net.run(2 * SECOND);
+    }
+    net
+}
+
+fn computers(net: &Net) -> Vec<usize> {
+    let players = net.host.players.iter().enumerate();
+    players.filter(|(_, player)| player.as_ref().is_some_and(|player| player.is_computer)).map(|(place, _)| place).collect()
+}
+
+/// From one player's "Ready" to the next practice. The computer's drivers are there only for the race.
+#[test]
+fn one_player_races_the_computer() {
+    let mut net = mixed(Settings { most_players: 5, ..racing() }, &["Anna"]);
+    assert!(computers(&net).is_empty() && net.host.phase() == Phase::Practice);
+    make_ready(&mut net);
+    net.run(100);
+    assert!(net.host.phase() == Phase::Countdown && computers(&net).is_empty());
+    net.run_until(11 * SECOND, |net| net.host.phase() == Phase::Race);
+    net.run(500);
+    assert!(computers(&net) == [1, 2, 3, 4] && net.host.player_count() == 1);
+    // The player stands in front, and sees them, with names of their own.
+    assert!(net.guest(0).standings().first().is_some_and(|(place, _)| *place == 0));
+    assert!(net.guest(0).standings().len() == 5 && net.guest(0).others().count() == 4);
+    let name = |net: &Net, place: usize| net.guest(0).board().unwrap().player(place).unwrap().name.clone();
+    assert!(name(&net, 1) == "Computer 1" && name(&net, 4) == "Computer 4");
+    net.run_until(6 * SECOND, |net| net.host.tick() > net.host.go_at());
+    net.run(10 * SECOND);
+    let metres = |net: &Net, place: usize| net.host.running.as_ref().unwrap().field().runners()[place].progress().metres();
+    assert!((1..5).all(|place| metres(&net, place) > 50.0));
+    // Nothing is ever heard of them, and still they aren't away. Others hear what they do.
+    assert!((1..5).all(|place| net.guest(0).board().unwrap().player(place).unwrap().stage == Stage::Present));
+    assert!((1..5).any(|place| net.host.inputs[place].throttle > 0.0));
+    // The game has them where the server has them.
+    for other in net.guest(0).others() {
+        let there = net.host.state(other.place).unwrap().chassis.position;
+        assert!((other.snapshot.body.position - there).length() < 5.0);
+    }
+    net.run_until(120 * SECOND, |net| net.host.phase() == Phase::Results);
+    assert!(net.notes.iter().filter(|note| matches!(note, Note::Result { .. })).count() == 5);
+    assert!(net.has_note(|note| matches!(note, Note::Result { name, ticks: Some(_), .. } if name.starts_with("Computer"))));
+    assert!(!net.has_note(|note| matches!(note, Note::Lap { name, .. } if name.starts_with("Computer"))));
+    // Their cars are gone, and they still stand in the results.
+    net.run(500);
+    assert!(net.drives(0) && net.guest(0).others().count() == 0 && net.guest(0).standings().len() == 5);
+    net.run_until(31 * SECOND, |net| net.host.phase() == Phase::Practice);
+    net.run(300);
+    assert!(computers(&net).is_empty() && net.drives(0) && net.guest(0).board().unwrap().players.len() == 1);
+}
+
+/// As many as there are too few, and none if all places are taken. Without them, one alone has no race, as before.
+#[test]
+fn the_computer_only_fills_up() {
+    for (most_players, count) in [(4, 2), (2, 0)] {
+        let mut net = mixed(Settings { most_players, ..racing() }, &["Anna", "Berta"]);
+        make_ready(&mut net);
+        net.run_until(12 * SECOND, |net| net.host.phase() == Phase::Race);
+        assert!(computers(&net).len() == count);
+    }
+    let mut net = mixed(Settings { most_players: 1, ..racing() }, &["Anna"]);
+    make_ready(&mut net);
+    net.run(3 * SECOND);
+    assert!(net.host.phase() == Phase::Practice);
+    // And there is no practice without end that a race ends.
+    let mut net = mixed(settings(), &["Anna"]);
+    make_ready(&mut net);
+    net.run(3 * SECOND);
+    assert!(net.host.phase() == Phase::Practice);
+}
+
+/// The time alone begins a race too.
+#[test]
+fn one_player_need_not_be_ready() {
+    let mut net = mixed(Settings { most_players: 3, ..racing() }, &["Anna"]);
+    net.run_until(62 * SECOND, |net| net.host.phase() == Phase::Countdown);
+}
+
+/// The full grid doesn't keep anybody out. The last of the computer's drivers makes room, also before the start.
+#[test]
+fn a_late_player_gets_the_place_of_the_last_computer() {
+    for wait in [100, 12 * SECOND] {
+        let mut net = mixed(Settings { race_laps: 9, ..racing() }, &["Anna"]);
+        make_ready(&mut net);
+        net.run_until(12 * SECOND, |net| net.host.phase() == Phase::Race);
+        net.run(wait);
+        assert!(computers(&net).len() == 11);
+        let last = *net.host.running.as_ref().unwrap().field().order().last().unwrap();
+        net.join("Berta", CALM);
+        net.run(300);
+        let place = net.guest(1).place();
+        assert!(net.is_online(1) && net.stage(1) == Some(Stage::Watching) && !net.guest(1).has_car());
+        assert!(wait > 100 || place == last);
+        assert!(computers(&net).len() == 10 && !computers(&net).contains(&place) && net.host.player_count() == 2);
+        let running = net.host.running.as_ref().unwrap();
+        assert!(running.field().runners()[place].fate() == race::Fate::Out && net.host.state(place).is_none());
+        assert!(net.guest(0).others().count() == 10 && net.guest(0).standings().len() == 11);
+        // The race goes on for the others.
+        net.run(5 * SECOND);
+        assert!(net.host.phase() == Phase::Race && fate(&net, 0) == Some(Fate::Racing));
+    }
+}
+
+/// Computers don't keep a server awake.
+#[test]
+fn a_race_without_people_ends() {
+    let mut net = mixed(Settings { race_laps: 9, ..racing() }, &["Anna"]);
+    make_ready(&mut net);
+    net.run_until(12 * SECOND, |net| net.host.phase() == Phase::Race);
+    net.run(6 * SECOND);
+    net.seats[0].guest.leave();
+    net.run(50);
+    assert!(net.host.phase() == Phase::Empty && net.host.player_count() == 0 && computers(&net).is_empty());
+    net.join("Berta", CALM);
+    net.run(300);
+    assert!(net.host.phase() == Phase::Practice && net.drives(1) && net.guest(1).place() == 0);
+}
+
+/// A player away counts as one, and comes back into the same race.
+#[test]
+fn who_is_away_comes_back_among_computers() {
+    let mut net = mixed(Settings { most_players: 4, race_laps: 9, ..racing() }, &["Anna"]);
+    make_ready(&mut net);
+    net.run_until(20 * SECOND, |net| net.host.phase() == Phase::Race && net.host.tick() > net.host.go_at() + 500);
+    net.seats[0].is_cut = true;
+    net.run(8 * SECOND);
+    assert!(net.stage(0) == Some(Stage::Away) && net.host.phase() == Phase::Race);
+    net.seats[0].is_cut = false;
+    // It waits off the road until there is a gap.
+    net.run_until(10 * SECOND, |net| net.drives(0));
+    assert!(net.stage(0) == Some(Stage::Present) && fate(&net, 0) == Some(Fate::Racing) && computers(&net).len() == 3);
 }

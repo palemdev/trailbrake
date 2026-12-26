@@ -109,6 +109,7 @@ def main():
 
     quiet_port, quiet = serve("quiet")
     race_port, race = serve("race", "race_laps = 1", "practice_minutes = 5")
+    solo_port, solo = serve("solo", "race_laps = 1", "practice_minutes = 5", "opponents = yes")
     time.sleep(0.5)
     paula = play("pages", by_the_pages(quiet_port))
     # Its content has no version beside it, so it isn't the one that the server has.
@@ -116,6 +117,7 @@ def main():
     refused = play("refused", List(6000).do("quit"), "--join", f"localhost:{quiet_port}", content=f"{folder}/other/content")
     nowhere = play("nowhere", List(6000).do("quit"), "--join", "nowhere.invalid")
     anna = play("anna", racing(), "--join", f"localhost:{race_port}", "--player", "Anna")
+    alone = play("alone", racing(), "--join", f"localhost:{solo_port}", "--player", "Solo")
     time.sleep(3)
     others = robots("crowd", race_port, 3, 24)
     # The race runs by then.
@@ -149,7 +151,13 @@ def main():
     code = others.end(30)
     check("race", code == 0, f"the scripted players are content: {code}")
 
-    for name, one in (("quiet", quiet), ("race", race)):
+    print("== alone against the computer")
+    code = alone.end(50)
+    out = alone.text()
+    check("alone", code == 0 and " 0 faults," in out, f"the game ends well: {code}")
+    check("alone", "Server: Race at tick" in out, "one player is enough for a race")
+
+    for name, one in (("quiet", quiet), ("race", race), ("solo", solo)):
         check(name, one.process.poll() is None, "the server still runs")
         one.process.send_signal(signal.SIGTERM)
         one.end(5)

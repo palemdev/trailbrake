@@ -84,7 +84,7 @@ fn start(wishes: &Wishes, folder: &str) -> Result<(), String> {
     }
     let settings = files::read_settings(folder, wishes.settings.as_deref())?;
     let content = wishes.content.clone().unwrap_or(files::beside(folder, "content"));
-    let world = files::read_world(folder, &content, &settings.track)?;
+    let world = files::read_world(folder, &content, &settings.track, settings.host.opponents.is_some())?;
     if wishes.is_check {
         return check::check(&world);
     }

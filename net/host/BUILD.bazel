@@ -9,6 +9,7 @@ rattle_library(
         "//sim/car_file",
         "//sim/math",
         "//sim/race",
+        "//sim/racecraft",
         "//sim/sim",
         "//sim/timing",
         "//sim/track",

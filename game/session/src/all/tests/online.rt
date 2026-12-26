@@ -19,6 +19,7 @@ fn settings() -> Settings {
         practice_minutes: 0,
         race_laps: 1,
         has_contact: true,
+        opponents: None,
     }
 }
 
@@ -28,6 +29,7 @@ fn hosts_world() -> host::World {
         content: wire::content_of(CAR, TRACK),
         garage: car_file::parse_garage(CAR).unwrap(),
         track: Arc::new(track::parse_track(TRACK).unwrap()),
+        circuit: None,
     }
 }
 

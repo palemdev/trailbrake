@@ -42,6 +42,7 @@ fn world() -> World {
             content: wire::content_of(car, track),
             garage: car_file::parse_garage(car).unwrap(),
             track: Arc::new(track::parse_track(track).unwrap()),
+            circuit: None,
         }
     };
     WORLD.get_or_init(make).clone()
@@ -55,5 +56,6 @@ fn settings() -> Settings {
         practice_minutes: 0,
         race_laps: 1,
         has_contact: true,
+        opponents: None,
     }
 }

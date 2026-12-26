@@ -57,7 +57,7 @@ RULES = [
     ("net/wire", ("sim/codec", "sim/fields", "sim/car_file", "sim/track", *CAR, *PLAIN)),
     # Both sides of a connection, which get the bytes and the time from outside.
     ("net/guest", ("net/wire", "sim/car_file", "sim/track", *CAR, *PLAIN)),
-    ("net/host", ("net/wire", "net/guest", "sim/car_file", "sim/race", "sim/timing", "sim/track", *CAR, *PLAIN)),
+    ("net/host", ("net/wire", "net/guest", "sim/car_file", "sim/race", "sim/racecraft", "sim/timing", "sim/track", *CAR, *PLAIN)),
     # Sockets, which know nothing of what is in a packet.
     ("net/link", ()),
     # Scripted players, who drive as the opponents do.

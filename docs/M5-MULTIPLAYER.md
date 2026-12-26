@@ -52,9 +52,9 @@ These drivers were alone. People who fight for a corner steer more abruptly, and
 
 ## 2. In and out
 
-**In:** a server program for Linux and Windows, 1 to 12 players, joining and leaving at any time, free practice with lap times, races with grid, lights, places and results, contact and tow, own setups, coming back into a race, names, and a list of the last servers.
+**In:** a server program for Linux and Windows, 1 to 12 players, joining and leaving at any time, free practice with lap times, races with grid, lights, places and results, contact and tow, own setups, coming back into a race, names, and a list of the last servers. Since 2026-12-26 also the computer's drivers on the places in a race that nobody has, see [below](#the-computers-drivers).
 
-**Out:** accounts, passwords and encryption, a public list of servers, chat, a server started from the game's menu, kicking and banning, computer opponents on a server, recordings by the server, saved ghosts and best laps from online drives, more than one race on a server, and cars or tracks that players bring along.
+**Out:** accounts, passwords and encryption, a public list of servers, chat, a server started from the game's menu, kicking and banning, recordings by the server, saved ghosts and best laps from online drives, more than one race on a server, and cars or tracks that players bring along.
 
 ## 3. How it works
 
@@ -146,7 +146,7 @@ An Away place counts as taken. If a player comes back while the old connection s
 | Phase | What happens | Becomes |
 |---|---|---|
 | Empty | No tick runs, so it takes hardly any computing time | Practice, with the first player |
-| Practice | Everybody drives as they like, and a table shows the best laps | Countdown, once two are present and either the time is up or all have pressed "Ready" |
+| Practice | Everybody drives as they like, and a table shows the best laps | Countdown, once two are present, or one with `opponents`, and either the time is up or all have pressed "Ready" |
 | Countdown | 10 s. Setups are fixed. Whoever joins now still gets a place on the grid. | Race. Practice, if fewer than two are left. |
 | Race | As in M4: lights, racing, over. Whoever joins now watches. | Results, once all are finished or out, 60 s after the first has finished, or at the latest after 5 minutes for each lap |
 | Results | 30 s | Practice |
@@ -158,6 +158,17 @@ An Away place counts as taken. If a player comes back while the old connection s
 - **All these times count in ticks,** except those of a silent connection, which go by the clock.
 
 **Within a tick** the order is: leave, join, setup, put back, each by the number of the place. Then come the inputs, the step, and the change of phase.
+
+### The computer's drivers
+
+Asked for by the owner on 2026-12-26, for evenings with too few people. They are off unless `server.txt` says `opponents = yes`.
+
+- **They exist from the start of a race to the end of its results.** `Host::begin_race` gives them places until there are `most_players`, whoever has just joined included. They stand behind the people on the grid.
+- **They are those of M4,** by `racecraft::Contest`, which the server steps instead of a bare `race::Race`. A server without them uses the race alone and needs no practised line, so any track will do. With them, `NAME.line` has to be beside `NAME.track`.
+- **Nothing is new in the packets.** To a game they are players with a name, "Computer 1" and so on, whose cars and last inputs arrive as those of others do.
+- **They keep nobody out.** They don't count as players. If no place is free, the last of them in the race is out, and the new player watches from its place.
+- **A race waits only for people,** as in M4, and without people it ends at once.
+- **Their cars leave the road when the results are shown,** since `sim/racecraft` drives only in a race. The table still has them, and one that hadn't finished stands there with how far it was behind.
 
 ### What differs from driving alone
 
@@ -206,6 +217,8 @@ trailbrake-server --probe ADDRESS    asks a running server for its version and n
 | `practice_minutes` | 10, and 0 is practice without end |
 | `race_laps` | 5 |
 | `contact` | yes. With no, cars pass through each other and give no tow. |
+| `opponents` | no. With yes, the computer's drivers fill the grid up to `most_players`, and one player is enough for a race. |
+| `strength` | 70, from 0 to 100, as in a race alone |
 | `track` | `falkenbruch.track` |
 
 - **At home,** the router has to pass the UDP port on. Some connections have no IPv4 address of their own, and then only IPv6 or a rented server helps. [SERVER.md](SERVER.md), which is also the README of the download, explains both.
@@ -369,6 +382,8 @@ All on one Mac that other work kept busy, with stock Rust.
 - **Steps 5, 7 and 8:** `game/online.py` plays with the whole game, off the screen: by the pages with an address typed wrong at first, in a race with robots, as one who comes late and watches, with another version, and with a name that doesn't exist.
 - **Step 8, with M4's steps 6 and 7:** a race on a server looks like one against the computer: starting lights, place, lap, gaps in seconds, arrows for who is beside the car, and the others on the map. Each driver keeps one colour, also for those who watch them. The table with everybody's name stands below, so M4's page of results isn't needed there. In windows narrower than about 3:2, the arrow on the left would have covered that table, so both arrows now stay clear of it.
 - **A real line,** over Wi-Fi to a rented server, watched for 15 minutes spread over an evening: 99% of the packets were there and back within 33 to 160 ms, 99.9% within 92 to 425 ms, and at most 0.2% got lost, never more than two in a row. IPv4 and IPv6 were alike. The rare late packets are of the kind that the clock gives up on. The test program, its port and its files were gone from the machine afterwards.
+
+- **The computer's drivers,** on 2026-12-26 with stock Rust on the Mac: a race of one lap over real UDP on the Falkenbruchring, with 3 scripted players and 9 of the computer's. No input came too late, the players' own cars were never off by more than 1 cm, and the server was busy for 7 to 8% of the time. Beginning the race took 49 ms at once, while all stood on the brakes. The players were quicker, so 8 of the 9 hadn't finished when the results opened, 3 s after the last player. Nobody has raced against them on a server by hand yet.
 
 ## 10. Owed
 

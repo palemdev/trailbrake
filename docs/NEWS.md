@@ -2,6 +2,14 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
+## The computer fills the grid on a server
+
+- **Race on a server even if few people come.** Whoever runs one can write `opponents = yes` in `server.txt`. The computer's drivers then take the free places in each race, and one player is enough to start one. `strength` says how quick they are.
+- Whoever joins during a race still gets in and watches, as before.
+- All need the new version, the server too.
+
+I'd like to know: do the computer's cars drive smoothly on your screen, and is it fun to race them together with others?
+
 ## Races, driving with others, and steering wheels
 
 Nobody has started this version on a real Windows or Linux PC yet, and its safety proofs haven't run, so tell me if it doesn't start.

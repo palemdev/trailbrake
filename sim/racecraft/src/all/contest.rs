@@ -51,6 +51,8 @@ pub struct Contest {
     people: Vec<usize>,
     /// Which cars a person has handed over.
     pub(super) is_handed_over: Vec<bool>,
+    /// Which drivers of the computer have to leave.
+    is_sent_home: Vec<bool>,
     pub(super) sights: Sights,
     orders: Vec<Order>,
     /// What each car is up to, as far as the others know.
@@ -95,6 +97,7 @@ impl Contest {
             pilots: seats.iter().map(pilot).collect(),
             people,
             is_handed_over: vec![false; seats.len()],
+            is_sent_home: vec![false; seats.len()],
             sights: Sights::new(&field, circuit.track()),
             orders: vec![Order::NONE; seats.len()],
             futures: field.runners().iter().map(standing).collect(),
@@ -106,6 +109,19 @@ impl Contest {
             race,
             field,
         })
+    }
+
+    /// The same race, in which cars drive through each other and give no tow. Its drivers still keep clear of others.
+    pub fn without_contact(self) -> Contest {
+        Contest { race: self.race.without_contact(), ..self }
+    }
+
+    /// A driver of the computer leaves the race for good in the next tick. It means nothing for a person, who leaves by
+    /// an order.
+    pub fn send_home(&mut self, seat: usize) {
+        if seat < self.is_sent_home.len() && !self.people.contains(&seat) {
+            self.is_sent_home[seat] = true;
+        }
     }
 
     pub fn race(&self) -> &Race {
@@ -141,6 +157,7 @@ impl Contest {
                     let wish = if wish == race::Wish::Leave { wish } else { race::Wish::None };
                     Order { wish, ..own }
                 }
+                None if self.is_sent_home[seat] => Order { wish: race::Wish::Leave, ..Order::NONE },
                 None => self.order_of(seat),
             };
         }
@@ -214,7 +231,7 @@ impl Contest {
         let mut digest = Digest::new();
         digest.add(self.field.hash());
         for (seat, pilot) in self.pilots.iter().enumerate() {
-            digest.add(self.is_handed_over[seat] as u64);
+            digest.add(self.is_handed_over[seat] as u64 + 2 * self.is_sent_home[seat] as u64);
             if let Some(pilot) = pilot {
                 pilot.add_to(&mut digest);
             }

@@ -52,7 +52,7 @@ static TbScene make_scene(TbCamera *camera, TbDraw *draws, uint32_t width, uint3
     *camera = camera_create(width, height);
     draws[0] = draw_at(cube, (float[]){1, 1, 1}, (float[]){4, 0, -1.5f}, (float[]){0.2f, 0.5f, 1, 1});
     draws[1] = draw_at(extra, (float[]){1, 1, 1}, (float[]){6, 3, 0}, (float[]){1, 1, 1, 1});
-    return (TbScene){camera, draws, extra ? 2 : 1, lines, 2, quads, 1};
+    return (TbScene){camera, draws, extra ? 2 : 1, lines, 2, quads, 1, NULL, NULL, 0};
 }
 
 // Also destroys a mesh in each frame while the GPU still draws it.

@@ -162,6 +162,15 @@ static bool valid_camera(const TbCamera *camera) {
     return all_finite(camera, sizeof(TbCamera) / sizeof(float)) && within_one(camera->light.haze_density);
 }
 
+static bool valid_draws(const TbDraw *draws, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        const TbDraw *draw = &draws[i];
+        if ((draw->flags & ~TB_DRAW_ALL_FLAGS) != 0 || (draw->flags & TB_DRAW_SEE_THROUGH) == TB_DRAW_SEE_THROUGH
+            || !all_finite(draw, offsetof(TbDraw, mesh) / sizeof(float))) return false;
+    }
+    return true;
+}
+
 // Checks all of a scene but its handles, and replaces the addresses of empty slices by null. The other
 // ranges in the header that go beyond "finite", such as a sun direction of unit length, only affect
 // colours, so they are not enforced.
@@ -169,17 +178,17 @@ static bool valid_scene(TbScene *scene) {
     if (scene->camera == NULL
         || !valid_slice(scene->draws, scene->draw_count, TB_MAX_DRAWS)
         || !valid_slice(scene->lines, scene->line_vertex_count, TB_MAX_LINE_VERTICES)
-        || !valid_slice(scene->quads, scene->quad_count, TB_MAX_QUADS)) return false;
+        || !valid_slice(scene->quads, scene->quad_count, TB_MAX_QUADS)
+        || !valid_slice(scene->mirror_draws, scene->mirror_draw_count, TB_MAX_DRAWS)) return false;
     if (scene->draw_count == 0) scene->draws = NULL;
     if (scene->line_vertex_count == 0) scene->lines = NULL;
     if (scene->quad_count == 0) scene->quads = NULL;
+    if (scene->mirror_draw_count == 0) scene->mirror_draws = NULL;
 
-    if (!valid_camera(scene->camera)) return false;
-    for (size_t i = 0; i < scene->draw_count; i++) {
-        const TbDraw *draw = &scene->draws[i];
-        if ((draw->flags & ~TB_DRAW_ALL_FLAGS) != 0 || (draw->flags & TB_DRAW_SEE_THROUGH) == TB_DRAW_SEE_THROUGH
-            || !all_finite(draw, offsetof(TbDraw, mesh) / sizeof(float))) return false;
-    }
+    if (!valid_camera(scene->camera) || !valid_draws(scene->draws, scene->draw_count)
+        || !valid_draws(scene->mirror_draws, scene->mirror_draw_count)) return false;
+    // The graphics part decides by the image's size whether its place is in there.
+    if (scene->mirror != NULL && !valid_camera(&scene->mirror->camera)) return false;
     for (size_t i = 0; i < scene->quad_count; i++) {
         const TbQuad *quad = &scene->quads[i];
         if (quad->flags != 0 || !all_finite(quad, offsetof(TbQuad, texture) / sizeof(float))) return false;
@@ -485,10 +494,12 @@ int32_t tb_texture_destroy(int32_t texture) {
 // float and flag; the graphics part checks the handles. TB_ERR_STATE without a window.
 int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_count,
                       const TbLineVertex *lines, size_t line_vertex_count,
-                      const TbQuad *quads, size_t quad_count) {
+                      const TbQuad *quads, size_t quad_count,
+                      const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
-    TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, quads, quad_count };
+    TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, quads, quad_count,
+                      mirror, mirror_draws, mirror_draw_count };
     if (!valid_scene(&scene)) return TB_ERR_ARGUMENT;
     if (tb_platform_window() == NULL) return TB_ERR_STATE;
     return tb_gfx_frame(&scene);
@@ -508,10 +519,12 @@ int32_t tb_draw_offscreen(uint32_t width, uint32_t height, const TbCamera *camer
                           const TbDraw *draws, size_t draw_count,
                           const TbLineVertex *lines, size_t line_vertex_count,
                           const TbQuad *quads, size_t quad_count,
+                          const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count,
                           uint8_t *rgba, size_t rgba_len) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
-    TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, quads, quad_count };
+    TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, quads, quad_count,
+                      mirror, mirror_draws, mirror_draw_count };
     if (!valid_image(width, height, TB_MAX_OFFSCREEN_SIDE, rgba, rgba_len) || !valid_scene(&scene)) {
         return TB_ERR_ARGUMENT;
     }

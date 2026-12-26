@@ -25,12 +25,15 @@ pub(super) fn is_seen(eye: &Eye, lens: &Lens, place: Vec3, radius: f64) -> bool 
         && radius * lens.pixels > LEAST_PIXELS * distance
 }
 
-/// What the camera sees, and what throws a shadow on that.
-pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], eye: &Eye, lens: &Lens, shadows: &Shadows) {
+/// What the camera sees, and what throws a shadow on that. In a mirror there are no `shadows`, since those are thrown already.
+pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], eye: &Eye, lens: &Lens, shadows: Option<&Shadows>) {
     let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
     for piece in pieces {
         let place = piece.origin - eye.position;
-        let mut flags = if piece.casts { shadows.flags(piece.origin, piece.radius) } else { 0 };
+        let mut flags = match shadows {
+            Some(shadows) if piece.casts => shadows.flags(piece.origin, piece.radius),
+            _ => 0,
+        };
         if !is_seen(eye, lens, place, piece.radius) {
             if flags == 0 {
                 continue;

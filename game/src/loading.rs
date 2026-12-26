@@ -7,7 +7,7 @@ use input::Devices;
 use math::Vec3;
 use std::time::Instant;
 use tb_backend::Backend;
-use tb_types::{Camera, Event, Quad, Scene};
+use tb_types::{Camera, Event, Mirror, Quad, Scene};
 use track::{Piece, Track};
 use view::Placed;
 
@@ -107,7 +107,8 @@ impl Frames {
         let (width, height) = (stats.width as f32, stats.height as f32);
         let (x, y, w, h) = (0.35 * width, 0.5 * height, 0.3 * width, (0.006 * height).max(2.0));
         let quads = [Quad::plain(x, y, w, h, RAIL), Quad::plain(x, y, w * share.clamp(0.02, 1.0), h, BAR)];
-        let scene = Scene { camera: &Camera::blank(DARK), draws: &[], lines: &[], quads: &quads };
+        let camera = Camera::blank(DARK);
+        let scene = Scene { camera: &camera, draws: &[], lines: &[], quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[] };
         if backend.draw(&scene).map_err(graphics)? == tb_backend::Frame::Skipped {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }

@@ -3,7 +3,7 @@ use super::laps::{finished, Finished};
 use super::map::Map;
 use super::number::{clock, difference, fixed, short};
 use super::race::{self, gap_text};
-use super::gauges::{AMBER, BLUE, GREEN, INK, QUIET};
+use super::gauges::{AMBER, BLUE, DARK, GREEN, INK, QUIET};
 use super::tyre::{grip, Grip};
 use super::{Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
 use canvas::{Cell, Sheet, Size, WIDTH};
@@ -1280,8 +1280,14 @@ fn surrounded() -> Radar {
 
 /// What the radar adds to an otherwise bare display.
 fn on_the_radar(radar: Radar, size: (u32, u32)) -> Vec<Quad> {
+    beside_the_mirror(radar, false, size)
+}
+
+/// The same with or without a mirror, whose frame comes first.
+fn beside_the_mirror(radar: Radar, has_mirror: bool, size: (u32, u32)) -> Vec<Quad> {
     let mut hud = Hud::new(&car(), WHITE);
     let count = hud.quads(&driving(), Phase::Running, 60.0, size).len();
+    hud.set_mirror(has_mirror);
     hud.set_radar(Some(radar));
     let mut shown = hud.quads(&driving(), Phase::Running, 60.0, size);
     // It is below all else but the names.
@@ -1394,32 +1400,31 @@ fn nothing_leaves_the_disc() {
 /// With all lights, a notice of three lines, the table of a server, and a stalled engine.
 #[test]
 fn only_a_notice_covers_the_front_of_the_radar() {
-    for size in WINDOWS.into_iter().chain([(1280, 720), (3440, 1440), (1024, 768), (1000, 1000), (1183, 1080), (1185, 1080)]) {
-        if size.0 < 320 || size.1 < 180 {
-            continue;
-        }
-        let radar = on_the_radar(surrounded(), size);
+    for (size, has_mirror) in usual_windows().flat_map(|size| [(size, false), (size, true)]) {
+        let radar = beside_the_mirror(surrounded(), has_mirror, size);
+        let radar = &radar[radar.iter().filter(|quad| quad.colour == DARK).count()..];
         let (disc, own) = (&radar[0], &radar[radar.len() - 1]);
         let whole = Quad::plain(disc.x, disc.y, 2.0 * disc.w, 2.0 * disc.h, INK);
         // From the front of the player's car on.
         let rear = Quad::plain(disc.x, own.y, 2.0 * disc.w, disc.y + 2.0 * disc.h - own.y, INK);
-        for is_race in [false, true] {
+        for lights in [None, Some(Lights::Red(3)), Some(Lights::None)] {
             for has_notice in [false, true] {
                 let mut hud = full();
                 // There is no ghost where there are other cars.
                 hud.set_race(Race::NONE);
-                if is_race {
-                    hud.set_race_view(Some(running(Lights::Red(3))));
-                }
+                hud.set_race_view(lights.map(running));
                 if !has_notice {
                     hud.set_notice(None);
                 }
+                hud.set_mirror(has_mirror);
                 hud.set_radar(Some(surrounded()));
                 let mut snapshot = driving();
                 snapshot.is_stalled = true;
                 let shown = hud.quads(&snapshot, Phase::Running, 60.0, size);
-                for quad in &shown[radar.len()..] {
-                    assert!(!meet(quad, &rear), "{size:?} {is_race} {has_notice} {quad:?} {rear:?}");
+                let frame = if hud.mirror(size).is_some() { 4 } else { 0 };
+                assert!(is_same(&shown[frame], disc));
+                for quad in &shown[frame + radar.len()..] {
+                    assert!(!meet(quad, &rear), "{size:?} {has_mirror} {lights:?} {has_notice} {quad:?} {rear:?}");
                     assert!(has_notice || !meet(quad, &whole), "{size:?} {quad:?} {whole:?}");
                 }
             }
@@ -1437,4 +1442,111 @@ fn arrows_are_for_those_without_a_radar() {
         shown.iter().filter(|q| q.colour == AMBER && q.y > 500.0 && q.y < 580.0 && q.x > 400.0 && q.x < 1500.0).count()
     };
     assert!(count(None) == 4 && count(Some(quiet(Vec::new()))) == 0 && count(Some(surrounded())) == 0);
+}
+
+/// The mirror's image as a quad.
+fn image_of(hud: &Hud, size: (u32, u32)) -> Option<Quad> {
+    hud.mirror(size).map(|place| {
+        let [x, y, w, h] = place.map(|length| length as f32);
+        Quad::plain(x, y, w, h, INK)
+    })
+}
+
+/// Of the windows in which the display is to be read.
+fn usual_windows() -> impl Iterator<Item = (u32, u32)> {
+    let more = [(1280, 720), (3440, 1440), (1024, 768), (1000, 1000), (1183, 1080), (1185, 1080), (984, 1080), (1366, 768)];
+    WINDOWS.into_iter().chain(more).filter(|size| size.0 >= 320 && size.1 >= 180)
+}
+
+#[test]
+fn the_mirror_is_at_the_top_in_the_middle() {
+    let mut hud = in_a_race(Lights::None);
+    assert!(hud.mirror(FULL_HD).is_none());
+    hud.set_mirror(true);
+    assert!(hud.mirror(FULL_HD) == Some([703, 27, 514, 124]));
+    assert!(hud.mirror((3840, 2160)) == Some([1406, 54, 1028, 248]));
+    // Smaller where there is less room, and gone where nobody would see much in it.
+    let [x, _, w, h] = hud.mirror((1064, 1080)).unwrap();
+    assert!((x, w) == (335, 394) && h == 94);
+    assert!(hud.mirror((984, 1080)).is_some() && hud.mirror((983, 1080)).is_none());
+    for size in WINDOWS {
+        if let Some([x, y, w, h]) = hud.mirror(size) {
+            assert!(x + w <= size.0 && y + h <= size.1 && w > 0 && h > 0);
+            assert!(x.abs_diff(size.0 - x - w) <= 1, "{size:?}");
+        }
+    }
+}
+
+/// Something else has its place for a while.
+#[test]
+fn the_mirror_makes_room() {
+    for lights in ALL_LIGHTS {
+        let mut hud = in_a_race(lights);
+        hud.set_mirror(true);
+        assert!(hud.mirror(FULL_HD).is_some() == (lights == Lights::None));
+    }
+    // Not in a race: the gap to the ghost.
+    let mut hud = full();
+    hud.set_mirror(true);
+    assert!(hud.mirror(FULL_HD).is_none());
+    hud.set_race(Race::NONE);
+    assert!(hud.mirror(FULL_HD).is_some());
+}
+
+/// In a race and on a server, with a notice, names everywhere, a radar and a stalled engine.
+#[test]
+fn nothing_covers_the_mirror() {
+    for size in usual_windows() {
+        for is_race in [false, true] {
+            for is_stalled in [false, true] {
+                let mut hud = if is_race { in_a_race(Lights::None) } else { full() };
+                hud.set_race(Race::NONE);
+                hud.set_radar(Some(surrounded()));
+                hud.set_tags((0..400).map(|i| tag((i % 20 * size.0 / 20) as f64, (i / 20 * size.1 / 20) as f64, 1.0)).collect());
+                hud.set_mirror(true);
+                let Some(image) = image_of(&hud, size) else { continue };
+                let mut snapshot = driving();
+                snapshot.is_stalled = is_stalled;
+                let shown = hud.quads(&snapshot, Phase::Running, 60.0, size);
+                let edges: Vec<&Quad> = shown.iter().filter(|quad| touch(quad, &image)).collect();
+                assert!(shown.iter().all(|quad| is_fine(quad, size) && !meet(quad, &image)), "{size:?} {is_race}");
+                assert!(edges.len() == 4, "{size:?} {}", edges.len());
+                for edge in edges {
+                    let others = shown.iter().filter(|quad| !is_same(quad, edge));
+                    assert!(others.filter(|quad| meet(quad, edge)).count() == 0, "{size:?} {edge:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Whether they share an edge, and more than a corner.
+fn touch(a: &Quad, b: &Quad) -> bool {
+    let larger = |by_x: f32, by_y: f32| Quad::plain(a.x - by_x, a.y - by_y, a.w + 2.0 * by_x, a.h + 2.0 * by_y, INK);
+    !meet(a, b) && (meet(&larger(0.1, 0.0), b) || meet(&larger(0.0, 0.1), b))
+}
+
+/// It is smaller then, and doesn't move when the starting lights go out.
+#[test]
+fn the_radar_is_below_the_mirror() {
+    for size in usual_windows() {
+        let (with, without) = (beside_the_mirror(surrounded(), true, size), on_the_radar(surrounded(), size));
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_mirror(true);
+        let Some(image) = image_of(&hud, size) else {
+            assert!(with.len() == without.len() && with.iter().zip(&without).all(|(a, b)| is_same(a, b)));
+            continue;
+        };
+        let disc = |quads: &[Quad]| (quads[0].x + quads[0].w, quads[0].y, quads[0].y + 2.0 * quads[0].h);
+        let ((x, top, bottom), (old_x, _, old_bottom)) = (disc(&with[4..]), disc(&without));
+        assert!(x == old_x && top > image.y + image.h && near(bottom as f64, old_bottom as f64, 2.0), "{size:?}");
+        for lights in ALL_LIGHTS {
+            hud.set_race_view(Some(running(lights)));
+            hud.set_radar(Some(surrounded()));
+            let shown = hud.quads(&driving(), Phase::Running, 60.0, size);
+            assert!(shown.iter().any(|quad| is_same(quad, &with[4])), "{size:?} {lights:?}");
+        }
+    }
+    let radar = beside_the_mirror(surrounded(), true, FULL_HD);
+    assert!((radar[4].y, radar[4].w) == (162.0, 119.0));
 }

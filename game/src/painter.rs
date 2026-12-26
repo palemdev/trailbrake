@@ -63,6 +63,8 @@ pub struct Painter {
     pub style: Style,
     /// The player wants to see the radar.
     pub has_radar: bool,
+    /// The same for the mirror, which is there as long as there are other cars.
+    pub has_mirror: bool,
 }
 
 /// What one frame shows.
@@ -93,6 +95,7 @@ impl Painter {
             posts: Vec::new(),
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
             has_radar: true,
+            has_mirror: true,
         };
         painter.own.set_up(&painter.scenery, &painter.outline);
         Ok(painter)
@@ -245,10 +248,6 @@ impl Painter {
         // A lap's last tick is already at the beginning of the next one.
         let post = previous.place.filter(|_| look.is_beside).and_then(|place| post_for(&self.posts, place.distance));
         look.viewer.set_post(post.map(|post| post.eye));
-        let picture = match &self.track {
-            Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size),
-            None => look.viewer.look(previous, latest, *share, camera_time, size),
-        };
         look.hud.set_laps(seen.laps, Some(seen.reading.details.laps));
         look.hud.set_race(seen.race);
         look.hud.set_race_view(seen.race_view.clone());
@@ -258,6 +257,14 @@ impl Painter {
         look.hud.set_force(seen.force);
         look.hud.set_style(&self.style);
         look.hud.set_table(seen.table.clone());
+        let is_there = seen.has_display && look.viewer.is_on_car() && self.track.is_some() && !seen.others.is_empty();
+        let has_mirror = self.has_mirror && is_there;
+        look.hud.set_mirror(has_mirror);
+        look.viewer.set_mirror(look.hud.mirror(size));
+        let picture = match &self.track {
+            Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size),
+            None => look.viewer.look(previous, latest, *share, camera_time, size),
+        };
         let eye = look.viewer.eye().unwrap_or(ZERO);
         look.hud.set_tags(online::tags(seen.names, seen.others, *share, &picture.camera, eye, size));
         let quads = if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() };

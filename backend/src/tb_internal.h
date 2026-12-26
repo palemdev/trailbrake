@@ -33,6 +33,9 @@ typedef struct TbScene {
     size_t line_vertex_count;
     const TbQuad *quads;
     size_t quad_count;
+    const TbMirror *mirror; // null if there is none
+    const TbDraw *mirror_draws;
+    size_t mirror_draw_count;
 } TbScene;
 
 // Prints one line to standard error, prefixed "tb: ".

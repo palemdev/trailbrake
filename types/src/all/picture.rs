@@ -1,6 +1,6 @@
 //! What there is to draw.
 //!
-//! `Vertex`, `LineVertex`, `Draw`, `Quad` and `Camera` cross to C as they are. Each has the fields, order and types of
+//! `Vertex`, `LineVertex`, `Draw`, `Quad`, `Camera` and `Mirror` cross to C as they are. Each has the fields, order and types of
 //! its namesake `Tb..` in `backend/include/tb_backend.h`, and `//backend/tb_backend/layout` compares them. All floats
 //! have to be finite, or the backend refuses the whole picture.
 //!
@@ -273,7 +273,25 @@ impl Camera {
     }
 }
 
-/// One picture. Quads are on top of lines and meshes, and later ones on top of earlier ones.
+/// A second view of the world on top of the first one.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Mirror {
+    /// Its light has the shadow maps of the first camera's. Nothing is drawn into them for this one.
+    pub camera: Camera,
+    /// x, y, width and height, in pixels from the top left. Without an area, or if it isn't wholly in the picture, there is
+    /// no mirror.
+    pub place: [u32; 4],
+}
+
+impl Mirror {
+    pub const NONE: Mirror = Mirror {
+        camera: Camera { view_projection: [0.0; 16], clear_colour: [0.0; 4], light: Light::NONE },
+        place: [0; 4],
+    };
+}
+
+/// One picture. Quads are on top of the mirror, which is on top of lines and meshes, and later ones on top of earlier ones.
 #[derive(Clone, Copy)]
 pub struct Scene<'a> {
     pub camera: &'a Camera,
@@ -281,6 +299,9 @@ pub struct Scene<'a> {
     /// Two for each line.
     pub lines: &'a [LineVertex],
     pub quads: &'a [Quad],
+    pub mirror: &'a Mirror,
+    /// What the mirror shows, relative to its own camera.
+    pub mirror_draws: &'a [Draw],
 }
 
 /// How much the graphics card is asked to do for the world. The display always has its full size.

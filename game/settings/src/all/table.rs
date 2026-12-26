@@ -19,6 +19,7 @@ pub enum Setting {
     FrameRate,
     WheelForce,
     Radar,
+    Mirror,
     Volume,
     EngineVolume,
     TyreVolume,
@@ -30,7 +31,7 @@ pub enum Setting {
     GridPlace,
 }
 
-pub(super) const COUNT: usize = 22;
+pub(super) const COUNT: usize = 23;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -48,6 +49,7 @@ impl Setting {
         Setting::FrameRate,
         Setting::WheelForce,
         Setting::Radar,
+        Setting::Mirror,
         Setting::Volume,
         Setting::EngineVolume,
         Setting::TyreVolume,
@@ -187,6 +189,14 @@ impl Setting {
                 name: "radar",
                 label: "Show the radar",
                 help: "The cars close to yours. Red is for one beside you, and amber for one behind.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Mirror => Row {
+                tab: Tab::Display,
+                name: "mirror",
+                label: "Show the mirror",
+                help: "What is behind you, while there are other cars. Without it, the game is a little faster.",
                 range: Range::Switch,
                 default: 1.0,
             },

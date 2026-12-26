@@ -564,6 +564,7 @@ impl<'a> Game<'a> {
         self.painter.style.is_mph = now.choice(Setting::SpeedUnit) == 1;
         self.painter.style.has_frame_rate = now.is_on(Setting::FrameRate);
         self.painter.has_radar = now.is_on(Setting::Radar);
+        self.painter.has_mirror = now.is_on(Setting::Mirror);
         self.rumble.set_strength(now.share(Setting::Rumble));
         devices.set_mouse_speed(now.share(Setting::MouseSpeed));
         devices.set_controls(*now.controls());

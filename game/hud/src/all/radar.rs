@@ -2,7 +2,7 @@
 //! amber where one is behind. The player's car is in the middle and points up. Without a car near by, there is no radar.
 
 use super::gauges::MARGIN;
-use super::{laps, notice};
+use super::{laps, mirror, notice};
 use canvas::{Canvas, Colour, Quarter, RADAR_CAR};
 
 /// Another car, by its place on level ground.
@@ -36,9 +36,9 @@ const RANGE: f64 = CAR_LENGTH / RADAR_CAR.0;
 const GONE: f64 = RANGE - 2.2;
 const FADES: f64 = 2.0;
 
-/// Below the starting lights, and above the horizon.
+/// Below the starting lights, and above the horizon. With a mirror, it begins below that and is smaller.
 const TOP: f64 = 100.0;
-const RADIUS: f64 = 150.0;
+const BOTTOM: f64 = 400.0;
 /// Between the radar and what is beside or below it.
 const GAP: f64 = 8.0;
 
@@ -48,14 +48,16 @@ const CAR: Colour = [0.95, 0.96, 0.97, 1.0];
 const BESIDE: Colour = [1.0, 0.035, 0.02, 0.8];
 const BEHIND: Colour = [1.0, 0.42, 0.01, 0.8];
 
-/// From the top of the window to the middle of the disc, and its radius, in units of the design. `width` is the window's.
-fn place(width: f64) -> (f64, f64) {
+/// From the top of the window to the middle of the disc, and its radius, in units of the design. `mirror` is where
+/// the mirror ends, and `width` is the window's.
+fn place(mirror: Option<f64>, width: f64) -> (f64, f64) {
+    let top = mirror.map_or(TOP, |bottom| bottom + mirror::GAP);
     // Between the panel on the left and as much on the right.
     let beside = 0.5 * width - MARGIN - laps::WIDTH - GAP;
     // Where a notice has no room at the top, it is in the middle, further down.
-    let above = if notice::is_at_top(width) { RADIUS } else { 0.5 * (laps::BOTTOM - TOP) };
-    let radius = RADIUS.min(beside).min(above).max(0.0);
-    (TOP + radius, radius)
+    let bottom = if notice::is_at_top(width) { BOTTOM } else { laps::BOTTOM };
+    let radius = (0.5 * (bottom - top)).min(beside).max(0.0);
+    (top + radius, radius)
 }
 
 /// From 0 to 1, and 0 for what isn't a number.
@@ -77,17 +79,17 @@ fn strength(radar: &Radar) -> f64 {
 }
 
 /// Where it ends, down from the top of the window in units of the design, or 0 if there is none.
-pub(super) fn bottom(radar: &Radar, width: f64) -> f64 {
-    let (middle, radius) = place(width);
+pub(super) fn bottom(radar: &Radar, mirror: Option<f64>, width: f64) -> f64 {
+    let (middle, radius) = place(mirror, width);
     if strength(radar) > 0.0 { middle + radius + GAP } else { 0.0 }
 }
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, radar: &Radar, scale: f64) {
+pub(super) fn draw(canvas: &mut Canvas<'_>, radar: &Radar, mirror: Option<f64>, scale: f64) {
     let all = strength(radar);
     if !(all > 0.0 && scale > 0.0) {
         return;
     }
-    let (middle, radius) = place(canvas.window().w / scale);
+    let (middle, radius) = place(mirror, canvas.window().w / scale);
     // On whole pixels, so that nothing flickers and the edges are sharp.
     let (x, y, radius) = ((0.5 * canvas.window().w).round(), (scale * middle).round(), (scale * radius).round());
     let faded = |colour: Colour, share: f64| canvas::faded(colour, share as f32);

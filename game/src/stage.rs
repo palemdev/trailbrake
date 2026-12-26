@@ -6,12 +6,13 @@ use crate::files::{Making, NewCar, NewTrack};
 use crate::loading;
 use crate::options::Options;
 use crate::painter::{graphics, upload, Painter, Seen};
+use crate::play::scene_of;
 use crate::sound;
 use hud::Race;
 use session::{Jump, OtherCar, Reading};
 use sim::Car;
 use tb_backend::{Backend, Config, Error, Stats};
-use tb_types::{Aids, CarInfo, Graphics, LapTimes, Phase, Quality, Scene, Snapshot};
+use tb_types::{Aids, CarInfo, Graphics, LapTimes, Phase, Quality, Snapshot};
 use timing::Details;
 use track::{Piece, Track};
 use view::{Ghost, Placed};
@@ -137,15 +138,8 @@ impl Stage {
             has_display,
         };
         let painted = self.painter.paint(&seen, seconds, 60.0, self.size);
-        let picture = &painted.picture;
-        let scene = Scene {
-            camera: &picture.camera,
-            draws: &picture.draws,
-            lines: &picture.lines,
-            quads: &painted.quads,
-        };
         let (width, height) = self.size;
-        self.backend.draw_offscreen(width, height, &scene, &mut self.rgba).map_err(graphics)?;
+        self.backend.draw_offscreen(width, height, &scene_of(&painted), &mut self.rgba).map_err(graphics)?;
         self.backend.stats().map_err(graphics)
     }
 

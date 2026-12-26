@@ -8,6 +8,7 @@ use super::*;
 
 mod ghost;
 mod light;
+mod mirror;
 mod others;
 mod world;
 

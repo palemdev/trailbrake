@@ -18,12 +18,13 @@ const TEXT: f64 = 12.0;
 const HEIGHT: f64 = 24.0;
 const PAD: f64 = 8.0;
 
-/// The nearest comes last. One that isn't wholly inside the window is left out, or that a nearer one would cover.
-pub(super) fn draw(canvas: &mut Canvas<'_>, tags: &[Tag], scale: f64) {
+/// The nearest comes last. One that isn't wholly inside the window is left out, or that a nearer one or the mirror
+/// would cover.
+pub(super) fn draw(canvas: &mut Canvas<'_>, tags: &[Tag], mirror: Option<Area>, scale: f64) {
     let window = canvas.window();
     // Readable in a small window too.
     let scale = scale.max(0.75);
-    let mut taken: Vec<Area> = Vec::new();
+    let mut taken: Vec<Area> = mirror.into_iter().collect();
     for tag in tags.iter().rev() {
         let Some(text) = cleaned(&tag.text) else { continue };
         let width = canvas.measure(&text, scale * TEXT) + 2.0 * scale * PAD;

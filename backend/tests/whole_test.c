@@ -107,7 +107,7 @@ static int32_t draw_frame(float red, float green, float blue) {
     const TbDraw draw = draw_of(left_half);
     const TbLineVertex lines[] = {{{-1, -1, 0.7f}, {1, 1, 0, 1}}, {{1, 1, 0.7f}, {1, 1, 0, 1}}};
     const TbQuad quad = {.x = 5, .y = 5, .w = 20, .h = 10, .colour = {0, 0, 1, 0.5f}};
-    int32_t code = CALL(tb_frame_draw(&camera, &draw, 1, lines, 2, &quad, 1));
+    int32_t code = CALL(tb_frame_draw(&camera, &draw, 1, lines, 2, &quad, 1, NULL, NULL, 0));
     CHECK(code == TB_OK || code == TB_SKIPPED);
     return code;
 }
@@ -125,7 +125,8 @@ static void check_offscreen(void) { // the mesh on the left, the background, and
     const TbDraw draw = draw_of(left_half);
     const TbQuad quad = {.x = 40, .y = 10, .w = 10, .h = 10, .colour = {0, 1, 0, 1}};
     memset(rgba, 7, sizeof rgba);
-    EXPECT(TB_OK, tb_draw_offscreen(WIDTH, HEIGHT, &camera, &draw, 1, NULL, 0, &quad, 1, rgba, sizeof rgba));
+    EXPECT(TB_OK, tb_draw_offscreen(WIDTH, HEIGHT, &camera, &draw, 1, NULL, 0, &quad, 1,
+                                    NULL, NULL, 0, rgba, sizeof rgba));
     CHECK(pixel_is(rgba, WIDTH, 5, 5, WHITE) && pixel_is(rgba, WIDTH, 28, 44, WHITE));
     CHECK(pixel_is(rgba, WIDTH, 45, 15, GREEN));
     CHECK(pixel_is(rgba, WIDTH, 36, 5, MAGENTA) && pixel_is(rgba, WIDTH, 63, 47, MAGENTA));
@@ -176,9 +177,9 @@ static void call_all_refused(int32_t one, int32_t other) {
     REFUSED(tb_mesh_destroy(1));
     REFUSED(tb_texture_create(100, 100, bad, 40000));
     REFUSED(tb_texture_destroy(1));
-    REFUSED(tb_frame_draw(bad, bad, many, bad, many, bad, many));
+    REFUSED(tb_frame_draw(bad, bad, many, bad, many, bad, many, bad, bad, many));
     REFUSED(tb_frame_wait());
-    REFUSED(tb_draw_offscreen(100, 100, bad, bad, many, bad, many, bad, many, bad, 40000));
+    REFUSED(tb_draw_offscreen(100, 100, bad, bad, many, bad, many, bad, many, bad, bad, many, bad, 40000));
     REFUSED(tb_debug_provoke_validation());
     REFUSED(tb_audio_push(bad, many));
     REFUSED(tb_audio_queued());
@@ -356,11 +357,13 @@ static void hostile_meshes(void) {
     const TbLineVertex lines[] = {{{3e38f, 0, 0}, {1, 1, 1, 1}}, {{-3e38f, 0, 0}, {1, 1, 1, 1}}, {{0}, {0}}};
     static uint8_t rgba[32 * 32 * 4];
     for (int i = 0; i < 3; i++) {
-        EXPECT(TB_OK, tb_draw_offscreen(32, 32, &camera, &draw, 1, lines, 2, quads, 2, rgba, sizeof rgba));
+        EXPECT(TB_OK, tb_draw_offscreen(32, 32, &camera, &draw, 1, lines, 2, quads, 2,
+                                        NULL, NULL, 0, rgba, sizeof rgba));
     }
     EXPECT(TB_OK, tb_mesh_destroy(wild));
     EXPECT(TB_ERR_ARGUMENT, tb_mesh_destroy(wild)); // it is gone
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(32, 32, &camera, &draw, 1, NULL, 0, NULL, 0, rgba, sizeof rgba));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(32, 32, &camera, &draw, 1, NULL, 0, NULL, 0,
+                                              NULL, NULL, 0, rgba, sizeof rgba));
     for (size_t i = 0; i < COUNT(BAD_HANDLES); i++) {
         EXPECT(TB_ERR_ARGUMENT, tb_mesh_destroy(BAD_HANDLES[i]));
         EXPECT(TB_ERR_ARGUMENT, tb_texture_destroy(BAD_HANDLES[i]));
@@ -388,9 +391,11 @@ static uint8_t scene_rgba[16 * 16 * 4];
 // Sends a scene through both functions that take one.
 static void expect_scene(int32_t wanted, const Scene *scene, bool with_window, int line) {
     expect(wanted, CALL(tb_draw_offscreen(16, 16, &scene->camera, scene->draws, 2, scene->lines, 2, scene->quads, 2,
+                                          NULL, NULL, 0,
                                           scene_rgba, sizeof scene_rgba)), line);
     if (with_window) {
-        int32_t code = CALL(tb_frame_draw(&scene->camera, scene->draws, 2, scene->lines, 2, scene->quads, 2));
+        int32_t code = CALL(tb_frame_draw(&scene->camera, scene->draws, 2, scene->lines, 2, scene->quads, 2,
+                                          NULL, NULL, 0));
         expect(wanted, code == TB_SKIPPED ? TB_OK : code, line);
     }
 }
@@ -448,18 +453,23 @@ static void hostile_scenes(bool with_window) {
     uint8_t *out = scene_rgba;
     const size_t size = sizeof scene_rgba;
     const void *bad = (const void *)(uintptr_t)0x10; // never read if the length is 0 or too large
-    EXPECT(TB_OK, tb_draw_offscreen(16, 16, camera, bad, 0, bad, 0, bad, 0, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, NULL, NULL, 0, NULL, 0, NULL, 0, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 1, NULL, 0, NULL, 0, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, bad, SIZE_MAX, NULL, 0, NULL, 0, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 0, bad, SIZE_MAX, NULL, 0, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 0, NULL, 0, bad, SIZE_MAX, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 0, NULL, 0, NULL, 0, NULL, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 0, NULL, 0, NULL, 0, out, size - 1));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 17, camera, NULL, 0, NULL, 0, NULL, 0, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(0, 16, camera, NULL, 0, NULL, 0, NULL, 0, out, 0));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(8193, 1, camera, NULL, 0, NULL, 0, NULL, 0, out, 8193 * 4));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(0x10000, 0x10000, camera, NULL, 0, NULL, 0, NULL, 0, out, 0));
+    EXPECT(TB_OK, tb_draw_offscreen(16, 16, camera, bad, 0, bad, 0, bad, 0, NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 1, NULL, 0, NULL, 0, NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, bad, SIZE_MAX, NULL, 0, NULL, 0,
+                                              NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 0, bad, SIZE_MAX, NULL, 0,
+                                              NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 0, NULL, 0, bad, SIZE_MAX,
+                                              NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, out, size - 1));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 17, camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(0, 16, camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, out, 0));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(8193, 1, camera, NULL, 0, NULL, 0, NULL, 0,
+                                              NULL, NULL, 0, out, 8193 * 4));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(0x10000, 0x10000, camera, NULL, 0, NULL, 0, NULL, 0,
+                                              NULL, NULL, 0, out, 0));
     EXPECT(TB_ERR_ARGUMENT, tb_texture_create(0, 1, out, 0));
     EXPECT(TB_ERR_ARGUMENT, tb_texture_create(2, 2, out, 15));
     EXPECT(TB_ERR_ARGUMENT, tb_texture_create(8193, 1, bad, 8193 * 4));
@@ -498,11 +508,14 @@ static void largest_scene(void) {
     const size_t size = sizeof scene_rgba;
     for (int i = 0; i < 3; i++) {
         expect(TB_OK, CALL_WITHIN(SLOW_CALL_MS, tb_draw_offscreen(16, 16, &camera, draws, DRAWS, lines, LINES, quads,
-                                                                  QUADS, out, size)), __LINE__);
+                                                                  QUADS, NULL, NULL, 0, out, size)), __LINE__);
     }
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, &camera, draws, DRAWS + 1, NULL, 0, NULL, 0, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, &camera, NULL, 0, lines, LINES + 2, NULL, 0, out, size));
-    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, &camera, NULL, 0, NULL, 0, quads, QUADS + 1, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, &camera, draws, DRAWS + 1, NULL, 0, NULL, 0,
+                                              NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, &camera, NULL, 0, lines, LINES + 2, NULL, 0,
+                                              NULL, NULL, 0, out, size));
+    EXPECT(TB_ERR_ARGUMENT, tb_draw_offscreen(16, 16, &camera, NULL, 0, NULL, 0, quads, QUADS + 1,
+                                              NULL, NULL, 0, out, size));
     free(draws);
     free(lines);
     free(quads);
@@ -666,7 +679,7 @@ static void test_headless(void) {
     largest_scene();
     exhaust_handles();
     const TbCamera camera = camera_of(0, 0, 0);
-    EXPECT(TB_ERR_STATE, tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0));
+    EXPECT(TB_ERR_STATE, tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0));
     EXPECT(TB_ERR_STATE, tb_frame_wait());
     EXPECT(TB_ERR_STATE, tb_window_set_size(100, 100));
     EXPECT(TB_ERR_STATE, tb_window_minimise());
@@ -773,9 +786,9 @@ static void test_random(void) {
                 scene.quads[1].w = any_float();
                 scene.quads[1].texture = any(2) ? 0 : *handle;
                 code = any(2) ? CALL(tb_draw_offscreen(16, 16, &scene.camera, scene.draws, any(3), scene.lines,
-                                                       any(3), scene.quads, any(3), scene_rgba, sizeof scene_rgba))
+                                                       any(3), scene.quads, any(3), NULL, NULL, 0, scene_rgba, sizeof scene_rgba))
                               : CALL(tb_frame_draw(&scene.camera, scene.draws, any(3), scene.lines, any(3),
-                                                   scene.quads, any(3)));
+                                                   scene.quads, any(3), NULL, NULL, 0));
                 break;
         }
         CHECK(code >= 0 || code == TB_ERR_ARGUMENT);

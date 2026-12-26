@@ -15,6 +15,7 @@ mod hull;
 mod landmarks;
 mod light;
 mod mesh;
+mod mirror;
 mod others;
 mod place;
 mod pose;
@@ -40,7 +41,7 @@ use shadows::Shadows;
 use site::{Footing, Site};
 pub use car::{generated, lit, split, CarShapes, Part, Places, FRONT, REAR};
 pub use others::Other;
-use tb_types::{Camera, CarInfo, Draw, LineVertex, Mesh, Plane, Road, Segment, Shape, Snapshot};
+use tb_types::{Camera, CarInfo, Draw, LineVertex, Mesh, Mirror, Plane, Road, Segment, Shape, Snapshot};
 
 /// Towards the sun: (-6, 6, 7) / 11, whose length is 1. It stands 40 degrees high in the afternoon, so that slopes and
 /// the car's sides differ in brightness.
@@ -123,6 +124,9 @@ pub struct Picture {
     pub camera: Camera,
     pub draws: Vec<Draw>,
     pub lines: Vec<LineVertex>,
+    pub mirror: Mirror,
+    /// What the mirror shows, relative to its own camera.
+    pub mirror_draws: Vec<Draw>,
 }
 
 /// The camera, which swings after the car.
@@ -144,6 +148,7 @@ pub struct Viewer {
     others: Vec<Other>,
     /// Of all others.
     other_shapes: CarShapes<Mesh>,
+    mirror: Option<[u32; 4]>,
     /// Where the camera was in the last picture.
     eye: Option<Vec3>,
     /// These are `None` until the first call of `look`.
@@ -172,6 +177,7 @@ impl Viewer {
             has_motion: true,
             ghost: None,
             others: Vec::new(),
+            mirror: None,
             eye: None,
             follow: None,
             feel: None,
@@ -205,6 +211,12 @@ impl Viewer {
     pub fn set_others(&mut self, others: impl IntoIterator<Item = Other>) {
         self.others.clear();
         self.others.extend(others);
+    }
+
+    /// Where in the picture the rear-view mirror is from now on: x, y, width and height, in pixels from the top left. It
+    /// shows the others and the scenery behind the car, and there is none without scenery.
+    pub fn set_mirror(&mut self, place: Option<[u32; 4]>) {
+        self.mirror = place;
     }
 
     /// Where the camera was in the last picture, in the world.
@@ -324,18 +336,30 @@ impl Viewer {
         let has_scenery = !self.scenery.is_empty();
         let foot = vec3(pose.body.position.x, pose.body.position.y, below.point.z);
         let cabin = self.is_inside().then_some((&pose.body, self.shapes.places.eye));
-        let shadows = Shadows::new(foot, &eye, self.tripod.is_none() && self.post.is_some(), cabin);
+        let mirror = self.mirror.filter(|_| has_scenery);
+        let shadows = Shadows::new(foot, &eye, self.tripod.is_none() && self.post.is_some(), mirror.is_some(), cabin);
         let (middle, half) = body::underside_of(&self.car);
         let orientation = pose.body.orientation;
         let middle = pose.body.position - eye.position + orientation.rotate(middle);
-        let others = others::standing(&self.others, share, &eye, &lens, &shadows);
+        let others = others::standing(&self.others, share, &eye, &lens, Some(&shadows));
         let own = Underside { middle, orientation, half, strength: 1.0 };
         let light = light::light(eye.position, &shadows, &others::undersides(own, &self.car, &others, eye.position));
+        let (mirror, mirror_draws) = match mirror {
+            Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
+            None => (Mirror::NONE, Vec::new()),
+        };
         Picture {
             camera: camera::camera(&eye, &lens, light),
             draws: self.draws(pose, latest, &others, &eye, &lens, &shadows),
             lines: if has_scenery { Vec::new() } else { ground::grid(&eye, lens.pixels, pose.body.velocity) },
+            mirror,
+            mirror_draws,
         }
+    }
+
+    /// Whether the camera goes with the car and looks ahead, so that a mirror tells something new.
+    pub fn is_on_car(&self) -> bool {
+        self.tripod.is_none() && self.post.is_none() && self.angle != Angle::Top
     }
 
     /// Whether one looks through the driver's eyes.
@@ -353,7 +377,6 @@ impl Viewer {
         shadows: &Shadows,
     ) -> Vec<Draw> {
         let mut draws = Vec::new();
-        let still = |position: Vec3| Place { position, orientation: IDENTITY, scale: vec3(1.0, 1.0, 1.0) };
         if self.scenery.is_empty() {
             // It goes with the camera. Only the lines and landmarks on it stand still.
             draws.push(Draw::new(self.world.ground, place::matrix(&still(vec3(0.0, 0.0, -eye.position.z))), WHITE));
@@ -377,16 +400,20 @@ impl Viewer {
                 draws.push(Draw { flags, ..Draw::new(self.world.cone, place::matrix(&cone), landmark.tint) });
             }
         } else {
-            scenery::draws(&mut draws, &self.scenery, eye, lens, shadows);
+            scenery::draws(&mut draws, &self.scenery, eye, lens, Some(shadows));
         }
-        // Last, since most of it is behind something.
+        self.far_draws(&mut draws, eye.position);
+        self.see_through_draws(&mut draws, pose, others, eye.position);
+        draws
+    }
+
+    /// The land and the sky. They come last of what is solid, since most of them is behind something.
+    fn far_draws(&self, draws: &mut Vec<Draw>, eye: Vec3) {
         if !self.scenery.is_empty() {
-            let land = still(vec3(0.0, 0.0, self.land_height - eye.position.z));
+            let land = still(vec3(0.0, 0.0, self.land_height - eye.z));
             draws.push(Draw::new(self.world.land, place::matrix(&land), WHITE));
         }
         draws.push(Draw::new(self.world.sky, place::matrix(&still(math::ZERO)), WHITE));
-        self.see_through_draws(&mut draws, pose, others, eye.position);
-        draws
     }
 
     /// The ghost, the windscreens and whoever one sees through. The nearer one has to come last.
@@ -414,6 +441,11 @@ impl Viewer {
         draws.append(&mut ghost);
         others::see_through_draws(draws, &self.other_shapes, &others[nearer..], eye);
     }
+}
+
+/// At `position` from the camera, neither turned nor scaled.
+fn still(position: Vec3) -> Place {
+    Place { position, orientation: IDENTITY, scale: vec3(1.0, 1.0, 1.0) }
 }
 
 fn pose_between(previous: &Snapshot, latest: &Snapshot, share: f64) -> Pose {

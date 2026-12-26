@@ -72,7 +72,7 @@ With two cars, the quicker one gained about 4 s a lap on its own, and still sat 
 
 **In:** 1 to 11 opponents, 1 to 20 laps, strength, place on the grid, standing start, contact between cars, tow, places and gaps on the display, results, other cars in picture, shadow, sound and rumble, recordings of races.
 
-**Out:** damage, penalties, flags, qualifying, pit stops, championships, other car types, names and characters, saved races and watching one again, and opponents in the time trial. Mirrors stay out too, so the display has to show who is beside the player.
+**Out:** damage, penalties, flags, qualifying, pit stops, championships, other car types, names and characters, saved races and watching one again, and opponents in the time trial. Mirrors stayed out too, so the display has to show who is beside the player. A mirror came later: [MIRROR.md](MIRROR.md).
 
 ## 3. Design
 

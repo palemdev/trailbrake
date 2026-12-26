@@ -366,7 +366,14 @@ impl Run<'_, '_> {
     }
 }
 
-fn scene_of(painted: &Painted) -> Scene<'_> {
+pub fn scene_of(painted: &Painted) -> Scene<'_> {
     let picture = &painted.picture;
-    Scene { camera: &picture.camera, draws: &picture.draws, lines: &picture.lines, quads: &painted.quads }
+    Scene {
+        camera: &picture.camera,
+        draws: &picture.draws,
+        lines: &picture.lines,
+        quads: &painted.quads,
+        mirror: &picture.mirror,
+        mirror_draws: &picture.mirror_draws,
+    }
 }

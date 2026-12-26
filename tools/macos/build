@@ -55,7 +55,9 @@ libraries=()
 for object in "$out"/objects/*.o; do
     [ "$(basename "$object")" = layout.o ] || libraries+=(-C "link-arg=$object")
 done
-libraries+=(-C "link-arg=$frameworks/libSDL3.0.dylib" -C "link-arg=$frameworks/libMoltenVK.dylib")
+# With room for a longer name of a library, which tools/macos/check --validation puts in.
+libraries+=(-C "link-arg=$frameworks/libSDL3.0.dylib" -C "link-arg=$frameworks/libMoltenVK.dylib"
+    -C "link-arg=-Wl,-headerpad_max_install_names")
 program=("${flags[@]}" --edition 2024 -C opt-level=3 --out-dir "$out/crates" -A dead_code "${below[@]}" "${libraries[@]}")
 jobs=()
 # With room for a longer name of a library, which check --validation writes into a copy.

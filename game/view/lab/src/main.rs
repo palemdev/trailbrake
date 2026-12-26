@@ -180,7 +180,14 @@ impl Studio {
     }
 
     fn save(&mut self, name: &str, picture: &view::Picture) -> Result<(), Error> {
-        let scene = Scene { camera: &picture.camera, draws: &picture.draws, lines: &picture.lines, quads: &[] };
+        let scene = Scene {
+            camera: &picture.camera,
+            draws: &picture.draws,
+            lines: &picture.lines,
+            quads: &[],
+            mirror: &picture.mirror,
+            mirror_draws: &picture.mirror_draws,
+        };
         let mut rgba = vec![0u8; (self.width * self.height * 4) as usize];
         self.backend.draw_offscreen(self.width, self.height, &scene, &mut rgba)?;
         let mut triangles = 0;

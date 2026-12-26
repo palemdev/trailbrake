@@ -114,29 +114,39 @@ int32_t tb_gfx_texture_destroy(int32_t texture) {
     return TB_OK;
 }
 
+static bool check_draws(const TbDraw *draws, size_t count) {
+    CHECK(count <= TB_MAX_DRAWS && (count == 0) == (draws == NULL));
+    bool handles_good = true;
+    for (size_t i = 0; i < count; i++) {
+        check_floats(draws[i].transform, 16);
+        check_floats(draws[i].tint, 4);
+        CHECK((draws[i].flags & ~TB_DRAW_ALL_FLAGS) == 0 && (draws[i].flags & TB_DRAW_SEE_THROUGH) != TB_DRAW_SEE_THROUGH);
+        handles_good = handles_good && known(meshes, draws[i].mesh);
+    }
+    return handles_good;
+}
+
+static void check_camera(const TbCamera *camera) {
+    check_floats(camera->view_projection, 16);
+    check_floats(camera->clear_colour, 4);
+    check_floats((const float *)&camera->light, sizeof(TbLight) / sizeof(float));
+    CHECK(camera->light.haze_density >= 0 && camera->light.haze_density <= 1);
+}
+
 static int32_t check_scene(const TbScene *scene) {
     check_owner();
     CHECK(scene->camera != NULL);
-    CHECK(scene->draw_count <= TB_MAX_DRAWS && (scene->draw_count == 0) == (scene->draws == NULL));
     CHECK(scene->line_vertex_count <= TB_MAX_LINE_VERTICES
           && (scene->line_vertex_count == 0) == (scene->lines == NULL));
     CHECK(scene->quad_count <= TB_MAX_QUADS && (scene->quad_count == 0) == (scene->quads == NULL));
-    check_floats(scene->camera->view_projection, 16);
-    check_floats(scene->camera->clear_colour, 4);
-    check_floats((const float *)&scene->camera->light, sizeof(TbLight) / sizeof(float));
-    CHECK(scene->camera->light.haze_density >= 0 && scene->camera->light.haze_density <= 1);
+    check_camera(scene->camera);
+    if (scene->mirror != NULL) check_camera(&scene->mirror->camera);
     for (size_t i = 0; i < scene->line_vertex_count; i++) {
         check_floats(scene->lines[i].position, 3);
         check_floats(scene->lines[i].colour, 4);
     }
-    bool handles_good = true;
-    for (size_t i = 0; i < scene->draw_count; i++) {
-        const TbDraw *draw = &scene->draws[i];
-        check_floats(draw->transform, 16);
-        check_floats(draw->tint, 4);
-        CHECK((draw->flags & ~TB_DRAW_ALL_FLAGS) == 0 && draw->flags / TB_DRAW_GHOST != 3);
-        handles_good = handles_good && known(meshes, draw->mesh);
-    }
+    bool handles_good = check_draws(scene->draws, scene->draw_count);
+    handles_good = check_draws(scene->mirror_draws, scene->mirror_draw_count) && handles_good;
     for (size_t i = 0; i < scene->quad_count; i++) {
         const TbQuad *quad = &scene->quads[i];
         const float corners[8] = { quad->x, quad->y, quad->w, quad->h, quad->u0, quad->v0, quad->u1, quad->v1 };

@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <!-- The icon of .t3/trailbrake.svg, with a band that tells the test version apart from the real game. -->
+  <!-- The icon of .t3/trailbrake.svg, in blue and with a band, so that nobody takes a test version for the real game. -->
   <defs>
     <clipPath id="tile"><rect width="256" height="256" rx="56"/></clipPath>
   </defs>
   <g clip-path="url(#tile)">
-    <rect width="256" height="256" fill="#ff502a"/>
+    <rect width="256" height="256" fill="#2a86ff"/>
     <g transform="translate(22 -8) scale(0.82)">
       <path fill="#161622" d="M29 207 75 103Q101 44 166 44H229L213 80H180Q143 80 132 121L109 207Z"/>
       <path fill="#fff6e3" d="M127 207 149 126Q158 95 189 95H207Q178 105 175 139L169 207Z"/>

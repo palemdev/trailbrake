@@ -12,20 +12,13 @@ source tools/macos/common.sh
 need_toolchain
 
 date=$(git show -s --format=%cs)
-version="alpha $date $(git rev-parse --short HEAD)"
-[ -z "$(git status --porcelain)" ] || version="$version, changed"
+version=$(version_of_checkout)
 
 rm -rf "$out"
-mkdir -p "$out/crates" "$out/objects" "$out/shaders" "$out/Trailbrake.iconset" \
+mkdir -p "$out/crates" "$out/objects" "$out/shaders" \
     "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 
-wait_for() { # PROCESS...
-    local process
-    for process in "$@"; do wait "$process"; done
-}
-
 echo "== the backend, the shaders and the icon"
-warnings=(-Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
 jobs=()
 for source in backend/src/*.c backend/tb_backend/layout/layout.c tools/macos/realtime.c; do
     clang -std=c17 -O2 "${warnings[@]}" -Ibackend/include -I"$brew/opt/sdl3/include" \
@@ -37,19 +30,8 @@ for shader in backend/shaders/*.vert backend/shaders/*.frag; do
         -o "$out/shaders/$(basename "$shader").spv" &
     jobs+=($!)
 done
-icon() { # SIDE NAME
-    # macOS wants a margin round the tile, of 100 in 1024.
-    local tile=$(($1 * 824 / 1024))
-    local margin=$((($1 - tile) / 2))
-    rsvg-convert -w $tile -h $tile --page-width "$1" --page-height "$1" --left $margin --top $margin \
-        .t3/trailbrake.svg -o "$out/Trailbrake.iconset/$2.png"
-}
-for size in 16 32 128 256 512; do
-    icon $size "icon_${size}x$size" &
-    jobs+=($!)
-    icon $((2 * size)) "icon_${size}x$size@2x" &
-    jobs+=($!)
-done
+make_icon .t3/trailbrake.svg "$app/Contents/Resources/Trailbrake.icns" &
+jobs+=($!)
 wait_for "${jobs[@]}"
 
 echo "== the simulation"
@@ -81,7 +63,7 @@ jobs+=($!)
 rustc "${program[@]}" -C "link-arg=-Wl,-rpath,$frameworks" -C "link-arg=$out/objects/layout.o" \
     --crate-name layout tools/windows/layout.rs &
 jobs+=($!)
-clang -std=c17 -Os "${warnings[@]}" "-DVERSION=\"$version\"" tools/macos/launcher.c -o "$app/Contents/MacOS/Trailbrake" &
+make_launcher "$app" "$version" &
 jobs+=($!)
 wait_for "${jobs[@]}"
 
@@ -94,7 +76,6 @@ fi
 cp -R content "$out/shaders" "$app/Contents/Resources/"
 # A server takes only players with its own version.
 echo "$version" > "$app/Contents/Resources/version"
-iconutil --convert icns --output "$app/Contents/Resources/Trailbrake.icns" "$out/Trailbrake.iconset"
 sed -e "s/@VERSION@/$version/" -e "s/@NUMBERS@/$(echo "$date" | tr - .)/" -e "s/@SYSTEM@/$MACOSX_DEPLOYMENT_TARGET/" \
     tools/macos/Info.plist > "$app/Contents/Info.plist"
 plutil -lint -s "$app/Contents/Info.plist"

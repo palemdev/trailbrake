@@ -36,6 +36,8 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 Whenever something is ready for the owner to test, run `tools/install-test`. It installs the checkout as "Trailbrake Test" in their app launcher, with an icon and a name of its own. Commit first, since the title shows the commit. Then tell them which version is installed and what to try.
 
+On a Mac, `tools/macos/install-test WORDS` does it. A test version is always an app of its own, with one or two words for what is to be tested in its name, such as "Trailbrake Test Radar", and a blue icon. Never put one in the place of `/Applications/Trailbrake.app`, which is for what is merged into `main`.
+
 ## Clean up after a merge
 
 Once the owner has approved work and it is merged into `main` and pushed, remove its worktrees, so that they don't clutter the system. That includes those of the agents that worked on it.

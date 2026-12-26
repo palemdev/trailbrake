@@ -51,3 +51,46 @@ game_crates() { # FOLDER FLAG...
         below+=(--extern "$crate=$folder/lib$crate.rlib")
     done
 }
+
+warnings=(-Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+
+wait_for() { # PROCESS...
+    local process
+    for process in "$@"; do wait "$process"; done
+}
+
+version_of_checkout() {
+    local version
+    version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
+    [ -z "$(git status --porcelain)" ] || version="$version, changed"
+    echo "$version"
+}
+
+make_launcher() { # APP VERSION FLAG...
+    local to=$1 version=$2
+    shift 2
+    clang -std=c17 -Os "${warnings[@]}" "-DVERSION=\"$version\"" "$@" tools/macos/launcher.c \
+        -o "$to/Contents/MacOS/Trailbrake"
+}
+
+make_icon() { # SVG ICNS
+    local folder size jobs=()
+    folder=$(mktemp -d)
+    mkdir "$folder/a.iconset"
+    side() { # SVG SIDE NAME
+        # macOS wants a margin round the tile, of 100 in 1024.
+        local tile=$(($2 * 824 / 1024))
+        local margin=$((($2 - tile) / 2))
+        rsvg-convert -w $tile -h $tile --page-width "$2" --page-height "$2" --left $margin --top $margin "$1" \
+            -o "$folder/a.iconset/$3.png"
+    }
+    for size in 16 32 128 256 512; do
+        side "$1" $size "icon_${size}x$size" &
+        jobs+=($!)
+        side "$1" $((2 * size)) "icon_${size}x$size@2x" &
+        jobs+=($!)
+    done
+    wait_for "${jobs[@]}"
+    iconutil --convert icns --output "$2" "$folder/a.iconset"
+    rm -r "$folder"
+}

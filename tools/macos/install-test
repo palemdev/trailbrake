@@ -1,0 +1,53 @@
+#!/bin/bash
+# Installs this checkout on this Mac for the owner to test, as an app of its own beside the real game: with "Test" and what
+# is to be tested in its name, and with a blue icon.
+#
+#   tools/macos/install-test WORDS    such as Radar: /Applications/Trailbrake Test Radar.app. At most two words.
+#
+# Commit first, since the version says "changed" otherwise. All test versions share the folder "Trailbrake Test" for their
+# settings, laps and recordings, so they can't harm those of the real game. At first it gets a copy of its settings. An
+# older test version of the same name goes to the Trash. It opens no window.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[[ $# = 1 && $1 =~ ^[A-Za-z0-9]+(\ [A-Za-z0-9]+)?$ ]] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+source tools/macos/common.sh
+need_toolchain
+
+name="Trailbrake Test $1"
+folder="Trailbrake Test"
+place="/Applications/$name.app"
+version=$(version_of_checkout)
+# What tools/macos/check has checked is what is installed.
+if [[ $version = *changed ]] || [ "$(cat "$app/Contents/Resources/version" 2> /dev/null)" != "$version" ]; then
+    tools/macos/build
+fi
+! pgrep -f "^$place/" > /dev/null || { echo "install-test: $name is running, so nothing was installed. Close it first." >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+new="$work/$name.app"
+ditto "$app" "$new"
+make_launcher "$new" "$version" "-DNAME=\"$name\"" "-DFOLDER=\"$folder\""
+make_icon assets/trailbrake-test.svg "$new/Contents/Resources/Trailbrake.icns"
+plutil -replace CFBundleName -string "$name" "$new/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string "trailbrake-test-$(tr 'A-Z ' 'a-z-' <<< "$1")" "$new/Contents/Info.plist"
+codesign --force --sign - "$new" 2> /dev/null
+codesign --verify --deep --strict "$new"
+
+# Once out of sight, with a home of its own.
+mkdir -p "$work/home/Library"
+log="$work/home/Library/Application Support/$folder/log.txt"
+HOME=$work/home SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy TRAILBRAKE_QUIET=1 perl -e 'alarm 30; exec @ARGV' \
+    "$new/Contents/MacOS/Trailbrake" --mute --script drive --frames 120 ||
+    { cat "$log" >&2; echo "install-test: it doesn't run, so nothing was installed" >&2; exit 1; }
+[ "$(head -n 1 "$log")" = "$name $version" ] || { echo "install-test: its log says another version" >&2; exit 1; }
+
+own="$HOME/Library/Application Support"
+if [ ! -e "$own/$folder" ] && [ -e "$own/Trailbrake/settings.txt" ]; then
+    mkdir "$own/$folder"
+    cp "$own/Trailbrake/settings.txt" "$own/$folder/"
+fi
+[ ! -e "$place" ] || mv "$place" "$HOME/.Trash/$name $(date '+%F %H.%M.%S').app"
+ditto "$new" "$place"
+codesign --verify --deep --strict "$place"
+echo "install-test: installed $place ($version)"

@@ -4,7 +4,8 @@
 // This process becomes the game itself, since the Dock waits for the program that it started. A second process stays
 // behind and watches how it ends, so that a crash or a missing library gets a message too.
 //
-// VERSION comes from tools/macos/build. With TRAILBRAKE_QUIET set, for tests, the message goes only to the log.
+// VERSION comes from tools/macos/build, and tools/macos/install-test gives a test version another NAME and a FOLDER of its
+// own for the settings and all else that the game keeps. With TRAILBRAKE_QUIET set, for tests, the message goes only to the log.
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -20,6 +21,10 @@
 #include <unistd.h>
 
 #define LINES 4 // how many lines of the log's end are shown
+#ifndef NAME
+#define NAME "Trailbrake"
+#define FOLDER "Trailbrake"
+#endif
 
 static char here[PATH_MAX], game[PATH_MAX], resources[PATH_MAX], support[PATH_MAX], data[PATH_MAX];
 static char log_path[PATH_MAX], log_before[PATH_MAX];
@@ -41,7 +46,7 @@ static bool find_places(void) {
     *strrchr(here, '/') = '\0';
     return print(game, sizeof game, "%s/game", here) && print(resources, sizeof resources, "%s/../Resources", here)
         && print(support, sizeof support, "%s/Library/Application Support", home)
-        && print(data, sizeof data, "%s/Trailbrake", support)
+        && print(data, sizeof data, "%s/" FOLDER, support)
         && print(log_path, sizeof log_path, "%s/log.txt", data)
         && print(log_before, sizeof log_before, "%s/log-before.txt", data);
 }
@@ -56,7 +61,7 @@ static void open_log(void) {
     (void)dup2(file, STDOUT_FILENO);
     (void)dup2(file, STDERR_FILENO);
     if (file > STDERR_FILENO) close(file);
-    puts("Trailbrake " VERSION);
+    puts(NAME " " VERSION);
     fflush(stdout);
 }
 
@@ -79,7 +84,7 @@ static _Noreturn void tell(const char *what) {
     fprintf(stderr, "launcher: %s\n", what);
     if (getenv("TRAILBRAKE_QUIET") == NULL) {
         execl("/usr/bin/osascript", "osascript", "-e", "on run words", "-e",
-              "display alert \"Trailbrake\" message (item 1 of words) as critical", "-e", "end run", message, (char *)NULL);
+              "display alert \"" NAME "\" message (item 1 of words) as critical", "-e", "end run", message, (char *)NULL);
     }
     _exit(1);
 }
@@ -133,7 +138,7 @@ int main(int count, char **arguments) {
     }
 
     // What the player gives comes last, and so counts.
-    const char *own[] = {game, "--name", "Trailbrake " VERSION, "--content", "content", "--shaders", "shaders",
+    const char *own[] = {game, "--name", NAME " " VERSION, "--content", "content", "--shaders", "shaders",
                          "--data", data};
     const size_t owned = sizeof own / sizeof own[0];
     const char **all = calloc(owned + (size_t)count, sizeof *all);

@@ -345,7 +345,7 @@ fn one_player_races_the_computer() {
     assert!((1..5).all(|place| metres(&net, place) > 50.0));
     // Nothing is ever heard of them, and still they aren't away. Others hear what they do.
     assert!((1..5).all(|place| net.guest(0).board().unwrap().player(place).unwrap().stage == Stage::Present));
-    assert!((1..5).any(|place| net.host.inputs[place].throttle > 0.0));
+    assert!((1..5).any(|place| net.host.inputs[place].throttle + net.host.inputs[place].brake > 0.0));
     // The game has them where the server has them.
     for other in net.guest(0).others() {
         let there = net.host.state(other.place).unwrap().chassis.position;

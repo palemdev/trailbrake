@@ -240,7 +240,7 @@ typedef struct TbFrameBlock {
     float cars[TB_DARK_CARS][16];
     float car_sizes[TB_DARK_CARS][4];
     float texels[4]; // of each map, in m
-    float detail[4]; // samples in a row for a shadow's edge, whether there is grain, and TbLevel.map_mask
+    float detail[4]; // samples in a row for a shadow's edge, whether there is grain, and bit i if map i is there
 } TbFrameBlock;
 
 typedef enum TbPipeline {
@@ -391,6 +391,10 @@ int32_t tb_gfx_maps_create(uint32_t side, TbMaps *out); // a failure leaves it z
 void tb_gfx_maps_destroy(TbMaps *maps);
 void tb_gfx_maps_bind(void); // makes the contexts read tb_gfx.maps, while the GPU uses none of them
 // Draws all maps, and leaves them ready to be read by fragment shaders. Not inside of a rendering.
+// How much of a map's width, which is 2, a metre is. 0 for a map that isn't there.
+double tb_gfx_map_per_metre(const TbLight *light, uint32_t map);
+// Bit i: map i is there, by both the level and the light.
+uint32_t tb_gfx_map_mask(const TbLight *light);
 void tb_gfx_maps_record(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene);
 // Which of a scene's draws: from `from` until before `to`, those whose flags, as far as they are in `mask`, are `wanted`.
 typedef struct TbWhich {

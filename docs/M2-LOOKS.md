@@ -120,6 +120,7 @@ What gives the most comes first.
 - **The curve is applied in the shader,** before MSAA averages. So there is no HDR image, and edges against the bright sky stay smooth. The price: glow and automatic exposure would need another design, and see-through things blend after the curve, which is close enough for a windscreen and a ghost. A faint fixed pattern keeps the sky from showing steps.
 - **Two passes.** The world with 4x MSAA is resolved into the window's image, and the display is drawn over it without MSAA. Below 100% resolution the world is resolved into a smaller image instead, and the second pass begins by drawing that over the window as one triangle. Copying isn't possible, since a window's image needn't allow it.
 - **Shadow maps** are squares of 16, 80 and 400 m, 16 bits deep, each with a depth range of its own. The smallest lies around the car, and the others mostly ahead of it. `view` moves them in steps that are whole texels at every quality, so edges don't crawl, and blends from one to the next. What throws a shadow is chosen towards the sun and not by what the camera sees. The ground throws none: under a sun at 40°, only slopes above 84% would.
+- **The cabin has a small map of its own,** 3.2 m wide, only in the driver's view. The other maps stand still in the world, so their texels ran over the dashboard as the car drove, and on Low, where one is 16 mm wide, it flickered. This one goes with the car, and takes at least 9 samples at every quality.
 - **The dark patch below the car** becomes a term in the shader, worked out from the car's box, so it lies on kerbs and crests too.
 - **See-through things** come after the opaque ones, in the order that `view` gives, from far to near. A ghost writes its depth first and its colour second, so one doesn't see its inside, and it has no glass. If it is nearer than the player's car, the player's windscreen is drawn before it.
 - **Time of day** is one bright afternoon, with the sun where it is now. It is one value, `Light`, given with every frame, so another hour later needs new numbers and no new code.
@@ -130,7 +131,7 @@ What gives the most comes first.
 
 | | Low | Medium | High |
 |---|---|---|---|
-| Shadow maps | 16 and 400 m, 1024², 1 sample | three, 2048², 9 samples | three, 3072², 16 samples |
+| Shadow maps, and the cabin's | 16 and 400 m, 1024², 1 sample | three, 2048², 9 samples | three, 3072², 16 samples |
 | Grain | off | on | on |
 | Resolution, if left to the game | 70% | 100% | 100% |
 | Memory at 3440x1440, against today | less | 25 MB more | 57 MB more |

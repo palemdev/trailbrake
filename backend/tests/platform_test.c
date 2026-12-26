@@ -540,7 +540,7 @@ static void test_arguments(void) {
         draw.flags = flags; // a ghost can't be glass too
         CHECK(FRAME() == ((flags & TB_DRAW_GHOST) != 0 && (flags & TB_DRAW_GLASS) != 0 ? TB_ERR_ARGUMENT : TB_OK));
     }
-    for (int bit = 6; bit < 32; bit++) {
+    for (int bit = 7; bit < 32; bit++) {
         draw.flags = 1u << bit | TB_DRAW_MAP_NEAR;
         CHECK(FRAME() == TB_ERR_ARGUMENT);
     }

@@ -199,6 +199,20 @@ static void test_shadows(const char *out_dir) {
     CHECK_CODE(TB_OK, draw(&scene, &image));
     EXPECT_AT(365, 180, shade);
 
+    // The cabin's map counts before the smallest one, and leaves the rest to it.
+    draws[1].flags = TB_DRAW_MAP_CABIN;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    EXPECT_AT(365, 180, sunny);
+    map_place(light, 3, middles[0], 2, 20);
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    EXPECT_AT(365, 180, shade);
+    draws[1].flags = TB_DRAW_MAP_NEAR;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    EXPECT_AT(365, 180, sunny);
+    memset(light->maps[3], 0, sizeof light->maps[3]);
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    EXPECT_AT(365, 180, shade);
+
     // The wall throws no shadow on itself, in any map and wherever the map's texels lie.
     draws[0].flags = TB_DRAW_MAP_NEAR | TB_DRAW_MAP_MIDDLE | TB_DRAW_MAP_FAR;
     draws[1] = draws[0];
@@ -674,7 +688,7 @@ static void test_arguments(void) {
         CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_mesh_destroy(bad[i]));
     }
     TbDraw flagged = draw_at(mesh, ONE, (float[]){4, 0, 0}, WHITE);
-    for (int bit = 6; bit < 32; bit++) {
+    for (int bit = 7; bit < 32; bit++) {
         flagged.flags = 1u << bit;
         CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, &flagged, 1, NULL, 0, NULL, 0}, &image));
     }

@@ -18,7 +18,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define TB_SHADOW_MAPS 3u
+#define TB_SHADOW_MAPS 4u
 #define TB_DARK_CARS 4u // that can have a dark place below them
 
 #ifdef __cplusplus
@@ -226,7 +226,7 @@ typedef struct TbLineVertex {
     float colour[4];
 } TbLineVertex;
 
-// TbDraw.flags. The first three say in which shadow maps the mesh is, so that it throws its shadow there.
+// TbDraw.flags. TB_DRAW_MAP_* say in which shadow maps the mesh is, so that it throws its shadow there.
 #define TB_DRAW_MAP_NEAR 1u   // TbLight.maps[0]
 #define TB_DRAW_MAP_MIDDLE 2u // [1]
 #define TB_DRAW_MAP_FAR 4u    // [2]
@@ -235,8 +235,9 @@ typedef struct TbLineVertex {
 // is further away has to come first. It isn't in anything's way, except that a ghost hides what comes after it.
 #define TB_DRAW_GHOST 16u     // as solid as the tint's alpha says. Ghosts in a row are one thing without insides.
 #define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, whatever its vertices say
+#define TB_DRAW_MAP_CABIN 64u // [3]
 #define TB_DRAW_SEE_THROUGH (TB_DRAW_GHOST | TB_DRAW_GLASS)
-#define TB_DRAW_ALL_FLAGS 63u
+#define TB_DRAW_ALL_FLAGS 127u
 
 typedef struct TbDraw {
     float transform[16]; // model to camera-relative world
@@ -269,9 +270,9 @@ typedef struct TbLight {
     float from_below[3];
     float trees[3];
     float eye[3];              // the camera's place in the world, each part modulo 256 m, for the grain of the ground
-    // From camera-relative world space to the shadow maps, from the smallest to the largest: x and y from -1 to 1 across
-    // the map, and z from 0 to 1 towards the sun. A place that is in none of them has no shadow, and in a map of zeros
-    // everything is in the sun.
+    // From camera-relative world space to the shadow maps: x and y from -1 to 1 across the map, and z from 0 to 1 towards
+    // the sun. The last is for what is right before the camera, and counts before the others, which go from the smallest
+    // to the largest. A place that is in none of them has no shadow, and a map of zeros isn't there.
     float maps[TB_SHADOW_MAPS][16];
     // The dark places below cars, from which the sky isn't seen. `cars` go from camera-relative world space to each car's
     // axes, in m from the middle of its underside, with z up. `car_sizes` are half the underside's length, half its width,
@@ -287,7 +288,7 @@ typedef struct TbCamera {
 } TbCamera;
 
 #define TB_QUALITY_AUTO 0u   // medium, or low without a graphics card of its own
-#define TB_QUALITY_LOW 1u    // two coarse shadow maps with hard edges, no grain
+#define TB_QUALITY_LOW 1u    // coarse shadow maps with hard edges and without the middle one, no grain
 #define TB_QUALITY_MEDIUM 2u
 #define TB_QUALITY_HIGH 3u   // finer shadows
 

@@ -2,6 +2,8 @@
 // since the GPU draws one after another.
 #include "gfx_internal.h"
 
+#include <math.h>
+
 #define MAP_FORMAT VK_FORMAT_D16_UNORM // every GPU can draw into it and read it
 
 int32_t tb_gfx_maps_create(uint32_t side, TbMaps *out) {
@@ -59,6 +61,23 @@ int32_t tb_gfx_map_sampler_create(void) {
     return TB_OK;
 }
 
+double tb_gfx_map_per_metre(const TbLight *light, uint32_t map) {
+    // A map is 2 wide in its own axes. The first row says how much of that a metre is.
+    const float *m = light->maps[map];
+    double per_metre = sqrt((double)m[0] * m[0] + (double)m[4] * m[4] + (double)m[8] * m[8]);
+    return per_metre > 1e-6 ? per_metre : 0.0;
+}
+
+uint32_t tb_gfx_map_mask(const TbLight *light) {
+    uint32_t mask = tb_gfx_level()->map_mask;
+    for (uint32_t i = 0; i < TB_SHADOW_MAPS; i++) {
+        if (tb_gfx_map_per_metre(light, i) == 0.0) {
+            mask &= ~(1u << i);
+        }
+    }
+    return mask;
+}
+
 static void barrier(VkCommandBuffer cmd, bool to_read) {
     const VkPipelineStageFlags2 tests =
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
@@ -87,11 +106,13 @@ static void barrier(VkCommandBuffer cmd, bool to_read) {
 void tb_gfx_maps_record(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene) {
     const VkRect2D area = {.extent = {tb_gfx.maps.side, tb_gfx.maps.side}};
     const VkViewport viewport = {.width = (float)area.extent.width, .height = (float)area.extent.height, .maxDepth = 1.0f};
+    static const uint32_t FLAGS[TB_SHADOW_MAPS] = {TB_DRAW_MAP_NEAR, TB_DRAW_MAP_MIDDLE, TB_DRAW_MAP_FAR, TB_DRAW_MAP_CABIN};
+    const uint32_t mask = tb_gfx_map_mask(&scene->camera->light);
     barrier(cmd, false);
     vkCmdSetViewport(cmd, 0, 1, &viewport);
     vkCmdSetScissor(cmd, 0, 1, &area);
     for (uint32_t i = 0; i < TB_SHADOW_MAPS; i++) {
-        if ((tb_gfx_level()->map_mask >> i & 1) == 0) {
+        if ((mask >> i & 1) == 0) {
             continue;
         }
         const VkRenderingAttachmentInfo depth = {
@@ -108,7 +129,7 @@ void tb_gfx_maps_record(VkCommandBuffer cmd, VkBuffer stream, const TbScene *sce
             .layerCount = 1,
             .pDepthAttachment = &depth,
         };
-        const uint32_t flag = TB_DRAW_MAP_NEAR << i;
+        const uint32_t flag = FLAGS[i];
         vkCmdBeginRendering(cmd, &rendering);
         vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof scene->camera->light.maps[i],
                            scene->camera->light.maps[i]);

@@ -287,6 +287,15 @@ typedef struct TbCamera {
     TbLight light;
 } TbCamera;
 
+// A second view of the world on top of the first, such as a mirror. Its image is part of the world's, so it has that one's
+// scale and smooth edges, and the quads come over it. It throws no shadows of its own: its light has the maps of the
+// first camera's, for its own place.
+typedef struct TbMirror {
+    TbCamera camera;   // a mirror image needs a view_projection that swaps left and right
+    uint32_t place[4]; // x, y, width and height in pixels from the top left. Without an area, or if it isn't wholly in the
+                       // image, there is none.
+} TbMirror;
+
 #define TB_QUALITY_AUTO 0u   // medium, or low without a graphics card of its own
 #define TB_QUALITY_LOW 1u    // coarse shadow maps with hard edges and without the middle one, no grain
 #define TB_QUALITY_MEDIUM 2u
@@ -305,7 +314,8 @@ int32_t tb_mesh_destroy(int32_t mesh);
 int32_t tb_texture_create(uint32_t width, uint32_t height, const uint8_t *rgba, size_t rgba_len);
 int32_t tb_texture_destroy(int32_t texture);
 
-// Draws and presents one frame: the meshes, then the lines and the quads. Returns TB_OK, TB_SKIPPED or an error.
+// Draws and presents one frame: the meshes, then the lines, the mirror and the quads. Returns TB_OK, TB_SKIPPED or an error.
+// `mirror` may be null for none. Of its draws, those with TB_DRAW_UNSEEN are left out.
 // Recreates the swapchain itself.
 //
 // TB_SKIPPED means that nothing was presented, and that the next call tries again. There are two kinds:
@@ -319,7 +329,8 @@ int32_t tb_texture_destroy(int32_t texture);
 // before the input is read.
 int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_count,
                       const TbLineVertex *lines, size_t line_vertex_count,
-                      const TbQuad *quads, size_t quad_count);
+                      const TbQuad *quads, size_t quad_count,
+                      const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count);
 // Waits for the moment to begin a frame, as tb_frame_draw does otherwise; the next tb_frame_draw then doesn't.
 // So the order is: wait, poll, draw. The picture is then as fresh as it can be. Returns TB_OK, an error, or
 // TB_SKIPPED for the same reasons and after the same times as tb_frame_draw. Draw also after TB_SKIPPED, since
@@ -331,6 +342,7 @@ int32_t tb_draw_offscreen(uint32_t width, uint32_t height, const TbCamera *camer
                           const TbDraw *draws, size_t draw_count,
                           const TbLineVertex *lines, size_t line_vertex_count,
                           const TbQuad *quads, size_t quad_count,
+                          const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count,
                           uint8_t *rgba, size_t rgba_len);
 // Makes one harmless invalid Vulkan call, so that a test can see that validation is on. Returns
 // TB_ERR_STATE without TB_INIT_VALIDATION. The caller checks TbStats.validation_errors.

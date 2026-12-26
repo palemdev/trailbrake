@@ -11,16 +11,23 @@ typedef struct TbTarget {
     const TbAttachments *attachments;
 } TbTarget;
 
+static bool draws_are_good(const TbDraw *draws, size_t count) {
+    for (size_t i = 0; i < count; i++) {
+        if ((draws[i].flags & ~TB_DRAW_ALL_FLAGS) != 0 || !tb_gfx_mesh_find(draws[i].mesh)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static int32_t scene_check(const TbScene *scene) {
-    if (scene->draw_count > TB_MAX_DRAWS || scene->line_vertex_count > TB_MAX_LINE_VERTICES ||
+    if (scene->draw_count > TB_MAX_DRAWS || scene->mirror_draw_count > TB_MAX_DRAWS ||
+        scene->line_vertex_count > TB_MAX_LINE_VERTICES ||
         scene->quad_count > TB_MAX_QUADS) {
         return TB_ERR_LIMIT;
     }
-    for (size_t i = 0; i < scene->draw_count; i++) {
-        if ((scene->draws[i].flags & ~TB_DRAW_ALL_FLAGS) != 0 ||
-            !tb_gfx_mesh_find(scene->draws[i].mesh)) {
-            return TB_ERR_ARGUMENT;
-        }
+    if (!draws_are_good(scene->draws, scene->draw_count) || !draws_are_good(scene->mirror_draws, scene->mirror_draw_count)) {
+        return TB_ERR_ARGUMENT;
     }
     for (size_t i = 0; i < scene->quad_count; i++) {
         if (scene->quads[i].flags != 0 || !tb_gfx_texture_find(scene->quads[i].texture)) {
@@ -34,7 +41,7 @@ static void copy_colour(float out[4], const float in[3]) {
     memcpy(out, in, 3 * sizeof *in);
 }
 
-static void block_fill(TbContext *context, const TbLight *light) {
+static void block_fill(TbContext *context, TbView view, const TbLight *light) {
     TbFrameBlock block = {0};
     // In double, so that no finite float overflows.
     double x = light->sun_direction[0], y = light->sun_direction[1], z = light->sun_direction[2];
@@ -67,18 +74,39 @@ static void block_fill(TbContext *context, const TbLight *light) {
     block.detail[0] = (float)level->map_samples;
     block.detail[1] = level->grain ? 1.0f : 0.0f;
     block.detail[2] = (float)tb_gfx_map_mask(light);
-    memcpy(context->block.alloc.mapped, &block, sizeof block);
+    memcpy((uint8_t *)context->block.alloc.mapped + view * sizeof block, &block, sizeof block);
 }
 
-// Copies the light into the context's block, and draws, lines and quads, in this order, into its other buffer, which
-// grows if it has to.
+// Where each part of a scene is in the context's stream.
+typedef struct TbParts {
+    size_t lines, quads, mirror_draws, end; // the draws are at 0
+} TbParts;
+
+static TbParts parts_of(const TbScene *scene) {
+    TbParts at;
+    at.lines = scene->draw_count * sizeof *scene->draws;
+    at.quads = at.lines + scene->line_vertex_count * sizeof *scene->lines;
+    at.mirror_draws = at.quads + scene->quad_count * sizeof *scene->quads;
+    at.end = at.mirror_draws + scene->mirror_draw_count * sizeof *scene->mirror_draws;
+    return at;
+}
+
+// An empty slice may have any address, so don't pass it on.
+static void part_copy(uint8_t *to, const void *from, size_t size) {
+    if (size > 0) {
+        memcpy(to, from, size);
+    }
+}
+
+// Copies the lights into the context's blocks, and the rest of the scene into its other buffer, which grows if it has to.
 static int32_t buffers_fill(TbContext *context, const TbScene *scene) {
-    block_fill(context, &scene->camera->light);
-    size_t draws = scene->draw_count * sizeof *scene->draws;
-    size_t lines = scene->line_vertex_count * sizeof *scene->lines;
-    size_t quads = scene->quad_count * sizeof *scene->quads;
+    block_fill(context, TB_VIEW_MAIN, &scene->camera->light);
+    if (scene->mirror) {
+        block_fill(context, TB_VIEW_MIRROR, &scene->mirror->camera.light);
+    }
+    const TbParts parts = parts_of(scene);
     VkDeviceSize size = MIN_STREAM_SIZE;
-    while (size < draws + lines + quads) {
+    while (size < parts.end) {
         size *= 2;
     }
     if (size > context->stream.size) {
@@ -89,29 +117,23 @@ static int32_t buffers_fill(TbContext *context, const TbScene *scene) {
             return code;
         }
     }
-    // An empty slice may have any address, so don't pass it on.
     uint8_t *at = context->stream.alloc.mapped;
-    if (draws > 0) {
-        memcpy(at, scene->draws, draws);
-    }
-    if (lines > 0) {
-        memcpy(at + draws, scene->lines, lines);
-    }
-    if (quads > 0) {
-        memcpy(at + draws + lines, scene->quads, quads);
-    }
+    part_copy(at, scene->draws, parts.lines);
+    part_copy(at + parts.lines, scene->lines, parts.quads - parts.lines);
+    part_copy(at + parts.quads, scene->quads, parts.mirror_draws - parts.quads);
+    part_copy(at + parts.mirror_draws, scene->mirror_draws, parts.end - parts.mirror_draws);
     return TB_OK;
 }
 
-void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline, TbWhich which) {
+void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, const TbDraw *draws, TbPipeline pipeline,
+                         TbWhich which) {
     const uint32_t mask = which.mask;
     bool bound = false;
     for (size_t first = which.from, end = first; first < which.to; first = end) {
         // Draws of the same mesh in a row become one instanced draw.
-        int32_t handle = scene->draws[first].mesh;
-        uint32_t kind = scene->draws[first].flags & mask;
-        while (end < which.to && scene->draws[end].mesh == handle &&
-               (scene->draws[end].flags & mask) == kind) {
+        int32_t handle = draws[first].mesh;
+        uint32_t kind = draws[first].flags & mask;
+        while (end < which.to && draws[end].mesh == handle && (draws[end].flags & mask) == kind) {
             end++;
         }
         const TbMesh *mesh = tb_gfx_mesh_find(handle);
@@ -123,27 +145,27 @@ void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *sc
             bound = true;
         }
         const VkBuffer buffers[] = {mesh->buffer.handle, stream};
-        const VkDeviceSize offsets[] = {0, 0};
+        const VkDeviceSize offsets[] = {0, at};
         vkCmdBindVertexBuffers(cmd, 0, 2, buffers, offsets);
         vkCmdBindIndexBuffer(cmd, mesh->buffer.handle, mesh->index_offset, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(cmd, mesh->index_count, (uint32_t)(end - first), 0, 0, (uint32_t)first);
     }
 }
 
-// In the scene's order. All other draws have to be there already.
-static void record_see_through(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene) {
+// In their order. All other draws have to be there already.
+static void record_see_through(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, const TbDraw *draws, size_t count) {
     const uint32_t mask = TB_DRAW_SEE_THROUGH | TB_DRAW_UNSEEN;
-    for (size_t first = 0, end = 0; first < scene->draw_count; first = end) {
-        const uint32_t kind = scene->draws[first].flags & TB_DRAW_SEE_THROUGH;
-        while (end < scene->draw_count && (scene->draws[end].flags & TB_DRAW_SEE_THROUGH) == kind) {
+    for (size_t first = 0, end = 0; first < count; first = end) {
+        const uint32_t kind = draws[first].flags & TB_DRAW_SEE_THROUGH;
+        while (end < count && (draws[end].flags & TB_DRAW_SEE_THROUGH) == kind) {
             end++;
         }
         const TbWhich which = {first, end, mask, kind};
         if (kind == TB_DRAW_GHOST) {
-            tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_GHOST_DEPTH, which);
-            tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_GHOST, which);
+            tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_GHOST_DEPTH, which);
+            tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_GHOST, which);
         } else if (kind == TB_DRAW_GLASS) {
-            tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_GLASS, which);
+            tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_GLASS, which);
         }
     }
 }
@@ -213,8 +235,58 @@ static void begin_rendering(VkCommandBuffer cmd, VkExtent2D extent, const VkRend
     vkCmdSetScissor(cmd, 0, 1, &area);
 }
 
-// Draws the world into an image of the attachments' size, which is ready for it and stays so.
-static void record_world(const TbContext *context, const TbScene *scene, const TbAttachments *attachments, VkImageView out) {
+// The mirror's part of the smaller or equal image `world` that becomes one of the size `final`. False if there is none.
+static bool mirror_area(const TbScene *scene, VkExtent2D final, VkExtent2D world, VkRect2D *out) {
+    if (!scene->mirror) {
+        return false;
+    }
+    const uint64_t x = scene->mirror->place[0], y = scene->mirror->place[1];
+    const uint64_t right = x + scene->mirror->place[2], bottom = y + scene->mirror->place[3];
+    if (right > final.width || bottom > final.height) {
+        return false;
+    }
+    // To the nearest pixel.
+    const uint64_t left_at = (2 * x * world.width + final.width) / (2 * final.width);
+    const uint64_t right_at = (2 * right * world.width + final.width) / (2 * final.width);
+    const uint64_t top_at = (2 * y * world.height + final.height) / (2 * final.height);
+    const uint64_t bottom_at = (2 * bottom * world.height + final.height) / (2 * final.height);
+    *out = (VkRect2D){{(int32_t)left_at, (int32_t)top_at}, {(uint32_t)(right_at - left_at), (uint32_t)(bottom_at - top_at)}};
+    return out->extent.width > 0 && out->extent.height > 0;
+}
+
+static void view_bind(const TbContext *context, TbView view, const TbCamera *camera) {
+    vkCmdPushConstants(context->cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof camera->view_projection,
+                       camera->view_projection);
+    vkCmdBindDescriptorSets(context->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 1, 1,
+                            &context->block_sets[view], 0, NULL);
+}
+
+// Over what the world shows there.
+static void record_mirror(const TbContext *context, const TbScene *scene, const VkRect2D *area) {
+    VkCommandBuffer cmd = context->cmd;
+    const TbCamera *camera = &scene->mirror->camera;
+    const VkViewport viewport = {(float)area->offset.x, (float)area->offset.y, (float)area->extent.width,
+                                 (float)area->extent.height, 0.0f, 1.0f};
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+    vkCmdSetScissor(cmd, 0, 1, area);
+    const float *clear = camera->clear_colour;
+    const VkClearAttachment empty[] = {
+        {VK_IMAGE_ASPECT_COLOR_BIT, 0, {.color = {.float32 = {clear[0], clear[1], clear[2], clear[3]}}}},
+        {VK_IMAGE_ASPECT_DEPTH_BIT, 0, {.depthStencil = {.depth = 0.0f}}},
+    };
+    const VkClearRect all = {*area, 0, 1};
+    vkCmdClearAttachments(cmd, 2, empty, 1, &all);
+    view_bind(context, TB_VIEW_MIRROR, camera);
+    const VkDeviceSize at = parts_of(scene).mirror_draws;
+    tb_gfx_record_draws(cmd, context->stream.handle, at, scene->mirror_draws, TB_PIPELINE_MESH,
+                        (TbWhich){0, scene->mirror_draw_count, TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH, 0});
+    record_see_through(cmd, context->stream.handle, at, scene->mirror_draws, scene->mirror_draw_count);
+}
+
+// Draws the world into an image of the attachments' size, which is ready for it and stays so. `final` is the size of the
+// whole image.
+static void record_world(const TbContext *context, const TbScene *scene, VkExtent2D final, const TbAttachments *attachments,
+                         VkImageView out) {
     VkCommandBuffer cmd = context->cmd;
     VkBuffer stream = context->stream.handle;
     const bool multisampled = attachments->colour.handle != VK_NULL_HANDLE;
@@ -262,14 +334,15 @@ static void record_world(const TbContext *context, const TbScene *scene, const T
         .clearValue = {.depthStencil = {.depth = 0.0f}}, // reversed: 0 is far
     };
     begin_rendering(cmd, attachments->extent, &colour, &depth);
-    vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
-                       sizeof scene->camera->view_projection, scene->camera->view_projection);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 1, 1, &context->block_set, 0,
-                            NULL);
-    tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_MESH,
+    view_bind(context, TB_VIEW_MAIN, scene->camera);
+    tb_gfx_record_draws(cmd, stream, 0, scene->draws, TB_PIPELINE_MESH,
                         (TbWhich){0, scene->draw_count, TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH, 0});
-    record_lines(cmd, stream, scene->draw_count * sizeof *scene->draws, scene);
-    record_see_through(cmd, stream, scene);
+    record_lines(cmd, stream, parts_of(scene).lines, scene);
+    record_see_through(cmd, stream, 0, scene->draws, scene->draw_count);
+    VkRect2D area;
+    if (mirror_area(scene, final, attachments->extent, &area)) {
+        record_mirror(context, scene, &area);
+    }
     vkCmdEndRendering(cmd);
 }
 
@@ -289,7 +362,7 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
     if (is_smaller) {
         // The frame before may still read it.
         to_attachment(cmd, attachments->world.handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0);
-        record_world(context, scene, attachments, attachments->world.view);
+        record_world(context, scene, target->extent, attachments, attachments->world.view);
         tb_gfx_image_barrier(cmd, &(TbImageBarrier){
                                       .image = attachments->world.handle,
                                       .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
@@ -301,7 +374,7 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
                                       .after_access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                                   });
     } else {
-        record_world(context, scene, attachments, target->view);
+        record_world(context, scene, target->extent, attachments, target->view);
         to_attachment(cmd, target->image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                       VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     }
@@ -321,9 +394,7 @@ static void record_scene(const TbContext *context, const TbScene *scene, const T
                                 NULL);
         vkCmdDraw(cmd, 3, 1, 0, 0);
     }
-    const VkDeviceSize quads_at =
-        scene->draw_count * sizeof *scene->draws + scene->line_vertex_count * sizeof *scene->lines;
-    record_quads(cmd, context->stream.handle, quads_at, scene, target->extent);
+    record_quads(cmd, context->stream.handle, parts_of(scene).quads, scene, target->extent);
     vkCmdEndRendering(cmd);
     tb_gfx_context_mark(context, TB_MARK_END);
 }

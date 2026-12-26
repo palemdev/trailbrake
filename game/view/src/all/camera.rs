@@ -109,6 +109,14 @@ pub(super) fn beside<R: Road>(place: Vec3, body: &Body, site: &Site<R>) -> Eye {
     Eye::new(place, site.height(place), way, UP, clamp(field, degrees(1.5), degrees(75.0)))
 }
 
+/// Behind the driver's head in the middle of the car, looking back. It is fixed to the body.
+pub(super) fn backward<R: Road>(places: &Places, body: &Body, site: &Site<R>) -> Eye {
+    let turn = body.orientation;
+    let position = body.position + turn.rotate(vec3(places.eye.x, 0.0, places.eye.z));
+    // A little down, so that the horizon is above the middle. The angle isn't used: a mirror has a lens of its own.
+    Eye::new(position, site.height(position), turn.rotate(vec3(-1.0, 0.0, -0.03)), turn.rotate(UP), degrees(15.0))
+}
+
 pub(super) struct Lens {
     /// How far from the picture's middle, in halves of its width and height, a point is whose offset is as large as
     /// its depth.
@@ -127,6 +135,17 @@ pub(super) fn lens(field: f64, size: (u32, u32)) -> Lens {
     let usual = 1.0 / (0.5 * field).tan();
     let upward = usual * clamp(shape / 1.3, 0.0, 1.0) * (shape / 2.6).max(1.0);
     Lens { across: upward / shape, upward, pixels: 0.5 * height * upward }
+}
+
+/// The angle from the left to the right side of the mirror's image.
+const MIRROR_FIELD: f64 = 60.0;
+
+/// For an image of the mirror's size, whatever its shape is.
+pub(super) fn mirror_lens(size: (u32, u32)) -> Lens {
+    let width = size.0.max(1) as f64;
+    let height = size.1.max(1) as f64;
+    let across = 1.0 / degrees(0.5 * MIRROR_FIELD).tan();
+    Lens { across, upward: across * width / height, pixels: 0.5 * width * across }
 }
 
 pub(super) fn camera(eye: &Eye, lens: &Lens, light: Light) -> Camera {

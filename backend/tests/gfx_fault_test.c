@@ -290,7 +290,7 @@ static int32_t draw(int32_t mesh, int32_t texture, uint32_t size) {
     TbCamera camera = camera_create(size, size);
     TbDraw one = draw_at(mesh, (float[]){1, 1, 1}, (float[]){4, 0, 0}, (float[]){1, 1, 1, 1});
     TbQuad quad = {.w = 9, .h = 9, .colour = {1, 1, 1, 1}, .texture = texture};
-    TbScene scene = {&camera, &one, 1, NULL, 0, &quad, 1};
+    TbScene scene = {&camera, &one, 1, NULL, 0, &quad, 1, NULL, NULL, 0};
     Image image = image_create(size, size);
     int32_t code = tb_gfx_offscreen(size, size, &scene, image.rgba);
     if (code == TB_OK) {
@@ -419,7 +419,7 @@ static int32_t frame(void) {
     }
     TbCamera camera = camera_create(320, 180);
     TbQuad quad = {.x = 20, .y = 20, .w = 90, .h = 90, .colour = {0, 0.5f, 1, 1}};
-    return tb_gfx_frame(&(TbScene){&camera, NULL, 0, NULL, 0, &quad, 1});
+    return tb_gfx_frame(&(TbScene){&camera, NULL, 0, NULL, 0, &quad, 1, NULL, NULL, 0});
 }
 
 static void frames_work(void) {
@@ -823,7 +823,7 @@ static void test_slow_gpu(void) {
         TbCamera camera = camera_create(320, 180);
         TbDraw one = draw_at(mesh, (float[]){1, 1, 1}, (float[]){4, 0, 0}, (float[]){1, 1, 1, 1});
         TbQuad quad = {.w = 9, .h = 9, .colour = {1, 1, 1, 1}, .texture = texture};
-        int32_t code = tb_gfx_frame(&(TbScene){&camera, &one, 1, NULL, 0, &quad, 1});
+        int32_t code = tb_gfx_frame(&(TbScene){&camera, &one, 1, NULL, 0, &quad, 1, NULL, NULL, 0});
         CHECK(code == TB_OK || code == TB_SKIPPED);
         if (i % 4 == 3) {
             CHECK_CODE(TB_OK, draw(mesh, texture, 32));

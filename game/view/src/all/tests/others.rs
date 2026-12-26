@@ -4,12 +4,12 @@ use super::light::within;
 use super::world::{draw_of, eye_of, on_scenery};
 use super::*;
 
-const OTHER_BODY: Mesh = Mesh(61);
-const OTHER_GLASS: Mesh = Mesh(62);
+pub(super) const OTHER_BODY: Mesh = Mesh(61);
+pub(super) const OTHER_GLASS: Mesh = Mesh(62);
 const BLUE: [f32; 3] = [0.1, 0.2, 0.5];
 
 /// A viewer that shows the others in shapes of their own, and the player's car at x = 0.
-fn stage() -> (Viewer, Snapshot) {
+pub(super) fn stage() -> (Viewer, Snapshot) {
     let mut viewer = on_scenery();
     let CarShapes { pieces, places, livery } = meshes_of(&car());
     let other = |(part, mesh): (Part, Mesh)| match part {
@@ -24,7 +24,7 @@ fn stage() -> (Viewer, Snapshot) {
     (viewer, moved(&at_rest(), vec3(0.0, 0.0, 7.0)))
 }
 
-fn at(own: &Snapshot, x: f64, y: f64) -> Other {
+pub(super) fn at(own: &Snapshot, x: f64, y: f64) -> Other {
     let latest = Snapshot { epoch: 70, ..moved(own, vec3(x, y, 0.0)) };
     Other { previous: latest, latest, solid: 1.0, livery: BLUE }
 }

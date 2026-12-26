@@ -93,7 +93,7 @@ if [ -n "$wants_validation" ]; then
         clang -std=c17 -O1 -Ibackend/include -Ibackend/src -I"$brew/opt/sdl3/include" \
             -I"$brew/opt/vulkan-headers/include" "backend/tests/${name}_test.c" backend/tests/gfx_support.c \
             "${objects[@]}" "$app/Contents/Frameworks/libSDL3.0.dylib" "$folder/libvulkan.1.dylib" \
-            -Wl,-rpath,"$app/Contents/Frameworks" -o "$work/$name"
+            -Wl,-rpath,"$app/Contents/Frameworks" -Wl,-headerpad_max_install_names -o "$work/$name"
         install_name_tool -change @@HOMEBREW_PREFIX@@/opt/vulkan-loader/lib/libvulkan.1.dylib \
             "$folder/libvulkan.1.dylib" "$work/$name" 2> /dev/null
         codesign --force --sign - "$work/$name" 2> /dev/null

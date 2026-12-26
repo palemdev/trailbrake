@@ -118,14 +118,17 @@ void tb_slot_free(TbSlotTable *table, uint32_t index);              // a live or
 
 // ---- State -----------------------------------------------------------------------------------
 
+// What a scene shows the world through, each with a light of its own.
+typedef enum TbView { TB_VIEW_MAIN, TB_VIEW_MIRROR, TB_VIEW_COUNT } TbView;
+
 // A command buffer that is recorded again after the GPU has finished it, and buffers of the same life.
 typedef struct TbContext {
     VkCommandPool pool;
     VkCommandBuffer cmd;
     uint64_t serial; // of its last submission
-    TbBuffer stream; // draws, lines and quads of a frame, or the staging buffer of an upload
-    TbBuffer block;            // a TbFrameBlock; null for uploads, as the next two
-    VkDescriptorSet block_set; // belongs to frame_pool
+    TbBuffer stream; // draws, lines, quads and the mirror's draws of a frame, or the staging buffer of an upload
+    TbBuffer block; // a TbFrameBlock for each view; null for uploads, as the next two
+    VkDescriptorSet block_sets[TB_VIEW_COUNT]; // belong to frame_pool
     VkQueryPool marks; // null for uploads, and if the GPU has no clock
     bool marked;       // its last submission wrote all marks, and nobody has read them
 } TbContext;
@@ -401,8 +404,9 @@ typedef struct TbWhich {
     size_t from, to;
     uint32_t mask, wanted;
 } TbWhich;
-// `stream` begins with all of the scene's draws.
-void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, const TbScene *scene, TbPipeline pipeline, TbWhich which);
+// `stream` has all of `draws` from `at` on.
+void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, const TbDraw *draws, TbPipeline pipeline,
+                         TbWhich which);
 
 void tb_gfx_offscreen_free(void); // all but the context
 

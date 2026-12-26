@@ -18,6 +18,8 @@ const WORLD: usize = Light::CABIN;
 const HALVES: [f64; WORLD] = [8.0, 40.0, 200.0];
 /// How far the middle of each map is ahead of the camera, in m. The smallest is round the car.
 const AHEAD: [f64; WORLD] = [0.0, 30.0, 165.0];
+/// The same of the largest one if there is a mirror, which shows what is behind the camera.
+const AHEAD_WITH_MIRROR: f64 = 100.0;
 /// How far a map reaches towards the sun and away from it, by half its side. Level ground takes 1.21 of it, since the
 /// sun is 40 degrees high.
 const DEPTH: f64 = 1.3;
@@ -49,13 +51,14 @@ pub(super) struct Shadows {
 impl Shadows {
     /// `car` is on or near the ground, and in the world. A camera that `is_far` from it sees little but what is around it.
     /// `cabin` is the body, and where the driver's eyes are in it, if one looks through them.
-    pub fn new(car: Vec3, eye: &Eye, is_far: bool, cabin: Option<(&Body, Vec3)>) -> Shadows {
+    pub fn new(car: Vec3, eye: &Eye, is_far: bool, has_mirror: bool, cabin: Option<(&Body, Vec3)>) -> Shadows {
         let right = UP.cross(SUN).normalized_or(UP);
         let axes = [right, SUN.cross(right), SUN];
         let level = vec3(eye.forward.x, eye.forward.y, 0.0);
         let map = |i: usize| {
             let half = HALVES[i];
-            let around = if i == 0 || is_far { car } else { vec3(eye.position.x, eye.position.y, car.z) + level * AHEAD[i] };
+            let ahead = if has_mirror && i == WORLD - 1 { AHEAD_WITH_MIRROR } else { AHEAD[i] };
+            let around = if i == 0 || is_far { car } else { vec3(eye.position.x, eye.position.y, car.z) + level * ahead };
             let step = 2.0 * half / TEXELS;
             let snapped = |axis: Vec3| (around.dot(axis) / step).round() * step;
             let middle = vec3(snapped(axes[0]), snapped(axes[1]), snapped(axes[2]));

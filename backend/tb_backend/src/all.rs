@@ -247,13 +247,15 @@ impl Backend {
 
     /// Draws one frame in the window.
     pub fn draw(&mut self, scene: &Scene) -> Result<Frame, Error> {
-        let code = value(ffi::tb_frame_draw(scene.camera, scene.draws, scene.lines, scene.quads))?;
+        let Scene { camera, draws, lines, quads, mirror, mirror_draws } = *scene;
+        let code = value(ffi::tb_frame_draw(camera, draws, lines, quads, mirror, mirror_draws))?;
         Ok(if code == ffi::SKIPPED { Frame::Skipped } else { Frame::Shown })
     }
 
     /// Draws into `rgba`, which has to have `width * height * 4` bytes. It needs no visible window.
     pub fn draw_offscreen(&mut self, width: u32, height: u32, scene: &Scene, rgba: &mut [u8]) -> Result<(), Error> {
-        done(ffi::tb_draw_offscreen(width, height, scene.camera, scene.draws, scene.lines, scene.quads, rgba))
+        let Scene { camera, draws, lines, quads, mirror, mirror_draws } = *scene;
+        done(ffi::tb_draw_offscreen(width, height, camera, draws, lines, quads, mirror, mirror_draws, rgba))
     }
 
     /// Makes one harmless mistake, which `Stats::validation_errors` then counts if validation works.

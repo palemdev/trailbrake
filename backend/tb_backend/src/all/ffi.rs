@@ -4,7 +4,7 @@
 //! returns, and that it doesn't end the process. `backend/src/api.c` argues that for each one. `//backend/tb_backend/layout`
 //! checks that the structs match the header. A `&[T]` is an address and a length, as two arguments of C.
 
-use tb_types::{AllWheelAxes, Camera, Draw, LineVertex, Quad, Vertex};
+use tb_types::{AllWheelAxes, Camera, Draw, LineVertex, Mirror, Quad, Vertex};
 
 use super::stats::Stats;
 use super::wheel::{RawAbout, WheelStats};
@@ -69,7 +69,14 @@ unsafe extern "C" {
     pub safe fn tb_mesh_destroy(mesh: i32) -> i32;
     pub safe fn tb_texture_create(width: u32, height: u32, rgba: &[u8]) -> i32;
     pub safe fn tb_texture_destroy(texture: i32) -> i32;
-    pub safe fn tb_frame_draw(camera: &Camera, draws: &[Draw], lines: &[LineVertex], quads: &[Quad]) -> i32;
+    pub safe fn tb_frame_draw(
+        camera: &Camera,
+        draws: &[Draw],
+        lines: &[LineVertex],
+        quads: &[Quad],
+        mirror: &Mirror,
+        mirror_draws: &[Draw],
+    ) -> i32;
     pub safe fn tb_frame_wait() -> i32;
     pub safe fn tb_draw_offscreen(
         width: u32,
@@ -78,6 +85,8 @@ unsafe extern "C" {
         draws: &[Draw],
         lines: &[LineVertex],
         quads: &[Quad],
+        mirror: &Mirror,
+        mirror_draws: &[Draw],
         rgba: &mut [u8],
     ) -> i32;
     pub safe fn tb_debug_provoke_validation() -> i32;

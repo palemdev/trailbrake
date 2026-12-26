@@ -184,6 +184,15 @@ pub fn views() -> Vec<View> {
             others: &PACK,
             ..still("pack")
         },
+        // Seven behind in the mirror, and the two beside on the radar.
+        View {
+            place: at(140.0, -2.4),
+            camera: Eye::Game(Angle::Cockpit),
+            speed: 20.0,
+            others: &PACK,
+            has_display: true,
+            ..still("mirror")
+        },
     ]
 }
 

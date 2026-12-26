@@ -133,7 +133,7 @@ void tb_gfx_maps_record(VkCommandBuffer cmd, VkBuffer stream, const TbScene *sce
         vkCmdBeginRendering(cmd, &rendering);
         vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof scene->camera->light.maps[i],
                            scene->camera->light.maps[i]);
-        tb_gfx_record_draws(cmd, stream, scene, TB_PIPELINE_MAP, (TbWhich){0, scene->draw_count, flag, flag});
+        tb_gfx_record_draws(cmd, stream, 0, scene->draws, TB_PIPELINE_MAP, (TbWhich){0, scene->draw_count, flag, flag});
         vkCmdEndRendering(cmd);
     }
     barrier(cmd, true);

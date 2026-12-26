@@ -1,6 +1,6 @@
 # Radar: the cars around the player
 
-Status: the owner approved it on 2026-12-26. Steps 1 and 2 are built on the branch `radar`, see section 7. The owner hasn't driven with it yet.
+Status: the owner approved it on 2026-12-26. It is built, see section 7, and the owner approved the merge on the same day, after the test version. The proofs and `ci.sh` are owed.
 
 ## Overview
 

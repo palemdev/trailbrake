@@ -29,3 +29,15 @@ Noted on 2026-12-23, with the kerbs of M2. Kerbs have ribs now, and the rest of 
 - **It changes every lap,** the feel of the car that the owner has accepted, and what lap times can be compared with.
 - **ABS needs work first.** On ribs of 10 mm it stops later than locked wheels at 50 km/h and below. [M2-KERBS.md](M2-KERBS.md) has a change in reserve that helps, but costs a little elsewhere.
 - **The step gets slower** wherever there are bumps, which would be everywhere. On kerbs it is about a tenth.
+
+## On Xbox and PS5
+
+Noted on 2026-12-25. The game would be free there too, and stay open source. Both look possible, after approval by Microsoft and Sony.
+
+- **The source stays public,** except for what uses a console's SDK. That is under NDA and needs a private repository. The MIT License allows this, and [SDL's port to PS5](https://wiki.libsdl.org/SDL3/README-ps5) is kept the same way.
+- **Xbox first.** [Microsoft takes no fees](https://developer.microsoft.com/games/publish) to apply, certify, publish or update, but perhaps a small one for the portal. Since December 2026 a normal console [reportedly serves as the dev kit](https://games.gg/news/xbox-developer-updates-retail-console-devkits/). Ask before signing the NDA whether a person without a company may join, and whether the source may stay public.
+- **PS5 last.** Sony [reportedly wants a legal entity, or in Europe a sole trader](https://80.lv/articles/sony-loaning-out-ps5-dev-kits-to-developers-free-of-charge). By its [terms of 2022](https://sonyinteractive.com/en/news/blog/complimentary-development-hardware/) it lends a dev kit and a test kit for up to two years, once it has accepted the game. Whether there are fees isn't known.
+- **Graphics are the most work.** About 4,000 of the backend's 5,000 lines of C are for Vulkan. Xbox probably needs Direct3D 12 and PS5 Sony's own interface. Neither is confirmed yet.
+- **Also to do:** Rust's standard library on PS5, each console's rules for suspending, accounts, saves and lost controllers, and wheels, which need the console's own support. As on Windows, there would be no proofs.
+- **Wait for the next Xbox** before writing any Direct3D 12. Microsoft says that it [will play PC games](https://www.tomshardware.com/video-games/xbox/microsoft-confirms-next-gen-xbox-will-play-pc-games-project-helix-teased-as-more-than-just-a-console), which might save much of the port. Which stores it allows is open.
+- **A Steam Deck comes before all this,** since the Linux build should need little for it. Nobody has tried it yet.

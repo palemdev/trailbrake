@@ -187,7 +187,7 @@ impl Stations {
         builder.vertex(point, normal, finish)
     }
 
-    /// The asphalt with its white edges and the start line. Each part has a shade of its own, so that speed shows.
+    /// The asphalt with its white edges and the start line. Its shade changes from place to place, so that speed shows.
     pub fn road(&self, track: &Track, from: usize, to: usize, builder: &mut Builder) {
         for i in from..to {
             let mut edges = [[0.0; COLUMNS + 3]; 2];
@@ -206,17 +206,17 @@ impl Stations {
             let brakes = self.pace.braking(&track.lay.line, middle);
             for column in 0..COLUMNS + 2 {
                 let is_painted = is_start || column == 0 || column == COLUMNS + 1;
-                // Small parts, and long ones of a lane that were laid together.
-                let lane = column as i64 / 4;
+                // Long parts of a lane that were laid together.
                 let part = chance(i as i64, column as i64, 1) - 0.5;
-                let field = chance((middle / 31.0) as i64, lane, 2) - 0.5;
-                let shade = if is_painted { 1.0 + 0.06 * part } else { 1.0 + 0.15 * part + 0.15 * field };
+                let field = chance((middle / 87.0) as i64, column as i64 / 5, 2) - 0.5;
+                let shade = if is_painted { 1.0 + 0.06 * part } else { 1.0 + 0.07 * field };
                 let base = if is_painted { LINE_PAINT } else { ASPHALT };
                 let mut corners = [0; 4];
                 for (corner, (end, edge)) in [(0, column), (1, column), (1, column + 1), (0, column + 1)].into_iter().enumerate() {
                     let offset = edges[end][edge];
                     let rubber = if is_painted { 0.0 } else { self.rubber(i + end, offset) * (0.22 + 0.20 * brakes) };
-                    corners[corner] = self.vertex(track, i + end, offset, base.times(shade * (1.0 - rubber)), builder);
+                    let worn = if is_painted { 1.0 } else { 1.0 + 0.16 * self.wear(i + end, offset) };
+                    corners[corner] = self.vertex(track, i + end, offset, base.times(shade * worn * (1.0 - rubber)), builder);
                 }
                 builder.quad(corners[0], corners[1], corners[2], corners[3]);
             }
@@ -226,6 +226,12 @@ impl Stations {
     /// 1 in the middle of the line where most cars drive, and 0 far from it.
     fn rubber(&self, station: usize, offset: f64) -> f64 {
         1.0 - smooth_step(0.4, 3.0, (offset - self.groove[station]).abs())
+    }
+
+    /// From -0.5 to 0.5, in patches with soft edges that are longer than wide.
+    fn wear(&self, station: usize, offset: f64) -> f64 {
+        let along = self.distances[station];
+        0.6 * noise(0.3 * along, offset, 2.7, 8) + 0.4 * noise(0.2 * along, offset, 6.0, 9) - 0.5
     }
 
     /// Those without ribs.
@@ -315,8 +321,10 @@ impl Stations {
                 let part = chance(i as i64, next as i64, 3 + side as u64) - 0.5;
                 let is_light = (middle / 14.0) as i64 % 2 == 0;
                 let finish_at = |station: usize, from_edge: f64| match kind {
-                    SurfaceKind::Asphalt | SurfaceKind::RunOff => RUN_OFF.times(1.0 + 0.08 * part),
-                    SurfaceKind::Gravel => GRAVEL.times(1.0 + 0.16 * part),
+                    SurfaceKind::Asphalt | SurfaceKind::RunOff => {
+                        RUN_OFF.times(1.0 + 0.12 * self.wear(station, SIGNS[side] * from_edge))
+                    },
+                    SurfaceKind::Gravel => GRAVEL.times(1.0 + 0.20 * self.wear(station, SIGNS[side] * from_edge)),
                     _ => {
                         // Mown in stripes, and wild further out, where it has to look like the grid.
                         let offset = SIGNS[side] * (from_edge + self.edge(track, station, side));

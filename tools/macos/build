@@ -58,7 +58,9 @@ done
 libraries+=(-C "link-arg=$frameworks/libSDL3.0.dylib" -C "link-arg=$frameworks/libMoltenVK.dylib")
 program=("${flags[@]}" --edition 2024 -C opt-level=3 --out-dir "$out/crates" -A dead_code "${below[@]}" "${libraries[@]}")
 jobs=()
-rustc "${program[@]}" -C link-arg=-Wl,-rpath,@executable_path/../Frameworks --crate-name game game/src/main.rs &
+# With room for a longer name of a library, which check --validation writes into a copy.
+rustc "${program[@]}" -C link-arg=-Wl,-headerpad_max_install_names \
+    -C link-arg=-Wl,-rpath,@executable_path/../Frameworks --crate-name game game/src/main.rs &
 jobs+=($!)
 rustc "${program[@]}" -C "link-arg=-Wl,-rpath,$frameworks" -C "link-arg=$out/objects/layout.o" \
     --crate-name layout tools/windows/layout.rs &

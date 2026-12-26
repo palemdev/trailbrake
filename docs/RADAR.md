@@ -50,7 +50,7 @@ How it gets on with the rest of the display:
 
 **Different from the owner's picture:** the disc is smaller, 28% of the window's height instead of 46%, since a larger one would reach over the road here. It is also a little darker.
 
-**Out:** moving and resizing it with the mouse, a sound or a voice, distances in numbers, the edges of the track, the ghost, and mirrors.
+**Out:** moving and resizing it with the mouse, a sound or a voice, distances in numbers, the edges of the track, the ghost, and mirrors. A mirror came later, and the radar is smaller below it: [MIRROR.md](MIRROR.md).
 
 These sizes and distances are starting values. The first test version decides.
 

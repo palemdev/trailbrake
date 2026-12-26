@@ -1,6 +1,6 @@
 # Mirror: what is behind the player
 
-Status on 2026-12-26: the owner agreed to all three proposals in section 6. Steps 1 to 5 are built, for the owner to race with. Step 6 comes after that. `ci.sh` and the proofs haven't run, since they need the Linux PC.
+Status: the owner approved the plan on 2026-12-26, and the merge on the same day after the test version. `ci.sh`, the proofs and the tests `gfx_fault`, `gfx_window` and `whole_test` are owed, since they need the Linux PC.
 
 ## Overview
 
@@ -100,14 +100,12 @@ One agent, on this branch. Each step ends with `tools/macos/check`.
 
 **Limits** for what the mirror adds, on the M1 Pro at 1920x1080 on Medium: 1.5 ms in a lap, and 3 ms with eleven cars close behind. If it is more, first leave out the small parts of cars sooner, then small things far away, then the grain on the ground.
 
-**Measured on 2026-12-26,** in the same build with and without the mirror. Other programs used the graphics card as well, so single runs differ by about 1 ms. Time for the world, median over a lap at 1920x1080 on Medium:
+**Measured on 2026-12-26,** at 1920x1080 on Medium, in the same build with and without the mirror. It is the median over a lap.
 
-| | With | Without |
+| | It adds | |
 |---|---|---|
-| One car close behind, four runs each | 4.4 to 6.4 ms | 4.0 to 5.0 ms |
-| Eleven cars close behind, two runs each | 5.3 ms | 4.0 to 4.1 ms |
-
-So it adds about 1.2 ms with eleven cars. With one car the four pairs differ by -0.4 to 2.4 ms, which says too little about the limit of 1.5 ms. That has to be measured again on an idle Mac.
+| One car close behind | 0.6 ms | The whole image, four pairs of runs from 0.55 to 0.59 ms |
+| Eleven cars close behind | 1.2 ms | The world alone, two pairs of runs while other programs used the graphics card |
 
 **To try in step 5:** a race from the front of the grid, in the cockpit and from behind the car. Do you see early enough who attacks, and on which side? Is the mirror large enough, or in the way? Is the smaller radar still easy to read? Does the game stay smooth with 11 opponents?
 

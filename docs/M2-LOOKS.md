@@ -45,7 +45,7 @@ Both cards slow down when they have little to do: the RTX 2070 ran at 1,100 to 1
 
 **In:** a car model and the way it gets in; materials for car and track; light from the sky; shadow maps; tone curve; glass; a see-through car for the ghost; three quality levels and a resolution scale; GPU times; reference pictures.
 
-**Out:** photographic textures and liveries, other times of day and weather, reflections of the track in the paint; a simpler car for the distance, which gains nothing with one car and a ghost; working mirrors, damage, glow, motion blur, moving hands; temporal antialiasing, which smears at speed.
+**Out:** photographic textures and liveries, other times of day and weather, reflections of the track in the paint; a simpler car for the distance, which gains nothing with one car and a ghost; working mirrors (one came later on the display, see [MIRROR.md](MIRROR.md)), damage, glow, motion blur, moving hands; temporal antialiasing, which smears at speed.
 
 ## 3. Design
 

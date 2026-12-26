@@ -227,5 +227,5 @@ With the other plans:
 Made by the owner on 2026-12-23:
 
 1. **The car model:** we build it ourselves in Blender.
-2. **The look in M2:** a clean style without photographic textures, one sunny afternoon, and paint that mirrors the sky but not the passing track. Other hours and reflections of the track can follow later.
+2. **The look in M2** (changed on 2026-12-26 by [TRACK-LOOKS.md](TRACK-LOOKS.md), which allows photographic textures)**:** a clean style without photographic textures, one sunny afternoon, and paint that mirrors the sky but not the passing track. Other hours and reflections of the track can follow later.
 3. **The weakest PC:** a GTX 1650 or its like is the aim for 60 frames a second, at 1920x1080 and medium quality. The owner has no such card, so Office One's RTX 2070 is what we measure on. PCs without a graphics card of their own get the low level without a promise.

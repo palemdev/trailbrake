@@ -9,6 +9,7 @@ Each release has a section here, the newest first, written for the people who te
 - **The computer's drivers get away faster.** The strongest keep up with you off the line, and the weaker ones react a little later. Races that you recorded with an older version can't be played any more.
 - Whoever joins during a race still gets in and watches, as before.
 - All need the new version, the server too.
+- **Clouds in the sky,** which paint and glass mirror. The road no longer looks like a patchwork of tiles, and forests stand on the horizon.
 - **The dashboard no longer flickers** in the driver's view. Its shadows are sharp and stand still now, also on low quality.
 
 I'd like to know: do the computer's cars drive smoothly on your screen, and is it fun to race them together with others? And does the radar warn you early enough?

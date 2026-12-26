@@ -40,6 +40,46 @@ vec3 sky(vec3 direction) {
     return colour + frame.glow.rgb * (0.22 * square(square(near)) + 0.9 * pow(near, 40.0));
 }
 
+float chance(ivec2 cell) {
+    uint n = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u;
+    n = (n ^ n >> 16) * 2654435769u;
+    return float(n >> 8) / 16777216.0;
+}
+
+// Smooth hills and dales from 0 to 1, with `octaves` of ever smaller ones on them.
+float billows(vec2 at, int octaves) {
+    float sum = 0.0, share = 0.5;
+    for (int i = 0; i < octaves; i++) {
+        vec2 corner = floor(at), t = at - corner;
+        t = t * t * (3.0 - 2.0 * t);
+        ivec2 cell = ivec2(corner);
+        float low = mix(chance(cell), chance(cell + ivec2(1, 0)), t.x);
+        float high = mix(chance(cell + ivec2(0, 1)), chance(cell + ivec2(1, 1)), t.x);
+        sum += share * mix(low, high, t.y);
+        share *= 0.5;
+        at = mat2(1.6, 1.2, -1.2, 1.6) * at;
+    }
+    return sum;
+}
+
+// The sky's colour in a direction, with the clouds before it. They are one thin layer, lit by the sun, so there are none
+// without a sun. More octaves show finer wisps.
+vec3 clouded(vec3 colour, vec3 direction, int octaves) {
+    float share = smoothstep(0.015, 0.14, direction.z) * min(frame.sunlight.g, 1.0);
+    if (share <= 0.0) {
+        return colour;
+    }
+    vec2 at = direction.xy / (direction.z + 0.16) * 1.6 + 40.0;
+    float thick = smoothstep(0.49, 0.78, billows(at, octaves));
+    if (thick <= 0.0) {
+        return colour;
+    }
+    // Where there is more cloud towards the sun, less light gets through.
+    float lit = clamp(1.3 - 1.2 * billows(at + 0.12 * frame.sun.xy, 3), 0.0, 1.0);
+    vec3 cloud = mix(0.25, 0.58, lit) * frame.sunlight.rgb + frame.from_above.rgb;
+    return mix(colour, cloud, 0.9 * thick * share);
+}
+
 // The disc of the sun, a little larger than the real one, with a bright rim.
 vec3 sun_disc(vec3 direction) {
     float away = length(cross(direction, frame.sun.xyz));
@@ -58,10 +98,14 @@ vec3 around(vec3 normal) {
     return mix(frame.from_below.rgb, frame.from_above.rgb, 0.5 + 0.5 * normal.z);
 }
 
-// What a surface sees in a direction, blurred by how rough it is, 0 to 1. Trees stand all round the horizon.
+// What a surface sees in a direction, blurred by how rough it is, 0 to 1. Only smooth ones show clouds. Trees
+// stand all round the horizon.
 vec3 reflected(vec3 direction, float rough) {
     float blur = 0.015 + 0.6 * rough;
     vec3 above = sky(normalize(vec3(direction.xy, max(direction.z, 0.0) + 0.5 * rough + 1e-4)));
+    if (rough < 0.2) {
+        above = clouded(above, normalize(vec3(direction.xy, max(direction.z, 1e-4))), 3);
+    }
     vec3 below = mix(frame.from_below.rgb, frame.trees.rgb, smoothstep(-blur, blur, direction.z));
     vec3 seen = mix(below, above, smoothstep(-blur, blur, direction.z - frame.sunlight.w));
     return mix(seen, around(direction), square(rough));
@@ -221,12 +265,6 @@ vec4 glass(vec3 normal, vec3 view, vec3 colour, float open, float sunny, float c
 }
 
 // ---- Grain -----------------------------------------------------------------------------------
-
-float chance(ivec2 cell) {
-    uint n = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u;
-    n = (n ^ n >> 16) * 2654435769u;
-    return float(n >> 8) / 16777216.0;
-}
 
 // The camera's place comes back to 0 after so many m, so that a float is fine enough. Cells are a part of it.
 const float GRAIN_WORLD = 256.0;

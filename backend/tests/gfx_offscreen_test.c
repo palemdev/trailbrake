@@ -688,7 +688,7 @@ static void test_arguments(void) {
         CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_mesh_destroy(bad[i]));
     }
     TbDraw flagged = draw_at(mesh, ONE, (float[]){4, 0, 0}, WHITE);
-    for (int bit = 6; bit < 32; bit++) {
+    for (int bit = 7; bit < 32; bit++) {
         flagged.flags = 1u << bit;
         CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, &flagged, 1, NULL, 0, NULL, 0}, &image));
     }

@@ -1,5 +1,7 @@
 //! The shadow maps, and the dark place below the car.
 
+use tb_types::Light;
+
 use super::world::{draw_of, eye_of, on_scenery};
 use super::*;
 

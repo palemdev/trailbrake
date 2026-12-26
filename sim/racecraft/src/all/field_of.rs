@@ -4,10 +4,10 @@ use math::clamp;
 use race::Dice;
 
 /// The shares of the grip that strengths of 0 and 100 stand for.
-const LEAST_SHARE: f64 = 0.60;
-const MOST_SHARE: f64 = 1.0;
+pub(super) const LEAST_SHARE: f64 = 0.60;
+pub(super) const MOST_SHARE: f64 = 1.0;
 /// The quickest and the slowest opponent are so much above and below the strength.
-const SPREAD: f64 = 0.04;
+pub(super) const SPREAD: f64 = 0.04;
 
 /// The share of the grip of each opponent, for a strength from 0 to 100. They are spread evenly around it, so that there
 /// is always somebody to fight, and the seed decides who gets which.

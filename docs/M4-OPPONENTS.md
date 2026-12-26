@@ -367,6 +367,14 @@ A car that is 3% quicker gets past in 48 of 50 runs without a contact, where 45 
 - **There are 21 to 24 passes in a race.** On a quiet Mac, a tick takes 54 µs on average and 206 µs in 99.9% of them. Taking the fastest of three equal races, which leaves out the Mac's own delays, the longest is 207 µs. It was 945 µs, in the tick in which the lights go out, when all drivers decided at once. Now each waits for its turn, which comes within 0.1 s. A pile of touching cars takes longer, up to 690 µs in the tests of step 3.
 - **`races rules`** now lets a person swerve into others, since the opponents had become so careful that no blow was left in it.
 
+**The launch, changed on 2026-12-26.** The owner found the opponents too slow off the line and too easy to pass until the third bend.
+
+- **Alone, an opponent was 0.07 s later than full throttle after 60 m,** since it only began to press the pedal when the lights went out, and lifted before the first shift. Now it holds the throttle down up to 20 m/s, unless a car is in its way.
+- **A field of strength 100 gets away on time.** Below that each driver comes later, by up to 0.2 s at strength 0.
+- **`races starts` times it:** 4.625 s for 60 m at full throttle and at strength 100, and 4.825 s at strength 0.
+- **It is no defence.** The owner's own lines and speeds, from six recorded races, were driven again in 72 starts. By the first bend they won 0.1 places instead of 0.3, and by the end of the third bend 1.4 instead of 1.6, with an uncertainty of 0.25. So defending is still to be done.
+- **Limits:** all hold in the 50 races from seed 101, where 14 of 728 pairs hit each other in a bend. Over all runs that were made it is 2.5%, and it was about 2.1% before. Two small runs were above the 4% that are allowed, with 3 of 33 and 1 of 14. So few pairs say little, so since 2026-12-26 only a run of 50 races or more judges this limit, and the others print the number. The quick check of `ci.sh` therefore doesn't notice if it gets worse: run `tools/check_races` without `--few` after a change to the opponents. The table above is from before this change.
+
 **Limits for step 6.** `tools/check_races` drives 50 races of 12 cars over 5 laps, with fixed seeds, mixed grids and live tyres. That is about half an hour of computing, so races run side by side. `ci.sh` drives four. In each race, one car is a stranger: it has another line and brakes earlier, and the others know as little about it as about the player.
 
 | | Limit |

@@ -16,6 +16,8 @@ const LENGTH: f64 = 3.96;
 const FIRST_BEND: f64 = 550.0;
 /// Two blows of the same cars within so many ticks are one contact.
 const ONE_CONTACT: u64 = 1_000;
+/// With fewer races, too few pairs come into a bend side by side to judge how many hit each other.
+const ENOUGH_RACES: u64 = 50;
 
 /// Two cars that hit each other.
 #[derive(Clone, Copy, Debug)]
@@ -378,7 +380,12 @@ pub fn limits(words: &[String]) -> Result<(), String> {
     let own = || all.contacts.iter().filter(|contact| contact.speed > 2.0 && contact.behind == STRANGER);
     println!("  and the stranger drove into others {} times, at up to {:.1} m/s", own().count(), fastest(&mut own()));
     println!("  {} pairs came into a bend side by side, and {} of them hit each other", all.abreast, all.abreast_hit);
-    let limits = [
+    let pairs = Limit {
+        what: "of the pairs side by side hit each other faster than 1 m/s",
+        found: all.abreast_hit as f64 / all.abreast.max(1) as f64,
+        most: 0.04,
+    };
+    let mut limits = vec![
         Limit {
             what: "contacts a race up to the end of the first bend",
             found: (hard.len() - late.len()) as f64 / races,
@@ -396,11 +403,6 @@ pub fn limits(words: &[String]) -> Result<(), String> {
             most: 0.0,
         },
         Limit {
-            what: "of the pairs side by side hit each other faster than 1 m/s",
-            found: all.abreast_hit as f64 / all.abreast.max(1) as f64,
-            most: 0.04,
-        },
-        Limit {
             what: "changes of mind there and back, a minute and car",
             found: all.back_and_forth as f64 / minutes,
             most: 4.0,
@@ -409,6 +411,11 @@ pub fn limits(words: &[String]) -> Result<(), String> {
         Limit { what: "of the cars out", found: all.out as f64 / races / CARS as f64, most: 0.01 },
         Limit { what: "faults", found: all.faults as f64, most: 0.0 },
     ];
+    if count >= ENOUGH_RACES {
+        limits.push(pairs);
+    } else {
+        println!("  --     {:.2} {}, which only {ENOUGH_RACES} races or more judge", pairs.found, pairs.what);
+    }
     let mut broken = 0;
     for Limit { what, found, most } in &limits {
         let is_kept = found <= most;

@@ -206,6 +206,7 @@ impl Contest {
             &View {
                 circuit: &self.circuit,
                 tick: self.field.tick(),
+                time: self.field.time(),
                 seat,
                 runner,
                 has_rolled_over: sim::has_rolled_over(&self.field.states()[seat]),

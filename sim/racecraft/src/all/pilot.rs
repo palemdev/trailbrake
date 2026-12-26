@@ -6,6 +6,7 @@ use race::{Dice, Digest, Fate, Order, Runner, Wish, MOST_CARS};
 use tb_types::{Aids, ControlInput, DT};
 
 use super::circuit::{Circuit, TARGETS};
+use super::field_of::{LEAST_SHARE, MOST_SHARE, SPREAD};
 use super::future::{Future, Rival};
 use super::sights::Sight;
 use super::ways::{Book, Desk, Situation, Way};
@@ -34,6 +35,12 @@ const MOST_RETURNS: u32 = 3;
 /// to so much from the driver's own.
 const STRETCH: f64 = 150.0;
 const VARIATION: f64 = 0.015;
+/// At the start it holds the throttle down up to this speed in m/s, which is past the first shift, as a person does. A
+/// tenth of a second there decides who is beside whom at the first bend. If it isn't that quick after so many ticks, somebody is in its way.
+const LAUNCHED: f64 = 20.0;
+const LAUNCH_TIME: u64 = 5_000;
+/// So many ticks after the lights the driver of strength 0 gets away. All of a field of strength 100 are on time.
+const LATEST: f64 = 200.0;
 /// Of its grip, for the time after the finish.
 const SLOW: f64 = 0.7;
 
@@ -53,12 +60,16 @@ pub(super) struct Pilot {
     stuck: u64,
     returns: u32,
     epoch: u64,
+    /// It is getting away from the grid.
+    is_launching: bool,
 }
 
 /// What it goes by in a tick.
 pub(super) struct View<'a> {
     pub(super) circuit: &'a Circuit,
     pub(super) tick: u64,
+    /// In ticks since the lights went out.
+    pub(super) time: u64,
     /// Its own place among the cars.
     pub(super) seat: usize,
     pub(super) runner: &'a Runner,
@@ -87,12 +98,14 @@ impl Pilot {
             stuck: 0,
             returns: 0,
             epoch: u64::MAX,
+            is_launching: true,
         }
     }
 
     /// The person's hands are off the wheel now, and this was their last input.
     pub(super) fn take_over(&mut self, given: &ControlInput) {
         self.driver.take_over(given);
+        self.is_launching = false;
     }
 
     /// The way that it is on.
@@ -106,6 +119,8 @@ impl Pilot {
         let is_home = matches!(view.runner.fate(), Fate::Finished(_));
         let is_new = self.epoch != snapshot.epoch;
         if is_new {
+            // Whoever is put back doesn't start from the grid.
+            self.is_launching &= self.epoch == u64::MAX;
             (self.epoch, self.anchor, self.stuck) = (snapshot.epoch, snapshot.body.position, 0);
         }
         let speed = snapshot.body.velocity.length();
@@ -152,6 +167,10 @@ impl Pilot {
             self.driver.wait();
         }
         let mut input = self.driver.drive(&self.plan, snapshot);
+        self.is_launching &= speed < LAUNCHED && view.time < LAUNCH_TIME;
+        if self.is_launching {
+            (input.throttle, input.brake) = if view.time < delay(self.share) { (0.0, 1.0) } else { (1.0, 0.0) };
+        }
         // Backwards, the car ahead is no reason to brake.
         if self.driver.mode() != Mode::Reversing {
             let over = speed - most;
@@ -175,7 +194,12 @@ impl Pilot {
         (self.stuck, self.anchor) = (STUCK_TIME - 1, position);
     }
 
-    /// The same for the lane that it defends on.
+    #[cfg(test)]
+    pub(super) fn is_launching(&self) -> bool {
+        self.is_launching
+    }
+
+    /// It defends on this lane.
     #[cfg(test)]
     pub(super) fn guard(&mut self) {
         self.way.guard = Some((2, 40));
@@ -204,7 +228,7 @@ impl Pilot {
     pub(super) fn add_to(&self, digest: &mut Digest) {
         self.driver.memory().iter().for_each(|word| digest.add(*word));
         [self.anchor.x, self.anchor.y].iter().for_each(|number| digest.add_float(*number));
-        [self.stuck, self.returns as u64, self.epoch].iter().for_each(|word| digest.add(*word));
+        [self.stuck, self.returns as u64, self.epoch, self.is_launching as u64].iter().for_each(|word| digest.add(*word));
         digest.add(self.way.target as u64);
         digest.add_float(self.way.left);
         digest.add(self.way.guard.map_or(0, |(lane, station)| 1 + lane as u64 + ((station as u64) << 8)));
@@ -239,6 +263,12 @@ impl Pilot {
         let varied = math::blend(of(low), of(low + 1.0), stretch - low);
         self.share * (1.0 + VARIATION * varied) * clamp(condition, 0.3, 1.0)
     }
+}
+
+/// How many ticks after the lights a driver with this share of the grip gets away.
+pub(super) fn delay(share: f64) -> u64 {
+    let on_time = MOST_SHARE - SPREAD;
+    (LATEST * clamp((on_time - share) / (on_time - LEAST_SHARE), 0.0, 1.0)).round() as u64
 }
 
 struct Look {

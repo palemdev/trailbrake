@@ -237,6 +237,7 @@ fn asked(contest: &mut Contest, tick: u64, has_rolled_over: bool, others: &[Sigh
     let view = View {
         circuit: &contest.circuit,
         tick,
+        time: contest.field().time(),
         seat: 1,
         runner: &contest.field.runners()[1],
         has_rolled_over,
@@ -663,4 +664,47 @@ fn a_driver_can_be_sent_home() {
         }
         assert!(matches!(contest.field().runners()[2].fate(), Fate::Finished(_)) && contest.field().order()[2] == 1);
     }
+}
+
+/// Alone on the grid, the strongest has the throttle down in the first tick, and the weakest 0.2 s later. It is over once
+/// the car is on its way, and a car that is put back begins without it.
+#[test]
+fn getting_away() {
+    use super::pilot::delay;
+    assert!(field_of(100.0, 11, 1).iter().all(|share| delay(*share) == 0) && delay(1.5) == 0);
+    assert!(delay(0.78) == 100 && delay(0.6) == 200 && delay(0.05) == 200);
+    let circuit = oval();
+    for share in [1.0, 0.8, 0.6] {
+        let mut contest = Contest::new(&circuit, &start(&[share], 1)).unwrap();
+        while contest.field().phase() != Phase::Racing {
+            contest.step(&[Order::NONE]);
+        }
+        let late = delay(share);
+        loop {
+            contest.step(&[Order::NONE]);
+            // The order was given before this tick.
+            let given = contest.field().time() - 1;
+            let input = contest.orders()[1].input;
+            let speed = contest.field().runners()[1].snapshot().body.velocity.length();
+            assert!((input.throttle, input.brake) == if given < late { (0.0, 1.0) } else { (1.0, 0.0) }, "{given}");
+            assert!(given < 4_500);
+            if speed >= 19.9 {
+                break;
+            }
+        }
+        let is_launching = |contest: &Contest| contest.pilots[1].as_ref().unwrap().is_launching();
+        assert!(is_launching(&contest));
+        for _ in 0..200 {
+            contest.step(&[Order::NONE]);
+        }
+        assert!(!is_launching(&contest));
+    }
+    // Somebody stands right ahead of it, on its way, so it doesn't push.
+    let mut contest = Contest::new(&circuit, &start(&[1.0], 1)).unwrap();
+    let place = contest.field().runners()[1].place().unwrap();
+    while contest.field().phase() != Phase::Racing {
+        contest.step(&[Order::NONE]);
+    }
+    let ahead = standing(place.distance + 4.5, place.offset);
+    assert!(asked(&mut contest, 0, false, &[ahead]).input.throttle == 0.0);
 }

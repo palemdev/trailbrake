@@ -35,6 +35,20 @@ pub const DASH_WAYS: u32 = 32;
 /// From the middle of a dash's one round end to that of the other, in thicknesses.
 pub const DASH_LENGTH: f64 = 1.5;
 
+/// Radii of the radar, for windows 2160 and 1080 pixels high. In others, it is stretched.
+const RADAR_RADII: [u32; 2] = [300, 150];
+/// The length and the width of a car on the radar, as shares of its radius, and how round its corners are.
+pub const RADAR_CAR: (f64, f64) = (0.3046, 0.1338);
+const CAR_CORNER: f64 = 0.032;
+/// Where the radar's disc gets darker and its warnings end, and where their rim begins, as shares of the radius.
+const RADAR_INNER: f64 = 0.57;
+const RADAR_RIM: f64 = 0.933;
+/// How much fainter the disc is outside of `RADAR_INNER`, and the field of a warning than its rim.
+const DISC_OUTER: f64 = 0.65;
+const FIELD: f64 = 0.2;
+/// In how many steps a car on the radar turns by a quarter. The end of one moves by a hundredth of its radius then.
+const CAR_WAYS: u32 = 32;
+
 /// Clear pixels around each drawing, so that none shows up at the edge of another.
 const MARGIN: u32 = 1;
 
@@ -80,6 +94,20 @@ pub struct Dashes {
     pub cells: Vec<Cell>,
 }
 
+/// The parts of the radar at one size. What is missing of it are mirror images.
+pub struct Radar {
+    pub radius: u32,
+    /// Of the disc: below its middle and to the right. It goes on for one pixel above and to the left, so that no seam
+    /// shows between the quarters where they are stretched.
+    pub quarter: Cell,
+    /// The warning to the right, and the one behind, which is below.
+    pub side: Cell,
+    pub behind: Cell,
+    /// A car that points up, and then one that is turned to the left by one more step each, up to a quarter of a turn. Each
+    /// is in the middle of its cell.
+    pub cars: Vec<Cell>,
+}
+
 /// Where everything is. It comes out the same every time, so whoever draws works it out again and needs no copy.
 pub struct Sheet {
     pub height: u32,
@@ -88,6 +116,7 @@ pub struct Sheet {
     pub discs: Vec<Round>,
     pub dials: Vec<Round>,
     pub dashes: Vec<Dashes>,
+    pub radars: Vec<Radar>,
 }
 
 /// Fills the image in rows.
@@ -174,6 +203,35 @@ fn dashes(shelf: &mut Shelf) -> Vec<Dashes> {
     dashes
 }
 
+/// The angle of a car on the radar, to the left from straight up.
+fn car_angle(way: usize) -> f64 {
+    0.5 * std::f64::consts::PI * way as f64 / CAR_WAYS as f64
+}
+
+fn radars(shelf: &mut Shelf) -> Vec<Radar> {
+    let mut radars = Vec::new();
+    for &radius in &RADAR_RADII {
+        let r = radius as f64;
+        // A quarter of a turn around the axis to the right, from the inner ring to the rim.
+        let (inside, long) = ((RADAR_INNER * r * std::f64::consts::FRAC_1_SQRT_2) as u32, 1.5 * r);
+        let (deep, long) = (radius - inside, 2 * (0.5 * long).ceil() as u32);
+        let side = shelf.put(deep, long);
+        let quarter = shelf.put(radius + 1, radius + 1);
+        let behind = shelf.put(long, deep);
+        radars.push(Radar { radius, quarter, side, behind, cars: Vec::new() });
+    }
+    for radar in &mut radars {
+        let (length, width) = (RADAR_CAR.0 * radar.radius as f64, RADAR_CAR.1 * radar.radius as f64);
+        for way in 0..=CAR_WAYS as usize {
+            let angle = car_angle(way);
+            let (sin, cos) = (angle.sin(), angle.cos());
+            let (across, down) = (length * sin + width * cos, length * cos + width * sin);
+            radar.cars.push(shelf.put(across.ceil() as u32 + 2, down.ceil() as u32 + 2));
+        }
+    }
+    radars
+}
+
 impl Sheet {
     pub fn new() -> Sheet {
         Sheet::visited(&mut NoVisitor)
@@ -191,7 +249,8 @@ impl Sheet {
             sizes.push(size(&mut shelf, capital, true, visitor));
         }
         let dashes = dashes(&mut shelf);
-        Sheet { height: shelf.y + shelf.height, sizes, discs, dials, dashes }
+        let radars = radars(&mut shelf);
+        Sheet { height: shelf.y + shelf.height, sizes, discs, dials, dashes, radars }
     }
 }
 
@@ -269,6 +328,63 @@ impl Image {
             }
         }
     }
+}
+
+/// What the parts of the radar are painted by.
+impl Image {
+    fn radar(&mut self, radar: &Radar) {
+        let radius = radar.radius as f64;
+        // Of a pixel's middle, from the radar's.
+        let Radar { quarter, side, behind, .. } = radar;
+        self.fill(*quarter, |x, y| {
+            let distance = ((x - 1.0) * (x - 1.0) + (y - 1.0) * (y - 1.0)).sqrt();
+            let inner = within(RADAR_INNER * radius - distance);
+            within(radius - distance) * (DISC_OUTER + (1.0 - DISC_OUTER) * inner)
+        });
+        let warning = |along: f64, across: f64| {
+            let distance = (along * along + across * across).sqrt();
+            let ring = within(radius - distance).min(within(distance - RADAR_INNER * radius));
+            // Up to the two diagonals.
+            let is_there = within((along - across.abs()) * std::f64::consts::FRAC_1_SQRT_2);
+            ring.min(is_there) * (FIELD + (1.0 - FIELD) * within(distance - RADAR_RIM * radius))
+        };
+        let (from, half) = ((radar.radius - side.width) as f64, 0.5 * side.height as f64);
+        self.fill(*side, |x, y| warning(from + x, y - half));
+        self.fill(*behind, |x, y| warning(from + y, x - half));
+        for way in 0..radar.cars.len() {
+            self.car(radar.cars[way], radius, car_angle(way));
+        }
+    }
+
+    /// A rectangle with round corners.
+    fn car(&mut self, cell: Cell, radius: f64, angle: f64) {
+        let (sin, cos) = (angle.sin(), angle.cos());
+        let corner = CAR_CORNER * radius;
+        let (length, width) = (0.5 * RADAR_CAR.0 * radius - corner, 0.5 * RADAR_CAR.1 * radius - corner);
+        let (left, top) = (0.5 * cell.width as f64, 0.5 * cell.height as f64);
+        self.fill(cell, |x, y| {
+            // y points down.
+            let (x, y) = (x - left, y - top);
+            let (along, across) = ((x * sin + y * cos).abs() - length, (x * cos - y * sin).abs() - width);
+            let (a, b) = (along.max(0.0), across.max(0.0));
+            let beyond = (a * a + b * b).sqrt() + along.max(across).min(0.0);
+            within(corner - beyond)
+        });
+    }
+
+    /// `share` says how much of a pixel is covered, by the place of its middle in the cell.
+    fn fill(&mut self, cell: Cell, share: impl Fn(f64, f64) -> f64) {
+        for row in 0..cell.height {
+            for column in 0..cell.width {
+                self.cover(cell.x + column, cell.y + row, share(column as f64 + 0.5, row as f64 + 0.5));
+            }
+        }
+    }
+}
+
+/// How much of a pixel is covered whose middle is `depth` inside of an edge.
+fn within(depth: f64) -> f64 {
+    clamp(depth + 0.5, 0.0, 1.0)
 }
 
 /// Where the inner ring of the dial is, as a share of the outer one.
@@ -401,6 +517,9 @@ pub(super) fn paint() -> Letters {
         for way in 0..dashes.cells.len() {
             image.dash(dashes.cells[way], dashes.thickness, way as u32);
         }
+    }
+    for radar in &sheet.radars {
+        image.radar(radar);
     }
     let mut rgba = vec![255; 4 * pixels];
     for i in 0..pixels {

@@ -18,6 +18,7 @@ pub enum Setting {
     Ghost,
     FrameRate,
     WheelForce,
+    Radar,
     Volume,
     EngineVolume,
     TyreVolume,
@@ -29,7 +30,7 @@ pub enum Setting {
     GridPlace,
 }
 
-pub(super) const COUNT: usize = 21;
+pub(super) const COUNT: usize = 22;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -46,6 +47,7 @@ impl Setting {
         Setting::Ghost,
         Setting::FrameRate,
         Setting::WheelForce,
+        Setting::Radar,
         Setting::Volume,
         Setting::EngineVolume,
         Setting::TyreVolume,
@@ -177,6 +179,14 @@ impl Setting {
                 name: "wheel_force",
                 label: "Show the wheel's force",
                 help: "Below the bar for the steering, if you drive with a steering wheel. Red is all that it may give.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Radar => Row {
+                tab: Tab::Display,
+                name: "radar",
+                label: "Show the radar",
+                help: "The cars close to yours. Red is for one beside you, and amber for one behind.",
                 range: Range::Switch,
                 default: 1.0,
             },

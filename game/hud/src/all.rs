@@ -5,8 +5,9 @@
 //! At the bottom right is what the driver does: revs, gear, speed, the aids, brake, throttle and steering. At the
 //! bottom left is what the car does with it: load, slip, temperature and wear of each tyre, and the acceleration. At the top left are the
 //! lap times, with the others on a server below them, and at the top right a map of the track. At the top in the middle is
-//! the gap to the ghost. The rest of the middle stays free but for messages. In a race, the place and the gaps to others
-//! replace the lap times, and the starting lights the gap to the ghost.
+//! the gap to the ghost. Below that, the radar comes and goes with the cars around the player's. The rest of the middle
+//! stays free but for messages. In a race, the place and the gaps to others replace the lap times, and the starting lights
+//! the gap to the ghost.
 
 mod gauges;
 mod lamps;
@@ -17,6 +18,7 @@ mod notice;
 mod number;
 mod race;
 mod race_view;
+mod radar;
 mod revs;
 mod table;
 mod tags;
@@ -35,6 +37,7 @@ use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 pub use number::{clock, short};
 pub use race::{Race, Rival, Sector};
 pub use race_view::{Dot, Lights, RaceView, LAMPS};
+pub use radar::{Nearby, Radar};
 pub use table::{Row, Table};
 pub use tags::Tag;
 
@@ -60,6 +63,7 @@ pub struct Hud {
     finished: Option<Finished>,
     race: Race,
     race_view: Option<RaceView>,
+    radar: Option<Radar>,
     map: Option<Map>,
     lamps: Lamps,
     is_automatic: bool,
@@ -96,6 +100,7 @@ impl Hud {
             finished: None,
             race: Race::NONE,
             race_view: None,
+            radar: None,
             map: None,
             lamps: Lamps::new(),
             is_automatic: false,
@@ -133,6 +138,11 @@ impl Hud {
     /// The race against others, which takes the place of the lap times and of the ghost. Call it once a frame.
     pub fn set_race_view(&mut self, view: Option<RaceView>) {
         self.race_view = view;
+    }
+
+    /// The cars around the player's, until the next call. Without a radar, arrows say in a race who is beside the player.
+    pub fn set_radar(&mut self, radar: Option<Radar>) {
+        self.radar = radar;
     }
 
     /// What the driver has switched on, which is nothing in a new display. It isn't taken from the snapshot, since that
@@ -194,6 +204,9 @@ impl Hud {
         let scale = (height / DESIGN_HEIGHT).min(width / gauges::WIDTH);
         // Below all else, since they belong to the world.
         tags::draw(&mut canvas, &self.tags, scale);
+        if let Some(radar) = &self.radar {
+            radar::draw(&mut canvas, radar, scale);
+        }
         gauges::draw(&mut canvas, self, snapshot, scale);
         if let Some(table) = &self.table {
             table::draw(&mut canvas, table, scale);
@@ -202,7 +215,7 @@ impl Hud {
             gauges::frame_rate(&mut canvas, frames_per_second, scale);
         }
         if let Some(view) = &self.race_view {
-            race_view::draw(&mut canvas, view, self.laps.as_ref(), scale);
+            race_view::draw(&mut canvas, view, self.laps.as_ref(), self.radar.is_none(), scale);
         } else if let Some(times) = &self.laps {
             laps::draw(&mut canvas, times, &self.finished, self.race.rival, scale);
             race::draw(&mut canvas, &self.race, times, scale);
@@ -220,7 +233,8 @@ impl Hud {
             let at_the_sides = self.table.as_ref().map_or(0.0, table::bottom);
             let top = self.draw_notice(&mut canvas, above, at_the_sides, scale);
             if snapshot.is_stalled {
-                messages::stalled(&mut canvas, scale, top, &self.style.throttle);
+                let radar = self.radar.as_ref().map_or(0.0, |radar| scale * radar::bottom(radar, math::divide_or(width, scale, 0.0)));
+                messages::stalled(&mut canvas, scale, top.max(radar), &self.style.throttle);
             }
         }
         canvas.into_quads()

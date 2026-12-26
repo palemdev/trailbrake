@@ -5,7 +5,7 @@ use super::number::{clock, difference, fixed, short};
 use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, GREEN, INK, QUIET};
 use super::tyre::{grip, Grip};
-use super::{Dot, Force, Hud, Lights, Race, RaceView, Rival, Row, Sector, Style, Table, Tag, LAMPS};
+use super::{Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
 use canvas::{Cell, Sheet, Size, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
 use tb_types::{Aids, AidsReport, AxleInfo, Body, CarInfo, ControlInput, Lap, LapTime, LapTimes, Phase, Quad, Ribs, Snapshot, SurfaceKind, Wheel, WHITE};
@@ -1256,4 +1256,185 @@ fn each_arrow_points_away_from_the_car() {
     };
     let (left, right) = (dashes(true), dashes(false));
     assert!(left.0 < left.1 && right.0 == left.1 && right.1 == left.0);
+}
+
+fn nearby(ahead: f64, left: f64) -> Nearby {
+    Nearby { ahead, left, turn: 0.0, solid: 1.0 }
+}
+
+fn quiet(cars: Vec<Nearby>) -> Radar {
+    Radar { cars, left: 0.0, right: 0.0, behind: 0.0 }
+}
+
+/// All warnings, and cars wherever they can be, turned in every way.
+fn surrounded() -> Radar {
+    let mut cars = Vec::new();
+    for i in 0..30 {
+        for j in 0..30 {
+            let (ahead, left) = (i as f64 - 14.5, j as f64 - 14.5);
+            cars.push(Nearby { turn: 0.7 * (i + 3 * j) as f64, ..nearby(ahead, left) });
+        }
+    }
+    Radar { cars, left: 1.0, right: 1.0, behind: 1.0 }
+}
+
+/// What the radar adds to an otherwise bare display.
+fn on_the_radar(radar: Radar, size: (u32, u32)) -> Vec<Quad> {
+    let mut hud = Hud::new(&car(), WHITE);
+    let count = hud.quads(&driving(), Phase::Running, 60.0, size).len();
+    hud.set_radar(Some(radar));
+    let mut shown = hud.quads(&driving(), Phase::Running, 60.0, size);
+    // It is below all else but the names.
+    shown.truncate(shown.len() - count);
+    shown
+}
+
+/// The middle of a quad, from the middle of the window and the top.
+fn middle_of(quad: &Quad, size: (u32, u32)) -> (f64, f64) {
+    ((quad.x + 0.5 * quad.w) as f64 - 0.5 * size.0 as f64, (quad.y + 0.5 * quad.h) as f64)
+}
+
+#[test]
+fn a_radar_needs_a_reason() {
+    assert!(on_the_radar(quiet(Vec::new()), FULL_HD).is_empty());
+    // Too far away, invisible or nowhere.
+    let ghost = Nearby { solid: 0.0, ..nearby(5.0, 0.0) };
+    let lost = Nearby { turn: f64::NAN, ..nearby(5.0, 0.0) };
+    let cars = vec![nearby(12.0, 0.0), nearby(-9.0, 9.0), nearby(f64::NAN, 0.0), nearby(0.0, f64::INFINITY), ghost, lost];
+    assert!(on_the_radar(quiet(cars), FULL_HD).is_empty());
+    for strength in [f64::NAN, f64::NEG_INFINITY, -1.0, 0.0] {
+        assert!(on_the_radar(Radar { left: strength, right: strength, behind: strength, ..quiet(Vec::new()) }, FULL_HD).is_empty());
+    }
+    // The disc, one car and the player's.
+    assert!(on_the_radar(quiet(vec![nearby(6.0, 0.0)]), FULL_HD).len() == 4 + 1 + 1);
+    // A warning comes with the disc and the player's car, also if it is stronger than can be.
+    for strength in [1e-3, 1.0, 1e300, f64::INFINITY] {
+        assert!(on_the_radar(Radar { behind: strength, ..quiet(Vec::new()) }, FULL_HD).len() == 4 + 1 + 1);
+    }
+}
+
+#[test]
+fn cars_are_on_the_radar_where_they_are_on_the_road() {
+    for (size, pixels) in [(FULL_HD, 150.0 / 13.0), ((3840, 2160), 300.0 / 13.0)] {
+        let own = 250.0 * size.1 as f64 / 1080.0;
+        for (ahead, left) in [(6.0, 0.0), (-6.0, 0.0), (0.0, 2.5), (0.0, -2.5), (4.0, 3.0), (-3.0, -5.0)] {
+            let shown = on_the_radar(quiet(vec![nearby(ahead, left)]), size);
+            let (x, y) = middle_of(&shown[4], size);
+            // Ahead is up, and a car to the left is on the left.
+            assert!(near(x, -left * pixels, 0.1) && near(y, own - ahead * pixels, 0.1), "{x} {y}");
+            let (x, y) = middle_of(&shown[5], size);
+            assert!(near(x, 0.0, 0.1) && near(y, own, 0.1), "{x} {y}");
+        }
+    }
+}
+
+#[test]
+fn each_warning_is_on_its_side() {
+    let place = |left: f64, right: f64, behind: f64| {
+        let shown = on_the_radar(Radar { left, right, behind, ..quiet(Vec::new()) }, FULL_HD);
+        assert!(shown.len() == 4 + 1 + 1);
+        (middle_of(&shown[4], FULL_HD), shown[4].colour)
+    };
+    let ((left, height), red) = place(1.0, 0.0, 0.0);
+    assert!(left < -90.0 && near(height, 250.0, 0.6) && red[0] > 0.9 && red[1] < 0.1);
+    let ((right, height), colour) = place(0.0, 1.0, 0.0);
+    assert!(near(right, -left, 0.01) && near(height, 250.0, 0.6) && colour == red);
+    let ((middle, height), amber) = place(0.0, 0.0, 1.0);
+    assert!(near(middle, 0.0, 0.01) && height > 340.0 && height < 400.0 && amber[1] > 0.3);
+    // A weaker one is fainter, by as much.
+    let ((_, _), faint) = place(0.25, 0.0, 0.0);
+    assert!(near(faint[3] as f64, 0.25 * red[3] as f64, 1e-6) && faint[..3] == red[..3]);
+}
+
+#[test]
+fn cars_fade_before_they_would_leave_the_disc() {
+    let solid = |distance: f64| {
+        let shown = on_the_radar(quiet(vec![nearby(0.6 * distance, 0.8 * distance)]), FULL_HD);
+        // The car, the player's, and the disc, which all come and go together.
+        shown.get(4).map_or((0.0, 0.0, 0.0), |car| (car.colour[3], shown[5].colour[3], shown[0].colour[3]))
+    };
+    assert!(solid(8.0).0 == 1.0 && solid(11.0) == (0.0, 0.0, 0.0));
+    let mut before = solid(8.0);
+    for i in 0..300 {
+        let now = solid(8.0 + 0.01 * i as f64);
+        assert!(now.0 <= before.0 && before.0 - now.0 < 0.006 && now.0 == now.1 && now.2 <= before.2);
+        before = now;
+    }
+    // Two cars far away are no more reason for a disc than one.
+    let two = on_the_radar(quiet(vec![nearby(9.8, 0.0), nearby(-9.8, 0.0)]), FULL_HD);
+    let one = on_the_radar(quiet(vec![nearby(9.8, 0.0)]), FULL_HD);
+    assert!(two[0].colour == one[0].colour);
+}
+
+#[test]
+fn nothing_leaves_the_disc() {
+    for size in WINDOWS {
+        let shown = on_the_radar(surrounded(), size);
+        if size.0 < 320 || size.1 < 180 {
+            // There may be room for a part of it.
+            assert!(shown.iter().all(|quad| is_fine(quad, size)));
+            continue;
+        }
+        assert!(shown.len() > 4 + 3 + 200 + 1);
+        let (x, y) = ((shown[0].x + shown[0].w) as f64, (shown[0].y + shown[0].h) as f64);
+        let radius = shown[0].w as f64;
+        for quad in &shown {
+            assert!(is_fine(quad, size));
+        }
+        // The corners of a car, which are inside of its quad.
+        let metre = radius / 13.0;
+        for quad in &shown[7..] {
+            let (across, down) = ((quad.x + 0.5 * quad.w) as f64 - x, (quad.y + 0.5 * quad.h) as f64 - y);
+            let reach = 0.5 * (3.96f64 * 3.96 + 1.74 * 1.74).sqrt() * metre;
+            assert!((across * across + down * down).sqrt() + reach <= radius + 0.01, "{size:?}");
+        }
+    }
+}
+
+/// With all lights, a notice of three lines, the table of a server, and a stalled engine.
+#[test]
+fn only_a_notice_covers_the_front_of_the_radar() {
+    for size in WINDOWS.into_iter().chain([(1280, 720), (3440, 1440), (1024, 768), (1000, 1000), (1183, 1080), (1185, 1080)]) {
+        if size.0 < 320 || size.1 < 180 {
+            continue;
+        }
+        let radar = on_the_radar(surrounded(), size);
+        let (disc, own) = (&radar[0], &radar[radar.len() - 1]);
+        let whole = Quad::plain(disc.x, disc.y, 2.0 * disc.w, 2.0 * disc.h, INK);
+        // From the front of the player's car on.
+        let rear = Quad::plain(disc.x, own.y, 2.0 * disc.w, disc.y + 2.0 * disc.h - own.y, INK);
+        for is_race in [false, true] {
+            for has_notice in [false, true] {
+                let mut hud = full();
+                // There is no ghost where there are other cars.
+                hud.set_race(Race::NONE);
+                if is_race {
+                    hud.set_race_view(Some(running(Lights::Red(3))));
+                }
+                if !has_notice {
+                    hud.set_notice(None);
+                }
+                hud.set_radar(Some(surrounded()));
+                let mut snapshot = driving();
+                snapshot.is_stalled = true;
+                let shown = hud.quads(&snapshot, Phase::Running, 60.0, size);
+                for quad in &shown[radar.len()..] {
+                    assert!(!meet(quad, &rear), "{size:?} {is_race} {has_notice} {quad:?} {rear:?}");
+                    assert!(has_notice || !meet(quad, &whole), "{size:?} {quad:?} {whole:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn arrows_are_for_those_without_a_radar() {
+    let count = |radar: Option<Radar>| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_race_view(Some(running(Lights::None)));
+        hud.set_radar(radar);
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        shown.iter().filter(|q| q.colour == AMBER && q.y > 500.0 && q.y < 580.0 && q.x > 400.0 && q.x < 1500.0).count()
+    };
+    assert!(count(None) == 4 && count(Some(quiet(Vec::new()))) == 0 && count(Some(surrounded())) == 0);
 }

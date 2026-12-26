@@ -1,5 +1,6 @@
 //! From how the race is to what the display shows of it.
 
+use crate::nearby;
 use crate::painter::livery;
 use hud::{Dot, Lights, RaceView, LAMPS};
 use math::clamp;
@@ -15,11 +16,6 @@ const LONGEST: f64 = 1e6;
 const LAMP: u64 = 500;
 /// How long the display says that the race goes on, in ticks.
 const GO: u64 = 1500;
-/// Another car is beside the player's if their centres are at most so far apart, along the car and across, in m.
-const ALONG: f64 = 4.5;
-const ACROSS: f64 = 6.0;
-const ABOVE: f64 = 2.5;
-
 /// When one car was where.
 #[derive(Clone, Default)]
 struct Trail {
@@ -103,7 +99,7 @@ impl Standings {
                 behind = time_of(race.player, car.metres).map(|then| (time - then).max(0.0) * DT);
             }
         }
-        let is_beside = |side: f64| others.iter().any(|other| beside(own, &other.latest) == Some(side));
+        let is_beside = |side: f64| others.iter().any(|other| nearby::beside(own, &other.latest) == Some(side));
         RaceView {
             lights: match self.lit_since {
                 Some(since) => Lights::Red((1 + (own.tick - since) / LAMP).min(LAMPS as u64) as u32),
@@ -125,13 +121,6 @@ impl Standings {
                 .collect(),
         }
     }
-}
-
-/// On which side of the player's car this one is, 1 for the left and -1 for the right, or `None` if it isn't beside it.
-fn beside(own: &Snapshot, other: &Snapshot) -> Option<f64> {
-    let apart = own.body.orientation.inverse().rotate(other.body.position - own.body.position);
-    let is_near = apart.x.abs() < ALONG && apart.y.abs() < ACROSS && apart.z.abs() < ABOVE;
-    if is_near { Some(if apart.y > 0.0 { 1.0 } else { -1.0 }) } else { None }
 }
 
 #[cfg(test)]

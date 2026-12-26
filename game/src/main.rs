@@ -8,6 +8,7 @@ mod game;
 mod loading;
 mod looks;
 mod measure;
+mod nearby;
 mod notice;
 mod online;
 mod options;

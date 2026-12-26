@@ -1,5 +1,5 @@
-use super::{cleaned, face, letters, wrapped, Canvas, Sheet, WIDTH};
-use tb_types::WHITE;
+use super::{cleaned, face, letters, wrapped, Canvas, Letters, Quarter, Sheet, RADAR_CAR, WIDTH};
+use tb_types::{Quad, WHITE};
 
 const LONG: &str = "content/cars/roadster.car, line 143: the front spring has to be between 1000 and 1000000 N/m, and it \
     is 12. The car stays as it was, so go on driving, or mend the file and read it once more. There is more to say about \
@@ -33,7 +33,11 @@ fn every_drawing_is_in_the_image_and_apart_from_the_others() {
     for round in &sheet.dials {
         cells.push(round.cell);
     }
-    assert!(cells.len() == 18 * 94 + 9 * 13 + 14 + 12 + 6 * 32);
+    for radar in &sheet.radars {
+        cells.extend([radar.quarter, radar.side, radar.behind]);
+        cells.extend(radar.cars.iter().copied());
+    }
+    assert!(cells.len() == 18 * 94 + 9 * 13 + 14 + 12 + 6 * 32 + 2 * (3 + 33));
     for cell in &cells {
         // A clear frame around each, and something fully covered in it.
         for x in cell.x - 1..cell.x + cell.width + 1 {
@@ -114,5 +118,115 @@ fn text_that_is_made_to_fit_does() {
                 assert!(fitting <= capital && canvas.measure(text, fitting) <= width + 0.5);
             }
         }
+    }
+}
+
+/// How much of the pixel whose middle is here is covered by the last of the quads that reaches it, as the graphics card
+/// works it out: between the four nearest pixels of the image, and backwards where a quad is mirrored.
+fn covered(image: &Letters, quads: &[Quad], x: f64, y: f64) -> f64 {
+    let alpha = |x: f64, y: f64| image.rgba[(y as usize * WIDTH as usize + x as usize) * 4 + 3] as f64 / 255.0;
+    let mut found = 0.0;
+    for quad in quads {
+        let (across, down) = ((x - quad.x as f64) / quad.w as f64, (y - quad.y as f64) / quad.h as f64);
+        if across >= 0.0 && across < 1.0 && down >= 0.0 && down < 1.0 {
+            let (u0, u1, v0, v1) = (quad.u0 as f64, quad.u1 as f64, quad.v0 as f64, quad.v1 as f64);
+            let u = (u0 + across * (u1 - u0)) * WIDTH as f64 - 0.5;
+            let v = (v0 + down * (v1 - v0)) * image.height as f64 - 0.5;
+            let (left, top) = (u.floor(), v.floor());
+            let (a, b) = (u - left, v - top);
+            let above = (1.0 - a) * alpha(left, top) + a * alpha(left + 1.0, top);
+            let below = (1.0 - a) * alpha(left, top + 1.0) + a * alpha(left + 1.0, top + 1.0);
+            found = (1.0 - b) * above + b * below;
+        }
+    }
+    found
+}
+
+fn drawn(sheet: &Sheet, draw: impl Fn(&mut Canvas<'_>)) -> Vec<Quad> {
+    let mut canvas = Canvas::new(sheet, WHITE, 1000.0, 1000.0);
+    draw(&mut canvas);
+    canvas.into_quads()
+}
+
+#[test]
+fn the_radar_is_round_and_has_no_seams() {
+    let (sheet, image) = (Sheet::new(), letters());
+    for radius in [40.0, 103.0, 150.0, 200.0, 300.0, 400.0] {
+        let quads = drawn(&sheet, |canvas| canvas.radar(500.0, 500.0, radius, [1.0; 4]));
+        assert!(quads.len() == 4);
+        for i in 0..200 {
+            let angle = 0.0314159 * i as f64;
+            let (sin, cos) = (angle.sin(), angle.cos());
+            let at = |share: f64| covered(&image, &quads, 500.0 + share * radius * cos, 500.0 + share * radius * sin);
+            // Even inside and outside of the ring, also where the quarters meet.
+            assert!((at(0.02) - 1.0).abs() < 0.01 && (at(0.5) - 1.0).abs() < 0.01, "{radius} {i}");
+            assert!((at(0.65) - 0.65).abs() < 0.01 && (at(0.95) - 0.65).abs() < 0.01, "{radius} {i} {}", at(0.95));
+            // The edge is soft over one pixel of the image, which may be stretched.
+            assert!(at(1.0 + 3.0 / radius) == 0.0);
+        }
+    }
+}
+
+#[test]
+fn each_warning_is_a_quarter_of_the_rim() {
+    let (sheet, image) = (Sheet::new(), letters());
+    // Where it is, clockwise from the right.
+    for (quarter, middle) in [(Quarter::Right, 0.0), (Quarter::Behind, 90.0), (Quarter::Left, 180.0)] {
+        for radius in [103.0, 150.0, 260.0, 300.0] {
+            let quads = drawn(&sheet, |canvas| canvas.warning(500.0, 500.0, radius, quarter, [1.0; 4]));
+            assert!(quads.len() == 1);
+            for i in 0..72 {
+                let angle = (5.0 * i as f64 + 2.5).to_radians();
+                let (sin, cos) = (angle.sin(), angle.cos());
+                let at = |share: f64| covered(&image, &quads, 500.0 + share * radius * cos, 500.0 + share * radius * sin);
+                let away = ((5.0 * i as f64 + 2.5 - middle + 180.0).rem_euclid(360.0) - 180.0).abs();
+                let is_there = away < 45.0;
+                let (field, rim) = if is_there { (0.2, 1.0) } else { (0.0, 0.0) };
+                assert!((at(0.75) - field).abs() < 0.02, "{quarter:?} {radius} {away} {}", at(0.75));
+                assert!((at(0.965) - rim).abs() < 0.02, "{quarter:?} {radius} {away} {}", at(0.965));
+                assert!(at(0.5) == 0.0 && at(1.0 + 3.0 / radius) == 0.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_car_on_the_radar_points_where_it_is_turned_to() {
+    let (sheet, image) = (Sheet::new(), letters());
+    for radius in [103.0, 150.0, 300.0] {
+        let (length, width) = (RADAR_CAR.0 * radius, RADAR_CAR.1 * radius);
+        for degrees in (-720..720).step_by(7) {
+            let turn = (degrees as f64).to_radians();
+            let quads = drawn(&sheet, |canvas| canvas.car(500.0, 500.0, radius, turn, [1.0; 4]));
+            assert!(quads.len() == 1);
+            // Up is ahead, and an angle to the left is positive.
+            let (sin, cos) = (turn.sin(), turn.cos());
+            let at = |ahead: f64, left: f64| {
+                covered(&image, &quads, 500.0 - ahead * sin - left * cos, 500.0 - ahead * cos + left * sin)
+            };
+            for (ahead, left) in [(0.0, 0.0), (0.42, 0.0), (-0.42, 0.0), (0.0, 0.38), (0.0, -0.38)] {
+                assert!(at(ahead * length, left * width) > 0.95, "{radius} {degrees} {ahead} {left}");
+            }
+            for (ahead, left) in [(0.6, 0.0), (-0.6, 0.0), (0.0, 0.7), (0.0, -0.7), (0.54, 0.54), (-0.54, 0.54)] {
+                assert!(at(ahead * length, left * width) < 0.05, "{radius} {degrees} {ahead} {left}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_radar_of_no_size_or_number_is_not_drawn() {
+    let sheet = Sheet::new();
+    for radius in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let quads = drawn(&sheet, |canvas| {
+            canvas.radar(500.0, 500.0, radius, [1.0; 4]);
+            canvas.warning(500.0, 500.0, radius, Quarter::Left, [1.0; 4]);
+            canvas.car(500.0, 500.0, radius, 0.0, [1.0; 4]);
+        });
+        assert!(quads.is_empty());
+    }
+    // A direction that isn't a number is straight on, and one that is enormous is some direction.
+    for turn in [f64::NAN, f64::INFINITY, 1e300, -1e300] {
+        assert!(drawn(&sheet, |canvas| canvas.car(500.0, 500.0, 150.0, turn, [1.0; 4])).len() == 1);
     }
 }

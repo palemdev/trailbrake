@@ -1,7 +1,7 @@
 //! A list of rectangles that grows, and the measures that put them on whole pixels.
 
 use super::face;
-use super::sheet::{Cell, Dashes, Round, Sheet, Size, WIDTH};
+use super::sheet::{Cell, Dashes, Radar, Round, Sheet, Size, WIDTH};
 use tb_types::{Quad, Texture};
 
 /// Linear red, green and blue, and how opaque.
@@ -30,6 +30,14 @@ pub enum Align {
     Left,
     Centre,
     Right,
+}
+
+/// Where the radar warns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quarter {
+    Left,
+    Right,
+    Behind,
 }
 
 /// Units of the design, which are pixels in a window 1080 pixels high, turned into this window's pixels.
@@ -105,18 +113,28 @@ impl<'a> Canvas<'a> {
 
     /// The part of the image in `cell`, stretched over `place`.
     fn picture(&mut self, place: Area, cell: Cell, colour: Colour) {
+        self.mirrored(place, cell, false, false, colour);
+    }
+
+    /// The same with left and right swapped, or above and below.
+    fn mirrored(&mut self, place: Area, cell: Cell, swaps_sides: bool, swaps_ends: bool, colour: Colour) {
         let Some(seen) = self.visible(place) else {
             return;
         };
         let (across, down) = (cell.width as f64 / place.w, cell.height as f64 / place.h);
         let (left, top) = (cell.x as f64 + (seen.x - place.x) * across, cell.y as f64 + (seen.y - place.y) * down);
+        let (mut right, mut bottom) = (left + seen.w * across, top + seen.h * down);
+        let (mut left, mut top) = (left, top);
+        if swaps_sides {
+            let sum = (2 * cell.x + cell.width) as f64;
+            (left, right) = (sum - left, sum - right);
+        }
+        if swaps_ends {
+            let sum = (2 * cell.y + cell.height) as f64;
+            (top, bottom) = (sum - top, sum - bottom);
+        }
         let (width, height) = (WIDTH as f64, self.sheet.height as f64);
-        let part = [
-            (left / width) as f32,
-            (top / height) as f32,
-            ((left + seen.w * across) / width) as f32,
-            ((top + seen.h * down) / height) as f32,
-        ];
+        let part = [(left / width) as f32, (top / height) as f32, (right / width) as f32, (bottom / height) as f32];
         let place = [seen.x as f32, seen.y as f32, seen.w as f32, seen.h as f32];
         self.quads.push(Quad::textured(place, part, colour, self.letters));
     }
@@ -160,6 +178,59 @@ impl<'a> Canvas<'a> {
             self.picture(area(x - radius, y - radius, 2.0 * radius, 2.0 * radius), round.cell, colour);
         }
         radius
+    }
+
+    /// The radar's disc, which is fainter towards its edge. It is sharpest on whole pixels.
+    pub fn radar(&mut self, x: f64, y: f64, radius: f64, colour: Colour) {
+        let Some(radar) = self.radar_for(radius) else { return };
+        // Without the pixel beyond the middle.
+        let Cell { x: left, y: top, width, height } = radar.quarter;
+        let cell = Cell { x: left + 1, y: top + 1, width: width - 1, height: height - 1 };
+        for (is_left, is_above) in [(true, true), (false, true), (true, false), (false, false)] {
+            let place = area(if is_left { x - radius } else { x }, if is_above { y - radius } else { y }, radius, radius);
+            self.mirrored(place, cell, is_left, is_above, colour);
+        }
+    }
+
+    /// A quarter of the rim of the radar around `x` and `y`, with a fainter field inside of it.
+    pub fn warning(&mut self, x: f64, y: f64, radius: f64, quarter: Quarter, colour: Colour) {
+        let Some(radar) = self.radar_for(radius) else { return };
+        let scale = radius / radar.radius as f64;
+        let cell = if quarter == Quarter::Behind { radar.behind } else { radar.side };
+        let (w, h) = (scale * cell.width as f64, scale * cell.height as f64);
+        let place = match quarter {
+            Quarter::Left => area(x - radius, y - 0.5 * h, w, h),
+            Quarter::Right => area(x + radius - w, y - 0.5 * h, w, h),
+            Quarter::Behind => area(x - 0.5 * w, y + radius - h, w, h),
+        };
+        self.mirrored(place, cell, quarter == Quarter::Left, false, colour);
+    }
+
+    /// A car with its middle at `x` and `y`, on a radar of this radius. It points up, turned to the left by `turn` in rad.
+    pub fn car(&mut self, x: f64, y: f64, radius: f64, turn: f64, colour: Colour) {
+        let Some(radar) = self.radar_for(radius) else { return };
+        // Its two ends look the same, so half a turn changes nothing.
+        let quarters = turn / std::f64::consts::FRAC_PI_2;
+        let quarters = quarters - 2.0 * (0.5 * quarters).round();
+        let steps = radar.cars.len().saturating_sub(1);
+        // What isn't a number becomes 0.
+        let way = (quarters.abs() * steps as f64).round() as usize;
+        let Some(cell) = radar.cars.get(way.min(steps)).copied() else { return };
+        let scale = radius / radar.radius as f64;
+        let (w, h) = (scale * cell.width as f64, scale * cell.height as f64);
+        self.mirrored(area(x - 0.5 * w, y - 0.5 * h, w, h), cell, quarters < 0.0, false, colour);
+    }
+
+    /// The smallest that is at least as large, or the largest.
+    fn radar_for(&self, radius: f64) -> Option<&'a Radar> {
+        let sheet: &'a Sheet = self.sheet;
+        let mut found = None;
+        for radar in &sheet.radars {
+            if found.is_none() || radar.radius as f64 >= radius {
+                found = Some(radar);
+            }
+        }
+        found.filter(|_| radius > 0.0 && radius.is_finite())
     }
 
     /// A rectangle with round corners.

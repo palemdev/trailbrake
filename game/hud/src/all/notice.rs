@@ -16,6 +16,20 @@ const NARROWEST: f64 = 440.0;
 /// Between the panel's left edge and the text, with the mark in it.
 const INDENT: f64 = 28.0;
 
+/// Between the laps and the map, or below them in a narrow window.
+fn beside() -> f64 {
+    laps::WIDTH.max(map::WIDTH) + 2.0 * MARGIN
+}
+
+fn room_at_top(width: f64) -> f64 {
+    width - 2.0 * beside() - INDENT - PAD
+}
+
+/// Whether there is room for it at the top of a window of this width, in units of the design.
+pub(super) fn is_at_top(width: f64) -> bool {
+    room_at_top(width) >= NARROWEST
+}
+
 /// `above` is how far down the top of the window is taken in the middle, and `at_the_sides` there, in units of the design. Gives the place in the window below the
 /// notice, in pixels from the top.
 pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, above: f64, at_the_sides: f64, scale: f64) -> f64 {
@@ -23,13 +37,11 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, above: f64, at_the_sides
     if !(scale > 0.0) {
         return 0.0;
     }
-    // Between the laps and the map if there is room, and else below them.
-    let beside = laps::WIDTH.max(map::WIDTH) + 2.0 * MARGIN;
-    let between = window.w / scale - 2.0 * beside - INDENT - PAD;
-    let (room, top) = if between >= NARROWEST {
-        (between, above.max(0.0) + if above > 0.0 { GAP } else { MARGIN })
+    let width = window.w / scale;
+    let (room, top) = if is_at_top(width) {
+        (room_at_top(width), above.max(0.0) + if above > 0.0 { GAP } else { MARGIN })
     } else {
-        (window.w / scale - 2.0 * MARGIN - INDENT - PAD, laps::BOTTOM.max(map::BOTTOM).max(at_the_sides) + MARGIN)
+        (width - 2.0 * MARGIN - INDENT - PAD, laps::BOTTOM.max(map::BOTTOM).max(at_the_sides) + MARGIN)
     };
     let capital = scale * TEXT;
     let lines = wrapped(canvas, text, capital, scale * room.min(WIDEST), LINES);

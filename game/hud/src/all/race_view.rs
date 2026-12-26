@@ -65,9 +65,12 @@ pub(super) const LIGHTS_BOTTOM: f64 = MARGIN + LIGHTS_HEIGHT;
 const ASIDE: f64 = 430.0;
 const ARROW: f64 = 30.0;
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, scale: f64) {
+pub(super) fn draw(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, has_arrows: bool, scale: f64) {
     panel(canvas, view, times, scale);
     lights(canvas, view.lights, scale);
+    if !has_arrows {
+        return;
+    }
     let window = canvas.window();
     // Right of the panel on the left, which reaches down to the middle on a full server.
     let free = 0.5 * window.w - scale * (MARGIN + laps::WIDTH + 8.0 + ARROW);

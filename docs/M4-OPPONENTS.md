@@ -200,7 +200,7 @@ A race gets a kind of file of its own. Single drives stay in format 4, so old re
 - **Shadows:** each car goes into every map that it reaches, by `Shadows::flags`. The smallest map alone counts within 8 m of the player, so a car beside them would have no shadow otherwise. The dark patch gets room for the four nearest cars.
 - **Glass** of all cars is drawn from the furthest to the nearest. All cars of an image are from the same tick, each with its own epoch, so one that is put back doesn't slide across the picture.
 - **Sound:** the three loudest opponents get a simplified voice, by distance. A voice changes to another car only if that one is clearly louder, and fades in between. It stays mono in M4.
-- **Display:** the starting lights, place, lap, gaps to the car ahead and behind, dots on the map, and an arrow at the side when a car is beside the player. `game/src` turns the race's state into what `hud` shows, since `hud` doesn't know `sim`.
+- **Display:** the starting lights, place, lap, gaps to the car ahead and behind, dots on the map, and an arrow at the side when a car is beside the player. Since 2026-12-26 the [radar](RADAR.md) shows that instead, unless the player switches it off. `game/src` turns the race's state into what `hud` shows, since `hud` doesn't know `sim`.
 
 ## 4. Steps
 

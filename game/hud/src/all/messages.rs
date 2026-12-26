@@ -11,7 +11,8 @@ fn scale_for(canvas: &Canvas<'_>, scale: f64, top: f64, width: f64, height: f64)
     scale.max(0.75).min(window.w / width).min((window.h - top).max(0.0) / height)
 }
 
-/// The starter turns the engine while the throttle is pressed, and `throttle` says where that is. `top` is where a notice ends, or 0.
+/// The starter turns the engine while the throttle is pressed, and `throttle` says where that is. `top` is where a notice or the
+/// radar ends, or 0.
 pub(super) fn stalled(canvas: &mut Canvas<'_>, scale: f64, top: f64, throttle: &str) {
     let (width, height) = (480.0, 104.0);
     let scale = scale_for(canvas, scale, top, width + 32.0, 3.0 * height);

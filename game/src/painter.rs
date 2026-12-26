@@ -9,6 +9,7 @@ use track::{post_for, Post, Track};
 use view::{Angle, Ghost, Other, Picture, Placed, Viewer, World};
 
 use crate::bodywork::{Body, CarShapes};
+use crate::nearby;
 use crate::online;
 
 /// In the order of `Setting::Camera`.
@@ -60,6 +61,8 @@ pub struct Painter {
     posts: Vec<Post>,
     /// Of every display.
     pub style: Style,
+    /// The player wants to see the radar.
+    pub has_radar: bool,
 }
 
 /// What one frame shows.
@@ -89,6 +92,7 @@ impl Painter {
             outline: Vec::new(),
             posts: Vec::new(),
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
+            has_radar: true,
         };
         painter.own.set_up(&painter.scenery, &painter.outline);
         Ok(painter)
@@ -248,6 +252,7 @@ impl Painter {
         look.hud.set_laps(seen.laps, Some(seen.reading.details.laps));
         look.hud.set_race(seen.race);
         look.hud.set_race_view(seen.race_view.clone());
+        look.hud.set_radar(if self.has_radar { Some(nearby::radar(latest, seen.others)) } else { None });
         look.hud.set_aids(seen.aids, latest);
         look.hud.set_automatic(seen.is_automatic);
         look.hud.set_force(seen.force);

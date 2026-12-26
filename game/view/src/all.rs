@@ -27,7 +27,7 @@ mod tests;
 mod wheel;
 
 use camera::{Eye, Lens};
-use car::{Drawn, Look, CASTS};
+use car::{Drawn, Look};
 use feel::Feel;
 use follow::Follow;
 use landmarks::Landmark;
@@ -323,7 +323,8 @@ impl Viewer {
         let lens = camera::lens(eye.field, size);
         let has_scenery = !self.scenery.is_empty();
         let foot = vec3(pose.body.position.x, pose.body.position.y, below.point.z);
-        let shadows = Shadows::new(foot, &eye, self.tripod.is_none() && self.post.is_some());
+        let cabin = self.is_inside().then_some((&pose.body, self.shapes.places.eye));
+        let shadows = Shadows::new(foot, &eye, self.tripod.is_none() && self.post.is_some(), cabin);
         let (middle, half) = body::underside_of(&self.car);
         let orientation = pose.body.orientation;
         let middle = pose.body.position - eye.position + orientation.rotate(middle);
@@ -335,6 +336,11 @@ impl Viewer {
             draws: self.draws(pose, latest, &others, &eye, &lens, &shadows),
             lines: if has_scenery { Vec::new() } else { ground::grid(&eye, lens.pixels, pose.body.velocity) },
         }
+    }
+
+    /// Whether one looks through the driver's eyes.
+    fn is_inside(&self) -> bool {
+        self.tripod.is_none() && self.post.is_none() && self.angle == Angle::Cockpit
     }
 
     fn draws(
@@ -353,10 +359,10 @@ impl Viewer {
             draws.push(Draw::new(self.world.ground, place::matrix(&still(vec3(0.0, 0.0, -eye.position.z))), WHITE));
         }
         // From their own eyes, only the driver's shadow shows.
-        let is_inside = self.tripod.is_none() && self.post.is_none() && self.angle == Angle::Cockpit;
-        let driver = if is_inside { CASTS | Draw::UNSEEN } else { CASTS };
+        let flags = shadows.of_player();
+        let driver = if self.is_inside() { flags | Draw::UNSEEN } else { flags };
         let livery = self.livery.unwrap_or(self.shapes.livery);
-        let look = Look { flags: CASTS, driver, tint: WHITE, livery, is_far: false, rim: self.rim };
+        let look = Look { flags, driver, tint: WHITE, livery, is_far: false, rim: self.rim };
         car::draws(&mut draws, &self.shapes, &[Drawn { pose, latest, look }], eye.position);
         others::draws(&mut draws, &self.other_shapes, others, eye.position);
         if self.scenery.is_empty() {

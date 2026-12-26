@@ -8,6 +8,7 @@ Each release has a section here, the newest first, written for the people who te
 - **Race on a server even if few people come.** Whoever runs one can write `opponents = yes` in `server.txt`. The computer's drivers then take the free places in each race, and one player is enough to start one. `strength` says how quick they are.
 - Whoever joins during a race still gets in and watches, as before.
 - All need the new version, the server too.
+- **The dashboard no longer flickers** in the driver's view. Its shadows are sharp and stand still now, also on low quality.
 
 I'd like to know: do the computer's cars drive smoothly on your screen, and is it fun to race them together with others? And does the radar warn you early enough?
 

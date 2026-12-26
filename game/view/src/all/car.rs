@@ -12,8 +12,6 @@ const STEERING_RATIO: f64 = 12.0;
 const MOST_STEERING: f64 = 7.0;
 /// Below this, a foot only rests on the pedal.
 const BRAKING: f64 = 0.02;
-/// The player's car is in the smallest shadow map, which goes with it.
-pub(super) const CASTS: u32 = Draw::MAPS[0];
 
 /// What a shape is of a car. The axes are the car's: x forward, y left, z up. The origin is the body's centre of mass
 /// unless something else is said.

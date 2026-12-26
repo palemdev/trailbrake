@@ -107,7 +107,7 @@ One agent, on this branch. Each step ends with `tools/macos/check`.
 | One car close behind, four runs each | 4.4 to 6.4 ms | 4.0 to 5.0 ms |
 | Eleven cars close behind, two runs each | 5.3 ms | 4.0 to 4.1 ms |
 
-So it adds about 1.2 ms with eleven cars. With one car it is somewhere from 0 to 1.4 ms, which has to be measured again on an idle Mac.
+So it adds about 1.2 ms with eleven cars. With one car the four pairs differ by -0.4 to 2.4 ms, which says too little about the limit of 1.5 ms. That has to be measured again on an idle Mac.
 
 **To try in step 5:** a race from the front of the grid, in the cockpit and from behind the car. Do you see early enough who attacks, and on which side? Is the mirror large enough, or in the way? Is the smaller radar still easy to read? Does the game stay smooth with 11 opponents?
 

@@ -35,7 +35,7 @@ void main() {
     }
     vec3 light;
     if (material == TB_MATERIAL_SKY) {
-        light = sky(direction) + sun_disc(direction);
+        light = clouded(sky(direction), direction, 5) + sun_disc(direction);
     } else if (material == TB_MATERIAL_GLOW) {
         light = colour.rgb;
     } else {

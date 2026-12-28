@@ -24,7 +24,7 @@ use tb_types::{Aids, DT};
 
 const OFF: &str = "The player has switched the agent off.";
 const NEWER: &str = "A newer one took its place.";
-const RACES: &str = "The player is in a race or online, where there are no exercises.";
+const RACES: &str = "The player is in a race, a race weekend or online, where there are no exercises.";
 
 /// What the player reads of an exercise.
 #[derive(Clone)]
@@ -204,7 +204,7 @@ impl Game<'_> {
     }
 
     fn has_no_exercises(&self) -> bool {
-        self.is_race || self.is_show || self.is_online
+        self.is_race || self.is_show || self.is_online || self.weekend.is_some()
     }
 
     fn take_plan(&mut self, name: String, plan: Plan, now: &Now) {

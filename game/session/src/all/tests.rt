@@ -1090,6 +1090,8 @@ fn each_lap_is_noted_once_and_before_the_next_car() {
     // The note of a lap comes right after the sample at the line.
     let at = all.iter().position(|note| matches!(note, Note::Lap(_))).unwrap();
     assert!(matches!(all[at - 1], Note::Sample { sample, .. } if sample.time == laps[0].end));
+    // The next one begins with it, and the first began at the line.
+    assert!(all[at + 1] == Note::Begun && all.iter().filter(|note| **note == Note::Begun).count() == 3);
 }
 
 #[test]
@@ -1104,7 +1106,7 @@ fn a_lap_that_ends_as_another_car_comes_is_the_old_cars() {
     stage.run_to(stage.wakes);
     let all = notes(&mut stage);
     let count = all.len();
-    assert!(matches!(all[count - 3], Note::Lap(_)) && all[count - 2] == Note::Jump(Jump::Reload));
+    assert!(matches!(all[count - 4], Note::Lap(_)) && all[count - 3] == Note::Begun && all[count - 2] == Note::Jump(Jump::Reload));
     assert!(matches!(all[count - 1], Note::Sample { sample, is_break: true } if sample.lap == Lap::None));
     // Its laps count from none too.
     carry(&mut stage, 0, 3_600);

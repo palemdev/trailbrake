@@ -25,6 +25,8 @@ pub enum Note {
     Sample { sample: Sample, is_break: bool },
     /// It ended with the sample before this note.
     Lap(Lapped),
+    /// A lap begins, right after the note of the one before if that got a time.
+    Begun,
     /// The car hit a wall, however lightly.
     Hit(Hit),
     /// About an exercise. While one runs, this and `Piece` are all the notes, so its attempts are neither in the drive nor
@@ -145,6 +147,7 @@ impl Notebook {
             }
         }
         if matches!(laps.lap, Lap::Timed { ticks: 0, .. }) {
+            self.fresh.push(Note::Begun);
             self.forget_the_lap();
         }
     }

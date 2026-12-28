@@ -227,7 +227,7 @@ impl Laps {
                 }
                 Note::Piece { sample, is_break } => self.piece.see(sample, *is_break),
                 Note::Practice(note) => self.piece.hear(note, self.road.as_ref().map_or(0.0, |road| road.length)),
-                Note::Hit(_) => {}
+                Note::Begun | Note::Hit(_) => {}
             }
         }
     }

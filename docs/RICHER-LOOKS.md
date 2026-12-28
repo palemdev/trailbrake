@@ -1,6 +1,6 @@
 # A richer picture
 
-Status: a plan of 2026-12-28, reviewed by one independent reviewer, whose findings are worked in. A trial outside the repository tried its main ideas. The owner agreed to all of it on 2026-12-28, as recommended in section 9. Step 1 is being built.
+Status: a plan of 2026-12-28, reviewed by one independent reviewer, whose findings are worked in. A trial outside the repository tried its main ideas. The owner agreed to all of it on 2026-12-28, as recommended in section 9. Of step 1, the tone curve, the shade at the foot of walls and houses and the lighter closed cabins are built. They wait for the owner's drive. The room beside the forest waits for day and night.
 
 ## Overview
 
@@ -173,6 +173,7 @@ I looked through Poly Haven's catalogue on 2026-12-28: 878 materials and 522 mod
 
 These are budgets, not measurements. If step 1 finds less, grass goes first, then props in long lenses. Step 6 would add 0.1 ms, for which there is no room there by day.
 
+- **Measured for step 1** on the RTX 3080, against `main` in turn: 0.77 ms over a lap as before, and at most 0.04 ms more beside the forest. The room there isn't found yet.
 - **Step 1 can go out by itself,** within a small release. It changes every picture of `tools/looks` once.
 - **Step 2 begins with the cost:** smoke that moves and marks, on the RTX 3080 and the RTX 2070, before anything is built on them.
 - **Steps 3, 4 and 5 touch mostly different files** and can run side by side after step 2, or in any order.

@@ -94,6 +94,7 @@ fn rain(car: &Car, report: &mut Report) {
     let car = &car.for_weather(Weather::Rain);
     let water = Weather::Rain.water();
     let (mut locked, mut lost) = (0.0_f64, 0.0_f64);
+    let in_rain = |surface: Surface| Patch { weather: Weather::Rain, ..Patch::of(surface) };
     let cases = [
         ("asphalt in the rain", Surface { water, ..DRY }),
         ("a kerb in the rain", Surface { water, grip: 0.8 * KERB.grip, ..KERB }),
@@ -101,7 +102,7 @@ fn rain(car: &Car, report: &mut Report) {
     ];
     for (name, surface) in cases {
         let stop = |aids: Aids| {
-            let mut trip = Trip::new(car, Patch::of(surface), rolling(car, START, 3), aids);
+            let mut trip = Trip::new(car, in_rain(surface), rolling(car, START, 3), aids);
             trip.brake_to(NEARLY, full);
             trip
         };
@@ -111,7 +112,7 @@ fn rain(car: &Car, report: &mut Report) {
         lost = lost.max(aided.lost);
     }
     // From 2 mm of water onto the wet road beside it.
-    let pool = Patch { until: 15.0, beyond: Surface { water, ..DRY }, ..Patch::of(Surface { water: water + 1.5, ..DRY }) };
+    let pool = Patch { until: 15.0, beyond: Surface { water, ..DRY }, ..in_rain(Surface { water: water + 1.5, ..DRY }) };
     let mut trip = Trip::new(car, pool, rolling(car, START, 3), ABS);
     trip.brake_to(NEARLY, full);
     report.note(&format!("out of a pool of 15 m: {:.1} m", trip.distance));

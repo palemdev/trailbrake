@@ -8,7 +8,7 @@ use std::sync::Arc;
 use race::{Dice, Level, Order, Phase, Refusal, Wish};
 use racecraft::{Circuit, Contest};
 use replay::End;
-use tb_types::{Aids, ControlInput};
+use tb_types::{Aids, ControlInput, Weather};
 
 use super::*;
 
@@ -41,7 +41,7 @@ fn other_car_file() -> CarFile {
 }
 
 fn files() -> CircuitFiles {
-    CircuitFiles { track: TrackFile::new("oval", TRACK.as_bytes()), line: FileHash(77), car: car_file() }
+    CircuitFiles { track: TrackFile::new("oval", TRACK, Weather::Dry), line: FileHash(77), car: car_file() }
 }
 
 fn circuit() -> Circuit {
@@ -273,6 +273,9 @@ fn it_plays_only_on_its_own_circuit() {
     assert!(error(CircuitFiles { track: TrackFile::none(), ..files() }) == Some(PlayError::OtherTrack));
     assert!(error(CircuitFiles { line: FileHash(78), ..files() }) == Some(PlayError::OtherLine));
     assert!(error(CircuitFiles { car: other_car_file(), ..files() }) == Some(PlayError::OtherCar));
+    // The car has got rain tyres since the race, which was in the dry.
+    let newer = CarFile::new(&format!("{}\n[rain_tyre]\ngrip = 1\n", car_file().text())).unwrap();
+    assert!(error(CircuitFiles { car: newer, ..files() }).is_none());
     // Only the hash counts.
     let renamed = TrackFile { name: String::from("other"), ..files().track };
     assert!(error(CircuitFiles { track: renamed, ..files() }).is_none());

@@ -9,7 +9,8 @@
 //! over the kerbs, where the usual one stays beside them. `line` writes the practised line, which the opponents drive. It
 //! needs a track file, and practice with the usual pedals and style.
 //!
-//! `in rain` or `in damp` makes a track file's road wet, and puts the car on its rain tyres. No line is written for that.
+//! `in rain` or `in damp` makes a track file's road wet, and puts the car on its rain tyres. No line is written for that, and
+//! there is no `check`, whose bounds are for the dry.
 //!
 //! `CAR` is `FILE@TYRES`, as `garage` says: `@live` is the game's car on tyres that warm and wear. The practice is always
 //! on held ones.
@@ -110,6 +111,10 @@ fn wishes(words: &[String]) -> Option<Wishes> {
         i += 1;
     }
     let has = |word: &str| words[2..].iter().any(|other| other == word);
+    // What it expects of the times and the tyres is for the dry.
+    if wishes.is_check && has("in") {
+        return None;
+    }
     if wishes.line.is_some() && (!wishes.wants_practice || has("aids") || has("keys") || has("kerbs") || has("in")) {
         return None;
     }

@@ -32,7 +32,7 @@ impl Tape for Reel {
         let file = file.clone().unwrap();
         let why = match why {
             Jump::Start => {
-                let header = Header { car: file, track: TrackFile::none(), program: String::from("test") };
+                let header = Header { car: file, track: TrackFile::none(), weather: tb_types::Weather::Dry, program: String::from("test") };
                 self.writer = Some(Writer::new(&header, state));
                 self.file.clear();
                 return;

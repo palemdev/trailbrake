@@ -7,7 +7,7 @@ mod parts;
 
 use math::{clamp, vec3, Vec3, FORWARD, UP};
 use sim::{Car, Observer, State};
-use tb_types::{Aids, Barrier, ControlInput, Fault, Ground, Plane, Road, Segment, Snapshot, Surface, DT};
+use tb_types::{Aids, Barrier, ControlInput, Fault, Ground, Plane, Road, Segment, Snapshot, Surface, Weather, DT};
 
 use super::*;
 
@@ -367,7 +367,7 @@ fn the_car_comes_from_the_recording() {
 /// On a road with hills, pieces and a wall, and only on that one.
 #[test]
 fn any_road_will_do() {
-    let track = TrackFile::new("dunes.track", b"waves and a wall");
+    let track = TrackFile::new("dunes.track", "waves and a wall", Weather::Dry);
     let mut session = Session::on(Dunes, &Header { track: track.clone(), ..header() });
     session.drive(3000, &mut Random(8));
     // To the left and into the wall.

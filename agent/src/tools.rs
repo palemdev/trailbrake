@@ -354,13 +354,25 @@ impl Desk {
         self.drive_of(&LAP, &path, track.track.info().length)?.ok_or_else(|| format!("There is no lap {} on {} with {}. `laps` lists them.", plain(name), track.name, plain(car)))
     }
 
+    /// A lap from before there was a weather was in the dry.
+    fn weather_of(&self, track: &TrackFile, car: &str, name: &str) -> String {
+        let bytes = self.disk.read_start(&LAP, &format!("{}/{name}", folder_of(&track.name, car)), HEAD_ROOM).ok().flatten();
+        let head = bytes.and_then(|bytes| file::read_head(&bytes).ok()).unwrap_or_default();
+        read_leniently(&head, |from| from.words_if("lap", "weather")).value.unwrap_or(String::from(Weather::Dry.name()))
+    }
+
     fn look_at_lap(&self, arguments: &Json) -> Result<String, String> {
         let from = Arguments::new(arguments, "", &["lap", "other", "track", "car", "from", "to", "every", "channels", "table"])?;
         self.allowed()?;
         let (track, car) = self.chosen(&from)?;
         let track = self.content.track(&track)?;
-        let mut drive = self.lap(track, &car, &from.needed("lap", from.words("lap")?)?)?;
-        let mut other = from.words("other")?.map(|name| self.lap(track, &car, &name)).transpose()?;
+        let (name, other) = (from.needed("lap", from.words("lap")?)?, from.words("other")?);
+        let mut drive = self.lap(track, &car, &name)?;
+        let weather = self.weather_of(track, &car, &name);
+        if other.as_ref().is_some_and(|other| self.weather_of(track, &car, other) != weather) {
+            return Err(String::from("The two laps were in different weather, so what one loses to the other says nothing about the driving. `laps` has the weather of each."));
+        }
+        let mut other = other.map(|name| self.lap(track, &car, &name)).transpose()?;
         let mut text = format!("The lap takes {:.3} s.", drive.seconds());
         if let Some(other) = &other {
             let _ = write!(text, " The other takes {:.3} s.", other.seconds());

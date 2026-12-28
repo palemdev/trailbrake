@@ -188,11 +188,11 @@ One line in `server.txt`: `weather = rain`. A missing line means dry. The game s
 
 | Part | Where |
 |---|---|
-| Water | `types` gets `Weather`, and `Surface` a depth of water in mm. The track gives it for each place, from the weather and its pools. The weather belongs to the road and not to `sim::State`, and it is hashed only when it isn't dry. |
+| Water | `types` gets `Weather`, and `Surface` a depth of water in mm. The track gives it for each place, from the weather and its pools. The weather belongs to the road and not to `sim::State`, and a recording names it at its beginning. |
 | Pools | A new section `[water]` in the track file: place along the lap, place across, length, width and depth. Real water collects where the banking changes sides and where the road dips. The physics and the picture use the same function. The picture gets it as one map from above, as the plan for day and night does for its lamps. It takes up to 4 MB, so step 2 also tries it smaller. |
 | Wet grip | `sim/tyre`: a smooth formula of water, speed and tyre, with four numbers for each tyre. It comes within 0.08 of the table above. **Without water it gives exactly 1,** so the dry stays the same to the last bit. It never falls below a floor, or cars would leave a straight without warning. |
 | Rain tyres | A new section in the car's file with those four numbers, the grip and the range of temperature. The roadster gets it for its road tyres. **It may be missing,** since recordings hold the car's file as it was. |
-| What tells laps apart | `[water]` and the new section are left out of the numbers of car and track for dry laps, in `game/laps/head` and in `sim/driver`, so best laps and lines stay valid. Wet laps have both in their numbers. |
+| What tells laps apart | `[water]` and the new section are left out of the numbers of car and track for dry laps, in `game/laps/head` and in `sim/driver`, so best laps and lines stay valid. Wet laps have both in their numbers. By the same rule, recordings of drives and races, and servers, tell tracks and cars in the dry apart by their files without these sections. That is byte for byte what the files were before the rain, so old recordings still play, and games and servers from before and after step 1 go together. |
 | Numbers of the wet physics and wet races | `WET_PHYSICS` beside `PHYSICS`, from reference drives of their own in the wet, with rain tyres (`physics wet`). Step 5 adds the same beside `RULES` and `JUDGE`, from a race in the wet. So tuning the wet later ends the wet best laps and recordings, and never the dry ones. |
 | Heat | Air and road temperature become values of the weather, and water cools the tread |
 | What the car tells others | The dry grip in `CarInfo` stays as it is, since sound and body tell racing cars by it. Wet values come beside it, for several speeds. The steering help, ABS, traction control and `Observer`, on which squeal, rumble and gauges depend, take those. |
@@ -255,6 +255,7 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 - **Races stay dry,** alone and on servers, until steps 5 and 6. The game says so if one starts them in the wet.
 - **Laps are listed by weather:** the list shows only those of the present one.
 - **Still open** from the trial, and not looked at again: ABS that is switched on while the wheels are locked, and its speed downhill, both in the roadster. Step 3 has them.
+- **Which ghost the player has picked** is kept once and not for each weather. Another pick in the rain takes the place of the one in the dry.
 - **The steering help** still takes the car for one on a dry road, until step 3.
 
 ## 6. Checks
@@ -264,7 +265,7 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 | The numbers of the dry, unchanged | A dry lap, race or verdict that rain has changed | Nothing more |
 | Unit tests in `sim/tyre` and `sim/track` | Grip that rises with speed or water, that isn't exactly 1 in the dry, or that falls below the floor; a pool in the wrong place | Under 1 s, a guess |
 | Reference drives and a race in the wet | Wet physics or drivers that change unnoticed, so that old wet laps are compared with new ones | About as long as those in the dry |
-| One lap of each car on each track in the rain | A car that can't be driven in the wet after a change to it or to a track | In the trial about 24 s for the nine on eight threads, with practice. That is too long for `ci.sh`, so step 1 looks for a quicker way. |
+| One lap of each car on each track in the rain | A car that can't be driven in the wet after a change to it or to a track | In the trial about 24 s for the nine on eight threads, with practice. That is too long for `ci.sh`, so nothing repeats it by itself yet. Step 1 drove all 18 by hand, and `ci.sh` drives one car and one track in the wet as reference drives. |
 | The input lab in the rain, a selection | A change to the help that makes the wet undrivable | Step 3 measures it |
 | Tests in `game/laps`, `sim/replay` and the tape | A dry ghost in the rain, an old file that is refused or counts as wet | Under 1 s, a guess |
 | Unit tests in `game/effects` | Spray in the dry or from a car that stands, a list that grows without end, rain inside the cabin | Under 1 s, a guess |

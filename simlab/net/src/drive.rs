@@ -7,7 +7,7 @@ use driver::{Course, Driver, Hands, Limits, Origin, Plan, PractisedLine, Station
 use math::clamp;
 use replay::{Played, Player, Recording, TrackFile};
 use sim::{Car, Observer, State};
-use tb_types::{Aids, ControlInput, DT};
+use tb_types::{Aids, ControlInput, Weather, DT};
 use track::{Centre, Track};
 
 use crate::noise;
@@ -50,7 +50,7 @@ impl World {
         let text = read("content/tracks/falkenbruch.roadster.line")?;
         let line = PractisedLine::read(&text, &Origin::of(&track_text, &car_text), &course, limits.width)
             .map_err(|error| error.to_string())?;
-        let track_file = TrackFile::new("falkenbruch.track", track_text.as_bytes());
+        let track_file = TrackFile::new("falkenbruch.track", &track_text, Weather::Dry);
         Ok(World { car, track, track_file, course, limits, line })
     }
 

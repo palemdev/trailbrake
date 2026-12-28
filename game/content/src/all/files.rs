@@ -52,7 +52,7 @@ pub fn read_track(path: &str, weather: Weather) -> Result<NewTrack, String> {
     let track = track.in_weather(weather);
     let (_, name) = parts(path);
     let scene = read_scene(path, &track);
-    Ok(NewTrack { track, number: laps::number_of_track(&text, weather), file: TrackFile::new(name, text.as_bytes()), scene })
+    Ok(NewTrack { track, number: laps::number_of_track(&text, weather), file: TrackFile::new(name, &text, weather), scene })
 }
 
 /// From the file beside the track's that ends in `.scene`. Without a good one, there are only walls and stands.

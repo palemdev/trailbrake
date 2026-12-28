@@ -256,8 +256,8 @@ heat = 100
 span = 20
 grip = 0 : 1, 0.5 : 0.98, 1 : 0.92
 
-# Rain tyres, which are on whenever the road is wet: soft rubber that grips when it is cool, with grooves.
 [rain_tyre]
+# Rain tyres, which are on whenever the road is wet: soft rubber that grips when it is cool, with grooves.
 # On a dry road, by what the slicks have there: about their losses in water, on a road without any. An estimate.
 grip = 0.95
 # What a thin film of water costs, at any speed, as for the roadster's tyres.

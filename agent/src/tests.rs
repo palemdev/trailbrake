@@ -283,6 +283,20 @@ fn nothing_is_shown_without_the_players_leave() {
 }
 
 #[test]
+fn laps_in_different_weather_are_not_compared() {
+    let mut player = Player::new("weather");
+    player.plays(5, true);
+    let folder = format!("{}/laps/ring/roadster", player.folder);
+    fs::create_dir_all(&folder).unwrap();
+    for (name, head) in [("old", "[lap]\n"), ("dry", "[lap]\nweather = dry\n"), ("wet", "[lap]\nweather = rain\n")] {
+        fs::write(format!("{folder}/{name}.lap"), trace::file::write(head, &path(0.0, 990.0, 0.0)).unwrap()).unwrap();
+    }
+    let mut compared = |lap: &str, other: &str| player.ask("look_at_lap", &format!(r#"{{"lap":"{lap}","other":"{other}"}}"#));
+    assert!(compared("old", "dry").unwrap().contains("The other takes"));
+    assert!(compared("wet", "dry").unwrap_err().contains("different weather") && compared("old", "wet").is_err());
+}
+
+#[test]
 fn the_games_answer_comes_back() {
     let mut player = Player::new("on");
     player.plays(5, true);

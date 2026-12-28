@@ -239,6 +239,7 @@ fn speed_at(pace: &Pace, lap: usize, distance: f64, length: f64) -> f64 {
 }
 
 /// Four laps from rest: near the limit, over the kerbs, beside the track with some spins, and into the wall and on.
+/// In the rain the time is up in the third.
 fn laps(car: &Car, track: &Track, pace: &Pace, what: &str, digest: &mut Digest, result: &mut Result) {
     let info = track.info();
     let lock = sim::info(car).steering_lock;

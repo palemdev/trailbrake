@@ -48,7 +48,9 @@ fn main() -> ExitCode {
     }
     let end = words.len();
     let done = if end > 2 && words[end - 2] == "--on" {
-        let weather = wanted.or_else(|| recorded_weather(&words[2])).unwrap_or(Weather::Dry);
+        // What is to be recorded may take the place of a recording, whose weather means nothing.
+        let recorded = if words[1] == "record" { None } else { recorded_weather(&words[2]) };
+        let weather = wanted.or(recorded).unwrap_or(Weather::Dry);
         on_track(&words[end - 1], weather).and_then(|place| run(place, &words[..end - 2]))
     } else if wanted.is_some() {
         Err(String::from(USAGE))
@@ -86,7 +88,7 @@ fn on_track(path: &str, weather: Weather) -> Result<Place<Track>, String> {
     let road = track::parse_track(&text).map_err(|error| format!("{path}: {error}"))?.in_weather(weather);
     let name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path);
     let start = Some((road.info().start, road.info().start_facing));
-    Ok(Place { road, track: TrackFile::new(name, text.as_bytes()), start })
+    Ok(Place { road, track: TrackFile::new(name, &text, weather), start })
 }
 
 fn word(words: &[String], at: usize) -> &str {

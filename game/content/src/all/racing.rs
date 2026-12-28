@@ -13,7 +13,7 @@ use session::{NewTyres, NOBODY};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tape::{CircuitFiles, Header, Place};
-use tb_types::Road;
+use tb_types::{Road, Weather};
 use track::Track;
 
 /// What a race is like.
@@ -78,7 +78,7 @@ impl Ring {
             .map_err(|error| format!("{line_path}: {error}"))?;
         let (_, name) = files::parts(path);
         let files = CircuitFiles {
-            track: TrackFile::new(name, track_text.as_bytes()),
+            track: TrackFile::new(name, &track_text, Weather::Dry),
             line: FileHash::of(line.as_bytes()),
             car: replay::CarFile::new(&car_text).ok_or(format!("{car_path} is too long"))?,
         };

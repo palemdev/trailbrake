@@ -146,8 +146,9 @@ const BRAKES_SOON: f64 = 0.6;
 const SLOWS: [f64; 4] = [0.5, 1.0, 2.0, 3.0];
 /// Whoever has told to crawl in the next s is about to stop. It looks so many times for that, every so many s.
 const HALTS: (usize, f64) = (7, 0.5);
-/// Where they may be by then, in so many s.
-const MOVES_OVER: [f64; 4] = [0.0, 0.3, 0.6, 0.9];
+/// Where they may be by then, in so many s. The last is as long as for one who turns in: with 0.9 s, a touring car stayed on
+/// the throttle beside a stranger who braked early at the other side, and then came across to the apex.
+const MOVES_OVER: [f64; 5] = [0.0, 0.3, 0.6, 0.9, 1.7];
 /// So much more room in m than others has to be beside them, before somebody goes there.
 const BESIDE: f64 = 1.8;
 /// A slow car that is off its way comes back to it within so many m.

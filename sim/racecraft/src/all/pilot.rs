@@ -45,11 +45,15 @@ pub(super) const TURNS_IN_GUESSED: f64 = 1.7;
 const BENDS: f64 = 0.2;
 /// So many steps ahead it looks for that, of so many s.
 const TURNS_IN: (usize, f64) = (12, 0.2);
-/// It goes backwards only with so much room behind it, in m, and a car's width and some more to the side.
+/// It goes backwards only with so much room behind it, in m.
 const ROOM_BEHIND: f64 = 10.0;
 /// Behind it, an opponent that stands needs only so much. A person may set off at any moment.
 const STANDS_BEHIND: f64 = 3.0;
 const STANDS_BEHIND_GUESSED: f64 = 6.0;
+/// It counts whoever is less than a car's width and so many m to the side. A person who drives may come across: one was put
+/// back 3.7 m to the side, set off, and met it. Whoever stands doesn't count from further away, or both would wait.
+const ASIDE_BEHIND: f64 = 1.0;
+const ASIDE_BEHIND_GUESSED: f64 = 2.5;
 /// Whoever comes up from behind also needs the way that they make in so many s.
 const COMES_UP: f64 = 1.5;
 /// A car slower than this in m/s stands. Whoever has stood behind one for so many ticks doesn't wait any longer, but goes
@@ -588,8 +592,8 @@ pub(super) fn look(view: &View<'_>, rivals: &[Rival], speed: f64, offsets: &[f64
                 (true, true) => STANDS_BEHIND_GUESSED,
                 _ => ROOM_BEHIND + COMES_UP * rival.speed.max(0.0),
             };
-            let room = length + room;
-            look.is_blocked_behind |= gap > -room && aside < width + 1.0;
+            let beside = if rival.future.is_guess && !rival.stands { ASIDE_BEHIND_GUESSED } else { ASIDE_BEHIND };
+            look.is_blocked_behind |= gap > -(length + room) && aside < width + beside;
             continue;
         }
         let its_speed = rival.speed.max(0.0);

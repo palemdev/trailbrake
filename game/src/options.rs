@@ -6,7 +6,7 @@ use crate::script::Script;
 use crate::tracks::Tracks;
 use session::NewTyres;
 use settings::{Setting, Values};
-use tb_types::{Aids, Graphics, Quality};
+use tb_types::{Aids, Graphics, Quality, Weather};
 
 /// How many cars a race has room for besides the player's.
 const MOST_OPPONENTS: u64 = 11;
@@ -18,6 +18,7 @@ pub const USAGE: &str = "\
 usage: game [OPTION]...
   --track FILE     the track to drive on, whatever the settings say
   --all-tracks     also offer the tracks that aren't finished
+  --weather NAME   dry, damp or rain, for driving alone on a track
   --plane          drive on an endless plane instead of a track
   --car FILE       the car to drive, whatever the settings say; F5 reads it again
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
@@ -118,6 +119,8 @@ pub struct Options {
     pub garage: Cars,
     /// The file of the present one. `None` is the plane.
     pub track: Option<String>,
+    /// Of the whole run. Only a drive alone on a track can be in the wet.
+    pub weather: Weather,
     /// All that this run knows. On the plane, nobody can choose one.
     pub tracks: Tracks,
     pub shaders: String,
@@ -187,6 +190,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         cars: String::new(),
         garage: Cars::new("", None, Vec::new()),
         track: None,
+        weather: Weather::Dry,
         tracks: Tracks::new("", None, false),
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
@@ -301,7 +305,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 wants_plane = true;
                 continue;
             }
-            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
+            "--track" | "--weather" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
             | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
             | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--watch" | "--laps" | "--strength" => {}
             _ => return Err(format!("there is no option {name}")),
@@ -316,6 +320,10 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
                 track = Some(value);
                 wants_plane = false;
             }
+            "--weather" => match Weather::named(&value) {
+                Some(weather) => options.weather = weather,
+                None => return Err(format!("--weather needs dry, damp or rain, and not {value}")),
+            },
             "--car" => car = Some(value),
             "--compare" => compared.push(value),
             "--content" => content = value,
@@ -375,6 +383,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     }
     if options.track.is_none() && options.join.is_some() {
         return Err(String::from("--join needs a track"));
+    }
+    if options.weather.is_wet() && (options.track.is_none() || options.race.is_some() || options.join.is_some()) {
+        return Err(String::from("--weather damp and rain are for driving alone on a track"));
     }
     if options.join.is_none() && options.broadcast || !options.broadcast && options.code.is_some() {
         return Err(String::from("--broadcast goes with --join, and --code with --broadcast"));

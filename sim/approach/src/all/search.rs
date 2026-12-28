@@ -4,7 +4,7 @@ use driver::{Driver, Hands, Limits, Plan};
 use math::clamp;
 use racecraft::Circuit;
 use sim::{Car, Observer, State};
-use tb_types::{ControlInput, Snapshot, SurfaceKind, DT};
+use tb_types::{ControlInput, Road, Snapshot, SurfaceKind, DT};
 use track::Track;
 
 use super::changed::{Change, COMES, LEAD};
@@ -168,7 +168,7 @@ fn usual(
 
 /// How the driver is at the wished place when nothing is wished of it.
 pub fn usual_at(circuit: &Circuit, car: &Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Reached, NoWay> {
-    let limits = Limits::of(car);
+    let limits = Limits::in_weather(car, circuit.track().weather());
     let usual = usual(circuit, car, &limits, &circuit.plan_beside(SHARE, &[]), wish, &is_wanted)?;
     Ok(Reached { offset: usual.offset, speed: usual.speed, gear: usual.gear })
 }
@@ -245,7 +245,7 @@ pub fn approach_in_any_gear(circuit: &Circuit, car: &Car, wish: &Wish, is_wanted
 /// The way to a wish. This takes a tenth of a second for each lap of the track and the same for the tries, or so.
 /// `circuit` has to be for this car, whose setup may be another one. It asks `is_wanted` now and then.
 pub fn approach(circuit: &Circuit, car: &Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Way, NoWay> {
-    let limits = Limits::of(car);
+    let limits = Limits::in_weather(car, circuit.track().weather());
     let centre = circuit.track().centre(wish.place);
     let room = 0.5 * limits.width;
     if wish.offset > centre.width_left - room || wish.offset < room - centre.width_right {

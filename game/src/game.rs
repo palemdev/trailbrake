@@ -746,8 +746,12 @@ impl<'a> Game<'a> {
             (self.wish, self.online) = (Some(wish), None);
             return true;
         }
-        let setup = &self.setups.dressed().setup;
         let options = self.options;
+        if options.weather.is_wet() {
+            self.warn(format!("You can't join: {}", racing::ONLY_DRY));
+            return false;
+        }
+        let setup = &self.setups.dressed().setup;
         let track = options.track.as_deref().zip(self.painter.track().as_ref());
         let livery = self.settings.present().choice(Setting::Livery);
         let invitation = online::invitation(&wish, options.garage.path(self.car), &options.cars, track, setup, livery);
@@ -896,13 +900,13 @@ impl<'a> Game<'a> {
     fn prepared(&mut self) -> Result<Prepared, String> {
         let at = self.read_ring()?;
         let seed = self.next_seed();
-        let own = Worn::of(&self.setups.dressed())?;
+        let own = Worn::of(&self.setups.dressed(), self.options.weather)?;
         self.rings[at].1.prepare(&race_options(self.settings.present()), &own, new_tyres(self.settings.present()), seed, &self.options.name)
     }
 
     /// The old session stops completely before the new one starts.
     fn change_session(&mut self, backend: &mut Backend, next: Next) {
-        let own = match Worn::of(&self.setups.dressed()) {
+        let own = match Worn::of(&self.setups.dressed(), self.options.weather) {
             Ok(own) => own,
             Err(message) => return self.warn(message),
         };
@@ -975,7 +979,7 @@ impl<'a> Game<'a> {
             let garage = &self.options.garage;
             let path = garage.rivals_of(self.car).map_or("", |number| garage.path(number));
             // They look like the player's car if this fails.
-            match files::read_car(path, &self.models) {
+            match files::read_car(path, &self.models, self.options.weather) {
                 Ok(NewCar { info, shapes, .. }) => match self.painter.prepare(backend, &info, shapes, None) {
                     Ok(look) => {
                         self.painter.keep_rivals(look);
@@ -1051,7 +1055,7 @@ impl<'a> Game<'a> {
     fn fetch_track(&mut self, number: usize, present: usize) {
         let options = self.options;
         let looks = LooksFrom::Card { has_woods: self.painter.has_woods() };
-        self.next_track.choose(number, present, || files::start_track(options.tracks.path(number), looks));
+        self.next_track.choose(number, present, || files::start_track(options.tracks.path(number), options.weather, looks));
     }
 
     /// Whether the car or the track is another one soon, so that a drive would begin with the wrong one.
@@ -1103,7 +1107,7 @@ impl<'a> Game<'a> {
 
     /// Of the car that has been handed over last, a setup changes nothing that the picture or the sound shows.
     fn wear(&mut self, dressed: &Dressed) {
-        let Worn { car, file, info } = match Worn::of(dressed) {
+        let Worn { car, file, info } = match Worn::of(dressed, self.options.weather) {
             Ok(worn) => worn,
             Err(message) => return self.warn(message),
         };
@@ -1388,7 +1392,7 @@ impl<'a> Game<'a> {
     }
 
     fn start_reload(&mut self, which: Which) {
-        let making = files::start_reading(self.options.garage.path(which.number), &self.models);
+        let making = files::start_reading(self.options.garage.path(which.number), &self.models, self.options.weather);
         self.reload = Reload::Reading { making, which };
     }
 
@@ -1446,7 +1450,7 @@ impl<'a> Game<'a> {
                         } else {
                             self.setups.change_car(&text)
                         };
-                        let message = match dressed.and_then(|dressed| Worn::of(&dressed)) {
+                        let message = match dressed.and_then(|dressed| Worn::of(&dressed, self.options.weather)) {
                             Ok(Worn { car, file, info }) => {
                                 // The session may take it at once, but the laps hear of that only in this thread.
                                 if self.session.change_car(car, file) {
@@ -1671,13 +1675,13 @@ impl<'a> Game<'a> {
                 folder.zip(time).and_then(|(folder, time)| recording::drive_at(folder, &self.label.track_name, time))
             }
         };
-        let (hash, car) = (self.label.track.hash, self.laps.last_car().number);
+        let (hash, weather, car) = (self.label.track.hash, self.label.weather, self.laps.last_car().number);
         let is_wanted = Arc::new(AtomicBool::new(true));
         let wish = Wished(is_wanted.clone());
         let making = making(move || {
             let bytes = path.and_then(|path| std::fs::read(&path).ok());
             let Some(recording) = bytes.and_then(|bytes| Recording::open(bytes).ok()) else { return Err(NoLesson::NotThere) };
-            let suits = |file: &CarFile| laps::number_of_car(file.text()) == car;
+            let suits = |file: &CarFile| laps::number_of_car(file.text(), weather) == car;
             Lesson::find(recording, hash, track, (&wanted.from, &wanted.to), suits, || is_wanted.load(Ordering::Relaxed))
         });
         Some(Search { making, car, _wish: wish })

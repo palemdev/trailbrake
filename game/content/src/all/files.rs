@@ -7,7 +7,7 @@ use replay::{CarFile, TrackFile};
 use sim::Car;
 use std::fmt::Display;
 use std::thread::{self, JoinHandle};
-use tb_types::CarInfo;
+use tb_types::{CarInfo, Weather};
 use scenery::{ImageFile, Piece, Scene, Tree, TreeShape};
 use tb_types::Images;
 use track::Track;
@@ -25,16 +25,17 @@ pub struct NewCar {
     pub shapes: CarShapes,
 }
 
-/// The message of a failure begins with the file and the line.
-pub fn read_car(path: &str, models: &Models) -> Result<NewCar, String> {
+/// On the tyres for this weather. The message of a failure begins with the file and the line.
+pub fn read_car(path: &str, models: &Models, weather: Weather) -> Result<NewCar, String> {
     let (car, text) = parsed("car", path, car_file::parse_car)?;
+    let car = car.for_weather(weather);
     let info = sim::info(&car);
     let shapes = models.find(path, &info);
     let file = CarFile::new(&text);
     if file.is_none() {
         complain(&format!("{path} is too long to be recorded, so the drive isn't"));
     }
-    Ok(NewCar { car, number: laps::number_of_car(&text), file, text, info, shapes })
+    Ok(NewCar { car, number: laps::number_of_car(&text, weather), file, text, info, shapes })
 }
 
 pub struct NewTrack {
@@ -46,11 +47,12 @@ pub struct NewTrack {
     pub scene: Scene,
 }
 
-pub fn read_track(path: &str) -> Result<NewTrack, String> {
+pub fn read_track(path: &str, weather: Weather) -> Result<NewTrack, String> {
     let (track, text) = parsed("track", path, track::parse_track)?;
+    let track = track.in_weather(weather);
     let (_, name) = parts(path);
     let scene = read_scene(path, &track);
-    Ok(NewTrack { track, number: laps::number_of_track(&text), file: TrackFile::new(name, text.as_bytes()), scene })
+    Ok(NewTrack { track, number: laps::number_of_track(&text, weather), file: TrackFile::new(name, text.as_bytes()), scene })
 }
 
 /// From the file beside the track's that ends in `.scene`. Without a good one, there are only walls and stands.
@@ -129,9 +131,9 @@ pub fn making<T: Send + 'static>(make: impl FnOnce() -> T + Send + 'static) -> M
 }
 
 /// Reads a car's file, and its model's, beside the game.
-pub fn start_reading(path: &str, models: &Models) -> Making<Result<NewCar, String>> {
+pub fn start_reading(path: &str, models: &Models, weather: Weather) -> Making<Result<NewCar, String>> {
     let (path, models) = (String::from(path), models.clone());
-    making(move || read_car(&path, &models))
+    making(move || read_car(&path, &models, weather))
 }
 
 /// A track with its picture.
@@ -168,9 +170,9 @@ pub fn start_building(track: NewTrack, looks: LooksFrom) -> Making<Built> {
 }
 
 /// Reads a track beside the game, and makes its picture.
-pub fn start_track(path: &str, looks: LooksFrom) -> Making<Result<Built, String>> {
+pub fn start_track(path: &str, weather: Weather, looks: LooksFrom) -> Making<Result<Built, String>> {
     let path = String::from(path);
-    making(move || Ok(build(read_track(&path)?, looks)))
+    making(move || Ok(build(read_track(&path, weather)?, looks)))
 }
 
 fn build(mut track: NewTrack, looks: LooksFrom) -> Built {

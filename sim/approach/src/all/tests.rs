@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use racecraft::Circuit;
 use sim::{Car, Observer};
-use tb_types::Aids;
+use tb_types::{Aids, Weather};
 
 use super::*;
 
@@ -57,6 +57,19 @@ fn the_way_leads_to_the_wish_and_on() {
         assert!(gear.is_none_or(|gear| gear == reached.gear));
         assert!(came >= wish.length && way.start > 2600 && way.inputs[way.start].aids == Aids::ALL);
     }
+}
+
+/// With the limits of the dry, the driver would leave the road.
+#[test]
+fn in_the_rain_it_comes_slower() {
+    let car = car().for_weather(Weather::Rain);
+    let track = track::parse_track(include_str!("tests/reference.track")).unwrap().in_weather(Weather::Rain);
+    let wet = Circuit::unpractised(Arc::new(track), &car);
+    // In the first bend.
+    let wish = Wish { place: 280.0, ..wish() };
+    let of = |circuit: &Circuit, car: &Car| usual_at(circuit, car, &wish, || true).unwrap().speed;
+    let (dry, rain) = (of(&oval(), &super::tests::car()), of(&wet, &car));
+    assert!(rain > 0.6 * dry && rain < 0.9 * dry, "{rain} {dry}");
 }
 
 #[test]

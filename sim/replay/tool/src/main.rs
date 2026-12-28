@@ -6,7 +6,8 @@
 //!     tool state FILE TICK                 the whole state after that tick
 //!     tool time FILE                       what recording this drive costs the thread that simulates
 //!
-//! With `--on TRACK` the road is that track file, and without it the flat plane. A recording has its cars with it, but
+//! With `--on TRACK` the road is that track file, and without it the flat plane. After that, `--in damp` or `--in rain` wets the
+//! track for `record`. A recording knows its own weather. A recording has its cars with it, but
 //! of the track only the name and the hash.
 //!
 //! `play` exits with 1 if the drive comes out differently or if the file is damaged. A file that is only cut off is
@@ -23,7 +24,7 @@ use std::io::{self, BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
-use tb_types::{ControlInput, Plane, Road, DT};
+use tb_types::{ControlInput, Plane, Road, Weather, DT};
 use track::Track;
 
 const USAGE: &str = "usage: tool record FILE CAR [OTHER_CAR]
@@ -31,17 +32,26 @@ const USAGE: &str = "usage: tool record FILE CAR [OTHER_CAR]
        tool hashes FILE FROM TO
        tool state FILE TICK
        tool time FILE
-Each can end with --on TRACK.";
+Each can end with --on TRACK, and record then with --in WEATHER.";
 /// The recording's name for what wrote it. The bits go by the physics, so the hashes tell the rest.
 const PROGRAM: &str = "sim/replay/tool";
 
 type Cars = Vec<(CarFile, Car)>;
 
 fn main() -> ExitCode {
-    let words: Vec<String> = std::env::args().collect();
+    let mut words: Vec<String> = std::env::args().collect();
+    let mut wanted = None;
+    if words.len() > 4 && words[words.len() - 2] == "--in" && words[1] == "record" {
+        wanted = Weather::named(&words[words.len() - 1]);
+        // An unknown weather stays, and is answered with how this program is used.
+        words.truncate(words.len() - if wanted.is_some() { 2 } else { 0 });
+    }
     let end = words.len();
     let done = if end > 2 && words[end - 2] == "--on" {
-        on_track(&words[end - 1]).and_then(|place| run(place, &words[..end - 2]))
+        let weather = wanted.or_else(|| recorded_weather(&words[2])).unwrap_or(Weather::Dry);
+        on_track(&words[end - 1], weather).and_then(|place| run(place, &words[..end - 2]))
+    } else if wanted.is_some() {
+        Err(String::from(USAGE))
     } else {
         run(Place { road: Plane::FLAT, track: TrackFile::none(), start: None }, &words)
     };
@@ -66,9 +76,14 @@ fn run<R: Road>(place: Place<R>, words: &[String]) -> Result<bool, String> {
     }
 }
 
-fn on_track(path: &str) -> Result<Place<Track>, String> {
+/// `None` if it can't be read. `open` says why.
+fn recorded_weather(path: &str) -> Option<Weather> {
+    Recording::open(std::fs::read(path).ok()?).ok().map(|recording| recording.header().weather)
+}
+
+fn on_track(path: &str, weather: Weather) -> Result<Place<Track>, String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
-    let road = track::parse_track(&text).map_err(|error| format!("{path}: {error}"))?;
+    let road = track::parse_track(&text).map_err(|error| format!("{path}: {error}"))?.in_weather(weather);
     let name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path);
     let start = Some((road.info().start, road.info().start_facing));
     Ok(Place { road, track: TrackFile::new(name, text.as_bytes()), start })
@@ -100,8 +115,12 @@ fn open<R: Road>(place: Place<R>, path: &str) -> Result<Player<R>, String> {
 }
 
 fn record<R: Road>(place: Place<R>, path: &str, cars: &[String]) -> Result<bool, String> {
-    let cars = load(cars)?;
-    let header = Header { car: cars[0].0.clone(), track: place.track.clone(), program: String::from(PROGRAM) };
+    let weather = place.road.weather();
+    let mut cars = load(cars)?;
+    for (_, car) in &mut cars {
+        *car = car.for_weather(weather);
+    }
+    let header = Header { car: cars[0].0.clone(), track: place.track.clone(), weather, program: String::from(PROGRAM) };
     let mut file = BufWriter::new(File::create(path).map_err(|error| format!("{path}: {error}"))?);
     let mut result = Ok(());
     let mut size = 0;

@@ -6,7 +6,7 @@ use coach::{Now, Part, Plan, Report, Start, State};
 use json::Json;
 use math::vec3;
 use mcp::Tools;
-use tb_types::{TrackPoint, KMH_PER_M_S};
+use tb_types::{TrackPoint, Weather, KMH_PER_M_S};
 use trace::{Path, Recorder, Sample};
 
 use crate::disk::Disk;
@@ -233,7 +233,7 @@ impl Player {
     }
 
     fn plays(&self, age: u64, is_agent_on: bool) {
-        let now = Now { time: TIME - age, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), is_agent_on, running: None };
+        let now = Now { time: TIME - age, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_agent_on, running: None };
         fs::write(format!("{}/practice/game.txt", self.folder), now.text()).unwrap();
     }
 

@@ -28,7 +28,7 @@ pub use crash::TOW;
 pub use hash::hash;
 pub use info::info;
 pub use observer::Observer;
-pub use physics::PHYSICS;
+pub use physics::{physics, PHYSICS, WET_PHYSICS};
 pub use shell::BodyParams;
 pub use standing::{has_rolled_over, standing};
 pub use together::{Presence, Together, Touch};

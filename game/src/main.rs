@@ -98,7 +98,7 @@ fn first_track(options: &mut Options, opened: &mut Opened) -> Result<Option<file
 
 fn track_of(options: &Options) -> Result<Option<files::Making<files::Built>>, String> {
     match &options.track {
-        Some(path) => Ok(Some(loading::start(path, &options.images)?)),
+        Some(path) => Ok(Some(loading::start(path, options.weather, &options.images)?)),
         None => Ok(None),
     }
 }
@@ -106,7 +106,7 @@ fn track_of(options: &Options) -> Result<Option<files::Making<files::Built>>, St
 /// Whatever the player's settings say.
 fn standard_car(options: &Options) -> Result<NewCar, String> {
     let number = options.first_car(&Values::standard());
-    files::read_car(options.garage.path(number), &Models::new(&options.cars))
+    files::read_car(options.garage.path(number), &Models::new(&options.cars), options.weather)
 }
 
 /// The car with this number. If it can't be read, that is no reason not to drive: then it is the common one, if that
@@ -118,13 +118,13 @@ fn car_or_common(
     may_replace: bool,
 ) -> Result<(usize, NewCar, Option<String>), String> {
     let models = Models::new(&options.cars);
-    match files::read_car(options.garage.path(number), &models) {
+    match files::read_car(options.garage.path(number), &models, options.weather) {
         Ok(car) => Ok((number, car, None)),
         Err(message) if may_replace && number != COMMON => {
             complain(&message);
             let text = format!("The {} can't be read, so this is the {}", options.garage.name(number), options.garage.name(COMMON));
             settings.suppose(Setting::Car, COMMON as f64);
-            Ok((COMMON, files::read_car(options.garage.path(COMMON), &models)?, Some(text)))
+            Ok((COMMON, files::read_car(options.garage.path(COMMON), &models, options.weather)?, Some(text)))
         }
         Err(message) => Err(message),
     }

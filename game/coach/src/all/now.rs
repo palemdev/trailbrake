@@ -1,6 +1,7 @@
 //! What the game is doing, for the agent.
 
 use tb_text::{read_leniently, Writer};
+use tb_types::Weather;
 
 use super::VERSION;
 
@@ -12,6 +13,7 @@ pub struct Now {
     /// Names of files, without the folder and the ending.
     pub track: String,
     pub car: String,
+    pub weather: Weather,
     /// The player lets the agent see laps and set exercises.
     pub is_agent_on: bool,
     /// The plan whose exercise runs, and its number there from 1 on.
@@ -30,6 +32,7 @@ impl Now {
         to.words("game", "program", &self.program);
         to.words("game", "track", &self.track);
         to.words("game", "car", &self.car);
+        to.words("game", "weather", self.weather.name());
         to.words("game", "agent", ON[self.is_agent_on as usize]);
         if let Some((plan, number)) = &self.running {
             to.words("game", "plan", plan);
@@ -43,12 +46,15 @@ impl Now {
         read_leniently(text, |from| {
             let mut words = |name: &str| from.words_if("game", name).unwrap_or_default();
             let (program, track, car, plan) = (words("program"), words("track"), words("car"), words("plan"));
+            // A game from before there was any other doesn't say it.
+            let weather = Weather::named(&words("weather")).unwrap_or(Weather::Dry);
             let number = from.number_or("game", "exercise", 0.0, 0.0, super::MOST_EXERCISES as f64) as u32;
             Now {
                 time: from.number_or("game", "time", 0.0, 0.0, LAST_TIME) as u64,
                 program,
                 track,
                 car,
+                weather,
                 is_agent_on: from.choice_or("game", "agent", &ON, 0) == 1,
                 running: if plan.is_empty() || number == 0 { None } else { Some((plan, number)) },
             }

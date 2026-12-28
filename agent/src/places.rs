@@ -2,7 +2,6 @@
 
 use std::fs;
 
-use lap_head::{number_of_car, number_of_track};
 use tb_text::{read_leniently, Reader};
 use track::{parse_track, Track};
 
@@ -13,7 +12,8 @@ pub struct TrackFile {
     /// Without its folder and ending.
     pub name: String,
     pub title: String,
-    pub number: u64,
+    /// Of its file.
+    pub text: String,
     pub track: Track,
     pub corners: Vec<Corner>,
 }
@@ -21,7 +21,6 @@ pub struct TrackFile {
 pub struct CarFile {
     pub name: String,
     pub text: String,
-    pub number: u64,
 }
 
 pub struct Content {
@@ -53,13 +52,13 @@ impl Content {
             match parse_track(&text) {
                 Ok(track) => {
                     let title = read_leniently(&text, |from| from.words_if("track", "name")).value.unwrap_or(name.clone());
-                    content.tracks.push(TrackFile { number: number_of_track(&text), name, title, track, corners });
+                    content.tracks.push(TrackFile { name, title, text, track, corners });
                 }
                 Err(error) => eprintln!("TrailbrakeAgent: {name}.track: {error}"),
             }
         }
         for (name, text) in texts(&format!("{folder}/cars"), ".car") {
-            content.cars.push(CarFile { number: number_of_car(&text), name, text });
+            content.cars.push(CarFile { name, text });
         }
         content
     }

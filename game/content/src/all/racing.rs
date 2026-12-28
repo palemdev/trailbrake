@@ -13,6 +13,7 @@ use session::{NewTyres, NOBODY};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tape::{CircuitFiles, Header, Place};
+use tb_types::Road;
 use track::Track;
 
 /// What a race is like.
@@ -39,6 +40,9 @@ pub struct Ring {
     files: CircuitFiles,
 }
 
+/// Why there is no race in the wet, alone or with others.
+pub const ONLY_DRY: &str = "races are only in the dry for now";
+
 /// The path of a car's practised line, which is beside the track.
 pub fn line_of(track: &str, car: &str) -> String {
     format!("{}.{}.line", track.strip_suffix(".track").unwrap_or(track), files::stem(car))
@@ -63,6 +67,9 @@ pub struct Prepared {
 impl Ring {
     /// `path` is the track's file, and the car's line on it is beside it. `car_path` is the opponents' car.
     pub fn read(track: Arc<Track>, path: &str, car_path: &str) -> Result<Ring, String> {
+        if track.weather().is_wet() {
+            return Err(String::from(ONLY_DRY));
+        }
         let line_path = line_of(path, car_path);
         let (track_text, line) = (read(path)?, read(&line_path)?);
         let car_text = read(car_path)?;

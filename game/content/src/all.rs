@@ -4,6 +4,7 @@ pub mod angles;
 pub mod bodywork;
 pub mod cars;
 pub mod files;
+pub mod pictures;
 pub mod places;
 pub mod racing;
 pub mod starts;

@@ -152,6 +152,7 @@ impl Game<'_> {
             program: self.label.program.clone(),
             track: self.label.track_name.clone(),
             car: self.car_name(),
+            weather: self.options.weather,
             is_agent_on: self.settings.present().is_on(Setting::Agent),
             running: self.agent.running.as_ref().map(|(told, _)| (told.plan.clone(), 1)),
         };

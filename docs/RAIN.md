@@ -193,11 +193,11 @@ One line in `server.txt`: `weather = rain`. A missing line means dry. The game s
 | Wet grip | `sim/tyre`: a smooth formula of water, speed and tyre, with four numbers for each tyre. It comes within 0.08 of the table above. **Without water it gives exactly 1,** so the dry stays the same to the last bit. It never falls below a floor, or cars would leave a straight without warning. |
 | Rain tyres | A new section in the car's file with those four numbers, the grip and the range of temperature. The roadster gets it for its road tyres. **It may be missing,** since recordings hold the car's file as it was. |
 | What tells laps apart | `[water]` and the new section are left out of the numbers of car and track for dry laps, in `game/laps/head` and in `sim/driver`, so best laps and lines stay valid. Wet laps have both in their numbers. |
-| Numbers of the wet physics and wet races | Beside `PHYSICS`, `RULES` and `JUDGE`, from reference drives and a race of their own in the wet, with rain tyres. So tuning the wet later ends the wet best laps and recordings, and never the dry ones. |
+| Numbers of the wet physics and wet races | `WET_PHYSICS` beside `PHYSICS`, from reference drives of their own in the wet, with rain tyres (`physics wet`). Step 5 adds the same beside `RULES` and `JUDGE`, from a race in the wet. So tuning the wet later ends the wet best laps and recordings, and never the dry ones. |
 | Heat | Air and road temperature become values of the weather, and water cools the tread |
 | What the car tells others | The dry grip in `CarInfo` stays as it is, since sound and body tell racing cars by it. Wet values come beside it, for several speeds. The steering help, ABS, traction control and `Observer`, on which squeal, rumble and gauges depend, take those. |
 | The drivers' plan | `Limits` in `sim/driver` takes the wet grip, row by row, already in step 1: the lap checks and the exercises need it too |
-| Files | A lap's file gets a line `weather`. Recordings of drives go from version 4 to 5, and those of races from 3 to 4. The game still reads the older ones, which for drives is new: today it reads only one version. |
+| Files | A lap's file gets a line `weather`. Recordings of drives go from version 4 to 5 in step 1, and those of races from 3 to 4 in step 5. The game still reads the older ones, which for drives is new: today it reads only one version. |
 | Light | `Light` gets the water and how much the clouds cover. The grey is worked out from the light of the hour, so that both plans go together. |
 | Rain and spray | `game/effects`, one new package for this and for the smoke and dust of the plan for a richer picture. It works from what the game knows of each car already, and draws through today's pipeline for glass, as the trial did. |
 | Sound | Three new sources in `game/audio` |
@@ -232,6 +232,30 @@ Each lands alone, on a branch of its own.
 - **Steps 3 and 4 can go side by side.**
 - **Step 4 begins with the cost** of spray that moves, on a weak graphics card too, before anything is built on it.
 - **Step 6 needs the owner's word again,** and so does its release.
+
+### What step 1 has come to
+
+The best of three laps from rest, on tyres that warm and wear, against the same in the dry:
+
+| | Damp | Rain |
+|---|---|---|
+| Roadster | +8.6 to 9.0% | +18.4 to 20.7% |
+| GT3 car | +13.2 to 14.5% | +24.4 to 24.8% |
+| Touring car | +10.5 to 10.7% | +18.5 to 20.5% |
+
+| Stop in the rain from 100 km/h with ABS, as a share of one with locked wheels | Asphalt | Kerb | Grass |
+|---|---|---|---|
+| Roadster | 0.70 | 0.72 | 0.75 |
+| GT3 car | 0.67 | 0.68 | 0.72 |
+| Touring car | 0.68 | 0.70 | 0.73 |
+
+- **The formula** for the share of its grip that a tyre keeps at speed `v` on a depth `d` is `least + (1 - film * d / (d + 0.02) - least) / (1 + (d * v / float_speed)^2)`. It has only arithmetic in it, so all systems give the same bits.
+- **The racing cars' rain tyres** clear more water than the roadster's road tyres (`float_speed` 27 instead of 21 m/s). With 21, the GT3 car's laps in the rain were 29 to 30% longer.
+- **The driver leaves the asphalt** with a wheel for 0.1 to 0.2 s a lap on the Rabenkamm: the GT3 car in the damp and in the rain, the touring car in the damp.
+- **Races stay dry,** alone and on servers, until steps 5 and 6. The game says so if one starts them in the wet.
+- **Laps are listed by weather:** the list shows only those of the present one.
+- **Still open** from the trial, and not looked at again: ABS that is switched on while the wheels are locked, and its speed downhill, both in the roadster. Step 3 has them.
+- **The steering help** still takes the car for one on a dry road, until step 3.
 
 ## 6. Checks
 

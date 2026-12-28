@@ -56,7 +56,7 @@ impl GraphicsTest {
     pub fn new(game: &Game, backend: &Backend) -> Result<GraphicsTest, String> {
         let options = game.options;
         let Some(track) = game.painter.track().clone() else { return Err(String::from("there is no track")) };
-        let car = files::read_car(options.garage.path(game.car()), &game.models)?.car;
+        let car = files::read_car(options.garage.path(game.car()), &game.models, options.weather)?.car;
         let stats = backend.stats().map_err(crate::painter::graphics)?;
         let computer = backend.computer().map_err(crate::painter::graphics)?;
         let machine = Machine {

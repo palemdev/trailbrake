@@ -260,16 +260,16 @@ impl Round {
 fn new_game<'a>(options: &'a Options, round: Round, kept: Kept, is_paused: bool) -> Result<Game<'a>, String> {
     let Round { of_run, base, own, number, mut setups, painter, track, complaint } = round;
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
-    let mut label = Label { track: TrackFile::none(), track_name: track_name.clone(), program: options.name.clone() };
+    let mut label = Label { track: TrackFile::none(), weather: options.weather, track_name: track_name.clone(), program: options.name.clone() };
     let mut road = None;
     if let Some(track) = &track {
-        road = Some(Road { name: track_name, number: track.number, length: track.track.info().length });
+        road = Some(Road { name: track_name, number: track.number, length: track.track.info().length, weather: options.weather });
         label.track = track.file.clone();
     }
     let new_tyres = new_tyres(kept.settings.present());
     let way = kept.wheel.way();
     let (tape, writer) = recording::start(&options.recordings, label.clone());
-    let Worn { car, file, info } = first(own, &mut setups, &kept.store);
+    let Worn { car, file, info } = first(own, options.weather, &mut setups, &kept.store);
     let session = match track {
         Some(track) => first_session(options, car, file, new_tyres, track.track, tape, way, is_paused),
         None => first_session(options, car, file, new_tyres, Plane::FLAT, tape, way, is_paused),
@@ -283,7 +283,7 @@ fn new_game<'a>(options: &'a Options, round: Round, kept: Kept, is_paused: bool)
         info: info.clone(),
         setup: setups.dressed().setup,
     };
-    let laps = Laps::new(road, Arc::new(own), sim::PHYSICS, &options.name);
+    let laps = Laps::new(road, Arc::new(own), sim::physics(options.weather), &options.name);
     Ok(Game::new(options, (of_run, base), session, label, painter, info, laps, writer, setups, kept, complaint))
 }
 
@@ -313,7 +313,7 @@ impl Next<'_> {
                 complain(&message);
                 complaint = Some(format!("{} can't be shown, so this is {}", tracks.name(number), tracks.name(before)));
                 let looks = LooksFrom::Card { has_woods: self.looks.has_woods() };
-                let making = files::start_track(tracks.path(before), looks);
+                let making = files::start_track(tracks.path(before), self.options.weather, looks);
                 self.options.set_track(before);
                 match self.frames.wait(self.backend, self.devices, making)? {
                     Some(built) => self.load(built?, None)?,
@@ -605,7 +605,7 @@ impl Run<'_, '_> {
         let painted = self.paint(&reading, &shown, 0.0, (WIDTH, HEIGHT));
         let mut rgba = vec![0u8; (WIDTH * HEIGHT * 4) as usize];
         backend.draw_offscreen(WIDTH, HEIGHT, &scene_of(&painted), &mut rgba).map_err(graphics)?;
-        picture::write(path, WIDTH, HEIGHT, &rgba)
+        content::pictures::write(path, WIDTH, HEIGHT, &rgba)
     }
 }
 

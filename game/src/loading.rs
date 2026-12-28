@@ -9,7 +9,7 @@ use math::Vec3;
 use scenery::Piece;
 use std::time::Instant;
 use tb_backend::Backend;
-use tb_types::{Camera, Event, Headset, Mirror, Quad, Scene};
+use tb_types::{Camera, Event, Headset, Mirror, Quad, Scene, Weather};
 use track::Track;
 use view::{Placed, Woods};
 
@@ -108,8 +108,8 @@ pub fn outline_of(track: &Track) -> Vec<Vec3> {
 }
 
 /// Reads the track before the window opens, and begins with its picture.
-pub fn start(path: &str, images: &str) -> Result<Making<Built>, String> {
-    Ok(files::start_building(files::read_track(path)?, LooksFrom::Folder(String::from(images))))
+pub fn start(path: &str, weather: Weather, images: &str) -> Result<Making<Built>, String> {
+    Ok(files::start_building(files::read_track(path, weather)?, LooksFrom::Folder(String::from(images))))
 }
 
 /// Those of the window meanwhile.

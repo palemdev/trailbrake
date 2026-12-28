@@ -11,7 +11,7 @@ use sim::Car;
 use exercise::Forgotten;
 use session::{ExerciseNow, Lesson, NoLesson, Shown};
 use std::sync::Arc;
-use tb_types::{Aids, KMH_PER_M_S};
+use tb_types::{Aids, Road, KMH_PER_M_S};
 use track::Track;
 
 /// Of a piece in m, and as a share of the track. `exercise` refuses others too.
@@ -153,13 +153,17 @@ impl Ground {
 
     fn circuit(&self) -> Result<(Car, Circuit), Unmade> {
         let car = car_file::parse_car(&self.car).map_err(|error| Unmade::File(error.to_string()))?;
+        let weather = self.track.weather();
+        let car = car.for_weather(weather);
         let track = Arc::new(self.track.clone());
         let practised = || {
             let line = read(&line_of(&self.track_path, &self.car_path)).ok()?;
             let origin = Origin::of(&read(&self.track_path).ok()?, &read(&self.car_path).ok()?);
             Circuit::read(track.clone(), &car, &line, &origin).ok()
         };
-        let circuit = practised().unwrap_or_else(|| Circuit::unpractised(track.clone(), &car));
+        // Nobody has practised in the wet.
+        let circuit = if weather.is_wet() { None } else { practised() };
+        let circuit = circuit.unwrap_or_else(|| Circuit::unpractised(track.clone(), &car));
         Ok((car, circuit))
     }
 

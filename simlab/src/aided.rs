@@ -19,14 +19,15 @@ pub struct Patch {
     /// To the left and to the right of y = 0.
     pub left: Surface,
     pub right: Surface,
-    /// Asphalt from this x on.
+    /// Up to this x, and what comes from there on.
     pub until: f64,
+    pub beyond: Surface,
     pub normal: Vec3,
 }
 
 impl Patch {
     pub fn of(surface: Surface) -> Patch {
-        Patch { left: surface, right: surface, until: f64::INFINITY, normal: UP }
+        Patch { left: surface, right: surface, until: f64::INFINITY, beyond: DRY, normal: UP }
     }
 
     /// The left wheels are on this, and the others on asphalt.
@@ -38,7 +39,7 @@ impl Patch {
 impl Road for Patch {
     fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
         let surface = if point.x > self.until {
-            DRY
+            self.beyond
         } else if point.y > 0.0 {
             self.left
         } else {

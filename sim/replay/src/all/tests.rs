@@ -56,7 +56,7 @@ pub(super) fn car() -> Car {
 }
 
 pub(super) fn header() -> Header {
-    Header { car: car_file(), track: TrackFile::none(), program: String::from("test 1") }
+    Header { car: car_file(), track: TrackFile::none(), weather: Weather::Dry, program: String::from("test 1") }
 }
 
 /// Waves along x, with a wall on the left. It numbers its pieces, so the state's segments are in use.
@@ -111,7 +111,7 @@ impl Session<Plane> {
 
 impl<R: Road> Session<R> {
     pub(super) fn on(road: R, header: &Header) -> Session<R> {
-        let car = car();
+        let car = car().for_weather(header.weather);
         let state = sim::initial(&car);
         let mut observer = Observer::new(&car);
         let first = observer.begin(&car, &road, &state);
@@ -175,7 +175,7 @@ impl<R: Road> Session<R> {
     }
 
     pub(super) fn reload(&mut self, file: CarFile) {
-        let car = file.car().unwrap();
+        let car = file.car().unwrap().for_weather(self.road.weather());
         self.epochs = self.snapshots[self.snapshots.len() - 1].epoch + 1;
         self.observer = Observer::new(&car);
         self.car = car;
@@ -393,6 +393,42 @@ fn any_road_will_do() {
     let mut wrong = Player::new(recording, track.hash, FLAT).unwrap();
     while wrong.advance().is_some() {}
     assert!(wrong.divergence().unwrap().by == 1000);
+}
+
+/// The dunes in the rain.
+#[derive(Clone, Copy)]
+struct WetDunes;
+
+impl Road for WetDunes {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        let mut ground = Dunes.ground(point, near);
+        ground.surface.water = Weather::Rain.water();
+        ground
+    }
+
+    fn weather(&self) -> Weather {
+        Weather::Rain
+    }
+}
+
+/// The recording says that the car has its rain tyres on, also after a reload, and plays only on a road as wet as it was.
+#[test]
+fn a_drive_in_the_rain_comes_back() {
+    let wet = Header { weather: Weather::Rain, ..header() };
+    let mut session = Session::on(WetDunes, &wet);
+    session.drive(2500, &mut Random(5));
+    session.reload(other_car_file());
+    session.drive(2500, &mut Random(6));
+    let recording = Recording::open(session.finish()).unwrap();
+    assert!(*recording.header() == wet);
+    let mut player = Player::new(recording.clone(), FileHash::NO_FILE, WetDunes).unwrap();
+    let rain_tyres = player.car().rain_tyres.clone().unwrap();
+    while player.advance().is_some() {
+        assert!(player.car().water == rain_tyres.water);
+    }
+    assert!(player.divergence().is_none() && player.ticks() == 5000);
+    let error = Player::new(recording, FileHash::NO_FILE, Dunes).err().unwrap();
+    assert!(error == PlayError::OtherWeather { recorded: Weather::Rain, given: Weather::Dry });
 }
 
 /// A car file as it is, with comments, takes what it has in bytes and 12 more.

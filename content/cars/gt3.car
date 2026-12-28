@@ -263,7 +263,7 @@ grip = 0.95
 # What a thin film of water costs, at any speed, as for the roadster's tyres.
 film = 0.29
 # In m/s: half of the tyre floats at this speed on 1 mm of water, and at twice this speed on half of that. Their grooves
-# clear more of it than a road tyre's 21. Chosen so that a lap in the rain is a quarter longer than one in the dry.
+# clear more of it than a road tyre's 21. Chosen so that a lap in the rain is at most a quarter longer than one in the dry.
 float_speed = 27
 # Is always left, by choice. Real tyres have next to nothing on 2 mm at 130 km/h.
 least = 0.2

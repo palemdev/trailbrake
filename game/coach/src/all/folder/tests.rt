@@ -4,6 +4,7 @@ use super::*;
 use std::fs;
 use std::thread;
 use std::time::Duration;
+use tb_types::Weather;
 
 const PLAIN: &str = "[practice]\nversion = 1\ntrack = falkenbruch\ncar = roadster\nmessage = Hello.\n";
 
@@ -32,6 +33,7 @@ impl Game {
             program: String::from("test"),
             track: String::from("falkenbruch"),
             car: String::from("roadster"),
+            weather: Weather::Dry,
             is_agent_on: true,
             running: None,
         };

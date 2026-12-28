@@ -1,5 +1,6 @@
 use super::*;
 use car_file::{Setup, Value};
+use tb_types::Weather;
 
 /// With all that a plan may have.
 const WHOLE: &str = "
@@ -200,6 +201,7 @@ fn now() -> Now {
         program: String::from("Trailbrake 1.2"),
         track: String::from("falkenbruch"),
         car: String::from("roadster"),
+        weather: Weather::Damp,
         is_agent_on: true,
         running: Some((String::from("2026-12-28-141502z-4711"), 1)),
     }
@@ -210,5 +212,8 @@ fn what_the_game_does_is_read_as_it_was_written() {
     assert!(Now::read(&now().text()) == now());
     let idle = Now { running: None, is_agent_on: false, ..now() };
     assert!(Now::read(&idle.text()) == idle);
+    // As a game writes it that has no weather yet.
+    let older: Vec<String> = now().text().lines().filter(|line| !line.starts_with("weather")).map(String::from).collect();
+    assert!(Now::read(&older.join("\n")) == Now { weather: Weather::Dry, ..now() });
     assert!(!Now::read("nonsense").is_agent_on && Now::read("").time == 0);
 }

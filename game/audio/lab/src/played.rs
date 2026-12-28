@@ -10,6 +10,7 @@ pub fn render(path: &str, track_path: &str, rate: u32, frame: f64, volumes: Volu
     let recording = Recording::open(bytes).map_err(|error| format!("{path}: {error}"))?;
     let text = std::fs::read_to_string(track_path).map_err(|error| format!("{track_path}: {error}"))?;
     let road = track::parse_track(&text).map_err(|error| format!("{track_path}: {error}"))?;
+    let road = road.in_weather(recording.header().weather);
     let hash = TrackFile::new(track_path, text.as_bytes()).hash;
     let mut player = Player::new(recording, hash, road).map_err(|error| format!("{path}: {error}"))?;
     let mut take = Take::new(player.car(), rate, frame, volumes);

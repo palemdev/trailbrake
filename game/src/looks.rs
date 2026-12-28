@@ -7,7 +7,6 @@ use crate::files::{Built, Making, NewCar};
 use crate::monitors::measured;
 use crate::options::Options;
 use crate::painter::{graphics, turn_to, Painter};
-use crate::picture;
 use crate::stage::{Set, Stage};
 use hud::{Race, Rival};
 use math::{vec3, Quat, Vec3, LEFT};
@@ -405,7 +404,7 @@ pub fn draw_all(
         let is_close = matches!(view.camera, Eye::Display);
         stage.set.race = if is_close { Race { rival: Some(Rival::Best), gap: Some(-345.0), sector: None } } else { Race::NONE };
         stage.draw(&latest, is_close.then_some(TIMES), view.has_display, 0.0)?;
-        picture::write(&format!("{folder}/{prefix}{}.ppm", view.name), stage.set.size.0, stage.set.size.1, &stage.set.rgba)?;
+        content::pictures::write(&format!("{folder}/{prefix}{}.ppm", view.name), stage.set.size.0, stage.set.size.1, &stage.set.rgba)?;
     }
     let errors = stage.close()?;
     Ok(format!("{} pictures in {folder}\nvalidation errors: {errors}", views.len()))

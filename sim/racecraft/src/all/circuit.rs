@@ -6,6 +6,7 @@ use driver::{braked_caps, Course, Limits, Mark, Origin, Plan, PractisedLine, Spo
 use math::{clamp, Vec3};
 use sim::Car;
 use tb_text::TextError;
+use tb_types::Road;
 use track::{Centre, Track};
 
 use super::Form;
@@ -42,7 +43,7 @@ impl Circuit {
 
     /// With a calculated line that nobody has practised, for tests on any track.
     pub fn unpractised(track: Arc<Track>, car: &Car) -> Circuit {
-        let (course, limits) = (course_of(&track), Limits::of(car));
+        let (course, limits) = (course_of(&track), Limits::in_weather(car, track.weather()));
         let line = PractisedLine::of(&Plan::new(&course, &limits, &driver::Style::FAST));
         Circuit::with(track, car, course, limits, line)
     }

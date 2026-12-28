@@ -247,6 +247,12 @@ impl Rival<'_> {
         self.speed > CRAWLS && self.gap > 0.6 * form.length && self.gap < form.last_room(speed, self.speed, least)
     }
 
+    /// Whether it is an opponent who stands right behind this car, which sets off first then. Such a one had told that it would
+    /// drive past, but waited too, and both stood behind a parked car for 20 s.
+    pub(super) fn waits_behind(&self, length: f64) -> bool {
+        self.stands && !self.future.is_guess && self.gap < -length
+    }
+
     /// Whether it gets slower quickly in `time` s.
     pub(super) fn brakes_hard(&self, time: f64) -> bool {
         let then = if time > 0.0 { self.after(time).2 } else { self.speed };

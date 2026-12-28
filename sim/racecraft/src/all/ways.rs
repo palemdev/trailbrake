@@ -316,6 +316,9 @@ pub(super) fn sides(circuit: &Circuit, own: &Situation, way: &Way) -> (f64, f64)
     // Whoever has to get round somebody who stands, crawls or comes the wrong way needs the whole road.
     let is_open = own.rivals.iter().any(|rival| rival.gap > 0.0 && rival.speed < CRAWLS);
     for rival in own.rivals {
+        if rival.waits_behind(length) {
+            continue;
+        }
         let half = 0.5 * width
             + match rival.future.is_guess {
                 true if rival.gap > 0.0 => SIDE_GAP_AHEAD,
@@ -586,9 +589,7 @@ impl Desk {
                 if rival.stands && rival.is_passed(circuit, &way.offsets, own.distance, 0.0, ROUND) {
                     continue;
                 }
-                // Of two that stand, the one in front sets off first. The other one told that it would drive past, waited too, and
-                // both stood behind a parked car for 20 s.
-                if rival.stands && !rival.future.is_guess && rival.gap < -length {
+                if rival.waits_behind(length) {
                     continue;
                 }
                 let apart = if is_moving || rival.future.is_moving { APART_MOVING } else { APART };

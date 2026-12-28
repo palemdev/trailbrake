@@ -1483,7 +1483,7 @@ fn the_first_in_a_queue_sets_off_first() {
             told.way[step + 1] = told.way[step] + 5.0 * step as f64 * STEP * STEP;
         }
         let ahead = Rival { stands: true, ..Rival::of(&standing(0.0, here), 20.0, &parked, 0) };
-        let waits = Rival { stands, ..Rival::of(&standing(0.0, here + 2.1), -5.8, &told, 0) };
+        let waits = Rival { stands, ..Rival::of(&standing(0.0, here + 2.1), -circuit.form.length - 0.5, &told, 0) };
         let rivals = [ahead, waits];
         let own = Situation {
             tick: 0,

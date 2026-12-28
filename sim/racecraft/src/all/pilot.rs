@@ -74,8 +74,8 @@ const TURNS_OUT: f64 = 9.0;
 const SLOW_ROUND: f64 = 8.0;
 /// How fast it then is at most, in m/s.
 const ROUND_SPEED: f64 = 6.4;
-/// It goes back until there are so many m between them, or its way leads round.
-const GOES_BACK: f64 = 12.0;
+/// It goes back until there are so many m between them, or its way leads round. With 12, it was just too near to turn out.
+const GOES_BACK: f64 = 15.0;
 /// Who gets no further than this in m for so many ticks is stuck, and so is who lies on the roof for so long.
 const STUCK_WAY: f64 = 5.0;
 const STUCK_TIME: u64 = 10_000;
@@ -354,14 +354,16 @@ impl Pilot {
             }
             _ => f64::MAX,
         };
-        self.goes_back = (self.goes_back || self.behind >= WAITS) && room < GOES_BACK && !is_blocked_behind;
+        let went_back = self.goes_back;
+        self.goes_back = (went_back || self.behind >= WAITS) && room < GOES_BACK && !is_blocked_behind;
         if self.goes_back {
-            // It stands until the driver takes itself for stuck, and goes backwards.
+            // In one go: when each of three in a queue stopped and waited in between, it took them 20 s to get apart.
+            self.driver.back_off();
             most = 0.0;
             self.is_launching = false;
         }
         let is_queueing = most < 0.5 && !self.goes_back;
-        if is_queueing || is_blocked_behind {
+        if is_queueing || is_blocked_behind || went_back && !self.goes_back {
             self.driver.wait();
         }
         self.is_launching &= speed < view.circuit.form.launched && view.time < LAUNCH_TIME;

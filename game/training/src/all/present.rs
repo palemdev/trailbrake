@@ -7,7 +7,7 @@ use telling::notice::LONG;
 use telling::practice;
 
 use super::agent::reading_time;
-use super::making::{Passed, Task, WhyNot};
+use super::making::{Passed, Task, WhyNot, BUSY};
 use super::{Coming, Host, Next, Present, Starts, State, Step, Trainer, LEAST_START};
 
 const OTHER: &str = "The player went on with another exercise.";
@@ -50,6 +50,9 @@ impl Trainer {
             }
             None => return,
         }
+        if !self.present.starts.is_empty() {
+            self.agent.count_starts(self.present.step, self.present.starts.len());
+        }
         self.agent.begin(self.present.step, first, now);
         if is_news {
             if let Some(text) = self.agent.text(host.is_mph()) {
@@ -80,7 +83,10 @@ impl Trainer {
         }
         let next = self.agent.after_goal();
         let then = self.agent.exercise().and_then(|exercise| exercise.goal).map(|goal| goal.then);
+        // Something that the player has asked for just before comes first.
+        let is_free = self.wanted() == self.present.step;
         let more = match (next, then) {
+            (Some(_), _) if !is_free && self.wanted().at == self.present.step.at => "First comes the start that you asked for",
             (Some(step), _) if step.at != self.present.step.at => "The next exercise follows",
             (Some(_), _) => "Now it gets faster",
             (None, Some(Then::Faster(_))) => "The computer's driver can't begin it any faster, so it stays as it is",
@@ -88,8 +94,7 @@ impl Trainer {
             (None, _) => "It goes on as before",
         };
         host.show(format!("Goal reached. {more}"), LONG);
-        // Something that the player has asked for just before comes first.
-        if let (Some(step), true) = (next, self.wanted() == self.present.step) {
+        if let (Some(step), true) = (next, is_free) {
             self.want(host, step);
         }
     }
@@ -143,7 +148,10 @@ impl Trainer {
         if self.present.slowest.is_empty() {
             self.present.slowest.push(now);
         }
-        let from = Some(self.wanted()).filter(|step| step.at == self.present.step.at).unwrap_or(self.present.step);
+        let from = self.wanted();
+        if from.at != self.present.step.at {
+            return host.show(String::from("The next exercise comes after this attempt"), LONG);
+        }
         let least = self.present.slowest.iter().map(|now| now.start.speed).fold(f64::INFINITY, f64::min);
         let step = Step { faster: (from.faster + by).max(LEAST_START - least), ..from };
         self.want(host, step);
@@ -196,6 +204,13 @@ impl Trainer {
         let is_other = step.at != self.present.step.at;
         let is_mph = host.is_mph();
         let text = match why {
+            // It may go well the next time, so nothing is left out.
+            WhyNot::Busy => {
+                if is_wanted {
+                    host.show(format!("{BUSY} Ask for the next exercise again"), LONG);
+                }
+                return;
+            }
             WhyNot::Told(why) => why,
             WhyNot::Faster(why, by) => {
                 host.log(&format!("Exercise: no other start, {why:?}"));
@@ -209,6 +224,10 @@ impl Trainer {
         // The agent hears of what its plan led to, and not of the player's own wishes.
         if self.agent.to_prepare() == Some(step) || is_other {
             self.agent.refuse(host, step, text);
+        }
+        // The goal was reached while this was being made, so what it leads to has waited.
+        if let Some(next) = self.agent.after_goal().filter(|next| is_wanted && !is_other && *next != step && self.agent.is_reached()) {
+            return self.want(host, next);
         }
         self.prepare(host, is_wanted && is_other);
     }

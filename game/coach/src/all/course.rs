@@ -120,11 +120,16 @@ impl Course {
     /// The attempts to come begin so, as a part of `step`. Gives the number of this start, which is the one of before if there
     /// was the same already. The number of `first` doesn't matter.
     pub fn begin(&mut self, step: Step, first: First) -> u32 {
-        if step != self.now {
+        let is_other = step != self.now;
+        if is_other {
             (self.now, self.in_a_row, self.is_reached, self.is_fastest) = (step, 0, false, false);
         }
         let next = self.count.saturating_add(1);
         let Some(part) = self.part(step.at) else { return self.first };
+        // Another start has been found, so the reason why there was none is no longer true.
+        if is_other {
+            part.reason = None;
+        }
         let known = part.firsts.iter().find(|known| First { number: known.number, ..first } == **known).map(|known| known.number);
         let number = known.unwrap_or(next);
         if known.is_none() {
@@ -135,6 +140,14 @@ impl Course {
         }
         self.first = number;
         number
+    }
+
+    /// So many of the starts that `step` wishes for can be driven.
+    pub fn count_starts(&mut self, step: Step, starts: usize) {
+        let wished = self.exercise_at(step.at).map_or(1, |exercise| exercise.wishes().len());
+        if let Some(part) = self.part(step.at) {
+            (part.starts, part.wished) = (starts as u32, wished as u32);
+        }
     }
 
     /// How an attempt went. `None` if there is no goal.

@@ -465,7 +465,8 @@ impl Desk {
         if let Some(attempt) = attempt {
             let track = self.content.track(&plan.track)?;
             // Two attempts may have had different starts, and 0 is the first drive from that of the attempt.
-            let started = report.parts.iter().flat_map(|part| &part.attempts).find(|one| one.number == attempt).map(|one| one.first);
+            let driven = if attempt == 0 { other.unwrap_or(0) } else { attempt };
+            let started = report.parts.iter().flat_map(|part| &part.attempts).find(|one| one.number == driven).map(|one| one.first);
             let latest = report.parts.iter().flat_map(|part| &part.firsts).map(|first| first.number).max();
             let first = started.or(latest).unwrap_or(1);
             let drive = |number: u32| {
@@ -473,8 +474,11 @@ impl Desk {
                 let path = self.drive_of(&PATH, &format!("{FOLDER}/{file}"), track.track.info().length)?;
                 path.ok_or(format!("There is no path of attempt {number}. The game keeps the first drives and the last {} attempts of each of the last {} exercises or sets.", coach::MOST_PATHS, coach::MOST_PLANS_WITH_PATHS))
             };
+            let with = other;
             let (mut one, mut other) = (drive(attempt)?, other.map(drive).transpose()?);
-            let _ = writeln!(text, "\nAttempt {attempt}: {}", one.extent());
+            let what = |number: u32| if number == 0 { format!("the first drive from start {first}") } else { format!("attempt {number}") };
+            let against = with.map_or(String::new(), |other| format!(", against {}", what(other)));
+            let _ = writeln!(text, "\nThis is {}{against}. {}", what(attempt), one.extent());
             text.push_str(&look(track, &mut one, other.as_mut(), &from, true)?);
         }
         Ok(text)
@@ -506,6 +510,9 @@ fn told_part(at: usize, part: &Part, plan: &Plan) -> String {
     }
     if part.firsts.is_empty() {
         return text;
+    }
+    if part.starts < part.wished {
+        let _ = writeln!(text, "Of {} starts in that range, {} can be driven.", part.wished, part.starts);
     }
     let has_goal = exercise.is_some_and(|exercise| exercise.goal.is_some());
     if has_goal {

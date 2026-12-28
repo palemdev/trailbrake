@@ -58,6 +58,9 @@ impl State {
 pub struct Part {
     /// Why it couldn't be driven, or no faster.
     pub reason: Option<String>,
+    /// So many starts can be driven, of so many that the range was to have. Both 0 before it began.
+    pub starts: u32,
+    pub wished: u32,
     /// The number of the last attempt by which a goal was reached.
     pub reached: Option<u32>,
     /// It has several if its start has a range, or if it became faster.
@@ -67,7 +70,7 @@ pub struct Part {
 
 impl Part {
     pub fn new() -> Part {
-        Part { reason: None, reached: None, firsts: Vec::new(), attempts: Vec::new() }
+        Part { reason: None, starts: 0, wished: 0, reached: None, firsts: Vec::new(), attempts: Vec::new() }
     }
 }
 
@@ -165,6 +168,8 @@ impl Report {
             let section = format!("exercise {}", at + 1);
             // It says something of each one, or the reader would take the exercise for the end of the list.
             to.number(&section, "reached", part.reached.map_or(0.0, f64::from));
+            to.number(&section, "starts", f64::from(part.starts));
+            to.number(&section, "wished", f64::from(part.wished));
             if let Some(reason) = &part.reason {
                 to.words(&section, "reason", reason);
             }
@@ -206,6 +211,8 @@ fn take(from: &mut Reader<'_>) -> Report {
         }
         parts.push(Part {
             reason: from.words_if(&section, "reason"),
+            starts: from.number(&section, "starts") as u32,
+            wished: from.number(&section, "wished") as u32,
             reached: Some(from.number(&section, "reached") as u32).filter(|number| *number > 0),
             firsts: firsts(from, &format!("starts {number}")),
             attempts: attempts(from, &format!("attempts {number}")),

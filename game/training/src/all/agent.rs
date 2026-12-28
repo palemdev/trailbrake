@@ -3,6 +3,9 @@
 //! A plan's first start is worked out while the player drives on. During an exercise it then begins after the present
 //! attempt, and at any other time it waits for the player's button.
 
+#[cfg(test)]
+mod tests;
+
 use coach::{Attempt, Course, Exercise, First, Folder, Now, Plan, Report, Standing, Start, State, Step};
 use exercise::{End, Outcome};
 use session::{Beginning, Lesson, PracticeNow};
@@ -10,7 +13,7 @@ use tb_types::DT;
 use telling::notice::LONG;
 use telling::practice;
 
-use super::making::{Passed, Task, WhyNot};
+use super::making::{Passed, Task, WhyNot, BUSY};
 use super::{Coming, Host, MadeFor, Trainer};
 
 pub(super) const OFF: &str = "The player has switched the agent off.";
@@ -99,6 +102,13 @@ impl Agent {
         self.running = Some((told.name, Course::new(told.plan)));
     }
 
+    /// So many of the starts that this step wishes for can be driven.
+    pub(super) fn count_starts(&mut self, step: Step, starts: usize) {
+        if let Some((_, course)) = &mut self.running {
+            course.count_starts(step, starts);
+        }
+    }
+
     /// The attempts to come begin so. Nothing happens if the exercise isn't the agent's.
     pub(super) fn begin(&mut self, step: Step, first: &Outcome, now: &Beginning) {
         let Some((name, course)) = &mut self.running else { return };
@@ -141,6 +151,10 @@ impl Agent {
 
     pub(super) fn exercise_at(&self, at: usize) -> Option<&Exercise> {
         self.present()?.exercise_at(at)
+    }
+
+    pub(super) fn is_reached(&self) -> bool {
+        self.present().is_some_and(|course| course.is_reached())
     }
 
     pub(super) fn after_goal(&self) -> Option<Step> {
@@ -232,7 +246,12 @@ impl Trainer {
             self.agent.end(host, OFF);
             self.next.take_if(|next| !next.is_wanted || next.step.at != self.present.step.at);
             for (number, coming) in &self.coming {
-                if matches!(coming, Coming::Agent { is_next: true, .. }) {
+                let is_agents = match coming {
+                    Coming::Agent { is_next, .. } => *is_next,
+                    Coming::Step { step, .. } => step.at != self.present.step.at,
+                    _ => false,
+                };
+                if is_agents {
                     host.drop_next(*number);
                 }
             }
@@ -272,7 +291,11 @@ impl Trainer {
             }
             Passed::Done(Ok(starts)) => starts,
             Passed::Done(Err(why)) => {
-                let why = if let WhyNot::Told(why) = why { why } else { String::from("That start can't be made.") };
+                let why = match why {
+                    WhyNot::Told(why) => why,
+                    WhyNot::Busy => format!("{BUSY} Try it again."),
+                    WhyNot::Faster(..) => String::from("That start can't be made."),
+                };
                 return self.agent.say(host, &told.name, State::Refused, Some(why));
             }
         };

@@ -177,7 +177,7 @@ fn report() -> Report {
     let attempts = vec![attempt(1, Verdict::Done), attempt(2, Verdict::OffTrack), attempt(3, Verdict::Fault)];
     let first = First { number: 1, time: Some(9.5), speed: 51.0, offset: -1.25, gear: 4 };
     let firsts = vec![first, First { number: 2, time: None, ..first }];
-    let part = Part { reason: None, reached: Some(1), firsts, attempts };
+    let part = Part { reason: None, starts: 2, wished: 10, reached: Some(1), firsts, attempts };
     let refused = Part { reason: Some(String::from("The car gets there at 40 m/s.")), ..Part::new() };
     Report { state: State::Running, reason: Some(String::from("It runs.")), parts: vec![part, refused, Part::new()] }
 }
@@ -296,6 +296,9 @@ fn faster_and_faster_until_it_cant_be() {
     // It stays as it is, and the player can still go on to the next one.
     assert!(course.after_goal().is_none() && course.to_prepare() == Some(Step { at: 1, faster: 0.0 }));
     assert!(course.report().parts[0].reason.as_deref() == Some("no") && course.report().parts[0].firsts.len() == 3);
+    // The player asks for less, and then more is possible again.
+    course.begin(Step { at: 0, faster: 3.0 }, start(33.0));
+    assert!(course.report().parts[0].reason.is_none() && course.after_goal() == Some(Step { at: 0, faster: 5.0 }));
 }
 
 #[test]

@@ -351,7 +351,7 @@ fn an_attempt_goes_against_the_first_drive_of_its_own_start() {
         lowest_speed: 40.0,
         last_speed: 50.0,
     };
-    let one = Part { reached: Some(2), firsts: vec![first(1), first(2)], attempts: vec![attempt(1, 2, false), attempt(2, 1, true)], reason: None };
+    let one = Part { reached: Some(2), firsts: vec![first(1), first(2)], attempts: vec![attempt(1, 2, false), attempt(2, 1, true)], starts: 2, wished: 10, reason: None };
     let refused = Part { reason: Some(String::from("Too fast.")), ..Part::new() };
     let last = Part { firsts: vec![first(3)], attempts: vec![attempt(3, 3, false)], ..Part::new() };
     let set = r#"{"title":"One","start":{"place":100},"end_place":300,"goal":{"then":"next"},"more":[{"title":"Two","start":{"place":100},"end_place":300},
@@ -359,7 +359,7 @@ fn an_attempt_goes_against_the_first_drive_of_its_own_start() {
     player.answers(FIRST, Report { state: State::Running, reason: None, parts: vec![one, refused, last] });
     assert!(player.ask("set_exercise", set).unwrap().contains("it runs"));
     let told = player.ask("results", "{}").unwrap();
-    for words in ["Exercise 1 of 3, One:", "reached by attempt 2", "1, 2, done, 5.000, none, 144.0, 180.0, no", "2, 1, done", "It can't be driven. Too fast.", "3, 3, done, 5.000, none, 144.0, 180.0\n"] {
+    for words in ["Exercise 1 of 3, One:", "reached by attempt 2", "Of 10 starts in that range, 2 can be driven", "1, 2, done, 5.000, none, 144.0, 180.0, no", "2, 1, done", "It can't be driven. Too fast.", "3, 3, done, 5.000, none, 144.0, 180.0\n"] {
         assert!(told.contains(words), "{words} isn't in {told}");
     }
     // Each first drive begins somewhere else, and so do the attempts.
@@ -370,6 +370,7 @@ fn an_attempt_goes_against_the_first_drive_of_its_own_start() {
         let alone = player.ask("results", &format!(r#"{{"attempt":{attempt}}}"#)).unwrap();
         assert!(alone.contains(&format!("It goes from {from} m")), "{alone}");
         let against = player.ask("results", &format!(r#"{{"attempt":0,"exercise":"{FIRST}","other":{attempt},"from":130}}"#)).unwrap();
-        assert!(against.contains("It goes from 120 m"), "{first}: {against}");
+        assert!(against.contains(&format!("It goes from {first} m")), "{against}");
+        assert!(attempt == 0 || against.contains(&format!(", against attempt {attempt}. ")), "{against}");
     }
 }

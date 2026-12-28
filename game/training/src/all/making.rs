@@ -52,10 +52,14 @@ impl Search {
     }
 }
 
+pub(super) const BUSY: &str = "The disk is busy.";
+
 /// Why there are no starts.
 pub(super) enum WhyNot {
     /// In words for the agent.
     Told(String),
+    /// The disk has too much to do for now.
+    Busy,
     /// By so much faster, in m/s, it can't be driven.
     Faster(Unmade, f64),
 }
@@ -144,7 +148,7 @@ impl Task {
         }
         let made = match self {
             Task::Opening { mut opening, lap, from, to } => match opening.take() {
-                None if opening.put_off().is_some() => told("The disk is busy. Try it again."),
+                None if opening.put_off().is_some() => return Passed::Done(Err(WhyNot::Busy)),
                 None => return Passed::Still(Task::Opening { opening, lap, from, to }),
                 Some(Err(why)) => Err(format!("That lap can't be read: {why}")),
                 Some(Ok(film)) => match Task::of_film(host, film, &lap, from, to) {

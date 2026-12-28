@@ -175,9 +175,17 @@ pub(super) struct Rival<'a> {
     pub(super) stands: bool,
     /// If it stands, by how much more than half its width it reaches to each side in m, since it may stand across the road.
     pub(super) reaches: f64,
+    /// So many m more than usual it takes to each side, see `takes`.
+    pub(super) wide: f64,
 }
 
 impl Rival<'_> {
+    /// How many m more than usual a car takes to each side. An opponent that has spun tells its way again as soon as it no
+    /// longer slides, but it may still stand across the road.
+    pub(super) fn takes(form: &Form, sight: &Sight, future: &Future) -> f64 {
+        if sight.speed.abs() < CRAWLS { future.wide.max(form.reaches(sight.turned)) } else { future.wide }
+    }
+
     /// Whether a way with these offsets leads past this car, which stands, with so much `room` in m between the sides. The
     /// driver is `error` m to the left of that way now.
     pub(super) fn is_passed(&self, circuit: &Circuit, offsets: &[f64], distance: f64, error: f64, room: f64) -> bool {
@@ -204,6 +212,7 @@ impl Rival<'_> {
             makes_way: false,
             stands: false,
             reaches: 0.0,
+            wide: future.wide,
         }
     }
 
@@ -265,7 +274,7 @@ impl Rival<'_> {
     pub(super) fn shuts(&self, time: f64, offset: f64, width: f64) -> bool {
         let there = self.after(time).1;
         let apart = |soon: f64| (there + self.drift(time + soon) - self.drift(time) - offset).abs();
-        let is_near = |&soon: &f64| apart(soon) - BESIDE < width + 0.2 + self.future.wide;
+        let is_near = |&soon: &f64| apart(soon) - BESIDE < width + 0.2 + self.wide;
         self.future.is_guess && self.brakes_hard(time) && MOVES_OVER.iter().any(is_near)
     }
 

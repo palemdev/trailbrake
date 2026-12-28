@@ -50,6 +50,8 @@ const ROOM_BEHIND: f64 = 10.0;
 /// Behind it, an opponent that stands needs only so much. A person may set off at any moment.
 const STANDS_BEHIND: f64 = 3.0;
 const STANDS_BEHIND_GUESSED: f64 = 6.0;
+/// But not once it has waited for so many ticks, or it would stand for good before a person who waits politely.
+const WAITS_LONG: u64 = 5_000;
 /// It counts whoever is less than a car's width and so many m to the side. A person who drives may come across: one was put
 /// back 3.7 m to the side, set off, and met it. Whoever stands doesn't count from further away, or both would wait.
 const ASIDE_BEHIND: f64 = 1.0;
@@ -282,6 +284,7 @@ impl Pilot {
             makes_way: false,
             stands: false,
             reaches: 0.0,
+            wide: 0.0,
         };
         let mut rivals = [nobody; MOST_CARS];
         let mut seats = [0; MOST_CARS];
@@ -298,7 +301,10 @@ impl Pilot {
                     let is_still = sight.speed < STANDS && !is_wrong_way(sight.speed) && sight.aside.abs() < CROSSES;
                     let stands = speed < SLOW_ROUND && is_still && view.time > STAYS;
                     let reaches = if stands { view.circuit.form.reaches(sight.turned) } else { 0.0 };
-                    rivals[count] = Rival { laps, makes_way, stands, reaches, ..Rival::of(sight, gap, &view.futures[seat], view.tick) };
+                    let future = &view.futures[seat];
+                    // Slowly, `reaches` says it.
+                    let wide = if stands { future.wide } else { Rival::takes(&view.circuit.form, sight, future) };
+                    rivals[count] = Rival { laps, makes_way, stands, reaches, wide, ..Rival::of(sight, gap, future, view.tick) };
                     seats[count] = seat;
                     count += 1;
                 }
@@ -350,9 +356,14 @@ impl Pilot {
         }
         let own_future = future.as_ref().unwrap_or(&view.futures[view.seat]);
         let passes = if self.goes_back { PASSES_WELL } else { PASSES };
-        let Look { mut most, is_blocked_behind, yields } = look(view, rivals, speed, &self.way.offsets, own_future, passes);
+        let Look { mut most, is_blocked_behind, yields } = look(view, rivals, speed, &self.way.offsets, own_future, passes, self.behind >= WAITS_LONG);
         let is_behind_one = matches!(yields, Yields::Behind(rival) | Yields::Beside(rival) if rivals[rival].stands);
-        self.behind = if speed < STANDS && is_behind_one { self.behind + 1 } else { 0 };
+        self.behind = match speed < STANDS && is_behind_one {
+            true => self.behind + 1,
+            // Whoever has waited long goes back in one go.
+            false if self.goes_back && self.behind >= WAITS_LONG => self.behind,
+            false => 0,
+        };
         let room = match yields {
             Yields::Behind(rival) | Yields::Beside(rival) if rivals[rival].stands => {
                 rivals[rival].gap - view.circuit.form.length
@@ -572,8 +583,16 @@ pub(super) fn close_guessed(length: f64, speed: f64, its_speed: f64) -> f64 {
     CLOSE.max(length + CLOSE_GUESSED * speed) + CLOSE_SAME_WAY * its_speed.max(0.0)
 }
 
-/// `offsets` are where the car goes, and `own` is what it said that it is up to.
-pub(super) fn look(view: &View<'_>, rivals: &[Rival], speed: f64, offsets: &[f64], own: &Future, passes: f64) -> Look {
+/// `offsets` are where the car goes, and `own` is what it said that it is up to. `has_waited` is for `WAITS_LONG`.
+pub(super) fn look(
+    view: &View<'_>,
+    rivals: &[Rival],
+    speed: f64,
+    offsets: &[f64],
+    own: &Future,
+    passes: f64,
+    has_waited: bool,
+) -> Look {
     let mut look = Look { most: f64::MAX, is_blocked_behind: false, yields: Yields::Nobody };
     let Some(place) = view.runner.place() else { return look };
     let age = view.tick.saturating_sub(own.tick) as f64 * DT;
@@ -589,7 +608,8 @@ pub(super) fn look(view: &View<'_>, rivals: &[Rival], speed: f64, offsets: &[f64
         if gap <= 0.0 {
             let room = match (rival.stands, rival.future.is_guess) {
                 (true, false) => STANDS_BEHIND,
-                (true, true) => STANDS_BEHIND_GUESSED,
+                (true, true) if !has_waited => STANDS_BEHIND_GUESSED,
+                (true, true) => STANDS_BEHIND,
                 _ => ROOM_BEHIND + COMES_UP * rival.speed.max(0.0),
             };
             let beside = if rival.future.is_guess && !rival.stands { ASIDE_BEHIND_GUESSED } else { ASIDE_BEHIND };
@@ -638,7 +658,7 @@ pub(super) fn look(view: &View<'_>, rivals: &[Rival], speed: f64, offsets: &[f64
             }
         }
         // A stranger who brakes hard may stay in front of it, or come there. So it brakes too, until there is room beside them.
-        if rival.stands || rival.shuts(0.0, place.offset, width) || least < width + 0.2 + rival.future.wide {
+        if rival.stands || rival.shuts(0.0, place.offset, width) || least < width + 0.2 + rival.wide {
             // Behind one who stands it stops where it can still turn out.
             let most = if rival.future.is_guess || rival.stands {
                 let gap = if rival.stands { gap - TURNS_OUT } else { gap };

@@ -633,6 +633,11 @@ fn sliding_cars() {
     let wide = |speed: f64, turned: f64| Future::guess(0, &circuit, &caps, &Sight { speed, turned, ..standing(100.0, 1.0) }).wide;
     assert!(wide(0.0, 1.0) == circuit.form.reaches(1.0) && wide(0.0, 1.0) > 1.0 && wide(0.0, 0.0) == 0.0 && wide(20.0, 1.0) == 0.0);
     assert!((future.way[STEPS] - 40.0).abs() < 3.0 && (2.0 * future.wide - (circuit.form.length - circuit.form.width)).abs() < 1e-9);
+    // An opponent that has spun tells its way again, but it still stands there.
+    let takes = |speed: f64, turned: f64| {
+        Rival::takes(&circuit.form, &Sight { speed, turned, ..standing(100.0, 1.0) }, &Future::standing(0, 1.0))
+    };
+    assert!(takes(0.0, 1.0) == circuit.form.reaches(1.0) && takes(0.0, 0.0) == 0.0 && takes(20.0, 1.0) == 0.0);
     // Whatever its driver says, the others go by what they see.
     let mut contest = Contest::new(&circuit, &start(&[0.9], 1)).unwrap();
     for _ in 0..10_000 {
@@ -881,7 +886,7 @@ fn whom_it_brakes_for() {
             futures: &futures,
             lapping: None,
         };
-        look(&view, &rivals, own, &vec![offset; circuit.count()], &Future::standing(0, offset), 0.1).most
+        look(&view, &rivals, own, &vec![offset; circuit.count()], &Future::standing(0, offset), 0.1, false).most
     };
     // Somebody who stands on the brakes and rolls back by a hair doesn't come the wrong way.
     assert!([0.0, -0.001, -1.0].iter().all(|&its| most_of(false, 400.0, 38.0, 60.0, its, 0.0, 0.0, 0.0) < 38.0));
@@ -1129,12 +1134,19 @@ fn through_a_see_through_car() {
     assert!(with_rules < 1.0 && without > 1.8, "{with_rules} {without}");
 }
 
-/// Somebody stands on the road, and it stands so many m behind them and to their left. So it goes back, and then round them.
+/// Somebody stands on the road, and it stands so many m behind them and further to one side. So it goes back, and then round them.
 /// With a fixed share of the way across, or with a way that it had laid from somewhere else, it went to and fro for good.
+/// In the last case somebody waits 4 m behind it, and doesn't move either.
 #[test]
 fn it_gets_round_somebody_who_stands() {
-    for (his, aside, room) in [(-3.0, 0.0, 0.5), (-3.3, -2.0, 0.5), (3.3, 2.0, 3.0), (-3.3, -2.0, 9.0)] {
-        let contest = Contest::new(&oval(), &Start { grid: vec![0, 1], ..start(&[0.9], 3) }).unwrap();
+    let cases = [(-3.0, 0.0, 0.5, false), (-3.3, -2.0, 0.5, false), (3.3, 2.0, 3.0, false), (-3.3, -2.0, 9.0, false)];
+    for (his, aside, room, is_followed) in cases.into_iter().chain([(-3.3, 0.0, 5.0, true)]) {
+        let mut start = Start { grid: vec![0, 1], ..start(&[0.9], 3) };
+        if is_followed {
+            start.seats.push(Seat::Person(car()));
+            start.grid.push(2);
+        }
+        let contest = Contest::new(&oval(), &start).unwrap();
         let (state, metres) = (contest.field().states()[0].clone(), contest.field().runners()[0].progress().metres());
         let place = contest.field().runners()[0].place().unwrap();
         let centre = contest.circuit.track().centre(place.distance);
@@ -1145,12 +1157,16 @@ fn it_gets_round_somebody_who_stands() {
             state.chassis.position = state.chassis.position + centre.left * (offset - place.offset) - centre.forward * back;
             (state, metres - back)
         };
-        let mut contest = contest.moving(&[put(his, 0.0), put(his + aside, gap)]);
+        let mut cars = vec![put(his, 0.0), put(his + aside, gap)];
+        if is_followed {
+            cars.push(put(his + aside, gap + contest.circuit.form.length + 4.0));
+        }
+        let mut contest = contest.moving(&cars);
         // At the start it would give full throttle.
         assert!(!contest.pilots[1].as_ref().unwrap().is_launching());
         let stands = Order { input: ControlInput { brake: 1.0, ..ControlInput::NONE }, ..Order::NONE };
         while contest.field().runners()[1].progress().metres() < metres + 50.0 {
-            contest.step(&[stands]);
+            contest.step(&[stands, stands]);
             assert!(contest.field().together().touches().is_empty() && contest.field().time() < 25_000, "{his} {aside} {room}");
         }
     }

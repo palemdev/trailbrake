@@ -627,7 +627,7 @@ impl Desk {
                     continue;
                 }
                 let apart = if is_moving || rival.future.is_moving { APART_MOVING } else { APART };
-                if aside > width + apart + rival.future.wide {
+                if aside > width + apart + rival.wide {
                     // `pilot::look` will brake for a stranger who turns in, so there is no way past them here. It begins with
                     // that before it is there, and those behind it have to know.
                     let is_close = !is_wrong_way(rival.speed) && gap < close_guessed(length, speed, rival.speed);
@@ -636,7 +636,7 @@ impl Desk {
                         let there = made + speed * soon;
                         let offset = way.offsets[(near + (there / spacing) as usize) % count];
                         (is_close && soon < TURNS_IN_GUESSED || is_near(length, its - there, speed, rival.speed))
-                            && (its_offset - offset).abs() < width + 0.2 + rival.future.wide
+                            && (its_offset - offset).abs() < width + 0.2 + rival.wide
                     };
                     let is_behind = rival.future.is_guess && gap > 0.6 * length;
                     if is_behind && (TURNS_IN.iter().any(turns_in) || rival.shuts(time, offset, width)) {

@@ -9,7 +9,7 @@ use super::circuit::{Circuit, TARGETS};
 use super::field_of::{LEAST_SHARE, MOST_SHARE, SPREAD};
 use super::future::{Future, Rival, CRAWLS};
 use super::sights::Sight;
-use super::ways::{Book, Desk, Situation, Way, MOVE_TIMES};
+use super::ways::{Book, Desk, Shortlist, Situation, Way, MOVE_TIMES};
 use super::Form;
 
 /// So many ticks lie between two decisions of a driver.
@@ -156,6 +156,8 @@ pub(super) struct Pilot {
     pub(super) lap: Plan,
     caps: Vec<Vec<f64>>,
     pub(super) way: Way,
+    /// What the first part of a decision has found, until the next tick.
+    shortlist: Shortlist,
     /// For `way`, and good only for some seconds ahead.
     plan: Plan,
     /// Where it was in the world when it last got on, and since how many ticks that is.
@@ -218,6 +220,7 @@ impl Pilot {
             lap,
             caps: circuit.caps(share),
             way: Way::along(circuit, 0),
+            shortlist: Shortlist::None,
             limits: limits.clone(),
             anchor: math::ZERO,
             stuck: 0,
@@ -269,6 +272,7 @@ impl Pilot {
             speed: 0.0,
             future,
             age: 0.0,
+            crawls: false,
             laps: false,
             makes_way: false,
             stands: false,
@@ -308,12 +312,15 @@ impl Pilot {
             }
             self.way.left -= speed * DT;
             // Also after the start, or all of them would decide in the tick in which the lights go out.
-            if view.tick % THINKS == view.seat as u64 * THINKS / view.futures.len() as u64 {
+            let turn = view.seat as u64 * THINKS / view.futures.len() as u64;
+            let (is_first, is_last) = ((view.tick + 1) % THINKS == turn, view.tick % THINKS == turn);
+            if is_first || is_last {
                 let situation = Situation {
                     tick: view.tick,
                     distance: own.distance,
                     offset: own.offset,
                     speed,
+                    aside: snapshot.body.velocity.dot(view.circuit.track().centre(own.distance).left),
                     gear: snapshot.gear.max(1) as usize - 1,
                     air: view.air,
                     share: self.share_at(view.runner) * if is_home { SLOW } else { 1.0 },
@@ -322,8 +329,15 @@ impl Pilot {
                     lets_by,
                 };
                 let book = Book { circuit: view.circuit, limits: &self.limits, lap: &self.lap, caps: &self.caps };
-                future = Some(desk.choose(&book, &situation, &mut self.way, &mut self.plan));
-                self.reason.scores = desk.scores;
+                if is_first {
+                    self.shortlist = desk.shortlist(&book, &situation, &self.way);
+                } else {
+                    let shortlist = std::mem::replace(&mut self.shortlist, Shortlist::None);
+                    future = Some(desk.choose(&book, &situation, &mut self.way, &mut self.plan, shortlist));
+                }
+                // The ways that only the first part looked at keep its score.
+                let before = if is_first { [None; TARGETS] } else { self.reason.scores };
+                self.reason.scores = std::array::from_fn(|target| desk.scores[target].or(before[target]));
             }
         }
         let own_future = future.as_ref().unwrap_or(&view.futures[view.seat]);
@@ -429,6 +443,9 @@ impl Pilot {
         digest.add(self.way.target as u64);
         digest.add_float(self.way.left);
         digest.add(self.way.guard.map_or(0, |(lane, station)| 1 + lane as u64 + ((station as u64) << 8)));
+        let (before, tick) = self.way.before.map_or((0, 0), |(target, tick)| (1 + target as u64, tick));
+        let best = if let Shortlist::Best(target) = self.shortlist { 1 + target as u64 } else { 0 };
+        [before, tick, best].iter().for_each(|word| digest.add(*word));
         self.way.offsets.iter().for_each(|offset| digest.add_float(*offset));
         // The rest of a mark follows from these two and the track.
         for mark in &self.plan.marks {
@@ -443,7 +460,8 @@ impl Pilot {
         let away = |target: usize| (circuit.targets[target][station] - offset).abs();
         let target = (0..TARGETS).min_by(|a, b| away(*a).total_cmp(&away(*b))).unwrap_or(0);
         self.way.target = target;
-        self.way.left = 0.0;
+        (self.way.left, self.way.before) = (0.0, None);
+        self.shortlist = Shortlist::None;
         self.way.offsets.copy_from_slice(&circuit.targets[target]);
     }
 
@@ -608,10 +626,14 @@ pub(super) fn look(view: &View<'_>, rivals: &[Rival], speed: f64, offsets: &[f64
         // A stranger who brakes hard may stay in front of it, or come there. So it brakes too, until there is room beside them.
         if rival.stands || rival.shuts(0.0, place.offset, width) || least < width + 0.2 + rival.future.wide {
             // Behind one who stands it stops where it can still turn out.
-            let gap = if rival.stands { gap - TURNS_OUT } else { gap };
-            let takes = if rival.future.is_guess { view.circuit.turn_takes(place.distance, speed) } else { 0.0 };
-            let gap = gap - BENDS * takes * speed;
-            look.allow(form.follow(gap, its_speed, speed, rival.future.is_guess), Yields::Behind(i));
+            let most = if rival.future.is_guess || rival.stands {
+                let gap = if rival.stands { gap - TURNS_OUT } else { gap };
+                let takes = if rival.future.is_guess { view.circuit.turn_takes(place.distance, speed) } else { 0.0 };
+                form.follow(gap - BENDS * takes * speed, its_speed, speed, rival.future.is_guess)
+            } else {
+                rival.most_behind_told(&form, view.circuit.brakes_lose(place.distance, speed), speed, 0.0, 0.0)
+            };
+            look.allow(most, Yields::Behind(i));
         }
     }
     look

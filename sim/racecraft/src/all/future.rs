@@ -137,6 +137,8 @@ const BRAKES_HARD: f64 = 3.0;
 const BRAKES_SOON: f64 = 0.6;
 /// For `Form::last_room` it counts how slow somebody has told to be in so many s.
 const SLOWS: [f64; 4] = [0.5, 1.0, 2.0, 3.0];
+/// Whoever has told to crawl in the next s is about to stop. It looks so many times for that, every so many s.
+const HALTS: (usize, f64) = (7, 0.5);
 /// Where they may be by then, in so many s.
 const MOVES_OVER: [f64; 4] = [0.0, 0.3, 0.6, 0.9];
 /// So much more room in m than others has to be beside them, before somebody goes there.
@@ -155,6 +157,8 @@ pub(super) struct Rival<'a> {
     pub(super) future: &'a Future,
     /// Of `future`, in s.
     pub(super) age: f64,
+    /// Whether it has told to crawl at any time.
+    pub(super) crawls: bool,
     /// It is about a lap further, and the rules are on: it is let past, and stays past.
     pub(super) laps: bool,
     /// It is about a lap behind, and the rules are on: it makes way.
@@ -187,6 +191,7 @@ impl Rival<'_> {
             speed: sight.speed,
             future,
             age,
+            crawls: (0..STEPS).any(|step| (future.way[step + 1] - future.way[step]) / STEP < CRAWLS),
             laps: false,
             makes_way: false,
             stands: false,
@@ -204,6 +209,24 @@ impl Rival<'_> {
         let (then_offset, now_offset) = (self.future.at(self.age + time).1, self.future.at(self.age).1);
         let fading = clamp(1.0 - time, 0.0, 1.0);
         (self.gap + then - now, then_offset + fading * (self.offset - now_offset), speed)
+    }
+
+    /// The most speed for a car behind it, in `time` s, when that one has made `made` m, is at `distance` and drives with
+    /// `speed`. `lost` is what `Circuit::brakes_lose` says there. `Form::follow` is for whoever says nothing. This is for an
+    /// opponent, which has told what it is up to.
+    pub(super) fn most_behind_told(&self, form: &Form, lost: (f64, f64), speed: f64, time: f64, made: f64) -> f64 {
+        let now = along(&self.future.way, self.age).0;
+        let after = |soon: f64| {
+            let (then, speed) = along(&self.future.way, self.age + time + soon);
+            (self.gap + then - now - made, speed)
+        };
+        let told = form.follow_told(speed, lost, after);
+        // Behind one that will stop there may be nowhere to go, so it keeps more.
+        if self.crawls && (0..HALTS.0).any(|k| after(k as f64 * HALTS.1).1 < CRAWLS) {
+            let (gap, its) = after(0.0);
+            return told.min(form.follow(gap, if time > 0.0 { its } else { self.speed }.max(0.0), speed, false));
+        }
+        told
     }
 
     /// Whether a car with this speed that comes behind it could no longer brake for it. That says nothing about one that stands

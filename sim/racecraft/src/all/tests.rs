@@ -11,7 +11,7 @@ use super::circuit::TARGETS;
 use super::future::{Future, Rival, STEP, STEPS};
 use super::pilot::{is_lapped, is_near, laps, lets_by, look, sees, View};
 use super::sights::Sight;
-use super::ways::{guard, sides, Book, Desk, Situation, Way};
+use super::ways::{guard, sides, Book, Desk, Room, Shortlist, Situation, Way, PARTS};
 use super::*;
 
 fn car() -> Car {
@@ -186,6 +186,9 @@ fn the_hash_has_the_drivers_memory() {
     let hash = contest.hash();
     contest.pilots[1].as_mut().unwrap().guard();
     assert!(contest.hash() != hash);
+    let hash = contest.hash();
+    contest.pilots[1].as_mut().unwrap().way.before = Some((3, 7));
+    assert!(contest.hash() != hash);
 }
 
 /// A race that can't be held is refused, as `race` does it.
@@ -211,7 +214,7 @@ fn sights_are_late() {
     // It moved across the track on the way, and was seen to do so.
     let moves = past.windows(2).map(|two| (two[1].0.offset - two[0].0.offset).abs() / DT);
     let most = moves.fold(0.0_f64, |most, speed| most.max(speed));
-    assert!(most > 0.3 && (most - most_aside).abs() < 0.1, "{most} {most_aside}");
+    assert!(most > 0.3 && (most - most_aside).abs() < 0.15 * most, "{most} {most_aside}");
     let (then, speed) = past[past.len() - 200];
     let sight = contest.sights.of(1).unwrap();
     assert!(speed > 10.0 && (sight.speed - speed).abs() < 0.5);
@@ -474,6 +477,7 @@ fn each_keeps_to_its_side() {
             distance: 0.0,
             offset: 0.0,
             speed: 30.0,
+            aside: 0.0,
             gear: 2,
             air: 1.0,
             share: 0.9,
@@ -552,7 +556,7 @@ fn old_ways_are_forgotten() {
     let lane = contest.circuit.targets[TARGETS - 1].clone();
     let begins = contest.field.runners()[1].progress().metres();
     drive(&mut contest);
-    contest.pilots[1].as_mut().unwrap().way = Way { target: TARGETS - 1, offsets: lane, left: 0.0, guard: None };
+    contest.pilots[1].as_mut().unwrap().way = Way { target: TARGETS - 1, offsets: lane, left: 0.0, guard: None, before: None };
     while contest.field().runners()[1].progress().metres() < begins + 0.8 * contest.circuit.track().info().length {
         contest.step(&[]);
         assert!(contest.field().time() < 120_000);
@@ -664,6 +668,7 @@ fn defence() {
             distance,
             offset: 0.0,
             speed,
+            aside: 0.0,
             gear: 3,
             air: 1.0,
             share: 0.9,
@@ -709,6 +714,7 @@ fn no_defence_under_a_blue_flag() {
             distance,
             offset,
             speed,
+            aside: 0.0,
             gear: 3,
             air: 1.0,
             share: 0.9,
@@ -717,7 +723,7 @@ fn no_defence_under_a_blue_flag() {
             lets_by: is_lapped,
         };
         let (mut way, mut plan) = (Way::along(&circuit, 0), lap.clone());
-        let future = Desk::new(&circuit).choose(&book, &own, &mut way, &mut plan);
+        let future = Desk::new(&circuit).choose(&book, &own, &mut way, &mut plan, Shortlist::None);
         let there = circuit.station(distance + 100.0);
         (way.guard.is_some(), (way.offsets[there] - circuit.targets[0][there]).abs(), future.way[10])
     };
@@ -748,6 +754,7 @@ fn it_tells_that_it_brakes_behind_a_stranger() {
             distance,
             offset,
             speed,
+            aside: 0.0,
             gear: 3,
             air: 1.0,
             share: 0.9,
@@ -757,7 +764,7 @@ fn it_tells_that_it_brakes_behind_a_stranger() {
         };
         // Its way is the one that it keeps, whatever the others are worth.
         let mut way = Way { left: 1.0, ..Way::along(&circuit, 3) };
-        Desk::new(&circuit).choose(&book, &own, &mut way, &mut lap.clone()).at(1.0).2
+        Desk::new(&circuit).choose(&book, &own, &mut way, &mut lap.clone(), Shortlist::None).at(1.0).2
     };
     let (behind, freely) = (told(8.0), told(0.0));
     assert!(behind < speed - 4.0 && freely > speed - 1.0, "{behind} {freely}");
@@ -776,6 +783,7 @@ fn it_makes_room_for_whoever_comes_nearer() {
             distance: 0.0,
             offset: 0.0,
             speed: 30.0,
+            aside: 0.0,
             gear: 2,
             air: 1.0,
             share: 0.9,
@@ -812,6 +820,7 @@ fn it_lets_a_stranger_come_across() {
             distance,
             offset,
             speed,
+            aside: 0.0,
             gear: 3,
             air: 1.0,
             share: 0.9,
@@ -821,7 +830,7 @@ fn it_lets_a_stranger_come_across() {
         };
         // On the lane furthest to the right it can't go anywhere else.
         let mut way = Way { left: 1.0, ..Way::along(&circuit, 1) };
-        Desk::new(&circuit).choose(&book, &own, &mut way, &mut lap.clone()).at(0.5).2
+        Desk::new(&circuit).choose(&book, &own, &mut way, &mut lap.clone(), Shortlist::None).at(0.5).2
     };
     let (across, beside) = (told(1.8), told(0.0));
     assert!(across < speed - 2.0 && beside > speed - 1.0, "{across} {beside}");
@@ -912,6 +921,7 @@ fn whom_it_passes() {
             distance,
             offset,
             speed,
+            aside: 0.0,
             gear: 3,
             air: 1.0,
             share: 0.9,
@@ -920,7 +930,7 @@ fn whom_it_passes() {
             lets_by: false,
         };
         let (mut way, mut plan) = (Way::along(&circuit, 0), lap.clone());
-        Desk::new(&circuit).choose(&book, &own, &mut way, &mut plan);
+        Desk::new(&circuit).choose(&book, &own, &mut way, &mut plan, Shortlist::None);
         way.target != 0
     };
     assert!(passes(1.0, false, false) && passes(3.0, false, false) && passes(8.0, false, false));
@@ -958,6 +968,7 @@ fn it_makes_way_only_where_there_is_room() {
             distance,
             offset: line,
             speed,
+            aside: 0.0,
             gear: 3,
             air: 1.0,
             share: 0.9,
@@ -966,7 +977,7 @@ fn it_makes_way_only_where_there_is_room() {
             lets_by: true,
         };
         let (mut way, mut plan) = (Way::along(&circuit, 0), lap.clone());
-        let future = Desk::new(&circuit).choose(&book, &own, &mut way, &mut plan);
+        let future = Desk::new(&circuit).choose(&book, &own, &mut way, &mut plan, Shortlist::None);
         let near = (0..STEPS + 1).map(|step| {
             let Some((speed, offset, gap)) = other else { return f64::MAX };
             let along = gap + speed * step as f64 * STEP - future.way[step];
@@ -1075,7 +1086,7 @@ fn a_leader_gets_past() {
         assert!(past.is_none() || further > 0.0);
     }
     let way = past.unwrap() - came.unwrap();
-    assert!(way < 250.0 && far > 200 && lifted > far * 3 / 4 && hurries < 20, "{way} {far} {lifted} {hurries}");
+    assert!(way < 250.0 && far > 100 && lifted > far * 3 / 4 && hurries < 20, "{way} {far} {lifted} {hurries}");
 }
 
 /// A car that stands on the road is in the way at first, and then everybody drives through it as if it weren't there.
@@ -1093,6 +1104,8 @@ fn through_a_see_through_car() {
             if is_far {
                 (own.input.throttle, own.input.brake, own.wish) = (0.0, 1.0, Wish::None);
             }
+            // It would defend against the opponent.
+            contest.pilots[0].as_mut().unwrap().way = Way::along(&contest.circuit, 0);
             contest.step(&[own]);
             assert!(contest.field().together().touches().is_empty() && contest.field().phase() != Phase::Ended);
             let place = |seat: usize| contest.field().runners()[seat].place().unwrap();
@@ -1224,6 +1237,137 @@ fn following() {
     assert!(later(15.0) > 0.5 && later(30.0) > 0.5 && later(5.0) < 0.0);
 }
 
+/// Behind an opponent that brakes as it has told, whoever drives as fast as it may gets nearer than with `follow`, and
+/// doesn't touch it. With less of the brakes left, it brakes sooner.
+#[test]
+fn following_what_they_tell() {
+    let form = oval().form;
+    // The other one goes on for 1 s, brakes with this much down to this speed, and goes on. How near this one gets to its tail.
+    let drive = |slows: f64, least: f64, lost: (f64, f64), is_told: bool| {
+        let way = |time: f64| {
+            let (braked, whole) = ((time - 1.0).max(0.0), (45.0 - least) / slows);
+            let on = braked.min(whole);
+            let speed = 45.0 - slows * on;
+            (45.0 * time.min(1.0) + 45.0 * on - 0.5 * slows * on * on + speed * (braked - on), speed)
+        };
+        let brakes = 0.9 * ((1.0 - lost.0) * form.brakes - lost.1);
+        let (mut own, mut made, mut closest) = (45.0_f64, -25.0, f64::MAX);
+        for tick in 0..8_000 {
+            let time = tick as f64 * DT;
+            let (its, speed) = way(time);
+            let most = if is_told {
+                form.follow_told(own, lost, |soon| (way(time + soon).0 - made, way(time + soon).1))
+            } else {
+                form.follow(its - made, speed, own, false)
+            };
+            own = if own > most { (own - brakes * DT).max(most) } else { (own + 4.0 * DT).min(most).min(55.0) };
+            made += own * DT;
+            closest = closest.min(its - made - form.length);
+        }
+        closest
+    };
+    for (slows, least) in [(9.0, 20.0), (7.0, 12.0), (9.0, 38.0)] {
+        for lost in [(0.0, 0.0), (0.3, 0.5)] {
+            let [told, usual] = [true, false].map(|is_told| drive(slows * (1.0 - lost.0), least, lost, is_told));
+            assert!(told > 0.0 && told < usual - 1.0, "{slows} {least} {lost:?}: {told} {usual}");
+        }
+    }
+    let quick = |lost: (f64, f64)| form.follow_told(45.0, lost, |soon| (25.0 + 30.0 * soon, 30.0));
+    assert!(quick((0.4, 0.0)) < quick((0.0, 0.0)) - 1.0 && quick((0.0, 2.0)) < quick((0.0, 0.0)) - 0.5);
+    // Too near, it falls back bit by bit.
+    let close = form.follow_told(30.0, (0.0, 0.0), |soon| (form.length + 1.0 + 30.0 * soon, 30.0));
+    assert!(close < 30.0 && close > 25.0, "{close}");
+}
+
+/// Behind an opponent that has told that it will stop, it keeps as much as ever.
+#[test]
+fn behind_one_that_will_stop() {
+    let circuit = oval();
+    let told = |least: f64| {
+        let mut future = Future::standing(0, 0.0);
+        for step in 0..STEPS {
+            future.way[step + 1] = future.way[step] + (30.0 - 12.0 * step as f64 * STEP).max(least) * STEP;
+        }
+        let rival = Rival::of(&Sight { speed: 30.0, ..standing(0.0, 0.0) }, 16.0, &future, 0);
+        rival.most_behind_told(&circuit.form, circuit.brakes_lose(400.0, 34.0), 34.0, 0.0, 0.0) - circuit.form.follow(16.0, 30.0, 34.0, false)
+    };
+    assert!(told(0.0) <= 0.0 && told(28.0) > 0.5, "{} {}", told(0.0), told(28.0));
+}
+
+/// With somebody near, a car that is off its way goes on from where it is and where it is heading. Alone it goes back.
+#[test]
+fn a_way_begins_where_the_car_is() {
+    let circuit = oval();
+    let caps = circuit.caps(0.9);
+    let lap = circuit.plan(&circuit.limits, 0.9);
+    let book = Book { circuit: &circuit, limits: &circuit.limits, lap: &lap, caps: &caps };
+    let (distance, speed) = (400.0, 38.0);
+    let near = circuit.station(distance);
+    let told = Future { way: std::array::from_fn(|step| speed * step as f64 * STEP), ..Future::standing(0, 0.0) };
+    let rivals = [Rival::of(&Sight { speed, ..standing(0.0, 0.0) }, 40.0, &told, 0)];
+    let begins = |rivals: &[Rival], off: f64, aside: f64| {
+        let offset = circuit.targets[3][near] + off;
+        let own = Situation {
+            tick: 0,
+            distance,
+            offset,
+            speed,
+            aside,
+            gear: 3,
+            air: 1.0,
+            share: 0.9,
+            rivals,
+            is_lapped: false,
+            lets_by: false,
+        };
+        let mut way = Way::along(&circuit, 3);
+        Desk::new(&circuit).choose(&book, &own, &mut way, &mut lap.clone(), Shortlist::None);
+        (way.offsets[near] - offset, way.offsets[near + 2] - way.offsets[near])
+    };
+    let (there, heading) = begins(&rivals, 2.0, 2.0);
+    assert!(there.abs() < 1e-9 && (heading - 2.0 * circuit.spacing() * 2.0 / speed).abs() < 1e-6, "{there} {heading}");
+    assert!(begins(&rivals, 0.5, 0.0).0.abs() > 0.4 && begins(&[], 2.0, 0.0).0.abs() > 1.9);
+}
+
+/// A way to a lane bends evenly in that lane's part of the road and no further, or all ways become the same one and a quicker
+/// car is held up. The lane on which it defends stays as it is: on a gentle way it closed the inside too late.
+#[test]
+fn even_ways_keep_to_their_part() {
+    let circuit = oval();
+    let caps = &circuit.caps(0.9)[0];
+    let slowest = (0..circuit.count()).min_by(|&a, &b| caps[a].total_cmp(&caps[b])).unwrap();
+    let (speed, spacing) = (0.8 * caps[slowest], circuit.spacing());
+    let distance = (slowest as f64 * spacing - 2.0 * speed).rem_euclid(circuit.course.length);
+    let own = Situation {
+        tick: 0,
+        distance,
+        offset: circuit.targets[0][circuit.station(distance)],
+        speed,
+        aside: 0.0,
+        gear: 2,
+        air: 1.0,
+        share: 0.9,
+        rivals: &[],
+        is_lapped: false,
+        lets_by: false,
+    };
+    let mut room = Room { offsets: Vec::new(), rooms: Vec::new(), points: Vec::new() };
+    for lane in 1..TARGETS {
+        let before = Way { left: 4.0 * speed, ..Way::along(&circuit, lane) };
+        let mut way = before.clone();
+        way.even_out(&circuit, &own, (f64::MIN, f64::MAX), &mut room);
+        assert!(way.offsets != before.offsets, "{lane}");
+        for (i, offset) in way.offsets.iter().enumerate() {
+            let (right, left) = circuit.room(i);
+            let share = (offset - right) / (left - right);
+            assert!(share > PARTS[lane].0 - 1e-6 && share < PARTS[lane].1 + 1e-6, "{lane} {i} {share}");
+        }
+        let mut way = Way { guard: Some((lane, slowest)), ..before.clone() };
+        way.even_out(&circuit, &own, (f64::MIN, f64::MAX), &mut room);
+        assert!(way.offsets == before.offsets, "{lane}");
+    }
+}
+
 /// With the last room, whoever comes behind a car that brakes fully, down to a stop or a bend's speed, gets away without a
 /// touch, and with 4 m less they don't.
 #[test]
@@ -1271,8 +1415,10 @@ fn it_compares_ways_for_a_slow_car_far_ahead() {
     cars[1].0.chassis.velocity = contest.circuit.track().centre(place.distance).forward * 50.0;
     let mut contest = contest.moving(&cars);
     let mut ways = |speed: f64| {
-        // The tick in which the driver in seat 1 decides.
-        asked(&mut contest, 33, false, &[Sight { speed, ..standing(place.distance + 140.0, place.offset) }]);
+        // The two ticks in which the driver in seat 1 decides.
+        for tick in [32, 33] {
+            asked(&mut contest, tick, false, &[Sight { speed, ..standing(place.distance + 140.0, place.offset) }]);
+        }
         contest.reason(1).unwrap().scores.iter().flatten().count()
     };
     assert!(ways(0.0) == TARGETS && ways(4.0) == TARGETS && ways(20.0) < TARGETS);

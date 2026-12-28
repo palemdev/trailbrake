@@ -25,7 +25,7 @@ pub use control::{Driver, Hands, Launch, Mode};
 pub use course::{Course, Station};
 pub use learn::{axle_used, Feel};
 pub use limits::{Gear, Limits, Row, Slope};
-pub use line::racing_line;
+pub use line::{even_out, racing_line};
 pub use plan::{Mark, Plan, Style};
 pub use practised::{Origin, PractisedLine};
 pub use profile::Spot;

@@ -6,6 +6,7 @@ use driver::{braked_caps, Course, Limits, Mark, Origin, Plan, PractisedLine, Spo
 use math::{clamp, Vec3};
 use sim::Car;
 use tb_text::TextError;
+use tb_types::GRAVITY;
 use track::{Centre, Track};
 
 use super::Form;
@@ -16,6 +17,8 @@ pub(super) const TARGETS: usize = 6;
 const LANES: [f64; TARGETS - 1] = [-1.0, -0.5, 0.0, 0.5, 1.0];
 /// From the edge of the asphalt to a car's side in m.
 const MARGIN: f64 = 0.38;
+/// Of `Circuit::brakes_lose`. With all that the bend takes, they braked too early for each other.
+const BEND_TAKES: f64 = 0.5;
 
 /// It takes some ms to make, and all races on this track can use it.
 #[derive(Clone, Debug)]
@@ -29,6 +32,11 @@ pub struct Circuit {
     pub(super) line: PractisedLine,
     /// The offset of each target at each station.
     pub(super) targets: Vec<Vec<f64>>,
+    /// How far apart the stations are.
+    spacing: f64,
+    /// How tight the line bends at each station in 1/m, and how high it is there in m.
+    bends: Vec<f64>,
+    heights: Vec<f64>,
 }
 
 impl Circuit {
@@ -53,7 +61,17 @@ impl Circuit {
         for lane in LANES {
             targets.push(course.stations.iter().map(|station| lane_at(station, lane, margin)).collect());
         }
-        Circuit { form: Form::of(&limits), limits, car: car.clone(), track, course, line, targets }
+        let (count, spacing) = (course.stations.len(), course.length / course.stations.len() as f64);
+        let at = |k: usize| course.stations[k % count].position + course.stations[k % count].left * line.offsets[k % count];
+        let step = (8.0 / spacing) as usize + 1;
+        let bend = |i: usize| {
+            let (one, two) = (at(i) - at(i + count - step), at(i + step) - at(i));
+            let long = 0.5 * (one.length() + two.length());
+            ((one.x * two.y - one.y * two.x) / (long * long * long)).abs()
+        };
+        let bends = (0..count).map(bend).collect();
+        let heights = (0..count).map(|i| at(i).z).collect();
+        Circuit { form: Form::of(&limits), limits, car: car.clone(), track, course, line, targets, spacing, bends, heights }
     }
 
     pub fn track(&self) -> &Track {
@@ -79,12 +97,15 @@ impl Circuit {
     }
 
     pub(super) fn spacing(&self) -> f64 {
-        self.course.length / self.count() as f64
+        self.spacing
     }
 
     /// The last station before a distance along the track, which may be more than a lap or below 0.
     pub(super) fn station(&self, distance: f64) -> usize {
-        ((distance.rem_euclid(self.course.length) / self.spacing()) as usize).min(self.count() - 1)
+        let length = self.course.length;
+        // Mostly it is on this lap already, and the division is slow.
+        let along = if distance >= 0.0 && distance < length { distance } else { distance.rem_euclid(length) };
+        ((along / self.spacing) as usize).min(self.count() - 1)
     }
 
     /// The place at a station that is so far to the left of the centreline.
@@ -118,16 +139,20 @@ impl Circuit {
         self.targets.iter().map(caps).collect()
     }
 
+    /// What a car on the line loses of its brakes over the next second: the share that the bend takes, and the pull
+    /// downhill in m/s^2. Of what `turn_takes` says, only a part counts, since the car is slower by the time that it is in the bend.
+    pub(super) fn brakes_lose(&self, distance: f64, speed: f64) -> (f64, f64) {
+        let takes = self.turn_takes(distance, speed).max(self.turn_takes(distance + 0.5 * speed, 0.9 * speed));
+        let ahead = speed.max(10.0);
+        let height = |distance: f64| self.heights[self.station(distance)];
+        let down = GRAVITY * (height(distance) - height(distance + ahead)) / ahead;
+        (BEND_TAKES * takes, down.max(0.0))
+    }
+
     /// What a turn at this speed on the line takes from the brakes, from 0 to 1.
     pub(super) fn turn_takes(&self, distance: f64, speed: f64) -> f64 {
-        let (i, count) = (self.station(distance), self.count());
-        let step = (8.0 / self.spacing()) as usize + 1;
-        let at = |k: usize| self.point(k % count, self.targets[0][k % count]);
-        let (a, b, c) = (at(i + count - step), at(i), at(i + step));
-        let (one, two) = (b - a, c - b);
-        let cross = one.x * two.y - one.y * two.x;
-        let long = 0.5 * (one.length() + two.length());
-        let share = clamp((cross / (long * long * long)).abs() * speed * speed / self.limits.at(speed).turn, 0.0, 1.0);
+        let bend = self.bends[self.station(distance)];
+        let share = clamp(bend * speed * speed / self.limits.at(speed).turn, 0.0, 1.0);
         let table = &self.limits.brake_left;
         let place = share * (table.len() - 1) as f64;
         let low = (place as usize).min(table.len() - 2);

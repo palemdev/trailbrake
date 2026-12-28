@@ -149,6 +149,38 @@ fn the_racing_line_uses_the_whole_width() {
     assert!(offsets[middle] > 4.9);
 }
 
+/// A lane along the outside of a corner bends less in all, also if it may only use a half of the road. It stays in its room
+/// and at both ends as it is, and what is outside of its room comes no further out.
+#[test]
+fn a_stretch_is_evened_out() {
+    let course = square();
+    let (count, own) = (course.stations.len(), 110);
+    let first = (60.0 / course.length * count as f64) as usize;
+    let given = vec![-4.0; own];
+    let bent = |offsets: &[f64]| {
+        let at = |k: usize| course.stations[(first + k) % count].position + course.stations[(first + k) % count].left * offsets[k];
+        (1..own - 1).map(|k| curvature(at(k - 1), at(k), at(k + 1)).powi(2)).sum::<f64>()
+    };
+    let even = |rooms: &[(f64, f64)]| {
+        let (mut offsets, mut points) = (given.clone(), Vec::with_capacity(own));
+        let place = points.as_ptr();
+        even_out(&course, first, rooms, &mut offsets, &mut points, 20, 6);
+        assert!(points.as_ptr() == place, "it asked for memory");
+        offsets
+    };
+    let free = even(&vec![(-5.0, 5.0); own]);
+    assert!(bent(&free) < 0.8 * bent(&given));
+    assert!(free[..20] == given[..20] && free[own - 16..] == given[own - 16..]);
+    assert!(free.iter().all(|offset| *offset >= -5.0 && *offset <= 5.0));
+    // Only a half is its room.
+    let half = even(&vec![(-5.0, 0.0); own]);
+    assert!(bent(&half) < 0.95 * bent(&given) && half.iter().all(|offset| *offset >= -5.0 && *offset <= 0.0));
+    let other = even(&vec![(0.0, 5.0); own]);
+    assert!(other != given && other.iter().all(|offset| *offset >= -4.0 && *offset <= 5.0));
+    // With too few rooms it does nothing.
+    assert!(even(&[(-5.0, 5.0); 3]) == given);
+}
+
 #[test]
 fn a_track_that_is_too_narrow_is_driven_in_its_middle() {
     let mut course = square();

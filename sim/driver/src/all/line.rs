@@ -5,7 +5,7 @@
 //! where the line touches the edges, which is what a fast line looks like. It works on every 64th station first and
 //! then on ever more of them, so that long bends settle quickly.
 
-use math::{clamp, divide_or, Vec3};
+use math::{blend, clamp, divide_or, Vec3};
 
 use super::course::{Course, Station, STRIDE};
 
@@ -13,6 +13,9 @@ use super::course::{Course, Station, STRIDE};
 const ROUNDS: f64 = 100.0;
 /// While stations are left out, the line keeps away from the edges by what a bend of this radius in m would need.
 const HIDDEN_RADIUS: f64 = 100.0;
+
+/// `even_out` begins with every so many stations.
+const STEPS: usize = 8;
 
 /// Where the middle of the car may be at one station, as offsets from the centreline.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,7 +123,7 @@ impl Work<'_> {
             for back in 1..step {
                 let between = own + step - back;
                 let share = (step - back) as f64 / step as f64;
-                self.adjust(own, between, after, math::blend(from, to, share), 0.0);
+                self.adjust(own, between, after, blend(from, to, share), 0.0);
             }
             own += step;
         }
@@ -128,23 +131,94 @@ impl Work<'_> {
 
     /// Moves a point across the track so that the line bends by `wanted` there. `kept` is what it keeps from its edges.
     fn adjust(&mut self, before: usize, own: usize, after: usize, wanted: f64, kept: f64) {
-        const NUDGE: f64 = 1e-3;
         let station = &self.stations[own];
-        let (from, to) = (self.points[before], self.points[after]);
-        let (along_x, along_y) = (to.x - from.x, to.y - from.y);
-        // Where the straight line between the neighbours crosses the station.
-        let across = along_x * station.left.y - along_y * station.left.x;
-        let off = along_x * (station.position.y - from.y) - along_y * (station.position.x - from.x);
-        let straight = clamp(divide_or(-off, across, 0.0), -200.0, 200.0);
-        let slope = curvature(from, place(station, straight + NUDGE), to) / NUDGE;
-        if slope.abs() < 1e-9 {
-            return;
-        }
         let Room { low, high } = self.rooms[own];
         let kept = kept.min(0.5 * (high - low));
-        let old = self.offsets[own];
-        let offset = clamp(straight + wanted / slope, old.min(low + kept), old.max(high - kept));
-        self.offsets[own] = offset;
-        self.points[own] = place(station, offset);
+        let room = (low + kept, high - kept);
+        if let Some(offset) = bent(station, self.points[before], self.points[after], wanted, self.offsets[own], room) {
+            self.offsets[own] = offset;
+            self.points[own] = place(station, offset);
+        }
+    }
+}
+
+/// The offset at a station with which a line between two points bends by `wanted` there, within a room. One that is outside
+/// it already, at `old`, only gets nearer.
+fn bent(station: &Station, from: Vec3, to: Vec3, wanted: f64, old: f64, (low, high): (f64, f64)) -> Option<f64> {
+    const NUDGE: f64 = 1e-3;
+    let (along_x, along_y) = (to.x - from.x, to.y - from.y);
+    // Where the straight line between the neighbours crosses the station.
+    let across = along_x * station.left.y - along_y * station.left.x;
+    let off = along_x * (station.position.y - from.y) - along_y * (station.position.x - from.x);
+    let straight = clamp(divide_or(-off, across, 0.0), -200.0, 200.0);
+    let slope = curvature(from, place(station, straight + NUDGE), to) / NUDGE;
+    if slope.abs() < 1e-9 {
+        return None;
+    }
+    Some(clamp(straight + wanted / slope, old.min(low), old.max(high)))
+}
+
+/// A stretch of a way that `even_out` leaves as it is at the end, in stations, so that it goes on without a kink.
+const END: usize = 16;
+
+/// Makes a stretch of a way bend as evenly as its rooms allow, by the same method as `racing_line`, but with few rounds and
+/// both ends as they are. `offsets` and `rooms` are those of the stations from `first` on, at most a lap. The first `fixed`
+/// offsets stay, which should be 16 or more, and so do the last 16. `points` is only a place to work in, and needs room for
+/// as many. With fewer rooms than offsets nothing changes.
+pub fn even_out(
+    course: &Course,
+    first: usize,
+    rooms: &[(f64, f64)],
+    offsets: &mut [f64],
+    points: &mut Vec<Vec3>,
+    fixed: usize,
+    rounds: usize,
+) {
+    let (count, own) = (course.stations.len(), offsets.len());
+    if rooms.len() < own || own > count {
+        return;
+    }
+    let first = first % count;
+    let station = |k: usize| &course.stations[if first + k < count { first + k } else { first + k - count }];
+    points.clear();
+    for (k, offset) in offsets.iter().enumerate() {
+        points.push(place(station(k), *offset));
+    }
+    let mut step = STEPS;
+    // At last there is nothing between two of them, but moving each station too takes as long as all before, and brings nothing.
+    while step > 1 {
+        // As many of these steps fit in, and the last one needs two more behind it.
+        let steps = own.saturating_sub(END + 1 + fixed) / step;
+        if steps >= 6 {
+            for _ in 0..rounds {
+                for j in 1..steps - 1 {
+                    let at = fixed + j * step;
+                    let around = [at - step, at, at + step, at + 2 * step].map(|k| points[k]);
+                    let one = curvature(points[at.saturating_sub(2 * step)], around[0], around[1]);
+                    let two = curvature(around[1], around[2], around[3]);
+                    let (a, b) = (distance(around[0], around[1]), distance(around[1], around[2]));
+                    let wanted = divide_or(b * one + a * two, a + b, 0.0);
+                    if let Some(offset) = bent(station(at), around[0], around[2], wanted, offsets[at], rooms[at]) {
+                        offsets[at] = offset;
+                        points[at] = place(station(at), offset);
+                    }
+                }
+            }
+            // What lies between these goes onto a line that bends evenly from one to the next.
+            for j in 0..steps - 1 {
+                let at = fixed + j * step;
+                let (before, own, after, then) = (points[at.saturating_sub(step)], points[at], points[at + step], points[at + 2 * step]);
+                let (one, two) = (curvature(before, own, after), curvature(own, after, then));
+                for back in 1..step {
+                    let k = at + step - back;
+                    let wanted = blend(one, two, (step - back) as f64 / step as f64);
+                    if let Some(offset) = bent(station(k), own, after, wanted, offsets[k], rooms[k]) {
+                        offsets[k] = offset;
+                        points[k] = place(station(k), offset);
+                    }
+                }
+            }
+        }
+        step /= 2;
     }
 }

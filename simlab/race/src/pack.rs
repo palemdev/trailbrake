@@ -11,6 +11,8 @@ use crate::whole::{Choice, Ring};
 const LASTS: f64 = 62.0;
 /// So many races from the first seed, unless one asks for others.
 const RACES: (u64, u64) = (4, 101);
+/// It counts from so many m after the line on, when the cars go one behind the other for the first time.
+const BEGINS: f64 = 240.0;
 /// The way of a car is kept every so many ticks.
 const KEEPS: u64 = 10;
 
@@ -77,8 +79,6 @@ pub fn pack(choice: &Choice, words: &[String]) -> Result<(), String> {
     let count = numbers.first().copied().unwrap_or(RACES.0).max(1);
     let seed = numbers.get(1).copied().unwrap_or(RACES.1);
     let ring = Ring::real(choice)?;
-    // Where the field has left the grid, and the cars go one behind the other for the first time.
-    let begin = ring.marks.start[0];
     // Each field of this strength has the same shares, and only who has which differs.
     let shares = field_of(100.0, CARS, 0);
     let alone: Result<Vec<Alone>, String> =
@@ -94,7 +94,7 @@ pub fn pack(choice: &Choice, words: &[String]) -> Result<(), String> {
             let time = contest.field().time() as f64 * DT;
             for (car, runner) in contest.field().runners().iter().enumerate() {
                 last[car] = runner.progress().metres();
-                if last[car] < begin {
+                if last[car] < BEGINS {
                     begun[car] = time;
                 }
             }
@@ -103,7 +103,7 @@ pub fn pack(choice: &Choice, words: &[String]) -> Result<(), String> {
         let found = follow(&ring, contest, |_| race::Order::NONE, watched)?;
         let lost = |car: usize| {
             let alone = alone.iter().find(|alone| alone.share == shares[car]).unwrap_or(&alone[0]);
-            found.time - begun[car] - (alone.time(last[car]) - alone.time(begin))
+            found.time - begun[car] - (alone.time(last[car]) - alone.time(BEGINS))
         };
         let lost = (0..CARS).map(lost).sum::<f64>();
         let raced = begun.iter().map(|begun| found.time - begun).sum::<f64>();

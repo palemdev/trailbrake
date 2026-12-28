@@ -82,6 +82,16 @@ const FOLLOWS_QUICK: f64 = 0.65 / FOLLOWS;
 const FOLLOW_QUICK: f64 = 0.25;
 const QUICK: (f64, f64) = (5.0, 15.0);
 
+/// Of `Form::follow_told`: what is left between two cars in m, what else in s, and the share of the brakes that it counts on.
+const TOLD_GAP: f64 = 1.0;
+const TOLD_TIME: f64 = 0.15;
+const TOLD_BRAKES: f64 = 0.85;
+/// Bends and slopes leave it at least so much of them, in m/s^2.
+const LEAST_BRAKES: f64 = 3.0;
+/// It looks so many times ahead, every so many s, and the brakes take so long to bite, in s.
+const TOLD_STEPS: (usize, f64) = (12, 0.25);
+const BITES: f64 = 0.1;
+
 /// Of `Form::last_room`: what is left between them in m, the time in s until the one behind brakes too, since it sees what was
 /// 0.2 s ago, and the share of the brakes that is sure.
 const LAST_GAP: f64 = 0.5;
@@ -125,6 +135,30 @@ impl Form {
         // of two opponents was held up more often.
         let (own_way, its_way) = ((own - least) * (own - least), (its - least) * (its - least));
         self.length + LAST_GAP + NOTICES * (own - least) + (0.5 * (own_way - its_way) / brakes).max(0.0)
+    }
+
+    /// The most speed from which braking from now on still keeps it behind a car that has told what it is up to. `lost` is
+    /// what `Circuit::brakes_lose` says, and `after` gives how far ahead that car is in so many s in m, and its speed.
+    fn follow_told(&self, own: f64, lost: (f64, f64), after: impl Fn(f64) -> (f64, f64)) -> f64 {
+        let fast = (own / FAST).min(1.0);
+        let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
+        let brakes = (TOLD_BRAKES * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
+        let usual = self.length + TOLD_GAP + TOLD_TIME * own;
+        let (gap, its) = after(0.0);
+        // Too near already, it gets slower than the other one bit by bit, and only what would touch makes it brake harder.
+        let mut most = if gap < usual { (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0) } else { f64::MAX };
+        let keeps = usual.min(gap.max(self.length + 0.3));
+        for step in 1..TOLD_STEPS.0 + 1 {
+            let time = step as f64 * TOLD_STEPS.1;
+            let (gap, its) = after(time);
+            let braked = time - BITES;
+            let speed = (gap - keeps + 0.5 * brakes * braked * braked) / time;
+            // Once it is as slow as the other one, it follows on, and what comes later says nothing about now.
+            if step == 1 || speed - brakes * braked >= its - 0.5 {
+                most = most.min(speed.max(0.0));
+            }
+        }
+        most
     }
 
     /// The most speed behind a car with this speed, whose middle is `gap` m ahead. If its future is a guess, nobody has

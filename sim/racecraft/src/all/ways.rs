@@ -3,7 +3,9 @@
 //! Following, passing, staying side by side and going back to the line all come from this one comparison.
 
 use driver::{window, Entry, Limits, Mark, Plan, Spot};
+use race::MOST_CARS;
 use math::{blend, clamp, divide_or, vec3, Vec3, FORWARD};
+use tb_types::DT;
 
 use super::circuit::{bend, Circuit, TARGETS};
 use super::future::{Future, Rival, CRAWLS, STEP, STEPS};
@@ -56,6 +58,15 @@ const PAST: f64 = 6.0;
 const OFF_LINE: f64 = 0.4;
 const CHANGE: f64 = 2.5;
 const CHANGE_MOVING: f64 = 15.0;
+/// With others near, changing one's mind costs so many times more, since the ways are all about equally good then, and it went
+/// there and back 7 times a minute.
+const CHANGE_NEAR: f64 = 2.0;
+/// Going back to where one came from costs so much more, less and less for so many s.
+const SWERVE: f64 = 20.0;
+const SWERVE_TIME: f64 = 3.0;
+/// A way costs so much for each m/s that the car is already too quick for its beginning, less so many m/s: it would run wide.
+const TOO_QUICK: f64 = 10.0;
+const QUICK_ENOUGH: f64 = 0.5;
 /// Getting past counts for a car that is less than so many m ahead.
 const NEXT: f64 = 45.0;
 /// Whoever is about to be lapped leaves the line to the other one. Each m that it is off the line, over the next s and up to
@@ -67,7 +78,7 @@ const ASIDE_MOST: f64 = 3.5;
 const CHANGE_BLUE: f64 = 5.0;
 /// Whoever has just been lapped keeps to its way behind them. Leaving it costs so much more, which only not running into
 /// somebody is worth.
-const CHANGE_LAPPED: f64 = 20.0;
+const CHANGE_LAPPED: f64 = 26.0;
 /// Whoever lifts to let somebody by says that they will do so for so many s. Otherwise the other one counts on them to go
 /// on at full speed, and stays behind.
 const LETS_BY: f64 = 2.0;
@@ -95,6 +106,25 @@ const HURRY: f64 = 2.0;
 /// `Form::follow` counts on more of the brakes behind them if they are quick. Behind a slow one that is a little too kind.
 const HURRY_LATER: f64 = 1.32;
 
+/// So many ways are looked at a tick before the others.
+const SHORTLISTED: usize = 4;
+
+/// Each target stands for a part of the road, by shares of the width from right to left, and its way uses all of that to bend
+/// evenly. With the whole road for each, all lanes became the same way, and a quicker car was held up. Where a part is
+/// narrower, the bends cost more speed.
+pub(super) const PARTS: [(f64, f64); TARGETS] = [(0.0, 1.0), (0.0, 0.5), (0.0, 0.65), (0.15, 0.85), (0.35, 1.0), (0.5, 1.0)];
+/// Of `driver::even_out`: the rounds, and so many stations stay as they are at both ends.
+const ROUNDS: usize = 6;
+const ENDS: usize = 16;
+/// Off its way by more than so many m, a car goes on from where it is and where it is heading, and is back after so many s.
+/// Below that speed in m/s it needn't, and it heads across by so much for each m at most.
+const OFF_WAY: f64 = 1.0;
+const BACK_TIME: f64 = 2.0;
+const OFF_WAY_SPEED: f64 = 8.0;
+const HEADS: f64 = 0.2;
+/// So many s pass until the hands have moved.
+const HANDS: f64 = 0.15;
+
 /// Where a car goes: an offset at each station.
 #[derive(Clone, Debug)]
 pub(super) struct Way {
@@ -104,11 +134,26 @@ pub(super) struct Way {
     pub(super) left: f64,
     /// The lane on which it defends its place, and the station of the bend that it does so for.
     pub(super) guard: Option<(usize, usize)>,
+    /// The target before this one, and the tick in which it changed.
+    pub(super) before: Option<(usize, u64)>,
 }
 
 impl Way {
     pub(super) fn along(circuit: &Circuit, target: usize) -> Way {
-        Way { target, offsets: circuit.targets[target].clone(), left: 0.0, guard: None }
+        Way { target, offsets: circuit.targets[target].clone(), left: 0.0, guard: None, before: None }
+    }
+
+    /// In place of one that is being worked on.
+    fn nowhere() -> Way {
+        Way { target: 0, offsets: Vec::new(), left: 0.0, guard: None, before: None }
+    }
+
+    /// To go on as before.
+    fn go_on(&mut self, book: &Book, own: &Situation, sides: (f64, f64)) {
+        self.renew(book.circuit, own);
+        self.begin_at(book.circuit, own);
+        self.keep_beside(book.circuit, own, sides);
+        self.guard = if own.is_lapped { None } else { guard(book, own, self) };
     }
 
     /// Makes this the way from another one to a target.
@@ -117,7 +162,7 @@ impl Way {
         let near = circuit.station(own.distance);
         let speed = own.speed.max(6.0);
         // It begins where the car will be once the hands have moved.
-        let lag = (0.15 * speed / spacing) as usize + 1;
+        let lag = (HANDS * speed / spacing) as usize + 1;
         let middle = (near + (speed / spacing) as usize) % count;
         let to = &circuit.targets[target];
         let across = (to[middle] - from.offsets[middle]).abs();
@@ -143,6 +188,7 @@ impl Way {
             self.offsets[i] += share * share * (3.0 - 2.0 * share) * (to[i] - self.offsets[i]);
         }
         (self.target, self.left, self.guard) = (target, length, from.guard);
+        self.before = Some((from.target, own.tick));
     }
 
     /// Half a lap ahead, what is left of earlier ways makes room for the target. Otherwise the car would come to a place
@@ -153,6 +199,83 @@ impl Way {
         for k in 0..(RENEWS / circuit.spacing()) as usize + 1 {
             let i = (half + k) % count;
             self.offsets[i] = circuit.targets[self.target][i];
+        }
+    }
+
+    /// A car that is off its way goes on from where it is and where it is heading, and not from where it should be: it had
+    /// slid 5 m wide, planned as if it hadn't, and hit the wall. Only with others near and not on the line, since practice has
+    /// found the speeds there with the car a little beside it.
+    fn begin_at(&mut self, circuit: &Circuit, own: &Situation) {
+        let (count, spacing) = (circuit.count(), circuit.spacing());
+        let near = circuit.station(own.distance);
+        let is_on_line = self.target == 0 && self.left <= 0.0;
+        let is_off = (own.offset - self.offsets[near]).abs() > OFF_WAY;
+        if own.rivals.is_empty() || is_on_line || !is_off || own.speed < OFF_WAY_SPEED {
+            return;
+        }
+        let slope = clamp(own.aside / own.speed, -HEADS, HEADS) * spacing;
+        let lag = (HANDS * own.speed / spacing) as usize + 1;
+        let length = (BACK_TIME * own.speed / spacing) as usize + 1;
+        let end = own.offset + slope * lag as f64;
+        let off = end - self.offsets[(near + lag) % count];
+        for k in 0..ENDS + lag {
+            self.offsets[(near + count + k - ENDS) % count] = own.offset + slope * (k as f64 - ENDS as f64);
+        }
+        for k in 0..length {
+            let i = (near + lag + k) % count;
+            let share = k as f64 / length as f64;
+            let (right, left) = circuit.room(i);
+            let there = self.offsets[i] + off * (1.0 - share * share * (3.0 - 2.0 * share));
+            self.offsets[i] = clamp(there, right.min(own.offset), left.max(own.offset));
+        }
+        self.left = self.left.max((lag + length) as f64 * spacing);
+    }
+
+    /// Makes the way bend as evenly as its part of the road and the others allow, as long as it moves or somebody is beside
+    /// it. A change of lane with a fixed shape costs speed in every bend.
+    pub(super) fn even_out(&mut self, circuit: &Circuit, own: &Situation, (low, high): (f64, f64), room: &mut Room) {
+        let is_beside = low != f64::MIN || high != f64::MAX;
+        // Whoever closes the inside has to be there before the other one, and not at the end of a gentle bend. Whoever is lapped
+        // makes all the room that it can. An even way also turns out too gently for whoever is suddenly in the way.
+        let is_guard = self.guard.is_some_and(|(lane, _)| lane == self.target);
+        if is_guard || own.is_lapped || self.left <= 0.0 && !is_beside || is_blocked(circuit, own) {
+            return;
+        }
+        let (count, spacing) = (circuit.count(), circuit.spacing());
+        let speed = own.speed.max(8.0);
+        let until = (SIDE_TIME * speed / spacing) as usize;
+        let free = (FREE_TIME * speed / spacing) as usize + 1;
+        let moves = (self.left.max(0.0) / spacing) as usize;
+        let length = if is_beside { moves.max(until + free) } else { moves };
+        let fixed = ENDS + (HANDS * speed / spacing) as usize + 1;
+        // So much more, for the way to end where the target is.
+        let all = fixed + length + 24 + ENDS;
+        if all > count / 2 {
+            return;
+        }
+        let first = (circuit.station(own.distance) + count - ENDS) % count;
+        let (from, to) = PARTS[self.target];
+        room.offsets.clear();
+        room.rooms.clear();
+        for k in 0..all {
+            let i = (first + k) % count;
+            let (right, left) = circuit.room(i);
+            let part = (blend(right, left, from), blend(right, left, to));
+            room.offsets.push(self.offsets[i]);
+            room.rooms.push(if !is_beside || k < ENDS || k > ENDS + until {
+                part
+            } else if low > high {
+                // With others on both sides, the middle between them.
+                let middle = clamp(0.5 * (low + high), right, left);
+                (middle, middle)
+            } else {
+                let (low, high) = (clamp(low, right, left), clamp(high, right, left));
+                (clamp(part.0, low, high), clamp(part.1, low, high))
+            });
+        }
+        driver::even_out(&circuit.course, first, &room.rooms, &mut room.offsets, &mut room.points, fixed, ROUNDS);
+        for (k, offset) in room.offsets.iter().enumerate().skip(ENDS) {
+            self.offsets[(first + k) % count] = *offset;
         }
     }
 
@@ -291,6 +414,8 @@ pub(super) struct Situation<'a> {
     pub(super) distance: f64,
     pub(super) offset: f64,
     pub(super) speed: f64,
+    /// How fast it moves to the left across the track in m/s.
+    pub(super) aside: f64,
     /// From 0 on.
     pub(super) gear: usize,
     /// The share of the drag that it feels.
@@ -313,6 +438,22 @@ fn tow(behind: f64, aside: f64, width: f64) -> f64 {
     (1.0 - behind.max(0.0) / 40.0) * clamp(1.5 - aside / width, 0.0, 1.0)
 }
 
+/// Whether somebody ahead stands, comes the wrong way or brakes hard.
+fn is_blocked(circuit: &Circuit, own: &Situation) -> bool {
+    own.rivals.iter().any(|rival| {
+        let brakes = rival.gap > 0.0 && rival.future.is_guess && rival.brakes_hard(0.0);
+        rival.gap > -circuit.form.length && (rival.speed < CRAWLS || brakes)
+    })
+}
+
+/// Room for `Way::even_out`, which is called too often to ask for memory.
+#[derive(Debug)]
+pub(super) struct Room {
+    pub(super) offsets: Vec<f64>,
+    pub(super) rooms: Vec<(f64, f64)>,
+    pub(super) points: Vec<Vec3>,
+}
+
 /// Room for what one look at a way needs. All drivers share it, one after the other.
 #[derive(Debug)]
 pub(super) struct Desk {
@@ -320,6 +461,9 @@ pub(super) struct Desk {
     bends: Vec<f64>,
     spots: Vec<Spot>,
     speeds: Vec<f64>,
+    room: Room,
+    /// What `Rival::after` says of each other car for the times of `judge`, which are the same for all ways.
+    others: Vec<[(f64, f64, f64); STEPS + 1]>,
     /// The way that is looked at, and the best one of the others.
     tried: Way,
     best: Way,
@@ -330,11 +474,19 @@ pub(super) struct Desk {
 impl Desk {
     pub(super) fn new(circuit: &Circuit) -> Desk {
         let most = (WINDOW.1 / circuit.spacing()) as usize + 20;
+        let half = circuit.count() / 2;
+        let room = Room {
+            offsets: Vec::with_capacity(half),
+            rooms: Vec::with_capacity(half),
+            points: Vec::with_capacity(half),
+        };
         Desk {
             points: Vec::with_capacity(most),
             bends: Vec::with_capacity(most),
             spots: Vec::with_capacity(most),
             speeds: Vec::with_capacity(most),
+            room,
+            others: Vec::with_capacity(MOST_CARS),
             tried: Way::along(circuit, 0),
             best: Way::along(circuit, 0),
             scores: [None; TARGETS],
@@ -342,7 +494,8 @@ impl Desk {
     }
 
     /// Lays the way from `BEHIND` stations before the car on, and works out its speeds.
-    fn lay(&mut self, book: &Book, own: &Situation, way: &Way, ahead: usize, air: f64) {
+    fn lay(&mut self, book: &Book, own: &Situation, way: &Way, air: f64) {
+        let ahead = (clamp(WINDOW_TIME * own.speed, WINDOW.0, WINDOW.1) / book.circuit.spacing()) as usize + 2;
         let Book { circuit, limits, lap, caps } = book;
         let count = circuit.count();
         let first = circuit.station(own.distance) + count - BEHIND - 3;
@@ -391,8 +544,8 @@ impl Desk {
             let stretch = self.spots[k + BEHIND].spacing / spacing;
             let offset = way.offsets[(near + past as usize) % count];
             let mut towed: f64 = 0.0;
-            for rival in own.rivals {
-                let (its, its_offset, _) = rival.after(time);
+            for other in &self.others {
+                let (its, its_offset, _) = other[step - 1];
                 towed = towed.max(tow(its - made - length, (its_offset - offset).abs(), width));
             }
             // Whoever was held up can't be back at the plan's speed at once.
@@ -404,8 +557,17 @@ impl Desk {
             let mut wanted = planned.min(speed + push.max(0.0) * STEP);
             // What is left of the speed if it brakes for others without any hurry.
             let gentle = |is_guess: bool| speed - if is_guess { HURRY_LATER } else { 1.0 } * form.gentle * STEP;
-            for rival in own.rivals {
-                let (its, its_offset, its_speed) = rival.after(time);
+            // The same distances as `pilot::look` keeps.
+            let mut lost = None;
+            let mut most_behind = |rival: &Rival, gap: f64, its_speed: f64| {
+                if rival.future.is_guess {
+                    return form.follow(gap, its_speed, speed, true);
+                }
+                let lost = *lost.get_or_insert_with(|| circuit.brakes_lose(own.distance + made, speed));
+                rival.most_behind_told(&form, lost, speed, time, made)
+            };
+            for (rival, other) in own.rivals.iter().zip(&self.others) {
+                let (its, its_offset, its_speed) = other[step - 1];
                 let (gap, aside) = (its - made, (its_offset - offset).abs());
                 if rival.stands && rival.is_passed(circuit, &way.offsets, own.distance, 0.0, ROUND) {
                     continue;
@@ -431,7 +593,7 @@ impl Desk {
                 if gap.abs() < length + 0.3 {
                     // Right behind a car, on its way, braking is enough.
                     if rival.gap > 0.6 * length && (rival.offset - own.offset).abs() < width && gap > 0.0 {
-                        wanted = wanted.min(form.follow(gap, its_speed, speed, rival.future.is_guess));
+                        wanted = wanted.min(most_behind(rival, gap, its_speed));
                         cost += 1.0;
                     } else {
                         let (full, none) = CLASH_GUESSED;
@@ -443,7 +605,7 @@ impl Desk {
                             };
                     }
                 } else if gap > 0.0 {
-                    let most = form.follow(gap, its_speed, speed, rival.future.is_guess);
+                    let most = most_behind(rival, gap, its_speed);
                     if (rival.offset - own.offset).abs() > width {
                         cost += HURRY * (gentle(rival.future.is_guess).min(planned) - most).max(0.0);
                     }
@@ -465,11 +627,12 @@ impl Desk {
             future.offset[step] = way.offsets[(near + (made / spacing) as usize) % count];
         }
         let i = (near + (made / spacing) as usize) % count;
+        cost += TOO_QUICK * (own.speed - self.speeds[0] - QUICK_ENOUGH).max(0.0);
         let mut score = made + SPEED_WORTH * speed - cost;
         score -= OFF_LINE * (way.offsets[i] - circuit.targets[0][i]).abs();
-        for rival in own.rivals {
+        for (rival, other) in own.rivals.iter().zip(&self.others) {
             if rival.gap > 0.0 && rival.gap < NEXT {
-                let (its, _, _) = rival.after(STEPS as f64 * STEP);
+                let its = other[STEPS].0;
                 let worth = if rival.laps { -PAST } else { PAST };
                 score += worth * clamp((made - its + length) / (2.0 * length), 0.0, 1.0);
             }
@@ -477,64 +640,102 @@ impl Desk {
         (score, future)
     }
 
-    /// Takes the best way, and writes it into the plan. It gives what the car is up to from now on.
-    pub(super) fn choose(&mut self, book: &Book, own: &Situation, way: &mut Way, plan: &mut Plan) -> Future {
+    /// The first part of a decision, a tick before `choose`: the best of the first ways that it could change to. Each way
+    /// takes a while to work out, so all in one tick made that tick too long.
+    pub(super) fn shortlist(&mut self, book: &Book, own: &Situation, way: &Way) -> Shortlist {
+        self.scores = [None; TARGETS];
+        if own.rivals.is_empty() {
+            return Shortlist::None;
+        }
         let circuit = book.circuit;
-        let ahead = (clamp(WINDOW_TIME * own.speed, WINDOW.0, WINDOW.1) / circuit.spacing()) as usize + 2;
+        self.look_ahead(own);
+        // `choose` does the same to the way itself.
+        let mut from = std::mem::replace(&mut self.best, Way::nowhere());
+        from.offsets.copy_from_slice(&way.offsets);
+        (from.target, from.left, from.guard, from.before) = (way.target, way.left, way.guard, way.before);
         let sides = sides(circuit, own, way);
-        // To go on as before.
-        way.renew(circuit, own);
-        way.keep_beside(circuit, own, sides);
-        self.lay(book, own, way, ahead, 1.0 - sim::TOW);
-        way.guard = if own.is_lapped { None } else { guard(book, own, way) };
-        let guarded = way.guard.map(|(lane, _)| lane);
-        let worth = |target: usize| {
-            if own.is_lapped {
-                ASIDE * aside(circuit, own, target)
-            } else if guarded == Some(target) {
-                GUARD
-            } else {
-                0.0
+        from.go_on(book, own, sides);
+        let prices = Prices::of(circuit, own, &from);
+        let mut found = Shortlist::None;
+        let mut most = f64::MIN;
+        for target in others(way.target).take(SHORTLISTED) {
+            let score = self.try_out(book, own, &from, target, sides, &prices).0;
+            if score > most {
+                (most, found) = (score, Shortlist::Best(target));
             }
-        };
+        }
+        self.best = from;
+        found
+    }
+
+    /// Takes the best way, and writes it into the plan. It gives what the car is up to from now on.
+    pub(super) fn choose(
+        &mut self,
+        book: &Book,
+        own: &Situation,
+        way: &mut Way,
+        plan: &mut Plan,
+        shortlist: Shortlist,
+    ) -> Future {
+        let circuit = book.circuit;
+        self.look_ahead(own);
+        let sides = sides(circuit, own, way);
+        way.go_on(book, own, sides);
+        way.even_out(circuit, own, sides, &mut self.room);
+        self.lay(book, own, way, 1.0 - sim::TOW);
+        let prices = Prices::of(circuit, own, way);
         let (mut most, mut future) = self.judge(book, own, way);
-        most += worth(way.target);
+        most += prices.worth(circuit, own, way.target);
         self.scores = [None; TARGETS];
         self.scores[way.target] = Some(most);
-        // Nor does anybody hurry to pass back who has just lapped them.
-        let is_behind_leader = own.rivals.iter().any(|rival| rival.laps && rival.gap > 0.0 && rival.gap < NEXT);
-        let blue = match (own.is_lapped, is_behind_leader) {
-            (true, _) => CHANGE_BLUE,
-            (false, true) => CHANGE_LAPPED,
-            (false, false) => 0.0,
-        };
-        let change = circuit.form.vigour * (blue + if way.left > 0.0 { CHANGE + CHANGE_MOVING } else { CHANGE });
         let mut has_changed = false;
-        for target in 0..TARGETS {
+        for (k, target) in others(way.target).enumerate() {
+            let is_out = matches!(shortlist, Shortlist::Best(best) if k < SHORTLISTED && best != target);
             // Without anybody near, there is only the way back to the line.
-            if target == way.target || (own.rivals.is_empty() && target != 0) {
+            if is_out || (own.rivals.is_empty() && target != 0) {
                 continue;
             }
-            let mut tried = std::mem::replace(&mut self.tried, Way { target, offsets: Vec::new(), left: 0.0, guard: None });
-            tried.turn(circuit, own, way, target);
-            tried.keep_beside(circuit, own, sides);
-            // As if in a tow all the way. What there is of one, `judge` sees.
-            self.lay(book, own, &tried, ahead, 1.0 - sim::TOW);
-            let (mut score, its) = self.judge(book, own, &tried);
-            score += worth(target);
-            self.scores[target] = Some(score);
-            self.tried = tried;
-            if score - change > most {
-                (most, future, has_changed) = (score - change, its, true);
+            let (score, its) = self.try_out(book, own, way, target, sides, &prices);
+            if score > most {
+                (most, future, has_changed) = (score, its, true);
                 std::mem::swap(&mut self.tried, &mut self.best);
             }
         }
         if has_changed {
             std::mem::swap(way, &mut self.best);
         }
-        self.lay(book, own, way, ahead, own.air);
+        self.lay(book, own, way, own.air);
         self.write(circuit, own, way, plan);
         future
+    }
+
+    fn look_ahead(&mut self, own: &Situation) {
+        self.others.clear();
+        self.others.extend(own.rivals.iter().map(|rival| std::array::from_fn(|step| rival.after(step as f64 * STEP))));
+    }
+
+    /// What changing to a target is worth, less its price. The way to it is in `tried` then.
+    fn try_out(
+        &mut self,
+        book: &Book,
+        own: &Situation,
+        from: &Way,
+        target: usize,
+        sides: (f64, f64),
+        prices: &Prices,
+    ) -> (f64, Future) {
+        let circuit = book.circuit;
+        let mut tried = std::mem::replace(&mut self.tried, Way::nowhere());
+        tried.turn(circuit, own, from, target);
+        tried.keep_beside(circuit, own, sides);
+        tried.even_out(circuit, own, sides, &mut self.room);
+        // As if in a tow all the way. What there is of one, `judge` sees.
+        self.lay(book, own, &tried, 1.0 - sim::TOW);
+        let (score, future) = self.judge(book, own, &tried);
+        let score = score + prices.worth(circuit, own, target);
+        self.scores[target] = Some(score);
+        self.tried = tried;
+        (score - prices.change(circuit, own, target), future)
     }
 
     fn write(&self, circuit: &Circuit, own: &Situation, way: &Way, plan: &mut Plan) {
@@ -558,6 +759,64 @@ impl Desk {
                 acceleration: divide_or(to * to - from * from, 2.0 * spot.spacing, 0.0),
             };
         }
+    }
+}
+
+/// The targets that a car could change to. The line is the last one, since it matters most and `choose` always looks at it.
+fn others(own: usize) -> impl Iterator<Item = usize> {
+    (0..TARGETS).rev().filter(move |target| *target != own)
+}
+
+/// What a decision found a tick before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Shortlist {
+    /// Nothing, so all ways count.
+    None,
+    Best(usize),
+}
+
+/// What the ways are worth and cost beside what `Desk::judge` says.
+struct Prices {
+    guarded: Option<usize>,
+    /// Of any change.
+    price: f64,
+    before: Option<(usize, u64)>,
+}
+
+impl Prices {
+    fn of(circuit: &Circuit, own: &Situation, way: &Way) -> Prices {
+        // Nor does anybody hurry to pass back who has just lapped them.
+        let is_behind_leader = own.rivals.iter().any(|rival| rival.laps && rival.gap > 0.0 && rival.gap < NEXT);
+        let blue = match (own.is_lapped, is_behind_leader) {
+            (true, _) => CHANGE_BLUE,
+            (false, true) => CHANGE_LAPPED,
+            (false, false) => 0.0,
+        };
+        let change = circuit.form.vigour * (blue + if way.left > 0.0 { CHANGE + CHANGE_MOVING } else { CHANGE });
+        // With a leader near, its own prices hold. Behind somebody who stands, the ways aren't equally good. And whoever defends
+        // may leave that lane again: with a high price they kept a much quicker car behind them for a whole lap.
+        let is_usual = own.rivals.is_empty() || blue > 0.0 || way.guard.is_some() || is_blocked(circuit, own);
+        let price = if is_usual { change } else { CHANGE_NEAR * change };
+        Prices { guarded: way.guard.map(|(lane, _)| lane), price, before: way.before }
+    }
+
+    fn worth(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
+        if own.is_lapped {
+            ASIDE * aside(circuit, own, target)
+        } else if self.guarded == Some(target) {
+            GUARD
+        } else {
+            0.0
+        }
+    }
+
+    fn change(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
+        let since = |tick: u64| own.tick.saturating_sub(tick) as f64 * DT / SWERVE_TIME;
+        let back = match self.before {
+            Some((before, tick)) if before == target => SWERVE * circuit.form.vigour * (1.0 - since(tick)).max(0.0),
+            _ => 0.0,
+        };
+        self.price + back
     }
 }
 

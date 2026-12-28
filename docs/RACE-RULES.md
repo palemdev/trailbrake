@@ -12,7 +12,7 @@ Races get a judge. It shows flags, takes away the power to disturb from whoever 
 4. **Shortcuts are no problem on the Falkenbruchring today.** In 545 tries to cut a bend or run wide with the roadster, none was worth more than 0.03 s. The rule is for other cars and tracks.
 5. **The computer's drivers keep the same rules,** and no longer defend against somebody who laps them.
 6. **Everybody can switch it off,** and a server's owner chooses for all who play there.
-7. **Qualifying waits.** On a server the best lap of practice decides the grid already. Alone it belongs to race weekends, in [IDEAS.md](IDEAS.md).
+7. **Qualifying waits.** On a server the best lap of practice decides the grid already. Alone it belongs to race weekends, in [RACE-WEEKENDS.md](RACE-WEEKENDS.md).
 
 ## 1. Where things stand
 
@@ -269,6 +269,8 @@ They see flags on nobody, and see-through cars as half clear. The line "Ben hit 
 ### Later: qualifying alone
 
 Kept here so that it needn't be thought out again: a fourth choice for the place at the start. One drives alone for two laps that count, as in the time trial. The opponents' times come from their plans of a lap, which takes 0.3 ms each, instead of 22 laps that are really driven. No valid lap means the last place.
+
+**Since 2026-12-28** [RACE-WEEKENDS.md](RACE-WEEKENDS.md) has the plan for it. It measured that such calculated times are up to 2.4 s too quick, and proposes driven laps instead.
 
 ## 4. Steps
 

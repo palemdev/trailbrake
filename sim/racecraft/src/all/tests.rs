@@ -1464,6 +1464,50 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
     assert!(begun > 60.0 && leads > 60.0, "{begun} {leads}");
 }
 
+/// Behind a car that stands, whoever waits right behind it takes nothing from its way round, whatever they have told. A
+/// stranger there does, and so does an opponent who still rolls up.
+#[test]
+fn the_first_in_a_queue_sets_off_first() {
+    let circuit = oval();
+    let caps = circuit.caps(0.9);
+    let lap = circuit.plan(&circuit.limits, 0.9);
+    let book = Book { circuit: &circuit, limits: &circuit.limits, lap: &lap, caps: &caps };
+    let distance = 400.0;
+    let here = circuit.targets[1][circuit.station(distance)];
+    let parked = Future::standing(0, here);
+    // The best way round with nobody behind, or with somebody who told to drive past on the left.
+    let best = |behind: Option<(bool, bool)>| {
+        let (stands, is_guess) = behind.unwrap_or((true, false));
+        let mut told = Future { is_guess, ..Future::standing(0, here + 2.1) };
+        for step in 0..STEPS {
+            told.way[step + 1] = told.way[step] + 5.0 * step as f64 * STEP * STEP;
+        }
+        let ahead = Rival { stands: true, ..Rival::of(&standing(0.0, here), 20.0, &parked, 0) };
+        let waits = Rival { stands, ..Rival::of(&standing(0.0, here + 2.1), -5.8, &told, 0) };
+        let rivals = [ahead, waits];
+        let own = Situation {
+            tick: 0,
+            distance,
+            offset: here,
+            speed: 0.0,
+            aside: 0.0,
+            gear: 0,
+            air: 1.0,
+            share: 0.9,
+            rivals: if behind.is_some() { &rivals } else { &rivals[..1] },
+            is_lapped: false,
+            lets_by: false,
+        };
+        let mut desk = Desk::new(&circuit);
+        desk.choose(&book, &own, &mut Way::along(&circuit, 1), &mut lap.clone(), Shortlist::None);
+        desk.scores[2..].iter().fold(f64::MIN, |most, score| most.max(score.unwrap()))
+    };
+    let (alone, waits) = (best(None), best(Some((true, false))));
+    let (rolls, stranger) = (best(Some((false, false))), best(Some((true, true))));
+    assert!(alone > 20.0 && (alone - waits).abs() < 5.0, "{alone} {waits}");
+    assert!(rolls < alone - 40.0 && stranger < alone - 40.0, "{rolls} {stranger}");
+}
+
 /// Once it brakes, a way that it keeps is worth as much with an opponent who comes across close behind. Before that, it is
 /// worth less, or somebody much quicker would be held up.
 #[test]

@@ -586,6 +586,11 @@ impl Desk {
                 if rival.stands && rival.is_passed(circuit, &way.offsets, own.distance, 0.0, ROUND) {
                     continue;
                 }
+                // Of two that stand, the one in front sets off first. The other one told that it would drive past, waited too, and
+                // both stood behind a parked car for 20 s.
+                if rival.stands && !rival.future.is_guess && rival.gap < -length {
+                    continue;
+                }
                 let apart = if is_moving || rival.future.is_moving { APART_MOVING } else { APART };
                 if aside > width + apart + rival.future.wide {
                     // `pilot::look` will brake for a stranger who turns in, so there is no way past them here. It begins with

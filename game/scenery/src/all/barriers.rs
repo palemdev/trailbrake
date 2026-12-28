@@ -1,7 +1,7 @@
 //! The walls beside the track, in what they are made of, and the fences on them. Their faces are where a car touches them.
 
 use super::Piece;
-use super::build::{Builder, chance};
+use super::build::{Builder, SHADE, chance};
 use super::furniture::{BAND, CONCRETE, FOOT, ORANGE, axes};
 use super::ground::{Stations, on_ground};
 use super::scene::{Barrier, Scene, value_at};
@@ -34,6 +34,8 @@ struct Part<'a> {
     feet: [Vec3; 2],
     outward: [Vec3; 2],
     tops: [f64; 2],
+    /// The ground before its face, at the places of `SHADE`.
+    before: [[Vec3; 2]; SHADE.len()],
 }
 
 impl Part<'_> {
@@ -84,6 +86,7 @@ fn part<'a>(track: &'a Parts, stations: &Stations, i: usize, side: usize) -> Opt
     });
     let sign = SIGNS[side];
     let frames = [stations.frame(i), stations.frame(i + 1)];
+    let before = SHADE.map(|(away, _)| [0, 1].map(|end| on_ground(track, frames[end], sign * (wall.offset_at(past[end]).0 - away)).0));
     Some(Part {
         wall,
         side,
@@ -92,6 +95,7 @@ fn part<'a>(track: &'a Parts, stations: &Stations, i: usize, side: usize) -> Opt
         feet: [0, 1].map(|end| on_ground(track, frames[end], sign * wall.offset_at(past[end]).0).0),
         outward: frames.map(|frame| axes(frame).1 * sign),
         tops: past.map(|past| wall.height_at(past)),
+        before,
     })
 }
 
@@ -119,6 +123,8 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
                     }
                 }
             }
+            // From the wall towards the track, the way of the road goes to the left for walls on the left.
+            nets.shade(part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] }));
             if kind != Barrier::Tyres {
                 free[side] = 0.0;
             }

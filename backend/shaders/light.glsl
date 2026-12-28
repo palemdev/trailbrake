@@ -554,9 +554,17 @@ float ragged(float share, vec3 at, float pixel) {
 // Leaves everything below KNEE as it is. What is brighter comes ever closer to 1, and pales a little on the way, so that
 // it keeps its hue instead of being cut off part by part.
 const float KNEE = 0.72;
+// Before that, dark and bright move apart around the brightness `MIDDLE`, and colours get a little stronger.
+const float MIDDLE = 0.20;
+const float CONTRAST = 0.22;
+const float VIVID = 1.10;
+// Added to both sides, so that deep shade and dark cabins keep what one sees in them.
+const float DEEP = 0.03;
 
 vec3 display(vec3 light) {
     light = max(light, vec3(0.0));
+    float bright = dot(light, vec3(0.2126, 0.7152, 0.0722));
+    light = max(mix(vec3(bright), light, VIVID), vec3(0.0)) * pow((bright + DEEP) / (MIDDLE + DEEP), CONTRAST);
     float peak = max(light.r, max(light.g, light.b));
     if (!(peak > KNEE)) {
         return light;

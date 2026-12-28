@@ -144,7 +144,7 @@ I looked through Poly Haven's catalogue on 2026-12-28: 878 materials and 522 mod
 **Tracks**
 
 - **Houses need a second way to lay an image.** Today's surfaces follow the compass. That is right for asphalt and grass, but bricks would stretch on a wall that stands at an angle, and tiles wouldn't follow the roof. So each corner says where on its wall it is, for which the vertex has room.
-- **Shade at the foot of things** is worked out as the track loads: a dark strip of about half a metre along walls, houses and stands.
+- **Shade at the foot of things** is worked out as the track loads: a dark strip that fades out over 0.85 m, along walls and houses. Stands and pits get none: their feet are hidden behind walls.
 - **Grass** stands in squares of about 25 m that are left out as a whole, and only close to the camera, so never far off in a long lens.
 - **On Low** there is no grass, and props have their far shapes.
 

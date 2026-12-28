@@ -21,6 +21,11 @@ impl Coat {
     }
 }
 
+/// Shade at the foot of things: so far from it in m, and how much of the light is gone there.
+pub(super) const SHADE: [(f64, f64); 3] = [(0.0, 0.50), (0.28, 0.20), (0.85, 0.0)];
+/// It lies so far above the ground, in m, whose own mesh is a little uneven below it.
+const ABOVE_GROUND: f64 = 0.015;
+
 pub(super) struct Builder {
     points: Vec<Vec3>,
     /// Their positions are filled in at the end.
@@ -124,6 +129,20 @@ impl Builder {
         }
     }
 
+    /// Soft shade on the ground, for `finish_net`. The rows go away from the foot of something, each with the two ends of
+    /// one of `SHADE`. Seen from above, the first end is on the left of the way out.
+    pub fn shade(&mut self, rows: [[Vec3; 2]; SHADE.len()]) {
+        let mut last: Option<[u32; 2]> = None;
+        for (ends, (_, dark)) in rows.into_iter().zip(SHADE) {
+            let finish = Finish::new(Material::Plain, [0.0; 3]).seeing(1.0 - dark);
+            let next = ends.map(|end| self.vertex(end + UP * ABOVE_GROUND, UP, finish));
+            if let Some([a, b]) = last {
+                self.quad(b, next[1], next[0], a);
+            }
+            last = Some(next);
+        }
+    }
+
     /// Leaves out what lies beyond any of the shores. A triangle that goes over one ends there.
     pub fn cut(&mut self, shores: &[Shore]) {
         for shore in shores {
@@ -200,7 +219,7 @@ impl Builder {
         self.finish_as(false, Draw::LEAVES, pieces);
     }
 
-    /// The same for a net of wire.
+    /// The same for a net of wire, and for shade.
     pub fn finish_net(self, pieces: &mut Vec<Piece>) {
         self.finish_as(false, Draw::GLASS, pieces);
     }

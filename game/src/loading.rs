@@ -2,7 +2,6 @@
 //! and can be closed.
 
 use crate::files::{self, Built, LooksFrom, Making, NewTrack};
-use crate::monitors::Middle;
 use crate::painter::{discard_track, graphics, plant, upload, upload_looks, Looks};
 use input::Devices;
 use math::Vec3;
@@ -11,7 +10,7 @@ use std::time::Instant;
 use tb_backend::Backend;
 use tb_types::{Camera, Event, Headset, Mirror, Quad, Scene};
 use track::Track;
-use view::{Placed, Woods};
+use view::{Middle, Placed, Woods};
 
 /// How much of a frame goes into uploads, in seconds. The rest of a 60th is for the frame itself.
 const UPLOAD_TIME: f64 = 0.008;

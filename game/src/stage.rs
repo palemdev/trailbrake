@@ -86,7 +86,8 @@ impl Stage {
         backend.set_graphics(usual).map_err(graphics)?;
         let NewCar { car, info, shapes, .. } = car;
         let body = shapes.body.clone();
-        let painter = Painter::new(&mut backend, &info, shapes)?;
+        let mut painter = Painter::new(&mut backend, &info, shapes)?;
+        painter.hour = options.hour.unwrap_or(view::AFTERNOON);
         let built = making.take()?;
         let track = built.track.track.clone();
         let set = Set::new(car, info, body, track, size, usual);

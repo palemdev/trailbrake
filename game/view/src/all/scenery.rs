@@ -13,20 +13,32 @@ const SIGHT: f64 = 3000.0;
 /// Nor anything that is smaller in the picture, in pixels.
 const LEAST_PIXELS: f64 = 0.7;
 
+/// How far a place, which is relative to the camera, is outside each side of what it sees: behind it, and beyond the four sides
+/// of the picture, which go out from the camera.
+fn beyond(eye: &Eye, lens: &Lens, place: Vec3) -> [f64; 5] {
+    let (ahead, left, up) = (place.dot(eye.forward), place.dot(eye.left), place.dot(eye.up));
+    // `edge` is the side's place in halves of the picture, from what is straight ahead.
+    let side = |offset: f64, spread: f64, edge: f64| (offset * spread - edge * ahead) / (edge * edge + spread * spread).sqrt();
+    [
+        -ahead,
+        side(left, lens.across, 1.0 - lens.shift),
+        side(-left, lens.across, 1.0 + lens.shift),
+        side(up, lens.upward, 1.0 + lens.rise),
+        side(-up, lens.upward, 1.0 - lens.rise),
+    ]
+}
+
+/// Whether the camera may see something of a ball on its way from one place to another, both relative to the camera. If it
+/// doesn't, all of the way is outside one side of the picture.
+pub(super) fn is_way_seen(eye: &Eye, lens: &Lens, [from, to]: [Vec3; 2], radius: f64) -> bool {
+    beyond(eye, lens, from).iter().zip(beyond(eye, lens, to)).all(|(from, to)| from.min(to) < radius)
+}
+
 /// Whether the camera can see something of a ball round `place`, which is relative to it. What is `away`, in m, says how small it
 /// is in the picture.
 pub(super) fn is_seen(eye: &Eye, lens: &Lens, place: Vec3, radius: f64, away: f64) -> bool {
-    let (ahead, left, up) = (place.dot(eye.forward), place.dot(eye.left), place.dot(eye.up));
-    // How far it is outside each side of the picture, whose sides go out from the camera.
-    // `edge` is the side's place in halves of the picture, from what is straight ahead.
-    let beyond = |offset: f64, spread: f64, edge: f64| (offset * spread - edge * ahead) / (edge * edge + spread * spread).sqrt();
-    let distance = place.length();
-    ahead > -radius
-        && beyond(left, lens.across, 1.0 - lens.shift) < radius
-        && beyond(-left, lens.across, 1.0 + lens.shift) < radius
-        && beyond(up, lens.upward, 1.0 + lens.rise) < radius
-        && beyond(-up, lens.upward, 1.0 - lens.rise) < radius
-        && distance - radius < SIGHT
+    beyond(eye, lens, place).iter().all(|by| *by < radius)
+        && place.length() - radius < SIGHT
         && radius * lens.pixels > LEAST_PIXELS * away
 }
 
@@ -37,6 +49,7 @@ pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], views: &Views, sha
         let place = piece.origin - views.eye.position;
         let mut flags = match shadows {
             Some(shadows) if piece.casts => shadows.flags(piece.origin, piece.radius),
+            Some(shadows) if piece.flags == 0 && piece.radius < SIGHT => shadows.of_ground(piece.origin, piece.radius),
             _ => 0,
         };
         let hidden = views.hidden(place, piece.radius);

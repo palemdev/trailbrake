@@ -5,6 +5,7 @@ rattle_library(
     # For the constants that call `Finish::new`.
     const_eval = True,
     deps = [
+        "//game/day",
         "//sim/math",
         "//types:tb_types",
         "@rattle//library/std",

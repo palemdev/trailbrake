@@ -82,6 +82,7 @@ RULES = [
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/store/lab", ANY),
+    ("game/view", ("game/day", "types", *LOWEST)),
     ("game/session", ("sim", "types", "game/input", "game/wheel", "net")),
     ("game/laps/head", ("game/store", "sim/timing", "types", "text", *LOWEST)),
     # Which laps count, and how the present one compares. It hears of them from the session.

@@ -277,7 +277,9 @@ typedef struct TbFrameBlock {
     // Samples in a row for a shadow's edge, whether there is grain, bit i if map i is there, bit i if images i are.
     float detail[4];
     float viewer[4]; // the eye's place, from the camera's
-    float spare[60]; // see the assertion in gfx_pipeline.c
+    float land[4];
+    float clouds[4];
+    float spare[52]; // see the assertion in gfx_pipeline.c
 } TbFrameBlock;
 
 typedef enum TbPipeline {

@@ -5,6 +5,9 @@ use tb_types::Light;
 use super::world::{draw_of, eye_of, on_scenery};
 use super::*;
 
+/// In the afternoon.
+const SUN: Vec3 = Vec3 { x: -6.0 / 11.0, y: 6.0 / 11.0, z: 7.0 / 11.0 };
+
 /// By one of the matrices of the light, for a place in the world.
 pub(super) fn within(matrix: &[f32; 16], eye: Vec3, place: Vec3) -> Vec3 {
     let from = place - eye;
@@ -126,9 +129,40 @@ fn what_is_out_of_sight_still_throws_its_shadow() {
     assert!(flags_of(vec3(-500.0, 0.0, 1.0), 5.0, true).is_none());
     // So high above, towards the sun, that its shadow falls on the car.
     assert!(flags_of(SUN * 300.0, 5.0, true) == Some(near_map | middle | far | Draw::UNSEEN));
-    // The smallest map reaches 25.4 m away from the sun, so only the larger one of these comes up into it.
-    assert!(flags_of(SUN * -30.0, 10.0, true).is_some_and(|flags| flags & near_map != 0));
-    assert!(flags_of(SUN * -30.0, 3.0, true).is_some_and(|flags| flags & near_map == 0));
+    // So far behind the car that neither it nor its shadow is seen.
+    assert!(flags_of(vec3(-60.0, -40.0, 1.0), 3.0, true).is_none());
+}
+
+/// Where the sun stands low, the maps must neither lose a long shadow nor fill with trees whose shadows end before the
+/// picture.
+#[test]
+fn a_low_sun_throws_long_shadows() {
+    let sun = day::sun_at(18.0);
+    let level = vec3(sun.x, sun.y, 0.0).normalized_or(UP);
+    let slope = sun.z / vec3(sun.x, sun.y, 0.0).length();
+    let flags_of_a = |casts: bool, hour: f64, away: f64, height: f64| {
+        let mut viewer = viewer_of(&car());
+        viewer.set_hour(hour);
+        let origin = level * away + UP * height;
+        viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius: 1.0, casts, flags: 0 }]);
+        draw_of(&look(&mut viewer, &at_rest(), FRAME), Mesh(100)).map_or(0, |draw| draw.flags & Draw::MAPS.iter().sum::<u32>())
+    };
+    let flags_of = |hour: f64, away: f64, height: f64| flags_of_a(true, hour, away, height);
+    let [near_map, middle, far, _] = Draw::MAPS;
+    for away in [20.0, 60.0, 130.0] {
+        // At the end of its shadow is the car.
+        assert!(flags_of(18.0, away, away * slope) == near_map | middle | far);
+        // A hill does the same in the largest map, but not in the afternoon.
+        assert!(flags_of_a(false, 18.0, away, away * slope) == far && flags_of_a(false, 15.0, away, away * slope) == 0);
+    }
+    // 2 m high, it throws a shadow of 11 m.
+    assert!(flags_of(18.0, 700.0, 2.0) == 0 && flags_of(18.0, 200.0, 2.0) & near_map == 0);
+    // The sun is down.
+    assert!(flags_of(19.5, 20.0, 1.0) == 0);
+    let mut viewer = viewer_of(&car());
+    viewer.set_hour(19.5);
+    let light = look(&mut viewer, &at_rest(), FRAME).camera.light;
+    assert!(light.maps == [[0.0; 16]; Light::MAPS] && light.sun_colour == [0.0; 3]);
 }
 
 #[test]

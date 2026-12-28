@@ -1,13 +1,13 @@
 # Day and night
 
-Status: a plan of 2026-12-28, which the owner asked for. Nothing of it is built. It rests on a throwaway trial that drew and measured all three tracks by day, in the evening and at night. The owner took the first three decisions in section 8 that day: the whole cycle, a low sun that may stand ahead, and an evening that draws no slower than the afternoon. The other three stand as recommended.
+Status: a plan of 2026-12-28, which the owner asked for. It rests on a throwaway trial that drew and measured all three tracks by day, in the evening and at night. The owner took the first three decisions in section 8 that day: the whole cycle, a low sun that may stand ahead, and an evening that draws no slower than the afternoon. The other three stand as recommended. **Step 1 is built** on the branch `day-night`, and waits for the owner's drive in the evening. Section 5 says what it found.
 
 ## Overview
 
 One chooses the time of day, and time can pass while one drives: from the afternoon into the evening, through the night, and into the next morning.
 
 1. **It can be done, and looks right on all three tracks.** Eight sets of numbers for light and sky are enough for a whole day. The game blends between them by how high the sun stands.
-2. **The night is quicker to draw than the day.** The slowest view takes 1.8 ms instead of 2.4 to 2.6. **The low evening sun is the dear part,** with 2.7 to 2.95 ms, since its shadows are long. Step 1 has to bring it down to what the afternoon takes.
+2. **The night is quicker to draw than the day.** The slowest view takes 1.8 ms instead of 2.4 to 2.6. **The low evening sun is the dear part,** with 2.7 to 2.95 ms, since its shadows are long. Step 1 brought it below what the afternoon takes there.
 3. **The night needs lamps.** The cars' headlamps light the road, and the lamps that already stand at the tracks get a light of their own.
 4. **Only the picture changes.** Physics, tyres, the computer's drivers, valid laps, best times and recordings know nothing of the hour.
 5. **Five steps, each with something to try.** First hours by day, then the night, then time that passes, then servers and viewers, and last what only makes it more beautiful.
@@ -174,7 +174,7 @@ In practice it is always the hour of `time`. In the race the clock runs from the
 | Part | Where |
 |---|---|
 | The clock, the sun's path and the table of light | `game/day`, a new small crate without a window: from start, speed and ticks to the hour, and from the hour to the numbers. Unit tests hold it. |
-| Numbers for the graphics card | `Light` in `types` and `TbLight` in the backend get the land far away, clouds, stars, lamps and the lamps' map. **All of it at once in step 1,** since each change to `types` proves every crate again. The block for the shaders has room. |
+| Numbers for the graphics card | `Light` in `types` and `TbLight` in the backend got the land far away and the clouds in step 1. Stars, lamps and the lamps' map come with step 2, since nothing would use or test them before. The block for the shaders has room. |
 | Shaders | `light.glsl` and `mesh.frag`: a branch without the sun, headlamps, the lamps' map, stars, the new glow. `backend/web` translates the same shaders for the browser, so each step keeps it running. |
 | Shadows | `shadows.rs`: a depth that follows the sun's height, steps from a point near the car, no maps without a sun |
 | The sun near the horizon | Its light fades out between 6° and 1.5°, as if forests stood in front of it. So no shadow gets endlessly long. |
@@ -188,7 +188,7 @@ In practice it is always the hour of `time`. In the race the clock runs from the
 
 ### Room in the game's own crate
 
-`game/src` has 9,998 of the 10,000 lines that `tools/check_packages.py` allows. This plan puts nearly everything into other crates, but the start page and the hand-over still need some lines there. The branch `practice-goals` takes out about 400, so step 1 is easiest after it. Otherwise it first moves the table of places in `game/src/looks.rs` into a crate below.
+`game/src` has all of the 10,000 lines that `tools/check_packages.py` allows. Step 1 found room by moving `Middle`, the part of the window for the display, into `game/view`. Step 2 needs more, from the branch `practice-goals`, which takes out about 400, or by moving the table of places in `game/src/looks.rs` into a crate below.
 
 ### Other work that it meets
 
@@ -214,13 +214,37 @@ Each lands alone, on a branch of its own. Steps 1 to 3 are the cycle for whoever
 - **Steps 1 to 3 can be released without it.** On a server it is 15:00 until then.
 - **All five are wanted,** but none leaves anything half done. After step 1 there are four hours by day, and dusk and night aren't on the list until they work.
 
+### What step 1 found
+
+RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. All of it in the same runs, the Falkenbruchring in two rounds:
+
+| Slowest view | Falkenbruchring | Rabenkamm | Möwenkai |
+|---|---|---|---|
+| `main` of 864f42fb, 15:00 | 2.33 and 2.36 | 1.87 | 1.82 |
+| 15:00 | 2.27 and 2.29 | 1.90 | 1.83 |
+| 7:00 | 2.16 and 2.16 | not measured | not measured |
+| 18:00 | **2.17 and 2.21** | 1.71 | 1.86 |
+| 18:42 | **2.15 and 2.15** | 1.70 | 1.93 |
+
+In the first round at 15:00 other views had outliers of up to 2.44 ms, which didn't come back in the second. The usual image of a lap takes 0.83 ms at 18:00 instead of 0.76. On the Möwenkai 18:42 is 0.1 ms slower than its afternoon. One can't choose that hour yet, but step 3 has to look at it.
+
+- **The low sun was dear because of the trees round the car.** Up to 47 of them threw a shadow into the map of 16 m, each over all of it. With a mere limit to the nearest ones, shadows were missing beside the car, and would have jumped while driving.
+- **So trees are only in the larger maps while the sun is lower than 25°,** and near the car the shader looks into both. Their shadows are a little softer there. Behind the two nearest trees of each strip of 8 m, the flat shapes for afar throw the shadow.
+- **What throws no shadow into the picture is left out of the maps** at every hour. That also saves a little in the afternoon.
+- **At a low sun the edges of shadows in the larger maps take 4 samples instead of 9.**
+- **The lowest quality keeps its trees in the smallest map.** It has no middle one.
+- **The ground throws shadows** into the largest map below 25°, so hills hide the sun on the Rabenkamm. It cost nothing that one could measure.
+- **The glow round a low sun has a formula of its own,** without the edge over the sea.
+- **No limit for the sun's mirror image was needed.** Kerbs, lines and boards stay clear against the sun in the pictures of all three tracks. The owner's drive has to confirm it.
+- **On a server it is 15:00 for all** until step 4, whatever somebody has chosen.
+
 ## 6. Checks
 
 | Check | The mistake that it finds | Takes |
 |---|---|---|
 | Unit tests in `game/day` | An hour that jumps at midnight or runs in a pause, a sun that rises in the west, light that jumps between two sets of numbers, 15:00 that isn't today's afternoon | Under 1 s, a guess |
 | Unit tests in `game/view`, beside those of the shadows today | A tall thing whose shadow is cut off at a low sun, steps that shift as the sun turns | Under 1 s, a guess |
-| Three more places in `tools/looks`: low sun, night with a field of cars, night in the town | A shader or a material that is wrong only at another hour. The browser's shaders are checked as today. | About 1 s, a guess |
+| Three more places in `tools/looks`: low sun (`evening`, there since step 1), night with a field of cars, night in the town | A shader or a material that is wrong only at another hour. The browser's shaders are checked as today. | About 1 s, a guess |
 | Tests in `net/wire` and `net/host`, in what is there | Someone who joins late with another hour, a line in `server.txt` that is ignored | Under 1 s, a guess |
 | `--measure` at 15:00, 18:00, 18:42 and at night, by hand before each merge | An evening slower than the afternoon, or a night over the limit | About 10 s for each hour |
 
@@ -236,7 +260,7 @@ Each gets its mistake planted once. Together they stay far below the 10 s that n
 | The night looks different on each monitor | The owner tries it on theirs, and testers on others. A setting for brightness only if they need it. |
 | Night in VR feels too dark, or its lamps too harsh | Nobody has tried. Step 2 asks a tester with a headset. |
 
-**Not measured:** the RTX 2070, a Mac, VR, 3440x1440, the GT3 and the touring car at another hour, the limits of High, halos and windows, how long the lamps' map takes as a track loads, and the ground in the shadow map. The trial had no real motion either: its nine images for the shimmer came from a car that stood still.
+**Not measured:** the RTX 2070, a Mac, VR, 3440x1440, the GT3 and the touring car at another hour, the limits of High, halos and windows, and how long the lamps' map takes as a track loads. The trial had no real motion either: its nine images for the shimmer came from a car that stood still.
 
 The trial's pictures are in `~/.cache/trailbrake/day-night`, `day.png` and `night.png`. Its code is in `~/.local/share/trailbrake-day-night`, 958 MB, and can go once this plan is settled.
 

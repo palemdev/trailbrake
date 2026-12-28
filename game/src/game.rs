@@ -2084,6 +2084,8 @@ impl<'a> Game<'a> {
         // The camera's springs belong to the time in the picture.
         let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
         let frame_time = speed * frame_time;
+        // A server doesn't say which hour it is, and all are to see equally well there.
+        self.painter.hour = if self.is_online { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }
 

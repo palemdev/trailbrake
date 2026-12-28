@@ -297,6 +297,7 @@ fn portraits(studio: &mut Studio, car: &Car) -> Result<(), Error> {
 
 /// Places on the hilly road: distance, lane, speed, and how long it drives before the picture.
 fn tours(studio: &mut Studio, car: &Car, road: &HillRoad) -> Result<(), Error> {
+    let sun = day::sun_at(day::AFTERNOON);
     let (mut steepest, mut deepest, mut tightest, mut crest, mut sunny) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for i in 0..(road.length / 5.0) as usize {
         let distance = 5.0 * i as f64;
@@ -313,7 +314,7 @@ fn tours(studio: &mut Studio, car: &Car, road: &HillRoad) -> Result<(), Error> {
         if frame.position.z > road.frame(crest).position.z {
             crest = distance;
         }
-        if frame.forward.dot(view::SUN) > road.frame(sunny).forward.dot(view::SUN) {
+        if frame.forward.dot(sun) > road.frame(sunny).forward.dot(sun) {
             sunny = distance;
         }
     }

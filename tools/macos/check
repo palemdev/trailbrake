@@ -263,7 +263,7 @@ for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text
     codec:sim/codec fields:sim/fields replay:sim/replay trace:sim/trace garage:simlab/garage telemetry:simlab/telemetry \
     driver:sim/driver stewards:sim/stewards race:sim/race racecraft:sim/racecraft approach:sim/approach tape:sim/race/tape wheel_limit:game/wheel/limit wheel:game/wheel \
     wire:net/wire guest:net/guest host:net/host link:net/link drives:simlab/physics/drives \
-    model:game/model moment:game/moment view:game/view scenery:game/scenery canvas:game/canvas hud:game/hud caption:game/caption menu:game/menu input:game/input \
+    model:game/model moment:game/moment day:game/day view:game/view scenery:game/scenery canvas:game/canvas hud:game/hud caption:game/caption menu:game/menu input:game/input \
     wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk audio:game/audio session:game/session \
     store:game/store lap_head:game/laps/head laps:game/laps settings:game/settings setups:game/setups coach:game/coach \
     content:game/content spectator:game/spectator telling:game/telling pages:game/pages; do

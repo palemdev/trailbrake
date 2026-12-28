@@ -238,6 +238,11 @@ pub fn race_items(settings: &Settings) -> Vec<Item> {
     items
 }
 
+/// The time of day, for the start screen, which has ids of its own.
+pub fn hour_item(id: Id, settings: &Settings) -> Item {
+    Item { second: None, ..item(id, Setting::Hour, settings) }
+}
+
 /// The measures of three monitors, in the same way.
 pub fn monitor_items(settings: &Settings) -> Vec<Item> {
     let mut items = Vec::new();

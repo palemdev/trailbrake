@@ -25,7 +25,6 @@ mod stopped;
 mod wheel;
 
 use crate::game::Game;
-use crate::monitors::Middle;
 use input::Devices;
 use menu::{Answer, Device, Menu, Page};
 use pages::player::Player;
@@ -36,6 +35,7 @@ pub use pages::Shown;
 use session::{Connection, RaceNow, Reading};
 use ::settings::Sheet;
 use tb_types::{Command, Event, Phase, Quad, Texture};
+use view::Middle;
 
 pub enum Screen {
     Start(start::Start),

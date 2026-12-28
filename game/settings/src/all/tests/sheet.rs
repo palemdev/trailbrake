@@ -106,8 +106,14 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
         assert!(change(&Answer::Second(item.id), &mut settings) && settings.present() == before.present());
     }
     assert!(!change(&Answer::Back, &mut settings) && !change(&Answer::Chosen(1), &mut settings));
-    // The start screen has those of the car, its livery and the track.
-    assert!(seen == Setting::ALL.len() - 3);
+    // The start screen has those of the car, its livery, the track and the time of day.
+    assert!(seen == Setting::ALL.len() - 4);
+    let hours = [(0, 7.0), (1, 12.0), (2, 15.0), (3, 18.0)];
+    assert!(settings.present().hour() == 15.0);
+    for (place, hour) in hours {
+        settings.choose(Setting::Hour, place as f64);
+        assert!(settings.present().hour() == hour);
+    }
     for answer in [Answer::Back, Answer::Go] {
         assert!(!sheet.answer(&answer, &mut settings, false));
     }

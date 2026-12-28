@@ -115,6 +115,10 @@ def _check_ranges(circuit, expect):
         expect(0.8 <= width <= 1.5 and 0.025 <= height <= 0.050, f"the kerb {what} is {width} m by {height} m")
         # ABS stops later than locked wheels do on ribs of 10 mm: docs/M2-KERBS.md.
         expect((ribs, pitch) in (parts.RIBS, parts.SMOOTH) and ribs < 0.010, f"the kerb {what} has ribs of {ribs} m")
+    for s, offset, length, width, depth in circuit.pools:
+        half = circuit.profile.at(s)[0] / 2
+        expect(abs(offset) + width / 2 <= half, f"the pool at {s:.0f} m reaches {abs(offset) + width / 2:.1f} m out, and the asphalt {half:.1f}")
+        expect(4 <= length <= 40 and 1 <= depth <= 4, f"the pool at {s:.0f} m is {length} m long and {depth} mm deep")
     for rows, what in ((circuit.stands, "stand"), (circuit.trees, "forest")):
         for start, end, side, offset, depth, _ in rows:
             for i in range(0, int((end - start) % circuit.length), 5):

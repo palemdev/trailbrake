@@ -84,11 +84,11 @@ impl Road for Verge {
         let surface = if point.y < self.edge {
             Surface::ASPHALT
         } else if point.y < self.edge + self.width {
-            Surface { kind: SurfaceKind::Kerb, grip: 0.9, rolling_resistance: 0.0 }
+            Surface { kind: SurfaceKind::Kerb, grip: 0.9, rolling_resistance: 0.0, water: 0.0 }
         } else if self.beyond == SurfaceKind::Gravel {
-            Surface { kind: SurfaceKind::Gravel, grip: 0.55, rolling_resistance: 0.15 }
+            Surface { kind: SurfaceKind::Gravel, grip: 0.55, rolling_resistance: 0.15, water: 0.0 }
         } else {
-            Surface { kind: SurfaceKind::Grass, grip: 0.45, rolling_resistance: 0.04 }
+            Surface { kind: SurfaceKind::Grass, grip: 0.45, rolling_resistance: 0.04, water: 0.0 }
         };
         if !self.has_ribs(point.y) {
             return Ground::even(vec3(point.x, point.y, 0.0), UP, surface);

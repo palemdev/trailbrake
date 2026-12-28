@@ -89,7 +89,9 @@ impl Observer {
             let turning = state.chassis.angular_velocity.cross(centres[i] - state.chassis.position);
             let rate = (state.chassis.velocity + turning).dot(ribs).abs();
             let tread = &state.treads[i];
+            let speed = (state.chassis.velocity + turning).length();
             let condition = car.rubber.grip_of(tread);
+            let grip = condition * car.water.share(surface.water, speed);
             Wheel {
                 centre: poses[i].centre,
                 steer: poses[i].steer,
@@ -99,7 +101,7 @@ impl Observer {
                 load,
                 slip_ratio: slip.slip_ratio,
                 slip_tangent: slip.slip_tangent,
-                grip_used: tyre.on(&surface, condition).grip_used(peak, slip, load),
+                grip_used: tyre.on(&surface, grip).grip_used(peak, slip, load),
                 tread_temperature: tread.temperature(),
                 wear: tread.wear,
                 condition,

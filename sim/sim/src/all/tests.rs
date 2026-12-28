@@ -6,7 +6,7 @@ use chassis::{AxleParams, ChassisParams};
 use math::{clamp, vec3, Lut, Quat, FORWARD, UP, ZERO};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
 use tb_types::{Aids, Ground, Plane, Ribs, Surface, SurfaceKind, TrackPoint, Under, DT, GRAVITY};
-use tyre::{MagicFormula, Rubber, Tread, TyreInput, TyreModel, TyreOutput, TyreState};
+use tyre::{MagicFormula, Rubber, Tread, TyreInput, TyreModel, TyreOutput, TyreState, Water};
 
 use super::compose::{heat_of, step as step_parts, Aiding, Drive, Grip, Parts};
 use super::*;
@@ -14,6 +14,7 @@ use super::*;
 mod together;
 mod touching;
 mod treads;
+mod wet;
 
 const REST: ControlInput = ControlInput::NONE;
 const FLAT: Plane = Plane::FLAT;
@@ -219,7 +220,7 @@ fn car() -> Car {
         wheel_inertia: 0.9,
     };
     let held = Some([rubber().reference; 4]);
-    Car { chassis: chassis(), body: body(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula(), rubber: rubber(), aids: AIDS, held }
+    Car { chassis: chassis(), body: body(), powertrain, front_tyre: magic_formula(), rear_tyre: magic_formula(), rubber: rubber(), water: Water::DRY_TYRE, rain_tyres: None, aids: AIDS, held }
 }
 
 /// The same with tyres that warm and wear.

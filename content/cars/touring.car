@@ -224,6 +224,23 @@ heat = 100
 span = 20
 grip = 0 : 1, 0.5 : 0.98, 1 : 0.92
 
+# Rain tyres, which are on whenever the road is wet: soft rubber that grips when it is cool, with grooves.
+[rain_tyre]
+# On a dry road, by what the slicks have there: about their losses in water, on a road without any. An estimate.
+grip = 0.95
+# What a thin film of water costs, at any speed, as for the roadster's tyres.
+film = 0.29
+# In m/s: half of the tyre floats at this speed on 1 mm of water, and at twice this speed on half of that. Their grooves
+# clear more of it than a road tyre's 21. Chosen so that a lap in the rain is a quarter longer than one in the dry.
+float_speed = 27
+# Is always left, by choice. Real tyres have next to nothing on 2 mm at 130 km/h.
+least = 0.2
+# A new, warm set, in degrees Celsius.
+start_surface = 40
+start_core = 40
+# As in [tyre_heat]. In the rain the tread stays cool.
+heat_grip = 5 : 0.95, 20 : 1, 65 : 1, 90 : 0.92, 120 : 0.75, 180 : 0.55
+
 [abs]
 slip = 0.08
 slip_turning = 0.045

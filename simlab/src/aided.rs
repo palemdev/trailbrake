@@ -9,9 +9,9 @@ use tb_types::{Aids, ControlInput, DT, Ground, Road, Segment, Surface, SurfaceKi
 
 pub const DRY: Surface = Surface::ASPHALT;
 pub const DAMP: Surface = Surface { grip: 0.75, ..Surface::ASPHALT };
-pub const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0 };
-pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06 };
-pub const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23 };
+pub const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0, water: 0.0 };
+pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06, water: 0.0 };
+pub const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23, water: 0.0 };
 
 /// Even ground through the origin.
 #[derive(Clone, Copy)]

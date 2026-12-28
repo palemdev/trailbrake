@@ -204,6 +204,13 @@ def file_text(circuit):
     for row in circuit.trees:
         for part in circuit.split(row):
             add(", ".join(number(v, 3 if i == 5 else 1) for i, v in enumerate(part)))
+    add("")
+    add("[water]")
+    add("# Pools, which are there only when it is wet: each one's middle, in m along the lap and to the left of the centreline, its")
+    add("# length and width in m, and its depth in mm when it rains.")
+    add("columns = at, offset, length, width, depth")
+    for row in circuit.pools:
+        add(", ".join(number(v, 1) for v in row))
     return "\n".join(out) + "\n", points
 
 

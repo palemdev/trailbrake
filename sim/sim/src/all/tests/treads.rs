@@ -96,7 +96,7 @@ fn heat_comes_from_how_the_wheel_moves() {
         (TyreInput { forward: 0.0, ..ahead }, 600.0, 0.0),
     ] {
         for (axle, width) in [(0, 0.1), (1, 0.3)] {
-            let work = heat.work(&input, &output, axle);
+            let work = heat.work(&input, &output, Weather::Dry, 0.0, axle);
             assert!(near(work.rolling, rolling * (axle + 1) as f64, 1e-9) && near(work.speed, speed, 1e-9));
             assert!(work.width == width && work.load == 3000.0 && work.sliding == 700.0 && work.dt == 0.001);
         }

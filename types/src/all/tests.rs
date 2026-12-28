@@ -26,7 +26,7 @@ fn wheel(steer: f64, lean: f64) -> Wheel {
 
 #[test]
 fn a_plane_projects_points_onto_itself() {
-    let surface = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1 };
+    let surface = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1, water: 0.0 };
     let plane = Plane { normal: vec3(0.0, -3.0, 4.0), surface };
     let mut near = Segment::UNKNOWN;
     let ground = plane.ground(vec3(5.0, 1.0, 2.0), &mut near);
@@ -39,7 +39,7 @@ fn a_plane_projects_points_onto_itself() {
 
 #[test]
 fn a_road_has_no_ribs_unless_it_says_so() {
-    let gravel = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1 };
+    let gravel = Surface { kind: SurfaceKind::Gravel, grip: 0.7, rolling_resistance: 0.1, water: 0.0 };
     let plane = Plane { normal: vec3(0.0, -3.0, 4.0), surface: gravel };
     let mut near = Segment::UNKNOWN;
     let ground = plane.ground(UP, &mut near);

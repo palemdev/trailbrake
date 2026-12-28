@@ -261,6 +261,24 @@ span = 20
 # A choice for the game, from new to used up. Real road tyres often keep their dry grip until the rubber hardens.
 grip = 0 : 1, 0.5 : 0.98, 1 : 0.92
 
+# The same road tyres on a wet road. The numbers for water were measured on cold, wet roads, so the cold of such a road
+# costs next to nothing besides.
+[rain_tyre]
+# By the grip that they have on a dry road.
+grip = 1
+# What a thin film of water costs, at any speed. With the numbers below it comes within 0.09 of what Bosch gives for a new
+# road tyre on 0.2 and 1 mm at 50 to 130 km/h (Automotive Handbook, friction on wet roads).
+film = 0.29
+# In m/s: half of the tyre floats at this speed on 1 mm of water, and at twice this speed on half of that.
+float_speed = 21
+# Is always left, by choice. Real tyres have next to nothing on 2 mm at 130 km/h.
+least = 0.2
+# A new, warm set, in degrees Celsius.
+start_surface = 30
+start_core = 30
+# As in [tyre_heat]. In the rain the tread stays cool.
+heat_grip = 5 : 0.95, 15 : 1, 60 : 1, 90 : 0.94, 110 : 0.87, 140 : 0.76, 180 : 0.65
+
 # ABS and traction control hold a wheel at these slip ratios. In a straight line that is near the slip with the most
 # force, 0.12 on dry asphalt, and in the hardest turn a part of it, which leaves the tyre its grip to the side. Loose
 # ground needs more, and the control unit finds that out by itself. Tuned with `simlab abs` and `simlab traction`.

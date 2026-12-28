@@ -494,8 +494,10 @@ fn each_weather_has_laps_of_its_own() {
     game.drive.laps = Laps::new(Some(wet), car("one", 1), PHYSICS + 1, "Trailbrake test");
     game.drive.jump(Jump::Start, -50.0);
     game.wait();
-    let (lines, shown) = (game.listed(), game.drive.look(1.0));
-    assert!(lines.is_empty() && ghost_of(&shown).is_none());
+    // Over the line, where the ghost of an earlier version would drive along.
+    let (lines, shown) = (game.listed(), game.drive.go(300.0, 50.0));
+    assert!(lines.is_empty() && shown.against.is_none() && ghost_of(&shown).is_none());
+    game.drive.jump(Jump::Start, -50.0);
     game.laps(&[15.0]);
     game.wait();
     assert!(game.listed() == [150]);

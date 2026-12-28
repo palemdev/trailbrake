@@ -160,7 +160,7 @@ impl Way {
     }
 
     /// Makes this the way from another one to a target.
-    fn turn(&mut self, circuit: &Circuit, own: &Situation, from: &Way, target: usize) {
+    pub(super) fn turn(&mut self, circuit: &Circuit, own: &Situation, from: &Way, target: usize) {
         let (count, spacing) = (circuit.count(), circuit.spacing());
         let near = circuit.station(own.distance);
         let speed = own.speed.max(6.0);
@@ -543,9 +543,12 @@ impl Desk {
         let mut future = Future { is_moving, ..Future::standing(own.tick, own.offset) };
         let (mut made, mut speed, mut cost) = (0.0, own.speed, 0.0);
         let rolling = limits.at(0.0).resistance;
-        // Once the braking has begun, nobody changes sides because of a car that comes across behind them.
+        // Once the braking has begun, nobody changes sides because of an opponent behind, and that goes for turning back too.
         let soon = ((own.speed * BRAKES_SOON / spacing) as usize).min(self.speeds.len() - 1);
         let brakes = self.speeds[soon] < own.speed - form.gentle * BRAKES_SOON;
+        // Before that, one that has only begun to move there doesn't keep it yet.
+        let is_there = !is_moving || (own.offset - circuit.targets[way.target][near]).abs() < width;
+        let is_kept = is_kept && (is_there || brakes);
         for step in 1..STEPS + 1 {
             // All are compared where they are as the step begins.
             let time = (step - 1) as f64 * STEP;
@@ -601,9 +604,9 @@ impl Desk {
                     }
                     continue;
                 }
-                // An opponent behind knows this way, and has to look out for itself. Somebody who defended feared one whose way
-                // came near the apex, swerved off its lane on the brakes, and slid off the road.
-                let looks_out = is_kept && !rival.future.is_guess && rival.gap < -0.6 * length;
+                // An opponent behind knows this way, and has to look out for itself, but not a leader. Somebody who defended
+                // feared one whose way came near the apex, swerved off its lane on the brakes, and slid off the road.
+                let looks_out = is_kept && !rival.future.is_guess && !rival.laps && rival.gap < -0.6 * length;
                 if gap.abs() < length + 0.3 {
                     // Right behind a car, on its way, braking is enough.
                     if rival.gap > 0.6 * length && (rival.offset - own.offset).abs() < width && gap > 0.0 {

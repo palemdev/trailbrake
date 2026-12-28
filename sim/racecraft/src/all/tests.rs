@@ -1409,7 +1409,7 @@ fn even_ways_keep_to_their_part() {
 }
 
 /// A way that it keeps is worth as much with an opponent behind who has told to come onto it, since that one has to look
-/// out. A stranger doesn't, and a change in front of somebody counts.
+/// out. A stranger or a leader doesn't, and a change in front of somebody counts, also once it has begun.
 #[test]
 fn it_keeps_its_way_ahead_of_an_opponent() {
     let circuit = oval();
@@ -1418,14 +1418,15 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
     let book = Book { circuit: &circuit, limits: &circuit.limits, lap: &lap, caps: &caps };
     let (distance, speed) = (400.0, 38.0);
     // Its worths with a car 9 m behind on this lane, which gets to it after 2 s and stays there.
-    let worths = |lane: usize, comes: bool, is_guess: bool| {
+    // It has only begun to go to `begins`, if there is one.
+    let worths_of = |lane: usize, comes: bool, is_guess: bool, laps: bool, begins: Option<usize>| {
         let its = circuit.targets[lane][circuit.station(distance)];
         let mut told = Future { is_guess, ..Future::standing(0, its) };
         for step in 0..STEPS {
             let time = step as f64 * STEP;
             told.way[step + 1] = told.way[step] + (speed + if comes && time < 2.0 { 4.5 } else { 0.0 }) * STEP;
         }
-        let rivals = [Rival::of(&Sight { speed, ..standing(0.0, its) }, -9.0, &told, 0)];
+        let rivals = [Rival { laps, ..Rival::of(&Sight { speed, ..standing(0.0, its) }, -9.0, &told, 0) }];
         let own = Situation {
             tick: 0,
             distance,
@@ -1440,14 +1441,24 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
             lets_by: false,
         };
         let mut desk = Desk::new(&circuit);
-        desk.choose(&book, &own, &mut Way::along(&circuit, 4), &mut lap.clone(), Shortlist::None);
+        let from = Way::along(&circuit, 4);
+        let mut way = from.clone();
+        if let Some(target) = begins {
+            way.turn(&circuit, &own, &from, target);
+        }
+        desk.choose(&book, &own, &mut way, &mut lap.clone(), Shortlist::None);
         desk.scores.map(|score| score.unwrap())
     };
+    let worths = |lane: usize, comes: bool, is_guess: bool| worths_of(lane, comes, is_guess, false, None);
     let (near, comes) = (worths(4, false, false)[4], worths(4, true, false)[4]);
     assert!((near - comes).abs() < 5.0, "{near} {comes}");
     assert!(worths(4, true, true)[4] < worths(4, false, true)[4] - 30.0);
     let across = worths(2, false, false)[2] - worths(2, true, false)[2];
     assert!(across > 60.0, "{across}");
+    // Nor does it keep a way yet to which it has only begun to move, and a leader counts.
+    let begun = worths_of(2, false, false, false, Some(2))[2] - worths_of(2, true, false, false, Some(2))[2];
+    let leads = worths_of(4, false, false, true, None)[4] - worths_of(4, true, false, true, None)[4];
+    assert!(begun > 60.0 && leads > 60.0, "{begun} {leads}");
 }
 
 /// Once it brakes, a way that it keeps is worth as much with an opponent who comes across close behind. Before that, it is

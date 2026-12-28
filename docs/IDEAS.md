@@ -12,7 +12,7 @@ Noted on 2026-12-26, in the order that was proposed. Those three were being plan
 2. **Race weekends and championships.** Practice, qualifying and a race, then points over several races, alone or on a server. It builds on the race rules.
 3. **Races with several classes.** Faster and slower cars together. The opponents have to learn to pass and to let by, and blue flags matter more.
 4. **Longer races with strategy.** Fuel, pit stops and a choice of tyres. It needs pit lanes, so a new track should leave room for one.
-5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished.
+5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished. Since 2026-12-28 there is a plan for the times of day, without rain and without a change to grip: [DAY-NIGHT.md](DAY-NIGHT.md).
 
 **Smaller pieces in between:** the GT3 car's wing as a setup value, and downforce that is lost behind another car, which makes following and passing more realistic.
 
@@ -39,14 +39,7 @@ Noted on 2026-12-27. The display shows live values, but nothing shows a whole la
 
 ## The hour after sunset, with headlamps that light the road
 
-Tried on 2026-12-27 with throwaway shaders, and put off by the owner. [GT3-EXTRAS.md](GT3-EXTRAS.md), section 2, has the measurements. By day nobody would see the light of the lamps, so it needs another time of day.
-
-- **It would draw faster than the afternoon,** 1.61 ms instead of 2.25 at the slowest view, and 1.74 with the lamps' light. That is only so if the shader leaves out the sun by a branch. The shadow maps, about 0.5 ms, could go too.
-- **A "Time of day" on the start page,** afternoon or after sunset, and the lamps' light goes with it. Everybody could choose their own, also online, since the physics doesn't know it.
-- **What it needs:** a second set of numbers in `light.rs`; a second mesh for hills and forests in `sky.rs`, which has the afternoon's colours; two lamps in `Light` in `types`, with their places from the car's model; and tail lamps that glow weakly.
-- **Only the lamps of the car in the picture light the road.** Those of four cars took 0.6 ms more. Without shadows of their own, their light goes through cars and fences.
-- **In one trial, faint rings showed in the lamps' light,** where the picture is darkest.
-- **A deep night is much more work:** lamps along the track, lit pits and stands, light of all cars, glare, and a picture that adapts to the dark.
+Tried on 2026-12-27 and put off by the owner that day. They asked for a plan of day and night on 2026-12-28, which has taken in what stood here: [DAY-NIGHT.md](DAY-NIGHT.md). The first measurements are in [GT3-EXTRAS.md](GT3-EXTRAS.md), section 2.
 
 ## Sharp only where the eye looks, in VR
 

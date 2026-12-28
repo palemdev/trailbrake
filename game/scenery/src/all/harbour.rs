@@ -8,6 +8,7 @@ use super::furniture::axes;
 use super::plots::Plot;
 use super::scene::{Landmark, Scene};
 use super::sea;
+use super::terraces::Slab;
 use super::trees;
 use math::{UP, Vec3, blend, vec3};
 use tb_types::{Finish, Material};
@@ -134,6 +135,22 @@ impl Landmark {
         }
     }
 
+    /// Where it stands on land, as high as the highest ground there, so that nothing of it is in the earth.
+    fn plot(&self, track: &Parts) -> Option<Plot> {
+        // Half of the length and of the width, at the ground.
+        let (long, wide) = match self.sort {
+            Sort::Lighthouse => (5.2, 5.2),
+            Sort::Crane => (4.0, 3.7),
+            Sort::Tower => (3.8, 3.8),
+            Sort::Containers => (6.1, 3.8),
+            Sort::Sailer | Sort::Freighter | Sort::Boat => return None,
+        };
+        let (ahead, left) = self.axes();
+        let mut plot = Plot { middle: vec3(self.x, self.y, 0.0), sides: [ahead * (long * self.size), left * (wide * self.size)] };
+        plot.middle.z = plot.spots().fold(f64::NEG_INFINITY, |high, spot| high.max(country::ground(track, spot.x, spot.y).z));
+        Some(plot)
+    }
+
     /// Ahead and to the left.
     fn axes(&self) -> (Vec3, Vec3) {
         let (sine, cosine) = elementary::sin_cos(self.turn * std::f64::consts::PI / 180.0);
@@ -143,22 +160,12 @@ impl Landmark {
 
 /// Where those on land stand.
 pub(super) fn plots(track: &Parts, scene: &Scene) -> Vec<Plot> {
-    let mut plots = Vec::new();
-    for landmark in &scene.landmarks {
-        // Half of the length and of the width, at the ground.
-        let (long, wide) = match landmark.sort {
-            Sort::Lighthouse => (5.2, 5.2),
-            Sort::Crane => (4.0, 3.7),
-            Sort::Tower => (3.8, 3.8),
-            Sort::Containers => (6.1, 3.8),
-            Sort::Sailer | Sort::Freighter | Sort::Boat => continue,
-        };
-        if landmark.has_place(track, scene) {
-            let (ahead, left) = landmark.axes();
-            plots.push(Plot { middle: vec3(landmark.x, landmark.y, 0.0), sides: [ahead * (long * landmark.size), left * (wide * landmark.size)] });
-        }
-    }
-    plots
+    scene.landmarks.iter().filter(|landmark| landmark.has_place(track, scene)).filter_map(|landmark| landmark.plot(track)).collect()
+}
+
+/// The ground that those on land need.
+pub(super) fn slabs(track: &Parts, scene: &Scene) -> Vec<Slab> {
+    plots(track, scene).into_iter().map(|plot| Slab { plot, tilt: 0.0, deep: 0.1 }).collect()
 }
 
 pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
@@ -167,7 +174,7 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         if !landmark.has_place(track, scene) {
             continue;
         }
-        let foot = if matches!(sort, Sort::Sailer | Sort::Freighter | Sort::Boat) { vec3(x, y, 0.0) } else { country::ground(track, x, y) };
+        let foot = landmark.plot(track).map_or(vec3(x, y, 0.0), |plot| plot.middle);
         let (ahead, left) = landmark.axes();
         let site = Site { foot, ahead, left, size };
         let mut builder = Builder::new();

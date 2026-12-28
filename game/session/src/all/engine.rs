@@ -7,6 +7,7 @@ use timing::Details;
 use wire::Values;
 
 use super::cockpit::{CarNow, WheelOrder};
+use super::lesson::Lesson;
 use super::notes::Note;
 use super::online::OnlineNow;
 use super::others::Seen;
@@ -35,6 +36,11 @@ pub(super) trait Engine {
 
     /// What happened and isn't published yet.
     fn fresh_notes(&mut self) -> &mut Vec<Note>;
+
+    /// The samples of an exercise's first drive that nobody sees, once, in the same turn as the note of it.
+    fn fresh_first(&mut self) -> Option<Vec<Note>> {
+        None
+    }
 
     /// Puts all other cars into `others`, as they are in the snapshot that the last turn gave.
     fn see_others(&self, others: &mut Vec<Seen>);
@@ -85,6 +91,11 @@ pub(super) struct Orders {
     /// The piece of an exercise begins here, or ends here.
     pub(super) wants_practice: bool,
     pub(super) wants_practice_end: bool,
+    pub(super) lesson: Option<Box<Lesson>>,
+    /// One that waits for the end of the present attempt.
+    pub(super) next_lesson: Option<Box<Lesson>>,
+    /// The number of one that isn't to begin any more.
+    pub(super) unwanted: Option<u32>,
     pub(super) next_car: Option<Prepared>,
     pub(super) next_setup: Option<Values>,
     pub(super) wheel: Option<WheelOrder>,
@@ -106,6 +117,9 @@ impl Orders {
             wants_fault: false,
             wants_practice: false,
             wants_practice_end: false,
+            lesson: None,
+            next_lesson: None,
+            unwanted: None,
             next_car: None,
             next_setup: None,
             count: 0,
@@ -134,6 +148,8 @@ pub(super) struct News {
     pub(super) last_jump: Jump,
     pub(super) reloads: u64,
     pub(super) has_rolled_over: bool,
+    /// As in `Reading`.
+    pub(super) has_car: bool,
     pub(super) race: Option<RaceNow>,
     pub(super) practice: PracticeNow,
     /// It goes on whatever the player does.

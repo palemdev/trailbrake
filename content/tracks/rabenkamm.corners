@@ -1,0 +1,129 @@
+# The corners of the Rabenkamm, for the player's AI agent. MADE BY tools/track/track.py with the .track file: change the
+# layout and run the tool, not this file. Units are m and degrees. A corner is from where its easing curve begins to where that
+# ends, along the centreline. One with several numbers and radii gets tighter or opens on the way.
+
+[corner 1]
+name = Kapelle
+numbers = 1
+from = 252
+to = 397
+side = left
+angle = 70
+radius = 80
+
+[corner 2]
+name = Weinberg
+numbers = 2
+from = 442
+to = 596
+side = right
+angle = 52
+radius = 120
+
+[corner 3]
+name = Rebstock
+numbers = 3
+from = 616
+to = 793
+side = left
+angle = 69
+radius = 105
+
+[corner 4]
+name = Kamm
+numbers = 4
+from = 915
+to = 1107
+side = right
+angle = 36
+radius = 210
+
+[corner 5]
+name = Absturz
+numbers = 5
+from = 1212
+to = 1354
+side = left
+angle = 125
+radius = 46
+
+[corner 6]
+name = Lichtung
+numbers = 6
+from = 1693
+to = 1880
+side = left
+angle = 13
+radius = 600
+
+[corner 7]
+name = Talsohle
+numbers = 7
+from = 2145
+to = 2387
+side = right
+angle = 52
+radius = 190
+
+[corner 8]
+name = Schmiede
+numbers = 8
+from = 2617
+to = 2706
+side = left
+angle = 149
+radius = 24
+
+[corner 9]
+name = Hang
+numbers = 9
+from = 2956
+to = 3089
+side = left
+angle = 33
+radius = 160
+
+[corner 10]
+name = Viadukt
+numbers = 10
+from = 3109
+to = 3243
+side = right
+angle = 64
+radius = 85
+
+[corner 11]
+name = Buckel
+numbers = 11
+from = 3273
+to = 3425
+side = left
+angle = 89
+radius = 70
+
+[corner 12]
+name = Wasserfall
+numbers = 12
+from = 3537
+to = 3706
+side = right
+angle = 142
+radius = 52
+
+[corner 13]
+name = Hohlweg
+numbers = 13
+from = 3885
+to = 3976
+side = right
+angle = 19
+radius = 170
+
+[corner 14]
+name = Kessel
+numbers = 14
+from = 4047
+to = 4315
+side = left
+angle = 177
+radius = 64

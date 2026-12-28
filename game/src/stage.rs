@@ -12,6 +12,7 @@ use crate::sound;
 use hud::Race;
 use session::{Jump, OtherCar, PracticeNow, Reading};
 use sim::Car;
+use std::time::Instant;
 use tb_backend::{Backend, Config, Error, Stats};
 use tb_types::{Aids, CarInfo, Graphics, LapTimes, Phase, Quality, Snapshot};
 use timing::Details;
@@ -21,13 +22,18 @@ use view::{Ghost, Placed, Shot};
 pub struct Stage {
     pub backend: Backend,
     pub painter: Painter,
+    pub set: Set,
+    /// What `show_track` still has to upload.
+    built: Option<Built>,
+}
+
+/// What stands before the camera. The test of the graphics card in the running game has one too.
+pub struct Set {
     pub car: Car,
     pub info: CarInfo,
     /// Of the car as it was read.
     pub body: Body,
     pub track: Track,
-    /// What `show_track` still has to upload.
-    built: Option<Built>,
     pub size: (u32, u32),
     /// Another car in the picture.
     pub ghost: Option<Ghost>,
@@ -40,6 +46,8 @@ pub struct Stage {
     pub shot: Option<Shot>,
     /// For the views that don't have their own.
     pub usual: Graphics,
+    /// How long the processor took to say what is in the last image, in seconds.
+    pub list_time: f64,
     /// The last image.
     pub rgba: Vec<u8>,
 }
@@ -63,6 +71,7 @@ impl Stage {
             audio: false,
             vsync: false,
             fullscreen: false,
+            headset: false,
         };
         let mut backend = match Backend::start(&config, &options.name, &options.shaders) {
             Ok(backend) => backend,
@@ -80,10 +89,8 @@ impl Stage {
         let painter = Painter::new(&mut backend, &info, shapes)?;
         let built = making.take()?;
         let track = built.track.track.clone();
-        let rgba = vec![0u8; width as usize * height as usize * 4];
-        let (ghost, others, race, shot) = (None, Vec::new(), Race::NONE, None);
-        let paints = Paints::new(None, 0);
-        Ok(Stage { backend, painter, car, info, body, track, built: Some(built), size, ghost, others, paints, race, shot, usual, rgba })
+        let set = Set::new(car, info, body, track, size, usual);
+        Ok(Stage { backend, painter, set, built: Some(built) })
     }
 
     pub fn show_track(&mut self) -> Result<(), String> {
@@ -95,25 +102,62 @@ impl Stage {
             let mesh = upload(&mut self.backend, &piece.shape)?;
             scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, casts: piece.casts, flags: piece.flags });
         }
-        let outline = loading::outline_of(&self.track);
-        self.painter.show_track(self.track.clone(), scenery, woods, outline);
+        let outline = loading::outline_of(&self.set.track);
+        self.painter.show_track(self.set.track.clone(), scenery, woods, outline);
         Ok(())
     }
 
+    /// As `Set::draw`.
+    pub fn draw(
+        &mut self,
+        latest: &Snapshot,
+        laps: Option<LapTimes>,
+        has_display: bool,
+        seconds: f64,
+    ) -> Result<Stats, String> {
+        self.set.draw(&mut self.backend, &mut self.painter, latest, laps, has_display, seconds)
+    }
+
+    /// With the count of validation errors for the report.
+    pub fn close(self) -> Result<u64, String> {
+        let errors = self.backend.stats().map_err(graphics)?.validation_errors;
+        self.backend.close().map_err(|error| format!("the backend didn't end well: {error:?}"))?;
+        Ok(errors)
+    }
+}
+
+impl Set {
+    /// `usual` is in use already.
+    pub fn new(car: Car, info: CarInfo, body: Body, track: Track, size: (u32, u32), usual: Graphics) -> Set {
+        let rgba = vec![0u8; size.0 as usize * size.1 as usize * 4];
+        let (ghost, others, race, shot) = (None, Vec::new(), Race::NONE, None);
+        Set { car, info, body, track, size, ghost, others, paints: Paints::new(None, 0), race, shot, usual, list_time: 0.0, rgba }
+    }
+
+    /// Of the next images.
+    pub fn resize(&mut self, size: (u32, u32)) {
+        if size != self.size {
+            self.size = size;
+            self.rgba = vec![0u8; size.0 as usize * size.1 as usize * 4];
+        }
+    }
+
     /// Gives the car its own body or the made-up one, if it has the other.
-    pub fn dress(&mut self, is_made_up: bool) -> Result<(), String> {
+    pub fn dress(&self, backend: &mut Backend, painter: &mut Painter, is_made_up: bool) -> Result<(), String> {
         let body = if is_made_up { Body::made_up() } else { self.body.clone() };
-        if self.painter.body().model.is_none() == body.model.is_none() {
+        if painter.body().model.is_none() == body.model.is_none() {
             return Ok(());
         }
         let shapes = CarShapes { shapes: body.shapes(&self.info), body };
-        let look = self.painter.prepare(&mut self.backend, &self.info, shapes, None).map_err(graphics)?;
-        self.painter.change_car(&mut self.backend, look)
+        let look = painter.prepare(backend, &self.info, shapes, None).map_err(graphics)?;
+        painter.change_car(backend, look)
     }
 
     /// Draws the car as `latest` has it. `seconds` is the time since the last image, for the camera's springs.
     pub fn draw(
         &mut self,
+        backend: &mut Backend,
+        painter: &mut Painter,
         latest: &Snapshot,
         laps: Option<LapTimes>,
         has_display: bool,
@@ -129,6 +173,7 @@ impl Stage {
             last_jump: Jump::Start,
             reloads: 0,
             has_rolled_over: false,
+            has_car: true,
             race: None,
             practice: PracticeNow::Off,
             wheel: None,
@@ -154,17 +199,12 @@ impl Stage {
             watch: self.shot.map(|shot| Watch { shot: Some(shot), is_missing: false, told: None }),
         };
         // What this image will have.
-        self.painter.quality = self.backend.stats().map_err(graphics)?.wanted_quality();
-        let painted = self.painter.paint(&seen, seconds, 60.0, self.size);
+        painter.quality = backend.stats().map_err(graphics)?.wanted_quality();
+        let began = Instant::now();
+        let painted = painter.paint(&seen, seconds, 60.0, self.size);
+        self.list_time = began.elapsed().as_secs_f64();
         let (width, height) = self.size;
-        self.backend.draw_offscreen(width, height, &scene_of(&painted), &mut self.rgba).map_err(graphics)?;
-        self.backend.stats().map_err(graphics)
-    }
-
-    /// With the count of validation errors for the report.
-    pub fn close(self) -> Result<u64, String> {
-        let errors = self.backend.stats().map_err(graphics)?.validation_errors;
-        self.backend.close().map_err(|error| format!("the backend didn't end well: {error:?}"))?;
-        Ok(errors)
+        backend.draw_offscreen(width, height, &scene_of(&painted), &mut self.rgba).map_err(graphics)?;
+        backend.stats().map_err(graphics)
     }
 }

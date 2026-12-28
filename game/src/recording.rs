@@ -42,6 +42,8 @@ struct Exchange {
     is_finished: bool,
     /// The last drive whose file couldn't be written.
     failed: Option<u64>,
+    /// Of the last file that was begun.
+    path: Option<String>,
 }
 
 type Shared = Arc<(Mutex<Exchange>, Condvar)>;
@@ -86,6 +88,12 @@ impl Writer {
     pub fn failed(&self) -> Option<u64> {
         self.shared.0.lock().unwrap().failed
     }
+
+    /// The file of the present drive, or of the last one that somebody drove. It lacks a second at most, and nothing while
+    /// the car waits.
+    pub fn path(&self) -> Option<String> {
+        self.shared.0.lock().unwrap().path.clone()
+    }
 }
 
 impl Drop for Writer {
@@ -115,7 +123,7 @@ pub fn start_race(folder: &Option<String>, track: &str, header: &tape::Header) -
 }
 
 fn open(folder: &Option<String>, track: &str, ending: &'static str) -> (Outlet, Option<Writer>) {
-    let exchange = Exchange { full: Vec::new(), empty: Vec::new(), is_finished: false, failed: None };
+    let exchange = Exchange { full: Vec::new(), empty: Vec::new(), is_finished: false, failed: None, path: None };
     let shared: Shared = Arc::new((Mutex::new(exchange), Condvar::new()));
     let writer = folder.clone().map(|folder| {
         let (theirs, track) = (shared.clone(), String::from(track));
@@ -209,6 +217,15 @@ impl Tape for Recording {
         };
         self.hand_over(block);
     }
+
+    fn rest(&mut self) {
+        // Of a drive in which nobody has driven yet, there is to be no file.
+        let block = match &mut self.recorder {
+            Some(recorder) if recorder.ticks() > 0 => Some(recorder.flush()),
+            _ => None,
+        };
+        self.hand_over(block.filter(|block| !block.is_empty()));
+    }
 }
 
 impl Drop for Recording {
@@ -268,7 +285,12 @@ fn write(folder: &str, track: &str, ending: &str, shared: &Shared) -> Vec<String
             if failed == Some(*drive) {
                 continue;
             }
-            if let Err(message) = append(folder, track, ending, &mut open, &mut paths, *drive, block) {
+            let count = paths.len();
+            let result = append(folder, track, ending, &mut open, &mut paths, *drive, block);
+            if paths.len() > count {
+                exchange.lock().unwrap().path = paths.last().cloned();
+            }
+            if let Err(message) = result {
                 complain(&format!("this {} isn't recorded: {message}", if ending == RACES { "race" } else { "drive" }));
                 if open.take().is_some_and(|open| open.drive == *drive) {
                     paths.pop();
@@ -352,7 +374,22 @@ fn make_room(folder: &str, new: &str, ending: &str) {
     }
 }
 
-fn seconds_since_1970() -> u64 {
+/// The recording of the drive on this track in which a lap ended then, in seconds since 1970: the last one that had begun.
+pub fn drive_at(folder: &str, track: &str, time: u64) -> Option<String> {
+    let last = name(time, track, DRIVES);
+    let ending = &last[stamp(time).len()..];
+    let mut found = String::new();
+    for entry in fs::read_dir(folder).ok()?.flatten() {
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        // By their names, which begin with the time.
+        if is_our_name(&name, ending) && name.len() == last.len() && name <= last && name > found {
+            found = name;
+        }
+    }
+    if found.is_empty() { None } else { Some(format!("{folder}/{found}")) }
+}
+
+pub fn seconds_since_1970() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |passed| passed.as_secs())
 }
 

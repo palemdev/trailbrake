@@ -1,0 +1,54 @@
+#!/usr/bin/python3 -I
+"""Is the player's AI agent, for the part `agent`: sets an exercise by the agent's program and looks at the first attempts.
+
+    agent.py PROGRAM CONTENT DATA
+
+It says the exercise's name. It begins as Claude Code 2.1 does, which asks in the new way first.
+"""
+import json
+import subprocess
+import sys
+
+program, content, data = sys.argv[1:]
+talk = subprocess.Popen([program, "--content", content, "--data", data], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+NEW = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {}}}
+
+
+def asked(line):
+    talk.stdin.write(line + "\n")
+    return json.loads(talk.stdout.readline())
+
+
+def call(tool, **arguments):
+    """What the tool says. The check ends if it says no."""
+    answer = asked(json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": tool, "arguments": arguments, **NEW}}))
+    if answer["id"] != 7 or answer["result"]["isError"]:
+        sys.exit(f"{tool} says {answer}")
+    return answer["result"]["content"][0]["text"]
+
+
+def expect(is_so, what):
+    if not is_so:
+        sys.exit(f"the agent's program: {what}")
+
+
+expect(asked("this is no message")["error"]["code"] == -32700, "a broken line gets no error")
+found = asked(json.dumps({"jsonrpc": "2.0", "id": "a", "method": "server/discover", "params": NEW}))
+expect(found["result"]["supportedVersions"] == ["2026-07-28"], f"it says {found}")
+now = call("overview")
+expect("on the track near in the car roadster" in now, f"the overview says {now}")
+said = call("set_exercise", title="Second one", start={"place": 200, "speed": 90}, end_place=260, tyres="cold")
+expect("begins after the present attempt" in said, f"the exercise is told as {said}")
+name = said.split("The exercise is ")[1].split(".")[0]
+for _ in range(4):
+    results = call("results", exercise=name, wait=8)
+    if "\n1, " in results:
+        break
+expect("\n1, " in results, f"no attempt came: {results}")
+both = call("results", exercise=name, attempt=1, other=0, every=20)
+rows = [line.split(", ") for line in both.split("other_offset\n")[1].splitlines()]
+# The computer's driver has the throttle down, and here nobody has. Both begin at 90 km/h.
+expect([row[0] for row in rows[1:3]] == ["220.0", "240.0"] and abs(float(rows[0][2]) - 90) < 2 and float(rows[2][8]) > 0, f"the paths are {both}")
+talk.stdin.close()
+expect(talk.wait(5) == 0, "it doesn't end when the agent goes")
+print(name)

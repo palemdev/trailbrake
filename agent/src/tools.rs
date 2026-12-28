@@ -1,0 +1,524 @@
+//! What the agent can do, and what it reads. All answers are texts for a reader who also explains them to a person.
+
+use std::fmt::Write;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use car_file::{parse_garage, parse_setup, Value};
+use coach::{Now, Plan, Report, State, FOLDER, NOW, NOW_NAME, PATH, PLAN, REPORT};
+use json::Json;
+use lap_head::{folder_of, Head, LAP};
+use mcp::{Tool, Tools};
+use store::Kind;
+use tb_text::read_leniently;
+use tb_types::KMH_PER_M_S;
+use trace::file::{self, HEAD_ROOM};
+
+use crate::arguments::Arguments;
+use crate::disk::Disk;
+use crate::drive::{Drive, CHANNELS};
+use crate::orders::{self, number, one_line, plan_schema, schema, switch, whole, words};
+use crate::places::{Content, TrackFile};
+
+/// The game writes what it does every 10 s.
+const STALE: u64 = 30;
+/// Of the player's, `game/settings` and `game/setups` write them.
+const SETTINGS: Kind = Kind { ending: ".txt", most_bytes: 65_536 };
+const SETUP: Kind = Kind { ending: ".txt", most_bytes: 4096 };
+const MOST_LAPS: usize = 200;
+const MOST_SETUPS: usize = 50;
+/// The game needs a second or two to drive to a start.
+const FOR_A_START: Duration = Duration::from_secs(12);
+const MOST_WAITING: f64 = 50.0;
+const LOOKS_EVERY: Duration = Duration::from_millis(200);
+const EVERY: f64 = 10.0;
+const LONGEST_NAME: usize = 40;
+
+const OFF: &str = "The player hasn't allowed it. Ask them to switch on \"AI agent\" in the game, under Settings, Driving. Tell them that you, \
+and so the company that runs you, then see their laps.";
+const CLOSED: &str = "Trailbrake isn't running. Ask the player to start it and to choose the track and the car.";
+
+pub struct Desk {
+    disk: Disk,
+    content: Content,
+    /// In seconds since 1970.
+    clock: fn() -> u64,
+    /// Of this program, so that two at once don't take the same name for an exercise.
+    process: u32,
+    last_name: String,
+    /// So many since the clock moved on.
+    in_this_second: u32,
+}
+
+/// A kept lap.
+struct Kept {
+    name: String,
+    head: Head,
+}
+
+impl Tools for Desk {
+    fn list(&self) -> Vec<Tool> {
+        let track = || ("track", words("Its name as in `overview`. Left out, it is the one that the player is on."));
+        let car = || ("car", words("The same for the car."));
+        let channels = CHANNELS.iter().map(|(name, _, _)| *name).collect::<Vec<&str>>().join(", ");
+        let look = |drive: (&'static str, Json)| {
+            vec![
+                drive,
+                ("from", number("Where to begin, in m along the track. Left out, it is the beginning.")),
+                ("to", number("Where to end.")),
+                ("every", number("How far apart the places are in m, from 0.2 on. Usually 10.")),
+                ("channels", Json::object(vec![
+                    ("type", Json::of("array")),
+                    ("items", Json::object(vec![("type", Json::of("string"))])),
+                    ("description", Json::of(&format!("Further columns for the table: {channels}."))),
+                ])),
+                ("table", switch("Whether there is a table at all, besides the corners. Usually true if `from` or `to` is given, and else false.")),
+            ]
+        };
+        let mut of_lap = look(("lap", words("Its name as in `laps`.")));
+        of_lap.extend([("other", words("A second lap to compare it with, such as a quicker one of the player's.")), track(), car()]);
+        let mut of_attempt = look(("exercise", words("Its name as `set_exercise` gave it. Left out, it is the last one.")));
+        of_attempt.extend([
+            ("attempt", whole("Shows the path of the attempt with this number. 0 is the first drive through the piece: the computer's, or the kept lap's.")),
+            ("other", whole("A second attempt to compare it with, such as 0.")),
+            ("wait", number("Waits up to so many seconds, 50 at most, until there is something new. Left out, it doesn't wait.")),
+        ]);
+        let tool = |name, title, is_reading, schema, description| Tool { name, title, description, schema, is_reading };
+        vec![
+            tool("overview", "Overview", true, schema("", &[], vec![("car", words("Whose setups it tells. Left out, it is the car that the player has."))]),
+                "Whether the game runs, with which track, car and exercise, and which tracks, cars, setups and laps there are. Begin with it."),
+            tool("track", "Track", true, schema("", &[], vec![track()]),
+                "The corners of a track with their names, places, radius, width and slope."),
+            tool("laps", "Laps", true, schema("", &[], vec![track(), car()]),
+                "The player's kept laps of a track and car, the quickest first, with their sector times."),
+            tool("look_at_lap", "Look at a lap", true, schema("", &["lap"], of_lap),
+                "How a lap was driven: for each corner where braking began, the lowest speed and where the throttle came, and a table of speed, pedals, \
+steering, gear and offset by place. With `other` it also says how much time is lost or won in each corner and between them, a loss above 0. Look at the whole lap first, and then at the pieces that matter."),
+            tool("set_exercise", "Set an exercise", false, plan_schema(),
+                "Gives the player an exercise on the track and in the car that they have now. The computer's driver drives the car to the start, and the \
+player takes over there, again and again. Says whether the game could make it, and if not, what would be possible."),
+            tool("results", "Results", true, schema("", &[], of_attempt),
+                "What became of an exercise: every attempt with its time, where braking began, the lowest and the last speed, and why it failed. With `attempt` \
+also how it was driven."),
+            tool("say", "Say something", false, schema("", &["text"], vec![("text", words("Up to 240 characters."))]),
+                "Shows the player a short text in the game, also while they drive. Use it sparingly."),
+        ]
+    }
+
+    fn call(&mut self, name: &str, arguments: &Json) -> Result<String, String> {
+        match name {
+            "overview" => self.overview(arguments),
+            "track" => self.track(arguments),
+            "laps" => self.laps(arguments),
+            "look_at_lap" => self.look_at_lap(arguments),
+            "set_exercise" => self.set_exercise(arguments),
+            "results" => self.results(arguments),
+            "say" => self.say(arguments),
+            _ => Err(format!("There is no tool {name}.")),
+        }
+    }
+}
+
+/// Names in the player's folder may come from strangers, and could hold an order to the agent. This leaves little room for one.
+fn plain(name: &str) -> String {
+    let plain: String = name.chars().filter(|sign| sign.is_alphanumeric() || " -_.".contains(*sign)).take(LONGEST_NAME).collect();
+    if plain.trim().is_empty() { String::from("(no name)") } else { plain }
+}
+
+/// The game's own words, which are never longer.
+fn short(reason: &str) -> String {
+    one_line(reason.chars().take(600).collect())
+}
+
+fn time_of(ticks: u64) -> String {
+    format!("{}:{:06.3}", ticks / 60_000, (ticks % 60_000) as f64 * 0.001)
+}
+
+impl Desk {
+    pub fn new(disk: Disk, content: Content, clock: fn() -> u64, process: u32) -> Desk {
+        Desk { disk, content, clock, process, last_name: String::new(), in_this_second: 0 }
+    }
+
+    /// What the game says of itself, if it runs.
+    fn game(&self) -> Option<Now> {
+        let now = Now::read(&self.disk.text(&NOW, NOW_NAME));
+        ((self.clock)().abs_diff(now.time) <= STALE).then_some(now)
+    }
+
+    /// Whether the player lets the agent see anything. While the game is closed, that is in their settings.
+    fn is_allowed(&self) -> bool {
+        match self.game() {
+            Some(game) => game.is_agent_on,
+            None => read_leniently(&self.disk.text(&SETTINGS, "settings"), |from| from.choice_or("driving", "ai_agent", &["off", "on"], 0)).value == 1,
+        }
+    }
+
+    /// The game, if it runs and lets the agent set something.
+    fn game_that_listens(&self) -> Result<Now, String> {
+        match self.game() {
+            Some(game) if game.is_agent_on => Ok(game),
+            Some(_) => Err(String::from(OFF)),
+            // The switch may be off besides.
+            None => Err(String::from(if self.is_allowed() { CLOSED } else { OFF })),
+        }
+    }
+
+    fn allowed(&self) -> Result<(), String> {
+        if self.is_allowed() { Ok(()) } else { Err(String::from(OFF)) }
+    }
+
+    fn overview(&self, arguments: &Json) -> Result<String, String> {
+        let from = Arguments::new(arguments, "", &["car"])?;
+        let game = self.game();
+        let mut text = String::new();
+        match &game {
+            None => text.push_str("Trailbrake isn't running.\n"),
+            Some(Now { program, track, car, running, .. }) => {
+                let _ = writeln!(text, "{} is running. The player is on the track {} in the car {}.", plain(program), plain(track), plain(car));
+                if let Some((plan, _)) = running {
+                    let _ = writeln!(text, "Your exercise {} runs.", plain(plan));
+                }
+            }
+        }
+        if !self.is_allowed() {
+            let _ = writeln!(text, "You can't see laps or set exercises yet. {OFF}");
+        }
+        text.push_str("\nTracks:\n");
+        for track in &self.content.tracks {
+            let _ = writeln!(text, "- {}: {}, {:.0} m, {} corners", track.name, track.title, track.track.info().length, track.corners.len());
+        }
+        text.push_str("Cars:\n");
+        for car in &self.content.cars {
+            let _ = writeln!(text, "- {}", car.name);
+        }
+        let car = from.words("car")?.or(game.map(|game| game.car));
+        if let Some(car) = car {
+            text.push_str(&self.setups_of(&car)?);
+        }
+        if self.is_allowed() {
+            text.push_str("Kept laps:\n");
+            for track in &self.content.tracks {
+                for car in &self.content.cars {
+                    let count = self.disk.list(&LAP, &folder_of(&track.name, &car.name)).len();
+                    if count > 0 {
+                        let _ = writeln!(text, "- {} with {}: {count}", track.name, car.name);
+                    }
+                }
+            }
+        }
+        Ok(text)
+    }
+
+    fn setups_of(&self, car: &str) -> Result<String, String> {
+        // The player may have a car of their own, of which nothing is known here.
+        let Ok(file) = self.content.car(car) else { return Ok(String::new()) };
+        let garage = parse_garage(&file.text).map_err(|error| format!("{car}.car: {error}"))?;
+        let mut names: Vec<String> = garage.presets().iter().map(|setup| plain(&setup.name)).collect();
+        if self.is_allowed() {
+            let folder = format!("setups/{car}");
+            for entry in self.disk.list(&SETUP, &folder).iter().take(MOST_SETUPS) {
+                names.push(plain(&parse_setup(&self.disk.text(&SETUP, &format!("{folder}/{}", entry.name))).setup.name));
+            }
+        }
+        let mut text = format!("Setups of the {car}: {}\nWhat a setup of the {car} may change, with the car's own value:\n", names.join(", "));
+        for value in Value::ALL {
+            if let Some(range) = garage.range(value) {
+                let _ = writeln!(text, "- {}: {} to {} in steps of {}, own {}", value.path(), range.least, range.most, range.step, value.of(garage.car()));
+            }
+        }
+        Ok(text)
+    }
+
+    /// The names that are asked for, or those of the game.
+    fn chosen(&self, from: &Arguments<'_>) -> Result<(String, String), String> {
+        let game = self.game();
+        let or_games = |name: &str, of: fn(&Now) -> &String| match (from.words(name)?, &game) {
+            (Some(words), _) => Ok(words),
+            (None, Some(game)) => Ok(of(game).clone()),
+            (None, None) => Err(format!("Trailbrake isn't running, so say which `{name}` you mean. `overview` lists them.")),
+        };
+        Ok((or_games("track", |game| &game.track)?, or_games("car", |game| &game.car)?))
+    }
+
+    fn track(&self, arguments: &Json) -> Result<String, String> {
+        let from = Arguments::new(arguments, "", &["track"])?;
+        let name = match (from.words("track")?, self.game()) {
+            (Some(name), _) => name,
+            (None, Some(game)) => game.track,
+            (None, None) => return Err(String::from("Trailbrake isn't running, so say which `track` you mean. `overview` lists them.")),
+        };
+        let TrackFile { title, track, corners, .. } = self.content.track(&name)?;
+        let info = track.info();
+        let round = info.length;
+        let starts: Vec<String> = info.sector_starts.iter().map(|start| format!("{start:.0} m")).collect();
+        let mut text = format!("{title} ({name}), {round:.0} m once round. After the first, the sectors begin at {}.\n", starts.join(", "));
+        text.push_str("number, name, side, from, to, angle in degrees, radius, width of the road at its middle, slope there in %, all in m\n");
+        for corner in corners {
+            let middle = corner.from + 0.5 * (corner.to - corner.from).rem_euclid(round);
+            let centre = track.centre(middle);
+            let radius: Vec<String> = corner.radius.iter().map(|radius| format!("{radius}")).collect();
+            let side = if corner.is_right { "right" } else { "left" };
+            let _ = writeln!(
+                text,
+                "{}, {}, {side}, {:.0}, {:.0}, {}, {}, {:.1}, {:.1}",
+                corner.numbers.replace(", ", "+"),
+                corner.name,
+                corner.from,
+                corner.to,
+                corner.angle,
+                radius.join(" then "),
+                centre.width_left + centre.width_right,
+                100.0 * centre.forward.z,
+            );
+        }
+        Ok(text)
+    }
+
+    /// The quickest first, since their names begin with the time.
+    fn kept(&self, track: &str, car: &str) -> Vec<Kept> {
+        let folder = folder_of(track, car);
+        let mut laps = Vec::new();
+        // The game's own names have nothing else in them. Another one could hold an order to the agent.
+        let is_own = |name: &str| name.chars().all(|sign| sign.is_ascii_digit() || sign == '-' || sign == 'z');
+        for entry in self.disk.list(&LAP, &folder).into_iter().filter(|entry| is_own(&entry.name)).take(MOST_LAPS) {
+            let bytes = self.disk.read_start(&LAP, &format!("{folder}/{}", entry.name), HEAD_ROOM).ok().flatten();
+            let head = bytes.and_then(|bytes| file::read_head(&bytes).ok()).and_then(|text| Head::of(&text));
+            laps.extend(head.map(|head| Kept { name: entry.name, head }));
+        }
+        laps
+    }
+
+    fn laps(&self, arguments: &Json) -> Result<String, String> {
+        let from = Arguments::new(arguments, "", &["track", "car"])?;
+        self.allowed()?;
+        let (track, car) = self.chosen(&from)?;
+        let laps = self.kept(&track, &car);
+        if laps.is_empty() {
+            return Ok(format!("There are no kept laps on {} with {}. The game keeps a lap that is driven from line to line without leaving the road.", plain(&track), plain(&car)));
+        }
+        let numbers = (self.content.track(&track).map(|track| track.number), self.content.car(&car).map(|car| car.number));
+        // This program doesn't know the game's physics. The last lap was driven with the present ones, if there was one since the last change.
+        let physics = laps.iter().max_by_key(|lap| lap.head.time).map(|lap| lap.head.rules.physics);
+        let mut text = String::from("lap, time, sectors, driven, setup, ABS, traction control, automatic, still the same car and track\n");
+        let is_same = |head: &Head| numbers == (Ok(head.rules.track), Ok(head.rules.car)) && physics == Some(head.rules.physics);
+        for Kept { name, head } in &laps {
+            let sectors: Vec<String> = head.splits.iter().map(|ticks| format!("{:.3}", *ticks as f64 * 0.001)).collect();
+            let yes = |is_so: bool| if is_so { "yes" } else { "no" };
+            let _ = writeln!(
+                text,
+                "{name}, {}, {}, {}, {}, {}, {}, {}, {}",
+                time_of(head.ticks),
+                sectors.join(" + "),
+                self.ago(head.time),
+                plain(&head.setup_name),
+                yes(head.aids.has_abs),
+                yes(head.aids.has_traction_control),
+                yes(head.is_automatic),
+                yes(is_same(head)),
+            );
+        }
+        let laps: Vec<&Kept> = laps.iter().filter(|lap| is_same(&lap.head)).collect();
+        let most = laps.iter().map(|lap| lap.head.splits.len()).max().unwrap_or(0);
+        let best = |sector: usize| laps.iter().filter_map(|lap| lap.head.splits.get(sector)).min().copied().unwrap_or(0);
+        if most > 1 {
+            let _ = writeln!(text, "The best sectors of those with the same car and track together: {}", time_of((0..most).map(best).sum()));
+        }
+        Ok(text)
+    }
+
+    fn ago(&self, time: u64) -> String {
+        match (self.clock)().saturating_sub(time) {
+            seconds @ 0..7200 => format!("{} min ago", seconds / 60),
+            seconds @ 7200..172_800 => format!("{} h ago", seconds / 3600),
+            seconds => format!("{} days ago", seconds / 86_400),
+        }
+    }
+
+    fn drive_of(&self, kind: &Kind, name: &str, round: f64) -> Result<Option<Drive>, String> {
+        let Some(bytes) = self.disk.read(kind, name)? else { return Ok(None) };
+        let read = file::read(&bytes).ok().and_then(|(_, path)| Drive::new(path, round));
+        read.map(Some).ok_or(format!("The file {name} is damaged."))
+    }
+
+    fn lap(&self, track: &TrackFile, car: &str, name: &str) -> Result<Drive, String> {
+        let path = format!("{}/{name}", folder_of(&track.name, car));
+        self.drive_of(&LAP, &path, track.track.info().length)?.ok_or_else(|| format!("There is no lap {} on {} with {}. `laps` lists them.", plain(name), track.name, plain(car)))
+    }
+
+    fn look_at_lap(&self, arguments: &Json) -> Result<String, String> {
+        let from = Arguments::new(arguments, "", &["lap", "other", "track", "car", "from", "to", "every", "channels", "table"])?;
+        self.allowed()?;
+        let (track, car) = self.chosen(&from)?;
+        let track = self.content.track(&track)?;
+        let mut drive = self.lap(track, &car, &from.needed("lap", from.words("lap")?)?)?;
+        let mut other = from.words("other")?.map(|name| self.lap(track, &car, &name)).transpose()?;
+        let mut text = format!("The lap takes {:.3} s.", drive.seconds());
+        if let Some(other) = &other {
+            let _ = write!(text, " The other takes {:.3} s.", other.seconds());
+        }
+        text.push('\n');
+        text.push_str(&look(track, &mut drive, other.as_mut(), &from, false)?);
+        Ok(text)
+    }
+
+    /// Such as `2026-12-28-141502z-4711`. The names sort by time, since the newest counts.
+    fn next_name(&mut self) -> String {
+        let name = format!("{}-{}", stamp((self.clock)()), self.process);
+        if name == self.last_name {
+            self.in_this_second += 1;
+            return format!("{name}-{}", self.in_this_second + 1);
+        }
+        self.in_this_second = 0;
+        self.last_name = name.clone();
+        name
+    }
+
+    fn give(&mut self, plan: &Plan) -> Result<String, String> {
+        let name = self.next_name();
+        self.disk.write(&PLAN, &format!("{FOLDER}/{name}"), plan.text())?;
+        Ok(name)
+    }
+
+    fn report(&self, name: &str) -> Option<Report> {
+        Report::read(&self.disk.text(&REPORT, &format!("{FOLDER}/{name}"))).ok()
+    }
+
+    /// Looks again and again until `is_enough`, and gives the last one that there was.
+    fn waited(&self, name: &str, most: Duration, is_enough: impl Fn(&Report) -> bool) -> Option<Report> {
+        let began = Instant::now();
+        loop {
+            let report = self.report(name);
+            if report.as_ref().is_some_and(|report| is_enough(report)) || began.elapsed() >= most {
+                return report;
+            }
+            thread::sleep(LOOKS_EVERY);
+        }
+    }
+
+    fn set_exercise(&mut self, arguments: &Json) -> Result<String, String> {
+        let game = self.game_that_listens()?;
+        let track = self.content.track(&game.track)?;
+        let time_at = |lap: &str, place: f64, is_end: bool| {
+            let drive = self.lap(track, &game.car, lap)?;
+            drive.time_at(place, is_end).ok_or(format!("That lap has no place {place} m."))
+        };
+        let plan = orders::plan(arguments, &game.track, &game.car, time_at)?;
+        let name = self.give(&plan)?;
+        // Once it is ready, the reason says how it begins.
+        let report = self.waited(&name, FOR_A_START, |report| report.state != State::Waiting || report.reason.is_some());
+        let reason = report.as_ref().and_then(|report| report.reason.as_deref()).map(short).unwrap_or_default();
+        match report.map(|report| report.state) {
+            Some(State::Refused | State::Replaced | State::Missed) => Err(format!("The game didn't take it. {reason}")),
+            Some(State::Waiting) if reason.is_empty() => Ok(format!("The exercise is {name}. The game still works on its start. `results` says what became of it.")),
+            Some(State::Waiting) => Ok(format!("The exercise is {name}. {reason}")),
+            Some(_) => Ok(format!("The exercise is {name}, and it runs.")),
+            None => Ok(format!("The exercise is {name}, but the game hasn't answered yet. It may be busy, or be on its start screen with nothing loaded. `results` says what became of it."))
+        }
+    }
+
+    fn say(&mut self, arguments: &Json) -> Result<String, String> {
+        let from = Arguments::new(arguments, "", &["text"])?;
+        let game = self.game_that_listens()?;
+        let message = Some(one_line(from.needed("text", from.words("text")?)?));
+        let plan = orders::checked(Plan { track: game.track, car: game.car, message, exercises: Vec::new() })?;
+        let name = self.give(&plan)?;
+        match self.waited(&name, FOR_A_START, |_| true) {
+            Some(Report { state: State::Shown, .. }) => Ok(String::from("The player sees it.")),
+            Some(Report { reason, .. }) => Err(format!("The game didn't show it. {}", reason.as_deref().map(short).unwrap_or_default())),
+            None => Ok(String::from("The game hasn't answered yet.")),
+        }
+    }
+
+    fn results(&self, arguments: &Json) -> Result<String, String> {
+        let from = Arguments::new(arguments, "", &["exercise", "attempt", "other", "wait", "from", "to", "every", "channels", "table"])?;
+        self.allowed()?;
+        let name = match from.words("exercise")? {
+            Some(name) => name,
+            None => self.last_exercise().ok_or(String::from("There is no exercise yet."))?,
+        };
+        let (attempt, other) = (from.whole("attempt", 0.0, 1e6)?, from.whole("other", 0.0, 1e6)?);
+        let wait = from.number("wait", 0.0, MOST_WAITING)?.unwrap_or(0.0);
+        let before = self.report(&name);
+        // Without a change there is still the old one.
+        let report = if wait > 0.0 && before.as_ref().is_none_or(|before| !before.state.is_final()) {
+            self.waited(&name, Duration::from_secs_f64(wait), |report| Some(report) != before.as_ref())
+        } else {
+            before
+        };
+        // The player may have switched it off meanwhile.
+        self.allowed()?;
+        let read = Plan::read(&self.disk.text(&PLAN, &format!("{FOLDER}/{name}"))).ok();
+        let Some(plan) = read else { return Err(format!("There is no exercise {}.", plain(&name))) };
+        let Some(report) = report else { return Ok(format!("The game hasn't answered {name} yet.")) };
+        let mut text = format!("{name} is {}.", report.state.name());
+        if let Some(reason) = &report.reason {
+            let _ = write!(text, " {}", short(reason));
+        }
+        text.push('\n');
+        for part in &report.parts {
+            let first = part.first_time.map_or(String::from("didn't get to the end"), |time| format!("took {time:.3} s"));
+            let (speed, offset, gear) = (part.speed * KMH_PER_M_S, part.offset, part.gear);
+            let _ = writeln!(text, "It begins at {speed:.1} km/h, {offset:.2} m from the middle, in gear {gear}. The first drive through it {first}.");
+            text.push_str("attempt, how it ended, time, braking began so many m after the start, lowest speed, last speed\n");
+            for one in &part.attempts {
+                let braking = one.braking.map_or(String::from("none"), |at| format!("{at:.1}"));
+                let (lowest, last) = (one.lowest_speed * KMH_PER_M_S, one.last_speed * KMH_PER_M_S);
+                let _ = writeln!(text, "{}, {}, {:.3}, {braking}, {lowest:.1}, {last:.1}", one.number, one.verdict.name(), one.time);
+            }
+        }
+        if let Some(attempt) = attempt {
+            let track = self.content.track(&plan.track)?;
+            let drive = |number: u32| {
+                let path = self.drive_of(&PATH, &format!("{FOLDER}/{}", coach::name_of_path(&name, number)), track.track.info().length)?;
+                path.ok_or(format!("There is no path of attempt {number}. The game keeps the first drive and the last {} attempts of each of the last {} exercises.", coach::MOST_PATHS, coach::MOST_PLANS_WITH_PATHS))
+            };
+            let (mut one, mut other) = (drive(attempt)?, other.map(drive).transpose()?);
+            let _ = writeln!(text, "\nAttempt {attempt}: {}", one.extent());
+            text.push_str(&look(track, &mut one, other.as_mut(), &from, true)?);
+        }
+        Ok(text)
+    }
+
+    /// One with an exercise in it, and not just words.
+    fn last_exercise(&self) -> Option<String> {
+        let files = self.disk.list(&PLAN, FOLDER);
+        let has_one = |name: &String| Plan::read(&self.disk.text(&PLAN, &format!("{FOLDER}/{name}"))).is_ok_and(|plan| !plan.exercises.is_empty());
+        files.into_iter().rev().map(|file| file.name).find(has_one)
+    }
+}
+
+/// The corners of a drive, and the table if it is wanted.
+fn look(track: &TrackFile, drive: &mut Drive, other: Option<&mut Drive>, wanted: &Arguments<'_>, has_table: bool) -> Result<String, String> {
+    let round = track.track.info().length;
+    let (from, to) = (wanted.number("from", 0.0, round)?, wanted.number("to", 0.0, round)?);
+    let every = wanted.number("every", 0.2, 1000.0)?.unwrap_or(EVERY);
+    let mut channels = Vec::new();
+    if let Some(names) = wanted.get("channels") {
+        for name in names.list().ok_or(String::from("`channels` has to be a list of names."))? {
+            let at = CHANNELS.iter().position(|(channel, _, _)| Some(*channel) == name.words());
+            channels.push(at.ok_or_else(|| format!("There is no channel {}. There are {}.", name.text(), CHANNELS.map(|(name, _, _)| name).join(", ")))?);
+        }
+    }
+    let is_asked = has_table || from.is_some() || to.is_some() || wanted.has("every") || !channels.is_empty();
+    let mut text = drive.corners(&track.corners, from, to, other.as_deref());
+    if wanted.is_on("table")?.unwrap_or(is_asked) {
+        text.push_str("\nPlaces and offsets in m, time in s, speed in km/h, pedals from 0 to 1, steering from -1 to 1 with left above 0.");
+        text.push_str(if other.is_some() { " The gap is how much later this one is there than the other, each since its own beginning.\n" } else { "\n" });
+        text.push_str(&drive.table(from, to, every, &channels, other));
+    }
+    Ok(text)
+}
+
+/// Such as `2026-12-28-141502z`, in UTC.
+pub fn stamp(seconds: u64) -> String {
+    // From 1 March of the year 0, so that a leap day is the last of its year. 400 years have 146,097 days.
+    let days = seconds / 86_400 + 719_468;
+    let (era, of_era) = (days / 146_097, days % 146_097);
+    let year = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year + year / 4 - year / 100);
+    let month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * month + 2) / 5 + 1;
+    let (month, next) = if month < 10 { (month + 3, 0) } else { (month - 9, 1) };
+    let of_day = seconds % 86_400;
+    format!("{:04}-{month:02}-{day:02}-{:02}{:02}{:02}z", era * 400 + year + next, of_day / 3600, of_day / 60 % 60, of_day % 60)
+}

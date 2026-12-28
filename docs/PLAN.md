@@ -1,6 +1,6 @@
 # Trailbrake plan
 
-Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0, M1 and M2 are done and accepted by the owner, M2 on 2026-12-24. The testers have M2 since the same day, as `7a761ff`, and M3 to M5 as experiments, with the newest release `1aa2be7` of 2026-12-28, which has all three tracks. M4 was merged on 2026-12-25 without `ci.sh` and without proofs, see section 4 of [M4-OPPONENTS.md](M4-OPPONENTS.md). M3 followed on the same day in the same way, and nobody has tried it on Windows or with a real wheel, see "Owed on the Linux PC" in [M3-WHEELS.md](M3-WHEELS.md). M5 came last, also on that day and in that way, and only scripted players have driven it, see section 10 of [M5-MULTIPLAYER.md](M5-MULTIPLAYER.md). On 2026-12-26, `ci.sh`'s checks and `game/check.sh` passed on the Linux PC, with all proofs of what was made on the Mac. The lists of what was owed say what is still open.
+Status: approved by the owner on 2026-12-23, after review by three independent reviewers whose findings are merged below. M0, M1 and M2 are done and accepted by the owner, M2 on 2026-12-24. The testers have M2 since the same day, as `7a761ff`, and M3 to M5 as experiments, with the newest release `0b8aac8` of 2026-12-28, which has all three tracks, exercises and VR. M4 was merged on 2026-12-25 without `ci.sh` and without proofs, see section 4 of [M4-OPPONENTS.md](M4-OPPONENTS.md). M3 followed on the same day in the same way, and nobody has tried it on Windows or with a real wheel, see "Owed on the Linux PC" in [M3-WHEELS.md](M3-WHEELS.md). M5 came last, also on that day and in that way, and only scripted players have driven it, see section 10 of [M5-MULTIPLAYER.md](M5-MULTIPLAYER.md). On 2026-12-26, `ci.sh`'s checks and `game/check.sh` passed on the Linux PC, with all proofs of what was made on the Mac. The lists of what was owed say what is still open.
 
 ## Overview
 
@@ -23,7 +23,7 @@ From the owner's brief and decisions of 2026-12-23:
 - Single player first, designed with multiplayer in mind. Racing AI comes after the first iteration.
 - Linux, with proofs. Windows since 2026-12-23, without them: Rattle cannot target it, so stock Rust compiles the same source. [WINDOWS.md](WINDOWS.md) has the route, and the plan for an alpha on itch.io.
 - Language: Rattle, chosen as an experiment ("let's try").
-- Third-party code in the game is limited to SDL3 and Vulkan, plus the GPU driver and C library that they need. Build-time tools (Bazel, gcc, the `glslc` shader compiler) are not counted.
+- Third-party code in the game is limited to SDL3 and Vulkan, plus the GPU driver and C library that they need. With VR switched on, it also loads OpenXR's loader by Khronos, as the owner decided on 2026-12-27 ([VR.md](VR.md)). Build-time tools (Bazel, gcc, the `glslc` shader compiler) are not counted.
 - One known exception: Rattle's stock link of a program with foreign code also links Rust's standard library, as trusted code. S1 reports whether a C-only link avoids that.
 - First car: a lightweight rear-wheel-drive sports car, about 1000 kg and 200 hp, with little aero.
 - Work is run with as many parallel sub-agents as is useful.

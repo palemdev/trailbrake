@@ -1,18 +1,20 @@
 //! The size of each struct that crosses to C, the offset of each field, a draw's flags and the numbers of the materials, for
 //! `//backend/tb_backend/layout`, which compares them with C's.
 
+use super::computer::RawComputer;
 use super::ffi::{RawConfig, RawEvent};
+use super::headset::RawState;
 use super::stats::Stats;
 use super::wheel::{RawAbout, WheelStats};
 use std::mem::{offset_of, size_of};
 use tb_types::{
-    AllWheelAxes, Camera, Draw, Images, Light, LineVertex, Material, Mirror, Quad, Quality, Vertex, WheelAxes,
+    AllWheelAxes, Camera, Draw, EyeView, HeadEye, Headset, Images, Light, LineVertex, Material, Mirror, Quad, Quality, Side, Vertex, WheelAxes,
 };
 
 /// Each struct's size, then its fields' offsets, and in the end the flags and the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 135] = [
+pub const LAYOUT: [usize; 173] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -65,6 +67,15 @@ pub const LAYOUT: [usize; 135] = [
     offset_of!(WheelStats, longest_send),
     offset_of!(WheelStats, force),
     offset_of!(WheelStats, send_every),
+    size_of::<RawComputer>(),
+    offset_of!(RawComputer, card_length),
+    offset_of!(RawComputer, driver_length),
+    offset_of!(RawComputer, processor_length),
+    offset_of!(RawComputer, threads),
+    offset_of!(RawComputer, memory_mb),
+    offset_of!(RawComputer, card),
+    offset_of!(RawComputer, driver),
+    offset_of!(RawComputer, processor),
     size_of::<Vertex>(),
     offset_of!(Vertex, position),
     offset_of!(Vertex, colour),
@@ -114,6 +125,35 @@ pub const LAYOUT: [usize; 135] = [
     size_of::<Mirror>(),
     offset_of!(Mirror, camera),
     offset_of!(Mirror, place),
+    size_of::<Side>(),
+    offset_of!(Side, view_projection),
+    offset_of!(Side, draws),
+    size_of::<EyeView>(),
+    offset_of!(EyeView, view_projection),
+    offset_of!(EyeView, place),
+    size_of::<Headset>(),
+    offset_of!(Headset, eyes),
+    offset_of!(Headset, seat),
+    offset_of!(Headset, pane),
+    offset_of!(Headset, pane_width),
+    offset_of!(Headset, pane_height),
+    offset_of!(Headset, flags),
+    Headset::HAS_WORLD as usize,
+    size_of::<RawState>(),
+    offset_of!(RawState, seen_in_ns),
+    offset_of!(RawState, period_ns),
+    offset_of!(RawState, frames),
+    offset_of!(RawState, late),
+    offset_of!(RawState, longest_wait_ns),
+    offset_of!(RawState, state),
+    offset_of!(RawState, why),
+    offset_of!(RawState, has_frame),
+    offset_of!(RawState, eye_width),
+    offset_of!(RawState, eye_height),
+    size_of::<HeadEye>(),
+    offset_of!(HeadEye, place),
+    offset_of!(HeadEye, turn),
+    offset_of!(HeadEye, sides),
     Draw::MAPS[0] as usize,
     Draw::MAPS[1] as usize,
     Draw::MAPS[2] as usize,

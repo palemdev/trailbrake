@@ -36,7 +36,7 @@ _Static_assert(sizeof(TbVertex) == 40 && sizeof(TbLineVertex) == 28, "vertex lay
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, tint) == 64, "draw layout");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, u0) == 16 && offsetof(TbQuad, colour) == 32, "quad layout");
 // A multiple of 256, which is as much as a GPU may ask for between two blocks in a buffer.
-_Static_assert(sizeof(TbFrameBlock) == 768, "uniform block layout");
+_Static_assert(sizeof(TbFrameBlock) == 1024, "uniform block layout");
 
 #define PUSH_SIZE 64u // a matrix; 128 bytes are guaranteed
 
@@ -76,7 +76,7 @@ static const VkVertexInputAttributeDescription quad_attributes[] = {
 #define RGBA (RGB | VK_COLOR_COMPONENT_A_BIT)
 
 static const VkPipelineColorBlendAttachmentState OPAQUE = {.colorWriteMask = RGBA};
-// Its alpha isn't for the picture.
+// Its alpha isn't for the picture, which stays as solid as it was.
 static const VkPipelineColorBlendAttachmentState COLOUR_ALONE = {.colorWriteMask = RGB};
 static const VkPipelineColorBlendAttachmentState OVER = {
     .blendEnable = true,
@@ -148,6 +148,11 @@ static const PipelineDesc PIPELINES[TB_PIPELINE_COUNT] = {
         TB_SHADER_QUAD_VERT, TB_SHADER_QUAD_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
         quad_bindings, COUNT(quad_bindings), quad_attributes, COUNT(quad_attributes),
         false, false, VK_COMPARE_OP_ALWAYS, &OVER, PASS_SCREEN, 0,
+    },
+    // Quads over nothing leave colours that are multiplied by their alpha.
+    [TB_PIPELINE_PANE] = {
+        TB_SHADER_PANE_VERT, TB_SHADER_QUAD_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, NULL, 0, NULL, 0,
+        false, false, VK_COMPARE_OP_ALWAYS, &ONTO, PASS_SCREEN, 0,
     },
 };
 
@@ -424,8 +429,9 @@ int32_t tb_gfx_pipeline_init(void) {
         tb_gfx.set_pool = VK_NULL_HANDLE;
         return tb_gfx_fail(result, "vkCreateDescriptorPool");
     }
-    // For the window's attachments, those of old swapchains, those of an offscreen image, and new ones in place of any.
-    const VkDescriptorPoolSize world_size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TB_MAX_RETIRED_CHAINS + 4};
+    // For the window's attachments, those of old swapchains, those of an offscreen image, and new ones in place of any. Then
+    // twice for a pane: its picture and its world's. A headset has the same again, and each image that the window reads.
+    const VkDescriptorPoolSize world_size = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, TB_MAX_RETIRED_CHAINS + 12 + 2 * TB_MAX_VR_IMAGES};
     const VkDescriptorPoolCreateInfo world_pool = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
         .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,

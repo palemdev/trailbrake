@@ -15,7 +15,7 @@ pub enum Jump {
     Fault,
     /// The driver asked to be put back on the road.
     Recovery,
-    /// The car's file was read again.
+    /// The car's file was read again. A tape also hears it as an exercise brings its own car, and as that one goes.
     Reload,
     /// The lead-in of an exercise begins, once more or for the first time. There is no note of it, since what is driven in
     /// an exercise isn't part of the drive.
@@ -38,6 +38,9 @@ pub trait Tape {
     /// A step got `control`, which is what the filter made of the driver's input, and led to `after`. If the step
     /// failed, `Jump::Fault` follows.
     fn tick(&mut self, control: &ControlInput, after: &State);
+
+    /// The car waits from here on, so somebody may want to read what there is.
+    fn rest(&mut self) {}
 }
 
 /// Records nothing.

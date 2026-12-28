@@ -161,11 +161,16 @@ pub(super) fn page_of(name: &str, game: &Game) -> Page {
 pub(super) fn answer_of(name: &str, answer: &Answer, game: &mut Game) -> Step {
     match answer {
         Answer::Chosen(WATCH) => {
-            let title = line_of(name, game).map_or(String::from("Lap"), |line| format!("Lap of {}", clock(line.ticks)));
-            Step::Open(Screen::Player(Box::new(match game.film(name) {
-                Ok(film) => Player::new(&title, film, game.painter.body()),
-                Err(opening) => Player::waiting(&title, opening, game.painter.body()),
-            })))
+            let line = line_of(name, game);
+            let title = line.as_ref().map_or(String::from("Lap"), |line| format!("Lap of {}", clock(line.ticks)));
+            let mut player = match game.film(name) {
+                Ok(film) => Player::new(&title, Some(name), film, game.painter.body()),
+                Err(opening) => Player::waiting(&title, Some(name), opening, game.painter.body()),
+            };
+            if !line.is_some_and(|line| line.is_current) {
+                player.refuse_practice(String::from("This can't be practised: the driving, the car or the track has changed since then."));
+            }
+            Step::Open(Screen::Player(Box::new(player)))
         }
         Answer::Chosen(PICK) => {
             let is_picked = line_of(name, game).is_some_and(|line| line.is_picked);

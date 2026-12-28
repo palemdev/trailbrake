@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Its tests are those of `laps`, which has laps to write and to read.
+rattle_library(
+    name = "lap_head",
+    deps = [
+        "//game/store",
+        "//sim/timing",
+        "//text:tb_text",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

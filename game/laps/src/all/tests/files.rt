@@ -2,7 +2,8 @@
 
 #![dialect(Rust)]
 
-use super::super::table::{open, LAP};
+use super::super::table::open;
+use lap_head::LAP;
 use super::*;
 use std::fs;
 use std::thread;

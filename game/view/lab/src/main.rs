@@ -14,7 +14,7 @@ use sim::{Car, Observer, State};
 use std::process::ExitCode;
 use std::time::Instant;
 use tb_backend::{Backend, Config, Error};
-use tb_types::{ControlInput, Mesh, Plane, Road, Scene, Segment, Shape, Snapshot, DT};
+use tb_types::{ControlInput, Headset, Mesh, Plane, Road, Scene, Segment, Shape, Snapshot, DT};
 use view::{CarShapes, Placed, Viewer, World};
 
 const REST: ControlInput = ControlInput::NONE;
@@ -187,6 +187,9 @@ impl Studio {
             quads: &[],
             mirror: &picture.mirror,
             mirror_draws: &picture.mirror_draws,
+            sides: &picture.sides,
+            side_draws: &picture.side_draws,
+            headset: &Headset::NONE,
         };
         let mut rgba = vec![0u8; (self.width * self.height * 4) as usize];
         self.backend.draw_offscreen(self.width, self.height, &scene, &mut rgba)?;
@@ -415,7 +418,7 @@ fn benchmark(studio: &Studio, car: &Car, road: &HillRoad) {
 
 fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error> {
     let config =
-        Config { width, height, audio_rate: 48000, validation: true, headless: true, audio: false, vsync: false, fullscreen: false };
+        Config { width, height, audio_rate: 48000, validation: true, headless: true, audio: false, vsync: false, fullscreen: false, headset: false };
     let mut backend = Backend::start(&config, "Trailbrake view lab", &words[2])?;
     let mut triangles = Vec::new();
     let mut upload = |shape: &Shape| -> Result<Mesh, Error> {

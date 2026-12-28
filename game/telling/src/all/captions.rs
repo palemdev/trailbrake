@@ -121,7 +121,7 @@ impl Facts<'_> {
                     let winner = if let Fate::Finished(first) = cars[0].fate { first.laps } else { laps };
                     State::Finished { ticks, laps_down: winner.saturating_sub(laps) }
                 }
-                Fate::Out | Fate::Empty => State::Out,
+                Fate::Out | Fate::Empty | Fate::Disqualified { .. } => State::Out,
                 _ if is_away => State::Away,
                 Fate::Waiting { .. } => State::Off,
                 Fate::Held => State::Driving,
@@ -174,7 +174,7 @@ impl Facts<'_> {
     }
 }
 
-/// A file's name as that of a place.
+/// With a large first letter, for a track of the player's own, which is called by its file.
 fn capitalised(name: &str) -> String {
     let mut letters = name.chars();
     letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
@@ -391,7 +391,7 @@ mod tests {
 
     fn race(time: u64, fate: impl Fn(usize) -> Fate) -> RaceNow {
         let metres = |start: u64| 0.05 * (time as f64 - start as f64);
-        let cars = STARTS.map(|(number, start)| Standing { number, fate: fate(number), metres: metres(start), penalty: 0 });
+        let cars = STARTS.map(|(number, start)| Standing { number, fate: fate(number), metres: metres(start), penalty: 0, points: 0 });
         RaceNow::new(Phase::Racing, time, 3, usize::MAX, &cars)
     }
 
@@ -453,7 +453,7 @@ mod tests {
         assert!(story.lines[3].state == State::Finished { ticks: 61_000, laps_down: 2 });
         // A penalty is in the times and the gaps.
         let cars = [(2, 60_443, 0), (5, 60_000, 3)]
-            .map(|(number, ticks, penalty)| Standing { number, fate: home(ticks, 3), metres: 0.0, penalty });
+            .map(|(number, ticks, penalty)| Standing { number, fate: home(ticks, 3), metres: 0.0, penalty, points: 0 });
         let story = self::story(&RaceNow::new(Phase::Over, time, 3, usize::MAX, &cars), &gaps, Lights::None, None, &moment(&[]));
         assert!(story.lines[1].state == State::Finished { ticks: 63_000, laps_down: 0 });
         assert!(story.lines[1].to_ahead == Some(Gap::Time(2_557)));

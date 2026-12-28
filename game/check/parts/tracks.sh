@@ -31,7 +31,8 @@ is_set "track = falkenbruch" "after the last change"
 # that the card has no room for them twice, so it doesn't come back unless all of them were given back.
 mkdir -p "$out/content/tracks"
 ln -s "$PWD"/content/{cars,images} "$out/content/"
-cp content/tracks/rabenkamm.track "$out/content/tracks/"
+# The Möwenkai is on the way to the last one. If it weren't there, it would be refused before the next key counts.
+cp content/tracks/{rabenkamm,moewenkai}.track "$out/content/tracks/"
 echo nonsense > "$out/content/tracks/falkenbruch.track"
 cp "$track" "$out/full.track"
 for section in "boards:from, to, side, up" "bridges:at" "masts:at, side:1" "marshals:at, side:-1"; do

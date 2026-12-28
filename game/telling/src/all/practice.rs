@@ -1,8 +1,11 @@
 //! An exercise in words: what the driver is told of it, and the attempts so far.
 
+use approach::{NoWay, NEAR};
+use content::starts::Unmade;
 use exercise::{Braking, End, Forgotten, Mark, Outcome, Reason, Refusal, Stage};
 use hud::{Attempt, Braked, Passage, Practice, PracticeStage, MOST_ATTEMPTS};
-use session::{ExerciseNow, PracticeNote};
+use session::{ExerciseNow, NoLesson, PracticeNote};
+use tb_types::KMH_PER_M_S;
 
 /// So many attempts are kept.
 const MOST: usize = 200;
@@ -40,7 +43,7 @@ impl Diary {
 
     pub fn hear(&mut self, note: &PracticeNote) {
         match note {
-            PracticeNote::Made(first) => *self = Diary { first: Some(*first), ..Diary::new() },
+            PracticeNote::Made(first, _) => *self = Diary { first: Some(*first), ..Diary::new() },
             PracticeNote::Attempt(outcome) => {
                 if self.attempts.len() >= MOST {
                     self.attempts.remove(0);
@@ -79,7 +82,7 @@ impl Diary {
     }
 
     /// For the display.
-    pub fn view(&self, now: &ExerciseNow, has_list: bool) -> Practice {
+    pub fn view(&self, now: &ExerciseNow, gap: Option<f64>, has_list: bool) -> Practice {
         Practice {
             stage: match now.stage {
                 Stage::LeadIn { left } => PracticeStage::LeadIn { left, of: now.lead },
@@ -87,6 +90,7 @@ impl Diary {
                 Stage::Over { .. } => PracticeStage::Over,
             },
             number: now.number,
+            gap,
             best: now.best.as_ref().map(passage),
             last: attempt(&now.last),
             own: now.own,
@@ -105,6 +109,33 @@ fn passage(mark: &Mark) -> Passage {
         },
         lowest_speed: mark.keys.lowest_speed,
         last_speed: mark.keys.last_speed,
+    }
+}
+
+/// For the player's AI agent.
+pub fn attempt_of(outcome: &Outcome) -> coach::Attempt {
+    use coach::Verdict;
+    let Mark { ticks, keys } = &outcome.mark;
+    coach::Attempt {
+        number: outcome.number,
+        verdict: match outcome.end {
+            End::Done => Verdict::Done,
+            End::Restarted => Verdict::Restarted,
+            End::Failed(Reason::OffTrack) => Verdict::OffTrack,
+            End::Failed(Reason::Backwards) => Verdict::Backwards,
+            End::Failed(Reason::CameBack) => Verdict::CameBack,
+            End::Failed(Reason::TooSlow) => Verdict::TooSlow,
+            End::Failed(Reason::TooLong) => Verdict::TooLong,
+            End::Failed(Reason::Fault) => Verdict::Fault,
+        },
+        time: *ticks as f64 * tb_types::DT,
+        braking: match keys.braking {
+            Braking::Never => None,
+            Braking::FromTheStart => Some(0.0),
+            Braking::At(metres) => Some(metres),
+        },
+        lowest_speed: keys.lowest_speed,
+        last_speed: keys.last_speed,
     }
 }
 
@@ -145,7 +176,7 @@ pub fn how_to(buttons: &str) -> String {
 /// What the driver reads once. `None` for what the display shows anyway.
 pub fn notice_of(note: &PracticeNote) -> Option<String> {
     let text = match note {
-        PracticeNote::Started | PracticeNote::Made(_) | PracticeNote::Attempt(_) => return None,
+        PracticeNote::Started | PracticeNote::Made(..) | PracticeNote::Attempt(_) | PracticeNote::Dropped(_) => return None,
         PracticeNote::Refused(Refusal::NoTrack) => "There is no track here to practise on",
         PracticeNote::Refused(Refusal::JustPut) => "Drive a few seconds first, since each attempt begins in the moving car",
         PracticeNote::Refused(Refusal::WasOff) => "The car was off the track just now, so an exercise can't start here",
@@ -161,11 +192,48 @@ pub fn notice_of(note: &PracticeNote) -> Option<String> {
     Some(String::from(text))
 }
 
+/// Why a piece of a lap or drive that is watched can't be practised.
+pub fn why_not(reason: NoLesson) -> &'static str {
+    match reason {
+        NoLesson::NotThere | NoLesson::GivenUp => "This can't be practised, since there is no recording of the drive any more.",
+        NoLesson::OtherTrack => "This can't be practised, since the track has changed since then.",
+        NoLesson::OtherCar => "This can't be practised, since the car was another one then.",
+        NoLesson::Refused(Refusal::NoTrack) => "There is no track there to practise on.",
+        NoLesson::Refused(Refusal::JustPut) => "Choose a later beginning: the car has to have driven for 3 s before it.",
+        NoLesson::Refused(Refusal::WasOff) => "Choose another beginning: the car was off the track in the 3 s before it.",
+        NoLesson::Refused(Refusal::TooClose) => "Choose a later end: it has to be a second and 20 m after the beginning.",
+        NoLesson::Forgotten(Forgotten::TooLong) => "Choose an earlier end: an exercise takes 90 s at most.",
+        NoLesson::Forgotten(Forgotten::TooFar) => "Choose an earlier end: an exercise is three quarters of a lap at most.",
+        NoLesson::Forgotten(Forgotten::Changed) => "Choose another piece: the driving aids were switched in this one.",
+        NoLesson::Forgotten(Forgotten::Put) => "Choose another piece: the car was put somewhere else in this one.",
+    }
+}
+
+/// `speed` is in m/s.
+pub fn speed_text(speed: f64, is_mph: bool) -> String {
+    let kmh = speed * KMH_PER_M_S;
+    if is_mph { format!("{:.0} mph", kmh / 1.609344) } else { format!("{kmh:.0} km/h") }
+}
+
+/// Why the exercise can't begin at the speed `wished`. `speed` writes one.
+pub fn why_no_start(reason: &Unmade, wished: f64, speed: impl Fn(f64) -> String) -> String {
+    match reason {
+        Unmade::Way(NoWay::Missed(reached)) if (reached.speed - wished).abs() <= NEAR => {
+            format!("The computer's driver doesn't get to the same side of the road at {}, so the start stays as it is", speed(wished))
+        }
+        Unmade::Way(NoWay::Missed(reached)) => format!("The computer's driver gets there at {} and not at {}, so the start stays as it is", speed(reached.speed), speed(wished)),
+        Unmade::Way(NoWay::NoRoom | NoWay::Lost) => String::from("The computer's driver doesn't get through there, so the start stays as it is"),
+        Unmade::Way(NoWay::TooLong) => format!("At {} the exercise would take more than 90 s, so the start stays as it is", speed(wished)),
+        Unmade::Way(NoWay::GivenUp) => String::from("The start stays as it is"),
+        Unmade::Lesson(_) | Unmade::File(_) => String::from("That start can't be made, so it stays as it is"),
+    }
+}
+
 /// For the log.
 pub fn line_of(note: &PracticeNote) -> String {
     let of = |outcome: &Outcome| format!("{} of {:.3} s, {:?}", outcome.number, outcome.mark.ticks as f64 * tb_types::DT, outcome.end);
     match note {
-        PracticeNote::Made(first) => format!("Exercise: drive {}", of(first)),
+        PracticeNote::Made(first, _) => format!("Exercise: drive {}", of(first)),
         PracticeNote::Attempt(outcome) => format!("Exercise: attempt {}", of(outcome)),
         other => format!("Exercise: {other:?}"),
     }
@@ -175,16 +243,17 @@ pub fn line_of(note: &PracticeNote) -> String {
 mod tests {
     use super::*;
     use exercise::{Keys, DONE};
+    use session::{Beginning, Start};
     use tb_types::Aids;
 
     fn outcome(number: u32, end: End, ticks: u64) -> Outcome {
         let keys = Keys { braking: Braking::At(80.0), lowest_speed: 20.0, last_speed: 40.0 };
-        Outcome { number, end, mark: Mark { ticks, keys }, against: None }
+        Outcome { number, end, mark: Mark { ticks, keys }, against: None, is_best: false }
     }
 
     fn after(outcomes: &[Outcome]) -> Diary {
         let mut diary = Diary::new();
-        diary.hear(&PracticeNote::Made(outcome(0, End::Done, 9_000)));
+        diary.hear(&PracticeNote::Made(outcome(0, End::Done, 9_000), Beginning { lesson: 0, start: Start::NONE }));
         for outcome in outcomes {
             diary.hear(&PracticeNote::Attempt(*outcome));
         }
@@ -220,16 +289,19 @@ mod tests {
             last: all[202],
             own: None,
             has_other_hands: false,
+            held: 0,
             aids: Aids::NONE,
             is_automatic: false,
+            start: Start::NONE,
+            lesson: 0,
         };
-        let view = diary.view(&now, true);
+        let view = diary.view(&now, None, true);
         assert!(view.attempts.len() == MOST_ATTEMPTS && view.attempts[0] == view.last && view.stage == PracticeStage::Over);
         now.stage = Stage::LeadIn { left: 900 };
-        let view = diary.view(&now, false);
+        let view = diary.view(&now, None, false);
         assert!(view.attempts.is_empty() && view.stage == PracticeStage::LeadIn { left: 900, of: 2_500 });
         // Another exercise begins with none.
-        diary.hear(&PracticeNote::Made(outcome(0, End::Failed(Reason::TooSlow), 9_000)));
+        diary.hear(&PracticeNote::Made(outcome(0, End::Failed(Reason::TooSlow), 9_000), Beginning { lesson: 0, start: Start::NONE }));
         assert!(diary.attempts().count() == 0 && diary.first().is_some_and(|first| first.failure == Some("Too slow")));
     }
 }

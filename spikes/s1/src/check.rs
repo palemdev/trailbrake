@@ -5,7 +5,7 @@ use crate::simulation::{self, Simulation, State};
 use std::thread;
 use std::time::{Duration, Instant};
 use tb_backend::{Backend, Config, Error, Frame, Stats};
-use tb_types::{Draw, Event, LineVertex, Mesh, Mirror, Quad, Scene};
+use tb_types::{Draw, Event, Headset, LineVertex, Mesh, Mirror, Quad, Scene};
 
 const WIDTH: u32 = 320;
 const HEIGHT: u32 = 180;
@@ -49,7 +49,7 @@ fn draw_fixed(backend: &mut Backend, cube: Mesh, rgba: &mut [u8]) -> Result<(), 
     ];
     let quads = [Quad::plain(10.0, 10.0, 50.0, 20.0, [1.0, 0.0, 0.0, 1.0])];
     let camera = scene::camera(WIDTH, HEIGHT);
-    backend.draw_offscreen(WIDTH, HEIGHT, &Scene { camera: &camera, draws: &draws, lines: &lines, quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[] }, rgba)
+    backend.draw_offscreen(WIDTH, HEIGHT, &Scene { camera: &camera, draws: &draws, lines: &lines, quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &Headset::NONE }, rgba)
 }
 
 fn pixel(rgba: &[u8], x: u32, y: u32) -> [u8; 3] {
@@ -150,6 +150,7 @@ fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error
         audio: true,
         vsync: true,
         fullscreen: false,
+        headset: false,
     };
     let mut backend = Backend::start(&config, "Trailbrake S1", shaders)?;
     let cube = scene::cube(&mut backend)?;
@@ -211,7 +212,7 @@ fn checked(shaders: &str, seconds: u64, report: &mut Report) -> Result<(), Error
         scene::bar(&mut quads, [20.0, 20.0, 200.0, 16.0], now as f32 / end_ms as f32, false, [0.3, 0.9, 0.4, 1.0]);
         let camera = scene::camera(stats.width, stats.height);
         let call = Instant::now();
-        let frame = backend.draw(&Scene { camera: &camera, draws: &draws, lines: &grid, quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[] })?;
+        let frame = backend.draw(&Scene { camera: &camera, draws: &draws, lines: &grid, quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &Headset::NONE })?;
         seen.slowest_call_ms = seen.slowest_call_ms.max(millis(&call));
 
         if frame == Frame::Shown {

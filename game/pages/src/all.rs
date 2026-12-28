@@ -5,7 +5,7 @@ pub mod stack;
 
 use content::bodywork::CarShapes;
 use menu::{Item, Page, Place};
-use session::Reading;
+use session::{Reading, Spot};
 use tb_types::{Aids, CarInfo, Command};
 
 /// Where to go from a page of this package.
@@ -15,6 +15,17 @@ pub enum Step {
     Back,
     /// Stays on the page and does this.
     Do(Command),
+    /// Stays there too, until this exercise is found.
+    Practise(Wanted),
+}
+
+/// A piece of what a page shows, to be practised.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wanted {
+    /// The name of the lap, or `None` for this drive.
+    pub lap: Option<String>,
+    pub from: Spot,
+    pub to: Spot,
 }
 
 /// Another drive, which a page shows in place of the session's. Its picture and its sound go by this, but laps, notices,

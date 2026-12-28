@@ -5,15 +5,16 @@ use hud::{Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Practice, Race, RaceView,
 use math::{UP, Vec3, ZERO};
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
-use tb_types::{Aids, CarInfo, Finish, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture};
+use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture};
 use crate::files::{NewLooks, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
-use view::{Angle, Ghost, Kind, Other, Picture, Placed, Shot, Sign, Viewer, Woods, World};
+use view::{Angle, Fit, Ghost, Head, Kind, Monitors, Other, Picture, Placed, Shot, Sign, Viewer, Woods, World};
 
 use crate::angles::ANGLES;
 use crate::bodywork::{Body, CarShapes};
 use crate::complain;
+use crate::monitors::Middle;
 use crate::nearby;
 use crate::online;
 use crate::paint::Paints;
@@ -77,6 +78,11 @@ pub struct Painter {
     pub has_radar: bool,
     /// The same for the mirror, which is there as long as there are other cars.
     pub has_mirror: bool,
+    /// Three beside each other, or `None` for one.
+    pub monitors: Option<Monitors>,
+    /// Whoever wears a headset. The picture then has the size of `view::PANE`, whatever the window has.
+    pub head: Option<Head>,
+    pub fit: Fit,
     /// The gauges are on the screen also while the car's own display is in the picture.
     pub has_gauges: bool,
     /// What the last picture had, for the report: the car's livery, the player's own, and whether the gauges were on the
@@ -131,6 +137,9 @@ impl Painter {
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
             has_radar: true,
             has_mirror: true,
+            monitors: None,
+            head: None,
+            fit: Fit::STANDARD,
             has_gauges: true,
             shown: ("none", "none", true),
             watched: None,
@@ -270,6 +279,10 @@ impl Painter {
         }
     }
 
+    pub fn sit_in_car(&mut self) {
+        turn_to(&mut self.own.viewer, Angle::Cockpit);
+    }
+
     /// Where the camera of the session's car was in its last picture.
     pub fn eye(&self) -> Option<Vec3> {
         self.own.viewer.eye()
@@ -292,15 +305,24 @@ impl Painter {
         &mut self.own.hud
     }
 
+    /// The part of the window for the display and the pages.
+    pub fn middle(&self, window: (u32, u32)) -> Middle {
+        Middle::of(window, self.monitors.is_some() && self.head.is_none())
+    }
+
     /// The car's picture, and its display unless a page hides it. `aids` are those that are on now, which the reading
     /// doesn't know in a pause.
-    pub fn paint(&mut self, seen: &Seen, frame_time: f64, frames_per_second: f64, size: (u32, u32)) -> Painted {
+    pub fn paint(&mut self, seen: &Seen, frame_time: f64, frames_per_second: f64, window: (u32, u32)) -> Painted {
+        let size = self.middle(window).size;
         let Reading { previous, latest, share, phase, .. } = seen.reading;
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
         let is_guest = self.guest.is_some();
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
         look.viewer.set_quality(self.quality);
+        look.viewer.set_monitors(self.monitors);
+        look.viewer.set_head(self.head);
+        look.viewer.set_fit(self.fit);
         look.viewer.set_ghost(seen.ghost.clone());
         let other = |car: &OtherCar| Other {
             previous: car.previous,
@@ -353,7 +375,10 @@ impl Painter {
             None => look.viewer.look(previous, latest, *share, camera_time, size),
         };
         let eye = look.viewer.eye().unwrap_or(ZERO);
-        look.hud.set_tags(online::tags(seen.names, seen.others, *share, &picture.camera, eye, size));
+        // On the pane before the driver's eyes, a name wouldn't be where the car is.
+        let is_around = picture.headset.is_there() && picture.headset.flags & Headset::HAS_WORLD == 0;
+        let names = if is_around { &[] } else { seen.names };
+        look.hud.set_tags(online::tags(names, seen.others, *share, &picture.camera, eye, size));
         let quads = match seen.watch.as_ref().and_then(|watch| watch.told.as_ref()) {
             Some(told) => {
                 // Also while nobody sees them, since they go by what has just happened.

@@ -40,6 +40,11 @@ impl AllWheelAxes {
     pub const NONE: AllWheelAxes = AllWheelAxes([WheelAxes { device: 0, age: 0, axes: [0; 8] }; 4]);
 }
 
+/// The D-pad of a wheel comes as buttons from this one on: up, right, down and left, and then those of the next D-pad.
+pub const WHEEL_HATS: u32 = 128;
+/// No button of a wheel has this number or a higher one.
+pub const WHEEL_BUTTONS_END: u32 = 144;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Event {
     Quit,
@@ -69,6 +74,6 @@ pub enum Event {
     /// Its axes are too quick for events. The car's thread asks for them.
     WheelAdded(WheelId),
     WheelRemoved(WheelId),
-    /// The device's own number of the button, below 128.
+    /// The device's own number of the button, below `WHEEL_HATS`, or a direction of its D-pad from there on.
     WheelButton { wheel: WheelId, button: u32, down: bool },
 }

@@ -51,6 +51,8 @@ build() { # NAME FLAGS...
         'source=$1 dir=$2; shift 2; exec gcc "$@" -c "$source" -o "$dir/obj/$(basename "$source" .c).o"' \
         sh {} "$dir" "${common[@]}" "$@"
     ar rcs "$dir/libtb_backend.a" "$dir"/obj/*.o
+    # The headset that tests/gfx_vr_test.c has instead of a real one.
+    gcc "${common[@]}" "$@" -fPIC -shared tests/vr_runtime.c -o "$dir/vr_runtime.so" "${libs[@]}"
     local test name support link
     for test in tests/*_test.c; do
         [ -e "$test" ] && [ "$test" != tests/platform_test.c ] && [ "$test" != tests/wheel_test.c ] || continue

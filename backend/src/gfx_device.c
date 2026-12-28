@@ -1,6 +1,7 @@
 #include "gfx_internal.h"
 #include <SDL3/SDL_vulkan.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -199,7 +200,7 @@ static int32_t create_instance(void) {
         .enabledExtensionCount = count,
         .ppEnabledExtensionNames = names,
     };
-    VkResult result = vkCreateInstance(&info, NULL, &tb_gfx.instance);
+    VkResult result = tb_vr_is_open() ? tb_vr_create_instance(&info, &tb_gfx.instance) : vkCreateInstance(&info, NULL, &tb_gfx.instance);
     if (result != VK_SUCCESS) {
         tb_gfx.instance = VK_NULL_HANDLE;
         return tb_gfx_fail(result, "vkCreateInstance");
@@ -310,6 +311,27 @@ static void log_device(void) {
            tb_gfx.clock_mask == 0 ? ", and has no clock" : "");
 }
 
+static uint32_t keep_name(uint8_t *out, size_t room, const char *name) {
+    size_t length = strlen(name);
+    if (length > room) length = room;
+    memcpy(out, name, length);
+    return (uint32_t)length;
+}
+
+void tb_gfx_computer(TbComputer *out) {
+    if (!tb_gfx.initialised) return;
+    VkPhysicalDeviceDriverProperties driver = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 properties = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+        .pNext = &driver,
+    };
+    vkGetPhysicalDeviceProperties2(tb_gfx.physical, &properties);
+    char text[sizeof driver.driverName + sizeof driver.driverInfo + 1];
+    (void)snprintf(text, sizeof text, "%s %s", driver.driverName, driver.driverInfo);
+    out->card_length = keep_name(out->card, sizeof out->card, properties.properties.deviceName);
+    out->driver_length = keep_name(out->driver, sizeof out->driver, text);
+}
+
 static int32_t choose_device(void) {
     VkPhysicalDevice devices[16];
     uint32_t count = 16;
@@ -318,8 +340,13 @@ static int32_t choose_device(void) {
         return tb_gfx_fail(result, "vkEnumeratePhysicalDevices");
     }
     int best = -1;
+    const bool is_given = tb_vr_is_open(); // the headset hangs on one card, whatever others there are
+    const VkPhysicalDevice given = is_given ? tb_vr_physical_device() : VK_NULL_HANDLE;
     for (uint32_t i = 0; i < count; i++) {
         Candidate candidate = {0};
+        if (is_given && devices[i] != given) {
+            continue;
+        }
         if (!is_usable(devices[i], &candidate)) {
             continue;
         }
@@ -420,7 +447,7 @@ static int32_t create_device(void) {
         .enabledExtensionCount = count,
         .ppEnabledExtensionNames = names,
     };
-    VkResult result = vkCreateDevice(tb_gfx.physical, &info, NULL, &tb_gfx.device);
+    VkResult result = tb_vr_is_open() ? tb_vr_create_device(&info, &tb_gfx.device) : vkCreateDevice(tb_gfx.physical, &info, NULL, &tb_gfx.device);
     if (result != VK_SUCCESS) {
         tb_gfx.device = VK_NULL_HANDLE;
         return tb_gfx_fail(result, "vkCreateDevice");
@@ -666,10 +693,13 @@ int32_t tb_gfx_device_init(void) {
     if (code == TB_OK) {
         code = context_create_marks(&tb_gfx.offscreen.context);
     }
+    if (code == TB_OK && tb_vr_is_open()) {
+        code = tb_vr_session_create();
+    }
     return code;
 }
 
-void tb_gfx_device_shutdown(void) {
+void tb_gfx_device_shutdown(bool is_free) {
     if (tb_gfx.device) {
         for (uint32_t i = 0; i < TB_FRAMES_IN_FLIGHT; i++) {
             context_destroy(&tb_gfx.frames[i]);
@@ -680,7 +710,9 @@ void tb_gfx_device_shutdown(void) {
         context_destroy(&tb_gfx.offscreen.context);
         tb_gfx_memory_shutdown();
         vkDestroySemaphore(tb_gfx.device, tb_gfx.timeline, NULL);
-        vkDestroyDevice(tb_gfx.device, NULL);
+        if (is_free) {
+            vkDestroyDevice(tb_gfx.device, NULL);
+        }
     }
     if (!tb_gfx.instance) {
         return;
@@ -695,5 +727,7 @@ void tb_gfx_device_shutdown(void) {
             destroy(tb_gfx.instance, tb_gfx.messenger, NULL);
         }
     }
-    vkDestroyInstance(tb_gfx.instance, NULL);
+    if (is_free) {
+        vkDestroyInstance(tb_gfx.instance, NULL);
+    }
 }

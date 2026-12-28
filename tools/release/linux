@@ -4,7 +4,8 @@
 #   tools/release/linux           from Rattle's build, on the Linux PC
 #   tools/release/linux --stock   from stock Rust, without proofs, also on a Mac: tools/release/stock-linux builds it
 #
-# SDL is Valve's build from the Steam runtime, since the one of this machine only runs on the newest systems.
+# SDL is Valve's build from the Steam runtime, since the one of this machine only runs on the newest systems. For the same
+# reason tools/openxr builds the loader of OpenXR, which only VR needs.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
 
@@ -27,15 +28,16 @@ fetch() { # FILE HASH PATH: a package of the Steam runtime
 }
 fetch "$cache/sdl-$sdl.deb" "$sdl_hash" "libs/libsdl3/libsdl3-0_${sdl}_amd64.deb"
 fetch "$cache/libdecor-$decor.deb" "$decor_hash" "libd/libdecor-0/libdecor-0-0_${decor}_amd64.deb"
+openxr=$(tools/openxr --linux)
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 if [ -n "$stock" ]; then
     tools/release/stock-linux target/linux-stock > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
-    game=target/linux-stock/game shaders=target/linux-stock/shaders
+    game=target/linux-stock/game agent=target/linux-stock/agent shaders=target/linux-stock/shaders
 else
-    tools/rbuild build //game //backend:shaders > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
-    game=bazel-bin/game/game shaders=bazel-bin/backend/shaders
+    tools/rbuild build //game //agent //backend:shaders > "$log" 2>&1 || { cat "$log" >&2; exit 1; }
+    game=bazel-bin/game/game agent=bazel-bin/agent/agent shaders=bazel-bin/backend/shaders
 fi
 
 version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
@@ -43,15 +45,18 @@ version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
 out=$PWD/target/release/linux
 ship=$out/Trailbrake
 rm -rf "$out"
-mkdir -p "$ship"/program/{shaders,older} "$out/sdl"
+mkdir -p "$ship"/program/{shaders,older,lib} "$out/sdl"
 for package in "$cache/sdl-$sdl.deb" "$cache/libdecor-$decor.deb"; do
     bsdtar -xOf "$package" data.tar.xz | bsdtar -xf - -C "$out/sdl"
 done
 
 install -m 755 "$game" "$ship/program/game"
+install -m 755 "$agent" "$ship/program/TrailbrakeAgent"
 install -m 755 "$(realpath "$out"/sdl/usr/lib/x86_64-linux-gnu/libSDL3.so.0)" "$ship/program/libSDL3.so.0"
 # For systems whose own is older than 0.2: start-linux decides.
 install -m 755 "$(realpath "$out"/sdl/usr/lib/x86_64-linux-gnu/libdecor-0.so.0)" "$ship/program/older/libdecor-0.so.0"
+# For systems without one: the game looks for the system's own first.
+install -m 755 "$openxr/libopenxr_loader.so.1" "$ship/program/lib/"
 install -m 644 "$shaders"/*.spv "$ship/program/shaders/"
 cp -r content "$ship/program/content"
 echo "$version" > "$ship/program/version"
@@ -61,13 +66,15 @@ sed "s/VERSION/$version/" tools/release/README-linux.txt > "$ship/README.txt"
 {
     library="the library of Rattle"
     [ -z "$stock" ] || library="the Rust standard library"
-    echo "Trailbrake is under the MIT License. It contains SDL 3, libdecor and $library. All licences are below."
+    echo "Trailbrake is under the MIT License. It contains SDL 3, libdecor, the loader of OpenXR with JsonCpp, and $library. All licences are below."
     printf '\n\n======== Trailbrake ========\n\n'
     cat LICENSE
     printf '\n\n======== SDL ========\n\n'
     cat "$out/sdl/usr/share/doc/libsdl3-0/copyright"
     printf '\n\n======== libdecor ========\n\n'
     cat "$out/sdl/usr/share/doc/libdecor-0-0/copyright"
+    printf '\n\n======== OpenXR ========\n\n'
+    cat "$openxr/LICENCES.txt"
     if [ -n "$stock" ]; then
         source tools/windows/versions.sh
         printf '\n\n======== Rust ========\n\n'
@@ -79,6 +86,6 @@ sed "s/VERSION/$version/" tools/release/README-linux.txt > "$ship/README.txt"
 } > "$ship/LICENCES.txt"
 rm -rf "$out/sdl"
 
-newest=$(objdump -T "$ship"/program/{game,libSDL3.so.0,older/libdecor-0.so.0} | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+newest=$(objdump -T "$ship"/program/{game,TrailbrakeAgent,libSDL3.so.0,older/libdecor-0.so.0,lib/libopenxr_loader.so.1} | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
 [ "$(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -n 1)" = GLIBC_2.34 ] || { echo "release/linux: it needs $newest now, and README-linux.txt says 2.34" >&2; exit 1; }
 echo "release/linux: target/release/linux/Trailbrake is $version, $(du -sh "$ship" | cut -f1)"

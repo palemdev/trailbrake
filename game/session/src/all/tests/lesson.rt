@@ -1,0 +1,433 @@
+//! Exercises out of recordings, on the made-up ring.
+
+use super::super::lesson::{Lesson, NoLesson, Shown, Spot};
+use super::super::practice::{PracticeNote, PracticeNow};
+use super::practice::{by_stick, THROUGH};
+use super::*;
+use exercise::{End, Forgotten, Refusal, Stage as Step};
+use replay::{FileHash, Header, Player, Recorder as Writer, Recording, TrackFile};
+
+const ROADSTER: &str = include_str!("roadster.car");
+/// So long the car drives before the piece.
+const BEFORE: u64 = 4000;
+
+/// A recording as the game makes it, without a disk: `file` is what would be there.
+struct Reel {
+    writer: Option<Writer>,
+    file: Vec<u8>,
+}
+
+impl Reel {
+    fn add(&mut self, block: Option<Vec<u8>>) {
+        self.file.extend(block.unwrap_or_default());
+    }
+
+    fn recording(&self) -> Recording {
+        Recording::open(self.file.clone()).unwrap()
+    }
+}
+
+impl Tape for Reel {
+    fn jump(&mut self, why: Jump, file: &Option<CarFile>, state: &State) {
+        let file = file.clone().unwrap();
+        let why = match why {
+            Jump::Start => {
+                let header = Header { car: file, track: TrackFile::none(), program: String::from("test") };
+                self.writer = Some(Writer::new(&header, state));
+                self.file.clear();
+                return;
+            }
+            Jump::Reload => replay::Jump::Reload(file),
+            Jump::Fault | Jump::Recovery => replay::Jump::Recovery,
+            _ => replay::Jump::Reset,
+        };
+        let block = self.writer.as_mut().unwrap().jump(why, state);
+        self.add(block);
+    }
+
+    fn tick(&mut self, control: &ControlInput, after: &State) {
+        let block = self.writer.as_mut().unwrap().tick(control, after);
+        self.add(block);
+    }
+
+    fn rest(&mut self) {
+        let block = self.writer.as_mut().unwrap().flush();
+        self.add(Some(block));
+    }
+}
+
+type Lane = Stage<Ring, Reel>;
+
+/// The roadster with another mass.
+fn of_mass(mass: u32) -> String {
+    let mass = format!("sprung_mass = {mass}");
+    let lines: Vec<&str> = ROADSTER.lines().map(|line| if line.starts_with("sprung_mass") { &mass } else { line }).collect();
+    lines.join("\n")
+}
+
+fn prepared(car: &str) -> Prepared {
+    Prepared::of(car_file::parse_car(car).unwrap(), CarFile::new(car)).unwrap()
+}
+
+fn stage(car: &str) -> Lane {
+    let runner = Runner::new(prepared(car), NewTyres::Warm, Ring::new(), Reel { writer: None, file: Vec::new() }, 0);
+    let shared = Shared::new(runner.news(0), &runner);
+    Stage { runner, shared, wakes: TICK, delay: 0 }
+}
+
+fn step(stage: &mut Lane, raw: RawInput) {
+    stage.shared.orders.raw = raw;
+    stage.run_to(stage.wakes);
+}
+
+fn drive(stage: &mut Lane, ticks: u64) {
+    for tick in 0..ticks {
+        let raw = RawInput { shift_up: stage.shared.orders.raw.shift_up, ..by_stick(&stage.latest(), tick as i64) };
+        step(stage, raw);
+    }
+}
+
+fn spot(stage: &Lane) -> Spot {
+    Spot { snapshot: stage.latest(), is_automatic: true }
+}
+
+fn pause(stage: &mut Lane) {
+    stage.shared.orders.is_paused = true;
+    stage.run_to(stage.wakes + 10_000);
+    stage.shared.orders.is_paused = false;
+}
+
+fn find(reel: &Reel, from: &Spot, to: &Spot) -> Result<Lesson, NoLesson> {
+    Lesson::find(reel.recording(), FileHash::NO_FILE, Ring::new(), (from, to), |file| file.text() == ROADSTER, || true)
+}
+
+fn why_not(reel: &Reel, from: &Spot, to: &Spot) -> NoLesson {
+    match find(reel, from, to) {
+        Ok(_) => panic!("there is one"),
+        Err(why) => why,
+    }
+}
+
+fn exercise(stage: &Lane) -> super::super::ExerciseNow {
+    let PracticeNow::On(now) = stage.shared.reading(0).practice else { panic!() };
+    now
+}
+
+/// Another car gets the exercise. The attempt begins in the recorded state, to the last bit, and whoever does the same as then
+/// gets there as then. Afterwards the car is the player's own again, and the recording has all of it.
+#[test]
+fn an_attempt_begins_in_the_state_of_the_recording() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, 500);
+    // A shift by hand, or the counts of the gearbox would still be 0 at the start of the piece.
+    old.shared.orders.raw = RawInput { shift_up: 1, ..by_stick(&old.latest(), 0) };
+    let next = old.wakes;
+    old.run_to(next);
+    drive(&mut old, BEFORE);
+    assert!(old.latest().control.shift_up > 0);
+    let (from, begin) = (spot(&old), sim::hash(&old.runner.state));
+    let mut done = Vec::new();
+    for tick in 0..THROUGH {
+        done.push(RawInput { shift_up: 1, ..by_stick(&old.latest(), tick) });
+        step(&mut old, done[tick as usize]);
+    }
+    let to = spot(&old);
+    // A pause is enough for the last ticks to be there.
+    pause(&mut old);
+    let lesson = find(&old.runner.tape, &from, &to).ok().unwrap();
+    let times: Vec<u64> =
+        lesson.first.iter().map(|note| if let Note::Piece { sample, .. } = note { sample.time } else { panic!() }).collect();
+    assert!(times[0] == 0 && times[times.len() - 1] == THROUGH as u64 && times.windows(2).all(|two| two[0] < two[1]));
+
+    let heavy = of_mass(1100);
+    let mut new = stage(&heavy);
+    drive(&mut new, 700);
+    new.shared.orders.lesson = Some(Box::new(lesson));
+    for _ in 0..2700 {
+        step(&mut new, done[0]);
+        if exercise(&new).stage == (Step::Driving { ticks: 0 }) {
+            break;
+        }
+    }
+    assert!(exercise(&new).stage == (Step::Driving { ticks: 0 }) && sim::hash(&new.runner.state) == begin);
+    let first = exercise(&new).best.unwrap().ticks;
+    for raw in &done {
+        step(&mut new, *raw);
+    }
+    let last = exercise(&new).last;
+    let off = (new.latest().body.position - to.snapshot.body.position).length();
+    assert!(last.number == 1 && last.end == End::Done && last.mark.ticks.abs_diff(first) < 20 && off < 0.3, "{last:?}, {off}");
+    assert!(new.latest().gear == to.snapshot.gear);
+
+    new.shared.orders.wants_practice_end = true;
+    drive(&mut new, 500);
+    assert!(new.runner.car == car_file::parse_car(&heavy).unwrap());
+    let said = notes(&mut new);
+    let said = said.iter().filter(|note| matches!(note, Note::Practice(PracticeNote::Made(..) | PracticeNote::Ended))).count();
+    assert!(said == 2);
+    pause(&mut new);
+    let mut player = Player::new(new.runner.tape.recording(), FileHash::NO_FILE, Ring::new()).unwrap();
+    while player.advance().is_some() {}
+    assert!(player.divergence().is_none() && player.car() == &new.runner.car && player.state() == &new.runner.state);
+}
+
+/// Another car or a new drive takes the place of the exercise, and the player's own car doesn't come back later.
+#[test]
+fn whatever_ends_it_brings_the_right_car() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, BEFORE);
+    let from = spot(&old);
+    drive(&mut old, 2000);
+    let to = spot(&old);
+    pause(&mut old);
+    let heavy = of_mass(1100);
+    for is_new_car in [false, true] {
+        let mut new = stage(&heavy);
+        new.shared.orders.lesson = find(&old.runner.tape, &from, &to).ok().map(Box::new);
+        drive(&mut new, 100);
+        // Once more, so that the car of the first one isn't taken for the player's.
+        new.shared.orders.lesson = find(&old.runner.tape, &from, &to).ok().map(Box::new);
+        drive(&mut new, 100);
+        assert!(new.runner.car == car_file::parse_car(ROADSTER).unwrap());
+        let expected = if is_new_car { of_mass(1200) } else { heavy.clone() };
+        if is_new_car {
+            new.shared.orders.next_car = Some(prepared(&expected));
+        } else {
+            new.shared.orders.wants_begin = true;
+        }
+        drive(&mut new, 100);
+        assert!(new.runner.car == car_file::parse_car(&expected).unwrap());
+        assert!(new.runner.own.is_none() && new.shared.reading(0).practice == PracticeNow::Off);
+        pause(&mut new);
+        let recording = new.runner.tape.recording();
+        // A new drive's recording begins with the car, and has no reload in it.
+        assert!(recording.header().car.text() == heavy && recording.reloads().count() == if is_new_car { 3 } else { 0 });
+    }
+}
+
+#[test]
+fn each_reason_against_it() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, 2000);
+    let early = spot(&old);
+    drive(&mut old, 2000);
+    let from = spot(&old);
+    drive(&mut old, 500);
+    let soon = spot(&old);
+    drive(&mut old, 2500);
+    let to = spot(&old);
+    old.shared.orders.wants_reset = true;
+    drive(&mut old, 5000);
+    let later = spot(&old);
+    pause(&mut old);
+    let reel = &old.runner.tape;
+    assert!(find(reel, &from, &to).is_ok());
+    assert!(why_not(reel, &early, &to) == NoLesson::Refused(Refusal::JustPut));
+    assert!(why_not(reel, &from, &soon) == NoLesson::Refused(Refusal::TooClose));
+    assert!(why_not(reel, &from, &later) == NoLesson::Forgotten(Forgotten::Put));
+    let by_hand = Spot { is_automatic: false, ..to };
+    assert!(why_not(reel, &from, &by_hand) == NoLesson::Forgotten(Forgotten::Changed));
+    let mut elsewhere = from;
+    elsewhere.snapshot.body.position.x += 1.0;
+    assert!(why_not(reel, &elsewhere, &to) == NoLesson::NotThere);
+    let of = |suits: bool, is_wanted: bool, track: u64| {
+        Lesson::find(reel.recording(), FileHash(track), Ring::new(), (&from, &to), |_| suits, || is_wanted).err()
+    };
+    assert!(of(false, true, 0) == Some(NoLesson::OtherCar));
+    assert!(of(true, false, 0) == Some(NoLesson::GivenUp));
+    assert!(of(true, true, 1) == Some(NoLesson::OtherTrack));
+}
+
+/// After a reset the car often drives as after the one before, for a while. The search mustn't stay with the first run.
+#[test]
+fn the_right_one_of_two_runs_that_begin_alike() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, 3500);
+    // Another tick for the driver, and so another way. It goes on until the start would be forgotten.
+    drive(&mut old, 24_000);
+    old.shared.orders.wants_reset = true;
+    step(&mut old, RawInput::NONE);
+    drive(&mut old, 3000);
+    let from = spot(&old);
+    for tick in 3000..6000 {
+        let raw = by_stick(&old.latest(), tick);
+        step(&mut old, raw);
+    }
+    let to = spot(&old);
+    pause(&mut old);
+    assert!(find(&old.runner.tape, &from, &to).is_ok());
+}
+
+/// The ghost comes of the samples, so they have to be there before the note of the first drive.
+#[test]
+#[unconfined]
+fn the_notes_have_the_first_drive_in_order() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, BEFORE);
+    let from = spot(&old);
+    drive(&mut old, 3000);
+    let to = spot(&old);
+    pause(&mut old);
+    let lesson = find(&old.runner.tape, &from, &to).ok().unwrap();
+    let session = Session::start_in_steps(car(), None, NewTyres::Warm, Ring::new(), (), (), true).unwrap();
+    session.practise_lesson(lesson);
+    let mut notes = Vec::new();
+    for _ in 0..200 {
+        session.pass(5_000);
+        session.take_notes(&mut notes);
+        if let Some(at) = notes.iter().position(|note| matches!(note, Note::Practice(PracticeNote::Made(..)))) {
+            assert!(matches!(notes[at - 1], Note::Piece { sample, .. } if sample.time == 3000));
+            let pieces = notes[..at].iter().filter(|note| matches!(note, Note::Piece { .. })).count();
+            assert!(pieces >= 3000 / 20);
+            session.stop(&mut notes);
+            return;
+        }
+    }
+    panic!();
+}
+
+/// What the computer's driver would do, as a state and inputs: here it is a recorded drive.
+fn shown(reel: &Reel) -> (State, Vec<ControlInput>) {
+    let mut player = Player::new(reel.recording(), FileHash::NO_FILE, Ring::new()).unwrap();
+    let state = *player.state();
+    let mut inputs = Vec::new();
+    while player.advance().is_some() {
+        inputs.push(player.latest().control);
+    }
+    (state, inputs)
+}
+
+fn made(lesson: Result<Lesson, NoLesson>) -> Lesson {
+    match lesson {
+        Ok(lesson) => lesson,
+        Err(why) => panic!("{why:?}"),
+    }
+}
+
+/// It begins after the present attempt and not before, in the same car, and the drive that was shown stays the best one until
+/// an attempt is quicker. The player's own car is back afterwards all the same.
+#[test]
+fn the_next_one_waits_for_the_attempt() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, BEFORE);
+    let from = spot(&old);
+    drive(&mut old, 3000);
+    let to = spot(&old);
+    drive(&mut old, 1000);
+    pause(&mut old);
+    let reel = &old.runner.tape;
+    let (state, inputs) = shown(reel);
+    let length = to.snapshot.place.unwrap().distance - from.snapshot.place.unwrap().distance;
+    let next = |start: usize| {
+        let shown = Shown { state, inputs: &inputs, start, length: 0.8 * length, is_automatic: true };
+        Lesson::of_a_show(car_file::parse_car(ROADSTER).unwrap(), CarFile::new(ROADSTER), &Ring::new(), &shown)
+    };
+    assert!(matches!(next(1000), Err(NoLesson::Refused(Refusal::JustPut))));
+    assert!(matches!(next(6900), Err(NoLesson::NotThere)));
+
+    let heavy = of_mass(1100);
+    let mut new = stage(&heavy);
+    new.shared.orders.lesson = find(reel, &from, &to).ok().map(Box::new);
+    drive(&mut new, 3000);
+    let before = exercise(&new);
+    assert!(before.number == 1 && matches!(before.stage, Step::Driving { .. }));
+    assert!(before.start.speed == from.snapshot.body.velocity.length() && before.start.place == from.snapshot.place.unwrap());
+    notes(&mut new);
+    new.shared.orders.next_lesson = Some(Box::new(made(next(3500)).numbered(7)));
+    drive(&mut new, 100);
+    assert!(exercise(&new).start == before.start && exercise(&new).number == 1 && exercise(&new).lesson == 0);
+    // To the end of the attempt, and of what is told of it.
+    for _ in 0..1000 {
+        if exercise(&new).start != before.start {
+            break;
+        }
+        drive(&mut new, 10);
+    }
+    assert!(exercise(&new).lesson == 7);
+    assert!(exercise(&new).number == 0 && matches!(exercise(&new).stage, Step::LeadIn { .. }));
+    assert!(new.runner.car == car_file::parse_car(ROADSTER).unwrap());
+    let said = notes(&mut new);
+    let of = |note: &Note| match note {
+        Note::Practice(PracticeNote::Attempt(outcome)) => Some(outcome.end == End::Done),
+        Note::Practice(PracticeNote::Made(..)) => Some(true),
+        Note::Practice(_) => Some(false),
+        _ => None,
+    };
+    assert!(said.iter().filter_map(of).collect::<Vec<bool>>() == [true, true]);
+    let speed = exercise(&new).start.speed;
+    assert!(said.iter().any(|note| matches!(note, Note::Practice(PracticeNote::Made(_, now)) if now.lesson == 7 && now.start.speed == speed)));
+    // Slower than what was shown, and still in time.
+    let shown = exercise(&new).best.unwrap();
+    for _ in 0..20_000 {
+        if exercise(&new).number == 1 && matches!(exercise(&new).stage, Step::Over { .. }) {
+            break;
+        }
+        let raw = RawInput { throttle: 0.0, ..by_stick(&new.latest(), 0) };
+        step(&mut new, raw);
+    }
+    let now = exercise(&new);
+    assert!(now.last.end == End::Done && now.last.mark.ticks > shown.ticks && !now.last.is_best && now.best == Some(shown));
+
+    // One with another setup brings its car along. The driver's own is the one from before all of them.
+    let heavier = of_mass(1200);
+    let of_heavier = |number: u32| {
+        let shown = Shown { state, inputs: &inputs, start: 3500, length: 0.8 * length, is_automatic: true };
+        let lesson = Lesson::of_a_show(car_file::parse_car(&heavier).unwrap(), CarFile::new(&heavier), &Ring::new(), &shown);
+        Box::new(made(lesson).numbered(number))
+    };
+    new.shared.orders.next_lesson = Some(of_heavier(8));
+    drive(&mut new, 10);
+    new.shared.orders.wants_reset = true;
+    drive(&mut new, 100);
+    assert!(exercise(&new).lesson == 8 && new.runner.car == car_file::parse_car(&heavier).unwrap());
+
+    // One that isn't wanted any more goes, and no other one with it.
+    let dropped = |stage: &mut Lane| -> Vec<u32> {
+        notes(stage).iter().filter_map(|note| if let Note::Practice(PracticeNote::Dropped(number)) = note { Some(*number) } else { None }).collect()
+    };
+    new.shared.orders.next_lesson = Some(Box::new(made(next(3500)).numbered(9)));
+    new.shared.orders.unwanted = Some(8);
+    drive(&mut new, 10);
+    assert!(dropped(&mut new).is_empty());
+    new.shared.orders.next_lesson = Some(Box::new(made(next(3500)).numbered(10)));
+    drive(&mut new, 10);
+    assert!(dropped(&mut new) == [9]);
+    new.shared.orders.unwanted = Some(10);
+    drive(&mut new, 10);
+    assert!(dropped(&mut new) == [10]);
+    new.shared.orders.wants_reset = true;
+    drive(&mut new, 100);
+    assert!(exercise(&new).lesson == 8);
+
+    // One that waits goes with the exercise, also if another one comes later.
+    new.shared.orders.next_lesson = Some(Box::new(made(next(3500))));
+    drive(&mut new, 10);
+    new.shared.orders.wants_practice_end = true;
+    drive(&mut new, 100);
+    assert!(new.runner.car == car_file::parse_car(&heavy).unwrap());
+    new.shared.orders.next_lesson = Some(Box::new(made(next(3500)).numbered(11)));
+    drive(&mut new, 100);
+    assert!(dropped(&mut new) == [11]);
+    new.shared.orders.lesson = find(reel, &from, &to).ok().map(Box::new);
+    drive(&mut new, 100);
+    new.shared.orders.wants_reset = true;
+    drive(&mut new, 100);
+    assert!(exercise(&new).start == before.start);
+
+    // It is back also after an exercise that began with the button, in that very car.
+    let mut own = stage(&heavy);
+    drive(&mut own, BEFORE);
+    own.shared.orders.wants_practice = true;
+    drive(&mut own, 3000);
+    own.shared.orders.wants_practice = true;
+    drive(&mut own, 100);
+    assert!(exercise(&own).lesson == 0 && own.runner.car == car_file::parse_car(&heavy).unwrap());
+    own.shared.orders.next_lesson = Some(of_heavier(1));
+    drive(&mut own, 10);
+    own.shared.orders.wants_reset = true;
+    drive(&mut own, 100);
+    assert!(exercise(&own).lesson == 1 && own.runner.car == car_file::parse_car(&heavier).unwrap());
+    own.shared.orders.wants_practice_end = true;
+    drive(&mut own, 100);
+    assert!(own.runner.car == car_file::parse_car(&heavy).unwrap());
+}

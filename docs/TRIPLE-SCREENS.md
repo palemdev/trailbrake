@@ -1,6 +1,8 @@
 # Triple screens: one monitor in front and one on each side
 
-Status: a plan of 2026-12-27. Four independent reviewers have checked it, and what they found is worked in. The owner's decisions are still open, see section 7. Nothing is built but a mock-up.
+Status: part 1 is in `main` since 2026-12-28, by the owner's yes and without a test version, since there is nobody with three monitors yet. It is an experiment until somebody has driven it on some. Part 2 isn't begun. The plan is of 2026-12-27, and four independent reviewers had checked it. The owner had the work begin on 2026-12-28, before a tester was found. For the other two decisions in section 7, it follows the proposals until the owner says otherwise.
+
+What is in the program now, and what was measured, is in section 8.
 
 ## Overview
 
@@ -65,7 +67,7 @@ The picture's height follows from the window. The page says what the measures as
 - **As real means less height.** At 65 cm, a monitor of 27 inches is 29° high, but the cockpit now shows 56°. So one sees no steering wheel, and all looks larger and slower. That is how sims do it, and it is what makes distances and speed feel right.
 - **"View" widens it, at a price.** At 60% it shows 47° and the dashboard, as if one sat closer. The pictures still join at the frames, but from the real seat, lines bend there, and more so with a larger angle. That is so with every picture that isn't as real.
 - **The measures count in the cockpit and on the bonnet.** There the view no longer widens with speed. Every other camera keeps its own angle for the middle monitor, and the sides follow from it.
-- **No picture looks further round than 120°.** At the first settings the sides end at 74°, and with large monitors close by at about 100°. Only a small "View" or odd measures lead beyond 120°. Then the game turns the sides in less, and the page says so. The eyes also count as no nearer than 0.4 times the width.
+- **No picture looks further round than 120°.** At the first settings the sides end at 74°, and with large monitors close by at about 100°. Only a small "View" or odd measures lead beyond 120°. Then the game turns the sides in less, and the page says so. The eyes also count as no nearer than 0.4 times the width, and the page says that too.
 - **Display, mirror, radar, pages, notices and the graphics for viewers** are on the middle monitor, at the size that they have on one. When a page dims the world, it dims the sides too.
 - **Fullscreen** covers all three monitors with Surround or Eyefinity, as now. From part 2 on, it also does on Windows without them.
 
@@ -180,3 +182,20 @@ The times are an agent's, on a PC that isn't busy, and estimates. The mirror tou
 | 1. How much? | Part 1 now, and part 2 once a tester on Windows needs it and can try it. Until then, players use Surround, Eyefinity or a window pulled across. | Both at once. Everybody on Windows gets it without setting anything up, but that code first runs on a stranger's PC. |
 | 2. When does the work begin? | Once somebody with three monitors has answered. Nobody else can say whether it feels right. | Now, and release it as an experiment |
 | 3. The view at first | As real, as other sims do it, with "View" to widen it | 60%, which shows the dashboard as today, but bends lines at the frames |
+
+## 8. What was built
+
+- **To use it:** Settings, Display, "Monitors: Three". Below that, "Measures of the monitors" opens the page. The window has to lie across all three monitors, with Surround or Eyefinity, or pulled there.
+- **Measured** on the RTX 3080 at Medium with 5760x1080, by `--measure --size 5760x1080 --three`, on 2026-12-28. The worst place is a camera beside the forest, with a long lens. The measures were those that the settings begin with.
+
+| | One monitor | Three | Limit |
+|---|---|---|---|
+| Graphics card, over a lap, median | 0.76 ms | 1.85 ms | |
+| Graphics card, worst place, median | 2.30 ms | 4.18 ms | 5 ms |
+| Graphics card, from the cockpit among eleven cars | 1.44 ms | 2.67 ms | 5 ms |
+| Processor for the lists and the display, worst place, median | 0.59 ms | 0.74 ms | 2 ms |
+
+- **With one monitor,** 20 pictures of the GT3 and the touring car are the same to the last bit as before the change, and those of `tools/looks` show no difference.
+- **The cabins** of all three cars were looked at up to 120° to each side, and nothing is missing there.
+- **Checks:** the part `monitors` of `game/check.sh` takes 9 s beside the others, and `tools/looks` has the picture `three`.
+- **Not tried by anybody:** real monitors, Surround, Eyefinity, and Windows.

@@ -1,13 +1,13 @@
 //! What changes in a race.
 
 use sim::{Observer, Presence, State, Together};
-use stewards::Stewards;
+use stewards::{Points, Stewards};
 use tb_types::{ControlInput, Snapshot, TrackPoint};
 
 use super::digest::Digest;
 use super::progress::Progress;
 use super::race::RESULTS_AFTER;
-use super::rules::Judged;
+use super::rules::{Counted, Judged};
 use super::Wish;
 
 /// A third fault within so many ticks puts a car out, as it ends a single drive.
@@ -55,6 +55,9 @@ pub enum Fate {
     Finished(Finish),
     /// Off the road for good.
     Out,
+    /// It got the black flag in this tick. Nobody can touch it any more, and `BLACK_FLAG` later it is taken off the road.
+    /// Its progress stays as it was.
+    Disqualified { since: u64 },
 }
 
 /// One car in the race.
@@ -97,13 +100,22 @@ impl Runner {
         self.penalty
     }
 
+    /// Whether it is neither in the race any more nor on its way off the road.
+    pub(super) fn is_done(&self) -> bool {
+        match self.fate {
+            Fate::Finished(_) | Fate::Out | Fate::Empty => true,
+            Fate::Disqualified { .. } => !self.is_on_road,
+            Fate::Held | Fate::Racing | Fate::Waiting { .. } => false,
+        }
+    }
+
     pub fn place(&self) -> Option<TrackPoint> {
         self.snapshot.place
     }
 
     pub(super) fn fault(&mut self, tick: u64) {
         self.is_on_road = false;
-        if matches!(self.fate, Fate::Finished(_)) {
+        if matches!(self.fate, Fate::Finished(_) | Fate::Disqualified { .. }) {
             return;
         }
         let is_third = self.recent_faults[0].is_some_and(|first| tick - first <= FAULT_WINDOW);
@@ -136,6 +148,7 @@ pub struct Field {
     pub(super) length: f64,
     /// Only with the rules on.
     pub(super) judged: Option<Judged>,
+    pub(super) counted: Option<Counted>,
 }
 
 impl Field {
@@ -159,6 +172,7 @@ impl Field {
             order,
             length,
             judged: None,
+            counted: None,
         }
     }
 
@@ -201,7 +215,7 @@ impl Field {
 
     /// The places of all cars from the first to the last. Finished cars go by their laps and then by their time
     /// with its penalties, others by their progress. One that still drives is ahead of a finished one if it will have more
-    /// laps at the line. Those that are out come last, by progress.
+    /// laps at the line. Those that are out come after them by progress, and the disqualified ones last.
     pub fn order(&self) -> &[usize] {
         &self.order
     }
@@ -221,14 +235,23 @@ impl Field {
         self.judged.as_ref().map(|judged| judged.stewards())
     }
 
+    /// Everybody's incident points, if the rules are on.
+    pub fn points(&self) -> Option<&Points> {
+        self.counted.as_ref().map(|counted| counted.points())
+    }
+
+    fn is_disqualified(&self, place: usize) -> bool {
+        matches!(self.runners.get(place), Some(Runner { fate: Fate::Disqualified { .. }, .. }))
+    }
+
     /// Whether the car is see-through and has a reason for it. Without one, it only waits for room to be solid again.
     pub fn has_reason(&self, place: usize) -> bool {
-        self.stewards().is_some_and(|stewards| stewards.reasons(place).any())
+        self.is_disqualified(place) || self.stewards().is_some_and(|stewards| stewards.reasons(place).any())
     }
 
     /// Whether others drive through this car, by the rules.
     pub fn is_see_through(&self, place: usize) -> bool {
-        self.stewards().is_some_and(|stewards| stewards.is_see_through(place))
+        self.is_disqualified(place) || self.stewards().is_some_and(|stewards| stewards.is_see_through(place))
     }
 
     /// Over all that the next tick goes by.
@@ -251,6 +274,7 @@ impl Field {
                     [4, ticks, past.to_bits(), laps as u64].iter().for_each(|word| digest.add(*word));
                 }
                 Fate::Out => digest.add(5),
+                Fate::Disqualified { since } => [7, since].iter().for_each(|word| digest.add(*word)),
             }
             digest.add(*is_on_road as u64 + 2 * self.has_left[place] as u64);
             progress.words().iter().for_each(|word| digest.add(*word));
@@ -264,6 +288,8 @@ impl Field {
             digest.add(sim::hash(&self.states[place]));
         }
         self.judged.iter().flat_map(|judged| judged.words()).for_each(|word| digest.add(word));
+        // `raced` and the rest come from the field.
+        self.counted.iter().flat_map(|counted| counted.points().words()).for_each(|word| digest.add(word));
         digest.value()
     }
 
@@ -282,7 +308,7 @@ impl Field {
             }
             (Wish::PutBack | Wish::Away, _) => {}
             (Wish::Leave, fate) => {
-                if !matches!(fate, Fate::Finished(_)) {
+                if !matches!(fate, Fate::Finished(_) | Fate::Disqualified { .. }) {
                     runner.fate = Fate::Out;
                 }
                 runner.is_on_road = false;

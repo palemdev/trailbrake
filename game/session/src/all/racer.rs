@@ -5,7 +5,7 @@
 //! alone counts there.
 
 use math::{smooth_step, Vec3};
-use race::{Fate, Field, Finish, Flag, Level, Order, Outing, Phase, Ruling, Wish, MOST_CARS};
+use race::{Charge, Fate, Field, Finish, Flag, Level, Order, Outing, Phase, Ruling, Wish, MOST_CARS};
 use racecraft::Contest;
 use tb_types::{LapTimes, RawInput, Snapshot};
 use timing::{Details, Timer};
@@ -49,6 +49,8 @@ pub struct Standing {
     pub metres: f64,
     /// All its penalties together in s. None on a server.
     pub penalty: u32,
+    /// Its incident points. None on a server.
+    pub points: u32,
 }
 
 impl Standing {
@@ -74,6 +76,12 @@ pub struct RulesNow {
     pub ruling: Option<Ruling>,
     /// Time gained costs seconds.
     pub has_penalties: bool,
+    /// What the player got points for last.
+    pub charge: Option<Charge>,
+    /// So many points are too many, or 0 if none are counted.
+    pub limit: u32,
+    /// The player has the black flag, and is still on the road.
+    pub has_black_flag: bool,
 }
 
 impl RulesNow {
@@ -84,6 +92,9 @@ impl RulesNow {
         outing: Outing::None,
         ruling: None,
         has_penalties: false,
+        charge: None,
+        limit: 0,
+        has_black_flag: false,
     };
 
     fn of(field: &Field, level: Level, player: usize) -> RulesNow {
@@ -96,6 +107,9 @@ impl RulesNow {
             outing: if is_racing { stewards.outing(player) } else { Outing::None },
             ruling: last_about(stewards.rulings(), player),
             has_penalties: level == Level::Penalties,
+            charge: field.points().and_then(|points| points.last(player)).copied(),
+            limit: field.points().map_or(0, |points| points.limit()),
+            has_black_flag: runner.is_on_road() && matches!(runner.fate(), Fate::Disqualified { .. }),
         }
     }
 }
@@ -143,7 +157,13 @@ impl RaceNow {
         let mut order = [None; MOST_CARS];
         for (row, &number) in order.iter_mut().zip(field.order()) {
             let runner = &field.runners()[number];
-            *row = Some(Standing { number, fate: runner.fate(), metres: runner.progress().metres(), penalty: runner.penalty() });
+            *row = Some(Standing {
+                number,
+                fate: runner.fate(),
+                metres: runner.progress().metres(),
+                penalty: runner.penalty(),
+                points: field.points().map_or(0, |points| points.of(number)),
+            });
         }
         RaceNow {
             phase: field.phase(),
@@ -179,6 +199,11 @@ impl RaceNow {
     /// The player's.
     pub fn fate(&self) -> Fate {
         self.standings().find(|car| car.number == self.player).map_or(Fate::Empty, |car| car.fate)
+    }
+
+    /// The player's.
+    pub fn points(&self) -> u32 {
+        self.standings().find(|car| car.number == self.player).map_or(0, |car| car.points)
     }
 }
 
@@ -256,6 +281,7 @@ impl<T: RaceTape> Racer<T> {
             last_jump: self.last_jump,
             reloads: 0,
             has_rolled_over: is_there && sim::has_rolled_over(&field.states()[self.player]),
+            has_car: is_there,
             race: Some(RaceNow::of(&self.contest, self.player)),
             practice: PracticeNow::Off,
             has_no_pause: false,
@@ -342,7 +368,12 @@ impl<T: RaceTape> Engine for Racer<T> {
     /// Nobody drives a car that waits beside the road or is out, and after the race a driver has the player's.
     fn car(&self) -> CarNow {
         let field = self.contest.field();
-        let is_there = matches!(field.runners()[self.player].fate(), Fate::Held | Fate::Racing | Fate::Finished(_));
+        let runner = &field.runners()[self.player];
+        let is_there = match runner.fate() {
+            Fate::Held | Fate::Racing | Fate::Finished(_) => true,
+            Fate::Disqualified { .. } => runner.is_on_road(),
+            Fate::Empty | Fate::Waiting { .. } | Fate::Out => false,
+        };
         let is_driven = is_there && !field.are_results_open() && !self.is_over();
         let Snapshot { epoch, rack_force, .. } = self.latest;
         let feel = if is_driven { Some(Feel { rack_force, speed: speed_of(&self.latest) }) } else { None };

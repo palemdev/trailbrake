@@ -266,7 +266,7 @@ impl Host {
             }
             let runner = &running.field().runners()[place];
             let fate = match runner.fate() {
-                race::Fate::Out | race::Fate::Empty => Fate::Out,
+                race::Fate::Out | race::Fate::Empty | race::Fate::Disqualified { .. } => Fate::Out,
                 race::Fate::Finished(finish) => Fate::Finished { ticks: finish.ticks, laps: finish.laps },
                 _ => Fate::Racing,
             };

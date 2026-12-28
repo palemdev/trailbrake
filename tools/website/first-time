@@ -1,0 +1,115 @@
+#!/bin/bash
+# Prepares a machine with Ubuntu for tools/website/deploy, in steps. An administrator runs it there as root. Each step
+# needs the owner's go-ahead, and doing one again does no harm.
+#
+#   first-time install ["PUBLIC SSH KEY"]   nginx, certbot and the user `website`. Opens nothing to the outside.
+#   first-time open                         opens ports 80 and 443 in the firewall
+#   first-time certificate                  gets the certificate from Let's Encrypt, whose terms this accepts. The domain
+#                                           has to lead to this machine by then, and the ports have to be open.
+#   first-time close                        closes the two ports again
+#   first-time state                        only looks
+#
+# It needs the folder nginx beside it. From a checkout, with the administrator's way to the machine:
+#
+#   tar -C tools/website -cz first-time nginx | ssh root@HOST 'cd "$(mktemp -d)" && tar -xz && ./first-time install'
+#
+# `website` owns nothing but /opt/trailbrake-website, and can log in only with that key, or not at all without one. Root
+# never writes in there, since a link in it could lead anywhere. nginx is for this site alone: on a machine that has other
+# sites already, `install` stops.
+set -euo pipefail
+usage() { sed -n '2,22s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+stop() { echo "first-time: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || usage
+cd "$(dirname "$(realpath "$0")")"
+place=/opt/trailbrake-website
+settings=/etc/nginx/trailbrake-website
+ours=/var/lib/trailbrake-website # for the certificate's proof, and there as soon as `install` has begun
+certificate=/etc/letsencrypt/live/trailbrake.gg/fullchain.pem
+
+# Puts the configuration in place, with the certificate if there is one, and takes it back if nginx doesn't like it.
+configure() {
+    local kept
+    kept=$(mktemp -d)
+    cp -a /etc/nginx/. "$kept"
+    install -d -m 755 "$settings"
+    install -m 644 nginx/common.conf nginx/certificate.conf "$settings"
+    if [ -e "$certificate" ]; then
+        install -m 644 nginx/open.conf "$settings/site.conf"
+    else
+        install -m 644 nginx/closed.conf "$settings/site.conf"
+    fi
+    install -m 644 nginx/nginx.conf /etc/nginx/nginx.conf
+    # A port that something else has already shows only at the start.
+    if ! nginx -t -q || ! systemctl restart nginx; then
+        rm -rf "$settings"
+        cp -a "$kept/." /etc/nginx/
+        rm -rf "$kept"
+        systemctl restart nginx || echo "first-time: nginx DOESN'T RUN with the configuration before either" >&2
+        stop "nginx doesn't start with the configuration, so the one before is back"
+    fi
+    rm -rf "$kept"
+    systemctl enable -q nginx
+}
+
+firewall_is_on() { ufw status 2> /dev/null | grep -q '^Status: active'; }
+
+case "${1:-}" in
+install)
+    [ $# -le 2 ] || usage
+    [ $# = 1 ] || [[ $2 =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa)\ [A-Za-z0-9+/=]+(\ [^\"]*)?$ ]] || stop "that isn't a public key"
+    firewall_is_on || stop "the firewall ufw is off, so strangers could reach the web server at once"
+    ! ufw status | grep -qE '^(([0-9:]+,)*(80|443)[,/ ]|Nginx|WWW).*ALLOW' || [ -e "$ours" ] || stop "the firewall lets port 80 or 443 through already"
+    if [ ! -e "$ours" ]; then
+        [ -z "$(ss -Htln 'sport = :80 or sport = :443')" ] || stop "something here listens on port 80 or 443 already"
+        [ ! -e /etc/nginx/nginx.conf ] || stop "nginx is here already, and may serve other sites"
+    fi
+    install -d -m 755 "$ours"
+    # Ubuntu starts nginx as soon as it is installed, with a page of its own. The ports are closed, but it isn't needed.
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -q
+    apt-get install -qy --no-install-recommends nginx-light certbot curl
+    id website > /dev/null 2>&1 || useradd --system --no-create-home --home-dir /home/website --shell /bin/bash website
+    install -d -o website -g website -m 755 "$place"
+    if [ $# = 2 ]; then
+        # Root's own, so that whoever has the key can't let others in, or lead root elsewhere with a link.
+        install -d -o root -g root -m 755 /home/website
+        rm -rf /home/website/.ssh
+        install -d -m 755 /home/website/.ssh
+        echo "restrict $2" > /home/website/.ssh/authorized_keys
+        chmod 644 /home/website/.ssh/authorized_keys
+    fi
+    # A flood of visitors stays harmless.
+    install -d /etc/systemd/system/nginx.service.d
+    printf '[Service]\nNice=10\nCPUWeight=20\nCPUQuota=50%%\nMemoryMax=256M\n' > /etc/systemd/system/nginx.service.d/trailbrake.conf
+    systemctl daemon-reload
+    configure
+    echo "first-time: ready for tools/website/deploy. This opened no port"
+    ;;
+open)
+    ufw allow 80/tcp comment 'Trailbrake website'
+    ufw allow 443/tcp comment 'Trailbrake website'
+    echo "first-time: open. Strangers get $(readlink "$place/current" || echo "an empty answer until deploy --approved")"
+    ;;
+close)
+    ufw delete allow 80/tcp
+    ufw delete allow 443/tcp
+    ;;
+certificate)
+    [ -e "$settings" ] || stop "run install first"
+    # certbot looks twice a day whether it has to be renewed, and nginx reads the new one then.
+    systemctl enable -q --now certbot.timer
+    certbot certonly --webroot -w "$ours" -d trailbrake.gg -d www.trailbrake.gg \
+        --non-interactive --agree-tos --register-unsafely-without-email --keep-until-expiring \
+        --deploy-hook 'systemctl reload nginx'
+    configure
+    echo "first-time: https://trailbrake.gg has its certificate"
+    ;;
+state)
+    systemctl is-active nginx || true
+    readlink "$place/current" || echo "no version of the site is online"
+    [ -e "$certificate" ] && openssl x509 -noout -enddate -in "$certificate" || echo "no certificate yet"
+    firewall_is_on || stop "the firewall is off"
+    ufw status | grep -E '^(80|443)/' || echo "ports 80 and 443 are closed"
+    ;;
+*) usage ;;
+esac

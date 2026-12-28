@@ -1,0 +1,24 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "approach",
+    test_deps = ["//sim/car_file"],
+    deps = [
+        "//sim/driver",
+        "//sim/elementary",
+        "//sim/math",
+        "//sim/racecraft",
+        "//sim/sim",
+        "//sim/track",
+        "//sim/tyre",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":approach",
+    o3 = True,
+    proved = False,
+)

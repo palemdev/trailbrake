@@ -4,8 +4,7 @@
 use math::{Mat3, Mat4, Quat, UP, Vec3, clamp, vec3};
 use tb_types::{Draw, Mesh, Quality};
 
-use super::camera::{Eye, Lens};
-use super::scenery::is_seen;
+use super::screens::{Views, NOWHERE};
 use super::shadows::Shadows;
 
 /// So many shapes has each kind, from near to far.
@@ -61,7 +60,8 @@ const LOW_CHANGES: [f64; DISTANCES - 1] = [14.0, 75.0];
 const FADE: f64 = 0.12;
 /// `Lens::pixels` of a picture of 1080 rows at the usual angle. A mirror has fewer, so its trees change earlier.
 const USUAL_PIXELS: f64 = 540.0 * USUAL;
-/// How near a zoomed camera brings things, as a share of their distance, from where on it counts as a long lens.
+/// How near a zoomed camera brings things, as a share of their distance, from where on it counts as a long lens. A
+/// real monitor doesn't, however narrow it is from where the driver sits.
 const LONG_LENS: f64 = 0.5;
 
 /// What a level of quality makes of trees.
@@ -124,18 +124,20 @@ struct Shown<'a> {
     faded: f64,
 }
 
-/// Those that the camera sees, and those that throw a shadow on what it sees. In a mirror there are no `shadows`, since
+/// Those that the cameras see, and those that throw a shadow on what they see. In a mirror there are no `shadows`, since
 /// those are thrown already.
 pub(super) fn draws(
     draws: &mut Vec<Draw>,
     woods: &Woods,
     quality: Quality,
-    eye: &Eye,
-    lens: &Lens,
+    views: &Views,
     shadows: Option<&Shadows>,
 ) {
+    let lens = &views.lens;
     let detail = Detail::of(quality);
     let zoom = match shadows {
+        // However far it sees to each side, trees are as large in a headset as they are.
+        Some(_) if views.is_worn() => 1.0,
         Some(_) => USUAL / lens.upward.max(1e-6),
         None => USUAL_PIXELS / lens.pixels.max(1.0),
     };
@@ -146,43 +148,47 @@ pub(super) fn draws(
             continue;
         }
         let (height, reach) = (kind.height * tree.size, kind.reach * tree.size);
-        let place = tree.foot - eye.position;
+        let place = tree.foot - views.eye.position;
         let middle = place + UP * (0.5 * height);
         let radius = (0.25 * height * height + reach * reach).sqrt();
-        let mut flags = match shadows {
+        let mut maps = match shadows {
             Some(shadows) => shadows.flags(tree.foot + UP * (0.5 * height), radius),
             None => 0,
         };
-        let is_unseen = !is_seen(eye, lens, middle, radius);
-        if is_unseen {
-            if flags == 0 {
-                continue;
-            }
-            flags |= Draw::UNSEEN;
+        let hidden = views.hidden(middle, radius);
+        if hidden == NOWHERE && maps == 0 {
+            continue;
         }
         let distance = middle.length();
         let heights = distance / height.max(0.1);
         let mut add = |flags: u32, shape: usize, faded: f64| {
             shown.push(Shown { tree, kind, place, distance, flags, shape, faded });
         };
-        if zoom < LONG_LENS && flags != 0 {
+        if zoom < LONG_LENS && !views.is_measured && maps != 0 {
             // Far off through a long lens, more than a thousand trees throw shadows around the car, so simple ones have to
             // do. In the furthest map, whose texels are 40 cm wide, the flat shape does too.
-            let simple = if flags & detail.fine_maps != 0 { 1 } else { DISTANCES - 1 };
+            let simple = if maps & detail.fine_maps != 0 { 1 } else { DISTANCES - 1 };
             if kind.meshes[simple].is_some() {
-                add(flags | Draw::UNSEEN, simple, 0.0);
+                add(maps | NOWHERE, simple, 0.0);
             }
-            flags = 0;
+            maps = 0;
         }
-        if !is_unseen || flags != 0 {
+        if hidden != NOWHERE || maps != 0 {
             if let Some((shape, faded)) = shape_at(kind, heights, zoom, &detail) {
-                add(flags, shape, faded);
+                if maps != 0 && hidden != NOWHERE && hidden & Draw::UNSEEN != 0 {
+                    // Only a side shows it. Its shadow goes to those of all others that the camera itself doesn't see.
+                    add(hidden, shape, faded);
+                    add(maps | NOWHERE, shape, faded);
+                } else {
+                    add(maps | hidden, shape, faded);
+                }
             }
         }
     }
+    let is_unseen = |flags: u32| flags & NOWHERE == NOWHERE;
     // The nearest ones come first, since they hide the others. Those that aren't seen come last, since they would break
     // up the rows of equal draws, which the backend draws at once.
-    shown.sort_by(|a, b| (a.flags & Draw::UNSEEN).cmp(&(b.flags & Draw::UNSEEN)).then(a.distance.total_cmp(&b.distance)));
+    shown.sort_by(|a, b| is_unseen(a.flags).cmp(&is_unseen(b.flags)).then(a.distance.total_cmp(&b.distance)));
     let mut lists: Vec<Vec<Draw>> = vec![Vec::new(); woods.kinds.len() * DISTANCES];
     for (number, Shown { tree, kind, place, flags, shape, faded, .. }) in shown.into_iter().enumerate() {
         if number == FIRST || number == SECOND {
@@ -200,14 +206,14 @@ pub(super) fn draws(
         if shape + 1 < DISTANCES && kind.meshes[shape + 1].is_none() {
             // A low one that ends. Its shadow goes before all of it has gone.
             let solid = 1.0 - faded;
-            add(shape, solid, if solid < 0.5 { flags & Draw::UNSEEN } else { flags });
-        } else if faded <= 0.0 || flags & Draw::UNSEEN != 0 {
+            add(shape, solid, if solid < 0.5 { flags & NOWHERE } else { flags });
+        } else if faded <= 0.0 || is_unseen(flags) {
             // Shadows don't fade.
             add(shape, 1.0, flags);
         } else {
             // The next one comes before this one goes, so that the sky never shows through both.
             add(shape, (2.0 - 2.0 * faded).min(1.0), flags);
-            add(shape + 1, (2.0 * faded).min(1.0), 0);
+            add(shape + 1, (2.0 * faded).min(1.0), flags & NOWHERE);
         }
     }
     finish(&mut lists, draws);

@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+// Drives the demo's page in a hidden, silent Chromium, and in Firefox if there is one. Takes about 20 s. Before a release:
+//
+//   tools/web/build && tools/website/build && tools/web/check [--pictures FOLDER]
+//
+// It finds what the game's own checks can't: that the page, its rules and its packed files fit together, that the program
+// starts and draws in each browser, that keys, the full screen and the pause work there, and that a fault is told.
+// TRAILBRAKE_FIREFOX names a Firefox that isn't installed for everybody. It needs Node 22 or later.
+import {spawn, spawnSync} from "node:child_process";
+import {existsSync, mkdirSync} from "node:fs";
+import {dirname, join} from "node:path";
+import {fileURLToPath} from "node:url";
+import {chromium, firefox, wait} from "./browser.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url)), top = join(here, "../..");
+if (!process.env.TRAILBRAKE_HIDDEN) {
+  // Never a window on the desktop.
+  const {status} = spawnSync(join(top, "tools/offscreen"), ["--beside", process.argv[1], ...process.argv.slice(2)], {stdio: "inherit", env: {...process.env, TRAILBRAKE_HIDDEN: "1"}});
+  process.exit(status ?? 1);
+}
+const pictures = process.argv[2] === "--pictures" ? process.argv[3] : undefined;
+if (process.argv.length > 2 && !pictures) { console.error("tools/web/check [--pictures FOLDER]"); process.exit(2); }
+if (!existsSync(join(top, "target/website/drive.html"))) { console.error("check: first run tools/web/build and tools/website/build"); process.exit(2); }
+if (pictures) mkdirSync(pictures, {recursive: true});
+const found = name => spawnSync("which", [name], {encoding: "utf8"}).stdout.trim();
+
+const until = async (what, seconds, ask) => {
+  for (const end = Date.now() + seconds * 1000; ;) {
+    const got = await ask();
+    if (got) return got;
+    if (Date.now() > end) throw new Error(`${what}: not within ${seconds} s`);
+    await wait(100);
+  }
+};
+const must = (is, what) => { if (!is) throw new Error(what); };
+
+const drive = async (name, page, port) => {
+  const url = `http://localhost:${port}/drive.html`;
+  const at = id => `document.getElementById("${id}")`;
+  const show = async part => { if (pictures) await page.picture(join(pictures, `${name}-${part}.png`)); };
+  const press = async id => {
+    const [x, y] = await page.evaluate(`(() => { const r = ${at(id)}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    await page.click(x, y);
+  };
+  const tap = async code => { await page.key(code, true); await wait(60); await page.key(code, false); };
+  // How much of the picture changes within a quarter of a second. It stands still in a pause. The game has asked for its next
+  // image already, so it draws before this looks, and the browser hasn't taken the image away yet.
+  const moves = () => page.evaluate(`new Promise(go => { const c = ${at("canvas")}, s = document.createElement("canvas"); s.width = 160; s.height = 90;
+    const d = s.getContext("2d", {willReadFrequently: true}), of = () => { d.drawImage(c, 0, 0, 160, 90); return d.getImageData(0, 0, 160, 90).data; };
+    requestAnimationFrame(() => { const one = of(); setTimeout(() => requestAnimationFrame(() => { const two = of(); let n = 0;
+      for (let i = 0; i < one.length; i += 4) n += Math.abs(one[i] - two[i]) + Math.abs(one[i + 1] - two[i + 1]) > 12; go(n / 14400); }), 250); }); })`);
+  const watch = () => page.evaluate(`(document.addEventListener("securitypolicyviolation", e => console.log("error: refused by the page's rules: " + e.violatedDirective + " " + e.blockedURI)), true)`);
+
+  await page.open(url);
+  await until("the button", 5, () => page.evaluate(`!!${at("start")} && !${at("start")}.hidden`));
+  await watch();
+  await show("before");
+  // A file that doesn't come at first is asked for again, and what then comes is used.
+  await page.evaluate(`(() => { const real = fetch; let missed = 0; window.fetch = (...all) => missed++ ? real(...all) : Promise.reject(new Error("a planted fault")); return true; })()`);
+  const from = Date.now();
+  await press("start");
+  await until("the game", 15, async () => { must(!/couldn't/.test(await page.evaluate(`${at("told")}.textContent`)), "the page says that it couldn't start"); return page.evaluate(`!${at("canvas")}.hidden`); });
+  const took = Date.now() - from;
+  await page.key("KeyW", true);
+  await wait(3000);
+  await show("driving");
+  must(await moves() > 0.05, "the car doesn't drive, or nothing is drawn");
+  const sizes = () => page.evaluate(`(() => { const c = ${at("canvas")}, r = c.getBoundingClientRect(); return [c.width, c.height, Math.round(r.width * devicePixelRatio), Math.round(r.height * devicePixelRatio), innerWidth]; })()`);
+  const fits = ([w, h, wide, high]) => Math.abs(w - wide) < 3 && Math.abs(h - high) < 3;
+  must(fits(await sizes()), `the picture has another size than its place: ${await sizes()}`);
+
+  if (name === "chromium") {
+    await press("whole");
+    await until("the full screen", 3, async () => { const all = await sizes(); return await page.evaluate("!!document.fullscreenElement") && fits(all) && Math.abs(all[2] - all[4]) < 3; });
+    await wait(500);
+    await show("full-screen");
+    must(await moves() > 0.05, "the car stops in the full screen");
+    await page.evaluate("document.exitFullscreen().then(() => true)");
+  } else {
+    // A hidden Firefox never counts as the active window, and gets no full screen.
+    console.log("check: Firefox: its full screen isn't tried");
+    await tap("Escape");
+  }
+  await until("the pause", 3, async () => await moves() < 0.002);
+  await show("paused");
+  must(fits(await sizes()), "the picture kept the size of the full screen");
+  await page.key("KeyW", false);
+  await tap("Escape");
+  await page.key("KeyW", true);
+  await until("going on after a pause", 3, async () => await moves() > 0.02);
+  // Nor does it tell the canvas that it has lost the keys.
+  await page.evaluate(`(${at("canvas")}.${name === "chromium" ? "blur()" : 'dispatchEvent(new Event("blur"))'}, true)`);
+  await until("the pause when somebody clicks elsewhere", 3, async () => await moves() < 0.002);
+  await page.key("KeyW", false);
+
+  await page.evaluate(`(Module.print("Lap of 131.258 s, valid"), true)`);
+  must((await page.evaluate(`${at("news")}.textContent`)).startsWith("A lap of 2:11.2"), "the page doesn't tell of a lap");
+  await page.evaluate(`(${at("canvas")}.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext(), true)`);
+  await until("a word about the lost graphics card", 5, async () => /graphics card/.test(await page.evaluate(`${at("told")}.textContent`)));
+  await show("lost");
+  const faults = page.said.filter(line => /^error|refused/.test(line));
+  must(!faults.length, faults.join("\n"));
+  return took;
+};
+
+// The page itself says when a browser can't do it.
+const refuse = async (page, port) => {
+  await page.open(`http://localhost:${port}/drive.html`);
+  await wait(500);
+  must(/can't draw|no 3D/.test(await page.evaluate(`document.getElementById("told").textContent`)) && await page.evaluate(`document.getElementById("start").hidden`),
+    "a browser without WebGL2 still gets the button");
+  must(await page.evaluate(`document.querySelector("#cover video")?.readyState > 1`), "a browser without WebGL2 doesn't get the film");
+};
+
+// A window counts as active only on a desktop with a keyboard, and a browser gives the full screen to no other.
+const keyboard = spawn("wtype", ["-s", "120000", "-k", "Shift_L"], {stdio: "ignore"});
+keyboard.on("error", () => { console.error("check: wtype is missing, which stands in for a keyboard"); process.exit(2); });
+const server = spawn(join(here, "serve"), ["0"], {stdio: ["ignore", "pipe", "inherit"]});
+const port = await new Promise(go => server.stdout.once("data", data => go(/localhost:(\d+)/.exec(data)[1])));
+let failed = false;
+const one = async (name, start, work) => {
+  let page;
+  try {
+    page = await start();
+    const took = await work(page);
+    console.log(`check: ${name}: ok${took ? `, on the road ${(took / 1000).toFixed(1)} s after the press` : ""}`);
+  } catch (error) {
+    failed = true;
+    console.error(`check: ${name}: FAILED: ${error.message}\n${(page?.said ?? []).slice(-15).join("\n")}`);
+    await page?.picture(join(top, `target/web/failed-${name.replaceAll(" ", "-")}.png`)).catch(() => {});
+  }
+  await page?.end();
+};
+const program = found("chromium") || found("google-chrome");
+const fox = process.env.TRAILBRAKE_FIREFOX || found("firefox");
+if (!program) { console.error("check: there is no Chromium"); failed = true; }
+// One after the other, since only one window at a time has the keys.
+if (program) await one("Chromium", () => chromium(program), page => drive("chromium", page, port));
+if (fox) await one("Firefox", () => firefox(fox), page => drive("firefox", page, port));
+else console.log("check: Firefox: left out, since there is none");
+if (program) await one("without WebGL2", () => chromium(program, ["--disable-3d-apis"]), page => refuse(page, port));
+server.kill();
+keyboard.kill();
+process.exit(failed ? 1 : 0);

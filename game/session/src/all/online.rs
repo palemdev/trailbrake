@@ -179,23 +179,25 @@ impl Online {
             has_rolled_over: self.guest.as_ref().is_some_and(|guest| {
                 guest.has_car() && guest.place().and_then(|place| guest.state(place)).is_some_and(sim::has_rolled_over)
             }),
+            has_car: self.seen_car().is_some(),
             race: self.race(),
             practice: PracticeNow::Off,
             has_no_pause: self.is_caster || self.seen.0.is_some(),
         }
     }
 
-    /// The car in the middle of the picture.
+    /// What is in the middle of the picture. Without a car, that is one that stands at the start.
     fn picture(&self) -> &Snapshot {
-        let Some(guest) = &self.guest else { return &self.standing };
-        if self.is_caster {
-            return &self.standing;
-        }
+        self.seen_car().unwrap_or(&self.standing)
+    }
+
+    /// The player's car, also if it has only just gone, or the one that is followed.
+    fn seen_car(&self) -> Option<&Snapshot> {
+        let guest = self.guest.as_ref().filter(|_| !self.is_caster)?;
         if self.missing < GAP {
-            return guest.own();
+            return Some(guest.own());
         }
-        let followed = guest.others().find(|other| Some(other.place) == self.followed);
-        followed.map_or(&self.standing, |other| other.snapshot)
+        guest.others().find(|other| Some(other.place) == self.followed).map(|other| other.snapshot)
     }
 
     /// Whom to look at. It stays with one car as long as that is there.
@@ -250,7 +252,7 @@ impl Online {
         let cars = if is_race { places(board, guest.standings()) } else { Vec::new() };
         for (row, (place, metres)) in order.iter_mut().zip(cars) {
             let fate = board.player(place).map_or(Fate::Empty, fate);
-            *row = Some(Standing { number: place, fate, metres, penalty: 0 });
+            *row = Some(Standing { number: place, fate, metres, penalty: 0, points: 0 });
         }
         let time = guest.tick().saturating_sub(board.go_at);
         let player = guest.place().unwrap_or(NOBODY);
@@ -273,6 +275,9 @@ impl Online {
             is_wrong_way,
             is_see_through: board.has_rules && guest.is_see_through(),
             has_penalties: false,
+            charge: None,
+            limit: 0,
+            has_black_flag: false,
             outing: match outing {
                 wire::Outing::None => Outing::None,
                 wire::Outing::Off => Outing::Off,

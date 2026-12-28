@@ -7,6 +7,8 @@
 //!
 //! **A wrong ruling is worse than none.** So whatever isn't clear is a racing incident, and its `Excuse` says why.
 //!
+//! **`Points` is apart from all that.** It counts what happened and not whose fault it was, and `Stewards` doesn't know it.
+//!
 //! **In a tick:** contacts, by how the cars were before the blow; then the times, and stretches off the road; then who is
 //! in the way, who is see-through, and the flags. Equal calls give equal answers, and after `new` nothing is allocated.
 
@@ -15,6 +17,7 @@ mod detour;
 mod flags;
 mod pace;
 mod past;
+mod points;
 mod reference;
 mod shield;
 mod sum;
@@ -24,6 +27,7 @@ mod tests;
 pub use contact::{Contact, Excuse};
 pub use detour::{Account, Against, Measure, Outing};
 pub use flags::Flag;
+pub use points::{limit_for, Charge, Ground, Points, Ride, What, CONTACT, HARD_CONTACT, TOGETHER};
 pub use reference::{pieces, Reference};
 pub use shield::Reasons;
 

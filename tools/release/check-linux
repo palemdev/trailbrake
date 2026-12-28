@@ -36,7 +36,7 @@ inside() { # NAME SCRIPT: starts it, with its output in NAME.txt
         $2" > "$work/$1.txt" 2>&1
 }
 
-inside drive 'timeout 200 /game/Trailbrake --mute --script drive --frames 60 --recordings /out/recordings
+inside drive 'timeout 200 /game/Trailbrake --mute --vr --script drive --frames 60 --recordings /out/recordings
     cat /tmp/data/trailbrake/log.txt' &
 drive=$!
 inside looks 'cd /game/program; for model in content/cars/*.model; do
@@ -47,12 +47,17 @@ inside online 'cd /server; ./trailbrake-server --content content --check
     timeout 200 /game/Trailbrake --mute --script drive --frames 60 --join localhost:47800 --player Lin
     cat /tmp/data/trailbrake/log.txt; sleep 1; kill %2' &
 online=$!
+inside agent 'echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"overview\"}}" | /game/program/TrailbrakeAgent' &
+agent=$!
 inside physics 'cd /source; target/linux-stock/crates/physics check' &
 physics=$!
-for part in drive looks online physics; do
+for part in drive looks online agent physics; do
     wait "${!part}" || { tail -n 20 "$work/$part.txt" >&2; fail "$part"; }
 done
 grep -q ' 0 faults,' "$work/drive.txt" || fail "the drive had faults"
+# Nothing in the container has a loader for OpenXR, so this one is the download's.
+grep -q "No VR: there is no software for a headset" "$work/drive.txt" || fail "OpenXR's loader doesn't work"
+grep -q '"id":1.*Falkenbruchring' "$work/agent.txt" || fail "the agent's program"
 [ "$(ls "$work"/recordings/*.replay | wc -l)" -eq 1 ] || fail "there is no recording"
 grep -q 'Lin joined' "$work/online.txt" && grep -q ' 0 faults,' "$work/online.txt" || fail "it didn't drive on the server"
 grep -E '^physics:' "$work/physics.txt"

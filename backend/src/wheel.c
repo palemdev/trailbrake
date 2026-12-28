@@ -54,6 +54,7 @@ typedef struct Slot {
     // From the eyes. Two words of four axes each, and the time of the look, which is written last.
     _Atomic uint64_t axis_words[2];
     _Atomic uint64_t seen_ns;
+    uint8_t hats[TB_WHEEL_HATS]; // SDL's bits, as the last events had them. The owner's.
 } Slot;
 
 static Slot slots[TB_MAX_WHEELS];
@@ -363,6 +364,7 @@ bool tb_wheels_open(SDL_JoystickID id) {
         slot->id = id;
         slot->joystick = joystick;
         slot->axes = SDL_clamp(axes, 0, (int)TB_WHEEL_AXES);
+        memset(slot->hats, 0, sizeof slot->hats);
         atomic_store(&slot->axis_words[0], 0);
         atomic_store(&slot->axis_words[1], 0);
         atomic_store(&slot->seen_ns, 0);
@@ -394,6 +396,14 @@ bool tb_wheels_close(SDL_JoystickID id) {
 
 bool tb_wheels_has(SDL_JoystickID id) {
     return find(id) != NULL;
+}
+
+uint8_t tb_wheels_turn_hat(SDL_JoystickID id, uint8_t hat, uint8_t now) {
+    Slot *slot = find(id);
+    if (slot == NULL || hat >= TB_WHEEL_HATS) return 0;
+    const uint8_t changed = slot->hats[hat] ^ now;
+    slot->hats[hat] = now;
+    return changed;
 }
 
 int32_t tb_wheels_about(uint32_t id, TbWheelAbout *out) {

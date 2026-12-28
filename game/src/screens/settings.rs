@@ -2,16 +2,29 @@
 
 use super::{plain, Screen, Step};
 use crate::game::Game;
-use ::settings::{Sheet, WHEEL};
+use ::settings::{Sheet, GRAPHICS_TEST, HEADSET, MONITORS, WHEEL};
 use menu::{Answer, Page};
 
 pub(super) fn page(sheet: &Sheet, game: &Game) -> Page {
-    Page { subtitle: game.title(), ..sheet.page(&game.settings, &game.names) }
+    let mut page = sheet.page(&game.settings, &game.names);
+    if let Some(item) = page.items.iter_mut().find(|item| item.id == GRAPHICS_TEST) {
+        item.why_not = game.why_no_graphics_test().map(String::from);
+    }
+    Page { subtitle: game.title(), ..page }
 }
 
 pub(super) fn answer(sheet: &mut Sheet, answer: &Answer, game: &mut Game) -> Step {
     if *answer == Answer::Chosen(WHEEL) {
         return Step::Open(Screen::Wheel);
+    }
+    if *answer == Answer::Chosen(MONITORS) {
+        return Step::Open(Screen::Monitors);
+    }
+    if *answer == Answer::Chosen(HEADSET) {
+        return Step::Open(Screen::Headset);
+    }
+    if *answer == Answer::Chosen(GRAPHICS_TEST) {
+        return if game.why_no_graphics_test().is_none() { Step::Open(Screen::GraphicsTest) } else { Step::Stay };
     }
     let has_pad = game.has_pad();
     if sheet.answer(answer, &mut game.settings, has_pad) { Step::Stay } else { plain(answer) }

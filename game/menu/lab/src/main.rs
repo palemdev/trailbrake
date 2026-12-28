@@ -10,7 +10,7 @@ use menu::{Device, Item, Kind, Menu, Page, Place};
 use std::process::ExitCode;
 use std::time::Instant;
 use tb_backend::{Backend, Config};
-use tb_types::{Camera, Event, PadId, PadKind, Quad};
+use tb_types::{Camera, Event, Headset, PadId, PadKind, Quad};
 
 const SIZES: [(u32, u32); 4] = [(1920, 1080), (1280, 720), (640, 360), (3440, 1440)];
 /// What the main thread may spend on a page, in microseconds.
@@ -115,6 +115,7 @@ fn run(shaders: &str, folder: &str) -> Result<(), String> {
         audio: false,
         vsync: false,
         fullscreen: false,
+        headset: false,
     };
     let mut backend = Backend::start(&config, "menu lab", shaders).map_err(|error| format!("start: {error:?}"))?;
     let texture = backend
@@ -202,7 +203,7 @@ fn draw(backend: &mut Backend, quads: &[Quad], size: (u32, u32), path: &str) -> 
     let camera = Camera::blank([0.0, 0.0, 0.0, 1.0]);
     let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
     let (mirror, mirror_draws) = (&tb_types::Mirror::NONE, &[]);
-    let scene = tb_types::Scene { camera: &camera, draws: &[], lines: &[], quads, mirror, mirror_draws };
+    let scene = tb_types::Scene { camera: &camera, draws: &[], lines: &[], quads, mirror, mirror_draws, sides: &[], side_draws: &[], headset: &Headset::NONE };
     backend.draw_offscreen(size.0, size.1, &scene, &mut rgba).map_err(|error| format!("{path}: {error:?}"))?;
     let mut bytes = format!("P6\n{} {}\n255\n", size.0, size.1).into_bytes();
     for i in 0..rgba.len() / 4 {

@@ -54,7 +54,7 @@ done
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-if ! tools/rbuild build //game //backend:shaders > "$log" 2>&1; then
+if ! tools/rbuild build //game //agent //backend:shaders > "$log" 2>&1; then
     cat "$log" >&2
     echo "install-test: the build failed, and the installed version stays as it was" >&2
     exit 1
@@ -86,6 +86,14 @@ for other in "${others[@]}"; do
     install -m 644 "$other" "$place.new/content/cars/$name"
     compare+=" --compare \"\$here/content/cars/$name\""
 done
+install -m 755 bazel-bin/agent/agent "$place.new/agent"
+cat > "$place.new/TrailbrakeAgent" <<'END'
+#!/bin/bash
+# For the player's AI agent, on the files of the test version. docs/AGENT.md says how to add it.
+here=$(dirname "$(realpath "$0")")
+exec "$here/agent" --content "$here/content" --data "${XDG_DATA_HOME:-$HOME/.local/share}/trailbrake-test-data" "$@"
+END
+chmod 755 "$place.new/TrailbrakeAgent"
 install -m 755 tools/empty-workspace "$place.new/empty-workspace"
 echo "$version" > "$place.new/version"
 cat > "$place.new/start" <<'END'

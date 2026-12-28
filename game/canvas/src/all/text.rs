@@ -17,7 +17,7 @@ pub fn cleaned(text: &str) -> Option<String> {
         }
         count += 1;
         let plain = match letter {
-            '\n' | '!'..='~' => letter,
+            '\n' | '!'..='~' | 'Ä' | 'Ö' | 'Ü' | 'ä' | 'ö' | 'ü' => letter,
             // The end of a line on Windows, whose second half follows.
             '\r' => continue,
             ' ' | '\t' | '\u{a0}' => ' ',
@@ -32,10 +32,10 @@ pub fn cleaned(text: &str) -> Option<String> {
     if is_blank { None } else { Some(clean) }
 }
 
-fn string_of(letters: &[u8]) -> String {
+fn string_of(letters: &[char]) -> String {
     let mut text = String::new();
     for &letter in letters {
-        text.push(letter as char);
+        text.push(letter);
     }
     text
 }
@@ -43,15 +43,15 @@ fn string_of(letters: &[u8]) -> String {
 /// Breaks what `cleaned` gives into at most `most` lines of up to `width` pixels, between words where it can. What is
 /// left over is cut, and three dots say so.
 pub fn wrapped(canvas: &Canvas<'_>, text: &str, capital: f64, width: f64, most: usize) -> Vec<String> {
-    let mut lines: Vec<Vec<u8>> = Vec::new();
-    let mut line: Vec<u8> = Vec::new();
+    let mut lines: Vec<Vec<char>> = Vec::new();
+    let mut line: Vec<char> = Vec::new();
     // Of `line`, in pixels.
     let mut wide = 0.0;
-    for &letter in text.as_bytes() {
+    for letter in text.chars() {
         if lines.len() > most {
             break;
         }
-        if letter == b'\n' {
+        if letter == '\n' {
             if !line.is_empty() {
                 lines.push(line);
                 line = Vec::new();
@@ -60,7 +60,7 @@ pub fn wrapped(canvas: &Canvas<'_>, text: &str, capital: f64, width: f64, most: 
             continue;
         }
         // The space between two words is lost where a line breaks.
-        if letter == b' ' && line.is_empty() {
+        if letter == ' ' && line.is_empty() {
             continue;
         }
         line.push(letter);
@@ -96,9 +96,9 @@ pub fn wrapped(canvas: &Canvas<'_>, text: &str, capital: f64, width: f64, most: 
 }
 
 /// Takes the last word off a line that got one letter too long, or only that letter if it is all one word.
-fn split(line: &mut Vec<u8>) -> Vec<u8> {
+fn split(line: &mut Vec<char>) -> Vec<char> {
     let mut at = line.len() - 1;
-    while at > 0 && line[at] != b' ' {
+    while at > 0 && line[at] != ' ' {
         at -= 1;
     }
     let mut rest = Vec::new();

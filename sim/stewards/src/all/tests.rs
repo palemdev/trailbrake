@@ -5,6 +5,7 @@ use super::*;
 mod contact;
 mod detour;
 mod flags;
+mod points;
 mod reference;
 mod shield;
 

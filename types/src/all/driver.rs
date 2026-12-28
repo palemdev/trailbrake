@@ -98,6 +98,8 @@ pub enum Command {
     /// The devices are gone or the window lost its focus.
     Pause,
     NextCamera,
+    /// In a headset: straight ahead is where the player looks now, and the seat is where the head is.
+    Centre,
     ToggleAbs,
     ToggleTractionControl,
     /// Between shifting by hand and by itself.

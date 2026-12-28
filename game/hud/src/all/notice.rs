@@ -7,7 +7,9 @@ use super::{laps, map};
 /// Height of a capital, and from one line to the next.
 const TEXT: f64 = 15.0;
 const LINE: f64 = 26.0;
-const LINES: usize = 3;
+pub(super) const LINES: usize = 3;
+/// Without other cars. The longest text of an agent needs so many in the narrowest place.
+pub(super) const MOST_LINES: usize = 10;
 /// Below what is above it.
 const GAP: f64 = 8.0;
 /// The widest and the narrowest place for text.
@@ -42,14 +44,14 @@ pub(super) fn room(width: f64, above: f64, at_the_sides: f64) -> (f64, f64) {
 
 /// `above` is how far down the top of the window is taken in the middle, and `at_the_sides` there, in units of the design. Gives the place in the window below the
 /// notice, in pixels from the top.
-pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, above: f64, at_the_sides: f64, scale: f64) -> f64 {
+pub(super) fn draw(canvas: &mut Canvas<'_>, text: &str, most_lines: usize, above: f64, at_the_sides: f64, scale: f64) -> f64 {
     let window = canvas.window();
     if !(scale > 0.0) {
         return 0.0;
     }
     let (room, top) = room(window.w / scale, above, at_the_sides);
     let capital = scale * TEXT;
-    let lines = wrapped(canvas, text, capital, scale * room.min(WIDEST), LINES);
+    let lines = wrapped(canvas, text, capital, scale * room.min(WIDEST), most_lines);
     let mut widest: f64 = 0.0;
     for line in &lines {
         widest = widest.max(canvas.measure(line, capital));

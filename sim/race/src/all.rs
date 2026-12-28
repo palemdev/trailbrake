@@ -11,7 +11,7 @@
 //! `Ended` and no more tick runs.
 //!
 //! **In a tick,** these come one after the other: wishes, who is see-through, the cars' step, faults, progress and
-//! finishes, the judge, putting back, phase, order. So a car that faults, or asks to be put back, can't finish in that tick.
+//! finishes, the judge and the points, putting back, phase, order. So a car that faults, or asks to be put back, can't finish in that tick.
 //!
 //! **Laps.** A lap counts once the car has gone through the starts of all sectors in order, also with its wheels off the
 //! track or after being put back. Who misses one stays at that place in the order until they drive through it. The first
@@ -24,6 +24,8 @@
 //! watches each tick, and whoever it calls see-through drives through the others from the next tick on. Without them there
 //! is no judge, and the race is the same to the last bit as if there had never been one. `Race::with_penalties` adds
 //! seconds for time gained off the road. They change nothing on the road, and count between cars that have finished.
+//! Incident points are counted with the rules on. With penalties, too many bring the black flag: the car can't be touched any
+//! more, nor finish, and is taken off the road after `BLACK_FLAG`.
 //!
 //! Nothing here reads a clock or a file, and equal orders give equal races. `Field::hash` covers all that the next tick
 //! goes by.
@@ -44,9 +46,11 @@ pub use digest::Digest;
 pub use field::{Fate, Field, Finish, Phase, Runner};
 pub use progress::Progress;
 pub use race::{Entry, Race, Refusal};
-pub use rules::{penalty_for, Judged, Level};
+pub use rules::{penalty_for, Counted, Judged, Level, BLACK_FLAG};
 /// What the judge shows a driver, and how it judged.
 pub use stewards::{Account, Against, Flag, Kind, Measure, Outing, Reference, Ruling};
+/// Incident points, and what gave them.
+pub use stewards::{Charge, Points, What};
 
 use tb_types::ControlInput;
 

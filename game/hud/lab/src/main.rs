@@ -18,7 +18,7 @@ use math::Vec3;
 use std::process::ExitCode;
 use std::time::Instant;
 use tb_backend::{Backend, Config};
-use tb_types::{Camera, Phase, Quad, Texture};
+use tb_types::{Camera, Headset, Phase, Quad, Texture};
 
 const SIZES: [(u32, u32); 5] = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160), (3440, 1440)];
 /// Only some scenes come in these.
@@ -46,7 +46,7 @@ fn run(shaders: &str, car: &str, folder: &str, only_dash: bool) -> Result<(), St
 
     let letters = timed_letters();
     let config =
-        Config { width: 64, height: 64, audio_rate: 48000, validation: false, headless: true, audio: false, vsync: false, fullscreen: false };
+        Config { width: 64, height: 64, audio_rate: 48000, validation: false, headless: true, audio: false, vsync: false, fullscreen: false, headset: false };
     let mut backend = Backend::start(&config, "hud lab", shaders).map_err(|error| format!("start: {error:?}"))?;
     let texture = backend
         .create_texture(letters.width, letters.height, &letters.rgba)
@@ -183,7 +183,7 @@ fn draw(backend: &mut Backend, quads: &[Quad], size: (u32, u32), path: &str) -> 
     let camera = Camera::blank([0.0, 0.0, 0.0, 1.0]);
     let mut rgba = vec![0; size.0 as usize * size.1 as usize * 4];
     let (mirror, mirror_draws) = (&tb_types::Mirror::NONE, &[]);
-    let scene = tb_types::Scene { camera: &camera, draws: &[], lines: &[], quads, mirror, mirror_draws };
+    let scene = tb_types::Scene { camera: &camera, draws: &[], lines: &[], quads, mirror, mirror_draws, sides: &[], side_draws: &[], headset: &Headset::NONE };
     backend.draw_offscreen(size.0, size.1, &scene, &mut rgba).map_err(|error| format!("{path}: {error:?}"))?;
     save(path, size, &rgba, false)
 }

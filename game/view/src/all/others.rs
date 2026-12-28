@@ -3,12 +3,12 @@
 use math::clamp;
 use tb_types::{CarInfo, Draw, Light, Mesh, Quality, Snapshot};
 
-use super::camera::{Eye, Lens};
 use super::car::{self, CarShapes, Drawn, Livery, Look};
 use super::light::Underside;
 use super::pose::Pose;
+use super::screens::{Views, NOWHERE};
 use super::shadows::Shadows;
-use super::{body, pose_between, scenery, Vec3, WHITE};
+use super::{body, pose_between, Vec3, WHITE};
 
 /// No point of a car is further from its centre of mass than this, in m. The touring car's heavy engine is far in front, so the
 /// ends of its wing are 2.96 m away.
@@ -41,7 +41,7 @@ pub(super) struct Standing<'a> {
     latest: &'a Snapshot,
     solid: f64,
     livery: Livery,
-    /// Of `Draw`, for a solid one.
+    /// Of `Draw`, for a solid one, with the marks of `Views::hidden`.
     flags: u32,
     /// From the camera.
     pub(super) distance: f64,
@@ -54,10 +54,10 @@ pub(super) struct Standing<'a> {
 pub(super) fn standing<'a>(
     others: &'a [Other],
     share: f64,
-    eye: &Eye,
-    lens: &Lens,
+    views: &Views,
     shadows: Option<&Shadows>,
 ) -> Vec<Standing<'a>> {
+    let (eye, lens) = (&views.eye, &views.lens);
     let mut standing = Vec::with_capacity(others.len());
     for Other { previous, latest, solid, livery } in others {
         // Neither is a number that isn't one.
@@ -71,12 +71,11 @@ pub(super) fn standing<'a>(
             Some(shadows) if !(*solid < 1.0) => shadows.flags(place, RADIUS),
             _ => 0,
         };
-        if !scenery::is_seen(eye, lens, place - eye.position, RADIUS) {
-            if flags == 0 {
-                continue;
-            }
-            flags |= Draw::UNSEEN;
+        let hidden = views.hidden(place - eye.position, RADIUS);
+        if hidden == NOWHERE && flags == 0 {
+            continue;
         }
+        flags |= hidden;
         let distance = (place - eye.position).length();
         let far = if shadows.is_some() { FAR * (lens.upward / USUAL).max(1.0) } else { FAR_IN_MIRROR };
         let is_far = distance > far;
@@ -113,7 +112,7 @@ pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[S
     let mut cars = Vec::with_capacity(others.len());
     for other in others.iter().filter(|other| other.solid == 1.0) {
         let Standing { flags, livery, is_far, .. } = *other;
-        let small = if quality == Quality::Low { flags & Draw::UNSEEN } else { flags };
+        let small = if quality == Quality::Low { flags & NOWHERE } else { flags };
         let look = Look { flags, small, driver: small, tint: WHITE, livery, is_far, rim: None };
         cars.push(Drawn { pose: &other.pose, latest: other.latest, look });
     }
@@ -126,10 +125,11 @@ pub(super) fn see_through_draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>,
         if other.solid < 1.0 {
             let tint = [1.0, 1.0, 1.0, other.solid as f32];
             let Standing { livery, is_far, .. } = *other;
-            let look = Look { flags: Draw::GHOST, small: Draw::GHOST, driver: Draw::GHOST, tint, livery, is_far, rim: None };
+            let flags = Draw::GHOST | other.flags & NOWHERE;
+            let look = Look { flags, small: flags, driver: flags, tint, livery, is_far, rim: None };
             car::draws(draws, shapes, &[Drawn { pose: &other.pose, latest: other.latest, look }], eye);
-        } else if other.flags & Draw::UNSEEN == 0 {
-            car::glass(draws, shapes, &other.pose, eye);
+        } else if other.flags & NOWHERE != NOWHERE {
+            car::glass(draws, shapes, &other.pose, other.flags & NOWHERE, eye);
         }
     }
 }

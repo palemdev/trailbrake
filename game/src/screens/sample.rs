@@ -137,6 +137,7 @@ impl Sample {
             last_jump: Jump::Start,
             reloads: 0,
             has_rolled_over: false,
+            has_car: true,
             race: None,
             practice: PracticeNow::Off,
             wheel: None,

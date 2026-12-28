@@ -1,6 +1,6 @@
 //! On the way to a server, and the pause there, which is none: the others drive on.
 
-use super::{controls, graphics, plain, setups, side, to_start_screen, Screen, Step};
+use super::{graphics, plain, setups, side, to_start_screen, Screen, Step};
 use crate::game::{Game, Joins};
 use crate::places::told;
 use menu::{Answer, Id, Item, Page, Place};
@@ -109,7 +109,7 @@ pub(super) fn pause(game: &Game, is_sudden: bool) -> Page {
         Item::button(LEAVE, "Leave the server"),
         Item::button(QUIT, "Quit"),
     ]);
-    items.extend(controls::in_brief(game.device, &game.names));
+    items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
     Page {
         subtitle: game.wish().map_or(String::new(), |wish| wish.address.clone()),
         text: String::from("The others drive on, and your car rolls without you."),

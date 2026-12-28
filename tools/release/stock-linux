@@ -34,10 +34,10 @@ END
 
 headers=/usr/include
 [ "$(uname)" != Darwin ] || headers=$(brew --prefix)/opt/vulkan-headers/include
-rm -rf "$out"/{crates,objects,shaders,vulkan,game}
+rm -rf "$out"/{crates,objects,shaders,vulkan,game,agent}
 mkdir -p "$out"/{crates,objects,shaders,vulkan}
 # A copy, since Docker on a Mac sees only the folders of the user.
-cp -RL "$headers/vulkan" "$headers/vk_video" "$out/vulkan/"
+cp -RL "$headers/vulkan" "$headers/vk_video" "$(tools/openxr)/include/openxr" "$out/vulkan/"
 for shader in backend/shaders/*.vert backend/shaders/*.frag; do
     glslc --target-env=vulkan1.3 -O -Werror "$shader" -o "$out/shaders/$(basename "$shader").spv"
 done

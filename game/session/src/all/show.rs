@@ -64,7 +64,8 @@ impl Show {
 
     pub(super) fn news(&self, at: u64) -> News {
         // There is one, since `new` found a car there. It never jumps, whatever its car does.
-        let snapshot = Snapshot { epoch: 0, ..*self.contest.field().runners()[0].snapshot() };
+        let first = &self.contest.field().runners()[0];
+        let snapshot = Snapshot { epoch: 0, ..*first.snapshot() };
         News {
             snapshot,
             at,
@@ -74,6 +75,7 @@ impl Show {
             last_jump: Jump::Start,
             reloads: 0,
             has_rolled_over: false,
+            has_car: first.is_on_road(),
             race: Some(RaceNow::of(&self.contest, NOBODY)),
             practice: PracticeNow::Off,
             has_no_pause: false,

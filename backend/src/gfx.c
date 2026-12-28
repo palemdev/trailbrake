@@ -1,11 +1,9 @@
 #include "gfx_internal.h"
+#include <SDL3/SDL_vulkan.h>
 
 TbGfx tb_gfx;
 
-int32_t tb_gfx_init(SDL_Window *window, const TbConfig *config, const char *shader_dir) {
-    if (tb_gfx.initialised) {
-        return TB_ERR_STATE;
-    }
+static int32_t init(SDL_Window *window, const TbConfig *config, const char *shader_dir) {
     tb_gfx_validation_reset();
     tb_gfx = (TbGfx){
         .window = window,
@@ -33,12 +31,30 @@ int32_t tb_gfx_init(SDL_Window *window, const TbConfig *config, const char *shad
     if (code == TB_OK && window) {
         code = tb_gfx_chain_init();
     }
+    if (code == TB_OK && tb_vr_is_open()) {
+        code = tb_vr_images_create();
+    }
     if (code != TB_OK) {
         tb_gfx_shutdown();
         return code;
     }
     tb_gfx.initialised = true;
     return TB_OK;
+}
+
+int32_t tb_gfx_init(SDL_Window *window, const TbConfig *config, const char *shader_dir) {
+    if (tb_gfx.initialised) {
+        return TB_ERR_STATE;
+    }
+    const bool has_headset = window && (config->flags & TB_INIT_VR) != 0 && tb_vr_open();
+    int32_t code = init(window, config, shader_dir);
+    if (code != TB_OK && has_headset) {
+        // What a headset's software makes may not do for the game. Then all of it is made anew the usual way.
+        tb_log("no headset then, so it starts again without one");
+        tb_vr_refuse(TB_VR_WHY_GRAPHICS);
+        code = init(window, config, shader_dir);
+    }
+    return code;
 }
 
 // Also cleans up after an init that failed half way.
@@ -52,12 +68,16 @@ void tb_gfx_shutdown(void) {
             return;
         }
         (void)vkDeviceWaitIdle(tb_gfx.device); // in case that wait failed for another reason
+    }
+    // The session uses the device, so it goes first.
+    const bool is_free = tb_vr_shutdown();
+    if (tb_gfx.device) {
         tb_gfx_chain_shutdown();
         tb_gfx_resource_shutdown();
         tb_gfx_offscreen_free();
         tb_gfx_pipeline_shutdown();
     }
-    tb_gfx_device_shutdown();
+    tb_gfx_device_shutdown(is_free);
     tb_gfx = (TbGfx){0};
 }
 

@@ -5,7 +5,7 @@
 
 use super::{cars, liveries, tracks};
 
-/// Something with one number: 0 or 1 for a switch, a place in a list for a choice, and percent for a slider.
+/// Something with one number: 0 or 1 for a switch, a place in a list for a choice, and percent or a measure for a slider.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Setting {
     Car,
@@ -15,11 +15,16 @@ pub enum Setting {
     TractionControl,
     Automatic,
     NewTyres,
+    Agent,
     Fullscreen,
     Quality,
     Scale,
     SpeedUnit,
     Camera,
+    /// `Values::has_three_monitors` says what is chosen.
+    Monitors,
+    /// It counts from the next start.
+    Headset,
     Ghost,
     Attempts,
     FrameRate,
@@ -27,6 +32,26 @@ pub enum Setting {
     Radar,
     Mirror,
     Gauges,
+    /// Of one of three equal monitors, in cm: the picture's width.
+    MonitorWidth,
+    /// Between the picture and the monitor's edge, in mm.
+    MonitorFrame,
+    /// From the eyes to the middle one, in cm.
+    MonitorDistance,
+    /// By which the other two are turned in, in degrees.
+    MonitorAngle,
+    /// In percent, where 100 is as real.
+    MonitorView,
+    /// Of whoever wears a headset: up from where the driver sits, in cm.
+    SeatHeight,
+    SeatForward,
+    /// Of the pane with the display, in percent.
+    PaneSize,
+    /// In cm.
+    PaneDistance,
+    PaneHeight,
+    /// How the view goes with the car: 0 is calm, 1 is fixed to the car, and 2 is calm and level.
+    Sway,
     Volume,
     EngineVolume,
     TyreVolume,
@@ -39,7 +64,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 29;
+pub(super) const COUNT: usize = 43;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -51,11 +76,14 @@ impl Setting {
         Setting::TractionControl,
         Setting::Automatic,
         Setting::NewTyres,
+        Setting::Agent,
         Setting::Fullscreen,
         Setting::Quality,
         Setting::Scale,
         Setting::SpeedUnit,
         Setting::Camera,
+        Setting::Monitors,
+        Setting::Headset,
         Setting::Ghost,
         Setting::Attempts,
         Setting::FrameRate,
@@ -63,6 +91,17 @@ impl Setting {
         Setting::Radar,
         Setting::Mirror,
         Setting::Gauges,
+        Setting::MonitorWidth,
+        Setting::MonitorFrame,
+        Setting::MonitorDistance,
+        Setting::MonitorAngle,
+        Setting::MonitorView,
+        Setting::SeatHeight,
+        Setting::SeatForward,
+        Setting::PaneSize,
+        Setting::PaneDistance,
+        Setting::PaneHeight,
+        Setting::Sway,
         Setting::Volume,
         Setting::EngineVolume,
         Setting::TyreVolume,
@@ -144,7 +183,7 @@ impl Setting {
                 tab: Tab::Driving,
                 name: "new_tyres",
                 label: "Tyres at the start",
-                help: "Counts from the next start or reset on. Cold tyres grip less until they are warm.",
+                help: "Counts from the next start or reset on, and in a race weekend from the next one on. Cold tyres grip less until they are warm.",
                 range: Range::Choice { names: &["warm", "cold"], labels: &["Warm", "Cold"] },
                 default: 0.0,
             },
@@ -198,6 +237,22 @@ impl Setting {
                 },
                 default: 1.0,
             },
+            Setting::Monitors => Row {
+                tab: Tab::Display,
+                name: "monitors",
+                label: "Monitors",
+                help: "Three show what is beside the car, if the window lies across all of them. This is experimental.",
+                range: Range::Choice { names: &["one", "three"], labels: &["One", "Three"] },
+                default: 0.0,
+            },
+            Setting::Headset => Row {
+                tab: Tab::Display,
+                name: "headset",
+                label: "VR headset",
+                help: "Counts from the next start. Connect the headset before that. This is experimental.",
+                range: Range::Switch,
+                default: 0.0,
+            },
             Setting::Ghost => Row {
                 tab: Tab::Display,
                 name: "ghost",
@@ -205,6 +260,14 @@ impl Setting {
                 help: "The car of your best lap, or of one you picked. The gap to it is shown either way.",
                 range: Range::Switch,
                 default: 1.0,
+            },
+            Setting::Agent => Row {
+                tab: Tab::Driving,
+                name: "ai_agent",
+                label: "AI agent",
+                help: "An AI agent of your own may see your laps and set you exercises. It sends what it reads to its maker.",
+                range: Range::Switch,
+                default: 0.0,
             },
             Setting::Attempts => Row {
                 tab: Tab::Display,
@@ -252,6 +315,94 @@ impl Setting {
                 label: "Gauges in the cockpit",
                 help: "For cars with a display of their own. Without them on the screen, map, laps and flags stay.",
                 range: Range::Choice { names: &["screen", "car"], labels: &["On the screen too", "Only in the car"] },
+                default: 0.0,
+            },
+            Setting::MonitorWidth => Row {
+                tab: Tab::Monitors,
+                name: "width",
+                label: "Width of the picture",
+                help: "Of one monitor, without its frame. With 27 inches it is 60 cm, and with 32 inches 71 cm.",
+                range: Range::Measure { least: 30.0, most: 150.0, step: 1.0, unit: "cm" },
+                default: 60.0,
+            },
+            Setting::MonitorFrame => Row {
+                tab: Tab::Monitors,
+                name: "frame",
+                label: "Frame",
+                help: "Between the picture and the monitor's edge, at one side of one monitor.",
+                range: Range::Measure { least: 0.0, most: 50.0, step: 1.0, unit: "mm" },
+                default: 10.0,
+            },
+            Setting::MonitorDistance => Row {
+                tab: Tab::Monitors,
+                name: "distance",
+                label: "Distance",
+                help: "From your eyes to the middle monitor.",
+                range: Range::Measure { least: 30.0, most: 200.0, step: 1.0, unit: "cm" },
+                default: 65.0,
+            },
+            Setting::MonitorAngle => Row {
+                tab: Tab::Monitors,
+                name: "angle",
+                label: "Angle in degrees",
+                help: "How far the other two are turned towards you. At 0, all three are in one line.",
+                range: Range::Measure { least: 0.0, most: 90.0, step: 1.0, unit: "" },
+                default: 45.0,
+            },
+            Setting::MonitorView => Row {
+                tab: Tab::Monitors,
+                name: "view",
+                label: "View",
+                help: "At 100%, all is as large as it really is. Less shows more, but lines bend at the frames.",
+                range: Range::Percent { least: 50.0, most: 100.0, step: 5.0 },
+                default: 100.0,
+            },
+            Setting::SeatHeight => Row {
+                tab: Tab::Headset,
+                name: "seat_height",
+                label: "Seat, up and down",
+                help: "Higher or lower than the driver of this car sits.",
+                range: Range::Measure { least: -15.0, most: 15.0, step: 1.0, unit: "cm" },
+                default: 0.0,
+            },
+            Setting::SeatForward => Row {
+                tab: Tab::Headset,
+                name: "seat_forward",
+                label: "Seat, forward and back",
+                help: "Below 0 is further back, away from the steering wheel.",
+                range: Range::Measure { least: -20.0, most: 20.0, step: 1.0, unit: "cm" },
+                default: 0.0,
+            },
+            Setting::PaneSize => Row {
+                tab: Tab::Headset,
+                name: "display_size",
+                label: "Size of the display",
+                help: "Of the map, the gauges and the pages. It grows upwards, away from the dashboard.",
+                range: Range::Percent { least: 50.0, most: 150.0, step: 5.0 },
+                default: 100.0,
+            },
+            Setting::PaneDistance => Row {
+                tab: Tab::Headset,
+                name: "display_distance",
+                label: "Distance of the display",
+                help: "How far away it seems. It looks as large as before.",
+                range: Range::Measure { least: 60.0, most: 200.0, step: 5.0, unit: "cm" },
+                default: 100.0,
+            },
+            Setting::PaneHeight => Row {
+                tab: Tab::Headset,
+                name: "display_height",
+                label: "Height of the display",
+                help: "At 0 it is just above the dashboard. Lower down it lies over it.",
+                range: Range::Measure { least: -30.0, most: 30.0, step: 1.0, unit: "cm" },
+                default: 0.0,
+            },
+            Setting::Sway => Row {
+                tab: Tab::Headset,
+                name: "bumps",
+                label: "Movement of the view",
+                help: "Calm leaves out short jolts. Level does too, and keeps the horizon level while the car tilts around you.",
+                range: Range::Choice { names: &["calm", "car", "level"], labels: &["Calm", "With the car", "Level"] },
                 default: 0.0,
             },
             Setting::Volume => Row {
@@ -322,7 +473,7 @@ impl Setting {
                 tab: Tab::Race,
                 name: "grid",
                 label: "Your place at the start",
-                help: "",
+                help: "Only for a single race. In a race weekend, qualifying decides it.",
                 range: Range::Choice { names: &["back", "middle", "front"], labels: &["At the back", "In the middle", "At the front"] },
                 default: 0.0,
             },
@@ -330,7 +481,7 @@ impl Setting {
                 tab: Tab::Race,
                 name: "rules",
                 label: "Rules",
-                help: "Flags, and a message if you gain time off the road. With penalties it also costs seconds. Nobody can hit a car that is in the way.",
+                help: "Flags, and points for contact, spins and leaving the road. With penalties, too many points end your race, and time gained off the road costs seconds. Nobody can hit a car that is in the way.",
                 range: Range::Choice { names: &["off", "warnings", "penalties"], labels: &["Off", "Warnings", "Penalties"] },
                 default: 2.0,
             },
@@ -347,6 +498,10 @@ pub(super) enum Tab {
     Start,
     Driving,
     Display,
+    /// Has a page of its own, which `sheet::MONITORS` opens.
+    Monitors,
+    /// The same, which `sheet::HEADSET` opens.
+    Headset,
     Sound,
     Controls,
     /// Has a page of its own, from which a race begins.
@@ -362,6 +517,8 @@ impl Tab {
             Tab::Start => "Start",
             Tab::Driving => "Driving",
             Tab::Display => "Display",
+            Tab::Monitors => "Monitors",
+            Tab::Headset => "VR",
             Tab::Sound => "Sound",
             Tab::Controls => "Controls",
             Tab::Race => "Race",
@@ -373,6 +530,8 @@ impl Tab {
         match self {
             Tab::Start | Tab::Driving => "driving",
             Tab::Display => "display",
+            Tab::Monitors => "monitors",
+            Tab::Headset => "vr",
             Tab::Sound => "sound",
             Tab::Controls => "controls",
             Tab::Race => "race",
@@ -388,6 +547,7 @@ pub(super) enum Range {
     Percent { least: f64, most: f64, step: f64 },
     /// A whole number.
     Count { least: f64, most: f64 },
+    Measure { least: f64, most: f64, step: f64, unit: &'static str },
 }
 
 pub(super) struct Row {
@@ -411,7 +571,7 @@ impl Row {
             Range::Choice { names, .. } => {
                 math::clamp(value.round(), 0.0, (names.len() as f64 - 1.0).max(0.0))
             }
-            Range::Percent { least, most, .. } => math::clamp(value, least, most),
+            Range::Percent { least, most, .. } | Range::Measure { least, most, .. } => math::clamp(value, least, most),
             Range::Count { least, most } => math::clamp(value.round(), least, most),
         }
     }

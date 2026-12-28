@@ -1,0 +1,128 @@
+#!/bin/bash
+# Puts the website of one commit on the owner's machine, and takes it back if it isn't right. Every deployment needs the
+# owner's go-ahead.
+#
+#   tools/website/deploy --rehearse COMMIT   puts it beside the site, where only the machine itself can reach it, and
+#                                            says its NAME. website/site.json may still wait for something then.
+#   tools/website/deploy --approved NAME     puts exactly that online, and checks it from here
+#   tools/website/deploy --back              the version before again
+#   tools/website/deploy --look [PORT]       shows the rehearsal at http://localhost:PORT, 8766 if left out, through SSH
+#   tools/website/deploy --state             only looks: which versions are there, and whether the site answers
+#
+# A NAME is the commit and a sum of all files, since pictures and letters come from outside the commit.
+#
+# TRAILBRAKE_WEBSITE_SSH is the command that leads to the machine, such as "ssh -o BatchMode=yes website@server.example",
+# as the user that tools/website/first-time makes. It has no default, since this repository is public.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+SSH=(${TRAILBRAKE_WEBSITE_SSH:?"which command leads to the machine? The comment in this script says more"})
+SITE=${TRAILBRAKE_WEBSITE_URL:-https://trailbrake.gg}
+place=/opt/trailbrake-website
+built=target/website-to-deploy
+
+stop() { echo "deploy: $*" >&2; exit 1; }
+there() { "${SSH[@]}" "$@"; }
+switch_to() { # FOLDER_IN_RELEASES, and "rehearsal" if strangers shouldn't get it
+    there "set -e; cd $place; [ -e 'releases/$1/index.html' ]; ln -sfn 'releases/$1' next; mv -T next '${2:-current}'"
+}
+# Whether the web server knows what the demo needs: a browser runs it only with these headers, and whoever set the server
+# up before the demo came has older rules.
+allows_demo() { # ADDRESS COMMAND... that runs a line
+    local address=$1 file got
+    shift
+    [ -e "$built/drive.html" ] || return 0
+    got=$("$@" "curl -sfI --max-time 10 '$address/drive.html'") && grep -qi "^content-security-policy:.*wasm-unsafe-eval.*connect-src 'self'" <<< "$got" ||
+        { echo "  drive.html lacks the rules that let a browser run the demo" >&2; return 1; }
+    for file in "$built"/drive-*.{js,wasm,data}; do
+        got=$("$@" "curl -sfI --max-time 10 '$address/$(basename "$file")'") && grep -qi '^content-encoding: br' <<< "$got" ||
+            { echo "  $(basename "$file") doesn't say that it is packed" >&2; return 1; }
+    done
+}
+# Whether strangers get every file just as it was built.
+right_outside() {
+    local file
+    for file in "$built"/*; do
+        curl -sf --max-time 30 "$SITE/$(basename "$file")" | cmp -s - "$file" || { echo "  $(basename "$file") is missing or different" >&2; return 1; }
+    done
+    curl -sf --max-time 10 "$SITE/" | cmp -s - "$built/index.html" && allows_demo "$SITE" bash -c
+}
+# The same for the rehearsal, which the web server shows only to the machine itself.
+right_inside() {
+    local wrong
+    wrong=$(diff <(cd "$built" && sha256sum -b -- *) <(there "for file in $(cd "$built" && echo *); do
+        echo \"\$(curl -sf --max-time 10 \"http://127.0.0.1:8089/\$file\" | sha256sum | cut -d' ' -f1) *\$file\"; done")) && { allows_demo http://127.0.0.1:8089 there; return; }
+    echo "$wrong" >&2
+    return 1
+}
+
+case "$#${1:-}" in
+    1--state)
+        there "cd $place; echo \"now: \$(readlink current)\"; echo \"rehearsal: \$(readlink rehearsal)\"; echo \"before: \$(cat before 2> /dev/null)\"; ls releases"
+        curl -s -o /dev/null --max-time 10 -w "$SITE answers %{http_code}\n" "$SITE/" || echo "$SITE doesn't answer"
+        exit
+        ;;
+    1--look | 2--look)
+        exec python3 -I tools/website/look "${2:-8766}" "${SSH[@]}"
+        ;;
+    1--back)
+        before=$(there "cat $place/before") || stop "there is no version before"
+        now=$(there "readlink $place/current")
+        switch_to "$before"
+        there "echo '${now#releases/}' > $place/before"
+        curl -sf -o /dev/null --max-time 10 "$SITE/" || stop "$before is there again, but $SITE doesn't answer"
+        echo "deploy: $before is there again, and $SITE answers"
+        exit
+        ;;
+    2--rehearse) publication=; approved=$2 ;;
+    2--approved) publication=1; approved=$2 ;;
+    *) sed -n '2,16s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+esac
+
+[[ $approved =~ ^([0-9a-f]{7,40})(-[0-9a-f]{8})?$ ]] && [[ $(git rev-parse HEAD) = "${BASH_REMATCH[1]}"* ]] ||
+    stop "the approved commit isn't the one that is checked out"
+[ -z "$(git status --porcelain)" ] || stop "there are uncommitted changes"
+rm -rf "$built"
+tools/website/build --to "$built" "$([ -n "$publication" ] && echo --publication || echo --rehearsal)"
+
+name=$(git rev-parse --short HEAD)-$(cd "$built" && sha256sum -- * | sha256sum | cut -c1-8)
+[ -z "$publication" ] || [ "$name" = "$approved" ] || stop "this is $name now, and not what was approved"
+now=$(there "readlink $place/current || true") || stop "there is no way to that machine"
+now=${now#releases/}
+if [ "$now" = "$name" ]; then
+    # Perhaps a deployment that was interrupted before it looked.
+    [ -n "$publication" ] || stop "$name is online already"
+    right_outside || stop "$name is online already, but it isn't right. --back brings the version before again"
+    echo "deploy: $name is online already, and right"
+    exit
+fi
+echo "deploy: $name goes to $place/releases"
+tar --owner=0 --group=0 -C "$built" -czf - . | there "set -e; mkdir -p $place/releases; cd $place; rm -rf 'releases/$name.new'; mkdir -p 'releases/$name.new'
+    tar -xzf - --no-same-owner -C 'releases/$name.new'; chmod -R u=rwX,go=rX 'releases/$name.new'
+    rm -rf 'releases/$name'; mv 'releases/$name.new' 'releases/$name'" || stop "it couldn't be copied, so nothing was changed"
+if [ -z "$publication" ]; then
+    switch_to "$name" rehearsal || stop "it couldn't be switched on. Look with --state"
+    right_inside || stop "the rehearsal isn't right. Strangers can't see it"
+else
+    # Noted first, so that --back also works if this is interrupted.
+    before=$(there "cat $place/before 2> /dev/null || true")
+    [ -z "$now" ] || there "echo '$now' > $place/before" || stop "the version before couldn't be noted, so nothing was changed"
+    switch_to "$name" || stop "it perhaps couldn't be switched on. Look with --state"
+    if ! right_outside; then
+        if [ -n "$now" ]; then
+            switch_to "$now" || stop "the site isn't right, and $name IS STILL ONLINE, since it couldn't be switched back"
+            there "if [ -n '$before' ]; then echo '$before' > $place/before; else rm $place/before; fi" || true
+            stop "the site isn't right, so $now is back"
+        fi
+        there "rm $place/current" || stop "the site isn't right, and $name IS STILL ONLINE, since it couldn't be taken off"
+        stop "the site isn't right, and there is no version before it, so there is none now"
+    fi
+fi
+# The last three stay, and whatever a link or `before` names.
+there "cd $place/releases; ls -1t | tail -n +4 | while read -r old; do
+    case \"\$old\" in \"\$(basename \"\$(readlink ../current)\")\" | \"\$(basename \"\$(readlink ../rehearsal)\")\" | \"\$(cat ../before 2> /dev/null)\") ;;
+    *) rm -rf \"./\$old\" ;; esac; done"
+if [ -n "$publication" ]; then
+    echo "deploy: $name is online at $SITE"
+else
+    echo "deploy: the rehearsal is $name. Look at it with --look"
+fi

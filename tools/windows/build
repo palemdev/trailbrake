@@ -13,6 +13,7 @@ set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
 source tools/windows/versions.sh
 need_toolchain
+openxr=$(tools/openxr)
 
 wants_zip=
 for option in "$@"; do
@@ -70,7 +71,8 @@ headers=/usr/include
 ln -sfn "$headers/vulkan" "$out/work/include/vulkan"
 ln -sfn "$headers/vk_video" "$out/work/include/vk_video"
 c_flags=(-std=c17 -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
-headers_hash=$(hash_of tools/windows/versions.sh backend/include/*.h backend/src/*.h "$sdl_folder"/include/SDL3/*.h "$headers"/vulkan/*.h)
+headers_hash=$(hash_of tools/windows/versions.sh backend/include/*.h backend/src/*.h "$sdl_folder"/include/SDL3/*.h "$headers"/vulkan/*.h \
+    "$openxr"/include/openxr/*.h)
 cc_version=$("$cc" --version)
 objects=()
 c_jobs=()
@@ -82,7 +84,7 @@ for source in backend/src/*.c backend/tb_backend/layout/layout.c; do
     if [ ! -f "$object" ] || [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$key" ]; then
         (
             "$cc" "${c_flags[@]}" \
-                -Ibackend/include -I"$sdl_folder/include" -I"$out/work/include" -c "$source" -o "$object.tmp"
+                -Ibackend/include -I"$sdl_folder/include" -I"$out/work/include" -I"$openxr/include" -c "$source" -o "$object.tmp"
             mv "$object.tmp" "$object"
             printf '%s\n' "$key" > "$stamp"
         ) &
@@ -108,8 +110,8 @@ echo "== the game"
 crates=(tb_backend:backend/tb_backend model:game/model moment:game/moment view:game/view scenery:game/scenery canvas:game/canvas hud:game/hud caption:game/caption menu:game/menu
     input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk
     audio:game/audio session:game/session store:game/store
-    laps:game/laps settings:game/settings setups:game/setups
-    content:game/content spectator:game/spectator telling:game/telling pages:game/pages)
+    lap_head:game/laps/head laps:game/laps settings:game/settings setups:game/setups coach:game/coach
+    weekend:game/weekend content:game/content spectator:game/spectator telling:game/telling pages:game/pages starting:game/starting mcp:agent/mcp)
 flags+=(--edition 2024 -C opt-level=3)
 stock_args=(--out "$out/crates" --clean-rlibs)
 for flag in "${flags[@]}"; do stock_args+=("--flag=$flag"); done
@@ -127,7 +129,7 @@ if [ ! -f "$out/work/trailbrake.ico" ] || [ "$(cat "$out/work/trailbrake.ico.sha
         pictures+=("$out/work/$size.png")
     done
     wait_all "${icon_jobs[@]}"
-    tools/windows/icon.py "$out/work/trailbrake.ico" "${pictures[@]}"
+    python3 -I tools/windows/icon.py "$out/work/trailbrake.ico" "${pictures[@]}"
     printf '%s\n' "$icon_hash" > "$out/work/trailbrake.ico.sha256"
 fi
 cp tools/windows/trailbrake.manifest "$out/work/"
@@ -167,6 +169,12 @@ game_args+=("${link_files[@]}" --link-arg-file "$out/work/game.res.o" --program 
 python3 tools/stock_build.py "${game_args[@]}" &
 pid_game=$!
 
+# It has neither a window nor a picture, so it needs none of the libraries.
+agent_args=(--out "$out/crates")
+for flag in "${flags[@]}"; do agent_args+=("--flag=$flag"); done
+python3 tools/stock_build.py "${agent_args[@]}" --program agent:agent:src/main.rs &
+pid_agent=$!
+
 layout_args=(--out "$out/crates")
 for flag in "${flags[@]}" "${libraries[@]}" -C "link-arg=$out/work/layout.o"; do
     layout_args+=("--flag=$flag")
@@ -178,7 +186,7 @@ pid_layout=$!
 "$cc" -municode -mwindows -std=c17 -Os -Wall -Wextra -Werror -s "-DVERSION=\"$version\"" tools/windows/launcher.c \
     "$out/work/Trailbrake.res.o" -lole32 -lshell32 -luuid -o "$ship/Trailbrake.exe" &
 pid_launcher=$!
-wait_all "$pid_game" "$pid_layout" "$pid_launcher"
+wait_all "$pid_game" "$pid_agent" "$pid_layout" "$pid_launcher"
 cp "$out/crates/layout.exe" "$out/tools/"
 
 echo "== the folder"
@@ -201,14 +209,16 @@ for shader in backend/shaders/*.vert backend/shaders/*.frag; do
 done
 wait_all ${shader_jobs[@]+"${shader_jobs[@]}"}
 cp "${spvs[@]}" "$ship/program/shaders/"
-cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$ship/program/"
+# The loader of OpenXR is only loaded for VR.
+cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$openxr/openxr_loader.dll" "$ship/program/"
+cp "$out/crates/agent.exe" "$ship/program/TrailbrakeAgent.exe"
 cp "$sdl_folder/bin/SDL3.dll" "$out/tools/"
 cp -r content "$ship/program/content"
 printf '[[actions]]\nname = "play"\npath = "Trailbrake.exe"\n' > "$ship/.itch.toml"
 sed -e "s/VERSION/$version/" -e $'s/$/\r/' tools/windows/README.txt > "$ship/README.txt"
 {
     echo "Trailbrake is under the MIT License. It contains parts of the following. All licences are below."
-    printf '\n  SDL 3, in SDL3.dll\n  The Rust standard library, in game.exe\n  mingw-w64 and LLVM, in both programs\n'
+    printf '\n  SDL 3, in SDL3.dll\n  The loader of OpenXR, with JsonCpp, in openxr_loader.dll\n  The Rust standard library, in game.exe and TrailbrakeAgent.exe\n  mingw-w64 and LLVM, in all three programs\n'
     printf '\n\n======== Trailbrake ========\n\n'
     cat LICENSE
     for file in "$toolchain/sdl/LICENSE.txt" "$toolchain"/rust/share/doc/rust/licenses/{MIT,Apache-2.0}.txt \
@@ -216,6 +226,8 @@ sed -e "s/VERSION/$version/" -e $'s/$/\r/' tools/windows/README.txt > "$ship/REA
         printf '\n\n======== %s ========\n\n' "${file#"$toolchain/"}"
         cat "$file"
     done
+    printf '\n\n======== OpenXR ========\n\n'
+    cat "$openxr/LICENCES.txt"
 } | LC_ALL=C sed $'s/\r*$/\r/' > "$ship/LICENCES.txt"
 echo "$version" > "$ship/program/version"
 tools/server/pack "$out/crates/trailbrake_server.exe" "$out/TrailbrakeServer" "$version" "$toolchain/llvm/LICENSE.TXT" \

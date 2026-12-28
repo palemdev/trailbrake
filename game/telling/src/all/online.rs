@@ -230,7 +230,7 @@ fn race_rows(board: &Board, race: &RaceNow) -> Vec<Row> {
                     laps => format!("{laps} laps behind"),
                 }
             }
-            Fate::Out | Fate::Empty => String::from("out"),
+            Fate::Out | Fate::Empty | Fate::Disqualified { .. } => String::from("out"),
             _ if entry.stage == Stage::Away => String::from("away"),
             _ => match leader {
                 None => String::from("leads"),

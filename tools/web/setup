@@ -1,0 +1,64 @@
+#!/bin/bash
+# Fetches the toolchain for tools/web/build: about 500 MB to download, and 2 GB on disk. It has stock Rust with the library
+# for browsers, Emscripten with SDL, and Node for Emscripten. Each file has to have the hash below. Nothing is installed in
+# the system. It works on Linux with an x86-64 processor.
+#
+#   tools/web/setup            fetch it, unless it is there
+#   tools/web/setup --again    fetch it even so
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
+source tools/web/versions.sh
+
+if [ "${1:-}" != --again ] && [ "$(cat "$toolchain/installed" 2> /dev/null)" = "$wanted" ]; then
+    echo "setup: $toolchain is ready"
+    exit
+fi
+[ "$(uname) $(uname -m)" = "Linux x86_64" ] || { echo "setup: there are no hashes for $(uname) $(uname -m) here" >&2; exit 1; }
+
+mkdir -p "$toolchain"
+work=$(mktemp -d "$toolchain/new-XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+fetch() { # URL SHA256 FOLDER PATH_IN_ARCHIVE COMPONENTS_TO_STRIP
+    local file
+    file=$(mktemp "$work/download-XXXXXX")
+    echo "setup: $1"
+    curl -sSfL --retry 3 -o "$file" "$1"
+    [ "$(sha256sum < "$file" | cut -d ' ' -f 1)" = "$2" ] || { echo "setup: this has the wrong hash: $1" >&2; exit 1; }
+    mkdir -p "$work/$3"
+    tar -xf "$file" -C "$work/$3" --strip-components="$5" ${4:+"$4"}
+    rm "$file"
+}
+
+# The hashes are the ones that the projects publish. Emscripten's builds have none, so that one is of our first download.
+dist=https://static.rust-lang.org/dist host=x86_64-unknown-linux-gnu
+fetch "$dist/rustc-$rust-$host.tar.xz" e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e \
+    rust "rustc-$rust-$host/rustc" 2
+fetch "$dist/rust-std-$rust-$host.tar.xz" 27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1 \
+    rust "rust-std-$rust-$host/rust-std-$host" 2
+fetch "$dist/rust-std-$rust-$target.tar.xz" d5fa5823f4c8e272ed91f97b49c4d7845f8943e03db48925f980146192266452 \
+    rust "rust-std-$rust-$target/rust-std-$target" 2
+fetch "https://nodejs.org/dist/v$node/node-v$node-linux-x64.tar.xz" \
+    14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647 node "" 1
+# The folder is the commit of emscripten-releases that is Emscripten 7.0.5.
+fetch "https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/0c579737e35d4ae5609d3984dbda51ac113f7dff/wasm-binaries.tar.xz" \
+    7f9040402eddaa48a673ba1d4268a83b3271222fe6534d7d579f8607e715ebd0 emscripten "" 1
+
+rm -rf "$toolchain/installed" "${toolchain:?}/cache"
+for part in rust node emscripten; do
+    rm -rf "${toolchain:?}/$part"
+    mv "$work/$part" "$toolchain/$part"
+done
+cat > "$toolchain/config" <<END
+NODE_JS = '$toolchain/node/bin/node'
+LLVM_ROOT = '$toolchain/emscripten/bin'
+BINARYEN_ROOT = '$toolchain/emscripten'
+EMSCRIPTEN_ROOT = '$toolchain/emscripten/emscripten'
+END
+echo "$wanted" > "$toolchain/installed"
+echo "setup: building SDL and the libraries for browsers once"
+need_toolchain
+echo 'int main(void) { return 0; }' > "$work/empty.c"
+emcc -O2 --use-port=sdl3 -sMAX_WEBGL_VERSION=2 -sJSPI "$work/empty.c" -o "$work/empty.js" 2> "$work/log" ||
+    { cat "$work/log" >&2; rm "$toolchain/installed"; exit 1; }
+echo "setup: $toolchain has $wanted"

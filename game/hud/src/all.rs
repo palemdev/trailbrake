@@ -395,7 +395,11 @@ impl Hud {
     /// `above` is where what is above it ends, and `at_the_sides` where the table does, in units of the design.
     fn draw_notice(&self, canvas: &mut Canvas<'_>, above: f64, at_the_sides: f64, scale: f64) -> f64 {
         match &self.notice {
-            Some(text) => notice::draw(canvas, text, above, at_the_sides, scale),
+            Some(text) => {
+                // More lines would cover the cars around the player.
+                let most = if self.race_view.is_some() || self.radar.as_ref().is_some_and(|radar| !radar.cars.is_empty()) { notice::LINES } else { notice::MOST_LINES };
+                notice::draw(canvas, text, most, above, at_the_sides, scale)
+            }
             None => 0.0,
         }
     }

@@ -49,11 +49,11 @@ const MOST_LINES: f64 = 90.0;
 const PIECES: usize = 10;
 const LINE: [f32; 3] = [0.85, 0.88, 0.92];
 
-/// `pixels` is from the lens.
-pub(super) fn grid(eye: &Eye, pixels: f64, velocity: Vec3) -> Vec<LineVertex> {
+/// `pixels` is from the lens. If it `is_wide`, other cameras at the same place show the lines too.
+pub(super) fn grid(eye: &Eye, pixels: f64, is_wide: bool, velocity: Vec3) -> Vec<LineVertex> {
     let mut lines = Vec::new();
     let height = eye.position.z.max(0.1);
-    let depth = Depth { forward: eye.forward, per_metre: 1.0 / (pixels * height).max(1.0) };
+    let depth = Depth { forward: (!is_wide).then_some(eye.forward), per_metre: 1.0 / (pixels * height).max(1.0) };
     for level in &LEVELS {
         // Lines across the view are `pixels * height * step / distance^2` apart in the picture.
         let sight = (pixels * height * level.step / LEAST_PIXELS).sqrt();
@@ -138,13 +138,14 @@ const LEAST_PULL: f64 = 0.006;
 /// A line is a pixel wide, and the ground's depth changes within that pixel. So the line has to come nearer by as
 /// much as the ground does from one row of pixels to the next, which is `depth^2 / (pixels * height)`.
 struct Depth {
-    forward: Vec3,
+    /// `None` if there are cameras in several directions. Then the distance counts, which is no less.
+    forward: Option<Vec3>,
     per_metre: f64,
 }
 
 impl Depth {
     fn pulled(&self, place: Vec3) -> Vec3 {
-        let depth = place.dot(self.forward).max(0.0);
+        let depth = self.forward.map_or(place.length(), |forward| place.dot(forward).max(0.0));
         place * (1.0 / (1.0 + LEAST_PULL + depth * self.per_metre))
     }
 }

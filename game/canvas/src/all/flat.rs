@@ -4,7 +4,6 @@
 //! made from very large ones, where that can't be seen. A letter is 1 high from its baseline to the top of a capital.
 //! Its left edge is at x = 0, x goes to the right and y up, and it faces z.
 
-use super::drawing::shown;
 use super::face::{self, Drawing, End, Measures, Stroke};
 use math::vec3;
 use tb_types::{Finish, Material, Shape};
@@ -32,8 +31,8 @@ pub fn shapes() -> Vec<Shape> {
 }
 
 /// The number of a letter's shape. A space has none, and what the typeface lacks is a question mark.
-pub fn shape_of(code: u8) -> Option<usize> {
-    let code = shown(code);
+pub fn shape_of(letter: char) -> Option<usize> {
+    let code = face::code_of(letter);
     if code == b' ' { None } else { Some(LETTERS + (code - face::FIRST) as usize) }
 }
 
@@ -57,8 +56,8 @@ impl Widths {
         let between = 2.0 * LARGE.bearing() / LARGE.capital;
         let mut places = Vec::new();
         let (mut at, mut end) = (0.0, 0.0);
-        for &code in text.as_bytes() {
-            match shape_of(code) {
+        for letter in text.chars() {
+            match shape_of(letter) {
                 Some(shape) => {
                     places.push((shape, at));
                     end = at + self.widths[shape - LETTERS];

@@ -119,6 +119,7 @@ pub fn save_race(hud: &mut Hud, snapshot: &Snapshot, path: &str) -> Result<(), S
         is_beside_right: false,
         is_see_through: false,
         penalty: 0,
+        points: Some((6, 70)),
         dots: Vec::new(),
     }));
     let saved = save(hud, snapshot, path);

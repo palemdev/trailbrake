@@ -100,24 +100,32 @@ fn parsed<T, E: Display>(
 }
 
 /// Something that a thread makes while the main thread goes on.
-pub struct Making<T> {
-    thread: JoinHandle<T>,
+pub enum Making<T> {
+    Thread(JoinHandle<T>),
+    /// Made at once, where there are no threads.
+    Made(T),
 }
 
 impl<T> Making<T> {
     pub fn is_done(&self) -> bool {
-        self.thread.is_finished()
+        match self {
+            Making::Thread(thread) => thread.is_finished(),
+            Making::Made(_) => true,
+        }
     }
 
     /// Waits for it if it isn't done.
     pub fn take(self) -> Result<T, String> {
-        self.thread.join().map_err(|_| String::from("a thread ended early"))
+        match self {
+            Making::Thread(thread) => thread.join().map_err(|_| String::from("a thread ended early")),
+            Making::Made(made) => Ok(made),
+        }
     }
 }
 
-/// On a thread of its own.
+/// On a thread of its own, except in a browser, which has none.
 pub fn making<T: Send + 'static>(make: impl FnOnce() -> T + Send + 'static) -> Making<T> {
-    Making { thread: thread::spawn(make) }
+    if cfg!(target_family = "wasm") { Making::Made(make()) } else { Making::Thread(thread::spawn(make)) }
 }
 
 /// Reads a car's file, and its model's, beside the game.

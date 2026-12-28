@@ -4,12 +4,14 @@
 
 use crate::files::{Built, Making, NewCar};
 use crate::looks;
+use crate::monitors::measured;
 use crate::options::Options;
 use crate::painter::graphics;
 use crate::script::{Driver, Script};
 use crate::stage::Stage;
-use crate::statistics::GpuTimes;
+use crate::statistics::{GpuTimes, ListTimes};
 use input::{Filter, Motion, Shifter};
+use settings::Values;
 use sim::{Car, Observer, State};
 use tb_types::{Aids, CarInfo, ControlInput, LapTimes, RawInput, Snapshot, DT};
 use timing::Timer;
@@ -32,39 +34,45 @@ pub fn measure(
     track: Option<Making<Built>>,
 ) -> Result<String, String> {
     let mut stage = Stage::open(options, car, track, options.size.unwrap_or(SIZE))?;
-    let (width, height) = stage.size;
+    let (width, height) = stage.set.size;
+    let monitors = options.has_three.then(|| measured(&Values::standard()));
     let mut seen = 0;
 
     let mut views = Vec::new();
     for view in looks::views_of(options).iter().chain(&looks::shows()) {
-        if view.place.is_none() {
+        if view.place.is_none() || view.has_three_monitors {
             continue;
         }
         if views.is_empty() {
             stage.show_track()?;
         }
-        let latest = looks::set_up(&mut stage, view)?;
+        let latest = looks::set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
+        stage.painter.monitors = monitors;
         for _ in 0..WARMING {
             seen = stage.draw(&latest, None, true, 0.0)?.timed_images;
         }
         let mut times = GpuTimes::after(seen);
+        let mut lists = ListTimes::new();
         for _ in 0..IMAGES {
             times.look(&stage.draw(&latest, None, true, 0.0)?);
+            lists.add(stage.set.list_time);
         }
-        views.push((view.name, times));
+        views.push((view.name, times, lists));
     }
 
-    let usual = stage.usual;
+    let usual = stage.set.usual;
     stage.backend.set_graphics(usual).map_err(graphics)?;
-    stage.dress(false)?;
-    stage.painter.renew_viewer(&stage.info);
-    (stage.ghost, stage.others, stage.shot) = (None, Vec::new(), None);
-    let (car, info, track) = (stage.car.clone(), stage.info.clone(), stage.track.clone());
+    stage.set.dress(&mut stage.backend, &mut stage.painter, false)?;
+    stage.painter.renew_viewer(&stage.set.info);
+    (stage.set.ghost, stage.set.others, stage.set.shot) = (None, Vec::new(), None);
+    let (car, info, track) = (stage.set.car.clone(), stage.set.info.clone(), stage.set.track.clone());
     let mut lap = Lap::begin(&car, &info, &track);
     let mut times = GpuTimes::after(stage.draw(&lap.latest, None, true, 0.0)?.timed_images);
+    let mut lists = ListTimes::new();
     while lap.ticks < LONGEST && lap.laps.is_none_or(|laps| laps.last.is_none()) {
         lap.go_on(STEP)?;
         times.look(&stage.draw(&lap.latest, lap.laps, true, STEP as f64 * DT)?);
+        lists.add(stage.set.list_time);
     }
     let Some(last) = lap.laps.and_then(|laps| laps.last) else {
         return Err(String::from("the car didn't get round the track"));
@@ -74,16 +82,19 @@ pub fn measure(
     let mut report = format!(
         "measured without a window, at {width} by {height} pixels, with {quality} quality at a scale of {scale}%"
     );
+    if options.has_three {
+        report.push_str(", for three monitors");
+    }
     if stats.lacks_memory() {
         report.push_str(", since there is too little graphics memory for more");
     }
     report.push_str(&format!("\nbody: {}", stage.painter.body().name()));
-    report.push_str(&format!("\na lap of {:.3} s\n{}", last.ticks as f64 * DT, times.report()));
+    report.push_str(&format!("\na lap of {:.3} s\n{}\n{}", last.ticks as f64 * DT, times.report(), lists.report()));
 
-    views.sort_by(|(_, a), (_, b)| b.median().unwrap_or(0.0).total_cmp(&a.median().unwrap_or(0.0)));
+    views.sort_by(|(_, a, _), (_, b, _)| b.median().unwrap_or(0.0).total_cmp(&a.median().unwrap_or(0.0)));
     report.push_str("\neach view, the slowest first:");
-    for (name, times) in &views {
-        report.push_str(&format!("\n  {name:16} {}", times.report()));
+    for (name, times, lists) in &views {
+        report.push_str(&format!("\n  {name:16} {}; {}", times.report(), lists.report()));
     }
     let errors = stage.close()?;
     report.push_str(&format!("\nvalidation errors: {errors}"));

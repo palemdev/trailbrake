@@ -4,20 +4,25 @@
 //! sees one thread, except by a `WheelPort`. No foreign function, raw result code or raw event is visible outside this crate. What it draws and
 //! reports is in `tb_types`, so that only the program itself has to depend on this crate.
 
+mod computer;
 mod event;
 mod ffi;
+mod headset;
 mod layout;
 mod stats;
 mod wheel;
 
+pub use computer::Computer;
+pub use headset::{HeadsetState, Wear, WhyNot};
 pub use layout::LAYOUT;
 pub use stats::Stats;
 pub use wheel::{WheelAbout, WheelForce, WheelPort, WheelStats};
 
 use event::event_of;
 use ffi::{RawConfig, RawEvent};
+use headset::RawState;
 use std::marker::PhantomData;
-use tb_types::{Event, Graphics, Images, Mesh, PadId, Scene, Texture, Vertex};
+use tb_types::{Event, Graphics, HeadEye, Images, Mesh, PadId, Scene, Texture, Vertex};
 
 /// How many events cross at a time.
 const EVENT_BATCH: usize = 64;
@@ -103,6 +108,9 @@ pub struct Config {
     pub vsync: bool,
     /// The window covers the monitor, and has the size above once it no longer does.
     pub fullscreen: bool,
+    /// Look for a headset too, which can take 10 s and may start its software. Not together with `headless`. `headset` says
+    /// what came of it, and none is no error.
+    pub headset: bool,
 }
 
 /// The running backend, which ends when this is dropped.
@@ -129,6 +137,9 @@ impl Backend {
         }
         if config.fullscreen {
             flags |= ffi::INIT_FULLSCREEN;
+        }
+        if config.headset {
+            flags |= ffi::INIT_VR;
         }
         let raw = RawConfig { width: config.width, height: config.height, flags, audio_rate: config.audio_rate };
         done(ffi::tb_init(&raw, title.as_bytes(), shader_dir.as_bytes()))?;
@@ -252,17 +263,40 @@ impl Backend {
         Ok(if code == ffi::SKIPPED { Frame::Skipped } else { Frame::Shown })
     }
 
-    /// Draws one frame in the window.
+    /// How the headset is. After `wait`, it is as of then.
+    pub fn headset(&self) -> Result<HeadsetState, Error> {
+        let mut raw = RawState::EMPTY;
+        done(ffi::tb_vr_state(&mut raw))?;
+        Ok(HeadsetState::of(&raw))
+    }
+
+    /// Where the left and the right eye will be when one sees the picture that the headset wants, or where they were last. The
+    /// later this is called, the better it knows. `None` if nothing is known, and the picture is for the window then.
+    pub fn eyes(&mut self) -> Result<Option<[HeadEye; 2]>, Error> {
+        let mut eyes = [HeadEye::NONE; 2];
+        let code = value(ffi::tb_vr_eyes(&mut eyes))?;
+        Ok(if code == ffi::SKIPPED { None } else { Some(eyes) })
+    }
+
+    /// Brings the seat to where the head is, as soon as that is known.
+    pub fn centre(&mut self) -> Result<(), Error> {
+        done(ffi::tb_vr_centre())
+    }
+
+    /// Draws one frame in the window. With `Scene::headset` it goes there, if `HeadsetState::wants_picture`, and has to be for the
+    /// last `eyes`. The window then shows what the left eye sees.
     pub fn draw(&mut self, scene: &Scene) -> Result<Frame, Error> {
-        let Scene { camera, draws, lines, quads, mirror, mirror_draws } = *scene;
-        let code = value(ffi::tb_frame_draw(camera, draws, lines, quads, mirror, mirror_draws))?;
+        let Scene { camera, draws, lines, quads, mirror, mirror_draws, sides, side_draws, headset } = *scene;
+        let code = value(ffi::tb_frame_draw(camera, draws, lines, quads, mirror, mirror_draws, sides, side_draws, headset))?;
         Ok(if code == ffi::SKIPPED { Frame::Skipped } else { Frame::Shown })
     }
 
     /// Draws into `rgba`, which has to have `width * height * 4` bytes. It needs no visible window.
     pub fn draw_offscreen(&mut self, width: u32, height: u32, scene: &Scene, rgba: &mut [u8]) -> Result<(), Error> {
-        let Scene { camera, draws, lines, quads, mirror, mirror_draws } = *scene;
-        done(ffi::tb_draw_offscreen(width, height, camera, draws, lines, quads, mirror, mirror_draws, rgba))
+        let Scene { camera, draws, lines, quads, mirror, mirror_draws, sides, side_draws, headset } = *scene;
+        done(ffi::tb_draw_offscreen(
+            width, height, camera, draws, lines, quads, mirror, mirror_draws, sides, side_draws, headset, rgba,
+        ))
     }
 
     /// Makes one harmless mistake, which `Stats::validation_errors` then counts if validation works.

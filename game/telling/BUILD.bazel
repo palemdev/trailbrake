@@ -9,6 +9,7 @@ rattle_library(
     ],
     deps = [
         "//game/caption",
+        "//game/coach",
         "//game/content",
         "//game/hud",
         "//game/moment",
@@ -19,6 +20,7 @@ rattle_library(
         "//net/guest",
         "//net/link",
         "//net/wire",
+        "//sim/approach",
         "//sim/car_file",
         "//sim/exercise",
         "//sim/math",

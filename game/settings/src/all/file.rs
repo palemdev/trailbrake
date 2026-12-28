@@ -15,7 +15,7 @@ const BUTTONS: &str = "buttons";
 /// In place of a key or a button.
 const NONE: &str = "none";
 /// How many controls there are. `Controls::new` takes no other number.
-const CONTROLS: usize = 15;
+const CONTROLS: usize = 16;
 /// For a control whose own key has another job: the letters and the digits.
 const SPARE_KEYS: std::ops::Range<u32> = 4..40;
 
@@ -63,7 +63,7 @@ pub(super) fn write(values: &Values, unknown: &[Unknown]) -> Vec<u8> {
                     writer.words(section, row.name, name);
                 }
             }
-            Range::Percent { .. } | Range::Count { .. } => writer.number(section, row.name, values.number(setting)),
+            Range::Percent { .. } | Range::Count { .. } | Range::Measure { .. } => writer.number(section, row.name, values.number(setting)),
         }
     }
     for control in Control::ALL {
@@ -112,7 +112,9 @@ fn take(reader: &mut Reader<'_>) -> Values {
         let number = match row.range {
             Range::Switch => reader.choice_or(section, row.name, &SWITCH, row.default as usize) as f64,
             Range::Choice { names, .. } => reader.choice_or(section, row.name, names, row.default as usize) as f64,
-            Range::Percent { least, most, .. } | Range::Count { least, most } => reader.number_or(section, row.name, row.default, least, most),
+            Range::Percent { least, most, .. } | Range::Count { least, most } | Range::Measure { least, most, .. } => {
+                reader.number_or(section, row.name, row.default, least, most)
+            }
         };
         values.set(setting, number);
     }
@@ -222,5 +224,6 @@ fn name_of(control: Control) -> &'static str {
         Control::Automatic => "automatic_shifting",
         Control::Mouse => "mouse_steering",
         Control::Practise => "practise_from_here",
+        Control::Centre => "centre_the_view",
     }
 }

@@ -43,6 +43,10 @@ impl Values {
         0.01 * self.number(setting)
     }
 
+    pub fn has_three_monitors(&self) -> bool {
+        self.choice(Setting::Monitors) == 1
+    }
+
     pub fn graphics(&self) -> Graphics {
         let quality = match self.choice(Setting::Quality) {
             0 => None,

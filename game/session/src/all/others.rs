@@ -1,7 +1,11 @@
 //! The cars besides the player's. This is plain data, which doesn't say who drives them or where they are worked out.
 
+use std::collections::VecDeque;
+
 use tb_types::{LapTimes, Snapshot};
 use timing::Details;
+
+use super::clock::KEPT;
 
 /// Another car, for the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,33 +37,34 @@ pub(super) struct Seen {
     pub(super) details: Option<Details>,
 }
 
-/// Of the last two ticks. Each turn overwrites the older one, so that this takes no memory while cars drive.
+/// Of the last ticks, the latest one first. Each turn overwrites the oldest one, so that this takes no memory while cars drive.
 pub(super) struct Others {
-    previous: Vec<Seen>,
-    latest: Vec<Seen>,
+    ticks: VecDeque<Vec<Seen>>,
 }
 
 impl Others {
     /// With room for this many.
     pub(super) fn new(most: usize) -> Others {
-        Others { previous: Vec::with_capacity(most), latest: Vec::with_capacity(most) }
+        Others { ticks: (0..KEPT).map(|_| Vec::with_capacity(most)).collect() }
     }
 
     /// `see` puts the cars of the next tick in place of what is in the list.
     pub(super) fn publish(&mut self, see: impl FnOnce(&mut Vec<Seen>)) {
-        std::mem::swap(&mut self.previous, &mut self.latest);
-        see(&mut self.latest);
+        let mut next = self.ticks.pop_back().unwrap_or_default();
+        see(&mut next);
+        self.ticks.push_front(next);
     }
 
-    /// Those that are there now, in place of what is in `cars`. All their epochs count from `epochs` on.
-    pub(super) fn give(&self, cars: &mut Vec<OtherCar>, epochs: u64) {
+    /// Those that were there `back` ticks ago, in place of what is in `cars`. All their epochs count from `epochs` on.
+    pub(super) fn give(&self, back: usize, cars: &mut Vec<OtherCar>, epochs: u64) {
         cars.clear();
-        for seen in &self.latest {
+        let Some(latest) = self.ticks.get(back) else { return };
+        for seen in latest {
             if !seen.is_there {
                 continue;
             }
             // One that was away has nothing to come from.
-            let before = self.previous.iter().find(|before| before.number == seen.number && before.is_there);
+            let before = self.ticks.get(back + 1).and_then(|ticks| ticks.iter().find(|before| before.number == seen.number && before.is_there));
             let from = |snapshot: &Snapshot| Snapshot { epoch: snapshot.epoch.wrapping_add(epochs), ..*snapshot };
             cars.push(OtherCar {
                 number: seen.number,

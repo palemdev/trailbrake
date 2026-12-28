@@ -1,0 +1,27 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
+
+# The program that the player's AI agent starts. docs/AGENT.md says how.
+rattle_binary(
+    name = "agent",
+    const_eval = True,
+    deps = [
+        "//agent/mcp",
+        "//game/coach",
+        "//game/laps/head:lap_head",
+        "//game/store",
+        "//sim/car_file",
+        "//sim/math",
+        "//sim/trace",
+        "//sim/track",
+        "//text:tb_text",
+        "//text/json",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":agent",
+    proved = False,
+)

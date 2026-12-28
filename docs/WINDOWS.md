@@ -30,12 +30,19 @@ Proton isn't Windows. The trial says nothing about real graphics drivers, Window
 | Command | What it does |
 |---|---|
 | `tools/windows/setup` | Gets the toolchain, once per machine, and checks its hashes: Rust 1.100.1 with the target `x86_64-pc-windows-gnullvm`, llvm-mingw 20261215 (UCRT) and SDL 3.4.22. It lives in `/home/pat/Projects/windows-toolchain`, or in `~/.trailbrake/windows-toolchain` on a Mac, and takes 1.4 GB. |
+| `tools/openxr` | Gets OpenXR's headers and loader for VR, 35 MB, and checks their hashes. The other scripts call it. They are kept in `~/.cache/trailbrake`. |
 | `tools/windows/build` | Makes `target/windows/Trailbrake`, a folder that is ready to ship, in ten seconds. `--zip` packs it too. |
 | `tools/windows/check` | Compares it with the Linux build under Proton: the structs of the backend's interface, 360 seconds of states, and recordings in both directions. `ci.sh` runs it at every merge. |
 | `tools/windows/check --window` | Also starts the game on the invisible desktop, plays its recording back on Linux, and provokes six failures to see that each is explained. |
 | `tools/windows/wine` | Runs any program for Windows, silent and out of sight |
 
 `setup` and `build` also work on a Mac with an Apple processor, since 2026-12-24. It needs `glslc`, `rsvg-convert` and the headers of Vulkan from Homebrew. `check` and `wine` need Proton, so they stay on Linux. So a build from the Mac hasn't been compared with the proved one, and has to be tested on a real Windows PC.
+
+`build` also runs on Windows itself since 2026-12-28, in MSYS2. A contributor has tried it, and none of our checks do. As from a Mac, such a build hasn't been compared with the proved one. `setup` doesn't run there, so this is to be done by hand:
+
+- **The toolchain:** the versions that `tools/windows/versions.sh` names, for Windows, in the folders that `setup` would make. `TRAILBRAKE_WINDOWS_TOOLCHAIN` names their folder, and the file `installed` in it holds the line that `versions.sh` calls `wanted`.
+- **Programs and headers:** Python, `glslc`, `rsvg-convert` and `unzip`, also `zip` for `--zip`, and the headers of Vulkan in `/usr/include`.
+- **Real symbolic links,** since the repository has some and the build makes others: `git config core.symlinks true` before the checkout, and `MSYS=winsymlinks:nativestrict` for the build. Windows allows them in its developer mode.
 
 What differs from the Linux build:
 

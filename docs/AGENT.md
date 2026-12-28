@@ -1,0 +1,35 @@
+# Your own AI agent as a driving coach
+
+An AI agent such as Claude can look at your laps in Trailbrake, tell you where you lose time, and set you exercises there. You drive the same corner again and again from a moving start, it sees how that went, and sets the next one. It is part of the game for Windows and Linux. [PRACTICE-AGENT.md](PRACTICE-AGENT.md) has the plan behind it.
+
+## Before you begin
+
+- **What it sees goes to its maker.** The agent reads your kept laps, your setups and your attempts at its exercises, and sends them to the company that runs it. The game sends nothing by itself.
+- **It can't do more than that.** Its only way into the game is a small program, `TrailbrakeAgent`, which reads those files and writes exercises and short texts for you. It opens no connection, starts nothing, and can't change your settings or laps. Your agent may have other tools of its own, which have nothing to do with the game.
+- **You need** an agent whose app takes MCP servers that run on your own computer, such as Claude Code, Claude Desktop or Codex.
+
+## Set it up
+
+1. In the game, switch on "AI agent" under "Settings", "Driving".
+2. Add the program to your agent's app. It is `program/TrailbrakeAgent` in the game's folder on Linux, and `program\TrailbrakeAgent.exe` on Windows. The app needs its whole path.
+
+| App | How |
+|---|---|
+| Claude Code | `claude mcp add --scope user trailbrake -- /PATH/Trailbrake/program/TrailbrakeAgent` |
+| Codex | `codex mcp add trailbrake -- /PATH/Trailbrake/program/TrailbrakeAgent` |
+| Claude Desktop, and most others | In its file for MCP servers: `{"mcpServers": {"trailbrake": {"command": "/PATH/Trailbrake/program/TrailbrakeAgent"}}}`. On Windows, write each `\` in the path twice. |
+
+If your game keeps its files in another folder than usual, add `--data FOLDER`, as for the game.
+
+## Use it
+
+1. Drive a few laps, and leave the game running.
+2. Tell the agent what you want, such as "Where do I lose the most time?" or "I keep running wide in Köhlerkehre. Give me something to practise."
+3. The game says when an exercise has come. Begin it with the button in the pause or on the start screen. While an exercise runs, the next one begins by itself after your present attempt.
+4. Ask the agent how it went, or for the next one.
+
+An exercise is always for the track and the car that you have at the moment. The agent can't set one in a race, a race weekend or online.
+
+## For the test version on the owner's PC
+
+`tools/install-test` installs the program too, on the files of the test version: `claude mcp add --scope user trailbrake-test -- ~/.local/share/trailbrake-test/TrailbrakeAgent`.

@@ -23,6 +23,7 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 texels;      // the size of a texel of each map in m
     // Samples in a row for a shadow's edge; 1 if there is grain; bit i says whether map i is there; and images of kind i.
     vec4 detail;
+    vec4 viewer;      // xyz: the place of the eye that sees all this, from the camera's. Only a headset's eyes are elsewhere
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set

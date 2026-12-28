@@ -1,19 +1,21 @@
 //! What one needs to drive off, in brief. The settings have all controls.
 
+use super::Names;
 use input::Control;
 use menu::{Device, Item};
-use settings::Names;
+
+const PRACTISE: &str = "Practise from here";
 
 /// The gamepad's button if it has one for this, or the keys.
-pub(super) fn presses(device: Device, names: &Names, control: Control) -> String {
+pub fn presses(device: Device, names: &Names, control: Control) -> String {
     match (device, names.button(control)) {
         (Device::Gamepad(_), button) if button != "-" => String::from(button),
         _ => names.keys(control),
     }
 }
 
-/// The most important ones on this device.
-pub(super) fn in_brief(device: Device, names: &Names) -> Vec<Item> {
+/// The most important ones on this device. The website's demo has no exercises.
+pub fn controls_in_brief(device: Device, names: &Names, is_demo: bool) -> Vec<Item> {
     let mut items = vec![Item::heading("Controls")];
     let lines = if let Device::Gamepad(_) = device {
         [
@@ -22,7 +24,7 @@ pub(super) fn in_brief(device: Device, names: &Names) -> Vec<Item> {
             ("Brake", String::from("Left trigger")),
             ("Shift up, down", format!("{}, {}", names.button(Control::ShiftUp), names.button(Control::ShiftDown))),
             ("Back on the track", String::from(names.button(Control::Recover))),
-            ("Practise from here", String::from(names.button(Control::Practise))),
+            (PRACTISE, String::from(names.button(Control::Practise))),
             ("Pause", String::from(names.start())),
         ]
     } else {
@@ -32,11 +34,14 @@ pub(super) fn in_brief(device: Device, names: &Names) -> Vec<Item> {
             ("Brake", names.keys(Control::Brake)),
             ("Shift up, down", format!("{}, {}", names.key(Control::ShiftUp), names.key(Control::ShiftDown))),
             ("Back on the track", names.keys(Control::Recover)),
-            ("Practise from here", names.keys(Control::Practise)),
+            (PRACTISE, names.keys(Control::Practise)),
             ("Pause", format!("Escape or {}", names.key(Control::Pause))),
         ]
     };
     for (control, place) in &lines {
+        if is_demo && *control == PRACTISE {
+            continue;
+        }
         items.push(Item::fact(control, place));
     }
     items

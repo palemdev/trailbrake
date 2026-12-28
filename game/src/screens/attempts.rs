@@ -2,10 +2,10 @@
 
 use super::side;
 use crate::game::Game;
+use crate::practice::speed_text;
 use hud::{clock, difference, Attempt, Braked};
 use menu::{Id, Item, Kind, Page, Place};
 use settings::Setting;
-use tb_types::KMH_PER_M_S;
 
 /// Of the first attempt in the list.
 const FIRST: Id = 100;
@@ -43,10 +43,7 @@ fn row(id: Id, attempt: &Attempt, is_mph: bool) -> Item {
         Braked::AtTheStart => String::from("At the start"),
         Braked::After(metres) => format!("{metres:.0} m"),
     };
-    let speed = |speed: f64| match is_mph {
-        true => format!("{:.0} mph", speed * KMH_PER_M_S / 1.609344),
-        false => format!("{:.0} km/h", speed * KMH_PER_M_S),
-    };
+    let speed = |speed: f64| speed_text(speed, is_mph);
     let cells = vec![change, braked, speed(attempt.passage.lowest_speed), speed(attempt.passage.last_speed)];
     Item::new(id, &format!("{name}   {result}"), Kind::Row(cells)).with_help("The difference is to the best one before it.")
 }

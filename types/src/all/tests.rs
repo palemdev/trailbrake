@@ -95,3 +95,15 @@ fn a_normal_survives_its_packing() {
     }
     assert!(Vertex { packed_normal: [i16::MIN; 2], ..vertex }.normal().is_finite());
 }
+
+/// The backend and its test divide by the same formula.
+#[test]
+fn three_monitors_share_the_window_without_a_gap() {
+    for (width, edges) in [(5760, (1920, 3840)), (961, (320, 641)), (962, (321, 641)), (1, (0, 1)), (0, (0, 0))] {
+        assert!(Side::edges(width) == edges);
+    }
+    for width in [3, 100, 7679, 11520, u32::MAX] {
+        let (from, to) = Side::edges(width);
+        assert!(from > 0 && from.abs_diff(to - from) <= 1 && from.abs_diff(width - to) <= 1);
+    }
+}

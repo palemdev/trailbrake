@@ -61,6 +61,8 @@ fn header<'a>(line: Line<'a>, rest: &'a str, reader: &mut Reader<'a>) {
     for i in 0..reader.sections.len() {
         if reader.sections[i].name == name {
             reader.refuse(line.number, format!("[{name}] repeats line {}", reader.sections[i].line));
+            // Once is enough, or a file of nothing but the same section would take minutes.
+            break;
         }
     }
     reader.sections.push(Section { line: line.number, name, fields: Vec::new(), rows: Vec::new(), is_known: false });

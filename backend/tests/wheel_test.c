@@ -144,6 +144,7 @@ static SDL_JoystickID attach(SDL_JoystickType type, int axes, const char *name) 
     desc.product_id = type == SDL_JOYSTICK_TYPE_WHEEL ? 0xb001 : 0xb002;
     desc.naxes = (Uint16)axes;
     desc.nbuttons = 12;
+    desc.nhats = 1;
     desc.name = name;
     const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
     CHECK(id != 0);
@@ -238,6 +239,17 @@ static void axes(void) {
     CHECK(SDL_SetJoystickVirtualButton(SDL_GetJoystickFromID(wheel), 5, true));
     const TbEvent press = await(TB_EVENT_WHEEL_BUTTON);
     CHECK(press.device == wheel && press.a == 5 && press.b == 1);
+    // The D-pad from the middle to up, on to up and right, over to down, to left, and back. Each move begins with what is let go.
+    const Uint8 moves[] = { SDL_HAT_UP, SDL_HAT_RIGHTUP, SDL_HAT_DOWN, SDL_HAT_LEFT, SDL_HAT_CENTERED };
+    const int32_t expected[][2] = { { 0, 1 }, { 1, 1 }, { 0, 0 }, { 1, 0 }, { 2, 1 }, { 2, 0 }, { 3, 1 }, { 3, 0 } };
+    for (size_t i = 0; i < SDL_arraysize(moves); i++) {
+        CHECK(SDL_SetJoystickVirtualHat(SDL_GetJoystickFromID(wheel), 0, moves[i]));
+        SDL_UpdateJoysticks();
+    }
+    for (size_t i = 0; i < SDL_arraysize(expected); i++) {
+        const TbEvent turn = await(TB_EVENT_WHEEL_BUTTON);
+        CHECK(turn.device == wheel && turn.a == (int32_t)TB_WHEEL_HAT_BUTTONS + expected[i][0] && turn.b == expected[i][1]);
+    }
     // Nobody asked for force, so nobody touched it.
     CHECK(atomic_load(&opens) == 0 && stats().force == TB_FORCE_NONE);
     CHECK(tb_shutdown() == TB_OK);

@@ -43,6 +43,12 @@ pub struct Shifts {
 
 impl Shifts {
     const NONE: Shifts = Shifts { up: 0, down: 0, seen: (0, 0), by_hand: 0.0 };
+
+    /// With all shifts so far as the driver's own, of which none holds the automatic back any more. `seen` are the driver's
+    /// counts up and down.
+    pub fn long_after(seen: (u32, u32)) -> Shifts {
+        Shifts { seen, ..Shifts::NONE }
+    }
 }
 
 impl Shifter {

@@ -1,0 +1,45 @@
+<div class="top solid"><div class="wrap"><a href="./"><img src="logo.png" alt=""><b>Trailbrake</b></a>
+ <nav><a href="./#scratch">The game</a><a href="news.html">News</a><a href="./#join">Download</a></nav></div></div>
+<main id="content" class="drive">
+ <div class="wrap">
+  <div class="head"><div><h1>Drive a lap, right here.</h1>
+   <p class="lead">The real game, with its real physics, in your browser. One car, one track, and a ghost to chase.</p></div>
+   <button id="whole" class="btn two" type="button" hidden>Full screen</button></div>
+  <div id="stand" class="stand" data-js="{demo:js}" data-js-bytes="{demo:js:bytes}" data-wasm="{demo:wasm}" data-wasm-bytes="{demo:wasm:bytes}" data-files="{demo:files}" data-files-bytes="{demo:files:bytes}" data-packed="{demo:packed}">
+   <canvas id="canvas" tabindex="0" aria-label="The game. Its keys are listed below." hidden></canvas>
+   <div id="cover" class="cover"><img src="roadster.jpg" alt="Orange open roadster on the Falkenbruchring, with a green one behind it">
+    <div class="ask">
+     <button id="start" class="btn" type="button" hidden>Start driving</button>
+     <progress id="loading" max="1" value="0" aria-label="Loading the game" hidden></progress>
+     <p id="told" role="status">This needs JavaScript.</p>
+    </div>
+   </div>
+  </div>
+  <p id="news" role="status"></p>
+  <div class="split">
+   <div>
+    <h2>The keys.</h2>
+    <dl class="rows">
+     <div><dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd></dd></div>
+     <div><dt>Throttle, brake</dt><dd><kbd>W</kbd> <kbd>S</kbd> or <kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+     <div><dt>Shift</dt><dd>By itself, or <kbd>E</kbd> up and <kbd>Q</kbd> down</dd></div>
+     <div><dt>Back on the track</dt><dd><kbd>T</kbd></dd></div>
+     <div><dt>Pause, settings</dt><dd><kbd>Esc</kbd> or <kbd>P</kbd>. In full screen, <kbd>Esc</kbd> leaves that too.</dd></div>
+     <div><dt>Gamepad</dt><dd>Left stick to steer, triggers for throttle and brake. Press one of its buttons first.</dd></div>
+    </dl>
+   </div>
+   <div>
+    <h2>Good to know.</h2>
+    <dl class="rows">
+     <div><dt>The pale car</dt><dd>A ghost, driven by the computer. It sets off as you cross the line, takes 2:09, and you can't hit it.</dd></div>
+     <div><dt>Brake early</dt><dd>Brake in a straight line, let go of it gently as you turn in, and only then go back to the throttle.</dd></div>
+     <div><dt>Nothing is kept</dt><dd>Your laps and settings are gone when you close the page.</dd></div>
+     <div><dt>If it jerks</dt><dd>This is an experiment, and hasn't been tried on many computers. A lower quality is under Escape, Settings.</dd></div>
+     <div><dt>In the download</dt><dd>Three cars, three tracks, races against the computer, sharper surfaces, and your own ghosts.</dd></div>
+    </dl>
+    <p class="go"><a class="btn" href="{download}">Download for Windows and Linux</a></p>
+   </div>
+  </div>
+  <p class="small">The demo contains parts of others, under <a href="drive-licences.txt">these licences</a>.</p>
+ </div>
+</main>

@@ -2,13 +2,14 @@
 //! and can be closed.
 
 use crate::files::{self, Built, LooksFrom, Making, NewTrack};
+use crate::monitors::Middle;
 use crate::painter::{discard_track, graphics, plant, upload, upload_looks, Looks};
 use input::Devices;
 use math::Vec3;
 use scenery::Piece;
 use std::time::Instant;
 use tb_backend::Backend;
-use tb_types::{Camera, Event, Mirror, Quad, Scene};
+use tb_types::{Camera, Event, Headset, Mirror, Quad, Scene};
 use track::Track;
 use view::{Placed, Woods};
 
@@ -118,13 +119,15 @@ pub struct Frames {
     pub longest: f64,
     /// What the window system said last.
     pub fullscreen: Option<bool>,
+    /// The window lies over three monitors, and the bar is on the middle one.
+    has_three: bool,
     /// All that happened, for the pages.
     pub events: Vec<Event>,
 }
 
 impl Frames {
-    pub fn new() -> Frames {
-        Frames { before: Instant::now(), longest: 0.0, fullscreen: None, events: Vec::new() }
+    pub fn new(has_three: bool) -> Frames {
+        Frames { before: Instant::now(), longest: 0.0, fullscreen: None, has_three, events: Vec::new() }
     }
 
     /// Until it is made. `None` if the window was closed.
@@ -156,11 +159,17 @@ impl Frames {
         }
         self.events.append(&mut events);
         let stats = backend.stats().map_err(graphics)?;
-        let (width, height) = (stats.width as f32, stats.height as f32);
-        let (x, y, w, h) = (0.35 * width, 0.5 * height, 0.3 * width, (0.006 * height).max(2.0));
+        // It shows nothing before it was asked where the eyes are.
+        let is_worn = backend.headset().map_err(graphics)?.wants_picture && backend.eyes().map_err(graphics)?.is_some();
+        // On a big screen, since there is no car yet.
+        let headset = if is_worn { view::screen_of(view::PANE) } else { Headset::NONE };
+        let window = if is_worn { view::PANE } else { (stats.width, stats.height) };
+        let Middle { size, beside } = Middle::of(window, self.has_three && !is_worn);
+        let (width, height) = (size.0 as f32, size.1 as f32);
+        let (x, y, w, h) = (beside.0 as f32 + 0.35 * width, 0.5 * height, 0.3 * width, (0.006 * height).max(2.0));
         let quads = [Quad::plain(x, y, w, h, RAIL), Quad::plain(x, y, w * share.clamp(0.02, 1.0), h, BAR)];
         let camera = Camera::blank(DARK);
-        let scene = Scene { camera: &camera, draws: &[], lines: &[], quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[] };
+        let scene = Scene { camera: &camera, draws: &[], lines: &[], quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &headset };
         if backend.draw(&scene).map_err(graphics)? == tb_backend::Frame::Skipped {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }

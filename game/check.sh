@@ -47,8 +47,9 @@ done
 game=game_fast
 [ $is_whole = 0 ] || game=game
 targets=("//game:$game" //backend:shaders //sim/replay/tool)
-! grep -qxE 'race|rules' <<< "${parts// /$'\n'}" || targets+=(//simlab/race:races)
+! grep -qxE 'race|rules|weekend' <<< "${parts// /$'\n'}" || targets+=(//simlab/race:races)
 ! grep -qx online <<< "${parts// /$'\n'}" || targets+=(//server //server/crowd)
+! grep -qx agent <<< "${parts// /$'\n'}" || targets+=(//agent)
 tools/rbuild build "${targets[@]}"
 
 if [ $is_whole = 1 ]; then
@@ -57,16 +58,18 @@ if [ $is_whole = 1 ]; then
     listed=$(sed -n 's/^axiom tb_backend::all::ffi::\([a-z_]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort)
     declared=$(grep -oP '\bfn \Ktb_[a-z_]+' backend/tb_backend/src/all/ffi.rs | sort)
     count=$(grep -c '^axiom ' bazel-bin/game/game.verdict.axioms || true)
-    if [ "$listed" != "$declared" ] || [ "$count" != 28 ] || [ "$(wc -l <<< "$listed")" != 28 ]; then
-        echo "FAILED check.sh: the verdict doesn't assume just the 28 functions of ffi.rs:"
+    if [ "$listed" != "$declared" ] || [ "$count" != 33 ] || [ "$(wc -l <<< "$listed")" != 33 ]; then
+        echo "FAILED check.sh: the verdict doesn't assume just the 33 functions of ffi.rs:"
         diff <(echo "$declared") <(sed -n 's/^axiom \([^,]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort) || true
         exit 1
     fi
-    echo "  the 28 functions of tb_backend's ffi, and nothing else"
+    echo "  the 33 functions of tb_backend's ffi, and nothing else"
 fi
 
 mkdir -p target/check
 cc -shared -fPIC -Wall -Werror -o target/check/hands.so game/hands.c -lSDL3 -lm
+# The made-up headset of the backend's own test, for the part `headset`, which needs OpenXR's headers.
+[ ! -e /usr/include/openxr/openxr.h ] || cc -std=c17 -shared -fPIC -O2 -Wall -Werror -o target/check/headset.so backend/tests/vr_runtime.c -lvulkan
 # shellcheck disable=SC2086
 game/check/run.py --game "$PWD/bazel-bin/game/$game" --hands "$PWD/target/check/hands.so" $parts
 [ $is_whole = 0 ] || echo "check.sh: everything passes"

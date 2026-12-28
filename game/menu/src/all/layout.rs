@@ -1,6 +1,6 @@
 //! Where everything on a page is, in units of the design. Drawing and pointing both go by it.
 
-use super::navigation::{Device, Press};
+use super::navigation::{wheel_button_name, Device, Press, WheelHints};
 use super::page::{Item, Kind, Page, Place};
 use canvas::{wrapped, Canvas, Grid};
 use math::{clamp_finite, divide_or};
@@ -45,6 +45,8 @@ const LEAST_SHRINKING: f64 = 0.8;
 const LEAST_LIST: f64 = 3.0 * HEADING;
 /// The most lines of a text and of an item that is one.
 const LINES: usize = 3;
+/// Of a text among the items, if the window is high enough for it.
+const MOST_LINES: usize = 7;
 /// The share of the panel's width at which a table's second column and a fact's value begin.
 const COLUMN: f64 = 0.36;
 /// How far from a slider's bar a click still counts for it.
@@ -168,20 +170,28 @@ pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     let width = width_of(page.place);
     let (wide, high) = (window.w.max(1.0), (window.h - top).max(1.0));
     let largest = (window.h / DESIGN_HEIGHT).max(LEAST_SCALE).min(wide / (width + 2.0 * MARGIN));
-    let mut scale = largest;
-    let mut made = Stack::of(canvas, page, width, scale);
-    // Lines may break in other places at another size, so it is tried again.
-    for _ in 0..4 {
-        let whole = high / (made.around() + made.list() + 2.0 * MARGIN);
-        let least = high / (made.around() + made.list().min(LEAST_LIST) + 2.0 * MARGIN);
-        let fitting = if whole < LEAST_SHRINKING * largest { largest } else { whole }.min(least);
-        if scale <= fitting {
-            break;
+    let sized = |most_lines: usize| {
+        let mut scale = largest;
+        let mut made = Stack::of(canvas, page, width, scale, most_lines);
+        // Lines may break in other places at another size, so it is tried again.
+        for _ in 0..4 {
+            let whole = high / (made.around() + made.list() + 2.0 * MARGIN);
+            let least = high / (made.around() + made.list().min(LEAST_LIST) + 2.0 * MARGIN);
+            let fitting = if whole < LEAST_SHRINKING * largest { largest } else { whole }.min(least);
+            if scale <= fitting {
+                break;
+            }
+            scale = fitting;
+            made = Stack::of(canvas, page, width, scale, most_lines);
         }
-        scale = fitting;
-        made = Stack::of(canvas, page, width, scale);
+        let room = high / scale - 2.0 * MARGIN - made.around();
+        (scale, made, room)
+    };
+    let (mut scale, mut made, mut room) = sized(MOST_LINES);
+    // The list scrolls by whole items, so none may be higher than what is to be seen of it.
+    if made.list() > room && made.highest_text() > room - HEADING {
+        (scale, made, room) = sized(LINES);
     }
-    let room = high / scale - 2.0 * MARGIN - made.around();
     let mut place = made.with_list(page, view, width, room);
     for row in &mut place.rows {
         if let Kind::Choice { options, at } = &page.items[row.item].kind {
@@ -219,7 +229,7 @@ struct Stack {
 }
 
 impl Stack {
-    fn of(canvas: &Canvas<'_>, page: &Page, width: f64, scale: f64) -> Stack {
+    fn of(canvas: &Canvas<'_>, page: &Page, width: f64, scale: f64, most_lines: usize) -> Stack {
         let room = scale * (width - 2.0 * PAD);
         let text = if page.text.is_empty() {
             Vec::new()
@@ -243,7 +253,7 @@ impl Stack {
                 Kind::Heading(_) => HEADING,
                 Kind::Fact(_) => FACT,
                 Kind::Text => {
-                    let lines = wrapped(canvas, &item.label, scale * SMALL, room, LINES);
+                    let lines = wrapped(canvas, &item.label, scale * SMALL, room, most_lines);
                     let height = LINE * lines.len() as f64 + 8.0;
                     texts.push((i, lines));
                     height
@@ -253,6 +263,10 @@ impl Stack {
             tops.push(end);
         }
         Stack { text, tabs_top, list_top, tops, texts, has_help: page.items.iter().any(has_help) }
+    }
+
+    fn highest_text(&self) -> f64 {
+        self.texts.iter().map(|(i, _)| self.tops[i + 1] - self.tops[*i]).fold(0.0, f64::max)
     }
 
     /// The height of the whole list.
@@ -366,22 +380,27 @@ impl Stack {
 
 /// Which buttons do what now, by the device in use. The mouse needs none, but for what it can click on.
 fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<&Item>, device: Device) -> Vec<Hint> {
-    // The keys, a pad for the Xbox, and one for the PlayStation.
-    let by_device = |names: [&'static str; 3]| match device {
-        Device::Keyboard => names[0],
-        Device::Gamepad(PadKind::Xbox) => names[1],
-        Device::Gamepad(PadKind::PlayStation) => names[2],
-        Device::Mouse => "",
+    // The keys, a pad for the Xbox, one for the PlayStation, and what a wheel has for it. `None` is no hint.
+    let by_device = |names: [&str; 3], on_wheel: Option<u32>| match device {
+        Device::Keyboard => Some(String::from(names[0])),
+        Device::Gamepad(PadKind::Xbox) => Some(String::from(names[1])),
+        Device::Gamepad(PadKind::PlayStation) => Some(String::from(names[2])),
+        Device::Wheel(_) => on_wheel.map(wheel_button_name),
+        Device::Mouse => Some(String::new()),
+    };
+    let on_wheel = match device {
+        Device::Wheel(hints) => hints,
+        _ => WheelHints { choose: None, second: None, back: None, tabs: [None; 2] },
     };
     let is_mouse = device == Device::Mouse;
-    let mut found: Vec<(&str, &str, Option<Press>)> = Vec::new();
+    let mut found: Vec<(Option<String>, &str, Option<Press>)> = Vec::new();
     if let Some(item) = item {
         if item.why_not.is_none() {
             if !is_mouse {
-                let choose = by_device(["Enter", "A", "Cross"]);
+                let choose = by_device(["Enter", "A", "Cross"], on_wheel.choose);
                 let (button, what) = match item.kind {
                     Kind::Switch(_) => (choose, "Switch"),
-                    Kind::Slider { .. } => ("< >", "Change"),
+                    Kind::Slider { .. } => (Some(String::from("< >")), "Change"),
                     Kind::Choice { .. } => (choose, "Next"),
                     _ => (choose, "Choose"),
                 };
@@ -389,31 +408,38 @@ fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<
             }
             if let Some(second) = &item.second {
                 found.push(if is_mouse {
-                    ("Right click", second, None)
+                    (Some(String::from("Right click")), second, None)
                 } else {
-                    (by_device(["Delete", "X", "Square"]), second, Some(Press::Second))
+                    (by_device(["Delete", "X", "Square"], on_wheel.second), second, Some(Press::Second))
                 });
             }
         }
     }
     if let Some(back) = &page.back {
-        found.push((by_device(["Escape", "B", "Circle"]), back, Some(Press::Back)));
+        found.push((by_device(["Escape", "B", "Circle"], on_wheel.back), back, Some(Press::Back)));
     }
     if page.tabs.len() > 1 && !is_mouse {
-        found.push((by_device(["Page up, down", "LB RB", "L1 R1"]), "Tabs", None));
+        let button = match (device, on_wheel.tabs) {
+            (Device::Wheel(_), [Some(before), Some(after)]) => {
+                Some(format!("{}, {}", wheel_button_name(before), wheel_button_name(after)))
+            }
+            (_, [before, after]) => by_device(["Page up, down", "LB RB", "L1 R1"], before.or(after)),
+        };
+        found.push((button, "Tabs", None));
     }
     let measured = |text: &str| divide_or(canvas.measure(text, scale * SMALL), scale, 0.0);
     let mut hints = Vec::new();
     let mut x = PAD;
     for (button, what, press) in found {
-        let (button, what) = if button.is_empty() { (what, "") } else { (button, what) };
-        let chip = measured(button) + 16.0;
+        let Some(button) = button else { continue };
+        let (button, what) = if button.is_empty() { (String::from(what), "") } else { (button, what) };
+        let chip = measured(&button) + 16.0;
         let whole = if what.is_empty() { chip } else { chip + 10.0 + measured(what) };
         // What doesn't fit is left out. The most useful ones come first.
         if x + whole > width - PAD + 1.0 {
             break;
         }
-        hints.push(Hint { x, chip, width: whole, button: String::from(button), what: String::from(what), press });
+        hints.push(Hint { x, chip, width: whole, button, what: String::from(what), press });
         x += whole + 28.0;
     }
     hints

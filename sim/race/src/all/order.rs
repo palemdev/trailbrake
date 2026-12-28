@@ -16,10 +16,14 @@ impl Field {
 
     fn is_ahead(&self, one: usize, other: usize) -> bool {
         let (a, b) = (&self.runners[one], &self.runners[other]);
-        let is_out = |runner: &Runner| matches!(runner.fate, Fate::Out | Fate::Empty);
+        let is_out = |runner: &Runner| matches!(runner.fate, Fate::Out | Fate::Empty | Fate::Disqualified { .. });
+        let is_disqualified = |runner: &Runner| matches!(runner.fate, Fate::Disqualified { .. });
         let metres = |runner: &Runner| runner.progress.metres();
         if is_out(a) != is_out(b) {
             return is_out(b);
+        }
+        if is_disqualified(a) != is_disqualified(b) {
+            return is_disqualified(b);
         }
         let by_progress = metres(a) > metres(b) || (metres(a) == metres(b) && one < other);
         match (a.fate, b.fate) {

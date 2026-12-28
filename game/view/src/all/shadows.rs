@@ -9,7 +9,6 @@
 use math::{vec3, Vec3, UP};
 use tb_types::{Body, Draw, Light};
 
-use super::camera::Eye;
 use super::SUN;
 
 /// So many maps show the world. The cabin's comes after them.
@@ -54,15 +53,15 @@ impl Shadows {
     pub const BOTH: f64 = HALVES[0] - 2.6;
 
     /// `car` is on or near the ground, and in the world. A camera that `is_far` from it sees little but what is around it.
-    /// `cabin` is the body, and where the driver's eyes are in it, if one looks through them.
-    pub fn new(car: Vec3, eye: &Eye, is_far: bool, has_mirror: bool, cabin: Option<(&Body, Vec3)>) -> Shadows {
+    /// `ahead` is the way that it looks, and with `has_mirror` one sees far back too. `cabin` is the body, and where the driver's eyes are in it, if one looks through them.
+    pub fn new(car: Vec3, eye: Vec3, ahead: Vec3, is_far: bool, has_mirror: bool, cabin: Option<(&Body, Vec3)>) -> Shadows {
         let right = UP.cross(SUN).normalized_or(UP);
         let axes = [right, SUN.cross(right), SUN];
-        let level = vec3(eye.forward.x, eye.forward.y, 0.0);
+        let level = vec3(ahead.x, ahead.y, 0.0);
         let map = |i: usize| {
             let half = HALVES[i];
             let ahead = if has_mirror && i == WORLD - 1 { AHEAD_WITH_MIRROR } else { AHEAD[i] };
-            let around = if i == 0 || is_far { car } else { vec3(eye.position.x, eye.position.y, car.z) + level * ahead };
+            let around = if i == 0 || is_far { car } else { vec3(eye.x, eye.y, car.z) + level * ahead };
             let step = 2.0 * half / TEXELS;
             let snapped = |axis: Vec3| (around.dot(axis) / step).round() * step;
             let middle = vec3(snapped(axes[0]), snapped(axes[1]), snapped(axes[2]));

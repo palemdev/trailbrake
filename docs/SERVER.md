@@ -51,7 +51,7 @@ Everybody drives freely at first. The race begins after `practice_minutes`, or a
 
 **Races have rules,** as a race alone does. `rules = warnings` in `server.txt` is the usual setting, also if the line is missing, and `rules = off` leaves them out. The table shows it to everybody.
 
-- Players see blue and yellow flags, "Wrong way", "Off the track", and a message if they gained time off the road. The server decides that, so everybody gets the same.
+- Players see blue and yellow flags, "Wrong way", and a message if they gained time off the road. The server decides that, so everybody gets the same.
 - Nobody can hit a car that drives the wrong way, stands in the way, or whose connection stalls. Others see it half transparent.
 - **Nobody gets a penalty.** The times and the order stay as they were driven.
 - **`server.txt` of this version doesn't work with an older server,** which stops at the line `rules`. Take the line out before you go back to one.

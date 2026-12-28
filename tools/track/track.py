@@ -207,6 +207,20 @@ def file_text(circuit):
     return "\n".join(out) + "\n", points
 
 
+def corners_text(circuit):
+    """What the player's AI agent hears of the corners. The game itself doesn't need them."""
+    out = [f"# The corners of the {circuit.layout.NAME}, for the player's AI agent. MADE BY tools/track/track.py with the .track file: change the",
+           "# layout and run the tool, not this file. Units are m and degrees. A corner is from where its easing curve begins to where that",
+           "# ends, along the centreline. One with several numbers and radii gets tighter or opens on the way."]
+    for number_here, corner in enumerate(circuit.corners, 1):
+        numbers = range(corner.number, corner.number + len(corner.arcs))
+        out += ["", f"[corner {number_here}]", f"name = {corner.name}", "numbers = " + ", ".join(map(str, numbers)),
+                f"from = {number(corner.start % circuit.length, 0)}", f"to = {number(corner.end % circuit.length, 0)}",
+                f"side = {'right' if corner.side < 0 else 'left'}", f"angle = {corner.angle:g}",
+                "radius = " + ", ".join(f"{radius:g}" for radius, _ in corner.arcs)]
+    return "\n".join(out) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("name", nargs="?", choices=NAMES, help="the layout")
@@ -267,15 +281,16 @@ def make(name, is_check, folder):
         print(f"ERROR: {message}")
     if errors:
         return False
-    if is_check:
-        if not path.exists() or path.read_text() != text:
+    for path, text in ((path, text), (path.with_suffix(".corners"), corners_text(circuit))):
+        if not is_check:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+            print(f"wrote {path.relative_to(TOP)}: {len(text) / 1000:.0f} kB, {text.count(chr(10))} lines")
+        elif path.exists() and path.read_text() == text:
+            print(f"{path.relative_to(TOP)} is what the layout gives")
+        else:
             print(f"ERROR: {path.relative_to(TOP)} isn't what the layout gives. Run the tool without --check.")
             return False
-        print(f"{path.relative_to(TOP)} is what the layout gives")
-    else:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-        print(f"wrote {path.relative_to(TOP)}: {len(text) / 1000:.0f} kB, {text.count(chr(10))} lines")
     return True
 
 

@@ -54,6 +54,12 @@
 //!                                         each race, among opponents in theirs
 //!     races judged FILE...                what the judge says of recorded races, and which places were won off the road,
 //!                                         which the game doesn't say
+//!     races points [RACES [LAPS [SEED]]] [trace]
+//!                                         the incident points of docs/PENALTIES.md, in so many races of eleven opponents and
+//!                                         a stranger. No opponent may reach the limit. `trace` tells of each
+//!     races points FILE...                the same for recorded races
+//!     races points back [--tune]          in the trials of `judge`: whom it would spare if who is hit from behind got none, unless
+//!                                         they had braked or lifted without a need
 //!     races stalls [COUNT]                what somebody wins who fakes a stalled connection, over so many races
 //!     races ticks                         how long a tick with twelve cars takes, with the rules off and on, if the computer has
 //!                                         nothing else to do
@@ -67,6 +73,7 @@ mod limits;
 mod pack;
 mod pileup;
 mod places;
+mod points;
 mod rude;
 mod rules;
 mod slope;
@@ -120,6 +127,7 @@ fn main() -> std::process::ExitCode {
         Some("judge") => judge::judge(&choice, &words[1..]),
         Some("clean") => clean::clean(&choice, &words[1..]),
         Some("judged") => judge::judged(&choice, &words[1..]),
+        Some("points") => points::points(&choice, &words[1..]),
         Some("stalls") => stalls::stalls(&choice, &words[1..]),
         Some("ticks") => limits::ticks(&choice),
         Some("limits") => limits::limits(&choice, &words[1..]),

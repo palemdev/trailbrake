@@ -1,0 +1,141 @@
+//! An exercise: the present attempt against the best one, or before there is one against the drive that the exercise was
+//! made from.
+
+use exercise::{End, Outcome, Reason, Stage};
+use session::{ExerciseNow, PracticeNote};
+use std::sync::Arc;
+use tb_types::Snapshot;
+use timing::Pace;
+use trace::{Path, Recorder, Sample, View};
+
+use super::race::{gap, ghost_at};
+
+/// A drive through the piece, and its path from the start on.
+struct Best {
+    number: u32,
+    ticks: u64,
+    path: Path,
+    pace: Pace,
+}
+
+/// The attempt that the last reading was in.
+struct Present {
+    number: u32,
+    best: Option<Arc<Best>>,
+    view: Option<View>,
+    gap: Option<(u64, f64)>,
+}
+
+pub(super) struct Piece {
+    /// The drive through it that isn't over yet, or that nobody finished.
+    recorder: Recorder,
+    /// Where the car was in it: the place along the track in m, and the ticks since it began.
+    places: Vec<(f64, u64)>,
+    best: Option<Arc<Best>>,
+    present: Option<Present>,
+    /// Which exercise it is, see `Beginning`.
+    lesson: u32,
+    /// Those that ended since somebody last took them.
+    ended: Vec<Ended>,
+}
+
+/// An attempt that is over: of which exercise, its number there, and its path.
+pub(super) type Ended = (u32, u32, Path);
+
+/// So many wait for whoever takes them.
+const MOST_ENDED: usize = 4;
+
+/// What a frame shows of it.
+pub(super) struct Compared {
+    pub(super) gap: Option<f64>,
+    /// The number of the drive that this one goes against, and its time.
+    pub(super) against: Option<(u32, u64)>,
+    pub(super) ghost: Option<(Snapshot, f64)>,
+}
+
+impl Piece {
+    pub(super) fn new() -> Piece {
+        Piece { recorder: Recorder::new(), places: Vec::new(), best: None, present: None, lesson: 0, ended: Vec::new() }
+    }
+
+    /// A sample of a drive through the piece, which begins at 0. After a break it is of no use any more, and mustn't be joined
+    /// to one that was given up before.
+    pub(super) fn see(&mut self, sample: &Sample, is_break: bool) {
+        if sample.time == 0 || is_break {
+            self.recorder = Recorder::new();
+            self.places.clear();
+        }
+        self.recorder.push(sample, is_break);
+        if let Some(place) = sample.snapshot.place {
+            self.places.push((place.distance, sample.time));
+        }
+    }
+
+    /// `length` is that of the track once round.
+    pub(super) fn hear(&mut self, note: &PracticeNote, length: f64) {
+        match note {
+            PracticeNote::Made(outcome, now) => {
+                self.best = None;
+                self.present = None;
+                self.lesson = now.lesson;
+                self.end(outcome, length);
+            }
+            PracticeNote::Attempt(outcome) => self.end(outcome, length),
+            // The last attempt may have ended just before it.
+            PracticeNote::Ended | PracticeNote::Broke => *self = Piece { ended: std::mem::take(&mut self.ended), ..Piece::new() },
+            _ => {}
+        }
+    }
+
+    fn end(&mut self, outcome: &Outcome, length: f64) {
+        let recorder = std::mem::replace(&mut self.recorder, Recorder::new());
+        let places = std::mem::take(&mut self.places);
+        let whole = recorder.path().filter(|path| path.start() == 0);
+        if let Some(path) = whole.clone().filter(|_| self.ended.len() < MOST_ENDED) {
+            self.ended.push((self.lesson, outcome.number, path));
+        }
+        if !outcome.is_best {
+            return;
+        }
+        // A path without its beginning can't be driven against, and the best one before it isn't the best any more.
+        let ticks = outcome.mark.ticks;
+        let path = whole.filter(|path| path.end() >= ticks);
+        let pace = Pace::of_piece(length, places);
+        self.best = path.zip(pace).map(|(path, pace)| Arc::new(Best { number: outcome.number, ticks, path, pace }));
+    }
+
+    pub(super) fn take_ended(&mut self) -> Vec<Ended> {
+        std::mem::take(&mut self.ended)
+    }
+
+    pub(super) fn follow(&mut self, now: &ExerciseNow, share: f64) -> Compared {
+        // The last result stays in the lead-in, but the ghost to come is chosen already.
+        if matches!(now.stage, Stage::LeadIn { .. }) || now.number == 0 {
+            self.present = None;
+            return Compared { gap: None, against: self.best.as_ref().map(|best| (best.number, best.ticks)), ghost: None };
+        }
+        if self.present.as_ref().is_none_or(|present| present.number != now.number) {
+            // The notes can be ahead of the reading.
+            let best = self.best.clone().filter(|best| best.number < now.number);
+            let view = best.as_ref().map(|best| View::new(best.path.clone()));
+            self.present = Some(Present { number: now.number, best, view, gap: None });
+        }
+        let nothing = Compared { gap: None, against: None, ghost: None };
+        let Some(present) = &mut self.present else { return nothing };
+        let (Some(best), Some(view)) = (&present.best, &mut present.view) else { return nothing };
+        present.gap = match now.stage {
+            Stage::Driving { ticks } => gap(&present.gap, &best.pace, ticks, now.progress),
+            // The result says it then.
+            _ => None,
+        };
+        // The picture is between the last two ticks, and so is the ghost. After a fault there are no more ticks.
+        let is_stuck = matches!(now.stage, Stage::Over { .. }) && now.last.end == End::Failed(Reason::Fault);
+        let share = if is_stuck { 1.0 } else { share };
+        let time = (now.held as f64 - 1.0 + share).max(0.0);
+        Compared {
+            gap: present.gap.map(|gap| gap.1),
+            against: Some((best.number, best.ticks)),
+            ghost: ghost_at(view, best.ticks, time),
+        }
+    }
+}

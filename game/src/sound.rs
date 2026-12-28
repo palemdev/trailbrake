@@ -148,7 +148,8 @@ impl Sound {
                 self.voice = next;
             } else {
                 let heard = if is_running {
-                    Some(&reading.latest)
+                    // The engine of a car that is off the road would go on for ever.
+                    Some(&reading.latest).filter(|_| reading.has_car)
                 } else if self.example_time > 0.0 {
                     Some(&self.example)
                 } else {

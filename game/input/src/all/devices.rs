@@ -55,6 +55,7 @@ fn job_of(control: Control) -> Job {
         Control::Practise => Command::Practise,
         Control::Pause => Command::TogglePause,
         Control::NextCamera => Command::NextCamera,
+        Control::Centre => Command::Centre,
         Control::Abs => Command::ToggleAbs,
         Control::TractionControl => Command::ToggleTractionControl,
         Control::Automatic => Command::ToggleAutomatic,
@@ -440,6 +441,13 @@ impl Devices {
             }
             _ => {}
         }
+    }
+
+    /// The window has lost the focus, but the player drives on by the other devices. What a key or the mouse still holds counts
+    /// again once they press it anew.
+    pub fn let_go_of_keys(&mut self) {
+        self.keys.clear();
+        self.mouse = Mouse::LET_GO;
     }
 
     /// Lets go of everything on every device. What the driver still holds counts again once they press it anew.

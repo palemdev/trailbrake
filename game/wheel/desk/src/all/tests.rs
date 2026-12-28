@@ -1,6 +1,6 @@
 use super::*;
 use input::{label, AxisAt, PedalAxis, Rig, RimAxis};
-use menu::{Id, Kind};
+use menu::{Device, Id, Kind, Menu, Press};
 use tb_types::{PadId, WheelAxes};
 
 const BASE: WheelId = WheelId(3);
@@ -375,6 +375,64 @@ fn a_button_waits_for_a_while_and_can_be_taken_back() {
     assert!(button(&player).is_none());
 }
 
+/// Hands belong off the rim while its motor is tested, so no button of the wheel may lead there.
+#[test]
+fn the_menus_follow_the_wheel_but_the_setup_does_not() {
+    let mut player = Player::fitted(None);
+    let give = |player: &mut Player, name: &str, button: u32| {
+        let id = player.id_of(name);
+        player.desk.answer(&Answer::Cell(id, 0));
+        assert!(player.desk.handle(&Event::WheelButton { wheel: BASE, button, down: true }));
+    };
+    give(&mut player, "Choose", 4);
+    give(&mut player, "Back", 5);
+    give(&mut player, "Shift up", 4);
+    let buttons = [4, 5, 128];
+    let presses = |player: &Player| buttons.map(|button| player.desk.press_of(BASE, button));
+    assert!(presses(&player) == [Some(Press::Choose), Some(Press::Back), Some(Press::Up)]);
+    assert!(player.desk.hints().choose == Some(4) && player.desk.hints().second.is_none());
+    assert!(player.desk.buttons().button(Control::ShiftUp) == Some(WheelButton { wheel: BASE, button: 4 }));
+
+    // Back only ends the wait for another button, and Choose stays too. On the road, any button will do.
+    for (name, button) in [("Tab before", 5), ("Tab before", 4)] {
+        give(&mut player, name, button);
+        assert!(presses(&player) == [Some(Press::Choose), Some(Press::Back), Some(Press::Up)]);
+        assert!(player.text().contains("another one first") == (button == 4));
+    }
+    give(&mut player, "Pause", 5);
+    assert!(presses(&player)[1] == Some(Press::Back));
+
+    let mut menu = Menu::new(tb_types::WHITE, Device::Keyboard);
+    let page = player.desk.page();
+    let mut answers = Vec::new();
+    for (button, is_used) in [(5, true), (9, false)] {
+        let press = Event::WheelButton { wheel: BASE, button, down: true };
+        assert!(player.desk.lead(&press, &mut menu, &page, &mut answers) == is_used);
+    }
+    assert!(answers == [Answer::Back] && menu.device() == Device::Wheel(player.desk.hints()));
+
+    let road = Event::WheelButton { wheel: BASE, button: 4, down: true };
+    let back = Event::WheelButton { wheel: BASE, button: 5, down: true };
+    assert!(!player.desk.handle(&road));
+    player.choose("Test the motor");
+    assert!(presses(&player) == [None, Some(Press::Back), None]);
+    // What does nothing here does nothing on the road either.
+    assert!(player.desk.handle(&road) && !player.desk.handle(&back));
+    player.start_test();
+    assert!(presses(&player) == [None, Some(Press::Back), None]);
+    player.desk.answer(&Answer::Back);
+    player.desk.answer(&Answer::Back);
+    player.choose("Set up the wheel");
+    assert!(presses(&player) == [None, Some(Press::Back), None]);
+    player.desk.answer(&Answer::Back);
+
+    let choose = player.id_of("Choose");
+    player.desk.answer(&Answer::Second(choose));
+    assert!(presses(&player) == [None, Some(Press::Back), Some(Press::Up)]);
+    player.desk.meet(Vec::new());
+    assert!(presses(&player) == [None; 3]);
+}
+
 #[test]
 fn what_the_player_chooses_holds_and_stays_within_its_limits() {
     let mut player = Player::fitted(None);
@@ -419,7 +477,7 @@ fn a_wheel_that_ran_away_waits_for_the_player() {
     assert!(player.desk.answer(&Answer::Chosen(unlock)) == Next::Unlock);
 }
 
-/// The typeface has no others.
+/// The typeface has these, and beyond them only umlauts.
 #[test]
 fn every_page_has_only_letters_that_can_be_drawn() {
     let is_plain = |text: &str| text.chars().all(|letter| (' '..='~').contains(&letter));

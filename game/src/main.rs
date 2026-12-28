@@ -1,28 +1,30 @@
 //! Trailbrake: loads a car and a track, opens the window and drives.
 //!
-//! Everything that is only for tests is an option, and `options.rs` lists them.
+//! Everything that is only for tests is an option, and `game/starting/src/all/options.rs` lists them.
 
 mod game;
+mod graphics_test;
+mod headset;
 mod loading;
 mod looks;
 mod measure;
-mod options;
+mod monitors;
 mod painter;
 mod picture;
 mod play;
 mod recording;
 mod rumble;
 mod screens;
-mod script;
 mod sound;
 mod stage;
 mod statistics;
 mod wheel;
 
 // Modules of the packages below, which this program's files know as `crate::files`.
-use content::{angles, bodywork, cars, files, places, racing, tracks, worn};
+use content::{angles, bodywork, cars, files, places, racing, starts, tracks, worn};
 pub use content::complain;
 use spectator::{cameras, watching};
+use starting::{options, script};
 use telling::{captions, flags, nearby, notice, online, paint, practice, results, servers, standings};
 
 use bodywork::Models;
@@ -39,7 +41,7 @@ use store::Store;
 fn main() -> ExitCode {
     let began = Instant::now();
     let args: Vec<String> = std::env::args().collect();
-    let options = match options::parse(&args) {
+    let options = match options::parse(&args, own_folder()) {
         Ok(Parsed::Play(options)) => options,
         Ok(Parsed::Help) => {
             say(options::USAGE);
@@ -50,6 +52,14 @@ fn main() -> ExitCode {
     match started(options, began) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => failed(&message),
+    }
+}
+
+/// Where programs keep the user's data. The standard says to ignore a path that isn't absolute.
+fn own_folder() -> Option<String> {
+    match std::env::var("XDG_DATA_HOME") {
+        Ok(folder) if folder.starts_with('/') => Some(folder),
+        _ => std::env::var("HOME").ok().map(|home| format!("{home}/.local/share")),
     }
 }
 
@@ -134,7 +144,7 @@ fn settled(options: &Options, store: &Store) -> Opened {
         (Setting::Abs, !options.aids.has_abs),
         (Setting::TractionControl, !options.aids.has_traction_control),
         (Setting::Automatic, !options.is_automatic),
-        (Setting::Fullscreen, options.window),
+        (Setting::Fullscreen, options.window || options.demo),
     ];
     for (setting, is_off) in is_off {
         if is_off {
@@ -143,6 +153,10 @@ fn settled(options: &Options, store: &Store) -> Opened {
     }
     if options.new_tyres == NewTyres::Cold {
         opened.settings.suppose(Setting::NewTyres, 1.0);
+    }
+    if options.demo {
+        // It comes out of a web page, where other sounds are quieter.
+        opened.settings.suppose(Setting::Volume, 50.0);
     }
     if let Some(race) = &options.race {
         opened.settings.suppose(Setting::Opponents, race.opponents as f64);

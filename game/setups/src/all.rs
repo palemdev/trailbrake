@@ -130,6 +130,16 @@ impl Setups {
         Value::ALL.iter().any(|value| self.garage.range(*value).is_some())
     }
 
+    /// What the car has, as it drives with it.
+    pub fn on(&self) -> &Setup {
+        &self.on
+    }
+
+    /// Those of the car's file, and the player's own as far as their files were read already.
+    pub fn all(&self) -> Vec<Setup> {
+        self.presets.iter().chain(self.own.iter().map(|own| &own.setup)).cloned().collect()
+    }
+
     /// The text of the car's file with the setup that the car has.
     pub fn dressed(&self) -> Dressed {
         let text = with_setup(&self.text, &self.on);

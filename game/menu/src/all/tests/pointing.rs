@@ -481,6 +481,50 @@ fn every_item_can_be_reached_in_every_window() {
     }
 }
 
+/// With three monitors, the page is on the middle one, and the pointer comes with its place in the window.
+#[test]
+fn between_two_other_monitors_all_is_as_on_one() {
+    let size = (1921, 1080);
+    let alone = |page: &Page| Player::on(page.clone()).menu.quads(page, size, 0.0);
+    let mut player = Player::on(full());
+    player.menu.set_beside(1920, 1919);
+    let quads = player.menu.quads(&full(), size, 0.0);
+    assert!((quads[0].x, quads[0].y, quads[0].w, quads[0].h) == (-1920.0, 0.0, 5760.0, 1080.0));
+    assert!(format!("{:?}", &quads[1..]) == format!("{:?}", &alone(&full())[1..]));
+    for quad in &quads[1..] {
+        assert!(quad.x >= 0.0 && quad.x + quad.w <= size.0 as f32);
+    }
+    let light = Page { darkness: 0.0, ..full() };
+    assert!(format!("{:?}", player.menu.quads(&light, size, 0.0)) == format!("{:?}", alone(&light)));
+
+    // The same place on the left monitor is another one.
+    let at = |id: u32| {
+        let place = seen(&player, size, 0.0);
+        let row = place.rows.iter().find(|row| full().items[row.item].id == id).unwrap();
+        let [x, y] = pixel(&place, bar_left(place.width) + 0.25 * BAR, row.top + 0.5 * row.height);
+        [x + 1920, y]
+    };
+    let (button, bar) = (at(6), at(5));
+    player.does(moved([9, 9]));
+    player.does(moved([99, 9]));
+    assert!(clicks(&mut player, [button[0] - 1920, button[1]]).is_empty());
+    assert!(clicks(&mut player, button) == [Answer::Chosen(6)]);
+    player.does(moved(bar));
+    assert!(player.does(click(bar, true)) == [Answer::Moved(5, 25.0)]);
+    // Dragged on to both other monitors.
+    assert!(player.does(moved([5, 700])) == [Answer::Moved(5, 0.0)]);
+    assert!(player.does(moved([5700, 3])) == [Answer::Moved(5, 100.0)]);
+    assert!(player.does(click([5700, 3], false)) == [Answer::LetGo(5)]);
+    // Back to one monitor below a pointer that stays: the wheel then goes by where it is in the window.
+    player.does(moved(bar));
+    assert!(player.focus() == 5);
+    player.menu.set_beside(0, 0);
+    player.does(key(DOWN, true));
+    player.does(key(DOWN, false));
+    player.does(wheel(0.1));
+    assert!(player.focus() == 6);
+}
+
 /// Any events in any order, on pages that change below them.
 #[test]
 fn survives_anything() {
@@ -522,7 +566,9 @@ fn survives_anything() {
             0 => player.page = pages[any(5) as usize].clone(),
             1 => player.menu.open(None),
             2..=20 => {
-                let size = SIZES[any(8) as usize];
+                let size = [SIZES[any(8) as usize], (1, 1)][(any(9) / 8) as usize];
+                let beside = [0, 1, 1920, u32::MAX][any(4) as usize];
+                player.menu.set_beside(beside, beside);
                 player.menu.quads(&player.page, size, any(200) as f64);
             }
             _ => {}

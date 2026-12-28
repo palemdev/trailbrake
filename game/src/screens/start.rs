@@ -1,7 +1,7 @@
 //! The start screen, with the car on the track behind it.
 
 use super::sample::Sample;
-use super::{controls, laps, plain, setups, side, Screen, Step};
+use super::{laps, plain, setups, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Kind, Page};
 use settings::{Setting, Sheet, LIVERIES};
@@ -17,6 +17,7 @@ const MULTIPLAYER: Id = 8;
 const CAR: Id = 9;
 const TRACK: Id = 10;
 const LIVERY: Id = 11;
+const AGENT: Id = 12;
 
 pub struct Start {
     /// The player has chosen it while another car or track was on its way, and gets there once that has come.
@@ -64,6 +65,12 @@ impl Start {
     }
 }
 
+/// The button for an exercise of the player's AI agent, if there is one, and all that the agent says of it.
+pub(super) fn agents(id: Id, game: &Game) -> Vec<Item> {
+    let Some(told) = game.agents_exercise() else { return Vec::new() };
+    vec![Item::button(id, "Your agent's exercise"), Item::text(&told.text())]
+}
+
 fn has_opponents(game: &Game) -> bool {
     game.options.garage.rivals_of(game.chosen_car()).is_some()
 }
@@ -97,6 +104,7 @@ pub(super) fn page(game: &Game) -> Page {
     let mut items = vec![car(game), livery(game)];
     items.extend(track(game));
     items.push(Item::button(DRIVE, "Drive"));
+    items.extend(agents(AGENT, game));
     if game.options.track.is_some() {
         let (garage, car) = (&game.options.garage, game.chosen_car());
         let rivals = garage.rivals_of(car);
@@ -119,7 +127,7 @@ pub(super) fn page(game: &Game) -> Page {
     items.push(setups::entry(SETUP, game));
     items.push(Item::button(SETTINGS, "Settings"));
     items.push(Item::button(QUIT, "Quit"));
-    items.extend(controls::in_brief(game.device, &game.names));
+    items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
     Page {
         subtitle: game.title(),
         darkness: 0.0,
@@ -143,6 +151,7 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
             Step::Stay
         }
         Answer::Chosen(DRIVE) => Step::Drive(None),
+        Answer::Chosen(AGENT) => if game.begin_agents_exercise() { Step::Drive(None) } else { Step::Stay },
         Answer::Chosen(RACE) => Step::Open(Screen::Race),
         Answer::Chosen(MULTIPLAYER) => Step::Open(Screen::Multiplayer),
         Answer::Chosen(SAMPLE) => Step::Open(Screen::Sample(Sample::new(game))),

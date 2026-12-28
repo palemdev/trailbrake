@@ -1,4 +1,4 @@
-use super::{cleaned, face, flat, letters, shape_of, shapes, wrapped, Canvas, Letters, Quarter, Sheet, Widths, BAR, DISC, RADAR_CAR, WIDTH};
+use super::{cleaned, Align, face, flat, letters, shape_of, shapes, wrapped, Canvas, Letters, Quarter, Sheet, Widths, BAR, DISC, RADAR_CAR, WIDTH};
 use tb_types::{Quad, Shape, WHITE};
 
 const LONG: &str = "content/cars/roadster.car, line 143: the front spring has to be between 1000 and 1000000 N/m, and it \
@@ -37,7 +37,7 @@ fn every_drawing_is_in_the_image_and_apart_from_the_others() {
         cells.extend([radar.quarter, radar.side, radar.behind]);
         cells.extend(radar.cars.iter().copied());
     }
-    assert!(cells.len() == 18 * 94 + 9 * 13 + 14 + 12 + 6 * 32 + 2 * (3 + 33));
+    assert!(cells.len() == 18 * 100 + 9 * 13 + 14 + 12 + 6 * 32 + 2 * (3 + 33));
     for cell in &cells {
         // A clear frame around each, and something fully covered in it.
         for x in cell.x - 1..cell.x + cell.width + 1 {
@@ -76,7 +76,8 @@ fn text_becomes_what_can_be_written() {
     assert!(cleaned("Recovered") == Some(String::from("Recovered")));
     assert!(cleaned("  a\tb\r\nc \n") == Some(String::from("a b\nc")));
     // One question mark for each letter, however many bytes it has.
-    assert!(cleaned("Gr\u{fc}n \u{8d64}\u{7}") == Some(String::from("Gr?n ??")));
+    assert!(cleaned("Gr\u{e9}n \u{8d64}\u{7}") == Some(String::from("Gr?n ??")));
+    assert!(cleaned("Möwenkai ÄÖÜäöü") == Some(String::from("Möwenkai ÄÖÜäöü")));
     assert!(cleaned("\u{201c}a\u{201d} \u{2013} it\u{2019}s") == Some(String::from("\"a\" - it's")));
     assert!(cleaned("").is_none() && cleaned(" \n \t").is_none());
     let mut endless = String::new();
@@ -84,6 +85,37 @@ fn text_becomes_what_can_be_written() {
         endless.push('x');
     }
     assert!(cleaned(&endless).unwrap().len() == 600);
+}
+
+/// Each has a drawing of its own, and is as wide as the plain letter where it is one with dots.
+#[test]
+fn umlauts_are_written() {
+    let sheet = Sheet::new();
+    let canvas = Canvas::new(&sheet, WHITE, 1000.0, 1000.0);
+    let mut codes: Vec<u8> = "?ÄÖÜäöü".chars().map(face::code_of).collect();
+    assert!(codes[1..] == [127, 128, 129, 130, 131, face::LAST]);
+    codes.dedup();
+    assert!(codes.len() == 7);
+    assert!(canvas.measure("Möwenkai", 13.0) == canvas.measure("Mowenkai", 13.0));
+    assert!(drawn(&sheet, |canvas| canvas.text(10.0, 100.0, Align::Left, 13.0, "Möwenkai", [1.0; 4])).len() == 8);
+    assert!(wrapped(&canvas, "Möwe Möwe", 13.0, canvas.measure("Möwe", 13.0) + 0.1, 3) == ["Möwe", "Möwe"]);
+}
+
+/// In every size, clear pixels part the dots from each other, and at least a half clear row parts them from the letter.
+#[test]
+fn the_dots_stay_apart() {
+    let (sheet, image) = (Sheet::new(), letters());
+    for size in sheet.sizes.iter().filter(|size| size.is_full) {
+        for letter in "ÄÖÜäöü".chars() {
+            let cell = size.cell(face::code_of(letter)).unwrap();
+            let alpha = |x: u32, y: u32| image.rgba[((cell.y + y) as usize * WIDTH as usize + (cell.x + x) as usize) * 4 + 3];
+            let row: Vec<bool> = (0..cell.width).map(|x| alpha(x, 0) > 127).collect();
+            let begins = (0..row.len()).filter(|&x| row[x] && (x == 0 || !row[x - 1])).count();
+            assert!(begins == 2, "{letter} {} {begins}", size.measures.capital);
+            let is_clear = |y: u32| (0..cell.width).all(|x| alpha(x, y) <= 128);
+            assert!((1..cell.height / 2).any(is_clear), "{letter} {}", size.measures.capital);
+        }
+    }
 }
 
 #[test]
@@ -280,7 +312,7 @@ fn each_flat_letter_is_that_of_the_screen() {
 #[test]
 fn each_flat_shape_has_its_number_and_its_width() {
     let (shapes, widths) = (shapes(), Widths::new());
-    assert!(shapes.len() == 2 + 94 && shape_of(b' ').is_none() && shape_of(200) == shape_of(b'?'));
+    assert!(shapes.len() == 2 + 100 && shape_of(' ').is_none() && shape_of('é') == shape_of('?'));
     let extent = |shape: usize| {
         let (mut left, mut right) = (f32::MAX, f32::MIN);
         for vertex in &shapes[shape].vertices {
@@ -292,12 +324,12 @@ fn each_flat_shape_has_its_number_and_its_width() {
         let (left, right) = extent(shape);
         assert!(left.abs() < 1e-6 && (right - 1.0).abs() < 1e-6);
     }
-    for code in face::FIRST..=face::LAST {
-        let shape = shape_of(code).unwrap();
-        let (places, end) = widths.places(&String::from(code as char));
+    for letter in ('!'..='~').chain("ÄÖÜäöü".chars()) {
+        let shape = shape_of(letter).unwrap();
+        let (places, end) = widths.places(&String::from(letter));
         assert!(places == [(shape, 0.0)]);
         let (left, right) = extent(shape);
-        assert!(left > -1e-6 && right < end + 1e-6 && right > 0.6 * end, "{} {left} {right} {end}", code as char);
+        assert!(left > -1e-6 && right < end + 1e-6 && right > 0.6 * end, "{letter} {left} {right} {end}");
     }
     let (places, end) = widths.places("1 1");
     assert!(places.len() == 2 && places[0].1 == 0.0 && (end - places[1].1 - 0.6).abs() < 1e-9);

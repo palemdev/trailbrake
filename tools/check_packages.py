@@ -21,7 +21,12 @@ RULES = [
     ("sim/elementary", ()),
     ("sim/math", ("sim/elementary",)),
     ("types", LOWEST),
+    ("text/json", ()),
     ("text", LOWEST),
+    # What the player's AI agent and its program say to each other.
+    ("agent/mcp", ("text/json",)),
+    # The agent's program. It has no simulation, and the player's laps and exercises are all that it knows of the game.
+    ("agent", ("text/json", "game/coach", "game/laps/head", "game/store", "sim/car_file", "sim/timing", "sim/trace", "sim/track", *PLAIN)),
     # The car sees a track only through the trait `Road`, and timing sees the car only as a `Snapshot`.
     ("sim/track/lab", ANY),
     ("sim/track", PLAIN),
@@ -48,6 +53,8 @@ RULES = [
     ("sim/stewards", PLAIN),
     # The rules of a race. A server of people uses them too, so they know neither the opponents nor their line.
     ("sim/race", ("sim/stewards", "sim/track", "sim/car_file", *CAR, *PLAIN)),
+    # The way of the computer's driver to where an exercise begins.
+    ("sim/approach", ("sim/racecraft", "sim/driver", "sim/track", "sim/car_file", *CAR, *PLAIN)),
     ("sim/racecraft", ("sim/race", "sim/driver", "sim/track", "sim/car_file", *CAR, *PLAIN)),
     # They see the car as its control unit does, through sensors, so they can't reach what else the physics knows.
     ("sim/aids", PLAIN),
@@ -76,6 +83,7 @@ RULES = [
     ("game/audio/lab", ANY),
     ("game/store/lab", ANY),
     ("game/session", ("sim", "types", "game/input", "game/wheel", "net")),
+    ("game/laps/head", ("game/store", "sim/timing", "types", "text", *LOWEST)),
     # Which laps count, and how the present one compares. It hears of them from the session.
     ("game/laps", ("game/session", "game/store", "sim", *PLAIN)),
     # What one sees of a track, which may know all that a track is made of.
@@ -89,15 +97,21 @@ RULES = [
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/caption", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),
+    # What the game and the player's AI agent write for each other. The agent's program has it too, so it knows no session.
+    ("game/coach", ("game/store", "sim/car_file", "text")),
     # What a setup may change is in the car's file. It has a page, and files of the player's.
     ("game/setups", ("game/menu", "game/store", "sim/car_file", "text")),
     # What the game reads from files: cars and tracks as the physics, the opponents and the picture want them. Only its
     # tests need the menu.
-    ("game/content", ("game/laps", "game/menu", "game/model", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "sim", "types", *LOWEST)),
+    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "game/weekend", "sim", "types", *LOWEST)),
     # The cameras for who watches a race. Only its tests need a car.
     ("game/spectator", ("game/caption", "game/content", "game/moment", "game/scenery", "game/session", "game/view", "sim/car_file", "sim/sim", "sim/track", *PLAIN)),
     # What drivers and viewers are told, also on a server. It draws nothing: the display and the captions do.
-    ("game/telling", ("game/caption", "game/content", "game/hud", "game/moment", "game/session", "game/settings", "game/store", "game/view", "net", "sim", "types", "text", *LOWEST)),
+    ("game/telling", ("game/caption", "game/coach", "game/content", "game/hud", "game/moment", "game/session", "game/settings", "game/store", "game/view", "net", "sim", "types", "text", *LOWEST)),
+    # The command line, and the scripts that drive for tests.
+    ("game/starting", ("game/content", "game/input", "game/session", "game/settings", "sim/track", "types", *LOWEST)),
+    # What a race weekend consists of. It hears of the player's laps and says what comes next.
+    ("game/weekend", ("game/hud", "game/session", "sim/race", "sim/timing", "types", *LOWEST)),
     # What the program's pages need that doesn't know the program: the stack of open ones, and the player for laps.
     ("game/pages", ("game/content", "game/hud", "game/laps", "game/menu", "game/session", "game/settings", "sim/race", "sim/timing", "sim/trace", "types", *LOWEST)),
     # It has a page, a file and the player's keys, and so it uses the packages for these.
@@ -121,8 +135,14 @@ RULES = [
 # The only targets that may assume anything are the game and the spike before it, which call the backend.
 MAY_ASSUME = {"game", "spikes/s1"}
 
+# The player's AI agent starts this one, and gets what it reads. It is to have nothing but the player's files.
+AGENTS = ("agent", "text/json", "game/laps/head", "game/coach")
+OUTSIDE = re.compile(r"\bstd\s*::\s*net\b|\bnet\s*::|\bprocess\s*::\s*(?:\{[^}]*)?Command\b|\bCommand\s*::|\bos\s*::|\bextern\b|\bremove_(?:file|dir)")
+# Of these, only the program itself mustn't do any. It writes exercises, by `store.write` alone.
+CHANGES = re.compile(r"\.(?:delete|rename)\s*\(|\bfs\s*::\s*(?:write|rename|copy|create\w*|hard_link|set_\w+|File|OpenOptions)|\bFile\s*::|\bOpenOptions\b")
+
 # In a crate with this root, any function may read a clock, a file or the net. With `lib.rt` each has to say so.
-MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/spectator", "game/telling", "spikes/s3/spring_user"}
+MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/spectator", "game/starting", "game/telling", "spikes/s3/spring_user"}
 # `#[test]`, `#[cfg(test)]` and all other ways to write something for tests alone.
 TEST_CODE = re.compile(r"#!?\[\s*(?:cfg\w*\b[^\]]*\btest\b|test\s*\])|\bcfg!\([^;{]*\btest\b")
 # Of the program in game/src. docs/SPLIT-GAME.md says why.
@@ -165,6 +185,11 @@ def problems(package, text, folder):
     sources = [f for f in (folder / "src").rglob("*") if f.suffix in (".rs", ".rt")] if (folder / "src").is_dir() else []
     if not {"rattle_test", "rattle_sharded_test"} & set(names) and any("#[test]" in f.read_text() for f in sources):
         yield "has tests, but no rattle_test"
+    if package in AGENTS or is_in(package, "agent"):
+        for file in sources:
+            code = re.sub(r"//.*", "", file.read_text())
+            if "tests" not in str(file.relative_to(folder)) and (found := OUTSIDE.search(code) or (is_in(package, "agent") and CHANGES.search(code))):
+                yield f"{file.relative_to(folder)} has `{found.group()}`, and the agent's program may neither connect, start, change nor delete anything"
 
 
 def problems_of_program(rules, folder):

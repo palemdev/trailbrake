@@ -43,6 +43,8 @@ pub struct Outcome {
     pub mark: Mark,
     /// The best one before it.
     pub against: Option<Mark>,
+    /// The next ones are compared with it.
+    pub is_best: bool,
 }
 
 /// What whoever drives the car has to do after a tick.
@@ -71,6 +73,8 @@ pub struct Drill {
     count: u32,
     /// The number of the best one and what it did.
     best: Option<(u32, Mark)>,
+    /// The first drive stays the best one until an attempt is quicker.
+    keeps_first: bool,
     last: Outcome,
     /// The simulation has failed, and the car can't move.
     is_stuck: bool,
@@ -89,10 +93,16 @@ impl Drill {
             run: None,
             count: 0,
             best: if end == End::Done { Some((0, made.first)) } else { None },
-            last: Outcome { number: 0, end, mark: made.first, against: None },
+            keeps_first: false,
+            last: Outcome { number: 0, end, mark: made.first, against: None, is_best: end == End::Done },
             is_stuck: false,
             held: NO_FORCE_YET,
         }
+    }
+
+    /// For a first drive that isn't the driver's own, but shows a way to do it.
+    pub fn with_first_to_beat(self) -> Drill {
+        Drill { keeps_first: true, ..self }
     }
 
     /// After each tick that went well, with the car at its end.
@@ -134,14 +144,15 @@ impl Drill {
 
     fn end(&mut self, end: End) -> Next {
         let mark = self.run.map_or(self.made.first, |run| run.mark);
-        self.last = Outcome { number: self.count, end, mark, against: self.best() };
+        // The first attempt that is done takes the place of the drive that the exercise was made from, if that was the
+        // driver's own.
+        let gives_way = |number: u32| number == 0 && !self.keeps_first;
+        let is_better = self.best.is_none_or(|(number, best)| gives_way(number) || mark.ticks < best.ticks);
+        let is_best = end == End::Done && is_better;
+        self.last = Outcome { number: self.count, end, mark, against: self.best(), is_best };
         self.stage = Stage::Over { left: if end == End::Done { DONE } else { FAILED } };
-        if end == End::Done {
-            // The first attempt that is done takes the place of the drive that the exercise was made from.
-            let is_better = self.best.is_none_or(|(number, best)| number == 0 || mark.ticks < best.ticks);
-            if is_better {
-                self.best = Some((self.count, mark));
-            }
+        if is_best {
+            self.best = Some((self.count, mark));
         }
         Next::Over(self.last)
     }

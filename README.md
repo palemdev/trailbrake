@@ -1,6 +1,8 @@
 # Trailbrake
 
-A sim racing game with its own engine and physics, written in [Rattle](https://github.com/anthropics/rattle). The name is a working title.
+A sim racing game with its own engine and physics, written in [Rattle](https://github.com/anthropics/rattle).
+
+**[trailbrake.gg](https://trailbrake.gg)** shows the game and leads to the download. You can also [drive a lap in your browser](https://trailbrake.gg/drive.html), without a download.
 
 ![Twelve GT3 cars just after the start, each with its own livery](assets/itch/screenshot-1.jpg)
 
@@ -40,7 +42,7 @@ tools/rbuild quick //simlab   # compile and run the headless simulator, without 
 
 ### For Windows
 
-The game for Windows is built on Linux or a Mac, also with stock Rust and without proofs. [docs/WINDOWS.md](docs/WINDOWS.md) has the details.
+The game for Windows is built on Linux, a Mac or Windows, also with stock Rust and without proofs. [docs/WINDOWS.md](docs/WINDOWS.md) has the details.
 
 ### A server for several players
 
@@ -48,7 +50,7 @@ The game for Windows is built on Linux or a Mac, also with stock Rust and withou
 
 ## Taking part
 
-Reports and ideas are welcome as issues. Pull requests aren't taken for now. [CONTRIBUTING.md](CONTRIBUTING.md) says why, and what helps in a report.
+Reports and ideas are welcome as issues, and changes as pull requests. [CONTRIBUTING.md](CONTRIBUTING.md) says what helps in both.
 
 ## Licence
 

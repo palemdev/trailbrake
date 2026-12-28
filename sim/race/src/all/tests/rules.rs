@@ -2,8 +2,10 @@
 //! that the race does what it says.
 
 use sim::Presence;
-use stewards::{Flag, Kind, Stewards};
+use stewards::{Flag, Ground, Kind, Stewards, What};
+use tb_types::SurfaceKind;
 
+use super::super::rules::ride_of;
 use super::*;
 
 pub(super) fn judge(field: &Field) -> &Stewards {
@@ -333,4 +335,81 @@ fn a_reference_has_to_fit_and_reaches_the_judge() {
     assert!(race.level() == Level::Warnings && race.begin().hash() != self::race(2, 1).with_rules().begin().hash());
     assert!(matches!(with(&|reference| reference.times[0][3] = 0.0), Err(Refusal::Reference)));
     assert!(matches!(with(&|reference| reference.kinds.truncate(1)), Err(Refusal::Reference)));
+}
+
+/// The points get to see who hit whom.
+#[test]
+fn the_points_see_the_race() {
+    let race = race(3, 1);
+    let mut field = standing(&race);
+    let mut counted = Counted::new(&race);
+    let look = |counted: &mut Counted, field: &Field| {
+        counted.see(field.runners(), field.together().touches(), field.time(), |_| true);
+        counted.prepare(field.runners());
+    };
+    look(&mut counted, &field);
+    let at = field.runners()[0].progress().metres() - 20.0;
+    put(&race, &mut field, 1, at, 25.0);
+    let mut hardest = 0.0_f64;
+    for _ in 0..1_500 {
+        race.step(&mut field, &[]);
+        hardest = field.together().touches().iter().fold(hardest, |most, touch| most.max(touch.speed));
+        look(&mut counted, &field);
+    }
+    let points = counted.points();
+    assert!(hardest > stewards::HARD_CONTACT && [0, 1, 2].map(|car| points.of(car)) == [4, 4, 0], "{hardest}");
+    assert!(matches!(points.last(1).unwrap().what, What::Contact { other: 0, speed } if speed == hardest));
+}
+
+#[test]
+fn how_a_car_goes_and_what_is_below_it() {
+    let race = race(1, 1);
+    let mut field = started(&race);
+    put(&race, &mut field, 0, 60.0, 0.0);
+    let ride = |field: &mut Field, turned: f64, speed: f64| {
+        let centre = race.track().centre(60.0);
+        let way = centre.forward * elementary::cos(turned) + centre.left * elementary::sin(turned);
+        field.states[0].chassis.velocity = way * speed;
+        let runner = &mut field.runners[0];
+        runner.snapshot = runner.observer.begin(&race.cars[0], race.track(), &field.states[0]);
+        ride_of(&runner.snapshot, true)
+    };
+    let degree = std::f64::consts::PI / 180.0;
+    for (turned, speed, is_lost) in [(59.0, 20.0, false), (61.0, 20.0, true), (-61.0, 5.1, true), (-61.0, 4.9, false), (180.0, 9.0, true)] {
+        assert!(ride(&mut field, turned * degree, speed).is_lost == is_lost, "{turned} {speed}");
+    }
+    assert!(ride(&mut field, 0.0, 0.0).ground == Ground::Road);
+    let centre = race.track().centre(60.0);
+    field.states[0].chassis.position = field.states[0].chassis.position + centre.left * (centre.width_left + 4.0);
+    assert!(ride(&mut field, 0.0, 0.0).ground == Ground::Beside);
+    field.states[0].chassis.position.z += 3.0;
+    assert!(ride(&mut field, 0.0, 0.0).ground == Ground::Air);
+}
+
+/// Each of three cars is off the road for long: one races, one isn't steered, and one has finished.
+#[test]
+fn points_are_for_those_who_race() {
+    let race = race(3, 1);
+    let mut field = standing(&race);
+    let mut counted = Counted::new(&race);
+    let see = |counted: &mut Counted, field: &Field, time: u64| {
+        counted.prepare(field.runners());
+        counted.see(field.runners(), &[], time, |place| place != 1);
+    };
+    field.runners[2].fate = Fate::Finished(Finish { ticks: 1, past: 0.0, laps: 2 });
+    for runner in &mut field.runners {
+        runner.snapshot.wheels.iter_mut().for_each(|wheel| wheel.surface = SurfaceKind::Grass);
+    }
+    (0..400).for_each(|time| see(&mut counted, &field, time));
+    assert!([0, 1, 2].map(|car| counted.points().of(car)) == [1, 0, 0]);
+    // Put back, it is off anew only after a while.
+    let mut counted = Counted::new(&race);
+    (0..290).for_each(|time| see(&mut counted, &field, time));
+    field.runners[0].snapshot.epoch += 1;
+    (290..500).for_each(|time| see(&mut counted, &field, time));
+    assert!(counted.points().of(0) == 0);
+    // A wall, whoever else is near.
+    field.runners[0].snapshot.wall_speed = 2.5;
+    see(&mut counted, &field, 500);
+    assert!(counted.points().last(0).unwrap().what == What::Wall { speed: 2.5 });
 }

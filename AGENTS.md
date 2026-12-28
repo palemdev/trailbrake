@@ -1,6 +1,6 @@
 # Working in this repository
 
-Trailbrake is a sim racing game with a custom engine and physics, written in Rattle. The plan is in [docs/PLAN.md](docs/PLAN.md), and [docs/CONVENTIONS.md](docs/CONVENTIONS.md) has the axes, units, dependencies and traps, and how to add a package. Read both before you start work. Ideas that nobody has decided on are in [docs/IDEAS.md](docs/IDEAS.md).
+Trailbrake is a sim racing game with a custom engine and physics, written in Rattle. The plan is in [docs/PLAN.md](docs/PLAN.md), and [docs/CONVENTIONS.md](docs/CONVENTIONS.md) has the axes, units, dependencies and traps, and how to add a package. Read both before you start work. Ideas that nobody has decided on are in [docs/IDEAS.md](docs/IDEAS.md). The project's social media accounts are in [docs/SOCIAL.md](docs/SOCIAL.md).
 
 The paths, tools and rules for a desktop below are those of the owner's Linux PC. On another machine, only what [README.md](README.md) says works without changes.
 
@@ -26,7 +26,7 @@ Rattle is not installed system-wide. It lives in `/home/pat/Projects/rattle-tool
 
 The owner coordinates the threads. Each one brings its own work to the end and reports to the owner, in plain words: what is ready, what to try, and what they have to decide.
 
-- **To merge:** merge `main` into your branch, let a fresh agent review the whole change, and run `tools/full-checks` in your worktree. It waits for its turn, since only one checkout does it at a time. Then ask the owner. After their yes for this very merge, merge into `main` with `--no-ff` and push `main`. If `main` has moved since your checks, merge it in and run what the two changes touch, or everything if you aren't sure.
+- **To merge:** merge `main` into your branch, let a fresh agent review the whole change, and run `tools/full-checks` in your worktree. It waits for its turn, since only one checkout does it at a time. A change that touches only documents that no program reads needs no full checks, only the review. Then ask the owner. After their yes for this very merge, merge into `main` with `--no-ff` and push `main`. If `main` has moved since your checks, merge it in and run what the two changes touch, or everything if you aren't sure.
 - **The test version:** there is one "Trailbrake Test" at a time. Once the owner has agreed to try your work, `tools/install-test` puts it in the place of the one before. Say what it replaces, and don't do it while the game runs. This holds in place of what "Test versions for the owner" says, on this PC.
 - **One owner for the opponents:** the racecraft thread owns how the computer's drivers drive (`sim/racecraft`, `sim/driver`), the tests of how they race (`simlab/race`, `tools/check_races`), and the results for every car on every track. The race rules thread owns `sim/stewards` and the judge's own tests in `simlab/race`: `judge.rs`, `places.rs`, `clean.rs`, `stalls.rs` and `watch.rs`.
 - **A track or a car is done** when it works and passes the lap and setup checks. Its thread drives no long races, and repeats none when the drivers change. It reports a fault of the drivers to the racecraft thread, with a command and a seed.
@@ -56,7 +56,7 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 ## How it looks, and how fast it draws
 
-- `tools/looks` draws the roadster and the first track from 25 fixed places, each other car from 10, the Rabenkamm from 5 and the Möwenkai from 5, and compares them with `game/looks`. `game/check.sh` runs it too. If a picture changed, look at the three files that it names. If the change is wanted, run `tools/looks --accept` and commit the new pictures by themselves, at most once for each merge into `main`.
+- `tools/looks` draws the roadster and the first track from 26 fixed places, each other car from 10, the Rabenkamm from 5 and the Möwenkai from 5, and compares them with `game/looks`. `game/check.sh` runs it too. If a picture changed, look at the three files that it names. If the change is wanted, run `tools/looks --accept` and commit the new pictures by themselves, at most once for each merge into `main`.
 - `tools/offscreen bazel-bin/game/game --measure` says how long the graphics card takes for an image, over a lap and at each of those places. It needs no window or monitor, and takes seconds. Compare only these times: while one plays, a card with little to do slows down, and an RTX 3080 then took 4.4 ms for an image that takes it 0.3 ms at most.
 
 ## Test versions for the owner
@@ -83,6 +83,10 @@ An agent does the release, but only after the owner's go-ahead for that very rel
 ## The owner's game server
 
 The owner's game server is a rented Linux server. Installing the Trailbrake server there, each `tools/server/deploy`, and opening a port need the owner's go-ahead for that very step. This repository is public, so nothing about that server goes into it, not even its name or address, and neither has a place in the game or the server program: no default address, no entry in a list.
+
+## The website
+
+trailbrake.gg is online since 2026-12-28. [docs/WEBSITE.md](docs/WEBSITE.md) has what it says and how it is built. Setting up its server, opening a port, changing a DNS record and each `tools/website/deploy` need the owner's go-ahead for that very step. What the section above says about secrets holds for it too.
 
 ## Before you write Rattle
 

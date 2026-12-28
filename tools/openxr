@@ -1,0 +1,102 @@
+#!/bin/bash
+# Fetches what VR needs for the downloads, and tells the folder: OpenXR's headers, and its loader, a small library by
+# Khronos that finds the headset's software. It is about 35 MB to download and needs no sign-in. Each file has to have
+# the hash below. All worktrees share what it makes.
+#
+#   tools/openxr            include/openxr, openxr_loader.dll as Khronos built it, and LICENCES.txt
+#   tools/openxr --linux    also libopenxr_loader.so.1, which runs on each system with glibc 2.17 or newer
+#
+# For Linux there is no such library to download, and one that is built with this machine's own wants the newest
+# systems. So Clang of tools/windows/setup compiles Khronos's source against the libraries of Debian 11. That takes a
+# few seconds, once, and works on a Mac too.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
+source tools/windows/versions.sh
+case "$#${1:-}" in 0 | 1--linux) ;; *) sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2 ;; esac
+
+version=1.1.65
+# The hash of this script is in the name, so that a change of it makes all anew.
+folder=${XDG_CACHE_HOME:-$HOME/.cache}/trailbrake/openxr-$version-$(sha256sum < tools/openxr | cut -c 1-8)
+work=
+trap '[ -z "$work" ] || rm -rf "$work"' EXIT
+
+fetch() { # URL SHA256 FILE
+    curl -sSfL --retry 3 -o "$3" "$1"
+    # The sha256sum of macOS can't check by itself.
+    [ "$(sha256sum < "$3" | cut -d ' ' -f 1)" = "$2" ] || { echo "openxr: this has the wrong hash: $1" >&2; exit 1; }
+}
+sources() { # into $work/source
+    fetch "https://github.com/KhronosGroup/OpenXR-SDK/archive/refs/tags/release-$version.tar.gz" \
+        27aa797baf680c5f836b6138e78e59e2f72d6becfef6d4587ed9a57756d6d3b3 "$work/source.tar.gz"
+    mkdir "$work/source"
+    tar -xf "$work/source.tar.gz" -C "$work/source" --strip-components=1
+}
+begin() { # Another run may be at it too, so what is made only gets its name once it is whole.
+    mkdir -p "$(dirname "$folder")"
+    work=$(mktemp -d "$folder.new-XXXXXX")
+}
+
+if [ ! -e "$folder" ]; then
+    begin
+    sources
+    fetch "https://github.com/KhronosGroup/OpenXR-SDK-Source/releases/download/release-$version/openxr_loader_windows-$version.zip" \
+        859d7de35b7a968112db770b09ed8bddeed3cb16fd8ae070643a857676bea6fd "$work/windows.zip"
+    mkdir -p "$work/made/include"
+    cp -R "$work/source/include/openxr" "$work/made/include/"
+    # GNU's tar can't read a zip.
+    unzip -p "$work/windows.zip" x64/bin/openxr_loader.dll > "$work/made/openxr_loader.dll"
+    {
+        cat "$work/source/LICENSE"
+        printf '\n\n-------- JsonCpp, in the loader --------\n\n'
+        cat "$work/source/src/external/jsoncpp/LICENSE"
+    } > "$work/made/LICENCES.txt"
+    # If another run was faster, its folder is as good.
+    [ -e "$folder" ] || mv "$work/made" "$folder"
+    rm -rf "${folder:?}/made" # where it lands if the other one came in between
+    rm -rf "$work"
+fi
+
+library=libopenxr_loader.so.1
+if [ "${1:-}" = --linux ] && [ ! -e "$folder/$library" ]; then
+    need_toolchain
+    begin
+    sources
+    root=$work/root
+    mkdir "$root" "$work/objects"
+    while read -r package hash; do
+        fetch "http://archive.debian.org/debian/pool/main/${package}_amd64.deb" "$hash" "$work/package.deb"
+        bsdtar -xOf "$work/package.deb" 'data.tar*' | bsdtar -xf - -C "$root"
+    done << 'END'
+g/glibc/libc6_2.31-13+deb11u11 05f7264da867b37f4c5ce49266b558ea1e81e05a9464f623152fca70f3550282
+g/glibc/libc6-dev_2.31-13+deb11u11 e7f7b45d9c5cfcf37609f0b6efd3c645272c812144703af89dfd32218fcb0fd3
+g/gcc-10/libgcc-10-dev_10.2.1-6 3b711374092b84e732c4e73cf33e02cff02e34a5f105eb6467de8d9038e4cd9d
+g/gcc-10/libstdc++-10-dev_10.2.1-6 20b1f56863dcc5f187d6cb53b2aa6149bd013be4ec67e10c2c31a22fda619a01
+g/gcc-10/libgcc-s1_10.2.1-6 e478f2709d8474165bb664de42e16950c391f30eaa55bc9b3573281d83a29daf
+l/linux/linux-libc-dev_5.10.223-1 e3be603bd12377bb90fcfb0f2048ca3a81c886e49d6f09945b82159d1c54f7b2
+END
+    # Their links are for the root of a system.
+    find "$root" -type l | while read -r link; do
+        to=$(readlink "$link")
+        [[ $to != /* ]] || ln -sfn "$root$to" "$link"
+    done
+    PATH=$toolchain/llvm/bin:$PATH
+    flags=(--target=x86_64-linux-gnu --sysroot="$root" -O2 -fPIC -fvisibility=hidden -pthread
+        # As Khronos's build has it on Linux.
+        -DHAVE_SECURE_GETENV -DXR_OS_LINUX -DXRAPI_DLL_EXPORT -DXRLOADER_DISABLE_EXCEPTION_HANDLING -DJSON_USE_EXCEPTION=0
+        '-DFALLBACK_CONFIG_DIRS="/etc/xdg"' '-DFALLBACK_DATA_DIRS="/usr/local/share:/usr/share"' '-DSYSCONFDIR="/etc"')
+    (
+        cd "$work/source"
+        flags+=(-Iinclude -Isrc -Isrc/common -Isrc/loader -Isrc/external/jsoncpp/include)
+        printf '%s\n' src/loader/*.cpp src/common/{filesystem_utils,object_info}.cpp src/external/jsoncpp/src/lib_json/*.cpp |
+            xargs -P 8 -I{} sh -c 'source=$1 out=$2; shift 2
+                exec clang++ -std=c++17 -fvisibility-inlines-hidden "$@" -c "$source" -o "$out/$(basename "$source").o"' \
+                sh {} "$work/objects" "${flags[@]}"
+        clang "${flags[@]}" -c src/xr_generated_dispatch_table_core.c -o "$work/objects/table.o"
+        clang++ "${flags[@]:0:2}" -shared -pthread "$work"/objects/*.o -fuse-ld=lld -static-libstdc++ -static-libgcc \
+            -Wl,--gc-sections -Wl,--version-script=src/loader/openxr-loader.map -Wl,-soname,"$library" \
+            -Wl,-z,relro,-z,now -Wl,-z,defs -s -ldl -o "$work/$library"
+    ) >&2
+    mv "$work/$library" "$folder/$library"
+    rm -rf "$work"
+fi
+echo "$folder"

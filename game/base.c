@@ -15,6 +15,7 @@
 //   push NMM MS        it pushes with so many N mm instead, wherever the rim is, for so long, and lets go
 //   pedal AXIS VALUE   1 is the throttle and 2 the brake. The value is what the device says: 32767 at rest, -32768 pressed
 //   knob BUTTON DOWN  a button on the wheel, from 0
+//   hat BITS 0         its D-pad: 1 is up, 2 right, 4 down and 8 left
 //   gone 0 0           the wheel is unplugged
 //   hang MS 0          the next call for force takes so long
 //   refuse YES 0       every call for force fails
@@ -113,6 +114,7 @@ static void base_plug(void) {
     desc.product_id = 0xb001;
     desc.naxes = BASE_AXES;
     desc.nbuttons = BASE_BUTTONS;
+    desc.nhats = 1;
     desc.name = "Made-up wheel";
     base_id = SDL_AttachVirtualJoystick(&desc);
     base_stick = SDL_OpenJoystick(base_id);
@@ -147,6 +149,8 @@ static bool base_act(const char *what, int a, int b) {
         SDL_SetJoystickVirtualAxis(base_stick, a, (Sint16)b);
     } else if (strcmp(what, "knob") == 0) {
         SDL_SetJoystickVirtualButton(base_stick, a, b != 0);
+    } else if (strcmp(what, "hat") == 0) {
+        SDL_SetJoystickVirtualHat(base_stick, 0, (Uint8)a);
     } else if (strcmp(what, "gone") == 0) {
         SDL_SetAtomicInt(&base_gone, 1);
         SDL_DetachVirtualJoystick(base_id);

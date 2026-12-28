@@ -1,8 +1,14 @@
 # Taking part
 
-Reports and ideas are welcome as issues.
+Reports and ideas are welcome as issues, and changes as pull requests.
 
-**Pull requests aren't taken for now.** Each change has to pass `ci.sh`, which proves and tests everything, and that runs only on the owner's PC so far. You are free to change your own copy: the [licence](LICENSE) allows it.
+## Pull requests
+
+- For anything larger than a small fix, please open an issue first, so that you don't build something that doesn't fit.
+- Keep each pull request to one change, and say what it does and how you tried it.
+- [docs/CONVENTIONS.md](docs/CONVENTIONS.md) has the axes, units and traps of the code.
+
+Each change has to pass `ci.sh`, which proves and tests everything, and that runs only on the owner's PC so far. You don't have to run it yourself. The owner reads each pull request before it is built or run there, so an answer can take a while, and not every change is taken.
 
 ## Reporting a problem
 

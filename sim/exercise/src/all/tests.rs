@@ -135,7 +135,9 @@ fn the_best_attempt_is_what_counts_and_not_the_first_drive() {
     let mut against = Vec::new();
     for speed in [40.0, 45.0, 42.0, 60.0] {
         let mut car = start;
-        against.push(drive(&mut drill, |_| *car.go(speed)).against.unwrap().ticks);
+        let outcome = drive(&mut drill, |_| *car.go(speed));
+        against.push(outcome.against.unwrap().ticks);
+        assert!(outcome.is_best == (speed != 42.0));
         assert!(drill.again().is_none());
         for _ in 0..3 {
             drill.after(&start.seen);

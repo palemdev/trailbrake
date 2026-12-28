@@ -19,6 +19,6 @@ pub use devices::Devices;
 pub use filter::Filter;
 pub use finder::{Again, Ask, RigFinder};
 pub use motion::Motion;
-pub use rig::{AxisAt, Hands, Lost, PedalAxis, Rig, RigReader, RimAxis, WheelButton, WheelButtons};
+pub use rig::{AxisAt, Hands, Lost, PedalAxis, Rig, RigReader, RimAxis, MenuControl, WheelButton, WheelButtons};
 pub use rumble::{rumble, Rumbler};
 pub use shifter::{Shifter, Shifts};

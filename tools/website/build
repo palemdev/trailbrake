@@ -1,0 +1,339 @@
+#!/usr/bin/python3 -I
+"""Builds the website of trailbrake.gg from website/, and checks its links.
+
+    tools/website/build                 build into target/website, for looking at it
+    tools/website/build --to FOLDER     build into another folder
+    tools/website/build --reload        let the pages load again by themselves after each build
+    tools/website/build --rehearsal     refuse unless tools/web/build has made the demo from this very commit
+    tools/website/build --publication   the same, and refuse as long as website/site.json still waits for something
+
+News and the guide for servers come from the released commit that website/site.json names, since main is ahead of what
+people can download. The page on which one drives in the browser, and the links to it, are only there if
+tools/web/build has made the demo, in target/web/demo. Pictures and the film aren't in the repository before the first publication, since each change of
+them adds to it for good: they are in ~/.local/share/trailbrake-website/media, or in website/media once that is there.
+
+It takes about a second. It needs woff2_compress, woff2_decompress and the library harfbuzz-subset, for the letters.
+"""
+import argparse
+import ctypes
+import html
+import json
+import math
+import re
+import shutil
+import subprocess
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parent.parent.parent
+SITE = TOP / "website"
+MEDIA = SITE / "media"
+if not MEDIA.is_dir():
+    MEDIA = Path.home() / ".local/share/trailbrake-website/media"
+DEMO = TOP / "target/web/demo"
+FONTS = Path("/usr/share/fonts")
+ADDRESS = "https://trailbrake.gg/"
+LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, *range(0x2190, 0x2194)]
+LOGOS = [0xF392, 0xF167, 0xE61B, 0xE07B, 0xF16D, 0xE671, 0xF09B]
+TITLES = {
+    "index": ("Trailbrake: a free and open-source racing sim",
+              "A high-quality racing sim, free and open source, with an engine and physics of its own. For Windows and Linux."),
+    "drive": ("Drive Trailbrake in your browser", "A lap in the real game, without a download: one car, one track, and a ghost to chase."),
+    "news": ("What is new in Trailbrake", "What each new version of Trailbrake brings."),
+    "server": ("Run a Trailbrake server", "How to run your own Trailbrake server for up to twelve people."),
+    "made": ("How Trailbrake is made, with AI", "Who does what, and how we know that it works."),
+    "privacy": ("Privacy at Trailbrake", "This website stores nothing about you."),
+}
+FOOTER = [("made.html", "How it's made, with AI"), ("news.html", "News"), ("server.html", "Run a server"),
+          ("privacy.html", "Privacy"), ("mailto:hello@trailbrake.gg", "hello@trailbrake.gg")]
+RELOAD = """let seen;
+setInterval(async () => {
+  try {
+    const answer = await fetch(location.pathname, {method: "HEAD", cache: "no-store"});
+    const changed = answer.headers.get("last-modified");
+    if (seen && changed !== seen) location.reload();
+    seen = changed;
+  } catch {}
+}, 2000);
+"""
+
+
+def words(text):
+    """The signs inside a line of Markdown: code, links and bold."""
+    parts = re.split(r"(`[^`]+`)", text)
+    for i, part in enumerate(parts):
+        if i % 2:
+            parts[i] = f"<code>{html.escape(part[1:-1])}</code>"
+            continue
+        part = html.escape(part, quote=False)
+        part = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r'<a href="\2">\1</a>', part)
+        parts[i] = part
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", "".join(parts))
+
+
+def markdown(text):
+    """The part of Markdown that our own documents use."""
+    out, lines, i = [], text.split("\n"), 0
+    item = re.compile(r"( *)([-*]|\d+\.) +(.*)")
+
+    def items(depth):
+        nonlocal i
+        kind = "ol" if item.match(lines[i])[2][0].isdigit() else "ul"
+        made = [f"<{kind}>"]
+        while i < len(lines) and (found := item.match(lines[i])) and len(found[1]) >= depth:
+            if len(found[1]) > depth:
+                made[-1] = made[-1].removesuffix("</li>") + items(len(found[1])) + "</li>"
+                continue
+            made.append(f"<li>{words(found[3])}</li>")
+            i += 1
+        return "\n".join([*made, f"</{kind}>"])
+
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip():
+            i += 1
+        elif found := re.match(r"(#+) (.*)", line):
+            out.append(f"<h{len(found[1])}>{words(found[2])}</h{len(found[1])}>")
+            i += 1
+        elif item.match(line):
+            out.append(items(len(item.match(line)[1])))
+        elif line.startswith("    "):
+            code = []
+            while i < len(lines) and lines[i].startswith("    "):
+                code.append(lines[i][4:])
+                i += 1
+            out.append(f"<pre><code>{html.escape(chr(10).join(code))}</code></pre>")
+        elif line.startswith("|"):
+            rows = []
+            while i < len(lines) and lines[i].startswith("|"):
+                rows.append([words(cell.strip()) for cell in lines[i].strip().strip("|").split("|")])
+                i += 1
+            table = "".join(f'<th scope="col">{cell}</th>' for cell in rows[0])
+            table = f"<tr>{table}</tr>" + "".join(
+                "<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>" for row in rows[2:])
+            out.append(f"<table>{table}</table>")
+        else:
+            out.append(f"<p>{words(line)}</p>")
+            i += 1
+    return "\n".join(out)
+
+
+def released(commit, path):
+    return subprocess.run(["git", "show", f"{commit}:{path}"], cwd=TOP, check=True, capture_output=True, text=True).stdout
+
+
+def track_map(commit, name):
+    """The track from above, as in the game, with a mark across the start line."""
+    points = released(commit, f"content/tracks/{name}.track").split("[centreline]")[1].split("\n[")[0]
+    points = [[float(word) for word in line.split(",")[:2]] for line in points.splitlines() if re.match(r"-?\d", line)]
+    left, top = min(x for x, _ in points), max(y for _, y in points)
+    wide, high = max(x for x, _ in points) - left, top - min(y for _, y in points)
+    scale = min(112 / wide, 82 / high)
+    aside, down = (120 - wide * scale) / 2, (90 - high * scale) / 2
+    drawn = [(aside + (x - left) * scale, down + (top - y) * scale) for x, y in points]
+    road = " ".join(f"{x:.1f},{y:.1f}" for x, y in drawn[::4])
+    (x, y), (next_x, next_y) = drawn[0], drawn[4]
+    long = math.hypot(next_x - x, next_y - y)
+    across, along = (next_y - y) / long * 5, (x - next_x) / long * 5
+    return (f'<svg class="map" viewBox="0 0 120 90" aria-hidden="true"><polygon class="road" points="{road}"/>'
+            f'<path class="line" d="M{x - across:.1f} {y - along:.1f}L{x + across:.1f} {y + along:.1f}"/></svg>')
+
+
+def letters(source, kept_letters, to, named=True):
+    """Keeps only these letters of a font, so that it is a tenth of its size or less. Its licence stays in it, unless it is
+    left without a name: Font Awesome allows its own only for the unchanged font."""
+    lib = ctypes.CDLL("libharfbuzz-subset.so.0")
+    for function in ("hb_blob_create_from_file_or_fail", "hb_face_create", "hb_subset_input_create_or_fail",
+                     "hb_subset_input_unicode_set", "hb_subset_input_set", "hb_subset_or_fail", "hb_face_reference_blob", "hb_blob_get_data"):
+        getattr(lib, function).restype = ctypes.c_void_p
+    font = to.with_suffix(".ttf")
+    if not (FONTS / source).is_file():
+        sys.exit(f"The font {FONTS / source} is missing.")
+    if source.endswith(".woff2"):
+        packed = to.with_suffix(".whole.woff2")
+        shutil.copyfile(FONTS / source, packed)
+        subprocess.run(["woff2_decompress", packed], check=True, capture_output=True)
+        packed.unlink()
+        packed.with_suffix(".ttf").rename(font)
+    else:
+        shutil.copyfile(FONTS / source, font)
+    blob = lib.hb_blob_create_from_file_or_fail(str(font).encode())
+    face = lib.hb_face_create(ctypes.c_void_p(blob), 0)
+    wanted = lib.hb_subset_input_create_or_fail()
+    kept = lib.hb_subset_input_unicode_set(ctypes.c_void_p(wanted))
+    for letter in kept_letters:
+        lib.hb_set_add(ctypes.c_void_p(kept), letter)
+    names = ctypes.c_void_p(lib.hb_subset_input_set(ctypes.c_void_p(wanted), 4))  # HB_SUBSET_SETS_NAME_ID
+    lib.hb_set_clear(names)
+    for kind in (0, 1, 2, 3, 4, 5, 6, 13, 14) if named else ():
+        lib.hb_set_add(names, kind)
+    small = lib.hb_face_reference_blob(ctypes.c_void_p(lib.hb_subset_or_fail(ctypes.c_void_p(face), ctypes.c_void_p(wanted))))
+    length = ctypes.c_uint()
+    data = lib.hb_blob_get_data(ctypes.c_void_p(small), ctypes.byref(length))
+    data = ctypes.string_at(data, length.value)
+    if not named:  # The table of shapes has the name too. Its places are fixed, so the new one is as long.
+        data = data.replace(b"Font Awesome 7 Brands", b"Logos for this site  ").replace(b"FontAwesome7Brands", b"LogosForThisSite--")
+    font.write_bytes(data)
+    subprocess.run(["woff2_compress", font], check=True, capture_output=True)
+    font.unlink()
+
+
+def page(name, body):
+    title, about = TITLES[name]
+    if name not in ("index", "drive"):
+        body = f"""<div class="top solid"><div class="wrap"><a href="./"><img src="logo.png" alt=""><b>Trailbrake</b></a>
+ <nav><a href="./#scratch">The game</a><a href="news.html">News</a><a href="./#join">Download</a></nav></div></div>
+<main id="content"><article class="wrap">
+{body}
+</article></main>"""
+    links = "".join(f'<a href="{to}">{text}</a>' for to, text in FOOTER)
+    where = ADDRESS + ("" if name == "index" else f"{name}.html")
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content="{about}">
+<link rel="canonical" href="{where}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{about}">
+<meta property="og:url" content="{where}">
+<meta property="og:image" content="{ADDRESS}hero.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="logo.png">
+<link rel="stylesheet" href="style.css">
+<script {'type="module" src="drive.js"' if name == "drive" else 'src="script.js" defer'}></script>
+</head>
+<body>
+<div class="tb">
+<a class="skip" href="#content">Skip to the content</a>
+{body}
+<footer><div class="wrap">{links}</div></footer>
+</div>
+</body>
+</html>
+"""
+
+
+class Links(HTMLParser):
+    def __init__(self, text):
+        super().__init__()
+        self.names, self.goes, self.loads, self.faults = set(), [], [], []
+        self.feed(text)
+
+    def handle_starttag(self, tag, attributes):
+        given = dict(attributes)
+        self.names.add(given.get("id"))
+        if tag == "a":
+            self.goes.append(given["href"])
+        elif tag == "link" and given["rel"] != "canonical":
+            self.loads.append(given["href"])
+        self.loads += [given[key] for key in ("src", "poster") if key in given]
+        if tag == "img" and "alt" not in given:
+            self.faults.append(f"the picture {given.get('src')} has no text beside it")
+
+
+def check(folder):
+    pages = {path.name: Links(path.read_text()) for path in folder.glob("*.html")}
+    faults = []
+    for name, links in pages.items():
+        faults += [f"{name}: {fault}" for fault in links.faults]
+        for load in links.loads:
+            if not (folder / load).is_file():
+                faults.append(f"{name}: loads {load}, which isn't in the site")
+        for to in links.goes:
+            if to.startswith(("https://", "mailto:")):
+                continue
+            file, _, part = to.partition("#")
+            file = {"": name, "./": "index.html"}.get(file, file)
+            if file.endswith((".txt", ".mp4")) and (folder / file).is_file():
+                continue
+            if file not in pages or part and part not in pages[file].names:
+                faults.append(f"{name}: the link {to} leads nowhere")
+        if re.search(r"\{[a-z:]+\}", (folder / name).read_text()):
+            faults.append(f"{name}: a name in braces is left")
+    return faults
+
+
+def main():
+    options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    options.add_argument("--to", type=Path, default=TOP / "target/website")
+    options.add_argument("--reload", action="store_true")
+    options.add_argument("--rehearsal", action="store_true")
+    options.add_argument("--publication", action="store_true")
+    chosen = options.parse_args()
+    site = json.loads((SITE / "site.json").read_text())
+    if (chosen.publication or chosen.rehearsal) and chosen.reload:
+        sys.exit("--reload is only for looking at it")
+    if chosen.publication and (site["waiting for"] or None in site["links"].values()):
+        sys.exit("Not ready to go online. website/site.json still waits for: " + "; ".join(site["waiting for"]))
+
+    to = chosen.to
+    to.mkdir(parents=True, exist_ok=True)
+    for path in MEDIA.iterdir():
+        if path.name in (SITE / "pages/index.html").read_text() or path.name == "logo.png":
+            shutil.copyfile(path, to / path.name)
+    shutil.copyfile(SITE / "style.css", to / "style.css")
+    (to / "script.js").write_text((SITE / "script.js").read_text() + (RELOAD if chosen.reload else ""))
+    for weight in ("Regular", "Bold", "Black"):
+        if not (to / f"{weight.lower()}.woff2").is_file():
+            letters(f"noto/NotoSans-{weight}.ttf", LETTERS, to / f"{weight.lower()}.woff2")
+    letters("WOFF2/fa-brands-400.woff2", LOGOS, to / "logos.woff2", named=False)
+    shutil.copyfile(SITE / "licences.txt", to / "licences.txt")
+
+    for old in to.glob("drive*"):
+        old.unlink()
+    demo = json.loads((DEMO / "demo.json").read_text()) if (DEMO / "demo.json").is_file() else None
+    if chosen.publication or chosen.rehearsal:
+        here = subprocess.run(["git", "rev-parse", "HEAD"], cwd=TOP, capture_output=True, text=True, check=True).stdout.strip()
+        if not demo or demo["commit"] != here:
+            sys.exit("The demo isn't there, or not from this commit. Run tools/web/build first")
+
+    news = released(site["release"], "docs/NEWS.md")
+    # Two old sections speak of proofs, and the site never says that a download is proved.
+    news = re.sub(r",(\*\*)? and (the|its) safety proofs have(n't)? run( again)?", r"\1", news)
+    if re.search(r"\bproo?ve?[ds]?\b|\bproofs?\b", news):
+        sys.exit("docs/NEWS.md speaks of proofs, which the site doesn't")
+    sections = re.split(r"^## ", news, flags=re.M)[1:]
+    latest = "\n".join(f"    <li>{words(section.splitlines()[0])}</li>" for section in sections[:3])
+    # The page says where the folder is, and leaves out the Mac, for which there is no download.
+    server = released(site["release"], "docs/SERVER.md")
+    server, folders = re.subn(r"^1\. Unpack the whole folder\.$", "1. Get the server for Windows or Linux from [itch.io]({download}), and unpack the whole folder.", server, flags=re.M)
+    server, macs = re.subn(r"^ *- \*\*macOS:\*\* .*\n", "", server, flags=re.M)
+    if (folders, macs) != (1, 1):
+        sys.exit("docs/SERVER.md has changed, so look at what the page about servers says")
+    bodies = {
+        "index": (SITE / "pages/index.html").read_text().replace("{latest}", latest),
+        "news": markdown("# What is new\n\n" + "".join("## " + section for section in sections)),
+        "server": markdown(server),
+        "made": markdown((SITE / "pages/made.md").read_text()),
+        "privacy": markdown((SITE / "pages/privacy.md").read_text()),
+    }
+    if demo:
+        for path in DEMO.glob("drive-*"):
+            shutil.copyfile(path, to / path.name)
+        shutil.copyfile(SITE / "drive.js", to / "drive.js")
+        drive = (SITE / "pages/drive.html").read_text().replace("{demo:packed}", str(sum(file["packed"] for file in demo["files"].values())))
+        for kind, file in demo["files"].items():
+            drive = drive.replace("{demo:%s}" % kind, file["name"]).replace("{demo:%s:bytes}" % kind, str(file["bytes"]))
+        bodies["drive"] = drive
+    else:
+        bodies["index"] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies["index"], flags=re.S)
+    bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(site["release"], found[1]), bodies["index"])
+    for name, body in bodies.items():
+        for key, link in site["links"].items():
+            body = body.replace("{" + key + "}", link or "./#join")
+        (to / f"{name}.html").write_text(page(name, body))
+
+    faults = check(to)
+    if faults:
+        sys.exit("\n".join(faults))
+    size = sum(path.stat().st_size for path in to.iterdir())
+    print(f"Built {to}, {size / 1e6:.1f} MB. Every link inside it leads somewhere."
+          + ("" if demo else " It has no page to drive on, since tools/web/build hasn't run."))
+
+
+main()

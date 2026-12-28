@@ -12,6 +12,7 @@ use super::progress::{Gates, Progress};
 use super::*;
 
 mod back;
+mod black_flag;
 mod faults;
 mod finish;
 mod laps;
@@ -193,7 +194,7 @@ fn the_hash_tells_races_apart() {
     };
     let same = drive(&|_| {});
     assert!(same == drive(&|_| {}));
-    let changes: [&dyn Fn(&mut Field); 14] = [
+    let changes: [&dyn Fn(&mut Field); 15] = [
         &|field| field.tick += 1,
         &|field| field.phase = Phase::Over,
         &|field| field.since += 1,
@@ -203,6 +204,7 @@ fn the_hash_tells_races_apart() {
         &|field| field.has_left[2] = true,
         &|field| field.runners[1].is_on_road = false,
         &|field| field.runners[1].fate = Fate::Waiting { since: 0 },
+        &|field| field.runners[1].fate = Fate::Disqualified { since: 0 },
         &|field| field.runners[1].good += 1.0,
         &|field| field.runners[1].recent_faults[0] = Some(0),
         &|field| field.runners[1].snapshot.epoch += 1,
@@ -212,6 +214,15 @@ fn the_hash_tells_races_apart() {
     for (i, change) in changes.iter().enumerate() {
         assert!(drive(change) != same, "{i}");
     }
+    let race = race.with_penalties();
+    let hash = |change: &dyn Fn(&mut Field)| {
+        let mut field = started(&race);
+        change(&mut field);
+        field.hash()
+    };
+    let (none, points) = (hash(&|_| {}), hash(&|field| field.counted.as_mut().unwrap().fill(1, 0)));
+    let since = |since: u64| hash(&|field| field.runners[1].fate = Fate::Disqualified { since });
+    assert!(none == hash(&|_| {}) && points != none && since(1) != since(2));
 }
 
 /// Whatever the orders are, nothing panics, and nobody is in two places of the order.

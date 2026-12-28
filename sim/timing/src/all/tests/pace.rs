@@ -63,3 +63,14 @@ fn what_is_no_lap_has_no_pace() {
         assert!(Pace::new(length, whole).is_none());
     }
 }
+
+/// The line in the middle of a piece is nothing special, and its places count from its start.
+#[test]
+fn a_piece_over_the_line_is_level_with_itself() {
+    let points = (0..=100).map(|step| ((900.0 + 2.0 * step as f64) % LENGTH, 50 * step as u64));
+    let pace = Pace::of_piece(LENGTH, points).unwrap();
+    for (distance, ticks) in [(-1.0, 0.0), (0.0, 0.0), (99.0, 2475.0), (101.0, 2525.0), (200.0, 5000.0), (201.0, 5000.0)] {
+        assert!((pace.ticks_at(distance) - ticks).abs() < 1e-6);
+    }
+    assert!(Pace::of_piece(LENGTH, []).is_none() && Pace::of_piece(LENGTH, [(f64::NAN, 0)]).is_none());
+}

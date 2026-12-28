@@ -1,14 +1,15 @@
 //! The present lap against another one.
 
 use math::{clamp, wrap_turn, Vec3};
-use session::{Jump, Lapped, Note, Reading};
+use session::{Jump, Lapped, Note, PracticeNow, Reading};
 use std::sync::Arc;
 use store::Store;
 use tb_types::{Lap, LapTimes, Snapshot, DT};
 use timing::Pace;
 use trace::{Recorder, View};
 
-use super::head::{Car, Head, Rules};
+use lap_head::{Car, Head, Rules};
+use super::piece::{Compared, Piece};
 use super::table::{Goal, Kept, Rival, Table};
 
 /// The drive so far is kept for its last hour, in ticks.
@@ -42,7 +43,8 @@ pub struct Shown {
     pub gap: Option<f64>,
     /// The sector that ended a moment ago.
     pub sector: Option<SectorEnd>,
-    /// What the ghost's lap is and its time, also once it is through with that and gone. `None` while there is no lap.
+    /// What the ghost's lap is and its time, also once it is through with that and gone. `None` while there is no lap. In
+    /// the lead-in of an exercise, it is what the attempt will go against.
     pub against: Option<(Rival, u64)>,
     /// The ghost's car now, and how solid it is from 0 to 1 before `solidity`.
     pub ghost: Option<(Snapshot, f64)>,
@@ -120,6 +122,7 @@ pub struct Laps {
     /// One for each name of a car. There are only as many as the player gave the game.
     pub(super) tables: Vec<Table>,
     present: Option<Present>,
+    piece: Piece,
 }
 
 impl Laps {
@@ -136,6 +139,7 @@ impl Laps {
             places: Vec::new(),
             tables: Vec::new(),
             present: None,
+            piece: Piece::new(),
         };
         laps.meet(&car);
         laps
@@ -219,7 +223,9 @@ impl Laps {
                     // The next lap began where this one ended.
                     self.places.retain(|place| place.1 >= lap.end);
                 }
-                Note::Hit(_) | Note::Practice(_) => {}
+                Note::Piece { sample, is_break } => self.piece.see(sample, *is_break),
+                Note::Practice(note) => self.piece.hear(note, self.road.as_ref().map_or(0.0, |road| road.length)),
+                Note::Begun | Note::Hit(_) => {}
             }
         }
     }
@@ -276,8 +282,20 @@ impl Laps {
         self.tables.iter_mut().find_map(|table| table.take_notice())
     }
 
+    /// The attempts that ended since the last call: the number of the exercise, see `session::Beginning`, that of the attempt,
+    /// and its path as a file. 0 is the drive that the exercise was made of. Those of exercises that nobody wants are dropped.
+    pub fn take_attempts(&mut self, is_wanted: impl Fn(u32) -> bool) -> Vec<(u32, u32, Vec<u8>)> {
+        let ended = self.piece.take_ended().into_iter().filter(|(lesson, _, _)| is_wanted(*lesson));
+        ended.filter_map(|(lesson, number, path)| Some((lesson, number, trace::file::write("", &path)?))).collect()
+    }
+
     /// What goes with this reading.
     pub fn follow(&mut self, reading: &Reading) -> Shown {
+        if let PracticeNow::On(now) = &reading.practice {
+            let Compared { gap, against, ghost } = self.piece.follow(now, reading.share);
+            let against = against.map(|(number, ticks)| (Rival::Attempt(number), ticks));
+            return Shown { gap, against, ghost, ..Shown::NOTHING };
+        }
         let Some(times) = reading.laps else { return Shown::NOTHING };
         let latest = &reading.latest;
         let began = match times.lap {
@@ -325,7 +343,7 @@ impl Laps {
 }
 
 /// The one from before, or a new one if it is time.
-fn gap(before: &Option<(u64, f64)>, pace: &Pace, ticks: u64, distance: f64) -> Option<(u64, f64)> {
+pub(super) fn gap(before: &Option<(u64, f64)>, pace: &Pace, ticks: u64, distance: f64) -> Option<(u64, f64)> {
     let turn = ticks / GAP_EVERY;
     match before {
         Some(gap) if gap.0 == turn => Some(*gap),
@@ -333,10 +351,10 @@ fn gap(before: &Option<(u64, f64)>, pace: &Pace, ticks: u64, distance: f64) -> O
     }
 }
 
-/// `time` is since its lap began, in ticks.
-fn ghost_at(view: &mut View, ticks: u64, time: f64) -> Option<(Snapshot, f64)> {
+/// `time` is since its lap began, in ticks. The path may go on beyond that.
+pub(super) fn ghost_at(view: &mut View, ticks: u64, time: f64) -> Option<(Snapshot, f64)> {
     let start = view.path().start() as f64;
-    let mut car = view.at(start + time).snapshot;
+    let mut car = view.at(start + time.min(ticks as f64)).snapshot;
     let beyond = (time - ticks as f64).max(0.0) * DT;
     if beyond >= ROLLS_ON {
         return None;

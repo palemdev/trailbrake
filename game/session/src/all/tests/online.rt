@@ -146,7 +146,7 @@ impl Party {
 
     fn others(&self, seat: usize) -> Vec<OtherCar> {
         let mut cars = Vec::new();
-        self.seats[seat].shared.others.give(&mut cars, 0);
+        self.seats[seat].shared.others.give(0, &mut cars, 0);
         cars
     }
 
@@ -480,6 +480,8 @@ fn a_race_is_told_as_one_against_the_computer() {
     assert_eq!(now.standings().count(), 2);
     let online = party.seats[2].shared.online.clone().unwrap();
     let followed = online.followed.unwrap();
+    // Theirs, or the one that they see.
+    assert!((0..3).all(|seat| party.reading(seat).has_car));
     assert_eq!(party.others(2).len(), 1);
     party.seats[2].shared.orders.wants_recovery = true;
     party.run(200);
@@ -497,6 +499,7 @@ fn whoever_broadcasts_sees_all_cars_and_has_none() {
     let online = |party: &Party| party.seats[0].shared.online.clone().unwrap();
     assert!(party.connection(0) == Connection::Online && online(&party).is_caster && online(&party).own().is_none());
     assert!(party.others(0).is_empty() && race(&party).phase == race::Phase::Ready && race(&party).player == NOBODY);
+    assert!(!party.reading(0).has_car);
     let start = party.reading(0).latest;
     for name in ["Anna", "Ben"] {
         party.join(name);

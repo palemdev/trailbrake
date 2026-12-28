@@ -20,12 +20,15 @@
 #define TB_MAX_VERTICES (1u << 24)
 #define TB_MAX_INDICES (1u << 26)
 #define TB_MAX_DRAWS (1u << 16)
+#define TB_SIDES 2u // or none
+#define TB_MAX_SIDE_DRAWS (TB_SIDES * TB_MAX_DRAWS)
 #define TB_MAX_LINE_VERTICES (1u << 20)
 #define TB_MAX_QUADS (1u << 16)
 #define TB_MAX_TEXTURE_SIDE 8192u
 #define TB_MAX_IMAGE_SIDE 4096u
 #define TB_MAX_IMAGE_LAYERS 64u
 #define TB_MAX_OFFSCREEN_SIDE 8192u
+#define TB_MAX_PANE_SIDE 8192u
 
 typedef struct TbScene {
     const TbCamera *camera;
@@ -38,6 +41,11 @@ typedef struct TbScene {
     const TbMirror *mirror; // null if there is none
     const TbDraw *mirror_draws;
     size_t mirror_draw_count;
+    const TbSide *sides;
+    size_t side_count; // 0 or TB_SIDES
+    const TbDraw *side_draws;
+    size_t side_draw_count; // the sum of the sides'
+    const TbHeadset *headset; // null if there is none
 } TbScene;
 
 // Prints one line to standard error, prefixed "tb: ".
@@ -48,13 +56,17 @@ void tb_platform_shutdown(void);
 SDL_Window *tb_platform_window(void); // null if headless
 bool tb_platform_set_size(uint32_t width, uint32_t height); // needs a window
 bool tb_platform_typing(bool on);                            // needs a window
+bool tb_platform_copy(const char *text);                     // needs a window
+void tb_platform_computer(TbComputer *out);                  // fills all but the card and its driver
 bool tb_platform_mouse_mode(uint32_t mode);                 // needs a window; TB_MOUSE_*
+void tb_platform_pads_everywhere(bool on); // gamepads count also while another window has the focus
 int32_t tb_platform_poll(TbEvent *out, size_t out_len);
 int32_t tb_platform_rumble(uint32_t device, float low, float high, uint32_t duration_ms);
 
 bool tb_wheels_open(SDL_JoystickID id);  // false if it isn't one, or there is no room
 bool tb_wheels_close(SDL_JoystickID id); // false if it isn't open
 bool tb_wheels_has(SDL_JoystickID id);
+uint8_t tb_wheels_turn_hat(SDL_JoystickID id, uint8_t hat, uint8_t now); // what is new: the bits that differ from before
 void tb_wheels_sweep(void); // closes for good what the thread has let go
 int32_t tb_wheels_about(uint32_t id, TbWheelAbout *out);
 int32_t tb_wheels_use(uint32_t id, float most);
@@ -79,8 +91,13 @@ int32_t tb_gfx_images_set(uint32_t kind, uint32_t side, uint32_t layers, const u
 int32_t tb_gfx_frame(const TbScene *scene);
 int32_t tb_gfx_frame_wait(void);
 int32_t tb_gfx_offscreen(uint32_t width, uint32_t height, const TbScene *scene, uint8_t *rgba);
+// After tb_gfx_init, whether or not there is a headset.
+void tb_vr_state_get(TbVrState *out);
+int32_t tb_vr_eyes_get(TbVrEye out[TB_EYES]); // TB_SKIPPED leaves `out` as it is
+int32_t tb_vr_centre_view(void);
 int32_t tb_gfx_provoke_validation(void);
 int32_t tb_gfx_graphics_set(uint32_t quality, uint32_t scale);
+void tb_gfx_computer(TbComputer *out); // fills the card and its driver
 void tb_gfx_stats(TbStats *out); // fills all but audio_underruns
 
 #endif

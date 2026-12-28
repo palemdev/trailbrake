@@ -6,6 +6,7 @@ use tb_types::{CarInfo, Draw, Finish, Material, Mesh, Shape, Snapshot, Vertex};
 use super::place::{self, Place};
 use super::dash::Display;
 use super::pose::Pose;
+use super::screens::NOWHERE;
 use super::{body, cabin, coupe, wheel};
 
 /// How far the steering wheel turns for each radian of the front wheels, and at most in rad.
@@ -179,7 +180,8 @@ pub fn lit(lamps: &Shape) -> Shape {
     Shape { vertices, indices: lamps.indices.clone() }
 }
 
-/// How the parts of a car are drawn: its body with these flags, and others for the rest and for the driver.
+/// How the parts of a car are drawn: its body with these flags, and others for the rest and for the driver. They may have the
+/// marks of `Views::hidden`.
 pub(super) struct Look {
     pub flags: u32,
     /// Of what isn't its body.
@@ -216,7 +218,7 @@ fn piece(draws: &mut Vec<Draw>, places: &Places, part: Part, mesh: Mesh, car: &D
     let brakes = latest.control.brake > BRAKING;
     let mut add = |place: &Place, flags: u32, tint: [f32; 4]| {
         // Neither seen nor in a shadow map.
-        if flags == Draw::UNSEEN {
+        if flags == NOWHERE {
             return;
         }
         draws.push(Draw { flags, ..Draw::new(mesh, place::matrix(place), tint) });
@@ -241,8 +243,8 @@ fn piece(draws: &mut Vec<Draw>, places: &Places, part: Part, mesh: Mesh, car: &D
             add(&whole(body.position + body.orientation.rotate(steering_wheel), orientation), look.small, look.tint);
         }
         // On the skin, whose shadow is enough.
-        Part::Lamps { are_lit } if are_lit == brakes && look.flags & Draw::UNSEEN == 0 => {
-            add(&body, look.flags & Draw::GHOST, look.tint)
+        Part::Lamps { are_lit } if are_lit == brakes && look.flags & NOWHERE != NOWHERE => {
+            add(&body, look.flags & (Draw::GHOST | NOWHERE), look.tint)
         }
         Part::Lamps { .. } | Part::Glass => {}
         Part::Wheels(which) => {
@@ -262,11 +264,12 @@ fn piece(draws: &mut Vec<Draw>, places: &Places, part: Part, mesh: Mesh, car: &D
     }
 }
 
-pub(super) fn glass(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, pose: &Pose, eye: Vec3) {
+/// `hidden` is from `Views::hidden`.
+pub(super) fn glass(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, pose: &Pose, hidden: u32, eye: Vec3) {
     let body = Place { position: pose.body.position - eye, orientation: pose.body.orientation, scale: vec3(1.0, 1.0, 1.0) };
     for (part, mesh) in &shapes.pieces {
         if let Part::Glass = part {
-            draws.push(Draw { flags: Draw::GLASS, ..Draw::new(*mesh, place::matrix(&body), super::WHITE) });
+            draws.push(Draw { flags: Draw::GLASS | hidden, ..Draw::new(*mesh, place::matrix(&body), super::WHITE) });
         }
     }
 }

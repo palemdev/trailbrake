@@ -4,6 +4,7 @@ use tb_types::{Body, Draw, Light, Mirror, Road};
 
 use super::camera::{self, Lens};
 use super::light::{self, Underside};
+use super::screens::Views;
 use super::shadows::Shadows;
 use super::site::Site;
 use super::{body, others, scenery, woods, Viewer};
@@ -18,15 +19,19 @@ pub(super) fn reflection<R: Road>(
     site: &Site<R>,
     shadows: &Shadows,
 ) -> (Mirror, Vec<Draw>) {
-    let eye = camera::backward(&viewer.shapes.places, car, site);
-    let lens = camera::mirror_lens((place[2], place[3]));
-    let standing = others::standing(&viewer.others, share, &eye, &lens, None);
+    let views = Views::one(
+        camera::backward(&viewer.shapes.places, car, site),
+        camera::mirror_lens((place[2], place[3])),
+    );
+    let Views { eye, lens, .. } = views;
+    let standing = others::standing(&viewer.others, share, &views, None);
     let mut draws = Vec::new();
     others::draws(&mut draws, &viewer.other_shapes, &standing, viewer.quality, eye.position);
-    scenery::draws(&mut draws, &viewer.scenery, &eye, &lens, None);
-    woods::draws(&mut draws, &viewer.woods, viewer.quality, &eye, &lens, None);
+    scenery::draws(&mut draws, &viewer.scenery, &views, None);
+    woods::draws(&mut draws, &viewer.woods, viewer.quality, &views, None);
     viewer.far_draws(&mut draws, eye.position);
     others::see_through_draws(&mut draws, &viewer.other_shapes, &standing, eye.position);
+    views.shared_out(&mut draws);
 
     let (middle, half) = body::underside_of(&viewer.car);
     let middle = car.position - eye.position + car.orientation.rotate(middle);

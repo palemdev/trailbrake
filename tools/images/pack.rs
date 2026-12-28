@@ -4,6 +4,10 @@
 //!
 //! A layer is `SIDE:FILE` with raw RGBA of 8 bits, whose side is that of the file's images or a power of 2 times as much.
 //! For `colour` it is two of them with a `+` between, colour and roughness, whose red counts.
+//!
+//!     pack small IN.images OUT.images
+//!
+//! For browsers: the same images at half their size, all in BC7, since Firefox takes no BC5 in layers.
 
 use std::process::ExitCode;
 use tb_types::Images;
@@ -31,7 +35,34 @@ fn main() -> ExitCode {
     }
 }
 
+/// Leaves out the largest copy of each layer, and packs normals anew.
+fn small(from: &str, to: &str) -> Result<(), String> {
+    let bytes = std::fs::read(from).map_err(|error| format!("{from}: {error}"))?;
+    let file = scenery::ImageFile::read(bytes).map_err(|error| format!("{from}: {error}"))?;
+    let length = |side: u32| (0..=side.ilog2()).map(|level| (side >> level).div_ceil(4).pow(2) as usize * 16).sum::<usize>();
+    let (whole, side) = (length(file.side), file.side / 2);
+    if side == 0 {
+        return Err(format!("{from} has no smaller images"));
+    }
+    let mut blocks = Vec::new();
+    for layer in file.blocks().chunks_exact(whole) {
+        for block in layer[whole - length(side)..].chunks_exact(16) {
+            if file.kind == Images::Normal {
+                blocks.extend_from_slice(&bc7(&read_bc5(block).map(|[x, y, _, _]| [x, y, 0, 0])));
+            } else {
+                blocks.extend_from_slice(block);
+            }
+        }
+    }
+    std::fs::write(to, scenery::write_images(file.kind, side, file.layers, &blocks)).map_err(|error| format!("{to}: {error}"))
+}
+
 fn packed(words: &[String]) -> Result<(), String> {
+    if let [word, from, to] = words {
+        if word == "small" {
+            return small(from, to);
+        }
+    }
     let [kind, side, out, layers @ ..] = words else { return Err(String::from("too few words")) };
     let kind = match kind.as_str() {
         "colour" => Images::Colour,

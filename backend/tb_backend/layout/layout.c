@@ -27,6 +27,9 @@ static const uint64_t TABLE[] = {
     AT(TbWheelStats, longest_gap_ns), AT(TbWheelStats, longest_send_ns), AT(TbWheelStats, force),
     AT(TbWheelStats, send_every_ms),
 
+    SIZE(TbComputer), AT(TbComputer, card_length), AT(TbComputer, driver_length), AT(TbComputer, processor_length), AT(TbComputer, threads),
+    AT(TbComputer, memory_mb), AT(TbComputer, card), AT(TbComputer, driver), AT(TbComputer, processor),
+
     SIZE(TbVertex), AT(TbVertex, position), AT(TbVertex, colour), AT(TbVertex, place),
     AT(TbVertex, packed_normal), AT(TbVertex, surface),
 
@@ -45,6 +48,19 @@ static const uint64_t TABLE[] = {
     SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, clear_colour), AT(TbCamera, light),
 
     SIZE(TbMirror), AT(TbMirror, camera), AT(TbMirror, place),
+
+    SIZE(TbSide), AT(TbSide, view_projection), AT(TbSide, draws),
+
+    SIZE(TbEye), AT(TbEye, view_projection), AT(TbEye, place),
+
+    SIZE(TbHeadset), AT(TbHeadset, eyes), AT(TbHeadset, seat), AT(TbHeadset, pane), AT(TbHeadset, pane_width),
+    AT(TbHeadset, pane_height), AT(TbHeadset, flags), TB_PANE_HAS_WORLD,
+
+    SIZE(TbVrState), AT(TbVrState, seen_in_ns), AT(TbVrState, period_ns), AT(TbVrState, frames), AT(TbVrState, late),
+    AT(TbVrState, longest_wait_ns), AT(TbVrState, state), AT(TbVrState, why), AT(TbVrState, has_frame),
+    AT(TbVrState, eye_width), AT(TbVrState, eye_height),
+
+    SIZE(TbVrEye), AT(TbVrEye, place), AT(TbVrEye, turn), AT(TbVrEye, sides),
 
     TB_DRAW_MAP_NEAR, TB_DRAW_MAP_MIDDLE, TB_DRAW_MAP_FAR, TB_DRAW_UNSEEN, TB_DRAW_GHOST, TB_DRAW_GLASS,
     TB_DRAW_MAP_CABIN, TB_DRAW_LEAVES,

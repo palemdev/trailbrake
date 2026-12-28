@@ -9,30 +9,22 @@
 //! so whatever stops the lap's clock stops the ghost too.
 
 //!
-//! **Valid laps are files** in the player's folder, which `Laps::pass` reads and writes through the store. `head.rs` says
+//! **An exercise** goes the same way: its attempts go against the best one, which is chosen as the driver gets the car. Only
+//! that one is kept, and none is a file. See `piece.rs`.
+//!
+//! **Valid laps are files** in the player's folder, which `Laps::pass` reads and writes through the store. `lap_head` says
 //! what is in one besides the path, and `table.rs` which laps are kept. `list.rs` is for the pages.
 
-mod head;
 mod list;
+mod piece;
 mod playing;
 mod race;
 mod table;
 #[cfg(test)]
 mod tests;
 
-pub use head::{Car, Rules};
+pub use lap_head::{number_of_car, number_of_track, Car, Rules};
 pub use list::{Film, Line, List, Opening, Timed};
 pub use playing::Playing;
 pub use race::{solidity, Laps, Now, Road, SectorEnd, Shown};
 pub use table::Rival;
-
-/// The number of a car's file, before any setup. Laps of cars with different numbers aren't compared.
-pub fn number_of_car(text: &str) -> u64 {
-    // What a setup may change, and the setups that come with the car. They don't change the car without one.
-    tb_text::digest(text, &[("setup", ""), ("steady", ""), ("lively", ""), ("power_steering", "")])
-}
-
-/// The number of a track's file, without what a lap doesn't notice.
-pub fn number_of_track(text: &str) -> u64 {
-    tb_text::digest(text, &[("track", "name"), ("track", "start"), ("stands", ""), ("trees", "")])
-}

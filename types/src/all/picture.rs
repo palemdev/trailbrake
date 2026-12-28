@@ -1,6 +1,6 @@
 //! What there is to draw.
 //!
-//! `Vertex`, `LineVertex`, `Draw`, `Quad`, `Camera` and `Mirror` cross to C as they are. Each has the fields, order and types of
+//! `Vertex`, `LineVertex`, `Draw`, `Quad`, `Camera`, `Mirror`, `Side`, `Headset` and `HeadEye` cross to C as they are. Each has the fields, order and types of
 //! its namesake `Tb..` in `backend/include/tb_backend.h`, and `//backend/tb_backend/layout` compares them. All floats
 //! have to be finite, or the backend refuses the whole picture.
 //!
@@ -371,6 +371,91 @@ impl Mirror {
     };
 }
 
+/// What a monitor beside the middle one shows: the same world from the same place, in another direction.
+///
+/// With two of them, the picture has three parts beside each other, which `Side::edges` divides. The camera, the mirror and
+/// the quads are then in the middle part, and their places count from its top left corner. Only quads may reach beyond it.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Side {
+    /// As a `Camera` has it. The light is the camera's.
+    pub view_projection: [f32; 16],
+    /// So many of `Scene::side_draws` are this one's, after those of the sides before it.
+    pub draws: u32,
+}
+
+impl Side {
+    /// Where the middle part begins and ends in a picture of three that is `width` pixels wide. The backend divides it in the
+    /// same way, so the parts leave no gap, whatever the width is.
+    pub fn edges(width: u32) -> (u32, u32) {
+        let edge = |thirds: u64| ((2 * thirds * width as u64 + 3) / 6) as u32;
+        (edge(1), edge(2))
+    }
+}
+
+/// Where one eye of whoever wears a headset is, seen from the seat, which is where the head was when the view was centred.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(C)]
+pub struct HeadEye {
+    /// In m: x is forward, y left and z up. The seat is level.
+    pub place: [f32; 3],
+    /// The way that it looks, as a quaternion x, y, z, w.
+    pub turn: [f32; 4],
+    /// How far it sees to the left, to the right, up and down, as tangents.
+    pub sides: [f32; 4],
+}
+
+impl HeadEye {
+    /// It sees nothing.
+    pub const NONE: HeadEye = HeadEye { place: [0.0; 3], turn: [0.0; 4], sides: [0.0; 4] };
+}
+
+/// What one eye sees of the world.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct EyeView {
+    /// As a `Camera` has it, from that one's place and not from the eye's.
+    pub view_projection: [f32; 16],
+    /// Of the eye, from the camera, in m. Haze and reflections go by it.
+    pub place: [f32; 3],
+}
+
+/// For whoever wears a headset: the world for both eyes, and before it a clear pane with the mirror and the quads, whose places
+/// count from the pane's top left corner. The camera is then only a place near the eyes, and gives the light.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct Headset {
+    /// The left one and the right one.
+    pub eyes: [EyeView; 2],
+    /// From the seat of `HeadEye` to the world's axes, with the camera at the origin.
+    pub seat: [f32; 16],
+    /// From the pane to the seat: x and y go from (0, 0) at its top left corner to (1, 1), and z is 0.
+    pub pane: [f32; 16],
+    /// In pixels. If the width is 0, nobody wears a headset, and the picture is for the window alone.
+    pub pane_width: u32,
+    pub pane_height: u32,
+    /// 0 or `HAS_WORLD`.
+    pub flags: u32,
+}
+
+impl Headset {
+    /// The pane isn't clear, but shows what the camera sees, like a big screen. The eyes then see nothing else.
+    pub const HAS_WORLD: u32 = 1;
+
+    pub const NONE: Headset = Headset {
+        eyes: [EyeView { view_projection: [0.0; 16], place: [0.0; 3] }; 2],
+        seat: [0.0; 16],
+        pane: [0.0; 16],
+        pane_width: 0,
+        pane_height: 0,
+        flags: 0,
+    };
+
+    pub fn is_there(&self) -> bool {
+        self.pane_width > 0
+    }
+}
+
 /// One picture. Quads are on top of the mirror, which is on top of lines and meshes, and later ones on top of earlier ones.
 #[derive(Clone, Copy)]
 pub struct Scene<'a> {
@@ -382,6 +467,12 @@ pub struct Scene<'a> {
     pub mirror: &'a Mirror,
     /// What the mirror shows, relative to its own camera.
     pub mirror_draws: &'a [Draw],
+    /// None, or the left and the right one.
+    pub sides: &'a [Side],
+    /// What the sides show, relative to the camera. Whatever throws a shadow on that has to be in `draws`.
+    pub side_draws: &'a [Draw],
+    /// `Headset::NONE` without one. With one, there are no sides.
+    pub headset: &'a Headset,
 }
 
 /// How much the graphics card is asked to do for the world. The display always has its full size.

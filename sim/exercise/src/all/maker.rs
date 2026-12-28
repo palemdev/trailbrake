@@ -148,6 +148,11 @@ impl Maker {
         Press::Started
     }
 
+    /// How long ago the start was, or `None` without one.
+    pub fn ticks(&self) -> Option<u64> {
+        self.start.as_ref().map(|start| start.run.ticks)
+    }
+
     /// How far the car has come from the start in m, or `None` without a start.
     pub fn progress(&self) -> Option<f64> {
         self.start.as_ref().map(|start| start.run.progress)

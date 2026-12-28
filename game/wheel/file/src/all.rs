@@ -7,9 +7,9 @@
 #[cfg(test)]
 mod tests;
 
-use input::{AxisAt, Control, PedalAxis, Rig, RimAxis, WheelButton, WheelButtons};
+use input::{AxisAt, Control, MenuControl, PedalAxis, Rig, RimAxis, WheelButton, WheelButtons};
 use tb_text::{digest, read, Reader, TextError, Writer};
-use tb_types::WheelId;
+use tb_types::{WheelId, WHEEL_BUTTONS_END};
 use wheel::{Found, Tuning};
 use wheel_seat::Fitting;
 
@@ -26,7 +26,7 @@ const DEVICES: usize = 4;
 const SECTIONS: [&str; DEVICES] = ["device 1", "device 2", "device 3", "device 4"];
 const SIDES: [&str; 2] = ["as asked", "reversed"];
 /// What may be on a wheel's button.
-const BUTTONS: [(Control, &str); 10] = [
+const BUTTONS: [(Control, &str); 11] = [
     (Control::ShiftUp, "shift up"),
     (Control::ShiftDown, "shift down"),
     (Control::Recover, "recover"),
@@ -37,6 +37,19 @@ const BUTTONS: [(Control, &str); 10] = [
     (Control::TractionControl, "traction control"),
     (Control::Automatic, "automatic"),
     (Control::Practise, "practise from here"),
+    (Control::Centre, "centre the view"),
+];
+/// The same in the menus.
+const MENU_BUTTONS: [(MenuControl, &str); 9] = [
+    (MenuControl::Up, "up"),
+    (MenuControl::Down, "down"),
+    (MenuControl::Left, "left"),
+    (MenuControl::Right, "right"),
+    (MenuControl::Choose, "choose"),
+    (MenuControl::Back, "back"),
+    (MenuControl::Second, "second"),
+    (MenuControl::TabBefore, "tab before"),
+    (MenuControl::TabAfter, "tab after"),
 ];
 
 /// A device as it is known again.
@@ -61,7 +74,9 @@ impl Kept {
         let mut devices = Vec::new();
         let mut ids: Vec<WheelId> = Vec::new();
         for (id, known) in present {
-            let has_button = BUTTONS.iter().any(|(control, _)| buttons.button(*control).is_some_and(|at| at.wheel == *id));
+            let is_on = |at: Option<WheelButton>| at.is_some_and(|at| at.wheel == *id);
+            let has_button = BUTTONS.iter().any(|(control, _)| is_on(buttons.button(*control)))
+                || MENU_BUTTONS.iter().any(|(control, _)| is_on(buttons.menu_button(*control)));
             if fitting.rig.uses(*id) || has_button {
                 ids.push(*id);
                 devices.push(Known { name: cleaned(&known.name), ..known.clone() });
@@ -136,6 +151,11 @@ impl Kept {
                 writer.words("buttons", name, &format!("{}, {}", button.wheel.0, button.button));
             }
         }
+        for (control, name) in MENU_BUTTONS {
+            if let Some(button) = self.buttons.menu_button(control) {
+                writer.words("menu buttons", name, &format!("{}, {}", button.wheel.0, button.button));
+            }
+        }
         let mut text = writer.finish(COMMENT);
         let seal = digest(&text, &[(SEAL.0, "")]);
         text.push_str(&format!("\n[{}]\n{} = {seal:016x}\n", SEAL.0, SEAL.1));
@@ -185,6 +205,13 @@ fn moved(
             }
         }
     }
+    for (control, _) in MENU_BUTTONS {
+        if let Some(button) = buttons.menu_button(control) {
+            if let Some(wheel) = place(button.wheel) {
+                there.set_menu(control, Some(WheelButton { wheel, ..button }));
+            }
+        }
+    }
     Some((fitting, there))
 }
 
@@ -226,6 +253,24 @@ fn pedal(reader: &mut Reader<'_>, section: &str, devices: usize) -> PedalAxis {
         from: within(reader, section, "from", 0.0, 1.0),
         to: within(reader, section, "to", 0.0, 1.0),
     }
+}
+
+/// `None` if there is none, or a wrong one, which refuses the file.
+fn button(reader: &mut Reader<'_>, section: &str, name: &str, devices: usize) -> Option<WheelButton> {
+    reader.words_if(section, name)?;
+    let numbers = reader.list(section, name);
+    let line = reader.line_of(section, name);
+    let is_right = numbers.len() == 2
+        && numbers.iter().all(|number| *number == number.floor())
+        && numbers[0] >= 1.0
+        && numbers[0] <= devices as f64
+        && numbers[1] >= 0.0
+        && numbers[1] < WHEEL_BUTTONS_END as f64;
+    if !is_right {
+        reader.refuse(line, format!("`{name}` needs a device and its button"));
+        return None;
+    }
+    Some(WheelButton { wheel: WheelId(numbers[0] as u32), button: numbers[1] as u32 })
 }
 
 fn take(reader: &mut Reader<'_>) -> Kept {
@@ -277,23 +322,14 @@ fn take(reader: &mut Reader<'_>) -> Kept {
     };
     let mut buttons = WheelButtons::NONE;
     for (control, name) in BUTTONS {
-        if reader.words_if("buttons", name).is_none() {
-            continue;
+        if let Some(button) = button(reader, "buttons", name, count) {
+            buttons.set(control, Some(button));
         }
-        let numbers = reader.list("buttons", name);
-        let line = reader.line_of("buttons", name);
-        let is_right = numbers.len() == 2
-            && numbers.iter().all(|number| *number == number.floor())
-            && numbers[0] >= 1.0
-            && numbers[0] <= count as f64
-            && numbers[1] >= 0.0
-            && numbers[1] < 128.0;
-        if !is_right {
-            reader.refuse(line, format!("`{name}` needs a device and its button"));
-            continue;
+    }
+    for (control, name) in MENU_BUTTONS {
+        if let Some(button) = button(reader, "menu buttons", name, count) {
+            buttons.set_menu(control, Some(button));
         }
-        let button = WheelButton { wheel: WheelId(numbers[0] as u32), button: numbers[1] as u32 };
-        buttons.set(control, Some(button));
     }
     Kept { devices, fitting: Fitting { rig, tuning, motor }, buttons }
 }

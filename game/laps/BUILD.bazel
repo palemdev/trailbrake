@@ -3,8 +3,10 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "laps",
     deps = [
+        "//game/laps/head:lap_head",
         "//game/session",
         "//game/store",
+        "//sim/exercise",
         "//sim/math",
         "//sim/timing",
         "//sim/trace",

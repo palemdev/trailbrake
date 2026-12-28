@@ -11,9 +11,8 @@ use timing::{Pace, Splits};
 use trace::file::{self, FileError, HEAD_ROOM};
 use trace::{Path, View};
 
-use super::head::{Head, Rules};
+use lap_head::{folder_of, Head, Rules, LAP};
 
-pub(super) const LAP: Kind = Kind { ending: ".lap", most_bytes: 67_108_864 };
 /// Beside the folder: which lap the player has picked.
 const NOTE: Kind = Kind { ending: ".txt", most_bytes: 4096 };
 /// So many of the quickest laps are kept.
@@ -41,6 +40,8 @@ pub(super) struct Kept {
 /// Why the player drives against this lap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rival {
+    /// In an exercise, the attempt with this number, or with 0 the drive that it was made from.
+    Attempt(u32),
     Best,
     /// By the player, in the list.
     Picked,
@@ -118,7 +119,13 @@ impl Loading {
         match self {
             Loading::Reading(ticket) => match ticket.take() {
                 None => Ok(Loading::Reading(ticket)),
-                Some(Ok(Answer::Bytes(bytes))) => Ok(Loading::Opening(thread::spawn(move || open(&bytes, length)))),
+                Some(Ok(Answer::Bytes(bytes))) => {
+                    if cfg!(target_family = "wasm") {
+                        // A browser has no threads.
+                        return Err(open(&bytes, length).ok_or(Failure::Damaged));
+                    }
+                    Ok(Loading::Opening(thread::spawn(move || open(&bytes, length))))
+                }
                 Some(Ok(_)) => Err(Err(Failure::Damaged)),
                 Some(Err(problem)) => Err(Err(Failure::Disk(problem))),
             },
@@ -204,7 +211,7 @@ impl Table {
     pub(super) fn new(track: &str, car: &str) -> Table {
         Table {
             car: String::from(car),
-            folder: format!("laps/{}/{}", plain(track), plain(car)),
+            folder: folder_of(track, car),
             entries: Vec::new(),
             picked: None,
             has_chosen: false,
@@ -633,22 +640,4 @@ pub(super) fn told(problem: &Problem) -> String {
         Problem::Busy => String::from("the disk is busy"),
         Problem::Other(words) => words.clone(),
     }
-}
-
-/// A part of a file's name that `store` takes. A name that isn't one gets a number, so that two never share a folder.
-fn plain(name: &str) -> String {
-    let mut plain = String::new();
-    let mut digest: u32 = 0x811c_9dc5;
-    for byte in name.bytes() {
-        digest = (digest ^ byte as u32).wrapping_mul(0x0100_0193);
-    }
-    for letter in name.chars() {
-        if plain.len() < 40 {
-            plain.push(if letter.is_ascii_alphanumeric() { letter.to_ascii_lowercase() } else { '-' });
-        }
-    }
-    // Windows has devices of these names.
-    let is_reserved = ["con", "prn", "aux", "nul"].contains(&plain.as_str())
-        || plain.len() == 4 && (plain.starts_with("com") || plain.starts_with("lpt"));
-    if plain == name && !plain.is_empty() && !is_reserved { plain } else { format!("{plain}-{digest:08x}") }
 }

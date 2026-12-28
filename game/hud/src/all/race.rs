@@ -48,7 +48,7 @@ pub struct Sector {
 
 /// Fits between the laps and the map in the narrowest window.
 pub(super) const WIDTH: f64 = 132.0;
-const GAP_HEIGHT: f64 = 46.0;
+pub(super) const GAP_HEIGHT: f64 = 46.0;
 const BETWEEN: f64 = 6.0;
 const SECTOR_HEIGHT: f64 = 74.0;
 /// Where all of this ends, down from the top of the window.
@@ -69,17 +69,28 @@ pub(super) fn gap_text(ticks: f64) -> String {
 
 /// The gap to the ghost, green ahead of it and amber behind, and grey in a lap that doesn't count.
 pub(super) fn gap(race: &Race, times: &LapTimes) -> Option<(String, Colour)> {
-    let text = gap_text(race.gap?);
-    let colour = if matches!(times.lap, Lap::Timed { is_valid: false, .. }) {
-        QUIET
-    } else if text.starts_with('-') {
+    let (text, colour) = compared(race.gap?);
+    Some((text, if matches!(times.lap, Lap::Timed { is_valid: false, .. }) { QUIET } else { colour }))
+}
+
+/// Green ahead and amber behind.
+pub(super) fn compared(gap: f64) -> (String, Colour) {
+    let text = gap_text(gap);
+    let colour = if text.starts_with('-') {
         GREEN
     } else if text.starts_with('+') {
         AMBER
     } else {
         INK
     };
-    Some((text, colour))
+    (text, colour)
+}
+
+/// In a panel at the top in the middle.
+pub(super) fn draw_gap(canvas: &mut Canvas<'_>, (text, colour): &(String, Colour), scale: f64) {
+    let grid = Grid { x: 0.5 * (canvas.window().w - scale * WIDTH), y: scale * MARGIN, scale };
+    canvas.panel(grid.area(0.0, 0.0, WIDTH, GAP_HEIGHT), scale * CORNER, PANEL);
+    canvas.text(grid.across(0.5 * WIDTH), grid.down(34.0), Align::Centre, scale * GAP, text, *colour);
 }
 
 /// Whether there is anything to draw.
@@ -90,9 +101,8 @@ pub(super) fn is_shown(race: &Race) -> bool {
 pub(super) fn draw(canvas: &mut Canvas<'_>, race: &Race, times: &LapTimes, scale: f64) {
     let grid = Grid { x: 0.5 * (canvas.window().w - scale * WIDTH), y: scale * MARGIN, scale };
     let middle = grid.across(0.5 * WIDTH);
-    if let Some((text, colour)) = gap(race, times) {
-        canvas.panel(grid.area(0.0, 0.0, WIDTH, GAP_HEIGHT), scale * CORNER, PANEL);
-        canvas.text(middle, grid.down(34.0), Align::Centre, scale * GAP, &text, colour);
+    if let Some(gap) = gap(race, times) {
+        draw_gap(canvas, &gap, scale);
     }
     let Some(sector) = &race.sector else { return };
     // It keeps its place, also without a gap above it.

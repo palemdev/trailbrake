@@ -10,6 +10,8 @@ pub(super) enum Pace {
     Real(Instant),
     /// For tests: only as far as the main thread says, and as fast as the ticks are done.
     Steps(Arc<Steps>),
+    /// Without a thread: whoever does the ticks says for each what time it is.
+    Told(Arc<Mutex<u64>>),
 }
 
 pub(super) struct Steps {
@@ -38,11 +40,23 @@ impl Pace {
         Pace::Steps(Arc::new(Steps { held: Mutex::new(held), bell: Condvar::new() }))
     }
 
+    pub(super) fn told() -> Pace {
+        Pace::Told(Arc::new(Mutex::new(0)))
+    }
+
+    /// Only for the last kind.
+    pub(super) fn set(&self, now: u64) {
+        if let Pace::Told(told) = self {
+            *told.lock().unwrap() = now;
+        }
+    }
+
     #[unconfined]
     pub(super) fn now(&self) -> u64 {
         match self {
             Pace::Real(start) => start.elapsed().as_micros() as u64,
             Pace::Steps(steps) => steps.held.lock().unwrap().now,
+            Pace::Told(now) => *now.lock().unwrap(),
         }
     }
 
@@ -56,6 +70,7 @@ impl Pace {
                 }
             }
             Pace::Steps(steps) => steps.sleep(until),
+            Pace::Told(_) => {}
         }
     }
 

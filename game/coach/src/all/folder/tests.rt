@@ -1,0 +1,276 @@
+#![dialect(Rust)]
+
+use super::*;
+use std::fs;
+use std::thread;
+use std::time::Duration;
+
+const PLAIN: &str = "[practice]\nversion = 1\ntrack = falkenbruch\ncar = roadster\nmessage = Hello.\n";
+
+struct Game {
+    root: String,
+    store: Store,
+    folder: Folder,
+    now: Now,
+    /// What came of the folder.
+    plans: Vec<String>,
+}
+
+impl Game {
+    #[unconfined]
+    fn new(name: &str) -> Game {
+        let root = format!("{}/trailbrake-coach-{}-{name}", std::env::temp_dir().display(), std::process::id());
+        let _ = fs::remove_dir_all(&root);
+        Game::on(root)
+    }
+
+    #[unconfined]
+    fn on(root: String) -> Game {
+        let store = Store::new(Some(root.clone()));
+        let now = Now {
+            time: 1000,
+            program: String::from("test"),
+            track: String::from("falkenbruch"),
+            car: String::from("roadster"),
+            is_agent_on: true,
+            running: None,
+        };
+        Game { root, store, folder: Folder::new(), now, plans: Vec::new() }
+    }
+
+    /// The next game in the same folder.
+    #[unconfined]
+    fn again(mut self) -> Game {
+        self.folder.close(&self.store);
+        self.settle();
+        assert!(!self.has("game.txt"));
+        assert!(self.store.finish(Duration::from_secs(10)));
+        Game::on(self.root)
+    }
+
+    #[unconfined]
+    fn put(&self, name: &str, text: &[u8]) {
+        fs::create_dir_all(format!("{}/practice", self.root)).unwrap();
+        fs::write(format!("{}/practice/{name}.exercise", self.root), text).unwrap();
+    }
+
+    #[unconfined]
+    fn has(&self, file: &str) -> bool {
+        fs::metadata(format!("{}/practice/{file}", self.root)).is_ok()
+    }
+
+    #[unconfined]
+    fn state(&self, name: &str) -> Option<State> {
+        let text = fs::read_to_string(format!("{}/practice/{name}.result", self.root)).ok()?;
+        Some(Report::read(&text).unwrap().state)
+    }
+
+    /// A test that fails leaves its folder to be looked at.
+    #[unconfined]
+    fn end(self) {
+        assert!(self.store.finish(Duration::from_secs(10)));
+        fs::remove_dir_all(&self.root).unwrap();
+    }
+
+    /// Some seconds of the game, and the store has an answer in each frame.
+    #[unconfined]
+    fn play(&mut self) {
+        for _ in 0..30 {
+            if let Some((name, _)) = self.folder.pass(&self.store, 0.1, &self.now) {
+                self.plans.push(name);
+            }
+            self.settle();
+        }
+    }
+
+    /// The store does one thing after the other, so it has done all before this one.
+    #[unconfined]
+    fn settle(&self) {
+        let last = self.store.list(&NOW, "");
+        while last.take().is_none() {
+            thread::sleep(Duration::from_micros(100));
+        }
+    }
+}
+
+#[test]
+#[unconfined]
+fn the_newest_plan_counts_and_the_others_are_told() {
+    let mut game = Game::new("newest");
+    game.put("2026-1", PLAIN.as_bytes());
+    game.play();
+    assert!(game.plans.is_empty() && game.state("2026-1") == Some(State::Missed));
+    game.put("2026-2", PLAIN.as_bytes());
+    game.put("2026-3", PLAIN.as_bytes());
+    game.play();
+    assert!(game.plans == ["2026-3"] && game.state("2026-2") == Some(State::Replaced) && game.state("2026-3").is_none());
+    game.play();
+    assert!(game.plans.len() == 1);
+    // Only the last word is written.
+    game.folder.report("2026-3", Report::new(State::Waiting, None));
+    game.folder.report("2026-3", Report::new(State::Running, None));
+    game.play();
+    assert!(game.state("2026-3") == Some(State::Running) && game.folder.failed().is_none());
+    game.folder.report("2026-3", Report::new(State::Over, None));
+    // The last one also if the game ends at once.
+    let game = game.again();
+    assert!(game.state("2026-3") == Some(State::Over));
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn a_bad_plan_is_refused_and_never_comes() {
+    let mut game = Game::new("bad");
+    game.play();
+    let large = vec![b'#'; PLAN.most_bytes + 1];
+    for (name, bytes) in [("a", &b"nonsense"[..]), ("b", &[0xff, 0xfe][..]), ("c", &large[..]), ("d", &[][..])] {
+        game.put(name, bytes);
+        game.play();
+        assert!(game.state(name) == Some(State::Refused), "{name}");
+    }
+    assert!(game.plans.is_empty());
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn an_agent_that_is_off_is_neither_read_nor_told() {
+    let mut game = Game::new("off");
+    game.now.is_agent_on = false;
+    game.put("2026-1", PLAIN.as_bytes());
+    game.play();
+    assert!(game.state("2026-1").is_none() && !game.has("game.txt"));
+    game.now.is_agent_on = true;
+    game.play();
+    assert!(game.state("2026-1") == Some(State::Missed) && game.has("game.txt"));
+    game.now.is_agent_on = false;
+    game.put("2026-2", PLAIN.as_bytes());
+    game.play();
+    let text = fs::read_to_string(format!("{}/practice/game.txt", game.root)).unwrap();
+    assert!(!Now::read(&text).is_agent_on && game.state("2026-2").is_none() && game.plans.is_empty());
+    game.end();
+}
+
+/// The game before crashed.
+#[test]
+#[unconfined]
+fn what_an_earlier_game_left_open_gets_a_last_word() {
+    let mut game = Game::new("open");
+    let states = [("a", State::Waiting, State::Missed), ("b", State::Running, State::Over), ("c", State::Shown, State::Shown)];
+    for (name, before, _) in states {
+        game.put(name, PLAIN.as_bytes());
+        fs::write(format!("{}/practice/{name}.result", game.root), Report::new(before, None).text()).unwrap();
+    }
+    game.play();
+    for (name, _, after) in states {
+        assert!(game.state(name) == Some(after), "{name}");
+    }
+    // Only of an earlier game, and this one still says what becomes of its own.
+    game.put("d", PLAIN.as_bytes());
+    game.play();
+    game.folder.report("d", Report::new(State::Waiting, None));
+    game.now.is_agent_on = false;
+    game.play();
+    game.now.is_agent_on = true;
+    game.play();
+    assert!(game.plans == ["d"] && game.state("d") == Some(State::Waiting));
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn old_plans_go_with_their_results() {
+    let mut game = Game::new("many");
+    for number in 0..MOST_PLANS + 20 {
+        game.put(&format!("p-{number:03}"), PLAIN.as_bytes());
+    }
+    for _ in 0..8 {
+        game.play();
+    }
+    let count = |ending: &str| {
+        let names = fs::read_dir(format!("{}/practice", game.root)).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.ends_with(ending)).count()
+    };
+    assert!((count(".exercise"), count(".result")) == (MOST_PLANS, MOST_PLANS), "{} {}", count(".exercise"), count(".result"));
+    assert!(!game.has("p-019.exercise") && game.has("p-020.exercise") && game.has("p-119.result"));
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn only_the_last_attempts_of_the_last_plans_keep_their_paths() {
+    let mut game = Game::new("paths");
+    game.play();
+    let plans = MOST_PLANS_WITH_PATHS + 2;
+    for plan in 0..plans {
+        let name = format!("2026-12-28-{plan:06}z-4711");
+        game.put(&name, PLAIN.as_bytes());
+        game.play();
+        game.folder.begin(plan as u32 + 1, &name);
+        for attempt in 0..MOST_PATHS + 3 {
+            game.folder.keep_path(&game.store, plan as u32 + 1, attempt, vec![1]);
+            game.settle();
+        }
+    }
+    // Those of the first two plans go bit by bit.
+    for _ in 0..8 {
+        game.play();
+    }
+    let kept = |game: &Game, plan: usize| (0..MOST_PATHS + 3).filter(|attempt| game.has(&format!("2026-12-28-{plan:06}z-4711-{attempt}.attempt"))).collect::<Vec<u32>>();
+    assert!(kept(&game, 0).is_empty() && kept(&game, 1).is_empty());
+    let last: Vec<u32> = std::iter::once(0).chain(3..MOST_PATHS + 3).collect();
+    assert!((2..plans).all(|plan| kept(&game, plan) == last), "{:?}", kept(&game, 2));
+    // What the agent only says pushes nothing out.
+    for word in 0..plans {
+        game.put(&format!("2026-12-29-{word:06}z-4711"), PLAIN.as_bytes());
+        game.play();
+    }
+    assert!((2..plans).all(|plan| kept(&game, plan) == last), "{:?}", kept(&game, 2));
+    // On another track, the player's own exercise can have the same number.
+    game.folder.begin(1, "2026-12-29-000000z-4711");
+    game.folder.forget_lessons();
+    assert!(game.folder.plan_of(1).is_none());
+    game.folder.begin(plans as u32, "2026-12-29-000000z-4711");
+    // What is driven after the agent is switched off is nobody's business.
+    assert!(game.folder.plan_of(plans as u32).is_some() && game.folder.plan_of(0).is_none());
+    game.now.is_agent_on = false;
+    game.play();
+    game.now.is_agent_on = true;
+    game.play();
+    assert!(game.folder.plan_of(plans as u32).is_none());
+    game.end();
+}
+
+#[test]
+#[unconfined]
+fn what_the_game_does_is_written_anew_as_time_passes() {
+    let mut game = Game::new("now");
+    let written = |game: &Game| Now::read(&fs::read_to_string(format!("{}/practice/game.txt", game.root)).unwrap());
+    game.play();
+    game.now.time = 1005;
+    game.play();
+    assert!(written(&game).time == 1000);
+    game.now.car = String::from("gt3");
+    game.play();
+    assert!(written(&game) == game.now);
+    game.now.time = 1020;
+    for _ in 0..4 {
+        game.play();
+    }
+    assert!(written(&game).time == 1020);
+    game.end();
+}
+
+/// The game reads a file between two frames. This took more than half a minute once.
+#[test]
+#[unconfined]
+fn a_file_full_of_sections_is_refused_at_once() {
+    for lines in [super::super::MOST_LINES, PLAN.most_bytes / 3] {
+        let same = "[]\n".repeat(lines);
+        let others: String = (0..lines).map(|n| format!("[{n}]\n")).collect();
+        let began = std::time::Instant::now();
+        assert!(Plan::read(&same).is_err() && Plan::read(&others).is_err() && Report::read(&same).is_err());
+        assert!(began.elapsed().as_millis() < 500, "{:?}", began.elapsed());
+    }
+}

@@ -57,7 +57,7 @@ static void test_scene(const char *out_dir) {
         {.x = 610, .y = 350, .w = 5, .h = 5, .colour = {0, 0, 0, 1}},     // later ones are on top
     };
     TbCamera camera = camera_create(WIDTH, HEIGHT);
-    TbScene scene = {&camera, draws, 7, lines, 4, quads, 5, NULL, NULL, 0};
+    TbScene scene = {&camera, draws, 7, lines, 4, quads, 5, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     Image image = image_create(WIDTH, HEIGHT);
     CHECK_CODE(TB_OK, draw(&scene, &image));
     image_save(&image, out_dir, "scene");
@@ -121,7 +121,7 @@ static void test_scene(const char *out_dir) {
     free(again.rgba);
     // An empty scene, with addresses that may not be read.
     void *nowhere = (void *)(uintptr_t)1;
-    CHECK_CODE(TB_OK, draw(&(TbScene){&camera, nowhere, 0, nowhere, 0, nowhere, 0, NULL, NULL, 0}, &image));
+    CHECK_CODE(TB_OK, draw(&(TbScene){&camera, nowhere, 0, nowhere, 0, nowhere, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
     image_expect(&image, 320, 300, r0, g0, b0, 1);
     free(image.rgba);
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(grey));
@@ -150,7 +150,7 @@ static void test_shadows(const char *out_dir) {
         draw_at(grey, wide, wall_at, WHITE),
         draw_at(small, ONE, (float[]){5, 2, 0}, WHITE), // x 212 to 284
     };
-    TbScene scene = {&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0};
+    TbScene scene = {&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     Image image = image_create(WIDTH, HEIGHT);
     const float shade = 0.5f * 0.25f, sunny = 0.5f * (0.25f + 0.75f * 0.6f);
 #define EXPECT_AT(x, y, level) image_expect_light(&image, x, y, level, level, level, 1)
@@ -233,7 +233,7 @@ static void test_shadows(const char *out_dir) {
     memcpy(light->sun_direction, (float[]){0, 0.6f, 0.8f}, 12);
     memset(light->maps, 0, sizeof light->maps);
     const TbLineVertex lines[] = {{{4, 2, -1.5f}, {0.6f, 0.6f, 0.6f, 1}}, {{4, -2, -1.5f}, {0.6f, 0.6f, 0.6f, 1}}};
-    scene = (TbScene){&camera, NULL, 0, lines, 2, NULL, 0, NULL, NULL, 0};
+    scene = (TbScene){&camera, NULL, 0, lines, 2, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     CHECK_CODE(TB_OK, draw(&scene, &image));
     int brightest = 0;
     for (uint32_t y = 244; y < 251; y++) {
@@ -252,7 +252,7 @@ static void test_below_car(const char *out_dir) {
     CHECK(cube >= 0);
     TbCamera camera = camera_create(WIDTH, HEIGHT);
     TbDraw ground = draw_at(cube, (float[]){100, 100, 1}, (float[]){0, 0, -3}, WHITE);
-    TbScene scene = {&camera, &ground, 1, NULL, 0, NULL, 0, NULL, NULL, 0};
+    TbScene scene = {&camera, &ground, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     Image image = image_create(WIDTH, HEIGHT);
     // The underside is 0.1 m above the ground, 3 m long and 2 m wide.
     for (int i = 0; i < 16; i += 5) {
@@ -318,7 +318,7 @@ static void test_see_through(const char *out_dir) {
     glass.flags = TB_DRAW_GLASS;
 #define DRAW(...) do { \
         TbDraw list[] = {__VA_ARGS__}; \
-        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, list, sizeof list / sizeof *list, NULL, 0, NULL, 0, NULL, NULL, 0}, &image)); \
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, list, sizeof list / sizeof *list, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image)); \
         CHECK(image.rgba[(180 * WIDTH + 320) * 4 + 3] == 255); \
     } while (0)
 #define EXPECT_MIDDLE(r, g, b) image_expect_light(&image, 320, 180, r, g, b, 1)
@@ -419,7 +419,7 @@ static void test_net(void) {
         CHECK(net >= 0);
         TbDraw draws[] = {draw_at(net, ONE, (float[]){5, 0, 0}, WHITE), draw_at(grey, (float[]){1, 9, 9}, (float[]){8, 0, 0}, WHITE)};
         draws[0].flags = TB_DRAW_GLASS;
-        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0}, &image));
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
         const float left = looks[look].left;
         image_expect_light(&image, 320, 180, left, left, left, 1);
         CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(net));
@@ -441,7 +441,7 @@ static void test_materials(void) {
     }
 #define DRAW(material) do { \
         TbDraw one = draw_at(plates[material], (float[]){1, 9, 9}, (float[]){4, 0, 0}, WHITE); \
-        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0}, &image)); \
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image)); \
     } while (0)
     // In a grey fog of 0.6 without a sun, a plate mirrors 0.6 and gets 0.6. What isn't metal mirrors 4% of it straight
     // back, times how shiny it is.
@@ -481,7 +481,7 @@ static void test_materials(void) {
     for (size_t i = 0; i < sizeof covered / sizeof *covered; i++) {
         int32_t plate = covered_create(colour, covered[i].material, covered[i].over, covered[i].share);
         TbDraw one = draw_at(plate, (float[]){1, 9, 9}, (float[]){4, 0, 0}, WHITE);
-        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0}, &image));
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
         const float *expected = covered[i].expected;
         image_expect_light(&image, 32, 32, expected[0], expected[1], expected[2], 2);
         CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(plate));
@@ -517,14 +517,14 @@ static void test_materials(void) {
     for (size_t i = 0; i < sizeof curve / sizeof *curve; i++) {
         const float level = curve[i].light;
         TbDraw one = draw_at(lamp, (float[]){1, 9, 9}, (float[]){4, 0, 0}, (float[]){level, level, level, 1});
-        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0}, &image));
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
         int wanted = srgb(curve[i].shown);
         image_expect(&image, 32, 32, wanted, wanted, wanted, 1);
     }
     // A colour that is too bright pales and keeps its hue: 2 shows as 0.949744, and 1 - 1 / (0.15 * 1.050256 + 1) of it
     // is white.
     TbDraw one = draw_at(lamp, (float[]){1, 9, 9}, (float[]){4, 0, 0}, (float[]){2, 1, 0, 1});
-    CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0}, &image));
+    CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
     image_expect(&image, 32, 32, srgb(0.949744f), srgb(0.539502f), srgb(0.129260f), 1);
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(lamp));
     free(image.rgba);
@@ -545,7 +545,7 @@ static void test_haze(const char *out_dir) {
     TbCamera camera = camera_create(WIDTH, HEIGHT);
     memcpy(camera.light.horizon, (float[]){0.2f, 0.4f, 0.7f}, 12);
     camera.light.haze_density = 0.05f;
-    TbScene scene = {&camera, draws, 3, lines, 2, NULL, 0, NULL, NULL, 0};
+    TbScene scene = {&camera, draws, 3, lines, 2, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     Image image = image_create(WIDTH, HEIGHT);
     CHECK_CODE(TB_OK, draw(&scene, &image));
     image_save(&image, out_dir, "haze");
@@ -621,7 +621,8 @@ static void test_levels(void) {
     };
     draws[1].flags = TB_DRAW_UNSEEN | TB_DRAW_MAP_NEAR;
     TbDraw near = draw_at(road, ONE, (float[]){1, 0, 0}, (float[]){0.3f, 0.3f, 0.3f, 1});
-    const TbScene scene = {&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0}, asphalt = {&camera, &near, 1, NULL, 0, NULL, 0, NULL, NULL, 0};
+    const TbScene scene = {&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL},
+                  asphalt = {&camera, &near, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     const float shade = 0.5f * 0.25f, sunny = 0.5f;
     Image image = image_create(WIDTH, HEIGHT), grain = image_create(WIDTH, HEIGHT);
     // One texel of a map with 1024 in a row is 10 pixels on the wall, and the softer edges are several texels wide.
@@ -678,7 +679,7 @@ static void test_scales(const char *out_dir) {
         // Above and to the left of the middle, so that nothing that is upside down can look right.
         TbDraw one = draw_at(square, ONE, (float[]){4, 1, 0.5f}, WHITE);
         const TbQuad quads[] = {{.x = 10, .y = 11, .w = 1, .h = 1, .colour = {1, 0, 0, 1}, .texture = 0}};
-        const TbScene scene = {&camera, &one, 1, NULL, 0, quads, 1, NULL, NULL, 0};
+        const TbScene scene = {&camera, &one, 1, NULL, 0, quads, 1, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
         const float unit = (float)height / 2 / 4, right = (float)width / 2, bottom = (float)height / 2 + 0.5f * unit;
         const float left = right - 2 * unit, top = bottom - 2 * unit;
         Image full = image_create(width, height), image = image_create(width, height);
@@ -757,7 +758,7 @@ static void test_images(void) {
     int32_t plate = plate_create(half, TB_MATERIAL_ASPHALT), dark = plate_create((float[]){darker, darker, darker}, TB_MATERIAL_ASPHALT);
     int32_t plain = plate_create(half, TB_MATERIAL_PLAIN);
     TbDraw draws[] = {draw_at(plate, ONE, at, WHITE), draw_at(dark, ONE, at, WHITE), draw_at(plain, ONE, at, WHITE)};
-    TbScene scene = {&camera, draws, 1, NULL, 0, NULL, 0, NULL, NULL, 0};
+    TbScene scene = {&camera, draws, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     CHECK_CODE(TB_OK, draw(&scene, &image));
     const uint8_t without = level_at(&image, 32, 32);
     scene.draws = &draws[1];
@@ -829,7 +830,7 @@ static void test_leaves(const char *out_dir) {
     map_place(&camera.light, 0, (float[]){8, -2, 0}, 4, 20);
     TbDraw draws[] = {draw_at(leaf, ONE, (float[]){5, 2, 0}, WHITE), draw_at(grey, wide, wall_at, WHITE)};
     draws[0].flags = TB_DRAW_LEAVES | TB_DRAW_MAP_NEAR;
-    TbScene scene = {&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0};
+    TbScene scene = {&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     Image image = image_create(WIDTH, HEIGHT);
     const float shade = 0.5f * 0.25f, sunny = 0.5f * (0.25f + 0.75f * 0.6f);
     // Without sheets it is as solid as anything.
@@ -904,7 +905,7 @@ static void test_mirror(const char *out_dir) {
     };
     draws[2].flags = TB_DRAW_UNSEEN;
     draws[3].flags = TB_DRAW_GHOST;
-    TbScene scene = {&camera, &wall, 1, NULL, 0, &quad, 1, NULL, NULL, 0};
+    TbScene scene = {&camera, &wall, 1, NULL, 0, &quad, 1, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
     Image bare = image_create(WIDTH, HEIGHT), image = image_create(WIDTH, HEIGHT);
     const uint32_t scales[] = {100, 70, 51, 50};
     for (uint32_t i = 0; i < sizeof scales / sizeof *scales; i++) {
@@ -986,6 +987,300 @@ static void test_mirror(const char *out_dir) {
     CHECK(validation_errors() == 0);
 }
 
+// Three pictures beside each other are the same as each of them alone, in the display and the mirror too, whatever the width is.
+static void test_sides(const char *out_dir) {
+    int32_t square = square_create((float[]){0.5f, 0.5f, 0.5f, 1});
+    CHECK(square >= 0);
+    const float red[4] = {1, 0, 0, 1}, green[4] = {0, 1, 0, 1}, blue[4] = {0, 0, 1, 1};
+    const uint32_t high = 90, widths[] = {639, 640, 641};
+    const uint32_t scales[] = {100, 70, 50};
+    for (uint32_t i = 0; i < 9; i++) {
+        const uint32_t wide = widths[i % 3], scale = scales[i / 3];
+        set(TB_QUALITY_MEDIUM, scale);
+        const uint32_t from = (2 * wide + 3) / 6, to = (4 * wide + 3) / 6;
+        const uint32_t edges[4] = {0, from, to, wide};
+        // Each has a wall and before it a small ghost, a wide one, and something unseen that would hide all.
+        const float *colours[3] = {red, green, blue};
+        TbDraw draws[3][4];
+        TbCamera cameras[3];
+        for (uint32_t part = 0; part < 3; part++) {
+            cameras[part] = camera_create(edges[part + 1] - edges[part], high);
+            cameras[part].view_projection[4] *= 1.0f + 0.1f * (float)part;
+            draws[part][0] = draw_at(square, (float[]){1, 99, 99}, (float[]){8, 0, 0}, colours[part]);
+            draws[part][1] = draw_at(square, (float[]){1, 99, 99}, (float[]){1, 0, 0}, WHITE);
+            draws[part][1].flags = TB_DRAW_UNSEEN;
+            draws[part][2] = draw_at(square, ONE, (float[]){4, (float)part, 0}, (float[]){1, 1, 1, 0.5f});
+            draws[part][2].flags = TB_DRAW_GHOST;
+            draws[part][3] = draw_at(square, (float[]){1, 0.2f, 0.2f}, (float[]){2, 0, 1.5f}, WHITE);
+        }
+        const TbLineVertex lines[2] = {{{3, -90, -1}, {1, 1, 1, 1}}, {{3, 90, -1}, {1, 1, 1, 1}}};
+        const TbQuad quads[2] = {{.x = 10, .y = 30, .w = 40, .h = 20, .colour = {1, 1, 0, 1}},
+                                 {.x = 100, .y = 70, .w = 5, .h = 5, .colour = {0, 1, 1, 0.5f}}};
+        TbMirror mirror = {.camera = camera_create(4, 1), .place = {60, 10, 80, 20}};
+        mirror.camera.clear_colour[2] = 1;
+        // Lists of different lengths: the left one is without its last draw. And its unseen one comes first, so that neither
+        // side could go by the other's list.
+        TbDraw side_draws[7] = {draws[0][1], draws[0][0], draws[0][2]};
+        memcpy(side_draws + 3, draws[2], 4 * sizeof *side_draws);
+        TbSide sides[2] = {{.draws = 3}, {.draws = 4}};
+        memcpy(sides[0].view_projection, cameras[0].view_projection, sizeof sides[0].view_projection);
+        memcpy(sides[1].view_projection, cameras[2].view_projection, sizeof sides[1].view_projection);
+        TbScene scene = {&cameras[1], draws[1], 4, lines, 2, quads, 2, &mirror, draws[2], 1, sides, 2, side_draws, 7, NULL};
+        Image image = image_create(wide, high);
+        CHECK_CODE(TB_OK, draw(&scene, &image));
+        if (i == 0) {
+            image_save(&image, out_dir, "sides");
+        }
+        // The pixel in the corner of each part, and at its other end: no gap, and nothing of a neighbour.
+        const uint32_t edge = scale == 100 ? 0 : 2;
+        for (uint32_t part = 0; part < 3; part++) {
+            for (uint32_t x = edges[part] + (part > 0 ? edge : 0); x < edges[part + 1] - (part < 2 ? edge : 0); x++) {
+                const uint8_t *pixel = &image.rgba[((high - 1) * wide + x) * 4];
+                CHECK(pixel[part] > 100 && pixel[(part + 1) % 3] == 0 && pixel[(part + 2) % 3] == 0);
+            }
+        }
+        image_expect(&image, from + 12, 32, 255, 255, 0, 0);
+        for (uint32_t part = 0; scale == 100 && part < 3; part++) {
+            const bool is_middle = part == 1;
+            TbScene alone = {&cameras[part], draws[part], part == 0 ? 3 : 4, lines, 2, quads, is_middle ? 2 : 0,
+                             is_middle ? &mirror : NULL, draws[2], is_middle ? 1 : 0, NULL, 0, NULL, 0, NULL};
+            Image own = image_create(edges[part + 1] - edges[part], high);
+            CHECK_CODE(TB_OK, draw(&alone, &own));
+            for (uint32_t y = 0; y < high; y++) {
+                for (uint32_t x = 0; x < own.width * 4; x++) {
+                    // The noise against bands goes by the place in the whole image.
+                    CHECK(abs(image.rgba[(y * wide + edges[part]) * 4 + x] - own.rgba[y * own.width * 4 + x]) <= 1);
+                }
+            }
+            free(own.rgba);
+        }
+        // A display may reach over the sides, and a mirror may not.
+        const TbQuad all = {.x = -(float)from, .w = (float)wide, .h = (float)high, .colour = {1, 1, 1, 1}};
+        scene.quads = &all;
+        scene.quad_count = 1;
+        CHECK_CODE(TB_OK, draw(&scene, &image));
+        for (uint32_t x = 0; x < wide; x++) {
+            image_expect(&image, x, high / 2, 255, 255, 255, 0);
+        }
+        scene.quad_count = 0;
+        scene.mirror = NULL;
+        Image without = image_create(wide, high);
+        CHECK_CODE(TB_OK, draw(&scene, &without));
+        mirror.place[2] = to - from - mirror.place[0] + 1;
+        scene.mirror = &mirror;
+        CHECK_CODE(TB_OK, draw(&scene, &image));
+        CHECK(memcmp(image.rgba, without.rgba, (size_t)wide * high * 4) == 0);
+        free(without.rgba);
+        // An image so narrow that a part has no pixels.
+        for (uint32_t narrow = 1; narrow < 4; narrow++) {
+            Image few = image_create(narrow, 1);
+            CHECK_CODE(TB_OK, draw(&scene, &few));
+            free(few.rgba);
+        }
+        side_draws[6].mesh = square + 1000;
+        CHECK_CODE(TB_ERR_ARGUMENT, draw(&scene, &image));
+        scene.side_draw_count = TB_MAX_SIDE_DRAWS + 1;
+        CHECK_CODE(TB_ERR_LIMIT, draw(&scene, &image));
+        free(image.rgba);
+    }
+    set(TB_QUALITY_MEDIUM, 100);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(square));
+    CHECK(validation_errors() == 0);
+}
+
+// The largest difference between a half of a picture for two eyes and another picture, and how many bytes differ by more than 1.
+typedef struct Apart {
+    int most;
+    size_t count;
+} Apart;
+
+static Apart apart(const Image *both, uint32_t half, const Image *one) {
+    CHECK(both->width == 2 * one->width && both->height == one->height);
+    Apart found = {0};
+    for (uint32_t y = 0; y < one->height; y++) {
+        const uint8_t *a = &both->rgba[(y * both->width + half * one->width) * 4], *b = &one->rgba[y * one->width * 4];
+        for (uint32_t i = 0; i < one->width * 4; i++) {
+            const int by = abs(a[i] - b[i]);
+            found.most = by > found.most ? by : found.most;
+            found.count += by > 1;
+        }
+    }
+    return found;
+}
+
+// What a camera sees that has moved, but not turned: out(p) = m(p - by).
+static void matrix_move(float out[16], const float m[16], const float by[3]) {
+    memmove(out, m, 16 * sizeof *m);
+    for (int row = 0; row < 4; row++) {
+        for (int i = 0; i < 3; i++) {
+            out[12 + row] -= m[i * 4 + row] * by[i];
+        }
+    }
+}
+
+// A headset's two eyes, and the pane before them.
+static void test_eyes(const char *out_dir) {
+    int32_t square = square_create((float[]){0.5f, 0.5f, 0.5f, 1});
+    int32_t shiny = plate_create((float[]){0.3f, 0.1f, 0.1f}, TB_MATERIAL_PAINT);
+    CHECK(square >= 0 && shiny >= 0);
+    TbCamera camera = camera_create(WIDTH, HEIGHT);
+    TbLight *light = &camera.light;
+    memcpy(light->sun_direction, (float[]){-0.6f, 0.8f, 0}, 12);
+    memcpy(light->horizon, (float[]){0.2f, 0.4f, 0.7f}, 12);
+    memcpy(light->zenith, (float[]){0.1f, 0.2f, 0.9f}, 12);
+    light->haze_density = 0.05f;
+    map_place(light, 1, (float[]){8, 0, 0}, 9, 20);
+    TbDraw draws[] = {
+        draw_at(square, (float[]){1, 9, 9}, (float[]){8, 0, 0}, WHITE),
+        draw_at(square, ONE, (float[]){5, 2, 0}, WHITE), // throws a shadow
+        draw_at(shiny, ONE, (float[]){4, -3, 1}, WHITE),
+        draw_at(square, ONE, (float[]){3, 0, -2}, (float[]){1, 1, 0, 0.5f}),
+    };
+    draws[1].flags = TB_DRAW_MAP_MIDDLE;
+    draws[3].flags = TB_DRAW_GHOST;
+    const TbLineVertex lines[] = {{{6, 5, 1}, {1, 1, 1, 1}}, {{6, -5, 1}, {1, 1, 1, 1}}};
+    const TbQuad quads[] = {{.x = 20, .y = 30, .w = 40, .h = 20, .colour = {1, 1, 0, 1}},
+                            {.x = 50, .y = 40, .w = 60, .h = 50, .colour = {0, 0.5f, 1, 0.5f}},
+                            {.x = 210, .y = 50, .w = 20, .h = 20, .colour = {1, 0, 1, 0.3f}}}; // on the mirror
+    // Nothing in the mirror may make the pane transparent there.
+    TbMirror mirror = {.camera = camera_create(4, 1), .place = {200, 40, 240, 60}};
+    TbDraw behind = draw_at(square, (float[]){1, 9, 9}, (float[]){4, 0, 0}, (float[]){1, 0, 0, 0.3f});
+    behind.flags = TB_DRAW_GHOST;
+    // The pane fills the view, 2 m before the camera: its right is -y, and its lower end -z.
+    TbHeadset headset = {.pane_width = WIDTH, .pane_height = HEIGHT};
+    const float wide = 2.0f * WIDTH / HEIGHT, high = 2;
+    memcpy(headset.pane, (float[16]){-2 * wide, 0, 0, 0, 0, 0, -2 * high, 0, 0, 0, 0, 0, wide, -2, high, 1}, sizeof headset.pane);
+    // The seat is turned to the left, and the pane is where it would be without that.
+    memcpy(headset.seat, (float[16]){0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, sizeof headset.seat);
+    for (int i = 0; i < 2; i++) {
+        memcpy(headset.eyes[i].view_projection, camera.view_projection, sizeof camera.view_projection);
+    }
+    const TbScene plain = {&camera, draws, 4, lines, 2, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
+    Image one = image_create(WIDTH, HEIGHT), both = image_create(2 * WIDTH, HEIGHT);
+    const uint32_t scales[] = {100, 70};
+    for (int i = 0; i < 2; i++) {
+        set(TB_QUALITY_MEDIUM, scales[i]);
+        // Both at one place see what the camera sees, to the byte.
+        TbScene scene = plain;
+        CHECK_CODE(TB_OK, draw(&scene, &one));
+        scene.headset = &headset;
+        headset.flags = 0;
+        CHECK_CODE(TB_OK, draw(&scene, &both));
+        for (uint32_t half = 0; half < 2; half++) {
+            CHECK(apart(&both, half, &one).most == 0);
+        }
+        // Display and mirror look the same on the pane as over the world. At a smaller scale, the mirror's edges blend.
+        scene.quads = quads;
+        scene.quad_count = 3;
+        scene.mirror = &mirror;
+        scene.mirror_draws = &behind;
+        scene.mirror_draw_count = 1;
+        scene.headset = NULL;
+        CHECK_CODE(TB_OK, draw(&scene, &one));
+        scene.headset = &headset;
+        CHECK_CODE(TB_OK, draw(&scene, &both));
+        if (i == 0) {
+            image_save(&both, out_dir, "pane");
+        }
+        for (uint32_t half = 0; half < 2; half++) {
+            const Apart found = apart(&both, half, &one);
+            printf("the pane at %u%%: %zu bytes differ, by up to %d\n", scales[i], found.count, found.most);
+            CHECK(i == 0 ? found.most <= 2 : found.count < 4 * 4 * (240 + 60) * 3);
+        }
+        // And with the whole picture on it, as on a screen.
+        headset.flags = TB_PANE_HAS_WORLD;
+        CHECK_CODE(TB_OK, draw(&scene, &both));
+        for (uint32_t half = 0; half < 2; half++) {
+            CHECK(apart(&both, half, &one).most <= 1);
+        }
+    }
+    set(TB_QUALITY_MEDIUM, 100);
+    headset.flags = 0;
+
+    // Eyes that are 64 mm apart see the edge of something 0.5 m away 0.064 / 0.5 * 180 = 23 pixels apart, the left one further to
+    // the right, and one of something 8 m away 1.4 pixels.
+    TbDraw post = draw_at(square, (float[]){1, 0.05f, 0.05f}, (float[]){0.5f, 0, 0}, (float[]){1, 0, 0, 1});
+    TbScene scene = {&camera, &post, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, &headset};
+    light->haze_density = 0;
+    memset(light->maps, 0, sizeof light->maps);
+    float middles[2];
+    for (int far = 0; far < 2; far++) {
+        if (far) {
+            post = draw_at(square, (float[]){1, 0.8f, 0.8f}, (float[]){8, 0, 0}, (float[]){1, 0, 0, 1});
+        }
+        for (int i = 0; i < 2; i++) {
+            memcpy(headset.eyes[i].place, (float[]){0, i == 0 ? 0.032f : -0.032f, 0}, 12);
+            matrix_move(headset.eyes[i].view_projection, camera.view_projection, headset.eyes[i].place);
+        }
+        CHECK_CODE(TB_OK, draw(&scene, &both));
+        for (uint32_t half = 0; half < 2; half++) {
+            uint32_t sum = 0, count = 0;
+            for (uint32_t x = 0; x < WIDTH; x++) {
+                const uint8_t *pixel = &both.rgba[(HEIGHT / 2 * 2 * WIDTH + half * WIDTH + x) * 4];
+                if (pixel[0] > 100) {
+                    sum += x;
+                    count++;
+                }
+            }
+            CHECK(count > 0);
+            middles[half] = (float)sum / (float)count + 0.5f;
+        }
+        const float wanted = 0.064f / (far ? 8.0f : 0.5f) * 180;
+        printf("eyes: %.2f pixels apart, %.2f calculated\n", (double)(middles[0] - middles[1]), (double)wanted);
+        CHECK(fabsf(middles[0] - middles[1] - wanted) <= 1 && middles[0] > 320 && middles[1] < 320);
+    }
+
+    // An eye elsewhere sees what a camera there sees: its haze and what is mirrored go by the eye, shadows by the camera.
+    light->haze_density = 0.05f;
+    map_place(light, 1, (float[]){8, 0, 0}, 9, 20);
+    const float place[3] = {0.5f, 1.5f, 0.75f};
+    for (int i = 0; i < 2; i++) {
+        memcpy(headset.eyes[i].place, place, sizeof place);
+        matrix_move(headset.eyes[i].view_projection, camera.view_projection, place);
+    }
+    scene = plain;
+    scene.headset = &headset;
+    CHECK_CODE(TB_OK, draw(&scene, &both));
+    TbCamera there = camera;
+    map_place(&there.light, 1, (float[]){8 - place[0], -place[1], -place[2]}, 9, 20);
+    TbDraw moved[4];
+    memcpy(moved, draws, sizeof moved);
+    for (int i = 0; i < 4; i++) {
+        for (int axis = 0; axis < 3; axis++) {
+            moved[i].transform[12 + axis] -= place[axis];
+        }
+    }
+    TbLineVertex moved_lines[2] = {lines[0], lines[1]};
+    for (int i = 0; i < 2; i++) {
+        for (int axis = 0; axis < 3; axis++) {
+            moved_lines[i].position[axis] -= place[axis];
+        }
+    }
+    scene = (TbScene){&there, moved, 4, moved_lines, 2, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
+    CHECK_CODE(TB_OK, draw(&scene, &one));
+    for (uint32_t half = 0; half < 2; half++) {
+        const Apart found = apart(&both, half, &one);
+        printf("an eye elsewhere: %zu bytes differ, by up to %d\n", found.count, found.most);
+        CHECK(found.count < 200); // at edges, by rounding
+    }
+
+    // Both halves are of the same size, and a pane has to fit the graphics card.
+    scene = plain;
+    scene.headset = &headset;
+    Image odd = image_create(2 * WIDTH - 1, 2);
+    CHECK_CODE(TB_ERR_ARGUMENT, draw(&scene, &odd));
+    free(odd.rgba);
+    headset.pane_width = UINT32_MAX;
+    CHECK_CODE(TB_ERR_LIMIT, draw(&scene, &both));
+    headset.pane_width = headset.pane_height = 1;
+    CHECK_CODE(TB_OK, draw(&scene, &both));
+    free(one.rgba);
+    free(both.rgba);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(square));
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(shiny));
+    CHECK(validation_errors() == 0);
+}
+
 static void test_arguments(void) {
     TbCamera camera = camera_create(16, 16);
     Image image = image_create(16, 16);
@@ -1001,13 +1296,13 @@ static void test_arguments(void) {
     const int32_t bad[] = {-1, INT32_MIN, INT32_MAX, 0, 1, 4095, stale, texture, mesh + 1000};
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         TbDraw draws[] = {draw_at(mesh, ONE, (float[]){4, 0, 0}, WHITE), draw_at(bad[i], ONE, ONE, WHITE)};
-        CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0}, &image));
+        CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, draws, 2, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
         CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_mesh_destroy(bad[i]));
     }
     TbDraw flagged = draw_at(mesh, ONE, (float[]){4, 0, 0}, WHITE);
     for (int bit = 8; bit < 32; bit++) {
         flagged.flags = 1u << bit;
-        CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, &flagged, 1, NULL, 0, NULL, 0, NULL, NULL, 0}, &image));
+        CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, &flagged, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
     }
     CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_texture_destroy(0)); // plain white stays
     CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_texture_destroy(mesh));
@@ -1022,7 +1317,7 @@ static void test_arguments(void) {
     CHECK_CODE(TB_OK, tb_gfx_texture_destroy(texture));
     CHECK_CODE(TB_ERR_ARGUMENT, draw(&scene, &image));
     const TbLineVertex lines[3] = {0};
-    CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, NULL, 0, lines, 3, NULL, 0, NULL, NULL, 0}, &image));
+    CHECK_CODE(TB_ERR_ARGUMENT, draw(&(TbScene){&camera, NULL, 0, lines, 3, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
 
     TbVertex vertices[3] = {0};
     CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_mesh_create(vertices, 3, (uint32_t[]){0, 1, 3}, 3));
@@ -1057,7 +1352,7 @@ static void test_arguments(void) {
     camera.light.haze_density = 1;
     for (uint32_t flags = 0; flags <= TB_DRAW_ALL_FLAGS; flags++) {
         draws[0].flags = draws[1].flags = flags;
-        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, draws, 2, wild, 2, &quad, 1, NULL, NULL, 0}, &image));
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, draws, 2, wild, 2, &quad, 1, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
     }
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(mesh));
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(newer));
@@ -1106,7 +1401,7 @@ static void test_limits(void) {
     }
     const TbMirror mirror = {camera, {4, 4, 8, 8}};
     TbScene scene = {&camera, draws, TB_MAX_DRAWS, lines, TB_MAX_LINE_VERTICES, quads, TB_MAX_QUADS,
-                     &mirror, draws, TB_MAX_DRAWS};
+                     &mirror, draws, TB_MAX_DRAWS, NULL, 0, NULL, 0, NULL};
     CHECK_CODE(TB_OK, draw(&scene, &image));
     scene.draw_count++;
     CHECK_CODE(TB_ERR_LIMIT, draw(&scene, &image));
@@ -1150,7 +1445,7 @@ static void test_allocator(void) {
         uint32_t at = (random >> 8) % LIVE, count = sizes[(random >> 16) % SIZES];
         if (live[at].mesh) {
             TbDraw one = draw_at(live[at].mesh, (float[]){1, 9, 9}, (float[]){4, 0, 0}, WHITE);
-            CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0}, &image));
+            CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
             float level = live[at].level;
             image_expect_light(&image, 8, 8, level, level, level, 1);
             CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(live[at].mesh));
@@ -1177,10 +1472,10 @@ static void write_file(const char *path, const void *data, size_t size) {
 }
 
 static void test_shader_files(const char *shader_dir, const char *out_dir) {
-    enum { FILES = 10 };
+    enum { FILES = 11 };
     static const char *const names[FILES] = {"mesh.vert", "mesh.frag", "map.vert", "line.vert",
                                              "line.frag", "screen.vert", "quad.vert", "quad.frag",
-                                             "leaf.vert", "leaf.frag"};
+                                             "pane.vert", "leaf.vert", "leaf.frag"};
     char dir[3000], path[4096];
     snprintf(dir, sizeof dir, "%s/shaders", out_dir);
     CHECK(SDL_CreateDirectory(dir));
@@ -1285,10 +1580,10 @@ static void test_times(void) {
     TbCamera camera = camera_create(1280, 720);
     map_place(&camera.light, 0, (float[]){30, 0, 0}, 8, 40);
     Image image = image_create(1280, 720);
-    TbStats none = times_of(&(TbScene){&camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0}, &image);
-    TbStats world = times_of(&(TbScene){&camera, draws, MANY, NULL, 0, NULL, 0, NULL, NULL, 0}, &image);
-    TbStats shadows = times_of(&(TbScene){&camera, &draws[MANY], MANY, NULL, 0, NULL, 0, NULL, NULL, 0}, &image);
-    TbStats display = times_of(&(TbScene){&camera, NULL, 0, NULL, 0, quads, MANY, NULL, NULL, 0}, &image);
+    TbStats none = times_of(&(TbScene){&camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image);
+    TbStats world = times_of(&(TbScene){&camera, draws, MANY, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image);
+    TbStats shadows = times_of(&(TbScene){&camera, &draws[MANY], MANY, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image);
+    TbStats display = times_of(&(TbScene){&camera, NULL, 0, NULL, 0, quads, MANY, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image);
     printf("us for nothing: %u; world: %u of %u; shadows: %u of %u; display: %u of %u\n", none.image_ns / 1000,
            world.world_ns / 1000, world.image_ns / 1000, shadows.shadows_ns / 1000, shadows.image_ns / 1000,
            display.display_ns / 1000, display.image_ns / 1000);
@@ -1323,6 +1618,8 @@ int main(int argc, char **argv) {
     test_levels();
     test_scales(argv[2]);
     test_mirror(argv[2]);
+    test_sides(argv[2]);
+    test_eyes(argv[2]);
     test_arguments();
     test_limits();
     test_allocator();

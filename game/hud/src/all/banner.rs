@@ -1,13 +1,17 @@
 //! A flag, where the notices are: a band in its colour, and always a word.
 
 use canvas::{Align, Area, Canvas, Colour, Grid};
-use super::gauges::{AMBER, BLUE, CORNER, INK, PAD, PANEL, RED};
+use super::gauges::{AMBER, BLUE, CORNER, DARK, INK, PAD, PANEL, RED};
 use super::notice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BannerKind {
+    /// The race is over for the driver.
+    Black,
     WrongWay,
     Yellow,
+    /// Half of the incident points that are too many.
+    Points,
     Blue,
 }
 
@@ -30,6 +34,8 @@ fn colour(kind: BannerKind) -> Colour {
         BannerKind::WrongWay => RED,
         BannerKind::Yellow => AMBER,
         BannerKind::Blue => BLUE,
+        BannerKind::Points => INK,
+        BannerKind::Black => DARK,
     }
 }
 
@@ -46,6 +52,10 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, banner: &Banner, above: f64, at_the_
     let grid = Grid { x: 0.5 * (window.w - scale * width), y: scale * top, scale };
     let place = grid.area(0.0, 0.0, width, HEIGHT);
     canvas.panel(place, scale * CORNER, PANEL);
+    if banner.kind == BannerKind::Black {
+        // Or it wouldn't stand out from the panel.
+        canvas.fill(grid.area(6.0, 6.0, width - 12.0, BAND + 4.0), INK);
+    }
     canvas.fill(Area { h: grid.line(BAND), ..grid.area(8.0, 8.0, width - 16.0, BAND) }, colour(banner.kind));
     canvas.text_across(grid.across(0.5 * width), grid.down(41.0), Align::Centre, capital, &banner.text, INK);
     place.y + place.h

@@ -2,7 +2,9 @@
 
 use crate::files::{self, Built, LooksFrom, stem, Making, NewCar, NewTrack};
 use crate::game::{new_tyres, Game, Kept};
+use crate::headset::{self, Headset, Turn};
 use crate::loading::{self, Frames, Loaded};
+use crate::monitors;
 use crate::options::Options;
 use crate::painter::{graphics, Looks, Painted, Painter};
 use crate::recording::{self, Label, Recording};
@@ -14,6 +16,7 @@ use crate::statistics::{Start, Statistics};
 use crate::tracks::COMMON;
 use crate::wheel::{Way, Wheel};
 use crate::worn::{first, Worn};
+use coach::Folder;
 use crate::{car_or_common, complain, picture, say, sound};
 use input::Devices;
 use laps::{Laps, Road};
@@ -60,6 +63,7 @@ pub fn play(
         audio: !options.mute,
         vsync: !options.is_fast,
         fullscreen: opened.settings.present().is_on(Setting::Fullscreen),
+        headset: headset::is_wanted(opened.settings.present(), options),
     };
     let mut backend = match Backend::start(&config, &options.name, &options.shaders) {
         Ok(backend) => backend,
@@ -110,13 +114,14 @@ fn driven(
     let setups = Setups::new(options.garage.stem(of_run), &text, &store)?;
     let servers = Servers::new(&store);
     let mut statistics = Statistics::new(Start::at(began.elapsed().as_secs_f64()));
+    let mut headset = Headset::new(headset::is_wanted(settings.present(), options));
     let painter = Painter::new(backend, &info, shapes)?;
     let mut devices = Devices::new();
     let wheel = Wheel::new(backend, &store, &options.name);
-    let mut kept = Kept { store, keeper, settings, servers, wheel, joins: None };
+    let mut kept = Kept { store, keeper, settings, servers, wheel, folder: Folder::new(), joins: None };
     let mut round = Round { of_run, base: of_run, own: Worn { car, file, info }, number, setups, painter, track: None, complaint };
     let mut looks = None;
-    let mut frames = Frames::new();
+    let mut frames = Frames::new(monitors::of(kept.settings.present(), options).is_some());
     if let Some(making) = track {
         // The backend tells of each gamepad once, and that is now.
         let loaded = match frames.wait(backend, &mut devices, making)? {
@@ -143,7 +148,7 @@ fn driven(
     let body = loop {
         let is_first = count == 0;
         // The driver begins when ready, on the start screen.
-        let waits = !is_first || options.script.is_none() && !options.go;
+        let waits = !is_first || options.script.is_none() && !options.go && !options.demo;
         // A race takes its place before the first tick.
         let is_paused = waits || round.track.is_some() && (options.race.is_some() || options.join.is_some());
         // Until somebody uses it, as every game expects. A pointer that stays is no reason not to drive.
@@ -165,6 +170,7 @@ fn driven(
             pages: &mut pages,
             devices: &mut devices,
             statistics: &mut statistics,
+            headset: &mut headset,
             frames: &mut count,
         };
         let mut outcome = run.go(backend, &mut script, began);
@@ -182,13 +188,13 @@ fn driven(
             if has_gauges { "on the screen" } else { "only in the car" }
         );
         pages.leave_track(&game);
-        let left = game.leave();
+        let left = game.leave(matches!(outcome, Ok(Over::Track(..))));
         kept = left.kept;
         timing = timing.and(left.timing);
         paths.extend(left.paths);
         let next = match (outcome, &looks) {
             (Ok(Over::Track(number, built)), Some(looks)) => {
-                frames = Frames::new();
+                frames = Frames::new(monitors::of(kept.settings.present(), options).is_some());
                 let devices = &mut devices;
                 Next { backend, options, devices, kept: &mut kept, frames: &mut frames, looks }
                     .round(left.painter, (left.car, left.base), number, built)
@@ -212,6 +218,7 @@ fn driven(
         }
     };
     let mut report = statistics.report(&backend.stats().map_err(graphics)?, &timing);
+    report.push_str(&headset.report());
     report.push_str(&body);
     for path in &paths {
         report.push_str(&format!("\nrecording: {path}"));
@@ -230,10 +237,17 @@ fn begin(game: &mut Game, pages: &mut Pages, waits: bool) -> Result<(), String> 
         let casts = options.broadcast.then(|| options.code.clone().unwrap_or_default());
         let is_asking = game.join(Wish { address, name, casts });
         pages.open_multiplayer(is_asking);
+    } else if options.tests_graphics {
+        pages.open_graphics_test();
     } else if waits {
         pages.open_start_screen();
     } else if options.watch && !game.prepare_show() {
         return Err(String::from("there can't be a race"));
+    } else if options.weekend {
+        if !game.begin_weekend() {
+            return Err(String::from("there can't be a race weekend"));
+        }
+        game.begin_qualifying();
     } else if options.race.is_some() && !options.watch && !game.prepare_race() {
         return Err(String::from("there can't be a race"));
     }
@@ -352,6 +366,9 @@ fn first_session<C: Course + Send + 'static>(
 ) -> Option<Session> {
     if options.is_fast {
         Session::start_in_steps(car, file, new_tyres, course, tape, line, is_paused)
+    } else if options.demo {
+        // A browser has no threads, and the demo is to be the same on a PC.
+        Session::start_drawn(car, file, new_tyres, course, tape, line, is_paused)
     } else {
         Session::start(car, file, new_tyres, course, tape, line, is_paused)
     }
@@ -363,6 +380,7 @@ struct Run<'r, 'o> {
     pages: &'r mut Pages,
     devices: &'r mut Devices,
     statistics: &'r mut Statistics,
+    headset: &'r mut Headset,
     /// How many there have been since the program began.
     frames: &'r mut u64,
 }
@@ -398,6 +416,11 @@ impl Run<'_, '_> {
                 self.game.session.pass(FAST_FRAME);
             }
             let was_open = self.pages.is_open();
+            match self.headset.look(backend, self.game)? {
+                Turn::Ended => break,
+                Turn::Away if script.is_none() => self.pages.pause(self.game, &mut commands),
+                _ => {}
+            }
             let goes_on = self.take_events(backend, script.is_some(), &mut commands)?;
             if !goes_on || !self.pages.pass(self.game, frame_time, &mut commands) {
                 break;
@@ -418,6 +441,7 @@ impl Run<'_, '_> {
                         Trick::Do(Command::TogglePause) => is_held = !is_held && reading.phase != Phase::Faulted,
                         Trick::Do(command) => commands.push(*command),
                         Trick::Recover => commands.push(Command::Recover),
+                        Trick::Faster => self.game.start_faster(1.0),
                         Trick::EndPractice => self.game.session.end_practice(),
                         Trick::Fault => {}
                     }
@@ -438,25 +462,36 @@ impl Run<'_, '_> {
                 }
             }
 
-            let reading = self.game.read();
+            let now = Instant::now();
+            let real_time = now.duration_since(read_at).as_secs_f64();
+            read_at = now;
+            let (reading, step) = self.headset.read(backend, self.game, real_time)?;
+            frame_time = if options.is_fast { fast_frame } else { step };
             if self.game.see_wheel(backend, self.devices, &reading) {
                 self.pages.pause(self.game, &mut commands);
             }
             let stats = backend.stats().map_err(graphics)?;
-            let now = Instant::now();
-            let real_time = now.duration_since(read_at).as_secs_f64();
-            frame_time = if options.is_fast { fast_frame } else { real_time };
-            read_at = now;
             self.statistics.read(&reading, frame_time);
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
+            if self.game.has_qualified() {
+                if script.is_none() {
+                    self.pages.open_weekend(true, self.game);
+                } else if !self.game.prepare_race() {
+                    return Err(String::from("there can't be a race"));
+                }
+            }
             if script.is_none() {
                 self.pages.notice_fault(&reading);
                 self.pages.notice_results(reading.race.as_ref());
                 self.pages.notice_connection(self.game);
             }
+            if self.game.pass_graphics_test(backend, self.pages.has_graphics_test()) {
+                break;
+            }
             // From here on, `seen` is what the picture and the sound go by.
             let seen = self.game.watch(&reading, frame_time);
             let is_driving = reading.phase == Phase::Running && !self.pages.is_open();
+            self.headset.centre(backend, commands.contains(&Command::Centre), is_driving)?;
             let mode = if self.pages.has_pointer() {
                 MouseMode::Shown
             } else if (self.game.is_flying() || self.devices.has_mouse()) && is_driving {
@@ -483,7 +518,9 @@ impl Run<'_, '_> {
             self.statistics.queued(self.game.feed(backend, self.devices, &reading, heard, frame_time));
 
             self.statistics.drawn(&stats);
-            let size = (stats.width.max(1), stats.height.max(1));
+            let head = self.headset.head(backend)?;
+            let size = if head.is_some() { view::PANE } else { (stats.width.max(1), stats.height.max(1)) };
+            self.game.painter.head = head;
             let painted = self.paint(&seen, &shown, frame_time, size);
             let is_shown = backend.draw(&scene_of(&painted)).map_err(graphics)? == Frame::Shown;
             if options.film && is_shown {
@@ -526,7 +563,17 @@ impl Run<'_, '_> {
     ) -> Result<bool, String> {
         let mut events = Vec::new();
         backend.poll(&mut events).map_err(graphics)?;
+        let stats = backend.stats().map_err(graphics)?;
         for event in &events {
+            let event = &self.headset.on_pane(*event, (stats.width, stats.height));
+            if self.headset.is_in_use() && matches!(event, Event::Focus(false) | Event::Minimised(true)) {
+                // Whoever wears it doesn't look at the window, and drives by a wheel or a gamepad.
+                self.devices.let_go_of_keys();
+                if !self.pages.let_go(self.game, commands) {
+                    return Ok(false);
+                }
+                continue;
+            }
             if let Event::Fullscreen(is_fullscreen) = event {
                 self.game.notice_fullscreen(*is_fullscreen);
             }
@@ -547,14 +594,16 @@ impl Run<'_, '_> {
     /// The car with its display, then the page, and on top what the game has to say.
     fn paint(&mut self, reading: &Reading, shown: &Option<Shown>, frame_time: f64, size: (u32, u32)) -> Painted {
         let times = (frame_time, self.statistics.frames_per_second());
-        // Behind a page, the gauges of a car that waits only disturb.
-        let has_display = !self.pages.is_open();
+        // Behind a page, the gauges of a car that waits only disturb, unless the page is about where they are.
+        let has_display = !self.pages.is_open() || self.pages.shows_display();
         self.game.face_car(self.pages.shows_car());
+        self.game.sit_in_car(self.pages.shows_seat());
         let mut painted = self.game.paint(reading, shown, has_display, times, size);
         // The display has it only while the car drives.
         if self.pages.is_open() || reading.phase != Phase::Running {
-            let (notice, below) = self.game.painter.hud().notice(size);
-            painted.quads.extend(self.pages.quads(self.game, size, below));
+            let middle = self.game.painter.middle(size);
+            let (notice, below) = self.game.painter.hud().notice(middle.size);
+            painted.quads.extend(self.pages.quads(self.game, middle, below));
             painted.quads.extend(notice);
         }
         painted
@@ -581,5 +630,8 @@ pub fn scene_of(painted: &Painted) -> Scene<'_> {
         quads: &painted.quads,
         mirror: &picture.mirror,
         mirror_draws: &picture.mirror_draws,
+        sides: &picture.sides,
+        side_draws: &picture.side_draws,
+        headset: &picture.headset,
     }
 }

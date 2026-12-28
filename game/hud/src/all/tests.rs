@@ -649,6 +649,7 @@ fn quads_are_finite_and_in_the_window() {
         let passage = Passage { ticks: u64::MAX, braked: Braked::After(value), lowest_speed: value, last_speed: value };
         let mut practice = hud.practice.clone().unwrap();
         practice.best = Some(passage);
+        practice.gap = Some(value);
         practice.last.against = Some(passage);
         practice.own = Some(ControlInput { steering: value, throttle: value, brake: value, ..ControlInput::NONE });
         hud.set_practice(Some(practice));
@@ -769,7 +770,7 @@ fn each_flag_has_its_colour_and_none_shows_in_a_pause() {
         let shown = hud.quads(&driving(), phase, 60.0, FULL_HD);
         shown.iter().filter(|quad| quad.colour == colour && quad.w > 300.0 && quad.y < 60.0).count()
     };
-    let kinds = [(BannerKind::WrongWay, RED), (BannerKind::Yellow, AMBER), (BannerKind::Blue, BLUE)];
+    let kinds = [(BannerKind::WrongWay, RED), (BannerKind::Yellow, AMBER), (BannerKind::Points, INK), (BannerKind::Blue, BLUE)];
     for (kind, colour) in kinds {
         hud.set_banner(flag(kind, "Flag"));
         for (_, other) in kinds {
@@ -777,6 +778,9 @@ fn each_flag_has_its_colour_and_none_shows_in_a_pause() {
             assert!(bands(&hud, Phase::Paused, other) == 0);
         }
     }
+    // Black has a light edge around it.
+    hud.set_banner(flag(BannerKind::Black, "Flag"));
+    assert!(bands(&hud, Phase::Running, DARK) == 1 && bands(&hud, Phase::Running, INK) == 1);
     hud.set_banner(None);
     assert!(kinds.iter().all(|(_, colour)| bands(&hud, Phase::Running, *colour) == 0));
 }
@@ -1230,6 +1234,7 @@ fn running(lights: Lights) -> RaceView {
         is_beside_right: true,
         is_see_through: false,
         penalty: 0,
+        points: Some((123, 310)),
         dots: vec![dot(1000.0, 0.0), dot(500.0, 0.0), dot(f64::NAN, 0.0), dot(1e9, -1e9)],
     }
 }
@@ -1286,15 +1291,28 @@ fn nothing_overlaps_in_a_race() {
 #[test]
 fn a_race_replaces_the_lap_times() {
     let shown = in_a_race(Lights::None).quads(&driving(), Phase::Paused, 60.0, FULL_HD);
-    let panel = Quad::plain(24.0, 24.0, 300.0, 195.0, INK);
+    let panel = Quad::plain(24.0, 24.0, 300.0, 220.0, INK);
     let inside: Vec<&Quad> = shown.iter().filter(|quad| meet(quad, &panel)).collect();
     assert!(inside.len() > 40);
     for quad in inside {
-        assert!(quad.x >= 24.0 && quad.x + quad.w <= 324.0 && quad.y >= 24.0 && quad.y + quad.h <= 219.0);
+        assert!(quad.x >= 24.0 && quad.x + quad.w <= 324.0 && quad.y >= 24.0 && quad.y + quad.h <= 244.0);
     }
     // And nothing is in the middle at the top, where the ghost's gap was.
     let middle = Quad::plain(894.0, 0.0, 132.0, race::BOTTOM as f32, INK);
     assert!(!shown.iter().any(|quad| meet(quad, &middle)));
+}
+
+#[test]
+fn points_are_amber_from_half_on_and_take_no_room_if_none_are_counted() {
+    let below = |points: Option<(u32, u32)>, colour: [f32; 4]| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_race_view(Some(RaceView { points, ..running(Lights::None) }));
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        shown.iter().filter(|quad| quad.x < 324.0 && quad.y > 206.0 && quad.y < 244.0 && quad.colour == colour).count()
+    };
+    assert!(below(Some((9, 19)), AMBER) == 0 && below(Some((9, 19)), INK) >= 4);
+    assert!(below(Some((10, 19)), AMBER) >= 5 && below(Some((10, 19)), INK) == 0);
+    assert!(below(None, AMBER) == 0 && below(None, INK) == 0);
 }
 
 #[test]
@@ -1736,7 +1754,7 @@ fn written(signs: &[Sign], across: (f64, f64), up: (f64, f64)) -> String {
     letters.sort_by(|a, b| a.x.total_cmp(&b.x));
     let mut text = String::new();
     for sign in letters {
-        text.extend((b'!'..=b'~').find(|code| shape_of(*code) == Some(sign.shape)).map(|code| code as char));
+        text.extend(('!'..='~').find(|letter| shape_of(*letter) == Some(sign.shape)));
     }
     text
 }
@@ -1799,7 +1817,7 @@ fn the_signs_of_the_dash_are_on_its_glass_and_cover_nothing() {
                         }
                         assert!(i == 0 || signs[i].shape >= signs[i - 1].shape);
                     }
-                    assert!(signs.iter().all(|sign| Some(sign.shape) != shape_of(b'?')));
+                    assert!(signs.iter().all(|sign| Some(sign.shape) != shape_of('?')));
                 }
             }
         }
@@ -1992,7 +2010,7 @@ fn a_watched_car_has_its_own_aids() {
     // The strip below each word, and the word.
     let shown = |hud: &Hud, snapshot: &Snapshot| {
         let signs = hud.dash(snapshot);
-        [(24.0, shape_of(b'A')), (61.0, shape_of(b'T'))].map(|(x, first)| {
+        [(24.0, shape_of('A')), (61.0, shape_of('T'))].map(|(x, first)| {
             let strip = signs.iter().find(|sign| sign.shape == BAR && sign.x == x && sign.y == -46.0);
             let word = signs.iter().find(|sign| Some(sign.shape) == first && sign.y == -39.0).unwrap();
             let is_amber = |colour: [f32; 3]| colour == [AMBER[0], AMBER[1], AMBER[2]];
@@ -2050,6 +2068,7 @@ fn practising(stage: PracticeStage, failure: Option<&'static str>) -> Hud {
     hud.set_practice(Some(Practice {
         stage,
         number: 11,
+        gap: Some(-1_234.0),
         best: Some(passage(7_000, 84.0)),
         last,
         own: Some(ControlInput { steering: 0.5, brake: 1.0, ..ControlInput::NONE }),

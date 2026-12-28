@@ -1,0 +1,129 @@
+# The corners of the Falkenbruchring, for the player's AI agent. MADE BY tools/track/track.py with the .track file: change the
+# layout and run the tool, not this file. Units are m and degrees. A corner is from where its easing curve begins to where that
+# ends, along the centreline. One with several numbers and radii gets tighter or opens on the way.
+
+[corner 1]
+name = Sägewerk
+numbers = 1
+from = 240
+to = 494
+side = right
+angle = 60
+radius = 185
+
+[corner 2]
+name = Weiher
+numbers = 2
+from = 659
+to = 766
+side = left
+angle = 48
+radius = 80
+
+[corner 3]
+name = Försterei
+numbers = 3
+from = 791
+to = 942
+side = right
+angle = 106
+radius = 56
+
+[corner 4]
+name = Schneise
+numbers = 4
+from = 1172
+to = 1389
+side = right
+angle = 12
+radius = 800
+
+[corner 5]
+name = Hochsitz
+numbers = 5
+from = 1449
+to = 1876
+side = left
+angle = 30
+radius = 700
+
+[corner 6]
+name = Köhlerkehre
+numbers = 6
+from = 2096
+to = 2181
+side = right
+angle = 160
+radius = 22
+
+[corner 7]
+name = Wildwechsel
+numbers = 7
+from = 2446
+to = 2573
+side = right
+angle = 38
+radius = 130
+
+[corner 8]
+name = Dachsbau
+numbers = 8, 9
+from = 2688
+to = 2841
+side = left
+angle = 134
+radius = 85, 34
+
+[corner 9]
+name = Holzplatz
+numbers = 10
+from = 2901
+to = 3026
+side = right
+angle = 100
+radius = 52
+
+[corner 10]
+name = Steinbruch
+numbers = 11
+from = 3199
+to = 3300
+side = left
+angle = 36
+radius = 105
+
+[corner 11]
+name = Stadiontor
+numbers = 12
+from = 3410
+to = 3638
+side = right
+angle = 112
+radius = 95
+
+[corner 12]
+name = Schüssel
+numbers = 13
+from = 3728
+to = 3875
+side = left
+angle = 150
+radius = 42
+
+[corner 13]
+name = Kanzel
+numbers = 14
+from = 3990
+to = 4115
+side = right
+angle = 85
+radius = 62
+
+[corner 14]
+name = Heimkehr
+numbers = 15
+from = 4135
+to = 4255
+side = right
+angle = 85
+radius = 56

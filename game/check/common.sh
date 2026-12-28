@@ -167,3 +167,13 @@ again=("4400 key 41 1" "4420 key 41 0" "4450 key 82 1" "4470 key 82 0" "4500 key
 is_set() { # LINE WHEN
     grep -qx "$1" "$player/settings.txt" || late "$2, \"$1\" isn't in the settings"
 }
+
+# What the game says of a plan of the player's AI agent, in the folder `$box`.
+state_of() { sed -n 's/^state = //p' "$box/$1.result" 2> /dev/null; }
+becomes() { # NAME STATE
+    for _ in $(seq 150); do
+        [ "$(state_of "$1")" != "$2" ] || return 0
+        sleep 0.1
+    done
+    late "the plan $1 is \"$(state_of "$1")\" and not \"$2\""
+}

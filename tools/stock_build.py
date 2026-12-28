@@ -28,6 +28,8 @@ from pathlib import Path
 
 CACHE_VERSION = "v2"
 TOP = Path(__file__).resolve().parents[1]
+# By its bare name, Windows would take one beside python.exe before the one in PATH.
+RUSTC = shutil.which("rustc") or "rustc"
 # Run the slowest test suites first so they overlap with compiling and running the rest.
 SLOW_TESTS = {
     "racecraft": 0,
@@ -65,7 +67,7 @@ def copy_atomic(source, target):
 
 
 def rustc_version():
-    out = subprocess.run(["rustc", "--version", "--verbose"], check=True, capture_output=True, text=True)
+    out = subprocess.run([RUSTC, "--version", "--verbose"], check=True, capture_output=True, text=True)
     return out.stdout.strip()
 
 
@@ -332,12 +334,13 @@ class Builder:
                 gen_dir = tmp_dir / "gen"
                 if (pkg_dir / "src").is_dir():
                     shutil.copytree(pkg_dir / "src", gen_dir, symlinks=False)
-                subprocess.run([str(stock_py), str(gen_dir)], check=True, cwd=TOP)
+                # Windows can't start a script by its first line.
+                subprocess.run([sys.executable, "-I", str(stock_py), str(gen_dir)], check=True, cwd=TOP)
                 root = gen_dir / "stock.rs"
 
             out_tmp = tmp_dir / target_path.name
             dep_file = tmp_dir / f"{name}.d"
-            cmd = ["rustc", *self.flags, *extra_flags, "-L", str(self.out_dir)]
+            cmd = [RUSTC, *self.flags, *extra_flags, "-L", str(self.out_dir)]
             for dep in sorted(direct_deps):
                 cmd += ["--extern", f"{dep}={self.out_dir / f'lib{dep}.rlib'}"]
             if kind == "rlib":

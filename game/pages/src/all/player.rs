@@ -1,11 +1,11 @@
 //! Shows a lap or a drive again, from its path. Nothing is simulated.
 
-use super::{side, Shown, Step};
+use super::{side, Shown, Step, Wanted};
 use content::bodywork::{Body, CarShapes};
 use hud::clock;
 use laps::{Film, Opening, Playing};
 use menu::{Answer, Id, Item, Kind, Page, Place};
-use session::{Jump, PracticeNow, Reading};
+use session::{Jump, PracticeNow, Reading, Spot};
 use settings::name_of_car;
 use tb_types::{CarInfo, Command, Event, LapTimes, Phase, DT};
 use timing::Details;
@@ -13,16 +13,21 @@ use timing::Details;
 const SPEED: Id = 1;
 const PLACE: Id = 2;
 const GO_TO: Id = 3;
+const PRACTISE: Id = 4;
 /// The cells of `SPEED`: the first one stops or goes on.
 const SPEEDS: [(&str, f64); 5] = [("1/4", 0.25), ("1/2", 0.5), ("1", 1.0), ("2", 2.0), ("4", 4.0)];
 const NORMAL: usize = 2;
 /// Of the slider, in s.
 const STEP: f64 = 2.0;
+/// Of the cells that go on and back, in ticks. A slider's step is too much for where one brakes.
+const NUDGE: f64 = 100.0;
 /// The bar goes away after that, in s.
 const HIDES_AFTER: f64 = 3.0;
 
 pub struct Player {
     title: String,
+    /// The name of the lap, or `None` for this drive.
+    lap: Option<String>,
     /// Of the session's car. The film's gets the same if it fits.
     body: Body,
     opening: Option<Opening>,
@@ -40,32 +45,35 @@ pub struct Player {
     idle: f64,
     /// Why there is nothing to see.
     problem: String,
+    /// Where the exercise is to begin, and when in the film that is, in ticks.
+    start: Option<(f64, Spot)>,
+    /// Why there can't be one.
+    why_not: Option<String>,
+    /// What the player reads of it.
+    told: String,
+    /// The game looks for it.
+    is_looking: bool,
 }
 
 impl Player {
-    pub fn new(title: &str, film: Film, body: &Body) -> Player {
-        let mut player = Player {
-            title: String::from(title),
-            body: body.clone(),
-            opening: None,
-            playing: None,
-            car: None,
-            speed: NORMAL,
-            is_held: false,
-            is_pressed: false,
-            idle: 0.0,
-            problem: String::new(),
-        };
+    /// `lap` is the name of the one that is shown, or `None` for this drive.
+    pub fn new(title: &str, lap: Option<&str>, film: Film, body: &Body) -> Player {
+        let mut player = Player::with(title, lap, None, body);
         player.begin(film);
         player
     }
 
     /// Its path is still on its way from the disk.
-    pub fn waiting(title: &str, opening: Opening, body: &Body) -> Player {
+    pub fn waiting(title: &str, lap: Option<&str>, opening: Opening, body: &Body) -> Player {
+        Player::with(title, lap, Some(opening), body)
+    }
+
+    fn with(title: &str, lap: Option<&str>, opening: Option<Opening>, body: &Body) -> Player {
         Player {
             title: String::from(title),
+            lap: lap.map(String::from),
             body: body.clone(),
-            opening: Some(opening),
+            opening,
             playing: None,
             car: None,
             speed: NORMAL,
@@ -73,7 +81,28 @@ impl Player {
             is_pressed: false,
             idle: 0.0,
             problem: String::new(),
+            start: None,
+            why_not: None,
+            told: String::new(),
+            is_looking: false,
         }
+    }
+
+    /// Nothing of it can be practised, and this says why.
+    pub fn refuse_practice(&mut self, why: String) {
+        self.why_not = Some(why);
+    }
+
+    /// What became of the exercise that was wanted.
+    pub fn tell(&mut self, text: &str) {
+        self.told = String::from(text);
+        self.is_looking = false;
+        self.idle = 0.0;
+    }
+
+    /// Whether the player still waits for the exercise that was wanted last.
+    pub fn is_looking(&self) -> bool {
+        self.is_looking
     }
 
     fn begin(&mut self, film: Film) {
@@ -125,7 +154,7 @@ impl Player {
     pub fn notice(&mut self, event: &Event) {
         let is_touch = match event {
             Event::Key { .. } | Event::MouseMove { .. } | Event::MouseButton { .. } | Event::MouseWheel { .. } => true,
-            Event::PadButton { .. } => true,
+            Event::PadButton { .. } | Event::WheelButton { .. } => true,
             // Not a stick that never quite rests.
             Event::PadAxis { value, .. } => value.abs() > 0.5,
             _ => false,
@@ -163,8 +192,18 @@ impl Player {
                 ["Lap before", "Lap after", "Next camera", "Close"].map(String::from).to_vec()
             };
             items.push(Item::new(GO_TO, "Go to", Kind::Cells(cells)));
+            if playing.has_track() {
+                let cells = ["From here", "Until here", "0.1 s back", "0.1 s on"].map(String::from).to_vec();
+                items.push(Item::new(PRACTISE, "Practise", Kind::Cells(cells)));
+            }
         }
-        let text = if self.opening.is_some() { String::from("The lap is being read.") } else { self.problem.clone() };
+        let text = match &self.start {
+            _ if self.opening.is_some() => String::from("The lap is being read."),
+            _ if !self.problem.is_empty() => self.problem.clone(),
+            _ if !self.told.is_empty() => self.told.clone(),
+            Some((at, _)) => format!("The exercise begins at {}. Go to where it ends, and choose \"Until here\".", clock(*at as u64)),
+            None => String::new(),
+        };
         Page { subtitle, text, place: Place::Bar, darkness: 0.0, back: Some(String::from("Close")), ..side(&self.title, items) }
     }
 
@@ -197,12 +236,51 @@ impl Player {
                 (true, 1) | (false, 2) => return Step::Do(Command::NextCamera),
                 _ => return Step::Back,
             },
-            // The focus or the gamepad is gone.
-            Answer::Asked(Command::Pause) => playing.stop(),
+            Answer::Cell(PRACTISE, at @ (2 | 3)) => {
+                playing.stop();
+                playing.leap(playing.time() + if *at == 2 { -NUDGE } else { NUDGE });
+            }
+            Answer::Cell(PRACTISE, at) => return self.practise(*at == 0),
+            // The focus or the gamepad is gone, so nothing may begin to drive.
+            Answer::Asked(Command::Pause) => {
+                playing.stop();
+                if self.is_looking {
+                    self.tell("Choose the end once more to begin the exercise.");
+                }
+            }
             Answer::Asked(Command::NextCamera) => return Step::Do(Command::NextCamera),
             _ => {}
         }
         Step::Stay
+    }
+
+    /// The exercise begins at the moment that is shown, or ends there.
+    fn practise(&mut self, is_start: bool) -> Step {
+        let Some(playing) = &mut self.playing else { return Step::Stay };
+        if let Some(why) = &self.why_not {
+            self.told = why.clone();
+            return Step::Stay;
+        }
+        let (at, seen) = (playing.time(), playing.around().1);
+        let here = Spot { snapshot: seen.snapshot, is_automatic: seen.is_automatic };
+        if is_start {
+            self.start = Some((at, here));
+            self.told.clear();
+            self.is_looking = false;
+            return Step::Stay;
+        }
+        let Some((begins, from)) = self.start else {
+            self.told = String::from("First choose \"From here\", a little before the driver brakes.");
+            return Step::Stay;
+        };
+        if at <= begins {
+            self.told = String::from("The exercise has to end after its beginning.");
+            return Step::Stay;
+        }
+        playing.stop();
+        self.told = String::from("The game looks for this moment in the recording of the drive.");
+        self.is_looking = true;
+        Step::Practise(Wanted { lap: self.lap.clone(), from, to: here })
     }
 
     pub fn shown(&mut self) -> Option<Shown> {
@@ -218,6 +296,7 @@ impl Player {
             last_jump: Jump::Start,
             reloads: 0,
             has_rolled_over: false,
+            has_car: true,
             race: None,
             practice: PracticeNow::Off,
             wheel: None,
@@ -268,7 +347,7 @@ mod tests {
     fn open(seconds: u64) -> (Player, Menu) {
         let mut menu = Menu::new(Texture(1), Device::Keyboard);
         menu.open(None);
-        (Player::new("This drive", film(seconds), &Body::made_up()), menu)
+        (Player::new("This drive", None, film(seconds), &Body::made_up()), menu)
     }
 
     fn event(player: &mut Player, menu: &mut Menu, event: Event) {
@@ -344,7 +423,7 @@ mod tests {
             if is_lap {
                 let mut whole = film(20);
                 whole.laps = vec![laps::Timed { start: 0, end: 20_000, is_valid: true }];
-                player = Player::new("Lap", whole, &Body::made_up());
+                player = Player::new("Lap", Some("one.lap"), whole, &Body::made_up());
             }
             let page = player.page();
             let Kind::Cells(cells) = &page.items[2].kind else { panic!() };
@@ -398,11 +477,41 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_is_chosen_while_it_plays_or_in_steps() {
+        let (mut player, _) = open(20);
+        let mut press = |player: &mut Player, cell| player.answer(&Answer::Cell(PRACTISE, cell));
+        player.answer(&Answer::Moved(PLACE, 5.0));
+        // There is no beginning yet, and then the end is before it.
+        assert!(matches!(press(&mut player, 1), Step::Stay) && player.page().text.contains("First"));
+        assert!(matches!(press(&mut player, 0), Step::Stay) && moves(&player) && player.page().text.contains("0:05"));
+        press(&mut player, 2);
+        assert!(!moves(&player) && time(&player) == 4_900.0);
+        assert!(matches!(press(&mut player, 1), Step::Stay) && player.page().text.contains("after"));
+        player.answer(&Answer::Moved(PLACE, 9.0));
+        press(&mut player, 3);
+        let Step::Practise(wanted) = press(&mut player, 1) else { panic!() };
+        assert!(wanted.lap.is_none() && wanted.from.snapshot.tick == 5_000 && wanted.to.snapshot.tick == 9_100);
+        player.tell("No.");
+        assert!(player.page().text == "No." && !player.is_looking());
+        // Neither another beginning nor a window that has lost the focus lets the car drive off.
+        for stops in [Answer::Cell(PRACTISE, 0), Answer::Asked(Command::Pause)] {
+            player.answer(&Answer::Moved(PLACE, 12.0));
+            press(&mut player, 1);
+            assert!(player.is_looking());
+            player.answer(&Answer::Moved(PLACE, 9.0));
+            player.answer(&stops);
+            assert!(!player.is_looking());
+        }
+        player.refuse_practice(String::from("Never."));
+        assert!(matches!(press(&mut player, 1), Step::Stay) && player.page().text == "Never.");
+    }
+
+    #[test]
     fn without_a_track_there_is_no_clock() {
         let mut on_plane = film(20);
         on_plane.has_track = false;
-        let mut player = Player::new("This drive", on_plane, &Body::made_up());
-        assert!(player.shown().unwrap().reading.laps.is_none());
+        let mut player = Player::new("This drive", None, on_plane, &Body::made_up());
+        assert!(player.shown().unwrap().reading.laps.is_none() && player.page().items.len() == 3);
         assert!(open(20).0.shown().unwrap().reading.laps.is_some());
     }
 

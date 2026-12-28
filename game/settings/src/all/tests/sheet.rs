@@ -1,4 +1,5 @@
-use super::super::{change, race_items, Names, Setting, Settings, Sheet};
+use super::super::sheet::{HEADSET, MONITORS};
+use super::super::{change, headset_items, monitor_items, race_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -46,6 +47,16 @@ fn cells(page: &Page, label: &str) -> Vec<String> {
     }
 }
 
+/// It would move through the page meanwhile, and the next key would change what is out of sight.
+#[test]
+fn a_wheel_does_nothing_while_the_page_waits_for_a_key() {
+    let mut settings = standard();
+    let mut sheet = choose(&mut settings, "Shift up", 0);
+    let press = Event::WheelButton { wheel: tb_types::WheelId(1), button: 128, down: true };
+    assert!(sheet.handle(&press, &mut settings) && sheet.is_waiting());
+    assert!(sheet.handle(&key(41), &mut settings) && !sheet.handle(&press, &mut settings));
+}
+
 #[test]
 fn every_setting_is_on_a_page_and_can_be_changed_there() {
     let mut settings = standard();
@@ -82,8 +93,8 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
             }
         }
     }
-    // Those of a race have a page of their own.
-    for item in race_items(&settings) {
+    // Those of a race have a page of their own, and so have the measures of three monitors and the headset.
+    for item in race_items(&settings).into_iter().chain(monitor_items(&settings)).chain(headset_items(&settings)) {
         let before = settings.clone();
         let answer = match &item.kind {
             Kind::Choice { options, at } => Answer::Picked(item.id, (at + 1) % options.len()),
@@ -100,6 +111,54 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
     for answer in [Answer::Back, Answer::Go] {
         assert!(!sheet.answer(&answer, &mut settings, false));
     }
+}
+
+#[test]
+fn only_three_monitors_have_measures() {
+    let mut settings = standard();
+    let mut sheet = Sheet::new();
+    sheet.answer(&Answer::Tab(1), &mut settings, false);
+    let has_button = |sheet: &Sheet, settings: &Settings| page(sheet, settings).items.iter().any(|item| item.id == MONITORS);
+    assert!(!has_button(&sheet, &settings));
+    settings.choose(Setting::Monitors, 1.0);
+    assert!(has_button(&sheet, &settings));
+    // The caller opens that page.
+    assert!(!sheet.answer(&Answer::Chosen(MONITORS), &mut settings, false));
+    let kinds: Vec<Kind> = monitor_items(&settings).into_iter().map(|item| item.kind).collect();
+    let unit = |unit: &str| kinds.iter().any(|kind| matches!(kind, Kind::Slider { unit: own, .. } if own == unit));
+    assert!(kinds.len() == 5 && unit("cm") && unit("mm") && unit("%"));
+}
+
+#[test]
+fn the_demo_has_only_what_works_on_a_page() {
+    let settings = standard();
+    let (mut whole, mut demo) = (Sheet::new(), Sheet::of_demo());
+    let mut counts = Vec::new();
+    for tab in 0..page(&whole, &settings).tabs.len() {
+        for sheet in [&mut whole, &mut demo] {
+            sheet.answer(&Answer::Tab(tab), &mut standard(), false);
+        }
+        let own = page(&demo, &settings).items;
+        for word in ["Fullscreen", "AI agent", "Monitors", "VR headset", "Steering wheel", "Quit from a page", "Practise"] {
+            assert!(own.iter().all(|item| !item.label.starts_with(word)));
+        }
+        counts.push(page(&whole, &settings).items.len() - own.len());
+    }
+    assert!(counts == [1, 9, 0, 6]);
+}
+
+#[test]
+fn only_a_headset_has_a_seat() {
+    let mut settings = standard();
+    let mut sheet = Sheet::new();
+    sheet.answer(&Answer::Tab(1), &mut settings, false);
+    let has_button = |sheet: &Sheet, settings: &Settings| page(sheet, settings).items.iter().any(|item| item.id == HEADSET);
+    assert!(!has_button(&sheet, &settings));
+    settings.choose(Setting::Headset, 1.0);
+    assert!(has_button(&sheet, &settings));
+    // The caller opens that page.
+    assert!(!sheet.answer(&Answer::Chosen(HEADSET), &mut settings, false));
+    assert!(headset_items(&settings).len() == 6);
 }
 
 #[test]

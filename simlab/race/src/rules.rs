@@ -136,8 +136,8 @@ fn throttle(throttle: f64) -> ControlInput {
     ControlInput { throttle, aids: Aids::ALL, ..ControlInput::NONE }
 }
 
-/// What a race with the rules on has to have: ticks in which somebody was see-through and was shown a flag, rulings, and
-/// seconds for them.
+/// What a race with the rules on has to have: ticks in which somebody was see-through and was shown a flag, rulings,
+/// seconds for them, and incident points.
 #[derive(Debug, Default)]
 struct Told {
     see_through: u64,
@@ -145,6 +145,7 @@ struct Told {
     yellow: u64,
     rulings: usize,
     penalties: u32,
+    points: u32,
 }
 
 /// With the rules on, on a track whose straights are side by side. The first person waits until the others have come
@@ -190,8 +191,9 @@ fn judged() -> Result<(Driven, Told), String> {
     })?;
     told.rulings = driven.contest.field().stewards().map_or(0, |stewards| stewards.rulings().len());
     told.penalties = driven.contest.field().runners().iter().map(|runner| runner.penalty()).sum();
+    told.points = driven.contest.field().points().map_or(0, |points| (0..header.places.len()).map(|place| points.of(place)).sum());
     play_back(&ring, &driven.bytes)?;
-    if told.see_through == 0 || told.blue == 0 || told.yellow == 0 || told.rulings == 0 || told.penalties == 0 {
+    if told.see_through == 0 || told.blue == 0 || told.yellow == 0 || told.rulings == 0 || told.penalties == 0 || told.points == 0 {
         return Err(format!("change simlab/race/src/rules.rs until its race with the rules on has it all: {told:?}"));
     }
     Ok((driven, told))

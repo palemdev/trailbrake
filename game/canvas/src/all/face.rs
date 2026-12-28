@@ -7,9 +7,24 @@
 //! the top of an x, 2 that of a capital, and -1 the bottom of a p. All of this is about the middle of the stroke, half
 //! a stroke inside the letter's edge.
 
-/// The first and the last character with a drawing. Those between are the printable part of ASCII without the space.
+/// The codes of the first and the last character with a drawing. Up to `~` they are the printable part of ASCII without
+/// the space, and then come the umlauts, as in `code_of`.
 pub(super) const FIRST: u8 = b'!';
-pub(super) const LAST: u8 = b'~';
+pub(super) const LAST: u8 = 132;
+
+/// The code of a character's drawing, or that of the space. One that has none becomes a question mark.
+pub(super) fn code_of(letter: char) -> u8 {
+    match letter {
+        ' '..='~' => letter as u8,
+        'Ä' => 127,
+        'Ö' => 128,
+        'Ü' => 129,
+        'ä' => 130,
+        'ö' => 131,
+        'ü' => 132,
+        _ => b'?',
+    }
+}
 
 /// How far a quarter turn's handles reach. A circle takes 0.55, and more gives squarer shoulders.
 const ROUNDNESS: f64 = 0.6;
@@ -238,9 +253,46 @@ pub(super) fn draw(code: u8, measures: Measures) -> Drawing {
         b'N'..=b'Z' => last_capitals(code, measures),
         b'a'..=b'm' => first_letters(code, measures),
         b'n'..=b'z' => last_letters(code, measures),
+        127..=132 => umlaut(code, measures),
         _ => mark(code, measures),
     };
     Drawing { width: pen.width, strokes: pen.strokes }
+}
+
+/// A capital is as low as a small letter, since the dots have no room above the others. The dots are far enough apart, and
+/// from the letter, that they stay clear of each other in the smallest size.
+fn umlaut(code: u8, measures: Measures) -> Pen {
+    let new = |width: f64| Pen::new(measures, false, width);
+    let (mut pen, middle, top) = match code {
+        127 => {
+            let mut pen = new(0.60);
+            pen.slant(0.0, 0.0, 0.30, 0.68);
+            pen.slant(0.60, 0.0, 0.30, 0.68);
+            pen.line(0.14, 0.20, 0.46, 0.20);
+            (pen, 0.30, 1.0)
+        }
+        128 => {
+            let mut pen = new(0.56);
+            pen.ring(0.0, 0.56, (0.27, 0.41), (0.0, 0.68));
+            (pen, 0.28, 1.0)
+        }
+        129 => {
+            let mut pen = new(0.54);
+            pen.from(0.0, 0.68);
+            pen.to(0.0, 0.28);
+            pen.upright(0.27, 0.0);
+            pen.level(0.54, 0.28);
+            pen.to(0.54, 0.68);
+            pen.done();
+            (pen, 0.27, 1.0)
+        }
+        130 => (first_letters(b'a', measures), 0.20, 2.0),
+        131 => (last_letters(b'o', measures), 0.225, 2.0),
+        _ => (last_letters(b'u', measures), 0.21, 2.0),
+    };
+    pen.dot(middle - 0.17, top);
+    pen.dot(middle + 0.17, top);
+    pen
 }
 
 /// All are equally wide, so that a number stands still while it changes.

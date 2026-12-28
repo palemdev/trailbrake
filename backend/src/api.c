@@ -41,7 +41,7 @@
 #define MIN_AUDIO_RATE 8000u
 #define MAX_AUDIO_RATE 192000u
 #define ALL_INIT_FLAGS (TB_INIT_VALIDATION | TB_INIT_HEADLESS | TB_INIT_NO_AUDIO | TB_INIT_VSYNC \
-    | TB_INIT_FULLSCREEN)
+    | TB_INIT_FULLSCREEN | TB_INIT_VR)
 #define TITLE_BYTES 256u       // with the terminating zero; well below Wayland's 4096-byte messages
 #define SHADER_DIR_BYTES 4096u // Linux's PATH_MAX, which counts the terminating zero too
 
@@ -51,13 +51,21 @@ _Static_assert(sizeof(TbEvent) == 32, "TbEvent");
 _Static_assert(sizeof(TbStats) == 88, "TbStats");
 _Static_assert(sizeof(TbWheelAxes) == 24, "TbWheelAxes");
 _Static_assert(sizeof(TbWheelAbout) == 92, "TbWheelAbout");
+_Static_assert(sizeof(TbComputer) == 596, "TbComputer");
 _Static_assert(sizeof(TbWheelStats) == 48, "TbWheelStats");
 _Static_assert(sizeof(TbVertex) == 40 && offsetof(TbVertex, packed_normal) == 8 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
 _Static_assert(sizeof(TbCamera) == 192 * sizeof(float), "TbCamera");
+_Static_assert(sizeof(TbSide) == 68 && offsetof(TbSide, draws) == 16 * sizeof(float), "TbSide");
+_Static_assert(sizeof(TbEye) == 19 * sizeof(float) && sizeof(TbHeadset) == 292
+    && offsetof(TbHeadset, pane_width) == 70 * sizeof(float), "TbHeadset");
+_Static_assert(sizeof(TbVrState) == 64 && offsetof(TbVrState, state) == 40 && sizeof(TbVrEye) == 44, "TbVrState");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, mesh) == 20 * sizeof(float), "TbDraw");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, texture) == 12 * sizeof(float), "TbQuad");
-_Static_assert(sizeof(size_t) == 8, "products of checked lengths need 64 bits");
+// A browser has 32 bits. The largest products of checked lengths fit there too.
+_Static_assert((uint64_t)TB_MAX_VERTICES * sizeof(TbVertex) <= SIZE_MAX && (uint64_t)TB_MAX_INDICES * 4 <= SIZE_MAX
+    && (uint64_t)TB_MAX_OFFSCREEN_SIDE * TB_MAX_OFFSCREEN_SIDE * 4 <= SIZE_MAX
+    && ((uint64_t)TB_MAX_IMAGE_LAYERS << 25) <= SIZE_MAX, "products of checked lengths don't fit");
 
 // ---- State -----------------------------------------------------------------------------------
 
@@ -150,6 +158,7 @@ static bool copy_text(char *out, size_t out_bytes, const uint8_t *text, size_t l
 static bool valid_config(const TbConfig *config) {
     return valid_side(config->width, MAX_WINDOW_SIDE) && valid_side(config->height, MAX_WINDOW_SIDE)
         && (config->flags & ~ALL_INIT_FLAGS) == 0
+        && (config->flags & (TB_INIT_VR | TB_INIT_HEADLESS)) != (TB_INIT_VR | TB_INIT_HEADLESS)
         && config->audio_rate >= MIN_AUDIO_RATE && config->audio_rate <= MAX_AUDIO_RATE;
 }
 
@@ -171,6 +180,24 @@ static bool valid_draws(const TbDraw *draws, size_t count) {
     return true;
 }
 
+// None or two, whose draws are exactly those that are there. The sum can't overflow in 64 bits.
+static bool valid_sides(const TbSide *sides, size_t count, size_t draw_count) {
+    if (count != 0 && count != TB_SIDES) return false;
+    size_t sum = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (!all_finite(sides[i].view_projection, 16)) return false;
+        sum += sides[i].draws;
+    }
+    return sum == draw_count;
+}
+
+// Two eyes in place of three monitors. The graphics part decides whether the card can have a pane of that size.
+static bool valid_headset(const TbHeadset *headset, size_t side_count) {
+    return side_count == 0 && all_finite(headset, offsetof(TbHeadset, pane_width) / sizeof(float))
+        && valid_side(headset->pane_width, TB_MAX_PANE_SIDE) && valid_side(headset->pane_height, TB_MAX_PANE_SIDE)
+        && (headset->flags & ~TB_PANE_HAS_WORLD) == 0;
+}
+
 // Checks all of a scene but its handles, and replaces the addresses of empty slices by null. The other
 // ranges in the header that go beyond "finite", such as a sun direction of unit length, only affect
 // colours, so they are not enforced.
@@ -179,14 +206,22 @@ static bool valid_scene(TbScene *scene) {
         || !valid_slice(scene->draws, scene->draw_count, TB_MAX_DRAWS)
         || !valid_slice(scene->lines, scene->line_vertex_count, TB_MAX_LINE_VERTICES)
         || !valid_slice(scene->quads, scene->quad_count, TB_MAX_QUADS)
-        || !valid_slice(scene->mirror_draws, scene->mirror_draw_count, TB_MAX_DRAWS)) return false;
+        || !valid_slice(scene->mirror_draws, scene->mirror_draw_count, TB_MAX_DRAWS)
+        || !valid_slice(scene->sides, scene->side_count, TB_SIDES)
+        || !valid_slice(scene->side_draws, scene->side_draw_count, TB_MAX_SIDE_DRAWS)) return false;
     if (scene->draw_count == 0) scene->draws = NULL;
     if (scene->line_vertex_count == 0) scene->lines = NULL;
     if (scene->quad_count == 0) scene->quads = NULL;
     if (scene->mirror_draw_count == 0) scene->mirror_draws = NULL;
+    if (scene->side_count == 0) scene->sides = NULL;
+    if (scene->side_draw_count == 0) scene->side_draws = NULL;
+    if (scene->headset != NULL && scene->headset->pane_width == 0) scene->headset = NULL;
+    if (scene->headset != NULL && !valid_headset(scene->headset, scene->side_count)) return false;
 
     if (!valid_camera(scene->camera) || !valid_draws(scene->draws, scene->draw_count)
-        || !valid_draws(scene->mirror_draws, scene->mirror_draw_count)) return false;
+        || !valid_draws(scene->mirror_draws, scene->mirror_draw_count)
+        || !valid_sides(scene->sides, scene->side_count, scene->side_draw_count)
+        || !valid_draws(scene->side_draws, scene->side_draw_count)) return false;
     // The graphics part decides by the image's size whether its place is in there.
     if (scene->mirror != NULL && !valid_camera(&scene->mirror->camera)) return false;
     for (size_t i = 0; i < scene->quad_count; i++) {
@@ -295,6 +330,10 @@ int32_t tb_poll_events(TbEvent *out, size_t out_len) {
     if (refused != TB_OK) return refused;
     if (!valid_slice(out, out_len, SIZE_MAX)) return TB_ERR_ARGUMENT;
     if (out_len == 0) return 0;
+    // Whoever wears a headset doesn't see which window has the focus.
+    TbVrState headset;
+    tb_vr_state_get(&headset);
+    tb_platform_pads_everywhere(headset.state == TB_VR_IN_USE);
     return tb_platform_poll(out, out_len);
 }
 
@@ -425,6 +464,32 @@ int32_t tb_key_name(uint32_t scancode, uint8_t *out, size_t out_len) {
     return (int32_t)length;
 }
 
+// Any thread: `admit`. Any arguments: at most TB_MAX_COPIED bytes are read, into a buffer that ends with a zero. SDL keeps
+// a copy of its own.
+int32_t tb_copy_text(const uint8_t *text, size_t text_len) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (text_len > TB_MAX_COPIED) return TB_ERR_LIMIT;
+    if (text == NULL && text_len > 0) return TB_ERR_ARGUMENT;
+    if (tb_platform_window() == NULL) return TB_ERR_STATE;
+    char copy[TB_MAX_COPIED + 1] = {0};
+    if (text_len > 0) memcpy(copy, text, text_len);
+    if (tb_platform_copy(copy)) return TB_OK;
+    tb_log("copying a text: %s", SDL_GetError());
+    return TB_ERR_PLATFORM;
+}
+
+// Any thread: `admit`. Any arguments: null is refused, and one whole struct is written.
+int32_t tb_computer(TbComputer *out) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (out == NULL) return TB_ERR_ARGUMENT;
+    memset(out, 0, sizeof *out);
+    tb_platform_computer(out);
+    tb_gfx_computer(out);
+    return TB_OK;
+}
+
 // Any thread: `admit`. Any arguments: null is refused, and one whole struct is written.
 int32_t tb_stats(TbStats *out) {
     int32_t refused = admit();
@@ -517,11 +582,13 @@ int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8
 int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_count,
                       const TbLineVertex *lines, size_t line_vertex_count,
                       const TbQuad *quads, size_t quad_count,
-                      const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count) {
+                      const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count,
+                      const TbSide *sides, size_t side_count, const TbDraw *side_draws, size_t side_draw_count,
+                      const TbHeadset *headset) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
     TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, quads, quad_count,
-                      mirror, mirror_draws, mirror_draw_count };
+                      mirror, mirror_draws, mirror_draw_count, sides, side_count, side_draws, side_draw_count, headset };
     if (!valid_scene(&scene)) return TB_ERR_ARGUMENT;
     if (tb_platform_window() == NULL) return TB_ERR_STATE;
     return tb_gfx_frame(&scene);
@@ -542,11 +609,12 @@ int32_t tb_draw_offscreen(uint32_t width, uint32_t height, const TbCamera *camer
                           const TbLineVertex *lines, size_t line_vertex_count,
                           const TbQuad *quads, size_t quad_count,
                           const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count,
-                          uint8_t *rgba, size_t rgba_len) {
+                          const TbSide *sides, size_t side_count, const TbDraw *side_draws, size_t side_draw_count,
+                          const TbHeadset *headset, uint8_t *rgba, size_t rgba_len) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
     TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, quads, quad_count,
-                      mirror, mirror_draws, mirror_draw_count };
+                      mirror, mirror_draws, mirror_draw_count, sides, side_count, side_draws, side_draw_count, headset };
     if (!valid_image(width, height, TB_MAX_OFFSCREEN_SIDE, rgba, rgba_len) || !valid_scene(&scene)) {
         return TB_ERR_ARGUMENT;
     }
@@ -559,6 +627,34 @@ int32_t tb_debug_provoke_validation(void) {
     if (refused != TB_OK) return refused;
     if ((init_flags & TB_INIT_VALIDATION) == 0) return TB_ERR_STATE;
     return tb_gfx_provoke_validation();
+}
+
+// ---- Headset ---------------------------------------------------------------------------------
+
+// Any thread: `admit`. Any arguments: null is refused, and one whole struct is written.
+int32_t tb_vr_state(TbVrState *out) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (out == NULL) return TB_ERR_ARGUMENT;
+    memset(out, 0, sizeof *out);
+    tb_vr_state_get(out);
+    return TB_OK;
+}
+
+// Any thread: `admit`. Any arguments: only a slice of exactly two is taken, and is always written whole.
+int32_t tb_vr_eyes(TbVrEye *out, size_t out_len) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    if (out == NULL || out_len != TB_EYES) return TB_ERR_ARGUMENT;
+    memset(out, 0, TB_EYES * sizeof *out);
+    return tb_vr_eyes_get(out);
+}
+
+// Any thread: `admit`. No arguments.
+int32_t tb_vr_centre(void) {
+    int32_t refused = admit();
+    if (refused != TB_OK) return refused;
+    return tb_vr_centre_view();
 }
 
 // ---- Audio -----------------------------------------------------------------------------------

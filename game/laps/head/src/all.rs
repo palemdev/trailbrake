@@ -1,8 +1,31 @@
-//! What a lap's file says about the lap, before its path: a text in the format of the game's data files.
+//! What a lap's file says about the lap, before its path: a text in the format of the game's data files. The path is
+//! `trace`'s.
+//!
+//! The agent's program reads laps too, so this knows no session.
 
+use store::Kind;
 use tb_text::{read_leniently, Reader, Writer};
 use tb_types::{Aids, AxleInfo, CarInfo};
 use timing::SPLITS;
+
+/// Its file. The name begins with the lap's ticks, so the quickest comes first.
+pub const LAP: Kind = Kind { ending: ".lap", most_bytes: 67_108_864 };
+
+/// Of the laps of a car on a track, in the player's own folder.
+pub fn folder_of(track: &str, car: &str) -> String {
+    format!("laps/{}/{}", plain(track), plain(car))
+}
+
+/// The number of a car's file, before any setup. Laps of cars with different numbers aren't compared.
+pub fn number_of_car(text: &str) -> u64 {
+    // What a setup may change, and the setups that come with the car. They don't change the car without one.
+    tb_text::digest(text, &[("setup", ""), ("steady", ""), ("lively", ""), ("power_steering", "")])
+}
+
+/// The number of a track's file, without what a lap doesn't notice.
+pub fn number_of_track(text: &str) -> u64 {
+    tb_text::digest(text, &[("track", "name"), ("track", "start"), ("stands", ""), ("trees", "")])
+}
 
 /// Laps are compared only if all three numbers are the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +50,7 @@ pub struct Car {
 
 impl Car {
     /// Empty if it has none.
-    pub(super) fn setup_name(&self) -> String {
+    pub fn setup_name(&self) -> String {
         read_leniently(&self.setup, |from| from.words_if("setup", "name")).value.unwrap_or_default()
     }
 }
@@ -249,4 +272,22 @@ fn read_axle(from: &mut Reader<'_>, section: &str) -> Option<AxleInfo> {
         warm_from: number(from, section, "warm_from", -1e3, 1e4)?,
         warm_to: number(from, section, "warm_to", -1e3, 1e4)?,
     })
+}
+
+/// A part of a file's name that `store` takes. A name that isn't one gets a number, so that two never share a folder.
+fn plain(name: &str) -> String {
+    let mut plain = String::new();
+    let mut digest: u32 = 0x811c_9dc5;
+    for byte in name.bytes() {
+        digest = (digest ^ byte as u32).wrapping_mul(0x0100_0193);
+    }
+    for letter in name.chars() {
+        if plain.len() < 40 {
+            plain.push(if letter.is_ascii_alphanumeric() { letter.to_ascii_lowercase() } else { '-' });
+        }
+    }
+    // Windows has devices of these names.
+    let is_reserved = ["con", "prn", "aux", "nul"].contains(&plain.as_str())
+        || plain.len() == 4 && (plain.starts_with("com") || plain.starts_with("lpt"));
+    if plain == name && !plain.is_empty() && !is_reserved { plain } else { format!("{plain}-{digest:08x}") }
 }

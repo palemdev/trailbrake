@@ -1,0 +1,129 @@
+# The corners of the Möwenkai, for the player's AI agent. MADE BY tools/track/track.py with the .track file: change the
+# layout and run the tool, not this file. Units are m and degrees. A corner is from where its easing curve begins to where that
+# ends, along the centreline. One with several numbers and radii gets tighter or opens on the way.
+
+[corner 1]
+name = Zollhaus
+numbers = 1
+from = 170
+to = 212
+side = right
+angle = 90
+radius = 18
+
+[corner 2]
+name = Burgberg
+numbers = 2
+from = 663
+to = 791
+side = left
+angle = 45
+radius = 115
+
+[corner 3]
+name = Rosentor
+numbers = 3
+from = 876
+to = 930
+side = right
+angle = 90
+radius = 24
+
+[corner 4]
+name = Domplatz
+numbers = 4
+from = 990
+to = 1078
+side = right
+angle = 58
+radius = 65
+
+[corner 5]
+name = Lange Gasse
+numbers = 5
+from = 1173
+to = 1260
+side = left
+angle = 21
+radius = 170
+
+[corner 6]
+name = Kornmarkt
+numbers = 6
+from = 1455
+to = 1509
+side = right
+angle = 163
+radius = 14
+
+[corner 7]
+name = Apotheke
+numbers = 7
+from = 1704
+to = 1760
+side = left
+angle = 110
+radius = 22
+
+[corner 8]
+name = Werfttor
+numbers = 8
+from = 1805
+to = 1859
+side = left
+angle = 45
+radius = 45
+
+[corner 9]
+name = Speicher
+numbers = 9
+from = 2219
+to = 2260
+side = right
+angle = 85
+radius = 19
+
+[corner 10]
+name = Trockendock
+numbers = 10
+from = 2335
+to = 2393
+side = left
+angle = 50
+radius = 48
+
+[corner 11]
+name = Fischmarkt
+numbers = 11
+from = 2408
+to = 2466
+side = right
+angle = 50
+radius = 48
+
+[corner 12]
+name = Slip
+numbers = 12
+from = 2521
+to = 2574
+side = left
+angle = 85
+radius = 26
+
+[corner 13]
+name = Leuchtturm
+numbers = 13
+from = 2644
+to = 2719
+side = right
+angle = 132
+radius = 24
+
+[corner 14]
+name = Promenade
+numbers = 14
+from = 2954
+to = 3064
+side = right
+angle = 48
+radius = 92

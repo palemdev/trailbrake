@@ -11,7 +11,8 @@
 //   gfx_swapchain.c  surface and swapchain
 //   gfx_shadow.c     the shadow maps
 //   gfx_quality.c    the level of quality, and the size at which the world is drawn
-//   gfx_render.c     recording a scene, window frames, offscreen images
+//   gfx_render.c     recording a scene, window frames, a headset's frames, offscreen images
+//   vr.c             the way to a headset
 //
 // How the GPU is synchronised: everything goes to one queue. Each submission signals the next value,
 // its serial, of one timeline semaphore. Something the GPU may still use is freed when the serial of
@@ -38,6 +39,7 @@
 #define TB_MAX_TEXTURES 1024u
 #define TB_MAX_SWAPCHAIN_IMAGES 16u
 #define TB_MAX_RETIRED_CHAINS 4u
+#define TB_MAX_VR_IMAGES 8u // in one of a headset's swapchains
 
 #define TB_MS UINT64_C(1000000)
 #define TB_ACQUIRE_TIMEOUT (100 * TB_MS)   // for the compositor to hand over an image
@@ -127,14 +129,14 @@ void tb_slot_free(TbSlotTable *table, uint32_t index);              // a live or
 // ---- State -----------------------------------------------------------------------------------
 
 // What a scene shows the world through, each with a light of its own.
-typedef enum TbView { TB_VIEW_MAIN, TB_VIEW_MIRROR, TB_VIEW_COUNT } TbView;
+typedef enum TbView { TB_VIEW_MAIN, TB_VIEW_MIRROR, TB_VIEW_LEFT_EYE, TB_VIEW_RIGHT_EYE, TB_VIEW_COUNT } TbView;
 
 // A command buffer that is recorded again after the GPU has finished it, and buffers of the same life.
 typedef struct TbContext {
     VkCommandPool pool;
     VkCommandBuffer cmd;
     uint64_t serial; // of its last submission
-    TbBuffer stream; // draws, lines, quads and the mirror's draws of a frame, or the staging buffer of an upload
+    TbBuffer stream; // draws, lines, quads, and the mirror's and the sides' draws of a frame, or the staging buffer of an upload
     TbBuffer block; // a TbFrameBlock for each view; null for uploads, as the next two
     VkDescriptorSet block_sets[TB_VIEW_COUNT]; // belong to frame_pool
     VkQueryPool marks; // null for uploads, and if the GPU has no clock
@@ -165,6 +167,14 @@ typedef struct TbAttachments {
     VkDescriptorSet world_set; // to read it
 } TbAttachments;
 
+// Where a picture is drawn.
+typedef struct TbTarget {
+    VkImage image;
+    VkImageView view;
+    VkExtent2D extent;
+    const TbAttachments *attachments;
+} TbTarget;
+
 typedef struct TbMaps {
     TbImage image; // one layer for each map
     VkImageView layers[TB_SHADOW_MAPS];
@@ -184,11 +194,21 @@ typedef struct TbLevel {
     bool grain;
 } TbLevel;
 
+// The glass before a headset's eyes, as an image that they see in the world.
+typedef struct TbPane {
+    TbImage image;
+    VkExtent2D extent;
+    TbAttachments attachments;
+    VkDescriptorSet set; // to read it
+} TbPane;
+
 // Everything of one offscreen image. It is only kept if the GPU didn't finish in time.
 typedef struct TbOffscreen {
     TbContext context;
     TbImage image;
+    TbImage second; // the right eye's, only for a headset
     TbAttachments attachments;
+    TbPane pane;    // the same
     TbBuffer readback;
 } TbOffscreen;
 
@@ -234,6 +254,7 @@ typedef enum TbShader {
     TB_SHADER_QUAD_VERT,
     TB_SHADER_QUAD_FRAG,
     TB_SHADER_SCREEN_VERT,
+    TB_SHADER_PANE_VERT,
     TB_SHADER_COUNT
 } TbShader;
 
@@ -255,6 +276,8 @@ typedef struct TbFrameBlock {
     float texels[4]; // of each map, in m
     // Samples in a row for a shadow's edge, whether there is grain, bit i if map i is there, bit i if images i are.
     float detail[4];
+    float viewer[4]; // the eye's place, from the camera's
+    float spare[60]; // see the assertion in gfx_pipeline.c
 } TbFrameBlock;
 
 typedef enum TbPipeline {
@@ -268,6 +291,7 @@ typedef enum TbPipeline {
     TB_PIPELINE_MAP_LEAVES,
     TB_PIPELINE_SCREEN, // the smaller world over the whole image
     TB_PIPELINE_QUAD,
+    TB_PIPELINE_PANE, // an image that stands in the world, over all that is there
     TB_PIPELINE_COUNT
 } TbPipeline;
 
@@ -354,7 +378,7 @@ extern TbGfx tb_gfx;
 // ---- Device ----------------------------------------------------------------------------------
 
 int32_t tb_gfx_device_init(void); // instance, surface, device, timeline and contexts
-void tb_gfx_device_shutdown(void);
+void tb_gfx_device_shutdown(bool is_free); // or else device and instance stay, since somebody else may still use them
 uint64_t tb_gfx_validation_errors(void);
 void tb_gfx_validation_reset(void);
 
@@ -412,6 +436,8 @@ void tb_gfx_pipeline_shutdown(void);
 
 // ---- Swapchain and rendering -----------------------------------------------------------------
 
+// A descriptor set of its own to read an image with, from world_pool.
+int32_t tb_gfx_image_set_create(VkImageView view, VkDescriptorSet *out);
 int32_t tb_gfx_attachments_create(VkExtent2D extent, TbMemory memory, TbAttachments *out);
 void tb_gfx_attachments_destroy(TbAttachments *attachments);
 
@@ -454,10 +480,47 @@ int32_t tb_gfx_surface_format(VkFormat *out);
 // Makes `chain` ready with an acquired image, and sets up a swapchain if needed. TB_SKIPPED if there is
 // nothing to draw to.
 int32_t tb_gfx_chain_acquire(void);
+// The same for a window beside a headset: it doesn't wait for an image, and never makes the headset wait for long.
+int32_t tb_gfx_chain_acquire_free(void);
 int32_t tb_gfx_chain_wait(void);
 int32_t tb_gfx_chain_present(void); // the acquired image. TB_SKIPPED if it was not shown.
 void tb_gfx_chain_collect(void);
 void tb_gfx_chain_shutdown(void);
 int32_t tb_gfx_chain_init(void); // a first swapchain, if the window has an area
+
+// ---- Headset ---------------------------------------------------------------------------------
+
+// In ms, and only a test changes them.
+typedef struct TbVrLimits {
+    uint32_t answer_ms; // for the headset's software to answer at the start
+    uint32_t lost_ms;   // without asking for an image, until it counts as lost
+} TbVrLimits;
+extern TbVrLimits tb_vr_limits;
+
+// Finds the headset, before anything of Vulkan. False if there is none, and tb_vr_state_get knows why.
+bool tb_vr_open(void);
+bool tb_vr_is_open(void);
+void tb_vr_refuse(uint32_t why); // after a shutdown, for what comes without a headset
+// Its software makes instance and device, and says which graphics card it has to be: null if it can't.
+VkResult tb_vr_create_instance(const VkInstanceCreateInfo *info, VkInstance *out);
+VkPhysicalDevice tb_vr_physical_device(void);
+VkResult tb_vr_create_device(const VkDeviceCreateInfo *info, VkDevice *out);
+int32_t tb_vr_session_create(void);
+bool tb_vr_has_format(VkFormat format); // with a session
+int32_t tb_vr_images_create(void);      // once the pipelines are there
+// Whether it sets the pace. Reads its news first.
+bool tb_vr_is_running(void);
+int32_t tb_vr_wait(void); // until it wants an image, or TB_SKIPPED
+void tb_vr_drop(void);    // ends the frame that was begun, if there is one, with nothing in it
+
+typedef struct TbVrTarget {
+    TbTarget eyes[TB_EYES], pane;
+    VkDescriptorSet left_set, pane_set; // to read the left eye's image and the pane
+} TbVrTarget;
+// TB_SKIPPED if the headset wants no image, or has none that is free.
+int32_t tb_vr_acquire(const TbHeadset *headset, TbVrTarget *out);
+void tb_vr_submitted(const TbHeadset *headset); // hands in the frame, once the GPU has all commands for it
+// False if its software hangs. Then neither device nor instance may be destroyed.
+bool tb_vr_shutdown(void);
 
 #endif

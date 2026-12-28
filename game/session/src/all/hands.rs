@@ -2,7 +2,7 @@
 //! alone and for a race.
 
 use input::{Filter, Motion, Shifter, Shifts};
-use tb_types::{CarInfo, ControlInput, RawInput, Snapshot, DT};
+use tb_types::{CarInfo, ControlInput, RawInput, Snapshot, Source, DT};
 
 /// Counts the presses that are meant for the car. The devices' count also has those from before this run and from
 /// pauses.
@@ -87,6 +87,18 @@ impl Hands {
     pub(super) fn follow(&mut self, raw: &RawInput, latest: &Snapshot) -> ControlInput {
         self.ignore_shifts(raw);
         self.filter.step(raw, &Motion::of(latest), DT)
+    }
+
+    /// After a tick in which the car got `control` from hands that nobody knows, as in a recording. They are where a wheel and
+    /// pedals would have been. `before` is the car at the end of the tick before.
+    pub(super) fn copy(&mut self, control: &ControlInput, before: &Snapshot) {
+        let ControlInput { steering, throttle, brake, shift_up, shift_down, aids } = *control;
+        let raw = RawInput { steering, throttle, brake, shift_up, shift_down, aids, source: Source::Wheel, ..RawInput::NONE };
+        self.filter.step(&raw, &Motion::of(before), DT);
+        // Which shifts came by hand isn't known, so none holds the automatic back.
+        self.shifter.go_back_to(Shifts::long_after((shift_up, shift_down)));
+        self.up = Presses { seen: shift_up, count: shift_up };
+        self.down = Presses { seen: shift_down, count: shift_down };
     }
 
     /// For a car that stands somewhere else but goes on counting its shifts, as in a race.

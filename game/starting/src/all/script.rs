@@ -37,12 +37,14 @@ pub enum Script {
     /// For a race on `simlab/race/narrow.track`: goes backwards at the start, waits until the others come round, and cuts
     /// across to the other straight.
     Rules,
+    /// For a race on a track between walls: drives into whoever is ahead without braking, and then from wall to wall.
+    Rough,
 }
 
 impl Script {
     /// The others do as well on the plane.
     pub fn follows_track(self) -> bool {
-        matches!(self, Script::Lap | Script::Ghost | Script::Practice | Script::Rules)
+        matches!(self, Script::Lap | Script::Ghost | Script::Practice | Script::Rules | Script::Rough)
     }
 
     pub fn named(name: &str) -> Option<Script> {
@@ -57,6 +59,7 @@ impl Script {
             "ghost" => Some(Script::Ghost),
             "practice" => Some(Script::Practice),
             "rules" => Some(Script::Rules),
+            "rough" => Some(Script::Rough),
             _ => None,
         }
     }
@@ -70,8 +73,14 @@ pub enum Trick {
     Recover,
     /// As the pause does.
     EndPractice,
+    Faster,
     Fault,
 }
+
+/// How far `Script::Rough` turns the stick away from the middle of the road.
+const SWERVE: f64 = 0.4;
+/// Until when it goes for the others, in s.
+const RAMS: f64 = 11.0;
 
 const DRIVE: [(f64, Trick); 4] = [
     (5.0, Trick::Do(Command::NextCamera)),
@@ -178,7 +187,7 @@ const STRAY: (f64, f64, f64) = (40.0, 70.0, 9.0);
 const GHOST_PAUSE: f64 = 0.5;
 
 /// When in s from the beginning of the drive, on the same ring. `game/check.sh` expects just what comes of these.
-const PRACTICE: [(f64, Trick); 11] = [
+const PRACTICE: [(f64, Trick); 12] = [
     (8.0, Trick::Do(Command::Practise)),
     (12.0, Trick::Do(Command::Practise)),
     // The first attempt is done, and the car leaves the track in the second. The third one is given up.
@@ -188,6 +197,8 @@ const PRACTICE: [(f64, Trick); 11] = [
     (37.5, Trick::Do(Command::TogglePause)),
     (38.0, Trick::Do(Command::ToggleAbs)),
     (38.1, Trick::Do(Command::Practise)),
+    // It counts after that attempt.
+    (38.2, Trick::Faster),
     (42.5, Trick::Do(Command::TogglePause)),
     (43.0, Trick::Do(Command::TogglePause)),
     (47.0, Trick::EndPractice),
@@ -241,6 +252,8 @@ impl Driver {
         let phase = seconds % ROUND;
         (self.raw.steering, self.raw.throttle, self.raw.brake) = if self.script == Script::Rules {
             self.wait_and_cut(seconds, latest, car)
+        } else if self.script == Script::Rough {
+            self.drive_roughly(seconds, latest, car)
         } else if self.script.follows_track() {
             self.follow(latest, car)
         } else if matches!(self.script, Script::Aids | Script::Tyres) {
@@ -271,7 +284,7 @@ impl Driver {
                 33 => tricks.push(Trick::Do(Command::Reset)),
                 _ => {}
             },
-            Script::Lap | Script::Rules => {}
+            Script::Lap | Script::Rules | Script::Rough => {}
             Script::Ghost => self.play_ghost(seconds, latest, tricks),
             Script::Practice => {
                 let is_due = |at: f64| self.before < at && at <= seconds;
@@ -316,6 +329,16 @@ impl Driver {
                 }
             }
         }
+    }
+
+    fn drive_roughly(&self, seconds: f64, latest: &Snapshot, car: &CarInfo) -> (f64, f64, f64) {
+        // Into whoever is ahead, and then from one side of the road to the other.
+        let swerve = match seconds % 6.0 {
+            _ if seconds < RAMS => 0.0,
+            0.0..3.0 => SWERVE,
+            _ => -SWERVE,
+        };
+        (clamp(self.follow(latest, car).0 + swerve, -1.0, 1.0), 1.0, 0.0)
     }
 
     fn wait_and_cut(&mut self, seconds: f64, latest: &Snapshot, car: &CarInfo) -> (f64, f64, f64) {

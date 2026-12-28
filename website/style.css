@@ -1,0 +1,210 @@
+.tb{--ink:#161622;--paint:#f6f7f5;--line:#d3d6d1;--soft:#52575c;--signal:#ff8a1a;
+  container-type:inline-size;background:var(--paint);color:var(--ink);font:400 17px/1.55 "Trailbrake Sans",system-ui,sans-serif;border-radius:var(--radius,0);overflow:clip}
+.tb{position:relative}
+.tb .skip{position:absolute;left:24px;top:-80px;z-index:9;padding:10px 16px;background:var(--signal);color:var(--ink);font-weight:700}
+.tb .skip:focus{top:12px}
+.tb *{box-sizing:border-box}
+.tb h1,.tb h2,.tb h3{font-family:"Trailbrake Sans",system-ui,sans-serif;font-weight:900;letter-spacing:-.022em;line-height:1.06;margin:0;text-wrap:balance}
+.tb p{margin:0;max-width:58ch;text-wrap:pretty}
+.tb a{color:inherit}.tb img{display:block;width:100%}
+.tb .wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+.tb .top{position:absolute;inset:0 0 auto;z-index:2;color:#fff}
+.tb .top .wrap{display:flex;align-items:center;gap:12px;padding-top:18px;padding-bottom:18px}
+.tb .top img{width:34px;height:34px;border-radius:50%}
+.tb .top b{font:900 19px "Trailbrake Sans",system-ui,sans-serif;letter-spacing:-.01em}
+.tb .top nav{margin-left:auto;display:flex;gap:22px;font-size:15px;font-weight:600}
+.tb .top nav a{text-decoration:none}
+.tb .hero{position:relative;background:var(--ink);color:#fff}
+.tb .hero .pic{position:relative}
+.tb .hero .pic video{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:35% 50%}
+.tb #stop{position:absolute;z-index:3;right:20px;bottom:14px;font:600 14px/1.2 "Trailbrake Sans",system-ui,sans-serif;color:#fff;background:rgba(22,22,34,.72);border:0;border-radius:5px;padding:8px 12px;cursor:pointer}
+.tb #stop:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.tb .hero .pic:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(22,22,34,.72) 0,rgba(22,22,34,0) 110px)}
+.tb .hero .in{position:relative;z-index:2;padding-top:28px;padding-bottom:36px}
+.tb h1{font-size:clamp(34px,6.4cqi,72px)}
+.tb h1 span{display:block;color:var(--signal)}
+.tb .hero p{margin-top:14px;font-size:18.5px}
+.tb .go{display:flex;flex-wrap:wrap;gap:12px;margin-top:22px}
+.tb .btn{display:inline-block;padding:13px 22px;border-radius:6px;font-weight:700;text-decoration:none;background:var(--signal);color:var(--ink)}
+.tb .btn.two{background:transparent;color:inherit;box-shadow:inset 0 0 0 2px currentColor}
+.tb .kerb{height:12px;background:repeating-linear-gradient(90deg,#e0322f 0 44px,#f6f7f5 44px 88px)}
+.tb section{padding:76px 0 0}
+.tb h2{font-size:clamp(29px,4.8cqi,50px);max-width:18ch}
+.tb .lead{margin-top:14px;font-size:18.5px;color:var(--soft)}
+.tb figure{margin:0}
+.tb figcaption{padding:14px 0 0}
+.tb figcaption h3{font-size:22px}
+.tb figcaption p{color:var(--soft);margin-top:4px}
+.tb .cars{margin-top:34px;display:grid;gap:28px}
+.tb .cars img{aspect-ratio:4/3;object-fit:cover}
+.tb .free{margin-top:84px;background:var(--signal);padding:68px 0 64px}
+.tb .free h2{font-size:clamp(40px,9cqi,104px);max-width:none}
+.tb .free p{margin-top:18px;font-size:20px;max-width:46ch}
+.tb .rows{margin-top:30px;border-top:1px solid var(--line)}
+.tb .rows div{display:grid;gap:2px 24px;padding:14px 0;border-bottom:1px solid var(--line)}
+.tb .rows dt{font-weight:700}.tb .rows dd{margin:0;color:var(--soft)}
+.tb .split{display:grid;gap:56px}
+.tb .news{list-style:none;margin:30px 0 0;padding:0;border-top:1px solid var(--line)}
+.tb .news li{padding:14px 0;border-bottom:1px solid var(--line);font-weight:700}
+.tb .news span{display:block;font-weight:400;color:var(--soft)}
+.tb .join{margin-top:84px;background:var(--ink);color:#fff;padding:68px 0}
+.tb .join .more{margin-top:14px;font-size:18.5px}
+.tb .follow{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:26px;font-weight:600}
+.tb .name{padding:44px 0;border-bottom:1px solid var(--line)}
+.tb .name .wrap{display:grid;gap:20px;align-items:center}
+.tb .name h3{font-size:19px;margin-bottom:6px}.tb .name p{color:var(--soft);font-size:16px}
+.tb footer{padding:26px 0 34px;font-size:15px;color:var(--soft)}
+.tb footer .wrap{display:flex;flex-wrap:wrap;gap:8px 22px}
+@container (min-width:620px){
+ .tb .cars{grid-template-columns:repeat(3,1fr);gap:20px}
+ .tb .rows div{grid-template-columns:210px 1fr}
+ .tb .name .wrap{grid-template-columns:1fr 250px}
+}
+@container (min-width:940px){
+ .tb .hero .pic video{aspect-ratio:auto;height:790px;object-position:30% 50%}
+ .tb #stop{top:84px;bottom:auto}
+ .tb .hero .pic:after{background:linear-gradient(180deg,rgba(22,22,34,.72) 0,rgba(22,22,34,0) 110px),linear-gradient(0deg,rgba(22,22,34,.94) 0,rgba(22,22,34,.72) 26%,rgba(22,22,34,0) 47%)}
+ .tb .hero .in{position:absolute;left:0;right:0;bottom:0;padding-top:0;padding-bottom:34px}
+ .tb h1{font-size:62px}
+ .tb .hero .low{display:flex;align-items:center;justify-content:space-between;gap:32px;margin-top:16px}
+ .tb .hero .low>*{margin-top:0}
+ .tb .split{grid-template-columns:1fr 1fr}
+ .tb .split .rows div{grid-template-columns:150px 1fr}
+}
+@container (max-width:560px){.tb .top nav a:not(:last-child){display:none}.tb section{padding-top:56px}}
+
+body{margin:0}
+@font-face{font-family:"Trailbrake Sans";src:url(regular.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"Trailbrake Sans";src:url(bold.woff2) format("woff2");font-weight:600 700;font-display:swap}
+@font-face{font-family:"Trailbrake Sans";src:url(black.woff2) format("woff2");font-weight:900;font-display:swap}
+
+/* The small pages */
+.tb .top.solid{position:static;background:var(--ink)}
+.tb .top .wrap>a{display:flex;align-items:center;gap:12px;text-decoration:none}
+.tb article.wrap{max-width:780px;padding-top:56px;padding-bottom:72px}
+.tb article h1{max-width:none;font-size:clamp(34px,6cqw,54px)}
+.tb article h2{max-width:none;font-size:27px;margin:52px 0 14px}
+.tb article h3{font-size:20px;margin:32px 0 10px}
+.tb article p{margin:14px 0;max-width:none}
+.tb article .lead{font-size:20px}
+.tb article ul,.tb article ol{padding-left:22px;margin:14px 0}
+.tb article li{margin:9px 0}
+.tb article code{font:.9em ui-monospace,Consolas,monospace;background:#e7e9e5;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.tb article pre{background:var(--ink);color:#fff;padding:16px 18px;border-radius:5px;overflow-x:auto;line-height:1.5}
+.tb article pre code{background:none;padding:0;overflow-wrap:normal}
+.tb article table{border-collapse:collapse;width:100%;margin:18px 0}
+.tb article th,.tb article td{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}
+@container (max-width:560px){.tb article td,.tb article th{display:block;border:0;padding:3px 0}.tb article tr{display:block;border-bottom:1px solid var(--line);padding:10px 0}}
+
+/* The logos of Discord and the channels, from Font Awesome's free font of brands */
+@font-face{font-family:"Trailbrake Logos";src:url(logos.woff2) format("woff2");font-display:block}
+.tb .logo{font:400 1.2em/1 "Trailbrake Logos";margin-right:.5em}
+.tb .btn:has(.logo),.tb .follow a{display:inline-flex;align-items:center}
+.tb .follow{gap:10px}
+.tb .follow a{text-decoration:none;border:1.5px solid rgba(255,255,255,.35);border-radius:5px;padding:9px 14px}
+.tb .follow a:hover,.tb .follow a:focus-visible{border-color:#fff;background:rgba(255,255,255,.08)}
+@container (max-width:560px){.tb .btn{padding:13px 16px}}
+
+/* A track's picture with its map in the corner */
+.tb .shot{position:relative}
+.tb .map{position:absolute;right:10px;top:10px;width:34%;height:auto;padding:8px;background:rgba(22,22,34,.62);border-radius:5px;box-sizing:border-box}
+.tb .map .road{fill:none;stroke:#fff;stroke-width:3.4;stroke-linejoin:round}
+.tb .map .line{stroke:var(--signal);stroke-width:4}
+.tb figcaption .facts{font-weight:600;color:var(--ink);font-size:15px}
+
+/* Pictures with a film in them, and the features beside their screen */
+.tb .film{position:relative;display:block}
+.tb .film .play{position:absolute;left:14px;bottom:14px;padding:9px 14px;border-radius:5px;background:var(--signal);color:var(--ink);font-weight:700;font-size:15px}
+.tb .film .play:before{content:"";display:inline-block;margin-right:9px;border:solid transparent;border-width:6px 0 6px 10px;border-left-color:currentColor}
+.tb .film:hover .play,.tb .film:focus-visible .play{background:#fff;color:var(--ink)}
+.tb a:focus-visible,.tb video:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.tb :is(.top,.hero,.cast,.join) :is(a,video):focus-visible{outline-color:var(--signal)}
+.tb .coach>video,.tb .cast video{display:block;width:100%;aspect-ratio:16/9;background:var(--ink)}
+.tb .cast{margin-top:84px;padding:72px 0;background:var(--ink);color:#fff}
+.tb .cast .lead{color:#c9cbd2}
+.tb .cast .film,.tb .cast video{margin-top:32px}
+.tb .cast img{aspect-ratio:16/9;object-fit:cover}
+.tb .points{list-style:none;margin:30px 0 0;padding:0;display:grid;gap:22px 28px}
+.tb .points b{display:block;font-size:19px}.tb .points span{color:#c9cbd2}
+.tb .features{margin-top:30px;display:grid;gap:28px}
+.tb .features ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.tb .features li{border-bottom:1px solid var(--line)}
+.tb .features li>a,.tb .features li>div:not(#stage){display:block;padding:12px 14px;text-decoration:none;border-left:4px solid transparent}
+.tb .features li>a:hover{background:#eceeea}
+.tb .features a[aria-current]{border-left-color:var(--signal);background:#eceeea}
+.tb .features li b{display:block}
+.tb .features li a b:after{content:"";display:inline-block;margin-left:9px;border:solid transparent;border-width:5px 0 5px 8px;border-left-color:var(--signal)}
+.tb .features li span{display:block;color:var(--soft);font-size:16px;line-height:1.45}
+.tb #stage video{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--ink)}
+.tb li #stage{padding:4px 0 16px}
+@container (min-width:620px){.tb .points{grid-template-columns:repeat(3,1fr)}}
+@container (min-width:940px){
+ .tb .features{grid-template-columns:7fr 5fr;gap:44px;align-items:start}
+ .tb #stage{position:sticky;top:24px}
+}
+
+/* Practising with an AI agent */
+.tb .ai{margin-top:84px;padding:72px 0;background:var(--signal)}
+.tb .ai h2{font-size:clamp(36px,7.4cqi,84px);max-width:none}
+.tb .ai .lead{color:var(--ink);font-size:20px;max-width:52ch}
+.tb .ai+.cast{margin-top:0}
+.tb .ai .play{background:var(--ink);color:#fff}
+.tb .coach{margin-top:32px;display:grid;gap:24px;align-items:center}
+.tb .chat{background:var(--paint);border-radius:8px;padding:22px 24px;display:grid;gap:14px}
+.tb .chat b{display:block;font-size:14px;color:var(--soft)}
+.tb .chat .you{font-weight:700}
+.tb .ai .note{margin-top:20px;font-size:16px;max-width:none}
+.tb .more-cars{margin-top:44px}
+@container (min-width:940px){.tb .coach{grid-template-columns:7fr 5fr;gap:32px}}
+
+/* What is built from scratch, in words */
+.tb .own{list-style:none;margin:36px 0 0;padding:0;display:grid;gap:28px}
+.tb .own li{border-top:4px solid var(--signal);padding-top:14px}
+.tb .own b{display:block;font:900 24px/1.15 "Trailbrake Sans",system-ui,sans-serif;letter-spacing:-.015em}
+.tb .own span{display:block;margin-top:8px;color:var(--soft)}
+.tb #scratch h2{font-size:clamp(36px,7.4cqi,84px);max-width:none}
+@container (min-width:620px){.tb .own{grid-template-columns:1fr 1fr}}
+@container (min-width:940px){.tb .own{grid-template-columns:repeat(4,1fr)}}
+
+/* The page on which one drives */
+.tb .drive{padding:20px 0 72px}
+.tb .drive h1{font-size:clamp(28px,3.4cqi,38px)}
+.tb .drive .lead{margin:6px 0 0;max-width:none}
+.tb .stand{position:relative;aspect-ratio:16/9;background:var(--ink);color:#fff;margin:0 auto;max-width:max(480px,calc((100vh - 230px)*16/9))}
+.tb .stand canvas{display:block;width:100%!important;height:100%!important;outline:0}
+.tb .stand canvas:focus-visible{outline:3px solid var(--signal);outline-offset:3px}
+.tb .stand:fullscreen{max-width:none;aspect-ratio:auto}
+.tb .stand:fullscreen canvas{outline:0}
+.tb .drive [hidden]{display:none!important}
+.tb .cover{position:absolute;inset:0}
+.tb .cover img,.tb .cover video{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 70%}
+.tb .cover:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(22,22,34,.94) 0,rgba(22,22,34,.6) 30%,rgba(22,22,34,0) 60%)}
+.tb .ask{position:absolute;z-index:1;inset:auto 0 0;padding:28px;display:grid;gap:12px;justify-items:start}
+.tb .ask .btn{border:0;font:700 20px/1.3 "Trailbrake Sans",system-ui,sans-serif;padding:16px 28px;cursor:pointer}
+.tb .ask progress{width:100%;height:10px;accent-color:var(--signal)}
+.tb .head{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:16px}
+.tb .head .btn{font:700 16px/1.3 "Trailbrake Sans",system-ui,sans-serif;border:0;cursor:pointer;flex:none}
+.tb #news{min-height:26px;margin-top:14px;font-weight:700;max-width:none}
+.tb .drive button:focus-visible{outline:3px solid var(--signal);outline-offset:3px}
+.tb .drive .split{margin-top:44px}
+.tb .drive .small{margin-top:44px;font-size:15px;color:var(--soft)}
+.tb kbd{display:inline-block;min-width:28px;padding:2px 8px;border:1px solid var(--line);border-bottom-width:3px;border-radius:5px;background:#fff;color:var(--ink);font:700 14px/1.4 "Trailbrake Sans",system-ui,sans-serif;text-align:center}
+
+/* The ways to it from the start page */
+.tb .try{display:block;max-width:340px;margin-top:24px;border-radius:8px;overflow:hidden;background:var(--paint);color:var(--ink);text-decoration:none;box-shadow:0 10px 34px rgba(0,0,0,.45)}
+.tb .try .shot{display:block;overflow:hidden}
+.tb .try img{aspect-ratio:16/9;object-fit:cover;transition:transform .35s}
+.tb .try .say{display:block;padding:12px 16px 14px;font-size:15px;line-height:1.4;color:var(--soft)}
+.tb .try b{display:block;font:900 20px/1.25 "Trailbrake Sans",system-ui,sans-serif;letter-spacing:-.015em;color:var(--ink)}
+.tb .disc{position:absolute;inset:0;margin:auto;width:64px;height:64px;border-radius:50%;background:var(--signal);transition:background .2s}
+.tb .disc:before{content:"";position:absolute;left:25px;top:20px;border:solid transparent;border-width:12px 0 12px 19px;border-left-color:var(--ink)}
+.tb .try:hover .disc,.tb .try:focus-visible .disc{background:#fff}
+.tb .try:hover img,.tb .try:focus-visible img{transform:scale(1.04)}
+.tb .now{position:absolute;inset:0}
+.tb .now .play{position:absolute;left:14px;bottom:14px;padding:9px 14px;border-radius:5px;background:var(--signal);color:var(--ink);font-weight:700;font-size:15px}
+.tb .now .play:before{content:"";display:inline-block;margin-right:9px;border:solid transparent;border-width:6px 0 6px 10px;border-left-color:currentColor}
+.tb .now:hover .play,.tb .now:focus-visible .play{background:#fff}
+@container (min-width:940px){.tb .try{position:absolute;right:24px;bottom:275px;width:300px;margin:0}}
+@container (min-width:1190px){.tb .try{bottom:122px}}
+@media (prefers-reduced-motion:reduce){.tb .try img{transition:none}.tb .try:hover img,.tb .try:focus-visible img{transform:none}}
+@media (hover:none) and (pointer:coarse){.tb .try,.tb .now{display:none!important}}

@@ -39,6 +39,9 @@ if [ "${1:-}" != --no-rules ]; then
     [ "${1:-}" != --rules ] || exit 0
 fi
 $wine $made/tools/layout.exe || fail "the structs of the backend's interface"
+# The agent's program finds what is beside it, and its answer is one line.
+overview='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"overview"}}'
+$wine $made/Trailbrake/program/TrailbrakeAgent.exe <<< "$overview" 2> /dev/null | grep -q '"id":1.*Falkenbruchring' || fail "the agent's program"
 sim/same_hashes.sh bazel-bin/simlab/simlab "$made/work/simlab"
 "$made/work/physics" check
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool "$made/work/replay_tool"
@@ -75,11 +78,12 @@ cp "$folder/settings.txt" "$made/settings-before.txt"
 mkdir "$folder/cars"
 cp content/cars/roadster.car "$folder/cars/mine.car"
 echo nonsense > "$folder/cars/roadster.model"
-# The script switches ABS and traction control.
-drives --script aids --frames 1425 --car "Z:${folder//\//\\}\\cars\\mine.car" ||
+# The script switches ABS and traction control. VR finds no software for a headset here, and the drive goes on.
+drives --script aids --frames 1425 --vr --car "Z:${folder//\//\\}\\cars\\mine.car" ||
     { cat "$log" >&2; fail "the drive ended with $?"; }
 grep -q "settings.txt, line 2: .rumble. needs a number" "$log" || fail "the log doesn't tell a wrong line of the settings"
 grep -q "cars.roadster.model can't be used" "$log" || fail "the model beside the car wasn't found"
+grep -q "No VR: there is no software for a headset" "$log" || fail "OpenXR's loader isn't there or can't say that there is no headset"
 cmp "$folder/settings.txt.damaged" "$made/settings-before.txt" || fail "there is no copy of the damaged settings"
 for line in "rumble = 100" "mouse_speed = 150"; do
     grep -qx "$line" "$folder/settings.txt" || fail "\"$line\" isn't in the settings"

@@ -60,7 +60,7 @@ impl Value {
     }
 
     /// Its name in a setup, such as `front_axle.anti_roll`.
-    fn path(self) -> String {
+    pub fn path(self) -> String {
         let (section, name) = self.field();
         format!("{section}.{name}")
     }

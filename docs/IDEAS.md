@@ -9,7 +9,7 @@ Noted on 2026-12-26, in the order that was proposed. Those three were being plan
 1. **Shared best laps and ghosts.** A table for each track and car, and the ghost of somebody just ahead to race against.
    - A server could drive each lap again and refuse a made-up time, since the same version gives the same result from the same inputs. But a kept lap holds the car's path and not its inputs ([M2-TIME-TRIAL.md](M2-TIME-TRIAL.md)), so a lap that is sent in would need its recording too.
    - It needs a service that always runs, and rules for names, personal data and what happens to times when the physics changes.
-2. **Race weekends and championships.** Practice, qualifying and a race, then points over several races, alone or on a server. It builds on the race rules.
+2. **Race weekends and championships.** Practice, qualifying and a race, then points over several races, alone or on a server. It builds on the race rules. [RACE-WEEKENDS.md](RACE-WEEKENDS.md) is the plan for the weekends, and leaves the championships for later.
 3. **Races with several classes.** Faster and slower cars together. The opponents have to learn to pass and to let by, and blue flags matter more.
 4. **Longer races with strategy.** Fuel, pit stops and a choice of tyres. It needs pit lanes, so a new track should leave room for one.
 5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished.
@@ -47,6 +47,37 @@ Tried on 2026-12-27 with throwaway shaders, and put off by the owner. [GT3-EXTRA
 - **Only the lamps of the car in the picture light the road.** Those of four cars took 0.6 ms more. Without shadows of their own, their light goes through cars and fences.
 - **In one trial, faint rings showed in the lamps' light,** where the picture is darkest.
 - **A deep night is much more work:** lamps along the track, lit pits and stands, light of all cars, glare, and a picture that adapts to the dark.
+
+## Sharp only where the eye looks, in VR
+
+Noted on 2026-12-28, after a tester with a Bigscreen Beyond 2e, which has eye tracking, brought it up. [VR.md](VR.md) leaves it out, and VR itself comes first.
+
+- **Four pictures instead of two (quad views):** each eye gets a coarse one of everything and a small sharp one where it looks. The headset's software joins them.
+- **It may not gain much.** By calculation, both eyes take an RTX 3080 4.4 ms at Medium, in the median of a lap, of the 11.1 that a frame has at 90 Hz. It saves pixels, but the world is drawn four times instead of twice. Weaker cards and very high resolutions would gain most. So measure normal VR first.
+- **What it needs:** two more passes, and trees, haze and reflections that match in both pictures of an eye, or else the edge between them shows.
+- **On Windows it may need an add-on,** which the player installs or the game brings along. The second would be one more library for the owner to allow. [Quad-Views-Foveated](https://github.com/mbucchia/Quad-Views-Foveated) says that it takes Vulkan and, [through SteamVR, this headset](https://github.com/mbucchia/Quad-Views-Foveated/wiki/Using-Eye-Tracking). Nobody has tried it with the game.
+- **Only a tester can judge it,** since we have no headset with eye tracking.
+- **Effort:** roughly 1 to 3 hours for an agent once VR works, which is a guess, and the tester's time.
+
+## 24 players on a server
+
+Noted on 2026-12-28, when the owner asked how many people one machine can hold, and what 24 places instead of 12 would change. Measured that day on a Linux machine with 4 cores, with scripted players in the GT3 on the Rabenkamm and a throwaway patch for 24 places. No input came too late, and nobody was lost.
+
+| Servers | People | Computer's cars | Load |
+|---|---|---|---|
+| 1 with 12 places | 12 | 0 | 25 to 28% of a core |
+| 1 with 24 places | 24 | 0 | 40% of a core |
+| 4 with 12 places, all on one core | 48 | 0 | 47% of that core |
+| 2 with 24 places, all on one core | 48 | 0 | 45% of that core |
+| 19 with 12 places | 19 | 209 | the whole machine about 90%, scripted players included |
+| 9 with 24 places | 9 | 207 | the whole machine about 88%, scripted players included |
+
+- **It doesn't get more people onto a machine.** Where servers share a core, a person takes about 1% of it, with 12 places or 24. So 4 cores should hold about 200 people either way and be about half busy. That is worked out from 48 on one core and not tried, and it counts only the processor: 200 people would get about 80 Mbit/s with 12 places, and 130 with 24. The reason for 24 would be larger races.
+- **It sends more.** Each player gets 83 kB/s instead of 49, so a full server sends 16 Mbit/s instead of 5.
+- **The computer's drivers cost more than twice as much:** 31% of a core for a server with 24 cars, and 14% for one with 12. Beginning such a race holds the server up for about 0.18 s instead of 0.09.
+- **What it needs:** the news in two packets, since 23 other cars take 1.9 kB and a packet has at most 1.2; a count of cars with more than 4 bits; a turn for each of 24 players and 4 broadcasters among the 32 ticks, where there are 16 turns now; `MOST_CARS` above 16 in `sim/race` and `sim/stewards`; 24 liveries, where there are 13 now; and room for 24 names in the tables.
+- **Not known yet:** the load with a real network card, since the scripted players ran on the same machine; how 24 cars race; whether every start has room for a grid of 192 m; and whether a player's computer keeps up with 23 other cars, both in physics and in drawing.
+- **For the next measurement:** the scripted players take more of the processor than the server does. With looks at the socket every 3 ms instead of 0.7, they took less than half as much, and the server's load fell only from 28 to 25% of a core.
 
 ## A road that isn't perfectly smooth
 

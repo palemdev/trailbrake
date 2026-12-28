@@ -15,8 +15,9 @@ layout(location = 0) out vec4 out_colour;
 layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass, 3 leaves
 
 void main() {
-    float far = length(place);
-    vec3 direction = place / max(far, 1e-6);
+    vec3 seen_from = place - frame.viewer.xyz;
+    float far = length(seen_from);
+    vec3 direction = seen_from / max(far, 1e-6);
     // These compare neighbouring pixels, so they come before anything that differs from one to the next.
     float size = length(world_normal);
     vec3 normal = size > 0.0 ? world_normal / size : -direction;

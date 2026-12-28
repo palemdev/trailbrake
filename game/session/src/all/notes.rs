@@ -9,7 +9,8 @@ use trace::{Sample, Sampler, EVERY};
 use super::practice::PracticeNote;
 use super::tape::Jump;
 
-/// For 10 s without anybody fetching them, with some room for walls.
+/// For 10 s without anybody fetching them, with some room for walls. As many again are for the piece of an
+/// exercise.
 const MOST_SAMPLES: usize = 700;
 /// For what isn't a sample.
 const ROOM: usize = 100;
@@ -24,10 +25,17 @@ pub enum Note {
     Sample { sample: Sample, is_break: bool },
     /// It ended with the sample before this note.
     Lap(Lapped),
+    /// A lap begins, right after the note of the one before if that got a time.
+    Begun,
     /// The car hit a wall, however lightly.
     Hit(Hit),
-    /// About an exercise. While one runs there are no other notes, so its attempts are neither in the drive nor laps.
+    /// About an exercise. While one runs, this and `Piece` are all the notes, so its attempts are neither in the drive nor
+    /// laps.
     Practice(PracticeNote),
+    /// Of a drive through the piece of an exercise: the first one, and each attempt while the driver has the car. Its time is
+    /// in ticks since the start of the piece, and one with 0 begins another drive. They end before the note that says how it
+    /// went. `is_break` says that some are lost.
+    Piece { sample: Sample, is_break: bool },
 }
 
 /// What came within a tenth of a second is one hit.
@@ -139,6 +147,7 @@ impl Notebook {
             }
         }
         if matches!(laps.lap, Lap::Timed { ticks: 0, .. }) {
+            self.fresh.push(Note::Begun);
             self.forget_the_lap();
         }
     }
@@ -176,32 +185,40 @@ impl Notebook {
 pub(super) struct Mailbox {
     notes: Vec<Note>,
     samples: usize,
+    of_piece: usize,
     /// A sample was thrown away, and none came after it.
     has_gap: bool,
+    /// The same for those of a piece.
+    has_gap_in_piece: bool,
 }
 
 impl Mailbox {
     pub(super) fn new() -> Mailbox {
-        Mailbox { notes: Vec::with_capacity(MOST_SAMPLES + ROOM), samples: 0, has_gap: false }
+        Mailbox { notes: Vec::with_capacity(2 * MOST_SAMPLES + ROOM), samples: 0, of_piece: 0, has_gap: false, has_gap_in_piece: false }
     }
 
     /// Takes them out of `fresh`. If nobody fetches them, samples are lost first, and laps last.
     pub(super) fn put(&mut self, fresh: &mut Vec<Note>) {
         for note in fresh.iter() {
+            let others = self.notes.len() - self.samples - self.of_piece;
             match *note {
+                Note::Sample { .. } if self.samples >= MOST_SAMPLES => self.has_gap = true,
+                Note::Piece { .. } if self.of_piece >= MOST_SAMPLES => self.has_gap_in_piece = true,
                 Note::Sample { sample, is_break } => {
-                    if self.samples >= MOST_SAMPLES {
-                        self.has_gap = true;
-                        continue;
-                    }
                     self.samples += 1;
                     self.notes.push(Note::Sample { sample, is_break: is_break || self.has_gap });
                     self.has_gap = false;
                 }
+                Note::Piece { sample, is_break } => {
+                    self.of_piece += 1;
+                    // What was lost before a drive began isn't missing in it.
+                    self.notes.push(Note::Piece { sample, is_break: is_break || (self.has_gap_in_piece && sample.time > 0) });
+                    self.has_gap_in_piece = false;
+                }
                 // Many of them mustn't leave a lap without room.
-                Note::Hit(_) if self.notes.len() - self.samples >= ROOM / 2 => {}
+                Note::Hit(_) if others >= ROOM / 2 => {}
                 other => {
-                    if self.notes.len() - self.samples < ROOM {
+                    if others < ROOM {
                         self.notes.push(other);
                     }
                 }
@@ -219,11 +236,12 @@ impl Mailbox {
     pub(super) fn swap(&mut self, empty: &mut Vec<Note>) {
         std::mem::swap(&mut self.notes, empty);
         self.samples = 0;
+        self.of_piece = 0;
     }
 }
 
 /// Outside the lock, since it may take memory.
 pub(super) fn emptied(notes: &mut Vec<Note>) {
     notes.clear();
-    notes.reserve(MOST_SAMPLES + ROOM);
+    notes.reserve(2 * MOST_SAMPLES + ROOM);
 }

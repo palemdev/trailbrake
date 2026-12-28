@@ -1,0 +1,41 @@
+#!/usr/bin/python3 -I
+"""Shows the rehearsal of the website, which only its machine can reach: tools/website/deploy --look starts it.
+
+    look PORT COMMAND...    COMMAND leads to the machine. Each file is asked from the web server there.
+"""
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class Through(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if not all(sign.isalnum() or sign in "/._-" for sign in path):
+            self.send_error(400)
+            return
+        asked = f"curl -s -i --max-time 30 'http://127.0.0.1:8089{path}'"
+        answer = subprocess.run([*sys.argv[2:], asked], capture_output=True).stdout
+        head, _, body = answer.partition(b"\r\n\r\n")
+        lines = head.decode("latin-1").split("\r\n")
+        if len(lines[0].split()) < 2:
+            self.send_error(502, "The web server there doesn't answer")
+            return
+        self.send_response(int(lines[0].split()[1]))
+        for line in lines[1:]:
+            name, _, value = line.partition(": ")
+            if name.lower() in ("content-type", "content-security-policy", "content-encoding", "location"):
+                self.send_header(name, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+print(f"The rehearsal is at http://localhost:{sys.argv[1]} until Ctrl+C.", flush=True)
+try:
+    ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Through).serve_forever()
+except KeyboardInterrupt:
+    pass

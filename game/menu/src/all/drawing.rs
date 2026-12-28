@@ -10,8 +10,8 @@ use tb_types::Quad;
 const SWITCH: (f64, f64) = (44.0, 22.0);
 
 impl Menu {
-    /// The page, and what darkens the picture behind it. `size` is the window's, and `top` is how much of it is taken by
-    /// a notice above, all in pixels.
+    /// The page, and what darkens the picture behind it. `size` is the window's, or the middle's of three monitors, and `top`
+    /// is how much of it is taken by a notice above, all in pixels. Places count from its corner.
     ///
     /// What the pointer hits goes by the last call.
     pub fn quads(&mut self, page: &Page, size: (u32, u32), top: f64) -> Vec<Quad> {
@@ -20,10 +20,13 @@ impl Menu {
         let page = readable(page);
         let focused = self.focused(&page);
         let view = self.view(&page);
-        let mut canvas = Canvas::new(&self.sheet, self.letters, size.0 as f64, size.1 as f64);
-        let window = canvas.window();
+        let canvas = Canvas::new(&self.sheet, self.letters, size.0 as f64, size.1 as f64);
+        let mut quads = Vec::new();
         if page.darkness > 0.0 {
-            canvas.fill(window, [0.0, 0.0, 0.0, clamp_finite(page.darkness, 0.0, 1.0) as f32]);
+            // The canvas would cut it off at the middle monitor's edges.
+            let (left, right) = (self.beside.0 as f32, self.beside.1 as f32);
+            let darkness = [0.0, 0.0, 0.0, clamp_finite(page.darkness, 0.0, 1.0) as f32];
+            quads.push(Quad::plain(-left, 0.0, left + size.0 as f32 + right, size.1 as f32, darkness));
         }
         let place = layout(&canvas, &page, &view);
         self.first = place.first;
@@ -39,7 +42,8 @@ impl Menu {
         let item = focused.map(|place| &page.items[place]);
         drawing.help(item);
         drawing.hints();
-        drawing.canvas.into_quads()
+        quads.extend(drawing.canvas.into_quads());
+        quads
     }
 }
 

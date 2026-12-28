@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "coach",
+    deps = [
+        "//game/store",
+        "//sim/car_file",
+        "//text:tb_text",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":coach",
+    proved = False,
+)

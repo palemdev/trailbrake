@@ -294,9 +294,9 @@ impl<'a> Canvas<'a> {
     }
 
     /// How much wider a text gets by this character, in pixels. All of `face`'s sizes have it, or a question mark.
-    pub fn width_of_letter(&self, code: u8, capital: f64) -> f64 {
+    pub fn width_of_letter(&self, letter: char, capital: f64) -> f64 {
         match self.style("", capital) {
-            Some(style) => advance(&style, code),
+            Some(style) => advance(&style, face::code_of(letter)),
             None => 0.0,
         }
     }
@@ -327,8 +327,9 @@ impl<'a> Canvas<'a> {
             Align::Right => x - width,
         };
         let measures = style.size.measures;
-        for &code in text.as_bytes() {
-            if let Some(cell) = style.size.cell(shown(code)) {
+        for letter in text.chars() {
+            let code = face::code_of(letter);
+            if let Some(cell) = style.size.cell(code) {
                 let place = area(
                     at + style.stretch * measures.bearing(),
                     y - style.stretch * measures.capital,
@@ -352,7 +353,8 @@ impl<'a> Canvas<'a> {
 }
 
 fn has_all(size: &Size, text: &str) -> bool {
-    for &code in text.as_bytes() {
+    for letter in text.chars() {
+        let code = face::code_of(letter);
         if code != b' ' && size.cell(code).is_none() {
             return false;
         }
@@ -360,14 +362,9 @@ fn has_all(size: &Size, text: &str) -> bool {
     true
 }
 
-/// The drawing for a character. One that has none becomes a question mark.
-pub(super) fn shown(code: u8) -> u8 {
-    if code >= face::FIRST && code <= face::LAST || code == b' ' { code } else { b'?' }
-}
-
 fn advance(style: &Style<'_>, code: u8) -> f64 {
     let measures = style.size.measures;
-    match style.size.cell(shown(code)) {
+    match style.size.cell(code) {
         Some(cell) => style.stretch * (cell.width as f64 + 2.0 * measures.bearing()),
         None => style.stretch * measures.space(),
     }
@@ -375,8 +372,8 @@ fn advance(style: &Style<'_>, code: u8) -> f64 {
 
 fn width_of(style: &Style<'_>, text: &str) -> f64 {
     let mut width = 0.0;
-    for &code in text.as_bytes() {
-        width += advance(style, code);
+    for letter in text.chars() {
+        width += advance(style, face::code_of(letter));
     }
     width
 }

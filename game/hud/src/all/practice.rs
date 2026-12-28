@@ -2,7 +2,7 @@
 //! the attempts below it, and at the top in the middle what happens next or how it went.
 
 use super::gauges::{self, share, AMBER, CORNER, GREEN, INK, LABEL, MARGIN, PAD, PANEL, QUIET, RED, TRACK};
-use super::laps;
+use super::{laps, race};
 use super::race_view::between;
 use canvas::{clock, difference, fixed, Align, Canvas, Colour, Grid, NO_TIME};
 use tb_types::ControlInput;
@@ -13,6 +13,8 @@ pub struct Practice {
     pub stage: PracticeStage,
     /// Of the present attempt, or of the last one until the next begins.
     pub number: u32,
+    /// By how many ticks the driver is behind the ghost, and below 0 ahead. It has room once the lamps are gone.
+    pub gap: Option<f64>,
     /// What the present or the next attempt is compared with.
     pub best: Option<Passage>,
     pub last: Attempt,
@@ -87,7 +89,7 @@ pub(super) fn middle_bottom(practice: &Practice) -> f64 {
     match practice.stage {
         PracticeStage::LeadIn { .. } => MARGIN + LEAD_HEIGHT,
         PracticeStage::Driving { ticks } if ticks < GREEN_FOR => MARGIN + LAMPS_HEIGHT,
-        PracticeStage::Driving { .. } => 0.0,
+        PracticeStage::Driving { .. } => practice.gap.map_or(0.0, |_| MARGIN + race::GAP_HEIGHT),
         PracticeStage::Over => MARGIN + RESULT_HEIGHT,
     }
 }
@@ -111,7 +113,11 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlIn
             let (grid, width) = between(canvas, LAMPS_HEIGHT, scale);
             lamps(canvas, &grid, width, LAMPS, GREEN);
         }
-        PracticeStage::Driving { .. } => {}
+        PracticeStage::Driving { .. } => {
+            if let Some(gap) = practice.gap {
+                race::draw_gap(canvas, &race::compared(gap), scale);
+            }
+        }
         PracticeStage::Over => result(canvas, &practice.last, scale),
     }
 }

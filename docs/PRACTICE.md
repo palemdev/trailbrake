@@ -1,6 +1,6 @@
 # Practice: the same corner again and again
 
-Status: a plan of 2026-12-27, reviewed by four independent reviewers, whose findings are worked in. The owner's decisions of that day are in section 7. The first part was begun on 2026-12-28. Steps 1 and 2 are written on the branch `practice`, which makes the first version to try. The second part waits for the second track, the race rules and the touring car.
+Status: a plan of 2026-12-27, reviewed by four independent reviewers, whose findings are worked in. The owner's decisions of that day are in section 7. The first part was begun on 2026-12-28. All its four steps are in `main` since that day. The closer plan for the second part is [PRACTICE-AGENT.md](PRACTICE-AGENT.md).
 
 ## Overview
 
@@ -184,7 +184,7 @@ The bar of the player gets "Practise from here" and "Until here", at the moments
 
 ### Second part, in outline
 
-It gets a closer plan before it begins.
+[PRACTICE-AGENT.md](PRACTICE-AGENT.md) is the closer plan, and holds where it says something else.
 
 **An exercise is a file** in the format of the other data files. It holds track, car, setup, tyres, aids, start, end, opponents, what varies from attempt to attempt, the goal, and what happens once it is reached. A start is one of two things:
 
@@ -212,10 +212,10 @@ It gets a closer plan before it begins.
 | Step | What | Shown by |
 |---|---|---|
 | 1. Lead-in and handover | `sim/exercise`, the mode, the `Lead`, filter and shifter. Start and end from a drive. The rules for a steering wheel. | The tests below, and the time of a tick as before |
-| 2. On the display | The control, lamps, marks, time, key speeds, list, page in the pause. **First test version.** | A scripted exercise in `game/check.sh` with `--fast`: enter, fail, restart, pause, end. Then a lap still counts and the film is still there. It extends `laps` and is no part of its own. |
+| 2. On the display | The control, lamps, marks, time, key speeds, list, page in the pause. **First test version.** | A scripted exercise in `game/check.sh` with `--fast`: enter, fail, restart, pause, end. Then a lap still counts and the film is still there. It is the part `exercise`. |
 | 3. Ghost and gap | Best attempt, and before it the first drive through. **Second test version.** | Tests in `game/laps` |
 | 4. From a kept lap or a watched drive | The buttons in the bar, the lap's setup, the trial without a picture. **Third test version.** | The measurement of section 1 again, now in `simlab` and with laps of people |
-| 5 and later | The second part, after its closer plan | |
+| 5 and later | The second part, in [PRACTICE-AGENT.md](PRACTICE-AGENT.md) | |
 
 **Tests of step 1,** all without a window:
 
@@ -234,10 +234,9 @@ What an observer adds, such as the angle of the wheels in the picture, isn't par
 
 - A place that jumps by more than 5 m in a tick counts as off the track.
 - The end point is the furthest place that the car got to in the first drive through, which is where it is unless it rolled back. So the first drive's time follows the same rule as all others.
-- The first attempt that is done takes the place of the first drive as the best, also if it is slower.
+- The first attempt that is done takes the place of the first drive as the best, also if it is slower. Not so if the computer drove first, as after "Faster": then its time stays the one to beat.
 - In the drive's film an exercise takes no time, so that it doesn't push out what was driven before.
 - A tick takes 5.7 microseconds with and without it, and the one in which the button is pressed about 9 more (stock Rust, 2026-12-28).
-- Ghosts need the samples of attempts, which come with step 3.
 
 **Step 2 as built,** where it says more than the plan above:
 
@@ -245,9 +244,27 @@ What an observer adds, such as the angle of the wheels in the picture, isn't par
 - The marks are in one panel with the lamps, at the top in the middle: white for the car, and amber for the driver.
 - While one drives, the key values of the best attempt stand at the top left, to be beaten. A failed attempt shows no difference in its speeds, since it ended somewhere else.
 - The switches of the aids and F5 refuse with a word, and the setup is off in the pause. The settings still take the aids, and they count after the exercise.
-- What becomes of a session's notes, and the list, is in `game/telling/src/all/practice.rs`. The scripted exercise is `--script practice`, and takes about 10 s in the part `laps`. That the film of the drive goes on where it stopped is shown by two tests: `the_drive_stands_still_meanwhile` in the session, and `a_film_leaps_where_the_car_did` in `game/laps`.
+- What becomes of a session's notes, and the list, is in `game/telling/src/all/practice.rs`. The scripted exercise is `--script practice`, and takes about 10 s in the part `exercise`. That the film of the drive goes on where it stopped is shown by two tests: `the_drive_stands_still_meanwhile` in the session, and `a_film_leaps_where_the_car_did` in `game/laps`.
 
-**Before step 4,** find out whether a lap's or drive's recording can give its exact state. Recordings have every input, so this would be exact like a start by the button, as long as physics and track are the same and the recording is still there. The estimate would then only serve the others.
+**Step 3 as built,** where it says more than the plan above:
+
+- The rules in `sim/exercise` say which attempt becomes the best one, and the ghost goes by that. If samples of that one are lost, there is no ghost rather than another one.
+- Only the best attempt's path is kept, and nothing of it is a file.
+- The gap shows once the green lamps are gone, 0.6 s after the handover, and goes as the attempt ends, when the result takes its place.
+- As with laps, the ghost rolls on for 1 s after its end point, and is hard to see near the player's car. The switch "Ghost" is that of laps, and the gap stays without it.
+- If the first drive wasn't clean, there is no ghost until an attempt is done.
+
+**Step 4 as built,** where it differs from the plan above:
+
+- **It is exact, and no estimate.** The recording of a drive has every input, so the game drives it again without a picture, and the button of the exercise is pressed at the two moments that were chosen. All the rules of an exercise in a drive hold by that. `game/session/src/all/lesson.rs` does it, on a thread of its own.
+- **Measured with laps of the owner** (2026-12-28): a piece of 5 s was looked for every 2 s around a lap of the Möwenkai and one of the Rabenkamm. All 91 were found, in 1.7 s at most, in a drive of 6 minutes. It takes 3 to 5 microseconds for each tick of the drive, so 10 to 20 s after an hour of driving.
+- **Without a recording there is no exercise,** and the player reads why. The game keeps the last 100 drives. The estimate from the path alone, with its limits of 0.5 m, 1 m/s and 3°, isn't built. Whether anybody misses it is still to be decided.
+- The bar has a line "Practise" with "From here", "Until here", "0.1 s back" and "0.1 s on". The last two also stop the film. The slider keeps its 2 s in the pause.
+- It works from the start screen as well, and the drive begins with the exercise then.
+- The first drive through the piece is the ghost, as after the button in a drive.
+- The car, its setup and its aids are those of the recorded drive, and the player's own car is back once the exercise is over. In the new recording both changes are reloads.
+- A pause writes out what there is of a recording, so the last second of a drive can be practised too.
+- What the recording can't say is what the hands were doing: the filter goes on from where a wheel and pedals would have been, and a shift by hand less than 3 s before the start doesn't hold the automatic back.
 
 Steps 1 and 2 touch `game/session` and `game/hud`, where the race rules are being worked on too. `types` belongs to all packages. So look at those branches before the start, and merge early.
 

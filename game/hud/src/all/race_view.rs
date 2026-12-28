@@ -47,6 +47,8 @@ pub struct RaceView {
     pub is_see_through: bool,
     /// The player's, all together in s.
     pub penalty: u32,
+    /// The player's incident points, and how many are too many. `None` if they aren't counted.
+    pub points: Option<(u32, u32)>,
     pub dots: Vec<Dot>,
 }
 
@@ -54,6 +56,8 @@ pub struct RaceView {
 pub const LAMPS: u32 = 5;
 
 const HEIGHT: f64 = 195.0;
+/// How much more it is with points.
+const POINTS: f64 = 25.0;
 /// Heights of capitals.
 const PLACE: f64 = 44.0;
 const OF: f64 = 20.0;
@@ -75,7 +79,7 @@ const ARROW: f64 = 30.0;
 pub(super) fn draw(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, has_arrows: bool, scale: f64) {
     panel(canvas, view, times, scale);
     if view.is_see_through {
-        see_through(canvas, scale);
+        see_through(canvas, height(view), scale);
     }
     lights(canvas, view.lights, scale);
     if !has_arrows {
@@ -109,9 +113,18 @@ pub(super) fn gap(gap: Option<f64>) -> (String, Colour) {
     (text, colour)
 }
 
+fn height(view: &RaceView) -> f64 {
+    HEIGHT + if view.points.is_some() { POINTS } else { 0.0 }
+}
+
+/// Amber from half of the points on that are too many.
+fn points((points, limit): (u32, u32)) -> (String, Colour) {
+    (format!("{}/{}", points.min(999), limit.min(999)), if points.saturating_mul(2) >= limit { AMBER } else { INK })
+}
+
 fn panel(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, scale: f64) {
     let grid = Grid { x: scale * MARGIN, y: scale * MARGIN, scale };
-    canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, HEIGHT), scale * CORNER, PANEL);
+    canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, height(view)), scale * CORNER, PANEL);
     let (left, right) = (grid.across(PAD), grid.across(laps::WIDTH - PAD));
     canvas.text(left, grid.down(33.0), Align::Left, scale * LABEL, "PLACE", QUIET);
     if view.penalty > 0 {
@@ -132,7 +145,9 @@ fn panel(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, sca
         Some(lap) => (clock(lap.ticks), INK),
         None => (String::from(NO_TIME), QUIET),
     };
-    for (y, name, (text, colour)) in [(125.0, "AHEAD", gap(view.ahead)), (150.0, "BEHIND", gap(view.behind)), (175.0, "LAST LAP", last)] {
+    let rows = [(125.0, "AHEAD", gap(view.ahead)), (150.0, "BEHIND", gap(view.behind)), (175.0, "LAST LAP", last)];
+    let below = view.points.map(|both| (200.0, "POINTS", points(both)));
+    for (y, name, (text, colour)) in rows.into_iter().chain(below) {
         let baseline = grid.down(y);
         canvas.text(left, baseline, Align::Left, scale * LABEL, name, QUIET);
         canvas.text(right, baseline, Align::Right, scale * ROW, &text, colour);
@@ -140,8 +155,8 @@ fn panel(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, sca
 }
 
 /// Below the panel, in the place of the strip for a lap that is done.
-fn see_through(canvas: &mut Canvas<'_>, scale: f64) {
-    let grid = Grid { x: scale * MARGIN, y: scale * (MARGIN + HEIGHT + 8.0), scale };
+fn see_through(canvas: &mut Canvas<'_>, below: f64, scale: f64) {
+    let grid = Grid { x: scale * MARGIN, y: scale * (MARGIN + below + 8.0), scale };
     canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, STRIP), scale * CORNER, PANEL);
     canvas.text_across(grid.across(PAD), grid.down(0.5 * STRIP), Align::Left, scale * SAYS, "Others can't touch you", INK);
 }

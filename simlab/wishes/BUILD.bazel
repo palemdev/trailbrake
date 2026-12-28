@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# How often the computer's driver gets to a wished place and speed. See src/main.rs.
+rattle_binary(
+    name = "wishes",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//sim/approach",
+        "//sim/driver",
+        "//sim/racecraft",
+        "//sim/sim",
+        "//sim/track",
+        "//simlab/garage",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

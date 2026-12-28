@@ -12,7 +12,7 @@ use tyre::Tread;
 use super::dice::Dice;
 use super::field::{Fate, Field, Finish, Phase, Runner};
 use super::progress::{Gates, Progress};
-use super::rules::{penalty_for, Judged, Level};
+use super::rules::{penalty_for, Counted, Judged, Level, BLACK_FLAG};
 use super::{Order, Wish, GRID_GAP, MOST_CARS, MOST_LAPS};
 
 /// In ticks, which are ms.
@@ -153,7 +153,8 @@ impl Race {
         Race { level: Level::Warnings, ..self }
     }
 
-    /// The same as `with_rules`, and time gained off the road costs seconds in the result.
+    /// The same as `with_rules`, and time gained off the road costs seconds in the result. Too many incident points bring
+    /// the black flag.
     pub fn with_penalties(self) -> Race {
         Race { level: Level::Penalties, ..self }
     }
@@ -242,6 +243,7 @@ impl Race {
         let mut field = Field::new(runners, states, &self.grid, self.gates.length);
         // Nobody asks it who drove into whom, so it needn't know how hard the cars brake.
         field.judged = self.has_rules().then(|| Judged::new(self, self.reference.as_ref(), |_| 0.0));
+        field.counted = self.has_rules().then(|| Counted::new(self));
         field
     }
 
@@ -293,6 +295,9 @@ impl Race {
         if let Some(judged) = &mut field.judged {
             judged.prepare(&field.runners);
         }
+        if let Some(counted) = &mut field.counted {
+            counted.prepare(&field.runners);
+        }
         let order = |place: usize| orders.get(place).copied().unwrap_or(Order::NONE);
         for place in 0..self.count() {
             field.take_wish(place, order(place).wish);
@@ -301,6 +306,7 @@ impl Race {
         self.see(field);
         self.count_laps(field);
         self.judge(field, &order);
+        self.count_points(field, &order);
         if matches!(field.phase, Phase::Racing | Phase::Over) {
             self.put_one_back(field, &order);
         }
@@ -381,10 +387,33 @@ impl Race {
         if self.level != Level::Penalties {
             return;
         }
-        // Also for whoever finished in the tick before, since a time off that is open at the line is judged then.
+        // Also for whoever finished in the tick before, since a time off that is open at the line is judged then. But the race
+        // is over for whoever has the black flag.
         for ruling in judged.stewards().rulings().iter().rev().take_while(|ruling| ruling.time == time) {
-            if let (Kind::Gain { seconds }, Some(runner)) = (ruling.kind, runners.get_mut(ruling.car)) {
+            let runner = runners.get_mut(ruling.car).filter(|runner| !matches!(runner.fate, Fate::Disqualified { .. }));
+            if let (Kind::Gain { seconds }, Some(runner)) = (ruling.kind, runner) {
                 runner.penalty = runner.penalty.saturating_add(penalty_for(seconds));
+            }
+        }
+    }
+
+    /// Whoever has too many points gets the black flag, and is taken off the road some time later.
+    fn count_points(&self, field: &mut Field, order: &impl Fn(usize) -> Order) {
+        let time = if field.phase == Phase::Lights { 0 } else { field.time() };
+        let Field { counted, runners, together, tick, .. } = field;
+        let Some(counted) = counted else { return };
+        counted.see(runners, together.touches(), time, |place| order(place).wish != Wish::Unsteered);
+        if self.level != Level::Penalties {
+            return;
+        }
+        for (place, runner) in runners.iter_mut().enumerate() {
+            match runner.fate {
+                // Whoever has finished in this very tick keeps the place.
+                Fate::Racing if counted.points().is_at_limit(place) => {
+                    runner.fate = Fate::Disqualified { since: *tick };
+                }
+                Fate::Disqualified { since } if *tick - since >= BLACK_FLAG => runner.is_on_road = false,
+                _ => {}
             }
         }
     }
@@ -415,7 +444,7 @@ impl Race {
         let (mut have_left, mut are_awaited_done, mut are_all_done, mut is_one_home) = (true, true, true, false);
         for (place, runner) in field.runners.iter().enumerate() {
             let is_home = matches!(runner.fate, Fate::Finished(_));
-            let is_done = is_home || matches!(runner.fate, Fate::Out | Fate::Empty);
+            let is_done = runner.is_done();
             are_all_done &= is_done;
             if self.is_awaited(place) {
                 have_left &= field.has_left[place];

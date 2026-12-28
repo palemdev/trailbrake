@@ -1,13 +1,14 @@
 //! The pause.
 
-use super::{attempts, controls, end_race, graphics, laps, online, plain, race_again, setups, side, to_start_screen, Screen, Step};
+use super::start::agents;
+use super::{attempts, end_race, graphics, laps, online, plain, race_again, setups, side, to_start_screen, Screen, Step};
 use pages::player::Player;
 use crate::game::Game;
-use crate::practice::how_to;
+use crate::practice::{how_to, speed_text};
 use input::Control;
 use menu::{Answer, Id, Item, Page};
-use settings::Sheet;
-use tb_types::Command;
+use settings::{Setting, Sheet};
+use tb_types::{Command, KMH_PER_M_S};
 
 const CONTINUE: Id = 1;
 const AGAIN: Id = 2;
@@ -22,6 +23,13 @@ const FORCE: Id = 10;
 const GRAPHICS: Id = 11;
 const END_PRACTICE: Id = 12;
 const ATTEMPTS: Id = 13;
+const FASTER: Id = 14;
+const SLOWER: Id = 15;
+const AGENT: Id = 16;
+const END_QUALIFYING: Id = 17;
+const END_RACE: Id = 18;
+/// What the two change at the start of an exercise, in m/s: 5 km/h, or 3 mph.
+const STEPS: [f64; 2] = [5.0 / KMH_PER_M_S, 3.0 * 1.609344 / KMH_PER_M_S];
 
 pub struct Pause {
     /// The focus or the gamepad was lost, and nobody asked for a pause.
@@ -39,14 +47,21 @@ impl Pause {
         if game.is_racing() {
             return self.page_of_race(game);
         }
+        if game.is_qualifying() {
+            return self.page_of_qualifying(game);
+        }
         if game.is_practising() {
             return self.page_of_practice(game);
+        }
+        if game.options.demo {
+            return self.page_of_demo(game);
         }
         let mut items = vec![
             Item::button(CONTINUE, "Continue"),
             Item::button(AGAIN, "Start again").with_help("Back to the start, in the same drive."),
             Item::button(RECOVER, "Back on the track").with_help("Where the car was last on the road. This lap won't count."),
         ];
+        items.extend(agents(AGENT, game));
         if game.laps.has_track() {
             items.push(laps::entry(LAPS));
         }
@@ -59,10 +74,53 @@ impl Pause {
             Item::button(QUIT, "Quit"),
         ]);
         add_force(&mut items, game);
-        items.extend(controls::in_brief(game.device, &game.names));
+        items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
         if game.laps.has_track() {
-            items.push(Item::text(&how_to(&controls::presses(game.device, &game.names, Control::Practise))));
+            items.push(Item::text(&how_to(&settings::presses(game.device, &game.names, Control::Practise))));
         }
+        Page {
+            subtitle: game.title(),
+            is_sudden: self.is_sudden,
+            back: Some(String::from("Continue")),
+            ..side("Paused", items)
+        }
+    }
+
+    /// The car stays as it is, and nothing is practised.
+    fn page_of_qualifying(&self, game: &Game) -> Page {
+        let again = if game.is_on_a_lap() { "Uses up the lap that you are on." } else { "Back to the start. It costs no lap now." };
+        let why_not = if game.laps.has_drive() { None } else { Some(String::from("This drive has only just begun.")) };
+        let mut items = vec![
+            Item::button(CONTINUE, "Continue"),
+            Item::button(AGAIN, "Start again").with_help(again),
+            Item::button(RECOVER, "Back on the track").with_help("Where the car was last on the road. This lap won't count."),
+            Item::button(END_QUALIFYING, "End qualifying").with_help("Your best lap counts."),
+            laps::entry(LAPS),
+            Item { why_not, ..Item::button(WATCH, "Watch this drive") },
+            Item { why_not: Some(String::from("Not during qualifying.")), ..setups::entry(SETUP, game) },
+            Item::button(SETTINGS, "Settings"),
+            Item::button(START_SCREEN, "Start screen").with_help("Ends the race weekend."),
+            Item::button(QUIT, "Quit"),
+        ];
+        add_force(&mut items, game);
+        items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
+        Page {
+            subtitle: game.title(),
+            is_sudden: self.is_sudden,
+            back: Some(String::from("Continue")),
+            ..side("Qualifying paused", items)
+        }
+    }
+
+    /// The page around it has the way to the whole game.
+    fn page_of_demo(&self, game: &Game) -> Page {
+        let mut items = vec![
+            Item::button(CONTINUE, "Continue"),
+            Item::button(AGAIN, "Start again").with_help("Back to the start."),
+            Item::button(RECOVER, "Back on the track").with_help("Where the car was last on the road. This lap won't count."),
+            Item::button(SETTINGS, "Settings"),
+        ];
+        items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
         Page {
             subtitle: game.title(),
             is_sudden: self.is_sudden,
@@ -73,10 +131,19 @@ impl Pause {
 
     /// The car, its setup and its aids stay as they were at the start of the piece.
     fn page_of_practice(&self, game: &Game) -> Page {
+        let is_mph = is_mph(game);
+        let speed = match game.start_speeds() {
+            Some((now, Some(next))) => format!("{}, then {}", speed_text(now, is_mph), speed_text(next, is_mph)),
+            Some((now, None)) => speed_text(now, is_mph),
+            None => String::from("-"),
+        };
         let why_not = Some(String::from("Not during an exercise."));
         let mut items = vec![
             Item::button(CONTINUE, "Continue"),
             Item::button(AGAIN, "Next attempt").with_help("The car goes back to the lead-in at once."),
+            Item::fact("Speed at the start", &speed),
+            Item::button(FASTER, "Faster").with_help(FASTER_HELP),
+            Item::button(SLOWER, "Slower").with_help(FASTER_HELP),
             Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."),
             attempts::entry(ATTEMPTS),
             Item { why_not, ..setups::entry(SETUP, game) },
@@ -85,7 +152,11 @@ impl Pause {
             Item::button(QUIT, "Quit"),
         ];
         add_force(&mut items, game);
-        items.extend(controls::in_brief(game.device, &game.names));
+        if let Some(told) = game.agents_present() {
+            items.push(Item::heading(&told.title));
+            items.extend(told.note.as_ref().map(|note| Item::text(note)));
+        }
+        items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
         Page {
             subtitle: game.title(),
             is_sudden: self.is_sudden,
@@ -115,17 +186,21 @@ impl Pause {
     /// Laps don't count in a race, and nobody changes their car on the way.
     fn page_of_race(&self, game: &Game) -> Page {
         let why_not = Some(String::from("Not during a race."));
+        let is_weekend = game.weekend.is_some();
         let mut items = vec![
             Item::button(CONTINUE, "Continue"),
             Item::button(AGAIN, "Start again").with_help("Another race, from the grid."),
             Item::button(RECOVER, "Back on the track").with_help("You wait beside it until there is room for you."),
             Item { why_not, ..setups::entry(SETUP, game) },
             Item::button(SETTINGS, "Settings"),
-            Item::button(START_SCREEN, "Start screen").with_help("Ends this race."),
+            Item::button(START_SCREEN, "Start screen").with_help(if is_weekend { "Ends the race weekend." } else { "Ends this race." }),
             Item::button(QUIT, "Quit"),
         ];
+        if is_weekend {
+            items.insert(3, Item::button(END_RACE, "End the race").with_help("Back to the weekend, where you can change the setup and race again."));
+        }
         add_force(&mut items, game);
-        items.extend(controls::in_brief(game.device, &game.names));
+        items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
         Page {
             subtitle: game.title(),
             is_sudden: self.is_sudden,
@@ -133,6 +208,12 @@ impl Pause {
             ..side("Race paused", items)
         }
     }
+}
+
+const FASTER_HELP: &str = "From the next attempt on. The computer drives up to the start, and its drive is the first ghost.";
+
+fn is_mph(game: &Game) -> bool {
+    game.settings.present().choice(Setting::SpeedUnit) == 1
 }
 
 /// Below what continues, if the steering wheel ran away from its force.
@@ -151,7 +232,14 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
         Answer::Chosen(CONTINUE) => Step::Drive(None),
         Answer::Chosen(AGAIN) if game.is_race_on() => Step::Open(Screen::EndRace(end_race::Next::Race)),
         Answer::Chosen(AGAIN) if game.is_racing() || game.is_show() => race_again(game),
+        Answer::Chosen(AGAIN) if game.is_on_a_lap() => Step::Open(Screen::EndRace(end_race::Next::Lap)),
         Answer::Chosen(AGAIN) => Step::Drive(Some(Command::Reset)),
+        Answer::Chosen(END_QUALIFYING) => match &game.weekend {
+            Some(weekend) if weekend.is_on_a_lap() || weekend.laps_left() > 0 => Step::Open(Screen::EndRace(end_race::Next::Qualifying)),
+            _ => Step::Weekend,
+        },
+        Answer::Chosen(END_RACE) if game.is_race_on() => Step::Open(Screen::EndRace(end_race::Next::Weekend)),
+        Answer::Chosen(END_RACE) => Step::Weekend,
         Answer::Chosen(FORCE) => {
             game.wheel.unlock(&game.session);
             Step::Stay
@@ -165,14 +253,22 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
             game.session.end_practice();
             Step::Drive(None)
         }
+        Answer::Chosen(way @ (FASTER | SLOWER)) => {
+            let step = STEPS[usize::from(is_mph(game))];
+            game.start_faster(if *way == FASTER { step } else { -step });
+            Step::Stay
+        }
+        Answer::Chosen(AGENT) => if game.begin_agents_exercise() { Step::Drive(None) } else { Step::Stay },
         Answer::Chosen(ATTEMPTS) => Step::Open(Screen::Attempts),
         Answer::Chosen(GRAPHICS) => Step::Open(Screen::Graphics),
         Answer::Chosen(LAPS) => Step::Open(Screen::Laps),
         Answer::Chosen(WATCH) => match game.laps.this_drive() {
-            Some(film) => Step::Open(Screen::Player(Box::new(Player::new("This drive", film, game.painter.body())))),
+            Some(film) => Step::Open(Screen::Player(Box::new(Player::new("This drive", None, film, game.painter.body())))),
             None => Step::Stay,
         },
-        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
+        Answer::Chosen(SETTINGS) => {
+            Step::Open(Screen::Settings(if game.options.demo { Sheet::of_demo() } else { Sheet::new() }))
+        }
         Answer::Chosen(START_SCREEN) => to_start_screen(game),
         Answer::Chosen(QUIT) => Step::Open(Screen::Quit),
         _ => plain(answer),

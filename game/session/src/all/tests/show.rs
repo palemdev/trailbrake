@@ -35,7 +35,7 @@ impl Track {
 
     fn cars(&self) -> Vec<OtherCar> {
         let mut cars = Vec::new();
-        self.shared.others.give(&mut cars, 0);
+        self.shared.others.give(0, &mut cars, 0);
         cars
     }
 }

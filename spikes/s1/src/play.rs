@@ -5,7 +5,7 @@ use crate::simulation::{self, Simulation};
 use std::thread;
 use std::time::Duration;
 use tb_backend::{Backend, Config, Error, Frame};
-use tb_types::{Event, Mirror, PadId, Quad, Scene};
+use tb_types::{Event, Headset, Mirror, PadId, Quad, Scene};
 
 const AXES: usize = 6;
 const FIRST_TRIGGER: usize = 4;
@@ -153,6 +153,7 @@ fn played(shaders: &str) -> Result<(), Error> {
         audio: true,
         vsync: true,
         fullscreen: false,
+        headset: false,
     };
     let mut backend = Backend::start(&config, "Trailbrake S1", shaders)?;
     let cube = scene::cube(&mut backend)?;
@@ -183,7 +184,7 @@ fn played(shaders: &str) -> Result<(), Error> {
         }
         let stats = backend.stats()?;
         let camera = scene::camera(stats.width, stats.height);
-        let frame = backend.draw(&Scene { camera: &camera, draws: &draws, lines: &grid, quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[] })?;
+        let frame = backend.draw(&Scene { camera: &camera, draws: &draws, lines: &grid, quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &Headset::NONE })?;
         if frame == Frame::Skipped {
             thread::sleep(Duration::from_millis(5));
         }

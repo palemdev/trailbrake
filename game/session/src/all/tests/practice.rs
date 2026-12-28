@@ -16,7 +16,7 @@ fn steering(car: &Snapshot) -> f64 {
 }
 
 /// Round the ring to the left at about 12 m/s, with hands and feet that move all the time.
-fn by_stick(car: &Snapshot, tick: i64) -> RawInput {
+pub(super) fn by_stick(car: &Snapshot, tick: i64) -> RawInput {
     let wave = (tick as f64 * 0.004).sin();
     let is_fast = car.body.velocity.length() > 12.0;
     RawInput {
@@ -44,7 +44,7 @@ fn by_keys(car: &Snapshot, _: i64) -> RawInput {
 /// So long the driver goes before the start of the piece.
 const BEFORE: i64 = 4000;
 /// And through it.
-const THROUGH: i64 = 3000;
+pub(super) const THROUGH: i64 = 3000;
 
 struct Drive {
     stage: Stage<Ring, Twin>,
@@ -230,7 +230,7 @@ fn the_drive_stands_still_meanwhile() {
     drive.tick(0);
     let made = practice_notes(&mut drive.stage);
     assert!(made.len() == 2 && made[0] == PracticeNote::Started);
-    assert!(matches!(made[1], PracticeNote::Made(outcome) if outcome.number == 0 && outcome.end == End::Done));
+    assert!(matches!(made[1], PracticeNote::Made(outcome, _) if outcome.number == 0 && outcome.end == End::Done));
     assert!(drive.stage.shared.reading(0).laps.is_none());
     drive.to_the_handover();
     // The button does nothing now, and a reset gives up.
@@ -464,4 +464,46 @@ fn an_exercise_that_begins_with_a_pause_is_told_at_once() {
     drive.stage.shared.orders.is_paused = true;
     drive.stage.run_to(drive.stage.wakes + 5_000);
     assert!(drive.exercise().number == 0);
+}
+
+/// The samples of each drive through the piece come before the note of how it went. They begin where the driver gets the car,
+/// and end with the tick that has the time. Nothing of the lead-in or of what follows is among them.
+#[test]
+fn each_drive_through_the_piece_has_its_samples() {
+    let mut drive = Drive::to_the_start(by_stick, no_shifts);
+    let start = drive.stage.latest().body;
+    drive.through();
+    for _ in 0..2 {
+        drive.to_the_handover();
+        for tick in 0..THROUGH {
+            drive.tick(tick);
+        }
+    }
+    // Given up at once, and there is no more of it than that.
+    drive.to_the_handover();
+    drive.stage.shared.orders.wants_reset = true;
+    drive.tick(0);
+    let all = notes(&mut drive.stage);
+    let (mut pieces, mut piece): (Vec<(u32, bool)>, Vec<trace::Sample>) = (Vec::new(), Vec::new());
+    for note in &all {
+        match note {
+            Note::Piece { sample, is_break } => {
+                assert!(!is_break && piece.last().is_none_or(|last| (1..=20).contains(&(sample.time - last.time))));
+                piece.push(*sample);
+            }
+            Note::Practice(PracticeNote::Made(outcome, _) | PracticeNote::Attempt(outcome)) => {
+                assert!(piece[0].time == 0 && piece[0].snapshot.body == start);
+                if outcome.end == End::Done {
+                    assert!(piece[piece.len() - 1].time == outcome.mark.ticks);
+                } else {
+                    assert!(piece.len() == 1);
+                }
+                pieces.push((outcome.number, outcome.is_best));
+                piece.clear();
+            }
+            _ => {}
+        }
+    }
+    // The second attempt is only as good as the first one, which took the place of the first drive.
+    assert!(pieces == [(0, true), (1, true), (2, false), (3, false)] && piece.is_empty(), "{pieces:?}");
 }

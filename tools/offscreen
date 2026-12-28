@@ -8,7 +8,7 @@
 # exit code. swaymsg works in COMMAND, for example to resize, hide or close a window.
 # COMMAND has the graphics card for itself then, which is what measuring needs. With --beside, up to
 # seven others that say so may run at the same time, from whichever worktree.
-# Real gamepads are out of its reach.
+# Real gamepads are out of its reach, and so is a headset.
 # Sound still goes to the real device, so tests of it should set SDL_AUDIO_DRIVER=dummy.
 set -euo pipefail
 most=8
@@ -90,6 +90,9 @@ read -r display socket < "$folder/ready"
 # The owner may play meanwhile. Their gamepad would drive COMMAND's game too, and shake. This leaves only the one that
 # game/hands.c makes up.
 export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x1209/0xffff
+
+# Nothing may start the owner's headset or draw into it. OpenXR finds no software for one here, unless COMMAND names it.
+export XR_RUNTIME_JSON=/dev/null
 
 status=0
 env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY="$display" SWAYSOCK="$socket" \

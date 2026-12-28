@@ -4,20 +4,24 @@
 
 use crate::cars::COMMON;
 use crate::files::{Built, Making, NewCar};
+use crate::monitors::measured;
 use crate::options::Options;
-use crate::painter::{graphics, turn_to};
+use crate::painter::{graphics, turn_to, Painter};
 use crate::picture;
-use crate::stage::Stage;
+use crate::stage::{Set, Stage};
 use hud::{Race, Rival};
 use math::{vec3, Quat, Vec3, LEFT};
 use session::OtherCar;
 use settings::Values;
 use sim::Observer;
+use tb_backend::Backend;
 use scenery::post_for;
 use tb_types::{ControlInput, Graphics, Lap, LapTime, LapTimes, Plane, Quality, Road, Snapshot, TrackPoint};
 use view::{Angle, Ghost, Shot, Tripod};
 
 const SIZE: (u32, u32) = (640, 360);
+/// Of the picture for three monitors.
+const WIDE: (u32, u32) = (960, 180);
 /// How long the car stands before the picture, in ticks, until its springs have settled.
 const SETTLING: usize = 400;
 /// How solid the ghost is.
@@ -51,6 +55,8 @@ pub struct View {
     graphics: Option<Graphics>,
     /// The car has the body for when there is no model.
     is_made_up: bool,
+    /// In a picture that is wide enough for three.
+    pub has_three_monitors: bool,
 }
 
 /// In m along the centreline, and to its left.
@@ -95,6 +101,7 @@ fn still(name: &'static str) -> View {
         has_display: false,
         graphics: None,
         is_made_up: false,
+        has_three_monitors: false,
     }
 }
 
@@ -228,6 +235,15 @@ fn views() -> Vec<View> {
             has_display: true,
             ..still("mirror")
         },
+        // Across both frames: the road, the fence, the cars beside and the own one, with display and mirror in the middle.
+        View {
+            place: at(140.0, -2.4),
+            camera: Eye::Game(Angle::Cockpit),
+            others: &PACK,
+            has_display: true,
+            has_three_monitors: true,
+            ..still("three")
+        },
     ]
 }
 
@@ -337,7 +353,8 @@ fn pictures_of(options: &Options, stem: &str, common: &str) -> (Vec<View>, Strin
     }
 }
 
-/// Twelve cars from the cameras for whoever watches a race. Only `--measure` draws them.
+/// Twelve cars from the cameras for whoever watches a race. Only `--measure` and the player's test of the graphics card
+/// draw them.
 pub fn shows() -> Vec<View> {
     let show = |name: &'static str, show: Show| View {
         place: at(140.0, -2.4),
@@ -357,15 +374,21 @@ pub fn shows() -> Vec<View> {
     ]
 }
 
+/// The driver's view here, alone on the road.
+pub fn drivers_view(distance: f64) -> View {
+    View { place: at(distance, 0.0), camera: Eye::Game(Angle::Cockpit), has_display: true, ..still("round the track") }
+}
+
 pub fn draw_all(
     options: &Options,
     car: NewCar,
     track: Option<Making<Built>>,
     folder: &str,
 ) -> Result<String, String> {
-    let mut stage = Stage::open(options, car, track, options.size.unwrap_or(SIZE))?;
+    let size = options.size.unwrap_or(SIZE);
+    let mut stage = Stage::open(options, car, track, size)?;
     // Else nobody would notice that the pictures show another car.
-    if stage.body.model.is_none() {
+    if stage.set.body.model.is_none() {
         return Err(String::from("the car has no model that can be shown"));
     }
     let mut has_track = false;
@@ -377,24 +400,32 @@ pub fn draw_all(
             stage.show_track()?;
             has_track = true;
         }
-        let latest = set_up(&mut stage, view)?;
+        let latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
+        stage.set.resize(if view.has_three_monitors { WIDE } else { size });
         let is_close = matches!(view.camera, Eye::Display);
-        stage.race = if is_close { Race { rival: Some(Rival::Best), gap: Some(-345.0), sector: None } } else { Race::NONE };
+        stage.set.race = if is_close { Race { rival: Some(Rival::Best), gap: Some(-345.0), sector: None } } else { Race::NONE };
         stage.draw(&latest, is_close.then_some(TIMES), view.has_display, 0.0)?;
-        picture::write(&format!("{folder}/{prefix}{}.ppm", view.name), stage.size.0, stage.size.1, &stage.rgba)?;
+        picture::write(&format!("{folder}/{prefix}{}.ppm", view.name), stage.set.size.0, stage.set.size.1, &stage.set.rgba)?;
     }
     let errors = stage.close()?;
     Ok(format!("{} pictures in {folder}\nvalidation errors: {errors}", views.len()))
 }
 
 /// Turns the camera to the view, and gives the car for it.
-pub fn set_up(stage: &mut Stage, view: &View) -> Result<Snapshot, String> {
-    let settings = view.graphics.unwrap_or(stage.usual);
-    stage.backend.set_graphics(settings).map_err(graphics)?;
-    stage.dress(view.is_made_up)?;
+pub fn set_up(set: &mut Set, backend: &mut Backend, painter: &mut Painter, view: &View) -> Result<Snapshot, String> {
+    aim(set, backend, painter, view)?;
+    place_cars(set, view)
+}
+
+/// Turns the camera to the view, without the cars.
+pub fn aim(set: &mut Set, backend: &mut Backend, painter: &mut Painter, view: &View) -> Result<(), String> {
+    let settings = view.graphics.unwrap_or(set.usual);
+    backend.set_graphics(settings).map_err(graphics)?;
+    set.dress(backend, painter, view.is_made_up)?;
     // A camera of its own, whose springs know of no view before.
-    let display = stage.body.model.as_ref().and_then(|model| model.places.display);
-    let viewer = stage.painter.renew_viewer(&stage.info);
+    let display = set.body.model.as_ref().and_then(|model| model.places.display);
+    painter.monitors = view.has_three_monitors.then(|| measured(&Values::standard()));
+    let viewer = painter.renew_viewer(&set.info);
     match view.camera {
         Eye::Beside(tripod) => viewer.set_tripod(Some(tripod)),
         Eye::Game(angle) => turn_to(viewer, angle),
@@ -406,44 +437,49 @@ pub fn set_up(stage: &mut Stage, view: &View) -> Result<Snapshot, String> {
         }
         Eye::Show(_) => {}
     }
-    stage.shot = match (view.camera, view.place) {
-        (Eye::Show(show), Some(place)) => Some(shot(stage, show, place)),
+    set.shot = match (view.camera, view.place) {
+        (Eye::Show(show), Some(place)) => Some(shot(set, painter, show, place)),
         _ => None,
     };
+    Ok(())
+}
+
+/// Puts the ghost and the other cars into the set, and gives the car. That takes a while, since their springs settle.
+pub fn place_cars(set: &mut Set, view: &View) -> Result<Snapshot, String> {
     let (point, facing, left) = match view.place {
         Some(Place { distance, offset }) => {
-            let centre = stage.track.centre(distance);
+            let centre = set.track.centre(distance);
             (centre.position + centre.left * offset, centre.forward, centre.left)
         }
         None => (math::ZERO, math::FORWARD, LEFT),
     };
-    let stand = |stage: &Stage, point: Vec3| match view.place {
-        Some(_) => standing(stage, &stage.track, point, facing, view),
-        None => standing(stage, &Plane::FLAT, point, facing, view),
+    let stand = |set: &Set, point: Vec3| match view.place {
+        Some(_) => standing(set, &set.track, point, facing, view),
+        None => standing(set, &Plane::FLAT, point, facing, view),
     };
-    stage.ghost = match view.ghost {
+    set.ghost = match view.ghost {
         Some(Place { distance, offset }) => {
-            Some(Ghost { car: stand(stage, point + facing * distance + left * offset)?, solid: GHOST })
+            Some(Ghost { car: stand(set, point + facing * distance + left * offset)?, solid: GHOST })
         }
         None => None,
     };
     let mut others = Vec::with_capacity(view.others.len());
     for (number, by) in view.others.iter().enumerate() {
-        let latest = stand(stage, point + facing * by.distance + left * by.offset)?;
+        let latest = stand(set, point + facing * by.distance + left * by.offset)?;
         others.push(OtherCar { number, previous: latest, latest, solid: 1.0, laps: None, details: None });
     }
-    stage.others = others;
-    stand(stage, point)
+    set.others = others;
+    stand(set, point)
 }
 
-fn shot(stage: &Stage, show: Show, place: Place) -> Shot {
+fn shot(set: &Set, painter: &Painter, show: Show, place: Place) -> Shot {
     let above = |distance: f64, offset: f64, height: f64| {
-        stage.track.ground_at(TrackPoint { distance, offset }).point + vec3(0.0, 0.0, height)
+        set.track.ground_at(TrackPoint { distance, offset }).point + vec3(0.0, 0.0, height)
     };
     match show {
         Show::Fight { other, is_ahead } => Shot::Fight { other, is_ahead },
         Show::Beside { other } => {
-            let post = post_for(stage.painter.posts(), place.distance);
+            let post = post_for(painter.posts(), place.distance);
             Shot::Beside { eye: post.map_or(above(place.distance, 20.0, 4.0), |post| post.eye), other }
         }
         Show::Air => Shot::Air { bearing: 0.0, other: None },
@@ -455,8 +491,8 @@ fn shot(stage: &Stage, show: Show, place: Place) -> Shot {
     }
 }
 
-fn standing<R: Road>(stage: &Stage, road: &R, point: Vec3, facing: Vec3, view: &View) -> Result<Snapshot, String> {
-    let car = &stage.car;
+fn standing<R: Road>(set: &Set, road: &R, point: Vec3, facing: Vec3, view: &View) -> Result<Snapshot, String> {
+    let car = &set.car;
     let mut state = sim::standing(car, road, point, facing);
     let mut observer = Observer::new(car);
     let mut latest = observer.begin(car, road, &state);

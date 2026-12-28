@@ -12,7 +12,7 @@ Noted on 2026-12-26, in the order that was proposed. Those three were being plan
 2. **Race weekends and championships.** Practice, qualifying and a race, then points over several races, alone or on a server. It builds on the race rules. [RACE-WEEKENDS.md](RACE-WEEKENDS.md) is the plan for the weekends, and leaves the championships for later.
 3. **Races with several classes.** Faster and slower cars together. The opponents have to learn to pass and to let by, and blue flags matter more.
 4. **Longer races with strategy.** Fuel, pit stops and a choice of tyres. It needs pit lanes, so a new track should leave room for one.
-5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished.
+5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished. Rain has a plan: [RAIN.md](RAIN.md).
 
 **Smaller pieces in between:** the GT3 car's wing as a setup value, and downforce that is lost behind another car, which makes following and passing more realistic.
 

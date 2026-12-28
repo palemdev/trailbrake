@@ -157,7 +157,7 @@ pub(super) struct Pilot {
     caps: Vec<Vec<f64>>,
     pub(super) way: Way,
     /// What the first part of a decision has found, until the next tick.
-    shortlist: Shortlist,
+    pub(super) shortlist: Shortlist,
     /// For `way`, and good only for some seconds ahead.
     plan: Plan,
     /// Where it was in the world when it last got on, and since how many ticks that is.
@@ -329,14 +329,17 @@ impl Pilot {
                     lets_by,
                 };
                 let book = Book { circuit: view.circuit, limits: &self.limits, lap: &self.lap, caps: &self.caps };
+                // The ways that only the first part looked at keep its score.
+                let mut before = [None; TARGETS];
                 if is_first {
                     self.shortlist = desk.shortlist(&book, &situation, &self.way);
                 } else {
                     let shortlist = std::mem::replace(&mut self.shortlist, Shortlist::None);
+                    if shortlist != Shortlist::None {
+                        before = self.reason.scores;
+                    }
                     future = Some(desk.choose(&book, &situation, &mut self.way, &mut self.plan, shortlist));
                 }
-                // The ways that only the first part looked at keep its score.
-                let before = if is_first { [None; TARGETS] } else { self.reason.scores };
                 self.reason.scores = std::array::from_fn(|target| desk.scores[target].or(before[target]));
             }
         }
@@ -455,7 +458,7 @@ impl Pilot {
     }
 
     /// The car stands somewhere else than before. It begins on the way that it is nearest to.
-    fn begin(&mut self, circuit: &Circuit, distance: f64, offset: f64) {
+    pub(super) fn begin(&mut self, circuit: &Circuit, distance: f64, offset: f64) {
         let station = circuit.station(distance);
         let away = |target: usize| (circuit.targets[target][station] - offset).abs();
         let target = (0..TARGETS).min_by(|a, b| away(*a).total_cmp(&away(*b))).unwrap_or(0);

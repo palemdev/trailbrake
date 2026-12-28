@@ -77,7 +77,7 @@ const ASIDE_MOST: f64 = 3.5;
 /// To change its mind costs it so much more.
 const CHANGE_BLUE: f64 = 5.0;
 /// Whoever has just been lapped keeps to its way behind them. Leaving it costs so much more, which only not running into
-/// somebody is worth.
+/// somebody is worth. With 20, it hurried past somebody 3 m/s slower again, since it now follows them more closely.
 const CHANGE_LAPPED: f64 = 26.0;
 /// Whoever lifts to let somebody by says that they will do so for so many s. Otherwise the other one counts on them to go
 /// on at full speed, and stays behind.
@@ -149,11 +149,12 @@ impl Way {
     }
 
     /// To go on as before.
-    fn go_on(&mut self, book: &Book, own: &Situation, sides: (f64, f64)) {
+    fn go_on(&mut self, book: &Book, own: &Situation, sides: (f64, f64), room: &mut Room) {
         self.renew(book.circuit, own);
         self.begin_at(book.circuit, own);
         self.keep_beside(book.circuit, own, sides);
         self.guard = if own.is_lapped { None } else { guard(book, own, self) };
+        self.even_out(book.circuit, own, sides, room);
     }
 
     /// Makes this the way from another one to a target.
@@ -213,8 +214,12 @@ impl Way {
         if own.rivals.is_empty() || is_on_line || !is_off || own.speed < OFF_WAY_SPEED {
             return;
         }
-        let slope = clamp(own.aside / own.speed, -HEADS, HEADS) * spacing;
         let lag = (HANDS * own.speed / spacing) as usize + 1;
+        // It never means to get further off the road than it is already. Otherwise the way had a kink where the road's edge
+        // stopped it, and a car that slid wide braked hard for that.
+        let (right, left) = circuit.room((near + lag) % count);
+        let heads = clamp(own.aside / own.speed, -HEADS, HEADS) * spacing;
+        let slope = clamp(heads, (right - own.offset).min(0.0) / lag as f64, (left - own.offset).max(0.0) / lag as f64);
         let length = (BACK_TIME * own.speed / spacing) as usize + 1;
         let end = own.offset + slope * lag as f64;
         let off = end - self.offsets[(near + lag) % count];
@@ -654,7 +659,7 @@ impl Desk {
         from.offsets.copy_from_slice(&way.offsets);
         (from.target, from.left, from.guard, from.before) = (way.target, way.left, way.guard, way.before);
         let sides = sides(circuit, own, way);
-        from.go_on(book, own, sides);
+        from.go_on(book, own, sides, &mut self.room);
         let prices = Prices::of(circuit, own, &from);
         let mut found = Shortlist::None;
         let mut most = f64::MIN;
@@ -680,8 +685,7 @@ impl Desk {
         let circuit = book.circuit;
         self.look_ahead(own);
         let sides = sides(circuit, own, way);
-        way.go_on(book, own, sides);
-        way.even_out(circuit, own, sides, &mut self.room);
+        way.go_on(book, own, sides, &mut self.room);
         self.lay(book, own, way, 1.0 - sim::TOW);
         let prices = Prices::of(circuit, own, way);
         let (mut most, mut future) = self.judge(book, own, way);
@@ -776,7 +780,7 @@ pub(super) enum Shortlist {
 }
 
 /// What the ways are worth and cost beside what `Desk::judge` says.
-struct Prices {
+pub(super) struct Prices {
     guarded: Option<usize>,
     /// Of any change.
     price: f64,
@@ -784,7 +788,7 @@ struct Prices {
 }
 
 impl Prices {
-    fn of(circuit: &Circuit, own: &Situation, way: &Way) -> Prices {
+    pub(super) fn of(circuit: &Circuit, own: &Situation, way: &Way) -> Prices {
         // Nor does anybody hurry to pass back who has just lapped them.
         let is_behind_leader = own.rivals.iter().any(|rival| rival.laps && rival.gap > 0.0 && rival.gap < NEXT);
         let blue = match (own.is_lapped, is_behind_leader) {
@@ -810,7 +814,7 @@ impl Prices {
         }
     }
 
-    fn change(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
+    pub(super) fn change(&self, circuit: &Circuit, own: &Situation, target: usize) -> f64 {
         let since = |tick: u64| own.tick.saturating_sub(tick) as f64 * DT / SWERVE_TIME;
         let back = match self.before {
             Some((before, tick)) if before == target => SWERVE * circuit.form.vigour * (1.0 - since(tick)).max(0.0),

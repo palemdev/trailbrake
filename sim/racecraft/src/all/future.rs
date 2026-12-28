@@ -218,7 +218,11 @@ impl Rival<'_> {
         let now = along(&self.future.way, self.age).0;
         let after = |soon: f64| {
             let (then, speed) = along(&self.future.way, self.age + time + soon);
-            (self.gap + then - now - made, speed)
+            if time > 0.0 {
+                return (self.gap + then - now - made, speed);
+            }
+            // That it gets quicker counts only once it does. One that was on the grass, or had been hit, told so and didn't.
+            (self.gap + (then - now).min(self.speed * soon) - made, speed.min(self.speed))
         };
         let told = form.follow_told(speed, lost, after);
         // Behind one that will stop there may be nowhere to go, so it keeps more.

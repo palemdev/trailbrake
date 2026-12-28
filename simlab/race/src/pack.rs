@@ -116,6 +116,9 @@ pub fn pack(choice: &Choice, words: &[String]) -> Result<(), String> {
         (lost, time) = (lost + its, time + raced);
         (passes, returns, put_back) = (passes + found.passes, returns + found.back_and_forth, put_back + found.returns);
         off = off.max(found.worst_off);
+        for trip in found.trips.iter().filter(|trip| has_trace && trip.time > 0.3) {
+            println!("  race {}: {trip:.1?}", seed + i as u64);
+        }
         for contact in found.contacts.iter().filter(|contact| contact.speed > 1.0) {
             hits.push(contact.speed);
             if has_trace {

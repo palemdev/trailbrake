@@ -530,7 +530,8 @@ impl Desk {
     }
 
     /// Drives along the way in thought, behind and beside the others. It gives what the way is worth in m.
-    fn judge(&self, book: &Book, own: &Situation, way: &Way) -> (f64, Future) {
+    /// `is_kept` is for the way that it is on already.
+    fn judge(&self, book: &Book, own: &Situation, way: &Way, is_kept: bool) -> (f64, Future) {
         let Book { circuit, limits, .. } = book;
         let form = circuit.form;
         let Form { length, width, .. } = form;
@@ -600,6 +601,9 @@ impl Desk {
                     if rival.gap > 0.6 * length && (rival.offset - own.offset).abs() < width && gap > 0.0 {
                         wanted = wanted.min(most_behind(rival, gap, its_speed));
                         cost += 1.0;
+                    } else if is_kept && !rival.future.is_guess && rival.gap < -0.6 * length {
+                        // An opponent behind knows this way, and has to look out for itself. Somebody who defended feared
+                        // one whose way came near the apex, swerved off its lane on the brakes, and slid off the road.
                     } else {
                         let (full, none) = CLASH_GUESSED;
                         cost += CLASH
@@ -688,7 +692,7 @@ impl Desk {
         way.go_on(book, own, sides, &mut self.room);
         self.lay(book, own, way, 1.0 - sim::TOW);
         let prices = Prices::of(circuit, own, way);
-        let (mut most, mut future) = self.judge(book, own, way);
+        let (mut most, mut future) = self.judge(book, own, way, true);
         most += prices.worth(circuit, own, way.target);
         self.scores = [None; TARGETS];
         self.scores[way.target] = Some(most);
@@ -735,7 +739,7 @@ impl Desk {
         tried.even_out(circuit, own, sides, &mut self.room);
         // As if in a tow all the way. What there is of one, `judge` sees.
         self.lay(book, own, &tried, 1.0 - sim::TOW);
-        let (score, future) = self.judge(book, own, &tried);
+        let (score, future) = self.judge(book, own, &tried, false);
         let score = score + prices.worth(circuit, own, target);
         self.scores[target] = Some(score);
         self.tried = tried;

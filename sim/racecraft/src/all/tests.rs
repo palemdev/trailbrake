@@ -1408,6 +1408,48 @@ fn even_ways_keep_to_their_part() {
     }
 }
 
+/// A way that it keeps is worth as much with an opponent behind who has told to come onto it, since that one has to look
+/// out. A stranger doesn't, and a change in front of somebody counts.
+#[test]
+fn it_keeps_its_way_ahead_of_an_opponent() {
+    let circuit = oval();
+    let caps = circuit.caps(0.9);
+    let lap = circuit.plan(&circuit.limits, 0.9);
+    let book = Book { circuit: &circuit, limits: &circuit.limits, lap: &lap, caps: &caps };
+    let (distance, speed) = (400.0, 38.0);
+    // Its worths with a car 9 m behind on this lane, which gets to it after 2 s and stays there.
+    let worths = |lane: usize, comes: bool, is_guess: bool| {
+        let its = circuit.targets[lane][circuit.station(distance)];
+        let mut told = Future { is_guess, ..Future::standing(0, its) };
+        for step in 0..STEPS {
+            let time = step as f64 * STEP;
+            told.way[step + 1] = told.way[step] + (speed + if comes && time < 2.0 { 4.5 } else { 0.0 }) * STEP;
+        }
+        let rivals = [Rival::of(&Sight { speed, ..standing(0.0, its) }, -9.0, &told, 0)];
+        let own = Situation {
+            tick: 0,
+            distance,
+            offset: circuit.targets[4][circuit.station(distance)],
+            speed,
+            aside: 0.0,
+            gear: 3,
+            air: 1.0,
+            share: 0.9,
+            rivals: &rivals,
+            is_lapped: false,
+            lets_by: false,
+        };
+        let mut desk = Desk::new(&circuit);
+        desk.choose(&book, &own, &mut Way::along(&circuit, 4), &mut lap.clone(), Shortlist::None);
+        desk.scores.map(|score| score.unwrap())
+    };
+    let (near, comes) = (worths(4, false, false)[4], worths(4, true, false)[4]);
+    assert!((near - comes).abs() < 5.0, "{near} {comes}");
+    assert!(worths(4, true, true)[4] < worths(4, false, true)[4] - 30.0);
+    let across = worths(2, false, false)[2] - worths(2, true, false)[2];
+    assert!(across > 60.0, "{across}");
+}
+
 /// What a change costs: more with others near, much more back to where it came from, less and less for 3 s, and no more than
 /// usual while it defends. And a way that it is too quick for is worth less, or it ran wide.
 #[test]

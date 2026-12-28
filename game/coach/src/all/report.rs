@@ -3,10 +3,15 @@
 use tb_text::{read, Reader, TextError, Writer};
 
 use super::plan::MOST_EXERCISES;
-use super::{checked, VERSION};
+use super::checked;
+
+/// Of results. The first one had no sets, goals or changing starts.
+const VERSION: f64 = 2.0;
 
 /// Of each exercise the last ones are told.
 pub const MOST_ATTEMPTS: usize = 200;
+/// And so many of its starts.
+pub const MOST_FIRSTS: usize = 30;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
@@ -51,21 +56,43 @@ impl State {
 /// One exercise.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
-    /// The first drive through it, in s: the computer's, or the player's own of a kept lap. `None` if that didn't get to the
-    /// end as an attempt has to.
-    pub first_time: Option<f64>,
-    /// How the car is at the start: in m/s, in m to the left of the middle, and from 1 on.
+    /// Why it couldn't be driven, or no faster.
+    pub reason: Option<String>,
+    /// The number of the last attempt by which a goal was reached.
+    pub reached: Option<u32>,
+    /// It has several if its start has a range, or if it became faster.
+    pub firsts: Vec<First>,
+    pub attempts: Vec<Attempt>,
+}
+
+impl Part {
+    pub fn new() -> Part {
+        Part { reason: None, reached: None, firsts: Vec::new(), attempts: Vec::new() }
+    }
+}
+
+/// A start, with the first drive from there to the end: the computer's, or the player's own of a kept lap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct First {
+    /// From 1 on, through all exercises of the plan.
+    pub number: u32,
+    /// In s. `None` if that drive didn't get to the end as an attempt has to.
+    pub time: Option<f64>,
+    /// How the car is there: in m/s, in m to the left of the middle, and from 1 on.
     pub speed: f64,
     pub offset: f64,
     pub gear: i32,
-    pub attempts: Vec<Attempt>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attempt {
-    /// From 1 on.
+    /// From 1 on, through all exercises of the plan.
     pub number: u32,
+    /// The number of the start that it had.
+    pub first: u32,
     pub verdict: Verdict,
+    /// It counts for the goal. False if there is none.
+    pub meets_goal: bool,
     /// To the end, or as far as the car got, in s.
     pub time: f64,
     /// Where braking began, in m after the start. It is 0 if the pedal was down there already, and `None` without braking.
@@ -115,9 +142,12 @@ impl Verdict {
     }
 }
 
-const COLUMNS: [&str; 6] = ["number", "verdict", "time", "braking", "lowest_speed", "last_speed"];
+const STARTS: [&str; 5] = ["number", "time", "speed", "offset", "gear"];
+const COLUMNS: [&str; 8] = ["number", "start", "verdict", "goal", "time", "braking", "lowest_speed", "last_speed"];
 /// In place of where braking began. No attempt brakes before its start.
 const NO_BRAKING: f64 = -1.0;
+/// In place of a time that there isn't.
+const NO_TIME: f64 = -1.0;
 
 impl Report {
     pub fn new(state: State, reason: Option<String>) -> Report {
@@ -133,21 +163,24 @@ impl Report {
         }
         for (at, part) in self.parts.iter().enumerate() {
             let section = format!("exercise {}", at + 1);
-            if let Some(time) = part.first_time {
-                to.number(&section, "first_time", time);
+            // It says something of each one, or the reader would take the exercise for the end of the list.
+            to.number(&section, "reached", part.reached.map_or(0.0, f64::from));
+            if let Some(reason) = &part.reason {
+                to.words(&section, "reason", reason);
             }
-            to.number(&section, "speed", part.speed);
-            to.number(&section, "offset", part.offset);
-            to.number(&section, "gear", f64::from(part.gear));
         }
         let mut text = to.finish("What became of an exercise, for the player's AI agent.");
         for (at, part) in self.parts.iter().enumerate() {
+            text.push_str(&format!("\n[starts {}]\ncolumns = {}\n", at + 1, STARTS.join(", ")));
+            for First { number, time, speed, offset, gear } in &part.firsts[part.firsts.len().saturating_sub(MOST_FIRSTS)..] {
+                text.push_str(&format!("{number}, {:.3}, {speed:.3}, {offset:.3}, {gear}\n", time.unwrap_or(NO_TIME)));
+            }
             text.push_str(&format!("\n[attempts {}]\ncolumns = {}\n", at + 1, COLUMNS.join(", ")));
             for attempt in &part.attempts[part.attempts.len().saturating_sub(MOST_ATTEMPTS)..] {
-                let Attempt { number, verdict, time, braking, lowest_speed, last_speed } = attempt;
+                let Attempt { number, first, verdict, meets_goal, time, braking, lowest_speed, last_speed } = attempt;
                 let braking = braking.unwrap_or(NO_BRAKING);
-                let verdict = *verdict as usize;
-                text.push_str(&format!("{number}, {verdict}, {time:.3}, {braking:.1}, {lowest_speed:.2}, {last_speed:.2}\n"));
+                let (verdict, goal) = (*verdict as usize, u32::from(*meets_goal));
+                text.push_str(&format!("{number}, {first}, {verdict}, {goal}, {time:.3}, {braking:.1}, {lowest_speed:.2}, {last_speed:.2}\n"));
             }
         }
         text
@@ -172,26 +205,33 @@ fn take(from: &mut Reader<'_>) -> Report {
             break;
         }
         parts.push(Part {
-            first_time: if from.line_of(&section, "first_time") > 0 { Some(from.number(&section, "first_time")) } else { None },
-            speed: from.number(&section, "speed"),
-            offset: from.number(&section, "offset"),
-            gear: from.number(&section, "gear") as i32,
+            reason: from.words_if(&section, "reason"),
+            reached: Some(from.number(&section, "reached") as u32).filter(|number| *number > 0),
+            firsts: firsts(from, &format!("starts {number}")),
             attempts: attempts(from, &format!("attempts {number}")),
         });
     }
     Report { state, reason, parts }
 }
 
+fn firsts(from: &mut Reader<'_>, section: &str) -> Vec<First> {
+    let rows = from.rows(section, STARTS);
+    let first = |[number, time, speed, offset, gear]: [f64; 5]| {
+        First { number: number as u32, time: Some(time).filter(|time| *time >= 0.0), speed, offset, gear: gear as i32 }
+    };
+    rows.iter().map(|row| first(row.values)).collect()
+}
+
 fn attempts(from: &mut Reader<'_>, section: &str) -> Vec<Attempt> {
     let mut attempts = Vec::new();
     for row in from.rows(section, COLUMNS) {
-        let [number, verdict, time, braking, lowest_speed, last_speed] = row.values;
+        let [number, first, verdict, goal, time, braking, lowest_speed, last_speed] = row.values;
         let Some(verdict) = Verdict::ALL.get(verdict as usize).copied().filter(|_| verdict >= 0.0) else {
             from.refuse(row.line, format!("there is no verdict {verdict}"));
             continue;
         };
         let braking = if braking < 0.0 { None } else { Some(braking) };
-        attempts.push(Attempt { number: number as u32, verdict, time, braking, lowest_speed, last_speed });
+        attempts.push(Attempt { number: number as u32, first: first as u32, verdict, meets_goal: goal > 0.0, time, braking, lowest_speed, last_speed });
     }
     attempts
 }

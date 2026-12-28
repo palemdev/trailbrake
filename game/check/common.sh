@@ -170,6 +170,10 @@ is_set() { # LINE WHEN
 
 # What the game says of a plan of the player's AI agent, in the folder `$box`.
 state_of() { sed -n 's/^state = //p' "$box/$1.result" 2> /dev/null; }
+# A row of a table in it, such as "starts 1", from this number on.
+row_of() { # NAME TABLE NUMBER
+    sed -n "/^\[$2\]/,/^\[/s/^\($3, .*\)/\1/p" "$box/$1.result" 2> /dev/null
+}
 becomes() { # NAME STATE
     for _ in $(seq 150); do
         [ "$(state_of "$1")" != "$2" ] || return 0

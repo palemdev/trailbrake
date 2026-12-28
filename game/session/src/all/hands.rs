@@ -6,6 +6,7 @@ use tb_types::{CarInfo, ControlInput, RawInput, Snapshot, Source, DT};
 
 /// Counts the presses that are meant for the car. The devices' count also has those from before this run and from
 /// pauses.
+#[derive(Clone)]
 struct Presses {
     seen: u32,
     count: u32,
@@ -27,6 +28,7 @@ impl Presses {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Hands {
     filter: Filter,
     shifter: Shifter,

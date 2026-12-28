@@ -2107,6 +2107,7 @@ fn practising(stage: PracticeStage, failure: Option<&'static str>) -> Hud {
         best: Some(passage(7_000, 84.0)),
         last,
         own: Some(ControlInput { steering: 0.5, brake: 1.0, ..ControlInput::NONE }),
+        goal: Some(String::from("TOO SLOW IN BETWEEN, GOAL 10 OF 12")),
         attempts: std::iter::once(last).chain((1..10).rev().map(attempt)).collect(),
     }));
     hud

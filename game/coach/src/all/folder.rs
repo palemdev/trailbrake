@@ -6,7 +6,7 @@ mod tests;
 use std::collections::VecDeque;
 use store::{Answer, Outcome, Problem, Store, Ticket};
 
-use super::{name_of_path, Now, Plan, Report, State, FOLDER, MOST_PATHS, MOST_PLANS_WITH_PATHS, NOW, NOW_NAME, PATH, PLAN, REPORT};
+use super::{name_of_first, name_of_path, Now, Plan, Report, State, FOLDER, MOST_PATHS, MOST_PLANS_WITH_PATHS, NOW, NOW_NAME, PATH, PLAN, REPORT};
 
 /// It looks for new plans so often, in s.
 const LOOKS_EVERY: f64 = 1.0;
@@ -52,9 +52,9 @@ pub struct Folder {
     told: Option<Now>,
     /// Reports that aren't written yet, one for each plan.
     waiting: VecDeque<(String, Report)>,
-    /// The last exercises that began, by the number of the lesson and the name of the plan. The path of an attempt comes a
+    /// The last exercises that began: the number of the lesson, the name of the plan and the number of its start. The path of an attempt comes a
     /// frame after its result, and then another one may run. None while the agent is off.
-    begun: Vec<(u32, String)>,
+    begun: Vec<(u32, String, u32)>,
     writing: Option<(String, Ticket)>,
     failed: Option<String>,
 }
@@ -119,9 +119,9 @@ impl Folder {
         }
     }
 
-    /// The plan's exercise begins as the lesson of this number.
-    pub fn begin(&mut self, lesson: u32, name: &str) {
-        self.begun.push((lesson, String::from(name)));
+    /// An exercise of the plan begins as the lesson of this number, from the start `first` of its report.
+    pub fn begin(&mut self, lesson: u32, name: &str, first: u32) {
+        self.begun.push((lesson, String::from(name), first));
         self.begun.drain(..self.begun.len().saturating_sub(MOST_BEGUN));
     }
 
@@ -132,16 +132,17 @@ impl Folder {
 
     /// The name of the plan that a lesson is of. `None` if it isn't the agent's, or if the agent has been switched off since.
     pub fn plan_of(&self, lesson: u32) -> Option<&str> {
-        self.begun.iter().find(|(begun, _)| *begun == lesson).map(|(_, name)| name.as_str())
+        self.begun.iter().find(|(begun, _, _)| *begun == lesson).map(|(_, name, _)| name.as_str())
     }
 
-    /// How an attempt of the lesson was driven, as a file. 0 is the drive that the exercise was made of.
+    /// How an attempt of the lesson was driven, as a file. 0 is the first drive from its start.
     pub fn keep_path(&self, store: &Store, lesson: u32, attempt: u32, bytes: Vec<u8>) {
-        let Some(name) = self.plan_of(lesson) else { return };
+        let Some((_, name, first)) = self.begun.iter().find(|(begun, _, _)| *begun == lesson) else { return };
+        let (name_of, number): (fn(&str, u32) -> String, u32) = if attempt == 0 { (name_of_first, *first) } else { (name_of_path, attempt) };
         // An agent can do without it, so nobody hears of it if that fails.
-        let _ = store.write(&PATH, &path(&name_of_path(name, attempt)), bytes);
-        if attempt > MOST_PATHS {
-            let _ = store.delete(&PATH, &path(&name_of_path(name, attempt - MOST_PATHS)));
+        let _ = store.write(&PATH, &path(&name_of(name, number)), bytes);
+        if number > MOST_PATHS {
+            let _ = store.delete(&PATH, &path(&name_of(name, number - MOST_PATHS)));
         }
     }
 

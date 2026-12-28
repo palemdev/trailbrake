@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use car_file::{parse_garage, parse_setup, Value};
-use coach::{Now, Plan, Report, State, FOLDER, NOW, NOW_NAME, PATH, PLAN, REPORT};
+use coach::{First, Now, Part, Plan, Report, State, FOLDER, NOW, NOW_NAME, PATH, PLAN, REPORT};
 use json::Json;
 use lap_head::{folder_of, Head, LAP};
 use mcp::{Tool, Tools};
@@ -79,8 +79,8 @@ impl Tools for Desk {
         of_lap.extend([("other", words("A second lap to compare it with, such as a quicker one of the player's.")), track(), car()]);
         let mut of_attempt = look(("exercise", words("Its name as `set_exercise` gave it. Left out, it is the last one.")));
         of_attempt.extend([
-            ("attempt", whole("Shows the path of the attempt with this number. 0 is the first drive through the piece: the computer's, or the kept lap's.")),
-            ("other", whole("A second attempt to compare it with, such as 0.")),
+            ("attempt", whole("Shows the path of the attempt with this number. 0 is the first drive from the same start: the computer's, or the kept lap's.")),
+            ("other", whole("A second attempt to compare it with, such as 0 for the first drive from the same start.")),
             ("wait", number("Waits up to so many seconds, 50 at most, until there is something new. Left out, it doesn't wait.")),
         ]);
         let tool = |name, title, is_reading, schema, description| Tool { name, title, description, schema, is_reading };
@@ -96,9 +96,9 @@ impl Tools for Desk {
 steering, gear and offset by place. With `other` it also says how much time is lost or won in each corner and between them, a loss above 0. Look at the whole lap first, and then at the pieces that matter."),
             tool("set_exercise", "Set an exercise", false, plan_schema(),
                 "Gives the player an exercise on the track and in the car that they have now. The computer's driver drives the car to the start, and the \
-player takes over there, again and again. Says whether the game could make it, and if not, what would be possible."),
+player takes over there, again and again. It may have a goal, several exercises in a row, and a start that differs from attempt to attempt. Says whether the game could make it, and if not, what would be possible."),
             tool("results", "Results", true, schema("", &[], of_attempt),
-                "What became of an exercise: every attempt with its time, where braking began, the lowest and the last speed, and why it failed. With `attempt` \
+                "What became of an exercise: every attempt with its time, where braking began, the lowest and the last speed, whether it counts for the goal, and why it failed. With `attempt` \
 also how it was driven."),
             tool("say", "Say something", false, schema("", &["text"], vec![("text", words("Up to 240 characters."))]),
                 "Shows the player a short text in the game, also while they drive. Use it sparingly."),
@@ -175,8 +175,8 @@ impl Desk {
             None => text.push_str("Trailbrake isn't running.\n"),
             Some(Now { program, track, car, running, .. }) => {
                 let _ = writeln!(text, "{} is running. The player is on the track {} in the car {}.", plain(program), plain(track), plain(car));
-                if let Some((plan, _)) = running {
-                    let _ = writeln!(text, "Your exercise {} runs.", plain(plan));
+                if let Some((plan, number)) = running {
+                    let _ = writeln!(text, "Your exercise {} runs, number {number} of its set.", plain(plan));
                 }
             }
         }
@@ -449,28 +449,29 @@ impl Desk {
         self.allowed()?;
         let read = Plan::read(&self.disk.text(&PLAN, &format!("{FOLDER}/{name}"))).ok();
         let Some(plan) = read else { return Err(format!("There is no exercise {}.", plain(&name))) };
-        let Some(report) = report else { return Ok(format!("The game hasn't answered {name} yet.")) };
+        let Some(report) = report else {
+            let is_old = !self.disk.text(&REPORT, &format!("{FOLDER}/{name}")).is_empty();
+            let why = if is_old { "The result of {} is from another version of the game." } else { "The game hasn't answered {} yet." };
+            return Ok(why.replacen("{}", &name, 1));
+        };
         let mut text = format!("{name} is {}.", report.state.name());
         if let Some(reason) = &report.reason {
             let _ = write!(text, " {}", short(reason));
         }
         text.push('\n');
-        for part in &report.parts {
-            let first = part.first_time.map_or(String::from("didn't get to the end"), |time| format!("took {time:.3} s"));
-            let (speed, offset, gear) = (part.speed * KMH_PER_M_S, part.offset, part.gear);
-            let _ = writeln!(text, "It begins at {speed:.1} km/h, {offset:.2} m from the middle, in gear {gear}. The first drive through it {first}.");
-            text.push_str("attempt, how it ended, time, braking began so many m after the start, lowest speed, last speed\n");
-            for one in &part.attempts {
-                let braking = one.braking.map_or(String::from("none"), |at| format!("{at:.1}"));
-                let (lowest, last) = (one.lowest_speed * KMH_PER_M_S, one.last_speed * KMH_PER_M_S);
-                let _ = writeln!(text, "{}, {}, {:.3}, {braking}, {lowest:.1}, {last:.1}", one.number, one.verdict.name(), one.time);
-            }
+        for (at, part) in report.parts.iter().enumerate() {
+            text.push_str(&told_part(at, part, &plan));
         }
         if let Some(attempt) = attempt {
             let track = self.content.track(&plan.track)?;
+            // Two attempts may have had different starts, and 0 is the first drive from that of the attempt.
+            let started = report.parts.iter().flat_map(|part| &part.attempts).find(|one| one.number == attempt).map(|one| one.first);
+            let latest = report.parts.iter().flat_map(|part| &part.firsts).map(|first| first.number).max();
+            let first = started.or(latest).unwrap_or(1);
             let drive = |number: u32| {
-                let path = self.drive_of(&PATH, &format!("{FOLDER}/{}", coach::name_of_path(&name, number)), track.track.info().length)?;
-                path.ok_or(format!("There is no path of attempt {number}. The game keeps the first drive and the last {} attempts of each of the last {} exercises.", coach::MOST_PATHS, coach::MOST_PLANS_WITH_PATHS))
+                let file = if number == 0 { coach::name_of_first(&name, first) } else { coach::name_of_path(&name, number) };
+                let path = self.drive_of(&PATH, &format!("{FOLDER}/{file}"), track.track.info().length)?;
+                path.ok_or(format!("There is no path of attempt {number}. The game keeps the first drives and the last {} attempts of each of the last {} exercises or sets.", coach::MOST_PATHS, coach::MOST_PLANS_WITH_PATHS))
             };
             let (mut one, mut other) = (drive(attempt)?, other.map(drive).transpose()?);
             let _ = writeln!(text, "\nAttempt {attempt}: {}", one.extent());
@@ -485,6 +486,41 @@ impl Desk {
         let has_one = |name: &String| Plan::read(&self.disk.text(&PLAN, &format!("{FOLDER}/{name}"))).is_ok_and(|plan| !plan.exercises.is_empty());
         files.into_iter().rev().map(|file| file.name).find(has_one)
     }
+}
+
+/// What became of the exercise at this place of the plan.
+fn told_part(at: usize, part: &Part, plan: &Plan) -> String {
+    let (exercise, mut text) = (plan.exercises.get(at), String::new());
+    if plan.exercises.len() > 1 {
+        let title = exercise.map_or("", |exercise| exercise.title.as_str());
+        let _ = writeln!(text, "\nExercise {} of {}, {title}:", at + 1, plan.exercises.len());
+    }
+    if let Some(reason) = &part.reason {
+        let what = if part.firsts.is_empty() { "It can't be driven" } else { "It can't get any faster" };
+        let _ = writeln!(text, "{what}. {}", short(reason));
+    }
+    for First { number, time, speed, offset, gear } in &part.firsts {
+        let time = time.map_or(String::from("didn't get to the end"), |time| format!("took {time:.3} s"));
+        let speed = speed * KMH_PER_M_S;
+        let _ = writeln!(text, "Start {number} is at {speed:.1} km/h, {offset:.2} m from the middle, in gear {gear}. The first drive from there {time}.");
+    }
+    if part.firsts.is_empty() {
+        return text;
+    }
+    let has_goal = exercise.is_some_and(|exercise| exercise.goal.is_some());
+    if has_goal {
+        let reached = part.reached.map_or(String::from("isn't reached yet"), |number| format!("was reached by attempt {number}"));
+        let _ = writeln!(text, "The goal {reached}.");
+    }
+    let goal = if has_goal { ", counts for the goal" } else { "" };
+    let _ = writeln!(text, "attempt, start, how it ended, time, braking began so many m after the start, lowest speed, last speed{goal}");
+    for one in &part.attempts {
+        let braking = one.braking.map_or(String::from("none"), |at| format!("{at:.1}"));
+        let (lowest, last) = (one.lowest_speed * KMH_PER_M_S, one.last_speed * KMH_PER_M_S);
+        let goal = if !has_goal { "" } else if one.meets_goal { ", yes" } else { ", no" };
+        let _ = writeln!(text, "{}, {}, {}, {:.3}, {braking}, {lowest:.1}, {last:.1}{goal}", one.number, one.first, one.verdict.name(), one.time);
+    }
+    text
 }
 
 /// The corners of a drive, and the table if it is wanted.

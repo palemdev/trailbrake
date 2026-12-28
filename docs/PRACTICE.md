@@ -121,7 +121,7 @@ What else can happen:
 - **Shifts during the lead-in don't count,** neither then nor afterwards.
 - **A steering wheel gets no force** in the lead-in, in the 0.3 s after it, and in the last 0.1 s before a restart that comes by itself. The limiter then lets it rise and fall as always. Nothing about the limiter or its lock changes.
 
-**Aids and automatic shifting stay as they were at the start,** or else the attempts couldn't be compared. Their buttons say so. The same goes for F5, the setup and the car.
+**Aids and automatic shifting stay as they were at the start,** or else the attempts couldn't be compared. Their buttons mean "Slower", "Faster" and "Next exercise" meanwhile. The same goes for F5, the setup and the car.
 
 ### What one sees
 

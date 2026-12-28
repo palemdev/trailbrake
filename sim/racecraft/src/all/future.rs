@@ -43,7 +43,7 @@ pub(super) struct Future {
     pub(super) is_moving: bool,
     /// Nobody has told it.
     pub(super) is_guess: bool,
-    /// So many m more than usual it takes to each side, since it slides across the road.
+    /// So many m more than usual it takes to each side, since it slides or stands across the road.
     pub(super) wide: f64,
     /// Of a guess: the way of somebody who doesn't get quicker. Whoever is ahead of them reckons with that one.
     pub(super) steady: Option<[f64; STEPS + 1]>,
@@ -63,7 +63,14 @@ impl Future {
     /// `caps` are the greatest speeds of the best driver on the line. Without them, every braking zone would come as a
     /// surprise.
     pub(super) fn guess(tick: u64, circuit: &Circuit, caps: &[f64], sight: &Sight) -> Future {
-        let wide = if sight.slides { 0.5 * (circuit.form.length - circuit.form.width) } else { 0.0 };
+        // Two people stood across the road, and somebody quick took the room between them for wide enough.
+        let wide = if sight.slides {
+            0.5 * (circuit.form.length - circuit.form.width)
+        } else if sight.speed.abs() < CRAWLS {
+            circuit.form.reaches(sight.turned)
+        } else {
+            0.0
+        };
         let mut future = Future { is_guess: true, wide, ..Future::standing(tick, sight.offset) };
         // Whoever slides does so until they stand.
         let (slows, brakes) = if sight.slides { (sight.slows.max(SLIDES), f64::MAX) } else { (sight.slows, BRAKES) };

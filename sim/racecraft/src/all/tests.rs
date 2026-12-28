@@ -629,6 +629,9 @@ fn sliding_cars() {
     let sliding = Sight { speed: 20.0, slides: true, ..standing(100.0, 1.0) };
     let future = Future::guess(0, &circuit, &caps, &sliding);
     assert!(future.at(5.0).2 == 0.0 && future.offset == [1.0; STEPS + 1], "{future:?}");
+    // So is who stands across it, also for somebody quick. One who drives is seldom turned for long.
+    let wide = |speed: f64, turned: f64| Future::guess(0, &circuit, &caps, &Sight { speed, turned, ..standing(100.0, 1.0) }).wide;
+    assert!(wide(0.0, 1.0) == circuit.form.reaches(1.0) && wide(0.0, 1.0) > 1.0 && wide(0.0, 0.0) == 0.0 && wide(20.0, 1.0) == 0.0);
     assert!((future.way[STEPS] - 40.0).abs() < 3.0 && (2.0 * future.wide - (circuit.form.length - circuit.form.width)).abs() < 1e-9);
     // Whatever its driver says, the others go by what they see.
     let mut contest = Contest::new(&circuit, &start(&[0.9], 1)).unwrap();

@@ -35,7 +35,7 @@ cp content/cars/roadster.car "$out/test.car"
 cp content/cars/roadster.model "$out/test.model"
 
 # The old car stays, and none of the new one's meshes.
-start upload 60 --plane --script models --car "$out/test.car" --fail-upload 7 --frames 420
+start upload 60 --plane --script models --fast --car "$out/test.car" --fail-upload 7 --frames 420
 finish upload 6000
 [ "$(grep -c "the old car stays: .*graphics card" "$out/upload.err")" = 2 ] || late "an upload that fails isn't told"
 [ "$(grep -c "^Reload" "$out/upload")" = 0 ] || fail "the simulation took a car that the graphics card didn't"

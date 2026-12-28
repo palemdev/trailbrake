@@ -33,16 +33,21 @@ impl Observer {
     /// For a state that no step led to: at the start, and after a reset, a recovery or a change of car. The first one has epoch 0, and
     /// each later one begins a new epoch. Loads and forces are those that the first step will give with hands off.
     pub fn begin<R: Road>(&mut self, car: &Car, road: &R, state: &State) -> Snapshot {
+        self.begin_with(car, road, state, &ControlInput::NONE)
+    }
+
+    /// The same for a car that already drives: `first` is what its first step will get, and shows until then.
+    pub fn begin_with<R: Road>(&mut self, car: &Car, road: &R, state: &State, first: &ControlInput) -> Snapshot {
         if self.has_begun {
             self.epoch += 1;
         }
         self.has_begun = true;
         self.angles = [0.0; 4];
         let mut next = *state;
-        let feedback = super::step(car, road, &mut next, &ControlInput::NONE).unwrap_or(Feedback::NONE);
+        let feedback = super::step(car, road, &mut next, first).unwrap_or(Feedback::NONE);
         // It has hit nothing yet.
         let feedback = Feedback { wall_speed: 0.0, ..feedback };
-        self.snapshot(car, road, state, &ControlInput::NONE, &feedback)
+        self.snapshot(car, road, state, first, &feedback)
     }
 
     /// After each step: the state that it led to, what it was given, and what it returned.

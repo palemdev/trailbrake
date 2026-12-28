@@ -16,6 +16,7 @@ const S: u32 = 22;
 const W: u32 = 26;
 const ESCAPE: u32 = 41;
 const M: u32 = 16;
+const X: u32 = 27;
 const ONE: u32 = 30;
 const TWO: u32 = 31;
 const THREE: u32 = 32;
@@ -27,6 +28,7 @@ const LEFT: u32 = 80;
 const DOWN: u32 = 81;
 const UP: u32 = 82;
 
+const SOUTH: u32 = 0;
 const WEST: u32 = 2;
 const NORTH: u32 = 3;
 const BACK: u32 = 4;
@@ -137,7 +139,7 @@ fn asks_once_per_press() {
     let mut devices = with_pads(1);
     for (scancode, command) in [
         (R, Command::Reset), (T, Command::Recover), (F5, Command::ReloadCar), (F10, Command::Leave), (F11, Command::ToggleFullscreen), (ESCAPE, Command::TogglePause), (P, Command::TogglePause), (C, Command::NextCamera),
-        (ONE, Command::ToggleAbs), (TWO, Command::ToggleTractionControl), (THREE, Command::ToggleAutomatic),
+        (ONE, Command::ToggleAbs), (TWO, Command::ToggleTractionControl), (THREE, Command::ToggleAutomatic), (X, Command::Practise),
     ] {
         assert!(key(&mut devices, scancode, true) == vec![command]);
         assert!(key(&mut devices, scancode, true).is_empty());
@@ -146,7 +148,7 @@ fn asks_once_per_press() {
     }
     for (place, command) in [
         (BACK, Command::Reset), (WEST, Command::Recover), (START, Command::TogglePause), (NORTH, Command::NextCamera),
-        (PAD_LEFT, Command::ToggleAbs), (PAD_RIGHT, Command::ToggleTractionControl), (PAD_UP, Command::ToggleAutomatic),
+        (PAD_LEFT, Command::ToggleAbs), (PAD_RIGHT, Command::ToggleTractionControl), (PAD_UP, Command::ToggleAutomatic), (SOUTH, Command::Practise),
     ] {
         assert!(button(&mut devices, 1, place, true) == vec![command]);
         assert!(button(&mut devices, 1, place, true).is_empty());

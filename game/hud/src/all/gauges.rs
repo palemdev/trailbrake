@@ -157,9 +157,14 @@ pub(super) fn gear_name(gear: i32) -> String {
     }
 }
 
+/// How many there are in 1 m/s, and the name.
+pub(super) fn unit_of_speed(is_mph: bool) -> (f64, &'static str) {
+    if is_mph { (KMH_PER_M_S / KM_PER_MILE, "mph") } else { (KMH_PER_M_S, "km/h") }
+}
+
 /// The number and its unit.
 pub(super) fn speed_text(snapshot: &Snapshot, is_mph: bool) -> (String, &'static str) {
-    let (unit, name) = if is_mph { (KMH_PER_M_S / KM_PER_MILE, "mph") } else { (KMH_PER_M_S, "km/h") };
+    let (unit, name) = unit_of_speed(is_mph);
     (fixed(unit * snapshot.body.velocity.length(), 0, 999.0), name)
 }
 

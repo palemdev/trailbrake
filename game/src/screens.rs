@@ -4,6 +4,7 @@
 //! another one's `answer`. A screen gives a new `Page` whenever it is asked, from what is true then, and says with a
 //! `Step` where to go on. The car waits as long as any is open, or rolls on with nobody at the wheel on a server.
 
+mod attempts;
 mod controls;
 mod end_race;
 mod graphics;
@@ -65,6 +66,8 @@ pub enum Screen {
     Lap(String),
     /// Whether to delete it.
     Delete(String),
+    /// Those of the exercise.
+    Attempts,
     /// Shows a lap or a drive again.
     Player(Box<Player>),
     /// Shows another drive, for tests.
@@ -140,6 +143,7 @@ impl Screen {
             Screen::EndRace(next) => end_race::page(*next),
             Screen::Results => results::page(game),
             Screen::Laps => laps::page(game),
+            Screen::Attempts => attempts::page(game),
             Screen::Lap(name) => laps::page_of(name, game),
             Screen::Delete(name) => laps::question(name, game),
             Screen::Player(player) => player.page(),
@@ -163,6 +167,7 @@ impl Screen {
             Screen::EndRace(next) => end_race::answer(*next, answer, game),
             Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),
+            Screen::Attempts => plain(answer),
             Screen::Lap(name) => laps::answer_of(name, answer, game),
             Screen::Delete(name) => laps::answer_question(name, answer, game),
             Screen::Player(player) => player.answer(answer).into(),

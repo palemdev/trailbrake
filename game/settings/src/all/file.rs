@@ -15,7 +15,7 @@ const BUTTONS: &str = "buttons";
 /// In place of a key or a button.
 const NONE: &str = "none";
 /// How many controls there are. `Controls::new` takes no other number.
-const CONTROLS: usize = 14;
+const CONTROLS: usize = 15;
 /// For a control whose own key has another job: the letters and the digits.
 const SPARE_KEYS: std::ops::Range<u32> = 4..40;
 
@@ -221,5 +221,6 @@ fn name_of(control: Control) -> &'static str {
         Control::TractionControl => "traction_control",
         Control::Automatic => "automatic_shifting",
         Control::Mouse => "mouse_steering",
+        Control::Practise => "practise_from_here",
     }
 }

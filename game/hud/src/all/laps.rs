@@ -94,12 +94,7 @@ pub(super) fn draw(
     canvas.text(left, grid.down(33.0), Align::Left, scale * LABEL, &state, QUIET);
     // A tag says why the time is grey.
     if let Lap::Timed { is_valid: false, .. } = times.lap {
-        let word = if is_by_wall { "HIT A WALL" } else { "INVALID" };
-        let width = canvas.measure(word, scale * LABEL) / scale + 16.0;
-        let tag = grid.area(WIDTH - PAD - width, 16.0, width, 23.0);
-        canvas.panel(tag, scale * 5.0, AMBER);
-        let middle = (tag.x + 0.5 * tag.w, tag.y + 0.5 * tag.h);
-        canvas.text_across(middle.0, middle.1, Align::Centre, scale * LABEL, word, DARK);
+        tag(canvas, &grid, if is_by_wall { "HIT A WALL" } else { "INVALID" });
     }
     // From an hour on, a time has more digits.
     let capital = canvas.fitting(&time, scale * TIME, right - left);
@@ -131,6 +126,16 @@ pub(super) fn draw(
             strip(canvas, &grid, finished, share);
         }
     }
+}
+
+/// At the top right of a panel as wide as this one.
+pub(super) fn tag(canvas: &mut Canvas<'_>, grid: &Grid, word: &str) {
+    let scale = grid.scale;
+    let width = canvas.measure(word, scale * LABEL) / scale + 16.0;
+    let tag = grid.area(WIDTH - PAD - width, 16.0, width, 23.0);
+    canvas.panel(tag, scale * 5.0, AMBER);
+    let middle = (tag.x + 0.5 * tag.w, tag.y + 0.5 * tag.h);
+    canvas.text_across(middle.0, middle.1, Align::Centre, scale * LABEL, word, DARK);
 }
 
 /// `share` is how opaque it is.

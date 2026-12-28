@@ -52,6 +52,7 @@ fn job_of(control: Control) -> Job {
     Job::Ask(match control {
         Control::Recover => Command::Recover,
         Control::Reset => Command::Reset,
+        Control::Practise => Command::Practise,
         Control::Pause => Command::TogglePause,
         Control::NextCamera => Command::NextCamera,
         Control::Abs => Command::ToggleAbs,

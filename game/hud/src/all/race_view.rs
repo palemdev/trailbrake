@@ -151,10 +151,7 @@ fn lights(canvas: &mut Canvas<'_>, lights: Lights, scale: f64) {
     if lights == Lights::None || !(scale > 0.0) {
         return;
     }
-    let beside = laps::WIDTH.max(map::WIDTH) + MARGIN + 8.0;
-    let width = clamp(canvas.window().w / scale - 2.0 * beside, race::WIDTH, WIDEST);
-    let grid = Grid { x: 0.5 * (canvas.window().w - scale * width), y: scale * MARGIN, scale };
-    canvas.panel(grid.area(0.0, 0.0, width, LIGHTS_HEIGHT), scale * CORNER, PANEL);
+    let (grid, width) = between(canvas, LIGHTS_HEIGHT, scale);
     let red = match lights {
         Lights::Red(count) => count,
         _ => {
@@ -169,6 +166,15 @@ fn lights(canvas: &mut Canvas<'_>, lights: Lights, scale: f64) {
         let colour = if i < red { RED } else { TRACK };
         canvas.disc(x, grid.y + scale * 0.5 * LIGHTS_HEIGHT, scale * radius, colour);
     }
+}
+
+/// A panel at the top between the laps and the map, and how wide it is. `scale` is above 0.
+pub(super) fn between(canvas: &mut Canvas<'_>, height: f64, scale: f64) -> (Grid, f64) {
+    let beside = laps::WIDTH.max(map::WIDTH) + MARGIN + 8.0;
+    let width = clamp(canvas.window().w / scale - 2.0 * beside, race::WIDTH, WIDEST);
+    let grid = Grid { x: 0.5 * (canvas.window().w - scale * width), y: scale * MARGIN, scale };
+    canvas.panel(grid.area(0.0, 0.0, width, height), scale * CORNER, PANEL);
+    (grid, width)
 }
 
 /// Points to the car beside the player's. `way` is -1 to the left and 1 to the right.

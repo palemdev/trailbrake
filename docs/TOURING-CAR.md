@@ -1,6 +1,6 @@
 # A touring car
 
-Status: a plan, reviewed by four other models on 2026-12-27. Steps 1 to 5 are built and in `main`. The car can race on all three tracks, and its races keep their limits on two of them, while those on the Möwenkai haven't been run. The owner has driven the car and accepted its feel and its shape. Step 6 is next. `content/cars/touring.car` has the values, which replace those of sections 3 and 10. Section 11 has what step 2 decided, section 12 what step 5 did, and section 13 is about races. Section 9 has what was decided overnight, for the owner to confirm.
+Status: a plan, reviewed by four other models on 2026-12-27. Steps 1 to 5 are built and in `main`. The car can race on all three tracks, and its races keep their limits on two of them, while the 150 races on the Möwenkai haven't been run to the end. The owner has driven the car and accepted its feel and its shape. Step 6 is next. `content/cars/touring.car` has the values, which replace those of sections 3 and 10. Section 11 has what step 2 decided, section 12 what step 5 did, and section 13 is about races. Section 9 has what was decided overnight, for the owner to confirm.
 
 ## Overview
 
@@ -390,7 +390,7 @@ Of a greatest number, the middle one of the three seeds counts, and none may be 
 
 - **One driver left the road by itself.** In race 519 on the Rabenkamm, nobody touched it. In the first lap it came into the bend at 2650 m on an outer lane, with another car 10 m behind on the inside. Its front tyres were at their grip for 3 s, it ran wide by 6 m and was off the road for 1.74 s. [RACECRAFT.md](RACECRAFT.md) has the cause, a way that it can't slow down for, as open for step 3.
 - **The stranger can still ram somebody at the first bend of the Falkenbruchring.** One hit above 10 m/s is left there, 14.0 m/s in race 228, at the same place as those below. That car stayed on the road. No case in 150 races still allows for up to about 2 in 100. If one comes back after a change to the drivers, what follows says where it comes from.
-- **On the Möwenkai, the 150 races with this car haven't been run,** nor the 20 laps, `rude`, `strangers` and `chase`. [TRACK-3.md](TRACK-3.md) has what was tried there under step 3, with the drivers of `da2f1bd`. One limit was broken: with somebody who stays on the grid, one opponent ran into another at 5.3 m/s, where 1 is allowed. [RACECRAFT.md](RACECRAFT.md) says that its cause is mended, but the trial wasn't repeated here.
+- **On the Möwenkai, the 150 races with this car haven't been run to the end.** The starts, the 20 laps, `rude`, `strangers` and `chase` keep their limits there, with the drivers of `cc1f773`: "What step 3 found" in [TRACK-3.md](TRACK-3.md) has the numbers. With those of `da2f1bd`, one opponent ran into another at 5.3 m/s when somebody stayed on the grid, which has been mended.
 
 **The other trials** of `tools/check_races` that were run hold their limits, with the same drivers:
 
@@ -406,7 +406,7 @@ Of a greatest number, the middle one of the three seeds counts, and none may be 
 | 20 laps: contacts after the first bend | 1 | 1, just at the limit | Not run |
 
 - **Who comes back onto the road can be hit hard.** On the Falkenbruchring there were 6 hits in 128 trials, at up to 21.8 m/s, and one of the 6 went into that car's tail. Only the average has a limit.
-- **Not run:** the trials on the Möwenkai above, `tools/check_races --rules` with this car on any track, and the 20 laps on the Rabenkamm. Those were stopped on 2026-12-28, when it was decided that these drivers will be replaced.
+- **Not run:** the 150 races on the Möwenkai, `tools/check_races --rules` with this car on any track, and the 20 laps on the Rabenkamm. Those were stopped on 2026-12-28, when it was decided that these drivers will be replaced. The owner has postponed that since.
 - **Who repeats this:** nobody for this car alone. The thread of the opponents' drivers owns the races of every car on every track, and drives them once the owner has tried the new drivers.
 
 ### What broke the limits with the drivers before

@@ -46,5 +46,6 @@ strength = 70
 # What everybody drives, the computer's drivers too: roadster, gt3 or touring. The game changes to it by itself.
 car = roadster
 
-# A file in content/tracks. The game changes to it by itself, if it offers this track. Of any other, players need the file.
+# A file in content/tracks: falkenbruch.track, rabenkamm.track or moewenkai.track. The game changes to it by itself. Of any
+# other, players need the file.
 track = falkenbruch.track

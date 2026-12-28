@@ -1,6 +1,6 @@
 # A second track
 
-Status: a plan, reviewed by several models in the night to 2026-12-27. Steps 1 to 6 are built and in `main`. The long races of step 4 are missing, and so is the entry in `NEWS.md` of step 7. "As built in step 2" and "As built in step 6" in section 4 have what was made. The owner accepted the scenery on 2026-12-27, after pictures and a drive. "Step 4 so far" in section 4 has what is measured of the races, what was missed and what wasn't run. The long races come once, with the next drivers. Players get the track once `tools/check_races` keeps its limits there with the final drivers, in a release that the owner agrees to. Section 8 has what was decided that night, for the owner to confirm.
+Status: a plan, reviewed by several models in the night to 2026-12-27. Steps 1 to 6 are built and in `main`. The long races of step 4 are missing. "As built in step 2" and "As built in step 6" in section 4 have what was made. The owner accepted the scenery on 2026-12-27, after pictures and a drive. "Step 4 so far" in section 4 has what is measured of the races, what was missed and what wasn't run. The long races come with the next drivers, whose work the owner has postponed. **Players get the track with the next release,** as the owner decided on 2026-12-28, although it isn't known whether the opponents keep all limits there: a known limitation for now. Section 8 has what was decided that night, for the owner to confirm.
 
 ## Overview
 
@@ -204,7 +204,7 @@ Calculated, and what step 1 then found in the game:
 
 What one sees is as for the car, whose pattern is in `main`:
 
-- **A list in the code,** `game/settings/src/all/tracks.rs`, with file, name and one sentence for each, and whether players get it yet. One that isn't ready is offered only with `--all-tracks`, which test versions have. So this step can be in `main` without a release showing half a track.
+- **A list in the code,** `game/settings/src/all/tracks.rs`, with file, name and one sentence for each, and whether players get it yet. One that isn't ready is offered only with `--all-tracks`, which test versions have. So this step could be in `main` without a release showing half a track. Since 2026-12-28 all three are ready.
 - **"Track: Falkenbruchring / Rabenkamm"** on the start screen, below the car, and `track = rabenkamm` in the settings. `--track FILE` still beats it for one run.
 - **"Race" is greyed out,** with the reason, where there is no practised line for this track and car.
 - **The new row moves those below it,** so the scripts in `game/check/parts` that go through the start screen by keys or mouse change with it, `cars.sh` and `settings.sh` first.
@@ -231,7 +231,7 @@ What one sees is as for the car, whose pattern is in `main`:
 - **"Drive" waits also on the pages of the settings.** P there used to begin a drive in the old car while another was on its way. If the track can't be had, no drive begins by itself.
 - **On a server** nothing is new. One that has another track refuses the player as before, until step 5.
 - **A track of `--track` is offered too,** under the name of its file. It never gets into the settings.
-- **The row isn't there** if there is only one track to choose, so players see nothing of it until the Rabenkamm is ready.
+- **The row isn't there** if there is only one track to choose, so players saw nothing of it before the Rabenkamm was ready.
 - **Eleven changes back and forth** went well, and the memory didn't grow. The graphics card has room for 4096 meshes and each track takes 700 to 1000, so without giving them back, the fifth would have failed.
 
 ### Races
@@ -246,11 +246,11 @@ What one sees is as for the car, whose pattern is in `main`:
 - **`CAR@TRACK` names a car on another track** in `races`, `check_races` and `crowd`: `races car gt3@rabenkamm starts`. Without a track it is the Falkenbruchring. The places where the trials look at a race, such as the end of the first bend, stand beside each other for all tracks in `simlab/race/src/whole.rs`. `check_races` without names takes every line that lies beside a track.
 - **`simlab/net` and `simlab/wheel` stay on the Falkenbruchring.** They test the net and the steering wheel, and another track would find nothing new.
 - **A race of twelve plays back on the Rabenkamm** with each car, and is refused on the other track.
-- **The practised lines of all three cars are in,** and `ci.sh laps` says if one of them is another line now. So "Race" can be chosen there, which only test versions offer. The first lap from rest takes 120.7 s in the roadster, 96.7 in the GT3 car and 105.8 in the touring car.
+- **The practised lines of all three cars are in,** and `ci.sh laps` says if one of them is another line now. So "Race" can be chosen there. The first lap from rest takes 120.7 s in the roadster, 96.7 in the GT3 car and 105.8 in the touring car.
 - **The slope wasn't what made following fail.** `races slope` lets a car brake as hard as it can ahead of an opponent that can't pass it, on the level, at 9% down and at 9% up. With the first opponents, the GT3 car hit it from 50 m/s on, also on the level, and the roadster never did. So the brakes don't get the slope, and how opponents follow was mended instead, which [M4-OPPONENTS.md](M4-OPPONENTS.md) and [RACECRAFT.md](RACECRAFT.md) tell. With the drivers of e01dc5a no car hits anybody there, and each stops at least 1.9 m behind.
 - **`races rude COUNT` drives more trials than 8,** and with `trace` it tells where each hit was. It shows what 8 don't: with the opponents of 172c293 and 7a0ef9f, cars that braked, stood or weaved were hit at up to 11.7 m/s, most of them behind the dip of Talsohle and near 3000 m.
 
-**With the drivers of e01dc5a** (RULES `501fd75b08eac8ab`), measured on 2026-12-28. The next drivers replace them. [RACECRAFT.md](RACECRAFT.md) will have the results of those, for every car and track.
+**With the drivers of e01dc5a** (RULES `501fd75b08eac8ab`), measured on 2026-12-28. The next drivers will replace them, but the owner has postponed those. [RACECRAFT.md](RACECRAFT.md) will have the results of those, for every car and track.
 
 | On the Rabenkamm | Roadster | GT3 car | Touring car | Allowed |
 |---|---|---|---|---|
@@ -296,7 +296,7 @@ What one sees is as for the car, whose pattern is in `main`:
 **As built in step 5:**
 
 - **The content decides, and names are only for the player.** The server's answer has a checksum of its car and track. If it isn't the player's, the game compares it with each of its cars on each of its tracks, those of the command line too, and changes to the pair that fits. So files of one's own work under any name, and one change for each wish is enough. The game refuses in words if nothing fits.
-- **A track that isn't offered yet** counts as one that the game doesn't have. So players can't get onto the Rabenkamm by a server before its release, and test versions with `--all-tracks` can.
+- **A track that isn't offered yet** counts as one that the game doesn't have. So players couldn't get onto the Rabenkamm by a server before its release, and test versions with `--all-tracks` could.
 - **A server that begins anew with another car or track** takes along whoever was on it for 10 s.
 - **Cancel** on the way keeps what is there already and drops the rest. While the graphics card gets the new track, for about a second, no key is heard, as with each change of the track.
 - **The game's output says why it didn't get in,** in the words that the player reads, and `online.py` looks for them. It has a server with the GT3 on the Rabenkamm and another with it on a track that doesn't come with the game. Five players begin with the roadster: one gets to the Rabenkamm, one has the other track under another name, one lacks it, one has another GT3 with the same name, and for one the graphics card doesn't take the Rabenkamm. A sixth is on a server that begins anew with the Rabenkamm. The part takes 29 s, as before the last of these.
@@ -385,4 +385,4 @@ The owner has since agreed to the layout and decided when players get it, and th
 | 6. Pits later | Best times on this track then begin again | Build the lane, its entry and exit and the final walls now, which nobody uses yet |
 | 7. Changing the track | The game begins anew in the same window, with the bar for a moment | Only from the next start on, which is less work, but clumsy |
 | 8. The server's car and track | Only for that visit, and the player's own choice stays | They become the player's choice |
-| 9. When players get it | Once all that is being worked on is in, so after the races and the server (steps 4 and 5), with a release that the owner announces. Until then only test versions show it. **The owner decided this on 2026-12-27.** Before, it was planned for after step 6. | After step 5, with trees and stands like those of the first track |
+| 9. When players get it | Once all that is being worked on is in, so after the races and the server (steps 4 and 5), with a release that the owner announces. Until then only test versions show it. **The owner decided this on 2026-12-27.** Before, it was planned for after step 6. **On 2026-12-28 they decided: with the next release,** without waiting for the long races, since the new opponents are postponed. | After step 5, with trees and stands like those of the first track |

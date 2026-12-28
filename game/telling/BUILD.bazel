@@ -20,6 +20,7 @@ rattle_library(
         "//net/link",
         "//net/wire",
         "//sim/car_file",
+        "//sim/exercise",
         "//sim/math",
         "//sim/race",
         "//sim/timing",

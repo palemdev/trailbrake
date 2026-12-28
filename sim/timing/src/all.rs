@@ -180,8 +180,8 @@ fn place_of(distance: f64, length: f64, course: &Course) -> Option<u64> {
     }
 }
 
-/// The car touches the ground, but no wheel is over the track.
-fn is_off(snapshot: &Snapshot) -> bool {
+/// The car touches the ground, but no wheel is over the track. Exercises go by the same rule.
+pub fn is_off(snapshot: &Snapshot) -> bool {
     let mut is_touching = false;
     for wheel in &snapshot.wheels {
         if matches!(wheel.surface, SurfaceKind::Asphalt | SurfaceKind::Kerb) {

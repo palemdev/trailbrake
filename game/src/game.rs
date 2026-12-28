@@ -11,6 +11,7 @@ use crate::online::{self, Wish};
 use crate::options::Options;
 use crate::paint::Paints;
 use crate::places::{same_place, Place};
+use crate::practice::{self, Diary};
 use crate::painter::{graphics, Look, Painted, Painter, Seen, Told, Watch};
 use crate::racing::{self, GridPlace, Prepared, RaceOptions, Ring};
 use crate::recording::{self, Label, Writer};
@@ -34,6 +35,7 @@ use moment::{Car as Seat, Moment};
 use race::{Fate, Flag, Level, Phase as RacePhase, Ruling};
 use racecraft::Contest;
 use session::{
+    PracticeNow,
     Connection, End, Invitation, Jump, NewTyres, Note, OnlineNow, OtherCar, RaceNow, Reading, RulesNow, Session, Timing, WheelNow,
     NOBODY,
 };
@@ -235,6 +237,9 @@ pub struct Game<'a> {
     /// The ghost's lap and its time.
     against: Option<(laps::Rival, u64)>,
     standings: Standings,
+    /// How the exercise stood in the last reading, and its attempts.
+    practice: PracticeNow,
+    pub diary: Diary,
     /// The session's latest.
     notes: Vec<Note>,
     /// What the notices say as long as it holds.
@@ -351,6 +356,8 @@ impl<'a> Game<'a> {
             laps,
             against: None,
             standings: Standings::new(),
+            practice: PracticeNow::Off,
+            diary: Diary::new(),
             notes: Vec::new(),
             lasting: None,
             was_locked: false,
@@ -530,6 +537,11 @@ impl<'a> Game<'a> {
             race.phase == RacePhase::Racing && (self.is_race || matches!(race.fate(), Fate::Racing | Fate::Waiting { .. }))
         });
         (self.is_race || self.is_online) && is_driven
+    }
+
+    /// Whether the player drives the same piece of the track again and again.
+    pub fn is_practising(&self) -> bool {
+        matches!(self.practice, PracticeNow::On(_))
     }
 
     /// Whether the session is a race that the player only watches.
@@ -1126,6 +1138,13 @@ impl<'a> Game<'a> {
 
     /// What the driver asks for in this frame. Twice is no change.
     fn switch_aids(&mut self, commands: &[Command]) {
+        let is_aid = |command: &Command| matches!(command, Command::ToggleAbs | Command::ToggleTractionControl | Command::ToggleAutomatic);
+        if self.is_practising() {
+            if commands.iter().any(is_aid) {
+                self.say_that_it_stays("The driving aids stay as they are until the exercise is over");
+            }
+            return;
+        }
         let (before, was_automatic) = (self.aids(), self.is_automatic());
         for command in commands {
             match command {
@@ -1154,6 +1173,11 @@ impl<'a> Game<'a> {
         }
     }
 
+    /// Something that a drive alone can't change now.
+    fn say_that_it_stays(&mut self, text: &str) {
+        self.notice.show(self.painter.hud(), String::from(text), SHORT);
+    }
+
     fn obey(&mut self, command: Command) {
         match command {
             Command::ToggleFullscreen => self.settings.toggle(Setting::Fullscreen),
@@ -1167,6 +1191,12 @@ impl<'a> Game<'a> {
             }
             Command::Reset => self.session.reset(),
             Command::Recover => self.session.recover(),
+            Command::Practise if self.is_watching() => {}
+            Command::Practise if self.is_race => self.say_that_it_stays("You can't practise a piece of the track during a race"),
+            Command::Practise if self.is_online || self.joins().is_some() => {
+                self.say_that_it_stays("You can't practise a piece of the track on a server");
+            }
+            Command::Practise => self.session.practise(),
             Command::NextCamera if self.has_guest => self.painter.next_angle_on_guest(),
             Command::NextCamera => {
                 let next = (self.settings.present().choice(Setting::Camera) + 1) % CAMERAS;
@@ -1180,6 +1210,9 @@ impl<'a> Game<'a> {
             Command::ReloadCar if self.is_online || self.joins().is_some() => {
                 let text = String::from("On a server, everybody drives the same car");
                 self.notice.show(self.painter.hud(), text, SHORT);
+            }
+            Command::ReloadCar if self.is_practising() => {
+                self.say_that_it_stays("The car stays as it is until the exercise is over");
             }
             Command::ReloadCar => {
                 if let Reload::Idle = self.reload {
@@ -1306,6 +1339,8 @@ impl<'a> Game<'a> {
         self.painter.quality = stats.quality();
         self.session.take_notes(&mut self.notes);
         log_laps(&self.notes);
+        self.practice = reading.practice;
+        self.notice_practice();
         self.laps.hear(&self.notes, &recording::now());
         self.laps.pass(&self.store);
         if let Some(notice) = self.laps.take_notice() {
@@ -1324,6 +1359,18 @@ impl<'a> Game<'a> {
             sound.ring();
         }
         Ok(())
+    }
+
+    fn notice_practice(&mut self) {
+        for note in &self.notes {
+            if let Note::Practice(note) = note {
+                self.diary.hear(note);
+                say(&practice::line_of(note));
+                if let Some(text) = practice::notice_of(note) {
+                    self.notice.show(self.painter.hud(), text, SHORT);
+                }
+            }
+        }
     }
 
     /// A car that waits for its first drive already has tyres, and gets others by beginning anew.
@@ -1445,13 +1492,21 @@ impl<'a> Game<'a> {
                 return Some(text);
             }
         }
-        if !reading.has_rolled_over {
-            return None;
+        // In an exercise, the next attempt gets it up.
+        if reading.has_rolled_over && !matches!(reading.practice, PracticeNow::On(_)) {
+            // Nothing but the driver's command gets it up.
+            return Some(format!("The car has rolled over. {} puts it back on the track", self.presses(Control::Recover)));
         }
-        // Nothing but the driver's command gets it up.
-        let (key, button) = (self.names.keys(Control::Recover), self.names.button(Control::Recover));
-        let either = if self.has_pad() && button != "-" { format!("{button} or {key}") } else { key };
-        Some(format!("The car has rolled over. {either} puts it back on the track"))
+        match reading.practice {
+            PracticeNow::Started { .. } => Some(practice::start_is_set(&self.presses(Control::Practise))),
+            _ => None,
+        }
+    }
+
+    /// The button if there is a gamepad, and the keys.
+    fn presses(&self, control: Control) -> String {
+        let (key, button) = (self.names.keys(control), self.names.button(control));
+        if self.has_pad() && button != "-" { format!("{button} or {key}") } else { key }
     }
 
     fn notice_lost_recording(&mut self) {
@@ -1610,8 +1665,16 @@ impl<'a> Game<'a> {
             });
         }
         let has_ghost = self.settings.present().is_on(Setting::Ghost);
+        let has_attempts = self.settings.present().is_on(Setting::Attempts);
+        // They stay as they were at the start of the piece, whatever is set meanwhile.
+        let (practice, aids, is_automatic) = match &reading.practice {
+            PracticeNow::On(now) => (Some(self.diary.view(now, has_attempts)), now.aids, now.is_automatic),
+            _ => (None, self.aids(), self.is_automatic()),
+        };
         let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
         let paints = self.paints(reading);
+        // The driver's rim isn't what turns the wheels then.
+        let has_other_hands = matches!(&reading.practice, PracticeNow::On(now) if now.has_other_hands);
         let standings = &mut self.standings;
         // Who watches sees the race of the car in the picture.
         let followed = self.sight.as_ref().map(|sight| sight.number);
@@ -1635,6 +1698,7 @@ impl<'a> Game<'a> {
                 names: &[],
                 table: None,
                 aids: *aids,
+                practice: None,
                 followed: None,
                 is_automatic: *is_automatic,
                 force: None,
@@ -1652,11 +1716,12 @@ impl<'a> Game<'a> {
                 others: &self.others,
                 names: &self.players,
                 table: self.online.as_ref().and_then(|now| online::table(now, &reading.race)),
-                aids: self.aids(),
+                aids,
+                practice,
                 followed,
-                is_automatic: self.is_automatic() && followed.is_none(),
+                is_automatic: is_automatic && followed.is_none(),
                 force: self.force(),
-                rim: self.driven_wheel().map(|wheel| wheel.hands.angle),
+                rim: self.driven_wheel().filter(|_| !has_other_hands).map(|wheel| wheel.hands.angle),
                 paints,
                 has_display,
                 watch,

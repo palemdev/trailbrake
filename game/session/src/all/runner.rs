@@ -4,6 +4,7 @@
 use math::FORWARD;
 use replay::CarFile;
 use sim::{Car, Observer, State};
+use exercise::Next;
 use tb_types::{Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint};
 use timing::{Details, Timer};
 use tyre::Tread;
@@ -17,6 +18,7 @@ use super::engine::{Engine, News, Orders, IDLE};
 use super::hands::Hands;
 use super::notes::{Moment, Note, Notebook};
 use super::others::Seen;
+use super::practice::{Practice, PracticeNote};
 use super::tape::{Jump, Tape};
 use super::Timing;
 
@@ -58,13 +60,14 @@ pub(super) struct Runner<C, T> {
     observer: Observer,
     pub(super) clock: Clock,
     pub(super) state: State,
-    hands: Hands,
+    pub(super) hands: Hands,
     new_tyres: NewTyres,
     /// `None` on a road without laps.
     timer: Option<Timer>,
     laps: Option<LapTimes>,
     details: Details,
     pub(super) notebook: Notebook,
+    pub(super) practice: Practice,
     /// The last good one.
     pub(super) latest: Snapshot,
     /// The last place in this run where the car stood on the road with all its wheels.
@@ -88,6 +91,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
         let state = State { treads, ..standing(&car, &course, &course.start()) };
         let latest = observer.begin(&car, &course, &state);
         let timer = course.laps().map(Timer::new);
+        let practice = Practice::new(course.laps(), &state);
         let mut runner = Runner {
             car,
             file,
@@ -102,6 +106,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             laps: None,
             details: Details::NONE,
             notebook: Notebook::new(),
+            practice,
             latest,
             on_road: None,
             last_jump: Jump::Start,
@@ -127,6 +132,10 @@ impl<C: Course, T: Tape> Runner<C, T> {
             self.is_held = false;
             self.clock.restart(now);
             self.hands.ignore_shifts(&orders.raw);
+            if self.practice.begins_again_after_a_pause() {
+                self.begin_attempt(&orders.raw);
+                return Some(self.news(now));
+            }
         }
         if orders.wants_fault {
             self.state.fault = Some(Fault::NotFinite);
@@ -148,12 +157,17 @@ impl<C: Course, T: Tape> Runner<C, T> {
             reloads: self.reloads,
             has_rolled_over: sim::has_rolled_over(&self.state),
             race: None,
+            practice: self.practice.now(),
             has_no_pause: false,
         }
     }
 
     fn tick(&mut self, raw: &RawInput) {
+        if self.practice.is_on() {
+            return self.tick_of_exercise(raw);
+        }
         let control = self.hands.control(raw, &self.latest);
+        self.practice.keep(&self.state, &control);
         let stepped = sim::step(&self.car, &self.course, &mut self.state, &control);
         self.tape.tick(&control, &self.state);
         self.steps += 1;
@@ -161,6 +175,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             Ok(feedback) => {
                 let seen = self.observer.after(&self.car, &self.course, &self.state, &control, &feedback);
                 self.see(seen, None, raw);
+                self.practice.see(&self.latest, raw, &mut self.notebook.fresh);
                 if is_on_road(&self.latest) {
                     self.on_road = self.latest.place;
                 }
@@ -169,13 +184,76 @@ impl<C: Course, T: Tape> Runner<C, T> {
         }
     }
 
-    /// After a fault.
-    fn recover(&mut self, raw: &RawInput) {
+    /// The same while an exercise runs, which says who drives. The lap's clock and the drive's notes hear nothing of it.
+    fn tick_of_exercise(&mut self, raw: &RawInput) {
+        let raw = &self.practice.as_at_the_start(raw);
+        let next = if self.practice.is_stuck() {
+            self.practice.wait()
+        } else {
+            let control = self.practice.control(raw, &mut self.hands, &self.latest);
+            let stepped = sim::step(&self.car, &self.course, &mut self.state, &control);
+            self.tape.tick(&control, &self.state);
+            self.steps += 1;
+            match stepped {
+                Ok(feedback) => {
+                    self.latest = self.observer.after(&self.car, &self.course, &self.state, &control, &feedback);
+                    self.practice.after(&self.latest)
+                }
+                Err(_) => {
+                    self.count_fault();
+                    self.practice.fault()
+                }
+            }
+        };
+        match next {
+            Next::Nothing => {}
+            Next::HandOver => self.practice.hand_over(&mut self.hands, raw),
+            Next::Over(outcome) => self.notebook.fresh.push(Note::Practice(PracticeNote::Attempt(outcome))),
+            Next::Again => self.begin_attempt(raw),
+            Next::Quit => {
+                self.end_exercise(PracticeNote::Broke);
+                self.stand_at_the_start(Jump::Reset, raw);
+            }
+        }
+    }
+
+    /// Puts the car to the beginning of the lead-in.
+    fn begin_attempt(&mut self, raw: &RawInput) {
+        let Some((state, first)) = self.practice.begin_attempt(&mut self.notebook.fresh) else { return };
+        self.state = state;
+        self.last_jump = Jump::Attempt;
+        self.hands.ignore_shifts(raw);
+        self.tape.jump(Jump::Attempt, &self.file, &state);
+        self.latest = self.observer.begin_with(&self.car, &self.course, &state, &first);
+    }
+
+    /// Whoever calls it puts the car somewhere else next.
+    fn end_exercise(&mut self, why: PracticeNote) {
+        if self.practice.is_on() {
+            self.practice.end();
+            self.notebook.fresh.push(Note::Practice(why));
+        }
+    }
+
+    /// Here the piece begins or ends.
+    fn practise(&mut self, raw: &RawInput) {
+        if self.practice.press(&self.latest, raw, &self.hands, &mut self.notebook.fresh) {
+            self.laps = None;
+            self.details = Details::NONE;
+        }
+    }
+
+    fn count_fault(&mut self) {
         self.faults += 1;
         if let Some(step) = self.recent_faults[0] {
             self.is_faulted = self.steps - step <= FAULT_WINDOW;
         }
         self.recent_faults = [self.recent_faults[1], Some(self.steps)];
+    }
+
+    /// After a fault.
+    fn recover(&mut self, raw: &RawInput) {
+        self.count_fault();
         let stand = self.back_on_the_road();
         self.put(Jump::Fault, &stand, self.same_tyres(), raw);
     }
@@ -231,6 +309,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
     fn begin(&mut self, why: Jump, state: State, raw: &RawInput) {
         self.state = state;
         self.last_jump = why;
+        self.practice.put(&mut self.notebook.fresh);
         self.hands.begin(raw);
         self.tape.jump(why, &self.file, &state);
         let seen = self.observer.begin(&self.car, &self.course, &state);
@@ -244,7 +323,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             self.laps = Some(timer.after(&seen));
             self.details = timer.details();
         }
-        let now = Moment { time: self.steps, snapshot: &seen, laps: self.laps, details: self.details, raw };
+        let now = Moment { time: self.steps - self.practice.ticks(), snapshot: &seen, laps: self.laps, details: self.details, raw };
         match jump {
             Some(why) => self.notebook.jump(why, &now),
             None => self.notebook.tick(&now),
@@ -257,6 +336,9 @@ impl<C: Course, T: Tape> Engine for Runner<C, T> {
         self.new_tyres = orders.new_tyres;
         let next_car = orders.next_car.take();
         let has_new_car = next_car.is_some();
+        if has_new_car || orders.wants_begin {
+            self.end_exercise(PracticeNote::Ended);
+        }
         if let Some(next) = next_car {
             self.change_car(next, &orders.raw);
         }
@@ -265,13 +347,28 @@ impl<C: Course, T: Tape> Engine for Runner<C, T> {
             self.timer = self.course.laps().map(Timer::new);
             self.laps = None;
             self.stand_at_the_start(Jump::Start, &orders.raw);
+        } else if self.practice.is_on() && orders.wants_practice_end {
+            self.end_exercise(PracticeNote::Ended);
+            self.stand_at_the_start(Jump::Reset, &orders.raw);
+        } else if self.practice.is_on() && (orders.wants_reset || (orders.wants_recovery && !self.is_faulted)) {
+            self.is_faulted = false;
+            if orders.wants_reset {
+                self.recent_faults = [None; 2];
+            }
+            self.begin_attempt(&orders.raw);
         } else if orders.wants_reset {
             self.stand_at_the_start(Jump::Reset, &orders.raw);
         } else if orders.wants_recovery && !self.is_faulted {
             let stand = self.back_on_the_road();
             self.put(Jump::Recovery, &stand, self.same_tyres(), &orders.raw);
         } else if !has_new_car {
-            return self.go_on(now, &orders);
+            if !orders.wants_practice {
+                return self.go_on(now, &orders);
+            }
+            self.practise(&orders.raw);
+            // What came of it is told also if a pause begins with it.
+            let news = self.go_on(now, &orders);
+            return news.or_else(|| Some(self.news(now)));
         }
         Some(self.news(now))
     }
@@ -294,7 +391,7 @@ impl<C: Course, T: Tape> Engine for Runner<C, T> {
 
     fn car(&self) -> CarNow {
         let Snapshot { epoch, rack_force, .. } = self.latest;
-        let feel = if self.is_faulted { None } else { Some(Feel { rack_force, speed: speed_of(&self.latest) }) };
+        let feel = if self.is_faulted || !self.practice.has_force() { None } else { Some(Feel { rack_force, speed: speed_of(&self.latest) }) };
         CarNow { steering: steering_of(&self.car), epoch, feel }
     }
 

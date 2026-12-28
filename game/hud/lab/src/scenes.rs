@@ -1,6 +1,6 @@
 //! The situations. Most come from driving the simulated car, so that loads and slips are what the game will show.
 
-use hud::{Race, Rival, Sector};
+use hud::{Attempt, Braked, Passage, Practice, PracticeStage, Race, Rival, Sector};
 use math::{vec3, Spline, Vec3};
 use sim::{Car, Feedback, Observer, State};
 use tb_types::{Aids, ControlInput, Fault, Lap, LapTime, LapTimes, Phase, Plane, Snapshot, SurfaceKind, DT, KMH_PER_M_S, RPM_PER_RAD_S};
@@ -15,6 +15,8 @@ pub struct Scene {
     pub laps: Option<(LapTimes, LapTimes)>,
     pub race: Race,
     pub notice: Option<&'static str>,
+    /// In place of the laps.
+    pub practice: Option<Practice>,
     /// What the driver has switched on.
     pub aids: Aids,
     /// Where the car is on the track, as a share of a lap, if there is a track.
@@ -76,6 +78,40 @@ fn race_of(name: &str) -> Race {
     }
 }
 
+fn passage(ticks: u64, braked: Braked, lowest: f64, last: f64) -> Passage {
+    Passage { ticks, braked, lowest_speed: lowest / KMH_PER_M_S, last_speed: last / KMH_PER_M_S }
+}
+
+/// An exercise with a few attempts.
+fn practice_of(name: &str) -> Option<Practice> {
+    let first = passage(12_480, Braked::After(84.0), 71.0, 128.0);
+    let best = passage(12_105, Braked::After(92.0), 74.0, 131.0);
+    let worse = Attempt { number: 4, failure: None, passage: passage(12_391, Braked::After(97.0), 69.0, 126.0), against: Some(best) };
+    let failed = |number: u32, failure: &'static str| Attempt { number, failure: Some(failure), ..worse };
+    let attempts = vec![
+        worse,
+        failed(3, "Off the track"),
+        Attempt { number: 2, passage: best, against: Some(first), ..worse },
+        failed(1, "Restarted"),
+    ];
+    let own = Some(input(-0.05, 0.0, 0.6));
+    let of = |stage: PracticeStage, attempts: Vec<Attempt>| {
+        let last = attempts.first().copied().unwrap_or(Attempt { number: 0, failure: None, passage: first, against: None });
+        Some(Practice { stage, number: 5, best: Some(best), last, own, attempts })
+    };
+    let lead = |left: u32| PracticeStage::LeadIn { left, of: 2_540 };
+    match name {
+        "practice-first" => of(lead(2_400), Vec::new()),
+        "practice-lead" => of(lead(1_300), attempts),
+        "practice-go" => of(PracticeStage::Driving { ticks: 200 }, attempts),
+        "practice-drive" => of(PracticeStage::Driving { ticks: 6_234 }, attempts),
+        "practice-better" => of(PracticeStage::Over, attempts[2..].to_vec()),
+        "practice-worse" => of(PracticeStage::Over, attempts),
+        "practice-failed" => of(PracticeStage::Over, attempts[1..].to_vec()),
+        _ => None,
+    }
+}
+
 fn input(steering: f64, throttle: f64, brake: f64) -> ControlInput {
     ControlInput { steering, throttle, brake, ..ControlInput::NONE }
 }
@@ -127,7 +163,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
         };
         let frames_per_second = 143.7;
         let race = Race::NONE;
-        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, race, notice, aids, place });
+        scenes.push(Scene { name, snapshot, phase, frames_per_second, is_bright, laps, race, notice, practice: None, aids, place });
     };
     let standing = drive(car, sim::initial(car), input(0.0, 0.0, 0.0), 1.0);
     add("standstill", standing, Phase::Running, false);
@@ -201,6 +237,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
             laps,
             race: race_of(name),
             notice: None,
+            practice: practice_of(name),
             aids: Aids::ALL,
             place: Some(place),
         };
@@ -261,5 +298,10 @@ pub fn all(car: &Car) -> Vec<Scene> {
     on_track("lap-error-paused", timed(31_934, 0, true), 0.3, false);
     on_track("lap-paused", timed(31_934, 0, true), 0.3, true);
     on_track("lap-stalled", timed(31_934, 0, true), 0.3, true);
+    for name in [
+        "practice-first", "practice-lead", "practice-go", "practice-drive", "practice-better", "practice-worse", "practice-failed",
+    ] {
+        on_track(name, None, 0.3, name == "practice-worse");
+    }
     scenes
 }

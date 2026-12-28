@@ -7,8 +7,12 @@
 The tests of game/model read that file, and look whether each marked corner arrived in its place. Here a test compares it
 with what the converter gives now. So both together cover the whole way.
 """
+import multiprocessing
+import os
 import sys
+import time
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -331,9 +335,52 @@ class Fit(unittest.TestCase):
             self.assertAlmostEqual(sin, math.sin(i / 10), 14)
 
 
+def _run_one_test(test_id):
+    suite = unittest.defaultTestLoader.loadTestsFromName(test_id, sys.modules[__name__])
+    result = unittest.TestResult()
+    suite.run(result)
+    problems = [(label, str(case), trace) for label, items in (("ERROR", result.errors), ("FAIL", result.failures)) for case, trace in items]
+    problems += [("UNEXPECTED SUCCESS", str(case), "") for case in result.unexpectedSuccesses]
+    return test_id, result.testsRun, problems, len(result.skipped)
+
+
+def _iter_test_ids(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from _iter_test_ids(item)
+        else:
+            yield f"{type(item).__name__}.{item._testMethodName}"
+
+
+def run_parallel():
+    started = time.monotonic()
+    ids = list(_iter_test_ids(unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])))
+    ids.sort(key=lambda name: (0 if name.startswith("Fit.") else 1, name))
+    workers = int(os.environ.get("MODEL_TEST_JOBS") or min(4, os.cpu_count() or 4))
+    ctx = multiprocessing.get_context("fork") if "fork" in multiprocessing.get_all_start_methods() else None
+    total, skipped, all_problems = 0, 0, []
+    with ProcessPoolExecutor(max_workers=max(1, min(workers, len(ids))), mp_context=ctx) as pool:
+        for _, ran, problems, sk in pool.map(_run_one_test, ids):
+            total += ran
+            skipped += sk
+            all_problems.extend(problems)
+            sys.stderr.write(problems[0][0][0] if problems else ("s" if sk else "."))
+            sys.stderr.flush()
+    sys.stderr.write("\n")
+    for label, case, trace in all_problems:
+        sys.stderr.write(f"{'=' * 70}\n{label}: {case}\n{'-' * 70}\n{trace}\n")
+    sys.stderr.write(f"{'-' * 70}\nRan {total} tests in {time.monotonic() - started:.3f}s\n\n")
+    if all_problems:
+        sys.stderr.write(f"FAILED (problems={len(all_problems)})\n")
+        sys.exit(1)
+    sys.stderr.write("OK" + (f" (skipped={skipped})" if skipped else "") + "\n")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--write"]:
         HEX.write_text(as_hex(convert.convert(Car().file(), CAR)[0]))
         print(f"wrote {HEX}")
-    else:
+    elif len(sys.argv) > 1:
         unittest.main()
+    else:
+        run_parallel()

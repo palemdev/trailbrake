@@ -1,7 +1,7 @@
 //! What the driver does, as the car gets it. This is the one place where a `RawInput` becomes a `ControlInput`, for a drive
 //! alone and for a race.
 
-use input::{Filter, Motion, Shifter};
+use input::{Filter, Motion, Shifter, Shifts};
 use tb_types::{CarInfo, ControlInput, RawInput, Snapshot, DT};
 
 /// Counts the presses that are meant for the car. The devices' count also has those from before this run and from
@@ -34,6 +34,15 @@ pub(super) struct Hands {
     down: Presses,
 }
 
+/// What the hands remember of the ticks before, without the devices' counts, which only ever go on.
+#[derive(Clone, Copy)]
+pub(super) struct Held {
+    filter: Filter,
+    shifts: Shifts,
+    up: u32,
+    down: u32,
+}
+
 impl Hands {
     pub(super) fn new(car: &CarInfo) -> Hands {
         Hands { filter: Filter::new(car), shifter: Shifter::new(car), up: Presses::after(0), down: Presses::after(0) }
@@ -60,6 +69,24 @@ impl Hands {
         self.shifter.release();
         self.up = Presses::after(raw.shift_up);
         self.down = Presses::after(raw.shift_down);
+    }
+
+    pub(super) fn held(&self) -> Held {
+        Held { filter: self.filter, shifts: self.shifter.shifts(), up: self.up.count, down: self.down.count }
+    }
+
+    /// Goes on as after the tick in which `held` gave this, for the same car. Shifts up to now don't count.
+    pub(super) fn go_back_to(&mut self, held: &Held, raw: &RawInput) {
+        self.filter = held.filter;
+        self.shifter.go_back_to(held.shifts);
+        self.up = Presses { seen: raw.shift_up, count: held.up };
+        self.down = Presses { seen: raw.shift_down, count: held.down };
+    }
+
+    /// What `control` would make of steering and pedals, while something else drives the car. Shifts don't count.
+    pub(super) fn follow(&mut self, raw: &RawInput, latest: &Snapshot) -> ControlInput {
+        self.ignore_shifts(raw);
+        self.filter.step(raw, &Motion::of(latest), DT)
     }
 
     /// For a car that stands somewhere else but goes on counting its shifts, as in a race.

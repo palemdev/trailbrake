@@ -1,8 +1,10 @@
 //! The pause.
 
-use super::{controls, end_race, graphics, laps, online, plain, race_again, setups, side, to_start_screen, Screen, Step};
+use super::{attempts, controls, end_race, graphics, laps, online, plain, race_again, setups, side, to_start_screen, Screen, Step};
 use pages::player::Player;
 use crate::game::Game;
+use crate::practice::how_to;
+use input::Control;
 use menu::{Answer, Id, Item, Page};
 use settings::Sheet;
 use tb_types::Command;
@@ -18,6 +20,8 @@ const LAPS: Id = 8;
 const WATCH: Id = 9;
 const FORCE: Id = 10;
 const GRAPHICS: Id = 11;
+const END_PRACTICE: Id = 12;
+const ATTEMPTS: Id = 13;
 
 pub struct Pause {
     /// The focus or the gamepad was lost, and nobody asked for a pause.
@@ -34,6 +38,9 @@ impl Pause {
         }
         if game.is_racing() {
             return self.page_of_race(game);
+        }
+        if game.is_practising() {
+            return self.page_of_practice(game);
         }
         let mut items = vec![
             Item::button(CONTINUE, "Continue"),
@@ -53,11 +60,37 @@ impl Pause {
         ]);
         add_force(&mut items, game);
         items.extend(controls::in_brief(game.device, &game.names));
+        if game.laps.has_track() {
+            items.push(Item::text(&how_to(&controls::presses(game.device, &game.names, Control::Practise))));
+        }
         Page {
             subtitle: game.title(),
             is_sudden: self.is_sudden,
             back: Some(String::from("Continue")),
             ..side("Paused", items)
+        }
+    }
+
+    /// The car, its setup and its aids stay as they were at the start of the piece.
+    fn page_of_practice(&self, game: &Game) -> Page {
+        let why_not = Some(String::from("Not during an exercise."));
+        let mut items = vec![
+            Item::button(CONTINUE, "Continue"),
+            Item::button(AGAIN, "Next attempt").with_help("The car goes back to the lead-in at once."),
+            Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."),
+            attempts::entry(ATTEMPTS),
+            Item { why_not, ..setups::entry(SETUP, game) },
+            Item::button(SETTINGS, "Settings").with_help("The driving aids count again after the exercise."),
+            Item::button(START_SCREEN, "Start screen").with_help("Ends this drive."),
+            Item::button(QUIT, "Quit"),
+        ];
+        add_force(&mut items, game);
+        items.extend(controls::in_brief(game.device, &game.names));
+        Page {
+            subtitle: game.title(),
+            is_sudden: self.is_sudden,
+            back: Some(String::from("Continue")),
+            ..side("Exercise paused", items)
         }
     }
 
@@ -128,6 +161,11 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
             game.open_setups();
             Step::Open(Screen::Setups { is_driving: true })
         }
+        Answer::Chosen(END_PRACTICE) => {
+            game.session.end_practice();
+            Step::Drive(None)
+        }
+        Answer::Chosen(ATTEMPTS) => Step::Open(Screen::Attempts),
         Answer::Chosen(GRAPHICS) => Step::Open(Screen::Graphics),
         Answer::Chosen(LAPS) => Step::Open(Screen::Laps),
         Answer::Chosen(WATCH) => match game.laps.this_drive() {

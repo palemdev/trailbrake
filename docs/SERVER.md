@@ -47,7 +47,7 @@ Everybody drives freely at first. The race begins after `practice_minutes`, or a
 
 **Everybody drives the same car,** the computer's drivers too: the roadster, or the car that `car` in `server.txt` names, `gt3` or `touring`. Nobody has to know before: the game changes to the server's car when it joins.
 
-**And on the same track,** which `track` in `server.txt` names. The game changes to that by itself too, if it offers it. For a track of your own, everybody needs the same file and has to start the game with `--track FILE`.
+**And on the same track,** which `track` in `server.txt` names: `falkenbruch.track`, `rabenkamm.track` or `moewenkai.track`. The game changes to that by itself too, if it offers it. For a track of your own, everybody needs the same file and has to start the game with `--track FILE`.
 
 **Races have rules,** as a race alone does. `rules = warnings` in `server.txt` is the usual setting, also if the line is missing, and `rules = off` leaves them out. The table shows it to everybody.
 

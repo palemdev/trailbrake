@@ -22,9 +22,11 @@ pub enum Control {
     Automatic,
     /// Switches steering by mouse on or off.
     Mouse,
+    /// Begins the piece of the track to practise, and ends it.
+    Practise,
 }
 
-pub(super) const COUNT: usize = 14;
+pub(super) const COUNT: usize = 15;
 
 impl Control {
     /// Each one stands at its place in `Controls`.
@@ -43,6 +45,7 @@ impl Control {
         Control::TractionControl,
         Control::Automatic,
         Control::Mouse,
+        Control::Practise,
     ];
 
     pub(super) fn place(self) -> usize {
@@ -61,6 +64,7 @@ impl Control {
             Control::TractionControl => 11,
             Control::Automatic => 12,
             Control::Mouse => 13,
+            Control::Practise => 14,
         }
     }
 }
@@ -151,6 +155,8 @@ impl Controls {
             one(32, Some(11)),
             // M.
             one(16, None),
+            // X, and A on an Xbox pad.
+            one(27, Some(0)),
         ];
         Controls { bindings }
     }
@@ -339,5 +345,6 @@ pub fn label(control: Control) -> &'static str {
         Control::TractionControl => "Traction control on, off",
         Control::Automatic => "Automatic on, off",
         Control::Mouse => "Mouse steering on, off",
+        Control::Practise => "Practise from here",
     }
 }

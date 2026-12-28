@@ -2,10 +2,8 @@
 //! back. In a street nobody gets past until they do.
 
 use driver::{Driver, Hands, Limits};
-use math::{vec3, Vec3, FORWARD};
 use race::{Dice, Fate, Order, Runner, Wish};
 use racecraft::{Contest, Seat, Start, Tyres};
-use sim::BodyParams;
 use tb_types::{Aids, ControlInput, DT};
 
 use crate::limits::side_by_side;
@@ -30,15 +28,13 @@ const LASTS: u64 = 120_000;
 /// How hard an opponent may hit a person in m/s. `races starts` allows as much for any touch, but here those between
 /// opponents in the queue, and those that a person brought about, are only told.
 const TOUCHES: f64 = 1.0;
-/// Whoever moves across the track more slowly than this in m/s keeps its way.
-const ACROSS: f64 = 1.0;
 
 #[derive(Default)]
 struct Found {
-    /// The hardest hit in m/s by an opponent, on a person who stands there or drives ahead of it, and on another opponent.
+    /// The hardest hit in m/s by an opponent, on a person who stands there or whom it came towards, and on another opponent.
     person: f64,
     opponent: f64,
-    /// The hardest touch that a person who drives again brought about, which says nothing about the opponents.
+    /// The hardest of all other touches with a person who drives again, which say nothing about the opponents.
     own: f64,
     /// How far back somebody was put at most, in m, and when all were past in s.
     back: f64,
@@ -72,55 +68,34 @@ fn keep_behind(contest: &Contest, seat: usize, length: f64, input: &mut ControlI
     }
 }
 
-/// How a car moved right before a touch.
+/// Where a car was on the track right before a touch, and how it moved there.
 #[derive(Clone, Copy)]
 struct Move {
-    /// The middle of the car, and where it points.
-    middle: Vec3,
-    forward: Vec3,
-    /// Along the track in m, to its left in m, and how fast it goes to its left in m/s.
+    /// Along the track, and to its left, in m and in m/s.
     metres: f64,
     offset: f64,
+    along: f64,
     aside: f64,
 }
 
 impl Move {
-    fn of(ring: &Ring, shape: &BodyParams, runner: &Runner) -> Move {
-        let body = &runner.snapshot().body;
-        let forward = body.orientation.rotate(FORWARD);
-        let left = |at: f64| ring.circuit.track().centre(at).left;
-        let place = runner.place();
-        Move {
-            middle: body.position + forward * (0.5 * (shape.nose + shape.tail)),
-            forward,
-            metres: runner.progress().metres(),
-            offset: place.map_or(0.0, |place| place.offset),
-            aside: place.map_or(0.0, |place| body.velocity.dot(left(place.distance))),
-        }
+    fn of(ring: &Ring, runner: &Runner) -> Move {
+        let velocity = runner.snapshot().body.velocity;
+        let metres = runner.progress().metres();
+        runner.place().map_or(Move { metres, offset: 0.0, along: 0.0, aside: 0.0 }, |place| {
+            let centre = ring.circuit.track().centre(place.distance);
+            Move { metres, offset: place.offset, along: velocity.dot(centre.forward), aside: velocity.dot(centre.left) }
+        })
     }
-}
 
-/// From one car to another where they touch: the side of either across which they overlap the least. Level, of length 1.
-fn towards(from: &Move, to: &Move, length: f64, width: f64) -> Vec3 {
-    let apart = to.middle - from.middle;
-    let side = |car: &Move| vec3(-car.forward.y, car.forward.x, 0.0);
-    let half = |car: &Move, axis: Vec3| 0.5 * (length * car.forward.dot(axis).abs() + width * side(car).dot(axis).abs());
-    let axes = [from.forward, side(from), to.forward, side(to)];
-    let overlap = |axis: &Vec3| half(from, *axis) + half(to, *axis) - apart.dot(*axis).abs();
-    let axis = axes.into_iter().min_by(|a, b| overlap(a).total_cmp(&overlap(b))).unwrap_or(from.forward);
-    if apart.dot(axis) < 0.0 { axis * -1.0 } else { axis }
-}
-
-/// Whether an opponent brought about its touch with a person who drives again: it came from behind, its nose points into
-/// them, or it moved across the track towards them, and more quickly than they came towards it. In the last case, they don't
-/// touch its tail.
-fn is_to_blame(shape: &BodyParams, opponent: &Move, person: &Move) -> bool {
-    let length = shape.nose - shape.tail;
-    let nose = opponent.forward.dot(towards(opponent, person, length, shape.width));
-    let to_them = if person.offset > opponent.offset { 1.0 } else { -1.0 };
-    let (its_way, their_way) = (opponent.aside * to_them, -person.aside * to_them);
-    let is_behind = person.metres - opponent.metres >= 0.7 * length;
-    is_behind || nose > 0.35 || nose > -0.7 && its_way > ACROSS && its_way > their_way
+    /// How fast it came towards another car in m/s: from behind, backwards, or across the track unless one is right ahead of
+    /// the other. A car that spins may hit harder than this tells.
+    fn towards(&self, other: &Move, width: f64) -> f64 {
+        let lengthwise = if other.metres > self.metres { self.along - other.along } else { -self.along };
+        let apart = other.offset - self.offset;
+        let across = if apart.abs() > 0.5 * width { self.aside * apart.signum() } else { 0.0 };
+        lengthwise.max(across).max(0.0)
+    }
 }
 
 fn trial(ring: &Ring, quick: &[(sim::State, f64)], spot: f64, seed: u64) -> Result<Found, String> {
@@ -151,7 +126,7 @@ fn trial(ring: &Ring, quick: &[(sim::State, f64)], spot: f64, seed: u64) -> Resu
     }
     let mut contest = ring.contest(&start)?.moving(&cars);
     let limits = Limits::of(&ring.car());
-    let shape = ring.car().body;
+    let width = ring.car().body.width;
     let line = ring.circuit.plan_beside(1.0, &[]);
     let driver = |_| Driver::new(&limits, &sim::info(&ring.car()), Hands::QUICK, DT);
     let mut drivers: Vec<Driver> = (0..PEOPLE).map(driver).collect();
@@ -183,7 +158,7 @@ fn trial(ring: &Ring, quick: &[(sim::State, f64)], spot: f64, seed: u64) -> Resu
             })
             .collect();
         // The touch itself changes how they move.
-        let moves: Vec<Move> = contest.field().runners().iter().map(|runner| Move::of(ring, &shape, runner)).collect();
+        let moves: Vec<Move> = contest.field().runners().iter().map(|runner| Move::of(ring, runner)).collect();
         contest.step(&orders);
         let field = contest.field();
         for (seat, runner) in field.runners().iter().enumerate() {
@@ -198,12 +173,14 @@ fn trial(ring: &Ring, quick: &[(sim::State, f64)], spot: f64, seed: u64) -> Resu
         for touch in field.together().touches() {
             let [one, other] = touch.cars;
             let (person, opponent) = (one.min(other), one.max(other));
-            let most = if person >= PEOPLE {
-                &mut found.opponent
-            } else if opponent >= PEOPLE && (!was_put_back[person] || is_to_blame(&shape, &moves[opponent], &moves[person])) {
-                &mut found.person
+            // Whatever the person does, an opponent mustn't come towards them by more than it may hit them with.
+            let comes = moves[opponent].towards(&moves[person], width);
+            let (blamed, most) = if person >= PEOPLE {
+                ("", &mut found.opponent)
+            } else if opponent >= PEOPLE && (!was_put_back[person] || comes > TOUCHES) {
+                (", an opponent's fault", &mut found.person)
             } else {
-                &mut found.own
+                ("", &mut found.own)
             };
             *most = most.max(touch.speed);
             if touch.speed > TOUCHES {
@@ -213,7 +190,11 @@ fn trial(ring: &Ring, quick: &[(sim::State, f64)], spot: f64, seed: u64) -> Resu
                     format!("{who} {seat} at {:.0} m with {speed:.1} m/s", before[seat] - length)
                 });
                 let time = field.time() as f64 * DT;
-                found.touches.push(format!("{time:.1} s: {:.1} m/s, {} and {}", touch.speed, sides[0], sides[1]));
+                let [first, second] = [(one, other), (other, one)].map(|(a, b)| moves[a].towards(&moves[b], width));
+                found.touches.push(format!(
+                    "{time:.1} s: {:.1} m/s, {} and {}, towards each other with {first:.1} and {second:.1}{blamed}",
+                    touch.speed, sides[0], sides[1]
+                ));
             }
         }
         let is_past = |seat: usize| field.runners()[seat].fate() == Fate::Out || before[seat] > spot + length + PAST;

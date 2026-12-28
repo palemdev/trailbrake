@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -196,6 +197,7 @@ class Check:
         self.is_whole = is_whole
         self.is_niced = is_niced
         self.is_front_driven = bool(re.search(r"^drive = front$", (TOP / car).read_text(), re.M))
+        self.lock = threading.Lock()
         self.failed = 0
         self.missed = collections.Counter()
 
@@ -219,8 +221,14 @@ class Check:
         return str(self.folder / f"{name}.car")
 
     def fail(self, text):
-        self.failed += 1
-        print(f"  FAIL  {text}", flush=True)
+        with self.lock:
+            self.failed += 1
+            print(f"  FAIL  {text}", flush=True)
+
+    def note_miss(self, key, count=1):
+        if count:
+            with self.lock:
+                self.missed[key] += count
 
     def require(self, holds, text):
         if not holds:
@@ -250,7 +258,7 @@ class Check:
             is_near = {MOST: value <= share * limit, LEAST: value >= share * limit,
                        None: abs(value / limit - 1.0) <= share}[side]
             if is_near:
-                self.missed[f"{manoeuvre}: {row}"] += 1
+                self.note_miss(f"{manoeuvre}: {row}")
                 return True
         return False
 
@@ -261,7 +269,7 @@ class Check:
             for what, row, holds, _ in self.kerb_misses:
                 found = re.search(row, line)
                 if re.search(what, line) and found and holds(*map(float, found.groups())):
-                    self.missed[f"kerbs: {what}"] += 1
+                    self.note_miss(f"kerbs: {what}")
                     break
             else:
                 self.fail(f"{name}: kerbs: {' '.join(line.split()[1:])}")
@@ -290,7 +298,7 @@ class Check:
                 places = places if isinstance(places, tuple) else (places,)
                 if not rows or not all(holds(*(values[place] for place in places)) for values in rows[-1:]):
                     return False
-            self.missed[f"lab: {check}"] += 1
+            self.note_miss(f"lab: {check}")
             return True
         return False
 
@@ -302,58 +310,85 @@ class Check:
             seen = spins(lines, hand)
             self.require(len(seen) == len(limits), f"{name}: the lab doesn't say when it spins by {hand}")
             if hand == "stick":
-                self.missed["a known setup that spins sooner than asked"] += any(seen[way][0] < self.spins[way] for way in known if way in seen)
+                self.note_miss("a known setup that spins sooner than asked",
+                               int(any(seen[way][0] < self.spins[way] for way in known if way in seen)))
             for way, (speed, _) in seen.items():
                 self.require(speed >= limits[way], f"{name}: spins at {speed:.0f} km/h by {hand}, {way}, and may at {limits[way]}")
 
-    def laps(self, name):
+    def lap_words(self):
         # A driver who has practised comes closer to the limit, and takes five times as long.
         first = [] if self.is_whole else ["unpractised"]
-        for words in (first, ["unpractised", "aids"], ["unpractised", "aids", "keys", *self.with_keys]):
-            text = self.run("lap", TRACK, "laps", "2", *words, "car", self.path(name))
-            laps = re.findall(r"^ +\d+ +(\d+\.\d+) .*%\s+(\d+)(?:\s+from rest)?\s*$", text, re.M)
-            is_on = "beside the track: 0.00 s on run-off, 0.00 s on grass, 0.00 s on gravel" in text
-            self.require(len(laps) == 2 and all(off == "0" for _, off in laps) and is_on,
-                         f"{name}: laps {' '.join(words)}: {laps or text[-200:]}")
+        return (first, ["unpractised", "aids"], ["unpractised", "aids", "keys", *self.with_keys])
+
+    def lap_one(self, name, words):
+        text = self.run("lap", TRACK, "laps", "2", *words, "car", self.path(name))
+        laps = re.findall(r"^ +\d+ +(\d+\.\d+) .*%\s+(\d+)(?:\s+from rest)?\s*$", text, re.M)
+        is_on = "beside the track: 0.00 s on run-off, 0.00 s on grass, 0.00 s on gravel" in text
+        self.require(len(laps) == 2 and all(off == "0" for _, off in laps) and is_on,
+                     f"{name}: laps {' '.join(words)}: {laps or text[-200:]}")
+
+    def laps(self, name):
+        for words in self.lap_words():
+            self.lap_one(name, words)
 
     # What the page says.
 
-    def told(self, name):
-        """The numbers that SENTENCES speak of."""
-        trail = spins(self.run("lab", "trail", self.path(name)).splitlines())
-        plane = self.run("ride", "plane", self.path(name))
-        both = self.run("simlab", "traction,skidpad", self.path(name))
-        traction, _, pad = both.split("== traction\n", 1)[1].partition("\n== skidpad\n")
-        wide = plane.split("circle of 150 m")[1]
-        lifted = {}
-        if self.is_front_driven:
+    def told(self, name, needed=None):
+        """The numbers that SENTENCES speak of, running only the programs required for `needed`."""
+        base_metrics = {"tail", "tail with ABS", "grip on a circle", "lean", "steering",
+                        "slide on the throttle", "time to 100 km/h"}
+        front_metrics = {"turning on the throttle", "turning after a lift"}
+        all_metrics = base_metrics | front_metrics
+        wanted = (base_metrics | (front_metrics if self.is_front_driven else set())) if needed is None else set(needed)
+        unknown = wanted - all_metrics
+        self.require(not unknown, f"{name}: unknown sentence metric(s): {sorted(unknown)}")
+        found = {}
+        if wanted & {"tail", "tail with ABS"}:
+            trail = spins(self.run("lab", "trail", self.path(name)).splitlines())
+            found["tail"] = trail["none level"][1]
+            found["tail with ABS"] = trail["ABS level"][1]
+        if wanted & {"lean", "steering"}:
+            plane = self.run("ride", "plane", self.path(name))
+            found["lean"] = float(re.search(r"roll ([\d.]+) deg/g", plane).group(1))
+            wide = plane.split("circle of 150 m")[1]
+            found["steering"] = float(re.search(r"0\.5 g +([\d.]+) deg", wide).group(1))
+        simlab_parts = []
+        if wanted & {"slide on the throttle", "time to 100 km/h"}:
+            simlab_parts.append("traction")
+        if "grip on a circle" in wanted:
+            simlab_parts.append("skidpad")
+        if simlab_parts:
+            out = self.run("simlab", ",".join(simlab_parts), self.path(name))
+            if "traction" in simlab_parts:
+                traction = out.split("== traction\n", 1)[1].partition("\n== ")[0] if "== traction\n" in out else out
+                found["slide on the throttle"] = float(re.search(r"damp asphalt, 65 km/h: slides +([\d.]+) deg, expected", traction).group(1))
+                found["time to 100 km/h"] = float(re.search(r"(?:ok|FAIL) +asphalt, to 100 km/h +([\d.]+)", traction).group(1))
+            if "skidpad" in simlab_parts:
+                pad = out.split("== skidpad\n", 1)[1].partition("\n== ")[0] if "== skidpad\n" in out else out
+                found["grip on a circle"] = float(re.search(r"peak lateral acceleration +([\d.]+)", pad).group(1))
+        if wanted & {"turning on the throttle", "turning after a lift"}:
             # The lab's rows by speed: turning before the driver lifts, and the most after it.
             rows = self.run("lab", "slide", self.path(name)).split("shut in a bend")[1].splitlines()[1:4]
             before, after = ({numbers(row)[0]: numbers(row)[at] for row in rows} for at in (1, 2))
-            lifted = {"turning on the throttle": before[100.0], "turning after a lift": after[150.0]}
-        return {
-            **lifted,
-            "tail": trail["none level"][1],
-            "tail with ABS": trail["ABS level"][1],
-            "grip on a circle": float(re.search(r"peak lateral acceleration +([\d.]+)", pad).group(1)),
-            "lean": float(re.search(r"roll ([\d.]+) deg/g", plane).group(1)),
-            "steering": float(re.search(r"0\.5 g +([\d.]+) deg", wide).group(1)),
-            "slide on the throttle": float(re.search(r"damp asphalt, 65 km/h: slides +([\d.]+) deg, expected", traction).group(1)),
-            "time to 100 km/h": float(re.search(r"(?:ok|FAIL) +asphalt, to 100 km/h +([\d.]+)", traction).group(1)),
-        }
+            found["turning on the throttle"] = before[100.0]
+            found["turning after a lift"] = after[150.0]
+        return found
 
-    def sentences(self, pool, names):
+    def sentence_plan(self, names):
         sentences = SENTENCES_OF_FRONT if self.is_front_driven else SENTENCES
-        values = sorted({value for value, _, _ in sentences})
-        cars = [f"{side}-{value}" for value in values for side in ("more", "less")]
-        missing = [car for car in cars if car not in names]
+        by_value = collections.defaultdict(set)
+        for value, what, _ in sentences:
+            by_value[value].add(what)
+        cars = [(f"{side}-{value}", by_value[value]) for value in sorted(by_value) for side in ("more", "less")]
+        missing = [car for car, _ in cars if car not in names]
         self.require(not missing, f"no such steps from Standard: {missing}")
         words = (TOP / WORDS).read_text()
         for said in SAID:
             said = SAID_OF_FRONT.get(said, said) if self.is_front_driven else said
             self.require(f'"{said}"' in words, f"{WORDS} no longer says: {said}")
-        cars = [car for car in cars if car in names]
-        told = dict(zip(cars, pool.map(self.told, cars)))
+        return sentences, [(car, needed) for car, needed in cars if car in names]
+
+    def check_sentences(self, sentences, told):
         for value, what, sign in sentences:
             if f"more-{value}" in told and f"less-{value}" in told:
                 more, less = told[f"more-{value}"][what], told[f"less-{value}"][what]
@@ -406,18 +441,26 @@ def main():
         drawn = [name for name in names if re.match(DRAWN, name)]
         driven = special + (drawn + [name for name in names if re.match(r"most|least", name)] if is_whole else drawn[:3])
         print(f"{len(driven)} cars that a player may have")
-        jobs = [pool.submit(what, name) for name in driven for what in (check.simlab, check.lab, check.laps, check.kerbs)]
+        sentences, sentence_cars = check.sentence_plan(names)
+        # Submit longest jobs first (kerbs, lab, individual laps, sentence cars, simlab, worn) in one pool with no barrier.
+        jobs = [pool.submit(check.kerbs, name) for name in driven]
+        jobs += [pool.submit(check.lab, name) for name in driven]
+        jobs += [pool.submit(check.lap_one, name, words) for name in driven for words in check.lap_words()]
+        told_futures = {car: pool.submit(check.told, car, needed) for car, needed in sentence_cars}
+        jobs += [pool.submit(check.simlab, name) for name in driven]
         jobs += [pool.submit(check.worn, name) for name in ("standard", "steady")]
-        worse = list(pool.map(check.is_worse, outside if is_whole else []))
+        worse_futures = [pool.submit(check.is_worse, name) for name in (outside if is_whole else [])]
         for job in jobs:
             job.result()
+        worse = [future.result() for future in worse_futures]
+        told = {car: future.result() for car, future in told_futures.items()}
         for row, count in sorted((+check.missed).items()):
             print(f"  {count:4} a little past their limit: {row}")
         if is_whole:
             print(f"{sum(worse)} of {len(worse)} cars just outside the limits are worse than a player may have")
             check.require(sum(worse) >= WORSE_OUTSIDE * len(worse), "the limits are too tight")
         print("what the page says, one step less and one step more")
-        check.sentences(pool, names)
+        check.check_sentences(sentences, told)
     print(f"check_setups: {check.failed} failed" if check.failed else "check_setups: everything passes")
     return 1 if check.failed else 0
 

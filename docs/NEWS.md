@@ -2,18 +2,21 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Flags and warnings on servers
+## Two new tracks, and flags on servers
 
-- **The messages come on servers now, too.** Races there have the same rules as when you race the computer: flags, the wrong way, "Off the track", and how much time you gained off the road. The server decides, so everybody gets the same. There are no penalties on servers.
-- **Against the computer there are penalties now.** Time gained off the road costs about twice as much, but at most some 5 s more than you gained: 1.2 s gained is a 3 s penalty. It counts at the finish, so you can lose a place after the line. The computer's drivers get penalties too. If you don't want them, choose "Warnings" in Settings, Race, Rules. If you have changed any setting since there are rules, your game still has "Warnings": choose "Penalties" there.
+- **Rabenkamm,** a hilly track: up to a ridge and down again. Some bends show themselves late.
+- **Möwenkai,** a street circuit through a harbour town, between walls all the way.
+- **Choose the track** on the start screen, below the car. Each has its own best times. Servers can have them too: `track = rabenkamm.track` or `moewenkai.track` in `server.txt`.
+- **Known: the computer's drivers brake too much around others,** so they are easy to pass. On the new tracks they are less tested, and on the Möwenkai they make more mistakes. Better ones come later.
+- **Penalties against the computer.** Time gained off the road costs about twice as much, added at the finish, for the computer's drivers too. If you have changed settings before, choose "Penalties" in Settings, Race, Rules. "Warnings" is there as well.
+- **Flags and warnings on servers,** the same for everybody, without penalties. `rules = off` in `server.txt` leaves them out.
 - **Nobody can hit you while you drive the wrong way, stand in the way, or your connection stalls.** Others see your car half transparent then.
-- **For whoever runs a server:** the rules are on, also without a word about them in `server.txt`. `rules = off` leaves them out.
-- **In the touring car, the computer's drivers race you in touring cars now,** no longer in roadsters.
-- **After your first lap, a warning about time gained comes only from 0.5 s on.** Before, it could be wrong for somebody much quicker than the others.
-- **A hard hit against a wall makes the lap invalid,** from 15 km/h into the wall, on every track. A light touch is still free. Best times that you already have stay.
-- Everybody needs the new version to play together, servers too. Races against the computer that you recorded with an older version, also with the last one, can't be played any more.
+- **A hard hit against a wall makes the lap invalid,** from 15 km/h into the wall, on every track. Your best times stay.
+- **After your first lap, a warning about time gained comes only from 0.5 s on.** Before, it could be wrong for quick drivers.
+- **In the touring car, the computer's drivers race you in touring cars now.**
+- Everybody needs the new version to play together, servers too. Older recordings of races against the computer can't be played any more.
 
-I'd like to know: was any warning or penalty wrong, and was one missing?
+I'd like to know: how do you like the new tracks, and does the Möwenkai run smoothly? Was any warning or penalty wrong or missing?
 
 ## A display in the car, and your own paint
 

@@ -2,8 +2,12 @@
 """Tests the tool: shapes and speeds that were worked out by hand, and layouts with a mistake that it has to find."""
 import copy
 import math
+import multiprocessing
+import os
 import sys
+import time
 import unittest
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -235,5 +239,52 @@ class Mistakes(unittest.TestCase):
         self.assertEqual((len(Circuit(layout).kerbs), ribbed), (37, 18))
 
 
+def _run_one_test(test_id):
+    suite = unittest.defaultTestLoader.loadTestsFromName(test_id, sys.modules[__name__])
+    result = unittest.TestResult()
+    suite.run(result)
+    problems = [(label, str(case), trace) for label, items in (("ERROR", result.errors), ("FAIL", result.failures)) for case, trace in items]
+    problems += [("UNEXPECTED SUCCESS", str(case), "") for case in result.unexpectedSuccesses]
+    return test_id, result.testsRun, problems, len(result.skipped)
+
+
+def _iter_test_ids(suite):
+    for item in suite:
+        if isinstance(item, unittest.TestSuite):
+            yield from _iter_test_ids(item)
+        else:
+            yield f"{type(item).__name__}.{item._testMethodName}"
+
+
+def run_parallel():
+    started = time.monotonic()
+    ids = list(_iter_test_ids(unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])))
+    # Submit heavy Mistakes tests first so the longest tests start immediately.
+    ids.sort(key=lambda name: (0 if name.startswith("Mistakes.") else 1, name))
+    workers = int(os.environ.get("TRACK_TEST_JOBS") or min(6, os.cpu_count() or 4))
+    # Avoid nested ProcessPoolExecutor inside track.laps() so total workers stay bounded by `workers`.
+    os.environ.setdefault("TRACK_LAP_JOBS", "1")
+    ctx = multiprocessing.get_context("fork") if "fork" in multiprocessing.get_all_start_methods() else None
+    total, skipped, all_problems = 0, 0, []
+    with ProcessPoolExecutor(max_workers=max(1, min(workers, len(ids))), mp_context=ctx) as pool:
+        for _, ran, problems, sk in pool.map(_run_one_test, ids):
+            total += ran
+            skipped += sk
+            all_problems.extend(problems)
+            sys.stderr.write(problems[0][0][0] if problems else ("s" if sk else "."))
+            sys.stderr.flush()
+    sys.stderr.write("\n")
+    for label, case, trace in all_problems:
+        sys.stderr.write(f"{'=' * 70}\n{label}: {case}\n{'-' * 70}\n{trace}\n")
+    sys.stderr.write(f"{'-' * 70}\nRan {total} tests in {time.monotonic() - started:.3f}s\n\n")
+    if all_problems:
+        sys.stderr.write(f"FAILED (problems={len(all_problems)})\n")
+        sys.exit(1)
+    sys.stderr.write("OK" + (f" (skipped={skipped})" if skipped else "") + "\n")
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if len(sys.argv) > 1:
+        unittest.main()
+    else:
+        run_parallel()

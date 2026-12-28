@@ -6,6 +6,7 @@ use tb_types::{Aids, Lap, LapTimes, RawInput, Snapshot};
 use timing::{Details, Splits};
 use trace::{Sample, Sampler, EVERY};
 
+use super::practice::PracticeNote;
 use super::tape::Jump;
 
 /// For 10 s without anybody fetching them, with some room for walls.
@@ -25,6 +26,8 @@ pub enum Note {
     Lap(Lapped),
     /// The car hit a wall, however lightly.
     Hit(Hit),
+    /// About an exercise. While one runs there are no other notes, so its attempts are neither in the drive nor laps.
+    Practice(PracticeNote),
 }
 
 /// What came within a tenth of a second is one hit.
@@ -58,6 +61,7 @@ pub struct Lapped {
 /// How the car is after a tick or a jump.
 #[derive(Clone, Copy)]
 pub(super) struct Moment<'a> {
+    /// In ticks of the drive, without those of exercises.
     pub(super) time: u64,
     pub(super) snapshot: &'a Snapshot,
     pub(super) laps: Option<LapTimes>,

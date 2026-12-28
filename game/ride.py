@@ -18,7 +18,7 @@ import time
 DOWN, UP, ENTER, ESCAPE, LEFT, PAGE_UP, KEY_W = 81, 82, 40, 41, 80, 75, 26
 PRESSED, REST = -32768, 32767
 BASE = 8.0  # N m, and what the setup is told
-BESIDE = 6  # games at the same time
+BESIDE = 6 if sys.platform == "darwin" else min(14, max(6, (os.cpu_count() or 8) * 2 // 3))  # games at the same time
 
 failures = []
 
@@ -321,19 +321,23 @@ def all_of(wanted, folder, kept, launch):
         # Without a setup from before, one has to be made.
         if name in wanted or (name == "setup" and not os.path.exists(kept)):
             more = {"BASE_REVERSED": "1"} if name == "reversed" else None
-            first.append((name, lambda name=name, more=more: launch(ready(folder, name), setup(), [], more), look_at_whole_setup))
+            acts = setup()
+            first.append((acts.time, name, lambda name=name, more=more, acts=acts: launch(ready(folder, name), acts, [], more), look_at_whole_setup))
     for name in SETUPS:
         if name in wanted:
             needs = kept if name == "again" else None
             more = {"BASE_OPENS": "2500"} if name == "slow" else None
-            begin = lambda name=name, needs=needs, more=more: launch(ready(folder, name, needs), into_the_drive(SETUPS[name]), [], more)
-            (later if needs else first).append((name, begin, look_at_failed))
+            acts = into_the_drive(SETUPS[name])
+            begin = lambda name=name, needs=needs, more=more, acts=acts: launch(ready(folder, name, needs), acts, [], more)
+            (later if needs else first).append((acts.time, name, begin, look_at_failed))
     for name, (acts, options) in RIDES.items():
         if name in wanted:
             options = options if name == "race" else ["--go", *options]
             begin = lambda name=name, acts=acts, options=options: launch(ready(folder, name, kept), acts, options, None)
-            later.append((name, begin, lambda name, trace, folder, out: look_at(name, trace, out)))
-    return first, later
+            later.append((acts.time, name, begin, lambda name, trace, folder, out: look_at(name, trace, out)))
+    # Start the longest rides first so none is left alone at the end.
+    later.sort(key=lambda item: -item[0])
+    return [(name, begin, look) for _, name, begin, look in first], [(name, begin, look) for _, name, begin, look in later]
 
 
 def look_at_whole_setup(name, trace, folder, _):

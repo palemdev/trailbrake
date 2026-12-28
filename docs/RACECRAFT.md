@@ -1,6 +1,6 @@
 # Racecraft: opponents that fight
 
-Status: a plan of 2026-12-27. The owner made the decisions in section 9 on the same day. Steps 1 and 2 are built. The owner still finds the opponents easy to pass: "After step 2" in section 1 says why. Steps 3 to 6 were revised by it on 2026-12-28, and reviewed by four agents, and wait for the owner's answer. The opponents as they are today are described in [M4-OPPONENTS.md](M4-OPPONENTS.md).
+Status: a plan of 2026-12-27. The owner made the decisions in section 9 on the same day. Steps 1 and 2 are built, and their opponents go to the players on all three tracks. What they miss on the Rabenkamm and the Möwenkai is a known limitation until the next drivers: see "Step 4 so far" in [TRACK-2.md](TRACK-2.md) and "What step 3 found" in [TRACK-3.md](TRACK-3.md). No limit was changed for that. The owner also decided that the first release with all three tracks goes out without a full run of `tools/check_races`: that is an exception for this one release. The owner still finds the opponents easy to pass: "After step 2" in section 1 says why. Steps 3 to 6 were revised by it on 2026-12-28, and reviewed by four agents. **Step 3 is being built,** since the owner's yes of the same day. The later steps wait for their answer. The opponents as they are today are described in [M4-OPPONENTS.md](M4-OPPONENTS.md).
 
 ## Overview
 

@@ -17,6 +17,9 @@ pub enum Jump {
     Recovery,
     /// The car's file was read again.
     Reload,
+    /// The lead-in of an exercise begins, once more or for the first time. There is no note of it, since what is driven in
+    /// an exercise isn't part of the drive.
+    Attempt,
     /// For tests: the state was spoilt so that the next step fails.
     Spoilt,
 }

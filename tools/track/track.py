@@ -13,6 +13,7 @@ import contextlib
 import importlib
 import io
 import math
+import os
 import shutil
 import subprocess
 import sys
@@ -54,10 +55,14 @@ def laps(circuit, cars):
     high = [circuit.half_width(s) - CLEARANCE for s in circuit.stations]
     heights = [circuit.heights.at(s) for s in circuit.stations]
     ground = [circuit.lean(s) for s in circuit.stations], [h[1] for h in heights], [h[2] for h in heights]
-    # One process for each, since they take most of the time.
+    # One process for each, since they take most of the time (unless the caller already parallelizes outside).
     powers = (2.5, 3.0, 3.5, 4.0)
-    with ProcessPoolExecutor(len(powers)) as pool:
-        tried = list(pool.map(laps_on_line, powers, *([same] * len(powers) for same in (circuit.stations, points, normals, high, ground, cars))))
+    workers = int(os.environ.get("TRACK_LAP_JOBS") or len(powers))
+    if workers <= 1:
+        tried = [laps_on_line(power, circuit.stations, points, normals, high, ground, cars) for power in powers]
+    else:
+        with ProcessPoolExecutor(min(workers, len(powers))) as pool:
+            tried = list(pool.map(laps_on_line, powers, *([same] * len(powers) for same in (circuit.stations, points, normals, high, ground, cars))))
     return {name: min((its[name] for its in tried), key=lambda lap: lap.total) for name in cars}
 
 

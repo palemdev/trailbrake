@@ -32,6 +32,8 @@ pub enum Script {
     Lap,
     /// Laps in which something happens, in the order of `GHOST`. It drives like `Lap`.
     Ghost,
+    /// An exercise and all that can happen in it, in the order of `PRACTICE`, and then a lap. It drives like `Lap`.
+    Practice,
     /// For a race on `simlab/race/narrow.track`: goes backwards at the start, waits until the others come round, and cuts
     /// across to the other straight.
     Rules,
@@ -40,7 +42,7 @@ pub enum Script {
 impl Script {
     /// The others do as well on the plane.
     pub fn follows_track(self) -> bool {
-        matches!(self, Script::Lap | Script::Ghost | Script::Rules)
+        matches!(self, Script::Lap | Script::Ghost | Script::Practice | Script::Rules)
     }
 
     pub fn named(name: &str) -> Option<Script> {
@@ -53,6 +55,7 @@ impl Script {
             "models" => Some(Script::Models),
             "lap" => Some(Script::Lap),
             "ghost" => Some(Script::Ghost),
+            "practice" => Some(Script::Practice),
             "rules" => Some(Script::Rules),
             _ => None,
         }
@@ -65,6 +68,8 @@ pub enum Trick {
     Do(Command),
     /// No device can ask for this yet.
     Recover,
+    /// As the pause does.
+    EndPractice,
     Fault,
 }
 
@@ -172,6 +177,25 @@ const STRAY: (f64, f64, f64) = (40.0, 70.0, 9.0);
 /// How long the pause takes, in seconds.
 const GHOST_PAUSE: f64 = 0.5;
 
+/// When in s from the beginning of the drive, on the same ring. `game/check.sh` expects just what comes of these.
+const PRACTICE: [(f64, Trick); 11] = [
+    (8.0, Trick::Do(Command::Practise)),
+    (12.0, Trick::Do(Command::Practise)),
+    // The first attempt is done, and the car leaves the track in the second. The third one is given up.
+    (33.0, Trick::Recover),
+    // While the driver has the car, and then in a lead-in.
+    (37.0, Trick::Do(Command::TogglePause)),
+    (37.5, Trick::Do(Command::TogglePause)),
+    (38.0, Trick::Do(Command::ToggleAbs)),
+    (38.1, Trick::Do(Command::Practise)),
+    (42.5, Trick::Do(Command::TogglePause)),
+    (43.0, Trick::Do(Command::TogglePause)),
+    (47.0, Trick::EndPractice),
+    // There is no exercise any more, so this one holds.
+    (48.0, Trick::Do(Command::ToggleAbs)),
+];
+const PRACTICE_STRAY: (f64, f64) = (24.5, 27.5);
+
 /// In s: when it goes into reverse, drives backwards, brakes, is in first gear again and drives forwards, waits, and drives
 /// off.
 const REVERSES: (f64, f64, f64, f64, f64, f64) = (9.0, 10.0, 13.0, 15.0, 17.0, 78.0);
@@ -249,6 +273,10 @@ impl Driver {
             },
             Script::Lap | Script::Rules => {}
             Script::Ghost => self.play_ghost(seconds, latest, tricks),
+            Script::Practice => {
+                let is_due = |at: f64| self.before < at && at <= seconds;
+                tricks.extend(PRACTICE.iter().filter(|(at, _)| is_due(*at)).map(|(_, trick)| *trick));
+            }
         }
         self.before = seconds;
         self.frames += 1;
@@ -321,7 +349,11 @@ impl Driver {
         let speed = body.velocity.length();
         let ahead = track.centre(place.distance + 5.0 + 0.5 * speed);
         let (from, to, aside) = STRAY;
-        let strays = self.script == Script::Ghost && self.crossings == STRAY_LAP && place.distance > from && place.distance < to;
+        let strays = match self.script {
+            Script::Ghost => self.crossings == STRAY_LAP && place.distance > from && place.distance < to,
+            Script::Practice => self.before > PRACTICE_STRAY.0 && self.before < PRACTICE_STRAY.1,
+            _ => false,
+        };
         let goal = if strays { ahead.position + ahead.left * aside } else { ahead.position };
         let way = body.orientation.inverse().rotate(goal - body.position);
         // The circle through the car and the goal, along the car.

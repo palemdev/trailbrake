@@ -34,7 +34,8 @@ version="alpha $date $(git rev-parse --short HEAD)"
 out=$PWD/target/windows
 ship=$out/Trailbrake
 sdl_folder=$toolchain/sdl/x86_64-w64-mingw32
-rm -rf "$out"
+# Keep $out/crates and $out/work cached across runs; rebuild only the shipping folders fresh.
+rm -rf "$ship" "$out/tools" "$out/TrailbrakeServer" "$out/Trailbrake.zip" "$out/TrailbrakeServer.zip"
 mkdir -p "$out/work/include" "$out/crates" "$ship/program/shaders" "$out/tools"
 
 echo "== the simulation"
@@ -43,24 +44,64 @@ flags=(--target "$target" -C "linker=$cc" -C target-feature=+crt-static -C overf
 STOCK_OUT=$out/crates STOCK_FLAGS="${flags[*]}" sim/stock.sh build
 cp "$out"/crates/{simlab,lap,physics,races,replay_tool,trace_tool}.exe "$out/tools/"
 
+wait_all() {
+    local job failed=0
+    for job in "$@"; do
+        wait "$job" || failed=1
+    done
+    return "$failed"
+}
+
+hash_of() {
+    python3 -c 'import hashlib, sys
+h = hashlib.sha256()
+for p in sys.argv[1:]:
+    h.update(p.encode() + b"\0")
+    with open(p, "rb") as f:
+        h.update(f.read())
+    h.update(b"\0")
+print(h.hexdigest())' "$@"
+}
+
 echo "== the backend"
 # The headers of Vulkan are the system's, as for Linux, without the rest of that folder. On a Mac they are Homebrew's.
 headers=/usr/include
 [ "$(uname)" != Darwin ] || headers=$(brew --prefix)/include
-ln -s "$headers/vulkan" "$headers/vk_video" "$out/work/include/"
+ln -sfn "$headers/vulkan" "$out/work/include/vulkan"
+ln -sfn "$headers/vk_video" "$out/work/include/vk_video"
+c_flags=(-std=c17 -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+headers_hash=$(hash_of tools/windows/versions.sh backend/include/*.h backend/src/*.h "$sdl_folder"/include/SDL3/*.h "$headers"/vulkan/*.h)
+cc_version=$("$cc" --version)
 objects=()
+c_jobs=()
 for source in backend/src/*.c backend/tb_backend/layout/layout.c; do
     object=$out/work/$(basename "$source" .c).o
-    "$cc" -std=c17 -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes \
-        -Ibackend/include -I"$sdl_folder/include" -I"$out/work/include" -c "$source" -o "$object"
+    stamp=$object.sha256
+    key=$(printf '%s\n%s\n%s\n%s\n' "$cc_version" "${c_flags[*]}" "$headers_hash" "$(hash_of "$source")" | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
     objects+=("$object")
+    if [ ! -f "$object" ] || [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$key" ]; then
+        (
+            "$cc" "${c_flags[@]}" \
+                -Ibackend/include -I"$sdl_folder/include" -I"$out/work/include" -c "$source" -o "$object.tmp"
+            mv "$object.tmp" "$object"
+            printf '%s\n' "$key" > "$stamp"
+        ) &
+        c_jobs+=($!)
+    fi
 done
+wait_all ${c_jobs[@]+"${c_jobs[@]}"}
 # Vulkan's DLL comes with the graphics driver. To link with it, a list of the functions that we call is enough.
 {
     printf 'LIBRARY vulkan-1.dll\nEXPORTS\n'
     llvm-nm --undefined-only --just-symbol-name "${objects[@]}" | grep '^vk' | sort -u
-} > "$out/work/vulkan.def"
-llvm-dlltool -m i386:x86-64 -d "$out/work/vulkan.def" -l "$out/work/libvulkan-1.a"
+} > "$out/work/vulkan.def.new"
+if [ ! -f "$out/work/libvulkan-1.a" ] || ! cmp -s "$out/work/vulkan.def.new" "$out/work/vulkan.def" 2> /dev/null; then
+    llvm-dlltool -m i386:x86-64 -d "$out/work/vulkan.def.new" -l "$out/work/libvulkan-1.a.tmp"
+    mv "$out/work/libvulkan-1.a.tmp" "$out/work/libvulkan-1.a"
+    mv "$out/work/vulkan.def.new" "$out/work/vulkan.def"
+else
+    rm -f "$out/work/vulkan.def.new"
+fi
 
 echo "== the game"
 # From the lowest crate up, as in sim/stock.sh, on top of its crates.
@@ -69,59 +110,97 @@ crates=(tb_backend:backend/tb_backend model:game/model moment:game/moment view:g
     audio:game/audio session:game/session store:game/store
     laps:game/laps settings:game/settings setups:game/setups
     content:game/content spectator:game/spectator telling:game/telling pages:game/pages)
-flags+=(--edition 2024 -L "$out/crates" --out-dir "$out/crates" -C opt-level=3)
-below=()
-for library in "$out"/crates/lib*.rlib; do
-    crate=$(basename "$library" .rlib)
-    below+=(--extern "${crate#lib}=$library")
-done
-for entry in "${crates[@]}"; do
-    crate=${entry%%:*} source=${entry#*:}
-    root=$source/src/stock.rs
-    if [ -e "$source/stock.py" ]; then
-        "$source/stock.py" "$out/crates/$crate"
-        root=$out/crates/$crate/stock.rs
-    fi
-    # What only the tests use isn't worth a warning here.
-    rustc "${flags[@]}" "${below[@]}" -A dead_code --crate-type rlib --crate-name "$crate" "$root"
-    below+=(--extern "$crate=$out/crates/lib$crate.rlib")
-done
+flags+=(--edition 2024 -C opt-level=3)
+stock_args=(--out "$out/crates" --clean-rlibs)
+for flag in "${flags[@]}"; do stock_args+=("--flag=$flag"); done
+stock_args+=(--lib-flag=-A --lib-flag=dead_code)
+for entry in "${crates[@]}"; do stock_args+=(--crate "$entry"); done
+python3 tools/stock_build.py "${stock_args[@]}"
 
-pictures=()
-for size in 16 24 32 48 64 128 256; do
-    rsvg-convert -w $size -h $size .t3/trailbrake.svg -o "$out/work/$size.png"
-    pictures+=("$out/work/$size.png")
-done
-tools/windows/icon.py "$out/work/trailbrake.ico" "${pictures[@]}"
+icon_hash=$(hash_of .t3/trailbrake.svg tools/windows/icon.py)
+if [ ! -f "$out/work/trailbrake.ico" ] || [ "$(cat "$out/work/trailbrake.ico.sha256" 2> /dev/null)" != "$icon_hash" ]; then
+    pictures=()
+    icon_jobs=()
+    for size in 16 24 32 48 64 128 256; do
+        rsvg-convert -w $size -h $size .t3/trailbrake.svg -o "$out/work/$size.png" &
+        icon_jobs+=($!)
+        pictures+=("$out/work/$size.png")
+    done
+    wait_all "${icon_jobs[@]}"
+    tools/windows/icon.py "$out/work/trailbrake.ico" "${pictures[@]}"
+    printf '%s\n' "$icon_hash" > "$out/work/trailbrake.ico.sha256"
+fi
 cp tools/windows/trailbrake.manifest "$out/work/"
 IFS=- read -r year month day <<< "$date"
 numbers=$year,$((10#$month)),$((10#$day)),0
 resource() { # FILE
-    x86_64-w64-mingw32-windres -I"$out/work" -DVERSION="\\\"$version\\\"" -DFILE="\\\"$1\\\"" \
-        -DNUMBERS="$numbers" tools/windows/resources.rc "$out/work/${1%.exe}.res.o"
+    local res=$out/work/${1%.exe}.res.o
+    local rkey
+    rkey=$(printf '%s\n%s\n%s\n%s\n' "$version" "$numbers" "$1" "$(hash_of tools/windows/resources.rc "$out/work/trailbrake.ico" "$out/work/trailbrake.manifest")" \
+        | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
+    if [ ! -f "$res" ] || [ "$(cat "$res.sha256" 2> /dev/null)" != "$rkey" ]; then
+        x86_64-w64-mingw32-windres -I"$out/work" -DVERSION="\\\"$version\\\"" -DFILE="\\\"$1\\\"" \
+            -DNUMBERS="$numbers" tools/windows/resources.rc "$res.tmp"
+        mv "$res.tmp" "$res"
+        printf '%s\n' "$rkey" > "$res.sha256"
+    fi
 }
-resource game.exe
-resource Trailbrake.exe
+resource game.exe &
+res_game=$!
+resource Trailbrake.exe &
+res_launcher=$!
+wait_all "$res_game" "$res_launcher"
 
 libraries=()
+link_files=()
 for object in "${objects[@]}"; do
-    [[ $object = */layout.o ]] || libraries+=(-C "link-arg=$object")
+    [[ $object = */layout.o ]] || { libraries+=(-C "link-arg=$object"); link_files+=(--link-arg-file "$object"); }
 done
 libraries+=(-C "link-arg=$sdl_folder/lib/libSDL3.dll.a" -C "link-arg=$out/work/libvulkan-1.a")
-# The main thread gets 8 MiB, as on Linux. Windows would give it 1.
-rustc "${flags[@]}" "${below[@]}" -A dead_code --crate-name game game/src/main.rs "${libraries[@]}" \
-    -C "link-arg=$out/work/game.res.o" -C link-arg=-Wl,--stack,8388608
-# For tools/windows/check.
-rustc "${flags[@]}" "${below[@]}" --crate-name layout tools/windows/layout.rs "${libraries[@]}" \
-    -C "link-arg=$out/work/layout.o"
-cp "$out/crates/layout.exe" "$out/tools/"
+link_files+=(--link-arg-file "$sdl_folder/lib/libSDL3.dll.a" --link-arg-file "$out/work/libvulkan-1.a")
+# Build game.exe and layout.exe in parallel (cached by content hash including objects and resource file).
+game_args=(--out "$out/crates")
+for flag in "${flags[@]}" -A dead_code "${libraries[@]}" -C "link-arg=$out/work/game.res.o" -C link-arg=-Wl,--stack,8388608; do
+    game_args+=("--flag=$flag")
+done
+game_args+=("${link_files[@]}" --link-arg-file "$out/work/game.res.o" --program game:game:src/main.rs)
+python3 tools/stock_build.py "${game_args[@]}" &
+pid_game=$!
+
+layout_args=(--out "$out/crates")
+for flag in "${flags[@]}" "${libraries[@]}" -C "link-arg=$out/work/layout.o"; do
+    layout_args+=("--flag=$flag")
+done
+layout_args+=("${link_files[@]}" --link-arg-file "$out/work/layout.o" --program layout:tools/windows:layout.rs)
+python3 tools/stock_build.py "${layout_args[@]}" &
+pid_layout=$!
+
 "$cc" -municode -mwindows -std=c17 -Os -Wall -Wextra -Werror -s "-DVERSION=\"$version\"" tools/windows/launcher.c \
-    "$out/work/Trailbrake.res.o" -lole32 -lshell32 -luuid -o "$ship/Trailbrake.exe"
+    "$out/work/Trailbrake.res.o" -lole32 -lshell32 -luuid -o "$ship/Trailbrake.exe" &
+pid_launcher=$!
+wait_all "$pid_game" "$pid_layout" "$pid_launcher"
+cp "$out/crates/layout.exe" "$out/tools/"
 
 echo "== the folder"
+glslc_version=$(glslc --version)
+shader_jobs=()
+spvs=()
 for shader in backend/shaders/*.vert backend/shaders/*.frag; do
-    glslc --target-env=vulkan1.3 -O -Werror "$shader" -o "$ship/program/shaders/$(basename "$shader").spv"
+    spv=$out/work/$(basename "$shader").spv
+    spvs+=("$spv")
+    skey=$(printf '%s\n%s\n' "$glslc_version" "$(hash_of "$shader" backend/shaders/*.glsl)" \
+        | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
+    if [ ! -f "$spv" ] || [ "$(cat "$spv.sha256" 2> /dev/null)" != "$skey" ]; then
+        (
+            glslc --target-env=vulkan1.3 -O -Werror "$shader" -o "$spv.tmp"
+            mv "$spv.tmp" "$spv"
+            printf '%s\n' "$skey" > "$spv.sha256"
+        ) &
+        shader_jobs+=($!)
+    fi
 done
+wait_all ${shader_jobs[@]+"${shader_jobs[@]}"}
+cp "${spvs[@]}" "$ship/program/shaders/"
 cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$ship/program/"
 cp "$sdl_folder/bin/SDL3.dll" "$out/tools/"
 cp -r content "$ship/program/content"

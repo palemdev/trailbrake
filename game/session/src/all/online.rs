@@ -26,6 +26,7 @@ use super::engine::{Engine, News, Orders, Packets, IDLE};
 use super::hands::Hands;
 use super::notes::Note;
 use super::others::Seen;
+use super::practice::PracticeNow;
 use super::racer::{RaceNow, RulesNow, Standing, NOBODY};
 use super::runner::{speed_of, steering_of};
 use super::tape::Jump;
@@ -179,6 +180,7 @@ impl Online {
                 guest.has_car() && guest.place().and_then(|place| guest.state(place)).is_some_and(sim::has_rolled_over)
             }),
             race: self.race(),
+            practice: PracticeNow::Off,
             has_no_pause: self.is_caster || self.seen.0.is_some(),
         }
     }

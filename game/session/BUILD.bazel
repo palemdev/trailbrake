@@ -16,6 +16,7 @@ rattle_library(
         "//net/guest",
         "//net/link",
         "//net/wire",
+        "//sim/exercise",
         "//sim/math",
         "//sim/race",
         "//sim/racecraft",

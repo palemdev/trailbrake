@@ -92,6 +92,8 @@ pub enum Command {
     Reset,
     /// To where the car was last on the track, at rest.
     Recover,
+    /// The piece of the track to practise begins here, and with the next one it ends here.
+    Practise,
     TogglePause,
     /// The devices are gone or the window lost its focus.
     Pause,

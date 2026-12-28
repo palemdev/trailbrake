@@ -21,4 +21,4 @@ pub use finder::{Again, Ask, RigFinder};
 pub use motion::Motion;
 pub use rig::{AxisAt, Hands, Lost, PedalAxis, Rig, RigReader, RimAxis, WheelButton, WheelButtons};
 pub use rumble::{rumble, Rumbler};
-pub use shifter::Shifter;
+pub use shifter::{Shifter, Shifts};

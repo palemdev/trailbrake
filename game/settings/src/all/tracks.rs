@@ -24,13 +24,13 @@ pub const TRACKS: [Track; 3] = [
         file: "rabenkamm",
         name: "Rabenkamm",
         about: "Up to a ridge and down again. Some bends show themselves late.",
-        is_ready: false,
+        is_ready: true,
     },
     Track {
         file: "moewenkai",
         name: "Möwenkai",
         about: "Through a harbour town, between walls all the way.",
-        is_ready: false,
+        is_ready: true,
     },
 ];
 

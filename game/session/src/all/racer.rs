@@ -18,6 +18,7 @@ use super::engine::{Engine, News, Orders, IDLE};
 use super::hands::Hands;
 use super::notes::Note;
 use super::others::Seen;
+use super::practice::PracticeNow;
 use super::runner::{speed_of, steering_of};
 use super::tape::Jump;
 use super::Timing;
@@ -256,6 +257,7 @@ impl<T: RaceTape> Racer<T> {
             reloads: 0,
             has_rolled_over: is_there && sim::has_rolled_over(&field.states()[self.player]),
             race: Some(RaceNow::of(&self.contest, self.player)),
+            practice: PracticeNow::Off,
             has_no_pause: false,
         }
     }

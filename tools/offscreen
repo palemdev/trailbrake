@@ -7,11 +7,11 @@
 # It starts a headless sway, waits for its turn, runs COMMAND in the current folder and returns its
 # exit code. swaymsg works in COMMAND, for example to resize, hide or close a window.
 # COMMAND has the graphics card for itself then, which is what measuring needs. With --beside, up to
-# three others that say so may run at the same time, from whichever worktree.
+# seven others that say so may run at the same time, from whichever worktree.
 # Real gamepads are out of its reach.
 # Sound still goes to the real device, so tests of it should set SDL_AUDIO_DRIVER=dummy.
 set -euo pipefail
-most=4
+most=8
 is_beside=0
 if [ "${1:-}" = --beside ]; then
     is_beside=1

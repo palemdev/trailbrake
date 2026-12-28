@@ -1,6 +1,6 @@
 # Practice: the same corner again and again
 
-Status: a plan of 2026-12-27, reviewed by four independent reviewers, whose findings are worked in. The owner's decisions of that day are in section 7. Nothing is built. The first part may begin once the owner says so. The second waits for the second track, the race rules and the touring car.
+Status: a plan of 2026-12-27, reviewed by four independent reviewers, whose findings are worked in. The owner's decisions of that day are in section 7. The first part was begun on 2026-12-28. Steps 1 and 2 are written on the branch `practice`, which makes the first version to try. The second part waits for the second track, the race rules and the touring car.
 
 ## Overview
 
@@ -76,7 +76,7 @@ One presses "Practise from here" before the corner, drives through, and presses 
 - **The display shows that a start is set,** and that the same button sets the end.
 - **The start is refused with a reason** if within the lead-in before it the car jumped, had a fault or left the track. So the lead-in is always whole and clean.
 - **The second press** is ignored within 1 s, as a slip of the thumb, and refused with a reason until the car is 20 m further. The start stays in both cases.
-- **The start is forgotten,** with a short notice, after 90 s of driving, after three quarters of a lap, and with every jump: R, T, a fault, or another car or setup. So R is also the way to call it off. A pause changes nothing.
+- **The start is forgotten,** with a short notice, after 90 s of driving, after three quarters of a lap, and with every jump: R, T, a fault, or another car or setup. Other aids or another way of shifting forget it too, since the attempts couldn't be compared with that first drive. So R is also the way to call it off. A pause changes nothing.
 - **If the drive through wasn't clean,** the exercise begins all the same. One often practises a corner because it went wrong. There is only no time to beat yet.
 - **Not in a race, and not on a server.** The button then says so.
 
@@ -117,7 +117,7 @@ What else can happen:
 
 - **In the tick of the handover the driver has the car,** with the filter, the shifter and the counts of shifts as they were in the drive at that moment. Whoever holds stick or keys as then drives on as then, to the last bit.
 - **With stick, mouse or keys** the steering and the pedals go to the driver's own at their usual rates, so nothing jerks.
-- **With a steering wheel** steering and pedals have no such rates, so both go over in 0.3 s.
+- **With a steering wheel** steering and pedals have no such rates, so both go over in 0.3 s, also if the attempt fails before that.
 - **Shifts during the lead-in don't count,** neither then nor afterwards.
 - **A steering wheel gets no force** in the lead-in, in the 0.3 s after it, and in the last 0.1 s before a restart that comes by itself. The limiter then lets it rise and fall as always. Nothing about the limiter or its lock changes.
 
@@ -229,6 +229,23 @@ It gets a closer plan before it begins.
 | A recording of an exercise plays back to the same hashes | An exercise that the recording doesn't describe |
 
 What an observer adds, such as the angle of the wheels in the picture, isn't part of "equal": it begins anew with each jump.
+
+**Step 1 as built,** where it says more than the plan above:
+
+- A place that jumps by more than 5 m in a tick counts as off the track.
+- The end point is the furthest place that the car got to in the first drive through, which is where it is unless it rolled back. So the first drive's time follows the same rule as all others.
+- The first attempt that is done takes the place of the first drive as the best, also if it is slower.
+- In the drive's film an exercise takes no time, so that it doesn't push out what was driven before.
+- A tick takes 5.7 microseconds with and without it, and the one in which the button is pressed about 9 more (stock Rust, 2026-12-28).
+- Ghosts need the samples of attempts, which come with step 3.
+
+**Step 2 as built,** where it says more than the plan above:
+
+- The lamps go out one after the other, and are green for 0.6 s once the driver has the car.
+- The marks are in one panel with the lamps, at the top in the middle: white for the car, and amber for the driver.
+- While one drives, the key values of the best attempt stand at the top left, to be beaten. A failed attempt shows no difference in its speeds, since it ended somewhere else.
+- The switches of the aids and F5 refuse with a word, and the setup is off in the pause. The settings still take the aids, and they count after the exercise.
+- What becomes of a session's notes, and the list, is in `game/telling/src/all/practice.rs`. The scripted exercise is `--script practice`, and takes about 10 s in the part `laps`. That the film of the drive goes on where it stopped is shown by two tests: `the_drive_stands_still_meanwhile` in the session, and `a_film_leaps_where_the_car_did` in `game/laps`.
 
 **Before step 4,** find out whether a lap's or drive's recording can give its exact state. Recordings have every input, so this would be exact like a start by the button, as long as physics and track are the same and the recording is still there. The estimate would then only serve the others.
 

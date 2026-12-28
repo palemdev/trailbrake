@@ -14,13 +14,13 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
    |---|---|
    | Title | Trailbrake |
    | Project URL | `strikeside.itch.io/trailbrake` |
-   | Short description | An early sim racing game: three cars, one track, honest physics |
+   | Short description | An early sim racing game: three cars, three tracks, honest physics |
    | Classification, kind | Game, downloadable |
    | Release status | In development |
    | Pricing | No payments |
    | Uploads | None here. `tools/publish` adds them. |
    | Description | The text below |
-   | Genre, tags | Racing. `driving`, `simulation`, `3d`, `low-poly` |
+   | Genre, tags | Racing. `driving`, `simulation`, `3d` |
    | AI generation disclosure | Yes. The code was written with AI, and the car's model was made with it. |
    | Community | Comments, or off if the reports should come to you only |
    | Visibility | **Public**, with "Unlisted in search & browse" under "Configure settings...". Until 2026-12-26 it was restricted, with a password. |
@@ -67,11 +67,11 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-The page has had this text since 2026-12-26, and its three cars since 2026-12-27. Changing it needs the owner's go-ahead.
+The page has had this text since the release `1aa2be7` of 2026-12-28. Changing it needs the owner's go-ahead.
 
-> **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and one track, the Falkenbruchring, with a physics engine of its own that calculates the car a thousand times a second.
+> **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
-> Drive alone against your own ghost, race up to 11 computer opponents, or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the car feels, and whether the game runs on your computer.
+> Drive alone against your own ghost, race up to 11 computer opponents, or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
 >
 > **Start**
 >
@@ -86,25 +86,12 @@ The page has had this text since 2026-12-26, and its three cars since 2026-12-27
 >
 > **Controls:** the start screen shows the main ones, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
 >
-> **Too slow?** Choose a lower quality or resolution in the settings, under "Display". The weakest graphics card that the game was tried on is an RTX 2070.
+> **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >
 > **Something wrong?** Tell me what happened, with the version from the window's title or `README.txt`. If you can, send the newest file from the recordings folder too: it holds your whole drive, so I see just what you saw. `README.txt` says where it is. The game sends nothing by itself.
 >
 > The code was written, and the car's model made, with the help of AI.
 
-## The next description
+The short description is "An early sim racing game: three cars, three tracks, honest physics". The tag `low-poly` is gone, since it isn't true any more.
 
-**Only a proposal, for the owner to decide with the next release.** It fits a release that has the GT3 car, the Rabenkamm and the new look of the track. If one of them isn't in it, change the text. The parts that aren't here stay as they are.
-
-- Short description: "An early sim racing game: three cars, two tracks, honest physics"
-- Tags: without `low-poly`, which isn't true any more.
-- Cover and screenshots: those in [assets/itch](../assets/itch). They are on the page since the release `6b46037` of 2026-12-27, and show the display in the car and the paint schemes. The owner chose them. They are real pictures of the game at high quality: screenshots 1, 2 and 5 are single images from races, and for the cover and screenshots 3 and 4 the cars were put in place, as for `--looks`. Only the logo, the name and the darker top of the cover were added.
-- First two paragraphs:
-
-> **Trailbrake is an early test version of a sim racing game.** An open sports car and a GT3 car, and two tracks: the fast Falkenbruchring, with its forest and its stadium, and the hilly Rabenkamm. A physics engine of its own calculates each car a thousand times a second.
->
-> Drive alone against your own ghost, race up to 11 computer opponents, or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
-
-- In place of "Too slow?":
-
-> **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
+Cover and screenshots: those in [assets/itch](../assets/itch). They are on the page since the release `6b46037` of 2026-12-27, and show the display in the car and the paint schemes. The owner chose them. They are real pictures of the game at high quality: screenshots 1, 2 and 5 are single images from races, and for the cover and screenshots 3 and 4 the cars were put in place, as for `--looks`. Only the logo, the name and the darker top of the cover were added.

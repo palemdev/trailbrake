@@ -1,4 +1,4 @@
-# The ghost, over a pause, a lap off the track, a recovery, a reset and changes of the car
+# The ghost, over a pause, a lap off the track, a recovery, a reset and changes of the car. Then an exercise
 
 game/ring.sh > "$out/ring.track"
 sed 's/^sprung_mass *=.*/sprung_mass = 900/' content/cars/roadster.car > "$out/heavy.car"
@@ -66,3 +66,15 @@ finish full-card 0
 [ "$(grep -c "graphics card doesn't take the picture of the car to show" "$out/full-card.err")" = 1 ] ||
     late "a watched car that the graphics card refuses isn't told once"
 grep -q "^body: .*, 28 meshes of cars" "$out/full-card" || fail "a refused car left meshes behind"
+
+# An exercise on the ring: an attempt that is done, one off the track, one that is given up, one with a pause in it, and a
+# pause in a lead-in, before which it had begun. Once it is ended, a lap counts, and only that one. Every jump of the
+# exercise is in the recording.
+start practice 60 --script practice --fast --track "$out/ring.track" --mute --data "$out/players/practice" \
+    --recordings "$out/recordings" --frames 4500
+finish practice 70000
+track="$out/ring.track" replays practice 7
+said=$(sed -n 's/^Exercise: //p; s/^\(Lap\) of .* s, \(.*\)$/\1 \2/p; s/^\(ABS is .*\)$/\1/p' "$out/practice" | sed 's/ of [0-9.]* s//' | paste -sd ';')
+expected="Started;drive 0, Done;attempt 1, Done;attempt 2, Failed(OffTrack);attempt 3, Restarted;IsOn;attempt 4, Done;Ended;ABS is off;Lap valid"
+[ "$said" = "$expected" ] || fail "the exercise went \"$said\" and not \"$expected\""
+[ "$(find "$out/players/practice/laps" -name "*.lap" | wc -l)" = 1 ] || fail "the lap after the exercise isn't saved, or something else is"

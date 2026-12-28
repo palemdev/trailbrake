@@ -8,7 +8,8 @@
 //! lap times, with the others on a server below them, and at the top right a map of the track. At the top in the middle is
 //! the gap to the ghost, or the rear-view mirror while there are other cars. Below that, the radar comes and goes with the
 //! cars around the player's. The rest of the middle stays free but for messages. In a race, the place and the gaps to
-//! others replace the lap times, and the starting lights the mirror for a moment.
+//! others replace the lap times, and the starting lights the mirror for a moment. An exercise replaces the lap times and the
+//! gap.
 
 mod banner;
 mod corner;
@@ -20,6 +21,7 @@ mod map;
 mod messages;
 mod mirror;
 mod notice;
+mod practice;
 mod race;
 mod race_view;
 mod radar;
@@ -38,8 +40,9 @@ use revs::Revs;
 use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 
 pub use banner::{Banner, BannerKind};
-pub use canvas::{clock, short};
+pub use canvas::{clock, difference, short};
 pub use dash::{Sign, DASH_HEIGHT, DASH_WIDTH};
+pub use practice::{Attempt, Braked, Passage, Practice, PracticeStage, MOST_ATTEMPTS};
 pub use race::{Race, Rival, Sector};
 pub use race_view::{Dot, Lights, RaceView, LAMPS};
 pub use radar::{Nearby, Radar};
@@ -70,6 +73,7 @@ pub struct Hud {
     is_by_wall: bool,
     race: Race,
     race_view: Option<RaceView>,
+    practice: Option<Practice>,
     radar: Option<Radar>,
     has_mirror: bool,
     /// The two panels at the bottom.
@@ -127,6 +131,7 @@ impl Hud {
             is_by_wall: false,
             race: Race::NONE,
             race_view: None,
+            practice: None,
             radar: None,
             has_mirror: false,
             has_gauges: true,
@@ -175,6 +180,11 @@ impl Hud {
         self.race_view = view;
     }
 
+    /// An exercise, which takes the place of the lap times and of all else that belongs to laps. Call it once a frame.
+    pub fn set_practice(&mut self, practice: Option<Practice>) {
+        self.practice = practice;
+    }
+
     /// The cars around the player's, until the next call. Without a radar, arrows say in a race who is beside the player.
     /// Of the car that the display is for, in m.
     pub fn car_length(&self) -> f64 {
@@ -209,7 +219,7 @@ impl Hud {
     fn mirror_in(&self, window: Area, scale: f64) -> Option<(Area, Area)> {
         let is_free = match &self.race_view {
             Some(view) => view.lights == Lights::None,
-            None => !self.has_gap(),
+            None => !self.has_gap() && self.practice.is_none(),
         };
         if self.has_mirror && is_free { mirror::place(window, scale) } else { None }
     }
@@ -311,6 +321,8 @@ impl Hud {
         }
         if let Some(view) = &self.race_view {
             race_view::draw(&mut canvas, view, self.laps.as_ref(), self.radar.is_none(), scale);
+        } else if let Some(practice) = &self.practice {
+            practice::draw(&mut canvas, practice, &snapshot.control, self.style.is_mph, scale);
         } else if let Some(times) = &self.laps {
             laps::draw(&mut canvas, times, self.is_by_wall, &self.finished, self.race.rival, scale);
             race::draw(&mut canvas, &self.race, times, scale);
@@ -322,10 +334,12 @@ impl Hud {
         if phase == Phase::Running {
             let above = match &self.race_view {
                 Some(view) if view.lights != Lights::None => race_view::LIGHTS_BOTTOM,
+                None if self.practice.is_some() => self.practice.as_ref().map_or(0.0, practice::middle_bottom),
                 None if self.has_gap() => race::BOTTOM,
                 _ => below_mirror.unwrap_or(0.0),
             };
             let at_the_sides = self.table.as_ref().map_or(0.0, table::bottom);
+            let at_the_sides = self.practice.as_ref().map_or(at_the_sides, |practice| at_the_sides.max(practice::left_bottom(practice)));
             let top = match &self.banner {
                 Some(flag) => banner::draw(&mut canvas, flag, above, at_the_sides, scale),
                 None => self.draw_notice(&mut canvas, above, at_the_sides, scale),

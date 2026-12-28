@@ -1,7 +1,7 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
 use caption::{Captions, Choice, Graphic, Story};
-use hud::{Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Race, RaceView, Style, Table};
+use hud::{Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Practice, Race, RaceView, Style, Table};
 use math::{UP, Vec3, ZERO};
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
@@ -321,6 +321,7 @@ impl Painter {
         look.hud.set_spoiled_by_wall(seen.reading.details.is_spoiled_by_wall);
         look.hud.set_race(seen.race);
         look.hud.set_race_view(seen.race_view.clone());
+        look.hud.set_practice(seen.practice.clone());
         look.hud.set_radar(if self.has_radar { Some(nearby::radar(latest, seen.others, look.hud.car_length())) } else { None });
         look.hud.set_aids_of(seen.followed);
         look.hud.set_aids(seen.aids, latest);
@@ -383,6 +384,8 @@ pub struct Seen<'a> {
     pub names: &'a [(usize, String)],
     /// Who is on the server.
     pub table: Option<Table>,
+    /// In place of the laps, too.
+    pub practice: Option<Practice>,
     /// The driver's own.
     pub aids: Aids,
     /// The number of the car in the picture, if somebody else drives it.

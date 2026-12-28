@@ -17,9 +17,9 @@ const WEST: u32 = 2;
 const NORTH: u32 = 3;
 const START: u32 = 6;
 
-fn bindings(controls: &Controls) -> [Binding; 14] {
-    let mut all = [Binding { keys: [None, None], button: None }; 14];
-    for i in 0..14 {
+fn bindings(controls: &Controls) -> [Binding; 15] {
+    let mut all = [Binding { keys: [None, None], button: None }; 15];
+    for i in 0..15 {
         all[i] = controls.on(Control::ALL[i]);
     }
     all

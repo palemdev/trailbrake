@@ -26,7 +26,13 @@ pub struct Shifter {
     up_speeds: Vec<f64>,
     /// Of the driven wheels in m.
     radius: f64,
-    /// Its own shifts so far. The counts wrap.
+    shifts: Shifts,
+}
+
+/// All that a `Shifter` remembers from tick to tick, for a car that is put back to a moment from before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shifts {
+    /// Its own so far. The counts wrap.
     up: u32,
     down: u32,
     /// The driver's counts in the last tick.
@@ -35,42 +41,50 @@ pub struct Shifter {
     by_hand: f64,
 }
 
+impl Shifts {
+    const NONE: Shifts = Shifts { up: 0, down: 0, seen: (0, 0), by_hand: 0.0 };
+}
+
 impl Shifter {
     pub fn new(car: &CarInfo) -> Shifter {
         Shifter {
             ratios: car.gear_ratios.clone(),
             up_speeds: car.shift_speeds.clone(),
             radius: car.driven_axle().wheel_radius,
-            up: 0,
-            down: 0,
-            seen: (0, 0),
-            by_hand: 0.0,
+            shifts: Shifts::NONE,
         }
     }
 
     /// Forgets its shifts, for a car that was put somewhere else and that counts from 0 again.
     pub fn release(&mut self) {
-        self.up = 0;
-        self.down = 0;
-        self.seen = (0, 0);
-        self.by_hand = 0.0;
+        self.shifts = Shifts::NONE;
+    }
+
+    pub fn shifts(&self) -> Shifts {
+        self.shifts
+    }
+
+    /// Goes on as after the tick in which `shifts` gave these. The driver's counts have to go on from there too.
+    pub fn go_back_to(&mut self, shifts: Shifts) {
+        self.shifts = shifts;
     }
 
     /// The counts of shifts up and down for `ControlInput`. `latest` is the car at the end of the last tick, and
     /// `motion` how it moves there.
     pub fn step(&mut self, raw: &RawInput, latest: &Snapshot, motion: &Motion, dt: f64) -> (u32, u32) {
         let now = (raw.shift_up, raw.shift_down);
-        self.by_hand = if now != self.seen { BY_HAND } else { (self.by_hand - dt).max(0.0) };
-        self.seen = now;
-        if raw.is_automatic && self.by_hand <= 0.0 {
-            let way = self.due(raw, latest, motion);
+        let way = if raw.is_automatic { self.due(raw, latest, motion) } else { 0 };
+        let shifts = &mut self.shifts;
+        shifts.by_hand = if now != shifts.seen { BY_HAND } else { (shifts.by_hand - dt).max(0.0) };
+        shifts.seen = now;
+        if shifts.by_hand <= 0.0 {
             if way > 0 {
-                self.up = self.up.wrapping_add(1);
+                shifts.up = shifts.up.wrapping_add(1);
             } else if way < 0 {
-                self.down = self.down.wrapping_add(1);
+                shifts.down = shifts.down.wrapping_add(1);
             }
         }
-        (raw.shift_up.wrapping_add(self.up), raw.shift_down.wrapping_add(self.down))
+        (raw.shift_up.wrapping_add(shifts.up), raw.shift_down.wrapping_add(shifts.down))
     }
 
     /// 1 to shift up now, -1 down, and 0 neither. Neutral and reverse are the driver's.

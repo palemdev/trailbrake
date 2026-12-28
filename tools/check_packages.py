@@ -26,6 +26,8 @@ RULES = [
     ("sim/track/lab", ANY),
     ("sim/track", PLAIN),
     ("sim/timing", PLAIN),
+    # The rules of an exercise. It sees the car as timing does, whose rule for off the track it shares.
+    ("sim/exercise", ("sim/timing", *PLAIN)),
     # It is proved correct, and rests on nothing of ours.
     ("sim/codec", ()),
     # A state as bytes, for recordings and for the connection.

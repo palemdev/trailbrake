@@ -1,0 +1,288 @@
+//! An exercise, in place of the lap times: the clock and what tells the attempt apart from the best one at the top left,
+//! the attempts below it, and at the top in the middle what happens next or how it went.
+
+use super::gauges::{self, share, AMBER, CORNER, GREEN, INK, LABEL, MARGIN, PAD, PANEL, QUIET, RED, TRACK};
+use super::laps;
+use super::race_view::between;
+use canvas::{clock, difference, fixed, Align, Canvas, Colour, Grid, NO_TIME};
+use tb_types::ControlInput;
+
+/// Everything to show of an exercise.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Practice {
+    pub stage: PracticeStage,
+    /// Of the present attempt, or of the last one until the next begins.
+    pub number: u32,
+    /// What the present or the next attempt is compared with.
+    pub best: Option<Passage>,
+    pub last: Attempt,
+    /// In the lead-in, what the car would get from the driver.
+    pub own: Option<ControlInput>,
+    /// The newest one first. Only the first `MOST_ATTEMPTS` have room, and without any there is no list.
+    pub attempts: Vec<Attempt>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PracticeStage {
+    /// The car drives by itself, for `left` more of `of` ticks.
+    LeadIn { left: u32, of: u32 },
+    /// The driver has had the car for so many ticks.
+    Driving { ticks: u64 },
+    /// The driver still has the car, but the attempt has ended.
+    Over,
+}
+
+/// One that is over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Attempt {
+    /// From 1 on, or 0 for the drive that the exercise was made from.
+    pub number: u32,
+    /// Why it has no time.
+    pub failure: Option<&'static str>,
+    pub passage: Passage,
+    /// The best one before it.
+    pub against: Option<Passage>,
+}
+
+/// How the car got through the piece. Speeds are in m/s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Passage {
+    pub ticks: u64,
+    pub braked: Braked,
+    pub lowest_speed: f64,
+    pub last_speed: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Braked {
+    Never,
+    /// Before the piece began.
+    AtTheStart,
+    /// So many m after its start.
+    After(f64),
+}
+
+pub const MOST_ATTEMPTS: usize = 8;
+
+const HEIGHT: f64 = 220.0;
+const TIME: f64 = 44.0;
+const VALUE: f64 = 16.0;
+const CHANGE: f64 = 13.0;
+/// Where the values end, and to the right of that is what they differ by.
+const VALUES: f64 = 212.0;
+
+const LIST: f64 = MARGIN + HEIGHT + 8.0;
+const ROW: f64 = 23.0;
+const LIST_PAD: f64 = 8.0;
+
+const LAMPS: u32 = 3;
+const LAMPS_HEIGHT: f64 = 52.0;
+const LEAD_HEIGHT: f64 = 142.0;
+const RESULT_HEIGHT: f64 = 96.0;
+/// So many ticks the lamps stay green after the driver has got the car.
+const GREEN_FOR: u64 = 600;
+
+/// How far down it reaches in the middle and on the left, in units of the design. 0 if nothing is there.
+pub(super) fn middle_bottom(practice: &Practice) -> f64 {
+    match practice.stage {
+        PracticeStage::LeadIn { .. } => MARGIN + LEAD_HEIGHT,
+        PracticeStage::Driving { ticks } if ticks < GREEN_FOR => MARGIN + LAMPS_HEIGHT,
+        PracticeStage::Driving { .. } => 0.0,
+        PracticeStage::Over => MARGIN + RESULT_HEIGHT,
+    }
+}
+
+pub(super) fn left_bottom(practice: &Practice) -> f64 {
+    match practice.attempts.len().min(MOST_ATTEMPTS) {
+        0 => MARGIN + HEIGHT,
+        count => LIST + ROW * count as f64 + 2.0 * LIST_PAD,
+    }
+}
+
+pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlInput, is_mph: bool, scale: f64) {
+    if !(scale > 0.0) {
+        return;
+    }
+    panel(canvas, practice, is_mph, scale);
+    list(canvas, practice, scale);
+    match practice.stage {
+        PracticeStage::LeadIn { left, of } => lead_in(canvas, practice, left, of, car, scale),
+        PracticeStage::Driving { ticks } if ticks < GREEN_FOR => {
+            let (grid, width) = between(canvas, LAMPS_HEIGHT, scale);
+            lamps(canvas, &grid, width, LAMPS, GREEN);
+        }
+        PracticeStage::Driving { .. } => {}
+        PracticeStage::Over => result(canvas, &practice.last, scale),
+    }
+}
+
+/// How many are lit. The last one goes out as the driver gets the car.
+pub(super) fn lit(left: u32, of: u32) -> u32 {
+    (left as u64 * LAMPS as u64).div_ceil(of.max(1) as u64).min(LAMPS as u64) as u32
+}
+
+fn title(number: u32) -> String {
+    if number == 0 { String::from("FIRST DRIVE") } else { format!("ATTEMPT {number}") }
+}
+
+/// By how much `value` is above `other`, in whole numbers.
+fn change(value: f64, other: f64) -> String {
+    let text = fixed(value.round() - other.round(), 0, 999.0);
+    if value.round() > other.round() { format!("+{text}") } else { text }
+}
+
+pub(super) fn braked_text(braked: Braked) -> String {
+    match braked {
+        Braked::Never => String::from("-"),
+        Braked::AtTheStart => String::from("AT START"),
+        Braked::After(metres) => format!("{} m", fixed(metres, 0, 99999.0)),
+    }
+}
+
+/// In the lead-in and after an attempt, the last one's. While driving, those of the best one, which are to be beaten.
+fn panel(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, scale: f64) {
+    let grid = Grid { x: scale * MARGIN, y: scale * MARGIN, scale };
+    canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, HEIGHT), scale * CORNER, PANEL);
+    let (left, right) = (grid.across(PAD), grid.across(laps::WIDTH - PAD));
+    let last = &practice.last;
+    let (number, ticks, colour, shown, against) = match practice.stage {
+        PracticeStage::Driving { ticks } => (practice.number, ticks, INK, practice.best, None),
+        _ => {
+            let colour = if last.failure.is_some() { QUIET } else { INK };
+            (last.number, last.passage.ticks, colour, Some(last.passage), last.against)
+        }
+    };
+    canvas.text(left, grid.down(33.0), Align::Left, scale * LABEL, &title(number), QUIET);
+    if let (Some(failure), false) = (last.failure, matches!(practice.stage, PracticeStage::Driving { .. })) {
+        laps::tag(canvas, &grid, &failure.to_uppercase());
+    }
+    let time = clock(ticks);
+    canvas.text(left, grid.down(92.0), Align::Left, canvas.fitting(&time, scale * TIME, right - left), &time, colour);
+
+    let (unit, unit_name) = gauges::unit_of_speed(is_mph);
+    let front = if matches!(practice.stage, PracticeStage::Driving { .. }) { QUIET } else { INK };
+    let best = practice.best.map_or(String::from(NO_TIME), |best| clock(best.ticks));
+    let gained = against.filter(|_| last.failure.is_none()).map(|against| (last.passage.ticks, against.ticks));
+    let mut rows = vec![(
+        "BEST",
+        best,
+        if practice.best.is_some() { INK } else { QUIET },
+        gained.map_or(String::new(), |(ticks, against)| difference(ticks, against)),
+        gained.map_or(INK, |(ticks, against)| colour_of(ticks, against)),
+    )];
+    let braked = shown.map_or(String::from("-"), |shown| braked_text(shown.braked));
+    let later = match (shown.map(|shown| shown.braked), against.map(|against| against.braked)) {
+        (Some(Braked::After(own)), Some(Braked::After(other))) => change(own, other),
+        _ => String::new(),
+    };
+    rows.push(("BRAKED AFTER", braked, front, later, INK));
+    let of_speed = |name: &'static str, speed: fn(&Passage) -> f64| {
+        let value = shown.map_or(String::from("-"), |shown| format!("{} {unit_name}", fixed(unit * speed(&shown), 0, 999.0)));
+        // One that failed ended somewhere else.
+        let faster = shown.zip(against.filter(|_| last.failure.is_none())).map(|(own, other)| change(unit * speed(&own), unit * speed(&other)));
+        (name, value, front, faster.unwrap_or_default(), INK)
+    };
+    rows.push(of_speed("LOWEST", |passage| passage.lowest_speed));
+    rows.push(of_speed("AT THE END", |passage| passage.last_speed));
+    for (i, (name, value, colour, change, change_colour)) in rows.iter().enumerate() {
+        let baseline = grid.down(125.0 + 25.0 * i as f64);
+        canvas.text(left, baseline, Align::Left, scale * LABEL, name, QUIET);
+        canvas.text(grid.across(VALUES), baseline, Align::Right, scale * VALUE, value, *colour);
+        canvas.text(right, baseline, Align::Right, scale * CHANGE, change, *change_colour);
+    }
+}
+
+/// Of a difference in time.
+fn colour_of(ticks: u64, against: u64) -> Colour {
+    if ticks < against {
+        GREEN
+    } else if ticks > against {
+        AMBER
+    } else {
+        INK
+    }
+}
+
+fn list(canvas: &mut Canvas<'_>, practice: &Practice, scale: f64) {
+    if practice.attempts.is_empty() {
+        return;
+    }
+    let grid = Grid { x: scale * MARGIN, y: scale * LIST, scale };
+    let height = left_bottom(practice) - LIST;
+    canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, height), scale * CORNER, PANEL);
+    for (i, attempt) in practice.attempts.iter().take(MOST_ATTEMPTS).enumerate() {
+        let baseline = grid.down(LIST_PAD + ROW * i as f64 + 17.0);
+        canvas.text(grid.across(PAD), baseline, Align::Left, scale * CHANGE, &format!("{}", attempt.number), QUIET);
+        let is_best = practice.best.is_some_and(|best| best == attempt.passage);
+        let (text, colour) = match attempt.failure {
+            Some(failure) => (String::from(failure), QUIET),
+            None => (clock(attempt.passage.ticks), if is_best { GREEN } else { INK }),
+        };
+        canvas.text(grid.across(PAD + 50.0), baseline, Align::Left, scale * CHANGE, &text, colour);
+        if let (Some(against), None) = (attempt.against, attempt.failure) {
+            let (text, colour) = (difference(attempt.passage.ticks, against.ticks), colour_of(attempt.passage.ticks, against.ticks));
+            canvas.text(grid.across(laps::WIDTH - PAD), baseline, Align::Right, scale * CHANGE, &text, colour);
+        }
+    }
+}
+
+fn lamps(canvas: &mut Canvas<'_>, grid: &Grid, width: f64, lit: u32, colour: Colour) {
+    let scale = grid.scale;
+    let step = (0.25 * width).min(56.0);
+    for i in 0..LAMPS {
+        let x = grid.across(0.5 * width) + scale * step * (i as f64 - 0.5 * (LAMPS - 1) as f64);
+        canvas.disc(x, grid.y + scale * 0.5 * LAMPS_HEIGHT, scale * (0.36 * step).min(16.0), if i < lit { colour } else { TRACK });
+    }
+}
+
+/// The lamps, and below them what the car does by itself with what the driver would do close under it.
+fn lead_in(canvas: &mut Canvas<'_>, practice: &Practice, left: u32, of: u32, car: &ControlInput, scale: f64) {
+    let (grid, width) = between(canvas, LEAD_HEIGHT, scale);
+    lamps(canvas, &grid, width, lit(left, of), RED);
+    let own = practice.own.unwrap_or(ControlInput::NONE);
+    // A narrow window has room for a letter only, as beside the bars of the pedals.
+    let is_narrow = width < 240.0;
+    let (names, bars) = (14.0, if is_narrow { 32.0 } else { 100.0 });
+    let room = width - bars - 14.0;
+    for (i, (name, theirs, own)) in
+        [("STEER", car.steering, own.steering), ("BRAKE", car.brake, own.brake), ("THROTTLE", car.throttle, own.throttle)]
+            .into_iter()
+            .enumerate()
+    {
+        let y = LAMPS_HEIGHT + 2.0 + 22.0 * i as f64;
+        canvas.text(grid.across(names), grid.down(y + 13.0), Align::Left, scale * LABEL, if is_narrow { &name[..1] } else { name }, QUIET);
+        for (y, height, value, colour) in [(y, 8.0, theirs, INK), (y + 9.0, 5.0, own, AMBER)] {
+            canvas.fill(grid.area(bars, y, room, height), TRACK);
+            // Positive is to the left.
+            let (from, to) = if i == 0 {
+                (0.5 * room * (1.0 - share(value)), 0.5 * room * (1.0 + share(-value)))
+            } else {
+                (0.0, room * share(value))
+            };
+            canvas.fill(grid.area(bars + from, y, to - from, height), colour);
+        }
+    }
+    let baseline = grid.down(LEAD_HEIGHT - 10.0);
+    canvas.text(grid.across(bars), baseline, Align::Left, scale * LABEL, "CAR", INK);
+    canvas.text(grid.across(width - 14.0), baseline, Align::Right, scale * LABEL, "YOU", AMBER);
+}
+
+/// How the attempt went, as large as something that one reads while driving on.
+fn result(canvas: &mut Canvas<'_>, last: &Attempt, scale: f64) {
+    let (grid, width) = between(canvas, RESULT_HEIGHT, scale);
+    let (middle, room) = (grid.across(0.5 * width), scale * (width - 20.0));
+    canvas.text(middle, grid.down(25.0), Align::Centre, scale * LABEL, &title(last.number), QUIET);
+    let line = |canvas: &mut Canvas<'_>, y: f64, capital: f64, text: &str, colour: Colour| {
+        let capital = canvas.fitting(text, scale * capital, room);
+        canvas.text(middle, grid.down(y), Align::Centre, capital, text, colour);
+    };
+    if let Some(failure) = last.failure {
+        line(canvas, 63.0, 24.0, failure, AMBER);
+        return;
+    }
+    line(canvas, 53.0, 20.0, &clock(last.passage.ticks), INK);
+    if let Some(against) = last.against {
+        let (ticks, against) = (last.passage.ticks, against.ticks);
+        line(canvas, 84.0, 22.0, &difference(ticks, against), colour_of(ticks, against));
+    }
+}

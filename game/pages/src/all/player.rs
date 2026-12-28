@@ -5,7 +5,7 @@ use content::bodywork::{Body, CarShapes};
 use hud::clock;
 use laps::{Film, Opening, Playing};
 use menu::{Answer, Id, Item, Kind, Page, Place};
-use session::{Jump, Reading};
+use session::{Jump, PracticeNow, Reading};
 use settings::name_of_car;
 use tb_types::{CarInfo, Command, Event, LapTimes, Phase, DT};
 use timing::Details;
@@ -219,6 +219,7 @@ impl Player {
             reloads: 0,
             has_rolled_over: false,
             race: None,
+            practice: PracticeNow::Off,
             wheel: None,
             test: None,
         };

@@ -7,7 +7,7 @@ player=$out/players/tracks
 { taps 3300:key:82 3400:key:80 3450:key:80 3500:key:80 3600:key:79 3650:key:81 3700:key:81 3750:key:81 3800:key:81 3850:key:81 3900:key:81 3950:key:40 4050:key:19 6000:key:41 6100:key:82 6150:key:82 6250:key:40 \
       6500:key:82 6600:key:80
   printf '%s\n' "6640 point 110 209" "6660 point 120 209" "6700 click 1 1" "6740 click 1 0" "9000 quit 0 0"; } > "$out/tracks.hands"
-handed tracks --all-tracks --data "$player" --recordings "$out/recordings"
+handed tracks --data "$player" --recordings "$out/recordings"
 finish tracks 1500
 [ "$(sed -n 's/^track: \([a-z]*\),.*/\1/p' "$out/tracks" | tr '\n' ' ')" = "rabenkamm falkenbruch " ] ||
     late "it went to other tracks: $(grep "^track: " "$out/tracks")"
@@ -42,7 +42,7 @@ for section in "boards:from, to, side, up" "bridges:at" "masts:at, side:1" "mars
     done
 done > "$out/full.scene"
 { taps 3300:key:82 3390:key:80 3400:key:80 3410:key:19 6000:key:80 6025:key:80 6050:key:80 6060:key:19 6700:key:19; echo "7700 quit 0 0"; } > "$out/refused.hands"
-handed refused --all-tracks --track "$out/full.track" --content "$out/content" --fail-track 7 --recordings "$out/recordings"
+handed refused --track "$out/full.track" --content "$out/content" --fail-track 7 --recordings "$out/recordings"
 finish refused 300
 grep -q "^track: full," "$out/refused" || late "the old track didn't come back"
 grep -q "the old track stays: .*falkenbruch" "$out/refused.err" || late "the damaged track wasn't refused"

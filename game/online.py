@@ -163,7 +163,7 @@ def main():
     alone = play("alone", racing(), "--join", f"localhost:{solo_port}", "--player", "Solo")
     casts = ("--join", f"localhost:{race_port}", "--broadcast", "--player", "Tilda", "--code")
     # The game changes for this server once, which is all that it does for one wish. Then that begins anew elsewhere.
-    taken = play("taken", List(60000).do("quit"), "--join", f"localhost:{moving_port}", "--all-tracks")
+    taken = play("taken", List(60000).do("quit"), "--join", f"localhost:{moving_port}")
     moved = []
 
     def move():
@@ -187,7 +187,7 @@ def main():
     others = robots("crowd", race_port, 3, 24)
     # Everybody else is on the way by now. These have the roadster and the first track, and the servers have neither. Each
     # is told to quit once it has written its last line, however long that takes.
-    to_far = ("--join", f"localhost:{far_port}", "--all-tracks")
+    to_far = ("--join", f"localhost:{far_port}")
     to_own = ("--join", f"localhost:{own_port}")
     stays = lambda: List(60000).do("quit")
     altered_content = other_content(folder, "altered", lambda text: text + "\n# Mine.\n", "cars/gt3.car")

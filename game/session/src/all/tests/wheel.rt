@@ -46,7 +46,7 @@ impl Base {
 }
 
 #[derive(Clone)]
-struct Desk(Arc<Mutex<Base>>);
+pub(super) struct Desk(Arc<Mutex<Base>>);
 
 impl Line for Desk {
     fn swap(&mut self, level: f64) -> Option<AllWheelAxes> {
@@ -83,7 +83,7 @@ impl Desk {
         change(&mut self.0.lock().unwrap());
     }
 
-    fn level(&self) -> f64 {
+    pub(super) fn level(&self) -> f64 {
         self.0.lock().unwrap().level
     }
 }
@@ -111,11 +111,11 @@ fn by_wheel() -> RawInput {
 }
 
 /// The thread's loop on a made-up clock, with the main thread's orders in every 16th ms.
-struct Lane<E> {
-    engine: E,
+pub(super) struct Lane<E> {
+    pub(super) engine: E,
     cockpit: Cockpit<Desk>,
-    desk: Desk,
-    orders: Orders,
+    pub(super) desk: Desk,
+    pub(super) orders: Orders,
     now: u64,
     wakes: u64,
     main_thread_hangs: bool,
@@ -133,8 +133,13 @@ impl<E: Engine> Lane<E> {
         Lane { engine, cockpit, desk, orders, now: 0, wakes: 0, main_thread_hangs: false }
     }
 
+    /// The driver holds the rim at this share of the car's lock, and the throttle.
+    pub(super) fn hold(&mut self, steering: f64, throttle: f64) {
+        self.desk.set(|base| (base.angle, base.pedals) = (steering * HALF_TURN, [throttle, 0.0]));
+    }
+
     /// The largest force in so many ms.
-    fn run(&mut self, ms: u64) -> f64 {
+    pub(super) fn run(&mut self, ms: u64) -> f64 {
         let mut most = 0.0f64;
         for i in 0..ms {
             self.now += TICK;
@@ -162,6 +167,11 @@ impl<E: Engine> Lane<E> {
 
 fn alone() -> Alone {
     Lane::new(Runner::new(prepared(), NewTyres::Warm, Plane::FLAT, (), 0))
+}
+
+/// At the start of the ring.
+pub(super) fn on_the_ring() -> Lane<Runner<Ring, ()>> {
+    Lane::new(Runner::new(prepared(), NewTyres::Warm, Ring::new(), (), 0))
 }
 
 /// In a left bend with some force on the rim.

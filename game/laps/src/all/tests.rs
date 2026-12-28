@@ -1,7 +1,7 @@
 //! A car that goes round a circle as the test says, with the real lap clock and the real sampler.
 
 use math::{vec3, Quat, ZERO, UP};
-use session::{Jump, Lapped, Note, Reading};
+use session::{Jump, Lapped, Note, PracticeNow, Reading};
 use std::f64::consts::TAU;
 use tb_types::{Aids, Body, Lap, Phase, Snapshot, SurfaceKind, TrackInfo, TrackPoint, DT};
 use timing::Timer;
@@ -177,6 +177,7 @@ impl Drive {
             reloads: 0,
             has_rolled_over: false,
             race: None,
+            practice: PracticeNow::Off,
             wheel: None,
             test: None,
         }

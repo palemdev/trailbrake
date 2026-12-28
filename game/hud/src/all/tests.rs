@@ -5,7 +5,8 @@ use canvas::{clock, difference, fixed, short};
 use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, DARK, GREEN, INK, QUIET, RED};
 use super::tyre::{grip, Grip};
-use super::{Banner, BannerKind, Corner, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
+use super::practice::{braked_text, lit};
+use super::{Attempt, Banner, BannerKind, Braked, Corner, Passage, Practice, PracticeStage, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
 use super::{Sign, DASH_HEIGHT, DASH_WIDTH};
 use canvas::{shape_of, shapes, Cell, Sheet, Size, BAR, DISC, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
@@ -642,6 +643,16 @@ const WINDOWS: [(u32, u32); 10] = [
 #[test]
 fn quads_are_finite_and_in_the_window() {
     let (plain, mut full) = (Hud::new(&car(), WHITE), full());
+    let mut exercises = STAGES.map(|stage| practising(stage, None));
+    // Nor does anything else in it have to be a number.
+    for (hud, value) in exercises.iter_mut().zip([f64::NAN, f64::INFINITY, 1e300, -1e300]) {
+        let passage = Passage { ticks: u64::MAX, braked: Braked::After(value), lowest_speed: value, last_speed: value };
+        let mut practice = hud.practice.clone().unwrap();
+        practice.best = Some(passage);
+        practice.last.against = Some(passage);
+        practice.own = Some(ControlInput { steering: value, throttle: value, brake: value, ..ControlInput::NONE });
+        hud.set_practice(Some(practice));
+    }
     full.set_tags((0..11).map(|i| tag(100.0 * i as f64, 60.0 * i as f64, 0.1 * i as f64)).collect());
     let values = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1e300, -1e300, 1e-300];
     for size in WINDOWS {
@@ -652,7 +663,7 @@ fn quads_are_finite_and_in_the_window() {
                 _ => broken(values[i - 2]),
             };
             for phase in [Phase::Running, Phase::Paused, Phase::Faulted] {
-                for hud in [&plain, &full] {
+                for hud in [&plain, &full].into_iter().chain(&exercises) {
                     let shown = hud.quads(&snapshot, phase, snapshot.control.brake, size);
                     // The backend takes 65536 a frame.
                     assert!(shown.len() < 2000, "{}", shown.len());
@@ -2015,4 +2026,78 @@ fn a_watched_car_has_its_own_aids() {
     hud.set_aids_of(None);
     hud.set_aids(Aids { has_abs: false, has_traction_control: true }, &later);
     assert!(shown(&hud, &later) == [Lamp::Off, Lamp::Waiting]);
+}
+
+const STAGES: [PracticeStage; 4] = [
+    PracticeStage::LeadIn { left: 900, of: 2_500 },
+    PracticeStage::Driving { ticks: 100 },
+    PracticeStage::Driving { ticks: 5_000 },
+    PracticeStage::Over,
+];
+
+fn passage(ticks: u64, braked: f64) -> Passage {
+    Passage { ticks, braked: Braked::After(braked), lowest_speed: 20.0, last_speed: 40.0 }
+}
+
+/// In an exercise with ten attempts, of which the last one failed for this, if there is something.
+fn practising(stage: PracticeStage, failure: Option<&'static str>) -> Hud {
+    let mut hud = full();
+    hud.set_table(None);
+    hud.set_laps(None, None);
+    hud.set_race(Race::NONE);
+    let attempt = |number: u32| Attempt { number, failure: None, passage: passage(7_000, 84.0), against: Some(passage(7_250, 80.0)) };
+    let last = Attempt { failure, ..attempt(10) };
+    hud.set_practice(Some(Practice {
+        stage,
+        number: 11,
+        best: Some(passage(7_000, 84.0)),
+        last,
+        own: Some(ControlInput { steering: 0.5, brake: 1.0, ..ControlInput::NONE }),
+        attempts: std::iter::once(last).chain((1..10).rev().map(attempt)).collect(),
+    }));
+    hud
+}
+
+/// A notice too stays clear of all that belongs to an exercise, and that of the map.
+#[test]
+fn an_exercise_covers_nothing() {
+    for size in usual_windows() {
+        for stage in STAGES {
+            for failure in [None, Some("Simulation failed")] {
+                let mut hud = practising(stage, failure);
+                let with = hud.quads(&driving(), Phase::Running, 60.0, size);
+                hud.set_notice(None);
+                let all = hud.quads(&driving(), Phase::Running, 60.0, size);
+                let practice = hud.practice.take();
+                let others = hud.quads(&driving(), Phase::Running, 60.0, size);
+                assert!(with.len() > all.len() && all.len() > others.len() + 100);
+                assert!(!with[all.len()..].iter().any(|a| all.iter().any(|b| meet(a, b))), "{size:?} {practice:?}");
+                let is_same = |a: &Quad, b: &Quad| (a.x, a.y, a.w, a.h, a.u0, a.v0) == (b.x, b.y, b.w, b.h, b.u0, b.v0);
+                let own: Vec<&Quad> = all.iter().filter(|quad| !others.iter().any(|other| is_same(quad, other))).collect();
+                assert!(!own.iter().any(|a| others.iter().any(|b| meet(a, b))), "{size:?} {practice:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_lamp_goes_out_with_each_third_of_the_lead_in() {
+    let all = [2_500, 1_667, 1_666, 834, 833, 1].map(|left| lit(left, 2_500));
+    assert!(all == [3, 3, 2, 2, 1, 1] && lit(0, 2_500) == 0 && lit(5, 0) == 3);
+}
+
+/// At 16 pixels, as the other times at the top left. While driving, the best one stands there without a difference.
+#[test]
+fn an_attempt_is_told_apart_from_the_best_before_it() {
+    let sheet = Sheet::new();
+    let signs = |stage: PracticeStage, failure: Option<&'static str>, code: u8| {
+        let shown = practising(stage, failure).quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        // Of the panel at the top left, without the list.
+        places(&shown, &sheet, 13.0, code).into_iter().filter(|(x, y)| *x < 324.0 && *y < 244.0).count()
+    };
+    // The time by 0.250 less and the braking by 4 m more. The speeds are the same.
+    assert!(signs(PracticeStage::Over, None, b'-') == 1 && signs(PracticeStage::Over, None, b'+') == 1);
+    assert!(signs(PracticeStage::Over, Some("Too slow"), b'-') == 0);
+    assert!(signs(STAGES[2], None, b'-') == 0 && signs(STAGES[2], None, b'+') == 0);
+    assert!(braked_text(Braked::Never) == "-" && braked_text(Braked::After(84.4)) == "84 m");
 }

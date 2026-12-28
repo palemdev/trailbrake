@@ -14,6 +14,7 @@ use super::cockpit::CarNow;
 use super::engine::{Engine, News, Orders, IDLE};
 use super::notes::Note;
 use super::others::Seen;
+use super::practice::PracticeNow;
 use super::racer::{solidity, RaceNow, NOBODY};
 use super::runner::steering_of;
 use super::tape::Jump;
@@ -74,6 +75,7 @@ impl Show {
             reloads: 0,
             has_rolled_over: false,
             race: Some(RaceNow::of(&self.contest, NOBODY)),
+            practice: PracticeNow::Off,
             has_no_pause: false,
         }
     }

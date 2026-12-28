@@ -7,6 +7,7 @@ it wasn't measured, and is repeated alone. If that can't be done, the whole chec
 says the same twice isn't tried a third time: a busy computer rarely does just the same again.
 """
 import argparse
+import json
 import os
 import re
 import shutil
@@ -26,8 +27,16 @@ KEPT = TOP / "target/check"
 FAILED = KEPT / "failed.txt"
 HISTORY = KEPT / "history.txt"
 
+
+def shared_times_path():
+    try:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+        return base / "trailbrake/check-times.json"
+    except RuntimeError:
+        return None
+
 # So many at the same time. tools/offscreen lets no more in.
-BESIDE = 4
+BESIDE = 8
 # So often a part runs alone until it is measured, and so many seconds a whole check waits for quiet before such repeats.
 MOST_TRIES = 3
 MOST_WAITING = 120
@@ -42,14 +51,49 @@ class Part:
 
 
 def last_times():
-    """How many seconds each part took when it last ran."""
+    """How many seconds each part took when it last ran (shared across worktrees, with local history taking precedence)."""
     times = {}
+    shared = shared_times_path()
+    if shared is not None:
+        try:
+            loaded = json.loads(shared.read_text())
+            if isinstance(loaded, dict):
+                times.update({k: float(v) for k, v in loaded.items()})
+        except (OSError, ValueError, TypeError):
+            pass
     if HISTORY.exists():
         for line in HISTORY.read_text().splitlines():
             found = re.match(r"\S+ \S+ (\S+): \w+ after ([\d.]+) s", line)
             if found:
                 times[found[1]] = float(found[2])
     return times
+
+
+def save_shared_times(updated):
+    shared = shared_times_path()
+    if not updated or shared is None:
+        return
+    tmp = None
+    try:
+        times = {}
+        if shared.exists():
+            try:
+                loaded = json.loads(shared.read_text())
+                if isinstance(loaded, dict):
+                    times.update({k: float(v) for k, v in loaded.items()})
+            except (OSError, ValueError, TypeError):
+                pass
+        times.update(updated)
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        tmp = shared.with_name(f".{shared.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(times, sort_keys=True))
+        os.replace(tmp, shared)
+    except OSError:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def all_parts():
@@ -119,6 +163,7 @@ class Check:
         self.waiting = MOST_WAITING
         self.has_told = False
         self.failed, self.unmeasured = [], []
+        self.measured_times = {}
         # What was late in each run of a part.
         self.said = {}
         # If this is stopped, all that hasn't passed is still to do.
@@ -146,6 +191,7 @@ class Check:
         with open(HISTORY, "a") as file:
             file.write(f"{time.strftime('%F %T')} {name}: {run.outcome} after {run.took:.1f} s {how}; {load}\n")
         if run.outcome == "passed":
+            self.measured_times[name] = round(run.took, 1)
             self.left.discard(name)
             self.note()
             print(f"  ok      {name:15} {run.took:4.0f} s  {run.part.title}", flush=True)
@@ -219,6 +265,7 @@ class Check:
         for part in self.chosen:
             if part not in beside or part in again:
                 self.alone(part)
+        save_shared_times(self.measured_times)
 
 
 def main():

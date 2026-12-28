@@ -191,7 +191,7 @@ impl Tape for Recording {
                 }
                 return;
             }
-            Jump::Reset | Jump::Spoilt => replay::Jump::Reset,
+            Jump::Reset | Jump::Attempt | Jump::Spoilt => replay::Jump::Reset,
             Jump::Fault | Jump::Recovery => replay::Jump::Recovery,
             Jump::Reload => replay::Jump::Reload(file.clone()),
         };

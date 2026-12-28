@@ -10,7 +10,7 @@ use crate::painter::{graphics, plant, upload, upload_looks, Painter, Seen, Watch
 use crate::play::scene_of;
 use crate::sound;
 use hud::Race;
-use session::{Jump, OtherCar, Reading};
+use session::{Jump, OtherCar, PracticeNow, Reading};
 use sim::Car;
 use tb_backend::{Backend, Config, Error, Stats};
 use tb_types::{Aids, CarInfo, Graphics, LapTimes, Phase, Quality, Snapshot};
@@ -130,6 +130,7 @@ impl Stage {
             reloads: 0,
             has_rolled_over: false,
             race: None,
+            practice: PracticeNow::Off,
             wheel: None,
             test: None,
         };
@@ -142,6 +143,7 @@ impl Stage {
             names: &[],
             table: None,
             others: &self.others,
+            practice: None,
             aids: Aids::ALL,
             followed: None,
             is_automatic: false,

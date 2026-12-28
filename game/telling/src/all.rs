@@ -6,6 +6,7 @@ pub mod nearby;
 pub mod notice;
 pub mod online;
 pub mod paint;
+pub mod practice;
 pub mod results;
 pub mod servers;
 pub mod standings;

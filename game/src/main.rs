@@ -23,7 +23,7 @@ mod wheel;
 use content::{angles, bodywork, cars, files, places, racing, tracks, worn};
 pub use content::complain;
 use spectator::{cameras, watching};
-use telling::{captions, flags, nearby, notice, online, paint, results, servers, standings};
+use telling::{captions, flags, nearby, notice, online, paint, practice, results, servers, standings};
 
 use bodywork::Models;
 use cars::COMMON;

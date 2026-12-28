@@ -21,6 +21,7 @@ pub enum Setting {
     SpeedUnit,
     Camera,
     Ghost,
+    Attempts,
     FrameRate,
     WheelForce,
     Radar,
@@ -38,7 +39,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 28;
+pub(super) const COUNT: usize = 29;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -56,6 +57,7 @@ impl Setting {
         Setting::SpeedUnit,
         Setting::Camera,
         Setting::Ghost,
+        Setting::Attempts,
         Setting::FrameRate,
         Setting::WheelForce,
         Setting::Radar,
@@ -201,6 +203,14 @@ impl Setting {
                 name: "ghost",
                 label: "Show the ghost",
                 help: "The car of your best lap, or of one you picked. The gap to it is shown either way.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Attempts => Row {
+                tab: Tab::Display,
+                name: "attempts",
+                label: "Show the attempts",
+                help: "Your last eight, while you practise a piece of the track. The pause has all of them.",
                 range: Range::Switch,
                 default: 1.0,
             },

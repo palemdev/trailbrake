@@ -5,7 +5,7 @@ use crate::bodywork::CarShapes;
 use crate::files::{self, Making, NewCar};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Kind, Page, Place};
-use session::{Course, Jump, Reading};
+use session::{Course, Jump, PracticeNow, Reading};
 use sim::{Car, Observer, State};
 use tb_types::{Aids, CarInfo, Command, ControlInput, Phase, Plane, Snapshot, DT};
 use timing::Details;
@@ -138,6 +138,7 @@ impl Sample {
             reloads: 0,
             has_rolled_over: false,
             race: None,
+            practice: PracticeNow::Off,
             wheel: None,
             test: None,
         };

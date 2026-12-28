@@ -10,6 +10,7 @@ use super::cockpit::{CarNow, WheelOrder};
 use super::notes::Note;
 use super::online::OnlineNow;
 use super::others::Seen;
+use super::practice::PracticeNow;
 use super::racer::RaceNow;
 use super::runner::{NewTyres, Prepared};
 use super::tape::Jump;
@@ -81,6 +82,9 @@ pub(super) struct Orders {
     pub(super) wants_reset: bool,
     pub(super) wants_recovery: bool,
     pub(super) wants_fault: bool,
+    /// The piece of an exercise begins here, or ends here.
+    pub(super) wants_practice: bool,
+    pub(super) wants_practice_end: bool,
     pub(super) next_car: Option<Prepared>,
     pub(super) next_setup: Option<Values>,
     pub(super) wheel: Option<WheelOrder>,
@@ -100,6 +104,8 @@ impl Orders {
             wants_reset: false,
             wants_recovery: false,
             wants_fault: false,
+            wants_practice: false,
+            wants_practice_end: false,
             next_car: None,
             next_setup: None,
             count: 0,
@@ -129,6 +135,7 @@ pub(super) struct News {
     pub(super) reloads: u64,
     pub(super) has_rolled_over: bool,
     pub(super) race: Option<RaceNow>,
+    pub(super) practice: PracticeNow,
     /// It goes on whatever the player does.
     pub(super) has_no_pause: bool,
 }

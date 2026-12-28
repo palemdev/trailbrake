@@ -55,8 +55,8 @@ For tests:
   --fault-at-pause the simulation fails just as a pause opens
   --fail-upload N  with F5 or a lap to watch, the graphics card doesn't take the car's mesh number N, from 0
   --fail-track N   the graphics card doesn't take the mesh number N, from 0, of a track that is chosen on the start screen
-  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, models, lap, ghost
-                   or rules, of which the last three need a track, and rules a race on simlab/race/narrow.track. This is
+  --script NAME    drive by a script instead of the devices: drive, restless, lifecycle, aids, tyres, models, lap, ghost,
+                   practice or rules, of which the last four need a track, and rules a race on simlab/race/narrow.track. This is
                    recorded only with --recordings, and reads and saves settings only with --data
   --fast           don't wait for the screen or the clock: each frame is a sixtieth of a second of the drive, and is over as
                    soon as it is calculated and drawn. Only with --script, and without sound

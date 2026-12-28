@@ -1,6 +1,6 @@
 # Racecraft: opponents that fight
 
-Status: a plan of 2026-12-27. The owner made the decisions in section 9 on the same day. Nobody else has reviewed it. Step 1 is built, and changed nothing about how the opponents drive. The opponents as they are today are described in [M4-OPPONENTS.md](M4-OPPONENTS.md).
+Status: a plan of 2026-12-27. The owner made the decisions in section 9 on the same day. Nobody else has reviewed it. Steps 1 and 2 are built. The owner still finds the opponents easy to pass: "After step 2" in section 1 says why, and steps 3 to 6 are to be revised by it. The opponents as they are today are described in [M4-OPPONENTS.md](M4-OPPONENTS.md).
 
 ## Overview
 
@@ -135,6 +135,58 @@ Two of the owner's GT3 races of 2026-12-27 replay exactly, with 11 opponents at 
 | 10 | **It defends only against somebody within 22 m,** for a bonus of 6 m, and hardly sees farther back than 25 m | In the race that was looked at tick by tick, the attacker was 25 to 32 m behind on the straight. So it never defended, and left the whole inside open. | 6 |
 
 **No single number mends it.** Seven changes were tried alone and together. Following got much better and getting beside became possible, but the pass was never kept. Some of the trials also had contacts of 4.7 to 8.2 m/s, with a program that turns in on whoever is there. So right of way and better ways have to come too.
+
+### After step 2: why they are still easy
+
+Findings of 2026-12-28, from two more of the owner's GT3 races on the Falkenbruchring against the drivers of step 2. **The work is unfinished:** the changes below exist only in a trial copy outside the repository, and nothing about the drivers has changed. Steps 3 to 6 aren't revised yet.
+
+The owner found them still very easy to pass, since they brake all the time. They started last of 12 in both races, and were second after about a minute. The first was at strength 70, only the second at 100. Both replay exactly.
+
+- **It isn't the pace.** Where nobody was near, the owner and an opponent of full strength alone took the same time to within 0.01 s, on three stretches of the second race.
+- **It is the time that they lose to each other.** With the owner's recorded drive repeated exactly against other fields of strength 100, it ends in place 3.5 on average. Against opponents who see nobody, it stays last.
+- **The rules about a person cost little.** They cause about 7% of the loss. Following a person more closely (0.1 s, 0.85 of the brakes) took it from 4.94 to 4.81 s and won no place back. So looser safety limits there wouldn't bring a fight. Looser limits for contacts weren't tried.
+
+What an opponent lost against itself alone in the 62 s of the second race, on average over 4 fields:
+
+| Cause | Lost |
+|---|---|
+| Brakes too early behind an opponent, or for one whose way will meet its own. It counts on them braking to a stop, although they have told where they will be. | 2.13 s |
+| Its own way is slow while it moves across the road | 1.24 s |
+| Its own way is slow on a lane. Lanes keep a constant distance from the edge: a GT3 lap on one takes about 101 s, and 91.2 s on the line. | 0.38 s |
+| The rest, with the braking that is needed | 1.19 s |
+| **All** | **4.94 s** |
+
+**Two changes remove most of it in the trial copy:** following opponents by the future that they have told (0.85 of the brakes, 0.08 s), and ways that bend as evenly as the room allows from where the car is, as the racing line is calculated. The third is the practised grip off the line too.
+
+| 4 fields each, the owner's drive repeated | An opponent loses | The owner's place after 62 s |
+|---|---|---|
+| Drivers of step 2 | 4.94 s | 3.5 |
+| Follow by the told future | 3.36 s | 5.0 |
+| Even ways | 3.69 s | 6.0 |
+| Both | 1.91 s | 9.8 |
+| Both, and the grip off the line | 1.66 s | 10.8 |
+
+The repeated drive reacts to nobody, and at times goes through a car. So the places compare drivers, and don't say where the owner would finish.
+
+**What the three together did in short trials with the GT3:**
+
+| | Step 2 | Trial |
+|---|---|---|
+| Passes, in 8 races of 3 laps (`races limits`) | 15.5 | 20.2 |
+| Pairs side by side into a bend, in the same races | 95 | 195 |
+| Contacts above 2 m/s, in the same races | 1 | 0 |
+| Places won by an attacker from the back by 942 m, in 24 starts | 0.92 | -0.08 |
+| Changes of mind there and back, a minute and car, 4 allowed | 1.6 | **7.7, broken** |
+| Hits somebody who comes the wrong way, of 8 (`races rude`) | 0 | **3, at up to 30.8 m/s** |
+| Somebody who stays on the grid (`races starts`) | passes | **fails: doesn't get past them, or hits them** |
+
+So the trial isn't ready to be driven. The even ways don't know yet about cars that stand or come the wrong way. Making changes of mind 2 or 4 times as dear cost little time, but whether it keeps the limit wasn't measured.
+
+- **Why the checks missed it:** `races duel` is one against one, and here a whole queue brakes. The attacker of `races starts` is about 3 s a lap slower than a person like the owner.
+- **A measure that would have found it:** the time that each of 12 opponents loses a minute against itself alone, with no person needed. 5.0 s for the GT3 on the Falkenbruchring, and 2.2 s with the trial, in about 10 s of computing.
+- **Suggested order, to be reviewed:** these two changes first, then the three faults above, then a quick check with all cars and tracks and a drive by the owner. The score in seconds, right of way and defending come after that.
+- **Not looked at yet:** the roadster and the touring car, the other two tracks, a person who reacts, and the touring car's slow start on the made-up track of `races car touring judge Cut` (seeds 9000, 9001 and 9003).
+- **Lapping with the rules on:** in the 54 cases of the check the leader loses 1.011 s by half with the roadster, where 1.00 s is allowed, and more than 1 s in 33 of them. The GT3 keeps the limit. The other long races with the rules on were stopped, since these drivers will be replaced.
 
 ### What the inside costs
 

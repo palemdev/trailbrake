@@ -47,8 +47,9 @@ const BENDS: f64 = 0.2;
 const TURNS_IN: (usize, f64) = (12, 0.2);
 /// It goes backwards only with so much room behind it, in m, and a car's width and some more to the side.
 const ROOM_BEHIND: f64 = 10.0;
-/// Behind it, a car that stands needs only so much.
+/// Behind it, an opponent that stands needs only so much. A person may set off at any moment.
 const STANDS_BEHIND: f64 = 3.0;
+const STANDS_BEHIND_GUESSED: f64 = 6.0;
 /// Whoever comes up from behind also needs the way that they make in so many s.
 const COMES_UP: f64 = 1.5;
 /// A car slower than this in m/s stands. Whoever has stood behind one for so many ticks doesn't wait any longer, but goes
@@ -582,7 +583,11 @@ pub(super) fn look(view: &View<'_>, rivals: &[Rival], speed: f64, offsets: &[f64
         let gap = rival.gap;
         let aside = (rival.offset - place.offset).abs();
         if gap <= 0.0 {
-            let room = if rival.stands { STANDS_BEHIND } else { ROOM_BEHIND + COMES_UP * rival.speed.max(0.0) };
+            let room = match (rival.stands, rival.future.is_guess) {
+                (true, false) => STANDS_BEHIND,
+                (true, true) => STANDS_BEHIND_GUESSED,
+                _ => ROOM_BEHIND + COMES_UP * rival.speed.max(0.0),
+            };
             let room = length + room;
             look.is_blocked_behind |= gap > -room && aside < width + 1.0;
             continue;

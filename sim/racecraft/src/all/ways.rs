@@ -40,10 +40,14 @@ const MOVE_PUSH: f64 = 2.5;
 pub(super) const MOVE_TIMES: (f64, f64) = (1.3, 3.5);
 /// For each m across, a slow car goes at least so many m forward.
 const STEEPEST: f64 = 7.0;
-/// The same right behind a car that stands, where there is no room for that.
-const STEEPEST_ROUND: f64 = 5.0;
+/// Right behind a car that stands there is no room for that. There it goes round as tightly as in a bend of this radius in m,
+/// nearly twice what the cars can do. A fixed share of the way across wasn't enough: from the road's edge, it never got past.
+const TIGHTEST: f64 = 8.0;
 /// Between it and the way round it, in m.
 const ROUND: f64 = 0.4;
+/// A car slower than this in m/s lays its way round anew from where it is, unless that has so much room, in m.
+const STARTS_ANEW: f64 = 1.0;
+const ROUND_WELL: f64 = 0.7;
 /// The length in m of what is renewed at a time.
 const RENEWS: f64 = 60.0;
 /// How much of the way ahead gets new speeds: so many s, but at least and at most so many m.
@@ -154,6 +158,10 @@ impl Way {
     fn go_on(&mut self, book: &Book, own: &Situation, sides: (f64, f64), room: &mut Room) {
         self.renew(book.circuit, own);
         self.begin_at(book.circuit, own);
+        // Whoever has gone back isn't where the way was laid any more, and missed the car ahead by some cm again and again.
+        if own.speed < STARTS_ANEW && is_held_up(book.circuit, own, self, ROUND_WELL) {
+            self.go_round(book.circuit, own, self.target);
+        }
         self.keep_beside(book.circuit, own, sides);
         self.guard = if own.is_lapped { None } else { guard(book, own, self) };
         self.even_out(book.circuit, own, sides, room);
@@ -171,20 +179,14 @@ impl Way {
         let across = (to[middle] - from.offsets[middle]).abs();
         let least = (5.8 * across / (MOVE_PUSH * circuit.form.vigour)).sqrt();
         let time = clamp(least, MOVE_TIMES.0, MOVE_TIMES.1);
-        let is_held_up = own.rivals.iter().any(|rival| {
-            rival.stands
-                && rival.gap > 0.0
-                && rival.gap < NEXT
-                && !rival.is_passed(circuit, &from.offsets, own.distance, 0.0, ROUND)
-        });
-        let length = if is_held_up {
-            (speed * least).max(STEEPEST_ROUND * across).max(spacing)
-        } else {
-            (speed * time).max(STEEPEST * across)
-        };
-        // Slowly round somebody it begins at once.
-        let lag = if is_held_up { 0 } else { lag };
         self.offsets.copy_from_slice(&from.offsets);
+        if is_held_up(circuit, own, from, ROUND) {
+            self.go_round(circuit, own, target);
+            (self.target, self.guard) = (target, from.guard);
+            self.before = Some((from.target, own.tick));
+            return;
+        }
+        let length = (speed * time).max(STEEPEST * across);
         for k in lag..count * 3 / 4 {
             let i = (near + k) % count;
             let share = ((k - lag) as f64 * spacing / length).min(1.0);
@@ -192,6 +194,29 @@ impl Way {
         }
         (self.target, self.left, self.guard) = (target, length, from.guard);
         self.before = Some((from.target, own.tick));
+    }
+
+    /// Right behind a car that stands, this becomes the way from where the car is to a target, at once and tightly.
+    fn go_round(&mut self, circuit: &Circuit, own: &Situation, target: usize) {
+        let (count, spacing) = (circuit.count(), circuit.spacing());
+        let near = circuit.station(own.distance);
+        let to = &circuit.targets[target];
+        let across = (to[(near + (TIGHTEST / spacing) as usize) % count] - own.offset).abs();
+        let least = (5.8 * across / (MOVE_PUSH * circuit.form.vigour)).sqrt();
+        let length = (own.speed * least).max((6.0 * TIGHTEST * across).sqrt()).max(spacing);
+        for k in 0..ENDS {
+            self.offsets[(near + count - k - 1) % count] = own.offset;
+        }
+        for k in 0..(length / spacing) as usize + 1 {
+            let i = (near + k) % count;
+            let share = (k as f64 * spacing / length).min(1.0);
+            self.offsets[i] = own.offset + share * share * (3.0 - 2.0 * share) * (to[i] - own.offset);
+        }
+        for k in (length / spacing) as usize + 1..count * 3 / 4 {
+            let i = (near + k) % count;
+            self.offsets[i] = to[i];
+        }
+        self.left = length;
     }
 
     /// Half a lap ahead, what is left of earlier ways makes room for the target. Otherwise the car would come to a place
@@ -305,6 +330,15 @@ impl Way {
             self.offsets[i] += held * (clamp(kept, right, left) - self.offsets[i]);
         }
     }
+}
+
+/// Whether a car that stands not far ahead is in the way, with so much `room` in m between the sides.
+fn is_held_up(circuit: &Circuit, own: &Situation, way: &Way, room: f64) -> bool {
+    let error = own.offset - way.offsets[circuit.station(own.distance)];
+    own.rivals.iter().any(|rival| {
+        let is_ahead = rival.stands && rival.gap > 0.0 && rival.gap < NEXT;
+        is_ahead && !rival.is_passed(circuit, &way.offsets, own.distance, error, room)
+    })
 }
 
 /// The offsets that the cars beside this one leave it, and those ahead for which it could no longer brake. `way` is where it

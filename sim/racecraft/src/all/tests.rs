@@ -1129,23 +1129,30 @@ fn through_a_see_through_car() {
     assert!(with_rules < 1.0 && without > 1.8, "{with_rules} {without}");
 }
 
-/// Somebody stands on the road, and it stands half a metre behind them. So it goes back, and then round them.
+/// Somebody stands on the road, and it stands so many m behind them and to their left. So it goes back, and then round them.
+/// With a fixed share of the way across, or with a way that it had laid from somewhere else, it went to and fro for good.
 #[test]
 fn it_gets_round_somebody_who_stands() {
-    let contest = Contest::new(&oval(), &Start { grid: vec![0, 1], ..start(&[0.9], 3) }).unwrap();
-    let (state, metres) = (contest.field().states()[0].clone(), contest.field().runners()[0].progress().metres());
-    let place = contest.field().runners()[0].place().unwrap();
-    let gap = contest.circuit.form.length + 0.5;
-    let mut behind = state.clone();
-    let forward = contest.circuit.track().centre(place.distance).forward;
-    behind.chassis.position = behind.chassis.position - forward * gap;
-    let mut contest = contest.moving(&[(state, metres), (behind, metres - gap)]);
-    // At the start it would give full throttle.
-    assert!(!contest.pilots[1].as_ref().unwrap().is_launching());
-    let stands = Order { input: ControlInput { brake: 1.0, ..ControlInput::NONE }, ..Order::NONE };
-    while contest.field().runners()[1].progress().metres() < metres + 50.0 {
-        contest.step(&[stands]);
-        assert!(contest.field().together().touches().is_empty() && contest.field().time() < 25_000);
+    for (his, aside, room) in [(-3.0, 0.0, 0.5), (-3.3, -2.0, 0.5), (3.3, 2.0, 3.0), (-3.3, -2.0, 9.0)] {
+        let contest = Contest::new(&oval(), &Start { grid: vec![0, 1], ..start(&[0.9], 3) }).unwrap();
+        let (state, metres) = (contest.field().states()[0].clone(), contest.field().runners()[0].progress().metres());
+        let place = contest.field().runners()[0].place().unwrap();
+        let centre = contest.circuit.track().centre(place.distance);
+        let gap = contest.circuit.form.length + room;
+        let (right, left) = contest.circuit.room(contest.circuit.station(place.distance));
+        let put = |offset: f64, back: f64| {
+            let (mut state, offset) = (state.clone(), offset.clamp(right, left));
+            state.chassis.position = state.chassis.position + centre.left * (offset - place.offset) - centre.forward * back;
+            (state, metres - back)
+        };
+        let mut contest = contest.moving(&[put(his, 0.0), put(his + aside, gap)]);
+        // At the start it would give full throttle.
+        assert!(!contest.pilots[1].as_ref().unwrap().is_launching());
+        let stands = Order { input: ControlInput { brake: 1.0, ..ControlInput::NONE }, ..Order::NONE };
+        while contest.field().runners()[1].progress().metres() < metres + 50.0 {
+            contest.step(&[stands]);
+            assert!(contest.field().together().touches().is_empty() && contest.field().time() < 25_000, "{his} {aside} {room}");
+        }
     }
 }
 

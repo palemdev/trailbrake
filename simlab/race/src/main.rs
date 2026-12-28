@@ -34,8 +34,12 @@
 //!     races strangers [COUNT [FROM]] [trace]
 //!                                         three opponents come up behind somebody who brakes early, or who drives back onto
 //!                                         the road in front of them: how hard they hit each other. FROM is the first trial
-//!     races duel [few|KIND]               one opponent against one other car, from close starts at speed: whether it presses,
-//!                                         gets past, holds its place and drives fairly, as docs/RACECRAFT.md wants
+//!     races pack [RACES [SEED]] [trace]   twelve opponents from the grid and no person: how much time each loses to the others.
+//!                                         `trace` tells of each contact above 1 m/s
+//!     races duel [few|KIND] [from TURN] [long]
+//!                                         one opponent against one other car, from close starts at speed: whether it presses,
+//!                                         gets past, holds its place and drives fairly, as docs/RACECRAFT.md wants. TURN is
+//!                                         the first start, 0 without it, and a `long` one lasts three laps
 //!     races duel trace KIND SHARE TURN    one of them, with what the opponent does and why every 0.1 s
 //!     races rude [COUNT] [trace]          one that brakes hard, stands on the line, comes the wrong way, and weaves. `trace`
 //!                                         tells of each hit
@@ -60,6 +64,7 @@ mod duel;
 mod judge;
 mod lapping;
 mod limits;
+mod pack;
 mod pileup;
 mod places;
 mod rude;
@@ -106,6 +111,7 @@ fn main() -> std::process::ExitCode {
         Some("line") => whole::line(&choice, &words[1..]),
         Some("chase") => rude::chase(&choice, &words[1..]),
         Some("starts") => starts::starts(&choice, &words[1..]),
+        Some("pack") => pack::pack(&choice, &words[1..]),
         Some("duel") => duel::duel(&choice, &words[1..]),
         Some("rude") => rude::rude(&choice, &words[1..]),
         Some("pileup") => pileup::pileup(&choice, &words[1..]),

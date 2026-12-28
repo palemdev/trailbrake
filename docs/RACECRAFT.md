@@ -1,6 +1,6 @@
 # Racecraft: opponents that fight
 
-Status: a plan of 2026-12-27. The owner made the decisions in section 9 on the same day. Nobody else has reviewed it. Steps 1 and 2 are built. The owner still finds the opponents easy to pass: "After step 2" in section 1 says why, and steps 3 to 6 are to be revised by it. The opponents as they are today are described in [M4-OPPONENTS.md](M4-OPPONENTS.md).
+Status: a plan of 2026-12-27. The owner made the decisions in section 9 on the same day. Steps 1 and 2 are built. The owner still finds the opponents easy to pass: "After step 2" in section 1 says why. Steps 3 to 6 were revised by it on 2026-12-28, and reviewed by four agents, and wait for the owner's answer. The opponents as they are today are described in [M4-OPPONENTS.md](M4-OPPONENTS.md).
 
 ## Overview
 
@@ -138,7 +138,7 @@ Two of the owner's GT3 races of 2026-12-27 replay exactly, with 11 opponents at 
 
 ### After step 2: why they are still easy
 
-Findings of 2026-12-28, from two more of the owner's GT3 races on the Falkenbruchring against the drivers of step 2. **The work is unfinished:** the changes below exist only in a trial copy outside the repository, and nothing about the drivers has changed. Steps 3 to 6 aren't revised yet.
+Findings of 2026-12-28, from two more of the owner's GT3 races on the Falkenbruchring against the drivers of step 2. **The changes below exist only in a trial copy outside the repository,** and nothing about the drivers has changed. "The mended trial" has the newest numbers, and section 5 the steps that follow from them.
 
 The owner found them still very easy to pass, since they brake all the time. They started last of 12 in both races, and were second after about a minute. The first was at strength 70, only the second at 100. Both replay exactly.
 
@@ -180,13 +180,74 @@ The repeated drive reacts to nobody, and at times goes through a car. So the pla
 | Hits somebody who comes the wrong way, of 8 (`races rude`) | 0 | **3, at up to 30.8 m/s** |
 | Somebody who stays on the grid (`races starts`) | passes | **fails: doesn't get past them, or hits them** |
 
-So the trial isn't ready to be driven. The even ways don't know yet about cars that stand or come the wrong way. Making changes of mind 2 or 4 times as dear cost little time, but whether it keeps the limit wasn't measured.
+The next part says how these faults were mended.
 
 - **Why the checks missed it:** `races duel` is one against one, and here a whole queue brakes. The attacker of `races starts` is about 3 s a lap slower than a person like the owner.
-- **A measure that would have found it:** the time that each of 12 opponents loses a minute against itself alone, with no person needed. 5.0 s for the GT3 on the Falkenbruchring, and 2.2 s with the trial, in about 10 s of computing.
-- **Suggested order, to be reviewed:** these two changes first, then the three faults above, then a quick check with all cars and tracks and a drive by the owner. The score in seconds, right of way and defending come after that.
-- **Not looked at yet:** the roadster and the touring car, the other two tracks, a person who reacts, and the touring car's slow start on the made-up track of `races car touring judge Cut` (seeds 9000, 9001 and 9003).
+- **A measure that would have found it:** the time that each of 12 opponents loses a minute against itself alone, with no person needed. 5.0 s for the GT3 on the Falkenbruchring, and 2.2 s with the trial.
 - **Lapping with the rules on:** in the 54 cases of the check the leader loses 1.011 s by half with the roadster, where 1.00 s is allowed, and more than 1 s in 33 of them. The GT3 keeps the limit. The other long races with the rules on were stopped, since these drivers will be replaced.
+
+### The mended trial, and what it can't do
+
+The same day, with all three cars on all three tracks. "Lost" is what each of 12 opponents loses a minute against one of today's drivers alone, over 4 races of 62 s.
+
+| Lost a minute | Falkenbruchring | Rabenkamm | Möwenkai |
+|---|---|---|---|
+| GT3, today / trial | 5.0 / 2.7 s | 5.9 / 2.9 s | 5.8 / 2.6 s |
+| Roadster | 4.0 / 2.3 s | 4.2 / 1.6 s | 5.8 / 2.3 s |
+| Touring car | 3.6 / 2.2 s | 4.9 / 2.7 s | 5.3 / 2.4 s |
+
+**What mended the faults,** mostly tried one after the other and not each by itself:
+
+| Fault of the first trial | Cause | What helped |
+|---|---|---|
+| Hits of up to 11.7 m/s on the Möwenkai | A car that had slid 2 to 5 m wide went on planning from where it should have been. It hit the wall, and the next ones hit it. | With somebody near and off the line, the way begins where the car is and where it is heading, as soon as it is 1 m off |
+| Hits in the downhill hairpin at 2110 m of the Falkenbruchring | A follower counted on brakes that the slope and the bend had taken | The slope and half of what the bend takes come off its brakes. And a way costs 10 m for each m/s that the car is already too quick for it. |
+| Hits somebody who comes the wrong way or brakes hard | The even way turns out too gently, and the grip off the line was taken for as good as on it | The old quick moves near somebody who stands, comes the wrong way or brakes hard. Today's careful grip off the line stays. |
+| Doesn't get past a car on the grid | The same | The same, and the old distance behind whoever has told that they will stop |
+| Changes its mind 7.7 times a minute | All ways are now about equally good | Four times the price for a change, and up to 20 m times `Form::vigour` more for going back within 3 s |
+
+**The trial against today's drivers:**
+
+| | Today | Trial |
+|---|---|---|
+| The owner's place after 62 s, their drive repeated against 4 and 8 fields | 3.5 | 9.4 |
+| Passes a race, GT3, 8 races of 3 laps | 15.5 | 23.2 |
+| Places lost to an attacker by 942 m, in 24 starts, GT3 / roadster / touring car | 0.92 / 1.21 / 0.75 | 0.04 / 0.29 / 0.25 |
+| Changes there and back a minute, 4 allowed, today only measured for the GT3 | 1.6 | 1.3 / 1.6 / 1.5 |
+| Hardest hit after the first bend in those races, 5 m/s allowed | | 4.0 / 3.5 / 4.0 m/s |
+| Past another opponent who is about 3 s a lap slower, of 12 duels | 8 / 12 / 10 | 12 / 11 / 11 |
+| The same, about 1 s slower | 1 / 1 / 5 | 7 / 7 / **1** |
+| Still ahead of one attacker of equal pace after 90 s, of 48 duels | 37 / 44 / 39 | 45 / **26 / 24** |
+| **Past a person who is 0.3 to 3.3 s a lap slower, of 48** | **0 / 0 / 0** | **0 / 0 / 0** |
+
+**So the trial is much better in a field, and has two faults one against one.**
+
+**First, the roadster and the touring car lose their place more often than today, since they no longer defend.** Two of the changes each do that alone: the roadster is ahead at the end in 20 of 48 duels with only the even ways, and in 23 with only the higher price for a change. The other changes alone leave it at 42 to 44. The log of one start (`races car roadster duel trace Attacks 1.00 5`) shows how, before the hairpin at 2110 m:
+
+- **Today** it goes from 5.1 m at the left to 2.9 m at the right, closes the inside, and stays ahead.
+- **With the higher price** it wants to defend and never moves over. Defending is worth 6 m (`GUARD`), and the change now costs 10 m.
+- **With the even ways** it says that it is on the inside lane, and stays 6 m at the left. With somebody beside or close, the way is made even over the whole width, so every lane becomes the same way.
+
+The GT3's better number says little: its attacker brakes with 7 m/s² whatever the car, and is seldom near it.
+
+**Second, no car ever gets past a person who holds the line.** One who covers the inside was passed once in 12 duels, today and in the trial. What was tried with the GT3, always 48 duels: following a person as closely as an opponent, relying on them as on an opponent, knowing how slow they are, and quicker lanes. All of it brought 0 passes. Closer following kept it within 1 s for 87 instead of 31% of the time.
+
+**The safety brake breaks off passes that have begun.** In two of three logs, the GT3 goes to the inside of the hairpin by itself, closes in 5 to 7 m/s quicker than the person, and gets to 4.7 and 2.3 m behind, from middle to middle. Then `look` brakes fully, and it falls back 11 m. Two rules do that: a person who would turn in within 1.7 s is let in, and whoever is only 0.1 m behind goes 6 m/s slower. They always hold in a bend, since a person is always expected to come back to the line. The trial that relied on people didn't test this, since it didn't count below 15 m/s, and the hairpin is slower.
+
+**It also arrives too late.** Both attempts were further behind than the 1 m by which section 4 gives a right to the apex.
+
+**What still fails or isn't known:**
+
+- **The roadster on the Möwenkai** changes there and back 4.02 times a minute in `races limits`, and 4 are allowed.
+- **The first minute is worse than whole races.** In the pack, 7 of 9 pairs of car and track are above 4 changes a minute, up to 8.7, where it is 3 of 9 today. Opponents touch at more than 1 m/s 13 times in 36 races, 7 of them above 2 m/s and up to 4.9, where it is 0 today. And they pass each other less often on 3 of 9 pairs.
+- **Touches with a person in duels** that today's drivers don't have: the roadster at 3.4 m/s, the touring car at 3.9 m/s.
+- **The touring car passes a slightly slower opponent less often:** 1 instead of 5 of 12.
+- **The computing time isn't measured.** The even ways are worked out up to six times for a decision, and ask for memory each time, which `docs/M4-OPPONENTS.md` rules out.
+- **What it remembers** about its last change isn't in the hash of a race yet.
+- **One start of the GT3** with a person who stays on the grid: the car behind them is only 44 m away after 30 s, and 150 m are asked.
+- **One touch of the roadster** at 2.4 m/s, of 16 trials with somebody who brakes hard.
+- **Few races.** 4 or 8 for each number, on seeds that were also used to choose. One or two hits more or less are chance. Fresh seeds have to confirm it.
+- **A trap for the next one who measures:** what a car loses has to be compared with *today's* drivers alone. Compared with itself, a version that was 4 s slower alone seemed to lose nothing.
 
 ### What the inside costs
 
@@ -393,22 +454,47 @@ A decision takes about 150 to 180 µs today, and 99.9% of the ticks have to stay
 
 ## 5. Steps
 
-Each step is a branch of its own, ends with `tools/check_races` for both cars, writes `RULES` anew, and brings its numbers into this file. A step isn't done if passes rise and contacts do too.
+Steps 1 and 2 are built. **Steps 3 to 6 were revised on 2026-12-28,** after the owner's races against step 2. Each step is a branch of its own, writes `RULES` anew, and brings its numbers into this file. A step isn't done if passes rise and contacts do too.
+
+**Each goes in this order:** the quick check of section 6 for all three cars on all three tracks, on seeds that weren't used to choose. Then the owner drives. Only for a version that they like come `tools/check_races` in full, the merge and the push.
 
 | Step | What | Done when |
 |---|---|---|
 | **1. The yardstick** | `races duel`, see section 6. A log that says for each decision why it was taken and for each pedal who pressed it, also for recordings. **Changes nothing about the opponents,** so it can begin now. | It gives the numbers of section 1, notices a planted fault, and a full run takes a minute at most |
 | **2. The plain faults** | A person who accelerates. The real grip off the line: `simlab/lap` practises inside and outside as well, instead of a guess. Following by braking distance. Ways without kinks. | Within 1 s of a person at 96% for half of the race. Braking for nothing at most once in 10 minutes for each car. The safety brake drives for at most 4% of the time. |
 | **First test version** | "They stay with you, and they stop braking for nothing" | The owner has tried it |
-| **3. The score in seconds** | With the end's worth, and near contact hard and far contact soft | At most 4 changes there and back a minute, in duels too. No worse in any number of step 2. |
-| **4. Right of way** | One definition, the room that is due, lane and throttle beside somebody, careless people | Two cars side by side into each of the four bends: no contact above 1 m/s in 48 of 50, and no lift by whoever has the right |
-| **5. The ways, and keeping to them** | The table above, the moment to call it off, decisions over several ticks | Past a person at 90% within 3 laps and still ahead 300 m later, in 45 of 50 starts. That is what the limit asks between opponents today, for a car that is 3% quicker. |
-| **Second test version** | "They attack" | The owner has tried it |
-| **6. Defending and passing back** | The rival's answer, one move, looking back farther | Against an attacker of equal pace, ahead at the end in half of the duels, for at most 1 s a lap. **That says nothing yet:** against the tame attacker of step 1 it holds already, in 34 and 41 of 48. A sharper attacker and a new goal come first. |
+| **3a. They follow what others tell** | `races pack` and the quick check first. Then following by the told future, brakes as slope and bend leave them, and the old distance behind whoever will stop, in `look` and in `judge` alike. It touches nothing about people. | Less lost in the pack on all nine pairs of car and track, with no fewer passes and no contact above 2 m/s |
+| **3b. Even ways** | They keep to the half of the road that the lane stands for, begin where the car is, and are worked out without asking for memory. A price against going back and forth that leaves defending its worth. | At most 3 s a minute lost in the pack. The goals of 3a still hold. Ahead of an equal attacker no less often than today. |
+| **Both parts of step 3** | | At most 4 changes a minute in `races limits`, and in the pack no more than today. No new contact above 2 m/s in duels. The three known misses are gone: the car behind one that stays on the grid, the roadster behind one that brakes, the roadster's changes on the Möwenkai. `races ticks` within 300 µs. |
+| **Second test version** | "They no longer let you by for nothing" | The owner has tried it |
+| **4a. May they finish a pass?** | A trial outside the repository, before anything is built. The two rules of `look` are lifted for a car on the inside that will be level at the turn-in. And starts with two cars level before each braking zone, to tell "can't finish" from "can't get there". | It is known what stops them, and at least 1 of 12 passes a fair person who is 2.8 s a lap slower. If not, the owner hears why before more is built. |
+| **4b. Right of way, and the attack** | One definition of who has the right, worked out once for each pair of cars and told to both. A kept attack, with the states below. Getting close before the braking zone. New ways only where 4a shows that the lanes can't do it. | Past a fair person at 90% in 24 of 48 duels, and at 96% in 8 of 48, each of three laps. No contact above 2 m/s that is the opponent's fault. Two cars level at the braking point: both through the bend without a contact above 1 m/s in 48 of 50, for each big stop of each track. |
+| **Third test version** | "They attack you" | The owner has tried it |
+| **5. The score in seconds** | Only if 4b shows that metres in 6 s choose wrongly: what a good exit is worth on the next straight | Of all passes, 9 in 10 last for 300 m, and there are no fewer passes than after step 4 |
+| **6. Defending and passing back** | The rival's answer, one move, looking back farther. First an attacker that brakes as well as its car can. | Set after step 4, with that attacker |
 | **7. Character, and fine tuning** | Bravery, mistakes under pressure. A program that tries out the ten or so numbers of the score over thousands of duels, and proves the result with seeds that it never saw. | No two opponents alike, and all limits hold on the fresh seeds |
-| **Third test version** | A race of 12, from the back, the middle and the front | The owner accepts it |
+| **Last test version** | A race of 12, from the back, the middle and the front | The owner accepts it |
 
-**The goals of steps 2 to 6 are first guesses.** Step 1 shows whether they are sensible, and the owner decides if one has to get looser.
+**Why this order:** step 3 is what the owner met: they come from behind, and everybody brakes. 3a comes first since it brings a third of the gain by itself, and can't harm a duel with a person. Most of the trial's switches only mend what the even ways broke, so those come by themselves. Step 4 begins with the smallest trial that can prove its idea wrong.
+
+**What step 2 missed stays open:** near a person, braking for nothing, and how much the safety brake drives. Steps 3 and 4 report all three, and step 4 has to mend the first two.
+
+**What an attack remembers** (4b). It is kept for each driver by the rival's seat and `epoch`, the bend and the side, is part of the race's hash, and is told together with the way.
+
+| State | Ends |
+|---|---|
+| **None** | When a rival ahead can be reached before the braking zone |
+| **Approach:** in the tow, no right yet | Committed, if it will be level at the turn-in. None, if not: that is the moment to call it off. |
+| **Committed:** keeps side and lane | Clearing, once ahead. Backing out, if a contact is about to happen. |
+| **Backing out:** no longer attacks, and still owes room to whoever is beside it | None, once nobody is beside it. It doesn't attack again in the same bend. |
+| **Clearing:** ahead, and leaves room until the other one is free | None, a car's length ahead |
+
+- **The room that is due is a thing of its own.** It begins at the turn-in and lasts until both are clear, also if the attack has ended.
+- **What wins:** the safety brake for a contact that is about to happen, then a blue flag, then the room that is due, then the attack.
+- **Everything ends** if either car is put back, leaves the road, is out or changes hands. A third car beside them ends the attack, and not the room.
+- **Left out for now:** giving a place back after a contact, and people who count as careless. Drivers don't see contacts today. The race rules thread is asked first, so that judge and drivers mean the same by a right.
+
+**The goals of steps 3 to 6 are first guesses.** The owner decides if one has to get looser.
 
 **What step 2 reached,** GT3 / roadster:
 
@@ -436,7 +522,7 @@ Each step is a branch of its own, ends with `tools/check_races` for both cars, w
 | Covers the inside before each big stop | Passing on the exit, patience |
 | Attacks under braking, at equal pace | Defending, passing back |
 
-**Counted:** passes, and those still ahead 300 m later. Places won back within two bends. The fastest person who is still passed. Time lost against driving alone. Contacts, by speed and by who had the right. Braking for nothing. Lifting beside somebody. Changes of way, and those there and back within 3 s.
+**Counted:** passes, and those still ahead 300 m later. Places won back within 10 s. The fastest person who is still passed. Time lost against driving alone. Contacts, by speed and by where the cars were. Who had the right comes with step 4. Braking for nothing. Lifting beside somebody. Changes of way, and those there and back within 3 s.
 
 **Time:** 192 duels take 62 s on the 6 cores of the owner's Windows PC, for one car. `races duel KIND` drives only one kind of driver, and `races duel few` 8 duels in some seconds.
 
@@ -446,6 +532,12 @@ Each step is a branch of its own, ends with `tools/check_races` for both cars, w
 - **How people really drive:** RaceRoom compared its drivers with recordings of people, for the gap, the place where they pull out, and the room side by side. Whoever wants to can do the same with their own recordings, at home.
 
 **The owner's recordings stay on their PC.** They are played with each step to see what would have been different, but no recording and no name goes into the repository.
+
+**The quick check, new with step 3:** `races pack`, `limits`, `rude`, `starts`, `chase`, `strangers`, `pileup`, `ticks` and the duels, for all cars and tracks. While somebody works on it, only the parts that a change touches. In full it takes about half an hour, so it goes to Office One.
+
+- **`races pack`** is new: 12 opponents without a person, and what each loses a minute. It takes about 20 s for each car and track, and would have shown the fault of step 2. Beside the loss it gives passes, contacts and changes, since cars in a row lose little too. The pace alone is checked against the practised lap by itself, so that a version that is slow alone doesn't seem to lose nothing.
+- **`races duel` has to learn:** a first start, so that seeds can be fresh, three laps, the time within 10 m, passes that didn't last, and whose fault a contact was. Two versions are compared on the same 192 starts, since 2 or 3 of 48 are chance.
+- **The old drivers are kept** as a program outside the repository, since new `RULES` can't play older recordings.
 
 ## 7. Shared changes
 

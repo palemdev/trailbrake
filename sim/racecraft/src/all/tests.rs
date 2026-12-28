@@ -1450,6 +1450,51 @@ fn it_keeps_its_way_ahead_of_an_opponent() {
     assert!(across > 60.0, "{across}");
 }
 
+/// Once it brakes, a way that it keeps is worth as much with an opponent who comes across close behind. Before that, it is
+/// worth less, or somebody much quicker would be held up.
+#[test]
+fn it_changes_no_sides_on_the_brakes() {
+    let circuit = oval();
+    let caps = circuit.caps(0.9);
+    let lap = circuit.plan(&circuit.limits, 0.9);
+    let book = Book { circuit: &circuit, limits: &circuit.limits, lap: &lap, caps: &caps };
+    // Where the plan's speed has been falling by 6 m/s² for a while, or where it doesn't change.
+    let find = |is_right: fn(f64) -> bool| {
+        lap.marks.windows(3).position(|marks| marks.iter().all(|mark| is_right(mark.acceleration))).unwrap() + 2
+    };
+    let (brakes, rolls) = (find(|change| change < -6.0), find(|change| change.abs() < 0.2));
+    let worth = |i: usize, comes: bool| {
+        let (distance, slows) = (lap.marks[i].distance, lap.marks[i].acceleration.min(0.0));
+        // This lane allows a little more than the line.
+        let speed = lap.marks[i].speed + 2.0;
+        let lane = |lane: usize| circuit.targets[lane][i];
+        let mut told = Future::standing(0, lane(5));
+        for step in 0..STEPS {
+            told.way[step + 1] = told.way[step] + (speed + slows * step as f64 * STEP) * STEP;
+            told.offset[step + 1] = lane(if comes { 4 } else { 5 });
+        }
+        let rivals = [Rival::of(&Sight { speed, ..standing(0.0, lane(5)) }, -5.5, &told, 0)];
+        let own = Situation {
+            tick: 0,
+            distance,
+            offset: lane(4),
+            speed,
+            aside: 0.0,
+            gear: 3,
+            air: 1.0,
+            share: 0.9,
+            rivals: &rivals,
+            is_lapped: false,
+            lets_by: false,
+        };
+        let mut desk = Desk::new(&circuit);
+        desk.choose(&book, &own, &mut Way::along(&circuit, 4), &mut lap.clone(), Shortlist::None);
+        desk.scores[4].unwrap()
+    };
+    let (braking, rolling) = (worth(brakes, false) - worth(brakes, true), worth(rolls, false) - worth(rolls, true));
+    assert!(braking.abs() < 5.0 && rolling > 30.0, "{braking} {rolling}");
+}
+
 /// What a change costs: more with others near, much more back to where it came from, less and less for 3 s, and no more than
 /// usual while it defends. And a way that it is too quick for is worth less, or it ran wide.
 #[test]

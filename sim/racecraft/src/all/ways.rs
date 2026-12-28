@@ -100,6 +100,8 @@ const TURNS_IN: [f64; 4] = [0.6, 1.2, 1.8, 2.4];
 /// What a car that comes across leaves behind it, in m, and for each m/s that the other one is quicker.
 const CUT_GAP: f64 = 2.0;
 const CUT_TIME: f64 = 0.6;
+/// How far ahead a car looks to see if its braking has begun, in s.
+const BRAKES_SOON: f64 = 0.5;
 /// What it costs for each m/s to have to brake harder than `Form::gentle` for the car that one moves behind.
 const HURRY: f64 = 2.0;
 /// Behind somebody whose future is a guess, braking so many times as hard as `Form::gentle` costs nothing yet, since
@@ -541,6 +543,9 @@ impl Desk {
         let mut future = Future { is_moving, ..Future::standing(own.tick, own.offset) };
         let (mut made, mut speed, mut cost) = (0.0, own.speed, 0.0);
         let rolling = limits.at(0.0).resistance;
+        // Once the braking has begun, nobody changes sides because of a car that comes across behind them.
+        let soon = ((own.speed * BRAKES_SOON / spacing) as usize).min(self.speeds.len() - 1);
+        let brakes = self.speeds[soon] < own.speed - form.gentle * BRAKES_SOON;
         for step in 1..STEPS + 1 {
             // All are compared where they are as the step begins.
             let time = (step - 1) as f64 * STEP;
@@ -596,15 +601,15 @@ impl Desk {
                     }
                     continue;
                 }
+                // An opponent behind knows this way, and has to look out for itself. Somebody who defended feared one whose way
+                // came near the apex, swerved off its lane on the brakes, and slid off the road.
+                let looks_out = is_kept && !rival.future.is_guess && rival.gap < -0.6 * length;
                 if gap.abs() < length + 0.3 {
                     // Right behind a car, on its way, braking is enough.
                     if rival.gap > 0.6 * length && (rival.offset - own.offset).abs() < width && gap > 0.0 {
                         wanted = wanted.min(most_behind(rival, gap, its_speed));
                         cost += 1.0;
-                    } else if is_kept && !rival.future.is_guess && rival.gap < -0.6 * length {
-                        // An opponent behind knows this way, and has to look out for itself. Somebody who defended feared
-                        // one whose way came near the apex, swerved off its lane on the brakes, and slid off the road.
-                    } else {
+                    } else if !looks_out {
                         let (full, none) = CLASH_GUESSED;
                         cost += CLASH
                             * if rival.future.is_guess {
@@ -619,7 +624,8 @@ impl Desk {
                         cost += HURRY * (gentle(rival.future.is_guess).min(planned) - most).max(0.0);
                     }
                     wanted = wanted.min(most);
-                } else if gap > -(length + CUT_GAP + CUT_TIME * (its_speed - speed).max(0.0))
+                } else if !(looks_out && brakes)
+                    && gap > -(length + CUT_GAP + CUT_TIME * (its_speed - speed).max(0.0))
                     && (rival.offset - own.offset).abs() > width
                 {
                     // It would have to brake for the car that comes across.

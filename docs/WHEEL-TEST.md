@@ -1,6 +1,6 @@
 # Trying a steering wheel
 
-For people who have a wheel and want to help. The wheel in Trailbrake is experimental: it was built without one, and until now only a program has stood in for it. It takes about half an hour, which is an estimate.
+For people who have a wheel and want to help. Steering wheels work in Trailbrake and were tested with direct drive. We still want to hear how yours feels. It takes about half an hour, which is an estimate.
 
 ## Before you start
 

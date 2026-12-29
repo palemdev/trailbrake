@@ -1,6 +1,6 @@
 # M3: wheels
 
-Status: 2026-12-24. The owner made the decisions in section 8 that day. Steps 1 to 6 are built and tested with stock Rust on the Mac, with programs in place of a wheel. Nobody has run it with a real wheel or on Windows, and nothing of it is proved.
+Status: 2026-12-24. The owner made the decisions in section 8 that day. Steps 1 to 6 are built and tested with stock Rust on the Mac, with programs in place of a wheel. Nobody had run it with a real wheel or on Windows then, and nothing of it was proved. On 2026-12-29 the owner said that it was tested with direct drive.
 
 ## Overview
 
@@ -360,7 +360,7 @@ New tests and rides are for 17 of the 22 bugs that mattered. **Not covered yet:*
 - whether DirectInput on Windows gives a motor to a game in a window, and takes it back when the game loses the focus or crashes
 - whether real pedals and wheels are told apart, and whether the words of the page are clear
 
-Until somebody has done this, the wheel is marked **experimental** in the game and on itch.io, and there is no force until the player has gone through the setup.
+Until somebody has done this, the wheel is marked **experimental** in the game and on itch.io, and there is no force until the player has gone through the setup. Since the test with direct drive, the website and itch.io no longer say so, by the owner's wish of 2026-12-29. The game's own text follows with a later release.
 
 ## 7. Risks
 

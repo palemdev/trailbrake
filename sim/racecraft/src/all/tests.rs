@@ -189,6 +189,10 @@ fn the_hash_has_the_drivers_memory() {
     let hash = contest.hash();
     contest.pilots[1].as_mut().unwrap().way.before = Some((3, 7));
     assert!(contest.hash() != hash);
+    contest.pilots[1].as_mut().unwrap().goes_back = true;
+    let hash = contest.hash();
+    contest.pilots[1].as_mut().unwrap().began_back += 0.001;
+    assert!(contest.hash() != hash);
     // Between the two ticks of a decision.
     let hash = contest.hash();
     contest.pilots[1].as_mut().unwrap().shortlist = Shortlist::Best(3);

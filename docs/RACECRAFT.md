@@ -256,12 +256,12 @@ Built on 2026-12-28 and 29, and measured on the roads with bumps against the dri
 - **Behind an opponent it brakes for what that one has told,** and not for a stop that never comes. Its own brakes count as the slope and the bend leave them. `look` and `judge` go by the same rule. Whoever will stop is still followed from as far away as before.
 - **Ways bend evenly** within the part of the road that the lane stands for. They begin where the car is and where it is heading. Near somebody who stands, comes the wrong way or brakes hard, the old quick moves stay.
 - **To and fro costs more with others near,** and defending keeps its worth.
-- **A decision takes two ticks:** the first looks at three ways and keeps the best, the second at the rest.
+- **A decision takes two ticks:** the first looks at four ways and keeps the best, the second at the rest.
 - **A parked car is passed from everywhere behind it.** From a quarter of the places behind one, the old way never led past. An opponent now goes back in one go, at least 3 m if there is room, until it can turn out, and lays its way anew from where it stands. With less, a GT3 at the start crept to and fro for more than 20 s.
 - **A car across the road is as wide as it looks,** also for those who come quickly. Before, one drove at 11.9 m/s into the gap between two that stood across.
 - **A stranger who brakes early at the other side of the road** is followed as if they came across within 3.5 s, instead of 0.9 s. Two touring cars on the Rabenkamm drove into the tail of one who did so, at up to 8.8 m/s.
 - **Behind a person who waits, it doesn't wait for good.** After 5 s it goes back as long as 3 m are left to them.
-- **Tried and left out: a price for lapping** (`CHANGE_LAPPED`), which brought nothing that could be measured.
+- **Whoever has just been lapped keeps to its way more:** leaving it costs 26 instead of 20 (`CHANGE_LAPPED`). It follows the leader more closely now, and would else have hurried past somebody who is 3 m/s slower again.
 
 **What a car loses in the pack** (`races pack`), in s a minute against one of the drivers of step 2 alone. 8 races of 62 s, on seeds that weren't used to choose. In brackets are the passes in a race.
 
@@ -285,6 +285,7 @@ No contact in those races was above 1 m/s, and nobody left the road. There and b
 - **"No fewer passes"** on four pairs, by up to 1.4 a race. The cars lose less to each other there, so fewer are slow enough to be passed.
 - **The quicker of two opponents is held up for a whole lap** on the oval in 10 of 128 races, 8 before.
 - **Open: where the road is really closed,** or a car stands in a box too tight to turn out of at the road's edge, an opponent goes to and fro or stands there until it is put back. That was so before.
+- **Open: whoever has spun and faces backwards** behind a parked car can take 90 s to get away, since going back a few metres counts as not being stuck. The drivers of step 2 took from 35 s to more than 240 s.
 - **Open: the GT3 on the Möwenkai** still hits somebody who comes the wrong way in 2 of 16 trials, at up to 30 m/s.
 
 ### What the inside costs
@@ -488,7 +489,7 @@ One round, which is enough according to [Prignoli and others](https://research.c
 
 ### Computing time
 
-A decision takes about 150 to 180 µs today, and 99.9% of the ticks have to stay below 300 µs. More ways would break that in one tick. So a decision may be spread over several ticks, which nobody can notice: with 12 cars there is room for 8 ticks each. **Step 3 takes two.** On a slower PC, 99.9% of the ticks then stay below 367 µs, where the drivers of step 2 had 355, on the slowest pair. The limit of 300 µs is meant for the owner's PC. Comparing the ways with a rival's costs next to nothing: 2 to 3 µs for six against six, measured in C.
+A decision takes about 150 to 180 µs today, and 99.9% of the ticks have to stay below 300 µs. More ways would break that in one tick. So a decision may be spread over several ticks, which nobody can notice: with 12 cars there is room for 8 ticks each. **Step 3 takes two.** On a slower PC, 99.9% of the ticks then stay below 367 µs, where the drivers of step 2 had 355, on the slowest pair. The limit of 300 µs is meant for the owner's PC, where it isn't measured yet. Comparing the ways with a rival's costs next to nothing: 2 to 3 µs for six against six, measured in C.
 
 ## 5. Steps
 

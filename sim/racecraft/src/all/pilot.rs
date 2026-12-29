@@ -176,9 +176,9 @@ pub(super) struct Pilot {
     /// For so many ticks it has stood behind somebody who stands.
     behind: u64,
     /// It makes room to get round them.
-    goes_back: bool,
+    pub(super) goes_back: bool,
     /// Where it began to.
-    began_back: f64,
+    pub(super) began_back: f64,
     returns: u32,
     epoch: u64,
     /// It is getting away from the grid.

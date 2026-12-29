@@ -63,7 +63,7 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 Whenever something is ready for the owner to test, run `tools/install-test WORDS`, without asking first. It installs the checkout in their app launcher as an app of its own, with one or two words for what is to be tested in its name: `tools/install-test Rain` makes "Trailbrake Test Rain". Commit first, since the title shows the commit. Then tell them the name and what to try.
 
-Keep to the same words for the same work, so that a newer version takes the place of the older one. It refuses while that one runs. Before you choose the words, look at `ls -d ~/.local/share/trailbrake-test-*`, so that you don't take those of another thread. All test versions share their settings, laps and recordings in `~/.local/share/trailbrake-test-data`.
+Keep to the same words for the same work, so that a newer version takes the place of the older one. It refuses while that one runs. Before you choose the words, look at `grep . ~/.local/share/trailbrake-test*/version`, so that you don't take those of another thread: each line starts with the branch. All test versions share their settings, laps and recordings in `~/.local/share/trailbrake-test-data`.
 
 On a Mac, `tools/macos/install-test WORDS` does it. Run it without being asked, too. A test version is always an app of its own, with one or two words for what is to be tested in its name, such as "Trailbrake Test Radar", and a blue icon. Never put one in the place of `/Applications/Trailbrake.app`, which is for what is merged into `main`.
 
@@ -75,7 +75,7 @@ Once the owner has approved work and it is merged into `main` and pushed, remove
 
 - Check each worktree first: `git status --short` shows nothing, and `git branch --merged main` lists its branch. Then run `git worktree remove FOLDER` and `git branch -d BRANCH`.
 - Never use `--force` or `-D`. If either command refuses, something in there isn't in `main`: say what it is, and ask.
-- On this PC, take the work's test version away with `tools/install-test --remove WORDS`, after checking that the commit in its `~/.local/share/trailbrake-test-WORDS/version` is in `main`, as below.
+- On this PC, take the work's test version away with `tools/install-test --remove WORDS`, after checking that the commit in its `~/.local/share/trailbrake-test-WORDS/version` is in `main`, as below. The folder has the words in lower case with a hyphen, such as `trailbrake-test-day-night`. A "Trailbrake Test" without words is from before they had names: the thread of the branch in its `version` removes it with `--remove` alone.
 - On a Mac, move the work's test apps from `/Applications` to the Trash. Check first that the app isn't running, and that the commit in its `Contents/Resources/version` is in `main`: `git merge-base --is-ancestor COMMIT main`.
 - Leave the worktrees and test versions of other work alone, also if they look old.
 

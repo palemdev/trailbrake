@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 
 usage() {
-    sed -n '2,15s/^# \{0,1\}//p' "$0" >&2
+    sed -n '2,15s/^# \{0,1\}//p' tools/install-test >&2
     exit 2
 }
 
@@ -69,7 +69,8 @@ refuse_if_running() {
 
 if [ -n "$remove" ]; then
     [ $# = 0 ] || usage
-    [ -e "$place" ] || { echo "install-test: $name isn't installed" >&2; exit 1; }
+    # What an install that broke off has left goes too.
+    [ -e "$place" ] || [ -e "$place.old" ] || [ -e "$place.new" ] || [ -e "$entry" ] || { echo "install-test: $name isn't installed" >&2; exit 1; }
     refuse_if_running removed
     keep_edits
     rm -rf "$place" "$place.old" "$place.new"
@@ -100,6 +101,9 @@ version="$(git branch --show-current) $(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || version="$version, changed"
 version="${version# }, $(date '+%F %H:%M')"
 
+# Two at once under the same name would take each other's files away.
+exec 9> "${XDG_RUNTIME_DIR:-/tmp}/$id.lock"
+flock 9
 refuse_if_running installed
 before=$(cat "$place/version" 2> /dev/null || true)
 rm -rf "$place.new"

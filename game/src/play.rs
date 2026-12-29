@@ -352,7 +352,7 @@ impl Next<'_> {
         let own = Worn { car, file, info };
         let complaint = complaint.or(other);
         let base = if of_run == cars.0 { cars.1 } else { of_run };
-        // What the mouse did under the bar steers nothing.
+        // What the mouse did while the track loaded steers nothing.
         self.devices.centre_mouse();
         let mut round = Round { of_run, base, own, number, setups, painter, track: None, complaint };
         round.take_track(loaded);

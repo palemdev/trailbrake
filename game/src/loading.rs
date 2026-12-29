@@ -133,9 +133,10 @@ impl Frames {
         Frames { before: Instant::now(), longest: 0.0, fullscreen: None, has_three, interval: USUAL, last: USUAL, curtain, events: Vec::new() }
     }
 
-    /// Those of another track, with the same curtain.
+    /// Those of another track, with the same curtain. The window may be on another monitor by now.
     pub fn begin_again(&mut self, has_three: bool) {
         (self.before, self.longest, self.fullscreen, self.has_three) = (Instant::now(), 0.0, None, has_three);
+        (self.interval, self.last) = (USUAL, USUAL);
         self.events.clear();
     }
 
@@ -211,15 +212,18 @@ impl Frames {
         }
         let camera = Camera::blank(curtain::DARK);
         let scene = Scene { camera: &camera, draws: &[], lines: &[], quads: &quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &headset };
-        if backend.draw(&scene).map_err(graphics)? == tb_backend::Frame::Skipped {
+        let is_hidden = backend.draw(&scene).map_err(graphics)? == tb_backend::Frame::Skipped;
+        if is_hidden {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let now = Instant::now();
         let took = now.duration_since(self.before).as_secs_f64();
         self.longest = self.longest.max(took);
-        // After a late image, the next one may come early, so two of them count.
-        self.interval = self.interval.min(0.5 * (self.last + took)).max(SHORTEST);
-        self.last = took;
+        // After a late image, the next one may come early, so two of them count. A hidden window doesn't wait for the monitor.
+        if !is_hidden {
+            self.interval = self.interval.min(0.5 * (self.last + took)).max(SHORTEST);
+        }
+        self.last = if is_hidden { USUAL } else { took };
         self.before = now;
         Ok(true)
     }

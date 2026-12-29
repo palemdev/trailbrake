@@ -202,6 +202,10 @@ impl Progress {
         self.0.preview.lock().unwrap().clone()
     }
 
+    pub(crate) fn fail(&self) {
+        self.0.has_failed.store(true, Ordering::Relaxed);
+    }
+
     fn reach(&self, share: f64) {
         self.0.share.store((1e3 * share) as u32, Ordering::Relaxed);
     }
@@ -261,7 +265,7 @@ pub fn start_track(path: &str, looks: LooksFrom, progress: &Progress) -> Making<
             Ok(build(track, looks, &progress))
         }
         Err(message) => {
-            progress.0.has_failed.store(true, Ordering::Relaxed);
+            progress.fail();
             Err(message)
         }
     })

@@ -182,6 +182,12 @@ mod tests {
         }
     }
 
+    fn until_made(coming: &Coming<u32>) {
+        while !coming.on_its_way.as_ref().is_some_and(|(_, making)| making.is_done()) {
+            std::thread::yield_now();
+        }
+    }
+
     #[test]
     fn the_last_choice_counts() {
         let mut coming = Coming::nothing();
@@ -189,12 +195,23 @@ mod tests {
         coming.choose(2, 0, |_| making(|| Ok(20)));
         // The same one again doesn't begin anew.
         coming.choose(2, 0, |_| panic!());
+        until_made(&coming);
+        assert!(coming.is_there());
         assert!(coming.number() == Some(2) && wait(&mut coming) == (2, Ok(20)));
         // Back to the one that is there.
         coming.choose(1, 0, |_| making(|| Ok(10)));
         coming.choose(0, 0, |_| panic!());
         assert!(coming.number().is_none() && coming.take().is_none());
-        coming.choose(1, 0, |_| making(|| Err(String::from("no"))));
+        coming.choose(1, 0, |progress| {
+            let progress = progress.clone();
+            making(move || {
+                progress.fail();
+                Err(String::from("no"))
+            })
+        });
+        // The world stays bright for one that won't come.
+        until_made(&coming);
+        assert!(!coming.is_there());
         assert!(wait(&mut coming) == (1, Err(String::from("no"))) && coming.number().is_none());
     }
 }

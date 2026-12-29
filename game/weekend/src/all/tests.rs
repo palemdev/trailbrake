@@ -174,11 +174,11 @@ fn practice_has_a_table_of_its_own() {
     // What the page's car does behind it is none, and nor is a lap that was left.
     one.hear(&[lap(70_000, true)]);
     one.begin_practice();
-    one.hear(&[lap(70_000, true), Note::Jump(Jump::Start), START, lap(91_000, true)]);
+    one.hear(&[lap(70_000, true), Note::Jump(Jump::Start), START, lap(93_000, true)]);
     one.end_practice();
     one.take_driven(Some(vec![times([(99_000, true); 2])]));
     one.take_practised(Some(vec![times([(90_000, true); 2])]));
-    assert!(one.last_part().unwrap().0 == "Practice" && rows(&one) == ["1:30.000", "1:31.000, +1.000"]);
+    assert!(one.last_part().unwrap().0 == "Practice" && rows(&one) == ["1:30.000", "1:32.000, +2.000"]);
     assert!(one.start() == Start::Last && one.grid().unwrap() == [1, 0]);
 }
 

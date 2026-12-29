@@ -9,7 +9,7 @@
 //!
 //! Opening any page ends the waiting. Another track does too, and lets the results open again.
 
-use menu::{Id, Menu};
+use menu::{Entrance, Id, Menu};
 use race::Phase;
 use session::RaceNow;
 use tb_types::Event;
@@ -77,24 +77,29 @@ impl<S: Stacked> Stack<S> {
     }
 
     pub fn open(&mut self, page: S) {
+        let mut entrance = Entrance::First;
         if let Some(below) = self.open.last_mut() {
             below.focus = self.menu.focus();
+            entrance = Entrance::Deeper;
         }
         self.open.push(Open { page, focus: None });
         self.is_waiting = false;
         self.menu.open(None);
+        self.menu.enter(entrance);
     }
 
     /// Back to the page before, or to the car from the first one.
     pub fn close(&mut self) {
         self.open.pop();
         self.menu.open(self.open.last().and_then(|open| open.focus));
+        self.menu.enter(Entrance::Back);
     }
 
     /// Closes all but the first one.
     pub fn close_to_first(&mut self) {
         self.open.truncate(1);
         self.menu.open(self.open.first().and_then(|open| open.focus));
+        self.menu.enter(Entrance::Back);
     }
 
     pub fn clear(&mut self) {

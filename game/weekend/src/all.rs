@@ -99,6 +99,19 @@ impl Weekend {
         }
     }
 
+    /// How practice stands, in a few words. Empty before it.
+    pub fn told_of_practice(&self) -> String {
+        if self.is_qualifying_over { String::from("Over") } else { told(self.practice.best) }
+    }
+
+    /// The same of qualifying.
+    pub fn told_of_qualifying(&self) -> String {
+        match self.own.best {
+            None if self.is_qualifying_over => String::from("No time"),
+            best => told(best),
+        }
+    }
+
     pub fn opponents(&self) -> usize {
         self.names.len().saturating_sub(1)
     }
@@ -338,6 +351,10 @@ impl Weekend {
         });
         order
     }
+}
+
+fn told(best: Option<u64>) -> String {
+    best.map_or(String::new(), |ticks| format!("Best lap {}", clock(ticks)))
 }
 
 /// The best valid lap of those that were over after so many ticks. One without a time took nobody knows how long, so what

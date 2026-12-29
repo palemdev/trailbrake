@@ -6,7 +6,7 @@
 //!
 //! FOLDER has to exist. The images are PPM files, which `magick a.ppm a.png` converts.
 
-use menu::{Device, Item, Kind, Menu, Page, Place};
+use menu::{Device, Entrance, Item, Kind, Menu, Page, Place};
 use std::process::ExitCode;
 use std::time::Instant;
 use tb_backend::{Backend, Config};
@@ -45,7 +45,26 @@ fn page(title: &str, items: Vec<Item>) -> Page {
         darkness: 0.5,
         is_sudden: false,
         back: Some(String::from("Back")),
+        card: Vec::new(),
+        has_sign: false,
     }
+}
+
+/// As the start screen: rows of three weights, the sign and a card.
+fn weights() -> Page {
+    let options = vec![String::from("Morning"), String::from("Evening")];
+    let mut mine = Item::new(6, "2", Kind::Row(["You", "Roadster", "+0.412"].iter().map(|word| String::from(*word)).collect())).own(true);
+    mine.help = String::from("Your own line in a table.");
+    let items = vec![
+        Item::button(1, "Drive").large().with_help("Alone on the track, for as long as you like."),
+        Item::button(2, "Qualifying").large().with_state("3rd of 8"),
+        Item::new(3, "Time of day", Kind::Choice { options, at: 0 }),
+        mine,
+        Item::button(4, "Settings").quiet(),
+        Item::button(5, "Quit").quiet(),
+    ];
+    let card = vec![Item::heading("Controls"), Item::fact("Steer", "Left stick"), Item::fact("Throttle", "Right trigger")];
+    Page { card, has_sign: true, ..page("Trailbrake", items) }
 }
 
 /// Every kind of item but cells.
@@ -124,7 +143,7 @@ fn run(shaders: &str, folder: &str) -> Result<(), String> {
     let mut menu = Menu::new(texture, Device::Keyboard);
 
     let bar = Page { place: Place::Bar, darkness: 0.0, items: kinds().items.split_off(2), ..page("Watching", Vec::new()) };
-    let pages = [("kinds", kinds(), 4), ("keys", keys(), 4), ("laps", laps(100), 30), ("bar", bar, 0)];
+    let pages = [("kinds", kinds(), 4), ("keys", keys(), 4), ("laps", laps(100), 30), ("bar", bar, 0), ("weights", weights(), 1)];
     let devices = [(1, PadKind::Xbox), (2, PadKind::PlayStation)];
     for (pad, kind) in devices {
         menu.meet(PadId(pad), kind);
@@ -149,6 +168,28 @@ fn run(shaders: &str, folder: &str) -> Result<(), String> {
             let mut quads = background(*size);
             quads.append(&mut menu.quads(page, *size, 0.0));
             draw(&mut backend, &quads, *size, &format!("{folder}/{name}-{}x{}.ppm", size.0, size.1))?;
+        }
+    }
+    // From the end of one page to the next, and two rows down on it.
+    menu.begin_motion();
+    let size = SIZES[0];
+    let ways = [("deeper", kinds(), weights(), Entrance::Deeper), ("first", weights(), kinds(), Entrance::First)];
+    for (name, before, page, entrance) in &ways {
+        menu.open(None);
+        menu.quads(before, size, 0.0);
+        menu.open(None);
+        menu.enter(*entrance);
+        for i in 0..6 {
+            if i == 3 {
+                menu.pass(1.0, page, &mut Vec::new());
+                menu.quads(page, size, 0.0);
+                tap(&mut menu, page, size, DOWN);
+                tap(&mut menu, page, size, RIGHT);
+            }
+            menu.pass(0.015, page, &mut Vec::new());
+            let mut quads = background(size);
+            quads.append(&mut menu.quads(page, size, 0.0));
+            draw(&mut backend, &quads, size, &format!("{folder}/{name}-{i}.ppm"))?;
         }
     }
     let mut is_slow = false;

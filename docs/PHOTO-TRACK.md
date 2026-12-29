@@ -1,6 +1,6 @@
 # A track like a photo: the first two corners
 
-Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and wait for the owner's judgement. No independent reviewer has read the plan yet.
+Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and the owner approved the look that evening. Step 2 has begun. No independent reviewer has read the plan yet.
 
 ## Overview
 

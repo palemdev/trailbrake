@@ -83,11 +83,11 @@ fn drive(car: &Car, road: TestRoad, aids: Aids, throttle: f64) -> Drive {
 pub fn automatic(car: &Car, report: &mut Report) {
     report.title("gears: automatic shifts, 40 s of throttle from rest, and then the full brake");
     report.line("  drive                 to 100 km/h s  fastest km/h  gear  revs, share of the limit  shifts up  down  taken back");
-    // Without traction control, the wheels spin there for longer than the drive lasts.
+    // On wet grass, the wheels spin in first gear for the whole drive.
     let is_wet = weather().is_wet();
     for (name, road, aids, throttle, highest) in [
         ("asphalt, aids        ", TestRoad::FLAT, Aids::ALL, 1.0, 6),
-        ("asphalt, no aids     ", TestRoad::FLAT, Aids::NONE, 1.0, if is_wet { 5 } else { 6 }),
+        ("asphalt, no aids     ", TestRoad::FLAT, Aids::NONE, 1.0, 6),
         ("asphalt, half a pedal", TestRoad::FLAT, Aids::ALL, 0.5, 4),
         ("grass, aids          ", TestRoad::of(GRASS), Aids::ALL, 1.0, 3),
         ("grass, no aids       ", TestRoad::of(GRASS), Aids::NONE, 1.0, if is_wet { 1 } else { 2 }),
@@ -106,6 +106,7 @@ pub fn automatic(car: &Car, report: &mut Report) {
         report.check(seen.highest >= highest, &format!("{name}: it gets to gear {highest}"));
         report.check(seen.has_stopped && seen.last == 1, &format!("{name}: it stops in first gear"));
     }
+    // That time is one for a dry road, and the gears are the same.
     if is_wet {
         return;
     }

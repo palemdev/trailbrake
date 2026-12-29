@@ -73,7 +73,7 @@ const KEY_BRAKE_RATE: f64 = 2.0;
 /// a trigger.
 const KEY_BRAKE_RATE_WITH_ABS: f64 = 4.0;
 const KEY_RELEASE_RATE: f64 = 6.0;
-/// As far as a key brakes without ABS, as a share of where the wheels lock on dry asphalt.
+/// As far as a key brakes without ABS, as a share of where the wheels lock on asphalt in this weather.
 const KEY_BRAKE: f64 = 0.9;
 /// On less grip a key's pedal rises up to the first share of the tyres' best slip, and falls from the second one on, as
 /// a finger on a trigger would do it.

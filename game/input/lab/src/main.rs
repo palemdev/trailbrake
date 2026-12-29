@@ -5,6 +5,9 @@
 //!
 //! In place of `trail`, `all` drives a racing car at three speeds, for `trail` would look for its spin at 17.
 //!
+//! In the wet, whatever is about slides, hairpins and the way out of corners goes as much slower as the grip asks for, and the
+//! rows still name the speed of the dry, except in `exit`, `floored` and `catch`.
+//!
 //! It exits with 1 if a check fails, and with 2 if it can't start.
 
 mod aids;
@@ -38,6 +41,11 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     road::WEATHER.store(place as u32, Ordering::Relaxed);
+    if place != 0 && path.contains('@') && !path.ends_with("@live") {
+        // `Car::for_weather` would put a warm, new set in their place.
+        eprintln!("rain tyres are held warm and new, or @live");
+        return ExitCode::from(2);
+    }
     let car = match load(path) {
         Ok(car) => car.for_weather(road::weather()),
         Err(message) => {
@@ -75,7 +83,7 @@ fn run(name: &str, car: &Car, report: &mut Report) -> bool {
         "exit" => track::exit(car, report),
         "floored" if road::weather().is_wet() => track::floored(car, report),
         // `aided` has this for the dry, and simlab too.
-        "floored" => {}
+        "floored" => println!("floored: only in the wet"),
         "catch" => track::catch(car, report),
         "ground" => track::ground(car, report),
         "kerb" => track::kerb(car, report),

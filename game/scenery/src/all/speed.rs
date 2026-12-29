@@ -18,7 +18,7 @@ const HARD: f64 = 16.0;
 pub(super) struct Pace {
     /// How hard a car brakes at each of the line's nodes, 0 to 1.
     braking: Vec<f64>,
-    /// How far to the left of the centreline most cars are, by the asphalt's width there. -1 to 1.
+    /// About how far to the left of the centreline most cars are, for a scene that doesn't say it, by the asphalt's width there. -1 to 1.
     groove: Vec<f64>,
     /// Where a hard braked corner begins to turn, and to which side: 0 left, 1 right.
     pub corners: Vec<(f64, usize)>,

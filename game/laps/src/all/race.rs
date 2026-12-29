@@ -262,6 +262,15 @@ impl Laps {
         }
     }
 
+    /// The time in ticks of what the present lap goes against: the ghost's, or else the best one. Until a lap begins it is
+    /// that of the next one, which changes when the files have been read. `epoch` is that of the latest reading.
+    pub fn time_to_beat(&self, epoch: u64) -> Option<u64> {
+        match &self.present {
+            Some(present) if present.epoch == epoch && present.began.is_some() => present.goal.time(),
+            _ => self.goal().time(),
+        }
+    }
+
     /// Once per frame, for the files. Whatever comes from them counts from the next lap on.
     pub fn pass(&mut self, store: &Store) {
         let (rules, length) = (self.rules(), self.road.as_ref().map_or(0.0, |road| road.length));

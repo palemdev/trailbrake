@@ -11,7 +11,7 @@ use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh,
 use crate::files::{NewLooks, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
-use view::{Angle, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Shot, Sign, Viewer, Woods, World};
+use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Shot, Sign, Viewer, Woods, World};
 
 use crate::angles::ANGLES;
 use crate::bodywork::{Body, CarShapes};
@@ -359,6 +359,7 @@ impl Painter {
         look.viewer.set_fit(self.fit);
         look.viewer.set_hour(self.hour);
         look.viewer.set_ghost(seen.ghost.clone());
+        look.viewer.set_dashes(seen.dashes.clone());
         let other = |car: &OtherCar| Other {
             previous: car.previous,
             latest: car.latest,
@@ -447,6 +448,8 @@ pub struct Seen<'a> {
     /// The race against others, which the display then shows in place of the laps.
     pub race_view: Option<RaceView>,
     pub ghost: Option<Ghost>,
+    /// The racing line on the road.
+    pub dashes: Vec<Dash>,
     /// From the same ticks as the reading.
     pub others: &'a [OtherCar],
     /// Of the other cars, by their numbers. Only these have one above them.

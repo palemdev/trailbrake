@@ -5,9 +5,11 @@ use super::build::{Builder, chance};
 use super::furniture::{BAND, CONCRETE, DARK, FOOT, STEEL, WHITE, axes};
 use super::ground::on_ground;
 use super::names;
+use super::plots::Plot;
 use super::scene::{Scene, value_at};
 use super::sheet;
-use math::{UP, Vec3, blend};
+use super::terraces::Slab;
+use math::{UP, Vec3, blend, vec3};
 use tb_types::{Finish, Material};
 use track::parts::{Parts, SIGNS, Stand};
 
@@ -96,6 +98,25 @@ impl Site<'_> {
         let top = (foot.0 + back, foot.1 + high);
         [(from, foot), (to, foot), (to, top), (from, top)].map(|(along, (out, up))| self.point(along, out, up))
     }
+}
+
+/// The ground below all of them, in short parts, as they go round bends and up hills with the road.
+pub(super) fn slabs(track: &Parts) -> Vec<Slab> {
+    const LONG: f64 = 5.0;
+    let mut slabs = Vec::new();
+    for stand in joined(track) {
+        let site = Site { track, from: stand.range.from, offset: stand.offset, side: stand.side };
+        let count = (stand.range.reach / LONG).ceil().max(1.0) as usize;
+        let along = |i: usize| stand.range.reach * i as f64 / count as f64;
+        for i in 0..count {
+            let (from, to) = (site.point(along(i), 0.0, 0.0), site.point(along(i + 1), 0.0, 0.0));
+            let back = site.point(0.5 * (along(i) + along(i + 1)), stand.depth, 0.0) - site.point(0.5 * (along(i) + along(i + 1)), 0.0, 0.0);
+            let half = vec3(0.5 * (to.x - from.x), 0.5 * (to.y - from.y), 0.0);
+            let plot = Plot { middle: (from + to) * 0.5 + back * 0.5, sides: [half, back * 0.5] };
+            slabs.push(Slab { plot, tilt: 0.5 * (to.z - from.z) / half.length().max(0.01), deep: FOOT });
+        }
+    }
+    slabs
 }
 
 pub(super) fn stands(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {

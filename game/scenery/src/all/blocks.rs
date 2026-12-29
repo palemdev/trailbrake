@@ -66,13 +66,14 @@ pub(super) fn city(body: &Body, floors: usize, roof: f64, taste: &Taste, dice: &
     let count = ((2.0 * half - 0.6) / 2.35).floor().max(3.0) as usize;
     let place = |i: usize| (i as f64 + 0.5 - 0.5 * count as f64) * (2.0 * half - 0.6) / count as f64;
     let kind = (dice(14) * 4.0) as usize;
+    let above = floors.saturating_sub(1);
     let bay_at = |i: usize| match kind {
+        _ if above == 0 => false,
         0 => i == 1 || i + 2 == count,
         1 => i == count / 2,
         _ => false,
     };
     const OUT: f64 = 0.85;
-    let above = floors.saturating_sub(1);
     // The highest floor is over the bays.
     let bay_top = first + CITY * above.saturating_sub(1).max(1) as f64 - 0.1;
     for i in (0..count).filter(|&i| bay_at(i)) {

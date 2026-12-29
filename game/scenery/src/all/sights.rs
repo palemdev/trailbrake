@@ -516,11 +516,11 @@ pub(super) fn gate(site: &Site, feet: [(f64, f64); 2], clear: f64, builder: &mut
         for ahead in [-1.0, 1.0] {
             let place = |across: f64, up: f64| site.at(ahead * 0.5 * (DEEP - 1.0), side * across, up);
             let corners = [place(foot, clear - 2.2), place(foot, clear), place(foot - 1.1, clear)];
-            if side * ahead < 0.0 { builder.face(&corners, RUBBLE) } else { builder.face(&[corners[0], corners[2], corners[1]], RUBBLE) }
+            if side * ahead > 0.0 { builder.face(&corners, RUBBLE) } else { builder.face(&[corners[0], corners[2], corners[1]], RUBBLE) }
         }
         let slope = [site.at(-1.7, side * foot, clear - 2.2), site.at(1.7, side * foot, clear - 2.2), site.at(1.7, side * (foot - 1.1), clear), site.at(-1.7, side * (foot - 1.1), clear)];
         let [a, b, c, d] = slope;
-        if side > 0.0 { builder.face(&[a, d, c, b], RUBBLE.seeing(0.6)) } else { builder.face(&[a, b, c, d], RUBBLE.seeing(0.6)) }
+        if side > 0.0 { builder.face(&[a, b, c, d], RUBBLE.seeing(0.6)) } else { builder.face(&[a, d, c, b], RUBBLE.seeing(0.6)) }
     }
     // A room over the road, with a small window for whoever keeps watch.
     let (wide, middle) = (left + right, 0.5 * (left - right));

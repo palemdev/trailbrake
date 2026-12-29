@@ -200,16 +200,21 @@ pub(super) fn huts(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder,
 
 /// The wall of the old town, with battlements, and here and there half of a round tower.
 pub(super) fn rampart(body: &Body, dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
-    const THICK: f64 = 1.8;
+    // Where the track's wall steps back, so does the next piece. This much still meets it.
+    let thick = (body.depth - 1.5).max(1.8);
     let (half, high) = (body.half, body.high);
     // It stands in the front part of its plot.
-    let wall = Body { site: body.site.moved(-1.0, 0.0, 0.0), half, depth: THICK, high, down: body.down, free: body.free };
+    let wall = Body { site: body.site.moved(-1.0, 0.0, 0.0), half, depth: thick, high, down: body.down, free: body.free };
     let foot = 1.6;
     wall.walls(high, RUBBLE, walls);
     wall.flat_roof(high, SLAB, walls);
     // Wider at its foot.
     let low = -body.down;
     walls.face(&[wall.on(FRONT, -half, low, 0.6), wall.on(FRONT, half, low, 0.6), wall.on(FRONT, half, foot, 0.0), wall.on(FRONT, -half, foot, 0.0)], RUBBLE.times(0.8).seeing(0.75));
+    let [a, b, c] = [(low, 0.6), (low, 0.0), (foot, 0.0)].map(|(up, out)| move |across: f64| (across, up, out));
+    let on = |(across, up, out): (f64, f64, f64)| wall.on(FRONT, across, up, out);
+    walls.face(&[on(a(half)), on(b(half)), on(c(half))], RUBBLE.times(0.8).seeing(0.75));
+    walls.face(&[on(b(-half)), on(a(-half)), on(c(-half))], RUBBLE.times(0.8).seeing(0.75));
     // What the battlements stand on.
     wall.site.slab(walls, [0.15, 0.0, high - 0.35], 0.4, 2.0 * half, 0.75, RUBBLE.times(1.1));
     let count = (2.0 * half / 2.2).round().max(2.0);
@@ -251,7 +256,7 @@ pub(super) fn crown(site: &super::site::Site, radius: f64, count: usize, builder
     }
 }
 
-/// A lawn behind a fence, with beds of flowers. Its trees are from `town::garden_trees`.
+/// A lawn behind a fence, with beds of flowers. Its trees are from `town::park_trees`.
 pub(super) fn garden(body: &Body, taste: &Taste, dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
     let (half, depth) = (body.half, body.depth);
     let stone = Finish::new(Material::Concrete, [0.42, 0.40, 0.36]);

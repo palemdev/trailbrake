@@ -248,18 +248,19 @@ fn houses_stand_clear_of_roads_and_the_sea() {
     let lots = town::lots(&track.parts(), &scene);
     assert!((0..scene.houses.len() + scene.lanes.len()).all(|row| lots.iter().any(|lot| lot.row == row)));
     assert!(lots.len() > 900 && count > 800_000, "{} houses, {count} corners", lots.len());
-    // Lanes and gaps don't let a driver look across the inside of a corner: from 2192 to 2212 m one sees about
+    // Lanes and gaps don't let a driver look across the inside of a corner: from 2192 to 2220 m one sees about
     // as far into Speicher as when all rows were closed.
     let line = &track.parts().lay.line;
-    let inner: Vec<_> = lots.iter().map(|lot| lot.plot).collect();
-    for from in (2192..=2212).step_by(4) {
+    let inner: Vec<_> = lots.iter().filter(|lot| !lot.is_garden()).map(|lot| lot.plot).collect();
+    for from in (2192..=2220).step_by(4) {
         let eye = track.centre(from as f64).position;
         let is_hidden = |ahead: f64| {
             let way = track.centre(line.wrapped(from as f64 + ahead)).position - eye;
             (1..100).any(|i| !plots::is_free(&inner, eye.x + way.x * 0.01 * i as f64, eye.y + way.y * 0.01 * i as f64, 0.0))
         };
         let sight = (1..60).map(|i| 2.0 * i as f64).find(|&ahead| is_hidden(ahead)).unwrap_or(120.0);
-        assert!(sight <= 66.0, "from {from} m one sees {sight} m");
+        let most = if from < 2220 { 66.0 } else { 72.0 };
+        assert!(sight <= most, "from {from} m one sees {sight} m");
     }
     // Nothing cuts into anything else by more than neighbours in a bend may, and no tree grows through a roof.
     let [plots, lawns] = plots::all(&track.parts(), &scene);

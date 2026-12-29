@@ -105,7 +105,7 @@ Each one ends in a test version. The owner can stop after any of them, and the t
   - **Port, 1862 to 2262:** containers, cranes, tanks and silos on the left. On the right modern houses of glass and concrete, then painted warehouses. Decision 2 only spoke of converted warehouses, so the new houses need the owner's look.
   - **Shipyard, 2262 to 2650:** halls with roofs like a saw, and a ship in its dock below a crane.
   - **Promenade, 2738 to 3072:** villas with verandas behind hedges, a grand hotel, beach huts, and a pier with a Ferris wheel straight ahead.
-  - The town has 914 houses and other things in rows. The test wants more than 900 now, and also that no landmark reaches into a road or the sea. Seen from 2192 to 2212 m, the inside of Speicher is as closed as before.
+  - The town has 914 houses and other things in rows. The test wants more than 900 now, and also that no landmark reaches into a road or the sea. Seen from 2192 to 2220 m, the inside of Speicher is about as closed as with the old rows.
   - **Left out:** pharmacy, market hall, covered bridges, a chimney and boats on land.
 - **If only one step gets done,** take the first. It answers the complaint most directly.
 - **Step 1 begins with one quarter,** the fishermen's lane, because it is short and lies between two others. If it doesn't stand out clearly from its neighbours in the pictures, the idea is wrong, and little is lost.

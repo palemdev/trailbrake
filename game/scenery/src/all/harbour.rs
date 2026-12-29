@@ -39,7 +39,7 @@ pub(super) enum Sort {
     TownHall,
     /// Of sandstone, with columns and a dome of copper.
     CustomsHouse,
-    /// White, with six floors and a tower at each end, 52 m wide.
+    /// White, with five floors and a tower at each end, 52 m wide.
     Hotel,
     /// A ship that is being built, below a crane that goes over it, 72 m long and 48 m high.
     Dock,

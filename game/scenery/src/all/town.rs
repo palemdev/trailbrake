@@ -311,7 +311,7 @@ impl Way {
 /// like those of the first row there.
 fn beside_lane(track: &Parts, scene: &Scene, lane: &Lane, way: &Way, number: usize, before: &[Plot], lots: &mut Vec<Lot>) {
     let whole = track.lay.line.length;
-    let rows = scene.houses.iter().filter(|row| row.side == lane.side && row.range.holds(lane.at, whole));
+    let rows = scene.houses.iter().filter(|row| !row.style.is_closed() && row.side == lane.side && row.range.holds(lane.at, whole));
     let Some(row) = rows.min_by(|a, b| a.offset.total_cmp(&b.offset)) else { return };
     let taste = scene.taste(lane.at, lane.side, whole);
     let (narrow, wide) = row.style.widths_in(taste);
@@ -491,7 +491,8 @@ fn settle(track: &Parts, scene: &Scene, site: &Site, (number, index): (usize, i6
     let whole = if style.is_closed() { site.depth } else { site.depth * (0.9 + 0.2 * dice(1)) };
     let Some(depth) = [1.0, 0.75, 0.55].into_iter().map(|share| share * whole).find(|&depth| is_free(&plot(depth))) else { return };
     let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
-    let mut has_room = half > 2.5;
+    // A villa stands behind its veranda.
+    let mut has_room = half > 2.5 && (style != Style::Villa || depth > 7.0);
     for back in [0.0, 0.5, 1.0] {
         for aside in [-1.0, 0.0, 1.0] {
             let place = foot + across * (aside * half) - out * (back * depth);

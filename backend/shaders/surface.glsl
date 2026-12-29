@@ -195,6 +195,7 @@ void main() {
                     wear_road(on_sheet, road_right, road_below, at, pixel, sheet == TB_MATERIAL_RUBBER ? clamp(over, 0.0, 1.0) : 0.0, own, look.rough);
                     break;
                 case TB_MATERIAL_KERB: wear_kerb(at, pixel, own, look.rough); break;
+                case TB_MATERIAL_GRAVEL: sift(at, pixel, own); break;
                 case TB_MATERIAL_STEEL: weather(at, pixel, true, own, look.rough); break;
 #else
                 case TB_MATERIAL_ASPHALT: lay_road(on_sheet, pixel_on, own); break;

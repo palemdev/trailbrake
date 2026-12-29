@@ -329,7 +329,7 @@ def picture(whole, name):
     return as_sheet(both), tall / 4, tall
 
 
-def from_afar(whole, name):
+def from_afar(whole, name, bright=1.0):
     sheet, half, tall = picture(whole, name)
     out = []
     for view in range(2):
@@ -342,7 +342,7 @@ def from_afar(whole, name):
                 uv.append([view / 2 + 0.002 + 0.496 * u, 0.998 - 0.995 * v])
                 n.append(across * (2 * u - 1) * 0.8 + np.array([0, 0, 0.3 + 0.5 * v]))
         t = [[r * 3 + c, r * 3 + c + 1, r * 3 + c + 4] for r in range(3) for c in range(2)] + [[r * 3 + c, r * 3 + c + 4, r * 3 + c + 3] for r in range(3) for c in range(2)]
-        out.append(shape(p, uv, unit(np.array(n)), 0.9, (1, 1, 1), sheet, 0, t))
+        out.append(shape(p, uv, unit(np.array(n)), 0.9, (bright, bright, bright), sheet, 0, t))
     return together(out)
 
 
@@ -399,11 +399,11 @@ def broad(number, bark_sheet, spray_sheet, spray):
             out.append(shape(corners, uv, unit(0.4 * up + 0.8 * way), one_sees, colour, spray_sheet, 0, [[0, 1, 2], [0, 2, 3]]))
         return out
 
-    near = trunk("trunk", 260) + trunk("branches", 700) + sprays(1500, spray * 1.35)
+    near = trunk("trunk", 260) + trunk("branches", 700) + sprays(1300, spray * 1.42)
     middle = trunk("trunk", 90) + trunk("branches", 60) + sprays(340, spray * 2.4)
     full = together(trunk("trunk", 260) + trunk("branches", 900) + sprays(3600, spray * 1.05))
     forest.append(full)
-    shapes = [together(near), together(middle), from_afar(full, f"broad{number}")]
+    shapes = [together(near), together(middle), from_afar(full, f"broad{number}", 0.78)]
     say("broad", number, "triangles", [len(t) for _, t in shapes], "leaves", len(parts), "tall", round(crown.tall, 1))
     return shapes
 
@@ -455,6 +455,10 @@ def wall(name):
     fill = np.clip((0.44 - height) / 0.08, 0, 1)[:, None] * (1 - wide[..., 3])
     wide[..., :3] += fill[..., None] * np.array([0.010, 0.016, 0.008])
     wide[..., 3] += fill
+    # Its upper part gets narrower, or else a crown at its end would be cut straight.
+    at = np.abs(np.linspace(-1, 1, SIDE))[None]
+    ragged = sum(0.05 / k * np.sin(height[:, None] * 40 * k + 9 * k + 2 * np.sign(np.linspace(-1, 1, SIDE))[None]) for k in (1, 2.3, 5.1))
+    wide *= np.clip((1 - 1.5 * np.maximum(height[:, None] - 0.40, 0) + ragged * (height[:, None] > 0.40) - at) * 40 + 1, 0, 1)[..., None]
     sheet = as_sheet(wide, 1.1)
     p = np.array([[x * WIDE / 2, 0, z * TALL] for z in (0, 0.5, 1) for x in (-1, 0, 1)])
     uv = np.array([[0.5 + x * 0.499, 0.997 - 0.994 * z] for z in (0, 0.5, 1) for x in (-1, 0, 1)])
@@ -475,7 +479,7 @@ def litter(name):
     seen = seen.reshape(SIDE, step, SIDE, step, 4).mean((1, 3))
     sheet = add_sheet(seen, np.clip((edge - away) * 12 + 0.5, 0, 1)[..., None])
     corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
-    flat = shape(np.column_stack([corners * 2.5, np.full(4, 0.07)]), corners * 0.499 + 0.5, (0, 0, 1), 0.62, (0.80, 0.70, 0.58), sheet, 1, [[0, 1, 2], [0, 2, 3]])
+    flat = shape(np.column_stack([corners * 2.5, np.full(4, 0.07)]), corners * 0.499 + 0.5, (0, 0, 1), 0.62, (0.46, 0.47, 0.44), sheet, 1, [[0, 1, 2], [0, 2, 3]])
     return [flat, flat, None]
 
 
@@ -542,7 +546,7 @@ def square(tuft_sheet, blade_sheet, earth_sheet):
     # What one sees between the blades is dark, and not the lawn that is painted on the ground.
     corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * 1.04
     mat = [shape(np.column_stack([corners, np.full(4, 0.035)]), corners + 1.5, (0, 0, 1), 0.75, (0.42, 0.62, 0.30), earth_sheet, 1, [[0, 1, 2], [0, 2, 3]])]
-    near = cards(680, TUFTS, tuft_sheet, TINTS["tuft"], 0.095, 0.95, 2, 0.25) + cards(240, BLADES[-4:], blade_sheet, TINTS["blade"], 0.12, 0.55, 2, 0.3)
+    near = cards(540, TUFTS, tuft_sheet, TINTS["tuft"], 0.095, 0.95, 2, 0.25) + cards(200, BLADES[-4:], blade_sheet, TINTS["blade"], 0.12, 0.55, 2, 0.3)
     middle = cards(210, TUFTS, tuft_sheet, TINTS["tuft"], 0.11, 1.75, 1, 0.35)
     return [together(near + mat), together(middle + mat), None]
 

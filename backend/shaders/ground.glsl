@@ -42,6 +42,14 @@ void grow(vec3 at, vec3 to_right, vec3 to_below, float pixel, float open, inout 
     }
 }
 
+// Gravel that lies loose: rain and wheels sort it, and earth comes through.
+void sift(vec3 at, float pixel, inout vec3 colour) {
+    float mixed = 0.6 * grain(at.xy, 8.0, pixel) + 0.5 * grain(at.yx, 2.0, pixel);
+    float fine = 0.5 * grain(at.xy, 1.0 / 4.0, pixel) + 0.6 * grain(at.yx, 1.0 / 16.0, pixel);
+    colour *= vec3(0.66, 0.635, 0.60) * (1.0 + 0.45 * mixed + 0.55 * fine);
+    colour = mix(colour, vec3(0.155, 0.125, 0.090), 0.55 * smoothstep(0.15, 0.55, mixed + 0.3 * fine));
+}
+
 // Paint that wheels have worn off, and their rubber on what is left.
 void wear_kerb(vec3 at, float pixel, inout vec3 colour, inout float rough) {
     float fine = grain(at.xy, 1.0 / 16.0, pixel) + 0.8 * grain(at.xy, 1.0 / 4.0, pixel) + 0.6 * grain(at.yx, 2.0, pixel);

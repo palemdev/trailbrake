@@ -149,12 +149,12 @@ free, walls = np.ones(shape, bool), []
 for i, j in on_line:
     if not free[i, j]:
         continue
-    free[max(0, i - 3) : i + 4, max(0, j - 3) : j + 4] = False
+    free[max(0, i - 2) : i + 3, max(0, j - 2) : j + 3] = False
     into = way_in[i, j]
     if np.hypot(*into) > 0.05:
         walls.append((*grid[i, j], np.arctan2(into[1], into[0]) - np.pi / 2))
 walls = np.array(walls)
-walls = rows(rng.choice(WALLS, len(walls)), walls[:, :2], rng.uniform(0.85, 1.15, len(walls)), 0.3, walls[:, 2], (0.9, 1.05))
+walls = rows(rng.choice(WALLS, len(walls)), walls[:, :2], rng.uniform(0.74, 0.92, len(walls)), 0.3, walls[:, 2], (0.9, 1.05))
 
 # ---- Undergrowth
 

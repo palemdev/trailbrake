@@ -200,13 +200,22 @@ fn a_map_has_all_shadows_on_the_ground_that_it_shows() {
                     x * place.x + y * place.y + z * place.z + rest
                 };
                 // As `within` in light.glsl.
-                if part(0).abs() < 0.98 && part(1).abs() < 0.98 && (2.0 * part(2) - 1.0).abs() < 0.98 {
+                if part(0).abs() < 0.98 && part(1).abs() < 0.98 && (sun.z >= 0.4226 || (2.0 * part(2) - 1.0).abs() < 0.98) {
                     shown[map] += 1;
                     assert!(flags & Draw::MAPS[map] != 0, "{hour}: {ground:?} in map {map}");
                 }
             }
         }
         assert!(shown.iter().all(|count| *count > 0), "{hour}: {shown:?}");
+        // The player's car is in the smallest map alone. That shows the end of its shadow, also if the car is as far from the
+        // map's middle as it may be.
+        let mut viewer = viewer_of(&car());
+        viewer.set_hour(hour);
+        let picture = look(&mut viewer, &snapshot, FRAME);
+        let end = level * (-Shadows::BOTH - 1.1 * vec3(sun.x, sun.y, 0.0).length() / sun.z);
+        let depth = within(&picture.camera.light.maps[0], viewer.eye().unwrap(), end).z;
+        // Full weight in `within`.
+        assert!((2.0 * depth - 1.0).abs() < 0.98 - 0.125, "{hour}: {depth}");
     }
 }
 

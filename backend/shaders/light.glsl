@@ -181,7 +181,8 @@ const int MIDDLE = 1;
 // How far a place in a map is from its edges: 0 is outside, and 1 where this map alone counts. While the sun is low, a map also
 // ends towards the sun and away from it, long before its sides do.
 float within(vec3 at) {
-    return clamp((0.98 - max(max(abs(at.x), abs(at.y)), abs(2.0 * at.z - 1.0))) * 8.0, 0.0, 1.0);
+    float deep = frame.sun.z < LOW_SUN ? abs(2.0 * at.z - 1.0) : 0.0;
+    return clamp((0.98 - max(max(abs(at.x), abs(at.y)), deep)) * 8.0, 0.0, 1.0);
 }
 
 // How much of the sun gets past the trees and hills to a place in the smallest map or the cabin's. One sample is enough: the texels are

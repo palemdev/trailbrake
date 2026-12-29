@@ -89,10 +89,12 @@ impl Shadows {
             let snapped = |axis: Vec3| (around.dot(axis) / step).round() * step;
             let middle = vec3(snapped(axes[0]), snapped(axes[1]), snapped(axes[2]));
             let reach = half * REACH.min(1.0 / sun.z.max(LOWEST));
-            // What stands on the ground is no deeper than its height by the sun's.
-            let depth = DEPTH * reach * along + MORE_DEPTH * (sun.z * REACH).min(1.0);
-            // The shader looks into it for all of its depth.
-            Map { middle, half, depth, ground: around, reach: depth / along.max(LOWEST) }
+            // A low sun makes little of heights. But the player's car is in no other map than the smallest, and its shadow is long.
+            let more = if i == 0 { 1.0 } else { (sun.z * REACH).min(1.0) };
+            let depth = DEPTH * reach * along + MORE_DEPTH * more;
+            // While the sun is low, the shader looks into it for all of its depth.
+            let reach = if sun.z < LOW_SUN { depth / along } else { reach };
+            Map { middle, half, depth, ground: around, reach }
         };
         let cabin = cabin.map(|(body, eyes)| {
             let middle = body.position + body.orientation.rotate(eyes + CABIN_MIDDLE);

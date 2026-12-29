@@ -34,7 +34,7 @@ Read in the code at 580a3066, and seen in ten pictures of its pages at 1280x720.
 
 **The times** are from the owner's logs and from three runs of today on the same PC, while other work ran on it. The two track changes were filmed at about 30 pictures a second, so 0.1 s is right to within about 0.03 s.
 
-**Not known:** how long loading takes on a slow PC, from a hard disk or on Windows. That decides how often players see the animation at all, so step 1 begins by measuring it on Office One, also right after a restart.
+**On an older Windows PC,** measured on 2026-12-29 with the finished step 1: Office One, with six cores of 2018, an RTX 2070 and an SSD. From the window to the car, it takes 0.34 to 0.36 s on the Falkenbruchring, 0.48 s on the Möwenkai and 0.64 s on the Rabenkamm, without the animation's least time. So players there see the line at work. With the animation, the car came after 1.10 s in place of about 0.66 s. The first start of all had its window only after 1.18 s, in place of 0.31 s. Not known are a start right after a reboot and one from a hard disk.
 
 **The start screen has outgrown its window.** It needed 1,064 of the 1,080 units of height. "Time of day", in `main` since later on the same day (6ded9274), adds 46. So by calculation its text now shrinks a little in a window 1080 high too, and rain may add another row.
 
@@ -53,6 +53,8 @@ Read in the code at 580a3066, and seen in ten pictures of its pages at 1280x720.
 - **Then the world fades to dark, changes and fades in,** about 0.4 s in all, with the page in front of it all the time. The old picture can't stay until the new one is there, since the graphics card gives the old track back first.
 - **If it takes longer than 0.3 s in the dark,** the large outline shows there too, beside the page.
 - **"Drive" pressed too early** says "Drive, as soon as the Rabenkamm is there".
+
+**As built and filmed on the owner's PC:** a track change is wholly dark for 0.2 s, and takes 0.5 s from the first darkening to the full picture. The cameras beside the track are made on the track's own thread now, and the graphics card gets more of the track between two images, or else it would have been dark for 0.4 s.
 
 **Rules for both**
 
@@ -155,7 +157,7 @@ One agent, on the branch `menu-polish`. The times are an agent's estimates, most
 
 | Step | Work | Done when | About |
 |---|---|---|---|
-| 1. Loading | Measuring on Office One, then section 2 with a first card | Its tests pass, and a film of a track change has no dark flash with the page gone | 40 min |
+| 1. Loading, **built** | Measuring on Office One, then section 2 with a first card | Its tests pass, and a film of a track change has no dark flash with the page gone | 40 min |
 | 2. **First test version,** "Trailbrake Test Menu" | `tools/install-test Menu` | The owner has started it and changed tracks a few times | |
 | 3. Merge | Review, `tools/full-checks` | In `main`, after the owner's yes | 25 min |
 | 4. Start screen and the other pages | Sections 3 and 4 | Their tests pass, also with one more row for the weather | 45 min |

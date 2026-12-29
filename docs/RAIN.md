@@ -289,7 +289,24 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 | GT3 car | +24.3 to 24.7% | +18.4 to 19.2% |
 | Touring car | +18.2 to 20.3% | +14.3 to 15.2% |
 
-The touring car is below the 17 to 26% of decision 1. The owner is asked about it.
+The touring car is below the 17 to 26% of decision 1. The owner agreed to it on 2026-12-29.
+
+### What step 4 has come to
+
+- **Spray** comes from the rear wheels and lies behind the whole car. It begins at about 20 km/h and is full at 180, with a quarter as much in the damp as in deep water, half as much on grass, and a little more in a pool. In the wet there is no smoke, no dust and no rubber.
+- **Its cost was measured first.** RTX 3080, 1920x1080, Medium, roadsters, in ms:
+
+| | Dry | In the rain, with spray at 180 km/h |
+|---|---|---|
+| Twelve cars beside the forest | 1.92 | 1.27 |
+| Replay camera behind two cars that fight | 1.65 | 1.13 |
+| Cockpit behind eleven others | 1.39, with eleven beside and behind | 1.00 |
+
+- **No weak card was measured,** since there is none here. The rain needs less than the dry on each view that has both, and the area that spray covers is limited as that of smoke. So weak cards got no pieces of their own.
+- **Rain** is 9,000 drops round the camera, drawn as lines that come towards it as fast as it goes. They take 0.04 ms. None comes within 1.75 m of the line on which they pass the eye, so none falls in a closed cabin. They hang in the air in a pause, and there are none in long lenses and in the mirror. In the damp none falls.
+- **The red light** is in the middle of the tail, as high as the brake lamps, and shines in the damp and in the rain, also by night. The game finds the place by the car's model.
+- **Sound:** rain on the road and drops on the car go by the volume of "wind and all else", the hiss of the tyres and the rush of a pool by that of the tyres. A tyre that slides in the rain squeals at a fifth of its strength.
+- **Not tried:** a headset, a weak card, and how it sounds through speakers, which only the owner can say.
 
 ## 6. Checks
 
@@ -302,7 +319,7 @@ The touring car is below the 17 to 26% of decision 1. The owner is asked about i
 | The input lab in the rain, all three cars | A change to the help that makes the wet undrivable | 7 s more in `conditions` |
 | Tests in `game/laps`, `sim/replay` and the tape | A dry ghost in the rain, an old file that is refused or counts as wet | Under 1 s, a guess |
 | Unit tests in `game/effects` | Spray in the dry or from a car that stands, a list that grows without end, rain inside the cabin | Under 1 s, a guess |
-| Two more places in `tools/looks`: a pack in the rain, a wet corner with a pool | A shader or effect that is wrong only in the wet | About 1 s, a guess |
+| A place in `tools/looks`, `spray`: the cockpit behind eleven others in the rain. Step 2 has `wet` and `pool`. | A shader or effect that is wrong only in the wet | Under 1 s |
 | `--measure` in the rain, by hand before the merges of steps 2 and 4 | A wet picture slower than the dry one | About 10 s |
 | Long races in the rain | Rare faults of the opponents | As long as in the dry, so it doubles them (decision 7) |
 

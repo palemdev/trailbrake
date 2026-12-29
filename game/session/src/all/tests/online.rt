@@ -20,7 +20,7 @@ fn settings() -> Settings {
         qualifying_minutes: 0,
         race_laps: 1,
         has_contact: true,
-        has_rules: true,
+        level: host::Level::Warnings,
         opponents: None,
         most_casters: 4,
         caster_code: None,
@@ -283,9 +283,12 @@ fn board(phase: wire::Phase, fates: &[wire::Fate]) -> wire::Board {
         timed: 0,
         fate: *fate,
         ruling: None,
+        penalty: 0,
+        points: 0,
+        contact: None,
     };
     let players = fates.iter().enumerate().map(entry).collect();
-    wire::Board { name: String::from("Fake"), phase, ends: None, go_at: 0, laps: 3, has_contact: true, has_rules: true, has_qualifying: false, casters: 0, players }
+    wire::Board { name: String::from("Fake"), phase, ends: None, go_at: 0, laps: 3, has_contact: true, level: wire::Level::Warnings, has_qualifying: false, casters: 0, players }
 }
 
 /// A ruling about the player is told once, however often the table comes, and again in the next race. Whoever has joined since
@@ -313,11 +316,39 @@ fn a_ruling_is_told_once() {
     assert_eq!(tell(wire::Phase::Race, Some((9_900, 800)), 3), gained(3, 9_000, 0.8));
 }
 
+/// A contact too, and once more under its number if it got worse. The points and seconds of all are there.
+#[test]
+fn points_of_the_server_are_told() {
+    let mut fake = Fake::new();
+    let mut tell = |level: wire::Level, own: Option<(u64, u8)>| {
+        let mut board = board(wire::Phase::Race, &[wire::Fate::Racing, wire::Fate::Disqualified]);
+        (board.level, board.go_at) = (level, 900);
+        board.players[0].contact = own.map(|(tick, points)| wire::Contact { tick, other: 1, points });
+        (board.players[0].points, board.players[1].points, board.players[1].penalty) = (9, 19, 3);
+        fake.tell(&board);
+        let race = fake.online.news(0).race.unwrap();
+        let of: Vec<_> = race.standings().map(|car| (car.number, car.points, car.penalty)).collect();
+        assert!(of == [(0, 9, 0), (1, 19, 3)] && race.standings().nth(1).unwrap().fate == race::Fate::Disqualified { since: 0 });
+        let charge = race.rules.charge.map(|charge| {
+            assert!(matches!(charge.what, race::What::Contact { other: 1, .. }));
+            (charge.number, charge.time, charge.points)
+        });
+        (race.rules.limit, race.rules.has_penalties, charge)
+    };
+    // The server took the player in at tick 1000.
+    assert_eq!(tell(wire::Level::Penalties, Some((999, 2))), (19, true, None));
+    assert_eq!(tell(wire::Level::Warnings, Some((1_500, 2))), (19, false, Some((1, 600, 2))));
+    assert_eq!(tell(wire::Level::Penalties, Some((1_500, 4))), (19, true, Some((1, 600, 4))));
+    assert_eq!(tell(wire::Level::Penalties, Some((1_600, 2))), (19, true, Some((2, 700, 2))));
+    assert_eq!(tell(wire::Level::Penalties, None), (19, true, None));
+    assert_eq!(tell(wire::Level::Off, Some((1_700, 2))).0, 0);
+}
+
 /// What the server's judge shows all the time.
 #[test]
 fn flags_of_the_server_are_shown() {
     let mut fake = Fake::new();
-    let rules = wire::Rules { flag: wire::Flag::Yellow { ahead: 120.0 }, is_wrong_way: true, outing: wire::Outing::Back { since: 70 } };
+    let rules = wire::Rules { flag: wire::Flag::Yellow { ahead: 120.0 }, is_wrong_way: true, outing: wire::Outing::Back { since: 70 }, can_be_passed: true };
     let news = wire::News {
         connection: 9,
         tick: 1_000,
@@ -337,6 +368,8 @@ fn flags_of_the_server_are_shown() {
     let now = shown(wire::Phase::Race);
     assert!(now.flag == race::Flag::Yellow { ahead: 120.0 } && now.is_wrong_way && now.outing == race::Outing::Back { since: 70 });
     assert!(shown(wire::Phase::Results) == crate::RulesNow::NONE);
+    fake.tell(&board(wire::Phase::Race, &[wire::Fate::Finished { ticks: 9, laps: 3 }]));
+    assert!(fake.online.news(0).race.unwrap().can_be_passed);
 }
 
 /// Without places from the server: those with more laps, then those who were quicker, then who didn't finish.
@@ -344,11 +377,18 @@ fn flags_of_the_server_are_shown() {
 fn results_have_their_order() {
     let mut fake = Fake::new();
     let done = |ticks, laps| wire::Fate::Finished { ticks, laps };
-    let fates = [wire::Fate::Out, done(90_000, 2), wire::Fate::Racing, done(100_000, 3), done(99_000, 3)];
-    fake.tell(&board(wire::Phase::Results, &fates));
+    let black = wire::Fate::Disqualified;
+    let fates = [black, wire::Fate::Out, done(90_000, 2), wire::Fate::Racing, done(100_000, 3), done(99_000, 3)];
+    let mut board = board(wire::Phase::Results, &fates);
+    fake.tell(&board);
     let race = fake.online.news(0).race.unwrap();
     let order: Vec<usize> = race.standings().map(|standing| standing.number).collect();
-    assert_eq!(order, [4, 3, 1, 2, 0]);
+    assert_eq!(order, [5, 4, 2, 3, 1, 0]);
+    // Seconds count too.
+    board.players[5].penalty = 2;
+    fake.tell(&board);
+    assert_eq!(fake.online.news(0).race.unwrap().place(), 6);
+    assert_eq!(fake.online.news(0).race.unwrap().standings().next().unwrap().number, 4);
 }
 
 #[test]

@@ -47,9 +47,9 @@ pub struct Standing {
     pub fate: Fate,
     /// Since the line at the start, and below 0 on the grid.
     pub metres: f64,
-    /// All its penalties together in s. None on a server.
+    /// All its penalties together in s.
     pub penalty: u32,
-    /// Its incident points. None on a server.
+    /// Its incident points.
     pub points: u32,
 }
 

@@ -267,7 +267,7 @@ fn a_bad_server_does_the_game_no_harm() {
 
 fn wild_rules(random: &mut Random) -> wire::Rules {
     let outing = wire::Outing::Back { since: wild(random) };
-    wire::Rules { flag: wire::Flag::Yellow { ahead: 2550.0 }, is_wrong_way: true, outing }
+    wire::Rules { flag: wire::Flag::Yellow { ahead: 2550.0 }, is_wrong_way: true, outing, can_be_passed: true }
 }
 
 fn host_board(random: &mut Random) -> wire::Board {
@@ -288,6 +288,9 @@ fn host_board(random: &mut Random) -> wire::Board {
         timed: random.next() as u32,
         fate: wire::Fate::None,
         ruling: Some(wire::Ruling { tick: wild(random), gained: random.next() as u32 }),
+        penalty: random.next() as u32,
+        points: random.next() as u32,
+        contact: Some(wire::Contact { tick: wild(random), other: random.next() as u8, points: random.next() as u8 }),
     };
     wire::Board {
         name: String::from("Bad"),
@@ -296,7 +299,7 @@ fn host_board(random: &mut Random) -> wire::Board {
         go_at: wild(random),
         laps: random.next() as u32,
         has_contact: true,
-        has_rules: true,
+        level: Level::Warnings,
         has_qualifying: true,
         casters: 0,
         players: (0..12).map(|place| entry(place, random)).collect(),

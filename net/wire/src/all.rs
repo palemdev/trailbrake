@@ -19,12 +19,12 @@ mod text;
 #[cfg(test)]
 mod tests;
 
-pub use board::{Board, Drive, Entry, Fate, Parts, Phase, Ruling, Stage, Values};
+pub use board::{Board, Contact, Drive, Entry, Fate, Parts, Phase, Ruling, Stage, Values};
 pub use car::{car_bytes, car_of, CarBytes, CAR_BYTES};
 pub use content::content_of;
 pub use input::{hands_off, rounded, Block, BLOCK};
 pub use packet::{Inputs, Kept, Margin, News, Other, Own, Play, Proof, Refusal, Role, ToPlayer, ToServer, Wish, BLOCKS};
-pub use rules::{Flag, Outing, Rules};
+pub use rules::{Flag, Level, Outing, Rules};
 pub use text::clean_name;
 
 /// Whether a number that is counted up is after another one, also where they begin again from 0.

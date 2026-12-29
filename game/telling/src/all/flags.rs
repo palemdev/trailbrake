@@ -12,6 +12,9 @@ const STEP: f64 = 50.0;
 /// contact that was just told, in ticks.
 const WARNS: u64 = 5_000;
 
+/// If the race's time goes back by more ticks than that, it is another race. A server's clock can move a little.
+const ANEW: u64 = 1_000;
+
 /// What the driver is told of their incident points. It follows one race after another.
 #[derive(Default)]
 pub struct PointsTold {
@@ -23,17 +26,26 @@ pub struct PointsTold {
     warned: u64,
     /// When it was shown last, if it still is.
     shown_at: Option<u64>,
+    /// The race's time in the last frame.
+    time: u64,
 }
 
 impl PointsTold {
-    /// Once a frame. Gives what to say of a contact, once, or once more if it got worse.
-    pub fn look(&mut self, race: &RaceNow) -> Option<String> {
+    /// Once a frame. Gives what to say of a contact, once, or once more if it got worse. `names` are those of the players of
+    /// a server.
+    pub fn look(&mut self, race: &RaceNow, names: &[(usize, String)]) -> Option<String> {
+        if race.time + ANEW < self.time {
+            // On a server, one race comes after another, and the numbers of the contacts go on.
+            *self = PointsTold { contact: self.contact, ..PointsTold::default() };
+        }
+        self.time = race.time;
         let charge = race.rules.charge.filter(|charge| (charge.number, charge.points) > self.contact)?;
         let What::Contact { other, .. } = charge.what else { return None };
         self.contact = (charge.number, charge.points);
         self.told_until = race.time + WARNS;
         let points = if charge.points == 1 { "point" } else { "points" };
-        let name = name_of(other, race.player);
+        let known = names.iter().find(|(number, _)| *number == other);
+        let name = known.map_or_else(|| name_of(other, race.player), |(_, name)| name.clone());
         Some(format!("Contact with {name}: {} {points}", charge.points))
     }
 
@@ -101,7 +113,7 @@ mod tests {
         let mut told = PointsTold::default();
         let hit = |number: u32, points: u32| Some(Charge { number, time: 0, what: What::Contact { other: 4, speed: 2.0 }, points });
         let off = Some(Charge { number: 2, time: 0, what: What::Off, points: 1 });
-        let mut look = |charge: Option<Charge>| told.look(&race(1, 4, charge));
+        let mut look = |charge: Option<Charge>| told.look(&race(1, 4, charge), &[]);
         assert!(look(None).is_none());
         assert!(look(hit(1, 2)) == Some(format!("Contact with {}: 2 points", name_of(4, 0))) && look(hit(1, 2)).is_none());
         assert!(look(hit(1, 4)).is_some_and(|text| text.ends_with(": 4 points")));
@@ -109,11 +121,28 @@ mod tests {
         assert!(look(off).is_none() && look(hit(2, 2)).is_some() && look(hit(3, 1)).is_some_and(|text| text.ends_with(": 1 point")));
     }
 
+    /// On a server, others have names, and the next race begins with no points.
+    #[test]
+    fn on_a_server_one_race_follows_another() {
+        let mut told = PointsTold::default();
+        let names = [(0, String::from("Anna")), (4, String::from("Ben"))];
+        let hit = |number: u32| Some(Charge { number, time: 0, what: What::Contact { other: 4, speed: 0.0 }, points: 2 });
+        assert!(told.look(&race(90_000, 10, hit(1)), &names) == Some(String::from("Contact with Ben: 2 points")));
+        let mut warns = |time: u64, points: u32, charge: Option<Charge>| {
+            let race = race(time, points, charge);
+            assert!(told.look(&race, &names).is_none());
+            told.banner(&race, false).is_some()
+        };
+        assert!(warns(95_000, 10, hit(1)) && warns(99_990, 10, hit(1)) && warns(99_980, 10, hit(1)) && !warns(100_000, 10, hit(1)));
+        assert!(!warns(0, 0, None) && warns(3_000, 10, None));
+        assert!(told.look(&race(9_000, 10, hit(2)), &names).is_some());
+    }
+
     #[test]
     fn half_of_the_points_show_for_a_while_and_the_black_flag_before_all() {
         let mut told = PointsTold::default();
         let mut shown = |race: &RaceNow, has_rolled_over: bool| {
-            told.look(race);
+            told.look(race, &[]);
             told.banner(race, has_rolled_over).map(|banner| (banner.kind, banner.text))
         };
         assert!(shown(&race(1_000, 9, None), false).is_none());
@@ -126,7 +155,7 @@ mod tests {
         let mut waits = |time: u64, charge: Option<Charge>, flag: Flag| {
             let mut now = race(time, 10, charge);
             now.rules.flag = flag;
-            told.look(&now);
+            told.look(&now, &[]);
             told.banner(&now, false).map(|banner| banner.kind)
         };
         assert!(waits(2_000, Some(hit), Flag::None).is_none() && waits(6_999, Some(hit), Flag::None).is_none());
@@ -135,7 +164,7 @@ mod tests {
         assert!(waits(24_999, Some(hit), Flag::None) == Some(BannerKind::Points) && waits(25_000, Some(hit), Flag::None).is_none());
         let mut told = PointsTold::default();
         let mut now = race(2_000, 10, None);
-        told.look(&now);
+        told.look(&now, &[]);
         let mut kind = |change: &dyn Fn(&mut RulesNow), has_rolled_over: bool| {
             change(&mut now.rules);
             told.banner(&now, has_rolled_over).map(|banner| banner.kind)

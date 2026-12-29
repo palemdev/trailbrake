@@ -10,7 +10,7 @@ use tb_types::{Camera, Lap, LapTimes};
 use timing::Details;
 use track::Track;
 use view::in_window;
-use wire::{clean_name, content_of, Board, Drive, Entry, Phase, Refusal, Role, Stage, MOST_CODE, MOST_NAME, MOST_TEXT};
+use wire::{clean_name, content_of, Board, Drive, Entry, Level, Phase, Refusal, Role, Stage, MOST_CODE, MOST_NAME, MOST_TEXT};
 
 use content::cars::Cars;
 use content::files::stem;
@@ -125,6 +125,9 @@ pub fn lasting(now: &OnlineNow, followed: Option<usize>, next: &str) -> Option<S
     if own.stage == Stage::Watching {
         return Some(format!("You drive as soon as the race is over{and_whom}"));
     }
+    if board.phase == Phase::Race && own.fate == wire::Fate::Disqualified && followed.is_some() {
+        return Some(format!("You were disqualified for too many incident points{and_whom}"));
+    }
     if board.phase == Phase::Race && own.fate == wire::Fate::Out {
         return Some(format!("Your car is out of the race{and_whom}"));
     }
@@ -191,7 +194,11 @@ pub fn table(now: &OnlineNow, race: &Option<RaceNow>) -> Option<Table> {
         1 => Some(String::from("1 broadcasts")),
         casters => Some(format!("{casters} broadcast")),
     };
-    let rules = board.has_rules.then(|| String::from("rules: warnings"));
+    let rules = match board.level {
+        Level::Off => None,
+        Level::Warnings => Some(String::from("rules: warnings")),
+        Level::Penalties => Some(String::from("rules: penalties")),
+    };
     let foot = rules.into_iter().chain(casters).collect::<Vec<_>>().join(", ");
     Some(Table { title: board.name.clone(), note: note(board, now.tick), rows, foot })
 }
@@ -243,15 +250,18 @@ fn race_rows(board: &Board, race: &RaceNow) -> Vec<Row> {
         let Some(entry) = board.player(car.number) else { continue };
         let value = match car.fate {
             Fate::Finished(finish) => {
-                let first = *winner.get_or_insert(finish);
+                // With the penalties, as in the order.
+                let ticks = finish.ticks_with(car.penalty);
+                let (first, first_ticks) = *winner.get_or_insert((finish, ticks));
                 match first.laps.saturating_sub(finish.laps) {
-                    0 if first == finish => clock(finish.ticks),
-                    0 => format!("+{:.3}", finish.ticks.saturating_sub(first.ticks) as f64 * tb_types::DT),
+                    0 if first == finish => clock(ticks),
+                    0 => format!("+{:.3}", ticks.saturating_sub(first_ticks) as f64 * tb_types::DT),
                     1 => String::from("1 lap behind"),
                     laps => format!("{laps} laps behind"),
                 }
             }
-            Fate::Out | Fate::Empty | Fate::Disqualified { .. } => String::from("out"),
+            Fate::Out | Fate::Empty => String::from("out"),
+            Fate::Disqualified { .. } => String::from("black flag"),
             _ if entry.stage == Stage::Away => String::from("away"),
             _ => match leader {
                 None => String::from("leads"),
@@ -259,11 +269,18 @@ fn race_rows(board: &Board, race: &RaceNow) -> Vec<Row> {
             },
         };
         leader = leader.or(Some(car.metres));
+        let mut name = entry.name.clone();
+        if car.penalty > 0 {
+            name.push_str(&format!(" +{} s", car.penalty));
+        }
+        if board.phase == Phase::Results && car.points > 0 {
+            name.push_str(&format!(", {} {}", car.points, if car.points == 1 { "point" } else { "points" }));
+        }
         rows.push(Row {
-            name: entry.name.clone(),
+            name,
             value,
             is_own: car.number == race.player,
-            is_quiet: matches!(car.fate, Fate::Out | Fate::Empty) || entry.stage != Stage::Present,
+            is_quiet: matches!(car.fate, Fate::Out | Fate::Empty | Fate::Disqualified { .. }) || entry.stage != Stage::Present,
         });
     }
     rows
@@ -321,6 +338,9 @@ pub(super) mod tests {
             best_sectors: Splits::NONE,
             timed: 0,
             ruling: None,
+            penalty: 0,
+            points: 0,
+            contact: None,
             fate: wire::Fate::None,
         }
     }
@@ -331,7 +351,7 @@ pub(super) mod tests {
             entry(2, Stage::Present, Some(90_000)),
             entry(5, Stage::Away, Some(80_000)),
         ];
-        Board { name: String::from("Home"), phase, ends, go_at: 0, laps: 1, has_contact: false, has_rules: false, has_qualifying: false, casters: 0, players }
+        Board { name: String::from("Home"), phase, ends, go_at: 0, laps: 1, has_contact: false, level: Level::Off, has_qualifying: false, casters: 0, players }
     }
 
     fn now(board: Board) -> OnlineNow {
@@ -389,6 +409,31 @@ pub(super) mod tests {
         assert!(lasting(&now, None, "R").is_none() && table(&now, &None).is_none());
     }
 
+    /// The times have the penalties in them, as the order has, and in the results everybody's points are beside the name.
+    #[test]
+    fn penalties_and_points_are_in_the_table() {
+        let home = |ticks: u64| Fate::Finished(race::Finish { ticks, past: 0.0, laps: 1 });
+        let cars = [(2, home(99_000), 0, 1), (5, home(98_000), 3, 6), (0, Fate::Disqualified { since: 0 }, 0, 13)]
+            .map(|(number, fate, penalty, points)| session::Standing { number, fate, metres: 0.0, penalty, points });
+        let rows = |phase: Phase| {
+            let race = RaceNow::new(race::Phase::Over, 103_000, 1, 0, &cars);
+            let rows = table(&now(board(phase, Some(5_000))), &Some(race)).unwrap().rows;
+            rows.into_iter().map(|row| format!("{}: {}", row.name, row.value)).collect::<Vec<_>>()
+        };
+        assert!(rows(Phase::Results) == ["P2, 1 point: 1:39.000", "P5 +3 s, 6 points: +2.000", "P0, 13 points: black flag"]);
+        assert!(rows(Phase::Race) == ["P2: 1:39.000", "P5 +3 s: +2.000", "P0: black flag"]);
+    }
+
+    /// While the car is still on the road, the band says it. Then they watch the others.
+    #[test]
+    fn who_has_the_black_flag_watches() {
+        let mut board = board(Phase::Race, None);
+        board.players[0].fate = wire::Fate::Disqualified;
+        let now = now(board);
+        assert!(lasting(&now, None, "R").is_none());
+        assert!(lasting(&now, Some(2), "R").unwrap() == "You were disqualified for too many incident points. This is P2, and R shows the next car");
+    }
+
     #[test]
     fn whoever_broadcasts_reads_it_in_the_corner() {
         let mut now = now(board(Phase::Countdown, Some(9000)));
@@ -398,8 +443,10 @@ pub(super) mod tests {
         let mut empty = board(Phase::Empty, None);
         (empty.players, empty.casters) = (Vec::new(), 2);
         assert!(table(&OnlineNow { board: Some(Arc::new(empty.clone())), ..now.clone() }, &None).unwrap().foot == "2 broadcast");
-        let ruled = Board { has_rules: true, ..empty.clone() };
-        assert!(table(&OnlineNow { board: Some(Arc::new(ruled)), ..now.clone() }, &None).unwrap().foot == "rules: warnings, 2 broadcast");
+        for (level, foot) in [(Level::Warnings, "rules: warnings, 2 broadcast"), (Level::Penalties, "rules: penalties, 2 broadcast")] {
+            let ruled = Board { level, ..empty.clone() };
+            assert!(table(&OnlineNow { board: Some(Arc::new(ruled)), ..now.clone() }, &None).unwrap().foot == foot);
+        }
         now.board = Some(Arc::new(empty));
         assert!(news_for_caster(&now).unwrap().starts_with("Nobody"));
         now.connection = Connection::Lost;

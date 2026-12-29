@@ -1,7 +1,7 @@
 //! Races with rules: what the judge says has to reach the right players. What it goes by has its tests in `sim/stewards`,
 //! and what a race does with it those in `sim/race`.
 
-use wire::{Flag, Outing, Rules};
+use wire::{Fate, Flag, Outing, Rules};
 
 use super::*;
 
@@ -59,10 +59,10 @@ fn whoever_goes_the_wrong_way_is_see_through_for_all() {
 
 #[test]
 fn a_server_without_rules_has_no_judge() {
-    let mut net = started(Net::new(Settings { has_rules: false, ..three_laps() }), CALM);
+    let mut net = started(Net::new(Settings { level: Level::Off, ..three_laps() }), CALM);
     net.seats[1].hands.is_backwards = true;
     net.run(6 * SECOND);
-    assert!(metres(&net, 1) < -25.0 && field(&net).stewards().is_none() && !net.guest(0).board().unwrap().has_rules);
+    assert!(metres(&net, 1) < -25.0 && field(&net).stewards().is_none() && net.guest(0).board().unwrap().level == Level::Off);
     assert!(net.guest(1).rules() == Rules::NONE && !net.guest(1).is_see_through() && solid(&net) > 0.9);
     net.seats[1].is_mute = true;
     net.run(400);
@@ -73,7 +73,7 @@ fn a_server_without_rules_has_no_judge() {
 /// third. Both get the same table, although packets get lost.
 #[test]
 fn a_ruling_reaches_its_player() {
-    let mut net = started(Net::new(three_laps()), STORM);
+    let mut net = started(Net::new(Settings { level: Level::Penalties, ..three_laps() }), STORM);
     for (until, speed, aside) in [(955.0, 22.0, 0.0), (1_240.0, 10.0, 0.0), (2_010.0, 22.0, 0.0), (2_012.0, 22.0, 9.0)] {
         (net.seats[0].hands.speed, net.seats[1].hands.speed, net.seats[1].hands.aside) = (speed, speed, aside);
         net.run_until(50 * SECOND, |net| metres(net, 1) > until);
@@ -87,6 +87,9 @@ fn a_ruling_reaches_its_player() {
     let own = |net: &Net, seat: usize, place: usize| net.guest(seat).board().unwrap().player(place).unwrap().ruling;
     let ruling = own(&net, 1, 1).unwrap();
     assert!(own(&net, 0, 1) == Some(ruling) && own(&net, 0, 0).is_none() && ruling.tick >= net.guest(1).joined_at());
+    // And what it costs.
+    let penalty = race::penalty_for(ruling.gained as f64 * tb_types::DT);
+    assert!(penalty > 0 && (0..2).all(|seat| own_row(&net, seat, 1).penalty == penalty && own_row(&net, seat, 0).penalty == 0));
     // The log says how it came about.
     let Some(Note::OffRoad { account, lap, .. }) = net.notes.iter().find(|note| is_ruling(note)) else { panic!() };
     let measure = account.measure.unwrap();
@@ -177,4 +180,119 @@ fn nothing_goes_over_into_the_next_race() {
     assert!(net.guest(1).board().unwrap().players.iter().all(|entry| entry.ruling.is_none()));
     stall(&mut net, 600);
     assert!(stalls(&net) == [1, 1]);
+}
+
+fn own_row(net: &Net, seat: usize, place: usize) -> &wire::Entry {
+    net.guest(seat).board().unwrap().player(place).unwrap()
+}
+
+/// Berta drives into the back of Anna's car. Both get the points and hear with whom it was, although packets get lost.
+#[test]
+fn a_contact_reaches_both() {
+    let mut net = started(Net::new(three_laps()), STORM);
+    (net.seats[0].hands.speed, net.seats[1].hands.speed) = (6.0, 26.0);
+    (net.seats[0].hands.aside, net.seats[1].hands.aside) = (0.0, 0.0);
+    let is_contact = |note: &Note| matches!(note, Note::Points { other: Some(_), .. });
+    net.run_until(20 * SECOND, |net| net.has_note(is_contact));
+    // Until nothing new comes together with it.
+    net.seats[1].hands.speed = 3.0;
+    net.run(4 * SECOND);
+    for seat in 0..2 {
+        for place in 0..2 {
+            let (row, points) = (own_row(&net, seat, place), field(&net).points().unwrap());
+            let contact = row.contact.unwrap();
+            assert!(contact.other as usize == 1 - place && contact.points >= 2 && row.points == points.of(place) && row.points >= 2);
+            assert!(contact.tick >= net.host.go_at() && contact.tick <= net.host.tick() && row.fate == Fate::Racing);
+        }
+    }
+    let named = |own: &str, whom: &str| {
+        net.has_note(|note| matches!(note, Note::Points { name, other: Some(other), limit: 19, .. } if name == own && other == whom))
+    };
+    assert!(named("Anna", "Berta") && named("Berta", "Anna") && !named("Anna", "Anna"));
+}
+
+/// Berta leaves the road again and again.
+fn wander(net: &mut Net, is_done: impl Fn(&Net) -> bool) {
+    for _ in 0..40 {
+        for aside in [9.0, 0.0] {
+            net.seats[1].hands.aside = aside;
+            net.run(1_700);
+            if is_done(net) {
+                return;
+            }
+        }
+    }
+    panic!("it didn't come to that");
+}
+
+/// With too many points, Berta's race is over, and Anna's goes on. With warnings, the points are only counted.
+#[test]
+fn too_many_points_bring_the_black_flag() {
+    for level in [Level::Warnings, Level::Penalties] {
+        let mut net = started(Net::new(Settings { race_laps: 1, level, ..three_laps() }), ROUGH);
+        (net.seats[0].hands.speed, net.seats[1].hands.speed) = (5.0, 10.0);
+        // Not into Anna.
+        net.seats[0].hands.aside = -2.0;
+        wander(&mut net, |net| field(net).points().unwrap().is_at_limit(1));
+        net.run(300);
+        let row = |net: &Net, seat: usize| own_row(net, seat, 1).clone();
+        assert!((0..2).all(|seat| row(&net, seat).points >= 13));
+        let flags = |net: &Net| net.notes.iter().filter(|note| matches!(note, Note::BlackFlag { name, .. } if name == "Berta")).count();
+        if level == Level::Warnings {
+            assert!(row(&net, 0).fate == Fate::Racing && !field(&net).is_see_through(1) && flags(&net) == 0);
+            continue;
+        }
+        // For 10 s she can get out of the way, and nobody can touch her.
+        assert!((0..2).all(|seat| row(&net, seat).fate == Fate::Disqualified) && flags(&net) == 1);
+        assert!(net.drives(1) && net.guest(1).is_see_through() && solid(&net) <= 0.5);
+        net.seats[1].guest.put_back();
+        net.run_until(11 * SECOND, |net| !net.drives(1));
+        net.run(500);
+        assert!(net.other(0, 1).is_none() && net.drives(0) && net.host.phase() == Phase::Race);
+        // Neither does it help to come back.
+        net.seats[1].guest.put_back();
+        net.seats[1].is_cut = true;
+        net.run(8 * SECOND);
+        net.seats[1].is_cut = false;
+        net.run_until(10 * SECOND, |net| net.is_online(1));
+        net.run(SECOND);
+        assert!(!net.drives(1) && row(&net, 1).fate == Fate::Disqualified && flags(&net) == 1);
+        net.join("Berta again", CALM);
+        net.run(SECOND);
+        assert!(net.is_online(2) && net.stage(2) == Some(Stage::Watching) && !net.drives(2));
+        net.seats[0].hands.speed = 25.0;
+        net.run_until(200 * SECOND, |net| net.host.phase() == Phase::Results);
+        assert!(net.has_note(|note| matches!(note, Note::Result { position: 1, name, is_disqualified: false, .. } if name == "Anna")));
+        assert!(net.has_note(|note| matches!(note, Note::Result { position: 2, name, is_disqualified: true, ticks: None, .. } if name == "Berta")));
+        // In the next practice she drives again, and nothing is left of it.
+        net.run_until(40 * SECOND, |net| net.host.phase() == Phase::Practice && net.drives(1));
+        net.run(400);
+        assert!(row(&net, 0).points == 0 && row(&net, 0).fate == Fate::None && row(&net, 0).contact.is_none());
+    }
+}
+
+/// Two cars lean on each other through the bends, with 150 ms to the server and back. That is no contact that counts, and
+/// it isn't harder on the server than for the players.
+#[test]
+fn leaning_on_each_other_gives_no_points() {
+    let far = Weather { delay: 75_000, jitter: 20_000, lost: 50, twice: 20, late: 0 };
+    let mut net = started(Net::new(three_laps()), far);
+    (net.seats[0].hands.speed, net.seats[1].hands.speed) = (14.0, 22.0);
+    (net.seats[0].hands.aside, net.seats[1].hands.aside) = (2.0, -2.0);
+    net.run_until(60 * SECOND, |net| metres(net, 1) >= metres(net, 0));
+    let mut touching = 0;
+    for time in 0..30 * SECOND {
+        // Side by side.
+        let lead = metres(&net, 0) - metres(&net, 1);
+        (net.seats[0].hands.speed, net.seats[1].hands.speed) = (18.0 - 0.5 * lead, 18.0 + 0.5 * lead);
+        if time == 5 * SECOND {
+            // The cars are 1.74 m wide.
+            (net.seats[0].hands.aside, net.seats[1].hands.aside) = (0.75, -0.75);
+        }
+        net.pass();
+        let between = net.host.state(0).unwrap().chassis.position - net.host.state(1).unwrap().chassis.position;
+        touching += (between.length() < 1.76) as u64;
+    }
+    assert!(touching > 10 * SECOND, "{touching}");
+    assert!((0..2).all(|place| field(&net).points().unwrap().of(place) == 0));
 }

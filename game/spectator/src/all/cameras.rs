@@ -131,6 +131,7 @@ fn camera(track: &Track, values: [f64; 9]) -> Result<Fixed, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tb_types::{Draw, Material};
 
     fn track() -> Track {
         track::parse_track(include_str!("shipped/falkenbruch.track")).unwrap()
@@ -236,7 +237,7 @@ mod tests {
     }
 
     /// A car can touch only what the track's file knows of. So nothing of a `.scene` stands before a wall and lower than cars
-    /// are.
+    /// are. Only the shade at the wall's foot does, flat on the ground.
     #[test]
     fn nothing_beside_a_track_stands_before_a_wall() {
         for (track, scene, _) in shipped() {
@@ -273,8 +274,9 @@ mod tests {
                 let Some(place) = track.place(point, &mut near) else { continue };
                 let [left, right] = track.walls(place.distance);
                 let Some(wall) = (if place.offset > 0.0 { left } else { right }) else { continue };
+                let is_shade = piece.flags == Draw::GLASS && vertex.surface & 0xff == Material::Plain as u32 && height < 0.1;
                 // Boards on a wall are flat, and in a bend it isn't.
-                assert!(place.offset.abs() > wall - 0.2, "at {:.0} m, {:.2} m before the wall", place.distance, wall - place.offset.abs());
+                assert!(is_shade || place.offset.abs() > wall - 0.2, "at {:.0} m, {:.2} m before the wall", place.distance, wall - place.offset.abs());
                 seen += 1;
             }
         }

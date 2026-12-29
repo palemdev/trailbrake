@@ -176,7 +176,7 @@ const int CABIN = 3;
 // While the sun is lower than this, as a sine, trees aren't in the smallest maps if there is the middle one.
 // game/view/src/all/shadows.rs has the same.
 const float LOW_SUN = 0.4226;
-const int MIDDLE = 1;
+const int MIDDLE_MAP = 1;
 
 // How far a place in a map is from its edges: 0 is outside, and 1 where this map alone counts. While the sun is low, a map also
 // ends towards the sun and away from it, long before its sides do.
@@ -189,7 +189,7 @@ float within(vec3 at) {
 // coarse, and the shadows of trees far off are soft.
 float past_trees(vec3 place, vec3 out_of_it) {
     float sum = 0.0, rest = 1.0;
-    for (int map = MIDDLE; map < CABIN && rest > 0.0; map++) {
+    for (int map = MIDDLE_MAP; map < CABIN && rest > 0.0; map++) {
         vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
         float inside = within(at);
         if (inside > 0.0) {
@@ -210,7 +210,7 @@ float sunny(vec3 place, vec3 normal, float facing, int most) {
     // own shadow.
     vec3 out_of_it = normal * (0.5 + 2.0 * sqrt(max(1.0 - facing * facing, 0.0)));
     float sum = 0.0, rest = 1.0;
-    bool is_low = frame.sun.z < LOW_SUN && (int(frame.detail.z) >> MIDDLE & 1) != 0;
+    bool is_low = frame.sun.z < LOW_SUN && (int(frame.detail.z) >> MIDDLE_MAP & 1) != 0;
     for (int i = 0; i < 4; i++) {
         int map = (i + CABIN) % 4;
         if ((int(frame.detail.z) >> map & 1) == 0) {
@@ -221,7 +221,7 @@ float sunny(vec3 place, vec3 normal, float facing, int most) {
         if (inside > 0.0) {
             // The driver sees the cabin's from so near that its edges are smooth at every quality.
             int row = map == CABIN ? max(int(frame.detail.x), 3) : most;
-            bool is_small = map == CABIN || map < MIDDLE;
+            bool is_small = map == CABIN || map < MIDDLE_MAP;
             // The long shadows of a low sun take their time to draw, and this makes up for it.
             float share = sunny_by(map, at, is_low && !is_small ? min(row, 2) : row);
             if (is_low && is_small && share > 0.0) {
@@ -589,11 +589,17 @@ float ragged(float share, vec3 at, float pixel) {
 
 // ---- The screen ------------------------------------------------------------------------------
 
-// Leaves everything below KNEE as it is. What is brighter comes ever closer to 1, and pales a little on the way, so that
+// `fitted` leaves everything below KNEE as it is. What is brighter comes ever closer to 1, and pales a little on the way, so that
 // it keeps its hue instead of being cut off part by part.
 const float KNEE = 0.72;
+// Before that, `display` moves dark and bright apart around the brightness `MIDDLE`, and makes colours a little stronger.
+const float MIDDLE = 0.20;
+const float CONTRAST = 0.22;
+const float VIVID = 1.10;
+// Added to both sides, so that deep shade and dark cabins keep what one sees in them.
+const float DEEP = 0.03;
 
-vec3 display(vec3 light) {
+vec3 fitted(vec3 light) {
     light = max(light, vec3(0.0));
     float peak = max(light.r, max(light.g, light.b));
     if (!(peak > KNEE)) {
@@ -603,6 +609,12 @@ vec3 display(vec3 light) {
     float shown = 1.0 - room * room / (peak - KNEE + room);
     float pale = 1.0 - 1.0 / (0.15 * (peak - shown) + 1.0);
     return mix(light * (shown / peak), vec3(shown), pale);
+}
+
+vec3 display(vec3 light) {
+    light = max(light, vec3(0.0));
+    float bright = dot(light, vec3(0.2126, 0.7152, 0.0722));
+    return fitted(mix(vec3(bright), light, VIVID) * pow((bright + DEEP) / (MIDDLE + DEEP), CONTRAST));
 }
 
 // Half a step of the screen's 8 bits up or down, in a fixed pattern, so that the sky shows no steps.

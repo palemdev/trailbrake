@@ -20,6 +20,9 @@ pub const HEADSET: Id = 204;
 /// The same for the test of the graphics card.
 pub const GRAPHICS_TEST: Id = 203;
 
+/// The same for the page with what lies over the picture, which has `screen_items`.
+pub const SCREEN: Id = 205;
+
 /// How long a new key may take, in seconds.
 const PATIENCE: f64 = 5.0;
 /// Which cell of a control is its button.
@@ -71,7 +74,7 @@ impl Sheet {
         let mut items = Vec::new();
         add_settings(&mut items, self.tab, settings);
         if self.is_demo {
-            items.retain(|item| setting_of(item.id).is_none_or(|setting| !is_only_in_game(setting)));
+            leave_out(&mut items);
         }
         if self.tab == Tab::Display && !self.is_demo {
             let help = "How fast it draws at each quality, and which one suits it. Takes less than a minute on most.";
@@ -171,7 +174,7 @@ impl Sheet {
                     self.waiting = Some(Waiting { control, cell, left: PATIENCE });
                 }
             }
-            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
+            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST | SCREEN) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
             _ => {}
         }
         true
@@ -215,7 +218,11 @@ impl Sheet {
     }
 }
 
-/// The demo has no use for it.
+/// What the demo has no use for.
+fn leave_out(items: &mut Vec<Item>) {
+    items.retain(|item| setting_of(item.id).is_none_or(|setting| !is_only_in_game(setting)));
+}
+
 fn is_only_in_game(setting: Setting) -> bool {
     matches!(
         setting,
@@ -223,6 +230,7 @@ fn is_only_in_game(setting: Setting) -> bool {
             | Setting::Fullscreen
             | Setting::Monitors
             | Setting::Headset
+            | Setting::Players
             | Setting::Attempts
             | Setting::WheelForce
             | Setting::Radar
@@ -245,6 +253,16 @@ pub fn monitor_items(settings: &Settings) -> Vec<Item> {
     items
 }
 
+/// What lies over the picture, in the same way.
+pub fn screen_items(settings: &Settings, is_demo: bool) -> Vec<Item> {
+    let mut items = Vec::new();
+    add_settings(&mut items, Tab::Screen, settings);
+    if is_demo {
+        leave_out(&mut items);
+    }
+    items
+}
+
 /// The seat and the display of whoever wears a headset, in the same way.
 pub fn headset_items(settings: &Settings) -> Vec<Item> {
     let mut items = Vec::new();
@@ -264,6 +282,10 @@ fn add_settings(items: &mut Vec<Item>, tab: Tab, settings: &Settings) {
             if setting == Setting::Headset && settings.present().is_on(Setting::Headset) {
                 let help = "Your seat, and where the display is.";
                 items.push(Item::button(HEADSET, "Seat and display in VR").with_help(help));
+            }
+            if setting == Setting::Ghost {
+                let help = "How large the display is, and what it has: times, map, gauges, radar, mirror and more.";
+                items.push(Item::button(SCREEN, "On the screen").with_help(help));
             }
         }
     }

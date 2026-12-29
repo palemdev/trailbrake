@@ -36,7 +36,7 @@ use crate::worn::Worn;
 use crate::{complain, say};
 use coach::Folder;
 use audio::Volumes;
-use hud::{Banner, Force, Lights, Race, Rival, Sector};
+use hud::{Banner, Force, Lights, Parts, Race, Rival, Sector};
 use input::{Control, Devices};
 use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
@@ -1231,6 +1231,8 @@ impl<'a> Game<'a> {
         }
         self.painter.style.is_mph = now.choice(Setting::SpeedUnit) == 1;
         self.painter.style.has_frame_rate = now.is_on(Setting::FrameRate);
+        self.painter.parts = parts_of(&now);
+        self.painter.size = now.share(Setting::HudSize);
         self.painter.has_radar = now.is_on(Setting::Radar);
         self.painter.has_mirror = now.is_on(Setting::Mirror);
         self.painter.monitors = monitors::of(&now, self.options);
@@ -2240,6 +2242,17 @@ fn race_options(values: &Values) -> RaceOptions {
 /// How warm the tyres of the next new set are.
 pub fn new_tyres(values: &Values) -> NewTyres {
     if values.choice(Setting::NewTyres) == 1 { NewTyres::Cold } else { NewTyres::Warm }
+}
+
+fn parts_of(values: &Values) -> Parts {
+    Parts {
+        has_times: values.is_on(Setting::Times),
+        has_gap: values.is_on(Setting::Gap),
+        has_map: values.is_on(Setting::Map),
+        has_speed: values.is_on(Setting::Speed),
+        has_tyres: values.is_on(Setting::TyreGauge),
+        has_table: values.is_on(Setting::Players),
+    }
 }
 
 fn volumes(values: &Values) -> Volumes {

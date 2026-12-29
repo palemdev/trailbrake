@@ -39,10 +39,15 @@ for spot in 3500:125:370 4000:665:195 4500:460:115 5000:542:195; do
     IFS=: read -r at x y <<< "$spot"
     mouse+=("$at point $x $y" "$((at + 20)) point $((x + 10)) $y" "$((at + 40)) click 1 1" "$((at + 60)) click 1 0")
 done
-printf '%s\n' "${mouse[@]}" "5500 quit 0 0" > "$out/by-mouse.hands"
+# Then keys again: back to the tab of the display, up over its end to "On the screen", the size a step down, and the times off.
+{ printf '%s\n' "${mouse[@]}" "5800 quit 0 0"
+  taps 5200:key:75 5270:key:82 5340:key:82 5410:key:40 5480:key:80 5550:key:81 5620:key:80; } > "$out/by-mouse.hands"
 handed by-mouse --data "$player"
 finish by-mouse 0
 is_set "traction_control = off" "by the mouse"
+is_set "size = 95" "on the page of the display"
+is_set "times = off" "on the page of the display"
+is_set "gap = on" "without a choice"
 engine=$(sed -n 's/^engine = //p' "$player/settings.txt")
 [ "${engine:-0}" -ge 40 ] && [ "${engine:-0}" -le 60 ] || late "the engine is at $engine% after a click in the middle"
 # There is a pointer once the mouse moves, and none for who doesn't use it.

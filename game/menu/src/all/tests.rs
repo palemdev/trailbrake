@@ -340,7 +340,7 @@ fn last_of(page: &Page) -> usize {
 #[test]
 fn everything_is_in_the_window_and_below_a_notice() {
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar, Place::Low] {
         let mut long = full();
         long.place = place;
         long.darkness = 0.0;

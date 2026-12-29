@@ -5,6 +5,7 @@
 //! `Step` where to go on. The car waits as long as any is open, or rolls on with nobody at the wheel on a server.
 
 mod attempts;
+mod display;
 mod end_race;
 mod graphics;
 mod graphics_test;
@@ -56,6 +57,8 @@ pub enum Screen {
     Monitors,
     /// The seat and the display in VR.
     Headset,
+    /// What lies over the picture.
+    Display,
     /// Of the car. `Game::setups` has what is chosen there.
     Setups {
         /// Whether there is a drive to go on with.
@@ -171,6 +174,7 @@ impl Screen {
             Screen::Wheel => game.wheel.desk.page(),
             Screen::Monitors => monitors::page(game),
             Screen::Headset => headset::page(game),
+            Screen::Display => display::page(game),
             Screen::Setups { is_driving } => setups::page(*is_driving, game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(game),
@@ -199,6 +203,7 @@ impl Screen {
             Screen::Wheel => wheel::answer(answer, game),
             Screen::Monitors => monitors::answer(answer, game),
             Screen::Headset => headset::answer(answer, game),
+            Screen::Display => display::answer(answer, game),
             Screen::Setups { .. } => setups::answer(answer, game),
             Screen::Stopped => stopped::answer(answer, game),
             Screen::Quit => quit::answer(answer),
@@ -361,9 +366,9 @@ impl Pages {
         self.stack.top().is_some_and(|screen| matches!(screen, Screen::Monitors | Screen::Headset))
     }
 
-    /// Whether the player chooses where the display is.
+    /// Whether the player chooses where the display is, or what it has.
     pub fn shows_display(&self) -> bool {
-        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Headset))
+        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Headset | Screen::Display))
     }
 
     /// Another track takes the place of the present one, while the start screen stays. What is held down doesn't repeat then.

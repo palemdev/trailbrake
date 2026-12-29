@@ -120,6 +120,7 @@ fn wheel_at(x: f64, y: f64) -> Wheel {
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     }
 }
 

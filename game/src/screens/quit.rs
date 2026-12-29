@@ -9,8 +9,15 @@ const QUIT: Id = 2;
 
 pub(super) fn page(game: &Game) -> Page {
     let items = vec![Item::button(STAY, "Stay"), Item::button(QUIT, "Quit")];
+    let text = if game.is_weekend_on() {
+        "The race weekend ends without a result."
+    } else if game.is_race_on() {
+        "The race ends without a result."
+    } else {
+        ""
+    };
     Page {
-        text: String::from(if game.is_race_on() { "The race ends without a result." } else { "" }),
+        text: String::from(text),
         place: Place::Centre,
         is_sudden: true,
         back: Some(String::from("Stay")),

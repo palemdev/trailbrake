@@ -26,6 +26,8 @@ const ATTEMPTS: Id = 13;
 const FASTER: Id = 14;
 const SLOWER: Id = 15;
 const AGENT: Id = 16;
+const END_QUALIFYING: Id = 17;
+const END_RACE: Id = 18;
 /// What the two change at the start of an exercise, in m/s: 5 km/h, or 3 mph.
 const STEPS: [f64; 2] = [5.0 / KMH_PER_M_S, 3.0 * 1.609344 / KMH_PER_M_S];
 
@@ -44,6 +46,9 @@ impl Pause {
         }
         if game.is_racing() {
             return self.page_of_race(game);
+        }
+        if game.is_qualifying() {
+            return self.page_of_qualifying(game);
         }
         if game.is_practising() {
             return self.page_of_practice(game);
@@ -78,6 +83,32 @@ impl Pause {
             is_sudden: self.is_sudden,
             back: Some(String::from("Continue")),
             ..side("Paused", items)
+        }
+    }
+
+    /// The car stays as it is, and nothing is practised.
+    fn page_of_qualifying(&self, game: &Game) -> Page {
+        let again = if game.is_on_a_lap() { "Uses up the lap that you are on." } else { "Back to the start. It costs no lap now." };
+        let why_not = if game.laps.has_drive() { None } else { Some(String::from("This drive has only just begun.")) };
+        let mut items = vec![
+            Item::button(CONTINUE, "Continue"),
+            Item::button(AGAIN, "Start again").with_help(again),
+            Item::button(RECOVER, "Back on the track").with_help("Where the car was last on the road. This lap won't count."),
+            Item::button(END_QUALIFYING, "End qualifying").with_help("Your best lap counts."),
+            laps::entry(LAPS),
+            Item { why_not, ..Item::button(WATCH, "Watch this drive") },
+            Item { why_not: Some(String::from("Not during qualifying.")), ..setups::entry(SETUP, game) },
+            Item::button(SETTINGS, "Settings"),
+            Item::button(START_SCREEN, "Start screen").with_help("Ends the race weekend."),
+            Item::button(QUIT, "Quit"),
+        ];
+        add_force(&mut items, game);
+        items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
+        Page {
+            subtitle: game.title(),
+            is_sudden: self.is_sudden,
+            back: Some(String::from("Continue")),
+            ..side("Qualifying paused", items)
         }
     }
 
@@ -155,15 +186,19 @@ impl Pause {
     /// Laps don't count in a race, and nobody changes their car on the way.
     fn page_of_race(&self, game: &Game) -> Page {
         let why_not = Some(String::from("Not during a race."));
+        let is_weekend = game.weekend.is_some();
         let mut items = vec![
             Item::button(CONTINUE, "Continue"),
             Item::button(AGAIN, "Start again").with_help("Another race, from the grid."),
             Item::button(RECOVER, "Back on the track").with_help("You wait beside it until there is room for you."),
             Item { why_not, ..setups::entry(SETUP, game) },
             Item::button(SETTINGS, "Settings"),
-            Item::button(START_SCREEN, "Start screen").with_help("Ends this race."),
+            Item::button(START_SCREEN, "Start screen").with_help(if is_weekend { "Ends the race weekend." } else { "Ends this race." }),
             Item::button(QUIT, "Quit"),
         ];
+        if is_weekend {
+            items.insert(3, Item::button(END_RACE, "End the race").with_help("Back to the weekend, where you can change the setup and race again."));
+        }
         add_force(&mut items, game);
         items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
         Page {
@@ -197,7 +232,14 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
         Answer::Chosen(CONTINUE) => Step::Drive(None),
         Answer::Chosen(AGAIN) if game.is_race_on() => Step::Open(Screen::EndRace(end_race::Next::Race)),
         Answer::Chosen(AGAIN) if game.is_racing() || game.is_show() => race_again(game),
+        Answer::Chosen(AGAIN) if game.is_on_a_lap() => Step::Open(Screen::EndRace(end_race::Next::Lap)),
         Answer::Chosen(AGAIN) => Step::Drive(Some(Command::Reset)),
+        Answer::Chosen(END_QUALIFYING) => match &game.weekend {
+            Some(weekend) if weekend.is_on_a_lap() || weekend.laps_left() > 0 => Step::Open(Screen::EndRace(end_race::Next::Qualifying)),
+            _ => Step::Weekend,
+        },
+        Answer::Chosen(END_RACE) if game.is_race_on() => Step::Open(Screen::EndRace(end_race::Next::Weekend)),
+        Answer::Chosen(END_RACE) => Step::Weekend,
         Answer::Chosen(FORCE) => {
             game.wheel.unlock(&game.session);
             Step::Stay

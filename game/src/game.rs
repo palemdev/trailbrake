@@ -2,6 +2,7 @@
 //! set. The pages work on it, and the loop in `play.rs` drives it.
 
 mod agent;
+mod weekend;
 
 use crate::bodywork::{Models, Problem};
 use crate::cameras::{self, Fixed};
@@ -17,12 +18,13 @@ use crate::options::Options;
 use crate::paint::Paints;
 use crate::places::{same_place, Place};
 use crate::practice::{self, Diary};
+use content::qualifying::Qualifying;
 use crate::painter::{graphics, Look, Painted, Painter, Seen, Told, Watch};
-use crate::racing::{self, GridPlace, Prepared, RaceOptions, Ring};
+use crate::racing::{self, Field, GridPlace, Prepared, RaceOptions, Ring};
 use crate::recording::{self, Label, Writer};
 use crate::rumble::Rumble;
 use crate::servers::Servers;
-use crate::results::title_of;
+use crate::results::{rows, title_of};
 use crate::screens::Shown;
 use crate::sound::Sound;
 use crate::standings::Standings;
@@ -56,9 +58,11 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use store::Store;
+use tape::{Header, Place as Seating};
 use tb_backend::{Backend, Error, MouseMode, Stats};
 use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, DT};
 use view::{Ghost, Tripod};
+use ::weekend::Weekend;
 use wire::{content_of, Phase as OnlinePhase};
 
 /// How long the end waits for the settings to be saved, and then for all other files.
@@ -247,6 +251,12 @@ pub struct Game<'a> {
     rings: Vec<(usize, Ring)>,
     /// The opponents' car, once there was one that isn't the player's.
     rivals: Option<CarInfo>,
+    /// Until it ends, through all of its drives.
+    pub weekend: Option<Weekend>,
+    /// What its races are like, and how much of the grip each opponent uses. Both are fixed when it begins.
+    weekends_race: Option<(RaceOptions, Vec<f64>)>,
+    /// The laps of its qualifying, while the opponents still drive them.
+    rivals_laps: Option<Qualifying>,
     /// How many races there were.
     races: u64,
     /// Of all sessions before this one.
@@ -398,6 +408,9 @@ impl<'a> Game<'a> {
             others: Vec::new(),
             rings: Vec::new(),
             rivals: None,
+            weekend: None,
+            weekends_race: None,
+            rivals_laps: None,
             races: 0,
             timing: Timing::NONE,
             label,
@@ -834,6 +847,12 @@ impl<'a> Game<'a> {
     pub fn prepare_race(&mut self) -> bool {
         match self.prepared() {
             Ok(prepared) => {
+                self.end_race_of_weekend();
+                if let Some(weekend) = &mut self.weekend {
+                    weekend.begin_race();
+                    self.say_who_qualified();
+                    weekend::say_grid(&prepared.header);
+                }
                 self.next = Some(Next::Race(Box::new(prepared)));
                 true
             }
@@ -895,9 +914,19 @@ impl<'a> Game<'a> {
 
     fn prepared(&mut self) -> Result<Prepared, String> {
         let at = self.read_ring()?;
-        let seed = self.next_seed();
         let own = Worn::of(&self.setups.dressed())?;
-        self.rings[at].1.prepare(&race_options(self.settings.present()), &own, new_tyres(self.settings.present()), seed, &self.options.name)
+        let new_tyres = self.next_tyres();
+        let (race, field, seed) = match (&mut self.weekend, &self.weekends_race) {
+            (Some(weekend), Some((race, shares))) => {
+                let grid = weekend.grid().ok_or("the opponents are still driving their laps")?;
+                (*race, Field { shares: shares.clone(), grid }, weekend.race_seed())
+            }
+            _ => {
+                let (race, seed) = (race_options(self.settings.present()), self.next_seed());
+                (race, race.field(seed), seed)
+            }
+        };
+        self.rings[at].1.prepare(&race, field, &own, new_tyres, seed, &self.options.name)
     }
 
     /// The old session stops completely before the new one starts.
@@ -913,7 +942,7 @@ impl<'a> Game<'a> {
         self.laps.change_session();
         let last = self.session.read().latest.epoch;
 
-        self.new_tyres = new_tyres(self.settings.present());
+        self.new_tyres = self.next_tyres();
         self.is_race = matches!(next, Next::Race(_));
         self.is_show = matches!(next, Next::Show(_));
         self.watching.forget_cars();
@@ -1354,6 +1383,9 @@ impl<'a> Game<'a> {
             Command::Practise if self.is_online || self.joins().is_some() => {
                 self.say_that_it_stays("You can't practise a piece of the track on a server");
             }
+            Command::Practise if self.weekend.is_some() => {
+                self.say_that_it_stays("You can't practise a piece of the track during qualifying");
+            }
             Command::Practise => self.session.practise(),
             Command::NextCamera if self.has_guest => self.painter.next_angle_on_guest(),
             Command::NextCamera => {
@@ -1368,6 +1400,9 @@ impl<'a> Game<'a> {
             Command::ReloadCar if self.is_online || self.joins().is_some() => {
                 let text = String::from("On a server, everybody drives the same car");
                 self.notice.show(self.painter.hud(), text, SHORT);
+            }
+            Command::ReloadCar if self.weekend.is_some() => {
+                self.say_that_it_stays("The car stays as it is until the race weekend is over");
             }
             Command::ReloadCar if self.is_practising() => {
                 self.say_that_it_stays("The car stays as it is until the exercise is over");
@@ -1499,6 +1534,7 @@ impl<'a> Game<'a> {
         self.painter.quality = stats.quality();
         self.session.take_notes(&mut self.notes);
         log_laps(&self.notes);
+        self.follow_weekend(frame_time, reading.phase == Phase::Running);
         self.practice = reading.practice;
         self.notice_practice();
         self.follow_agent(frame_time);
@@ -1714,7 +1750,7 @@ impl<'a> Game<'a> {
 
     /// A car that waits for its first drive already has tyres, and gets others by beginning anew.
     fn follow_new_tyres(&mut self, is_before_drive: bool) {
-        let new_tyres = new_tyres(self.settings.present());
+        let new_tyres = self.next_tyres();
         if new_tyres == self.new_tyres {
             return;
         }
@@ -2068,7 +2104,10 @@ impl<'a> Game<'a> {
                 ghost: own.ghost.filter(|_| has_ghost).map(|(car, there)| self.ghost(reading, car, there)),
                 others: &self.others,
                 names: &self.players,
-                table: self.online.as_ref().and_then(|now| online::table(now, &reading.race)),
+                table: match &self.weekend {
+                    Some(weekend) => weekend.table(),
+                    None => self.online.as_ref().and_then(|now| online::table(now, &reading.race)),
+                },
                 aids,
                 practice,
                 followed,

@@ -4,6 +4,7 @@
 //! `Cars::rivals_of` says. The player's own has their setup besides.
 
 use crate::files;
+use crate::qualifying::Qualifying;
 use crate::worn::Worn;
 use driver::Origin;
 use racecraft::{field_of, Circuit, Contest, Seat, Start, Tyres};
@@ -16,6 +17,7 @@ use tape::{CircuitFiles, Header, Place};
 use track::Track;
 
 /// What a race is like.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RaceOptions {
     pub opponents: usize,
     pub laps: u32,
@@ -31,6 +33,26 @@ pub enum GridPlace {
     Back,
     Middle,
     Front,
+}
+
+/// Who takes part, and where they start.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    /// Of the tyres' grip that each opponent uses. The first one has the number 1.
+    pub shares: Vec<f64>,
+    /// The numbers of the cars from the front to the back. The player has the number 0.
+    pub grid: Vec<usize>,
+}
+
+impl RaceOptions {
+    /// Of a single race. The same seed gives the same one.
+    pub fn field(&self, seed: u64) -> Field {
+        Field { shares: self.shares(seed), grid: grid_of(self.opponents, self.grid) }
+    }
+
+    pub fn shares(&self, seed: u64) -> Vec<f64> {
+        field_of(self.strength, self.opponents, seed)
+    }
 }
 
 /// The track with all that the opponents need of it, for one car. All races of a game with that car use the same one.
@@ -91,9 +113,11 @@ impl Ring {
         self.begin(race, &start)
     }
 
+    /// The strength and the place at the start in `race` mean nothing, since `field` has both.
     pub fn prepare(
         &self,
         race: &RaceOptions,
+        field: Field,
         own: &Worn,
         new_tyres: NewTyres,
         seed: u64,
@@ -101,11 +125,10 @@ impl Ring {
     ) -> Result<Prepared, String> {
         let own = own.file.clone().ok_or("the car's file is too long")?;
         let mut places = vec![Place::Person(own)];
-        places.extend(field_of(race.strength, race.opponents, seed).into_iter().map(Place::Driver));
-        let grid = grid_of(race.opponents, race.grid);
+        places.extend(field.shares.into_iter().map(Place::Driver));
         let header = Header {
             circuit: self.files.clone(),
-            grid,
+            grid: field.grid,
             places,
             laps: race.laps,
             tyres: tyres(new_tyres),
@@ -115,6 +138,11 @@ impl Ring {
         };
         let start = header.start().ok_or("the car can't be read")?;
         Ok(Prepared { contest: self.begin(race, &start)?, header })
+    }
+
+    /// The opponents with these shares of the grip begin to drive their laps of qualifying, on a thread of their own.
+    pub fn start_qualifying(&self, shares: &[f64], new_tyres: NewTyres, seed: u64) -> Qualifying {
+        Qualifying::start(&self.circuit, shares, tyres(new_tyres), seed)
     }
 
     fn begin(&self, race: &RaceOptions, start: &Start) -> Result<Contest, String> {
@@ -130,7 +158,7 @@ fn tyres(new_tyres: NewTyres) -> Tyres {
     }
 }
 
-/// The numbers of the cars from the front to the back. The player has the number 0.
+/// As in `Field`.
 fn grid_of(opponents: usize, place: GridPlace) -> Vec<usize> {
     let mut grid: Vec<usize> = (1..=opponents).collect();
     let ahead = match place {

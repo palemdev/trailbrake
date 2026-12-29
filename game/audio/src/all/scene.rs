@@ -84,6 +84,8 @@ pub struct Tyre {
     pub ribs: f64,
     /// How many it crosses in a second.
     pub rib_rate: f64,
+    /// How strong the bumps of the asphalt are, from 0 to 1.
+    pub bumps: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -170,6 +172,7 @@ impl Tyre {
             gravel: is(SurfaceKind::Gravel),
             ribs,
             rib_rate: clamp_finite(wheel.ribs.rate, 0.0, FASTEST / 0.4),
+            bumps: clamp_finite(wheel.bumps, 0.0, 1.0),
         }
     }
 
@@ -193,6 +196,7 @@ impl Tyre {
             grass: blend(self.grass, other.grass, share),
             gravel: blend(self.gravel, other.gravel, share),
             ribs: blend(self.ribs, other.ribs, share),
+            bumps: blend(self.bumps, other.bumps, share),
             rib_rate,
         }
     }

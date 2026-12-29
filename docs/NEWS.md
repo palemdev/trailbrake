@@ -2,6 +2,16 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
+## Bumps in the road, and an evening sun
+
+- **The road isn't smooth any more.** Each track has small bumps in its asphalt, and they differ from place to place: the Falkenbruchring is rough in the forest and smooth in the stadium, the Rabenkamm is a worn mountain road, and the Möwenkai goes from a smooth quay into a rough old town.
+- **A steering wheel lets you feel them.** If it's too much, turn down the strength of the wheel in the settings. Everybody else hears them: the tyres sound rougher on a rougher road.
+- **Choose the time of day** on the start screen: morning, midday, afternoon or evening. Only the light changes, not the grip or the opponents. On a server it is always afternoon.
+- **Your best times and ghosts start again,** since every lap is a little different now.
+- Everybody needs the new version to play together, servers too.
+
+I'd like to know: how does it feel in your steering wheel, and what kind of wheel is it? Is any place too rough or too smooth? And do you see your braking points against the evening sun?
+
 ## Practise a corner, points for contact, and VR as an experiment
 
 - **Practise a corner again and again.** When you drive alone, press X, or A on the gamepad, a little before you brake, and again after the corner. Each attempt begins in the moving car, against your best one. You can also pick a piece of a recent lap that you watch.

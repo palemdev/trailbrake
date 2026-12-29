@@ -1,6 +1,6 @@
 # Day and night
 
-Status: a plan of 2026-12-28, which the owner asked for. It rests on a throwaway trial that drew and measured all three tracks by day, in the evening and at night. The owner took the first three decisions in section 8 that day: the whole cycle, a low sun that may stand ahead, and an evening that draws no slower than the afternoon. The other three stand as recommended. **Step 1 is built** on the branch `day-night`, and waits for the owner's drive in the evening. Section 5 says what it found.
+Status: a plan of 2026-12-28, which the owner asked for. It rests on a throwaway trial that drew and measured all three tracks by day, in the evening and at night. The owner took the first three decisions in section 8 that day: the whole cycle, a low sun that may stand ahead, and an evening that draws no slower than the afternoon. The other three stand as recommended. **Step 1 is built.** The owner drove with it on 2026-12-29 and likes it. Section 5 says what it found.
 
 ## Overview
 
@@ -188,14 +188,14 @@ In practice it is always the hour of `time`. In the race the clock runs from the
 
 ### Room in the game's own crate
 
-`game/src` has all of the 10,000 lines that `tools/check_packages.py` allows. Step 1 found room by moving `Middle`, the part of the window for the display, into `game/view`. Step 2 needs more, from the branch `practice-goals`, which takes out about 400, or by moving the table of places in `game/src/looks.rs` into a crate below.
+`tools/check_packages.py` allows 10,000 lines in `game/src`. Step 1 needed all of them and moved `Middle`, the part of the window for the display, into `game/view`. Since race weekends moved the options into `game/starting`, there are about 500 free, which should do for step 2.
 
 ### Other work that it meets
 
 | Work | Where they meet |
 |---|---|
 | Practice goals | `game/src`, and exercises, where the clock stands |
-| Race weekends (a plan) | A weekend could have its race in the evening or at night. For now all its parts begin at the chosen hour. Both plans change the phases and `server.txt`, so whoever comes second merges. |
+| Race weekends | A weekend could have its race in the evening or at night. For now all its parts begin at the chosen hour. Both plans change the phases and `server.txt`, so whoever comes second merges. |
 | Placing the display (a plan) | Nothing. The hour isn't on the display while one drives. |
 
 ## 5. Steps
@@ -235,7 +235,7 @@ In the first round at 15:00 other views had outliers of up to 2.44 ms, which did
 - **The lowest quality keeps its trees in the smallest map.** It has no middle one.
 - **The ground throws shadows** into the largest map below 25°, so hills hide the sun on the Rabenkamm. It cost nothing that one could measure.
 - **The glow round a low sun has a formula of its own,** without the edge over the sea.
-- **No limit for the sun's mirror image was needed.** Kerbs, lines and boards stay clear against the sun in the pictures of all three tracks. The owner's drive has to confirm it.
+- **No limit for the sun's mirror image was needed.** Kerbs, lines and boards stay clear against the sun in the pictures of all three tracks.
 - **On a server it is 15:00 for all** until step 4, whatever somebody has chosen.
 
 ## 6. Checks

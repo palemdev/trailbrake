@@ -179,9 +179,9 @@ fn a_server_waits_a_minute_for_the_only_player() {
     net.run_until(70 * SECOND, |net| net.host.phase() == Phase::Empty);
 }
 
-/// Who leaves on purpose has no lap when somebody comes, and nobody waits for them.
+/// Who leaves on purpose has no lap when somebody comes, and nobody waits for them. Who is only lost has it.
 #[test]
-fn who_leaves_has_no_lap_any_more() {
+fn only_who_leaves_has_no_lap_any_more() {
     let mut net = begun(&["Anna", "Berta", "Clara"]);
     give_lap(&mut net, 2, 50_000);
     net.seats[2].guest.leave();
@@ -190,6 +190,13 @@ fn who_leaves_has_no_lap_any_more() {
     let late = net.join("Dora", CALM);
     net.run(SECOND);
     assert!(net.drives(late) && best(&net, late).is_none() && net.player(late).unwrap().is_apart);
+    // Berta is lost in qualifying, and back in the countdown, which the others have begun without her.
+    give_lap(&mut net, 1, 50_000);
+    cut(&mut net, 1);
+    make_ready(&mut net);
+    net.run_until(300, |net| net.host.phase() == Phase::Countdown);
+    mend(&mut net, 1);
+    assert!(net.host.phase() == Phase::Countdown && best(&net, 1) == Some(50_000));
 }
 
 /// Anna is on a lap that counts when the time is up, but she has said that she is ready.

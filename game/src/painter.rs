@@ -1,7 +1,7 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
 use caption::{Captions, Choice, Graphic, Story};
-use hud::{Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Practice, Race, RaceView, Style, Table};
+use hud::{Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Parts, Practice, Race, RaceView, Style, Table};
 use math::{UP, Vec3, ZERO};
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
@@ -73,6 +73,11 @@ pub struct Painter {
     posts: Vec<Post>,
     /// Of every display.
     pub style: Style,
+    /// What the player wants to see of the display, and how large it is: 1 as it was made. A headset has another size.
+    pub parts: Parts,
+    pub size: f64,
+    /// A page is open. It has the notice then, also while the car rolls on behind it.
+    pub is_behind_page: bool,
     /// The player wants to see the radar.
     pub has_radar: bool,
     /// The same for the mirror, which is there as long as there are other cars.
@@ -136,6 +141,9 @@ impl Painter {
             outline: Vec::new(),
             posts: Vec::new(),
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
+            parts: Parts::ALL,
+            size: 1.0,
+            is_behind_page: false,
             has_radar: true,
             has_mirror: true,
             monitors: None,
@@ -353,6 +361,10 @@ impl Painter {
         look.hud.set_automatic(seen.is_automatic);
         look.hud.set_force(seen.force);
         look.hud.set_style(&self.style);
+        look.hud.set_parts(self.parts);
+        // The bar of whoever watches a lap is as wide as what is free between the gauges.
+        let most = if is_guest { 1.0 } else { f64::INFINITY };
+        look.hud.set_size(if self.head.is_some() { 1.0 } else { self.size.min(most) });
         look.hud.set_table(seen.table.clone());
         // Viewers have the graphics in its place.
         let is_told = seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());
@@ -390,7 +402,8 @@ impl Painter {
             }
             None => {
                 self.captions.forget();
-                if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() }
+                let phase = if self.is_behind_page { Phase::Paused } else { *phase };
+                if seen.has_display { look.hud.quads(latest, phase, frames_per_second, size) } else { Vec::new() }
             }
         };
         Painted { picture, quads }

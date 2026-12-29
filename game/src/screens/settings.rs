@@ -2,7 +2,7 @@
 
 use super::{plain, Screen, Step};
 use crate::game::Game;
-use ::settings::{Sheet, GRAPHICS_TEST, HEADSET, MONITORS, WHEEL};
+use ::settings::{Sheet, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
 use menu::{Answer, Page};
 
 pub(super) fn page(sheet: &Sheet, game: &Game) -> Page {
@@ -22,6 +22,9 @@ pub(super) fn answer(sheet: &mut Sheet, answer: &Answer, game: &mut Game) -> Ste
     }
     if *answer == Answer::Chosen(HEADSET) {
         return Step::Open(Screen::Headset);
+    }
+    if *answer == Answer::Chosen(SCREEN) {
+        return Step::Open(Screen::Display);
     }
     if *answer == Answer::Chosen(GRAPHICS_TEST) {
         return if game.why_no_graphics_test().is_none() { Step::Open(Screen::GraphicsTest) } else { Step::Stay };

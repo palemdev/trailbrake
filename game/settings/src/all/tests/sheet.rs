@@ -1,5 +1,5 @@
-use super::super::sheet::{HEADSET, MONITORS};
-use super::super::{change, headset_items, monitor_items, race_items, Names, Setting, Settings, Sheet};
+use super::super::sheet::{HEADSET, MONITORS, SCREEN};
+use super::super::{change, headset_items, monitor_items, race_items, screen_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -93,12 +93,14 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
             }
         }
     }
-    // Those of a race have a page of their own, and so have the measures of three monitors and the headset.
-    for item in race_items(&settings).into_iter().chain(monitor_items(&settings)).chain(headset_items(&settings)) {
+    // Those of a race have a page of their own, and so have the measures of three monitors, the headset and the display.
+    let pages = [race_items(&settings), monitor_items(&settings), headset_items(&settings), screen_items(&settings, false)];
+    for item in pages.into_iter().flatten() {
         let before = settings.clone();
         let answer = match &item.kind {
             Kind::Choice { options, at } => Answer::Picked(item.id, (at + 1) % options.len()),
             Kind::Slider { value, step, .. } => Answer::Moved(item.id, value - step),
+            Kind::Switch(is_on) => Answer::Switched(item.id, !is_on),
             _ => panic!(),
         };
         seen += 1;
@@ -150,7 +152,12 @@ fn the_demo_has_only_what_works_on_a_page() {
         }
         counts.push(page(&whole, &settings).items.len() - own.len());
     }
-    assert!(counts == [1, 9, 0, 6]);
+    assert!(counts == [1, 4, 0, 6]);
+    // The page of the display goes by the same.
+    let labels: Vec<String> = screen_items(&settings, true).into_iter().map(|item| item.label).collect();
+    assert!(labels == ["Size", "Times and places", "Gap to the ghost", "Map", "Speed, gear and pedals", "Tyres and load", "Frame rate"]);
+    // The caller opens it.
+    assert!(!demo.answer(&Answer::Chosen(SCREEN), &mut standard(), false));
 }
 
 #[test]

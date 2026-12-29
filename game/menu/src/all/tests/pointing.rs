@@ -446,7 +446,7 @@ fn every_item_can_be_reached_in_every_window() {
     mixed.items.push(item(7, Kind::Cells(vec![String::from("W"), String::from("Up arrow"), String::from("-")])));
     mixed.items.push(Item::text("A line to read at the end of it all."));
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar, Place::Low] {
         pages.push(Page { place, ..full() });
         pages.push(Page { place, tabs: tabs.clone(), text: String::from("It says something."), ..mixed.clone() });
         pages.push(Page { place, tabs: tabs.clone(), ..long(30) });

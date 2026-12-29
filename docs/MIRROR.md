@@ -47,7 +47,7 @@ In units of the design, which are pixels in a window 1080 high.
 | Left and right | As in a real mirror: a car on your left is on the left |
 | The player's own car | Not in it, so nothing is in the way. Its shadow on the road stays. |
 | Shown | While you drive or watch a race or a server with other cars on the track. Not on pages, in the pause, for a camera beside the track, or from above. |
-| Switch | "Show the mirror" under Settings, Display, below the radar. On at first. |
+| Switch | "Mirror" under Settings, Display, On the screen, below the radar. On at first. |
 
 How it gets on with the rest of the display:
 

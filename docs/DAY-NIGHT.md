@@ -227,7 +227,7 @@ RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. Where there 
 
 `main` was measured in an earlier run, before the bumps in the asphalt. Single views have outliers of 0.1 to 0.3 ms now and then, which don't come back in the next round: one at 18:00 on the Falkenbruchring was 2.58. The usual image of a lap takes as long at 18:00 as at 15:00 on the Falkenbruchring and the Rabenkamm, within 0.02 ms, and 0.03 ms longer on the Möwenkai.
 
-**Still open:** the slowest view of the Möwenkai is 0.05 ms slower at 18:00 than at 15:00, as long shadows of houses take their time. Leaving houses further than 25 m away out of the smallest map saved 0.01 ms, so that isn't in. 18:42, which one can't choose yet, took 1.96 there. Step 3 has to look at it.
+**An exception for the Möwenkai:** its slowest view is 0.03 to 0.05 ms slower at 18:00 than at 15:00, as long shadows of houses take their time. The owner accepted that on 2026-12-29. Leaving houses further than 25 m away out of the smallest map saved 0.01 ms, so that isn't in. 18:42, which one can't choose yet, took 1.96 there. Step 3 has to look at it.
 
 - **The low sun was dear because of the trees round the car.** Up to 47 of them threw a shadow into the map of 16 m, each over all of it. With a mere limit to the nearest ones, shadows were missing beside the car, and would have jumped while driving.
 - **So trees are only in the larger maps while the sun is lower than 25°,** and near the car the shader looks into both. Their shadows are a little softer there. Behind the two nearest trees of each strip of 8 m, the flat shapes for afar throw the shadow.

@@ -76,8 +76,8 @@ pub(super) const LIGHTS_BOTTOM: f64 = MARGIN + LIGHTS_HEIGHT;
 const ASIDE: f64 = 430.0;
 const ARROW: f64 = 30.0;
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, has_arrows: bool, scale: f64) {
-    panel(canvas, view, times, scale);
+/// All but the panel at the top left.
+pub(super) fn draw(canvas: &mut Canvas<'_>, view: &RaceView, has_arrows: bool, scale: f64) {
     if view.is_see_through {
         see_through(canvas, height(view), scale);
     }
@@ -122,7 +122,7 @@ fn points((points, limit): (u32, u32)) -> (String, Colour) {
     (format!("{}/{}", points.min(999), limit.min(999)), if points.saturating_mul(2) >= limit { AMBER } else { INK })
 }
 
-fn panel(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, scale: f64) {
+pub(super) fn panel(canvas: &mut Canvas<'_>, view: &RaceView, times: Option<&LapTimes>, scale: f64) {
     let grid = Grid { x: scale * MARGIN, y: scale * MARGIN, scale };
     canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, height(view)), scale * CORNER, PANEL);
     let (left, right) = (grid.across(PAD), grid.across(laps::WIDTH - PAD));

@@ -25,12 +25,12 @@ The page `drive.html`, on which one drives in the browser, is there once `tools/
 
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
 
-**For the release after `0b8aac8`,** the texts are on the branch `website-release`: race weekends, the time of day, the racing line, a wet track, and tracks of other players. It is merged only after that release, since the page tells only of what people can download. The order:
+**With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `892679b4` of 2026-12-29. The order:
 
-1. Merge no change to the game after the release until the website is online, since the demo is built from the website's commit.
-2. Film again what shows the new look: the film at the top, the pictures of the tracks, `f-hours.mp4` and `f-line.mp4`. Measure the RTX 3080's times again. Both done on 2026-12-29, with `8605e007`.
+1. Film again what looks different, and measure the RTX 3080's times again if the drawing has changed.
+2. After the release, merge no change to the game until the website is online, since the demo is built from the website's commit.
 3. Put the released commit into `website/site.json`. News, the guide for servers and the maps come from there.
-4. Merge, then `tools/web/build` and `tools/web/check`.
+4. Merge, then `tools/web/build`, `tools/website/build` and `tools/web/check`.
 5. `tools/website/deploy --rehearse`, the owner looks at it, and then `--approved`.
 
 ### Must be true on opening day

@@ -61,13 +61,13 @@ The check that the page is public looks for the download buttons that itch.io sh
 
 ## Discord
 
-`tools/release/announce` posts to the channel for releases, after the upload has worked. If only the post fails, the release is out all the same, and `tools/publish` says how to post it again. `tools/release/announce --show VERSION` prints the message without posting it.
+`tools/release/announce` posts to the channel for releases, after the upload has worked. If only the post fails, the release is out all the same, and `tools/publish` says how to post it again. `tools/release/announce --show VERSION` prints the message without posting it. Discord takes 2,000 characters at most, so keep the top section of [NEWS.md](NEWS.md) under about 1,800: with a longer one, `tools/publish` stops before it uploads anything.
 
 It uses a webhook, which can only write to that one channel. So Trailbrake Bot needs no more rights than it has. To set it up again: in Discord, open the channel's settings, "Integrations", "Webhooks", "New Webhook", "Copy Webhook URL", and put that address into `~/.config/trailbrake/discord-webhook`, readable by the owner alone. It is a secret and doesn't belong in this repository. Deleting the webhook in Discord makes it worthless.
 
 ## The description
 
-The page has had this text since the release `1aa2be7` of 2026-12-28, and the links to the website since later that day. Changing it needs the owner's go-ahead. Two parts are for the release after `0b8aac8`: the paragraph that begins with "Drive alone", which now has the wet track, race weekends and the time of day, and the sentence about the controls. Until then the page still says that the start screen shows the main ones, without "until you have driven once".
+The page has had this text since the release `892679b4` of 2026-12-29. Changing it needs the owner's go-ahead.
 
 > **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >

@@ -253,14 +253,37 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 | Touring car | 0.68 | 0.70 | 0.73 |
 
 - **The formula** for the share of its grip that a tyre keeps at speed `v` on a depth `d` is `least + (1 - film * d / (d + 0.02) - least) / (1 + (d * v / float_speed)^2)`. It has only arithmetic in it, so all systems give the same bits.
-- **The racing cars' rain tyres** clear more water than the roadster's road tyres (`float_speed` 27 instead of 21 m/s). With 21, the GT3 car's laps in the rain were 29 to 30% longer.
+- **The racing cars' rain tyres** clear more water than the roadster's road tyres (`float_speed` 27 instead of 21 m/s). With 21, the GT3 car's laps in the rain were 29 to 30% longer. Step 3 made it 48.
 - **Bumps** make stops with ABS in the rain longer by at most 4.1% (`wheel_lab stops rain`, from up to 124 places around each track) and by at most 0.6% on average. In the dry it was 4.4% at most.
 - **The driver leaves the asphalt** with a wheel for 0.1 to 0.2 s a lap on the Rabenkamm: the GT3 car in the damp and in the rain, the touring car in the damp.
 - **Races stay dry,** alone and on servers, until steps 5 and 6. The game says so if one starts them in the wet.
 - **Laps are listed by weather:** the list shows only those of the present one.
-- **Still open** from the trial, and not looked at again: ABS that is switched on while the wheels are locked, and its speed downhill, both in the roadster. Step 3 has them.
 - **Which ghost the player has picked** is kept once and not for each weather. Another pick in the rain takes the place of the one in the dry.
-- **The steering help** still takes the car for one on a dry road, until step 3.
+
+### What step 3 has come to
+
+- **The help knows the wet.** `CarInfo` has `grip_left`: the share of the dry grip that is left, every 10 m/s. The steering, the brake of a key and how fast a key's pedals go down take it. In the dry it is exactly 1, so nothing changes there. Pools aren't in it.
+- **The input lab has a weather,** as in `lab all content/cars/gt3.car rain`. There it takes each bend at the speed that asks for the same share of the grip as in the dry, and opens the throttle by the grip. With the help as before, 29, 5 and 3 checks failed in the rain for the roadster, the GT3 and the touring car, and with the new one 9, 3 and 2.
+- **Those that were left** are limits for the dry. For the wet they are, until the owner says otherwise:
+
+| | Dry | Wet |
+|---|---|---|
+| The whole stick, of the best turn | 0.80, racing cars 0.77 | 0.75 |
+| A key's brake on grass, the furthest slip in front | 0.4 | 0.7 |
+| Wheels locked after ABS is switched off | 0 s, racing cars 0.25 s | 0.25 s |
+| The heavy motor out of a corner with traction control | 0 | 0.1 |
+| The gear that 40 s of full throttle reach without traction control: asphalt, grass | 6, 2 | 5, 1 |
+| ABS switched on with locked wheels: all roll again | 0.2 s | 1.5 times as long as after the foot leaves the pedal |
+| Greatest error of the control unit's speed downhill | 1.0 m/s | 1.5 m/s |
+
+- **Full throttle at once, without traction control,** still spins a car out of a bend in the rain. The help doesn't touch that. With traction control, none slides.
+- **ABS is as it was.** Locked wheels take longer to roll again in the rain because the road spins them up more slowly: with ABS it is 1.06 to 1.13 times as long as with the foot off the pedal. Downhill the roadster's control unit is wrong by 1.3 m/s, and the car stops well within the limit.
+- **The racing cars' rain tyres hold better at speed** (`float_speed` 48). A player reported the GT3 car sideways in fourth gear on a straight. By calculation, full throttle took 95% of its rear tyres' grip there at 170 km/h, and now takes 76%, against 64% in the damp. Second gear still spins the wheels. The driver's second lap in the rain against the dry:
+
+| | Before | Now |
+|---|---|---|
+| GT3 car | +24.3 to 24.7% | +18.4 to 19.2% |
+| Touring car | +18.2 to 20.3% | +14.3 to 15.2% |
 
 ## 6. Checks
 

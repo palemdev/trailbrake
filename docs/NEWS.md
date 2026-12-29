@@ -5,6 +5,7 @@ Each release has a section here, the newest first, written for the people who te
 ## Smoke, dust and rubber
 
 - **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
+- **Rain is easier to drive.** The GT3 and the touring car have better rain tyres, so they no longer go sideways on a straight at full throttle. With a gamepad, keyboard or mouse, steering and braking now go by the grip of the wet road. Their best laps in the damp and the rain start again.
 
 ## Race weekends, a wet track, and driving at night
 

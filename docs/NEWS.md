@@ -5,6 +5,8 @@ Each release has a section here, the newest first, written for the people who te
 ## Smoke, dust and rubber
 
 - **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
+- **The computer's drivers brake much less around each other,** so a group of them is quicker and passes more. A good driver still gets past them easily: they don't attack you yet. That comes next.
+- Races against the computer that you recorded before can't be watched any more.
 
 ## Race weekends, a wet track, and driving at night
 

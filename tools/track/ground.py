@@ -12,7 +12,7 @@ RUN, USED = 15.0, 0.85
 # Between the places whose heights make the land.
 SAMPLE = 8.0
 # From the first lean on, the land knows of the edges, and beyond the second one they count as much as the road's middle. It
-# has their heights so far beside the asphalt, in m.
+# has their heights so far beside the asphalt, in m, or nearer where there is less room.
 BANKED = math.sin(math.radians(7.5)), math.sin(math.radians(10))
 BESIDE = 7.0, 19.0, 31.0
 # The road's slope goes on beside it and gets level after so many m: slowly behind the raised edge, where a car would take off
@@ -77,10 +77,10 @@ class Ground:
                 rise = side * math.tan(lean)
                 level = RAISED if rise > 0 else LOWERED
                 for beside in BESIDE:
-                    offset, past = half + beside, min(beside, level)
-                    if offset <= USED * rooms[place][side]:
-                        x, y = circuit.line.beside(s, side * offset)
-                        result.append((x, y, height + rise * (half + past * (1 - 0.5 * past / level)), weight))
+                    beside = min(beside, USED * rooms[place][side] - half)
+                    past = min(beside, level)
+                    x, y = circuit.line.beside(s, side * (half + beside))
+                    result.append((x, y, height + rise * (half + past * (1 - 0.5 * past / level)), weight))
         return result
 
     def _node(self, column, row):

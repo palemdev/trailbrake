@@ -136,9 +136,40 @@ fn behind_the_raised_edge_of_a_steep_bend_the_ground_stays_up() {
             let height = ground(&track, distance, -6.0 - beside as f64).point.z;
             assert!(height > edge && height < edge + 4.0, "{distance} {beside}: {height} {edge}");
         }
+        // Behind the lower edge it goes on down and gets level soon.
+        let edge = ground(&track, distance, 6.0).point.z;
+        for beside in 1..=30 {
+            let height = ground(&track, distance, 6.0 + beside as f64).point.z;
+            assert!(height < edge && height > edge - 1.7, "{distance} {beside}: {height} {edge}");
+        }
     }
     // Not around the bend's centre, from which all of it is as near.
     check_smoothness(&track, vec3(150.0, -60.0, 0.0), vec3(350.0, 20.0, 0.0), 11);
+}
+
+/// The hairpins without the hill, whose first straight leans by 12 degrees, and the second one too or not at all.
+fn leaning_pins(gap: f64, lean: f64, is_other_level: bool) -> Track {
+    let level = hairpins(gap, "").replace(&format!(", {gap}, 1\n"), &format!(", {gap}, 0\n"));
+    let rest = if is_other_level { format!("20, 5, 6, 0\n60, 5, 6, {lean}\n240, 5, 6, {lean}\n280, 5, 6, 0\n") } else { format!("0, 5, 6, {lean}\n") };
+    parse_track(&level.replace("0, 5, 6, 0\n", &rest)).unwrap()
+}
+
+#[test]
+fn where_another_stretch_is_near_the_ground_follows_both() {
+    for lean in [0.21, -0.21f64] {
+        // Both straights are higher between them, or lower. Up to the half of the way, 12 m from each.
+        let track = leaning_pins(24.0, lean, false);
+        let edge = ground(&track, 150.0, 5.0).point.z.abs();
+        assert!(edge > 1.0);
+        for offset in 6..12 {
+            let height = ground(&track, 150.0, offset as f64).point.z * lean.signum();
+            assert!(height > edge - 0.1 && height < edge + 1.0, "{lean} {offset}: {height} {edge}");
+        }
+        // Beside the level one, 40 m away, the ground stays near its height.
+        let track = leaning_pins(40.0, lean, true);
+        let beside = track.ground(vec3(150.0, 40.0 - 9.0, 0.0), &mut Segment::UNKNOWN.clone()).point.z;
+        assert!(beside.abs() < 0.6, "{lean}: {beside}");
+    }
 }
 
 #[test]

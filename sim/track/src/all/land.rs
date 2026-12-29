@@ -19,7 +19,8 @@ const BESIDE: [f64; 3] = [7.0, 19.0, 31.0];
 /// off otherwise, and soon behind the lower one.
 const RAISED: f64 = 31.0;
 const LOWERED: f64 = 10.0;
-/// It stays within this share of the way to where another stretch is as near.
+/// Where there is less room, they are nearer: within this share of the way to where another stretch is as near. If one side had
+/// none, those of the other side would pull its land to their own height.
 const USED: f64 = 0.85;
 
 /// A cubic B-spline over a square grid: smooth up to its second derivative, and never beyond the heights around it.
@@ -144,12 +145,12 @@ fn edges(pieces: &[Piece]) -> Vec<(f64, f64, f64, f64)> {
             let rise = SIGNS[side] * lean / narrower;
             let level = if rise > 0.0 { RAISED } else { LOWERED };
             for beside in BESIDE {
-                if width + beside <= USED * piece.room[side] {
-                    let past = beside.min(level);
-                    let height = piece.z.value(0.0) + rise * (width + past * (1.0 - 0.5 * past / level));
-                    let across = SIGNS[side] * (width + beside) / pace;
-                    result.push((piece.x.value(0.0) - ahead_y * across, piece.y.value(0.0) + ahead_x * across, height, weight));
-                }
+                // The reader has seen to it that there is some room.
+                let beside = beside.min(USED * piece.room[side] - width);
+                let past = beside.min(level);
+                let height = piece.z.value(0.0) + rise * (width + past * (1.0 - 0.5 * past / level));
+                let across = SIGNS[side] * (width + beside) / pace;
+                result.push((piece.x.value(0.0) - ahead_y * across, piece.y.value(0.0) + ahead_x * across, height, weight));
             }
         }
     }

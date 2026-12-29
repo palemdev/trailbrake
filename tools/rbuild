@@ -173,7 +173,9 @@ def classify_priority(worktree, folder, command, words, alone=False, cold=False,
         return 0
     if command != "build":
         return 1
-    before, _ = split_arguments(words)
+    before, after = split_arguments(words)
+    if after:
+        return 1
     output_groups = []
     norun_validations = False
     targets = []
@@ -185,9 +187,9 @@ def classify_priority(worktree, folder, command, words, alone=False, cold=False,
         elif word == "--output_groups" and idx + 1 < len(before):
             output_groups.append(before[idx + 1])
             idx += 1
-        elif word in ("--norun_validations", "--run_validations=false", "--run_validations=0"):
+        elif word in ("--norun_validations", "--run_validations=false", "--run_validations=0", "--run_validations=no"):
             norun_validations = True
-        elif word in ("--run_validations", "--run_validations=true", "--run_validations=1"):
+        elif word in ("--run_validations", "--run_validations=true", "--run_validations=1", "--run_validations=yes"):
             norun_validations = False
         elif not word.startswith("-"):
             targets.append(word)
@@ -258,6 +260,7 @@ class Tree:
     def __init__(self, index):
         self.index = index
         self.folder = HOME / "trees" / str(index)
+        self.lock_path = HOME / "trees" / ("%d.lock" % self.index)
         self.source = self.folder / "src"
         self.base = self.folder / "base"
         self.lock = None
@@ -271,7 +274,7 @@ class Tree:
             return {"worktree": "", "time": 0, "what": ""}
 
     def acquire(self):
-        self.lock = try_lock(HOME / "trees" / ("%d.lock" % self.index))
+        self.lock = try_lock(self.lock_path)
         return self.lock is not None
 
     def release(self):
@@ -1022,6 +1025,11 @@ def self_test():
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//sim/replay/tool"], home=home) == 1
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "--norun_validations", "//game"], home=home) == 0
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "--norun_validations", "--run_validations", "//game"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "--norun_validations", "--run_validations=yes", "//game"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "--norun_validations", "//game:all-targets"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["//game:game_fast", "--", "//..."], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//sim/math", "--", "//game"], home=home) == 1
+        assert classify_priority(dev_wt, Path("sim"), "build", ["--output_groups=code", "math"], home=home) == 0
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=verdict", "--output_groups=code", "//sim/math"], home=home) == 1
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=verdict", "//game:game_fast"], home=home) == 1
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=+code", "//sim/math"], home=home) == 1
@@ -1102,6 +1110,7 @@ def self_test():
         (home / "trees").mkdir(parents=True, exist_ok=True)
         (home / "queue").mkdir(parents=True, exist_ok=True)
         held_ext = []
+        threads = []
         try:
             # 3a. try_lock(create=False) must not recreate vanished tickets.
             vanished = home / "queue" / "00000000000000000001-1-p0"
@@ -1131,14 +1140,16 @@ def self_test():
                 for tr in trees:
                     tr.release()
 
-            tn = threading.Thread(target=run_waiter, args=("normal", 1, 1))
+            tn = threading.Thread(target=run_waiter, args=("normal", 1, 1), daemon=True)
+            threads.append(tn)
             tn.start()
             deadline = time.time() + 3
             while len(list((home / "queue").glob("[0-9]*"))) < 1 and time.time() < deadline:
                 time.sleep(0.01)
             assert len(list((home / "queue").glob("[0-9]*"))) == 1
 
-            tf = threading.Thread(target=run_waiter, args=("fast", 1, 0, release_fast, fast_acquired))
+            tf = threading.Thread(target=run_waiter, args=("fast", 1, 0, release_fast, fast_acquired), daemon=True)
+            threads.append(tf)
             tf.start()
             deadline = time.time() + 3
             while len(list((home / "queue").glob("[0-9]*"))) < 2 and time.time() < deadline:
@@ -1174,6 +1185,8 @@ def self_test():
             def run_alone():
                 trees, _ = acquire(dev_wt, "alone", TREES, priority=1)
                 assert len(trees) == TREES
+                assert len({tr.index for tr in trees}) == TREES
+                assert all(tr.lock is not None for tr in trees)
                 for tr in trees:
                     tr.release()
                 alone_done.set()
@@ -1184,7 +1197,8 @@ def self_test():
                     tr.release()
                 fast2_done.set()
 
-            ta = threading.Thread(target=run_alone)
+            ta = threading.Thread(target=run_alone, daemon=True)
+            threads.append(ta)
             ta.start()
             # Wait until ta has partially acquired Tree(2).
             deadline = time.time() + 3
@@ -1198,40 +1212,46 @@ def self_test():
             else:
                 assert False, "alone build did not acquire free tree 2"
 
-            tf2 = threading.Thread(target=run_fast2)
+            tf2 = threading.Thread(target=run_fast2, daemon=True)
+            threads.append(tf2)
             tf2.start()
             # Fast build must finish while Trees 0 and 1 are still held (proving ta yielded and released Tree 2).
             assert fast2_done.wait(3), "fast build blocked behind --alone partial tree"
             tf2.join(3)
             assert not alone_done.is_set()
 
-            # Release remaining trees: alone must now acquire all TREES trees without self-deadlock.
+            # Release remaining trees: alone must now acquire all TREES distinct trees without self-deadlock.
             for tr in held_ext:
                 tr.release()
             held_ext.clear()
             assert alone_done.wait(3), "alone build did not finish after yielding partial tree"
             ta.join(3)
 
-            # 3d. show_status() renders fast-lane tag and probes queue tickets with create=False.
+            # 3d. show_status() and Ticket.ahead() probe queue tickets with create=False.
             st_ticket = Ticket("status-fast", priority=0, pid=202)
+            st_normal = Ticket("status-normal", priority=1, pid=203)
             buf = io.StringIO()
             old_stdout, old_try_lock = sys.stdout, try_lock
             probed_queue = []
 
             def checked_try_lock(path, create=True):
                 if Path(path).parent == home / "queue":
-                    assert create is False, "show_status must not pass create=True for queue tickets"
+                    assert create is False, "queue ticket probes must not pass create=True"
                     probed_queue.append(path)
                 return old_try_lock(path, create=create)
 
             try:
                 globals()["try_lock"] = checked_try_lock
+                assert st_normal.ahead() == 1
+                assert probed_queue, "Ticket.ahead did not probe queue ticket"
+                probed_queue.clear()
                 sys.stdout = buf
                 show_status()
             finally:
                 globals()["try_lock"] = old_try_lock
                 sys.stdout = old_stdout
                 st_ticket.leave()
+                st_normal.leave()
             assert probed_queue, "show_status did not probe queue ticket"
             assert "waiting  fast  status-fast" in buf.getvalue()
 
@@ -1262,6 +1282,8 @@ def self_test():
         finally:
             for tr in held_ext:
                 tr.release()
+            for th in threads:
+                th.join(1)
             HOME, acquire, say = old_home, old_acquire, old_say
 
     print("rbuild: self-tests ok")

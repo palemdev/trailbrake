@@ -23,7 +23,7 @@ rng = np.random.default_rng(7)
 begun = time.time()
 
 # So that they have the colours of the target pictures.
-TINTS = {"fir": (0.85, 0.90, 0.85), "pine": (0.80, 0.86, 0.82), "tuft": (0.95, 0.98, 1.05), "blade": (0.80, 1.00, 0.95), "bark": (1.0, 1.0, 1.0)}
+TINTS = {"fir": (0.64, 0.58, 0.72), "pine": (0.62, 0.72, 0.72), "tuft": (0.95, 0.98, 1.05), "blade": (0.95, 1.05, 0.95), "bark": (1.0, 1.0, 1.0)}
 
 
 def say(*words):
@@ -369,15 +369,18 @@ def cards(count, rects, sheet, tint, height, wide, rows, dark):
                 sees.append(dark + (1 - dark) * v**0.8)
         t = [q for r in range(rows) for q in ([2 * r, 2 * r + 1, 2 * r + 3], [2 * r, 2 * r + 3, 2 * r + 2])]
         dry = rng.random() < 0.07
-        c = np.array(tint) * rng.uniform(0.8, 1.15) * ((1.35, 1.0, 0.8) if dry else (1, 1, 1))
+        c = np.array(tint) * rng.uniform(0.8, 1.15) * ((1.18, 1.0, 0.85) if dry else (1, 1, 1))
         out.append(shape(p, uv, unit(np.array(n)), np.array(sees)[:, None], c, sheet, 0, t))
     return out
 
 
-def square(tuft_sheet, blade_sheet):
-    near = cards(260, TUFTS, tuft_sheet, TINTS["tuft"], 0.085, 0.85, 2, 0.35) + cards(50, BLADES, blade_sheet, TINTS["blade"], 0.10, 0.8, 2, 0.4)
-    middle = cards(52, TUFTS, tuft_sheet, TINTS["tuft"], 0.10, 1.7, 1, 0.45)
-    return [together(near), together(middle), None]
+def square(tuft_sheet, blade_sheet, earth_sheet):
+    # What one sees between the blades is dark, and not the lawn that is painted on the ground.
+    corners = np.array([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]])
+    mat = [shape(np.column_stack([corners, np.full(4, 0.012)]), corners + 0.5, (0, 0, 1), 0.75, (0.42, 0.62, 0.30), earth_sheet, 1, [[0, 1, 2], [0, 2, 3]])]
+    near = cards(170, TUFTS, tuft_sheet, TINTS["tuft"], 0.095, 0.95, 2, 0.25) + cards(60, BLADES[-4:], blade_sheet, TINTS["blade"], 0.12, 0.55, 2, 0.3)
+    middle = cards(60, TUFTS, tuft_sheet, TINTS["tuft"], 0.105, 1.6, 1, 0.35)
+    return [together(near + mat), together(middle + mat), None]
 
 
 # ---- Files
@@ -444,9 +447,9 @@ if "places" not in sys.argv:
     tuft, blade = scan("grass_medium_01", "grass_medium_01", "jpg"), scan("grass_bermuda_01", "grass_bermuda_01", "jpg")
     fir_bark, pine_bark = scan("fir_tree_01", "fir_tree_01_bark", alpha=False), scan("pine_tree_01", "pine_tree_01_bark", alpha=False)
     say("sheets")
-    kinds = [tree("fir_tree_01", letter, fir, fir_bark, "fir", share, larger) for letter, share, larger in (("a", 0.34, 1.45), ("b", 0.6, 1.2), ("c", 1.0, 1.1))]
+    kinds = [tree("fir_tree_01", letter, fir, fir_bark, "fir", share, larger) for letter, share, larger in (("a", 0.5, 1.2), ("b", 0.8, 1.1), ("c", 1.0, 1.1))]
     kinds += [tree("pine_tree_01", letter, pine, pine_bark, "pine", 0.55, 1.5) for letter in "abc"]
-    kinds += [square(tuft, blade) for _ in range(4)]
+    kinds += [square(tuft, blade, fir_bark) for _ in range(4)]
     say("grass triangles", [len(one[1]) for one in kinds[-1][:2]])
     (OUT / "plants.shapes").write_bytes(stored(kinds))
 say("sheets", len(sheets), "done")

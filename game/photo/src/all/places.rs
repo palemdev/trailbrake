@@ -20,7 +20,7 @@ const fn beside(name: &'static str, distance: f64, offset: f64, eye: [f64; 3], t
     Place { name, at: [distance, offset], speed: 0.0, beside: Some((eye, target, field)) }
 }
 
-const PLACES: [Place; 14] = [
+const PLACES: [Place; 16] = [
     hood("p1_brake", 170.0, 4.0, 45.0),
     hood("p2_turnin", 262.0, 4.5, 40.0),
     hood("p3_apex", 365.0, -4.5, 35.0),
@@ -34,6 +34,8 @@ const PLACES: [Place; 14] = [
     beside("q3_kerb2", 710.0, 4.0, [8.0, 6.0, 0.8], [0.0, 0.0, 0.0], 50.0),
     beside("q4_air1", 300.0, 0.0, [-60.0, 60.0, 45.0], [120.0, -40.0, 0.0], 65.0),
     beside("q5_air2", 600.0, 0.0, [-80.0, -50.0, 50.0], [110.0, 40.0, 0.0], 65.0),
+    beside("q7_lawn", 264.0, 6.5, [-1.0, 5.0, 0.55], [7.0, 11.0, 0.0], 45.0),
+    beside("q8_trees", 330.0, -16.0, [0.0, 0.0, 2.0], [10.0, -14.0, 6.0], 60.0),
     beside("q6_grass", 250.0, 8.0, [-3.0, 0.5, 1.2], [6.0, 3.0, 0.3], 60.0),
 ];
 

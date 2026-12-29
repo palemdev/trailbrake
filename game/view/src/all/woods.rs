@@ -50,6 +50,9 @@ pub struct Woods {
     pub photo: Vec<Tree>,
 }
 
+/// Grass and what is as low throws no shadow in `Quality::Photo`: its shade is in its colours. In m.
+const LAWN: f64 = 1.0;
+
 /// A new plant takes the place of the trees within so many metres.
 const TAKEN: f64 = 4.0;
 
@@ -99,7 +102,9 @@ impl Detail {
             Quality::Low => Detail { further: 2.0, nearest: [0.6, 0.6], has_undergrowth: false, fine_maps: Draw::MAPS[0] },
             Quality::Medium | Quality::High | Quality::Photo => {
                 let fine_maps = Draw::MAPS[0] | Draw::MAPS[1];
-                Detail { further: 1.0, nearest: [0.25, 0.45], has_undergrowth: true, fine_maps }
+                // Those from scans have ten times as many triangles.
+                let further = if quality == Quality::Photo { 1.5 } else { 1.0 };
+                Detail { further, nearest: [0.25, 0.45], has_undergrowth: true, fine_maps }
             },
         }
     }
@@ -183,6 +188,9 @@ pub(super) fn draws(
             Some(shadows) => shadows.flags(tree.foot + UP * (0.5 * height), radius),
             None => 0,
         };
+        if quality == Quality::Photo && kind.is_low() && kind.height <= LAWN {
+            maps = 0;
+        }
         if is_low {
             maps &= !SMALL;
         }

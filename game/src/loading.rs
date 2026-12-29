@@ -58,7 +58,13 @@ pub fn load(
     let mut scenery = Vec::new();
     match upload_pieces(backend, devices, frames, pieces, &mut scenery, failing) {
         Ok(Some(vertices)) => {
-            let pools = upload_pools(backend, pools)?;
+            let pools = match upload_pools(backend, pools) {
+                Ok(pools) => pools,
+                Err(message) => {
+                    let _ = discard_track(backend, &scenery);
+                    return Err(message);
+                }
+            };
             Ok(Some(Loaded { track, scenery, woods, posts, pools, looks, vertices: corners + vertices }))
         }
         Ok(None) => Ok(None),

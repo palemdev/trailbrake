@@ -112,7 +112,7 @@ vec3 stars(vec3 direction, float pixel) {
     }
     // One that is smaller than a pixel would come and go as the camera moves, so it is larger and weaker.
     float size = 0.16, reach = clamp(pixel * CELLS, size, 0.45);
-    float bright = (one - FEW) / (1.0 - FEW) * square(size / reach) * smoothstep(reach, 0.0, length(at - corner - 0.5));
+    float bright = (one - FEW) / (1.0 - FEW) * square(size / reach) * (1.0 - smoothstep(0.0, reach, length(at - corner - 0.5)));
     return frame.pool_place.w * smoothstep(0.02, 0.25, direction.z) * 1.6 * bright * vec3(0.90, 0.95, 1.0);
 }
 
@@ -303,6 +303,7 @@ vec3 lamplight(vec3 place, vec3 normal, float back) {
     if (!IS_DARK) {
         return sum;
     }
+    float of_cars = 0.0;
     if (frame.lamps.x + frame.lamps.y + frame.lamps.z + frame.lamps.w > 0.0) {
         for (int car = 0; car < 4; car++) {
             if (frame.lamps[car] <= 0.0) {
@@ -328,11 +329,11 @@ vec3 lamplight(vec3 place, vec3 normal, float back) {
                 facing = max(facing, 0.0) + 0.08 * back * smoothstep(0.0, 0.004, facing);
                 bright += beam(from.y / ahead, from.z / ahead) * facing / (away + 9.0);
             }
-            bright *= frame.lamps[car];
-            // Boards and cars face the lamps, and the road hardly does. Without a limit well below daylight, they would seem to
-            // glow by themselves.
-            sum += bright / (1.0 + bright / MOST_LIT) * (1.0 - smoothstep(0.6 * FURTHEST, FURTHEST, at.x)) * vec3(1.0, 0.95, 0.86);
+            of_cars += bright * frame.lamps[car] * (1.0 - smoothstep(0.6 * FURTHEST, FURTHEST, at.x));
         }
+        // Boards and cars face the lamps, and the road hardly does. Without a limit well below daylight, they would seem to glow
+        // by themselves.
+        sum += of_cars / (1.0 + of_cars / MOST_LIT) * vec3(1.0, 0.95, 0.86);
     }
     if (frame.pools.g > 0.0 && (int(frame.detail.w) >> TB_IMAGES_POOLS & 1) != 0) {
         vec2 at = (place.xy - frame.pool_place.xy) * frame.pool_place.z;

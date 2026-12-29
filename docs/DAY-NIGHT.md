@@ -244,9 +244,18 @@ RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. Where there 
 
 ### What step 2 found
 
-The times of the graphics card are still to be measured: other programs used it too.
+RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. The two numbers by day are of two rounds each, in turns with `main` of d4edad01. That has the faster drawing order, so these times are lower than those of step 1:
 
-- **The first headlamps were too short, and cars ahead shone like lamps themselves.** Now each car has a wide low beam and a narrow one for far ahead, which reach 240 m, and nothing gets more than about a third of daylight from them.
+| Slowest view | Falkenbruchring | Rabenkamm | Möwenkai |
+|---|---|---|---|
+| By day, `main` | 1.90 and 1.90 at 15:00 | 1.78 and 1.91 at 15:00 | 1.77 and 1.77 at 18:00 |
+| By day | 1.96 and 1.90 | 2.25 and 1.73 | 1.77 and 1.78 |
+| Dusk, 19:15 | 2.23 | 1.50 | 0.95 |
+| Night, 23:00 | 1.25 | 1.54 | 0.92 |
+
+The usual image of a lap takes as long as on `main` by day, 0.62 ms on the Falkenbruchring, and 0.42 at night. The Rabenkamm's rounds by day were disturbed, for `main` too: its usual image went from 0.70 to 0.91 ms. The 2.23 at dusk looks like such an outlier: the next slowest view took 1.43 there, and an earlier run gave 1.54.
+
+- **The first headlamps were too short, and cars ahead shone like lamps themselves.** Now each car has a wide low beam and a narrow one for far ahead, which reach 240 m, and nothing gets more than about a third of daylight from all of them together.
 - **The floodlights were first far too bright,** more than daylight. The owner saw it: colours looked bright and mirrored. They have a fifth of that now, colours in the light of lamps are paler, and a test in `game/scenery` holds the limit.
 - **The way between the lamps** shows by the outlines against the sky, which is a little brighter than in reality, and by white lines and kerbs, which throw more of the headlamps' light back.
 - **At dusk** one sees the whole track without lamps, and they are on already.

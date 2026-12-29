@@ -262,6 +262,7 @@ fn views() -> Vec<View> {
             others: &FEW,
             has_display: true,
             hour: NIGHT,
+            graphics: on(Quality::High),
             ..still("night")
         },
     ]

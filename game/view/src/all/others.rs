@@ -88,7 +88,9 @@ pub(super) fn standing<'a>(
         };
         let hidden = views.hidden(place - eye.position, RADIUS);
         let distance = (place - eye.position).length();
-        if hidden == NOWHERE && flags == 0 && !(has_lamps && distance < LIT) {
+        // No lamps of one that is see-through count.
+        let lights = has_lamps && !(*solid < 1.0) && distance < LIT;
+        if hidden == NOWHERE && flags == 0 && !lights {
             continue;
         }
         flags |= hidden;

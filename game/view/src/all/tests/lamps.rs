@@ -33,11 +33,15 @@ fn the_quality_says_how_many_cars_light_the_road() {
     viewer.set_hour(NIGHT);
     for (quality, count) in [(Quality::Low, 1), (Quality::Medium, 2), (Quality::High, 4)] {
         viewer.set_quality(quality);
-        // One of them is behind the camera, and lights what it sees.
         let lamps = light_of(&mut viewer, &own, &[60.0, -30.0, 90.0, 120.0, 150.0]).lamps;
         assert!(lamps[0] > 0.0 && lamps.iter().enumerate().all(|(i, &lamp)| lamp == if i < count { lamps[0] } else { 0.0 }), "{lamps:?}");
     }
-    // Further behind than any lamp reaches, there is nobody.
+    // One behind the camera lights what it sees, unless it is see-through. Further away than any lamp reaches, nobody does.
+    let light = light_of(&mut viewer, &own, &[-30.0]);
+    assert!(light.lamps[1] == light.lamps[0]);
+    viewer.set_others([Other { solid: 0.5, ..at(&own, -30.0, 0.0) }]);
+    let picture = look(&mut viewer, &own, 0.0);
+    assert!(picture.camera.light.lamps[1] == 0.0 && count(&picture, OTHER_BODY) == 0);
     assert!(light_of(&mut viewer, &own, &[-260.0]).car_sizes[1][2] == 0.0);
 }
 

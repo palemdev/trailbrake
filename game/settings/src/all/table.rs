@@ -317,7 +317,7 @@ impl Setting {
                 tab: Tab::Display,
                 name: "headset",
                 label: "VR headset",
-                help: "Counts from the next start. Connect the headset before that. This is experimental.",
+                help: "Counts from the next start. Connect the headset before that. This is in beta.",
                 range: Range::Switch,
                 default: 0.0,
             },

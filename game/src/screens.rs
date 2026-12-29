@@ -226,7 +226,13 @@ impl Screen {
             Screen::EndRace(next) => end_race::answer(*next, answer, game),
             Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),
-            Screen::Attempts => plain(answer),
+            Screen::Attempts => {
+                // Straight back to the car, past a review below it.
+                if *answer == Answer::Go && game.is_reviewing {
+                    game.close_review();
+                }
+                plain(answer)
+            }
             Screen::Review { .. } => review::answer(answer, game),
             Screen::Lap(name) => laps::answer_of(name, answer, game),
             Screen::Delete(name) => laps::answer_question(name, answer, game),

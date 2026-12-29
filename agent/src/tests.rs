@@ -405,7 +405,17 @@ fn a_review_is_told_once_and_can_be_waited_for() {
     let told = player.ask("results", r#"{"review":true,"wait":20}"#).unwrap();
     game.join().unwrap();
     assert!(told.contains("a review of attempt 7 now"), "{told}");
-    // Nothing more comes of one that is over.
-    fs::write(&result, Report { state: State::Over, ..running(Some(Review { count: 2, attempt: 7 })) }.text()).unwrap();
-    assert!(player.ask("results", r#"{"review":true,"wait":20}"#).unwrap().contains("is over"));
+    // The game refused the next one, so the player still drives this one.
+    let refused = format!("{FIRST}-2");
+    player.answers(&refused, Report::new(State::Refused, Some(String::from("Too fast."))));
+    assert!(player.ask("set_exercise", set).is_err());
+    let now = Now { time: TIME, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), is_agent_on: true, running: Some((String::from(FIRST), 1)) };
+    fs::write(format!("{}/practice/game.txt", player.folder), now.text()).unwrap();
+    assert!(player.ask("results", wait).unwrap().starts_with(&format!("{FIRST} is running")));
+    player.plays(5, true);
+    fs::remove_file(format!("{}/practice/{refused}.exercise", player.folder)).unwrap();
+    // Nothing more comes of one that is over, also if its last review was missed.
+    fs::write(&result, Report { state: State::Over, ..running(Some(Review { count: 3, attempt: 9 })) }.text()).unwrap();
+    let told = player.ask("results", r#"{"review":true,"wait":20}"#).unwrap();
+    assert!(told.contains("is over") && !told.contains("attempt 9"), "{told}");
 }

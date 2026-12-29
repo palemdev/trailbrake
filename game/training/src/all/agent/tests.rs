@@ -213,6 +213,14 @@ fn a_review_that_is_asked_for_waits_for_the_attempt() {
     let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
     now.stage = Stage::LeadIn { left: 1 };
     assert!(trainer.takes_review());
+    // Who gives an attempt up to get there sooner gets it at once.
+    drives(&mut trainer, &mut program, &[310]);
+    let PracticeNow::On(now) = &mut trainer.now else { unreachable!() };
+    now.stage = Stage::Driving { ticks: 1 };
+    trainer.ask_for_review(&mut program);
+    let now = trainer.now;
+    trainer.pass(&mut program, [PracticeNote::Attempt(outcome(5, End::Restarted, 1))].iter(), &now);
+    assert!(reviewed(&trainer) == Some((310, Why::Asked)));
     // It ends with the exercise.
     let now = trainer.now;
     trainer.pass(&mut program, [PracticeNote::Ended].iter(), &now);

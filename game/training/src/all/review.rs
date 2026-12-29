@@ -139,13 +139,19 @@ impl Trainer {
     /// Whose the first drive from the present start was.
     pub fn them(&self) -> Them {
         let is_driven = self.agent.exercise().is_some_and(|exercise| matches!(exercise.start, coach::Start::Driven { .. }));
-        if is_driven || self.present.step.faster != 0.0 { Them::Computer } else { Them::FirstDrive }
+        // Also at the speed that the player's own drive had, once they have asked for another one and back.
+        let is_made_anew = self.agent.exercise().is_none() && !self.present.starts.is_empty();
+        if is_driven || is_made_anew || self.present.step.faster != 0.0 { Them::Computer } else { Them::FirstDrive }
     }
 
     /// After an attempt, whose standing is known already.
     pub(super) fn look_back(&mut self, host: &mut impl Host, attempt: &Outcome) {
         let (PracticeNow::On(now), Some(first)) = (&self.now, self.reviewer.first) else { return };
         if attempt.end == End::Restarted {
+            // Perhaps to get to it sooner. Without another attempt it waits for the next one.
+            if self.reviewer.is_wanted {
+                self.make_review(host, Why::Asked);
+            }
             return;
         }
         let (start, length) = (now.start.place.distance, now.length);
@@ -215,6 +221,11 @@ impl Trainer {
         is_leading_in && std::mem::take(&mut self.reviewer.is_due)
     }
 
+    /// Whether another exercise has begun since, which has its own attempts.
+    pub fn is_review_past(&self) -> bool {
+        self.reviewer.is_past
+    }
+
     pub fn review(&self) -> Option<&Review> {
         self.reviewer.review.as_ref()
     }
@@ -251,11 +262,12 @@ impl Review {
         let mut text = format!("Most time went{at}: {:.2} s.", most * DT);
         let Some((own, first)) = worst.drives else { return text };
         let braking = practice::braked_later(&self.attempt.mark, &self.first.mark);
-        // Braking is measured once in the piece, so it belongs to the first corner.
-        let is_first = self.parts.first() == Some(worst);
+        // Only the first braking in the piece is measured, and that may be for a later corner.
+        let braked_for = |outcome: &Outcome| if let Braking::At(place) = outcome.mark.keys.braking { self.parts.iter().find(|part| place <= part.to) } else { None };
+        let is_for_it = braked_for(&self.attempt) == Some(worst) && braked_for(&self.first) == Some(worst);
         let is_slower = practice::is_other_speed(first.slowest, own.slowest, is_mph);
         let is_faster = practice::is_other_speed(own.slowest, first.slowest, is_mph);
-        text.push_str(&match braking.filter(|_| is_first) {
+        text.push_str(&match braking.filter(|_| is_for_it) {
             Some(metres) if metres < 0.0 && is_slower => format!(
                 " You braked {:.0} m earlier than {them} and were down to {}, not {}. Brake a little later, or let go of the brake sooner.",
                 -metres, speed(own.slowest), speed(first.slowest)
@@ -335,6 +347,10 @@ mod tests {
         // The braking was before the first corner, and so is no reason further on.
         let late = of(30.0, [same, [(5300.0, 40.0), (5000.0, 40.0)]]);
         assert!(late.starts_with("Most time went after A: 0.30 s. The speeds are alike"), "{late}");
+        let mut later = review(outcome(3, End::Done, 10_300, 130.0), outcome(0, End::Done, 10_000, 150.0), [same, [(5300.0, 20.0), (5000.0, 30.0)]]);
+        assert!(later.sentence(false).contains("after A: 0.30 s. You braked 20 m earlier"));
+        later.parts[0].drives = later.parts[1].drives.map(|(own, first)| (Stretch { ticks: 5400.0, ..own }, first));
+        assert!(later.sentence(false).ends_with("at A: 0.40 s. You were down to 72 km/h, and the computer to 108 km/h."));
         assert_eq!(of(30.0, [same, same]), "You are nowhere slower than the computer.");
         let failed = review(outcome(3, End::Failed(Reason::OffTrack), 100, 30.0), first, [same, same]);
         assert!(failed.sentence(false).starts_with("Off the track. None of the attempts"));

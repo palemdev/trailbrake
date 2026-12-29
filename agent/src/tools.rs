@@ -49,7 +49,7 @@ pub struct Desk {
     /// So many since the clock moved on.
     in_this_second: u32,
     /// How many reviews of which exercise the agent knows of.
-    reviews: (String, u32),
+    reviews: Vec<(String, u32)>,
 }
 
 /// A kept lap.
@@ -84,7 +84,7 @@ impl Tools for Desk {
             ("attempt", whole("Shows the path of the attempt with this number. 0 is the first drive from the same start: the computer's, or the kept lap's.")),
             ("other", whole("A second attempt to compare it with, such as 0 for the first drive from the same start.")),
             ("wait", number("Waits up to so many seconds, 50 at most, until there is something new. Left out, it doesn't wait.")),
-            ("review", switch("With `wait`: waits for the player's next review, and not for each attempt.")),
+            ("review", switch("With `wait`: waits for the player's next review, and not for each attempt. Without `exercise` it is then the one that they drive now.")),
         ]);
         let tool = |name, title, is_reading, schema, description| Tool { name, title, description, schema, is_reading };
         vec![
@@ -140,7 +140,7 @@ fn time_of(ticks: u64) -> String {
 
 impl Desk {
     pub fn new(disk: Disk, content: Content, clock: fn() -> u64, process: u32) -> Desk {
-        Desk { disk, content, clock, process, last_name: String::new(), in_this_second: 0, reviews: (String::new(), 0) }
+        Desk { disk, content, clock, process, last_name: String::new(), in_this_second: 0, reviews: Vec::new() }
     }
 
     /// What the game says of itself, if it runs.
@@ -438,14 +438,15 @@ impl Desk {
     fn results(&mut self, arguments: &Json) -> Result<String, String> {
         let from = Arguments::new(arguments, "", &["exercise", "attempt", "other", "wait", "review", "from", "to", "every", "channels", "table"])?;
         self.allowed()?;
+        let is_for_review = from.is_on("review")?.unwrap_or(false);
         let name = match from.words("exercise")? {
             Some(name) => name,
-            None => self.last_exercise().ok_or(String::from("There is no exercise yet."))?,
+            // The newest one may be refused, or wait for the end of the one that the player drives.
+            None => self.game().filter(|_| is_for_review).and_then(|now| now.running).map(|(name, _)| name).or_else(|| self.last_exercise()).ok_or(String::from("There is no exercise yet."))?,
         };
         let (attempt, other) = (from.whole("attempt", 0.0, 1e6)?, from.whole("other", 0.0, 1e6)?);
         let wait = from.number("wait", 0.0, MOST_WAITING)?.unwrap_or(0.0);
-        let is_for_review = from.is_on("review")?.unwrap_or(false);
-        let known = if self.reviews.0 == name { self.reviews.1 } else { 0 };
+        let known = self.reviews.iter().find(|(other, _)| *other == name).map_or(0, |(_, count)| *count);
         let before = self.report(&name);
         // Without a change there is still the old one.
         let report = if wait > 0.0 && before.as_ref().is_none_or(|before| !before.state.is_final()) {
@@ -468,8 +469,9 @@ impl Desk {
             let _ = write!(text, " {}", short(reason));
         }
         text.push('\n');
-        if let Some(review) = report.review.filter(|review| review.count > known) {
-            self.reviews = (name.clone(), review.count);
+        if let Some(review) = report.review.filter(|review| review.count > known && !report.state.is_final()) {
+            self.reviews.retain(|(other, _)| *other != name);
+            self.reviews.push((name.clone(), review.count));
             let _ = writeln!(text, "The game shows the player a review of attempt {} now, and they are waiting for your words on it. Look at it with `attempt` = {} and `other` = 0 if you need to, and \
 then `say` in one or two sentences what to do differently. After that, wait for the next review.", review.attempt, review.attempt);
         } else if is_for_review && !report.state.is_final() {

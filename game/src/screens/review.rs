@@ -40,7 +40,8 @@ pub(super) fn page(is_sudden: bool, game: &Game) -> Page {
         };
         text = review.sentence(is_mph);
         // What the coach says comes first, since it is about this player.
-        if review.is_agents {
+        // They may also ask an agent about an exercise of their own.
+        if review.is_agents || review.words.is_some() {
             items.push(Item::heading("Your coach"));
             items.push(Item::text(review.words.as_deref().unwrap_or("Your coach hasn't said anything yet.")));
         }
@@ -57,7 +58,8 @@ pub(super) fn page(is_sudden: bool, game: &Game) -> Page {
             items.push(Item::text(&format!("Goal: {}.", goal_text(goal, is_mph))));
         }
     }
-    items.push(attempts::entry(ATTEMPTS));
+    let is_past = game.trainer().is_some_and(|trainer| trainer.is_review_past());
+    items.push(Item { why_not: is_past.then(|| String::from("The next exercise has begun, so they are gone.")), ..attempts::entry(ATTEMPTS) });
     items.push(Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."));
     Page { subtitle: game.title(), text, is_sudden, place: Place::Wide, back: Some(String::from("Continue")), ..side(&title, items) }
 }

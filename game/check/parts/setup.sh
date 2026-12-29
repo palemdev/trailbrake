@@ -8,7 +8,7 @@ bars() { # NAME
 cp content/cars/roadster.car "$out/test.car"
 # Down to "Car setup", down to the front bar, two steps up, back, and drive. Then the same in a pause with one step, and
 # on. F5 reads the car's file. The first of these new cars comes before the drive has a step.
-taps 3300:key:81 3350:key:81 3400:key:81 3450:key:81 3500:key:40 3600:key:81 3650:key:81 3750:key:79 3850:key:79 3950:key:41 4100:key:19 5500:key:41 \
+taps $(rows drive setup 3300) 3500:key:40 3600:key:81 3650:key:81 3750:key:79 3850:key:79 3950:key:41 4100:key:19 5500:key:41 \
     5600:key:81 5645:key:81 5690:key:81 5735:key:81 5780:key:81 5830:key:40 5900:key:81 5950:key:81 6050:key:79 6200:key:41 6350:key:41 \
     7500:key:62 > "$out/setup.hands"
 echo "9000 quit 0 0" >> "$out/setup.hands"

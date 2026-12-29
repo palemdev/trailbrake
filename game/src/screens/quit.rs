@@ -8,7 +8,7 @@ const STAY: Id = 1;
 const QUIT: Id = 2;
 
 pub(super) fn page(game: &Game) -> Page {
-    let items = vec![Item::button(STAY, "Stay"), Item::button(QUIT, "Quit")];
+    let items = vec![Item::button(STAY, "Stay").large(), Item::button(QUIT, "Quit")];
     let text = if game.is_weekend_on() {
         "The race weekend ends without a result."
     } else if game.is_race_on() {

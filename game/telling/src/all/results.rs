@@ -46,6 +46,11 @@ pub fn rows(race: &RaceNow) -> Vec<(String, String)> {
     rows
 }
 
+/// Whether one of these rows, by its name, is the player's. The computer's drivers have other names.
+pub fn is_own(name: &str) -> bool {
+    name.split_once("  ").is_some_and(|(_, name)| name == name_of(0, 0))
+}
+
 /// "1st" and so on.
 pub fn ordinal(place: usize) -> String {
     let ending = match (place % 10, place % 100) {
@@ -87,6 +92,7 @@ mod tests {
         let race = RaceNow::new(Phase::Over, 303_000, 3, 2, &cars);
         let (names, results): (Vec<String>, Vec<String>) = rows(&race).into_iter().unzip();
         assert!(results == ["5:00.250", "+1.250", "1 lap behind", "2 laps behind", "On the way", "Out", "Disqualified"], "{results:?}");
+        assert!(names.iter().map(|name| is_own(name)).collect::<Vec<bool>>() == [false, false, true, false, false, false, false]);
         assert!(names[2] == format!("3  {}", name_of(2, 2)) && names[0] == format!("1  {}", name_of(4, 2)));
         assert!(title_of(&race) == "You came 3rd");
         assert!(title_of(&RaceNow::new(Phase::Over, 303_000, 3, 3, &cars)) == "You didn't finish");

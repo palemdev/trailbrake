@@ -137,6 +137,11 @@ impl Laps {
         List { lines, ideal, is_reading: table.is_reading(), unreadable: table.unreadable, newer: table.newer, unread_files: table.unread_files }
     }
 
+    /// In ticks: the best one that can be compared.
+    pub fn best(&self) -> Option<u64> {
+        self.list().lines.first().filter(|line| line.is_current).map(|line| line.ticks)
+    }
+
     /// The ghost of the next laps. `None` is the best lap, whichever that is.
     pub fn pick(&mut self, name: Option<&str>) {
         if let Some(table) = self.table_mut() {

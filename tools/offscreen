@@ -10,6 +10,7 @@
 # seven others that say so may run at the same time, from whichever worktree.
 # Inside another tools/offscreen, COMMAND gets a desktop of its own, but uses the turn that is held already. Only
 # inside one with --beside, a call without it is refused, since it can't have the card for itself there.
+# The turn ends with the outer one, so COMMAND has to wait for those that it starts inside.
 # Real gamepads are out of its reach, and so is a headset.
 # Sound still goes to the real device, so tests of it should set SDL_AUDIO_DRIVER=dummy.
 set -euo pipefail
@@ -23,11 +24,12 @@ fi
 
 # To wait for a turn while holding one can block everybody for good: whoever wants to be alone waits for the first
 # turn to end, and the second one waits behind them. The variable has the kind of turn and the folder of the run that
-# holds it. If that folder's lock is free, the run has ended and its turn too.
+# holds it. If that folder's lock is free, the run has ended and its turn too. To look takes a shared
+# lock, so that two who look at the same time don't take each other for the run.
 held=
 turn=${TRAILBRAKE_OFFSCREEN_TURN:-}
 outer=${turn#*:}
-if [ -d "$outer" ] && ! flock --nonblock "$outer" true; then held=${turn%%:*}; fi
+if [ -d "$outer" ] && ! flock --shared --nonblock "$outer" true; then held=${turn%%:*}; fi
 is_nested=$([ -n "$held" ] && echo 1 || echo 0)
 if [ "$held" = beside ] && [ $is_beside = 0 ]; then
     echo "offscreen: this runs inside tools/offscreen --beside, so it can't have the graphics card for itself: $*" >&2
@@ -64,7 +66,7 @@ fi
 # script lock theirs a moment after making it, and rely on the door.
 for old in "${XDG_RUNTIME_DIR:?}"/trailbrake-??????; do
     [ $is_nested = 0 ] && [ -d "$old" ] || continue
-    if flock --nonblock "$old" true; then rm -rf "$old"; fi
+    if flock --shared --nonblock "$old" true; then rm -rf "$old"; fi
 done
 new=$(mktemp -d "${XDG_RUNTIME_DIR:?}/trailbrake-new-XXXXXX")
 exec 6< "$new"

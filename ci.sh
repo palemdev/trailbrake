@@ -28,7 +28,7 @@ setups        9 1000 build
 gt3           6 1000 build
 touring       6 1000 build
 laps          9 1500 build
-conditions    5  300 build
+conditions    7  300 build
 opponents     4  500 build
 judge         2  500 build
 races         2  500 build

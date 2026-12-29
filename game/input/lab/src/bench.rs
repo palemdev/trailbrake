@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use tb_types::{ControlInput, RawInput, Snapshot, Source, DT};
 
 use crate::report::FAULTS;
-use crate::road::TestRoad;
+use crate::road::{weather, TestRoad};
 
 pub const KMH: f64 = 1.0 / 3.6;
 
@@ -42,11 +42,23 @@ pub struct Look {
     pub heading: f64,
 }
 
-/// The brake pedal at a share of where the first axle locks on dry asphalt at this speed in m/s. A good driver without ABS
+/// The brake pedal at a share of where the first axle locks on asphalt at this speed in m/s. A good driver without ABS
 /// goes to 0.9 of it.
 pub fn pedal(car: &Car, share: f64, speed: f64) -> f64 {
-    let info = sim::info(car);
-    math::clamp(share * (info.locking_pedal + info.locking_pedal_by_square * speed * speed), 0.0, 1.0)
+    let info = sim::info_in(car, weather());
+    math::clamp(share * info.grip_left.at(speed) * (info.locking_pedal + info.locking_pedal_by_square * speed * speed), 0.0, 1.0)
+}
+
+/// How fast the car goes through a bend in this weather that it takes at `kmh` in the dry: a driver slows down so far that
+/// the same bend takes the same share of the grip.
+pub fn in_this_weather(car: &Car, kmh: f64) -> f64 {
+    kmh * sim::info_in(car, weather()).grip_left.at(kmh * KMH).sqrt()
+}
+
+/// How far the pedal goes down in this weather where it does all the way in the dry, for the engine to push as hard by the
+/// grip. Without traction control, a driver on a wet road has to do that.
+pub fn throttle_here(car: &Car, kmh: f64) -> f64 {
+    sim::info_in(car, weather()).grip_left.at(kmh * KMH)
 }
 
 pub struct Bench<'a> {
@@ -95,7 +107,7 @@ impl<'a> Bench<'a> {
         state.powertrain.next_gear = gear as i32;
         let mut observer = Observer::new(car);
         let latest = observer.begin(car, &road, &state);
-        let info = sim::info(car);
+        let info = sim::info_in(car, weather());
         Bench {
             car,
             road,

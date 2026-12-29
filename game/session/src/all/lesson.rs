@@ -9,7 +9,7 @@
 use exercise::{Forgotten, Refusal};
 use replay::{CarFile, FileHash, Jump, Played, Player, Recording};
 use sim::{Car, Observer, State};
-use tb_types::{ControlInput, RawInput, Snapshot};
+use tb_types::{ControlInput, RawInput, Road, Snapshot};
 
 use super::course::Course;
 use super::hands::Hands;
@@ -77,11 +77,11 @@ impl Lesson {
     /// Out of a drive that was made for it, with a car that has to be valid. Its time stays the one to beat until an attempt
     /// is quicker.
     pub fn of_a_show<C: Course>(car: Car, file: Option<CarFile>, course: &C, shown: &Shown) -> Result<Lesson, NoLesson> {
-        let Some(prepared) = Prepared::of(car, file) else { return Err(NoLesson::OtherCar) };
+        let Some(prepared) = Prepared::of(car, file, course.weather()) else { return Err(NoLesson::OtherCar) };
         let car = &prepared.car;
         let mut state = shown.state;
         let mut practice = Practice::of_a_show(course.laps(), &state);
-        let mut hands = Hands::new(&sim::info(car));
+        let mut hands = Hands::new(&sim::info_in(car, course.weather()));
         let mut observer = Observer::new(car);
         let mut seen = observer.begin(car, course, &state);
         let mut notes = Vec::new();
@@ -155,10 +155,10 @@ impl Lesson {
         is_wanted: impl Fn() -> bool,
     ) -> Result<Lesson, NoLesson> {
         let mut file = recording.header().car.clone();
-        let laps = course.laps().cloned();
+        let (laps, weather) = (course.laps().cloned(), course.weather());
         let Ok(mut player) = Player::new(recording, track, course) else { return Err(NoLesson::OtherTrack) };
         let mut practice = Practice::new(laps.as_ref(), player.state());
-        let mut hands = Hands::new(&sim::info(player.car()));
+        let mut hands = Hands::new(&sim::info_in(player.car(), weather));
         let mut notes = Vec::new();
         let mut is_begun = false;
         // The first reason counts, but the search goes on: two runs from the start can be the same for a while, and attempts of
@@ -175,7 +175,7 @@ impl Lesson {
                 if let Played::Jump(Jump::Reload(next)) = played {
                     file = next;
                 }
-                hands = Hands::new(&sim::info(player.car()));
+                hands = Hands::new(&sim::info_in(player.car(), weather));
                 practice.put(&mut notes);
                 notes.clear();
                 if is_begun {
@@ -207,7 +207,7 @@ impl Lesson {
                     return Err(NoLesson::Refused(Refusal::TooClose));
                 }
                 notes.retain(|note| matches!(note, Note::Piece { .. }));
-                let Some(car) = Prepared::of(player.car().clone(), Some(file)) else { return Err(NoLesson::OtherCar) };
+                let Some(car) = Prepared::of(player.car().clone(), Some(file), weather) else { return Err(NoLesson::OtherCar) };
                 return Ok(Lesson { car, practice, first: notes });
             }
             if from.is_at(&seen) {

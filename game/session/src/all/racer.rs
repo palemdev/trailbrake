@@ -7,7 +7,7 @@
 use math::{smooth_step, Vec3};
 use race::{Charge, Fate, Field, Finish, Flag, Level, Order, Outing, Phase, Ruling, Wish, MOST_CARS};
 use racecraft::Contest;
-use tb_types::{LapTimes, RawInput, Snapshot};
+use tb_types::{LapTimes, RawInput, Road, Snapshot};
 use timing::{Details, Timer};
 use wheel::Steering;
 use wheel_seat::Feel;
@@ -239,7 +239,7 @@ impl<T: RaceTape> Racer<T> {
     pub(super) fn new(contest: Contest, tape: T, now: u64) -> Option<Racer<T>> {
         let player = *contest.people().first()?;
         let car = contest.race().car(player)?;
-        let (hands, steering) = (Hands::new(&sim::info(car)), steering_of(car));
+        let (hands, steering) = (Hands::new(&sim::info_in(car, contest.race().track().weather())), steering_of(car));
         let latest = *contest.field().runners()[player].snapshot();
         let mut timer = Timer::new(contest.race().track().info());
         let laps = timer.after(&latest);

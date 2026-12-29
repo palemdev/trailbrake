@@ -238,6 +238,8 @@ Each lands alone, on a branch of its own.
 
 ### What step 1 has come to
 
+The racing cars had other rain tyres then, so step 3 has newer numbers for them.
+
 The best of three laps from rest, on tyres that warm and wear, against the same in the dry:
 
 | | Damp | Rain |
@@ -253,14 +255,41 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 | Touring car | 0.68 | 0.70 | 0.73 |
 
 - **The formula** for the share of its grip that a tyre keeps at speed `v` on a depth `d` is `least + (1 - film * d / (d + 0.02) - least) / (1 + (d * v / float_speed)^2)`. It has only arithmetic in it, so all systems give the same bits.
-- **The racing cars' rain tyres** clear more water than the roadster's road tyres (`float_speed` 27 instead of 21 m/s). With 21, the GT3 car's laps in the rain were 29 to 30% longer.
+- **The racing cars' rain tyres** clear more water than the roadster's road tyres (`float_speed` 27 instead of 21 m/s). With 21, the GT3 car's laps in the rain were 29 to 30% longer. Step 3 made it 48.
 - **Bumps** make stops with ABS in the rain longer by at most 4.1% (`wheel_lab stops rain`, from up to 124 places around each track) and by at most 0.6% on average. In the dry it was 4.4% at most.
 - **The driver leaves the asphalt** with a wheel for 0.1 to 0.2 s a lap on the Rabenkamm: the GT3 car in the damp and in the rain, the touring car in the damp.
 - **Races stay dry,** alone and on servers, until steps 5 and 6. The game says so if one starts them in the wet.
 - **Laps are listed by weather:** the list shows only those of the present one.
-- **Still open** from the trial, and not looked at again: ABS that is switched on while the wheels are locked, and its speed downhill, both in the roadster. Step 3 has them.
 - **Which ghost the player has picked** is kept once and not for each weather. Another pick in the rain takes the place of the one in the dry.
-- **The steering help** still takes the car for one on a dry road, until step 3.
+
+### What step 3 has come to
+
+- **The help knows the wet.** `CarInfo` has `grip_left`: the share of the dry grip that is left, every 10 m/s. The steering, the brake of a key and how fast a key's pedals go down take it. In the dry it is exactly 1, so nothing changes there. Pools aren't in it.
+- **The input lab has a weather,** as in `lab all content/cars/gt3.car rain`. There it drives slides, hairpins and the way out of corners as much slower as the grip asks for, and opens the throttle by the grip. What is about steering alone keeps its speeds. With the help as before, 29, 5 and 3 checks failed in the rain for the roadster, the GT3 and the touring car, and with the new one 9, 3 and 2.
+- **Those that were left** are limits for the dry. For the wet they are, until the owner says otherwise:
+
+| | Dry | Wet |
+|---|---|---|
+| The whole stick, of the best turn | 0.80, racing cars 0.77 | 0.75 |
+| A key's brake on grass, the furthest slip in front | 0.4 | 0.7 |
+| Wheels locked after ABS is switched off | 0 s, racing cars 0.25 s | 0.25 s |
+| The heavy motor out of a corner with traction control | 0 | 0.1 |
+| The gear that full throttle on grass reaches without traction control, and the time to 100 km/h | 2nd gear, 5.7 s | Not asked for |
+| ABS switched on with locked wheels: all roll again | 0.2 s | 1.5 times as long as after the foot leaves the pedal |
+| Greatest error of the control unit's speed downhill | 1.0 m/s | 1.5 m/s |
+
+- **Full throttle at once, without traction control,** still spins a car out of a bend in the rain. The help doesn't touch that. With traction control, none slides.
+- **The lab passes in damp and rain** with all three cars, but for one check: in the damp, the GT3 car's change of lane with a key takes 4.9 s until it stays within 0.4 m of its line, where 4 s are allowed. It overshoots by 0.45 m and doesn't slide. `conditions.sh` drives the rain, which takes 7 s more side by side (41 s instead of 34), and not the damp.
+- **No setup is dangerous in the rain.** Instead of `check_setups`, whose programs know only the dry, the lab drove 39 setups of each car. None spun while braking into a bend. 33 checks failed in all, mostly slides out of a corner that are caught too late, and stops with a key that are a little too long.
+- **ABS is as it was.** Locked wheels take longer to roll again in the rain because the road spins them up more slowly: with ABS it is 1.06 to 1.13 times as long as with the foot off the pedal. Downhill the roadster's control unit is wrong by 1.3 m/s, and the car stops well within the limit.
+- **The racing cars' rain tyres hold better at speed** (`float_speed` 48). A player reported the GT3 car sideways in fourth gear on a straight. By calculation, full throttle took 95% of its rear tyres' grip there at 170 km/h, and now takes 76%, against 62% in the damp. Second gear still spins the wheels. The driver's second lap in the rain against the dry:
+
+| | Before | Now |
+|---|---|---|
+| GT3 car | +24.3 to 24.7% | +18.4 to 19.2% |
+| Touring car | +18.2 to 20.3% | +14.3 to 15.2% |
+
+The touring car is below the 17 to 26% of decision 1. The owner is asked about it.
 
 ## 6. Checks
 
@@ -270,7 +299,7 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 | Unit tests in `sim/tyre` and `sim/track` | Grip that rises with speed or water, that isn't exactly 1 in the dry, or that falls below the floor; a pool in the wrong place | Under 1 s, a guess |
 | Reference drives and a race in the wet | Wet physics or drivers that change unnoticed, so that old wet laps are compared with new ones | About as long as those in the dry |
 | One lap of each car on each track in the rain | A car that can't be driven in the wet after a change to it or to a track | In the trial about 24 s for the nine on eight threads, with practice. That is too long for `ci.sh`, so nothing repeats it by itself yet. Step 1 drove all 18 by hand, and `ci.sh` drives one car and one track in the wet as reference drives. |
-| The input lab in the rain, a selection | A change to the help that makes the wet undrivable | Step 3 measures it |
+| The input lab in the rain, all three cars | A change to the help that makes the wet undrivable | 7 s more in `conditions` |
 | Tests in `game/laps`, `sim/replay` and the tape | A dry ghost in the rain, an old file that is refused or counts as wet | Under 1 s, a guess |
 | Unit tests in `game/effects` | Spray in the dry or from a car that stands, a list that grows without end, rain inside the cabin | Under 1 s, a guess |
 | Two more places in `tools/looks`: a pack in the rain, a wet corner with a pool | A shader or effect that is wrong only in the wet | About 1 s, a guess |

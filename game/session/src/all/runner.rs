@@ -5,7 +5,7 @@ use math::FORWARD;
 use replay::CarFile;
 use sim::{Car, Observer, State};
 use exercise::Next;
-use tb_types::{Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint};
+use tb_types::{Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint, Weather};
 use timing::{Details, Timer};
 use tyre::Tread;
 use wheel::Steering;
@@ -44,12 +44,12 @@ pub(super) struct Prepared {
 }
 
 impl Prepared {
-    /// `None` if the car isn't valid.
-    pub(super) fn of(car: Car, file: Option<CarFile>) -> Option<Prepared> {
+    /// `None` if the car isn't valid. It is on the tyres for this weather, as from `Car::for_weather`.
+    pub(super) fn of(car: Car, file: Option<CarFile>, weather: Weather) -> Option<Prepared> {
         if !car.is_valid() {
             return None;
         }
-        let hands = Hands::new(&sim::info(&car));
+        let hands = Hands::new(&sim::info_in(&car, weather));
         Some(Prepared { car, file, hands })
     }
 }

@@ -187,7 +187,7 @@ And the start screen has one line at the top with the next thing: a corner, a gh
 | 3. Two cards | The time of the lap, and what comes now: one corner alone, with the car put back after each try |
 | 4. The hairpin | Until the player got round once, at most eight tries. The sentence stays 1.5 s longer than in other exercises. |
 | 5. Two cards | What a ghost is, with the ghost in the picture, and how to beat it |
-| 6. Ghosts | Five tries. The ghost sets off 1 s before the player, waits at the start until then, and loses that second again until the end. So one sees it, and whoever is in front at the end has beaten its time. |
+| 6. Ghosts | Five tries. The ghost sets off 0.6 s before the player, some 20 m ahead, waits at the start until then, and loses that again until the end. So one sees it, and whoever is in front at the end has beaten its time. |
 
 **As built in step 4,** where it differs from the table:
 

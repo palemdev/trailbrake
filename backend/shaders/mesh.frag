@@ -38,11 +38,17 @@ void main() {
         out_colour = vec4(display(light) * cover, cover);
         return;
     }
+    if (KIND == 2 && material == TB_MATERIAL_PLAIN) {
+        // Soft shade on the ground at the foot of something. It darkens what is below by what it doesn't see of the sky.
+        out_colour = vec4(vec3(0.0), clamp(1.0 - colour.a, 0.0, 1.0) * exp(-far * frame.sun.w));
+        return;
+    }
     if (KIND == 2) {
         vec4 seen = glass(normal, -direction, colour.rgb, clamp(colour.a, 0.0, 1.0), sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x)),
                           dot(across, across) + dot(down, down));
         float clear = exp(-far * frame.sun.w);
-        out_colour = vec4(display(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
+        // What it mirrors comes on top of what is behind it, so it isn't something dark by itself.
+        out_colour = vec4(fitted(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
         return;
     }
     vec3 own = colour.rgb;

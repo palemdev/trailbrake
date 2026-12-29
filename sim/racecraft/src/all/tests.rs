@@ -852,6 +852,23 @@ fn it_lets_a_stranger_come_across() {
     assert!(across < speed - 2.0 && beside > speed - 1.0, "{across} {beside}");
 }
 
+/// Whoever brakes early at the other side of the road may come across to the apex only seconds later, and nobody goes beside
+/// them until then. Whoever stays at their side leaves it free.
+#[test]
+fn an_early_braker_comes_across_late() {
+    let form = oval().form;
+    let shuts = |across: f64| {
+        let mut future = Future { is_guess: true, ..Future::standing(0, 6.0) };
+        for step in 0..STEPS + 1 {
+            let time = step as f64 * STEP;
+            future.way[step] = 40.0 * time - 3.0 * time * time;
+            future.offset[step] = 6.0 - across * (time - 2.6).clamp(0.0, 1.0);
+        }
+        Rival::of(&Sight { speed: 40.0, ..standing(0.0, 6.0) }, 20.0, &future, 0).shuts(0.0, 0.0, form.width)
+    };
+    assert!(shuts(5.0) && !shuts(0.0));
+}
+
 /// When it brakes for a stranger ahead: for one who comes across, from further away the quicker they go, for one beside its
 /// way who brakes hard, and in a bend sooner than on a straight.
 #[test]

@@ -1,13 +1,13 @@
 //! The loop of the main thread, which owns the window. The car runs on the thread of `session`.
 
 use crate::files::{self, BareCar, Built, LooksFrom, stem, NewCar, NewTrack, Preview, Progress};
-use crate::game::{new_tyres, Game, Kept};
+use crate::game::{is_new_player, new_tyres, Game, Kept};
 use crate::headset::{self, Headset, Turn};
 use crate::loading::{self, Begun, Frames, Loaded, MADE};
 use crate::monitors;
 use crate::options::Options;
 use crate::painter::{graphics, Looks, Painted, Painter};
-use crate::recording::{self, Label, Recording};
+use recording::{self, Label, Recording};
 use crate::online::Wish;
 use crate::screens::{Pages, Shown};
 use crate::script::{Driver, Trick};
@@ -121,6 +121,8 @@ fn driven(
     let wheel = Wheel::new(backend, &store, &options.name);
     let mut kept = Kept { store, keeper, settings, servers, wheel, folder: Folder::new(), joins: None };
     let mut round = Round { of_run, base: of_run, own: Worn { car, file, info }, number, setups, painter, track: None, complaint };
+    // Before this drive leaves a recording.
+    let is_new = is_new_player(options, &kept.settings);
     let mut looks = None;
     // The driver begins when ready, on the start screen.
     let begins_there = options.script.is_none() && !options.go && !options.demo;
@@ -185,6 +187,10 @@ fn driven(
         game.learn_names(backend, &devices, true);
         if is_first {
             begin(&mut game, &mut pages, waits)?;
+            if is_new && begins_there && !options.tests_graphics && game.may_drive_first() {
+                say("First drive: offered");
+                pages.open_first_drive();
+            }
         }
         let mut run = Run {
             game: &mut game,
@@ -555,6 +561,7 @@ impl Run<'_, '_> {
                 self.pages.notice_results(reading.race.as_ref());
                 self.pages.notice_connection(self.game);
                 self.pages.notice_review(self.game);
+                self.pages.notice_first(self.game);
             }
             if self.game.pass_graphics_test(backend, self.pages.has_graphics_test()) {
                 break;

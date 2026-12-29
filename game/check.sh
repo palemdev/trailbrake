@@ -61,6 +61,7 @@ targets=("//game:$game" //backend:shaders //sim/replay/tool)
 ! grep -qxE 'race|rules|weekend' <<< "${parts// /$'\n'}" || targets+=(//simlab/race:races)
 ! grep -qx online <<< "${parts// /$'\n'}" || targets+=(//server //server/crowd)
 ! grep -qx agent <<< "${parts// /$'\n'}" || targets+=(//agent)
+! grep -qx first <<< "${parts// /$'\n'}" || targets+=(//game/firstdrive/lab)
 if [ "$no_build" = 0 ]; then
     tools/rbuild build "${targets[@]}"
 else
@@ -70,6 +71,7 @@ else
     ! grep -qxE 'race|rules|weekend' <<< "${parts// /$'\n'}" || [ -x bazel-bin/simlab/race/races ] || { echo "check.sh: bazel-bin/simlab/race/races is missing" >&2; exit 1; }
     ! grep -qx online <<< "${parts// /$'\n'}" || { [ -x bazel-bin/server/server ] && [ -x bazel-bin/server/crowd/crowd ]; } || { echo "check.sh: bazel-bin/server binaries are missing" >&2; exit 1; }
     ! grep -qx agent <<< "${parts// /$'\n'}" || [ -x bazel-bin/agent/agent ] || { echo "check.sh: bazel-bin/agent/agent is missing" >&2; exit 1; }
+    ! grep -qx first <<< "${parts// /$'\n'}" || [ -x bazel-bin/game/firstdrive/lab/lab ] || { echo "check.sh: bazel-bin/game/firstdrive/lab/lab is missing" >&2; exit 1; }
 fi
 
 if [ $is_whole = 1 ]; then

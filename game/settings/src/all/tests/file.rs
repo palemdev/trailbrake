@@ -163,7 +163,7 @@ fn no_file_makes_it_panic() {
 /// A name in the file never gets another meaning, and neither do the defaults change by chance.
 #[test]
 fn the_names_and_defaults_are_these() {
-    let standard = "[driving]\ncar = roadster\nlivery = orange\ntrack = falkenbruch\ntime_of_day = afternoon\nweather = dry\nhas_driven = off\nabs = on\ntraction_control = on\nautomatic_shifting = on\nnew_tyres = warm\nai_agent = off\n\n\
+    let standard = "[driving]\ncar = roadster\nlivery = orange\ntrack = falkenbruch\ntime_of_day = afternoon\nweather = dry\nhas_driven = off\nfirst_drive = not_yet\nabs = on\ntraction_control = on\nautomatic_shifting = on\nnew_tyres = warm\nai_agent = off\n\n\
         [display]\nfullscreen = on\nquality = automatic\nscale = automatic\nspeed_unit = km/h\ncamera = cockpit\nmonitors = one\nheadset = off\nracing_line = off\nghost = on\nsize = 100\ntimes = on\ngap = on\nmap = on\nspeed = on\ntyre_gauge = on\nplayers = on\nattempts = on\nradar = on\nmirror = on\nframe_rate = on\nwheel_force = on\ncockpit_gauges = screen\n\n\
         [monitors]\nwidth = 60\nframe = 10\ndistance = 65\nangle = 45\nview = 100\n\n\
         [vr]\nseat_height = 0\nseat_forward = 0\ndisplay_size = 100\ndisplay_distance = 100\ndisplay_height = 0\nbumps = calm\n\n\

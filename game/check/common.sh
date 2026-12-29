@@ -24,14 +24,14 @@ window() {
     swaymsg "[app_id=\"trailbrake\"] $*" > /dev/null || late "swaymsg $*"
 }
 
-# How `start` opens the game. Most runs need a window, to resize it.
+# How `start` opens the game, on `$track` unless that is empty. Most runs need a window, to resize it.
 shape=(--window)
 
 # A hung game ignores SIGTERM, so SIGKILL follows.
 start() { # NAME SECONDS ARGS..
     local name=$1 limit=$2
     shift 2
-    timeout -k 5 "$limit" $CHECK_GAME --validation "${shape[@]}" --track "$track" "$@" > "$out/$name" 2> "$out/$name.err" &
+    timeout -k 5 "$limit" $CHECK_GAME --validation "${shape[@]}" ${track:+--track "$track"} "$@" > "$out/$name" 2> "$out/$name.err" &
     running=$!
     for _ in $(seq 100); do
         swaymsg -t get_tree | grep -q '"app_id": "trailbrake"' && return

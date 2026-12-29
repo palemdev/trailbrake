@@ -23,6 +23,9 @@ pub const GRAPHICS_TEST: Id = 203;
 /// The same for the page with what lies over the picture, which has `screen_items`.
 pub const SCREEN: Id = 205;
 
+/// The same for the first drive.
+pub const FIRST_DRIVE: Id = 206;
+
 /// How long a new key may take, in seconds.
 const PATIENCE: f64 = 5.0;
 /// Which cell of a control is its button.
@@ -53,11 +56,17 @@ pub struct Sheet {
     message: Option<String>,
     /// Without what the demo in a browser doesn't have.
     is_demo: bool,
+    has_first_drive: bool,
 }
 
 impl Sheet {
     pub fn new() -> Sheet {
-        Sheet { tab: Tab::Driving, waiting: None, message: None, is_demo: false }
+        Sheet { tab: Tab::Driving, waiting: None, message: None, is_demo: false, has_first_drive: false }
+    }
+
+    /// Above the start screen, from where the first drive can begin again.
+    pub fn with_first_drive(self) -> Sheet {
+        Sheet { has_first_drive: true, ..self }
     }
 
     /// For the demo in a browser: one car on one track, in a window that belongs to a page.
@@ -75,6 +84,10 @@ impl Sheet {
         add_settings(&mut items, self.tab, settings);
         if self.is_demo {
             leave_out(&mut items);
+        }
+        if self.tab == Tab::Driving && self.has_first_drive {
+            let help = "The first corners with hints and slow ghosts, once more or for somebody else.";
+            items.push(Item::button(FIRST_DRIVE, "Your first drive").with_help(help));
         }
         if self.tab == Tab::Display && !self.is_demo {
             let help = "How fast it draws at each quality, and which one suits it. Takes less than a minute on most.";
@@ -176,7 +189,7 @@ impl Sheet {
                     self.waiting = Some(Waiting { control, cell, left: PATIENCE });
                 }
             }
-            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST | SCREEN) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
+            Answer::Chosen(WHEEL | MONITORS | HEADSET | GRAPHICS_TEST | SCREEN | FIRST_DRIVE) | Answer::Back | Answer::Go | Answer::Asked(_) => return false,
             _ => {}
         }
         true

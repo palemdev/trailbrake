@@ -1,8 +1,9 @@
 //! What the player can set. The page itself is in the package `settings`, and what follows from a change in `Game::apply`.
 
+use super::first::First;
 use super::{plain, Screen, Step};
 use crate::game::Game;
-use ::settings::{Sheet, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
+use ::settings::{Sheet, FIRST_DRIVE, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
 use menu::{Answer, Page};
 
 pub(super) fn page(sheet: &Sheet, game: &Game) -> Page {
@@ -16,6 +17,9 @@ pub(super) fn page(sheet: &Sheet, game: &Game) -> Page {
 pub(super) fn answer(sheet: &mut Sheet, answer: &Answer, game: &mut Game) -> Step {
     if *answer == Answer::Chosen(WHEEL) {
         return Step::Open(Screen::Wheel);
+    }
+    if *answer == Answer::Chosen(FIRST_DRIVE) {
+        return Step::Open(Screen::First(First::new()));
     }
     if *answer == Answer::Chosen(MONITORS) {
         return Step::Open(Screen::Monitors);

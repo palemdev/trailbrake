@@ -2,6 +2,7 @@
 //! set. The pages work on it, and the loop in `play.rs` drives it.
 
 mod agent;
+mod first;
 mod weekend;
 
 use crate::bodywork::{Models, Problem};
@@ -22,7 +23,7 @@ use content::guide::{Amount, Guide};
 use content::qualifying::Qualifying;
 use crate::painter::{graphics, Look, Painted, Painter, Seen, Told, Watch};
 use crate::racing::{self, Field, GridPlace, Prepared, RaceOptions, Ring};
-use crate::recording::{self, Label, Writer};
+use recording::{self, Label, Writer};
 use crate::servers::Servers;
 use crate::results::{rows, title_of};
 use crate::screens::Shown;
@@ -35,6 +36,8 @@ use crate::worn::Worn;
 use crate::{complain, say};
 use coach::{Corner, Folder};
 use audio::Volumes;
+use first::First;
+pub use first::is_new_player;
 use hud::{clock, Banner, Force, Layout, Lights, Parts, Race, Rival, Sector, Spot};
 use input::{Control, Devices, Rumble};
 use laps::{Film, Laps, Opening};
@@ -279,6 +282,8 @@ pub struct Game<'a> {
     pub is_reviewing: bool,
     /// It goes on with exercises. Only while it works it isn't here.
     trainer: Option<Trainer>,
+    /// A new player's first drive, from when its page asks for it.
+    first: Option<First>,
     /// An exercise that is being looked for in a recording.
     search: Option<Search>,
     /// The session's latest.
@@ -411,6 +416,7 @@ impl<'a> Game<'a> {
             corners: Vec::new(),
             is_reviewing: false,
             trainer: Some(Trainer::new(folder)),
+            first: None,
             search: None,
             notes: Vec::new(),
             lasting: None,
@@ -1282,8 +1288,6 @@ impl<'a> Game<'a> {
             }
         }
         self.painter.style.is_mph = now.choice(Setting::SpeedUnit) == 1;
-        self.painter.style.has_frame_rate = now.is_on(Setting::FrameRate);
-        self.painter.parts = parts_of(&now);
         self.painter.size = now.share(Setting::HudSize);
         self.painter.layouts = [false, true].map(|is_in_vr| layout_of(&now, is_in_vr));
         self.painter.has_radar = now.is_on(Setting::Radar);
@@ -1320,6 +1324,7 @@ impl<'a> Game<'a> {
             }
         }
         self.rejoins = false;
+        self.first = None;
         if self.is_race || self.is_show || self.is_online || self.next.is_some() {
             self.next = Some(Next::Drive);
         } else {
@@ -1380,6 +1385,9 @@ impl<'a> Game<'a> {
 
     /// What the driver asks for in this frame. Twice is no change.
     fn switch_aids(&mut self, commands: &[Command]) {
+        if self.is_first_drive() {
+            return;
+        }
         if self.is_practising() {
             // The driving aids stay as they are until the exercise is over, so their buttons are free for something else.
             for command in commands {
@@ -1438,7 +1446,7 @@ impl<'a> Game<'a> {
             }
             Command::Reset => self.session.reset(),
             Command::Recover => self.session.recover(),
-            Command::Practise if self.is_watching() => {}
+            Command::Practise if self.is_watching() || self.is_first_drive() => {}
             Command::Practise if self.is_race => self.say_that_it_stays("You can't practise a piece of the track during a race"),
             Command::Practise if self.is_online || self.joins().is_some() => {
                 self.say_that_it_stays("You can't practise a piece of the track on a server");
@@ -1599,7 +1607,7 @@ impl<'a> Game<'a> {
         self.practice = reading.practice;
         // A review asks the laps for the attempt that has just ended.
         self.laps.hear(&self.notes, &recording::now());
-        self.notice_practice();
+        self.notice_practice(&reading.latest);
         self.follow_agent(frame_time);
         self.store.turn();
         self.laps.pass(&self.store);
@@ -1923,11 +1931,15 @@ impl<'a> Game<'a> {
                 None => String::from("There is no ghost"),
             });
         }
-        let has_ghost = self.settings.present().is_on(Setting::Ghost);
+        let (shows_ghost, shows_gap) = self.first_shows();
+        let has_ghost = if self.is_first_drive() { shows_ghost } else { self.settings.present().is_on(Setting::Ghost) };
         let has_attempts = self.settings.present().is_on(Setting::Attempts);
         // They stay as they were at the start of the piece, whatever is set meanwhile.
         let (practice, aids, is_automatic) = match &reading.practice {
-            PracticeNow::On(now) => (Some(self.diary.view(now, own.gap, has_attempts, &self.about(now))), now.aids, now.is_automatic),
+            PracticeNow::On(now) => {
+                let view = self.diary.view(now, own.gap.filter(|_| shows_gap), has_attempts, &self.about(now));
+                (Some(hud::Practice { quiet: self.first_words(now), ..view }), now.aids, now.is_automatic)
+            }
             _ => (None, self.aids(), self.is_automatic()),
         };
         let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
@@ -2001,13 +2013,17 @@ impl<'a> Game<'a> {
             },
         };
         let (frame_time, frames_per_second) = times;
+        // Its display is what a new player needs, and a page about the display shows the player's own.
+        let is_quiet = self.is_first_drive() && !self.painter.is_behind_page;
+        self.painter.parts = if is_quiet { QUIET } else { parts_of(self.settings.present()) };
+        self.painter.style.has_frame_rate = !is_quiet && self.settings.present().is_on(Setting::FrameRate);
         // The camera's springs belong to the time in the picture.
         let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
         let frame_time = speed * frame_time;
         // Races are only in the dry. The next weather shows already, though the road is still that of the present one.
         self.painter.weather = if self.is_online { Weather::Dry } else { self.chosen_weather() };
         // A server doesn't say which hour it is, and all are to see equally well there.
-        self.painter.hour = if self.is_online { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
+        self.painter.hour = if self.is_online || self.is_first_drive() { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }
 
@@ -2040,7 +2056,9 @@ impl<'a> Game<'a> {
 
     /// The racing line before the player's car. Whoever watches sees none.
     fn dashes(&mut self, reading: &Reading) -> Vec<Dash> {
-        let amount = Amount::ALL[self.settings.present().choice(Setting::RacingLine).min(2)];
+        let chosen = Amount::ALL[self.settings.present().choice(Setting::RacingLine).min(2)];
+        let amount = if self.is_first_drive() { Amount::Braking } else { chosen };
+        let pace = self.first_pace();
         let (Some(track), Some(path)) = (self.painter.track(), &self.options.track) else { return Vec::new() };
         if amount == Amount::Off || self.is_watching() || !reading.has_car {
             return Vec::new();
@@ -2048,7 +2066,7 @@ impl<'a> Game<'a> {
         self.guide.choose(self.car, self.options.garage.path(self.car), path, track);
         let Some(place) = reading.latest.place else { return Vec::new() };
         let goal = self.laps.time_to_beat(reading.latest.epoch).map(|ticks| ticks as f64 * DT);
-        self.guide.dashes(amount, (place.distance, reading.latest.body.velocity.length()), goal)
+        self.guide.dashes(amount, (place.distance, reading.latest.body.velocity.length()), goal, pace)
     }
 
     fn ghost(&self, reading: &Reading, car: Snapshot, there: f64) -> Ghost {
@@ -2138,6 +2156,9 @@ fn race_options(values: &Values) -> RaceOptions {
 pub fn new_tyres(values: &Values) -> NewTyres {
     if values.choice(Setting::NewTyres) == 1 { NewTyres::Cold } else { NewTyres::Warm }
 }
+
+/// On the first drive.
+const QUIET: Parts = Parts { has_times: false, has_gap: true, has_map: false, has_speed: true, has_tyres: false, has_table: false };
 
 fn parts_of(values: &Values) -> Parts {
     Parts {

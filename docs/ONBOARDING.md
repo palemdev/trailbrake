@@ -1,6 +1,6 @@
 # The first ten minutes
 
-Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built, and the owner approved both on 2026-12-29.
+Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built, and the owner approved both on 2026-12-29. They are in the release of that day. Step 4, the first three minutes, is built on the branch `onboarding` and waits for the owner's test. Section 4 says where it differs from the plan.
 
 ## Overview
 
@@ -175,6 +175,13 @@ And the start screen has one line at the top with the next thing: a corner, a gh
 | `game/settings` | "First drive": not yet, begun, done. "Racing line": off, braking zones, whole line. "Next step" as a switch. |
 | `game/src` | The page, the row on the start screen, and joining all this. As little as possible, since it has 9,161 of 10,000 lines. |
 | `tools/install-test` | A second entry for a new player: it starts with an empty folder each time, and keeps the recording. All test versions share one folder, and with the owner's laps in it the first drive would never open. |
+
+**As built in step 4,** where it differs from the table:
+
+- **The corner, speeds and goals are constants in `game/firstdrive`,** not a file `content/first-drive.exercise`. The rules around them (slower after three failures, the next ghost) had to be code anyway. So tuning them needs a build, and `game/training` takes no set from the content.
+- **The ghosts are pieces and no laps.** `Ground::at_pace` in `game/content/starts.rs` has the computer drive up to the start and on through the corner, with a share of the tyres' grip. The ladder of whole laps comes with step 7.
+- **There are 31 starts:** one for the rolling part, and the hairpin at different speeds and paces. `game/firstdrive/lab` makes each one and compares it with what the rules expect.
+- **The end, for now:** after the ghosts, a page offers a whole lap or more ghosts. Step 7 puts the lap and the race there.
 
 **Who is new?** `settings.txt` is only written once something is changed, so its absence says too little. New is whoever has no settings, no laps and no recordings. So no tester of today gets the first drive by surprise.
 

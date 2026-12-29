@@ -1,0 +1,18 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "firstdrive",
+    # For the constants of other packages that call functions.
+    const_eval = True,
+    deps = [
+        "//sim/exercise",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":firstdrive",
+    proved = False,
+)

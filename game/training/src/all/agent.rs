@@ -18,7 +18,7 @@ use super::{Coming, Host, MadeFor, Trainer};
 
 pub(super) const OFF: &str = "The player has switched the agent off.";
 pub(super) const NEWER: &str = "A newer one took its place.";
-const RACES: &str = "The player is in a race, in a race weekend but not in its practice, or online, where there are no exercises.";
+const RACES: &str = "The player is in a race, in a race weekend but not in its practice, online, or on their first drive, where there are no exercises.";
 /// The display has room for so much, in characters.
 const ROOM: usize = 240;
 

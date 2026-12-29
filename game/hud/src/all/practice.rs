@@ -32,6 +32,17 @@ pub struct Practice {
     pub words: Option<String>,
     /// The newest one first. Only the first `MOST_ATTEMPTS` have room, and without any there is no list.
     pub attempts: Vec<Attempt>,
+    /// For a new player: this in the middle, and nothing else but the lamps and the gap.
+    pub quiet: Option<Quiet>,
+}
+
+/// What a new player reads while driving. Without a title there is nothing to say now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Quiet {
+    /// Small, above the title.
+    pub label: String,
+    pub title: String,
+    pub text: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,8 +111,21 @@ const WORDS_LINES: usize = 3;
 /// So many ticks the lamps stay green after the driver has got the car.
 const GREEN_FOR: u64 = 600;
 
+/// Of a new player's words, below the lamps if they are there.
+const QUIET_HEIGHT: f64 = 104.0;
+const QUIET_TITLE: f64 = 24.0;
+const QUIET_TEXT: f64 = 16.0;
+
 /// How far down it reaches in the middle and on the left, in units of the design. 0 if nothing is there.
 pub(super) fn middle_bottom(practice: &Practice) -> f64 {
+    if let Some(quiet) = &practice.quiet {
+        let lamps = if lamps_of(practice.stage).is_some() { LAMPS_HEIGHT } else { 0.0 };
+        return match (quiet.title.is_empty(), lamps > 0.0) {
+            (false, _) => MARGIN + lamps + QUIET_HEIGHT,
+            (true, true) => MARGIN + lamps,
+            (true, false) => practice.gap.filter(|_| is_driving(practice)).map_or(0.0, |_| MARGIN + race::GAP_HEIGHT),
+        };
+    }
     match practice.stage {
         PracticeStage::LeadIn { .. } => MARGIN + LEAD_HEIGHT + below_height(practice),
         PracticeStage::Driving { ticks } if ticks < GREEN_FOR => MARGIN + LAMPS_HEIGHT,
@@ -139,6 +163,9 @@ fn below(canvas: &mut Canvas<'_>, practice: &Practice, grid: &Grid, width: f64, 
 }
 
 pub(super) fn left_bottom(practice: &Practice) -> f64 {
+    if practice.quiet.is_some() {
+        return 0.0;
+    }
     match practice.attempts.len().min(MOST_ATTEMPTS) {
         0 => MARGIN + HEIGHT,
         count => LIST + ROW * count as f64 + 2.0 * LIST_PAD,
@@ -147,7 +174,7 @@ pub(super) fn left_bottom(practice: &Practice) -> f64 {
 
 /// The times and the list of attempts below them.
 pub(super) fn times(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, grid: Grid) {
-    if grid.scale > 0.0 {
+    if grid.scale > 0.0 && practice.quiet.is_none() {
         panel(canvas, practice, is_mph, grid);
         list(canvas, practice, grid);
     }
@@ -157,6 +184,9 @@ pub(super) fn times(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, 
 pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlInput, scale: f64) {
     if !(scale > 0.0) {
         return;
+    }
+    if let Some(quiet) = &practice.quiet {
+        return draw_quiet(canvas, practice, quiet, scale);
     }
     match practice.stage {
         PracticeStage::LeadIn { left, of } => lead_in(canvas, practice, left, of, car, scale),
@@ -171,6 +201,49 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlIn
         }
         PracticeStage::Over => result(canvas, practice, scale),
     }
+}
+
+fn is_driving(practice: &Practice) -> bool {
+    matches!(practice.stage, PracticeStage::Driving { .. })
+}
+
+/// How many are lit and in which colour, while there are lamps.
+fn lamps_of(stage: PracticeStage) -> Option<(u32, Colour)> {
+    match stage {
+        PracticeStage::LeadIn { left, of } => Some((lit(left, of), RED)),
+        PracticeStage::Driving { ticks } if ticks < GREEN_FOR => Some((LAMPS, GREEN)),
+        _ => None,
+    }
+}
+
+/// The lamps, and below them what there is to say. Otherwise the gap has the room.
+fn draw_quiet(canvas: &mut Canvas<'_>, practice: &Practice, quiet: &Quiet, scale: f64) {
+    let lit = lamps_of(practice.stage);
+    let top = if lit.is_some() { LAMPS_HEIGHT } else { 0.0 };
+    let has_words = !quiet.title.is_empty();
+    if lit.is_none() && !has_words {
+        if let Some(gap) = practice.gap.filter(|_| is_driving(practice)) {
+            race::draw_gap(canvas, &race::compared(gap), scale);
+        }
+        return;
+    }
+    let (grid, width) = between(canvas, top + if has_words { QUIET_HEIGHT } else { 0.0 }, scale);
+    if let Some((lit, colour)) = lit {
+        lamps(canvas, &grid, width, lit, colour);
+    }
+    if !has_words {
+        return;
+    }
+    let (middle, room) = (grid.across(0.5 * width), scale * (width - 28.0));
+    let mut line = |y: f64, capital: f64, text: &str, colour: Colour| {
+        let capital = canvas.fitting(text, scale * capital, room);
+        canvas.text(middle, grid.down(top + y), Align::Centre, capital, text, colour);
+    };
+    // Without a text, the title has the middle.
+    let title = if quiet.text.is_empty() { 70.0 } else { 58.0 };
+    line(24.0, LABEL, &quiet.label, QUIET);
+    line(title, QUIET_TITLE, &quiet.title, INK);
+    line(88.0, QUIET_TEXT, &quiet.text, AMBER);
 }
 
 /// How many are lit. The last one goes out as the driver gets the car.

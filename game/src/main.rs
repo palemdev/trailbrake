@@ -12,7 +12,6 @@ mod monitors;
 mod painter;
 mod picture;
 mod play;
-mod recording;
 mod screens;
 mod sound;
 mod stage;

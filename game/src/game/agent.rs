@@ -3,17 +3,17 @@
 use super::Game;
 use crate::files::stem;
 use crate::practice::{self, About, Them};
-use crate::recording;
+
 use crate::say;
 use crate::starts::{Ground, Usual};
 use coach::{Course, Now, Within};
 use laps::{Laps, Stretch};
 use pages::Wanted;
 use replay::{CarFile, Recording};
-use session::{ExerciseNow, Lesson, NewTyres, NoLesson, Note, Spot};
+use session::{ExerciseNow, Lesson, NewTyres, NoLesson, Note, PracticeNote, Spot};
 use settings::Setting;
 use store::Store;
-use tb_types::KMH_PER_M_S;
+use tb_types::{Snapshot, KMH_PER_M_S};
 use telling::notice::LONG;
 use training::{Host, MadeFor, Search, Told, Trainer, Why};
 
@@ -90,7 +90,7 @@ impl Host for Game<'_> {
     }
 
     fn has_no_exercises(&self) -> bool {
-        self.is_race || self.is_show || self.is_online || self.is_past_practice()
+        self.is_race || self.is_show || self.is_online || self.is_past_practice() || self.first.is_some()
     }
 
     fn is_mph(&self) -> bool {
@@ -130,18 +130,23 @@ impl Game<'_> {
     }
 
     /// What the session's notes say of exercises.
-    pub(super) fn notice_practice(&mut self) {
+    pub(super) fn notice_practice(&mut self, latest: &Snapshot) {
         let notes = std::mem::take(&mut self.notes);
+        let is_first = self.is_first_drive();
         let about = || notes.iter().filter_map(|note| if let Note::Practice(note) = note { Some(note) } else { None });
         for note in about() {
             self.diary.hear(note);
             say(&practice::line_of(note));
-            if let Some(text) = practice::notice_of(note) {
+            if let Some(text) = practice::notice_of(note).filter(|_| !is_first) {
                 self.notice.show(self.painter.hud(), text, super::SHORT);
             }
         }
         let now = self.practice;
-        self.train(|trainer, game| trainer.pass(game, about(), &now));
+        if is_first {
+            self.follow_first(&about().copied().collect::<Vec<PracticeNote>>(), latest);
+        } else {
+            self.train(|trainer, game| trainer.pass(game, about(), &now));
+        }
         self.notes = notes;
     }
 

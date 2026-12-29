@@ -42,9 +42,9 @@ fn others_stand_where_they_are_and_change_nothing_else() {
     let eye = eye_of(&picture, &own);
     let bodies: Vec<&Draw> = picture.draws.iter().filter(|draw| draw.mesh == OTHER_BODY).collect();
     assert!(bodies.len() == 2 && is_finite(&picture));
-    // The furthest one first.
-    assert!(are_near(place_of(bodies[0]), vec3(40.0, -3.0, 7.5) - eye, 1e-5));
-    assert!(are_near(place_of(bodies[1]), vec3(20.0, 3.0, 7.5) - eye, 1e-5));
+    // The nearest one first, since it may hide the other.
+    assert!(are_near(place_of(bodies[0]), vec3(20.0, 3.0, 7.5) - eye, 1e-5));
+    assert!(are_near(place_of(bodies[1]), vec3(40.0, -3.0, 7.5) - eye, 1e-5));
     assert!(bodies.iter().all(|draw| draw.tint == WHITE && draw.flags & (Draw::GHOST | Draw::UNSEEN) == 0));
     // Without them, it is the picture from before.
     viewer.set_others([]);
@@ -200,8 +200,8 @@ fn each_has_its_own_colour() {
         picture.draws.iter().filter(|draw| draw.mesh == mesh).map(|draw| draw.tint).collect()
     };
     let solid = |[red, green, blue]: [f32; 3]| [red, green, blue, 1.0];
-    // The player's, and then the furthest one first.
-    assert!(tints(LIVERY) == [solid([0.78, 0.245, 0.007]), solid(red), solid(BLUE)]);
+    // The player's, and then the nearest one first.
+    assert!(tints(LIVERY) == [solid([0.78, 0.245, 0.007]), solid(BLUE), solid(red)]);
     assert!(tints(BODY_MESH) == [WHITE] && tints(OTHER_BODY) == [WHITE; 2] && tints(DRIVER) == [WHITE; 3]);
     // One that fades in has its colour too.
     viewer.set_others([Other { solid: 0.5, ..at(&own, 20.0, 0.0) }]);

@@ -270,7 +270,8 @@ typedef struct TbLineVertex {
 #define TB_DRAW_MAP_CABIN 64u // [3]
 #define TB_DRAW_SEE_THROUGH (TB_DRAW_GHOST | TB_DRAW_GLASS)
 // It has the holes of a sheet, and its colours times its own. `place` of a vertex goes from (0, 0) at the sheet's top left
-// corner to (1, 1). Without sheets it is solid. It counts for nothing together with the two before.
+// corner to (1, 1). Without sheets it is solid. It counts for nothing together with the two before. Leaves and what is
+// solid are drawn in the scene's order, which changes no picture: it is fastest if what hides other things comes first.
 #define TB_DRAW_LEAVES 128u
 #define TB_DRAW_ALL_FLAGS 255u
 

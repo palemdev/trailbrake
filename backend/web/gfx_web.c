@@ -373,9 +373,12 @@ static void draws_run(const TbDraw *draws, size_t at, int pipeline, const float 
     }
 }
 static void solid_run(const TbDraw *draws, size_t count, size_t at, const float *matrix) {
-    const uint32_t others = TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH | (g.has[2] ? TB_DRAW_LEAVES : 0);
-    draws_run(draws, at, P_MESH, matrix, (Which){0, count, others, 0});
-    if (g.has[2]) draws_run(draws, at, P_LEAVES, matrix, (Which){0, count, others, TB_DRAW_LEAVES});
+    const uint32_t leaves = g.has[2] ? TB_DRAW_LEAVES : 0, others = TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH | leaves;
+    for (size_t first = 0, end = 0; first < count; first = end) {
+        const uint32_t kind = draws[first].flags & leaves;
+        while (end < count && (draws[end].flags & leaves) == kind) end++;
+        draws_run(draws, at, kind ? P_LEAVES : P_MESH, matrix, (Which){first, end, others, kind});
+    }
 }
 static void see_through_run(const TbDraw *draws, size_t count, size_t at, const float *matrix) {
     const uint32_t mask = TB_DRAW_SEE_THROUGH | TB_DRAW_UNSEEN;

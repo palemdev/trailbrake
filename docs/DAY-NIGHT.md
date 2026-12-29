@@ -216,17 +216,18 @@ Each lands alone, on a branch of its own. Steps 1 to 3 are the cycle for whoever
 
 ### What step 1 found
 
-RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. All of it in the same runs, the Falkenbruchring in two rounds:
+RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. Where there are two numbers, they are of two rounds:
 
 | Slowest view | Falkenbruchring | Rabenkamm | Möwenkai |
 |---|---|---|---|
 | `main` of 864f42fb, 15:00 | 2.33 and 2.36 | 1.87 | 1.82 |
-| 15:00 | 2.27 and 2.29 | 1.90 | 1.83 |
-| 7:00 | 2.16 and 2.16 | not measured | not measured |
-| 18:00 | **2.17 and 2.21** | 1.71 | 1.86 |
-| 18:42 | **2.15 and 2.15** | 1.70 | 1.93 |
+| 15:00 | 2.37 and 2.36 | 1.93 | 1.84 and 1.84 |
+| 7:00 | 2.22 | not measured | 1.96 |
+| 18:00 | **2.22** | **1.76** | 1.90 and 1.89 |
 
-In the first round at 15:00 other views had outliers of up to 2.44 ms, which didn't come back in the second. The usual image of a lap takes 0.83 ms at 18:00 instead of 0.76. On the Möwenkai 18:42 is 0.1 ms slower than its afternoon. One can't choose that hour yet, but step 3 has to look at it.
+`main` was measured in an earlier run, before the bumps in the asphalt. Single views have outliers of 0.1 to 0.3 ms now and then, which don't come back in the next round: one at 18:00 on the Falkenbruchring was 2.58. The usual image of a lap takes as long at 18:00 as at 15:00 on the Falkenbruchring and the Rabenkamm, within 0.02 ms, and 0.03 ms longer on the Möwenkai.
+
+**Still open:** the slowest view of the Möwenkai is 0.05 ms slower at 18:00 than at 15:00, as long shadows of houses take their time. Leaving houses further than 25 m away out of the smallest map saved 0.01 ms, so that isn't in. 18:42, which one can't choose yet, took 1.96 there. Step 3 has to look at it.
 
 - **The low sun was dear because of the trees round the car.** Up to 47 of them threw a shadow into the map of 16 m, each over all of it. With a mere limit to the nearest ones, shadows were missing beside the car, and would have jumped while driving.
 - **So trees are only in the larger maps while the sun is lower than 25°,** and near the car the shader looks into both. Their shadows are a little softer there. Behind the two nearest trees of each strip of 8 m, the flat shapes for afar throw the shadow.
@@ -235,6 +236,7 @@ In the first round at 15:00 other views had outliers of up to 2.44 ms, which did
 - **The lowest quality keeps its trees in the smallest map.** It has no middle one.
 - **The ground throws shadows** into the two larger maps below 25°, so hills hide the sun on the Rabenkamm, near the car too.
 - **A map ends towards the sun as well as at its sides,** and there the next larger one takes over. Before, shadows of trees were missing 100 to 200 m ahead when one drove towards the sun.
+- **Ground that is nowhere steeper than the sun's rays stays out of the maps.** It can't hide the sun. That saved 0.05 ms, and no picture changed.
 - **Wide pieces of ground needed a change in `map.vert`.** It moved corners below a map up to its edge. That tilted level ground towards the sun, which then shaded a road in full sunlight.
 - **The glow round a low sun has a formula of its own,** without the edge over the sea.
 - **No limit for the sun's mirror image was needed.** Kerbs, lines and boards stay clear against the sun in the pictures of all three tracks.

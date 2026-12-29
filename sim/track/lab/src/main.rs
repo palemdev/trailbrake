@@ -220,7 +220,7 @@ impl Studio {
         let view_projection = Mat4 {
             columns: [[x.x, y.x, 0.0, z.x], [x.y, y.y, 0.0, z.y], [x.z, y.z, 0.0, z.z], [0.0, 0.0, NEAR, 0.0]],
         };
-        let light = Light { sun_direction: SUN, sun_colour: [0.9; 3], from_above: [0.35; 3], from_below: [0.15; 3], ..Light::NONE };
+        let light = Light { sun_direction: SUN, sun_colour: [0.9; 3], clouds: [0.9; 3], from_above: [0.35; 3], from_below: [0.15; 3], ..Light::NONE };
         let camera = Camera { view_projection: view_projection.to_f32(), clear_colour: SKY, light };
         let mut draws = Vec::new();
         for (mesh, origin) in &self.meshes {

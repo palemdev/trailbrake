@@ -24,6 +24,8 @@ layout(set = 1, binding = 0) uniform Frame {
     // Samples in a row for a shadow's edge; 1 if there is grain; bit i says whether map i is there; and images of kind i.
     vec4 detail;
     vec4 viewer;      // xyz: the place of the eye that sees all this, from the camera's. Only a headset's eyes are elsewhere
+    vec4 land;        // what hills and forests at the horizon are times, since they are painted for the afternoon
+    vec4 clouds;      // the sun's light on them
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set
@@ -42,7 +44,10 @@ vec3 sky(vec3 direction) {
     vec3 colour = mix(frame.horizon.rgb, frame.middle.rgb, 1.0 - exp(-7.0 * up));
     colour = mix(colour, frame.zenith.rgb, smoothstep(0.05, 1.0, up));
     float near = max(dot(direction, frame.sun.xyz), 0.0);
-    return colour + frame.glow.rgb * (0.22 * square(square(near)) + 0.9 * pow(near, 40.0));
+    // Round a low sun the sky is so bright that the end of the first of these would look like an edge.
+    float low = 1.0 - smoothstep(0.25, 0.6, frame.sun.z);
+    float close = mix(pow(near, 40.0), 1.0 / (1.0 + 60.0 * (1.0 - near)), low);
+    return colour + frame.glow.rgb * (0.22 * square(square(near)) + 0.9 * close);
 }
 
 float chance(ivec2 cell) {
@@ -68,9 +73,9 @@ float billows(vec2 at, int octaves) {
 }
 
 // The sky's colour in a direction, with the clouds before it. They are one thin layer, lit by the sun, so there are none
-// without a sun. More octaves show finer wisps.
+// without its light. More octaves show finer wisps.
 vec3 clouded(vec3 colour, vec3 direction, int octaves) {
-    float share = smoothstep(0.015, 0.14, direction.z) * min(frame.sunlight.g, 1.0);
+    float share = smoothstep(0.015, 0.14, direction.z) * (frame.clouds.g > 0.0 ? 1.0 : 0.0);
     if (share <= 0.0) {
         return colour;
     }
@@ -81,7 +86,7 @@ vec3 clouded(vec3 colour, vec3 direction, int octaves) {
     }
     // Where there is more cloud towards the sun, less light gets through.
     float lit = clamp(1.3 - 1.2 * billows(at + 0.12 * frame.sun.xy, 3), 0.0, 1.0);
-    vec3 cloud = mix(0.25, 0.58, lit) * frame.sunlight.rgb + frame.from_above.rgb;
+    vec3 cloud = mix(0.25, 0.58, lit) * frame.clouds.rgb + frame.from_above.rgb;
     return mix(colour, cloud, 0.9 * thick * share);
 }
 
@@ -168,28 +173,61 @@ float sunny_by(int map, vec3 at, int row) {
 }
 
 const int CABIN = 3;
+// While the sun is lower than this, as a sine, trees aren't in the smallest maps if there is the middle one.
+// game/view/src/all/shadows.rs has the same.
+const float LOW_SUN = 0.4226;
+const int MIDDLE_MAP = 1;
+
+// How far a place in a map is from its edges: 0 is outside, and 1 where this map alone counts. While the sun is low, a map also
+// ends towards the sun and away from it, long before its sides do.
+float within(vec3 at) {
+    float deep = frame.sun.z < LOW_SUN ? abs(2.0 * at.z - 1.0) : 0.0;
+    return clamp((0.98 - max(max(abs(at.x), abs(at.y)), deep)) * 8.0, 0.0, 1.0);
+}
+
+// How much of the sun gets past the trees and hills to a place in the smallest map or the cabin's. One sample is enough: the texels are
+// coarse, and the shadows of trees far off are soft.
+float past_trees(vec3 place, vec3 out_of_it) {
+    float sum = 0.0, rest = 1.0;
+    for (int map = MIDDLE_MAP; map < CABIN && rest > 0.0; map++) {
+        vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
+        float inside = within(at);
+        if (inside > 0.0) {
+            sum += rest * inside * texture(shadow_maps, vec4(at.xy * 0.5 + 0.5, map, at.z));
+            rest *= 1.0 - inside;
+        }
+    }
+    return sum + rest;
+}
 
 // The smallest map that has the place counts. Near its edge, the next one takes over bit by bit. `facing` is the cosine
 // between the normal and the sun. `most` is that of `row` in `sunny_by`, apart from the cabin.
 float sunny(vec3 place, vec3 normal, float facing, int most) {
-    if (facing <= 0.0) {
+    if (facing <= 0.0 || frame.sunlight.g <= 0.0) {
         return 0.0;
     }
     // A texel covers more of a surface the more this one leans away, so go out of it by that much, or it would be in its
     // own shadow.
     vec3 out_of_it = normal * (0.5 + 2.0 * sqrt(max(1.0 - facing * facing, 0.0)));
     float sum = 0.0, rest = 1.0;
+    bool is_low = frame.sun.z < LOW_SUN && (int(frame.detail.z) >> MIDDLE_MAP & 1) != 0;
     for (int i = 0; i < 4; i++) {
         int map = (i + CABIN) % 4;
         if ((int(frame.detail.z) >> map & 1) == 0) {
             continue;
         }
         vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
-        float inside = clamp((0.98 - max(abs(at.x), abs(at.y))) * 8.0, 0.0, 1.0);
+        float inside = within(at);
         if (inside > 0.0) {
             // The driver sees the cabin's from so near that its edges are smooth at every quality.
             int row = map == CABIN ? max(int(frame.detail.x), 3) : most;
-            sum += rest * inside * sunny_by(map, at, row);
+            bool is_small = map == CABIN || map < MIDDLE_MAP;
+            // The long shadows of a low sun take their time to draw, and this makes up for it.
+            float share = sunny_by(map, at, is_low && !is_small ? min(row, 2) : row);
+            if (is_low && is_small && share > 0.0) {
+                share = min(share, past_trees(place, out_of_it));
+            }
+            sum += rest * inside * share;
             rest *= 1.0 - inside;
         }
         if (rest <= 0.0) {

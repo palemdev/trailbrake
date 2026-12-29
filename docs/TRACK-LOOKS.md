@@ -81,7 +81,7 @@ Shapes such as trees, fences and buildings are made by our own scripts in Blende
 | Leaves | Cut out by MSAA ("alpha to coverage") | No sorting and no smearing, but edges have only five steps. Real blending would need sorting. |
 | Distant trees | Three models each, down to a flat picture | Without them, 3,600 good trees are too much. With them, one may see the change, so the two fade into each other. |
 | Shade from trees and stands | Worked out once at the start, for each corner | Costs nothing while driving. Moving things don't take part. Shade worked out for each image (SSAO) would need a second pass and flickers at speed. |
-| Seeing the track | Kerbs, boards and braking points stay as clear as now | Less drama: no deep shadows on the track, no sun in the driver's eyes, no wild colours behind boards |
+| Seeing the track | Kerbs, boards and braking points stay as clear as now | Less drama: no deep shadows on the track, no sun in the driver's eyes, no wild colours behind boards. Since 2026-12-28 the low sun may stand ahead in the evening, as [DAY-NIGHT.md](DAY-NIGHT.md) plans it. |
 | Honest to the physics | No bumps, puddles or ruts that a wheel doesn't feel. What stands at the wall's face has its shape. | A plainer road. Real bumps are an [idea](IDEAS.md) of their own. |
 
 ## 3. Design

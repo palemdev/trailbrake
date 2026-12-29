@@ -138,9 +138,11 @@ impl GraphicsTest {
             (self.usual, self.hardest) = (Vec::new(), None);
         }
         // A view has one monitor and no headset, which somebody may have put on meanwhile. The next picture has them again.
-        let (monitors, head) = (painter.monitors, painter.head.take());
+        let (monitors, head, hour) = (painter.monitors, painter.head.take(), painter.hour);
+        // Results are compared, so they are all of the same light.
+        painter.hour = view::AFTERNOON;
         let result = self.turn(backend, painter);
-        (painter.monitors, painter.head) = (monitors, head);
+        (painter.monitors, painter.head, painter.hour) = (monitors, head, hour);
         self.done += 1;
         let is_over = self.done >= self.turns();
         let times = match result {

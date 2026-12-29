@@ -12,6 +12,9 @@ layout(location = 6) flat in uint sheet; // or the second material
 layout(location = 7) in float over; // how much of that there is
 layout(location = 0) out vec4 out_colour;
 
+// Whatever glows further away than this, in m, is a hill or a forest at the horizon.
+const float LAND = 1500.0;
+
 layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass, 3 leaves
 
 void main() {
@@ -77,7 +80,7 @@ void main() {
     if (material == TB_MATERIAL_SKY) {
         light = clouded(sky(direction), direction, 5) + sun_disc(direction);
     } else if (material == TB_MATERIAL_GLOW) {
-        light = own;
+        light = far > LAND ? own * frame.land.rgb : own;
     } else if (KIND == 0 && material == TB_MATERIAL_WATER) {
         light = mix(hazy(direction), water(place + frame.eye.xyz, direction, own, to_right, to_below), exp(-far * frame.sun.w));
     } else if (KIND == 3) {

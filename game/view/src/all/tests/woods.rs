@@ -23,8 +23,9 @@ fn leaves(picture: &Picture) -> Vec<Draw> {
 }
 
 /// What is drawn of one thing, so far ahead of the car.
+/// With less than 0, it is so far to the left of the camera instead, out of sight. Its shadow falls into the picture.
 fn seen(viewer: &mut Viewer, kind: usize, ahead: f64) -> Vec<Draw> {
-    viewer.set_woods(woods(&[(kind, vec3(ahead, 0.0, 0.0))]));
+    viewer.set_woods(woods(&[(kind, if ahead < 0.0 { vec3(-5.0, -ahead, 0.0) } else { vec3(ahead, 0.0, 0.0) })]));
     leaves(&look(viewer, &at_rest(), FRAME))
 }
 
@@ -78,7 +79,7 @@ fn small_things_end_early() {
 }
 
 #[test]
-fn a_tree_behind_the_camera_is_there_for_its_shadow() {
+fn a_tree_beside_the_picture_is_there_for_its_shadow() {
     let mut viewer = on_scenery();
     assert!(seen(&mut viewer, 0, 20.0).iter().all(|draw| draw.flags & maps() != 0 && draw.flags & Draw::UNSEEN == 0));
     let behind = seen(&mut viewer, 0, -15.0);
@@ -104,6 +105,26 @@ fn a_long_lens_makes_only_what_it_sees_finer() {
     assert!(found[1..].iter().all(|draw| draw.mesh == MIDDLE && draw.flags & Draw::UNSEEN != 0 && draw.flags & maps() != 0));
 }
 
+/// A forest towards a low sun covers the whole map round the car, tree by tree. That took as long as all other shadows.
+#[test]
+fn at_a_low_sun_every_tree_shades_the_middle_map() {
+    let mut viewer = on_scenery();
+    viewer.set_hour(18.0);
+    let sun = day::sun_at(18.0);
+    // All in one strip, and not on its border.
+    let aside = vec3(sun.y, -sun.x, 0.0) * 3.0;
+    let places: Vec<(usize, Vec3)> = (0..40).map(|i| (0, vec3(sun.x, sun.y, 0.0) * (10.0 + 1.2 * i as f64) + aside)).collect();
+    viewer.set_woods(woods(&places));
+    let picture = look(&mut viewer, &at_rest(), FRAME);
+    let throwing = |map: usize| leaves(&picture).into_iter().filter(move |draw| draw.flags & Draw::MAPS[map] != 0).collect::<Vec<Draw>>();
+    // Each of them once, and nearly all of them flat. The shader looks there for the smallest map too.
+    assert!(throwing(0).is_empty() && throwing(1).len() == 40);
+    assert!(throwing(1).iter().filter(|draw| draw.mesh != FAR).count() == 2);
+    viewer.set_hour(day::AFTERNOON);
+    let picture = look(&mut viewer, &at_rest(), FRAME);
+    assert!(leaves(&picture).iter().any(|draw| draw.flags & Draw::MAPS[0] != 0));
+}
+
 #[test]
 fn the_nearest_trees_come_first() {
     let mut viewer = on_scenery();
@@ -116,7 +137,7 @@ fn the_nearest_trees_come_first() {
     // Equal ones are in a row, since the backend draws those at once.
     assert!(found.iter().map(|(mesh, _)| *mesh).collect::<Vec<Mesh>>() == [NEAR, NEAR, NEAR, FAR, FAR]);
     // One that isn't seen would break up such a row.
-    viewer.set_woods(woods(&[22.0, -14.0, 26.0, -18.0].map(|x| (0, vec3(x, 0.0, 0.0)))));
+    viewer.set_woods(woods(&[22.0, -14.0, 26.0, -18.0].map(|x: f64| (0, if x < 0.0 { vec3(-5.0, -x, 0.0) } else { vec3(x, 0.0, 0.0) }))));
     let picture = look(&mut viewer, &at_rest(), FRAME);
     let unseen = leaves(&picture).iter().map(|draw| draw.flags & Draw::UNSEEN != 0).collect::<Vec<bool>>();
     assert!(unseen == [false, false, true, true]);

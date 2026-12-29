@@ -231,6 +231,16 @@ fn pieces_are_sound() {
         for &index in &shape.indices {
             assert!((index as usize) < shape.vertices.len());
         }
+        // As steep as its steepest triangle, but for the rounding of its corners.
+        let mut level: f64 = 1.0;
+        for corners in shape.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| shape.vertices[corners[i] as usize].position.map(f64::from)).map(|[x, y, z]| vec3(x, y, z));
+            let across = (b - a).cross(c - a);
+            if across.length() > 0.01 {
+                level = level.min(across.z.abs() / across.length());
+            }
+        }
+        assert!(piece.level >= 0.0 && piece.level <= level + 0.01);
         // Each triangle turns the way that its normals point. Only the grass in the middle of a bend, where all
         // cross-sections meet, folds over by up to 0.3 m.
         for corners in shape.indices.chunks(3) {

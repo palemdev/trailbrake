@@ -2,7 +2,6 @@
 //! and can be closed.
 
 use crate::files::{self, Built, LooksFrom, Making, NewTrack};
-use crate::monitors::Middle;
 use crate::painter::{discard_track, graphics, plant, upload, upload_looks, Looks};
 use input::Devices;
 use math::Vec3;
@@ -11,7 +10,7 @@ use std::time::Instant;
 use tb_backend::Backend;
 use tb_types::{Camera, Event, Headset, Mirror, Quad, Scene};
 use track::Track;
-use view::{Placed, Woods};
+use view::{Middle, Placed, Woods};
 
 /// How much of a frame goes into uploads, in seconds. The rest of a 60th is for the frame itself.
 const UPLOAD_TIME: f64 = 0.008;
@@ -87,7 +86,7 @@ fn upload_pieces(
         }
         let mesh = upload(backend, &piece.shape)?;
         vertices += piece.shape.vertices.len();
-        scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, casts: piece.casts, flags: piece.flags });
+        scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
         if began.elapsed().as_secs_f64() > UPLOAD_TIME {
             let share = scenery.len() as f32 / count as f32;
             if !frames.next(backend, devices, MADE + (1.0 - MADE) * share)? {

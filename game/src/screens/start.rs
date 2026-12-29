@@ -18,6 +18,7 @@ const CAR: Id = 9;
 const TRACK: Id = 10;
 const LIVERY: Id = 11;
 const AGENT: Id = 12;
+const HOUR: Id = 13;
 
 pub struct Start {
     /// The player has chosen it while another car or track was on its way, and gets there once that has come.
@@ -103,6 +104,7 @@ fn track(game: &Game) -> Option<Item> {
 pub(super) fn page(game: &Game) -> Page {
     let mut items = vec![car(game), livery(game)];
     items.extend(track(game));
+    items.push(settings::hour_item(HOUR, &game.settings));
     items.push(Item::button(DRIVE, "Drive"));
     items.extend(agents(AGENT, game));
     if game.options.track.is_some() {
@@ -144,6 +146,10 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
         }
         Answer::Picked(LIVERY, at) => {
             game.settings.choose(Setting::Livery, *at as f64);
+            Step::Stay
+        }
+        Answer::Picked(HOUR, at) => {
+            game.settings.choose(Setting::Hour, *at as f64);
             Step::Stay
         }
         Answer::Picked(TRACK, at) => {

@@ -19,6 +19,8 @@ DOC_FILES = {".gitignore"}
 READ_DOC_FILES = {"docs/SERVER.md"}
 NON_CI_TOOL_FILES = {
     "tools/install-test",
+    # Step `files`, which always runs, tests it.
+    "tools/merge",
     "tools/play",
     "tools/publish",
     "tools/simrun",

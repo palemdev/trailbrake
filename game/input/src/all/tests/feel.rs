@@ -1,6 +1,6 @@
 use super::super::*;
 use super::{car, near};
-use tb_types::{Aids, CarInfo, ControlInput, RawInput, Source};
+use tb_types::{Aids, CarInfo, ControlInput, GripLeft, RawInput, Source};
 
 const LOCK: f64 = 0.5585;
 /// 100 km/h.
@@ -500,4 +500,23 @@ fn tick_length_hardly_matters() {
             }
         }
     }
+}
+
+/// With 0.6 of the grip, the best angle of the road wheels is as if the car held 0.6 * 9.4 m/s^2, with tyres that are at
+/// their best at 0.6 of the slip. So all of it is 0.6 of what it is in the dry.
+#[test]
+fn in_the_wet_the_hands_ask_for_the_grip_that_is_left() {
+    let wet = CarInfo { grip_left: GripLeft { shares: [0.6; 11] }, ..car() };
+    let after = |raw: &RawInput, seconds: f64| run(&mut Filter::new(&wet), raw, FAST, seconds);
+    assert!(near(after(&key(1.0), 2.0).steering * LOCK, 0.6 * GRIP));
+    assert!(near(after(&stick(1.0), 2.0).steering * LOCK, 0.6 * (GRIP + RESERVE)));
+    // A key's pedals get to where the wheels lock or spin as late as in the dry, unless an aid looks after that.
+    let dry = |raw: &RawInput, seconds: f64| run(&mut fresh(), raw, FAST, seconds);
+    let both = raw(Source::Keyboard, 0.0, 1.0, 1.0);
+    for seconds in [0.1, 0.25, 2.0] {
+        assert!(near(after(&both, seconds).brake, 0.6 * dry(&both, seconds).brake));
+    }
+    assert!(near(after(&both, 0.25).throttle, 0.6 * dry(&both, 0.25).throttle));
+    let aided = RawInput { aids: Aids::ALL, ..both };
+    assert!(after(&aided, 0.1) == dry(&aided, 0.1));
 }

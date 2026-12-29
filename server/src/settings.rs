@@ -1,6 +1,6 @@
 //! `server.txt`.
 
-use host::Settings;
+use host::{Level, Settings};
 use tb_text::TextError;
 use wire::{clean_name, MOST_CASTERS, MOST_CODE, MOST_PLAYERS, MOST_TEXT};
 
@@ -41,7 +41,11 @@ pub fn parse(text: &str) -> Result<ServerFile, TextError> {
         let strength = whole("strength", 70.0, 0.0, 100.0) as f64;
         let has_contact = reader.choice_or(SECTION, "contact", &["yes", "no"], 0) == 0;
 
-        let has_rules = reader.choice_or(SECTION, "rules", &["warnings", "off"], 0) == 0;
+        let level = match reader.choice_or(SECTION, "rules", &["warnings", "penalties", "off"], 0) {
+            0 => Level::Warnings,
+            1 => Level::Penalties,
+            _ => Level::Off,
+        };
 
         let has_opponents = reader.choice_or(SECTION, "opponents", &["yes", "no"], 1) == 0;
 
@@ -77,7 +81,7 @@ pub fn parse(text: &str) -> Result<ServerFile, TextError> {
             qualifying_minutes,
             race_laps,
             has_contact,
-            has_rules,
+            level,
             opponents: has_opponents.then_some(strength),
             most_casters,
             caster_code,
@@ -98,7 +102,7 @@ mod tests {
         assert_eq!((shipped.host.most_players, shipped.host.most_per_address), (12, 4));
         assert_eq!((shipped.host.practice_minutes, shipped.host.race_laps, shipped.host.has_contact), (10, 5, true));
         assert_eq!(shipped.host.qualifying_minutes, 0);
-        assert_eq!((shipped.host.has_rules, shipped.host.opponents), (true, None));
+        assert_eq!((shipped.host.level, shipped.host.opponents), (Level::Warnings, None));
         assert_eq!((shipped.host.most_casters, shipped.host.caster_code), (2, None));
     }
 
@@ -115,7 +119,9 @@ mod tests {
         assert_eq!(opponents("[server]\nopponents = yes\nstrength = 0"), Some(0.0));
         assert_eq!(opponents("[server]\nstrength = 40"), None);
         assert_eq!(parse("[server]\nqualifying_minutes = 5").unwrap().host.qualifying_minutes, 5);
-        assert!(!parse("[server]\nrules = off").unwrap().host.has_rules);
+        for (word, level) in [("off", Level::Off), ("warnings", Level::Warnings), ("penalties", Level::Penalties)] {
+            assert_eq!(parse(&format!("[server]\nrules = {word}")).unwrap().host.level, level);
+        }
         let casters = parse("[server]\nmost_casters = 0\ncaster_code = the league 2026").unwrap().host;
         assert_eq!((casters.most_casters, casters.caster_code.as_deref()), (0, Some("the league 2026")));
     }
@@ -124,7 +130,7 @@ mod tests {
     fn mistakes_are_told_with_their_line() {
         for line in [
             "port = 0", "port = 65536", "port = 1.5", "port = x", "most_players = 0", "most_players = 13",
-            "most_per_address = 0", "practice_minutes = -1", "qualifying_minutes = 0.5", "race_laps = 0", "race_laps = 1e9", "contact = perhaps", "rules = penalties", "rules = yes",
+            "most_per_address = 0", "practice_minutes = -1", "qualifying_minutes = 0.5", "race_laps = 0", "race_laps = 1e9", "contact = perhaps", "rules = penalty", "rules = yes",
             "opponents = 5", "strength = 101", "strength = -1", "strength = 1.5",
             "name =", "name = K\u{e4}the", "track = ../secret", "track =", "car = ../secret", "car = gt3.car", "car =", "password = x",
             "most_casters = 5", "most_casters = -1", "caster_code =", "caster_code = seven77", "caster_code = K\u{e4}the 2026",

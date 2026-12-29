@@ -1,9 +1,9 @@
 //! What a driver does with the car, and the numbers that say how it went.
 
-use crate::bench::{pedal, Bench, KMH, Look};
+use crate::bench::{in_this_weather, pedal, throttle_here, Bench, KMH, Look};
 use crate::driver::{Driver, moved};
 use crate::report::{Report, name_of};
-use crate::road::{TestRoad, GRASS, GRAVEL, KERB};
+use crate::road::{weather, TestRoad, GRASS, GRAVEL, KERB};
 use math::clamp;
 use sim::Car;
 use tb_types::{Source, DT};
@@ -111,7 +111,9 @@ pub fn full(car: &Car, report: &mut Report) {
             ));
             let label = format!("{kmh:.0} km/h {}: no spin, and {:.2} of the best turn", name_of(source), turning / best);
             // A slick loses more grip than a road tyre when it is turned too far.
-            let least = garage::expected(car, 0.8, 0.77);
+            let dry = garage::expected(car, 0.8, 0.77);
+            // On a wet road the best angle is smaller, and a slow car's lock lets the stick go further past it.
+            let least = if weather().is_wet() { 0.75 } else { dry };
             report.check(!bench.has_fault && tail < 15.0 && turning > least * best, &label);
         }
     }
@@ -127,6 +129,7 @@ pub fn lane_change(car: &Car, report: &mut Report) {
     const PER_TURNING: f64 = 0.33;
     report.title("lane change at 100 km/h, 3.5 m to the left");
     report.line("  source    front slip  rear slip  tail  peak m/s^2  arrives  overshoot m  off at the end m");
+    let hardest = 6.0 * sim::info_in(car, weather()).grip_left.at(100.0 * KMH);
     for source in SOURCES {
         let mut bench = Bench::new(car, source, 100.0 * KMH);
         let mut driver = Driver::new(0.15);
@@ -136,7 +139,7 @@ pub fn lane_change(car: &Car, report: &mut Report) {
             let old = driver.look(&bench);
             let speed = 100.0 * KMH;
             let miss = LANE - old.y - AHEAD * speed * (old.heading - old.tail).to_radians();
-            driver.steer(&mut bench, PER_TURNING * clamp(GAIN * miss, -6.0, 6.0));
+            driver.steer(&mut bench, PER_TURNING * clamp(GAIN * miss, -hardest, hardest));
             let pedal = bench.holding(speed);
             driver.throttle(&mut bench, pedal);
             bench.step();
@@ -199,7 +202,7 @@ impl Loosening {
         if car.powertrain.is_front_driven {
             Loosening { loose: 0.0, calm: 1.0, knock }
         } else {
-            Loosening { loose: 1.0, calm: 0.0, knock: 0.0 }
+            Loosening { loose: throttle_here(car, 50.0), calm: 0.0, knock: 0.0 }
         }
     }
 
@@ -218,6 +221,7 @@ const SEEN: f64 = 6.0;
 /// and point the front wheels to where the car goes, or don't.
 fn slide(car: &Car, source: Source, gear: usize, kmh: f64, angle: f64, reaction: f64, answers: bool) -> Slide {
     const START: f64 = 1.5;
+    let kmh = in_this_weather(car, kmh);
     let mut bench = Bench::in_gear(car, source, kmh * KMH, gear);
     let mut driver = Driver::new(reaction);
     let mut result = Slide { is_caught: false, tail: 0.0, back: 0.0, counter: 0.0, seconds: 0.0, has_fault: false };
@@ -418,7 +422,7 @@ struct Feel {
 /// Whether full throttle in this gear brings the tail out, as `rumble` has it. A calm car with long ratios only slides in
 /// first gear.
 fn slides_on_power(car: &Car, gear: usize) -> bool {
-    let mut bench = Bench::on(car, TestRoad::FLAT, Source::Gamepad, 45.0 * KMH, gear);
+    let mut bench = Bench::on(car, TestRoad::FLAT, Source::Gamepad, in_this_weather(car, 45.0) * KMH, gear);
     while bench.seconds() < 2.5 {
         bench.raw.steering = moved(bench.raw.steering, 0.8);
         bench.raw.throttle = moved(bench.raw.throttle, 1.0);
@@ -457,7 +461,7 @@ pub fn rumble(car: &Car, report: &mut Report) {
         row("front far beyond it    ", 100.0, 1.0, 0.0, SILENT, (0.2, 0.35)),
         row("wheels locked          ", 100.0, 0.0, 1.0, (0.7, 0.95), (0.3, 0.4)),
         // Driven front wheels spin and run wide, and the tail stays.
-        Feel { gear: slide_gear, throttle: Some(1.0), ..row("power slide            ", 45.0, 0.8, 0.0, if is_front { SILENT } else { (0.8, 1.0) }, (0.2, 0.4)) },
+        Feel { gear: slide_gear, throttle: Some(1.0), ..row("power slide            ", in_this_weather(car, 45.0), 0.8, 0.0, if is_front { SILENT } else { (0.8, 1.0) }, (0.2, 0.4)) },
         Feel { gear: 2, throttle: Some(1.0), ..row("at the limiter         ", nearly.max(85.0), 0.0, 0.0, SILENT, (0.05, 0.12)) },
         Feel { road: beside(KERB, 0.0), ..row("left on a smooth kerb  ", 60.0, 0.0, 0.0, (0.1, 0.17), (0.03, 0.09)) },
         Feel { road: ribbed, ..row("left wheels on ribs    ", 60.0, 0.0, 0.0, (0.3, 0.5), (0.1, 0.25)) },

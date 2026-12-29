@@ -26,7 +26,7 @@ mod touch;
 
 pub use crash::TOW;
 pub use hash::hash;
-pub use info::info;
+pub use info::{info, info_in};
 pub use observer::Observer;
 pub use physics::{physics, PHYSICS, WET_PHYSICS};
 pub use shell::BodyParams;

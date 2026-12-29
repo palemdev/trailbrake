@@ -2,9 +2,13 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Smoke, dust and rubber
+## Smoke, easier rain, and incident points on servers
 
 - **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
+- **The Möwenkai has areas of its own now:** a city with a park, a castle and a gate over the road, bright cottages, a port with containers, a shipyard, and a promenade with villas and a Ferris wheel.
+- **See the slipstream** behind the cars ahead, as fine lines in the air, stripes on the road, or both: Settings, Display. Not on servers.
+- **Incident points on servers.** Contact, spins, hitting a wall and leaving the road give points there too, and you see whom a contact was with. If the server has `rules = penalties`, too many bring the black flag, and time gained off the road costs seconds. Everybody needs the new version to play together, servers too.
+- **Rain is easier to drive.** With a gamepad, keyboard or mouse, the steering now goes by the grip of the wet road, and so do the pedals of keys. The GT3 and the touring car have rain tyres that hold better at speed. Best laps of these two cars in the damp and the rain start again.
 - **The computer's drivers brake much less around each other,** so a group of them is quicker. A good driver still gets past them easily: they don't attack you yet. That comes next.
 - Races against the computer that you recorded before can't be watched any more.
 

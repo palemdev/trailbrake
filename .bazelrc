@@ -7,11 +7,11 @@ test --test_output=errors
 test --test_timeout=600,1800,10800,10800
 
 # Every build tree shares these, so that Rattle's logic and library are proved once and not once per tree.
-# Large .typing/.theorem blobs (70-110 MB uncompressed) compress ~5x on btrfs zstd:1, so 80G logical is ~16 GB on disk
-# and keeps untouched core crates from being evicted every hour across concurrent worktrees.
+# Large .typing/.theorem blobs (70-110 MB uncompressed) compress ~5x on btrfs zstd:1, so 60G logical is ~12 GB on disk
+# and keeps untouched core crates warm across concurrent worktrees (~5-6 hours retention) without squeezing /home.
 common --repository_cache=/home/pat/.cache/trailbrake/repositories
 common --disk_cache=/home/pat/.cache/trailbrake/actions
-common --experimental_disk_cache_gc_max_size=80G
+common --experimental_disk_cache_gc_max_size=60G
 common --experimental_disk_cache_gc_idle_delay=2m
 
 try-import %workspace%/user.bazelrc

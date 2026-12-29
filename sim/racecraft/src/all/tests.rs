@@ -114,6 +114,11 @@ fn a_driver_takes_over_after_the_results() {
         contest.step(&[still]);
         assert!(!contest.is_handed_over[0]);
     }
+    // On a server people keep their cars.
+    contest = contest.keeping_people();
+    contest.step(&[still]);
+    assert!(!contest.is_handed_over[0]);
+    contest.keeps_people = false;
     let gear = contest.field().states()[0].powertrain.gear;
     for _ in 0..300 {
         contest.step(&[still]);

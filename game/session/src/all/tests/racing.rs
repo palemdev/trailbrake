@@ -181,7 +181,7 @@ fn a_race_knows_no_reset_no_other_car_and_no_laps() {
     let before = grid.racer.contest.field().tick();
     grid.shared.orders.wants_reset = true;
     grid.shared.orders.wants_begin = true;
-    grid.shared.orders.next_car = Prepared::of(other_car(), None);
+    grid.shared.orders.next_car = Prepared::of(other_car(), None, Weather::Dry);
     grid.run(100);
     let reading = grid.reading();
     assert!(grid.racer.contest.field().tick() == before + 100 && reading.latest.epoch == 0 && reading.reloads == 0);

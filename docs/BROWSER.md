@@ -128,7 +128,7 @@ The same trial on 2026-12-28, in Chrome 159. Both computers were locked. A whole
 | Start | A picture with a button. Nothing loads before it is pressed. Then a bar, and the car stands on the track. |
 | Until driving | About 3 to 9 s, estimated for 16 to 50 Mbit/s and a PC up to half as fast as the owner's |
 | Control | Keyboard or gamepad, with the aids and automatic shifting on |
-| Steering wheel | No. The site calls wheels an experiment anyway, and force feedback would be work of its own in each browser. |
+| Steering wheel | No. Force feedback would be work of its own in each browser. |
 | Sound | Yes, after the press of the button, since [browsers want one first](https://developer.chrome.com/blog/autoplay). It begins at half the volume, which the owner asked for on 2026-12-28, and the settings change it. |
 | Left out | Other cars and tracks, races, driving with others, recordings, setups |
 | Kept | Nothing. The best lap is gone with the page, so "the site stores nothing" stays true. |

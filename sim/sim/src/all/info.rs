@@ -2,13 +2,18 @@
 
 use chassis::AxleParams;
 use math::{clamp, divide_or};
-use tb_types::{AxleInfo, CarInfo, GRAVITY};
+use tb_types::{AxleInfo, CarInfo, GripLeft, Weather, GRAVITY};
 use tyre::{MagicFormula, Rubber};
 
 use super::Car;
 
-/// `car` has to be valid.
+/// `car` has to be valid. For one on a wet road there is `info_in`.
 pub fn info(car: &Car) -> CarInfo {
+    info_in(car, Weather::Dry)
+}
+
+/// The car as `Car::for_weather` gives it for this weather.
+pub fn info_in(car: &Car, weather: Weather) -> CarInfo {
     let (front, rear) = chassis::loads_at_rest(&car.chassis);
     let (turning_grip, turning_grip_by_square) = turning_grip(car);
     let (locking_pedal, locking_pedal_by_square) = locking_pedal(car);
@@ -24,6 +29,7 @@ pub fn info(car: &Car) -> CarInfo {
         turning_grip_by_square,
         locking_pedal,
         locking_pedal_by_square,
+        grip_left: grip_left(car, weather),
         idle_speed: car.powertrain.idle_speed,
         speed_limit: car.powertrain.speed_limit,
         peak_torque: car.powertrain.peak_torque(),
@@ -31,6 +37,16 @@ pub fn info(car: &Car) -> CarInfo {
         shift_speeds: car.powertrain.shift_speeds(),
         gear_ratios: car.powertrain.overall_ratios(),
     }
+}
+
+fn grip_left(car: &Car, weather: Weather) -> GripLeft {
+    let mut left = GripLeft::ALL;
+    if weather.is_wet() {
+        for (step, share) in left.shares.iter_mut().enumerate() {
+            *share = car.water.share(weather.water(), step as f64 * GripLeft::STEP);
+        }
+    }
+    left
 }
 
 /// A steady turn gets so much out of the axle that gives way first, since the car's weight moves to the outer wheels, and

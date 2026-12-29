@@ -28,7 +28,7 @@ setups        9 1000 build
 gt3           6 1000 build
 touring       6 1000 build
 laps          9 1500 build
-conditions    5  300 build
+conditions    7  300 build
 opponents     4  500 build
 judge         2  500 build
 races         2  500 build
@@ -79,6 +79,12 @@ step() {
             tools/merge --test
             # That tools/cleanup-merged removes only clean, merged worktrees and test versions.
             tools/cleanup-merged --test
+            # That tools/stock_build.py's LRU cache eviction keeps fresh artifacts and stays bounded.
+            python3 tools/stock_build.py --test-gc
+            # That tools/check_races's input hash, stamp and parallel long-race handling work.
+            tools/check_races --test
+            # That tools/rbuild's queue fast-lane priority and anti-starvation aging work.
+            tools/rbuild --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;

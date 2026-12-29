@@ -1,6 +1,6 @@
 # Trying a steering wheel
 
-For people who have a wheel and want to help. Steering wheels work in Trailbrake and were tested with direct drive, but few kinds have been tried so far, so we want to hear about yours. It takes about half an hour, which is an estimate.
+For people who have a wheel and want to help. Steering wheels work in Trailbrake and were tested with direct drive. We still want to hear how yours feels. It takes about half an hour, which is an estimate.
 
 ## Before you start
 

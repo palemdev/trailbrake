@@ -57,10 +57,10 @@ Valve asks [six questions](https://partner.steamgames.com/doc/store/earlyaccess)
 > We don't know yet. It stays until the cars, the opponents, steering wheels and driving with others work as well as we want. We'd rather name no date than a wrong one.
 >
 > **How is the full version planned to differ from the Early Access version?**
-> We want better opponents, proven support for steering wheels, and races with others that are no longer an experiment. Plans can change, so please judge the game by what is in it today.
+> We want better opponents, support for more steering wheels, and races with others that are no longer an experiment. Plans can change, so please judge the game by what is in it today.
 >
 > **What is the current state of the Early Access version?**
-> Three cars, from an open roadster to a GT3, and three tracks. You can drive against your own ghost, race up to 11 computer opponents, and change the car's setup. Steering wheels, which nobody has tried with a real one yet, and driving with others are experiments. Known: the opponents brake too much around others, and make more mistakes on the street circuit.
+> Three cars, from an open roadster to a GT3, and three tracks. You can drive against your own ghost, race up to 11 computer opponents, and change the car's setup. Steering wheels work and were tested with direct drive, and we want to hear how other wheels feel. Driving with others is an experiment. Known: the opponents brake too much around others, and make more mistakes on the street circuit.
 >
 > **Will this game be priced differently during and after Early Access?**
 > No. Trailbrake is free and open source, and there is nothing to buy in it.
@@ -72,7 +72,7 @@ Go through the third and fourth answer again before the page is handed in.
 
 ## 3. The store page
 
-What [WEBSITE.md](WEBSITE.md) says a page may claim holds here too: no "most realistic", no proofs for the download, and wheels and driving with others only as experiments.
+What [WEBSITE.md](WEBSITE.md) says a page may claim holds here too: no "most realistic", no proofs for the download, and driving with others only as an experiment.
 
 **Name:** Trailbrake. **Short description:**
 
@@ -91,7 +91,7 @@ What [WEBSITE.md](WEBSITE.md) says a page may claim holds here too: no "most rea
 >
 > **Free.** No ads and nothing to buy. The source is open, under the MIT License.
 >
-> An Xbox controller is best. Keyboard and mouse work too. Steering wheels are an experiment that nobody has tried with a real wheel yet.
+> An Xbox controller is best. Keyboard and mouse work too. Steering wheels work too, and were tested with direct drive.
 >
 > **A strong wheel can hurt your hands.** Set its strength low in its own software, keep its switch within reach, and take your hands off for the test of the motor. If the game freezes, the wheel may go on pushing until you switch it off.
 

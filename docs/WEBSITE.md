@@ -65,7 +65,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | Topic | Rule |
 |---|---|
 | Proofs | Never that the download is proved. Windows never was, and the released Linux version isn't either. |
-| Steering wheels | That they work and were tested with direct drive, and that we want to hear how others feel. Always with the link to [WHEEL-TEST.md](WHEEL-TEST.md), which has the warning |
+| Steering wheels | That they work and were tested with direct drive, and that we want to hear how other wheels feel. Always with the warning that a strong one can hurt one's hands, and a link to [WHEEL-TEST.md](WHEEL-TEST.md) |
 | Driving with others | "An experiment", until people have raced |
 | Mac | Not offered. What one needs names Windows and Linux only. |
 | The physics | What it does, such as 1000 steps a second and tyres that heat up. No "most realistic", and no comparison with other games. |

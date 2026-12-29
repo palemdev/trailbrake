@@ -297,9 +297,11 @@ The touring car is below the 17 to 26% of decision 1. The owner agreed to it on 
 
 | | Dry | In the rain, with spray at 180 km/h |
 |---|---|---|
-| Twelve cars beside the forest | 1.92 | 1.27 |
-| Replay camera behind two cars that fight | 1.65 | 1.13 |
-| Cockpit behind eleven others | 1.39, with eleven beside and behind | 1.00 |
+| Twelve cars beside the forest | 1.92 | 1.23 |
+| Replay camera behind two cars that fight | 1.65 | 1.34 |
+| Cockpit behind eleven others | 1.39, with eleven beside and behind | 1.24 |
+
+The right column was measured again with the splashes, the finer rain and the wet glass, while the PC had other work.
 
 - **No weak card was measured,** since there is none here. The rain needs less than the dry on each view that has both, and the area that spray covers is limited as that of smoke. So weak cards got no pieces of their own.
 - **Rain** is 12,000 drops round the camera, most of them small, drawn as lines that come towards it as fast as it goes, and three tubes of finer rain 16, 25 and 40 m away. None comes within 1.75 m of the line on which they pass the eye, so none falls in a closed cabin. They hang in the air in a pause, and there are none in long lenses and in the mirror. In the damp none falls.

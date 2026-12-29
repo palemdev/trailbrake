@@ -67,10 +67,12 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene) -> Vec<Plot> {
     plots
 }
 
-pub(super) fn all(track: &Parts, scene: &Scene) -> Vec<Plot> {
+/// Those with something on them that no tree goes through, and the lawns.
+pub(super) fn all(track: &Parts, scene: &Scene) -> [Vec<Plot>; 2] {
     let mut plots = landmarks(track, scene);
-    plots.extend(town::lots(track, scene).iter().map(|lot| lot.plot));
-    plots
+    let lots = town::lots(track, scene);
+    plots.extend(lots.iter().filter(|lot| !lot.is_garden()).map(|lot| lot.plot));
+    [plots, lots.iter().filter(|lot| lot.is_garden()).map(|lot| lot.plot).collect()]
 }
 
 pub(super) fn is_free(plots: &[Plot], x: f64, y: f64, more: f64) -> bool {

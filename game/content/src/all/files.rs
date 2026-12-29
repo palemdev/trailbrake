@@ -3,6 +3,7 @@
 
 use crate::bodywork::{CarShapes, Models};
 use crate::complain;
+use crate::racing::groove_of;
 use replay::{CarFile, TrackFile};
 use sim::Car;
 use std::fmt::Display;
@@ -51,7 +52,7 @@ pub struct NewTrack {
     /// See `laps::number_of_track`.
     pub number: u64,
     pub file: TrackFile,
-    /// What stands beside it.
+    /// What stands beside it, and where the rubber lies on it.
     pub scene: Scene,
     pub preview: Preview,
     /// Of its file, with the file's name.
@@ -86,7 +87,7 @@ pub fn read_track(path: &str, weather: Weather) -> Result<NewTrack, String> {
     let (track, text) = parsed("track", path, track::parse_track)?;
     let track = track.in_weather(weather);
     let (_, name) = parts(path);
-    let (scene, preview) = (read_scene(path, &track), Preview::of(path, &track));
+    let (scene, preview) = (read_scene(path, &track).with_groove(groove_of(&track, path)), Preview::of(path, &track));
     let file = TrackFile::new(name, &text, weather);
     let source = (String::from(name), text);
     Ok(NewTrack { track, number: laps::number_of_track(&source.1, weather), file, scene, preview, source })
@@ -334,7 +335,7 @@ fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
     if count > MOST_PIECES {
         complain(&format!("the track has {count} parts, which is too many, so there is little beside it"));
         // The trees too, since some stand on banks.
-        track.scene = Scene::default();
+        track.scene = track.scene.without_things();
         (trees, plain, pieces) = make(&track);
     }
     if !has_sheets {

@@ -59,6 +59,11 @@ pub(super) struct Goal {
 }
 
 impl Goal {
+    /// The ghost's, in ticks, or else the best one.
+    pub(super) fn time(&self) -> Option<u64> {
+        self.ghost.as_ref().map(|(_, kept)| kept.ticks).or(self.best)
+    }
+
     /// The one that the lap is measured by. An earlier one only drives along.
     pub(super) fn measure(&self) -> Option<&Kept> {
         match &self.ghost {

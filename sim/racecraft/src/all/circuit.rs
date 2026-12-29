@@ -36,7 +36,7 @@ impl Circuit {
     /// `line` is the text of the practised line, and `origin` tells which track and car it has to be for.
     pub fn read(track: Arc<Track>, car: &Car, line: &str, origin: &Origin) -> Result<Circuit, TextError> {
         let course = course_of(&track);
-        let limits = Limits::of(car);
+        let limits = Limits::in_weather(car, track.weather());
         let line = PractisedLine::read(line, origin, &course, limits.width)?;
         Ok(Circuit::with(track, car, course, limits, line))
     }

@@ -3,6 +3,7 @@
 //! The opponents drive the player's car if there is a practised line for it on this track, and else the roadster, as
 //! `Cars::rivals_of` says. The player's own has their setup besides.
 
+use crate::cars::COMMON;
 use crate::files;
 use crate::qualifying::Qualifying;
 use crate::worn::Worn;
@@ -11,6 +12,7 @@ use racecraft::{field_of, Circuit, Contest, Seat, Start, Tyres};
 use race::Level;
 use replay::{FileHash, TrackFile};
 use session::{NewTyres, NOBODY};
+use settings::CARS;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tape::{CircuitFiles, Header, Place};
@@ -92,12 +94,7 @@ impl Ring {
         if track.weather().is_wet() {
             return Err(String::from(ONLY_DRY));
         }
-        let line_path = line_of(path, car_path);
-        let (track_text, line) = (read(path)?, read(&line_path)?);
-        let car_text = read(car_path)?;
-        let car = car_file::parse_car(&car_text).map_err(|error| format!("{car_path}: {error}"))?;
-        let circuit = Circuit::read(track, &car, &line, &Origin::of(&track_text, &car_text))
-            .map_err(|error| format!("{line_path}: {error}"))?;
+        let (circuit, [track_text, line, car_text]) = read_circuit(track, path, car_path)?;
         let (_, name) = files::parts(path);
         let files = CircuitFiles {
             track: TrackFile::new(name, &track_text, Weather::Dry),
@@ -156,6 +153,33 @@ impl Ring {
         let contest = Contest::new(&self.circuit, start);
         contest.and_then(|contest| contest.with_level(race.level)).map_err(|refusal| refusal.to_string())
     }
+}
+
+/// The track with a car's practised line, which was practised in the dry, and with the grip of the track's weather, and the texts of the track, the line and the car.
+pub(crate) fn read_circuit(track: Arc<Track>, path: &str, car_path: &str) -> Result<(Circuit, [String; 3]), String> {
+    let line_path = line_of(path, car_path);
+    let (track_text, line, car_text) = (read(path)?, read(&line_path)?, read(car_path)?);
+    let car = car_file::parse_car(&car_text).map_err(|error| format!("{car_path}: {error}"))?.for_weather(track.weather());
+    let circuit = Circuit::read(track, &car, &line, &Origin::of(&track_text, &car_text))
+        .map_err(|error| format!("{line_path}: {error}"))?;
+    Ok((circuit, [track_text, line, car_text]))
+}
+
+/// About one place of the rubber for each so many m, as fine as the practised line.
+const GROOVE_STEP: f64 = 3.5;
+
+/// Where the rubber lies on the road, for `Scene::with_groove`: on the line of the car that all tracks have one for. The
+/// other cars drive within 1 or 2 m of it nearly everywhere. It is empty for a track without a line for that car.
+pub(crate) fn groove_of(track: &Track, path: &str) -> Vec<f64> {
+    let (folder, _) = files::parts(path);
+    let car = format!("{}/../cars/{}.car", folder.unwrap_or("."), CARS[COMMON].file);
+    if !std::path::Path::new(&line_of(path, &car)).exists() {
+        return Vec::new();
+    }
+    let Ok((circuit, _)) = read_circuit(Arc::new(track.clone()), path, &car) else { return Vec::new() };
+    let length = track.info().length;
+    let count = (length / GROOVE_STEP).ceil().max(1.0) as usize;
+    (0..count).map(|i| circuit.offset(length * i as f64 / count as f64)).collect()
 }
 
 fn tyres(new_tyres: NewTyres) -> Tyres {

@@ -23,6 +23,7 @@ mod sheet;
 mod signs;
 mod speed;
 mod stands;
+mod terraces;
 #[cfg(test)]
 mod tests;
 mod town;
@@ -35,6 +36,7 @@ use math::Vec3;
 pub use posts::{Post, post_for};
 pub use scene::{Scene, read_scene};
 pub use shapes::{DISTANCES, TreeShape, read_trees};
+use terraces::Terraces;
 use tb_types::{Draw, Shape};
 use track::Track;
 use track::parts::Parts;
@@ -88,6 +90,7 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     let track = &track.parts();
     let mut pieces = Vec::new();
     let stations = Stations::new(track, scene);
+    let terraces = Terraces::new(track, scene);
     ground_pieces(track, &stations, &mut pieces, |share| tell(0.6 * share));
     ground::undercoat(track, &scene.shores, &mut pieces);
     sea::sea(track, scene, &mut pieces);
@@ -104,8 +107,9 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     signs::masts(track, scene, &mut pieces);
     signs::bridges(track, scene, &mut pieces);
     tell(0.75);
-    country::vines(track, scene, &mut pieces);
+    country::vines(track, scene, &terraces, &mut pieces);
     country::banks(track, scene, &mut pieces);
+    terraces::terraces(track, scene, &stations, &terraces, &mut pieces);
     country::chapels(track, scene, &mut pieces);
     tell(0.85);
     town::houses(track, scene, &mut pieces);

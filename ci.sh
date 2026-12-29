@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds, proves and tests everything, and compiles the simulation crates with stock Rust. Run it before a merge.
+# Builds, proves and tests everything, and compiles the simulation crates with stock Rust. tools/merge runs it.
 #   ci.sh            uses the shared cache, so it proves only what is new
 #   ci.sh --cold     uses no cache at all, for a milestone; Rattle's library alone takes three minutes
 #   ci.sh STEP...    only these steps, and those that they need
@@ -75,6 +75,8 @@ step() {
             tools/looks --test
             # That tools/full-checks's diff scoping stays conservative.
             tools/check_scope.py --test
+            # That tools/merge puts nothing on main but what was approved and checked.
+            tools/merge --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;

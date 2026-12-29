@@ -42,7 +42,7 @@ In units of the design, which are pixels in a window 1080 high.
 
 | | |
 |---|---|
-| Place | In the middle, from 24 to 154 down, 520 wide, with a dark frame 3 thick |
+| Place | In the middle, from 24 to 154 down, 520 wide, with a dark frame 3 thick. The player can move it and change its size: see [DISPLAY.md](DISPLAY.md), section 3. |
 | View | 60° wide and about 16° high, from the middle of the car at the height of the driver's eyes. It leans with the body. |
 | Left and right | As in a real mirror: a car on your left is on the left |
 | The player's own car | Not in it, so nothing is in the way. Its shadow on the road stays. |

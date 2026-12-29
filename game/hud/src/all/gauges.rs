@@ -56,19 +56,20 @@ pub(super) fn share(value: f64) -> f64 {
     clamp_finite(value, 0.0, 1.0)
 }
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scale: f64) {
-    let Area { w, h, .. } = canvas.window();
-    let y = h - scale * (MARGIN + PANEL_HEIGHT);
-    let left = Grid { x: scale * MARGIN, y, scale };
-    let right = Grid { x: w - scale * (MARGIN + PANEL_WIDTH), y, scale };
-    if hud.parts.has_speed {
-        driver(canvas, &right, hud, snapshot);
-    }
-    if hud.parts.has_tyres {
-        panel(canvas, &left);
-        tyres(canvas, &left, hud, snapshot);
-        g_meter(canvas, &left, snapshot);
-    }
+/// What the car does with it.
+pub(super) fn car(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
+    panel(canvas, grid);
+    tyres(canvas, grid, hud, snapshot);
+    g_meter(canvas, grid, snapshot);
+}
+
+/// Lines along the inner edges of a place, so thick in pixels.
+pub(super) fn frame(canvas: &mut Canvas<'_>, outer: Area, line: f64, colour: Colour) {
+    let inner = Area { x: outer.x + line, y: outer.y + line, w: outer.w - 2.0 * line, h: outer.h - 2.0 * line };
+    canvas.fill(Area { h: line, ..outer }, colour);
+    canvas.fill(Area { y: inner.y + inner.h, h: line, ..outer }, colour);
+    canvas.fill(Area { x: outer.x, w: line, ..inner }, colour);
+    canvas.fill(Area { x: inner.x + inner.w, w: line, ..inner }, colour);
 }
 
 fn panel(canvas: &mut Canvas<'_>, grid: &Grid) {
@@ -76,7 +77,7 @@ fn panel(canvas: &mut Canvas<'_>, grid: &Grid) {
 }
 
 /// What the driver does.
-fn driver(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
+pub(super) fn driver(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
     panel(canvas, grid);
     rev_bar(canvas, grid, hud, snapshot);
     gear(canvas, grid, hud, snapshot);

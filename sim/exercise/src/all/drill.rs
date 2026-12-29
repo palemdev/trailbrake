@@ -105,6 +105,12 @@ impl Drill {
         Drill { keeps_first: true, ..self }
     }
 
+    /// It goes on from the attempts of another one: the numbers go on, and with `has_result` its last result stays until the
+    /// next one.
+    pub fn going_on(self, before: &Drill, has_result: bool) -> Drill {
+        Drill { count: before.count, last: if has_result { before.last } else { self.last }, ..self }
+    }
+
     /// After each tick that went well, with the car at its end.
     pub fn after(&mut self, seen: &Snapshot) -> Next {
         self.held = self.held.saturating_add(1);

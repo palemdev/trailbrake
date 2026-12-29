@@ -114,6 +114,8 @@ RULES = [
     ("game/starting", ("game/content", "game/input", "game/session", "game/settings", "sim/track", "types", *LOWEST)),
     # What a race weekend consists of. It hears of the player's laps and says what comes next.
     ("game/weekend", ("game/hud", "game/session", "sim/race", "sim/timing", "types", *LOWEST)),
+    # Which exercise comes next. What it needs of the program, it says itself.
+    ("game/training", ("game/coach", "game/content", "game/laps", "game/session", "game/store", "game/telling", "sim", "types", *LOWEST)),
     # What the program's pages need that doesn't know the program: the stack of open ones, and the player for laps.
     ("game/pages", ("game/content", "game/hud", "game/laps", "game/menu", "game/session", "game/settings", "sim/race", "sim/timing", "sim/trace", "types", *LOWEST)),
     # It has a page, a file and the player's keys, and so it uses the packages for these.
@@ -144,7 +146,7 @@ OUTSIDE = re.compile(r"\bstd\s*::\s*net\b|\bnet\s*::|\bprocess\s*::\s*(?:\{[^}]*
 CHANGES = re.compile(r"\.(?:delete|rename)\s*\(|\bfs\s*::\s*(?:write|rename|copy|create\w*|hard_link|set_\w+|File|OpenOptions)|\bFile\s*::|\bOpenOptions\b")
 
 # In a crate with this root, any function may read a clock, a file or the net. With `lib.rt` each has to say so.
-MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/spectator", "game/starting", "game/telling", "spikes/s3/spring_user"}
+MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/spectator", "game/starting", "game/telling", "game/training", "spikes/s3/spring_user"}
 # `#[test]`, `#[cfg(test)]` and all other ways to write something for tests alone.
 TEST_CODE = re.compile(r"#!?\[\s*(?:cfg\w*\b[^\]]*\btest\b|test\s*\])|\bcfg!\([^;{]*\btest\b")
 # Of the program in game/src. docs/SPLIT-GAME.md says why.

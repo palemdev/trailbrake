@@ -1,7 +1,7 @@
 //! The settings as the text of a file, and back.
 
 use super::table::{Range, Setting};
-use super::values::Values;
+use super::values::{Values, LIMITS, PLACES};
 use input::{Binding, Control, Controls};
 use tb_text::{read_leniently, Lenient, Reader, Unknown, Writer};
 
@@ -14,6 +14,10 @@ const KEYS: &str = "keys";
 const BUTTONS: &str = "buttons";
 /// In place of a key or a button.
 const NONE: &str = "none";
+/// Where the player has put the parts of the display: in the window, and in VR.
+const LAYOUTS: [(&str, bool); 2] = [("places", false), ("places_in_vr", true)];
+/// In the order of `hud::Part::ALL`.
+const PARTS: [&str; PLACES] = ["times", "list", "map", "tyres", "speed", "radar", "mirror"];
 /// How many controls there are. `Controls::new` takes no other number.
 const CONTROLS: usize = 16;
 /// For a control whose own key has another job: the letters and the digits.
@@ -77,6 +81,14 @@ pub(super) fn write(values: &Values, unknown: &[Unknown]) -> Vec<u8> {
     for control in Control::ALL {
         writer.words(BUTTONS, name_of(control), &number_or_none(values.controls().on(control).button));
     }
+    // A part at its usual place has no line, so that it follows a newer version.
+    for (section, is_in_vr) in LAYOUTS {
+        for (name, place) in PARTS.iter().zip(values.places(is_in_vr)) {
+            if let Some([across, down, size]) = place {
+                writer.words(section, name, &format!("{across}, {down}, {size}"));
+            }
+        }
+    }
     // A control of a newer version whose key has a job here now. Two jobs would cost the player all keys there, and
     // without its line that control gets a free one.
     let mut unknown = unknown.to_vec();
@@ -119,7 +131,28 @@ fn take(reader: &mut Reader<'_>) -> Values {
         values.set(setting, number);
     }
     values.set_controls(take_controls(reader));
+    for (section, is_in_vr) in LAYOUTS {
+        for (part, name) in PARTS.iter().enumerate() {
+            values.set_place(is_in_vr, part, take_place(reader, section, name));
+        }
+    }
     values
+}
+
+fn take_place(reader: &mut Reader<'_>, section: &str, name: &str) -> Option<[f64; 3]> {
+    let words = reader.words_if(section, name)?;
+    let numbers: Vec<f64> = words.split(',').filter_map(|part| part.trim().parse::<f64>().ok()).collect();
+    if let ([across, down, size], 3) = (numbers.as_slice(), words.split(',').count()) {
+        let place = [*across, *down, *size];
+        // Also false for what isn't a number.
+        if place.iter().zip(LIMITS).all(|(number, (least, most))| *number >= least && *number <= most) {
+            return Some(place);
+        }
+    }
+    let line = reader.line_of(section, name);
+    let message = format!("`{name}` needs how far across and down it is, from 0 to 100, and its size from 60 to 150, found `{words}`");
+    reader.refuse(line, message);
+    None
 }
 
 /// What the file says about one control. `None` for what it doesn't say, or says wrong.

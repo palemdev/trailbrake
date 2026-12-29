@@ -30,7 +30,7 @@ In units of the design, which are pixels in a window 1080 high.
 
 | | |
 |---|---|
-| Place | In the middle, from 100 to 400 down: below the starting lights and above the horizon |
+| Place | In the middle, from 100 to 400 down: below the starting lights and above the horizon. The player can move it and change its size: see [DISPLAY.md](DISPLAY.md), section 3. |
 | Disc | Radius 150 for 13 m, without an edge, and slightly darker within 0.57 of that. Both are faint, but dark enough for white cars in front of a bright sky. |
 | Cars | White, with round corners, as large as they are: 46 by 20. The player's is in the centre and points up. The others turn with their heading. They fade between 8.8 and 10.8 m, so that none reaches over the edge. |
 | Red, left or right | A quarter of the rim, 10 thick, with a faint field inside it. It is full while a car is beside the player, by the measure of today's arrows, and grows from 9 m behind on. A car exactly behind lights neither side. |

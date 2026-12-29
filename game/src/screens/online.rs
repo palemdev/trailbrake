@@ -1,6 +1,6 @@
 //! On the way to a server, and the pause there, which is none: the others drive on.
 
-use super::{controls, graphics, plain, setups, side, to_start_screen, Screen, Step};
+use super::{graphics, plain, setups, side, to_start_screen, Screen, Step};
 use crate::game::{Game, Joins};
 use crate::places::told;
 use menu::{Answer, Id, Item, Page, Place};
@@ -77,26 +77,37 @@ pub(super) fn pause(game: &Game, is_sudden: bool) -> Page {
     }
     let phase = game.online().map_or(Phase::Empty, |now| now.phase());
     let watches = game.online().and_then(|now| now.own()).is_some_and(|own| own.stage == Stage::Watching);
+    let is_qualifying = phase == Phase::Qualifying;
     let of_practice = if phase == Phase::Practice { None } else { Some(String::from("Only in practice.")) };
-    let (ready, help) = if game.is_ready() {
-        ("I'm not ready", "The race waits for the end of the practice then.")
-    } else {
-        ("I'm ready to race", "The race begins once everybody is ready, or when the practice is over.")
+    // In qualifying one may still be ready, and begin again on new tyres.
+    let of_driving = of_practice.clone().filter(|_| !is_qualifying);
+    let has_qualifying = game.online().and_then(|now| now.board.as_ref()).is_some_and(|board| board.has_qualifying);
+    let (ready, help) = match (is_qualifying, has_qualifying, game.is_ready()) {
+        (true, _, true) => ("I'm not ready", "The race waits for the end of qualifying then."),
+        (true, _, false) => ("I'm ready to race", "The race begins once everybody is ready, or when qualifying is over. Nobody waits for your lap then."),
+        (false, true, true) => ("I'm not ready", "Qualifying waits for the end of the practice then."),
+        (false, true, false) => ("I'm ready for qualifying", "It begins once everybody is ready, or when the practice is over."),
+        (false, false, true) => ("I'm not ready", "The race waits for the end of the practice then."),
+        (false, false, false) => ("I'm ready to race", "The race begins once everybody is ready, or when the practice is over."),
     };
     let has_races = game.online().and_then(|now| now.board.as_ref()).is_some_and(|board| {
         board.phase != Phase::Practice || board.ends.is_some()
     });
     let mut items = vec![Item::button(CONTINUE, "Continue")];
     if has_races {
-        items.push(Item { why_not: of_practice.clone(), ..Item::button(READY, ready).with_help(help) });
+        items.push(Item { why_not: of_driving.clone(), ..Item::button(READY, ready).with_help(help) });
     }
     if watches {
         items.push(Item::button(RECOVER, "Watch another car"));
     } else {
         items.push(Item::button(RECOVER, "Back on the track").with_help("Where the car was last on the road."));
         items.push(Item {
-            why_not: of_practice.clone(),
-            ..Item::button(START, "To the start").with_help("On new tyres, in the same practice.")
+            why_not: of_driving,
+            ..Item::button(START, "To the start").with_help(if is_qualifying {
+                "On new tyres. The lap that you are on is gone."
+            } else {
+                "On new tyres, in the same practice."
+            })
         });
     }
     if game.is_watching() {
@@ -109,7 +120,7 @@ pub(super) fn pause(game: &Game, is_sudden: bool) -> Page {
         Item::button(LEAVE, "Leave the server"),
         Item::button(QUIT, "Quit"),
     ]);
-    items.extend(controls::in_brief(game.device, &game.names));
+    items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
     Page {
         subtitle: game.wish().map_or(String::new(), |wish| wish.address.clone()),
         text: String::from("The others drive on, and your car rolls without you."),

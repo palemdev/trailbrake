@@ -28,8 +28,16 @@ If your game keeps its files in another folder than usual, add `--data FOLDER`, 
 3. The game says when an exercise has come. Begin it with the button in the pause or on the start screen. While an exercise runs, the next one begins by itself after your present attempt.
 4. Ask the agent how it went, or for the next one.
 
-An exercise is always for the track and the car that you have at the moment. The agent can't set one in a race or online.
+You can ask for more than one corner, too:
+
+- **A goal,** such as "three clean attempts in a row under 9.8 s". The display shows how far you are. After that the exercise goes on, gets faster, or makes way for the next one.
+- **A set** of several exercises.
+- **A start that differs** from attempt to attempt, such as between 180 and 195 km/h.
+
+During any exercise, the controls for the aids do something else: ABS (1, or left on the D-pad) is "Slower", traction control (2, or right) is "Faster", and automatic shifting (3, or up) is "Next exercise". The pause has them too.
+
+An exercise is always for the track and the car that you have at the moment. The agent can't set one in a race or online, and in a race weekend only in its practice.
 
 ## For the test version on the owner's PC
 
-`tools/install-test` installs the program too, on the files of the test version: `claude mcp add --scope user trailbrake-test -- ~/.local/share/trailbrake-test/TrailbrakeAgent`.
+`tools/install-test WORDS` installs the program too, on the files that all test versions share. After `tools/install-test Rain`, it is `claude mcp add --scope user trailbrake-test -- ~/.local/share/trailbrake-test-rain/TrailbrakeAgent`. That entry stops working when this test version is removed, and then needs the path of another one.

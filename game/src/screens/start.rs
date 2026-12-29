@@ -1,7 +1,7 @@
 //! The start screen, with the car on the track behind it.
 
 use super::sample::Sample;
-use super::{controls, laps, plain, setups, side, Screen, Step};
+use super::{laps, plain, setups, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Kind, Page};
 use settings::{Setting, Sheet, LIVERIES};
@@ -18,6 +18,7 @@ const CAR: Id = 9;
 const TRACK: Id = 10;
 const LIVERY: Id = 11;
 const AGENT: Id = 12;
+const HOUR: Id = 13;
 
 pub struct Start {
     /// The player has chosen it while another car or track was on its way, and gets there once that has come.
@@ -63,12 +64,28 @@ impl Start {
         }
         answer(wanted, game)
     }
+
+    pub(super) fn page(&self, game: &Game) -> Page {
+        let mut page = page(game);
+        let wanted = match self.put_off {
+            Some(Answer::Go) => Some(DRIVE),
+            Some(Answer::Chosen(item)) => Some(item),
+            _ => None,
+        };
+        if let (Some(wanted), Some((track, _))) = (wanted, game.coming_track()) {
+            for item in page.items.iter_mut().filter(|item| item.id == wanted) {
+                item.label = format!("{}, as soon as the {track} is there", item.label);
+            }
+        }
+        page
+    }
 }
 
 /// The button for an exercise of the player's AI agent, if there is one, and all that the agent says of it.
 pub(super) fn agents(id: Id, game: &Game) -> Vec<Item> {
     let Some(told) = game.agents_exercise() else { return Vec::new() };
-    vec![Item::button(id, "Your agent's exercise"), Item::text(&told.text())]
+    let name = if told.length() > 1 { format!("Your agent's {} exercises", told.length()) } else { String::from("Your agent's exercise") };
+    vec![Item::button(id, &name), Item::text(&told.text(game.settings.present().choice(Setting::SpeedUnit) == 1))]
 }
 
 fn has_opponents(game: &Game) -> bool {
@@ -100,9 +117,10 @@ fn track(game: &Game) -> Option<Item> {
     Some(Item::new(TRACK, "Track", Kind::Choice { options, at }).with_help(tracks.about(at)))
 }
 
-pub(super) fn page(game: &Game) -> Page {
+fn page(game: &Game) -> Page {
     let mut items = vec![car(game), livery(game)];
     items.extend(track(game));
+    items.push(settings::hour_item(HOUR, &game.settings));
     items.push(Item::button(DRIVE, "Drive"));
     items.extend(agents(AGENT, game));
     if game.options.track.is_some() {
@@ -127,7 +145,7 @@ pub(super) fn page(game: &Game) -> Page {
     items.push(setups::entry(SETUP, game));
     items.push(Item::button(SETTINGS, "Settings"));
     items.push(Item::button(QUIT, "Quit"));
-    items.extend(controls::in_brief(game.device, &game.names));
+    items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
     Page {
         subtitle: game.title(),
         darkness: 0.0,
@@ -144,6 +162,10 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
         }
         Answer::Picked(LIVERY, at) => {
             game.settings.choose(Setting::Livery, *at as f64);
+            Step::Stay
+        }
+        Answer::Picked(HOUR, at) => {
+            game.settings.choose(Setting::Hour, *at as f64);
             Step::Stay
         }
         Answer::Picked(TRACK, at) => {

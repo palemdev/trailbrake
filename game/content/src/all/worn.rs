@@ -47,6 +47,7 @@ pub fn first(own: Worn, setups: &mut Setups, store: &Store) -> Worn {
         if !setups.is_recalling() || began.elapsed() >= Duration::from_millis(RECALL_MS) {
             return own;
         }
+        store.turn();
         thread::sleep(Duration::from_millis(1));
     }
 }

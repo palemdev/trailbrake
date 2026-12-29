@@ -2,7 +2,7 @@
 
 use super::drawing::{Canvas, Colour};
 use super::sheet::{DASH_LENGTH, DASH_WAYS};
-use math::{clamp, Vec3};
+use math::{clamp, clamp_finite, Vec3};
 
 /// The longer side of the picture, in units of the design.
 pub const MAP_SIZE: f64 = 190.0;
@@ -34,6 +34,8 @@ pub struct Map {
     north: f64,
     /// Units of the design for each m.
     scale: f64,
+    /// How thick the line is, in units of the design.
+    thickness: f64,
 }
 
 /// The way that a line goes, which is the same forwards and backwards. `up` grows to the top.
@@ -49,6 +51,11 @@ fn way(across: f64, up: f64) -> usize {
 impl Map {
     /// `outline` is closed. `None` if it has no extent. Points that aren't finite are left out.
     pub fn of(outline: &[Vec3]) -> Option<Map> {
+        Map::with_line(outline, LINE)
+    }
+
+    /// The same with a line of another thickness, in units of the design.
+    pub fn with_line(outline: &[Vec3], thickness: f64) -> Option<Map> {
         let mut points = Vec::new();
         for point in outline {
             if point.x.abs() <= FARTHEST && point.y.abs() <= FARTHEST {
@@ -78,7 +85,7 @@ impl Map {
         for i in 0..points.len() {
             length += distance(points[i], points[(i + 1) % points.len()]);
         }
-        let count = (length / (DASH_LENGTH * LINE)).ceil().max(2.0).min(MOST);
+        let count = (length / (DASH_LENGTH * thickness)).ceil().max(2.0).min(MOST);
         let corners = spaced(&points, length / count, count as usize);
         let mut line = Vec::new();
         for i in 0..corners.len() {
@@ -89,11 +96,11 @@ impl Map {
         let along = between(corners[0], corners[1 % corners.len()]).way;
         let across = (along + DASH_WAYS as usize / 2) % DASH_WAYS as usize;
         let angle = std::f64::consts::PI * across as f64 / DASH_WAYS as f64;
-        let (right, up) = (LINE * angle.cos(), LINE * angle.sin());
+        let (right, up) = (thickness * angle.cos(), thickness * angle.sin());
         let (x, y) = corners[0];
         let start = [Dash { x: x + right, y: y - up, way: across }, Dash { x: x - right, y: y + up, way: across }];
         let (width, height) = (scale * (east - west), scale * (north - south));
-        Some(Map { line, start, width, height, west, north, scale })
+        Some(Map { line, start, width, height, west, north, scale, thickness })
     }
 
     /// Where a point of the world is in the picture, but at most `room` outside of it. `None` if it isn't finite.
@@ -110,9 +117,23 @@ impl Map {
         // Slanted lines can't be on whole pixels, so nothing here is rounded.
         for (dashes, colour) in [(&self.line[..], colour), (&self.start[..], start)] {
             for dash in dashes {
-                canvas.dash(left + scale * dash.x, top + scale * dash.y, dash.way, scale * LINE, colour);
+                canvas.dash(left + scale * dash.x, top + scale * dash.y, dash.way, scale * self.thickness, colour);
             }
         }
+    }
+
+    /// The beginning of the line up to this share of it, from 0 to 1, in the direction of a lap, and where it ends.
+    pub fn draw_share(&self, canvas: &mut Canvas<'_>, left: f64, top: f64, scale: f64, share: f64, colour: Colour) -> (f64, f64) {
+        let along = clamp_finite(share, 0.0, 1.0) * self.line.len() as f64;
+        let whole = along.floor() as usize;
+        for dash in self.line.iter().take(whole) {
+            canvas.dash(left + scale * dash.x, top + scale * dash.y, dash.way, scale * self.thickness, colour);
+        }
+        // Between the middles of two dashes. The line is closed, and has at least two of them.
+        let (from, to) = (self.line[whole % self.line.len()], self.line[(whole + 1) % self.line.len()]);
+        let part = along - whole as f64;
+        let part = if whole == self.line.len() { 0.0 } else { part };
+        (left + scale * (from.x + part * (to.x - from.x)), top + scale * (from.y + part * (to.y - from.y)))
     }
 }
 

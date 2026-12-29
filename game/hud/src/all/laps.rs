@@ -1,4 +1,4 @@
-//! The clock at the top left: this lap, the last one and the best one, and which lap the ghost drives. Below it, a strip appears for some seconds when a
+//! The clock, whose usual place is at the top left: this lap, the last one and the best one, and which lap the ghost drives. Below it, a strip appears for some seconds when a
 //! lap is complete, and says how good it was.
 
 use canvas::{faded, Align, Canvas, Colour, Grid};
@@ -12,7 +12,7 @@ pub(super) const WIDTH: f64 = 300.0;
 const HEIGHT: f64 = 195.0;
 const GAP: f64 = 8.0;
 const STRIP_HEIGHT: f64 = 64.0;
-/// Where all of this ends, down from the top of the window.
+/// Where all of this ends at its usual place, down from the top of the window.
 pub(super) const BOTTOM: f64 = MARGIN + HEIGHT + GAP + STRIP_HEIGHT;
 
 /// Heights of capitals.
@@ -79,9 +79,9 @@ pub(super) fn draw(
     is_by_wall: bool,
     finished: &Option<Finished>,
     rival: Option<Rival>,
-    scale: f64,
+    grid: Grid,
 ) {
-    let grid = Grid { x: scale * MARGIN, y: scale * MARGIN, scale };
+    let scale = grid.scale;
     canvas.panel(grid.area(0.0, 0.0, WIDTH, HEIGHT), scale * CORNER, PANEL);
     let (left, right) = (grid.across(PAD), grid.across(WIDTH - PAD));
 

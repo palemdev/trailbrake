@@ -4,10 +4,12 @@
     tools/website/build                 build into target/website, for looking at it
     tools/website/build --to FOLDER     build into another folder
     tools/website/build --reload        let the pages load again by themselves after each build
-    tools/website/build --publication   refuse as long as website/site.json still waits for something
+    tools/website/build --rehearsal     refuse unless tools/web/build has made the demo from this very commit
+    tools/website/build --publication   the same, and refuse as long as website/site.json still waits for something
 
 News and the guide for servers come from the released commit that website/site.json names, since main is ahead of what
-people can download. Pictures and the film aren't in the repository before the first publication, since each change of
+people can download. The page on which one drives in the browser, and the links to it, are only there if
+tools/web/build has made the demo, in target/web/demo. Pictures and the film aren't in the repository before the first publication, since each change of
 them adds to it for good: they are in ~/.local/share/trailbrake-website/media, or in website/media once that is there.
 
 It takes about a second. It needs woff2_compress, woff2_decompress and the library harfbuzz-subset, for the letters.
@@ -29,13 +31,15 @@ SITE = TOP / "website"
 MEDIA = SITE / "media"
 if not MEDIA.is_dir():
     MEDIA = Path.home() / ".local/share/trailbrake-website/media"
+DEMO = TOP / "target/web/demo"
 FONTS = Path("/usr/share/fonts")
 ADDRESS = "https://trailbrake.gg/"
-LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0x2192]
+LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, *range(0x2190, 0x2194)]
 LOGOS = [0xF392, 0xF167, 0xE61B, 0xE07B, 0xF16D, 0xE671, 0xF09B]
 TITLES = {
     "index": ("Trailbrake: a free and open-source racing sim",
               "A high-quality racing sim, free and open source, with an engine and physics of its own. For Windows and Linux."),
+    "drive": ("Drive Trailbrake in your browser", "A lap in the real game, without a download: one car, one track, and a ghost to chase."),
     "news": ("What is new in Trailbrake", "What each new version of Trailbrake brings."),
     "server": ("Run a Trailbrake server", "How to run your own Trailbrake server for up to twelve people."),
     "made": ("How Trailbrake is made, with AI", "Who does what, and how we know that it works."),
@@ -177,7 +181,7 @@ def letters(source, kept_letters, to, named=True):
 
 def page(name, body):
     title, about = TITLES[name]
-    if name != "index":
+    if name not in ("index", "drive"):
         body = f"""<div class="top solid"><div class="wrap"><a href="./"><img src="logo.png" alt=""><b>Trailbrake</b></a>
  <nav><a href="./#scratch">The game</a><a href="news.html">News</a><a href="./#join">Download</a></nav></div></div>
 <main id="content"><article class="wrap">
@@ -201,7 +205,7 @@ def page(name, body):
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.png">
 <link rel="stylesheet" href="style.css">
-<script src="script.js" defer></script>
+<script {'type="module" src="drive.js"' if name == "drive" else 'src="script.js" defer'}></script>
 </head>
 <body>
 <div class="tb">
@@ -258,10 +262,11 @@ def main():
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     options.add_argument("--to", type=Path, default=TOP / "target/website")
     options.add_argument("--reload", action="store_true")
+    options.add_argument("--rehearsal", action="store_true")
     options.add_argument("--publication", action="store_true")
     chosen = options.parse_args()
     site = json.loads((SITE / "site.json").read_text())
-    if chosen.publication and chosen.reload:
+    if (chosen.publication or chosen.rehearsal) and chosen.reload:
         sys.exit("--reload is only for looking at it")
     if chosen.publication and (site["waiting for"] or None in site["links"].values()):
         sys.exit("Not ready to go online. website/site.json still waits for: " + "; ".join(site["waiting for"]))
@@ -279,16 +284,44 @@ def main():
     letters("WOFF2/fa-brands-400.woff2", LOGOS, to / "logos.woff2", named=False)
     shutil.copyfile(SITE / "licences.txt", to / "licences.txt")
 
+    for old in to.glob("drive*"):
+        old.unlink()
+    demo = json.loads((DEMO / "demo.json").read_text()) if (DEMO / "demo.json").is_file() else None
+    if chosen.publication or chosen.rehearsal:
+        here = subprocess.run(["git", "rev-parse", "HEAD"], cwd=TOP, capture_output=True, text=True, check=True).stdout.strip()
+        if not demo or demo["commit"] != here:
+            sys.exit("The demo isn't there, or not from this commit. Run tools/web/build first")
+
     news = released(site["release"], "docs/NEWS.md")
+    # Two old sections speak of proofs, and the site never says that a download is proved.
+    news = re.sub(r",(\*\*)? and (the|its) safety proofs have(n't)? run( again)?", r"\1", news)
+    if re.search(r"\bproo?ve?[ds]?\b|\bproofs?\b", news):
+        sys.exit("docs/NEWS.md speaks of proofs, which the site doesn't")
     sections = re.split(r"^## ", news, flags=re.M)[1:]
     latest = "\n".join(f"    <li>{words(section.splitlines()[0])}</li>" for section in sections[:3])
+    # The page says where the folder is, and leaves out the Mac, for which there is no download.
+    server = released(site["release"], "docs/SERVER.md")
+    server, folders = re.subn(r"^1\. Unpack the whole folder\.$", "1. Get the server for Windows or Linux from [itch.io]({download}), and unpack the whole folder.", server, flags=re.M)
+    server, macs = re.subn(r"^ *- \*\*macOS:\*\* .*\n", "", server, flags=re.M)
+    if (folders, macs) != (1, 1):
+        sys.exit("docs/SERVER.md has changed, so look at what the page about servers says")
     bodies = {
         "index": (SITE / "pages/index.html").read_text().replace("{latest}", latest),
         "news": markdown("# What is new\n\n" + "".join("## " + section for section in sections)),
-        "server": markdown(released(site["release"], "docs/SERVER.md")),
+        "server": markdown(server),
         "made": markdown((SITE / "pages/made.md").read_text()),
         "privacy": markdown((SITE / "pages/privacy.md").read_text()),
     }
+    if demo:
+        for path in DEMO.glob("drive-*"):
+            shutil.copyfile(path, to / path.name)
+        shutil.copyfile(SITE / "drive.js", to / "drive.js")
+        drive = (SITE / "pages/drive.html").read_text().replace("{demo:packed}", str(sum(file["packed"] for file in demo["files"].values())))
+        for kind, file in demo["files"].items():
+            drive = drive.replace("{demo:%s}" % kind, file["name"]).replace("{demo:%s:bytes}" % kind, str(file["bytes"]))
+        bodies["drive"] = drive
+    else:
+        bodies["index"] = re.sub(r"<!--demo-->.*?<!--/demo-->", "", bodies["index"], flags=re.S)
     bodies["index"] = re.sub(r"\{map:([a-z]+)\}", lambda found: track_map(site["release"], found[1]), bodies["index"])
     for name, body in bodies.items():
         for key, link in site["links"].items():
@@ -299,7 +332,8 @@ def main():
     if faults:
         sys.exit("\n".join(faults))
     size = sum(path.stat().st_size for path in to.iterdir())
-    print(f"Built {to}, {size / 1e6:.1f} MB. Every link inside it leads somewhere.")
+    print(f"Built {to}, {size / 1e6:.1f} MB. Every link inside it leads somewhere."
+          + ("" if demo else " It has no page to drive on, since tools/web/build hasn't run."))
 
 
 main()

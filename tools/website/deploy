@@ -25,19 +25,32 @@ there() { "${SSH[@]}" "$@"; }
 switch_to() { # FOLDER_IN_RELEASES, and "rehearsal" if strangers shouldn't get it
     there "set -e; cd $place; [ -e 'releases/$1/index.html' ]; ln -sfn 'releases/$1' next; mv -T next '${2:-current}'"
 }
+# Whether the web server knows what the demo needs: a browser runs it only with these headers, and whoever set the server
+# up before the demo came has older rules.
+allows_demo() { # ADDRESS COMMAND... that runs a line
+    local address=$1 file got
+    shift
+    [ -e "$built/drive.html" ] || return 0
+    got=$("$@" "curl -sfI --max-time 10 '$address/drive.html'") && grep -qi "^content-security-policy:.*wasm-unsafe-eval.*connect-src 'self'" <<< "$got" ||
+        { echo "  drive.html lacks the rules that let a browser run the demo" >&2; return 1; }
+    for file in "$built"/drive-*.{js,wasm,data}; do
+        got=$("$@" "curl -sfI --max-time 10 '$address/$(basename "$file")'") && grep -qi '^content-encoding: br' <<< "$got" ||
+            { echo "  $(basename "$file") doesn't say that it is packed" >&2; return 1; }
+    done
+}
 # Whether strangers get every file just as it was built.
 right_outside() {
     local file
     for file in "$built"/*; do
         curl -sf --max-time 30 "$SITE/$(basename "$file")" | cmp -s - "$file" || { echo "  $(basename "$file") is missing or different" >&2; return 1; }
     done
-    curl -sf --max-time 10 "$SITE/" | cmp -s - "$built/index.html"
+    curl -sf --max-time 10 "$SITE/" | cmp -s - "$built/index.html" && allows_demo "$SITE" bash -c
 }
 # The same for the rehearsal, which the web server shows only to the machine itself.
 right_inside() {
     local wrong
     wrong=$(diff <(cd "$built" && sha256sum -b -- *) <(there "for file in $(cd "$built" && echo *); do
-        echo \"\$(curl -sf --max-time 10 \"http://127.0.0.1:8089/\$file\" | sha256sum | cut -d' ' -f1) *\$file\"; done")) && return
+        echo \"\$(curl -sf --max-time 10 \"http://127.0.0.1:8089/\$file\" | sha256sum | cut -d' ' -f1) *\$file\"; done")) && { allows_demo http://127.0.0.1:8089 there; return; }
     echo "$wrong" >&2
     return 1
 }
@@ -69,7 +82,7 @@ esac
     stop "the approved commit isn't the one that is checked out"
 [ -z "$(git status --porcelain)" ] || stop "there are uncommitted changes"
 rm -rf "$built"
-tools/website/build --to "$built" ${publication:+--publication}
+tools/website/build --to "$built" "$([ -n "$publication" ] && echo --publication || echo --rehearsal)"
 
 name=$(git rev-parse --short HEAD)-$(cd "$built" && sha256sum -- * | sha256sum | cut -c1-8)
 [ -z "$publication" ] || [ "$name" = "$approved" ] || stop "this is $name now, and not what was approved"

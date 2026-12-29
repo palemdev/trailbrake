@@ -98,7 +98,7 @@ Blender takes 3 to 4 minutes for one car on the busy PC. No window opens.
 - **What isn't known yet is a dash,** as on the screen: the last lap before the first one is done, the gap of the leader, or a difference where there is no lap to compare with. A lap that doesn't count is as pale as on the screen. Without a car in the picture the display is dark.
 - **It stays on in a pause,** and when the display on the screen is hidden.
 - **It needs no key.** It has the units and values of the display on the screen, since the same code works them out.
-- **A switch "Gauges in the cockpit"** at the end of Settings, Display: "On the screen too" or "Only in the car". The second one hides the two panels at the bottom, tyres and gauges. Map, laps, flags and radar stay. The panels are hidden only while the display is really drawn, and not in a roadster, in a car with a made-up body or with another camera.
+- **A switch "Gauges in the cockpit"** at the end of Settings, Display, On the screen: "On the screen too" or "Only in the car". The second one hides the two panels at the bottom, tyres and gauges. Map, laps, flags and radar stay. The panels are hidden only while the display is really drawn, and not in a roadster, in a car with a made-up body or with another camera.
 - **No blinking.** All lamps blue is clear enough, and nothing flickers in the corner of the eye.
 
 ### How it is built

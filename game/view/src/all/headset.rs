@@ -3,7 +3,8 @@
 //! sick.
 //!
 //! The seat goes with the car, and the headset says where the eyes are from there. Whoever sits feels no kerbs, so the seat
-//! follows the car's nodding, rolling and heaving a little later than the car itself. It turns with the car at once.
+//! follows the car's nodding, rolling and heaving a little later than the car itself. It turns with the car at once. The player
+//! may also have it level, so that the horizon stays and the car tilts around them.
 
 use math::{clamp, vec3, Mat3, Mat4, Quat, Vec3, IDENTITY, LEFT, UP};
 use tb_types::{Body, EyeView, HeadEye, Headset};
@@ -22,9 +23,21 @@ struct Pane {
     top: f64,
 }
 
-/// Its lower edge is just above the dashboard, since it lies over everything, also over what is nearer.
+/// Its lower edge is just above the dashboard, since it lies over everything, also over what is nearer. With a level seat that
+/// is so on a level road.
 const IN_CAR: Pane = Pane { ahead: 1.0, width: 1.2, top: 0.375 };
 const SCREEN: Pane = Pane { ahead: 2.0, width: 2.4, top: 0.675 };
+
+/// How the seat goes with the car.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sway {
+    /// It leaves out the short jolts.
+    Calm,
+    /// It is fixed to the car.
+    Car,
+    /// It leaves out the jolts and stays level.
+    Level,
+}
 
 /// How the player has set up the car's inside for the headset.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -37,12 +50,11 @@ pub struct Fit {
     pub distance: f64,
     /// How much higher it is, in m at a distance of 1 m.
     pub height: f64,
-    /// Whether the seat leaves out the short jolts.
-    pub is_calm: bool,
+    pub sway: Sway,
 }
 
 impl Fit {
-    pub const STANDARD: Fit = Fit { forward: 0.0, up: 0.0, size: 1.0, distance: 1.0, height: 0.0, is_calm: true };
+    pub const STANDARD: Fit = Fit { forward: 0.0, up: 0.0, size: 1.0, distance: 1.0, height: 0.0, sway: Sway::Calm };
 
     /// The lower edge stays above the dashboard, whatever the size is.
     fn pane(&self) -> Pane {
@@ -172,7 +184,7 @@ pub fn screen_of(size: (u32, u32)) -> Headset {
 /// How fast the seat follows the car's body, per second. Of what shakes it ten times a second, a fifth is left.
 const RATE: f64 = 6.0;
 /// The seat is never further off than this, in rad and in m, so that the head stays out of the dashboard, and whoever is in a car
-/// that rolls over goes with it.
+/// that rolls over goes with it. A level seat turns further, by `levelled`, but only about the driver's eyes.
 const MOST_TILT: f64 = 3.0 * std::f64::consts::PI / 180.0;
 const MOST_HEAVE: f64 = 0.03;
 
@@ -200,6 +212,26 @@ impl Calm {
         let turn = if angle > 1e-12 { Quat::about(lean * (1.0 / angle), angle) } else { IDENTITY };
         (place, body.orientation.times(turn))
     }
+}
+
+/// Up to this tilt, in rad, a level seat is quite level. No road is as steep.
+const LEVEL_TILT: f64 = 25.0 * std::f64::consts::PI / 180.0;
+/// From here on it isn't levelled at all.
+const LOOSE_TILT: f64 = 0.5 * std::f64::consts::PI;
+
+/// A seat's rotation with the horizon level, by the shortest way, which leaves where it faces. The seat's place stays, so the
+/// eyes are where they are in the car. In a car that rolls over the seat goes back to the car, without a jump: upside down, no
+/// way to the level is the shortest.
+pub(super) fn levelled(turn: Quat) -> Quat {
+    let up = turn.rotate(UP);
+    let axis = up.cross(UP);
+    let sine = axis.length();
+    if !(sine > 1e-12) {
+        return turn;
+    }
+    let tilt = sine.atan2(up.z);
+    let back = if tilt > LEVEL_TILT { LEVEL_TILT * ((LOOSE_TILT - tilt) / (LOOSE_TILT - LEVEL_TILT)).max(0.0) } else { tilt };
+    Quat::about(axis * (1.0 / sine), back).times(turn)
 }
 
 /// `before` counts only if it is of the same epoch and of the same place in the car.

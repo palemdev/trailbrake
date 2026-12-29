@@ -1,8 +1,8 @@
 //! The wheel's page.
 
-use super::{Desk, Motor, Next, Present, Stage, Trouble, Waiting, PATIENCE};
-use input::{label, Again, Ask, Control, RigFinder, WheelButton};
-use menu::{Answer, Id, Item, Kind, Page, Place};
+use super::{Desk, Job, Motor, Next, Present, Stage, Trouble, Waiting, PATIENCE};
+use input::{label, Again, Ask, Control, MenuControl, RigFinder, WheelButton};
+use menu::{wheel_button_name, Answer, Id, Item, Kind, Page, Place};
 use wheel::{Failure, SLOW};
 use wheel_seat::Fitting;
 
@@ -49,6 +49,7 @@ const BRAKE_REST: Id = 15;
 const FORGET: Id = 16;
 const DONE: Id = 17;
 const BUTTONS: Id = 100;
+const MENU_BUTTONS: Id = 200;
 
 const EXPERIMENTAL: &str = "Experimental: nobody has tried this with a real wheel yet.";
 
@@ -96,7 +97,7 @@ pub(super) fn page(desk: &Desk) -> Page {
                  off the rim, and everything else away from it: it pushes harder if something holds it. Know where the switch is that turns the base off.",
             ),
             vec![
-                Item::button(START, "Test the motor").with_help("Any other page or window stops it."),
+                Item::button(START, "Test the motor").with_help("By keyboard, mouse or gamepad. Any other page or window stops it."),
                 Item::button(NO_FORCE, "Drive without a force").with_help("You can test it later."),
             ],
         ),
@@ -243,15 +244,16 @@ fn overview(desk: &Desk) -> (String, Vec<Item>) {
 
     items.push(Item::new(0, "", Kind::Heading(vec![String::from("Button")])));
     for i in 0..CONTROLS.len() {
-        let help = match &desk.waiting {
-            Some(Waiting { control, left }) => {
-                format!("Press the new button on the wheel for \"{}\", or Escape. {} s", label(*control), left.ceil().max(1.0))
-            }
-            None => String::from("Choose it to give it a button of the wheel."),
+        items.push(button_row(desk, BUTTONS + i as Id, "Choose it to give it a button of the wheel."));
+    }
+    items.push(Item::new(0, "", Kind::Heading(vec![String::from("Button in the menus")])));
+    for i in 0..MenuControl::ALL.len() {
+        let help = if i < 4 {
+            "If the wheel has a D-pad, that does it by itself."
+        } else {
+            "It can be a button that does something else on the road."
         };
-        let cell = Kind::Cells(vec![button_of(desk, CONTROLS[i])]);
-        let second = Some(String::from("None"));
-        items.push(Item { second, ..Item::new(BUTTONS + i as Id, label(CONTROLS[i]), cell).with_help(&help) });
+        items.push(button_row(desk, MENU_BUTTONS + i as Id, help));
     }
     items.push(Item::heading("Setup"));
     items.push(
@@ -279,18 +281,50 @@ fn state(desk: &Desk, fitting: &Fitting) -> &'static str {
     }
 }
 
-fn button_of(desk: &Desk, control: Control) -> String {
-    if desk.waiting.is_some_and(|waiting| waiting.control == control) {
+fn name_of(job: Job) -> &'static str {
+    match job {
+        Job::Road(control) => label(control),
+        Job::Menu(control) => match control {
+            MenuControl::Up => "Up",
+            MenuControl::Down => "Down",
+            MenuControl::Left => "Left, less",
+            MenuControl::Right => "Right, more",
+            MenuControl::Choose => "Choose",
+            MenuControl::Back => "Back",
+            MenuControl::Second => "Default, delete",
+            MenuControl::TabBefore => "Tab before",
+            MenuControl::TabAfter => "Tab after",
+        },
+    }
+}
+
+fn button_row(desk: &Desk, id: Id, help: &str) -> Item {
+    let Some(job) = job_of(id) else { return Item::heading("") };
+    let help = match &desk.waiting {
+        Some(Waiting { job, left }) => {
+            format!("Press the new button on the wheel for \"{}\", or Escape. {} s", name_of(*job), left.ceil().max(1.0))
+        }
+        None => String::from(help),
+    };
+    let cell = Kind::Cells(vec![button_of(desk, job)]);
+    Item { second: Some(String::from("None")), ..Item::new(id, name_of(job), cell).with_help(&help) }
+}
+
+fn button_of(desk: &Desk, job: Job) -> String {
+    if desk.waiting.is_some_and(|waiting| waiting.job == job) {
         return String::from("...");
     }
-    let button = desk.fitted.as_ref().and_then(|(_, buttons)| buttons.button(control));
+    let button = desk.fitted.as_ref().and_then(|(_, buttons)| match job {
+        Job::Road(control) => buttons.button(control),
+        Job::Menu(control) => buttons.menu_button(control),
+    });
     match button {
         Some(WheelButton { wheel, button }) => {
             // Which device it is matters only if there is more than one.
             let place = desk.present.iter().position(|device| device.id == wheel);
             match place {
-                Some(place) if desk.present.len() > 1 => format!("{} on device {}", button + 1, place + 1),
-                _ => format!("{}", button + 1),
+                Some(place) if desk.present.len() > 1 => format!("{} on device {}", wheel_button_name(button), place + 1),
+                _ => wheel_button_name(button),
             }
         }
         None => String::from("-"),
@@ -326,22 +360,27 @@ pub(super) fn answer(desk: &mut Desk, answer: &Answer) -> Next {
             FULL_BRAKE => set(desk, id, 0.97),
             THROTTLE_REST | BRAKE_REST => set(desk, id, 0.03),
             _ => {
-                if let (Some(control), Some((_, buttons))) = (control_of(id), &mut desk.fitted) {
-                    buttons.set(control, None);
-                    desk.keep();
+                if let Some(job) = job_of(id) {
+                    desk.assign(job, None);
                 }
             }
         },
         Answer::Cell(id, _) => {
-            desk.waiting = control_of(id).map(|control| Waiting { control, left: PATIENCE });
+            desk.waiting = job_of(id).map(|job| Waiting { job, left: PATIENCE });
         }
         _ => {}
     }
     Next::Stay
 }
 
-fn control_of(id: Id) -> Option<Control> {
-    if id < BUTTONS { None } else { CONTROLS.get((id - BUTTONS) as usize).copied() }
+fn job_of(id: Id) -> Option<Job> {
+    if id >= MENU_BUTTONS {
+        MenuControl::ALL.get((id - MENU_BUTTONS) as usize).copied().map(Job::Menu)
+    } else if id >= BUTTONS {
+        CONTROLS.get((id - BUTTONS) as usize).copied().map(Job::Road)
+    } else {
+        None
+    }
 }
 
 fn chosen(desk: &mut Desk, id: Id) -> Next {

@@ -10,6 +10,7 @@ rattle_binary(
         "//game/wheel/limit:wheel_limit",
         "//sim/chassis",
         "//sim/driver",
+        "//sim/elementary",
         "//sim/math",
         "//sim/sim",
         "//sim/timing",

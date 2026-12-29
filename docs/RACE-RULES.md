@@ -12,7 +12,7 @@ Races get a judge. It shows flags, takes away the power to disturb from whoever 
 4. **Shortcuts are no problem on the Falkenbruchring today.** In 545 tries to cut a bend or run wide with the roadster, none was worth more than 0.03 s. The rule is for other cars and tracks.
 5. **The computer's drivers keep the same rules,** and no longer defend against somebody who laps them.
 6. **Everybody can switch it off,** and a server's owner chooses for all who play there.
-7. **Qualifying waits.** On a server the best lap of practice decides the grid already. Alone it belongs to race weekends, in [IDEAS.md](IDEAS.md).
+7. **Qualifying waits.** On a server the best lap of practice decides the grid already. Alone it belongs to race weekends, in [RACE-WEEKENDS.md](RACE-WEEKENDS.md).
 
 ## 1. Where things stand
 
@@ -27,7 +27,7 @@ Read in the code at 5e594a0.
 | Contact | `Together::touches` gives both cars and the speed of each blow of 0.5 m/s or more, for the last tick. Nobody keeps it, apart from tests. |
 | See-through cars | `Presence::Apart` exists for each car: no contact and no tow. A race uses it for all cars or none. On a server, practice uses it for cars that were put back, and the packets have a mark for each car. **Such a car looks solid** until it is within 8 m, always for broadcasters, and always in a race alone. The computer's drivers brake for it as for any other. |
 | The computer's drivers | Defend one lane before a bend, also against somebody who laps them. They get round cars that stand, brake hard or come the wrong way (`races rude`). |
-| Grid | Alone: back, middle or front. On a server: by the best valid lap of practice, which the countdown says. |
+| Grid | Alone: back, middle or front. On a server: by the best valid lap of practice, or of qualifying if it has one, which the countdown says. |
 | End of a race | The results open 3 s after the last person is home or out, and at the latest 63 s after the first one. **A server stops the race then,** so the computer's drivers may never come home. Alone it goes on for up to 60 s behind the page. |
 | Display | At the top in the middle is the mirror, or the starting lights. Notices stand below it. They go on running in a pause. |
 | Recording | The race's start and what its people did. The race is driven again from that. Only races alone are recorded. |
@@ -269,6 +269,8 @@ They see flags on nobody, and see-through cars as half clear. The line "Ben hit 
 ### Later: qualifying alone
 
 Kept here so that it needn't be thought out again: a fourth choice for the place at the start. One drives alone for two laps that count, as in the time trial. The opponents' times come from their plans of a lap, which takes 0.3 ms each, instead of 22 laps that are really driven. No valid lap means the last place.
+
+**Since 2026-12-28** [RACE-WEEKENDS.md](RACE-WEEKENDS.md) has the plan for it. It measured that such calculated times are up to 2.4 s too quick, and proposes driven laps instead.
 
 ## 4. Steps
 

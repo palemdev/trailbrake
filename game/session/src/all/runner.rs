@@ -36,6 +36,7 @@ pub enum NewTyres {
 }
 
 /// A valid car with what takes a while to make of it, so that the main thread can do that and the car's needn't.
+#[derive(Clone)]
 pub(super) struct Prepared {
     pub(super) car: Car,
     pub(super) file: Option<CarFile>,

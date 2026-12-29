@@ -10,7 +10,7 @@ All of these belong to the project. They were set up on 2026-12-28, and nothing 
 | Instagram | @trailbrakegg | https://www.instagram.com/trailbrakegg/ |
 | Bluesky | @trailbrake.gg | https://bsky.app/profile/trailbrake.gg |
 
-The game is on [itch.io](https://strikeside.itch.io/trailbrake), and the public contact is `hello@trailbrake.gg`. The website, trailbrake.gg, isn't online yet.
+The website is [trailbrake.gg](https://trailbrake.gg), online since 2026-12-28, and all five profiles point to it. The game itself is on [itch.io](https://strikeside.itch.io/trailbrake), and the public contact is `hello@trailbrake.gg`.
 
 ## Rules
 

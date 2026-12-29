@@ -3,7 +3,7 @@
 //! To add a setting, add it to `Setting` and to `Setting::ALL`, and give it a row here. Then it is in the file, on its page
 //! and has a default. A name in the file never gets another meaning: what means something else needs a new name.
 
-use super::{cars, liveries, tracks};
+use super::{cars, hours, liveries, tracks};
 
 /// Something with one number: 0 or 1 for a switch, a place in a list for a choice, and percent or a measure for a slider.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -11,6 +11,8 @@ pub enum Setting {
     Car,
     Livery,
     Track,
+    /// `Values::hour` says what is chosen.
+    Hour,
     Abs,
     TractionControl,
     Automatic,
@@ -26,11 +28,22 @@ pub enum Setting {
     /// It counts from the next start.
     Headset,
     Ghost,
+    /// Of all that lies over the picture, in percent. A headset has `PaneSize` instead.
+    HudSize,
+    Times,
+    Gap,
+    Map,
+    /// With gear, revs and pedals.
+    Speed,
+    /// With load and acceleration.
+    TyreGauge,
+    /// Who is on the server.
+    Players,
     Attempts,
-    FrameRate,
-    WheelForce,
     Radar,
     Mirror,
+    FrameRate,
+    WheelForce,
     Gauges,
     /// Of one of three equal monitors, in cm: the picture's width.
     MonitorWidth,
@@ -50,8 +63,8 @@ pub enum Setting {
     /// In cm.
     PaneDistance,
     PaneHeight,
-    /// 0 is calm, and 1 goes with the car.
-    CalmView,
+    /// How the view goes with the car: 0 is calm, 1 is fixed to the car, and 2 is calm and level.
+    Sway,
     Volume,
     EngineVolume,
     TyreVolume,
@@ -64,7 +77,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 43;
+pub(super) const COUNT: usize = 51;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -72,6 +85,7 @@ impl Setting {
         Setting::Car,
         Setting::Livery,
         Setting::Track,
+        Setting::Hour,
         Setting::Abs,
         Setting::TractionControl,
         Setting::Automatic,
@@ -85,11 +99,18 @@ impl Setting {
         Setting::Monitors,
         Setting::Headset,
         Setting::Ghost,
+        Setting::HudSize,
+        Setting::Times,
+        Setting::Gap,
+        Setting::Map,
+        Setting::Speed,
+        Setting::TyreGauge,
+        Setting::Players,
         Setting::Attempts,
-        Setting::FrameRate,
-        Setting::WheelForce,
         Setting::Radar,
         Setting::Mirror,
+        Setting::FrameRate,
+        Setting::WheelForce,
         Setting::Gauges,
         Setting::MonitorWidth,
         Setting::MonitorFrame,
@@ -101,7 +122,7 @@ impl Setting {
         Setting::PaneSize,
         Setting::PaneDistance,
         Setting::PaneHeight,
-        Setting::CalmView,
+        Setting::Sway,
         Setting::Volume,
         Setting::EngineVolume,
         Setting::TyreVolume,
@@ -155,6 +176,14 @@ impl Setting {
                 range: Range::Choice { names: &tracks::FILES, labels: &tracks::NAMES },
                 default: 0.0,
             },
+            Setting::Hour => Row {
+                tab: Tab::Start,
+                name: "time_of_day",
+                label: "Time of day",
+                help: "Only the light changes. Grip, best times and opponents stay the same. On a server it is always afternoon.",
+                range: Range::Choice { names: &hours::FILES, labels: &hours::NAMES },
+                default: hours::USUAL,
+            },
             Setting::Abs => Row {
                 tab: Tab::Driving,
                 name: "abs",
@@ -183,7 +212,7 @@ impl Setting {
                 tab: Tab::Driving,
                 name: "new_tyres",
                 label: "Tyres at the start",
-                help: "Counts from the next start or reset on. Cold tyres grip less until they are warm.",
+                help: "Counts from the next start or reset on, and in a race weekend from the next one on. Cold tyres grip less until they are warm.",
                 range: Range::Choice { names: &["warm", "cold"], labels: &["Warm", "Cold"] },
                 default: 0.0,
             },
@@ -257,7 +286,7 @@ impl Setting {
                 tab: Tab::Display,
                 name: "ghost",
                 label: "Show the ghost",
-                help: "The car of your best lap, or of one you picked. The gap to it is shown either way.",
+                help: "The car of your best lap, or of one you picked. The gap to it has a switch of its own, under \"On the screen\".",
                 range: Range::Switch,
                 default: 1.0,
             },
@@ -269,48 +298,104 @@ impl Setting {
                 range: Range::Switch,
                 default: 0.0,
             },
+            Setting::HudSize => Row {
+                tab: Tab::Screen,
+                name: "size",
+                label: "Size",
+                help: "Of all that lies over the picture while you drive. In VR, the page for that has a size of its own.",
+                range: Range::Percent { least: 60.0, most: 125.0, step: 5.0 },
+                default: 100.0,
+            },
+            Setting::Times => Row {
+                tab: Tab::Screen,
+                name: "times",
+                label: "Times and places",
+                help: "At the top left. In a race that is also your points and penalties. An exercise shows its times either way.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Gap => Row {
+                tab: Tab::Screen,
+                name: "gap",
+                label: "Gap to the ghost",
+                help: "At the top in the middle, with the time of each sector.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Map => Row {
+                tab: Tab::Screen,
+                name: "map",
+                label: "Map",
+                help: "At the top right, with the other cars in a race.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Speed => Row {
+                tab: Tab::Screen,
+                name: "speed",
+                label: "Speed, gear and pedals",
+                help: "At the bottom right, with the revs, the steering and the lights of ABS and traction control.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::TyreGauge => Row {
+                tab: Tab::Screen,
+                name: "tyre_gauge",
+                label: "Tyres and load",
+                help: "At the bottom left: how warm and how worn the tyres are, and what each one carries.",
+                range: Range::Switch,
+                default: 1.0,
+            },
+            Setting::Players => Row {
+                tab: Tab::Screen,
+                name: "players",
+                label: "List on a server",
+                help: "Who is there and how they do, below the times.",
+                range: Range::Switch,
+                default: 1.0,
+            },
             Setting::Attempts => Row {
-                tab: Tab::Display,
+                tab: Tab::Screen,
                 name: "attempts",
-                label: "Show the attempts",
+                label: "Attempts",
                 help: "Your last eight, while you practise a piece of the track. The pause has all of them.",
                 range: Range::Switch,
                 default: 1.0,
             },
             Setting::FrameRate => Row {
-                tab: Tab::Display,
+                tab: Tab::Screen,
                 name: "frame_rate",
-                label: "Show the frame rate",
+                label: "Frame rate",
                 help: "At the top right while you drive.",
                 range: Range::Switch,
                 default: 1.0,
             },
             Setting::WheelForce => Row {
-                tab: Tab::Display,
+                tab: Tab::Screen,
                 name: "wheel_force",
-                label: "Show the wheel's force",
+                label: "Force of the wheel",
                 help: "Below the bar for the steering, if you drive with a steering wheel. Red is all that it may give.",
                 range: Range::Switch,
                 default: 1.0,
             },
             Setting::Radar => Row {
-                tab: Tab::Display,
+                tab: Tab::Screen,
                 name: "radar",
-                label: "Show the radar",
+                label: "Radar",
                 help: "The cars close to yours. Red is for one beside you, and amber for one behind.",
                 range: Range::Switch,
                 default: 1.0,
             },
             Setting::Mirror => Row {
-                tab: Tab::Display,
+                tab: Tab::Screen,
                 name: "mirror",
-                label: "Show the mirror",
+                label: "Mirror",
                 help: "What is behind you, while there are other cars. Without it, the game is a little faster.",
                 range: Range::Switch,
                 default: 1.0,
             },
             Setting::Gauges => Row {
-                tab: Tab::Display,
+                tab: Tab::Screen,
                 name: "cockpit_gauges",
                 label: "Gauges in the cockpit",
                 help: "For cars with a display of their own. Without them on the screen, map, laps and flags stay.",
@@ -397,12 +482,12 @@ impl Setting {
                 range: Range::Measure { least: -30.0, most: 30.0, step: 1.0, unit: "cm" },
                 default: 0.0,
             },
-            Setting::CalmView => Row {
+            Setting::Sway => Row {
                 tab: Tab::Headset,
                 name: "bumps",
-                label: "View over bumps",
-                help: "Calm leaves out short jolts, and still follows hills, banking and turns.",
-                range: Range::Choice { names: &["calm", "car"], labels: &["Calm", "With the car"] },
+                label: "Movement of the view",
+                help: "Calm leaves out short jolts. Level does too, and keeps the horizon level while the car tilts around you.",
+                range: Range::Choice { names: &["calm", "car", "level"], labels: &["Calm", "With the car", "Level"] },
                 default: 0.0,
             },
             Setting::Volume => Row {
@@ -473,7 +558,7 @@ impl Setting {
                 tab: Tab::Race,
                 name: "grid",
                 label: "Your place at the start",
-                help: "",
+                help: "Only for a single race. In a race weekend, qualifying decides it.",
                 range: Range::Choice { names: &["back", "middle", "front"], labels: &["At the back", "In the middle", "At the front"] },
                 default: 0.0,
             },
@@ -498,6 +583,8 @@ pub(super) enum Tab {
     Start,
     Driving,
     Display,
+    /// What lies over the picture. It has a page of its own, which `sheet::SCREEN` opens.
+    Screen,
     /// Has a page of its own, which `sheet::MONITORS` opens.
     Monitors,
     /// The same, which `sheet::HEADSET` opens.
@@ -517,6 +604,7 @@ impl Tab {
             Tab::Start => "Start",
             Tab::Driving => "Driving",
             Tab::Display => "Display",
+            Tab::Screen => "On the screen",
             Tab::Monitors => "Monitors",
             Tab::Headset => "VR",
             Tab::Sound => "Sound",
@@ -529,7 +617,8 @@ impl Tab {
     pub(super) fn section(self) -> &'static str {
         match self {
             Tab::Start | Tab::Driving => "driving",
-            Tab::Display => "display",
+            // Those that were there before have moved to another page, but not in the file.
+            Tab::Display | Tab::Screen => "display",
             Tab::Monitors => "monitors",
             Tab::Headset => "vr",
             Tab::Sound => "sound",

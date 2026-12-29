@@ -39,9 +39,9 @@ finish agent 5000
 for line in "2-first over" "4-other refused" "$second over" "6-late missed"; do
     [ "$(state_of "${line% *}")" = "${line#* }" ] || late "at the end, ${line% *} is $(state_of "${line% *}")"
 done
-speed() { sed -n 's/^speed = //p' "$box/$1.result"; }
+speed() { row_of "$1" "starts 1" 1 | cut -d, -f3; }
 expect "$(speed 2-first) > 29.5 && $(speed 2-first) < 30.5 && $(speed "$second") > 24.5 && $(speed "$second") < 25.5" "the starts"
 # At least the first attempt, with its verdict.
-grep -q "^1, 0, " "$box/2-first.result" || late "the first attempt isn't in the result"
+[[ "$(row_of 2-first "attempts 1" 1)" == "1, 1, 0, "* ]] || late "the first attempt isn't in the result"
 [ ! -e "$box/game.txt" ] || fail "a game that is closed still says that it runs"
 replays agent "$(grep -c "^Attempt at tick" "$out/agent")"

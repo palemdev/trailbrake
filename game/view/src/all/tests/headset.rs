@@ -2,7 +2,7 @@
 
 use tb_types::{HeadEye, Headset};
 
-use super::super::headset::{advance, Calm};
+use super::super::headset::{advance, levelled, Calm};
 use super::others::{at, stage, OTHER_BODY};
 use super::*;
 
@@ -130,7 +130,7 @@ fn neither_eye_misses_anything() {
             pieces.push(vec3(90.0 * round.cos(), 90.0 * round.sin(), (i % 9) as f64 * 15.0 - 60.0));
         }
         let mut viewer = viewer_of(&car());
-        viewer.set_scenery(pieces.iter().map(|at| Placed { mesh: Mesh(50), origin: *at, radius: RADIUS, casts: false, flags: 0 }).collect());
+        viewer.set_scenery(pieces.iter().map(|at| Placed { mesh: Mesh(50), origin: *at, radius: RADIUS, level: 0.0, casts: false, flags: 0 }).collect());
         seated(&mut viewer, Angle::Cockpit, head);
         let picture = look(&mut viewer, &own, FRAME);
         let camera = viewer.eye().unwrap();
@@ -318,16 +318,50 @@ fn the_player_moves_the_seat_and_the_pane() {
 }
 
 #[test]
-fn a_seat_that_isnt_calm_goes_with_the_car() {
-    for is_calm in [true, false] {
+fn the_player_says_how_the_seat_goes_with_the_car() {
+    let place = generated(&car()).places.eye;
+    for sway in [Sway::Calm, Sway::Car, Sway::Level] {
         let mut viewer = viewer_of(&car());
-        viewer.set_fit(Fit { is_calm, ..Fit::STANDARD });
+        viewer.set_fit(Fit { sway, ..Fit::STANDARD });
         seated(&mut viewer, Angle::Cockpit, STRAIGHT);
         let mut own = at_rest();
+        own.body.orientation = Quat::about(LEFT, 0.2);
+        // Settled, it is where the car has it, and only a level one doesn't lean.
+        let up = look(&mut viewer, &own, FRAME).headset.seat[10] as f64;
+        assert!(are_near(viewer.eye().unwrap(), own.body.position + own.body.orientation.rotate(place), 1e-6));
+        assert!(near(up, if sway == Sway::Level { 1.0 } else { 0.2f64.cos() }, 1e-6));
+        own.body.orientation = Quat::about(LEFT, 0.22);
         look(&mut viewer, &own, FRAME);
-        own.body.orientation = Quat::about(LEFT, 0.02);
-        look(&mut viewer, &own, FRAME);
-        let place = own.body.position + own.body.orientation.rotate(generated(&car()).places.eye);
-        assert!(are_near(viewer.eye().unwrap(), place, 1e-6) != is_calm);
+        let fixed = own.body.position + own.body.orientation.rotate(place);
+        assert!(are_near(viewer.eye().unwrap(), fixed, 1e-6) == (sway == Sway::Car));
+    }
+}
+
+/// Also on a banked hill it faces where the car does.
+#[test]
+fn a_level_seat_keeps_the_horizon() {
+    for (left, nose, lean) in [(0.0, 0.0, 0.0), (2.0, 0.2, 0.0), (-1.0, 0.0, 0.2), (3.0, -0.15, -0.15), (1.0, 0.42, 0.0)] {
+        let car = Quat::about(UP, left).times(Quat::about(LEFT, nose)).times(Quat::about(FORWARD, lean));
+        let turn = levelled(car);
+        let forward = turn.rotate(FORWARD);
+        assert!(are_near(turn.rotate(UP), UP, 1e-9));
+        assert!(near(wrap_half(forward.y.atan2(forward.x) - left), 0.0, 0.015));
+    }
+}
+
+/// All the way round, sideways and over the nose, it never moves much faster than the car, and upside down it is the car's.
+#[test]
+fn a_level_seat_goes_with_a_car_that_rolls_over() {
+    for axis in [FORWARD, LEFT] {
+        let mut before = Quat::about(UP, 0.3);
+        for i in 1..=720 {
+            let car = Quat::about(axis, i as f64 * PI / 360.0).times(Quat::about(UP, 0.3));
+            let turn = levelled(car);
+            assert!(angle_of(before.inverse().times(turn)) < 1.6 * PI / 360.0);
+            if (180..=540).contains(&i) {
+                assert!(angle_of(car.inverse().times(turn)) < 1e-6);
+            }
+            before = turn;
+        }
     }
 }

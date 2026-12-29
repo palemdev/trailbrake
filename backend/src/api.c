@@ -55,14 +55,17 @@ _Static_assert(sizeof(TbComputer) == 596, "TbComputer");
 _Static_assert(sizeof(TbWheelStats) == 48, "TbWheelStats");
 _Static_assert(sizeof(TbVertex) == 40 && offsetof(TbVertex, packed_normal) == 8 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
-_Static_assert(sizeof(TbCamera) == 192 * sizeof(float), "TbCamera");
+_Static_assert(sizeof(TbCamera) == 198 * sizeof(float), "TbCamera");
 _Static_assert(sizeof(TbSide) == 68 && offsetof(TbSide, draws) == 16 * sizeof(float), "TbSide");
 _Static_assert(sizeof(TbEye) == 19 * sizeof(float) && sizeof(TbHeadset) == 292
     && offsetof(TbHeadset, pane_width) == 70 * sizeof(float), "TbHeadset");
 _Static_assert(sizeof(TbVrState) == 64 && offsetof(TbVrState, state) == 40 && sizeof(TbVrEye) == 44, "TbVrState");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, mesh) == 20 * sizeof(float), "TbDraw");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, texture) == 12 * sizeof(float), "TbQuad");
-_Static_assert(sizeof(size_t) == 8, "products of checked lengths need 64 bits");
+// A browser has 32 bits. The largest products of checked lengths fit there too.
+_Static_assert((uint64_t)TB_MAX_VERTICES * sizeof(TbVertex) <= SIZE_MAX && (uint64_t)TB_MAX_INDICES * 4 <= SIZE_MAX
+    && (uint64_t)TB_MAX_OFFSCREEN_SIDE * TB_MAX_OFFSCREEN_SIDE * 4 <= SIZE_MAX
+    && ((uint64_t)TB_MAX_IMAGE_LAYERS << 25) <= SIZE_MAX, "products of checked lengths don't fit");
 
 // ---- State -----------------------------------------------------------------------------------
 

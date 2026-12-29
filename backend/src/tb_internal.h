@@ -66,6 +66,7 @@ int32_t tb_platform_rumble(uint32_t device, float low, float high, uint32_t dura
 bool tb_wheels_open(SDL_JoystickID id);  // false if it isn't one, or there is no room
 bool tb_wheels_close(SDL_JoystickID id); // false if it isn't open
 bool tb_wheels_has(SDL_JoystickID id);
+uint8_t tb_wheels_turn_hat(SDL_JoystickID id, uint8_t hat, uint8_t now); // what is new: the bits that differ from before
 void tb_wheels_sweep(void); // closes for good what the thread has let go
 int32_t tb_wheels_about(uint32_t id, TbWheelAbout *out);
 int32_t tb_wheels_use(uint32_t id, float most);

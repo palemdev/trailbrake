@@ -364,3 +364,27 @@ fn the_filter_hands_a_wheel_on_as_it_is() {
         assert!(near(control.steering, 1.0) && control.throttle >= 0.0 && control.throttle <= 1.0 && control.brake == 0.0);
     }
 }
+
+#[test]
+fn a_button_has_a_job_on_the_road_and_one_in_the_menus() {
+    let on = |button| WheelButton { wheel: BASE, button };
+    let mut buttons = WheelButtons::NONE;
+    buttons.set(Control::ShiftUp, Some(on(4)));
+    buttons.set_menu(MenuControl::Choose, Some(on(4)));
+    assert!(buttons.button(Control::ShiftUp) == Some(on(4)) && buttons.menu_control(on(4)) == Some(MenuControl::Choose));
+    // But only one in the menus.
+    buttons.set_menu(MenuControl::Back, Some(on(4)));
+    assert!(buttons.menu_control(on(4)) == Some(MenuControl::Back) && buttons.menu_button(MenuControl::Choose).is_none());
+    assert!(buttons.menu_control(WheelButton { wheel: BOX, button: 4 }).is_none());
+    buttons.set_menu(MenuControl::Back, None);
+    assert!(buttons.menu_control(on(4)).is_none() && buttons.button(Control::ShiftUp) == Some(on(4)));
+
+    // A D-pad needs no choice, but the player's goes first.
+    use MenuControl::{Down, Left, Right, Up};
+    for (i, control) in [Up, Right, Down, Left, Up, Right].into_iter().enumerate() {
+        assert!(buttons.menu_control(on(128 + i as u32)) == Some(control));
+    }
+    assert!(buttons.menu_control(on(127)).is_none() && buttons.menu_control(on(144)).is_none());
+    buttons.set_menu(MenuControl::TabAfter, Some(on(129)));
+    assert!(buttons.menu_control(on(129)) == Some(MenuControl::TabAfter));
+}

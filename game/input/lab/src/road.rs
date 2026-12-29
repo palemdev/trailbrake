@@ -62,6 +62,6 @@ impl Road for TestRoad {
         let surface = self.ground(point, near).surface;
         let has_ribs = self.ribs > 0.0 && self.strip.is_some_and(|(edge, _, _)| point.y > edge);
         let (rib_height, ribs) = if has_ribs { (self.ribs, FORWARD * (1.0 / 0.45)) } else { (0.0, ZERO) };
-        Under { surface, rib_height, ribs }
+        Under { surface, rib_height, ribs, bumps: 0.0 }
     }
 }

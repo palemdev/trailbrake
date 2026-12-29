@@ -52,6 +52,7 @@ fn shot(rpm: f64, torque: f64, throttle: f64, speed: f64) -> Snapshot {
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     };
     Snapshot {
         tick: 0,
@@ -208,6 +209,21 @@ fn ribs_rattle_as_often_as_a_wheel_crosses_them() {
         wheel.ribs.rate = 30.0 / 0.45;
     }
     assert!(loud(&quick) > 1.35 * ribbed);
+}
+
+/// One hears the bumps, but they stay below the rattle of a kerb and below tyres that slide.
+#[test]
+fn a_rougher_road_is_louder() {
+    let loud = |bumps: f64, grip_used: f64| {
+        let mut made = shot(3000.0, 50.0, 0.3, 45.0);
+        for wheel in &mut made.wheels {
+            (wheel.bumps, wheel.grip_used, wheel.slip_tangent) = (bumps, grip_used, 0.1);
+        }
+        power(&play(&mut only_tyres(), Some(&made), 2.0)[24000..])
+    };
+    let (smooth, half, rough) = (loud(0.0, 0.2), loud(0.5, 0.2), loud(1.0, 0.2));
+    assert!(half > 1.4 * smooth && rough > 1.4 * half, "{smooth} {half} {rough}");
+    assert!(rough < 0.5 * loud(0.0, 1.3) && rough < 0.3 * power(&play(&mut only_tyres(), Some(&on_kerb(0.008, 45.0)), 2.0)[24000..]), "{rough}");
 }
 
 /// The load on ribs swings quicker than there are snapshots. None of that is heard, and a wheel in the air is.

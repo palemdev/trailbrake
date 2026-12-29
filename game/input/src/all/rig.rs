@@ -4,7 +4,7 @@
 
 use super::controls::{Control, COUNT};
 use math::{clamp, clamp_finite, divide_or};
-use tb_types::{AllWheelAxes, WheelId};
+use tb_types::{AllWheelAxes, WheelId, WHEEL_BUTTONS_END, WHEEL_HATS};
 
 /// Numbers that are older than this in ns are no longer true, and the device hangs.
 const STALE: u32 = 50_000_000;
@@ -186,14 +186,47 @@ pub struct WheelButton {
     pub button: u32,
 }
 
-/// Which of them does what.
+/// What a button of a wheel can do in the menus.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MenuControl {
+    Up,
+    Down,
+    Left,
+    Right,
+    Choose,
+    Back,
+    /// Such as "Default" or "Delete".
+    Second,
+    TabBefore,
+    TabAfter,
+}
+
+const MENUS: usize = 9;
+
+impl MenuControl {
+    /// Each one stands at its own place.
+    pub const ALL: [MenuControl; MENUS] = [
+        MenuControl::Up,
+        MenuControl::Down,
+        MenuControl::Left,
+        MenuControl::Right,
+        MenuControl::Choose,
+        MenuControl::Back,
+        MenuControl::Second,
+        MenuControl::TabBefore,
+        MenuControl::TabAfter,
+    ];
+}
+
+/// Which of them does what. A button can have a job on the road and another one in the menus.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct WheelButtons {
     of: [Option<WheelButton>; COUNT],
+    menus: [Option<WheelButton>; MENUS],
 }
 
 impl WheelButtons {
-    pub const NONE: WheelButtons = WheelButtons { of: [None; COUNT] };
+    pub const NONE: WheelButtons = WheelButtons { of: [None; COUNT], menus: [None; MENUS] };
 
     /// Puts `control` on a button, or on none. Whatever was on that button before has none any more. The rim and the
     /// pedals do the driving, so this gives `false` and does nothing for a control that is one of theirs, and for the
@@ -224,5 +257,43 @@ impl WheelButtons {
             }
         }
         None
+    }
+
+    /// The same for the menus, which take every button.
+    pub fn set_menu(&mut self, control: MenuControl, button: Option<WheelButton>) {
+        for i in 0..self.menus.len() {
+            if MenuControl::ALL[i] == control {
+                self.menus[i] = button;
+            } else if button.is_some() && self.menus[i] == button {
+                self.menus[i] = None;
+            }
+        }
+    }
+
+    pub fn menu_button(&self, control: MenuControl) -> Option<WheelButton> {
+        for i in 0..self.menus.len() {
+            if MenuControl::ALL[i] == control {
+                return self.menus[i];
+            }
+        }
+        None
+    }
+
+    /// What a button does in the menus. A D-pad gives the directions by itself, unless the player put something else on it.
+    pub fn menu_control(&self, button: WheelButton) -> Option<MenuControl> {
+        for i in 0..self.menus.len() {
+            if self.menus[i] == Some(button) {
+                return Some(MenuControl::ALL[i]);
+            }
+        }
+        if button.button < WHEEL_HATS || button.button >= WHEEL_BUTTONS_END {
+            return None;
+        }
+        Some(match (button.button - WHEEL_HATS) % 4 {
+            0 => MenuControl::Up,
+            1 => MenuControl::Right,
+            2 => MenuControl::Down,
+            _ => MenuControl::Left,
+        })
     }
 }

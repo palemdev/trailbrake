@@ -48,6 +48,11 @@ class List:
             self.time += gap
         return self
 
+    def knobs(self, *buttons):
+        for button in buttons:
+            self.do("knob", button, 1, 60).do("knob", button, 0, 240)
+        return self
+
     def write(self, path):
         with open(path, "w") as file:
             for time, line in sorted(self.lines, key=lambda entry: entry[0]):
@@ -131,6 +136,12 @@ RIDES = {
     # A setting is changed after that, which is no wish for a force. The item for it is the second in the pause.
     "locked": (to_the_wheel(thrown()).keys(DOWN, LEFT).keys(ESCAPE, ESCAPE, ESCAPE, gap=250).do("rim", 30, 100, 2500)
                .keys(ESCAPE, gap=500).keys(DOWN, ENTER, ESCAPE).do("rim", 30, 100, 2000).do("quit"), []),
+    # By the wheel's own buttons: back to the drive, and out of a pause by "Continue". There a key goes up to "Quit",
+    # and only the D-pad leads on from it. The wheel's page ends with three items, and above them are the buttons for the
+    # menus, from "Tab after" to "Up".
+    "menus": (to_the_wheel(into_a_bend()).keys(*[UP] * 7, ENTER).knobs(1).keys(UP, ENTER).knobs(0).knobs(1, 1, 1)
+              .keys(ESCAPE, gap=500).keys(UP).do("hat", 4, 0, 100).do("hat", 0, 0, 200)
+              .knobs(0).do("rim", 30, 100, 2000).do("quit"), []),
     "forget": (to_the_wheel(into_a_bend()).keys(UP, ENTER).keys(ESCAPE, ESCAPE, ESCAPE, gap=250).do("rim", 25, 100, 1500).do("quit"), []),
     "window": (into_a_bend().do("focus", 0, 0, 1500).do("quit"), []),
     "small": (into_a_bend().do("small", 1, 0, 1500).do("quit"), []),
@@ -287,6 +298,12 @@ def look_at(name, trace, out):
         check(name, trace.most(thrown_at + 600, asked) == 0.0 and slider < asked - 2000,
               "no force after the throw, also not with another strength")
         check(name, trace.torque(wish + 1000, wish + 1900) < -0.2, "it is back once the player wants it")
+        return
+    if name == "menus":
+        paused, chosen, wish = trace.at(f"key {ESCAPE} 1", -1), trace.at("knob 0 1", -1), trace.at("rim 30 100", -1)
+        check(name, trace.torque(paused - 150, paused) < -0.05, "Back on the wheel leads from its page to the drive")
+        check(name, trace.most(paused + 400, chosen) == 0.0, "the pause has no force")
+        check(name, trace.torque(wish + 1000, wish + 1900) < -0.2, "Choose on the wheel ends the pause")
         return
     begin = trace.at({"forget": f"key {ESCAPE} 1", "window": "focus 0 0", "small": "small 1 0", "race": f"key {ESCAPE} 1",
                       "pause": f"key {ESCAPE} 1", "gone": "gone 0 0", "hang": "hang 400 0", "refuse": "refuse 1 0",

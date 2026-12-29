@@ -19,7 +19,7 @@ mod tests;
 mod units;
 
 pub use car::{AidsReport, AxleInfo, Blow, Body, CarInfo, Fault, Ribs, Snapshot, Wheel};
-pub use device::{AllWheelAxes, Event, PadId, PadKind, WheelAxes, WheelId};
+pub use device::{AllWheelAxes, Event, PadId, PadKind, WheelAxes, WheelId, WHEEL_BUTTONS_END, WHEEL_HATS};
 pub use driver::{Aids, Command, ControlInput, Phase, RawInput, Source};
 pub use laps::{Lap, LapTime, LapTimes, TrackInfo};
 pub use picture::{

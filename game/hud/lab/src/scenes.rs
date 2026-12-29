@@ -97,7 +97,7 @@ fn practice_of(name: &str) -> Option<Practice> {
     let own = Some(input(-0.05, 0.0, 0.6));
     let of = |stage: PracticeStage, attempts: Vec<Attempt>| {
         let last = attempts.first().copied().unwrap_or(Attempt { number: 0, failure: None, passage: first, against: None });
-        Some(Practice { stage, number: 5, gap: Some(-234.0), best: Some(best), last, own, attempts })
+        Some(Practice { stage, number: 5, gap: Some(-234.0), best: Some(best), last, own, goal: Some(String::from("BRAKED TOO EARLY, GOAL 0 OF 3")), attempts })
     };
     let lead = |left: u32| PracticeStage::LeadIn { left, of: 2_540 };
     match name {

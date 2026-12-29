@@ -67,11 +67,13 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-The page has had this text since the release `1aa2be7` of 2026-12-28. Changing it needs the owner's go-ahead.
+The page has had this text since the release `1aa2be7` of 2026-12-28, and the links to the website since later that day. Changing it needs the owner's go-ahead.
 
 > **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
 > Drive alone against your own ghost, race up to 11 computer opponents, or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
+>
+> [trailbrake.gg](https://trailbrake.gg) shows more of the game, and there you can [drive a lap in your browser](https://trailbrake.gg/drive.html) without a download.
 >
 > **Start**
 >

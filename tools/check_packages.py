@@ -82,6 +82,7 @@ RULES = [
     ("game/input/lab", ANY),
     ("game/audio/lab", ANY),
     ("game/store/lab", ANY),
+    ("game/view", ("game/day", "types", *LOWEST)),
     ("game/session", ("sim", "types", "game/input", "game/wheel", "net")),
     ("game/laps/head", ("game/store", "sim/timing", "types", "text", *LOWEST)),
     # Which laps count, and how the present one compares. It hears of them from the session.
@@ -97,17 +98,24 @@ RULES = [
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/caption", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),
+    ("game/curtain", ("game/canvas", "types", *LOWEST)),
     # What the game and the player's AI agent write for each other. The agent's program has it too, so it knows no session.
     ("game/coach", ("game/store", "sim/car_file", "text")),
     # What a setup may change is in the car's file. It has a page, and files of the player's.
     ("game/setups", ("game/menu", "game/store", "sim/car_file", "text")),
     # What the game reads from files: cars and tracks as the physics, the opponents and the picture want them. Only its
     # tests need the menu.
-    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "sim", "types", *LOWEST)),
+    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "game/weekend", "sim", "types", *LOWEST)),
     # The cameras for who watches a race. Only its tests need a car.
     ("game/spectator", ("game/caption", "game/content", "game/moment", "game/scenery", "game/session", "game/view", "sim/car_file", "sim/sim", "sim/track", *PLAIN)),
     # What drivers and viewers are told, also on a server. It draws nothing: the display and the captions do.
     ("game/telling", ("game/caption", "game/coach", "game/content", "game/hud", "game/moment", "game/session", "game/settings", "game/store", "game/view", "net", "sim", "types", "text", *LOWEST)),
+    # The command line, and the scripts that drive for tests.
+    ("game/starting", ("game/content", "game/input", "game/session", "game/settings", "sim/track", "types", *LOWEST)),
+    # What a race weekend consists of. It hears of the player's laps and says what comes next.
+    ("game/weekend", ("game/hud", "game/session", "sim/race", "sim/timing", "types", *LOWEST)),
+    # Which exercise comes next. What it needs of the program, it says itself.
+    ("game/training", ("game/coach", "game/content", "game/laps", "game/session", "game/store", "game/telling", "sim", "types", *LOWEST)),
     # What the program's pages need that doesn't know the program: the stack of open ones, and the player for laps.
     ("game/pages", ("game/content", "game/hud", "game/laps", "game/menu", "game/session", "game/settings", "sim/race", "sim/timing", "sim/trace", "types", *LOWEST)),
     # It has a page, a file and the player's keys, and so it uses the packages for these.
@@ -138,7 +146,7 @@ OUTSIDE = re.compile(r"\bstd\s*::\s*net\b|\bnet\s*::|\bprocess\s*::\s*(?:\{[^}]*
 CHANGES = re.compile(r"\.(?:delete|rename)\s*\(|\bfs\s*::\s*(?:write|rename|copy|create\w*|hard_link|set_\w+|File|OpenOptions)|\bFile\s*::|\bOpenOptions\b")
 
 # In a crate with this root, any function may read a clock, a file or the net. With `lib.rt` each has to say so.
-MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/spectator", "game/telling", "spikes/s3/spring_user"}
+MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/spectator", "game/starting", "game/telling", "game/training", "spikes/s3/spring_user"}
 # `#[test]`, `#[cfg(test)]` and all other ways to write something for tests alone.
 TEST_CODE = re.compile(r"#!?\[\s*(?:cfg\w*\b[^\]]*\btest\b|test\s*\])|\bcfg!\([^;{]*\btest\b")
 # Of the program in game/src. docs/SPLIT-GAME.md says why.

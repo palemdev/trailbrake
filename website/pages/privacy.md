@@ -4,7 +4,9 @@
 
 **The game sends nothing by itself.** Your laps, settings and recordings stay on your computer. A recording leaves it only if you send it to somebody.
 
-**If you let an AI agent coach you,** it reads your laps on your computer, and whoever runs that agent gets what it reads. The game itself never talks to one. You add the agent yourself, or leave it.
+**The demo in the browser** runs on your computer too. It sends nothing, and your laps and settings are gone when you close its page.
+
+**If you let an AI agent coach you,** it reads your laps, your setups and your attempts at exercises on your computer, and whoever runs that agent gets what it reads. The game itself never talks to one. You add the agent yourself, or leave it.
 
 **On a multiplayer server,** the server gets your name, your internet address and how you drive. The other players see your name and your car. Nothing of that is encrypted on the way. Whoever runs the server is responsible for it, and anybody can run one.
 

@@ -1,6 +1,6 @@
 # The website on trailbrake.gg
 
-Status, 2026-12-28: the owner has chosen the direction, and the pages are built. Nothing is online. **The site opens only once the MCP feature is in the released game, and with the owner's go-ahead.**
+Status: **online since 2026-12-28**, at https://trailbrake.gg, with the demo that runs in the browser. Every further deployment needs the owner's go-ahead.
 
 ## Overview
 
@@ -21,19 +21,24 @@ One page shows the game and leads to the download, Discord and the channels. Fou
 | `tools/website/first-time` | Prepares a server in steps: the web server, the ports, the certificate |
 | `tools/website/deploy` | Puts one approved commit there, and takes it back if it isn't right. `--rehearse` puts it where only the server itself can reach it, and `--look` shows that. |
 
+The page `drive.html`, on which one drives in the browser, is there once `tools/web/build` has run, with the links to it. [BROWSER.md](BROWSER.md) has all about it. Its rules for the browser are a little wider than those of the other pages, by a `map` in `nginx.conf`.
+
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
+
+**With the release that has race weekends,** the feature "Race up to eleven others" on the start page gets the text: "Against the computer, also as a race weekend with practice and qualifying. With friends on a server too, as an experiment." Not earlier, since the page tells only of what people can download.
 
 ### Must be true on opening day
 
 | Sentence on the page | On 2026-12-28 |
 |---|---|
-| An AI agent reads one's laps, makes an exercise, and reads how it went, over MCP | Being built, see [PRACTICE-AGENT.md](PRACTICE-AGENT.md). The talk on the page is made up, and says so. Try it with a real agent first, and correct it. |
-| Mark a corner and repeat it | In `main`, not in the download yet |
-| Triple screens, as an experiment | In `main`, not in the download yet. Nobody has tried it on three real monitors. |
-| VR, as an experiment, tried with a Quest 3 on Linux | In `main`, not in the download yet, which also has to bring OpenXR's loader ([VR.md](VR.md)). Nobody has tried it on Windows. |
+| An AI agent reads one's laps, makes an exercise, and reads how it went, over MCP | True since the release 0b8aac8. Claude was tried with that download: asked about Köhlerkehre in a scripted lap, it found the early braking and the 32 km/h, set an exercise, compared three attempts and set the next one. The talk on the page is still made up, and says so. |
+| Mark a corner and repeat it | True, and in the download |
+| Triple screens, as an experiment | True, and in the download. Nobody has tried it on three real monitors. |
+| VR, as an experiment, tried with a Quest 3 on Linux | True, and in the download ([VR.md](VR.md)). Nobody has tried it on Windows. |
 | Broadcasting: every camera, graphics, and a place on the server | True, and in the download |
 | An RTX 3080 needs 1 to 3.5 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 3.3 ms in the median, by place |
 | "Join the Discord" | True. The bot made the invitation, so it names nobody, and it never expires. |
+| One can drive in the browser | Online, see [BROWSER.md](BROWSER.md). Tried with NVIDIA cards and an Apple chip only, and the page says that it is an experiment. |
 | It runs on Windows | True. It was tried on a real PC on 2026-12-27. |
 | Driving with others is an experiment | True. The text changes once that does. |
 
@@ -67,11 +72,11 @@ English only, as the game is.
 - **Large pictures of the game, few words, much room.** A film of 11 s at the top shows all three tracks. It has no sound, has a button to pause it, and stands still for somebody who asked their system for less motion.
 - **The order is the owner's, of 2026-12-28:** what is built from scratch, practising with an AI agent, broadcasting, more features, and only then tracks and cars. The judges come back once they are what the owner wants.
 - **Only a feature that one can use has a film,** of 7 to 17 s, which loads when somebody chooses it. The one of the AI coach takes a minute and explains it in four steps, with subtitles and the display's numbers enlarged. Its numbers are those of the drive that it shows, by a script that brakes later each time, and the talk on the page has the same ones. What isn't a feature, such as the engine, gets a short description. A list of features stands beside one screen, and two pictures turn into their films. Without JavaScript, the links open the films.
-- **The colours are those of the game:** the dark ink and orange of the icon, white paint, and one red and white kerb below the film.
+- **The colours are those of the game:** the dark ink (`#161622`) and orange (`#ff8a1a`) of the icon, white paint, and one red and white kerb below the film.
 - **Letters:** Noto Sans, from our own server. The build keeps only the letters of European languages, 20 kB for each weight, and `licences.txt` has the licence of the fonts.
 - **Not:** a wall of equal boxes, invented quotes or numbers of players, stock photos, real makes of cars, or "triple A".
 
-The start page is about 5 MB, and 3.4 MB of that are the film at the top. The features' films add 19 MB, which only those get who choose them.
+The start page is about 5 MB, and 3.6 MB of that are the film at the top. From 1,400 px of width on, or 900 px on a sharp screen, that film comes in 2560x1440 and has 8 MB. The features' films are in 1920x1080 where the game was filmed so large. They add 53 MB, which only those get who choose them.
 
 The films are made of races and scripted drives that the game filmed by itself with `--film`. The one at the top has the graphics switched off by `F1` to `F8`. The one of VR shows the pictures of both eyes, from a headset that is made up and turns by a plan, as in `backend/tests/vr_runtime.c`. The game's display is a layer of its own there, so the film doesn't have it.
 
@@ -119,17 +124,16 @@ The domain's public entry shows the owner as "Redacted for privacy".
 | Step | Work | Who |
 |---|---|---|
 | 1. Domain, mail, accounts | **Done** | Owner and agent |
-| 2. Pages, pictures, film | Built. The owner looks at them. | Agent |
+| 2. Pages, pictures, film | **Done** | Agent |
 | 3. Discord | **Done.** The channels stay as they are, open to everybody who joins. | Owner and agent |
-| 4. The game | MCP and practising a corner are released. Windows is **done**. | Agents |
-| 5. Server | **Done** on 2026-12-28: `first-time install`, and a rehearsal that was looked at through SSH. The ports are closed. **Before the opening, `install` with the key and a rehearsal have to run once more, and the link `current` has to go:** the scripts were changed after a review, and that first rehearsal is where the site itself belongs now. | Agent, **with the owner's go-ahead** |
-| 6. Opening | Ports 80 and 443, the A, AAAA and CAA records, the certificate, and last `deploy --approved`, which is what puts the site online. Then the links in the README, on GitHub, on itch.io and in the channels' profiles. | Agent, **each with the owner's go-ahead** |
+| 4. The game | **Done** with the release 0b8aac8 | Agents |
+| 5. Server | **Done** on 2026-12-28: `first-time install`, and a rehearsal that was looked at through SSH. | Agent |
+| 6. Opening | **Done** on 2026-12-28: ports 80 and 443, the A, AAAA and CAA records, the certificate, and `deploy --approved`. The README, GitHub, itch.io and the channels' profiles link to the site. | Owner and agent |
 
-The A and AAAA records come late, since they make the server's address public. The records for mail and Bluesky have to stay.
+The A and AAAA records make the server's address public. The records for mail and Bluesky have to stay.
 
 ### Later, and not planned
 
-- **Drive in the browser.** The simulation also compiles with stock Rust, so it might run there. Nobody has tried it, and the graphics would have to be written again.
 - Best times of all players, a list of servers, a newsletter, other languages, a page for the press.
 
 ## 7. Risks

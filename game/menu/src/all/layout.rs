@@ -1,6 +1,6 @@
 //! Where everything on a page is, in units of the design. Drawing and pointing both go by it.
 
-use super::navigation::{Device, Press};
+use super::navigation::{wheel_button_name, Device, Press, WheelHints};
 use super::page::{Item, Kind, Page, Place};
 use canvas::{wrapped, Canvas, Grid};
 use math::{clamp_finite, divide_or};
@@ -136,7 +136,7 @@ pub(super) enum Part {
 fn width_of(place: Place) -> f64 {
     match place {
         Place::Side => 620.0,
-        Place::Wide | Place::Centre => 860.0,
+        Place::Wide | Place::Centre | Place::Low => 860.0,
         // Between the gauges in the lower corners.
         Place::Bar => 1000.0,
     }
@@ -207,7 +207,7 @@ pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     let (x, y) = match page.place {
         Place::Side | Place::Wide => (2.0 * scale * MARGIN, middle),
         Place::Centre => (0.5 * (window.w - w), middle),
-        Place::Bar => (0.5 * (window.w - w), window.h - h - scale * MARGIN),
+        Place::Bar | Place::Low => (0.5 * (window.w - w), window.h - h - scale * MARGIN),
     };
     // A narrow window has no room for the larger distance.
     place.grid = Grid { x: x.min(window.w - w - scale * MARGIN).max(0.0), y: y.max(0.0), scale };
@@ -380,22 +380,27 @@ impl Stack {
 
 /// Which buttons do what now, by the device in use. The mouse needs none, but for what it can click on.
 fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<&Item>, device: Device) -> Vec<Hint> {
-    // The keys, a pad for the Xbox, and one for the PlayStation.
-    let by_device = |names: [&'static str; 3]| match device {
-        Device::Keyboard => names[0],
-        Device::Gamepad(PadKind::Xbox) => names[1],
-        Device::Gamepad(PadKind::PlayStation) => names[2],
-        Device::Mouse => "",
+    // The keys, a pad for the Xbox, one for the PlayStation, and what a wheel has for it. `None` is no hint.
+    let by_device = |names: [&str; 3], on_wheel: Option<u32>| match device {
+        Device::Keyboard => Some(String::from(names[0])),
+        Device::Gamepad(PadKind::Xbox) => Some(String::from(names[1])),
+        Device::Gamepad(PadKind::PlayStation) => Some(String::from(names[2])),
+        Device::Wheel(_) => on_wheel.map(wheel_button_name),
+        Device::Mouse => Some(String::new()),
+    };
+    let on_wheel = match device {
+        Device::Wheel(hints) => hints,
+        _ => WheelHints { choose: None, second: None, back: None, tabs: [None; 2] },
     };
     let is_mouse = device == Device::Mouse;
-    let mut found: Vec<(&str, &str, Option<Press>)> = Vec::new();
+    let mut found: Vec<(Option<String>, &str, Option<Press>)> = Vec::new();
     if let Some(item) = item {
         if item.why_not.is_none() {
             if !is_mouse {
-                let choose = by_device(["Enter", "A", "Cross"]);
+                let choose = by_device(["Enter", "A", "Cross"], on_wheel.choose);
                 let (button, what) = match item.kind {
                     Kind::Switch(_) => (choose, "Switch"),
-                    Kind::Slider { .. } => ("< >", "Change"),
+                    Kind::Slider { .. } => (Some(String::from("< >")), "Change"),
                     Kind::Choice { .. } => (choose, "Next"),
                     _ => (choose, "Choose"),
                 };
@@ -403,31 +408,38 @@ fn hints(canvas: &Canvas<'_>, scale: f64, width: f64, page: &Page, item: Option<
             }
             if let Some(second) = &item.second {
                 found.push(if is_mouse {
-                    ("Right click", second, None)
+                    (Some(String::from("Right click")), second, None)
                 } else {
-                    (by_device(["Delete", "X", "Square"]), second, Some(Press::Second))
+                    (by_device(["Delete", "X", "Square"], on_wheel.second), second, Some(Press::Second))
                 });
             }
         }
     }
     if let Some(back) = &page.back {
-        found.push((by_device(["Escape", "B", "Circle"]), back, Some(Press::Back)));
+        found.push((by_device(["Escape", "B", "Circle"], on_wheel.back), back, Some(Press::Back)));
     }
     if page.tabs.len() > 1 && !is_mouse {
-        found.push((by_device(["Page up, down", "LB RB", "L1 R1"]), "Tabs", None));
+        let button = match (device, on_wheel.tabs) {
+            (Device::Wheel(_), [Some(before), Some(after)]) => {
+                Some(format!("{}, {}", wheel_button_name(before), wheel_button_name(after)))
+            }
+            (_, [before, after]) => by_device(["Page up, down", "LB RB", "L1 R1"], before.or(after)),
+        };
+        found.push((button, "Tabs", None));
     }
     let measured = |text: &str| divide_or(canvas.measure(text, scale * SMALL), scale, 0.0);
     let mut hints = Vec::new();
     let mut x = PAD;
     for (button, what, press) in found {
-        let (button, what) = if button.is_empty() { (what, "") } else { (button, what) };
-        let chip = measured(button) + 16.0;
+        let Some(button) = button else { continue };
+        let (button, what) = if button.is_empty() { (String::from(what), "") } else { (button, what) };
+        let chip = measured(&button) + 16.0;
         let whole = if what.is_empty() { chip } else { chip + 10.0 + measured(what) };
         // What doesn't fit is left out. The most useful ones come first.
         if x + whole > width - PAD + 1.0 {
             break;
         }
-        hints.push(Hint { x, chip, width: whole, button: String::from(button), what: String::from(what), press });
+        hints.push(Hint { x, chip, width: whole, button, what: String::from(what), press });
         x += whole + 28.0;
     }
     hints

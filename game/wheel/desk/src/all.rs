@@ -7,8 +7,8 @@ mod page;
 #[cfg(test)]
 mod tests;
 
-use input::{Control, Rig, RigFinder, WheelButton, WheelButtons};
-use menu::{Answer, Page};
+use input::{Control, MenuControl, Rig, RigFinder, WheelButton, WheelButtons};
+use menu::{Answer, Menu, Page, Press, WheelHints};
 use tb_types::{AllWheelAxes, Event, WheelId};
 use wheel::{Failure, Found, Outcome, Tuning, ROOM};
 use wheel_file::{Kept, Known};
@@ -101,10 +101,17 @@ enum Stage {
     Done(Result<Found, Trouble>),
 }
 
-/// A button is being chosen for this control.
+/// What a button can be for: on the road, or in the menus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Job {
+    Road(Control),
+    Menu(MenuControl),
+}
+
+/// A button is being chosen for this job.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Waiting {
-    control: Control,
+    job: Job,
     /// In seconds.
     left: f64,
 }
@@ -238,6 +245,52 @@ impl Desk {
         }
     }
 
+    /// What a button of the wheel does in the menus, while any page is open. During the setup it only leads back: hands
+    /// belong off the rim then, and what is asked there needs both of them.
+    pub fn press_of(&self, wheel: WheelId, button: u32) -> Option<Press> {
+        let (_, buttons) = self.fitted.as_ref()?;
+        let press = match buttons.menu_control(WheelButton { wheel, button })? {
+            MenuControl::Up => Press::Up,
+            MenuControl::Down => Press::Down,
+            MenuControl::Left => Press::Left,
+            MenuControl::Right => Press::Right,
+            MenuControl::Choose => Press::Choose,
+            MenuControl::Back => Press::Back,
+            MenuControl::Second => Press::Second,
+            MenuControl::TabBefore => Press::TabBefore,
+            MenuControl::TabAfter => Press::TabAfter,
+        };
+        if self.is_free() || press == Press::Back { Some(press) } else { None }
+    }
+
+    /// Whether hands may be on the rim.
+    fn is_free(&self) -> bool {
+        matches!(self.stage, Stage::Overview | Stage::Done(_))
+    }
+
+    /// Gives an event to the open page, whichever it is, with what it means there if it is a button of the wheel. True if
+    /// it must have no other effect.
+    pub fn lead(&self, event: &Event, menu: &mut Menu, page: &Page, answers: &mut Vec<Answer>) -> bool {
+        let Event::WheelButton { wheel, button, down: true } = *event else {
+            return menu.handle(event, page, answers);
+        };
+        let Some(press) = self.press_of(wheel, button) else { return false };
+        menu.press_on_wheel((wheel, button), press, self.hints(), page, answers);
+        // Also if the page has no use for it, or it would do its job on the road.
+        true
+    }
+
+    /// The buttons that the menus' hints name.
+    pub fn hints(&self) -> WheelHints {
+        let on = |control| self.fitted.as_ref().and_then(|(_, buttons)| buttons.menu_button(control)).map(|at| at.button);
+        WheelHints {
+            choose: on(MenuControl::Choose),
+            second: on(MenuControl::Second),
+            back: on(MenuControl::Back),
+            tabs: [on(MenuControl::TabBefore), on(MenuControl::TabAfter)],
+        }
+    }
+
     /// Whether the rim ran away, and only the player can switch the force on again.
     pub fn is_locked(&self) -> bool {
         self.is_locked
@@ -358,7 +411,13 @@ impl Desk {
     pub fn handle(&mut self, event: &Event) -> bool {
         const ESCAPE: u32 = 41;
         const EAST: u32 = 1;
-        let Some(Waiting { control, .. }) = self.waiting else { return false };
+        if let Event::WheelButton { wheel, button, down: true } = *event {
+            // Nor does it do its job on the road: with "Pause", the car would drive on.
+            if !self.is_free() && self.press_of(wheel, button).is_none() {
+                return true;
+            }
+        }
+        let Some(Waiting { job, .. }) = self.waiting else { return false };
         match *event {
             // Whoever comes back doesn't know any more what the page waits for.
             Event::Focus(false) | Event::Minimised(true) | Event::WheelRemoved(_) => {
@@ -367,7 +426,15 @@ impl Desk {
             }
             Event::WheelButton { wheel, button, down: true } => {
                 self.waiting = None;
-                self.assign(control, WheelButton { wheel, button });
+                // Without these two, nobody gets on by the wheel alone.
+                match (job, self.press_of(wheel, button)) {
+                    (Job::Menu(MenuControl::Back), _) => self.assign(job, Some(WheelButton { wheel, button })),
+                    (Job::Menu(_), Some(Press::Back)) => {}
+                    (Job::Menu(to), Some(Press::Choose)) if to != MenuControl::Choose => {
+                        self.message = Some(String::from("That button is \"Choose\". Give \"Choose\" another one first."));
+                    }
+                    _ => self.assign(job, Some(WheelButton { wheel, button })),
+                }
             }
             Event::Key { scancode: ESCAPE, down: true }
             | Event::PadButton { button: EAST, down: true, .. }
@@ -378,9 +445,14 @@ impl Desk {
         true
     }
 
-    fn assign(&mut self, control: Control, button: WheelButton) {
+    fn assign(&mut self, job: Job, button: Option<WheelButton>) {
         let Some((_, buttons)) = &mut self.fitted else { return };
-        buttons.set(control, Some(button));
+        match job {
+            Job::Road(control) => {
+                buttons.set(control, button);
+            }
+            Job::Menu(control) => buttons.set_menu(control, button),
+        }
         self.keep();
     }
 }

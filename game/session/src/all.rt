@@ -4,6 +4,8 @@
 //! The thread takes the driver's orders, does the tick that is due, publishes it and sleeps until the next one. Both
 //! threads hold the lock only to copy, so neither waits for the other's work.
 //!
+//! In a browser there are no threads. `start_drawn` therefore does all ticks that are due within `drive`, once a frame.
+//!
 //! `#[unconfined]` marks what reads the clock, sleeps or uses the net. Rattle asks for it in a library, and it assumes nothing, but
 //! only a `.rt` file can say it.
 
@@ -34,7 +36,7 @@ pub use lesson::{Lesson, NoLesson, Shown, Spot};
 pub use notes::{Hit, Lapped, Note};
 pub use online::{Connection, End, Invitation, OnlineNow};
 pub use others::OtherCar;
-pub use practice::{Beginning, ExerciseNow, PracticeNote, PracticeNow, Start};
+pub use practice::{Beginning, ExerciseNow, Follows, PracticeNote, PracticeNow, Start};
 pub use racer::{RaceNow, RaceTape, RulesNow, Standing, NOBODY};
 pub use runner::NewTyres;
 pub use tape::{Jump, Tape};
@@ -57,6 +59,7 @@ use sim::Car;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 use tb_types::{LapTimes, Phase, RawInput, Snapshot};
 use timing::Details;
 use wheel_seat::{Fitting, Line};
@@ -218,7 +221,73 @@ pub struct Session {
     shared: Arc<Mutex<Shared>>,
     pace: Pace,
     /// `None` once it is stopped.
-    thread: Option<JoinHandle<Timing>>,
+    work: Option<Work>,
+}
+
+/// When the ticks of a session are done.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Time {
+    /// In real time, by a thread.
+    Real,
+    /// By a thread, but only as far as `pass` says.
+    Steps,
+    /// In real time, by whoever calls `drive`.
+    Drawn,
+}
+
+/// Who does the ticks.
+enum Work {
+    Thread(JoinHandle<Timing>),
+    Drawn(Mutex<Drawn>),
+}
+
+/// The car's work without a thread.
+struct Drawn {
+    /// Does one turn, which gives something only after the last one.
+    turn: Box<dyn FnMut() -> Turned + Send>,
+    /// When the time was looked at last, and the session's own then.
+    seen: Instant,
+    until: u64,
+    /// When the next turn is due.
+    next: u64,
+    /// Ticks that were given up here, since the last frame was too long ago.
+    dropped: u64,
+}
+
+/// What came of a turn: when the next one is due, or that this was the last.
+enum Turned {
+    Next(u64),
+    Over(Timing),
+}
+
+/// No frame makes up for more than this, in microseconds. The car would seem to jump, and a slow computer would only get
+/// further behind.
+const MOST_AT_ONCE: u64 = 100_000;
+
+impl Drawn {
+    /// Does all that is due `elapsed` microseconds after the last call.
+    fn catch_up(&mut self, pace: &Pace, elapsed: u64, is_paused: bool) {
+        let time = elapsed.min(MOST_AT_ONCE);
+        if !is_paused {
+            self.dropped += (elapsed - time) / clock::TICK;
+        }
+        self.until += time;
+        while self.next <= self.until {
+            pace.set(self.next);
+            match (self.turn)() {
+                Turned::Next(next) => self.next = next.max(self.next + 1),
+                Turned::Over(_) => return,
+            }
+        }
+        pace.set(self.until);
+    }
+
+    fn end(&mut self) -> Timing {
+        match (self.turn)() {
+            Turned::Over(timing) => Timing { dropped: timing.dropped + self.dropped, ..timing },
+            Turned::Next(_) => Timing::NONE,
+        }
+    }
 }
 
 impl Session {
@@ -239,7 +308,7 @@ impl Session {
         T: Tape + Send + 'static,
         L: Line + Send + 'static,
     {
-        Session::start_with(false, car, file, new_tyres, course, tape, line, is_paused)
+        Session::start_with(Time::Real, car, file, new_tyres, course, tape, line, is_paused)
     }
 
     /// The same for tests that don't want to wait: no time passes but in `pass`, and that takes only as long as the ticks
@@ -259,12 +328,32 @@ impl Session {
         T: Tape + Send + 'static,
         L: Line + Send + 'static,
     {
-        Session::start_with(true, car, file, new_tyres, course, tape, line, is_paused)
+        Session::start_with(Time::Steps, car, file, new_tyres, course, tape, line, is_paused)
+    }
+
+    /// The same for a program without threads. Time is real, but passes only in `drive`, which does all ticks since its last
+    /// call. After more than 0.1 s it leaves some out, which count as dropped.
+    #[unconfined]
+    pub fn start_drawn<C, T, L>(
+        car: Car,
+        file: Option<CarFile>,
+        new_tyres: NewTyres,
+        course: C,
+        tape: T,
+        line: L,
+        is_paused: bool,
+    ) -> Option<Session>
+    where
+        C: Course + Send + 'static,
+        T: Tape + Send + 'static,
+        L: Line + Send + 'static,
+    {
+        Session::start_with(Time::Drawn, car, file, new_tyres, course, tape, line, is_paused)
     }
 
     #[unconfined]
     fn start_with<C, T, L>(
-        is_in_steps: bool,
+        time: Time,
         car: Car,
         file: Option<CarFile>,
         new_tyres: NewTyres,
@@ -281,7 +370,7 @@ impl Session {
         let runner = Runner::new(Prepared::of(car, file)?, new_tyres, course, tape, 0);
         let mut first = Shared::new(runner.news(0), &runner);
         first.orders.new_tyres = new_tyres;
-        Some(Session::run_with(first, runner, line, is_paused, None, is_in_steps))
+        Some(Session::run_with(first, runner, line, is_paused, None, time))
     }
 
     /// A race, which hasn't begun yet. The player is the first person in it. `None` if there is nobody, or no laps.
@@ -297,7 +386,8 @@ impl Session {
     {
         let racer = Racer::new(contest, tape, 0)?;
         let first = Shared::new(racer.news(0), &racer);
-        Some(Session::run_with(first, racer, line, is_paused, None, is_in_steps))
+        let time = if is_in_steps { Time::Steps } else { Time::Real };
+        Some(Session::run_with(first, racer, line, is_paused, None, time))
     }
 
     /// A race without a person, for somebody to watch, which hasn't begun yet. `None` if there is a person in it, or no
@@ -320,7 +410,7 @@ impl Session {
         let Invitation { request, world, place } = invitation;
         let online = Online::new(request, world);
         let first = Shared::new(online.news(0), &online);
-        Session::run_with(first, online, line, false, Some(Net { lookup: Some(Lookup::start(place)), line: None }), false)
+        Session::run_with(first, online, line, false, Some(Net { lookup: Some(Lookup::start(place)), line: None }), Time::Real)
     }
 
     #[unconfined]
@@ -329,21 +419,31 @@ impl Session {
         E: Engine + Send + 'static,
         L: Line + Send + 'static,
     {
-        Session::run_with(first, engine, line, is_paused, None, false)
+        Session::run_with(first, engine, line, is_paused, None, Time::Real)
     }
 
     #[unconfined]
-    fn run_with<E, L>(mut first: Shared, engine: E, line: L, is_paused: bool, net: Option<Net>, is_in_steps: bool) -> Session
+    fn run_with<E, L>(mut first: Shared, engine: E, line: L, is_paused: bool, net: Option<Net>, time: Time) -> Session
     where
         E: Engine + Send + 'static,
         L: Line + Send + 'static,
     {
         first.orders.is_paused = is_paused;
-        let pace = if is_in_steps { Pace::steps() } else { Pace::real() };
+        let pace = match time {
+            Time::Real => Pace::real(),
+            Time::Steps => Pace::steps(),
+            Time::Drawn => Pace::told(),
+        };
         let shared = Arc::new(Mutex::new(first));
         let (its_shared, its_pace) = (shared.clone(), pace.clone());
-        let thread = thread::spawn(move || run(&its_shared, engine, line, net, &its_pace));
-        Session { shared, pace, thread: Some(thread) }
+        let work = if time == Time::Drawn {
+            let mut worker = Worker::new(its_shared, engine, line, net, its_pace);
+            let turn = Box::new(move || worker.turn());
+            Work::Drawn(Mutex::new(Drawn { turn, seen: Instant::now(), until: 0, next: 0, dropped: 0 }))
+        } else {
+            Work::Thread(thread::spawn(move || Worker::new(its_shared, engine, line, net, its_pace).run()))
+        };
+        Session { shared, pace, work: Some(work) }
     }
 
     /// Lets so many microseconds pass, with all that is due in them, if it was started by `start_in_steps`. Orders from
@@ -359,12 +459,21 @@ impl Session {
     }
 
     /// What the driver does from now on, and whether the car waits. One tick may still come after a pause. Shifts that it
-    /// is told of during a pause don't count.
+    /// is told of during a pause don't count. After `start_drawn`, the ticks since the last call are done here.
+    #[unconfined]
     pub fn drive(&self, input: &RawInput, is_paused: bool) {
         let mut held = self.shared.lock().unwrap();
         held.orders.raw = *input;
         held.orders.is_paused = is_paused;
         held.orders.count = held.orders.count.wrapping_add(1);
+        drop(held);
+        if let Some(Work::Drawn(drawn)) = &self.work {
+            let mut drawn = drawn.lock().unwrap();
+            let elapsed = drawn.seen.elapsed().as_micros() as u64;
+            // Not the time of now, or the rest of a microsecond would get lost each time.
+            drawn.seen += Duration::from_micros(elapsed);
+            drawn.catch_up(&self.pace, elapsed, is_paused);
+        }
     }
 
     /// The steering wheel, by which the car drives whenever `drive` gives `Source::Wheel`. It gets a force only while the car
@@ -532,10 +641,13 @@ impl Session {
 
     /// `None` if the thread was stopped before.
     fn end(&mut self) -> Option<Timing> {
-        let thread = self.thread.take()?;
+        let work = self.work.take()?;
         self.shared.lock().unwrap().orders.should_stop = true;
         self.pace.end();
-        thread.join().ok()
+        match work {
+            Work::Thread(thread) => thread.join().ok(),
+            Work::Drawn(drawn) => Some(drawn.lock().unwrap().end()),
+        }
     }
 }
 
@@ -588,50 +700,75 @@ impl Net {
     }
 }
 
-/// The thread of the car.
-#[unconfined]
-fn run<E: Engine, L: Line>(shared: &Mutex<Shared>, mut engine: E, line: L, mut net: Option<Net>, pace: &Pace) -> Timing {
-    let mut longest = 0;
-    let mut cockpit = Cockpit::new(line, &engine.car(), pace.now());
-    let mut had_wheel = false;
-    loop {
+/// All that does the car's work, on a thread or without one.
+struct Worker<E, L: Line> {
+    shared: Arc<Mutex<Shared>>,
+    engine: E,
+    cockpit: Cockpit<L>,
+    net: Option<Net>,
+    pace: Pace,
+    longest: u64,
+    had_wheel: bool,
+}
+
+impl<E: Engine, L: Line> Worker<E, L> {
+    #[unconfined]
+    fn new(shared: Arc<Mutex<Shared>>, engine: E, line: L, net: Option<Net>, pace: Pace) -> Worker<E, L> {
+        let cockpit = Cockpit::new(line, &engine.car(), pace.now());
+        Worker { shared, engine, cockpit, net, pace, longest: 0, had_wheel: false }
+    }
+
+    /// The thread's whole life.
+    #[unconfined]
+    fn run(mut self) -> Timing {
+        loop {
+            match self.turn() {
+                Turned::Next(next) => self.pace.sleep(self.pace.now(), next),
+                Turned::Over(timing) => return timing,
+            }
+        }
+    }
+
+    /// Takes the orders, and does what is due.
+    #[unconfined]
+    fn turn(&mut self) -> Turned {
+        let Worker { shared, engine, cockpit, net, pace, longest, had_wheel } = self;
         let mut orders = shared.lock().unwrap().orders.take();
         if orders.should_stop {
             cockpit.leave();
             engine.finish();
-            if let Some(net) = &net {
-                net.send(&mut engine);
+            if let Some(net) = net {
+                net.send(engine);
             }
             shared.lock().unwrap().mailbox.put(engine.fresh_notes());
-            return Timing { longest_step_us: longest, ..engine.timing() };
+            return Turned::Over(Timing { longest_step_us: *longest, ..engine.timing() });
         }
-        if let Some(net) = &mut net {
-            net.receive(&mut engine, pace);
+        if let Some(net) = net {
+            net.receive(engine, pace);
         }
         let before = pace.now();
         cockpit.turn(&mut orders, &engine.car(), before);
         let news = engine.turn(before, orders);
         let after = pace.now();
         if news.is_some() {
-            longest = longest.max(after - before);
+            *longest = (*longest).max(after - before);
         }
-        if let Some(net) = &net {
-            net.send(&mut engine);
+        if let Some(net) = net {
+            net.send(engine);
             if let Some(online) = engine.fresh_online() {
                 shared.lock().unwrap().online = Some(online);
             }
         }
         let (wheel, test) = (cockpit.wheel(), cockpit.test());
         let has_wheel = wheel.is_some() || test.is_some();
-        if news.is_some() || has_wheel || had_wheel {
+        if news.is_some() || has_wheel || *had_wheel {
             let mut held = shared.lock().unwrap();
             (held.wheel, held.test) = (wheel, test);
             if let Some(news) = news {
-                held.publish(&news, &mut engine);
+                held.publish(&news, engine);
             }
         }
-        had_wheel = has_wheel;
-        let next = engine.next_turn(after).min(cockpit.next_turn(after));
-        pace.sleep(after, next);
+        *had_wheel = has_wheel;
+        Turned::Next(engine.next_turn(after).min(cockpit.next_turn(after)))
     }
 }

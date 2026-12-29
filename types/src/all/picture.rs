@@ -303,6 +303,11 @@ pub struct Light {
     /// Half of each underside's length and width in m, and how much of the sky it hides, 0 to 1. The first one that hides
     /// nothing ends the list.
     pub car_sizes: [[f32; 3]; Light::CARS],
+    /// What `Material::Glow` further away than 1500 m is times: hills and forests at the horizon, which are painted for the
+    /// afternoon.
+    pub land: [f32; 3],
+    /// The sun's light on clouds, which have it for longer than the ground. If it is black, there are no clouds.
+    pub clouds: [f32; 3],
 }
 
 impl Light {
@@ -332,6 +337,8 @@ impl Light {
         maps: [[0.0; 16]; Light::MAPS],
         cars: [[0.0; 16]; Light::CARS],
         car_sizes: [[0.0; 3]; Light::CARS],
+        land: [1.0; 3],
+        clouds: [0.0; 3],
     };
 }
 

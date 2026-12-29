@@ -1,0 +1,116 @@
+#!/bin/bash
+# Builds the demo for browsers, from the same source, with stock Rust and Emscripten: target/web/demo is a folder with all
+# that the page drive.html loads. tools/website/build puts it into the website. docs/BROWSER.md has the reasons.
+#
+#   tools/web/build
+#
+# The large files are packed with Brotli already, so a web server has to say so: tools/web/serve does, for looking at it.
+# It drives the ghost with a program that tools/rbuild makes. The rest doesn't use that queue.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
+[ $# = 0 ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+source tools/web/versions.sh
+need_toolchain
+
+# The one car on the one track, and how much of its tyres' grip the ghost uses, so that a newcomer can keep up.
+car=roadster track=falkenbruch share=0.7
+# Of all that a visitor loads, packed.
+most_bytes=7500000
+
+out=$PWD/target/web
+mkdir -p "$out"/{crates,native,work,shaders}
+rm -rf "$out/demo.new" "$out/content" "$out/player"
+mkdir -p "$out/demo.new" "$out/content"/{cars,tracks,images} "$out/player"
+
+wait_all() {
+    local job failed=0
+    for job in "$@"; do wait "$job" || failed=1; done
+    return "$failed"
+}
+
+echo "== the crates, the backend and the content"
+# From the lowest crate up, as for the other systems.
+crates=()
+for list in sim/stock.sh tools/windows/build; do
+    while read -r entry; do crates+=(--crate "$entry"); done < <(sed -n '/^crates=(/,/)$/p' "$list" | tr -d '()' | sed 's/^crates=//' | xargs -n 1)
+done
+# Panics name their source, and nobody needs to know in which folder of whose computer that was.
+flags=("--remap-path-prefix=$PWD=." --target "$target" --edition 2024 -C opt-level=3 -C panic=abort -C overflow-checks=on)
+rust_args=(--out "$out/crates" --clean-rlibs --lib-flag=-A --lib-flag=warnings)
+for flag in "${flags[@]}"; do rust_args+=("--flag=$flag"); done
+python3 tools/stock_build.py "${rust_args[@]}" "${crates[@]}" > "$out/work/crates.log" 2>&1 &
+jobs=($!)
+
+cc() { # SOURCE FLAG...
+    emcc -std=gnu17 -O2 -Wall -Wextra -Werror --use-port=sdl3 -Ibackend/include -Ibackend/src "${@:2}" -c "$1" \
+        -o "$out/work/$(basename "$1" .c).o"
+}
+objects=()
+for source in backend/src/{api,platform,audio,wheel}.c backend/web/gfx_web.c; do
+    cc "$source" &
+    jobs+=($!)
+    objects+=("$out/work/$(basename "$source" .c).o")
+done
+backend/web/shaders.py backend/shaders "$out/shaders"
+
+cp "content/cars/$car".{car,model} "$out/content/cars/"
+cp "content/tracks/$track".{track,scene,cameras,corners} "content/tracks/$track.$car.line" "$out/content/tracks/"
+cp content/images/trees.shapes "$out/content/images/"
+{
+    native=()
+    for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text track:sim/track scenery:game/scenery; do
+        native+=(--crate "$entry")
+    done
+    for flag in --edition 2024 -C opt-level=3; do native+=("--flag=$flag"); done
+    python3 tools/stock_build.py --out "$out/native" --lib-flag=-A --lib-flag=warnings "${native[@]}" --program pack:tools/images:pack.rs
+    for kind in colour normal sheet; do
+        "$out/native/pack" small "content/images/$kind.images" "$out/content/images/$kind.images"
+    done
+} > "$out/work/images.log" 2>&1 &
+jobs+=($!)
+tools/rbuild quick //game/content/ghost -- "$PWD/content" "$car" "$track" "$share" "$out/player" > "$out/work/ghost.log" 2>&1 &
+jobs+=($!)
+if ! wait_all "${jobs[@]}"; then
+    tail -n 20 "$out"/work/{crates,images,ghost}.log >&2
+    exit 1
+fi
+grep "a lap of" "$out/work/ghost.log"
+
+echo "== the program"
+links=()
+for file in "${objects[@]}"; do links+=(-C "link-arg=$file"); done
+# JSPI lets the game wait for the next frame without giving up its stack. Nothing of the page is ever run as a text, so the
+# page may forbid that.
+for flag in --use-port=sdl3 -sJSPI -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=268435456 \
+    -sSTACK_SIZE=8388608 -sEXIT_RUNTIME=0 -sDYNAMIC_EXECUTION=0 -sENVIRONMENT=web -sFORCE_FILESYSTEM=1 \
+    -sEXPORTED_RUNTIME_METHODS=FS,callMain "--embed-file=$out/shaders@/shaders"; do
+    links+=(-C "link-arg=$flag")
+done
+externs=()
+for library in "$out"/crates/lib*.rlib; do
+    name=$(basename "$library" .rlib)
+    externs+=(--extern "${name#lib}=$library")
+done
+rustc "${flags[@]}" -A warnings -C linker=emcc -C strip=symbols -L "$out/crates" "${externs[@]}" "${links[@]}" \
+    --crate-name game game/src/main.rs -o "$out/work/game.js"
+
+echo "== the folder"
+{
+    echo "The demo of Trailbrake is under the MIT License: https://github.com/palemdev/trailbrake/blob/main/LICENSE"
+    echo "It contains parts of the following, whose licences are below."
+    printf '\n  SDL 3\n  The Rust standard library\n  Emscripten, with the C library musl\n'
+        for file in cache/ports/sdl3/*/LICENSE.txt rust/share/doc/rust/licenses/{MIT,Apache-2.0}.txt emscripten/emscripten/LICENSE \
+        emscripten/emscripten/system/lib/libc/musl/COPYRIGHT; do
+        for file in "$toolchain"/$file; do
+            printf '\n\n======== %s ========\n\n' "${file#"$toolchain/"}"
+            cat "$file"
+        done
+    done
+} > "$out/demo.new/drive-licences.txt"
+tools/web/folder.py "$out" "$most_bytes"
+if grep -rlaF -e "$HOME" -e "$USER@" "$out"/work/game.{js,wasm} "$out/content" "$out/player" "$out/demo.new"; then
+    echo "build: these name a folder of this computer" >&2
+    exit 1
+fi
+rm -rf "$out/demo"
+mv "$out/demo.new" "$out/demo"

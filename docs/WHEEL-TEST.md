@@ -12,11 +12,13 @@ For people who have a wheel and want to help. The wheel in Trailbrake is experim
 ## 1. The setup
 
 1. Plug in the wheel and the pedals, and close other games.
-2. Go to Settings, Controls, "Steering wheel", and follow the page. Keyboard, mouse or gamepad work there, the wheel's own buttons don't.
+2. Go to Settings, Controls, "Steering wheel", and follow the page. Keyboard, mouse or gamepad work there, the wheel's own buttons don't yet.
 3. **Give the real strength of the base.** If it is stronger than you say, every force is too strong.
 4. For the test of the motor, take your hands off the rim, and let nothing touch it. The wheel moves by itself for about six seconds, by some degrees to each side.
 
 If it says that the motor doesn't pass, note the sentence and send the report (below). You can drive without a force.
+
+5. Below "Button" and "Button in the menus", choose a line and press the button for it on the wheel. For the menus, "Choose" and "Back" are the ones to begin with, and "Up" and "Down" if the wheel has no D-pad. After that you need no keyboard or gamepad for the menus.
 
 ## 2. The first metres
 
@@ -40,6 +42,8 @@ Roll slowly for each of these. Every time, the force has to go away at once, and
 2. Go to another window, and come back.
 3. Pull the plug of the pedals, and then the one of the wheel. The game has to pause. Plug them in again and go on.
 4. Quit the game while the wheel pushes.
+
+5. Pause, and go through the menus by the wheel's buttons and its D-pad. Does each direction do what it says? Does the car do anything that you didn't want when you go on?
 
 ## 5. The same corner again and again
 

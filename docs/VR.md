@@ -83,7 +83,7 @@ The patches, the times and the pictures are in `~/.local/share/trailbrake-vr` on
 | | |
 |---|---|
 | In the car | Cockpit and bonnet, in 3D and at real size. The head moves freely, also while the game is paused. |
-| Display | On a clear pane that stays with the driver's seat: gauges, map, radar, mirror, flags and messages, laid out as in a window of 1920x1080. Names above other cars are left out, since they would be at the wrong depth. |
+| Display | On a clear pane that stays with the driver's seat: gauges, map, radar, mirror, flags and messages, laid out as in a window of 1920x1080. The player can move the parts on it, in a layout for VR alone: see [DISPLAY.md](DISPLAY.md), section 3. Names above other cars are left out, since they would be at the wrong depth. |
 | Pages | On the same pane, with the car around it. They work by gamepad, steering wheel, keys and mouse, whose pointer the game then draws itself. |
 | On the big screen | The cameras behind and above the car, beside the track, watching a race or a server, another drive's car, and loading |
 | "Centre the view" | A control as any other, so also for a button on the steering wheel, and a line on the VR page. V and the D-pad's lower key at first, which have other jobs only while one watches. It puts the eyes where the driver's are, whichever way the player sits. The game also does it when the first drive begins. |
@@ -95,7 +95,7 @@ The patches, the times and the pictures are in `~/.local/share/trailbrake-vr` on
 
 | Setting | Range | At first |
 |---|---|---|
-| View over bumps | Calm, with the car | Calm |
+| Movement of the view | Calm, with the car, level | Calm |
 | Seat, up and down | -15 to 15 cm | 0 |
 | Seat, forward and back | -20 to 20 cm | 0 |
 | Size of the display | 50 to 150% | 100 |
@@ -103,9 +103,10 @@ The patches, the times and the pictures are in `~/.local/share/trailbrake-vr` on
 | Height of the display | -30 to 30 cm | 0, just above the dashboard |
 
 - **"Calm" follows hills, banking and turns, but not the short jolts.** The seat turns with the car at once, and follows its nodding, rolling and heaving a little later. It is never more than 3° or 3 cm off, so the head can't get into the dashboard, and a rolling car takes the player along. After a reset, a recovery or a reload it begins anew. The car then moves a little around the player. [Meta's advice](https://developers.meta.com/vr/resources/locomotion-design-reduce-optic-flow/) names DiRT Rally as a good example of this.
+- **"Level" keeps the horizon level,** as other games' "lock to horizon" does. It leaves out the short jolts like "Calm", and the car's nodding and rolling altogether, so the car tilts around the player on hills and banking. The view turns about the driver's eyes, which so stay where they are in the car. The display stays level too, and moves against the dashboard. From a tilt of 25° on, the view goes back to the car, and at 90° it is the car's, so that nothing jumps when the car rolls over.
 - **"Resolution of the world"** counts for the eyes as for the window: a share of what the headset asks for.
 
-**Out:** hands and the headset's own controllers, names above cars, instruments in the car that move, hiding the car's steering wheel, a horizon that stays level, the camera behind the car in 3D, sound from a direction, headsets with four pictures or eye tracking, macOS, and a game that runs on the headset itself. Moving instruments would be the best next step, since the display could then shrink.
+**Out:** hands and the headset's own controllers, names above cars, instruments in the car that move, hiding the car's steering wheel, the camera behind the car in 3D, sound from a direction, headsets with four pictures or eye tracking, macOS, and a game that runs on the headset itself. Moving instruments would be the best next step, since the display could then shrink.
 
 ## 4. How it is built
 
@@ -284,7 +285,7 @@ The owner's tests settle the view over bumps and the place of the display.
 - **The lag of the car's time** also jumps after more than five pictures in a row that leave too little time. Following slowly, it left a race uneven for some frames.
 - **The mirror, the big screen and the control for centring** came with step 2 already. Left for steps 4 and 5: the mouse's pointer on the pane, and the offer to go on without VR.
 - **The page "Seat and display in VR"** came right after the owner's first drive on 2026-12-28, who liked it and asked for just that. It opens from Display once VR is on, and is the only page that leaves the display in sight. The display looks as large at any distance, so size and distance don't disturb each other.
-- **Later:** placing the map, the times and the gauges each by itself. The owner wants it, but not now (2026-12-28).
+- **Placing the map, the times and the gauges each by itself** came on 2026-12-29, on the one pane: see [DISPLAY.md](DISPLAY.md), section 3.
 - **The first drive** with the Quest 3 ran at 90 Hz, with 15 of 7,156 pictures late. The graphics card took 3.5 ms in the median and 5.6 ms in 99 of 100. The car was off by 0.01 ms in the median, but by 2.6 ms in 99 of 100, which the made-up headset doesn't show. Most likely, the headset's software wakes the game several ms early now and then, and the latest tick wasn't there yet for such a picture. The made-up headset does the same since then, by 4 ms for one picture in 16, and was off by 1.9 ms too.
 - **So the lag follows the longest times from waking to being seen,** not the usual ones: the second longest of each 128 pictures, over the last 4 to 6 s, and 2.5 ms more. It begins with 7 ms to spare. The made-up headset's car is off by 0.02 ms in 99 of 100 since then. The car is shown a few ms later for it, where the software is uneven, and the head isn't. The report says how much the time varies, and how often the lag was too short. In the owner's third drive with the Quest 3, the car was off by 0.11 ms in 99 of 100. WiVRn did wake the game a whole picture early at times, 53 ms ahead instead of 42.
 - **After a loss,** Vulkan's device and instance are left to the end of the process, since what is left of the headset's software may still use them.

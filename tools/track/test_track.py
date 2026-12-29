@@ -107,7 +107,7 @@ class Mistakes(unittest.TestCase):
     """Each changes one thing in the real layout, and looks for the error that this has to give."""
 
     def setUp(self):
-        self.saved = [(of, name, getattr(of, name)) for of in (layout, hills, street) for name in ("ELEMENTS", "walls", "heights", "trees", "stands", "ground", "TARGETS")]
+        self.saved = [(of, name, getattr(of, name)) for of in (layout, hills, street) for name in ("ELEMENTS", "walls", "heights", "trees", "stands", "ground", "bumps", "TARGETS")]
         self.walls = layout.walls
         layout.ELEMENTS = copy.deepcopy(layout.ELEMENTS)
 
@@ -174,6 +174,13 @@ class Mistakes(unittest.TestCase):
         errors = self.errors(hills)
         self.assertRegex(errors, "the crest at .* has a radius of")
         self.assertRegex(errors, "the ground at .* has a slope of")
+
+    def test_bumps_that_jump_or_go_back(self):
+        bumps = layout.bumps
+        layout.bumps = lambda at: [*bumps(at), (at.after(15, 110), 0.9), (at.after(15, 105), 0.9)]
+        errors = self.errors()
+        self.assertRegex(errors, "the bumps change too fast after .* near Heimkehr")
+        self.assertRegex(errors, "the places of the bumps aren't in order at .* near Heimkehr")
 
     def test_no_room_for_pits(self):
         heights, stands = hills.heights, hills.stands

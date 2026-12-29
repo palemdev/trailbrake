@@ -24,7 +24,7 @@ class Through(BaseHTTPRequestHandler):
         self.send_response(int(lines[0].split()[1]))
         for line in lines[1:]:
             name, _, value = line.partition(": ")
-            if name.lower() in ("content-type", "content-security-policy", "location"):
+            if name.lower() in ("content-type", "content-security-policy", "content-encoding", "location"):
                 self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()

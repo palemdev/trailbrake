@@ -119,7 +119,13 @@ impl Loading {
         match self {
             Loading::Reading(ticket) => match ticket.take() {
                 None => Ok(Loading::Reading(ticket)),
-                Some(Ok(Answer::Bytes(bytes))) => Ok(Loading::Opening(thread::spawn(move || open(&bytes, length)))),
+                Some(Ok(Answer::Bytes(bytes))) => {
+                    if cfg!(target_family = "wasm") {
+                        // A browser has no threads.
+                        return Err(open(&bytes, length).ok_or(Failure::Damaged));
+                    }
+                    Ok(Loading::Opening(thread::spawn(move || open(&bytes, length))))
+                }
                 Some(Ok(_)) => Err(Err(Failure::Damaged)),
                 Some(Err(problem)) => Err(Err(Failure::Disk(problem))),
             },

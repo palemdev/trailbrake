@@ -3,7 +3,7 @@
 
 use super::gauges::MARGIN;
 use super::{laps, mirror, notice};
-use canvas::{Canvas, Colour, Quarter};
+use canvas::{Canvas, Colour, Grid, Quarter};
 
 /// Another car, by its place on level ground.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,6 +38,8 @@ const FADES: f64 = 2.0;
 /// Below the starting lights, and above the horizon. With a mirror, it begins below that and is smaller.
 const TOP: f64 = 100.0;
 const BOTTOM: f64 = 400.0;
+/// Without a mirror above it, and wherever the driver has put it.
+pub(super) const RADIUS: f64 = 0.5 * (BOTTOM - TOP);
 /// Between the radar and what is beside or below it.
 const GAP: f64 = 8.0;
 
@@ -49,7 +51,7 @@ const BEHIND: Colour = [1.0, 0.42, 0.01, 0.8];
 
 /// From the top of the window to the middle of the disc, and its radius, in units of the design. `mirror` is where
 /// the mirror ends, and `width` is the window's.
-fn place(mirror: Option<f64>, width: f64) -> (f64, f64) {
+pub(super) fn place(mirror: Option<f64>, width: f64) -> (f64, f64) {
     let top = mirror.map_or(TOP, |bottom| bottom + mirror::GAP);
     // Between the panel on the left and as much on the right.
     let beside = 0.5 * width - MARGIN - laps::WIDTH - GAP;
@@ -83,15 +85,26 @@ pub(super) fn bottom(radar: &Radar, length: f64, mirror: Option<f64>, width: f64
     if strength(radar, length) > 0.0 { middle + radius + GAP } else { 0.0 }
 }
 
-/// `length` is that of every car in m, since they are of one kind.
-pub(super) fn draw(canvas: &mut Canvas<'_>, radar: &Radar, length: f64, mirror: Option<f64>, scale: f64) {
+/// Some cars to show where it is and how large.
+pub(super) fn example() -> Radar {
+    let car = |ahead: f64, left: f64, turn: f64| Nearby { ahead, left, turn, solid: 1.0 };
+    Radar { cars: vec![car(7.0, -2.6, 0.1), car(1.2, 2.7, 0.0), car(-7.5, 0.4, -0.05)], left: 1.0, right: 0.0, behind: 0.5 }
+}
+
+/// `length` is that of every car in m, since they are of one kind. `moved` is where the driver has put it.
+pub(super) fn draw(canvas: &mut Canvas<'_>, radar: &Radar, length: f64, mirror: Option<f64>, moved: Option<Grid>, scale: f64) {
     let all = strength(radar, length);
     if !(all > 0.0 && scale > 0.0) {
         return;
     }
-    let (middle, radius) = place(mirror, canvas.window().w / scale);
     // On whole pixels, so that nothing flickers and the edges are sharp.
-    let (x, y, radius) = ((0.5 * canvas.window().w).round(), (scale * middle).round(), (scale * radius).round());
+    let (x, y, radius) = match moved {
+        Some(grid) => (grid.across(RADIUS), grid.down(RADIUS), (grid.scale * RADIUS).floor()),
+        None => {
+            let (middle, radius) = place(mirror, canvas.window().w / scale);
+            ((0.5 * canvas.window().w).round(), (scale * middle).round(), (scale * radius).round())
+        }
+    };
     let faded = |colour: Colour, share: f64| canvas::faded(colour, share as f32);
     canvas.radar(x, y, radius, faded(DISC, all));
     for (quarter, colour, strength) in [

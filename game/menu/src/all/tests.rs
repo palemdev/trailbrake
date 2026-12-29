@@ -4,9 +4,9 @@ use super::drawing::readable;
 use super::drawing::written;
 use super::layout::{layout, View};
 use super::navigation::stepped;
-use super::{Answer, Device, Item, Kind, Menu, Page, Place};
+use super::{Answer, Device, Item, Kind, Menu, Page, Place, Press, WheelHints};
 use canvas::{Canvas, Sheet};
-use tb_types::{Event, PadId, PadKind, Texture, WHITE};
+use tb_types::{Event, PadId, PadKind, Texture, WheelId, WHITE};
 
 const LETTERS: Texture = WHITE;
 const PAD: PadId = PadId(7);
@@ -340,7 +340,7 @@ fn last_of(page: &Page) -> usize {
 #[test]
 fn everything_is_in_the_window_and_below_a_notice() {
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar, Place::Low] {
         let mut long = full();
         long.place = place;
         long.darkness = 0.0;
@@ -579,4 +579,57 @@ fn a_field_shows_its_text_or_what_could_be_there() {
             assert!(quad.x >= 0.0 && quad.x + quad.w <= size.0 as f32 + 0.01 && quad.y + quad.h <= size.1 as f32 + 0.01);
         }
     }
+}
+
+/// As far as the page knows, the buttons of a wheel are like any others. What is held ends with its own button, or with the
+/// wheel.
+#[test]
+fn a_wheel_moves_through_a_page() {
+    let wheel = WheelId(3);
+    let hints = WheelHints { choose: Some(4), second: None, back: Some(128), tabs: [None; 2] };
+    let mut player = Player::on(full());
+    let mut press = |player: &mut Player, button: u32, press: Press| {
+        let mut answers = Vec::new();
+        player.menu.press_on_wheel((wheel, button), press, hints, &player.page, &mut answers);
+        answers
+    };
+    let up = |button| Event::WheelButton { wheel, button, down: false };
+    assert!(press(&mut player, 9, Press::Down).is_empty() && player.focus() == 2);
+    // Another button that goes up ends nothing, and its own one does.
+    player.uses(up(8));
+    player.wait(0.45);
+    assert!(player.focus() == 3);
+    player.uses(up(9));
+    player.wait(0.45);
+    assert!(player.focus() == 3);
+    assert!(press(&mut player, 4, Press::Choose) == [Answer::Switched(3, true)]);
+    assert!(press(&mut player, 128, Press::Back) == [Answer::Back]);
+    assert!(player.menu.device() == Device::Wheel(hints));
+    let others = WheelHints { choose: Some(5), ..hints };
+    player.menu.set_wheel_hints(others);
+    assert!(player.menu.device() == Device::Wheel(others));
+
+    press(&mut player, 9, Press::Down);
+    let focus = player.focus();
+    player.uses(Event::WheelRemoved(wheel));
+    player.wait(0.45);
+    player.menu.set_wheel_hints(others);
+    assert!(player.focus() == focus && player.menu.device() == Device::Keyboard);
+}
+
+/// A hint without a button would only puzzle.
+#[test]
+fn the_hints_name_the_buttons_of_the_wheel_that_have_a_job() {
+    let sheet = Sheet::new();
+    let canvas = Canvas::new(&sheet, LETTERS, 1920.0, 1080.0);
+    let mut page = full();
+    page.tabs = vec![String::from("One"), String::from("Two")];
+    let shown = |hints| {
+        let view = View { top: 0.0, first: 0, focus: Some(1), follows: true, device: Device::Wheel(hints) };
+        layout(&canvas, &page, &view).hints.iter().map(|hint| (hint.button.clone(), hint.what.clone())).collect::<Vec<_>>()
+    };
+    let own = |button: &str, what: &str| (String::from(button), String::from(what));
+    let all = WheelHints { choose: Some(4), second: Some(5), back: Some(130), tabs: [Some(0), Some(1)] };
+    assert!(shown(all) == [own("5", "Choose"), own("D-pad down", "Back"), own("1, 2", "Tabs")]);
+    assert!(shown(WheelHints { choose: None, second: None, back: Some(6), tabs: [None; 2] }) == [own("7", "Back")]);
 }

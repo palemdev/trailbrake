@@ -115,6 +115,8 @@ pub struct Wheel {
     pub surface: SurfaceKind,
     /// Those of the kerb below it.
     pub ribs: Ribs,
+    /// How strong the bumps of the asphalt below it are, from 0 for a smooth road to 1.
+    pub bumps: f64,
 }
 
 /// The ribs that a wheel rolls over.

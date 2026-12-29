@@ -1,0 +1,44 @@
+#!/usr/bin/python3 -I
+"""Shows target/website on this computer alone, with the headers that the page on which one drives needs.
+
+    tools/web/serve [PORT]    http://localhost:8767/drive.html, until Ctrl+C
+
+First run tools/web/build and then tools/website/build. The headers are those of tools/website/nginx.
+"""
+import re
+import sys
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parent.parent.parent
+RULES = re.search(r'Content-Security-Policy "([^"]+)"', (TOP / "tools/website/nginx/common.conf").read_text())[1]
+PACKED = re.compile(r"/drive-[0-9a-f]+\.(js|wasm|data)")
+
+
+class Site(SimpleHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".wasm": "application/wasm",
+                      ".data": "application/octet-stream", ".woff2": "font/woff2"}
+
+    def end_headers(self):
+        path = self.path.split("?")[0]
+        drives = path == "/drive.html"
+        self.send_header("Content-Security-Policy", RULES.replace("$also_runs", " 'wasm-unsafe-eval'" if drives else "")
+                         .replace("$also_loads", "; connect-src 'self'" if drives else ""))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-cache")
+        if PACKED.fullmatch(path):
+            self.send_header("Content-Encoding", "br")
+        super().end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+server = ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8767), partial(Site, directory=TOP / "target/website"))
+print(f"http://localhost:{server.server_port}/drive.html until Ctrl+C.", flush=True)
+try:
+    server.serve_forever()
+except KeyboardInterrupt:
+    pass

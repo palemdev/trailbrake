@@ -8,7 +8,7 @@ use settings::{Setting, Values};
 use tb_backend::{Backend, HeadsetState, Wear, WhyNot};
 use tb_types::Event;
 use telling::spread::Ahead;
-use view::{Fit, Head, PANE};
+use view::{Fit, Head, Sway, PANE};
 
 /// Whether to look for one. A picture or a film for others is always as from the window, and so is a script's drive.
 pub fn is_wanted(values: &Values, options: &Options) -> bool {
@@ -24,7 +24,11 @@ pub fn fit_of(values: &Values) -> Fit {
         size: values.share(Setting::PaneSize),
         distance: 0.01 * values.number(Setting::PaneDistance),
         height: 0.01 * values.number(Setting::PaneHeight),
-        is_calm: values.choice(Setting::CalmView) == 0,
+        sway: match values.choice(Setting::Sway) {
+            0 => Sway::Calm,
+            1 => Sway::Car,
+            _ => Sway::Level,
+        },
     }
 }
 

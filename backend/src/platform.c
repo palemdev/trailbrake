@@ -38,6 +38,10 @@ static char typed[MAX_TYPED];
 static size_t typed_at = 0;
 static size_t typed_end = 0;
 
+// What one move of a wheel's D-pad came to, and what of it was handed out. A diagonal is two directions.
+static TbEvent hat_events[4];
+static size_t hat_at = 0, hat_end = 0;
+
 // ---- Lifecycle -------------------------------------------------------------------------------
 
 // SDL's own handler may open a dialog or abort. This one lets SDL carry on.
@@ -103,8 +107,15 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
     if (headless) return TB_OK;
 
     const bool fullscreen = (config->flags & TB_INIT_FULLSCREEN) != 0;
+#ifdef __EMSCRIPTEN__
+    // The page has keys of its own while the canvas hasn't got the focus.
+    SDL_SetHint(SDL_HINT_EMSCRIPTEN_KEYBOARD_ELEMENT, "#canvas");
+    const SDL_WindowFlags graphics = 0;
+#else
+    const SDL_WindowFlags graphics = SDL_WINDOW_VULKAN;
+#endif
     const SDL_WindowFlags flags =
-        SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN
+        graphics | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN
         | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0);
     window = SDL_CreateWindow(title, (int)config->width, (int)config->height, flags);
     if (window == NULL) {
@@ -286,6 +297,26 @@ bool tb_platform_typing(bool on) {
     return true;
 }
 
+// SDL has the bits in this order: up, right, down and left. What is let go comes first, so that the new direction is the
+// last one. Nothing is left of the move before, since poll hands that out before it takes another event.
+static void turn_hat(const SDL_JoyHatEvent *hat) {
+    const uint8_t now = hat->value & 15u;
+    const uint8_t changed = tb_wheels_turn_hat(hat->which, hat->hat, now);
+    hat_at = hat_end = 0;
+    for (int down = 0; down < 2; down++) {
+        for (int direction = 0; direction < 4; direction++) {
+            if (!(changed >> direction & 1) || (now >> direction & 1) != down) continue;
+            hat_events[hat_end++] = (TbEvent){
+                .time_ns = hat->timestamp,
+                .kind = TB_EVENT_WHEEL_BUTTON,
+                .device = hat->which,
+                .a = (int32_t)TB_WHEEL_HAT_BUTTONS + 4 * hat->hat + direction,
+                .b = down,
+            };
+        }
+    }
+}
+
 // Translates one SDL event. False if there is nothing to report. Sets `*resized` if the swapchain has
 // to be looked at. Ids, axes and buttons are checked because any code in the process can push events.
 static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
@@ -420,6 +451,9 @@ static bool translate(const SDL_Event *event, TbEvent *out, bool *resized) {
         out->a = event->jbutton.button;
         out->b = event->jbutton.down;
         return event->jbutton.button < TB_WHEEL_BUTTONS && tb_wheels_has(event->jbutton.which);
+    case SDL_EVENT_JOYSTICK_HAT_MOTION:
+        turn_hat(&event->jhat);
+        return false;
 
     default:
         return false;
@@ -460,6 +494,10 @@ int32_t tb_platform_poll(TbEvent *out, size_t out_len) {
             out[count].time_ns = SDL_GetTicksNS();
             out[count].kind = TB_EVENT_TYPED;
             out[count++].a = typed[typed_at++];
+            continue;
+        }
+        if (hat_at < hat_end) {
+            out[count++] = hat_events[hat_at++];
             continue;
         }
         if (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) != 1) break;

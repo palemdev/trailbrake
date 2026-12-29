@@ -79,7 +79,7 @@ int32_t tb_shutdown(void);
 #define TB_EVENT_FULLSCREEN 13u    // a: 1 the window covers the monitor, 0 it no longer does
 #define TB_EVENT_WHEEL_ADDED 14u   // device; see "Wheels and pedals"
 #define TB_EVENT_WHEEL_REMOVED 15u // device
-#define TB_EVENT_WHEEL_BUTTON 16u  // device, a: button, below TB_WHEEL_BUTTONS, b: 1 down, 0 up
+#define TB_EVENT_WHEEL_BUTTON 16u  // device, a: button, below TB_WHEEL_BUTTONS, or of a hat, see there; b: 1 down, 0 up
 #define TB_EVENT_TYPED 17u         // a: a character that was typed or pasted, 0x20 to 0x7e; only while tb_typing is on
 
 // What the buttons of a pad are called.
@@ -155,6 +155,9 @@ int32_t tb_computer(TbComputer *out);
 #define TB_MAX_WHEELS 4u
 #define TB_WHEEL_AXES 8u      // of each device; the rest is ignored
 #define TB_WHEEL_BUTTONS 128u
+// A D-pad is a hat to SDL. Its directions come as buttons from here on, four for each hat: up, right, down and left.
+#define TB_WHEEL_HAT_BUTTONS TB_WHEEL_BUTTONS
+#define TB_WHEEL_HATS 4u
 #define TB_WHEEL_NAME_BYTES 64u
 
 typedef struct TbWheelAxes {
@@ -261,11 +264,13 @@ typedef struct TbLineVertex {
 // What shows the things behind it, with at most one of these. It is drawn after all others, in the scene's order, so what
 // is further away has to come first. It isn't in anything's way, except that a ghost hides what comes after it.
 #define TB_DRAW_GHOST 16u     // as solid as the tint's alpha says. Ghosts in a row are one thing without insides.
-#define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, unless its material is TB_MATERIAL_NET
+#define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, unless its material is TB_MATERIAL_NET,
+                              // or TB_MATERIAL_PLAIN: then it is shade, and darkens by what it doesn't see of the sky
 #define TB_DRAW_MAP_CABIN 64u // [3]
 #define TB_DRAW_SEE_THROUGH (TB_DRAW_GHOST | TB_DRAW_GLASS)
 // It has the holes of a sheet, and its colours times its own. `place` of a vertex goes from (0, 0) at the sheet's top left
-// corner to (1, 1). Without sheets it is solid. It counts for nothing together with the two before.
+// corner to (1, 1). Without sheets it is solid. It counts for nothing together with the two before. Leaves and what is
+// solid are drawn in the scene's order, which changes no picture: it is fastest if what hides other things comes first.
 #define TB_DRAW_LEAVES 128u
 #define TB_DRAW_ALL_FLAGS 255u
 
@@ -310,6 +315,8 @@ typedef struct TbLight {
     // and how much of the sky it hides, 0 to 1. The first one that hides nothing ends the list.
     float cars[TB_DARK_CARS][16];
     float car_sizes[TB_DARK_CARS][3];
+    float land[3];             // what a glow further away than 1500 m is times: hills and forests, painted for the afternoon
+    float clouds[3];           // the sun's light on clouds; without any there are none
 } TbLight;
 
 typedef struct TbCamera {

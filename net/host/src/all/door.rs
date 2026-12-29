@@ -204,11 +204,15 @@ impl Host {
         if self.players[place].is_some() {
             self.send_home(place);
         }
-        let setup = self.fitted(setup);
+        let kept = self.kept.iter().position(|kept| old != 0 && kept.connections.contains(&old)).map(|i| self.kept.swap_remove(i));
+        let setup = self.fitted(kept.as_ref().map_or(setup, |kept| &kept.setup));
         self.cars[place] = self.world.garage.car_with(&setup);
         let connection = self.keys.connection();
         let livery = self.free_livery(livery);
-        let player = Player::new(from, connection, number, name.clone(), setup.values, &self.world, self.now);
+        let mut player = Player::new(from, connection, number, name.clone(), setup.values, &self.world, self.now);
+        if let Some(kept) = kept {
+            (player.best, player.best_sectors, player.came_with) = (kept.best, kept.sectors, old);
+        }
         self.players[place] = Some(Player { livery, ..player });
         self.has_entered(&from);
         self.notes.push(Note::Joined { place, name, from });
@@ -293,14 +297,16 @@ impl Host {
     }
 
     fn play(&mut self, place: usize, play: Play) {
-        let (now, tick, is_practice) = (self.now, self.tick, self.phase == Phase::Practice);
+        let (now, tick, is_practice, told_from) = (self.now, self.tick, self.phase == Phase::Practice, self.told_from);
         let Some(player) = &mut self.players[place] else { return };
         let Play { epoch, board, wants_exact, is_ready, wish, inputs, .. } = play;
         player.heard = now;
         player.has_driven = true;
+        player.came_with = 0;
         player.board = board;
         player.wants_exact |= wants_exact;
-        player.is_ready = is_ready;
+        // What was sent before the game knew of this phase is about the one before it.
+        player.is_ready = is_ready && board >= told_from;
         if player.stage == Stage::Away {
             // Its computer stood still, or only this direction was cut, so the game may not know that it was away.
             player.stage = Stage::Present;

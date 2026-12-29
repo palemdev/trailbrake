@@ -42,9 +42,9 @@ fn others_stand_where_they_are_and_change_nothing_else() {
     let eye = eye_of(&picture, &own);
     let bodies: Vec<&Draw> = picture.draws.iter().filter(|draw| draw.mesh == OTHER_BODY).collect();
     assert!(bodies.len() == 2 && is_finite(&picture));
-    // The furthest one first.
-    assert!(are_near(place_of(bodies[0]), vec3(40.0, -3.0, 7.5) - eye, 1e-5));
-    assert!(are_near(place_of(bodies[1]), vec3(20.0, 3.0, 7.5) - eye, 1e-5));
+    // The nearest one first, since it may hide the other.
+    assert!(are_near(place_of(bodies[0]), vec3(20.0, 3.0, 7.5) - eye, 1e-5));
+    assert!(are_near(place_of(bodies[1]), vec3(40.0, -3.0, 7.5) - eye, 1e-5));
     assert!(bodies.iter().all(|draw| draw.tint == WHITE && draw.flags & (Draw::GHOST | Draw::UNSEEN) == 0));
     // Without them, it is the picture from before.
     viewer.set_others([]);
@@ -87,11 +87,12 @@ fn others_throw_shadows_into_the_maps_that_they_reach() {
     let reach = |viewer: &mut Viewer, y: f64| flags(viewer, 0.0, y).unwrap() & near != 0;
     let edge = (0..200).map(|i| 0.1 * i as f64).find(|&y| !reach(&mut viewer, y)).unwrap();
     assert!(edge > 14.0, "{edge}");
-    // Behind the camera, only its shadow is left, and further away nothing.
-    let behind = flags(&mut viewer, -15.0, 0.0).unwrap();
+    // Beside the picture, only its shadow is left. Further away, or if that doesn't fall into the picture either,
+    // nothing is.
+    let behind = flags(&mut viewer, 5.0, 16.0).unwrap();
     assert!(behind & Draw::UNSEEN != 0 && behind & middle != 0);
-    assert!(flags(&mut viewer, -900.0, 0.0).is_none());
-    viewer.set_others([at(&own, -15.0, 0.0)]);
+    assert!(flags(&mut viewer, -900.0, 0.0).is_none() && flags(&mut viewer, -15.0, -10.0).is_none());
+    viewer.set_others([at(&own, 5.0, 16.0)]);
     let picture = look(&mut viewer, &own, 0.0);
     assert!(count(&picture, OTHER_GLASS) == 0 && count(&picture, LAMPS) + count(&picture, DARK_LAMPS) == 0);
 }
@@ -101,19 +102,19 @@ fn others_throw_shadows_into_the_maps_that_they_reach() {
 fn at_the_low_quality_only_the_body_of_others_throws_a_shadow() {
     let (mut viewer, own) = stage();
     let maps = Draw::MAPS[0] | Draw::MAPS[1] | Draw::MAPS[2];
-    let mut drawn = |quality: Quality, x: f64| {
+    let mut drawn = |quality: Quality, x: f64, y: f64| {
         viewer.set_quality(quality);
         viewer.set_others([]);
         let alone = look(&mut viewer, &own, 0.0).draws;
-        viewer.set_others([at(&own, x, 0.0)]);
+        viewer.set_others([at(&own, x, y)]);
         let all = look(&mut viewer, &own, 0.0).draws;
         let throwing = |draws: &[Draw]| draws.iter().filter(|draw| draw.flags & maps != 0).count();
         (all.len() - alone.len(), throwing(&all) - throwing(&alone))
     };
-    // Its body is two parts, one of them the paint. All is seen ahead, and behind there are only shadows.
-    let (usual, low) = (drawn(Quality::Medium, 20.0), drawn(Quality::Low, 20.0));
+    // Its body is two parts, one of them the paint. All is seen ahead, and beside the picture there are only shadows.
+    let (usual, low) = (drawn(Quality::Medium, 20.0, 0.0), drawn(Quality::Low, 20.0, 0.0));
     assert!(usual.0 == low.0 && usual.1 > 5 && low.1 == 2, "{usual:?} {low:?}");
-    let (usual, low) = (drawn(Quality::Medium, -15.0), drawn(Quality::Low, -15.0));
+    let (usual, low) = (drawn(Quality::Medium, 5.0, 16.0), drawn(Quality::Low, 5.0, 16.0));
     assert!(usual.0 > 5 && usual.0 == usual.1 && low == (2, 2), "{usual:?} {low:?}");
 }
 
@@ -199,8 +200,8 @@ fn each_has_its_own_colour() {
         picture.draws.iter().filter(|draw| draw.mesh == mesh).map(|draw| draw.tint).collect()
     };
     let solid = |[red, green, blue]: [f32; 3]| [red, green, blue, 1.0];
-    // The player's, and then the furthest one first.
-    assert!(tints(LIVERY) == [solid([0.78, 0.245, 0.007]), solid(red), solid(BLUE)]);
+    // The player's, and then the nearest one first.
+    assert!(tints(LIVERY) == [solid([0.78, 0.245, 0.007]), solid(BLUE), solid(red)]);
     assert!(tints(BODY_MESH) == [WHITE] && tints(OTHER_BODY) == [WHITE; 2] && tints(DRIVER) == [WHITE; 3]);
     // One that fades in has its colour too.
     viewer.set_others([Other { solid: 0.5, ..at(&own, 20.0, 0.0) }]);

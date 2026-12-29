@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Drives the ghost of the demo in the browser.
+rattle_binary(
+    name = "ghost",
+    o3 = True,
+    deps = [
+        "//game/content",
+        "//game/laps",
+        "//game/session",
+        "//game/store",
+        "//sim/car_file",
+        "//sim/driver",
+        "//sim/sim",
+        "//sim/track",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

@@ -11,5 +11,5 @@ mod page;
 #[cfg(test)]
 mod tests;
 
-pub use navigation::{Device, Menu};
+pub use navigation::{wheel_button_name, Device, Menu, Pointing, Press, WheelHints};
 pub use page::*;

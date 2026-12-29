@@ -27,6 +27,7 @@ fn turning(tick: u64) -> Snapshot {
         condition: 1.0,
         surface: SurfaceKind::Kerb,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     };
     let orientation = Quat::about(UP, 1.0);
     Snapshot {

@@ -8,9 +8,11 @@ use menu::{Answer, Id, Item, Page};
 /// The settings have the ids up to 99.
 const START: Id = 100;
 const WATCH: Id = 101;
+const WEEKEND: Id = 102;
 
 pub(super) fn page(game: &Game) -> Page {
-    let mut items = vec![Item::button(START, "Start the race")];
+    let weekend = "Practice for as long as you like, then two laps of qualifying, which decide where you start in the race.";
+    let mut items = vec![Item::button(START, "Start the race"), Item::button(WEEKEND, "Start a race weekend").with_help(weekend)];
     items.extend(race_items(&game.settings));
     let help = "The computer's drivers alone, with one more in your place. You choose the car and the camera.";
     let why_not = if game.has_rivals_car() { None } else { Some(String::from("The computer's drivers haven't practised with this car.")) };
@@ -22,6 +24,7 @@ pub(super) fn page(game: &Game) -> Page {
 pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
     match answer {
         Answer::Chosen(START) => if game.prepare_race() { Step::Drive(None) } else { Step::Stay },
+        Answer::Chosen(WEEKEND) => if game.begin_weekend() { Step::Weekend } else { Step::Stay },
         Answer::Chosen(WATCH) => if game.prepare_show() { Step::Drive(None) } else { Step::Stay },
         answer if change(answer, &mut game.settings) => Step::Stay,
         _ => plain(answer),

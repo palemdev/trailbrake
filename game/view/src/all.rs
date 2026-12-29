@@ -37,6 +37,8 @@ use car::{Drawn, Look};
 use feel::Feel;
 use follow::Follow;
 use headset::{Calm, Eyes};
+use day::Day;
+pub use day::AFTERNOON;
 use landmarks::Landmark;
 use light::Underside;
 use math::{clamp, vec3, Vec3, FORWARD, IDENTITY};
@@ -48,16 +50,13 @@ use screens::{Views, NOWHERE};
 use site::{Footing, Site};
 pub use car::{generated, lit, plain, usual, CarShapes, Livery, Part, Places, FRONT, REAR, ZONES};
 pub use dash::{Display, Sign};
-pub use headset::{screen_of, Fit, Head, PANE};
+pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
-pub use screens::Monitors;
+pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
 pub use woods::{Kind, Tree, Woods, DISTANCES};
 use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot};
 
-/// Towards the sun: (-6, 6, 7) / 11, whose length is 1. It stands 40 degrees high in the afternoon, so that slopes and
-/// the car's sides differ in brightness.
-pub const SUN: Vec3 = Vec3 { x: -0.5454545454545454, y: 0.5454545454545454, z: 0.6363636363636364 };
 /// Around a big screen.
 const DARK: [f32; 4] = [0.004, 0.005, 0.007, 1.0];
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -129,7 +128,10 @@ pub struct Placed {
     pub origin: Vec3,
     /// No point of the mesh is further from the origin than this, in m.
     pub radius: f64,
-    /// Whether it throws a shadow. The ground needn't, as long as no slope is steeper than the sun's rays.
+    /// The cosine of the angle of its steepest triangle: 1 if all of it is level.
+    pub level: f64,
+    /// Whether it throws a shadow at any hour. The ground needn't: it does so only while the sun
+    /// is lower than its slopes.
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,
@@ -191,6 +193,7 @@ pub struct Viewer {
     footing: Option<Footing>,
     /// The epoch that it is of, and where the car was on the road.
     near: Option<(u64, Segment)>,
+    day: Day,
 }
 
 impl Viewer {
@@ -227,6 +230,7 @@ impl Viewer {
             fit: Fit::STANDARD,
             footing: None,
             near: None,
+            day: day::at(day::AFTERNOON),
         }
     }
 
@@ -240,6 +244,11 @@ impl Viewer {
     /// The trees of the scenery.
     pub fn set_woods(&mut self, woods: Woods) {
         self.woods = woods;
+    }
+
+    /// The time of day from now on, from 0 to 24. It is the afternoon at first.
+    pub fn set_hour(&mut self, hour: f64) {
+        self.day = day::at(hour);
     }
 
     /// How finely trees and the shadows of other cars are drawn, from now on. It is `Medium` at first.
@@ -423,11 +432,15 @@ impl Viewer {
             let seat = places.eye + vec3(self.fit.forward, 0.0, self.fit.up);
             let place = if self.angle == Angle::Bonnet { places.bonnet_camera } else { seat };
             // Without one before, the seat is where the car has it.
-            let before = if self.fit.is_calm { &self.calm } else { &None };
+            let before = if self.fit.sway == Sway::Car { &None } else { &self.calm };
             headset::advance(before, latest.epoch, place, &pose.body, seconds)
         });
         let eyes = match (worn, &self.calm) {
-            (Some(head), Some(calm)) => Some(Eyes::new(&head, calm.seat(&pose.body))),
+            (Some(head), Some(calm)) => {
+                let (place, turn) = calm.seat(&pose.body);
+                let turn = if self.fit.sway == Sway::Level { headset::levelled(turn) } else { turn };
+                Some(Eyes::new(&head, (place, turn)))
+            }
             _ => None,
         };
         let eye = match (&self.tripod, shot, self.angle) {
@@ -451,18 +464,22 @@ impl Viewer {
         let mirror = self.mirror.filter(|_| has_scenery);
         // A head turns too fast for the shadow maps to go with it.
         let ahead = eyes.map_or(eye.forward, |_| pose.body.orientation.rotate(FORWARD));
-        let shadows = Shadows::new(foot, eye.position, ahead, is_far, mirror.is_some() || eyes.is_some(), cabin);
+        let mut shadows = Shadows::new(&self.day, foot, eye.position, ahead, is_far, mirror.is_some() || eyes.is_some(), cabin);
         let views = match &self.monitors {
             _ if let Some(eyes) = &eyes => Views::worn(eyes),
             Some(monitors) if self.head.is_none() => Views::three(eye, monitors, self.is_real(), size),
             _ => Views::one(eye, camera::lens(eye.field, size)),
         };
+        shadows.look(views.onlookers());
+        if let Some(place) = mirror {
+            shadows.look([(camera::backward(&self.shapes.places, &pose.body, &site), camera::mirror_lens((place[2], place[3])), 0.0)]);
+        }
         let (middle, half) = body::underside_of(&self.car);
         let orientation = pose.body.orientation;
         let middle = pose.body.position - eye.position + orientation.rotate(middle);
         let others = others::standing(&self.others, share, &views, Some(&shadows));
         let own = Underside { middle, orientation, half, strength: self.strength() };
-        let light = light::light(eye.position, &shadows, &others::undersides(own, &self.car, &others, eye.position));
+        let light = light::light(&self.day, eye.position, &shadows, &others::undersides(own, &self.car, &others, eye.position));
         let (mirror, mirror_draws) = match mirror {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
             None => (Mirror::NONE, Vec::new()),
@@ -546,12 +563,20 @@ impl Viewer {
                 draws.push(Draw { flags, ..Draw::new(self.world.cone, place::matrix(&cone), landmark.tint) });
             }
         } else {
-            scenery::draws(&mut draws, &self.scenery, views, Some(shadows));
-            woods::draws(&mut draws, &self.woods, self.quality, views, Some(shadows));
+            self.scenery_draws(&mut draws, views, Some(shadows));
         }
         self.far_draws(&mut draws, eye.position);
         self.see_through_draws(&mut draws, pose, others, eye.position);
         draws
+    }
+
+    /// The scenery with its trees, in the order in which each part hides much of the next.
+    fn scenery_draws(&self, draws: &mut Vec<Draw>, views: &Views, shadows: Option<&Shadows>) {
+        let mut shown = scenery::shown(&self.scenery, self.quality, views, shadows);
+        draws.append(&mut shown.upright);
+        woods::draws(draws, &self.woods, self.quality, views, shadows);
+        draws.append(&mut shown.ground);
+        draws.append(&mut shown.see_through);
     }
 
     /// The land and the sky. They come last of what is solid, since most of them is behind something.

@@ -1,4 +1,4 @@
-.tb{--ink:#161622;--paint:#f6f7f5;--line:#d3d6d1;--soft:#52575c;--signal:#ff502a;
+.tb{--ink:#161622;--paint:#f6f7f5;--line:#d3d6d1;--soft:#52575c;--signal:#ff8a1a;
   container-type:inline-size;background:var(--paint);color:var(--ink);font:400 17px/1.55 "Trailbrake Sans",system-ui,sans-serif;border-radius:var(--radius,0);overflow:clip}
 .tb{position:relative}
 .tb .skip{position:absolute;left:24px;top:-80px;z-index:9;padding:10px 16px;background:var(--signal);color:var(--ink);font-weight:700}
@@ -116,8 +116,9 @@ body{margin:0}
 .tb .film{position:relative;display:block}
 .tb .film .play{position:absolute;left:14px;bottom:14px;padding:9px 14px;border-radius:5px;background:var(--signal);color:var(--ink);font-weight:700;font-size:15px}
 .tb .film .play:before{content:"";display:inline-block;margin-right:9px;border:solid transparent;border-width:6px 0 6px 10px;border-left-color:currentColor}
-.tb .film:hover .play,.tb .film:focus-visible .play{background:#fff}
-.tb a:focus-visible,.tb video:focus-visible{outline:3px solid var(--signal);outline-offset:3px}
+.tb .film:hover .play,.tb .film:focus-visible .play{background:#fff;color:var(--ink)}
+.tb a:focus-visible,.tb video:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.tb :is(.top,.hero,.cast,.join) :is(a,video):focus-visible{outline-color:var(--signal)}
 .tb .coach>video,.tb .cast video{display:block;width:100%;aspect-ratio:16/9;background:var(--ink)}
 .tb .cast{margin-top:84px;padding:72px 0;background:var(--ink);color:#fff}
 .tb .cast .lead{color:#c9cbd2}
@@ -148,7 +149,6 @@ body{margin:0}
 .tb .ai .lead{color:var(--ink);font-size:20px;max-width:52ch}
 .tb .ai+.cast{margin-top:0}
 .tb .ai .play{background:var(--ink);color:#fff}
-.tb .ai a:focus-visible,.tb .ai video:focus-visible{outline-color:var(--ink)}
 .tb .coach{margin-top:32px;display:grid;gap:24px;align-items:center}
 .tb .chat{background:var(--paint);border-radius:8px;padding:22px 24px;display:grid;gap:14px}
 .tb .chat b{display:block;font-size:14px;color:var(--soft)}
@@ -165,3 +165,46 @@ body{margin:0}
 .tb #scratch h2{font-size:clamp(36px,7.4cqi,84px);max-width:none}
 @container (min-width:620px){.tb .own{grid-template-columns:1fr 1fr}}
 @container (min-width:940px){.tb .own{grid-template-columns:repeat(4,1fr)}}
+
+/* The page on which one drives */
+.tb .drive{padding:20px 0 72px}
+.tb .drive h1{font-size:clamp(28px,3.4cqi,38px)}
+.tb .drive .lead{margin:6px 0 0;max-width:none}
+.tb .stand{position:relative;aspect-ratio:16/9;background:var(--ink);color:#fff;margin:0 auto;max-width:max(480px,calc((100vh - 230px)*16/9))}
+.tb .stand canvas{display:block;width:100%!important;height:100%!important;outline:0}
+.tb .stand canvas:focus-visible{outline:3px solid var(--signal);outline-offset:3px}
+.tb .stand:fullscreen{max-width:none;aspect-ratio:auto}
+.tb .stand:fullscreen canvas{outline:0}
+.tb .drive [hidden]{display:none!important}
+.tb .cover{position:absolute;inset:0}
+.tb .cover img,.tb .cover video{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 70%}
+.tb .cover:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(22,22,34,.94) 0,rgba(22,22,34,.6) 30%,rgba(22,22,34,0) 60%)}
+.tb .ask{position:absolute;z-index:1;inset:auto 0 0;padding:28px;display:grid;gap:12px;justify-items:start}
+.tb .ask .btn{border:0;font:700 20px/1.3 "Trailbrake Sans",system-ui,sans-serif;padding:16px 28px;cursor:pointer}
+.tb .ask progress{width:100%;height:10px;accent-color:var(--signal)}
+.tb .head{display:flex;align-items:center;justify-content:space-between;gap:24px;margin-bottom:16px}
+.tb .head .btn{font:700 16px/1.3 "Trailbrake Sans",system-ui,sans-serif;border:0;cursor:pointer;flex:none}
+.tb #news{min-height:26px;margin-top:14px;font-weight:700;max-width:none}
+.tb .drive button:focus-visible{outline:3px solid var(--signal);outline-offset:3px}
+.tb .drive .split{margin-top:44px}
+.tb .drive .small{margin-top:44px;font-size:15px;color:var(--soft)}
+.tb kbd{display:inline-block;min-width:28px;padding:2px 8px;border:1px solid var(--line);border-bottom-width:3px;border-radius:5px;background:#fff;color:var(--ink);font:700 14px/1.4 "Trailbrake Sans",system-ui,sans-serif;text-align:center}
+
+/* The ways to it from the start page */
+.tb .try{display:block;max-width:340px;margin-top:24px;border-radius:8px;overflow:hidden;background:var(--paint);color:var(--ink);text-decoration:none;box-shadow:0 10px 34px rgba(0,0,0,.45)}
+.tb .try .shot{display:block;overflow:hidden}
+.tb .try img{aspect-ratio:16/9;object-fit:cover;transition:transform .35s}
+.tb .try .say{display:block;padding:12px 16px 14px;font-size:15px;line-height:1.4;color:var(--soft)}
+.tb .try b{display:block;font:900 20px/1.25 "Trailbrake Sans",system-ui,sans-serif;letter-spacing:-.015em;color:var(--ink)}
+.tb .disc{position:absolute;inset:0;margin:auto;width:64px;height:64px;border-radius:50%;background:var(--signal);transition:background .2s}
+.tb .disc:before{content:"";position:absolute;left:25px;top:20px;border:solid transparent;border-width:12px 0 12px 19px;border-left-color:var(--ink)}
+.tb .try:hover .disc,.tb .try:focus-visible .disc{background:#fff}
+.tb .try:hover img,.tb .try:focus-visible img{transform:scale(1.04)}
+.tb .now{position:absolute;inset:0}
+.tb .now .play{position:absolute;left:14px;bottom:14px;padding:9px 14px;border-radius:5px;background:var(--signal);color:var(--ink);font-weight:700;font-size:15px}
+.tb .now .play:before{content:"";display:inline-block;margin-right:9px;border:solid transparent;border-width:6px 0 6px 10px;border-left-color:currentColor}
+.tb .now:hover .play,.tb .now:focus-visible .play{background:#fff}
+@container (min-width:940px){.tb .try{position:absolute;right:24px;bottom:275px;width:300px;margin:0}}
+@container (min-width:1190px){.tb .try{bottom:122px}}
+@media (prefers-reduced-motion:reduce){.tb .try img{transition:none}.tb .try:hover img,.tb .try:focus-visible img{transform:none}}
+@media (hover:none) and (pointer:coarse){.tb .try,.tb .now{display:none!important}}

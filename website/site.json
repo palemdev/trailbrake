@@ -1,5 +1,5 @@
 {
-  "release": "1aa2be7",
+  "release": "0b8aac8",
   "links": {
     "download": "https://strikeside.itch.io/trailbrake",
     "source": "https://github.com/palemdev/trailbrake",
@@ -10,8 +10,5 @@
     "instagram": "https://www.instagram.com/trailbrakegg/",
     "bluesky": "https://bsky.app/profile/trailbrake.gg"
   },
-  "waiting for": [
-    "MCP in the released game, practising a corner, triple screens, and VR",
-    "the owner's go-ahead"
-  ]
+  "waiting for": []
 }

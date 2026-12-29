@@ -2,8 +2,7 @@
 //! same ones.
 
 use crate::bodywork::{Body, CarShapes};
-use crate::files::{Built, Making, NewCar};
-use crate::loading;
+use crate::files::{self, Built, Making, NewCar};
 use crate::options::Options;
 use crate::paint::Paints;
 use crate::painter::{graphics, plant, upload, upload_looks, Painter, Seen, Watch};
@@ -86,7 +85,8 @@ impl Stage {
         backend.set_graphics(usual).map_err(graphics)?;
         let NewCar { car, info, shapes, .. } = car;
         let body = shapes.body.clone();
-        let painter = Painter::new(&mut backend, &info, shapes)?;
+        let mut painter = Painter::new(&mut backend, &info, shapes)?;
+        painter.hour = options.hour.unwrap_or(view::AFTERNOON);
         let built = making.take()?;
         let track = built.track.track.clone();
         let set = Set::new(car, info, body, track, size, usual);
@@ -94,16 +94,16 @@ impl Stage {
     }
 
     pub fn show_track(&mut self) -> Result<(), String> {
-        let Some(Built { track, mut pieces, trees, looks: Some(looks) }) = self.built.take() else { return Ok(()) };
+        let Some(Built { track, mut pieces, trees, posts, looks: Some(looks) }) = self.built.take() else { return Ok(()) };
         let (looks, _) = upload_looks(&mut self.backend, looks)?;
         let woods = plant(&looks, &track, trees, &mut pieces);
         let mut scenery = Vec::new();
         while let Some(piece) = pieces.pop() {
             let mesh = upload(&mut self.backend, &piece.shape)?;
-            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, casts: piece.casts, flags: piece.flags });
+            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
         }
-        let outline = loading::outline_of(&self.set.track);
-        self.painter.show_track(self.set.track.clone(), scenery, woods, outline);
+        let outline = files::outline_of(&self.set.track);
+        self.painter.show_track(self.set.track.clone(), scenery, woods, posts, outline);
         Ok(())
     }
 

@@ -325,10 +325,7 @@ impl Host {
                 race::Fate::Finished(finish) => Fate::Finished { ticks: finish.ticks, laps: finish.laps },
                 _ => Fate::Racing,
             };
-            if fate == Fate::Disqualified && player.fate != fate {
-                let points = running.field().points().map_or(0, |points| points.of(place));
-                self.notes.push(Note::BlackFlag { name: player.name.clone(), points });
-            }
+            let has_black_flag = fate == Fate::Disqualified && player.fate != fate;
             player.fate = fate;
             player.penalty = runner.penalty();
             if let Some(points) = running.field().points() {
@@ -352,6 +349,9 @@ impl Host {
                         });
                     }
                 }
+            }
+            if has_black_flag {
+                self.notes.push(Note::BlackFlag { name: player.name.clone(), points: player.points });
             }
             player.is_apart = running.field().is_see_through(place);
             if let Some(account) = running.field().stewards().and_then(|stewards| stewards.account(place)) {

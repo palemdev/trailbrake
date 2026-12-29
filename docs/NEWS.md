@@ -2,9 +2,10 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Smoke, dust and rubber
+## Smoke, rubber, and incident points on servers
 
 - **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
+- **Incident points on servers.** Contact, spins, hitting a wall and leaving the road give points there too, and you see whom a contact was with. If the server has `rules = penalties`, too many bring the black flag, and time gained off the road costs seconds. Everybody needs the new version to play together, servers too.
 
 ## Race weekends, a wet track, and driving at night
 

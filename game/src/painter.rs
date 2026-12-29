@@ -124,6 +124,8 @@ pub struct Painter {
     guest_effects: Effects,
     /// For pictures without a drive: all cars look as if their wheels had been locked for a while.
     is_braking: bool,
+    /// What it shows of the air.
+    pub air: view::Air,
 }
 
 /// What one frame shows.
@@ -190,6 +192,7 @@ impl Painter {
             effects: Effects::new(),
             guest_effects: Effects::of_recording(),
             is_braking: false,
+            air: view::Air::default(),
         };
         painter.own.set_up(&painter.scenery, &painter.woods, &painter.outline);
         Ok(painter)
@@ -293,6 +296,7 @@ impl Painter {
         let look = if are_like_own { &self.own } else { self.rivals.as_ref().unwrap_or(&self.own) };
         let (shapes, info) = (look.meshes.clone(), look.viewer.car().clone());
         self.own.viewer.set_other_shapes(shapes);
+        self.own.viewer.set_other_car(info.clone());
         self.rivals_info = Some(info);
     }
 
@@ -411,6 +415,7 @@ impl Painter {
         look.viewer.set_pools(self.pools);
         look.viewer.set_ghost(seen.ghost.clone());
         look.viewer.set_dashes(seen.dashes.clone());
+        look.viewer.set_air(self.air);
         let other = |car: &OtherCar| Other {
             previous: car.previous,
             latest: car.latest,

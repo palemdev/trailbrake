@@ -65,6 +65,11 @@ impl Values {
         hours::hour_of(self.choice(Setting::Hour))
     }
 
+    /// Whether to show the air as lines, and as stripes. Never on a server, so that nobody has an advantage from it there.
+    pub fn air(&self, is_online: bool) -> (bool, bool) {
+        (self.is_on(Setting::Air) && !is_online, self.is_on(Setting::AirStripes) && !is_online)
+    }
+
     pub fn weather(&self) -> Weather {
         weathers::weather_of(self.choice(Setting::Weather))
     }

@@ -51,6 +51,8 @@ pub struct View {
     ghost: Option<Place>,
     /// The racing line is on the road, all of it, at the quickest pace and by `speed`.
     has_line: bool,
+    /// The air behind the other cars, as lines and as stripes.
+    has_air: bool,
     /// The same for the other cars of a race.
     others: &'static [Place],
     /// Above the ground in m, with the nose up by this angle.
@@ -108,6 +110,7 @@ fn still(name: &'static str) -> View {
         speed: 0.0,
         ghost: None,
         has_line: false,
+        has_air: false,
         others: &[],
         jump: None,
         has_display: false,
@@ -124,6 +127,7 @@ const fn ahead(distance: f64, offset: f64) -> Place {
     Place { distance, offset }
 }
 
+const PAIR: [Place; 2] = [ahead(15.0, 0.4), ahead(29.0, 3.6)];
 /// Two ahead and two behind, whose lamps all count.
 const FEW: [Place; 4] = [ahead(14.0, 4.5), ahead(26.0, 0.5), ahead(-9.0, 3.0), ahead(-18.0, 0.0)];
 
@@ -244,6 +248,8 @@ fn views() -> Vec<View> {
         },
         // Too fast for the hairpin, so that the line is orange.
         View { place: at(1965.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 58.0, has_line: true, ..still("line") },
+        // The stripes and the racing line lie on each other here.
+        View { place: at(1955.0, 1.0), speed: 58.0, has_line: true, has_air: true, others: &PAIR, ..still("air") },
         View { place: at(700.0, 0.0), jump: Some((0.9, 0.1)), speed: 40.0, ..still("jump") },
         View {
             place: at(4100.0, 0.0),
@@ -498,6 +504,7 @@ pub fn aim(set: &mut Set, backend: &mut Backend, painter: &mut Painter, view: &V
     let display = set.body.model.as_ref().and_then(|model| model.places.display);
     painter.monitors = view.has_three_monitors.then(|| measured(&Values::standard()));
     painter.brake(view.has_smoke);
+    painter.air = view::Air { has_lines: view.has_air, has_stripes: view.has_air };
     let viewer = painter.renew_viewer(&set.info);
     match view.camera {
         Eye::Beside(tripod) => viewer.set_tripod(Some(tripod)),

@@ -192,7 +192,7 @@ One line in `server.txt`: `weather = rain`. A missing line means dry. The game s
 | Pools | A new section `[water]` in the track file: place along the lap, place across, length, width and depth. Real water collects where the banking changes sides and where the road dips. The physics and the picture use the same function. The picture gets it as one map from above, as the plan for day and night does for its lamps. It takes up to 4 MB, so step 2 also tries it smaller. |
 | Wet grip | `sim/tyre`: a smooth formula of water, speed and tyre, with four numbers for each tyre. It comes within 0.08 of the table above. **Without water it gives exactly 1,** so the dry stays the same to the last bit. It never falls below a floor, or cars would leave a straight without warning. |
 | Rain tyres | A new section in the car's file with those four numbers, the grip and the range of temperature. The roadster gets it for its road tyres. **It may be missing,** since recordings hold the car's file as it was. |
-| What tells laps apart | `[water]` and the new section are left out of the numbers of car and track for dry laps, in `game/laps/head` and in `sim/driver`, so best laps and lines stay valid. Wet laps have both in their numbers. By the same rule, recordings of drives and races, and servers, tell tracks and cars in the dry apart by their files without these sections. That is byte for byte what the files were before the rain, so old recordings still play, and games and servers from before and after step 1 go together. |
+| What tells laps apart | `[water]` and the new section are left out of the numbers of car and track for dry laps, in `game/laps/head` and in `sim/driver`, so best laps and lines stay valid. Wet laps have both in their numbers. By the same rule, recordings of drives and races, and servers, tell tracks and cars in the dry apart by their files without these sections. That is byte for byte what the files were before the rain, so the rain alone ends no recording and parts no game from its server. The bumps in the road, which came into `main` just before, do both, since they change every lap. |
 | Numbers of the wet physics and wet races | `WET_PHYSICS` beside `PHYSICS`, from reference drives of their own in the wet, with rain tyres (`physics wet`). Step 5 adds the same beside `RULES` and `JUDGE`, from a race in the wet. So tuning the wet later ends the wet best laps and recordings, and never the dry ones. |
 | Heat | Air and road temperature become values of the weather, and water cools the tread |
 | What the car tells others | The dry grip in `CarInfo` stays as it is, since sound and body tell racing cars by it. Wet values come beside it, for several speeds. The steering help, ABS, traction control and `Observer`, on which squeal, rumble and gauges depend, take those. |
@@ -207,7 +207,7 @@ One line in `server.txt`: `weather = rain`. A missing line means dry. The game s
 
 | Work | What it means |
 |---|---|
-| **Bumps in the road,** being built | Both change `sim/track`, so whoever comes second merges. ABS then has to be tested on wet bumps. |
+| **Bumps in the road,** in `main` | Merged into step 1, which measured ABS on wet bumps |
 | **Day and night,** step 1 being built (`docs/DAY-NIGHT.md` on `day-night`) | It changes `Light` in `types` and the same shaders. The wet look begins after its step 1. |
 | **A richer picture,** a plan (`docs/RICHER-LOOKS.md` on `richer-looks`) | Whichever of the two is built first makes `game/effects`, and the other adds its own. Its smoke is equally thick for everybody too, as spray is here (decision 4). |
 | **New drivers,** being built | The racecraft thread owns the opponents. Wet races come after the new drivers, and with that thread. |
@@ -239,9 +239,9 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 
 | | Damp | Rain |
 |---|---|---|
-| Roadster | +8.6 to 9.0% | +18.4 to 20.7% |
-| GT3 car | +13.2 to 14.5% | +24.4 to 24.8% |
-| Touring car | +10.5 to 10.7% | +18.5 to 20.5% |
+| Roadster | +8.7 to 9.0% | +18.4 to 20.8% |
+| GT3 car | +13.0 to 14.4% | +24.3 to 24.7% |
+| Touring car | +10.3 to 10.6% | +18.2 to 20.3% |
 
 | Stop in the rain from 100 km/h with ABS, as a share of one with locked wheels | Asphalt | Kerb | Grass |
 |---|---|---|---|
@@ -251,6 +251,7 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 
 - **The formula** for the share of its grip that a tyre keeps at speed `v` on a depth `d` is `least + (1 - film * d / (d + 0.02) - least) / (1 + (d * v / float_speed)^2)`. It has only arithmetic in it, so all systems give the same bits.
 - **The racing cars' rain tyres** clear more water than the roadster's road tyres (`float_speed` 27 instead of 21 m/s). With 21, the GT3 car's laps in the rain were 29 to 30% longer.
+- **Bumps** make stops with ABS in the rain longer by at most 4.1% (`wheel_lab stops rain`, from up to 124 places around each track) and by at most 0.6% on average. In the dry it was 4.4% at most.
 - **The driver leaves the asphalt** with a wheel for 0.1 to 0.2 s a lap on the Rabenkamm: the GT3 car in the damp and in the rain, the touring car in the damp.
 - **Races stay dry,** alone and on servers, until steps 5 and 6. The game says so if one starts them in the wet.
 - **Laps are listed by weather:** the list shows only those of the present one.
@@ -286,7 +287,7 @@ Each gets its mistake planted once. If they add more than 10 s to `ci.sh`, the o
 | Rain in VR is unpleasant, with streaks close to the eyes | No drop falls within 1.5 m of the eye. A tester with a headset tries it in step 4. |
 | Somebody drives in the rain without knowing it, and takes it for a fault | Rain is never the usual choice, and the start page and the table of best laps name the weather |
 
-**Not measured:** real rain tyres of a GT3 or touring car, grip above 130 km/h, wet bumps, tyres that water cools, pools under the wheels, races on the other two tracks, long races, a weak graphics card, the RTX 2070, a Mac, VR, High, spray that moves, and how any of it feels to drive. The trial's driver knows the grip exactly, and a person has to find it.
+**Not measured:** real rain tyres of a GT3 or touring car, grip above 130 km/h, tyres that water cools, pools under the wheels, races on the other two tracks, long races, a weak graphics card, the RTX 2070, a Mac, VR, High, spray that moves, and how any of it feels to drive. The trial's driver knows the grip exactly, and a person has to find it.
 
 The pictures are in `~/.local/share/trailbrake-rain/out`: `sheet1.jpg` compares dry and wet, `sheet2.jpg` has the other tracks, and `sheet4.jpg` rain and spray. The code is in the same folder and can go once this plan is settled.
 

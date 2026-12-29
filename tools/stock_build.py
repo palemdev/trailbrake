@@ -349,6 +349,8 @@ class Builder:
                 cmd += ["--test"]
             cmd += [
                 "--crate-name", name,
+                # For its object files, or else two builds side by side would write over each other's in `TOP`.
+                "--out-dir", str(tmp_dir),
                 "--emit=dep-info=" + str(dep_file) + ",link=" + str(out_tmp),
                 str(root),
             ]

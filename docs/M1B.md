@@ -54,6 +54,7 @@ The track and the content agree on this format of `tb_text`. Distances run along
 | `[profile]` | Rows of `distance left right banking`: the asphalt's width on each side in m, and the angle in rad by which the surface leans, positive if its left side is higher. It is blended smoothly between rows. Beside a road that leans by more than 7.5° (0.131), the ground follows the heights of its edges. |
 | `[kerbs]` | Rows of `from to side width height ribs pitch`. `height` is to the middle of the ribs, `ribs` is their height from valley to top, up to 0.015 m, and `pitch` is from one top to the next along the kerb's middle, 0.4 to 2 m. It is changed a little so that a whole number of them fits. A smooth kerb has 0 for both. |
 | `[ground]` | Rows of `from to side kind width`, from the edge of the asphalt or kerb outwards, in the order in which they lie. `kind` is 0 asphalt (run-off, so a car with all wheels there is off the track), 2 grass and 3 gravel. Beyond the last there is grass. |
+| `[water]` | Rows of `at offset length width depth`: pools in the rain, each an ellipse with its middle at `at`, `offset` to the left of the centreline, and `depth` in mm there. It may be missing, and a dry lap doesn't notice it. |
 | `[walls]` | Rows of `from to side offset height`, the offset from the centreline. Rows that meet are one wall. |
 | `[stands]` | Rows of `from to side offset depth height`: grandstands, for the picture only |
 | `[trees]` | Rows of `from to side offset depth density`: forest, for the picture only. The density is trees per m². |

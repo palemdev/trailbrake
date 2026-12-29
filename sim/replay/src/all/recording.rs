@@ -60,7 +60,7 @@ pub enum End {
 pub struct Recording {
     bytes: Vec<u8>,
     header: Header,
-    /// Of the header's file.
+    /// Of the header's file, on the tyres for its weather.
     pub(super) car: Car,
     first: State,
     /// Where the entries begin.
@@ -94,6 +94,7 @@ impl Recording {
             }
         };
         let Ok(car) = header.car.car() else { return Err(OpenError::Damaged) };
+        let car = car.for_weather(header.weather);
         let start = Cursor::new(at);
         let (passed, checked_ticks, end) = check(&bytes, start);
         bytes.truncate(passed.cursor.at);

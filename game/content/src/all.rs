@@ -5,6 +5,7 @@ pub mod bodywork;
 pub mod cars;
 pub mod files;
 pub mod guide;
+pub mod pictures;
 pub mod places;
 pub mod qualifying;
 pub mod racing;

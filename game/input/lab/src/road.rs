@@ -4,9 +4,9 @@ use math::{clamp, vec3, Vec3, FORWARD, UP, ZERO};
 use tb_types::{Ground, Road, Segment, Surface, SurfaceKind, Under};
 
 /// What grass, gravel and a painted kerb do to a tyre, as in the dry. These are the track's own numbers.
-pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06 };
-pub const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23 };
-pub const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0 };
+pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06, water: 0.0 };
+pub const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23, water: 0.0 };
+pub const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0, water: 0.0 };
 
 /// How wide the slope is that leads up to the strip, in m.
 const SLOPE: f64 = 0.15;

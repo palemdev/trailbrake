@@ -4,7 +4,7 @@
 use math::{clamp, divide_or, Vec3};
 use powertrain::PowertrainParams;
 use sim::Car;
-use tb_types::GRAVITY;
+use tb_types::{Weather, GRAVITY};
 use tyre::MagicFormula;
 
 #[cfg(test)]
@@ -73,12 +73,20 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// `car` has to be valid.
+    /// On a dry road. `car` has to be valid.
     pub fn of(car: &Car) -> Limits {
+        Limits::in_weather(car, Weather::Dry)
+    }
+
+    /// The same on a road away from its pools. The car has to be ready for this weather, as `Car::for_weather` makes it.
+    pub fn in_weather(car: &Car, weather: Weather) -> Limits {
         let whole = Whole::of(car);
+        let share = |speed: f64| car.water.share(weather.water(), speed);
+        let usual = whole.with_grip(share(USUAL_SPEED));
         let mut rows = Vec::with_capacity(ROWS);
         for i in 0..ROWS {
-            rows.push(whole.row(i as f64 * ROW_STEP));
+            let speed = i as f64 * ROW_STEP;
+            rows.push(whole.with_grip(share(speed)).row(speed));
         }
         let parts = &car.powertrain;
         let shift_speeds = parts.shift_speeds();
@@ -96,12 +104,12 @@ impl Limits {
                 + 2.0 * front.unsprung_mass * (front.position * front.position + 0.25 * front.track * front.track)
                 + 2.0 * rear.unsprung_mass * (rear.position * rear.position + 0.25 * rear.track * rear.track),
             rows,
-            brake_left: whole.left_in_turn(-1.0),
-            push_left: whole.left_in_turn(1.0),
+            brake_left: usual.left_in_turn(-1.0),
+            push_left: usual.left_in_turn(1.0),
             gears,
             shift_time: parts.shift_time,
             brake_force: parts.brake_torque / whole.rear.radius,
-            front_grip: friction(&car.front_tyre, car.front_tyre.grip_left, 0.5 * whole.front.load),
+            front_grip: friction(&usual.front.tyre, usual.front.tyre.grip_left, 0.5 * whole.front.load),
         }
     }
 
@@ -187,8 +195,9 @@ fn friction(tyre: &MagicFormula, grip: f64, load: f64) -> f64 {
     grip * clamp(1.0 - tyre.load_sensitivity * excess, 0.2, 2.0)
 }
 
-struct Axle<'a> {
-    tyre: &'a MagicFormula,
+#[derive(Clone, Copy)]
+struct Axle {
+    tyre: MagicFormula,
     /// Of both wheels at rest in N.
     load: f64,
     downforce: f64,
@@ -198,15 +207,15 @@ struct Axle<'a> {
     shifted: f64,
 }
 
-impl Axle<'_> {
+impl Axle {
     /// How much of its grip the axle uses, 1 being all, with this load on both wheels and these forces along the car and
     /// to the side, all in N. `acceleration` is the car's to the side. The brakes pull at both wheels alike, so then it
     /// is the wheel with less load that counts, which locks first. The differential lets the other one push more.
     fn used(&self, load: f64, acceleration: f64, braked: f64, pushed: f64, across: f64) -> f64 {
         let half = (0.5 * load).max(1.0);
         let moved = (self.shifted * acceleration).min(half);
-        let forward = |load: f64| friction(self.tyre, self.tyre.grip_forward, load) * load;
-        let left = |load: f64| friction(self.tyre, self.tyre.grip_left, load) * load;
+        let forward = |load: f64| friction(&self.tyre, self.tyre.grip_forward, load) * load;
+        let left = |load: f64| friction(&self.tyre, self.tyre.grip_left, load) * load;
         let (outer, inner) = (half + moved, half - moved);
         let along = divide_or(0.5 * braked, forward(inner), 10.0 * braked.min(1.0))
             + pushed / (forward(outer) + forward(inner));
@@ -216,14 +225,15 @@ impl Axle<'_> {
 }
 
 /// The car as a point with loads on its axles.
-struct Whole<'a> {
+#[derive(Clone, Copy)]
+struct Whole {
     /// Whether the engine turns the front wheels, and not the rear ones.
     is_front_driven: bool,
     mass: f64,
     height: f64,
     wheelbase: f64,
-    front: Axle<'a>,
-    rear: Axle<'a>,
+    front: Axle,
+    rear: Axle,
     drag: f64,
     brake_bias: f64,
     brake_torque: f64,
@@ -236,8 +246,16 @@ struct Whole<'a> {
     turning_mass: f64,
 }
 
-impl<'a> Whole<'a> {
-    fn of(car: &'a Car) -> Whole<'a> {
+impl Whole {
+    /// Its tyres with this share of their grip.
+    fn with_grip(&self, share: f64) -> Whole {
+        let mut whole = *self;
+        whole.front.tyre = whole.front.tyre.with_grip(share, 0.0);
+        whole.rear.tyre = whole.rear.tyre.with_grip(share, 0.0);
+        whole
+    }
+
+    fn of(car: &Car) -> Whole {
         let chassis = &car.chassis;
         let (front, rear) = (&chassis.front, &chassis.rear);
         let wheelbase = (front.position - rear.position).max(0.1);
@@ -257,10 +275,10 @@ impl<'a> Whole<'a> {
         let axis = (front.roll_centre * -rear.position + rear.roll_centre * front.position) / wheelbase;
         let arm = chassis.mass_height - axis;
         let leaning = body * arm / (stiff_front + stiff_rear - body * GRAVITY * arm).max(1.0);
-        let axle = |params: &chassis::AxleParams, tyre: &'a MagicFormula, one: f64, body: f64, stiff: f64, lift: f64| {
+        let axle = |params: &chassis::AxleParams, tyre: &MagicFormula, one: f64, body: f64, stiff: f64, lift: f64| {
             let radius = params.tyre_radius - one / params.tyre_stiffness / 3.0;
             let moment = stiff * leaning + body * params.roll_centre + 2.0 * params.unsprung_mass * radius;
-            Axle { tyre, load: 2.0 * one, downforce: lift, radius, track: params.track, shifted: moment / params.track }
+            Axle { tyre: *tyre, load: 2.0 * one, downforce: lift, radius, track: params.track, shifted: moment / params.track }
         };
         let front_axle = axle(front, &car.front_tyre, load_front, body_front, stiff_front, chassis.downforce_front);
         let rear_axle = axle(rear, &car.rear_tyre, load_rear, body_rear, stiff_rear, chassis.downforce_rear);

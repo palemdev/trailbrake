@@ -26,6 +26,7 @@ mod digest;
 mod parse;
 mod patch;
 mod reader;
+mod section;
 #[cfg(test)]
 mod tests;
 mod writer;
@@ -33,6 +34,7 @@ mod writer;
 pub use digest::digest;
 pub use patch::with_number;
 pub use reader::{read, read_leniently, Lenient, Reader, Row, Unknown};
+pub use section::without_section;
 pub use writer::Writer;
 
 /// What is wrong with a file.

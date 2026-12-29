@@ -6,8 +6,8 @@ use aids::{AidsParams, AidsState};
 use chassis::{ChassisParams, ChassisState};
 use math::{Vec3, ZERO};
 use powertrain::{PowertrainParams, PowertrainState};
-use tb_types::{Blow, ControlInput, Fault, Road, Segment, DT};
-use tyre::{MagicFormula, Rubber, Tread, TyreState};
+use tb_types::{Blow, ControlInput, Fault, Road, Segment, Weather, DT};
+use tyre::{MagicFormula, Rubber, Tread, TyreState, Water};
 
 mod compose;
 mod crash;
@@ -28,7 +28,7 @@ pub use crash::TOW;
 pub use hash::hash;
 pub use info::info;
 pub use observer::Observer;
-pub use physics::PHYSICS;
+pub use physics::{physics, PHYSICS, WET_PHYSICS};
 pub use shell::BodyParams;
 pub use standing::{has_rolled_over, standing};
 pub use together::{Presence, Together, Touch};
@@ -41,10 +41,28 @@ pub struct Car {
     pub front_tyre: MagicFormula,
     pub rear_tyre: MagicFormula,
     pub rubber: Rubber,
+    /// How the tyres that are on the car cope with water. All else that differs between dry and rain tyres is in `rubber`,
+    /// so the slip at which they grip best stays about the same.
+    pub water: Water,
+    /// What `for_weather` puts on. A car may have none.
+    pub rain_tyres: Option<RainTyres>,
     pub aids: AidsParams,
     /// The tyres stay in this condition, front left first, so that a test sees nothing else change. A car from a file has
     /// none held, and neither does one in the game, since no recording would say so.
     pub held: Option<[Tread; 4]>,
+}
+
+/// What a set of rain tyres changes of a `Car`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RainTyres {
+    pub water: Water,
+    pub rubber: Rubber,
+}
+
+impl RainTyres {
+    pub fn is_valid(&self) -> bool {
+        self.water.is_valid() && self.rubber.is_valid()
+    }
 }
 
 impl Car {
@@ -55,7 +73,21 @@ impl Car {
             && self.front_tyre.is_valid()
             && self.rear_tyre.is_valid()
             && self.rubber.is_valid()
+            && self.water.is_valid()
+            && self.rain_tyres.as_ref().is_none_or(RainTyres::is_valid)
             && self.aids.is_valid()
+    }
+
+    /// The car as it goes out in this weather, on its rain tyres if it is wet. A set that is held stays held, warm and new.
+    /// Ask it of the car from the file, before anything else is made from the car.
+    pub fn for_weather(&self, weather: Weather) -> Car {
+        let mut car = self.clone();
+        if let (true, Some(RainTyres { water, rubber })) = (weather.is_wet(), &self.rain_tyres) {
+            car.water = *water;
+            car.rubber = rubber.clone();
+            car.held = self.held.map(|_| [rubber.reference; 4]);
+        }
+        car
     }
 
     /// The same car with tyres that neither warm nor wear, and have just the grip that the car file gives them.

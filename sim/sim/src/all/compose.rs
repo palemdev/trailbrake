@@ -8,8 +8,8 @@ use aids::{AidsParams, Build, Caps, Sensors};
 use chassis::{AxleParams, ChassisParams, ChassisState, WheelContact, WheelForce};
 use math::{clamp, clamp_finite, vec3, Vec3};
 use powertrain::{PowertrainInput, PowertrainOutput, PowertrainParams, PowertrainState};
-use tb_types::{ControlInput, Fault, Ground, Road, Surface, GRAVITY};
-use tyre::{MagicFormula, Rubber, TyreInput, TyreModel, TyreOutput, TyreState, Work};
+use tb_types::{ControlInput, Fault, Ground, Road, Surface, Weather, GRAVITY};
+use tyre::{MagicFormula, Rubber, TyreInput, TyreModel, TyreOutput, TyreState, Water, Work};
 
 use super::fault::fault_in;
 use super::shell::BodyParams;
@@ -59,9 +59,10 @@ pub(super) struct Parts<'a, T, D> {
     pub(super) heat: Heat<'a>,
 }
 
-/// What warms and wears the tyres.
+/// What warms and wears the tyres, and what water does to them.
 pub(super) struct Heat<'a> {
     pub(super) rubber: &'a Rubber,
+    pub(super) water: &'a Water,
     /// Whether the tyres stay as they are, for tests.
     pub(super) is_held: bool,
     /// Of the tyres in front and behind: the width in m, and the rolling resistance on hard ground by load.
@@ -265,15 +266,17 @@ pub(super) fn free<R: Road, T: Grip, D: Drive>(
         stand(parts.chassis, &mut ground, &normals, 3),
     ];
     let contacts = chassis::contacts(parts.chassis, &state.chassis, input.steering, &ground);
+    let weather = road.weather();
     let tyres = [
-        tyre_step(parts.front_tyre, &parts.heat, state, &contacts, &ground, upright[0], dt, 0),
-        tyre_step(parts.front_tyre, &parts.heat, state, &contacts, &ground, upright[1], dt, 1),
-        tyre_step(parts.rear_tyre, &parts.heat, state, &contacts, &ground, upright[2], dt, 2),
-        tyre_step(parts.rear_tyre, &parts.heat, state, &contacts, &ground, upright[3], dt, 3),
+        tyre_step(parts.front_tyre, &parts.heat, state, &contacts, &ground, upright[0], weather, dt, 0),
+        tyre_step(parts.front_tyre, &parts.heat, state, &contacts, &ground, upright[1], weather, dt, 1),
+        tyre_step(parts.rear_tyre, &parts.heat, state, &contacts, &ground, upright[2], weather, dt, 2),
+        tyre_step(parts.rear_tyre, &parts.heat, state, &contacts, &ground, upright[3], weather, dt, 3),
     ];
     let road_spin = road_spin(parts.chassis, &state.chassis, parts.aids.build.is_front_driven);
     let sensed = sensors(state, input);
-    let caps = aids::step(parts.aids.params, &parts.aids.build, &mut state.aids, input.aids, &sensed, dt);
+    let build = aiding_in(&parts.aids.build, parts.heat.water, weather, state);
+    let caps = aids::step(parts.aids.params, &build, &mut state.aids, input.aids, &sensed, dt);
     let driven = parts.drive.step(&mut state.powertrain, &drive_input(input, &caps, &contacts, &tyres, road_spin, dt));
     let momentum = state.powertrain.wheel_spin.map(|spin| spin * parts.drive.wheel_inertia());
     let forces = [
@@ -318,9 +321,9 @@ pub(super) fn finish(free: &Free, wall: f64, state: &mut State, dt: f64) -> Feed
 
 fn are_finite(ground: &[Ground; 4]) -> bool {
     for wheel in 0..4 {
-        let Ground { point, normal, base, surface: Surface { grip, rolling_resistance, .. } } = ground[wheel];
+        let Ground { point, normal, base, surface: Surface { grip, rolling_resistance, water, .. } } = ground[wheel];
         let is_even = normal.is_finite() && base.is_finite();
-        if !point.is_finite() || !is_even || !grip.is_finite() || !rolling_resistance.is_finite() {
+        if !point.is_finite() || !is_even || !grip.is_finite() || !rolling_resistance.is_finite() || !water.is_finite() {
             return false;
         }
     }
@@ -364,6 +367,7 @@ fn tyre_step<T: Grip>(
     contacts: &[WheelContact; 4],
     ground: &[Ground; 4],
     upright: f64,
+    weather: Weather,
     dt: f64,
     wheel: usize,
 ) -> TyreOutput {
@@ -378,18 +382,36 @@ fn tyre_step<T: Grip>(
         dt,
     };
     let mut kept: TyreState = state.tyres[wheel];
-    let condition = heat.rubber.grip_of(&state.treads[wheel]);
+    let speed = speed_of(&input);
+    let water = ground[wheel].surface.water;
+    let condition = heat.rubber.grip_of(&state.treads[wheel]) * heat.water.share(water, speed);
     let output = tyre.on(&ground[wheel].surface, condition).step(&mut kept, &input);
     state.tyres[wheel] = kept;
     if !heat.is_held {
-        heat.rubber.step(&mut state.treads[wheel], &heat.work(&input, &output, wheel / 2));
+        heat.rubber.step(&mut state.treads[wheel], &heat.work(&input, &output, weather, water, wheel / 2));
     }
     output
+}
+
+/// Of the wheel over the ground in m/s, whatever the direction.
+fn speed_of(input: &TyreInput) -> f64 {
+    (input.forward * input.forward + input.left * input.left).sqrt()
+}
+
+/// The control unit knows what the car can do on a wet road, away from pools.
+fn aiding_in(build: &Build, water: &Water, weather: Weather, state: &State) -> Build {
+    if !weather.is_wet() {
+        return *build;
+    }
+    let share = water.share(weather.water(), state.aids.forward.abs());
+    let (slow, by_square) = build.turning_grip;
+    Build { turning_grip: (slow * share, by_square * share), ..*build }
 }
 
 pub(super) fn heat_of(car: &super::Car) -> Heat<'_> {
     Heat {
         rubber: &car.rubber,
+        water: &car.water,
         is_held: car.held.is_some(),
         widths: [car.chassis.front.tyre_width, car.chassis.rear.tyre_width],
         resistances: [car.front_tyre.rolling_resistance, car.rear_tyre.rolling_resistance],
@@ -398,14 +420,17 @@ pub(super) fn heat_of(car: &super::Car) -> Heat<'_> {
 
 impl Heat<'_> {
     /// `axle` is 0 in front and 1 behind.
-    pub(super) fn work(&self, input: &TyreInput, output: &TyreOutput, axle: usize) -> Work {
+    pub(super) fn work(&self, input: &TyreInput, output: &TyreOutput, weather: Weather, water: f64, axle: usize) -> Work {
         Work {
             sliding: output.sliding,
             // Loose ground resists by far more, but then the ground bends and not the tyre.
             rolling: self.resistances[axle] * input.load * (input.spin * input.radius).abs(),
             load: input.load,
-            speed: (input.forward * input.forward + input.left * input.left).sqrt(),
+            speed: speed_of(input),
             width: self.widths[axle],
+            air: weather.air(),
+            road: weather.road(),
+            water,
             dt: input.dt,
         }
     }

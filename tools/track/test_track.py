@@ -124,7 +124,7 @@ class Mistakes(unittest.TestCase):
     """Each changes one thing in the real layout, and looks for the error that this has to give."""
 
     def setUp(self):
-        self.saved = [(of, name, getattr(of, name)) for of in (layout, hills, street) for name in ("ELEMENTS", "walls", "heights", "trees", "stands", "ground", "bumps", "TARGETS")]
+        self.saved = [(of, name, getattr(of, name)) for of in (layout, hills, street) for name in ("ELEMENTS", "walls", "heights", "trees", "stands", "ground", "bumps", "pools", "TARGETS")]
         self.walls = layout.walls
         layout.ELEMENTS = copy.deepcopy(layout.ELEMENTS)
 
@@ -168,6 +168,13 @@ class Mistakes(unittest.TestCase):
         errors = self.errors()
         self.assertRegex(errors, "past the corner's centre")
         self.assertRegex(errors, "another stretch is as near")
+
+    def test_a_pool_beside_the_asphalt(self):
+        pools = layout.pools
+        layout.pools = lambda at: [*pools(at), (at.middle(5), 6.0, 60.0, 4.0, 1.5)]
+        errors = self.errors()
+        self.assertRegex(errors, "the pool at .* m out, and the asphalt")
+        self.assertRegex(errors, "the pool at .* m is 60.0 m long")
 
     def test_trees_on_the_track(self):
         trees = layout.trees

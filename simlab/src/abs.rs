@@ -7,7 +7,7 @@ use crate::estimate::{Estimate, KMH};
 use crate::report::Report;
 use math::{UP, Vec3, vec3};
 use sim::Car;
-use tb_types::{Aids, ControlInput, DT, Ground, Road, Segment};
+use tb_types::{Aids, ControlInput, DT, Ground, Road, Segment, Surface, Weather};
 
 const ABS: Aids = Aids { has_abs: true, has_traction_control: false };
 /// In m/s. ABS has let go below.
@@ -15,11 +15,14 @@ const NEARLY: f64 = 10.0 * KMH;
 /// How much longer than the best possible stop one with ABS may be, from a speed where the air presses hard on a car. It's
 /// the same for every car. The roadster needs 1.2% more than the best, the GT3 car 4.3% and the touring car 2.7%.
 const ROOM: f64 = 1.10;
+/// A stop with ABS in the rain takes at most this share of one with locked wheels.
+const LEFT_BY_ABS: f64 = 0.8;
 /// In third gear.
 const START: f64 = 100.0 * KMH;
 
 pub fn abs(car: &Car, report: &mut Report) {
     straight(car, report);
+    rain(car, report);
     split(car, report);
     turning(car, report);
     changes(car, report);
@@ -82,6 +85,39 @@ fn straight(car: &Car, report: &mut Report) {
     report.at_most("greatest error of the control unit's speed", lost, 1.0, "m/s");
     // Twice as strong braking may swing by twice as much.
     report.at_most("greatest swing of the deceleration", swing, garage::expected(car, 0.5, 1.0), "m/s^2");
+}
+
+/// On rain tyres. The faster the car, the less it grips, so ABS sees the grip grow for the whole stop. A drive through a pool
+/// takes most of it away at once.
+fn rain(car: &Car, report: &mut Report) {
+    report.title("abs: a full pedal in the rain, on rain tyres");
+    let car = &car.for_weather(Weather::Rain);
+    let water = Weather::Rain.water();
+    let (mut locked, mut lost) = (0.0_f64, 0.0_f64);
+    let in_rain = |surface: Surface| Patch { weather: Weather::Rain, ..Patch::of(surface) };
+    let cases = [
+        ("asphalt in the rain", Surface { water, ..DRY }),
+        ("a kerb in the rain", Surface { water, grip: 0.8 * KERB.grip, ..KERB }),
+        ("grass in the rain", Surface { grip: 0.55 * GRASS.grip, ..GRASS }),
+    ];
+    for (name, surface) in cases {
+        let stop = |aids: Aids| {
+            let mut trip = Trip::new(car, in_rain(surface), rolling(car, START, 3), aids);
+            trip.brake_to(NEARLY, full);
+            trip
+        };
+        let (bare, aided) = (stop(Aids::NONE), stop(ABS));
+        report.at_most(name, aided.distance, LEFT_BY_ABS * bare.distance, "m");
+        locked = locked.max(aided.locked);
+        lost = lost.max(aided.lost);
+    }
+    // From 2 mm of water onto the wet road beside it.
+    let pool = Patch { until: 15.0, beyond: Surface { water, ..DRY }, ..in_rain(Surface { water: water + 1.5, ..DRY }) };
+    let mut trip = Trip::new(car, pool, rolling(car, START, 3), ABS);
+    trip.brake_to(NEARLY, full);
+    report.note(&format!("out of a pool of 15 m: {:.1} m", trip.distance));
+    report.at_most("longest that a wheel stood", locked.max(trip.locked), 0.05, "s");
+    report.at_most("greatest error of the control unit's speed", lost.max(trip.lost), 1.0, "m/s");
 }
 
 /// How far the deceleration gets from its average over 0.2 s, once the car has dived and before it is slow. The average is

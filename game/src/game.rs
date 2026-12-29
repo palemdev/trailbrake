@@ -8,7 +8,7 @@ use crate::bodywork::{Models, Problem};
 use crate::cameras::{self, Fixed};
 use crate::captions::{Facts, Sectors};
 use crate::graphics_test::GraphicsTest;
-use crate::files::{self, making, stem, Built, LooksFrom, Making, NewCar, Progress};
+use crate::files::{self, making, stem, BareCar, Built, LooksFrom, Making, NewCar, Progress};
 use crate::flags::{ruling_text, PointsTold};
 use crate::headset;
 use crate::monitors;
@@ -57,7 +57,7 @@ use std::time::{Duration, Instant};
 use store::Store;
 use tape::{Header, Place as Seating};
 use tb_backend::{Backend, Error, MouseMode, Stats};
-use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, DT};
+use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, Weather, DT};
 use view::{Dash, Ghost, Tripod};
 use ::weekend::Weekend;
 use wire::{content_of, Phase as OnlinePhase};
@@ -148,6 +148,8 @@ impl Kept {
 /// What a game leaves behind.
 pub struct Left {
     pub kept: Kept,
+    /// With what it still had to say.
+    pub notice: Notice,
     /// The graphics card still has its cars and its track.
     pub painter: Painter,
     /// The present one, as in `Cars`, and the one that the player has chosen last.
@@ -168,6 +170,8 @@ pub struct Game<'a> {
     wanted: Option<usize>,
     /// Chosen there too. This game ends once it is there.
     next_track: NextTrack,
+    /// Another weather that the player has chosen, until the road has it.
+    next_weather: Option<Weather>,
     /// Until then, a drive waits for the car's setup.
     recalls_until: Instant,
     pub session: Session,
@@ -339,6 +343,7 @@ impl<'a> Game<'a> {
             base,
             wanted: None,
             next_track: NextTrack::nothing(),
+            next_weather: None,
             // Who joins brings the car's setup along.
             recalls_until: Instant::now() + Duration::from_millis(if has_wish { RECALL_MS } else { 0 }),
             session,
@@ -508,7 +513,7 @@ impl<'a> Game<'a> {
         self.wheel.save(&self.store, true);
         let folder = self.trainer.take().map(|trainer| trainer.leave(&mut self, is_for_track)).unwrap_or_else(Folder::new);
         let joins = self.joins();
-        let Game { session, mut notes, writer, mut old_writers, mut laps, timing, painter, car, base, .. } = self;
+        let Game { notice, session, mut notes, writer, mut old_writers, mut laps, timing, painter, car, base, .. } = self;
         let Game { store, keeper, settings, servers, wheel, .. } = self;
         let timing = timing.and(session.stop(&mut notes));
         log_laps(&notes);
@@ -528,7 +533,7 @@ impl<'a> Game<'a> {
         // The session has dropped its tape, so the last recording is complete.
         old_writers.extend(writer);
         let paths = old_writers.into_iter().flat_map(|writer| writer.finish()).collect();
-        Left { kept: Kept { store, keeper, settings, servers, wheel, folder, joins }, painter, car, base, timing, paths }
+        Left { kept: Kept { store, keeper, settings, servers, wheel, folder, joins }, notice, painter, car, base, timing, paths }
     }
 
     /// How things are now, with all cars.
@@ -719,8 +724,12 @@ impl<'a> Game<'a> {
             (self.wish, self.online) = (Some(wish), None);
             return true;
         }
-        let setup = &self.setups.dressed().setup;
         let options = self.options;
+        if options.weather.is_wet() {
+            self.warn(format!("You can't join: {}", racing::ONLY_DRY));
+            return false;
+        }
+        let setup = &self.setups.dressed().setup;
         let track = options.track.as_deref().zip(self.painter.track().as_ref());
         let livery = self.settings.present().choice(Setting::Livery);
         let invitation = online::invitation(&wish, options.garage.path(self.car), &options.cars, track, setup, livery);
@@ -874,7 +883,7 @@ impl<'a> Game<'a> {
 
     fn prepared(&mut self) -> Result<Prepared, String> {
         let at = self.read_ring()?;
-        let own = Worn::of(&self.setups.dressed())?;
+        let own = Worn::of(&self.setups.dressed(), self.options.weather)?;
         let new_tyres = self.next_tyres();
         let (race, field, seed) = match (&mut self.weekend, &self.weekends_race) {
             (Some(weekend), Some((race, shares))) => {
@@ -891,7 +900,7 @@ impl<'a> Game<'a> {
 
     /// The old session stops completely before the new one starts.
     fn change_session(&mut self, backend: &mut Backend, next: Next) {
-        let own = match Worn::of(&self.setups.dressed()) {
+        let own = match Worn::of(&self.setups.dressed(), self.options.weather) {
             Ok(own) => own,
             Err(message) => return self.warn(message),
         };
@@ -964,7 +973,7 @@ impl<'a> Game<'a> {
             let garage = &self.options.garage;
             let path = garage.rivals_of(self.car).map_or("", |number| garage.path(number));
             // They look like the player's car if this fails.
-            match files::read_car(path, &self.models) {
+            match files::read_car(path, &self.models, self.options.weather) {
                 Ok(NewCar { info, shapes, .. }) => match self.painter.prepare(backend, &info, shapes, None) {
                     Ok(look) => {
                         self.painter.keep_rivals(look);
@@ -988,7 +997,12 @@ impl<'a> Game<'a> {
 
     /// The names of the track and the car, and of its setup if it has one.
     pub fn title(&self) -> String {
-        let title = format!("{}, {}", self.track_title(), self.options.garage.name(self.car));
+        let weather = match self.chosen_weather() {
+            Weather::Dry => "",
+            Weather::Damp => " (damp)",
+            Weather::Rain => " (rain)",
+        };
+        let title = format!("{}{weather}, {}", self.track_title(), self.options.garage.name(self.car));
         if self.setups.has_changes() { format!("{title}, {}", self.setups.name()) } else { title }
     }
 
@@ -1042,14 +1056,58 @@ impl<'a> Game<'a> {
     }
 
     fn fetch_track(&mut self, number: usize, present: usize) {
-        let options = self.options;
+        let (options, weather) = (self.options, self.chosen_weather());
         let looks = LooksFrom::Card { has_woods: self.painter.has_woods() };
-        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), &options.cars, looks, progress));
+        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), &options.cars, weather, looks, progress));
     }
 
     /// Whether the car or the track is another one soon, so that a drive would begin with the wrong one.
     pub fn is_changing(&self) -> bool {
-        self.next_track.number().is_some() || self.is_changing_car()
+        self.next_track.number().is_some() || self.next_weather.is_some() || self.is_changing_car()
+    }
+
+    /// Also while the road is still that of another one.
+    pub fn chosen_weather(&self) -> Weather {
+        self.next_weather.unwrap_or(self.options.weather)
+    }
+
+    /// What the game before still had to say.
+    pub fn go_on_telling(&mut self, before: Notice) {
+        self.notice.go_on(self.painter.hud(), before);
+    }
+
+    /// Another weather, on the start screen. The picture shows it at once, and the road has it when the next game begins.
+    pub fn choose_weather(&mut self, weather: Weather) {
+        let place = Weather::ALL.iter().position(|one| *one == weather).unwrap_or(0);
+        self.settings.choose(Setting::Weather, place as f64);
+        if weather == self.chosen_weather() {
+            return;
+        }
+        self.next_weather = Some(weather).filter(|weather| *weather != self.options.weather);
+        // The track on its way was read for the weather before.
+        if let (Some(number), Some(present)) = (self.next_track.number(), self.options.track_number()) {
+            self.next_track = NextTrack::nothing();
+            self.fetch_track(number, present);
+        }
+    }
+
+    /// The weather that the player has chosen, with the car for it, once it can take the place of the present one. A car or a
+    /// track on its way comes first, and that track brings the weather along.
+    pub fn take_weather(&mut self) -> Option<(Weather, BareCar)> {
+        if self.is_changing_car() || self.next_track.number().is_some() {
+            return None;
+        }
+        let weather = self.next_weather.take()?;
+        let path = self.options.garage.path(self.car);
+        match files::read_bare_car(path, weather) {
+            Ok(car) => Some((weather, car)),
+            Err(message) => {
+                complain(&format!("the old weather stays: {message}"));
+                self.notice.show(self.painter.hud(), short(&message, path), LONG);
+                self.choose_weather(self.options.weather);
+                None
+            }
+        }
     }
 
     /// How far the track is that is on its way, with its name.
@@ -1127,7 +1185,7 @@ impl<'a> Game<'a> {
 
     /// Of the car that has been handed over last, a setup changes nothing that the picture or the sound shows.
     fn wear(&mut self, dressed: &Dressed) {
-        let Worn { car, file, info } = match Worn::of(dressed) {
+        let Worn { car, file, info } = match Worn::of(dressed, self.options.weather) {
             Ok(worn) => worn,
             Err(message) => return self.warn(message),
         };
@@ -1427,7 +1485,7 @@ impl<'a> Game<'a> {
     }
 
     fn start_reload(&mut self, which: Which) {
-        let making = files::start_reading(self.options.garage.path(which.number), &self.models);
+        let making = files::start_reading(self.options.garage.path(which.number), &self.models, self.options.weather);
         self.reload = Reload::Reading { making, which };
     }
 
@@ -1485,7 +1543,7 @@ impl<'a> Game<'a> {
                         } else {
                             self.setups.change_car(&text)
                         };
-                        let message = match dressed.and_then(|dressed| Worn::of(&dressed)) {
+                        let message = match dressed.and_then(|dressed| Worn::of(&dressed, self.options.weather)) {
                             Ok(Worn { car, file, info }) => {
                                 // The session may take it at once, but the laps hear of that only in this thread.
                                 if self.session.change_car(car, file) {
@@ -1944,6 +2002,8 @@ impl<'a> Game<'a> {
         // The camera's springs belong to the time in the picture.
         let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
         let frame_time = speed * frame_time;
+        // Races are only in the dry. The next weather shows already, though the road is still that of the present one.
+        self.painter.weather = if self.is_online { Weather::Dry } else { self.chosen_weather() };
         // A server doesn't say which hour it is, and all are to see equally well there.
         self.painter.hour = if self.is_online { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
         self.painter.paint(&seen, frame_time, frames_per_second, size)

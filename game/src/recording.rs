@@ -15,7 +15,7 @@ use std::io::{ErrorKind, Write};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
-use tb_types::ControlInput;
+use tb_types::{ControlInput, Weather};
 
 /// The folder keeps so many recordings of each kind, and the oldest ones go.
 const KEPT: usize = 100;
@@ -28,6 +28,7 @@ const LATER: u64 = 10;
 #[derive(Clone)]
 pub struct Label {
     pub track: TrackFile,
+    pub weather: Weather,
     /// For the recording's own name.
     pub track_name: String,
     pub program: String,
@@ -193,8 +194,8 @@ impl Tape for Recording {
         let why = match why {
             Jump::Start => {
                 if self.is_on {
-                    let Label { track, program, .. } = &self.label;
-                    let header = Header { car: file.clone(), track: track.clone(), program: program.clone() };
+                    let Label { track, weather, program, .. } = &self.label;
+                    let header = Header { car: file.clone(), track: track.clone(), weather: *weather, program: program.clone() };
                     self.recorder = Some(Recorder::new(&header, state));
                 }
                 return;

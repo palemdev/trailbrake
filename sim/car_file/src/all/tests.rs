@@ -471,3 +471,31 @@ fn survives_mutations() {
     // Changes in comments, spaces and digits leave a readable file, and most others don't.
     assert!(accepted > 100 && accepted < 10000, "{accepted} accepted");
 }
+
+const RAIN_TYRE: &str = "\n[rain_tyre]\ngrip = 0.95\nfilm = 0.29\nfloat_speed = 21\nleast = 0.2\nstart_surface = 40\nstart_core = 35\nheat_grip = 5 : 0.95, 20 : 1, 65 : 1, 90 : 0.9\n";
+
+/// Recordings hold car files from before there was rain.
+#[test]
+fn a_car_may_lack_rain_tyres() {
+    let without = read_car(VALID).unwrap();
+    assert!(without.rain_tyres.is_none());
+    let with = read_car(&format!("{VALID}{RAIN_TYRE}")).unwrap();
+    assert!(Car { rain_tyres: None, ..with.clone() } == without);
+    let tyres = with.rain_tyres.unwrap();
+    assert!(tyres.water == Water { grip: 0.95, film: 0.29, float_speed: 21.0, least: 0.2 });
+    assert!(tyres.rubber.start() == Tread { surface: 40.0, core: 35.0, wear: 0.0 } && tyres.rubber.grip.at(5.0) == 0.95);
+    assert!(tyres.rubber.wear_energy == without.rubber.wear_energy);
+    assert!(tyres.is_valid());
+    assert!(read_car(&format!("{VALID}{}", RAIN_TYRE.replace("least = 0.2\n", ""))).is_err());
+}
+
+/// The roadster's own, with a value that no tyre has.
+#[test]
+fn rain_tyres_that_cannot_be_are_refused() {
+    let roadster = include_str!("setup/tests/roadster.car");
+    assert!(parse_car(roadster).unwrap().rain_tyres.is_some());
+    for (from, to) in [("\nfilm = 0.29", "\nfilm = 0.95"), ("\nstart_core = 30", "\nstart_core = 150")] {
+        assert!(roadster.contains(from));
+        assert!(parse_car(&roadster.replace(from, to)).unwrap_err().message.contains("[rain_tyre]"));
+    }
+}

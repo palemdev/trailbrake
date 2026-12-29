@@ -174,7 +174,7 @@ In practice it is always the hour of `time`. In the race the clock runs from the
 | Part | Where |
 |---|---|
 | The clock, the sun's path and the table of light | `game/day`, a new small crate without a window: from start, speed and ticks to the hour, and from the hour to the numbers. Unit tests hold it. |
-| Numbers for the graphics card | `Light` in `types` and `TbLight` in the backend got the land far away and the clouds in step 1. Stars, lamps and the lamps' map come with step 2, since nothing would use or test them before. The block for the shaders has room. |
+| Numbers for the graphics card | `Light` in `types` and `TbLight` in the backend got the land far away and the clouds in step 1. Stars, lamps and the lamps' map come with step 2, since nothing would use or test them before. The block for the shaders had room, and grew to 1,280 bytes with the rain. |
 | Shaders | `light.glsl` and `mesh.frag`: a branch without the sun, headlamps, the lamps' map, stars, the new glow. `backend/web` translates the same shaders for the browser, so each step keeps it running. |
 | Shadows | `shadows.rs`: a depth that follows the sun's height, steps from a point near the car, no maps without a sun |
 | The sun near the horizon | Its light fades out between 6° and 1.5°, as if forests stood in front of it. So no shadow gets endlessly long. |

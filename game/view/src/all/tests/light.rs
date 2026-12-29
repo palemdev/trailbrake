@@ -142,7 +142,7 @@ fn a_low_sun_throws_long_shadows() {
     let slope = sun.z / vec3(sun.x, sun.y, 0.0).length();
     let flags_of_a = |casts: bool, hour: f64, away: f64, height: f64| {
         let mut viewer = viewer_of(&car());
-        viewer.set_hour(hour);
+        viewer.set_sky(hour, tb_types::Weather::Dry);
         let origin = level * away + UP * height;
         viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius: 1.0, level: 0.0, casts, flags: 0 }]);
         draw_of(&look(&mut viewer, &at_rest(), FRAME), Mesh(100)).map_or(0, |draw| draw.flags & Draw::MAPS.iter().sum::<u32>())
@@ -158,7 +158,7 @@ fn a_low_sun_throws_long_shadows() {
     // Ground that is nowhere steeper than the sun's rays hides nothing.
     let sees_ground = |level: f64| {
         let mut viewer = viewer_of(&car());
-        viewer.set_hour(18.0);
+        viewer.set_sky(18.0, tb_types::Weather::Dry);
         viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin: ZERO, radius: 50.0, level, casts: false, flags: 0 }]);
         draw_of(&look(&mut viewer, &at_rest(), FRAME), Mesh(100)).map(|draw| draw.flags)
     };
@@ -169,7 +169,7 @@ fn a_low_sun_throws_long_shadows() {
     // The sun is down.
     assert!(flags_of(19.5, 20.0, 1.0) == 0);
     let mut viewer = viewer_of(&car());
-    viewer.set_hour(19.5);
+    viewer.set_sky(19.5, tb_types::Weather::Dry);
     let light = look(&mut viewer, &at_rest(), FRAME).camera.light;
     assert!(light.maps == [[0.0; 16]; Light::MAPS] && light.sun_colour == [0.0; 3]);
 }
@@ -187,7 +187,7 @@ fn a_map_has_all_shadows_on_the_ground_that_it_shows() {
         for step in 1..60 {
             let ground = level * (5.0 * step as f64);
             let mut viewer = viewer_of(&car());
-            viewer.set_hour(hour);
+            viewer.set_sky(hour, tb_types::Weather::Dry);
             let origin = ground + sun * (12.0 / sun.z);
             viewer.set_scenery(vec![Placed { mesh: Mesh(100), origin, radius: 1.0, level: 0.0, casts: true, flags: 0 }]);
             let picture = look(&mut viewer, &snapshot, FRAME);
@@ -210,7 +210,7 @@ fn a_map_has_all_shadows_on_the_ground_that_it_shows() {
         // The player's car is in the smallest map alone. That shows the end of its shadow, also if the car is as far from the
         // map's middle as it may be.
         let mut viewer = viewer_of(&car());
-        viewer.set_hour(hour);
+        viewer.set_sky(hour, tb_types::Weather::Dry);
         let picture = look(&mut viewer, &snapshot, FRAME);
         let end = level * (-Shadows::BOTH - 1.1 * vec3(sun.x, sun.y, 0.0).length() / sun.z);
         let depth = within(&picture.camera.light.maps[0], viewer.eye().unwrap(), end).z;

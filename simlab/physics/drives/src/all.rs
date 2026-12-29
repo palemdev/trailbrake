@@ -4,7 +4,7 @@ use math::{clamp, vec3, wrap_half, Vec3, LEFT, UP};
 use sim::{Car, Observer};
 use tb_types::{
     Aids, Barrier, ControlInput, Ground, Lap, LapTimes, Plane, Road, Segment, Snapshot, Surface, SurfaceKind, TrackPoint,
-    Under, DT,
+    Under, Weather, DT,
 };
 use timing::Timer;
 use track::Track;
@@ -84,6 +84,8 @@ pub struct Seen {
     pub valid: u32,
     pub invalid: u32,
     pub faults: u32,
+    /// Of the whole car, where the water is clearly deeper than elsewhere.
+    pub pool: u32,
 }
 
 /// The same car with driven front wheels, and with smaller ones behind, since the free wheels' size counts. The file decides
@@ -120,7 +122,7 @@ pub fn all(car: &Car, front: &Car, track: &Track) -> Result {
     let mut result =
         Result { digest: 0, driving: 0, figures: Vec::new(), seen: Seen::default(), seen_in_front: Seen::default() };
     let mut digest = Digest { value: OFFSET, driving: OFFSET };
-    laps(car, track, &mut digest, &mut result);
+    laps(car, track, &DRY, "", &mut digest, &mut result);
     slopes(car, "", &mut digest, &mut result);
     street(car, track, &mut digest, &mut result);
     let seen = std::mem::take(&mut result.seen);
@@ -130,11 +132,42 @@ pub fn all(car: &Car, front: &Car, track: &Track) -> Result {
     result
 }
 
+/// The same car and track in the damp and in the rain, on rain tyres. They have a digest of their own, so that a change that
+/// only the wet notices leaves the laps of the dry as they are.
+pub fn wet(car: &Car, track: &Track) -> Result {
+    let mut result =
+        Result { digest: 0, driving: 0, figures: Vec::new(), seen: Seen::default(), seen_in_front: Seen::default() };
+    let mut digest = Digest { value: OFFSET, driving: OFFSET };
+    for (weather, pace) in [(Weather::Damp, DAMP), (Weather::Rain, RAIN)] {
+        let (car, track) = (car.for_weather(weather), track.clone().in_weather(weather));
+        laps(&car, &track, &pace, &format!("{}: ", weather.name()), &mut digest, &mut result);
+    }
+    let surface = Surface { water: Weather::Rain.water(), ..Surface::ASPHALT };
+    let road = Rained(Plane { normal: vec3(0.03, -0.04, 1.0).normalized_or(UP), surface });
+    let aids = Aids { has_abs: true, has_traction_control: true };
+    slope(&car.for_weather(Weather::Rain), &road, "rain", aids, &mut digest, &mut result);
+    (result.digest, result.driving) = (digest.value, digest.driving);
+    result
+}
+
+/// A plane in the rain, which also cools the tyres.
+struct Rained(Plane);
+
+impl Road for Rained {
+    fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
+        self.0.ground(point, near)
+    }
+
+    fn weather(&self) -> Weather {
+        Weather::Rain
+    }
+}
+
 fn slopes(car: &Car, what: &str, digest: &mut Digest, result: &mut Result) {
     let normal = vec3(0.06, -0.08, 1.0).normalized_or(UP);
     let road = Plane { normal, surface: Surface { grip: 0.7, ..Surface::ASPHALT } };
     for (aids, name) in [(Aids::NONE, "without aids"), (Aids { has_abs: true, has_traction_control: true }, "with aids")] {
-        slope(car, road, &format!("{name}{what}"), aids, digest, result);
+        slope(car, &road, &format!("{name}{what}"), aids, digest, result);
     }
 }
 
@@ -174,22 +207,40 @@ fn aim(lap: usize, distance: f64) -> f64 {
     }
 }
 
+/// How fast to drive.
+struct Pace {
+    /// In the bends in m/s, and on the lap that leaves the track.
+    bend: f64,
+    wide_bend: f64,
+    /// Before them, in m/s^2.
+    slowing: f64,
+    /// The lap from which on the aids are on. Without them, a full throttle spins the car in the wet.
+    aided_from: usize,
+    /// The most throttle. This driver only knows where the road goes, and weaves off a wet one at full power.
+    throttle: f64,
+}
+
+const DRY: Pace = Pace { bend: 20.5, wide_bend: 15.0, slowing: 7.5, aided_from: 1, throttle: 1.0 };
+const DAMP: Pace = Pace { bend: 16.0, wide_bend: 13.0, slowing: 6.0, aided_from: 0, throttle: 0.8 };
+const RAIN: Pace = Pace { bend: 14.5, wide_bend: 12.0, slowing: 4.5, aided_from: 0, throttle: 0.5 };
+
 /// In m/s.
-fn pace(lap: usize, distance: f64, length: f64) -> f64 {
-    let bend = if lap == 2 { 15.0 } else { 20.5 };
+fn speed_at(pace: &Pace, lap: usize, distance: f64, length: f64) -> f64 {
+    let bend = if lap == 2 { pace.wide_bend } else { pace.bend };
     let mut slowest: f64 = 48.0;
     for (from, to) in [(185.0, 370.0), (660.0, 850.0)] {
         if distance >= from && distance <= to {
             return bend;
         }
         let ahead = if distance < from { from - distance } else { from + length - distance };
-        slowest = slowest.min((bend * bend + 2.0 * 7.5 * ahead).sqrt());
+        slowest = slowest.min((bend * bend + 2.0 * pace.slowing * ahead).sqrt());
     }
     slowest
 }
 
 /// Four laps from rest: near the limit, over the kerbs, beside the track with some spins, and into the wall and on.
-fn laps(car: &Car, track: &Track, digest: &mut Digest, result: &mut Result) {
+/// In the rain the time is up in the third.
+fn laps(car: &Car, track: &Track, pace: &Pace, what: &str, digest: &mut Digest, result: &mut Result) {
     let info = track.info();
     let lock = sim::info(car).steering_lock;
     let mut state = sim::standing(car, track, info.start, info.start_facing);
@@ -200,6 +251,7 @@ fn laps(car: &Car, track: &Track, digest: &mut Digest, result: &mut Result) {
     let mut lap = 0;
     let mut input = ControlInput::NONE;
     let mut shifted_at = 0;
+    let mut near = Segment::UNKNOWN;
     for tick in 0..190_000 {
         let place = before.place.map_or(0.0, |place| place.distance);
         let body = &before.body;
@@ -212,14 +264,14 @@ fn laps(car: &Car, track: &Track, digest: &mut Digest, result: &mut Result) {
         let way = own.rotate(target - body.position);
         let bend = 2.0 * way.y / (way.x * way.x + way.y * way.y).max(1.0);
         input.steering = clamp(math::divide_or(bend * 2.6, lock, 0.0), -1.0, 1.0);
-        let error = pace(lap, place, info.length) - speed;
-        input.throttle = clamp(0.6 * error, 0.0, 1.0);
+        let error = speed_at(pace, lap, place, info.length) - speed;
+        input.throttle = clamp(0.6 * error, 0.0, pace.throttle);
         input.brake = clamp(-0.35 * error, 0.0, 1.0);
         // On the last lap it turns off the first straight, and slides along the wall.
         if lap == 3 && (60.0..150.0).contains(&place) {
             input.steering = -0.12;
         }
-        input.aids = Aids { has_abs: lap >= 1, has_traction_control: lap >= 1 };
+        input.aids = Aids { has_abs: lap >= pace.aided_from, has_traction_control: lap >= pace.aided_from };
         shift(&mut input, &before, tick, &mut shifted_at, false);
 
         let Ok(feedback) = sim::step(car, track, &mut state, &input) else {
@@ -231,6 +283,8 @@ fn laps(car: &Car, track: &Track, digest: &mut Digest, result: &mut Result) {
         let times = timer.after(&now);
         digest.add_snapshot(&now);
         digest.add_times(&times);
+        let depth = track.ground(now.body.position, &mut near).surface.water;
+        result.seen.pool += (depth > 1.5 * track.weather().water()) as u32;
         let is_on = |kind: SurfaceKind| now.wheels.iter().any(|wheel| wheel.surface == kind);
         let is_valid = matches!(times.lap, Lap::Timed { is_valid: true, .. });
         result.seen.only_kerb += (is_valid && is_on(SurfaceKind::Kerb) && !is_on(SurfaceKind::Asphalt)) as u32;
@@ -239,13 +293,13 @@ fn laps(car: &Car, track: &Track, digest: &mut Digest, result: &mut Result) {
                 lap += 1;
                 let word = if done.is_valid { "valid" } else { "invalid" };
                 *(if done.is_valid { &mut result.seen.valid } else { &mut result.seen.invalid }) += 1;
-                result.figures.push(format!("lap {lap}: {:.3} s, {word}", done.ticks as f64 * DT));
+                result.figures.push(format!("{what}lap {lap}: {:.3} s, {word}", done.ticks as f64 * DT));
             }
         }
         last = times;
         before = now;
     }
-    result.figures.push(end_of("oval", &before));
+    result.figures.push(end_of(&format!("{what}oval"), &before));
 }
 
 /// The oval with a wall to the right of its first straight, so close that a car hits it with wheels on the asphalt.
@@ -347,10 +401,10 @@ fn shift(input: &mut ControlInput, now: &Snapshot, tick: u64, shifted_at: &mut u
 
 /// What the hands do depends only on the time: full throttle, hard braking and swerves on a slippery slope, and then
 /// backward.
-fn slope(car: &Car, road: Plane, name: &str, aids: Aids, digest: &mut Digest, result: &mut Result) {
-    let mut state = sim::standing(car, &road, math::ZERO, math::FORWARD);
+fn slope(car: &Car, road: &impl Road, name: &str, aids: Aids, digest: &mut Digest, result: &mut Result) {
+    let mut state = sim::standing(car, road, math::ZERO, math::FORWARD);
     let mut observer = Observer::new(car);
-    let mut before = observer.begin(car, &road, &state);
+    let mut before = observer.begin(car, road, &state);
     let mut input = ControlInput { aids, ..ControlInput::NONE };
     let mut shifted_at = 0;
     for tick in 0..60_000 {
@@ -367,11 +421,11 @@ fn slope(car: &Car, road: Plane, name: &str, aids: Aids, digest: &mut Digest, re
         let swing = wrap_half(time * 1.3).abs() / std::f64::consts::PI;
         input.steering = 0.16 * (2.0 * swing - 1.0);
         shift(&mut input, &before, tick, &mut shifted_at, is_back);
-        let Ok(feedback) = sim::step(car, &road, &mut state, &input) else {
+        let Ok(feedback) = sim::step(car, road, &mut state, &input) else {
             result.seen.faults += 1;
             break;
         };
-        let now = observer.after(car, &road, &state, &input, &feedback);
+        let now = observer.after(car, road, &state, &input, &feedback);
         note(&mut result.seen, &before, &now);
         digest.add_snapshot(&now);
         before = now;

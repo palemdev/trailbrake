@@ -33,6 +33,7 @@ class Circuit:
         self.walls = self._walls()
         self.stands = [(a % self.length, b % self.length, *rest) for a, b, *rest in layout.stands(at)]
         self.trees = [(a % self.length, b % self.length, *rest) for a, b, *rest in layout.trees(at)]
+        self.pools = [(s % self.length, *rest) for s, *rest in layout.pools(at)]
         count = round(self.length / self.targets.spacing)
         self.stations = [i * self.length / count for i in range(count)]
         self._rooms = None

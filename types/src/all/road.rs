@@ -2,6 +2,8 @@
 
 use math::{Vec3, UP, ZERO};
 
+use super::Weather;
+
 /// How the simulation finds the ground and the walls. `track` answers for a real one, and `Plane` in tests.
 ///
 /// The simulation calls this for each wheel in every tick, so it is generic over the road and never uses `dyn`. Equal
@@ -14,6 +16,11 @@ pub trait Road {
     /// What a wheel rolls on, for those who hear and feel it. It costs a lookup like `ground`.
     fn under(&self, point: Vec3, near: &mut Segment) -> Under {
         Under { surface: self.ground(point, near).surface, rib_height: 0.0, ribs: ZERO, bumps: 0.0 }
+    }
+
+    /// The same for the whole road and the whole drive.
+    fn weather(&self) -> Weather {
+        Weather::Dry
     }
 
     /// The wall that a point is behind or in front of, or `None` if there is none within a few metres.
@@ -75,12 +82,14 @@ pub struct Surface {
     pub grip: f64,
     /// Rolling resistance by load, on top of the tyre's own. 0 is a hard surface, and it is never negative.
     pub rolling_resistance: f64,
+    /// The depth of the water on it in mm. 0 is a dry surface, and it is never negative.
+    pub water: f64,
 }
 
 impl Surface {
     /// In the dry.
-    pub const ASPHALT: Surface = Surface { kind: SurfaceKind::Asphalt, grip: 1.0, rolling_resistance: 0.0 };
-    pub const RUN_OFF: Surface = Surface { kind: SurfaceKind::RunOff, grip: 1.0, rolling_resistance: 0.0 };
+    pub const ASPHALT: Surface = Surface { kind: SurfaceKind::Asphalt, grip: 1.0, rolling_resistance: 0.0, water: 0.0 };
+    pub const RUN_OFF: Surface = Surface { kind: SurfaceKind::RunOff, grip: 1.0, rolling_resistance: 0.0, water: 0.0 };
 }
 
 /// For the sound, the picture and the rules of the track. The physics goes by the numbers in `Surface`.

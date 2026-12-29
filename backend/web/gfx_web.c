@@ -30,8 +30,12 @@ typedef struct { uint32_t side, mask, samples; bool grain; } Level;
 static const Level LEVELS[] = {{0}, {1024, 13, 1, false}, {2048, 15, 3, true}, {3072, 15, 4, true}};
 typedef struct {
     float sun[4], sunlight[4], horizon[4], middle[4], zenith[4], glow[4], from_above[4], from_below[4], trees[4], eye[4];
-    float maps[TB_SHADOW_MAPS][16], cars[TB_DARK_CARS][16], car_sizes[TB_DARK_CARS][4], texels[4], detail[4], viewer[4], land[4], clouds[4], lamps[4], pools[4], pool_place[4], inside[4];
+    float maps[TB_SHADOW_MAPS][16], cars[TB_DARK_CARS][16], car_sizes[TB_DARK_CARS][4], texels[4], detail[4], viewer[4], land[4], clouds[4];
+    float wet[4], puddles[TB_PUDDLES][4], puddle_depths[TB_PUDDLES];
+    float lamps[4], pools[4], pool_place[4], inside[4];
 } Block;
+// In the order of `Frame` in light.glsl, as `TbFrameBlock` is. The compiler can't compare them, so the last two groups stand here.
+_Static_assert(offsetof(Block, wet) == 816 && offsetof(Block, lamps) == offsetof(Block, wet) + 176 && sizeof(Block) == offsetof(Block, wet) + 240, "uniform block layout");
 enum { P_MESH, P_GHOST_DEPTH, P_GHOST, P_GLASS, P_LINE, P_LEAVES, P_MAP, P_MAP_LEAVES, P_SCREEN, P_QUAD, P_CANVAS, P_COUNT };
 static struct {
     bool lost; // the browser has taken the graphics card away
@@ -328,6 +332,9 @@ static void light_set(const TbLight *l) {
 #define C(to, from) memcpy(b.to, l->from, 12)
     C(sunlight, sun_colour); b.sunlight[3] = l->tree_line;
     C(horizon, horizon); C(middle, middle); C(zenith, zenith); C(glow, glow); C(from_above, from_above); C(from_below, from_below); C(trees, trees); C(eye, eye); C(land, land); C(clouds, clouds);
+    b.wet[0] = l->wetness; b.wet[1] = l->veil;
+    memcpy(b.puddles, l->puddles, sizeof b.puddles);
+    memcpy(b.puddle_depths, l->puddle_depths, sizeof b.puddle_depths);
     memcpy(b.lamps, l->lamps, 16); C(pools, pools); b.pools[3] = l->shine; C(pool_place, pool_place); b.pool_place[3] = l->stars; b.inside[0] = l->inside;
     memcpy(b.maps, l->maps, sizeof b.maps);
     memcpy(b.cars, l->cars, sizeof b.cars);

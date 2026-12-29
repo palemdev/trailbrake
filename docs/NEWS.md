@@ -5,6 +5,7 @@ Each release has a section here, the newest first, written for the people who te
 ## Smoke, dust and rubber
 
 - **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
+- **See the slipstream** behind the cars ahead, as fine lines in the air, stripes on the road, or both: Settings, Display. Not on servers.
 
 ## Race weekends, a wet track, and driving at night
 

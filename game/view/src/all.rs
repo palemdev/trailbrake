@@ -38,7 +38,7 @@ mod water;
 mod wheel;
 mod woods;
 
-pub use air::Air;
+pub use air::{tow, Air};
 use car::{Drawn, Look};
 use feel::Feel;
 use follow::Follow;
@@ -65,7 +65,7 @@ pub use water::Puddle;
 pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
 pub use woods::{Kind, Tree, Woods, DISTANCES};
-use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather};
+use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather, DT};
 
 /// Around a big screen.
 const DARK: [f32; 4] = [0.004, 0.005, 0.007, 1.0];
@@ -570,9 +570,7 @@ impl Viewer {
             None => (Mirror::NONE, Vec::new()),
         };
         let bodies: Vec<_> = self.others.iter().filter(|other| other.solid >= 1.0).map(|other| pose_between(&other.previous, &other.latest, share).body).collect();
-        let smoke = air::smoke(&self.air, &self.car, &pose.body, &bodies, eye.position);
-        self.puffs.extend(smoke);
-        let stripes = air::stripes(self.world.dash, &self.air, &self.car, &pose.body, &bodies, eye.position, road);
+        let stripes = air::stripes(self.world.dash, &self.air, &self.car, &bodies, eye.position, road);
         let mut draws = self.draws(pose, latest, &others, &views, &shadows, stripes);
         let (sides, side_draws) = views.shared_out(&mut draws);
         let pixels = views.lens.pixels;
@@ -581,7 +579,7 @@ impl Viewer {
         Picture {
             camera: Camera { clear_colour: if is_on_screen { DARK } else { camera.clear_colour }, ..camera },
             draws,
-            lines: if has_scenery { air::lines(&self.air, &self.car, &pose.body, &bodies, &eye, pixels, road) } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
+            lines: if has_scenery { air::lines(&self.air, &self.car, &bodies, &eye, pixels, latest.tick as f64 * DT, road) } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
             mirror,
             mirror_draws,
             sides,

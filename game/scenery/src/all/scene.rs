@@ -5,6 +5,7 @@ use super::names;
 use super::harbour::Sort;
 use super::sea::Shore;
 use super::town::Style;
+use math::blend;
 use tb_text::{Reader, Row, TextError};
 use track::parts::{Forest, Range, side_of};
 
@@ -129,9 +130,34 @@ pub struct Scene {
     pub(super) paved: f64,
     /// More forests than those of the track's file.
     pub(super) forests: Vec<Forest>,
+    /// Where most cars drive, from the centreline to the left in m, at even distances from the start line on. It isn't from
+    /// the file. Without it, the rubber on the road lies about where a car would go.
+    pub(super) groove: Vec<f64>,
 }
 
 impl Scene {
+    /// With the rubber on the road at these offsets from the centreline to the left in m, which are at even distances
+    /// from the start line on.
+    pub fn with_groove(self, groove: Vec<f64>) -> Scene {
+        Scene { groove, ..self }
+    }
+
+    /// The same road with nothing beside it.
+    pub fn without_things(&self) -> Scene {
+        Scene::default().with_groove(self.groove.clone())
+    }
+
+    /// From the centreline to the left in m, or `None` if nobody has said it. `whole` is the track's length.
+    pub(super) fn groove_at(&self, distance: f64, whole: f64) -> Option<f64> {
+        let count = self.groove.len();
+        if count == 0 {
+            return None;
+        }
+        let place = distance.rem_euclid(whole) / whole * count as f64;
+        let before = (place as usize).min(count - 1);
+        Some(blend(self.groove[before], self.groove[(before + 1) % count], place - before as f64))
+    }
+
     /// `whole` is the track's length.
     pub(super) fn barrier(&self, distance: f64, side: usize, whole: f64) -> Barrier {
         match value_at(&self.barriers, distance, side, whole) {
@@ -207,6 +233,7 @@ pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
         houses: town(&few(houses)?, length)?,
         landmarks: sights(&few(landmarks)?)?,
         lamps: lights(&few(lamps)?, length)?,
+        groove: Vec::new(),
     })
 }
 

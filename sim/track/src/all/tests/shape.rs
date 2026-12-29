@@ -120,6 +120,69 @@ fn the_ground_is_smooth_between_two_stretches() {
     check_smoothness(&parse_track(&hairpins(24.0, "")).unwrap(), vec3(-40.0, -30.0, 0.0), vec3(340.0, 60.0, 0.0), 5);
 }
 
+/// The oval, whose first bend leans to the left by the angle with this sine.
+fn leaning(lean: f64) -> Track {
+    parse_track(&OVAL.replace("6, 6, -0.10", &format!("6, 6, {}", -lean))).unwrap()
+}
+
+#[test]
+fn behind_the_raised_edge_of_a_steep_bend_the_ground_stays_up() {
+    let track = leaning(0.26);
+    for distance in [220.0, 240.0, 280.0, 320.0, 340.0] {
+        let edge = ground(&track, distance, -6.0).point.z;
+        assert!(edge > 1.0);
+        // Up to where the walls of such a bend are.
+        for beside in 1..=30 {
+            let height = ground(&track, distance, -6.0 - beside as f64).point.z;
+            assert!(height > edge && height < edge + 4.0, "{distance} {beside}: {height} {edge}");
+        }
+        // Behind the lower edge it goes on down and gets level soon.
+        let edge = ground(&track, distance, 6.0).point.z;
+        for beside in 1..=30 {
+            let height = ground(&track, distance, 6.0 + beside as f64).point.z;
+            assert!(height < edge && height > edge - 1.7, "{distance} {beside}: {height} {edge}");
+        }
+    }
+    // Not around the bend's centre, from which all of it is as near.
+    check_smoothness(&track, vec3(150.0, -60.0, 0.0), vec3(350.0, 20.0, 0.0), 11);
+}
+
+/// The hairpins without the hill, whose first straight leans by 12 degrees, and the second one too or not at all.
+fn leaning_pins(gap: f64, lean: f64, is_other_level: bool) -> Track {
+    let level = hairpins(gap, "").replace(&format!(", {gap}, 1\n"), &format!(", {gap}, 0\n"));
+    let rest = if is_other_level { format!("20, 5, 6, 0\n60, 5, 6, {lean}\n240, 5, 6, {lean}\n280, 5, 6, 0\n") } else { format!("0, 5, 6, {lean}\n") };
+    parse_track(&level.replace("0, 5, 6, 0\n", &rest)).unwrap()
+}
+
+#[test]
+fn where_another_stretch_is_near_the_ground_follows_both() {
+    for lean in [0.21, -0.21f64] {
+        // Both straights are higher between them, or lower. Up to the half of the way, 12 m from each.
+        let track = leaning_pins(24.0, lean, false);
+        let edge = ground(&track, 150.0, 5.0).point.z.abs();
+        assert!(edge > 1.0);
+        for offset in 6..12 {
+            let height = ground(&track, 150.0, offset as f64).point.z * lean.signum();
+            assert!(height > edge - 0.1 && height < edge + 1.0, "{lean} {offset}: {height} {edge}");
+        }
+        // Beside the level one, 40 m away, the ground stays near its height.
+        let track = leaning_pins(40.0, lean, true);
+        let beside = track.ground(vec3(150.0, 40.0 - 9.0, 0.0), &mut Segment::UNKNOWN.clone()).point.z;
+        assert!(beside.abs() < 0.6, "{lean}: {beside}");
+    }
+}
+
+#[test]
+fn a_bend_that_leans_a_little_leaves_the_land_as_it_is() {
+    // A little more than Kessel, the steepest bend of the game's own tracks.
+    let (level, little, steep) = (leaning(0.0), leaning(0.125), leaning(0.26));
+    let height = |track: &Track, distance: f64| track.ground(beside(&level, distance, -35.0), &mut Segment::UNKNOWN.clone()).point.z;
+    for distance in [180.0, 230.0, 280.0, 330.0] {
+        assert!(is_near(height(&level, distance), height(&little, distance), 1e-9));
+    }
+    assert!(height(&steep, 280.0) > height(&level, 280.0) + 1.0);
+}
+
 /// Right at the joints of the segments, from both sides.
 #[test]
 fn segments_join_up() {

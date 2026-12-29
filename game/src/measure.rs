@@ -39,6 +39,7 @@ pub fn measure(
     let mut seen = 0;
 
     let mut views = Vec::new();
+    let mut line = None;
     for view in looks::views_of(options).iter().chain(&looks::shows()).chain(&looks::smoke()) {
         if view.place.is_none() || view.has_three_monitors {
             continue;
@@ -47,6 +48,7 @@ pub fn measure(
             stage.show_track()?;
         }
         let latest = looks::set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
+        stage.set.dashes = looks::dashes_in(view, &mut line, options, &stage.set.track);
         stage.painter.monitors = monitors;
         for _ in 0..WARMING {
             seen = stage.draw(&latest, None, true, 0.0)?.timed_images;
@@ -66,6 +68,7 @@ pub fn measure(
     stage.painter.renew_viewer(&stage.set.info);
     stage.painter.brake(false);
     (stage.set.ghost, stage.set.others, stage.set.shot) = (None, Vec::new(), None);
+    stage.set.dashes = Vec::new();
     let (car, info, track) = (stage.set.car.clone(), stage.set.info.clone(), stage.set.track.clone());
     let mut lap = Lap::begin(&car, &info, &track);
     let mut times = GpuTimes::after(stage.draw(&lap.latest, None, true, 0.0)?.timed_images);

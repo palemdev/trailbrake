@@ -1,7 +1,7 @@
 #!/bin/bash
 # The game's automated check, on an invisible desktop.
 #
-#   game/check.sh                   everything, before a merge
+#   game/check.sh                   everything, as tools/merge does
 #   game/check.sh --release         the same with the lap in real time too, before a release
 #   game/check.sh --no-build [...]  skip `tools/rbuild build` (when the caller just built `//...`)
 #   game/check.sh NAME...           only these parts, without the proofs

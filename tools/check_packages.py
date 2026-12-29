@@ -105,9 +105,11 @@ RULES = [
     ("game/coach", ("game/store", "sim/car_file", "text")),
     # What a setup may change is in the car's file. It has a page, and files of the player's.
     ("game/setups", ("game/menu", "game/store", "sim/car_file", "text")),
+    # The racing line on the road, which is where the opponents drive.
+    ("game/roadline", ("sim/racecraft", "sim/driver", "sim/track", "sim/car_file", "types", *LOWEST)),
     # What the game reads from files: cars and tracks as the physics, the opponents and the picture want them. Only its
     # tests need the menu.
-    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "game/weekend", "sim", "types", *LOWEST)),
+    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/roadline", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "game/weekend", "sim", "types", *LOWEST)),
     # The cameras for who watches a race. Only its tests need a car.
     ("game/spectator", ("game/caption", "game/content", "game/moment", "game/scenery", "game/session", "game/view", "sim/car_file", "sim/sim", "sim/track", *PLAIN)),
     # What drivers and viewers are told, also on a server. It draws nothing: the display and the captions do.

@@ -10,6 +10,7 @@ mod camera;
 mod car;
 mod coupe;
 mod dash;
+mod dashes;
 mod feel;
 mod follow;
 mod ground;
@@ -51,6 +52,7 @@ use screens::{Views, NOWHERE};
 use site::{Footing, Site};
 pub use car::{generated, lit, plain, usual, CarShapes, Livery, Part, Places, FRONT, REAR, ZONES};
 pub use dash::{Display, Sign};
+pub use dashes::Dash;
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
 pub use screens::{Middle, Monitors};
@@ -64,7 +66,7 @@ const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The shapes that the caller has to upload, besides those of the cars and the scenery.
 pub fn world() -> World<Shape> {
-    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land(), puff: traces::puff(), mark: traces::mark() }
+    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land(), puff: traces::puff(), mark: traces::mark(), dash: dashes::shape() }
 }
 
 /// What a picture shows whatever the car and the track are.
@@ -80,6 +82,8 @@ pub struct World<T> {
     /// A piece of smoke, and one of a mark on the road.
     pub puff: T,
     pub mark: T,
+    /// Of the racing line, whose colour is the tint's.
+    pub dash: T,
 }
 
 impl<T> World<T> {
@@ -92,6 +96,7 @@ impl<T> World<T> {
             land: change(self.land)?,
             puff: change(self.puff)?,
             mark: change(self.mark)?,
+            dash: change(self.dash)?,
         })
     }
 }
@@ -199,6 +204,7 @@ pub struct Viewer {
     has_horizon: bool,
     has_motion: bool,
     ghost: Option<Ghost>,
+    dashes: Vec<Dash>,
     others: Vec<Other>,
     /// What driving has left behind.
     puffs: Vec<effects::Seen>,
@@ -244,6 +250,7 @@ impl Viewer {
             has_horizon: false,
             has_motion: true,
             ghost: None,
+            dashes: Vec::new(),
             others: Vec::new(),
             puffs: Vec::new(),
             marks: Vec::new(),
@@ -291,6 +298,11 @@ impl Viewer {
     /// The ghost is there until this is called again.
     pub fn set_ghost(&mut self, ghost: Option<Ghost>) {
         self.ghost = ghost;
+    }
+
+    /// The racing line on the road, from the furthest dash to the nearest, until this is called again. No mirror shows it.
+    pub fn set_dashes(&mut self, dashes: Vec<Dash>) {
+        self.dashes = dashes;
     }
 
     /// What the others look like, from now on. At first they look like the player's car.
@@ -604,6 +616,9 @@ impl Viewer {
         } else {
             self.scenery_draws(&mut draws, views, Some(shadows));
         }
+        // The backend draws ghosts in a row as one, of which only the nearest shows. With the sky between them, one sees the
+        // line through a ghost car.
+        dashes::draws(&mut draws, self.world.dash, &self.dashes, eye.position);
         self.far_draws(&mut draws, eye.position);
         self.see_through_draws(&mut draws, pose, others, views);
         draws

@@ -9,6 +9,7 @@ use crate::options::Options;
 use crate::painter::{graphics, turn_to, Painter};
 use crate::picture;
 use crate::stage::{Set, Stage};
+use content::guide::{dashes_of, line_of_car, Amount, Line};
 use hud::{Race, Rival};
 use math::{vec3, Quat, Vec3, LEFT};
 use session::OtherCar;
@@ -17,7 +18,8 @@ use sim::Observer;
 use tb_backend::Backend;
 use scenery::post_for;
 use tb_types::{ControlInput, Graphics, Lap, LapTime, LapTimes, Plane, Quality, Road, Snapshot, TrackPoint};
-use view::{Angle, Ghost, Shot, Tripod};
+use track::Track;
+use view::{Angle, Dash, Ghost, Shot, Tripod};
 
 const SIZE: (u32, u32) = (640, 360);
 /// Of the picture for three monitors.
@@ -46,6 +48,8 @@ pub struct View {
     speed: f64,
     /// How far a ghost is ahead of the car, and to its left.
     ghost: Option<Place>,
+    /// The racing line is on the road, all of it, at the quickest pace and by `speed`.
+    has_line: bool,
     /// The same for the other cars of a race.
     others: &'static [Place],
     /// Above the ground in m, with the nose up by this angle.
@@ -100,6 +104,7 @@ fn still(name: &'static str) -> View {
         brake: 0.0,
         speed: 0.0,
         ghost: None,
+        has_line: false,
         others: &[],
         jump: None,
         has_display: false,
@@ -221,6 +226,8 @@ fn views() -> Vec<View> {
             ghost: at(0.6, 1.9),
             ..still("ghost_near")
         },
+        // Too fast for the hairpin, so that the line is orange.
+        View { place: at(1965.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 58.0, has_line: true, ..still("line") },
         View { place: at(700.0, 0.0), jump: Some((0.9, 0.1)), speed: 40.0, ..still("jump") },
         View {
             place: at(4100.0, 0.0),
@@ -414,6 +421,7 @@ pub fn draw_all(
         return Err(String::from("the car has no model that can be shown"));
     }
     let mut has_track = false;
+    let mut line = None;
     let garage = &options.garage;
     let stem = garage.stem(options.first_car(&Values::standard()));
     let (views, prefix) = pictures_of(options, stem, garage.stem(COMMON));
@@ -423,6 +431,7 @@ pub fn draw_all(
             has_track = true;
         }
         let latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
+        stage.set.dashes = dashes_in(view, &mut line, options, &stage.set.track);
         stage.painter.hour = options.hour.unwrap_or(view.hour);
         stage.set.resize(if view.has_three_monitors { WIDE } else { size });
         let is_close = matches!(view.camera, Eye::Display);
@@ -432,6 +441,16 @@ pub fn draw_all(
     }
     let errors = stage.close()?;
     Ok(format!("{} pictures in {folder}\nvalidation errors: {errors}", views.len()))
+}
+
+/// The racing line in this view. `line` is read for the first one that has it.
+pub fn dashes_in(view: &View, line: &mut Option<Line>, options: &Options, track: &Track) -> Vec<Dash> {
+    let (true, Some(place), Some(path)) = (view.has_line, view.place, &options.track) else { return Vec::new() };
+    if line.is_none() {
+        *line = line_of_car(options.garage.path(options.first_car(&Values::standard())), path, track.clone());
+    }
+    let Some(line) = line else { return Vec::new() };
+    dashes_of(line, line.pace_for(Some(0.0)), (place.distance, view.speed), Amount::Whole)
 }
 
 /// Turns the camera to the view, and gives the car for it.

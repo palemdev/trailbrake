@@ -112,6 +112,8 @@ pub struct Painter {
     captions: Captions,
     /// Smoke, dust and marks, of all cars on this track.
     effects: Effects,
+    /// For pictures without a drive: all cars look as if their wheels had been locked for a while.
+    pub is_braking: bool,
 }
 
 /// What one frame shows.
@@ -172,6 +174,7 @@ impl Painter {
             quality: Quality::Medium,
             captions: Captions::new(letters),
             effects: Effects::new(),
+            is_braking: false,
         };
         painter.own.set_up(&painter.scenery, &painter.woods, &painter.outline);
         Ok(painter)
@@ -372,8 +375,8 @@ impl Painter {
         let others = seen.others.iter().map(|car| Driven { number: car.number, latest: &car.latest, is_solid: car.solid >= 1.0 });
         let info = look.viewer.car().clone();
         self.effects.go_on(&info, std::iter::once(own).chain(others));
-        if let Ok(mode) = std::env::var("TRIAL_SMOKE") {
-            self.effects = trial(&mode, &info, latest, seen.others);
+        if self.is_braking {
+            self.effects = Effects::as_if_braking(&info, latest, seen.others.iter().map(|car| (car.number, &car.latest)));
         }
         look.viewer.set_effects(&self.effects);
         let (paint, livery) = seen.paints.shown(seen.followed);
@@ -450,32 +453,6 @@ impl Painter {
 /// The numbers of cars that have none of their own.
 const OWN: usize = usize::MAX;
 const GUEST: usize = usize::MAX - 1;
-
-// TRIAL
-fn trial(mode: &str, info: &CarInfo, own: &tb_types::Snapshot, others: &[OtherCar]) -> Effects {
-    let mut effects = Effects::new();
-    let count = if mode == "one" { 0 } else { others.len() };
-    for step in 0..150u64 {
-        let past = (149 - step) as f64 * 0.016;
-        let moved = |car: &tb_types::Snapshot| {
-            let mut car = *car;
-            let velocity = car.body.orientation.rotate(math::FORWARD) * 25.0;
-            car.body.velocity = velocity;
-            car.body.position = car.body.position - velocity * past;
-            car.tick = 1_000_000 + step * 16;
-            for wheel in &mut car.wheels {
-                (wheel.spin, wheel.slip_ratio, wheel.grip_used) = (0.0, -1.0, 10.0);
-                wheel.load = info.front.load_at_rest;
-            }
-            car
-        };
-        let own = moved(own);
-        let rest: Vec<(usize, tb_types::Snapshot)> = others.iter().take(count).map(|car| (car.number, moved(&car.latest))).collect();
-        let first = Driven { number: OWN, latest: &own, is_solid: true };
-        effects.go_on(info, std::iter::once(first).chain(rest.iter().map(|(number, latest)| Driven { number: *number, latest, is_solid: true })));
-    }
-    effects
-}
 
 /// What to paint.
 pub struct Seen<'a> {

@@ -13,6 +13,7 @@ pub use marks::Mark;
 pub use puffs::{Kind, Puff, Seen};
 
 use marks::Marks;
+use math::FORWARD;
 use past::Past;
 use puffs::Puffs;
 use tb_types::{CarInfo, Snapshot, DT};
@@ -50,6 +51,19 @@ impl Effects {
     /// Forgets everything, as another track needs.
     pub fn clear(&mut self) {
         *self = Effects::new();
+    }
+
+    /// What there would be if these cars had come here at 90 km/h with all wheels locked, for pictures without a drive.
+    pub fn as_if_braking<'a>(car: &CarInfo, own: &'a Snapshot, others: impl IntoIterator<Item = (usize, &'a Snapshot)>) -> Effects {
+        const TICKS: u64 = 2400;
+        const STEP: u64 = 16;
+        let cars: Vec<(usize, Snapshot)> = std::iter::once((usize::MAX, own)).chain(others).map(|(number, car)| (number, *car)).collect();
+        let mut effects = Effects::new();
+        for tick in (0..=TICKS).step_by(STEP as usize) {
+            let then: Vec<(usize, Snapshot)> = cars.iter().map(|(number, now)| (*number, locked(car, now, tick, TICKS - tick))).collect();
+            effects.go_on(car, then.iter().map(|(number, latest)| Driven { number: *number, latest, is_solid: true }));
+        }
+        effects
     }
 
     /// Goes on to these snapshots. The first car is the one whose ticks count as the time, and it says when the drive begins
@@ -92,4 +106,17 @@ impl Effects {
     pub fn marks(&self) -> &[Mark] {
         self.marks.all()
     }
+}
+
+/// The car as it was so many ticks `before`, on its way to where it stands now.
+fn locked(car: &CarInfo, now: &Snapshot, tick: u64, before: u64) -> Snapshot {
+    let mut then = Snapshot { tick, epoch: 0, ..*now };
+    then.body.velocity = then.body.orientation.rotate(FORWARD) * 25.0;
+    then.body.position = then.body.position - then.body.velocity * (before as f64 * DT);
+    for i in 0..4 {
+        let load = car.axle_of(i).load_at_rest;
+        let wheel = &mut then.wheels[i];
+        (wheel.spin, wheel.slip_ratio, wheel.slip_tangent, wheel.grip_used, wheel.load) = (0.0, -1.0, 0.0, 8.0, load);
+    }
+    then
 }

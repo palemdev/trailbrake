@@ -179,6 +179,17 @@ fn nothing_goes_across_a_leap() {
     assert!(effects.marks().iter().all(|mark| (mark.ends[1] - mark.ends[0]).length() < 2.0));
 }
 
+/// The pictures without a drive show it as a drive would.
+#[test]
+fn a_made_up_past_ends_where_the_cars_stand() {
+    let (own, mut other) = (rolling(0.0), rolling(0.0));
+    other.body.position = vec3(0.0, 5.0, 0.5);
+    let effects = Effects::as_if_braking(&car(), &own, [(3, &other)]);
+    assert!(effects.puffs().count() > 150);
+    let last = effects.marks().iter().map(|mark| mark.ends[1].x).fold(f64::MIN, f64::max);
+    assert!((0.6..=1.2001).contains(&last), "{last}");
+}
+
 #[test]
 fn numbers_that_make_no_sense_leave_nothing() {
     let mut broken = locked(30.0);

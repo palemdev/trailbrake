@@ -6,19 +6,26 @@ use tb_types::{Draw, Finish, Material, Mesh, Shape};
 
 use super::screens::{Views, NOWHERE};
 
-/// From -1 to 1 to both sides.
+/// Eight corners round a circle of radius 1. Those of a square would cost the graphics card a quarter more, for nothing.
 pub(super) fn puff() -> Shape {
-    square(Material::Glow, -1.0)
+    const OUT: f64 = 1.0824; // so that the circle fits
+    let corner = |i: u32| {
+        let angle = (i as f64 + 0.5) * std::f64::consts::FRAC_PI_4;
+        [OUT * angle.cos(), OUT * angle.sin()]
+    };
+    flat(Material::Glow, &[0, 1, 2, 3, 4, 5, 6, 7].map(corner))
 }
 
 /// From 0 to 1 along the mark, and from -1 to 1 across.
 pub(super) fn mark() -> Shape {
-    square(Material::Rubber, 0.0)
+    flat(Material::Rubber, &[[0.0, -1.0], [1.0, -1.0], [1.0, 1.0], [0.0, 1.0]])
 }
 
-fn square(material: Material, from: f64) -> Shape {
-    let mut shape = Shape { vertices: Vec::new(), indices: vec![0, 1, 2, 0, 2, 3] };
-    for (x, y) in [(from, -1.0), (1.0, -1.0), (1.0, 1.0), (from, 1.0)] {
+/// Its corners go round it.
+fn flat(material: Material, corners: &[[f64; 2]]) -> Shape {
+    let indices = (2..corners.len() as u32).flat_map(|i| [0, i - 1, i]).collect();
+    let mut shape = Shape { vertices: Vec::new(), indices };
+    for &[x, y] in corners {
         let mut vertex = Finish::new(material, [1.0, 1.0, 1.0]).vertex(vec3(x, y, 0.0), UP);
         vertex.place = [x as f32, y as f32];
         shape.vertices.push(vertex);

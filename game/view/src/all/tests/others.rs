@@ -298,3 +298,22 @@ fn every_zone_of_the_paint_has_its_colour() {
         assert!(tints == [of(0.2, 1.0), of(0.9, 0.5), of(0.9, 1.0)], "{i}: {tints:?}");
     }
 }
+
+/// Marks on the road lie below all that one sees through. Smoke comes from the furthest to the nearest, and what is behind
+/// another car comes before its glass.
+#[test]
+fn smoke_and_marks_are_in_the_right_order() {
+    let (mut viewer, own) = stage();
+    let ahead = at(&own, 20.0, 1.0);
+    let effects = effects::Effects::as_if_braking(&car(), &own, [(1, &ahead.latest)]);
+    viewer.set_effects(&effects);
+    viewer.set_others([ahead]);
+    let picture = look(&mut viewer, &own, FRAME);
+    let places = |mesh: Mesh| -> Vec<usize> { (0..picture.draws.len()).filter(|i| picture.draws[*i].mesh == mesh).collect() };
+    let (puffs, marks, glass) = (places(WORLD.puff), places(WORLD.mark), places(OTHER_GLASS)[0]);
+    assert!(puffs.len() > 40 && marks.len() > 20 && marks[marks.len() - 1] < puffs[0].min(glass));
+    assert!(puffs.iter().chain(&marks).all(|i| picture.draws[*i].flags == Draw::GLASS));
+    let far = |i: usize| place_of(&picture.draws[i]).length();
+    assert!(puffs.windows(2).all(|pair| far(pair[0]) >= far(pair[1]) - 1e-4));
+    assert!(puffs.iter().all(|i| (*i < glass) == (far(*i) >= far(glass))));
+}

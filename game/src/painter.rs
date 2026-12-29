@@ -72,6 +72,7 @@ pub struct Painter {
     outline: Vec<Vec3>,
     /// Cameras beside the track.
     posts: Vec<Post>,
+    pools: Option<view::Pools>,
     /// Of every display.
     pub style: Style,
     /// What the player wants to see of the display, and how large it is: 1 as it was made. A headset has another size.
@@ -149,6 +150,7 @@ impl Painter {
             woods: Woods::default(),
             outline: Vec::new(),
             posts: Vec::new(),
+            pools: None,
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
             parts: Parts::ALL,
             size: 1.0,
@@ -202,8 +204,9 @@ impl Painter {
     }
 
     /// The track's picture, the cameras beside it, and points of its centreline for the map. Without any, there is a plane and no map.
-    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, posts: Vec<Post>, outline: Vec<Vec3>) {
+    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, posts: Vec<Post>, pools: Option<view::Pools>, outline: Vec<Vec3>) {
         self.posts = posts;
+        self.pools = pools;
         self.track = Some(track);
         self.scenery = scenery;
         self.woods = woods;
@@ -353,6 +356,7 @@ impl Painter {
         look.viewer.set_head(self.head);
         look.viewer.set_fit(self.fit);
         look.viewer.set_hour(self.hour);
+        look.viewer.set_pools(self.pools);
         look.viewer.set_ghost(seen.ghost.clone());
         look.viewer.set_dashes(seen.dashes.clone());
         let other = |car: &OtherCar| Other {
@@ -552,6 +556,19 @@ pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, us
         _ => (Vec::new(), 0),
     };
     Ok((Looks { has_sheets, kinds }, vertices))
+}
+
+/// The light of the lamps beside the track, in place of the last one's. Where the graphics card can't take it, they light nothing.
+pub fn upload_pools(backend: &mut Backend, pools: Option<scenery::Pools>) -> Result<Option<view::Pools>, String> {
+    let (side, layers, bytes) = pools.as_ref().map_or((0, 0, &[][..]), |pools| (pools.side, 1, &pools.bytes[..]));
+    match backend.set_images(Images::Pools, side, layers, bytes) {
+        Ok(()) => Ok(pools.map(|pools| view::Pools { corner: pools.corner, width: pools.width, colour: pools.colour })),
+        Err(error @ (Error::Limit | Error::Graphics)) => {
+            complain(&format!("the graphics card doesn't take the light of the lamps: {error:?}"));
+            Ok(None)
+        }
+        Err(error) => Err(graphics(error)),
+    }
 }
 
 /// The track's trees. If the graphics card hasn't what they are made of, plain ones join the `pieces` that are still to be

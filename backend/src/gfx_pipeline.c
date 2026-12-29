@@ -156,10 +156,11 @@ static const PipelineDesc PIPELINES[TB_PIPELINE_COUNT] = {
     },
 };
 
-static int32_t create(const PipelineDesc *desc, VkFormat format, VkPipeline *out) {
+static int32_t create(const PipelineDesc *desc, bool is_dark, VkFormat format, VkPipeline *out) {
     const bool has_frag = desc->frag != NO_SHADER, is_map = desc->pass == PASS_MAP;
-    const VkSpecializationMapEntry kind = {.constantID = 0, .offset = 0, .size = sizeof desc->kind};
-    const VkSpecializationInfo special = {1, &kind, sizeof desc->kind, &desc->kind};
+    const uint32_t constants[] = {desc->kind, is_dark ? VK_TRUE : VK_FALSE};
+    const VkSpecializationMapEntry entries[] = {{0, 0, sizeof *constants}, {1, sizeof *constants, sizeof *constants}};
+    const VkSpecializationInfo special = {COUNT(entries), entries, sizeof constants, constants};
     const VkPipelineShaderStageCreateInfo stages[] = {
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -270,16 +271,22 @@ int32_t tb_gfx_pipeline_set_format(VkFormat format) {
         return code;
     }
     // Keep the old pipelines until the new ones exist, so that a failure leaves offscreen images working.
-    VkPipeline pipelines[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE};
+    VkPipeline pipelines[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE}, dark[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE};
     for (uint32_t i = 0; i < TB_PIPELINE_COUNT; i++) {
-        code = create(&PIPELINES[i], format, &pipelines[i]);
+        code = create(&PIPELINES[i], false, format, &pipelines[i]);
+        if (code == TB_OK && PIPELINES[i].frag == TB_SHADER_MESH_FRAG) {
+            code = create(&PIPELINES[i], true, format, &dark[i]);
+        }
         if (code != TB_OK) {
             destroy_pipelines(pipelines);
+            destroy_pipelines(dark);
             return code;
         }
     }
     destroy_pipelines(tb_gfx.pipelines);
+    destroy_pipelines(tb_gfx.dark_pipelines);
     memcpy(tb_gfx.pipelines, pipelines, sizeof pipelines);
+    memcpy(tb_gfx.dark_pipelines, dark, sizeof dark);
     tb_gfx.format = format;
     return TB_OK;
 }
@@ -291,6 +298,7 @@ static int32_t frame_layout_create(void) {
         {TB_IMAGES_BINDING, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {TB_IMAGES_BINDING + 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {TB_IMAGES_BINDING + 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {TB_IMAGES_BINDING + 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
     };
     const VkDescriptorSetLayoutCreateInfo layout = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
@@ -485,6 +493,7 @@ int32_t tb_gfx_pipeline_init(void) {
 
 void tb_gfx_pipeline_shutdown(void) {
     destroy_pipelines(tb_gfx.pipelines);
+    destroy_pipelines(tb_gfx.dark_pipelines);
     tb_gfx.format = VK_FORMAT_UNDEFINED;
     vkDestroyPipelineLayout(tb_gfx.device, tb_gfx.pipeline_layout, NULL);
     vkDestroyDescriptorPool(tb_gfx.device, tb_gfx.frame_pool, NULL);

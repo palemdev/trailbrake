@@ -11,11 +11,13 @@ struct Hour {
 
 /// What the tracks were painted for.
 const AFTERNOON: Hour = Hour { file: "afternoon", name: "Afternoon", hour: 15.0 };
-const HOURS: [Hour; 4] = [
+const HOURS: [Hour; 6] = [
     Hour { file: "morning", name: "Morning", hour: 7.0 },
     Hour { file: "midday", name: "Midday", hour: 12.0 },
     AFTERNOON,
     Hour { file: "evening", name: "Evening", hour: 18.0 },
+    Hour { file: "dusk", name: "Dusk", hour: 19.25 },
+    Hour { file: "night", name: "Night", hour: 23.0 },
 ];
 
 /// The place of `AFTERNOON`.
@@ -27,5 +29,5 @@ pub(super) fn hour_of(option: usize) -> f64 {
 }
 
 /// For the row of `Setting::Hour`.
-pub(super) const FILES: [&str; 4] = [HOURS[0].file, HOURS[1].file, HOURS[2].file, HOURS[3].file];
-pub(super) const NAMES: [&str; 4] = [HOURS[0].name, HOURS[1].name, HOURS[2].name, HOURS[3].name];
+pub(super) const FILES: [&str; 6] = [HOURS[0].file, HOURS[1].file, HOURS[2].file, HOURS[3].file, HOURS[4].file, HOURS[5].file];
+pub(super) const NAMES: [&str; 6] = [HOURS[0].name, HOURS[1].name, HOURS[2].name, HOURS[3].name, HOURS[4].name, HOURS[5].name];

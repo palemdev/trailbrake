@@ -14,6 +14,7 @@ mod harbour;
 mod images;
 mod names;
 mod plots;
+mod pools;
 mod posts;
 mod ribbed;
 mod scene;
@@ -33,6 +34,7 @@ use build::Builder;
 use ground::Stations;
 pub use images::{ImageFile, MOST_BYTES, write_images};
 use math::Vec3;
+pub use pools::Pools;
 pub use posts::{Post, post_for};
 pub use scene::{Scene, read_scene};
 pub use shapes::{DISTANCES, TreeShape, read_trees};
@@ -117,6 +119,11 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     harbour::lamps(track, scene, &mut pieces);
     tell(1.0);
     pieces
+}
+
+/// The light of the lamps beside the track, for the night. `None` if there are none.
+pub fn pools(track: &Track, scene: &Scene) -> Option<Pools> {
+    pools::pools(&track.parts(), scene)
 }
 
 /// Where trees and what grows below them are. Their shapes are from `read_trees`, which has to have `KINDS` of them.

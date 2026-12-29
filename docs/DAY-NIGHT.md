@@ -1,6 +1,6 @@
 # Day and night
 
-Status: a plan of 2026-12-28, which the owner asked for. It rests on a throwaway trial that drew and measured all three tracks by day, in the evening and at night. The owner took the first three decisions in section 8 that day: the whole cycle, a low sun that may stand ahead, and an evening that draws no slower than the afternoon. The other three stand as recommended. **Step 1 is built.** The owner drove with it on 2026-12-29 and likes it. Section 5 says what it found.
+Status: a plan of 2026-12-28, which the owner asked for. It rests on a throwaway trial that drew and measured all three tracks by day, in the evening and at night. The owner took the first three decisions in section 8 that day: the whole cycle, a low sun that may stand ahead, and an evening that draws no slower than the afternoon. The other three stand as recommended. **Step 1 is built.** The owner drove with it on 2026-12-29 and likes it. **Step 2 is built.** The owner drove at night on 2026-12-29 and approved it. Section 5 says what both found.
 
 ## Overview
 
@@ -120,8 +120,8 @@ On the start page, below the track. The picture behind the page shows it at once
 | Midday | 12:00 | |
 | **Afternoon** | 15:00 | As today, and the usual one |
 | Evening | 18:00 | |
-| Dusk | 19:15 | From step 2 on |
-| Night | 23:00 | From step 2 on |
+| Dusk | 19:15 | Since step 2 |
+| Night | 23:00 | Since step 2 |
 
 The game's day is always the same one, in August: the sun rises at about 5:00 and sets at about 19:00. It is quite dark from about 21:15 to 2:45. There are no seasons and no real places' times.
 
@@ -242,13 +242,38 @@ RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. Where there 
 - **No limit for the sun's mirror image was needed.** Kerbs, lines and boards stay clear against the sun in the pictures of all three tracks.
 - **On a server it is 15:00 for all** until step 4, whatever somebody has chosen.
 
+### What step 2 found
+
+RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. The two numbers by day are of two rounds each, in turns with `main` of d4edad01. That has the faster drawing order, so these times are lower than those of step 1:
+
+| Slowest view | Falkenbruchring | Rabenkamm | Möwenkai |
+|---|---|---|---|
+| By day, `main` | 1.90 and 1.90 at 15:00 | 1.78 and 1.91 at 15:00 | 1.77 and 1.77 at 18:00 |
+| By day | 1.96 and 1.90 | 2.25 and 1.73 | 1.77 and 1.78 |
+| Dusk, 19:15 | 2.23 | 1.50 | 0.95 |
+| Night, 23:00 | 1.25 | 1.54 | 0.92 |
+
+The usual image of a lap takes as long as on `main` by day, 0.62 ms on the Falkenbruchring, and 0.42 at night. The Rabenkamm's rounds by day were disturbed, for `main` too: its usual image went from 0.70 to 0.91 ms. The 2.23 at dusk looks like such an outlier: the next slowest view took 1.43 there, and an earlier run gave 1.54.
+
+- **The first headlamps were too short, and cars ahead shone like lamps themselves.** Now each car has a wide low beam and a narrow one for far ahead, which reach 240 m, and nothing gets more than about a third of daylight from all of them together.
+- **The floodlights were first far too bright,** more than daylight. The owner saw it: colours looked bright and mirrored. They have a fifth of that now, colours in the light of lamps are paler, and a test in `game/scenery` holds the limit.
+- **The way between the lamps** shows by the outlines against the sky, which is a little brighter than in reality, and by white lines and kerbs, which throw more of the headlamps' light back.
+- **At dusk** one sees the whole track without lamps, and they are on already.
+- **A car behind lights the road ahead of the player,** but never the inside of the car that one sits in. Without that rule, its light came through the seats onto the dashboard.
+- **The last of the cars that light the road dims** as the next one comes nearer, over 10 m, so that no light goes out at once.
+- **The gauges of the roadster** shine at night. The GT3 and the touring car have a display, which shone already.
+- **Nothing changes by day.** At 15:00 and 18:00 `tools/looks` finds every picture as it was, but for the glass of the floodlights, which no longer mirrors the sky.
+- **The code for lamps cost 0.03 ms by day too,** although it was skipped. So the shader of the world is made twice: by day without that code, and once with it. Each view of an image takes the second if any lamp or star shines there.
+- **The browser demo stays in its afternoon,** without the lamps' map.
+
 ## 6. Checks
 
 | Check | The mistake that it finds | Takes |
 |---|---|---|
 | Unit tests in `game/day` | An hour that jumps at midnight or runs in a pause, a sun that rises in the west, light that jumps between two sets of numbers, 15:00 that isn't today's afternoon | Under 1 s, a guess |
 | Unit tests in `game/view`, beside those of the shadows today | A tall thing whose shadow is cut off at a low sun, steps that shift as the sun turns | Under 1 s, a guess |
-| Three more places in `tools/looks`: low sun (`evening`, there since step 1), night with a field of cars, night in the town | A shader or a material that is wrong only at another hour. The browser's shaders are checked as today. | About 1 s, a guess |
+| Three more places in `tools/looks`: low sun (`evening`), night with cars ahead and behind (`night`), night in the town (`moewenkai_night`) | A shader or a material that is wrong only at another hour. The browser's shaders are checked as today. | About 1 s, a guess |
+| `test_lamps` in the backend, and unit tests in `game/scenery` | Headlamps that light what is behind them or the inside of the own car, a lamps' map that lies the wrong way round or beside its lamps | Under 1 s |
 | Tests in `net/wire` and `net/host`, in what is there | Someone who joins late with another hour, a line in `server.txt` that is ignored | Under 1 s, a guess |
 | `--measure` at 15:00, 18:00, 18:42 and at night, by hand before each merge | An evening slower than the afternoon, or a night over the limit | About 10 s for each hour |
 
@@ -266,7 +291,7 @@ Each gets its mistake planted once. Together they stay far below the 10 s that n
 
 **Not measured:** the RTX 2070, a Mac, VR, 3440x1440, the GT3 and the touring car at another hour, the limits of High, halos and windows, and how long the lamps' map takes as a track loads. The trial had no real motion either: its nine images for the shimmer came from a car that stood still.
 
-The trial's pictures are in `~/.cache/trailbrake/day-night`, `day.png` and `night.png`. Its code is in `~/.local/share/trailbrake-day-night`, 958 MB, and can go once this plan is settled.
+The trial's pictures are in `~/.cache/trailbrake/day-night`, `day.png` and `night.png`.
 
 ## 8. Decisions
 

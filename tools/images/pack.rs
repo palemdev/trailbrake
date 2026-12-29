@@ -76,7 +76,7 @@ fn packed(words: &[String]) -> Result<(), String> {
         let mut image = match kind {
             Images::Colour => surface(layer)?,
             Images::Normal => leanings(&read(layer)?),
-            Images::Sheet => sheet(&read(layer)?),
+            Images::Sheet | Images::Pools => sheet(&read(layer)?),
         };
         if image.side < side || image.side % side != 0 {
             return Err(format!("{layer} is smaller than {side} pixels"));

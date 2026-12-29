@@ -22,17 +22,22 @@ fi
 [ $# -gt 0 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
 
 # To wait for a turn while holding one can block everybody for good: whoever wants to be alone waits for the first
-# turn to end, and the second one waits behind them.
-held=${TRAILBRAKE_OFFSCREEN_TURN:-}
+# turn to end, and the second one waits behind them. The variable has the kind of turn and the folder of the run that
+# holds it. If that folder's lock is free, the run has ended and its turn too.
+held=
+turn=${TRAILBRAKE_OFFSCREEN_TURN:-}
+outer=${turn#*:}
+if [ -d "$outer" ] && ! flock --nonblock "$outer" true; then held=${turn%%:*}; fi
+is_nested=$([ -n "$held" ] && echo 1 || echo 0)
 if [ "$held" = beside ] && [ $is_beside = 0 ]; then
-    echo "offscreen: this runs inside tools/offscreen --beside, so it can't have the graphics card for itself." >&2
-    echo "offscreen: start the outer command without tools/offscreen, or without --beside: $*" >&2
+    echo "offscreen: this runs inside tools/offscreen --beside, so it can't have the graphics card for itself: $*" >&2
+    echo "offscreen: start what called it without tools/offscreen, or without --beside" >&2
     exit 2
 fi
 
 # Who is at the door has the first lock and waits for the second, so that nobody overtakes one who wants to be
 # alone. The second one is shared by all that run beside each other.
-if [ -z "$held" ]; then
+if [ $is_nested = 0 ]; then
     exec 8> /tmp/trailbrake-gpu-door.lock 9> /tmp/trailbrake-gpu.lock
     flock 8
     if [ $is_beside = 0 ]; then
@@ -55,9 +60,10 @@ if [ -z "$held" ]; then
 fi
 
 # A folder whose lock is free is what a killed run left. One gets a name that is looked for
-# here only once it is locked, so none is halfway.
+# here only once it is locked, so none is halfway. Only who is at the door cleans up, since older versions of this
+# script lock theirs a moment after making it, and rely on the door.
 for old in "${XDG_RUNTIME_DIR:?}"/trailbrake-??????; do
-    [ -d "$old" ] || continue
+    [ $is_nested = 0 ] && [ -d "$old" ] || continue
     if flock --nonblock "$old" true; then rm -rf "$old"; fi
 done
 new=$(mktemp -d "${XDG_RUNTIME_DIR:?}/trailbrake-new-XXXXXX")
@@ -113,5 +119,5 @@ export XR_RUNTIME_JSON=/dev/null
 
 status=0
 env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY="$display" SWAYSOCK="$socket" \
-    SDL_VIDEO_DRIVER=wayland TRAILBRAKE_OFFSCREEN_TURN="$held" "$@" 6<&- 7>&- 9>&- || status=$?
+    SDL_VIDEO_DRIVER=wayland TRAILBRAKE_OFFSCREEN_TURN="$held:$folder" "$@" 6<&- 7>&- 9>&- || status=$?
 exit "$status"

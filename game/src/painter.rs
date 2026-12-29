@@ -1,5 +1,6 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
+use effects::{Driven, Effects};
 use caption::{Captions, Choice, Graphic, Story};
 use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Style, Table};
 use math::{UP, Vec3, ZERO};
@@ -109,6 +110,8 @@ pub struct Painter {
     pub quality: Quality,
     /// For viewers of a race.
     captions: Captions,
+    /// Smoke, dust and marks, of all cars on this track.
+    effects: Effects,
 }
 
 /// What one frame shows.
@@ -168,6 +171,7 @@ impl Painter {
             watched: None,
             quality: Quality::Medium,
             captions: Captions::new(letters),
+            effects: Effects::new(),
         };
         painter.own.set_up(&painter.scenery, &painter.woods, &painter.outline);
         Ok(painter)
@@ -208,6 +212,7 @@ impl Painter {
         self.scenery = scenery;
         self.woods = woods;
         self.captions.set_map(&outline);
+        self.effects.clear();
         self.outline = outline;
         self.own.set_up(&self.scenery, &self.woods, &self.outline);
     }
@@ -362,6 +367,15 @@ impl Painter {
         };
         look.viewer.set_others(seen.others.iter().map(other));
         look.viewer.set_rim(seen.rim);
+        let is_there = !seen.watch.as_ref().is_some_and(|watch| watch.is_missing) && self.track.is_some();
+        let own = Driven { number: seen.followed.unwrap_or(if is_guest { GUEST } else { OWN }), latest, is_solid: is_there };
+        let others = seen.others.iter().map(|car| Driven { number: car.number, latest: &car.latest, is_solid: car.solid >= 1.0 });
+        let info = look.viewer.car().clone();
+        self.effects.go_on(&info, std::iter::once(own).chain(others));
+        if let Ok(mode) = std::env::var("TRIAL_SMOKE") {
+            self.effects = trial(&mode, &info, latest, seen.others);
+        }
+        look.viewer.set_effects(&self.effects);
         let (paint, livery) = seen.paints.shown(seen.followed);
         look.viewer.set_livery(paint);
         // A lap's last tick is already at the beginning of the next one.
@@ -431,6 +445,36 @@ impl Painter {
         self.arrangement = self.arranged.map_or(Vec::new(), |(parts, _)| look.hud.arrangement(parts, latest, size));
         Painted { picture, quads }
     }
+}
+
+/// The numbers of cars that have none of their own.
+const OWN: usize = usize::MAX;
+const GUEST: usize = usize::MAX - 1;
+
+// TRIAL
+fn trial(mode: &str, info: &CarInfo, own: &tb_types::Snapshot, others: &[OtherCar]) -> Effects {
+    let mut effects = Effects::new();
+    let count = if mode == "one" { 0 } else { others.len() };
+    for step in 0..150u64 {
+        let past = (149 - step) as f64 * 0.016;
+        let moved = |car: &tb_types::Snapshot| {
+            let mut car = *car;
+            let velocity = car.body.orientation.rotate(math::FORWARD) * 25.0;
+            car.body.velocity = velocity;
+            car.body.position = car.body.position - velocity * past;
+            car.tick = 1_000_000 + step * 16;
+            for wheel in &mut car.wheels {
+                (wheel.spin, wheel.slip_ratio, wheel.grip_used) = (0.0, -1.0, 10.0);
+                wheel.load = info.front.load_at_rest;
+            }
+            car
+        };
+        let own = moved(own);
+        let rest: Vec<(usize, tb_types::Snapshot)> = others.iter().take(count).map(|car| (car.number, moved(&car.latest))).collect();
+        let first = Driven { number: OWN, latest: &own, is_solid: true };
+        effects.go_on(info, std::iter::once(first).chain(rest.iter().map(|(number, latest)| Driven { number: *number, latest, is_solid: true })));
+    }
+    effects
 }
 
 /// What to paint.

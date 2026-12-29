@@ -6,6 +6,7 @@ rattle_library(
     const_eval = True,
     deps = [
         "//game/day",
+        "//game/effects",
         "//sim/math",
         "//types:tb_types",
         "@rattle//library/std",

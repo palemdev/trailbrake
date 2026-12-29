@@ -30,6 +30,7 @@ mod site;
 mod sky;
 #[cfg(test)]
 mod tests;
+mod traces;
 mod wheel;
 mod woods;
 
@@ -63,7 +64,7 @@ const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The shapes that the caller has to upload, besides those of the cars and the scenery.
 pub fn world() -> World<Shape> {
-    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land() }
+    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land(), puff: traces::puff(), mark: traces::mark() }
 }
 
 /// What a picture shows whatever the car and the track are.
@@ -76,6 +77,9 @@ pub struct World<T> {
     pub sky: T,
     /// Around the scenery, up to the horizon.
     pub land: T,
+    /// A piece of smoke, and one of a mark on the road.
+    pub puff: T,
+    pub mark: T,
 }
 
 impl<T> World<T> {
@@ -86,6 +90,8 @@ impl<T> World<T> {
             cone: change(self.cone)?,
             sky: change(self.sky)?,
             land: change(self.land)?,
+            puff: change(self.puff)?,
+            mark: change(self.mark)?,
         })
     }
 }
@@ -178,6 +184,9 @@ pub struct Viewer {
     has_motion: bool,
     ghost: Option<Ghost>,
     others: Vec<Other>,
+    /// What driving has left behind.
+    puffs: Vec<effects::Seen>,
+    marks: Vec<effects::Mark>,
     /// Of all others.
     other_shapes: CarShapes<Mesh>,
     mirror: Option<[u32; 4]>,
@@ -220,6 +229,8 @@ impl Viewer {
             has_motion: true,
             ghost: None,
             others: Vec::new(),
+            puffs: Vec::new(),
+            marks: Vec::new(),
             mirror: None,
             monitors: None,
             head: None,
@@ -275,6 +286,14 @@ impl Viewer {
     pub fn set_others(&mut self, others: impl IntoIterator<Item = Other>) {
         self.others.clear();
         self.others.extend(others);
+    }
+
+    /// Smoke, dust and marks on the road, until this is called again.
+    pub fn set_effects(&mut self, effects: &effects::Effects) {
+        self.puffs.clear();
+        self.puffs.extend(effects.puffs());
+        self.marks.clear();
+        self.marks.extend_from_slice(effects.marks());
     }
 
     /// From now on the pictures have a left and a right side for monitors beside the middle one. The size that `look` gets is
@@ -335,6 +354,10 @@ impl Viewer {
     /// goes by the front wheels.
     pub fn set_rim(&mut self, rim: Option<f64>) {
         self.rim = rim.filter(|rim| rim.is_finite());
+    }
+
+    pub fn car(&self) -> &CarInfo {
+        &self.car
     }
 
     /// Of the car itself, and of its ghost.
@@ -566,7 +589,7 @@ impl Viewer {
             self.scenery_draws(&mut draws, views, Some(shadows));
         }
         self.far_draws(&mut draws, eye.position);
-        self.see_through_draws(&mut draws, pose, others, eye.position);
+        self.see_through_draws(&mut draws, pose, others, views);
         draws
     }
 
@@ -589,11 +612,15 @@ impl Viewer {
     }
 
     /// The ghost, the windscreens and whoever one sees through. The nearer one has to come last.
-    fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], eye: Vec3) {
+    fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], views: &Views) {
+        let eye = views.eye.position;
+        traces::marks(draws, &self.marks, self.world.mark, views);
+        let mut puffs = traces::puffs(&self.puffs, self.world.puff, views);
         let own = (pose.body.position - eye).length();
         // They go from the furthest to the nearest.
         let nearer = others.iter().position(|other| other.distance < own).unwrap_or(others.len());
-        others::see_through_draws(draws, &self.other_shapes, &others[..nearer], eye);
+        others::see_through_draws(draws, &self.other_shapes, &others[..nearer], eye, &mut puffs);
+        traces::beyond(&mut puffs, own, draws);
         let mut ghost = Vec::new();
         let mut is_nearer = false;
         if let Some(Ghost { car, solid }) = &self.ghost {
@@ -612,7 +639,8 @@ impl Viewer {
             car::glass(draws, &self.shapes, pose, 0, eye);
         }
         draws.append(&mut ghost);
-        others::see_through_draws(draws, &self.other_shapes, &others[nearer..], eye);
+        others::see_through_draws(draws, &self.other_shapes, &others[nearer..], eye, &mut puffs);
+        traces::beyond(&mut puffs, 0.0, draws);
     }
 }
 

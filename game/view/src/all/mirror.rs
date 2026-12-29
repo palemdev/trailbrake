@@ -7,7 +7,7 @@ use super::light::{self, Underside};
 use super::screens::Views;
 use super::shadows::Shadows;
 use super::site::Site;
-use super::{body, others, Viewer};
+use super::{body, others, traces, Viewer};
 
 /// The mirror at this place of the picture, and what it shows: the scenery and the others, but neither the car itself nor
 /// the ghost. `shadows` are those of the picture itself, which then has the others and the scenery in it already.
@@ -29,7 +29,10 @@ pub(super) fn reflection<R: Road>(
     others::draws(&mut draws, &viewer.other_shapes, &standing, viewer.quality, eye.position);
     viewer.scenery_draws(&mut draws, &views, None);
     viewer.far_draws(&mut draws, eye.position);
-    others::see_through_draws(&mut draws, &viewer.other_shapes, &standing, eye.position);
+    traces::marks(&mut draws, &viewer.marks, viewer.world.mark, &views);
+    let mut puffs = traces::puffs(&viewer.puffs, viewer.world.puff, &views);
+    others::see_through_draws(&mut draws, &viewer.other_shapes, &standing, eye.position, &mut puffs);
+    traces::beyond(&mut puffs, 0.0, &mut draws);
     views.shared_out(&mut draws);
 
     let (middle, half) = body::underside_of(&viewer.car);

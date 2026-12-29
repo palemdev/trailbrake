@@ -1,0 +1,191 @@
+use super::puffs::Kind;
+use super::{Driven, Effects};
+use math::{vec3, IDENTITY};
+use tb_types::{AidsReport, AxleInfo, Body, CarInfo, ControlInput, Ribs, Snapshot, SurfaceKind, Wheel, DT};
+
+fn car() -> CarInfo {
+    let axle = AxleInfo { position: 1.2, track: 1.5, wheel_radius: 0.3, wheel_width: 0.2, load_at_rest: 2500.0, peak_slip_ratio: 0.1, peak_slip_tangent: 0.1, warm_from: 30.0, warm_to: 80.0 };
+    CarInfo {
+        front: axle,
+        rear: AxleInfo { position: -1.2, ..axle },
+        is_front_driven: false,
+        mass_height: 0.45,
+        length: 3.96,
+        width: 1.74,
+        steering_lock: 0.5,
+        turning_grip: 9.4,
+        turning_grip_by_square: 0.0002,
+        locking_pedal: 0.735,
+        locking_pedal_by_square: 0.0,
+        idle_speed: 90.0,
+        speed_limit: 780.0,
+        peak_torque: 200.0,
+        cylinders: 4,
+        shift_speeds: vec![750.0; 5],
+        gear_ratios: vec![13.5, 9.2, 6.9, 5.4, 4.3, 3.3],
+    }
+}
+
+fn rolling(speed: f64) -> Snapshot {
+    let wheel = Wheel {
+        centre: vec3(1.2, 0.7, -0.2),
+        steer: 0.0,
+        lean: 0.0,
+        spin: speed / 0.3,
+        angle: 0.0,
+        load: 2500.0,
+        slip_ratio: 0.0,
+        slip_tangent: 0.0,
+        grip_used: 0.1,
+        tread_temperature: 50.0,
+        wear: 0.0,
+        condition: 1.0,
+        surface: SurfaceKind::Asphalt,
+        ribs: Ribs::NONE,
+        bumps: 0.0,
+    };
+    Snapshot {
+        tick: 0,
+        epoch: 1,
+        fault: None,
+        body: Body { position: vec3(0.0, 0.0, 0.5), velocity: vec3(speed, 0.0, 0.0), orientation: IDENTITY, angular_velocity: vec3(0.0, 0.0, 0.0) },
+        acceleration: vec3(0.0, 0.0, 9.81),
+        wheels: [wheel; 4],
+        engine_speed: 300.0,
+        engine_torque: 50.0,
+        is_stalled: false,
+        gear: 3,
+        next_gear: 3,
+        control: ControlInput::NONE,
+        aids: AidsReport::NONE,
+        rack_force: 0.0,
+        place: None,
+        last_blow: None,
+        wall_speed: 0.0,
+    }
+}
+
+/// With all wheels locked.
+fn locked(speed: f64) -> Snapshot {
+    let mut car = rolling(speed);
+    for wheel in &mut car.wheels {
+        (wheel.spin, wheel.slip_ratio, wheel.grip_used) = (0.0, -1.0, 8.0);
+    }
+    car
+}
+
+fn on(mut car: Snapshot, surface: SurfaceKind) -> Snapshot {
+    for wheel in &mut car.wheels {
+        wheel.surface = surface;
+    }
+    car
+}
+
+/// Drives straight on like this for so many ticks, with a picture every `step` ticks.
+fn drive(effects: &mut Effects, like: &Snapshot, from: u64, ticks: u64, step: u64) {
+    for i in 0..=ticks / step {
+        let mut now = *like;
+        now.tick = from + i * step;
+        now.body.position = like.body.position + like.body.velocity * (now.tick as f64 * DT);
+        effects.go_on(&car(), [Driven { number: 0, latest: &now, is_solid: true }]);
+    }
+}
+
+fn after(like: &Snapshot, ticks: u64, step: u64) -> Effects {
+    let mut effects = Effects::new();
+    drive(&mut effects, like, 0, ticks, step);
+    effects
+}
+
+fn kinds(effects: &Effects) -> Vec<Kind> {
+    effects.puffs().map(|puff| puff.kind).collect()
+}
+
+#[test]
+fn only_a_tyre_that_slides_smokes_and_marks_the_road() {
+    let free = after(&rolling(40.0), 1000, 16);
+    assert!(kinds(&free).is_empty() && free.marks().is_empty());
+    // At the limit of a corner, where a good driver is all the time.
+    let mut corner = rolling(40.0);
+    for wheel in &mut corner.wheels {
+        (wheel.slip_tangent, wheel.grip_used) = (0.1, 1.0);
+    }
+    let corner = after(&corner, 1000, 16);
+    assert!(kinds(&corner).is_empty() && corner.marks().is_empty());
+    let braking = after(&locked(40.0), 1000, 16);
+    assert!(kinds(&braking).len() > 40 && kinds(&braking).iter().all(|kind| *kind == Kind::Smoke));
+    // Four marks of 40 m, in pieces of 0.5 to 1.2 m.
+    let length: f64 = braking.marks().iter().map(|mark| (mark.ends[1] - mark.ends[0]).length()).sum();
+    assert!((150.0..=160.1).contains(&length), "{length}");
+    for mark in braking.marks() {
+        assert!(mark.ends[0].z.abs() < 1e-9 && mark.side.y > 0.05 && mark.side.y < 0.11 && mark.dark > 0.3);
+    }
+    // Neither does it on its roof or in the air.
+    let mut flying = locked(40.0);
+    for wheel in &mut flying.wheels {
+        wheel.load = 0.0;
+    }
+    let flying = after(&flying, 1000, 16);
+    assert!(kinds(&flying).is_empty() && flying.marks().is_empty());
+}
+
+#[test]
+fn beside_the_road_there_is_dust_and_no_mark() {
+    for (surface, kind) in [(SurfaceKind::Grass, Kind::Dust), (SurfaceKind::Gravel, Kind::Gravel)] {
+        let effects = after(&on(rolling(30.0), surface), 1000, 16);
+        assert!(!kinds(&effects).is_empty() && kinds(&effects).iter().all(|one| *one == kind));
+        assert!(effects.marks().is_empty());
+        assert!(kinds(&after(&on(rolling(2.0), surface), 1000, 16)).is_empty());
+    }
+}
+
+/// Whoever has a slow computer sees as much as the others.
+#[test]
+fn it_goes_by_time_and_not_by_pictures() {
+    let (fast, slow) = (after(&locked(30.0), 1200, 4), after(&locked(30.0), 1200, 40));
+    let (a, b): (Vec<_>, Vec<_>) = (fast.puffs().collect(), slow.puffs().collect());
+    assert!(a.len().abs_diff(b.len()) <= 4 && a.len() > 40, "{} {}", a.len(), b.len());
+    // The same ones at the same places.
+    for one in &a {
+        let same = b.iter().any(|other| other.chance == one.chance && (other.middle - one.middle).length() < 0.05);
+        assert!(same || one.thick < 0.35);
+    }
+}
+
+#[test]
+fn smoke_goes_and_marks_stay_but_neither_grows_without_end() {
+    let mut effects = Effects::new();
+    drive(&mut effects, &locked(30.0), 0, 60_000, 20);
+    assert!(effects.puffs().count() <= 480 && effects.marks().len() == 4000);
+    let still = rolling(0.0);
+    drive(&mut effects, &still, 60_020, 5000, 20);
+    assert!(effects.puffs().count() == 0 && effects.marks().len() == 4000);
+}
+
+/// A reset puts the car somewhere else. No mark may go there, and the smoke is of another time.
+#[test]
+fn nothing_goes_across_a_leap() {
+    let mut effects = after(&locked(30.0), 500, 16);
+    let count = effects.marks().len();
+    let mut elsewhere = Snapshot { epoch: 2, ..locked(30.0) };
+    elsewhere.body.position = vec3(300.0, 50.0, 0.5);
+    drive(&mut effects, &elsewhere, 0, 0, 16);
+    assert!(effects.puffs().count() == 0 && effects.marks().len() == count);
+    drive(&mut effects, &elsewhere, 16, 500, 16);
+    assert!(effects.marks().iter().all(|mark| (mark.ends[1] - mark.ends[0]).length() < 2.0));
+    // The same within an epoch.
+    elsewhere.body.position = vec3(-300.0, 50.0, 0.5);
+    drive(&mut effects, &elsewhere, 516, 500, 16);
+    assert!(effects.marks().iter().all(|mark| (mark.ends[1] - mark.ends[0]).length() < 2.0));
+}
+
+#[test]
+fn numbers_that_make_no_sense_leave_nothing() {
+    let mut broken = locked(30.0);
+    broken.body.velocity.x = f64::NAN;
+    broken.wheels[1].load = f64::INFINITY;
+    broken.wheels[2].grip_used = f64::NAN;
+    let effects = after(&broken, 500, 16);
+    assert!(effects.puffs().all(|puff| puff.middle.is_finite() && puff.radius.is_finite() && puff.thick.is_finite()));
+    assert!(effects.marks().iter().all(|mark| mark.ends[1].is_finite() && mark.dark.is_finite()));
+}

@@ -1947,7 +1947,7 @@ impl<'a> Game<'a> {
         self.guide.choose(self.car, self.options.garage.path(self.car), path, track);
         let Some(place) = reading.latest.place else { return Vec::new() };
         let lap = (reading.latest.epoch, reading.details.laps);
-        self.guide.dashes(amount, lap, place.distance, || self.laps.time_to_beat().map(|ticks| ticks as f64 * DT))
+        self.guide.dashes(amount, lap, (place.distance, reading.latest.body.velocity.length()), || self.laps.time_to_beat().map(|ticks| ticks as f64 * DT))
     }
 
     fn ghost(&self, reading: &Reading, car: Snapshot, there: f64) -> Ghost {

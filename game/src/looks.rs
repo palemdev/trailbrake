@@ -47,7 +47,7 @@ pub struct View {
     speed: f64,
     /// How far a ghost is ahead of the car, and to its left.
     ghost: Option<Place>,
-    /// The racing line is on the road, all of it, at the quickest pace.
+    /// The racing line is on the road, all of it, at the quickest pace and by `speed`.
     has_line: bool,
     /// The same for the other cars of a race.
     others: &'static [Place],
@@ -222,8 +222,8 @@ fn views() -> Vec<View> {
             ghost: at(0.6, 1.9),
             ..still("ghost_near")
         },
-        // From where one brakes into the shade of the trees.
-        View { place: at(1940.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 45.0, has_line: true, ..still("line") },
+        // Too fast for the hairpin, so that the line is orange.
+        View { place: at(1965.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 58.0, has_line: true, ..still("line") },
         View { place: at(700.0, 0.0), jump: Some((0.9, 0.1)), speed: 40.0, ..still("jump") },
         View {
             place: at(4100.0, 0.0),
@@ -418,7 +418,7 @@ pub fn draw_all(
         }
         let place = view.place.filter(|_| view.has_line);
         stage.set.dashes = match (&line, place) {
-            (Some(line), Some(place)) => dashes_of(line, line.pace_for(Some(0.0)), place.distance, Amount::Whole),
+            (Some(line), Some(place)) => dashes_of(line, line.pace_for(Some(0.0)), (place.distance, view.speed), Amount::Whole),
             _ => Vec::new(),
         };
         stage.painter.hour = options.hour.unwrap_or(view.hour);

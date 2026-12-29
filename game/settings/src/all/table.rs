@@ -289,7 +289,7 @@ impl Setting {
                 tab: Tab::Display,
                 name: "racing_line",
                 label: "Racing line",
-                help: "Where the computer drives, on the road. Orange is for braking, and suits the next pace above your best lap. Only for cars and tracks of the game.",
+                help: "Where the computer drives, on the road. Orange means brake, and dark red that you are far too fast. It goes by your speed and your best lap. Only for cars and tracks of the game.",
                 range: Range::Choice { names: &["off", "braking", "whole"], labels: &["Off", "Braking zones", "Whole line"] },
                 default: 0.0,
             },

@@ -2,6 +2,7 @@
 
 use crate::files::{making, Making};
 use crate::racing::{is_practised, read_circuit};
+use driver::Limits;
 use roadline::Line;
 use std::sync::Arc;
 use track::Track;
@@ -44,9 +45,9 @@ impl Guide {
         self.coming = Some(making(move || line_of_car(&car_path, &path, track)));
     }
 
-    /// Where the car is on its way: its epoch, the laps before this one, and the distance along the track. `goal` is the time
+    /// Where the car is on its way: its epoch, the laps before this one, the distance along the track in m, and its speed in m/s. `goal` is the time
     /// in s of the lap that the player drives against, and is asked for only when a lap begins.
-    pub fn dashes(&mut self, amount: Amount, (epoch, laps): (u64, u64), distance: f64, goal: impl FnOnce() -> Option<f64>) -> Vec<Dash> {
+    pub fn dashes(&mut self, amount: Amount, (epoch, laps): (u64, u64), (distance, speed): (f64, f64), goal: impl FnOnce() -> Option<f64>) -> Vec<Dash> {
         if self.coming.as_ref().is_some_and(|coming| coming.is_done()) {
             self.line = self.coming.take().and_then(|made| made.take().ok()).flatten();
             self.lap = None;
@@ -56,7 +57,7 @@ impl Guide {
             self.lap = Some((epoch, laps));
             self.pace = line.pace_for(goal());
         }
-        dashes_of(line, self.pace, distance, amount)
+        dashes_of(line, self.pace, (distance, speed), amount)
     }
 }
 
@@ -65,16 +66,16 @@ pub fn line_of_car(car_path: &str, path: &str, track: Track) -> Option<Line> {
     if !is_practised(path, car_path) {
         return None;
     }
-    let (circuit, _) = read_circuit(Arc::new(track), path, car_path).ok()?;
-    Some(Line::new(&circuit))
+    let (circuit, [_, _, text]) = read_circuit(Arc::new(track), path, car_path).ok()?;
+    Some(Line::new(&circuit, Limits::of(&car_file::parse_car(&text).ok()?)))
 }
 
-/// What somebody at this distance sees of a line, for the picture.
-pub fn dashes_of(line: &Line, pace: usize, distance: f64, amount: Amount) -> Vec<Dash> {
-    let ahead = line.ahead(pace, distance, amount == Amount::Whole).into_iter();
+/// What somebody at this distance and with this speed sees of a line, for the picture.
+pub fn dashes_of(line: &Line, pace: usize, (distance, speed): (f64, f64), amount: Amount) -> Vec<Dash> {
+    let ahead = line.ahead(pace, distance, speed, amount == Amount::Whole).into_iter();
     let dash = |seen: roadline::Seen| {
         let roadline::Dash { position, forward, normal } = seen.dash;
-        Dash { position, forward, normal, brakes: seen.brakes, solid: seen.solid }
+        Dash { position, forward, normal, heat: seen.heat, solid: seen.solid }
     };
     ahead.map(dash).collect()
 }

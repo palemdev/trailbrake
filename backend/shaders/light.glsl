@@ -37,6 +37,9 @@ layout(set = 1, binding = 3) uniform sampler2DArray leanings;
 layout(set = 1, binding = 4) uniform sampler2DArray sheets;
 layout(set = 1, binding = 5) uniform sampler2DArray lamp_map;
 
+// Whether anything shines in the dark. By day the shader is made without all that, since even a branch that isn't taken costs time.
+layout(constant_id = 1) const bool IS_DARK = true;
+
 float square(float x) {
     return x * x;
 }
@@ -98,7 +101,7 @@ vec3 clouded(vec3 colour, vec3 direction, int octaves) {
 // `pixel` is how far the directions of neighbouring pixels are apart.
 vec3 stars(vec3 direction, float pixel) {
     const float CELLS = 170.0, FEW = 0.993;
-    if (frame.pool_place.w <= 0.0 || direction.z <= 0.0) {
+    if (!IS_DARK || frame.pool_place.w <= 0.0 || direction.z <= 0.0) {
         return vec3(0.0);
     }
     vec3 at = direction * CELLS, corner = floor(at);
@@ -297,6 +300,9 @@ float beam(float aside, float up) {
 // to where light comes from, as road markings do.
 vec3 lamplight(vec3 place, vec3 normal, float back) {
     vec3 sum = vec3(0.0);
+    if (!IS_DARK) {
+        return sum;
+    }
     if (frame.lamps.x + frame.lamps.y + frame.lamps.z + frame.lamps.w > 0.0) {
         for (int car = 0; car < 4; car++) {
             if (frame.lamps[car] <= 0.0) {

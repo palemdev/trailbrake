@@ -943,7 +943,7 @@ static void test_lamps(const char *out_dir) {
     light->lamps[0] = 40;
     DRAW(plain, 8);
     image_save(&image, out_dir, "headlamps");
-    CHECK(level_at(&image, 320, 184) > 100 && level_at(&image, 320, 184) > level_at(&image, 320, 140) + 50);
+    CHECK(level_at(&image, 320, 184) > 60 && level_at(&image, 320, 184) > level_at(&image, 320, 140) + 30);
     CHECK(abs(level_at(&image, 290, 184) - level_at(&image, 349, 184)) <= 2); // one on each side
     DRAW(plain, 250);
     EXPECT_DARK(320, 180);

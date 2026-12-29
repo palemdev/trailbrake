@@ -134,7 +134,8 @@ pub(super) fn undersides(own: Underside, car: &CarInfo, others: &[Standing], qua
 /// parts almost everywhere. Those are what a field of cars costs most in the shadow maps.
 pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[Standing], quality: Quality, has_tail_lamps: bool, eye: Vec3) {
     let mut cars = Vec::with_capacity(others.len());
-    for other in others.iter().filter(|other| other.solid == 1.0) {
+    // They go from the furthest to the nearest, but what is near hides the rest.
+    for other in others.iter().rev().filter(|other| other.solid == 1.0) {
         let Standing { flags, livery, is_far, .. } = *other;
         let small = if quality == Quality::Low { flags & NOWHERE } else { flags };
         let look = Look { flags, small, driver: small, tint: WHITE, livery, is_far, rim: None, has_tail_lamps };

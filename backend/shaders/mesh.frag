@@ -124,7 +124,7 @@ void main() {
         float sun = sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x));
         light = lit(Surface(normal, -direction, own, open, sun, look, dot(across, across) + dot(down, down)));
         light += by_lamp(own) * (1.0 - look.metal) * lamplight(place, normal, thrown_back(kind));
-        if (kind == TB_MATERIAL_LANTERN) {
+        if (IS_DARK && kind == TB_MATERIAL_LANTERN) {
             // It outshines the light on it.
             light += own * mix(vec3(1.0), vec3(1.0, 0.66, 0.34), on_sheet.y) * (frame.pools.w * (on_sheet.x > 0.0 ? on_sheet.x : 1.0));
         }

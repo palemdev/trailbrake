@@ -8,7 +8,7 @@ use input::Devices;
 use scenery::{Piece, Post};
 use std::time::Instant;
 use tb_backend::Backend;
-use tb_types::{Camera, Event, Headset, Mirror, Scene};
+use tb_types::{Camera, Event, Headset, Mirror, Scene, Weather};
 use view::{Middle, Placed, Woods};
 
 /// Which share of the time from one image to the next goes into uploads. With more, some images come late, and the line
@@ -113,9 +113,9 @@ pub fn facts(name: &str, preview: Preview) -> Facts {
 }
 
 /// Reads the track before the window opens, and begins with its picture.
-pub fn start(path: &str, images: &str) -> Result<Begun, String> {
+pub fn start(path: &str, cars: &str, weather: Weather, images: &str) -> Result<Begun, String> {
     let progress = Progress::new();
-    Ok((files::start_building(files::read_track(path)?, LooksFrom::Folder(String::from(images)), &progress), progress))
+    Ok((files::start_building(files::read_track(path, cars, weather)?, LooksFrom::Folder(String::from(images)), &progress), progress))
 }
 
 /// Those of the window meanwhile.

@@ -8,7 +8,7 @@ use model::{mirrored, Model};
 use std::io::ErrorKind;
 use std::sync::Arc;
 use tb_types::{CarInfo, Shape};
-use view::{Display, Part, Places, FRONT, REAR};
+use view::{with_tread, Display, Part, Places, FRONT, REAR};
 
 /// For cars that have none of their own.
 const COMMON: &str = "roadster.model";
@@ -55,7 +55,7 @@ impl Body {
 
     pub fn shapes(&self, info: &CarInfo) -> view::CarShapes<Shape> {
         match &self.model {
-            Some(model) => shapes_of(model),
+            Some(model) => shapes_of(model, info),
             None => view::generated(info),
         }
     }
@@ -150,7 +150,7 @@ impl Models {
 }
 
 /// The model has only left wheels.
-fn shapes_of(model: &Model) -> view::CarShapes<Shape> {
+fn shapes_of(model: &Model, info: &CarInfo) -> view::CarShapes<Shape> {
     let parts = &model.parts;
     let mut pieces = vec![
         (Part::Body, parts.body.clone()),
@@ -168,12 +168,12 @@ fn shapes_of(model: &Model) -> view::CarShapes<Shape> {
     if !model.paint.driver.indices.is_empty() {
         pieces.push((Part::DriverLivery, model.paint.driver.clone()));
     }
-    for (wheel, axle) in [(&parts.front, FRONT), (&parts.rear, REAR)] {
+    for (wheel, axle, of_car) in [(&parts.front, FRONT, &info.front), (&parts.rear, REAR, &info.rear)] {
         // Left and right take turns in the order of the wheels.
         let (left, right) = ([axle[0], false, axle[2], false], [false, axle[1], false, axle[3]]);
-        for shape in [&wheel.tyre, &wheel.rim] {
-            pieces.push((Part::Wheels(left), shape.clone()));
-            pieces.push((Part::Wheels(right), mirrored(shape)));
+        for shape in [with_tread(wheel.tyre.clone(), info, of_car), wheel.rim.clone()] {
+            pieces.push((Part::Wheels(right), mirrored(&shape)));
+            pieces.push((Part::Wheels(left), shape));
         }
         pieces.push((Part::Calipers(left), wheel.caliper.clone()));
         pieces.push((Part::Calipers(right), mirrored(&wheel.caliper)));

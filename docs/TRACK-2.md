@@ -230,7 +230,7 @@ What one sees is as for the car, whose pattern is in `main`:
 - **The car stays.** If only the roadster has a practised line on the new track, the opponents drive that one. If there is no line at all, "Race" is greyed out with the reason, and one drives alone. The Rabenkamm has one for each car since step 4.
 - **"Drive" waits also on the pages of the settings.** P there used to begin a drive in the old car while another was on its way. If the track can't be had, no drive begins by itself.
 - **On a server** nothing is new. One that has another track refuses the player as before, until step 5.
-- **A track of `--track` is offered too,** under the name of its file. It never gets into the settings.
+- **A track of `--track` is offered too,** under the name that the file gives it. It never gets into the settings.
 - **The row isn't there** if there is only one track to choose, so players saw nothing of it before the Rabenkamm was ready.
 - **Eleven changes back and forth** went well, and the memory didn't grow. The graphics card has room for 4096 meshes and each track takes 700 to 1000, so without giving them back, the fifth would have failed.
 

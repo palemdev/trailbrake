@@ -29,8 +29,8 @@ fn rubber() -> MagicFormula {
 }
 
 /// 1000 kg evenly on four wheels with a friction of 1, without lean, drag or a differential.
-fn plain(tyre: &MagicFormula, height: f64) -> Whole<'_> {
-    let axle = || Axle { tyre, load: 4905.0, downforce: 0.0, radius: 0.3, track: 1.5, shifted: 0.0 };
+fn plain(tyre: &MagicFormula, height: f64) -> Whole {
+    let axle = || Axle { tyre: *tyre, load: 4905.0, downforce: 0.0, radius: 0.3, track: 1.5, shifted: 0.0 };
     Whole {
         is_front_driven: false,
         mass: 1000.0,

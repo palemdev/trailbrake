@@ -3,7 +3,7 @@
 //! To add a setting, add it to `Setting` and to `Setting::ALL`, and give it a row here. Then it is in the file, on its page
 //! and has a default. A name in the file never gets another meaning: what means something else needs a new name.
 
-use super::{cars, hours, liveries, tracks};
+use super::{cars, hours, liveries, tracks, weathers};
 
 /// Something with one number: 0 or 1 for a switch, a place in a list for a choice, and percent or a measure for a slider.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -13,6 +13,8 @@ pub enum Setting {
     Track,
     /// `Values::hour` says what is chosen.
     Hour,
+    /// `Values::weather` says what is chosen.
+    Weather,
     /// Whether somebody has driven once. It is on no page.
     HasDriven,
     Abs,
@@ -81,7 +83,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 53;
+pub(super) const COUNT: usize = 54;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -90,6 +92,7 @@ impl Setting {
         Setting::Livery,
         Setting::Track,
         Setting::Hour,
+        Setting::Weather,
         Setting::HasDriven,
         Setting::Abs,
         Setting::TractionControl,
@@ -189,6 +192,14 @@ impl Setting {
                 help: "Only the light changes. Grip, best times and opponents stay the same. On a server it is always afternoon.",
                 range: Range::Choice { names: &hours::FILES, labels: &hours::NAMES },
                 default: hours::USUAL,
+            },
+            Setting::Weather => Row {
+                tab: Tab::Start,
+                name: "weather",
+                label: "Weather",
+                help: "A wet road is slippery, most of all in its pools. Each weather has best times of its own. Races are only in the dry for now.",
+                range: Range::Choice { names: &weathers::FILES, labels: &weathers::NAMES },
+                default: 0.0,
             },
             Setting::HasDriven => Row {
                 tab: Tab::Start,
@@ -300,7 +311,7 @@ impl Setting {
                 tab: Tab::Display,
                 name: "racing_line",
                 label: "Racing line",
-                help: "Where the computer drives, on the road. Orange means brake, and dark red that you are far too fast. It goes by your speed and your best lap. Only for cars and tracks of the game.",
+                help: "Where the computer drives, on the road. Orange means brake, and dark red that you are far too fast. It goes by your speed, your best lap and the weather, but knows no pools. Only where the computer has practised with your car.",
                 range: Range::Choice { names: &["off", "braking", "whole"], labels: &["Off", "Braking zones", "Whole line"] },
                 default: 0.0,
             },

@@ -1,6 +1,6 @@
 //! The loop of the main thread, which owns the window. The car runs on the thread of `session`.
 
-use crate::files::{self, Built, LooksFrom, stem, NewCar, NewTrack, Preview, Progress};
+use crate::files::{self, BareCar, Built, LooksFrom, stem, NewCar, NewTrack, Preview, Progress};
 use crate::game::{new_tyres, Game, Kept};
 use crate::headset::{self, Headset, Turn};
 use crate::loading::{self, Begun, Frames, Loaded, MADE};
@@ -31,7 +31,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use store::Store;
 use tb_backend::{Backend, Config, Error, Frame, MouseMode};
-use tb_types::{Command, Event, Phase, Plane, Scene};
+use tb_types::{Command, Event, Phase, Plane, Scene, Weather};
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
@@ -128,12 +128,16 @@ fn driven(
     let curtain = Curtain::new(round.painter.letters(), begins_there && !is_test);
     let mut frames = Frames::new(monitors::of(kept.settings.present(), options).is_some(), curtain);
     if let Some((making, progress)) = track {
-        let name = options.track_number().map_or("", |number| options.tracks.name(number));
+        let number = options.track_number().unwrap_or(COMMON);
+        let name = options.tracks.name(number);
+        options.tracks.doubt(number, &kept.store);
         // The backend tells of each gamepad once, and that is now.
         let loaded = match frames.wait(backend, &mut devices, making, &progress, name)? {
             Some(built) => loading::load(backend, &mut devices, &mut frames, built, None, None)?,
             None => None,
         };
+        // Also if the player closes the window meanwhile, which is no fault of the track.
+        options.tracks.trust(number, &kept.store);
         let loaded = if loaded.is_some() && frames.finish(backend, &mut devices)? { loaded } else { None };
         let Some(loaded) = loaded else {
             return Ok(String::from("closed while loading"));
@@ -152,9 +156,13 @@ fn driven(
     if options.join.is_some() {
         kept.servers.wait(&kept.store, Duration::from_millis(SERVERS_MS));
     }
+    // For the same track in another weather.
+    let mut here = round.track.as_ref().map(|track| track.in_weather(options.weather));
     let mut timing = Timing::NONE;
     let mut paths = Vec::new();
     let mut count = 0;
+    // What the game before still had to say, on the display that they share.
+    let mut told = None;
     let body = loop {
         let is_first = count == 0;
         let waits = !is_first || begins_there;
@@ -168,6 +176,9 @@ fn driven(
         }
         let present = round.track.as_ref().map(|track| track.preview.clone());
         let mut game = new_game(options, round, kept, is_paused)?;
+        if let Some(before) = told.take() {
+            game.go_on_telling(before);
+        }
         if let Some(is_fullscreen) = frames.fullscreen {
             game.notice_fullscreen(is_fullscreen);
         }
@@ -200,7 +211,7 @@ fn driven(
             if has_gauges { "on the screen" } else { "only in the car" }
         );
         pages.leave_track(&game);
-        let left = game.leave(matches!(outcome, Ok(Over::Track(..))));
+        let left = game.leave(matches!(outcome, Ok(Over::Track(..) | Over::Weather(..))));
         kept = left.kept;
         timing = timing.and(left.timing);
         paths.extend(left.paths);
@@ -211,10 +222,20 @@ fn driven(
                 Next { backend, options, devices, kept: &mut kept, frames: &mut frames, looks }
                     .round(left.painter, (left.car, left.base), number, built)
             }
+            (Ok(Over::Weather(weather, car)), _) => {
+                options.weather = weather;
+                // What happened while the first track loaded is over.
+                frames.begin_again(monitors::of(kept.settings.present(), options).is_some());
+                told = Some(left.notice);
+                in_weather(backend, options, &kept, left.painter, (left.car, left.base), &here, car).map(Some)
+            }
             (outcome, _) => outcome.map(|_| None),
         };
         match next {
-            Ok(Some(next)) => round = next,
+            Ok(Some(next)) => {
+                here = next.track.as_ref().map(|track| track.in_weather(options.weather));
+                round = next;
+            }
             Ok(None) => {
                 kept.finish();
                 break body;
@@ -277,17 +298,17 @@ impl Round {
 fn new_game<'a>(options: &'a Options, round: Round, kept: Kept, is_paused: bool) -> Result<Game<'a>, String> {
     let Round { of_run, base, own, number, mut setups, painter, track, complaint } = round;
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
-    let mut label = Label { track: TrackFile::none(), track_name: track_name.clone(), program: options.name.clone() };
+    let mut label = Label { track: TrackFile::none(), weather: options.weather, track_name: track_name.clone(), program: options.name.clone() };
     let mut road = None;
     let corners = track.as_ref().map_or(Vec::new(), |track| track.preview.corners.clone());
     if let Some(track) = &track {
-        road = Some(Road { name: track_name, number: track.number, length: track.track.info().length });
+        road = Some(Road { name: track_name, number: track.number, length: track.track.info().length, weather: options.weather });
         label.track = track.file.clone();
     }
     let new_tyres = new_tyres(kept.settings.present());
     let way = kept.wheel.way();
     let (tape, writer) = recording::start(&options.recordings, label.clone());
-    let Worn { car, file, info } = first(own, &mut setups, &kept.store);
+    let Worn { car, file, info } = first(own, options.weather, &mut setups, &kept.store);
     let session = match track {
         Some(track) => first_session(options, car, file, new_tyres, track.track, tape, way, is_paused),
         None => first_session(options, car, file, new_tyres, Plane::FLAT, tape, way, is_paused),
@@ -301,10 +322,29 @@ fn new_game<'a>(options: &'a Options, round: Round, kept: Kept, is_paused: bool)
         info: info.clone(),
         setup: setups.dressed().setup,
     };
-    let laps = Laps::new(road, Arc::new(own), sim::PHYSICS, &options.name);
+    let laps = Laps::new(road, Arc::new(own), sim::physics(options.weather), &options.name);
     let mut game = Game::new(options, (of_run, base), session, label, painter, info, laps, writer, setups, kept, complaint);
     game.corners = corners;
     Ok(game)
+}
+
+/// The same car on the same track in the options' weather. The graphics card has both already.
+fn in_weather(
+    backend: &mut Backend,
+    options: &Options,
+    kept: &Kept,
+    mut painter: Painter,
+    (of_run, base): (usize, usize),
+    here: &Option<NewTrack>,
+    car: BareCar,
+) -> Result<Round, String> {
+    let track = here.as_ref().ok_or("there is no track for a weather")?.in_weather(options.weather);
+    painter.renew(backend, track.track.clone())?;
+    say(&format!("weather: {}", options.weather.name()));
+    let BareCar { car, number, file, text, info } = car;
+    let setups = Setups::new(options.garage.stem(of_run), &text, &kept.store)?;
+    painter.renew_viewer(&info);
+    Ok(Round { of_run, base, own: Worn { car, file, info }, number, setups, painter, track: Some(track), complaint: None })
 }
 
 /// The way from one track to the next.
@@ -325,6 +365,8 @@ impl Next<'_> {
         let common = painter.give_back(self.backend)?;
         let mut complaint = None;
         self.options.set_track(number);
+        // It was read for the one that the player has chosen.
+        self.options.weather = tb_types::Road::weather(&built.track.track);
         let failing = self.options.failing_track;
         let loaded = match self.load(built, failing) {
             Ok(loaded) => loaded,
@@ -334,7 +376,7 @@ impl Next<'_> {
                 complaint = Some(format!("{} can't be shown, so this is {}", tracks.name(number), tracks.name(before)));
                 let looks = LooksFrom::Card { has_woods: self.looks.has_woods() };
                 let progress = Progress::new();
-                let making = files::start_track(tracks.path(before), looks, &progress);
+                let making = files::start_track(tracks.path(before), &self.options.cars, self.options.weather, looks, &progress);
                 let name = String::from(tracks.name(before));
                 self.options.set_track(before);
                 match self.frames.wait(self.backend, self.devices, making, &progress, &name)? {
@@ -348,7 +390,7 @@ impl Next<'_> {
         };
         // Where a server drives is no choice of the player's.
         if complaint.is_none() && self.kept.joins.is_none() {
-            self.options.tracks.remember(number, &mut self.kept.settings);
+            self.options.tracks.remember(number, &mut self.kept.settings, &self.kept.store);
         }
         say(&format!("track: {}, {} meshes", self.options.track.as_deref().map_or("", stem), loaded.scenery.len()));
         let (of_run, car, other) = car_or_common(self.options, cars.0, &mut self.kept.settings, true)?;
@@ -410,6 +452,8 @@ enum Over {
     End,
     /// The player has chosen another track, or joins a server that has another one. By its number in `Tracks`.
     Track(usize, Built),
+    /// Another weather, with the car on the tyres for it.
+    Weather(Weather, BareCar),
 }
 
 impl Run<'_, '_> {
@@ -478,6 +522,12 @@ impl Run<'_, '_> {
                     Some((number, Some(built))) => return Ok(Over::Track(number, built)),
                     Some((_, None)) => self.pages.forget_drive(),
                     None => {}
+                }
+            }
+
+            if self.may_change_track() {
+                if let Some((weather, car)) = self.game.take_weather() {
+                    return Ok(Over::Weather(weather, car));
                 }
             }
 
@@ -677,7 +727,7 @@ impl Run<'_, '_> {
         let painted = self.paint(&reading, &shown, 0.0, (WIDTH, HEIGHT));
         let mut rgba = vec![0u8; (WIDTH * HEIGHT * 4) as usize];
         backend.draw_offscreen(WIDTH, HEIGHT, &scene_of(&painted), &mut rgba).map_err(graphics)?;
-        picture::write(path, WIDTH, HEIGHT, &rgba)
+        content::pictures::write(path, WIDTH, HEIGHT, &rgba)
     }
 }
 

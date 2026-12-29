@@ -246,12 +246,14 @@ fn other_formats_are_refused() {
     };
     assert!(with(0, b'X') == OpenError::NotARecording);
     assert!(with(4, 1) == OpenError::OtherVersion(1));
-    assert!(with(5, 1) == OpenError::OtherVersion(260));
-    assert!(with(6, file[6] ^ 1) == OpenError::OtherPhysics && with(14, file[14] ^ 1) == OpenError::OtherFields);
+    assert!(with(5, 1) == OpenError::OtherVersion(261));
+    // The physics of the wet are others, and there is no fourth weather.
+    assert!(with(6, 2) == OpenError::OtherPhysics && with(6, 3) == OpenError::Damaged);
+    assert!(with(7, file[7] ^ 1) == OpenError::OtherPhysics && with(15, file[15] ^ 1) == OpenError::OtherFields);
     // The car's hash, the highest byte of its text's length, its text, and what follows it: the track's hash and its
     // name's length, and the program's name with a letter that isn't UTF-8.
-    let track = 34 + car_file().text().len();
-    for at in [22, 33, 34, track, track + 8, track + 16] {
+    let track = 35 + car_file().text().len();
+    for at in [23, 34, 35, track, track + 8, track + 16] {
         assert!(with(at, 0xff) == OpenError::Damaged);
     }
     assert!(Recording::open(Vec::new()).err() == Some(OpenError::NotARecording));

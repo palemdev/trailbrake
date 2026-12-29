@@ -78,6 +78,10 @@ static void block_fill(TbContext *context, TbView view, const TbLight *light, co
     copy_colour(block.eye, light->eye);
     copy_colour(block.land, light->land);
     copy_colour(block.clouds, light->clouds);
+    block.wet[0] = light->wetness;
+    block.wet[1] = light->veil;
+    memcpy(block.puddles, light->puddles, sizeof block.puddles);
+    memcpy(block.puddle_depths, light->puddle_depths, sizeof block.puddle_depths);
     memcpy(block.lamps, light->lamps, sizeof block.lamps);
     copy_colour(block.pools, light->pools);
     block.pools[3] = light->shine;

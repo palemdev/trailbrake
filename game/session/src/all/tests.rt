@@ -19,7 +19,7 @@ use tb_types::{
 };
 use timing::Splits;
 use trace::{Recorder, Sample};
-use tyre::{MagicFormula, Rubber, Tread};
+use tyre::{MagicFormula, Rubber, Tread, Water};
 
 mod online;
 mod lesson;
@@ -133,6 +133,8 @@ fn car() -> Car {
             traction_control: Slips { slip: 0.14, slip_turning: 0.085 },
             first_apart: 0.15,
         },
+        water: Water::DRY_TYRE,
+        rain_tyres: None,
         rubber: Rubber {
             reference: Tread { surface: 45.0, core: 55.0, wear: 0.0 },
             start_surface: 45.0,
@@ -686,7 +688,7 @@ impl Road for Ring {
     fn ground(&self, point: Vec3, near: &mut Segment) -> Ground {
         let mut ground = Plane::FLAT.ground(point, near);
         if self.place_of(point).offset.abs() > HALF_WIDTH {
-            ground.surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.05 };
+            ground.surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.05, water: 0.0 };
         }
         ground
     }

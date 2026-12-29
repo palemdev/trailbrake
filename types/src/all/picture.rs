@@ -314,6 +314,15 @@ pub struct Light {
     pub land: [f32; 3],
     /// The sun's light on clouds, which have it for longer than the ground. If it is black, there are no clouds.
     pub clouds: [f32; 3],
+    /// Of the ground: 0 is dry, and 1 as it is in steady rain.
+    pub wetness: f32,
+    /// How much of the hills and forests further away than 1500 m haze hides, 0 to 1.
+    pub veil: f32,
+    /// Water that stands on the road, each an ellipse: how far along the road its middle is and how far to the left, as in
+    /// `Vertex::place` of the road, and half its length and width, all in m.
+    pub puddles: [[f32; 4]; Light::PUDDLES],
+    /// In the middle of each in mm. The first one without any ends the list.
+    pub puddle_depths: [f32; Light::PUDDLES],
     /// How bright the headlamps of each of `cars` are. 0 is off.
     pub lamps: [f32; Light::CARS],
     /// What a level surface gets where `Images::Pools` is white.
@@ -337,6 +346,8 @@ impl Light {
     pub const CABIN: usize = 3;
     /// How many cars can have a dark place below them.
     pub const CARS: usize = 4;
+    /// How many pools of water can show.
+    pub const PUDDLES: usize = 8;
 
     /// For a picture without a world.
     pub const NONE: Light = Light {
@@ -357,6 +368,10 @@ impl Light {
         car_sizes: [[0.0; 3]; Light::CARS],
         land: [1.0; 3],
         clouds: [0.0; 3],
+        wetness: 0.0,
+        veil: 0.0,
+        puddles: [[0.0; 4]; Light::PUDDLES],
+        puddle_depths: [0.0; Light::PUDDLES],
         lamps: [0.0; Light::CARS],
         pools: [0.0; 3],
         pool_place: [0.0; 3],

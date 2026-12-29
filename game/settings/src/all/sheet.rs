@@ -253,6 +253,16 @@ pub fn hour_item(id: Id, settings: &Settings) -> Item {
     Item { second: None, ..item(id, Setting::Hour, settings) }
 }
 
+/// The weather, in the same way. `at` is the one of this run, which an option may have given.
+pub fn weather_item(id: Id, settings: &Settings, at: usize) -> Item {
+    let item = item(id, Setting::Weather, settings);
+    let kind = match item.kind {
+        Kind::Choice { options, .. } => Kind::Choice { options, at },
+        kind => kind,
+    };
+    Item { second: None, kind, ..item }
+}
+
 /// The measures of three monitors, in the same way.
 pub fn monitor_items(settings: &Settings) -> Vec<Item> {
     let mut items = Vec::new();

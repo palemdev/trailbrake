@@ -1,4 +1,4 @@
-use super::{digest, read, read_leniently, with_number, Lenient, Reader, Row, TextError, Writer};
+use super::{digest, read, read_leniently, with_number, without_section, Lenient, Reader, Row, TextError, Writer};
 
 const VALID: &str = "\
 # A circuit.
@@ -274,6 +274,14 @@ fn reads_long_tables() {
     }
     let rows = read(&text, |reader| reader.rows("centreline", ["x", "y", "width"])).unwrap();
     assert!(rows.len() == 20_000 && rows[19_999] == Row { line: 20_002, values: [19_999.0, 9999.5, 12.0] });
+}
+
+#[test]
+fn without_a_new_section_a_file_is_the_old_one() {
+    let old = "[a]\nx = 1\n\n# Of b.\n[b]\ny = 2\n";
+    let amid = "[a]\nx = 1\n\n[new]\n# Of new.\nz = 3\n\n# Of b.\n[b]\ny = 2\n";
+    assert!(without_section(amid, "new") == old && without_section(&format!("{old}\n[new]\nz = 3\n"), "new") == old);
+    assert!(without_section(old, "new") == old && without_section("", "new").is_empty());
 }
 
 #[test]

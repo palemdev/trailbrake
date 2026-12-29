@@ -29,7 +29,7 @@ pub fn practise<L: Layout>(car: &Car, layout: &L, style: &Style, pedals: Pedals,
     let car = if car.held.is_none() { &held } else { car };
     let inside = 0.5 * car.body.width - 0.25 * (car.chassis.front.track + car.chassis.rear.track);
     let course = course(layout, style, inside);
-    let limits = Limits::of(car);
+    let limits = Limits::in_weather(car, layout.weather());
     let first = Plan::new(&course, &limits, style);
     let mut result = Practised { course, limits, plan: first.clone(), first, laps: Vec::new() };
     if !wants_practice {

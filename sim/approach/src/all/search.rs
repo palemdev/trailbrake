@@ -4,7 +4,7 @@ use driver::{Driver, Hands, Limits, Plan};
 use math::clamp;
 use racecraft::Circuit;
 use sim::{Car, Observer, State};
-use tb_types::{ControlInput, Snapshot, SurfaceKind, DT};
+use tb_types::{ControlInput, Road, Snapshot, SurfaceKind, DT};
 use track::Track;
 
 use super::changed::{Change, COMES, LEAD};
@@ -230,7 +230,7 @@ impl Aim {
 /// The way to a wish. This takes a tenth of a second for each lap of the track and the same for the tries, or so.
 /// `circuit` has to be for this car, whose setup may be another one. It asks `is_wanted` now and then.
 pub fn approach(circuit: &Circuit, car: &Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Way, NoWay> {
-    if !has_room(circuit, &Limits::of(car), wish) {
+    if !has_room(circuit, &Limits::in_weather(car, circuit.track().weather()), wish) {
         return Err(NoWay::NoRoom);
     }
     Near::new(circuit, car, wish, &is_wanted)?.approach(wish, is_wanted)
@@ -255,7 +255,7 @@ impl<'a> Near<'a> {
     /// Goes for the lap that leads there, which takes most of the time. Of the wish, the place, the tyres and the aids count,
     /// and those of all later wishes have to be the same.
     pub fn new(circuit: &'a Circuit, car: &'a Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Near<'a>, NoWay> {
-        let limits = Limits::of(car);
+        let limits = Limits::in_weather(car, circuit.track().weather());
         let plan = circuit.plan_beside(SHARE, &[]);
         let usual = usual(circuit, car, &limits, &plan, wish, &is_wanted)?;
         Ok(Near { circuit, car, limits, plan, usual })

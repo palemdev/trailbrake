@@ -341,3 +341,23 @@ fn a_ghost_stands_in_the_smoke_and_not_before_it() {
     // The other car's glass is behind it as well.
     assert!(all(&|draw| draw.mesh == OTHER_GLASS)[0] < ghosts[0]);
 }
+
+/// A long lens behind many cars has their smoke many deep, and all of it would take too long.
+#[test]
+fn smoke_that_lies_many_deep_has_fewer_and_denser_pieces() {
+    let (mut viewer, own) = stage();
+    let mut drawn = |count: usize| {
+        let others: Vec<Other> = (0..count).map(|i| at(&own, 8.0 + 2.0 * i as f64, 1.0)).collect();
+        let effects = effects::Effects::as_if_braking(&car(), &own, others.iter().enumerate().map(|(i, other)| (i, &other.latest)));
+        viewer.set_effects(&effects);
+        viewer.set_others(others.clone());
+        let picture = look(&mut viewer, &own, FRAME);
+        let puffs = || picture.draws.iter().filter(|draw| draw.mesh == WORLD.puff);
+        let most = |of: fn(&Draw) -> f32| puffs().map(of).fold(0.0, f32::max);
+        // Which pieces are left goes by the number that each one has by chance.
+        (most(|draw| draw.tint[1]), most(|draw| draw.tint[3]))
+    };
+    let (few, many) = (drawn(0), drawn(11));
+    assert!(few.0 > 0.9 && many.0 < 0.85);
+    assert!(many.1 > few.1 && many.1 <= 1.0);
+}

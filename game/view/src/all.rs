@@ -32,6 +32,8 @@ mod sky;
 #[cfg(test)]
 mod tests;
 mod traces;
+mod tread;
+mod water;
 mod wheel;
 mod woods;
 
@@ -56,10 +58,12 @@ pub use dashes::Dash;
 pub use light::Pools;
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
+pub use tread::with_tread;
+pub use water::Puddle;
 pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
 pub use woods::{Kind, Tree, Woods, DISTANCES};
-use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot};
+use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather};
 
 /// Around a big screen.
 const DARK: [f32; 4] = [0.004, 0.005, 0.007, 1.0];
@@ -226,6 +230,7 @@ pub struct Viewer {
     /// The epoch that it is of, and where the car was on the road.
     near: Option<(u64, Segment)>,
     day: Day,
+    puddles: Vec<Puddle>,
     pools: Option<Pools>,
 }
 
@@ -266,7 +271,8 @@ impl Viewer {
             fit: Fit::STANDARD,
             footing: None,
             near: None,
-            day: day::at(day::AFTERNOON),
+            day: day::at(day::AFTERNOON, Weather::Dry),
+            puddles: Vec::new(),
             pools: None,
         }
     }
@@ -283,9 +289,14 @@ impl Viewer {
         self.woods = woods;
     }
 
-    /// The time of day from now on, from 0 to 24. It is the afternoon at first.
-    pub fn set_hour(&mut self, hour: f64) {
-        self.day = day::at(hour);
+    /// The time of day from now on, from 0 to 24, and the weather. It is a dry afternoon at first.
+    pub fn set_sky(&mut self, hour: f64, weather: Weather) {
+        self.day = day::at(hour, weather);
+    }
+
+    /// The water that stands on the scenery's road in this weather, from now on. There is none at first.
+    pub fn set_puddles(&mut self, puddles: Vec<Puddle>) {
+        self.puddles = puddles;
     }
 
     /// Of the lamps beside the track, whose image the caller gives to the graphics card. There are none at first.
@@ -544,7 +555,7 @@ impl Viewer {
         let others = others::standing(&self.others, share, &views, Some(&shadows), self.day.lamps > 0.0);
         let own = Underside { middle, orientation, half, strength: self.strength(), lamps: self.strength() };
         let undersides = others::undersides(own, &self.car, &others, self.quality, eye.position);
-        let light = light::light(&self.day, self.pools.as_ref(), eye.position, &shadows, &undersides, self.is_inside());
+        let light = light::light(&self.day, &self.puddles, self.pools.as_ref(), eye.position, &shadows, &undersides, self.is_inside());
         let (mirror, mirror_draws) = match mirror {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
             None => (Mirror::NONE, Vec::new()),

@@ -1,7 +1,7 @@
 //! What the bytes of a recording are.
 //!
 //! ```text
-//! "TBRP"  version u16  physics u64  fields u64  car: File  track: hash u64, name: Text  program: Text  first State  checksum u64
+//! "TBRP"  version u16  weather u8  physics u64  fields u64  car: File  track: hash u64, name: Text  program: Text  first State  checksum u64
 //! entries, each a byte that says which it is, and then:
 //!   0 end       hash u64, checksum u64         Only a recording that was finished has it, and nothing follows.
 //!   1 check     hash u64, checksum u64         After every 1000 ticks, and nowhere else.
@@ -15,6 +15,8 @@
 //!                                              is on from now on: 1 for ABS and 2 for traction control, together 3.
 //! ```
 //!
+//! The weather is its place in `Weather::ALL`. Version 4 had none, and its recordings are of dry roads.
+//!
 //! A hash is that of the state before the entry. A checksum is over all bytes of the recording before it, so it tells
 //! a damaged file from a car that drove differently. A Text is its length as a u32 and then UTF-8, and a File is the
 //! hash u64 of its text, and then the Text. "Short" is the codec's `write_short_u64`, and `inputs.rs` has the
@@ -25,7 +27,7 @@
 use codec::{Reader, Writer};
 use fields::{Checksum, Field, Stop};
 use sim::State;
-use tb_types::Aids;
+use tb_types::{Aids, Weather};
 
 use super::files::MOST_TEXT;
 use super::inputs::Change;
@@ -34,7 +36,9 @@ use super::{CarFile, FileHash, Header, Jump, TrackFile};
 /// The file starts with "TBRP", whose first letter is the lowest byte.
 const MAGIC: u32 = 0x5052_4254;
 /// Counts up when the format changes, other than by the fields of the state.
-pub(super) const VERSION: u16 = 4;
+pub(super) const VERSION: u16 = 5;
+/// The last one without a weather.
+const DRY_VERSION: u16 = 4;
 /// Of the program's and the track's name.
 pub const MOST_NAME: u32 = 64;
 /// A second.
@@ -71,10 +75,11 @@ fn append(bytes: &mut Vec<u8>, write: impl FnOnce(&mut Writer)) {
 
 /// Into an empty `bytes`. It gives the checksum of all of it.
 pub(super) fn write_header(bytes: &mut Vec<u8>, header: &Header, first: &State) -> Checksum {
-    let Header { car, track, program } = header;
+    let Header { car, track, weather, program } = header;
     append(bytes, |to| {
         to.write_header(MAGIC, VERSION);
-        to.write_u64(sim::PHYSICS);
+        to.write_u8(*weather as u8);
+        to.write_u64(sim::physics(*weather));
         to.write_u64(fields::description());
         write_car(to, car);
         to.write_u64(track.hash.0);
@@ -102,10 +107,12 @@ pub(super) fn read_header(bytes: &[u8]) -> Result<(Header, State, usize), Header
     let mut from = Reader::new(bytes);
     // A file that is too short for this isn't known to be a recording.
     let version = from.read_header(MAGIC).ok_or(HeaderError::OtherMagic)?;
-    if version != VERSION {
-        return Err(HeaderError::OtherVersion(version));
-    }
-    if number(&mut from)? != sim::PHYSICS {
+    let weather = match version {
+        VERSION => read_weather(&mut from)?,
+        DRY_VERSION => Weather::Dry,
+        _ => return Err(HeaderError::OtherVersion(version)),
+    };
+    if number(&mut from)? != sim::physics(weather) {
         return Err(HeaderError::OtherPhysics);
     }
     if number(&mut from)? != fields::description() {
@@ -122,7 +129,7 @@ pub(super) fn read_header(bytes: &[u8]) -> Result<(Header, State, usize), Header
     if number(&mut from)? != checksum.value() {
         return Err(HeaderError::Stop(Stop::Damaged));
     }
-    Ok((Header { car, track, program }, first, bytes.len() - from.remaining()))
+    Ok((Header { car, track, weather, program }, first, bytes.len() - from.remaining()))
 }
 
 impl From<Stop> for HeaderError {
@@ -162,6 +169,11 @@ pub fn read_car(from: &mut Reader<'_>) -> Result<CarFile, Stop> {
     let hash = number(from)?;
     let car = CarFile::new(read_text(from, MOST_TEXT)?).ok_or(Stop::Damaged)?;
     if car.hash().0 == hash { Ok(car) } else { Err(Stop::Damaged) }
+}
+
+fn read_weather(from: &mut Reader<'_>) -> Result<Weather, Stop> {
+    let number = from.read_u8().ok_or(Stop::Cut)?;
+    Weather::ALL.get(number as usize).copied().ok_or(Stop::Damaged)
 }
 
 fn number(from: &mut Reader<'_>) -> Result<u64, Stop> {

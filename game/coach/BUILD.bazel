@@ -6,6 +6,7 @@ rattle_library(
         "//game/store",
         "//sim/car_file",
         "//text:tb_text",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )

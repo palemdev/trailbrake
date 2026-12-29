@@ -10,6 +10,7 @@ mod finder;
 mod motion;
 mod rig;
 mod rumble;
+mod shaking;
 mod shifter;
 #[cfg(test)]
 mod tests;
@@ -21,4 +22,5 @@ pub use finder::{Again, Ask, RigFinder};
 pub use motion::Motion;
 pub use rig::{AxisAt, Hands, Lost, PedalAxis, Rig, RigReader, RimAxis, MenuControl, WheelButton, WheelButtons};
 pub use rumble::{rumble, Rumbler};
+pub use shaking::{Rumble, Shake};
 pub use shifter::{Shifter, Shifts};

@@ -138,6 +138,14 @@ columns = from, to, side, kind, width
 150, 330, -1, 3, 12
 620, 810, -1, 3, 12
 
+[water]
+# Only the drives in the wet notice them: two on the way of the car, one of which goes on past the start line, and one
+# beside it.
+columns = at, offset, length, width, depth
+275, 0, 20, 5, 1.5
+952, -0.5, 30, 6, 1.2
+760, 4, 16, 3, 2
+
 [walls]
 # All the way round on the right. Its last row goes on past the start line. On the left there are two with open ends.
 columns = from, to, side, offset, height

@@ -1,7 +1,7 @@
 use super::*;
 use driver::Origin;
 use std::sync::Arc;
-use tb_types::{Road, Segment};
+use tb_types::{Road, Segment, Weather};
 
 fn shipped() -> [Circuit; 3] {
     [
@@ -112,4 +112,24 @@ fn the_colour_says_when_to_brake() {
     }
     // Who is as fast as the quickest one is much too fast for the slowest pace.
     assert!(hottest(0, 1900.0, 50.0) > hottest(8, 1900.0, 50.0));
+}
+
+/// Who follows the speeds of the dry in the rain ends in the gravel. The way is the same.
+#[test]
+fn one_brakes_earlier_in_the_rain() {
+    let (track, text) = (include_str!("shipped/falkenbruch.track"), include_str!("shipped/roadster.car"));
+    let line_in = |weather: Weather| {
+        let car = car_file::parse_car(text).unwrap().for_weather(weather);
+        let road = track::parse_track(track).unwrap().in_weather(weather);
+        let circuit = Circuit::read(Arc::new(road), &car, include_str!("shipped/falkenbruch.roadster.line"), &Origin::of(track, text)).unwrap();
+        Line::new(&circuit, Limits::in_weather(&car, weather))
+    };
+    let (dry, damp, rain) = (line_in(Weather::Dry), line_in(Weather::Damp), line_in(Weather::Rain));
+    for ((dry, damp), rain) in dry.paces.iter().zip(&damp.paces).zip(&rain.paces) {
+        assert!(damp.time > 1.03 * dry.time && rain.time > 1.05 * damp.time);
+        // The driver of the simulations needs 18 to 21% longer, and slow paces a little more.
+        assert!(rain.time > 1.16 * dry.time && rain.time < 1.25 * dry.time);
+        assert!(dry.places.iter().zip(&rain.places).all(|(dry, rain)| rain.cap < dry.cap));
+    }
+    assert!(dry.dashes == rain.dashes);
 }

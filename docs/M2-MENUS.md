@@ -145,7 +145,7 @@ It is saved one second after the last change, and at the end. The table counts i
 
 ### The player's folder
 
-It stays where it is, and `--data DIR` sets another. The starters for Windows and Linux pass it beside `--recordings`, which counts for recordings if both are given. The test version and `tools/play` get `trailbrake-test-data`, so that they can't harm the released game's files. A script reads and saves nothing without `--data`. Nothing is created before the first save.
+It stays where it is, and `--data DIR` sets another. The starters for Windows and Linux pass it beside `--recordings`, which counts for recordings if both are given. The test version and `tools/play` get `trailbrake-test-data`, so that they can't harm the released game's files. A script reads and saves nothing without `--data`. Nothing is created before the first save. From then on, each start makes the folder `tracks` for the player's own ones, if it isn't there.
 
 ```rust
 pub struct Kind { pub ending: &'static str, pub most_bytes: usize } // a constant of the package that owns it

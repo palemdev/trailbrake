@@ -13,7 +13,6 @@ mod painter;
 mod picture;
 mod play;
 mod recording;
-mod rumble;
 mod screens;
 mod sound;
 mod stage;
@@ -77,6 +76,10 @@ fn started(mut options: Options, began: Instant) -> Result<(), String> {
 fn play_with(options: &mut Options, began: Instant) -> Result<String, String> {
     let store = Store::new(options.data.clone());
     let mut opened = settled(options, &store);
+    // Tests of the graphics are compared, and the demo's page says nothing of rain.
+    if !options.has_weather && options.may_be_wet() && !options.demo && !options.tests_graphics {
+        options.weather = opened.settings.present().weather();
+    }
     let number = options.first_car(opened.settings.present());
     let (number, car, complaint) = car_or_common(options, number, &mut opened.settings, options.garage.given().is_none())?;
     opened.complaint = opened.complaint.or(complaint);
@@ -105,7 +108,7 @@ fn first_track(options: &mut Options, opened: &mut Opened) -> Result<Option<load
 
 fn track_of(options: &Options) -> Result<Option<loading::Begun>, String> {
     match &options.track {
-        Some(path) => Ok(Some(loading::start(path, &options.images)?)),
+        Some(path) => Ok(Some(loading::start(path, &options.cars, options.weather, &options.images)?)),
         None => Ok(None),
     }
 }
@@ -113,7 +116,7 @@ fn track_of(options: &Options) -> Result<Option<loading::Begun>, String> {
 /// Whatever the player's settings say.
 fn standard_car(options: &Options) -> Result<NewCar, String> {
     let number = options.first_car(&Values::standard());
-    files::read_car(options.garage.path(number), &Models::new(&options.cars))
+    files::read_car(options.garage.path(number), &Models::new(&options.cars), options.weather)
 }
 
 /// The car with this number. If it can't be read, that is no reason not to drive: then it is the common one, if that
@@ -125,13 +128,13 @@ fn car_or_common(
     may_replace: bool,
 ) -> Result<(usize, NewCar, Option<String>), String> {
     let models = Models::new(&options.cars);
-    match files::read_car(options.garage.path(number), &models) {
+    match files::read_car(options.garage.path(number), &models, options.weather) {
         Ok(car) => Ok((number, car, None)),
         Err(message) if may_replace && number != COMMON => {
             complain(&message);
             let text = format!("The {} can't be read, so this is the {}", options.garage.name(number), options.garage.name(COMMON));
             settings.suppose(Setting::Car, COMMON as f64);
-            Ok((COMMON, files::read_car(options.garage.path(COMMON), &models)?, Some(text)))
+            Ok((COMMON, files::read_car(options.garage.path(COMMON), &models, options.weather)?, Some(text)))
         }
         Err(message) => Err(message),
     }

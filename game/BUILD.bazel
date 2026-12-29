@@ -54,8 +54,7 @@ rattle_binary(
     const_eval = True,
     foreign_stack = 4 << 20,
     o3 = True,
-    # The verdict takes 3,900 of the 5,300 MB that a tree has beside Bazel's server. With this, one other crate's
-    # contracts may run beside it, but not two.
+    # The verdict takes 3,900 MB. With this, one other crate's proof may run beside it in a build tree, but not two.
     proof_megabytes = 4500,
     deps = _DEPS,
 )

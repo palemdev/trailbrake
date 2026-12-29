@@ -325,6 +325,23 @@ mod tests {
     }
 
     #[test]
+    fn a_new_game_goes_on_with_what_was_said() {
+        let hud = &mut hud();
+        let (mut before, mut notice) = (Notice::new(), Notice::new());
+        before.show(hud, String::from("before"), SHORT);
+        pass(&mut before, hud, 30, true);
+        notice.go_on(hud, before);
+        assert!(is_shown(&notice, "before"));
+        // Only for the time that was left.
+        pass(&mut notice, hud, 15, true);
+        assert!(notice.current().is_none());
+        // What the new one says itself stays, if there was nothing before.
+        notice.show(hud, String::from("new"), SHORT);
+        notice.go_on(hud, Notice::new());
+        assert!(is_shown(&notice, "new"));
+    }
+
+    #[test]
     fn a_contact_waits_for_the_ruling() {
         let (mut notice, hud) = (Notice::new(), &mut hud());
         notice.rule(hud, String::from("ruling"));

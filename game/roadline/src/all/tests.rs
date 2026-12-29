@@ -126,7 +126,9 @@ fn one_brakes_earlier_in_the_rain() {
     };
     let (dry, damp, rain) = (line_in(Weather::Dry), line_in(Weather::Damp), line_in(Weather::Rain));
     for ((dry, damp), rain) in dry.paces.iter().zip(&damp.paces).zip(&rain.paces) {
-        assert!(damp.time > 1.03 * dry.time && rain.time > 1.05 * damp.time && rain.time < 1.4 * dry.time);
+        assert!(damp.time > 1.03 * dry.time && rain.time > 1.05 * damp.time);
+        // The driver of the simulations needs 18 to 21% longer, and slow paces a little more.
+        assert!(rain.time > 1.16 * dry.time && rain.time < 1.25 * dry.time);
         assert!(dry.places.iter().zip(&rain.places).all(|(dry, rain)| rain.cap < dry.cap));
     }
     assert!(dry.dashes == rain.dashes);

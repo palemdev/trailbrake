@@ -61,20 +61,32 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, hud: &Hud, snapshot: &Snapshot, scal
     let y = h - scale * (MARGIN + PANEL_HEIGHT);
     let left = Grid { x: scale * MARGIN, y, scale };
     let right = Grid { x: w - scale * (MARGIN + PANEL_WIDTH), y, scale };
-    for grid in [left, right] {
-        canvas.panel(grid.area(0.0, 0.0, PANEL_WIDTH, PANEL_HEIGHT), scale * CORNER, PANEL);
+    if hud.parts.has_speed {
+        driver(canvas, &right, hud, snapshot);
     }
-    rev_bar(canvas, &right, hud, snapshot);
-    gear(canvas, &right, hud, snapshot);
-    speed(canvas, &right, snapshot, hud.style.is_mph);
-    lamps::draw(canvas, &right, &hud.lamps, snapshot);
-    pedals(canvas, &right, snapshot);
-    steering(canvas, &right, snapshot);
+    if hud.parts.has_tyres {
+        panel(canvas, &left);
+        tyres(canvas, &left, hud, snapshot);
+        g_meter(canvas, &left, snapshot);
+    }
+}
+
+fn panel(canvas: &mut Canvas<'_>, grid: &Grid) {
+    canvas.panel(grid.area(0.0, 0.0, PANEL_WIDTH, PANEL_HEIGHT), grid.scale * CORNER, PANEL);
+}
+
+/// What the driver does.
+fn driver(canvas: &mut Canvas<'_>, grid: &Grid, hud: &Hud, snapshot: &Snapshot) {
+    panel(canvas, grid);
+    rev_bar(canvas, grid, hud, snapshot);
+    gear(canvas, grid, hud, snapshot);
+    speed(canvas, grid, snapshot, hud.style.is_mph);
+    lamps::draw(canvas, grid, &hud.lamps, snapshot);
+    pedals(canvas, grid, snapshot);
+    steering(canvas, grid, snapshot);
     if let Some(force) = &hud.force {
-        push(canvas, &right, force);
+        push(canvas, grid, force);
     }
-    tyres(canvas, &left, hud, snapshot);
-    g_meter(canvas, &left, snapshot);
 }
 
 /// Of the engine's speed: white, amber from where to shift up, and red at the limiter.

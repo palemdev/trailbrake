@@ -266,12 +266,13 @@ impl<'a> Canvas<'a> {
         self.fill(area(x + r, y + h - r, w - 2.0 * r, r), colour);
     }
 
-    /// The largest letters that aren't higher than `capital` and have every character of `text`.
+    /// The largest letters that aren't higher than `capital` and have every character of `text`, or of any text if it is
+    /// empty.
     fn style(&self, text: &str, capital: f64) -> Option<Style<'a>> {
         let sheet: &'a Sheet = self.sheet;
         let mut found: Option<Style<'a>> = None;
         for size in &sheet.sizes {
-            if !size.is_full && !has_all(size, text) {
+            if !size.is_full && (text.is_empty() || !has_all(size, text)) {
                 continue;
             }
             let height = size.measures.capital;

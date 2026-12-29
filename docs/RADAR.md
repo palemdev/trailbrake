@@ -37,7 +37,7 @@ In units of the design, which are pixels in a window 1080 high.
 | Amber, at the bottom | The same for the nearest car in the quarter behind. It grows from 25 m to 8 m, so it warns before the car itself is on the disc. |
 | Ahead | No arc, since one sees that car |
 | Coming and going | The whole radar is as solid as its strongest arc or car, so there is none without a car |
-| Switch | "Show the radar" under Settings, Display. On at first. |
+| Switch | "Radar" under Settings, Display, On the screen. On at first. |
 
 How it gets on with the rest of the display:
 

@@ -1,6 +1,6 @@
 # The display as the player wants it: size, parts and places
 
-Status: a plan of 2026-12-28. The owner asked for it and has decided the questions of section 6 on the same day. Nothing is built.
+Status: a plan of 2026-12-28. The owner asked for it and has decided the questions of section 6 on the same day. Part 1 is built on the branch `display-layout` since 2026-12-29 and waits for the owner's drive.
 
 ## Overview
 
@@ -46,6 +46,7 @@ Read in the code at 7ad5776d.
 
 - **125% is the most that always fits.** In a window 1080 high, a full list on a server ends 642 down, and the panel below it is 212 high with its margin. With 8 between them that is 862, and 1080 / 862 = 1.25. More would need a shorter list.
 - **A narrow window still makes it smaller,** so that the two halves never meet, whatever the player has set.
+- **A window that is nearly square grows less.** A notice needs 1188 units between the times and the map. Without them it would be below both, and reach the gauges. So 1024x768 gets about 121% at most.
 - **The size doesn't count in VR,** which has its own for the whole pane.
 - **While one watches a lap, it is 100% at most.** The bar for that is 1000 wide in the middle, and the panels beside it would reach under it from about 115% on.
 - **A part that is off leaves its place empty.** Nothing else moves up, so everything stays where the player knows it.
@@ -173,7 +174,7 @@ By the owner, on 2026-12-28:
 
 ## 7. What to know before
 
-- **Begin once `practice-goals` is in `main`.** It changes `game/hud/src/all/practice.rs`, which step 4 needs, and it makes the room that both parts need in the program `game`: `game/src` has 9,998 lines at 7ad5776d, and `tools/check_packages.py` refuses more than 10,000. At 6ff507a2, that branch has 9,575.
+- **The room in `game/src` came with race weekends,** so part 1 is on top of `main` without `practice-goals`. That branch still changes `game/hud/src/all/practice.rs`, which step 4 needs. `tools/check_packages.py` refuses more than 10,000 lines in `game/src`, and with part 1 it has about 9,510.
 - **The pages go into `game/pages`** for the same reason. Only what opens them is in `game/src`.
 - **Read the code again first,** if `main` has moved on.
 - **`tools/looks` should show no change** in either part. If it does, something has moved that shouldn't.

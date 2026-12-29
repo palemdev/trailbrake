@@ -1,213 +1,1116 @@
-#!/bin/bash
-# Merges this checkout's branch into main and pushes it, with the checks run once. Every merge needs the owner's yes.
-#
-#   tools/merge --approved COMMIT MESSAGE   COMMIT is the hash of the branch's commit that the owner said yes to
-#   tools/merge --test                      tries it on made-up repositories, in seconds
-#
-# One merge at a time: it waits for its turn, merges main into the branch, runs tools/full-checks, and puts exactly what
-# they checked on main. Nobody else can merge meanwhile, so nothing has to be checked again.
-# If main can't be merged in, or a check fails, main stays as it was. After a fix, which is a new commit, ask the owner
-# again. If only the check was at fault, run the same command again: it knows the merges of main that it made itself.
-# With the wait for its turn it can take an hour, and any edit in this folder meanwhile stops it.
-set -euo pipefail
-cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
+#!/usr/bin/python3 -I
+"""Merges this checkout's branch into main and pushes it, batching waiting branches in a merge train.
 
-state="main is as it was"
-stop() {
-    echo "merge: $*. $state." >&2
-    exit 1
-}
+    tools/merge --approved COMMIT MESSAGE   COMMIT is the hash of the branch's commit that the owner said yes to
+    tools/merge --status                    show the active merge batch and waiting queue
+    tools/merge --test                      test single merges, batching, binary split, conflicts and guards
 
-# A connection that hangs would keep everybody else waiting.
-fetch() { timeout 120 git fetch -q origin refs/heads/main:refs/remotes/origin/main || stop "can't reach GitHub"; }
+Every merge needs the owner's explicit yes for its commit hash. Callers enqueue a lock-backed ticket and elect one
+conductor (via merge.lock) with no background daemon:
+  - A lone branch starts immediately (zero extra latency).
+  - Tiny scopes (`docs`, `tools-only`) fast-track solo ahead of heavy batches so they land in seconds.
+  - Waiting branches batch (up to MAX_BATCH=5) in a reusable train worktree and run `tools/full-checks` once.
+  - If a batch passes, every branch in it pushes together as distinct `--no-ff` merge commits with its approved message.
+  - If a batch fails, it automatically binary-splits to land healthy branches and reject only the broken branch.
+  - Main never receives anything unchecked, unapproved, or broken.
+"""
+import fcntl
+import importlib.util
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
 
-main_folder() { # where main is checked out, or nothing
-    git worktree list --porcelain | awk '/^worktree /{f=substr($0,10)} $0=="branch refs/heads/main"{print f}'
-}
-# Whether nothing in that folder is in the way of COMMIT, such as somebody's edit of a file that it changes.
-can_follow() { # COMMIT
-    local folder
-    folder=$(main_folder)
-    [ -n "$folder" ] || return 0
-    # Two trees and the index: it only looks.
-    git -C "$folder" update-index -q --refresh > /dev/null || true
-    git -C "$folder" read-tree -n -u -m HEAD "$1"
-}
-# Brings the local main to COMMIT, in the folder where it is checked out, if there is one.
-move_main() { # COMMIT
-    local folder
-    [ "$(git rev-parse refs/heads/main)" != "$1" ] || return 0
-    folder=$(main_folder)
-    if [ -n "$folder" ]; then
-        git -C "$folder" merge -q --ff-only --no-overwrite-ignore "$1"
-    else
-        git fetch -q . "$1:refs/heads/main"
-    fi
-}
+sys.dont_write_bytecode = True
 
-# Functions, and the last line calls the main one, since the merge can change this file while it runs.
-main() {
-    [ "${1:-}" != --test ] || { self_test; exit; }
-    [ $# = 3 ] && [ "$1" = --approved ] && [ -n "$3" ] || { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2; }
-    local approved message=$3 branch head base merged lock own checked in_the_way
-    # A name such as HEAD would approve whatever it stands for now.
-    [[ $2 =~ ^[0-9a-f]{7,40}$ ]] || stop "COMMIT has to be the hash that the owner said yes to"
-    approved=$(git rev-parse -q --verify "$2^{commit}") || stop "there is no commit $2"
-    [[ $approved = "$2"* ]] || stop "$2 is a name and not a hash"
-    branch=$(git symbolic-ref -q --short HEAD) || stop "this checkout is on no branch"
-    [ "$branch" != main ] || stop "this checkout is main itself"
-    [ -z "$(git status --porcelain)" ] || stop "something here isn't committed"
-    # Of this worktree alone: which commit was approved, and what merging main into it gave.
-    own=$(git rev-parse --absolute-git-dir)/tools-merge-own
-    # And the last one that passed, with the main that it passed against, in case only the push failed.
-    checked=$(git rev-parse --absolute-git-dir)/tools-merge-checked
-    is_approved() { [ "$1" = "$approved" ] || [ "$(cat "$own" 2> /dev/null)" = "$approved $1" ]; }
-    is_approved "$(git rev-parse HEAD)" || stop "the branch is at $(git rev-parse --short HEAD), and the owner's yes was for $2"
+POLL_SECONDS = 0.25
+MAX_ERROR_OUTPUT_CHARS = 8000
 
-    lock=${TRAILBRAKE_MERGE_LOCK:-$HOME/.cache/trailbrake/merge.lock}
-    mkdir -p "${lock%/*}"
-    exec 8> "$lock"
-    flock -n 8 || { echo "merge: another branch is being merged, waiting"; flock 8; }
 
-    # Everything below keeps the lock to itself: a program that stays, such as Bazel's, would hold it for ever.
-    {
-        [ -z "$(git status --porcelain)" ] && is_approved "$(git rev-parse HEAD)" || stop "the checkout changed while it waited"
-        fetch
-        base=$(git rev-parse origin/main)
-        git merge-base --is-ancestor main "$base" || stop "the local main has commits that GitHub doesn't"
-        move_main "$base" || stop "the local main can't follow GitHub's"
-        ! git merge-base --is-ancestor HEAD "$base" || stop "main has all of $branch already"
+def die(msg, state="main is as it was", code=1):
+    print(f"merge: {msg}. {state}.", file=sys.stderr, flush=True)
+    sys.exit(code)
 
-        if ! git merge-base --is-ancestor "$base" HEAD; then
-            echo "merge: main has moved, merging it into $branch"
-            git merge -q --no-edit "$base" || {
-                git merge --abort || true
-                stop "main doesn't merge into $branch by itself. Merge it by hand, have that reviewed, and ask the owner again"
-            }
-            echo "$approved $(git rev-parse HEAD)" > "$own"
-        fi
-        head=$(git rev-parse HEAD)
-        in_the_way="something in $(main_folder), where main is checked out, is in the way of the merge"
-        can_follow "$head" || stop "$in_the_way"
 
-        if [ "$(cat "$checked" 2> /dev/null)" = "$base $head" ]; then
-            echo "merge: $(git rev-parse --short HEAD) has passed the checks already"
-        else
-            tools/full-checks || stop "the checks failed"
-            [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed during the checks"
-            echo "$base $head" > "$checked"
-        fi
+def usage():
+    lines = (__doc__ or "").splitlines()
+    for line in lines[2:6]:
+        print(line, file=sys.stderr)
+    sys.exit(2)
 
-        # The branch has all of main, so the merge holds the very files that were checked.
-        merged=$(git commit-tree "$head^{tree}" -p "$base" -p "$head" -m "$message")
-        fetch
-        [ "$(git rev-parse origin/main)" = "$base" ] && [ "$(git rev-parse main)" = "$base" ] ||
-            stop "somebody changed main without tools/merge meanwhile. Run the same command again"
-        # GitHub refuses this if its main moved in the last moment.
-        can_follow "$merged" || stop "$in_the_way"
-        state="Nobody knows whether GitHub's main has the merge"
-        if ! timeout 300 git push -q origin "$merged:refs/heads/main"; then
-            # The connection can break after GitHub took it.
-            fetch
-            if ! git merge-base --is-ancestor "$merged" origin/main; then
-                state="main is as it was"
-                stop "the push failed. Run the same command again"
-            fi
-        fi
-        state="GitHub's main has the merge"
-        move_main "$merged" || stop "the local main can't follow, so look at $(main_folder)"
-        echo "merge: $branch is in main as $(git rev-parse --short "$merged"), and pushed"
-    } 8>&-
-}
 
-# Finds a merge that puts on main what nobody checked or approved. The checks are a stand-in that notes what it saw.
-self_test() {
-    local tool=$PWD/tools/merge name
-    # A Git hook sets some of these, and then Git would work on the real repository.
-    for name in $(git rev-parse --local-env-vars) GIT_NAMESPACE "${!GIT_AUTHOR_@}" "${!GIT_COMMITTER_@}" DURING; do unset "$name"; done
-    folder=$(mktemp -d) # not local, since the trap needs it at the end
-    trap 'rm -rf "$folder"' EXIT
-    export TRAILBRAKE_MERGE_LOCK=$folder/lock GIT_CONFIG_GLOBAL=$folder/config GIT_CONFIG_SYSTEM=/dev/null SEEN=$folder/seen
-    git config --global user.name test
-    git config --global user.email test@example.invalid
-    git config --global init.defaultBranch main
-    git init -q --bare "$folder/github"
-    git clone -q "$folder/github" "$folder/main" 2> /dev/null
-    cd "$folder/main"
-    mkdir tools
-    cp "$tool" tools/merge
-    printf '%s\n' '#!/bin/bash' 'git rev-parse HEAD^{tree} >> "$SEEN"' 'eval "${DURING:-}"' > tools/full-checks
-    chmod +x tools/full-checks
-    echo 1 > shared
-    add() { echo "$2" > "$1"; git add "$1"; git commit -qm "$1 $2"; }
-    git add .
-    git commit -qm start
-    git push -q origin main
-    on_github() { git -C "$folder/github" rev-parse "$1"; }
-    seen() { [ ! -e "$SEEN" ] || wc -l < "$SEEN"; }
-    wrong() { echo "merge --test: $*" >&2; cat "$folder/said" >&2; exit 1; }
-    branch() { # NAME: a worktree with one commit
-        git -C "$folder/main" worktree add -q -b "$1" "$folder/$1"
-        cd "$folder/$1"
-        add "$1" new
-        yes=$(git rev-parse HEAD)
+def git(cwd, *args, check=True, timeout=None):
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        check=check,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def git_ok(cwd, *args):
+    return git(cwd, *args, check=False).returncode == 0
+
+
+def paths_from_env():
+    lock_env = os.environ.get("TRAILBRAKE_MERGE_LOCK")
+    if lock_env:
+        lock = Path(lock_env)
+        base_dir = lock.parent
+    else:
+        base_dir = Path.home() / ".cache/trailbrake"
+        lock = base_dir / "merge.lock"
+    queue_dir = Path(os.environ.get("TRAILBRAKE_MERGE_QUEUE") or (base_dir / "merge-queue"))
+    train_dir = Path(os.environ.get("TRAILBRAKE_MERGE_TRAIN") or (base_dir / "merge-train"))
+    try:
+        max_batch = max(1, int(os.environ.get("TRAILBRAKE_MERGE_MAX_BATCH", "5")))
+    except ValueError:
+        max_batch = 5
+    return lock, queue_dir, train_dir, max_batch
+
+
+def main_folder(repo):
+    out = git(repo, "worktree", "list", "--porcelain").stdout
+    cur = None
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            cur = Path(line.split(" ", 1)[1])
+        elif line == "branch refs/heads/main" and cur is not None:
+            return cur
+    return None
+
+
+def can_follow(repo, commit):
+    folder = main_folder(repo)
+    if folder is None:
+        return True
+    git(folder, "update-index", "-q", "--refresh", check=False)
+    return git_ok(folder, "read-tree", "-n", "-u", "-m", "HEAD", commit)
+
+
+def move_main(repo, commit):
+    cur = git(repo, "rev-parse", "refs/heads/main").stdout.strip()
+    if cur == commit:
+        return True
+    folder = main_folder(repo)
+    if folder is not None:
+        return git_ok(folder, "merge", "-q", "--ff-only", "--no-overwrite-ignore", commit)
+    return git_ok(repo, "fetch", "-q", ".", f"{commit}:refs/heads/main")
+
+
+def fetch_main(repo):
+    try:
+        res = git(repo, "fetch", "-q", "origin", "refs/heads/main:refs/remotes/origin/main", timeout=120, check=False)
+    except subprocess.TimeoutExpired:
+        return None
+    if res.returncode != 0:
+        return None
+    return git(repo, "rev-parse", "origin/main").stdout.strip()
+
+
+def is_clean(worktree):
+    res = git(worktree, "status", "--porcelain", check=False)
+    return res.returncode == 0 and not res.stdout.strip()
+
+
+def own_approval_ok(worktree, approved, head):
+    if head == approved:
+        return True
+    git_dir = Path(git(worktree, "rev-parse", "--absolute-git-dir").stdout.strip())
+    own_file = git_dir / "tools-merge-own"
+    try:
+        return own_file.read_text().strip() == f"{approved} {head}"
+    except OSError:
+        return False
+
+
+def validate_ticket_worktree(ticket):
+    """Re-checks that a queued ticket's worktree still exists, is clean, on the same branch and at its approved HEAD."""
+    wt = Path(ticket["worktree"])
+    if not wt.is_dir():
+        return "the worktree disappeared while it waited"
+    if not is_clean(wt):
+        return "the checkout changed while it waited"
+    br = git(wt, "symbolic-ref", "-q", "--short", "HEAD", check=False)
+    if br.returncode != 0 or br.stdout.strip() != ticket["branch"]:
+        return "the checkout changed while it waited"
+    head = git(wt, "rev-parse", "HEAD", check=False)
+    if head.returncode != 0 or head.stdout.strip() != ticket["head"]:
+        return "the checkout changed while it waited"
+    if not own_approval_ok(wt, ticket["approved"], ticket["head"]):
+        return f"the branch is at {ticket['head'][:8]}, and the owner's yes was for {ticket['approved'][:8]}"
+    return None
+
+
+def classify_fast_scope(repo, base, head):
+    """Returns True if check_scope.py exists and classifies base...head (branch's own diff) as `docs` or `tools-only`."""
+    scope_script = repo / "tools/check_scope.py"
+    if not scope_script.is_file():
+        return False
+    try:
+        spec = importlib.util.spec_from_file_location("_tb_check_scope", scope_script)
+        if spec is None or spec.loader is None:
+            return False
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        # Three-dot diff measures only what the branch changed since its merge-base with `base`, even if `main` moved.
+        diff = subprocess.run(
+            ["git", "-C", str(repo), "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if diff.returncode != 0:
+            return False
+        files = [os.fsdecode(p) for p in diff.stdout.split(b"\0") if p]
+        if not files:
+            return False
+        plan = mod.classify(files)
+        return plan.get("mode") in ("docs", "tools-only")
+    except Exception:
+        return False
+
+
+def atomic_write_json(path, payload):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(payload, indent=1, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def result_path_for(queue_dir, ticket_id):
+    return queue_dir / f"{ticket_id}.result.json"
+
+
+def ticket_path_for(queue_dir, ticket_id):
+    return queue_dir / f"{ticket_id}.ticket.json"
+
+
+def write_result(queue_dir, ticket, status, message, state="main is as it was", merged_sha=None, output=None):
+    payload = {
+        "id": ticket["id"],
+        "branch": ticket["branch"],
+        "status": status,
+        "message": message,
+        "state": state,
+        "merged_sha": merged_sha,
+        "conductor_pid": os.getpid(),
     }
-    try() { tools/merge --approved "$yes" "Merge $(git branch --show-current)" > "$folder/said" 2>&1; }
-    refused() { # WHY WORDS: it fails with these words, and main stays
-        local before
-        before=$(on_github main)
-        ! try || wrong "$1 was merged"
-        grep -q "$2" "$folder/said" || wrong "$1 was refused for another reason"
-        [ "$(on_github main)" = "$before" ] || wrong "$1 changed main"
+    if output:
+        payload["output"] = output[-MAX_ERROR_OUTPUT_CHARS:]
+    atomic_write_json(result_path_for(queue_dir, ticket["id"]), payload)
+
+
+def is_ticket_alive(ticket_path, my_ticket_id=None):
+    """Tests whether the caller still holds its exclusive flock on ticket_path."""
+    if my_ticket_id and ticket_path.name == f"{my_ticket_id}.ticket.json":
+        return True
+    try:
+        fd = os.open(ticket_path, os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Lock succeeded -> owning caller died; unlink stale ticket.
+        ticket_path.unlink(missing_ok=True)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def scan_live_tickets(queue_dir, my_ticket_id=None):
+    """Returns pending live tickets in FIFO order, pruning dead tickets (even those with stale results)."""
+    tickets = []
+    if not queue_dir.is_dir():
+        return tickets
+    # Match only non-dotfile ticket files (`[0-9]*.ticket.json`), never temporary staging dotfiles.
+    for path in sorted(queue_dir.glob("[0-9]*.ticket.json")):
+        tid = path.name.removesuffix(".ticket.json")
+        if not is_ticket_alive(path, my_ticket_id=my_ticket_id):
+            result_path_for(queue_dir, tid).unlink(missing_ok=True)
+            continue
+        if result_path_for(queue_dir, tid).exists():
+            continue
+        try:
+            data = json.loads(path.read_text())
+            data["_path"] = str(path)
+            tickets.append(data)
+        except (OSError, ValueError):
+            continue
+    return tickets
+
+
+def recreate_train_worktree(repo, train_dir, base):
+    git(repo, "worktree", "remove", "--force", str(train_dir), check=False)
+    if train_dir.exists():
+        shutil.rmtree(train_dir, ignore_errors=True)
+    # Prune AFTER removing train_dir so git drops any stale `.git/worktrees/<name>` registration.
+    git(repo, "worktree", "prune", check=False)
+    train_dir.parent.mkdir(parents=True, exist_ok=True)
+    git(repo, "worktree", "add", "-q", "--detach", str(train_dir), base)
+
+
+def ensure_train_worktree(repo, train_dir, base):
+    """Prepares a clean detached train worktree at `base`, preserving gitignored build caches (`target/`, `bazel-bin/`)."""
+    train_resolved = train_dir.resolve()
+    registered = False
+    out = git(repo, "worktree", "list", "--porcelain").stdout
+    for line in out.splitlines():
+        if line.startswith("worktree "):
+            if Path(line.split(" ", 1)[1]).resolve() == train_resolved:
+                registered = True
+                break
+
+    if not registered or not (train_dir / ".git").exists():
+        recreate_train_worktree(repo, train_dir, base)
+        return
+
+    try:
+        git(train_dir, "merge", "--abort", check=False)
+        git(train_dir, "rebase", "--abort", check=False)
+        git(train_dir, "checkout", "-q", "--detach", "--force", base)
+        git(train_dir, "reset", "--hard", "-q", base)
+        # Clean untracked non-ignored files while keeping gitignored target/ and bazel-bin/ caches warm.
+        git(train_dir, "clean", "-fd", "-q")
+    except subprocess.CalledProcessError:
+        # Recover automatically from stale index.lock or crashed git state.
+        recreate_train_worktree(repo, train_dir, base)
+
+
+def load_checked_cache(queue_dir):
+    path = queue_dir / "last-checked.json"
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_checked_cache(queue_dir, base, tree):
+    atomic_write_json(queue_dir / "last-checked.json", {"base": base, "tree": tree})
+
+
+def assemble_train(repo, train_dir, base, batch):
+    """Merges `batch` onto `base` in `train_dir`. Returns (included_pairs, conflicted_first, deferred)."""
+    ensure_train_worktree(repo, train_dir, base)
+    included = []  # list of (ticket, merge_sha)
+    deferred = []
+    cur_tip = base
+    for ticket in batch:
+        # If an earlier branch in this batch already contains ticket["head"] (stacked/duplicate), defer it so it isn't
+        # reported with the earlier branch's merge SHA.
+        if included and git_ok(train_dir, "merge-base", "--is-ancestor", ticket["head"], cur_tip):
+            deferred.append(ticket)
+            continue
+        res = git(
+            train_dir,
+            "merge",
+            "--no-ff",
+            "--no-edit",
+            "-m",
+            ticket["message"],
+            ticket["head"],
+            check=False,
+        )
+        if res.returncode != 0:
+            git(train_dir, "merge", "--abort", check=False)
+            if not included:
+                return [], ticket, batch[1:]
+            deferred.append(ticket)
+            continue
+        cur_tip = git(train_dir, "rev-parse", "HEAD").stdout.strip()
+        included.append((ticket, cur_tip))
+    return included, None, deferred
+
+
+def run_full_checks_in_train(train_dir):
+    """Runs tools/full-checks in its own process group, streaming output and capturing tail for non-conductor callers."""
+    cmd = [str(train_dir / "tools/full-checks")]
+    proc = subprocess.Popen(
+        cmd,
+        cwd=train_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+        close_fds=True,
+    )
+    chunks = []
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            chunks.append(line)
+        rc = proc.wait()
+        return rc == 0, "".join(chunks)
+    except BaseException:
+        # Ignore further signals while terminating and reaping the child process group.
+        prev_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        prev_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        try:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+        finally:
+            signal.signal(signal.SIGINT, prev_int)
+            signal.signal(signal.SIGTERM, prev_term)
+        raise
+
+
+def set_active_status(queue_dir, batch, phase):
+    atomic_write_json(
+        queue_dir / "active.json",
+        {
+            "pid": os.getpid(),
+            "phase": phase,
+            "branches": [t["branch"] for t in batch],
+            "ticket_ids": [t["id"] for t in batch],
+            "started_at": time.time(),
+        },
+    )
+
+
+def clear_active_status(queue_dir):
+    (queue_dir / "active.json").unlink(missing_ok=True)
+
+
+def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_base=None):
+    """Assembles, checks, and pushes `batch`; binary-splits on check failure or main-folder conflict."""
+    if not batch:
+        return
+
+    # Refresh main unless conduct() just fetched it for this top-level batch.
+    if prefetched_base is not None:
+        base = prefetched_base
+    else:
+        base = fetch_main(repo)
+        if base is None:
+            for t in batch:
+                write_result(queue_dir, t, "error", "can't reach GitHub")
+            return
+        if not git_ok(repo, "merge-base", "--is-ancestor", "refs/heads/main", base):
+            for t in batch:
+                write_result(queue_dir, t, "error", "the local main has commits that GitHub doesn't")
+            return
+        if not move_main(repo, base):
+            for t in batch:
+                write_result(queue_dir, t, "error", "the local main can't follow GitHub's")
+            return
+
+    # Re-validate live callers and worktrees before assembling.
+    live_batch = []
+    for t in batch:
+        if not is_ticket_alive(Path(t["_path"]), my_ticket_id=my_ticket_id):
+            continue
+        err = validate_ticket_worktree(t)
+        if err:
+            write_result(queue_dir, t, "error", err)
+            continue
+        if git_ok(repo, "merge-base", "--is-ancestor", t["head"], base):
+            write_result(queue_dir, t, "error", f"main has all of {t['branch']} already")
+            continue
+        live_batch.append(t)
+
+    if not live_batch:
+        return
+
+    included_pairs, conflicted_first, _deferred = assemble_train(repo, train_dir, base, live_batch)
+    if conflicted_first is not None:
+        br = conflicted_first["branch"]
+        write_result(
+            queue_dir,
+            conflicted_first,
+            "conflict",
+            f"main doesn't merge into {br} by itself. Merge it by hand, have that reviewed, and ask the owner again",
+        )
+        return
+    if not included_pairs:
+        return
+
+    included = [t for t, _ in included_pairs]
+    train_tip = included_pairs[-1][1]
+    train_tree = git(train_dir, "rev-parse", f"{train_tip}^{{tree}}").stdout.strip()
+
+    # Check if main's working directory has a local edit blocking checkout of train_tip.
+    mf = main_folder(repo)
+    in_the_way = f"something in {mf}, where main is checked out, is in the way of the merge"
+    if not can_follow(repo, train_tip):
+        if len(included) == 1:
+            write_result(queue_dir, included[0], "error", in_the_way)
+            return
+        # Binary-split so each ticket is tested via its actual merged tree on top of `base` (guaranteed strict shrink).
+        mid = len(included) // 2
+        process_batch(repo, queue_dir, train_dir, included[:mid], my_ticket_id)
+        if my_ticket_id and result_path_for(queue_dir, my_ticket_id).exists():
+            return
+        process_batch(repo, queue_dir, train_dir, included[mid:], my_ticket_id)
+        return
+
+    names = ", ".join(t["branch"] for t in included)
+    if len(included) > 1:
+        print(f"merge: checking batch of {len(included)} ({names})", flush=True)
+    else:
+        print(f"merge: checking {names}", flush=True)
+
+    set_active_status(queue_dir, included, "checking")
+
+    cached = load_checked_cache(queue_dir)
+    check_output = ""
+    dirty_during_checks = False
+    if cached.get("base") == base and cached.get("tree") == train_tree:
+        print(f"merge: {train_tip[:8]} has passed the checks already", flush=True)
+        checks_ok = True
+    else:
+        checks_ok, check_output = run_full_checks_in_train(train_dir)
+        if checks_ok:
+            if git(train_dir, "rev-parse", "HEAD").stdout.strip() != train_tip or not is_clean(train_dir):
+                checks_ok = False
+                dirty_during_checks = True
+            else:
+                save_checked_cache(queue_dir, base, train_tree)
+
+    if not checks_ok:
+        if len(included) == 1:
+            msg = "the checkout changed during the checks" if dirty_during_checks else "the checks failed"
+            status = "error" if dirty_during_checks else "failed"
+            write_result(queue_dir, included[0], status, msg, output=check_output)
+            return
+        mid = len(included) // 2
+        left, right = included[:mid], included[mid:]
+        print(
+            f"merge: batch of {len(included)} failed checks; splitting into "
+            f"[{', '.join(t['branch'] for t in left)}] and [{', '.join(t['branch'] for t in right)}]",
+            flush=True,
+        )
+        process_batch(repo, queue_dir, train_dir, left, my_ticket_id)
+        if my_ticket_id and result_path_for(queue_dir, my_ticket_id).exists():
+            return
+        process_batch(repo, queue_dir, train_dir, right, my_ticket_id)
+        return
+
+    # Re-verify every caller is still alive and didn't modify its checkout while checks ran.
+    survivors = []
+    changed_any = False
+    for t in included:
+        if not is_ticket_alive(Path(t["_path"]), my_ticket_id=my_ticket_id):
+            changed_any = True
+            continue
+        err = validate_ticket_worktree(t)
+        if err:
+            write_result(queue_dir, t, "error", "the checkout changed during the checks")
+            changed_any = True
+            continue
+        survivors.append(t)
+    if changed_any:
+        # Never push a dropped/changed ticket; re-process survivors if any (unless our own ticket already finished).
+        if survivors and not (my_ticket_id and result_path_for(queue_dir, my_ticket_id).exists()):
+            process_batch(repo, queue_dir, train_dir, survivors, my_ticket_id)
+        return
+
+    # Verify nobody bypassed tools/merge and moved main while checks ran.
+    fresh_base = fetch_main(repo)
+    if fresh_base is None:
+        for t in included:
+            write_result(queue_dir, t, "error", "can't reach GitHub")
+        return
+    local_main = git(repo, "rev-parse", "refs/heads/main").stdout.strip()
+    if fresh_base != base or local_main != base:
+        for t in included:
+            write_result(
+                queue_dir,
+                t,
+                "error",
+                "somebody changed main without tools/merge meanwhile. Run the same command again",
+            )
+        return
+
+    if not can_follow(repo, train_tip):
+        for t in included:
+            write_result(queue_dir, t, "error", in_the_way)
+        return
+
+    set_active_status(queue_dir, included, "pushing")
+    pushed = False
+    try:
+        res = git(train_dir, "push", "-q", "origin", f"{train_tip}:refs/heads/main", timeout=300, check=False)
+        pushed = res.returncode == 0
+    except subprocess.TimeoutExpired:
+        pushed = False
+
+    if not pushed:
+        after = fetch_main(repo)
+        if after is None:
+            for t in included:
+                write_result(
+                    queue_dir,
+                    t,
+                    "error",
+                    "the push failed",
+                    state="Nobody knows whether GitHub's main has the merge",
+                )
+            return
+        if not git_ok(repo, "merge-base", "--is-ancestor", train_tip, after):
+            for t in included:
+                write_result(queue_dir, t, "error", "the push failed. Run the same command again")
+            return
+
+    if not move_main(repo, train_tip):
+        for t in included:
+            write_result(
+                queue_dir,
+                t,
+                "error",
+                f"the local main can't follow, so look at {mf}",
+                state="GitHub's main has the merge",
+            )
+        return
+
+    for t, msha in included_pairs:
+        write_result(
+            queue_dir,
+            t,
+            "merged",
+            f"{t['branch']} is in main as {msha[:8]}, and pushed",
+            state="GitHub's main has the merge",
+            merged_sha=msha,
+        )
+
+
+def conduct(repo, queue_dir, train_dir, max_batch, my_ticket_id):
+    """Conducts batches while holding merge.lock until this caller's own ticket has a result (then hands off)."""
+    try:
+        while True:
+            # Return promptly once our own ticket has a result so fast-track/failed callers don't block on others.
+            if my_ticket_id and result_path_for(queue_dir, my_ticket_id).exists():
+                return
+            tickets = scan_live_tickets(queue_dir, my_ticket_id=my_ticket_id)
+            if not tickets:
+                return
+
+            base = fetch_main(repo)
+            if base is None:
+                for t in tickets:
+                    write_result(queue_dir, t, "error", "can't reach GitHub")
+                return
+            if not git_ok(repo, "merge-base", "--is-ancestor", "refs/heads/main", base):
+                for t in tickets:
+                    write_result(queue_dir, t, "error", "the local main has commits that GitHub doesn't")
+                return
+            if not move_main(repo, base):
+                for t in tickets:
+                    write_result(queue_dir, t, "error", "the local main can't follow GitHub's")
+                return
+
+            # Fast-track docs / tools-only tickets solo so they land in seconds instead of waiting on a heavy batch.
+            scope_repo = main_folder(repo) or repo
+            fast = next((t for t in tickets if classify_fast_scope(scope_repo, base, t["head"])), None)
+            if fast is not None:
+                batch = [fast]
+            else:
+                batch = tickets[:max_batch]
+
+            process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_base=base)
+    finally:
+        clear_active_status(queue_dir)
+
+
+def is_lock_held(lock_path):
+    if not lock_path.exists():
+        return False
+    try:
+        fd = os.open(lock_path, os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def show_status(lock_path, queue_dir):
+    active_ids = set()
+    active_path = queue_dir / "active.json"
+    if active_path.is_file() and is_lock_held(lock_path):
+        try:
+            a = json.loads(active_path.read_text())
+            age = max(0, int(time.time() - a.get("started_at", time.time())))
+            active_ids = set(a.get("ticket_ids", []))
+            print(f"active ({a.get('phase', '?')}, {age}s): {', '.join(a.get('branches', []))}")
+        except (OSError, ValueError):
+            print("active: (unreadable)")
+    else:
+        print("active: none")
+    tickets = [t for t in scan_live_tickets(queue_dir) if t["id"] not in active_ids]
+    if not tickets:
+        print("queued: none")
+    else:
+        print(f"queued ({len(tickets)}):")
+        for i, t in enumerate(tickets, 1):
+            print(f"  {i}. {t['branch']} ({t['head'][:8]}) — {t['message']}")
+    return 0
+
+
+def run_merge(approved_arg, message):
+    top_res = git(Path.cwd(), "rev-parse", "--show-toplevel", check=False)
+    if top_res.returncode != 0 or not top_res.stdout.strip():
+        die("not inside a git repository")
+    top = Path(top_res.stdout.strip())
+    if not re.fullmatch(r"[0-9a-f]{7,40}", approved_arg):
+        die("COMMIT has to be the hash that the owner said yes to")
+    rev = git(top, "rev-parse", "-q", "--verify", f"{approved_arg}^{{commit}}", check=False)
+    if rev.returncode != 0:
+        die(f"there is no commit {approved_arg}")
+    approved = rev.stdout.strip()
+    if not approved.startswith(approved_arg):
+        die(f"{approved_arg} is a name and not a hash")
+
+    br = git(top, "symbolic-ref", "-q", "--short", "HEAD", check=False)
+    if br.returncode != 0:
+        die("this checkout is on no branch")
+    branch = br.stdout.strip()
+    if branch == "main":
+        die("this checkout is main itself")
+    if not is_clean(top):
+        die("something here isn't committed")
+
+    head = git(top, "rev-parse", "HEAD").stdout.strip()
+    if not own_approval_ok(top, approved, head):
+        die(f"the branch is at {head[:8]}, and the owner's yes was for {approved_arg}")
+
+    lock_path, queue_dir, train_dir, max_batch = paths_from_env()
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    queue_dir.mkdir(parents=True, exist_ok=True)
+
+    # Create a locked staging file (without .ticket.json suffix) before atomically publishing it.
+    tid = f"{time.time_ns():020d}-{os.getpid()}"
+    hidden = queue_dir / f".{tid}.ticket.tmp"
+    tpath = ticket_path_for(queue_dir, tid)
+    rpath = result_path_for(queue_dir, tid)
+
+    ticket_payload = {
+        "id": tid,
+        "worktree": str(top.resolve()),
+        "branch": branch,
+        "approved": approved,
+        "head": head,
+        "message": message,
+        "pid": os.getpid(),
+        "created_at": time.time(),
     }
+    tfd = os.open(hidden, os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(tfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    os.write(tfd, (json.dumps(ticket_payload, indent=1, sort_keys=True) + "\n").encode())
+    os.fsync(tfd)
+    os.replace(hidden, tpath)
 
-    # Two branches from the same main: the second is checked once, together with the first.
-    branch one
-    branch two
-    cd "$folder/one"
-    yes=$(git rev-parse HEAD)
-    DURING='! flock -n "$TRAILBRAKE_MERGE_LOCK" true' try || wrong "a good branch was refused, or two can merge at once"
-    cd "$folder/two"
-    yes=$(git rev-parse HEAD)
-    try || wrong "a branch behind main was refused"
-    [ "$(seen)" = 2 ] || wrong "the checks ran $(seen) times for two merges"
-    [ "$(on_github 'main^{tree}')" = "$(tail -n 1 "$SEEN")" ] || wrong "main isn't what was checked"
-    [ "$(on_github main^2)" = "$(git rev-parse two)" ] || wrong "it isn't a merge of the branch"
-    [ "$(git rev-parse main)" = "$(on_github main)" ] && [ -e "$folder/main/two" ] || wrong "the local main didn't follow"
+    stop_requested = False
 
-    branch commit-after-yes
-    add more 1
-    refused "a commit after the yes" "yes was for"
-    yes=HEAD refused "a name in place of a hash" "has to be the hash"
-    branch dirty
-    echo 2 > shared
-    refused "a change that isn't committed" "isn't committed"
-    branch red
-    DURING='exit 1' refused "a failed check" "checks failed"
-    branch changing
-    DURING='echo 2 > shared' refused "a checkout that changes" "changed during"
-    branch in-the-way
-    add shared 5
-    yes=$(git rev-parse HEAD)
-    echo mine > "$folder/main/shared"
-    refused "a file that somebody edits in main's folder" "in the way"
-    [ "$(cat "$folder/main/shared")" = mine ] || wrong "somebody's edit in main's folder was lost"
-    git -C "$folder/main" checkout -q shared
-    branch overtaken
-    DURING='git push -q origin "$(git commit-tree origin/main^{tree} -p origin/main -m x):main"; exit 0'
-    export DURING
-    ! try || wrong "a branch was merged into a main that it wasn't checked with"
-    grep -q "without tools/merge" "$folder/said" || wrong "main moved, and it stopped for another reason"
-    unset DURING
-    try || wrong "the same command didn't work after main moved"
-    branch conflict
-    add shared 3
-    yes=$(git rev-parse HEAD)
-    (cd "$folder/main" && add shared 4 && git push -q origin main)
-    refused "a conflict" "by itself"
-    [ "$(git rev-parse HEAD)" = "$yes" ] && [ -z "$(git status --porcelain)" ] || wrong "a conflict left its traces"
-    echo "merge --test: main only gets what was approved and checked"
-}
+    def on_signal(_signum, _frame):
+        nonlocal stop_requested
+        stop_requested = True
+        raise SystemExit(130)
 
-main "$@"
-exit
+    signal.signal(signal.SIGINT, on_signal)
+    signal.signal(signal.SIGTERM, on_signal)
+
+    mlock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    told_waiting = False
+    try:
+        while not stop_requested:
+            if rpath.exists():
+                break
+            try:
+                fcntl.flock(mlock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if not told_waiting:
+                    print("merge: another branch is being merged, queued in merge train", flush=True)
+                    told_waiting = True
+                time.sleep(POLL_SECONDS)
+                continue
+            try:
+                if not rpath.exists():
+                    conduct(top, queue_dir, train_dir, max_batch, my_ticket_id=tid)
+            finally:
+                fcntl.flock(mlock_fd, fcntl.LOCK_UN)
+            if rpath.exists():
+                break
+            time.sleep(POLL_SECONDS)
+
+        if not rpath.exists():
+            die("merge ended without a result")
+        res = json.loads(rpath.read_text())
+        if res.get("status") == "merged":
+            print(f"merge: {res['message']}", flush=True)
+            return 0
+        # Show captured check diagnostics when another process conducted our failed check.
+        if res.get("output") and res.get("conductor_pid") != os.getpid():
+            sys.stderr.write(res["output"])
+            if not res["output"].endswith("\n"):
+                sys.stderr.write("\n")
+            sys.stderr.flush()
+        die(res.get("message", "merge failed"), state=res.get("state", "main is as it was"))
+    finally:
+        os.close(mlock_fd)
+        tpath.unlink(missing_ok=True)
+        rpath.unlink(missing_ok=True)
+        hidden.unlink(missing_ok=True)
+        os.close(tfd)
+
+
+# ---- Self-tests (isolated temporary repositories)
+
+
+def self_test():
+    tool = Path(__file__).resolve()
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not (k.startswith(("GIT_", "TRAILBRAKE_MERGE_")) or k == "DURING")
+    }
+    with tempfile.TemporaryDirectory(prefix="trailbrake-merge-test-") as tmp:
+        root = Path(tmp)
+        env["TRAILBRAKE_MERGE_LOCK"] = str(root / "lock")
+        env["GIT_CONFIG_GLOBAL"] = str(root / "gitconfig")
+        env["GIT_CONFIG_SYSTEM"] = "/dev/null"
+        seen_file = root / "seen"
+        env["SEEN"] = str(seen_file)
+
+        def run(cmd, cwd, extra_env=None, check=True):
+            e = dict(env)
+            if extra_env:
+                e.update(extra_env)
+            return subprocess.run(cmd, cwd=cwd, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=check)
+
+        def g(cwd, *args):
+            return run(["git", *args], cwd=cwd).stdout.strip()
+
+        run(["git", "config", "--global", "user.name", "test"], cwd=root)
+        run(["git", "config", "--global", "user.email", "test@example.invalid"], cwd=root)
+        run(["git", "config", "--global", "init.defaultBranch", "main"], cwd=root)
+
+        github = root / "github"
+        main_wt = root / "main"
+        run(["git", "init", "-q", "--bare", str(github)], cwd=root)
+        run(["git", "clone", "-q", str(github), str(main_wt)], cwd=root)
+
+        (main_wt / "tools").mkdir()
+        shutil.copy2(tool, main_wt / "tools/merge")
+        (main_wt / "tools/merge").chmod(0o755)
+        fc = main_wt / "tools/full-checks"
+        fc.write_text(
+            "#!/bin/bash\n"
+            "set -euo pipefail\n"
+            "git rev-parse HEAD^{tree} >> \"$SEEN\"\n"
+            "eval \"${DURING:-}\"\n"
+            "if [ -e fail-check ]; then echo 'planted check failure' >&2; exit 1; fi\n"
+        )
+        fc.chmod(0o755)
+        (main_wt / "shared").write_text("1\n")
+        g(main_wt, "add", ".")
+        g(main_wt, "commit", "-qm", "start")
+        g(main_wt, "push", "-q", "origin", "main")
+
+        def on_github(ref):
+            return g(github, "rev-parse", ref)
+
+        def seen_count():
+            return len(seen_file.read_text().splitlines()) if seen_file.exists() else 0
+
+        def add_commit(wt, rel, text):
+            p = wt / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text)
+            g(wt, "add", rel)
+            g(wt, "commit", "-qm", f"{rel} {text.strip()}")
+            return g(wt, "rev-parse", "HEAD")
+
+        def make_branch(name, rel=None, text="new\n", base="main"):
+            wt = root / name
+            g(main_wt, "worktree", "add", "-q", "-b", name, str(wt), base)
+            sha = add_commit(wt, rel or name, text)
+            return wt, sha
+
+        def try_merge(wt, sha, msg=None, extra_env=None):
+            m = msg or f"Merge {wt.name}"
+            return run([str(tool), "--approved", sha, m], cwd=wt, extra_env=extra_env, check=False)
+
+        def assert_refused(wt, sha, expected_words, extra_env=None):
+            before = on_github("main")
+            res = try_merge(wt, sha, extra_env=extra_env)
+            assert res.returncode != 0, f"{wt.name} unexpectedly merged:\n{res.stdout}"
+            assert expected_words in res.stdout, f"expected {expected_words!r} in:\n{res.stdout}"
+            assert on_github("main") == before, f"{wt.name} modified main"
+
+        # 1. Two serial branches from the same main.
+        wt1, sha1 = make_branch("one")
+        wt2, sha2 = make_branch("two")
+        r1 = try_merge(wt1, sha1, extra_env={"DURING": '! flock -n "$TRAILBRAKE_MERGE_LOCK" true'})
+        assert r1.returncode == 0, r1.stdout
+        r2 = try_merge(wt2, sha2)
+        assert r2.returncode == 0, r2.stdout
+        assert seen_count() == 2, f"expected 2 checks, got {seen_count()}"
+        assert on_github("main^{tree}") == seen_file.read_text().splitlines()[-1]
+        assert on_github("main^2") == sha2
+        assert g(main_wt, "rev-parse", "main") == on_github("main") and (main_wt / "two").exists()
+
+        # 2. All original safety refusals (+ caller worktree modified during checks + outside git repo).
+        r_out = run([str(tool), "--approved", sha1, "Merge out"], cwd=root, check=False)
+        assert r_out.returncode != 0 and "not inside a git repository" in r_out.stdout
+
+        wt_c, sha_c = make_branch("commit-after-yes")
+        add_commit(wt_c, "more", "1\n")
+        assert_refused(wt_c, sha_c, "yes was for")
+        assert_refused(wt_c, "HEAD", "has to be the hash")
+
+        wt_d, sha_d = make_branch("dirty")
+        (wt_d / "shared").write_text("2\n")
+        assert_refused(wt_d, sha_d, "isn't committed")
+
+        wt_r, sha_r = make_branch("red")
+        assert_refused(wt_r, sha_r, "checks failed", extra_env={"DURING": "exit 1"})
+
+        wt_ch, sha_ch = make_branch("changing")
+        assert_refused(wt_ch, sha_ch, "changed during", extra_env={"DURING": "echo 2 > shared"})
+
+        wt_ch2, sha_ch2 = make_branch("changing-caller")
+        assert_refused(wt_ch2, sha_ch2, "changed during", extra_env={"DURING": f"echo 2 > {wt_ch2}/shared"})
+        g(wt_ch2, "checkout", "-q", "shared")
+
+        wt_w, sha_w = make_branch("in-the-way", "shared", "5\n")
+        (main_wt / "shared").write_text("mine\n")
+        assert_refused(wt_w, sha_w, "in the way")
+        assert (main_wt / "shared").read_text() == "mine\n"
+        g(main_wt, "checkout", "-q", "shared")
+
+        wt_o, sha_o = make_branch("overtaken")
+        ov_cmd = 'git push -q origin "$(git commit-tree origin/main^{tree} -p origin/main -m x):main"; exit 0'
+        r_ov_fail = try_merge(wt_o, sha_o, extra_env={"DURING": ov_cmd})
+        assert r_ov_fail.returncode != 0, f"overtaken unexpectedly merged:\n{r_ov_fail.stdout}"
+        assert "without tools/merge" in r_ov_fail.stdout, r_ov_fail.stdout
+        assert not git_ok(github, "merge-base", "--is-ancestor", sha_o, "main"), "overtaken leaked into main"
+        r_ov = try_merge(wt_o, sha_o)
+        assert r_ov.returncode == 0, r_ov.stdout
+
+        wt_cf, sha_cf = make_branch("conflict", "shared", "3\n")
+        add_commit(main_wt, "shared", "4\n")
+        g(main_wt, "push", "-q", "origin", "main")
+        assert_refused(wt_cf, sha_cf, "by itself")
+        assert g(wt_cf, "rev-parse", "HEAD") == sha_cf and is_clean(wt_cf)
+
+        # 3. BATCHING: 3 queued branches run full-checks ONCE and all 3 land as distinct --no-ff merges.
+        before_batch = seen_count()
+        b1, bsha1 = make_branch("batch1")
+        b2, bsha2 = make_branch("batch2")
+        b3, bsha3 = make_branch("batch3")
+        lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lfd, fcntl.LOCK_EX)
+        results = {}
+
+        def launch(name, wt, sha, extra_env=None):
+            results[name] = try_merge(wt, sha, extra_env=extra_env)
+
+        threads = [
+            threading.Thread(target=launch, args=(n, w, s))
+            for n, w, s in (("b1", b1, bsha1), ("b2", b2, bsha2), ("b3", b3, bsha3))
+        ]
+        for th in threads:
+            th.start()
+        qdir = root / "merge-queue"
+        deadline = time.time() + 10
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 3:
+            time.sleep(0.05)
+        assert len(list(qdir.glob("[0-9]*.ticket.json"))) == 3
+        fcntl.flock(lfd, fcntl.LOCK_UN)
+        os.close(lfd)
+        for th in threads:
+            th.join(timeout=30)
+        for k in ("b1", "b2", "b3"):
+            assert results[k].returncode == 0, f"{k} failed:\n{results[k].stdout}"
+        assert seen_count() == before_batch + 1, f"expected 1 batched check, got {seen_count() - before_batch}"
+        for name in ("batch1", "batch2", "batch3"):
+            assert (main_wt / name).exists(), f"{name} missing on main"
+
+        # 4. BINARY SPLIT + DIAGNOSTICS: 4 queued branches with 1 broken -> lands 3 good, rejects 1 bad with failure log.
+        s1, ssha1 = make_branch("split1")
+        s2, ssha2 = make_branch("split-bad", "fail-check", "boom\n")
+        s3, ssha3 = make_branch("split3")
+        s4, ssha4 = make_branch("split4")
+        lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lfd, fcntl.LOCK_EX)
+        results.clear()
+        threads = [
+            threading.Thread(target=launch, args=(n, w, s))
+            for n, w, s in (("s1", s1, ssha1), ("s2", s2, ssha2), ("s3", s3, ssha3), ("s4", s4, ssha4))
+        ]
+        for th in threads:
+            th.start()
+        deadline = time.time() + 10
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 4:
+            time.sleep(0.05)
+        assert len(list(qdir.glob("[0-9]*.ticket.json"))) == 4
+        fcntl.flock(lfd, fcntl.LOCK_UN)
+        os.close(lfd)
+        for th in threads:
+            th.join(timeout=30)
+        assert results["s1"].returncode == 0, results["s1"].stdout
+        assert results["s3"].returncode == 0, results["s3"].stdout
+        assert results["s4"].returncode == 0, results["s4"].stdout
+        assert results["s2"].returncode != 0 and "checks failed" in results["s2"].stdout, results["s2"].stdout
+        assert "planted check failure" in results["s2"].stdout, f"missing failure diagnostic:\n{results['s2'].stdout}"
+        assert (main_wt / "split1").exists() and (main_wt / "split3").exists() and (main_wt / "split4").exists()
+        assert not (main_wt / "fail-check").exists(), "broken branch leaked onto main!"
+
+        # 5. CAN_FOLLOW BATCH ISOLATION: innocent sibling behind main is NOT falsely rejected when another touches dirty file.
+        old_main = g(main_wt, "rev-parse", "main")
+        wt_innocent, sha_innocent = make_branch("innocent-behind", "innocent.txt", "ok\n", base=old_main)
+        add_commit(main_wt, "shared", "main-advanced\n")
+        g(main_wt, "push", "-q", "origin", "main")
+        wt_blocker, sha_blocker = make_branch("blocker-shared", "shared", "branch-edit\n")
+        (main_wt / "shared").write_text("local-uncommitted\n")
+        lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lfd, fcntl.LOCK_EX)
+        results.clear()
+        t_in = threading.Thread(target=launch, args=("innocent", wt_innocent, sha_innocent))
+        t_bl = threading.Thread(target=launch, args=("blocker", wt_blocker, sha_blocker))
+        t_in.start()
+        t_bl.start()
+        deadline = time.time() + 10
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 2:
+            time.sleep(0.02)
+        fcntl.flock(lfd, fcntl.LOCK_UN)
+        os.close(lfd)
+        t_in.join(timeout=30)
+        t_bl.join(timeout=30)
+        assert results["innocent"].returncode == 0, f"innocent branch falsely rejected:\n{results['innocent'].stdout}"
+        assert results["blocker"].returncode != 0 and "in the way" in results["blocker"].stdout, results["blocker"].stdout
+        assert (main_wt / "shared").read_text() == "local-uncommitted\n"
+        g(main_wt, "checkout", "-q", "shared")
+
+        # 6. CONFLICT DEFERRAL: two branches touch the same file; first lands, second gets conflict cleanly.
+        c1, csha1 = make_branch("conf1", "shared", "conf1\n")
+        c2, csha2 = make_branch("conf2", "shared", "conf2\n")
+        lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lfd, fcntl.LOCK_EX)
+        results.clear()
+        t_c1 = threading.Thread(target=launch, args=("c1", c1, csha1))
+        t_c1.start()
+        deadline = time.time() + 5
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 1:
+            time.sleep(0.02)
+        t_c2 = threading.Thread(target=launch, args=("c2", c2, csha2))
+        t_c2.start()
+        deadline = time.time() + 5
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 2:
+            time.sleep(0.02)
+        fcntl.flock(lfd, fcntl.LOCK_UN)
+        os.close(lfd)
+        t_c1.join(timeout=30)
+        t_c2.join(timeout=30)
+        assert results["c1"].returncode == 0, results["c1"].stdout
+        assert results["c2"].returncode != 0 and "by itself" in results["c2"].stdout, results["c2"].stdout
+        assert (main_wt / "shared").read_text() == "conf1\n"
+
+        # 7. DEAD-CALLER CLEANUP (stale result file + corrupted train_dir .git recovery).
+        stale = qdir / "00000000000000000001-999999.ticket.json"
+        stale_res = qdir / "00000000000000000001-999999.result.json"
+        stale.write_text(json.dumps({"id": "00000000000000000001-999999", "branch": "ghost", "head": sha1}))
+        stale_res.write_text(json.dumps({"id": "00000000000000000001-999999", "status": "merged"}))
+        # Delete train_dir/.git while leaving train_dir registered and on disk: recreate_train_worktree must recover.
+        (root / "merge-train" / ".git").unlink()
+        wt_live, sha_live = make_branch("after-ghost")
+        r_live = try_merge(wt_live, sha_live)
+        assert r_live.returncode == 0, r_live.stdout
+        assert not stale.exists() and not stale_res.exists(), "stale ticket/result not pruned"
+
+        # 8. FAST-TRACK DOCS BEHIND MAIN + PROMPT HANDOFF (doc caller returns without waiting for heavy branch).
+        shutil.copy2(Path(__file__).resolve().parent / "check_scope.py", main_wt / "tools/check_scope.py")
+        g(main_wt, "add", "tools/check_scope.py")
+        g(main_wt, "commit", "-qm", "add check_scope")
+        g(main_wt, "push", "-q", "origin", "main")
+        doc_base = g(main_wt, "rev-parse", "main")
+        wt_doc, sha_doc = make_branch("doc-behind", "docs/NOTE.md", "hi\n", base=doc_base)
+        # Advance main with a heavy sim/ file so doc-behind is behind main.
+        add_commit(main_wt, "sim/sim/src/main_moved.rs", "moved\n")
+        g(main_wt, "push", "-q", "origin", "main")
+        wt_heavy, sha_heavy = make_branch("heavy-change", "sim/sim/src/foo.rs", "x\n")
+        lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lfd, fcntl.LOCK_EX)
+        results.clear()
+        finish_order = []
+
+        def launch_timed(name, wt, sha, extra_env=None):
+            results[name] = try_merge(wt, sha, extra_env=extra_env)
+            finish_order.append((name, time.monotonic()))
+
+        # Make heavy take ~1.5s if it runs, so we can verify doc finishes promptly before heavy finishes.
+        slow_heavy = 'if [ -e sim/sim/src/foo.rs ]; then sleep 1.5; fi'
+        t_h = threading.Thread(target=launch_timed, args=("heavy", wt_heavy, sha_heavy, {"DURING": slow_heavy}))
+        t_h.start()
+        deadline = time.time() + 5
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 1:
+            time.sleep(0.02)
+        t_d = threading.Thread(target=launch_timed, args=("doc", wt_doc, sha_doc, {"DURING": slow_heavy}))
+        t_d.start()
+        deadline = time.time() + 5
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 2:
+            time.sleep(0.02)
+        before_ft = seen_count()
+        fcntl.flock(lfd, fcntl.LOCK_UN)
+        os.close(lfd)
+        t_h.join(timeout=30)
+        t_d.join(timeout=30)
+        assert results["doc"].returncode == 0 and results["heavy"].returncode == 0, (
+            f"doc={results['doc'].returncode}:\n{results['doc'].stdout}\n"
+            f"heavy={results['heavy'].returncode}:\n{results['heavy'].stdout}"
+        )
+        assert seen_count() == before_ft + 2, f"expected 2 checks (fast-track + heavy), got {seen_count() - before_ft}"
+        log_msgs = g(main_wt, "log", "--first-parent", "-n", "2", "--format=%s").splitlines()
+        assert log_msgs == ["Merge heavy-change", "Merge doc-behind"], log_msgs
+        assert finish_order[0][0] == "doc", f"doc caller blocked on heavy instead of handing off: {finish_order}"
+
+    print("merge --test: batched train, binary split, fast-track, conflicts and all safety guards passed")
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--test"]:
+        self_test()
+        return 0
+    if args == ["--status"]:
+        lock_path, queue_dir, _, _ = paths_from_env()
+        return show_status(lock_path, queue_dir)
+    if args in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    if len(args) == 3 and args[0] == "--approved" and args[2]:
+        return run_merge(args[1], args[2])
+    usage()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

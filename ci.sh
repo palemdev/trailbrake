@@ -83,6 +83,8 @@ step() {
             python3 tools/stock_build.py --test-gc
             # That tools/check_races's input hash, stamp and parallel long-race handling work.
             tools/check_races --test
+            # That tools/rbuild's queue fast-lane priority and anti-starvation aging work.
+            tools/rbuild --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;

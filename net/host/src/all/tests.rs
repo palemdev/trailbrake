@@ -63,7 +63,7 @@ fn settings() -> Settings {
         qualifying_minutes: 0,
         race_laps: 1,
         has_contact: true,
-        has_rules: true,
+        level: Level::Warnings,
         opponents: None,
         most_casters: 2,
         caster_code: None,

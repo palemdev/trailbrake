@@ -149,6 +149,17 @@ fn a_board_has_so_many_casters_and_sectors() {
     assert!(Board::read(&bytes).is_none());
 }
 
+/// A contact with nobody, which a game would look for.
+#[test]
+fn a_contact_is_with_a_place() {
+    let mut random = Random(28);
+    for (other, is_fine) in [(MOST_PLAYERS as u8 - 1, true), (MOST_PLAYERS as u8, false), (255, false)] {
+        let mut board = board(&mut random, 1);
+        board.players[0].contact = Some(Contact { tick: 7, other, points: 4 });
+        assert!(Board::read(&board.write()).is_some() == is_fine);
+    }
+}
+
 /// Or else nobody would ever have it. Twelve with all values and eight sectors, on a server that has run for a year.
 #[test]
 fn the_longest_board_fits_into_its_parts() {
@@ -167,6 +178,8 @@ fn the_longest_board_fits_into_its_parts() {
             (Splits::of(&[year; 8]), Splits::of(&[year; 8]), Splits::of(&[year; 8]));
         entry.fate = Fate::Finished { ticks: year, laps: 1000 };
         entry.ruling = Some(Ruling { tick: year, gained: u32::MAX });
+        (entry.penalty, entry.points) = (u32::MAX, u32::MAX);
+        entry.contact = Some(Contact { tick: year, other: 11, points: 255 });
     }
     let bytes = board.write();
     let parts = Parts::cut(&bytes);

@@ -45,7 +45,7 @@ static const uint64_t TABLE[] = {
     AT(TbLight, from_below), AT(TbLight, trees), AT(TbLight, eye), AT(TbLight, maps),
     AT(TbLight, cars), AT(TbLight, car_sizes), AT(TbLight, land), AT(TbLight, clouds), AT(TbLight, wetness), AT(TbLight, veil),
     AT(TbLight, puddles), AT(TbLight, puddle_depths),
-    AT(TbLight, lamps), AT(TbLight, pools), AT(TbLight, pool_place), AT(TbLight, shine), AT(TbLight, stars), AT(TbLight, inside),
+    AT(TbLight, lamps), AT(TbLight, pools), AT(TbLight, pool_place), AT(TbLight, shine), AT(TbLight, stars), AT(TbLight, inside), AT(TbLight, rain),
 
     SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, clear_colour), AT(TbCamera, light),
 

@@ -122,7 +122,7 @@ pub struct Painter {
     effects: Effects,
     /// The same of another drive, which `guest` shows.
     guest_effects: Effects,
-    /// For pictures without a drive: all cars look as if their wheels had been locked for a while.
+    /// For pictures without a drive: all cars look as if they had locked their wheels for a while, or had come fast in the wet.
     is_braking: bool,
     /// What it shows of the air.
     pub air: view::Air,
@@ -249,6 +249,11 @@ impl Painter {
         self.brake(false);
         self.outline = outline;
         self.own.set_up(&self.scenery, &self.woods, &self.outline);
+    }
+
+    /// What this car drives through, for its sound.
+    pub fn wet_at(&self, car: &tb_types::Snapshot) -> audio::Wet {
+        audio::Wet { water: view::water_under(self.weather, &self.puddles.1, car), rain: if self.weather == Weather::Rain { 1.0 } else { 0.0 } }
     }
 
     /// Takes all smoke and marks away. If the wheels `are_locked`, all cars look from now on as if they had been for a while.
@@ -402,7 +407,9 @@ impl Painter {
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
         if self.puddles.0 != self.weather {
-            self.puddles = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| puddles_of(track, self.weather)));
+            self.effects.clear();
+            self.guest_effects.clear();
+            self.puddles = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| content::puddles::of(track, self.weather)));
         }
         let is_guest = self.guest.is_some();
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
@@ -428,16 +435,14 @@ impl Painter {
         let info = look.viewer.car().clone();
         // Another drive's others are like its car.
         let rivals = self.rivals_info.as_ref().filter(|_| !is_guest).unwrap_or(&info);
-        let own = Driven { number: seen.followed.unwrap_or(OWN), car: &info, latest, is_solid: is_there };
-        let others = seen.others.iter().map(|car| Driven { number: car.number, car: rivals, latest: &car.latest, is_solid: car.solid >= 1.0 });
+        let depth_at = |car: &tb_types::Snapshot| view::water_under(self.weather, &self.puddles.1, car);
+        let own = Driven { number: seen.followed.unwrap_or(OWN), car: &info, latest, is_solid: is_there, water: depth_at(latest) };
+        let others = seen.others.iter().map(|car| Driven { number: car.number, car: rivals, latest: &car.latest, is_solid: car.solid >= 1.0, water: depth_at(&car.latest) });
         let effects = if is_guest { &mut self.guest_effects } else { &mut self.effects };
-        if self.weather.is_wet() {
-            // Water cools the tyres, and washes the rubber away.
-            effects.clear();
-        } else if !self.is_braking {
+        if !self.is_braking {
             effects.go_on(std::iter::once(own).chain(others));
         } else if effects.is_new() {
-            *effects = Effects::as_if_braking(&info, latest, seen.others.iter().map(|car| (car.number, &car.latest)));
+            *effects = Effects::as_if_driven(self.weather.water(), &info, latest, seen.others.iter().map(|car| (car.number, &car.latest)));
         }
         look.viewer.set_effects(effects);
         let (paint, livery) = seen.paints.shown(seen.followed);
@@ -591,25 +596,6 @@ impl Look {
         turn_to(&mut self.viewer, other.viewer.angle());
         self.is_beside = other.is_beside;
     }
-}
-
-/// Where the picture of the road has the water that the wheels feel there.
-fn puddles_of(track: &Track, weather: Weather) -> Vec<Puddle> {
-    let whole = track.info().length;
-    let mut all = Vec::new();
-    for pool in track.parts().wetness.pools_in(weather) {
-        let half = 0.5 * pool.range.reach;
-        let at = (pool.range.from + half).rem_euclid(whole);
-        let centre = track.centre(at);
-        let middle = centre.position + centre.left * pool.offset;
-        // One on the line goes on where the distances begin anew.
-        for place in [at - whole, at, at + whole] {
-            if place > -half && place < whole + half {
-                all.push(Puddle { middle, on_road: [place, pool.offset, half, 0.5 * pool.width], depth: pool.depth });
-            }
-        }
-    }
-    all
 }
 
 pub fn turn_to(viewer: &mut Viewer, angle: Angle) {

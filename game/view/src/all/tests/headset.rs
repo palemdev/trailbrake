@@ -7,7 +7,7 @@ use super::others::{at, stage, OTHER_BODY};
 use super::*;
 
 /// Of the owner's kind: each eye sees further outwards than towards the nose.
-const STRAIGHT: Head = Head {
+pub(super) const STRAIGHT: Head = Head {
     eyes: [
         HeadEye { place: [0.0, 0.032, 0.0], turn: [0.0, 0.0, 0.0, 1.0], sides: [1.38, 0.84, 0.97, 1.43] },
         HeadEye { place: [0.0, -0.032, 0.0], turn: [0.0, 0.0, 0.0, 1.0], sides: [0.84, 1.38, 0.97, 1.43] },

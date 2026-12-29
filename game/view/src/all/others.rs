@@ -146,6 +146,12 @@ pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[S
     car::draws(draws, shapes, &cars, eye);
 }
 
+/// The red lights at the backs of the solid ones, each with its distance.
+pub(super) fn rain_lamps(lamps: &mut Vec<(f64, Draw)>, mesh: Mesh, place: Vec3, others: &[Standing], eye: Vec3) {
+    let seen = others.iter().filter(|other| other.solid == 1.0 && other.flags & NOWHERE != NOWHERE);
+    lamps.extend(seen.filter_map(|other| super::rain::lamp(mesh, &other.pose.body, place, other.flags & NOWHERE, eye)));
+}
+
 /// The glass of the solid ones, and the whole of the rest, between those of the `puffs` that are further and nearer.
 pub(super) fn see_through_draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[Standing], has_tail_lamps: bool, eye: Vec3, puffs: &mut Vec<(f64, Draw)>) {
     for other in others {

@@ -1,6 +1,6 @@
 # Rain
 
-Status: a plan of 2026-12-28, which the owner asked for. Steps 1 and 2 are built, and the owner approved them together on 2026-12-29. It rests on a throwaway trial that drove laps, races, stops and the steering help on a wet road, and drew and measured the picture. One independent reviewer has read it, and their findings are worked in. The owner took the first three decisions in section 8 that day. The other four stand as recommended.
+Status: a plan of 2026-12-28, which the owner asked for. Steps 1 to 3 are in `main`, which the owner approved on 2026-12-29, and step 4 is built. It rests on a throwaway trial that drove laps, races, stops and the steering help on a wet road, and drew and measured the picture. One independent reviewer has read it, and their findings are worked in. The owner took the first three decisions in section 8 on 2026-12-28 and the next two a day later. The others stand as recommended.
 
 ## Overview
 
@@ -180,7 +180,6 @@ One line in `server.txt`: `weather = rain`. A missing line means dry. The game s
 | **Weather that changes,** a road that gets wet or dries | The two cars with slicks need a pit stop for it, which the game doesn't have | After pit stops ([IDEAS.md](IDEAS.md), item 4). For the roadster it could come sooner. |
 | A dry line where cars drive | All programs on a server would have to know the same one | With changing weather |
 | Heavier rain | Laps a third to a half longer, mostly slow and careful | If drivers ask for it |
-| Drops on the windscreen, and wipers | Much work for the closed cars alone | After step 6 |
 | Snow, thunderstorms, wind | | Not planned |
 | Rain in the browser demo | It stays dry | |
 
@@ -289,7 +288,28 @@ The best of three laps from rest, on tyres that warm and wear, against the same 
 | GT3 car | +24.3 to 24.7% | +18.4 to 19.2% |
 | Touring car | +18.2 to 20.3% | +14.3 to 15.2% |
 
-The touring car is below the 17 to 26% of decision 1. The owner is asked about it.
+The touring car is below the 17 to 26% of decision 1. The owner agreed to it on 2026-12-29.
+
+### What step 4 has come to
+
+- **Spray** comes from the rear wheels and lies behind the whole car. It begins at about 20 km/h and is full at 180, with a quarter as much in the damp as in deep water, half as much on grass, and a little more in a pool. In the wet there is no smoke, no dust and no rubber.
+- **Its cost was measured first.** RTX 3080, 1920x1080, Medium, roadsters, in ms:
+
+| | Dry | In the rain, with spray at 180 km/h |
+|---|---|---|
+| Twelve cars beside the forest | 1.92 | 1.23 |
+| Replay camera behind two cars that fight | 1.65 | 1.34 |
+| Cockpit behind eleven others | 1.39, with eleven beside and behind | 1.24 |
+
+The right column was measured again with the splashes, the finer rain and the wet glass, while the PC had other work.
+
+- **No weak card was measured,** since there is none here. The rain needs less than the dry on each view that has both, and the area that spray covers is limited as that of smoke. So weak cards got no pieces of their own.
+- **Rain** is 12,000 drops round the camera, most of them small, drawn as lines that come towards it as fast as it goes, and three tubes of finer rain 16, 25 and 40 m away. None comes within 1.75 m of the line on which they pass the eye, so none falls in a closed cabin. They hang in the air in a pause, and there are none in long lenses and in the mirror. In the damp none falls.
+- **On the road** drops splash up to 34 m away, and make rings in the water near the camera. Both are only in the shader.
+- **The glass** of the car that one sits in has beads, and water that runs down while it stands and back with the wind when it is fast. Each bead shows the world upside down. The closed cars have a wiper, which goes there and back in 1.6 s and leaves the corners wet. This was planned for after step 6. It came first because the owner found the rain not realistic enough, and drives from the cockpit of a closed car. One doesn't see drops on glass from outside.
+- **The red light** is in the middle of the tail, as high as the brake lamps, and shines in the damp and in the rain, also by night. The game finds the place by the car's model.
+- **Sound:** rain on the road and drops on the car go by the volume of "wind and all else", the hiss of the tyres and the rush of a pool by that of the tyres. A tyre that slides in the rain squeals at a fifth of its strength.
+- **Not tried:** a headset, a weak card, and how it sounds through speakers, which only the owner can say.
 
 ## 6. Checks
 
@@ -301,8 +321,8 @@ The touring car is below the 17 to 26% of decision 1. The owner is asked about i
 | One lap of each car on each track in the rain | A car that can't be driven in the wet after a change to it or to a track | In the trial about 24 s for the nine on eight threads, with practice. That is too long for `ci.sh`, so nothing repeats it by itself yet. Step 1 drove all 18 by hand, and `ci.sh` drives one car and one track in the wet as reference drives. |
 | The input lab in the rain, all three cars | A change to the help that makes the wet undrivable | 7 s more in `conditions` |
 | Tests in `game/laps`, `sim/replay` and the tape | A dry ghost in the rain, an old file that is refused or counts as wet | Under 1 s, a guess |
-| Unit tests in `game/effects` | Spray in the dry or from a car that stands, a list that grows without end, rain inside the cabin | Under 1 s, a guess |
-| Two more places in `tools/looks`: a pack in the rain, a wet corner with a pool | A shader or effect that is wrong only in the wet | About 1 s, a guess |
+| Unit tests in `game/effects` and `game/view` | Spray in the dry or from a car that stands, a list that grows without end, rain inside the cabin | Under 1 s, a guess |
+| A place in `tools/looks`, `spray`: the cockpit behind eleven others in the rain. Step 2 has `wet` and `pool`. | A shader or effect that is wrong only in the wet | Under 1 s |
 | `--measure` in the rain, by hand before the merges of steps 2 and 4 | A wet picture slower than the dry one | About 10 s |
 | Long races in the rain | Rare faults of the opponents | As long as in the dry, so it doubles them (decision 7) |
 
@@ -316,7 +336,7 @@ Each gets its mistake planted once. If they add more than 10 s to `ci.sh`, the o
 | The steering help doesn't get good enough, most of all in the roadster | It has a step of its own. If it fails, the owner decides whether the help may do more in the wet than in the dry, or whether the limits change. |
 | Spray in many layers is slow on weak cards | The number of pieces and their size on the screen are limited. If that is too little, spray gets thinner for everybody. |
 | Opponents have it too easy in the spray, or come to grief in pools | Step 5 measures pools. More distance in spray is work for the racecraft thread, if the owner finds it unfair. |
-| Rain in VR is unpleasant, with streaks close to the eyes | No drop falls within 1.5 m of the eye. A tester with a headset tries it in step 4. |
+| Rain in VR is unpleasant, with streaks close to the eyes | No drop falls within 1.75 m of the eye. A tester with a headset tries it in step 4. |
 | Somebody drives in the rain without knowing it, and takes it for a fault | Rain is never the usual choice, and the start page and the table of best laps name the weather |
 
 **Not measured:** real rain tyres of a GT3 or touring car, grip above 130 km/h, tyres that water cools, pools under the wheels, races on the other two tracks, long races, a weak graphics card, the RTX 2070, a Mac, VR, High, spray that moves, and how any of it feels to drive. The trial's driver knows the grip exactly, and a person has to find it.
@@ -325,7 +345,7 @@ The pictures are in `~/.local/share/trailbrake-rain/out`: `sheet1.jpg` compares 
 
 ## 8. Decisions
 
-The owner decided 1 to 3 as recommended on 2026-12-28. The others stand as recommended unless the owner says otherwise, and each is asked again before its step.
+The owner decided 1 to 3 as recommended on 2026-12-28, and 4 and 5 on 2026-12-29. The others stand as recommended unless the owner says otherwise, and each is asked again before its step.
 
 | | Recommended | Instead | Needed for |
 |---|---|---|---|

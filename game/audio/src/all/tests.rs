@@ -801,3 +801,40 @@ fn a_tone_is_as_loud_as_wanted_and_never_too_loud() {
         }
     }
 }
+
+/// How loud the tyres, or the wind and all else, are on this road and in this rain.
+fn in_wet(tyres: f64, around: f64, water: f64, rain: f64, driving: &Snapshot) -> Vec<f32> {
+    let mut voice = Voice::new(&car(), RATE);
+    voice.set_volumes(Volumes { engine: 0.0, tyres, around });
+    voice.set_wet(crate::Wet { water, rain });
+    play(&mut voice, Some(driving), 2.0).split_off(48000)
+}
+
+#[test]
+fn water_hisses_more_the_deeper_it_is_and_the_faster_one_goes() {
+    let hiss = |water: f64, speed: f64| band(&in_wet(1.0, 0.0, water, 0.0, &shot(4000.0, 60.0, 0.3, speed)), 3200.0);
+    assert!(hiss(0.1, 40.0) > 2.0 * hiss(0.0, 40.0) && hiss(0.5, 40.0) > 2.0 * hiss(0.1, 40.0));
+    assert!(hiss(0.5, 60.0) > 2.0 * hiss(0.5, 30.0) && hiss(2.5, 40.0) > hiss(0.5, 40.0));
+    assert!(is_silent(&in_wet(1.0, 0.0, 0.5, 0.0, &shot(900.0, 0.0, 0.0, 0.0))));
+}
+
+#[test]
+fn a_tyre_that_slides_on_water_hardly_squeals() {
+    let mut sliding = shot(4000.0, 60.0, 0.3, 12.0);
+    for wheel in &mut sliding.wheels {
+        (wheel.grip_used, wheel.slip_tangent) = (1.6, 0.3);
+    }
+    // Between the voices of the four.
+    let squeal = |water: f64| band(&in_wet(1.0, 0.0, water, 0.0, &sliding), 610.0) + band(&in_wet(1.0, 0.0, water, 0.0, &sliding), 485.0);
+    assert!(squeal(0.5) < 0.3 * squeal(0.0));
+}
+
+#[test]
+fn rain_is_heard_while_the_car_stands_and_numbers_that_make_no_sense_are_safe() {
+    let still = shot(900.0, 0.0, 0.0, 0.0);
+    assert!(is_silent(&in_wet(0.0, 1.0, 0.5, 0.0, &still)));
+    assert!(power(&in_wet(0.0, 1.0, 0.5, 1.0, &still)) > 1e-6);
+    for wet in [f64::NAN, f64::INFINITY, -1.0, 1e300] {
+        assert!(is_safe(&in_wet(1.0, 1.0, wet, wet, &shot(7000.0, 200.0, 1.0, 80.0))));
+    }
+}

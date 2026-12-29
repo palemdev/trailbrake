@@ -184,7 +184,10 @@ fn shapes_of(model: &Model, info: &CarInfo) -> view::CarShapes<Shape> {
         bonnet_camera: model.places.bonnet_camera,
         steering_wheel: model.places.steering_wheel,
         steering_axis: model.places.steering_axis,
+        rain_light: math::ZERO,
+        windscreen: 0.0,
+        has_wiper: false,
         display,
     };
-    view::CarShapes { pieces, places }
+    view::CarShapes::new(pieces, places)
 }

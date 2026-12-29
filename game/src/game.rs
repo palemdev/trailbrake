@@ -1892,7 +1892,8 @@ impl<'a> Game<'a> {
         let is_nobody = self.sight.as_ref().is_some_and(|sight| sight.number == NOBODY);
         let is_still = (is_nobody || is_lost) && !self.has_guest;
         let heard = Reading { phase: if is_still { Phase::Paused } else { shown.phase }, ..*shown };
-        self.sound.as_mut().and_then(|sound| sound.feed(backend, &heard, others, frame_time))
+        let wet = self.painter.wet_at(&heard.latest);
+        self.sound.as_mut().and_then(|sound| sound.feed(backend, &heard, others, wet, frame_time))
     }
 
     /// The car of this frame, with its display unless that is hidden.

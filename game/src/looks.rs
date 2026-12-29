@@ -60,7 +60,7 @@ pub struct View {
     pub has_display: bool,
     /// In place of `Stage::usual`.
     graphics: Option<Graphics>,
-    /// All cars smoke and leave marks, as if their wheels were locked.
+    /// All cars smoke and leave marks, as if their wheels were locked, or spray in the wet.
     has_smoke: bool,
     /// The car has the body for when there is no model.
     is_made_up: bool,
@@ -245,6 +245,17 @@ fn views() -> Vec<View> {
             camera: beside(vec3(-4.0, 1.0, 1.4), vec3(4.0, 2.0, -0.4), 55.0),
             weather: Weather::Damp,
             ..still("pool")
+        },
+        // Behind eleven others at 180 km/h, with their lights and drops that fall, and the own spray in the mirror.
+        View {
+            place: at(60.0, -3.0),
+            camera: Eye::Game(Angle::Cockpit),
+            speed: 50.0,
+            others: &GRID,
+            has_display: true,
+            has_smoke: true,
+            weather: Weather::Rain,
+            ..still("spray")
         },
         // Too fast for the hairpin, so that the line is orange.
         View { place: at(1965.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 58.0, has_line: true, ..still("line") },
@@ -436,6 +447,11 @@ pub fn shows() -> Vec<View> {
 /// for the others, as the owner has decided. Only `--measure` draws it.
 pub fn smoke() -> Vec<View> {
     shows().into_iter().filter(|view| view.name == "beside the forest").map(|view| View { name: "forest in smoke", has_smoke: true, ..view }).collect()
+}
+
+/// The dearest spray: the same cars at 180 km/h in the rain. Only `--measure` draws it. `views` has the driver's view of it.
+pub fn spray() -> Vec<View> {
+    smoke().into_iter().map(|view| View { name: "forest in spray", weather: Weather::Rain, ..view }).collect()
 }
 
 /// The driver's view here, alone on the road.

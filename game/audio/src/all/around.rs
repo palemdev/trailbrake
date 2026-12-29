@@ -1,4 +1,4 @@
-//! What is neither the engine nor the tyres: the wind, the gears, shifts, and blows.
+//! What is neither the engine nor the tyres: the wind, the rain, the gears, shifts, and blows.
 
 use super::scene::Scene;
 use super::tools::{part, wave, Chance, Filter, Lag, Ramp, CHUNK};
@@ -11,6 +11,9 @@ const TEETH: f64 = 41.0;
 const FIRST_TEETH: f64 = 19.0;
 /// How loud straight teeth are: those of the driven axle, and those at the entrance.
 const STRAIGHT: (f64, f64) = (0.034, 0.018);
+/// How loud steady rain is, and how many drops one hears by themselves on the car in a second while it stands.
+const RAIN: f64 = 0.042;
+const DROPS: f64 = 70.0;
 
 pub struct Around {
     rate: f64,
@@ -25,6 +28,13 @@ pub struct Around {
     first: f64,
     first_pace: Ramp,
     first_gain: Ramp,
+    /// Rain on the road all around, and the drops on the car, of which so many fall per sample.
+    rain: Filter,
+    rain_gain: Ramp,
+    drops: f64,
+    drop: f64,
+    drop_fading: f64,
+    drop_filter: Filter,
     is_racing: bool,
     clack: Hit,
     blow: Hit,
@@ -103,6 +113,12 @@ impl Around {
             first: 0.0,
             first_pace: Ramp::default(),
             first_gain: Ramp::default(),
+            rain: Filter::new(4200.0, 0.35, rate),
+            rain_gain: Ramp::default(),
+            drops: 0.0,
+            drop: 0.0,
+            drop_fading: (-1.0 / (0.0011 * rate)).exp(),
+            drop_filter: Filter::new(1500.0, 1.1, rate),
             is_racing,
             clack: Hit::new([92.0, 151.0, 263.0], 0.030, 0.006, rate),
             blow: Hit::new([58.0, 97.0, 171.0], 0.16, 0.09, rate),
@@ -120,6 +136,10 @@ impl Around {
         self.wind_gain.aim(0.16 * rush * rush * gust);
         self.wind.tune(260.0 + 380.0 * rush, 0.5, self.rate);
         self.whistle.tune(900.0 + 900.0 * rush, 0.7, self.rate);
+
+        // The car drives into the drops, so more of them hit it, up to the speed at which the wind covers them.
+        self.rain_gain.aim(RAIN * scene.rain * (1.0 + 0.4 * rush));
+        self.drops = DROPS * scene.rain * (1.0 + 2.0 * rush) / self.rate;
 
         let mesh = TEETH * scene.wheel_spin / (2.0 * PI);
         self.whine_pace.aim(clamp(mesh, 0.0, 0.1 * self.rate) / self.rate);
@@ -168,6 +188,14 @@ impl Around {
         }
         self.piece *= self.piece_fading;
         hits += thud + 1.6 * self.crunch.next(white * (crack + 0.35 * self.piece)).band;
-        wind + whine + hits
+        let mut rain = self.rain_gain.next() * self.rain.next(white).band;
+        if self.drops > 0.0 {
+            if chance.share() < self.drops {
+                self.drop += 0.2 + 0.8 * chance.share() * chance.share();
+            }
+            rain += 0.16 * self.drop_filter.next(self.drop * white).band;
+            self.drop *= self.drop_fading;
+        }
+        wind + rain + whine + hits
     }
 }

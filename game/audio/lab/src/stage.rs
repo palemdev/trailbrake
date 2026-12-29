@@ -25,6 +25,11 @@ impl Take {
         Take { voice, rate: rate as f64, frame: frame.max(DT), samples: Vec::new(), table, has_fault: false }
     }
 
+    /// From now on.
+    pub fn set_wet(&mut self, water: f64, rain: f64) {
+        self.voice.set_wet(audio::Wet { water, rain });
+    }
+
     fn seconds(&self) -> f64 {
         self.samples.len() as f64 / self.rate
     }

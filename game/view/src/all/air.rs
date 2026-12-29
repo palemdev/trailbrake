@@ -4,9 +4,10 @@
 
 use effects::{Kind, Seen};
 use math::{blend, clamp, smooth_step, vec3, Mat3, Mat4, Vec3, FORWARD, LEFT, UP};
-use tb_types::{Body, CarInfo, Draw, LineVertex, Mesh};
+use tb_types::{Body, CarInfo, Draw, Ground, LineVertex, Mesh, Road, Segment, SurfaceKind};
 
 use super::camera::Eye;
+use super::site::height_of;
 
 /// Which of them are in the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -67,6 +68,9 @@ const COLOUR: [f32; 3] = [0.56, 0.86, 1.0];
 const STRONG: [f32; 3] = [1.0, 0.42, 0.06];
 /// As in `sim`, in m.
 const LENGTH: f64 = 40.0;
+/// Nothing of the air is drawn of a car that is further away, in m.
+const FAR: f64 = 150.0;
+const RISES: usize = 11;
 
 /// By the place along the car in m, of the height and the width.
 const TOP: [(f64, f64); 16] = [
@@ -97,6 +101,8 @@ struct Wake {
     has_wing: bool,
     /// From 0 to 1, by the speed: slow air does nothing that one would notice.
     strength: f64,
+    /// How far the road behind the car is above the plane on which the car stands, every 4.5 m from its tail on.
+    rises: [f64; RISES],
 }
 
 impl Wake {
@@ -111,7 +117,32 @@ impl Wake {
             height: if car.width > 1.8 { 1.24 } else { 1.05 },
             has_wing,
             strength: smooth_step(12.0, 40.0, body.velocity.length()),
+            rises: [0.0; RISES],
         }
+    }
+
+    /// Lets it go up and down with the road.
+    fn on<R: Road>(mut self, road: &R) -> Wake {
+        let mut near = Segment::UNKNOWN;
+        for i in 1..RISES {
+            let point = self.at(self.tail - 4.5 * i as f64, 0.0, 0.0);
+            let ground = road.ground(point, &mut near);
+            if ground.point.is_finite() && ground.base.is_finite() && ground.base.z > 0.2 {
+                self.rises[i] = height_of(&Ground::even(ground.point, ground.base, ground.surface), point) - point.z;
+            }
+        }
+        self
+    }
+
+    fn rise(&self, x: f64) -> f64 {
+        let place = clamp((self.tail - x) / 4.5, 0.0, (RISES - 1) as f64);
+        let from = (place as usize).min(RISES - 2);
+        blend(self.rises[from], self.rises[from + 1], place - from as f64)
+    }
+
+    /// `at`, but above the road and not above the car's plane.
+    fn over(&self, x: f64, y: f64, z: f64) -> Vec3 {
+        self.at(x, y, z) + UP * self.rise(x)
     }
 
     fn at(&self, x: f64, y: f64, z: f64) -> Vec3 {
@@ -209,12 +240,15 @@ fn pulse(x: f64, seconds: f64, number: usize) -> f64 {
     0.72 + 0.28 * (std::f64::consts::TAU * (x / 11.0 + 0.9 * seconds + chance(number, 7))).sin()
 }
 
-pub(super) fn lines(air: &Air, car: &CarInfo, own: &Body, others: &[Body], eye: &Eye, pixels: f64) -> Vec<LineVertex> {
+pub(super) fn lines<R: Road>(air: &Air, car: &CarInfo, own: &Body, others: &[Body], eye: &Eye, pixels: f64, road: &R) -> Vec<LineVertex> {
     let mut lines = Vec::new();
+    if *air == (Air { near: air.near, seconds: air.seconds, ..Air::default() }) {
+        return lines;
+    }
     let mut pen = Pen { lines: &mut lines, eye, pixels, near: air.near, has_colours: air.colour };
     let own = air.own.then_some(own);
-    for body in others.iter().chain(own) {
-        let wake = Wake::of(car, body);
+    for body in others.iter().chain(own).filter(|body| (body.position - eye.position).length() < FAR) {
+        let wake = Wake::of(car, body).on(road);
         if air.threads {
             threads(&mut pen, &wake, air.seconds);
         }
@@ -254,7 +288,7 @@ fn behind(pen: &mut Pen, wake: &Wake, number: usize, (y, z): (f64, f64), (wide, 
     pen.way(steps(start).map(|x| {
         let (y, z) = wake.bent(x, y, z);
         let begins = smooth_step(start, start - 1.6, x);
-        Dot { place: wake.at(x, y, z), wide: wide * blend(0.35, 1.0, begins), solid: solid * begins * wake.tow(x, y) * pulse(x, seconds, number), tow: wake.tow(x, y) }
+        Dot { place: wake.over(x, y, z), wide: wide * blend(0.35, 1.0, begins), solid: solid * begins * wake.tow(x, y) * pulse(x, seconds, number), tow: wake.tow(x, y) }
     }));
 }
 
@@ -288,7 +322,7 @@ fn carpet(pen: &mut Pen, wake: &Wake, seconds: f64) {
         let y = (i as f64 / 14.0 - 1.0) * 1.42 * wake.width;
         pen.way(steps(start).map(|x| {
             let tow = wake.tow(x, y);
-            Dot { place: wake.at(x, y, 0.14), wide: 0.008, solid: 0.95 * smooth_step(start, start - 1.0, x) * tow * pulse(x, seconds, number), tow }
+            Dot { place: wake.over(x, y, 0.14), wide: 0.008, solid: 0.95 * smooth_step(start, start - 1.0, x) * tow * pulse(x, seconds, number), tow }
         }));
     }
 }
@@ -303,7 +337,7 @@ fn edges(pen: &mut Pen, wake: &Wake, seconds: f64) {
         let (y, z) = (wake.width * round(angle.cos()), 0.05 + 1.45 * round(angle.sin()));
         pen.way(steps(start).map(|x| {
             let tow = wake.tow(x, 0.0);
-            Dot { place: wake.at(x, y, z), wide: 0.007, solid: 0.9 * smooth_step(start, start - 2.5, x) * tow * pulse(x, seconds, 800 + i), tow }
+            Dot { place: wake.over(x, y, z), wide: 0.007, solid: 0.9 * smooth_step(start, start - 2.5, x) * tow * pulse(x, seconds, 800 + i), tow }
         }));
     }
 }
@@ -331,7 +365,7 @@ fn streaks(pen: &mut Pen, wake: &Wake, seconds: f64) {
         let solid = tow.sqrt() * smooth_step(0.0, 1.5, past);
         let dot = |x: f64, share: f64| {
             let (y, z) = wake.bent(x, y * 0.8, z * 0.8);
-            Dot { place: wake.at(x, y, z), wide: 0.022 * blend(0.3, 1.0, share), solid: solid * share, tow }
+            Dot { place: wake.over(x, y, z), wide: 0.022 * blend(0.3, 1.0, share), solid: solid * share, tow }
         };
         let middle = 0.5 * (from + to);
         pen.way([dot(from, 0.0), dot(middle, 1.0), dot(to, 0.0)].into_iter());
@@ -346,7 +380,7 @@ fn tunnel(pen: &mut Pen, wake: &Wake) {
     let arch = |x: f64, i: usize| {
         let angle = std::f64::consts::PI * i as f64 / CORNERS as f64;
         let round = |value: f64| value.signum() * value.abs().powf(0.55);
-        wake.at(x, half * round(angle.cos()), 0.03 + high * round(angle.sin()))
+        wake.over(x, half * round(angle.cos()), 0.03 + high * round(angle.sin()))
     };
     for frame in 0..FRAMES {
         let past = 1.2 + 3.0 * frame as f64;
@@ -412,15 +446,17 @@ pub(super) fn smoke(air: &Air, car: &CarInfo, own: &Body, others: &[Body], eye: 
     puffs
 }
 
-/// On the road, pointing where the car drives.
-pub(super) fn stripes(draws: &mut Vec<Draw>, mesh: Mesh, air: &Air, car: &CarInfo, own: &Body, others: &[Body], eye: Vec3) {
+/// On the road, pointing where the car drives. They go up and down with it, and aren't on grass and gravel.
+pub(super) fn stripes<R: Road>(mesh: Mesh, air: &Air, car: &CarInfo, own: &Body, others: &[Body], eye: Vec3, road: &R) -> Vec<Draw> {
+    let mut draws = Vec::new();
     if !air.stripes {
-        return;
+        return draws;
     }
     let own = air.own.then_some(own);
-    for body in others.iter().chain(own) {
+    for body in others.iter().chain(own).filter(|body| (body.position - eye).length() < FAR) {
         let wake = Wake::of(car, body);
         let lane = wake.width / 4.0;
+        let mut near = Segment::UNKNOWN;
         for row in 0..25 {
             let past = 0.4 + 1.6 * row as f64;
             for i in -6..6 {
@@ -429,13 +465,22 @@ pub(super) fn stripes(draws: &mut Vec<Draw>, mesh: Mesh, air: &Air, car: &CarInf
                 if solid < 0.01 {
                     continue;
                 }
-                let back = 0.45 * y.abs();
+                let point = wake.at(wake.tail - past - 0.45 * y.abs(), y, 0.0);
+                let ground = road.ground(point, &mut near);
+                let is_soft = matches!(ground.surface.kind, SurfaceKind::Grass | SurfaceKind::Gravel);
+                if is_soft || !ground.point.is_finite() || !ground.base.is_finite() || ground.base.z < 0.2 {
+                    continue;
+                }
+                let normal = ground.base;
+                let height = height_of(&Ground::even(ground.point, normal, ground.surface), point);
                 let lean = if y > 0.0 { -0.45 } else { 0.45 };
-                let axes = Mat3 { x: wake.axes[0] * 0.7, y: (wake.axes[1] + wake.axes[0] * lean) * lane, z: wake.axes[2] };
-                let place = wake.at(wake.tail - past - back, y, 0.015) - eye;
+                let flat = |way: Vec3| way - normal * way.dot(normal);
+                let axes = Mat3 { x: flat(wake.axes[0]) * 0.7, y: flat(wake.axes[1] + wake.axes[0] * lean) * lane, z: normal };
+                let place = vec3(point.x, point.y, height) + normal * 0.015 - eye;
                 let [red, green, blue] = COLOUR;
                 draws.push(Draw { flags: Draw::GHOST, ..Draw::new(mesh, Mat4::of(&axes, place).to_f32(), [red, green, blue, solid as f32]) });
             }
         }
     }
+    draws
 }

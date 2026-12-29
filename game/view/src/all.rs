@@ -572,7 +572,8 @@ impl Viewer {
         let bodies: Vec<_> = self.others.iter().filter(|other| other.solid >= 1.0).map(|other| pose_between(&other.previous, &other.latest, share).body).collect();
         let smoke = air::smoke(&self.air, &self.car, &pose.body, &bodies, eye.position);
         self.puffs.extend(smoke);
-        let mut draws = self.draws(pose, latest, &others, &views, &shadows, &bodies);
+        let stripes = air::stripes(self.world.dash, &self.air, &self.car, &pose.body, &bodies, eye.position, road);
+        let mut draws = self.draws(pose, latest, &others, &views, &shadows, stripes);
         let (sides, side_draws) = views.shared_out(&mut draws);
         let pixels = views.lens.pixels;
         let camera = camera::camera(&eye, &views.lens, light);
@@ -580,7 +581,7 @@ impl Viewer {
         Picture {
             camera: Camera { clear_colour: if is_on_screen { DARK } else { camera.clear_colour }, ..camera },
             draws,
-            lines: if has_scenery { air::lines(&self.air, &self.car, &pose.body, &bodies, &eye, pixels) } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
+            lines: if has_scenery { air::lines(&self.air, &self.car, &pose.body, &bodies, &eye, pixels, road) } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
             mirror,
             mirror_draws,
             sides,
@@ -621,7 +622,7 @@ impl Viewer {
         others: &[Standing],
         views: &Views,
         shadows: &Shadows,
-        bodies: &[tb_types::Body],
+        stripes: Vec<Draw>,
     ) -> Vec<Draw> {
         let eye = &views.eye;
         let mut draws = Vec::new();
@@ -659,7 +660,7 @@ impl Viewer {
         // The backend draws ghosts in a row as one, of which only the nearest shows. With the sky between them, one sees the
         // line through a ghost car.
         dashes::draws(&mut draws, self.world.dash, &self.dashes, eye.position);
-        air::stripes(&mut draws, self.world.dash, &self.air, &self.car, &pose.body, bodies, eye.position);
+        draws.extend(stripes);
         self.far_draws(&mut draws, eye.position);
         self.see_through_draws(&mut draws, pose, others, views);
         draws

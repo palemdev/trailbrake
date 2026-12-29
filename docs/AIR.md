@@ -1,6 +1,6 @@
 # Seeing the air
 
-Status: a plan of 2026-12-29, for an experiment that the owner asked for. The same day they decided that it stays off servers, and that they like the lines in the air, perhaps together with the stripes on the road. A prototype on the branch `air-view` draws several kinds of lines, for choosing one. They chose the fine lines. The setting "Show the air" switches them on, and a test version has it.
+Status: a plan of 2026-12-29, for an experiment that the owner asked for. The same day they decided that it stays off servers, and that they like the lines in the air, perhaps together with the stripes on the road. A prototype on the branch `air-view` draws several kinds of lines, for choosing one. They chose the fine lines. The settings "Air: lines" and "Air: stripes on the road" switch them on, each by itself, and a test version has both.
 
 ## Overview
 
@@ -156,7 +156,7 @@ If step 2 says no, the branch goes and nothing is left behind.
 | | Question | Answer |
 |---|---|---|
 | 1 | What comes first? | **Lines in the air,** decided on 2026-12-29. The edge of the g-meter is still open. |
-| 2 | Where is the tow? | **In the air, and perhaps on the road too.** The lines are the **fine** ones, chosen on 2026-12-29. Open: whether the stripes come with them. |
+| 2 | Where is the tow? | **In the air, and perhaps on the road too.** The lines are the **fine** ones, chosen on 2026-12-29. The stripes are a switch of their own. Open: whether they stay, after the test drive. |
 | 3 | May everybody use it in races on servers? | **No.** Decided on 2026-12-29: it isn't available on servers. |
 
 ## 7. Risks

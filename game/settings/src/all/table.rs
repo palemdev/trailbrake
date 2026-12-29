@@ -34,6 +34,8 @@ pub enum Setting {
     /// On the road: off, only where to brake, or all of it.
     RacingLine,
     Air,
+    /// The same on the road.
+    AirStripes,
     Ghost,
     /// Of all that lies over the picture, in percent. A headset has `PaneSize` instead.
     HudSize,
@@ -84,7 +86,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 55;
+pub(super) const COUNT: usize = 56;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -109,6 +111,7 @@ impl Setting {
         Setting::Headset,
         Setting::RacingLine,
         Setting::Air,
+        Setting::AirStripes,
         Setting::Ghost,
         Setting::HudSize,
         Setting::Times,
@@ -320,8 +323,16 @@ impl Setting {
             Setting::Air => Row {
                 tab: Tab::Display,
                 name: "air",
-                label: "Show the air",
+                label: "Air: lines",
                 help: "Fine lines behind the cars ahead, where their slipstream makes you faster on the straights. The clearer they are, the more it helps. Not on servers.",
+                range: Range::Switch,
+                default: 0.0,
+            },
+            Setting::AirStripes => Row {
+                tab: Tab::Display,
+                name: "air_stripes",
+                label: "Air: stripes on the road",
+                help: "The same slipstream as stripes on the road, which point at the car ahead. With or without the lines. Not on servers.",
                 range: Range::Switch,
                 default: 0.0,
             },

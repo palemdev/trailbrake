@@ -47,6 +47,7 @@ import ctypes
 import fcntl
 import hashlib
 import json
+import math
 import os
 import resource
 import shutil
@@ -419,6 +420,8 @@ def check_disk_space():
     raw = os.environ.get("RBUILD_LOW_DISK_GB", "15")
     try:
         threshold = float(raw)
+        if not math.isfinite(threshold):
+            threshold = 15.0
     except ValueError:
         threshold = 15.0
     if threshold <= 0:

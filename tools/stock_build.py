@@ -318,6 +318,11 @@ class Builder:
         blob = bucket / f"{key}-{extras_digest}"
         if not blob.is_file():
             copy_atomic(built_path, blob)
+        else:
+            try:
+                os.utime(blob, None)
+            except OSError:
+                pass
         meta_tmp = bucket / f".{key}.json.tmp-{os.getpid()}-{threading.get_ident()}"
         try:
             meta_tmp.write_text(json.dumps({"extras": extras}))
@@ -445,6 +450,13 @@ def prune_cache(cache_dir, max_bytes=None, min_age_seconds=GC_MIN_AGE_SECONDS, t
                 fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return 0
+        # Re-check throttle stamp inside lock so concurrent builds don't scan back-to-back.
+        if not force:
+            try:
+                if time.time() - stamp.stat().st_mtime < throttle_seconds:
+                    return 0
+            except OSError:
+                pass
 
         blobs = []  # (mtime, size, path)
         metas = []  # (mtime, path)
@@ -497,8 +509,11 @@ def prune_cache(cache_dir, max_bytes=None, min_age_seconds=GC_MIN_AGE_SECONDS, t
                             live_prefixes.add((bucket.name, entry.name.split("-", 1)[0]))
                 except OSError:
                     continue
-            for mtime, meta_path in metas:
-                if now - mtime < min_age_seconds:
+            for _mtime, meta_path in metas:
+                try:
+                    if time.time() - meta_path.stat().st_mtime < min_age_seconds:
+                        continue
+                except OSError:
                     continue
                 if (meta_path.parent.name, meta_path.stem) not in live_prefixes:
                     try:
@@ -538,23 +553,29 @@ def self_test_gc():
         old1_meta = mk("aaaa.json", 20, 1000)
         old2 = mk("bbbb-2222", 500, 800)
         old2_meta = mk("bbbb.json", 20, 800)
-        fresh = mk("cccc-3333", 500, 10)
+        # Fresh blob is 900 bytes > target (850), so only min_age_seconds protects it after old1 & old2 are evicted.
+        fresh = mk("cccc-3333", 900, 10)
         fresh_meta = mk("cccc.json", 20, 10)
+        fresh_orphan = mk("eeee.json", 20, 10)
 
-        # Cap at 1000 bytes (target 850): evicts old1 (and maybe old2) while protecting fresh (<300s old).
         removed = prune_cache(cdir, max_bytes=1000, min_age_seconds=300, throttle_seconds=600, force=True)
-        assert removed >= 2, f"expected >=2 evicted, got {removed}"
+        assert removed == 2, f"expected 2 evicted, got {removed}"
         assert not old1.exists() and not old1_meta.exists(), "oldest blob/meta not evicted"
         assert not old2.exists() and not old2_meta.exists(), "second-oldest blob/meta not evicted"
-        assert fresh.exists() and fresh_meta.exists(), "fresh blob must be protected"
+        assert fresh.exists() and fresh_meta.exists(), "fresh blob must be protected by min_age_seconds"
+        assert fresh_orphan.exists(), "fresh orphaned meta must be protected by min_age_seconds"
+
+        # Throttling: with force=False immediately after GC, another old blob is skipped until throttle expires.
+        throttled = mk("ffff-5555", 1200, 1000)
+        assert prune_cache(cdir, max_bytes=100, min_age_seconds=0, throttle_seconds=600, force=False) == 0
+        assert throttled.exists(), "throttle did not skip immediate re-scan"
 
         # When .gc.lock is held, prune_cache must skip without blocking.
         if fcntl is not None:
-            extra = mk("dddd-4444", 1200, 1000)
             with open(cdir / ".gc.lock", "a+") as lf:
                 fcntl.flock(lf, fcntl.LOCK_EX)
                 assert prune_cache(cdir, max_bytes=100, min_age_seconds=0, force=True) == 0
-                assert extra.exists()
+                assert throttled.exists()
     print("stock_build --test-gc: all assertions passed")
 
 

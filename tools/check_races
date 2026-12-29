@@ -21,8 +21,13 @@ race_stamp_py() {
 import hashlib, json, os, subprocess, sys, time
 from pathlib import Path
 
-# Strict superset of //simlab/race:races dependencies (per tools/check_packages.py) plus car/track data and check_races.
-INPUT_PATHS = ("sim", "simlab", "content/cars", "content/tracks", "types", "text", "tools/check_races")
+# Strict superset of //simlab/race:races dependencies (per tools/check_packages.py) plus car/track data, build config and check_races.
+INPUT_PATHS = ("sim", "simlab", "content/cars", "content/tracks", "types", "text", "MODULE.bazel", ".bazelrc", "tools/check_races")
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 
 def compute_hash(top):
@@ -62,11 +67,25 @@ def save_stamp(top, mode):
     commit = subprocess.run(["git", "-C", str(top), "rev-parse", "--short", "HEAD"], stdout=subprocess.PIPE, text=True).stdout.strip()
     path = stamp_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = load_stamps(path)
-    data[f"{mode}:{h}"] = {"hash": h, "mode": mode, "commit": commit, "when": time.strftime("%Y-%m-%d %H:%M:%S")}
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
-    os.replace(tmp, path)
+    lock_file = None
+    tmp = None
+    try:
+        if fcntl is not None:
+            lock_file = open(path.with_suffix(".lock"), "a+")
+            fcntl.flock(lock_file, fcntl.LOCK_EX)
+        data = load_stamps(path)
+        data[f"{mode}:{h}"] = {"hash": h, "mode": mode, "commit": commit, "when": time.strftime("%Y-%m-%d %H:%M:%S")}
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+        os.replace(tmp, path)
+        tmp = None
+    except BaseException:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+        raise
+    finally:
+        if lock_file is not None:
+            lock_file.close()
     print(f"check_races: stamped {mode} pass for {commit} ({h[:12]})")
 
 
@@ -184,18 +203,28 @@ case "${1:-}" in
         ;;
     --check-stamp)
         mode=plain
-        if [ "${2:-}" = --rules ]; then mode=rules; [ $# = 2 ] || exit 2; else [ $# = 1 ] || exit 2; fi
+        if [ "${2:-}" = --rules ]; then
+            mode=rules
+            [ $# = 2 ] || { echo "check_races: usage: check_races --check-stamp [--rules]" >&2; exit 2; }
+        else
+            [ $# = 1 ] || { echo "check_races: usage: check_races --check-stamp [--rules]" >&2; exit 2; }
+        fi
         race_stamp_py check "$top" "$mode"
         exit
         ;;
     --write-stamp)
         mode=plain
-        if [ "${2:-}" = --rules ]; then mode=rules; [ $# = 2 ] || exit 2; else [ $# = 1 ] || exit 2; fi
+        if [ "${2:-}" = --rules ]; then
+            mode=rules
+            [ $# = 2 ] || { echo "check_races: usage: check_races --write-stamp [--rules]" >&2; exit 2; }
+        else
+            [ $# = 1 ] || { echo "check_races: usage: check_races --write-stamp [--rules]" >&2; exit 2; }
+        fi
         race_stamp_py write "$top" "$mode"
         exit
         ;;
     --test)
-        [ $# = 1 ] || exit 2
+        [ $# = 1 ] || { echo "check_races: --test takes no extra arguments" >&2; exit 2; }
         self_test
         exit
         ;;
@@ -238,6 +267,8 @@ cleanup_bg() {
     [ -z "$long_log" ] || rm -f "$long_log"
 }
 trap cleanup_bg EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 failed=
 for car in "$@"; do
@@ -267,6 +298,6 @@ for car in "$@"; do
 done
 [ -z "$failed" ] || { echo "the opponents broke a limit with:$failed" >&2; exit 1; }
 echo "the opponents keep all limits with: $*"
-if [ "$is_full_default" = 1 ] && [ -z "$(git status --porcelain 2> /dev/null)" ]; then
+if [ "$is_full_default" = 1 ] && status=$(git -C "$top" status --porcelain 2> /dev/null) && [ -z "$status" ]; then
     race_stamp_py write "$top" "$mode"
 fi

@@ -473,6 +473,8 @@ class Job:
         self.stop("client")
         memory = ALL_MB if self.alone else TREE_MB
         limit(SLICE + ".slice", ALL_MB)
+        # Checks that measure time run beside builds of other worktrees, and have the usual weight of 100.
+        systemctl("set-property", "--runtime", SLICE + ".slice", "CPUWeight=30")
         limit(self.name + ".slice", memory)
 
         own = []

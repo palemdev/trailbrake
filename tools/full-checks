@@ -51,6 +51,19 @@ if [ ${#cmd[@]} -gt 0 ]; then
     exit "$status"
 fi
 
+# What is planned below holds only for this state of the checkout.
+state() {
+    git rev-parse HEAD
+    git status --porcelain
+    git diff HEAD | sha256sum
+    # `git status` names only the folder of untracked files. tools/rbuild copies them with name and mode, so both count.
+    # Of links the target is enough, and of a repository inside this one its folder.
+    git ls-files -z --others --exclude-standard | while IFS= read -r -d '' file; do
+        stat -c '%A %N' -- "$file"
+        if [ -f "$file" ] && [ ! -L "$file" ]; then sha256sum < "$file"; fi || exit 1
+    done
+}
+planned=$(state)
 if [ "$force_all" = 1 ]; then
     mode=full
     reason=$([ "$release" = 1 ] && echo "--release" || echo "--all")
@@ -85,6 +98,10 @@ if [ "$needs_lock" = 1 ]; then
 fi
 
 commit=$(git describe --always --dirty)
+if [ "$(state)" != "$planned" ]; then
+    echo "full-checks: the checkout changed while it waited, so it may need other checks. Start it again" >&2
+    exit 1
+fi
 failed=0
 
 if [ ${#check_scripts[@]} -gt 0 ]; then
@@ -146,7 +163,7 @@ if [ "$run_game" = 1 ]; then
 fi
 
 grep -hE 'FAILED|quota' target/ci-all.txt target/check-all.txt 2>/dev/null || true
-if [ "$commit" != "$(git describe --always --dirty)" ]; then
+if [ "$(state)" != "$planned" ]; then
     echo "full-checks: the checkout changed meanwhile, so this says nothing about it" >&2
     exit 1
 fi

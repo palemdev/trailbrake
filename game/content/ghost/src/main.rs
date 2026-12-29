@@ -56,7 +56,7 @@ fn drive(content: &str, name: &str, place: &str, share: f64, folder: &str) -> Re
     let cars = format!("{content}/cars");
     let path = format!("{content}/tracks/{place}");
     let NewCar { car, number, file, text, info, .. } = files::read_car(&format!("{cars}/{name}.car"), &Models::new(&cars))?;
-    let NewTrack { track, number: number_of_track, .. } = files::read_track(&format!("{path}.track"))?;
+    let NewTrack { track, number: number_of_track, .. } = files::read_track(&format!("{path}.track"), &cars)?;
     let read = |path: &str| std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"));
     let origin = Origin::of(&read(&format!("{path}.track"))?, &text);
     let limits = Limits::of(&car);

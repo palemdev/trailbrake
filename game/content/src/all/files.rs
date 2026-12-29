@@ -52,10 +52,11 @@ pub struct NewTrack {
     pub preview: Preview,
 }
 
-pub fn read_track(path: &str) -> Result<NewTrack, String> {
+/// `cars` is the content's folder for them.
+pub fn read_track(path: &str, cars: &str) -> Result<NewTrack, String> {
     let (track, text) = parsed("track", path, track::parse_track)?;
     let (_, name) = parts(path);
-    let (scene, preview) = (read_scene(path, &track).with_groove(groove_of(&track, path)), Preview::of(path, &track));
+    let (scene, preview) = (read_scene(path, &track).with_groove(groove_of(&track, path, cars)), Preview::of(path, &track));
     let file = TrackFile::new(name, text.as_bytes());
     Ok(NewTrack { track, number: laps::number_of_track(&text), file, scene, preview })
 }
@@ -261,9 +262,9 @@ pub fn start_building(track: NewTrack, looks: LooksFrom, progress: &Progress) ->
 }
 
 /// Reads a track beside the game, and makes its picture.
-pub fn start_track(path: &str, looks: LooksFrom, progress: &Progress) -> Making<Result<Built, String>> {
-    let (path, progress) = (String::from(path), progress.clone());
-    making(move || match read_track(&path) {
+pub fn start_track(path: &str, cars: &str, looks: LooksFrom, progress: &Progress) -> Making<Result<Built, String>> {
+    let (path, cars, progress) = (String::from(path), String::from(cars), progress.clone());
+    making(move || match read_track(&path, &cars) {
         Ok(track) => {
             progress.show(track.preview.clone());
             Ok(build(track, looks, &progress))

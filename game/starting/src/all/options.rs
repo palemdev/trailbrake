@@ -47,7 +47,7 @@ usage: game [OPTION]...
   --scale PERCENT  how large the world is drawn before it fills the image, instead of the player's setting: 50, 60, 70, 80,
                    90 or 100
   --data DIR       the player's folder, for the settings and all else that the game keeps: $XDG_DATA_HOME/trailbrake if
-                   left out
+                   left out. The game also offers the tracks in its folder tracks/
   --recordings DIR where each drive is recorded: recordings in the player's folder if left out
   --content DIR    where cars/, tracks/ and images/ are, for what the options above don't name
   --shaders DIR    where the compiled shaders are
@@ -400,6 +400,9 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
         if options.recordings.is_none() {
             options.recordings = options.data.as_ref().map(|folder| format!("{folder}/recordings"));
         }
+    }
+    if let (false, Some(data)) = (wants_plane, &options.data) {
+        options.tracks.add_own(data);
     }
     if options.track.is_none() && options.script.is_some_and(|script| script.follows_track()) {
         return Err(String::from("this script needs a track"));

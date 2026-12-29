@@ -55,5 +55,13 @@ SETTINGS
   They are in settings.txt in the same folder. Without that file, the game
   starts with its defaults.
 
+MORE TRACKS
+  Somebody has drawn one and sent you its files? Put them into the folder
+  "tracks" there, and start the game again. The start screen offers it after
+  the game's own ones.
+  Trailbrake is still an alpha: a new version can change how tracks work, so
+  one made for an older version may drive differently or need to be made
+  again.
+
 REMOVE IT
   Delete this folder, and the one above.

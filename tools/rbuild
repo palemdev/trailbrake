@@ -61,11 +61,11 @@ from pathlib import Path
 
 # From docs/spikes/S0.md. Change them only with new measurements.
 TREES = 3
-TREE_MB = 6000
-ALL_MB = 14000
+TREE_MB = 12000
+ALL_MB = 36000
 # What Bazel lets a build's steps reserve. Rattle's rules reserve 3,520 MB for a theorem and 4,000 MB for a verdict.
-# So a tree does one of them at a time: two of the game's don't fit into its memory.
-TREE_STEPS_MB = 7000
+# So a tree does two of them at a time, and two of the game's fit into its memory.
+TREE_STEPS_MB = 10000
 ALONE_STEPS_MB = 11000
 SWAP_MB = 2000
 # A step with more than this share of a tree has to run alone, if the tree ran out of memory. Smaller ones fit, beside less.

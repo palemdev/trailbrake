@@ -2155,6 +2155,23 @@ fn a_new_player_reads_only_what_helps_now() {
     }
 }
 
+/// The sentence after an attempt is what a new player learns from, so it is as large as a single word.
+#[test]
+fn a_long_sentence_is_as_large_as_a_short_one() {
+    for size in [(1280, 720), FULL_HD, (3440, 1440)] {
+        let first_letter = |title: &str| {
+            let mut hud = beginning(PracticeStage::Over, title, "");
+            let all = hud.quads(&driving(), Phase::Running, 60.0, size);
+            hud.set_practice(None);
+            let others = hud.quads(&driving(), Phase::Running, 60.0, size);
+            let is_same = |a: &Quad, b: &Quad| (a.x, a.y, a.w, a.h, a.u0, a.v0) == (b.x, b.y, b.w, b.h, b.u0, b.v0);
+            let own: Vec<&Quad> = all.iter().filter(|quad| !others.iter().any(|other| is_same(quad, other))).collect();
+            own[own.len() - title.chars().filter(|letter| *letter != ' ').count()].h
+        };
+        assert_eq!(first_letter("Slow"), first_letter("Slow enough. Now easier on the throttle as you turn."), "{size:?}");
+    }
+}
+
 /// A notice too stays clear of all that belongs to an exercise, and that of the map.
 #[test]
 fn an_exercise_covers_nothing() {

@@ -3,7 +3,7 @@
 
 use super::gauges::{self, share, AMBER, CORNER, GREEN, INK, LABEL, MARGIN, PAD, PANEL, QUIET, RED, TRACK};
 use super::{laps, race};
-use super::race_view::between;
+use super::race_view::{between, between_for};
 use canvas::{clock, difference, fixed, wrapped, Align, Canvas, Colour, Grid, NO_TIME};
 use tb_types::ControlInput;
 
@@ -115,6 +115,8 @@ const GREEN_FOR: u64 = 600;
 const QUIET_HEIGHT: f64 = 104.0;
 const QUIET_TITLE: f64 = 24.0;
 const QUIET_TEXT: f64 = 16.0;
+/// On each side of the longest line.
+const QUIET_PAD: f64 = 20.0;
 
 /// How far down it reaches in the middle and on the left, in units of the design. 0 if nothing is there.
 pub(super) fn middle_bottom(practice: &Practice) -> f64 {
@@ -227,14 +229,17 @@ fn draw_quiet(canvas: &mut Canvas<'_>, practice: &Practice, quiet: &Quiet, scale
         }
         return;
     }
-    let (grid, width) = between(canvas, top + if has_words { QUIET_HEIGHT } else { 0.0 }, scale);
+    // A whole sentence is to be read at a glance, so the panel grows with it instead of the letters getting small.
+    let wanted = [(LABEL, &quiet.label), (QUIET_TITLE, &quiet.title), (QUIET_TEXT, &quiet.text)].map(|(capital, text)| canvas.measure(text, scale * capital) / scale);
+    let wanted = if has_words { wanted.into_iter().fold(0.0, f64::max) + 2.0 * QUIET_PAD } else { 0.0 };
+    let (grid, width) = between_for(canvas, top + if has_words { QUIET_HEIGHT } else { 0.0 }, scale, wanted);
     if let Some((lit, colour)) = lit {
         lamps(canvas, &grid, width, lit, colour);
     }
     if !has_words {
         return;
     }
-    let (middle, room) = (grid.across(0.5 * width), scale * (width - 28.0));
+    let (middle, room) = (grid.across(0.5 * width), scale * (width - QUIET_PAD));
     let mut line = |y: f64, capital: f64, text: &str, colour: Colour| {
         let capital = canvas.fitting(text, scale * capital, room);
         canvas.text(middle, grid.down(top + y), Align::Centre, capital, text, colour);

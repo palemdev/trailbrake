@@ -188,8 +188,13 @@ fn lights(canvas: &mut Canvas<'_>, lights: Lights, scale: f64) {
 
 /// A panel at the top between the laps and the map, and how wide it is. `scale` is above 0.
 pub(super) fn between(canvas: &mut Canvas<'_>, height: f64, scale: f64) -> (Grid, f64) {
+    between_for(canvas, height, scale, 0.0)
+}
+
+/// One that gets as wide as `wanted`, in units of the design, if there is room.
+pub(super) fn between_for(canvas: &mut Canvas<'_>, height: f64, scale: f64, wanted: f64) -> (Grid, f64) {
     let beside = laps::WIDTH.max(map::WIDTH) + MARGIN + 8.0;
-    let width = clamp(canvas.window().w / scale - 2.0 * beside, race::WIDTH, WIDEST);
+    let width = clamp(canvas.window().w / scale - 2.0 * beside, race::WIDTH, WIDEST.max(wanted));
     let grid = Grid { x: 0.5 * (canvas.window().w - scale * width), y: scale * MARGIN, scale };
     canvas.panel(grid.area(0.0, 0.0, width, height), scale * CORNER, PANEL);
     (grid, width)

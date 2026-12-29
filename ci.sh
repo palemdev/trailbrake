@@ -77,6 +77,8 @@ step() {
             tools/check_scope.py --test
             # That tools/merge puts nothing on main but what was approved and checked.
             tools/merge --test
+            # That tools/cleanup-merged removes only clean, merged worktrees and test versions.
+            tools/cleanup-merged --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;

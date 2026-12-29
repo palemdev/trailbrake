@@ -128,12 +128,16 @@ fn driven(
     let curtain = Curtain::new(round.painter.letters(), begins_there && !is_test);
     let mut frames = Frames::new(monitors::of(kept.settings.present(), options).is_some(), curtain);
     if let Some((making, progress)) = track {
-        let name = options.track_number().map_or("", |number| options.tracks.name(number));
+        let number = options.track_number().unwrap_or(COMMON);
+        let name = options.tracks.name(number);
+        options.tracks.doubt(number, &kept.store);
         // The backend tells of each gamepad once, and that is now.
         let loaded = match frames.wait(backend, &mut devices, making, &progress, name)? {
             Some(built) => loading::load(backend, &mut devices, &mut frames, built, None, None)?,
             None => None,
         };
+        // Also if the player closes the window meanwhile, which is no fault of the track.
+        options.tracks.trust(number, &kept.store);
         let loaded = if loaded.is_some() && frames.finish(backend, &mut devices)? { loaded } else { None };
         let Some(loaded) = loaded else {
             return Ok(String::from("closed while loading"));
@@ -372,7 +376,7 @@ impl Next<'_> {
                 complaint = Some(format!("{} can't be shown, so this is {}", tracks.name(number), tracks.name(before)));
                 let looks = LooksFrom::Card { has_woods: self.looks.has_woods() };
                 let progress = Progress::new();
-                let making = files::start_track(tracks.path(before), self.options.weather, looks, &progress);
+                let making = files::start_track(tracks.path(before), &self.options.cars, self.options.weather, looks, &progress);
                 let name = String::from(tracks.name(before));
                 self.options.set_track(before);
                 match self.frames.wait(self.backend, self.devices, making, &progress, &name)? {
@@ -386,7 +390,7 @@ impl Next<'_> {
         };
         // Where a server drives is no choice of the player's.
         if complaint.is_none() && self.kept.joins.is_none() {
-            self.options.tracks.remember(number, &mut self.kept.settings);
+            self.options.tracks.remember(number, &mut self.kept.settings, &self.kept.store);
         }
         say(&format!("track: {}, {} meshes", self.options.track.as_deref().map_or("", stem), loaded.scenery.len()));
         let (of_run, car, other) = car_or_common(self.options, cars.0, &mut self.kept.settings, true)?;

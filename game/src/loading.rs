@@ -113,9 +113,9 @@ pub fn facts(name: &str, preview: Preview) -> Facts {
 }
 
 /// Reads the track before the window opens, and begins with its picture.
-pub fn start(path: &str, weather: Weather, images: &str) -> Result<Begun, String> {
+pub fn start(path: &str, cars: &str, weather: Weather, images: &str) -> Result<Begun, String> {
     let progress = Progress::new();
-    Ok((files::start_building(files::read_track(path, weather)?, LooksFrom::Folder(String::from(images)), &progress), progress))
+    Ok((files::start_building(files::read_track(path, cars, weather)?, LooksFrom::Folder(String::from(images)), &progress), progress))
 }
 
 /// Those of the window meanwhile.

@@ -4,6 +4,8 @@ use tb_text::{read_leniently, Reader};
 
 /// No track has more.
 const MOST_CORNERS: usize = 60;
+/// Of a name or the numbers. A player's own track may have any text there, and the display draws all of it.
+const MOST_LETTERS: usize = 40;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Corner {
@@ -37,9 +39,11 @@ pub fn corners_of(text: &str) -> Vec<Corner> {
 }
 
 fn corner(from: &mut Reader<'_>, section: &str) -> Corner {
+    let mut words = |name: &str| from.words_if(section, name).unwrap_or_default().chars().take(MOST_LETTERS).collect::<String>();
+    let (name, numbers) = (words("name"), words("numbers"));
     Corner {
-        name: from.words_if(section, "name").unwrap_or_default(),
-        numbers: from.words_if(section, "numbers").unwrap_or_default(),
+        name,
+        numbers,
         from: from.number_or(section, "from", 0.0, 0.0, 1e6),
         to: from.number_or(section, "to", 0.0, 0.0, 1e6),
         is_right: from.choice_or(section, "side", &["left", "right"], 0) == 1,
@@ -76,4 +80,16 @@ pub fn corners_within(corners: &[Corner], start: f64, length: f64, round: f64) -
     }
     found.sort_by(|one, other| one.from.total_cmp(&other.from));
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The display draws a rectangle for each letter, and an image has only so many.
+    #[test]
+    fn no_name_is_longer_than_the_display_takes() {
+        let corners = corners_of(&format!("[corner 1]\nname = {}\nnumbers = 1\nfrom = 5\n", "ö".repeat(70_000)));
+        assert!(corners.len() == 1 && corners[0].name == "ö".repeat(MOST_LETTERS) && corners[0].numbers == "1" && corners[0].from == 5.0);
+    }
 }

@@ -169,10 +169,10 @@ pub(crate) fn read_circuit(track: Arc<Track>, path: &str, car_path: &str) -> Res
 const GROOVE_STEP: f64 = 3.5;
 
 /// Where the rubber lies on the road, for `Scene::with_groove`: on the line of the car that all tracks have one for. The
-/// other cars drive within 1 or 2 m of it nearly everywhere. It is empty for a track without a line for that car.
-pub(crate) fn groove_of(track: &Track, path: &str) -> Vec<f64> {
-    let (folder, _) = files::parts(path);
-    let car = format!("{}/../cars/{}.car", folder.unwrap_or("."), CARS[COMMON].file);
+/// other cars drive within 1 or 2 m of it nearly everywhere. It is empty for a track without a line for that car. `cars` is
+/// the content's folder, since a player's own track lies elsewhere.
+pub(crate) fn groove_of(track: &Track, path: &str, cars: &str) -> Vec<f64> {
+    let car = format!("{cars}/{}.car", CARS[COMMON].file);
     if !std::path::Path::new(&line_of(path, &car)).exists() {
         return Vec::new();
     }
@@ -225,6 +225,8 @@ pub fn read(path: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use driver::{Course, PractisedLine, Station};
+    use track::Centre;
 
     #[test]
     fn the_player_starts_where_they_want_to() {
@@ -240,5 +242,27 @@ mod tests {
         assert!(names(1) == ["Opponent 1", "You", "Opponent 2"]);
         assert!(names(2) == ["Opponent 1", "Opponent 2", "You"]);
         assert!(names(NOBODY) == ["Driver 1", "Driver 2", "Driver 3"]);
+    }
+
+    /// The car's file is with the game, wherever the track and its line are.
+    #[test]
+    fn a_track_from_elsewhere_has_rubber_on_its_line() {
+        let folder = format!("{}/trailbrake-groove-{}", std::env::temp_dir().display(), std::process::id());
+        let (track_text, car_text) = (include_str!("shipped/reference.track"), include_str!("shipped/roadster.car"));
+        let track = track::parse_track(track_text).unwrap();
+        let course = Course::new(track.info().length, |distance| {
+            let Centre { position, forward, left, width_left, width_right, .. } = track.centre(distance);
+            Station { distance, position, forward, left, width_left, width_right }
+        });
+        let count = course.stations.len();
+        let line = PractisedLine { offsets: vec![1.0; count], grips: vec![1.0; count] }.text(&Origin::of(track_text, car_text));
+        let (path, cars) = (format!("{folder}/tracks/own.track"), format!("{folder}/content/cars"));
+        for (file, text) in [(&path, track_text), (&line_of(&path, "roadster.car"), &line), (&format!("{cars}/roadster.car"), car_text)] {
+            std::fs::create_dir_all(files::parts(file).0.unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let groove = groove_of(&track, &path, &cars);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(!groove.is_empty() && groove.iter().all(|offset| (offset - 1.0).abs() < 1e-6));
     }
 }

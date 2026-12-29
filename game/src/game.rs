@@ -49,7 +49,7 @@ use session::{
     PracticeNow, Connection, End, Invitation, Jump, NewTyres, Note, OnlineNow, OtherCar, RaceNow, Reading, RulesNow, Session, Timing, WheelNow,
     NOBODY,
 };
-use settings::{name_of_track, Keeper, Names, Setting, Settings, Values};
+use settings::{Keeper, Names, Setting, Settings, Values};
 use setups::{Dressed, Outcome, Setups};
 use std::sync::Arc;
 use std::thread;
@@ -629,7 +629,7 @@ impl<'a> Game<'a> {
                 online: self.online.as_deref(),
                 moment,
                 names: &self.players,
-                track: name_of_track(&self.label.track_name),
+                track: self.track_title(),
                 length,
                 followed: sight.number,
                 rival: sight.rival,
@@ -990,15 +990,19 @@ impl<'a> Game<'a> {
         self.painter.show_rivals(are_like_own);
     }
 
+    /// The track's name, as on the start screen.
+    fn track_title(&self) -> &str {
+        self.options.track_number().map_or("Endless plane", |number| self.options.tracks.name(number))
+    }
+
     /// The names of the track and the car, and of its setup if it has one.
     pub fn title(&self) -> String {
-        let track = self.options.track.as_ref().map_or("Endless plane", |path| name_of_track(stem(path)));
         let weather = match self.chosen_weather() {
             Weather::Dry => "",
             Weather::Damp => " (damp)",
             Weather::Rain => " (rain)",
         };
-        let title = format!("{track}{weather}, {}", self.options.garage.name(self.car));
+        let title = format!("{}{weather}, {}", self.track_title(), self.options.garage.name(self.car));
         if self.setups.has_changes() { format!("{title}, {}", self.setups.name()) } else { title }
     }
 
@@ -1046,7 +1050,7 @@ impl<'a> Game<'a> {
         let Some(present) = options.track_number() else { return };
         if number == present {
             // The settings may still name one that couldn't be read at the start.
-            options.tracks.remember(number, &mut self.settings);
+            options.tracks.remember(number, &mut self.settings, &self.store);
         }
         self.fetch_track(number, present);
     }
@@ -1054,7 +1058,7 @@ impl<'a> Game<'a> {
     fn fetch_track(&mut self, number: usize, present: usize) {
         let (options, weather) = (self.options, self.chosen_weather());
         let looks = LooksFrom::Card { has_woods: self.painter.has_woods() };
-        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), weather, looks, progress));
+        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), &options.cars, weather, looks, progress));
     }
 
     /// Whether the car or the track is another one soon, so that a drive would begin with the wrong one.

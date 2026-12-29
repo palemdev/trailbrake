@@ -5,8 +5,10 @@
 
 mod light;
 mod places;
+mod plants;
 #[cfg(test)]
 mod tests;
 
 pub use light::{has_light, light};
 pub use places::{Place, places};
+pub use plants::{Plant, Plants, read_plants};

@@ -73,6 +73,20 @@ fn a_damaged_file_of_trees_is_refused() {
     }
 }
 
+/// Those of the quality "photo" have sheets of their own, on which bark repeats.
+#[test]
+fn plants_from_scans_have_other_sheets() {
+    let mut bytes = file();
+    let plain = read_trees(&bytes).unwrap();
+    bytes[4] = 16;
+    let photo = read_trees(&bytes).unwrap();
+    let corners = |trees: &[crate::TreeShape]| -> Vec<tb_types::Vertex> { trees.iter().flat_map(|tree| &tree.shapes).flat_map(|shape| shape.vertices.clone()).collect() };
+    for (a, b) in corners(&plain).iter().zip(corners(&photo)) {
+        assert!(b.surface == a.surface + (128 << 16));
+        assert!((0..2).all(|i| (b.place[i] - 16.0 * a.place[i]).abs() < 1e-4));
+    }
+}
+
 /// Someone may have made the digest fit.
 #[test]
 fn nothing_wrong_in_a_file_of_trees_gets_through() {

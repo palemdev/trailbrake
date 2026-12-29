@@ -209,7 +209,7 @@ fn a_tree_across_a_frame_has_one_shape() {
         let foot = vec3(distance * angle.cos(), distance * angle.sin(), 0.0);
         Tree { kind: 0, foot, turn: 0.0, size: 1.0, tint: [1.0; 3] }
     };
-    viewer.set_woods(Woods { kinds, trees: (0..900).map(tree).collect() });
+    viewer.set_woods(Woods { kinds, trees: (0..900).map(tree).collect(), photo: Vec::new() });
     let picture = inside(&mut viewer, Some(DESK));
     let lists = lists(&picture);
     let shapes = |list: &[Draw], place: Vec3| -> Vec<(i32, f32)> {

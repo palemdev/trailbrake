@@ -64,9 +64,8 @@ pub fn measure(
     }
 
     if is_sample {
-        let errors = stage.close()?;
-        let each = views.iter().map(|(name, times, lists)| format!("{name:12} {}; {}\n", times.report(), lists.report()));
-        return Ok(format!("{}validation errors: {errors}", each.collect::<String>()));
+        let each: String = views.iter().map(|(name, times, lists)| format!("{name:12} {}; {}\n", times.report(), lists.report())).collect();
+        return Ok(format!("{each}validation errors: {}", stage.close()?));
     }
     let usual = stage.set.usual;
     stage.backend.set_graphics(usual).map_err(graphics)?;

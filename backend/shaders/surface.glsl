@@ -95,6 +95,12 @@ void main() {
         vec4 seen = texture(sheets, vec3(on_sheet, sheet));
 #endif
         own *= seen.rgb / AS_IT_IS;
+#ifdef PHOTO
+        // The other leaves have the colours of a brighter, simpler light.
+        if (sheet < PLANTS && material == TB_MATERIAL_LEAVES) {
+            own *= vec3(0.55, 0.46, 0.55);
+        }
+#endif
         // An edge is about a pixel wide, however large the hole is on the screen.
         cover = clamp((seen.a - 0.5) / max(fwidth(seen.a), 1e-3) + 0.5, 0.0, 1.0);
         if (material == TB_MATERIAL_LEAVES) {
@@ -141,7 +147,12 @@ void main() {
         if (KIND == 0) {
             switch (kind) {
                 case TB_MATERIAL_ASPHALT: lay_road(on_sheet, pixel_on, own); break;
-                case TB_MATERIAL_GRASS: mow(on_sheet, pixel_on, own); break;
+                case TB_MATERIAL_GRASS:
+                    mow(on_sheet, pixel_on, own);
+#ifdef PHOTO
+                    own *= vec3(0.62, 0.40, 0.80);
+#endif
+                    break;
                 case TB_MATERIAL_CONCRETE: set_blocks(on_sheet, pixel_on, own); break;
                 case TB_MATERIAL_PAVING: lay_slabs(at.xy, pixel, own); break;
                 default: break;

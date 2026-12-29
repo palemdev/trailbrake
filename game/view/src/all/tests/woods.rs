@@ -15,7 +15,7 @@ fn woods(trees: &[(usize, Vec3)]) -> Woods {
         Kind { meshes: [Some(BUSH), Some(Mesh(71)), None], height: 1.0, reach: 1.0 },
     ];
     let tree = |&(kind, foot): &(usize, Vec3)| Tree { kind, foot, turn: 0.4, size: 1.0, tint: [0.9, 1.0, 1.1] };
-    Woods { kinds, trees: trees.iter().map(tree).collect() }
+    Woods { kinds, trees: trees.iter().map(tree).collect(), photo: Vec::new() }
 }
 
 fn leaves(picture: &Picture) -> Vec<Draw> {

@@ -1,6 +1,6 @@
 //! The light that goes with the photographed sky.
 
-use tb_types::{Light, Weather};
+use tb_types::{Light, Quality, Weather};
 
 /// `tools/photo/sky.py` prints these when it makes the sky: they are in proportion to it.
 const SUN: [f32; 3] = [3.265, 3.291, 2.995];
@@ -12,8 +12,8 @@ const LAND: [f32; 3] = [0.95, 0.95, 0.90];
 const HAZE: f32 = 1.0 / 3400.0;
 
 /// The photograph was taken on a dry afternoon. At any other hour the sky is the one that the game paints.
-pub fn has_light(hour: f64, afternoon: f64, weather: Weather) -> bool {
-    (hour - afternoon).abs() < 0.01 && !weather.is_wet()
+pub fn has_light(quality: Quality, hour: f64, afternoon: f64, weather: Weather) -> bool {
+    quality == Quality::Photo && (hour - afternoon).abs() < 0.01 && !weather.is_wet()
 }
 
 /// The same light with the photograph's sun and sky.

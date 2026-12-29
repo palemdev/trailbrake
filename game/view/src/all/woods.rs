@@ -46,6 +46,23 @@ pub struct Tree {
 pub struct Woods {
     pub kinds: Vec<Kind>,
     pub trees: Vec<Tree>,
+    /// What `Quality::Photo` has instead of them. Empty if it has nothing of its own.
+    pub photo: Vec<Tree>,
+}
+
+/// A new plant takes the place of the trees within so many metres.
+const TAKEN: f64 = 4.0;
+
+impl Woods {
+    /// Adds plants for `Quality::Photo`, whose kinds count from the first of the `kinds` given here.
+    pub fn add_photo(&mut self, kinds: &[Kind], plants: &[Tree]) {
+        let first = self.kinds.len();
+        self.kinds.extend_from_slice(kinds);
+        let new: Vec<Tree> = plants.iter().map(|tree| Tree { kind: first + tree.kind, ..*tree }).collect();
+        let stays = |tree: &&Tree| new.iter().all(|one| (one.foot - tree.foot).length() > TAKEN);
+        self.photo = self.trees.iter().filter(stays).copied().collect();
+        self.photo.extend(new);
+    }
 }
 
 /// Where a tree of `TALL` m changes from one shape to the next, in m, if the camera's angle is `USUAL`. A higher one
@@ -152,7 +169,8 @@ pub(super) fn draws(
     // The lowest quality has no middle map, and its smallest one is quickly filled.
     let is_low = quality != Quality::Low && shadows.is_some_and(Shadows::is_low);
     let mut shown: Vec<Shown> = Vec::new();
-    for tree in &woods.trees {
+    let trees = if quality == Quality::Photo && !woods.photo.is_empty() { &woods.photo } else { &woods.trees };
+    for tree in trees {
         let Some(kind) = woods.kinds.get(tree.kind) else { continue };
         if kind.is_low() && !detail.has_undergrowth {
             continue;

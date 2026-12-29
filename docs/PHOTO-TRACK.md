@@ -149,6 +149,13 @@ If these pack as well as today's, that is about 200 MB more to download. Nobody 
 
 With twelve cars around, 5.5 ms are the limit, which still gives 144 images a second. The RTX 2070 would then take about 6 ms at 1920x1080 at the wheel, by calculation from how the two compare today.
 
+### What step 2 has shown so far
+
+- **The new light costs about 0.8 ms** at 3440x1440 on the RTX 3080: 1.8 to 2.4 ms for an image, where the high quality takes at most 1.35 ms.
+- **The clouds stand elsewhere than in the target pictures.** Blender had the sky turned by half there, so its bright side was opposite the sun. In the game both are on the same side.
+- **`tools/photo/sky.py` and `tools/photo/plants`** make the files in `content/photo`, which stay out of the repository. Without them, the quality "Photo" shows the world of the high one.
+- **`TRAILBRAKE_SAMPLE=all`,** or the beginnings of some names in `game/photo/src/all/places.rs`, makes `--looks` and `--measure` use the places of the sample only.
+
 ## 7. Steps
 
 | | Delivers | The owner decides | Size |

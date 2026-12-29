@@ -1,0 +1,452 @@
+"""Makes the plants of the quality "photo" from scans, for `tools/photo/plants`, which says how to start it.
+
+    blender -b --factory-startup --disable-autoexec -P tools/photo/plants.py -- SCANS EXPORT OUT
+
+SCANS has the plants of Poly Haven, a folder each. EXPORT has the ground and the places of the trees, of the pictures that
+the sample is to look like. OUT gets plants.shapes, plants.places and raw sheets, which tools/images/pack.rs packs.
+
+plants.shapes is as game/scenery/src/all/shapes.rs says, version 16. plants.places has eight f32 for each plant: its kind,
+its foot, how it is turned, its size, how bright it is and a zero. Before them come eight for the track: -1, its length and zeros.
+"""
+import struct
+import sys
+import time
+from pathlib import Path
+
+import bpy
+import numpy as np
+
+SCANS, EXPORT, OUT = (Path(p) for p in sys.argv[sys.argv.index("--") + 1 :][:3])
+SIDE = 1024
+AS_IT_IS = 0.2  # as in backend/shaders/light.glsl
+rng = np.random.default_rng(7)
+begun = time.time()
+
+# So that they have the colours of the target pictures.
+TINTS = {"fir": (0.85, 0.90, 0.85), "pine": (0.80, 0.86, 0.82), "tuft": (0.95, 0.98, 1.05), "blade": (0.80, 1.00, 0.95), "bark": (1.0, 1.0, 1.0)}
+
+
+def say(*words):
+    print("PLANTS", round(time.time() - begun, 1), *words, flush=True)
+
+
+# ---- Sheets
+
+def pixels(path):
+    image = bpy.data.images.load(str(path), check_existing=True)
+    image.colorspace_settings.name = "Non-Color"
+    out = np.empty(len(image.pixels), np.float32)
+    image.pixels.foreach_get(out)
+    return out.reshape(image.size[1], image.size[0], 4)[::-1]
+
+
+sheets = []
+
+
+def add_sheet(colour, alpha=None):
+    whole = np.ones((SIDE, SIDE, 4), np.float32)
+    whole[..., :3] = colour[..., :3]
+    if alpha is not None:
+        whole[..., 3] = alpha[..., 0]
+    (np.clip(whole, 0, 1) * 255 + 0.5).astype(np.uint8).tofile(OUT / f"{len(sheets):02}.raw")
+    sheets.append(whole)
+    return len(sheets) - 1
+
+
+def scan(name, part, ending="png", alpha=True):
+    folder = SCANS / name / "textures"
+    return add_sheet(pixels(folder / f"{part}_diff_1k.{ending}"), pixels(folder / f"{part}_alpha_1k.png") if alpha else None)
+
+
+# ---- Shapes: arrays of corners (place 3, uv 2, normal 3, sees 1, colour 3, sheet 1, is bark 1) and triangles
+
+def shape(place, uv, normal, sees, colour, sheet, bark, triangles):
+    n = len(place)
+    full = lambda a, w: np.broadcast_to(np.asarray(a, float).reshape(-1, w) if np.ndim(a) else np.full((1, w), float(a)), (n, w))
+    return np.concatenate([full(place, 3), full(uv, 2), full(normal, 3), full(sees, 1), full(np.array(colour) * AS_IT_IS, 3), full(float(sheet), 1), full(float(bark), 1)], 1), np.asarray(triangles, int).reshape(-1, 3)
+
+
+def together(parts):
+    corners, triangles, at = [], [], 0
+    for c, t in parts:
+        corners.append(c)
+        triangles.append(t + at)
+        at += len(c)
+    return np.concatenate(corners), np.concatenate(triangles)
+
+
+def unit(a):
+    return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-9)
+
+
+class Mesh:
+    """Triangles of a scan, with their corners apart: place and uv of each."""
+
+    def __init__(self, mesh):
+        mesh.calc_loop_triangles()
+        count = len(mesh.loop_triangles)
+        self.t = self.get(mesh.loop_triangles, "vertices", count, 3, np.int32)
+        loops = self.get(mesh.loop_triangles, "loops", count, 3, np.int32)
+        self.material = self.get(mesh.loop_triangles, "material_index", count, 1, np.int32)[:, 0]
+        self.names = [m.name if m else "" for m in mesh.materials]
+        self.v = self.get(mesh.vertices, "co", len(mesh.vertices), 3, np.float32).astype(float)
+        self.n = self.get(mesh.vertices, "normal", len(mesh.vertices), 3, np.float32).astype(float)
+        kind = mesh.attributes["UVMap"]
+        wide = 2 if kind.data_type == "FLOAT2" else 3
+        self.uv = self.get(kind.data, "vector", len(mesh.loops), wide, np.float32)[:, :2].astype(float)[loops]
+        self.uv[..., 1] = 1 - self.uv[..., 1]
+
+    @staticmethod
+    def get(what, name, count, wide, kind):
+        out = np.empty(count * wide, kind)
+        what.foreach_get(name, out)
+        return out.reshape(count, wide)
+
+    def of(self, word):
+        return np.isin(self.material, [i for i, name in enumerate(self.names) if word in name])
+
+    def thinned(self, word, count):
+        """Only this material, in so many triangles."""
+        t, uv = self.t[self.of(word)], self.uv[self.of(word)]
+        used, back = np.unique(t, return_inverse=True)
+        mesh = bpy.data.meshes.new(word)
+        mesh.from_pydata(self.v[used].tolist(), [], back.reshape(-1, 3).tolist())
+        uv = np.column_stack([uv.reshape(-1, 2)[:, 0], 1 - uv.reshape(-1, 2)[:, 1]])
+        mesh.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
+        mesh.materials.append(bpy.data.materials.new(word))
+        thing = bpy.data.objects.new(word, mesh)
+        bpy.context.scene.collection.objects.link(thing)
+        decimate = thing.modifiers.new("fewer", "DECIMATE")
+        decimate.ratio = min(1, count / max(len(t), 1))
+        bpy.context.view_layer.update()
+        fewer = Mesh(bpy.data.meshes.new_from_object(thing.evaluated_get(bpy.context.evaluated_depsgraph_get())))
+        bpy.data.objects.remove(thing)
+        return fewer
+
+    def islands(self, chosen):
+        """The triangles of each connected part."""
+        t = self.t[chosen]
+        if not len(t):
+            return []
+        label = np.arange(len(self.v))
+        while True:
+            new = label.copy()
+            low = label[t].min(1)
+            for k in range(3):
+                np.minimum.at(new, t[:, k], low)
+            new = new[new]
+            if (new == label).all():
+                break
+            label = new
+        which = label[t[:, 0]]
+        order = np.argsort(which, kind="stable")
+        return np.split(np.flatnonzero(chosen)[order], np.flatnonzero(np.diff(which[order])) + 1)
+
+
+def load(folder, names):
+    with bpy.data.libraries.load(str(next((SCANS / folder).glob("*.blend")))) as (_, to):
+        to.objects = list(names)
+    for thing in to.objects:
+        bpy.context.scene.collection.objects.link(thing)
+    bpy.context.view_layer.update()
+    return to.objects
+
+
+class Crown:
+    """How far a tree reaches at each height, which says how deep inside it something is."""
+
+    def __init__(self, places):
+        self.tall = places[:, 2].max()
+        level = np.clip(places[:, 2] / self.tall * 24, 0, 23.99).astype(int)
+        r = np.hypot(places[:, 0], places[:, 1])
+        far = np.array([np.percentile(r[level == i], 92) if (level == i).sum() > 5 else 0.3 for i in range(24)])
+        self.far = np.maximum(np.convolve(np.pad(far, 1, "edge"), [0.25, 0.5, 0.25], "valid"), 0.35)
+
+    def outward(self, p):
+        """How much of the sky a leaf sees, and a normal as of the whole crown."""
+        far = np.interp(p[:, 2] / self.tall * 24 - 0.5, np.arange(24), self.far)
+        out = np.clip(np.hypot(p[:, 0], p[:, 1]) / far, 0, 1.1)
+        up = p[:, 2] / self.tall
+        sees = np.clip(0.22 + 0.62 * out**1.6 + 0.22 * up**2, 0, 1)
+        return sees, unit(np.column_stack([p[:, :2] / far[:, None], 0.35 + 0.5 * up]))
+
+
+def leaves(mesh, crown, word, sheet, tint, share, larger, as_cards, most=10**9):
+    """Some of a tree's twigs, larger instead, whole or each as one flat card."""
+    parts = [i for i in mesh.islands(mesh.of(word)) if len(i) <= most]
+    out = []
+    for i in parts:
+        if rng.random() >= share:
+            continue
+        p, uv = mesh.v[mesh.t[i]].reshape(-1, 3), mesh.uv[i].reshape(-1, 2)
+        low, high = uv.min(0), uv.max(0)
+        if as_cards:
+            if min(high - low) < 0.03:
+                continue
+            fit, *_ = np.linalg.lstsq(np.column_stack([uv, np.ones(len(uv))]), p, rcond=None)
+            uv = np.array([[low[0], low[1]], [high[0], low[1]], [high[0], high[1]], [low[0], high[1]]])
+            p = np.column_stack([uv, np.ones(4)]) @ fit
+            t = np.array([[0, 1, 2], [0, 2, 3]])
+        else:
+            joined, back = np.unique(np.round(np.column_stack([p, uv]), 5), axis=0, return_inverse=True)
+            p, uv, t = joined[:, :3], joined[:, 3:], back.reshape(-1, 3)
+        # From the end that is nearest to the trunk, so that it still hangs on its branch.
+        root = p[np.hypot(p[:, 0], p[:, 1]).argmin()]
+        p = root + (p - root) * larger
+        flat = unit(np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]).sum(0))
+        sees, outward = crown.outward(p)
+        flat = flat * np.sign(flat @ outward.mean(0) or 1)
+        c = np.array(tint) * rng.uniform(0.86, 1.12) * (1, rng.uniform(0.95, 1.05), 1)
+        out.append(shape(p, uv, unit(0.45 * flat + 0.75 * outward), sees[:, None], c, sheet, 0, t))
+    return out
+
+
+def wood(mesh, crown, word, sheet, most):
+    """Bark, whose sheet repeats: the largest parts, up to so many triangles."""
+    out = []
+    size = lambda i: np.ptp(mesh.v[mesh.t[i]].reshape(-1, 3), 0).max()
+    for i in sorted(mesh.islands(mesh.of(word)), key=size, reverse=True):
+        most -= len(i)
+        if most < 0:
+            break
+        rows = np.column_stack([mesh.t[i].ravel(), np.round(mesh.uv[i].reshape(-1, 2), 5)])
+        joined, back = np.unique(rows, axis=0, return_inverse=True)
+        at = joined[:, 0].astype(int)
+        uv = joined[:, 1:] - np.floor(joined[:, 1:].min(0))
+        uv *= min(1, 15.9 / max(uv.max(), 1e-6))
+        sees, _ = crown.outward(mesh.v[at])
+        out.append(shape(mesh.v[at], uv, mesh.n[at], np.clip(sees + 0.1, 0, 1)[:, None], TINTS["bark"], sheet, 1, back.reshape(-1, 3)))
+    return out
+
+
+# ---- The picture of a tree from afar
+
+def picture(whole, name):
+    """From the front and from the side, beside each other: its colours as if light came evenly from all of the sky."""
+    corners, triangles = whole
+    scene = bpy.context.scene
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 12
+    scene.cycles.use_denoising = False
+    scene.cycles.transparent_max_bounces = 64
+    scene.render.threads_mode, scene.render.threads = "FIXED", 8
+    scene.render.film_transparent = True
+    scene.render.resolution_x, scene.render.resolution_y = SIDE // 2, SIDE
+    scene.view_settings.view_transform = "Raw"
+    scene.render.image_settings.file_format = "OPEN_EXR"
+    scene.render.image_settings.color_mode = "RGBA"
+    for thing in scene.collection.objects:
+        thing.hide_render = True
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(corners[:, :3].tolist(), [], triangles.tolist())
+    flat = triangles.ravel()
+    uv = corners[flat, 3:5].copy()
+    uv[:, 1] = 1 - uv[:, 1]
+    mesh.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
+    # Without this darkness in its depth it would be a flat green shape.
+    shown = np.column_stack([corners[:, 9:12] / AS_IT_IS * (0.25 + 0.75 * corners[:, 8:9]), np.ones(len(corners))])
+    mesh.color_attributes.new("shown", "FLOAT_COLOR", "POINT").data.foreach_set("color", shown.astype(np.float32).ravel())
+    numbers = np.unique(corners[:, 12]).astype(int)
+    for number in numbers:
+        material = bpy.data.materials.new(f"{name} {number}")
+        material.use_nodes = True
+        tree = material.node_tree
+        tree.nodes.clear()
+        make = lambda kind: tree.nodes.new("ShaderNode" + kind)
+        texture, light, clear, mix, out, times, colour = make("TexImage"), make("Emission"), make("BsdfTransparent"), make("MixShader"), make("OutputMaterial"), make("Mix"), make("VertexColor")
+        image = bpy.data.images.new(f"{name} {number}", SIDE, SIDE, alpha=True, float_buffer=True, is_data=True)
+        seen = sheets[number][::-1].copy()
+        seen[..., :3] = np.where(seen[..., :3] <= 0.04045, seen[..., :3] / 12.92, ((seen[..., :3] + 0.055) / 1.055) ** 2.4)
+        image.alpha_mode = "CHANNEL_PACKED"
+        image.pixels.foreach_set(seen.ravel())
+        texture.image = image
+        colour.layer_name = "shown"
+        times.data_type, times.blend_type = "RGBA", "MULTIPLY"
+        times.inputs[0].default_value = 1
+        link = tree.links.new
+        link(texture.outputs[0], times.inputs[6])
+        link(colour.outputs[0], times.inputs[7])
+        link(times.outputs[2], light.inputs[0])
+        link(texture.outputs[1], mix.inputs[0])
+        link(clear.outputs[0], mix.inputs[1])
+        link(light.outputs[0], mix.inputs[2])
+        link(mix.outputs[0], out.inputs[0])
+        mesh.materials.append(material)
+    mesh.polygons.foreach_set("material_index", np.searchsorted(numbers, corners[triangles[:, 0], 12].astype(int)).astype(np.int32))
+    thing = bpy.data.objects.new(name, mesh)
+    scene.collection.objects.link(thing)
+    tall = corners[:, 2].max() * 1.01
+    half = np.abs(corners[:, :2]).max() * 1.01
+    camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
+    scene.collection.objects.link(camera)
+    # The picture is twice as high as it is wide.
+    tall = max(tall, 4 * half)
+    half = tall / 4
+    camera.data.type, camera.data.ortho_scale, camera.data.clip_end = "ORTHO", tall, 500
+    scene.camera = camera
+    both = np.zeros((SIDE, SIDE, 4), np.float32)
+    for view in range(2):
+        turn = view * np.pi / 2
+        camera.location = (100 * np.sin(turn), -100 * np.cos(turn), tall / 2)
+        camera.rotation_euler = (np.pi / 2, 0, turn)
+        scene.render.filepath = str(OUT / "far.exr")
+        bpy.ops.render.render(write_still=True)
+        image = bpy.data.images.load(str(OUT / "far.exr"))
+        image.colorspace_settings.name = "Non-Color"
+        got = np.empty(len(image.pixels), np.float32)
+        image.pixels.foreach_get(got)
+        both[:, view * SIDE // 2 : (view + 1) * SIDE // 2] = got.reshape(SIDE, SIDE // 2, 4)[::-1]
+        bpy.data.images.remove(image)
+    bpy.data.objects.remove(thing)
+    alpha = both[..., 3:]
+    colour = np.where(alpha > 0.02, both[..., :3] / np.maximum(alpha, 0.02), 0)
+    colour = np.where(alpha > 0.02, colour, colour.sum((0, 1)) / max((alpha > 0.02).sum(), 1))
+    colour = np.where(colour <= 0.0031308, colour * 12.92, 1.055 * np.maximum(colour, 1e-9) ** (1 / 2.4) - 0.055)
+    return add_sheet(colour, np.minimum(alpha * 1.25, 1)), half, tall
+
+
+def from_afar(whole, name):
+    sheet, half, tall = picture(whole, name)
+    out = []
+    for view in range(2):
+        across = np.array([[1.0, 0, 0], [0, 1.0, 0]][view])
+        rows, columns = np.linspace(0, 1, 4), np.array([0, 0.5, 1])
+        p, uv, n = [], [], []
+        for v in rows:
+            for u in columns:
+                p.append(across * half * (2 * u - 1) + np.array([0, 0, tall * v]))
+                uv.append([view / 2 + 0.002 + 0.496 * u, 1 - v])
+                n.append(across * (2 * u - 1) * 0.8 + np.array([0, 0, 0.3 + 0.5 * v]))
+        t = [[r * 3 + c, r * 3 + c + 1, r * 3 + c + 4] for r in range(3) for c in range(2)] + [[r * 3 + c, r * 3 + c + 4, r * 3 + c + 3] for r in range(3) for c in range(2)]
+        out.append(shape(p, uv, unit(np.array(n)), 0.9, (1, 1, 1), sheet, 0, t))
+    return together(out)
+
+
+# ---- Trees
+
+def tree(folder, letter, leaf_sheet, bark_sheet, word, share, larger):
+    coarse, = load(folder, [f"{folder}_{letter}_LOD2"])
+    whole = Mesh(coarse.data)
+    crown = Crown(whole.v[np.unique(whole.t[whole.of("twig")])])
+    trunk_sheet = scan(folder, f"{folder}_trunk_{letter}", alpha=False)
+    trunk = lambda count: wood(whole.thinned("trunk", count), crown, "trunk", trunk_sheet, 10**9)
+    branches = lambda count: wood(whole.thinned("bark", count), crown, "bark", bark_sheet, count)
+    is_pine = word == "pine"
+    # The pine's cones and single needles are more than all the rest.
+    twigs = lambda share, larger, as_cards: leaves(whole, crown, "twig", leaf_sheet, TINTS[word], share, larger, as_cards, 40 if is_pine else 10**9)
+    near = trunk(700) + branches(2200) + twigs(share, larger, is_pine)
+    middle = trunk(140) + branches(260) + twigs(share * 0.32, larger * 1.55, True)
+    full = trunk(700) + branches(3000) + twigs(min(1, share * 2), 1.1 if share >= 0.5 else larger * 0.8, is_pine)
+    shapes = [together(near), together(middle), from_afar(together(full), folder + letter)]
+    say(folder, letter, "triangles", [len(t) for _, t in shapes], "tall", round(crown.tall, 1))
+    bpy.data.objects.remove(coarse)
+    return shapes
+
+
+# ---- Grass, a square metre each
+
+# Where each plant is on its scan's picture, in 640ths: left, top, right, bottom.
+TUFTS = [(130, 480, 305, 569), (374, 482, 512, 551), (18, 556, 125, 628), (152, 566, 326, 628), (366, 566, 500, 636)]
+BLADES = [(222, 14, 306, 201), (340, 14, 430, 150), (28, 268, 120, 348), (180, 254, 299, 346), (343, 224, 458, 350), (500, 200, 606, 350), (28, 430, 116, 636), (156, 398, 248, 636), (270, 434, 394, 636), (447, 420, 556, 636)]
+
+
+def cards(count, rects, sheet, tint, height, wide, rows, dark):
+    out = []
+    for _ in range(count):
+        left, top, right, bottom = np.array(rects[rng.integers(len(rects))]) / 640
+        h = height * rng.uniform(0.7, 1.3)
+        w = h * (right - left) / (bottom - top) * wide
+        turn, lean = rng.uniform(0, 2 * np.pi), rng.normal(0, 0.35)
+        across, ahead = np.array([np.cos(turn), np.sin(turn), 0]), np.array([-np.sin(turn), np.cos(turn), 0])
+        foot = np.array([*rng.uniform(-0.5, 0.5, 2), -0.012])
+        p, uv, n, sees = [], [], [], []
+        for v in np.linspace(0, 1, rows + 1):
+            for u in (0, 1):
+                p.append(foot + across * w * (u - 0.5) + ahead * lean * h * v * v + np.array([0, 0, h * v]))
+                uv.append([left + (right - left) * u, bottom + (top - bottom) * v])
+                n.append(np.array([0, 0, 1.0]) + ahead * 0.25 * np.sign(lean) + across * (u - 0.5) * 0.4)
+                sees.append(dark + (1 - dark) * v**0.8)
+        t = [q for r in range(rows) for q in ([2 * r, 2 * r + 1, 2 * r + 3], [2 * r, 2 * r + 3, 2 * r + 2])]
+        dry = rng.random() < 0.07
+        c = np.array(tint) * rng.uniform(0.8, 1.15) * ((1.35, 1.0, 0.8) if dry else (1, 1, 1))
+        out.append(shape(p, uv, unit(np.array(n)), np.array(sees)[:, None], c, sheet, 0, t))
+    return out
+
+
+def square(tuft_sheet, blade_sheet):
+    near = cards(260, TUFTS, tuft_sheet, TINTS["tuft"], 0.085, 0.85, 2, 0.35) + cards(50, BLADES, blade_sheet, TINTS["blade"], 0.10, 0.8, 2, 0.4)
+    middle = cards(52, TUFTS, tuft_sheet, TINTS["tuft"], 0.10, 1.7, 1, 0.45)
+    return [together(near), together(middle), None]
+
+
+# ---- Files
+
+def digest(data):
+    """As `digest` in game/scenery/src/all/images.rs."""
+    total = 0xCBF29CE484222325
+    for (word,) in struct.iter_unpack("<Q", data):
+        total = (total ^ word) * 0x9E3779B97F4A7C15 % 2**64
+        total ^= total >> 32
+    return total
+
+
+def stored(kinds):
+    head, body = [], []
+    form = np.dtype([("place", "<f4", 3), ("uv", "<u2", 2), ("normal", "i1", 3), ("sees", "u1"), ("colour", "u1", 3), ("what", "u1")])
+    for kind in kinds:
+        for one in kind:
+            if one is None:
+                head.append(struct.pack("<II", 0, 0))
+                continue
+            c, t = one
+            row = np.zeros(len(c), form)
+            row["place"], row["uv"] = c[:, :3], np.clip(np.round(c[:, 3:5] / 16 * 65535), 0, 65535)
+            row["normal"], row["sees"] = np.round(unit(c[:, 5:8]) * 127), np.round(np.clip(c[:, 8], 0, 1) * 255)
+            row["colour"], row["what"] = np.round(np.sqrt(np.clip(c[:, 9:12], 0, 1)) * 255), c[:, 12] * 2 + c[:, 13]
+            head.append(struct.pack("<II", len(c), t.size))
+            body += [row.tobytes(), t.astype("<u4").tobytes()]
+    data = b"".join(head + body)
+    data += bytes(-len(data) % 8)
+    return struct.pack("<4sIIIQ", b"TBTS", 16, len(kinds), 0, digest(data)) + data
+
+
+def places():
+    """A hundred trees at the edge of the forest inside the first corner, and a lawn of 25 m by 21 m outside of it."""
+    ground = np.fromfile(EXPORT / "ground.bin", np.float32).reshape(1200, 241, 3).astype(float)
+    trees = np.load(EXPORT / "plants.npz")["trees"]
+    trees = trees[trees[:, 0] < 6]
+    d = np.arange(285, 400)
+    apart = np.linalg.norm(trees[:, None, 1:3] - ground[d, 120, :2][None], axis=2)
+    at = d[apart.argmin(1)]
+    left = ground[at, 121, :2] - ground[at, 120, :2]
+    offset = ((trees[:, 1:3] - ground[at, 120, :2]) * left).sum(1)
+    good = np.flatnonzero((offset < 0) & (at > 286) & (at < 398))
+    chosen = trees[good[np.argsort(-offset[good])[:100]]]
+    length = float((EXPORT / "groove.txt").read_text().split()[0])
+    out = [(-1, length, 0, 0, 0, 0, 0, 0)]
+    out += [(int(t[0]), t[1], t[2], t[3], t[4], t[5], rng.uniform(0.8, 1.15), 0) for t in chosen]
+    say("trees between", chosen[:, 1:3].min(0), chosen[:, 1:3].max(0), "from the road", -offset[good].max())
+    for i in range(254, 279):
+        for j in range(9, 29):
+            p = ground[i, 120 + j]
+            ahead = ground[i + 1, 120 + j] - ground[i, 120 + j]
+            turn = np.arctan2(ahead[1], ahead[0]) + rng.integers(4) * np.pi / 2
+            out.append((6 + rng.integers(4), *p, turn, 1.04, rng.uniform(0.9, 1.1), 0))
+    return np.array(out, "<f4")
+
+
+OUT.mkdir(parents=True, exist_ok=True)
+bpy.ops.wm.read_factory_settings(use_empty=True)
+places().tofile(OUT / "plants.places")
+if "places" not in sys.argv:
+    fir, pine = scan("fir_tree_01", "fir_tree_01_twig"), scan("pine_tree_01", "pine_tree_01_twig")
+    tuft, blade = scan("grass_medium_01", "grass_medium_01", "jpg"), scan("grass_bermuda_01", "grass_bermuda_01", "jpg")
+    fir_bark, pine_bark = scan("fir_tree_01", "fir_tree_01_bark", alpha=False), scan("pine_tree_01", "pine_tree_01_bark", alpha=False)
+    say("sheets")
+    kinds = [tree("fir_tree_01", letter, fir, fir_bark, "fir", share, larger) for letter, share, larger in (("a", 0.34, 1.45), ("b", 0.6, 1.2), ("c", 1.0, 1.1))]
+    kinds += [tree("pine_tree_01", letter, pine, pine_bark, "pine", 0.55, 1.5) for letter in "abc"]
+    kinds += [square(tuft, blade) for _ in range(4)]
+    say("grass triangles", [len(one[1]) for one in kinds[-1][:2]])
+    (OUT / "plants.shapes").write_bytes(stored(kinds))
+say("sheets", len(sheets), "done")

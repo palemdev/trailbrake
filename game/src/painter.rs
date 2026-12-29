@@ -9,7 +9,7 @@ use pages::arrange::Desk;
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
 use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture, Weather};
-use crate::files::{NewLooks, NewTrack};
+use crate::files::{NewLooks, NewPlants, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
 use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Puddle, Shot, Sign, Viewer, Woods, World};
@@ -46,6 +46,7 @@ pub struct Looks {
     has_sheets: bool,
     /// Empty if trees are plain.
     kinds: Vec<Kind>,
+    photo: Option<(Vec<Kind>, NewPlants)>,
 }
 
 impl Looks {
@@ -480,11 +481,15 @@ impl Painter {
             Some(Sign { mesh: *self.signs.get(shape)?, x, y, width, height, colour })
         };
         look.viewer.set_dash(dash.iter().filter_map(sign).collect(), [DASH_WIDTH, DASH_HEIGHT]);
-        let picture = match &self.track {
+        let mut picture = match &self.track {
             Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size),
             None => look.viewer.look(previous, latest, *share, camera_time, size),
         };
-        let picture = if self.quality == Quality::Photo && photo::has_light(self.hour, view::AFTERNOON, self.weather) { photographed(picture) } else { picture };
+        if photo::has_light(self.quality, self.hour, view::AFTERNOON, self.weather) {
+            for camera in [&mut picture.camera, &mut picture.mirror.camera] {
+                camera.light = photo::light(camera.light);
+            }
+        }
         let eye = look.viewer.eye().unwrap_or(ZERO);
         // On the pane before the driver's eyes, a name wouldn't be where the car is.
         let is_around = picture.headset.is_there() && picture.headset.flags & Headset::HAS_WORLD == 0;
@@ -505,13 +510,6 @@ impl Painter {
         self.arrangement = self.arranged.map_or(Vec::new(), |(parts, _)| look.hud.arrangement(parts, latest, size));
         Painted { picture, quads }
     }
-}
-
-/// In the light of the photographed sky.
-fn photographed(mut picture: Picture) -> Picture {
-    picture.camera.light = photo::light(picture.camera.light);
-    picture.mirror.camera.light = photo::light(picture.mirror.camera.light);
-    picture
 }
 
 /// The number of a car that has none of its own.
@@ -647,13 +645,14 @@ pub fn discard_track(backend: &mut Backend, scenery: &[Placed]) -> Result<(), St
 /// The world's images and the shapes of trees, with the number of their vertices. Where the graphics card can't take the
 /// images, it goes on without.
 pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, usize), String> {
-    let NewLooks { images, shapes } = looks;
+    let NewLooks { images, shapes, photo } = looks;
     let has_sheets = upload_images(backend, images)?;
     let (kinds, vertices) = match shapes {
         Some(shapes) if has_sheets => upload_kinds(backend, &shapes)?,
         _ => (Vec::new(), 0),
     };
-    Ok((Looks { has_sheets, kinds }, vertices))
+    let photo = photo.map(|new| Ok::<_, String>((upload_kinds(backend, &new.shapes)?.0, new))).transpose()?;
+    Ok((Looks { has_sheets, kinds, photo }, vertices))
 }
 
 /// The light of the lamps beside the track, in place of the last one's. Where the graphics card can't take it, they light nothing.
@@ -685,7 +684,11 @@ pub fn plant(looks: &Looks, track: &NewTrack, trees: Vec<Tree>, pieces: &mut Vec
         let Tree { kind, foot, turn, size, tint } = tree;
         view::Tree { kind, foot, turn, size, tint }
     });
-    Woods { kinds: looks.kinds.clone(), trees: trees.collect() }
+    let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Vec::new() };
+    if let Some((kinds, new)) = looks.photo.as_ref().filter(|(_, new)| new.are_for(track)) {
+        woods.add_photo(kinds, &new.trees);
+    }
+    woods
 }
 
 /// Whether the graphics card has the sheets now.

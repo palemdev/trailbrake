@@ -1,6 +1,6 @@
 # A track like a photo: the first two corners
 
-Status: a plan of 2026-12-29, which the owner asked for. Nothing of it is built, and no independent reviewer has read it yet. Section 9 has what the owner has to decide.
+Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. Step 1 is being made. No independent reviewer has read the plan yet.
 
 ## Overview
 
@@ -184,7 +184,9 @@ If the owner wants more, that is a plan of its own. What is known so far:
 
 ## 9. Decisions
 
-| | Question | I recommend | Instead |
+The owner took all three on 2026-12-29, as recommended.
+
+| | Question | Decided | Instead |
 |---|---|---|---|
 | 1 | **For whom is the new look?** | **A level of its own, "Photo".** It may take 4.5 ms at the wheel on your PC. Weak cards, VR and the browser stay as they are. | Replace today's look for everybody. Then it has to run on a GTX 1650, and most of this plan doesn't fit. |
 | 2 | **What happens to steps 4 and 5 of RICHER-LOOKS,** ground and life beside the track? | **They wait until the sample is judged.** Otherwise we make rails, grass and props twice. Step 3, the cars, can go on. | Go on with both, and throw some of it away |

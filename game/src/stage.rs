@@ -16,7 +16,7 @@ use tb_backend::{Backend, Config, Error, Stats};
 use tb_types::{Aids, CarInfo, Graphics, LapTimes, Phase, Quality, Snapshot};
 use timing::Details;
 use track::Track;
-use view::{Ghost, Placed, Shot};
+use view::{Dash, Ghost, Placed, Shot};
 
 pub struct Stage {
     pub backend: Backend,
@@ -36,6 +36,8 @@ pub struct Set {
     pub size: (u32, u32),
     /// Another car in the picture.
     pub ghost: Option<Ghost>,
+    /// The racing line on the road.
+    pub dashes: Vec<Dash>,
     /// Of a race.
     pub others: Vec<OtherCar>,
     pub paints: Paints,
@@ -132,7 +134,7 @@ impl Set {
     pub fn new(car: Car, info: CarInfo, body: Body, track: Track, size: (u32, u32), usual: Graphics) -> Set {
         let rgba = vec![0u8; size.0 as usize * size.1 as usize * 4];
         let (ghost, others, race, shot) = (None, Vec::new(), Race::NONE, None);
-        Set { car, info, body, track, size, ghost, others, paints: Paints::new(None, 0), race, shot, usual, list_time: 0.0, rgba }
+        Set { car, info, body, track, size, ghost, dashes: Vec::new(), others, paints: Paints::new(None, 0), race, shot, usual, list_time: 0.0, rgba }
     }
 
     /// Of the next images.
@@ -186,6 +188,7 @@ impl Set {
             race: self.race,
             race_view: None,
             ghost: self.ghost.clone(),
+            dashes: self.dashes.clone(),
             names: &[],
             table: None,
             others: &self.others,

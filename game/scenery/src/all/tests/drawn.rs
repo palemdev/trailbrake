@@ -332,3 +332,34 @@ fn the_grid_is_painted_where_cars_stand() {
         assert!(boxes == [12, 12]);
     }
 }
+
+/// On the way that the scene says, and nowhere else.
+#[test]
+fn the_rubber_lies_where_cars_drive() {
+    let track = oval();
+    let length = track.info().length;
+    let count = 300;
+    let offset_at = |distance: f64| 2.0 * (2.0 * std::f64::consts::PI * (distance / length + 0.2)).sin();
+    let scene = Scene::default().with_groove((0..count).map(|i| offset_at(length * i as f64 / count as f64)).collect());
+    let (mut on, mut off) = (0, 0);
+    for piece in pieces(&track, &scene) {
+        for vertex in &piece.shape.vertices {
+            if vertex.surface >> 16 & 255 != Material::Rubber as u32 || vertex.surface & 255 != Material::Asphalt as u32 {
+                continue;
+            }
+            let [x, y, z] = vertex.position;
+            let place = track.place(piece.origin + vec3(x as f64, y as f64, z as f64), &mut Segment::UNKNOWN.clone()).unwrap();
+            let away = (place.offset - offset_at(place.distance)).abs();
+            let share = vertex.surface >> 24;
+            // It is at least half as dark on the line as where cars brake, and there is none 3 m beside it.
+            if away < 0.5 {
+                assert!(share >= 120);
+                on += 1;
+            } else if away > 3.1 {
+                assert!(share == 0);
+                off += 1;
+            }
+        }
+    }
+    assert!(on > 200 && off > 200);
+}

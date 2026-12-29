@@ -11,6 +11,7 @@ Each release has a section here, the newest first, written for the people who te
 - **A steering wheel lets you feel them.** If it's too much, turn down the strength of the wheel in the settings. Everybody else hears them: the tyres sound rougher on a rougher road.
 - **Choose the time of day** on the start screen: morning, midday, afternoon or evening. Only the light changes, not the grip or the opponents. On a server it is always afternoon.
 - **Make the display larger or smaller, and switch off what you don't need:** Settings, Display, "On the screen". The size goes from 60 to 125%, and times, map, gauges, tyres and the gap to the ghost each have a switch now. Radar, mirror and frame rate have moved there, and keep what you had set. In VR, the display has a size of its own.
+- **Put each part of the display where you want it:** "Arrange the display", on the same page. Pull times, map, gauges, tyres, radar, mirror and the list on a server with the mouse, or use the sliders, and give each its own size. A right click puts a part back. VR keeps places of its own, by the sliders.
 - **Your best times and ghosts start again,** since every lap is a little different now.
 - Everybody needs the new version to play together, servers too.
 

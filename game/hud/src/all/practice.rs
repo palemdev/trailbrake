@@ -103,12 +103,19 @@ pub(super) fn left_bottom(practice: &Practice) -> f64 {
     }
 }
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlInput, is_mph: bool, scale: f64) {
+/// The times and the list of attempts below them.
+pub(super) fn times(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, grid: Grid) {
+    if grid.scale > 0.0 {
+        panel(canvas, practice, is_mph, grid);
+        list(canvas, practice, grid);
+    }
+}
+
+/// What is in the middle.
+pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlInput, scale: f64) {
     if !(scale > 0.0) {
         return;
     }
-    panel(canvas, practice, is_mph, scale);
-    list(canvas, practice, scale);
     match practice.stage {
         PracticeStage::LeadIn { left, of } => lead_in(canvas, practice, left, of, car, scale),
         PracticeStage::Driving { ticks } if ticks < GREEN_FOR => {
@@ -148,8 +155,8 @@ pub(super) fn braked_text(braked: Braked) -> String {
 }
 
 /// In the lead-in and after an attempt, the last one's. While driving, those of the best one, which are to be beaten.
-fn panel(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, scale: f64) {
-    let grid = Grid { x: scale * MARGIN, y: scale * MARGIN, scale };
+fn panel(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, grid: Grid) {
+    let scale = grid.scale;
     canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, HEIGHT), scale * CORNER, PANEL);
     let (left, right) = (grid.across(PAD), grid.across(laps::WIDTH - PAD));
     let last = &practice.last;
@@ -211,11 +218,12 @@ fn colour_of(ticks: u64, against: u64) -> Colour {
     }
 }
 
-fn list(canvas: &mut Canvas<'_>, practice: &Practice, scale: f64) {
+fn list(canvas: &mut Canvas<'_>, practice: &Practice, times: Grid) {
     if practice.attempts.is_empty() {
         return;
     }
-    let grid = Grid { x: scale * MARGIN, y: scale * LIST, scale };
+    let scale = times.scale;
+    let grid = Grid { y: times.y - scale * MARGIN + scale * LIST, ..times };
     let height = left_bottom(practice) - LIST;
     canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, height), scale * CORNER, PANEL);
     for (i, attempt) in practice.attempts.iter().take(MOST_ATTEMPTS).enumerate() {

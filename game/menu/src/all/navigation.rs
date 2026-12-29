@@ -3,7 +3,7 @@
 use super::drawing::readable;
 use super::layout::{layout, Layout, Part, Spot, View};
 use super::page::{Answer, Id, Item, Kind, Page};
-use canvas::{Canvas, Sheet};
+use canvas::{Area, Canvas, Sheet};
 use math::clamp_finite;
 use tb_types::{Event, PadId, PadKind, Texture, WheelId, WHEEL_HATS};
 
@@ -146,6 +146,15 @@ fn press_of_button(button: u32) -> Option<Press> {
     })
 }
 
+/// Where a move or a press of the mouse is, for a page that has more to point at than its items.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pointing {
+    /// In pixels, from the corner that the page's places count from.
+    pub at: (f64, f64),
+    /// Whether the page is there, as in the last picture.
+    pub is_on_page: bool,
+}
+
 /// What lasts from page to page. It has to hear of every event, also while no page is open.
 pub struct Menu {
     pub(super) letters: Texture,
@@ -179,6 +188,8 @@ pub struct Menu {
     /// Of the last picture: what the page has, and how much of it was taken above.
     pub(super) size: (u32, u32),
     pub(super) top: f64,
+    /// The panel of the last picture.
+    pub(super) panel: Area,
 }
 
 impl Menu {
@@ -205,7 +216,19 @@ impl Menu {
             beside: (0, 0),
             size: (0, 0),
             top: 0.0,
+            panel: Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
         }
+    }
+
+    /// `None` for what isn't of the mouse, and while there is no pointer to be seen.
+    pub fn pointing(&self, event: &Event) -> Option<Pointing> {
+        let (Event::MouseMove { at, .. } | Event::MouseButton { at, .. }) = *event else { return None };
+        if self.device != Device::Mouse {
+            return None;
+        }
+        let [x, y] = self.within(at).map(|place| place as f64);
+        let Area { x: left, y: top, w, h } = self.panel;
+        Some(Pointing { at: (x, y), is_on_page: x >= left && y >= top && x < left + w && y < top + h })
     }
 
     pub fn device(&self) -> Device {

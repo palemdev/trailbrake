@@ -1,8 +1,9 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
 use caption::{Captions, Choice, Graphic, Story};
-use hud::{Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Parts, Practice, Race, RaceView, Style, Table};
+use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Style, Table};
 use math::{UP, Vec3, ZERO};
+use pages::arrange::Desk;
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
 use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture};
@@ -76,6 +77,14 @@ pub struct Painter {
     /// What the player wants to see of the display, and how large it is: 1 as it was made. A headset has another size.
     pub parts: Parts,
     pub size: f64,
+    /// Where they have put its parts: in the window, and in a headset.
+    pub layouts: [Layout; 2],
+    /// The parts that they arrange now, and the one that they move.
+    pub arranged: Option<(&'static [Part], Part)>,
+    /// What belongs over the page then, from the last picture.
+    pub arrangement: Vec<Quad>,
+    /// Of the display in the last picture, in pixels.
+    display: (u32, u32),
     /// A page is open. It has the notice then, also while the car rolls on behind it.
     pub is_behind_page: bool,
     /// The player wants to see the radar.
@@ -143,6 +152,10 @@ impl Painter {
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
             parts: Parts::ALL,
             size: 1.0,
+            layouts: [Layout::USUAL; 2],
+            arranged: None,
+            arrangement: Vec::new(),
+            display: (0, 0),
             is_behind_page: false,
             has_radar: true,
             has_mirror: true,
@@ -315,6 +328,11 @@ impl Painter {
         &mut self.own.hud
     }
 
+    /// What the page on which the player arranges the display goes by.
+    pub fn desk(&self) -> Desk<'_> {
+        Desk { hud: &self.guest.as_ref().unwrap_or(&self.own).hud, size: self.display, is_in_vr: self.head.is_some() }
+    }
+
     /// The part of the window for the display and the pages.
     pub fn middle(&self, window: (u32, u32)) -> Middle {
         Middle::of(window, self.monitors.is_some() && self.head.is_none())
@@ -324,6 +342,7 @@ impl Painter {
     /// doesn't know in a pause.
     pub fn paint(&mut self, seen: &Seen, frame_time: f64, frames_per_second: f64, window: (u32, u32)) -> Painted {
         let size = self.middle(window).size;
+        self.display = size;
         let Reading { previous, latest, share, phase, .. } = seen.reading;
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
@@ -365,6 +384,9 @@ impl Painter {
         // The bar of whoever watches a lap is as wide as what is free between the gauges.
         let most = if is_guest { 1.0 } else { f64::INFINITY };
         look.hud.set_size(if self.head.is_some() { 1.0 } else { self.size.min(most) });
+        look.hud.set_layout(self.layouts[if self.head.is_some() { 1 } else { 0 }]);
+        let is_bare = !seen.has_display || seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());
+        look.hud.set_arranged(self.arranged.map(|(parts, chosen)| Arranged { parts, chosen, has_mirror: self.has_mirror, is_bare }));
         look.hud.set_table(seen.table.clone());
         // Viewers have the graphics in its place.
         let is_told = seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());
@@ -406,6 +428,7 @@ impl Painter {
                 if seen.has_display { look.hud.quads(latest, phase, frames_per_second, size) } else { Vec::new() }
             }
         };
+        self.arrangement = self.arranged.map_or(Vec::new(), |(parts, _)| look.hud.arrangement(parts, latest, size));
         Painted { picture, quads }
     }
 }

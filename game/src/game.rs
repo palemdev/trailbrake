@@ -35,7 +35,7 @@ use crate::worn::Worn;
 use crate::{complain, say};
 use coach::Folder;
 use audio::Volumes;
-use hud::{Banner, Force, Lights, Parts, Race, Rival, Sector};
+use hud::{Banner, Force, Layout, Lights, Parts, Race, Rival, Sector, Spot};
 use input::{Control, Devices};
 use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
@@ -1177,6 +1177,7 @@ impl<'a> Game<'a> {
         self.painter.style.has_frame_rate = now.is_on(Setting::FrameRate);
         self.painter.parts = parts_of(&now);
         self.painter.size = now.share(Setting::HudSize);
+        self.painter.layouts = [false, true].map(|is_in_vr| layout_of(&now, is_in_vr));
         self.painter.has_radar = now.is_on(Setting::Radar);
         self.painter.has_mirror = now.is_on(Setting::Mirror);
         self.painter.monitors = monitors::of(&now, self.options);
@@ -2015,6 +2016,10 @@ fn parts_of(values: &Values) -> Parts {
         has_tyres: values.is_on(Setting::TyreGauge),
         has_table: values.is_on(Setting::Players),
     }
+}
+
+fn layout_of(values: &Values, is_in_vr: bool) -> Layout {
+    Layout { spots: values.places(is_in_vr).map(|place| place.map(|[across, down, size]| Spot { across, down, size })) }
 }
 
 fn volumes(values: &Values) -> Volumes {

@@ -596,6 +596,7 @@ impl Run<'_, '_> {
         // Behind a page, the gauges of a car that waits only disturb, unless the page is about where they are.
         let has_display = !self.pages.is_open() || self.pages.shows_display();
         self.game.painter.is_behind_page = self.pages.is_open();
+        self.game.painter.arranged = self.pages.arranged();
         self.game.face_car(self.pages.shows_car());
         self.game.sit_in_car(self.pages.shows_seat());
         let mut painted = self.game.paint(reading, shown, has_display, times, size);
@@ -604,6 +605,7 @@ impl Run<'_, '_> {
             let middle = self.game.painter.middle(size);
             let (notice, below) = self.game.painter.hud().notice(middle.size);
             painted.quads.extend(self.pages.quads(self.game, middle, below));
+            painted.quads.append(&mut self.game.painter.arrangement);
             painted.quads.extend(notice);
         }
         painted

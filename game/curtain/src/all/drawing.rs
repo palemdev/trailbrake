@@ -18,9 +18,10 @@ const LEAST_SCALE: f64 = 0.75;
 /// Between the card and the window's edges.
 const MARGIN: f64 = 48.0;
 const PAD: f64 = 28.0;
-const CARD: (f64, f64) = (360.0, 306.0);
+/// As wide as the menu's.
+const CARD: (f64, f64) = (410.0, 332.0);
 /// For the outline on the card, below the texts.
-const CARD_MAP: (f64, f64) = (260.0, 164.0);
+const CARD_MAP: (f64, f64) = (300.0, 164.0);
 const CARD_NAME: f64 = 18.0;
 const CARD_ABOUT: f64 = 12.0;
 /// For the large outline, as shares of the free part of the window.
@@ -94,20 +95,23 @@ impl Curtain {
         // A narrow window has no room beside the page.
         let has_card = has_card && card.x > taken + scale * 0.5 * MARGIN && card.y > 0.0;
         let growth = eased(self.growth);
-        if !has_card && (growth <= 0.0 || self.darkness < 1.0) || width - taken < scale * CARD_MAP.0 {
+        // At the start of the game, the page isn't there yet.
+        let taken = if self.is_first { 0.0 } else { taken };
+        // Without a card to go to, it goes with the dark.
+        let there = if has_card { 1.0 } else { eased(self.darkness) as f32 };
+        if !has_card && (growth <= 0.0 || there <= 0.0) || width - taken < scale * CARD_MAP.0 {
             return Vec::new();
         }
         let growth = if has_card { growth } else { 1.0 };
         // What is on the card is gone before the large words are there.
-        let (small, large) = ((1.0 - 2.5 * growth).max(0.0) as f32, (2.5 * growth - 1.5).max(0.0) as f32);
+        let (small, large) = ((1.0 - 2.5 * growth).max(0.0) as f32, (2.5 * growth - 1.5).max(0.0) as f32 * there);
         if small > 0.0 {
             canvas.panel(card.area(0.0, 0.0, CARD.0, CARD.1), scale * CORNER, faded(PANEL, small));
             let room = CARD.0 - 2.0 * PAD;
             write(&mut canvas, card, (PAD, 50.0), Align::Left, CARD_NAME, room, &track.name, faded(INK, small));
             write(&mut canvas, card, (PAD, 80.0), Align::Left, CARD_ABOUT, room, &track.about, faded(QUIET, small));
+            write(&mut canvas, card, (PAD, 106.0), Align::Left, CARD_ABOUT, room, &self.best, faded(QUIET, small));
         }
-        // At the start of the game, the page isn't there yet.
-        let taken = if self.is_first { 0.0 } else { taken };
         let free = width - taken;
         let place = area(taken + 0.5 * (1.0 - LARGE_MAP.0) * free, 0.17 * height, LARGE_MAP.0 * free, LARGE_MAP.1 * height);
         if large > 0.0 {
@@ -118,23 +122,23 @@ impl Curtain {
         }
         let left = 0.5 * (CARD.0 - CARD_MAP.0);
         let on_card = card.area(left, CARD.1 - PAD - CARD_MAP.1, CARD_MAP.0, CARD_MAP.1);
-        self.outline(&mut canvas, track, on_card, place, growth);
+        self.outline(&mut canvas, track, on_card, place, growth, there);
         canvas.into_quads()
     }
 
-    fn outline(&self, canvas: &mut Canvas<'_>, track: &Shown, card: Area, large: Area, growth: f64) {
+    fn outline(&self, canvas: &mut Canvas<'_>, track: &Shown, card: Area, large: Area, growth: f64, there: f32) {
         let Some(map) = &track.map else { return };
         let (from, to) = (fitted((map.width, map.height), card), fitted((map.width, map.height), large));
         let (x, y, scale) = (between(from.0, to.0, growth), between(from.1, to.1, growth), between(from.2, to.2, growth));
         if self.line < 1.0 {
-            map.draw(canvas, x, y, scale, RAIL, RAIL);
+            map.draw(canvas, x, y, scale, faded(RAIL, there), faded(RAIL, there));
         }
-        let (across, down) = map.draw_share(canvas, x, y, scale, self.line, ORANGE);
+        let (across, down) = map.draw_share(canvas, x, y, scale, self.line, faded(ORANGE, there));
         for dash in &map.start {
-            canvas.dash(x + scale * dash.x, y + scale * dash.y, dash.way, scale * THICKNESS, INK);
+            canvas.dash(x + scale * dash.x, y + scale * dash.y, dash.way, scale * THICKNESS, faded(INK, there));
         }
         if self.line < 1.0 {
-            canvas.disc(across, down, 1.7 * scale * THICKNESS, INK);
+            canvas.disc(across, down, 1.7 * scale * THICKNESS, faded(INK, there));
         }
     }
 }

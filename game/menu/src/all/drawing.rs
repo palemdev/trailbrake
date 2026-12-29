@@ -1,13 +1,25 @@
 //! A page as rectangles.
 
-use super::layout::{bar_left, column, layout, word_room, Layout, Row, ARROW, BAR, CHIP, LINE, PAD, REACH, SMALL, TAB, TEXT, TITLE};
+use super::layout::{
+    bar_left, card_of, column, folded, height_of, layout, word_room, Layout, Row, ARROW, BAR, CARD_PAD, CHIP, GAP, LARGE, LESS, LINE, PAD, REACH, SMALL,
+    TAB, TEXT, TITLE,
+};
 use super::navigation::Menu;
-use super::page::{Item, Kind, Page};
-use canvas::{cleaned, faded, wrapped, Align, Area, Canvas, Colour, AMBER, CORNER, DARK, INK, QUIET, TRACK};
+use super::page::{Item, Kind, Page, Weight};
+use canvas::{area, cleaned, faded, wrapped, Align, Area, Canvas, Colour, CORNER, CREAM, DARK, INK, ORANGE, QUIET, TRACK};
 use math::{clamp_finite, divide_or};
 use tb_types::Quad;
 
 const SWITCH: (f64, f64) = (44.0, 22.0);
+/// Of a quiet button, between the others and what can't be used.
+const SOFT: Colour = [0.62, 0.66, 0.70, 1.0];
+/// The width of the sign, and of the place that it takes before the title.
+const SIGN: f64 = 50.0;
+const SIGN_ROOM: f64 = 64.0;
+/// Of the card: its heading, what is left free at its sides, and where the facts begin.
+const CARD_TITLE: f64 = 18.0;
+const CARD_EDGE: f64 = 28.0;
+const CARD_COLUMN: f64 = 208.0;
 
 impl Menu {
     /// The page, and what darkens the picture behind it. `size` is the window's, or the middle's of three monitors, and `top`
@@ -17,7 +29,7 @@ impl Menu {
     pub fn quads(&mut self, page: &Page, size: (u32, u32), top: f64) -> Vec<Quad> {
         self.size = size;
         self.top = top;
-        let page = readable(page);
+        let page = self.placed(page);
         let focused = self.focused(&page);
         let view = self.view(&page);
         let canvas = Canvas::new(&self.sheet, self.letters, size.0 as f64, size.1 as f64);
@@ -43,8 +55,16 @@ impl Menu {
         let item = focused.map(|place| &page.items[place]);
         drawing.help(item);
         drawing.hints();
+        drawing.card(&page, top);
         quads.extend(drawing.canvas.into_quads());
         quads
+    }
+}
+
+impl Menu {
+    /// The page as it is in the window: with texts that the typeface can write, and with its card or what is on it.
+    pub(super) fn placed(&self, page: &Page) -> Page {
+        folded(readable(page), &area(0.0, 0.0, self.size.0 as f64, self.size.1 as f64), self.top)
     }
 }
 
@@ -60,9 +80,10 @@ pub(super) fn readable(page: &Page) -> Page {
     for tab in &mut clean.tabs {
         tidy(tab);
     }
-    for item in &mut clean.items {
+    for item in clean.items.iter_mut().chain(&mut clean.card) {
         tidy(&mut item.label);
         tidy(&mut item.help);
+        tidy(&mut item.state);
         if let Some(second) = &mut item.second {
             tidy(second);
         }
@@ -130,14 +151,19 @@ impl Drawing<'_> {
         self.panel(0.0, 0.0, width, height, CORNER, faded(DARK, 0.96));
         let room = width - 2.0 * PAD;
         let beside = if page.subtitle.is_empty() { 0.0 } else { 0.4 * room };
-        self.write(PAD, 60.0, Align::Left, TITLE, room - beside, &page.title, INK);
+        let sign = if page.has_sign { SIGN_ROOM } else { 0.0 };
+        if page.has_sign {
+            let grid = self.place.grid;
+            self.canvas.sign(grid.across(PAD), grid.down(61.0), grid.scale * SIGN, ORANGE, CREAM);
+        }
+        self.write(PAD + sign, 60.0, Align::Left, TITLE, room - sign - beside, &page.title, INK);
         if beside > 0.0 {
             self.write(width - PAD, 60.0, Align::Right, SMALL, beside - 16.0, &page.subtitle, QUIET);
         }
         for i in 0..self.place.text.len() {
             let line = self.place.text[i].clone();
             let y = self.place.text_top + LINE * i as f64 + TEXT;
-            self.write(PAD, y, Align::Left, TEXT, room, &line, AMBER);
+            self.write(PAD, y, Align::Left, TEXT, room, &line, ORANGE);
         }
         if page.tabs.is_empty() {
             return;
@@ -151,7 +177,7 @@ impl Drawing<'_> {
             self.write_across(left + 0.5 * wide, top + 18.0, Align::Centre, TEXT, wide - 12.0, &page.tabs[i], colour);
             let grid = self.place.grid;
             let line = grid.area(left, top + TAB - 3.0, wide, 3.0);
-            self.canvas.fill(Area { h: grid.line(3.0), ..line }, if is_open { AMBER } else { TRACK });
+            self.canvas.fill(Area { h: grid.line(3.0), ..line }, if is_open { ORANGE } else { TRACK });
         }
     }
 
@@ -160,23 +186,40 @@ impl Drawing<'_> {
         let (width, top, height) = (self.place.width, row.top, row.height);
         let (right, middle) = (width - PAD, top + 0.5 * height);
         let room = width - 2.0 * PAD;
+        if row.has_line {
+            self.rule(top - 0.5 * GAP);
+        }
         if has_focus {
             self.panel(PAD - REACH, top + 2.0, room + 2.0 * REACH, height - 4.0, 6.0, faded(INK, 0.12));
             let grid = self.place.grid;
             let mark = grid.area(PAD - 14.0, top + 11.0, 4.0, height - 22.0);
-            self.canvas.fill(Area { w: grid.line(4.0), ..mark }, AMBER);
+            self.canvas.fill(Area { w: grid.line(4.0), ..mark }, ORANGE);
         }
         let can_be_used = item.why_not.is_none();
-        let colour = if can_be_used { INK } else { QUIET };
+        let colour = match (can_be_used, item.weight) {
+            (false, _) => QUIET,
+            (true, Weight::Quiet) => SOFT,
+            (true, _) => INK,
+        };
+        let first = if item.is_own { ORANGE } else { colour };
         let half = 0.5 * room - 12.0;
         match &item.kind {
-            Kind::Button => self.write_across(PAD, middle, Align::Left, TEXT, room, &item.label, colour),
+            Kind::Button => {
+                let capital = match item.weight {
+                    Weight::Large => LARGE,
+                    Weight::Normal => TEXT,
+                    Weight::Quiet => LESS,
+                };
+                let beside = if item.state.is_empty() { 0.0 } else { 0.5 * room };
+                self.write_across(PAD, middle, Align::Left, capital, room - beside, &item.label, colour);
+                self.write_across(right, middle, Align::Right, TEXT, beside - 16.0, &item.state, QUIET);
+            }
             Kind::Switch(is_on) => {
                 let (wide, high) = SWITCH;
                 self.write_across(PAD, middle, Align::Left, TEXT, half, &item.label, colour);
                 let word = if *is_on { "On" } else { "Off" };
                 self.write_across(right - wide - 14.0, middle, Align::Right, TEXT, 80.0, word, colour);
-                let back = if *is_on && can_be_used { faded(AMBER, 0.8) } else { faded(INK, 0.2) };
+                let back = if *is_on && can_be_used { faded(ORANGE, 0.8) } else { faded(INK, 0.2) };
                 self.panel(right - wide, middle - 0.5 * high, wide, high, 0.5 * high, back);
                 let at = if *is_on { right - 0.5 * high } else { right - wide + 0.5 * high };
                 let grid = self.place.grid;
@@ -186,7 +229,7 @@ impl Drawing<'_> {
             Kind::Choice { options, at } => {
                 self.write_across(PAD, middle, Align::Left, TEXT, half, &item.label, colour);
                 let word = if *at < options.len() { options[*at].as_str() } else { "" };
-                let end = |is_there: bool| if is_there && can_be_used { AMBER } else { faded(QUIET, 0.5) };
+                let end = |is_there: bool| if is_there && can_be_used { ORANGE } else { faded(QUIET, 0.5) };
                 self.write_across(right, middle, Align::Right, TEXT, 20.0, ">", end(at + 1 < options.len()));
                 self.write_across(right - ARROW, middle, Align::Right, TEXT, word_room(width), word, colour);
                 self.write_across(row.before, middle, Align::Right, TEXT, 20.0, "<", end(*at > 0));
@@ -196,7 +239,7 @@ impl Drawing<'_> {
                 self.write_across(PAD, middle, Align::Left, TEXT, left - PAD - 16.0, &item.label, colour);
                 let share = clamp_finite(divide_or(*value - *least, *most - *least, 0.0), 0.0, 1.0);
                 self.panel(left, middle - 4.0, BAR, 8.0, 4.0, faded(INK, 0.2));
-                let filled = if can_be_used { AMBER } else { QUIET };
+                let filled = if can_be_used { ORANGE } else { QUIET };
                 self.panel(left, middle - 4.0, BAR * share, 8.0, 4.0, filled);
                 let grid = self.place.grid;
                 let (x, y) = (grid.x + grid.scale * (left + BAR * share), grid.y + grid.scale * middle);
@@ -217,10 +260,10 @@ impl Drawing<'_> {
                     let capital = self.canvas.fitting(text, grid.scale * TEXT, grid.scale * room);
                     let end = left + self.canvas.measure(text, capital) / grid.scale + 3.0;
                     let mark = grid.area(end, middle - 10.0, 2.0, 20.0);
-                    self.canvas.fill(Area { w: grid.line(2.0), ..mark }, AMBER);
+                    self.canvas.fill(Area { w: grid.line(2.0), ..mark }, ORANGE);
                 }
             }
-            Kind::Row(columns) => self.columns(&item.label, columns, middle, TEXT, colour, colour),
+            Kind::Row(columns) => self.columns(&item.label, columns, middle, TEXT, first, colour),
             Kind::Cells(cells) => {
                 if has_focus && !cells.is_empty() {
                     let (left, wide) = column(width, cells.len(), cell.min(cells.len() - 1));
@@ -234,8 +277,9 @@ impl Drawing<'_> {
             }
             Kind::Fact(value) => {
                 let (at, _) = column(width, 1, 0);
-                self.write_across(PAD, middle, Align::Left, SMALL, at - PAD - 12.0, &item.label, QUIET);
-                self.write_across(at, middle, Align::Left, SMALL, right - at, value, INK);
+                let (label, value_colour) = if item.is_own { (ORANGE, ORANGE) } else { (QUIET, INK) };
+                self.write_across(PAD, middle, Align::Left, SMALL, at - PAD - 12.0, &item.label, label);
+                self.write_across(at, middle, Align::Left, SMALL, right - at, value, value_colour);
             }
             Kind::Text => {
                 for i in 0..row.lines.len() {
@@ -264,7 +308,7 @@ impl Drawing<'_> {
     fn help(&mut self, item: Option<&Item>) {
         let (Some(top), Some(item)) = (self.place.help_top, item) else { return };
         let (text, colour) = match &item.why_not {
-            Some(reason) => (reason, AMBER),
+            Some(reason) => (reason, ORANGE),
             None => (&item.help, QUIET),
         };
         let scale = self.place.grid.scale;
@@ -284,6 +328,25 @@ impl Drawing<'_> {
             self.panel(hint.x, middle - 0.5 * CHIP, hint.chip, CHIP, 5.0, faded(INK, 0.16));
             self.write_across(hint.x + 8.0, middle, Align::Left, SMALL, hint.chip, &hint.button, INK);
             self.write_across(hint.x + hint.chip + 10.0, middle, Align::Left, SMALL, hint.width, &hint.what, QUIET);
+        }
+    }
+
+    /// What there is to read beside the page.
+    fn card(&mut self, page: &Page, top: f64) {
+        let Some((grid, width, height)) = card_of(&self.canvas.window(), page, top) else { return };
+        (self.place.grid, self.place.width) = (grid, width);
+        self.panel(0.0, 0.0, width, height, CORNER, faded(DARK, 0.96));
+        let mut top = CARD_PAD;
+        for item in &page.card {
+            let height = height_of(item);
+            if let Kind::Fact(value) = &item.kind {
+                let middle = top + 0.5 * height;
+                self.write_across(CARD_EDGE, middle, Align::Left, SMALL, CARD_COLUMN - CARD_EDGE - 12.0, &item.label, QUIET);
+                self.write_across(CARD_COLUMN, middle, Align::Left, SMALL, width - CARD_EDGE - CARD_COLUMN, value, INK);
+            } else {
+                self.write(CARD_EDGE, top + 30.0, Align::Left, CARD_TITLE, width - 2.0 * CARD_EDGE, &item.label, INK);
+            }
+            top += height;
         }
     }
 

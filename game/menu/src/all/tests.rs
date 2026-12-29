@@ -6,7 +6,7 @@ use super::layout::{layout, View};
 use super::navigation::stepped;
 use super::{Answer, Device, Item, Kind, Menu, Page, Place, Press, WheelHints};
 use canvas::{Canvas, Sheet};
-use tb_types::{Event, PadId, PadKind, Texture, WheelId, WHITE};
+use tb_types::{Event, PadId, PadKind, Quad, Texture, WheelId, WHITE};
 
 const LETTERS: Texture = WHITE;
 const PAD: PadId = PadId(7);
@@ -34,6 +34,8 @@ fn page(items: Vec<Item>) -> Page {
         darkness: 0.5,
         is_sudden: false,
         back: Some(String::from("Back")),
+        card: Vec::new(),
+        has_sign: false,
     }
 }
 
@@ -353,6 +355,10 @@ fn everything_is_in_the_window_and_below_a_notice() {
             one.label = "A label that is far too long for its place ".repeat(4);
             one.second = Some(String::from("Back to what it was at first"));
         }
+        // Of all weights, with a line between each two.
+        long.items[1] = long.items[1].clone().large().with_state(&"As it stands ".repeat(9));
+        long.items[7] = long.items[7].clone().quiet();
+        long.has_sign = true;
         long.items.push(Item::text(&"Many words. ".repeat(60)));
         let columns = vec!["Left and right ".repeat(6), String::from("D")];
         long.items.push(item(8, Kind::Row(columns.clone())));
@@ -388,10 +394,51 @@ fn everything_is_in_the_window_and_below_a_notice() {
                 assert!(last.top + last.height <= place.hints_top);
                 // Whoever goes there by keys gets to see the text too, however small the window is.
                 let has_text = page.items.iter().any(|item| matches!(item.kind, Kind::Text));
-                assert!(focus == 5 || !has_text || place.rows.iter().any(|row| !row.lines.is_empty()), "{size:?} {top}");
+                let sees = focus == 5 || !has_text || place.rows.iter().any(|row| !row.lines.is_empty());
+                assert!(sees, "{size:?} {top}");
             }
         }
     }
+}
+
+/// Beside the page if there is room, and else below its items. So nobody misses what is on it.
+#[test]
+fn the_card_is_beside_the_page_or_in_it() {
+    let mut with_card = full();
+    with_card.card = vec![Item::heading("Controls"), Item::fact("Throttle", &"Right trigger ".repeat(9)), Item::fact("Brake", "S")];
+    for size in SIZES {
+        for top in [0.0, 0.7 * size.1 as f64] {
+            let mut player = Player::on(with_card.clone());
+            let without = player.menu.quads(&full(), size, top);
+            let quads = player.menu.quads(&with_card, size, top);
+            let right = |quads: &[Quad]| quads[1..].iter().map(|quad| quad.x + quad.w).fold(0.0, f32::max);
+            let is_beside = player.menu.placed(&with_card).items.len() == full().items.len();
+            assert!(is_beside == (right(&quads) > right(&without) + 100.0));
+            // The usual windows have the room, but not below a high notice.
+            let is_wide = size.0 >= 1280 && top == 0.0;
+            assert!(is_beside == is_wide || top > 0.0, "{size:?}");
+            for quad in &quads[1..] {
+                assert!(quad.y as f64 >= top.floor() - 1.0 && quad.x + quad.w <= size.0 as f32 && quad.y + quad.h <= size.1 as f32);
+                assert!(!is_beside || quad.x + quad.w <= right(&without) || quad.x >= right(&without));
+            }
+        }
+    }
+}
+
+/// The title doesn't move from page to page, whether a page is short, long, or has tabs.
+#[test]
+fn all_pages_at_the_side_begin_at_the_same_height() {
+    let mut short = full();
+    short.items.truncate(2);
+    let mut wide = full();
+    wide.place = Place::Wide;
+    let place = |page: &Page| {
+        let sheet = Sheet::new();
+        let view = View { top: 0.0, first: 0, focus: Some(1), follows: true, device: Device::Keyboard };
+        let grid = layout(&Canvas::new(&sheet, LETTERS, 1920.0, 1080.0), page, &view).grid;
+        (grid.x, grid.y)
+    };
+    assert!([short, full(), wide, with_tabs(1)].iter().all(|page| place(page) == (96.0, 48.0)));
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 for tab in 0 1 2 3; do
     {
-        taps 3400:button:12 3450:button:12 3500:button:12 3600:button:0
+        taps $(rows drive settings 3400 50 button:12 button:11) 3600:button:0
         for i in $(seq "$tab"); do taps $((3700 + 60 * i)):button:10; done
         [ "$tab" != 3 ] || taps 4000:button:12 4050:button:12 4100:button:14 4150:button:14 4200:button:0
         # The key can't become a button, and moves nothing. Escape twice, and "Quit?" stays unanswered.

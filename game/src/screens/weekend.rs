@@ -2,7 +2,7 @@
 
 use super::{plain, setups, side, to_start_screen, Screen, Step};
 use crate::game::Game;
-use crate::results::ordinal;
+use crate::results::{is_own, ordinal};
 use ::weekend::{Part, Start};
 use menu::{Answer, Id, Item, Page};
 use settings::Sheet;
@@ -29,29 +29,28 @@ pub(super) fn page(is_sudden: bool, game: &Game) -> Page {
     if let Some(weekend) = &game.weekend {
         let why_not = weekend.why_no_practice().map(String::from);
         let help = "Alone on the track, for as long as you like. You can come back until qualifying begins.";
-        items.push(Item { why_not, ..Item::button(PRACTICE, "Practice").with_help(help) });
+        items.push(Item { why_not, ..Item::button(PRACTICE, "Practice").large().with_help(help).with_state(&weekend.told_of_practice()) });
         let why_not = weekend.why_no_qualifying().map(String::from);
         let help = "Two laps, alone on the track. The better one counts, and one that you give up is gone.";
-        items.push(Item { why_not, ..Item::button(QUALIFYING, "Qualifying").with_help(help) });
-        let help = match weekend.start() {
-            Start::AsBefore => String::from("Another race from the same grid."),
-            Start::Last => String::from("You start last, without a lap in qualifying."),
-            Start::Place(place) => format!("You start {}.", ordinal(place)),
+        items.push(Item { why_not, ..Item::button(QUALIFYING, "Qualifying").large().with_help(help).with_state(&weekend.told_of_qualifying()) });
+        let (laps, opponents) = (game.laps_of_weekend(), weekend.opponents());
+        let of = |count: usize, what: &str| if count == 1 { format!("1 {what}") } else { format!("{count} {what}s") };
+        let race = format!("{} against {}.", of(laps as usize, "lap"), of(opponents, "opponent"));
+        let (state, help) = match weekend.start() {
+            Start::AsBefore => (String::new(), format!("Another race from the same grid: {race}")),
+            Start::Last => (String::from("You start last"), format!("{race} You start last, without a lap in qualifying.")),
+            Start::Place(place) => (format!("You start {}", ordinal(place)), race),
         };
         let why_not = weekend.why_no_race().map(String::from);
-        items.push(Item { why_not, ..Item::button(RACE, "Race").with_help(&help) });
+        let state = if why_not.is_some() { String::new() } else { state };
+        items.push(Item { why_not, ..Item::button(RACE, "Race").large().with_help(&help).with_state(&state) });
     }
     items.push(setups::entry(SETUP, game));
     items.push(Item::button(SETTINGS, "Settings"));
-    items.push(Item::button(END, "End the weekend").with_help("Back to the start screen."));
+    items.push(Item::button(END, "End the weekend").quiet().with_help("Back to the start screen."));
     if let Some((name, rows)) = game.weekend.as_ref().and_then(|weekend| weekend.last_part()) {
         items.push(Item::heading(name));
-        items.extend(rows.iter().map(|(name, result)| Item::fact(name, result)));
-    }
-    if let Some(weekend) = &game.weekend {
-        items.push(Item::heading("The race"));
-        items.push(Item::fact("Opponents", &weekend.opponents().to_string()));
-        items.push(Item::fact("Laps", &game.laps_of_weekend().to_string()));
+        items.extend(rows.iter().map(|(name, result)| Item::fact(name, result).own(is_own(name))));
     }
     Page { subtitle: game.title(), darkness: 0.0, is_sudden, back: Some(String::from("End the weekend")), ..side("Race weekend", items) }
 }

@@ -1,6 +1,5 @@
 //! Which item has the focus, and what an event means for the page.
 
-use super::drawing::readable;
 use super::layout::{layout, Layout, Part, Spot, View};
 use super::page::{Answer, Id, Item, Kind, Page};
 use canvas::{Area, Canvas, Sheet};
@@ -733,7 +732,7 @@ impl Menu {
     /// As in the last picture.
     fn seen(&self, page: &Page) -> Layout {
         let canvas = Canvas::new(&self.sheet, self.letters, self.size.0 as f64, self.size.1 as f64);
-        layout(&canvas, &readable(page), &self.view(page))
+        layout(&canvas, &self.placed(page), &self.view(page))
     }
 
     /// Whether the mouse is what the player uses, now that it is at `at`.

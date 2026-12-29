@@ -247,7 +247,20 @@ fn houses_stand_clear_of_roads_and_the_sea() {
     // Each row has some, and no more are left out than when the town was drawn and looked at.
     let lots = town::lots(&track.parts(), &scene);
     assert!((0..scene.houses.len() + scene.lanes.len()).all(|row| lots.iter().any(|lot| lot.row == row)));
-    assert!(lots.len() > 980 && count > 700_000, "{} houses, {count} corners", lots.len());
+    assert!(lots.len() > 990 && count > 740_000, "{} houses, {count} corners", lots.len());
+    // Lanes and gaps don't let a driver look across the inside of a corner: from 2192 to 2212 m one sees about
+    // as far into Speicher as when all rows were closed.
+    let line = &track.parts().lay.line;
+    let inner: Vec<_> = lots.iter().map(|lot| lot.plot).collect();
+    for from in (2192..=2212).step_by(4) {
+        let eye = track.centre(from as f64).position;
+        let is_hidden = |ahead: f64| {
+            let way = track.centre(line.wrapped(from as f64 + ahead)).position - eye;
+            (1..100).any(|i| !plots::is_free(&inner, eye.x + way.x * 0.01 * i as f64, eye.y + way.y * 0.01 * i as f64, 0.0))
+        };
+        let sight = (1..60).map(|i| 2.0 * i as f64).find(|&ahead| is_hidden(ahead)).unwrap_or(120.0);
+        assert!(sight <= 66.0, "from {from} m one sees {sight} m");
+    }
     // Nothing cuts into anything else by more than neighbours in a bend may, and no tree grows through a roof.
     let plots = plots::all(&track.parts(), &scene);
     for (i, plot) in plots.iter().enumerate() {
@@ -269,6 +282,21 @@ fn houses_stand_clear_of_roads_and_the_sea() {
     let mut chapels = Vec::new();
     country::chapels(&track.parts(), &scene, &mut chapels);
     assert!(chapels.len() >= scene.chapels.len());
+}
+
+/// They end before the houses that stand back to back with the road's own, so none is beside them, only at the end.
+#[test]
+fn a_short_lane_has_houses_at_its_end_alone() {
+    let track = oval();
+    let scene = |deep: f64| {
+        let rows = "[houses]\ncolumns = from, to, side, offset, depth, floors, style\n100, 240, -1, 60, 11, 3, 1\n100, 240, -1, 5, 11, 3, 1\n";
+        scene_of(&format!("{rows}[lanes]\ncolumns = at, side, wide, deep\n170, -1, 8, {deep}\n"))
+    };
+    let count = |deep: f64| town::lots(&track.parts(), &scene(deep)).iter().filter(|lot| lot.row == 2).count();
+    assert!((1..=4).contains(&count(10.0)) && count(45.0) >= 6, "{} and {}", count(10.0), count(45.0));
+    let lanes = "[lanes]\ncolumns = at, side, wide, deep\n";
+    assert!(read_scene(&format!("{lanes}{}", "170, -1, 8, 100\n".repeat(9)), LENGTH).is_ok());
+    assert!(read_scene(&format!("{lanes}{}", "170, -1, 8, 100\n".repeat(10)), LENGTH).unwrap_err().line == 12);
 }
 
 #[test]

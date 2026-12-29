@@ -67,7 +67,7 @@ pub(super) struct Bank {
 }
 
 /// A row of houses along the road, `offset` m behind the wall's face and `depth` m deep. About `floors` high, as each one
-/// has one more or less.
+/// has one more or less, or as many more as its quarter says.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Houses {
     pub range: Range,
@@ -271,6 +271,8 @@ const MOST_VINES: f64 = 300_000.0;
 const MOST_SHORES: usize = 4;
 const MOST_PAVED: f64 = 100.0;
 const MOST_HOUSES: f64 = 6.0;
+/// How deep all lanes together may be, in laps.
+const MOST_LANES: f64 = 1.0;
 const MOST_LAMPS: f64 = 1000.0;
 
 fn few<const N: usize>(rows: Vec<Row<N>>) -> Result<Vec<Row<N>>, TextError> {
@@ -375,12 +377,16 @@ fn town(rows: &[Row<7>], length: f64) -> Result<Vec<Houses>, TextError> {
 }
 
 fn gaps(rows: &[Row<4>], length: f64) -> Result<Vec<Lane>, TextError> {
-    let mut all = Vec::new();
+    let (mut all, mut whole) = (Vec::new(), 0.0);
     for row in rows {
         let [at, side, wide, deep] = row.values;
         check(row.line, at, side, length)?;
         within(row.line, "a lane's width in m", wide, 3.0, 80.0)?;
         within(row.line, "how far a lane goes in m", deep, 10.0, 150.0)?;
+        whole += deep;
+        if whole > MOST_LANES * length {
+            return wrong(row.line, format!("all lanes together may be as deep as {MOST_LANES} laps are long at most"));
+        }
         all.push(Lane { at, side: side_of(side), wide, deep });
     }
     Ok(all)

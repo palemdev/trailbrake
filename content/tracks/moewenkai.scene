@@ -53,7 +53,7 @@ columns = at
 
 [houses]
 # Rows of houses along the road. `offset` is from the wall's face to their fronts: 4 m or more, so that there is a pavement,
-# and room for the braking boards. `floors` is what most of them have. `style` is 1 for old town houses, 2 for warehouses
+# and room for the braking boards. `floors` is what most of them have, unless their quarter says more. `style` is 1 for old town houses, 2 for warehouses
 # of brick and 3 for halls. None stands where another road, a stand, a landmark or the sea is, nor where a house of an earlier row is.
 columns = from, to, side, offset, depth, floors, style
 # The town's front along the harbour, behind the room for pits
@@ -131,14 +131,14 @@ columns = from, to, side, kind
 2700, 3080, -1, 8
 
 [lanes]
-# Gaps in all rows, `wide` along the road and `deep` from the wall's face on, with houses on both sides and at the end. Wide
+# Gaps in all rows, `wide` along the road and `deep` from the wall's face on, with houses at the end and, where there is room, on both sides. Wide
 # ones are squares, with trees if they are in the town. None is on the inside of a corner, since the walls are low and one would look across it.
 columns = at, side, wide, deep
 300, -1, 9, 50
 390, 1, 36, 40
-505, -1, 10, 55
-585, 1, 10, 50
-1215, 1, 8, 48
+480, -1, 10, 55
+540, 1, 10, 50
+1335, 1, 8, 48
 1305, -1, 26, 34
 2030, 1, 24, 36
 

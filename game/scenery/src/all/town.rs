@@ -239,7 +239,8 @@ impl Way {
 /// like those of the first row there.
 fn beside_lane(track: &Parts, scene: &Scene, lane: &Lane, way: &Way, number: usize, before: &[Plot], lots: &mut Vec<Lot>) {
     let whole = track.lay.line.length;
-    let Some(row) = scene.houses.iter().find(|row| row.side == lane.side && row.range.holds(lane.at, whole)) else { return };
+    let rows = scene.houses.iter().filter(|row| row.side == lane.side && row.range.holds(lane.at, whole));
+    let Some(row) = rows.min_by(|a, b| a.offset.total_cmp(&b.offset)) else { return };
     let taste = scene.taste(lane.at, lane.side, whole);
     let (narrow, wide) = taste.widths.unwrap_or(row.style.widths());
     // From where, which way, and how far. From the lane, each row goes to the right.
@@ -250,10 +251,14 @@ fn beside_lane(track: &Parts, scene: &Scene, lane: &Lane, way: &Way, number: usi
     let more = way.along * 12.0;
     let sides = [(far - edge, near - edge), (near + edge, far + edge), (far + edge + more, far - edge - more)];
     let mut index = 0;
-    for (from, to) in sides {
+    for (index_of_side, (from, to)) in sides.into_iter().enumerate() {
         // Seen from the lane, what is at its left has to go to the right in the same way as at its end.
         let (from, to) = if (to - from).cross(UP).dot(way.foot + way.away * (0.5 * way.deep) - from) < 0.0 { (to, from) } else { (from, to) };
         let reach = (to - from).length();
+        // A short lane ends before it is past the road's own houses.
+        if first >= way.deep && index_of_side < 2 {
+            continue;
+        }
         let ahead = (to - from).normalized_or(math::FORWARD);
         let mut past = 0.0;
         while past < reach - narrow {
@@ -268,6 +273,11 @@ fn beside_lane(track: &Parts, scene: &Scene, lane: &Lane, way: &Way, number: usi
             settle(track, scene, &site, (number, index), before, lots);
         }
     }
+}
+
+/// The ground of all lanes and squares.
+pub(super) fn lane_plots(track: &Parts, scene: &Scene) -> Vec<Plot> {
+    scene.lanes.iter().filter_map(|lane| Way::of(track, lane)).map(|way| way.plot()).collect()
 }
 
 /// A gap in a row of town houses that is at least so wide in m is a square with trees.
@@ -300,6 +310,12 @@ fn rows_before(scene: &Scene, row: &Houses, distance: f64, whole: f64) -> usize 
     scene.houses.iter().filter(|other| other.side == row.side && other.offset < row.offset && other.range.holds(distance, whole)).count()
 }
 
+/// Whether a corner turns to this side near here. The walls are low, so who drives would look across it through a gap.
+fn is_inside(track: &Parts, distance: f64, side: usize) -> bool {
+    let line = &track.lay.line;
+    (-6..=6).any(|i| SIGNS[side] * line.frame_at(line.wrapped(distance + 10.0 * i as f64)).curvature > 0.004)
+}
+
 fn street(track: &Parts, scene: &Scene, row: &Houses, number: usize, before: &[Plot], lots: &mut Vec<Lot>) {
     let line = &track.lay.line;
     let sign = SIGNS[row.side];
@@ -314,7 +330,7 @@ fn street(track: &Parts, scene: &Scene, row: &Houses, number: usize, before: &[P
         let here = line.wrapped(row.range.from + past + 24.0 * (dice(50) - 0.5));
         let taste = scene.taste(here, row.side, line.length);
         if to_come == 0 {
-            if index > 1 && dice(51) < taste.gaps.0 {
+            if index > 1 && dice(51) < taste.gaps.0 && !is_inside(track, here, row.side) {
                 past += blend(taste.gaps.1, taste.gaps.2, dice(52));
             }
             first = index;

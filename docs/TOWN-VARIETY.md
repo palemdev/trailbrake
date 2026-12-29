@@ -92,7 +92,9 @@ Each one ends in a test version. The owner can stop after any of them, and the t
 | **4. Street** | Trees in rows, stalls, bunting, huts, boats, balconies with flowers | Medium | Small |
 | **5. Lit windows,** only on the owner's word | About one window in four shines warm at night. Step 5 of the plan for day and night has them too. | High at night, none by day | Small |
 
-- **Step 1, as built** on 2026-12-29: `[quarters]` gives a stretch one of eight looks from `game/scenery/src/all/taste.rs`, and `[lanes]` keeps seven gaps open in all rows, with houses on both sides and at the end. The two wide ones in the town are squares with beeches. Cottages, painted warehouses and houses by the sea have gardens and yards between them. The shipyard has a hall where a third brick row was, and the Promenade lost its brick already, with today's town houses in white and pastel. The town has 991 houses instead of 1,149, and 386,000 triangles instead of 471,000. The test wants more than 980 houses now.
+- **Step 1, as built** on 2026-12-29: `[quarters]` gives a stretch one of eight looks from `game/scenery/src/all/taste.rs`, and `[lanes]` keeps seven gaps open in all rows, with houses at the end and mostly on both sides. The two wide ones in the town are squares with beeches. Cottages, painted warehouses and houses by the sea have gardens and yards between them. The shipyard has a hall where a third brick row was, and the Promenade lost its brick already, with today's town houses in white and pastel. The town has 1,002 houses instead of 1,149, and 379,000 triangles instead of 471,000. The test wants more than 990 houses now.
+- **Sight across corners:** a review found that gaps opened the inside of Speicher by 18 m. No small gap is on the inside of a corner now, and a test holds that at Speicher. Compared with the closed rows, one sees at most 12 m further, before Rosentor, Apotheke and Leuchtturm.
+- **Cost of step 1** on the RTX 3080 with roadsters: 1.76 ms for the slowest view at 15:00, with 1.74 and 1.76 before, and 1.75 and 1.76 at 18:00, with 1.78 before. Two disturbed rounds are left out. Not measured: other cars, the RTX 2070 and VR.
 - **Smaller than planned in step 1:** the climb has no gardens below the castle yet, and the old town begins there already. Dice, and not a rule, limit how long a row goes on without a change.
 - **If only one step gets done,** take the first. It answers the complaint most directly.
 - **Step 1 begins with one quarter,** the fishermen's lane, because it is short and lies between two others. If it doesn't stand out clearly from its neighbours in the pictures, the idea is wrong, and little is lost.
@@ -117,7 +119,7 @@ I would also draw the 23 pictures round the lap again after each step and lay th
 | Risk | Response |
 |---|---|
 | Quarters look like a theme park, each in its costume | Quarters blend over 30 to 50 m, and brick and red roofs appear in all of them |
-| Gaps let more sun onto the road, and stripes of light hide a braking point | No new gaps on the sunny side in the last 100 m before a corner. The owner drives it at 15:00 and at 18:00. |
+| Gaps let more sun onto the road, and stripes of light hide a braking point | No new lane or square in the last 100 m before a corner. Small gaps between two houses can be there, but not on the inside. The owner drives it at 15:00 and at 18:00. |
 | Gaps show that the town ends behind the third row | Each gap ends at something: a house across, trees, or the water |
 | The gate hides the cathedral, or the road behind it | Its opening is wider than the road, and frames the cathedral. If the first pictures say no, it stands beside the road as the tower does today. |
 | Large single buildings throw long shadows in the evening, which already is the dearest hour here | Measured at 18:00 too. The castle stands where its shadow falls on roofs. |

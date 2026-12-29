@@ -1,6 +1,6 @@
 # A richer picture
 
-Status: a plan of 2026-12-28, reviewed by one independent reviewer, whose findings are worked in. A trial outside the repository tried its main ideas. The owner agreed to all of it on 2026-12-28, as recommended in section 9. Of step 1, the tone curve, the shade at the foot of walls and houses and the lighter closed cabins are built. They wait for the owner's drive. The room beside the forest waits for day and night.
+Status: a plan of 2026-12-28, reviewed by one independent reviewer, whose findings are worked in. A trial outside the repository tried its main ideas. The owner agreed to all of it on 2026-12-28, as recommended in section 9. Of step 1, the tone curve, the shade at the foot of walls and houses and the lighter closed cabins are built. The owner drove with them and approved them on 2026-12-29. The room beside the forest waits for day and night.
 
 ## Overview
 

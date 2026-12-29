@@ -212,7 +212,10 @@ fn hillsides_are_drawn_as_they_are() {
 fn pieces_are_sound() {
     let track = oval();
     let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
-    let pieces = super::pieces(&track, &scene);
+    let mut told = vec![0.0];
+    let pieces = super::pieces_told(&track, &scene, |share| told.push(share));
+    // The line of the loading screen goes by it.
+    assert!(told.windows(2).all(|pair| pair[1] >= pair[0]) && told.len() > 10 && told[told.len() - 1] == 1.0);
     for flags in [0, Draw::LEAVES, Draw::GLASS] {
         assert!(pieces.iter().any(|piece| piece.flags == flags));
     }

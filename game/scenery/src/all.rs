@@ -80,16 +80,22 @@ pub fn leave_out_sheets(pieces: &mut Vec<Piece>) {
 
 /// Everything that stands still but trees: asphalt with its lines, kerbs, grass, gravel, walls and what is beside the track.
 pub fn pieces(track: &Track, scene: &Scene) -> Vec<Piece> {
+    pieces_told(track, scene, |_| {})
+}
+
+/// The same, which says now and then how much of it is done, from 0 to 1. The shares are by the time that each part takes.
+pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> Vec<Piece> {
     let track = &track.parts();
     let mut pieces = Vec::new();
     let stations = Stations::new(track, scene);
-    ground_pieces(track, &stations, &mut pieces);
+    ground_pieces(track, &stations, &mut pieces, |share| tell(0.6 * share));
     ground::undercoat(track, &scene.shores, &mut pieces);
     sea::sea(track, scene, &mut pieces);
     let mut free = [0.0; 2];
     for chunk in stations.chunks() {
         barriers::walls(track, scene, &stations, chunk, &mut free, &mut pieces);
     }
+    tell(0.7);
     furniture::start(track, scene, &mut pieces);
     furniture::boards(track, &stations.pace, &mut pieces);
     stands::stands(track, scene, &mut pieces);
@@ -97,12 +103,15 @@ pub fn pieces(track: &Track, scene: &Scene) -> Vec<Piece> {
     signs::marshals(track, scene, &mut pieces);
     signs::masts(track, scene, &mut pieces);
     signs::bridges(track, scene, &mut pieces);
+    tell(0.75);
     country::vines(track, scene, &mut pieces);
     country::banks(track, scene, &mut pieces);
     country::chapels(track, scene, &mut pieces);
+    tell(0.85);
     town::houses(track, scene, &mut pieces);
     harbour::landmarks(track, scene, &mut pieces);
     harbour::lamps(track, scene, &mut pieces);
+    tell(1.0);
     pieces
 }
 
@@ -133,7 +142,7 @@ pub fn sees(track: &Track, eye: Vec3, distance: f64) -> bool {
 fn only_ground(track: &Track) -> Vec<Piece> {
     let mut pieces = Vec::new();
     let track = &track.parts();
-    ground_pieces(track, &Stations::new(track, &Scene::default()), &mut pieces);
+    ground_pieces(track, &Stations::new(track, &Scene::default()), &mut pieces, |_| {});
     pieces
 }
 
@@ -149,9 +158,11 @@ fn only_ribs(track: &Track) -> (Vec<Piece>, [[f64; 3]; 2]) {
     (pieces, [ground::RED.colour, ground::WHITE.colour])
 }
 
-/// Only what wheels can stand on.
-fn ground_pieces(track: &Parts, stations: &Stations, pieces: &mut Vec<Piece>) {
-    for (from, to) in stations.chunks() {
+/// Only what wheels can stand on. It says how much of it is done.
+fn ground_pieces(track: &Parts, stations: &Stations, pieces: &mut Vec<Piece>, mut tell: impl FnMut(f64)) {
+    let chunks = stations.chunks();
+    for (i, &(from, to)) in chunks.iter().enumerate() {
+        tell(i as f64 / chunks.len() as f64);
         let mut road = Builder::new();
         stations.road(track, from, to, &mut road);
         stations.kerbs(track, from, to, &mut road);

@@ -4,7 +4,7 @@
 //! The next track is read and built beside the game, while the old one stays. Once it is there, the game ends and another
 //! one begins in the same window, so nothing of the old track can stay behind. `play.rs` does that.
 
-use crate::files::{stem, Built, Making};
+use crate::files::{stem, Built, Making, Progress};
 use settings::{Setting, Settings, Values, TRACKS};
 
 /// The one that stands in for one that can't be read.
@@ -89,6 +89,7 @@ impl Tracks {
 /// Another track, by its number in `Tracks`, on its way.
 pub struct Coming<T> {
     on_its_way: Option<(usize, Making<Result<T, String>>)>,
+    progress: Progress,
 }
 
 /// With its picture, which the graphics card doesn't have yet.
@@ -96,15 +97,26 @@ pub type NextTrack = Coming<Built>;
 
 impl<T> Coming<T> {
     pub fn nothing() -> Coming<T> {
-        Coming { on_its_way: None }
+        Coming { on_its_way: None, progress: Progress::new() }
     }
 
     /// The player wants this one, of which `present` is there. What was on its way for another one is forgotten.
-    pub fn choose(&mut self, number: usize, present: usize, start: impl FnOnce() -> Making<Result<T, String>>) {
+    pub fn choose(&mut self, number: usize, present: usize, start: impl FnOnce(&Progress) -> Making<Result<T, String>>) {
         if self.on_its_way.as_ref().is_some_and(|(coming, _)| *coming == number) {
             return;
         }
-        self.on_its_way = if number == present { None } else { Some((number, start())) };
+        self.progress = Progress::new();
+        self.on_its_way = if number == present { None } else { Some((number, start(&self.progress))) };
+    }
+
+    /// Of the one on its way.
+    pub fn progress(&self) -> Option<&Progress> {
+        self.on_its_way.as_ref().map(|_| &self.progress)
+    }
+
+    /// Whether `take` would give one that can be had.
+    pub fn is_there(&self) -> bool {
+        self.on_its_way.as_ref().is_some_and(|(_, making)| making.is_done()) && !self.progress.has_failed()
     }
 
     pub fn number(&self) -> Option<usize> {
@@ -173,16 +185,16 @@ mod tests {
     #[test]
     fn the_last_choice_counts() {
         let mut coming = Coming::nothing();
-        coming.choose(1, 0, || making(|| Ok(10)));
-        coming.choose(2, 0, || making(|| Ok(20)));
+        coming.choose(1, 0, |_| making(|| Ok(10)));
+        coming.choose(2, 0, |_| making(|| Ok(20)));
         // The same one again doesn't begin anew.
-        coming.choose(2, 0, || panic!());
+        coming.choose(2, 0, |_| panic!());
         assert!(coming.number() == Some(2) && wait(&mut coming) == (2, Ok(20)));
         // Back to the one that is there.
-        coming.choose(1, 0, || making(|| Ok(10)));
-        coming.choose(0, 0, || panic!());
+        coming.choose(1, 0, |_| making(|| Ok(10)));
+        coming.choose(0, 0, |_| panic!());
         assert!(coming.number().is_none() && coming.take().is_none());
-        coming.choose(1, 0, || making(|| Err(String::from("no"))));
+        coming.choose(1, 0, |_| making(|| Err(String::from("no"))));
         assert!(wait(&mut coming) == (1, Err(String::from("no"))) && coming.number().is_none());
     }
 }

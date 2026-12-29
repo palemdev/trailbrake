@@ -8,7 +8,7 @@ use crate::bodywork::{Models, Problem};
 use crate::cameras::{self, Fixed};
 use crate::captions::{Facts, Sectors};
 use crate::graphics_test::GraphicsTest;
-use crate::files::{self, making, stem, Built, LooksFrom, Making, NewCar};
+use crate::files::{self, making, stem, Built, LooksFrom, Making, NewCar, Progress};
 use crate::flags::{ruling_text, PointsTold};
 use crate::headset;
 use crate::monitors;
@@ -1080,12 +1080,22 @@ impl<'a> Game<'a> {
     fn fetch_track(&mut self, number: usize, present: usize) {
         let options = self.options;
         let looks = LooksFrom::Card { has_woods: self.painter.has_woods() };
-        self.next_track.choose(number, present, || files::start_track(options.tracks.path(number), looks));
+        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), looks, progress));
     }
 
     /// Whether the car or the track is another one soon, so that a drive would begin with the wrong one.
     pub fn is_changing(&self) -> bool {
         self.next_track.number().is_some() || self.is_changing_car()
+    }
+
+    /// How far the track is that is on its way, with its name.
+    pub fn coming_track(&self) -> Option<(&str, &Progress)> {
+        Some((self.options.tracks.name(self.next_track.number()?), self.next_track.progress()?))
+    }
+
+    /// Whether `take_track` has another one.
+    pub fn has_next_track(&self) -> bool {
+        !self.is_changing_car() && self.next_track.is_there()
     }
 
     /// The track that the player has chosen, by its number in `Tracks`, once it can take the place of the present one. A car

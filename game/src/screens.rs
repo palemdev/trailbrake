@@ -164,7 +164,7 @@ impl Screen {
 
     fn page(&self, game: &Game) -> Page {
         match self {
-            Screen::Start(_) => start::page(game),
+            Screen::Start(start) => start.page(game),
             Screen::Pause(pause) => pause.page(game),
             Screen::Multiplayer => multiplayer::page(game),
             Screen::Connecting => online::connecting(game),

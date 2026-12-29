@@ -28,6 +28,7 @@ void main() {
     vec3 to_right = dFdx(place), to_below = dFdy(place);
     float pixel = max(length(to_right), length(to_below));
     vec2 pixel_on = fwidth(on_sheet);
+    float pixel_round = length(fwidth(direction));
     // Seen from behind, a thin surface looks to this side. Which side that is, the triangle itself tells.
     vec3 facing = cross(to_right, to_below);
     // The leaves of a tree have the normals of its crown, which look away from the camera at its far side.
@@ -78,7 +79,7 @@ void main() {
     }
     vec3 light;
     if (material == TB_MATERIAL_SKY) {
-        light = clouded(sky(direction), direction, 5) + sun_disc(direction);
+        light = clouded(sky(direction) + stars(direction, pixel_round), direction, 5) + sun_disc(direction);
     } else if (material == TB_MATERIAL_GLOW) {
         light = far > LAND ? own * frame.land.rgb : own;
     } else if (KIND == 0 && material == TB_MATERIAL_WATER) {
@@ -122,6 +123,11 @@ void main() {
         float open = clamp(colour.a, 0.0, 1.0) * beside_cars(place, normal);
         float sun = sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x));
         light = lit(Surface(normal, -direction, own, open, sun, look, dot(across, across) + dot(down, down)));
+        light += own * (1.0 - look.metal) * lamplight(place, normal, thrown_back(kind));
+        if (kind == TB_MATERIAL_LANTERN) {
+            // It outshines the light on it.
+            light += own * mix(vec3(1.0), vec3(1.0, 0.66, 0.34), on_sheet.y) * (frame.pools.w * (on_sheet.x > 0.0 ? on_sheet.x : 1.0));
+        }
         light = mix(hazy(direction), light, exp(-far * frame.sun.w));
     }
     float share = KIND == 1 ? clamp(solid, 0.0, 1.0) : 1.0;

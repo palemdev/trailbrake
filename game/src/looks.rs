@@ -24,6 +24,8 @@ const SIZE: (u32, u32) = (640, 360);
 const WIDE: (u32, u32) = (960, 180);
 /// How long the car stands before the picture, in ticks, until its springs have settled.
 const SETTLING: usize = 400;
+/// The darkest hour that one can choose.
+const NIGHT: f64 = 23.0;
 /// How solid the ghost is.
 const GHOST: f64 = 0.45;
 /// For the display in the car, with many different digits.
@@ -111,6 +113,9 @@ fn still(name: &'static str) -> View {
 const fn ahead(distance: f64, offset: f64) -> Place {
     Place { distance, offset }
 }
+
+/// Two ahead and two behind, whose lamps all count.
+const FEW: [Place; 4] = [ahead(14.0, 4.5), ahead(26.0, 0.5), ahead(-9.0, 3.0), ahead(-18.0, 0.0)];
 
 /// The grid in front of the last car.
 const GRID: [Place; 11] = [
@@ -249,6 +254,16 @@ fn views() -> Vec<View> {
             has_three_monitors: true,
             ..still("three")
         },
+        // Lamps and gauges, stars, and the light of the next cars, two of them in the mirror.
+        View {
+            place: at(140.0, -2.4),
+            camera: Eye::Game(Angle::Cockpit),
+            speed: 20.0,
+            others: &FEW,
+            has_display: true,
+            hour: NIGHT,
+            ..still("night")
+        },
     ]
 }
 
@@ -319,6 +334,8 @@ fn streets() -> Vec<View> {
         View { place: at(3250.0, 0.0), speed: 50.0, ..still("quay") },
         View { place: at(975.0, 0.0), speed: 30.0, ..still("domplatz") },
         View { place: at(2290.0, 0.0), speed: 30.0, ..still("docks") },
+        // Below the lamps of its streets.
+        View { place: at(880.0, 0.0), speed: 30.0, hour: NIGHT, ..still("night") },
         from_above("whole", vec3(-300.0, 330.0, 560.0), vec3(-300.0, -330.0, 0.0)),
         from_above("harbour", vec3(-120.0, 260.0, 120.0), vec3(-330.0, -120.0, 0.0)),
     ]

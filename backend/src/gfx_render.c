@@ -69,6 +69,12 @@ static void block_fill(TbContext *context, TbView view, const TbLight *light, co
     copy_colour(block.eye, light->eye);
     copy_colour(block.land, light->land);
     copy_colour(block.clouds, light->clouds);
+    memcpy(block.lamps, light->lamps, sizeof block.lamps);
+    copy_colour(block.pools, light->pools);
+    block.pools[3] = light->shine;
+    copy_colour(block.pool_place, light->pool_place);
+    block.pool_place[3] = light->stars;
+    block.inside[0] = light->inside;
     memcpy(block.maps, light->maps, sizeof block.maps);
     memcpy(block.cars, light->cars, sizeof block.cars);
     for (uint32_t i = 0; i < TB_DARK_CARS; i++) {

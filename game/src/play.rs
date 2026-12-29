@@ -265,8 +265,8 @@ fn begin(game: &mut Game, pages: &mut Pages, waits: bool) -> Result<(), String> 
 
 impl Round {
     fn take_track(&mut self, loaded: Loaded) {
-        let Loaded { track, scenery, woods, posts, .. } = loaded;
-        self.painter.show_track(track.track.clone(), scenery, woods, posts, track.preview.outline.clone());
+        let Loaded { track, scenery, woods, posts, pools, .. } = loaded;
+        self.painter.show_track(track.track.clone(), scenery, woods, posts, pools, track.preview.outline.clone());
         self.track = Some(track);
     }
 }

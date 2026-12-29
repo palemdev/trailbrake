@@ -31,9 +31,9 @@ GAME = TOP / "bazel-bin/game/game"
 # on average, of 255. A limit for the whole picture would let a small lamp go dark.
 SIDE = 16
 MOST = 2.0
-# The game draws the third track from 14 places, to look at. These five have nearly all that it is made of, but not the tower
+# The game draws the third track from 15 places, to look at. These six have nearly all that it is made of, but not the tower
 # at Rosentor, and each picture that is kept takes room in the repository.
-STREETS = {f"moewenkai_{name}" for name in ("domplatz", "harbour", "leuchtturm", "speicher", "zollhaus")}
+STREETS = {f"moewenkai_{name}" for name in ("domplatz", "harbour", "leuchtturm", "night", "speicher", "zollhaus")}
 
 
 class Picture:

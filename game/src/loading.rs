@@ -2,7 +2,7 @@
 //! and can be closed.
 
 use crate::files::{self, Built, LooksFrom, Making, NewTrack, Preview, Progress};
-use crate::painter::{discard_track, graphics, plant, upload, upload_looks, Looks};
+use crate::painter::{discard_track, graphics, plant, upload, upload_looks, upload_pools, Looks};
 use curtain::{Curtain, Facts, Goal};
 use input::Devices;
 use scenery::{Piece, Post};
@@ -32,6 +32,7 @@ pub struct Loaded {
     pub woods: Woods,
     /// Cameras beside the track.
     pub posts: Vec<Post>,
+    pub pools: Option<view::Pools>,
     /// For the next track.
     pub looks: Looks,
     pub vertices: usize,
@@ -47,7 +48,7 @@ pub fn load(
     there: Option<Looks>,
     failing: Option<u64>,
 ) -> Result<Option<Loaded>, String> {
-    let Built { track, mut pieces, trees, posts, looks } = built;
+    let Built { track, mut pieces, trees, posts, pools, looks } = built;
     let (looks, corners) = match (looks, there) {
         (_, Some(there)) => (there, 0),
         (Some(looks), None) => upload_looks(backend, looks)?,
@@ -57,7 +58,8 @@ pub fn load(
     let mut scenery = Vec::new();
     match upload_pieces(backend, devices, frames, pieces, &mut scenery, failing) {
         Ok(Some(vertices)) => {
-            Ok(Some(Loaded { track, scenery, woods, posts, looks, vertices: corners + vertices }))
+            let pools = upload_pools(backend, pools)?;
+            Ok(Some(Loaded { track, scenery, woods, posts, pools, looks, vertices: corners + vertices }))
         }
         Ok(None) => Ok(None),
         Err(message) => {

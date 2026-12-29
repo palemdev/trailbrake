@@ -9,6 +9,7 @@ use super::*;
 mod dash;
 mod ghost;
 mod headset;
+mod lamps;
 mod light;
 mod mirror;
 mod others;

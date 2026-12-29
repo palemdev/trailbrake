@@ -50,6 +50,7 @@ use screens::{Views, NOWHERE};
 use site::{Footing, Site};
 pub use car::{generated, lit, plain, usual, CarShapes, Livery, Part, Places, FRONT, REAR, ZONES};
 pub use dash::{Display, Sign};
+pub use light::Pools;
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
 pub use screens::{Middle, Monitors};
@@ -194,6 +195,7 @@ pub struct Viewer {
     /// The epoch that it is of, and where the car was on the road.
     near: Option<(u64, Segment)>,
     day: Day,
+    pools: Option<Pools>,
 }
 
 impl Viewer {
@@ -231,6 +233,7 @@ impl Viewer {
             footing: None,
             near: None,
             day: day::at(day::AFTERNOON),
+            pools: None,
         }
     }
 
@@ -249,6 +252,16 @@ impl Viewer {
     /// The time of day from now on, from 0 to 24. It is the afternoon at first.
     pub fn set_hour(&mut self, hour: f64) {
         self.day = day::at(hour);
+    }
+
+    /// Of the lamps beside the track, whose image the caller gives to the graphics card. There are none at first.
+    pub fn set_pools(&mut self, pools: Option<Pools>) {
+        self.pools = pools;
+    }
+
+    /// Whether the cars' tail lamps are on.
+    fn has_tail_lamps(&self) -> bool {
+        self.day.shine > 0.5
     }
 
     /// How finely trees and the shadows of other cars are drawn, from now on. It is `Medium` at first.
@@ -477,9 +490,10 @@ impl Viewer {
         let (middle, half) = body::underside_of(&self.car);
         let orientation = pose.body.orientation;
         let middle = pose.body.position - eye.position + orientation.rotate(middle);
-        let others = others::standing(&self.others, share, &views, Some(&shadows));
-        let own = Underside { middle, orientation, half, strength: self.strength() };
-        let light = light::light(&self.day, eye.position, &shadows, &others::undersides(own, &self.car, &others, eye.position));
+        let others = others::standing(&self.others, share, &views, Some(&shadows), self.day.lamps > 0.0);
+        let own = Underside { middle, orientation, half, strength: self.strength(), lamps: self.strength() };
+        let undersides = others::undersides(own, &self.car, &others, self.quality, eye.position);
+        let light = light::light(&self.day, self.pools.as_ref(), eye.position, &shadows, &undersides, self.is_inside());
         let (mirror, mirror_draws) = match mirror {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
             None => (Mirror::NONE, Vec::new()),
@@ -543,14 +557,14 @@ impl Viewer {
         // From their own eyes, only the driver's shadow shows.
         let flags = shadows.of_player();
         let driver = if self.is_inside() { flags | NOWHERE } else { flags };
-        let look = Look { flags, small: flags, driver, tint: WHITE, livery: self.livery, is_far: false, rim: self.rim };
+        let look = Look { flags, small: flags, driver, tint: WHITE, livery: self.livery, is_far: false, rim: self.rim, has_tail_lamps: self.has_tail_lamps() };
         if !self.is_absent {
             car::draws(&mut draws, &self.shapes, &[Drawn { pose, latest, look }], eye.position);
         }
         if let (true, Some(display)) = (self.has_display(), &self.shapes.places.display) {
             dash::draws(&mut draws, display, &self.signs, self.glass, pose, eye.position);
         }
-        others::draws(&mut draws, &self.other_shapes, others, self.quality, eye.position);
+        others::draws(&mut draws, &self.other_shapes, others, self.quality, self.has_tail_lamps(), eye.position);
         if self.scenery.is_empty() {
             for landmark in &self.landmarks {
                 let foot = vec3(landmark.x, landmark.y, 0.0);
@@ -585,14 +599,14 @@ impl Viewer {
         let own = (pose.body.position - eye).length();
         // They go from the furthest to the nearest.
         let nearer = others.iter().position(|other| other.distance < own).unwrap_or(others.len());
-        others::see_through_draws(draws, &self.other_shapes, &others[..nearer], eye);
+        others::see_through_draws(draws, &self.other_shapes, &others[..nearer], self.has_tail_lamps(), eye);
         let mut ghost = Vec::new();
         let mut is_nearer = false;
         if let Some(Ghost { car, solid }) = &self.ghost {
             if *solid > 0.0 {
                 let place = pose_between(car, car, 1.0);
                 let tint = [1.0, 1.0, 1.0, clamp(*solid, 0.0, 1.0) as f32];
-                let look = Look { flags: Draw::GHOST, small: Draw::GHOST, driver: Draw::GHOST, tint, livery: self.livery, is_far: false, rim: None };
+                let look = Look { flags: Draw::GHOST, small: Draw::GHOST, driver: Draw::GHOST, tint, livery: self.livery, is_far: false, rim: None, has_tail_lamps: self.has_tail_lamps() };
                 car::draws(&mut ghost, &self.shapes, &[Drawn { pose: &place, latest: car, look }], eye);
                 is_nearer = (place.body.position - eye).length() < own;
             }
@@ -604,7 +618,7 @@ impl Viewer {
             car::glass(draws, &self.shapes, pose, 0, eye);
         }
         draws.append(&mut ghost);
-        others::see_through_draws(draws, &self.other_shapes, &others[nearer..], eye);
+        others::see_through_draws(draws, &self.other_shapes, &others[nearer..], self.has_tail_lamps(), eye);
     }
 }
 

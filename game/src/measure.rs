@@ -64,7 +64,7 @@ pub fn measure(
     stage.backend.set_graphics(usual).map_err(graphics)?;
     stage.set.dress(&mut stage.backend, &mut stage.painter, false)?;
     stage.painter.renew_viewer(&stage.set.info);
-    stage.painter.is_braking = false;
+    stage.painter.brake(false);
     (stage.set.ghost, stage.set.others, stage.set.shot) = (None, Vec::new(), None);
     let (car, info, track) = (stage.set.car.clone(), stage.set.info.clone(), stage.set.track.clone());
     let mut lap = Lap::begin(&car, &info, &track);

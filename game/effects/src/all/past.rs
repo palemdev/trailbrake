@@ -5,7 +5,7 @@ use tb_types::{AxleInfo, CarInfo, Snapshot, SurfaceKind, DT};
 
 use super::marks::{Mark, Marks};
 use super::puffs::{Kind, Puff, Puffs};
-use super::Driven;
+use super::{goes_on, Driven};
 
 /// A wheel leaves a piece of smoke or dust so often, in ticks.
 const EVERY: u64 = 60;
@@ -45,12 +45,12 @@ impl Past {
         Past { number, round: 0, last: None, marking: [None; 4] }
     }
 
-    pub fn go_on(&mut self, car: &CarInfo, driven: &Driven, round: u64, now: f64, puffs: &mut Puffs, marks: &mut Marks) {
+    pub fn go_on(&mut self, driven: &Driven, round: u64, now: f64, puffs: &mut Puffs, marks: &mut Marks) {
         self.round = round;
         let Snapshot { epoch, tick, body, .. } = driven.latest;
-        let doing = [0, 1, 2, 3].map(|i| Doing::of(car, driven.latest, i));
+        let doing = [0, 1, 2, 3].map(|i| Doing::of(driven.car, driven.latest, i));
         let before = self.last.replace((*epoch, *tick, doing));
-        let Some((_, last, old)) = before.filter(|(old, last, _)| old == epoch && tick >= last && driven.is_solid) else {
+        let Some((_, last, old)) = before.filter(|(old, last, _)| old == epoch && goes_on(*last, *tick) && driven.is_solid) else {
             self.marking = [None; 4];
             return;
         };

@@ -317,3 +317,23 @@ fn smoke_and_marks_are_in_the_right_order() {
     assert!(puffs.windows(2).all(|pair| far(pair[0]) >= far(pair[1]) - 1e-4));
     assert!(puffs.iter().all(|i| (*i < glass) == (far(*i) >= far(glass))));
 }
+
+/// Smoke before the ghost hides it, and smoke behind it doesn't.
+#[test]
+fn a_ghost_stands_in_the_smoke_and_not_before_it() {
+    let (mut viewer, own) = stage();
+    let (ahead, ghost) = (at(&own, 30.0, 1.0), moved(&own, vec3(15.0, 0.0, 0.0)));
+    viewer.set_effects(&effects::Effects::as_if_braking(&car(), &own, [(1, &ahead.latest)]));
+    viewer.set_others([ahead]);
+    viewer.set_ghost(Some(Ghost { car: ghost, solid: 0.5 }));
+    let picture = look(&mut viewer, &own, FRAME);
+    let all = |is: &dyn Fn(&Draw) -> bool| -> Vec<usize> { (0..picture.draws.len()).filter(|i| is(&picture.draws[*i])).collect() };
+    let ghosts = all(&|draw| draw.flags & Draw::GHOST != 0);
+    let puffs = all(&|draw| draw.mesh == WORLD.puff);
+    let far = (ghost.body.position - viewer.eye().unwrap()).length();
+    let is_beyond = |i: &usize| place_of(&picture.draws[*i]).length() >= far;
+    assert!(puffs.iter().any(|i| is_beyond(i)) && !puffs.iter().all(|i| is_beyond(i)));
+    assert!(puffs.iter().all(|i| (*i < ghosts[0]) == is_beyond(i)));
+    // The other car's glass is behind it as well.
+    assert!(all(&|draw| draw.mesh == OTHER_GLASS)[0] < ghosts[0]);
+}

@@ -87,7 +87,7 @@ fn drive(effects: &mut Effects, like: &Snapshot, from: u64, ticks: u64, step: u6
         let mut now = *like;
         now.tick = from + i * step;
         now.body.position = like.body.position + like.body.velocity * (now.tick as f64 * DT);
-        effects.go_on(&car(), [Driven { number: usize::MAX, latest: &now, is_solid: true }]);
+        effects.go_on([Driven { number: usize::MAX, car: &car(), latest: &now, is_solid: true }]);
     }
 }
 
@@ -177,6 +177,54 @@ fn nothing_goes_across_a_leap() {
     elsewhere.body.position = vec3(-300.0, 50.0, 0.5);
     drive(&mut effects, &elsewhere, 516, 500, 16);
     assert!(effects.marks().iter().all(|mark| (mark.ends[1] - mark.ends[0]).length() < 2.0));
+}
+
+/// A server may say any tick, and the picture has to come all the same.
+#[test]
+fn a_leap_in_time_is_none_of_the_drive() {
+    for tick in [10_000, 1 << 60, u64::MAX / 4, u64::MAX - 3] {
+        let mut effects = after(&locked(30.0), 500, 16);
+        assert!(effects.puffs().count() > 20);
+        let mut later = Snapshot { tick, ..locked(30.0) };
+        later.body.position.x = 15.0;
+        let car = car();
+        effects.go_on([Driven { number: usize::MAX, car: &car, latest: &later, is_solid: true }]);
+        assert!(effects.puffs().count() == 0);
+        later.tick += 1;
+        effects.go_on([Driven { number: usize::MAX, car: &car, latest: &later, is_solid: true }]);
+        assert!(effects.puffs().count() <= 1);
+    }
+}
+
+/// Whoever looks at the same place of a lap again sees it as it was the first time.
+#[test]
+fn a_recording_that_goes_back_begins_with_a_clean_road() {
+    let mut effects = Effects::of_recording();
+    drive(&mut effects, &locked(30.0), 0, 1000, 16);
+    let count = effects.marks().len();
+    assert!(count > 100);
+    for _ in 0..3 {
+        drive(&mut effects, &locked(30.0), 0, 1000, 16);
+        assert!(effects.marks().len() == count);
+    }
+}
+
+/// The opponents may drive another car than the player.
+#[test]
+fn each_car_marks_the_road_at_its_own_wheels() {
+    let (own, mut other) = (car(), car());
+    (other.front.wheel_radius, other.rear.wheel_radius) = (0.25, 0.25);
+    let mut effects = Effects::new();
+    for i in 0..30 {
+        let mut now = Snapshot { tick: i * 16, ..locked(30.0) };
+        now.body.position.x = 30.0 * (now.tick as f64 * DT);
+        let mut beside = now;
+        beside.body.position = now.body.position + vec3(0.0, 5.0, -0.05);
+        let cars = [(1, &own, &now), (2, &other, &beside)];
+        effects.go_on(cars.map(|(number, car, latest)| Driven { number, car, latest, is_solid: true }));
+    }
+    assert!(effects.marks().iter().any(|mark| mark.ends[0].y > 3.0));
+    assert!(effects.marks().iter().all(|mark| mark.ends[0].z.abs() < 1e-9));
 }
 
 /// The pictures without a drive show it as a drive would.

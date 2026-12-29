@@ -110,10 +110,14 @@ pub struct Painter {
     pub quality: Quality,
     /// For viewers of a race.
     captions: Captions,
+    /// What the cars of the opponents are, unless they are like the session's.
+    rivals_info: Option<CarInfo>,
     /// Smoke, dust and marks, of all cars on this track.
     effects: Effects,
+    /// The same of another drive, which `guest` shows.
+    guest_effects: Effects,
     /// For pictures without a drive: all cars look as if their wheels had been locked for a while.
-    pub is_braking: bool,
+    is_braking: bool,
 }
 
 /// What one frame shows.
@@ -173,7 +177,9 @@ impl Painter {
             watched: None,
             quality: Quality::Medium,
             captions: Captions::new(letters),
+            rivals_info: None,
             effects: Effects::new(),
+            guest_effects: Effects::of_recording(),
             is_braking: false,
         };
         painter.own.set_up(&painter.scenery, &painter.woods, &painter.outline);
@@ -215,9 +221,16 @@ impl Painter {
         self.scenery = scenery;
         self.woods = woods;
         self.captions.set_map(&outline);
-        self.effects.clear();
+        self.brake(false);
         self.outline = outline;
         self.own.set_up(&self.scenery, &self.woods, &self.outline);
+    }
+
+    /// Takes all smoke and marks away. If the wheels `are_locked`, all cars look from now on as if they had been for a while.
+    pub fn brake(&mut self, are_locked: bool) {
+        self.effects.clear();
+        self.guest_effects.clear();
+        self.is_braking = are_locked;
     }
 
     /// Gives another car's meshes to the graphics card. If that fails, it has none of them, and the picture stays as it
@@ -244,6 +257,7 @@ impl Painter {
         new.set_up(&self.scenery, &self.woods, &self.outline);
         new.look_as(&self.own);
         let old = std::mem::replace(&mut self.own, new);
+        self.rivals_info = None;
         self.discard(backend, old)
     }
 
@@ -255,14 +269,16 @@ impl Painter {
     /// The other cars look like the session's from now on, or else like what `keep_rivals` got, if that is there.
     pub fn show_rivals(&mut self, are_like_own: bool) {
         let look = if are_like_own { &self.own } else { self.rivals.as_ref().unwrap_or(&self.own) };
-        let shapes = look.meshes.clone();
+        let (shapes, info) = (look.meshes.clone(), look.viewer.car().clone());
         self.own.viewer.set_other_shapes(shapes);
+        self.rivals_info = Some(info);
     }
 
     /// Shows another drive's car from now on. The session's keeps its place.
     pub fn show_guest(&mut self, backend: &mut Backend, mut new: Look) -> Result<(), String> {
         new.set_up(&self.scenery, &self.woods, &self.outline);
         new.look_as(self.guest.as_ref().unwrap_or(&self.own));
+        self.guest_effects.clear();
         match self.guest.replace(new) {
             Some(old) => self.discard(backend, old),
             None => Ok(()),
@@ -371,14 +387,18 @@ impl Painter {
         look.viewer.set_others(seen.others.iter().map(other));
         look.viewer.set_rim(seen.rim);
         let is_there = !seen.watch.as_ref().is_some_and(|watch| watch.is_missing) && self.track.is_some();
-        let own = Driven { number: seen.followed.unwrap_or(if is_guest { GUEST } else { OWN }), latest, is_solid: is_there };
-        let others = seen.others.iter().map(|car| Driven { number: car.number, latest: &car.latest, is_solid: car.solid >= 1.0 });
         let info = look.viewer.car().clone();
-        self.effects.go_on(&info, std::iter::once(own).chain(others));
-        if self.is_braking {
-            self.effects = Effects::as_if_braking(&info, latest, seen.others.iter().map(|car| (car.number, &car.latest)));
+        // Another drive's others are like its car.
+        let rivals = self.rivals_info.as_ref().filter(|_| !is_guest).unwrap_or(&info);
+        let own = Driven { number: seen.followed.unwrap_or(OWN), car: &info, latest, is_solid: is_there };
+        let others = seen.others.iter().map(|car| Driven { number: car.number, car: rivals, latest: &car.latest, is_solid: car.solid >= 1.0 });
+        let effects = if is_guest { &mut self.guest_effects } else { &mut self.effects };
+        if !self.is_braking {
+            effects.go_on(std::iter::once(own).chain(others));
+        } else if effects.is_new() {
+            *effects = Effects::as_if_braking(&info, latest, seen.others.iter().map(|car| (car.number, &car.latest)));
         }
-        look.viewer.set_effects(&self.effects);
+        look.viewer.set_effects(effects);
         let (paint, livery) = seen.paints.shown(seen.followed);
         look.viewer.set_livery(paint);
         // A lap's last tick is already at the beginning of the next one.
@@ -450,9 +470,8 @@ impl Painter {
     }
 }
 
-/// The numbers of cars that have none of their own.
+/// The number of a car that has none of its own.
 const OWN: usize = usize::MAX;
-const GUEST: usize = usize::MAX - 1;
 
 /// What to paint.
 pub struct Seen<'a> {

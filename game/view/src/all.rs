@@ -616,30 +616,34 @@ impl Viewer {
         let eye = views.eye.position;
         traces::marks(draws, &self.marks, self.world.mark, views);
         let mut puffs = traces::puffs(&self.puffs, self.world.puff, views);
-        let own = (pose.body.position - eye).length();
-        // They go from the furthest to the nearest.
-        let nearer = others.iter().position(|other| other.distance < own).unwrap_or(others.len());
-        others::see_through_draws(draws, &self.other_shapes, &others[..nearer], eye, &mut puffs);
-        traces::beyond(&mut puffs, own, draws);
-        let mut ghost = Vec::new();
-        let mut is_nearer = false;
+        // The ghost and the car's own glass, each with its distance.
+        let mut pieces = Vec::with_capacity(2);
         if let Some(Ghost { car, solid }) = &self.ghost {
             if *solid > 0.0 {
                 let place = pose_between(car, car, 1.0);
                 let tint = [1.0, 1.0, 1.0, clamp(*solid, 0.0, 1.0) as f32];
                 let look = Look { flags: Draw::GHOST, small: Draw::GHOST, driver: Draw::GHOST, tint, livery: self.livery, is_far: false, rim: None };
+                let mut ghost = Vec::new();
                 car::draws(&mut ghost, &self.shapes, &[Drawn { pose: &place, latest: car, look }], eye);
-                is_nearer = (place.body.position - eye).length() < own;
+                pieces.push(((place.body.position - eye).length(), ghost));
             }
         }
-        if !is_nearer {
-            draws.append(&mut ghost);
-        }
+        let mut glass = Vec::new();
         if !self.is_absent {
-            car::glass(draws, &self.shapes, pose, 0, eye);
+            car::glass(&mut glass, &self.shapes, pose, 0, eye);
         }
-        draws.append(&mut ghost);
-        others::see_through_draws(draws, &self.other_shapes, &others[nearer..], eye, &mut puffs);
+        pieces.push(((pose.body.position - eye).length(), glass));
+        pieces.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        // The others go from the furthest to the nearest, too.
+        let mut rest = others;
+        for (distance, mut piece) in pieces {
+            let count = rest.iter().position(|other| other.distance < distance).unwrap_or(rest.len());
+            others::see_through_draws(draws, &self.other_shapes, &rest[..count], eye, &mut puffs);
+            traces::beyond(&mut puffs, distance, draws);
+            draws.append(&mut piece);
+            rest = &rest[count..];
+        }
+        others::see_through_draws(draws, &self.other_shapes, rest, eye, &mut puffs);
         traces::beyond(&mut puffs, 0.0, draws);
     }
 }

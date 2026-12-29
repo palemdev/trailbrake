@@ -448,7 +448,7 @@ pub fn aim(set: &mut Set, backend: &mut Backend, painter: &mut Painter, view: &V
     // A camera of its own, whose springs know of no view before.
     let display = set.body.model.as_ref().and_then(|model| model.places.display);
     painter.monitors = view.has_three_monitors.then(|| measured(&Values::standard()));
-    painter.is_braking = view.has_smoke;
+    painter.brake(view.has_smoke);
     let viewer = painter.renew_viewer(&set.info);
     match view.camera {
         Eye::Beside(tripod) => viewer.set_tripod(Some(tripod)),

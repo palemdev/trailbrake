@@ -728,6 +728,14 @@ fn from_page_to_page_the_panel_stays_and_from_the_car_it_fades_in() {
     player.menu.open(None);
     player.menu.enter(Entrance::Deeper);
     assert!(depth(&mut player) == (dark, panel));
+    // One that is too long for the window is smaller, and so its corner is elsewhere.
+    player.wait(1.0);
+    player.drawn();
+    let corner = player.menu.panel;
+    player.page.items = (0..20).map(|id| item(id, Kind::Button)).collect();
+    player.menu.open(None);
+    player.menu.enter(Entrance::Deeper);
+    assert!(depth(&mut player) == (dark, panel) && (player.menu.panel.x, player.menu.panel.y) != (corner.x, corner.y));
     player.menu.open(None);
     player.menu.enter(Entrance::First);
     player.wait(0.03);

@@ -67,7 +67,7 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-The page has had this text since the release `1aa2be7` of 2026-12-28, and the links to the website since later that day. Changing it needs the owner's go-ahead.
+The page has had this text since the release `1aa2be7` of 2026-12-28, and the links to the website since later that day. Changing it needs the owner's go-ahead. The sentence about the controls is for the next release: the page still says that the start screen shows the main ones, without "until you have driven once".
 
 > **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >

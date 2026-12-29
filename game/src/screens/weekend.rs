@@ -39,9 +39,9 @@ pub(super) fn page(is_sudden: bool, game: &Game) -> Page {
         let (state, help) = match weekend.start() {
             Start::AsBefore => (String::new(), format!("Another race from the same grid: {race}")),
             Start::Last => (String::from("You start last"), format!("{race} You start last, without a lap in qualifying.")),
-            Start::Place(place) => (format!("You start {}", ordinal(place)), race),
+            Start::Place(place) => (format!("You start {}", ordinal(place)), race.clone()),
         };
-        let why_not = weekend.why_no_race().map(String::from);
+        let why_not = weekend.why_no_race().map(|reason| format!("{reason} The race: {race}"));
         let state = if why_not.is_some() { String::new() } else { state };
         items.push(Item { why_not, ..Item::button(RACE, "Race").large().with_help(&help).with_state(&state) });
     }

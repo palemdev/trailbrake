@@ -10,6 +10,9 @@ use math::{clamp_finite, divide_or};
 const GLIDE: f64 = 0.08;
 /// Until a page and the darkness behind it are.
 const ENTRANCE: f64 = 0.12;
+/// Two panels begin in the same corner if that is no further apart than this share of their height. A page that is too long for
+/// the window is smaller, and so is what is around it.
+const NEAR: f64 = 0.1;
 /// How far from the side a page comes, in units of the design.
 const WAY: f64 = 12.0;
 
@@ -175,10 +178,12 @@ impl Motion {
     pub(super) fn panel(&mut self, rest: Area) -> (Area, bool) {
         self.panel = Some(rest);
         let (Some((_, age)), true) = (self.entrance, self.is_on) else { return (rest, true) };
-        let Some(before) = self.before.filter(|before| (before.x, before.y) == (rest.x, rest.y)) else { return (rest, false) };
+        let is_near = |from: &Area| (from.x - rest.x).abs().max((from.y - rest.y).abs()) <= NEAR * rest.h;
+        let Some(before) = self.before.filter(is_near) else { return (rest, false) };
         let there = share(age, ENTRANCE);
         let between = |from: f64, to: f64| (from + (to - from) * there).round();
-        (Area { w: between(before.w, rest.w), h: between(before.h, rest.h), ..rest }, true)
+        let (x, y) = (between(before.x, rest.x), between(before.y, rest.y));
+        (Area { x, y, w: between(before.w, rest.w), h: between(before.h, rest.h) }, true)
     }
 
     /// Which tab the line is below, with parts of one on its way. What is on another tab stands at its place at once.

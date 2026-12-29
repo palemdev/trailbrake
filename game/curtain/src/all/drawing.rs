@@ -52,9 +52,10 @@ fn fitted(size: (f64, f64), inside: Area) -> (f64, f64, f64) {
     (inside.x + 0.5 * (inside.w - scale * size.0), inside.y + 0.5 * (inside.h - scale * size.1), scale)
 }
 
-/// Of a page's rectangles, how far to the right they go.
-fn right_end(page: &[Quad]) -> f64 {
-    page.iter().map(|quad| (quad.x + quad.w) as f64).fold(0.0, f64::max)
+/// Of a page's rectangles, how far to the right they go. What darkens the whole window behind it doesn't count.
+fn right_end(page: &[Quad], width: f64) -> f64 {
+    let is_shade = |quad: &Quad| quad.x <= 0.0 && (quad.x + quad.w) as f64 >= width && quad.colour[..3] == [0.0; 3];
+    page.iter().filter(|quad| !is_shade(quad)).map(|quad| (quad.x + quad.w) as f64).fold(0.0, f64::max)
 }
 
 impl Curtain {
@@ -89,7 +90,7 @@ impl Curtain {
         let Some(track) = &self.track else { return Vec::new() };
         let (width, height) = (size.0 as f64, size.1 as f64);
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
-        let taken = right_end(page);
+        let taken = right_end(page, width);
         let scale = (height / DESIGN_HEIGHT).max(LEAST_SCALE);
         let card = Grid { x: width - scale * (MARGIN + CARD.0), y: height - scale * (MARGIN + CARD.1), scale };
         // A narrow window has no room beside the page.

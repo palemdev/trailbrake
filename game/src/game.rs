@@ -1078,8 +1078,13 @@ impl<'a> Game<'a> {
         self.sits_in_car = is_in;
     }
 
-    /// The start screen doesn't show the controls any more.
+    /// Once the player has driven, the start screen doesn't show the controls any more. A car that somebody else drives
+    /// doesn't count.
     pub fn notice_drive(&mut self, reading: &Reading) {
+        let has_other_hands = matches!(&reading.practice, PracticeNow::On(now) if now.has_other_hands);
+        if self.is_show() || self.is_caster() || has_other_hands {
+            return;
+        }
         if reading.latest.body.velocity.length() > DRIVEN && !self.settings.present().is_on(Setting::HasDriven) {
             self.settings.choose(Setting::HasDriven, 1.0);
         }

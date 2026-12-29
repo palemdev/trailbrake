@@ -120,6 +120,8 @@ The game gives each zone of the paint a colour of its own, so every car needs al
 
 **Shade:** `COLOR_0` is how much of the sky a vertex sees past the rest of the car, 0 to 1, the same in red, green and blue. The game multiplies the light of the sky and reflections by it, but not the sun. `shade.py` sends 220 rays from each vertex, always in the same directions. Dark corners get back a little of the light from their walls. The road isn't in it. A wheel is shaded only by itself, since it spins, and the steering wheel gets the mean of eight positions. The driver shades the cabin, also when the cockpit camera hides them.
 
+The rays don't see the light that seats, floor and driver throw back, so a cabin below a roof would be almost black. For the closed cars, `convert.py` therefore gives nothing inside less than half of the sky's light, and makes the cabin's dark materials lighter: `BOUNCED` and `LIGHTER`.
+
 ## What the script checks
 
 It reads the car file each time, and writes nothing if one of these fails.

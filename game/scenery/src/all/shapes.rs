@@ -24,7 +24,7 @@ const HEADER: usize = 24;
 const VERTEX_BYTES: usize = 24;
 /// So many shapes has each kind of tree: from near, from further away, and from far away. The last ones may be empty.
 pub const DISTANCES: usize = 3;
-const MOST_KINDS: usize = 64;
+const MOST_KINDS: usize = 128;
 /// Of one shape. A larger number is refused before anything is calculated with it.
 const MOST: u32 = 100_000;
 const MOST_FILE: usize = 20_000_000;

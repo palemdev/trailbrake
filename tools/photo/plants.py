@@ -12,14 +12,20 @@ import struct
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import things
 
 SCANS, EXPORT, OUT = (Path(p) for p in sys.argv[sys.argv.index("--") + 1 :][:3])
 SIDE = 1024
 # The first sheets are the ground's, as backend/shaders/ground.glsl numbers them.
 GROUND = 12
+# Of those, for what isn't a plant. No plant has the first, which is the road's, so it stands for water.
+WATER, EARTH, GRAVEL, TAR = 0, 9, 10, 11
 AS_IT_IS = 0.2  # as in backend/shaders/light.glsl
 rng = np.random.default_rng(7)
 begun = time.time()
@@ -94,7 +100,7 @@ class Mesh:
         self.names = [m.name if m else "" for m in mesh.materials]
         self.v = self.get(mesh.vertices, "co", len(mesh.vertices), 3, np.float32).astype(float)
         self.n = self.get(mesh.vertices, "normal", len(mesh.vertices), 3, np.float32).astype(float)
-        kind = mesh.attributes["UVMap"]
+        kind = mesh.attributes["UVMap" if "UVMap" in mesh.attributes else mesh.uv_layers[0].name]
         wide = 2 if kind.data_type == "FLOAT2" else 3
         self.uv = self.get(kind.data, "vector", len(mesh.loops), wide, np.float32)[:, :2].astype(float)[loops]
         self.uv[..., 1] = 1 - self.uv[..., 1]
@@ -560,6 +566,27 @@ def long_grass(tuft_sheet, blade_sheet):
     return [together(near), together(middle), None]
 
 
+def reeds(blade_sheet):
+    half = (0.8, 0.5)
+    tint = tuple(np.array(TINTS["blade"]) * (1.05, 0.92, 0.72))
+    return [together(cards(n, BLADES[-4:], blade_sheet, tint, 1.55, wide, rows, 0.25, half)) for n, wide, rows in ((60, 0.42, 3), (22, 0.8, 1))] + [None]
+
+
+def canopy(trees):
+    """Some 16 m of the forest's inside, which one sees only from the air."""
+    parts = []
+    for i in range(7):
+        corners, triangles = trees[rng.integers(len(trees))]
+        c, turn, size = corners.copy(), rng.uniform(0, 2 * np.pi), rng.uniform(0.75, 1.15)
+        x, y, nx, ny = corners[:, 0], corners[:, 1], corners[:, 5], corners[:, 6]
+        at = np.array([i % 3 - 1, i // 3 - 1]) * 5.4 + rng.uniform(-2, 2, 2)
+        c[:, 0], c[:, 1], c[:, 2] = size * (np.cos(turn) * x - np.sin(turn) * y) + at[0], size * (np.sin(turn) * x + np.cos(turn) * y) + at[1], corners[:, 2] * size
+        c[:, 5], c[:, 6] = np.cos(turn) * nx - np.sin(turn) * ny, np.sin(turn) * nx + np.cos(turn) * ny
+        c[:, 9:12] *= rng.uniform(0.8, 1.1)
+        parts.append((c, triangles))
+    return [together(parts)] * 3
+
+
 # ---- Files
 
 def digest(data):
@@ -630,6 +657,11 @@ for letter, tall in (("a", 1.7), ("b", 1.3)):
 kinds["stump_a"] = stump("tree_stump_01", "tree_stump_01", scan("tree_stump_01", "tree_stump_01", "jpg", alpha=False), 500, 0.7)
 kinds["stump_b"] = stump("dead_tree_trunk", "dead_tree_trunk", scan("dead_tree_trunk", "dead_tree_trunk", "jpg", alpha=False), 400, 1.2)
 kinds["litter"] = litter("forest_floor")
+kinds["reeds"] = reeds(blade)
+kinds.update(things.make(SimpleNamespace(**globals())))
+say("things")
+for letter in "abc":
+    kinds["canopy_" + letter] = canopy([one[2] for name, one in kinds.items() if name[:4] in ("fir_", "pine", "broa")])
 (OUT / "kinds.txt").write_text("".join(name + "\n" for name in kinds))
 (OUT / "plants.shapes").write_bytes(stored(list(kinds.values())))
 say("sheets", len(sheets), "kinds", len(kinds))

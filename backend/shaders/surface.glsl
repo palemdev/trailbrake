@@ -126,9 +126,17 @@ void main() {
     }
     vec3 own = colour.rgb;
     float cover = 1.0;
-    if (KIND == 3) {
+#ifdef PHOTO
+    // No plant has the road's first sheet, so it stands for the water of a pond.
+    bool is_pond = KIND == 3 && sheet == PLANTS;
+#else
+    const bool is_pond = false;
+#endif
+    if (KIND == 3 && !is_pond) {
 #ifdef PHOTO
         vec4 seen = sheet < PLANTS ? texture(sheets, vec3(on_sheet, sheet)) : texture(plants, vec3(on_sheet, sheet - PLANTS));
+        // The ground's sheets have its height there.
+        seen.a = sheet >= PLANTS && sheet < PLANTS + GROUND_SHEETS ? 1.0 : seen.a;
 #else
         vec4 seen = texture(sheets, vec3(on_sheet, sheet));
 #endif
@@ -137,6 +145,8 @@ void main() {
         // The other leaves have the colours of a brighter, simpler light.
         if (sheet < PLANTS && material == TB_MATERIAL_LEAVES) {
             own *= vec3(0.55, 0.46, 0.55);
+        } else if (sheet < PLANTS) {
+            own = bleached(place + frame.eye.xyz, normal, pixel, own);
         }
 #endif
         // An edge is about a pixel wide, however large the hole is on the screen.
@@ -173,9 +183,16 @@ void main() {
         light = clouded(sky(direction) + stars(direction, pixel_round), direction, 5) + sun_disc(direction);
     } else if (material == TB_MATERIAL_GLOW) {
         light = far > LAND ? mix(own * frame.land.rgb, hazy(direction), frame.wet.y) : own;
-    } else if (KIND == 0 && material == TB_MATERIAL_WATER) {
+    } else if (is_pond || (KIND == 0 && material == TB_MATERIAL_WATER)) {
         light = mix(hazy(direction), water(place + frame.eye.xyz, direction, own, to_right, to_below), exp(-far * frame.sun.w));
+        if (is_pond) {
+            // It mirrors the forest round it more than the sky.
+            light *= vec3(0.42, 0.50, 0.42);
+        }
     } else if (KIND == 3) {
+#ifdef PHOTO
+        shines_through = material == TB_MATERIAL_LEAVES ? 0.38 : 0.0;
+#endif
         light = mix(hazy(direction), lit_leaf(place, normal, own, clamp(colour.a, 0.0, 1.0)), exp(-far * frame.sun.w));
 #ifdef PHOTO
         of_sky *= exp(-far * frame.sun.w);
@@ -196,7 +213,18 @@ void main() {
                     break;
                 case TB_MATERIAL_KERB: wear_kerb(at, pixel, own, look.rough); break;
                 case TB_MATERIAL_GRAVEL: sift(at, pixel, own); break;
-                case TB_MATERIAL_STEEL: weather(at, pixel, true, own, look.rough); break;
+                case TB_MATERIAL_STEEL: weather(at, flat_normal, pixel, true, own, look.rough); break;
+                case TB_MATERIAL_PLAIN:
+                    // Plaster. What is painted otherwise may be on a car, which moves.
+                    if (min(own.r, min(own.g, own.b)) > 0.45) {
+                        weather(at, flat_normal, pixel, false, own, look.rough);
+                    }
+                    break;
+                case TB_MATERIAL_RUBBER:
+                    if (on_sheet == vec2(0.0)) {
+                        wear_tyre(at, flat_normal, pixel, own, look.rough);
+                    }
+                    break;
 #else
                 case TB_MATERIAL_ASPHALT: lay_road(on_sheet, pixel_on, own); break;
 #endif
@@ -209,7 +237,7 @@ void main() {
                 case TB_MATERIAL_CONCRETE:
                     set_blocks(on_sheet, pixel_on, own);
 #ifdef PHOTO
-                    weather(at, pixel, false, own, look.rough);
+                    weather(at, flat_normal, pixel, false, own, look.rough);
 #endif
                     break;
                 case TB_MATERIAL_PAVING: lay_slabs(at.xy, pixel, own); break;

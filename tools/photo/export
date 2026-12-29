@@ -16,3 +16,5 @@ for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text
 done
 "$rustc" "${STOCK[@]}" "${below[@]}" --crate-name export tools/photo/export.rs
 "$crates/export" "$1" "$2"
+# And marshals.txt: where along the track their posts are, and on which side.
+awk -F'[ ,]+' '/^\[/ { on = $0 == "[marshals]" } on && /^[0-9]/ { print $1, $2 }' "$1.scene" > "$2/marshals.txt"

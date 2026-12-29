@@ -498,13 +498,17 @@ vec3 lit(Surface s) {
     return result;
 }
 
+#ifdef PHOTO
+// Of the light on it. Wood and stone let none through.
+float shines_through = 0.38;
+#endif
+
 // Leaves and bark, of which many lie behind each other: one sample of the shadows, and nothing is mirrored.
 vec3 lit_leaf(vec3 place, vec3 normal, vec3 colour, float open) {
     float to_sun = dot(normal, frame.sun.xyz);
 #ifdef PHOTO
     // Light also shines through a leaf, and takes on more of its colour there.
-    const float THROUGH = 0.38;
-    vec3 front = colour * (1.0 - THROUGH), behind = THROUGH * colour * mix(vec3(1.0), colour / max(max(colour.r, max(colour.g, colour.b)), 1e-4), 0.5);
+    vec3 front = colour * (1.0 - shines_through), behind = shines_through * colour * mix(vec3(1.0), colour / max(max(colour.r, max(colour.g, colour.b)), 1e-4), 0.5);
     // What the sky hardly reaches lies deep in the crown or the grass, and other leaves are between it and the sun too.
     vec3 from_sun = frame.sunlight.rgb * smoothstep(0.1, 1.0, open) * abs(to_sun) * sunny(place, to_sun < 0.0 ? -normal : normal, abs(to_sun), 1);
     vec3 from_sky = front * around(normal) * open + behind * around(-normal) * open;

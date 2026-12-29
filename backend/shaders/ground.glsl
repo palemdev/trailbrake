@@ -1,7 +1,7 @@
 // The ground of the quality "photo", for surface.glsl: worn, dirty and of more than one colour. tools/photo/ground.py makes the first
 // sheets of `plants`, which this looks at.
 
-const uint WORN_SHEETS = 8u, FLOOR_SHEET = 9u;
+const uint WORN_SHEETS = 8u, FLOOR_SHEET = 9u, GROUND_SHEETS = 12u;
 // How much of the lap each of the eight shows, in m: the road's stretch of them goes round the Falkenbruchring eleven times.
 const float WORN_LONG = 49.728;
 const float WORN_ACROSS = 20.0;
@@ -61,16 +61,45 @@ void wear_kerb(vec3 at, float pixel, inout vec3 colour, inout float rough) {
     rough = mix(rough, 0.85, 0.7 * max(bare, black));
 }
 
+// Where a point of something upright is on it, along and up. A fold in a rail hardly moves it.
+vec2 upright(vec3 at, vec3 normal) {
+    return vec2(abs(normal.x) > abs(normal.y) ? at.y : at.x, at.z);
+}
+
+// How dirty: `runs` that the rain has drawn down, and `patches`.
+vec2 soiled(vec2 on, float pixel) {
+    float runs = grain(on * vec2(1.0, 0.125), 1.0 / 16.0, pixel) + 0.8 * grain(on * vec2(1.0, 0.125) + 17.0, 1.0 / 4.0, pixel);
+    return vec2(runs, grain(on, 2.0, pixel) + 0.5 * grain(on, 1.0 / 2.0, pixel));
+}
+
 // Rails and concrete: rain draws dirt down them, and some rust with it.
-void weather(vec3 at, float pixel, bool is_steel, inout vec3 colour, inout float rough) {
-    float along = at.x + at.y;
-    float runs = grain(vec2(along, at.z * 0.125), 1.0 / 16.0, pixel) + 0.8 * grain(vec2(along, at.z * 0.25), 1.0 / 4.0, pixel);
-    float patches = grain(vec2(along, at.z), 2.0, pixel) + 0.5 * grain(vec2(along, at.z), 1.0 / 2.0, pixel);
-    float dirt = clamp(0.20 + 0.45 * runs + 0.45 * patches, 0.0, 0.8);
+void weather(vec3 at, vec3 normal, float pixel, bool is_steel, inout vec3 colour, inout float rough) {
+    vec2 on = upright(at, normal), by = soiled(on, pixel);
+    float dirt = clamp(0.20 + 0.45 * by.x + 0.45 * by.y, 0.0, 0.8);
     colour = mix(colour * (is_steel ? 0.86 : 0.92), vec3(0.085, 0.075, 0.060), dirt);
     if (is_steel) {
-        float rust = smoothstep(0.52, 0.80, patches + 0.7 * runs + 0.10);
+        float rust = smoothstep(0.52, 0.80, by.y + 0.7 * by.x + 0.10);
         colour = mix(colour, vec3(0.16, 0.070, 0.030), 0.75 * rust);
         rough = mix(rough, 0.9, max(rust, 0.6 * dirt));
     }
+}
+
+// Printed boards, and pictures of people: the sun has bleached them, and what wheels throw up sticks to their lower part.
+vec3 bleached(vec3 at, vec3 normal, float pixel, vec3 colour) {
+    vec2 by = soiled(upright(at, normal), pixel);
+    float grey = dot(colour, vec3(0.30, 0.59, 0.11));
+    colour = mix(vec3(grey), colour, 0.78) * 0.82 + 0.012;
+    return mix(colour, vec3(0.115, 0.100, 0.080), clamp(0.13 + 0.15 * by.x + 0.20 * by.y, 0.0, 0.5));
+}
+
+// Old tyres of a barrier: dust lies on what looks up, and paint has come off.
+void wear_tyre(vec3 at, vec3 normal, float pixel, inout vec3 colour, inout float rough) {
+    vec2 on = upright(at, normal);
+    float fine = grain(on * vec2(1.0, 0.35), 1.0 / 32.0, pixel) + 0.8 * grain(on, 1.0 / 8.0, pixel), wide = grain(on, 1.0, pixel) + 0.6 * grain(on.yx, 4.0, pixel);
+    float is_paint = smoothstep(0.1, 0.3, colour.g);
+    colour = mix(colour * (1.0 + 0.5 * fine), vec3(0.030) * (1.0 + 0.6 * fine), is_paint * smoothstep(0.20, 0.45, 0.7 * fine + 0.4 * wide));
+    colour *= mix(1.0, 0.72, is_paint);
+    float dust = clamp(0.16 + 0.42 * max(normal.z, 0.0) + 0.30 * wide + 0.30 * fine, 0.0, 0.75);
+    colour = mix(colour, vec3(0.125, 0.108, 0.085), dust);
+    rough = mix(rough, 0.95, 0.5 + 0.5 * dust);
 }

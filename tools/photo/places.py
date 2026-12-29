@@ -30,6 +30,36 @@ CLEAR = 8
 # Of the grid on which the land is judged.
 CELL = 2.0
 
+# Beyond, up to so far from the track's walls, there is only what one sees from the air.
+FURTHEST = 420
+
+# What stands behind the walls: where along the track in m, on which side (1 is left), how far behind its wall, how far to both
+# sides no tree stands, and the things: a kind, m along the track and away from it, how it is turned in degrees, and its size.
+UP = 90
+SITES = {
+    "sawmill": (350, 1, 24, 33, [("sawmill", 0, 9, 4), ("logs_a", -21, -4, 6), ("logs_a", -27, -3, 4), ("logs_a", -23, 7, 10, 0.9), ("logs_b", 21, -5, -4), ("boards", 17, 3, 3), ("boards", 23, 4, -2),
+                                 ("boards", 18, 7, 1, 1.1), ("sawdust", -18, 17, 20), ("truck_b", 4, -7, 183), *(("dirt", x, y, 0) for x in range(-30, 31, 12) for y in (-9, 3))]),
+    "pond": (625, -1, 19, 36, [("pond", 0, 0, 0), ("jetty", 5, -13, 6), ("table", 12, -15, 30), ("rock_a", -15, -11.5, 40, 0.6), ("rock_c", -19, -9.5, 100, 0.5), ("rock_b", 20, 9.5, 10, 0.7)]),
+    "house": (880, 1, 21, 20, [("house", 0, 0, -6), ("cordwood", 10.5, 1, 4), ("cordwood", 10.5, 3.2, 4), ("table", -10, -4, 25), ("car", 8.5, -6.5, 80), ("dirt", 6, -9, 0), ("dirt", -6, -9, 0)]),
+    "hide": (1690, 1, 9, 5, [("hide", 0, 0, 12)]),
+    "kilns": (2105, 1, 12, 27, [("kiln", -10, 5, 0), ("kiln", 3, 11, 70, 0.9), ("hut", 14, 5, 25), ("cordwood", -20, 2, 12), ("logs_b", -21, 9, 5), ("cordwood", 7, -2, -4), ("table", 17, -3, 50),
+                                *(("dirt", x, y, 0) for x in (-18, -6, 6, 18) for y in (-2, 10))]),
+    "badgers": (2778, -1, 7, 13, [("rock_a", -4, 2, 20, 1.5), ("rock_b", 1, 4, 80, 1.8), ("rock_c", 5, 1, 140, 1.3), ("rock_a", 8, 5, 200, 1.1), ("rock_c", -8, 5, 300, 1.6), ("rock_b", -2, 7, 10, 1.3)]),
+    "logs": (3000, 1, 11, 34, [*(("logs_a", x, 0, a, s) for x, a, s in ((-28, 3, 1), (-22, -2, 1.1), (-16, 2, 0.95), (-3, -3, 1.05), (3.2, 1, 1), (22, 2, 1.1))),
+                               *(("logs_b", x, 8, a, 1.1) for x, a in ((-25, 4), (-18, -3), (-10, 1), (4, 0), (12, 3))), ("truck_c", 13, -2, 172), ("boards", 29, 2, 8),
+                               *(("dirt", x, y, 0) for x in range(-30, 31, 12) for y in (-2, 10))]),
+    "quarry": (3165, 1, 24, 36, [("cliff", -20, 10, -8), ("cliff", -8, 13, 6, 1.15), ("cliff", 5, 13, -4, 1.05), ("cliff", 17, 10, 14, 1.1), ("cliff", 27, 6, 40), ("gravel", -14, -4, 30), ("gravel", 8, -1, 100, 0.8),
+                                 ("rock_a", 0, -5, 70, 1.4), ("rock_b", 18, -5, 20, 1.6), ("rock_c", -24, -8, 200, 1.5), ("rock_a", 24, -7, 260, 1.1), *(("dirt", x, y, 0) for x in range(-30, 31, 12) for y in (-9, 3))]),
+    "paddock": (62, -1, 48, 78, [*(("yard", x, y, 0) for x in range(-72, 73, 12) for y in (-12, 0, 12)),
+                                 *(("truck_" + "abcab"[i % 5], -66 + 13.5 * i, 6 + 0.6 * (i % 2), UP + i % 3 - 1) for i in range(11)),
+                                 *(("tent" + ("_b" if i % 3 == 1 else ""), -59.5 + 13.5 * i, 1 + i % 2, i % 4 - 1) for i in range(10)),
+                                 *(("car", -58 + 9.7 * i, -11.5 + 0.4 * (i % 3), UP + 5 * (i % 3) - 5) for i in range(12)),
+                                 *(("table", -61 + 27 * i, -4, 20 * i) for i in range(5)), *(("barrel", -54.5 + 27 * i + 0.7 * k, 5 + 0.2 * k, 50 * k) for i in range(4) for k in range(3)),
+                                 *(("tyres", -46 + 27 * i + 0.68 * k, 4.5, 40 * k) for i in range(4) for k in range(4))]),
+}
+# Beside each marshals' post, behind the wall.
+POST = [("cabinet", 5.0, 1.0, 180), ("tyres", 6.2, 1.0, 10), ("tyres", 6.9, 1.15, 80), ("block", 9.0, 1.1, 3), ("block", 10.9, 1.2, -4), ("barrel", 4.1, 1.3, 0)]
+
 rng = np.random.default_rng(3)
 length = float((EXPORT / "groove.txt").read_text().split()[0])
 road = np.loadtxt(EXPORT / "road.txt")
@@ -95,6 +125,30 @@ for number, (start, *eye) in enumerate(posts):
         steps = np.linspace(0, 1, int(np.hypot(*(to - eye[:2]))) + 2)[:, None]
         sight[cell_of(np.array(eye[:2]) * (1 - steps) + to * steps)] = True
 depth = np.minimum(depth, distance_transform_edt(~sight) * CELL - 5)
+
+
+def beside(d, side, back):
+    """A place so far behind the wall, and the ways along the wall and away from it."""
+    d = int(d) % len(road)
+    wall = road[d, 10 if side > 0 else 11]
+    away = side * left[d]
+    return middle[d] + away * ((wall if wall < 90 else road[d, 8 if side > 0 else 9] + 14) + back), np.array([away[1], -away[0]]), away
+
+
+built = np.zeros(shape, bool)
+reach = {"thing_sawmill": 14, "thing_pond": 30, "thing_yard": 8, "thing_dirt": 6, "thing_cliff": 7, "thing_truck": 8, "thing_house": 8, "thing_gravel": 7}
+stands = []
+for d, side, back, wide, parts in SITES.values():
+    centre, along, away = beside(d, side, back)
+    for name, x, y, turn, *size in parts:
+        stands.append((names.index("thing_" + name), *(centre + along * x + away * y), np.arctan2(along[1], along[0]) + np.radians(turn), size[0] if size else 1.0))
+        far = next((far for word, far in reach.items() if ("thing_" + name).startswith(word)), 3)
+        built |= np.hypot(*np.moveaxis(grid - stands[-1][1:3], -1, 0)) < far
+    # From the track one looks at all of it.
+    x, y = (grid - centre) @ along, (grid - centre) @ away
+    built |= (np.abs(x) < wide * np.clip(1 + 0.012 * y, 0.8, 1.1)) & (y > -back - 4) & (y < 0)
+from_built = distance_transform_edt(~built) * CELL
+depth = np.minimum(depth, from_built - 3)
 # From the edge that this gives, inwards, and outwards below 0.
 is_forest = depth > 0
 depth = np.where(is_forest, distance_transform_edt(is_forest), -distance_transform_edt(~is_forest)) * CELL
@@ -156,6 +210,34 @@ for i, j in on_line:
 walls = np.array(walls)
 walls = rows(rng.choice(WALLS, len(walls)), walls[:, :2], rng.uniform(0.74, 0.92, len(walls)), 0.3, walls[:, 2], (0.9, 1.05))
 
+# ---- What isn't a plant
+
+for d, side in np.loadtxt(EXPORT / "marshals.txt", ndmin=2):
+    for name, x, back, turn in POST:
+        foot, along, _ = beside(d + x * side, side, back)
+        stands.append((names.index("thing_" + name), *foot, np.arctan2(along[1], along[0]) + np.radians(turn), 1.0))
+stands = np.array(stands)
+is_floor = np.isin(stands[:, 0], [names.index("thing_yard"), names.index("thing_dirt")])
+stands = rows(stands[:, 0], stands[:, 1:3], stands[:, 4], np.where(is_floor, np.where(stands[:, 0] == names.index("thing_yard"), -0.06, -0.02), 0.02), stands[:, 3], (0.97, 1.03))
+# Reeds round the pond, but not before its jetty.
+centre, along, away = beside(*SITES["pond"][:3])
+turn = rng.uniform(0, 2 * np.pi, 190)
+turn = turn[(np.sin(3 * turn + 0.5) > -0.35) & (np.abs(turn - 4.95) > 0.22)]
+r = (1 + 0.10 * np.sin(2 * turn + 1) + 0.07 * np.sin(3 * turn + 0.4) + 0.03 * np.sin(7 * turn)) * rng.uniform(0.88, 1.05, len(turn))
+reeds = centre + (24 * r * np.cos(turn))[:, None] * along + (11 * r * np.sin(turn))[:, None] * away
+reeds = rows(names.index("reeds"), reeds, rng.uniform(0.8, 1.3, len(reeds)), -0.32)
+
+# ---- The forest behind the walls, for whoever looks from above
+
+wide = FURTHEST - 190
+n = np.ceil((high - low + 2 * wide) / 15).astype(int)
+spots = np.stack(np.meshgrid(*(np.arange(k) for k in n), indexing="ij"), -1).reshape(-1, 2) * 15.0 + low - wide + rng.uniform(-2.5, 2.5, (n.prod(), 2))
+back = past_walls(spots)[0]
+is_in = np.all((spots > low) & (spots < high), 1)
+clear = distance_transform_edt(depth > WALL)[cell_of(spots)] * CELL
+spots = spots[(back < FURTHEST - 60 * rng.random(len(spots))) & np.where(is_in & (back < DEEPEST - 9), clear > 9, back > 60)]
+canopy = rows(rng.choice([i for i, name in enumerate(names) if name.startswith("canopy_")], len(spots)), spots, rng.uniform(0.85, 1.1, len(spots)), 0.3, bright=(0.8, 1.05))
+
 # ---- Undergrowth
 
 spots = scattered(2.3)
@@ -216,12 +298,12 @@ for d in range(len(road)):
 # ---- What was there before, outside of the new forest: by a chapel, or a farm
 old = np.loadtxt(EXPORT / "trees.txt")
 old = old[(depth[cell_of(old[:, 1:3])] < -6) & (behind[cell_of(old[:, 1:3])] > 4) & (old[:, 0] < 8)]
-old = old[distance_transform_edt(~sight)[cell_of(old[:, 1:3])] * CELL > 5]
+old = old[(distance_transform_edt(~sight)[cell_of(old[:, 1:3])] * CELL > 5) & (from_built[cell_of(old[:, 1:3])] > 3)]
 kind = np.where(old[:, 0] < 2, rng.choice(FIRS, len(old)), np.where(old[:, 0] < 4, rng.choice(PINES, len(old)), rng.choice(BROAD, len(old))))
 kept = np.column_stack([kind, old[:, 1:6], rng.uniform(0.85, 1.12, len(old)), np.zeros(len(old))])
 
 # The third number says that no tree of the other qualities stays.
-parts = {"trees": trees, "edge": edge, "walls": walls, "under": under, "litter": litter, "lawn": np.array(lawn), "long": np.array(long), "kept": kept}
+parts = {"trees": trees, "edge": edge, "walls": walls, "under": under, "litter": litter, "lawn": np.array(lawn), "long": np.array(long), "kept": kept, "things": stands, "reeds": reeds, "canopy": canopy}
 np.concatenate([[(-1, length, 1, 0, 0, 0, 0, 0)], *parts.values()]).astype("<f4").tofile(OUT / "plants.places")
 print(", ".join(f"{len(part)} {name}" for name, part in parts.items()))
 

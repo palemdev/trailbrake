@@ -42,7 +42,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | Triple screens, as an experiment | True, and in the download. Nobody has tried it on three real monitors. |
 | VR, as an experiment, tried with a Quest 3 on Linux | True, and in the download ([VR.md](VR.md)). Nobody has tried it on Windows. |
 | Broadcasting: every camera, graphics, and a place on the server | True, and in the download |
-| An RTX 3080 needs 1 to 3.5 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 3.3 ms in the median, by place |
+| An RTX 3080 needs 1 to 3 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 2.6 ms in the median, by place, on `8605e007` |
 | "Join the Discord" | True. The bot made the invitation, so it names nobody, and it never expires. |
 | One can drive in the browser | Online, see [BROWSER.md](BROWSER.md). Tried with NVIDIA cards and an Apple chip only, and the page says that it is an experiment. |
 | It runs on Windows | True. It was tried on a real PC on 2026-12-27. |

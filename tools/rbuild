@@ -47,6 +47,7 @@ import ctypes
 import fcntl
 import hashlib
 import json
+import math
 import os
 import resource
 import shutil
@@ -412,6 +413,26 @@ def drop_old_states():
     for note in (HOME / "dev").glob("*/worktree"):
         if not Path(note.read_text()).is_dir():
             shutil.rmtree(note.parent, ignore_errors=True)
+
+
+def check_disk_space():
+    """Warns once to stderr when free space on HOME's filesystem drops below threshold (never fails a build)."""
+    raw = os.environ.get("RBUILD_LOW_DISK_GB", "15")
+    try:
+        threshold = float(raw)
+        if not math.isfinite(threshold):
+            threshold = 15.0
+    except ValueError:
+        threshold = 15.0
+    if threshold <= 0:
+        return
+    try:
+        st = os.statvfs(HOME)
+        free_gb = (st.f_bavail * st.f_frsize) / (1024 ** 3)
+        if free_gb < threshold:
+            say("warning: only %.1f GB free on %s (consider `tools/cleanup-merged`)" % (free_gb, HOME))
+    except OSError:
+        pass
 
 
 class Job:
@@ -850,6 +871,7 @@ def main():
         signal.signal(number, interrupted)
 
     drop_old_states()
+    check_disk_space()
     if words[0] == "quick":
         return quick(worktree, folder, words[1:])
     if words[0] in ("clean", "shutdown"):

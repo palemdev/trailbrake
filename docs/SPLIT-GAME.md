@@ -206,7 +206,7 @@ The stack has these states, which today are spread over `stack`, `is_waiting` an
 
 **Then the second proof can go:** remove `rattle_test` from `game/BUILD.bazel`, since a test target without tests doesn't build. `tools/check_packages.py` then refuses `cfg(test)`, `#[test]` and a `rattle_test` for `game`, and says in which packages the test belongs. Without that, it would say "has tests, but no rattle_test", and the next agent would add one. A single test there brings back 3 GB and 10 to 25 s in each build. The check takes milliseconds.
 
-**And the reservation goes down to 4,500.** It lets one other crate's contracts run beside the verdict, which takes 3.9 GB, but not two. No proof runs beside it anyway since `TREE_STEPS_MB` is 7,000.
+**And the reservation goes down to 4,500.** It lets one other crate's contracts run beside the verdict, which takes 3.9 GB, but not two. No proof runs beside it anyway since `TREE_STEPS_MB` is 7,000. (Since 2026-12-29 a tree has 12 GB and does two proofs at a time: see [S0](spikes/S0.md).)
 
 ## 5. How to measure it, and when to stop
 
@@ -230,7 +230,7 @@ If a step brings less than half of what the table says, stop and find out why be
 - **`options` with `script`, and `recording`,** as two more crates: about 0.3 GB.
 - **A package for the picture,** `game/stage`, with `painter`, `loading`, `picture`, `stage`, `looks`, `measure`, `statistics`, `sound`, `rumble` and `wheel`: about 0.5 GB. It would need the backend, and so a change of the rule in section 5 of [PLAN.md](PLAN.md). `stage.rs` also uses `play::scene_of`, which would have to move with it. The verdict would assume the same functions as today. I don't recommend it now, since it saves 3 to 5 s.
 
-**The next limit is the verdict.** Its 3.9 GB grow with the whole program, and in a tree there are 5.3 GB. When it reaches 4.8 GB, `TREE_MB` in `tools/rbuild` has to be measured anew.
+**The next limit is the verdict.** Its 3.9 GB grow with the whole program, and in a tree there are 5.3 GB. When it reaches 4.8 GB, `TREE_MB` in `tools/rbuild` has to be measured anew. (Since 2026-12-29 a tree has 12 GB and does two proofs at a time: see [S0](spikes/S0.md).)
 
 **For everyday work,** `tools/rbuild run //game:game.dev` and the `.dev` of each new crate recheck only what has changed, without a verdict. How long that takes for `game` isn't measured. Whoever does step 1 measures it, and writes it into CONVENTIONS.md if it helps.
 

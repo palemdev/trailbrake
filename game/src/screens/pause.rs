@@ -28,6 +28,7 @@ const SLOWER: Id = 15;
 const AGENT: Id = 16;
 const END_QUALIFYING: Id = 17;
 const END_RACE: Id = 18;
+const END_PART: Id = 19;
 /// What the two change at the start of an exercise, in m/s: 5 km/h, or 3 mph.
 const STEPS: [f64; 2] = [5.0 / KMH_PER_M_S, 3.0 * 1.609344 / KMH_PER_M_S];
 
@@ -70,9 +71,12 @@ impl Pause {
         items.extend([
             setups::entry(SETUP, game),
             Item::button(SETTINGS, "Settings"),
-            Item::button(START_SCREEN, "Start screen").with_help("Ends this drive."),
+            Item::button(START_SCREEN, "Start screen").with_help(leaving(game)),
             Item::button(QUIT, "Quit"),
         ]);
+        if game.is_in_practice() {
+            items.insert(3, Item::button(END_PART, "End practice").with_help("Back to the weekend. You can come back until qualifying begins."));
+        }
         add_force(&mut items, game);
         items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
         if game.laps.has_track() {
@@ -82,7 +86,7 @@ impl Pause {
             subtitle: game.title(),
             is_sudden: self.is_sudden,
             back: Some(String::from("Continue")),
-            ..side("Paused", items)
+            ..side(if game.is_in_practice() { "Practice paused" } else { "Paused" }, items)
         }
     }
 
@@ -148,9 +152,12 @@ impl Pause {
             attempts::entry(ATTEMPTS),
             Item { why_not, ..setups::entry(SETUP, game) },
             Item::button(SETTINGS, "Settings").with_help("The driving aids count again after the exercise."),
-            Item::button(START_SCREEN, "Start screen").with_help("Ends this drive."),
+            Item::button(START_SCREEN, "Start screen").with_help(leaving(game)),
             Item::button(QUIT, "Quit"),
         ];
+        if game.is_in_practice() {
+            items.insert(6, Item::button(END_PART, "End practice").with_help("Back to the weekend. The exercise ends too."));
+        }
         add_force(&mut items, game);
         if let Some(told) = game.agents_present() {
             items.push(Item::heading(&told.title));
@@ -212,6 +219,11 @@ impl Pause {
 
 const FASTER_HELP: &str = "From the next attempt on. The computer drives up to the start, and its drive is the first ghost.";
 
+/// What the way to the start screen ends, for whoever drives alone.
+fn leaving(game: &Game) -> &'static str {
+    if game.is_in_practice() { "Ends the race weekend." } else { "Ends this drive." }
+}
+
 fn is_mph(game: &Game) -> bool {
     game.settings.present().choice(Setting::SpeedUnit) == 1
 }
@@ -239,7 +251,7 @@ pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
             _ => Step::Weekend,
         },
         Answer::Chosen(END_RACE) if game.is_race_on() => Step::Open(Screen::EndRace(end_race::Next::Weekend)),
-        Answer::Chosen(END_RACE) => Step::Weekend,
+        Answer::Chosen(END_RACE | END_PART) => Step::Weekend,
         Answer::Chosen(FORCE) => {
             game.wheel.unlock(&game.session);
             Step::Stay

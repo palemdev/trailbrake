@@ -8,7 +8,7 @@ A sim racing game with its own engine and physics, written in [Rattle](https://g
 
 **Status:** an early test version, with three cars, from an open roadster to a GT3, and three tracks: the Falkenbruchring, the hilly Rabenkamm and the Möwenkai, a street circuit. The first three milestones are done: the test of Rattle (M0), the first drive with the real car, the track and their feel (M1), and ghosts, menus, car setup, tyre heat and a new look (M2). [docs/PLAN.md](docs/PLAN.md) has the plan and what comes next, and [docs/CONVENTIONS.md](docs/CONVENTIONS.md) tells how the code is laid out.
 
-**Races against computer opponents (M4) are in `main`.** They were made on a Mac, and since 2026-12-26 they are proved and tested on Linux too, and the Windows version is tested under Wine. How they race on a real Windows PC is for the testers to say.
+**Races against computer opponents (M4) are in `main`.** They were made on a Mac, and since 2026-12-26 they are proved and tested on Linux too, and the Windows version is tested under Wine. How they race on a real Windows PC is for the testers to say. A race weekend adds practice and qualifying, which decides where one starts.
 
 **Steering wheels with force feedback (M3) are in `main` as an experiment.** Nobody has tried them with a real wheel: a made-up one stands in for it in the tests. The memory safety is proved, but not yet that the limiter of the force keeps its limits. "Owed on the Linux PC" in [docs/M3-WHEELS.md](docs/M3-WHEELS.md) says what is still to be done. **A strong wheel can hurt your hands, so read [docs/WHEEL-TEST.md](docs/WHEEL-TEST.md) before you connect one.** Without its setup in the game, a wheel gets no force.
 

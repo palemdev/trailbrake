@@ -116,7 +116,14 @@ fn entry(place: u8, random: &mut Random) -> Entry {
         best_sectors: splits(random),
         timed: random.next() as u32,
         ruling: if random.is_heads() { Some(Ruling { tick: random.below(1 << 30), gained: random.next() as u32 }) } else { None },
-        fate: [Fate::None, Fate::Racing, Fate::Finished { ticks, laps: 5 }, Fate::Out][random.below(4) as usize],
+        fate: [Fate::None, Fate::Racing, Fate::Finished { ticks, laps: 5 }, Fate::Out, Fate::Disqualified][random.below(5) as usize],
+        penalty: random.next() as u32,
+        points: random.next() as u32,
+        contact: random.is_heads().then(|| Contact {
+            tick: random.below(1 << 30),
+            other: random.below(MOST_PLAYERS as u64) as u8,
+            points: random.next() as u8,
+        }),
     }
 }
 
@@ -129,7 +136,7 @@ fn board(random: &mut Random, count: usize) -> Board {
         go_at: random.below(1 << 40),
         laps: random.below(100) as u32,
         has_contact: random.is_heads(),
-        has_rules: random.is_heads(),
+        level: [Level::Off, Level::Warnings, Level::Penalties][random.below(3) as usize],
         has_qualifying: random.is_heads(),
         casters: random.below(5) as u8,
         players: (0..count).map(|place| entry(place as u8, random)).collect(),
@@ -180,6 +187,7 @@ fn rules(random: &mut Random) -> Rules {
         flag: [Flag::None, Flag::Blue, Flag::Yellow { ahead: 10.0 * random.below(31) as f64 }][random.below(3) as usize],
         is_wrong_way: random.is_heads(),
         outing: [Outing::None, Outing::Off, Outing::Back { since: ticks }, Outing::Cleared { at: ticks }][random.below(4) as usize],
+        can_be_passed: random.is_heads(),
     }
 }
 

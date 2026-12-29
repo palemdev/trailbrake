@@ -4,7 +4,7 @@
 //! fails, the game says so once, this drive goes on without a recording, and the next one tries again. A game that ends
 //! early leaves a good recording that lacks a second at most.
 
-use crate::complain;
+use content::complain;
 use replay::{CarFile, Header, Recorder, TrackFile};
 use race::Order;
 use racecraft::Contest;

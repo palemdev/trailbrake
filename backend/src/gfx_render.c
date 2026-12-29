@@ -93,6 +93,7 @@ static void block_fill(TbContext *context, TbView view, const TbLight *light, co
     block.pool_place[3] = light->stars;
     block.inside[0] = light->inside;
     block.inside[1] = has_photographed_sky(light) ? 1.0f : 0.0f;
+    memcpy(block.rain, light->rain, sizeof block.rain);
     memcpy(block.maps, light->maps, sizeof block.maps);
     memcpy(block.cars, light->cars, sizeof block.cars);
     for (uint32_t i = 0; i < TB_DARK_CARS; i++) {

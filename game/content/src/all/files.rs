@@ -44,7 +44,7 @@ pub fn read_car(path: &str, models: &Models, weather: Weather) -> Result<NewCar,
 pub fn read_bare_car(path: &str, weather: Weather) -> Result<BareCar, String> {
     let (car, text) = parsed("car", path, car_file::parse_car)?;
     let car = car.for_weather(weather);
-    let info = sim::info(&car);
+    let info = sim::info_in(&car, weather);
     Ok(BareCar { car, number: laps::number_of_car(&text, weather), file: CarFile::new(&text), text, info })
 }
 

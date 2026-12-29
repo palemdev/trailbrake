@@ -1,9 +1,13 @@
-//! Pieces of smoke and dust, each of which grows, slows down, thins out and is gone.
+//! Pieces of smoke, dust and spray, each of which grows, slows down, thins out and is gone.
 
 use math::{clamp, smooth_step, vec3, Vec3};
 
 /// There are never more. The oldest one goes first.
 const MOST: usize = 480;
+/// The same for spray, which each car makes all the time. So much comes from twenty of them.
+const MOST_SPRAY: usize = 960;
+/// How much of what is behind it the thickest piece of spray hides.
+const THICKEST_SPRAY: f64 = 0.5;
 /// How soon the air has stopped a piece, in s.
 const STOPS: f64 = 0.35;
 
@@ -15,6 +19,8 @@ pub enum Kind {
     Dust,
     /// From a gravel trap: paler, and more of it.
     Gravel,
+    /// Of water.
+    Spray,
 }
 
 /// A piece as it began.
@@ -53,6 +59,7 @@ impl Kind {
             Kind::Smoke => 2.2,
             Kind::Dust => 1.6,
             Kind::Gravel => 2.4,
+            Kind::Spray => 1.9,
         }
     }
 
@@ -62,7 +69,13 @@ impl Kind {
             Kind::Smoke => (0.28, 2.1),
             Kind::Dust => (0.30, 1.6),
             Kind::Gravel => (0.35, 2.3),
+            Kind::Spray => (0.45, 2.5),
         }
+    }
+
+    /// How fast it goes up on average, in m/s.
+    fn rises(self) -> f64 {
+        if self == Kind::Spray { 0.8 } else { 0.35 }
     }
 }
 
@@ -78,12 +91,13 @@ impl Puff {
         // It bursts out and then spreads slowly.
         let radius = small + (large - small) * age.sqrt() * (0.8 + 0.4 * self.chance);
         let gone = self.velocity * (STOPS * (1.0 - (-seconds / STOPS).exp()));
-        let rises = 0.35 * seconds * (0.5 + self.chance);
+        let rises = self.kind.rises() * seconds * (0.5 + self.chance);
+        let most = if self.kind == Kind::Spray { THICKEST_SPRAY } else { 1.0 };
         Seen {
             kind: self.kind,
             middle: self.place + gone + vec3(0.0, 0.0, 0.55 * radius + rises),
             radius,
-            thick: self.thick * smooth_step(0.0, 0.04, age) * (1.0 - age) * (1.0 - age),
+            thick: most * self.thick * smooth_step(0.0, 0.04, age) * (1.0 - age) * (1.0 - age),
             ground: self.place.z,
             chance: self.chance,
         }
@@ -111,10 +125,11 @@ impl Puffs {
         if !(puff.place.is_finite() && puff.velocity.is_finite()) {
             return;
         }
-        if self.all.len() < MOST {
+        let most = if puff.kind == Kind::Spray { MOST_SPRAY } else { MOST };
+        if self.all.len() < most {
             self.all.push(puff);
         } else {
-            self.next %= MOST;
+            self.next %= self.all.len();
             self.all[self.next] = puff;
             self.next += 1;
         }

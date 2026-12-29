@@ -1,6 +1,6 @@
 # Incident points, the black flag, and other judges
 
-Status: a plan of 2026-12-28, checked against the code by a fresh reviewer, whose findings are worked in. The owner agreed to it that day, with the decisions in section 8. Step 1 is built: `races points` counts from outside. Step 2 is built too, so a race alone in the game has the points and the black flag, and waits for the owner's three test drives. It builds on [RACE-RULES.md](RACE-RULES.md), whose judge, flags, see-through cars and seconds stay as they are.
+Status: a plan of 2026-12-28, checked against the code by a fresh reviewer, whose findings are worked in. The owner agreed to it that day, with the decisions in section 8. Step 1 is built: `races points` counts from outside. Step 2 is built too, so a race alone in the game has the points and the black flag. The owner called it fine on 2026-12-28. Step 3 brings them to servers since 2026-12-29, and lacks an evening with friends. It builds on [RACE-RULES.md](RACE-RULES.md), whose judge, flags, see-through cars and seconds stay as they are.
 
 ## Overview
 
@@ -222,7 +222,7 @@ By the prices of Anthropic's models on 2026-12-10. The 10,000 tokens for case an
 |---|---|---|
 | 1. Count, from outside | Incidents and the table in `sim/stewards`, and `races points`, which watches races as `races judge` does. No race uses it, so `RULES` and `JUDGE` stay. | Each row of section 2 has a test just below and just above its limit. In a fixed set of races, no driver of the computer reaches the limit. The trials say how often the exception for a hit from behind would go to the wrong car. **Done on 2026-12-28:** the 20 races and the owner's last one give the same points as the throwaway counter, 8 at most for an opponent. |
 | 2. Alone in the game. **Test version** | The race takes the points in: panel, notices, black flag, results, "Warnings" and "Penalties" | The owner has driven three races, one of them badly on purpose, and says whether the points were right |
-| 3. On servers. **Test version** | `rules = penalties` with points, seconds and the black flag; the board; a line in the log for each contact | On the made-up net with 150 ms and lost packets, all players get the same, and two cars that lean on each other in a bend get no points. An evening with friends. |
+| 3. On servers. **Test version** | `rules = penalties` with points, seconds and the black flag; the board; a line in the log for each contact | On the made-up net with 150 ms and lost packets, all players get the same, and two cars that lean on each other in a bend get no points. An evening with friends. **Built on 2026-12-29,** see "What step 3 found". |
 | 4. Cases | One number for a contact and both its cars, and what else happened within the 3 s, since a verdict of 0 for the contact has to leave the points of the spin after it. The way in for verdicts, the folder, a case from each trial of `races judge`, some trials with contact from the side, the simple rule with pedals, and a page with the owner's contacts | A verdict written by hand reaches the race. A late one, a damaged one and one for a closed contact change nothing. The rule's result in the table of section 6. |
 | 5. The exam | The script, `judge.md`, and the exam with Opus, Sonnet and Haiku. **It costs about $60 once, so it needs the owner's yes.** | The table of section 6 is filled in. The owner decides whether it goes on. |
 | 6. An AI on a server | First `watch`: its verdicts go into the log and change nothing. Then `points`, then `black_flag`. | Over a few evenings the owner agrees with it in 9 of 10 cases |
@@ -251,10 +251,18 @@ By the prices of Anthropic's models on 2026-12-10. The 10,000 tokens for case an
 | Points for what somebody else did | They cost nothing until the limit, and it grows with the race. One other car can bring at most half of it. |
 | Whoever rams only one person isn't stopped by that alone, because of the cap | They mostly spin or leave the road too, which counts in full. An outside judge isn't held by the cap. |
 | Two strangers ram somebody together | Not solved by the table. The outside judge or a person has to. |
-| Over a slow connection a contact is harder on the server than it looked | Step 3 measures it. If it matters, light contact ends at 3 m/s on servers. |
+| Over a slow connection a contact is harder on the server than it looked | Not in step 3's measurement on the made-up net. The log has the speed of each, so an evening with friends shows it. |
 | The black flag annoys more than it helps, alone against the computer | "Warnings" counts without it. The owner tries it before anybody else. |
 | An AI says something else each time, or judges wrongly | The exam, then watching, then small steps. The table is always there. |
 | The maker of a model changes it | The script names one model, and the exam is run again before another |
+
+### What step 3 found
+
+- **`rules = penalties` in `server.txt`** has the points, the seconds and the black flag. `warnings` stays the usual setting, and shows the points.
+- **Leaning costs nothing.** On the made-up net, two cars leaned on each other for a minute through the bends, at 15 and 20 m/s, with 20 ms and with 150 ms to the server and back. Neither got a point. When they swerved into each other, the first blow had 1.8 to 2.3 m/s, 2 points for each, and was as hard with 150 ms as with 20. So light contact ends at 1.5 m/s on servers too.
+- **The server sends each player's points, seconds and last contact with the board,** and the game works out the limit from the laps. News say whether one's place can still change.
+- **The results wait for a driver of the computer who can still win by a player's seconds.** Until then people keep their cars. If all people are out, the race ends after 3 s, wherever the computer's drivers are.
+- **Whoever has the black flag watches the others** from when their car is gone, unlike alone in the game.
 
 ## 8. Decided by the owner on 2026-12-28
 

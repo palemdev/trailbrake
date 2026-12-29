@@ -8,6 +8,7 @@ mod arrange;
 mod attempts;
 mod display;
 mod end_race;
+mod first;
 mod graphics;
 mod graphics_test;
 mod headset;
@@ -49,6 +50,11 @@ const BEHIND_QUESTION: f64 = 0.65;
 pub enum Screen {
     Start(start::Start),
     Pause(pause::Pause),
+    /// A new player's first drive, before it begins and at its end.
+    First(first::First),
+    FirstOver,
+    /// What it explains just now.
+    FirstCard,
     /// Whom to drive with.
     Multiplayer,
     /// On the way to a server, or after the connection has ended.
@@ -148,6 +154,7 @@ impl Screen {
     fn pass(&mut self, game: &mut Game, frame_time: f64) -> Step {
         match self {
             Screen::Start(start) => start.pass(game),
+            Screen::First(first) => first.pass(game),
             Screen::Sample(sample) => sample.pass(game, frame_time),
             Screen::Player(player) => {
                 if let Some(name) = player.put_off().map(String::from) {
@@ -179,7 +186,11 @@ impl Screen {
     fn page(&self, game: &Game) -> Page {
         match self {
             Screen::Start(start) => start.page(game),
+            Screen::Pause(pause) if game.is_first_drive() => first::paused(pause.is_sudden, game),
             Screen::Pause(pause) => pause.page(game),
+            Screen::First(first) => first.page(game),
+            Screen::FirstOver => first::over(game),
+            Screen::FirstCard => first::card(game),
             Screen::Multiplayer => multiplayer::page(game),
             Screen::Connecting => online::connecting(game),
             Screen::Settings(sheet) => settings::page(sheet, game),
@@ -210,7 +221,11 @@ impl Screen {
     fn answer(&mut self, answer: &Answer, game: &mut Game) -> Step {
         match self {
             Screen::Start(start) => start.answer(answer, game),
+            Screen::Pause(_) if game.is_first_drive() => first::answer_pause(answer, game),
             Screen::Pause(_) => pause::answer(answer, game),
+            Screen::First(first) => first.answer(answer, game),
+            Screen::FirstOver => first::answer_over(answer, game),
+            Screen::FirstCard => first::answer_card(answer, game),
             Screen::Multiplayer => multiplayer::answer(answer, game),
             Screen::Connecting => online::answer_connecting(answer, game),
             Screen::Settings(sheet) => settings::answer(sheet, answer, game),
@@ -339,6 +354,23 @@ impl Pages {
         self.stack.menu.open(Some(start::Start::FOCUS));
     }
 
+    /// For a new player, above the start screen.
+    pub fn open_first_drive(&mut self) {
+        self.open(Screen::First(first::First::new()));
+    }
+
+    /// Opens what the first drive has to explain, and the page at its end once.
+    pub fn notice_first(&mut self, game: &mut Game) {
+        if self.is_open() {
+            return;
+        }
+        if game.wants_first_card() {
+            self.open(Screen::FirstCard);
+        } else if game.takes_first_end() {
+            self.open(Screen::FirstOver);
+        }
+    }
+
     /// Ends what is being driven of the weekend.
     pub fn open_weekend(&mut self, is_sudden: bool, game: &mut Game) {
         game.end_part();
@@ -380,9 +412,9 @@ impl Pages {
         self.stack.first().is_some_and(|screen| matches!(screen, Screen::Start(_)))
     }
 
-    /// Whether it is open with no other page above it.
+    /// Whether it is open with no other page above it, or with that of the first drive, which has a car and a track too.
     pub fn is_at_start(&self) -> bool {
-        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Start(_)))
+        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Start(_) | Screen::First(_)))
     }
 
     /// Whether the car is seen from the front: on the start screen and between the parts of a weekend, and on the pages above

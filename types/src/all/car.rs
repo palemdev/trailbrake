@@ -175,6 +175,8 @@ pub struct CarInfo {
     /// the square of the speed adds to it.
     pub locking_pedal: f64,
     pub locking_pedal_by_square: f64,
+    /// How much of all that is left in the weather that the car is out in.
+    pub grip_left: GripLeft,
     /// Of the engine in rad/s.
     pub idle_speed: f64,
     /// Fuel is cut above this engine speed in rad/s.
@@ -219,6 +221,33 @@ impl CarInfo {
     /// From axle to axle in m.
     pub fn wheelbase(&self) -> f64 {
         self.front.position - self.rear.position
+    }
+}
+
+/// The share of its grip on dry asphalt that a car has on the road of this weather, by its speed. Pools aren't in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GripLeft {
+    /// At 0, `GripLeft::STEP`, twice that and so on.
+    pub shares: [f64; 11],
+}
+
+impl GripLeft {
+    /// In m/s. At the last speed even a racing car is on its way off the road.
+    pub const STEP: f64 = 10.0;
+    /// In the dry.
+    pub const ALL: GripLeft = GripLeft { shares: [1.0; 11] };
+
+    /// At a speed in m/s. One that is too fast counts as the last one, and so does one that isn't a number, since the
+    /// share there is the careful one.
+    pub fn at(&self, speed: f64) -> f64 {
+        let last = self.shares.len() - 1;
+        let place = speed.abs() / GripLeft::STEP;
+        if !(place < last as f64) {
+            return self.shares[last];
+        }
+        let before = place as usize;
+        let (from, to) = (self.shares[before], self.shares[before + 1]);
+        from + (to - from) * (place - before as f64)
     }
 }
 

@@ -5,8 +5,8 @@ use math::{clamp, vec3};
 use sim::Car;
 use tb_types::{Blow, Road, SurfaceKind, RPM_PER_RAD_S};
 
-pub const NAMES: [&str; 17] = [
-    "idle", "gears", "lift", "limiter", "steady", "sweep", "corner", "lockup", "launch", "kerb", "smooth", "ribs", "crash", "pause", "start", "drive", "cruise",
+pub const NAMES: [&str; 18] = [
+    "idle", "gears", "lift", "limiter", "steady", "sweep", "corner", "lockup", "launch", "kerb", "smooth", "ribs", "crash", "pause", "start", "drive", "cruise", "rain",
 ];
 
 pub fn run(name: &str, car: &Car, take: &mut Take) {
@@ -28,6 +28,7 @@ pub fn run(name: &str, car: &Car, take: &mut Take) {
         "start" => start(car, take),
         "drive" => drive(car, take),
         "cruise" => cruise(car, take),
+        "rain" => rain(car, take),
         _ => {}
     }
 }
@@ -93,6 +94,19 @@ fn steady(car: &Car, take: &mut Take) {
             take.play(Some(&shot), 1.0 / 60.0);
         }
     }
+}
+
+/// In the rain at 0, 50, 100, and 180 km/h, with a pool in the last one, and then through the corner of `corner`.
+fn rain(car: &Car, take: &mut Take) {
+    take.set_wet(0.5, 1.0);
+    for (speed, gear) in [(0.0, 0), (14.0, 2), (28.0, 3), (50.0, 5)] {
+        let mut stage = Stage::new(car, FLAT, speed, gear);
+        for part in 0..3 {
+            take.set_wet(if speed == 50.0 && part == 1 { 2.5 } else { 0.5 }, 1.0);
+            stage.run(take, if part == 1 { 0.6 } else { 2.0 }, |s, _| s.hold(speed));
+        }
+    }
+    corner(car, take);
 }
 
 /// From 900 to 7500 rpm and back in 40 s: up at full load, down without any. For `orders.py`.

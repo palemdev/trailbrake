@@ -228,6 +228,32 @@ mod tests {
     use driver::{Course, PractisedLine, Station};
     use track::Centre;
 
+    /// What the picture shows of the tow is what a car has of it, for the real one behind another.
+    #[test]
+    fn the_air_in_the_picture_is_the_tow_of_the_physics() {
+        let car = car_file::parse_car(include_str!("shipped/gt3.car")).unwrap();
+        let info = sim::info(&car);
+        let cars = [car.clone(), car.clone()];
+        let mut together = sim::Together::new(2);
+        let mut most = 0.0_f64;
+        for behind in [-3.0, -1.0, 0.0, 0.5, 5.0, 15.0, 30.0, 39.0, 41.0] {
+            for aside in [-3.5, -2.0, -1.0, 0.0, 0.7, 1.5, 2.5] {
+                let mut states = [sim::initial(&car), sim::initial(&car)];
+                for state in &mut states {
+                    // High up, where no wall and no ground is.
+                    state.chassis.position.z += 5.0;
+                    state.chassis.velocity = math::vec3(60.0, 0.0, 0.0);
+                }
+                states[1].chassis.position += math::vec3(-info.length - behind, aside, 0.0);
+                together.step(&cars, &tb_types::Plane::FLAT, &mut states, &[tb_types::ControlInput::NONE; 2]);
+                let felt = (1.0 - together.airs()[1]) / sim::TOW;
+                assert!((felt - view::tow(behind, aside, info.width)).abs() < 1e-6, "{behind} {aside} {felt}");
+                most = most.max(felt);
+            }
+        }
+        assert!(most > 0.9);
+    }
+
     #[test]
     fn the_player_starts_where_they_want_to() {
         assert!(grid_of(3, GridPlace::Front) == [0, 1, 2, 3] && grid_of(3, GridPlace::Back) == [1, 2, 3, 0]);

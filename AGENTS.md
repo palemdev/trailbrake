@@ -58,16 +58,18 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 ## How it looks, and how fast it draws
 
-- `tools/looks` draws the roadster and the first track from 32 fixed places, each other car from 10, the Rabenkamm from 5 and the Möwenkai from 6, and compares them with `game/looks`. `game/check.sh` runs it too. If a picture changed, look at the three files that it names. If the change is wanted, run `tools/looks --accept` and commit the new pictures by themselves, at most once for each merge into `main`.
+- `tools/looks` draws the roadster and the first track from 34 fixed places, each other car from 10, the Rabenkamm from 5 and the Möwenkai from 6, and compares them with `game/looks`. `game/check.sh` runs it too. If a picture changed, look at the three files that it names. If the change is wanted, run `tools/looks --accept` and commit the new pictures by themselves, at most once for each merge into `main`.
 - `tools/offscreen bazel-bin/game/game --measure` says how long the graphics card takes for an image, over a lap and at each of those places. It needs no window or monitor, and takes seconds. Compare only these times: while one plays, a card with little to do slows down, and an RTX 3080 then took 4.4 ms for an image that takes it 0.3 ms at most.
 
 ## Test versions for the owner
 
 Whenever something is ready for the owner to test, run `tools/install-test WORDS`, without asking first. It builds the fast unproved game (`--proved` for the proved build) and installs the checkout in their app launcher as an app of its own, with one or two words for what is to be tested in its name: `tools/install-test Rain` makes "Trailbrake Test Rain". Commit first, since the title shows the commit. Then tell them the name and what to try.
 
+**It opens right in what they are to test,** so that they don't have to click their way there. Give the game's options after `--`: `tools/install-test Rain -- --go --track content/tracks/moewenkai.track --car content/cars/gt3.car --weather rain`. `--go` skips the start screen, `--race 5 --laps 3` makes it a race, `--hour 21` sets the time of day, and `game --help` lists the rest. Rain is only for driving alone, and with `--hour` the time can't be changed in the game. Only files in `content/` are installed. Leave `--go` out only if the start screen or its menus are what is to be tested. If no option leads there, add one to the game if that is small. Otherwise tell them the few clicks that are left. Give the options again with each newer version, and tell the owner what it opens in.
+
 Keep to the same words for the same work, so that a newer version takes the place of the older one. It refuses while that one runs. Before you choose the words, look at `grep . ~/.local/share/trailbrake-test*/version`, so that you don't take those of another thread: each line starts with the branch. All test versions share their settings, laps and recordings in `~/.local/share/trailbrake-test-data`.
 
-On a Mac, `tools/macos/install-test WORDS` does it. Run it without being asked, too. A test version is always an app of its own, with one or two words for what is to be tested in its name, such as "Trailbrake Test Radar", and a blue icon. Never put one in the place of `/Applications/Trailbrake.app`, which is for what is merged into `main`.
+On a Mac, `tools/macos/install-test WORDS` does it. It can't take the game's options yet, so say there how to get to what is to be tested. Run it without being asked, too. A test version is always an app of its own, with one or two words for what is to be tested in its name, such as "Trailbrake Test Radar", and a blue icon. Never put one in the place of `/Applications/Trailbrake.app`, which is for what is merged into `main`.
 
 To update `/Applications/Trailbrake.app`, run `tools/macos/build` in a clean checkout of `main`, or else its version says "changed". Check that the installed app isn't running, move it to the Trash, copy the new one with `ditto`, and check it with `codesign --verify --deep --strict`. Then start it once out of sight, with `SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy TRAILBRAKE_QUIET=1` and a `HOME` of its own.
 

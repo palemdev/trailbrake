@@ -7,7 +7,7 @@
 use math::{smooth_step, Vec3};
 use race::{Charge, Fate, Field, Finish, Flag, Level, Order, Outing, Phase, Ruling, Wish, MOST_CARS};
 use racecraft::Contest;
-use tb_types::{LapTimes, RawInput, Snapshot};
+use tb_types::{LapTimes, RawInput, Road, Snapshot};
 use timing::{Details, Timer};
 use wheel::Steering;
 use wheel_seat::Feel;
@@ -47,9 +47,9 @@ pub struct Standing {
     pub fate: Fate,
     /// Since the line at the start, and below 0 on the grid.
     pub metres: f64,
-    /// All its penalties together in s. None on a server.
+    /// All its penalties together in s.
     pub penalty: u32,
-    /// Its incident points. None on a server.
+    /// Its incident points.
     pub points: u32,
 }
 
@@ -100,16 +100,18 @@ impl RulesNow {
     fn of(field: &Field, level: Level, player: usize) -> RulesNow {
         let (Some(stewards), Some(runner)) = (field.stewards(), field.runners().get(player)) else { return RulesNow::NONE };
         let is_racing = runner.fate() == Fate::Racing;
+        let is_disqualified = matches!(runner.fate(), Fate::Disqualified { .. });
         RulesNow {
             flag: if is_racing { stewards.flag(player) } else { Flag::None },
             is_wrong_way: is_racing && stewards.is_wrong_way(player),
             is_see_through: runner.is_on_road() && field.is_see_through(player),
             outing: if is_racing { stewards.outing(player) } else { Outing::None },
-            ruling: last_about(stewards.rulings(), player),
+            // After the black flag, nothing costs seconds any more.
+            ruling: last_about(stewards.rulings(), player).filter(|_| !is_disqualified),
             has_penalties: level == Level::Penalties,
             charge: field.points().and_then(|points| points.last(player)).copied(),
             limit: field.points().map_or(0, |points| points.limit()),
-            has_black_flag: runner.is_on_road() && matches!(runner.fate(), Fate::Disqualified { .. }),
+            has_black_flag: runner.is_on_road() && is_disqualified,
         }
     }
 }
@@ -239,7 +241,7 @@ impl<T: RaceTape> Racer<T> {
     pub(super) fn new(contest: Contest, tape: T, now: u64) -> Option<Racer<T>> {
         let player = *contest.people().first()?;
         let car = contest.race().car(player)?;
-        let (hands, steering) = (Hands::new(&sim::info(car)), steering_of(car));
+        let (hands, steering) = (Hands::new(&sim::info_in(car, contest.race().track().weather())), steering_of(car));
         let latest = *contest.field().runners()[player].snapshot();
         let mut timer = Timer::new(contest.race().track().info());
         let laps = timer.after(&latest);

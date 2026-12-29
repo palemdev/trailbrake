@@ -9,6 +9,8 @@ use super::{goes_on, Driven};
 
 /// A wheel leaves a piece of smoke or dust so often, in ticks.
 const EVERY: u64 = 60;
+/// The same for the spray of a rear wheel. It lies behind the whole car, so what the front ones throw up is in it.
+const EVERY_SPRAY: u64 = 80;
 /// A piece of a mark is as long, in m, unless a picture takes longer than that.
 const PIECE: f64 = 0.5;
 /// No car goes further between two pictures, in m. It was put somewhere else.
@@ -26,6 +28,7 @@ struct Doing {
     /// From 0 to 1.
     smoke: f64,
     dust: f64,
+    spray: f64,
     mark: f64,
     kind: Kind,
 }
@@ -48,7 +51,7 @@ impl Past {
     pub fn go_on(&mut self, driven: &Driven, round: u64, now: f64, puffs: &mut Puffs, marks: &mut Marks) {
         self.round = round;
         let Snapshot { epoch, tick, body, .. } = driven.latest;
-        let doing = [0, 1, 2, 3].map(|i| Doing::of(driven.car, driven.latest, i));
+        let doing = [0, 1, 2, 3].map(|i| Doing::of(driven.car, driven.latest, driven.water, i));
         let before = self.last.replace((*epoch, *tick, doing));
         let Some((_, last, old)) = before.filter(|(old, last, _)| old == epoch && goes_on(*last, *tick) && driven.is_solid) else {
             self.marking = [None; 4];
@@ -66,18 +69,26 @@ impl Past {
 
     /// One for each tick of the wheel's that has passed, wherever the wheel was then.
     fn puff(&self, wheel: usize, (from, to): (u64, u64), (old, new): (&Doing, &Doing), velocity: Vec3, now: f64, puffs: &mut Puffs) {
+        let is_spray = new.spray > 0.0 || old.spray > 0.0;
+        let every = if is_spray { EVERY_SPRAY } else { EVERY };
         // The wheels take turns.
         let car = self.number as u64 % 4096; // the player's own number may be the highest there is
-        let shift = wheel as u64 * EVERY / 4 + car * 7;
-        let mut number = (from + shift) / EVERY + 1;
-        while number * EVERY <= to + shift {
-            let tick = number * EVERY - shift;
+        let shift = if is_spray { wheel as u64 * every / 2 } else { wheel as u64 * every / 4 } + car * 7;
+        let mut number = (from + shift) / every + 1;
+        while number * every <= to + shift {
+            let tick = number * every - shift;
             let share = clamp((tick - from) as f64 / (to - from).max(1) as f64, 0.0, 1.0);
             let (smoke, dust) = (old.smoke + (new.smoke - old.smoke) * share, old.dust + (new.dust - old.dust) * share);
+            let spray = old.spray + (new.spray - old.spray) * share;
             let chance = chance_of(number * 4 + wheel as u64 + car * 977);
             let other = chance_of(number * 131 + wheel as u64 * 17 + 5);
             let aside = vec3(-velocity.y, velocity.x, 0.0).normalized_or(LEFT) * ((other - 0.5) * 2.4);
-            let (kind, thick, along) = if smoke > dust { (Kind::Smoke, smoke, 0.25) } else { (new.kind, dust, 0.35) };
+            let (kind, thick, along) = if is_spray {
+                (Kind::Spray, spray, 0.45)
+            } else if smoke > dust { (Kind::Smoke, smoke, 0.25)
+            } else {
+                (new.kind, dust, 0.35)
+            };
             if thick > 0.02 {
                 puffs.add(Puff {
                     kind,
@@ -121,7 +132,7 @@ fn across(start: Vec3, now: &Doing) -> Vec3 {
 }
 
 impl Doing {
-    fn of(car: &CarInfo, latest: &Snapshot, i: usize) -> Doing {
+    fn of(car: &CarInfo, latest: &Snapshot, water: f64, i: usize) -> Doing {
         let (wheel, body) = (&latest.wheels[i], &latest.body);
         let axle: &AxleInfo = car.axle_of(i);
         let up = body.orientation.rotate(UP);
@@ -135,7 +146,18 @@ impl Doing {
         let beyond = clamp_finite(wheel.grip_used, 0.0, 10.0);
         let is_hard = matches!(wheel.surface, SurfaceKind::Asphalt | SurfaceKind::RunOff | SurfaceKind::Kerb);
         let pressed = load.min(1.3);
-        let (smoke, mark, dust) = if is_hard {
+        let water = clamp_finite(water, 0.0, 10.0);
+        let is_rear = i >= 2;
+        let spray = if water > 0.0 && is_rear {
+            // Half of it at 100 km/h. A pool gives a little more than the wet road around it.
+            let thrown = smooth_step(6.0, 50.0, speed) * (1.0 - (-water / 0.35).exp());
+            thrown * pressed.min(1.0) * if is_hard { 1.0 } else { 0.5 }
+        } else {
+            0.0
+        };
+        let (smoke, mark, dust) = if water > 0.0 {
+            (0.0, 0.0, 0.0)
+        } else if is_hard {
             let smoke = smooth_step(1.3, 3.0, beyond) * smooth_step(3.0, 14.0, slides) * pressed;
             let mark = smooth_step(1.1, 2.2, beyond) * smooth_step(1.0, 5.0, slides) * pressed.min(1.0);
             (smoke, mark, 0.0)
@@ -145,7 +167,7 @@ impl Doing {
         };
         let kind = if wheel.surface == SurfaceKind::Gravel { Kind::Gravel } else { Kind::Dust };
         let side = body.orientation.rotate(wheel.direction().rotate(LEFT)) * (0.5 * TOUCHING * axle.wheel_width);
-        Doing { foot, side, smoke: smoke.min(1.0), dust, mark: 0.75 * mark, kind }
+        Doing { foot, side, smoke: smoke.min(1.0), dust, spray: spray.min(1.0), mark: 0.75 * mark, kind }
     }
 }
 

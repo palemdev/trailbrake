@@ -17,6 +17,7 @@ fn car() -> CarInfo {
         turning_grip_by_square: 0.0002,
         locking_pedal: 0.735,
         locking_pedal_by_square: 0.0,
+        grip_left: tb_types::GripLeft::ALL,
         idle_speed: 90.0,
         speed_limit: 780.0,
         peak_torque: 200.0,
@@ -87,7 +88,7 @@ fn drive(effects: &mut Effects, like: &Snapshot, from: u64, ticks: u64, step: u6
         let mut now = *like;
         now.tick = from + i * step;
         now.body.position = like.body.position + like.body.velocity * (now.tick as f64 * DT);
-        effects.go_on([Driven { number: usize::MAX, car: &car(), latest: &now, is_solid: true }]);
+        effects.go_on([Driven { number: usize::MAX, car: &car(), latest: &now, is_solid: true, water: 0.0 }]);
     }
 }
 
@@ -188,10 +189,10 @@ fn a_leap_in_time_is_none_of_the_drive() {
         let mut later = Snapshot { tick, ..locked(30.0) };
         later.body.position.x = 15.0;
         let car = car();
-        effects.go_on([Driven { number: usize::MAX, car: &car, latest: &later, is_solid: true }]);
+        effects.go_on([Driven { number: usize::MAX, car: &car, latest: &later, is_solid: true, water: 0.0 }]);
         assert!(effects.puffs().count() == 0);
         later.tick += 1;
-        effects.go_on([Driven { number: usize::MAX, car: &car, latest: &later, is_solid: true }]);
+        effects.go_on([Driven { number: usize::MAX, car: &car, latest: &later, is_solid: true, water: 0.0 }]);
         assert!(effects.puffs().count() <= 1);
     }
 }
@@ -221,7 +222,7 @@ fn each_car_marks_the_road_at_its_own_wheels() {
         let mut beside = now;
         beside.body.position = now.body.position + vec3(0.0, 5.0, -0.05);
         let cars = [(1, &own, &now), (2, &other, &beside)];
-        effects.go_on(cars.map(|(number, car, latest)| Driven { number, car, latest, is_solid: true }));
+        effects.go_on(cars.map(|(number, car, latest)| Driven { number, car, latest, is_solid: true, water: 0.0 }));
     }
     assert!(effects.marks().iter().any(|mark| mark.ends[0].y > 3.0));
     assert!(effects.marks().iter().all(|mark| mark.ends[0].z.abs() < 1e-9));
@@ -247,4 +248,60 @@ fn numbers_that_make_no_sense_leave_nothing() {
     let effects = after(&broken, 500, 16);
     assert!(effects.puffs().all(|puff| puff.middle.is_finite() && puff.radius.is_finite() && puff.thick.is_finite()));
     assert!(effects.marks().iter().all(|mark| mark.ends[1].is_finite() && mark.dark.is_finite()));
+}
+
+fn in_water(like: &Snapshot, water: f64, ticks: u64, step: u64) -> Effects {
+    let mut effects = Effects::new();
+    for i in 0..=ticks / step {
+        let mut now = Snapshot { tick: i * step, ..*like };
+        now.body.position = like.body.position + like.body.velocity * (now.tick as f64 * DT);
+        effects.go_on([Driven { number: usize::MAX, car: &car(), latest: &now, is_solid: true, water }]);
+    }
+    effects
+}
+
+/// How much spray there is, from the wheels at the back only.
+fn spray(like: &Snapshot, water: f64) -> f64 {
+    let effects = in_water(like, water, 2000, 16);
+    assert!(kinds(&effects).iter().all(|kind| *kind == Kind::Spray) && effects.marks().is_empty());
+    effects.puffs().map(|puff| puff.thick).sum()
+}
+
+#[test]
+fn spray_rises_with_speed_and_water_and_nothing_else_does_on_a_wet_road() {
+    assert!(spray(&rolling(0.0), 0.5) == 0.0 && spray(&rolling(4.0), 2.5) == 0.0);
+    let steps = [spray(&rolling(15.0), 0.5), spray(&rolling(30.0), 0.5), spray(&rolling(50.0), 0.5)];
+    assert!(steps[0] > 0.0 && steps[1] > 2.0 * steps[0] && steps[2] > 1.3 * steps[1], "{steps:?}");
+    let depths = [0.1, 0.5, 2.5].map(|water| spray(&rolling(40.0), water));
+    assert!(depths[1] > 2.0 * depths[0] && depths[2] > 1.1 * depths[1], "{depths:?}");
+    // Neither smoke nor marks from locked wheels, and no dust from wet grass.
+    spray(&locked(40.0), 0.1);
+    assert!(spray(&on(rolling(40.0), SurfaceKind::Grass), 0.5) < 0.7 * spray(&rolling(40.0), 0.5));
+    // In the air there is none.
+    let mut flying = rolling(40.0);
+    for wheel in &mut flying.wheels {
+        wheel.load = 0.0;
+    }
+    assert!(spray(&flying, 0.5) == 0.0);
+}
+
+/// Whoever drives behind twelve cars for an hour has as much of it as after ten seconds.
+#[test]
+fn spray_is_the_same_at_any_rate_of_pictures_and_never_grows_without_end() {
+    let (fast, slow) = (in_water(&rolling(50.0), 0.5, 4000, 4), in_water(&rolling(50.0), 0.5, 4000, 40));
+    assert!(fast.puffs().count().abs_diff(slow.puffs().count()) <= 2 && fast.puffs().count() > 30);
+    let field = |cars: usize, pictures: u64| {
+        let (mut effects, car) = (Effects::new(), car());
+        for i in 0..pictures {
+            let mut now = Snapshot { tick: i * 16, ..rolling(50.0) };
+            now.body.position.x = 50.0 * (now.tick as f64 * DT);
+            effects.go_on((0..cars).map(|number| Driven { number, car: &car, latest: &now, is_solid: true, water: 2.5 }));
+            assert!(effects.puffs().count() <= 960);
+        }
+        effects.puffs().count()
+    };
+    // Nobody's is taken away for that in a field of twenty.
+    let (one, twenty) = (field(1, 500), field(20, 500));
+    assert!(twenty < 960 && twenty.abs_diff(20 * one) <= 40, "{one} {twenty}");
+    assert!(field(40, 3000) == 960);
 }

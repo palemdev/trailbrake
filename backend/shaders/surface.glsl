@@ -52,7 +52,33 @@ void main() {
         return;
     }
     if (KIND == 2 && material == TB_MATERIAL_GLOW) {
-        // A piece of smoke or dust: `colour` has its kind, a number of its own and the height of the ground.
+        if (colour.r > 4.5) {
+            // The red light at the back of a car, and round it what the wet air throws back.
+            float away = length(on_sheet), lamp = 1.0 - smoothstep(0.10, 0.15, away), halo = square(max(1.0 - away, 0.0));
+            float shown = solid * exp(-far * frame.sun.w);
+            out_colour = vec4(display(vec3(1.0, 0.045, 0.03)) * (lamp + 0.45 * halo) * shown, lamp * shown);
+            return;
+        }
+        if (colour.r > 3.5) {
+            // Rain: a drop, as a line that is lit from all around, or a veil of many.
+            // How far along its way it is from the eye, in periods. Before the end of one it is gone.
+            bool is_veil = colour.r < 3.95;
+            float along = colour.b + (is_veil ? on_sheet.y : 2.5 * (colour.r - 4.0));
+            float line = solid * (1.0 - smoothstep(0.7, 1.0, abs(along)));
+            if (is_veil) {
+                // Its end on the ground would be a line across the road.
+                line *= 0.38 * veil(on_sheet, pixel_on, int(10.0 * (colour.r - 3.5) + 0.5)) * smoothstep(-1.1, 0.7, place.z);
+            } else {
+                line *= colour.g * (1.0 - square(on_sheet.x)) * (1.0 - square(on_sheet.y));
+            }
+            vec3 light = 0.9 * around(vec3(0.0, 0.0, 1.0));
+            if (IS_DARK) {
+                light += lamplight_in_smoke(place);
+            }
+            out_colour = vec4(display(light) * line, line);
+            return;
+        }
+        // A piece of smoke, dust or spray: `colour` has its kind, a number of its own and the height of the ground.
         float round_it = length(on_sheet);
         if (round_it >= 1.0) {
             out_colour = vec4(0.0);
@@ -69,7 +95,7 @@ void main() {
         }
         vec3 right = normalize(cross(direction, vec3(0.0, 0.0, 1.0)));
         vec3 out_of = normalize(right * on_sheet.x + cross(right, direction) * on_sheet.y - direction * 0.7);
-        vec3 own = colour.r < 0.5 ? vec3(0.62) : colour.r < 1.5 ? vec3(0.30, 0.24, 0.15) : vec3(0.52, 0.47, 0.38);
+        vec3 own = colour.r < 0.5 ? vec3(0.62) : colour.r < 1.5 ? vec3(0.30, 0.24, 0.15) : colour.r < 2.5 ? vec3(0.52, 0.47, 0.38) : vec3(0.85);
         vec3 light = own * (frame.sunlight.rgb * (0.30 + 0.25 * dot(out_of, frame.sun.xyz)) + around(out_of));
         if (IS_DARK && cover > 0.01) {
             light += by_lamp(own) * lamplight_in_smoke(place);
@@ -83,7 +109,12 @@ void main() {
                           dot(across, across) + dot(down, down));
         float clear = exp(-far * frame.sun.w);
         // What it mirrors comes on top of what is behind it, so it isn't something dark by itself.
-        out_colour = vec4(fitted(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
+        seen.rgb = mix(hazy(direction) * seen.a, seen.rgb, clear);
+        if (frame.rain.x > 0.0 && frame.inside.x > 0.0) {
+            out_colour = rained_on(seen, place, direction, normal, pixel);
+            return;
+        }
+        out_colour = vec4(fitted(seen.rgb), seen.a);
         return;
     }
     vec3 own = colour.rgb;
@@ -185,6 +216,10 @@ void main() {
         float sun = sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x));
         light = lit(Surface(normal, -direction, own, open, sun, look, dot(across, across) + dot(down, down)));
         light += by_lamp(own) * (1.0 - look.metal) * lamplight(place, normal, thrown_back(kind));
+        if (KIND == 0 && frame.rain.x > 0.0 && flat_normal.z > 0.8 && (kind == TB_MATERIAL_ASPHALT || kind == TB_MATERIAL_LINE || kind == TB_MATERIAL_KERB
+            || kind == TB_MATERIAL_CONCRETE || kind == TB_MATERIAL_PAVING)) {
+            light = mix(light, 0.65 * around(vec3(0.0, 0.0, 1.0)) + 2.0 * light, 0.5 * open * splashes(at.xy, seen_from));
+        }
         if (IS_DARK && kind == TB_MATERIAL_LANTERN) {
             // It outshines the light on it.
             light += own * mix(vec3(1.0), vec3(1.0, 0.66, 0.34), on_sheet.y) * (frame.pools.w * (on_sheet.x > 0.0 ? on_sheet.x : 1.0));

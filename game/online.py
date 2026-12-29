@@ -142,12 +142,16 @@ def main():
 
     quiet_port, quiet = serve("quiet")
     race_port, race = serve("race", "race_laps = 1", "practice_minutes = 5", f"caster_code = {CODE}")
-    solo_port, solo = serve("solo", "race_laps = 1", "practice_minutes = 5", "opponents = yes", "car = gt3")
+    solo_port, solo = serve("solo", "race_laps = 1", "practice_minutes = 5", "opponents = yes", "car = gt3", "rules = penalties")
     far_port, far = serve("far", "car = gt3", "track = rabenkamm.track")
     # That track doesn't come with the game.
     own_port, own = serve("own", "car = gt3", "track = test-oval.track")
     moving_port, moving = serve("moving", "car = gt3")
     time.sleep(0.5)
+    # Somebody new would get the first drive in front of the start screen.
+    os.makedirs(f"{folder}/pages")
+    with open(f"{folder}/pages/settings.txt", "w") as file:
+        file.write("[driving]\nhas_driven = on\n")
     paula = play("pages", by_the_pages(quiet_port))
     # Its content has no version beside it, so it isn't the one that the server has.
     shutil.copytree("content", f"{folder}/other/content")

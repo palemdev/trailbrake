@@ -343,6 +343,9 @@ pub struct Light {
     pub inside: f32,
     /// 1: with `Quality::Photo`, the sky and its light are those of `Images::Sky`, and all other light is made for them.
     pub photo: f32,
+    /// While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`, its
+    /// speed in m/s, the x of its windscreen's foot, in its axes in `cars`, and 1 if it has a wiper. All 0 without rain.
+    pub rain: [f32; 4],
 }
 
 impl Light {
@@ -387,6 +390,7 @@ impl Light {
         stars: 0.0,
         inside: 0.0,
         photo: 0.0,
+        rain: [0.0; 4],
     };
 }
 

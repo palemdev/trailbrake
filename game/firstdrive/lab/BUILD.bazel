@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Whether the computer's driver can make every start of the first drive. See src/main.rs.
+rattle_binary(
+    name = "lab",
+    o3 = True,
+    proved = False,
+    deps = [
+        "//game/content",
+        "//game/firstdrive",
+        "//game/roadline",
+        "//game/session",
+        "//sim/track",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)

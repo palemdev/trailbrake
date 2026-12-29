@@ -5,6 +5,7 @@ use codec::{Reader, Writer};
 use tb_types::LapTime;
 use timing::{Splits, SPLITS};
 
+use super::rules::Level;
 use super::text::{read_text, write_text};
 use super::{LIVERIES, MOST_CASTERS, MOST_NAME, MOST_PLAYERS, MOST_TEXT};
 
@@ -45,11 +46,13 @@ pub enum Fate {
     None,
     Racing,
     Finished {
-        /// Since the lights went out.
+        /// Since the lights went out, without the penalties.
         ticks: u64,
         laps: u32,
     },
     Out,
+    /// Has the black flag, for too many incident points.
+    Disqualified,
 }
 
 /// The lap that a player is on.
@@ -78,6 +81,16 @@ pub struct Ruling {
     pub gained: u32,
 }
 
+/// The last contact of a player that gave them points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Contact {
+    /// The server's. It stays the same if the contact turns out to be worse, and costs more.
+    pub tick: u64,
+    /// The place of the other car, below `MOST_PLAYERS`.
+    pub other: u8,
+    pub points: u8,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     /// The number of the place, below `MOST_PLAYERS`. It stays the same.
@@ -104,6 +117,10 @@ pub struct Entry {
     pub fate: Fate,
     /// The last one in this race.
     pub ruling: Option<Ruling>,
+    /// Of this race: all penalties together in s, all incident points, and the last contact that gave some.
+    pub penalty: u32,
+    pub points: u32,
+    pub contact: Option<Contact>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -118,8 +135,8 @@ pub struct Board {
     /// Of a race.
     pub laps: u32,
     pub has_contact: bool,
-    /// Whether races have a judge.
-    pub has_rules: bool,
+    /// How strict the judge of the races is.
+    pub level: Level,
     /// Whether qualifying comes between practice and a race.
     pub has_qualifying: bool,
     /// How many broadcast, at most `MOST_CASTERS`.
@@ -140,7 +157,7 @@ impl Board {
 
     /// Without its version. It is cut into parts by `Parts::cut`.
     pub fn write(&self) -> Vec<u8> {
-        let Board { name, phase, ends, go_at, laps, has_contact, has_rules, has_qualifying, casters, players } = self;
+        let Board { name, phase, ends, go_at, laps, has_contact, level, has_qualifying, casters, players } = self;
         let mut to = Writer::new();
         write_text(&mut to, name, MOST_TEXT);
         to.write_u8(match phase {
@@ -155,7 +172,7 @@ impl Board {
         to.write_short_u64(*go_at);
         to.write_short_u64(*laps as u64);
         to.write_bool(*has_contact);
-        to.write_bool(*has_rules);
+        to.write_u8(level.number());
         to.write_bool(*has_qualifying);
         to.write_u8(*casters);
         to.write_u8(players.len().min(MOST_PLAYERS) as u8);
@@ -181,7 +198,7 @@ impl Board {
         let go_at = from.read_short_u64()?;
         let laps = u32::try_from(from.read_short_u64()?).ok()?;
         let has_contact = from.read_bool()?;
-        let has_rules = from.read_bool()?;
+        let level = Level::of(from.read_u8()?)?;
         let has_qualifying = from.read_bool()?;
         let casters = from.read_u8().filter(|count| *count as usize <= MOST_CASTERS)?;
         let count = from.read_u8()? as usize;
@@ -197,7 +214,7 @@ impl Board {
             players.push(entry);
         }
         from.finish()?;
-        Some(Board { name, phase, ends, go_at, laps, has_contact, has_rules, has_qualifying, casters, players })
+        Some(Board { name, phase, ends, go_at, laps, has_contact, level, has_qualifying, casters, players })
     }
 }
 
@@ -287,7 +304,7 @@ fn read_drive(from: &mut Reader<'_>) -> Option<Drive> {
 }
 
 fn write_entry(to: &mut Writer, entry: &Entry) {
-    let Entry { place, stage, name, livery, setup, setup_number, is_ready, best, last, fate, ruling, .. } = entry;
+    let Entry { place, stage, name, livery, setup, setup_number, is_ready, best, last, fate, ruling, contact, .. } = entry;
     to.write_u8(*place);
     let stage = match stage {
         Stage::Accepted => 0,
@@ -300,8 +317,9 @@ fn write_entry(to: &mut Writer, entry: &Entry) {
         Fate::Racing => 1,
         Fate::Finished { .. } => 2,
         Fate::Out => 3,
+        Fate::Disqualified => 4,
     };
-    to.write_u8(stage | fate_kind << 2 | (*is_ready as u8) << 4 | (last.is_some_and(|last| last.is_valid) as u8) << 5);
+    to.write_u8(stage | fate_kind << 2 | (*is_ready as u8) << 5 | (last.is_some_and(|last| last.is_valid) as u8) << 6);
     write_text(to, name, MOST_NAME);
     to.write_u8(*livery);
     write_values(to, setup);
@@ -311,6 +329,13 @@ fn write_entry(to: &mut Writer, entry: &Entry) {
     write_count(to, ruling.map(|ruling| ruling.tick));
     if let Some(Ruling { gained, .. }) = ruling {
         to.write_short_u64(*gained as u64);
+    }
+    to.write_short_u64(entry.penalty as u64);
+    to.write_short_u64(entry.points as u64);
+    write_count(to, contact.map(|contact| contact.tick));
+    if let Some(Contact { other, points, .. }) = contact {
+        to.write_u8(*other);
+        to.write_u8(*points);
     }
     write_drive(to, &entry.drive);
     for splits in [&entry.sectors, &entry.last_sectors, &entry.best_sectors] {
@@ -326,7 +351,7 @@ fn write_entry(to: &mut Writer, entry: &Entry) {
 fn read_entry(from: &mut Reader<'_>) -> Option<Entry> {
     let place = from.read_u8()?;
     let marks = from.read_u8()?;
-    if place as usize >= MOST_PLAYERS || marks >= 64 {
+    if place as usize >= MOST_PLAYERS || marks >= 128 {
         return None;
     }
     let stage = match marks & 3 {
@@ -340,7 +365,7 @@ fn read_entry(from: &mut Reader<'_>) -> Option<Entry> {
     let setup = read_values(from)?;
     let setup_number = u32::try_from(from.read_short_u64()?).ok()?;
     let best = read_count(from)?;
-    let is_valid = marks & 32 != 0;
+    let is_valid = marks & 64 != 0;
     let last = read_count(from)?.map(|ticks| LapTime { ticks, is_valid });
     if is_valid && last.is_none() {
         return None;
@@ -349,17 +374,29 @@ fn read_entry(from: &mut Reader<'_>) -> Option<Entry> {
         Some(tick) => Some(Ruling { tick, gained: u32::try_from(from.read_short_u64()?).ok()? }),
         None => None,
     };
+    let penalty = u32::try_from(from.read_short_u64()?).ok()?;
+    let points = u32::try_from(from.read_short_u64()?).ok()?;
+    let contact = match read_count(from)? {
+        Some(tick) => Some(Contact {
+            tick,
+            other: from.read_u8().filter(|other| (*other as usize) < MOST_PLAYERS)?,
+            points: from.read_u8()?,
+        }),
+        None => None,
+    };
     let drive = read_drive(from)?;
     let (sectors, last_sectors, best_sectors) = (read_splits(from)?, read_splits(from)?, read_splits(from)?);
     let timed = u32::try_from(from.read_short_u64()?).ok()?;
-    let fate = match marks >> 2 & 3 {
+    let fate = match marks >> 2 & 7 {
         0 => Fate::None,
         1 => Fate::Racing,
         2 => Fate::Finished {
             ticks: from.read_short_u64()?,
             laps: u32::try_from(from.read_short_u64()?).ok()?,
         },
-        _ => Fate::Out,
+        3 => Fate::Out,
+        4 => Fate::Disqualified,
+        _ => return None,
     };
     Some(Entry {
         place,
@@ -368,7 +405,7 @@ fn read_entry(from: &mut Reader<'_>) -> Option<Entry> {
         livery,
         setup,
         setup_number,
-        is_ready: marks & 16 != 0,
+        is_ready: marks & 32 != 0,
         best,
         last,
         drive,
@@ -378,6 +415,9 @@ fn read_entry(from: &mut Reader<'_>) -> Option<Entry> {
         timed,
         fate,
         ruling,
+        penalty,
+        points,
+        contact,
     })
 }
 

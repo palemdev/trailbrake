@@ -318,7 +318,8 @@ typedef struct TbFrameBlock {
     float pools[4];      // the last is the lanterns' shine
     float pool_place[4]; // the last is the stars'
     float inside[4];     // the first one counts. The second one is 1 if there is a photographed sky
-    float spare[56]; // see the assertion in gfx_pipeline.c
+    float rain[4];
+    float spare[52]; // see the assertion in gfx_pipeline.c
 } TbFrameBlock;
 
 typedef enum TbPipeline {

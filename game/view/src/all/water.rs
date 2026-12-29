@@ -1,7 +1,7 @@
 //! Puddles on a wet road.
 
-use math::Vec3;
-use tb_types::Light;
+use math::{clamp, Vec3};
+use tb_types::{Light, Snapshot, Weather};
 
 /// Water that stands on the road, where the simulation has it too.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -24,4 +24,17 @@ pub(super) fn nearest(puddles: &[Puddle], eye: Vec3) -> ([[f32; 4]; Light::PUDDL
         *depth = pool.depth as f32;
     }
     (places, depths)
+}
+
+/// The depth of the water below the middle of a car, in mm. `puddles` are those of this weather.
+pub fn water_under(weather: Weather, puddles: &[Puddle], car: &Snapshot) -> f64 {
+    let Some(place) = car.place.filter(|_| weather.is_wet()) else { return weather.water() };
+    let mut deepest: f64 = 0.0;
+    for puddle in puddles {
+        let [distance, offset, long, wide] = puddle.on_road;
+        let (along, aside) = ((place.distance - distance) / long, (place.offset - offset) / wide);
+        let left = clamp(1.0 - along * along - aside * aside, 0.0, 1.0);
+        deepest = deepest.max(puddle.depth * left * left);
+    }
+    weather.water() + deepest
 }

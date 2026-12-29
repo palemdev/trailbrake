@@ -9,10 +9,11 @@ use crate::options::Options;
 use crate::painter::graphics;
 use crate::script::{Driver, Script};
 use crate::stage::Stage;
-use crate::statistics::{GpuTimes, ListTimes};
+use crate::statistics::{Counts, GpuTimes, ListTimes};
 use input::{Filter, Motion, Shifter};
 use settings::Values;
 use sim::{Car, Observer, State};
+use tb_backend::Stats;
 use tb_types::{Aids, CarInfo, ControlInput, LapTimes, RawInput, Snapshot, DT};
 use timing::Timer;
 use track::Track;
@@ -41,7 +42,7 @@ pub fn measure(
     let is_sample = photo::places().is_some();
     let mut views = Vec::new();
     let mut line = None;
-    for view in looks::views_of(options).iter().chain(&looks::shows()).chain(&looks::smoke()) {
+    for view in looks::views_of(options).iter().chain(&looks::shows()).chain(&looks::smoke()).chain(&looks::spray()) {
         if view.place.is_none() || view.has_three_monitors || is_sample && !view.name.contains('_') {
             continue;
         }
@@ -51,13 +52,14 @@ pub fn measure(
         let latest = looks::set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
         stage.set.dashes = looks::dashes_in(view, &mut line, options, &stage.set.track);
         stage.painter.monitors = monitors;
+        stage.painter.weather = if options.has_weather { options.weather } else { view.weather };
         for _ in 0..WARMING {
             seen = stage.draw(&latest, None, true, 0.0)?.timed_images;
         }
         let mut times = GpuTimes::after(seen);
         let mut lists = ListTimes::new();
         for _ in 0..IMAGES {
-            times.look(&stage.draw(&latest, None, true, 0.0)?);
+            times.look(&counts(&stage.draw(&latest, None, true, 0.0)?));
             lists.add(stage.set.list_time);
         }
         views.push((view.name, times, lists));
@@ -72,6 +74,7 @@ pub fn measure(
     stage.set.dress(&mut stage.backend, &mut stage.painter, false)?;
     stage.painter.renew_viewer(&stage.set.info);
     stage.painter.brake(false);
+    stage.painter.weather = options.weather;
     (stage.set.ghost, stage.set.others, stage.set.shot) = (None, Vec::new(), None);
     stage.set.dashes = Vec::new();
     let (car, info, track) = (stage.set.car.clone(), stage.set.info.clone(), stage.set.track.clone());
@@ -80,7 +83,7 @@ pub fn measure(
     let mut lists = ListTimes::new();
     while lap.ticks < LONGEST && lap.laps.is_none_or(|laps| laps.last.is_none()) {
         lap.go_on(STEP)?;
-        times.look(&stage.draw(&lap.latest, lap.laps, true, STEP as f64 * DT)?);
+        times.look(&counts(&stage.draw(&lap.latest, lap.laps, true, STEP as f64 * DT)?));
         lists.add(stage.set.list_time);
     }
     let Some(last) = lap.laps.and_then(|laps| laps.last) else {
@@ -169,5 +172,22 @@ impl Lap<'_> {
             self.ticks += 1;
         }
         Ok(())
+    }
+}
+
+/// What the statistics take from the backend's.
+pub fn counts(stats: &Stats) -> Counts {
+    Counts {
+        timed_images: stats.timed_images,
+        image_ns: stats.image_ns,
+        world_ns: stats.world_ns,
+        shadows_ns: stats.shadows_ns,
+        display_ns: stats.display_ns,
+        frames: stats.frames,
+        skipped_frames: stats.skipped_frames,
+        quality: stats.quality().name(),
+        scale: stats.scale,
+        validation_errors: stats.validation_errors,
+        audio_underruns: stats.audio_underruns,
     }
 }

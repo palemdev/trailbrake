@@ -27,6 +27,8 @@ coach:game/coach
 weekend:game/weekend
 roadline:game/roadline
 content:game/content
+firstdrive:game/firstdrive
+recording:game/recording
 spectator:game/spectator
 telling:game/telling
 training:game/training

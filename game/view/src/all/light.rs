@@ -91,5 +91,6 @@ pub(super) fn light(
         stars: day.stars,
         inside: if is_inside { 1.0 } else { 0.0 },
         photo: 0.0,
+        rain: [0.0; 4],
     }
 }

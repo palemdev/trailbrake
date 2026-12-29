@@ -33,6 +33,7 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 pools;       // what the lamps beside the track give where their map is white; w: the shine of what glows in the dark
     vec4 pool_place;  // xy: the map's corner, z: 1 / its width; w: the stars
     vec4 inside;      // x: 1 if the camera is in the first car; y: 1 if the photographed sky is there, for PHOTO
+    vec4 rain;        // see `rain` in tb_backend.h
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set
@@ -828,6 +829,8 @@ float pool_at(vec2 on) {
     return deepest;
 }
 
+vec2 ripples(vec2 at, float pixel); // see below
+
 // What water makes of a surface: darker, smoother and level, up to a pool that mirrors the sky. `flat_normal` is without the
 // image's slopes. Only the road has pools, and `on` tells where on it this is.
 void moisten(uint material, vec3 at, vec2 on, vec3 flat_normal, float pixel, inout vec3 own, inout vec3 normal, inout Look look) {
@@ -861,7 +864,186 @@ void moisten(uint material, vec3 at, vec2 on, vec3 flat_normal, float pixel, ino
         own *= mix(1.0, 0.72, pool);
         look.rough = mix(look.rough, 0.05, pool);
         normal = normalize(mix(normal, flat_normal, 0.98 * pool));
+        if (frame.rain.x > 0.0) {
+            normal = normalize(normal + vec3(ripples(at.xy, pixel) * (0.35 + 0.65 * pool) * up, 0.0));
+        }
     }
+}
+
+// ---- Rain ------------------------------------------------------------------------------------
+
+// See below.
+vec3 fitted(vec3 light);
+vec3 display(vec3 light);
+
+// The cells of a pattern that repeats with `frame.eye`.
+float chance_in(ivec2 cell, int salt) {
+    return chance(cell + ivec2(salt * 1543, salt * 769));
+}
+
+// The drops of a veil of rain, 0 to 1. `on` is how far round the eye and how far along their way this is, each from 0 to 1.
+float veil(vec2 on, vec2 pixel, int number) {
+    int columns = 1900 + 900 * number, rows = 20 + 5 * number;
+    float x = max(on.x, 0.0) * float(columns);
+    int column = int(floor(x)) % columns;
+    float y = max(on.y, 0.0) * float(rows) + 7.0 * chance_in(ivec2(column, number), 71), high = fract(y);
+    int row = int(floor(y)) % rows;
+    float bright = chance_in(ivec2(column, row + 64 * number), 72);
+    // Few are thick, and there are more in some places than in others.
+    float gust = 0.5 + 0.5 * sin(6.2831853 * (2.0 * on.x + on.y + 0.3 * float(number)) + 2.0 * sin(6.2831853 * (3.0 * on.x - on.y)));
+    float one = (1.0 - square(2.0 * fract(x) - 1.0)) * smoothstep(0.0, 0.4, high) * (1.0 - smoothstep(0.6, 1.0, high)) * square(bright);
+    // Where a pixel has several, it shows their mean.
+    return (0.45 + 0.55 * gust) * mix(one, 0.13, smoothstep(0.5, 1.6, pixel.x * float(columns)));
+}
+
+// Rings where drops fall into the water on the road, as a slope.
+vec2 ripples(vec2 at, float pixel) {
+    float strength = 0.5 * (1.0 - smoothstep(0.006, 0.030, pixel));
+    if (strength <= 0.0) {
+        return vec2(0.0);
+    }
+    vec2 slope = vec2(0.0);
+    for (int layer = 0; layer < 2; layer++) {
+        const float SIZE = 0.125;
+        vec2 on = at / SIZE + 0.5 * float(layer);
+        ivec2 cell = ivec2(floor(on)), same = cell & (int(GRAIN_WORLD / SIZE) - 1);
+        float when = frame.rain.x * 2.2 + chance_in(same, 11 + layer);
+        int turn = int(when);
+        vec2 middle = 0.35 + 0.3 * vec2(chance_in(same + turn, 12), chance_in(same + turn, 13));
+        vec2 off = (fract(on) - middle) * SIZE;
+        float age = fract(when), far = length(off), ring = (far - 0.050 * age) / 0.006;
+        slope += off / max(far, 1e-4) * sin(3.0 * ring) * exp(-ring * ring) * square(1.0 - age);
+    }
+    return strength * slope;
+}
+
+// How much of what is behind them the drops hide that splash up from the ground, 0 to 1. They stand up from it: one sees each
+// before the ground behind it, so this looks for those between that ground and the eye. `seen_from` is from the eye.
+float splashes(vec2 at, vec3 seen_from) {
+    const float SIZE = 0.125, HIGH = 0.034, FURTHEST_ONE = 34.0;
+    const int STEPS = 4;
+    float far = length(seen_from.xy);
+    float fades = 1.0 - smoothstep(0.35 * FURTHEST_ONE, FURTHEST_ONE, far);
+    if (fades <= 0.0) {
+        return 0.0;
+    }
+    vec2 way = seen_from.xy / max(far, 1e-3);
+    float steep = max(-seen_from.z, 0.0) / max(far, 1e-3), pixel = 0.0010 * far;
+    float reach = min(HIGH / max(steep, 0.02), float(STEPS) * SIZE), sum = 0.0;
+    for (int i = 0; i < STEPS; i++) {
+        vec2 on = (at - way * reach * (float(i) + 0.5) / float(STEPS)) / SIZE;
+        ivec2 cell = ivec2(floor(on)), same = cell & (int(GRAIN_WORLD / SIZE) - 1);
+        float when = frame.rain.x * 2.7 + chance_in(same, 21), life = fract(when) / 0.42;
+        if (life >= 1.0) {
+            continue;
+        }
+        int turn = int(when);
+        vec2 middle = 0.1 + 0.8 * vec2(chance_in(same + turn, 22), chance_in(same + turn, 23));
+        vec2 off = at - (vec2(cell) + middle) * SIZE;
+        float size = chance_in(same + turn, 24), behind = dot(off, way), beside = abs(dot(off, vec2(-way.y, way.x)));
+        float top = HIGH * (0.2 + 0.8 * size * size) * 4.0 * life * (1.0 - life) + 0.003;
+        float half_wide = 0.003 + 0.013 * life * (0.3 + size), shown = max(half_wide, pixel);
+        float high = behind * steep / top;
+        // A crown: open in the middle, and higher at its sides.
+        float round_it = beside / shown, hollow = mix(1.0, 0.35 + 0.65 * smoothstep(0.1, 0.8, round_it), clamp(half_wide / pixel - 1.0, 0.0, 1.0));
+        float part = smoothstep(-0.4, 0.1, high) * (1.0 - smoothstep(0.0, 1.0, high)) * (1.0 - smoothstep(0.35, 1.0, round_it)) * hollow;
+        sum = max(sum, part * (half_wide / shown) * (1.0 - 0.8 * life) * (0.25 + 0.75 * size));
+    }
+    return sum * fades;
+}
+
+// The nearest bead of water on glass in a pattern with cells of this size in m: where in it this is, -1 to 1, and how much of a
+// pixel it covers. `since` is how long ago the glass was wiped, in s, and `turn` how often.
+// Below 0, no wiper comes here: each bead runs off at a time of its own, and another one comes.
+vec3 bead(vec2 on, float size, float since, int turn, int salt, float pixel) {
+    vec2 at = on / size;
+    ivec2 cell = ivec2(floor(at));
+    float left = 1.0;
+    if (since < 0.0) {
+        const float LIFE = 6.4;
+        float lives = frame.rain.x / LIFE + chance_in(cell + turn, salt + 5);
+        turn += int(lives);
+        since = 3.0 * LIFE * fract(lives);
+        left = 1.0 - smoothstep(0.95, 1.0, fract(lives));
+    }
+    cell += ivec2(turn * 31, turn * 57);
+    float large = chance_in(cell, salt), wide = size * (0.09 + 0.20 * large * large);
+    if (chance_in(cell, salt + 1) > 0.85 * (1.0 - exp(-0.55 * since))) {
+        return vec3(0.0);
+    }
+    vec2 off = (fract(at) - 0.31 - 0.38 * vec2(chance_in(cell, salt + 2), chance_in(cell, salt + 3))) * size / wide;
+    // No bead is quite round.
+    off.x *= 1.0 + 0.35 * chance_in(cell, salt + 4);
+    float soft = clamp(pixel / wide, 0.12, 1.0);
+    return vec3(off, (1.0 - smoothstep(1.0 - soft, 1.0 + 0.5 * soft, length(off))) * min(1.0, wide / pixel) * left);
+}
+
+// The rain on the car's own windows, over what they mirror. `normal` looks to the eye, and the result is as `glass` gives it, but
+// fit for the screen. The wind drives the water up the windscreen and back along the others.
+vec4 rained_on(vec4 pane, vec3 place, vec3 direction, vec3 normal, float pixel) {
+    const float TURN = 1.6, MOST = 1.22, LEAST_REACH = 0.10, REACH = 0.80, BELOW = 0.07;
+    const float TAU = 6.2831853;
+    vec3 at = (frame.cars[0] * vec4(place, 1.0)).xyz, out_of = -(mat3(frame.cars[0]) * normal);
+    if (any(greaterThan(abs(at.xy), frame.car_sizes[0].xy + vec2(0.6, 0.1))) || at.x > frame.rain.z + 0.1) {
+        return pane;
+    }
+    bool is_aside = abs(out_of.y) > 0.6;
+    vec2 on = is_aside ? vec2(at.z, frame.rain.z - at.x) : vec2(at.y, 1.1 * (frame.rain.z - at.x));
+    // Elsewhere old beads run off and new ones come, each at a time of its own.
+    float since = -1.0, blade = 0.0;
+    int turn = is_aside ? (at.y > 0.0 ? 900 : 950) : 0;
+    if (frame.rain.w > 0.0 && !is_aside && out_of.x > 0.05) {
+        vec2 from = on + vec2(0.0, BELOW);
+        float far = length(from), lean = atan(from.x, from.y), turned = frame.rain.x * TAU / TURN;
+        if (abs(lean) < MOST && far > LEAST_REACH && far < REACH) {
+            float passes = acos(lean / MOST), there = turned - passes, back = turned + passes;
+            since = min(fract(there / TAU), fract(back / TAU)) * TURN;
+            turn = int(floor(there / TAU) + floor(back / TAU)) & 1023;
+        }
+        // The rubber is as thick as a finger, and the arm that carries it even thicker.
+        float beside = abs(sin(lean - MOST * cos(turned))) * far;
+        float thick = far < 0.45 ? 0.0085 : 0.0050;
+        blade = far < REACH && cos(lean - MOST * cos(turned)) > 0.0 ? 1.0 - smoothstep(thick - 0.5 * pixel, thick + 0.5 * pixel, beside) : 0.0;
+    }
+    vec3 drop = bead(on, 0.010, since, turn, 31, pixel);
+    vec3 larger = bead(on, 0.021, since, turn, 41, pixel);
+    drop = larger.z > drop.z ? larger : drop;
+    larger = bead(on, 0.047, 0.7 * since, turn, 51, pixel);
+    drop = larger.z > drop.z ? larger : drop;
+    // What runs: down while the car stands, and with the wind when it is fast.
+    float fast = smoothstep(11.0, 24.0, frame.rain.y), slow = 1.0 - smoothstep(3.0, 9.0, frame.rain.y);
+    float runs = max(fast, slow) * (since < 0.0 ? 1.0 : 1.0 - exp(-0.8 * since));
+    if (runs > 0.0) {
+        const float WIDE = 0.019, LONG = 0.30;
+        // Across its way and along it. Down is another way on each pane: the rear one leans the other way.
+        bool is_rear = !is_aside && out_of.x < 0.0;
+        vec2 way = slow <= 0.0 || is_rear ? on : is_aside ? vec2(on.y, -on.x) : vec2(on.x, -on.y);
+        vec2 swayed = vec2(way.x + 0.0025 * sin(way.y * 31.0) + 0.0015 * sin(way.y * 77.0), way.y);
+        int column = int(floor(swayed.x / WIDE));
+        float own = chance_in(ivec2(column, 3), 61), moves = swayed.y / LONG - frame.rain.x * (slow > 0.0 ? 0.25 : 1.1 + 1.4 * own) + 17.0 * own;
+        ivec2 cell = ivec2(column, int(floor(moves)));
+        if (chance_in(cell, 62) < (slow > 0.0 ? 0.16 : 0.42)) {
+            float tail = fract(moves), wide = 0.0012 + 0.0020 * chance_in(cell, 63) * tail;
+            float beside = (fract(swayed.x / WIDE) - 0.5) * WIDE / wide, soft = clamp(pixel / wide, 0.15, 1.0);
+            float cover = (1.0 - smoothstep(1.0 - soft, 1.0 + 0.5 * soft, abs(beside))) * tail * (1.0 - smoothstep(0.97, 1.0, tail)) * min(1.0, wide / pixel);
+            if (cover * runs > drop.z) {
+                float lengthwise = 0.4 * (2.0 * tail - 1.0);
+                drop = vec3(slow <= 0.0 || is_rear ? vec2(beside, lengthwise) : is_aside ? vec2(-lengthwise, beside) : vec2(beside, -lengthwise), cover * runs);
+            }
+        }
+    }
+    // Each drop is a lens in which the world stands on its head: the road above and the sky below.
+    vec3 right = normalize(cross(direction, vec3(0.0, 0.0, 1.0))), up = cross(right, direction);
+    // The pane's own axes as one sees them from here.
+    vec3 off = is_aside ? vec3(-drop.y, 0.0, drop.x) : vec3(-drop.y, drop.x, out_of.x > 0.0 ? 0.45 * drop.y : -0.45 * drop.y);
+    off = off * mat3(frame.cars[0]);
+    vec2 aslant = vec2(dot(off, right), dot(off, up));
+    aslant *= length(drop.xy) / max(length(aslant), 1e-4);
+    vec3 bent = normalize(direction - 0.55 * right * aslant.x - up * (0.75 * aslant.y - 0.10));
+    vec3 light = reflected(bent, 0.30) * (1.05 - 0.45 * dot(drop.xy, drop.xy));
+    float cover = clamp(drop.z, 0.0, 1.0) * (IS_DARK ? 0.45 : 0.72);
+    vec4 seen = vec4(mix(fitted(pane.rgb), display(max(light, vec3(0.0))), cover), mix(pane.a, 1.0, cover));
+    return mix(seen, vec4(display(0.012 * around(normal)), 1.0), blade);
 }
 
 #ifdef PHOTO

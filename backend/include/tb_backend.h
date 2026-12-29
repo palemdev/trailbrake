@@ -339,6 +339,9 @@ typedef struct TbLight {
     float inside;              // 1 if the camera is in the first of `cars`, into which no other car's lamps shine
     float photo;               // 1: with TB_QUALITY_PHOTO, the sky and its light are those of TB_IMAGES_SKY, if it is there, and all
                                // colours of light are made for its tones
+    // While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`; its
+    // speed in m/s; the x of its windscreen's foot, in its axes in `cars`; and 1 if it has a wiper. All 0 without rain.
+    float rain[4];
 } TbLight;
 
 typedef struct TbCamera {

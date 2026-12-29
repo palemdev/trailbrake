@@ -20,12 +20,13 @@ struct Exercise {
     /// The last result, and where the picture is between two ticks.
     last: Outcome,
     share: f64,
+    head_start: f64,
 }
 
 impl Exercise {
     /// Made of a drive at 20 m/s.
     fn new() -> Exercise {
-        let mut one = Exercise { drive: Drive::new(), number: 0, held: 0, last: outcome(0, End::Done, 0, false), share: 1.0 };
+        let mut one = Exercise { drive: Drive::new(), number: 0, held: 0, last: outcome(0, End::Done, 0, false), share: 1.0, head_start: 0.0 };
         one.begin(0);
         one.go(20.0, PIECE);
         one.drive.notes.push(Note::Practice(PracticeNote::Made(outcome(0, End::Done, one.held, true), Beginning { lesson: 0, start: Start::NONE, is_variant: false })));
@@ -89,7 +90,7 @@ impl Exercise {
         let time = self.drive.now();
         self.drive.laps.hear(&self.drive.notes, &time);
         self.drive.notes.clear();
-        self.drive.laps.follow(&reading)
+        self.drive.laps.follow_ahead(&reading, self.head_start)
     }
 
     fn drives(&mut self) -> Shown {
@@ -137,6 +138,23 @@ fn an_attempt_goes_against_the_first_drive_and_then_the_best_attempt() {
     one.look(Stage::LeadIn { left: 100 });
     one.begin(3);
     assert!(one.drives().against == Some((Rival::Attempt(1), 2500)));
+}
+
+/// It waits at the start, sets off before the driver, and is where its time says at the end, so whoever is in front then has
+/// beaten it. The gap says what one sees.
+#[test]
+fn a_ghost_with_a_head_start_is_ahead_until_it_is_caught() {
+    let mut one = Exercise { head_start: 1000.0, ..Exercise::new() };
+    for (left, way) in [(2000, 0.0), (1000, 0.0), (500, 10.0)] {
+        assert!(near(way_of(&one.look(Stage::LeadIn { left })), way, 0.05), "{left}");
+    }
+    // As fast as the ghost was.
+    one.begin(1);
+    for (to, way) in [(1.0, 20.8), (50.0, 60.0), (90.0, 92.0)] {
+        one.go(20.0, to);
+        let shown = one.drives();
+        assert!(near(way_of(&shown), way, 0.3) && near(shown.gap.unwrap(), 50.0 * (way - to), 25.0), "{to}: {shown:?}");
+    }
 }
 
 /// One can end as the next exercise begins, and before anybody has asked for its path.

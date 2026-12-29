@@ -5,7 +5,7 @@ use math::FORWARD;
 use replay::CarFile;
 use sim::{Car, Observer, State};
 use exercise::Next;
-use tb_types::{Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint};
+use tb_types::{Fault, LapTimes, RawInput, Snapshot, SurfaceKind, TrackPoint, Weather};
 use timing::{Details, Timer};
 use tyre::Tread;
 use wheel::Steering;
@@ -44,12 +44,12 @@ pub(super) struct Prepared {
 }
 
 impl Prepared {
-    /// `None` if the car isn't valid.
-    pub(super) fn of(car: Car, file: Option<CarFile>) -> Option<Prepared> {
+    /// `None` if the car isn't valid. It is on the tyres for this weather, as from `Car::for_weather`.
+    pub(super) fn of(car: Car, file: Option<CarFile>, weather: Weather) -> Option<Prepared> {
         if !car.is_valid() {
             return None;
         }
-        let hands = Hands::new(&sim::info(&car));
+        let hands = Hands::new(&sim::info_in(&car, weather));
         Some(Prepared { car, file, hands })
     }
 }
@@ -336,11 +336,16 @@ impl<C: Course, T: Tape> Runner<C, T> {
     }
 
     fn stand_at_the_start(&mut self, why: Jump, raw: &RawInput) {
+        self.stand_at(&self.course.start(), why, raw);
+    }
+
+    /// With new tyres.
+    fn stand_at(&mut self, stand: &Stand, why: Jump, raw: &RawInput) {
         self.is_faulted = false;
         self.recent_faults = [None; 2];
         self.on_road = None;
         let treads = new_set(&self.car, self.new_tyres);
-        self.begin(why, State { treads, ..standing(&self.car, &self.course, &self.course.start()) }, raw);
+        self.begin(why, State { treads, ..standing(&self.car, &self.course, stand) }, raw);
     }
 
     /// The new car stands where the old one was, since one set-up's speed and springs mean nothing for another's. Its
@@ -435,7 +440,8 @@ impl<C: Course, T: Tape> Engine for Runner<C, T> {
         if orders.wants_begin {
             self.timer = self.course.laps().map(Timer::new);
             self.laps = None;
-            self.stand_at_the_start(Jump::Start, &orders.raw);
+            let start = orders.begins_at.and_then(|place| self.course.beside(&place)).unwrap_or_else(|| self.course.start());
+            self.stand_at(&start, Jump::Start, &orders.raw);
         } else if let Some(lesson) = lesson {
             self.begin_lesson(*lesson, &orders.raw);
         } else if self.practice.is_on() && orders.wants_practice_end {

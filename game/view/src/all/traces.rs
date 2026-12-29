@@ -84,6 +84,7 @@ pub(super) fn puffs(all: &[Seen], mesh: Mesh, views: &Views) -> Vec<(f64, Draw)>
             Kind::Smoke => 0.0,
             Kind::Dust => 1.0,
             Kind::Gravel => 2.0,
+            Kind::Spray => 3.0,
         };
         let tint = [kind, puff.chance as f32, (puff.ground - eye.position.z) as f32, thick as f32];
         draws.push((far, Draw { flags: Draw::GLASS | hidden, ..Draw::new(mesh, Mat4::of(&axes, middle).to_f32(), tint) }));

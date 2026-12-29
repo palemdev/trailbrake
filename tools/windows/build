@@ -107,11 +107,9 @@ fi
 
 echo "== the game"
 # From the lowest crate up, as in sim/stock.sh, on top of its crates.
-crates=(tb_backend:backend/tb_backend model:game/model moment:game/moment day:game/day view:game/view scenery:game/scenery canvas:game/canvas curtain:game/curtain hud:game/hud caption:game/caption menu:game/menu
-    input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk
-    audio:game/audio session:game/session store:game/store
-    lap_head:game/laps/head laps:game/laps settings:game/settings setups:game/setups coach:game/coach
-    weekend:game/weekend roadline:game/roadline content:game/content spectator:game/spectator telling:game/telling training:game/training pages:game/pages starting:game/starting mcp:agent/mcp)
+crates=(tb_backend:backend/tb_backend)
+for entry in $(sed 's/#.*//' game/stock-crates.txt); do crates+=("$entry"); done
+crates+=(mcp:agent/mcp)
 flags+=(--edition 2024 -C opt-level=3)
 stock_args=(--out "$out/crates" --clean-rlibs)
 for flag in "${flags[@]}"; do stock_args+=("--flag=$flag"); done

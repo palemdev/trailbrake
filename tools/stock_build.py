@@ -430,14 +430,21 @@ def main():
         list_path = TOP / list_file
         if not list_path.exists():
             continue
-        m = re.search(r"crates=\((.*?)\)", list_path.read_text(), re.S)
-        if m:
+        for m in re.finditer(r"crates\+?=\((.*?)\)", list_path.read_text(), re.S):
             body = re.sub(r"#[^\n]*", "", m.group(1))
             for tok in body.split():
                 if ":" in tok:
                     c, f = tok.split(":", 1)
                     pkg_to_crate.setdefault(f, c)
                     pre_pkg.setdefault(c, TOP / f)
+    game_list = TOP / "game/stock-crates.txt"
+    if game_list.exists():
+        body = re.sub(r"#[^\n]*", "", game_list.read_text())
+        for tok in body.split():
+            if ":" in tok:
+                c, f = tok.split(":", 1)
+                pkg_to_crate.setdefault(f, c)
+                pre_pkg.setdefault(c, TOP / f)
 
     builder = Builder(out_dir, cache_dir, args.flag, args.link_arg_file, max(1, args.jobs))
     allowed_rlibs = ({c for c, _ in crate_list} | set(pre_pkg.keys())) if args.clean_rlibs else None

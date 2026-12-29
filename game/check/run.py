@@ -200,6 +200,9 @@ class Check:
         self.said[name] = self.said.get(name, []) + [[line for line in lines if line.startswith("LATE")]]
         if run.outcome == "late" and not run.was_quiet():
             print(f"  again   {name:15} {run.took:4.0f} s  not measured {how}: {load}")
+            others = self.load.top_others()
+            if others:
+                print(f"            busy others: {others}")
             print("".join(f"            {line}\n" for line in lines if line.startswith("LATE")), end="", flush=True)
             # The next run writes another one.
             shutil.copy(run.log, KEPT / f"{name}-not-measured.txt")
@@ -207,6 +210,10 @@ class Check:
         self.failed.append(name)
         print("".join(f"          {line}\n" for line in lines), end="")
         print(f"  FAILED  {name:15} {run.took:4.0f} s  {how}; {load}", flush=True)
+        if not run.was_quiet():
+            others = self.load.top_others()
+            if others:
+                print(f"            busy others: {others}", flush=True)
         return False
 
     def side_by_side(self, parts):

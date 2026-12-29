@@ -1,0 +1,290 @@
+#!/usr/bin/python3 -I
+"""Lists or safely removes clean worktrees, branches and test versions whose commits are already in `main`.
+
+    tools/cleanup-merged                      dry-run: show what can be removed, and why anything is kept
+    tools/cleanup-merged --apply              remove eligible merged worktrees, branches and test versions
+    tools/cleanup-merged --worktree PATH      inspect only one worktree (add --apply to remove it)
+    tools/cleanup-merged --test               run built-in self-tests on temporary repositories
+
+Never uses `--force` or `-D`. Skips `main`, dirty worktrees, unmerged branches, and worktrees sitting right at `main`'s
+tip (which may be newly branched and not yet committed).
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def git(cwd, *args, check=True):
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        check=check,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def list_worktrees(repo):
+    out = git(repo, "worktree", "list", "--porcelain").stdout
+    items, cur = [], {}
+    for line in out.splitlines() + [""]:
+        if not line:
+            if "worktree" in cur:
+                items.append(cur)
+            cur = {}
+        elif line.startswith("worktree "):
+            cur["path"] = Path(line.split(" ", 1)[1])
+            cur["worktree"] = True
+        elif line.startswith("HEAD "):
+            cur["head"] = line.split(" ", 1)[1]
+        elif line.startswith("branch "):
+            ref = line.split(" ", 1)[1]
+            cur["branch"] = ref.removeprefix("refs/heads/")
+        elif line == "bare":
+            cur["bare"] = True
+    return items
+
+
+def is_ancestor(repo, commit, ref="main"):
+    res = git(repo, "merge-base", "--is-ancestor", commit, ref, check=False)
+    return res.returncode == 0
+
+
+def classify_worktree(repo, wt, main_sha, cwd, explicit=False):
+    """Returns (action, reason): action is 'remove' or 'skip'."""
+    path = wt["path"]
+    branch = wt.get("branch")
+    head = wt.get("head")
+    if wt.get("bare"):
+        return "skip", "bare repository"
+    if branch == "main":
+        return "skip", "main checkout"
+    if not path.exists():
+        return "skip", "folder is missing (run git worktree prune)"
+    if not head:
+        return "skip", "unknown HEAD"
+    if not is_ancestor(repo, head, "main"):
+        return "skip", "not merged into main"
+    if head == main_sha and not explicit:
+        return "skip", "at tip of main (may be a new worktree)"
+    status = git(path, "status", "--porcelain", check=False)
+    if status.returncode != 0:
+        return "skip", "cannot read git status"
+    if status.stdout.strip():
+        n = len(status.stdout.strip().splitlines())
+        return "skip", f"dirty ({n} uncommitted/untracked path(s))"
+    try:
+        resolved_wt = path.resolve()
+        resolved_cwd = cwd.resolve()
+        if (resolved_cwd == resolved_wt or resolved_wt in resolved_cwd.parents) and not explicit:
+            return "skip", "current working directory"
+    except OSError:
+        pass
+    return "remove", "clean and merged into main"
+
+
+def find_test_versions(repo, share_dir):
+    """Inspects trailbrake-test*/version files under share_dir."""
+    results = []
+    if not share_dir.is_dir():
+        return results
+    for folder in sorted(share_dir.glob("trailbrake-test*")):
+        if folder.name in ("trailbrake-test-data", "trailbrake-test-edited"):
+            continue
+        ver = folder / "version"
+        if not ver.is_file():
+            continue
+        text = ver.read_text(errors="replace").strip()
+        # Format from tools/install-test: "[<branch> ]<sha>[, changed], <YYYY-MM-DD HH:MM>"
+        parts = [p.strip() for p in text.split(",")]
+        tokens = parts[0].split() if parts else []
+        sha = tokens[-1] if tokens and re.fullmatch(r"[0-9a-f]{7,40}", tokens[-1]) else None
+        if not sha:
+            results.append((folder, None, "skip", f"cannot parse commit from {text!r}"))
+            continue
+        if len(parts) >= 2 and parts[1] == "changed":
+            results.append((folder, None, "skip", f"commit {sha} had uncommitted changes"))
+            continue
+        words = folder.name.removeprefix("trailbrake-test").lstrip("-").replace("-", " ")
+        if is_ancestor(repo, sha, "main"):
+            results.append((folder, words, "remove", f"commit {sha} is in main"))
+        else:
+            results.append((folder, words, "skip", f"commit {sha} is not in main"))
+    return results
+
+
+def run_cleanup(repo, share_dir, apply=False, target_worktree=None, install_test=None):
+    main_sha = git(repo, "rev-parse", "main").stdout.strip()
+    worktrees = list_worktrees(repo)
+    main_wt = next((w["path"] for w in worktrees if w.get("branch") == "main"), repo)
+    cwd = Path.cwd()
+
+    target_resolved = Path(target_worktree).resolve() if target_worktree else None
+    if target_resolved is not None:
+        matched = [w for w in worktrees if w["path"].resolve() == target_resolved]
+        if not matched:
+            print(f"cleanup-merged: {target_worktree} is not a registered worktree", file=sys.stderr)
+            return 2
+        worktrees = matched
+
+    removed_wt = 0
+    removed_br = 0
+    removed_tv = 0
+    errors = 0
+
+    for wt in worktrees:
+        action, reason = classify_worktree(main_wt, wt, main_sha, cwd, explicit=(target_resolved is not None))
+        branch = wt.get("branch")
+        label = f"{wt['path']} [{branch or 'detached'}]"
+        if action != "remove":
+            print(f"  keep    worktree  {label}  ({reason})")
+            continue
+        if not apply:
+            extra = f" + branch {branch}" if branch else ""
+            print(f"  remove  worktree  {label}{extra}  ({reason})")
+            continue
+        res = git(main_wt, "worktree", "remove", str(wt["path"]), check=False)
+        if res.returncode != 0:
+            print(f"  FAILED  worktree  {label}: {res.stderr.strip()}", file=sys.stderr)
+            errors += 1
+            continue
+        print(f"  removed worktree  {label}")
+        removed_wt += 1
+        if branch:
+            bres = git(main_wt, "branch", "-d", branch, check=False)
+            if bres.returncode != 0:
+                print(f"  FAILED  branch    {branch}: {bres.stderr.strip()}", file=sys.stderr)
+                errors += 1
+            else:
+                print(f"  removed branch    {branch}")
+                removed_br += 1
+
+    if target_resolved is None:
+        for folder, words, action, reason in find_test_versions(main_wt, share_dir):
+            if action != "remove":
+                print(f"  keep    test-app  {folder.name}  ({reason})")
+                continue
+            if not apply:
+                print(f"  remove  test-app  {folder.name}  ({reason})")
+                continue
+            cmd = [str(install_test or (main_wt / "tools/install-test")), "--remove"]
+            if words:
+                cmd.append(words)
+            res = subprocess.run(cmd, cwd=main_wt, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if res.returncode != 0:
+                print(f"  FAILED  test-app  {folder.name}: {(res.stderr or res.stdout).strip()}", file=sys.stderr)
+                errors += 1
+            else:
+                print(f"  removed test-app  {folder.name}")
+                removed_tv += 1
+
+    if not apply:
+        print("cleanup-merged: dry-run only (pass --apply to remove)")
+    else:
+        print(f"cleanup-merged: removed {removed_wt} worktree(s), {removed_br} branch(es), {removed_tv} test version(s)")
+    return 1 if errors else 0
+
+
+def self_test():
+    with tempfile.TemporaryDirectory(prefix="trailbrake-cleanup-test-") as tmp:
+        root = Path(tmp)
+        main_repo = root / "main"
+        main_repo.mkdir()
+        share_dir = root / "share"
+        share_dir.mkdir()
+
+        env_clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        def g(cwd, *args):
+            return subprocess.run(["git", "-C", str(cwd), *args], check=True, env=env_clean,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        g(main_repo, "init", "-b", "main")
+        g(main_repo, "config", "user.name", "test")
+        g(main_repo, "config", "user.email", "test@example.invalid")
+        (main_repo / "a.txt").write_text("base\n")
+        g(main_repo, "add", "a.txt")
+        g(main_repo, "commit", "-m", "init")
+
+        # 1. Clean merged worktree (via --no-ff) -> MUST be removed.
+        wt_merged = root / "wt-merged"
+        g(main_repo, "worktree", "add", "-b", "feat-merged", str(wt_merged))
+        (wt_merged / "m.txt").write_text("ok\n")
+        g(wt_merged, "add", "m.txt")
+        g(wt_merged, "commit", "-m", "feat merged")
+        merged_sha = g(wt_merged, "rev-parse", "--short", "HEAD").stdout.strip()
+        g(main_repo, "merge", "--no-ff", "-m", "Merge feat-merged", "feat-merged")
+
+        # 2. Dirty merged worktree -> MUST be kept.
+        wt_dirty = root / "wt-dirty"
+        g(main_repo, "worktree", "add", "-b", "feat-dirty", str(wt_dirty))
+        (wt_dirty / "d.txt").write_text("ok\n")
+        g(wt_dirty, "add", "d.txt")
+        g(wt_dirty, "commit", "-m", "feat dirty")
+        g(main_repo, "merge", "--no-ff", "-m", "Merge feat-dirty", "feat-dirty")
+        (wt_dirty / "untracked.txt").write_text("wip\n")
+
+        # 3. Unmerged worktree -> MUST be kept.
+        wt_unmerged = root / "wt-unmerged"
+        g(main_repo, "worktree", "add", "-b", "feat-unmerged", str(wt_unmerged))
+        (wt_unmerged / "u.txt").write_text("wip\n")
+        g(wt_unmerged, "add", "u.txt")
+        g(wt_unmerged, "commit", "-m", "unmerged")
+        unmerged_sha = g(wt_unmerged, "rev-parse", "--short", "HEAD").stdout.strip()
+
+        # 4. Brand-new worktree at tip of main (0 commits) -> MUST be kept.
+        wt_fresh = root / "wt-fresh"
+        g(main_repo, "worktree", "add", "-b", "feat-fresh", str(wt_fresh), "main")
+
+        # Fake test versions and fake install-test --remove (including two-word name, dirty build, hex branch name).
+        (share_dir / "trailbrake-test-day-night").mkdir()
+        (share_dir / "trailbrake-test-day-night" / "version").write_text(f"deadbeef-branch {merged_sha}, 2026-12-29 12:00\n")
+        (share_dir / "trailbrake-test-dirty").mkdir()
+        (share_dir / "trailbrake-test-dirty" / "version").write_text(f"feat-merged {merged_sha}, changed, 2026-12-29 12:00\n")
+        (share_dir / "trailbrake-test-wip").mkdir()
+        (share_dir / "trailbrake-test-wip" / "version").write_text(f"feat-unmerged {unmerged_sha}, 2026-12-29 12:00\n")
+        (share_dir / "trailbrake-test-data").mkdir()
+        (share_dir / "trailbrake-test-edited").mkdir()
+        fake_installer = root / "fake-install-test"
+        removed_log = root / "removed-apps.txt"
+        fake_installer.write_text(f"#!/bin/bash\nprintf '%s|%s|%s\\n' \"$#\" \"$1\" \"${{2:-}}\" >> {removed_log}\n")
+        fake_installer.chmod(0o755)
+
+        # Dry-run must change nothing.
+        rc = run_cleanup(main_repo, share_dir, apply=False, install_test=fake_installer)
+        assert rc == 0 and wt_merged.exists() and not removed_log.exists()
+
+        # Apply must remove only wt_merged + feat-merged + trailbrake-test-day-night (single arg "day night").
+        rc = run_cleanup(main_repo, share_dir, apply=True, install_test=fake_installer)
+        assert rc == 0, f"expected 0, got {rc}"
+        assert not wt_merged.exists(), "merged worktree was not removed"
+        assert wt_dirty.exists(), "dirty worktree must not be removed"
+        assert wt_unmerged.exists(), "unmerged worktree must not be removed"
+        assert wt_fresh.exists(), "fresh worktree at main tip must not be removed"
+        assert main_repo.exists(), "main worktree must not be removed"
+        branches = set(g(main_repo, "branch", "--format=%(refname:short)").stdout.splitlines())
+        assert "feat-merged" not in branches, "merged branch was not deleted"
+        assert {"main", "feat-dirty", "feat-unmerged", "feat-fresh"}.issubset(branches)
+        assert removed_log.read_text().strip() == "2|--remove|day night", removed_log.read_text()
+    print("cleanup-merged --test: all assertions passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--apply", action="store_true", help="remove eligible merged worktrees, branches and test versions")
+    parser.add_argument("--worktree", help="inspect or clean only this worktree path")
+    parser.add_argument("--test", action="store_true", help="run built-in self-tests")
+    args = parser.parse_args()
+    if args.test:
+        self_test()
+        return 0
+    top = Path(__file__).resolve().parent.parent
+    share_dir = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share"))
+    return run_cleanup(top, share_dir, apply=args.apply, target_worktree=args.worktree)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -136,7 +136,7 @@ On 2026-12-26, on the owner's PC with nothing else to do and with the proofs in 
 
 **Everything else,** `ci.sh`: its steps run side by side, as far as they allow it. `ci.sh --list` names them, `ci.sh STEP...` runs only these with what they need, and `target/ci/STEP.txt` has what each one said. A new step gets a line in the list at the top, with its threads and memory, and a place in `step`. `all` in place of the threads is for a step that measures time.
 
-**Background simulations** (`races`, `check_setups`, labs outside `ci.sh`): run them through `tools/simrun [--threads N] [--] COMMAND` so worktrees share a thread budget, run at low CPU/IO priority, and pause new jobs while `tools/full-checks` or an exclusive GPU check runs. `tools/simrun status` shows active and queued jobs.
+**Background simulations** (`races`, `check_setups`, labs outside `ci.sh`): run them through `tools/simrun [--threads N] [--] COMMAND` so worktrees share a thread budget, run at low CPU/IO priority, and pause new jobs while timing-sensitive checks (`ci.sh` `speed`/`stock-speed`, full `game/check.sh`, or an exclusive `# Alone:` GPU check) hold the floor. `tools/simrun status` shows active and queued jobs.
 
 ## Windows
 

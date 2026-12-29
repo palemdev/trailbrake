@@ -204,18 +204,21 @@ def main():
     if len(words) == 3 and words[0] == "--of":
         sys.exit(0 if check(draw(words[1], words[2], ())) else 1)
     game = GAME
-    if len(words) == 2 and words[0] == "--inside" and not words[1].startswith("-"):
-        game = words.pop()
+    if words and words[0] == "--inside":
+        rest = words[1:]
+        if rest and not rest[0].startswith("-"):
+            game = rest.pop(0)
+        words = ["--inside", *rest]
     if any(word not in ("--accept", "--inside", "--test") for word in words):
         sys.exit(__doc__)
     if "--test" in words:
         return test()
     if "--inside" not in words:
-        built = subprocess.run([TOP / "tools/rbuild", "build", "//game", "//backend:shaders"], cwd=TOP,
+        built = subprocess.run([TOP / "tools/rbuild", "build", "//game:game_fast", "//backend:shaders"], cwd=TOP,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if built.returncode != 0:
             sys.exit(built.stdout + "looks: the build failed")
-        return sys.exit(subprocess.run([TOP / "tools/offscreen", __file__, "--inside", *words], cwd=TOP).returncode)
+        return sys.exit(subprocess.run([TOP / "tools/offscreen", __file__, "--inside", str(TOP / "bazel-bin/game/game_fast"), *words], cwd=TOP).returncode)
     pictures = draw(game)
     if "--accept" in words:
         accept(pictures)

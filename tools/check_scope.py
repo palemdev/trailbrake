@@ -1,0 +1,216 @@
+#!/usr/bin/python3 -I
+"""Determines the minimum sound check scope for `tools/full-checks` from changed files vs `main`.
+
+    tools/check_scope.py              print JSON scope plan for this checkout
+    tools/check_scope.py --base REF   compare against REF instead of auto-detected `main`
+    tools/check_scope.py --test       run built-in unit tests
+
+Any path outside the explicitly proven-isolated buckets falls back to `full` (all `ci.sh` steps + all `game/check.sh`
+parts). A clean `main` checkout or `--all`/`--release` also runs `full`.
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+DOC_FILES = {"LICENSE", ".gitignore"}
+NON_CI_TOOL_FILES = {
+    "tools/install-test",
+    "tools/play",
+    "tools/publish",
+    "tools/simrun",
+    "tools/openxr",
+    "tools/empty-workspace",
+}
+NON_CI_TOOL_PREFIXES = (
+    "tools/macos/",
+    "tools/release/",
+    "tools/server/",
+    "tools/web/",
+    "tools/website/",
+    "website/",
+)
+# Pure game-side packages that no sim/, simlab/, net/, server/, or backend/ crate depends on (enforced by
+# tools/check_packages.py). Explicitly excludes game/wheel/ (used by simlab/wheel), game/input/ (ci.sh `input` &
+# `conditions`), game/store/ (ci.sh `store`), and game/model/ (ci.sh `model`).
+GAME_UI_FILES = {
+    "game/BUILD.bazel",
+    "game/hands.c",
+    "game/ring.sh",
+    "game/online.py",
+}
+GAME_UI_PREFIXES = (
+    "game/src/",
+    "game/hud/",
+    "game/menu/",
+    "game/canvas/",
+    "game/caption/",
+    "game/pages/",
+    "game/settings/",
+    "game/setups/",
+    "game/spectator/",
+    "game/starting/",
+    "game/telling/",
+    "game/weekend/",
+    "game/moment/",
+    "game/view/",
+    "game/scenery/",
+    "game/coach/",
+    "game/laps/",
+    "game/content/",
+    "game/session/",
+    "game/audio/",
+    "game/check/",
+    "game/looks/",
+)
+
+
+def is_doc(path):
+    return path in DOC_FILES or path.startswith("docs/") or path.endswith(".md")
+
+
+def is_non_ci_tool(path):
+    return (
+        path in NON_CI_TOOL_FILES
+        or path.startswith(NON_CI_TOOL_PREFIXES)
+        or (path.startswith("assets/trailbrake") and path.endswith(".svg"))
+    )
+
+
+def is_game_ui(path):
+    return path in GAME_UI_FILES or path.startswith(GAME_UI_PREFIXES)
+
+
+def classify(files):
+    """Returns a scope dict: mode, reason, ci_steps, run_game, needs_lock, check_scripts."""
+    files = sorted(set(files))
+    if not files:
+        return {
+            "mode": "full",
+            "reason": "no branch diff against main",
+            "ci_steps": ["ALL"],
+            "run_game": True,
+            "needs_lock": True,
+            "check_scripts": [],
+        }
+
+    if all(is_doc(p) for p in files):
+        return {
+            "mode": "docs",
+            "reason": f"only documentation changed ({len(files)} file(s))",
+            "ci_steps": [],
+            "run_game": False,
+            "needs_lock": False,
+            "check_scripts": [],
+        }
+
+    if all(is_doc(p) or is_non_ci_tool(p) for p in files):
+        tool_files = [p for p in files if is_non_ci_tool(p)]
+        return {
+            "mode": "tools-only",
+            "reason": f"only non-CI tool/website files changed ({len(tool_files)} file(s))",
+            "ci_steps": ["files"],
+            "run_game": False,
+            "needs_lock": False,
+            "check_scripts": tool_files,
+        }
+
+    if all(is_doc(p) or is_non_ci_tool(p) or is_game_ui(p) for p in files):
+        ci_steps = ["files", "build", "tests", "windows"]
+        if any(p.startswith(("game/coach/", "game/laps/head/")) for p in files):
+            ci_steps.append("wine")
+        tool_files = [p for p in files if is_non_ci_tool(p)]
+        return {
+            "mode": "game-only",
+            "reason": f"only game UI/screen/check files changed ({len(files)} file(s)); sim, backend and content untouched",
+            "ci_steps": ci_steps,
+            "run_game": True,
+            "needs_lock": True,
+            "check_scripts": tool_files,
+        }
+
+    core = [p for p in files if not (is_doc(p) or is_non_ci_tool(p) or is_game_ui(p))]
+    sample = ", ".join(core[:3]) + (f" (+{len(core) - 3} more)" if len(core) > 3 else "")
+    return {
+        "mode": "full",
+        "reason": f"core/shared files changed: {sample}",
+        "ci_steps": ["ALL"],
+        "run_game": True,
+        "needs_lock": True,
+        "check_scripts": [],
+    }
+
+
+def changed_files(top, base_ref=None):
+    refs = [base_ref] if base_ref else ["main", "origin/main"]
+    base = None
+    for ref in refs:
+        res = subprocess.run(
+            ["git", "-C", str(top), "merge-base", "HEAD", ref],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            base = res.stdout.strip()
+            break
+    if not base:
+        return None
+    diff = subprocess.run(
+        ["git", "-C", str(top), "diff", "--name-only", base],
+        check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout.splitlines()
+    untracked = subprocess.run(
+        ["git", "-C", str(top), "ls-files", "--others", "--exclude-standard"],
+        check=True, stdout=subprocess.PIPE, text=True,
+    ).stdout.splitlines()
+    return [p for p in diff + untracked if p]
+
+
+def self_test():
+    assert classify([])["mode"] == "full"
+    assert classify(["AGENTS.md", "docs/PLAN.md"])["mode"] == "docs"
+    r = classify(["AGENTS.md", "README.md", "docs/AGENT.md", "tools/install-test"])
+    assert r["mode"] == "tools-only" and r["ci_steps"] == ["files"] and not r["run_game"] and not r["needs_lock"]
+    r = classify(["game/hud/src/all.rs", "game/settings/src/all/table.rs", "game/src/game.rs", "docs/DISPLAY.md"])
+    assert r["mode"] == "game-only" and r["ci_steps"] == ["files", "build", "tests", "windows"] and r["run_game"]
+    r = classify(["game/coach/src/all.rs", "game/src/game.rs"])
+    assert r["mode"] == "game-only" and "wine" in r["ci_steps"]
+    # Everything that touches core/sim/backend/content/ci/special game crates must stay full.
+    for path in (
+        "sim/sim/src/all.rs",
+        "backend/shaders/light.glsl",
+        "content/cars/roadster.car",
+        "types/src/all.rs",
+        "game/wheel/src/all.rs",
+        "game/input/src/all.rs",
+        "game/store/src/all.rs",
+        "game/model/src/all.rs",
+        "tools/windows/check",
+        "ci.sh",
+        ".bazelrc",
+        "game/new_unknown_crate/src/lib.rt",
+    ):
+        assert classify([path])["mode"] == "full", path
+    print("check_scope: all assertions passed")
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--test"]:
+        self_test()
+        return 0
+    base_ref = None
+    if len(args) == 2 and args[0] == "--base":
+        base_ref = args[1]
+    elif args:
+        sys.exit(__doc__)
+    top = Path(__file__).resolve().parent.parent
+    files = changed_files(top, base_ref)
+    plan = classify([]) if files is None else classify(files)
+    if files is None:
+        plan["reason"] = "cannot determine merge-base with main"
+    print(json.dumps(plan))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

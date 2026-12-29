@@ -3,6 +3,7 @@
 #
 #   game/check.sh                   everything, before a merge
 #   game/check.sh --release         the same with the lap in real time too, before a release
+#   game/check.sh --no-build [...]  skip `tools/rbuild build` (when the caller just built `//...`)
 #   game/check.sh NAME...           only these parts, without the proofs
 #   game/check.sh --failed          only the parts that didn't pass last time, also without the proofs
 #   game/check.sh --list            the names of the parts
@@ -16,6 +17,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+no_build=0
+while [ "${1:-}" = --no-build ]; do
+    no_build=1
+    shift
+done
 if [[ ${1:-} =~ ^[0-9]+$ ]]; then
     export CHECK_SECONDS=$1
     shift
@@ -50,9 +56,21 @@ targets=("//game:$game" //backend:shaders //sim/replay/tool)
 ! grep -qxE 'race|rules|weekend' <<< "${parts// /$'\n'}" || targets+=(//simlab/race:races)
 ! grep -qx online <<< "${parts// /$'\n'}" || targets+=(//server //server/crowd)
 ! grep -qx agent <<< "${parts// /$'\n'}" || targets+=(//agent)
-tools/rbuild build "${targets[@]}"
+if [ "$no_build" = 0 ]; then
+    tools/rbuild build "${targets[@]}"
+else
+    [ -x "bazel-bin/game/$game" ] || { echo "check.sh: bazel-bin/game/$game is missing (run without --no-build)" >&2; exit 1; }
+    [ -d bazel-bin/backend/shaders ] || { echo "check.sh: bazel-bin/backend/shaders is missing (run without --no-build)" >&2; exit 1; }
+    [ -x bazel-bin/sim/replay/tool/tool ] || { echo "check.sh: bazel-bin/sim/replay/tool/tool is missing (run without --no-build)" >&2; exit 1; }
+    ! grep -qxE 'race|rules|weekend' <<< "${parts// /$'\n'}" || [ -x bazel-bin/simlab/race/races ] || { echo "check.sh: bazel-bin/simlab/race/races is missing" >&2; exit 1; }
+    ! grep -qx online <<< "${parts// /$'\n'}" || { [ -x bazel-bin/server/server ] && [ -x bazel-bin/server/crowd/crowd ]; } || { echo "check.sh: bazel-bin/server binaries are missing" >&2; exit 1; }
+    ! grep -qx agent <<< "${parts// /$'\n'}" || [ -x bazel-bin/agent/agent ] || { echo "check.sh: bazel-bin/agent/agent is missing" >&2; exit 1; }
+fi
 
 if [ $is_whole = 1 ]; then
+    mkdir -p "$HOME/.cache/trailbrake"
+    exec 8> "$HOME/.cache/trailbrake/timing-checks.lock"
+    flock --shared 8
     echo "== The verdict's assumptions"
     # A build without a verdict leaves an older file, but only if it fails.
     listed=$(sed -n 's/^axiom tb_backend::all::ffi::\([a-z_]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort)
@@ -67,9 +85,9 @@ if [ $is_whole = 1 ]; then
 fi
 
 mkdir -p target/check
-cc -shared -fPIC -Wall -Werror -o target/check/hands.so game/hands.c -lSDL3 -lm
+cc -shared -fPIC -Wall -Werror -o target/check/hands.so game/hands.c -lSDL3 -lm 8>&-
 # The made-up headset of the backend's own test, for the part `headset`, which needs OpenXR's headers.
-[ ! -e /usr/include/openxr/openxr.h ] || cc -std=c17 -shared -fPIC -O2 -Wall -Werror -o target/check/headset.so backend/tests/vr_runtime.c -lvulkan
+[ ! -e /usr/include/openxr/openxr.h ] || cc -std=c17 -shared -fPIC -O2 -Wall -Werror -o target/check/headset.so backend/tests/vr_runtime.c -lvulkan 8>&-
 # shellcheck disable=SC2086
-game/check/run.py --game "$PWD/bazel-bin/game/$game" --hands "$PWD/target/check/hands.so" $parts
+game/check/run.py --game "$PWD/bazel-bin/game/$game" --hands "$PWD/target/check/hands.so" $parts 8>&-
 [ $is_whole = 0 ] || echo "check.sh: everything passes"

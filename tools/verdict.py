@@ -1,17 +1,22 @@
 #!/usr/bin/python3 -I
 """Shows whether one or more programs come out of an unconditional verdict at full optimisation.
 
-    verdict.py [//PACKAGE:NAME]...     the default is //simlab
+    verdict.py [--no-build] [//PACKAGE:NAME]...     the default is //simlab
 
 A green build doesn't show it: a target with `proved = False` builds green too. So this builds all given targets
-in one call, asks Bazel in one query which step writes each program, and fails unless that step only copies what
-`rattle verdict -O3` wrote, with no assumption.
+in one call (unless `--no-build` is passed after a green `build //...`), asks Bazel in one query which step writes
+each program, and fails unless that step only copies what `rattle verdict -O3` wrote, with no assumption.
 """
 import json, subprocess, sys
 from pathlib import Path
 
 top = Path(__file__).resolve().parents[1]
-targets = sys.argv[1:] or ["//simlab"]
+args = sys.argv[1:]
+no_build = False
+if args and args[0] == "--no-build":
+    no_build = True
+    args = args[1:]
+targets = args or ["//simlab"]
 rbuild = str(top / "tools/rbuild")
 failed = False
 
@@ -22,9 +27,13 @@ def check(what, ok, note=""):
     print(f"  {'ok  ' if ok else 'FAIL'}  {what}{'  ' + note if note else ''}")
 
 
-build = subprocess.run([rbuild, "build", *targets], cwd=top, text=True, capture_output=True)
-build_output = build.stderr + build.stdout
-is_conditional = "this verdict is conditional" in build_output
+build_rc = 0
+is_conditional = False
+if not no_build:
+    build = subprocess.run([rbuild, "build", *targets], cwd=top, text=True, capture_output=True)
+    build_rc = build.returncode
+    build_output = build.stderr + build.stdout
+    is_conditional = "this verdict is conditional" in build_output
 
 deps_expr = " + ".join(f"deps({target})" for target in targets)
 query = f'mnemonic("Rattle.*", {deps_expr})'
@@ -63,9 +72,15 @@ for target in targets:
     package, _, name = target.removeprefix("//").partition(":")
     name = name or package.rsplit("/", 1)[-1]
     print(target)
-    check("builds", build.returncode == 0, f"exit {build.returncode}")
-    check("names no assumption", not is_conditional)
+    built = top / "bazel-bin" / package / name
+    axioms_file = top / "bazel-bin" / package / (name + ".verdict.axioms")
+    if no_build:
+        check("is built", built.is_file(), "" if built.is_file() else f"missing {built}")
+    else:
+        check("builds", build_rc == 0, f"exit {build_rc}")
     program = f"/bin/{package}/{name}"
+    has_axioms_output = writer(program + ".verdict.axioms") is not None or axioms_file.exists()
+    check("names no assumption", not is_conditional and not has_axioms_output)
     publish, verdict = writer(program), writer(program + ".verdict")
     words = publish["arguments"] if publish else []
     check("the program is a copy of the verdict's output",

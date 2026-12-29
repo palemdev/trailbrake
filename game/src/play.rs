@@ -150,6 +150,9 @@ fn driven(
         Driver::new(script, round.track.as_ref().map(|track| track.track.clone()))
     });
     let mut pages = Pages::new(round.painter.letters(), &devices);
+    if (begins_there || options.demo) && !is_test {
+        pages.begin_motion();
+    }
     if options.join.is_some() {
         kept.servers.wait(&kept.store, Duration::from_millis(SERVERS_MS));
     }
@@ -508,6 +511,9 @@ impl Run<'_, '_> {
             // From here on, `seen` is what the picture and the sound go by.
             let seen = self.game.watch(&reading, frame_time);
             let is_driving = reading.phase == Phase::Running && !self.pages.is_open();
+            if is_driving && script.is_none() {
+                self.game.notice_drive(&reading);
+            }
             self.headset.centre(backend, commands.contains(&Command::Centre), is_driving)?;
             let mode = if self.pages.has_pointer() {
                 MouseMode::Shown
@@ -636,7 +642,7 @@ impl Run<'_, '_> {
         let has_display = !self.pages.is_open() || self.pages.shows_display();
         self.game.painter.is_behind_page = self.pages.is_open();
         self.game.painter.arranged = self.pages.arranged();
-        self.game.face_car(self.pages.shows_car());
+        self.game.face_car(self.pages.shows_car(self.game.painter.head.is_some()), frame_time);
         self.game.sit_in_car(self.pages.shows_seat());
         let mut painted = self.game.paint(reading, shown, has_display, times, size);
         let middle = self.game.painter.middle(size);
@@ -647,7 +653,10 @@ impl Run<'_, '_> {
         if self.pages.is_open() || reading.phase != Phase::Running {
             let (notice, below) = self.game.painter.hud().notice(middle.size);
             let page = self.pages.quads(self.game, middle, below);
-            let has_card = self.pages.is_at_start();
+            let has_card = self.pages.has_track_card(self.game);
+            if has_card {
+                self.curtain.tell_best(self.game.told_best());
+            }
             if self.curtain.is_dark() {
                 self.curtain.keep(&page, has_card);
             }

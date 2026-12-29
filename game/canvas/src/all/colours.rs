@@ -10,6 +10,8 @@ pub const DARK: Colour = [0.006, 0.008, 0.011, 1.0];
 pub const AMBER: Colour = [1.0, 0.42, 0.02, 1.0];
 /// The brand's own, #ff8a1a, for the menu. The display keeps its amber.
 pub const ORANGE: Colour = [1.0, 0.254, 0.010, 1.0];
+/// The other part of the game's sign, #fff6e3.
+pub const CREAM: Colour = [1.0, 0.923, 0.768, 1.0];
 /// A lap that beat the best one.
 pub const GREEN: Colour = [0.10, 0.62, 0.22, 1.0];
 /// Behind a bar, where it isn't filled.

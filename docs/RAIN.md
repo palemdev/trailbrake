@@ -180,7 +180,6 @@ One line in `server.txt`: `weather = rain`. A missing line means dry. The game s
 | **Weather that changes,** a road that gets wet or dries | The two cars with slicks need a pit stop for it, which the game doesn't have | After pit stops ([IDEAS.md](IDEAS.md), item 4). For the roadster it could come sooner. |
 | A dry line where cars drive | All programs on a server would have to know the same one | With changing weather |
 | Heavier rain | Laps a third to a half longer, mostly slow and careful | If drivers ask for it |
-| Drops on the windscreen, and wipers | Much work for the closed cars alone | After step 6 |
 | Snow, thunderstorms, wind | | Not planned |
 | Rain in the browser demo | It stays dry | |
 
@@ -303,7 +302,9 @@ The touring car is below the 17 to 26% of decision 1. The owner agreed to it on 
 | Cockpit behind eleven others | 1.39, with eleven beside and behind | 1.00 |
 
 - **No weak card was measured,** since there is none here. The rain needs less than the dry on each view that has both, and the area that spray covers is limited as that of smoke. So weak cards got no pieces of their own.
-- **Rain** is 9,000 drops round the camera, drawn as lines that come towards it as fast as it goes. They take 0.04 ms. None comes within 1.75 m of the line on which they pass the eye, so none falls in a closed cabin. They hang in the air in a pause, and there are none in long lenses and in the mirror. In the damp none falls.
+- **Rain** is 12,000 drops round the camera, most of them small, drawn as lines that come towards it as fast as it goes, and three tubes of finer rain 16, 25 and 40 m away. None comes within 1.75 m of the line on which they pass the eye, so none falls in a closed cabin. They hang in the air in a pause, and there are none in long lenses and in the mirror. In the damp none falls.
+- **On the road** drops splash up to 34 m away, and make rings in the water near the camera. Both are only in the shader.
+- **The glass** of the car that one sits in has beads, and water that runs down while it stands and back with the wind when it is fast. Each bead shows the world upside down. The closed cars have a wiper, which goes there and back in 1.6 s and leaves the corners wet. This was planned for after step 6. It came first because the owner found the rain not realistic enough, and drives from the cockpit of a closed car. One doesn't see drops on glass from outside.
 - **The red light** is in the middle of the tail, as high as the brake lamps, and shines in the damp and in the rain, also by night. The game finds the place by the car's model.
 - **Sound:** rain on the road and drops on the car go by the volume of "wind and all else", the hiss of the tyres and the rush of a pool by that of the tyres. A tyre that slides in the rain squeals at a fifth of its strength.
 - **Not tried:** a headset, a weak card, and how it sounds through speakers, which only the owner can say.

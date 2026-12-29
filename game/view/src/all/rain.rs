@@ -4,6 +4,7 @@ use math::{smooth_step, vec3, Mat3, Mat4, Quat, Vec3, FORWARD, UP};
 use tb_types::{Body, Draw, Finish, Material, Mesh, Shape};
 
 use super::camera::Lens;
+use super::car::Places;
 
 /// How fast a drop falls, in m/s. It is about that of the larger ones in steady rain.
 const FALLING: f64 = 9.0;
@@ -14,17 +15,22 @@ const SHOWN: f64 = 0.02;
 /// No drop comes nearer to the eye than the first of these, in m, whichever way it falls. That keeps the cabin of a closed car
 /// dry, and nobody with a headset has one before the nose.
 pub(super) const REACH: (f64, f64) = (1.75, 15.0);
-const DROPS: u32 = 9000;
-/// How much of what is behind it a drop hides while the camera stands still.
-const THICK: f64 = 0.45;
+const DROPS: u32 = 12_000;
+/// Further away one sees no single drop, but veils of them: tubes round the eye this far from it, in m, each of so many flat
+/// pieces.
+const VEILS: [f64; 3] = [16.0, 25.0, 40.0];
+const PIECES: u32 = 24;
+/// How much of what is behind it the thickest drop hides while the camera stands still.
+const THICK: f64 = 0.62;
 /// From the picture's bottom to its top, in rad. Through a longer lens, the drops before it would be as thick as ropes.
 const NARROW: (f64, f64) = (0.17, 0.42);
 /// For the shader: what else `Material::Glow` shows as glass.
 const RAIN: f32 = 4.0;
 const LAMP: f32 = 5.0;
 
-/// Lines round the z axis, on which the eye is. They go along it, each with its flat side to the axis. In that direction 1 is a
-/// whole period, and in the others 1 m.
+/// Lines round the z axis, on which the eye is, and the veils further out. The lines go along it, each with its flat side to the
+/// axis. In that direction 1 is a whole period, and in the others 1 m. For the shader, the colour's second part is how thick
+/// a drop is, and the third a veil's number from 1 on, and 0 for a drop. On a veil, `place` is how far round and along it is, 0 to 1.
 pub(super) fn shape() -> Shape {
     let mut shape = Shape { vertices: Vec::new(), indices: Vec::new() };
     // The same drops each time, and without a pattern.
@@ -37,15 +43,33 @@ pub(super) fn shape() -> Shape {
         let (angle, high) = (std::f64::consts::TAU * chance(), chance());
         let far = REACH.0 + (REACH.1 - REACH.0) * chance();
         let (out, side) = (vec3(angle.cos(), angle.sin(), 0.0), vec3(-angle.sin(), angle.cos(), 0.0));
-        let half = 0.0030 + 0.0004 * far;
+        // Most drops are small, and a few are large, which also draw the longer lines.
+        let size = chance() * chance();
+        let half = 0.0009 + 0.0012 * size + 0.00042 * far;
+        let length = SHOWN / PERIOD * (0.7 + 0.8 * size);
         let first = shape.vertices.len() as u32;
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-            let place = out * far + side * (half * x) + vec3(0.0, 0.0, high + 0.5 * SHOWN / PERIOD * y);
-            let mut vertex = Finish::new(Material::Glow, [1.0, 1.0, 1.0]).vertex(place, out);
+            let place = out * far + side * (half * x) + vec3(0.0, 0.0, high + 0.5 * length * y);
+            let mut vertex = Finish::new(Material::Glow, [1.0, 0.22 + 0.78 * size, 0.0]).vertex(place, out);
             vertex.place = [x as f32, y as f32];
             shape.vertices.push(vertex);
         }
         shape.indices.extend_from_slice(&[first, first + 1, first + 2, first, first + 2, first + 3]);
+    }
+    for (number, far) in VEILS.iter().enumerate() {
+        for piece in 0..PIECES {
+            let first = shape.vertices.len() as u32;
+            for (step, high) in [(0, 0.0), (1, 0.0), (1, 1.0), (0, 1.0)] {
+                let round = (piece + step) as f64 / PIECES as f64;
+                let angle = std::f64::consts::TAU * round;
+                let out = vec3(angle.cos(), angle.sin(), 0.0);
+                let finish = Finish::new(Material::Glow, [1.0, 1.0, (number + 1) as f64]);
+                let mut vertex = finish.vertex(out * *far + vec3(0.0, 0.0, high), out);
+                vertex.place = [round as f32, high as f32];
+                shape.vertices.push(vertex);
+            }
+            shape.indices.extend_from_slice(&[first, first + 1, first + 2, first, first + 2, first + 3]);
+        }
     }
     shape
 }
@@ -56,7 +80,7 @@ pub(super) fn draws(draws: &mut Vec<Draw>, mesh: Mesh, lens: &Lens, velocity: Ve
     let speed = way.length();
     // The eye's own field means nothing in a headset.
     let field = 2.0 * (1.0 / lens.upward.max(1e-6)).atan();
-    let thick = THICK * (FALLING / speed.max(FALLING)).powf(0.35) * smooth_step(NARROW.0, NARROW.1, field);
+    let thick = THICK * (FALLING / speed.max(FALLING)).powf(0.2) * smooth_step(NARROW.0, NARROW.1, field);
     if !(thick > 0.01 && speed.is_finite()) {
         return;
     }
@@ -68,6 +92,16 @@ pub(super) fn draws(draws: &mut Vec<Draw>, mesh: Mesh, lens: &Lens, velocity: Ve
         let tint = [RAIN, 1.0, 1.0, thick as f32];
         draws.push(Draw { flags: Draw::GLASS, ..Draw::new(mesh, Mat4::of(&axes, axes.z * (share - back)).to_f32(), tint) });
     }
+}
+
+/// The time starts again after so many s, which are whole turns of the shader's wiper, and few enough for a float.
+const AGAIN: f64 = 1024.0;
+
+/// What the shader needs for the drops on the road and on the car's glass: `Light::rain`. `underside` is where the car's axes in
+/// `Light::cars` begin.
+pub(super) fn on_glass(places: &Places, underside: Vec3, velocity: Vec3, time: f64) -> [f32; 4] {
+    let foot = (places.windscreen - underside.x) as f32;
+    [(1.0 + time.rem_euclid(AGAIN)) as f32, velocity.length() as f32, foot, if places.has_wiper { 1.0 } else { 0.0 }]
 }
 
 /// So far round the lamp one sees its light in the wet air, in m.

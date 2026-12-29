@@ -111,6 +111,30 @@ fn it_rains_only_in_the_rain_and_goes_by_the_time_of_the_drive() {
     assert!(before == again && (before.z - later.z - 0.09).abs() < 1e-4, "{before:?} {later:?}");
 }
 
+/// The drops on the road and the glass, and the wiper, go by the drive too. In the dry, nothing of a picture changes for them.
+#[test]
+fn the_shader_hears_of_the_rain_and_the_windscreen() {
+    let (mut viewer, own) = stage();
+    let mut now = own;
+    now.body.velocity = vec3(30.0, 0.0, 40.0);
+    for weather in [Weather::Dry, Weather::Damp] {
+        viewer.set_sky(15.0, weather);
+        assert!(look(&mut viewer, &now, FRAME).camera.light.rain == [0.0; 4]);
+    }
+    viewer.set_sky(15.0, Weather::Rain);
+    let rain = |viewer: &mut Viewer, now: &Snapshot| look(viewer, now, FRAME).camera.light.rain;
+    let [time, speed, ..] = rain(&mut viewer, &now);
+    let [later, ..] = rain(&mut viewer, &Snapshot { tick: now.tick + 500, ..now });
+    assert!(time >= 1.0 && (later - time - 0.5).abs() < 1e-3 && speed == 50.0, "{time} {later} {speed}");
+    // The foot of the pane, and a wiper only where the driver looks through it.
+    let pane = |top: f32| {
+        let corner = |x: f32, y: f32, z: f32| Vertex { position: [x, y, z], ..world().rain.vertices[0] };
+        let shape = Shape { vertices: vec![corner(0.9, 0.0, 0.4), corner(0.2, 0.1, top), corner(1.8, 0.7, 0.3)], indices: vec![0, 1, 2] };
+        CarShapes::new(vec![(Part::Glass, shape)], Places { eye: vec3(0.0, 0.3, 0.6), ..generated(&car()).places }).places
+    };
+    assert!((pane(0.8).windscreen - 0.9).abs() < 1e-6 && pane(0.8).has_wiper && !pane(0.5).has_wiper);
+}
+
 /// One sees it from behind, on a wet road, and not on a ghost.
 #[test]
 fn the_light_at_the_back_shines_on_a_wet_road() {

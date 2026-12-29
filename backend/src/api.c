@@ -55,7 +55,7 @@ _Static_assert(sizeof(TbComputer) == 596, "TbComputer");
 _Static_assert(sizeof(TbWheelStats) == 48, "TbWheelStats");
 _Static_assert(sizeof(TbVertex) == 40 && offsetof(TbVertex, packed_normal) == 8 * sizeof(float), "TbVertex");
 _Static_assert(sizeof(TbLineVertex) == 7 * sizeof(float), "TbLineVertex");
-_Static_assert(sizeof(TbCamera) == 253 * sizeof(float), "TbCamera");
+_Static_assert(sizeof(TbCamera) == 257 * sizeof(float), "TbCamera");
 _Static_assert(sizeof(TbSide) == 68 && offsetof(TbSide, draws) == 16 * sizeof(float), "TbSide");
 _Static_assert(sizeof(TbEye) == 19 * sizeof(float) && sizeof(TbHeadset) == 292
     && offsetof(TbHeadset, pane_width) == 70 * sizeof(float), "TbHeadset");

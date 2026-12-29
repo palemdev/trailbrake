@@ -63,8 +63,12 @@ void main() {
             return;
         }
         if (colour.r > 3.5) {
-            // A drop of rain, as a line that is lit from all around.
-            float line = solid * (1.0 - square(on_sheet.x)) * (1.0 - square(on_sheet.y));
+            // Rain: a drop, as a line that is lit from all around, or a veil of many.
+            float line = solid * colour.g * (1.0 - square(on_sheet.x)) * (1.0 - square(on_sheet.y));
+            if (colour.b > 0.5) {
+                // Its end on the ground would be a line across the road.
+                line = 0.38 * solid * veil(on_sheet, pixel_on, int(colour.b + 0.5)) * smoothstep(-1.1, 0.7, place.z);
+            }
             vec3 light = 0.9 * around(vec3(0.0, 0.0, 1.0));
             if (IS_DARK) {
                 light += lamplight_in_smoke(place);
@@ -103,7 +107,12 @@ void main() {
                           dot(across, across) + dot(down, down));
         float clear = exp(-far * frame.sun.w);
         // What it mirrors comes on top of what is behind it, so it isn't something dark by itself.
-        out_colour = vec4(fitted(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
+        seen.rgb = mix(hazy(direction) * seen.a, seen.rgb, clear);
+        if (frame.rain.x > 0.0 && frame.inside.x > 0.0) {
+            out_colour = rained_on(seen, place, direction, normal, pixel);
+            return;
+        }
+        out_colour = vec4(fitted(seen.rgb), seen.a);
         return;
     }
     vec3 own = colour.rgb;
@@ -181,6 +190,10 @@ void main() {
         float sun = sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x));
         light = lit(Surface(normal, -direction, own, open, sun, look, dot(across, across) + dot(down, down)));
         light += by_lamp(own) * (1.0 - look.metal) * lamplight(place, normal, thrown_back(kind));
+        if (KIND == 0 && frame.rain.x > 0.0 && flat_normal.z > 0.8 && (kind == TB_MATERIAL_ASPHALT || kind == TB_MATERIAL_LINE || kind == TB_MATERIAL_KERB
+            || kind == TB_MATERIAL_CONCRETE || kind == TB_MATERIAL_PAVING)) {
+            light = mix(light, 0.65 * around(vec3(0.0, 0.0, 1.0)) + 2.0 * light, 0.5 * open * splashes(at.xy, seen_from));
+        }
         if (IS_DARK && kind == TB_MATERIAL_LANTERN) {
             // It outshines the light on it.
             light += own * mix(vec3(1.0), vec3(1.0, 0.66, 0.34), on_sheet.y) * (frame.pools.w * (on_sheet.x > 0.0 ? on_sheet.x : 1.0));

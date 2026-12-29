@@ -335,6 +335,9 @@ pub struct Light {
     pub stars: f32,
     /// 1 if the camera is in the first of `cars`, into which no other car's lamps shine.
     pub inside: f32,
+    /// While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`, its
+    /// speed in m/s, the x of its windscreen's foot, in its axes in `cars`, and 1 if it has a wiper. All 0 without rain.
+    pub rain: [f32; 4],
 }
 
 impl Light {
@@ -378,6 +381,7 @@ impl Light {
         shine: 0.0,
         stars: 0.0,
         inside: 0.0,
+        rain: [0.0; 4],
     };
 }
 

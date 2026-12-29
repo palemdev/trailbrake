@@ -64,7 +64,7 @@ pub use water::{water_under, Puddle};
 pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
 pub use woods::{Kind, Tree, Woods, DISTANCES};
-use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather, DT};
+use tb_types::{Camera, CarInfo, Draw, Headset, Light, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather, DT};
 
 /// Around a big screen.
 const DARK: [f32; 4] = [0.004, 0.005, 0.007, 1.0];
@@ -562,12 +562,14 @@ impl Viewer {
             shadows.look([(camera::backward(&self.shapes.places, &pose.body, &site), camera::mirror_lens((place[2], place[3])), 0.0)]);
         }
         let (middle, half) = body::underside_of(&self.car);
-        let orientation = pose.body.orientation;
+        let (orientation, underside) = (pose.body.orientation, middle);
         let middle = pose.body.position - eye.position + orientation.rotate(middle);
         let others = others::standing(&self.others, share, &views, Some(&shadows), self.day.lamps > 0.0);
         let own = Underside { middle, orientation, half, strength: self.strength(), lamps: self.strength() };
         let undersides = others::undersides(own, &self.car, &others, self.quality, eye.position);
         let light = light::light(&self.day, &self.puddles, self.pools.as_ref(), eye.position, &shadows, &undersides, self.is_inside());
+        let rain = if self.is_raining() { rain::on_glass(&self.shapes.places, underside, pose.body.velocity, self.time) } else { [0.0; 4] };
+        let light = Light { rain, ..light };
         let (mirror, mirror_draws) = match mirror {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
             None => (Mirror::NONE, Vec::new()),
@@ -596,6 +598,10 @@ impl Viewer {
     /// Whether the camera goes with the car and looks ahead, so that a mirror tells something new.
     pub fn is_on_car(&self) -> bool {
         self.tripod.is_none() && self.shot.is_none() && self.angle != Angle::Top
+    }
+
+    fn is_raining(&self) -> bool {
+        self.weather == Weather::Rain && !self.scenery.is_empty()
     }
 
     /// Of the dark place below the car itself.
@@ -715,7 +721,7 @@ impl Viewer {
             let count = rest.iter().position(|other| other.distance < distance).unwrap_or(rest.len());
             others::see_through_draws(draws, &self.other_shapes, &rest[..count], self.has_tail_lamps(), eye, &mut puffs);
             traces::beyond(&mut puffs, distance, draws);
-            if is_own && self.weather == Weather::Rain && !self.scenery.is_empty() {
+            if is_own && self.is_raining() {
                 let stands = self.tripod.is_none() && matches!(self.shot, Some(Shot::Still { .. } | Shot::Beside { .. }));
                 let velocity = if stands { math::ZERO } else { pose.body.velocity };
                 // It falls outside of the car's own windows.

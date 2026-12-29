@@ -77,6 +77,10 @@ pub struct Places {
     pub steering_axis: Vec3,
     /// Of the red light on a wet road. `CarShapes::new` finds it.
     pub rain_light: Vec3,
+    /// The x of the windscreen's foot. `CarShapes::new` finds it too.
+    pub windscreen: f64,
+    /// It reaches so far above the driver's eyes that they look through it, and so it has a wiper.
+    pub has_wiper: bool,
     /// Not every car has one.
     pub display: Option<Display>,
 }
@@ -95,7 +99,13 @@ impl CarShapes<Shape> {
         let lamps = pieces.iter().find(|(part, _)| *part == Part::Lamps { are_lit: true });
         let body = pieces.iter().filter(|(part, _)| matches!(part, Part::Body | Part::Livery(_))).map(|(_, shape)| shape);
         let rain_light = lamps.map_or(places.rain_light, |(_, lamps)| super::rain::place_of_lamp(lamps, body));
-        CarShapes { pieces, places: Places { rain_light, ..places } }
+        let glass = || pieces.iter().filter(|(part, _)| *part == Part::Glass).flat_map(|(_, shape)| &shape.vertices);
+        // Headlamps are behind glass too, but not in the middle.
+        let middle = glass().filter(|vertex| vertex.position[1].abs() < 0.3);
+        let windscreen = middle.map(|vertex| vertex.position[0] as f64).fold(f64::MIN, f64::max);
+        let windscreen = if windscreen == f64::MIN { 0.0 } else { windscreen };
+        let has_wiper = glass().any(|vertex| vertex.position[2] as f64 > places.eye.z + 0.1);
+        CarShapes { pieces, places: Places { rain_light, windscreen, has_wiper, ..places } }
     }
 }
 
@@ -171,6 +181,8 @@ pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
             steering_wheel: cabin::wheel_place(car) + vec3(ahead, 0.0, 0.0),
             steering_axis: cabin::wheel_lean().rotate(FORWARD),
             rain_light: math::ZERO,
+            windscreen: 0.0,
+            has_wiper: false,
             display: None,
         },
     };

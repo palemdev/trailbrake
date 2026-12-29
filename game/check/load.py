@@ -52,6 +52,7 @@ class Load(threading.Thread):
         self.groups = {}
         self.seconds = []
         self.card = None
+        self.card_others = {}
         self.start()
         threading.Thread(target=self.watch_card, daemon=True).start()
 
@@ -68,22 +69,45 @@ class Load(threading.Thread):
         except OSError:
             return
         # Each round begins with the same program as the one before.
-        first, total = None, 0
+        first, total, round_others, cmd_col = None, 0, {}, None
         for line in process.stdout:
             words = line.split()
-            if len(words) < 4 or words[0] == "#":
+            if not words:
+                continue
+            if words[0] == "#":
+                if "command" in words:
+                    cmd_col = words.index("command") - 1
+                continue
+            if len(words) < 4:
                 continue
             if first in (None, words[1]):
-                self.card = total if first else None
-                first, total = words[1], 0
+                if first:
+                    self.card = total
+                    with self.lock:
+                        self.card_others = dict(round_others)
+                else:
+                    self.card = None
+                first, total, round_others = words[1], 0, {}
             if words[3].isdigit() and not self.is_own(words[1]):
-                total += int(words[3])
+                sm = int(words[3])
+                total += sm
+                if sm >= 5:
+                    comm = None
+                    try:
+                        comm = Path(f"/proc/{words[1]}/comm").read_text().strip()
+                    except OSError:
+                        pass
+                    if not comm:
+                        comm = " ".join(words[cmd_col:]) if (cmd_col is not None and len(words) > cmd_col) else "?"
+                    round_others[words[1]] = (sm, comm)
         self.card = None
+        with self.lock:
+            self.card_others = {}
 
     def is_own(self, process):
         try:
             group = group_of(process)
-        except OSError:
+        except (OSError, IndexError):
             # It has ended, and those of a check do so all the time.
             return True
         with self.lock:
@@ -107,6 +131,46 @@ class Load(threading.Thread):
             with self.lock:
                 self.seconds.append(Second(now, threads, self.card, 100 * waited / passed))
             then, all_then = now, all_now
+
+    def top_others(self, limit=4):
+        """Top external CPU/GPU processes right now, to explain why a check saw a busy computer."""
+        with self.lock:
+            gpu = dict(self.card_others)
+        found = {}
+        try:
+            out = subprocess.check_output(["ps", "-eo", "pid=,pcpu=,comm=", "--sort=-pcpu"], text=True, stderr=subprocess.DEVNULL)
+            for line in out.splitlines():
+                parts = line.split(None, 2)
+                if len(parts) < 3:
+                    continue
+                pid, pcpu_s, comm = parts
+                try:
+                    pcpu = float(pcpu_s)
+                except ValueError:
+                    continue
+                if pcpu < 5.0 and pid not in gpu:
+                    break
+                if comm == "ps" or self.is_own(pid):
+                    continue
+                found[pid] = [comm, pcpu, gpu.get(pid, (0, comm))[0]]
+                if len(found) >= limit * 2:
+                    break
+        except (OSError, subprocess.SubprocessError):
+            pass
+        for pid, (sm, comm) in gpu.items():
+            if pid not in found and not self.is_own(pid):
+                found[pid] = [comm, 0.0, sm]
+        ranked = sorted(found.values(), key=lambda x: -(x[1] + x[2]))[:limit]
+        parts = []
+        for comm, cpu, sm in ranked:
+            bits = []
+            if cpu >= 5.0:
+                bits.append(f"{cpu:.0f}% CPU")
+            if sm >= 5:
+                bits.append(f"{sm}% GPU")
+            if bits:
+                parts.append(f"{comm} ({', '.join(bits)})")
+        return ", ".join(parts)
 
     def between(self, begin, end):
         with self.lock:

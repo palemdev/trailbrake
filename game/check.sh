@@ -76,6 +76,7 @@ if [ $is_whole = 1 ]; then
     mkdir -p "$HOME/.cache/trailbrake"
     exec 8> "$HOME/.cache/trailbrake/timing-checks.lock"
     flock --shared 8
+    export TRAILBRAKE_HOLDING_TIMING=1
     echo "== The verdict's assumptions"
     # A build without a verdict leaves an older file, but only if it fails.
     listed=$(sed -n 's/^axiom tb_backend::all::ffi::\([a-z_]*\),.*/\1/p' bazel-bin/game/game.verdict.axioms | sort)

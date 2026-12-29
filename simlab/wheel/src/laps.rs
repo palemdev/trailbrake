@@ -11,25 +11,25 @@ use track::{Centre, Track};
 use wheel_limit::Phase;
 
 /// Of the driver. They know what they hold, as arms do, and pull towards where the driver wants the rim.
-struct Arms {
+pub struct Arms {
     stiffness: f64,
     damping: f64,
     most: f64,
 }
 
-const FIRM: Arms = Arms { stiffness: 40.0, damping: 2.5, most: 25.0 };
+pub const FIRM: Arms = Arms { stiffness: 40.0, damping: 2.5, most: 25.0 };
 /// Two hands that let the rim work.
-const LOOSE: Arms = Arms { stiffness: 12.0, damping: 0.8, most: 12.0 };
+pub const LOOSE: Arms = Arms { stiffness: 12.0, damping: 0.8, most: 12.0 };
 
-struct Driven {
+pub struct Driven {
     /// In s. `None` if the lap didn't end.
-    time: Option<f64>,
-    off_ticks: u32,
-    worst: f64,
-    locked: bool,
+    pub time: Option<f64>,
+    pub off_ticks: u32,
+    pub worst: f64,
+    pub locked: bool,
 }
 
-fn drive(car: &Car, track: &Track, plan: &Plan, limits: &Limits, through: Option<(Base, f64, Arms)>) -> Driven {
+pub fn drive(car: &Car, track: &Track, plan: &Plan, limits: &Limits, through: Option<(Base, f64, Arms)>) -> Driven {
     let mut state = sim::standing(car, track, track.info().start, track.info().start_facing);
     let mut observer = Observer::new(car);
     let mut snapshot = observer.begin(car, track, &state);

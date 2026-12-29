@@ -1,6 +1,6 @@
 //! Trailbrake: loads a car and a track, opens the window and drives.
 //!
-//! Everything that is only for tests is an option, and `options.rs` lists them.
+//! Everything that is only for tests is an option, and `game/starting/src/all/options.rs` lists them.
 
 mod game;
 mod graphics_test;
@@ -9,14 +9,12 @@ mod loading;
 mod looks;
 mod measure;
 mod monitors;
-mod options;
 mod painter;
 mod picture;
 mod play;
 mod recording;
 mod rumble;
 mod screens;
-mod script;
 mod sound;
 mod stage;
 mod statistics;
@@ -26,6 +24,7 @@ mod wheel;
 use content::{angles, bodywork, cars, files, places, racing, starts, tracks, worn};
 pub use content::complain;
 use spectator::{cameras, watching};
+use starting::{options, script};
 use telling::{captions, flags, nearby, notice, online, paint, practice, results, servers, standings};
 
 use bodywork::Models;
@@ -42,7 +41,7 @@ use store::Store;
 fn main() -> ExitCode {
     let began = Instant::now();
     let args: Vec<String> = std::env::args().collect();
-    let options = match options::parse(&args) {
+    let options = match options::parse(&args, own_folder()) {
         Ok(Parsed::Play(options)) => options,
         Ok(Parsed::Help) => {
             say(options::USAGE);
@@ -53,6 +52,14 @@ fn main() -> ExitCode {
     match started(options, began) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => failed(&message),
+    }
+}
+
+/// Where programs keep the user's data. The standard says to ignore a path that isn't absolute.
+fn own_folder() -> Option<String> {
+    match std::env::var("XDG_DATA_HOME") {
+        Ok(folder) if folder.starts_with('/') => Some(folder),
+        _ => std::env::var("HOME").ok().map(|home| format!("{home}/.local/share")),
     }
 }
 

@@ -9,7 +9,7 @@ Noted on 2026-12-26, in the order that was proposed. Those three were being plan
 1. **Shared best laps and ghosts.** A table for each track and car, and the ghost of somebody just ahead to race against.
    - A server could drive each lap again and refuse a made-up time, since the same version gives the same result from the same inputs. But a kept lap holds the car's path and not its inputs ([M2-TIME-TRIAL.md](M2-TIME-TRIAL.md)), so a lap that is sent in would need its recording too.
    - It needs a service that always runs, and rules for names, personal data and what happens to times when the physics changes.
-2. **Race weekends and championships.** Practice, qualifying and a race, then points over several races, alone or on a server. It builds on the race rules.
+2. **Race weekends and championships.** Practice, qualifying and a race, then points over several races, alone or on a server. It builds on the race rules. [RACE-WEEKENDS.md](RACE-WEEKENDS.md) is the plan for the weekends, and leaves the championships for later.
 3. **Races with several classes.** Faster and slower cars together. The opponents have to learn to pass and to let by, and blue flags matter more.
 4. **Longer races with strategy.** Fuel, pit stops and a choice of tyres. It needs pit lanes, so a new track should leave room for one.
 5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished.
@@ -81,11 +81,7 @@ Noted on 2026-12-28, when the owner asked how many people one machine can hold, 
 
 ## A road that isn't perfectly smooth
 
-Noted on 2026-12-23, with the kerbs of M2. Kerbs have ribs now, and the rest of the road is as smooth as glass. The same means could give it small bumps: a shape in the track file, already smoothed as a tyre's footprint does it, that the wheels feel and the body doesn't.
-
-- **It changes every lap,** the feel of the car that the owner has accepted, and what lap times can be compared with.
-- **ABS needs work first.** On ribs of 10 mm it stops later than locked wheels at 50 km/h and below. [M2-KERBS.md](M2-KERBS.md) has a change in reserve that helps, but costs a little elsewhere.
-- **The step gets slower** wherever there are bumps, which would be everywhere. On kerbs it is about a tenth.
+Built on 2026-12-29, see [ROAD-BUMPS.md](ROAD-BUMPS.md). Still open: how the opponents race on it, what a tester with a steering wheel says, and a more worn look where it is rougher.
 
 ## On Xbox and PS5
 

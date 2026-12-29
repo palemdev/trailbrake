@@ -8,6 +8,7 @@ use menu::{Answer, Id, Item, Page};
 const AGAIN: Id = 1;
 const START_SCREEN: Id = 2;
 const QUIT: Id = 3;
+const WEEKEND: Id = 4;
 
 pub(super) fn page(game: &Game) -> Page {
     let mut items = vec![
@@ -15,6 +16,9 @@ pub(super) fn page(game: &Game) -> Page {
         Item::button(START_SCREEN, "Start screen"),
         Item::button(QUIT, "Quit"),
     ];
+    if game.weekend.is_some() {
+        items.insert(1, Item::button(WEEKEND, "Back to the weekend"));
+    }
     let mut title = String::from("The race is over");
     if let Some(race) = &game.race {
         title = title_of(race);
@@ -30,6 +34,7 @@ pub(super) fn page(game: &Game) -> Page {
 pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
     match answer {
         Answer::Chosen(AGAIN) => super::race_again(game),
+        Answer::Chosen(WEEKEND) => Step::Weekend,
         Answer::Chosen(START_SCREEN) => Step::StartScreen,
         Answer::Chosen(QUIT) => Step::Open(Screen::Quit),
         // Nobody drives on from here.

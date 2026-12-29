@@ -26,6 +26,7 @@ fn wheel(surface: SurfaceKind, load: f64) -> Wheel {
         condition: 1.0,
         surface,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     }
 }
 

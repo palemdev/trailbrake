@@ -243,6 +243,11 @@ fn begin(game: &mut Game, pages: &mut Pages, waits: bool) -> Result<(), String> 
         pages.open_start_screen();
     } else if options.watch && !game.prepare_show() {
         return Err(String::from("there can't be a race"));
+    } else if options.weekend {
+        if !game.begin_weekend() {
+            return Err(String::from("there can't be a race weekend"));
+        }
+        game.begin_qualifying();
     } else if options.race.is_some() && !options.watch && !game.prepare_race() {
         return Err(String::from("there can't be a race"));
     }
@@ -468,6 +473,13 @@ impl Run<'_, '_> {
             let stats = backend.stats().map_err(graphics)?;
             self.statistics.read(&reading, frame_time);
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
+            if self.game.has_qualified() {
+                if script.is_none() {
+                    self.pages.open_weekend(true, self.game);
+                } else if !self.game.prepare_race() {
+                    return Err(String::from("there can't be a race"));
+                }
+            }
             if script.is_none() {
                 self.pages.notice_fault(&reading);
                 self.pages.notice_results(reading.race.as_ref());

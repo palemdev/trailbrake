@@ -1,4 +1,4 @@
-//! The track as seen from above, at the top right, with the cars on it.
+//! The track as seen from above, with the cars on it. Its usual place is at the top right.
 
 use super::race_view::Dot;
 use super::gauges::{CORNER, DARK, INK, MARGIN, PANEL, QUIET, RATE_HEIGHT};
@@ -7,14 +7,19 @@ use math::Vec3;
 
 const PAD: f64 = 18.0;
 /// Down from the top of the window, below the frame rate.
-const TOP: f64 = MARGIN + RATE_HEIGHT + 8.0;
+pub(super) const TOP: f64 = MARGIN + RATE_HEIGHT + 8.0;
 /// The widest that the panel gets, and where it ends at the lowest.
 pub(super) const WIDTH: f64 = MAP_SIZE + 2.0 * PAD;
 pub(super) const BOTTOM: f64 = TOP + MAP_SIZE + 2.0 * PAD;
 
-pub(super) fn draw(map: &Map, canvas: &mut Canvas<'_>, car: Vec3, others: &[Dot], scale: f64) {
-    let (width, height) = (map.width + 2.0 * PAD, map.height + 2.0 * PAD);
-    let panel = Grid { x: canvas.window().w - scale * (MARGIN + width), y: scale * TOP, scale };
+/// Its panel's width and height.
+pub(super) fn extent(map: &Map) -> (f64, f64) {
+    (map.width + 2.0 * PAD, map.height + 2.0 * PAD)
+}
+
+pub(super) fn draw(map: &Map, canvas: &mut Canvas<'_>, car: Vec3, others: &[Dot], panel: Grid) {
+    let (width, height) = extent(map);
+    let scale = panel.scale;
     canvas.panel(panel.area(0.0, 0.0, width, height), scale * CORNER, PANEL);
     let (left, top) = (panel.x + scale * PAD, panel.y + scale * PAD);
     map.draw(canvas, left, top, scale, QUIET, INK);

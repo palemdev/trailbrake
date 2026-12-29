@@ -6,6 +6,7 @@ use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, DARK, GREEN, INK, QUIET, RED};
 use super::tyre::{grip, Grip};
 use super::practice::{braked_text, lit};
+use super::{Layout, Part, Spot, PARTS};
 use super::{Attempt, Banner, BannerKind, Braked, Corner, Parts, Passage, Practice, PracticeStage, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
 use super::{Sign, DASH_HEIGHT, DASH_WIDTH};
 use canvas::{shape_of, shapes, Cell, Sheet, Size, BAR, DISC, WIDTH};
@@ -2267,4 +2268,252 @@ fn the_display_has_the_size_that_is_set() {
     let (mut large, usual) = (full(), full());
     large.set_size(1.25);
     assert!(large.notice(FULL_HD).1 == usual.notice(FULL_HD).1);
+}
+
+/// All seven at one spot.
+fn all_at(across: f64, down: f64, size: f64) -> Layout {
+    Layout { spots: [Some(Spot { across, down, size }); PARTS] }
+}
+
+/// With each part that there is, and all of them in the window.
+fn crowded(is_race: bool) -> Hud {
+    let mut hud = if is_race { in_a_race(Lights::Red(3)) } else { full() };
+    hud.set_mirror(true);
+    hud.set_radar(Some(surrounded()));
+    hud
+}
+
+/// It keeps the margins in the corners, in the middle, and with what no file should have.
+#[test]
+fn a_part_never_leaves_the_window_wherever_it_is_put() {
+    let ends = [0.0, 50.0, 100.0];
+    let mut layouts: Vec<Layout> = ends.iter().flat_map(|x| ends.map(|y| all_at(*x, y, 150.0))).collect();
+    layouts.extend([(100.0, 100.0, 60.0), (-1e300, 1e300, 1e300), (f64::NAN, 0.0, 100.0), (0.0, f64::INFINITY, 100.0), (1.0, 1.0, f64::NAN)].map(|(x, y, size)| all_at(x, y, size)));
+    for (i, layout) in layouts.into_iter().enumerate() {
+        let mut huds = [crowded(false), crowded(true), practising(STAGES[i % 4], None)];
+        for hud in &mut huds {
+            hud.set_layout(layout);
+            hud.set_size(SHARES[i % 3]);
+            for size in WINDOWS {
+                let (width, height) = (size.0 as f64, size.1 as f64);
+                for part in Part::ALL {
+                    let area = hud.area_of(part, size);
+                    // To the margins, on whole pixels.
+                    let margin = 24.0 * hud.window(size).1 - 0.501;
+                    let is_inside = area.x >= margin && area.y >= margin && area.x + area.w <= width - margin && area.y + area.h <= height - margin;
+                    assert!(is_inside, "{part:?} {size:?} {area:?}");
+                }
+                if let Some(image) = image_of(hud, size) {
+                    assert!(is_fine(&image, size), "{size:?} {image:?}");
+                }
+                let shown = hud.quads(&driving(), Phase::Running, 60.0, size);
+                assert!(shown.iter().chain(&hud.arrangement(&Part::ALL, &driving(), size)).all(|quad| is_fine(quad, size)), "{size:?}");
+            }
+        }
+    }
+}
+
+/// What a part draws is where the page says that it is, wherever that may be. The times are left out: their strip isn't
+/// always there.
+#[test]
+fn each_part_is_where_it_was_put() {
+    for (across, down, percent) in [(0.0, 100.0, 100.0), (37.5, 62.5, 150.0), (100.0, 0.0, 60.0)] {
+        let mut hud = crowded(false);
+        hud.set_race(Race::NONE);
+        hud.set_parts(NO_PARTS);
+        hud.set_mirror(false);
+        hud.set_radar(None);
+        hud.set_style(&Style { is_mph: false, has_frame_rate: false, throttle: String::from("W") });
+        hud.set_notice(None);
+        hud.set_layout(all_at(across, down, percent));
+        for (part, parts) in [
+            (Part::Map, Parts { has_map: true, ..NO_PARTS }),
+            (Part::Speed, Parts { has_speed: true, ..NO_PARTS }),
+            (Part::Tyres, Parts { has_tyres: true, ..NO_PARTS }),
+            (Part::Table, Parts { has_table: true, ..NO_PARTS }),
+            (Part::Radar, NO_PARTS),
+            (Part::Mirror, NO_PARTS),
+        ] {
+            hud.set_parts(parts);
+            hud.set_radar(if part == Part::Radar { Some(surrounded()) } else { None });
+            hud.set_mirror(part == Part::Mirror);
+            let area = hud.area_of(part, FULL_HD);
+            let (left, top, right, bottom) = (area.x as f32, area.y as f32, (area.x + area.w) as f32, (area.y + area.h) as f32);
+            let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+            let edge = |from: fn(&Quad) -> f32, least: fn(f32, f32) -> f32| shown.iter().map(from).reduce(least).unwrap();
+            let edges = [
+                edge(|quad| quad.x, f32::min) - left,
+                edge(|quad| quad.y, f32::min) - top,
+                edge(|quad| quad.x + quad.w, f32::max) - right,
+                edge(|quad| quad.y + quad.h, f32::max) - bottom,
+            ];
+            assert!(edges.iter().all(|by| by.abs() <= 2.0), "{part:?} {edges:?}");
+        }
+    }
+}
+
+/// Whoever opens the page and changes nothing keeps their display. One that is taken as it is stays where it is.
+#[test]
+fn a_part_that_is_put_where_it_is_does_not_move() {
+    for size in [(1280, 720), FULL_HD, (3440, 1440)] {
+        let mut hud = crowded(false);
+        for part in Part::ALL {
+            hud.set_layout(Layout::USUAL);
+            let (before, spot) = (hud.area_of(part, size), hud.spot_of(part, size));
+            let mut layout = Layout::USUAL;
+            layout.spots[part.index()] = Some(spot);
+            hud.set_layout(layout);
+            let after = hud.area_of(part, size);
+            // To a tenth of a percent of the room. The radar is smaller below the mirror, and grows around its middle.
+            let by = 0.0006 * size.0 as f64 + 1.0;
+            let middle = |from: f64, length: f64| from + 0.5 * length;
+            assert!(near(middle(before.x, before.w), middle(after.x, after.w), by), "{part:?} {size:?}");
+            assert!(part == Part::Radar || near(before.y, after.y, by) && near(before.w, after.w, 1.0), "{part:?} {size:?} {before:?} {after:?}");
+        }
+    }
+}
+
+/// Flags, lights and the rest come after all that the driver can move, and look the same as without it.
+#[test]
+fn nothing_that_was_moved_covers_what_is_fixed() {
+    for is_race in [false, true] {
+        let mut hud = crowded(is_race);
+        hud.set_banner(flag(BannerKind::Yellow, "Yellow: car in 300 m"));
+        hud.set_layout(all_at(50.0, 0.0, 150.0));
+        let mut stalled = driving();
+        stalled.is_stalled = true;
+        let all = hud.quads(&stalled, Phase::Running, 60.0, FULL_HD);
+        hud.set_parts(Parts { has_gap: true, ..NO_PARTS });
+        // Without a radar there would be arrows, and one without cars isn't seen.
+        hud.set_radar(Some(quiet(Vec::new())));
+        hud.set_mirror(false);
+        let fixed = hud.quads(&stalled, Phase::Running, 60.0, FULL_HD);
+        assert!(fixed.len() > 40 && all.len() > fixed.len() + 100);
+        assert!(all[all.len() - fixed.len()..].iter().zip(&fixed).all(|(a, b)| is_same(a, b)), "{is_race}");
+    }
+}
+
+/// A place that the mirror or the radar has left is free for the others, and a moved mirror is always there.
+#[test]
+fn the_middle_closes_up_behind_the_mirror_and_the_radar() {
+    let away = Some(Spot { across: 0.0, down: 60.0, size: 100.0 });
+    // Where the notice begins, and the radar.
+    let look = |mirror: Option<Spot>, radar: Option<Spot>| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_parts(NO_PARTS);
+        hud.set_style(&Style { is_mph: false, has_frame_rate: false, throttle: String::from("W") });
+        hud.set_mirror(true);
+        hud.set_radar(Some(surrounded()));
+        let mut layout = Layout::USUAL;
+        layout.spots[Part::Mirror.index()] = mirror;
+        layout.spots[Part::Radar.index()] = radar;
+        hud.set_layout(layout);
+        let bare = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len();
+        hud.set_notice(Some(String::from("A word")));
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        let mut stalled = driving();
+        stalled.is_stalled = true;
+        hud.set_notice(None);
+        let message = hud.quads(&stalled, Phase::Running, 60.0, FULL_HD)[bare].y;
+        (shown[bare].y, hud.area_of(Part::Radar, FULL_HD), message)
+    };
+    let (usual, moved_mirror, moved_radar, both) = (look(None, None), look(away, None), look(None, away), look(away, away));
+    // Below the mirror, which ends at 154, or at the margin.
+    assert!([usual.0, moved_mirror.0, moved_radar.0, both.0] == [162.0, 24.0, 162.0, 24.0]);
+    // The radar is smaller below the mirror, and as large as without one if either has moved.
+    assert!([usual.1.w, moved_mirror.1.w, moved_radar.1.w, both.1.w] == [238.0, 300.0, 300.0, 300.0]);
+    assert!([usual.1.y, moved_mirror.1.y] == [162.0, 100.0]);
+    // What stops the driver is below both, or below what is left.
+    assert!(usual.2 > 400.0 && moved_mirror.2 > 400.0 && moved_radar.2 < 200.0 && both.2 < 200.0);
+    // Neither the gap to the ghost nor the lights hide it any more.
+    for is_race in [false, true] {
+        let mut hud = crowded(is_race);
+        assert!(hud.mirror(FULL_HD).is_none());
+        let mut layout = Layout::USUAL;
+        layout.spots[Part::Mirror.index()] = Some(Spot { across: 100.0, down: 100.0, size: 150.0 });
+        hud.set_layout(layout);
+        // With its frame it is 780 by 195.
+        assert!(hud.mirror(FULL_HD) == Some([1920 - 24 - 780 + 5, 1080 - 24 - 195 + 5, 770, 185]));
+        // Names stay clear of it there.
+        hud.set_tags(vec![tag(1500.0, 950.0, 1.0)]);
+        assert!(hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len() == { hud.set_tags(Vec::new()); hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len() });
+        hud.set_mirror(false);
+        assert!(hud.mirror(FULL_HD).is_none());
+    }
+}
+
+/// The list grows upwards at the bottom, and the times stay where they are when a lap is done.
+#[test]
+fn parts_that_grow_stay_inside() {
+    let mut hud = full();
+    hud.set_layout(all_at(0.0, 100.0, 100.0));
+    let heights = [2, 12, 40].map(|count| {
+        hud.set_table(Some(crowd(count)));
+        let area = hud.area_of(Part::Table, FULL_HD);
+        assert!(area.y + area.h == 1056.0);
+        area.h
+    });
+    assert!(heights[0] < heights[1] && heights[1] == heights[2]);
+    let mut hud = Hud::new(&car(), WHITE);
+    hud.set_layout(all_at(0.0, 100.0, 100.0));
+    let mut place = |ticks: u64, last: Option<u64>| {
+        hud.set_laps(Some(timed(ticks, last, last)), None);
+        (hud.finished.is_some(), hud.area_of(Part::Times, FULL_HD))
+    };
+    let (before, after) = (place(100_000, None), place(10, Some(100_100)));
+    assert!(!before.0 && after.0 && before.1 == after.1);
+}
+
+#[test]
+fn a_pulled_part_snaps_to_the_margins_and_to_the_middle() {
+    let hud = full();
+    let spot = |x: f64, y: f64, snaps: bool| hud.spot_under(Part::Speed, (0.0, 0.0), (x, y), 100.0, snaps, FULL_HD);
+    // 372 by 188: it begins between 24 and 1524, and between 24 and 868. The middle is at 774 and 446.
+    let at = |across: f64, down: f64| Spot { across, down, size: 100.0 };
+    assert!(spot(31.0, 861.0, true) == at(0.0, 100.0) && spot(781.0, 439.0, true) == at(50.0, 50.0));
+    assert!(spot(33.0, 859.0, true) == at(0.6, 98.9) && spot(31.0, 861.0, false) == at(0.5, 99.2));
+    assert!(spot(-1e300, 1e300, true) == at(0.0, 100.0) && spot(f64::NAN, f64::INFINITY, true) == at(0.0, 0.0));
+}
+
+/// The smallest one that is there, and what covers what.
+#[test]
+fn parts_are_told_apart_where_they_overlap() {
+    let mut hud = crowded(false);
+    let all = &Part::ALL;
+    for size in [(1280, 720), FULL_HD, (3440, 1440)] {
+        assert!(Part::ALL.iter().all(|part| hud.covering(all, *part, size).is_none()));
+    }
+    assert!(hud.part_at(all, 1710.0, 950.0, FULL_HD) == Some(Part::Speed) && hud.part_at(all, 960.0, 800.0, FULL_HD).is_none());
+    let mut layout = Layout::USUAL;
+    // Over the speed.
+    layout.spots[Part::Mirror.index()] = Some(Spot { across: 100.0, down: 100.0, size: 150.0 });
+    hud.set_layout(layout);
+    assert!(hud.part_at(all, 1710.0, 950.0, FULL_HD) == Some(Part::Speed) && hud.part_at(all, 1300.0, 950.0, FULL_HD) == Some(Part::Mirror));
+    for part in [Part::Speed, Part::Mirror] {
+        assert!(hud.covering(all, part, FULL_HD) == Some((Part::Speed, Part::Mirror)));
+    }
+    assert!(hud.covering(&[Part::Speed, Part::Map], Part::Speed, FULL_HD).is_none());
+}
+
+/// The part that is moved is drawn over the page, and no longer below it. One without anything to show has its name.
+#[test]
+fn the_arranged_part_is_on_top() {
+    let mut hud = full();
+    let has_speed = |quads: &[Quad]| has_something_in(quads, [1600.0, 900.0, 1800.0, 1000.0]);
+    let amber = |quads: &[Quad]| quads.iter().filter(|quad| quad.colour == AMBER && quad.h == 3.0).count();
+    assert!(has_speed(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD)));
+    assert!(!has_speed(&hud.arrangement(&Part::ALL, &driving(), FULL_HD)));
+    hud.set_arranged(Some(Part::Speed));
+    assert!(!has_speed(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD)));
+    let shown = hud.arrangement(&Part::ALL, &driving(), FULL_HD);
+    assert!(has_speed(&shown) && amber(&shown) == 2);
+    let name = [100.0, 440.0, 250.0, 500.0];
+    assert!(!has_something_in(&shown, name));
+    hud.set_table(None);
+    assert!(has_something_in(&hud.arrangement(&Part::ALL, &driving(), FULL_HD), name));
+    // Without other cars there is no mirror, but the radar keeps clear of its frame.
+    let (mirror, radar) = (hud.area_of(Part::Mirror, FULL_HD), hud.area_of(Part::Radar, FULL_HD));
+    assert!(mirror.y + mirror.h <= radar.y);
+    // The radar has made-up cars, also with nobody there.
+    assert!(has_something_in(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD), [900.0, 200.0, 1000.0, 300.0]));
 }

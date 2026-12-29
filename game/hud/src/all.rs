@@ -9,7 +9,7 @@
 //! the gap to the ghost, or the rear-view mirror while there are other cars. Below that, the radar comes and goes with the
 //! cars around the player's. The rest of the middle stays free but for messages. In a race, the place and the gaps to
 //! others replace the lap times, and the starting lights the mirror for a moment. An exercise replaces the lap times and the
-//! gap.
+//! gap. The driver can move most of this and give each a size of its own: see `places.rs`.
 
 mod banner;
 mod corner;
@@ -21,6 +21,7 @@ mod map;
 mod messages;
 mod mirror;
 mod notice;
+mod places;
 mod practice;
 mod race;
 mod race_view;
@@ -42,6 +43,7 @@ use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 pub use banner::{Banner, BannerKind};
 pub use canvas::{clock, difference, short};
 pub use dash::{Sign, DASH_HEIGHT, DASH_WIDTH};
+pub use places::{Layout, Part, Spot, LEAST, MOST, PARTS};
 pub use practice::{Attempt, Braked, Passage, Practice, PracticeStage, MOST_ATTEMPTS};
 pub use race::{Race, Rival, Sector};
 pub use race_view::{Dot, Lights, RaceView, LAMPS};
@@ -102,6 +104,8 @@ pub struct Hud {
     parts: Parts,
     /// A share of the design.
     size: f64,
+    layout: Layout,
+    arranged: Option<Part>,
     map: Option<Map>,
     lamps: Lamps,
     is_automatic: bool,
@@ -165,6 +169,8 @@ impl Hud {
             has_gauges: true,
             parts: Parts::ALL,
             size: 1.0,
+            layout: Layout::USUAL,
+            arranged: None,
             map: None,
             lamps: Lamps::new(),
             is_automatic: false,
@@ -248,6 +254,12 @@ impl Hud {
         self.size = if size.is_finite() { math::clamp(size, LEAST_SIZE, MOST_SIZE) } else { 1.0 };
     }
 
+    /// All of it, and the display's scale there.
+    fn window(&self, size: (u32, u32)) -> (Area, f64) {
+        let (width, height) = (size.0 as f64, size.1 as f64);
+        (Area { x: 0.0, y: 0.0, w: width, h: height }, self.scale(width, height))
+    }
+
     fn scale(&self, width: f64, height: f64) -> f64 {
         let usual = scale_of(width, height);
         let wanted = scale_of(width, self.size * height);
@@ -257,15 +269,18 @@ impl Hud {
 
     /// Where the mirror's image has to be in a window of this size: x, y, width and height, in pixels from the top left.
     /// `quads` has its frame. `None` if no mirror is wanted, if there is no room, or while something else is in its place,
-    /// such as the starting lights. It goes by what the display was told last.
+    /// such as the starting lights. Nothing takes the place of one that the driver has moved. It goes by what the display was told last.
     pub fn mirror(&self, size: (u32, u32)) -> Option<[u32; 4]> {
-        let (width, height) = (size.0 as f64, size.1 as f64);
-        let (_, inner) = self.mirror_in(Area { x: 0.0, y: 0.0, w: width, h: height }, self.scale(width, height))?;
+        let (window, scale) = self.window(size);
+        let (_, inner) = self.mirror_in(window, scale)?;
         Some([inner.x, inner.y, inner.w, inner.h].map(|length| length as u32))
     }
 
     /// Its frame's outer edge and its inner one.
     fn mirror_in(&self, window: Area, scale: f64) -> Option<(Area, Area)> {
+        if self.has_mirror && self.is_moved(Part::Mirror) {
+            return mirror::place_at(self.grid_of(Part::Mirror, window, scale));
+        }
         let is_free = match &self.race_view {
             Some(view) => view.lights == Lights::None,
             None => !self.has_gap() && self.practice.is_none(),
@@ -347,46 +362,30 @@ impl Hud {
         let (width, height) = (size.0 as f64, size.1 as f64);
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
         let scale = self.scale(width, height);
-        let table = if self.parts.has_table { self.table.as_ref() } else { None };
-        let mirror = self.mirror_in(canvas.window(), scale);
-        // Also while the starting lights are in the mirror's place, so that the radar stays where it is.
+        let window = canvas.window();
+        let mirror = self.mirror_in(window, scale);
         let width = math::divide_or(width, scale, 0.0);
-        let below_mirror = if self.has_mirror { mirror::bottom(width) } else { None };
+        // Also while the starting lights are in the mirror's place, so that the radar stays where it is.
+        let below_mirror = self.below_mirror(width);
         // Below all else, since they belong to the world.
         tags::draw(&mut canvas, &self.tags, mirror.map(|(outer, _)| outer), scale);
-        if let Some((outer, inner)) = mirror {
-            mirror::draw(&mut canvas, outer, inner);
+        let mut parts = Part::ALL;
+        parts.sort();
+        for part in parts {
+            if self.arranged != Some(part) {
+                self.draw_part(&mut canvas, part, snapshot, window, scale);
+            }
         }
-        if let Some(radar) = &self.radar {
-            radar::draw(&mut canvas, radar, self.car.length, below_mirror, scale);
-        }
-        if self.has_gauges {
-            gauges::draw(&mut canvas, self, snapshot, scale);
-        }
-        if let Some(table) = table {
-            table::draw(&mut canvas, table, scale);
-        }
+        // What the driver can't move is on top of what they can.
         if self.style.has_frame_rate {
             gauges::frame_rate(&mut canvas, frames_per_second, scale);
         }
         if let Some(view) = &self.race_view {
-            if self.parts.has_times {
-                race_view::panel(&mut canvas, view, self.laps.as_ref(), scale);
-            }
-            race_view::draw(&mut canvas, view, self.radar.is_none(), scale);
+            race_view::draw(&mut canvas, view, self.radar.is_none(), self.grid_of(Part::Times, window, scale), scale);
         } else if let Some(practice) = &self.practice {
-            practice::draw(&mut canvas, practice, &snapshot.control, self.style.is_mph, scale);
-        } else if let Some(times) = &self.laps {
-            if self.parts.has_times {
-                laps::draw(&mut canvas, times, self.is_by_wall, &self.finished, self.race.rival, scale);
-            }
-            if self.parts.has_gap {
-                race::draw(&mut canvas, &self.race, times, scale);
-            }
-        }
-        if let (Some(map), true) = (&self.map, self.parts.has_map) {
-            let others = self.race_view.as_ref().map_or(&[][..], |view| &view.dots);
-            map::draw(map, &mut canvas, snapshot.body.position, others, scale);
+            practice::draw(&mut canvas, practice, &snapshot.control, scale);
+        } else if let (Some(times), true) = (&self.laps, self.parts.has_gap) {
+            race::draw(&mut canvas, &self.race, times, scale);
         }
         if phase == Phase::Running {
             let above = match &self.race_view {
@@ -395,19 +394,66 @@ impl Hud {
                 None if self.has_gap() => race::BOTTOM,
                 _ => below_mirror.unwrap_or(0.0),
             };
-            let at_the_sides = table.map_or(0.0, table::bottom);
-            let at_the_sides = self.practice.as_ref().map_or(at_the_sides, |practice| at_the_sides.max(practice::left_bottom(practice)));
+            let table = self.table.as_ref().filter(|_| self.parts.has_table && !self.is_moved(Part::Table));
+            let practice = self.practice.as_ref().filter(|_| !self.is_moved(Part::Times));
+            let at_the_sides = table.map_or(0.0, table::bottom).max(practice.map_or(0.0, practice::left_bottom));
             let top = match &self.banner {
                 Some(flag) => banner::draw(&mut canvas, flag, above, at_the_sides, scale),
                 None => self.draw_notice(&mut canvas, above, at_the_sides, scale),
             };
             if snapshot.is_stalled {
-                let radar = self.radar.as_ref().map_or(0.0, |radar| radar::bottom(radar, self.car.length, below_mirror, width));
+                let radar = self.radar.as_ref().filter(|_| !self.is_moved(Part::Radar));
+                let radar = radar.map_or(0.0, |radar| radar::bottom(radar, self.car.length, below_mirror, width));
                 let taken = scale * radar.max(below_mirror.unwrap_or(0.0));
                 messages::stalled(&mut canvas, scale, top.max(taken), &self.style.throttle);
             }
         }
         canvas.into_quads()
+    }
+
+    /// One of those that the driver can move, unless it is off or has nothing to show.
+    fn draw_part(&self, canvas: &mut Canvas<'_>, part: Part, snapshot: &Snapshot, window: Area, scale: f64) {
+        let grid = self.grid_of(part, window, scale);
+        match part {
+            Part::Mirror => {
+                if let Some((outer, inner)) = self.mirror_in(window, scale) {
+                    mirror::draw(canvas, outer, inner);
+                }
+            }
+            Part::Radar => {
+                let example = self.arranged.map(|_| radar::example());
+                if let Some(radar) = example.as_ref().or(self.radar.as_ref()) {
+                    let below_mirror = self.below_mirror(math::divide_or(window.w, scale, 0.0));
+                    let moved = if self.is_moved(part) { Some(grid) } else { None };
+                    radar::draw(canvas, radar, self.car.length, below_mirror, moved, scale);
+                }
+            }
+            Part::Speed if self.has_gauges && self.parts.has_speed => gauges::driver(canvas, &grid, self, snapshot),
+            Part::Tyres if self.has_gauges && self.parts.has_tyres => gauges::car(canvas, &grid, self, snapshot),
+            Part::Table => {
+                if let (Some(table), true) = (&self.table, self.parts.has_table) {
+                    table::draw(canvas, table, grid);
+                }
+            }
+            Part::Times => {
+                if let (None, Some(practice)) = (&self.race_view, &self.practice) {
+                    practice::times(canvas, practice, self.style.is_mph, grid);
+                } else if self.parts.has_times {
+                    match (&self.race_view, &self.laps) {
+                        (Some(view), times) => race_view::panel(canvas, view, times.as_ref(), grid),
+                        (None, Some(times)) => laps::draw(canvas, times, self.is_by_wall, &self.finished, self.race.rival, grid),
+                        (None, None) => {}
+                    }
+                }
+            }
+            Part::Map => {
+                if let (Some(map), true) = (&self.map, self.parts.has_map) {
+                    let others = self.race_view.as_ref().map_or(&[][..], |view| &view.dots);
+                    map::draw(map, canvas, snapshot.body.position, others, grid);
+                }
+            }
+            Part::Speed | Part::Tyres => {}
+        }
     }
 
     /// What the display in the car shows, in no more than `DASH_WIDTH` by `DASH_HEIGHT` mm. It has the same values as the one

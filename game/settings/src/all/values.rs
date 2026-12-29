@@ -8,11 +8,23 @@ use tb_types::{Graphics, Quality};
 const LEAST_SCALE: u32 = 50;
 const SCALE_STEP: u32 = 10;
 
+/// A part of the display that the player can move.
+pub const PLACES: usize = 7;
+
+/// Where they have put it: how far across and down in the free room, and how large, all in percent. `None` is its usual
+/// place.
+pub type PlaceOfPart = Option<[f64; 3]>;
+
+/// What each of the three can be.
+pub(super) const LIMITS: [(f64, f64); 3] = [(0.0, 100.0), (0.0, 100.0), (60.0, 150.0)];
+
 /// A value for each setting, always one that it can have.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Values {
     numbers: [f64; COUNT],
     controls: Controls,
+    /// In the window, and for whoever wears a headset.
+    places: [[PlaceOfPart; PLACES]; 2],
 }
 
 impl Values {
@@ -22,7 +34,7 @@ impl Values {
         for i in 0..COUNT {
             numbers[i] = Setting::ALL[i].row().default;
         }
-        Values { numbers, controls: Controls::standard() }
+        Values { numbers, controls: Controls::standard(), places: [[None; PLACES]; 2] }
     }
 
     pub fn number(&self, setting: Setting) -> f64 {
@@ -70,6 +82,28 @@ impl Values {
 
     pub(super) fn set_controls(&mut self, controls: Controls) {
         self.controls = controls;
+    }
+
+    /// Of all parts of the display, in the order of `hud::Part::ALL`.
+    pub fn places(&self, is_in_vr: bool) -> &[PlaceOfPart; PLACES] {
+        &self.places[if is_in_vr { 1 } else { 0 }]
+    }
+
+    /// To a tenth of a percent. A part that isn't there, and a place with something that is no number, change nothing.
+    pub(super) fn set_place(&mut self, is_in_vr: bool, part: usize, place: PlaceOfPart) {
+        let Some(own) = self.places[if is_in_vr { 1 } else { 0 }].get_mut(part) else { return };
+        let Some(mut place) = place else {
+            *own = None;
+            return;
+        };
+        for i in 0..place.len() {
+            let (least, most) = LIMITS[i];
+            if !place[i].is_finite() {
+                return;
+            }
+            place[i] = (10.0 * place[i].clamp(least, most)).round() / 10.0;
+        }
+        *own = Some(place);
     }
 }
 
@@ -123,6 +157,14 @@ impl Settings {
         self.count_change(&before);
     }
 
+    /// The player puts a part of the display there, or back to its usual place with `None`.
+    pub fn choose_place(&mut self, is_in_vr: bool, part: usize, place: PlaceOfPart) {
+        let before = self.saved;
+        self.present.set_place(is_in_vr, part, place);
+        self.saved.set_place(is_in_vr, part, place);
+        self.count_change(&before);
+    }
+
     /// For this run only.
     pub fn suppose(&mut self, setting: Setting, number: f64) {
         self.present.set(setting, number);
@@ -147,6 +189,15 @@ impl Settings {
                 self.saved.set(setting, new);
                 if self.present.number(setting) == old {
                     self.present.set(setting, new);
+                }
+            }
+        }
+        for is_in_vr in [false, true] {
+            for part in 0..PLACES {
+                if self.saved.places(is_in_vr)[part] == before.places(is_in_vr)[part] {
+                    let place = now.places(is_in_vr)[part];
+                    self.saved.set_place(is_in_vr, part, place);
+                    self.present.set_place(is_in_vr, part, place);
                 }
             }
         }

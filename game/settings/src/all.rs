@@ -24,4 +24,4 @@ pub use names::Names;
 pub use sheet::{change, headset_items, monitor_items, race_items, screen_items, Sheet, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
 pub use table::Setting;
 pub use tracks::{name_of_track, Track, TRACKS};
-pub use values::{Settings, Values};
+pub use values::{PlaceOfPart, Settings, Values, PLACES};

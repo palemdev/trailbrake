@@ -5,12 +5,12 @@ use super::*;
 use crate::starts::{Ground, Unmade};
 use content::{cars, tracks};
 use exercise::Stage;
-use firstdrive::{Controls, FirstDrive, Follow, Hands, Moment, Part, Seen, Step, Wanted, Words, PACES};
+use firstdrive::{Card, CardWords, Controls, FirstDrive, Follow, Hands, Lap, Moment, Part, Road, Seen, Step, Wanted, Words, HEAD_START, PACES, REST};
 use pages::first::Standing;
 use session::{ExerciseNow, Lesson, PracticeNote};
 
 /// The setting's values.
-const ROLLING: usize = 1;
+const LAP: usize = 1;
 const CORNER: usize = 2;
 const DONE: usize = 3;
 
@@ -26,6 +26,8 @@ pub enum FirstStart {
 pub struct First {
     drive: FirstDrive,
     follow: Follow,
+    /// The first lap, once the session has let go of the car.
+    lap: Option<Lap>,
     making: Vec<(Wanted, Making<Result<Lesson, Unmade>>)>,
     /// The player has pressed the button.
     is_begun: bool,
@@ -50,7 +52,7 @@ impl Game<'_> {
         match self.settings.present().choice(Setting::FirstDrive) {
             // Whoever drove before there was a first drive isn't new.
             0 if !self.settings.present().is_on(Setting::HasDriven) => Standing::New,
-            ROLLING | CORNER => Standing::Begun,
+            LAP | CORNER => Standing::Begun,
             _ => Standing::Known,
         }
     }
@@ -77,9 +79,9 @@ impl Game<'_> {
             return FirstStart::Elsewhere;
         }
         if self.first.is_none() {
-            let part = if self.settings.present().choice(Setting::FirstDrive) == CORNER { Part::Corner } else { Part::Rolling };
+            let part = if self.settings.present().choice(Setting::FirstDrive) == CORNER { Part::Corner } else { Part::Lap };
             let drive = FirstDrive::new(part);
-            self.first = Some(First { drive, follow: Follow::default(), making: Vec::new(), is_begun: false, is_at_once: true, has_driven: false, told: String::new(), has_told: false });
+            self.first = Some(First { drive, follow: Follow::default(), lap: None, making: Vec::new(), is_begun: false, is_at_once: true, has_driven: false, told: String::new(), has_told: false });
         }
         let Some(wanted) = self.first.as_ref().map(|first| first.drive.wanted()) else { return FirstStart::Coming };
         self.make_start(wanted);
@@ -123,6 +125,10 @@ impl Game<'_> {
     fn go_on_first(&mut self, how: impl FnOnce(&mut FirstDrive) -> Step) {
         if let Some(first) = &mut self.first {
             first.is_at_once = how(&mut first.drive) == Step::Other;
+            if first.is_at_once {
+                first.follow.leave();
+                first.lap = None;
+            }
         }
         self.keep_part();
         self.send_start();
@@ -131,10 +137,41 @@ impl Game<'_> {
     /// What comes after the part, for the pause.
     pub fn next_part(&self) -> &'static str {
         match self.first.as_ref().map(|first| first.drive.part()) {
-            Some(Part::Rolling) => "On to one corner, again and again.",
+            Some(Part::Lap) => "On to one corner alone.",
             Some(Part::Corner) => "On to the same corner against a ghost.",
             _ => "On to the end of the first drive.",
         }
+    }
+
+    /// Whether the drive is on its lap, whose car nothing puts back. What asks for a new attempt begins the lap again.
+    pub fn is_on_first_lap(&self) -> bool {
+        self.first.as_ref().is_some_and(|first| first.is_begun && first.drive.part() == Part::Lap)
+    }
+
+    pub fn restart_first_lap(&mut self) {
+        self.go_on_first(|drive| {
+            drive.restart_lap();
+            Step::Other
+        });
+    }
+
+    /// Whether something is to be explained now, with the right picture behind it.
+    pub fn wants_first_card(&self) -> bool {
+        let left = if let PracticeNow::On(ExerciseNow { stage: Stage::LeadIn { left }, .. }) = self.practice { Some(left as f64) } else { None };
+        let Some(first) = self.first.as_ref().filter(|first| first.is_begun) else { return false };
+        // Before the ghost sets off, the car comes closer to it, and it is small at first.
+        let is_close = |left: f64| left <= HEAD_START / DT;
+        let is_there = |card: Card| left.is_some_and(|left| !card.is_about_ghost() || is_close(left)) && first.follow.present() == Some(first.drive.wanted());
+        first.drive.card().is_some_and(|card| is_there(card) || !card.needs_start())
+    }
+
+    pub fn first_card(&self) -> Option<CardWords> {
+        self.first.as_ref()?.drive.card_words(&self.controls())
+    }
+
+    /// True if there is more to read.
+    pub fn read_first_card(&mut self) -> bool {
+        self.first.as_mut().is_some_and(|first| first.drive.read_card())
     }
 
     pub fn is_first_over(&self) -> bool {
@@ -162,7 +199,7 @@ impl Game<'_> {
         let Some(first) = &self.first else { return };
         let now = match first.drive.part() {
             _ if first.drive.is_over() => DONE,
-            Part::Rolling => ROLLING,
+            Part::Lap => LAP,
             Part::Corner | Part::Ghosts => CORNER,
         };
         let part = if first.drive.is_over() { String::from("over") } else { format!("{:?}", first.drive.part()) };
@@ -220,10 +257,22 @@ impl Game<'_> {
                 _ => {}
             }
         }
+        // On the way into the lap, the exercise ends by itself. Else it has ended with the drive.
         if !first.follow.see(now) {
-            // It has ended with the drive.
-            self.first = None;
-            return;
+            if first.drive.part() != Part::Lap {
+                self.first = None;
+                return;
+            }
+            let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
+            first.lap.get_or_insert_with(|| Lap::new(length));
+        }
+        if let (Some(lap), Some(place)) = (&mut first.lap, latest.place) {
+            let (speed, is_off) = (latest.body.velocity.length(), timing::is_off(latest));
+            if lap.see(Road { place: place.distance, speed, is_off, brake: latest.control.brake, time: latest.tick as f64 * DT }) {
+                let time = lap.time();
+                self.go_on_first(|drive| drive.end_lap(time));
+                return;
+            }
         }
         self.keep_part();
         self.send_start();
@@ -240,12 +289,13 @@ impl Game<'_> {
             return;
         }
         self.make_start(wanted);
-        let Some(first) = &mut self.first else { return };
+        let Some(first) = self.first.as_mut().filter(|first| !first.drive.waits()) else { return };
         let Some(at) = first.making.iter().position(|(of, making)| *of == wanted && making.is_done()) else { return };
         let (_, making) = first.making.swap_remove(at);
         match making.take() {
             Ok(Ok(lesson)) => {
                 let lesson = lesson.numbered(first.follow.give(wanted));
+                let lesson = if first.drive.part() == Part::Lap { lesson.letting_go() } else { lesson.resting(REST) };
                 if std::mem::replace(&mut first.is_at_once, false) { self.session.practise_lesson(lesson) } else { self.session.practise_next(lesson) }
             }
             failed => {
@@ -269,14 +319,26 @@ impl Game<'_> {
         first.making.push((wanted, making(move || ground.at_pace((place, end), speed, PACES[pace].share, aids, true))));
     }
 
-    /// Whether its ghost and the gap to it are to be seen. Both are, unless the first drive is on.
-    pub(super) fn first_shows(&self) -> (bool, bool) {
-        self.first.as_ref().filter(|first| first.is_begun).map_or((true, true), |first| (first.drive.shows_ghost(), first.drive.shows_gap()))
+    /// The ghost sets off so many ticks before the player, whose ghosts of other drives don't.
+    pub(super) fn first_head_start(&self) -> f64 {
+        if self.is_first_drive() && self.shows_first_ghost() { HEAD_START / DT } else { 0.0 }
     }
 
-    /// The pace of the braking zones.
+    pub(super) fn shows_first_ghost(&self) -> bool {
+        self.first.as_ref().is_none_or(|first| !first.is_begun || first.drive.shows_ghost())
+    }
+
+    /// The pace of the line on the road.
     pub(super) fn first_pace(&self) -> Option<usize> {
-        self.first.as_ref().filter(|first| first.is_begun)?.follow.present().map(|present| present.pace)
+        let first = self.first.as_ref().filter(|first| first.is_begun)?;
+        Some(first.follow.present().unwrap_or(first.drive.wanted()).pace)
+    }
+
+    /// The same on the first lap, once no exercise is on.
+    pub(super) fn first_lap_words(&self) -> Option<hud::Practice> {
+        let first = self.first.as_ref().filter(|first| first.lap.is_some())?;
+        let Words { label, title, text } = first.drive.words(Moment::Lap, true, first.lap.as_ref(), &self.controls());
+        Some(hud::Practice::of_a_drive(hud::Quiet { label, title, text }))
     }
 
     /// For the display.
@@ -287,14 +349,14 @@ impl Game<'_> {
             Stage::Driving { .. } => Moment::Driving { progress: now.progress, has_braked: first.follow.has_braked() },
             Stage::Over { .. } => Moment::Over,
         };
-        let Words { label, title, text } = first.drive.words(moment, first.follow.present() == Some(first.drive.wanted()), &self.controls());
+        let Words { label, title, text } = first.drive.words(moment, first.follow.present() == Some(first.drive.wanted()), None, &self.controls());
         Some(hud::Quiet { label, title, text })
     }
 
     fn controls(&self) -> Controls {
         let names = &self.names;
         let [left, right] = [Control::Left, Control::Right].map(|control| String::from(names.key(control)));
-        Controls::of(self.source(), [left, right, names.keys(Control::Throttle), names.keys(Control::Brake)], names.start())
+        Controls::of(self.source(), [left, right, names.keys(Control::Throttle), names.keys(Control::Brake)], names.start(), settings::presses(self.device, names, Control::Recover))
     }
 }
 

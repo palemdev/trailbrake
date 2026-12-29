@@ -86,7 +86,7 @@ pub enum Setting {
 }
 
 /// How far the first drive is: the two in the middle are the parts that one can go on with.
-const FIRST_DRIVE: [&str; 4] = ["not_yet", "rolling", "corner", "done"];
+const FIRST_DRIVE: [&str; 4] = ["not_yet", "lap", "corner", "done"];
 
 pub(super) const COUNT: usize = 55;
 

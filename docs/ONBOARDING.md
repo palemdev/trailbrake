@@ -71,6 +71,8 @@ The shares are from Steam's [public counts](https://steamcommunity.com/stats/244
 
 ### Minute by minute
 
+This is the plan from before the first test. Section 4 has what was built, with the lap first.
+
 | Time | What happens | What one learns |
 |---|---|---|
 | 0:00 | **"Your first drive"** over the car on the track. Two buttons: "Let's go", and "I know my way". The device that pressed is the one whose buttons show from now on. | |
@@ -176,13 +178,25 @@ And the start screen has one line at the top with the next thing: a corner, a gh
 | `game/src` | The page, the row on the start screen, and joining all this. As little as possible, since it has 9,161 of 10,000 lines. |
 | `tools/install-test` | A second entry for a new player: it starts with an empty folder each time, and keeps the recording. All test versions share one folder, and with the owner's laps in it the first drive would never open. |
 
+**After the owner's first test, 2026-12-29.** They liked how it starts. But it broke everything up, was too quick, explained too little, and the ghost was never to be seen. So the order of section 3 has changed, with their yes: the lap comes before the corner, and everything new is explained before it happens.
+
+| | What happens |
+|---|---|
+| 1. Three cards | The controls, the line on the road, its colours. One thing on each, and the car waits until a button is pressed. |
+| 2. A whole lap | From a rolling start, with the whole line on the road. Nothing puts the car back: whoever leaves the road drives on, and the display says what helps. Eight short hints, each at its place. |
+| 3. Two cards | The time of the lap, and what comes now: one corner alone, with the car put back after each try |
+| 4. The hairpin | Until the player got round once, at most eight tries. The sentence stays 1.5 s longer than in other exercises. |
+| 5. Two cards | What a ghost is, with the ghost in the picture, and how to beat it |
+| 6. Ghosts | Five tries. The ghost sets off 1 s before the player, waits at the start until then, and loses that second again until the end. So one sees it, and whoever is in front at the end has beaten its time. |
+
 **As built in step 4,** where it differs from the table:
 
 - **The corner, speeds and goals are constants in `game/firstdrive`,** not a file `content/first-drive.exercise`. The rules around them (slower after three failures, the next ghost) had to be code anyway. So tuning them needs a build, and `game/training` takes no set from the content.
+- **The lap is no exercise.** Only its rolling start is one, and the session lets go of the car 0.6 s after the player has got it (`Lesson::letting_go`). So the lap can't fail.
 - **The ghosts are pieces and no laps.** `Ground::at_pace` in `game/content/starts.rs` has the computer drive up to the start and on through the corner, with a share of the tyres' grip. The ladder of whole laps comes with step 7.
-- **There are 31 starts:** one for the rolling part, and the hairpin at different speeds and paces. `game/firstdrive/lab` makes each one and compares it with what the rules expect.
+- **There are 31 starts:** one for the lap, and the hairpin at different speeds and paces. `game/firstdrive/lab` makes each one and compares it with what the rules expect.
 - **A steering wheel** that isn't set up yet gets no offer on the first page, against section 7. That is open.
-- **The end, for now:** after the ghosts, a page offers a whole lap or more ghosts. Step 7 puts the lap and the race there.
+- **The end, for now:** after the ghosts, a page offers a whole lap or more ghosts. Step 7 puts the race there.
 
 **Who is new?** `settings.txt` is only written once something is changed, so its absence says too little. New is whoever has no laps, no recordings and no settings that say they have driven. So no tester of today gets the first drive by surprise.
 
@@ -247,7 +261,7 @@ Of the owner, on 2026-12-29:
 | | Decision |
 |---|---|
 | 1. The first start | The first drive opens by itself, and one press skips it |
-| 2. What comes first | One corner, then a lap, then a race |
+| 2. What comes first | One corner, then a lap, then a race. Changed after the first test: the lap comes before the corner. |
 | 3. Braking zones on the road | Yes, with a switch for everybody. The racing line makes that a setting with three values. |
 | 4. The ladder of ghosts | Yes, by times, without medals or rewards |
 | 5. Who finds the newcomers | The owner, after testing it themselves. So there is no post on Discord. |

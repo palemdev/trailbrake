@@ -36,6 +36,28 @@ pub struct Practice {
     pub quiet: Option<Quiet>,
 }
 
+impl Practice {
+    /// For a new player who isn't in an exercise.
+    pub fn of_a_drive(quiet: Quiet) -> Practice {
+        let nothing = Passage { ticks: 0, braked: Braked::Never, lowest_speed: 0.0, last_speed: 0.0 };
+        Practice {
+            stage: PracticeStage::Driving { ticks: GREEN_FOR },
+            number: 0,
+            gap: None,
+            best: None,
+            last: Attempt { number: 0, failure: None, passage: nothing, against: None },
+            own: None,
+            goal: None,
+            piece: None,
+            corners: Vec::new(),
+            headline: None,
+            words: None,
+            attempts: Vec::new(),
+            quiet: Some(quiet),
+        }
+    }
+}
+
 /// What a new player reads while driving. Without a title there is nothing to say now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Quiet {

@@ -12,6 +12,7 @@ use crate::online::Wish;
 use crate::screens::{Pages, Shown};
 use crate::script::{Driver, Trick};
 use crate::servers::Servers;
+use crate::measure::counts;
 use crate::statistics::{Start, Statistics};
 use crate::tracks::COMMON;
 use crate::wheel::{Way, Wheel};
@@ -256,7 +257,7 @@ fn driven(
             pages.watch(event);
         }
     };
-    let mut report = statistics.report(&backend.stats().map_err(graphics)?, &timing);
+    let mut report = statistics.report(&counts(&backend.stats().map_err(graphics)?), &timing);
     report.push_str(&headset.report());
     report.push_str(&body);
     for path in &paths {
@@ -598,7 +599,7 @@ impl Run<'_, '_> {
             };
             self.statistics.queued(self.game.feed(backend, self.devices, &reading, heard, frame_time));
 
-            self.statistics.drawn(&stats);
+            self.statistics.drawn(&counts(&stats));
             let head = self.headset.head(backend)?;
             let size = if head.is_some() { view::PANE } else { (stats.width.max(1), stats.height.max(1)) };
             self.game.painter.head = head;

@@ -21,6 +21,8 @@ const LEAST_LEAD: usize = LEAD as usize - EVERY;
 /// With a steering wheel, the car goes over to the driver's hands and feet in so many ticks. Nothing else would hold a jump
 /// back, since the filter does nothing to a wheel. The force comes back after that.
 const GOES_OVER: u64 = NO_FORCE_YET;
+/// So many ticks the driver has had the car when an exercise that only leads into a drive lets go of it.
+const LETS_GO: u64 = 600;
 
 /// About an exercise, each once.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -193,6 +195,8 @@ pub(super) struct Practice {
     is_shown: bool,
     lesson: u32,
     follows: Follows,
+    /// It is only the way into a drive, which goes on from there.
+    is_way_in: bool,
     /// Of the present drive through the piece.
     sampler: Sampler,
     /// Of all exercises so far, in which the drive stood still.
@@ -220,6 +224,7 @@ impl Practice {
             is_shown: false,
             lesson: 0,
             follows: Follows::Anew,
+            is_way_in: false,
             sampler: Sampler::new(trace::EVERY),
             ticks: 0,
         }
@@ -274,6 +279,20 @@ impl Practice {
 
     pub(super) fn set_follows(&mut self, follows: Follows) {
         self.follows = follows;
+    }
+
+    pub(super) fn set_way_in(&mut self) {
+        self.is_way_in = true;
+    }
+
+    pub(super) fn rest_for(&mut self, ticks: u32) {
+        self.drill = self.drill.map(|drill| drill.resting(ticks));
+    }
+
+    /// The exercise has done what it was for, and the drive goes on without it.
+    pub(super) fn lets_go(&self) -> bool {
+        let is_driven = |drill: &Drill| matches!(drill.stage(), Stage::Driving { .. }) && drill.held() >= LETS_GO;
+        self.is_way_in && self.drill.as_ref().is_some_and(is_driven)
     }
 
     /// The car stands somewhere else, at rest.

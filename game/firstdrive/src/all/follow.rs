@@ -10,6 +10,8 @@ pub struct Follow {
     /// The number of the one that drives now, 0 for none.
     present: u32,
     is_seen: bool,
+    /// The last one that was given doesn't count.
+    has_left: bool,
     /// In the present attempt.
     has_braked: bool,
 }
@@ -27,18 +29,24 @@ impl Follow {
     /// Its number.
     pub fn give(&mut self, wanted: Wanted) -> u32 {
         self.given.push(wanted);
+        self.has_left = false;
         self.given.len() as u32
     }
 
     /// The last one that the session was given.
     pub fn last(&self) -> Option<Wanted> {
-        self.given.last().copied()
+        self.given.last().copied().filter(|_| !self.has_left)
     }
 
     /// The session has begun with the one of this number.
     pub fn made(&mut self, number: u32) {
         self.present = number;
         self.is_seen = false;
+    }
+
+    /// No start drives any more, or none that matters, and the next one is to be given even if it's the same.
+    pub fn leave(&mut self) {
+        *self = Follow { given: std::mem::take(&mut self.given), has_left: true, ..Follow::default() };
     }
 
     pub fn present(&self) -> Option<Wanted> {

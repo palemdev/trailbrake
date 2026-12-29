@@ -5,7 +5,7 @@ Each release has a section here, the newest first, written for the people who te
 ## Smoke, dust and rubber
 
 - **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
-- **Your first drive:** whoever starts the game for the first time begins in a rolling car, and practises one corner against slow ghosts, with short hints. One press skips it. You find it in Settings, Driving, for a friend or for yourself.
+- **Your first drive:** whoever starts the game for the first time gets one easy lap that explains everything on the way, then one corner, and a slow ghost to catch. One press skips it. You find it in Settings, Driving, for a friend or for yourself.
 
 ## Race weekends, a wet track, and driving at night
 

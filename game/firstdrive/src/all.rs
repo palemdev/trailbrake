@@ -1,14 +1,19 @@
-//! The first minutes of a new player: a rolling start, then one hairpin, and then the same against ghosts.
+//! The first minutes of a new player: a whole lap along the line, then one hairpin, and then the same against ghosts. Each new
+//! thing is explained before it happens.
 //!
 //! It says which start it wants, hears how each attempt went, and has the words for the display. It drives nothing and knows
 //! no window. Each start is an exercise that the computer's driver makes, whose drive is the ghost.
 //! docs/ONBOARDING.md has the reasons. The numbers are first guesses, until newcomers have been watched.
 
+mod cards;
 mod follow;
+mod lap;
 #[cfg(test)]
 mod tests;
 
+pub use cards::{Card, CardWords};
 pub use follow::{Follow, Seen};
+pub use lap::{Lap, Road};
 
 use exercise::{Braking, End, Mark, Outcome, Reason};
 use tb_types::{Source, DT, KMH_PER_M_S};
@@ -21,8 +26,8 @@ pub const CORNER: &str = "Köhlerkehre";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
-    /// Over the line and through the first two bends, with a hint for each pedal.
-    Rolling,
+    /// Once round from a rolling start, with the whole line on the road. The start alone is an exercise.
+    Lap,
     /// Getting round the hairpin.
     Corner,
     /// The same against ghosts, each a little quicker than the one before.
@@ -68,9 +73,15 @@ pub const PACES: [Pace; 9] = [
 
 /// The pace of the first two parts, whose braking zones a newcomer can follow.
 const EASY: usize = 1;
-/// After so many attempts the first part goes on, clean or not.
-const ROLLING_TRIES: u32 = 3;
-/// After so many the second part ends.
+/// Where the first lap begins, along the track in m, and where the piece ends that leads into it.
+const LAP_START: f64 = 30.0;
+const LAP_LEAD: f64 = 330.0;
+/// The ghost sets off so many s before the player, who has to make that up until the end of the corner. So it is some 20 m ahead: close
+/// enough to be seen well, and too far to fade.
+pub const HEAD_START: f64 = 0.6;
+/// The car rolls on for so many ticks more after an attempt than in other exercises, for the sentence.
+pub const REST: u32 = 1500;
+/// After so many attempts the second part ends.
 const CORNER_TRIES: u32 = 8;
 /// After so many the third part ends, beaten or not.
 pub const GHOST_TRIES: u32 = 5;
@@ -98,6 +109,8 @@ pub struct Controls {
     pub throttle: String,
     pub brake: String,
     pub pause: String,
+    /// What puts the car back on the road.
+    pub recover: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +133,7 @@ impl Hands {
 impl Controls {
     /// `keys` has the names of the player's own, to the left, to the right, for the throttle and for the brake, and `start`
     /// is the button of the gamepad that pauses.
-    pub fn of(source: Source, [left, right, throttle, brake]: [String; 4], start: &str) -> Controls {
+    pub fn of(source: Source, [left, right, throttle, brake]: [String; 4], start: &str, recover: String) -> Controls {
         let [throttle, brake] = match source {
             Source::Gamepad => ["Right trigger", "Left trigger"].map(String::from),
             Source::Wheel => ["Right pedal", "Brake pedal"].map(String::from),
@@ -133,7 +146,7 @@ impl Controls {
             Source::Keyboard => format!("{left} and {right}"),
         };
         let pause = String::from(if source == Source::Gamepad { start } else { "Escape" });
-        Controls { hands: Hands::of(source), steer, throttle, brake, pause }
+        Controls { hands: Hands::of(source), steer, throttle, brake, pause, recover }
     }
 }
 
@@ -142,8 +155,10 @@ impl Controls {
 pub enum Moment {
     /// The car drives by itself.
     LeadIn,
-    /// So many m after the start.
+    /// So many m after the start of an attempt.
     Driving { progress: f64, has_braked: bool },
+    /// On the first lap.
+    Lap,
     Over,
 }
 
@@ -184,6 +199,10 @@ pub struct FirstDrive {
     is_over: bool,
     /// The last attempt in a sentence, unless another part has begun.
     sentence: Option<String>,
+    /// What the player hasn't read yet, the next one last.
+    cards: Vec<Card>,
+    /// Of the first lap, in s.
+    time: Option<f64>,
 }
 
 impl FirstDrive {
@@ -199,6 +218,50 @@ impl FirstDrive {
             is_endless: false,
             is_over: false,
             sentence: None,
+            cards: match part {
+                Part::Lap => vec![Card::Colours, Card::Line, Card::Hands],
+                Part::Corner => vec![Card::OneCorner],
+                Part::Ghosts => vec![Card::Catch, Card::Ghost],
+            },
+            time: None,
+        }
+    }
+
+    /// What is to be read before the car goes on.
+    pub fn card(&self) -> Option<Card> {
+        self.cards.last().copied()
+    }
+
+    /// The player has read it. True if the next one belongs to the same picture, so that the page stays.
+    pub fn read_card(&mut self) -> bool {
+        self.cards.pop();
+        self.card().is_some()
+    }
+
+    /// The present start has to wait until the player has read something.
+    pub fn waits(&self) -> bool {
+        self.card().is_some_and(|card| !card.needs_start())
+    }
+
+    pub fn card_words(&self, controls: &Controls) -> Option<CardWords> {
+        Some(self.card()?.words(controls, self.time))
+    }
+
+    /// The first lap is done, after so many s.
+    pub fn end_lap(&mut self, time: f64) -> Step {
+        if self.part != Part::Lap {
+            return Step::Again;
+        }
+        self.begin(Part::Corner, 0);
+        self.time = Some(time);
+        self.cards.push(Card::Round);
+        Step::Other
+    }
+
+    /// The lap begins again, and what was read stays read.
+    pub fn restart_lap(&mut self) {
+        if self.part == Part::Lap {
+            self.cards.clear();
         }
     }
 
@@ -218,26 +281,22 @@ impl FirstDrive {
     /// The one that is most likely wanted next, so that it can be made while the player drives.
     pub fn likely(&self) -> Option<Wanted> {
         let next = match self.part {
-            Part::Rolling => FirstDrive::new(Part::Corner),
+            Part::Lap => FirstDrive::new(Part::Corner),
             Part::Corner => FirstDrive { pace: EASY, ..FirstDrive::new(Part::Ghosts) },
             Part::Ghosts => FirstDrive { pace: (self.pace + 1).min(PACES.len() - 1), cuts: 0, ..self.clone() },
         };
         Some(next.wanted()).filter(|next| *next != self.wanted())
     }
 
-    /// Whether the ghost is to be seen, and whether the display has the gap to it.
+    /// Whether the ghost is to be seen, and the gap to it.
     pub fn shows_ghost(&self) -> bool {
-        self.part != Part::Corner
-    }
-
-    pub fn shows_gap(&self) -> bool {
         self.part == Part::Ghosts
     }
 
     /// On to the next part, as the player wishes. `Over` after the last one.
     pub fn skip(&mut self) -> Step {
         match self.part {
-            Part::Rolling => self.begin(Part::Corner, 0),
+            Part::Lap => self.begin(Part::Corner, 0),
             Part::Corner => self.begin(Part::Ghosts, EASY),
             Part::Ghosts => {
                 self.is_over = true;
@@ -265,7 +324,8 @@ impl FirstDrive {
     /// An attempt is over, which began from this start. It counts only if that is still the wanted one: another start may
     /// have needed more time than there was.
     pub fn hear(&mut self, from: Wanted, outcome: &Outcome, hands: Hands) -> Step {
-        if outcome.end == End::Restarted || self.is_over {
+        // The piece that leads into the lap has no end that matters.
+        if outcome.end == End::Restarted || self.is_over || self.part == Part::Lap {
             return Step::Again;
         }
         let is_done = outcome.end == End::Done;
@@ -275,12 +335,8 @@ impl FirstDrive {
         }
         self.sentence = Some(self.judge(outcome, hands));
         self.tries += 1;
-        self.gets_round = self.gets_round || is_done && self.part != Part::Rolling;
+        self.gets_round = self.gets_round || is_done;
         match self.part {
-            Part::Rolling if is_done || self.tries >= ROLLING_TRIES => {
-                self.go_to(Part::Corner, 0);
-                return Step::Other;
-            }
             Part::Corner if is_done => {
                 let lowest = outcome.mark.keys.lowest_speed * KMH_PER_M_S;
                 self.go_to(Part::Ghosts, above(lowest).min(FIRST_GHOST));
@@ -301,7 +357,7 @@ impl FirstDrive {
             self.pace = above(lowest).clamp(self.pace + 1, self.pace + MOST_ON).min(PACES.len() - 1);
         } else if !is_done {
             self.failures += 1;
-            if self.failures >= FAILURES && self.part != Part::Rolling && self.cuts < MOST_CUTS {
+            if self.failures >= FAILURES && self.cuts < MOST_CUTS {
                 self.failures = 0;
                 self.cuts += 1;
             }
@@ -325,14 +381,14 @@ impl FirstDrive {
         let (own, ghost) = (outcome.mark, outcome.against);
         if let End::Failed(reason) = outcome.end {
             return String::from(match reason {
-                Reason::OffTrack => off_the_road(&own, ghost.as_ref(), self.part, hands),
+                Reason::OffTrack => off_the_road(&own, ghost.as_ref(), hands),
                 Reason::Backwards => "Easier on the throttle until the car points straight.",
                 Reason::CameBack | Reason::TooSlow | Reason::TooLong => "Keep rolling: back on the throttle after the corner.",
                 Reason::Fault => "The simulation failed. Once more.",
             });
         }
         let Some(ghost) = ghost.filter(|_| self.part == Part::Ghosts) else {
-            return String::from(if self.part == Part::Corner { "You got round. Now catch the ghost." } else { "That was clean. Now a real corner." });
+            return String::from("You got round!");
         };
         let gap = (own.ticks as f64 - ghost.ticks as f64) * DT;
         if own.ticks < ghost.ticks {
@@ -351,9 +407,9 @@ impl FirstDrive {
     }
 
     /// What the display says now. `is_present` if the start that drives now is the wanted one.
-    pub fn words(&self, moment: Moment, is_present: bool, controls: &Controls) -> Words {
+    pub fn words(&self, moment: Moment, is_present: bool, lap: Option<&Lap>, controls: &Controls) -> Words {
         let label = match self.part {
-            Part::Rolling => format!("Your first drive. Pause: {}", controls.pause),
+            Part::Lap => format!("Your first lap. Pause: {}", controls.pause),
             _ if !is_present => String::from(CORNER),
             // The one that has just ended counts already.
             _ if moment == Moment::Over => String::from(CORNER),
@@ -368,14 +424,16 @@ impl FirstDrive {
             _ if !is_present => says("", String::new()),
             Moment::LeadIn if self.tries > 0 => sentence().unwrap_or_else(|| says("", String::new())),
             Moment::LeadIn => match self.part {
-                Part::Rolling => says("The car is yours when the lamps turn green", format!("Throttle: {}", controls.throttle)),
+                Part::Lap => says("The car is yours when the lamps turn green", format!("Throttle: {}", controls.throttle)),
                 Part::Corner => says("Brake first, then turn", String::from("All you have to do is get round")),
-                Part::Ghosts => says("Catch the ghost", String::from("The computer drives the same corner")),
+                Part::Ghosts => says("Catch the ghost", String::from("Be in front at the end of the corner")),
+            },
+            Moment::Lap => match lap.and_then(|lap| lap.hint(controls)) {
+                Some((title, text)) => says(title, text),
+                None => says("", String::new()),
             },
             Moment::Driving { progress, has_braked } => match self.part {
-                Part::Rolling if progress < 130.0 => says("Throttle", controls.throttle.clone()),
-                Part::Rolling if (170.0..400.0).contains(&progress) => says("Steer", controls.steer.clone()),
-                Part::Rolling if progress >= 490.0 && progress < 650.0 && !has_braked => brake(),
+                Part::Lap => says("Throttle", controls.throttle.clone()),
                 Part::Corner if !has_braked && progress < 210.0 => brake(),
                 _ => says("", String::new()),
             },
@@ -396,7 +454,7 @@ impl FirstDrive {
 /// `pace` is that of the third part.
 fn start(part: Part, pace: usize, cuts: u32) -> Wanted {
     let (place, end, speed, pace) = match part {
-        Part::Rolling => (30.0, 775.0, 100.0, EASY),
+        Part::Lap => (LAP_START, LAP_LEAD, 100.0, EASY),
         Part::Corner => (1860.0, 2235.0, 100.0, EASY),
         Part::Ghosts => (1860.0, 2235.0, 100.0 + 10.0 * pace as f64, pace),
     };
@@ -405,7 +463,7 @@ fn start(part: Part, pace: usize, cuts: u32) -> Wanted {
 
 /// Every start that `wanted` can say, for a check that each can be made.
 pub fn all_starts() -> Vec<(Part, Wanted)> {
-    let mut all = vec![(Part::Rolling, start(Part::Rolling, 0, 0))];
+    let mut all = vec![(Part::Lap, start(Part::Lap, 0, 0))];
     for cuts in 0..=MOST_CUTS {
         all.push((Part::Corner, start(Part::Corner, 0, cuts)));
         all.extend((0..PACES.len()).map(|pace| (Part::Ghosts, start(Part::Ghosts, pace, cuts))));
@@ -426,10 +484,7 @@ fn braked_at(mark: &Mark) -> Option<f64> {
     }
 }
 
-fn off_the_road(own: &Mark, ghost: Option<&Mark>, part: Part, hands: Hands) -> &'static str {
-    if part == Part::Rolling {
-        return "Follow the dark line on the road. Slower is fine.";
-    }
+fn off_the_road(own: &Mark, ghost: Option<&Mark>, hands: Hands) -> &'static str {
     let Some(ghost) = ghost else { return "Brake at the start of the orange." };
     if own.keys.lowest_speed <= SLOW_ENOUGH * ghost.keys.lowest_speed {
         return "Slow enough. Now easier on the throttle as you turn.";

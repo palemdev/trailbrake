@@ -86,7 +86,7 @@ impl Sheet {
             leave_out(&mut items);
         }
         if self.tab == Tab::Driving && self.has_first_drive {
-            let help = "The first corners with hints and slow ghosts, once more or for somebody else.";
+            let help = "A first lap that explains everything, then one corner against slow ghosts. For somebody else, or once more.";
             items.push(Item::button(FIRST_DRIVE, "Your first drive").with_help(help));
         }
         if self.tab == Tab::Display && !self.is_demo {

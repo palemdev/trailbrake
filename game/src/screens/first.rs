@@ -2,6 +2,7 @@
 
 use super::{pause, plain, to_start_screen, Screen, Step};
 use crate::game::{FirstStart, Game};
+use firstdrive::CardWords;
 use menu::{Answer, Item, Page};
 use pages::first::{self, Standing};
 use settings::Sheet;
@@ -62,12 +63,17 @@ impl First {
 
 /// Only what these corners need. The car shifts by itself.
 fn controls(game: &Game) -> Vec<Item> {
-    let is_needed = |item: &Item| matches!(item.label.as_str(), "Controls" | "Steer" | "Throttle" | "Brake" | "Pause");
+    let is_needed = |item: &Item| matches!(item.label.as_str(), "Controls" | "Steer" | "Throttle" | "Brake" | "Back on the track" | "Pause");
     pause::controls(game).into_iter().filter(is_needed).collect()
 }
 
 pub(super) fn paused(is_sudden: bool, game: &Game) -> Page {
-    let mut page = Page { subtitle: game.title(), ..first::paused(is_sudden, game.next_part(), controls(game)) };
+    let again = if game.is_on_first_lap() {
+        ("Begin the lap again", "The car goes back to where it began.")
+    } else {
+        ("Next attempt", "The car goes back to before the corner at once.")
+    };
+    let mut page = Page { subtitle: game.title(), ..first::paused(is_sudden, again, game.next_part(), controls(game)) };
     pause::add_force(&mut page.items, game);
     page
 }
@@ -88,6 +94,19 @@ pub(super) fn answer_pause(answer: &Answer, game: &mut Game) -> Step {
         Answer::Chosen(first::SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
         Answer::Chosen(first::START_SCREEN) => to_start_screen(game),
         _ => plain(answer),
+    }
+}
+
+/// What is explained now. It has no way back, since what comes next needs it.
+pub(super) fn card(game: &Game) -> Page {
+    let CardWords { title, text, facts, button, help } = game.first_card().unwrap_or_default();
+    Page { subtitle: game.title(), ..first::card(&title, &text, facts, (button, help)) }
+}
+
+pub(super) fn answer_card(answer: &Answer, game: &mut Game) -> Step {
+    match answer {
+        Answer::Chosen(first::NEXT) | Answer::Go if !game.read_first_card() => Step::Drive(None),
+        _ => Step::Stay,
     }
 }
 

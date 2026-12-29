@@ -20,7 +20,8 @@ fn drive(first: &mut FirstDrive, mut outcome: impl FnMut(&FirstDrive) -> Outcome
     while !first.is_over() {
         assert!(all.len() < 40, "it never ends: {all:?}");
         let (part, from) = (first.part(), first.wanted());
-        let step = first.hear(from, &outcome(first), Hands::Pad);
+        while first.read_card() {}
+        let step = if part == Part::Lap { first.end_lap(190.0) } else { first.hear(from, &outcome(first), Hands::Pad) };
         assert_eq!(step == Step::Other, first.wanted() != from);
         all.push((part, from, step));
     }
@@ -33,7 +34,7 @@ const DRIVES: Seen = Seen { number: 1, is_driving: true, brake: 0.0 };
 #[test]
 fn a_note_that_is_ahead_ends_nothing() {
     let mut follow = Follow::default();
-    let first = FirstDrive::new(Part::Rolling).wanted();
+    let first = FirstDrive::new(Part::Lap).wanted();
     let second = FirstDrive::new(Part::Corner).wanted();
     assert!(follow.see(None));
     assert_eq!(follow.give(first), 1);
@@ -69,9 +70,9 @@ fn count(all: &[(Part, Wanted, Step)], part: Part) -> usize {
 
 #[test]
 fn whoever_always_fails_gets_slower_starts_and_an_end() {
-    let mut first = FirstDrive::new(Part::Rolling);
+    let mut first = FirstDrive::new(Part::Lap);
     let all = drive(&mut first, |_| off());
-    assert_eq!([Part::Rolling, Part::Corner, Part::Ghosts].map(|part| count(&all, part)), [3, 8, 0]);
+    assert_eq!([Part::Lap, Part::Corner, Part::Ghosts].map(|part| count(&all, part)), [1, 8, 0]);
     let speeds: Vec<f64> = all.iter().filter(|(part, ..)| *part == Part::Corner).map(|(_, from, _)| (from.speed * KMH_PER_M_S).round()).collect();
     assert_eq!(speeds, [100.0, 100.0, 100.0, 80.0, 80.0, 80.0, 60.0, 60.0]);
     assert!(first.summary().contains("hard corner"));
@@ -79,10 +80,10 @@ fn whoever_always_fails_gets_slower_starts_and_an_end() {
 
 #[test]
 fn whoever_is_always_quick_climbs_and_ends_after_five_tries() {
-    let mut first = FirstDrive::new(Part::Rolling);
+    let mut first = FirstDrive::new(Part::Lap);
     let quick = attempt(End::Done, 12_000, 160.0, 60.0);
     let all = drive(&mut first, |_| quick);
-    assert_eq!([Part::Rolling, Part::Corner, Part::Ghosts].map(|part| count(&all, part)), [1, 1, 5]);
+    assert_eq!([Part::Lap, Part::Corner, Part::Ghosts].map(|part| count(&all, part)), [1, 1, 5]);
     let paces: Vec<usize> = all.iter().filter(|(part, ..)| *part == Part::Ghosts).map(|(_, from, _)| from.pace).collect();
     // From the quickest first ghost on, never more than three further, and the last one stays.
     assert_eq!(paces, [4, 7, 8, 8, 8]);
@@ -112,9 +113,12 @@ fn whoever_only_just_gets_round_gets_the_next_ghost() {
 /// A start that took too long to make leaves the player with the one before for another attempt.
 #[test]
 fn attempts_from_an_older_start_and_given_up_ones_count_for_nothing() {
-    let mut first = FirstDrive::new(Part::Rolling);
+    let mut first = FirstDrive::new(Part::Lap);
     let rolling = first.wanted();
-    first.hear(rolling, &attempt(End::Done, 22_000, 500.0, 80.0), Hands::Pad);
+    // How the piece that leads into the lap ends is nobody's business.
+    assert_eq!(first.hear(rolling, &off(), Hands::Pad), Step::Again);
+    assert_eq!(first.part(), Part::Lap);
+    first.end_lap(190.0);
     assert_eq!(first.part(), Part::Corner);
     for _ in 0..20 {
         assert_eq!(first.hear(rolling, &off(), Hands::Pad), Step::Again);
@@ -125,7 +129,7 @@ fn attempts_from_an_older_start_and_given_up_ones_count_for_nothing() {
 
 #[test]
 fn each_part_can_be_skipped() {
-    let mut first = FirstDrive::new(Part::Rolling);
+    let mut first = FirstDrive::new(Part::Lap);
     assert_eq!([first.skip(), first.skip(), first.skip()], [Step::Other, Step::Other, Step::Over]);
     assert!(first.is_over());
     // Also whoever never got round goes on against the slowest one.
@@ -138,9 +142,9 @@ fn each_part_can_be_skipped() {
 /// The start that is made ahead has to be the one that is wanted then, or the player waits.
 #[test]
 fn the_likely_start_is_the_one_that_comes() {
-    let mut first = FirstDrive::new(Part::Rolling);
+    let mut first = FirstDrive::new(Part::Lap);
     let likely = first.likely();
-    first.hear(first.wanted(), &attempt(End::Done, 22_000, 500.0, 80.0), Hands::Pad);
+    first.end_lap(190.0);
     assert_eq!(Some(first.wanted()), likely);
     let likely = first.likely();
     first.hear(first.wanted(), &attempt(End::Done, 19_000, 90.0, 33.0), Hands::Pad);
@@ -173,27 +177,143 @@ fn one_sentence_says_what_matters_most() {
     assert_eq!(of(Part::Ghosts, &done(18_050, 105.0, 34.0), Hands::Pad), "Only 0.05 s behind.");
 }
 
+fn controls() -> Controls {
+    let [steer, throttle, brake, pause, recover] = ["S", "T", "B", "P", "R"].map(String::from);
+    Controls { hands: Hands::Pad, steer, throttle, brake, pause, recover }
+}
+
+const ROUND: f64 = 4376.0;
+
+/// In the middle of the road at 30 m/s.
+fn at(place: f64) -> Road {
+    Road { place, speed: 30.0, is_off: false, brake: 0.0, time: place / 30.0 }
+}
+
+/// Once round, a metre at a time, with this done to each frame. Gives the titles in their order.
+fn go_round(mut change: impl FnMut(Road) -> Road) -> (Lap, Vec<&'static str>) {
+    let (mut lap, mut titles) = (Lap::new(ROUND), Vec::new());
+    for step in 0..=ROUND as usize {
+        let place = LAP_START + step as f64;
+        let is_round = lap.see(change(Road { place: place % ROUND, ..at(place) }));
+        assert_eq!(is_round, place >= ROUND, "at {place}");
+        let title = lap.hint(&controls()).map_or("", |hint| hint.0);
+        if titles.last() != Some(&title) {
+            titles.push(title);
+        }
+        if is_round {
+            break;
+        }
+    }
+    (lap, titles)
+}
+
+/// Each hint comes once, with quiet between them, and one that is about the brake goes as soon as the player brakes.
+#[test]
+fn the_lap_ends_at_the_line_and_its_hints_come_one_by_one() {
+    let (lap, titles) = go_round(|road| road);
+    assert!((lap.time() - (ROUND - LAP_START) / 30.0).abs() < 0.1);
+    let hints: Vec<&&str> = titles.iter().filter(|title| !title.is_empty()).collect();
+    assert_eq!((hints.len(), *hints[0], *hints[2]), (8, "Throttle", "Orange means: brake now"));
+    assert!(titles.windows(2).all(|two| two[0].is_empty() || two[1].is_empty()), "{titles:?}");
+    let mut last = 0.0;
+    let mut watched = Lap::new(ROUND);
+    for metre in 30..700 {
+        let brake = if metre >= 600 { 0.5 } else { 0.0 };
+        watched.see(Road { brake, ..at(metre as f64) });
+        if watched.hint(&controls()).is_some_and(|hint| hint.1 == "B") {
+            last = metre as f64;
+        }
+    }
+    assert_eq!(last, 599.0);
+}
+
+/// Off the road, standing still or the wrong way round, the lap goes on, and says what helps.
+#[test]
+fn nothing_ends_the_lap_but_the_line() {
+    let mut lap = Lap::new(ROUND);
+    let title = |lap: &Lap| lap.hint(&controls()).map_or("", |hint| hint.0);
+    for metre in 30..500 {
+        lap.see(at(metre as f64));
+    }
+    lap.see(Road { is_off: true, ..at(500.0) });
+    assert!(title(&lap).starts_with("Off the road?"));
+    for tenth in 0..40 {
+        assert!(!lap.see(Road { is_off: true, speed: 0.0, time: 20.0 + 0.1 * tenth as f64, ..at(500.0) }));
+        assert_eq!(title(&lap).starts_with("Stuck?"), tenth >= 30, "{tenth}");
+    }
+    for back in 0..450 {
+        assert!(!lap.see(at(500.0 - back as f64)));
+    }
+    assert!(title(&lap).starts_with("Turn round"));
+    // Back over the line isn't round.
+    for back in 0..100 {
+        assert!(!lap.see(at((50.0 - back as f64 + ROUND) % ROUND)));
+    }
+    // Whoever only stands at the start is told what makes the car go.
+    let mut still = Lap::new(ROUND);
+    for second in 0..5 {
+        still.see(Road { speed: 0.0, time: second as f64, ..at(LAP_START) });
+    }
+    assert_eq!(title(&still), "Throttle");
+}
+
+/// Everything new is explained before it happens, and only once. The next start waits for what is said before it.
+#[test]
+fn each_part_explains_itself_first() {
+    let mut first = FirstDrive::new(Part::Lap);
+    let read = |first: &mut FirstDrive| {
+        let mut cards = Vec::new();
+        while let Some(card) = first.card() {
+            let words = first.card_words(&controls()).unwrap();
+            assert!(words.text.len() < 160 && !words.title.is_empty() && !words.button.is_empty(), "{card:?}");
+            cards.push(card);
+            first.read_card();
+        }
+        cards
+    };
+    assert!(!first.waits());
+    assert_eq!(read(&mut first), [Card::Hands, Card::Line, Card::Colours]);
+    first.end_lap(192.7);
+    assert!(first.waits() && first.card_words(&controls()).unwrap().text.starts_with("It took 3:12."));
+    assert_eq!(read(&mut first), [Card::Round, Card::OneCorner]);
+    assert!(!first.waits());
+    first.hear(first.wanted(), &off(), Hands::Pad);
+    assert!(first.card().is_none());
+    first.hear(first.wanted(), &attempt(End::Done, 19_000, 90.0, 33.0), Hands::Pad);
+    assert!(!first.waits());
+    assert_eq!(read(&mut first), [Card::Ghost, Card::Catch]);
+    first.hear(first.wanted(), &attempt(End::Done, 17_000, 90.0, 35.0), Hands::Pad);
+    assert!(first.card().is_none());
+    // Who has read it doesn't have to again for another try of the lap, but whoever skips it hears what comes next.
+    let mut first = FirstDrive::new(Part::Lap);
+    first.restart_lap();
+    assert!(first.card().is_none());
+    first.skip();
+    assert_eq!(first.card(), Some(Card::OneCorner));
+}
+
 /// Nothing stands over the road that doesn't help just then.
 #[test]
 fn the_hints_come_at_their_places() {
-    let controls = Controls { hands: Hands::Pad, steer: "S".into(), throttle: "T".into(), brake: "B".into(), pause: "P".into() };
-    let at = |first: &FirstDrive, progress: f64, has_braked: bool| first.words(Moment::Driving { progress, has_braked }, true, &controls).title;
-    let first = FirstDrive::new(Part::Rolling);
-    assert_eq!(at(&first, 10.0, false), "Throttle");
-    assert_eq!(at(&first, 250.0, false), "Steer");
-    assert_eq!(at(&first, 530.0, false), "Brake where the road turns orange");
-    assert!(at(&first, 530.0, true).is_empty() && at(&first, 450.0, false).is_empty() && at(&first, 700.0, false).is_empty());
+    let controls = controls();
+    let first = FirstDrive::new(Part::Lap);
+    let mut lap = Lap::new(ROUND);
+    assert!(first.words(Moment::Lap, true, None, &controls).title.is_empty());
+    lap.see(at(250.0));
+    let words = first.words(Moment::Lap, true, Some(&lap), &controls);
+    assert_eq!((words.title.as_str(), words.text.as_str(), words.label.as_str()), ("Follow the line", "S", "Your first lap. Pause: P"));
     let mut corner = FirstDrive::new(Part::Corner);
-    assert_eq!(corner.words(Moment::LeadIn, true, &controls).title, "Brake first, then turn");
+    let says = |corner: &FirstDrive, moment: Moment| corner.words(moment, true, None, &controls);
+    assert_eq!(says(&corner, Moment::LeadIn).title, "Brake first, then turn");
     corner.hear(corner.wanted(), &off(), Hands::Pad);
     // After an attempt, the sentence stays until the player has the car again.
     for moment in [Moment::Over, Moment::LeadIn] {
-        assert_eq!(corner.words(moment, true, &controls).title, "Brake at the start of the orange.");
+        assert_eq!(says(&corner, moment).title, "Brake at the start of the orange.");
     }
-    assert_eq!(corner.words(Moment::LeadIn, true, &controls).label, "Köhlerkehre, try 2");
+    assert_eq!(says(&corner, Moment::LeadIn).label, "Köhlerkehre, try 2");
     // Before another part, its own words count in the lead-in.
     corner.hear(corner.wanted(), &attempt(End::Done, 19_000, 90.0, 33.0), Hands::Pad);
-    assert_eq!(corner.words(Moment::Over, false, &controls).title, "You got round. Now catch the ghost.");
-    let words = corner.words(Moment::LeadIn, true, &controls);
+    assert_eq!(corner.words(Moment::Over, false, None, &controls).title, "You got round!");
+    let words = says(&corner, Moment::LeadIn);
     assert_eq!((words.label.as_str(), words.title.as_str()), ("Köhlerkehre, try 1 of 5", "Catch the ghost"));
 }

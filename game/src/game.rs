@@ -1444,6 +1444,7 @@ impl<'a> Game<'a> {
             Command::Reset if self.is_race => {
                 self.prepare_race();
             }
+            Command::Reset if self.is_on_first_lap() => self.restart_first_lap(),
             Command::Reset => self.session.reset(),
             Command::Recover => self.session.recover(),
             Command::Practise if self.is_watching() || self.is_first_drive() => {}
@@ -1918,7 +1919,7 @@ impl<'a> Game<'a> {
         let own = if reading.race.is_some() || self.is_online {
             laps::Shown { times: reading.laps, ..laps::Shown::NOTHING }
         } else {
-            self.laps.follow(reading)
+            self.laps.follow_ahead(reading, self.first_head_start())
         };
         if own.against != self.against {
             self.against = own.against;
@@ -1931,16 +1932,16 @@ impl<'a> Game<'a> {
                 None => String::from("There is no ghost"),
             });
         }
-        let (shows_ghost, shows_gap) = self.first_shows();
+        let shows_ghost = self.shows_first_ghost();
         let has_ghost = if self.is_first_drive() { shows_ghost } else { self.settings.present().is_on(Setting::Ghost) };
         let has_attempts = self.settings.present().is_on(Setting::Attempts);
         // They stay as they were at the start of the piece, whatever is set meanwhile.
         let (practice, aids, is_automatic) = match &reading.practice {
             PracticeNow::On(now) => {
-                let view = self.diary.view(now, own.gap.filter(|_| shows_gap), has_attempts, &self.about(now));
+                let view = self.diary.view(now, own.gap.filter(|_| shows_ghost), has_attempts, &self.about(now));
                 (Some(hud::Practice { quiet: self.first_words(now), ..view }), now.aids, now.is_automatic)
             }
-            _ => (None, self.aids(), self.is_automatic()),
+            _ => (self.first_lap_words(), self.aids(), self.is_automatic()),
         };
         let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
         let paints = self.paints(reading);
@@ -2057,7 +2058,11 @@ impl<'a> Game<'a> {
     /// The racing line before the player's car. Whoever watches sees none.
     fn dashes(&mut self, reading: &Reading) -> Vec<Dash> {
         let chosen = Amount::ALL[self.settings.present().choice(Setting::RacingLine).min(2)];
-        let amount = if self.is_first_drive() { Amount::Braking } else { chosen };
+        let amount = match self.is_first_drive() {
+            true if self.is_on_first_lap() => Amount::Whole,
+            true => Amount::Braking,
+            false => chosen,
+        };
         let pace = self.first_pace();
         let (Some(track), Some(path)) = (self.painter.track(), &self.options.track) else { return Vec::new() };
         if amount == Amount::Off || self.is_watching() || !reading.has_car {

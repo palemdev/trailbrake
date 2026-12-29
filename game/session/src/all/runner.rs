@@ -224,6 +224,7 @@ impl<C: Course, T: Tape> Runner<C, T> {
             }
         };
         match next {
+            Next::Nothing if self.practice.lets_go() => self.let_go(raw),
             Next::Nothing => {}
             Next::HandOver => self.practice.hand_over(&mut self.hands, raw),
             Next::Over(outcome) => self.notebook.fresh.push(Note::Practice(PracticeNote::Attempt(outcome))),
@@ -233,6 +234,15 @@ impl<C: Course, T: Tape> Runner<C, T> {
                 self.stand_at_the_start(Jump::Reset, raw);
             }
         }
+    }
+
+    /// The drive goes on from here without the exercise. Its lap's clock and its notes begin here.
+    fn let_go(&mut self, raw: &RawInput) {
+        self.practice.end();
+        self.notebook.fresh.push(Note::Practice(PracticeNote::Ended));
+        self.practice.put(&mut self.notebook.fresh);
+        self.timer = self.course.laps().map(Timer::new);
+        self.see(self.latest, Some(Jump::Attempt), raw);
     }
 
     /// Puts the car to the beginning of the lead-in, also of an exercise that waits.
@@ -300,14 +310,14 @@ impl<C: Course, T: Tape> Runner<C, T> {
         self.tape.jump(why, &self.file, &self.state);
     }
 
-    /// Whoever calls it puts the car somewhere else next.
+    /// Whoever calls it puts the car somewhere else next. The player's own car is back after a drive too that an exercise led into.
     fn end_exercise(&mut self, why: PracticeNote) {
         self.next = None;
+        if let Some(own) = self.own.take() {
+            self.swap_car(own);
+        }
         if self.practice.is_on() {
             self.practice.end();
-            if let Some(own) = self.own.take() {
-                self.swap_car(own);
-            }
             self.notebook.fresh.push(Note::Practice(why));
         }
     }
@@ -438,7 +448,7 @@ impl<C: Course, T: Tape> Engine for Runner<C, T> {
             self.stand_at_the_start(Jump::Start, &orders.raw);
         } else if let Some(lesson) = lesson {
             self.begin_lesson(*lesson, &orders.raw);
-        } else if self.practice.is_on() && orders.wants_practice_end {
+        } else if (self.practice.is_on() || self.own.is_some()) && orders.wants_practice_end {
             self.end_exercise(PracticeNote::Ended);
             self.stand_at_the_start(Jump::Reset, &orders.raw);
         } else if self.practice.is_on() && (orders.wants_reset || (orders.wants_recovery && !self.is_faulted)) {

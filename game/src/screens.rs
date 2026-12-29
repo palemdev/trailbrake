@@ -53,6 +53,8 @@ pub enum Screen {
     /// A new player's first drive, before it begins and at its end.
     First(first::First),
     FirstOver,
+    /// What it explains just now.
+    FirstCard,
     /// Whom to drive with.
     Multiplayer,
     /// On the way to a server, or after the connection has ended.
@@ -188,6 +190,7 @@ impl Screen {
             Screen::Pause(pause) => pause.page(game),
             Screen::First(first) => first.page(game),
             Screen::FirstOver => first::over(game),
+            Screen::FirstCard => first::card(game),
             Screen::Multiplayer => multiplayer::page(game),
             Screen::Connecting => online::connecting(game),
             Screen::Settings(sheet) => settings::page(sheet, game),
@@ -222,6 +225,7 @@ impl Screen {
             Screen::Pause(_) => pause::answer(answer, game),
             Screen::First(first) => first.answer(answer, game),
             Screen::FirstOver => first::answer_over(answer, game),
+            Screen::FirstCard => first::answer_card(answer, game),
             Screen::Multiplayer => multiplayer::answer(answer, game),
             Screen::Connecting => online::answer_connecting(answer, game),
             Screen::Settings(sheet) => settings::answer(sheet, answer, game),
@@ -355,9 +359,14 @@ impl Pages {
         self.open(Screen::First(first::First::new()));
     }
 
-    /// Opens the page at the end of the first drive once.
+    /// Opens what the first drive has to explain, and the page at its end once.
     pub fn notice_first(&mut self, game: &mut Game) {
-        if !self.is_open() && game.takes_first_end() {
+        if self.is_open() {
+            return;
+        }
+        if game.wants_first_card() {
+            self.open(Screen::FirstCard);
+        } else if game.takes_first_end() {
             self.open(Screen::FirstOver);
         }
     }

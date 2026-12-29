@@ -454,3 +454,49 @@ fn the_next_one_waits_for_the_attempt() {
     drive(&mut own, 100);
     assert!(own.runner.car == car_file::parse_car(&heavy).unwrap());
 }
+
+/// An exercise that only leads into a drive ends without moving the car, which stays the one of the exercise. The player's own is
+/// back as soon as something else begins, also with another exercise in between, and the recording has all of it.
+#[test]
+fn the_drive_goes_on_where_the_exercise_lets_go() {
+    let mut old = stage(ROADSTER);
+    drive(&mut old, BEFORE);
+    let from = spot(&old);
+    drive(&mut old, 3000);
+    let to = spot(&old);
+    pause(&mut old);
+    let heavy = of_mass(1100);
+    let lesson = || find(&old.runner.tape, &from, &to).ok().unwrap();
+    for has_another in [false, true] {
+        let mut new = stage(&heavy);
+        new.shared.orders.lesson = Some(Box::new(lesson().letting_go()));
+        drive(&mut new, 2000);
+        assert!(new.shared.reading(0).practice != PracticeNow::Off);
+        let mut before = new.latest().body;
+        for tick in 0..3000 {
+            let raw = by_stick(&new.latest(), tick);
+            step(&mut new, raw);
+            let now = new.latest().body;
+            let is_near = (now.position - before.position).length() < 0.1 && (now.velocity - before.velocity).length() < 0.5;
+            // The way to the lead-in is behind it already.
+            assert!(is_near, "it jumps after {tick} ticks");
+            before = now;
+        }
+        assert!(new.shared.reading(0).practice == PracticeNow::Off && new.latest().body.velocity.length() > 5.0);
+        assert!(new.runner.car == car_file::parse_car(ROADSTER).unwrap());
+        assert!(notes(&mut new).iter().filter(|note| matches!(note, Note::Practice(PracticeNote::Ended))).count() == 1);
+        if has_another {
+            new.shared.orders.lesson = Some(Box::new(lesson()));
+            drive(&mut new, 100);
+            assert!(new.shared.reading(0).practice != PracticeNow::Off);
+        }
+        new.shared.orders.wants_practice_end = true;
+        drive(&mut new, 100);
+        assert!(new.runner.car == car_file::parse_car(&heavy).unwrap() && new.runner.own.is_none());
+        assert!(new.shared.reading(0).practice == PracticeNow::Off && new.latest().body.velocity.length() < 1.0);
+        pause(&mut new);
+        let mut player = Player::new(new.runner.tape.recording(), FileHash::NO_FILE, Ring::new()).unwrap();
+        while player.advance().is_some() {}
+        assert!(player.divergence().is_none() && player.state() == &new.runner.state);
+    }
+}

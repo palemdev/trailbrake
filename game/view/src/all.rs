@@ -719,7 +719,7 @@ impl Viewer {
                 let stands = self.tripod.is_none() && matches!(self.shot, Some(Shot::Still { .. } | Shot::Beside { .. }));
                 let velocity = if stands { math::ZERO } else { pose.body.velocity };
                 // It falls outside of the car's own windows.
-                rain::draws(draws, self.world.rain, &views.eye, velocity, self.time);
+                rain::draws(draws, self.world.rain, &views.lens, velocity, self.time);
             }
             draws.append(&mut piece);
             rest = &rest[count..];

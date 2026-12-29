@@ -3,7 +3,7 @@
 use math::{smooth_step, vec3, Mat3, Mat4, Quat, Vec3, FORWARD, UP};
 use tb_types::{Body, Draw, Finish, Material, Mesh, Shape};
 
-use super::camera::Eye;
+use super::camera::Lens;
 
 /// How fast a drop falls, in m/s. It is about that of the larger ones in steady rain.
 const FALLING: f64 = 9.0;
@@ -51,10 +51,12 @@ pub(super) fn shape() -> Shape {
 }
 
 /// The rain at this time in s, for a camera that moves at `velocity`. The drops come towards it as fast as it goes.
-pub(super) fn draws(draws: &mut Vec<Draw>, mesh: Mesh, eye: &Eye, velocity: Vec3, time: f64) {
+pub(super) fn draws(draws: &mut Vec<Draw>, mesh: Mesh, lens: &Lens, velocity: Vec3, time: f64) {
     let way = vec3(0.0, 0.0, -FALLING) - velocity;
     let speed = way.length();
-    let thick = THICK * (FALLING / speed.max(FALLING)).powf(0.35) * smooth_step(NARROW.0, NARROW.1, eye.field);
+    // The eye's own field means nothing in a headset.
+    let field = 2.0 * (1.0 / lens.upward.max(1e-6)).atan();
+    let thick = THICK * (FALLING / speed.max(FALLING)).powf(0.35) * smooth_step(NARROW.0, NARROW.1, field);
     if !(thick > 0.01 && speed.is_finite()) {
         return;
     }

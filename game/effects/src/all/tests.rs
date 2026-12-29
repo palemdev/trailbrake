@@ -290,15 +290,18 @@ fn spray_rises_with_speed_and_water_and_nothing_else_does_on_a_wet_road() {
 fn spray_is_the_same_at_any_rate_of_pictures_and_never_grows_without_end() {
     let (fast, slow) = (in_water(&rolling(50.0), 0.5, 4000, 4), in_water(&rolling(50.0), 0.5, 4000, 40));
     assert!(fast.puffs().count().abs_diff(slow.puffs().count()) <= 2 && fast.puffs().count() > 30);
-    let mut effects = Effects::new();
-    for i in 0..3000 {
-        let now = Snapshot { tick: i * 16, ..rolling(50.0) };
-        let mut now = now;
-        now.body.position.x = 50.0 * (now.tick as f64 * DT);
-        let car = car();
-        effects.go_on((0..40).map(|number| Driven { number, car: &car, latest: &now, is_solid: true, water: 2.5 }));
-        assert!(effects.puffs().count() <= 960);
-    }
+    let field = |cars: usize, pictures: u64| {
+        let (mut effects, car) = (Effects::new(), car());
+        for i in 0..pictures {
+            let mut now = Snapshot { tick: i * 16, ..rolling(50.0) };
+            now.body.position.x = 50.0 * (now.tick as f64 * DT);
+            effects.go_on((0..cars).map(|number| Driven { number, car: &car, latest: &now, is_solid: true, water: 2.5 }));
+            assert!(effects.puffs().count() <= 960);
+        }
+        effects.puffs().count()
+    };
     // Nobody's is taken away for that in a field of twenty.
-    assert!(effects.puffs().count() == 960);
+    let (one, twenty) = (field(1, 500), field(20, 500));
+    assert!(twenty < 960 && twenty.abs_diff(20 * one) <= 40, "{one} {twenty}");
+    assert!(field(40, 3000) == 960);
 }

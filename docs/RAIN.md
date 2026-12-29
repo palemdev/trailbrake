@@ -1,6 +1,6 @@
 # Rain
 
-Status: a plan of 2026-12-28, which the owner asked for. Steps 1 and 2 are built, and the owner approved them together on 2026-12-29. It rests on a throwaway trial that drove laps, races, stops and the steering help on a wet road, and drew and measured the picture. One independent reviewer has read it, and their findings are worked in. The owner took the first three decisions in section 8 that day. The other four stand as recommended.
+Status: a plan of 2026-12-28, which the owner asked for. Steps 1 to 3 are in `main`, which the owner approved on 2026-12-29, and step 4 is built. It rests on a throwaway trial that drove laps, races, stops and the steering help on a wet road, and drew and measured the picture. One independent reviewer has read it, and their findings are worked in. The owner took the first three decisions in section 8 on 2026-12-28 and the next two a day later. The others stand as recommended.
 
 ## Overview
 
@@ -318,7 +318,7 @@ The touring car is below the 17 to 26% of decision 1. The owner agreed to it on 
 | One lap of each car on each track in the rain | A car that can't be driven in the wet after a change to it or to a track | In the trial about 24 s for the nine on eight threads, with practice. That is too long for `ci.sh`, so nothing repeats it by itself yet. Step 1 drove all 18 by hand, and `ci.sh` drives one car and one track in the wet as reference drives. |
 | The input lab in the rain, all three cars | A change to the help that makes the wet undrivable | 7 s more in `conditions` |
 | Tests in `game/laps`, `sim/replay` and the tape | A dry ghost in the rain, an old file that is refused or counts as wet | Under 1 s, a guess |
-| Unit tests in `game/effects` | Spray in the dry or from a car that stands, a list that grows without end, rain inside the cabin | Under 1 s, a guess |
+| Unit tests in `game/effects` and `game/view` | Spray in the dry or from a car that stands, a list that grows without end, rain inside the cabin | Under 1 s, a guess |
 | A place in `tools/looks`, `spray`: the cockpit behind eleven others in the rain. Step 2 has `wet` and `pool`. | A shader or effect that is wrong only in the wet | Under 1 s |
 | `--measure` in the rain, by hand before the merges of steps 2 and 4 | A wet picture slower than the dry one | About 10 s |
 | Long races in the rain | Rare faults of the opponents | As long as in the dry, so it doubles them (decision 7) |
@@ -333,7 +333,7 @@ Each gets its mistake planted once. If they add more than 10 s to `ci.sh`, the o
 | The steering help doesn't get good enough, most of all in the roadster | It has a step of its own. If it fails, the owner decides whether the help may do more in the wet than in the dry, or whether the limits change. |
 | Spray in many layers is slow on weak cards | The number of pieces and their size on the screen are limited. If that is too little, spray gets thinner for everybody. |
 | Opponents have it too easy in the spray, or come to grief in pools | Step 5 measures pools. More distance in spray is work for the racecraft thread, if the owner finds it unfair. |
-| Rain in VR is unpleasant, with streaks close to the eyes | No drop falls within 1.5 m of the eye. A tester with a headset tries it in step 4. |
+| Rain in VR is unpleasant, with streaks close to the eyes | No drop falls within 1.75 m of the eye. A tester with a headset tries it in step 4. |
 | Somebody drives in the rain without knowing it, and takes it for a fault | Rain is never the usual choice, and the start page and the table of best laps name the weather |
 
 **Not measured:** real rain tyres of a GT3 or touring car, grip above 130 km/h, tyres that water cools, pools under the wheels, races on the other two tracks, long races, a weak graphics card, the RTX 2070, a Mac, VR, High, spray that moves, and how any of it feels to drive. The trial's driver knows the grip exactly, and a person has to find it.

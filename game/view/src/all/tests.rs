@@ -282,13 +282,13 @@ fn bounds(shape: &Shape) -> ([f32; 3], [f32; 3]) {
 
 fn all_shapes() -> Vec<Shape> {
     let World { ground, cone, sky, land, puff, mark, rain, dash } = world();
-    let mut all = vec![ground, cone, sky, land, puff, mark, dash];
+    let mut all = vec![ground, cone, sky, land, puff, mark, rain, dash];
     for car in [car(), racing_car()] {
         for (_, shape) in generated(&car).pieces {
             all.push(shape);
         }
     }
-    assert!(all.len() == 27);
+    assert!(all.len() == 28);
     all
 }
 

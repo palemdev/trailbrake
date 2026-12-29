@@ -87,6 +87,13 @@ fn no_drop_falls_near_the_eye() {
             assert!(drops.iter().filter(|(middle, _)| middle.dot(side) > 2.0 && middle.length() < 12.0).count() > 100);
         }
     }
+    // It rains as much in a headset, and no nearer.
+    let thick = |picture: &Picture| picture.draws.iter().find(|draw| draw.mesh == WORLD.rain).map(|draw| draw.tint[3]);
+    let usual = thick(&look(&mut viewer, &own, 0.0));
+    viewer.set_head(Some(super::headset::STRAIGHT));
+    let worn = viewer.look(&own, &own, 1.0, FRAME, PANE);
+    assert!(usual.is_some() && thick(&worn) == usual);
+    assert!(drops(&worn).iter().all(|(middle, _)| middle.length() > 1.7));
 }
 
 #[test]

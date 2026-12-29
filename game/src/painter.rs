@@ -23,7 +23,7 @@ use crate::paint::Paints;
 
 /// One car's camera, display and meshes.
 pub struct Look {
-    viewer: Viewer,
+    pub viewer: Viewer,
     hud: Hud,
     meshes: view::CarShapes<Mesh>,
     pub body: Body,
@@ -56,7 +56,7 @@ impl Looks {
 
 pub struct Painter {
     /// Of the session's car.
-    own: Look,
+    pub own: Look,
     /// Of another drive's car, which a page shows in its place.
     guest: Option<Look>,
     /// Of the opponents of a car that isn't theirs. It stays for all later races with such a car.
@@ -124,6 +124,8 @@ pub struct Painter {
     guest_effects: Effects,
     /// For pictures without a drive: all cars look as if their wheels had been locked for a while.
     is_braking: bool,
+    /// What it shows of the air.
+    pub air: view::Air,
 }
 
 /// What one frame shows.
@@ -190,6 +192,7 @@ impl Painter {
             effects: Effects::new(),
             guest_effects: Effects::of_recording(),
             is_braking: false,
+            air: view::Air::default(),
         };
         painter.own.set_up(&painter.scenery, &painter.woods, &painter.outline);
         Ok(painter)
@@ -411,6 +414,7 @@ impl Painter {
         look.viewer.set_pools(self.pools);
         look.viewer.set_ghost(seen.ghost.clone());
         look.viewer.set_dashes(seen.dashes.clone());
+        look.viewer.set_air(view::Air { seconds: latest.tick as f64 * tb_types::DT, ..self.air });
         let other = |car: &OtherCar| Other {
             previous: car.previous,
             latest: car.latest,

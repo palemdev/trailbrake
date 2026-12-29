@@ -297,6 +297,30 @@ fn views() -> Vec<View> {
     ]
 }
 
+/// Once around the car and the one ahead of it.
+fn orbit(share: f64) -> Eye {
+    let angle = std::f64::consts::TAU * (share - 0.42);
+    beside(vec3(7.5 + 14.5 * angle.cos(), 1.6 + 7.0 * angle.sin(), 2.6 + 1.5 * (2.0 * angle).cos()), vec3(8.0, 0.2, 0.1), 58.0)
+}
+
+/// For the experiment with the air: two cars ahead, or one alone.
+fn air_views() -> Vec<View> {
+    const AHEAD: [Place; 2] = [ahead(15.0, 0.4), ahead(29.0, 3.6)];
+    let two = |name: &'static str, camera: Eye| View { place: at(140.0, -1.5), camera, speed: 58.0, others: &AHEAD, graphics: on(Quality::High), ..still(name) };
+    let one = |name: &'static str, camera: Eye| View { others: &[], ..two(name, camera) };
+    vec![
+        two("cockpit", Eye::Game(Angle::Cockpit)),
+        two("chase", Eye::Game(Angle::Chase)),
+        two("beside", beside(vec3(8.2, 8.6, 1.9), vec3(8.2, 0.0, 0.1), 80.0)),
+        two("low", beside(vec3(3.2, -2.6, 0.5), vec3(13.0, 0.6, 0.5), 62.0)),
+        two("above", beside(vec3(-8.0, -5.5, 6.2), vec3(11.0, 1.2, -0.4), 52.0)),
+        two("ahead", beside(vec3(21.0, -3.4, 1.5), vec3(9.0, 0.3, 0.1), 58.0)),
+        one("alone_front", beside(vec3(6.4, 3.7, 1.5), vec3(-1.2, 0.0, 0.2), 48.0)),
+        one("alone_side", beside(vec3(-0.6, 6.2, 0.6), vec3(-0.6, 0.0, 0.25), 48.0)),
+        one("alone_back", beside(vec3(-7.6, 3.2, 1.9), vec3(0.6, 0.0, 0.2), 48.0)),
+    ]
+}
+
 /// Of any other car than the common one, whose pictures have the track as well: from five sides, against the sky, and from
 /// inside, alone and with others in the mirror.
 fn views_of_a_car() -> Vec<View> {
@@ -454,6 +478,38 @@ pub fn draw_all(
     let garage = &options.garage;
     let stem = garage.stem(options.first_car(&Values::standard()));
     let (views, prefix) = pictures_of(options, stem, garage.stem(COMMON));
+    if let Ok(styles) = std::env::var("TRAILBRAKE_AIR_LOOKS") {
+        stage.show_track()?;
+        let only = std::env::var("TRAILBRAKE_AIR_VIEWS").unwrap_or_default();
+        for view in air_views().into_iter().filter(|view| only.is_empty() || only.split_whitespace().any(|name| name == view.name)) {
+            for style in styles.split_whitespace() {
+                let latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, &view)?;
+                let is_on_car = matches!(view.camera, Eye::Game(_));
+                stage.painter.air = view::Air { near: if is_on_car { (2.5, 8.0) } else { (0.8, 2.0) }, ..view::Air::named(style) };
+                stage.set.resize(size);
+                stage.draw(&latest, None, false, 0.0)?;
+                content::pictures::write(&format!("{folder}/{}_{}.ppm", view.name, style.replace(',', "+")), size.0, size.1, &stage.set.rgba)?;
+            }
+        }
+        // Around the two cars that drive behind each other, while the air moves. TRAILBRAKE_AIR_ORBIT says how many images.
+        let count = std::env::var("TRAILBRAKE_AIR_ORBIT").ok().and_then(|count| count.parse::<u64>().ok()).unwrap_or(0);
+        for style in styles.split_whitespace().filter(|_| count > 0) {
+            let view = View { camera: orbit(0.0), ..air_views().swap_remove(2) };
+            let mut latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, &view)?;
+            stage.painter.air = view::Air { near: (0.8, 2.0), ..view::Air::named(style) };
+            stage.set.resize(size);
+            for frame in 0..count {
+                if let Eye::Beside(tripod) = orbit(frame as f64 / count as f64) {
+                    stage.painter.own.viewer.set_tripod(Some(tripod));
+                }
+                latest.tick += (1.0 / 30.0 / tb_types::DT).round() as u64;
+                stage.draw(&latest, None, false, 0.0)?;
+                content::pictures::write(&format!("{folder}/orbit_{}_{frame:04}.ppm", style.replace(',', "+")), size.0, size.1, &stage.set.rgba)?;
+            }
+        }
+        stage.close()?;
+        return Ok(String::from("the air"));
+    }
     for view in &views {
         if view.place.is_some() && !has_track {
             stage.show_track()?;

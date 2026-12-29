@@ -33,6 +33,7 @@ pub enum Setting {
     Headset,
     /// On the road: off, only where to brake, or all of it.
     RacingLine,
+    Air,
     Ghost,
     /// Of all that lies over the picture, in percent. A headset has `PaneSize` instead.
     HudSize,
@@ -83,7 +84,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 54;
+pub(super) const COUNT: usize = 55;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -107,6 +108,7 @@ impl Setting {
         Setting::Monitors,
         Setting::Headset,
         Setting::RacingLine,
+        Setting::Air,
         Setting::Ghost,
         Setting::HudSize,
         Setting::Times,
@@ -313,6 +315,14 @@ impl Setting {
                 label: "Racing line",
                 help: "Where the computer drives, on the road. Orange means brake, and dark red that you are far too fast. It goes by your speed, your best lap and the weather, but knows no pools. Only where the computer has practised with your car.",
                 range: Range::Choice { names: &["off", "braking", "whole"], labels: &["Off", "Braking zones", "Whole line"] },
+                default: 0.0,
+            },
+            Setting::Air => Row {
+                tab: Tab::Display,
+                name: "air",
+                label: "Show the air",
+                help: "Fine lines behind the cars ahead, where their slipstream makes you faster on the straights. The clearer they are, the more it helps. Not on servers.",
+                range: Range::Switch,
                 default: 0.0,
             },
             Setting::Ghost => Row {

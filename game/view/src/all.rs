@@ -4,6 +4,7 @@
 //! With scenery, it is what the scenery shows, and the cameras go by a `Road` or by the wheels. Positions
 //! are `f64` until they are relative to the camera, so a picture is as steady far from the origin as near it.
 
+mod air;
 mod body;
 mod cabin;
 mod camera;
@@ -37,6 +38,7 @@ mod water;
 mod wheel;
 mod woods;
 
+pub use air::Air;
 use car::{Drawn, Look};
 use feel::Feel;
 use follow::Follow;
@@ -210,6 +212,7 @@ pub struct Viewer {
     has_motion: bool,
     ghost: Option<Ghost>,
     dashes: Vec<Dash>,
+    air: Air,
     others: Vec<Other>,
     /// What driving has left behind.
     puffs: Vec<effects::Seen>,
@@ -258,6 +261,7 @@ impl Viewer {
             has_motion: true,
             ghost: None,
             dashes: Vec::new(),
+            air: Air::default(),
             others: Vec::new(),
             puffs: Vec::new(),
             marks: Vec::new(),
@@ -322,6 +326,11 @@ impl Viewer {
     /// The ghost is there until this is called again.
     pub fn set_ghost(&mut self, ghost: Option<Ghost>) {
         self.ghost = ghost;
+    }
+
+    /// What the picture shows of the air, until this is called again. No mirror shows it.
+    pub fn set_air(&mut self, air: Air) {
+        self.air = air;
     }
 
     /// The racing line on the road, from the furthest dash to the nearest, until this is called again. No mirror shows it.
@@ -560,7 +569,10 @@ impl Viewer {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
             None => (Mirror::NONE, Vec::new()),
         };
-        let mut draws = self.draws(pose, latest, &others, &views, &shadows);
+        let bodies: Vec<_> = self.others.iter().filter(|other| other.solid >= 1.0).map(|other| pose_between(&other.previous, &other.latest, share).body).collect();
+        let smoke = air::smoke(&self.air, &self.car, &pose.body, &bodies, eye.position);
+        self.puffs.extend(smoke);
+        let mut draws = self.draws(pose, latest, &others, &views, &shadows, &bodies);
         let (sides, side_draws) = views.shared_out(&mut draws);
         let pixels = views.lens.pixels;
         let camera = camera::camera(&eye, &views.lens, light);
@@ -568,7 +580,7 @@ impl Viewer {
         Picture {
             camera: Camera { clear_colour: if is_on_screen { DARK } else { camera.clear_colour }, ..camera },
             draws,
-            lines: if has_scenery { Vec::new() } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
+            lines: if has_scenery { air::lines(&self.air, &self.car, &pose.body, &bodies, &eye, pixels) } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
             mirror,
             mirror_draws,
             sides,
@@ -609,6 +621,7 @@ impl Viewer {
         others: &[Standing],
         views: &Views,
         shadows: &Shadows,
+        bodies: &[tb_types::Body],
     ) -> Vec<Draw> {
         let eye = &views.eye;
         let mut draws = Vec::new();
@@ -646,6 +659,7 @@ impl Viewer {
         // The backend draws ghosts in a row as one, of which only the nearest shows. With the sky between them, one sees the
         // line through a ghost car.
         dashes::draws(&mut draws, self.world.dash, &self.dashes, eye.position);
+        air::stripes(&mut draws, self.world.dash, &self.air, &self.car, &pose.body, bodies, eye.position);
         self.far_draws(&mut draws, eye.position);
         self.see_through_draws(&mut draws, pose, others, views);
         draws

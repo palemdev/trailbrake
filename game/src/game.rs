@@ -2008,6 +2008,9 @@ impl<'a> Game<'a> {
         self.painter.weather = if self.is_online { Weather::Dry } else { self.chosen_weather() };
         // A server doesn't say which hour it is, and all are to see equally well there.
         self.painter.hour = if self.is_online { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
+        // Never on a server, so that nobody has an advantage from it there.
+        let has_air = self.settings.present().is_on(Setting::Air) && !self.is_online;
+        self.painter.air = if has_air { view::Air::named("fine") } else { view::Air::default() };
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }
 

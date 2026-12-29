@@ -3,6 +3,7 @@
 
 use crate::bodywork::{CarShapes, Models};
 use crate::complain;
+use coach::Corner;
 use crate::racing::groove_of;
 use replay::{CarFile, TrackFile};
 use sim::Car;
@@ -12,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use math::Vec3;
 use tb_types::{CarInfo, Weather};
-use scenery::{ImageFile, Piece, Post, Scene, Tree, TreeShape};
+use scenery::{ImageFile, Piece, Pools, Post, Scene, Tree, TreeShape};
 use tb_types::Images;
 use track::Track;
 
@@ -179,8 +180,8 @@ pub fn start_reading(path: &str, models: &Models, weather: Weather) -> Making<Re
 pub struct Preview {
     /// In m.
     pub length: f64,
-    /// `None` if no file has them.
-    pub corners: Option<usize>,
+    /// Empty if no file has them.
+    pub corners: Vec<Corner>,
     /// Points of the centreline, once round.
     pub outline: Vec<Vec3>,
 }
@@ -192,8 +193,8 @@ impl Preview {
     /// `path` is the track's, beside whose file is that of the corners.
     fn of(path: &str, track: &Track) -> Preview {
         let corners = std::fs::read_to_string(format!("{}.corners", path.strip_suffix(".track").unwrap_or(path)));
-        let corners = corners.ok().map(|text| text.lines().filter(|line| line.starts_with("[corner ")).count());
-        Preview { length: track.info().length, corners: corners.filter(|count| *count > 0), outline: outline_of(track) }
+        let corners = corners.map_or(Vec::new(), |text| coach::corners_of(&text));
+        Preview { length: track.info().length, corners, outline: outline_of(track) }
     }
 }
 
@@ -262,6 +263,8 @@ pub struct Built {
     pub trees: Vec<Tree>,
     /// Cameras beside the track.
     pub posts: Vec<Post>,
+    /// The light of the lamps beside the track.
+    pub pools: Option<Pools>,
     /// `None` if the graphics card has them already.
     pub looks: Option<NewLooks>,
 }
@@ -342,7 +345,8 @@ fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
         scenery::leave_out_sheets(&mut pieces);
     }
     pieces.append(&mut plain);
-    Built { track, pieces, trees, posts: posts.take().unwrap_or_default(), looks }
+    let pools = scenery::pools(&track.track, &track.scene);
+    Built { track, pieces, trees, pools, posts: posts.take().unwrap_or_default(), looks }
 }
 
 /// Without a good file, what it is for has plain colours.

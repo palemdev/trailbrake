@@ -2,7 +2,7 @@ use std::fs;
 use std::thread;
 use std::time::Duration;
 
-use coach::{Attempt, First, Goal, Now, Part, Plan, Range, Report, Start, State, Then, Verdict};
+use coach::{corners_of, Attempt, First, Goal, Now, Part, Plan, Range, Report, Review, Start, State, Then, Verdict};
 use json::Json;
 use math::vec3;
 use mcp::Tools;
@@ -12,7 +12,7 @@ use trace::{Path, Recorder, Sample};
 use crate::disk::Disk;
 use crate::drive::Drive;
 use crate::orders;
-use crate::places::{corners_of, Content};
+use crate::places::Content;
 use crate::tools::{stamp, Desk};
 
 const ROUND: f64 = 1000.0;
@@ -340,7 +340,7 @@ fn the_games_answer_comes_back() {
     assert!(player.ask("results", "{}").unwrap().starts_with(&format!("{second} is refused. Too fast.")));
     let first = First { number: 1, time: Some(9.5), speed: 50.0, offset: 1.0, gear: 4 };
     let part = Part { firsts: vec![first], ..Part::new() };
-    let running = Report { state: State::Running, reason: None, parts: vec![part] };
+    let running = Report { state: State::Running, reason: None, review: None, parts: vec![part] };
     fs::write(format!("{}/practice/{FIRST}.result", player.folder), running.text()).unwrap();
     let results = player.ask("results", &format!(r#"{{"exercise":"{FIRST}"}}"#)).unwrap();
     assert!(results.contains("is running") && results.contains("180.0 km/h") && results.contains("took 9.500 s"), "{results}");
@@ -373,7 +373,7 @@ fn an_attempt_goes_against_the_first_drive_of_its_own_start() {
     let last = Part { firsts: vec![first(3)], attempts: vec![attempt(3, 3, false)], ..Part::new() };
     let set = r#"{"title":"One","start":{"place":100},"end_place":300,"goal":{"then":"next"},"more":[{"title":"Two","start":{"place":100},"end_place":300},
         {"title":"Three","start":{"place":100},"end_place":300}]}"#;
-    player.answers(FIRST, Report { state: State::Running, reason: None, parts: vec![one, refused, last] });
+    player.answers(FIRST, Report { state: State::Running, reason: None, review: None, parts: vec![one, refused, last] });
     assert!(player.ask("set_exercise", set).unwrap().contains("it runs"));
     let told = player.ask("results", "{}").unwrap();
     for words in ["Exercise 1 of 3, One:", "reached by attempt 2", "Of 10 starts in that range, 2 can be driven", "1, 2, done, 5.000, none, 144.0, 180.0, no", "2, 1, done", "It can't be driven. Too fast.", "3, 3, done, 5.000, none, 144.0, 180.0\n"] {
@@ -390,4 +390,46 @@ fn an_attempt_goes_against_the_first_drive_of_its_own_start() {
         assert!(against.contains(&format!("It goes from {first} m")), "{against}");
         assert!(attempt == 0 || against.contains(&format!(", against attempt {attempt}. ")), "{against}");
     }
+}
+
+#[test]
+fn a_review_is_told_once_and_can_be_waited_for() {
+    let mut player = Player::new("review");
+    player.plays(5, true);
+    let set = r#"{"title":"One","start":{"place":100},"end_place":300,"goal":{"last_speed":160}}"#;
+    let running = |review: Option<Review>| Report { state: State::Running, reason: None, review, parts: Vec::new() };
+    player.answers(FIRST, running(None));
+    let told = player.ask("set_exercise", set).unwrap();
+    assert!(told.contains("The goal of One has no `time`") && told.contains("follow along"), "{told}");
+    let wait = r#"{"review":true,"wait":0.3}"#;
+    assert!(player.ask("results", wait).unwrap().contains("no new review yet"));
+    let result = format!("{}/practice/{FIRST}.result", player.folder);
+    fs::write(&result, running(Some(Review { count: 1, attempt: 3 })).text()).unwrap();
+    assert!(player.ask("results", wait).unwrap().contains("a review of attempt 3 now"));
+    assert!(!player.ask("results", "{}").unwrap().contains("review"));
+    // The second one comes while it waits, and an attempt before that doesn't end the waiting.
+    let (path, texts) = (result.clone(), [Report { reason: Some(String::from("An attempt.")), ..running(Some(Review { count: 1, attempt: 3 })) }, running(Some(Review { count: 2, attempt: 7 }))]);
+    let game = thread::spawn(move || {
+        for report in texts {
+            thread::sleep(Duration::from_millis(300));
+            fs::write(format!("{path}.new"), report.text()).unwrap();
+            fs::rename(format!("{path}.new"), &path).unwrap();
+        }
+    });
+    let told = player.ask("results", r#"{"review":true,"wait":20}"#).unwrap();
+    game.join().unwrap();
+    assert!(told.contains("a review of attempt 7 now"), "{told}");
+    // The game refused the next one, so the player still drives this one.
+    let refused = format!("{FIRST}-2");
+    player.answers(&refused, Report::new(State::Refused, Some(String::from("Too fast."))));
+    assert!(player.ask("set_exercise", set).is_err());
+    let now = Now { time: TIME, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_agent_on: true, running: Some((String::from(FIRST), 1)) };
+    fs::write(format!("{}/practice/game.txt", player.folder), now.text()).unwrap();
+    assert!(player.ask("results", wait).unwrap().starts_with(&format!("{FIRST} is running")));
+    player.plays(5, true);
+    fs::remove_file(format!("{}/practice/{refused}.exercise", player.folder)).unwrap();
+    // Nothing more comes of one that is over, also if its last review was missed.
+    fs::write(&result, Report { state: State::Over, ..running(Some(Review { count: 3, attempt: 9 })) }.text()).unwrap();
+    let told = player.ask("results", r#"{"review":true,"wait":20}"#).unwrap();
+    assert!(told.contains("is over") && !told.contains("attempt 9"), "{told}");
 }

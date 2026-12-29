@@ -18,7 +18,7 @@ mod tests;
 mod values;
 mod weathers;
 
-pub use brief::{controls_in_brief, presses};
+pub use brief::{controls_in_brief, controls_in_exercise, presses};
 pub use cars::{name_of_car, Car, CARS};
 pub use keeper::{Keeper, Opened};
 pub use liveries::LIVERIES;

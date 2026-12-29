@@ -4,7 +4,7 @@ use super::*;
 use tb_types::Weather;
 
 fn parts(day: &Day) -> Vec<f32> {
-    [day.sun_colour, day.horizon, day.middle, day.zenith, day.glow, day.from_above, day.from_below, day.trees, day.land, day.clouds].concat()
+    [day.sun_colour, day.horizon, day.middle, day.zenith, day.glow, day.from_above, day.from_below, day.trees, day.land, day.clouds, [day.lamps, day.stars, day.shine]].concat()
 }
 
 /// The pictures in `game/looks`, the colours of hills and forests and the practised eye all go by it.
@@ -55,6 +55,18 @@ fn the_sun_is_gone_before_it_is_down() {
 }
 
 #[test]
+fn lamps_and_stars_come_when_it_gets_dark() {
+    let lights = |hour: f64| [at(hour, Weather::Dry).lamps, at(hour, Weather::Dry).stars, at(hour, Weather::Dry).shine];
+    for hour in [7.0, 12.0, AFTERNOON, 18.0] {
+        assert!(lights(hour) == [0.0; 3]);
+    }
+    assert!(lights(23.0) == [1.0; 3] && lights(1.0) == [1.0; 3]);
+    // At dusk the lamps shine, but give little beside the sky.
+    let [lamps, stars, shine] = lights(19.25);
+    assert!(lamps > 0.02 && lamps < 0.2 && stars == 0.0 && shine > 0.8);
+}
+
+#[test]
 fn any_hour_gives_a_light() {
     for hour in [f64::NAN, f64::INFINITY, -1.0, 1e9] {
         assert!(parts(&at(hour, Weather::Dry)).iter().all(|part| part.is_finite()) && (sun_at(hour).length() - 1.0).abs() < 1e-9);
@@ -77,6 +89,11 @@ fn a_wet_day_is_grey() {
         // What lies flat gets as much from the clouds as it got from the sky, or more, since the sun is gone.
         let flat = dry.from_above[1] + dry.sun_colour[1] * dry.sun.z as f32;
         assert!(damp.from_above[1] > rain.from_above[1] && rain.from_above[1] > dry.from_above[1] && rain.from_above[1] < 1.5 * flat);
+    }
+    // Clouds hide the stars, and the lamps are as they are in the dry.
+    for hour in [19.25, 23.0] {
+        let (dry, rain) = (at(hour, Weather::Dry), at(hour, Weather::Rain));
+        assert!(rain.stars == 0.0 && rain.lamps == dry.lamps && rain.shine == dry.shine && rain.from_above[1] < 1.8 * dry.from_above[1]);
     }
     assert!(at(15.0, Weather::Dry).wetness == 0.0 && at(15.0, Weather::Dry).veil == 0.0);
 }

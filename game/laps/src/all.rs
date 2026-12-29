@@ -25,6 +25,7 @@ mod tests;
 
 pub use lap_head::{number_of_car, number_of_track, Car, Rules};
 pub use list::{Film, Line, List, Opening, Timed};
+pub use piece::Stretch;
 pub use playing::Playing;
 pub use race::{solidity, Laps, Now, Road, SectorEnd, Shown};
 pub use table::Rival;

@@ -8,13 +8,15 @@
 mod agent;
 mod making;
 mod present;
+mod review;
 
 pub use agent::{reading_time, Told};
 pub use making::{Search, Wished};
+pub use review::{Part, Review, Why};
 
-use coach::{Folder, Standing, State, Step};
+use coach::{Folder, Standing, State, Step, Within};
 use content::starts::{Ground, Usual};
-use laps::Laps;
+use laps::{Laps, Stretch};
 use replay::CarFile;
 use session::{Beginning, ExerciseNow, Lesson, PracticeNote, PracticeNow, Spot};
 use store::Store;
@@ -22,6 +24,7 @@ use telling::practice;
 
 use agent::Agent;
 use making::Task;
+use review::Reviewer;
 
 /// What the player has now, which a plan may leave as it is.
 #[derive(Clone, PartialEq)]
@@ -43,6 +46,12 @@ pub trait Host {
     fn show(&mut self, text: String, seconds: f64);
     fn log(&mut self, text: &str);
     fn laps(&mut self) -> (&mut Laps, &Store);
+    /// The corners of a piece of the track, which begins at `start` and is so long, both in m.
+    fn corners(&self, start: f64, length: f64) -> Vec<Within>;
+    /// See `Laps::stretches`.
+    fn stretches(&self, attempt: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)>;
+    /// The player looks at a review.
+    fn is_reviewing(&self) -> bool;
     /// Looks for a piece of a kept lap in its recording. `None` without a track.
     fn search_for(&self, lap: &str, from: Spot, to: Spot) -> Option<Search>;
     /// The track and the car as it is now. `None` without a track.
@@ -125,11 +134,12 @@ pub struct Trainer {
     lessons: u32,
     now: PracticeNow,
     standing: Option<Standing>,
+    reviewer: Reviewer,
 }
 
 impl Trainer {
     pub fn new(folder: Folder) -> Trainer {
-        Trainer { agent: Agent::new(folder), present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None }
+        Trainer { agent: Agent::new(folder), present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, reviewer: Reviewer::default() }
     }
 
     /// Once per frame: what the session has said of exercises since the last time, and how the exercise stands.
@@ -139,13 +149,20 @@ impl Trainer {
         for note in notes {
             match note {
                 // `now` may still be the one before it.
-                PracticeNote::Made(first, now) => self.begin(host, first, now),
+                PracticeNote::Made(first, now) => {
+                    self.reviewer.begin(first, now.is_variant);
+                    self.begin(host, first, now);
+                }
                 PracticeNote::Ended | PracticeNote::Broke => {
                     self.agent.end(host, "The player ended it.");
                     (self.present, self.next, self.standing) = (Present::NONE, None, None);
+                    self.reviewer.end();
                     self.drop_coming(host, |_, coming| coming.is_next(), State::Missed, "The player ended the exercise before it began.");
                 }
-                PracticeNote::Attempt(outcome) => self.hear(host, practice::attempt_of(outcome)),
+                PracticeNote::Attempt(outcome) => {
+                    self.hear(host, practice::attempt_of(outcome));
+                    self.look_back(host, outcome);
+                }
                 PracticeNote::Dropped(number) => dropped.push(*number),
                 _ => {}
             }

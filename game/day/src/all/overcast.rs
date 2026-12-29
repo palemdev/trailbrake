@@ -79,6 +79,9 @@ impl Day {
             haze_density: cover.haze_density,
             veil: cover.veil,
             wetness: cover.wetness,
+            lamps: self.lamps,
+            stars: 0.0,
+            shine: self.shine,
         }
     }
 }

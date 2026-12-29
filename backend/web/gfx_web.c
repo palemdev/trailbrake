@@ -30,8 +30,8 @@ typedef struct { uint32_t side, mask, samples; bool grain; } Level;
 static const Level LEVELS[] = {{0}, {1024, 13, 1, false}, {2048, 15, 3, true}, {3072, 15, 4, true}};
 typedef struct {
     float sun[4], sunlight[4], horizon[4], middle[4], zenith[4], glow[4], from_above[4], from_below[4], trees[4], eye[4];
-    float maps[TB_SHADOW_MAPS][16], cars[TB_DARK_CARS][16], car_sizes[TB_DARK_CARS][4], texels[4], detail[4], viewer[4], land[4], clouds[4];
-    float wet[4], pools[TB_POOLS][4], pool_depths[TB_POOLS];
+    float maps[TB_SHADOW_MAPS][16], cars[TB_DARK_CARS][16], car_sizes[TB_DARK_CARS][4], texels[4], detail[4], viewer[4], land[4], clouds[4], lamps[4], pools[4], pool_place[4], inside[4];
+    float wet[4], puddles[TB_PUDDLES][4], puddle_depths[TB_PUDDLES];
 } Block;
 enum { P_MESH, P_GHOST_DEPTH, P_GHOST, P_GLASS, P_LINE, P_LEAVES, P_MAP, P_MAP_LEAVES, P_SCREEN, P_QUAD, P_CANVAS, P_COUNT };
 static struct {
@@ -107,6 +107,7 @@ static bool program(int which, const char *vert, const char *frag, const char *p
     glUseProgram(p);
     static const char *NAMES[] = {"shadow_maps", "colours", "leanings", "sheets", "image"};
     for (int i = 0; i < 5; i++) glUniform1i(glGetUniformLocation(p, NAMES[i]), i);
+    glUniform1i(glGetUniformLocation(p, "lamp_map"), 4); // no program has `image` too
     GLuint block = glGetUniformBlockIndex(p, "Frame");
     if (block != GL_INVALID_INDEX) glUniformBlockBinding(p, block, 0);
     return true;
@@ -284,7 +285,8 @@ int32_t tb_gfx_texture_destroy(int32_t t) {
 int32_t tb_gfx_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8_t *data, size_t length) {
     (void)length;
     if (g.has[kind]) { glDeleteTextures(1, &g.images[kind]); g.has[kind] = false; }
-    if (layers == 0) return TB_OK;
+    // It is always afternoon in the demo.
+    if (layers == 0 || kind == TB_IMAGES_POOLS) return TB_OK;
     // Firefox takes no BC5 here, so tools/web/build packs the normals in the same way as the rest.
     const GLenum format = kind == TB_IMAGES_NORMAL ? BPTC : BPTC + 1;
     GLsizei levels = 1;
@@ -328,8 +330,9 @@ static void light_set(const TbLight *l) {
     C(sunlight, sun_colour); b.sunlight[3] = l->tree_line;
     C(horizon, horizon); C(middle, middle); C(zenith, zenith); C(glow, glow); C(from_above, from_above); C(from_below, from_below); C(trees, trees); C(eye, eye); C(land, land); C(clouds, clouds);
     b.wet[0] = l->wetness; b.wet[1] = l->veil;
-    memcpy(b.pools, l->pools, sizeof b.pools);
-    memcpy(b.pool_depths, l->pool_depths, sizeof b.pool_depths);
+    memcpy(b.puddles, l->puddles, sizeof b.puddles);
+    memcpy(b.puddle_depths, l->puddle_depths, sizeof b.puddle_depths);
+    memcpy(b.lamps, l->lamps, 16); C(pools, pools); b.pools[3] = l->shine; C(pool_place, pool_place); b.pool_place[3] = l->stars; b.inside[0] = l->inside;
     memcpy(b.maps, l->maps, sizeof b.maps);
     memcpy(b.cars, l->cars, sizeof b.cars);
     for (uint32_t i = 0; i < TB_DARK_CARS; i++) memcpy(b.car_sizes[i], l->car_sizes[i], 12);

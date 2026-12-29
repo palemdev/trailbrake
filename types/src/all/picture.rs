@@ -125,6 +125,9 @@ pub enum Material {
     Water = 18,
     /// Slabs of stone, along the world's axes.
     Paving = 19,
+    /// Dull by day, and shines in the dark: lamps, and the marks on gauges. `place` is how bright it is then, where 0 counts as
+    /// 1, and from 0 to 1 how warm.
+    Lantern = 20,
 }
 
 /// The images that surfaces are made of, in `Backend::set_images`. `tb_backend.h` says what is in them. The numbers are
@@ -136,10 +139,12 @@ pub enum Images {
     Normal = 1,
     /// Leaves, and whatever else is flat and has holes.
     Sheet = 2,
+    /// The light of the lamps beside a track, seen from above.
+    Pools = 3,
 }
 
 impl Images {
-    pub const ALL: [Images; 3] = [Images::Colour, Images::Normal, Images::Sheet];
+    pub const ALL: [Images; 4] = [Images::Colour, Images::Normal, Images::Sheet, Images::Pools];
 }
 
 /// How a surface looks.
@@ -314,9 +319,21 @@ pub struct Light {
     pub veil: f32,
     /// Water that stands on the road, each an ellipse: how far along the road its middle is and how far to the left, as in
     /// `Vertex::place` of the road, and half its length and width, all in m.
-    pub pools: [[f32; 4]; Light::POOLS],
+    pub puddles: [[f32; 4]; Light::PUDDLES],
     /// In the middle of each in mm. The first one without any ends the list.
-    pub pool_depths: [f32; Light::POOLS],
+    pub puddle_depths: [f32; Light::PUDDLES],
+    /// How bright the headlamps of each of `cars` are. 0 is off.
+    pub lamps: [f32; Light::CARS],
+    /// What a level surface gets where `Images::Pools` is white.
+    pub pools: [f32; 3],
+    /// The corner of that image with the least x and y, from the camera, and 1 / its width in m.
+    pub pool_place: [f32; 3],
+    /// Of `Material::Lantern`, 0 to 1.
+    pub shine: f32,
+    /// 0 to 1.
+    pub stars: f32,
+    /// 1 if the camera is in the first of `cars`, into which no other car's lamps shine.
+    pub inside: f32,
 }
 
 impl Light {
@@ -329,7 +346,7 @@ impl Light {
     /// How many cars can have a dark place below them.
     pub const CARS: usize = 4;
     /// How many pools of water can show.
-    pub const POOLS: usize = 8;
+    pub const PUDDLES: usize = 8;
 
     /// For a picture without a world.
     pub const NONE: Light = Light {
@@ -352,8 +369,14 @@ impl Light {
         clouds: [0.0; 3],
         wetness: 0.0,
         veil: 0.0,
-        pools: [[0.0; 4]; Light::POOLS],
-        pool_depths: [0.0; Light::POOLS],
+        puddles: [[0.0; 4]; Light::PUDDLES],
+        puddle_depths: [0.0; Light::PUDDLES],
+        lamps: [0.0; Light::CARS],
+        pools: [0.0; 3],
+        pool_place: [0.0; 3],
+        shine: 0.0,
+        stars: 0.0,
+        inside: 0.0,
     };
 }
 

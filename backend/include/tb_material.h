@@ -23,13 +23,16 @@
 #define TB_MATERIAL_NET 17 // a fence of wire, for TB_DRAW_GLASS. `place` is where on the fence a point is, in m
 #define TB_MATERIAL_WATER 18 // level, with waves that don't move. Only where nothing is transparent
 #define TB_MATERIAL_PAVING 19 // slabs of stone, along the world's axes
-#define TB_MATERIAL_COUNT 20
+#define TB_MATERIAL_LANTERN 20 // dull by day, and shines in the dark, as TbLight.shine says. `place` is how bright it is then, where
+                               // 0 counts as 1, and from 0 to 1 how warm
+#define TB_MATERIAL_COUNT 21
 
 // The kinds of tb_images_set.
 #define TB_IMAGES_COLOUR 0 // of surfaces
 #define TB_IMAGES_NORMAL 1 // of the same surfaces
 #define TB_IMAGES_SHEET 2  // of leaves, and whatever else is flat and has holes
-#define TB_IMAGE_KINDS 3
+#define TB_IMAGES_POOLS 3  // the light of the lamps beside a track, seen from above
+#define TB_IMAGE_KINDS 4
 
 // The layers of the first two. A material without one has a plain colour, as all do whose layer isn't there.
 #define TB_LAYER_ASPHALT 0

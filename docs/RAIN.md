@@ -229,6 +229,7 @@ Each lands alone, on a branch of its own.
 | **6. Servers** | `server.txt`, packets, the list of servers, `SERVER.md` | On the made-up net all have the same weather, also who joins late. Then an evening with friends. |
 
 - **The racing line** goes by the grip of the weather, since what it said about the dry would be far too fast. Its way is still that of the dry, and it knows no pools.
+- **At dusk and at night** clouds hide the stars, and headlamps and the lamps beside the track are as in the dry. The wet road doesn't mirror them yet. In the shaders and `Light`, water on the road is called puddles, since `pools` there are the lamps' pools of light.
 - **What step 2 came to.** An overcast light for each hour of the day, without a sun and so without its shadows. Over a lap of the Falkenbruchring at 1920x1080, an image took the RTX 3080 0.57 ms in the rain and 0.78 ms in the dry. Pools mirror the sky and the trees, but not cars or walls. Another weather needs no new track on the card, so it is there at once.
 - **Step 1 waits for nothing.** Step 2 waits for step 1 of day and night, and step 5 for the new drivers.
 - **Steps 3 and 4 can go side by side.**

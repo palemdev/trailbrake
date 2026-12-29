@@ -41,6 +41,10 @@ said = call("set_exercise", title="Second one", start={"place": 200, "speed": 90
             more=[{"title": "Third one", "start": {"place": 200, "speed": 70, "speed_to": 80}, "end_place": 260}])
 expect("begins after the present attempt" in said, f"the exercise is told as {said}")
 name = said.split("The exercise is ")[1].split(".")[0]
+# The goal brings a review, which the agent hears of once. The car waits until the player closes it.
+review = call("results", exercise=name, review=True, wait=20)
+expect("a review of attempt 1 now" in review, f"no review came: {review}")
+expect("sees it" in call("say", text="Brake a little later into the last corner."), "the player doesn't see its words")
 for _ in range(4):
     results = call("results", exercise=name, wait=8)
     third = results.split("Exercise 2 of 2, Third one:\nStart 2 is at ")[1:]

@@ -5,8 +5,8 @@ use tb_types::Vertex;
 
 #[test]
 fn the_nearest_pools_come_first() {
-    let all: Vec<Pool> =
-        (0..12).map(|i| Pool { middle: vec3(100.0 * i as f64, 0.0, 0.0), on_road: [100.0 * i as f64 + 5.0, -1.0, 8.0, 1.5], depth: 2.0 + i as f64 }).collect();
+    let all: Vec<Puddle> =
+        (0..12).map(|i| Puddle { middle: vec3(100.0 * i as f64, 0.0, 0.0), on_road: [100.0 * i as f64 + 5.0, -1.0, 8.0, 1.5], depth: 2.0 + i as f64 }).collect();
     let (places, depths) = water::nearest(&all, vec3(610.0, 3.0, 1.0));
     assert!(places[0] == [605.0, -1.0, 8.0, 1.5] && depths[0] == 8.0 && depths[1] == 9.0 && depths[2] == 7.0);
     assert!(depths.iter().all(|depth| *depth > 0.0));

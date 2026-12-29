@@ -180,7 +180,7 @@ fn report() -> Report {
     let firsts = vec![first, First { number: 2, time: None, ..first }];
     let part = Part { reason: None, starts: 2, wished: 10, reached: Some(1), firsts, attempts };
     let refused = Part { reason: Some(String::from("The car gets there at 40 m/s.")), ..Part::new() };
-    Report { state: State::Running, reason: Some(String::from("It runs.")), parts: vec![part, refused, Part::new()] }
+    Report { state: State::Running, reason: Some(String::from("It runs.")), review: Some(Review { count: 2, attempt: 7 }), parts: vec![part, refused, Part::new()] }
 }
 
 #[test]
@@ -323,4 +323,32 @@ fn a_start_keeps_its_number() {
     course.hear(attempt(3, 5.0));
     assert!(course.begin(Step::FIRST, start(32.0)) == 3 && course.begin(Step::FIRST, start(31.0)) == 2);
     assert!(course.report().parts[0].firsts.len() == 3 && course.report().parts[0].attempts[0].first == 1);
+}
+
+/// Of the Falkenbruchring, whose last corner ends before the line, and one that goes over it.
+#[test]
+fn a_piece_has_the_corners_that_it_is_about() {
+    let corner = |name: &str, from: f64, to: f64| Corner { name: String::from(name), numbers: String::new(), from, to, is_right: true, angle: 90.0, radius: Vec::new() };
+    let corners = [corner("First", 100.0, 200.0), corner("Second", 220.0, 300.0), corner("Over", 950.0, 50.0), corner("", 400.0, 450.0)];
+    let names = |start: f64, length: f64| corners_within(&corners, start, length, 1000.0).into_iter().map(|one| (one.name, one.from, one.to)).collect::<Vec<(String, f64, f64)>>();
+    let one = |name: &str, from: f64, to: f64| (String::from(name), from, to);
+    assert!(names(80.0, 230.0) == [one("First", 20.0, 120.0), one("Second", 140.0, 220.0)]);
+    // More than half of the second one is in it, and then less.
+    assert!(names(80.0, 185.0).len() == 2);
+    assert!(names(80.0, 170.0) == [one("First", 20.0, 120.0)]);
+    // A short piece in a long corner, and one over the line.
+    assert!(names(150.0, 20.0) == [one("First", -50.0, 50.0)]);
+    assert!(names(900.0, 310.0) == [one("Over", 50.0, 150.0), one("First", 200.0, 300.0)] && names(990.0, 60.0) == [one("Over", -40.0, 60.0)]);
+    assert!(names(320.0, 200.0).is_empty() && corners_within(&corners, 0.0, 100.0, 0.0).is_empty());
+}
+
+#[test]
+fn reviews_are_counted_and_older_results_have_none() {
+    let mut course = Course::new(Plan::read(LEAST).unwrap());
+    assert!(course.report().review.is_none());
+    course.review(4);
+    course.review(9);
+    assert!(course.report().review == Some(Review { count: 2, attempt: 9 }));
+    let old = Report::new(State::Running, None);
+    assert!(!old.text().contains("review") && Report::read(&old.text()).unwrap() == old);
 }

@@ -27,13 +27,21 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 land;        // what hills and forests at the horizon are times, since they are painted for the afternoon
     vec4 clouds;      // the sun's light on them
     vec4 wet;         // x: how wet the ground is, 0 to 1; y: how much of the land far away haze hides
-    vec4 pools[8];    // how far along the road and to the left the middle of each is, half its length and half its width
-    vec4 pool_depths[2]; // in mm. One without any ends the list
+    vec4 puddles[8];    // how far along the road and to the left the middle of each is, half its length and half its width
+    vec4 puddle_depths[2]; // in mm. One without any ends the list
+    vec4 lamps;       // how bright the headlamps of each of `cars` are
+    vec4 pools;       // what the lamps beside the track give where their map is white; w: the shine of what glows in the dark
+    vec4 pool_place;  // xy: the map's corner, z: 1 / its width; w: the stars
+    vec4 inside;      // x: 1 if the camera is in the first car
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set
 layout(set = 1, binding = 3) uniform sampler2DArray leanings;
 layout(set = 1, binding = 4) uniform sampler2DArray sheets;
+layout(set = 1, binding = 5) uniform sampler2DArray lamp_map;
+
+// Whether anything shines in the dark. By day the shader is made without all that, since even a branch that isn't taken costs time.
+layout(constant_id = 1) const bool IS_DARK = true;
 
 float square(float x) {
     return x * x;
@@ -91,6 +99,24 @@ vec3 clouded(vec3 colour, vec3 direction, int octaves) {
     float lit = clamp(1.3 - 1.2 * billows(at + 0.12 * frame.sun.xy, 3), 0.0, 1.0);
     vec3 cloud = mix(0.25, 0.58, lit) * frame.clouds.rgb + frame.from_above.rgb;
     return mix(colour, cloud, 0.9 * thick * share);
+}
+
+// `pixel` is how far the directions of neighbouring pixels are apart.
+vec3 stars(vec3 direction, float pixel) {
+    const float CELLS = 170.0, FEW = 0.993;
+    if (!IS_DARK || frame.pool_place.w <= 0.0 || direction.z <= 0.0) {
+        return vec3(0.0);
+    }
+    vec3 at = direction * CELLS, corner = floor(at);
+    ivec3 cell = ivec3(corner);
+    float one = chance(cell.xy + cell.z * 911);
+    if (one <= FEW) {
+        return vec3(0.0);
+    }
+    // One that is smaller than a pixel would come and go as the camera moves, so it is larger and weaker.
+    float size = 0.16, reach = clamp(pixel * CELLS, size, 0.45);
+    float bright = (one - FEW) / (1.0 - FEW) * square(size / reach) * (1.0 - smoothstep(0.0, reach, length(at - corner - 0.5)));
+    return frame.pool_place.w * smoothstep(0.02, 0.25, direction.z) * 1.6 * bright * vec3(0.90, 0.95, 1.0);
 }
 
 // The disc of the sun, a little larger than the real one, with a bright rim.
@@ -154,6 +180,7 @@ Look look_of(uint material) {
         case TB_MATERIAL_DIRT: return Look(0.95, 0.0, 0.3, 0.0);
         case TB_MATERIAL_WATER: return Look(0.12, 0.0, 1.0, 0.0);
         case TB_MATERIAL_PAVING: return Look(0.86, 0.0, 0.7, 0.0);
+        case TB_MATERIAL_LANTERN: return Look(1.00, 0.0, 0.0, 0.0);
         default: return Look(1.00, 0.0, 0.0, 0.0);
     }
 }
@@ -256,6 +283,81 @@ float beside_cars(vec3 place, vec3 normal) {
     return open;
 }
 
+// ---- Lamps -----------------------------------------------------------------------------------
+
+// Of each lamp of a car: from the middle of its underside, in m.
+const vec3 HEADLAMP = vec3(1.95, 0.70, 0.42);
+const float FURTHEST = 240.0;
+const float MOST_LIT = 0.35; // where the afternoon gives about 1
+
+// What a car's lamps throw into a direction: a wide low beam with a flat upper edge, and a narrow one for far ahead. `aside` and
+// `up` are how far it leads away from straight ahead, for each m.
+float beam(float aside, float up) {
+    float far = exp(-square(aside / 0.12) - square((up + 0.004) / 0.030));
+    float near = exp(-square(aside / 0.62)) * (1.0 - smoothstep(-0.015, 0.03, up)) * exp(min(up, 0.0) / 0.10);
+    // A little light goes everywhere.
+    return far + 0.13 * near + 0.010 * exp(-square(aside / 0.7) - square(up / 0.3));
+}
+
+// What the lamps of the cars and those beside the track give a dull surface. `back` is how much more than others it throws back
+// to where light comes from, as road markings do.
+vec3 lamplight(vec3 place, vec3 normal, float back) {
+    vec3 sum = vec3(0.0);
+    if (!IS_DARK) {
+        return sum;
+    }
+    float of_cars = 0.0;
+    if (frame.lamps.x + frame.lamps.y + frame.lamps.z + frame.lamps.w > 0.0) {
+        for (int car = 0; car < 4; car++) {
+            if (frame.lamps[car] <= 0.0) {
+                continue;
+            }
+            vec3 at = (frame.cars[car] * vec4(place, 1.0)).xyz;
+            if (at.x < HEADLAMP.x || at.x > FURTHEST) {
+                continue;
+            }
+            if (car > 0 && frame.inside.x > 0.0) {
+                vec3 own = (frame.cars[0] * vec4(place, 1.0)).xyz;
+                if (abs(own.x) < 2.3 && abs(own.y) < 1.05 && own.z > 0.0 && own.z < 1.4) {
+                    continue;
+                }
+            }
+            vec3 up = mat3(frame.cars[car]) * normal;
+            float bright = 0.0;
+            for (int side = -1; side <= 1; side += 2) {
+                vec3 from = at - vec3(HEADLAMP.x, HEADLAMP.y * float(side), HEADLAMP.z);
+                float away = dot(from, from), ahead = max(from.x, 1e-3);
+                float facing = -dot(up, from) * inversesqrt(max(away, 1e-6));
+                // A rough road, which the light only grazes, looks brighter from the lamps than a dull one would.
+                facing = max(facing, 0.0) + 0.08 * back * smoothstep(0.0, 0.004, facing);
+                bright += beam(from.y / ahead, from.z / ahead) * facing / (away + 9.0);
+            }
+            of_cars += bright * frame.lamps[car] * (1.0 - smoothstep(0.6 * FURTHEST, FURTHEST, at.x));
+        }
+        // Boards and cars face the lamps, and the road hardly does. Without a limit well below daylight, they would seem to glow
+        // by themselves.
+        sum += of_cars / (1.0 + of_cars / MOST_LIT) * vec3(1.0, 0.95, 0.86);
+    }
+    if (frame.pools.g > 0.0 && (int(frame.detail.w) >> TB_IMAGES_POOLS & 1) != 0) {
+        vec2 at = (place.xy - frame.pool_place.xy) * frame.pool_place.z;
+        if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) {
+            float root = textureLod(lamp_map, vec3(at, 0.0), 0.0).r;
+            sum += frame.pools.rgb * (root * root * (0.4 + 0.6 * max(normal.z, 0.0)));
+        }
+    }
+    return sum;
+}
+
+// A colour as it looks in the light of lamps, since eyes see less of it in the dark.
+vec3 by_lamp(vec3 colour) {
+    return mix(vec3(dot(colour, vec3(0.2126, 0.7152, 0.0722))), colour, 0.72);
+}
+
+// How much more than others a material throws back to the lamps.
+float thrown_back(uint material) {
+    return material == TB_MATERIAL_LINE ? 4.0 : material == TB_MATERIAL_KERB ? 2.0 : 1.0;
+}
+
 // ---- Light on a surface ----------------------------------------------------------------------
 
 struct Surface {
@@ -302,7 +404,7 @@ vec3 lit(Surface s) {
 // Leaves and bark, of which many lie behind each other: one sample of the shadows, and nothing is mirrored.
 vec3 lit_leaf(vec3 place, vec3 normal, vec3 colour, float open) {
     float to_sun = dot(normal, frame.sun.xyz);
-    return colour * (frame.sunlight.rgb * (max(to_sun, 0.0) * sunny(place, normal, to_sun, 1)) + around(normal) * open);
+    return colour * (frame.sunlight.rgb * (max(to_sun, 0.0) * sunny(place, normal, to_sun, 1)) + around(normal) * open) + by_lamp(colour) * lamplight(place, normal, 1.0);
 }
 
 // A thin pane. Its alpha says how much of what is behind it is gone, and its colour is what comes instead: the sky and the
@@ -611,11 +713,11 @@ void cut_tread(vec2 on, vec2 pixel, inout vec3 own, inout Look look) {
 float pool_at(vec2 on) {
     float deepest = 0.0;
     for (int i = 0; i < 8; i++) {
-        float depth = frame.pool_depths[i / 4][i % 4];
+        float depth = frame.puddle_depths[i / 4][i % 4];
         if (depth <= 0.0) {
             break;
         }
-        vec2 from_middle = (on - frame.pools[i].xy) / frame.pools[i].zw;
+        vec2 from_middle = (on - frame.puddles[i].xy) / frame.puddles[i].zw;
         deepest = max(deepest, depth * square(max(1.0 - dot(from_middle, from_middle), 0.0)));
     }
     return deepest;

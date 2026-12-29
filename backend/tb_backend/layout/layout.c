@@ -44,7 +44,8 @@ static const uint64_t TABLE[] = {
     AT(TbLight, horizon), AT(TbLight, middle), AT(TbLight, zenith), AT(TbLight, glow), AT(TbLight, from_above),
     AT(TbLight, from_below), AT(TbLight, trees), AT(TbLight, eye), AT(TbLight, maps),
     AT(TbLight, cars), AT(TbLight, car_sizes), AT(TbLight, land), AT(TbLight, clouds), AT(TbLight, wetness), AT(TbLight, veil),
-    AT(TbLight, pools), AT(TbLight, pool_depths),
+    AT(TbLight, puddles), AT(TbLight, puddle_depths),
+    AT(TbLight, lamps), AT(TbLight, pools), AT(TbLight, pool_place), AT(TbLight, shine), AT(TbLight, stars), AT(TbLight, inside),
 
     SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, clear_colour), AT(TbCamera, light),
 
@@ -69,11 +70,11 @@ static const uint64_t TABLE[] = {
     TB_MATERIAL_PLAIN, TB_MATERIAL_GLOW, TB_MATERIAL_PAINT, TB_MATERIAL_PLASTIC, TB_MATERIAL_RUBBER, TB_MATERIAL_METAL,
     TB_MATERIAL_GLASS, TB_MATERIAL_ASPHALT, TB_MATERIAL_LINE, TB_MATERIAL_KERB, TB_MATERIAL_CONCRETE, TB_MATERIAL_GRAVEL,
     TB_MATERIAL_GRASS, TB_MATERIAL_LEAVES, TB_MATERIAL_STEEL, TB_MATERIAL_SKY, TB_MATERIAL_DIRT, TB_MATERIAL_NET,
-    TB_MATERIAL_WATER, TB_MATERIAL_PAVING,
+    TB_MATERIAL_WATER, TB_MATERIAL_PAVING, TB_MATERIAL_LANTERN,
 
     TB_QUALITY_LOW, TB_QUALITY_MEDIUM, TB_QUALITY_HIGH,
 
-    TB_IMAGES_COLOUR, TB_IMAGES_NORMAL, TB_IMAGES_SHEET,
+    TB_IMAGES_COLOUR, TB_IMAGES_NORMAL, TB_IMAGES_SHEET, TB_IMAGES_POOLS,
 };
 
 uint64_t tb_layout_count(void);

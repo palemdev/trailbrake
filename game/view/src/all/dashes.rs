@@ -28,16 +28,23 @@ const ABOVE: f64 = 0.02;
 /// At most, so that the road shows through.
 const SOLID: f64 = 0.85;
 
+/// Of their own light at night, or their colours would only show where a lamp shines.
+const SHINE: f64 = 0.3;
+
 /// For a heat of 0, 1 and 2. They differ in brightness too, for whoever can't tell red from green.
 const COLOURS: [[f64; 3]; 3] = [[0.50, 0.80, 0.58], [1.0, 0.24, 0.01], [0.50, 0.004, 0.008]];
 
 /// 1 m long and wide.
 pub(super) fn shape() -> Shape {
     let mut builder = Builder::new();
-    let white = Finish::new(Material::Plain, [1.0, 1.0, 1.0]);
+    let white = Finish::new(Material::Lantern, [1.0, 1.0, 1.0]);
     let [a, b, c, d] = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map(|(x, y)| builder.vertex(vec3(x, y, 0.0), UP, white));
     builder.joined(a, b, c, d);
-    builder.finish()
+    let mut shape = builder.finish();
+    for vertex in &mut shape.vertices {
+        *vertex = vertex.placed([SHINE, 0.0]);
+    }
+    shape
 }
 
 /// They are see-through, and a ghost car must not follow them directly.

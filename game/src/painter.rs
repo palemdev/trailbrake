@@ -1,7 +1,8 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
 use caption::{Captions, Choice, Graphic, Story};
-use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Style, Table};
+use canvas::Area;
+use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Sketch, Style, Table};
 use math::{UP, Vec3, ZERO};
 use pages::arrange::Desk;
 use session::{OtherCar, Reading};
@@ -10,7 +11,7 @@ use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh,
 use crate::files::{NewLooks, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
-use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Pool, Shot, Sign, Viewer, Woods, World};
+use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Puddle, Shot, Sign, Viewer, Woods, World};
 
 use crate::angles::ANGLES;
 use crate::bodywork::{Body, CarShapes};
@@ -72,6 +73,7 @@ pub struct Painter {
     outline: Vec<Vec3>,
     /// Cameras beside the track.
     posts: Vec<Post>,
+    pools: Option<view::Pools>,
     /// Of every display.
     pub style: Style,
     /// What the player wants to see of the display, and how large it is: 1 as it was made. A headset has another size.
@@ -101,7 +103,7 @@ pub struct Painter {
     /// It shows at once, also while the road is still that of another one.
     pub weather: Weather,
     /// Where water stands on the track, and in which weather that is.
-    pools: (Weather, Vec<Pool>),
+    puddles: (Weather, Vec<Puddle>),
     /// The gauges are on the screen also while the car's own display is in the picture.
     pub has_gauges: bool,
     /// What the last picture had, for the report: the car's livery, the player's own, and whether the gauges were on the
@@ -153,6 +155,7 @@ impl Painter {
             woods: Woods::default(),
             outline: Vec::new(),
             posts: Vec::new(),
+            pools: None,
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
             parts: Parts::ALL,
             size: 1.0,
@@ -168,7 +171,7 @@ impl Painter {
             fit: Fit::STANDARD,
             hour: view::AFTERNOON,
             weather: Weather::Dry,
-            pools: (Weather::Dry, Vec::new()),
+            puddles: (Weather::Dry, Vec::new()),
             has_gauges: true,
             shown: ("none", "none", true),
             watched: None,
@@ -219,9 +222,10 @@ impl Painter {
     }
 
     /// The track's picture, the cameras beside it, and points of its centreline for the map. Without any, there is a plane and no map.
-    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, posts: Vec<Post>, outline: Vec<Vec3>) {
+    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, posts: Vec<Post>, pools: Option<view::Pools>, outline: Vec<Vec3>) {
         self.posts = posts;
-        self.pools = (Weather::Dry, Vec::new());
+        self.puddles = (Weather::Dry, Vec::new());
+        self.pools = pools;
         self.track = Some(track);
         self.scenery = scenery;
         self.woods = woods;
@@ -341,6 +345,11 @@ impl Painter {
         &mut self.own.viewer
     }
 
+    /// The picture of a review, which shows where the time went.
+    pub fn sketch(&self, sketch: &Sketch, place: Area, size: (u32, u32)) -> Vec<Quad> {
+        self.own.hud.sketch(sketch, place, size)
+    }
+
     /// The display that has the notices, whoever's car is in the picture.
     pub fn hud(&mut self) -> &mut Hud {
         &mut self.own.hud
@@ -364,8 +373,8 @@ impl Painter {
         let Reading { previous, latest, share, phase, .. } = seen.reading;
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
-        if self.pools.0 != self.weather {
-            self.pools = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| pools_of(track, self.weather)));
+        if self.puddles.0 != self.weather {
+            self.puddles = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| puddles_of(track, self.weather)));
         }
         let is_guest = self.guest.is_some();
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
@@ -374,7 +383,8 @@ impl Painter {
         look.viewer.set_head(self.head);
         look.viewer.set_fit(self.fit);
         look.viewer.set_sky(self.hour, self.weather);
-        look.viewer.set_pools(self.pools.1.clone());
+        look.viewer.set_puddles(self.puddles.1.clone());
+        look.viewer.set_pools(self.pools);
         look.viewer.set_ghost(seen.ghost.clone());
         look.viewer.set_dashes(seen.dashes.clone());
         let other = |car: &OtherCar| Other {
@@ -536,7 +546,7 @@ impl Look {
 }
 
 /// Where the picture of the road has the water that the wheels feel there.
-fn pools_of(track: &Track, weather: Weather) -> Vec<Pool> {
+fn puddles_of(track: &Track, weather: Weather) -> Vec<Puddle> {
     let whole = track.info().length;
     let mut all = Vec::new();
     for pool in track.parts().wetness.pools_in(weather) {
@@ -547,7 +557,7 @@ fn pools_of(track: &Track, weather: Weather) -> Vec<Pool> {
         // One on the line goes on where the distances begin anew.
         for place in [at - whole, at, at + whole] {
             if place > -half && place < whole + half {
-                all.push(Pool { middle, on_road: [place, pool.offset, half, 0.5 * pool.width], depth: pool.depth });
+                all.push(Puddle { middle, on_road: [place, pool.offset, half, 0.5 * pool.width], depth: pool.depth });
             }
         }
     }
@@ -593,6 +603,19 @@ pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, us
         _ => (Vec::new(), 0),
     };
     Ok((Looks { has_sheets, kinds }, vertices))
+}
+
+/// The light of the lamps beside the track, in place of the last one's. Where the graphics card can't take it, they light nothing.
+pub fn upload_pools(backend: &mut Backend, pools: Option<scenery::Pools>) -> Result<Option<view::Pools>, String> {
+    let (side, layers, bytes) = pools.as_ref().map_or((0, 0, &[][..]), |pools| (pools.side, 1, &pools.bytes[..]));
+    match backend.set_images(Images::Pools, side, layers, bytes) {
+        Ok(()) => Ok(pools.map(|pools| view::Pools { corner: pools.corner, width: pools.width, colour: pools.colour })),
+        Err(error @ (Error::Limit | Error::Graphics)) => {
+            complain(&format!("the graphics card doesn't take the light of the lamps: {error:?}"));
+            Ok(None)
+        }
+        Err(error) => Err(graphics(error)),
+    }
 }
 
 /// The track's trees. If the graphics card hasn't what they are made of, plain ones join the `pieces` that are still to be

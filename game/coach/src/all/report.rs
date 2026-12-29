@@ -18,8 +18,19 @@ pub struct Report {
     pub state: State,
     /// Why it was refused, or what else there is to say of it.
     pub reason: Option<String>,
+    /// The last one. `None` before the first.
+    pub review: Option<Review>,
     /// In the order of the plan.
     pub parts: Vec<Part>,
+}
+
+/// The game has stopped the car and shown the player how an attempt went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Review {
+    /// How many there were, with this one.
+    pub count: u32,
+    /// The number of the attempt.
+    pub attempt: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,7 +165,7 @@ const NO_TIME: f64 = -1.0;
 
 impl Report {
     pub fn new(state: State, reason: Option<String>) -> Report {
-        Report { state, reason, parts: Vec::new() }
+        Report { state, reason, review: None, parts: Vec::new() }
     }
 
     pub fn text(&self) -> String {
@@ -163,6 +174,10 @@ impl Report {
         to.words("result", "state", self.state.name());
         if let Some(reason) = &self.reason {
             to.words("result", "reason", reason);
+        }
+        if let Some(Review { count, attempt }) = self.review {
+            to.number("result", "reviews", f64::from(count));
+            to.number("result", "reviewed", f64::from(attempt));
         }
         for (at, part) in self.parts.iter().enumerate() {
             let section = format!("exercise {}", at + 1);
@@ -203,6 +218,8 @@ fn take(from: &mut Reader<'_>) -> Report {
     }
     let state = State::ALL[from.choice("result", "state", &State::NAMES)];
     let reason = from.words_if("result", "reason");
+    let mut whole = |name: &str| from.number_or("result", name, 0.0, 0.0, 1e9) as u32;
+    let review = Some(Review { count: whole("reviews"), attempt: whole("reviewed") }).filter(|review| review.count > 0);
     let mut parts = Vec::new();
     for number in 1..=MOST_EXERCISES {
         let section = format!("exercise {number}");
@@ -218,7 +235,7 @@ fn take(from: &mut Reader<'_>) -> Report {
             attempts: attempts(from, &format!("attempts {number}")),
         });
     }
-    Report { state, reason, parts }
+    Report { state, reason, review, parts }
 }
 
 fn firsts(from: &mut Reader<'_>, section: &str) -> Vec<First> {

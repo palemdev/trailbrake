@@ -275,6 +275,8 @@ fn material(number: u8) -> Option<Material> {
         6 => Some(Material::Glass),
         7 => Some(Material::Steel),
         8.. if number < 8 + ZONES as u8 => Some(Material::Paint),
+        // On the dials.
+        16 => Some(Material::Lantern),
         _ => None,
     }
 }
@@ -397,7 +399,7 @@ fn read_piece(from: &mut Reader, name: &str) -> Result<Piece, String> {
     if indices == 0 || indices % 3 != 0 {
         return Err(format!("`{name}` has {indices} indices, which make no triangles"));
     }
-    let zone = found.checked_sub(8).map(|zone| zone as usize);
+    let zone = found.checked_sub(8).map(|zone| zone as usize).filter(|zone| *zone < ZONES);
     if let Some(zone) = zone {
         if !matches!((name, zone), ("body" | "cabin", _) | ("driver", 0)) {
             return Err(format!("`{name}` has paint of zone {zone}"));

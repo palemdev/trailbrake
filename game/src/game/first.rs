@@ -382,12 +382,12 @@ impl Game<'_> {
     }
 }
 
-/// Whether nobody has driven here yet: no settings that say so, no laps and no recordings. Other settings don't matter. Whoever chose a car or a track by
+/// Whether nobody has driven here yet: no settings that say so, no laps and no recordings. Other settings don't matter. Whoever chose a car, a track or a race by
 /// an option knows what they want.
 pub fn is_new_player(options: &Options, settings: &Settings) -> bool {
     let has_none = |folder: String| std::fs::read_dir(folder).map_or(true, |mut files| files.next().is_none());
     let Some(data) = &options.data else { return false };
-    let is_asked = options.tracks.given().is_none() && options.garage.given().is_none() && options.join.is_none();
+    let is_asked = options.tracks.given().is_none() && options.garage.given().is_none() && options.join.is_none() && options.race.is_none();
     let present = settings.present();
     is_asked && !present.is_on(Setting::HasDriven) && present.choice(Setting::FirstDrive) == 0 && has_none(format!("{data}/laps")) && has_none(format!("{data}/recordings"))
 }

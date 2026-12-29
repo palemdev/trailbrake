@@ -86,6 +86,7 @@ fn run(shaders: &str, car: &str, folder: &str, only_dash: bool) -> Result<(), St
             }
         }
     }
+    draw(&mut backend, &hud.sketch(&scenes::sketch(&outline), canvas::area(980.0, 48.0, 892.0, 984.0), (1920, 1080)), (1920, 1080), &format!("{folder}/review.ppm"))?;
     let mut fast = scenes[1].snapshot;
     fast.engine_speed = 0.85 * car.powertrain.speed_limit;
     dash::save_race(&mut hud, &fast, &format!("{folder}/dash-race.ppm"))?;

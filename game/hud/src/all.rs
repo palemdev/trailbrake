@@ -27,6 +27,7 @@ mod race;
 mod race_view;
 mod radar;
 mod revs;
+mod sketch;
 mod table;
 mod tags;
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub use banner::{Banner, BannerKind};
 pub use canvas::{clock, difference, short};
 pub use dash::{Sign, DASH_HEIGHT, DASH_WIDTH};
 pub use places::{Arranged, Layout, Part, Spot, LEAST, MOST, PARTS};
+pub use sketch::{lost_text, Sketch, SketchStretch};
 pub use practice::{Attempt, Braked, Passage, Practice, PracticeStage, MOST_ATTEMPTS};
 pub use race::{Race, Rival, Sector};
 pub use race_view::{Dot, Lights, RaceView, LAMPS};
@@ -396,7 +398,8 @@ impl Hud {
             };
             let table = self.table.as_ref().filter(|_| self.parts.has_table && !self.is_moved(Part::Table));
             let practice = self.practice.as_ref().filter(|_| !self.is_moved(Part::Times));
-            let at_the_sides = table.map_or(0.0, table::bottom).max(practice.map_or(0.0, practice::left_bottom));
+            let names = self.practice.as_ref().filter(|_| self.parts.has_map && !self.is_moved(Part::Map));
+            let at_the_sides = table.map_or(0.0, table::bottom).max(practice.map_or(0.0, practice::left_bottom)).max(names.map_or(0.0, map::names_bottom));
             let top = match &self.banner {
                 Some(flag) => banner::draw(&mut canvas, flag, above, at_the_sides, scale),
                 None => self.draw_notice(&mut canvas, above, at_the_sides, scale),
@@ -449,7 +452,8 @@ impl Hud {
             Part::Map => {
                 if let (Some(map), true) = (&self.map, self.parts.has_map) {
                     let others = self.race_view.as_ref().map_or(&[][..], |view| &view.dots);
-                    map::draw(map, canvas, snapshot.body.position, others, grid);
+                    let practice = self.practice.as_ref().filter(|_| self.race_view.is_none());
+                    map::draw(map, canvas, snapshot.body.position, others, practice, grid);
                 }
             }
             Part::Speed | Part::Tyres => {}

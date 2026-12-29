@@ -216,3 +216,22 @@ fn after_a_fault_the_ghost_stands_still_too() {
     });
     assert!(ways[0] == ways[1] && ways[1] == ways[2]);
 }
+
+/// The line is 50 m after the start.
+#[test]
+fn an_attempt_is_compared_with_the_first_drive_place_by_place() {
+    let mut one = Exercise::new();
+    one.begin(1);
+    one.go(20.0, 60.0);
+    one.go(40.0, 80.0);
+    one.go(10.0, PIECE);
+    one.end(End::Done, false);
+    one.look(Stage::Over { left: 1500 });
+    let (own, first) = one.drive.laps.stretches(1, &[0.0, 60.0, 80.0, PIECE]).unwrap();
+    for (found, (ticks, slowest)) in own.iter().zip([(3000.0, 20.0), (500.0, 40.0), (2000.0, 10.0)]) {
+        assert!(near(found.ticks, ticks, 25.0) && near(found.slowest, slowest, 0.01), "{own:?}");
+    }
+    assert!(first.iter().zip([3000.0, 1000.0, 1000.0]).all(|(found, ticks)| near(found.ticks, ticks, 1.0) && near(found.slowest, 20.0, 0.01)), "{first:?}");
+    // Only of the last one.
+    assert!(one.drive.laps.stretches(0, &[0.0, 60.0]).is_none() && one.drive.laps.stretches(2, &[0.0, 60.0]).is_none());
+}

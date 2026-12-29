@@ -3,6 +3,7 @@
 
 use crate::bodywork::{CarShapes, Models};
 use crate::complain;
+use coach::Corner;
 use crate::racing::groove_of;
 use replay::{CarFile, TrackFile};
 use sim::Car;
@@ -145,8 +146,8 @@ pub fn start_reading(path: &str, models: &Models) -> Making<Result<NewCar, Strin
 pub struct Preview {
     /// In m.
     pub length: f64,
-    /// `None` if no file has them.
-    pub corners: Option<usize>,
+    /// Empty if no file has them.
+    pub corners: Vec<Corner>,
     /// Points of the centreline, once round.
     pub outline: Vec<Vec3>,
 }
@@ -158,8 +159,8 @@ impl Preview {
     /// `path` is the track's, beside whose file is that of the corners.
     fn of(path: &str, track: &Track) -> Preview {
         let corners = std::fs::read_to_string(format!("{}.corners", path.strip_suffix(".track").unwrap_or(path)));
-        let corners = corners.ok().map(|text| text.lines().filter(|line| line.starts_with("[corner ")).count());
-        Preview { length: track.info().length, corners: corners.filter(|count| *count > 0), outline: outline_of(track) }
+        let corners = corners.map_or(Vec::new(), |text| coach::corners_of(&text));
+        Preview { length: track.info().length, corners, outline: outline_of(track) }
     }
 }
 

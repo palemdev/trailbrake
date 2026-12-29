@@ -78,6 +78,11 @@ impl Menu {
         }
         quads
     }
+
+    /// Where the page was at the last call, in pixels, for whatever stands beside it.
+    pub fn panel(&self) -> Area {
+        self.panel
+    }
 }
 
 /// Where the knob of a switch or slider rests, from 0 to 1.

@@ -34,7 +34,7 @@ use crate::watching::{self, Extent, Places, Sight, Watching};
 use crate::wheel::Wheel;
 use crate::worn::Worn;
 use crate::{complain, say};
-use coach::Folder;
+use coach::{Corner, Folder};
 use audio::Volumes;
 use hud::{clock, Banner, Force, Layout, Lights, Parts, Race, Rival, Sector, Spot};
 use input::{Control, Devices};
@@ -270,6 +270,10 @@ pub struct Game<'a> {
     /// How the exercise stood in the last reading, and its attempts.
     practice: PracticeNow,
     pub diary: Diary,
+    /// The track's.
+    pub corners: Vec<Corner>,
+    /// Its page is open.
+    pub is_reviewing: bool,
     /// It goes on with exercises. Only while it works it isn't here.
     trainer: Option<Trainer>,
     /// An exercise that is being looked for in a recording.
@@ -400,6 +404,8 @@ impl<'a> Game<'a> {
             standings: Standings::new(),
             practice: PracticeNow::Off,
             diary: Diary::new(),
+            corners: Vec::new(),
+            is_reviewing: false,
             trainer: Some(Trainer::new(folder)),
             search: None,
             notes: Vec::new(),
@@ -1379,6 +1385,7 @@ impl<'a> Game<'a> {
             Command::Practise if self.is_past_practice() => {
                 self.say_that_it_stays("You can't practise a piece of the track during qualifying");
             }
+            Command::Practise if self.is_practising() => self.ask_for_review(),
             Command::Practise => self.session.practise(),
             Command::NextCamera if self.has_guest => self.painter.next_angle_on_guest(),
             Command::NextCamera => {
@@ -1529,9 +1536,10 @@ impl<'a> Game<'a> {
         log_laps(&self.notes);
         self.follow_weekend(frame_time, reading.phase == Phase::Running);
         self.practice = reading.practice;
+        // A review asks the laps for the attempt that has just ended.
+        self.laps.hear(&self.notes, &recording::now());
         self.notice_practice();
         self.follow_agent(frame_time);
-        self.laps.hear(&self.notes, &recording::now());
         self.store.turn();
         self.laps.pass(&self.store);
         if let Some(notice) = self.laps.take_notice() {
@@ -1855,7 +1863,7 @@ impl<'a> Game<'a> {
         let has_attempts = self.settings.present().is_on(Setting::Attempts);
         // They stay as they were at the start of the piece, whatever is set meanwhile.
         let (practice, aids, is_automatic) = match &reading.practice {
-            PracticeNow::On(now) => (Some(self.diary.view(now, own.gap, has_attempts, self.trainer.as_ref().and_then(|trainer| trainer.goal_line()))), now.aids, now.is_automatic),
+            PracticeNow::On(now) => (Some(self.diary.view(now, own.gap, has_attempts, &self.about(now))), now.aids, now.is_automatic),
             _ => (None, self.aids(), self.is_automatic()),
         };
         let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);

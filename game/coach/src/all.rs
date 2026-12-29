@@ -7,6 +7,7 @@
 //! A plan may come from any program, so any text is taken without panicking, and refused with a reason that an agent can
 //! work with. `docs/PRACTICE-AGENT.md` has the reasons.
 
+mod corners;
 mod course;
 mod folder;
 mod now;
@@ -15,11 +16,12 @@ mod report;
 #[cfg(test)]
 mod tests;
 
+pub use corners::{corners_of, corners_within, Corner, Within};
 pub use course::{Course, Miss, Standing, Step};
 pub use folder::Folder;
 pub use now::Now;
 pub use plan::{Exercise, Goal, Plan, Range, Start, Then, Tyres, MOST_EXERCISES, MOST_STARTS};
-pub use report::{Attempt, First, Part, Report, State, Verdict, MOST_ATTEMPTS, MOST_FIRSTS};
+pub use report::{Attempt, First, Part, Report, Review, State, Verdict, MOST_ATTEMPTS, MOST_FIRSTS};
 
 use store::Kind;
 use tb_text::TextError;

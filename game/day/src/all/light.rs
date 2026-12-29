@@ -24,6 +24,13 @@ pub struct Day {
     pub land: [f32; 3],
     /// The sun's light on clouds, which still have it when the ground doesn't.
     pub clouds: [f32; 3],
+    /// How bright headlamps and the lamps beside a track look, of what they do in the darkest night. An eye that has adapted
+    /// to more light sees less of them.
+    pub lamps: f32,
+    /// From 0 to 1.
+    pub stars: f32,
+    /// How much of their light lanterns, gauges and tail lamps have, from 0 to 1. They are off by day.
+    pub shine: f32,
 }
 
 impl Day {
@@ -32,8 +39,8 @@ impl Day {
     }
 }
 
-/// The colours of `Day`, in its order.
-type Colours = [[f64; 3]; 10];
+/// The colours of `Day`, in its order, and then `lamps`, `stars` and `shine`.
+type Colours = [[f64; 3]; 11];
 
 /// The light while the sun is so many degrees high.
 struct Key {
@@ -41,7 +48,56 @@ struct Key {
     colours: Colours,
 }
 
-const KEYS: [Key; 5] = [
+const KEYS: [Key; 8] = [
+    // Quite dark. What is left is far more than in reality, so that hills and trees stand out against the sky.
+    Key {
+        height: -18.0,
+        colours: [
+            [0.0, 0.0, 0.0],
+            [0.026, 0.032, 0.052],
+            [0.013, 0.019, 0.038],
+            [0.006, 0.010, 0.024],
+            [0.0, 0.0, 0.0],
+            [0.027, 0.034, 0.056],
+            [0.010, 0.012, 0.015],
+            [0.003, 0.005, 0.006],
+            [0.045, 0.050, 0.068],
+            [0.030, 0.034, 0.046],
+            [1.0, 1.0, 1.0],
+        ],
+    },
+    Key {
+        height: -9.0,
+        colours: [
+            [0.0, 0.0, 0.0],
+            [0.062, 0.058, 0.080],
+            [0.020, 0.031, 0.066],
+            [0.008, 0.014, 0.038],
+            [0.045, 0.018, 0.010],
+            [0.032, 0.040, 0.066],
+            [0.011, 0.012, 0.014],
+            [0.003, 0.004, 0.004],
+            [0.075, 0.075, 0.100],
+            [0.030, 0.026, 0.036],
+            [0.53, 0.35, 1.0],
+        ],
+    },
+    Key {
+        height: -3.0,
+        colours: [
+            [0.0, 0.0, 0.0],
+            [0.300, 0.215, 0.185],
+            [0.085, 0.115, 0.200],
+            [0.028, 0.048, 0.115],
+            [0.30, 0.11, 0.03],
+            [0.085, 0.101, 0.142],
+            [0.032, 0.031, 0.030],
+            [0.008, 0.012, 0.011],
+            [0.32, 0.26, 0.24],
+            [0.30, 0.14, 0.10],
+            [0.11, 0.0, 1.0],
+        ],
+    },
     // As if the sun were behind a forest. So no shadow gets endlessly long.
     Key {
         height: 1.5,
@@ -56,6 +112,7 @@ const KEYS: [Key; 5] = [
             [0.015, 0.022, 0.016],
             [0.62, 0.50, 0.42],
             [0.75, 0.36, 0.20],
+            [0.02, 0.0, 0.7],
         ],
     },
     Key {
@@ -71,6 +128,7 @@ const KEYS: [Key; 5] = [
             [0.022, 0.035, 0.022],
             [0.90, 0.72, 0.60],
             [0.95, 0.60, 0.34],
+            [0.0, 0.0, 0.0],
         ],
     },
     Key {
@@ -86,6 +144,7 @@ const KEYS: [Key; 5] = [
             [0.027, 0.046, 0.027],
             [1.0, 0.90, 0.80],
             [1.18, 0.88, 0.55],
+            [0.0, 0.0, 0.0],
         ],
     },
     // `AFTERNOON`. A white surface that lies flat then gets about 1 from the sun and the sky together, and what it gets from
@@ -103,6 +162,7 @@ const KEYS: [Key; 5] = [
             [0.030, 0.055, 0.030],
             [1.0, 1.0, 1.0],
             [1.34, 1.22, 1.02],
+            [0.0, 0.0, 0.0],
         ],
     },
     Key {
@@ -118,6 +178,7 @@ const KEYS: [Key; 5] = [
             [0.030, 0.056, 0.031],
             [1.0, 1.0, 1.0],
             [1.38, 1.29, 1.12],
+            [0.0, 0.0, 0.0],
         ],
     },
 ];
@@ -143,7 +204,7 @@ pub fn at(hour: f64) -> Day {
             }
         }
     }
-    let [sun_colour, horizon, middle, zenith, glow, from_above, from_below, trees, land, clouds] =
+    let [sun_colour, horizon, middle, zenith, glow, from_above, from_below, trees, land, clouds, [lamps, stars, shine]] =
         colours.map(|colour| colour.map(|part| part as f32));
-    Day { sun, sun_colour, horizon, middle, zenith, glow, from_above, from_below, trees, land, clouds }
+    Day { sun, sun_colour, horizon, middle, zenith, glow, from_above, from_below, trees, land, clouds, lamps, stars, shine }
 }

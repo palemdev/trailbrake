@@ -5,11 +5,12 @@
 
 #include <string.h>
 
-// What each kind is stored as: four by four pixels take 16 bytes in all of them.
+// What each kind is stored as: four by four pixels take 16 bytes in all of them, also in the one that isn't packed.
 static const VkFormat FORMATS[TB_IMAGE_KINDS] = {
     [TB_IMAGES_COLOUR] = VK_FORMAT_BC7_SRGB_BLOCK,
     [TB_IMAGES_NORMAL] = VK_FORMAT_BC5_UNORM_BLOCK,
     [TB_IMAGES_SHEET] = VK_FORMAT_BC7_SRGB_BLOCK,
+    [TB_IMAGES_POOLS] = VK_FORMAT_R8_UNORM,
 };
 #define BLOCK_BYTES 16u
 #define MAX_LEVELS 13u // of 4096 pixels
@@ -87,7 +88,7 @@ int32_t tb_gfx_images_set(uint32_t kind, uint32_t side, uint32_t layers, const u
     }
     TbImage image = {0};
     if (layers > 0) {
-        if (!tb_gfx.packed_images || side > tb_gfx.limits.maxImageDimension2D ||
+        if ((!tb_gfx.packed_images && kind != TB_IMAGES_POOLS) || side > tb_gfx.limits.maxImageDimension2D ||
             layers > tb_gfx.limits.maxImageArrayLayers) {
             tb_log("this graphics card can't read packed images");
             return TB_ERR_LIMIT;
@@ -130,9 +131,9 @@ void tb_gfx_images_bind(VkDescriptorSet set) {
     VkWriteDescriptorSet writes[TB_IMAGE_KINDS];
     for (uint32_t kind = 0; kind < TB_IMAGE_KINDS; kind++) {
         const TbImage *image = tb_gfx.images[kind].handle ? &tb_gfx.images[kind] : &tb_gfx.no_image;
-        // Leaves lean every way and lie behind each other by the dozen, so theirs is the quick one.
+        // Leaves lean every way and lie behind each other by the dozen, so theirs is the quick one. The pools are soft anyway.
         images[kind] = (VkDescriptorImageInfo){
-            .sampler = kind == TB_IMAGES_SHEET ? tb_gfx.image_samplers[TB_QUALITY_LOW] : tb_gfx.image_samplers[tb_gfx.used.quality],
+            .sampler = kind == TB_IMAGES_SHEET || kind == TB_IMAGES_POOLS ? tb_gfx.image_samplers[TB_QUALITY_LOW] : tb_gfx.image_samplers[tb_gfx.used.quality],
             .imageView = image->view,
             .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         };

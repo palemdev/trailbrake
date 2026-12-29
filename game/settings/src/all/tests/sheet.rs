@@ -110,7 +110,7 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
     assert!(!change(&Answer::Back, &mut settings) && !change(&Answer::Chosen(1), &mut settings));
     // The start screen has those of the car, its livery, the track and the time of day. Nobody sets whether somebody has driven.
     assert!(seen == Setting::ALL.len() - 5);
-    let hours = [(0, 7.0), (1, 12.0), (2, 15.0), (3, 18.0)];
+    let hours = [(0, 7.0), (1, 12.0), (2, 15.0), (3, 18.0), (4, 19.25), (5, 23.0)];
     assert!(settings.present().hour() == 15.0);
     for (place, hour) in hours {
         settings.choose(Setting::Hour, place as f64);

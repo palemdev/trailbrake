@@ -61,6 +61,19 @@ impl Builder {
         *vertex = vertex.placed(place);
     }
 
+    pub fn vertices(&self) -> usize {
+        self.vertices.len()
+    }
+
+    /// How bright and how warm those of `Material::Lantern` shine that came after so many others.
+    pub fn kindle(&mut self, first: usize, light: [f64; 2]) {
+        for vertex in &mut self.vertices[first..] {
+            if vertex.surface & 0xff == Material::Lantern as u32 {
+                *vertex = vertex.placed(light);
+            }
+        }
+    }
+
     pub fn triangle(&mut self, a: u32, b: u32, c: u32) {
         for index in [a, b, c] {
             self.indices.push(index);

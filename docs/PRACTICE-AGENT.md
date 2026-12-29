@@ -256,3 +256,15 @@ By `simlab/wishes` on 2026-12-28, on the three tracks with the three cars, with 
 - **The result's file is version 2.** The game and the agent's program say that one of version 1 is from another version of the game. Plans stay version 1.
 - **`set_exercise`** takes a goal, ends of ranges as `speed_to` and `offset_to`, and further exercises as `more`.
 - **Checks:** unit tests of `Course`, the files, the session and the agent's program. In the part `agent` of `game/check.sh`, the agent's exercise is a set now, whose first goal leads to a second exercise with a range.
+
+## 12. After the owner's first session: reviews
+
+On 2026-12-29 the owner drove an agent's exercises for the first time. They liked them, but didn't know the corners by name, and missed a moment to look at how it went. The slowest attempt was also the only one that reached the goal.
+
+- **A name never stands alone.** The map shows the piece with its corners, and the agent is told to say where a corner is besides its name.
+- **The game itself says how each attempt went,** in `telling::practice`. It needs no agent for that, and is there at once.
+- **`training::review` makes the reviews.** Those of an agent's exercise are counted in the result, as `reviews` and `reviewed`, the number of the attempt. Both may be missing, so the file's version stays 2.
+- **A message of the agent's stands on the page while a review is open,** and in front of the picture otherwise.
+- **`results` with `review` and `wait`** comes back when the game shows the next review, and says so once. So the agent follows along without being asked. It is told to stop after about 5 minutes without an attempt.
+- **A goal for a speed or a braking point needs a time too.** The descriptions say so, and `set_exercise` reminds the agent.
+- **No review opens in a scripted drive,** which has no pages. The log has a line for each.

@@ -23,7 +23,6 @@ use content::qualifying::Qualifying;
 use crate::painter::{graphics, Look, Painted, Painter, Seen, Told, Watch};
 use crate::racing::{self, Field, GridPlace, Prepared, RaceOptions, Ring};
 use crate::recording::{self, Label, Writer};
-use crate::rumble::Rumble;
 use crate::servers::Servers;
 use crate::results::{rows, title_of};
 use crate::screens::Shown;
@@ -37,7 +36,7 @@ use crate::{complain, say};
 use coach::{Corner, Folder};
 use audio::Volumes;
 use hud::{clock, Banner, Force, Layout, Lights, Parts, Race, Rival, Sector, Spot};
-use input::{Control, Devices};
+use input::{Control, Devices, Rumble};
 use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
 use moment::{Car as Seat, Moment};
@@ -1884,7 +1883,10 @@ impl<'a> Game<'a> {
         let is_lost = self.online.as_ref().is_some_and(|now| matches!(now.connection, Connection::Over(_)));
         // Nobody feels the car of somebody else, or one that is off the road.
         let phase = if self.is_watching() || !own.has_car || is_lost { Phase::Paused } else { own.phase };
-        self.rumble.feed(backend, pad, &own.latest, phase, frame_time);
+        if let Some(shake) = self.rumble.feed(pad, &own.latest, phase, frame_time) {
+            // Not every pad can rumble, and this one may have just been unplugged. Neither matters.
+            let _ = backend.rumble(shake.pad, shake.low, shake.high, shake.lasts_ms);
+        }
         let others: &[OtherCar] = if self.has_guest { &[] } else { &self.others };
         // The car that stands in for all others isn't heard.
         let is_nobody = self.sight.as_ref().is_some_and(|sight| sight.number == NOBODY);

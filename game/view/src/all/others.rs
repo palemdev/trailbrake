@@ -146,9 +146,10 @@ pub(super) fn draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[S
     car::draws(draws, shapes, &cars, eye);
 }
 
-/// The glass of the solid ones, and the whole of the rest.
-pub(super) fn see_through_draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[Standing], has_tail_lamps: bool, eye: Vec3) {
+/// The glass of the solid ones, and the whole of the rest, between those of the `puffs` that are further and nearer.
+pub(super) fn see_through_draws(draws: &mut Vec<Draw>, shapes: &CarShapes<Mesh>, others: &[Standing], has_tail_lamps: bool, eye: Vec3, puffs: &mut Vec<(f64, Draw)>) {
     for other in others {
+        super::traces::beyond(puffs, other.distance, draws);
         if other.solid < 1.0 {
             let tint = [1.0, 1.0, 1.0, other.solid as f32];
             let Standing { livery, is_far, .. } = *other;

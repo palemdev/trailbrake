@@ -13,7 +13,6 @@ mod painter;
 mod picture;
 mod play;
 mod recording;
-mod rumble;
 mod screens;
 mod sound;
 mod stage;

@@ -230,7 +230,8 @@ impl Draw {
     /// It shows what is behind it. Such things are drawn after all others, in their order here, so what is further away has
     /// to come first. Ghosts in a row are one thing, whose insides don't show. A ghost hides what comes after it.
     pub const GHOST: u32 = 16;
-    /// The same, with the look of glass, unless its material is `Net`.
+    /// The same, with the look of glass, unless its material is `Net`, `Plain` for soft shade, `Rubber` for a mark on the
+    /// road or `Glow` for smoke. `tb_backend.h` says what each of them needs.
     pub const GLASS: u32 = 32;
     /// It has the holes of a sheet of `Images::Sheet`, and its colours times its own. `place` goes from 0 at the sheet's top
     /// left corner to 1. Without sheets it is solid.

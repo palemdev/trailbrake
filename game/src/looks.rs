@@ -58,6 +58,8 @@ pub struct View {
     pub has_display: bool,
     /// In place of `Stage::usual`.
     graphics: Option<Graphics>,
+    /// All cars smoke and leave marks, as if their wheels were locked.
+    has_smoke: bool,
     /// The car has the body for when there is no model.
     is_made_up: bool,
     /// In a picture that is wide enough for three.
@@ -110,6 +112,7 @@ fn still(name: &'static str) -> View {
         jump: None,
         has_display: false,
         graphics: None,
+        has_smoke: false,
         is_made_up: false,
         has_three_monitors: false,
         hour: view::AFTERNOON,
@@ -253,6 +256,14 @@ fn views() -> Vec<View> {
             camera: beside(vec3(6.5, 3.4, 1.6), vec3(-1.0, 2.0, -0.1), 55.0),
             others: &PACK,
             ..still("pack")
+        },
+        // Smoke behind the car and between it and another one, with their marks on the road.
+        View {
+            place: at(140.0, -2.4),
+            camera: beside(vec3(-7.5, -4.5, 2.4), vec3(1.0, 1.0, -0.1), 50.0),
+            others: &PACK[..2],
+            has_smoke: true,
+            ..still("smoke")
         },
         // Seven behind in the mirror, and the two beside on the radar.
         View {
@@ -415,6 +426,12 @@ pub fn shows() -> Vec<View> {
     ]
 }
 
+/// The dearest smoke: twelve cars that lock their wheels before a long lens. The graphics card may take 0.4 ms longer for it than
+/// for the others, as the owner has decided. Only `--measure` draws it.
+pub fn smoke() -> Vec<View> {
+    shows().into_iter().filter(|view| view.name == "beside the forest").map(|view| View { name: "forest in smoke", has_smoke: true, ..view }).collect()
+}
+
 /// The driver's view here, alone on the road.
 pub fn drivers_view(distance: f64) -> View {
     View { place: at(distance, 0.0), camera: Eye::Game(Angle::Cockpit), has_display: true, ..still("round the track") }
@@ -480,6 +497,7 @@ pub fn aim(set: &mut Set, backend: &mut Backend, painter: &mut Painter, view: &V
     // A camera of its own, whose springs know of no view before.
     let display = set.body.model.as_ref().and_then(|model| model.places.display);
     painter.monitors = view.has_three_monitors.then(|| measured(&Values::standard()));
+    painter.brake(view.has_smoke);
     let viewer = painter.renew_viewer(&set.info);
     match view.camera {
         Eye::Beside(tripod) => viewer.set_tripod(Some(tripod)),

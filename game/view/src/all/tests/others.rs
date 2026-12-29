@@ -298,3 +298,65 @@ fn every_zone_of_the_paint_has_its_colour() {
         assert!(tints == [of(0.2, 1.0), of(0.9, 0.5), of(0.9, 1.0)], "{i}: {tints:?}");
     }
 }
+
+/// Marks on the road lie below all that one sees through. Smoke comes from the furthest to the nearest, and what is behind
+/// another car comes before its glass.
+#[test]
+fn smoke_and_marks_are_in_the_right_order() {
+    let (mut viewer, own) = stage();
+    let ahead = at(&own, 20.0, 1.0);
+    let effects = effects::Effects::as_if_braking(&car(), &own, [(1, &ahead.latest)]);
+    viewer.set_effects(&effects);
+    viewer.set_others([ahead]);
+    let dash = crate::Dash { position: own.body.position, forward: FORWARD, normal: UP, heat: 0.0, solid: 0.1 };
+    viewer.set_dashes(vec![dash]);
+    let picture = look(&mut viewer, &own, FRAME);
+    let places = |mesh: Mesh| -> Vec<usize> { (0..picture.draws.len()).filter(|i| picture.draws[*i].mesh == mesh).collect() };
+    let (puffs, marks, glass) = (places(WORLD.puff), places(WORLD.mark), places(OTHER_GLASS)[0]);
+    assert!(puffs.len() > 40 && marks.len() > 20 && marks[marks.len() - 1] < puffs[0].min(glass));
+    // A dash of the line hides all that comes later and lies below it, however faint it is.
+    assert!(marks[marks.len() - 1] < places(WORLD.dash)[0]);
+    assert!(puffs.iter().chain(&marks).all(|i| picture.draws[*i].flags == Draw::GLASS));
+    let far = |i: usize| place_of(&picture.draws[i]).length();
+    assert!(puffs.windows(2).all(|pair| far(pair[0]) >= far(pair[1]) - 1e-4));
+    assert!(puffs.iter().all(|i| (*i < glass) == (far(*i) >= far(glass))));
+}
+
+/// Smoke before the ghost hides it, and smoke behind it doesn't.
+#[test]
+fn a_ghost_stands_in_the_smoke_and_not_before_it() {
+    let (mut viewer, own) = stage();
+    let (ahead, ghost) = (at(&own, 30.0, 1.0), moved(&own, vec3(15.0, 0.0, 0.0)));
+    viewer.set_effects(&effects::Effects::as_if_braking(&car(), &own, [(1, &ahead.latest)]));
+    viewer.set_others([ahead]);
+    viewer.set_ghost(Some(Ghost { car: ghost, solid: 0.5 }));
+    let picture = look(&mut viewer, &own, FRAME);
+    let all = |is: &dyn Fn(&Draw) -> bool| -> Vec<usize> { (0..picture.draws.len()).filter(|i| is(&picture.draws[*i])).collect() };
+    let ghosts = all(&|draw| draw.flags & Draw::GHOST != 0);
+    let puffs = all(&|draw| draw.mesh == WORLD.puff);
+    let far = (ghost.body.position - viewer.eye().unwrap()).length();
+    let is_beyond = |i: &usize| place_of(&picture.draws[*i]).length() >= far;
+    assert!(puffs.iter().any(|i| is_beyond(i)) && !puffs.iter().all(|i| is_beyond(i)));
+    assert!(puffs.iter().all(|i| (*i < ghosts[0]) == is_beyond(i)));
+    // The other car's glass is behind it as well.
+    assert!(all(&|draw| draw.mesh == OTHER_GLASS)[0] < ghosts[0]);
+}
+
+/// A long lens behind many cars has their smoke many deep, and all of it would take too long.
+#[test]
+fn smoke_that_lies_many_deep_has_fewer_and_denser_pieces() {
+    let (mut viewer, own) = stage();
+    let mut drawn = |count: usize| {
+        let others: Vec<Other> = (0..count).map(|i| at(&own, 8.0 + 2.0 * i as f64, 1.0)).collect();
+        let effects = effects::Effects::as_if_braking(&car(), &own, others.iter().enumerate().map(|(i, other)| (i, &other.latest)));
+        viewer.set_effects(&effects);
+        viewer.set_others(others.clone());
+        let picture = look(&mut viewer, &own, FRAME);
+        let puffs = || picture.draws.iter().filter(|draw| draw.mesh == WORLD.puff);
+        let most = |of: fn(&Draw) -> f32| puffs().map(of).fold(0.0, f32::max);
+        (most(|draw| traces::lot(draw.tint[1] as f64) as f32), most(|draw| draw.tint[3]))
+    };
+    let (few, many) = (drawn(0), drawn(11));
+    assert!(few.0 > 0.85 && many.0 < 0.85);
+    assert!(many.1 > few.1 && many.1 <= 1.0);
+}

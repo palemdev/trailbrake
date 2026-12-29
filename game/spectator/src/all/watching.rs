@@ -794,7 +794,7 @@ mod tests {
         let info = info();
         let CarShapes { pieces, places } = view::generated(&info);
         let meshes = CarShapes { pieces: pieces.iter().map(|(part, _)| (*part, Mesh(1))).collect(), places };
-        let world = World { ground: Mesh(1), cone: Mesh(2), sky: Mesh(3), land: Mesh(4), dash: Mesh(5) };
+        let world = World { ground: Mesh(1), cone: Mesh(2), sky: Mesh(3), land: Mesh(4), puff: Mesh(5), mark: Mesh(6), dash: Mesh(7) };
         Viewer::new(&info, meshes, world)
     }
 

@@ -299,6 +299,18 @@ float beam(float aside, float up) {
     return far + 0.13 * near + 0.010 * exp(-square(aside / 0.7) - square(up / 0.3));
 }
 
+// What the lamps beside the track give there.
+vec3 by_the_track(vec3 place) {
+    if (frame.pools.g > 0.0 && (int(frame.detail.w) >> TB_IMAGES_POOLS & 1) != 0) {
+        vec2 at = (place.xy - frame.pool_place.xy) * frame.pool_place.z;
+        if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) {
+            float root = textureLod(lamp_map, vec3(at, 0.0), 0.0).r;
+            return frame.pools.rgb * (root * root);
+        }
+    }
+    return vec3(0.0);
+}
+
 // What the lamps of the cars and those beside the track give a dull surface. `back` is how much more than others it throws back
 // to where light comes from, as road markings do.
 vec3 lamplight(vec3 place, vec3 normal, float back) {
@@ -338,14 +350,25 @@ vec3 lamplight(vec3 place, vec3 normal, float back) {
         // by themselves.
         sum += of_cars / (1.0 + of_cars / MOST_LIT) * vec3(1.0, 0.95, 0.86);
     }
-    if (frame.pools.g > 0.0 && (int(frame.detail.w) >> TB_IMAGES_POOLS & 1) != 0) {
-        vec2 at = (place.xy - frame.pool_place.xy) * frame.pool_place.z;
-        if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0)))) {
-            float root = textureLod(lamp_map, vec3(at, 0.0), 0.0).r;
-            sum += frame.pools.rgb * (root * root * (0.4 + 0.6 * max(normal.z, 0.0)));
+    return sum + by_the_track(place) * (0.4 + 0.6 * max(normal.z, 0.0));
+}
+
+// The same for smoke, which has no surface: it gets as much from each side, and one lamp in the middle of a car will do. Many
+// pieces lie behind each other, so this has to be quick.
+vec3 lamplight_in_smoke(vec3 place) {
+    float of_cars = 0.0;
+    for (int car = 0; car < 4; car++) {
+        if (frame.lamps[car] <= 0.0) {
+            continue;
+        }
+        vec3 from = (frame.cars[car] * vec4(place, 1.0)).xyz - vec3(HEADLAMP.x, 0.0, HEADLAMP.z);
+        if (from.x > 0.0 && from.x < FURTHEST) {
+            float ahead = max(from.x, 1e-3);
+            float reach = 1.0 - smoothstep(0.6 * FURTHEST, FURTHEST, from.x);
+            of_cars += 2.0 * beam(from.y / ahead, from.z / ahead) / (dot(from, from) + 9.0) * frame.lamps[car] * reach;
         }
     }
-    return sum;
+    return of_cars / (1.0 + of_cars / MOST_LIT) * vec3(1.0, 0.95, 0.86) + 0.7 * by_the_track(place);
 }
 
 // A colour as it looks in the light of lamps, since eyes see less of it in the dark.

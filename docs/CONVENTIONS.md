@@ -23,6 +23,7 @@ What every package keeps to. [PLAN.md](PLAN.md) has the reasons for the architec
 game                                             the program: window, threads, files
 starting                                         the command line and the test scripts
 pages  telling  spectator                        open pages; what one is told of a race; cameras for who watches
+training                                         which exercise comes next, and its starts
 content                                          what the program reads from files
 weekend                                          the rules of a race weekend
 coach                                            what the game and the player's AI agent write for each other
@@ -61,6 +62,7 @@ Each group knows only what is below it.
 - **The program `game` holds only what needs the backend or `Game`.** All else goes into a package below, such as `game/telling` or `game/pages`, and so does whatever has a test. A test in `game/src`, or anything else for tests alone, would make each build prove the whole program twice. `tools/check_packages.py` refuses it, and also more than 10,000 lines there. [SPLIT-GAME.md](SPLIT-GAME.md) says why.
 - **A new page** is a file in `game/src/screens/`, whose parent `screens.rs` says how to add it. Which pages are open, and whether the car waits for them, is `game/pages`. `menu` turns its plain data into rectangles and presses into answers.
 - **A new setting** is an entry in `game/settings/src/all/table.rs`, which gives it a place on its page and in the file, and a line in `Game::apply` in `game/src/game.rs` that does what follows from it.
+- **The player can move seven parts of the display,** so none of them may work out its own place: it draws in the `Grid` that it gets, and `game/hud/src/all/places.rs` says where that is and how much room it takes. What a driver must not miss stays where it is and is drawn after them. [DISPLAY.md](DISPLAY.md) has the rules.
 - **The player's test of the graphics card,** under Settings, Display, is `game/src/graphics_test.rs`. It draws at 1920x1080 out of sight, at each quality: 24 places round the track as the driver sees them, and the seven views of twelve cars that `--measure` has too. The words, the advice and the text for Discord are in `telling::graphics_test`. It times the graphics card alone, by the quickest tenth of each view's images, since a card with little to do slows its clock down. So its times are a little shorter than the medians of `--measure`. Compare only results of the same car and track. Nothing is ever sent by itself.
 - **A file of the player's** goes through `game/store`, on its thread, since a save takes longer than a frame. The package that owns such files has a constant `Kind`, and checks what it reads.
 - **`setups` is the one screen package that reads a car's file,** through `car_file`, since a setup is a changed car file. It never drives.

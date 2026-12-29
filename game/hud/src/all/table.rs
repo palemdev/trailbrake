@@ -1,7 +1,7 @@
-//! Who is on the server and how they do, below the clock on the left.
+//! Who is on the server and how they do. Its usual place is below the clock on the left.
 
 use canvas::{cleaned, Align, Canvas, Grid};
-use super::gauges::{AMBER, CORNER, INK, LABEL, MARGIN, PAD, PANEL, QUIET};
+use super::gauges::{AMBER, CORNER, INK, LABEL, PAD, PANEL, QUIET};
 use super::laps;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -26,7 +26,7 @@ pub struct Row {
 }
 
 const MOST_ROWS: usize = 12;
-const TOP: f64 = laps::BOTTOM + 8.0;
+pub(super) const TOP: f64 = laps::BOTTOM + 8.0;
 const TITLE: f64 = 34.0;
 const ROW: f64 = 23.0;
 const TEXT: f64 = 13.0;
@@ -35,7 +35,15 @@ const NAMES: f64 = PAD + 28.0;
 /// The last column at its widest, `9:59.999`.
 const VALUES: f64 = 86.0;
 
-/// Where its panel ends.
+/// With all rows and something below them.
+pub(super) const FULL_HEIGHT: f64 = TITLE + ROW * (MOST_ROWS + 1) as f64 + 10.0;
+
+/// Of its panel.
+pub(super) fn height(table: &Table) -> f64 {
+    bottom(table) - TOP
+}
+
+/// Where its panel ends at its usual place.
 pub(super) fn bottom(table: &Table) -> f64 {
     TOP + TITLE + rows(table) + if table.foot.is_empty() { 0.0 } else { ROW } + 10.0
 }
@@ -44,9 +52,9 @@ fn rows(table: &Table) -> f64 {
     ROW * table.rows.len().min(MOST_ROWS) as f64
 }
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, table: &Table, scale: f64) {
-    let grid = Grid { x: scale * MARGIN, y: scale * TOP, scale };
-    canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, bottom(table) - TOP), scale * CORNER, PANEL);
+pub(super) fn draw(canvas: &mut Canvas<'_>, table: &Table, grid: Grid) {
+    let scale = grid.scale;
+    canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, height(table)), scale * CORNER, PANEL);
     let (left, right) = (grid.across(PAD), grid.across(laps::WIDTH - PAD));
     let title = cleaned(&table.title).unwrap_or_default();
     let note = cleaned(&table.note).unwrap_or_default();

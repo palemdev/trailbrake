@@ -1,6 +1,6 @@
 # The display as the player wants it: size, parts and places
 
-Status: a plan of 2026-12-28. The owner asked for it and has decided the questions of section 6 on the same day. Part 1 is built on the branch `display-layout` since 2026-12-29 and the owner approved it after a drive on the same day. The review, the full checks and the merge follow.
+Status: a plan of 2026-12-28. The owner asked for it and has decided the questions of section 6 on the same day. Part 1 is in `main` since 2026-12-29, after the owner's drive and yes. Part 2 follows on the same day, after the owner's test and yes.
 
 ## Overview
 
@@ -99,7 +99,7 @@ Today the middle of the window is arranged around these two. Whoever moves one f
 | "Engine stalled" | Below both | The same |
 | Names above cars | Left out where the mirror is | The same, wherever the mirror is |
 
-- **A larger mirror costs the graphics card more,** since it has more pixels. At 150% of a display at 125% it is 975 wide instead of 520. That is measured once by `--measure`, before the second test version.
+- **A larger mirror costs the graphics card more,** since it has more pixels. At 150% of a display at 125% it is 975 wide instead of 520. Measured on 2026-12-29 by `--measure` on an RTX 3080, in the view `mirror` at 1920x1080: 1.60 ms for the whole image instead of 1.46 ms, in two pairs of runs.
 
 **In VR** the parts stay on the one pane. Whoever wants them further apart makes the pane larger and the parts smaller. Their text then has fewer pixels, so the test has to show whether it can still be read. A pane for each part, such as a map on the dashboard, would need a change in the backend and is left out.
 

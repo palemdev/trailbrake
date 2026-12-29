@@ -1,5 +1,6 @@
 //! What the pages of the program need that doesn't know the program.
 
+pub mod arrange;
 pub mod player;
 pub mod stack;
 

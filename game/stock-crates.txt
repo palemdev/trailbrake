@@ -1,5 +1,5 @@
 # Crates of game/ built by stock Rust, from the lowest up (on top of sim/stock.sh).
-# Read by tools/windows/build, tools/release/stock-linux-inside, tools/macos/common.sh and tools/macos/check.
+# Read by tools/windows/build, tools/release/stock-linux-inside, tools/macos/common.sh, tools/macos/check and tools/web/build.
 model:game/model
 moment:game/moment
 day:game/day

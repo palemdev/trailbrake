@@ -1,11 +1,11 @@
 #!/bin/bash
-# Installs this checkout's proved game for the owner to test, as an app of its own in the app launcher: with "Test" and
+# Installs this checkout's game for the owner to test, as an app of its own in the app launcher: with "Test" and
 # what is to be tested in its name.
 #
-#   tools/install-test WORDS      such as Rain: "Trailbrake Test Rain". At most two words. It takes the place of an older
-#                                 test version of the same name, and leaves all others alone.
-#   tools/install-test WORDS --compare FILE...
-#                                 the same, and F5 goes on to each of these cars in turn
+#   tools/install-test WORDS      build (fast, unproved) and install, such as Rain: "Trailbrake Test Rain". At most two
+#                                 words. It takes the place of an older test version of the same name, and leaves all others alone.
+#   tools/install-test [--proved] WORDS [--compare FILE...]
+#                                 `--proved` builds the proved game and agent; `--compare` lets F5 cycle through FILE...
 #   tools/install-test --remove WORDS
 #                                 take it away again. Without WORDS, the one from before they had names.
 #
@@ -21,8 +21,14 @@ usage() {
     exit 2
 }
 
+proved=0
 remove=
+if [ "${1:-}" = --proved ]; then
+    proved=1
+    shift
+fi
 if [ "${1:-}" = --remove ]; then
+    [ "$proved" = 0 ] || usage
     remove=yes
     shift
 fi
@@ -80,21 +86,38 @@ if [ -n "$remove" ]; then
     exit
 fi
 others=()
-if [ "${1:-}" = --compare ] && [ $# -gt 1 ]; then
-    others=("${@:2}")
-    set --
-fi
-[ $# = 0 ] || usage
+while [ $# -gt 0 ]; do
+    case $1 in
+        --proved) proved=1; shift ;;
+        --compare)
+            shift
+            [ $# -gt 0 ] || usage
+            others+=("$@")
+            break
+            ;;
+        *) usage ;;
+    esac
+done
 for other in "${others[@]}"; do
     [ -f "$other" ] || { echo "install-test: there is no file $other" >&2; exit 2; }
 done
 
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-if ! tools/rbuild build //game //agent //backend:shaders > "$log" 2>&1; then
-    cat "$log" >&2
-    echo "install-test: the build failed, and the installed version stays as it was" >&2
-    exit 1
+if [ "$proved" = 1 ]; then
+    game_bin=bazel-bin/game/game
+    if ! tools/rbuild build //game //agent //backend:shaders > "$log" 2>&1; then
+        cat "$log" >&2
+        echo "install-test: the build failed, and the installed version stays as it was" >&2
+        exit 1
+    fi
+else
+    game_bin=bazel-bin/game/game_fast
+    if ! { tools/rbuild build //game:game_fast //backend:shaders && tools/rbuild quick --build-only //agent; } > "$log" 2>&1; then
+        cat "$log" >&2
+        echo "install-test: the build failed, and the installed version stays as it was" >&2
+        exit 1
+    fi
 fi
 
 version="$(git branch --show-current) $(git rev-parse --short HEAD)"
@@ -108,7 +131,7 @@ refuse_if_running installed
 before=$(cat "$place/version" 2> /dev/null || true)
 rm -rf "$place.new"
 mkdir -p "$place.new/shaders" "$data/applications" "$icons"/{48x48,128x128,256x256,512x512,scalable}/apps
-install -m 755 bazel-bin/game/game "$place.new/game"
+install -m 755 "$game_bin" "$place.new/game"
 install -m 644 bazel-bin/backend/shaders/*.spv "$place.new/shaders/"
 cp -r content "$place.new/content"
 compare=

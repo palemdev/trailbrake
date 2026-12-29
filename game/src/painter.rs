@@ -77,6 +77,8 @@ pub struct Painter {
     /// What the player wants to see of the display, and how large it is: 1 as it was made. A headset has another size.
     pub parts: Parts,
     pub size: f64,
+    /// A page is open. It has the notice then, also while the car rolls on behind it.
+    pub is_behind_page: bool,
     /// The player wants to see the radar.
     pub has_radar: bool,
     /// The same for the mirror, which is there as long as there are other cars.
@@ -140,6 +142,7 @@ impl Painter {
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
             parts: Parts::ALL,
             size: 1.0,
+            is_behind_page: false,
             has_radar: true,
             has_mirror: true,
             monitors: None,
@@ -396,7 +399,8 @@ impl Painter {
             }
             None => {
                 self.captions.forget();
-                if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() }
+                let phase = if self.is_behind_page { Phase::Paused } else { *phase };
+                if seen.has_display { look.hud.quads(latest, phase, frames_per_second, size) } else { Vec::new() }
             }
         };
         Painted { picture, quads }

@@ -36,7 +36,7 @@ pub enum Place {
     Centre,
     /// At the bottom, for a page that shows something else.
     Bar,
-    /// The same, but narrower and for more items: between the gauges also if these are larger.
+    /// The same, but narrower and for more items: in a wide window, it fits between the gauges also if these are larger.
     Low,
 }
 

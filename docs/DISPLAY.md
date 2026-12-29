@@ -49,6 +49,7 @@ Read in the code at 7ad5776d.
 - **A window that is nearly square grows less.** A notice needs 1188 units between the times and the map. Without them it would be below both, and reach the gauges. So 1024x768 gets about 121% at most.
 - **The size doesn't count in VR,** which has its own for the whole pane.
 - **While one watches a lap, it is 100% at most.** The bar for that is 1000 wide in the middle, and the panels beside it would reach under it from about 115% on.
+- **"Times and places" has a race's points and penalties too,** since they are in the same panel. The flags for them stay.
 - **A part that is off leaves its place empty.** Nothing else moves up, so everything stays where the player knows it.
 - **Always there:** flags, notices, starting lights, "Engine stalled", "Others can't touch you", and the times of an exercise, which is about nothing else.
 - **"Gauges in the cockpit" stays as it is.** A lower panel shows if its own switch is on and that setting allows it.
@@ -108,9 +109,10 @@ Today the middle of the window is arranged around these two. Whoever moves one f
 |---|---|---|
 | `game/settings/src/all/table.rs`, `sheet.rs` | 1 | Seven settings, a `Tab` whose section in the file is `display`, and the button for its page |
 | `game/hud/src/all.rs` | 1 | `Hud::set_size`, and `Hud::set_parts` with what is shown |
-| `game/pages`, two new files | 1, 2 | What is on the two pages, what an answer changes, and what the mouse holds, with their tests |
+| `game/src/screens/display.rs`, new | 1 | The page "On the screen". Its items are `screen_items` in `game/settings`. |
+| `game/pages`, a new file | 2 | What is on the page "Arrange the display", what an answer changes, and what the mouse holds, with their tests |
 | `game/src/screens.rs`, `game.rs`, `painter.rs` | 1, 2 | Opening the pages, `shows_display` for them, and handing over what is set. `Screen::grabs` gives the mouse to the page "Arrange the display" before the menu gets it, as for the steering wheel's page. |
-| `game/menu/src/all/page.rs`, `layout.rs`, `navigation.rs` | 2 | A place for a page at the bottom that is 860 wide, and whether the pointer is over the page |
+| `game/menu/src/all/page.rs`, `layout.rs`, `navigation.rs` | 1, 2 | `Place::Low`, at the bottom and 860 wide, is there since part 1. Part 2 adds whether the pointer is over the page. |
 | `game/hud/src/all/places.rs`, new | 2 | `Part`, `Spot` (across, down, size), `Layout`, the one function that says where a part is, and which part is at a point |
 | `laps.rs`, `race_view.rs`, `practice.rs`, `table.rs`, `map.rs`, `gauges.rs` in `game/hud` | 2 | Each gets its `Grid` and no longer works it out |
 | `mirror.rs`, `radar.rs`, `all.rs` in `game/hud` | 2 | Both also at a place of their own, and the rules above for what is around them. `Hud::mirror` still says where the picture goes, so `view` and the backend stay as they are. |
@@ -175,6 +177,6 @@ By the owner, on 2026-12-28:
 ## 7. What to know before
 
 - **The room in `game/src` came with race weekends,** so part 1 is on top of `main` without `practice-goals`. That branch still changes `game/hud/src/all/practice.rs`, which step 4 needs. `tools/check_packages.py` refuses more than 10,000 lines in `game/src`, and with part 1 it has about 9,510.
-- **The pages go into `game/pages`** for the same reason. Only what opens them is in `game/src`.
+- **The page of part 2 goes into `game/pages`** for the same reason. Only what opens it is in `game/src`.
 - **Read the code again first,** if `main` has moved on.
 - **`tools/looks` should show no change** in either part. If it does, something has moved that shouldn't.

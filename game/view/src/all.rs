@@ -128,8 +128,10 @@ pub struct Placed {
     pub origin: Vec3,
     /// No point of the mesh is further from the origin than this, in m.
     pub radius: f64,
+    /// The cosine of the angle of its steepest triangle: 1 if all of it is level.
+    pub level: f64,
     /// Whether it throws a shadow at any hour. The ground needn't: it does so only while the sun
-    /// is low.
+    /// is lower than its slopes.
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,
@@ -561,7 +563,7 @@ impl Viewer {
                 draws.push(Draw { flags, ..Draw::new(self.world.cone, place::matrix(&cone), landmark.tint) });
             }
         } else {
-            scenery::draws(&mut draws, &self.scenery, views, Some(shadows));
+            scenery::draws(&mut draws, &self.scenery, self.quality, views, Some(shadows));
             woods::draws(&mut draws, &self.woods, self.quality, views, Some(shadows));
         }
         self.far_draws(&mut draws, eye.position);

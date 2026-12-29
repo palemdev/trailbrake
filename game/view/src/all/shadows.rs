@@ -89,7 +89,10 @@ impl Shadows {
             let snapped = |axis: Vec3| (around.dot(axis) / step).round() * step;
             let middle = vec3(snapped(axes[0]), snapped(axes[1]), snapped(axes[2]));
             let reach = half * REACH.min(1.0 / sun.z.max(LOWEST));
-            Map { middle, half, depth: DEPTH * reach * along + MORE_DEPTH, ground: around, reach }
+            // What stands on the ground is no deeper than its height by the sun's.
+            let depth = DEPTH * reach * along + MORE_DEPTH * (sun.z * REACH).min(1.0);
+            // The shader looks into it for all of its depth.
+            Map { middle, half, depth, ground: around, reach: depth / along.max(LOWEST) }
         };
         let cabin = cabin.map(|(body, eyes)| {
             let middle = body.position + body.orientation.rotate(eyes + CABIN_MIDDLE);
@@ -154,9 +157,13 @@ impl Shadows {
         flags
     }
 
-    /// The same for the ground. Hills hide a low sun, and only the largest map is wide enough for that.
-    pub fn of_ground(&self, place: Vec3, radius: f64) -> u32 {
-        if !self.is_low() { 0 } else { self.flags(place, radius) & Draw::MAPS[WORLD - 1] }
+    /// The same for the ground, since hills hide a low sun. The shader looks into the middle map for the smaller ones too,
+    /// unless it `is_missing`, as at the lowest quality. Of `level`, see `Placed`: on its way up from a place in the shade, a ray
+    /// of the sun meets the ground where that is steeper than the ray, so nothing that is flatter everywhere has to be there.
+    pub fn of_ground(&self, place: Vec3, radius: f64, level: f64, is_missing: bool) -> u32 {
+        let maps = if is_missing { Draw::MAPS[0] | Draw::MAPS[2] | Draw::MAPS[Light::CABIN] } else { Draw::MAPS[1] | Draw::MAPS[2] };
+        let along = vec3(self.sun().x, self.sun().y, 0.0).length();
+        if self.is_low() && level < along { self.flags(place, radius) & maps } else { 0 }
     }
 
     /// Whether an onlooker may see a shadow that something throws, or the light that it takes away from another thing.

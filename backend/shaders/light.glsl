@@ -178,12 +178,25 @@ const int CABIN = 3;
 const float LOW_SUN = 0.4226;
 const int MIDDLE = 1;
 
-// How much of the sun gets past the trees to a place in the smallest map or the cabin's. One sample is enough: the texels are
+// How far a place in a map is from its edges: 0 is outside, and 1 where this map alone counts. While the sun is low, a map also
+// ends towards the sun and away from it, long before its sides do.
+float within(vec3 at) {
+    return clamp((0.98 - max(max(abs(at.x), abs(at.y)), abs(2.0 * at.z - 1.0))) * 8.0, 0.0, 1.0);
+}
+
+// How much of the sun gets past the trees and hills to a place in the smallest map or the cabin's. One sample is enough: the texels are
 // coarse, and the shadows of trees far off are soft.
 float past_trees(vec3 place, vec3 out_of_it) {
-    vec3 at = (frame.maps[MIDDLE] * vec4(place + out_of_it * frame.texels[MIDDLE], 1.0)).xyz;
-    float inside = clamp((0.98 - max(abs(at.x), abs(at.y))) * 8.0, 0.0, 1.0);
-    return mix(1.0, texture(shadow_maps, vec4(at.xy * 0.5 + 0.5, MIDDLE, at.z)), inside);
+    float sum = 0.0, rest = 1.0;
+    for (int map = MIDDLE; map < CABIN && rest > 0.0; map++) {
+        vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
+        float inside = within(at);
+        if (inside > 0.0) {
+            sum += rest * inside * texture(shadow_maps, vec4(at.xy * 0.5 + 0.5, map, at.z));
+            rest *= 1.0 - inside;
+        }
+    }
+    return sum + rest;
 }
 
 // The smallest map that has the place counts. Near its edge, the next one takes over bit by bit. `facing` is the cosine
@@ -203,7 +216,7 @@ float sunny(vec3 place, vec3 normal, float facing, int most) {
             continue;
         }
         vec3 at = (frame.maps[map] * vec4(place + out_of_it * frame.texels[map], 1.0)).xyz;
-        float inside = clamp((0.98 - max(abs(at.x), abs(at.y))) * 8.0, 0.0, 1.0);
+        float inside = within(at);
         if (inside > 0.0) {
             // The driver sees the cabin's from so near that its edges are smooth at every quality.
             int row = map == CABIN ? max(int(frame.detail.x), 3) : most;

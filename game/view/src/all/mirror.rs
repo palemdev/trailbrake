@@ -27,7 +27,7 @@ pub(super) fn reflection<R: Road>(
     let standing = others::standing(&viewer.others, share, &views, None);
     let mut draws = Vec::new();
     others::draws(&mut draws, &viewer.other_shapes, &standing, viewer.quality, eye.position);
-    scenery::draws(&mut draws, &viewer.scenery, &views, None);
+    scenery::draws(&mut draws, &viewer.scenery, viewer.quality, &views, None);
     woods::draws(&mut draws, &viewer.woods, viewer.quality, &views, None);
     viewer.far_draws(&mut draws, eye.position);
     others::see_through_draws(&mut draws, &viewer.other_shapes, &standing, eye.position);

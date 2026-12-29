@@ -86,7 +86,7 @@ fn upload_pieces(
         }
         let mesh = upload(backend, &piece.shape)?;
         vertices += piece.shape.vertices.len();
-        scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, casts: piece.casts, flags: piece.flags });
+        scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
         if began.elapsed().as_secs_f64() > UPLOAD_TIME {
             let share = scenery.len() as f32 / count as f32;
             if !frames.next(backend, devices, MADE + (1.0 - MADE) * share)? {

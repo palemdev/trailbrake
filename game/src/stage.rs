@@ -101,7 +101,7 @@ impl Stage {
         let mut scenery = Vec::new();
         while let Some(piece) = pieces.pop() {
             let mesh = upload(&mut self.backend, &piece.shape)?;
-            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, casts: piece.casts, flags: piece.flags });
+            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
         }
         let outline = loading::outline_of(&self.set.track);
         self.painter.show_track(self.set.track.clone(), scenery, woods, outline);

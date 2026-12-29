@@ -1,7 +1,7 @@
 //! Which pieces of the scenery a picture shows.
 
 use math::{vec3, Mat3, Mat4, Vec3, IDENTITY};
-use tb_types::Draw;
+use tb_types::{Draw, Quality};
 
 use super::camera::{Eye, Lens};
 use super::screens::{Views, NOWHERE};
@@ -43,13 +43,13 @@ pub(super) fn is_seen(eye: &Eye, lens: &Lens, place: Vec3, radius: f64, away: f6
 }
 
 /// What the cameras see, and what throws a shadow on that. In a mirror there are no `shadows`, since those are thrown already.
-pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], views: &Views, shadows: Option<&Shadows>) {
+pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], quality: Quality, views: &Views, shadows: Option<&Shadows>) {
     let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
     for piece in pieces {
         let place = piece.origin - views.eye.position;
         let mut flags = match shadows {
             Some(shadows) if piece.casts => shadows.flags(piece.origin, piece.radius),
-            Some(shadows) if piece.flags == 0 && piece.radius < SIGHT => shadows.of_ground(piece.origin, piece.radius),
+            Some(shadows) if piece.flags == 0 && piece.radius < SIGHT => shadows.of_ground(piece.origin, piece.radius, piece.level, quality == Quality::Low),
             _ => 0,
         };
         let hidden = views.hidden(place, piece.radius);

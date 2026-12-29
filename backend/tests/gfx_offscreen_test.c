@@ -181,9 +181,13 @@ static void test_shadows(const char *out_dir) {
         EXPECT_AT(500, 100, sunny);
     }
     // Only what is in a map throws a shadow there.
-    draws[1].flags = TB_DRAW_MAP_MIDDLE | TB_DRAW_MAP_FAR;
+    draws[1].flags = TB_DRAW_MAP_FAR;
     CHECK_CODE(TB_OK, draw(&scene, &image));
     EXPECT_AT(365, 180, sunny);
+    // But this sun is low, so the middle map counts where the smallest one does.
+    draws[1].flags = TB_DRAW_MAP_MIDDLE | TB_DRAW_MAP_FAR;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    EXPECT_AT(365, 180, shade);
     memset(light->maps[0], 0, sizeof light->maps[0]);
     light->maps[0][12] = 5; // everything is beside this one
     CHECK_CODE(TB_OK, draw(&scene, &image));
@@ -226,6 +230,16 @@ static void test_shadows(const char *out_dir) {
             for (uint32_t x = 140; x < 500; x++) {
                 EXPECT_AT(x, y, sunny);
             }
+        }
+    }
+    // Nor if the map isn't deep enough for all of it, with more of it towards one side than towards the other.
+    memset(light->maps, 0, sizeof light->maps);
+    light->maps[1][12] = light->maps[2][12] = 5; // everything is beside these
+    for (int side = -1; side < 2; side += 2) {
+        map_place(light, 0, (float[]){8, 3.0f * (float)side, 0}, 2, 3);
+        CHECK_CODE(TB_OK, draw(&scene, &image));
+        for (uint32_t x = 140; x < 500; x++) {
+            EXPECT_AT(x, 180, sunny);
         }
     }
 

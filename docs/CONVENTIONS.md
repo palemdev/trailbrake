@@ -37,6 +37,7 @@ tb_backend | view  settings  audio  store  model | simlab
            |                                     | racecraft
            |                                     | race  driver  exercise (on timing)
            |                                     | sim  chassis  powertrain  tyre  aids  |  track  |  timing
+day (below view)                                 the sun's way over the sky and its light, by the hour
 types   text                                     plain data; the parser of data files, and `text/json`
 math
 elementary

@@ -233,7 +233,9 @@ In the first round at 15:00 other views had outliers of up to 2.44 ms, which did
 - **What throws no shadow into the picture is left out of the maps** at every hour. That also saves a little in the afternoon.
 - **At a low sun the edges of shadows in the larger maps take 4 samples instead of 9.**
 - **The lowest quality keeps its trees in the smallest map.** It has no middle one.
-- **The ground throws shadows** into the largest map below 25°, so hills hide the sun on the Rabenkamm. It cost nothing that one could measure.
+- **The ground throws shadows** into the two larger maps below 25°, so hills hide the sun on the Rabenkamm, near the car too.
+- **A map ends towards the sun as well as at its sides,** and there the next larger one takes over. Before, shadows of trees were missing 100 to 200 m ahead when one drove towards the sun.
+- **Wide pieces of ground needed a change in `map.vert`.** It moved corners below a map up to its edge. That tilted level ground towards the sun, which then shaded a road in full sunlight.
 - **The glow round a low sun has a formula of its own,** without the edge over the sea.
 - **No limit for the sun's mirror image was needed.** Kerbs, lines and boards stay clear against the sun in the pictures of all three tracks.
 - **On a server it is 15:00 for all** until step 4, whatever somebody has chosen.

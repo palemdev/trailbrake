@@ -40,7 +40,8 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | An AI agent reads one's laps, makes an exercise, and reads how it went, over MCP | True since the release 0b8aac8. Claude was tried with that download: asked about Köhlerkehre in a scripted lap, it found the early braking and the 32 km/h, set an exercise, compared three attempts and set the next one. The talk on the page is still made up, and says so. |
 | Mark a corner and repeat it | True, and in the download |
 | Triple screens, as an experiment | True, and in the download. Nobody has tried it on three real monitors. |
-| VR, as an experiment, tried with a Quest 3 on Linux | True, and in the download ([VR.md](VR.md)). Nobody has tried it on Windows. |
+| VR, in beta, tested on Windows and Linux | True, and in the download ([VR.md](VR.md)): with a Quest 3 on Linux, and on Windows as the owner said on 2026-12-29 |
+| Steering wheels work, and were tested with direct drive | The owner said so on 2026-12-29. More feedback is wanted. |
 | Broadcasting: every camera, graphics, and a place on the server | True, and in the download |
 | An RTX 3080 needs 1 to 3 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 2.6 ms in the median, by place, on `8605e007` |
 | "Join the Discord" | True. The bot made the invitation, so it names nobody, and it never expires. |
@@ -64,7 +65,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | Topic | Rule |
 |---|---|
 | Proofs | Never that the download is proved. Windows never was, and the released Linux version isn't either. |
-| Steering wheels | Always "an experiment that nobody has tried with a real wheel", until somebody has, with the warning and a link to [WHEEL-TEST.md](WHEEL-TEST.md) |
+| Steering wheels | That they work and were tested with direct drive, and that we want to hear how others feel. Always with the link to [WHEEL-TEST.md](WHEEL-TEST.md), which has the warning |
 | Driving with others | "An experiment", until people have raced |
 | Mac | Not offered. What one needs names Windows and Linux only. |
 | The physics | What it does, such as 1000 steps a second and tyres that heat up. No "most realistic", and no comparison with other games. |

@@ -1,6 +1,6 @@
 # A menu with polish, and a loading animation
 
-Status: a plan of 2026-12-29. The owner decided the five questions of section 7 on the same day. They approved the whole plan, with section 4, later that day. Step 1 is in `main` since then (838ba4cb). Steps 4 and 5 are built on the branch `menu-polish` and wait for the owner's test.
+Status: a plan of 2026-12-29. The owner decided the five questions of section 7 on the same day. They approved the whole plan, with section 4, later that day. Step 1 is in `main` since then (838ba4cb). Steps 4 and 5 followed on the same day, after the owner had tried and approved them. None of it is released yet. The sounds of step 8 are left.
 
 ## Overview
 
@@ -161,8 +161,8 @@ One agent, on the branch `menu-polish`. The times are an agent's estimates, most
 | 1. Loading, **in `main`** | Measuring on Office One, then section 2 with a first card | Its tests pass, and a film of a track change has no dark flash with the page gone | 40 min |
 | 2. **First test version,** "Trailbrake Test Menu" | `tools/install-test Menu` | The owner has started it and changed tracks a few times | |
 | 3. Merge | Review, `tools/full-checks` | In `main`, after the owner's yes | 25 min |
-| 4. Start screen and the other pages, **built** | Sections 3 and 4 | Their tests pass, also with one more row for the weather | 45 min |
-| 5. Movement, **built** | Section 5 without sound | Its tests pass, and a page takes less than 0.3 ms | 30 min |
+| 4. Start screen and the other pages, **in `main`** | Sections 3 and 4 | Their tests pass, also with one more row for the weather | 45 min |
+| 5. Movement, **in `main`** | Section 5 without sound | Its tests pass, and a page takes less than 0.3 ms | 30 min |
 | 6. **Second test version** | The same name | The owner has used it with gamepad, keys and mouse, and once in the Quest 3 | |
 | 7. Merge | As step 3, with `NEWS.md` | In `main`, after the owner's yes | 25 min |
 | 8. Sounds | Measuring the delay, then the tones | The owner likes them, or they are left out | 25 min |

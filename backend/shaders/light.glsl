@@ -590,6 +590,21 @@ float ragged(float share, vec3 at, float pixel) {
     return smoothstep(0.28, 0.72, share + 0.62 * room * rough);
 }
 
+// ---- Rain tyres ------------------------------------------------------------------------------
+
+// The grooves of a rain tyre. `on` counts the blocks around it, and goes from 1 to 3 across it. `with_tread` in game/view
+// gives it. Two grooves go around, and between the blocks slanted ones run out to the sides.
+void cut_tread(vec2 on, vec2 pixel, inout vec3 own, inout Look look) {
+    float across = abs(on.y - 2.0);
+    float around = lines(across / 0.36 - 0.92, 0.17, pixel.y / 0.36) * step(0.2, across) * step(across, 0.9);
+    float slanted = lines(on.x + 1.6 * across, 0.24, pixel.x + 1.6 * pixel.y) * smoothstep(0.06, 0.12, across);
+    // They end at the shoulder.
+    float cut = max(around, slanted) * (1.0 - smoothstep(0.93, 0.98, across));
+    own *= mix(1.25, 0.22, cut);
+    look.rough = mix(min(look.rough, 0.55), 1.0, cut);
+    look.shine *= 1.0 - cut;
+}
+
 // ---- Wet ground -------------------------------------------------------------------------------
 
 // The depth of the pool here in mm, by the same ellipses as in sim/track. `on` is as for `lay_road`.
@@ -614,7 +629,10 @@ void moisten(uint material, vec3 at, vec2 on, vec3 flat_normal, float pixel, ino
     float wet = clamp(frame.wet.x + 2.0 * frame.wet.x * (1.0 - frame.wet.x) * (grain(at.xy, 4.0, pixel) + 0.6 * grain(at.xy, 0.5, pixel)), 0.0, 1.0);
     float dark, rough, shine, level; // of a surface that is as wet as it gets
     switch (material) {
-        case TB_MATERIAL_ASPHALT: dark = 0.52; rough = 0.36; shine = 1.0; level = 0.55; break;
+        case TB_MATERIAL_ASPHALT:
+            // The film is thicker in some places, and more level there. It is never as smooth as what shows clouds in `reflected`,
+            // or else its edge there would look like a pool that no wheel feels.
+            dark = 0.44; rough = 0.255 - 0.066 * (grain(at.xy, 8.0, pixel) + 0.6 * grain(at.xy, 2.0, pixel)); shine = 1.0; level = 0.75; break;
         case TB_MATERIAL_LINE: dark = 0.80; rough = 0.24; shine = 1.0; level = 0.75; break;
         case TB_MATERIAL_KERB: dark = 0.78; rough = 0.20; shine = 1.0; level = 0.80; break;
         case TB_MATERIAL_CONCRETE:
@@ -631,8 +649,8 @@ void moisten(uint material, vec3 at, vec2 on, vec3 flat_normal, float pixel, ino
     if ((material == TB_MATERIAL_ASPHALT || material == TB_MATERIAL_LINE) && on.x > 0.0) {
         // Its edge follows the grain of the road.
         float depth = pool_at(on);
-        float pool = depth <= 0.0 ? 0.0 : up * smoothstep(0.12, 0.42, depth + 0.30 * min(depth * 4.0, 1.0)
-            * (grain(at.xy, 0.5, pixel) + 0.6 * grain(at.xy, 1.0 / 8.0, pixel)));
+        float pool = depth <= 0.0 ? 0.0 : up * smoothstep(0.12, 0.42, depth + min(depth * 4.0, 1.0)
+            * (0.22 * sin(1.1 * on.x + 2.0 * sin(1.7 * on.y)) + 0.45 * grain(at.xy, 2.0, pixel) + 0.35 * grain(at.xy, 0.5, pixel) + 0.18 * grain(at.xy, 1.0 / 8.0, pixel)));
         own *= mix(1.0, 0.72, pool);
         look.rough = mix(look.rough, 0.05, pool);
         normal = normalize(mix(normal, flat_normal, 0.98 * pool));

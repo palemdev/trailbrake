@@ -14,6 +14,7 @@ mod mirror;
 mod others;
 mod shots;
 mod sides;
+mod wet;
 mod woods;
 mod world;
 

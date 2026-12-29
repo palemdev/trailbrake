@@ -120,6 +120,9 @@ void main() {
             }
         }
         if (KIND == 0 && frame.wet.x > 0.0) {
+            if (kind == TB_MATERIAL_RUBBER && on_sheet.y > 0.0) {
+                cut_tread(on_sheet, pixel_on, own, look);
+            }
             moisten(kind, at, on_sheet, flat_normal, pixel, own, normal, look);
         }
         float open = clamp(colour.a, 0.0, 1.0) * beside_cars(place, normal);

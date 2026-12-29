@@ -30,6 +30,7 @@ mod site;
 mod sky;
 #[cfg(test)]
 mod tests;
+mod tread;
 mod water;
 mod wheel;
 mod woods;
@@ -53,6 +54,7 @@ pub use car::{generated, lit, plain, usual, CarShapes, Livery, Part, Places, FRO
 pub use dash::{Display, Sign};
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
+pub use tread::with_tread;
 pub use water::Pool;
 pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};

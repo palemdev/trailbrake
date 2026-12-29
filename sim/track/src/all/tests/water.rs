@@ -97,3 +97,23 @@ fn a_pool_that_makes_no_sense_is_refused() {
         assert!(error.message.contains(what), "{error}");
     }
 }
+
+/// The picture draws them as ellipses from this list. Where it has one, a wheel has to feel it, and just as deep.
+#[test]
+fn the_list_of_pools_is_what_the_wheels_feel() {
+    for weather in Weather::ALL {
+        let track = wet(weather);
+        let pools = track.parts().wetness.pools_in(weather);
+        assert!(pools.len() == if weather.is_wet() { 2 } else { 0 });
+        for pool in pools {
+            let (half, width) = (0.5 * pool.range.reach, 0.5 * pool.width);
+            for i in 0..200 {
+                let (along, left) = ((i % 21) as f64 / 10.0 - 1.0, (i % 17) as f64 / 8.0 - 1.0);
+                let deep = pool.depth * (1.0 - along * along - left * left).max(0.0).powi(2);
+                let distance = (pool.range.from + half + along * half).rem_euclid(track.info().length);
+                let felt = surface(&track, distance, pool.offset + left * width).water - weather.water();
+                assert!((felt - deep).abs() < 1e-3, "{weather:?}: {felt} and not {deep}");
+            }
+        }
+    }
+}

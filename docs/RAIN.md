@@ -1,6 +1,6 @@
 # Rain
 
-Status: a plan of 2026-12-28, which the owner asked for. Step 1 is being built. It rests on a throwaway trial that drove laps, races, stops and the steering help on a wet road, and drew and measured the picture. One independent reviewer has read it, and their findings are worked in. The owner took the first three decisions in section 8 that day. The other four stand as recommended.
+Status: a plan of 2026-12-28, which the owner asked for. Steps 1 and 2 are built on the branch `rain` since 2026-12-29, and wait for the owner's drive: they wanted to see the rain before they judge its grip. It rests on a throwaway trial that drove laps, races, stops and the steering help on a wet road, and drew and measured the picture. One independent reviewer has read it, and their findings are worked in. The owner took the first three decisions in section 8 that day. The other four stand as recommended.
 
 ## Overview
 
@@ -189,7 +189,7 @@ One line in `server.txt`: `weather = rain`. A missing line means dry. The game s
 | Part | Where |
 |---|---|
 | Water | `types` gets `Weather`, and `Surface` a depth of water in mm. The track gives it for each place, from the weather and its pools. The weather belongs to the road and not to `sim::State`, and a recording names it at its beginning. |
-| Pools | A new section `[water]` in the track file: place along the lap, place across, length, width and depth. Real water collects where the banking changes sides and where the road dips. The physics and the picture use the same function. The picture gets it as one map from above, as the plan for day and night does for its lamps. It takes up to 4 MB, so step 2 also tries it smaller. |
+| Pools | A new section `[water]` in the track file: place along the lap, place across, length, width and depth. Real water collects where the banking changes sides and where the road dips. The physics and the picture use the same function. The picture gets the eight pools nearest to the eye as the same ellipses, and needs no map: one was planned until step 2 tried this. |
 | Wet grip | `sim/tyre`: a smooth formula of water, speed and tyre, with four numbers for each tyre. It comes within 0.08 of the table above. **Without water it gives exactly 1,** so the dry stays the same to the last bit. It never falls below a floor, or cars would leave a straight without warning. |
 | Rain tyres | A new section in the car's file with those four numbers, the grip and the range of temperature. The roadster gets it for its road tyres. **It may be missing,** since recordings hold the car's file as it was. |
 | What tells laps apart | `[water]` and the new section are left out of the numbers of car and track for dry laps, in `game/laps/head` and in `sim/driver`, so best laps and lines stay valid. Wet laps have both in their numbers. By the same rule, recordings of drives and races, and servers, tell tracks and cars in the dry apart by their files without these sections. That is byte for byte what the files were before the rain, so the rain alone ends no recording and parts no game from its server. The bumps in the road, which came into `main` just before, do both, since they change every lap. |
@@ -228,6 +228,7 @@ Each lands alone, on a branch of its own.
 | **5. Races, third test version** | What the opponents need in pools and in a pack, the touring car's time off the road, the comparison times of the rules, weekends | A quick check, then the owner races. Then the long races once, with every limit as in the dry. |
 | **6. Servers** | `server.txt`, packets, the list of servers, `SERVER.md` | On the made-up net all have the same weather, also who joins late. Then an evening with friends. |
 
+- **What step 2 came to.** An overcast light for each hour of the day, without a sun and so without its shadows. Over a lap of the Falkenbruchring at 1920x1080, an image took the RTX 3080 0.57 ms in the rain and 0.78 ms in the dry. Pools mirror the sky and the trees, but not cars or walls. Another weather needs no new track on the card, so it is there at once.
 - **Step 1 waits for nothing.** Step 2 waits for step 1 of day and night, and step 5 for the new drivers.
 - **Steps 3 and 4 can go side by side.**
 - **Step 4 begins with the cost** of spray that moves, on a weak graphics card too, before anything is built on it.

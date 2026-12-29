@@ -3,6 +3,7 @@
 use math::{clamp, vec3, Quat, Vec3, FORWARD, UP};
 use tb_types::{CarInfo, Draw, Finish, Material, Mesh, Shape, Snapshot, Vertex};
 
+use super::tread::with_tread;
 use super::place::{self, Place};
 use super::dash::Display;
 use super::pose::Pose;
@@ -142,8 +143,8 @@ pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
     let mut shapes = CarShapes {
         pieces: vec![
             (Part::Body, body::shape(car)),
-            (Part::Wheels(FRONT), wheel::shape(&car.front)),
-            (Part::Wheels(REAR), wheel::shape(&car.rear)),
+            (Part::Wheels(FRONT), with_tread(wheel::shape(&car.front), car, &car.front)),
+            (Part::Wheels(REAR), with_tread(wheel::shape(&car.rear), car, &car.rear)),
             (Part::Calipers(FRONT), wheel::caliper(&car.front)),
             (Part::Calipers(REAR), wheel::caliper(&car.rear)),
             (Part::Driver, cabin::driver(car)),

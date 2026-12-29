@@ -15,7 +15,7 @@ use settings::Values;
 use sim::Observer;
 use tb_backend::Backend;
 use scenery::post_for;
-use tb_types::{ControlInput, Graphics, Lap, LapTime, LapTimes, Plane, Quality, Road, Snapshot, TrackPoint};
+use tb_types::{ControlInput, Graphics, Lap, LapTime, LapTimes, Plane, Quality, Road, Snapshot, TrackPoint, Weather};
 use view::{Angle, Ghost, Shot, Tripod};
 
 const SIZE: (u32, u32) = (640, 360);
@@ -58,6 +58,8 @@ pub struct View {
     pub has_three_monitors: bool,
     /// The time of day, unless `--hour` gives another one.
     pub hour: f64,
+    /// The same for `--weather`. Only the picture has it: the car stands on a dry road.
+    pub weather: Weather,
 }
 
 /// In m along the centreline, and to its left.
@@ -104,6 +106,7 @@ fn still(name: &'static str) -> View {
         is_made_up: false,
         has_three_monitors: false,
         hour: view::AFTERNOON,
+        weather: Weather::Dry,
     }
 }
 
@@ -216,6 +219,15 @@ fn views() -> Vec<View> {
             camera: beside(vec3(4.2, 2.6, 0.8), vec3(0.2, 0.0, 0.05), 40.0),
             ghost: at(0.6, 1.9),
             ..still("ghost_near")
+        },
+        // A pool on the driver's way, and the wet road around it.
+        View { place: at(1899.0, 0.0), camera: Eye::Game(Angle::Bonnet), weather: Weather::Rain, ..still("wet") },
+        // Another from above its edge, as it dries.
+        View {
+            place: at(3068.0, -2.0),
+            camera: beside(vec3(-4.0, 1.0, 1.4), vec3(4.0, 2.0, -0.4), 55.0),
+            weather: Weather::Damp,
+            ..still("pool")
         },
         View { place: at(700.0, 0.0), jump: Some((0.9, 0.1)), speed: 40.0, ..still("jump") },
         View {
@@ -406,6 +418,7 @@ pub fn draw_all(
         }
         let latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
         stage.painter.hour = options.hour.unwrap_or(view.hour);
+        stage.painter.weather = if options.has_weather { options.weather } else { view.weather };
         stage.set.resize(if view.has_three_monitors { WIDE } else { size });
         let is_close = matches!(view.camera, Eye::Display);
         stage.set.race = if is_close { Race { rival: Some(Rival::Best), gap: Some(-345.0), sector: None } } else { Race::NONE };

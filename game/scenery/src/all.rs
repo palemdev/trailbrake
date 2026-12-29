@@ -47,7 +47,9 @@ pub struct Piece {
     pub origin: Vec3,
     /// No point of the shape is further from the origin than this, in m.
     pub radius: f64,
-    /// Whether it throws a shadow. The ground doesn't, since the sun reaches all its slopes.
+    /// The cosine of the angle of its steepest triangle: 1 if all of it is level.
+    pub level: f64,
+    /// Whether it throws a shadow at any hour. The ground does so only while the sun is lower than its slopes.
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,

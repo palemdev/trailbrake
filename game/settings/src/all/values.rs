@@ -1,5 +1,6 @@
 //! What is set.
 
+use super::hours;
 use super::table::{Setting, COUNT};
 use input::Controls;
 use tb_types::{Graphics, Quality};
@@ -45,6 +46,11 @@ impl Values {
 
     pub fn has_three_monitors(&self) -> bool {
         self.choice(Setting::Monitors) == 1
+    }
+
+    /// The time of day, from 0 to 24.
+    pub fn hour(&self) -> f64 {
+        hours::hour_of(self.choice(Setting::Hour))
     }
 
     pub fn graphics(&self) -> Graphics {

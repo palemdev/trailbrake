@@ -79,6 +79,10 @@ step() {
             tools/merge --test
             # That tools/cleanup-merged removes only clean, merged worktrees and test versions.
             tools/cleanup-merged --test
+            # That tools/stock_build.py's LRU cache eviction keeps fresh artifacts and stays bounded.
+            python3 tools/stock_build.py --test-gc
+            # That tools/check_races's input hash, stamp and parallel long-race handling work.
+            tools/check_races --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;

@@ -3,15 +3,211 @@
 #   check_races PROGRAM [CAR]...         all of it, which takes many minutes on all cores
 #   check_races PROGRAM --few [CAR]...   four races, for ci.sh and tools/macos/check
 #   check_races PROGRAM --rules [CAR]... all of it with the rules of docs/RACE-RULES.md on, and whether slow ones let a leader by
+#   check_races --hash                   deterministic SHA-256 of all simulation/car/track inputs that affect races
+#   check_races --check-stamp [--rules]  exit 0 if full check_races already passed for the current input hash, else 1
+#   check_races --write-stamp [--rules]  record that full check_races passed for the current input hash
+#   check_races --test                   run fast self-tests for hashing, stamps and parallel sub-check handling
 # PROGRAM is simlab/race: bazel-bin/simlab/race/races, or sim/target/races from stock Rust. CAR is a file's name in
 # content/cars without its ending, on the Falkenbruchring, or CAR@TRACK with a file's name in content/tracks. Without one, it
 # takes every car on every track that has a line with it, and --few only the roadster on the Falkenbruchring. The seeds are
 # fixed, so equal programs give equal races.
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n '2,9s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+script_path=$(realpath "$0")
+top=$(dirname "$(dirname "$script_path")")
+
+race_stamp_py() {
+    python3 -I - "$@" <<'PY'
+import hashlib, json, os, subprocess, sys, time
+from pathlib import Path
+
+# Strict superset of //simlab/race:races dependencies (per tools/check_packages.py) plus car/track data and check_races.
+INPUT_PATHS = ("sim", "simlab", "content/cars", "content/tracks", "types", "text", "tools/check_races")
+
+
+def compute_hash(top):
+    res = subprocess.run(
+        ["git", "-C", str(top), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *INPUT_PATHS],
+        check=True, stdout=subprocess.PIPE,
+    )
+    digest = hashlib.sha256()
+    files = sorted({os.fsdecode(p) for p in res.stdout.split(b"\0") if p})
+    for rel in files:
+        p = top / rel
+        if not p.is_file():
+            continue
+        digest.update(rel.encode() + b"\0")
+        with open(p, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                digest.update(chunk)
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def stamp_path():
+    env = os.environ.get("TRAILBRAKE_RACES_STAMP")
+    return Path(env) if env else (Path.home() / ".cache/trailbrake/races-passed.json")
+
+
+def load_stamps(path):
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_stamp(top, mode):
+    h = compute_hash(top)
+    commit = subprocess.run(["git", "-C", str(top), "rev-parse", "--short", "HEAD"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    path = stamp_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = load_stamps(path)
+    data[f"{mode}:{h}"] = {"hash": h, "mode": mode, "commit": commit, "when": time.strftime("%Y-%m-%d %H:%M:%S")}
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+    print(f"check_races: stamped {mode} pass for {commit} ({h[:12]})")
+
+
+def check_stamp(top, mode):
+    h = compute_hash(top)
+    entry = load_stamps(stamp_path()).get(f"{mode}:{h}")
+    if entry:
+        print(f"check_races: {mode} inputs unchanged since passing run on {entry.get('commit', '?')} ({h[:12]}, {entry.get('when', '?')})")
+        return 0
+    print(f"check_races: no passing {mode} stamp for {h[:12]}")
+    return 1
+
+
+cmd, top_s = sys.argv[1], sys.argv[2]
+mode = sys.argv[3] if len(sys.argv) > 3 else "plain"
+top = Path(top_s)
+if cmd == "hash":
+    print(compute_hash(top))
+elif cmd == "write":
+    save_stamp(top, mode)
+elif cmd == "check":
+    sys.exit(check_stamp(top, mode))
+else:
+    sys.exit(2)
+PY
+}
+
+self_test() {
+    python3 -I - "$script_path" <<'PY'
+import os, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+script = Path(sys.argv[1])
+env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "TRAILBRAKE_RACES_"))}
+
+with tempfile.TemporaryDirectory(prefix="check-races-test-") as tmp:
+    root = Path(tmp)
+    repo = root / "repo"
+    (repo / "tools").mkdir(parents=True)
+    (repo / "sim/driver").mkdir(parents=True)
+    (repo / "simlab/garage").mkdir(parents=True)
+    (repo / "content/cars").mkdir(parents=True)
+    (repo / "content/tracks").mkdir(parents=True)
+    (repo / "game/hud").mkdir(parents=True)
+    shutil.copy2(script, repo / "tools/check_races")
+    (repo / "tools/check_races").chmod(0o755)
+    (repo / "sim/driver/a.rs").write_text("v1\n")
+    (repo / "simlab/garage/g.rs").write_text("g1\n")
+    (repo / "content/cars/roadster.car").write_text("c1\n")
+    (repo / "content/tracks/falkenbruch.roadster.line").write_text("l1\n")
+    (repo / "game/hud/h.rs").write_text("h1\n")
+
+    def run(cmd, check=True):
+        return subprocess.run(cmd, cwd=repo, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=check)
+
+    run(["git", "init", "-q", "-b", "main"])
+    run(["git", "config", "user.name", "test"])
+    run(["git", "config", "user.email", "test@example.invalid"])
+    run(["git", "add", "."])
+    run(["git", "commit", "-qm", "init"])
+
+    stamp = root / "stamp.json"
+    env["TRAILBRAKE_RACES_STAMP"] = str(stamp)
+    cr = str(repo / "tools/check_races")
+
+    # 1. Hash stability & sensitivity: game/hud edit keeps hash identical; simlab/garage edit changes hash.
+    h1 = run([cr, "--hash"]).stdout.strip()
+    assert len(h1) == 64
+    (repo / "game/hud/h.rs").write_text("h2\n")
+    assert run([cr, "--hash"]).stdout.strip() == h1, "unrelated game/hud edit changed race input hash"
+    (repo / "simlab/garage/g.rs").write_text("g2\n")
+    h2 = run([cr, "--hash"]).stdout.strip()
+    assert h2 != h1, "simlab/garage edit did not change race input hash"
+    (repo / "simlab/garage/g.rs").write_text("g1\n")
+    (repo / "game/hud/h.rs").write_text("h1\n")
+
+    # 2. Stamp check -> write -> check -> invalidate on sim edit.
+    assert run([cr, "--check-stamp"], check=False).returncode == 1
+    assert run([cr, "--write-stamp"]).returncode == 0
+    assert run([cr, "--check-stamp"], check=False).returncode == 0
+    assert run([cr, "--check-stamp", "--rules"], check=False).returncode == 1
+    (repo / "sim/driver/a.rs").write_text("v2\n")
+    assert run([cr, "--check-stamp"], check=False).returncode == 1
+    (repo / "sim/driver/a.rs").write_text("v1\n")
+
+    # 3. Full run with mock races auto-stamps on pass and catches background limits-1-20-301 failure.
+    stamp.unlink(missing_ok=True)
+    mock = root / "mock-races"
+    mock.write_text(
+        "#!/bin/bash\n"
+        "echo \"MOCK: $*\"\n"
+        "if [ \"${FAIL_LONG:-0}\" = 1 ] && [[ \"$*\" == *\"limits 1 20 301\"* ]]; then echo 'long race failed'; exit 1; fi\n"
+    )
+    mock.chmod(0o755)
+    out = run([cr, str(mock)]).stdout
+    assert "MOCK: car roadster limits 1 20 301" in out, out
+    assert run([cr, "--check-stamp"], check=False).returncode == 0, "full pass did not write stamp"
+
+    # Failing background limits 1 20 301 must fail check_races and NOT write a stamp.
+    stamp.unlink(missing_ok=True)
+    env["FAIL_LONG"] = "1"
+    bad = run([cr, str(mock)], check=False)
+    assert bad.returncode != 0 and "long race failed" in bad.stdout, bad.stdout
+    assert run([cr, "--check-stamp"], check=False).returncode == 1, "failed run wrote stamp"
+
+print("check_races --test: all assertions passed")
+PY
+}
+
+case "${1:-}" in
+    --hash)
+        [ $# = 1 ] || { echo "check_races: --hash takes no extra arguments" >&2; exit 2; }
+        race_stamp_py hash "$top"
+        exit
+        ;;
+    --check-stamp)
+        mode=plain
+        if [ "${2:-}" = --rules ]; then mode=rules; [ $# = 2 ] || exit 2; else [ $# = 1 ] || exit 2; fi
+        race_stamp_py check "$top" "$mode"
+        exit
+        ;;
+    --write-stamp)
+        mode=plain
+        if [ "${2:-}" = --rules ]; then mode=rules; [ $# = 2 ] || exit 2; else [ $# = 1 ] || exit 2; fi
+        race_stamp_py write "$top" "$mode"
+        exit
+        ;;
+    --test)
+        [ $# = 1 ] || exit 2
+        self_test
+        exit
+        ;;
+    -h | --help)
+        sed -n '2,13s/^# \{0,1\}//p' "$0"
+        exit 0
+        ;;
+esac
+
 program=$(realpath "$1")
 shift
-cd "$(dirname "$0")/.."
+cd "$top"
 if [ "${1:-}" = --few ]; then
     shift
     for car in "${@:-roadster}"; do
@@ -21,27 +217,56 @@ if [ "${1:-}" = --few ]; then
     exit
 fi
 rules=
+mode=plain
 if [ "${1:-}" = --rules ]; then
     shift
     rules=with-rules
+    mode=rules
     [ "${1:-}" != --few ] || { echo "check_races: --few is without --rules" >&2; exit 2; }
 fi
-lines=(content/tracks/*.line)
-[ $# -gt 0 ] || set -- $(printf '%s\n' "${lines[@]}" | sed 's/.*\/\(.*\)\.\(.*\)\.line/\2@\1/; s/@falkenbruch$//')
+is_full_default=0
+if [ $# = 0 ]; then
+    is_full_default=1
+    lines=(content/tracks/*.line)
+    set -- $(printf '%s\n' "${lines[@]}" | sed 's/.*\/\(.*\)\.\(.*\)\.line/\2@\1/; s/@falkenbruch$//')
+fi
+
+long_pid=
+long_log=
+cleanup_bg() {
+    [ -z "$long_pid" ] || { kill "$long_pid" 2> /dev/null; wait "$long_pid" 2> /dev/null; } || true
+    [ -z "$long_log" ] || rm -f "$long_log"
+}
+trap cleanup_bg EXIT
+
 failed=
 for car in "$@"; do
     echo "== $car"
-    "$program" car "$car" $rules starts 100 || failed+=" $car"
+    car_failed=0
+    # `limits 1 20 301` simulates a single 20-lap race on one CPU thread; overlap it with the multi-threaded checks.
+    long_log=$(mktemp)
+    "$program" car "$car" $rules limits 1 20 301 > "$long_log" 2>&1 &
+    long_pid=$!
+
+    "$program" car "$car" $rules starts 100 || car_failed=1
     # With the rules on, the others drive through most of the cars of `rude` and `pileup`, so they would find nothing.
-    [ -n "$rules" ] || "$program" car "$car" rude || failed+=" $car"
-    [ -n "$rules" ] || "$program" car "$car" strangers || failed+=" $car"
+    [ -n "$rules" ] || "$program" car "$car" rude || car_failed=1
+    [ -n "$rules" ] || "$program" car "$car" strangers || car_failed=1
     # Only in a street can cars across the road let nobody past.
-    [ -n "$rules" ] || [ "${car#*@}" != moewenkai ] || "$program" car "$car" pileup || failed+=" $car"
-    "$program" car "$car" $rules chase 50 || failed+=" $car"
+    [ -n "$rules" ] || [ "${car#*@}" != moewenkai ] || "$program" car "$car" pileup || car_failed=1
+    "$program" car "$car" $rules chase 50 || car_failed=1
     # What happens once in hundreds of races would break a limit by chance with one seed and not with another one.
-    "$program" car "$car" $rules limits 50 5 101 201 501 || failed+=" $car"
-    "$program" car "$car" $rules limits 1 20 301 || failed+=" $car"
-    [ -z "$rules" ] || "$program" car "$car" $rules lapping || failed+=" $car"
+    "$program" car "$car" $rules limits 50 5 101 201 501 || car_failed=1
+    wait "$long_pid" || car_failed=1
+    long_pid=
+    cat "$long_log"
+    rm -f "$long_log"
+    long_log=
+    [ -z "$rules" ] || "$program" car "$car" $rules lapping || car_failed=1
+    [ "$car_failed" = 0 ] || failed+=" $car"
 done
 [ -z "$failed" ] || { echo "the opponents broke a limit with:$failed" >&2; exit 1; }
 echo "the opponents keep all limits with: $*"
+if [ "$is_full_default" = 1 ] && [ -z "$(git status --porcelain 2> /dev/null)" ]; then
+    race_stamp_py write "$top" "$mode"
+fi

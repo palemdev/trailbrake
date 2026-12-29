@@ -1,6 +1,6 @@
 # A track like a photo: the first two corners
 
-Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. Step 1 is being made. No independent reviewer has read the plan yet.
+Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and wait for the owner's judgement. No independent reviewer has read the plan yet.
 
 ## Overview
 
@@ -160,6 +160,7 @@ With twelve cars around, 5.5 ms are the limit, which still gives 144 images a se
 | **5. What stands there** | Rails, fences, tyres, boards, the marshals' post, sawmill, reeds, and last the pond | **Second drive** | Large, in many small parts |
 | **6. Tune and compare** | The game's pictures beside the target pictures, all limits measured, a short film | **Go on, and how far?** See section 8. | Small |
 
+- **The pictures of step 1** are in `~/.cache/trailbrake/photo-track/target`, each also below the game's own picture from the same place (`pair_A.jpg` to `pair_D.jpg`). `blender/draw ABCD 100 160 FOLDER` beside them draws them again, in about two and a half minutes. They show the forest, the sawmill, worn kerbs and tyre walls with belts, but not yet the pond or the marshals. The forest hides the grandstand that one sees from Weiher today.
 - **Steps 3, 4 and 5** make assets that don't depend on each other, so they can run side by side after step 2.
 - **All of it stays on its branch** until the last decision. `main` gets only this plan.
 - **If only half gets done,** 1 to 3 already show road, light and verge, which fill most of the driver's view.

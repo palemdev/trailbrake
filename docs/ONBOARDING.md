@@ -1,6 +1,6 @@
 # The first ten minutes
 
-Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built on the branch `onboarding` and wait for the owner's drive.
+Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built, and the owner approved both on 2026-12-29.
 
 ## Overview
 

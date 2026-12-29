@@ -282,6 +282,7 @@ float beside_cars(vec3 place, vec3 normal) {
 // Of each lamp of a car: from the middle of its underside, in m.
 const vec3 HEADLAMP = vec3(1.95, 0.70, 0.42);
 const float FURTHEST = 240.0;
+const float MOST_LIT = 0.35; // where the afternoon gives about 1
 
 // What a car's lamps throw into a direction: a wide low beam with a flat upper edge, and a narrow one for far ahead. `aside` and
 // `up` are how far it leads away from straight ahead, for each m.
@@ -322,8 +323,9 @@ vec3 lamplight(vec3 place, vec3 normal, float back) {
                 bright += beam(from.y / ahead, from.z / ahead) * facing / (away + 9.0);
             }
             bright *= frame.lamps[car];
-            // An eye would adapt to a car that stands right in the light, so nothing gets more than by day.
-            sum += bright / (1.0 + bright) * (1.0 - smoothstep(0.6 * FURTHEST, FURTHEST, at.x)) * vec3(1.0, 0.95, 0.86);
+            // Boards and cars face the lamps, and the road hardly does. Without a limit well below daylight, they would seem to
+            // glow by themselves.
+            sum += bright / (1.0 + bright / MOST_LIT) * (1.0 - smoothstep(0.6 * FURTHEST, FURTHEST, at.x)) * vec3(1.0, 0.95, 0.86);
         }
     }
     if (frame.pools.g > 0.0 && (int(frame.detail.w) >> TB_IMAGES_POOLS & 1) != 0) {
@@ -334,6 +336,11 @@ vec3 lamplight(vec3 place, vec3 normal, float back) {
         }
     }
     return sum;
+}
+
+// A colour as it looks in the light of lamps, since eyes see less of it in the dark.
+vec3 by_lamp(vec3 colour) {
+    return mix(vec3(dot(colour, vec3(0.2126, 0.7152, 0.0722))), colour, 0.72);
 }
 
 // How much more than others a material throws back to the lamps.
@@ -387,7 +394,7 @@ vec3 lit(Surface s) {
 // Leaves and bark, of which many lie behind each other: one sample of the shadows, and nothing is mirrored.
 vec3 lit_leaf(vec3 place, vec3 normal, vec3 colour, float open) {
     float to_sun = dot(normal, frame.sun.xyz);
-    return colour * (frame.sunlight.rgb * (max(to_sun, 0.0) * sunny(place, normal, to_sun, 1)) + around(normal) * open + lamplight(place, normal, 1.0));
+    return colour * (frame.sunlight.rgb * (max(to_sun, 0.0) * sunny(place, normal, to_sun, 1)) + around(normal) * open) + by_lamp(colour) * lamplight(place, normal, 1.0);
 }
 
 // A thin pane. Its alpha says how much of what is behind it is gone, and its colour is what comes instead: the sky and the

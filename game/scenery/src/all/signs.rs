@@ -210,7 +210,7 @@ fn mast_posts(track: &Parts, scene: &Scene) -> Vec<Post> {
 pub(super) fn lights(track: &Parts, scene: &Scene) -> Vec<Lamp> {
     let light = |post: &Post| {
         let middle = post.point(0.0, -11.0, 0.0);
-        Lamp { x: middle.x, y: middle.y, height: HIGH - 2.0, power: 34.0 }
+        Lamp { x: middle.x, y: middle.y, height: HIGH - 2.0, power: 11.0 }
     };
     mast_posts(track, scene).iter().map(light).collect()
 }

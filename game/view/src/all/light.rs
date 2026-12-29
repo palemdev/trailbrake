@@ -34,8 +34,8 @@ pub struct Pools {
 }
 
 /// Of headlamps in the darkest night, as `lamplight` in light.glsl takes it, and of white in `Images::Pools`.
-const HEADLAMPS: f64 = 4500.0;
-const POOLS: f64 = 4.0;
+const HEADLAMPS: f64 = 6000.0;
+const POOLS: f64 = 2.4;
 
 /// Some light always comes from the sides.
 const MOST_HIDDEN: f32 = 0.92;

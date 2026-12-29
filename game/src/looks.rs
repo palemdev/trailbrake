@@ -254,9 +254,9 @@ fn views() -> Vec<View> {
             has_three_monitors: true,
             ..still("three")
         },
-        // Lamps and gauges, stars, and the light of the next cars, two of them in the mirror.
+        // Below two floodlights: lamps and gauges, stars, and the light of the next cars, two of them in the mirror.
         View {
-            place: at(140.0, -2.4),
+            place: at(200.0, -2.4),
             camera: Eye::Game(Angle::Cockpit),
             speed: 20.0,
             others: &FEW,

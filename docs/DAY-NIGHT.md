@@ -246,7 +246,8 @@ RTX 3080, 1920x1080, Medium, `--measure`, alone on the card, in ms. Where there 
 
 The times of the graphics card are still to be measured: other programs used it too.
 
-- **The first headlamps were too short, and cars ahead shone like lamps themselves.** Now each car has a wide low beam and a narrow one for far ahead, which reach 240 m, and nothing gets brighter from them than by day.
+- **The first headlamps were too short, and cars ahead shone like lamps themselves.** Now each car has a wide low beam and a narrow one for far ahead, which reach 240 m, and nothing gets more than about a third of daylight from them.
+- **The floodlights were first far too bright,** more than daylight. The owner saw it: colours looked bright and mirrored. They have a fifth of that now, colours in the light of lamps are paler, and a test in `game/scenery` holds the limit.
 - **The way between the lamps** shows by the outlines against the sky, which is a little brighter than in reality, and by white lines and kerbs, which throw more of the headlamps' light back.
 - **At dusk** one sees the whole track without lamps, and they are on already.
 - **A car behind lights the road ahead of the player,** but never the inside of the car that one sits in. Without that rule, its light came through the seats onto the dashboard.

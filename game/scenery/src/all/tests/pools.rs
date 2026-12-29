@@ -34,13 +34,16 @@ fn a_lamp_lights_the_ground_around_it() {
 /// Whatever shines has light around it.
 #[test]
 fn the_light_is_where_the_lanterns_are() {
-    for (text, scene, least) in [
-        (include_str!("falkenbruch.track"), include_str!("falkenbruch.scene"), 0.02),
-        (include_str!("moewenkai.track"), include_str!("moewenkai.scene"), 0.2),
+    for (text, scene, least, most) in [
+        (include_str!("falkenbruch.track"), include_str!("falkenbruch.scene"), 0.02, 0.3),
+        (include_str!("moewenkai.track"), include_str!("moewenkai.scene"), 0.2, 0.4),
     ] {
         let track = parse_track(text).unwrap();
         let mut scene = read_scene(scene, track.info().length).unwrap();
         let pools = pools(&track, &scene).unwrap();
+        // Under a lamp it must stay well below daylight, or all that stands there looks as if it shone by itself.
+        let root = *pools.bytes.iter().max().unwrap() as f64 / 255.0;
+        assert!(root * root < most, "{}", root * root);
         let mut pieces = Vec::new();
         signs::masts(&track.parts(), &scene, &mut pieces);
         harbour::lamps(&track.parts(), &scene, &mut pieces);

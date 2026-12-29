@@ -11,6 +11,13 @@ CELL, MARGIN, MOST_CELLS = 16.0, 260.0, 200.0
 RUN, USED = 15.0, 0.85
 # Between the places whose heights make the land.
 SAMPLE = 8.0
+# From the first lean on, the land knows of the edges, and beyond the second one as well as of the road. It has their heights
+# so far beside the asphalt, in m.
+BANKED = math.sin(math.radians(7)), math.sin(math.radians(10))
+BESIDE = 7.0, 19.0, 31.0
+# The road's slope goes on beside it and gets level after so many m: slowly behind the raised edge, where a car would take off
+# otherwise, and soon behind the lower one.
+RAISED, LOWERED = 31.0, 10.0
 # How far the narrowest place counts before and after it, in m.
 REACH = 20.0
 
@@ -34,6 +41,7 @@ class Ground:
         # Only the heights that are asked for are worked out.
         self.nodes = {}
         self.runs = self._runs()
+        self.edges = self._edges()
 
     def _runs(self):
         """For each side and station, how far the road's shape goes over into the land's."""
@@ -50,6 +58,31 @@ class Ground:
             result[side] = values
         return result
 
+    def _edges(self):
+        """Rows of x, y, height and weight beside the road where it leans a lot."""
+        circuit = self.circuit
+        rooms, n = circuit.rooms(), len(circuit.stations)
+        count = len(self.samples)
+        result = []
+        for i, (_, _, height) in enumerate(self.samples):
+            s = i * circuit.length / count
+            width, lean = circuit.profile.at(s)
+            weight = smooth(max(0.0, min(1.0, (abs(math.sin(lean)) - BANKED[0]) / (BANKED[1] - BANKED[0]))))
+            if not weight:
+                continue
+            place = round(i * n / count) % n
+            # As seen from above, the road is a little narrower than along its surface.
+            half = 0.5 * width * math.cos(lean)
+            for side in (LEFT, RIGHT):
+                rise = side * math.tan(lean)
+                level = RAISED if rise > 0 else LOWERED
+                for beside in BESIDE:
+                    offset, past = half + beside, min(beside, level)
+                    if offset <= USED * rooms[place][side]:
+                        x, y = circuit.line.beside(s, side * offset)
+                        result.append((x, y, height + rise * (half + past * (1 - 0.5 * past / level)), weight))
+        return result
+
     def _node(self, column, row):
         height = self.nodes.get((column, row))
         if height is None:
@@ -57,6 +90,10 @@ class Ground:
             total = weights = 0.0
             for sx, sy, z in self.samples:
                 near = 1 / ((x - sx) ** 2 + (y - sy) ** 2 + 100) ** 2
+                total += near * z
+                weights += near
+            for sx, sy, z, weight in self.edges:
+                near = weight / ((x - sx) ** 2 + (y - sy) ** 2 + 100) ** 2
                 total += near * z
                 weights += near
             outside = [max(a - p, p - b, 0.0) for p, a, b in zip((x, y), self.low, self.high)]

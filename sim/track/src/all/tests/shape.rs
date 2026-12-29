@@ -120,6 +120,37 @@ fn the_ground_is_smooth_between_two_stretches() {
     check_smoothness(&parse_track(&hairpins(24.0, "")).unwrap(), vec3(-40.0, -30.0, 0.0), vec3(340.0, 60.0, 0.0), 5);
 }
 
+/// The oval, whose first bend leans to the left by the angle with this sine.
+fn leaning(lean: f64) -> Track {
+    parse_track(&OVAL.replace("6, 6, -0.10", &format!("6, 6, {}", -lean))).unwrap()
+}
+
+#[test]
+fn behind_the_raised_edge_of_a_steep_bend_the_ground_stays_up() {
+    let track = leaning(0.26);
+    for distance in [220.0, 240.0, 280.0, 320.0, 340.0] {
+        let edge = ground(&track, distance, -6.0).point.z;
+        assert!(edge > 1.0);
+        // Up to where the walls of such a bend are.
+        for beside in 1..=30 {
+            let height = ground(&track, distance, -6.0 - beside as f64).point.z;
+            assert!(height > edge && height < edge + 4.0, "{distance} {beside}: {height} {edge}");
+        }
+    }
+    // Not around the bend's centre, from which all of it is as near.
+    check_smoothness(&track, vec3(150.0, -60.0, 0.0), vec3(350.0, 20.0, 0.0), 11);
+}
+
+#[test]
+fn a_bend_that_leans_a_little_leaves_the_land_as_it_is() {
+    let (level, little, steep) = (leaning(0.0), leaning(0.11), leaning(0.26));
+    let height = |track: &Track, distance: f64| track.ground(beside(&level, distance, -35.0), &mut Segment::UNKNOWN.clone()).point.z;
+    for distance in [180.0, 230.0, 280.0, 330.0] {
+        assert!(is_near(height(&level, distance), height(&little, distance), 1e-9));
+    }
+    assert!(height(&steep, 280.0) > height(&level, 280.0) + 1.0);
+}
+
 /// Right at the joints of the segments, from both sides.
 #[test]
 fn segments_join_up() {

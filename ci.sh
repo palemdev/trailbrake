@@ -85,6 +85,10 @@ step() {
             tools/check_races --test
             # That tools/rbuild's queue fast-lane priority and anti-starvation aging work.
             tools/rbuild --test
+            # That tools/simrun pauses on timing-checks.lock and ignores non-timing GPU locks.
+            tools/simrun --test
+            # That game/check/run.py holds timing-checks.lock on standalone # Alone: checks without self-deadlocking.
+            python3 game/check/run.py --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;

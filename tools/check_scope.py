@@ -36,14 +36,16 @@ NON_CI_TOOL_PREFIXES = (
     "website/",
 )
 # Pure game-side and leaf agent packages that no sim/, simlab/, net/, server/, or backend/ crate depends on (enforced
-# by tools/check_packages.py). Explicitly excludes game/wheel/ (used by simlab/wheel), game/input/ (ci.sh `input` &
-# `conditions`), game/store/ (ci.sh `store`), and game/model/ (ci.sh `model`).
+# by tools/check_packages.py, except game/wheel/desk/ which is currently only depended on by game/BUILD.bazel).
+# Explicitly excludes game/wheel/ (used by simlab/wheel), game/input/ (ci.sh `input` & `conditions`),
+# game/store/ (ci.sh `store`), and game/model/ (ci.sh `model`).
 GAME_UI_FILES = {
     "game/BUILD.bazel",
     "game/hands.c",
     "game/ring.sh",
     "game/online.py",
     "game/stock-crates.txt",
+    "tools/windows/README.txt",
 }
 GAME_UI_PREFIXES = (
     "agent/",
@@ -65,6 +67,7 @@ GAME_UI_PREFIXES = (
     "game/telling/",
     "game/training/",
     "game/weekend/",
+    "game/wheel/desk/",
     "game/moment/",
     "game/view/",
     "game/scenery/",
@@ -94,7 +97,11 @@ def is_non_ci_tool(path):
 
 
 def is_game_ui(path):
-    return path in GAME_UI_FILES or path.startswith(GAME_UI_PREFIXES)
+    return (
+        path in GAME_UI_FILES
+        or path.startswith(GAME_UI_PREFIXES)
+        or (path.startswith("content/tracks/") and path.endswith(".scene"))
+    )
 
 
 def is_backend(path):
@@ -213,6 +220,10 @@ def self_test():
     assert r["mode"] == "game-only" and r["ci_steps"] == ["files", "build", "tests", "windows"] and r["run_game"]
     r = classify(["game/stock-crates.txt", "tools/check_packages.py", "game/day/src/all.rs", "game/training/src/all.rs"])
     assert r["mode"] == "game-only" and r["ci_steps"] == ["files", "build", "tests", "windows"] and r["run_game"]
+    r = classify(["content/tracks/moewenkai.scene", "game/scenery/src/all.rs", "docs/NEWS.md"])
+    assert r["mode"] == "game-only" and r["ci_steps"] == ["files", "build", "tests", "windows"] and r["run_game"]
+    r = classify(["game/wheel/desk/src/all/page.rs", "tools/windows/README.txt", "README.md"])
+    assert r["mode"] == "game-only" and r["ci_steps"] == ["files", "build", "tests", "windows"] and r["run_game"]
     r = classify(["tools/cleanup-merged"])
     assert r["mode"] == "tools-only" and r["ci_steps"] == ["files"] and not r["run_game"]
     r = classify(["backend/shaders/light.glsl", "backend/src/gfx_render.c", "game/view/src/all.rs"])
@@ -233,6 +244,8 @@ def self_test():
     for path in (
         "sim/sim/src/all.rs",
         "content/cars/roadster.car",
+        "content/tracks/moewenkai.track",
+        "content/tracks/moewenkai.roadster.line",
         "types/src/all.rs",
         "game/wheel/src/all.rs",
         "game/input/src/all.rs",
@@ -244,6 +257,7 @@ def self_test():
         "tools/openxr",
         "tools/server/pack",
         "LICENSE",
+        ".gitattributes",
         "docs/SERVER.md",
         "ci.sh",
         ".bazelrc",

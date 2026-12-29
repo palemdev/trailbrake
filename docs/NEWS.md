@@ -6,7 +6,8 @@ Each release has a section here, the newest first, written for the people who te
 
 - **Race weekends against the computer:** practice, qualifying and the race, on the start screen under "Race". Practise for as long as you like. Then two laps count, and the better one decides where you start. A lap that you give up is gone.
 - **Your opponents really drive their laps too,** out of your sight, and you see their times come in. You can skip practice and qualifying, but without a lap you start last.
-- **Change the setup** between qualifying and the race if you like, and race again from the same grid. Servers have no race weekends yet.
+- **Change the setup** between qualifying and the race if you like, and race again from the same grid.
+- **Qualifying on servers:** `qualifying_minutes` in `server.txt` adds it between practice and the race. All drive at once, but nobody can hit another car, and the best lap sets the grid. Without that line, a server stays as it was.
 - **The road isn't smooth any more.** Each track has small bumps in its asphalt, and they differ from place to place: the Falkenbruchring is rough in the forest and smooth in the stadium, the Rabenkamm is a worn mountain road, and the Möwenkai goes from a smooth quay into a rough old town.
 - **A steering wheel lets you feel them.** If it's too much, turn down the strength of the wheel in the settings. Everybody else hears them: the tyres sound rougher on a rougher road.
 - **Choose the time of day** on the start screen: morning, midday, afternoon or evening. Only the light changes, not the grip or the opponents. On a server it is always afternoon.

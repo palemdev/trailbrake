@@ -121,15 +121,16 @@ fn entry(place: u8, random: &mut Random) -> Entry {
 }
 
 fn board(random: &mut Random, count: usize) -> Board {
-    let phases = [Phase::Empty, Phase::Practice, Phase::Countdown, Phase::Race, Phase::Results];
+    let phases = [Phase::Empty, Phase::Practice, Phase::Qualifying, Phase::Countdown, Phase::Race, Phase::Results];
     Board {
         name: String::from("Trailbrake server"),
-        phase: phases[random.below(5) as usize],
+        phase: phases[random.below(6) as usize],
         ends: if random.is_heads() { Some(random.below(1 << 40)) } else { None },
         go_at: random.below(1 << 40),
         laps: random.below(100) as u32,
         has_contact: random.is_heads(),
         has_rules: random.is_heads(),
+        has_qualifying: random.is_heads(),
         casters: random.below(5) as u8,
         players: (0..count).map(|place| entry(place as u8, random)).collect(),
     }

@@ -18,6 +18,8 @@ pub enum Phase {
     Empty,
     /// Everybody drives as they like.
     Practice,
+    /// Everybody drives for a place on the grid, and nobody can touch or tow another one.
+    Qualifying,
     /// The race is about to begin, and setups are fixed.
     Countdown,
     Race,
@@ -118,6 +120,8 @@ pub struct Board {
     pub has_contact: bool,
     /// Whether races have a judge.
     pub has_rules: bool,
+    /// Whether qualifying comes between practice and a race.
+    pub has_qualifying: bool,
     /// How many broadcast, at most `MOST_CASTERS`.
     pub casters: u8,
     /// By the numbers of their places.
@@ -136,7 +140,7 @@ impl Board {
 
     /// Without its version. It is cut into parts by `Parts::cut`.
     pub fn write(&self) -> Vec<u8> {
-        let Board { name, phase, ends, go_at, laps, has_contact, has_rules, casters, players } = self;
+        let Board { name, phase, ends, go_at, laps, has_contact, has_rules, has_qualifying, casters, players } = self;
         let mut to = Writer::new();
         write_text(&mut to, name, MOST_TEXT);
         to.write_u8(match phase {
@@ -145,12 +149,14 @@ impl Board {
             Phase::Countdown => 2,
             Phase::Race => 3,
             Phase::Results => 4,
+            Phase::Qualifying => 5,
         });
         write_count(&mut to, *ends);
         to.write_short_u64(*go_at);
         to.write_short_u64(*laps as u64);
         to.write_bool(*has_contact);
         to.write_bool(*has_rules);
+        to.write_bool(*has_qualifying);
         to.write_u8(*casters);
         to.write_u8(players.len().min(MOST_PLAYERS) as u8);
         for entry in players.iter().take(MOST_PLAYERS) {
@@ -168,6 +174,7 @@ impl Board {
             2 => Phase::Countdown,
             3 => Phase::Race,
             4 => Phase::Results,
+            5 => Phase::Qualifying,
             _ => return None,
         };
         let ends = read_count(&mut from)?;
@@ -175,6 +182,7 @@ impl Board {
         let laps = u32::try_from(from.read_short_u64()?).ok()?;
         let has_contact = from.read_bool()?;
         let has_rules = from.read_bool()?;
+        let has_qualifying = from.read_bool()?;
         let casters = from.read_u8().filter(|count| *count as usize <= MOST_CASTERS)?;
         let count = from.read_u8()? as usize;
         if count > MOST_PLAYERS {
@@ -189,7 +197,7 @@ impl Board {
             players.push(entry);
         }
         from.finish()?;
-        Some(Board { name, phase, ends, go_at, laps, has_contact, has_rules, casters, players })
+        Some(Board { name, phase, ends, go_at, laps, has_contact, has_rules, has_qualifying, casters, players })
     }
 }
 

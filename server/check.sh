@@ -22,7 +22,7 @@ for port in ports:
     port.bind(("::", 0))
 print(*(port.getsockname()[1] for port in ports))')
 read -r port mixed_port <<< "$port"
-settings='[server]\nport = %s\nmost_per_address = 12\nrace_laps = 1\npractice_minutes = 5\nopponents = %s\nmost_casters = 4\ncaster_code = the league 2026\ncar = %s\n'
+settings='[server]\nport = %s\nmost_per_address = 12\nrace_laps = 1\npractice_minutes = 5\nqualifying_minutes = 5\nopponents = %s\nmost_casters = 4\ncaster_code = the league 2026\ncar = %s\n'
 printf "$settings" "$port" no roadster > "$folder/settings"
 printf "$settings" "$mixed_port" yes gt3 > "$folder/mixed-settings"
 
@@ -41,6 +41,7 @@ wait $few || fail "the scripted players among the computer's drivers"
 kill -0 $first 2> /dev/null && kill -0 $second 2> /dev/null || fail "a server has ended"
 ! grep -q panicked "$folder/server.txt" "$folder/mixed-server.txt" || fail "a server had a fault"
 grep -q "the race begins" "$folder/server.txt" && grep -q "the race begins" "$folder/mixed-server.txt" || fail "there was no race"
+grep -q "qualifying begins" "$folder/server.txt" && grep -q "qualifying begins" "$folder/mixed-server.txt" || fail "there was no qualifying"
 kill $first $second
 wait $first $second 2> /dev/null || true
 ! grep -q "the league" "$folder"/*server.txt || fail "the code is in the log"

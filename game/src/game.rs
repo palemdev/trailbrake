@@ -1546,13 +1546,14 @@ impl<'a> Game<'a> {
                 self.players = board.players.iter().map(|entry| (entry.place as usize, entry.name.clone())).collect();
             }
         }
-        // It is for one race only.
-        let is_practice = now.phase() == OnlinePhase::Practice;
+        // It is for one phase only.
+        let is_same = before.as_ref().is_some_and(|before| before.phase() == now.phase());
+        let can_be_ready = is_same && matches!(now.phase(), OnlinePhase::Practice | OnlinePhase::Qualifying);
         let end = match &now.connection {
             Connection::Over(end) if before.as_ref().map(|before| &before.connection) != Some(&now.connection) => Some(end.clone()),
             _ => None,
         };
-        if self.is_ready && !is_practice {
+        if self.is_ready && !can_be_ready {
             self.set_ready(false);
         }
         let Some(end) = end else { return };

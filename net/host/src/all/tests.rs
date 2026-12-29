@@ -9,6 +9,7 @@ mod limits;
 mod liveries;
 mod net;
 mod phases;
+mod qualifying;
 mod rules;
 mod wishes;
 
@@ -59,6 +60,7 @@ fn settings() -> Settings {
         most_players: 12,
         most_per_address: 4,
         practice_minutes: 0,
+        qualifying_minutes: 0,
         race_laps: 1,
         has_contact: true,
         has_rules: true,

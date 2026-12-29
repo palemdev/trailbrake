@@ -118,6 +118,7 @@ fn words_of(note: &Note) -> String {
         Note::Phase(phase) => String::from(match phase {
             Phase::Empty => "nobody is here",
             Phase::Practice => "practice begins",
+            Phase::Qualifying => "qualifying begins",
             Phase::Countdown => "a race is about to begin",
             Phase::Race => "the race begins",
             Phase::Results => "the race is over",

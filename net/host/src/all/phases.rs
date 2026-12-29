@@ -3,7 +3,8 @@
 //! | Phase | Becomes |
 //! |---|---|
 //! | Empty | Practice, with the first player |
-//! | Practice | Countdown, once enough are present and either the time is up or all of them are ready |
+//! | Practice | Qualifying, or the countdown if the server has none, once enough are present and either the time is up or all of them are ready |
+//! | Qualifying | Countdown, once all are ready, or the time is up and every lap that had begun by then is over, but at most 3 minutes later. Practice, if too few are left. |
 //! | Countdown, 10 s | Race. Practice, if too few are left. |
 //! | Race | Results, once it is over for all, 60 s after the first has finished, or at the latest after 5 minutes for each lap |
 //! | Results, 30 s | Practice |
@@ -20,7 +21,7 @@ use racecraft::field_of;
 use tb_types::{ControlInput, DT};
 use wire::{hands_off, Fate, Phase, Ruling, Stage, Wish};
 
-use super::player::Player;
+use super::player::{KeptLap, Player};
 use super::running::{Plan, Running};
 use super::{Host, Leaving, Note};
 
@@ -29,22 +30,30 @@ const COUNTDOWN: u64 = 10_000;
 const RESULTS: u64 = 30_000;
 const MOST_FOR_A_LAP: u64 = 300_000;
 const MINUTE: u64 = 60_000;
+/// For the laps that have begun when the time of qualifying is up.
+const LAST_LAPS: u64 = 180_000;
 /// In microseconds: without a packet for so long, a connection counts as gone, and a place in a race is given up.
 pub(super) const SILENCE: u64 = 5_000_000;
 const PATIENCE: u64 = 60_000_000;
+/// Laps of so many who have lost the connection.
+const MOST_KEPT: usize = 2 * wire::MOST_PLAYERS;
 
 impl Host {
     pub(super) fn enter(&mut self, phase: Phase) {
         self.phase = phase;
         self.since = self.tick;
         self.signs_at = self.now;
+        self.told_from = self.board.version() + 1;
+        if phase != Phase::Countdown {
+            self.kept.clear();
+        }
         self.notes.push(Note::Phase(phase));
         if matches!(phase, Phase::Practice | Phase::Empty) {
             for player in &mut self.players {
                 player.take_if(|player| player.is_computer);
             }
         }
-        if phase != Phase::Practice {
+        if !matches!(phase, Phase::Practice | Phase::Qualifying) {
             return;
         }
         // Everybody begins afresh, those who watched too.
@@ -65,10 +74,25 @@ impl Host {
         }
     }
 
-    /// The tick at which this phase ends by itself.
+    pub(super) fn has_qualifying(&self) -> bool {
+        self.settings.practice_minutes > 0 && self.settings.qualifying_minutes > 0
+    }
+
+    /// The last tick in which a lap may begin that counts for the grid.
+    pub(super) fn last_begin(&self) -> u64 {
+        match self.phase {
+            Phase::Qualifying => self.ends().unwrap_or(u64::MAX),
+            // The times of qualifying are fixed.
+            Phase::Countdown if self.has_qualifying() => 0,
+            _ => u64::MAX,
+        }
+    }
+
+    /// The tick at which this phase ends by itself. Qualifying waits for the last laps then.
     pub(super) fn ends(&self) -> Option<u64> {
         let time = match self.phase {
             Phase::Practice if self.settings.practice_minutes > 0 => self.settings.practice_minutes as u64 * MINUTE,
+            Phase::Qualifying => self.settings.qualifying_minutes as u64 * MINUTE,
             Phase::Countdown => COUNTDOWN,
             Phase::Results => RESULTS,
             _ => return None,
@@ -96,11 +120,21 @@ impl Host {
         }
         let (present, away) = (self.count(Stage::Present), self.count(Stage::Away));
         let is_up = self.ends().is_some_and(|ends| self.tick >= ends);
+        let are_ready = self.people().all(|player| player.is_ready || player.stage != Stage::Present);
         match self.phase {
             Phase::Empty => {}
             Phase::Practice => {
-                let are_ready = self.people().all(|player| player.is_ready || player.stage != Stage::Present);
                 if self.settings.practice_minutes > 0 && present >= self.enough() && (is_up || are_ready) {
+                    self.enter(if self.has_qualifying() { Phase::Qualifying } else { Phase::Countdown });
+                }
+            }
+            Phase::Qualifying => {
+                let ends = self.last_begin();
+                let is_waiting = |player: &Player| !player.is_ready && player.is_on_a_lap_of(ends);
+                let is_over = is_up && (self.tick >= ends + LAST_LAPS || !self.people().any(is_waiting));
+                if present < self.enough() {
+                    self.enter(Phase::Practice);
+                } else if are_ready || is_over {
                     self.enter(Phase::Countdown);
                 }
             }
@@ -358,9 +392,16 @@ impl Host {
         }
     }
 
-    /// The place is free. A car of a race is out.
+    /// The place is free. A car of a race is out. Who has only lost the connection still has their lap of qualifying.
     pub(super) fn remove(&mut self, place: usize, why: Leaving) {
         if let Some(player) = self.players[place].take() {
+            let has_grid = self.phase == Phase::Qualifying || (self.phase == Phase::Countdown && self.has_qualifying());
+            if has_grid && why == Leaving::Silent && player.best.is_some() {
+                if self.kept.len() == MOST_KEPT {
+                    self.kept.remove(0);
+                }
+                self.kept.push(KeptLap { connection: player.connection, setup: player.setup, best: player.best, sectors: player.best_sectors });
+            }
             self.notes.push(Note::Left { place, name: player.name, why });
         }
     }

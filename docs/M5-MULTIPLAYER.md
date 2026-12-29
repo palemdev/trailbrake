@@ -146,7 +146,8 @@ An Away place counts as taken. If a player comes back while the old connection s
 | Phase | What happens | Becomes |
 |---|---|---|
 | Empty | No tick runs, so it takes hardly any computing time | Practice, with the first player |
-| Practice | Everybody drives as they like, and a table shows the best laps | Countdown, once two are present, or one with `opponents`, and either the time is up or all have pressed "Ready" |
+| Practice | Everybody drives as they like, and a table shows the best laps | Qualifying if the server has one, or else Countdown, once two are present, or one with `opponents`, and either the time is up or all have pressed "Ready" |
+| Qualifying | Everybody begins at the start without a lap. All cars are see-through and give no tow, and setups are fixed. | Countdown, once all have pressed "Ready" again, or the time is up and all valid laps that had begun by then are over, at most 3 minutes later. Practice, if fewer than two are left. |
 | Countdown | 10 s. Setups are fixed. Whoever joins now still gets a place on the grid. | Race. Practice, if fewer than two are left. |
 | Race | As in M4: lights, racing, over. Whoever joins now watches. | Results, once all are finished or out, 60 s after the first has finished, or at the latest after 5 minutes for each lap |
 | Results | 30 s | Practice |
@@ -155,6 +156,9 @@ An Away place counts as taken. If a player comes back while the old connection s
 - **If all are Away,** the race goes on until their 60 s are over.
 - **With one player whose time is up,** practice goes on, and the countdown begins when a second one comes.
 - **With `practice_minutes = 0`** there are no races, also if all are ready.
+- **With qualifying,** laps that end in the countdown, or begin after the time is up, count for nothing.
+- **"Ready" is for one phase.** The server takes it only from a game that has the board of the present phase. Otherwise a late packet from practice would end qualifying at once.
+- **Who falls silent in qualifying or the countdown** loses the place as in practice. But the server keeps their best lap and setup until the race begins, for whoever comes back with the old connection number.
 - **All these times count in ticks,** except those of a silent connection, which go by the clock.
 
 **Within a tick** the order is: leave, join, setup, put back, each by the number of the place. Then come the inputs, the step, and the change of phase.
@@ -226,6 +230,7 @@ trailbrake-server --probe ADDRESS    asks a running server for its version and n
 | `most_casters` | 2, from 0 to 4. They count apart from the players. |
 | `caster_code` | None. With one, only who knows it can broadcast. |
 | `practice_minutes` | 10, and 0 is practice without end |
+| `qualifying_minutes` | 0, which is none. The best laps of practice set the grid then. |
 | `race_laps` | 5 |
 | `contact` | yes. With no, cars pass through each other and give no tow. |
 | `opponents` | no. With yes, the computer's drivers fill the grid up to `most_players`, and one player is enough for a race. |

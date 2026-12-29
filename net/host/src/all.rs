@@ -37,7 +37,7 @@ pub use race::{Account, Against, Measure, MOST_LAPS};
 
 use casters::Caster;
 use keys::Keys;
-use player::Player;
+use player::{KeptLap, Player};
 use running::Running;
 
 /// What the owner of the server chooses.
@@ -50,6 +50,8 @@ pub struct Settings {
     pub most_per_address: usize,
     /// 0 is practice without end, and then there are no races.
     pub practice_minutes: u32,
+    /// 0 is none, and then the best laps of practice set the grid. Without races there is none either.
+    pub qualifying_minutes: u32,
     /// 1 to `race::MOST_LAPS`.
     pub race_laps: u32,
     /// Whether cars touch and tow each other.
@@ -149,6 +151,10 @@ pub struct Host {
     now: u64,
     phase: Phase,
     since: u64,
+    /// The first version of the board that tells of this phase. Who has an older one was ready for the phase before.
+    told_from: u32,
+    /// Best laps of qualifying whose drivers have lost the connection, for when they come back before the race.
+    kept: Vec<KeptLap>,
     /// By place, as all that follow. In a race and its results, the computer's drivers have places too.
     players: Vec<Option<Player>>,
     casters: Vec<Option<Caster>>,
@@ -194,6 +200,8 @@ impl Host {
             now,
             phase: Phase::Empty,
             since: 0,
+            told_from: 0,
+            kept: Vec::new(),
             players: (0..MOST_PLAYERS).map(|_| None).collect(),
             casters: (0..MOST_CASTERS).map(|_| None).collect(),
             signs_at: now,

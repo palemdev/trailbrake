@@ -31,6 +31,15 @@ impl Rate {
     }
 }
 
+/// Of somebody whose connection was lost, which had this number.
+pub(super) struct KeptLap {
+    pub(super) connection: u64,
+    /// They drive on with it, since setups are fixed.
+    pub(super) setup: Values,
+    pub(super) best: Option<u64>,
+    pub(super) sectors: Splits,
+}
+
 pub(super) struct Player {
     pub(super) address: Address,
     pub(super) connection: u64,
@@ -160,6 +169,11 @@ impl Player {
 
     /// The clock hears of the present snapshot, at the end of this tick. It gives the lap that has just ended with a time.
     pub(super) fn time(&mut self, tick: u64) -> Option<LapTime> {
+        self.time_if(tick, true)
+    }
+
+    /// The same, but a lap that has just ended can only be the best one if it `counts`.
+    pub(super) fn time_if(&mut self, tick: u64, counts: bool) -> Option<LapTime> {
         let before = self.laps.lap;
         self.laps = self.timer.after(&self.snapshot);
         if let Lap::Timed { ticks: 0, .. } = self.laps.lap {
@@ -173,10 +187,15 @@ impl Player {
             return None;
         }
         self.last = Some(last);
-        if last.is_valid && self.best.is_none_or(|best| last.ticks < best) {
+        if counts && last.is_valid && self.best.is_none_or(|best| last.ticks < best) {
             (self.best, self.best_sectors) = (Some(last.ticks), self.timer.details().last);
         }
         Some(last)
+    }
+
+    /// Whether the lap that this car is on had begun by the tick `last` and can still count.
+    pub(super) fn is_on_a_lap_of(&self, last: u64) -> bool {
+        self.has_car && self.lap_since <= last && matches!(self.laps.lap, Lap::Timed { is_valid: true, .. })
     }
 
     /// The lap for the board.

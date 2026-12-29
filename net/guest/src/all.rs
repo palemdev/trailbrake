@@ -580,7 +580,9 @@ impl Guest {
                 }
             }
         }
-        if board.phase != Phase::Practice {
+        // Who was ready for qualifying isn't yet ready for the race.
+        let is_new = self.board.as_ref().is_none_or(|old| old.phase != board.phase);
+        if board.phase != Phase::Practice && (is_new || board.phase != Phase::Qualifying) {
             self.is_ready = false;
         }
         self.board = Some(board);

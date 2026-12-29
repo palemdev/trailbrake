@@ -26,7 +26,7 @@ pub const CORNER: &str = "Köhlerkehre";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
-    /// Once round from a rolling start, with the whole line on the road. The start alone is an exercise.
+    /// Once round from a standstill, with the whole line on the road. It's no exercise.
     Lap,
     /// Getting round the hairpin.
     Corner,

@@ -86,7 +86,7 @@ This is the plan from before the first test. Section 4 has what was built, with 
 - **Each part can be left** with one button, to the next one or to the start screen. Nothing is locked, and nobody has to pass anything.
 - **Whoever stops halfway** finds "Go on with your first drive" at the top of the start screen, until it is done or dismissed.
 - **Everybody can open it** under Settings, Driving: for a friend, or to try it again. The owner needs that too, since their folder isn't empty.
-- **Aids:** ABS, traction control and automatic shifting are on, as now. "Tyres at the start" is warm.
+- **Aids:** ABS, traction control and automatic shifting are on, as now. "Tyres at the start" is warm. On the lap, whoever has chosen a setup or cold tyres before keeps them, and the corner after it has the standard ones.
 - **Fixed:** the roadster, the Falkenbruchring, the afternoon, dry. One choice less, and one place to tune. The roadster is said to be easy to catch.
 
 ### The display

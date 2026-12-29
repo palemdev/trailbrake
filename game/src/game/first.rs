@@ -26,8 +26,8 @@ pub enum FirstStart {
 pub struct First {
     drive: FirstDrive,
     follow: Follow,
-    /// The session was told to put the car where the lap begins.
-    is_placed: bool,
+    /// The session was told to put the car where the lap begins, in this epoch.
+    placed_in: Option<u64>,
     /// The first lap, once the car stands there.
     lap: Option<Lap>,
     making: Vec<(Wanted, Making<Result<Lesson, Unmade>>)>,
@@ -85,7 +85,7 @@ impl Game<'_> {
         if self.first.is_none() {
             let part = if self.settings.present().choice(Setting::FirstDrive) == CORNER { Part::Corner } else { Part::Lap };
             let drive = FirstDrive::new(part);
-            self.first = Some(First { drive, follow: Follow::default(), is_placed: false, lap: None, making: Vec::new(), is_begun: false, is_at_once: true, has_driven: false, has_ghost: false, told: String::new(), has_told: false });
+            self.first = Some(First { drive, follow: Follow::default(), placed_in: None, lap: None, making: Vec::new(), is_begun: false, is_at_once: true, has_driven: false, has_ghost: false, told: String::new(), has_told: false });
         }
         let Some(wanted) = self.first.as_ref().map(|first| first.drive.wanted()) else { return FirstStart::Coming };
         self.make_start(wanted);
@@ -139,7 +139,7 @@ impl Game<'_> {
             first.is_at_once = how(&mut first.drive) == Step::Other;
             if first.is_at_once {
                 first.follow.leave();
-                (first.lap, first.is_placed) = (None, false);
+                (first.lap, first.placed_in) = (None, None);
             }
         }
         self.keep_part();
@@ -274,8 +274,9 @@ impl Game<'_> {
             self.first = None;
             return;
         }
-        let is_at_start = latest.place.is_some_and(|place| (place.distance - LAP_START).abs() < 2.0) && latest.body.velocity.length() < 1.0;
-        if first.is_placed && first.lap.is_none() && is_at_start {
+        // It may have set off already if the picture hung.
+        if first.lap.is_none() && first.placed_in.is_some_and(|epoch| epoch != latest.epoch) {
+            say("The first lap begins");
             let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
             first.lap = Some(Lap::new(length));
         }
@@ -296,7 +297,8 @@ impl Game<'_> {
         let Some(first) = self.first.as_mut().filter(|first| first.is_begun) else { return };
         let wanted = first.drive.wanted();
         if first.drive.part() == Part::Lap {
-            if !std::mem::replace(&mut first.is_placed, true) {
+            if first.placed_in.is_none() {
+                first.placed_in = Some(self.epoch);
                 self.session.begin_at(TrackPoint { distance: LAP_START, offset: LAP_OFFSET });
             }
             self.make_start(wanted);

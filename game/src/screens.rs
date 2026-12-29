@@ -136,7 +136,7 @@ impl Screen {
                 if let Some(name) = player.put_off().map(String::from) {
                     player.ask_again(game.film(&name));
                 }
-                if player.is_looking() && game.weekend.is_some() {
+                if player.is_looking() && game.is_past_practice() {
                     player.tell("Nothing can be practised during qualifying.");
                 }
                 if !player.is_looking() {

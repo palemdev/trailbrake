@@ -255,8 +255,8 @@ pub struct Game<'a> {
     pub weekend: Option<Weekend>,
     /// What its races are like, and how much of the grip each opponent uses. Both are fixed when it begins.
     weekends_race: Option<(RaceOptions, Vec<f64>)>,
-    /// The laps of its qualifying, while the opponents still drive them.
-    rivals_laps: Option<Qualifying>,
+    /// The laps of its practice or its qualifying, while the opponents still drive them.
+    rivals_laps: Option<(::weekend::Part, Qualifying)>,
     /// How many races there were.
     races: u64,
     /// Of all sessions before this one.
@@ -850,7 +850,7 @@ impl<'a> Game<'a> {
                 self.end_race_of_weekend();
                 if let Some(weekend) = &mut self.weekend {
                     weekend.begin_race();
-                    self.say_who_qualified();
+                    self.say_last_part("Qualifying", "Qualified");
                     weekend::say_grid(&prepared.header);
                 }
                 self.next = Some(Next::Race(Box::new(prepared)));
@@ -1383,7 +1383,7 @@ impl<'a> Game<'a> {
             Command::Practise if self.is_online || self.joins().is_some() => {
                 self.say_that_it_stays("You can't practise a piece of the track on a server");
             }
-            Command::Practise if self.weekend.is_some() => {
+            Command::Practise if self.is_past_practice() => {
                 self.say_that_it_stays("You can't practise a piece of the track during qualifying");
             }
             Command::Practise => self.session.practise(),
@@ -2105,7 +2105,8 @@ impl<'a> Game<'a> {
                 others: &self.others,
                 names: &self.players,
                 table: match &self.weekend {
-                    Some(weekend) => weekend.table(),
+                    // An exercise has no laps.
+                    Some(weekend) => weekend.table().filter(|_| !self.is_practising()),
                     None => self.online.as_ref().and_then(|now| online::table(now, &reading.race)),
                 },
                 aids,

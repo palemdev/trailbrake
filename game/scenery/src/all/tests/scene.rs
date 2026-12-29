@@ -305,10 +305,9 @@ fn trees_stand_on_banks_and_wheels_never_do() {
     assert!(higher > 5);
 }
 
-/// Landmarks and a chapel on a hill, and a stand outside a bend that leans outwards: each has earth below all of it, and
-/// where cars get there is none.
-#[test]
-fn nothing_hangs_over_a_slope() {
+/// An oval whose hill is five times as high, with landmarks and a chapel on it, and a stand outside a bend that leans
+/// outwards.
+fn steep_hill() -> (Track, &'static str) {
     let text = OVAL.replace("6, 6, -0.10", "6, 6, 0.10").replace("10, 90, -1, 15, 12, 8", "10, 90, -1, 15, 12, 8\n250, 310, -1, 34, 16, 8");
     // The hill is five times as high.
     let steeper = |line: &str| match line.split(", ").map(str::parse::<f64>).collect::<Result<Vec<f64>, _>>() {
@@ -316,8 +315,15 @@ fn nothing_hangs_over_a_slope() {
         _ => format!("{line}\n"),
     };
     let track = parse_track(&text.lines().map(steeper).collect::<String>()).unwrap();
+    (track, "[chapels]\ncolumns = at, side, offset, turn, size\n570, -1, 60, 90, 2\n[landmarks]\ncolumns = x, y, turn, size, kind\n110, 150, 0, 2, 6\n75, 150, 20, 2, 2\n")
+}
+
+/// Landmarks and a chapel on a hill, and a stand outside a bend that leans outwards: each has earth below all of it, and
+/// where cars get there is none.
+#[test]
+fn nothing_hangs_over_a_slope() {
+    let (track, hill) = steep_hill();
     let length = track.info().length;
-    let hill = "[chapels]\ncolumns = at, side, offset, turn, size\n570, -1, 60, 90, 2\n[landmarks]\ncolumns = x, y, turn, size, kind\n110, 150, 0, 2, 6\n75, 150, 20, 2, 2\n";
     let scene = read_scene(hill, length).unwrap();
     let parts = track.parts();
     let terraces = Terraces::new(&parts, &scene);
@@ -347,9 +353,61 @@ fn nothing_hangs_over_a_slope() {
         }
         distance += 5.0;
     }
-    let mut pieces = Vec::new();
-    crate::all::terraces::terraces(&parts, &scene, &terraces, &mut pieces);
-    assert!(!pieces.is_empty());
+}
+
+/// The same hill with containers close behind a wall, and once more as a town with a quay. What is drawn
+/// of the earth, and not only its height at a place, stays behind the walls, on land and off the ground where boards
+/// and lamps stand. In a town it is paved.
+#[test]
+fn drawn_earth_ends_before_walls_and_the_sea() {
+    let (track, hill) = steep_hill();
+    let parts = track.parts();
+    for (more, material) in [("", Material::Dirt), ("[ground]\npaved = 90\n[shores]\ncolumns = x, y, out\n0, 160, 90\n", Material::Paving)] {
+        let scene = read_scene(&format!("{hill}140, 124, 0, 1, 6\n{more}"), track.info().length).unwrap();
+        let terraces = Terraces::new(&parts, &scene);
+        let mut pieces = Vec::new();
+        crate::all::terraces::terraces(&parts, &scene, &terraces, &mut pieces);
+        let mut above = 0;
+        // Beside the road all of it is paved.
+        assert!(scene.paved == 0.0 || pieces.iter().any(|piece| piece.shape.vertices.iter().any(|vertex| vertex.surface >> 24 == 255)));
+        for piece in &pieces {
+            let point = |index: u32| {
+                let [x, y, z] = piece.shape.vertices[index as usize].position;
+                piece.origin + vec3(x as f64, y as f64, z as f64)
+            };
+            assert!(piece.shape.vertices.iter().all(|vertex| (vertex.surface >> 16) & 255 == material as u32));
+            for corners in piece.shape.indices.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| point(corners[i]));
+                // Points all over the triangle, also at its corners.
+                for i in 0..5 {
+                    for j in 0..5 - i {
+                        let place = a + (b - a) * (i as f64 / 4.0) + (c - a) * (j as f64 / 4.0);
+                        if place.z < country::land(&parts, &scene, place.x, place.y).z {
+                            continue;
+                        }
+                        above += 1;
+                        let behind = country::behind_wall(&parts, place.x, place.y);
+                        assert!(behind > 3.3, "{behind} m behind a wall");
+                        assert!(sea::inland(&scene.shores, place.x, place.y) > 0.5);
+                    }
+                }
+            }
+        }
+        assert!(above > 1000, "{above}");
+    }
+}
+
+/// On ground that is even enough for its foot, a landmark stands as high as in its middle. Only on a slope it is lifted.
+#[test]
+fn landmarks_are_lifted_only_on_a_slope() {
+    let (track, _) = steep_hill();
+    let parts = track.parts();
+    for (kind, is_lifted) in [(1, false), (5, false), (6, true)] {
+        let scene = read_scene(&format!("[landmarks]\ncolumns = x, y, turn, size, kind\n140, 150, 0, 1, {kind}\n"), track.info().length).unwrap();
+        let [slab] = &harbour::slabs(&parts, &scene)[..] else { panic!() };
+        let middle = slab.plot.middle;
+        assert!((middle.z > country::ground(&parts, middle.x, middle.y).z) == is_lifted, "{kind}");
+    }
 }
 
 /// Without sheets, people would be solid squares.

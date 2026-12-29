@@ -3,20 +3,28 @@
 //! land. Like the banks it is only in the picture, and only behind the walls, where no car gets.
 
 use super::Piece;
-use super::build::Builder;
+use super::build::{Builder, Coat};
 use super::plots::Plot;
 use super::scene::Scene;
-use super::{country, harbour, sea, stands, town};
+use super::{country, ground, harbour, sea, stands, town};
 use math::{UP, Vec3, smooth_step};
 use std::collections::BTreeMap;
+use tb_types::Material;
 use track::parts::Parts;
 
 /// How far the level ground goes on around a building, in m.
 const MARGIN: f64 = 1.5;
 /// No earth is further from its building than this, in m. The land would have to be 23 m lower there.
 const REACH: f64 = 30.0;
-/// How much higher the earth is at most for each m away from a wall, a house or the sea.
+/// How much higher the earth is at most for each m away from where it has to end.
 const STEEP: f64 = 1.5;
+/// It ends so far behind a wall's face, in m, since boards, lamps, masts and marshals stand on the ground up to there.
+const BEHIND_WALL: f64 = 3.5;
+/// It ends so far from a house and the sea, in m. That is more than from corner to corner of the mesh, or else a slope
+/// would begin in the water. The shade at a house's foot lies on the ground there.
+const CLEAR: f64 = 1.5;
+/// From one point of the mesh to the next, in m.
+pub(super) const STEP: f64 = 1.0;
 
 /// The ground that a building needs, or that a short part of a long one does. The plot's middle is as high as it stands.
 pub(super) struct Slab {
@@ -87,18 +95,27 @@ impl Terraces {
         for slab in self.hanging.iter().chain(&self.others) {
             top = top.min(slab.high_at(x, y) + STEEP * slab.plot.away(x, y));
         }
-        let mut room = country::behind_wall(track, x, y).min(sea::inland(&scene.shores, x, y));
+        let mut room = (country::behind_wall(track, x, y) - BEHIND_WALL).min(sea::inland(&scene.shores, x, y) - CLEAR);
         for house in &self.houses {
-            room = room.min(house.away(x, y));
+            room = room.min(house.away(x, y) - CLEAR);
         }
         (top - z).min(STEEP * room).max(0.0)
     }
 }
 
+/// Like the ground around it: in a town and on a quay it is paved, and elsewhere there is grass.
+fn coat(track: &Parts, scene: &Scene, point: Vec3, normal: Vec3) -> Coat {
+    let grass = country::grass(point, normal);
+    if scene.paved > 0.0 {
+        let offset = track.lay.line.search(point.x, point.y).across.abs();
+        return Coat { over: (Material::Paving, ground::paving(scene.paved, &scene.shores, offset, point.x, point.y)), ..grass };
+    }
+    grass
+}
+
 /// A mesh over the land, where there is earth on it.
 pub(super) fn terraces(track: &Parts, scene: &Scene, terraces: &Terraces, pieces: &mut Vec<Piece>) {
-    /// From one point to the next in m, and so many of them are along one side of a piece.
-    const STEP: f64 = 1.0;
+    /// So many points are along one side of a piece.
     const SQUARE: i64 = 40;
     /// One more on each side, for the normals.
     const COUNT: usize = SQUARE as usize + 3;
@@ -135,7 +152,7 @@ pub(super) fn terraces(track: &Parts, scene: &Scene, terraces: &Terraces, pieces
                     *vertices[corner].get_or_insert_with(|| {
                         let ahead = points[corner + 1].0 - points[corner - 1].0;
                         let normal = ahead.cross(points[corner + COUNT].0 - points[corner - COUNT].0).normalized_or(UP);
-                        builder.coated(points[corner].0, normal, country::grass(points[corner].0, normal))
+                        builder.coated(points[corner].0, normal, coat(track, scene, points[corner].0, normal))
                     })
                 });
                 builder.quad(a, b, c, d);

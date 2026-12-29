@@ -135,20 +135,28 @@ impl Landmark {
         }
     }
 
-    /// Where it stands on land, as high as the highest ground there, so that nothing of it is in the earth.
-    fn plot(&self, track: &Parts) -> Option<Plot> {
-        // Half of the length and of the width, at the ground.
-        let (long, wide) = match self.sort {
-            Sort::Lighthouse => (5.2, 5.2),
-            Sort::Crane => (4.0, 3.7),
-            Sort::Tower => (3.8, 3.8),
-            Sort::Containers => (6.1, 3.8),
+    /// Where it stands on land, with how far it goes down into the ground: as high as in its middle, if that is deep enough
+    /// for its slope. Else it needs earth, and is as high as the highest ground there, so that nothing of it is buried.
+    fn slab(&self, track: &Parts) -> Option<Slab> {
+        // Half of the length and of the width at the ground, and how deep its foot is.
+        let (long, wide, deep) = match self.sort {
+            Sort::Lighthouse => (5.2, 5.2, 1.0),
+            Sort::Crane => (4.0, 3.7, 0.4),
+            Sort::Tower => (3.8, 3.8, 2.0),
+            // They only lie there.
+            Sort::Containers => (6.1, 3.8, 0.1),
             Sort::Sailer | Sort::Freighter | Sort::Boat => return None,
         };
         let (ahead, left) = self.axes();
         let mut plot = Plot { middle: vec3(self.x, self.y, 0.0), sides: [ahead * (long * self.size), left * (wide * self.size)] };
-        plot.middle.z = plot.spots().fold(f64::NEG_INFINITY, |high, spot| high.max(country::ground(track, spot.x, spot.y).z));
-        Some(plot)
+        let deep = deep * self.size;
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for spot in plot.spots() {
+            let ground = country::ground(track, spot.x, spot.y).z;
+            (low, high) = (low.min(ground), high.max(ground));
+        }
+        plot.middle.z = if high - low > deep { high } else { country::ground(track, self.x, self.y).z };
+        Some(Slab { plot, tilt: 0.0, deep })
     }
 
     /// Ahead and to the left.
@@ -160,12 +168,12 @@ impl Landmark {
 
 /// Where those on land stand.
 pub(super) fn plots(track: &Parts, scene: &Scene) -> Vec<Plot> {
-    scene.landmarks.iter().filter(|landmark| landmark.has_place(track, scene)).filter_map(|landmark| landmark.plot(track)).collect()
+    slabs(track, scene).into_iter().map(|slab| slab.plot).collect()
 }
 
 /// The ground that those on land need.
 pub(super) fn slabs(track: &Parts, scene: &Scene) -> Vec<Slab> {
-    plots(track, scene).into_iter().map(|plot| Slab { plot, tilt: 0.0, deep: 0.1 }).collect()
+    scene.landmarks.iter().filter(|landmark| landmark.has_place(track, scene)).filter_map(|landmark| landmark.slab(track)).collect()
 }
 
 pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
@@ -174,7 +182,7 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         if !landmark.has_place(track, scene) {
             continue;
         }
-        let foot = landmark.plot(track).map_or(vec3(x, y, 0.0), |plot| plot.middle);
+        let foot = landmark.slab(track).map_or(vec3(x, y, 0.0), |slab| slab.plot.middle);
         let (ahead, left) = landmark.axes();
         let site = Site { foot, ahead, left, size };
         let mut builder = Builder::new();

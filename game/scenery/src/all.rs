@@ -8,6 +8,7 @@ mod barriers;
 mod build;
 mod canopy;
 mod country;
+mod facade;
 mod furniture;
 mod ground;
 mod harbour;

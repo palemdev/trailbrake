@@ -13,6 +13,8 @@ pub enum Setting {
     Track,
     /// `Values::hour` says what is chosen.
     Hour,
+    /// Whether somebody has driven once. It is on no page.
+    HasDriven,
     Abs,
     TractionControl,
     Automatic,
@@ -79,7 +81,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 52;
+pub(super) const COUNT: usize = 53;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -88,6 +90,7 @@ impl Setting {
         Setting::Livery,
         Setting::Track,
         Setting::Hour,
+        Setting::HasDriven,
         Setting::Abs,
         Setting::TractionControl,
         Setting::Automatic,
@@ -186,6 +189,14 @@ impl Setting {
                 help: "Only the light changes. Grip, best times and opponents stay the same. On a server it is always afternoon.",
                 range: Range::Choice { names: &hours::FILES, labels: &hours::NAMES },
                 default: hours::USUAL,
+            },
+            Setting::HasDriven => Row {
+                tab: Tab::Start,
+                name: "has_driven",
+                label: "",
+                help: "",
+                range: Range::Switch,
+                default: 0.0,
             },
             Setting::Abs => Row {
                 tab: Tab::Driving,

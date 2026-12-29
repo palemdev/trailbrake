@@ -25,7 +25,7 @@ pub(super) fn page(game: &Game) -> Page {
         field(ADDRESS, "Server", &servers.address, MOST_ADDRESS, "a name or an address")
             .with_help("Whoever runs the server knows it. A port other than the usual one comes after a colon."),
         field(NAME, "Your name", &servers.name, MOST_NAME, "Driver").with_help("The others see it above your car."),
-        Item { why_not: servers.why_not(), ..Item::button(JOIN, "Join") },
+        Item { why_not: servers.why_not(), ..Item::button(JOIN, "Join").large() },
         Item::heading("Show a race to viewers"),
         field(CODE, "Code", &servers.code, MOST_CODE, "none")
             .with_help("Some servers want one from whoever broadcasts. Whoever runs the server knows it."),

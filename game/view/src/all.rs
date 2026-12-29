@@ -117,6 +117,22 @@ pub struct Tripod {
     pub field: f64,
 }
 
+/// Half of how far around a swaying tripod goes, in rad, and how long it takes there and back, in s.
+const SWAY: f64 = 0.06;
+const SWAY_TIME: f64 = 50.0;
+
+impl Tripod {
+    /// After so many seconds of a slow move around what it looks at, and back again. It begins and turns gently.
+    pub fn swayed(self, seconds: f64) -> Tripod {
+        // It comes from one end, so that it stands still at first.
+        let angle = SWAY * (1.0 - (2.0 * std::f64::consts::PI * seconds / SWAY_TIME).cos());
+        let (sin, cos) = (angle.sin(), angle.cos());
+        let (x, y) = (self.eye.x - self.target.x, self.eye.y - self.target.y);
+        let eye = Vec3 { x: self.target.x + x * cos - y * sin, y: self.target.y + x * sin + y * cos, ..self.eye };
+        Tripod { eye, ..self }
+    }
+}
+
 /// Another car that one sees through, in the same shapes as the player's. It has no glass and throws no shadow.
 #[derive(Clone, Debug)]
 pub struct Ghost {

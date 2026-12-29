@@ -9,6 +9,7 @@ import time
 import unittest
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -25,6 +26,8 @@ layout, hills, street = track.load("falkenbruch"), track.load("rabenkamm"), trac
 
 # m from the line, m to the left, and the height there by `sim/track`.
 GROUND = [(-440, 35, -2.22), (-440, 65, -5.90), (-320, 80, -4.40), (-20, 20, -0.03), (160, 50, 1.31), (220, 65, 2.90)]
+# The same on level land, if Kessel leans by 12 degrees: where it begins to lean, in its middle, and where it ends.
+STEEP = [(4076, -35, 3.85), (4160, -15, 2.71), (4160, -35, 4.08), (4160, -60, 3.67), (4160, 30, -2.34), (4270, -35, 2.37)]
 
 
 def square(ease):
@@ -68,6 +71,20 @@ class Geometry(unittest.TestCase):
         circuit = Circuit(hills)
         for s, offset, height in GROUND:
             self.assertAlmostEqual(circuit.lie.height(s, offset), height, delta=0.05, msg=(s, offset))
+
+    def test_the_ground_beside_a_road_that_leans_a_lot(self):
+        steep = SimpleNamespace(**vars(hills))
+        steep.ELEMENTS = copy.deepcopy(hills.ELEMENTS)
+        next(e for e in steep.ELEMENTS if isinstance(e, Corner) and e.name == "Kessel").features["bank"] = 12
+        steep.heights = lambda at: [(s, 0.0) for s, _ in hills.heights(at)]
+        circuit = Circuit(steep)
+        for s, offset, height in STEEP:
+            self.assertAlmostEqual(circuit.lie.height(s, offset), height, delta=0.05, msg=(s, offset))
+
+    def test_none_of_our_roads_leans_so_much(self):
+        # The land would change beside such a road, and with it a track on which there are laps and recordings.
+        for each in (layout, hills, street):
+            self.assertEqual(Circuit(each).lie.edges, [], each.NAME)
 
 
 class Speed(unittest.TestCase):

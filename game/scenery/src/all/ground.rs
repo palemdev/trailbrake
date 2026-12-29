@@ -140,7 +140,7 @@ impl Stations {
             .map(|&distance| if distance >= length { line.frame(0, 0.0) } else { line.frame_at(distance) })
             .collect();
         let pace = Pace::new(line);
-        let groove = distances.iter().map(|&distance| pace.groove(line, distance)).collect();
+        let groove = distances.iter().map(|&distance| scene.groove_at(distance, length).unwrap_or_else(|| pace.groove(line, distance))).collect();
         let canopy = Canopy::new(track, &trees::grown(track, scene));
         let mut stations = Stations { distances, frames, ends: Vec::new(), bare: Vec::new(), groove, pace, canopy, shores: scene.shores.clone(), paved: scene.paved };
         stations.find_ends(track);

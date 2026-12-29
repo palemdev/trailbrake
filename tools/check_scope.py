@@ -47,6 +47,7 @@ GAME_UI_PREFIXES = (
     "game/canvas/",
     "game/caption/",
     "game/curtain/",
+    "game/roadline/",
     "game/pages/",
     "game/settings/",
     "game/setups/",

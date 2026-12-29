@@ -1,6 +1,6 @@
 # The first ten minutes
 
-Status: a plan of 2026-12-29. Nothing is built. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. It waits for the owner's word to begin.
+Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built, and the owner approved both on 2026-12-29.
 
 ## Overview
 
@@ -107,26 +107,27 @@ If an attempt fails for the third time, the next one begins 20 km/h slower, with
 
 ### The racing line on the road
 
-Dashes on the asphalt where the computer drives, only for the player's eyes, like the ghost. They are orange where it brakes, and pale everywhere else. One setting, "Racing line", has three values:
+Dashes on the asphalt where the computer drives, only for the player's eyes, like the ghost. Their colour says whether one is too fast: a pale green means that the speed is fine, orange that it's time to brake, and dark red that one is far too fast. One setting, "Racing line", has three values:
 
 | | Shows | For whom |
 |---|---|---|
 | **Off** | Nothing | Whoever knows sims. It is off for all who skip the first drive, and for everybody who plays today. |
-| **Braking zones** | Only the orange | Newcomers, from the first corner on. It answers the one question that they can't: where to brake. |
-| **Whole line** | The orange and the pale | A track that one doesn't know. In the first drive it is on for the one lap. |
+| **Braking zones** | The line only where one has to slow down | Newcomers, from the first corner on. It answers the one question that they can't: where to brake. |
+| **Whole line** | All of it | A track that one doesn't know. In the first drive it is on for the one lap. |
 
 **It goes by the player's own pace.** This matters most. The line for the best lap would send a newcomer off the road, since they can't brake that late. So the speeds are those of the ghost that one chases, or of the one that is just quicker than one's best lap. Calculated for the roadster before the hairpin:
 
 | Ghost | 3:04 | 2:41 | 2:27 | 2:17 | 2:09 | 2:04 | 2:00 | 1:58 | 1:56 |
 |---|---|---|---|---|---|---|---|---|---|
-| Orange begins before the corner | 301 m | 291 m | 264 m | 223 m | 188 m | 168 m | 154 m | 147 m | 140 m |
+| At its own speed, orange begins before the corner | 301 m | 291 m | 264 m | 223 m | 188 m | 168 m | 154 m | 147 m | 140 m |
 
 So each new ghost moves the orange closer to the hairpin, and the line shows progress. Before easier corners it moves less, and between the slowest paces it can even move back by a few metres. It only changes between laps. The way round is the same for all speeds.
 
 **The dark rubber on the road moves to the same place** (decision 7), for everybody and with the line off too. So whoever drives without a line still sees on the road where cars go.
 
-- **The colours stay where they are** and don't follow the car's speed, as they do in some games. One learns a place on the road that way, and not to wait for a colour to change. If newcomers brake far too early or late with it, colours by speed are the next thing to try.
-- **Orange and pale, not red and green,** which many people can't tell apart.
+- **The colours follow the car's speed,** as in most games, by the owner's wish of 2026-12-29. At first they stayed at their places, which explained itself less. For each dash the game compares the braking that one needs from here on, to be slow enough there, with what the pace's own braking can do. So the colour turns while there is still time to brake.
+- **Without a lap it goes by a pace in the middle,** the 2:09 of the table. The slowest pace is for the first drive.
+- **Pale green, orange and dark red, not pure green and red,** which many people can't tell apart. These differ in brightness too, and the line gets wider as it turns orange.
 - **It begins about 15 m ahead of the car and fades out after about 150 m,** so that one looks ahead and not at the bonnet. Dashes and not a band, since a band covers the road. I tried both on pictures of the track.
 - **It isn't shown in recordings, nor to whoever watches a race.** In races and on servers everybody may use it. The server doesn't need to know.
 - **Without a line of the computer** for the car on this track, the setting says so and shows nothing.
@@ -190,9 +191,9 @@ And the start screen has one line at the top with the next thing: a corner, a gh
 | A part never ends, or comes twice | Unit tests of `game/firstdrive`: always failing, always quick, leaving at every point |
 | A corner of the set can't be begun after a change of physics, track or drivers | One run of the set without a window, as the agent's plans are checked. I expect about 2 s. |
 | A ghost of the ladder isn't valid, or isn't quicker than the one before | The same program, for one track and car in `ci.sh`, and for all of them before a release. All 81 laps took 26 s here, six at a time. |
-| The line leads off the road, floats above it, or brakes after the corner | Unit tests of `game/roadline`, over all nine files and paces: each dash on the asphalt and close to it, orange where the car slows down, and the pace of the right ghost. I expect about 1 s. |
-| The rubber lies beside the line again, after a change of the track or the car | A unit test in `game/content`: for each track, the middle of the rubber is the roadster's line. I expect well under 1 s. |
-| The line can't be seen, or shows while it's off | One more picture in `tools/looks`, in the shade. The others have it off, so none of them may change. |
+| The line leads off the road, floats above it, or brakes after the corner | Unit tests of `game/roadline`, over the roadster's three files and all nine paces: each dash on the asphalt and close to it, the colour for a car that is slow enough, has to brake or is far too fast, and the pace of the right ghost. I expect about 1 s. |
+| The rubber lies beside the line again | A unit test in `game/scenery`: the rubber is where the scene says that cars drive, and nowhere else. That the scene gets the roadster's line shows in nearly all pictures of `tools/looks`. |
+| The line can't be seen, or shows while it's off | One more picture in `tools/looks`, before the hairpin. The others have it off, so none of them may change. |
 | It opens for somebody who has driven before, or doesn't for somebody new | One run in `game/check.sh` with an empty folder, and one with a lap in it. With `--fast`, I expect under 5 s. |
 | Scripts and tests get stuck on the new page | The checks that are there. With `--script`, `--go` or `--demo` it never shows. |
 

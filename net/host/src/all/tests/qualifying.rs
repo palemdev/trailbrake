@@ -16,6 +16,11 @@ fn begun(names: &[&str]) -> Net {
     net
 }
 
+/// Nobody works out where the others are any more, which takes most of the time.
+fn look_away(net: &mut Net) {
+    net.seats.iter_mut().for_each(|seat| seat.guest.watch(false));
+}
+
 fn best(net: &Net, seat: usize) -> Option<u64> {
     net.player(seat).and_then(|player| player.best)
 }
@@ -30,16 +35,19 @@ fn grid(net: &mut Net) -> Vec<usize> {
 #[test]
 fn it_sets_the_grid_and_practice_does_not() {
     let mut net = joined(Settings { qualifying_minutes: 2, ..qualifying() }, &["Anna", "Berta", "Clara"]);
+    look_away(&mut net);
     net.run_until(60 * SECOND, |net| best(net, 0).is_some());
     make_ready(&mut net);
     net.run_until(300, |net| net.host.phase() == Phase::Qualifying);
     assert!((0..3).all(|seat| best(&net, seat).is_none()));
-    (net.seats[0].hands.speed, net.seats[1].hands.speed, net.seats[2].hands.speed) = (1.0, 17.0, 24.0);
+    net.seats.iter_mut().for_each(|seat| seat.guest.watch(true));
+    (net.seats[0].hands.speed, net.seats[1].hands.speed, net.seats[2].hands.speed) = (1.0, 18.0, 24.0);
     net.run(5 * SECOND);
     // Side by side and one through the other, but nobody is touched.
     assert!(net.host.phase() == Phase::Qualifying && net.guest(0).board().unwrap().has_qualifying);
     assert!((0..3).all(|seat| net.drives(seat) && net.player(seat).unwrap().is_apart && !net.player(seat).unwrap().is_ready));
     assert!((0..3).all(|seat| net.guest(seat).counts().largest < 0.01));
+    look_away(&mut net);
     net.run_until(100 * SECOND, |net| best(net, 1).is_some() && best(net, 2).is_some());
     make_ready(&mut net);
     assert!(grid(&mut net) == [2, 1, 0]);
@@ -69,6 +77,7 @@ fn a_lap_that_has_begun_in_time_counts() {
 #[test]
 fn it_ends_at_last() {
     let mut net = begun(&["Anna", "Berta"]);
+    look_away(&mut net);
     net.seats[1].hands.speed = 16.0;
     net.run_until(40 * SECOND, |net| net.is_timed(0));
     net.seats[0].hands.speed = -1000.0;

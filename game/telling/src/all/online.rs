@@ -142,7 +142,7 @@ fn qualifying(board: &Board, own: &Entry, tick: u64) -> Option<String> {
     let ends = board.ends.unwrap_or(u64::MAX);
     if tick < ends {
         let is_new = own.best.is_none() && matches!(own.drive, Drive::None | Drive::Out);
-        return is_new.then(|| String::from("Qualifying: your best lap decides where you start. No car can touch another one"));
+        return is_new.then(|| String::from("Qualifying: your best lap decides where you start"));
     }
     let counts = matches!(own.drive, Drive::Timed { since, is_valid: true, .. } if since <= ends);
     Some(String::from(if counts { "The time is up. This lap still counts" } else { "The time is up. The others finish their last laps" }))

@@ -430,7 +430,7 @@ def sprays_of(folder, names, leaf_sheet):
 
 def wall(name):
     """Some 16 m of dense forest: nothing is to be seen through its lower part."""
-    WIDE, TALL = 16.0, 22.0
+    WIDE, TALL = 16.0, 26.0
     parts = []
     for row in range(3):
         for i in range(5):
@@ -452,7 +452,7 @@ def wall(name):
     wide = np.asarray([np.interp(np.linspace(0, seen.shape[1] - 1, SIDE), np.arange(seen.shape[1]), row[:, k]) for row in seen for k in range(4)], np.float32).reshape(SIDE, 4, SIDE).transpose(0, 2, 1)
     # The gaps between trunks are dark.
     height = 1 - (np.arange(SIDE) + 0.5) / SIDE
-    fill = np.clip((0.52 - height) / 0.10, 0, 1)[:, None] * (1 - wide[..., 3])
+    fill = np.clip((0.44 - height) / 0.08, 0, 1)[:, None] * (1 - wide[..., 3])
     wide[..., :3] += fill[..., None] * np.array([0.010, 0.016, 0.008])
     wide[..., 3] += fill
     sheet = as_sheet(wide, 1.1)
@@ -461,7 +461,22 @@ def wall(name):
     normal = unit(np.array([[0.5 * x, -0.9, 0.2 + 0.7 * z] for z in (0, 0.5, 1) for x in (-1, 0, 1)]))
     t = [[r * 3 + c, r * 3 + c + 1, r * 3 + c + 4] for r in range(2) for c in range(2)] + [[r * 3 + c, r * 3 + c + 4, r * 3 + c + 3] for r in range(2) for c in range(2)]
     say(name)
-    return [shape(p, uv, normal, 0.75, (0.9, 0.9, 0.9), sheet, 0, t)] * 3
+    # As bark, since what counts as leaves fades where it is seen from its edge, and one looks along these on every straight.
+    return [shape(p, uv, normal, 0.75, (0.9, 0.9, 0.9), sheet, 1, t)] * 3
+
+
+def litter(name):
+    """Old leaves on the ground, 5 m wide, with a ragged edge."""
+    at = np.stack(np.meshgrid(*[np.linspace(-1, 1, SIDE)] * 2), -1)
+    around, away = np.arctan2(at[..., 1], at[..., 0]), np.hypot(at[..., 0], at[..., 1])
+    edge = 0.80 + sum(0.13 / k ** 0.7 * np.sin(k * around + rng.uniform(0, 6.28)) for k in (2, 3, 5, 9, 17, 31))
+    seen = pixels(SCANS / name / "Diffuse.jpg")
+    step = len(seen) // SIDE
+    seen = seen.reshape(SIDE, step, SIDE, step, 4).mean((1, 3))
+    sheet = add_sheet(seen, np.clip((edge - away) * 12 + 0.5, 0, 1)[..., None])
+    corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+    flat = shape(np.column_stack([corners * 2.5, np.full(4, 0.07)]), corners * 0.499 + 0.5, (0, 0, 1), 0.62, (0.80, 0.70, 0.58), sheet, 1, [[0, 1, 2], [0, 2, 3]])
+    return [flat, flat, None]
 
 
 # ---- What is low
@@ -610,6 +625,7 @@ for letter, tall in (("a", 1.7), ("b", 1.3)):
     kinds["young_" + letter] = low("fir_sapling", f"fir_sapling_{letter}", young, TINTS["fir"], tall, "twigs", (0.5, 0.14), (1.4, 2.4), (True, True), young_bark)
 kinds["stump_a"] = stump("tree_stump_01", "tree_stump_01", scan("tree_stump_01", "tree_stump_01", "jpg", alpha=False), 500, 0.7)
 kinds["stump_b"] = stump("dead_tree_trunk", "dead_tree_trunk", scan("dead_tree_trunk", "dead_tree_trunk", "jpg", alpha=False), 400, 1.2)
+kinds["litter"] = litter("forest_floor")
 (OUT / "kinds.txt").write_text("".join(name + "\n" for name in kinds))
 (OUT / "plants.shapes").write_bytes(stored(list(kinds.values())))
 say("sheets", len(sheets), "kinds", len(kinds))

@@ -16,9 +16,9 @@ from scipy.spatial import cKDTree
 
 EXPORT, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 names = (OUT / "kinds.txt").read_text().split()
-FIRS, PINES, BROAD, WALLS, LAWNS, LONG, SHRUBS, FERNS, NETTLES, YOUNG, STUMPS = (
+FIRS, PINES, BROAD, WALLS, LAWNS, LONG, SHRUBS, FERNS, NETTLES, YOUNG, STUMPS, LITTER = (
     [i for i, name in enumerate(names) if name.startswith(word)]
-    for word in ("fir_", "pine_", "broad_", "wall_", "lawn_", "long_", "shrub_", "fern_", "nettle_", "young_", "stump_"))
+    for word in ("fir_", "pine_", "broad_", "wall_", "lawn_", "long_", "shrub_", "fern_", "nettle_", "young_", "stump_", "litter"))
 FLAT = {i: names.index("flat_" + name) for i, name in enumerate(names) if "flat_" + name in names}
 
 # In m. The first rows of the forest are trees up to this depth, flat ones from FLAT_FROM on, and then come the walls.
@@ -126,14 +126,18 @@ def sort_of(xy):
 spots = scattered(5.4)
 deep = depth[cell_of(spots)]
 spots = spots[(deep > 0) & (deep < ROWS) & (rng.random(len(spots)) < 0.93)]
-deep, kind = depth[cell_of(spots)], sort_of(spots)
-size = np.where(np.isin(kind, BROAD), rng.uniform(0.8, 1.3, len(spots)), rng.uniform(0.75, 1.3, len(spots))) * np.where(deep < 5, 0.86, 1)
-kind = np.where(deep > FLAT_FROM, [FLAT[k] for k in kind], kind)
+kind = sort_of(spots)
+# Broad crowns need more room.
+stays = ~np.isin(kind, BROAD) | (rng.random(len(spots)) < 0.68)
+spots, kind = spots[stays], kind[stays]
+deep = depth[cell_of(spots)]
+size = np.where(np.isin(kind, BROAD), rng.uniform(0.9, 1.35, len(spots)), rng.uniform(0.75, 1.3, len(spots))) * np.where(deep < 5, 0.86, 1)
+kind = np.where(deep > FLAT_FROM + 4 * np.isin(kind, BROAD), [FLAT[k] for k in kind], kind)
 trees = rows(kind, spots, size)
 # Low ones at the edge, which hide the trunks behind.
 spots = scattered(3.1)
 deep = depth[cell_of(spots)]
-spots = spots[(deep > -3.5) & (deep < 6) & (rng.random(len(spots)) < 0.42)]
+spots = spots[(deep > -3.5) & (deep < 6) & (rng.random(len(spots)) < 0.33)]
 kind = rng.choice(BROAD * 3 + FIRS, len(spots))
 edge = rows(kind, spots, np.where(np.isin(kind, BROAD), rng.uniform(0.2, 0.55, len(spots)), rng.uniform(0.22, 0.5, len(spots))))
 
@@ -145,7 +149,7 @@ free, walls = np.ones(shape, bool), []
 for i, j in on_line:
     if not free[i, j]:
         continue
-    free[max(0, i - 4) : i + 5, max(0, j - 4) : j + 5] = False
+    free[max(0, i - 3) : i + 4, max(0, j - 3) : j + 4] = False
     into = way_in[i, j]
     if np.hypot(*into) > 0.05:
         walls.append((*grid[i, j], np.arctan2(into[1], into[0]) - np.pi / 2))
@@ -159,6 +163,12 @@ deep = depth[cell_of(spots)]
 spots = spots[(deep > -5) & (deep < 9) & (rng.random(len(spots)) < 0.40)]
 kind = rng.choice(SHRUBS * 6 + FERNS * 5 + NETTLES * 5 + YOUNG * 3 + STUMPS, len(spots))
 under = rows(kind, spots, rng.uniform(0.7, 1.35, len(spots)), 0.03)
+
+# Old leaves lie under the trees, and hide the lawn that is painted there.
+spots = scattered(3.0)
+deep = depth[cell_of(spots)]
+spots = spots[(deep > -1.5 + rng.uniform(-1, 1, len(spots))) & (deep < 13)]
+litter = rows(LITTER[0], spots, rng.uniform(0.8, 1.2, len(spots)), 0.0, bright=(0.8, 1.1))
 
 # ---- Grass
 
@@ -211,7 +221,7 @@ kind = np.where(old[:, 0] < 2, rng.choice(FIRS, len(old)), np.where(old[:, 0] < 
 kept = np.column_stack([kind, old[:, 1:6], rng.uniform(0.85, 1.12, len(old)), np.zeros(len(old))])
 
 # The third number says that no tree of the other qualities stays.
-parts = {"trees": trees, "edge": edge, "walls": walls, "under": under, "lawn": np.array(lawn), "long": np.array(long), "kept": kept}
+parts = {"trees": trees, "edge": edge, "walls": walls, "under": under, "litter": litter, "lawn": np.array(lawn), "long": np.array(long), "kept": kept}
 np.concatenate([[(-1, length, 1, 0, 0, 0, 0, 0)], *parts.values()]).astype("<f4").tofile(OUT / "plants.places")
 print(", ".join(f"{len(part)} {name}" for name, part in parts.items()))
 

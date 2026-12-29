@@ -65,13 +65,17 @@ void main() {
         float share = 1.0 - smoothstep(0.1, 1.0, round_it + 0.9 * (0.42 - cloud));
         // It ends softly on the ground.
         float cover = clamp(solid * share * smoothstep(0.0, 0.35, place.z - colour.b), 0.0, 1.0);
+        // Much of a piece is too thin to be seen. It needs no light, of which the lamps' is dear.
+        if (cover < 0.002) {
+            out_colour = vec4(0.0);
+            return;
+        }
         vec3 right = normalize(cross(direction, vec3(0.0, 0.0, 1.0)));
         vec3 out_of = normalize(right * on_sheet.x + cross(right, direction) * on_sheet.y - direction * 0.7);
         vec3 own = colour.r < 0.5 ? vec3(0.62) : colour.r < 1.5 ? vec3(0.30, 0.24, 0.15) : vec3(0.52, 0.47, 0.38);
         vec3 light = own * (frame.sunlight.rgb * (0.30 + 0.25 * dot(out_of, frame.sun.xyz)) + around(out_of));
-        if (IS_DARK) {
-            // Smoke throws light back to where it comes from, whichever way it faces.
-            light += by_lamp(own) * lamplight(place, -direction, 1.0);
+        if (IS_DARK && cover > 0.01) {
+            light += by_lamp(own) * lamplight_in_smoke(place);
         }
         light = mix(hazy(direction), light, exp(-far * frame.sun.w));
         out_colour = vec4(display(light) * cover, cover);

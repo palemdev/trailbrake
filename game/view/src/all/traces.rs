@@ -1,7 +1,7 @@
 //! What driving leaves behind, as the picture shows it: flat pieces of smoke that face the camera, and marks on the road.
 
 use effects::{Kind, Mark, Seen};
-use math::{clamp, vec3, Mat3, Mat4, UP};
+use math::{clamp, smooth_step, vec3, Mat3, Mat4, UP};
 use tb_types::{Draw, Finish, Material, Mesh, Shape};
 
 use super::screens::{Views, NOWHERE};
@@ -37,17 +37,37 @@ fn flat(material: Material, corners: &[[f64; 2]]) -> Shape {
 const NEAREST: (f64, f64) = (0.8, 3.0);
 /// What is thinner isn't drawn.
 const THINNEST: f64 = 0.012;
+/// The pieces cost by the area that they cover, and with a long lens behind many cars they lie many deep. From the first to the
+/// second of these, in pictures full of smoke, fewer of them are left, down to `FEWEST`, and each hides more for it.
+const CROWDED: (f64, f64) = (3.0, 16.0);
+const FEWEST: f64 = 0.5;
+/// So wide is the band of `chance` in which a piece fades as there are fewer, so that none is gone at once.
+const FADES: f64 = 0.1;
 
 /// Smoke and dust in the picture, each with its distance from the camera, from the furthest to the nearest.
 pub(super) fn puffs(all: &[Seen], mesh: Mesh, views: &Views) -> Vec<(f64, Draw)> {
     let eye = &views.eye;
-    let mut draws = Vec::new();
+    let mut shown = Vec::with_capacity(all.len());
+    let mut covered = 0.0;
     for puff in all {
         let middle = puff.middle - eye.position;
         let far = middle.length();
         let thick = puff.thick * clamp((far - NEAREST.0) / (NEAREST.1 - NEAREST.0), 0.0, 1.0);
         let hidden = views.hidden(middle, puff.radius);
         if thick < THINNEST || hidden == NOWHERE {
+            continue;
+        }
+        // Of the picture, without what lies beyond its edge.
+        let across = puff.radius / far.max(puff.radius);
+        covered += (0.25 * std::f64::consts::PI * across * across * views.lens.across * views.lens.upward).min(1.0);
+        shown.push((puff, middle, far, thick, hidden));
+    }
+    let left = 1.0 + (FEWEST - 1.0) * smooth_step(CROWDED.0, CROWDED.1, covered);
+    let mut draws = Vec::with_capacity(shown.len());
+    for (puff, middle, far, thick, hidden) in shown {
+        let stays = clamp((left * (1.0 + FADES) - puff.chance) / FADES, 0.0, 1.0);
+        let thick = (1.0 - (1.0 - thick.min(1.0)).powf(1.0 / left)) * stays;
+        if thick < THINNEST {
             continue;
         }
         let (forward, radius) = (middle.normalized_or(eye.forward), puff.radius);

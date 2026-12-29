@@ -288,6 +288,29 @@ No contact in those races was above 1 m/s, and nobody left the road. There and b
 - **Open: whoever has spun and faces backwards** behind a parked car can take 90 s to get away, since going back a few metres counts as not being stuck. The drivers of step 2 took from 35 s to more than 240 s.
 - **Open: the GT3 on the Möwenkai** still hits somebody who comes the wrong way in 2 of 16 trials, at up to 30 m/s.
 
+### The owner's drives against step 3
+
+The owner drove two races on 2026-12-29 and said that the opponents still brake too much and are far too easy to overtake. Those races were looked at tick by tick, and driven again with their car as a ghost that touches nobody.
+
+- **Where the places go:** from 12th to about 7th, most of it from 10 to 20 s into the race, at the fast left-right after the first straight. After that they stay about 7th.
+- **What the opponents lose:** about 2.9 s a car and minute against the quickest speed that any of them had there. 1.7 s of that is their own plan on ways beside the racing line, 0.6 s is being held up by another opponent, and 0.4 s by the person.
+- **Why there:** on the racing line the bend takes 56 to 58 m/s, but on lanes that follow the edge of the road only 35 to 44. So they brake 40 to 60 m early, and hold up those on the line too.
+- **They have to be beside the line.** Of those that are, about nine in ten have a car beside them or close by on the line. So "go back to the line" helps little.
+
+Variants that make the ways beside the line quicker were tried, on the same seeds. "Even" bends the three middle lanes as little as the road allows. "Grip" lets up to 1.12 of the plain grip count beside the line, where practice has found it on the line, and not only 1.0. "Near" takes the least that practice found within so many m. "Careful" goes back to 1.0 while somebody ahead stands or crawls.
+
+| | Lost a minute, three cars on the first track | Stays ahead of an equal attacker, of 144 | The owner's place at the end of the two races | What it breaks |
+|---|---|---|---|---|
+| **Step 3** | 2.55 s | 117 | 7.0 and 6.6 | |
+| **Even** | 2.49 s | 81 | 6.9 and 6.8 | Defending |
+| **Grip** | 2.25 s | 129 | 8.0 and 8.0 | Not checked further |
+| **Even, grip** | 2.21 s | 133 | 8.5 and 7.9 | Hits a person at 1.7 m/s in a pile-up, a start behind a parked car, up to 3 s off the road |
+| **Even, grip, near 40 m, careful** | 2.39 s | 96 | 7.6 and 7.0 | Defending, and hits a person at 3.6 m/s in a pile-up |
+| **Grip, near 40 m, careful** | 2.48 s | 121 | 7.2 and 6.5 | Three hits between opponents, up to 6.3 m/s |
+| **Grip, near 15 m, careful** | 2.29 s | 128 | 7.6 and 7.5 | Hits a person at 5.0 m/s in a pile-up, hits between opponents up to 8.1 m/s, up to 3.9 s off the road |
+
+None of them went in. What makes the opponents harder to pass comes with the grip that also runs them off the road and into people, and even the best of them costs the owner only 1 to 1.5 places. A ghost doesn't react, so these places only compare variants. The next step has to begin at the pack instead: sort themselves into one row before a fast bend that two can't take side by side, as people do, so that fewer have to brake for a lane.
+
 ### What the inside costs
 
 A rough calculation, for a car that is on another lane from 100 m before the slowest place to 10 m after it. In brackets is what the opponents believe today.

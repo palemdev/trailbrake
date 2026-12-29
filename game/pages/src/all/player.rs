@@ -327,7 +327,7 @@ pub(super) mod tests {
         CarInfo {
             front: axle(1.2), rear: axle(-1.3), is_front_driven: false, mass_height: 0.45, length: 3.96, width: 1.74,
             steering_lock: 0.6, turning_grip: 9.4, turning_grip_by_square: 0.0002, locking_pedal: 0.735,
-            locking_pedal_by_square: 0.0, idle_speed: 90.0,
+            locking_pedal_by_square: 0.0, grip_left: tb_types::GripLeft::ALL, idle_speed: 90.0,
             speed_limit: 700.0, peak_torque: 210.5, cylinders: 4, shift_speeds: vec![20.0, 31.25],
             gear_ratios: vec![3.1, 2.0, 1.4],
         }

@@ -1,9 +1,9 @@
 //! What a driver with ABS and traction control does and feels. The other manoeuvres have a car without them.
 
-use crate::bench::{pedal, Bench, KMH};
+use crate::bench::{in_this_weather, pedal, Bench, KMH};
 use crate::driver::moved;
 use crate::report::{Report, name_of};
-use crate::road::{TestRoad, GRASS, GRAVEL};
+use crate::road::{weather, TestRoad, GRASS, GRAVEL};
 use sim::Car;
 use tb_types::{Aids, Source, Surface, DT};
 
@@ -98,7 +98,8 @@ pub fn keys(car: &Car, report: &mut Report) {
         let is_even = seen.rise < 4.001 * DT && seen.fall < 6.001 * DT;
         report.check(is_even, &format!("ABS switched {}: the pedal doesn't jump", name.trim_end()));
         // Brakes that could lock the wheels twice over do so before the key has come back to where they turn again.
-        let longest = garage::expected(car, 0.0, 0.25);
+        // In the wet, any brakes could.
+        let longest = if weather().is_wet() { 0.25 } else { garage::expected(car, 0.0, 0.25) };
         let ends = (seen.pedal - last).abs() < 0.001 && seen.locked <= longest;
         let label = format!("ABS switched {}: wheels locked for {:.2} s, and the pedal ends at {last:.2}", name.trim_end(), seen.locked);
         report.check(ends, &label);
@@ -141,7 +142,8 @@ pub fn rumble(car: &Car, report: &mut Report) {
         Feel { between: 0.35, high: (0.1, 0.4), ..row("the brake, in gravel   ", gravel, 100.0, 0.0, 1.0) },
         Feel { gear: 1, high: (0.3, 0.35), ..row("driving off, damp      ", damp, 1.0, 1.0, 0.0) },
         Feel { gear: 1, between: 0.65, high: (0.3, 0.4), ..row("driving off, in gravel ", gravel, 1.0, 1.0, 0.0) },
-        Feel { gear: 2, stick: 0.8, high: (0.3, 0.35), ..row("out of a corner        ", flat, 45.0, 1.0, 0.0) },
+        // On a wet road the tail moves a little, and one feels it.
+        Feel { gear: 2, stick: 0.8, between: if weather().is_wet() { 0.1 } else { 0.0 }, high: (0.3, 0.35), ..row("out of a corner        ", flat, in_this_weather(car, 45.0), 1.0, 0.0) },
     ];
     for Feel { name, road, kmh, gear, stick, throttle, brake, is_pulsing, between, high } in rows {
         for frames_per_second in [30.0, 60.0, 144.0, 240.0] {

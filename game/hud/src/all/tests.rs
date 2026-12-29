@@ -51,6 +51,7 @@ fn car() -> CarInfo {
         turning_grip_by_square: 0.0002,
         locking_pedal: 0.735,
         locking_pedal_by_square: 0.0,
+        grip_left: tb_types::GripLeft::ALL,
         idle_speed: 850.0 * RPM,
         speed_limit: 7500.0 * RPM,
         peak_torque: 215.0,

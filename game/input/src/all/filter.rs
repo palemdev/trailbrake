@@ -4,7 +4,7 @@
 //! it takes from the car's motion is only how far a hand may go. `game/input/lab` shows what the constants do to the car.
 
 use math::{blend, clamp, clamp_finite, divide_or, smooth_step, toward};
-use tb_types::{CarInfo, ControlInput, RawInput, Source};
+use tb_types::{CarInfo, ControlInput, GripLeft, RawInput, Source};
 
 use super::motion::MOST_USED;
 use super::Motion;
@@ -64,7 +64,8 @@ const QUICKEST: f64 = 3.14;
 /// How long it takes to forget to which side the car was turning, in s.
 const MEMORY: f64 = 0.5;
 
-/// Pedals, in full travels per second.
+/// Pedals, in full travels per second. Where an aid doesn't look after the wheels, a key goes down slower in the wet, by the
+/// grip that is left: so it takes as long as in the dry to where they lock or spin.
 const TRIGGER_RATE: f64 = 12.5;
 const KEY_THROTTLE_RATE: f64 = 2.0;
 const KEY_BRAKE_RATE: f64 = 2.0;
@@ -72,7 +73,7 @@ const KEY_BRAKE_RATE: f64 = 2.0;
 /// a trigger.
 const KEY_BRAKE_RATE_WITH_ABS: f64 = 4.0;
 const KEY_RELEASE_RATE: f64 = 6.0;
-/// As far as a key brakes without ABS, as a share of where the wheels lock on dry asphalt.
+/// As far as a key brakes without ABS, as a share of where the wheels lock on asphalt in this weather.
 const KEY_BRAKE: f64 = 0.9;
 /// On less grip a key's pedal rises up to the first share of the tyres' best slip, and falls from the second one on, as
 /// a finger on a trigger would do it.
@@ -110,10 +111,11 @@ struct Geometry {
     turning_grip_by_square: f64,
     locking_pedal: f64,
     locking_pedal_by_square: f64,
+    grip_left: GripLeft,
     /// From the centre of mass to the axles in m, positive forward.
     front: f64,
     rear: f64,
-    /// The slip tangents with the most force.
+    /// The slip tangents with the most force in the dry. With less grip they are less by the same share.
     front_peak: f64,
     rear_peak: f64,
 }
@@ -143,6 +145,7 @@ impl Geometry {
             turning_grip_by_square: car.turning_grip_by_square,
             locking_pedal: car.locking_pedal,
             locking_pedal_by_square: car.locking_pedal_by_square,
+            grip_left: car.grip_left,
             front: car.front.position,
             rear: car.rear.position,
             front_peak: car.front.peak_slip_tangent,
@@ -150,11 +153,17 @@ impl Geometry {
         }
     }
 
+    /// The share of its dry grip that the car has at its speed.
+    fn left(&self, motion: &Motion) -> f64 {
+        self.grip_left.at(motion.speed())
+    }
+
     /// As far as a key brakes without ABS.
     fn key_brake(&self, speed: f64) -> f64 {
         // Without downforce for a speed that isn't a number, since that locks no wheel.
         let speed = if speed.is_finite() { speed } else { 0.0 };
-        clamp_finite(KEY_BRAKE * (self.locking_pedal + self.locking_pedal_by_square * speed * speed), 0.0, 1.0)
+        let dry = self.locking_pedal + self.locking_pedal_by_square * speed * speed;
+        clamp_finite(KEY_BRAKE * self.grip_left.at(speed) * dry, 0.0, 1.0)
     }
 
     /// In a steady turn of radius `r` the road wheels are at `wheelbase / r` plus the difference of the slip angles
@@ -162,8 +171,10 @@ impl Geometry {
     fn limits(&self, motion: &Motion, hand: f64) -> Limits {
         let speed = motion.speed();
         let speed = if speed.is_finite() { speed.max(WALKING) } else { UNKNOWN_SPEED };
-        let holds = (self.turning_grip + self.turning_grip_by_square * speed * speed).max(LEAST_GRIP);
-        let understeer = FRONT_SLIP * self.front_peak - REAR_SLIP * self.rear_peak;
+        let left = self.grip_left.at(speed);
+        let holds = (left * (self.turning_grip + self.turning_grip_by_square * speed * speed)).max(LEAST_GRIP);
+        let (front_peak, rear_peak) = (left * self.front_peak, left * self.rear_peak);
+        let understeer = FRONT_SLIP * front_peak - REAR_SLIP * rear_peak;
         let grip = clamp_finite(self.wheelbase * holds / (speed * speed) + understeer, 0.0, self.lock);
         let share = speed / COUNTER_SPEED;
         let side = math::sign(hand);
@@ -172,7 +183,7 @@ impl Geometry {
         let front_way = side * (motion.sideways + self.front * motion.yaw_rate) / forward;
         let rear_way = side * (motion.sideways + self.rear * motion.yaw_rate) / forward;
         // A tail that slides to the left goes with a hand to the left, which is countersteer.
-        let slide = divide_or(rear_way, self.rear_peak, 0.0);
+        let slide = divide_or(rear_way, rear_peak, 0.0);
         let turning = side * motion.yaw_rate * speed / holds;
         let push = clamp(-turning, -1.0, 1.0);
         Limits {
@@ -181,7 +192,7 @@ impl Geometry {
             counter_rate: grip / (COUNTER * share * share),
             swing: 1.0 - SWING_EASE * smooth_step(SWINGING.0, SWINGING.1, turning),
             slide: smooth_step(SLIDING.0, SLIDING.1, slide),
-            catch: clamp_finite(front_way + push * KEY_COUNTER * self.front_peak, 0.0, self.lock),
+            catch: clamp_finite(front_way + push * KEY_COUNTER * front_peak, 0.0, self.lock),
         }
     }
 }
@@ -229,7 +240,8 @@ impl Filter {
                 self.brake = brake;
             }
             Source::Keyboard | Source::Mouse => {
-                self.throttle = pressed(self.throttle, throttle, KEY_THROTTLE_RATE, dt);
+                let left = if raw.aids.has_traction_control { 1.0 } else { self.car.left(motion) };
+                self.throttle = pressed(self.throttle, throttle, KEY_THROTTLE_RATE * left, dt);
                 self.brake_by_key(brake, raw.aids.has_abs, motion, dt);
             }
         }
@@ -299,7 +311,7 @@ impl Filter {
         // Also with ABS, so that a driver who switches it off knows how the slip has been changing.
         self.used = used;
         let share = clamp_finite((falls - ahead) / (falls - rises), -KEY_RELEASE_RATE / KEY_BRAKE_RATE, 1.0);
-        let change = share * KEY_BRAKE_RATE * dt;
+        let change = share * KEY_BRAKE_RATE * dt * if share > 0.0 { self.car.left(motion) } else { 1.0 };
         // With downforce the goal falls as the car slows down, and the slip still counts.
         let followed = pressed(self.brake, goal, KEY_BRAKE_RATE_WITH_ABS, dt);
         self.brake = if has_abs {

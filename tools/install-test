@@ -106,6 +106,12 @@ while [ $# -gt 0 ]; do
             shift
             [ $# -gt 0 ] || usage
             scenario=("$@")
+            for option in "$@"; do
+                [[ $option != "$PWD"/* ]] || {
+                    echo "install-test: $option goes with this checkout. Only content/ is installed, so say content/..." >&2
+                    exit 2
+                }
+            done
             break
             ;;
         *) usage ;;
@@ -200,15 +206,19 @@ chmod 755 "$place.new/start"
 if [ ${#scenario[@]} -gt 0 ] && [[ " ${scenario[*]} " != *" --join "* ]]; then
     trial=$(mktemp -d)
     trap 'rm -rf "$log" "$trial"' EXIT
-    # A busy PC may take most of a minute to load a track. Without the bus, a failure sends no notification to the desktop.
-    if ! XDG_DATA_HOME=$trial SDL_AUDIO_DRIVER=dummy DBUS_SESSION_BUS_ADDRESS=disabled: \
-        tools/offscreen --beside timeout 180 "$place.new/start" --mute --frames 5 > "$log" 2>&1; then
-        cat "$log" "$place.new/log.txt" >&2
+    echo "install-test: trying these options out of sight, as soon as no check needs the graphics card for itself"
+    # From another folder, as the launcher does. A busy PC may take most of a minute to load a track. Without the bus,
+    # a failure sends no notification to the desktop.
+    if ! (cd / && XDG_DATA_HOME=$trial SDL_AUDIO_DRIVER=dummy DBUS_SESSION_BUS_ADDRESS=disabled: \
+        "$OLDPWD/tools/offscreen" --beside timeout 180 "$place.new/start" --mute --frames 5) > "$log" 2>&1; then
+        cat "$log" "$place.new/log.txt" >&2 || true
         rm -rf "$place.new"
         echo "install-test: it doesn't start with these options, and the installed version stays as it was" >&2
         exit 1
     fi
     rm -f "$place.new/log.txt"
+    # The trial may have waited long, and somebody may play the old version by now.
+    refuse_if_running installed
 fi
 
 for size in 48 128 256 512; do

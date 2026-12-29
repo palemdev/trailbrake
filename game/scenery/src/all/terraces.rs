@@ -4,10 +4,11 @@
 
 use super::Piece;
 use super::build::{Builder, Coat};
+use super::ground::Stations;
 use super::plots::Plot;
 use super::scene::Scene;
 use super::{country, ground, harbour, sea, stands, town};
-use math::{UP, Vec3, smooth_step};
+use math::{UP, Vec3, smooth_step, vec3};
 use std::collections::BTreeMap;
 use tb_types::Material;
 use track::parts::Parts;
@@ -27,6 +28,7 @@ const CLEAR: f64 = 1.5;
 pub(super) const STEP: f64 = 1.0;
 
 /// The ground that a building needs, or that a short part of a long one does. The plot's middle is as high as it stands.
+#[derive(Clone, Copy)]
 pub(super) struct Slab {
     pub plot: Plot,
     /// By how much it rises for each m along the plot's first side.
@@ -46,6 +48,11 @@ impl Slab {
     fn hangs(&self, track: &Parts, scene: &Scene) -> bool {
         self.plot.spots().any(|spot| country::land(track, scene, spot.x, spot.y).z < self.high_at(spot.x, spot.y) - self.deep)
     }
+}
+
+/// How high earth may be on the ground at a place, because of the wall and the sea. Houses may leave less.
+pub(super) fn most(track: &Parts, scene: &Scene, x: f64, y: f64) -> f64 {
+    STEEP * (country::behind_wall(track, x, y) - BEHIND_WALL).min(sea::inland(&scene.shores, x, y) - CLEAR)
 }
 
 /// How much lower than its building the earth is, this far away from it: at first not at all, and then more and more.
@@ -79,6 +86,14 @@ impl Terraces {
         land
     }
 
+    /// Those that matter within so many metres of a place, for many places near each other.
+    fn near(&self, middle: Vec3, wide: f64) -> Terraces {
+        let is_near = |plot: &Plot| plot.away(middle.x, middle.y) < REACH + wide;
+        let slabs = |slabs: &[Slab]| slabs.iter().copied().filter(|slab| is_near(&slab.plot)).collect();
+        let houses = self.houses.iter().copied().filter(is_near).collect();
+        Terraces { hanging: slabs(&self.hanging), others: slabs(&self.others), houses }
+    }
+
     /// How high the earth is on the land, which has its banks already.
     fn rise(&self, track: &Parts, scene: &Scene, land: Vec3) -> f64 {
         let Vec3 { x, y, z } = land;
@@ -93,28 +108,34 @@ impl Terraces {
             return 0.0;
         }
         for slab in self.hanging.iter().chain(&self.others) {
-            top = top.min(slab.high_at(x, y) + STEEP * slab.plot.away(x, y));
+            let away = slab.plot.away(x, y);
+            if away < REACH {
+                top = top.min(slab.high_at(x, y) + STEEP * away);
+            }
         }
-        let mut room = (country::behind_wall(track, x, y) - BEHIND_WALL).min(sea::inland(&scene.shores, x, y) - CLEAR);
+        let mut most = most(track, scene, x, y);
         for house in &self.houses {
-            room = room.min(house.away(x, y) - CLEAR);
+            most = most.min(STEEP * (house.away(x, y).min(REACH) - CLEAR));
         }
-        (top - z).min(STEEP * room).max(0.0)
+        (top - z).min(most).max(0.0)
     }
 }
 
-/// Like the ground around it: in a town and on a quay it is paved, and elsewhere there is grass.
-fn coat(track: &Parts, scene: &Scene, point: Vec3, normal: Vec3) -> Coat {
-    let grass = country::grass(point, normal);
+/// Like the ground around it: in a town and on a quay it is paved, and elsewhere there is grass, or a forest's floor. It is
+/// as dark below trees and stands.
+fn coat(track: &Parts, scene: &Scene, stations: &Stations, point: Vec3, normal: Vec3) -> Coat {
+    let mut grass = country::grass(point, normal);
+    grass.finish = grass.finish.seeing(stations.canopy.open_at(point.x, point.y));
     if scene.paved > 0.0 {
         let offset = track.lay.line.search(point.x, point.y).across.abs();
         return Coat { over: (Material::Paving, ground::paving(scene.paved, &scene.shores, offset, point.x, point.y)), ..grass };
     }
+    grass.over.1 = grass.over.1.max(ground::FLOOR * stations.canopy.floor_at(point.x, point.y));
     grass
 }
 
 /// A mesh over the land, where there is earth on it.
-pub(super) fn terraces(track: &Parts, scene: &Scene, terraces: &Terraces, pieces: &mut Vec<Piece>) {
+pub(super) fn terraces(track: &Parts, scene: &Scene, stations: &Stations, terraces: &Terraces, pieces: &mut Vec<Piece>) {
     /// So many points are along one side of a piece.
     const SQUARE: i64 = 40;
     /// One more on each side, for the normals.
@@ -131,13 +152,17 @@ pub(super) fn terraces(track: &Parts, scene: &Scene, terraces: &Terraces, pieces
         }
     }
     for ((i, j), mut builder) in squares {
+        let half = 0.5 * SQUARE as f64 * STEP;
+        let middle = vec3(2.0 * half * i as f64 + half, 2.0 * half * j as f64 + half, 0.0);
+        // To its corners, with the points around it.
+        let near = terraces.near(middle, 1.5 * half);
         let mut points = Vec::with_capacity(COUNT * COUNT);
         for row in 0..COUNT as i64 {
             for column in 0..COUNT as i64 {
                 let land = country::land(track, scene, (i * SQUARE + column - 1) as f64 * STEP, (j * SQUARE + row - 1) as f64 * STEP);
-                let rise = terraces.rise(track, scene, land);
-                // Where nothing rises, it is just below the ground.
-                points.push((land + UP * (rise - 0.25 * (1.0 - smooth_step(0.0, 0.4, rise))), rise));
+                let rise = near.rise(track, scene, land);
+                // Where nothing rises, it is just below the ground, and else as high as `land` says.
+                points.push((land + UP * (rise - 0.25 * (1.0 - smooth_step(0.0, 0.1, rise))), rise));
             }
         }
         let mut vertices: Vec<Option<u32>> = vec![None; COUNT * COUNT];
@@ -152,7 +177,7 @@ pub(super) fn terraces(track: &Parts, scene: &Scene, terraces: &Terraces, pieces
                     *vertices[corner].get_or_insert_with(|| {
                         let ahead = points[corner + 1].0 - points[corner - 1].0;
                         let normal = ahead.cross(points[corner + COUNT].0 - points[corner - COUNT].0).normalized_or(UP);
-                        builder.coated(points[corner].0, normal, coat(track, scene, points[corner].0, normal))
+                        builder.coated(points[corner].0, normal, coat(track, scene, stations, points[corner].0, normal))
                     })
                 });
                 builder.quad(a, b, c, d);

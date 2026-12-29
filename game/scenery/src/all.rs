@@ -109,7 +109,7 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     tell(0.75);
     country::vines(track, scene, &terraces, &mut pieces);
     country::banks(track, scene, &mut pieces);
-    terraces::terraces(track, scene, &terraces, &mut pieces);
+    terraces::terraces(track, scene, &stations, &terraces, &mut pieces);
     country::chapels(track, scene, &mut pieces);
     tell(0.85);
     town::houses(track, scene, &mut pieces);

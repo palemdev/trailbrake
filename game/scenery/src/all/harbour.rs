@@ -8,7 +8,7 @@ use super::furniture::axes;
 use super::plots::Plot;
 use super::scene::{Landmark, Scene};
 use super::sea;
-use super::terraces::Slab;
+use super::terraces::{self, Slab};
 use super::trees;
 use math::{UP, Vec3, blend, vec3};
 use tb_types::{Finish, Material};
@@ -136,8 +136,9 @@ impl Landmark {
     }
 
     /// Where it stands on land, with how far it goes down into the ground: as high as in its middle, if that is deep enough
-    /// for its slope. Else it needs earth, and is as high as the highest ground there, so that nothing of it is buried.
-    fn slab(&self, track: &Parts) -> Option<Slab> {
+    /// for its slope. Else it needs earth, and is as high as the highest ground there, so that nothing of it is buried. It
+    /// isn't lifted where a wall or the sea leaves no room for that much earth, since it would only hang more.
+    fn slab(&self, track: &Parts, scene: &Scene) -> Option<Slab> {
         // Half of the length and of the width at the ground, and how deep its foot is.
         let (long, wide, deep) = match self.sort {
             Sort::Lighthouse => (5.2, 5.2, 1.0),
@@ -150,12 +151,13 @@ impl Landmark {
         let (ahead, left) = self.axes();
         let mut plot = Plot { middle: vec3(self.x, self.y, 0.0), sides: [ahead * (long * self.size), left * (wide * self.size)] };
         let deep = deep * self.size;
-        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        // The third is how high earth can get everywhere below it.
+        let (mut low, mut high, mut most) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY);
         for spot in plot.spots() {
             let ground = country::ground(track, spot.x, spot.y).z;
-            (low, high) = (low.min(ground), high.max(ground));
+            (low, high, most) = (low.min(ground), high.max(ground), most.min(ground + terraces::most(track, scene, spot.x, spot.y).max(0.0)));
         }
-        plot.middle.z = if high - low > deep { high } else { country::ground(track, self.x, self.y).z };
+        plot.middle.z = if high - low > deep && most + deep >= high { high } else { country::ground(track, self.x, self.y).z };
         Some(Slab { plot, tilt: 0.0, deep })
     }
 
@@ -173,7 +175,7 @@ pub(super) fn plots(track: &Parts, scene: &Scene) -> Vec<Plot> {
 
 /// The ground that those on land need.
 pub(super) fn slabs(track: &Parts, scene: &Scene) -> Vec<Slab> {
-    scene.landmarks.iter().filter(|landmark| landmark.has_place(track, scene)).filter_map(|landmark| landmark.slab(track)).collect()
+    scene.landmarks.iter().filter(|landmark| landmark.has_place(track, scene)).filter_map(|landmark| landmark.slab(track, scene)).collect()
 }
 
 pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
@@ -182,7 +184,7 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         if !landmark.has_place(track, scene) {
             continue;
         }
-        let foot = landmark.slab(track).map_or(vec3(x, y, 0.0), |slab| slab.plot.middle);
+        let foot = landmark.slab(track, scene).map_or(vec3(x, y, 0.0), |slab| slab.plot.middle);
         let (ahead, left) = landmark.axes();
         let site = Site { foot, ahead, left, size };
         let mut builder = Builder::new();

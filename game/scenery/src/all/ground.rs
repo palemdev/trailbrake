@@ -36,7 +36,7 @@ const MEADOW: Finish = Finish::new(Material::Grass, [0.135, 0.205, 0.045]);
 /// A cell of the land below trees or on a hillside has so many parts along each side.
 const FINER: usize = 4;
 /// How much earth and old leaves lie on the grass of a dense forest.
-const FLOOR: f64 = 0.8;
+pub(super) const FLOOR: f64 = 0.8;
 
 /// Between two cross-sections, at most, in m.
 const LONGEST: f64 = 4.0;

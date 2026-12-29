@@ -357,16 +357,18 @@ fn nothing_hangs_over_a_slope() {
 
 /// The same hill with containers close behind a wall, and once more as a town with a quay. What is drawn
 /// of the earth, and not only its height at a place, stays behind the walls, on land and off the ground where boards
-/// and lamps stand. In a town it is paved.
+/// and lamps stand and where houses do. It is as high as trees on it stand, and in a town it is paved.
 #[test]
-fn drawn_earth_ends_before_walls_and_the_sea() {
+fn drawn_earth_ends_before_walls_houses_and_the_sea() {
     let (track, hill) = steep_hill();
     let parts = track.parts();
-    for (more, material) in [("", Material::Dirt), ("[ground]\npaved = 90\n[shores]\ncolumns = x, y, out\n0, 160, 90\n", Material::Paving)] {
+    for (more, material) in [("", Material::Dirt), ("[ground]\npaved = 90\n[shores]\ncolumns = x, y, out\n0, 160, 90\n[houses]\ncolumns = from, to, side, offset, depth, floors, style\n400, 590, -1, 20, 8, 2, 1\n", Material::Paving)] {
         let scene = read_scene(&format!("{hill}140, 124, 0, 1, 6\n{more}"), track.info().length).unwrap();
         let terraces = Terraces::new(&parts, &scene);
         let mut pieces = Vec::new();
-        crate::all::terraces::terraces(&parts, &scene, &terraces, &mut pieces);
+        crate::all::terraces::terraces(&parts, &scene, &Stations::new(&parts, &scene), &terraces, &mut pieces);
+        let houses = town::lots(&parts, &scene);
+        assert!(houses.is_empty() == (scene.paved == 0.0));
         let mut above = 0;
         // Beside the road all of it is paved.
         assert!(scene.paved == 0.0 || pieces.iter().any(|piece| piece.shape.vertices.iter().any(|vertex| vertex.surface >> 24 == 255)));
@@ -376,6 +378,11 @@ fn drawn_earth_ends_before_walls_and_the_sea() {
                 piece.origin + vec3(x as f64, y as f64, z as f64)
             };
             assert!(piece.shape.vertices.iter().all(|vertex| (vertex.surface >> 16) & 255 == material as u32));
+            for index in 0..piece.shape.vertices.len() {
+                let place = point(index as u32);
+                let high = terraces.land(&parts, &scene, place.x, place.y).z;
+                assert!(high - country::land(&parts, &scene, place.x, place.y).z < 0.11 || (place.z - high).abs() < 0.02);
+            }
             for corners in piece.shape.indices.chunks_exact(3) {
                 let [a, b, c] = [0, 1, 2].map(|i| point(corners[i]));
                 // Points all over the triangle, also at its corners.
@@ -389,6 +396,7 @@ fn drawn_earth_ends_before_walls_and_the_sea() {
                         let behind = country::behind_wall(&parts, place.x, place.y);
                         assert!(behind > 3.3, "{behind} m behind a wall");
                         assert!(sea::inland(&scene.shores, place.x, place.y) > 0.5);
+                        assert!(houses.iter().all(|house| house.plot.away(place.x, place.y) > 0.5));
                     }
                 }
             }
@@ -397,16 +405,17 @@ fn drawn_earth_ends_before_walls_and_the_sea() {
     }
 }
 
-/// On ground that is even enough for its foot, a landmark stands as high as in its middle. Only on a slope it is lifted.
+/// On ground that is even enough for its foot, a landmark stands as high as in its middle. Only on a slope it is lifted, and
+/// not close behind a wall, where no earth would fill the gap.
 #[test]
 fn landmarks_are_lifted_only_on_a_slope() {
     let (track, _) = steep_hill();
     let parts = track.parts();
-    for (kind, is_lifted) in [(1, false), (5, false), (6, true)] {
-        let scene = read_scene(&format!("[landmarks]\ncolumns = x, y, turn, size, kind\n140, 150, 0, 1, {kind}\n"), track.info().length).unwrap();
+    for (y, kind, is_lifted) in [(150, 1, false), (150, 5, false), (150, 6, true), (126, 6, false)] {
+        let scene = read_scene(&format!("[landmarks]\ncolumns = x, y, turn, size, kind\n140, {y}, 0, 1, {kind}\n"), track.info().length).unwrap();
         let [slab] = &harbour::slabs(&parts, &scene)[..] else { panic!() };
         let middle = slab.plot.middle;
-        assert!((middle.z > country::ground(&parts, middle.x, middle.y).z) == is_lifted, "{kind}");
+        assert!((middle.z > country::ground(&parts, middle.x, middle.y).z) == is_lifted, "{y} {kind}");
     }
 }
 

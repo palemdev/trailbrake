@@ -525,7 +525,7 @@ fn between_two_other_monitors_all_is_as_on_one() {
     assert!(player.focus() == 6);
 }
 
-/// Any events in any order, on pages that change below them.
+/// Any events in any order, on pages that change below them. Movement changes no answer.
 #[test]
 fn survives_anything() {
     let mut state = 0x9E37_79B9_7F4A_7C15_u64;
@@ -539,6 +539,8 @@ fn survives_anything() {
     let pages = [full(), long(60), page(Vec::new()), Page { tabs, tab: 5, ..long(3) }, page(vec![Item::text("Only words")])];
     let keys = [UP, DOWN, LEFT, RIGHT, ENTER, ESCAPE, DELETE, 75, 78, W];
     let mut player = Player::on(full());
+    let mut moving = Player::on(full());
+    moving.menu.begin_motion();
     let mut answered = 0;
     for _ in 0..30_000 {
         let at = [any(2200) as i32 - 100, any(1300) as i32 - 100];
@@ -551,11 +553,14 @@ fn survives_anything() {
             9 => stick(any(3) as u32, any(200) as f32 / 100.0 - 1.0),
             10 => [Event::PadRemoved(PAD), Event::Focus(false), Event::Minimised(true)][any(3) as usize],
             _ => {
-                player.wait(any(100) as f64 / 100.0);
+                // Often while something still moves.
+                let seconds = any(100) as f64 / [100.0, 1000.0][any(2) as usize];
+                assert!(player.wait(seconds) == moving.wait(seconds));
                 continue;
             }
         };
         let answers = player.does(event);
+        assert!(moving.does(event) == answers && moving.menu.focus() == player.menu.focus());
         answered += answers.len();
         for answer in &answers {
             if let Answer::Moved(_, value) = answer {
@@ -563,13 +568,23 @@ fn survives_anything() {
             }
         }
         match any(60) {
-            0 => player.page = pages[any(5) as usize].clone(),
-            1 => player.menu.open(None),
+            0 => {
+                player.page = pages[any(5) as usize].clone();
+                moving.page = player.page.clone();
+            }
+            1 => {
+                player.menu.open(None);
+                moving.menu.open(None);
+                moving.menu.enter([Entrance::First, Entrance::Deeper, Entrance::Back][any(3) as usize]);
+            }
             2..=20 => {
                 let size = [SIZES[any(8) as usize], (1, 1)][(any(9) / 8) as usize];
                 let beside = [0, 1, 1920, u32::MAX][any(4) as usize];
-                player.menu.set_beside(beside, beside);
-                player.menu.quads(&player.page, size, any(200) as f64);
+                let top = any(200) as f64;
+                for one in [&mut player, &mut moving] {
+                    one.menu.set_beside(beside, beside);
+                    one.menu.quads(&one.page, size, top);
+                }
             }
             _ => {}
         }

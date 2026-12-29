@@ -61,7 +61,8 @@ class List:
 
 def to_the_test(is_set_up=False):
     """From the start screen through the setup, up to the test of the motor."""
-    acts = List(2500).keys(DOWN, DOWN, ENTER, PAGE_UP, DOWN, DOWN, ENTER)
+    # "Settings" is the last item but one there.
+    acts = List(2500).keys(UP, UP, ENTER, PAGE_UP, DOWN, DOWN, ENTER)
     # Once it is set up, that is the last item but one.
     acts.keys(*[UP, UP] if is_set_up else [], ENTER)
     acts.keys(DOWN, ENTER)
@@ -86,7 +87,7 @@ def into_the_drive(acts):
     """From the wheel's page to the start screen, and into a bend."""
     acts.keys(ESCAPE, ESCAPE, gap=300)
     # On the start screen, the focus is still on the settings.
-    acts.keys(UP, UP, ENTER)
+    acts.keys(DOWN, DOWN, ENTER)
     return acts.do("rim", 0, 200, 300).do("pedal", 1, PRESSED, 3000).do("rim", 25, 400, 1500).do("quit")
 
 

@@ -97,6 +97,11 @@ impl<'a> Canvas<'a> {
         self.quads
     }
 
+    /// How many rectangles there are so far.
+    pub fn count(&self) -> usize {
+        self.quads.len()
+    }
+
     pub fn window(&self) -> Area {
         area(0.0, 0.0, self.width, self.height)
     }

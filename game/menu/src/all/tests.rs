@@ -4,7 +4,7 @@ use super::drawing::readable;
 use super::drawing::written;
 use super::layout::{layout, View};
 use super::navigation::stepped;
-use super::{Answer, Device, Item, Kind, Menu, Page, Place, Press, WheelHints};
+use super::{Answer, Device, Entrance, Item, Kind, Menu, Page, Place, Press, WheelHints};
 use canvas::{Canvas, Sheet};
 use tb_types::{Event, PadId, PadKind, Quad, Texture, WheelId, WHITE};
 
@@ -679,4 +679,73 @@ fn the_hints_name_the_buttons_of_the_wheel_that_have_a_job() {
     let all = WheelHints { choose: Some(4), second: Some(5), back: Some(130), tabs: [Some(0), Some(1)] };
     assert!(shown(all) == [own("5", "Choose"), own("D-pad down", "Back"), own("1, 2", "Tabs")]);
     assert!(shown(WheelHints { choose: None, second: None, back: Some(6), tabs: [None; 2] }) == [own("7", "Back")]);
+}
+
+/// A page with a press just behind it, and `seconds` later.
+fn moving(page: Page, scancode: u32, seconds: f64) -> Player {
+    let mut player = Player::on(page);
+    player.menu.begin_motion();
+    player.menu.enter(Entrance::First);
+    player.wait(1.0);
+    player.drawn();
+    player.taps(scancode);
+    player.wait(seconds);
+    player
+}
+
+/// Or the page would never rest, or end somewhere else than one without movement.
+#[test]
+fn what_moves_ends_where_it_rests() {
+    let mut still = Player::on(full());
+    still.taps(DOWN);
+    let rest = still.drawn();
+    for entrance in [Entrance::First, Entrance::Deeper, Entrance::Back] {
+        let mut player = moving(full(), DOWN, 0.02);
+        assert!(player.focus() == 2 && player.drawn() != rest);
+        player.wait(0.08);
+        assert!(player.drawn() == rest);
+        player.menu.enter(entrance);
+        player.wait(0.05);
+        assert!(player.drawn() != rest);
+        player.wait(0.12);
+        assert!(player.drawn() == rest);
+    }
+}
+
+/// How dark it is behind the page, and how opaque the page's panel.
+fn depth(player: &mut Player) -> (f32, f32) {
+    let quads = player.menu.quads(&player.page, (1920, 1080), 0.0);
+    assert!(quads.iter().all(|quad| quad.colour[3].is_finite() && quad.x.is_finite()));
+    let panel = quads.iter().skip(1).find(|quad| quad.w > 300.0 && quad.h > 100.0).unwrap();
+    (quads[0].colour[3], panel.colour[3])
+}
+
+/// Or the world would flash through between two pages.
+#[test]
+fn from_page_to_page_the_panel_stays_and_from_the_car_it_fades_in() {
+    let mut player = moving(full(), DOWN, 1.0);
+    let (dark, panel) = depth(&mut player);
+    player.menu.open(None);
+    player.menu.enter(Entrance::Deeper);
+    assert!(depth(&mut player) == (dark, panel));
+    player.menu.open(None);
+    player.menu.enter(Entrance::First);
+    player.wait(0.03);
+    let (some_dark, some_panel) = depth(&mut player);
+    assert!(some_dark > 0.0 && some_dark < dark && some_panel > 0.0 && some_panel < panel);
+}
+
+#[test]
+fn a_knob_glides_after_a_press_and_stays_below_the_mouse() {
+    let knob = |is_held: bool| {
+        let mut motion = super::motion::Motion::none();
+        motion.begin();
+        motion.knob(1, 0.0, false);
+        let now = motion.knob(1, 1.0, is_held);
+        motion.pass(1.0);
+        motion.step();
+        assert!(motion.knob(1, 1.0, is_held) == 1.0);
+        now
+    };
+    assert!(knob(false) == 0.0 && knob(true) == 1.0);
 }

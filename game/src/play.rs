@@ -146,6 +146,9 @@ fn driven(
         Driver::new(script, round.track.as_ref().map(|track| track.track.clone()))
     });
     let mut pages = Pages::new(round.painter.letters(), &devices);
+    if (begins_there || options.demo) && !is_test {
+        pages.begin_motion();
+    }
     if options.join.is_some() {
         kept.servers.wait(&kept.store, Duration::from_millis(SERVERS_MS));
     }

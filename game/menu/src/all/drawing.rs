@@ -34,10 +34,12 @@ impl Menu {
         let view = self.view(&page);
         let canvas = Canvas::new(&self.sheet, self.letters, size.0 as f64, size.1 as f64);
         let mut quads = Vec::new();
-        if page.darkness > 0.0 {
+        self.motion.step();
+        let darkness = self.motion.darkness(clamp_finite(page.darkness, 0.0, 1.0));
+        if darkness > 0.0 {
             // The canvas would cut it off at the middle monitor's edges.
             let (left, right) = (self.beside.0 as f32, self.beside.1 as f32);
-            let darkness = [0.0, 0.0, 0.0, clamp_finite(page.darkness, 0.0, 1.0) as f32];
+            let darkness = [0.0, 0.0, 0.0, darkness as f32];
             quads.push(Quad::plain(-left, 0.0, left + size.0 as f32 + right, size.1 as f32, darkness));
         }
         let place = layout(&canvas, &page, &view);
@@ -45,20 +47,55 @@ impl Menu {
         self.panel = place.grid.area(0.0, 0.0, place.width, place.height);
         let cell = self.cell;
         let mut drawing = Drawing { canvas, place };
-        drawing.head(&page);
+        let (panel, is_solid) = self.motion.panel(self.panel);
+        let mut still = quads.len();
+        drawing.canvas.panel(panel, drawing.place.grid.scale * CORNER, faded(DARK, 0.96));
+        if is_solid {
+            still += drawing.canvas.count();
+        }
+        drawing.head(&page, self.motion.tab(page.tab));
+        let row = drawing.place.rows.iter().find(|row| focused == Some(row.item));
+        if let Some((top, height)) = self.motion.mark(row.map(|row| (page.items[row.item].id, row.top, row.height))) {
+            drawing.mark(top, height);
+        }
         for i in 0..drawing.place.rows.len() {
             let row = drawing.place.rows[i].clone();
             let item = &page.items[row.item];
-            drawing.item(&row, item, focused == Some(row.item), cell);
+            let knob = knob_of(item).map_or(0.0, |at| self.motion.knob(item.id, at, self.dragged == Some(item.id)));
+            drawing.item(&row, item, focused == Some(row.item), cell, knob);
         }
         drawing.scroll_bar();
         let item = focused.map(|place| &page.items[place]);
         drawing.help(item);
         drawing.hints();
         drawing.card(&page, top);
+        let (there, way) = self.motion.entrance();
+        let way = (drawing.place.grid.scale * way).round() as f32;
         quads.extend(drawing.canvas.into_quads());
+        for quad in quads.iter_mut().skip(still) {
+            quad.x += way;
+            quad.colour = faded(quad.colour, there as f32);
+        }
         quads
     }
+}
+
+/// Where the knob of a switch or slider rests, from 0 to 1.
+fn knob_of(item: &Item) -> Option<f64> {
+    match &item.kind {
+        Kind::Switch(is_on) => Some(if *is_on { 1.0 } else { 0.0 }),
+        Kind::Slider { value, least, most, .. } => Some(clamp_finite(divide_or(*value - *least, *most - *least, 0.0), 0.0, 1.0)),
+        _ => None,
+    }
+}
+
+fn mixed(from: Colour, to: Colour, share: f64) -> Colour {
+    let share = share as f32;
+    let mut colour = from;
+    for i in 0..4 {
+        colour[i] = from[i] * (1.0 - share) + to[i] * share;
+    }
+    colour
 }
 
 impl Menu {
@@ -146,9 +183,9 @@ impl Drawing<'_> {
         self.canvas.fill(Area { h: grid.line(1.0), ..line }, faded(INK, 0.15));
     }
 
-    fn head(&mut self, page: &Page) {
-        let (width, height) = (self.place.width, self.place.height);
-        self.panel(0.0, 0.0, width, height, CORNER, faded(DARK, 0.96));
+    /// `line` is the tab that the orange line is below, or a place between two.
+    fn head(&mut self, page: &Page, line: f64) {
+        let width = self.place.width;
         let room = width - 2.0 * PAD;
         let beside = if page.subtitle.is_empty() { 0.0 } else { 0.4 * room };
         let sign = if page.has_sign { SIGN_ROOM } else { 0.0 };
@@ -175,25 +212,32 @@ impl Drawing<'_> {
             let is_open = i == page.tab;
             let colour = if is_open { INK } else { QUIET };
             self.write_across(left + 0.5 * wide, top + 18.0, Align::Centre, TEXT, wide - 12.0, &page.tabs[i], colour);
-            let grid = self.place.grid;
-            let line = grid.area(left, top + TAB - 3.0, wide, 3.0);
-            self.canvas.fill(Area { h: grid.line(3.0), ..line }, if is_open { ORANGE } else { TRACK });
         }
+        self.tab_line(PAD, room, TRACK);
+        self.tab_line(PAD + wide * line, wide, ORANGE);
     }
 
-    /// `cell` is the one with the focus, in an item that has some.
-    fn item(&mut self, row: &Row, item: &Item, has_focus: bool, cell: usize) {
+    fn tab_line(&mut self, left: f64, wide: f64, colour: Colour) {
+        let grid = self.place.grid;
+        let line = grid.area(left, self.place.tabs_top + TAB - 3.0, wide, 3.0);
+        self.canvas.fill(Area { h: grid.line(3.0), ..line }, colour);
+    }
+
+    /// Of the row with the focus.
+    fn mark(&mut self, top: f64, height: f64) {
+        self.panel(PAD - REACH, top + 2.0, self.place.width - 2.0 * PAD + 2.0 * REACH, height - 4.0, 6.0, faded(INK, 0.12));
+        let grid = self.place.grid;
+        let mark = grid.area(PAD - 14.0, top + 11.0, 4.0, height - 22.0);
+        self.canvas.fill(Area { w: grid.line(4.0), ..mark }, ORANGE);
+    }
+
+    /// `cell` is the one with the focus, in an item that has some, and `knob` is where that of a switch or slider is now.
+    fn item(&mut self, row: &Row, item: &Item, has_focus: bool, cell: usize, knob: f64) {
         let (width, top, height) = (self.place.width, row.top, row.height);
         let (right, middle) = (width - PAD, top + 0.5 * height);
         let room = width - 2.0 * PAD;
         if row.has_line {
             self.rule(top - 0.5 * GAP);
-        }
-        if has_focus {
-            self.panel(PAD - REACH, top + 2.0, room + 2.0 * REACH, height - 4.0, 6.0, faded(INK, 0.12));
-            let grid = self.place.grid;
-            let mark = grid.area(PAD - 14.0, top + 11.0, 4.0, height - 22.0);
-            self.canvas.fill(Area { w: grid.line(4.0), ..mark }, ORANGE);
         }
         let can_be_used = item.why_not.is_none();
         let colour = match (can_be_used, item.weight) {
@@ -219,9 +263,9 @@ impl Drawing<'_> {
                 self.write_across(PAD, middle, Align::Left, TEXT, half, &item.label, colour);
                 let word = if *is_on { "On" } else { "Off" };
                 self.write_across(right - wide - 14.0, middle, Align::Right, TEXT, 80.0, word, colour);
-                let back = if *is_on && can_be_used { faded(ORANGE, 0.8) } else { faded(INK, 0.2) };
+                let back = if can_be_used { mixed(faded(INK, 0.2), faded(ORANGE, 0.8), knob) } else { faded(INK, 0.2) };
                 self.panel(right - wide, middle - 0.5 * high, wide, high, 0.5 * high, back);
-                let at = if *is_on { right - 0.5 * high } else { right - wide + 0.5 * high };
+                let at = right - wide + 0.5 * high + knob * (wide - high);
                 let grid = self.place.grid;
                 let (x, y) = (grid.x + grid.scale * at, grid.y + grid.scale * middle);
                 self.canvas.disc(x, y, grid.scale * (0.5 * high - 3.0), colour);
@@ -234,15 +278,14 @@ impl Drawing<'_> {
                 self.write_across(right - ARROW, middle, Align::Right, TEXT, word_room(width), word, colour);
                 self.write_across(row.before, middle, Align::Right, TEXT, 20.0, "<", end(*at > 0));
             }
-            Kind::Slider { value, least, most, step, unit } => {
+            Kind::Slider { value, step, unit, .. } => {
                 let left = bar_left(width);
                 self.write_across(PAD, middle, Align::Left, TEXT, left - PAD - 16.0, &item.label, colour);
-                let share = clamp_finite(divide_or(*value - *least, *most - *least, 0.0), 0.0, 1.0);
                 self.panel(left, middle - 4.0, BAR, 8.0, 4.0, faded(INK, 0.2));
                 let filled = if can_be_used { ORANGE } else { QUIET };
-                self.panel(left, middle - 4.0, BAR * share, 8.0, 4.0, filled);
+                self.panel(left, middle - 4.0, BAR * knob, 8.0, 4.0, filled);
                 let grid = self.place.grid;
-                let (x, y) = (grid.x + grid.scale * (left + BAR * share), grid.y + grid.scale * middle);
+                let (x, y) = (grid.x + grid.scale * (left + BAR * knob), grid.y + grid.scale * middle);
                 self.canvas.disc(x, y, grid.scale * 9.0, colour);
                 let text = written(*value, *step, unit);
                 self.write_across(right, middle, Align::Right, TEXT, right - left - BAR - 16.0, &text, colour);

@@ -30,7 +30,7 @@ mod wheel;
 use crate::game::Game;
 use input::Devices;
 use hud::Part;
-use menu::{Answer, Device, Menu, Page, Place, Pointing};
+use menu::{Answer, Device, Entrance, Menu, Page, Place, Pointing};
 use pages::arrange::Arrange;
 use pages::player::Player;
 use pages::side;
@@ -298,6 +298,10 @@ impl Pages {
             menu.meet(pad, kind);
         }
         Pages { stack: Stack::new(menu), seen_fault: None, wheel_step: 0 }
+    }
+
+    pub fn begin_motion(&mut self) {
+        self.stack.menu.begin_motion();
     }
 
     pub fn is_open(&self) -> bool {
@@ -611,6 +615,7 @@ impl Pages {
         let is_new = step != self.wheel_step && self.has_wheel_page();
         if is_new {
             self.stack.menu.open(None);
+            self.stack.menu.enter(Entrance::Deeper);
         }
         self.wheel_step = step;
         is_new

@@ -5,7 +5,7 @@ use math::clamp;
 /// What is around the sign in the icon's own units: its left, its top, its width and its height.
 const BOX: (f64, f64, f64, f64) = (29.0, 44.0, 200.0, 163.0);
 /// Its height as a share of its width.
-pub(super) const HEIGHT: f64 = BOX.3 / BOX.2;
+pub(super) const HEIGHT: f64 = 0.815;
 /// In how many lines a row of pixels is looked at.
 const LINES: usize = 4;
 /// In how many straight pieces a curve is drawn.

@@ -140,7 +140,7 @@ fn fitting_of(desk: &Desk) -> Fitting {
 #[test]
 fn from_nothing_to_a_wheel_with_a_force() {
     let mut player = Player::new(None);
-    assert!(player.desk.want() == Want::Nothing && player.text().contains("Experimental"));
+    assert!(player.desk.want() == Want::Nothing && player.text().contains("with direct drive"));
     player.set_up();
     // Without the test one can drive already, but nothing pushes.
     let fitting = fitting_of(&player.desk);

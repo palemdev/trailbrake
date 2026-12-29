@@ -12,6 +12,10 @@ layout(location = 0) out vec4 out_colour;
 // Whatever glows further away than this, in m, is a hill or a forest at the horizon.
 const float LAND = 1500.0;
 
+#ifdef PHOTO
+#include "ground.glsl"
+#endif
+
 layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass, 3 leaves
 
 void main() {
@@ -26,6 +30,9 @@ void main() {
     float pixel = max(length(to_right), length(to_below));
     vec2 pixel_on = fwidth(on_sheet);
     float pixel_round = length(fwidth(direction));
+#ifdef PHOTO
+    vec2 road_right = dFdx(on_sheet), road_below = dFdy(on_sheet);
+#endif
     // Seen from behind, a thin surface looks to this side. Which side that is, the triangle itself tells.
     vec3 facing = cross(to_right, to_below);
     // The leaves of a tree have the normals of its crown, which look away from the camera at its far side.
@@ -177,14 +184,27 @@ void main() {
         }
         if (KIND == 0) {
             switch (kind) {
+#ifdef PHOTO
+                case TB_MATERIAL_ASPHALT:
+                    wear_road(on_sheet, road_right, road_below, at, pixel, sheet == TB_MATERIAL_RUBBER ? clamp(over, 0.0, 1.0) : 0.0, own, look.rough);
+                    break;
+                case TB_MATERIAL_KERB: wear_kerb(at, pixel, own, look.rough); break;
+                case TB_MATERIAL_STEEL: weather(at, pixel, true, own, look.rough); break;
+#else
                 case TB_MATERIAL_ASPHALT: lay_road(on_sheet, pixel_on, own); break;
+#endif
                 case TB_MATERIAL_GRASS:
                     mow(on_sheet, pixel_on, own);
 #ifdef PHOTO
-                    own *= vec3(0.62, 0.40, 0.80);
+                    grow(at, to_right, to_below, pixel, colour.a, own);
 #endif
                     break;
-                case TB_MATERIAL_CONCRETE: set_blocks(on_sheet, pixel_on, own); break;
+                case TB_MATERIAL_CONCRETE:
+                    set_blocks(on_sheet, pixel_on, own);
+#ifdef PHOTO
+                    weather(at, pixel, false, own, look.rough);
+#endif
+                    break;
                 case TB_MATERIAL_PAVING: lay_slabs(at.xy, pixel, own); break;
                 default: break;
             }

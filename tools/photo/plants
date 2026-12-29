@@ -1,29 +1,26 @@
 #!/bin/bash
-# Makes the plants of the quality "photo": plants.shapes, plants.places and plants.images.
+# Makes all of the quality "photo" but the sky: plants.shapes, plants.places and plants.images, which has the ground's sheets too.
 #
-#   tools/photo/plants SCANS EXPORT OUT
+#   tools/photo/plants TRACK SCANS WORK OUT [PYTHON]
 #
-# tools/photo/plants.py says what is in SCANS and EXPORT. It needs Blender and stock Rust, opens no window and takes about a
-# minute.
+# TRACK is as for tools/photo/export. SCANS has the scans, a folder each. WORK gets what is only on the way. PYTHON has numpy, scipy
+# and Pillow. It needs Blender and stock Rust, opens no window and takes about a minute and a half.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-[ $# = 3 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
-out=$PWD/target/photo
-mkdir -p "$out/raw" "$out/crates" "$3"
-rm -f "$out/raw/"*
+[ $# -ge 4 ] || { sed -n '2,8s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+track=$1 scans=$2 work=$3 to=$4 python=${5:-python3}
+mkdir -p "$work/export" "$work/raw" "$to"
+rm -f "$work/raw/"*.raw
+tools/photo/export "$track" "$work/export"
+"$python" -I tools/photo/ground.py "$scans" "$work/raw" & ground=$!
+nice blender -b --factory-startup --disable-autoexec -P tools/photo/plants.py -- "$scans" "$work/export" "$work/raw" > "$work/plants.log" 2>&1 || true
+grep '^PLANTS\|Error' "$work/plants.log"
+grep -q '^PLANTS.*done' "$work/plants.log" || { echo "plants: see $work/plants.log" >&2; exit 1; }
+wait "$ground"
+"$python" -I tools/photo/places.py "$work/export" "$work/raw" "$work/map.png"
+crates=target/photo/crates
 rustc=$(rustup which --toolchain 1.100.1 rustc 2> /dev/null) || rustc=rustc
-STOCK=(--edition 2024 -C opt-level=3 -L "$out/crates" --out-dir "$out/crates")
-(
-    below=()
-    for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text track:sim/track scenery:game/scenery; do
-        "$rustc" "${STOCK[@]}" ${below[@]+"${below[@]}"} -A dead_code --crate-type rlib --crate-name "${entry%%:*}" "${entry#*:}/src/stock.rs"
-        below+=(--extern "${entry%%:*}=$out/crates/lib${entry%%:*}.rlib")
-    done
-    "$rustc" "${STOCK[@]}" "${below[@]}" --crate-name pack tools/images/pack.rs
-) & crates=$!
-nice blender -b --factory-startup --disable-autoexec -P tools/photo/plants.py -- "$1" "$2" "$out/raw" > "$out/plants.log" 2>&1 || true
-grep '^PLANTS\|Error' "$out/plants.log"
-grep -q '^PLANTS.*done' "$out/plants.log" || { echo "plants: see $out/plants.log" >&2; exit 1; }
-wait "$crates"
-nice "$out/crates/pack" plants 1024 "$out/raw/plants.images" $(printf '1024:%s\n' "$out/raw/"*.raw)
-cp "$out/raw/plants.images" "$out/raw/plants.shapes" "$out/raw/plants.places" "$3/"
+extern=(); for crate in elementary math tb_types tb_text track scenery; do extern+=(--extern "$crate=$crates/lib$crate.rlib"); done
+"$rustc" --edition 2024 -C opt-level=3 -L "$crates" --out-dir "$crates" "${extern[@]}" --crate-name pack tools/images/pack.rs
+nice "$crates/pack" plants 1024 "$work/raw/plants.images" $(printf '1024:%s\n' "$work/raw/"??.raw)
+cp "$work/raw/plants.images" "$work/raw/plants.shapes" "$work/raw/plants.places" "$to/"

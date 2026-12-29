@@ -1,0 +1,18 @@
+#!/bin/bash
+# Writes a track as plain numbers, for tools/photo/places.py. tools/photo/export.rs says which.
+#
+#   tools/photo/export TRACK OUT      such as content/tracks/falkenbruch, without .track. It takes about 20 s.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[ $# = 2 ] || { sed -n '2,4s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+crates=$PWD/target/photo/crates
+mkdir -p "$crates" "$2"
+rustc=$(rustup which --toolchain 1.100.1 rustc 2> /dev/null) || rustc=rustc
+STOCK=(--edition 2024 -C opt-level=3 -L "$crates" --out-dir "$crates")
+below=()
+for entry in elementary:sim/elementary math:sim/math tb_types:types tb_text:text track:sim/track scenery:game/scenery; do
+    "$rustc" "${STOCK[@]}" ${below[@]+"${below[@]}"} -A dead_code --crate-type rlib --crate-name "${entry%%:*}" "${entry#*:}/src/stock.rs"
+    below+=(--extern "${entry%%:*}=$crates/lib${entry%%:*}.rlib")
+done
+"$rustc" "${STOCK[@]}" "${below[@]}" --crate-name export tools/photo/export.rs
+"$crates/export" "$1" "$2"

@@ -65,7 +65,7 @@ pub use tread::with_tread;
 pub use water::{water_under, Puddle};
 pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
-pub use woods::{Kind, Tree, Woods, DISTANCES};
+pub use woods::{Groves, Kind, Tree, Woods, DISTANCES};
 use tb_types::{Camera, CarInfo, Draw, Headset, Light, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather, DT};
 
 /// Around a big screen.

@@ -284,6 +284,8 @@ pub struct NewLooks {
 pub struct NewPlants {
     pub shapes: Vec<TreeShape>,
     pub trees: Vec<view::Tree>,
+    /// None of the other qualities' trees stay beside them.
+    pub are_all: bool,
     /// Of the track, in m.
     length: f64,
 }
@@ -410,7 +412,7 @@ fn read_plants(folder: &str, images: &[ImageFile]) -> Option<NewPlants> {
         }
         let plants = photo::read_plants(&read("plants.places")?, shapes.len())?;
         let tree = |&photo::Plant { kind, foot, turn, size, brightness }: &photo::Plant| view::Tree { kind, foot, turn, size, tint: [brightness; 3] };
-        Ok(NewPlants { shapes, trees: plants.plants.iter().map(tree).collect(), length: plants.length })
+        Ok(NewPlants { shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, length: plants.length })
     };
     all().map_err(|error: String| complain(&format!("no plants for the best quality: {error}"))).ok()
 }

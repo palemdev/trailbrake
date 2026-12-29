@@ -47,7 +47,71 @@ pub struct Woods {
     pub kinds: Vec<Kind>,
     pub trees: Vec<Tree>,
     /// What `Quality::Photo` has instead of them. Empty if it has nothing of its own.
-    pub photo: Vec<Tree>,
+    pub photo: Groves,
+}
+
+/// Many trees, in squares of the land, so that whole squares can be left out at once.
+#[derive(Clone, Debug, Default)]
+pub struct Groves {
+    trees: Vec<Tree>,
+    squares: Vec<Square>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Square {
+    /// Which of the trees.
+    from: usize,
+    to: usize,
+    /// A ball around all of them, in the world.
+    middle: Vec3,
+    radius: f64,
+    /// Of the highest one in m, if all of them end at a distance. 0 if one is to be seen from everywhere.
+    low: f64,
+}
+
+/// In m.
+const SQUARE: f64 = 32.0;
+
+impl Groves {
+    fn new(kinds: &[Kind], mut trees: Vec<Tree>) -> Groves {
+        let is_low = |tree: &Tree| kinds.get(tree.kind).is_some_and(Kind::is_low);
+        let key = |tree: &Tree| ((tree.foot.x / SQUARE).floor() as i64, (tree.foot.y / SQUARE).floor() as i64, is_low(tree));
+        trees.sort_by_key(key);
+        let mut squares: Vec<Square> = Vec::new();
+        let (mut from, mut last) = (0, None);
+        for (number, tree) in trees.iter().enumerate() {
+            let here = key(tree);
+            if last.is_some_and(|last| last != here) {
+                squares.push(Square::of(kinds, &trees, from, number));
+                from = number;
+            }
+            last = Some(here);
+        }
+        if last.is_some() {
+            squares.push(Square::of(kinds, &trees, from, trees.len()));
+        }
+        Groves { trees, squares }
+    }
+}
+
+impl Square {
+    fn of(kinds: &[Kind], trees: &[Tree], from: usize, to: usize) -> Square {
+        let own = trees.get(from..to).unwrap_or(&[]);
+        let (mut least, mut most) = (vec3(f64::INFINITY, f64::INFINITY, f64::INFINITY), vec3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        let mut low = 0.0_f64;
+        let mut has_high = false;
+        for tree in own {
+            let Some(kind) = kinds.get(tree.kind) else { continue };
+            let (height, reach) = (kind.height * tree.size, kind.reach * tree.size);
+            let (a, b) = (tree.foot - vec3(reach, reach, 0.0), tree.foot + vec3(reach, reach, height));
+            least = vec3(least.x.min(a.x), least.y.min(a.y), least.z.min(a.z));
+            most = vec3(most.x.max(b.x), most.y.max(b.y), most.z.max(b.z));
+            low = low.max(height);
+            has_high |= !kind.is_low();
+        }
+        let middle = (least + most) * 0.5;
+        Square { from, to, middle, radius: (most - least).length() * 0.5, low: if has_high { 0.0 } else { low } }
+    }
 }
 
 /// Grass and what is as low throws no shadow in `Quality::Photo`: its shade is in its colours. In m.
@@ -57,14 +121,18 @@ const LAWN: f64 = 1.0;
 const TAKEN: f64 = 4.0;
 
 impl Woods {
-    /// Adds plants for `Quality::Photo`, whose kinds count from the first of the `kinds` given here.
-    pub fn add_photo(&mut self, kinds: &[Kind], plants: &[Tree]) {
+    /// Adds plants for `Quality::Photo`, whose kinds count from the first of the `kinds` given here. The other trees stay
+    /// between them, unless they are `all`.
+    pub fn add_photo(&mut self, kinds: &[Kind], plants: &[Tree], are_all: bool) {
         let first = self.kinds.len();
         self.kinds.extend_from_slice(kinds);
-        let new: Vec<Tree> = plants.iter().map(|tree| Tree { kind: first + tree.kind, ..*tree }).collect();
-        let stays = |tree: &&Tree| new.iter().all(|one| (one.foot - tree.foot).length() > TAKEN);
-        self.photo = self.trees.iter().filter(stays).copied().collect();
-        self.photo.extend(new);
+        let mut new: Vec<Tree> = plants.iter().map(|tree| Tree { kind: first + tree.kind, ..*tree }).collect();
+        if !are_all {
+            let stays = |tree: &&Tree| new.iter().all(|one| (one.foot - tree.foot).length() > TAKEN);
+            let old: Vec<Tree> = self.trees.iter().filter(stays).copied().collect();
+            new.extend(old);
+        }
+        self.photo = Groves::new(&self.kinds, new);
     }
 }
 
@@ -174,7 +242,22 @@ pub(super) fn draws(
     // The lowest quality has no middle map, and its smallest one is quickly filled.
     let is_low = quality != Quality::Low && shadows.is_some_and(Shadows::is_low);
     let mut shown: Vec<Shown> = Vec::new();
-    let trees = if quality == Quality::Photo && !woods.photo.is_empty() { &woods.photo } else { &woods.trees };
+    let mut trees: Vec<&Tree> = Vec::new();
+    if quality == Quality::Photo && !woods.photo.trees.is_empty() {
+        for square in &woods.photo.squares {
+            let place = square.middle - views.eye.position;
+            let near = (place.length() - square.radius).max(0.0) * detail.further * zoom.max(detail.nearest[DISTANCES - 2]);
+            if square.low > 0.0 && near > square.low * LOW_CHANGES[DISTANCES - 2] * (1.0 + FADE) {
+                continue;
+            }
+            let has_shadow = shadows.is_some_and(|shadows| shadows.flags(square.middle, square.radius) != 0);
+            if has_shadow || views.hidden(place, square.radius) != NOWHERE {
+                trees.extend(woods.photo.trees.get(square.from..square.to).unwrap_or(&[]));
+            }
+        }
+    } else {
+        trees.extend(&woods.trees);
+    }
     for tree in trees {
         let Some(kind) = woods.kinds.get(tree.kind) else { continue };
         if kind.is_low() && !detail.has_undergrowth {

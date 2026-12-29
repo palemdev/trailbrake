@@ -1,86 +1,216 @@
-"""Where the plants of the sample stand: python -I tools/photo/places.py EXPORT OUT
+"""Where the plants of the quality "photo" stand, all the way round a track: python -I tools/photo/places.py EXPORT OUT [MAP]
 
-Grass on both sides of the first two corners, and of the forest only those trees that one can see from the road. It
-writes OUT/plants.places for the kinds that tools/photo/plants.py makes. It takes about 20 s.
+EXPORT is what tools/photo/export wrote. OUT has kinds.txt from tools/photo/plants.py, with the names of the kinds in
+their order, and gets plants.places. MAP is a picture of all of it from above, to look at. It takes about 10 s.
+
+Behind the walls there is forest everywhere, except in clearings, near buildings and where a camera beside the track looks along.
+Only its first rows are trees. Behind them stand walls: pictures of dense forest, which hide what isn't there.
 """
 
 import sys
 from pathlib import Path
 
 import numpy as np
+from scipy.ndimage import distance_transform_edt, gaussian_filter
+from scipy.spatial import cKDTree
 
 EXPORT, OUT = Path(sys.argv[1]), Path(sys.argv[2])
-# The sample, in m along the lap. ground.bin has a row for each metre, and in it a point for each metre to the left.
-START, END, MIDDLE = 150, 800, 120
-# Trees further from the road than this stay as they are in the other qualities.
-FAR = 350
-# A tree counts as seen if fewer than this many stand in front of it, or if it rises above them.
-HIDING = 5
-# Behind the forest's edge by more than this, trees are flat: their kinds come after the six trees and four squares.
-DEEP, FLAT = 14, 10
+names = (OUT / "kinds.txt").read_text().split()
+FIRS, PINES, BROAD, WALLS, LAWNS, LONG, SHRUBS, FERNS, NETTLES, YOUNG, STUMPS = (
+    [i for i, name in enumerate(names) if name.startswith(word)]
+    for word in ("fir_", "pine_", "broad_", "wall_", "lawn_", "long_", "shrub_", "fern_", "nettle_", "young_", "stump_"))
+FLAT = {i: names.index("flat_" + name) for i, name in enumerate(names) if "flat_" + name in names}
+
+# In m. The first rows of the forest are trees up to this depth, flat ones from FLAT_FROM on, and then come the walls.
+ROWS, FLAT_FROM, WALL = 19, 11, 15
+# Forest isn't planted further behind the track's walls than this. Nobody sees there.
+DEEPEST = 130
+# From buildings and all else that stands behind the track's walls.
+CLEAR = 8
+# Of the grid on which the land is judged.
+CELL = 2.0
 
 rng = np.random.default_rng(3)
-ground = np.fromfile(EXPORT / "ground.bin", np.float32).reshape(1200, 241, 3).astype(float)
-
-
-def forest():
-    trees = np.load(EXPORT / "plants.npz")["trees"]
-    trees = trees[trees[:, 0] < 7]
-    middle = ground[100:900:10, MIDDLE, :2]
-    trees = trees[np.linalg.norm(trees[:, None, 1:3] - middle[None], axis=2).min(1) < FAR]
-    # The broadleaf trees aren't made yet: pines of their size stand for them.
-    kind = np.where(trees[:, 0] == 6, 3 + rng.integers(0, 3, len(trees)), trees[:, 0])
-    size = np.clip(trees[:, 5], 0.55, 2)
-    return np.column_stack([kind, trees[:, 1:5], size, np.ones(len(trees)), np.zeros(len(trees))])
-
-
-def lawn():
-    out = []
-    for d in range(START, END):
-        for left in [*range(-22, -8), *range(9, 23)]:
-            foot = ground[d, MIDDLE + left]
-            ahead = ground[d + 1, MIDDLE + left] - foot
-            out.append((6 + rng.integers(4), *foot, np.arctan2(ahead[1], ahead[0]), 1.04, 1, 0))
-    return np.array(out)
-
-
-def is_deep(trees):
-    d = np.arange(60, 1000)
-    apart = np.linalg.norm(trees[:, None, 1:3] - ground[d, MIDDLE, :2][None], axis=2)
-    at, away = apart.argmin(1), apart.min(1)
-    left = ground[d[at], MIDDLE + 1, :2] - ground[d[at], MIDDLE, :2]
-    side = (((trees[:, 1:3] - ground[d[at], MIDDLE, :2]) * left).sum(1) > 0).astype(int)
-    edge = np.full((2, len(d)), 1e9)
-    np.minimum.at(edge, (side, at), away)
-    edge = np.array([[row[max(0, i - 12) : i + 13].min() for i in range(len(d))] for row in edge])
-    return away - edge[side, at] > DEEP
-
-
-def is_seen(trees):
-    size, parts = trees[:, 5], 1800
-    seen = np.zeros(len(trees), bool)
-    for d in range(START - 50, END + 100, 6):
-        to = trees[:, 1:4] - ground[d, MIDDLE] - [0, 0, 1.2]
-        away = np.hypot(to[:, 0], to[:, 1])
-        angle, half = np.arctan2(to[:, 1], to[:, 0]), np.arcsin(np.clip(1.6 * size / np.maximum(away, 2), 0, 1))
-        first, last = (((angle + s * half + np.pi) / (2 * np.pi) * parts).astype(int) for s in (-1, 1))
-        # Trees are about 20 m high.
-        top = (to[:, 2] + 20 * size) / away
-        before, highest = np.zeros(parts, int), np.full(parts, -9.0)
-        for i in np.argsort(away):
-            if away[i] > 450:
-                break
-            covers = np.arange(first[i], last[i] + 1) % parts
-            seen[i] |= before[covers].min() < HIDING or (top[i] > highest[covers] + 0.004).any()
-            before[covers] += 1
-            highest[covers] = np.maximum(highest[covers], top[i])
-    return seen
-
-
-trees = forest()
-seen, deep = is_seen(trees), is_deep(trees)
-trees[deep, 0] += FLAT
 length = float((EXPORT / "groove.txt").read_text().split()[0])
-plants = [[(-1, length, 0, 0, 0, 0, 0, 0)], trees[seen], lawn()]
-np.concatenate(plants).astype("<f4").tofile(OUT / "plants.places")
-print(f"{seen.sum()} of {len(trees)} trees, and {len(plants[2])} squares of grass")
+road = np.loadtxt(EXPORT / "road.txt")
+ground = np.fromfile(EXPORT / "ground.bin", "<f4").reshape(len(road), 241, 4).astype(float)
+land = np.fromfile(EXPORT / "land.bin", "<f4").reshape(-1, 3).astype(float)
+things = np.fromfile(EXPORT / "things.bin", "<f4").reshape(-1, 3).astype(float)
+middle, left = road[:, 1:3], road[:, 6:8]
+line, below = cKDTree(middle), cKDTree(land[:, :2])
+
+
+def noise(size, seed):
+    """From 0 to 1, with bumps of about this size in m."""
+    raw = gaussian_filter(np.random.default_rng(seed).standard_normal(shape), size / CELL / 2.5, mode="wrap")
+    return np.clip(0.5 + raw / raw.std() * 0.22, 0, 1)
+
+
+def height(xy):
+    away, near = below.query(xy, k=3)
+    weight = 1 / (away + 0.05)
+    return (land[near, 2] * weight).sum(1) / weight.sum(1)
+
+
+# ---- The land as a grid
+
+low, high = middle.min(0) - 190, middle.max(0) + 190
+shape = tuple(np.ceil((high - low) / CELL).astype(int))
+grid = np.stack(np.meshgrid(*(np.arange(n) for n in shape), indexing="ij"), -1) * CELL + low + CELL / 2
+
+
+def past_walls(xy):
+    """How far behind the nearest stretch's wall, where that stretch is, and on which side."""
+    away, at = line.query(xy)
+    side = ((xy - middle[at]) * left[at]).sum(-1) > 0
+    wall = np.where(side, road[at, 10], road[at, 11])
+    beside = np.where(side, road[at, 8], road[at, 9]) + 14
+    return away - np.where(wall > 90, beside, wall), at, side
+
+
+def cell_of(xy):
+    return tuple(np.clip(((xy - low) / CELL).astype(int), 0, np.array(shape) - 1).T)
+
+
+behind, at, side = past_walls(grid.reshape(-1, 2))
+behind, at = behind.reshape(shape), at.reshape(shape)
+# The stands and the pits are in a clearing of their own.
+is_stadium = (at > 3380) | (at < 215)
+begin = np.where(is_stadium, 24 + 22 * noise(60, 11), 6 + 13 * noise(45, 12))
+# Every now and then a clearing.
+begin += 46 * np.clip((noise(110, 13) - 0.74) / 0.1, 0, 1)
+stands_on = np.zeros(shape, bool)
+inside = np.all((things[:, :2] > low) & (things[:, :2] < high), 1)
+far_behind = past_walls(things[:, :2])[0] > 3.0
+stands_on[cell_of(things[inside & far_behind][:, :2])] = True
+depth = np.minimum(behind - begin, distance_transform_edt(~stands_on) * CELL - CLEAR)
+depth[behind > DEEPEST] = -50
+# Trees beside a camera, or between it and the cars, would hide them.
+posts = np.loadtxt(EXPORT / "posts.txt")
+sight = np.zeros(shape, bool)
+for number, (start, *eye) in enumerate(posts):
+    end = posts[number + 1, 0] if number + 1 < len(posts) else length
+    for d in np.arange(start, end + 40, 4):
+        to = middle[int(d) % len(road)]
+        steps = np.linspace(0, 1, int(np.hypot(*(to - eye[:2]))) + 2)[:, None]
+        sight[cell_of(np.array(eye[:2]) * (1 - steps) + to * steps)] = True
+depth = np.minimum(depth, distance_transform_edt(~sight) * CELL - 5)
+# From the edge that this gives, inwards, and outwards below 0.
+is_forest = depth > 0
+depth = np.where(is_forest, distance_transform_edt(is_forest), -distance_transform_edt(~is_forest)) * CELL
+way_in = np.stack(np.gradient(gaussian_filter(depth, 2)), -1)
+
+
+# ---- Trees
+
+def scattered(step):
+    """A place in each square of this size."""
+    n = np.ceil((high - low) / step).astype(int)
+    all_of = np.stack(np.meshgrid(*(np.arange(k) for k in n), indexing="ij"), -1).reshape(-1, 2) + 0.5
+    return low + (all_of + rng.uniform(-0.44, 0.44, all_of.shape)) * step
+
+
+def rows(kind, xy, size, sunk=0.08, turn=None, bright=(0.85, 1.12)):
+    n = len(xy)
+    turn = rng.uniform(0, 2 * np.pi, n) if turn is None else turn
+    return np.column_stack([np.broadcast_to(kind, n), xy, height(xy) - sunk, turn, np.broadcast_to(size, n), rng.uniform(*bright, n), np.zeros(n)])
+
+
+def sort_of(xy):
+    """Stands of one kind, mixed where they meet."""
+    here = noise(85, 21)[cell_of(xy)] + rng.normal(0, 0.05, len(xy))
+    kinds = np.where(here < 0.44, rng.choice(FIRS, len(xy)), np.where(here < 0.60, rng.choice(PINES, len(xy)), rng.choice(BROAD, len(xy))))
+    return np.where(rng.random(len(xy)) < 0.12, rng.choice(FIRS + PINES + BROAD, len(xy)), kinds)
+
+
+spots = scattered(4.6)
+deep = depth[cell_of(spots)]
+spots = spots[(deep > 0) & (deep < ROWS) & (rng.random(len(spots)) < 0.93)]
+deep, kind = depth[cell_of(spots)], sort_of(spots)
+size = np.where(np.isin(kind, BROAD), rng.uniform(0.8, 1.3, len(spots)), rng.uniform(0.75, 1.3, len(spots))) * np.where(deep < 5, 0.86, 1)
+kind = np.where(deep > FLAT_FROM, [FLAT[k] for k in kind], kind)
+trees = rows(kind, spots, size)
+# Low ones at the edge, which hide the trunks behind.
+spots = scattered(3.1)
+deep = depth[cell_of(spots)]
+spots = spots[(deep > -3.5) & (deep < 6) & (rng.random(len(spots)) < 0.42)]
+kind = rng.choice(BROAD * 3 + FIRS, len(spots))
+edge = rows(kind, spots, np.where(np.isin(kind, BROAD), rng.uniform(0.2, 0.55, len(spots)), rng.uniform(0.22, 0.5, len(spots))))
+
+# ---- Walls, along the line where the forest is so deep
+
+on_line = np.argwhere(np.abs(depth - WALL) < CELL * 0.75)
+rng.shuffle(on_line)
+free, walls = np.ones(shape, bool), []
+for i, j in on_line:
+    if not free[i, j]:
+        continue
+    free[max(0, i - 4) : i + 5, max(0, j - 4) : j + 5] = False
+    into = way_in[i, j]
+    if np.hypot(*into) > 0.05:
+        walls.append((*grid[i, j], np.arctan2(into[1], into[0]) - np.pi / 2))
+walls = np.array(walls)
+walls = rows(rng.choice(WALLS, len(walls)), walls[:, :2], rng.uniform(0.85, 1.15, len(walls)), 0.3, walls[:, 2], (0.9, 1.05))
+
+# ---- Undergrowth
+
+spots = scattered(2.3)
+deep = depth[cell_of(spots)]
+spots = spots[(deep > -5) & (deep < 9) & (rng.random(len(spots)) < 0.40)]
+kind = rng.choice(SHRUBS * 6 + FERNS * 5 + NETTLES * 5 + YOUNG * 3 + STUMPS, len(spots))
+under = rows(kind, spots, rng.uniform(0.7, 1.35, len(spots)), 0.03)
+
+# ---- Grass
+
+is_grass = ground[..., 3] == 2
+# Around it too, since a square is two metres wide.
+for step in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+    is_grass &= np.roll(ground[..., 3], step, (0, 1)) == 2
+lawn, long = [], []
+bend = np.gradient(np.unwrap(np.arctan2(road[:, 5], road[:, 4])))
+for column in range(120 - 34, 120 + 35, 2):
+    offset = column - 120
+    # How long a metre of the lap is there.
+    share = np.clip(1 - bend * offset, 0.05, 3)
+    for d in np.searchsorted(np.cumsum(share), np.arange(1, share.sum(), 2.0)):
+        d = min(d, len(road) - 2)
+        wall = road[d, 10] if offset > 0 else road[d, 11]
+        nearest = line.query(ground[d, column, :2])[1]
+        if is_grass[d, column] and abs(offset) < min(wall, 45) + 1 and min(abs(nearest - d), len(road) - abs(nearest - d)) < 25:
+            ahead = ground[d + 1, column] - ground[d, column]
+            turn = np.arctan2(ahead[1], ahead[0]) + rng.integers(4) * np.pi / 2
+            lawn.append((rng.choice(LAWNS), *ground[d, column, :3], turn, 1.04, rng.uniform(0.94, 1.06), 0))
+# Where no mower comes: at the foot of the walls.
+for d in range(len(road)):
+    for sign, wall in ((1, road[d, 10]), (-1, road[d, 11])):
+        offset = sign * (wall - 0.35)
+        column = int(round(offset)) + 120
+        if wall < 100 and ground[d, column, 3] == 2 and rng.random() < 0.9:
+            foot = middle[d] + left[d] * offset
+            z = np.interp(offset, np.arange(-120, 121), ground[d, :, 2])
+            turn = np.arctan2(road[d, 5], road[d, 4]) + rng.integers(2) * np.pi
+            long.append((rng.choice(LONG), *foot, z, turn, rng.uniform(0.75, 1.25), rng.uniform(0.85, 1.1), 0))
+
+# ---- What was there before, outside of the new forest: by a chapel, or a farm
+old = np.loadtxt(EXPORT / "trees.txt")
+old = old[(depth[cell_of(old[:, 1:3])] < -6) & (behind[cell_of(old[:, 1:3])] > 4) & (old[:, 0] < 8)]
+old = old[distance_transform_edt(~sight)[cell_of(old[:, 1:3])] * CELL > 5]
+kind = np.where(old[:, 0] < 2, rng.choice(FIRS, len(old)), np.where(old[:, 0] < 4, rng.choice(PINES, len(old)), rng.choice(BROAD, len(old))))
+kept = np.column_stack([kind, old[:, 1:6], rng.uniform(0.85, 1.12, len(old)), np.zeros(len(old))])
+
+# The third number says that no tree of the other qualities stays.
+parts = {"trees": trees, "edge": edge, "walls": walls, "under": under, "lawn": np.array(lawn), "long": np.array(long), "kept": kept}
+np.concatenate([[(-1, length, 1, 0, 0, 0, 0, 0)], *parts.values()]).astype("<f4").tofile(OUT / "plants.places")
+print(", ".join(f"{len(part)} {name}" for name, part in parts.items()))
+
+if len(sys.argv) > 3:
+    from PIL import Image
+
+    seen = np.full((*shape, 3), 235, np.uint8)
+    seen[depth > 0] = (150, 190, 140)
+    seen[stands_on] = (200, 60, 40)
+    seen[sight] = (250, 240, 170)
+    seen[cell_of(middle)] = (40, 40, 40)
+    for part, colour in ((lawn, (120, 220, 80)), (edge, (60, 150, 60)), (trees, (20, 90, 30)), (walls, (30, 30, 200))):
+        seen[cell_of(np.array(part)[:, 1:3])] = colour
+    Image.fromarray(seen.transpose(1, 0, 2)[::-1]).save(sys.argv[3])

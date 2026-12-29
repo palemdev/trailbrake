@@ -1,6 +1,6 @@
 //! Where the pictures of the sample are taken from. `docs/PHOTO-TRACK.md` says how, in "What step 2 has shown so far".
 
-/// From the car or from beside it, on the first two corners of the first track.
+/// From the car or from beside it, all round the first track: first its first two corners.
 pub struct Place {
     pub name: &'static str,
     /// Along the track and to the left of its middle, in m.
@@ -20,7 +20,7 @@ const fn beside(name: &'static str, distance: f64, offset: f64, eye: [f64; 3], t
     Place { name, at: [distance, offset], speed: 0.0, beside: Some((eye, target, field)) }
 }
 
-const PLACES: [Place; 16] = [
+const PLACES: [Place; 31] = [
     hood("p1_brake", 170.0, 4.0, 45.0),
     hood("p2_turnin", 262.0, 4.5, 40.0),
     hood("p3_apex", 365.0, -4.5, 35.0),
@@ -29,6 +29,21 @@ const PLACES: [Place; 16] = [
     hood("p6_weiher", 640.0, -4.0, 40.0),
     hood("p7_apex2", 710.0, 4.0, 25.0),
     hood("p8_exit2", 765.0, -4.0, 30.0),
+    hood("r01_start", 4350.0, 0.0, 60.0),
+    hood("r02_foerster", 850.0, -2.0, 22.0),
+    hood("r03_straight", 1080.0, 0.0, 55.0),
+    hood("r04_schneise", 1300.0, 0.0, 65.0),
+    hood("r05_hochsitz", 1620.0, 0.0, 68.0),
+    hood("r06_brake", 1960.0, 3.0, 60.0),
+    hood("r07_hairpin", 2130.0, 2.0, 14.0),
+    hood("r08_back", 2330.0, 0.0, 45.0),
+    hood("r09_wild", 2500.0, -2.0, 45.0),
+    hood("r10_dachsbau", 2740.0, 2.0, 25.0),
+    hood("r11_holzplatz", 2950.0, -2.0, 22.0),
+    hood("r12_steinbruch", 3180.0, 0.0, 45.0),
+    hood("r13_stadion", 3480.0, -2.0, 32.0),
+    hood("r14_schuessel", 3780.0, 2.0, 20.0),
+    hood("r15_kanzel", 4040.0, -2.0, 25.0),
     beside("q1_kerb1", 365.0, -4.5, [9.0, -5.5, 0.6], [0.0, 0.0, 0.0], 45.0),
     beside("q2_outside1", 365.0, -4.5, [30.0, 16.0, 3.0], [0.0, 0.0, 0.5], 40.0),
     beside("q3_kerb2", 710.0, 4.0, [8.0, 6.0, 0.8], [0.0, 0.0, 0.0], 50.0),

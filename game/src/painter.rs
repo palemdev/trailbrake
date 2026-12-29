@@ -675,9 +675,9 @@ pub fn plant(looks: &Looks, track: &NewTrack, trees: Vec<Tree>, pieces: &mut Vec
         let Tree { kind, foot, turn, size, tint } = tree;
         view::Tree { kind, foot, turn, size, tint }
     });
-    let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Vec::new() };
+    let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Default::default() };
     if let Some((kinds, new)) = looks.photo.as_ref().filter(|(_, new)| new.are_for(track)) {
-        woods.add_photo(kinds, &new.trees);
+        woods.add_photo(kinds, &new.trees, new.are_all);
     }
     woods
 }

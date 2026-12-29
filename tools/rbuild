@@ -327,10 +327,14 @@ class Watch(threading.Thread):
         super().__init__(daemon=True)
         self.group, self.peak, self.done = group(slice_name), 0, threading.Event()
         self.alone, self.large, self.too_large, self.now, self.most = alone, Large(), None, {}, {}
-        self.kills = self.killed()
+        self.kills, self.fulls = self.killed(), self.full()
 
     def killed(self):
         return numbers(self.group / "memory.events").get("oom_kill", 0)
+
+    def full(self):
+        """How often this tree reached its own limit. Processes are also stopped when all trees or the whole PC are full."""
+        return numbers(self.group / "memory.events.local").get("oom", 0)
 
     def run(self):
         turn = 0
@@ -354,13 +358,17 @@ class Watch(threading.Thread):
                 self.too_large = "%s needs more than %d MB" % (known[0], TREE_MB)
 
     def learn(self):
-        """The kernel stops the largest one. Without one that is large by itself, many small steps were too much."""
+        """The kernel stops the largest one. Without one that is large by itself, many small steps were too much. And if
+        the tree wasn't at its own limit, the step may well fit another time."""
+        if self.full() == self.fulls:
+            self.too_large = "that was stopped as the PC's memory was full"
+            return
         self.too_large = "that ran out of memory at %d MB" % TREE_MB
         step = max(self.now, key=self.now.get, default=None)
         if step and self.now[step] > TREE_MB / 2:
             self.large.change(add=[step])
 
-    def finish(self):
+    def finish(self, code):
         """The peak in MB, and whether the kernel killed something for its memory."""
         self.done.set()
         self.join()
@@ -368,8 +376,8 @@ class Watch(threading.Thread):
             if not self.alone and not self.too_large:
                 self.learn()
             return self.peak // 1000000, True
-        # What needs little by now, after a change, may run beside others again.
-        small = [step for step in self.large.read() if 0 < self.most.get(step, 0) < TREE_MB / 2] if self.alone else []
+        # What needs little by now, after a change, may run beside others again. One that failed may have stopped early.
+        small = [step for step in self.large.read() if 0 < self.most.get(step, 0) < TREE_MB / 2] if self.alone and not code else []
         if small:
             self.large.change(remove=small)
         return self.peak // 1000000, False
@@ -473,7 +481,7 @@ class Job:
             self.cancel()
             raise
         code = code if code >= 0 else 128 - code
-        return (code, *watch.finish(), watch.too_large)
+        return (code, *watch.finish(code), watch.too_large)
 
     def cancel(self, patience=5):
         self.child.send_signal(signal.SIGINT)
@@ -669,9 +677,9 @@ def library_code(worktree):
     try:
         sync(worktree, tree.source)
         job = Job(tree, worktree, ".")
-        code, _, _ = job.run("build", ["--output_groups=code", "--remote_download_outputs=all", "@rattle//library/std"])
+        code, _, _, too_large = job.run("build", ["--output_groups=code", "--remote_download_outputs=all", "@rattle//library/std"])
         if code:
-            fail("the standard library doesn't build")
+            fail("the standard library doesn't build" + (": %s. Try it again" % too_large if too_large else ""))
         fresh = folder.with_name(folder.name + ".new-%d" % os.getpid())
         for name in LIBRARY:
             (fresh / name).mkdir(parents=True)

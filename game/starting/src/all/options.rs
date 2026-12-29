@@ -18,7 +18,7 @@ pub const USAGE: &str = "\
 usage: game [OPTION]...
   --track FILE     the track to drive on, whatever the settings say
   --all-tracks     also offer the tracks that aren't finished
-  --weather NAME   dry, damp or rain, for driving alone on a track
+  --weather NAME   dry, damp or rain, for driving alone on a track, whatever the settings say
   --plane          drive on an endless plane instead of a track
   --car FILE       the car to drive, whatever the settings say; F5 reads it again
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
@@ -125,8 +125,10 @@ pub struct Options {
     pub garage: Cars,
     /// The file of the present one. `None` is the plane.
     pub track: Option<String>,
-    /// Of the whole run. Only a drive alone on a track can be in the wet.
+    /// Only a drive alone on a track can be in the wet. The player may change it on the start screen.
     pub weather: Weather,
+    /// Of `--weather`. Else the settings say which one the run begins with, if it `may_be_wet`.
+    pub has_weather: bool,
     /// All that this run knows. On the plane, nobody can choose one.
     pub tracks: Tracks,
     pub shaders: String,
@@ -199,6 +201,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
         garage: Cars::new("", None, Vec::new()),
         track: None,
         weather: Weather::Dry,
+        has_weather: false,
         tracks: Tracks::new("", None, false),
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
@@ -329,7 +332,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
                 wants_plane = false;
             }
             "--weather" => match Weather::named(&value) {
-                Some(weather) => options.weather = weather,
+                Some(weather) => (options.weather, options.has_weather) = (weather, true),
                 None => return Err(format!("--weather needs dry, damp or rain, and not {value}")),
             },
             "--car" => car = Some(value),
@@ -394,7 +397,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
     if options.track.is_none() && options.join.is_some() {
         return Err(String::from("--join needs a track"));
     }
-    if options.weather.is_wet() && (options.track.is_none() || options.race.is_some() || options.join.is_some()) {
+    if options.weather.is_wet() && !options.may_be_wet() {
         return Err(String::from("--weather damp and rain are for driving alone on a track"));
     }
     if options.join.is_none() && options.broadcast || !options.broadcast && options.code.is_some() {
@@ -432,6 +435,16 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
 }
 
 impl Options {
+    /// On the start screen, from where one also gets into races.
+    pub fn may_choose_weather(&self) -> bool {
+        self.track.is_some() && !self.demo
+    }
+
+    /// Whether this is a drive alone on a track.
+    pub fn may_be_wet(&self) -> bool {
+        self.track.is_some() && self.race.is_none() && self.join.is_none()
+    }
+
     /// The track from now on, by its number in `tracks`.
     pub fn set_track(&mut self, number: usize) {
         let path = String::from(self.tracks.path(number));

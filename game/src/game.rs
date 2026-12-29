@@ -8,7 +8,7 @@ use crate::bodywork::{Models, Problem};
 use crate::cameras::{self, Fixed};
 use crate::captions::{Facts, Sectors};
 use crate::graphics_test::GraphicsTest;
-use crate::files::{self, making, stem, Built, LooksFrom, Making, NewCar, Progress};
+use crate::files::{self, making, stem, BareCar, Built, LooksFrom, Making, NewCar, Progress};
 use crate::flags::{ruling_text, PointsTold};
 use crate::headset;
 use crate::monitors;
@@ -56,7 +56,7 @@ use std::time::{Duration, Instant};
 use store::Store;
 use tape::{Header, Place as Seating};
 use tb_backend::{Backend, Error, MouseMode, Stats};
-use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, DT};
+use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, Weather, DT};
 use view::{Ghost, Tripod};
 use ::weekend::Weekend;
 use wire::{content_of, Phase as OnlinePhase};
@@ -164,6 +164,8 @@ pub struct Game<'a> {
     wanted: Option<usize>,
     /// Chosen there too. This game ends once it is there.
     next_track: NextTrack,
+    /// Another weather that the player has chosen, until the road has it.
+    next_weather: Option<Weather>,
     /// Until then, a drive waits for the car's setup.
     recalls_until: Instant,
     pub session: Session,
@@ -327,6 +329,7 @@ impl<'a> Game<'a> {
             base,
             wanted: None,
             next_track: NextTrack::nothing(),
+            next_weather: None,
             // Who joins brings the car's setup along.
             recalls_until: Instant::now() + Duration::from_millis(if has_wish { RECALL_MS } else { 0 }),
             session,
@@ -972,7 +975,12 @@ impl<'a> Game<'a> {
     /// The names of the track and the car, and of its setup if it has one.
     pub fn title(&self) -> String {
         let track = self.options.track.as_ref().map_or("Endless plane", |path| name_of_track(stem(path)));
-        let title = format!("{track}, {}", self.options.garage.name(self.car));
+        let weather = match self.chosen_weather() {
+            Weather::Dry => "",
+            Weather::Damp => " (damp)",
+            Weather::Rain => " (rain)",
+        };
+        let title = format!("{track}{weather}, {}", self.options.garage.name(self.car));
         if self.setups.has_changes() { format!("{title}, {}", self.setups.name()) } else { title }
     }
 
@@ -1026,14 +1034,53 @@ impl<'a> Game<'a> {
     }
 
     fn fetch_track(&mut self, number: usize, present: usize) {
-        let options = self.options;
+        let (options, weather) = (self.options, self.chosen_weather());
         let looks = LooksFrom::Card { has_woods: self.painter.has_woods() };
-        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), options.weather, looks, progress));
+        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), weather, looks, progress));
     }
 
     /// Whether the car or the track is another one soon, so that a drive would begin with the wrong one.
     pub fn is_changing(&self) -> bool {
-        self.next_track.number().is_some() || self.is_changing_car()
+        self.next_track.number().is_some() || self.next_weather.is_some() || self.is_changing_car()
+    }
+
+    /// Also while the road is still that of another one.
+    pub fn chosen_weather(&self) -> Weather {
+        self.next_weather.unwrap_or(self.options.weather)
+    }
+
+    /// Another weather, on the start screen. The picture shows it at once, and the road has it when the next game begins.
+    pub fn choose_weather(&mut self, weather: Weather) {
+        let place = Weather::ALL.iter().position(|one| *one == weather).unwrap_or(0);
+        self.settings.choose(Setting::Weather, place as f64);
+        if weather == self.chosen_weather() {
+            return;
+        }
+        self.next_weather = Some(weather).filter(|weather| *weather != self.options.weather);
+        // The track on its way was read for the weather before.
+        if let (Some(number), Some(present)) = (self.next_track.number(), self.options.track_number()) {
+            self.next_track = NextTrack::nothing();
+            self.fetch_track(number, present);
+        }
+    }
+
+    /// The weather that the player has chosen, with the car for it, once it can take the place of the present one. A car or a
+    /// track on its way comes first, and that track brings the weather along.
+    pub fn take_weather(&mut self) -> Option<(Weather, BareCar)> {
+        if self.is_changing_car() || self.next_track.number().is_some() {
+            return None;
+        }
+        let weather = self.next_weather.take()?;
+        let path = self.options.garage.path(self.car);
+        match files::read_bare_car(path, weather) {
+            Ok(car) => Some((weather, car)),
+            Err(message) => {
+                complain(&format!("the old weather stays: {message}"));
+                self.notice.show(self.painter.hud(), short(&message, path), LONG);
+                self.choose_weather(self.options.weather);
+                None
+            }
+        }
     }
 
     /// How far the track is that is on its way, with its name.
@@ -1903,6 +1950,8 @@ impl<'a> Game<'a> {
         let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
         let frame_time = speed * frame_time;
         // A server doesn't say which hour it is, and all are to see equally well there.
+        // The next weather is only for the road of the next game.
+        self.painter.weather = if self.is_online { Weather::Dry } else { self.chosen_weather() };
         self.painter.hour = if self.is_online { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }

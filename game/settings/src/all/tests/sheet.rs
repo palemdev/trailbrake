@@ -108,13 +108,18 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
         assert!(change(&Answer::Second(item.id), &mut settings) && settings.present() == before.present());
     }
     assert!(!change(&Answer::Back, &mut settings) && !change(&Answer::Chosen(1), &mut settings));
-    // The start screen has those of the car, its livery, the track and the time of day.
-    assert!(seen == Setting::ALL.len() - 4);
+    // The start screen has those of the car, its livery, the track, the time of day and the weather.
+    assert!(seen == Setting::ALL.len() - 5);
     let hours = [(0, 7.0), (1, 12.0), (2, 15.0), (3, 18.0)];
     assert!(settings.present().hour() == 15.0);
     for (place, hour) in hours {
         settings.choose(Setting::Hour, place as f64);
         assert!(settings.present().hour() == hour);
+    }
+    assert!(settings.present().weather() == tb_types::Weather::Dry);
+    for (place, weather) in tb_types::Weather::ALL.into_iter().enumerate() {
+        settings.choose(Setting::Weather, place as f64);
+        assert!(settings.present().weather() == weather && super::super::weathers::FILES[place] == weather.name());
     }
     for answer in [Answer::Back, Answer::Go] {
         assert!(!sheet.answer(&answer, &mut settings, false));

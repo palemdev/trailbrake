@@ -6,6 +6,9 @@ use math::{clamp, Vec3};
 
 use super::sun::sun_at;
 
+/// For each metre: two thirds of the light are lost over 4 km.
+const HAZE_DENSITY: f32 = 1.0 / 4000.0;
+
 /// All colours are linear, and as in `tb_types::Light` unless they say otherwise.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Day {
@@ -24,6 +27,10 @@ pub struct Day {
     pub land: [f32; 3],
     /// The sun's light on clouds, which still have it when the ground doesn't.
     pub clouds: [f32; 3],
+    /// As in `tb_types::Light`.
+    pub haze_density: f32,
+    pub veil: f32,
+    pub wetness: f32,
 }
 
 impl Day {
@@ -127,7 +134,7 @@ fn between(from: f64, to: f64, share: f64) -> f64 {
     if from > 0.0 && to > 0.0 { from * (share * (to / from).ln()).exp() } else { from + (to - from) * share }
 }
 
-/// The light at this hour, from 0 to 24. While the sun is lower than the first of `KEYS`, all but its direction is as there.
+/// The light at this hour in the dry, from 0 to 24. While the sun is lower than the first of `KEYS`, all but its direction is as there.
 pub fn at(hour: f64) -> Day {
     let sun = sun_at(hour);
     let height = clamp(sun.z, -1.0, 1.0).asin().to_degrees();
@@ -145,5 +152,5 @@ pub fn at(hour: f64) -> Day {
     }
     let [sun_colour, horizon, middle, zenith, glow, from_above, from_below, trees, land, clouds] =
         colours.map(|colour| colour.map(|part| part as f32));
-    Day { sun, sun_colour, horizon, middle, zenith, glow, from_above, from_below, trees, land, clouds }
+    Day { sun, sun_colour, horizon, middle, zenith, glow, from_above, from_below, trees, land, clouds, haze_density: HAZE_DENSITY, veil: 0.0, wetness: 0.0 }
 }

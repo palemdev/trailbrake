@@ -5,6 +5,7 @@ use super::{laps, plain, setups, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Kind, Page};
 use settings::{Setting, Sheet, LIVERIES};
+use tb_types::Weather;
 
 const DRIVE: Id = 1;
 const SAMPLE: Id = 2;
@@ -19,6 +20,7 @@ const TRACK: Id = 10;
 const LIVERY: Id = 11;
 const AGENT: Id = 12;
 const HOUR: Id = 13;
+const WEATHER: Id = 14;
 
 pub struct Start {
     /// The player has chosen it while another car or track was on its way, and gets there once that has come.
@@ -40,6 +42,7 @@ impl Start {
         match self.put_off.take() {
             // On the track before, there may have been opponents.
             Some(Answer::Chosen(RACE)) if !has_opponents(game) => Step::Stay,
+            Some(Answer::Chosen(RACE | MULTIPLAYER)) if game.chosen_weather().is_wet() => Step::Stay,
             Some(put_off) => answer(&put_off, game),
             None => Step::Stay,
         }
@@ -121,6 +124,12 @@ fn page(game: &Game) -> Page {
     let mut items = vec![car(game), livery(game)];
     items.extend(track(game));
     items.push(settings::hour_item(HOUR, &game.settings));
+    let weather = game.chosen_weather();
+    // The endless plane and the demo are always dry.
+    if game.options.may_choose_weather() {
+        let at = Weather::ALL.iter().position(|one| *one == weather).unwrap_or(0);
+        items.push(settings::weather_item(WEATHER, &game.settings, at));
+    }
     items.push(Item::button(DRIVE, "Drive"));
     items.extend(agents(AGENT, game));
     if game.options.track.is_some() {
@@ -131,8 +140,10 @@ fn page(game: &Game) -> Page {
         } else {
             "Against up to 11 opponents, who all drive the roadster, since they haven't practised with this car here."
         };
-        let why_not = if rivals.is_none() { Some(String::from("Nobody has practised on this track.")) } else { None };
+        let is_wet = weather.is_wet().then(|| String::from("Races are only in the dry for now."));
+        let why_not = if rivals.is_none() { Some(String::from("Nobody has practised on this track.")) } else { is_wet.clone() };
         let multiplayer = Item::button(MULTIPLAYER, "Multiplayer").with_help("With others, on a server that anybody can run.");
+        let multiplayer = Item { why_not: is_wet, ..multiplayer };
         items.push(Item { why_not, ..Item::button(RACE, "Race").with_help(race) });
         items.push(multiplayer);
     }
@@ -166,6 +177,10 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
         }
         Answer::Picked(HOUR, at) => {
             game.settings.choose(Setting::Hour, *at as f64);
+            Step::Stay
+        }
+        Answer::Picked(WEATHER, at) => {
+            game.choose_weather(Weather::ALL.get(*at).copied().unwrap_or(Weather::Dry));
             Step::Stay
         }
         Answer::Picked(TRACK, at) => {

@@ -20,6 +20,7 @@
 
 #define TB_SHADOW_MAPS 4u
 #define TB_DARK_CARS 4u // that can have a dark place below them
+#define TB_POOLS 8u // of water on the road
 
 #ifdef __cplusplus
 extern "C" {
@@ -316,6 +317,13 @@ typedef struct TbLight {
     float car_sizes[TB_DARK_CARS][3];
     float land[3];             // what a glow further away than 1500 m is times: hills and forests, painted for the afternoon
     float clouds[3];           // the sun's light on clouds; without any there are none
+    float wetness;             // of the ground: 0 is dry, and 1 as it is in steady rain
+    float veil;                // how much of the hills and forests further away than 1500 m haze hides, 0 to 1
+    // Water that stands on the road, each an ellipse: how far along the road its middle is and how far to the left, as in
+    // `place` of the road's vertices, and half its length and width, all in m. Then its depth in the middle in mm. The first
+    // one without any ends the list.
+    float pools[TB_POOLS][4];
+    float pool_depths[TB_POOLS];
 } TbLight;
 
 typedef struct TbCamera {

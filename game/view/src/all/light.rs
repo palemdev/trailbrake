@@ -5,9 +5,7 @@ use math::{vec3, Mat3, Mat4, Quat, Vec3};
 use tb_types::Light;
 
 use super::shadows::Shadows;
-
-/// For each metre: two thirds of the light are lost over 4 km.
-const HAZE_DENSITY: f32 = 1.0 / 4000.0;
+use super::water::{self, Pool};
 
 /// The car's underside, which hides the sky from the ground below it.
 #[derive(Clone, Copy)]
@@ -25,15 +23,16 @@ pub(super) struct Underside {
 const MOST_HIDDEN: f32 = 0.92;
 
 /// For a camera at this place in the world. The cars that hide something come first.
-pub(super) fn light(day: &Day, eye: Vec3, shadows: &Shadows, undersides: &[Underside; Light::CARS]) -> Light {
+pub(super) fn light(day: &Day, pools: &[Pool], eye: Vec3, shadows: &Shadows, undersides: &[Underside; Light::CARS]) -> Light {
     let of_car = |underside: &Underside| {
         let to_car = Mat3::of(underside.orientation, vec3(1.0, 1.0, 1.0)).transposed();
         Mat4::of(&to_car, -to_car.apply(underside.middle)).to_f32()
     };
+    let (pools, pool_depths) = water::nearest(pools, eye);
     let part = |x: f64| x.rem_euclid(Light::GRAIN_WORLD) as f32;
     Light {
         sun_direction: [day.sun.x as f32, day.sun.y as f32, day.sun.z as f32],
-        haze_density: HAZE_DENSITY,
+        haze_density: day.haze_density,
         sun_colour: day.sun_colour,
         tree_line: 0.07,
         horizon: day.horizon,
@@ -49,5 +48,9 @@ pub(super) fn light(day: &Day, eye: Vec3, shadows: &Shadows, undersides: &[Under
         car_sizes: undersides.each_ref().map(|car| [car.half.0 as f32, car.half.1 as f32, MOST_HIDDEN * car.strength as f32]),
         land: day.land,
         clouds: day.clouds,
+        wetness: day.wetness,
+        veil: day.veil,
+        pools,
+        pool_depths,
     }
 }

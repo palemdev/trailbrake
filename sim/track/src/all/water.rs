@@ -75,11 +75,23 @@ impl Wetness {
                 deepest = deepest.max(pool.depth * pool.share(past, offset));
             }
         }
-        let share = match self.weather {
-            Weather::Dry => 0.0,
-            Weather::Damp => LEFT_OF_POOLS,
-            Weather::Rain => 1.0,
-        };
-        self.weather.water() + share * deepest
+        self.weather.water() + left(self.weather) * deepest
+    }
+
+    /// Where water stands in this weather, with the depth that it has then.
+    pub fn pools_in(&self, weather: Weather) -> Vec<Pool> {
+        if !weather.is_wet() {
+            return Vec::new();
+        }
+        self.pools.iter().map(|pool| Pool { depth: left(weather) * pool.depth, ..*pool }).collect()
+    }
+}
+
+/// The share of a pool that there is in this weather.
+fn left(weather: Weather) -> f64 {
+    match weather {
+        Weather::Dry => 0.0,
+        Weather::Damp => LEFT_OF_POOLS,
+        Weather::Rain => 1.0,
     }
 }

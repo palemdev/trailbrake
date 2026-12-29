@@ -1,6 +1,6 @@
 //! The loop of the main thread, which owns the window. The car runs on the thread of `session`.
 
-use crate::files::{self, Built, LooksFrom, stem, NewCar, NewTrack, Preview, Progress};
+use crate::files::{self, BareCar, Built, LooksFrom, stem, NewCar, NewTrack, Preview, Progress};
 use crate::game::{new_tyres, Game, Kept};
 use crate::headset::{self, Headset, Turn};
 use crate::loading::{self, Begun, Frames, Loaded, MADE};
@@ -31,7 +31,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use store::Store;
 use tb_backend::{Backend, Config, Error, Frame, MouseMode};
-use tb_types::{Command, Event, Phase, Plane, Scene};
+use tb_types::{Command, Event, Phase, Plane, Scene, Weather};
 
 const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
@@ -149,6 +149,8 @@ fn driven(
     if options.join.is_some() {
         kept.servers.wait(&kept.store, Duration::from_millis(SERVERS_MS));
     }
+    // For the same track in another weather.
+    let mut here = round.track.as_ref().map(|track| track.in_weather(options.weather));
     let mut timing = Timing::NONE;
     let mut paths = Vec::new();
     let mut count = 0;
@@ -197,7 +199,7 @@ fn driven(
             if has_gauges { "on the screen" } else { "only in the car" }
         );
         pages.leave_track(&game);
-        let left = game.leave(matches!(outcome, Ok(Over::Track(..))));
+        let left = game.leave(matches!(outcome, Ok(Over::Track(..) | Over::Weather(..))));
         kept = left.kept;
         timing = timing.and(left.timing);
         paths.extend(left.paths);
@@ -208,10 +210,17 @@ fn driven(
                 Next { backend, options, devices, kept: &mut kept, frames: &mut frames, looks }
                     .round(left.painter, (left.car, left.base), number, built)
             }
+            (Ok(Over::Weather(weather, car)), _) => {
+                options.weather = weather;
+                in_weather(backend, options, &kept, left.painter, (left.car, left.base), &here, car).map(Some)
+            }
             (outcome, _) => outcome.map(|_| None),
         };
         match next {
-            Ok(Some(next)) => round = next,
+            Ok(Some(next)) => {
+                here = next.track.as_ref().map(|track| track.in_weather(options.weather));
+                round = next;
+            }
             Ok(None) => {
                 kept.finish();
                 break body;
@@ -301,6 +310,25 @@ fn new_game<'a>(options: &'a Options, round: Round, kept: Kept, is_paused: bool)
     Ok(Game::new(options, (of_run, base), session, label, painter, info, laps, writer, setups, kept, complaint))
 }
 
+/// The same car on the same track in the options' weather. The graphics card has both already.
+fn in_weather(
+    backend: &mut Backend,
+    options: &Options,
+    kept: &Kept,
+    mut painter: Painter,
+    (of_run, base): (usize, usize),
+    here: &Option<NewTrack>,
+    car: BareCar,
+) -> Result<Round, String> {
+    let track = here.as_ref().ok_or("there is no track for a weather")?.in_weather(options.weather);
+    painter.renew(backend, track.track.clone())?;
+    say(&format!("weather: {}", options.weather.name()));
+    let BareCar { car, number, file, text, info } = car;
+    let setups = Setups::new(options.garage.stem(of_run), &text, &kept.store)?;
+    painter.renew_viewer(&info);
+    Ok(Round { of_run, base, own: Worn { car, file, info }, number, setups, painter, track: Some(track), complaint: None })
+}
+
 /// The way from one track to the next.
 struct Next<'n> {
     backend: &'n mut Backend,
@@ -319,6 +347,8 @@ impl Next<'_> {
         let common = painter.give_back(self.backend)?;
         let mut complaint = None;
         self.options.set_track(number);
+        // It was read for the one that the player has chosen.
+        self.options.weather = tb_types::Road::weather(&built.track.track);
         let failing = self.options.failing_track;
         let loaded = match self.load(built, failing) {
             Ok(loaded) => loaded,
@@ -404,6 +434,8 @@ enum Over {
     End,
     /// The player has chosen another track, or joins a server that has another one. By its number in `Tracks`.
     Track(usize, Built),
+    /// Another weather, with the car on the tyres for it.
+    Weather(Weather, BareCar),
 }
 
 impl Run<'_, '_> {
@@ -472,6 +504,12 @@ impl Run<'_, '_> {
                     Some((number, Some(built))) => return Ok(Over::Track(number, built)),
                     Some((_, None)) => self.pages.forget_drive(),
                     None => {}
+                }
+            }
+
+            if self.may_change_track() {
+                if let Some((weather, car)) = self.game.take_weather() {
+                    return Ok(Over::Weather(weather, car));
                 }
             }
 

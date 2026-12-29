@@ -87,6 +87,7 @@ impl Stage {
         let body = shapes.body.clone();
         let mut painter = Painter::new(&mut backend, &info, shapes)?;
         painter.hour = options.hour.unwrap_or(view::AFTERNOON);
+        painter.weather = options.weather;
         let built = making.take()?;
         let track = built.track.track.clone();
         let set = Set::new(car, info, body, track, size, usual);

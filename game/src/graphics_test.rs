@@ -10,7 +10,7 @@ use crate::stage::Set;
 use session::OtherCar;
 use std::time::{Duration, Instant};
 use tb_backend::Backend;
-use tb_types::{Graphics, Quality, Snapshot};
+use tb_types::{Graphics, Quality, Snapshot, Weather};
 use telling::graphics_test::{label, Level, Machine, Report, Times, SIZE};
 
 const LEVELS: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
@@ -138,11 +138,11 @@ impl GraphicsTest {
             (self.usual, self.hardest) = (Vec::new(), None);
         }
         // A view has one monitor and no headset, which somebody may have put on meanwhile. The next picture has them again.
-        let (monitors, head, hour) = (painter.monitors, painter.head.take(), painter.hour);
+        let (monitors, head, hour, weather) = (painter.monitors, painter.head.take(), painter.hour, painter.weather);
         // Results are compared, so they are all of the same light.
-        painter.hour = view::AFTERNOON;
+        (painter.hour, painter.weather) = (view::AFTERNOON, Weather::Dry);
         let result = self.turn(backend, painter);
-        (painter.monitors, painter.head, painter.hour) = (monitors, head, hour);
+        (painter.monitors, painter.head, painter.hour, painter.weather) = (monitors, head, hour, weather);
         self.done += 1;
         let is_over = self.done >= self.turns();
         let times = match result {

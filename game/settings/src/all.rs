@@ -16,13 +16,14 @@ mod tracks;
 #[cfg(test)]
 mod tests;
 mod values;
+mod weathers;
 
 pub use brief::{controls_in_brief, presses};
 pub use cars::{name_of_car, Car, CARS};
 pub use keeper::{Keeper, Opened};
 pub use liveries::LIVERIES;
 pub use names::Names;
-pub use sheet::{change, headset_items, hour_item, monitor_items, race_items, screen_items, Sheet, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
+pub use sheet::{change, headset_items, hour_item, weather_item, monitor_items, race_items, screen_items, Sheet, GRAPHICS_TEST, HEADSET, MONITORS, SCREEN, WHEEL};
 pub use table::Setting;
 pub use tracks::{name_of_track, Track, TRACKS};
 pub use values::{PlaceOfPart, Settings, Values, PLACES};

@@ -30,6 +30,7 @@ mod site;
 mod sky;
 #[cfg(test)]
 mod tests;
+mod water;
 mod wheel;
 mod woods;
 
@@ -52,10 +53,11 @@ pub use car::{generated, lit, plain, usual, CarShapes, Livery, Part, Places, FRO
 pub use dash::{Display, Sign};
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
+pub use water::Pool;
 pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
 pub use woods::{Kind, Tree, Woods, DISTANCES};
-use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot};
+use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather};
 
 /// Around a big screen.
 const DARK: [f32; 4] = [0.004, 0.005, 0.007, 1.0];
@@ -194,6 +196,7 @@ pub struct Viewer {
     /// The epoch that it is of, and where the car was on the road.
     near: Option<(u64, Segment)>,
     day: Day,
+    pools: Vec<Pool>,
 }
 
 impl Viewer {
@@ -230,7 +233,8 @@ impl Viewer {
             fit: Fit::STANDARD,
             footing: None,
             near: None,
-            day: day::at(day::AFTERNOON),
+            day: day::at(day::AFTERNOON, Weather::Dry),
+            pools: Vec::new(),
         }
     }
 
@@ -246,9 +250,14 @@ impl Viewer {
         self.woods = woods;
     }
 
-    /// The time of day from now on, from 0 to 24. It is the afternoon at first.
-    pub fn set_hour(&mut self, hour: f64) {
-        self.day = day::at(hour);
+    /// The time of day from now on, from 0 to 24, and the weather. It is a dry afternoon at first.
+    pub fn set_sky(&mut self, hour: f64, weather: Weather) {
+        self.day = day::at(hour, weather);
+    }
+
+    /// The water that stands on the scenery's road in this weather, from now on. There is none at first.
+    pub fn set_pools(&mut self, pools: Vec<Pool>) {
+        self.pools = pools;
     }
 
     /// How finely trees and the shadows of other cars are drawn, from now on. It is `Medium` at first.
@@ -479,7 +488,7 @@ impl Viewer {
         let middle = pose.body.position - eye.position + orientation.rotate(middle);
         let others = others::standing(&self.others, share, &views, Some(&shadows));
         let own = Underside { middle, orientation, half, strength: self.strength() };
-        let light = light::light(&self.day, eye.position, &shadows, &others::undersides(own, &self.car, &others, eye.position));
+        let light = light::light(&self.day, &self.pools, eye.position, &shadows, &others::undersides(own, &self.car, &others, eye.position));
         let (mirror, mirror_draws) = match mirror {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
             None => (Mirror::NONE, Vec::new()),

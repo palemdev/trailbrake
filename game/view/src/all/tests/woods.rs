@@ -109,7 +109,7 @@ fn a_long_lens_makes_only_what_it_sees_finer() {
 #[test]
 fn at_a_low_sun_every_tree_shades_the_middle_map() {
     let mut viewer = on_scenery();
-    viewer.set_hour(18.0);
+    viewer.set_sky(18.0, tb_types::Weather::Dry);
     let sun = day::sun_at(18.0);
     // All in one strip, and not on its border.
     let aside = vec3(sun.y, -sun.x, 0.0) * 3.0;
@@ -120,7 +120,7 @@ fn at_a_low_sun_every_tree_shades_the_middle_map() {
     // Each of them once, and nearly all of them flat. The shader looks there for the smallest map too.
     assert!(throwing(0).is_empty() && throwing(1).len() == 40);
     assert!(throwing(1).iter().filter(|draw| draw.mesh != FAR).count() == 2);
-    viewer.set_hour(day::AFTERNOON);
+    viewer.set_sky(day::AFTERNOON, tb_types::Weather::Dry);
     let picture = look(&mut viewer, &at_rest(), FRAME);
     assert!(leaves(&picture).iter().any(|draw| draw.flags & Draw::MAPS[0] != 0));
 }

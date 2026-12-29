@@ -80,7 +80,7 @@ void main() {
     if (material == TB_MATERIAL_SKY) {
         light = clouded(sky(direction), direction, 5) + sun_disc(direction);
     } else if (material == TB_MATERIAL_GLOW) {
-        light = far > LAND ? own * frame.land.rgb : own;
+        light = far > LAND ? mix(own * frame.land.rgb, hazy(direction), frame.wet.y) : own;
     } else if (KIND == 0 && material == TB_MATERIAL_WATER) {
         light = mix(hazy(direction), water(place + frame.eye.xyz, direction, own, to_right, to_below), exp(-far * frame.sun.w));
     } else if (KIND == 3) {
@@ -118,6 +118,9 @@ void main() {
                     look.shine = mix(look.shine, there.shine, much);
                 }
             }
+        }
+        if (KIND == 0 && frame.wet.x > 0.0) {
+            moisten(kind, at, on_sheet, flat_normal, pixel, own, normal, look);
         }
         float open = clamp(colour.a, 0.0, 1.0) * beside_cars(place, normal);
         float sun = sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x));

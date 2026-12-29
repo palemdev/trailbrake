@@ -279,7 +279,10 @@ typedef struct TbFrameBlock {
     float viewer[4]; // the eye's place, from the camera's
     float land[4];
     float clouds[4];
-    float spare[52]; // see the assertion in gfx_pipeline.c
+    float wet[4]; // how wet the ground is, and how much of the land far away haze hides
+    float pools[TB_POOLS][4];
+    float pool_depths[TB_POOLS];
+    float spare[8]; // see the assertion in gfx_pipeline.c
 } TbFrameBlock;
 
 typedef enum TbPipeline {

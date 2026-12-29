@@ -6,11 +6,11 @@ use math::{UP, Vec3, ZERO};
 use pages::arrange::Desk;
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
-use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture};
+use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture, Weather};
 use crate::files::{NewLooks, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
-use view::{Angle, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Shot, Sign, Viewer, Woods, World};
+use view::{Angle, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Pool, Shot, Sign, Viewer, Woods, World};
 
 use crate::angles::ANGLES;
 use crate::bodywork::{Body, CarShapes};
@@ -98,6 +98,10 @@ pub struct Painter {
     pub fit: Fit,
     /// The time of day, from 0 to 24.
     pub hour: f64,
+    /// It shows at once, also while the road is still that of another one.
+    pub weather: Weather,
+    /// Where water stands on the track, and in which weather that is.
+    pools: (Weather, Vec<Pool>),
     /// The gauges are on the screen also while the car's own display is in the picture.
     pub has_gauges: bool,
     /// What the last picture had, for the report: the car's livery, the player's own, and whether the gauges were on the
@@ -163,6 +167,8 @@ impl Painter {
             head: None,
             fit: Fit::STANDARD,
             hour: view::AFTERNOON,
+            weather: Weather::Dry,
+            pools: (Weather::Dry, Vec::new()),
             has_gauges: true,
             shown: ("none", "none", true),
             watched: None,
@@ -186,6 +192,17 @@ impl Painter {
         Ok(Common { letters, world, signs })
     }
 
+    /// Takes all cars but the player's own from the graphics card, for another drive on the same track in another weather.
+    pub fn renew(&mut self, backend: &mut Backend, track: Track) -> Result<(), String> {
+        self.dismiss_guest(backend)?;
+        if let Some(rivals) = self.rivals.take() {
+            self.discard(backend, rivals)?;
+        }
+        self.show_rivals(true);
+        self.track = Some(track);
+        Ok(())
+    }
+
     /// The texture of `canvas::letters()`.
     pub fn letters(&self) -> Texture {
         self.letters
@@ -204,6 +221,7 @@ impl Painter {
     /// The track's picture, the cameras beside it, and points of its centreline for the map. Without any, there is a plane and no map.
     pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, posts: Vec<Post>, outline: Vec<Vec3>) {
         self.posts = posts;
+        self.pools = (Weather::Dry, Vec::new());
         self.track = Some(track);
         self.scenery = scenery;
         self.woods = woods;
@@ -346,13 +364,17 @@ impl Painter {
         let Reading { previous, latest, share, phase, .. } = seen.reading;
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
+        if self.pools.0 != self.weather {
+            self.pools = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| pools_of(track, self.weather)));
+        }
         let is_guest = self.guest.is_some();
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
         look.viewer.set_quality(self.quality);
         look.viewer.set_monitors(self.monitors);
         look.viewer.set_head(self.head);
         look.viewer.set_fit(self.fit);
-        look.viewer.set_hour(self.hour);
+        look.viewer.set_sky(self.hour, self.weather);
+        look.viewer.set_pools(self.pools.1.clone());
         look.viewer.set_ghost(seen.ghost.clone());
         let other = |car: &OtherCar| Other {
             previous: car.previous,
@@ -508,6 +530,25 @@ impl Look {
         turn_to(&mut self.viewer, other.viewer.angle());
         self.is_beside = other.is_beside;
     }
+}
+
+/// Where the picture of the road has the water that the wheels feel there.
+fn pools_of(track: &Track, weather: Weather) -> Vec<Pool> {
+    let whole = track.info().length;
+    let mut all = Vec::new();
+    for pool in track.parts().wetness.pools_in(weather) {
+        let half = 0.5 * pool.range.reach;
+        let at = (pool.range.from + half).rem_euclid(whole);
+        let centre = track.centre(at);
+        let middle = centre.position + centre.left * pool.offset;
+        // One on the line goes on where the distances begin anew.
+        for place in [at - whole, at, at + whole] {
+            if place > -half && place < whole + half {
+                all.push(Pool { middle, on_road: [place, pool.offset, half, 0.5 * pool.width], depth: pool.depth });
+            }
+        }
+    }
+    all
 }
 
 pub fn turn_to(viewer: &mut Viewer, angle: Angle) {

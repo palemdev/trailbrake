@@ -30,15 +30,20 @@ pub struct NewCar {
 
 /// On the tyres for this weather. The message of a failure begins with the file and the line.
 pub fn read_car(path: &str, models: &Models, weather: Weather) -> Result<NewCar, String> {
-    let (car, text) = parsed("car", path, car_file::parse_car)?;
-    let car = car.for_weather(weather);
-    let info = sim::info(&car);
+    let BareCar { car, number, file, text, info } = read_bare_car(path, weather)?;
     let shapes = models.find(path, &info);
-    let file = CarFile::new(&text);
     if file.is_none() {
         complain(&format!("{path} is too long to be recorded, so the drive isn't"));
     }
-    Ok(NewCar { car, number: laps::number_of_car(&text, weather), file, text, info, shapes })
+    Ok(NewCar { car, number, file, text, info, shapes })
+}
+
+/// The same without its picture, which doesn't go by the weather.
+pub fn read_bare_car(path: &str, weather: Weather) -> Result<BareCar, String> {
+    let (car, text) = parsed("car", path, car_file::parse_car)?;
+    let car = car.for_weather(weather);
+    let info = sim::info(&car);
+    Ok(BareCar { car, number: laps::number_of_car(&text, weather), file: CarFile::new(&text), text, info })
 }
 
 pub struct NewTrack {
@@ -49,6 +54,32 @@ pub struct NewTrack {
     /// What stands beside it.
     pub scene: Scene,
     pub preview: Preview,
+    /// Of its file, with the file's name.
+    pub source: (String, String),
+}
+
+impl NewTrack {
+    /// The same one in another weather, whose picture has the same shapes. It has no scene, which that picture was made of.
+    pub fn in_weather(&self, weather: Weather) -> NewTrack {
+        let (name, text) = &self.source;
+        NewTrack {
+            track: self.track.clone().in_weather(weather),
+            number: laps::number_of_track(text, weather),
+            file: TrackFile::new(name, text, weather),
+            scene: Scene::default(),
+            preview: self.preview.clone(),
+            source: self.source.clone(),
+        }
+    }
+}
+
+/// A car without its picture.
+pub struct BareCar {
+    pub car: Car,
+    pub number: u64,
+    pub file: Option<CarFile>,
+    pub text: String,
+    pub info: CarInfo,
 }
 
 pub fn read_track(path: &str, weather: Weather) -> Result<NewTrack, String> {
@@ -57,7 +88,8 @@ pub fn read_track(path: &str, weather: Weather) -> Result<NewTrack, String> {
     let (_, name) = parts(path);
     let (scene, preview) = (read_scene(path, &track), Preview::of(path, &track));
     let file = TrackFile::new(name, &text, weather);
-    Ok(NewTrack { track, number: laps::number_of_track(&text, weather), file, scene, preview })
+    let source = (String::from(name), text);
+    Ok(NewTrack { track, number: laps::number_of_track(&source.1, weather), file, scene, preview, source })
 }
 
 /// From the file beside the track's that ends in `.scene`. Without a good one, there are only walls and stands.

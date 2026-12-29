@@ -77,6 +77,10 @@ fn started(mut options: Options, began: Instant) -> Result<(), String> {
 fn play_with(options: &mut Options, began: Instant) -> Result<String, String> {
     let store = Store::new(options.data.clone());
     let mut opened = settled(options, &store);
+    // Pictures and tests of the graphics are compared, and the demo's page says nothing of rain.
+    if !options.has_weather && options.may_be_wet() && !options.demo && !options.tests_graphics {
+        options.weather = opened.settings.present().weather();
+    }
     let number = options.first_car(opened.settings.present());
     let (number, car, complaint) = car_or_common(options, number, &mut opened.settings, options.garage.given().is_none())?;
     opened.complaint = opened.complaint.or(complaint);

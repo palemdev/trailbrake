@@ -26,6 +26,9 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 viewer;      // xyz: the place of the eye that sees all this, from the camera's. Only a headset's eyes are elsewhere
     vec4 land;        // what hills and forests at the horizon are times, since they are painted for the afternoon
     vec4 clouds;      // the sun's light on them
+    vec4 wet;         // x: how wet the ground is, 0 to 1; y: how much of the land far away haze hides
+    vec4 pools[8];    // how far along the road and to the left the middle of each is, half its length and half its width
+    vec4 pool_depths[2]; // in mm. One without any ends the list
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
 layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_set
@@ -585,6 +588,55 @@ float ragged(float share, vec3 at, float pixel) {
     // Never beyond the ends, where the next triangle has none.
     float room = min(1.0, 4.0 * min(share, 1.0 - share));
     return smoothstep(0.28, 0.72, share + 0.62 * room * rough);
+}
+
+// ---- Wet ground -------------------------------------------------------------------------------
+
+// The depth of the pool here in mm, by the same ellipses as in sim/track. `on` is as for `lay_road`.
+float pool_at(vec2 on) {
+    float deepest = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float depth = frame.pool_depths[i / 4][i % 4];
+        if (depth <= 0.0) {
+            break;
+        }
+        vec2 from_middle = (on - frame.pools[i].xy) / frame.pools[i].zw;
+        deepest = max(deepest, depth * square(max(1.0 - dot(from_middle, from_middle), 0.0)));
+    }
+    return deepest;
+}
+
+// What water makes of a surface: darker, smoother and level, up to a pool that mirrors the sky. `flat_normal` is without the
+// image's slopes. Only the road has pools, and `on` tells where on it this is.
+void moisten(uint material, vec3 at, vec2 on, vec3 flat_normal, float pixel, inout vec3 own, inout vec3 normal, inout Look look) {
+    float up = smoothstep(0.70, 0.95, flat_normal.z);
+    // While it dries, the higher places do so first.
+    float wet = clamp(frame.wet.x + 2.0 * frame.wet.x * (1.0 - frame.wet.x) * (grain(at.xy, 4.0, pixel) + 0.6 * grain(at.xy, 0.5, pixel)), 0.0, 1.0);
+    float dark, rough, shine, level; // of a surface that is as wet as it gets
+    switch (material) {
+        case TB_MATERIAL_ASPHALT: dark = 0.52; rough = 0.36; shine = 1.0; level = 0.55; break;
+        case TB_MATERIAL_LINE: dark = 0.80; rough = 0.24; shine = 1.0; level = 0.75; break;
+        case TB_MATERIAL_KERB: dark = 0.78; rough = 0.20; shine = 1.0; level = 0.80; break;
+        case TB_MATERIAL_CONCRETE:
+        case TB_MATERIAL_PAVING: dark = 0.66; rough = mix(0.70, 0.34, up); shine = 1.0; level = 0.5; break;
+        case TB_MATERIAL_GRAVEL:
+        case TB_MATERIAL_DIRT: dark = 0.60; rough = 0.72; shine = 0.7; level = 0.0; break;
+        case TB_MATERIAL_GRASS: dark = 0.82; rough = 0.74; shine = 0.45; level = 0.0; break;
+        default: return;
+    }
+    own *= mix(1.0, dark, wet);
+    look.rough = mix(look.rough, min(look.rough, rough), wet);
+    look.shine = mix(look.shine, max(look.shine, shine), wet);
+    normal = normalize(mix(normal, flat_normal, level * wet * up));
+    if ((material == TB_MATERIAL_ASPHALT || material == TB_MATERIAL_LINE) && on.x > 0.0) {
+        // Its edge follows the grain of the road.
+        float depth = pool_at(on);
+        float pool = depth <= 0.0 ? 0.0 : up * smoothstep(0.12, 0.42, depth + 0.30 * min(depth * 4.0, 1.0)
+            * (grain(at.xy, 0.5, pixel) + 0.6 * grain(at.xy, 1.0 / 8.0, pixel)));
+        own *= mix(1.0, 0.72, pool);
+        look.rough = mix(look.rough, 0.05, pool);
+        normal = normalize(mix(normal, flat_normal, 0.98 * pool));
+    }
 }
 
 // ---- The screen ------------------------------------------------------------------------------

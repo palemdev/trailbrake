@@ -4,9 +4,17 @@
 //! about 19:00. Nothing here is for the physics, which knows no hour.
 
 mod light;
+mod overcast;
 mod sun;
 #[cfg(test)]
 mod tests;
 
-pub use light::{at, Day};
+pub use light::Day;
 pub use sun::{sun_at, AFTERNOON};
+
+use tb_types::Weather;
+
+/// The light at this hour, from 0 to 24.
+pub fn at(hour: f64, weather: Weather) -> Day {
+    light::at(hour).under(weather, &light::at(AFTERNOON))
+}

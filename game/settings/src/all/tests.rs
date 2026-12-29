@@ -68,3 +68,13 @@ fn the_graphics_are_what_the_page_says() {
     settings.suppose_graphics(Graphics::AUTOMATIC);
     assert!(settings.present() == settings.saved());
 }
+
+#[test]
+fn the_air_never_shows_on_a_server() {
+    let mut values = Values::standard();
+    assert!(values.air(false) == (false, false));
+    values.set(Setting::Air, 1.0);
+    assert!(values.air(false) == (true, false) && values.air(true) == (false, false));
+    values.set(Setting::AirStripes, 1.0);
+    assert!(values.air(false) == (true, true) && values.air(true) == (false, false));
+}

@@ -5,10 +5,11 @@ Each release has a section here, the newest first, written for the people who te
 ## Smoke, easier rain, and incident points on servers
 
 - **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
-- **Your first drive:** whoever starts the game for the first time gets one easy lap that explains everything on the way, then one corner, and a slow ghost to catch. One press skips it. You find it in Settings, Driving, for a friend or for yourself.
+- **The Möwenkai has areas of its own now:** a city with a park, a castle and a gate over the road, bright cottages, a port with containers, a shipyard, and a promenade with villas and a Ferris wheel.
 - **See the slipstream** behind the cars ahead, as fine lines in the air, stripes on the road, or both: Settings, Display. Not on servers.
 - **Incident points on servers.** Contact, spins, hitting a wall and leaving the road give points there too, and you see whom a contact was with. If the server has `rules = penalties`, too many bring the black flag, and time gained off the road costs seconds. Everybody needs the new version to play together, servers too.
 - **Rain is easier to drive.** With a gamepad, keyboard or mouse, the steering now goes by the grip of the wet road, and so do the pedals of keys. The GT3 and the touring car have rain tyres that hold better at speed. Best laps of these two cars in the damp and the rain start again.
+- **Your first drive:** whoever starts the game for the first time gets one easy lap that explains everything on the way, then one corner, and a slow ghost to catch. One press skips it. You find it in Settings, Driving, for a friend or for yourself.
 
 ## Race weekends, a wet track, and driving at night
 

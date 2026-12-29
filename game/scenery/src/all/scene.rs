@@ -4,6 +4,7 @@
 use super::names;
 use super::harbour::Sort;
 use super::sea::Shore;
+use super::taste::{self, Taste};
 use super::town::Style;
 use math::blend;
 use tb_text::{Reader, Row, TextError};
@@ -66,7 +67,7 @@ pub(super) struct Bank {
 }
 
 /// A row of houses along the road, `offset` m behind the wall's face and `depth` m deep. About `floors` high, as each one
-/// has one more or less.
+/// has one more or less, or as many more as its quarter says.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Houses {
     pub range: Range,
@@ -75,6 +76,16 @@ pub(super) struct Houses {
     pub depth: f64,
     pub floors: usize,
     pub style: Style,
+}
+
+/// A gap in all rows of houses, `wide` m along the road and `deep` m away from the wall's face, with houses of its own on
+/// both sides and at its end: a lane, or a square if it is wide.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Lane {
+    pub at: f64,
+    pub side: usize,
+    pub wide: f64,
+    pub deep: f64,
 }
 
 /// At a place of the map, on land or at sea. It looks `turn` degrees from x to y.
@@ -117,10 +128,15 @@ pub struct Scene {
     pub(super) masts: Vec<Spot>,
     /// Over the road, each with a board on both sides.
     pub(super) bridges: Vec<f64>,
+    /// Of an old town, over the road.
+    pub(super) gates: Vec<f64>,
     pub(super) vines: Vec<Vines>,
     pub(super) banks: Vec<Bank>,
     pub(super) chapels: Vec<Chapel>,
     pub(super) houses: Vec<Houses>,
+    /// How the houses there look. The value is the number of a `Taste`, from 1.
+    pub(super) quarters: Vec<Along>,
+    pub(super) lanes: Vec<Lane>,
     pub(super) landmarks: Vec<Landmark>,
     /// On the pavement behind the walls. The value is from one to the next in m.
     pub(super) lamps: Vec<Along>,
@@ -159,6 +175,12 @@ impl Scene {
     }
 
     /// `whole` is the track's length.
+    pub(super) fn taste(&self, distance: f64, side: usize, whole: f64) -> &'static Taste {
+        let number = value_at(&self.quarters, distance, side, whole).map_or(0, |value| value as usize);
+        if number == 0 { &taste::USUAL } else { taste::ALL[(number - 1).min(taste::ALL.len() - 1)] }
+    }
+
+    /// `whole` is the track's length.
     pub(super) fn barrier(&self, distance: f64, side: usize, whole: f64) -> Barrier {
         match value_at(&self.barriers, distance, side, whole) {
             Some(1.0) => Barrier::Rail,
@@ -176,7 +198,7 @@ pub(super) fn value_at(all: &[Along], distance: f64, side: usize, whole: f64) ->
 /// The file for a track of this length in m. Any section may be missing. The comments in
 /// `content/tracks/falkenbruch.scene` explain them.
 pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
-    let ((name, line), barriers, fences, boards, pits, marshals, masts, bridges, vines, banks, chapels, forests, shores, paved, houses, landmarks, lamps) = tb_text::read(text, |file| {
+    let ((name, line), barriers, fences, boards, pits, marshals, masts, bridges, vines, banks, chapels, forests, shores, paved, houses, landmarks, (lamps, quarters, lanes, gates)) = tb_text::read(text, |file| {
         (
             if file.has_section("signs") { (file.words("signs", "name"), file.line_of("signs", "name")) } else { (String::new(), 0) },
             rows(file, "barriers", ["from", "to", "side", "kind"]),
@@ -194,7 +216,7 @@ pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
             if file.has_section("ground") { file.number_or("ground", "paved", 0.0, 0.0, MOST_PAVED) } else { 0.0 },
             rows(file, "houses", ["from", "to", "side", "offset", "depth", "floors", "style"]),
             rows(file, "landmarks", ["x", "y", "turn", "size", "kind"]),
-            rows(file, "lamps", ["from", "to", "side", "step"]),
+            (rows(file, "lamps", ["from", "to", "side", "step"]), rows(file, "quarters", ["from", "to", "side", "kind"]), rows(file, "lanes", ["at", "side", "wide", "deep"]), rows(file, "gates", ["at"])),
         )
     })?;
     if let Some(letter) = names::unknown_in(&name) {
@@ -205,11 +227,15 @@ pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
     if name.chars().count() > names::MOST_LETTERS {
         return wrong(line, format!("the name on the boards may have {} letters at most", names::MOST_LETTERS));
     }
-    let mut over = Vec::new();
-    for row in &few(bridges)? {
-        check(row.line, row.values[0], 1.0, length)?;
-        over.push(row.values[0]);
-    }
+    let over = |rows: Vec<Row<1>>| -> Result<Vec<f64>, TextError> {
+        let mut all = Vec::new();
+        for row in &few(rows)? {
+            check(row.line, row.values[0], 1.0, length)?;
+            all.push(row.values[0]);
+        }
+        Ok(all)
+    };
+    let (bridges, gates) = (over(bridges)?, over(gates)?);
     let line = boards.first().map_or(0, |row| row.line);
     let boards = stretches(&few(boards)?, length, "how high a board begins in m", 0.0, 6.0)?;
     if boards.iter().map(|along| along.range.reach).sum::<f64>() > MOST_BOARDS * length {
@@ -223,7 +249,8 @@ pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
         pits: stretches(&whole(few(pits)?, "the number of floors")?, length, "the number of floors", 1.0, 3.0)?,
         marshals: spots(&few(marshals)?, length)?,
         masts: spots(&few(masts)?, length)?,
-        bridges: over,
+        bridges,
+        gates,
         vines: fields(&few(vines)?, length)?,
         banks: slopes(&few(banks)?, length)?,
         chapels: churches(&few(chapels)?, length)?,
@@ -231,6 +258,8 @@ pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
         shores: coast(&few(shores)?)?,
         paved,
         houses: town(&few(houses)?, length)?,
+        quarters: stretches(&whole(few(quarters)?, "a quarter's kind")?, length, "a quarter's kind", 1.0, taste::ALL.len() as f64)?,
+        lanes: gaps(&few(lanes)?, length)?,
         landmarks: sights(&few(landmarks)?)?,
         lamps: lights(&few(lamps)?, length)?,
         groove: Vec::new(),
@@ -249,6 +278,8 @@ const MOST_VINES: f64 = 300_000.0;
 const MOST_SHORES: usize = 4;
 const MOST_PAVED: f64 = 100.0;
 const MOST_HOUSES: f64 = 6.0;
+/// How deep all lanes together may be, in laps.
+const MOST_LANES: f64 = 1.0;
 const MOST_LAMPS: f64 = 1000.0;
 
 fn few<const N: usize>(rows: Vec<Row<N>>) -> Result<Vec<Row<N>>, TextError> {
@@ -348,6 +379,22 @@ fn town(rows: &[Row<7>], length: f64) -> Result<Vec<Houses>, TextError> {
             return wrong(row.line, format!("all rows of houses together may be {MOST_HOUSES} laps long at most"));
         }
         all.push(Houses { range, side: side_of(side), offset, depth, floors: floors as usize, style: Style::ALL[style as usize - 1] });
+    }
+    Ok(all)
+}
+
+fn gaps(rows: &[Row<4>], length: f64) -> Result<Vec<Lane>, TextError> {
+    let (mut all, mut whole) = (Vec::new(), 0.0);
+    for row in rows {
+        let [at, side, wide, deep] = row.values;
+        check(row.line, at, side, length)?;
+        within(row.line, "a lane's width in m", wide, 3.0, 80.0)?;
+        within(row.line, "how far a lane goes in m", deep, 10.0, 150.0)?;
+        whole += deep;
+        if whole > MOST_LANES * length {
+            return wrong(row.line, format!("all lanes together may be as deep as {MOST_LANES} laps are long at most"));
+        }
+        all.push(Lane { at, side: side_of(side), wide, deep });
     }
     Ok(all)
 }

@@ -1,3 +1,4 @@
+mod bumps;
 mod lookup;
 mod reading;
 mod ribs;

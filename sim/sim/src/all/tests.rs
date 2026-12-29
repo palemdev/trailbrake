@@ -1056,7 +1056,7 @@ impl Road for Ribbed {
     }
 
     fn under(&self, _point: Vec3, _near: &mut Segment) -> Under {
-        Under { surface: Surface::ASPHALT, rib_height: 0.008, ribs: self.ribs }
+        Under { surface: Surface::ASPHALT, rib_height: 0.008, ribs: self.ribs, bumps: 0.0 }
     }
 }
 

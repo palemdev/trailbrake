@@ -329,6 +329,7 @@ mod tests {
             condition: 1.0,
             surface,
             ribs: Ribs::NONE,
+            bumps: 0.0,
         };
         Snapshot {
             tick: 0,

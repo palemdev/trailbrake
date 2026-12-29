@@ -58,6 +58,7 @@ The track and the content agree on this format of `tb_text`. Distances run along
 | `[walls]` | Rows of `from to side offset height`, the offset from the centreline. Rows that meet are one wall. |
 | `[stands]` | Rows of `from to side offset depth height`: grandstands, for the picture only |
 | `[trees]` | Rows of `from to side offset depth density`: forest, for the picture only. The density is trees per m². |
+| `[bumps]` | `pattern`, a whole number, since each has bumps of its own; and rows of `distance strength`: small bumps of the asphalt, which wheels feel and the picture doesn't show. 0 is smooth, and 1 a very good public road by ISO 8608. It is blended smoothly between rows, and takes at least 60 m from 0 to 1. |
 
 ## Rules for every agent
 

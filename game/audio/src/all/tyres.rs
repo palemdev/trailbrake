@@ -21,6 +21,9 @@ const CAST: f64 = 1.2;
 const TICK: f64 = 0.14;
 /// Concrete is louder than asphalt.
 const CONCRETE: f64 = 1.4;
+/// The strongest bumps make the hum of the asphalt this much louder, and add some of the rumble of soft ground.
+const ROUGHER: f64 = 0.8;
+const BUMPING: f64 = 0.16;
 
 struct Singer {
     turns: f64,
@@ -172,10 +175,10 @@ impl Tyres {
         let sliding = together(tyres, |t| t.slip_speed.min(30.0) * t.load * (t.asphalt + t.kerb));
         self.scrub.filter.tune(480.0 + 10.0 * sliding.min(50.0), 0.9, self.rate);
         self.harsh.gain.aim(0.085 * together(tyres, |t| t.lock * (t.asphalt + 0.5 * t.kerb) * t.load.sqrt()));
-        self.road.gain.aim(0.050 * rolling * together(tyres, |t| (t.asphalt + CONCRETE * t.kerb) * t.load.sqrt()));
+        self.road.gain.aim(0.050 * rolling * together(tyres, |t| (t.asphalt * (1.0 + ROUGHER * t.bumps) + CONCRETE * t.kerb) * t.load.sqrt()));
         self.grass.gain.aim(0.06 * (rolling + 0.02 * speed.min(5.0)) * together(tyres, |t| t.grass * t.load.sqrt()));
         self.gravel.gain.aim(0.10 * (rolling + 0.03 * speed.min(5.0)) * together(tyres, |t| t.gravel * t.load.sqrt()));
-        self.rumble.gain.aim(0.42 * rolling.sqrt() * smooth_step(0.0, 3.0, speed) * together(tyres, |t| (0.8 * t.grass + t.gravel) * t.load.sqrt()));
+        self.rumble.gain.aim(0.42 * rolling.sqrt() * smooth_step(0.0, 3.0, speed) * together(tyres, |t| (0.8 * t.grass + t.gravel + BUMPING * t.asphalt * t.bumps) * t.load.sqrt()));
         // Up to 250 stones per second and wheel hit the body.
         self.stones = 250.0 * rolling * together(tyres, |t| t.gravel * t.load.min(1.0)) / self.rate;
 

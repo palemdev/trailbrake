@@ -21,6 +21,7 @@ fn wheel(steer: f64, lean: f64) -> Wheel {
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     }
 }
 
@@ -44,7 +45,7 @@ fn a_road_has_no_ribs_unless_it_says_so() {
     let mut near = Segment::UNKNOWN;
     let ground = plane.ground(UP, &mut near);
     assert!(ground.base == ground.normal);
-    assert!(plane.under(UP, &mut near) == Under { surface: gravel, rib_height: 0.0, ribs: ZERO });
+    assert!(plane.under(UP, &mut near) == Under { surface: gravel, rib_height: 0.0, ribs: ZERO, bumps: 0.0 });
 }
 
 /// So that a bad road stops the simulation instead of looking level.

@@ -102,9 +102,9 @@ impl Road for Verge {
     fn under(&self, point: Vec3, near: &mut Segment) -> Under {
         let surface = self.ground(point, near).surface;
         if self.has_ribs(point.y) {
-            Under { surface, rib_height: self.ribs, ribs: vec3(1.0 / PITCH, 0.0, 0.0) }
+            Under { surface, rib_height: self.ribs, ribs: vec3(1.0 / PITCH, 0.0, 0.0), bumps: 0.0 }
         } else {
-            Under { surface, rib_height: 0.0, ribs: ZERO }
+            Under { surface, rib_height: 0.0, ribs: ZERO, bumps: 0.0 }
         }
     }
 }

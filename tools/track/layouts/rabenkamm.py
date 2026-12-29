@@ -124,6 +124,32 @@ def heights(at):
     ]
 
 
+# Each track has bumps of its own.
+PATTERN = 2
+
+
+def bumps(at):
+    """How strong the asphalt's bumps are: a mountain road after many winters.
+    0 is as smooth as glass, and 1 a very good public road. It goes over smoothly from one place to the next."""
+    return [
+        (at.before(1, 60), 0.35), (at.after(2), 0.35),
+        (at.middle(3), 0.50),
+        # Less where the car gets light, and in the blind braking behind it.
+        (at.before(4, -20), 0.25), (at.after(4, 10), 0.25),
+        (at.before(5, 45), 0.45), (at.after(5), 0.45),
+        (at.after(5, 100), 0.40), (at.after(6, 60), 0.40),
+        # The valley, where the water stands, and the hardest braking.
+        (at.before(7, -20), 0.75), (at.after(7, 20), 0.75),
+        (at.before(8, 130), 1.0), (at.before(8, 5), 1.0),
+        (at.after(8), 0.55), (at.after(9, -30), 0.55),
+        # A newer bridge.
+        (at.before(10, -20), 0.15), (at.after(10), 0.15),
+        (at.middle(11), 0.65), (at.after(12, 20), 0.65),
+        (at.before(13, 20), 0.80), (at.after(13, 10), 0.80),
+        (at.before(14, -60), 0.40), (at.after(14, 40), 0.40),
+    ]
+
+
 def ground(at):
     """Rows of from, to, side and layers. Asphalt first, for a car that slides wide, and gravel for one that can't stop."""
     return [

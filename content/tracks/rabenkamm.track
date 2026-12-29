@@ -1123,6 +1123,34 @@ columns = from, to, side, kind, width
 4012, 4359.7, -1, 0, 16  # Kessel
 4012, 4359.7, -1, 3, 26  # Kessel
 
+[bumps]
+# Of the asphalt, which the wheels feel: 0 is as smooth as glass, and 1 a very good public road.
+pattern = 2
+columns = distance, strength
+192, 0.35  # Kapelle
+596.1, 0.35  # Weinberg
+699.4, 0.5  # Rebstock
+934.6, 0.25  # Kamm
+1116.5, 0.25  # Kamm
+1166.5, 0.45  # Absturz
+1354.4, 0.45  # Absturz
+1454.4, 0.4  # Absturz
+1939.5, 0.4  # Lichtung
+2164.5, 0.75  # Talsohle
+2407, 0.75  # Talsohle
+2487, 1  # Talsohle
+2612, 1  # Schmiede
+2706.4, 0.55  # Schmiede
+3058.5, 0.55  # Hang
+3128.5, 0.15  # Viadukt
+3243.5, 0.15  # Viadukt
+3346.6, 0.65  # Buckel
+3725.7, 0.65  # Wasserfall
+3864.6, 0.8  # Hohlweg
+3986, 0.8  # Hohlweg
+4107, 0.4  # Kessel
+4354.7, 0.4  # Kessel
+
 [walls]
 # The rows of a side follow each other without a gap, and one goes over smoothly into the next. Where a wall comes
 # closer or goes away, their offsets differ by up to 3 m.

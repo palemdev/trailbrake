@@ -4,6 +4,7 @@
 //! unknown. The second one builds the track and stops at the first thing that makes no sense.
 
 use super::Track;
+use super::bumps::Bumps;
 use super::land::Land;
 use super::line::{Cubic, Line, Piece, closed_cubics, length_of, rooms};
 use super::parts::{Forest, Stand};
@@ -35,6 +36,8 @@ const STEEPEST_RIBS: f64 = 1.0 / 30.0;
 /// In m. At 240 km/h a car crosses the closest ribs in 6 steps of the simulation.
 const LEAST_PITCH: f64 = 0.4;
 const MOST_PITCH: f64 = 2.0;
+/// The bumps take at least this many m from none to their full strength, about a second for a fast car.
+const BUMPS_CHANGE: f64 = 60.0;
 const PITCH: &str = "the pitch of a kerb's ribs in m, with a whole number of them on the kerb,";
 
 struct Raw {
@@ -52,6 +55,9 @@ struct Raw {
     stands: Vec<Row<6>>,
     trees: Vec<Row<6>>,
     pools: Vec<Row<5>>,
+    pattern: f64,
+    pattern_line: usize,
+    bumps: Vec<Row<2>>,
 }
 
 pub(super) fn read_track(text: &str) -> Result<Track, TextError> {
@@ -70,6 +76,9 @@ pub(super) fn read_track(text: &str) -> Result<Track, TextError> {
         stands: optional(file, "stands", ["from", "to", "side", "offset", "depth", "height"]),
         trees: optional(file, "trees", ["from", "to", "side", "offset", "depth", "density"]),
         pools: optional(file, "water", ["at", "offset", "length", "width", "depth"]),
+        pattern: if file.has_section("bumps") { file.number("bumps", "pattern") } else { 0.0 },
+        pattern_line: file.line_of("bumps", "pattern"),
+        bumps: optional(file, "bumps", ["distance", "strength"]),
     })?;
     build(&raw)
 }
@@ -198,6 +207,7 @@ fn build(raw: &Raw) -> Result<Track, TextError> {
             beyond: [rooms[0][i].1 as u32, rooms[1][i].1 as u32],
         });
     }
+    let bumps = bumps(raw, &shape)?;
     let land = Land::new(&pieces);
     let line = Line::new(pieces, length);
     for i in 0..kerbs.len() {
@@ -211,7 +221,7 @@ fn build(raw: &Raw) -> Result<Track, TextError> {
         }
     }
     let info = info(raw, &line)?;
-    Ok(Track { info, pole: raw.pole, lay: Ground { line, land, kerbs, strips, kerbs_at, strips_at }, walls, wetness, stands, forests })
+    Ok(Track { info, pole: raw.pole, lay: Ground { line, land, kerbs, strips, kerbs_at, strips_at, bumps }, walls, wetness, stands, forests })
 }
 
 fn info(raw: &Raw, line: &Line) -> Result<TrackInfo, TextError> {
@@ -306,29 +316,41 @@ fn profile(rows: &[Row<4>], shape: &Shape<'_>) -> Result<Profile, TextError> {
         }
     }
     let mut result = Profile { width: [Vec::new(), Vec::new()], lean: Vec::new() };
-    // How many rows are at or before the node. Before the first row, it is the last one's turn.
-    let mut passed = 0;
-    for i in 0..shape.x.len() {
-        let distance = i as f64 * shape.step;
-        while passed < rows.len() && rows[passed].values[0] <= distance {
-            passed += 1;
-        }
-        let from = &rows[(passed + rows.len() - 1) % rows.len()].values;
-        let to = &rows[passed % rows.len()].values;
-        let mut gap = to[0] - from[0];
-        let mut past = distance - from[0];
-        if gap <= 0.0 {
-            gap += shape.length;
-        }
-        if past < 0.0 {
-            past += shape.length;
-        }
-        let share = smooth_step(0.0, gap, past);
+    for (from, to, share) in shape.between(rows) {
         result.width[0].push(blend(from[1], to[1], share));
         result.width[1].push(blend(from[2], to[2], share));
         result.lean.push(elementary::sin(blend(from[3], to[3], share)));
     }
     Ok(result)
+}
+
+/// Bumps whose strength is told for a few places along the lap. `None` without the section.
+fn bumps(raw: &Raw, shape: &Shape<'_>) -> Result<Option<Bumps>, TextError> {
+    let rows = &raw.bumps;
+    if rows.is_empty() {
+        return if raw.pattern_line == 0 { Ok(None) } else { wrong(raw.pattern_line, String::from("[bumps] needs at least one row")) };
+    }
+    check(raw.pattern_line, "the number of the bumps' pattern", raw.pattern, 1.0, 1e6)?;
+    if raw.pattern != raw.pattern.floor() {
+        return wrong(raw.pattern_line, format!("the number of the bumps' pattern has to be a whole one, found {}", raw.pattern));
+    }
+    for i in 0..rows.len() {
+        let Row { line, values: [distance, strength] } = rows[i];
+        check(line, "a distance in m", distance, 0.0, shape.length + SLACK)?;
+        check(line, "the bumps' strength", strength, 0.0, 1.0)?;
+        let next = &rows[(i + 1) % rows.len()];
+        let mut gap = next.values[0] - distance;
+        if i + 1 == rows.len() {
+            gap += shape.length;
+        } else if gap <= 0.0 {
+            return wrong(next.line, String::from("the distances in [bumps] have to increase"));
+        }
+        if rows.len() > 1 && (next.values[1] - strength).abs() > gap / BUMPS_CHANGE {
+            return wrong(line, format!("the bumps change too fast in the {gap:.1} m after this row"));
+        }
+    }
+    let strength: Vec<f64> = shape.between(rows).iter().map(|(from, to, share)| blend(from[1], to[1], *share)).collect();
+    Ok(Some(Bumps::new(raw.pattern as u64, closed_cubics(&strength, shape.step))))
 }
 
 /// The least of the values within 20 m, and then an average that is no greater than any of them allows.
@@ -382,6 +404,32 @@ const MOST_RANGES: usize = 2000;
 const MOST_POOLS: usize = 200;
 
 impl Shape<'_> {
+    /// For each node the rows before and after it, and how much of the smooth way from one to the other lies behind it.
+    /// The rows begin with a distance, which increases.
+    fn between<'r, const N: usize>(&self, rows: &'r [Row<N>]) -> Vec<(&'r [f64; N], &'r [f64; N], f64)> {
+        let mut all = Vec::with_capacity(self.x.len());
+        // How many rows are at or before the node. Before the first row, it is the last one's turn.
+        let mut passed = 0;
+        for i in 0..self.x.len() {
+            let distance = i as f64 * self.step;
+            while passed < rows.len() && rows[passed].values[0] <= distance {
+                passed += 1;
+            }
+            let from = &rows[(passed + rows.len() - 1) % rows.len()].values;
+            let to = &rows[passed % rows.len()].values;
+            let mut gap = to[0] - from[0];
+            let mut past = distance - from[0];
+            if gap <= 0.0 {
+                gap += self.length;
+            }
+            if past < 0.0 {
+                past += self.length;
+            }
+            all.push((from, to, smooth_step(0.0, gap, past)));
+        }
+        all
+    }
+
     /// The first three columns of a table: `from`, `to` and `side`.
     fn ranged<const N: usize>(&self, what: &str, rows: &[Row<N>]) -> Result<Vec<Ranged>, TextError> {
         if rows.len() > MOST_RANGES {

@@ -128,6 +128,32 @@ def pocket(corner):
     return corner.start - 6 - 1.1 * extra, corner.start - 5, corner.end - 3, corner.end + 1.1 * extra
 
 
+# Each track has bumps of its own.
+PATTERN = 3
+
+
+def bumps(at):
+    """How strong the asphalt's bumps are: a smooth quay, and a rough old town. Less where it is fast between walls.
+    0 is as smooth as glass, and 1 a very good public road. It goes over smoothly from one place to the next."""
+    return [
+        (at.before(1, 150), 0.25),
+        (at.before(1, 75), 0.75), (at.before(1, 5), 0.75),
+        (at.after(1, 60), 0.45), (at.before(2, 80), 0.45),
+        (at.before(2), 0.30), (at.after(2, 10), 0.30),
+        (at.before(3, 20), 0.70), (at.after(4, 10), 0.70),
+        # The old town's lanes.
+        (at.before(5, 10), 0.85), (at.after(5, 60), 0.85),
+        (at.before(6, 100), 1.0), (at.before(6, 5), 1.0),
+        (at.after(6, 60), 0.85), (at.before(7, 120), 0.85),
+        (at.before(7, 20), 0.60), (at.after(8, 20), 0.60),
+        # The shipyard and the slip.
+        (at.after(8, 120), 0.50), (at.after(11), 0.50),
+        (at.before(12, -10), 0.70), (at.after(12, 10), 0.70),
+        (at.before(13, -10), 0.40), (at.after(13, 20), 0.40),
+        (at.after(13, 140), 0.25),
+    ]
+
+
 def ground(at):
     """Asphalt from the road to the walls, and on behind them, where houses will stand. The widths count from the asphalt's edge
     or from the kerb, so a kerb pushes the end out further."""

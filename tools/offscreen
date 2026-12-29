@@ -37,6 +37,28 @@ if [ "$held" = beside ] && [ $is_beside = 0 ]; then
     exit 2
 fi
 
+# Yield to full timing checks (whole game/check.sh, ci.sh speed/stock-speed) so interactive or single-part GPU runs in
+# another worktree don't steal the GPU lock or starve a merge check. Non-blocking probes avoid blocking shared waiters.
+timing_lock=${TRAILBRAKE_TIMING_LOCK:-$HOME/.cache/trailbrake/timing-checks.lock}
+if [ $is_nested = 0 ] && [ "${TRAILBRAKE_HOLDING_TIMING:-0}" != 1 ] && [ -e "$timing_lock" ]; then
+    told=0
+    while true; do
+        rc=0
+        flock --exclusive --nonblock -E 42 "$timing_lock" true 2> /dev/null || rc=$?
+        [ "$rc" -eq 42 ] || break
+        if [ $told = 0 ]; then
+            # Re-probe briefly so simultaneous --beside probes don't mistake each other for a timing check.
+            sleep 0.15
+            rc=0
+            flock --exclusive --nonblock -E 42 "$timing_lock" true 2> /dev/null || rc=$?
+            [ "$rc" -eq 42 ] || break
+            echo "offscreen: waiting for timing checks to finish" >&2
+            told=1
+        fi
+        sleep 1
+    done
+fi
+
 # Who is at the door has the first lock and waits for the second, so that nobody overtakes one who wants to be
 # alone. The second one is shared by all that run beside each other.
 if [ $is_nested = 0 ]; then

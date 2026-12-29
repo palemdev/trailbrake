@@ -155,7 +155,8 @@ MAY_HAVE_RS_ROOT = {"game/content", "game/pages", "game/spectator", "game/starti
 TEST_CODE = re.compile(r"#!?\[\s*(?:cfg\w*\b[^\]]*\btest\b|test\s*\])|\bcfg!\([^;{]*\btest\b")
 # Of the program in game/src. docs/SPLIT-GAME.md says why.
 MOST_LINES = 10000
-# Where stock Rust gets the crates of game/ from. The last one runs their tests, and nobody would notice if it left some out.
+# Where stock Rust gets the crates of game/ from. All four read game/stock-crates.txt, and the last one runs their tests.
+GAME_STOCK_CRATES = "game/stock-crates.txt"
 STOCK_LISTS = ("tools/windows/build", "tools/release/stock-linux-inside", "tools/macos/common.sh", "tools/macos/check")
 
 
@@ -219,8 +220,12 @@ def problems_of_program(rules, folder):
 def left_out(top, libraries):
     """The crates of game/ that a list for stock Rust lacks. `sim/stock.sh` builds some of them before."""
     before = (top / "sim/stock.sh").read_text()
+    shared = re.sub(r"#.*", "", (top / GAME_STOCK_CRATES).read_text())
     for name in STOCK_LISTS:
-        listed = re.sub(r"#.*", "", (top / name).read_text() + ("" if name.endswith("/check") else before))
+        own = re.sub(r"(?m)^\s*#.*", "", (top / name).read_text())
+        if GAME_STOCK_CRATES not in own:
+            yield f"{name}: doesn't read {GAME_STOCK_CRATES}"
+        listed = own + "\n" + shared + ("" if name.endswith("/check") else "\n" + re.sub(r"(?m)^\s*#.*", "", before))
         for package, crate in libraries:
             if not re.search(rf"\b{crate}:{package}(?![\w/])", listed):
                 yield f"{name}: lacks {crate}:{package}"

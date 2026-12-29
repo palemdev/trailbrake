@@ -109,7 +109,7 @@ impl Sheet {
 
     fn add_controls(&self, items: &mut Vec<Item>, names: &Names) {
         if !self.is_demo {
-            let help = "Sets up a wheel with pedals. This is experimental.";
+            let help = "Sets up a wheel with pedals.";
             items.push(Item::button(WHEEL, "Steering wheel").with_help(help));
         }
         let columns = vec![String::from("Key"), String::from("Second key"), String::from("Gamepad")];

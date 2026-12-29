@@ -25,12 +25,12 @@ The page `drive.html`, on which one drives in the browser, is there once `tools/
 
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
 
-**For the release after `0b8aac8`,** the texts are on the branch `website-release`: race weekends, the time of day, the racing line, a wet track, and tracks of other players. It is merged only after that release, since the page tells only of what people can download. The order:
+**With a release** that the website should show, prepare the texts on a branch of their own, and merge it only after the release, since the page tells only of what people can download. The last time was the release `892679b4` of 2026-12-29. The order:
 
-1. Merge no change to the game after the release until the website is online, since the demo is built from the website's commit.
-2. Film again what shows the new look: the film at the top, the pictures of the tracks, `f-hours.mp4` and `f-line.mp4`. Measure the RTX 3080's times again. Both done on 2026-12-29, with `8605e007`.
+1. Film again what looks different, and measure the RTX 3080's times again if the drawing has changed.
+2. After the release, merge no change to the game until the website is online, since the demo is built from the website's commit.
 3. Put the released commit into `website/site.json`. News, the guide for servers and the maps come from there.
-4. Merge, then `tools/web/build` and `tools/web/check`.
+4. Merge, then `tools/web/build`, `tools/website/build` and `tools/web/check`.
 5. `tools/website/deploy --rehearse`, the owner looks at it, and then `--approved`.
 
 ### Must be true on opening day
@@ -40,7 +40,8 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | An AI agent reads one's laps, makes an exercise, and reads how it went, over MCP | True since the release 0b8aac8. Claude was tried with that download: asked about Köhlerkehre in a scripted lap, it found the early braking and the 32 km/h, set an exercise, compared three attempts and set the next one. The talk on the page is still made up, and says so. |
 | Mark a corner and repeat it | True, and in the download |
 | Triple screens, as an experiment | True, and in the download. Nobody has tried it on three real monitors. |
-| VR, as an experiment, tried with a Quest 3 on Linux | True, and in the download ([VR.md](VR.md)). Nobody has tried it on Windows. |
+| VR, in beta, tested on Windows and Linux | True, and in the download ([VR.md](VR.md)): with a Quest 3 on Linux, and on Windows as the owner said on 2026-12-29 |
+| Steering wheels work, and were tested with direct drive | The owner said so on 2026-12-29. More feedback is wanted. |
 | Broadcasting: every camera, graphics, and a place on the server | True, and in the download |
 | An RTX 3080 needs 1 to 3 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 2.6 ms in the median, by place, on `8605e007` |
 | "Join the Discord" | True. The bot made the invitation, so it names nobody, and it never expires. |
@@ -64,7 +65,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | Topic | Rule |
 |---|---|
 | Proofs | Never that the download is proved. Windows never was, and the released Linux version isn't either. |
-| Steering wheels | Always "an experiment that nobody has tried with a real wheel", until somebody has, with the warning and a link to [WHEEL-TEST.md](WHEEL-TEST.md) |
+| Steering wheels | That they work and were tested with direct drive, and that we want to hear how other wheels feel. Always with the warning that a strong one can hurt one's hands, and a link to [WHEEL-TEST.md](WHEEL-TEST.md) |
 | Driving with others | "An experiment", until people have raced |
 | Mac | Not offered. What one needs names Windows and Linux only. |
 | The physics | What it does, such as 1000 steps a second and tyres that heat up. No "most realistic", and no comparison with other games. |

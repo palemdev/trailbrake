@@ -8,6 +8,8 @@
 # limits can't be met with so much less grip. How many fail says how far the car has moved from the one that was tuned,
 # so each condition has a most: a little above what was measured on 2026-12-23, which stands behind it.
 # There is a least too: with fewer, the tyres hardly lose grip any more, or aren't the ones that the name says.
+#
+# In the rain, on warm, new rain tyres, every check has to pass. The lab has limits of its own for the wet.
 set -euo pipefail
 simlab=$1
 lab=${2:-}
@@ -38,10 +40,17 @@ held() { # TYRES LEAST MOST MEASURED
     fi
 }
 
+rain() { # CAR
+    local said=$out/rain-$1
+    "$lab" all "content/cars/$1.car" rain > "$said" || { grep FAIL "$said" >&2; echo "conditions.sh: the input lab fails in the rain with the $1" >&2; return 1; }
+    echo "lab in the rain, $1: $(tail -n 1 "$said")"
+}
+
 [ "$simlab" = - ] || live "$simlab"
 [ -n "$lab" ] || exit 0
 running=()
 live "$lab" & running+=($!)
+for car in roadster gt3 touring; do rain "$car" & running+=($!); done
 while read -r tyres least most measured; do
     held "$tyres" "$least" "$most" "$measured" & running+=($!)
 done <<'END'

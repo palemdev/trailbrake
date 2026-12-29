@@ -273,7 +273,7 @@ The owner's tests settle the view over bumps and the place of the display.
 
 - **Not beside [triple screens](TRIPLE-SCREENS.md) or the split of the game's code.** All three change `game/src/play.rs`, `painter.rs` or the backend's drawing. Both are in `main` now, and VR is built on top of them.
 - **Read the code again first.** This plan goes by fe20993.
-- **Nobody has tried it on Windows with a headset.** SteamVR, Meta's software and Virtual Desktop should all take Vulkan through OpenXR and tell the time as the game needs it, but only testers can say. Office One would need such software and the Quest 3 for a time, if the owner wants to try it there.
+- **It works on Windows with a headset,** as the owner said on 2026-12-29. Which headset and software that was isn't noted here. SteamVR, Meta's software and Virtual Desktop should all take Vulkan through OpenXR and tell the time as the game needs it, but only testers can say. Office One would need such software and the Quest 3 for a time, if the owner wants to try it there.
 - **What stays usable once the headset's software is gone,** such as the graphics device that it made, only the test without Wi-Fi can tell. If it doesn't, the game saves and ends.
 - **A start with VR can take seconds,** since it may start SteamVR first.
 - **The code for the headset is C, so nothing about it is proved,** as with the rest of the backend. The proofs take its functions as safe for any arguments, so each one checks what it gets.

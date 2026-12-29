@@ -17,6 +17,7 @@ fn settings() -> Settings {
         most_players: 12,
         most_per_address: 12,
         practice_minutes: 0,
+        qualifying_minutes: 0,
         race_laps: 1,
         has_contact: true,
         has_rules: true,
@@ -284,7 +285,7 @@ fn board(phase: wire::Phase, fates: &[wire::Fate]) -> wire::Board {
         ruling: None,
     };
     let players = fates.iter().enumerate().map(entry).collect();
-    wire::Board { name: String::from("Fake"), phase, ends: None, go_at: 0, laps: 3, has_contact: true, has_rules: true, casters: 0, players }
+    wire::Board { name: String::from("Fake"), phase, ends: None, go_at: 0, laps: 3, has_contact: true, has_rules: true, has_qualifying: false, casters: 0, players }
 }
 
 /// A ruling about the player is told once, however often the table comes, and again in the next race. Whoever has joined since
@@ -435,6 +436,25 @@ fn a_wheel_feels_only_the_players_own_car_and_only_while_the_server_hears_them()
     party.run(2000);
     assert!(party.seats[2].shared.online.as_ref().unwrap().followed.is_some());
     assert!(feel(&party, 2).is_none());
+}
+
+/// The game takes "Ready" back with its next picture only, and until then it doesn't end qualifying.
+#[test]
+fn ready_is_for_one_phase() {
+    let mut party = Party::new(Settings { practice_minutes: 1, qualifying_minutes: 1, ..settings() });
+    party.join("Anna");
+    party.join("Ben");
+    party.run(1000);
+    let set = |party: &mut Party, is_ready: bool| party.seats.iter_mut().for_each(|seat| seat.shared.orders.is_ready = is_ready);
+    let phase = |party: &Party| party.seats[0].shared.online.as_ref().unwrap().phase();
+    set(&mut party, true);
+    party.run(1000);
+    assert!(phase(&party) == wire::Phase::Qualifying);
+    set(&mut party, false);
+    party.run(100);
+    set(&mut party, true);
+    party.run(500);
+    assert!(phase(&party) == wire::Phase::Countdown);
 }
 
 #[test]

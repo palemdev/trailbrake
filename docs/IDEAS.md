@@ -9,7 +9,7 @@ Noted on 2026-12-26, in the order that was proposed. Those three were being plan
 1. **Shared best laps and ghosts.** A table for each track and car, and the ghost of somebody just ahead to race against.
    - A server could drive each lap again and refuse a made-up time, since the same version gives the same result from the same inputs. But a kept lap holds the car's path and not its inputs ([M2-TIME-TRIAL.md](M2-TIME-TRIAL.md)), so a lap that is sent in would need its recording too.
    - It needs a service that always runs, and rules for names, personal data and what happens to times when the physics changes.
-2. **Championships.** Points over several race weekends, alone or on a server. The weekends themselves are there, alone, by the plan in [RACE-WEEKENDS.md](RACE-WEEKENDS.md), which says what championships need.
+2. **Championships.** Points over several race weekends, alone or on a server. The weekends themselves are there, alone and as qualifying on servers, by the plan in [RACE-WEEKENDS.md](RACE-WEEKENDS.md), which says what championships need.
 3. **Races with several classes.** Faster and slower cars together. The opponents have to learn to pass and to let by, and blue flags matter more.
 4. **Longer races with strategy.** Fuel, pit stops and a choice of tyres. It needs pit lanes, so a new track should leave room for one.
 5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished. Since 2026-12-28 there is a plan for the times of day, without rain and without a change to grip: [DAY-NIGHT.md](DAY-NIGHT.md).

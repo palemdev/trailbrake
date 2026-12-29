@@ -119,6 +119,9 @@ pub(super) struct Online {
     /// The last ruling about the player that is news to them, and how many there were.
     ruling: Option<wire::Ruling>,
     rulings: u32,
+    /// The phase in the last turn, and whether "Ready" is still that of an earlier one.
+    ready_in: Option<Phase>,
+    is_ready_old: bool,
     has_more: bool,
     board: Option<Arc<Board>>,
     told: Option<Arc<OnlineNow>>,
@@ -151,6 +154,8 @@ impl Online {
             laps: 0,
             ruling: None,
             rulings: 0,
+            ready_in: None,
+            is_ready_old: false,
             has_more: false,
             board: None,
             told: None,
@@ -232,8 +237,8 @@ impl Online {
         let has_begun = guest.tick() >= board.go_at;
         let phase = match board.phase {
             // The viewers' graphics are there in practice too.
-            Phase::Empty | Phase::Practice if self.is_caster => race::Phase::Ready,
-            Phase::Empty | Phase::Practice => return None,
+            Phase::Empty | Phase::Practice | Phase::Qualifying if self.is_caster => race::Phase::Ready,
+            Phase::Empty | Phase::Practice | Phase::Qualifying => return None,
             Phase::Countdown => race::Phase::Ready,
             Phase::Race if !has_begun => race::Phase::Lights,
             Phase::Race => race::Phase::Racing,
@@ -248,7 +253,7 @@ impl Online {
             wire::Fate::Out => Fate::Out,
         };
         let mut order = [None; MOST_CARS];
-        let is_race = !matches!(board.phase, Phase::Empty | Phase::Practice);
+        let is_race = !matches!(board.phase, Phase::Empty | Phase::Practice | Phase::Qualifying);
         let cars = if is_race { places(board, guest.standings()) } else { Vec::new() };
         for (row, (place, metres)) in order.iter_mut().zip(cars) {
             let fate = board.player(place).map_or(Fate::Empty, fate);
@@ -367,7 +372,15 @@ impl Engine for Online {
             self.tell();
             return None;
         };
-        guest.set_ready(orders.is_ready);
+        // The game takes back what was said for the phase before, but only with its next picture. Until then it doesn't count,
+        // or else those who were ready for qualifying would end it at once.
+        let phase = guest.board().map(|board| board.phase);
+        if self.ready_in.is_some() && phase != self.ready_in {
+            self.is_ready_old = true;
+        }
+        self.ready_in = phase;
+        self.is_ready_old &= orders.is_ready;
+        guest.set_ready(orders.is_ready && !self.is_ready_old);
         if let Some(values) = orders.next_setup {
             guest.change_setup(values);
         }

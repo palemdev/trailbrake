@@ -297,6 +297,7 @@ fn host_board(random: &mut Random) -> wire::Board {
         laps: random.next() as u32,
         has_contact: true,
         has_rules: true,
+        has_qualifying: true,
         casters: 0,
         players: (0..12).map(|place| entry(place, random)).collect(),
     }

@@ -32,4 +32,4 @@ An exercise is always for the track and the car that you have at the moment. The
 
 ## For the test version on the owner's PC
 
-`tools/install-test` installs the program too, on the files of the test version: `claude mcp add --scope user trailbrake-test -- ~/.local/share/trailbrake-test/TrailbrakeAgent`.
+`tools/install-test WORDS` installs the program too, on the files that all test versions share. After `tools/install-test Rain`, it is `claude mcp add --scope user trailbrake-test -- ~/.local/share/trailbrake-test-rain/TrailbrakeAgent`. That entry stops working when this test version is removed, and then needs the path of another one.

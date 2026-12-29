@@ -27,7 +27,7 @@ Rattle is not installed system-wide. It lives in `/home/pat/Projects/rattle-tool
 The owner coordinates the threads. Each one brings its own work to the end and reports to the owner, in plain words: what is ready, what to try, and what they have to decide.
 
 - **To merge:** merge `main` into your branch, let a fresh agent review the whole change, and run `tools/full-checks` in your worktree. It waits for its turn, since only one checkout does it at a time. A change that touches only documents that no program reads needs no full checks, only the review. Then ask the owner. After their yes for this very merge, merge into `main` with `--no-ff` and push `main`. If `main` has moved since your checks, merge it in and run what the two changes touch, or everything if you aren't sure.
-- **The test version:** there is one "Trailbrake Test" at a time. Once the owner has agreed to try your work, `tools/install-test` puts it in the place of the one before. Say what it replaces, and don't do it while the game runs. This holds in place of what "Test versions for the owner" says, on this PC.
+- **Test versions:** each thread installs its own, under a name of its own, and several stand beside each other. "Test versions for the owner" says how. Never replace or remove that of another thread.
 - **One owner for the opponents:** the racecraft thread owns how the computer's drivers drive (`sim/racecraft`, `sim/driver`), the tests of how they race (`simlab/race`, `tools/check_races`), and the results for every car on every track. The race rules thread owns `sim/stewards` and the judge's own tests in `simlab/race`: `judge.rs`, `places.rs`, `clean.rs`, `stalls.rs` and `watch.rs`.
 - **A track or a car is done** when it works and passes the lap and setup checks. Its thread drives no long races, and repeats none when the drivers change. It reports a fault of the drivers to the racecraft thread, with a command and a seed.
 - **New drivers come in this order:** a quick check, then the owner drives against them, then the long races once, for a version that they like, before it goes into `main`. No long races for a candidate before that. A release still needs `tools/check_races` in full, with every car on every track. The owner decided on 2026-12-28 that what the drivers of that day miss is a known limitation and holds back no release. That ends with the next drivers.
@@ -61,7 +61,9 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 ## Test versions for the owner
 
-Whenever something is ready for the owner to test, run `tools/install-test`. It installs the checkout as "Trailbrake Test" in their app launcher, with an icon and a name of its own. Commit first, since the title shows the commit. Then tell them which version is installed and what to try.
+Whenever something is ready for the owner to test, run `tools/install-test WORDS`, without asking first. It installs the checkout in their app launcher as an app of its own, with one or two words for what is to be tested in its name: `tools/install-test Rain` makes "Trailbrake Test Rain". Commit first, since the title shows the commit. Then tell them the name and what to try.
+
+Keep to the same words for the same work, so that a newer version takes the place of the older one. It refuses while that one runs. Before you choose the words, look at `grep . ~/.local/share/trailbrake-test*/version`, so that you don't take those of another thread: each line starts with the branch. All test versions share their settings, laps and recordings in `~/.local/share/trailbrake-test-data`.
 
 On a Mac, `tools/macos/install-test WORDS` does it. Run it without being asked, too. A test version is always an app of its own, with one or two words for what is to be tested in its name, such as "Trailbrake Test Radar", and a blue icon. Never put one in the place of `/Applications/Trailbrake.app`, which is for what is merged into `main`.
 
@@ -73,6 +75,7 @@ Once the owner has approved work and it is merged into `main` and pushed, remove
 
 - Check each worktree first: `git status --short` shows nothing, and `git branch --merged main` lists its branch. Then run `git worktree remove FOLDER` and `git branch -d BRANCH`.
 - Never use `--force` or `-D`. If either command refuses, something in there isn't in `main`: say what it is, and ask.
+- On this PC, take the work's test version away with `tools/install-test --remove WORDS`, after checking that the commit in its `~/.local/share/trailbrake-test-WORDS/version` is in `main`, as below. The folder has the words in lower case with a hyphen, such as `trailbrake-test-day-night`. A "Trailbrake Test" without words is from before they had names: the thread of the branch in its `version` removes it with `--remove` alone.
 - On a Mac, move the work's test apps from `/Applications` to the Trash. Check first that the app isn't running, and that the commit in its `Contents/Resources/version` is in `main`: `git merge-base --is-ancestor COMMIT main`.
 - Leave the worktrees and test versions of other work alone, also if they look old.
 

@@ -1,6 +1,6 @@
 # Race weekends: practice, qualifying and a race
 
-Status: a plan of 2026-12-28, reviewed by one independent reviewer, whose findings are worked in. Steps 1 and 2 are in `main` since 2026-12-29, after the owner had tried them: see "What step 1 found" and "What step 2 found" in section 5. Step 3, practice, is there too since the same day, after the owner had approved it: see "What step 3 found". Step 4, qualifying on servers, is built on branch `weekend-servers` since 2026-12-29 and waits for the owner: see "What step 4 found". The owner took three of the decisions in section 7 that day. The other four stand as recommended, and they haven't spoken about them yet.
+Status: a plan of 2026-12-28, reviewed by one independent reviewer, whose findings are worked in. Steps 1 and 2 are in `main` since 2026-12-29, after the owner had tried them: see "What step 1 found" and "What step 2 found" in section 5. Step 3, practice, is there too since the same day, after the owner had approved it: see "What step 3 found". Step 4, qualifying on servers, is there too since 2026-12-29, after the owner had approved it, and an evening with friends is still to come: see "What step 4 found". The owner took three of the decisions in section 7 that day. The other four stand as recommended, and they haven't spoken about them yet.
 
 ## Overview
 

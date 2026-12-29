@@ -1,6 +1,6 @@
 # A track like a photo: the first two corners
 
-Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and the owner approved the look that evening. Step 2 has begun. No independent reviewer has read the plan yet.
+Status: a plan of 2026-12-29, which the owner asked for. The owner took the three decisions in section 9 that day, as recommended, and said to start. The four pictures of step 1 are drawn since the same day, and the owner approved the look that evening. Step 2 was ready that evening, and the owner then asked for the whole track overnight. It is there since the night to 2026-12-30, on this branch only: see "The whole lap" in section 6. No independent reviewer has read the plan yet.
 
 ## Overview
 
@@ -158,8 +158,20 @@ With twelve cars around, 5.5 ms are the limit, which still gives 144 images a se
   - Grass costs about 0.5 to 0.8 ms, as planned. Trees cost about 1.5 to 2 ms, where 0.7 was planned. So the rest has next to no room, unless trees get cheaper still.
   - The first try took 6.4 to 7.9 ms. Shadows from simpler shapes, flat trees deep in the forest, and leaving out those that nobody sees from the road (11,000 of 16,000) made the difference.
   - The processor needs 1 to 2 ms to list the plants, where it needed 0.3 to 0.6. Larger squares of grass would help.
-- **`tools/photo/places.py`** says where the plants stand, for the whole sample. Run it after `tools/photo/plants`, which places only a patch of grass and a hundred trees.
 - **`TRAILBRAKE_SAMPLE=all`,** or the beginnings of some names in `game/photo/src/all/places.rs`, makes `--looks` and `--measure` use the places of the sample only.
+
+### The whole lap
+
+Since the night to 2026-12-30 the look goes round all 4.4 km. The costs above are those of the first sample.
+
+- **What is new there:** forest of conifers and broadleaf trees behind the walls, with undergrowth and old leaves, grass on every verge, a worn road with marks, seams and dust, worn kerbs, dirty gravel, and rust and dirt on rails and concrete.
+- **It costs 3.3 ms** for an image over a lap (median, 3440x1440, RTX 3080), 4.7 ms in the worst hundredth and 4.9 at most. Of 23 fixed places at the wheel, 22 keep the limit of 4.5 ms. The avenue at 1300 m takes 4.6 to 4.7.
+- **From outside it costs more:** 7 to 8 ms where a camera stands beside the forest. No limit was set for that.
+- **What made it cheaper:** wider rows of trees, fewer and larger sprays of leaves, simpler shapes from nearer on, and pictures of dense forest behind the first 15 m.
+- **`tools/photo/plants`** makes all of it from the scans in about 80 s. `tools/photo/export` writes the track as numbers for it, `ground.py` makes the ground's sheets, `plants.py` the shapes and `places.py` says where they stand.
+- **Not made:** new models for tyres, boards, stands, marshals' posts and the sawmill, reeds and the pond. They are the game's own, with dirt on some. Nobody has compared the lap with the target pictures side by side.
+- **Not measured:** flicker in motion, twelve cars around one, VR and three monitors.
+- **A pause:** the first time that Photo is chosen after the shaders changed, the driver needs 1 to 2 s to translate them. The backend's test `random` notices that.
 
 ## 7. Steps
 

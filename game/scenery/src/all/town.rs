@@ -1,6 +1,7 @@
 //! Rows of houses along a street. Each one is a box with a roof, and the windows and doors lie on its walls.
 
 use super::Piece;
+use super::blocks;
 use super::build::{Builder, SHADE, chance};
 use super::country;
 use super::facade::{Detail, build};
@@ -9,6 +10,7 @@ use super::scene::{Houses, Lane, Scene};
 use super::taste::Taste;
 use super::sea;
 use super::trees::{self, Tree};
+use super::yards;
 use math::{UP, Vec3, ZERO, blend};
 use track::parts::{Parts, SIGNS};
 
@@ -21,11 +23,42 @@ pub(super) enum Style {
     Warehouse,
     /// Low halls of steel and brick.
     Hall,
+    /// Blocks of about 1900, with shops, bays and a mansard.
+    City,
+    /// Of our days, with much glass and flat roofs.
+    Loft,
+    /// By the sea, each by itself, with a veranda.
+    Villa,
+    /// A shipyard's halls, with roofs like a saw.
+    Works,
+    /// No houses, but containers. As many floors as they are high at most.
+    Containers,
+    /// Round ones for oil.
+    Tanks,
+    /// For the beach, small and bright.
+    Huts,
+    /// The old town's wall, with battlements and towers.
+    Rampart,
+    /// A fence and a lawn. With enough depth it is a park with trees.
+    Garden,
 }
 
 impl Style {
     /// By its number in the file, from 1.
-    pub const ALL: [Style; 3] = [Style::Town, Style::Warehouse, Style::Hall];
+    pub const ALL: [Style; 12] = [
+        Style::Town,
+        Style::Warehouse,
+        Style::Hall,
+        Style::City,
+        Style::Loft,
+        Style::Villa,
+        Style::Works,
+        Style::Containers,
+        Style::Tanks,
+        Style::Huts,
+        Style::Rampart,
+        Style::Garden,
+    ];
 
     /// The least and the most width in m.
     fn widths(self) -> (f64, f64) {
@@ -33,7 +66,31 @@ impl Style {
             Style::Town => (6.8, 11.5),
             Style::Warehouse => (12.0, 17.0),
             Style::Hall => (22.0, 34.0),
+            Style::City => (13.0, 20.0),
+            Style::Loft => (17.0, 28.0),
+            Style::Villa => (13.0, 16.5),
+            Style::Works => (24.0, 36.0),
+            Style::Containers => (13.2, 13.6),
+            Style::Tanks => (14.0, 19.0),
+            Style::Huts => (8.4, 11.2),
+            Style::Rampart => (9.0, 11.0),
+            Style::Garden => (10.0, 14.0),
         }
+    }
+
+    /// A quarter says how wide its own town houses are, and nothing about the rest.
+    fn widths_in(self, taste: &Taste) -> (f64, f64) {
+        if self == Style::Town { taste.widths.unwrap_or(self.widths()) } else { self.widths() }
+    }
+
+    /// One after another without a gap, and in line.
+    fn is_closed(self) -> bool {
+        matches!(self, Style::Rampart | Style::Garden)
+    }
+
+    /// How many floors it has is as its quarter says. Else it is as its row says.
+    fn has_floors(self) -> bool {
+        matches!(self, Style::Town | Style::Warehouse | Style::City | Style::Loft | Style::Villa)
     }
 
     /// From one floor to the next.
@@ -42,6 +99,15 @@ impl Style {
             Style::Town => 3.0,
             Style::Warehouse => 2.9,
             Style::Hall => 4.6,
+            Style::City => blocks::CITY,
+            Style::Loft => blocks::LOFT,
+            Style::Villa => blocks::VILLA,
+            Style::Works => 8.5,
+            Style::Containers => yards::BOX,
+            Style::Tanks => 4.0,
+            Style::Huts => 2.4,
+            Style::Rampart => 5.6,
+            Style::Garden => 1.0,
         }
     }
 }
@@ -116,6 +182,10 @@ pub(super) struct Lot {
 }
 
 impl Lot {
+    pub fn is_garden(&self) -> bool {
+        self.style == Style::Garden
+    }
+
     fn dice(&self, use_of: u64) -> f64 {
         let who = match use_of {
             11 | 12 => self.kin[0],
@@ -146,7 +216,9 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
                 // Where a neighbour's front or back goes on, so does its shade.
                 let goes_on = [(-1.0, 0.6), (1.0, 0.6), (1.0, lot.house.depth - 0.6), (-1.0, lot.house.depth - 0.6)]
                     .map(|(side, back)| mine.iter().any(|other| other.index != lot.index && lot.house.touches(side, back, &other.house)));
-                foot_shade(track, &lot.house, free, goes_on, &mut shade);
+                if !lot.is_garden() {
+                    foot_shade(track, &lot.house, free, goes_on, &mut shade);
+                }
                 if details.triangles() > MANY {
                     std::mem::replace(&mut details, Builder::new()).finish_flat(pieces);
                 }
@@ -242,7 +314,7 @@ fn beside_lane(track: &Parts, scene: &Scene, lane: &Lane, way: &Way, number: usi
     let rows = scene.houses.iter().filter(|row| row.side == lane.side && row.range.holds(lane.at, whole));
     let Some(row) = rows.min_by(|a, b| a.offset.total_cmp(&b.offset)) else { return };
     let taste = scene.taste(lane.at, lane.side, whole);
-    let (narrow, wide) = taste.widths.unwrap_or(row.style.widths());
+    let (narrow, wide) = row.style.widths_in(taste);
     // From where, which way, and how far. From the lane, each row goes to the right.
     let first = row.offset + 1.1 * row.depth + taste.back + 0.5;
     let near = way.foot + way.away * first;
@@ -305,9 +377,27 @@ pub(super) fn square_trees(track: &Parts, scene: &Scene, plots: &[Plot]) -> Vec<
     all
 }
 
+/// Beeches on the lawns that are deep enough: a park.
+pub(super) fn park_trees(track: &Parts, scene: &Scene, plots: &[Plot]) -> Vec<Tree> {
+    let mut all = Vec::new();
+    for lot in lots(track, scene).iter().filter(|lot| lot.is_garden() && lot.house.depth > 14.0) {
+        let count = ((lot.house.depth - 7.0) / 9.0).ceil() as i64;
+        for i in 0..count {
+            let dice = |use_of: u64| chance(lot.index * 16 + i, lot.row as i64, 720 + use_of);
+            let place = lot.house.at((dice(0) - 0.5) * lot.house.half, 0.12, 6.0 + 9.0 * i as f64 + 2.0 * dice(1));
+            let bright = 0.9 + 0.2 * dice(3);
+            let tree = Tree { kind: trees::BEECH + (dice(4) < 0.5) as usize, foot: place, turn: std::f64::consts::TAU * dice(5), size: 0.7 + 0.25 * dice(2), tint: [bright; 3] };
+            if trees::has_room(track, place.x, place.y, trees::WALL_GAP) && plots::is_free(plots, place.x, place.y, 0.6 * trees::reach(&tree)) {
+                all.push(tree);
+            }
+        }
+    }
+    all
+}
+
 /// How many rows of houses stand before this one at a place.
 fn rows_before(scene: &Scene, row: &Houses, distance: f64, whole: f64) -> usize {
-    scene.houses.iter().filter(|other| other.side == row.side && other.offset < row.offset && other.range.holds(distance, whole)).count()
+    scene.houses.iter().filter(|other| other.side == row.side && other.style != Style::Garden && other.offset < row.offset && other.range.holds(distance, whole)).count()
 }
 
 /// Whether a corner turns to this side near here. The walls are low, so who drives would look across it through a gap.
@@ -330,7 +420,7 @@ fn street(track: &Parts, scene: &Scene, row: &Houses, number: usize, before: &[P
         let here = line.wrapped(row.range.from + past + 24.0 * (dice(50) - 0.5));
         let taste = scene.taste(here, row.side, line.length);
         if to_come == 0 {
-            if index > 1 && dice(51) < taste.gaps.0 && !is_inside(track, here, row.side) {
+            if index > 1 && !row.style.is_closed() && dice(51) < taste.gaps.0 && !is_inside(track, here, row.side) {
                 past += blend(taste.gaps.1, taste.gaps.2, dice(52));
             }
             first = index;
@@ -339,11 +429,11 @@ fn street(track: &Parts, scene: &Scene, row: &Houses, number: usize, before: &[P
         to_come = to_come.saturating_sub(1);
         let of_first = |use_of: u64| self::dice(first, number, use_of);
         let kin = [(54, taste.one_colour), (55, taste.one_shape)].map(|(use_of, share)| if of_first(use_of) < share && dice(56) >= taste.odd { first } else { index });
-        let (narrow, wide) = taste.widths.unwrap_or(row.style.widths());
+        let (narrow, wide) = row.style.widths_in(taste);
         let width = blend(narrow, wide, dice(0));
         let start = line.wrapped(row.range.from + past);
         // In a bend, the houses' side is shorter or longer than the road.
-        let offset = |distance: f64| country::wall(track, distance, row.side).map(|face| face + row.offset + taste.back * dice(57));
+        let offset = |distance: f64| country::wall(track, distance, row.side).map(|face| face + row.offset + if row.style.is_closed() { 0.0 } else { taste.back * dice(57) });
         let Some(near) = offset(start) else {
             past += width;
             continue;
@@ -398,7 +488,7 @@ fn settle(track: &Parts, scene: &Scene, site: &Site, (number, index): (usize, i6
     let foot = (site.left + site.right) * 0.5;
     let plot = |depth: f64| Plot { middle: foot - out * (0.5 * depth), sides: [across * half, out * (0.5 * depth)] };
     let is_free = |plot: &Plot| before.iter().chain(lots.iter().map(|lot: &Lot| &lot.plot)).all(|other| plot.overlap(other) < TOUCH);
-    let whole = site.depth * (0.9 + 0.2 * dice(1));
+    let whole = if style.is_closed() { site.depth } else { site.depth * (0.9 + 0.2 * dice(1)) };
     let Some(depth) = [1.0, 0.75, 0.55].into_iter().map(|share| share * whole).find(|&depth| is_free(&plot(depth))) else { return };
     let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
     let mut has_room = half > 2.5;
@@ -407,7 +497,7 @@ fn settle(track: &Parts, scene: &Scene, site: &Site, (number, index): (usize, i6
             let place = foot + across * (aside * half) - out * (back * depth);
             let ground = country::ground(track, place.x, place.y).z;
             low = low.min(ground);
-            high = if back == 0.0 { high.max(ground) } else { high };
+            high = if back == 0.0 || style == Style::Garden { high.max(ground) } else { high };
             has_room &= trees::has_room_for_house(track, place.x, place.y, WALL_GAP) && sea::inland(&scene.shores, place.x, place.y) > SEA_GAP;
         }
     }
@@ -415,16 +505,24 @@ fn settle(track: &Parts, scene: &Scene, site: &Site, (number, index): (usize, i6
         return;
     }
     let (least, most) = taste.floors;
-    let more = if style == Style::Hall { 0.0 } else { (of_kin(2) * (most - least + 1.0)).floor() + least };
+    let more = if style.has_floors() { (of_kin(2) * (most - least + 1.0)).floor() + least } else { 0.0 };
     let floors = (site.floors as f64 + more).max(1.0);
     let steep = match style {
         Style::Town => blend(taste.steep.0, taste.steep.1, of_kin(3)),
         Style::Warehouse => blend(0.8, 1.1, of_kin(3)),
-        Style::Hall => 0.32,
+        _ => 0.32,
     };
     let is_gabled = match style {
         Style::Town => of_kin(4) < taste.gabled,
         _ => true,
+    };
+    let roof = match style {
+        Style::Town | Style::Warehouse | Style::Hall => steep * if is_gabled { half } else { (0.5 * depth).min(4.5) },
+        // Some have a flat one.
+        Style::City if of_kin(4) < 0.68 => 3.3,
+        Style::Villa => blend(3.4, 4.8, of_kin(3)),
+        Style::Works => yards::TEETH,
+        _ => 0.0,
     };
     let house = House {
         foot: math::vec3(foot.x, foot.y, high),
@@ -433,7 +531,7 @@ fn settle(track: &Parts, scene: &Scene, site: &Site, (number, index): (usize, i6
         half,
         depth,
         high: 0.5 + floors * style.storey() + 0.35 * of_kin(5),
-        roof: steep * if is_gabled { half } else { (0.5 * depth).min(4.5) },
+        roof,
         down: high - low + 0.5,
     };
     let is_timbered = style == Style::Town && dice(30) < taste.timbered;

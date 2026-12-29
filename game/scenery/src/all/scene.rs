@@ -128,6 +128,8 @@ pub struct Scene {
     pub(super) masts: Vec<Spot>,
     /// Over the road, each with a board on both sides.
     pub(super) bridges: Vec<f64>,
+    /// Of an old town, over the road.
+    pub(super) gates: Vec<f64>,
     pub(super) vines: Vec<Vines>,
     pub(super) banks: Vec<Bank>,
     pub(super) chapels: Vec<Chapel>,
@@ -196,7 +198,7 @@ pub(super) fn value_at(all: &[Along], distance: f64, side: usize, whole: f64) ->
 /// The file for a track of this length in m. Any section may be missing. The comments in
 /// `content/tracks/falkenbruch.scene` explain them.
 pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
-    let ((name, line), barriers, fences, boards, pits, marshals, masts, bridges, vines, banks, chapels, forests, shores, paved, houses, landmarks, (lamps, quarters, lanes)) = tb_text::read(text, |file| {
+    let ((name, line), barriers, fences, boards, pits, marshals, masts, bridges, vines, banks, chapels, forests, shores, paved, houses, landmarks, (lamps, quarters, lanes, gates)) = tb_text::read(text, |file| {
         (
             if file.has_section("signs") { (file.words("signs", "name"), file.line_of("signs", "name")) } else { (String::new(), 0) },
             rows(file, "barriers", ["from", "to", "side", "kind"]),
@@ -214,7 +216,7 @@ pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
             if file.has_section("ground") { file.number_or("ground", "paved", 0.0, 0.0, MOST_PAVED) } else { 0.0 },
             rows(file, "houses", ["from", "to", "side", "offset", "depth", "floors", "style"]),
             rows(file, "landmarks", ["x", "y", "turn", "size", "kind"]),
-            (rows(file, "lamps", ["from", "to", "side", "step"]), rows(file, "quarters", ["from", "to", "side", "kind"]), rows(file, "lanes", ["at", "side", "wide", "deep"])),
+            (rows(file, "lamps", ["from", "to", "side", "step"]), rows(file, "quarters", ["from", "to", "side", "kind"]), rows(file, "lanes", ["at", "side", "wide", "deep"]), rows(file, "gates", ["at"])),
         )
     })?;
     if let Some(letter) = names::unknown_in(&name) {
@@ -225,11 +227,15 @@ pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
     if name.chars().count() > names::MOST_LETTERS {
         return wrong(line, format!("the name on the boards may have {} letters at most", names::MOST_LETTERS));
     }
-    let mut over = Vec::new();
-    for row in &few(bridges)? {
-        check(row.line, row.values[0], 1.0, length)?;
-        over.push(row.values[0]);
-    }
+    let over = |rows: Vec<Row<1>>| -> Result<Vec<f64>, TextError> {
+        let mut all = Vec::new();
+        for row in &few(rows)? {
+            check(row.line, row.values[0], 1.0, length)?;
+            all.push(row.values[0]);
+        }
+        Ok(all)
+    };
+    let (bridges, gates) = (over(bridges)?, over(gates)?);
     let line = boards.first().map_or(0, |row| row.line);
     let boards = stretches(&few(boards)?, length, "how high a board begins in m", 0.0, 6.0)?;
     if boards.iter().map(|along| along.range.reach).sum::<f64>() > MOST_BOARDS * length {
@@ -243,7 +249,8 @@ pub fn read_scene(text: &str, length: f64) -> Result<Scene, TextError> {
         pits: stretches(&whole(few(pits)?, "the number of floors")?, length, "the number of floors", 1.0, 3.0)?,
         marshals: spots(&few(marshals)?, length)?,
         masts: spots(&few(masts)?, length)?,
-        bridges: over,
+        bridges,
+        gates,
         vines: fields(&few(vines)?, length)?,
         banks: slopes(&few(banks)?, length)?,
         chapels: churches(&few(chapels)?, length)?,

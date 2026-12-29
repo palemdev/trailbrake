@@ -89,10 +89,12 @@ fn places(track: &Parts, scene: &Scene, terraces: &Terraces, plots: &[Plot], mut
 
 pub(super) fn grown(track: &Parts, scene: &Scene) -> Vec<Tree> {
     let mut trees = Vec::new();
-    let mut plots = plots::all(track, scene);
-    let squares = town::square_trees(track, scene, &plots);
+    let [mut plots, lawns] = plots::all(track, scene);
+    let mut planted = town::square_trees(track, scene, &plots);
+    planted.extend(town::park_trees(track, scene, &plots));
     // Nothing grows by itself on what is paved.
     plots.extend(town::lane_plots(track, scene));
+    plots.extend(lawns);
     let terraces = Terraces::new(track, scene);
     places(track, scene, &terraces, &plots, |foot, row, dice| {
         // Each stretch of the forest has more of one sort.
@@ -134,7 +136,7 @@ pub(super) fn grown(track: &Parts, scene: &Scene) -> Vec<Tree> {
         }
     });
     trees.extend(country::chapel_trees(track, scene, &terraces, &plots));
-    trees.extend(squares);
+    trees.extend(planted);
     // The trees shade each other, and what is low below them.
     let canopy = Canopy::new(track, &trees);
     for tree in &mut trees {
@@ -153,7 +155,7 @@ pub(super) fn plain(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     for _ in 0..columns * rows {
         squares.push(Builder::new());
     }
-    places(track, scene, &Terraces::new(track, scene), &plots::all(track, scene), |foot, _, dice| {
+    places(track, scene, &Terraces::new(track, scene), &plots::all(track, scene).concat(), |foot, _, dice| {
         let column = (foot.x - land.x) / SQUARE;
         let row = (foot.y - land.y) / SQUARE;
         if column >= 0.0 && row >= 0.0 && column < columns as f64 && row < rows as f64 {

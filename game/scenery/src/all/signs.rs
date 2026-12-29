@@ -7,6 +7,8 @@ use super::ground::on_ground;
 use super::names;
 use super::pools::Lamp;
 use super::scene::{Along, Scene, Spot};
+use super::sights;
+use super::site::Site;
 use super::sheet;
 use math::{UP, Vec3};
 use tb_types::{Finish, Material};
@@ -287,5 +289,25 @@ pub(super) fn bridges(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         }
         builder.finish(pieces);
         pictures.finish_sheet(pieces);
+    }
+}
+
+/// Old gates over the road. Their towers stand behind the walls.
+pub(super) fn gates(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
+    const DEEP: f64 = 2.6;
+    for &at in &scene.gates {
+        let [Some(left), Some(right)] = [0, 1].map(|side| post(track, at, side, DEEP, DEEP)) else { continue };
+        let ends = [left, right];
+        let frame = track.lay.line.frame_at(track.lay.line.wrapped(at));
+        let (ahead, left) = axes(&frame);
+        let (x, y) = frame.point(0.0);
+        let feet = [0, 1].map(|end| {
+            let foot = ends[end].point(0.0, BEHIND + ends[end].hollow, 0.0);
+            ((foot - math::vec3(x, y, 0.0)).dot(left) * SIGNS[end], foot.z)
+        });
+        let mut builder = Builder::new();
+        let site = Site { foot: math::vec3(x, y, 0.0), ahead, left, size: 1.0 };
+        sights::gate(&site, feet, feet[0].1.max(feet[1].1) + CLEAR, &mut builder);
+        builder.finish(pieces);
     }
 }

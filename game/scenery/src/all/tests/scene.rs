@@ -142,10 +142,10 @@ fn land_that_cannot_be_is_told_with_its_line() {
         ("banks", "from, to, side, height, wide", "0, 100, 1, 8, 30", &["-1", "901", "0", "31", "1"]),
         ("trees", "from, to, side, offset, depth, density", "0, 100, 1, 20, 40, 0.1", &["-1", "901", "0", "1", "501", "1.1"]),
         ("chapels", "at, side, offset, turn, size", "10, 1, 90, 90, 1.5", &["901", "2", "9", "361", "3.1"]),
-        ("houses", "from, to, side, offset, depth, floors, style", "0, 100, 1, 5, 11, 3, 1", &["-1", "901", "0", "2", "41", "1.5", "4"]),
+        ("houses", "from, to, side, offset, depth, floors, style", "0, 100, 1, 5, 11, 3, 1", &["-1", "901", "0", "2", "41", "1.5", "13"]),
         ("quarters", "from, to, side, kind", "0, 100, 1, 8", &["-1", "901", "0", "9"]),
         ("lanes", "at, side, wide, deep", "10, 1, 8, 40", &["901", "0", "2", "9"]),
-        ("landmarks", "x, y, turn, size, kind", "10, 20, 90, 1, 7", &["5001", "-5001", "361", "0.2", "8"]),
+        ("landmarks", "x, y, turn, size, kind", "10, 20, 90, 1, 7", &["5001", "-5001", "361", "0.2", "16"]),
         ("lamps", "from, to, side, step", "0, 100, 1, 30", &["-1", "901", "0", "7"]),
         ("shores", "x, y, out", "0, -40, -90", &["5001", "-5001", "361"]),
     ] {
@@ -247,7 +247,7 @@ fn houses_stand_clear_of_roads_and_the_sea() {
     // Each row has some, and no more are left out than when the town was drawn and looked at.
     let lots = town::lots(&track.parts(), &scene);
     assert!((0..scene.houses.len() + scene.lanes.len()).all(|row| lots.iter().any(|lot| lot.row == row)));
-    assert!(lots.len() > 990 && count > 740_000, "{} houses, {count} corners", lots.len());
+    assert!(lots.len() > 900 && count > 800_000, "{} houses, {count} corners", lots.len());
     // Lanes and gaps don't let a driver look across the inside of a corner: from 2192 to 2212 m one sees about
     // as far into Speicher as when all rows were closed.
     let line = &track.parts().lay.line;
@@ -262,11 +262,14 @@ fn houses_stand_clear_of_roads_and_the_sea() {
         assert!(sight <= 66.0, "from {from} m one sees {sight} m");
     }
     // Nothing cuts into anything else by more than neighbours in a bend may, and no tree grows through a roof.
-    let plots = plots::all(&track.parts(), &scene);
-    for (i, plot) in plots.iter().enumerate() {
-        assert!(plots[..i].iter().all(|other| plot.overlap(other) < 0.4));
+    let [plots, lawns] = plots::all(&track.parts(), &scene);
+    assert!(!lawns.is_empty());
+    let whole: Vec<_> = plots.iter().chain(&lawns).collect();
+    for (i, plot) in whole.iter().enumerate() {
+        assert!(whole[..i].iter().all(|other| plot.overlap(other) < 0.4));
     }
-    assert!(town::square_trees(&track.parts(), &scene, &plots).len() >= 10);
+    let planted = [town::square_trees(&track.parts(), &scene, &plots).len(), town::park_trees(&track.parts(), &scene, &plots).len()];
+    assert!(planted[0] >= 6 && planted[1] >= 25, "{planted:?}");
     let trees = crate::all::trees::grown(&track.parts(), &scene);
     assert!(trees.len() > 1000 && trees.iter().all(|tree| plots::is_free(&plots, tree.foot.x, tree.foot.y, 2.9)));
     // The cathedral's oaks are larger. Those without room are left out, but not all of them.
@@ -278,6 +281,11 @@ fn houses_stand_clear_of_roads_and_the_sea() {
         let mut built = Vec::new();
         harbour::landmarks(&track.parts(), &scene, &mut built);
         assert!(!built.is_empty());
+        // Nor may a large one reach into a road, or one on land into the sea.
+        for spot in harbour::plots(&track.parts(), &scene).iter().flat_map(|plot| plot.spots()) {
+            let is_clear = crate::all::trees::has_room_for_house(&track.parts(), spot.x, spot.y, 1.0) && sea::inland(&scene.shores, spot.x, spot.y) > 0.5;
+            assert!(is_clear, "{:?} at {spot:?}", scene.landmarks);
+        }
     }
     let mut chapels = Vec::new();
     country::chapels(&track.parts(), &scene, &mut chapels);

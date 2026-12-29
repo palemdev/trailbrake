@@ -1,6 +1,6 @@
 # More variety in the street circuit's town
 
-Status: a plan of 2026-12-29. The owner agreed to all six proposals of section 8 on that day. Step 1 is being built.
+Status: a plan of 2026-12-29. The owner agreed to all six proposals of section 8 on that day. Steps 1 to 3 are built: after a drive of step 1 the owner still found the street monotonous and asked for areas that really differ, so steps 2 and 3 came at once and went further than planned ("Areas, as built" in section 4).
 
 ## Overview
 
@@ -96,6 +96,17 @@ Each one ends in a test version. The owner can stop after any of them, and the t
 - **Sight across corners:** a review found that gaps opened the inside of Speicher by 18 m. No small gap is on the inside of a corner now, and a test holds that at Speicher. Compared with the closed rows, one sees at most 12 m further, before Rosentor, Apotheke and Leuchtturm.
 - **Cost of step 1** on the RTX 3080 with roadsters: 1.76 ms for the slowest view at 15:00, with 1.74 and 1.76 before, and 1.75 and 1.76 at 18:00, with 1.78 before. Two disturbed rounds are left out. Not measured: other cars, the RTX 2070 and VR.
 - **Smaller than planned in step 1:** the climb has no gardens below the castle yet, and the old town begins there already. Dice, and not a rule, limit how long a row goes on without a change.
+- **Areas, as built** on 2026-12-29, in place of steps 2 and 3. Nine new kinds of rows (`blocks.rs`, `yards.rs`) and eight new landmarks and a gate (`sights.rs`):
+  - **Harbour front:** merchants' houses, and straight ahead a customs house with a dome.
+  - **City, 105 to 668:** pubs on the left, then blocks of 1900 with shops, bays, balconies and corner towers, and a park with an iron fence.
+  - **Burgberg, 672 to 905:** the old town's wall with towers in place of houses on the right, and a castle on a hill above it.
+  - **Old town:** timbered houses as in step 1, a gate over the road at 975, and the town hall straight ahead at Kornmarkt.
+  - **Cottages, 1512 to 1860:** behind gardens with white fences where the road is straight.
+  - **Port, 1862 to 2262:** containers, cranes, tanks and silos on the left. On the right modern houses of glass and concrete, then painted warehouses. Decision 2 only spoke of converted warehouses, so the new houses need the owner's look.
+  - **Shipyard, 2262 to 2650:** halls with roofs like a saw, and a ship in its dock below a crane.
+  - **Promenade, 2738 to 3072:** villas with verandas behind hedges, a grand hotel, beach huts, and a pier with a Ferris wheel straight ahead.
+  - The town has 914 houses and other things in rows. The test wants more than 900 now, and also that no landmark reaches into a road or the sea. Seen from 2192 to 2212 m, the inside of Speicher is as closed as before.
+  - **Left out:** pharmacy, market hall, covered bridges, a chimney and boats on land.
 - **If only one step gets done,** take the first. It answers the complaint most directly.
 - **Step 1 begins with one quarter,** the fishermen's lane, because it is short and lies between two others. If it doesn't stand out clearly from its neighbours in the pictures, the idea is wrong, and little is lost.
 

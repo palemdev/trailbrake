@@ -35,6 +35,17 @@ pub(super) struct Taste {
     pub gaps: (f64, f64, f64),
     /// Up to so many m behind the row's front.
     pub back: f64,
+    /// Round its gardens.
+    pub fence: Fence,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Fence {
+    /// Of iron, between posts of stone.
+    Iron,
+    Hedge,
+    /// Low, white and of wood.
+    Wood,
 }
 
 const RED_TILES: [[f64; 3]; 3] = [[0.255, 0.085, 0.046], [0.200, 0.072, 0.044], [0.290, 0.120, 0.068]];
@@ -74,6 +85,7 @@ pub(super) const USUAL: Taste = Taste {
     odd: 0.0,
     gaps: (0.0, 0.0, 0.0),
     back: 0.0,
+    fence: Fence::Iron,
 };
 
 /// Merchants' houses: tall, with stepped gables between those with eaves, below roofs of slate and copper.
@@ -177,6 +189,7 @@ const FISHERMEN: Taste = Taste {
     one_shape: 0.8,
     gaps: (0.8, 3.0, 9.0),
     back: 1.5,
+    fence: Fence::Wood,
     ..USUAL
 };
 
@@ -226,6 +239,7 @@ const SEASIDE: Taste = Taste {
     one_shape: 0.5,
     gaps: (0.85, 5.0, 11.0),
     back: 2.0,
+    fence: Fence::Hedge,
     ..USUAL
 };
 

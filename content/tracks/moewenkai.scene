@@ -51,64 +51,89 @@ columns = from, to, side, up
 columns = at
 2188
 
+[gates]
+# Of the old town, over the road with a tower on each side, after Rosentor
+columns = at
+975
+
 [houses]
 # Rows of houses along the road. `offset` is from the wall's face to their fronts: 4 m or more, so that there is a pavement,
-# and room for the braking boards. `floors` is what most of them have, unless their quarter says more. `style` is 1 for old town houses, 2 for warehouses
-# of brick and 3 for halls. None stands where another road, a stand, a landmark or the sea is, nor where a house of an earlier row is.
+# and room for the braking boards. `floors` is what most of them have, unless their quarter says more. `style` is 1 for old
+# town houses, 2 for warehouses of brick, 3 for halls, 4 for blocks of about 1900, 5 for modern houses, 6 for villas and 7 for
+# a shipyard's halls. The others are no houses: 8 is for containers, 9 for tanks, 10 for beach huts, 11 for the old town's
+# wall, and 12 for a lawn behind a fence, which has trees if it is deep. None stands where another road, a stand, a landmark
+# or the sea is, nor where a house of an earlier row is.
 columns = from, to, side, offset, depth, floors, style
 # The town's front along the harbour, behind the room for pits
 3110, 90, -1, 47, 12, 3, 1
 3110, 60, -1, 72, 12, 3, 1
 3140, 40, -1, 104, 12, 3, 1
 3170, 20, -1, 146, 12, 3, 1
-# Zollhaus and the climb
-150, 224, 1, 5, 14, 3, 1
-112, 660, -1, 4.5, 11, 3, 1
-222, 700, 1, 4.5, 11, 3, 1
-240, 640, -1, 28, 11, 3, 1
-240, 640, -1, 56, 11, 3, 1
-240, 680, 1, 28, 11, 3, 1
+# The city on the climb, with its park. The left begins with the harbour's pubs. At Zollhaus the customs house stands alone.
+330, 470, 1, 4, 40, 1, 12
+112, 668, -1, 4.5, 15, 4, 4
+222, 328, 1, 4.5, 11, 3, 1
+472, 700, 1, 4.5, 15, 4, 4
+325, 475, 1, 50, 15, 5, 4
+240, 640, -1, 34, 14, 4, 4
+240, 325, 1, 28, 11, 3, 1
+475, 680, 1, 34, 14, 4, 4
+240, 640, -1, 62, 11, 3, 1
 260, 640, -1, 90, 11, 3, 1
 300, 640, -1, 126, 11, 3, 1
-260, 680, 1, 58, 11, 3, 1
-# The old town, round Burgberg, Rosentor and Domplatz
-660, 880, -1, 4.5, 11, 3, 1
+260, 320, 1, 58, 11, 3, 1
+480, 680, 1, 62, 11, 3, 1
+# Burgberg: the old town's wall on the right, below the castle, and its first houses on the left
+672, 905, -1, 4.5, 8, 1, 11
 700, 868, 1, 4.5, 11, 3, 1
 700, 850, 1, 28, 11, 3, 1
+# The old town, round Rosentor and Domplatz. At Kornmarkt the town hall stands alone.
 915, 965, -1, 4.5, 11, 3, 1
 872, 1066, 1, 5, 12, 3, 1
-1114, 1460, 1, 5, 12, 3, 1
+1114, 1440, 1, 5, 12, 3, 1
 940, 1058, 1, 30, 12, 3, 1
-1122, 1450, 1, 30, 12, 3, 1
+1122, 1430, 1, 30, 12, 3, 1
 1135, 1440, -1, 4.5, 11, 3, 1
 1160, 1380, -1, 27, 11, 2, 1
-1452, 1512, 1, 5, 12, 3, 1
-# Down from Kornmarkt
-1500, 1700, 1, 4.5, 9, 1, 1
-1512, 1860, -1, 4.5, 9, 1, 1
-1690, 1790, -1, 26, 9, 1, 1
+# Down from Kornmarkt: fishermen's cottages, behind gardens where the road is straight
+1532, 1680, 1, 4, 5, 1, 12
+1545, 1695, -1, 4, 5, 1, 12
+1512, 1532, 1, 4.5, 9, 1, 1
+1532, 1680, 1, 9.5, 9, 1, 1
+1680, 1700, 1, 4.5, 9, 1, 1
+1512, 1545, -1, 4.5, 9, 1, 1
+1545, 1695, -1, 9.5, 9, 1, 1
+1695, 1860, -1, 4.5, 9, 1, 1
 1755, 1850, 1, 4.5, 9, 1, 1
-# Warehouses along the harbour
-1900, 2200, -1, 100, 13, 3, 1
-1950, 2200, -1, 136, 13, 3, 1
-1870, 2215, 1, 5, 18, 4, 2
-1865, 2225, -1, 5, 16, 3, 2
-1880, 2200, -1, 36, 13, 3, 1
-1880, 2200, -1, 64, 13, 3, 1
-1880, 2200, 1, 38, 18, 4, 2
+# The port on the left: containers, tanks, and old warehouses behind the braking boards of Speicher
+1862, 1884, 1, 5, 16, 4, 2
+1886, 1990, 1, 5, 14, 3, 8
+1886, 1990, 1, 21, 14, 5, 8
+1886, 1985, 1, 37, 14, 6, 8
+1992, 2060, 1, 6, 18, 3, 9
+2062, 2215, 1, 5, 18, 4, 2
+2062, 2200, 1, 38, 18, 4, 2
 2206, 2268, 1, 6, 18, 4, 2
-# The shipyard
-2262, 2340, -1, 6, 20, 3, 2
-2262, 2400, 1, 7, 26, 1, 3
-2405, 2500, -1, 6, 20, 1, 3
-2400, 2530, 1, 6, 24, 1, 3
-2300, 2460, -1, 34, 20, 4, 2
-2470, 2560, -1, 34, 14, 3, 1
-2540, 2650, -1, 7, 20, 1, 3
-2570, 2640, 1, 7, 22, 1, 3
-# Along the water, and round Promenade
-2735, 2960, -1, 6, 12, 2, 1
-2960, 3070, -1, 7, 12, 2, 1
+# On the right what became of it: modern houses, and warehouses that people live in
+1868, 2060, -1, 5, 17, 5, 5
+2210, 2230, -1, 5, 16, 3, 2
+2060, 2212, -1, 5, 16, 3, 2
+1880, 2200, -1, 38, 17, 7, 5
+1880, 2200, -1, 72, 13, 3, 1
+1900, 2200, -1, 104, 13, 3, 1
+1950, 2200, -1, 138, 13, 3, 1
+# The shipyard. The right is open to its dock.
+2262, 2340, -1, 6, 20, 1, 7
+2262, 2400, 1, 7, 26, 1, 7
+2405, 2500, -1, 6, 18, 1, 7
+2400, 2530, 1, 6, 24, 1, 7
+2540, 2650, -1, 7, 20, 1, 7
+2570, 2640, 1, 7, 22, 1, 7
+# Along the water, and round Promenade: villas in their gardens beside the hotel, and huts on the beach
+2738, 2965, -1, 4, 5, 1, 12
+2738, 2965, -1, 9.5, 15, 2, 6
+2965, 3072, -1, 6, 15, 2, 6
+2750, 2955, 1, 6, 5, 1, 10
 
 [quarters]
 # How the houses look, so that one knows where one is. `kind` is 1 for merchants' houses, 2 for sailors' pubs, 3 for blocks
@@ -116,36 +141,34 @@ columns = from, to, side, offset, depth, floors, style
 # houses by the sea. Where there is none, each house looks as it likes.
 columns = from, to, side, kind
 3100, 105, -1, 1
-140, 232, 1, 1
-105, 330, -1, 2
-232, 330, 1, 2
-330, 650, -1, 3
-330, 650, 1, 3
-650, 1512, -1, 4
-650, 1506, 1, 4
+105, 660, -1, 3
+200, 330, 1, 2
+330, 690, 1, 3
+660, 1512, -1, 4
+690, 1506, 1, 4
 1512, 1862, -1, 5
-1506, 1862, 1, 5
-1862, 2262, 1, 6
+1506, 1855, 1, 5
+1855, 2262, 1, 6
 1862, 2262, -1, 7
 2262, 2650, -1, 6
 2700, 3080, -1, 8
+2700, 3080, 1, 8
 
 [lanes]
 # Gaps in all rows, `wide` along the road and `deep` from the wall's face on, with houses at the end and, where there is room, on both sides. Wide
 # ones are squares, with trees if they are in the town. None is on the inside of a corner, since the walls are low and one would look across it.
 columns = at, side, wide, deep
 300, -1, 9, 50
-390, 1, 36, 40
 480, -1, 10, 55
 540, 1, 10, 50
 1335, 1, 8, 48
 1305, -1, 26, 34
-2030, 1, 24, 36
 
 [landmarks]
 # At places of the map in m, on land or at sea. `turn` is where it looks, in degrees from x to y, and a `size` of 1 is as
 # large as usual. `kind` is 1 for a lighthouse, 2 for a crane, 3 for a sailing ship, 4 for a freighter, 5 for a tower,
-# 6 for containers and 7 for a small boat.
+# 6 for containers, 7 for a small boat, 8 for a castle on its hill, 9 for a town hall, 10 for a customs house, 11 for a grand
+# hotel, 12 for a ship in its dock, 13 for a crane that loads containers, 14 for silos and 15 for a pier with a Ferris wheel.
 columns = x, y, turn, size, kind
 738, 262, 200, 1.15, 1
 # Along the quay: a freighter with its cranes, and sailing ships before Zollhaus
@@ -173,8 +196,20 @@ columns = x, y, turn, size, kind
 745, 340, 90, 1, 6
 788, 380, 90, 1, 4
 616, 78, 48, 1, 7
-# Rosentor
+# Straight ahead from the quay, and from the climb
+-238, 8, 0, 1, 10
+-172, 622, -90, 1, 8
+# Rosentor and Kornmarkt
 -345, 690, 0, 1, 5
+262, 778, 195, 1, 9
+# The port behind Speicher, and the dock that one sees from there
+168, 645, -90, 1, 13
+242, 645, -90, 1, 13
+325, 632, -90, 1, 14
+487, 338, 90, 1, 12
+# Along the water: the hotel, and the pier straight ahead of who comes down to Promenade
+572, 141, -42, 1, 11
+440, -41, -90, 1, 15
 
 [lamps]
 # From one to the next in m
@@ -195,17 +230,18 @@ columns = from, to, side, step
 # In the gardens behind the houses, on the square inside Domplatz, and beyond the town
 columns = from, to, side, offset, depth, density
 240, 640, -1, 50, 160, 0.002
-240, 680, 1, 50, 120, 0.003
+480, 680, 1, 50, 120, 0.003
+# Below the castle
+690, 890, -1, 13, 40, 0.012
 700, 1450, 1, 60, 130, 0.004
 1045, 1115, -1, 16, 34, 0.012
-1880, 2200, -1, 60, 170, 0.002
+1880, 2200, -1, 90, 140, 0.002
 3110, 90, -1, 72, 130, 0.002
 1100, 1400, -1, 24, 40, 0.004
-1880, 2200, 1, 70, 90, 0.003
 # In the gardens by the sea and of the cottages
 2745, 3060, -1, 14, 30, 0.006
-1520, 1690, 1, 14, 30, 0.005
-1530, 1850, -1, 14, 26, 0.005
+1520, 1690, 1, 20, 26, 0.005
+1530, 1850, -1, 20, 22, 0.005
 
 [chapels]
 # The cathedral, straight ahead of who comes down from Rosentor

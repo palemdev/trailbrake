@@ -5,6 +5,7 @@
 //! the boxes of the grid lie 12 mm above it.
 
 mod barriers;
+mod blocks;
 mod build;
 mod canopy;
 mod country;
@@ -22,7 +23,9 @@ mod scene;
 mod sea;
 mod shapes;
 mod sheet;
+mod sights;
 mod signs;
+mod site;
 mod speed;
 mod stands;
 mod taste;
@@ -31,6 +34,7 @@ mod terraces;
 mod tests;
 mod town;
 mod trees;
+mod yards;
 
 use build::Builder;
 use ground::Stations;
@@ -110,6 +114,7 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     signs::marshals(track, scene, &mut pieces);
     signs::masts(track, scene, &mut pieces);
     signs::bridges(track, scene, &mut pieces);
+    signs::gates(track, scene, &mut pieces);
     tell(0.75);
     country::vines(track, scene, &terraces, &mut pieces);
     country::banks(track, scene, &mut pieces);

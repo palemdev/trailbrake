@@ -11,6 +11,7 @@ usage:
   tools/rbuild build --output_groups=code //sim/math           compile a library without proving it
   tools/rbuild status                                          who builds, who waits, and the last builds
   tools/rbuild query|cquery|aquery|info|mod ..                 any other Bazel command
+  tools/rbuild --test                                          run self-tests of queue priority and aging
 
 It works from any worktree and any folder in it, so `tools/rbuild build :all` means the current package.
 It returns Bazel's output and exit code. Never call `bazel` yourself.
@@ -18,7 +19,9 @@ It returns Bazel's output and exit code. Never call `bazel` yourself.
 What happens
   There are {TREES} build trees, and each is a permit. A call waits for its turn, copies your worktree into a tree,
   and builds there, so you can go on editing. The copy has what Git tracks and what it would add. A file that
-  .gitignore covers is left out.
+  .gitignore covers is left out. Fast builds (queries, merge-train builds, `--output_groups=code` on explicit targets,
+  and fast unproved game targets) enter a fast lane ahead of normal builds; normal builds waiting 60 s promote ahead
+  of newer fast builds so nothing starves.
 
 Where the results are
   `build` and `run` copy each requested target's programs and data files to bazel-bin/ in your worktree, at
@@ -55,6 +58,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -79,6 +83,13 @@ TOOLCHAIN = Path("/home/pat/Projects/rattle-toolchain")
 RATTLE = TOOLCHAIN / "rattle/rattle/build/rattle"
 HOME = Path.home() / ".cache/trailbrake"
 BUILDING = {"build", "test", "run", "coverage"}
+PRIORITY_AGING_NS = 60 * 1_000_000_000
+FAST_COMMANDS = frozenset({"query", "cquery", "aquery", "info", "mod"})
+FAST_BUILD_TARGETS = frozenset({
+    "//game:game_fast",
+    "//backend:shaders",
+    "//sim/replay/tool:tool",
+})
 
 # What a crate's rule makes for other rules, and nobody runs or reads.
 INTERNAL = {".rti", ".rtc", ".rtb", ".rtg", ".rtm", ".rto", ".rts", ".typing", ".theorem", ".contracts", ".a", ".o", ".rlib", ".cache"}
@@ -96,9 +107,9 @@ def fail(text):
 # ---- The queue
 
 
-def try_lock(path):
+def try_lock(path, create=True):
     """An open file that holds the lock, or None. The lock ends with this process, however that ends."""
-    file = open(path, "a+")
+    file = open(path, "a+" if create else "r")
     try:
         fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -107,13 +118,66 @@ def try_lock(path):
     return file
 
 
+def parse_ticket_name(name):
+    """Returns (ts_ns, priority) for a queue ticket filename, or None if not a ticket."""
+    parts = name.split("-")
+    if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+        return int(parts[0]), 1  # Legacy FIFO ticket from an older tools/rbuild
+    if (len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit()
+            and len(parts[2]) == 2 and parts[2][0] == "p" and parts[2][1] in ("0", "1")):
+        return int(parts[0]), int(parts[2][1])
+    return None
+
+
+def ticket_sort_key(name, ts_ns, priority, now_ns, aging_ns=PRIORITY_AGING_NS):
+    """Effective queue order: fast (0) before normal (1), promoting normal tickets after `aging_ns`."""
+    eff_priority = 0 if (priority == 0 or (now_ns - ts_ns) >= aging_ns) else 1
+    return (eff_priority, ts_ns, name)
+
+
+def classify_priority(worktree, folder, command, words, alone=False, cold=False, home=None):
+    """Returns 0 for the fast lane, 1 for normal builds."""
+    if alone or cold:
+        return 1
+    cache_home = home if home is not None else HOME
+    try:
+        if Path(worktree).resolve() == (cache_home / "merge-train").resolve():
+            return 0
+    except OSError:
+        pass
+    if command in FAST_COMMANDS:
+        return 0
+    if command != "build":
+        return 1
+    before, _ = split_arguments(words)
+    targets = [word for word in before if not word.startswith("-")]
+    if not targets:
+        return 1
+    if any("..." in target or target.endswith(":all") or target.endswith(":*") for target in targets):
+        return 1
+    output_groups = None
+    for idx, word in enumerate(before):
+        if word.startswith("--output_groups="):
+            output_groups = word.split("=", 1)[1]
+        elif word == "--output_groups" and idx + 1 < len(before):
+            output_groups = before[idx + 1]
+    if output_groups == "code":
+        return 0
+    if all(whole_label(target, folder) in FAST_BUILD_TARGETS for target in targets):
+        return 0
+    return 1
+
+
 class Ticket:
     """A place in the queue. Its file is locked while its owner lives."""
 
-    def __init__(self, what):
-        self.folder = HOME / "queue"
+    def __init__(self, what, priority=1, folder=None, ts_ns=None, pid=None):
+        self.folder = folder if folder is not None else (HOME / "queue")
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.path = self.folder / ("%020d-%d" % (time.time_ns(), os.getpid()))
+        self.ts_ns = time.time_ns() if ts_ns is None else ts_ns
+        self.priority = 0 if priority == 0 else 1
+        pid = os.getpid() if pid is None else pid
+        self.path = self.folder / ("%020d-%d-p%d" % (self.ts_ns, pid, self.priority))
         # It gets its final name only once it is locked, or others would take it for a dead one.
         hidden = self.folder / ("." + self.path.name)
         self.file = try_lock(hidden)
@@ -121,14 +185,23 @@ class Ticket:
         self.file.flush()
         hidden.rename(self.path)
 
-    def ahead(self):
-        """How many live tickets are older. It removes those whose owners died."""
+    def ahead(self, now_ns=None, aging_ns=PRIORITY_AGING_NS):
+        """How many live tickets come before this one. It removes those whose owners died."""
+        if now_ns is None:
+            now_ns = time.time_ns()
+        my_key = ticket_sort_key(self.path.name, self.ts_ns, self.priority, now_ns, aging_ns)
         count = 0
         for path in sorted(self.folder.glob("[0-9]*")):
-            if path.name >= self.path.name:
-                break
+            if path.name == self.path.name:
+                continue
+            parsed = parse_ticket_name(path.name)
+            if parsed is None:
+                continue
+            other_ts, other_prio = parsed
+            if ticket_sort_key(path.name, other_ts, other_prio, now_ns, aging_ns) >= my_key:
+                continue
             try:
-                dead = try_lock(path)
+                dead = try_lock(path, create=False)
             except FileNotFoundError:
                 continue
             if dead:
@@ -169,10 +242,10 @@ class Tree:
             self.lock = None
 
 
-def acquire(worktree, what, count):
+def acquire(worktree, what, count, priority=1):
     """Waits for `count` trees. This worktree's latest comes first, and then the one idle for longest."""
     trees = [Tree(index) for index in range(TREES)]
-    ticket, held, told, start = Ticket("%s: %s" % (worktree, what)), [], None, time.time()
+    ticket, held, told, start = Ticket("%s: %s" % (worktree, what), priority=priority), [], None, time.time()
     try:
         while True:
             ahead = ticket.ahead()
@@ -188,10 +261,20 @@ def acquire(worktree, what, count):
                         held.append(tree)
                 if len(held) == count:
                     return held, time.time() - start
+            elif held:
+                # A fast-lane ticket stepped ahead while we waited for all trees; yield partial trees so it can run now.
+                for tree in held:
+                    tree.release()
+                held.clear()
             if told != ahead:
-                say("waiting for %s, with %d ahead" % ("every build tree" if count > 1 else "a build tree", ahead))
+                lane = " (fast lane)" if priority == 0 else ""
+                say("waiting for %s%s, with %d ahead" % ("every build tree" if count > 1 else "a build tree", lane, ahead))
                 told = ahead
             time.sleep(0.2)
+    except BaseException:
+        for tree in held:
+            tree.release()
+        raise
     finally:
         ticket.leave()
 
@@ -609,7 +692,8 @@ def use_bazel(worktree, folder, command, words, alone, cold):
     passed = before if runs_here else words
 
     while True:
-        trees, waited = acquire(worktree, what, TREES if alone else 1)
+        priority = classify_priority(worktree, folder, real, passed, alone, cold)
+        trees, waited = acquire(worktree, what, TREES if alone else 1, priority=priority)
         tree, start, base = trees[0], time.time(), None
         try:
             for other in trees[1:]:
@@ -698,7 +782,7 @@ def library_code(worktree):
     if folder.exists():
         return folder
     say("fetching the compiled standard library, once")
-    (tree,), _ = acquire(worktree, "quick's library", 1)
+    (tree,), _ = acquire(worktree, "quick's library", 1, priority=0)
     try:
         sync(worktree, tree.source)
         job = Job(tree, worktree, ".")
@@ -834,19 +918,130 @@ def show_status():
         tree.release()
         now = numbers(group("%s-tree%d.slice" % (SLICE, index)) / "memory.stat").get("anon", 0) // 1000000
         print("tree %d  %-4s  %5d MB  %s: %s" % (index, "free" if is_free else "busy", now, note["worktree"], note["what"]))
-    for path in sorted((HOME / "queue").glob("[0-9]*")):
-        owner = try_lock(path)
+    now_ns = time.time_ns()
+    waiting = []
+    for path in (HOME / "queue").glob("[0-9]*"):
+        parsed = parse_ticket_name(path.name)
+        if parsed is None:
+            continue
+        try:
+            owner = try_lock(path, create=False)
+        except FileNotFoundError:
+            continue
         if owner:
             owner.close()
         else:
-            print("waiting  %s" % path.read_text())
+            ts_ns, prio = parsed
+            key = ticket_sort_key(path.name, ts_ns, prio, now_ns)
+            tag = "fast" if prio == 0 else ("aged" if key[0] == 0 else "    ")
+            try:
+                text = path.read_text().strip()
+            except FileNotFoundError:
+                continue
+            waiting.append((key, tag, text))
+    for _, tag, text in sorted(waiting):
+        print("waiting  %-4s  %s" % (tag, text))
     if (HOME / "log.tsv").exists():
         print("\nwhen, tree, seconds waited, seconds taken, peak MB, exit code, worktree, command")
         print("".join(open(HOME / "log.tsv").readlines()[-10:]), end="")
 
 
+def self_test():
+    """Unit tests for queue priority classification, ordering, aging, legacy tickets, and dead-ticket cleanup."""
+    with tempfile.TemporaryDirectory(prefix="rbuild-test-") as tmp:
+        root = Path(tmp)
+        home = root / "cache"
+        dev_wt = root / "worktree"
+        train_wt = home / "merge-train"
+        dev_wt.mkdir(parents=True)
+        train_wt.mkdir(parents=True)
+
+        # 1. classify_priority cases
+        assert classify_priority(train_wt, Path("."), "build", ["//..."], home=home) == 0
+        assert classify_priority(train_wt, Path("."), "test", ["//..."], home=home) == 0
+        assert classify_priority(train_wt, Path("."), "build", ["//..."], alone=True, home=home) == 1
+        assert classify_priority(train_wt, Path("."), "build", ["//..."], cold=True, home=home) == 1
+
+        for cmd in ("query", "cquery", "aquery", "info", "mod"):
+            assert classify_priority(dev_wt, Path("."), cmd, ["//game"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//sim/math"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups", "code", "//sim/math"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=+code", "//sim/math"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//..."], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["//game:game_fast", "//backend:shaders"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["//game:game_fast", "//backend:shaders", "//sim/replay/tool"], home=home) == 0
+        assert classify_priority(dev_wt, Path("game"), "build", [":game_fast"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["//game", "//backend:shaders"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["//..."], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["//game/..."], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["//game:all"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "test", ["//net/host:test"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "run", ["//sim/math:math.dev"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["//game:game_fast"], alone=True, home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["//game:game_fast"], cold=True, home=home) == 1
+
+        # 2. Ticket queue ordering, FIFO within tiers, 60s anti-starvation aging, legacy format, dead cleanup
+        q = root / "queue"
+        q.mkdir()
+        sec = 1_000_000_000
+        base = 1_700_000_000 * sec
+        aging = 60 * sec
+
+        # Dotfile staging entry must be ignored and preserved.
+        dot = q / ".00000000000000000001-1-p0"
+        dot.write_text("staging")
+
+        # Dead (unlocked) fast ticket older than everything must be reaped.
+        dead_fast = q / ("%020d-999-p0" % (base - 10 * sec))
+        dead_fast.write_text("dead")
+
+        # Legacy FIFO ticket (no -p suffix) held locked like an older tools/rbuild process.
+        legacy_path = q / ("%020d-100" % (base + 5 * sec))
+        legacy_lock = try_lock(legacy_path)
+        assert legacy_lock is not None
+
+        n1 = Ticket("normal-1", priority=1, folder=q, ts_ns=base + 10 * sec, pid=101)
+        n2 = Ticket("normal-2", priority=1, folder=q, ts_ns=base + 20 * sec, pid=102)
+        f1 = Ticket("fast-1", priority=0, folder=q, ts_ns=base + 30 * sec, pid=103)
+        f2 = Ticket("fast-2", priority=0, folder=q, ts_ns=base + 40 * sec, pid=104)
+        try:
+            # At t = base + 45s: fast lane leads (f1, f2), then normal FIFO (legacy, n1, n2).
+            t_fresh = base + 45 * sec
+            assert f1.ahead(now_ns=t_fresh, aging_ns=aging) == 0
+            assert not dead_fast.exists()
+            assert dot.exists()
+            assert f2.ahead(now_ns=t_fresh, aging_ns=aging) == 1
+            assert n1.ahead(now_ns=t_fresh, aging_ns=aging) == 3  # f1, f2, legacy
+            assert n2.ahead(now_ns=t_fresh, aging_ns=aging) == 4  # f1, f2, legacy, n1
+
+            # At t = base + 65s: legacy (age 60s) promotes ahead of f1 & f2; n1 (age 55s) still behind f2.
+            t_legacy_aged = base + 65 * sec
+            assert f1.ahead(now_ns=t_legacy_aged, aging_ns=aging) == 1  # legacy
+            assert f2.ahead(now_ns=t_legacy_aged, aging_ns=aging) == 2  # legacy, f1
+            assert n1.ahead(now_ns=t_legacy_aged, aging_ns=aging) == 3  # legacy, f1, f2
+
+            # At t = base + 70s: legacy (age 65s) and n1 (age 60s) both promoted ahead of f1 & f2; n2 still normal.
+            t_n1_aged = base + 70 * sec
+            assert n1.ahead(now_ns=t_n1_aged, aging_ns=aging) == 1  # legacy
+            assert f1.ahead(now_ns=t_n1_aged, aging_ns=aging) == 2  # legacy, n1
+            assert f2.ahead(now_ns=t_n1_aged, aging_ns=aging) == 3  # legacy, n1, f1
+            assert n2.ahead(now_ns=t_n1_aged, aging_ns=aging) == 4  # legacy, n1, f1, f2
+        finally:
+            n1.leave()
+            n2.leave()
+            f1.leave()
+            f2.leave()
+            legacy_path.unlink(missing_ok=True)
+            legacy_lock.close()
+
+    print("rbuild: self-tests ok")
+    return 0
+
+
 def main():
     words, alone, cold = sys.argv[1:], False, False
+    if words == ["--test"]:
+        return self_test()
     while words and words[0] in ("--alone", "--cold"):
         alone, cold = True, cold or words[0] == "--cold"
         words = words[1:]

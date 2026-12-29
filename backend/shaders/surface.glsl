@@ -143,7 +143,13 @@ void main() {
         cover = clamp((seen.a - 0.5) / max(fwidth(seen.a), 1e-3) + 0.5, 0.0, 1.0);
         if (material == TB_MATERIAL_LEAVES) {
             // The flat picture of a branch would be a streak from its edge.
-            cover *= smoothstep(0.06, 0.24, abs(dot(facing, direction)) / max(length(facing), 1e-12));
+            float seen_from = abs(dot(facing, direction)) / max(length(facing), 1e-12);
+#ifdef PHOTO
+            // Here whole trees are flat pictures, two across each other: the one that is seen better is enough.
+            cover *= sheet < PLANTS ? smoothstep(0.06, 0.24, seen_from) : smoothstep(0.16, 0.42, seen_from);
+#else
+            cover *= smoothstep(0.06, 0.24, seen_from);
+#endif
         }
         if (solid < 1.0) {
             // A tree that comes or goes. A fine grain fills the steps from one sample of the pixel to the next.

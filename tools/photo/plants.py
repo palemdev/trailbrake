@@ -399,8 +399,8 @@ def broad(number, bark_sheet, spray_sheet, spray):
             out.append(shape(corners, uv, unit(0.4 * up + 0.8 * way), one_sees, colour, spray_sheet, 0, [[0, 1, 2], [0, 2, 3]]))
         return out
 
-    near = trunk("trunk", 260) + trunk("branches", 700) + sprays(2100, spray * 1.25)
-    middle = trunk("trunk", 90) + trunk("branches", 60) + sprays(520, spray * 2.3)
+    near = trunk("trunk", 260) + trunk("branches", 700) + sprays(1500, spray * 1.35)
+    middle = trunk("trunk", 90) + trunk("branches", 60) + sprays(340, spray * 2.4)
     full = together(trunk("trunk", 260) + trunk("branches", 900) + sprays(3600, spray * 1.05))
     forest.append(full)
     shapes = [together(near), together(middle), from_afar(full, f"broad{number}")]
@@ -526,7 +526,7 @@ def square(tuft_sheet, blade_sheet, earth_sheet):
     """Of a lawn, 2 m wide."""
     # What one sees between the blades is dark, and not the lawn that is painted on the ground.
     corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * 1.04
-    mat = [shape(np.column_stack([corners, np.full(4, 0.012)]), corners + 1.5, (0, 0, 1), 0.75, (0.42, 0.62, 0.30), earth_sheet, 1, [[0, 1, 2], [0, 2, 3]])]
+    mat = [shape(np.column_stack([corners, np.full(4, 0.035)]), corners + 1.5, (0, 0, 1), 0.75, (0.42, 0.62, 0.30), earth_sheet, 1, [[0, 1, 2], [0, 2, 3]])]
     near = cards(680, TUFTS, tuft_sheet, TINTS["tuft"], 0.095, 0.95, 2, 0.25) + cards(240, BLADES[-4:], blade_sheet, TINTS["blade"], 0.12, 0.55, 2, 0.3)
     middle = cards(210, TUFTS, tuft_sheet, TINTS["tuft"], 0.11, 1.75, 1, 0.35)
     return [together(near + mat), together(middle + mat), None]

@@ -22,7 +22,7 @@ FIRS, PINES, BROAD, WALLS, LAWNS, LONG, SHRUBS, FERNS, NETTLES, YOUNG, STUMPS = 
 FLAT = {i: names.index("flat_" + name) for i, name in enumerate(names) if "flat_" + name in names}
 
 # In m. The first rows of the forest are trees up to this depth, flat ones from FLAT_FROM on, and then come the walls.
-ROWS, FLAT_FROM, WALL = 19, 11, 15
+ROWS, FLAT_FROM, WALL = 19, 9, 15
 # Forest isn't planted further behind the track's walls than this. Nobody sees there.
 DEEPEST = 130
 # From buildings and all else that stands behind the track's walls.
@@ -123,7 +123,7 @@ def sort_of(xy):
     return np.where(rng.random(len(xy)) < 0.12, rng.choice(FIRS + PINES + BROAD, len(xy)), kinds)
 
 
-spots = scattered(4.6)
+spots = scattered(5.4)
 deep = depth[cell_of(spots)]
 spots = spots[(deep > 0) & (deep < ROWS) & (rng.random(len(spots)) < 0.93)]
 deep, kind = depth[cell_of(spots)], sort_of(spots)
@@ -175,14 +175,15 @@ lawn, long = [], []
 bend = np.gradient(np.unwrap(np.arctan2(road[:, 5], road[:, 4])))
 covered = np.zeros(is_grass.shape, bool)
 for size in (2, 1):
-    # The squares of a row lie beside each other, however much the road bends.
+    # The squares of a row lie beside each other, however much the road bends, so only the larger ones can be in the way.
+    before = covered.copy()
     for column in range(120 - 68 + size, 120 + 69, 2 * size):
         offset = (column - 120) / 2
         share = np.clip(1 - bend * offset, 0.05, 3)
         for exact in np.interp(np.arange(size / 2, share.sum(), size), np.cumsum(share), np.arange(len(share)) + 0.5):
             d = min(int(exact), len(road) - 2)
             wall = road[d, 10] if offset > 0 else road[d, 11]
-            if not fits[size][d, column] or covered[d, column] or abs(offset) > min(wall, 34) + 1:
+            if not fits[size][d, column] or before[d, column] or abs(offset) > min(wall, 34) + 1:
                 continue
             foot = ground[d, column, :3] + (exact - d) * (ground[d + 1, column, :3] - ground[d, column, :3])
             nearest = line.query(foot[:2])[1]

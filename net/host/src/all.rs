@@ -33,7 +33,8 @@ use tb_types::ControlInput;
 use track::Track;
 use wire::{Phase, Refusal, MOST_CASTERS, MOST_PLAYERS};
 
-pub use race::{Account, Against, Measure, MOST_LAPS};
+pub use race::{Account, Against, Charge, Measure, What, MOST_LAPS};
+pub use wire::Level;
 
 use casters::Caster;
 use keys::Keys;
@@ -56,9 +57,9 @@ pub struct Settings {
     pub race_laps: u32,
     /// Whether cars touch and tow each other.
     pub has_contact: bool,
-    /// Whether races have a judge, who shows flags, makes cars see-through that nobody should run into, and says who gained
-    /// time off the road.
-    pub has_rules: bool,
+    /// How strict the judge of the races is. Unless it is off, there are flags, cars are see-through that nobody should run
+    /// into, and incident points are counted.
+    pub level: Level,
     /// The strength from 0 to 100 of the computer's drivers, who take the places in a race that no player has, up to
     /// `most_players`. `None` is a race of people alone. It needs a `circuit` in the `World`.
     pub opponents: Option<f64>,
@@ -111,9 +112,15 @@ pub enum Note {
     OffRoad { name: String, account: Account, lap: f64 },
     /// In a race with rules: a player's inputs stay out, for the so-many-th time in it.
     Stall { name: String, count: u32 },
+    /// In a race with rules: a player got incident points, or more for the same thing, so many m since the line at the
+    /// start on a lap of so many m. `other` is whom a contact was with, and `total` what they have now.
+    Points { name: String, charge: Charge, other: Option<String>, metres: f64, lap: f64, total: u32, limit: u32 },
+    /// Somebody has so many points, which are too many.
+    BlackFlag { name: String, points: u32 },
     Phase(Phase),
-    /// Of a finished race, one for each car from the first to the last. `ticks` is `None` for one that didn't finish.
-    Result { position: usize, name: String, laps: u32, ticks: Option<u64> },
+    /// Of a finished race, one for each car from the first to the last. `ticks` is `None` for one that didn't finish, and
+    /// without the `penalty` in s.
+    Result { position: usize, name: String, laps: u32, ticks: Option<u64>, penalty: u32, points: u32, is_disqualified: bool },
     /// The computer was so slow that this many ticks were left out.
     Stalled { ticks: u64 },
 }

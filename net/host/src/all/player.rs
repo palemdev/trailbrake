@@ -3,7 +3,7 @@
 use sim::{Observer, State};
 use tb_types::{Lap, LapTime, LapTimes, Snapshot, TrackPoint};
 use timing::{Splits, Timer};
-use wire::{Drive, Fate, Ruling, Stage, Values, Wish};
+use wire::{Contact, Drive, Fate, Ruling, Stage, Values, Wish};
 
 use super::inbox::Inbox;
 use super::{Address, World};
@@ -101,6 +101,12 @@ pub(super) struct Player {
     pub(super) judged_at: u64,
     pub(super) stalls: u32,
     pub(super) has_stalled: bool,
+    /// In this race too: the penalties together in s, the points, the last contact that gave some, and the number and the
+    /// points of the last charge.
+    pub(super) penalty: u32,
+    pub(super) points: u32,
+    pub(super) contact: Option<Contact>,
+    pub(super) charged: (u32, u32),
 }
 
 impl Player {
@@ -151,6 +157,10 @@ impl Player {
             judged_at: 0,
             stalls: 0,
             has_stalled: false,
+            penalty: 0,
+            points: 0,
+            contact: None,
+            charged: (0, 0),
         }
     }
 
@@ -171,6 +181,7 @@ impl Player {
     /// Nothing was ruled yet, as at the start of a practice or a race.
     pub(super) fn forget_rules(&mut self) {
         (self.ruling, self.judged_at, self.stalls, self.has_stalled) = (None, 0, 0, false);
+        (self.penalty, self.points, self.contact, self.charged) = (0, 0, None, (0, 0));
     }
 
     /// The clock hears of the present snapshot, at the end of this tick. It gives the lap that has just ended with a time.

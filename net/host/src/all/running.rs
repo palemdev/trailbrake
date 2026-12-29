@@ -6,6 +6,7 @@ use race::{Entry, Field, Order, Race, Refusal};
 use racecraft::{Circuit, Contest, Seat, Start, Tyres};
 use sim::Car;
 use track::Track;
+use wire::Level;
 
 /// A race that is on, or has just been.
 pub(super) struct Running {
@@ -29,7 +30,7 @@ pub(super) struct Plan<'a> {
     pub(super) laps: u32,
     pub(super) seed: u64,
     pub(super) has_contact: bool,
-    pub(super) has_rules: bool,
+    pub(super) level: Level,
 }
 
 impl Running {
@@ -42,13 +43,17 @@ impl Running {
         let entries: Vec<Option<Entry>> = cars.iter().map(entry).collect();
         let race = Race::new(track, &entries, plan.laps, plan.grid, plan.seed)?;
         let race = if plan.has_contact { race } else { race.without_contact() };
-        let race = match circuit {
-            _ if !plan.has_rules => race,
+        let race = match plan.level {
+            Level::Off => race,
+            Level::Warnings => race.with_rules(),
+            Level::Penalties => race.with_penalties(),
+        };
+        let race = match circuit.filter(|_| race.has_rules()) {
             Some(circuit) => {
                 let reference = circuit.reference(&race);
                 race.with_reference(reference)?
             }
-            None => race.with_rules(),
+            None => race,
         };
         let field = race.begin();
         Ok(Running { rules: Rules::People { race, field }, began: 0, names: Vec::new() })
@@ -65,7 +70,12 @@ impl Running {
         let start = Start { seats, grid: plan.grid.to_vec(), laps: plan.laps, tyres: Tyres::Warm, seed: plan.seed };
         let contest = Contest::new(circuit, &start)?;
         let contest = if plan.has_contact { contest } else { contest.without_contact() };
-        let contest = if plan.has_rules { contest.with_rules()? } else { contest };
+        let contest = contest.with_level(match plan.level {
+            Level::Off => race::Level::Off,
+            Level::Warnings => race::Level::Warnings,
+            Level::Penalties => race::Level::Penalties,
+        })?;
+        let contest = contest.keeping_people();
         Ok(Running { rules: Rules::Mixed(Box::new(contest)), began: 0, names: Vec::new() })
     }
 
@@ -84,8 +94,6 @@ impl Running {
     }
 
     /// `orders` has one for each place. The computer's drivers put theirs in, in place of what is there.
-    ///
-    /// Such a race would take the cars of people home once its results are open. The server ends it before that.
     pub(super) fn step(&mut self, orders: &mut [Order]) {
         match &mut self.rules {
             Rules::People { race, field } => race.step(field, orders),
@@ -105,5 +113,14 @@ impl Running {
         if let Rules::Mixed(contest) = &mut self.rules {
             contest.send_home(place);
         }
+    }
+}
+
+#[cfg(test)]
+impl Running {
+    /// The same race with the computer's drivers, but with all cars under way, as `Contest::moving` says.
+    pub(super) fn under_way(self, began: u64, cars: &[(sim::State, f64)]) -> Running {
+        let Rules::Mixed(contest) = self.rules else { panic!("nobody but people") };
+        Running { rules: Rules::Mixed(Box::new(contest.moving(cars))), began, ..self }
     }
 }

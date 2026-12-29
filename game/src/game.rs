@@ -1684,7 +1684,7 @@ impl<'a> Game<'a> {
     /// The flags and what the judge has decided about the player.
     fn notice_rules(&mut self, reading: &Reading) {
         let rules = reading.race.map_or(RulesNow::NONE, |race| race.rules);
-        let contact = reading.race.as_ref().and_then(|race| self.points_told.look(race));
+        let contact = reading.race.as_ref().and_then(|race| self.points_told.look(race, &self.players));
         let flag = reading.race.as_ref().and_then(|race| self.points_told.banner(race, reading.has_rolled_over));
         if flag != self.flag {
             let kind = |flag: &Option<Banner>| flag.as_ref().map(|flag| flag.kind);

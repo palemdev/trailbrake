@@ -212,6 +212,16 @@ pub(super) fn draws(
             }
             maps = 0;
         }
+        if quality == Quality::Photo && maps != 0 && !kind.is_low() {
+            // The shapes from scans are too fine for shadows. The smallest map gets the middle one, and the others the flat one.
+            let near = maps & (Draw::MAPS[0] | Draw::MAPS[Light::CABIN]);
+            for (some, shape) in [(near, 1), (maps & !near, DISTANCES - 1)] {
+                if some != 0 {
+                    add(some | NOWHERE, shape, 0.0);
+                }
+            }
+            maps = 0;
+        }
         if hidden != NOWHERE || maps != 0 {
             if let Some((shape, faded)) = shape_at(kind, heights, zoom, &detail) {
                 if maps != 0 && hidden != NOWHERE && hidden & Draw::UNSEEN != 0 {

@@ -376,7 +376,7 @@ def cards(count, rects, sheet, tint, height, wide, rows, dark):
 
 def square(tuft_sheet, blade_sheet, earth_sheet):
     # What one sees between the blades is dark, and not the lawn that is painted on the ground.
-    corners = np.array([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]])
+    corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * 0.54
     mat = [shape(np.column_stack([corners, np.full(4, 0.012)]), corners + 0.5, (0, 0, 1), 0.75, (0.42, 0.62, 0.30), earth_sheet, 1, [[0, 1, 2], [0, 2, 3]])]
     near = cards(170, TUFTS, tuft_sheet, TINTS["tuft"], 0.095, 0.95, 2, 0.25) + cards(60, BLADES[-4:], blade_sheet, TINTS["blade"], 0.12, 0.55, 2, 0.3)
     middle = cards(60, TUFTS, tuft_sheet, TINTS["tuft"], 0.105, 1.6, 1, 0.35)
@@ -428,7 +428,7 @@ def places():
     chosen = trees[good[np.argsort(-offset[good])[:100]]]
     length = float((EXPORT / "groove.txt").read_text().split()[0])
     out = [(-1, length, 0, 0, 0, 0, 0, 0)]
-    out += [(int(t[0]), t[1], t[2], t[3], t[4], t[5], rng.uniform(0.8, 1.15), 0) for t in chosen]
+    out += [(int(t[0]), t[1], t[2], t[3], t[4], max(t[5], 0.55), rng.uniform(0.8, 1.15), 0) for t in chosen]
     say("trees between", chosen[:, 1:3].min(0), chosen[:, 1:3].max(0), "from the road", -offset[good].max())
     for i in range(254, 279):
         for j in range(9, 29):
@@ -450,6 +450,8 @@ if "places" not in sys.argv:
     kinds = [tree("fir_tree_01", letter, fir, fir_bark, "fir", share, larger) for letter, share, larger in (("a", 0.5, 1.2), ("b", 0.8, 1.1), ("c", 1.0, 1.1))]
     kinds += [tree("pine_tree_01", letter, pine, pine_bark, "pine", 0.55, 1.5) for letter in "abc"]
     kinds += [square(tuft, blade, fir_bark) for _ in range(4)]
-    say("grass triangles", [len(one[1]) for one in kinds[-1][:2]])
+    # Those deep in the forest, of which one sees next to nothing, are flat from everywhere.
+    kinds += [[one[2]] * 3 for one in kinds[:6]]
+    say("grass triangles", [len(one[1]) for one in kinds[9][:2]])
     (OUT / "plants.shapes").write_bytes(stored(kinds))
 say("sheets", len(sheets), "done")

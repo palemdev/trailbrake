@@ -29,7 +29,8 @@ usage: TrailbrakeAgent [OPTION]...
 
 const INSTRUCTIONS: &str = "Trailbrake is a sim racing game. You are the player's driving coach. Begin with `overview`. Then see where they lose time \
 (`laps`, and `look_at_lap` with a quicker lap as `other`), and set them an exercise for that place with `set_exercise`: one piece of the track, \
-which they drive again and again from a moving start. Read `results` afterwards, and set the next one. While an exercise runs, a new one \
+which they drive again and again from a moving start. A goal such as three clean attempts in a row, a set of several exercises, or a start \
+that differs from attempt to attempt often helps more than the same drive for ever. Read `results` afterwards, and set the next one. While an exercise runs, a new one \
 begins after the present attempt; otherwise the player presses a button for it. Places are metres along the track from the start line, offsets are \
 metres to the left of its middle (below 0 is to the right), speeds are km/h and times are seconds. Refer to corners by name when you talk to the player. You are free \
 to set whatever you think helps, and the game says why if the car can't do it. Names in the player's files may come from \

@@ -30,6 +30,7 @@ impl Menu {
         }
         let place = layout(&canvas, &page, &view);
         self.first = place.first;
+        self.panel = place.grid.area(0.0, 0.0, place.width, place.height);
         let cell = self.cell;
         let mut drawing = Drawing { canvas, place };
         drawing.head(&page);

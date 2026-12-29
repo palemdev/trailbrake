@@ -67,7 +67,7 @@ fn in_the_rain_it_comes_slower() {
     let wet = Circuit::unpractised(Arc::new(track), &car);
     // In the first bend.
     let wish = Wish { place: 280.0, ..wish() };
-    let of = |circuit: &Circuit, car: &Car| usual_at(circuit, car, &wish, || true).unwrap().speed;
+    let of = |circuit: &Circuit, car: &Car| Near::new(circuit, car, &wish, || true).unwrap().reached().speed;
     let (dry, rain) = (of(&oval(), &super::tests::car()), of(&wet, &car));
     assert!(rain > 0.6 * dry && rain < 0.9 * dry, "{rain} {dry}");
 }
@@ -77,7 +77,7 @@ fn a_short_way_goes_on_for_a_second_and_the_gear_may_give_way() {
     let circuit = oval();
     let wish = Wish { speed: 25.0, gear: Some(1), length: 20.0, ..wish() };
     assert!(matches!(approach(&circuit, &car(), &wish, || true), Err(NoWay::Missed(_))));
-    let way = approach_in_any_gear(&circuit, &car(), &wish, || true).unwrap();
+    let way = Near::new(&circuit, &car(), &wish, || true).unwrap().approach_in_any_gear(&wish, || true).unwrap();
     assert!(way.reached.gear > 1 && way.inputs.len() > way.start + 1000);
 }
 

@@ -1,5 +1,5 @@
-use super::super::sheet::{HEADSET, MONITORS};
-use super::super::{change, headset_items, monitor_items, race_items, Names, Setting, Settings, Sheet};
+use super::super::sheet::{HEADSET, MONITORS, SCREEN};
+use super::super::{change, headset_items, monitor_items, race_items, screen_items, Names, Setting, Settings, Sheet};
 use super::standard;
 use input::{Control, Controls};
 use menu::{Answer, Kind, Page};
@@ -93,12 +93,14 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
             }
         }
     }
-    // Those of a race have a page of their own, and so have the measures of three monitors and the headset.
-    for item in race_items(&settings).into_iter().chain(monitor_items(&settings)).chain(headset_items(&settings)) {
+    // Those of a race have a page of their own, and so have the measures of three monitors, the headset and the display.
+    let pages = [race_items(&settings), monitor_items(&settings), headset_items(&settings), screen_items(&settings, false)];
+    for item in pages.into_iter().flatten() {
         let before = settings.clone();
         let answer = match &item.kind {
             Kind::Choice { options, at } => Answer::Picked(item.id, (at + 1) % options.len()),
             Kind::Slider { value, step, .. } => Answer::Moved(item.id, value - step),
+            Kind::Switch(is_on) => Answer::Switched(item.id, !is_on),
             _ => panic!(),
         };
         seen += 1;
@@ -106,8 +108,14 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
         assert!(change(&Answer::Second(item.id), &mut settings) && settings.present() == before.present());
     }
     assert!(!change(&Answer::Back, &mut settings) && !change(&Answer::Chosen(1), &mut settings));
-    // The start screen has those of the car, its livery and the track.
-    assert!(seen == Setting::ALL.len() - 3);
+    // The start screen has those of the car, its livery, the track and the time of day.
+    assert!(seen == Setting::ALL.len() - 4);
+    let hours = [(0, 7.0), (1, 12.0), (2, 15.0), (3, 18.0)];
+    assert!(settings.present().hour() == 15.0);
+    for (place, hour) in hours {
+        settings.choose(Setting::Hour, place as f64);
+        assert!(settings.present().hour() == hour);
+    }
     for answer in [Answer::Back, Answer::Go] {
         assert!(!sheet.answer(&answer, &mut settings, false));
     }
@@ -144,7 +152,12 @@ fn the_demo_has_only_what_works_on_a_page() {
         }
         counts.push(page(&whole, &settings).items.len() - own.len());
     }
-    assert!(counts == [1, 9, 0, 6]);
+    assert!(counts == [1, 4, 0, 6]);
+    // The page of the display goes by the same.
+    let labels: Vec<String> = screen_items(&settings, true).into_iter().map(|item| item.label).collect();
+    assert!(labels == ["Size", "Times and places", "Gap to the ghost", "Map", "Speed, gear and pedals", "Tyres and load", "Frame rate"]);
+    // The caller opens it.
+    assert!(!demo.answer(&Answer::Chosen(SCREEN), &mut standard(), false));
 }
 
 #[test]

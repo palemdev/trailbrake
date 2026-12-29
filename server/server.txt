@@ -25,6 +25,11 @@ most_casters = 2
 # With 0, practice never ends.
 practice_minutes = 10
 
+# How long qualifying lasts after practice, in minutes. The best laps of qualifying then set the grid, and nobody can hit
+# another car in it. Laps that have begun when the time is up still count. With 0 there is none, and the best laps of
+# practice set the grid.
+qualifying_minutes = 0
+
 # How many laps a race has, from 1 to 100.
 race_laps = 5
 

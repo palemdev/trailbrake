@@ -128,10 +128,28 @@ pub fn lasting(now: &OnlineNow, followed: Option<usize>, next: &str) -> Option<S
     if board.phase == Phase::Race && own.fate == wire::Fate::Out {
         return Some(format!("Your car is out of the race{and_whom}"));
     }
+    if board.phase == Phase::Qualifying {
+        return qualifying(board, own, now.tick);
+    }
     if board.phase == Phase::Countdown {
         return Some(format!("The race begins in {} s. The quickest laps start in front", seconds_left(board, now.tick)?));
     }
     None
+}
+
+/// On the way to the first lap: what this is. And once the time is up, whether the lap still counts.
+fn qualifying(board: &Board, own: &Entry, tick: u64) -> Option<String> {
+    let ends = board.ends.unwrap_or(u64::MAX);
+    if tick < ends {
+        let is_new = own.best.is_none() && matches!(own.drive, Drive::None | Drive::Out);
+        return is_new.then(|| String::from("Qualifying: your best lap decides where you start"));
+    }
+    let counts = matches!(own.drive, Drive::Timed { since, is_valid: true, .. } if since <= ends);
+    Some(String::from(match (counts, own.is_ready) {
+        (true, false) => "The time is up. This lap still counts",
+        (true, true) => "The time is up. You are ready, so nobody waits for this lap",
+        _ => "The time is up. The others finish their last laps",
+    }))
 }
 
 /// What only the one who broadcasts has to know.
@@ -181,12 +199,15 @@ pub fn table(now: &OnlineNow, race: &Option<RaceNow>) -> Option<Table> {
 /// What goes on or comes next.
 pub fn note(board: &Board, tick: u64) -> String {
     let count = |number: u32, what: &str| format!("{number} {what}{}", if number == 1 { "" } else { "s" });
+    let next = if board.has_qualifying { "qualifying" } else { "race" };
     match (board.phase, seconds_left(board, tick)) {
         (Phase::Race, _) => count(board.laps, "lap"),
         (Phase::Practice, None) => String::from("practice"),
         // The race waits for a second driver.
         (Phase::Practice, Some(0)) => String::from("a race needs two"),
-        (Phase::Practice, Some(left)) => format!("race in {}:{:02}", left / 60, left % 60),
+        (Phase::Practice, Some(left)) => format!("{next} in {}:{:02}", left / 60, left % 60),
+        (Phase::Qualifying, Some(0)) => String::from("last laps"),
+        (Phase::Qualifying, Some(left)) => format!("qualifying {}:{:02}", left / 60, left % 60),
         (Phase::Countdown, Some(left)) => format!("race in {left} s"),
         (Phase::Results, Some(left)) => format!("practice in {left} s"),
         _ => String::new(),
@@ -310,7 +331,7 @@ pub(super) mod tests {
             entry(2, Stage::Present, Some(90_000)),
             entry(5, Stage::Away, Some(80_000)),
         ];
-        Board { name: String::from("Home"), phase, ends, go_at: 0, laps: 1, has_contact: false, has_rules: false, casters: 0, players }
+        Board { name: String::from("Home"), phase, ends, go_at: 0, laps: 1, has_contact: false, has_rules: false, has_qualifying: false, casters: 0, players }
     }
 
     fn now(board: Board) -> OnlineNow {
@@ -334,6 +355,25 @@ pub(super) mod tests {
         let note = |phase, ends| note(&board(phase, ends), 1000);
         assert!(note(Phase::Practice, None) == "practice" && note(Phase::Practice, Some(10)) == "a race needs two");
         assert!(note(Phase::Race, None) == "1 lap" && note(Phase::Countdown, Some(1001)) == "race in 1 s");
+    }
+
+    #[test]
+    fn qualifying_says_what_still_counts() {
+        let mut board = Board { has_qualifying: true, ..board(Phase::Practice, Some(63_500)) };
+        assert!(note(&board, 1000) == "qualifying in 1:03");
+        board.phase = Phase::Qualifying;
+        assert!(note(&board, 1000) == "qualifying 1:03" && note(&board, 63_500) == "last laps");
+        let told = |board: &Board, tick: u64| lasting(&OnlineNow { tick, ..now(board.clone()) }, None, "R");
+        assert!(told(&board, 1000).unwrap().starts_with("Qualifying"));
+        let lap = |since: u64, is_valid: bool| Drive::Timed { since, sector: 0, is_valid, is_whole: true };
+        board.players[0].drive = lap(63_500, true);
+        assert!(told(&board, 1000).is_none() && told(&board, 64_000).unwrap().contains("still counts"));
+        board.players[0].is_ready = true;
+        assert!(told(&board, 64_000).unwrap().contains("nobody waits"));
+        for drive in [lap(63_501, true), lap(60_000, false), Drive::Out] {
+            board.players[0].drive = drive;
+            assert!(told(&board, 64_000).unwrap().contains("The others"));
+        }
     }
 
     #[test]

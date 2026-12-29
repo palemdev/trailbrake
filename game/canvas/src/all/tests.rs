@@ -337,3 +337,23 @@ fn each_flat_shape_has_its_number_and_its_width() {
     let small = widths.fitting("111", 2.0, 1.0);
     assert!((widths.places("111").1 * small - 1.0).abs() < 1e-9 && widths.fitting("111", 2.0, -1.0) == 0.0);
 }
+
+/// The line of the loading screen: it ends where its share says, and the whole of it is as long as the map's.
+#[test]
+fn a_part_of_the_map_ends_where_it_should() {
+    let sheet = Sheet::new();
+    let square = [(0.0, 0.0), (0.0, 100.0), (100.0, 100.0), (100.0, 0.0)].map(|(x, y)| math::vec3(x, y, 0.0));
+    let map = crate::Map::with_line(&square, 2.0).unwrap();
+    let draw = |share: f64| {
+        let mut canvas = Canvas::new(&sheet, WHITE, 1000.0, 1000.0);
+        let end = map.draw_share(&mut canvas, 100.0, 100.0, 2.0, share, crate::INK);
+        (canvas.into_quads().len(), end)
+    };
+    let is_near = |(x, y): (f64, f64), left: f64, top: f64| (x - left).abs() < 6.0 && (y - top).abs() < 6.0;
+    // From the lower left corner upwards, as the outline goes.
+    let far = 100.0 + 2.0 * crate::MAP_SIZE;
+    assert!(draw(0.0).0 == 0 && is_near(draw(0.0).1, 100.0, far) && draw(f64::NAN).0 == 0);
+    assert!(is_near(draw(0.25).1, 100.0, 100.0) && is_near(draw(0.5).1, far, 100.0));
+    assert!(draw(0.5).0 == map.line.len() / 2);
+    assert!(draw(1.0).0 == map.line.len() && is_near(draw(1.0).1, 100.0, far) && draw(7.0) == draw(1.0));
+}

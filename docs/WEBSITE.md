@@ -25,6 +25,8 @@ The page `drive.html`, on which one drives in the browser, is there once `tools/
 
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
 
+**With the release that has race weekends,** the feature "Race up to eleven others" on the start page gets the text: "Against the computer, also as a race weekend with practice and qualifying. With friends on a server too, as an experiment." Not earlier, since the page tells only of what people can download.
+
 ### Must be true on opening day
 
 | Sentence on the page | On 2026-12-28 |

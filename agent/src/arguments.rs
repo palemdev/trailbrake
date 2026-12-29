@@ -20,6 +20,11 @@ impl<'j> Arguments<'j> {
         Ok(Arguments { json, within })
     }
 
+    /// An object of these, whose name is `name`.
+    pub fn within(&self, name: &str, json: &'j Json, known: &[&str]) -> Result<Arguments<'j>, String> {
+        Arguments::new(json, &format!("{}{name}", self.within), known)
+    }
+
     /// `null` is as good as nothing.
     pub fn get(&self, name: &str) -> Option<&'j Json> {
         self.json.get(name).filter(|value| **value != Json::Null)

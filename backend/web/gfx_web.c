@@ -30,7 +30,7 @@ typedef struct { uint32_t side, mask, samples; bool grain; } Level;
 static const Level LEVELS[] = {{0}, {1024, 13, 1, false}, {2048, 15, 3, true}, {3072, 15, 4, true}};
 typedef struct {
     float sun[4], sunlight[4], horizon[4], middle[4], zenith[4], glow[4], from_above[4], from_below[4], trees[4], eye[4];
-    float maps[TB_SHADOW_MAPS][16], cars[TB_DARK_CARS][16], car_sizes[TB_DARK_CARS][4], texels[4], detail[4], viewer[4];
+    float maps[TB_SHADOW_MAPS][16], cars[TB_DARK_CARS][16], car_sizes[TB_DARK_CARS][4], texels[4], detail[4], viewer[4], land[4], clouds[4];
 } Block;
 enum { P_MESH, P_GHOST_DEPTH, P_GHOST, P_GLASS, P_LINE, P_LEAVES, P_MAP, P_MAP_LEAVES, P_SCREEN, P_QUAD, P_CANVAS, P_COUNT };
 static struct {
@@ -325,7 +325,7 @@ static void light_set(const TbLight *l) {
     b.sun[0] = (float)(x * s); b.sun[1] = (float)(y * s); b.sun[2] = (float)(z * s); b.sun[3] = l->haze_density;
 #define C(to, from) memcpy(b.to, l->from, 12)
     C(sunlight, sun_colour); b.sunlight[3] = l->tree_line;
-    C(horizon, horizon); C(middle, middle); C(zenith, zenith); C(glow, glow); C(from_above, from_above); C(from_below, from_below); C(trees, trees); C(eye, eye);
+    C(horizon, horizon); C(middle, middle); C(zenith, zenith); C(glow, glow); C(from_above, from_above); C(from_below, from_below); C(trees, trees); C(eye, eye); C(land, land); C(clouds, clouds);
     memcpy(b.maps, l->maps, sizeof b.maps);
     memcpy(b.cars, l->cars, sizeof b.cars);
     for (uint32_t i = 0; i < TB_DARK_CARS; i++) memcpy(b.car_sizes[i], l->car_sizes[i], 12);

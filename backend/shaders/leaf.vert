@@ -14,7 +14,7 @@ layout(location = 1) flat out uint sheet;
 
 void main() {
     gl_Position = push.from_place * (transform * vec4(position, 1.0));
-    gl_Position.z = clamp(gl_Position.z, 0.0, 1.0);
+    gl_Position.z = min(gl_Position.z, 1.0);
     on_sheet = along;
     sheet = surface.z;
 }

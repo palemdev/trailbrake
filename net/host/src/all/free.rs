@@ -1,4 +1,4 @@
-//! Driving without a race: in practice, in the countdown and after a race.
+//! Driving without a race: in practice, in qualifying, in the countdown and after a race.
 
 use sim::{Presence, State};
 use tb_types::{ControlInput, Snapshot, SurfaceKind};
@@ -115,13 +115,14 @@ impl Host {
 
     /// The step of all cars, each as if alone unless there is contact.
     pub(super) fn drive_freely(&mut self) {
+        let (is_qualifying, last_begin) = (self.phase == Phase::Qualifying, self.last_begin());
         for place in 0..self.players.len() {
             self.presences[place] = Presence::Absent;
             let Some(player) = &mut self.players[place] else { continue };
             if !player.has_car {
                 continue;
             }
-            let is_apart = player.is_apart || !self.settings.has_contact;
+            let is_apart = player.is_apart || is_qualifying || !self.settings.has_contact;
             self.presences[place] = if is_apart { Presence::Apart } else { Presence::Full };
             let taken = player.inbox.take(self.tick);
             self.inputs[place] = taken.input;
@@ -143,8 +144,9 @@ impl Host {
                         player.on_road = player.snapshot.place;
                     }
                     if self.phase != Phase::Results {
-                        if let Some(lap) = player.time(self.tick) {
-                            self.notes.push(Note::Lap { name: player.name.clone(), ticks: lap.ticks, is_valid: lap.is_valid });
+                        let counts = player.lap_since <= last_begin;
+                        if let Some(lap) = player.time_if(self.tick, counts) {
+                            self.notes.push(Note::Lap { name: player.name.clone(), ticks: lap.ticks, is_valid: lap.is_valid && counts });
                         }
                     }
                 }
@@ -156,6 +158,10 @@ impl Host {
                     player.wish = if is_third { Wish::Restart } else { Wish::PutBack };
                 }
             }
+        }
+        if is_qualifying {
+            // Nobody may be in another one's way, so all stay as they were put.
+            return;
         }
         for place in 0..self.players.len() {
             let is_apart = self.players[place].as_ref().is_some_and(|player| player.has_car && player.is_apart);

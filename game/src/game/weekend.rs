@@ -1,6 +1,7 @@
 //! The race weekend beside the session, which outlives each of its drives. The package `weekend` has the rules.
 
 use super::*;
+use ::weekend::Part;
 
 impl Game<'_> {
     /// One with what the settings say now. Its page comes next, while the opponents drive their laps on a thread of their
@@ -19,9 +20,18 @@ impl Game<'_> {
         let weekend = Weekend::new(names, new_tyres, seed);
         let shares = race.shares(seed);
         say(&format!("Opponents: {shares:?}"));
-        self.rivals_laps = Some(self.rings[at].1.start_qualifying(&shares, new_tyres, weekend.qualifying_seed()));
+        let laps = self.rings[at].1.start_qualifying(&shares, new_tyres, weekend.qualifying_seed());
+        self.rivals_laps = Some((Part::Qualifying, laps));
         (self.weekend, self.weekends_race) = (Some(weekend), Some((race, shares)));
         true
+    }
+
+    /// Also once more, for the same table.
+    pub fn begin_practice(&mut self) {
+        if let Some(weekend) = &mut self.weekend {
+            weekend.begin_practice();
+            self.begin_drive();
+        }
     }
 
     pub fn begin_qualifying(&mut self) {
@@ -33,10 +43,13 @@ impl Game<'_> {
 
     /// Ends what is being driven, and the car waits at the start again.
     pub fn end_part(&mut self) {
-        if self.is_qualifying() {
-            self.weekend.as_mut().map(|weekend| weekend.end_qualifying());
-        } else {
-            self.end_race_of_weekend();
+        match &mut self.weekend {
+            Some(weekend) if weekend.is_qualifying() => weekend.end_qualifying(),
+            Some(weekend) if weekend.is_in_practice() => {
+                weekend.end_practice();
+                self.say_last_part("Practice", "Practised");
+            }
+            _ => self.end_race_of_weekend(),
         }
         self.begin_drive();
     }
@@ -56,6 +69,16 @@ impl Game<'_> {
     /// Of the race of the weekend, as it was when that began.
     pub fn laps_of_weekend(&self) -> u32 {
         self.weekends_race.as_ref().map_or(0, |(race, _)| race.laps)
+    }
+
+    /// Whether the player drives in the practice of a weekend, also in an exercise.
+    pub fn is_in_practice(&self) -> bool {
+        self.weekend.as_ref().is_some_and(|weekend| weekend.is_in_practice())
+    }
+
+    /// Whether a weekend allows no exercises now.
+    pub fn is_past_practice(&self) -> bool {
+        self.weekend.is_some() && !self.is_in_practice()
     }
 
     pub fn is_qualifying(&self) -> bool {
@@ -87,9 +110,29 @@ impl Game<'_> {
         }
         // A fast drive would else go on at another time each time.
         let waits = self.options.is_fast && weekend.has_qualified();
-        let Some(laps) = self.rivals_laps.take_if(|laps| waits || laps.is_done()) else { return };
-        let driven = laps.driven().map_err(|message| complain(&format!("the opponents' laps are lost: {message}")));
-        weekend.take_driven(driven.ok());
+        // Nobody sees those of practice any more once qualifying has begun.
+        self.rivals_laps.take_if(|(part, _)| *part == Part::Practice && !weekend.is_practice_open());
+        if let Some((part, laps)) = self.rivals_laps.take_if(|(_, laps)| waits || laps.is_done()) {
+            let driven = laps.driven().map_err(|message| complain(&format!("the opponents' laps are lost: {message}")));
+            match part {
+                Part::Practice => weekend.take_practised(driven.ok()),
+                _ => weekend.take_driven(driven.ok()),
+            }
+        }
+        if self.rivals_laps.is_none() && weekend.wants_practised() {
+            let (new_tyres, seed) = (weekend.new_tyres, weekend.practice_seed());
+            self.rivals_laps = self.start_practice(new_tyres, seed).map(|laps| (Part::Practice, laps));
+            if self.rivals_laps.is_none() {
+                self.weekend.as_mut().map(|weekend| weekend.take_practised(None));
+            }
+        }
+    }
+
+    /// The opponents' laps of practice, on the thread that those of qualifying had.
+    fn start_practice(&mut self, new_tyres: NewTyres, seed: u64) -> Option<Qualifying> {
+        let at = self.read_ring().ok()?;
+        let (_, shares) = self.weekends_race.as_ref()?;
+        Some(self.rings[at].1.start_qualifying(shares, new_tyres, seed))
     }
 
     /// The new tyres of the next drive, which a weekend fixes as it begins.
@@ -97,12 +140,11 @@ impl Game<'_> {
         self.weekend.as_ref().map_or(new_tyres(self.settings.present()), |weekend| weekend.new_tyres)
     }
 
-    /// The table of qualifying, for tests.
-    pub(super) fn say_who_qualified(&self) {
-        if let Some(("Qualifying", rows)) = self.weekend.as_ref().and_then(|weekend| weekend.last_part()) {
-            for (name, time) in rows {
-                say(&format!("Qualified: {name}: {time}"));
-            }
+    /// The table of this part if it was the last one, for tests.
+    pub(super) fn say_last_part(&self, part: &str, what: &str) {
+        let last = self.weekend.as_ref().and_then(|weekend| weekend.last_part());
+        for (name, time) in last.filter(|(name, _)| *name == part).map(|(_, rows)| rows).unwrap_or_default() {
+            say(&format!("{what}: {name}: {time}"));
         }
     }
 }

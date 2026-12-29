@@ -1,9 +1,9 @@
 //! The loop of the main thread, which owns the window. The car runs on the thread of `session`.
 
-use crate::files::{self, Built, LooksFrom, stem, Making, NewCar, NewTrack};
+use crate::files::{self, Built, LooksFrom, stem, NewCar, NewTrack, Preview, Progress};
 use crate::game::{new_tyres, Game, Kept};
 use crate::headset::{self, Headset, Turn};
-use crate::loading::{self, Frames, Loaded};
+use crate::loading::{self, Begun, Frames, Loaded, MADE};
 use crate::monitors;
 use crate::options::Options;
 use crate::painter::{graphics, Looks, Painted, Painter};
@@ -17,6 +17,7 @@ use crate::tracks::COMMON;
 use crate::wheel::{Way, Wheel};
 use crate::worn::{first, Worn};
 use coach::Folder;
+use curtain::{Curtain, Goal};
 use crate::{car_or_common, complain, picture, say, sound};
 use input::Devices;
 use laps::{Laps, Road};
@@ -49,7 +50,7 @@ pub fn play(
     options: &mut Options,
     number: usize,
     car: NewCar,
-    track: Option<Making<Built>>,
+    track: Option<Begun>,
     store: Store,
     opened: Opened,
     began: Instant,
@@ -102,7 +103,7 @@ fn driven(
     options: &mut Options,
     of_run: usize,
     car: NewCar,
-    track: Option<Making<Built>>,
+    track: Option<Begun>,
     store: Store,
     opened: Opened,
     began: Instant,
@@ -121,13 +122,19 @@ fn driven(
     let mut kept = Kept { store, keeper, settings, servers, wheel, folder: Folder::new(), joins: None };
     let mut round = Round { of_run, base: of_run, own: Worn { car, file, info }, number, setups, painter, track: None, complaint };
     let mut looks = None;
-    let mut frames = Frames::new(monitors::of(kept.settings.present(), options).is_some());
-    if let Some(making) = track {
+    // The driver begins when ready, on the start screen.
+    let begins_there = options.script.is_none() && !options.go && !options.demo;
+    let is_test = options.is_fast || options.film || options.tests_graphics || options.picture.is_some() || options.frames.is_some();
+    let curtain = Curtain::new(round.painter.letters(), begins_there && !is_test);
+    let mut frames = Frames::new(monitors::of(kept.settings.present(), options).is_some(), curtain);
+    if let Some((making, progress)) = track {
+        let name = options.track_number().map_or("", |number| options.tracks.name(number));
         // The backend tells of each gamepad once, and that is now.
-        let loaded = match frames.wait(backend, &mut devices, making)? {
+        let loaded = match frames.wait(backend, &mut devices, making, &progress, name)? {
             Some(built) => loading::load(backend, &mut devices, &mut frames, built, None, None)?,
             None => None,
         };
+        let loaded = if loaded.is_some() && frames.finish(backend, &mut devices)? { loaded } else { None };
         let Some(loaded) = loaded else {
             return Ok(String::from("closed while loading"));
         };
@@ -147,8 +154,7 @@ fn driven(
     let mut count = 0;
     let body = loop {
         let is_first = count == 0;
-        // The driver begins when ready, on the start screen.
-        let waits = !is_first || options.script.is_none() && !options.go && !options.demo;
+        let waits = !is_first || begins_there;
         // A race takes its place before the first tick.
         let is_paused = waits || round.track.is_some() && (options.race.is_some() || options.join.is_some());
         // Until somebody uses it, as every game expects. A pointer that stays is no reason not to drive.
@@ -157,6 +163,7 @@ fn driven(
         if !is_first && round.complaint.is_some() {
             pages.forget_drive();
         }
+        let present = round.track.as_ref().map(|track| track.preview.clone());
         let mut game = new_game(options, round, kept, is_paused)?;
         if let Some(is_fullscreen) = frames.fullscreen {
             game.notice_fullscreen(is_fullscreen);
@@ -171,6 +178,8 @@ fn driven(
             devices: &mut devices,
             statistics: &mut statistics,
             headset: &mut headset,
+            curtain: &mut frames.curtain,
+            present,
             frames: &mut count,
         };
         let mut outcome = run.go(backend, &mut script, began);
@@ -194,7 +203,7 @@ fn driven(
         paths.extend(left.paths);
         let next = match (outcome, &looks) {
             (Ok(Over::Track(number, built)), Some(looks)) => {
-                frames = Frames::new(monitors::of(kept.settings.present(), options).is_some());
+                frames.begin_again(monitors::of(kept.settings.present(), options).is_some());
                 let devices = &mut devices;
                 Next { backend, options, devices, kept: &mut kept, frames: &mut frames, looks }
                     .round(left.painter, (left.car, left.base), number, built)
@@ -256,8 +265,8 @@ fn begin(game: &mut Game, pages: &mut Pages, waits: bool) -> Result<(), String> 
 
 impl Round {
     fn take_track(&mut self, loaded: Loaded) {
-        let Loaded { track, scenery, woods, outline, .. } = loaded;
-        self.painter.show_track(track.track.clone(), scenery, woods, outline);
+        let Loaded { track, scenery, woods, posts, .. } = loaded;
+        self.painter.show_track(track.track.clone(), scenery, woods, posts, track.preview.outline.clone());
         self.track = Some(track);
     }
 }
@@ -318,9 +327,11 @@ impl Next<'_> {
                 complain(&message);
                 complaint = Some(format!("{} can't be shown, so this is {}", tracks.name(number), tracks.name(before)));
                 let looks = LooksFrom::Card { has_woods: self.looks.has_woods() };
-                let making = files::start_track(tracks.path(before), self.options.weather, looks);
+                let progress = Progress::new();
+                let making = files::start_track(tracks.path(before), self.options.weather, looks, &progress);
+                let name = String::from(tracks.name(before));
                 self.options.set_track(before);
-                match self.frames.wait(self.backend, self.devices, making)? {
+                match self.frames.wait(self.backend, self.devices, making, &progress, &name)? {
                     Some(built) => self.load(built?, None)?,
                     None => None,
                 }
@@ -341,7 +352,7 @@ impl Next<'_> {
         let own = Worn { car, file, info };
         let complaint = complaint.or(other);
         let base = if of_run == cars.0 { cars.1 } else { of_run };
-        // What the mouse did under the bar steers nothing.
+        // What the mouse did while the track loaded steers nothing.
         self.devices.centre_mouse();
         let mut round = Round { of_run, base, own, number, setups, painter, track: None, complaint };
         round.take_track(loaded);
@@ -381,6 +392,9 @@ struct Run<'r, 'o> {
     devices: &'r mut Devices,
     statistics: &'r mut Statistics,
     headset: &'r mut Headset,
+    curtain: &'r mut Curtain,
+    /// What there is to say of the track that is there.
+    present: Option<Preview>,
     /// How many there have been since the program began.
     frames: &'r mut u64,
 }
@@ -441,7 +455,6 @@ impl Run<'_, '_> {
                         Trick::Do(Command::TogglePause) => is_held = !is_held && reading.phase != Phase::Faulted,
                         Trick::Do(command) => commands.push(*command),
                         Trick::Recover => commands.push(Command::Recover),
-                        Trick::Faster => self.game.start_faster(1.0),
                         Trick::EndPractice => self.game.session.end_practice(),
                         Trick::Fault => {}
                     }
@@ -454,7 +467,7 @@ impl Run<'_, '_> {
                 self.game.session.provoke_fault();
             }
             self.game.go_on_with_reload(backend)?;
-            if self.pages.is_at_start() || self.game.joins().is_some() {
+            if self.may_change_track() && (self.curtain.is_dark() || !self.game.has_next_track()) {
                 match self.game.take_track() {
                     Some((number, Some(built))) => return Ok(Over::Track(number, built)),
                     Some((_, None)) => self.pages.forget_drive(),
@@ -521,6 +534,7 @@ impl Run<'_, '_> {
             let head = self.headset.head(backend)?;
             let size = if head.is_some() { view::PANE } else { (stats.width.max(1), stats.height.max(1)) };
             self.game.painter.head = head;
+            self.pass_curtain(frame_time);
             let painted = self.paint(&seen, &shown, frame_time, size);
             let is_shown = backend.draw(&scene_of(&painted)).map_err(graphics)? == Frame::Shown;
             if options.film && is_shown {
@@ -591,19 +605,51 @@ impl Run<'_, '_> {
         Ok(true)
     }
 
+    fn may_change_track(&self) -> bool {
+        self.pages.is_at_start() || self.game.joins().is_some()
+    }
+
+    /// It gets dark before another track takes the place of the present one.
+    fn pass_curtain(&mut self, frame_time: f64) {
+        let coming = self.game.coming_track();
+        let share = coming.as_ref().map_or(1.0, |(_, progress)| MADE * progress.share());
+        let options = self.game.options;
+        let name = coming.as_ref().map_or(options.tracks.name(options.track_number().unwrap_or(COMMON)), |(name, _)| *name);
+        if self.present.is_some() && self.curtain.wants_facts(name) {
+            let preview = coming.map_or(self.present.clone(), |(_, progress)| progress.preview());
+            self.curtain.show(name, preview.map(|preview| loading::facts(name, preview)).as_ref());
+        }
+        let goal = if self.may_change_track() && self.game.has_next_track() { Goal::Dark } else { Goal::Clear };
+        // Nothing fades around the head of whoever wears a headset.
+        let time = if self.game.painter.head.is_some() { f64::INFINITY } else { frame_time };
+        self.curtain.pass(time, goal, share);
+    }
+
     /// The car with its display, then the page, and on top what the game has to say.
     fn paint(&mut self, reading: &Reading, shown: &Option<Shown>, frame_time: f64, size: (u32, u32)) -> Painted {
         let times = (frame_time, self.statistics.frames_per_second());
         // Behind a page, the gauges of a car that waits only disturb, unless the page is about where they are.
         let has_display = !self.pages.is_open() || self.pages.shows_display();
+        self.game.painter.is_behind_page = self.pages.is_open();
+        self.game.painter.arranged = self.pages.arranged();
         self.game.face_car(self.pages.shows_car());
         self.game.sit_in_car(self.pages.shows_seat());
         let mut painted = self.game.paint(reading, shown, has_display, times, size);
+        let middle = self.game.painter.middle(size);
+        if self.game.painter.head.is_none() {
+            painted.quads.extend(self.curtain.behind(middle.size, middle.beside));
+        }
         // The display has it only while the car drives.
         if self.pages.is_open() || reading.phase != Phase::Running {
-            let middle = self.game.painter.middle(size);
             let (notice, below) = self.game.painter.hud().notice(middle.size);
-            painted.quads.extend(self.pages.quads(self.game, middle, below));
+            let page = self.pages.quads(self.game, middle, below);
+            let has_card = self.pages.is_at_start();
+            if self.curtain.is_dark() {
+                self.curtain.keep(&page, has_card);
+            }
+            painted.quads.extend(self.curtain.front(middle.size, &page, has_card));
+            painted.quads.extend(self.curtain.page(page));
+            painted.quads.append(&mut self.game.painter.arrangement);
             painted.quads.extend(notice);
         }
         painted

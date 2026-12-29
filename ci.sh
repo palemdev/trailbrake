@@ -73,6 +73,8 @@ step() {
             python3 assets/beside/beside.py --check
             # That the comparison of pictures in game/check.sh notices small changes.
             tools/looks --test
+            # That tools/full-checks's diff scoping stays conservative.
+            tools/check_scope.py --test
             ;;
         # The track file is made from its layout.
         track) tools/track/track.py --check ;;
@@ -90,7 +92,7 @@ step() {
         build) tools/rbuild ${CI_COLD:+--cold} build //... ;;
         verdict)
             # A green build doesn't show that the simulator is proved, so this looks at where the programs come from.
-            tools/verdict.py //simlab //simlab/lap //simlab/race:races //server
+            tools/verdict.py --no-build //simlab //simlab/lap //simlab/race:races //server
             ;;
         tests) tools/rbuild test --test_tag_filters=-gpu //... ;;
         input) last input bazel-bin/game/input/lab/lab ;;
@@ -106,8 +108,11 @@ step() {
         store) game/store/lab/check.sh ;;
         # The vehicle suite, which also measures how long a step takes.
         speed)
-            last simlab bazel-bin/simlab/simlab all
-            simlab/check/conditions.sh bazel-bin/simlab/simlab
+            mkdir -p "$HOME/.cache/trailbrake"
+            exec 8> "$HOME/.cache/trailbrake/timing-checks.lock"
+            flock --shared 8
+            last simlab bazel-bin/simlab/simlab all 8>&-
+            simlab/check/conditions.sh bazel-bin/simlab/simlab 8>&-
             ;;
         # A second model of the car in Python that has to agree.
         handling) simlab/check/handling.py bazel-bin/simlab/simlab | tail -n 1 ;;
@@ -156,7 +161,12 @@ step() {
         # Setups of the car.
         setups) last setups tools/check_setups --no-build --no-nice ;;
         stock) sim/stock.sh test ;;
-        stock-speed) sim/target/simlab ;;
+        stock-speed)
+            mkdir -p "$HOME/.cache/trailbrake"
+            exec 8> "$HOME/.cache/trailbrake/timing-checks.lock"
+            flock --shared 8
+            sim/target/simlab 8>&-
+            ;;
         # From here on: the same results from both compilers.
         same)
             sim/elementary/accuracy.py measure bazel-bin/sim/elementary/probe/probe sim/target/probe --count 3000
@@ -188,7 +198,7 @@ step() {
         # The game compiles for Windows, and the simulation gives the same bits there. What needs a window is for
         # tools/windows/check --window.
         windows) tools/windows/build ;;
-        wine) tools/windows/check --no-rules ;;
+        wine) tools/windows/check --no-rules --no-build ;;
         wine-rules) tools/windows/check --rules ;;
         *) echo "ci.sh: there is no step $1" >&2; return 2 ;;
     esac

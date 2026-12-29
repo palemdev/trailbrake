@@ -12,6 +12,9 @@ layout(location = 6) flat in uint sheet; // or the second material
 layout(location = 7) in float over; // how much of that there is
 layout(location = 0) out vec4 out_colour;
 
+// Whatever glows further away than this, in m, is a hill or a forest at the horizon.
+const float LAND = 1500.0;
+
 layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass, 3 leaves
 
 void main() {
@@ -38,11 +41,17 @@ void main() {
         out_colour = vec4(display(light) * cover, cover);
         return;
     }
+    if (KIND == 2 && material == TB_MATERIAL_PLAIN) {
+        // Soft shade on the ground at the foot of something. It darkens what is below by what it doesn't see of the sky.
+        out_colour = vec4(vec3(0.0), clamp(1.0 - colour.a, 0.0, 1.0) * exp(-far * frame.sun.w));
+        return;
+    }
     if (KIND == 2) {
         vec4 seen = glass(normal, -direction, colour.rgb, clamp(colour.a, 0.0, 1.0), sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x)),
                           dot(across, across) + dot(down, down));
         float clear = exp(-far * frame.sun.w);
-        out_colour = vec4(display(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
+        // What it mirrors comes on top of what is behind it, so it isn't something dark by itself.
+        out_colour = vec4(fitted(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
         return;
     }
     vec3 own = colour.rgb;
@@ -71,7 +80,7 @@ void main() {
     if (material == TB_MATERIAL_SKY) {
         light = clouded(sky(direction), direction, 5) + sun_disc(direction);
     } else if (material == TB_MATERIAL_GLOW) {
-        light = own;
+        light = far > LAND ? own * frame.land.rgb : own;
     } else if (KIND == 0 && material == TB_MATERIAL_WATER) {
         light = mix(hazy(direction), water(place + frame.eye.xyz, direction, own, to_right, to_below), exp(-far * frame.sun.w));
     } else if (KIND == 3) {

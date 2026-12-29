@@ -18,6 +18,7 @@ use crate::options::Options;
 use crate::paint::Paints;
 use crate::places::{same_place, Place};
 use crate::practice::{self, Diary};
+use content::guide::{Amount, Guide};
 use content::qualifying::Qualifying;
 use crate::painter::{graphics, Look, Painted, Painter, Seen, Told, Watch};
 use crate::racing::{self, Field, GridPlace, Prepared, RaceOptions, Ring};
@@ -57,7 +58,7 @@ use store::Store;
 use tape::{Header, Place as Seating};
 use tb_backend::{Backend, Error, MouseMode, Stats};
 use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, DT};
-use view::{Ghost, Tripod};
+use view::{Dash, Ghost, Tripod};
 use ::weekend::Weekend;
 use wire::{content_of, Phase as OnlinePhase};
 
@@ -214,6 +215,8 @@ pub struct Game<'a> {
     others: Vec<OtherCar>,
     /// For each car that the opponents have had, by its number in `Cars`.
     rings: Vec<(usize, Ring)>,
+    /// The racing line of the player's car.
+    guide: Guide,
     /// The opponents' car, once there was one that isn't the player's.
     rivals: Option<CarInfo>,
     /// Until it ends, through all of its drives.
@@ -363,6 +366,7 @@ impl<'a> Game<'a> {
             players: Vec::new(),
             others: Vec::new(),
             rings: Vec::new(),
+            guide: Guide::default(),
             rivals: None,
             weekend: None,
             weekends_race: None,
@@ -1862,6 +1866,7 @@ impl<'a> Game<'a> {
         let paints = self.paints(reading);
         // The driver's rim isn't what turns the wheels then.
         let has_other_hands = matches!(&reading.practice, PracticeNow::On(now) if now.has_other_hands);
+        let dashes = self.dashes(reading);
         let standings = &mut self.standings;
         // Who watches sees the race of the car in the picture.
         let followed = self.sight.as_ref().map(|sight| sight.number);
@@ -1888,6 +1893,7 @@ impl<'a> Game<'a> {
                 race: Race::NONE,
                 race_view: None,
                 ghost: None,
+                dashes: Vec::new(),
                 others: &[],
                 names: &[],
                 table: None,
@@ -1907,6 +1913,7 @@ impl<'a> Game<'a> {
                 race: race_of(&own),
                 race_view,
                 ghost: own.ghost.filter(|_| has_ghost).map(|(car, there)| self.ghost(reading, car, there)),
+                dashes,
                 others: &self.others,
                 names: &self.players,
                 table: match &self.weekend {
@@ -1959,6 +1966,19 @@ impl<'a> Game<'a> {
 
     pub fn film(&self, name: &str) -> Result<Film, Opening> {
         self.laps.film(&self.store, name)
+    }
+
+    /// The racing line before the player's car. Whoever watches sees none.
+    fn dashes(&mut self, reading: &Reading) -> Vec<Dash> {
+        let amount = Amount::ALL[self.settings.present().choice(Setting::RacingLine).min(2)];
+        let (Some(track), Some(path)) = (self.painter.track(), &self.options.track) else { return Vec::new() };
+        if amount == Amount::Off || self.is_watching() || !reading.has_car {
+            return Vec::new();
+        }
+        self.guide.choose(self.car, self.options.garage.path(self.car), path, track);
+        let Some(place) = reading.latest.place else { return Vec::new() };
+        let goal = self.laps.time_to_beat(reading.latest.epoch).map(|ticks| ticks as f64 * DT);
+        self.guide.dashes(amount, (place.distance, reading.latest.body.velocity.length()), goal)
     }
 
     fn ghost(&self, reading: &Reading, car: Snapshot, there: f64) -> Ghost {

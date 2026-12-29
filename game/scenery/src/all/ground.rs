@@ -36,7 +36,7 @@ const MEADOW: Finish = Finish::new(Material::Grass, [0.135, 0.205, 0.045]);
 /// A cell of the land below trees or on a hillside has so many parts along each side.
 const FINER: usize = 4;
 /// How much earth and old leaves lie on the grass of a dense forest.
-const FLOOR: f64 = 0.8;
+pub(super) const FLOOR: f64 = 0.8;
 
 /// Between two cross-sections, at most, in m.
 const LONGEST: f64 = 4.0;
@@ -140,7 +140,7 @@ impl Stations {
             .map(|&distance| if distance >= length { line.frame(0, 0.0) } else { line.frame_at(distance) })
             .collect();
         let pace = Pace::new(line);
-        let groove = distances.iter().map(|&distance| pace.groove(line, distance)).collect();
+        let groove = distances.iter().map(|&distance| scene.groove_at(distance, length).unwrap_or_else(|| pace.groove(line, distance))).collect();
         let canopy = Canopy::new(track, &trees::grown(track, scene));
         let mut stations = Stations { distances, frames, ends: Vec::new(), bare: Vec::new(), groove, pace, canopy, shores: scene.shores.clone(), paved: scene.paved };
         stations.find_ends(track);
@@ -262,7 +262,7 @@ impl Stations {
 
     /// How much paving is left on the grass where it ends, so far from the centreline.
     fn paving_at(&self, offset: f64) -> f64 {
-        1.0 - smooth_step(self.paved - WORN, self.paved + WORN, offset)
+        paving_beside(self.paved, offset)
     }
 
     /// 1 in the middle of the line where most cars drive, and 0 far from it.
@@ -538,6 +538,16 @@ fn meadow(track: &Parts, point: Vec3) -> Finish {
     GRASS.mixed(MEADOW, blend(0.5, share, smooth_step(0.0, 120.0, inside)))
 }
 
+fn paving_beside(paved: f64, offset: f64) -> f64 {
+    1.0 - smooth_step(paved - WORN, paved + WORN, offset)
+}
+
+/// How much paving lies on the land at a place, so far from the centreline: beside the road, and on a quay near it.
+pub(super) fn paving(paved: f64, shores: &[Shore], offset: f64, x: f64, y: f64) -> f64 {
+    let quay = 1.0 - smooth_step(QUAY - WORN, QUAY + WORN, inland(shores, x, y));
+    paving_beside(paved, offset).max(quay * (1.0 - smooth_step(HARBOUR - WORN, HARBOUR + WORN, offset)))
+}
+
 /// The grid of the land, without the cells that touch anything else.
 pub(super) fn land(track: &Parts, stations: &Stations, pieces: &mut Vec<Piece>) {
     const BLOCK: usize = 10;
@@ -577,8 +587,7 @@ pub(super) fn land(track: &Parts, stations: &Stations, pieces: &mut Vec<Piece>) 
         let finish = meadow(track, point).seeing(stations.canopy.open_at(x, y));
         let over = if stations.paved > 0.0 {
             let offset = line.search(x, y).across.abs();
-            let quay = 1.0 - smooth_step(QUAY - WORN, QUAY + WORN, inland(&stations.shores, x, y));
-            (Material::Paving, stations.paving_at(offset).max(quay * (1.0 - smooth_step(HARBOUR - WORN, HARBOUR + WORN, offset))))
+            (Material::Paving, paving(stations.paved, &stations.shores, offset, x, y))
         } else {
             (Material::Dirt, FLOOR * stations.canopy.floor_at(x, y))
         };

@@ -29,6 +29,8 @@ pub enum Setting {
     Monitors,
     /// It counts from the next start.
     Headset,
+    /// On the road: off, only where to brake, or all of it.
+    RacingLine,
     Ghost,
     /// Of all that lies over the picture, in percent. A headset has `PaneSize` instead.
     HudSize,
@@ -79,7 +81,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 52;
+pub(super) const COUNT: usize = 53;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -101,6 +103,7 @@ impl Setting {
         Setting::Camera,
         Setting::Monitors,
         Setting::Headset,
+        Setting::RacingLine,
         Setting::Ghost,
         Setting::HudSize,
         Setting::Times,
@@ -291,6 +294,14 @@ impl Setting {
                 label: "VR headset",
                 help: "Counts from the next start. Connect the headset before that. This is experimental.",
                 range: Range::Switch,
+                default: 0.0,
+            },
+            Setting::RacingLine => Row {
+                tab: Tab::Display,
+                name: "racing_line",
+                label: "Racing line",
+                help: "Where the computer drives, on the road. Orange means brake, and dark red that you are far too fast. It goes by your speed and your best lap. Only for cars and tracks of the game.",
+                range: Range::Choice { names: &["off", "braking", "whole"], labels: &["Off", "Braking zones", "Whole line"] },
                 default: 0.0,
             },
             Setting::Ghost => Row {

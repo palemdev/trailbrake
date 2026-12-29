@@ -122,6 +122,8 @@ def classify(files):
         ci_steps = ["files", "build", "tests", "windows"]
         if any(p.startswith(("game/coach/", "game/laps/head/")) for p in files):
             ci_steps.append("wine")
+        if "game/setups/src/all/words.rs" in files:
+            ci_steps.append("setups")
         tool_files = [p for p in files if is_non_ci_tool(p)]
         return {
             "mode": "game-only",
@@ -177,6 +179,8 @@ def self_test():
     assert r["mode"] == "game-only" and r["ci_steps"] == ["files", "build", "tests", "windows"] and r["run_game"]
     r = classify(["game/coach/src/all.rs", "game/src/game.rs"])
     assert r["mode"] == "game-only" and "wine" in r["ci_steps"]
+    r = classify(["game/setups/src/all/words.rs", "game/src/game.rs"])
+    assert r["mode"] == "game-only" and "setups" in r["ci_steps"]
     # Everything that touches core/sim/backend/content/ci/special game crates must stay full.
     for path in (
         "sim/sim/src/all.rs",

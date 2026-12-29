@@ -19,6 +19,7 @@ mod pause;
 mod quit;
 mod race_page;
 mod results;
+mod review;
 mod sample;
 mod settings;
 mod setups;
@@ -92,6 +93,11 @@ pub enum Screen {
     Delete(String),
     /// Those of the exercise.
     Attempts,
+    /// A look back at them.
+    Review {
+        /// Nobody asked for it.
+        is_sudden: bool,
+    },
     /// Shows a lap or a drive again.
     Player(Box<Player>),
     /// Shows another drive, for tests.
@@ -190,6 +196,7 @@ impl Screen {
             Screen::Results => results::page(game),
             Screen::Laps => laps::page(game),
             Screen::Attempts => attempts::page(game),
+            Screen::Review { is_sudden } => review::page(*is_sudden, game),
             Screen::Lap(name) => laps::page_of(name, game),
             Screen::Delete(name) => laps::question(name, game),
             Screen::Player(player) => player.page(),
@@ -220,6 +227,7 @@ impl Screen {
             Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),
             Screen::Attempts => plain(answer),
+            Screen::Review { .. } => review::answer(answer, game),
             Screen::Lap(name) => laps::answer_of(name, answer, game),
             Screen::Delete(name) => laps::answer_question(name, answer, game),
             Screen::Player(player) => player.answer(answer).into(),
@@ -447,6 +455,20 @@ impl Pages {
     /// Opens the results of a race once.
     pub fn notice_results(&mut self, race: Option<&RaceNow>) {
         self.stack.notice_results(race, Screen::Results);
+    }
+
+    /// Opens the review of an exercise once, as the car drives by itself again.
+    pub fn notice_review(&mut self, game: &mut Game) {
+        if !self.is_open() {
+            if let Some(is_sudden) = game.takes_review() {
+                self.open(Screen::Review { is_sudden });
+            }
+        }
+    }
+
+    /// Whether it is open, also below another page.
+    pub fn has_review(&self) -> bool {
+        self.stack.has(|screen| matches!(screen, Screen::Review { .. }))
     }
 
     /// Takes in one event. What the car or the game is to do goes to `commands`. False if the game is to end.
@@ -698,7 +720,15 @@ impl Pages {
         self.stack.menu.set_beside(beside.0, beside.1);
         match self.stack.top() {
             Some(screen) if screen.is_out_of_sight() => Vec::new(),
-            Some(screen) => self.stack.menu.quads(&screen.page(game), size, top),
+            Some(screen) => {
+                let is_review = matches!(screen, Screen::Review { .. });
+                let page = screen.page(game);
+                let mut quads = self.stack.menu.quads(&page, size, top);
+                if is_review {
+                    quads.extend(review::beside(game, self.stack.menu.panel(), size, top));
+                }
+                quads
+            }
             None => Vec::new(),
         }
     }

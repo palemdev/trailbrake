@@ -101,7 +101,7 @@ fn upload_pieces(
 
 /// For the curtain.
 pub fn facts(name: &str, preview: Preview) -> Facts {
-    Facts { name: String::from(name), length: preview.length, corners: preview.corners, outline: preview.outline }
+    Facts { name: String::from(name), length: preview.length, corners: Some(preview.corners.len()).filter(|count| *count > 0), outline: preview.outline }
 }
 
 /// Reads the track before the window opens, and begins with its picture.

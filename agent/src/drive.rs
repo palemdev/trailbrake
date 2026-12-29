@@ -5,7 +5,7 @@ use std::fmt::Write;
 use tb_types::{Snapshot, KMH_PER_M_S};
 use trace::{Path, View};
 
-use crate::places::Corner;
+use coach::Corner;
 
 /// A look at the car so often, in ticks of 1 ms.
 const EVERY: u64 = 10;

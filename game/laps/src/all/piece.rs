@@ -18,6 +18,38 @@ struct Best {
     pace: Pace,
 }
 
+/// How long a drive took from one place of the piece to another, in ticks, and how slow it was in between, in m/s.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    pub ticks: f64,
+    pub slowest: f64,
+}
+
+/// A drive through the piece, to compare it place by place.
+struct Passage {
+    pace: Pace,
+    /// The place in m after the start, and the speed there.
+    speeds: Vec<(f64, f64)>,
+}
+
+impl Passage {
+    fn of(places: &[(f64, u64, f64)], length: f64) -> Option<Passage> {
+        let start = places.first()?.0;
+        let pace = Pace::of_piece(length, places.iter().map(|place| (place.0, place.1)))?;
+        // The start line may be in the piece, and the car may begin a little before it.
+        let after = |place: f64| place - start - length * ((place - start) / length - 0.25).round();
+        Some(Passage { pace, speeds: places.iter().map(|place| (after(place.0), place.2)).collect() })
+    }
+
+    fn stretches(&self, borders: &[f64]) -> Vec<Stretch> {
+        borders.windows(2).map(|ends| {
+            let speeds = self.speeds.iter().filter(|(place, _)| *place >= ends[0] && *place <= ends[1]);
+            let slowest = speeds.map(|(_, speed)| *speed).fold(f64::INFINITY, f64::min);
+            Stretch { ticks: self.pace.ticks_at(ends[1]) - self.pace.ticks_at(ends[0]), slowest }
+        }).collect()
+    }
+}
+
 /// The attempt that the last reading was in.
 struct Present {
     number: u32,
@@ -29,9 +61,12 @@ struct Present {
 pub(super) struct Piece {
     /// The drive through it that isn't over yet, or that nobody finished.
     recorder: Recorder,
-    /// Where the car was in it: the place along the track in m, and the ticks since it began.
-    places: Vec<(f64, u64)>,
+    /// Where the car was in it: the place along the track in m, the ticks since it began, and the speed in m/s.
+    places: Vec<(f64, u64, f64)>,
     best: Option<Arc<Best>>,
+    /// The first drive from the present start, and the last attempt with its number.
+    first: Option<Passage>,
+    last: Option<(u32, Passage)>,
     present: Option<Present>,
     /// Which exercise it is, see `Beginning`.
     lesson: u32,
@@ -55,7 +90,7 @@ pub(super) struct Compared {
 
 impl Piece {
     pub(super) fn new() -> Piece {
-        Piece { recorder: Recorder::new(), places: Vec::new(), best: None, present: None, lesson: 0, ended: Vec::new() }
+        Piece { recorder: Recorder::new(), places: Vec::new(), best: None, first: None, last: None, present: None, lesson: 0, ended: Vec::new() }
     }
 
     /// A sample of a drive through the piece, which begins at 0. After a break it is of no use any more, and mustn't be joined
@@ -67,7 +102,7 @@ impl Piece {
         }
         self.recorder.push(sample, is_break);
         if let Some(place) = sample.snapshot.place {
-            self.places.push((place.distance, sample.time));
+            self.places.push((place.distance, sample.time, sample.snapshot.body.velocity.length()));
         }
     }
 
@@ -78,9 +113,14 @@ impl Piece {
                 self.best = None;
                 self.present = None;
                 self.lesson = now.lesson;
+                self.last = None;
+                self.first = Passage::of(&self.places, length);
                 self.end(outcome, length);
             }
-            PracticeNote::Attempt(outcome) => self.end(outcome, length),
+            PracticeNote::Attempt(outcome) => {
+                self.last = Passage::of(&self.places, length).map(|passage| (outcome.number, passage));
+                self.end(outcome, length);
+            }
             // The last attempt may have ended just before it.
             PracticeNote::Ended | PracticeNote::Broke => *self = Piece { ended: std::mem::take(&mut self.ended), ..Piece::new() },
             _ => {}
@@ -100,12 +140,19 @@ impl Piece {
         // A path without its beginning can't be driven against, and the best one before it isn't the best any more.
         let ticks = outcome.mark.ticks;
         let path = whole.filter(|path| path.end() >= ticks);
-        let pace = Pace::of_piece(length, places);
+        let pace = Pace::of_piece(length, places.into_iter().map(|place| (place.0, place.1)));
         self.best = path.zip(pace).map(|(path, pace)| Arc::new(Best { number: outcome.number, ticks, path, pace }));
     }
 
     pub(super) fn take_ended(&mut self) -> Vec<Ended> {
         std::mem::take(&mut self.ended)
+    }
+
+    /// How the attempt of this number, if it was the last one, and the first drive from its start got from each of these places
+    /// to the next. They are in m after the start, and rise.
+    pub(super) fn stretches(&self, number: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)> {
+        let (_, last) = self.last.as_ref().filter(|(last, _)| *last == number)?;
+        Some((last.stretches(borders), self.first.as_ref()?.stretches(borders)))
     }
 
     pub(super) fn follow(&mut self, now: &ExerciseNow, share: f64) -> Compared {

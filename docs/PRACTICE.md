@@ -131,6 +131,9 @@ What else can happen:
 | Ghost | The best attempt that didn't fail. Before there is one, the drive that the exercise came from. None in the lead-in. It never changes during an attempt, and the gap goes against the same one. |
 | Key speeds | Where one began to brake, the lowest speed and the speed at the end point, each with the difference to the best attempt. "Began to brake" is the first time that the pedal is beyond 10% for 0.1 s. If it already is at the start it says so, and without braking there is a dash. |
 | Attempts | The last eight beside the picture, with time or reason. A page in the pause has the last 200, with best, median, and how many failed or were restarted. |
+| The piece | It lights up on the map, with the names of its corners below it. Before the first attempt they also stand large in the picture. |
+| Verdict | One line after each attempt, until the next one begins: "Slowest so far, but the fastest at the end: braked 43 m earlier than in attempt 2". It goes against the best attempt before, or the first drive. With ranges of starts, only against the first drive from the same one. |
+| Review | A page with the car standing still, as the next lead-in begins: the best attempt since the last review against the first drive, with the piece as a picture, where each braked, and the time lost in each corner. After five attempts, after a reached goal, or when the player presses the exercise's button. |
 
 There is no lap time, sector or lap's ghost during an exercise. The ghost keeps its switch in the settings, and the list gets one as well. The cockpit's steering wheel turns with the car in the lead-in.
 

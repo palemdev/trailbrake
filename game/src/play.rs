@@ -276,6 +276,7 @@ fn new_game<'a>(options: &'a Options, round: Round, kept: Kept, is_paused: bool)
     let track_name = String::from(options.track.as_ref().map_or("plane", |path| stem(path)));
     let mut label = Label { track: TrackFile::none(), track_name: track_name.clone(), program: options.name.clone() };
     let mut road = None;
+    let corners = track.as_ref().map_or(Vec::new(), |track| track.preview.corners.clone());
     if let Some(track) = &track {
         road = Some(Road { name: track_name, number: track.number, length: track.track.info().length });
         label.track = track.file.clone();
@@ -298,7 +299,9 @@ fn new_game<'a>(options: &'a Options, round: Round, kept: Kept, is_paused: bool)
         setup: setups.dressed().setup,
     };
     let laps = Laps::new(road, Arc::new(own), sim::PHYSICS, &options.name);
-    Ok(Game::new(options, (of_run, base), session, label, painter, info, laps, writer, setups, kept, complaint))
+    let mut game = Game::new(options, (of_run, base), session, label, painter, info, laps, writer, setups, kept, complaint);
+    game.corners = corners;
+    Ok(game)
 }
 
 /// The way from one track to the next.
@@ -485,6 +488,7 @@ impl Run<'_, '_> {
             }
             let stats = backend.stats().map_err(graphics)?;
             self.statistics.read(&reading, frame_time);
+            self.game.is_reviewing = self.pages.has_review();
             self.game.follow(backend, &reading, &stats, frame_time, self.pages.has_start_screen())?;
             if self.game.has_qualified() {
                 if script.is_none() {
@@ -497,6 +501,7 @@ impl Run<'_, '_> {
                 self.pages.notice_fault(&reading);
                 self.pages.notice_results(reading.race.as_ref());
                 self.pages.notice_connection(self.game);
+                self.pages.notice_review(self.game);
             }
             if self.game.pass_graphics_test(backend, self.pages.has_graphics_test()) {
                 break;

@@ -357,3 +357,22 @@ fn a_part_of_the_map_ends_where_it_should() {
     assert!(draw(0.5).0 == map.line.len() / 2);
     assert!(draw(1.0).0 == map.line.len() && is_near(draw(1.0).1, 100.0, far) && draw(7.0) == draw(1.0));
 }
+
+/// A piece that goes over the start is at both ends of the line.
+#[test]
+fn a_piece_of_the_map_goes_over_the_start() {
+    let is_near = |a: f64, b: f64, room: f64| (a - b).abs() <= room;
+    let sheet = crate::Sheet::new();
+    let square = [(0.0, 0.0), (0.0, 100.0), (100.0, 100.0), (100.0, 0.0)].map(|(x, y)| math::vec3(x, y, 0.0));
+    let map = crate::Map::with_line(&square, 2.0).unwrap();
+    let draw = |from: f64, length: f64| {
+        let mut canvas = crate::Canvas::new(&sheet, tb_types::WHITE, 1000.0, 1000.0);
+        map.draw_piece(&mut canvas, 100.0, 100.0, 1.0, (from, length), crate::INK);
+        canvas.into_quads()
+    };
+    let (over, count) = (draw(0.95, 0.1), map.line.len() as f64);
+    assert!(is_near(over.len() as f64, 0.1 * count, 1.5) && is_near(draw(0.0, 1.0).len() as f64, count, 0.5));
+    let is_at = |x: f64, y: f64| over.iter().any(|quad| (quad.x as f64 - 100.0 - x).abs() < 6.0 && (quad.y as f64 - 100.0 - y).abs() < 6.0);
+    // Up on the left at first, and along the bottom at the end.
+    assert!(is_at(0.0, 180.0) && is_at(10.0, 190.0) && !is_at(0.0, 100.0));
+}

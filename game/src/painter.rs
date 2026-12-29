@@ -1,7 +1,8 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
 use caption::{Captions, Choice, Graphic, Story};
-use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Style, Table};
+use canvas::Area;
+use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Sketch, Style, Table};
 use math::{UP, Vec3, ZERO};
 use pages::arrange::Desk;
 use session::{OtherCar, Reading};
@@ -324,6 +325,10 @@ impl Painter {
     }
 
     /// The display that has the notices, whoever's car is in the picture.
+    pub fn sketch(&self, sketch: &Sketch, place: Area, size: (u32, u32)) -> Vec<Quad> {
+        self.own.hud.sketch(sketch, place, size)
+    }
+
     pub fn hud(&mut self) -> &mut Hud {
         &mut self.own.hud
     }

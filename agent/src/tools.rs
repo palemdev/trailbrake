@@ -5,7 +5,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use car_file::{parse_garage, parse_setup, Value};
-use coach::{First, Now, Part, Plan, Report, State, FOLDER, NOW, NOW_NAME, PATH, PLAN, REPORT};
+use coach::{Exercise, First, Now, Part, Plan, Report, State, FOLDER, NOW, NOW_NAME, PATH, PLAN, REPORT};
 use json::Json;
 use lap_head::{folder_of, Head, LAP};
 use mcp::{Tool, Tools};
@@ -48,6 +48,8 @@ pub struct Desk {
     last_name: String,
     /// So many since the clock moved on.
     in_this_second: u32,
+    /// How many reviews of which exercise the agent knows of.
+    reviews: (String, u32),
 }
 
 /// A kept lap.
@@ -82,6 +84,7 @@ impl Tools for Desk {
             ("attempt", whole("Shows the path of the attempt with this number. 0 is the first drive from the same start: the computer's, or the kept lap's.")),
             ("other", whole("A second attempt to compare it with, such as 0 for the first drive from the same start.")),
             ("wait", number("Waits up to so many seconds, 50 at most, until there is something new. Left out, it doesn't wait.")),
+            ("review", switch("With `wait`: waits for the player's next review, and not for each attempt.")),
         ]);
         let tool = |name, title, is_reading, schema, description| Tool { name, title, description, schema, is_reading };
         vec![
@@ -99,9 +102,10 @@ steering, gear and offset by place. With `other` it also says how much time is l
 player takes over there, again and again. It may have a goal, several exercises in a row, and a start that differs from attempt to attempt. Says whether the game could make it, and if not, what would be possible."),
             tool("results", "Results", true, schema("", &[], of_attempt),
                 "What became of an exercise: every attempt with its time, where braking began, the lowest and the last speed, whether it counts for the goal, and why it failed. With `attempt` \
-also how it was driven."),
+also how it was driven. The player gets a review from the game after a reached goal, after every five attempts, or by a button: with `review` and `wait` you hear of it."),
             tool("say", "Say something", false, schema("", &["text"], vec![("text", words("Up to 240 characters."))]),
-                "Shows the player a short text in the game, also while they drive. Use it sparingly."),
+                "Shows the player a short text in the game. While a review is open, it stands there, and otherwise in front of the picture, also while they drive, so use it sparingly then. \
+Always say where a corner is besides its name."),
         ]
     }
 
@@ -136,7 +140,7 @@ fn time_of(ticks: u64) -> String {
 
 impl Desk {
     pub fn new(disk: Disk, content: Content, clock: fn() -> u64, process: u32) -> Desk {
-        Desk { disk, content, clock, process, last_name: String::new(), in_this_second: 0 }
+        Desk { disk, content, clock, process, last_name: String::new(), in_this_second: 0, reviews: (String::new(), 0) }
     }
 
     /// What the game says of itself, if it runs.
@@ -407,13 +411,15 @@ impl Desk {
         // Once it is ready, the reason says how it begins.
         let report = self.waited(&name, FOR_A_START, |report| report.state != State::Waiting || report.reason.is_some());
         let reason = report.as_ref().and_then(|report| report.reason.as_deref()).map(short).unwrap_or_default();
-        match report.map(|report| report.state) {
+        let hint = hint_of(&plan);
+        let answer = match report.map(|report| report.state) {
             Some(State::Refused | State::Replaced | State::Missed) => Err(format!("The game didn't take it. {reason}")),
             Some(State::Waiting) if reason.is_empty() => Ok(format!("The exercise is {name}. The game still works on its start. `results` says what became of it.")),
             Some(State::Waiting) => Ok(format!("The exercise is {name}. {reason}")),
             Some(_) => Ok(format!("The exercise is {name}, and it runs.")),
             None => Ok(format!("The exercise is {name}, but the game hasn't answered yet. It may be busy, or be on its start screen with nothing loaded. `results` says what became of it."))
-        }
+        };
+        answer.map(|text| format!("{text}{hint} Now follow along: call `results` with `review` = true and `wait` = 50, again and again."))
     }
 
     fn say(&mut self, arguments: &Json) -> Result<String, String> {
@@ -429,8 +435,8 @@ impl Desk {
         }
     }
 
-    fn results(&self, arguments: &Json) -> Result<String, String> {
-        let from = Arguments::new(arguments, "", &["exercise", "attempt", "other", "wait", "from", "to", "every", "channels", "table"])?;
+    fn results(&mut self, arguments: &Json) -> Result<String, String> {
+        let from = Arguments::new(arguments, "", &["exercise", "attempt", "other", "wait", "review", "from", "to", "every", "channels", "table"])?;
         self.allowed()?;
         let name = match from.words("exercise")? {
             Some(name) => name,
@@ -438,10 +444,13 @@ impl Desk {
         };
         let (attempt, other) = (from.whole("attempt", 0.0, 1e6)?, from.whole("other", 0.0, 1e6)?);
         let wait = from.number("wait", 0.0, MOST_WAITING)?.unwrap_or(0.0);
+        let is_for_review = from.is_on("review")?.unwrap_or(false);
+        let known = if self.reviews.0 == name { self.reviews.1 } else { 0 };
         let before = self.report(&name);
         // Without a change there is still the old one.
         let report = if wait > 0.0 && before.as_ref().is_none_or(|before| !before.state.is_final()) {
-            self.waited(&name, Duration::from_secs_f64(wait), |report| Some(report) != before.as_ref())
+            let has_new = |report: &Report| if is_for_review { count_of(report) > known } else { Some(report) != before.as_ref() };
+            self.waited(&name, Duration::from_secs_f64(wait), |report| report.state.is_final() || has_new(report))
         } else {
             before
         };
@@ -459,6 +468,13 @@ impl Desk {
             let _ = write!(text, " {}", short(reason));
         }
         text.push('\n');
+        if let Some(review) = report.review.filter(|review| review.count > known) {
+            self.reviews = (name.clone(), review.count);
+            let _ = writeln!(text, "The game shows the player a review of attempt {} now, and they are waiting for your words on it. Look at it with `attempt` = {} and `other` = 0 if you need to, and \
+then `say` in one or two sentences what to do differently. After that, wait for the next review.", review.attempt, review.attempt);
+        } else if is_for_review && !report.state.is_final() {
+            text.push_str("There is no new review yet. Call this again to go on waiting.\n");
+        }
         let latest = report.parts.iter().rposition(|part| !part.attempts.is_empty());
         for (at, part) in report.parts.iter().enumerate() {
             let most = if latest == Some(at) { usize::MAX } else { MOST_OF_OLDER };
@@ -492,6 +508,18 @@ impl Desk {
         let has_one = |name: &String| Plan::read(&self.disk.text(&PLAN, &format!("{FOLDER}/{name}"))).is_ok_and(|plan| !plan.exercises.is_empty());
         files.into_iter().rev().map(|file| file.name).find(has_one)
     }
+}
+
+fn count_of(report: &Report) -> u32 {
+    report.review.map_or(0, |review| review.count)
+}
+
+/// A goal that a slow attempt can meet teaches to be slow.
+fn hint_of(plan: &Plan) -> String {
+    let is_slow = |exercise: &&Exercise| exercise.goal.is_some_and(|goal| goal.time.is_none() && (goal.last_speed.is_some() || goal.lowest_speed.is_some() || goal.braking.is_some()));
+    plan.exercises.iter().find(is_slow).map_or(String::new(), |exercise| {
+        format!(" The goal of {} has no `time`, so a slow attempt can reach it too. `results` has the first drive's time, for a better goal next time.", exercise.title)
+    })
 }
 
 /// So many attempts are told of each exercise but the latest one, since the apps cut off long answers.

@@ -1,6 +1,6 @@
 //! The exercise that runs, and what comes after it.
 
-use coach::{Attempt, Then};
+use coach::{Attempt, Goal, Miss, Then};
 use exercise::Outcome;
 use session::{Beginning, Follows, Lesson, PracticeNow};
 use telling::notice::LONG;
@@ -58,13 +58,18 @@ impl Trainer {
         }
         self.agent.begin(self.present.step, first, now);
         if is_news {
-            if let Some(text) = self.agent.text(host.is_mph()) {
-                let seconds = reading_time(&text);
-                host.show(text, seconds);
-            }
+            self.introduce(host);
         }
         self.vary(host);
         self.prepare(host, false);
+    }
+
+    /// What the agent's exercise is about.
+    pub(super) fn introduce(&mut self, host: &mut impl Host) {
+        if let Some(text) = self.agent.text(host.is_mph()) {
+            let seconds = reading_time(&text);
+            host.show(text, seconds);
+        }
     }
 
     /// The next attempt gets another start, if there are several and nothing else is to come.
@@ -254,6 +259,12 @@ impl Trainer {
         let (step, present) = (self.wanted(), self.present.step);
         let is_other_speed = step.at == present.at && step.faster != present.faster;
         Some((now.start.speed, is_other_speed.then(|| now.start.speed + step.faster - present.faster)))
+    }
+
+    /// The goal of the present exercise, and what the last attempt lacked for it.
+    pub fn goal(&self) -> Option<(&Goal, Option<Miss>)> {
+        let goal = self.agent.exercise()?.goal.as_ref()?;
+        Some((goal, self.standing.as_ref().and_then(|standing| standing.miss)))
     }
 
     /// How far the goal is, for the display after an attempt.

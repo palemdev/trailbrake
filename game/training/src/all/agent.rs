@@ -133,6 +133,13 @@ impl Agent {
         standing
     }
 
+    /// The player looks back at this attempt.
+    pub(super) fn review(&mut self, attempt: u32) {
+        let Some((name, course)) = &mut self.running else { return };
+        course.review(attempt);
+        self.folder.report(name, course.report().clone());
+    }
+
     pub(super) fn refuse(&mut self, host: &mut impl Host, step: Step, why: String) {
         let Some((name, course)) = &mut self.running else { return };
         host.log(&format!("Agent: exercise {} of {name} can't be made: {why}", step.at + 1));
@@ -211,7 +218,8 @@ impl Agent {
             return self.say(host, &name, State::Refused, refused);
         }
         let message = plan.message.take();
-        if let Some(message) = &message {
+        // On the page of a review it stands there.
+        if let Some(message) = message.as_ref().filter(|_| !host.is_reviewing()) {
             host.show(message.clone(), reading_time(message));
         }
         let Some(exercise) = plan.exercises.first() else { return self.say(host, &name, State::Shown, None) };
@@ -263,6 +271,9 @@ impl Trainer {
         if !host.is_changing() {
             self.renew(host);
             for (name, plan) in std::mem::take(&mut self.agent.plans) {
+                if let (Some(review), Some(message)) = (&mut self.reviewer.review, &plan.message) {
+                    review.words = Some(message.clone());
+                }
                 self.agent.take_plan(host, name, plan, &now);
             }
         }

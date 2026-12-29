@@ -46,6 +46,11 @@ impl Menu {
         quads.extend(drawing.canvas.into_quads());
         quads
     }
+
+    /// Where the page was at the last call, in pixels, for whatever stands beside it.
+    pub fn panel(&self) -> Area {
+        self.panel
+    }
 }
 
 /// With texts that the typeface can write.

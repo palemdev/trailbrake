@@ -6,7 +6,9 @@ use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, DARK, GREEN, INK, QUIET, RED};
 use super::tyre::{grip, Grip};
 use super::practice::{braked_text, lit};
-use super::{Attempt, Banner, BannerKind, Braked, Corner, Passage, Practice, PracticeStage, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
+use super::{Arranged, Layout, Part, Spot, PARTS};
+use super::{Attempt, Banner, BannerKind, Braked, Corner, Parts, Passage, Practice, PracticeStage, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
+use super::{lost_text, Sketch, SketchStretch};
 use super::{Sign, DASH_HEIGHT, DASH_WIDTH};
 use canvas::{shape_of, shapes, Cell, Sheet, Size, BAR, DISC, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
@@ -179,6 +181,9 @@ fn crowd(count: usize) -> Table {
     let (title, note, foot) = (String::from("A server with a name"), String::from("12:34"), String::from("4 broadcast"));
     Table { title, note, rows: (0..count).map(row).collect(), foot }
 }
+
+/// Of the design: as it was made, the smallest and the largest.
+const SHARES: [f64; 3] = [1.0, 0.6, 1.25];
 
 /// Shows all there is at once, but for the names above cars, which may be anywhere.
 fn full() -> Hud {
@@ -719,16 +724,20 @@ fn meet(a: &Quad, b: &Quad) -> bool {
 
 #[test]
 fn a_notice_covers_nothing() {
-    let (mut without, with) = (full(), full());
-    without.set_notice(None);
-    for size in [(1280, 720), (1920, 1080), (3440, 1440), (1024, 768), (600, 1000), (1000, 1000)] {
-        let count = without.quads(&driving(), Phase::Running, 60.0, size).len();
-        let shown = with.quads(&driving(), Phase::Running, 60.0, size);
-        // Its panel, its mark, and three lines.
-        assert!(shown.len() > count + 100);
-        for i in count..shown.len() {
-            for j in 0..count {
-                assert!(!meet(&shown[i], &shown[j]));
+    for share in SHARES {
+        let (mut without, mut with) = (full(), full());
+        without.set_notice(None);
+        without.set_size(share);
+        with.set_size(share);
+        for size in [(1280, 720), (1920, 1080), (3440, 1440), (1024, 768), (600, 1000), (1000, 1000)] {
+            let count = without.quads(&driving(), Phase::Running, 60.0, size).len();
+            let shown = with.quads(&driving(), Phase::Running, 60.0, size);
+            // Its panel, its mark, and three lines.
+            assert!(shown.len() > count + 100);
+            for i in count..shown.len() {
+                for j in 0..count {
+                    assert!(!meet(&shown[i], &shown[j]), "{share} {size:?} {:?} {:?}", shown[i], shown[j]);
+                }
             }
         }
     }
@@ -741,25 +750,29 @@ fn flag(kind: BannerKind, text: &str) -> Option<Banner> {
 /// With the mirror and without, in the place of a notice.
 #[test]
 fn a_flag_covers_nothing() {
-    for (size, has_mirror) in usual_windows().flat_map(|size| [(size, false), (size, true)]) {
-        let hud = |banner: Option<Banner>| {
-            let mut hud = in_a_race(Lights::None);
-            // There is no ghost where there are other cars.
-            hud.set_race(Race::NONE);
-            // Nor a server's table, since only races alone have flags.
-            hud.set_table(None);
-            hud.set_mirror(has_mirror);
-            if banner.is_none() {
-                hud.set_notice(None);
+    for share in SHARES {
+        for (size, has_mirror) in usual_windows().flat_map(|size| [(size, false), (size, true)]) {
+            let hud = |banner: Option<Banner>| {
+                let mut hud = in_a_race(Lights::None);
+                // There is no ghost where there are other cars.
+                hud.set_race(Race::NONE);
+                // Nor a server's table, since only races alone have flags.
+                hud.set_table(None);
+                hud.set_mirror(has_mirror);
+                hud.set_size(share);
+                if banner.is_none() {
+                    hud.set_notice(None);
+                }
+                hud.set_banner(banner);
+                hud.quads(&driving(), Phase::Running, 60.0, size)
+            };
+            let (without, with) = (hud(None), hud(flag(BannerKind::Yellow, "Yellow: car in 300 m")));
+            // Its panel, its band and 16 letters. In a tiny window the panel has no corners.
+            assert!(with.len() > without.len() + 16);
+            for (i, quad) in with[without.len()..].iter().enumerate() {
+                assert!(is_fine(quad, size), "{size:?} {i}");
+                assert!(!without.iter().any(|other| meet(quad, other)), "{share} {size:?} {has_mirror} {quad:?}");
             }
-            hud.set_banner(banner);
-            hud.quads(&driving(), Phase::Running, 60.0, size)
-        };
-        let (without, with) = (hud(None), hud(flag(BannerKind::Yellow, "Yellow: car in 300 m")));
-        assert!(with.len() > without.len() + 20);
-        for (i, quad) in with[without.len()..].iter().enumerate() {
-            assert!(is_fine(quad, size), "{size:?} {i}");
-            assert!(!without.iter().any(|other| meet(quad, other)), "{size:?} {has_mirror} {quad:?}");
         }
     }
 }
@@ -1136,28 +1149,32 @@ fn the_end_of_a_sector_is_green_if_nobody_was_quicker() {
 /// Neither the panels at the sides, nor what tells of a stalled engine.
 #[test]
 fn the_gap_and_the_sector_cover_nothing() {
-    let (mut with, mut without) = (full(), full());
-    let mut stalled = driving();
-    stalled.is_stalled = true;
-    with.set_notice(None);
-    without.set_notice(None);
-    without.set_race(Race { rival: Some(Rival::Earlier), ..Race::NONE });
-    for size in WINDOWS {
-        if size.0 < 64 || size.1 < 64 {
-            continue;
-        }
-        let scale = (size.1 as f64 / 1080.0).min(size.0 as f64 / super::gauges::WIDTH);
-        let (left, right) = (0.5 * (size.0 as f64 - scale * race::WIDTH), 0.5 * (size.0 as f64 + scale * race::WIDTH));
-        let area = Quad::plain(left as f32, 0.0, (right - left) as f32, (scale * race::BOTTOM) as f32, INK);
-        for quad in &without.quads(&stalled, Phase::Running, 60.0, size) {
-            assert!(!meet(quad, &area));
-        }
-        // And all of it is in there.
-        let shown = with.quads(&stalled, Phase::Running, 60.0, size);
-        assert!(shown.iter().filter(|quad| meet(quad, &area)).count() > 30);
-        for quad in shown.iter().filter(|quad| meet(quad, &area)) {
-            // Panels are on whole pixels.
-            assert!(quad.x as f64 >= left - 1.0 && (quad.x + quad.w) as f64 <= right + 1.0);
+    for share in SHARES {
+        let (mut with, mut without) = (full(), full());
+        let mut stalled = driving();
+        stalled.is_stalled = true;
+        with.set_notice(None);
+        with.set_size(share);
+        without.set_size(share);
+        without.set_notice(None);
+        without.set_race(Race { rival: Some(Rival::Earlier), ..Race::NONE });
+        for size in WINDOWS {
+            if size.0 < 64 || size.1 < 64 {
+                continue;
+            }
+            let scale = with.scale(size.0 as f64, size.1 as f64);
+            let (left, right) = (0.5 * (size.0 as f64 - scale * race::WIDTH), 0.5 * (size.0 as f64 + scale * race::WIDTH));
+            let area = Quad::plain(left as f32, 0.0, (right - left) as f32, (scale * race::BOTTOM) as f32, INK);
+            for quad in &without.quads(&stalled, Phase::Running, 60.0, size) {
+                assert!(!meet(quad, &area), "{share} {size:?} {quad:?} {area:?}");
+            }
+            // And all of it is in there.
+            let shown = with.quads(&stalled, Phase::Running, 60.0, size);
+            assert!(shown.iter().filter(|quad| meet(quad, &area)).count() > 30, "{share} {size:?}");
+            for quad in shown.iter().filter(|quad| meet(quad, &area)) {
+                // Panels are on whole pixels.
+                assert!(quad.x as f64 >= left - 1.0 && (quad.x + quad.w) as f64 <= right + 1.0, "{share} {size:?} {quad:?} {left} {right}");
+            }
         }
     }
 }
@@ -1179,22 +1196,26 @@ fn the_ghost_has_a_name() {
 /// The panel is below the clock and ends above the tyres, also with more rows than it has room for.
 #[test]
 fn the_table_covers_nothing() {
-    let (mut with, mut without) = (full(), full());
-    with.set_notice(None);
-    without.set_notice(None);
-    without.set_table(None);
-    with.set_table(Some(crowd(40)));
-    for size in WINDOWS {
-        if size.0 < 64 || size.1 < 64 {
-            continue;
-        }
-        let others = without.quads(&driving(), Phase::Running, 60.0, size);
-        let shown = with.quads(&driving(), Phase::Running, 60.0, size);
-        assert!(shown.len() > others.len() + 12);
-        let is_known = |quad: &Quad| others.iter().any(|other| is_at(other, quad.x as f64, quad.y as f64, quad.w as f64, quad.h as f64));
-        for quad in shown.iter().filter(|quad| !is_known(quad)) {
-            assert!(is_fine(quad, size));
-            assert!(!others.iter().any(|other| meet(other, quad)));
+    for share in SHARES {
+        let (mut with, mut without) = (full(), full());
+        with.set_notice(None);
+        with.set_size(share);
+        without.set_size(share);
+        without.set_notice(None);
+        without.set_table(None);
+        with.set_table(Some(crowd(40)));
+        for size in WINDOWS {
+            if size.0 < 64 || size.1 < 64 {
+                continue;
+            }
+            let others = without.quads(&driving(), Phase::Running, 60.0, size);
+            let shown = with.quads(&driving(), Phase::Running, 60.0, size);
+            assert!(shown.len() > others.len() + 12);
+            let is_known = |quad: &Quad| others.iter().any(|other| is_at(other, quad.x as f64, quad.y as f64, quad.w as f64, quad.h as f64));
+            for quad in shown.iter().filter(|quad| !is_known(quad)) {
+                assert!(is_fine(quad, size));
+                assert!(!others.iter().any(|other| meet(other, quad)));
+            }
         }
     }
 }
@@ -1256,31 +1277,35 @@ fn is_same(a: &Quad, b: &Quad) -> bool {
 /// The panels, the lights, the arrows, the gauges and the notice, in every window and state.
 #[test]
 fn nothing_overlaps_in_a_race() {
-    for size in WINDOWS {
-        if size.0 < 64 || size.1 < 64 {
-            continue;
-        }
-        for lights in ALL_LIGHTS {
-            for has_finished in [false, true] {
-                let mut hud = in_a_race(lights);
-                hud.set_notice(None);
-                let mut bare = in_a_race(Lights::None);
-                bare.set_notice(None);
-                let mut view = running(lights);
-                view.has_finished = has_finished;
-                hud.set_race_view(Some(view.clone()));
-                (view.lights, view.is_beside_left, view.is_beside_right) = (Lights::None, false, false);
-                bare.set_race_view(Some(view));
-                let shown = hud.quads(&driving(), Phase::Running, 60.0, size);
-                let without = bare.quads(&driving(), Phase::Running, 60.0, size);
-                assert!(shown.len() > without.len());
-                for quad in &shown {
-                    assert!(is_fine(quad, size));
-                }
-                // What came with the lights and the arrows meets nothing that was there before.
-                for quad in shown.iter().filter(|quad| !without.iter().any(|other| is_same(quad, other))) {
-                    for other in &without {
-                        assert!(!meet(quad, other), "{size:?} {lights:?} {quad:?} {other:?}");
+    for share in SHARES {
+        for size in WINDOWS {
+            if size.0 < 64 || size.1 < 64 {
+                continue;
+            }
+            for lights in ALL_LIGHTS {
+                for has_finished in [false, true] {
+                    let mut hud = in_a_race(lights);
+                    hud.set_notice(None);
+                    let mut bare = in_a_race(Lights::None);
+                    bare.set_notice(None);
+                    hud.set_size(share);
+                    bare.set_size(share);
+                    let mut view = running(lights);
+                    view.has_finished = has_finished;
+                    hud.set_race_view(Some(view.clone()));
+                    (view.lights, view.is_beside_left, view.is_beside_right) = (Lights::None, false, false);
+                    bare.set_race_view(Some(view));
+                    let shown = hud.quads(&driving(), Phase::Running, 60.0, size);
+                    let without = bare.quads(&driving(), Phase::Running, 60.0, size);
+                    assert!(shown.len() > without.len());
+                    for quad in &shown {
+                        assert!(is_fine(quad, size));
+                    }
+                    // What came with the lights and the arrows meets nothing that was there before.
+                    for quad in shown.iter().filter(|quad| !without.iter().any(|other| is_same(quad, other))) {
+                        for other in &without {
+                            assert!(!meet(quad, other), "{size:?} {lights:?} {quad:?} {other:?}");
+                        }
                     }
                 }
             }
@@ -1441,7 +1466,12 @@ fn on_the_radar(radar: Radar, size: (u32, u32)) -> Vec<Quad> {
 
 /// The same with or without a mirror, whose frame comes first.
 fn beside_the_mirror(radar: Radar, has_mirror: bool, size: (u32, u32)) -> Vec<Quad> {
+    beside_the_mirror_at(1.0, radar, has_mirror, size)
+}
+
+fn beside_the_mirror_at(share: f64, radar: Radar, has_mirror: bool, size: (u32, u32)) -> Vec<Quad> {
     let mut hud = Hud::new(&car(), WHITE);
+    hud.set_size(share);
     let count = hud.quads(&driving(), Phase::Running, 60.0, size).len();
     hud.set_mirror(has_mirror);
     hud.set_radar(Some(radar));
@@ -1578,32 +1608,35 @@ fn nothing_leaves_the_disc() {
 /// With all lights, a notice of three lines, the table of a server, and a stalled engine.
 #[test]
 fn only_a_notice_covers_the_front_of_the_radar() {
-    for (size, has_mirror) in usual_windows().flat_map(|size| [(size, false), (size, true)]) {
-        let radar = beside_the_mirror(surrounded(), has_mirror, size);
-        let radar = &radar[radar.iter().filter(|quad| quad.colour == DARK).count()..];
-        let (disc, own) = (&radar[0], &radar[radar.len() - 1]);
-        let whole = Quad::plain(disc.x, disc.y, 2.0 * disc.w, 2.0 * disc.h, INK);
-        // From the front of the player's car on.
-        let rear = Quad::plain(disc.x, own.y, 2.0 * disc.w, disc.y + 2.0 * disc.h - own.y, INK);
-        for lights in [None, Some(Lights::Red(3)), Some(Lights::None)] {
-            for has_notice in [false, true] {
-                let mut hud = full();
-                // There is no ghost where there are other cars.
-                hud.set_race(Race::NONE);
-                hud.set_race_view(lights.map(running));
-                if !has_notice {
-                    hud.set_notice(None);
-                }
-                hud.set_mirror(has_mirror);
-                hud.set_radar(Some(surrounded()));
-                let mut snapshot = driving();
-                snapshot.is_stalled = true;
-                let shown = hud.quads(&snapshot, Phase::Running, 60.0, size);
-                let frame = if hud.mirror(size).is_some() { 4 } else { 0 };
-                assert!(is_same(&shown[frame], disc));
-                for quad in &shown[frame + radar.len()..] {
-                    assert!(!meet(quad, &rear), "{size:?} {has_mirror} {lights:?} {has_notice} {quad:?} {rear:?}");
-                    assert!(has_notice || !meet(quad, &whole), "{size:?} {quad:?} {whole:?}");
+    for share in SHARES {
+        for (size, has_mirror) in usual_windows().flat_map(|size| [(size, false), (size, true)]) {
+            let radar = beside_the_mirror_at(share, surrounded(), has_mirror, size);
+            let radar = &radar[radar.iter().filter(|quad| quad.colour == DARK).count()..];
+            let (disc, own) = (&radar[0], &radar[radar.len() - 1]);
+            let whole = Quad::plain(disc.x, disc.y, 2.0 * disc.w, 2.0 * disc.h, INK);
+            // From the front of the player's car on.
+            let rear = Quad::plain(disc.x, own.y, 2.0 * disc.w, disc.y + 2.0 * disc.h - own.y, INK);
+            for lights in [None, Some(Lights::Red(3)), Some(Lights::None)] {
+                for has_notice in [false, true] {
+                    let mut hud = full();
+                    // There is no ghost where there are other cars.
+                    hud.set_race(Race::NONE);
+                    hud.set_race_view(lights.map(running));
+                    if !has_notice {
+                        hud.set_notice(None);
+                    }
+                    hud.set_mirror(has_mirror);
+                    hud.set_size(share);
+                    hud.set_radar(Some(surrounded()));
+                    let mut snapshot = driving();
+                    snapshot.is_stalled = true;
+                    let shown = hud.quads(&snapshot, Phase::Running, 60.0, size);
+                    let frame = if hud.mirror(size).is_some() { 4 } else { 0 };
+                    assert!(is_same(&shown[frame], disc));
+                    for quad in &shown[frame + radar.len()..] {
+                        assert!(!meet(quad, &rear), "{size:?} {has_mirror} {lights:?} {has_notice} {quad:?} {rear:?}");
+                        assert!(has_notice || !meet(quad, &whole), "{size:?} {quad:?} {whole:?}");
+                    }
                 }
             }
         }
@@ -1674,24 +1707,27 @@ fn the_mirror_makes_room() {
 /// In a race and on a server, with a notice, names everywhere, a radar and a stalled engine.
 #[test]
 fn nothing_covers_the_mirror() {
-    for size in usual_windows() {
-        for is_race in [false, true] {
-            for is_stalled in [false, true] {
-                let mut hud = if is_race { in_a_race(Lights::None) } else { full() };
-                hud.set_race(Race::NONE);
-                hud.set_radar(Some(surrounded()));
-                hud.set_tags((0..400).map(|i| tag((i % 20 * size.0 / 20) as f64, (i / 20 * size.1 / 20) as f64, 1.0)).collect());
-                hud.set_mirror(true);
-                let Some(image) = image_of(&hud, size) else { continue };
-                let mut snapshot = driving();
-                snapshot.is_stalled = is_stalled;
-                let shown = hud.quads(&snapshot, Phase::Running, 60.0, size);
-                let edges: Vec<&Quad> = shown.iter().filter(|quad| touch(quad, &image)).collect();
-                assert!(shown.iter().all(|quad| is_fine(quad, size) && !meet(quad, &image)), "{size:?} {is_race}");
-                assert!(edges.len() == 4, "{size:?} {}", edges.len());
-                for edge in edges {
-                    let others = shown.iter().filter(|quad| !is_same(quad, edge));
-                    assert!(others.filter(|quad| meet(quad, edge)).count() == 0, "{size:?} {edge:?}");
+    for share in SHARES {
+        for size in usual_windows() {
+            for is_race in [false, true] {
+                for is_stalled in [false, true] {
+                    let mut hud = if is_race { in_a_race(Lights::None) } else { full() };
+                    hud.set_race(Race::NONE);
+                    hud.set_radar(Some(surrounded()));
+                    hud.set_tags((0..400).map(|i| tag((i % 20 * size.0 / 20) as f64, (i / 20 * size.1 / 20) as f64, 1.0)).collect());
+                    hud.set_mirror(true);
+                    hud.set_size(share);
+                    let Some(image) = image_of(&hud, size) else { continue };
+                    let mut snapshot = driving();
+                    snapshot.is_stalled = is_stalled;
+                    let shown = hud.quads(&snapshot, Phase::Running, 60.0, size);
+                    let edges: Vec<&Quad> = shown.iter().filter(|quad| touch(quad, &image)).collect();
+                    assert!(shown.iter().all(|quad| is_fine(quad, size) && !meet(quad, &image)), "{size:?} {is_race}");
+                    assert!(edges.len() == 4, "{size:?} {}", edges.len());
+                    for edge in edges {
+                        let others = shown.iter().filter(|quad| !is_same(quad, edge));
+                        assert!(others.filter(|quad| meet(quad, edge)).count() == 0, "{size:?} {edge:?}");
+                    }
                 }
             }
         }
@@ -2073,6 +2109,11 @@ fn practising(stage: PracticeStage, failure: Option<&'static str>) -> Hud {
         best: Some(passage(7_000, 84.0)),
         last,
         own: Some(ControlInput { steering: 0.5, brake: 1.0, ..ControlInput::NONE }),
+        goal: Some(String::from("TOO SLOW IN BETWEEN, GOAL 10 OF 12")),
+        piece: Some((0.95, 0.1)),
+        corners: ["Kanzel", "Heimkehr", "Sägewerk", "Weiher", "Försterei"].map(String::from).into(),
+        headline: failure.map(|_| String::from("Kanzel, then Heimkehr")),
+        words: Some(String::from("Slowest so far, but the quickest at the end: braked 143 m earlier and 27 km/h slower in the corner than in attempt 12. 11 km/h short of the goal")),
         attempts: std::iter::once(last).chain((1..10).rev().map(attempt)).collect(),
     }));
     hud
@@ -2081,20 +2122,23 @@ fn practising(stage: PracticeStage, failure: Option<&'static str>) -> Hud {
 /// A notice too stays clear of all that belongs to an exercise, and that of the map.
 #[test]
 fn an_exercise_covers_nothing() {
-    for size in usual_windows() {
-        for stage in STAGES {
-            for failure in [None, Some("Simulation failed")] {
-                let mut hud = practising(stage, failure);
-                let with = hud.quads(&driving(), Phase::Running, 60.0, size);
-                hud.set_notice(None);
-                let all = hud.quads(&driving(), Phase::Running, 60.0, size);
-                let practice = hud.practice.take();
-                let others = hud.quads(&driving(), Phase::Running, 60.0, size);
-                assert!(with.len() > all.len() && all.len() > others.len() + 100);
-                assert!(!with[all.len()..].iter().any(|a| all.iter().any(|b| meet(a, b))), "{size:?} {practice:?}");
-                let is_same = |a: &Quad, b: &Quad| (a.x, a.y, a.w, a.h, a.u0, a.v0) == (b.x, b.y, b.w, b.h, b.u0, b.v0);
-                let own: Vec<&Quad> = all.iter().filter(|quad| !others.iter().any(|other| is_same(quad, other))).collect();
-                assert!(!own.iter().any(|a| others.iter().any(|b| meet(a, b))), "{size:?} {practice:?}");
+    for share in SHARES {
+        for size in usual_windows() {
+            for stage in STAGES {
+                for failure in [None, Some("Simulation failed")] {
+                    let mut hud = practising(stage, failure);
+                    hud.set_size(share);
+                    let with = hud.quads(&driving(), Phase::Running, 60.0, size);
+                    hud.set_notice(None);
+                    let all = hud.quads(&driving(), Phase::Running, 60.0, size);
+                    let practice = hud.practice.take();
+                    let others = hud.quads(&driving(), Phase::Running, 60.0, size);
+                    assert!(with.len() > all.len() && all.len() > others.len() + 100);
+                    assert!(!with[all.len()..].iter().any(|a| all.iter().any(|b| meet(a, b))), "{share} {size:?} {practice:?}");
+                    let is_same = |a: &Quad, b: &Quad| (a.x, a.y, a.w, a.h, a.u0, a.v0) == (b.x, b.y, b.w, b.h, b.u0, b.v0);
+                    let own: Vec<&Quad> = all.iter().filter(|quad| !others.iter().any(|other| is_same(quad, other))).collect();
+                    assert!(!own.iter().any(|a| others.iter().any(|b| meet(a, b))), "{share} {size:?} {practice:?}");
+                }
             }
         }
     }
@@ -2120,4 +2164,407 @@ fn an_attempt_is_told_apart_from_the_best_before_it() {
     assert!(signs(PracticeStage::Over, Some("Too slow"), b'-') == 0);
     assert!(signs(STAGES[2], None, b'-') == 0 && signs(STAGES[2], None, b'+') == 0);
     assert!(braked_text(Braked::Never) == "-" && braked_text(Braked::After(84.4)) == "84 m");
+}
+
+/// Whether something of the display is in this part of a window of 1920x1080, by its left, top, right and bottom.
+fn has_something_in(quads: &[Quad], [left, top, right, bottom]: [f32; 4]) -> bool {
+    let area = Quad::plain(left, top, right - left, bottom - top, INK);
+    quads.iter().any(|quad| meet(quad, &area))
+}
+
+/// Each switch takes away its own part, whose place stays empty, and nothing else.
+#[test]
+fn a_part_that_is_off_leaves_its_place_empty() {
+    let times = [24.0, 24.0, 324.0, 244.0];
+    let gap = [800.0, 24.0, 1120.0, 110.0];
+    let map = [1600.0, 62.0, 1896.0, 340.0];
+    let speed = [1524.0, 868.0, 1896.0, 1056.0];
+    let tyres = [24.0, 868.0, 396.0, 1056.0];
+    let table = [24.0, 330.0, 324.0, 642.0];
+    let areas = [times, gap, map, speed, tyres, table];
+    let all = Parts::ALL;
+    let without = [
+        Parts { has_times: false, ..all },
+        Parts { has_gap: false, ..all },
+        Parts { has_map: false, ..all },
+        Parts { has_speed: false, ..all },
+        Parts { has_tyres: false, ..all },
+        Parts { has_table: false, ..all },
+    ];
+    for is_race in [false, true] {
+        let mut hud = if is_race { in_a_race(Lights::None) } else { full() };
+        hud.set_notice(None);
+        let whole = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        for i in 0..without.len() {
+            hud.set_parts(without[i]);
+            let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+            // There is no ghost in a race.
+            let is_there = i != 1 || !is_race;
+            assert!(has_something_in(&whole, areas[i]) == is_there && !has_something_in(&shown, areas[i]), "{i} {is_race}");
+            // The rest is as it was.
+            assert!(shown.iter().all(|quad| whole.iter().any(|other| is_same(quad, other))));
+            let gone = whole.iter().filter(|quad| !shown.iter().any(|other| is_same(quad, other)));
+            let is_own = |quad: &Quad| (0..areas.len()).all(|j| j == i || !has_something_in(&[*quad], areas[j]));
+            assert!(gone.into_iter().all(is_own), "{i} {is_race}");
+        }
+    }
+}
+
+const NO_PARTS: Parts = Parts { has_times: false, has_gap: false, has_map: false, has_speed: false, has_tyres: false, has_table: false };
+
+/// Flags, notices, the starting lights and a stalled engine stay, and so do an exercise's times.
+#[test]
+fn what_the_driver_must_not_miss_is_always_there() {
+    let count = |hud: &mut Hud, snapshot: &Snapshot| {
+        hud.set_parts(NO_PARTS);
+        hud.set_style(&Style { is_mph: false, has_frame_rate: false, throttle: String::from("W") });
+        hud.quads(snapshot, Phase::Running, 60.0, FULL_HD).len()
+    };
+    let mut hud = Hud::new(&car(), WHITE);
+    assert!(count(&mut hud, &driving()) == 0);
+    let mut stalled = driving();
+    stalled.is_stalled = true;
+    assert!(count(&mut hud, &stalled) > 10);
+    hud.set_notice(Some(String::from(LONG)));
+    assert!(count(&mut hud, &driving()) > 10);
+    hud.set_banner(flag(BannerKind::Yellow, "Yellow: car in 300 m"));
+    assert!(count(&mut hud, &driving()) > 10);
+    let mut hud = Hud::new(&car(), WHITE);
+    let mut view = running(Lights::Red(3));
+    (view.is_beside_left, view.is_beside_right) = (false, false);
+    hud.set_race_view(Some(view.clone()));
+    let lights = count(&mut hud, &driving());
+    assert!(lights >= LAMPS as usize);
+    view.is_see_through = true;
+    hud.set_race_view(Some(view));
+    assert!(count(&mut hud, &driving()) > lights + 10);
+    for stage in STAGES {
+        assert!(has_something_in(&{ let mut hud = practising(stage, None); count(&mut hud, &driving()); hud.quads(&driving(), Phase::Running, 60.0, FULL_HD) }, [24.0, 24.0, 324.0, 110.0]));
+    }
+}
+
+/// Without the gap to the ghost, its place is free for the mirror.
+#[test]
+fn the_mirror_takes_the_place_of_a_gap_that_is_off() {
+    let mut hud = full();
+    hud.set_mirror(true);
+    assert!(hud.mirror(FULL_HD).is_none());
+    hud.set_parts(Parts { has_gap: false, ..Parts::ALL });
+    assert!(hud.mirror(FULL_HD).is_some());
+}
+
+/// All sizes stay in the window, whatever the number, and the display is as large as it says.
+#[test]
+fn the_display_has_the_size_that_is_set() {
+    // The panel at the bottom right is 372 wide, with 24 beside it.
+    for (share, really) in [(1.0, 1.0), (0.6, 0.6), (1.25, 1.25), (0.0, 0.6), (9.0, 1.25), (f64::NAN, 1.0), (f64::INFINITY, 1.0)] {
+        let mut hud = full();
+        hud.set_size(share);
+        hud.set_mirror(true);
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        let panel = |by: f32| has_something_in(&shown, [1920.0 - 396.0 * really as f32 + by - 1.0, 1000.0, 1920.0 - 396.0 * really as f32 + by, 1010.0]);
+        assert!(panel(3.0) && !panel(-3.0), "{share}");
+        for size in WINDOWS {
+            for quad in &hud.quads(&driving(), Phase::Running, 60.0, size) {
+                assert!(is_fine(quad, size), "{share} {size:?}");
+            }
+        }
+    }
+    // Pages and viewers have their own.
+    let (mut large, usual) = (full(), full());
+    large.set_size(1.25);
+    assert!(large.notice(FULL_HD).1 == usual.notice(FULL_HD).1);
+}
+
+/// All seven at one spot.
+fn all_at(across: f64, down: f64, size: f64) -> Layout {
+    Layout { spots: [Some(Spot { across, down, size }); PARTS] }
+}
+
+/// With each part that there is, and all of them in the window.
+fn crowded(is_race: bool) -> Hud {
+    let mut hud = if is_race { in_a_race(Lights::Red(3)) } else { full() };
+    hud.set_mirror(true);
+    hud.set_radar(Some(surrounded()));
+    hud
+}
+
+/// It keeps the margins in the corners, in the middle, and with what no file should have.
+#[test]
+fn a_part_never_leaves_the_window_wherever_it_is_put() {
+    let ends = [0.0, 50.0, 100.0];
+    let mut layouts: Vec<Layout> = ends.iter().flat_map(|x| ends.map(|y| all_at(*x, y, 150.0))).collect();
+    layouts.extend([(100.0, 100.0, 60.0), (-1e300, 1e300, 1e300), (f64::NAN, 0.0, 100.0), (0.0, f64::INFINITY, 100.0), (1.0, 1.0, f64::NAN)].map(|(x, y, size)| all_at(x, y, size)));
+    for (i, layout) in layouts.into_iter().enumerate() {
+        let mut huds = [crowded(false), crowded(true), practising(STAGES[i % 4], None)];
+        for hud in &mut huds {
+            hud.set_layout(layout);
+            hud.set_size(SHARES[i % 3]);
+            for size in WINDOWS {
+                let (width, height) = (size.0 as f64, size.1 as f64);
+                for part in Part::ALL {
+                    let area = hud.area_of(part, size);
+                    // To the margins, on whole pixels.
+                    let margin = 24.0 * hud.window(size).1 - 0.501;
+                    let is_inside = area.x >= margin && area.y >= margin && area.x + area.w <= width - margin && area.y + area.h <= height - margin;
+                    assert!(is_inside, "{part:?} {size:?} {area:?}");
+                }
+                if let Some(image) = image_of(hud, size) {
+                    assert!(is_fine(&image, size), "{size:?} {image:?}");
+                }
+                let shown = hud.quads(&driving(), Phase::Running, 60.0, size);
+                assert!(shown.iter().chain(&hud.arrangement(&Part::ALL, &driving(), size)).all(|quad| is_fine(quad, size)), "{size:?}");
+            }
+        }
+    }
+}
+
+/// What a part draws is where the page says that it is, wherever that may be. The times are left out: their strip isn't
+/// always there.
+#[test]
+fn each_part_is_where_it_was_put() {
+    for (across, down, percent) in [(0.0, 100.0, 100.0), (37.5, 62.5, 150.0), (100.0, 0.0, 60.0)] {
+        let mut hud = crowded(false);
+        hud.set_race(Race::NONE);
+        hud.set_parts(NO_PARTS);
+        hud.set_mirror(false);
+        hud.set_radar(None);
+        hud.set_style(&Style { is_mph: false, has_frame_rate: false, throttle: String::from("W") });
+        hud.set_notice(None);
+        hud.set_layout(all_at(across, down, percent));
+        for (part, parts) in [
+            (Part::Map, Parts { has_map: true, ..NO_PARTS }),
+            (Part::Speed, Parts { has_speed: true, ..NO_PARTS }),
+            (Part::Tyres, Parts { has_tyres: true, ..NO_PARTS }),
+            (Part::Table, Parts { has_table: true, ..NO_PARTS }),
+            (Part::Radar, NO_PARTS),
+            (Part::Mirror, NO_PARTS),
+        ] {
+            hud.set_parts(parts);
+            hud.set_radar(if part == Part::Radar { Some(surrounded()) } else { None });
+            hud.set_mirror(part == Part::Mirror);
+            let area = hud.area_of(part, FULL_HD);
+            let (left, top, right, bottom) = (area.x as f32, area.y as f32, (area.x + area.w) as f32, (area.y + area.h) as f32);
+            let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+            let edge = |from: fn(&Quad) -> f32, least: fn(f32, f32) -> f32| shown.iter().map(from).reduce(least).unwrap();
+            let edges = [
+                edge(|quad| quad.x, f32::min) - left,
+                edge(|quad| quad.y, f32::min) - top,
+                edge(|quad| quad.x + quad.w, f32::max) - right,
+                edge(|quad| quad.y + quad.h, f32::max) - bottom,
+            ];
+            assert!(edges.iter().all(|by| by.abs() <= 2.0), "{part:?} {edges:?}");
+        }
+    }
+}
+
+/// Whoever opens the page and changes nothing keeps their display. One that is taken as it is stays where it is.
+#[test]
+fn a_part_that_is_put_where_it_is_does_not_move() {
+    for size in [(1280, 720), FULL_HD, (3440, 1440)] {
+        let mut hud = crowded(false);
+        for part in Part::ALL {
+            hud.set_layout(Layout::USUAL);
+            let (before, spot) = (hud.area_of(part, size), hud.spot_of(part, size));
+            let mut layout = Layout::USUAL;
+            layout.spots[part.index()] = Some(spot);
+            hud.set_layout(layout);
+            let after = hud.area_of(part, size);
+            // To a tenth of a percent of the room. The radar is smaller below the mirror, and grows around its middle.
+            let by = 0.0006 * size.0 as f64 + 1.0;
+            let middle = |from: f64, length: f64| from + 0.5 * length;
+            assert!(near(middle(before.x, before.w), middle(after.x, after.w), by), "{part:?} {size:?}");
+            assert!(part == Part::Radar || near(before.y, after.y, by) && near(before.w, after.w, 1.0), "{part:?} {size:?} {before:?} {after:?}");
+        }
+    }
+}
+
+/// Flags, lights and the rest come after all that the driver can move, and look the same as without it.
+#[test]
+fn nothing_that_was_moved_covers_what_is_fixed() {
+    for is_race in [false, true] {
+        let mut hud = crowded(is_race);
+        hud.set_banner(flag(BannerKind::Yellow, "Yellow: car in 300 m"));
+        hud.set_layout(all_at(50.0, 0.0, 150.0));
+        let mut stalled = driving();
+        stalled.is_stalled = true;
+        let all = hud.quads(&stalled, Phase::Running, 60.0, FULL_HD);
+        hud.set_parts(Parts { has_gap: true, ..NO_PARTS });
+        // Without a radar there would be arrows, and one without cars isn't seen.
+        hud.set_radar(Some(quiet(Vec::new())));
+        hud.set_mirror(false);
+        let fixed = hud.quads(&stalled, Phase::Running, 60.0, FULL_HD);
+        assert!(fixed.len() > 40 && all.len() > fixed.len() + 100);
+        assert!(all[all.len() - fixed.len()..].iter().zip(&fixed).all(|(a, b)| is_same(a, b)), "{is_race}");
+    }
+}
+
+/// A place that the mirror or the radar has left is free for the others, and a moved mirror is always there.
+#[test]
+fn the_middle_closes_up_behind_the_mirror_and_the_radar() {
+    let away = Some(Spot { across: 0.0, down: 60.0, size: 100.0 });
+    // Where the notice begins, and the radar.
+    let look = |mirror: Option<Spot>, radar: Option<Spot>| {
+        let mut hud = Hud::new(&car(), WHITE);
+        hud.set_parts(NO_PARTS);
+        hud.set_style(&Style { is_mph: false, has_frame_rate: false, throttle: String::from("W") });
+        hud.set_mirror(true);
+        hud.set_radar(Some(surrounded()));
+        let mut layout = Layout::USUAL;
+        layout.spots[Part::Mirror.index()] = mirror;
+        layout.spots[Part::Radar.index()] = radar;
+        hud.set_layout(layout);
+        let bare = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len();
+        hud.set_notice(Some(String::from("A word")));
+        let shown = hud.quads(&driving(), Phase::Running, 60.0, FULL_HD);
+        let mut stalled = driving();
+        stalled.is_stalled = true;
+        hud.set_notice(None);
+        let message = hud.quads(&stalled, Phase::Running, 60.0, FULL_HD)[bare].y;
+        (shown[bare].y, hud.area_of(Part::Radar, FULL_HD), message)
+    };
+    let (usual, moved_mirror, moved_radar, both) = (look(None, None), look(away, None), look(None, away), look(away, away));
+    // Below the mirror, which ends at 154, or at the margin.
+    assert!([usual.0, moved_mirror.0, moved_radar.0, both.0] == [162.0, 24.0, 162.0, 24.0]);
+    // The radar is smaller below the mirror, and as large as without one if either has moved.
+    assert!([usual.1.w, moved_mirror.1.w, moved_radar.1.w, both.1.w] == [238.0, 300.0, 300.0, 300.0]);
+    assert!([usual.1.y, moved_mirror.1.y] == [162.0, 100.0]);
+    // What stops the driver is below both, or below what is left.
+    assert!(usual.2 > 400.0 && moved_mirror.2 > 400.0 && moved_radar.2 < 200.0 && both.2 < 200.0);
+    // Neither the gap to the ghost nor the lights hide it any more.
+    for is_race in [false, true] {
+        let mut hud = crowded(is_race);
+        assert!(hud.mirror(FULL_HD).is_none());
+        let mut layout = Layout::USUAL;
+        layout.spots[Part::Mirror.index()] = Some(Spot { across: 100.0, down: 100.0, size: 150.0 });
+        hud.set_layout(layout);
+        // With its frame it is 780 by 195.
+        assert!(hud.mirror(FULL_HD) == Some([1920 - 24 - 780 + 5, 1080 - 24 - 195 + 5, 770, 185]));
+        // Names stay clear of it there.
+        hud.set_tags(vec![tag(1500.0, 950.0, 1.0)]);
+        assert!(hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len() == { hud.set_tags(Vec::new()); hud.quads(&driving(), Phase::Running, 60.0, FULL_HD).len() });
+        hud.set_mirror(false);
+        assert!(hud.mirror(FULL_HD).is_none());
+    }
+}
+
+/// The list grows upwards at the bottom, and the times stay where they are when a lap is done.
+#[test]
+fn parts_that_grow_stay_inside() {
+    let mut hud = full();
+    hud.set_layout(all_at(0.0, 100.0, 100.0));
+    let heights = [2, 12, 40].map(|count| {
+        hud.set_table(Some(crowd(count)));
+        let area = hud.area_of(Part::Table, FULL_HD);
+        assert!(area.y + area.h == 1056.0);
+        area.h
+    });
+    assert!(heights[0] < heights[1] && heights[1] == heights[2]);
+    let mut hud = Hud::new(&car(), WHITE);
+    hud.set_layout(all_at(0.0, 100.0, 100.0));
+    let mut place = |ticks: u64, last: Option<u64>| {
+        hud.set_laps(Some(timed(ticks, last, last)), None);
+        (hud.finished.is_some(), hud.area_of(Part::Times, FULL_HD))
+    };
+    let (before, after) = (place(100_000, None), place(10, Some(100_100)));
+    assert!(!before.0 && after.0 && before.1 == after.1);
+}
+
+#[test]
+fn a_pulled_part_snaps_to_the_margins_and_to_the_middle() {
+    let hud = full();
+    let spot = |x: f64, y: f64, snaps: bool| hud.spot_under(Part::Speed, (0.0, 0.0), (x, y), 100.0, snaps, FULL_HD);
+    // 372 by 188: it begins between 24 and 1524, and between 24 and 868. The middle is at 774 and 446.
+    let at = |across: f64, down: f64| Spot { across, down, size: 100.0 };
+    assert!(spot(31.0, 861.0, true) == at(0.0, 100.0) && spot(781.0, 439.0, true) == at(50.0, 50.0));
+    assert!(spot(33.0, 859.0, true) == at(0.6, 98.9) && spot(31.0, 861.0, false) == at(0.5, 99.2));
+    assert!(spot(-1e300, 1e300, true) == at(0.0, 100.0) && spot(f64::NAN, f64::INFINITY, true) == at(0.0, 0.0));
+}
+
+/// The smallest one that is there, and what covers what.
+#[test]
+fn parts_are_told_apart_where_they_overlap() {
+    let mut hud = crowded(false);
+    let all = &Part::ALL;
+    for size in [(1280, 720), FULL_HD, (3440, 1440)] {
+        assert!(Part::ALL.iter().all(|part| hud.covering(all, *part, size).is_none()));
+    }
+    assert!(hud.part_at(all, 1710.0, 950.0, FULL_HD) == Some(Part::Speed) && hud.part_at(all, 960.0, 800.0, FULL_HD).is_none());
+    let mut layout = Layout::USUAL;
+    // Over the speed.
+    layout.spots[Part::Mirror.index()] = Some(Spot { across: 100.0, down: 100.0, size: 150.0 });
+    hud.set_layout(layout);
+    assert!(hud.part_at(all, 1710.0, 950.0, FULL_HD) == Some(Part::Speed) && hud.part_at(all, 1300.0, 950.0, FULL_HD) == Some(Part::Mirror));
+    for part in [Part::Speed, Part::Mirror] {
+        assert!(hud.covering(all, part, FULL_HD) == Some((Part::Speed, Part::Mirror)));
+    }
+    assert!(hud.covering(&[Part::Speed, Part::Map], Part::Speed, FULL_HD).is_none());
+}
+
+/// The part that is moved is drawn over the page, and no longer below it. One without anything to show has its name.
+#[test]
+fn the_arranged_part_is_on_top() {
+    let mut hud = full();
+    let has_speed = |quads: &[Quad]| has_something_in(quads, [1600.0, 900.0, 1800.0, 1000.0]);
+    let amber = |quads: &[Quad]| quads.iter().filter(|quad| quad.colour == AMBER && quad.h == 3.0).count();
+    assert!(has_speed(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD)));
+    assert!(!has_speed(&hud.arrangement(&Part::ALL, &driving(), FULL_HD)));
+    let arranged = Arranged { parts: &Part::ALL, chosen: Part::Speed, has_mirror: true, is_bare: false };
+    hud.set_arranged(Some(arranged));
+    assert!(!has_speed(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD)));
+    let shown = hud.arrangement(&Part::ALL, &driving(), FULL_HD);
+    assert!(has_speed(&shown) && amber(&shown) == 2);
+    let name = [100.0, 440.0, 250.0, 500.0];
+    assert!(!has_something_in(&shown, name));
+    hud.set_table(None);
+    assert!(has_something_in(&hud.arrangement(&Part::ALL, &driving(), FULL_HD), name));
+    // Without other cars there is no mirror, but the radar keeps clear of its frame.
+    let (mirror, radar) = (hud.area_of(Part::Mirror, FULL_HD), hud.area_of(Part::Radar, FULL_HD));
+    assert!(mirror.y + mirror.h <= radar.y);
+    // The radar has made-up cars, also with nobody there, but only if it is on and the page has it.
+    let has_radar = |hud: &Hud| has_something_in(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD), [900.0, 200.0, 1000.0, 300.0]);
+    assert!(!has_radar(&hud));
+    hud.set_radar(Some(quiet(Vec::new())));
+    assert!(has_radar(&hud));
+    hud.set_arranged(Some(Arranged { parts: &[Part::Speed], ..arranged }));
+    assert!(!has_radar(&hud));
+    // Whoever wants no mirror has the radar where it is while driving.
+    hud.set_arranged(Some(Arranged { has_mirror: false, ..arranged }));
+    assert!(hud.area_of(Part::Radar, FULL_HD).y == 100.0);
+    // Viewers have no display, so each part has its name.
+    let map = [1700.0, 180.0, 1800.0, 230.0];
+    let count = |hud: &Hud| hud.arrangement(&[Part::Map], &driving(), FULL_HD).iter().filter(|quad| has_something_in(&[**quad], map)).count();
+    let without = count(&hud);
+    hud.set_arranged(Some(Arranged { is_bare: true, ..arranged }));
+    assert!(without == 0 && count(&hud) > 0);
+}
+
+/// The texts of the review's picture stay inside, and off the line and each other as long as there is room.
+#[test]
+fn a_sketch_keeps_its_place() {
+    let hud = full();
+    let stretch = |name: &str, to: f64, lost: Option<f64>| SketchStretch { name: String::from(name), to, lost, detail: String::from("104 km/h, first drive 110 km/h") };
+    let bend: Vec<Vec3> = (0..100).map(|i| (0.02 * i as f64).sin_cos()).map(|(x, y)| vec3(100.0 * x, 100.0 * y, 0.0)).collect();
+    let straight: Vec<Vec3> = (0..100).map(|i| vec3(i as f64, 0.0, 0.0)).collect();
+    let sketch = |line: Vec<Vec3>| Sketch {
+        line,
+        stretches: vec![stretch("Kanzel", 0.4, Some(120.0)), stretch("Heimkehr", 0.8, Some(-40.0)), stretch("After Heimkehr", 1.0, None)],
+        own: Some(0.1),
+        other: Some(0.15),
+        own_text: String::from("You braked after 40 m"),
+        other_text: String::from("First drive, after 60 m"),
+    };
+    let place = canvas::area(1000.0, 60.0, 860.0, 900.0);
+    for line in [bend, straight] {
+        let quads = hud.sketch(&sketch(line.clone()), place, FULL_HD);
+        assert!(quads.len() > 100);
+        for quad in &quads {
+            assert!(quad.x >= 999.9 && quad.x + quad.w <= 1860.1 && quad.y >= 59.9 && quad.y + quad.h <= 960.1, "{quad:?}");
+        }
+        let has = |colour: [f32; 4]| quads.iter().filter(|quad| quad.colour == colour).count() > 10;
+        assert!(has(AMBER) && has(GREEN) && has(QUIET));
+        assert!(hud.sketch(&sketch(line), canvas::area(0.0, 0.0, 200.0, 900.0), FULL_HD).is_empty());
+    }
+    assert!(hud.sketch(&sketch(Vec::new()), place, FULL_HD).is_empty());
+    assert!([lost_text(123.0), lost_text(-40.0), lost_text(-4.0)] == ["+0.12 s", "-0.04 s", "0.00 s"]);
 }

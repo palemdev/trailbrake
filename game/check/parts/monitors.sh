@@ -6,7 +6,7 @@ mkdir -p "$player"
 printf '%s\n' "[display]" "fullscreen = on" "monitors = three" "camera = behind" > "$player/settings.txt"
 # The middle one has 1280x720, so these are the places of `settings`: "Settings" and the switch of traction control.
 mouse=()
-for spot in 3500:1405:370 4000:1945:195; do
+for spot in 3500:1405:520 4000:1945:195; do
     IFS=: read -r at x y <<< "$spot"
     mouse+=("$at point $x $y" "$((at + 20)) point $((x + 10)) $y" "$((at + 40)) click 1 1" "$((at + 60)) click 1 0")
 done

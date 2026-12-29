@@ -32,10 +32,9 @@ game_crates() { # FOLDER FLAG...
         crate=$(basename "$library" .rlib)
         below+=(--extern "${crate#lib}=$library")
     done
-    for entry in tb_backend:backend/tb_backend model:game/model moment:game/moment view:game/view scenery:game/scenery canvas:game/canvas hud:game/hud caption:game/caption \
-        menu:game/menu input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk audio:game/audio session:game/session \
-        store:game/store lap_head:game/laps/head laps:game/laps settings:game/settings setups:game/setups coach:game/coach \
-        weekend:game/weekend content:game/content spectator:game/spectator telling:game/telling pages:game/pages starting:game/starting; do
+    local game_crates_list
+    game_crates_list=$(sed 's/#.*//' game/stock-crates.txt)
+    for entry in tb_backend:backend/tb_backend $game_crates_list; do
         crate=${entry%%:*} source=${entry#*:}
         root=$source/src/stock.rs
         if [ -e "$source/stock.py" ]; then

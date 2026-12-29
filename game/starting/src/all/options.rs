@@ -6,7 +6,7 @@ use content::racing::is_practised;
 use content::tracks::Tracks;
 use session::NewTyres;
 use settings::{Setting, Values};
-use tb_types::{Aids, Graphics, Quality};
+use tb_types::{Aids, Graphics, Quality, Weather};
 
 /// How many cars a race has room for besides the player's.
 const MOST_OPPONENTS: u64 = 11;
@@ -18,6 +18,7 @@ pub const USAGE: &str = "\
 usage: game [OPTION]...
   --track FILE     the track to drive on, whatever the settings say
   --all-tracks     also offer the tracks that aren't finished
+  --weather NAME   dry, damp or rain, for driving alone on a track, whatever the settings say
   --plane          drive on an endless plane instead of a track
   --car FILE       the car to drive, whatever the settings say; F5 reads it again
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
@@ -27,6 +28,7 @@ usage: game [OPTION]...
   --watch N        watch a race of 2 to 12 of the computer's drivers
   --laps N         how many laps a race has, up to 20: 3 if left out
   --strength N     of the opponents, from 0 to 100: 70 if left out
+  --hour H         the time of day from 0 to 24, such as 18.5, whatever the settings say
   --join ADDRESS   drive with others on this server at once: a name or an address, with a colon and the port if that isn't
                    47800
   --broadcast      with --join: show the cars of the others to viewers, without one of your own
@@ -46,7 +48,7 @@ usage: game [OPTION]...
   --scale PERCENT  how large the world is drawn before it fills the image, instead of the player's setting: 50, 60, 70, 80,
                    90 or 100
   --data DIR       the player's folder, for the settings and all else that the game keeps: $XDG_DATA_HOME/trailbrake if
-                   left out
+                   left out. The game also offers the tracks in its folder tracks/
   --recordings DIR where each drive is recorded: recordings in the player's folder if left out
   --content DIR    where cars/, tracks/ and images/ are, for what the options above don't name
   --shaders DIR    where the compiled shaders are
@@ -111,6 +113,8 @@ pub struct Options {
     pub player: Option<String>,
     /// Of images without a window, in pixels.
     pub size: Option<(u32, u32)>,
+    /// The time of day. `None` leaves it to the settings.
+    pub hour: Option<f64>,
     /// For `--measure`: three monitors.
     pub has_three: bool,
     /// The content's folder for the images of the world.
@@ -121,6 +125,10 @@ pub struct Options {
     pub garage: Cars,
     /// The file of the present one. `None` is the plane.
     pub track: Option<String>,
+    /// Only a drive alone on a track can be in the wet. The player may change it on the start screen.
+    pub weather: Weather,
+    /// Of `--weather`. Else the settings say which one the run begins with, if it `may_be_wet`.
+    pub has_weather: bool,
     /// All that this run knows. On the plane, nobody can choose one.
     pub tracks: Tracks,
     pub shaders: String,
@@ -186,11 +194,14 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
         code: None,
         player: None,
         size: None,
+        hour: None,
         has_three: false,
         images: String::new(),
         cars: String::new(),
         garage: Cars::new("", None, Vec::new()),
         track: None,
+        weather: Weather::Dry,
+        has_weather: false,
         tracks: Tracks::new("", None, false),
         shaders: String::from("bazel-bin/backend/shaders"),
         name: String::from("Trailbrake"),
@@ -305,9 +316,9 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
                 wants_plane = true;
                 continue;
             }
-            "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
+            "--track" | "--weather" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
             | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
-            | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--weekend" | "--watch" | "--laps" | "--strength" => {}
+            | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--weekend" | "--watch" | "--laps" | "--strength" | "--hour" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -320,6 +331,10 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
                 track = Some(value);
                 wants_plane = false;
             }
+            "--weather" => match Weather::named(&value) {
+                Some(weather) => (options.weather, options.has_weather) = (weather, true),
+                None => return Err(format!("--weather needs dry, damp or rain, and not {value}")),
+            },
             "--car" => car = Some(value),
             "--compare" => compared.push(value),
             "--content" => content = value,
@@ -353,6 +368,7 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
             }
             "--laps" => laps = within(name, &value, 1, MOST_LAPS)?,
             "--strength" => strength = within(name, &value, 0, 100)?,
+            "--hour" => options.hour = Some(value.parse().ok().filter(|h| (0.0..=24.0).contains(h)).ok_or(format!("--hour needs a number from 0 to 24, not {value}"))?),
             "--stall" => options.stall_ms = number(name, &value)?,
             _ => match Script::named(&value) {
                 Some(script) => options.script = Some(script),
@@ -381,6 +397,9 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
     if options.track.is_none() && options.join.is_some() {
         return Err(String::from("--join needs a track"));
     }
+    if options.weather.is_wet() && !options.may_be_wet() {
+        return Err(String::from("--weather damp and rain are for driving alone on a track"));
+    }
     if options.join.is_none() && options.broadcast || !options.broadcast && options.code.is_some() {
         return Err(String::from("--broadcast goes with --join, and --code with --broadcast"));
     }
@@ -395,6 +414,9 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
         if options.recordings.is_none() {
             options.recordings = options.data.as_ref().map(|folder| format!("{folder}/recordings"));
         }
+    }
+    if let (false, Some(data)) = (wants_plane, &options.data) {
+        options.tracks.add_own(data);
     }
     if options.track.is_none() && options.script.is_some_and(|script| script.follows_track()) {
         return Err(String::from("this script needs a track"));
@@ -416,6 +438,16 @@ pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, Stri
 }
 
 impl Options {
+    /// On the start screen, from where one also gets into races.
+    pub fn may_choose_weather(&self) -> bool {
+        self.track.is_some() && !self.demo
+    }
+
+    /// Whether this is a drive alone on a track.
+    pub fn may_be_wet(&self) -> bool {
+        self.track.is_some() && self.race.is_none() && self.join.is_none()
+    }
+
     /// The track from now on, by its number in `tracks`.
     pub fn set_track(&mut self, number: usize) {
         let path = String::from(self.tracks.path(number));

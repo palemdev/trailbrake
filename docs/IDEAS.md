@@ -9,10 +9,10 @@ Noted on 2026-12-26, in the order that was proposed. Those three were being plan
 1. **Shared best laps and ghosts.** A table for each track and car, and the ghost of somebody just ahead to race against.
    - A server could drive each lap again and refuse a made-up time, since the same version gives the same result from the same inputs. But a kept lap holds the car's path and not its inputs ([M2-TIME-TRIAL.md](M2-TIME-TRIAL.md)), so a lap that is sent in would need its recording too.
    - It needs a service that always runs, and rules for names, personal data and what happens to times when the physics changes.
-2. **Championships.** Points over several race weekends, alone or on a server. The weekends themselves are there, alone, by the plan in [RACE-WEEKENDS.md](RACE-WEEKENDS.md), which says what championships need.
+2. **Championships.** Points over several race weekends, alone or on a server. The weekends themselves are there, alone and as qualifying on servers, by the plan in [RACE-WEEKENDS.md](RACE-WEEKENDS.md), which says what championships need.
 3. **Races with several classes.** Faster and slower cars together. The opponents have to learn to pass and to let by, and blue flags matter more.
 4. **Longer races with strategy.** Fuel, pit stops and a choice of tyres. It needs pit lanes, so a new track should leave room for one.
-5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished.
+5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished. Both have a plan: [RAIN.md](RAIN.md), and since 2026-12-28 [DAY-NIGHT.md](DAY-NIGHT.md) for the times of day, without a change to grip.
 
 **Smaller pieces in between:** the GT3 car's wing as a setup value, and downforce that is lost behind another car, which makes following and passing more realistic.
 
@@ -39,14 +39,7 @@ Noted on 2026-12-27. The display shows live values, but nothing shows a whole la
 
 ## The hour after sunset, with headlamps that light the road
 
-Tried on 2026-12-27 with throwaway shaders, and put off by the owner. [GT3-EXTRAS.md](GT3-EXTRAS.md), section 2, has the measurements. By day nobody would see the light of the lamps, so it needs another time of day.
-
-- **It would draw faster than the afternoon,** 1.61 ms instead of 2.25 at the slowest view, and 1.74 with the lamps' light. That is only so if the shader leaves out the sun by a branch. The shadow maps, about 0.5 ms, could go too.
-- **A "Time of day" on the start page,** afternoon or after sunset, and the lamps' light goes with it. Everybody could choose their own, also online, since the physics doesn't know it.
-- **What it needs:** a second set of numbers in `light.rs`; a second mesh for hills and forests in `sky.rs`, which has the afternoon's colours; two lamps in `Light` in `types`, with their places from the car's model; and tail lamps that glow weakly.
-- **Only the lamps of the car in the picture light the road.** Those of four cars took 0.6 ms more. Without shadows of their own, their light goes through cars and fences.
-- **In one trial, faint rings showed in the lamps' light,** where the picture is darkest.
-- **A deep night is much more work:** lamps along the track, lit pits and stands, light of all cars, glare, and a picture that adapts to the dark.
+Tried on 2026-12-27 and put off by the owner that day. They asked for a plan of day and night on 2026-12-28, which has taken in what stood here: [DAY-NIGHT.md](DAY-NIGHT.md). The first measurements are in [GT3-EXTRAS.md](GT3-EXTRAS.md), section 2.
 
 ## Sharp only where the eye looks, in VR
 
@@ -82,6 +75,16 @@ Noted on 2026-12-28, when the owner asked how many people one machine can hold, 
 ## A road that isn't perfectly smooth
 
 Built on 2026-12-29, see [ROAD-BUMPS.md](ROAD-BUMPS.md). Still open: how the opponents race on it, what a tester with a steering wheel says, and a more worn look where it is rougher.
+
+## The game practises on tracks from players by itself
+
+Noted on 2026-12-29, after the track maker in [pull request 6](https://github.com/palemdev/trailbrake/pull/6). The owner doesn't want the track maker in the game for now, and would rather have it as a download of its own. Once the game offers the tracks in the player's folder `tracks` ([pull request 3](https://github.com/palemdev/trailbrake/pull/3), not merged yet), such a program only has to put a finished track there. So it needs no plugin system, and the game runs nobody else's code.
+
+- **What is missing:** opponents race only with a practised line that was made for exactly this track file and this car file. Today only `simlab/lap` makes one, and players don't have that. So a track maker has to bring it along, and after an update that changes a car, a player's track has no opponents in that car.
+- **The idea:** if the line of a player's track is missing or out of date, the game makes it, on a thread of its own, and keeps it among the player's data.
+- **What it needs:** the practising is in `simlab/lap/src/practice.rs`, and would have to move to where the game can use it. The page has to say that the drivers are practising, or that they find no way round.
+- **Not known yet:** how long it takes on a slow PC, and whether it disturbs a drive meanwhile. The track maker's description says up to half a minute for all three cars.
+- **Until then,** a track maker can bring `simlab/lap` along, or the game's download can have it.
 
 ## On Xbox and PS5
 

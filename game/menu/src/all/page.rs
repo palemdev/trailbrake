@@ -25,6 +25,11 @@ pub struct Page {
     pub is_sudden: bool,
     /// What Back does, for its hint. `None` if it does nothing.
     pub back: Option<String>,
+    /// To read beside the page, at the lower right: a heading and facts. In a window without room for it, they come below
+    /// the items.
+    pub card: Vec<Item>,
+    /// Whether the game's sign stands before the title.
+    pub has_sign: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +41,8 @@ pub enum Place {
     Centre,
     /// At the bottom, for a page that shows something else.
     Bar,
+    /// The same, but narrower and for more items: in a wide window, it fits between the gauges also if these are larger.
+    Low,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,7 +55,22 @@ pub struct Item {
     pub second: Option<String>,
     /// Why it can't be used now. It then stays visible and says so.
     pub why_not: Option<String>,
+    pub weight: Weight,
+    /// How a large button stands, such as a best lap, at its right. Empty for nothing.
+    pub state: String,
+    /// It is the player's among others, or what the player has picked, and stands out.
+    pub is_own: bool,
     pub kind: Kind,
+}
+
+/// How much one wants an item. Between two weights, there is a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Weight {
+    /// Only for buttons.
+    Large,
+    Normal,
+    /// What one seldom wants, for buttons too.
+    Quiet,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,7 +97,7 @@ pub enum Kind {
 
 impl Item {
     pub fn new(id: Id, label: &str, kind: Kind) -> Item {
-        Item { id, label: String::from(label), help: String::new(), second: None, why_not: None, kind }
+        Item { id, label: String::from(label), help: String::new(), second: None, why_not: None, weight: Weight::Normal, state: String::new(), is_own: false, kind }
     }
 
     pub fn button(id: Id, label: &str) -> Item {
@@ -96,6 +118,22 @@ impl Item {
 
     pub fn with_help(self, help: &str) -> Item {
         Item { help: String::from(help), ..self }
+    }
+
+    pub fn large(self) -> Item {
+        Item { weight: Weight::Large, ..self }
+    }
+
+    pub fn quiet(self) -> Item {
+        Item { weight: Weight::Quiet, ..self }
+    }
+
+    pub fn with_state(self, state: &str) -> Item {
+        Item { state: String::from(state), ..self }
+    }
+
+    pub fn own(self, is_own: bool) -> Item {
+        Item { is_own, ..self }
     }
 
     /// Whether it can have the focus.

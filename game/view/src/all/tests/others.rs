@@ -42,9 +42,9 @@ fn others_stand_where_they_are_and_change_nothing_else() {
     let eye = eye_of(&picture, &own);
     let bodies: Vec<&Draw> = picture.draws.iter().filter(|draw| draw.mesh == OTHER_BODY).collect();
     assert!(bodies.len() == 2 && is_finite(&picture));
-    // The furthest one first.
-    assert!(are_near(place_of(bodies[0]), vec3(40.0, -3.0, 7.5) - eye, 1e-5));
-    assert!(are_near(place_of(bodies[1]), vec3(20.0, 3.0, 7.5) - eye, 1e-5));
+    // The nearest one first, since it may hide the other.
+    assert!(are_near(place_of(bodies[0]), vec3(20.0, 3.0, 7.5) - eye, 1e-5));
+    assert!(are_near(place_of(bodies[1]), vec3(40.0, -3.0, 7.5) - eye, 1e-5));
     assert!(bodies.iter().all(|draw| draw.tint == WHITE && draw.flags & (Draw::GHOST | Draw::UNSEEN) == 0));
     // Without them, it is the picture from before.
     viewer.set_others([]);
@@ -87,11 +87,12 @@ fn others_throw_shadows_into_the_maps_that_they_reach() {
     let reach = |viewer: &mut Viewer, y: f64| flags(viewer, 0.0, y).unwrap() & near != 0;
     let edge = (0..200).map(|i| 0.1 * i as f64).find(|&y| !reach(&mut viewer, y)).unwrap();
     assert!(edge > 14.0, "{edge}");
-    // Behind the camera, only its shadow is left, and further away nothing.
-    let behind = flags(&mut viewer, -15.0, 0.0).unwrap();
+    // Beside the picture, only its shadow is left. Further away, or if that doesn't fall into the picture either,
+    // nothing is.
+    let behind = flags(&mut viewer, 5.0, 16.0).unwrap();
     assert!(behind & Draw::UNSEEN != 0 && behind & middle != 0);
-    assert!(flags(&mut viewer, -900.0, 0.0).is_none());
-    viewer.set_others([at(&own, -15.0, 0.0)]);
+    assert!(flags(&mut viewer, -900.0, 0.0).is_none() && flags(&mut viewer, -15.0, -10.0).is_none());
+    viewer.set_others([at(&own, 5.0, 16.0)]);
     let picture = look(&mut viewer, &own, 0.0);
     assert!(count(&picture, OTHER_GLASS) == 0 && count(&picture, LAMPS) + count(&picture, DARK_LAMPS) == 0);
 }
@@ -101,19 +102,19 @@ fn others_throw_shadows_into_the_maps_that_they_reach() {
 fn at_the_low_quality_only_the_body_of_others_throws_a_shadow() {
     let (mut viewer, own) = stage();
     let maps = Draw::MAPS[0] | Draw::MAPS[1] | Draw::MAPS[2];
-    let mut drawn = |quality: Quality, x: f64| {
+    let mut drawn = |quality: Quality, x: f64, y: f64| {
         viewer.set_quality(quality);
         viewer.set_others([]);
         let alone = look(&mut viewer, &own, 0.0).draws;
-        viewer.set_others([at(&own, x, 0.0)]);
+        viewer.set_others([at(&own, x, y)]);
         let all = look(&mut viewer, &own, 0.0).draws;
         let throwing = |draws: &[Draw]| draws.iter().filter(|draw| draw.flags & maps != 0).count();
         (all.len() - alone.len(), throwing(&all) - throwing(&alone))
     };
-    // Its body is two parts, one of them the paint. All is seen ahead, and behind there are only shadows.
-    let (usual, low) = (drawn(Quality::Medium, 20.0), drawn(Quality::Low, 20.0));
+    // Its body is two parts, one of them the paint. All is seen ahead, and beside the picture there are only shadows.
+    let (usual, low) = (drawn(Quality::Medium, 20.0, 0.0), drawn(Quality::Low, 20.0, 0.0));
     assert!(usual.0 == low.0 && usual.1 > 5 && low.1 == 2, "{usual:?} {low:?}");
-    let (usual, low) = (drawn(Quality::Medium, -15.0), drawn(Quality::Low, -15.0));
+    let (usual, low) = (drawn(Quality::Medium, 5.0, 16.0), drawn(Quality::Low, 5.0, 16.0));
     assert!(usual.0 > 5 && usual.0 == usual.1 && low == (2, 2), "{usual:?} {low:?}");
 }
 
@@ -199,8 +200,8 @@ fn each_has_its_own_colour() {
         picture.draws.iter().filter(|draw| draw.mesh == mesh).map(|draw| draw.tint).collect()
     };
     let solid = |[red, green, blue]: [f32; 3]| [red, green, blue, 1.0];
-    // The player's, and then the furthest one first.
-    assert!(tints(LIVERY) == [solid([0.78, 0.245, 0.007]), solid(red), solid(BLUE)]);
+    // The player's, and then the nearest one first.
+    assert!(tints(LIVERY) == [solid([0.78, 0.245, 0.007]), solid(BLUE), solid(red)]);
     assert!(tints(BODY_MESH) == [WHITE] && tints(OTHER_BODY) == [WHITE; 2] && tints(DRIVER) == [WHITE; 3]);
     // One that fades in has its colour too.
     viewer.set_others([Other { solid: 0.5, ..at(&own, 20.0, 0.0) }]);
@@ -296,4 +297,66 @@ fn every_zone_of_the_paint_has_its_colour() {
         let of = |first: f32, solid: f32| [first, 0.1 * i as f32, 0.5, solid];
         assert!(tints == [of(0.2, 1.0), of(0.9, 0.5), of(0.9, 1.0)], "{i}: {tints:?}");
     }
+}
+
+/// Marks on the road lie below all that one sees through. Smoke comes from the furthest to the nearest, and what is behind
+/// another car comes before its glass.
+#[test]
+fn smoke_and_marks_are_in_the_right_order() {
+    let (mut viewer, own) = stage();
+    let ahead = at(&own, 20.0, 1.0);
+    let effects = effects::Effects::as_if_braking(&car(), &own, [(1, &ahead.latest)]);
+    viewer.set_effects(&effects);
+    viewer.set_others([ahead]);
+    let dash = crate::Dash { position: own.body.position, forward: FORWARD, normal: UP, heat: 0.0, solid: 0.1 };
+    viewer.set_dashes(vec![dash]);
+    let picture = look(&mut viewer, &own, FRAME);
+    let places = |mesh: Mesh| -> Vec<usize> { (0..picture.draws.len()).filter(|i| picture.draws[*i].mesh == mesh).collect() };
+    let (puffs, marks, glass) = (places(WORLD.puff), places(WORLD.mark), places(OTHER_GLASS)[0]);
+    assert!(puffs.len() > 40 && marks.len() > 20 && marks[marks.len() - 1] < puffs[0].min(glass));
+    // A dash of the line hides all that comes later and lies below it, however faint it is.
+    assert!(marks[marks.len() - 1] < places(WORLD.dash)[0]);
+    assert!(puffs.iter().chain(&marks).all(|i| picture.draws[*i].flags == Draw::GLASS));
+    let far = |i: usize| place_of(&picture.draws[i]).length();
+    assert!(puffs.windows(2).all(|pair| far(pair[0]) >= far(pair[1]) - 1e-4));
+    assert!(puffs.iter().all(|i| (*i < glass) == (far(*i) >= far(glass))));
+}
+
+/// Smoke before the ghost hides it, and smoke behind it doesn't.
+#[test]
+fn a_ghost_stands_in_the_smoke_and_not_before_it() {
+    let (mut viewer, own) = stage();
+    let (ahead, ghost) = (at(&own, 30.0, 1.0), moved(&own, vec3(15.0, 0.0, 0.0)));
+    viewer.set_effects(&effects::Effects::as_if_braking(&car(), &own, [(1, &ahead.latest)]));
+    viewer.set_others([ahead]);
+    viewer.set_ghost(Some(Ghost { car: ghost, solid: 0.5 }));
+    let picture = look(&mut viewer, &own, FRAME);
+    let all = |is: &dyn Fn(&Draw) -> bool| -> Vec<usize> { (0..picture.draws.len()).filter(|i| is(&picture.draws[*i])).collect() };
+    let ghosts = all(&|draw| draw.flags & Draw::GHOST != 0);
+    let puffs = all(&|draw| draw.mesh == WORLD.puff);
+    let far = (ghost.body.position - viewer.eye().unwrap()).length();
+    let is_beyond = |i: &usize| place_of(&picture.draws[*i]).length() >= far;
+    assert!(puffs.iter().any(|i| is_beyond(i)) && !puffs.iter().all(|i| is_beyond(i)));
+    assert!(puffs.iter().all(|i| (*i < ghosts[0]) == is_beyond(i)));
+    // The other car's glass is behind it as well.
+    assert!(all(&|draw| draw.mesh == OTHER_GLASS)[0] < ghosts[0]);
+}
+
+/// A long lens behind many cars has their smoke many deep, and all of it would take too long.
+#[test]
+fn smoke_that_lies_many_deep_has_fewer_and_denser_pieces() {
+    let (mut viewer, own) = stage();
+    let mut drawn = |count: usize| {
+        let others: Vec<Other> = (0..count).map(|i| at(&own, 8.0 + 2.0 * i as f64, 1.0)).collect();
+        let effects = effects::Effects::as_if_braking(&car(), &own, others.iter().enumerate().map(|(i, other)| (i, &other.latest)));
+        viewer.set_effects(&effects);
+        viewer.set_others(others.clone());
+        let picture = look(&mut viewer, &own, FRAME);
+        let puffs = || picture.draws.iter().filter(|draw| draw.mesh == WORLD.puff);
+        let most = |of: fn(&Draw) -> f32| puffs().map(of).fold(0.0, f32::max);
+        (most(|draw| traces::lot(draw.tint[1] as f64) as f32), most(|draw| draw.tint[3]))
+    };
+    let (few, many) = (drawn(0), drawn(11));
+    assert!(few.0 > 0.85 && many.0 < 0.85);
+    assert!(many.1 > few.1 && many.1 <= 1.0);
 }

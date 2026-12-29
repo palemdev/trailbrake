@@ -46,9 +46,18 @@ static void copy_colour(float out[4], const float in[3]) {
     memcpy(out, in, 3 * sizeof *in);
 }
 
+static bool shines_in_the_dark(const TbLight *light) {
+    float sum = light->shine + light->stars + light->pools[0] + light->pools[1] + light->pools[2];
+    for (uint32_t i = 0; i < TB_DARK_CARS; i++) {
+        sum += light->lamps[i];
+    }
+    return sum != 0.0f;
+}
+
 // `place` is the viewer's, from the camera's, and may be null for the same.
 static void block_fill(TbContext *context, TbView view, const TbLight *light, const float place[3]) {
     TbFrameBlock block = {0};
+    context->is_dark[view] = shines_in_the_dark(light);
     // In double, so that no finite float overflows.
     double x = light->sun_direction[0], y = light->sun_direction[1], z = light->sun_direction[2];
     double size = sqrt(x * x + y * y + z * z);
@@ -67,6 +76,18 @@ static void block_fill(TbContext *context, TbView view, const TbLight *light, co
     copy_colour(block.from_below, light->from_below);
     copy_colour(block.trees, light->trees);
     copy_colour(block.eye, light->eye);
+    copy_colour(block.land, light->land);
+    copy_colour(block.clouds, light->clouds);
+    block.wet[0] = light->wetness;
+    block.wet[1] = light->veil;
+    memcpy(block.puddles, light->puddles, sizeof block.puddles);
+    memcpy(block.puddle_depths, light->puddle_depths, sizeof block.puddle_depths);
+    memcpy(block.lamps, light->lamps, sizeof block.lamps);
+    copy_colour(block.pools, light->pools);
+    block.pools[3] = light->shine;
+    copy_colour(block.pool_place, light->pool_place);
+    block.pool_place[3] = light->stars;
+    block.inside[0] = light->inside;
     memcpy(block.maps, light->maps, sizeof block.maps);
     memcpy(block.cars, light->cars, sizeof block.cars);
     for (uint32_t i = 0; i < TB_DARK_CARS; i++) {
@@ -156,7 +177,8 @@ void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, 
             continue;
         }
         if (!bound) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[pipeline]);
+            const VkPipeline dark = tb_gfx.is_dark ? tb_gfx.dark_pipelines[pipeline] : VK_NULL_HANDLE;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dark ? dark : tb_gfx.pipelines[pipeline]);
             bound = true;
         }
         const VkBuffer buffers[] = {mesh->buffer.handle, stream};
@@ -167,13 +189,18 @@ void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, 
     }
 }
 
-// All but the see-through draws.
+// All but the see-through draws, in their order: whoever made the scene knows what hides what.
 static void record_solid(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, const TbDraw *draws, size_t count) {
     const bool have_sheets = tb_gfx.images[TB_IMAGES_SHEET].handle != VK_NULL_HANDLE;
     const uint32_t others = TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH | (have_sheets ? TB_DRAW_LEAVES : 0);
-    tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_MESH, (TbWhich){0, count, others, 0});
-    if (have_sheets) { // after what hides many of them
-        tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_LEAVES, (TbWhich){0, count, others, TB_DRAW_LEAVES});
+    const uint32_t leaves = have_sheets ? TB_DRAW_LEAVES : 0;
+    for (size_t first = 0, end = 0; first < count; first = end) {
+        const uint32_t kind = draws[first].flags & leaves;
+        while (end < count && (draws[end].flags & leaves) == kind) {
+            end++;
+        }
+        tb_gfx_record_draws(cmd, stream, at, draws, kind ? TB_PIPELINE_LEAVES : TB_PIPELINE_MESH,
+                            (TbWhich){first, end, others, kind});
     }
 }
 
@@ -296,6 +323,7 @@ static bool mirror_area(const TbScene *scene, VkExtent2D final, VkExtent2D world
 }
 
 static void view_bind(const TbContext *context, TbView view, const float matrix[16]) {
+    tb_gfx.is_dark = context->is_dark[view];
     vkCmdPushConstants(context->cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 16 * sizeof *matrix, matrix);
     vkCmdBindDescriptorSets(context->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 1, 1,
                             &context->block_sets[view], 0, NULL);

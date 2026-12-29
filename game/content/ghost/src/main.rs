@@ -17,7 +17,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use store::Store;
-use tb_types::{Aids, RawInput, Source, DT};
+use tb_types::{Aids, RawInput, Source, Weather, DT};
 use track::{Centre, Track};
 
 const USAGE: &str = "usage: ghost CONTENT CAR TRACK SHARE FOLDER";
@@ -55,15 +55,15 @@ fn main() -> ExitCode {
 fn drive(content: &str, name: &str, place: &str, share: f64, folder: &str) -> Result<u64, String> {
     let cars = format!("{content}/cars");
     let path = format!("{content}/tracks/{place}");
-    let NewCar { car, number, file, text, info, .. } = files::read_car(&format!("{cars}/{name}.car"), &Models::new(&cars))?;
-    let NewTrack { track, number: number_of_track, .. } = files::read_track(&format!("{path}.track"))?;
+    let NewCar { car, number, file, text, info, .. } = files::read_car(&format!("{cars}/{name}.car"), &Models::new(&cars), Weather::Dry)?;
+    let NewTrack { track, number: number_of_track, .. } = files::read_track(&format!("{path}.track"), &cars, Weather::Dry)?;
     let read = |path: &str| std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"));
     let origin = Origin::of(&read(&format!("{path}.track"))?, &text);
     let limits = Limits::of(&car);
     let plan = plan(&read(&format!("{path}.{name}.line"))?, &origin, &track, &limits, share)?;
     let mut driver = Driver::new(&limits, &info, Hands::QUICK, DT);
 
-    let road = Road { name: String::from(place), number: number_of_track, length: track.info().length };
+    let road = Road { name: String::from(place), number: number_of_track, length: track.info().length, weather: Weather::Dry };
     let own = laps::Car { name: String::from(name), number, info, setup: String::new() };
     let mut laps = Laps::new(Some(road), Arc::new(own), sim::PHYSICS, "Trailbrake");
     let session = Session::start_in_steps(car, file, NewTyres::Warm, track, (), (), false)

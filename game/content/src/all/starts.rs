@@ -1,7 +1,7 @@
 //! Other starts for an exercise: the computer's driver drives there first, and that becomes the lead-in.
 
 use crate::racing::{line_of, read};
-use approach::{approach, approach_in_any_gear, usual_at, NoWay, Way, Wish};
+use approach::{Near, NoWay, Reached, Way, Wish};
 use car_file::{Garage, Setup, Value};
 use coach::{Exercise, Tyres};
 use driver::Origin;
@@ -11,7 +11,7 @@ use sim::Car;
 use exercise::Forgotten;
 use session::{ExerciseNow, Lesson, NoLesson, Shown};
 use std::sync::Arc;
-use tb_types::{Aids, KMH_PER_M_S};
+use tb_types::{Aids, Road, KMH_PER_M_S};
 use track::Track;
 
 /// Of a piece in m, and as a share of the track. `exercise` refuses others too.
@@ -88,9 +88,10 @@ fn setup_of(garage: &Garage, wished: &Setup, usual: &Usual) -> Result<Setup, Str
 }
 
 impl Ground {
-    /// The start that an agent's plan wants. What can't be is said in words that help the agent to a better plan.
-    pub fn of_plan(mut self, exercise: &Exercise, usual: &Usual, is_wanted: impl Fn() -> bool) -> Result<Lesson, String> {
-        let coach::Start::Driven { place, offset, speed, gear, end } = &exercise.start else {
+    /// The starts that an agent's plan wants: one, or with a range as many of `Exercise::wishes` as can be driven. What can't
+    /// be is said in words that help the agent to a better plan.
+    pub fn of_plan(mut self, exercise: &Exercise, usual: &Usual, is_wanted: impl Fn() -> bool) -> Result<Vec<Lesson>, String> {
+        let coach::Start::Driven { place, gear, end, .. } = &exercise.start else {
             return Err(String::from("this start is a piece of a lap"));
         };
         if let Some(setup) = &exercise.setup {
@@ -112,7 +113,7 @@ impl Ground {
             has_abs: exercise.has_abs.unwrap_or(usual.aids.has_abs),
             has_traction_control: exercise.has_traction_control.unwrap_or(usual.aids.has_traction_control),
         };
-        let mut wish = Wish {
+        let wish = Wish {
             place: *place,
             offset: 0.0,
             speed: 0.0,
@@ -121,70 +122,101 @@ impl Ground {
             treads: if has_cold_tyres { car.cold_tyres() } else { car.new_tyres() },
             aids,
         };
-        let own = usual_at(&circuit, &car, &wish, &is_wanted)
+        let near = Near::new(&circuit, &car, &wish, &is_wanted)
             .map_err(|_| String::from("The computer's driver doesn't get round this track with this car."))?;
-        wish.offset = offset.map_or(own.offset, |offset| offset.least);
-        wish.speed = speed.map_or(own.speed, |speed| speed.least);
-        let way = approach(&circuit, &car, &wish, &is_wanted).map_err(|why| {
-            let drives = format!("Its own way there is {} at {:.1} m, in gear {}.", told(own.speed), own.offset, own.gear);
-            match why {
-                NoWay::NoRoom => format!("The car would be off the road at an offset of {:.1} m. {drives}", wish.offset),
-                NoWay::Missed(reached) if wish.gear.is_some_and(|gear| gear != reached.gear) => {
-                    format!("The car is in gear {} there, and not in the wished one. {drives}", reached.gear)
-                }
-                NoWay::Missed(reached) => format!(
-                    "The computer's driver gets there with {} at {:.1} m, and not with {} at {:.1} m. {drives}",
-                    told(reached.speed),
-                    reached.offset,
-                    told(wish.speed),
-                    wish.offset
-                ),
-                NoWay::Lost => format!("The computer's driver leaves the road on the way there or before the end. {drives}"),
-                NoWay::TooLong => format!("{TOO_LONG} {drives}"),
-                NoWay::GivenUp => String::from("Something newer came."),
-            }
-        })?;
+        let own = near.reached();
         let is_automatic = exercise.is_automatic.unwrap_or(usual.is_automatic);
-        self.lesson(car, &circuit, &way, length, is_automatic).map_err(|why| match why {
-            Unmade::Lesson(NoLesson::Forgotten(Forgotten::TooLong)) => String::from(TOO_LONG),
-            why => format!("That start can't be made: {why:?}"),
-        })
+        let (mut lessons, mut why_not) = (Vec::new(), None);
+        for (offset, speed) in exercise.wishes() {
+            let wish = Wish { offset: offset.unwrap_or(own.offset), speed: speed.unwrap_or(own.speed), ..wish };
+            let made = near.approach(&wish, &is_wanted).map_err(|why| why_no_way(why, &wish, &own)).and_then(|way| {
+                self.lesson(&car, &circuit, &way, length, is_automatic).map_err(|why| match why {
+                    Unmade::Lesson(NoLesson::Forgotten(Forgotten::TooLong)) => String::from(TOO_LONG),
+                    why => format!("That start can't be made: {why:?}"),
+                })
+            });
+            match made {
+                Ok(lesson) => lessons.push(lesson),
+                Err(why) => why_not = Some(why),
+            }
+        }
+        match why_not {
+            Some(why) if lessons.is_empty() => Err(why),
+            _ => Ok(lessons),
+        }
     }
 
     fn circuit(&self) -> Result<(Car, Circuit), Unmade> {
         let car = car_file::parse_car(&self.car).map_err(|error| Unmade::File(error.to_string()))?;
+        let weather = self.track.weather();
+        let car = car.for_weather(weather);
         let track = Arc::new(self.track.clone());
         let practised = || {
             let line = read(&line_of(&self.track_path, &self.car_path)).ok()?;
             let origin = Origin::of(&read(&self.track_path).ok()?, &read(&self.car_path).ok()?);
             Circuit::read(track.clone(), &car, &line, &origin).ok()
         };
-        let circuit = practised().unwrap_or_else(|| Circuit::unpractised(track.clone(), &car));
+        // Nobody has practised in the wet.
+        let circuit = if weather.is_wet() { None } else { practised() };
+        let circuit = circuit.unwrap_or_else(|| Circuit::unpractised(track.clone(), &car));
         Ok((car, circuit))
     }
 
-    fn lesson(&self, car: Car, circuit: &Circuit, way: &Way, length: f64, is_automatic: bool) -> Result<Lesson, Unmade> {
+    fn lesson(&self, car: &Car, circuit: &Circuit, way: &Way, length: f64, is_automatic: bool) -> Result<Lesson, Unmade> {
         let shown = Shown { state: way.state, inputs: &way.inputs, start: way.start, length, is_automatic };
-        Lesson::of_a_show(car, CarFile::new(&self.car), circuit.track(), &shown).map_err(Unmade::Lesson)
+        Lesson::of_a_show(car.clone(), CarFile::new(&self.car), circuit.track(), &shown).map_err(Unmade::Lesson)
     }
 
-    /// The exercise `now`, but with this speed at its start. It takes about a second, or some more if nobody has practised
-    /// the car's line.
-    pub fn at_speed(self, now: &ExerciseNow, speed: f64, is_wanted: impl Fn() -> bool) -> Result<Lesson, Unmade> {
+    /// The same starts as those of `before`, which are all of one place, but each faster by so many m/s. Those that can't be
+    /// driven are left out, and if there is none, the last reason counts. It takes about a second, or some more if nobody has
+    /// practised the car's line.
+    pub fn faster(self, before: &[ExerciseNow], by: f64, is_wanted: impl Fn() -> bool) -> Result<Vec<Lesson>, Unmade> {
         let (car, circuit) = self.circuit()?;
-        let start = &now.start;
-        let wish = Wish {
-            place: start.place.distance,
-            offset: start.place.offset,
-            speed,
-            gear: Some(start.gear),
+        let mut why_not = Unmade::Way(NoWay::GivenUp);
+        let mut lessons = Vec::new();
+        let wish = |now: &ExerciseNow| Wish {
+            place: now.start.place.distance,
+            offset: now.start.place.offset,
+            speed: now.start.speed + by,
+            gear: Some(now.start.gear),
             length: now.length,
-            treads: start.treads,
+            treads: now.start.treads,
             aids: now.aids,
         };
-        // The gear of before may not suit another speed.
-        let way = approach_in_any_gear(&circuit, &car, &wish, &is_wanted).map_err(Unmade::Way)?;
-        self.lesson(car, &circuit, &way, now.length, now.is_automatic)
+        let Some(first) = before.first().map(wish) else { return Err(why_not) };
+        let near = Near::new(&circuit, &car, &first, &is_wanted).map_err(Unmade::Way)?;
+        for now in before {
+            // They differ by what the car drives in a tick.
+            let wish = Wish { place: first.place, treads: first.treads, ..wish(now) };
+            // The gear of before may not suit another speed.
+            let way = near.approach_in_any_gear(&wish, &is_wanted).map_err(Unmade::Way);
+            match way.and_then(|way| self.lesson(&car, &circuit, &way, now.length, now.is_automatic)) {
+                Ok(lesson) => lessons.push(lesson),
+                Err(why) => why_not = why,
+            }
+        }
+        if lessons.is_empty() { Err(why_not) } else { Ok(lessons) }
+    }
+}
+
+/// `own` is how the driver is there by itself.
+fn why_no_way(why: NoWay, wish: &Wish, own: &Reached) -> String {
+    let drives = format!("Its own way there is {} at {:.1} m, in gear {}.", told(own.speed), own.offset, own.gear);
+    match why {
+        NoWay::NoRoom => format!("The car would be off the road at an offset of {:.1} m. {drives}", wish.offset),
+        NoWay::Missed(reached) if wish.gear.is_some_and(|gear| gear != reached.gear) => {
+            format!("The car is in gear {} there, and not in the wished one. {drives}", reached.gear)
+        }
+        NoWay::Missed(reached) => format!(
+            "The computer's driver gets there with {} at {:.1} m, and not with {} at {:.1} m. {drives}",
+            told(reached.speed),
+            reached.offset,
+            told(wish.speed),
+            wish.offset
+        ),
+        NoWay::Lost => format!("The computer's driver leaves the road on the way there or before the end. {drives}"),
+        NoWay::TooLong => format!("{TOO_LONG} {drives}"),
+        NoWay::GivenUp => String::from("Something newer came."),
     }
 }
 

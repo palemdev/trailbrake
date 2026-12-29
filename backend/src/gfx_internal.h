@@ -139,6 +139,7 @@ typedef struct TbContext {
     TbBuffer stream; // draws, lines, quads, and the mirror's and the sides' draws of a frame, or the staging buffer of an upload
     TbBuffer block; // a TbFrameBlock for each view; null for uploads, as the next two
     VkDescriptorSet block_sets[TB_VIEW_COUNT]; // belong to frame_pool
+    bool is_dark[TB_VIEW_COUNT]; // whether any lamp shines there
     VkQueryPool marks; // null for uploads, and if the GPU has no clock
     bool marked;       // its last submission wrote all marks, and nobody has read them
 } TbContext;
@@ -277,7 +278,16 @@ typedef struct TbFrameBlock {
     // Samples in a row for a shadow's edge, whether there is grain, bit i if map i is there, bit i if images i are.
     float detail[4];
     float viewer[4]; // the eye's place, from the camera's
-    float spare[60]; // see the assertion in gfx_pipeline.c
+    float land[4];
+    float clouds[4];
+    float wet[4]; // how wet the ground is, and how much of the land far away haze hides
+    float puddles[TB_PUDDLES][4];
+    float puddle_depths[TB_PUDDLES];
+    float lamps[4];
+    float pools[4];      // the last is the lanterns' shine
+    float pool_place[4]; // the last is the stars'
+    float inside[4];     // the first one counts
+    float spare[56]; // see the assertion in gfx_pipeline.c
 } TbFrameBlock;
 
 typedef enum TbPipeline {
@@ -347,6 +357,8 @@ typedef struct TbGfx {
     VkPipelineLayout pipeline_layout;
     VkFormat format; // of what the pipelines draw into: 8-bit sRGB, as BGRA or RGBA
     VkPipeline pipelines[TB_PIPELINE_COUNT];
+    VkPipeline dark_pipelines[TB_PIPELINE_COUNT]; // of those that shade the world, for when lamps shine; null for the others
+    bool is_dark; // of the view that is being recorded
 
     TbSlotTable mesh_slots;
     TbSlotTable texture_slots;

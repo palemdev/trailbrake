@@ -4,7 +4,9 @@
 //! another one's `answer`. A screen gives a new `Page` whenever it is asked, from what is true then, and says with a
 //! `Step` where to go on. The car waits as long as any is open, or rolls on with nobody at the wheel on a server.
 
+mod arrange;
 mod attempts;
+mod display;
 mod end_race;
 mod graphics;
 mod graphics_test;
@@ -17,6 +19,7 @@ mod pause;
 mod quit;
 mod race_page;
 mod results;
+mod review;
 mod sample;
 mod settings;
 mod setups;
@@ -26,9 +29,10 @@ mod weekend;
 mod wheel;
 
 use crate::game::Game;
-use crate::monitors::Middle;
 use input::Devices;
-use menu::{Answer, Device, Menu, Page};
+use hud::Part;
+use menu::{Answer, Device, Entrance, Menu, Page, Place, Pointing};
+use pages::arrange::Arrange;
 use pages::player::Player;
 use pages::side;
 use pages::Wanted;
@@ -37,6 +41,10 @@ pub use pages::Shown;
 use session::{Connection, RaceNow, Reading};
 use ::settings::Sheet;
 use tb_types::{Command, Event, Phase, Quad, Texture};
+use view::Middle;
+
+/// How dark the picture is behind a question.
+const BEHIND_QUESTION: f64 = 0.65;
 
 pub enum Screen {
     Start(start::Start),
@@ -56,6 +64,10 @@ pub enum Screen {
     Monitors,
     /// The seat and the display in VR.
     Headset,
+    /// What lies over the picture.
+    Display,
+    /// Where its parts are.
+    Arrange(Arrange),
     /// Of the car. `Game::setups` has what is chosen there.
     Setups {
         /// Whether there is a drive to go on with.
@@ -84,6 +96,11 @@ pub enum Screen {
     Delete(String),
     /// Those of the exercise.
     Attempts,
+    /// A look back at them.
+    Review {
+        /// Nobody asked for it.
+        is_sudden: bool,
+    },
     /// Shows a lap or a drive again.
     Player(Box<Player>),
     /// Shows another drive, for tests.
@@ -161,7 +178,7 @@ impl Screen {
 
     fn page(&self, game: &Game) -> Page {
         match self {
-            Screen::Start(_) => start::page(game),
+            Screen::Start(start) => start.page(game),
             Screen::Pause(pause) => pause.page(game),
             Screen::Multiplayer => multiplayer::page(game),
             Screen::Connecting => online::connecting(game),
@@ -171,6 +188,8 @@ impl Screen {
             Screen::Wheel => game.wheel.desk.page(),
             Screen::Monitors => monitors::page(game),
             Screen::Headset => headset::page(game),
+            Screen::Display => display::page(game),
+            Screen::Arrange(arrange) => arrange::page(arrange, game),
             Screen::Setups { is_driving } => setups::page(*is_driving, game),
             Screen::Stopped => stopped::page(game),
             Screen::Quit => quit::page(game),
@@ -180,6 +199,7 @@ impl Screen {
             Screen::Results => results::page(game),
             Screen::Laps => laps::page(game),
             Screen::Attempts => attempts::page(game),
+            Screen::Review { is_sudden } => review::page(*is_sudden, game),
             Screen::Lap(name) => laps::page_of(name, game),
             Screen::Delete(name) => laps::question(name, game),
             Screen::Player(player) => player.page(),
@@ -199,6 +219,8 @@ impl Screen {
             Screen::Wheel => wheel::answer(answer, game),
             Screen::Monitors => monitors::answer(answer, game),
             Screen::Headset => headset::answer(answer, game),
+            Screen::Display => display::answer(answer, game),
+            Screen::Arrange(arrange) => arrange::answer(arrange, answer, game),
             Screen::Setups { .. } => setups::answer(answer, game),
             Screen::Stopped => stopped::answer(answer, game),
             Screen::Quit => quit::answer(answer),
@@ -207,7 +229,14 @@ impl Screen {
             Screen::EndRace(next) => end_race::answer(*next, answer, game),
             Screen::Results => results::answer(answer, game),
             Screen::Laps => laps::answer(answer, game),
-            Screen::Attempts => plain(answer),
+            Screen::Attempts => {
+                // Straight back to the car, past a review below it.
+                if *answer == Answer::Go && game.is_reviewing {
+                    game.close_review();
+                }
+                plain(answer)
+            }
+            Screen::Review { .. } => review::answer(answer, game),
             Screen::Lap(name) => laps::answer_of(name, answer, game),
             Screen::Delete(name) => laps::answer_question(name, answer, game),
             Screen::Player(player) => player.answer(answer).into(),
@@ -216,8 +245,9 @@ impl Screen {
     }
 
     /// Whether the page takes an event before anything else can, as while it waits for a new key.
-    fn grabs(&mut self, event: &Event, game: &mut Game) -> bool {
+    fn grabs(&mut self, event: &Event, pointing: Option<Pointing>, game: &mut Game) -> bool {
         match self {
+            Screen::Arrange(arrange) => arrange::grabs(arrange, event, pointing, game),
             Screen::Settings(sheet) => sheet.handle(event, &mut game.settings),
             Screen::Wheel => game.wheel.desk.handle(event),
             Screen::Player(player) => {
@@ -282,6 +312,10 @@ impl Pages {
             menu.meet(pad, kind);
         }
         Pages { stack: Stack::new(menu), seen_fault: None, wheel_step: 0 }
+    }
+
+    pub fn begin_motion(&mut self) {
+        self.stack.menu.begin_motion();
     }
 
     pub fn is_open(&self) -> bool {
@@ -351,9 +385,24 @@ impl Pages {
         self.stack.top().is_some_and(|screen| matches!(screen, Screen::Start(_)))
     }
 
-    /// Whether the player chooses how the car looks, and has to see it.
-    pub fn shows_car(&self) -> bool {
-        self.is_at_start() && self.stack.menu.focus().is_some_and(start::is_of_the_look)
+    /// Whether the car is seen from the front: on the start screen and between the parts of a weekend, and on the pages above
+    /// them that are about nothing else in the picture. In a headset, only while the player chooses how the car looks.
+    pub fn shows_car(&self, has_headset: bool) -> bool {
+        if has_headset {
+            return self.is_at_start() && self.stack.menu.focus().is_some_and(start::is_of_the_look);
+        }
+        let waits = self.stack.first().is_some_and(|screen| matches!(screen, Screen::Start(_) | Screen::Weekend { .. }));
+        let shows_another = matches!(self.stack.top(), Some(Screen::Player(_) | Screen::Sample(_) | Screen::GraphicsTest));
+        waits && !shows_another && !self.shows_seat() && !self.shows_display()
+    }
+
+    /// Whether the track's card is beside the page.
+    pub fn has_track_card(&self, game: &Game) -> bool {
+        match self.stack.top() {
+            Some(Screen::Start(_)) => start::has_track_card(game),
+            Some(Screen::Race | Screen::Weekend { .. } | Screen::Laps | Screen::Lap(_)) => true,
+            _ => false,
+        }
     }
 
     /// Whether the player sets up three monitors or a headset, and has to see what a driver sees.
@@ -361,9 +410,17 @@ impl Pages {
         self.stack.top().is_some_and(|screen| matches!(screen, Screen::Monitors | Screen::Headset))
     }
 
-    /// Whether the player chooses where the display is.
+    /// Whether the player chooses where the display is, or what it has.
     pub fn shows_display(&self) -> bool {
-        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Headset))
+        self.stack.top().is_some_and(|screen| matches!(screen, Screen::Headset | Screen::Display | Screen::Arrange(_)))
+    }
+
+    /// The parts of the display that the player arranges, and the one that they move.
+    pub fn arranged(&self) -> Option<(&'static [Part], Part)> {
+        match self.stack.top() {
+            Some(Screen::Arrange(arrange)) => Some((arrange.parts(), arrange.chosen())),
+            _ => None,
+        }
     }
 
     /// Another track takes the place of the present one, while the start screen stays. What is held down doesn't repeat then.
@@ -377,6 +434,9 @@ impl Pages {
 
     /// What is held by a key or the mouse is let go, and nothing pauses. False if the game is to end.
     pub fn let_go(&mut self, game: &mut Game, commands: &mut Vec<Command>) -> bool {
+        if let Some(Screen::Arrange(arrange)) = self.stack.top_mut() {
+            arrange::grabs(arrange, &Event::Focus(false), None, game);
+        }
         let Some(screen) = self.stack.top() else { return true };
         let mut answers = Vec::new();
         self.stack.menu.handle(&Event::Focus(false), &screen.page(game), &mut answers);
@@ -425,6 +485,20 @@ impl Pages {
         self.stack.notice_results(race, Screen::Results);
     }
 
+    /// Opens the review of an exercise once, as the car drives by itself again.
+    pub fn notice_review(&mut self, game: &mut Game) {
+        if !self.is_open() {
+            if let Some(is_sudden) = game.takes_review() {
+                self.open(Screen::Review { is_sudden });
+            }
+        }
+    }
+
+    /// Whether it is open, also below another page.
+    pub fn has_review(&self) -> bool {
+        self.stack.has(|screen| matches!(screen, Screen::Review { .. }))
+    }
+
     /// Takes in one event. What the car or the game is to do goes to `commands`. False if the game is to end.
     pub fn handle(
         &mut self,
@@ -449,7 +523,8 @@ impl Pages {
         if *event == Event::Quit {
             return false;
         }
-        if self.stack.top_mut().is_some_and(|screen| screen.grabs(event, game)) {
+        let pointing = self.stack.menu.pointing(event);
+        if self.stack.top_mut().is_some_and(|screen| screen.grabs(event, pointing, game)) {
             self.stack.menu.watch(event);
             return true;
         }
@@ -568,6 +643,7 @@ impl Pages {
         let is_new = step != self.wheel_step && self.has_wheel_page();
         if is_new {
             self.stack.menu.open(None);
+            self.stack.menu.enter(Entrance::Deeper);
         }
         self.wheel_step = step;
         is_new
@@ -631,7 +707,14 @@ impl Pages {
             && self.stack.top().is_some_and(|screen| {
                 matches!(
                     screen,
-                    Screen::Settings(_) | Screen::Graphics | Screen::GraphicsTest | Screen::Wheel | Screen::Monitors | Screen::Headset
+                    Screen::Settings(_)
+                        | Screen::Graphics
+                        | Screen::GraphicsTest
+                        | Screen::Wheel
+                        | Screen::Monitors
+                        | Screen::Headset
+                        | Screen::Display
+                        | Screen::Arrange(_)
                 )
             });
         is_above && game.is_changing()
@@ -666,7 +749,21 @@ impl Pages {
         self.stack.menu.set_beside(beside.0, beside.1);
         match self.stack.top() {
             Some(screen) if screen.is_out_of_sight() => Vec::new(),
-            Some(screen) => self.stack.menu.quads(&screen.page(game), size, top),
+            Some(screen) => {
+                let is_review = matches!(screen, Screen::Review { .. });
+                let mut page = screen.page(game);
+                match page.place {
+                    Place::Centre => page.darkness = BEHIND_QUESTION,
+                    // Nothing in the picture disturbs there, and the car stays as it was.
+                    Place::Side | Place::Wide if self.has_start_screen() => page.darkness = 0.0,
+                    _ => {}
+                }
+                let mut quads = self.stack.menu.quads(&page, size, top);
+                if is_review {
+                    quads.extend(review::beside(game, self.stack.menu.panel(), size, top));
+                }
+                quads
+            }
             None => Vec::new(),
         }
     }

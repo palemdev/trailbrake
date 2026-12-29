@@ -94,7 +94,7 @@ What else can happen:
 | | |
 |---|---|
 | R or T | The lead-in begins at once, in every state. A given up attempt counts as "restarted", and not as failed. |
-| "Practise from here" | Does nothing, and says that the pause ends the exercise |
+| "Practise from here" | Asks for a review of the attempts, which comes with the next lead-in |
 | Pause, or a device that is gone | In Driving all stands still and goes on from there, as in a drive. In every other state the lead-in begins again after the pause, so that nobody comes out of a menu into its last moment. |
 | A fault in Driving | Failed. The car stands still, since a faulted state doesn't move. |
 | A fault in the lead-in | The exercise ends and says why. It would come again each time. |
@@ -121,7 +121,7 @@ What else can happen:
 - **Shifts during the lead-in don't count,** neither then nor afterwards.
 - **A steering wheel gets no force** in the lead-in, in the 0.3 s after it, and in the last 0.1 s before a restart that comes by itself. The limiter then lets it rise and fall as always. Nothing about the limiter or its lock changes.
 
-**Aids and automatic shifting stay as they were at the start,** or else the attempts couldn't be compared. Their buttons say so. The same goes for F5, the setup and the car.
+**Aids and automatic shifting stay as they were at the start,** or else the attempts couldn't be compared. Their buttons mean "Slower", "Faster" and "Next exercise" meanwhile. The same goes for F5, the setup and the car.
 
 ### What one sees
 
@@ -131,6 +131,9 @@ What else can happen:
 | Ghost | The best attempt that didn't fail. Before there is one, the drive that the exercise came from. None in the lead-in. It never changes during an attempt, and the gap goes against the same one. |
 | Key speeds | Where one began to brake, the lowest speed and the speed at the end point, each with the difference to the best attempt. "Began to brake" is the first time that the pedal is beyond 10% for 0.1 s. If it already is at the start it says so, and without braking there is a dash. |
 | Attempts | The last eight beside the picture, with time or reason. A page in the pause has the last 200, with best, median, and how many failed or were restarted. |
+| The piece | It lights up on the map, with the names of its corners below it. Before the first attempt they also stand large in the picture. |
+| Verdict | One line after each attempt, until the next one begins: "Slowest so far, but the fastest at the end: braked 43 m earlier than in attempt 2". It goes against the best attempt before, or the first drive. With ranges of starts, only against the first drive from the same one. |
+| Review | A page with the car standing still, as the next lead-in begins: the best attempt since the last review against the first drive, with the piece as a picture, where each braked, and the time lost in each corner. After five attempts, after a reached goal, or when the player presses the exercise's button. |
 
 There is no lap time, sector or lap's ghost during an exercise. The ghost keeps its switch in the settings, and the list gets one as well. The cockpit's steering wheel turns with the car in the lead-in.
 
@@ -243,7 +246,7 @@ What an observer adds, such as the angle of the wheels in the picture, isn't par
 - The lamps go out one after the other, and are green for 0.6 s once the driver has the car.
 - The marks are in one panel with the lamps, at the top in the middle: white for the car, and amber for the driver.
 - While one drives, the key values of the best attempt stand at the top left, to be beaten. A failed attempt shows no difference in its speeds, since it ended somewhere else.
-- The switches of the aids and F5 refuse with a word, and the setup is off in the pause. The settings still take the aids, and they count after the exercise.
+- F5 refuses with a word. So did the switches of the aids, which are "Slower", "Faster" and "Next exercise" since the agent's step 8. And the setup is off in the pause. The settings still take the aids, and they count after the exercise.
 - What becomes of a session's notes, and the list, is in `game/telling/src/all/practice.rs`. The scripted exercise is `--script practice`, and takes about 10 s in the part `exercise`. That the film of the drive goes on where it stopped is shown by two tests: `the_drive_stands_still_meanwhile` in the session, and `a_film_leaps_where_the_car_did` in `game/laps`.
 
 **Step 3 as built,** where it says more than the plan above:

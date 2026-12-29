@@ -1,20 +1,22 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
+use effects::{Driven, Effects};
 use caption::{Captions, Choice, Graphic, Story};
-use hud::{Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Practice, Race, RaceView, Style, Table};
+use canvas::Area;
+use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Sketch, Style, Table};
 use math::{UP, Vec3, ZERO};
+use pages::arrange::Desk;
 use session::{OtherCar, Reading};
 use tb_backend::{Backend, Error};
-use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture};
+use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh, Phase, Quad, Quality, Shape, Texture, Weather};
 use crate::files::{NewLooks, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
-use view::{Angle, Fit, Ghost, Head, Kind, Monitors, Other, Picture, Placed, Shot, Sign, Viewer, Woods, World};
+use view::{Angle, Dash, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Puddle, Shot, Sign, Viewer, Woods, World};
 
 use crate::angles::ANGLES;
 use crate::bodywork::{Body, CarShapes};
 use crate::complain;
-use crate::monitors::Middle;
 use crate::nearby;
 use crate::online;
 use crate::paint::Paints;
@@ -72,8 +74,22 @@ pub struct Painter {
     outline: Vec<Vec3>,
     /// Cameras beside the track.
     posts: Vec<Post>,
+    pools: Option<view::Pools>,
     /// Of every display.
     pub style: Style,
+    /// What the player wants to see of the display, and how large it is: 1 as it was made. A headset has another size.
+    pub parts: Parts,
+    pub size: f64,
+    /// Where they have put its parts: in the window, and in a headset.
+    pub layouts: [Layout; 2],
+    /// The parts that they arrange now, and the one that they move.
+    pub arranged: Option<(&'static [Part], Part)>,
+    /// What belongs over the page then, from the last picture.
+    pub arrangement: Vec<Quad>,
+    /// Of the display in the last picture, in pixels.
+    display: (u32, u32),
+    /// A page is open. It has the notice then, also while the car rolls on behind it.
+    pub is_behind_page: bool,
     /// The player wants to see the radar.
     pub has_radar: bool,
     /// The same for the mirror, which is there as long as there are other cars.
@@ -83,6 +99,12 @@ pub struct Painter {
     /// Whoever wears a headset. The picture then has the size of `view::PANE`, whatever the window has.
     pub head: Option<Head>,
     pub fit: Fit,
+    /// The time of day, from 0 to 24.
+    pub hour: f64,
+    /// It shows at once, also while the road is still that of another one.
+    pub weather: Weather,
+    /// Where water stands on the track, and in which weather that is.
+    puddles: (Weather, Vec<Puddle>),
     /// The gauges are on the screen also while the car's own display is in the picture.
     pub has_gauges: bool,
     /// What the last picture had, for the report: the car's livery, the player's own, and whether the gauges were on the
@@ -94,6 +116,14 @@ pub struct Painter {
     pub quality: Quality,
     /// For viewers of a race.
     captions: Captions,
+    /// What the cars of the opponents are, unless they are like the session's.
+    rivals_info: Option<CarInfo>,
+    /// Smoke, dust and marks, of all cars on this track.
+    effects: Effects,
+    /// The same of another drive, which `guest` shows.
+    guest_effects: Effects,
+    /// For pictures without a drive: all cars look as if their wheels had been locked for a while.
+    is_braking: bool,
 }
 
 /// What one frame shows.
@@ -134,17 +164,32 @@ impl Painter {
             woods: Woods::default(),
             outline: Vec::new(),
             posts: Vec::new(),
+            pools: None,
             style: Style { is_mph: false, has_frame_rate: true, throttle: String::new() },
+            parts: Parts::ALL,
+            size: 1.0,
+            layouts: [Layout::USUAL; 2],
+            arranged: None,
+            arrangement: Vec::new(),
+            display: (0, 0),
+            is_behind_page: false,
             has_radar: true,
             has_mirror: true,
             monitors: None,
             head: None,
             fit: Fit::STANDARD,
+            hour: view::AFTERNOON,
+            weather: Weather::Dry,
+            puddles: (Weather::Dry, Vec::new()),
             has_gauges: true,
             shown: ("none", "none", true),
             watched: None,
             quality: Quality::Medium,
             captions: Captions::new(letters),
+            rivals_info: None,
+            effects: Effects::new(),
+            guest_effects: Effects::of_recording(),
+            is_braking: false,
         };
         painter.own.set_up(&painter.scenery, &painter.woods, &painter.outline);
         Ok(painter)
@@ -163,6 +208,17 @@ impl Painter {
         Ok(Common { letters, world, signs })
     }
 
+    /// Takes all cars but the player's own from the graphics card, for another drive on the same track in another weather.
+    pub fn renew(&mut self, backend: &mut Backend, track: Track) -> Result<(), String> {
+        self.dismiss_guest(backend)?;
+        if let Some(rivals) = self.rivals.take() {
+            self.discard(backend, rivals)?;
+        }
+        self.show_rivals(true);
+        self.track = Some(track);
+        Ok(())
+    }
+
     /// The texture of `canvas::letters()`.
     pub fn letters(&self) -> Texture {
         self.letters
@@ -178,15 +234,25 @@ impl Painter {
         &self.track
     }
 
-    /// The track's picture, and points of its centreline for the map. Without any, there is a plane and no map.
-    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, outline: Vec<Vec3>) {
-        self.posts = scenery::posts(&track);
+    /// The track's picture, the cameras beside it, and points of its centreline for the map. Without any, there is a plane and no map.
+    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, posts: Vec<Post>, pools: Option<view::Pools>, outline: Vec<Vec3>) {
+        self.posts = posts;
+        self.puddles = (Weather::Dry, Vec::new());
+        self.pools = pools;
         self.track = Some(track);
         self.scenery = scenery;
         self.woods = woods;
         self.captions.set_map(&outline);
+        self.brake(false);
         self.outline = outline;
         self.own.set_up(&self.scenery, &self.woods, &self.outline);
+    }
+
+    /// Takes all smoke and marks away. If the wheels `are_locked`, all cars look from now on as if they had been for a while.
+    pub fn brake(&mut self, are_locked: bool) {
+        self.effects.clear();
+        self.guest_effects.clear();
+        self.is_braking = are_locked;
     }
 
     /// Gives another car's meshes to the graphics card. If that fails, it has none of them, and the picture stays as it
@@ -213,6 +279,7 @@ impl Painter {
         new.set_up(&self.scenery, &self.woods, &self.outline);
         new.look_as(&self.own);
         let old = std::mem::replace(&mut self.own, new);
+        self.rivals_info = None;
         self.discard(backend, old)
     }
 
@@ -224,14 +291,16 @@ impl Painter {
     /// The other cars look like the session's from now on, or else like what `keep_rivals` got, if that is there.
     pub fn show_rivals(&mut self, are_like_own: bool) {
         let look = if are_like_own { &self.own } else { self.rivals.as_ref().unwrap_or(&self.own) };
-        let shapes = look.meshes.clone();
+        let (shapes, info) = (look.meshes.clone(), look.viewer.car().clone());
         self.own.viewer.set_other_shapes(shapes);
+        self.rivals_info = Some(info);
     }
 
     /// Shows another drive's car from now on. The session's keeps its place.
     pub fn show_guest(&mut self, backend: &mut Backend, mut new: Look) -> Result<(), String> {
         new.set_up(&self.scenery, &self.woods, &self.outline);
         new.look_as(self.guest.as_ref().unwrap_or(&self.own));
+        self.guest_effects.clear();
         match self.guest.replace(new) {
             Some(old) => self.discard(backend, old),
             None => Ok(()),
@@ -300,9 +369,19 @@ impl Painter {
         &mut self.own.viewer
     }
 
+    /// The picture of a review, which shows where the time went.
+    pub fn sketch(&self, sketch: &Sketch, place: Area, size: (u32, u32)) -> Vec<Quad> {
+        self.own.hud.sketch(sketch, place, size)
+    }
+
     /// The display that has the notices, whoever's car is in the picture.
     pub fn hud(&mut self) -> &mut Hud {
         &mut self.own.hud
+    }
+
+    /// What the page on which the player arranges the display goes by.
+    pub fn desk(&self) -> Desk<'_> {
+        Desk { hud: &self.guest.as_ref().unwrap_or(&self.own).hud, size: self.display, is_in_vr: self.head.is_some() }
     }
 
     /// The part of the window for the display and the pages.
@@ -314,16 +393,24 @@ impl Painter {
     /// doesn't know in a pause.
     pub fn paint(&mut self, seen: &Seen, frame_time: f64, frames_per_second: f64, window: (u32, u32)) -> Painted {
         let size = self.middle(window).size;
+        self.display = size;
         let Reading { previous, latest, share, phase, .. } = seen.reading;
         // The camera's springs stop with the car. They would swing on in the still picture, and lag after the pause.
         let camera_time = if *phase == Phase::Running { frame_time } else { 0.0 };
+        if self.puddles.0 != self.weather {
+            self.puddles = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| puddles_of(track, self.weather)));
+        }
         let is_guest = self.guest.is_some();
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
         look.viewer.set_quality(self.quality);
         look.viewer.set_monitors(self.monitors);
         look.viewer.set_head(self.head);
         look.viewer.set_fit(self.fit);
+        look.viewer.set_sky(self.hour, self.weather);
+        look.viewer.set_puddles(self.puddles.1.clone());
+        look.viewer.set_pools(self.pools);
         look.viewer.set_ghost(seen.ghost.clone());
+        look.viewer.set_dashes(seen.dashes.clone());
         let other = |car: &OtherCar| Other {
             previous: car.previous,
             latest: car.latest,
@@ -332,6 +419,22 @@ impl Painter {
         };
         look.viewer.set_others(seen.others.iter().map(other));
         look.viewer.set_rim(seen.rim);
+        let is_there = !seen.watch.as_ref().is_some_and(|watch| watch.is_missing) && self.track.is_some();
+        let info = look.viewer.car().clone();
+        // Another drive's others are like its car.
+        let rivals = self.rivals_info.as_ref().filter(|_| !is_guest).unwrap_or(&info);
+        let own = Driven { number: seen.followed.unwrap_or(OWN), car: &info, latest, is_solid: is_there };
+        let others = seen.others.iter().map(|car| Driven { number: car.number, car: rivals, latest: &car.latest, is_solid: car.solid >= 1.0 });
+        let effects = if is_guest { &mut self.guest_effects } else { &mut self.effects };
+        if self.weather.is_wet() {
+            // Water cools the tyres, and washes the rubber away.
+            effects.clear();
+        } else if !self.is_braking {
+            effects.go_on(std::iter::once(own).chain(others));
+        } else if effects.is_new() {
+            *effects = Effects::as_if_braking(&info, latest, seen.others.iter().map(|car| (car.number, &car.latest)));
+        }
+        look.viewer.set_effects(effects);
         let (paint, livery) = seen.paints.shown(seen.followed);
         look.viewer.set_livery(paint);
         // A lap's last tick is already at the beginning of the next one.
@@ -350,6 +453,13 @@ impl Painter {
         look.hud.set_automatic(seen.is_automatic);
         look.hud.set_force(seen.force);
         look.hud.set_style(&self.style);
+        look.hud.set_parts(self.parts);
+        // The bar of whoever watches a lap is as wide as what is free between the gauges.
+        let most = if is_guest { 1.0 } else { f64::INFINITY };
+        look.hud.set_size(if self.head.is_some() { 1.0 } else { self.size.min(most) });
+        look.hud.set_layout(self.layouts[if self.head.is_some() { 1 } else { 0 }]);
+        let is_bare = !seen.has_display || seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());
+        look.hud.set_arranged(self.arranged.map(|(parts, chosen)| Arranged { parts, chosen, has_mirror: self.has_mirror, is_bare }));
         look.hud.set_table(seen.table.clone());
         // Viewers have the graphics in its place.
         let is_told = seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());
@@ -387,12 +497,17 @@ impl Painter {
             }
             None => {
                 self.captions.forget();
-                if seen.has_display { look.hud.quads(latest, *phase, frames_per_second, size) } else { Vec::new() }
+                let phase = if self.is_behind_page { Phase::Paused } else { *phase };
+                if seen.has_display { look.hud.quads(latest, phase, frames_per_second, size) } else { Vec::new() }
             }
         };
+        self.arrangement = self.arranged.map_or(Vec::new(), |(parts, _)| look.hud.arrangement(parts, latest, size));
         Painted { picture, quads }
     }
 }
+
+/// The number of a car that has none of its own.
+const OWN: usize = usize::MAX;
 
 /// What to paint.
 pub struct Seen<'a> {
@@ -403,6 +518,8 @@ pub struct Seen<'a> {
     /// The race against others, which the display then shows in place of the laps.
     pub race_view: Option<RaceView>,
     pub ghost: Option<Ghost>,
+    /// The racing line on the road.
+    pub dashes: Vec<Dash>,
     /// From the same ticks as the reading.
     pub others: &'a [OtherCar],
     /// Of the other cars, by their numbers. Only these have one above them.
@@ -471,6 +588,25 @@ impl Look {
     }
 }
 
+/// Where the picture of the road has the water that the wheels feel there.
+fn puddles_of(track: &Track, weather: Weather) -> Vec<Puddle> {
+    let whole = track.info().length;
+    let mut all = Vec::new();
+    for pool in track.parts().wetness.pools_in(weather) {
+        let half = 0.5 * pool.range.reach;
+        let at = (pool.range.from + half).rem_euclid(whole);
+        let centre = track.centre(at);
+        let middle = centre.position + centre.left * pool.offset;
+        // One on the line goes on where the distances begin anew.
+        for place in [at - whole, at, at + whole] {
+            if place > -half && place < whole + half {
+                all.push(Puddle { middle, on_road: [place, pool.offset, half, 0.5 * pool.width], depth: pool.depth });
+            }
+        }
+    }
+    all
+}
+
 pub fn turn_to(viewer: &mut Viewer, angle: Angle) {
     for _ in 0..ANGLES.len() {
         if viewer.angle() == angle {
@@ -510,6 +646,19 @@ pub fn upload_looks(backend: &mut Backend, looks: NewLooks) -> Result<(Looks, us
         _ => (Vec::new(), 0),
     };
     Ok((Looks { has_sheets, kinds }, vertices))
+}
+
+/// The light of the lamps beside the track, in place of the last one's. Where the graphics card can't take it, they light nothing.
+pub fn upload_pools(backend: &mut Backend, pools: Option<scenery::Pools>) -> Result<Option<view::Pools>, String> {
+    let (side, layers, bytes) = pools.as_ref().map_or((0, 0, &[][..]), |pools| (pools.side, 1, &pools.bytes[..]));
+    match backend.set_images(Images::Pools, side, layers, bytes) {
+        Ok(()) => Ok(pools.map(|pools| view::Pools { corner: pools.corner, width: pools.width, colour: pools.colour })),
+        Err(error @ (Error::Limit | Error::Graphics)) => {
+            complain(&format!("the graphics card doesn't take the light of the lamps: {error:?}"));
+            Ok(None)
+        }
+        Err(error) => Err(graphics(error)),
+    }
 }
 
 /// The track's trees. If the graphics card hasn't what they are made of, plain ones join the `pieces` that are still to be

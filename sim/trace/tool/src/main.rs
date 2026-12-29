@@ -61,7 +61,7 @@ fn drive(path: &str, track: &str) -> Result<Vec<Tick>, String> {
     let bytes = std::fs::read(path).map_err(|error| format!("{path}: {error}"))?;
     let recording = Recording::open(bytes).map_err(|error| format!("{path}: {error}"))?;
     let text = std::fs::read_to_string(track).map_err(|error| format!("{track}: {error}"))?;
-    let road = track::parse_track(&text).map_err(|error| format!("{track}: {error}"))?;
+    let road = track::parse_track(&text).map_err(|error| format!("{track}: {error}"))?.in_weather(recording.header().weather);
     let mut timer = Timer::new(road.info());
     let info = road.info().clone();
     let mut player =

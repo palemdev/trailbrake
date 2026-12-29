@@ -20,6 +20,7 @@
 
 #define TB_SHADOW_MAPS 4u
 #define TB_DARK_CARS 4u // that can have a dark place below them
+#define TB_PUDDLES 8u // of water on the road
 
 #ifdef __cplusplus
 extern "C" {
@@ -264,12 +265,19 @@ typedef struct TbLineVertex {
 // What shows the things behind it, with at most one of these. It is drawn after all others, in the scene's order, so what
 // is further away has to come first. It isn't in anything's way, except that a ghost hides what comes after it.
 #define TB_DRAW_GHOST 16u     // as solid as the tint's alpha says. Ghosts in a row are one thing without insides.
-#define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, unless its material is TB_MATERIAL_NET,
-                              // or TB_MATERIAL_PLAIN: then it is shade, and darkens by what it doesn't see of the sky
+#define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, unless its material is TB_MATERIAL_NET, or
+                              // TB_MATERIAL_PLAIN: then it is shade, and darkens by what it doesn't see of the sky,
+                              // TB_MATERIAL_RUBBER: a mark on the road, as dark as the tint's alpha says, whose `place`
+                              // goes from -1 to 1 across it, or
+                              // TB_MATERIAL_GLOW: a piece of smoke that faces the camera, as thick as the tint's alpha
+                              // says. `place` is 0 in its middle, and 1 away from it nothing is left. The tint's red is
+                              // 0 for smoke, 1 for dust and 2 for that of gravel, green differs from piece to piece,
+                              // and blue is the height of the ground above the camera in m.
 #define TB_DRAW_MAP_CABIN 64u // [3]
 #define TB_DRAW_SEE_THROUGH (TB_DRAW_GHOST | TB_DRAW_GLASS)
 // It has the holes of a sheet, and its colours times its own. `place` of a vertex goes from (0, 0) at the sheet's top left
-// corner to (1, 1). Without sheets it is solid. It counts for nothing together with the two before.
+// corner to (1, 1). Without sheets it is solid. It counts for nothing together with the two before. Leaves and what is
+// solid are drawn in the scene's order, which changes no picture: it is fastest if what hides other things comes first.
 #define TB_DRAW_LEAVES 128u
 #define TB_DRAW_ALL_FLAGS 255u
 
@@ -314,6 +322,21 @@ typedef struct TbLight {
     // and how much of the sky it hides, 0 to 1. The first one that hides nothing ends the list.
     float cars[TB_DARK_CARS][16];
     float car_sizes[TB_DARK_CARS][3];
+    float land[3];             // what a glow further away than 1500 m is times: hills and forests, painted for the afternoon
+    float clouds[3];           // the sun's light on clouds; without any there are none
+    float wetness;             // of the ground: 0 is dry, and 1 as it is in steady rain
+    float veil;                // how much of the hills and forests further away than 1500 m haze hides, 0 to 1
+    // Water that stands on the road, each an ellipse: how far along the road its middle is and how far to the left, as in
+    // `place` of the road's vertices, and half its length and width, all in m. Then its depth in the middle in mm. The first
+    // one without any ends the list.
+    float puddles[TB_PUDDLES][4];
+    float puddle_depths[TB_PUDDLES];
+    float lamps[TB_DARK_CARS]; // how bright the headlamps of each of `cars` are; 0 is off
+    float pools[3];            // what a level surface gets where TB_IMAGES_POOLS is white
+    float pool_place[3];       // of that image: the corner with the least x and y, from the camera, and 1 / its width in m
+    float shine;               // of TB_MATERIAL_LANTERN, 0 to 1
+    float stars;               // 0 to 1
+    float inside;              // 1 if the camera is in the first of `cars`, into which no other car's lamps shine
 } TbLight;
 
 typedef struct TbCamera {
@@ -386,6 +409,8 @@ int32_t tb_texture_destroy(int32_t texture);
 //   COLOUR  BC7, sRGB. It multiplies a surface's colour, where a linear 0.2 leaves it as it is. Alpha: how rough it is.
 //   NORMAL  BC5: how far the surface leans along the image's x and y, where 128 is not at all.
 //   SHEET   BC7, sRGB, as COLOUR. Alpha: whether there is something, from 0.5 on.
+//   POOLS   One layer of one byte a pixel, row by row and not in blocks: the root of the light there. Its rows go along x, from
+//           the least y on. The smaller sizes, which take as many bytes as in the others, don't count.
 // It waits for the GPU, so call it while nothing moves. TB_ERR_LIMIT if the graphics card can't read such images, and
 // TB_ERR_GRAPHICS without memory for them; then all stays as it was.
 int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8_t *blocks, size_t blocks_len);

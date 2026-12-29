@@ -59,6 +59,11 @@ pub(super) struct Goal {
 }
 
 impl Goal {
+    /// The ghost's, in ticks, or else the best one.
+    pub(super) fn time(&self) -> Option<u64> {
+        self.ghost.as_ref().map(|(_, kept)| kept.ticks).or(self.best)
+    }
+
     /// The one that the lap is measured by. An earlier one only drives along.
     pub(super) fn measure(&self) -> Option<&Kept> {
         match &self.ghost {
@@ -337,7 +342,8 @@ impl Table {
         if self.is_reading() {
             return None;
         }
-        let earlier = || self.entries.iter().filter(|entry| entry.head.rules.track == rules.track && !entry.is_broken);
+        let is_near = |its: &Rules| its.track == rules.track && its.weather == rules.weather;
+        let earlier = || self.entries.iter().filter(|entry| is_near(&entry.head.rules) && !entry.is_broken);
         let last = earlier().max_by_key(|entry| entry.head.time)?.head.rules;
         earlier()
             .filter(|entry| entry.head.rules == last)

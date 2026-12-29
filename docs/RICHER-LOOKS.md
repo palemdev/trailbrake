@@ -1,6 +1,6 @@
 # A richer picture
 
-Status: a plan of 2026-12-28, reviewed by one independent reviewer, whose findings are worked in. A trial outside the repository tried its main ideas. The owner agreed to all of it on 2026-12-28, as recommended in section 9. Of step 1, the tone curve, the shade at the foot of walls and houses and the lighter closed cabins are built. The owner drove with them and approved them on 2026-12-29. The room beside the forest waits for day and night.
+Status: a plan of 2026-12-28, reviewed by one independent reviewer, whose findings are worked in. A trial outside the repository tried its main ideas. The owner agreed to all of it on 2026-12-28, as recommended in section 9. Of step 1, the tone curve, the shade at the foot of walls and houses and the lighter closed cabins are built. The owner drove with them and approved them on 2026-12-29. The room beside the forest is found too: see section 6.
 
 ## Overview
 
@@ -41,7 +41,7 @@ Seen in 65 pictures of today's game (864f42f) at 1920x1080: all three tracks and
 | Images on the graphics card | 31 MB | 60 MB | 29 MB |
 | Download | 26 to 28 MB | 50 MB | 22 MB |
 
-**The slowest view is "beside the forest":** a camera beside the track with a long lens, twelve cars, and 750 trees behind them. One sees it only when watching a race, never at the wheel. It is now a little over its limit. TRACK-LOOKS measured 2.25 to 2.3 ms there after its step 6, and I haven't looked for the cause of the difference.
+**The slowest view is "beside the forest":** a camera beside the track with a long lens, twelve cars, and 750 trees behind them. One sees it only when watching a race, never at the wheel. Until 2026-12-29 it was a little over its limit. Section 6 says how that ended.
 
 ## 2. What the trial showed
 
@@ -166,16 +166,18 @@ I looked through Poly Haven's catalogue on 2026-12-28: 878 materials and 522 mod
 | After step | Roadsters, limit 2.3 ms | GT3 and touring cars, limit 2.5 ms | |
 |---|---|---|---|
 | Today | 2.37 | 2.45 | |
-| 1 | 2.1 | 2.2 | **0.25 ms have to be found.** Only 0.1 is known: coarser trees in long lenses, which one sees a little. |
+| 1 | 2.1 | 2.2 | Found, and a little more: 1.91 for roadsters, 2.02 for touring cars |
 | 2 and 3 | 2.1 | 2.2 | While nobody smokes. Smoke is decision 4. |
 | 4 | 2.2 | 2.3 | |
 | 5 | 2.3 | 2.4 | |
 
 These are budgets, not measurements. If step 1 finds less, grass goes first, then props in long lenses. Step 6 would add 0.1 ms, for which there is no room there by day.
 
-- **Measured for step 1** on the RTX 3080, against `main` in turn: 0.77 ms over a lap as before, and at most 0.04 ms more beside the forest. The room there isn't found yet.
+- **Measured for step 1** on the RTX 3080, against `main` in turn: 0.77 ms over a lap as before, and at most 0.04 ms more beside the forest.
+- **The room beside the forest is found,** on 2026-12-29, without coarser trees. Of 66 pictures, 63 are the same to the last bit, and the others differ in at most 38 values by 1 of 255. The game drew the furthest car first, the ground before the trees that hide it, and its pieces in no order, so the graphics card shaded much that something nearer then covered. Now the nearest cars come first, then walls and houses, the trees, and the ground at last. Backends draw solid things and leaves in the scene's order for that. Beside the forest on the RTX 3080, at 15:00: 2.31 to 1.91 ms for roadsters, 1.97 for GT3 and 2.02 for touring cars, and 1.87 for roadsters at 18:00. Each of the other views takes as long as before or up to a third less, the cockpit 0.72 instead of 0.78 ms. Not measured: the RTX 2070, VR, three monitors, a Mac and the browser.
 - **Step 1 can go out by itself,** within a small release. It changes every picture of `tools/looks` once.
-- **Step 2 begins with the cost:** smoke that moves and marks, on the RTX 3080 and the RTX 2070, before anything is built on them.
+- **Step 2, as built** on 2026-12-29: smoke from tyres that slide well beyond their grip, dust from grass and a paler one from gravel, and marks of rubber on asphalt and kerbs. It is in `game/effects`, which rain's spray can use too. The three cars' laps by the script leave nothing. The owner drove it and approved how it looks and how much of it there is. Bits of grass and stones that fly aren't in it. Marks also stay after a reset, until 4,000 newer pieces have pushed them out or another track is loaded. A kept lap has smoke and marks of its own, and a leap in it wipes them away. Known limits: smoke behind a wire fence is drawn over the wire, which the cameras beside the track don't see since they stand before the fences, and with four or more cars that smoke fully, old pieces go early. In the dark, headlamps and street lamps light the smoke, from behind too. Where smoke lies many deep, as in a long lens behind many cars, up to half of its pieces go and the others hide more: that saves 0.3 ms at dusk, where the lamps' light and long shadows come together. On a wet track there is no smoke, dust or mark.
+- **Cost of step 2** on the RTX 3080, with twelve cars that lock all wheels beside the forest: at dusk, the dearest hour, 2.51 and 2.57 ms for roadsters, 2.49 for GT3 and 2.51 for touring cars, and at 15:00 2.23, 2.25 and 2.30, where 2.7 and 2.9 are allowed. 4,000 marks take the card at most 0.04 ms, and the processor 0.05 to 0.17 ms. On the RTX 2070 the same view took 5.03 to 5.09 ms at 15:00, where 5.5 are allowed, before deep smoke got fewer pieces. Not measured there: dusk. The browser demo builds with it, but nobody has seen its smoke, nor smoke in VR.
 - **Steps 3, 4 and 5 touch mostly different files** and can run side by side after step 2, or in any order.
 - **If only half gets done,** do 1 to 3. They improve what one looks at all the time, on every track.
 - **Each step** is done when its checks pass, every limit holds, and the owner has driven the test version.
@@ -197,7 +199,6 @@ Each new check gets its mistake planted once. Together they stay below the 10 s 
 
 | Risk | Response |
 |---|---|
-| Step 1 doesn't find 0.25 ms | The table in section 6 says what goes. Or the owner allows that one view more, see decision 4. |
 | Smoke hides too much of the road | It is thinnest right before one's own camera. The owner tries it in a race of twelve before it is merged. |
 | More contrast makes the shade under trees too dark to find a braking point | The owner drives the forest first. The strength is one number. |
 | It looks like a mixture of styles: detailed vans beside flat people | Step 5 goes out only when vehicles, props and people are there together, one track at a time |

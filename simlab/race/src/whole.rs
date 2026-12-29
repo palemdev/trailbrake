@@ -7,7 +7,7 @@ use race::{Fate, Finish, Level, Order, Phase, Wish};
 use racecraft::{field_of, Circuit, Contest, Start, Tyres};
 use replay::{CarFile, FileHash, TrackFile};
 use tape::{CircuitFiles, Header, Place, Player, Recorder, Recording};
-use tb_types::{Aids, DT};
+use tb_types::{Aids, Weather, DT};
 
 /// Half an hour in ticks. No race of the checks takes that long.
 const TOO_LONG: u64 = 1_800_000;
@@ -124,7 +124,7 @@ impl Ring {
 
 pub fn files(track: &str, car: &str, line: FileHash) -> Result<CircuitFiles, String> {
     let car = CarFile::new(car).ok_or("the car's file is too long")?;
-    Ok(CircuitFiles { track: TrackFile::new("track", track.as_bytes()), line, car })
+    Ok(CircuitFiles { track: TrackFile::new("track", track, Weather::Dry), line, car })
 }
 
 /// A race that is driven, and recorded on the way.

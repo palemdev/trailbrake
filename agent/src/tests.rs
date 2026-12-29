@@ -2,17 +2,17 @@ use std::fs;
 use std::thread;
 use std::time::Duration;
 
-use coach::{Now, Part, Plan, Report, Start, State};
+use coach::{corners_of, Attempt, First, Goal, Now, Part, Plan, Range, Report, Review, Start, State, Then, Verdict};
 use json::Json;
 use math::vec3;
 use mcp::Tools;
-use tb_types::{TrackPoint, KMH_PER_M_S};
+use tb_types::{TrackPoint, Weather, KMH_PER_M_S};
 use trace::{Path, Recorder, Sample};
 
 use crate::disk::Disk;
 use crate::drive::Drive;
 use crate::orders;
-use crate::places::{corners_of, Content};
+use crate::places::Content;
 use crate::tools::{stamp, Desk};
 
 const ROUND: f64 = 1000.0;
@@ -187,6 +187,21 @@ fn a_wish_becomes_a_plan() {
 }
 
 #[test]
+fn a_set_with_goals_and_ranges_becomes_a_plan() {
+    let plan = ordered(
+        r#"{"title":"One","start":{"place":800,"speed":195,"speed_to":180,"offset":1},"end_place":100,"goal":{"times":3,"braking":40,"last_speed":180,"faster_by":3.6},
+        "more":[{"title":"Two","start":{"lap":"one","from_place":100,"to_place":300},"goal":{"then":"next"}},{"title":"Three","start":{"place":1},"end_place":90}]}"#,
+    )
+    .unwrap();
+    let [one, two, three] = &plan.exercises[..] else { panic!("{plan:?}") };
+    let Start::Driven { speed, offset, .. } = one.start else { panic!("{one:?}") };
+    assert_eq!((speed, offset), (Some(Range { least: 50.0, most: 54.167 }), Some(Range::only(1.0))));
+    let least = Goal { times: 1, time: None, lowest_speed: None, last_speed: None, braking: None, then: Then::Next };
+    assert_eq!(one.goal, Some(Goal { times: 3, braking: Some(40.0), last_speed: Some(50.0), then: Then::Faster(1.0), ..least }));
+    assert!(two.goal == Some(least) && three.goal.is_none());
+}
+
+#[test]
 fn a_wrong_wish_is_refused_with_its_reason() {
     for (wrong, reason) in [
         (r#"{}"#, "`start` is missing"),
@@ -199,6 +214,13 @@ fn a_wrong_wish_is_refused_with_its_reason() {
         (r#"{"title":"A","start":{"lap":"two","from_place":1,"to_place":2}}"#, "no lap"),
         (r#"{"title":"A","start":{"lap":"one","from_place":9,"to_place":2}}"#, "later than"),
         (r#"{"title":"A","start":{"lap":"one","speed":9,"from_place":1,"to_place":2}}"#, "leave `start.speed` out"),
+        (r#"{"title":"A","start":{"place":1,"speed_to":9},"end_place":9}"#, "`speed_to` is the other end of a range, and needs `speed`"),
+        (r#"{"title":"A","start":{"place":1},"end_place":9,"goal":{"then":"faster"}}"#, "needs `goal.faster_by`"),
+        (r#"{"title":"A","start":{"place":1},"end_place":9,"goal":{"then":"next","faster_by":5}}"#, "only for `goal.then` = faster"),
+        (r#"{"title":"A","start":{"place":1},"end_place":9,"goal":{"then":"again"}}"#, "stay, faster or next"),
+        (r#"{"title":"A","start":{"place":1},"end_place":9,"more":[{"title":"B","start":{"place":1}}]}"#, "`more[0].end_place` is missing"),
+        (r#"{"title":"A","start":{"place":1},"end_place":9,"more":[{"title":"B","start":{"plce":1}}]}"#, "There is no `more[0].start.plce`"),
+        (r#"{"title":"A","start":{"place":1},"end_place":9,"more":[{"title":"B","message":"Hi"}]}"#, "There is no `more[0].message`"),
         (r#"{"title":"A #1","start":{"place":1},"end_place":9}"#, "signs that a file can't hold"),
         (r#"{"title":"A","start":{"place":1},"end_place":9,"setup":{"values":{"mass":1}}}"#, "There is no `setup.values.mass`"),
     ] {
@@ -207,6 +229,9 @@ fn a_wrong_wish_is_refused_with_its_reason() {
     }
     let long = format!(r#"{{"title":"{}","start":{{"place":1}},"end_place":9}}"#, "a".repeat(61));
     assert!(ordered(&long).unwrap_err().contains("more than 60"));
+    // The lap of the last one is never looked for: each would be read from the disk.
+    let set = |more: usize| format!(r#"{{"title":"A","start":{{"place":1}},"end_place":9,"more":[{}]}}"#, vec![r#"{"title":"B","start":{"lap":"gone","from_place":1,"to_place":9}}"#; more].join(","));
+    assert!(ordered(&set(20)).unwrap_err().contains("up to 20 exercises") && ordered(&set(19)).unwrap_err().contains("no lap"));
 }
 
 struct Player {
@@ -233,7 +258,7 @@ impl Player {
     }
 
     fn plays(&self, age: u64, is_agent_on: bool) {
-        let now = Now { time: TIME - age, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), is_agent_on, running: None };
+        let now = Now { time: TIME - age, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_agent_on, running: None };
         fs::write(format!("{}/practice/game.txt", self.folder), now.text()).unwrap();
     }
 
@@ -283,6 +308,20 @@ fn nothing_is_shown_without_the_players_leave() {
 }
 
 #[test]
+fn laps_in_different_weather_are_not_compared() {
+    let mut player = Player::new("weather");
+    player.plays(5, true);
+    let folder = format!("{}/laps/ring/roadster", player.folder);
+    fs::create_dir_all(&folder).unwrap();
+    for (name, head) in [("old", "[lap]\n"), ("dry", "[lap]\nweather = dry\n"), ("wet", "[lap]\nweather = rain\n")] {
+        fs::write(format!("{folder}/{name}.lap"), trace::file::write(head, &path(0.0, 990.0, 0.0)).unwrap()).unwrap();
+    }
+    let mut compared = |lap: &str, other: &str| player.ask("look_at_lap", &format!(r#"{{"lap":"{lap}","other":"{other}"}}"#));
+    assert!(compared("old", "dry").unwrap().contains("The other takes"));
+    assert!(compared("wet", "dry").unwrap_err().contains("different weather") && compared("old", "wet").is_err());
+}
+
+#[test]
 fn the_games_answer_comes_back() {
     let mut player = Player::new("on");
     player.plays(5, true);
@@ -299,12 +338,98 @@ fn the_games_answer_comes_back() {
     assert_eq!(player.ask("say", r#"{"text":"Well done."}"#).unwrap(), "The player sees it.");
     // The last one with an exercise, and not the words.
     assert!(player.ask("results", "{}").unwrap().starts_with(&format!("{second} is refused. Too fast.")));
-    let part = Part { first_time: Some(9.5), speed: 50.0, offset: 1.0, gear: 4, attempts: Vec::new() };
-    let running = Report { state: State::Running, reason: None, parts: vec![part] };
+    let first = First { number: 1, time: Some(9.5), speed: 50.0, offset: 1.0, gear: 4 };
+    let part = Part { firsts: vec![first], ..Part::new() };
+    let running = Report { state: State::Running, reason: None, review: None, parts: vec![part] };
     fs::write(format!("{}/practice/{FIRST}.result", player.folder), running.text()).unwrap();
     let results = player.ask("results", &format!(r#"{{"exercise":"{FIRST}"}}"#)).unwrap();
     assert!(results.contains("is running") && results.contains("180.0 km/h") && results.contains("took 9.500 s"), "{results}");
     assert!(player.ask("results", &format!(r#"{{"exercise":"{FIRST}","attempt":3}}"#)).unwrap_err().contains("no path of attempt 3"));
+    // An older game wrote other results.
+    fs::write(format!("{}/practice/{FIRST}.result", player.folder), running.text().replace("version = 2", "version = 1")).unwrap();
+    assert!(player.ask("results", &format!(r#"{{"exercise":"{FIRST}"}}"#)).unwrap().contains("from another version"));
     let outside = player.ask("results", r#"{"exercise":"../../settings"}"#).unwrap_err();
     assert!(outside.contains("no exercise"), "{outside}");
+}
+
+/// 0 is the first drive from the start that the attempt had, and not just any.
+#[test]
+fn an_attempt_goes_against_the_first_drive_of_its_own_start() {
+    let mut player = Player::new("starts");
+    player.plays(5, true);
+    let first = |number: u32| First { number, time: Some(5.0), speed: 50.0, offset: 1.0, gear: 4 };
+    let attempt = |number: u32, first: u32, meets_goal: bool| Attempt {
+        number,
+        first,
+        verdict: Verdict::Done,
+        meets_goal,
+        time: 5.0,
+        braking: None,
+        lowest_speed: 40.0,
+        last_speed: 50.0,
+    };
+    let one = Part { reached: Some(2), firsts: vec![first(1), first(2)], attempts: vec![attempt(1, 2, false), attempt(2, 1, true)], starts: 2, wished: 10, reason: None };
+    let refused = Part { reason: Some(String::from("Too fast.")), ..Part::new() };
+    let last = Part { firsts: vec![first(3)], attempts: vec![attempt(3, 3, false)], ..Part::new() };
+    let set = r#"{"title":"One","start":{"place":100},"end_place":300,"goal":{"then":"next"},"more":[{"title":"Two","start":{"place":100},"end_place":300},
+        {"title":"Three","start":{"place":100},"end_place":300}]}"#;
+    player.answers(FIRST, Report { state: State::Running, reason: None, review: None, parts: vec![one, refused, last] });
+    assert!(player.ask("set_exercise", set).unwrap().contains("it runs"));
+    let told = player.ask("results", "{}").unwrap();
+    for words in ["Exercise 1 of 3, One:", "reached by attempt 2", "Of 10 starts in that range, 2 can be driven", "1, 2, done, 5.000, none, 144.0, 180.0, no", "2, 1, done", "It can't be driven. Too fast.", "3, 3, done, 5.000, none, 144.0, 180.0\n"] {
+        assert!(told.contains(words), "{words} isn't in {told}");
+    }
+    // Each first drive begins somewhere else, and so do the attempts.
+    for (name, from) in [("s1", 100.0), ("s2", 110.0), ("s3", 120.0), ("1", 111.0), ("2", 101.0), ("3", 121.0)] {
+        fs::write(format!("{}/practice/{FIRST}-{name}.attempt", player.folder), trace::file::write("", &path(from, 200.0, 0.0)).unwrap()).unwrap();
+    }
+    for (attempt, from, first) in [(1, "111", "110"), (2, "101", "100"), (3, "121", "120"), (0, "120", "120")] {
+        let alone = player.ask("results", &format!(r#"{{"attempt":{attempt}}}"#)).unwrap();
+        assert!(alone.contains(&format!("It goes from {from} m")), "{alone}");
+        let against = player.ask("results", &format!(r#"{{"attempt":0,"exercise":"{FIRST}","other":{attempt},"from":130}}"#)).unwrap();
+        assert!(against.contains(&format!("It goes from {first} m")), "{against}");
+        assert!(attempt == 0 || against.contains(&format!(", against attempt {attempt}. ")), "{against}");
+    }
+}
+
+#[test]
+fn a_review_is_told_once_and_can_be_waited_for() {
+    let mut player = Player::new("review");
+    player.plays(5, true);
+    let set = r#"{"title":"One","start":{"place":100},"end_place":300,"goal":{"last_speed":160}}"#;
+    let running = |review: Option<Review>| Report { state: State::Running, reason: None, review, parts: Vec::new() };
+    player.answers(FIRST, running(None));
+    let told = player.ask("set_exercise", set).unwrap();
+    assert!(told.contains("The goal of One has no `time`") && told.contains("follow along"), "{told}");
+    let wait = r#"{"review":true,"wait":0.3}"#;
+    assert!(player.ask("results", wait).unwrap().contains("no new review yet"));
+    let result = format!("{}/practice/{FIRST}.result", player.folder);
+    fs::write(&result, running(Some(Review { count: 1, attempt: 3 })).text()).unwrap();
+    assert!(player.ask("results", wait).unwrap().contains("a review of attempt 3 now"));
+    assert!(!player.ask("results", "{}").unwrap().contains("review"));
+    // The second one comes while it waits, and an attempt before that doesn't end the waiting.
+    let (path, texts) = (result.clone(), [Report { reason: Some(String::from("An attempt.")), ..running(Some(Review { count: 1, attempt: 3 })) }, running(Some(Review { count: 2, attempt: 7 }))]);
+    let game = thread::spawn(move || {
+        for report in texts {
+            thread::sleep(Duration::from_millis(300));
+            fs::write(format!("{path}.new"), report.text()).unwrap();
+            fs::rename(format!("{path}.new"), &path).unwrap();
+        }
+    });
+    let told = player.ask("results", r#"{"review":true,"wait":20}"#).unwrap();
+    game.join().unwrap();
+    assert!(told.contains("a review of attempt 7 now"), "{told}");
+    // The game refused the next one, so the player still drives this one.
+    let refused = format!("{FIRST}-2");
+    player.answers(&refused, Report::new(State::Refused, Some(String::from("Too fast."))));
+    assert!(player.ask("set_exercise", set).is_err());
+    let now = Now { time: TIME, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_agent_on: true, running: Some((String::from(FIRST), 1)) };
+    fs::write(format!("{}/practice/game.txt", player.folder), now.text()).unwrap();
+    assert!(player.ask("results", wait).unwrap().starts_with(&format!("{FIRST} is running")));
+    player.plays(5, true);
+    fs::remove_file(format!("{}/practice/{refused}.exercise", player.folder)).unwrap();
+    // Nothing more comes of one that is over, also if its last review was missed.
+    fs::write(&result, Report { state: State::Over, ..running(Some(Review { count: 3, attempt: 9 })) }.text()).unwrap();
+    let told = player.ask("results", r#"{"review":true,"wait":20}"#).unwrap();
+    assert!(told.contains("is over") && !told.contains("attempt 9"), "{told}");
 }

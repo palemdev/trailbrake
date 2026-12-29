@@ -4,7 +4,7 @@
 use super::gauges::{self, share, AMBER, CORNER, GREEN, INK, LABEL, MARGIN, PAD, PANEL, QUIET, RED, TRACK};
 use super::{laps, race};
 use super::race_view::between;
-use canvas::{clock, difference, fixed, Align, Canvas, Colour, Grid, NO_TIME};
+use canvas::{clock, difference, fixed, wrapped, Align, Canvas, Colour, Grid, NO_TIME};
 use tb_types::ControlInput;
 
 /// Everything to show of an exercise.
@@ -20,6 +20,16 @@ pub struct Practice {
     pub last: Attempt,
     /// In the lead-in, what the car would get from the driver.
     pub own: Option<ControlInput>,
+    /// How far the goal is after the last attempt, in capitals.
+    pub goal: Option<String>,
+    /// Where the piece begins and how long it is, as shares of the track.
+    pub piece: Option<(f64, f64)>,
+    /// Its corners in the order of driving, beside the map.
+    pub corners: Vec<String>,
+    /// Large in the lead-in, for whoever drives the piece for the first time.
+    pub headline: Option<String>,
+    /// The last attempt in a sentence. It stays until the driver has the car again.
+    pub words: Option<String>,
     /// The newest one first. Only the first `MOST_ATTEMPTS` have room, and without any there is no list.
     pub attempts: Vec<Attempt>,
 }
@@ -81,16 +91,50 @@ const LAMPS: u32 = 3;
 const LAMPS_HEIGHT: f64 = 52.0;
 const LEAD_HEIGHT: f64 = 142.0;
 const RESULT_HEIGHT: f64 = 96.0;
+/// Below that, the corners' names or the words.
+const HEADLINE_HEIGHT: f64 = 40.0;
+const HEADLINE: f64 = 22.0;
+const WORDS: f64 = 14.0;
+const WORDS_ROW: f64 = 22.0;
+const WORDS_LINES: usize = 3;
 /// So many ticks the lamps stay green after the driver has got the car.
 const GREEN_FOR: u64 = 600;
 
 /// How far down it reaches in the middle and on the left, in units of the design. 0 if nothing is there.
 pub(super) fn middle_bottom(practice: &Practice) -> f64 {
     match practice.stage {
-        PracticeStage::LeadIn { .. } => MARGIN + LEAD_HEIGHT,
+        PracticeStage::LeadIn { .. } => MARGIN + LEAD_HEIGHT + below_height(practice),
         PracticeStage::Driving { ticks } if ticks < GREEN_FOR => MARGIN + LAMPS_HEIGHT,
         PracticeStage::Driving { .. } => practice.gap.map_or(0.0, |_| MARGIN + race::GAP_HEIGHT),
-        PracticeStage::Over => MARGIN + RESULT_HEIGHT,
+        PracticeStage::Over => MARGIN + RESULT_HEIGHT + below_height(practice),
+    }
+}
+
+/// What the names or the words take. How many lines there will be depends on the window, so there is room for all.
+fn below_height(practice: &Practice) -> f64 {
+    let is_leading_in = matches!(practice.stage, PracticeStage::LeadIn { .. });
+    match (&practice.headline, &practice.words) {
+        (Some(_), _) if is_leading_in => HEADLINE_HEIGHT,
+        (_, Some(_)) => WORDS_ROW * WORDS_LINES as f64 + 6.0,
+        _ => 0.0,
+    }
+}
+
+/// `top` is where the rest of the panel ends.
+fn below(canvas: &mut Canvas<'_>, practice: &Practice, grid: &Grid, width: f64, top: f64) {
+    let (middle, room, scale) = (grid.across(0.5 * width), grid.scale * (width - 28.0), grid.scale);
+    let is_leading_in = matches!(practice.stage, PracticeStage::LeadIn { .. });
+    match (&practice.headline, &practice.words) {
+        (Some(names), _) if is_leading_in => {
+            let capital = canvas.fitting(names, scale * HEADLINE, room);
+            canvas.text(middle, grid.down(top + 24.0), Align::Centre, capital, names, AMBER);
+        }
+        (_, Some(words)) => {
+            for (i, line) in wrapped(canvas, words, scale * WORDS, room, WORDS_LINES).iter().enumerate() {
+                canvas.text(middle, grid.down(top + 14.0 + WORDS_ROW * i as f64), Align::Centre, scale * WORDS, line, INK);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -101,12 +145,19 @@ pub(super) fn left_bottom(practice: &Practice) -> f64 {
     }
 }
 
-pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlInput, is_mph: bool, scale: f64) {
+/// The times and the list of attempts below them.
+pub(super) fn times(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, grid: Grid) {
+    if grid.scale > 0.0 {
+        panel(canvas, practice, is_mph, grid);
+        list(canvas, practice, grid);
+    }
+}
+
+/// What is in the middle.
+pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlInput, scale: f64) {
     if !(scale > 0.0) {
         return;
     }
-    panel(canvas, practice, is_mph, scale);
-    list(canvas, practice, scale);
     match practice.stage {
         PracticeStage::LeadIn { left, of } => lead_in(canvas, practice, left, of, car, scale),
         PracticeStage::Driving { ticks } if ticks < GREEN_FOR => {
@@ -118,7 +169,7 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlIn
                 race::draw_gap(canvas, &race::compared(gap), scale);
             }
         }
-        PracticeStage::Over => result(canvas, &practice.last, scale),
+        PracticeStage::Over => result(canvas, practice, scale),
     }
 }
 
@@ -146,8 +197,8 @@ pub(super) fn braked_text(braked: Braked) -> String {
 }
 
 /// In the lead-in and after an attempt, the last one's. While driving, those of the best one, which are to be beaten.
-fn panel(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, scale: f64) {
-    let grid = Grid { x: scale * MARGIN, y: scale * MARGIN, scale };
+fn panel(canvas: &mut Canvas<'_>, practice: &Practice, is_mph: bool, grid: Grid) {
+    let scale = grid.scale;
     canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, HEIGHT), scale * CORNER, PANEL);
     let (left, right) = (grid.across(PAD), grid.across(laps::WIDTH - PAD));
     let last = &practice.last;
@@ -209,11 +260,12 @@ fn colour_of(ticks: u64, against: u64) -> Colour {
     }
 }
 
-fn list(canvas: &mut Canvas<'_>, practice: &Practice, scale: f64) {
+fn list(canvas: &mut Canvas<'_>, practice: &Practice, times: Grid) {
     if practice.attempts.is_empty() {
         return;
     }
-    let grid = Grid { x: scale * MARGIN, y: scale * LIST, scale };
+    let scale = times.scale;
+    let grid = Grid { y: times.y - scale * MARGIN + scale * LIST, ..times };
     let height = left_bottom(practice) - LIST;
     canvas.panel(grid.area(0.0, 0.0, laps::WIDTH, height), scale * CORNER, PANEL);
     for (i, attempt) in practice.attempts.iter().take(MOST_ATTEMPTS).enumerate() {
@@ -243,7 +295,8 @@ fn lamps(canvas: &mut Canvas<'_>, grid: &Grid, width: f64, lit: u32, colour: Col
 
 /// The lamps, and below them what the car does by itself with what the driver would do close under it.
 fn lead_in(canvas: &mut Canvas<'_>, practice: &Practice, left: u32, of: u32, car: &ControlInput, scale: f64) {
-    let (grid, width) = between(canvas, LEAD_HEIGHT, scale);
+    let (grid, width) = between(canvas, LEAD_HEIGHT + below_height(practice), scale);
+    below(canvas, practice, &grid, width, LEAD_HEIGHT);
     lamps(canvas, &grid, width, lit(left, of), RED);
     let own = practice.own.unwrap_or(ControlInput::NONE);
     // A narrow window has room for a letter only, as beside the bars of the pedals.
@@ -274,10 +327,14 @@ fn lead_in(canvas: &mut Canvas<'_>, practice: &Practice, left: u32, of: u32, car
 }
 
 /// How the attempt went, as large as something that one reads while driving on.
-fn result(canvas: &mut Canvas<'_>, last: &Attempt, scale: f64) {
-    let (grid, width) = between(canvas, RESULT_HEIGHT, scale);
+fn result(canvas: &mut Canvas<'_>, practice: &Practice, scale: f64) {
+    let (last, goal) = (&practice.last, practice.goal.as_deref());
+    let (grid, width) = between(canvas, RESULT_HEIGHT + below_height(practice), scale);
+    below(canvas, practice, &grid, width, RESULT_HEIGHT);
     let (middle, room) = (grid.across(0.5 * width), scale * (width - 20.0));
-    canvas.text(middle, grid.down(25.0), Align::Centre, scale * LABEL, &title(last.number), QUIET);
+    let title = goal.map_or_else(|| title(last.number), |goal| format!("{}, {goal}", title(last.number)));
+    let label = canvas.fitting(&title, scale * LABEL, room);
+    canvas.text(middle, grid.down(25.0), Align::Centre, label, &title, QUIET);
     let line = |canvas: &mut Canvas<'_>, y: f64, capital: f64, text: &str, colour: Colour| {
         let capital = canvas.fitting(text, scale * capital, room);
         canvas.text(middle, grid.down(y), Align::Centre, capital, text, colour);

@@ -35,6 +35,7 @@ pub fn parse(text: &str) -> Result<ServerFile, TextError> {
         let most_players = whole("most_players", MOST_PLAYERS as f64, 1.0, MOST_PLAYERS as f64) as usize;
         let most_per_address = whole("most_per_address", 4.0, 1.0, MOST_PLAYERS as f64) as usize;
         let practice_minutes = whole("practice_minutes", 10.0, 0.0, MOST_MINUTES);
+        let qualifying_minutes = whole("qualifying_minutes", 0.0, 0.0, MOST_MINUTES);
         let race_laps = whole("race_laps", 5.0, 1.0, host::MOST_LAPS as f64);
         let most_casters = whole("most_casters", 2.0, 0.0, MOST_CASTERS as f64) as usize;
         let strength = whole("strength", 70.0, 0.0, 100.0) as f64;
@@ -73,6 +74,7 @@ pub fn parse(text: &str) -> Result<ServerFile, TextError> {
             most_players,
             most_per_address,
             practice_minutes,
+            qualifying_minutes,
             race_laps,
             has_contact,
             has_rules,
@@ -95,6 +97,7 @@ mod tests {
         assert_eq!((shipped.port, shipped.track.as_str(), shipped.car.as_str()), (47800, "falkenbruch.track", "roadster"));
         assert_eq!((shipped.host.most_players, shipped.host.most_per_address), (12, 4));
         assert_eq!((shipped.host.practice_minutes, shipped.host.race_laps, shipped.host.has_contact), (10, 5, true));
+        assert_eq!(shipped.host.qualifying_minutes, 0);
         assert_eq!((shipped.host.has_rules, shipped.host.opponents), (true, None));
         assert_eq!((shipped.host.most_casters, shipped.host.caster_code), (2, None));
     }
@@ -111,6 +114,7 @@ mod tests {
         assert_eq!(opponents("[server]\nopponents = yes"), Some(70.0));
         assert_eq!(opponents("[server]\nopponents = yes\nstrength = 0"), Some(0.0));
         assert_eq!(opponents("[server]\nstrength = 40"), None);
+        assert_eq!(parse("[server]\nqualifying_minutes = 5").unwrap().host.qualifying_minutes, 5);
         assert!(!parse("[server]\nrules = off").unwrap().host.has_rules);
         let casters = parse("[server]\nmost_casters = 0\ncaster_code = the league 2026").unwrap().host;
         assert_eq!((casters.most_casters, casters.caster_code.as_deref()), (0, Some("the league 2026")));
@@ -120,7 +124,7 @@ mod tests {
     fn mistakes_are_told_with_their_line() {
         for line in [
             "port = 0", "port = 65536", "port = 1.5", "port = x", "most_players = 0", "most_players = 13",
-            "most_per_address = 0", "practice_minutes = -1", "race_laps = 0", "race_laps = 1e9", "contact = perhaps", "rules = penalties", "rules = yes",
+            "most_per_address = 0", "practice_minutes = -1", "qualifying_minutes = 0.5", "race_laps = 0", "race_laps = 1e9", "contact = perhaps", "rules = penalties", "rules = yes",
             "opponents = 5", "strength = 101", "strength = -1", "strength = 1.5",
             "name =", "name = K\u{e4}the", "track = ../secret", "track =", "car = ../secret", "car = gt3.car", "car =", "password = x",
             "most_casters = 5", "most_casters = -1", "caster_code =", "caster_code = seven77", "caster_code = K\u{e4}the 2026",

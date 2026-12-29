@@ -9,8 +9,9 @@ YOU NEED
   An Xbox controller is best. Keyboard and mouse work too.
 
 CONTROLS
-  The start screen shows the main ones, and "Settings" lists them all and lets
-  you change them. Start or Escape opens the pause while you drive.
+  The start screen shows the main ones until you have driven once, and the pause
+  after that. "Settings" lists them all and lets you change them. Start or Escape
+  opens the pause while you drive.
 
 IF IT IS SLOW
   Choose a lower quality or resolution in "Settings", "Display". The change
@@ -31,6 +32,14 @@ IF SOMETHING IS WRONG
 SETTINGS
   They are in settings.txt in the same folder. Without that file, the game
   starts with its defaults.
+
+MORE TRACKS
+  Somebody has drawn one and sent you its files? Put them into the folder
+  "tracks" there, and start the game again. The start screen offers it after
+  the game's own ones.
+  Trailbrake is still an alpha: a new version can change how tracks work, so
+  one made for an older version may drive differently or need to be made
+  again.
 
 REMOVE IT
   Delete the app, and the folder above.

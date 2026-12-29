@@ -109,6 +109,7 @@ impl Host {
             laps: self.settings.race_laps,
             has_contact: self.settings.has_contact,
             has_rules: self.settings.has_rules,
+            has_qualifying: self.has_qualifying(),
             casters: self.caster_count() as u8,
             players: self.players.iter().enumerate().filter_map(entry).collect(),
         }

@@ -43,11 +43,20 @@ To see whether it can be reached, run this from another network:
 
 Everybody drives freely at first. The race begins after `practice_minutes`, or as soon as all have pressed "I'm ready to race", with at least two players unless the computer fills the grid. After the countdown they start from the grid. Who comes later watches until the race is over. With `practice_minutes = 0` there are no races, and practice never ends.
 
+**Qualifying before the race:** write `qualifying_minutes = 5` in `server.txt`, or as many as you like. Usually it is 0, so there is none, and the best laps of practice set the grid.
+
+- After practice everybody goes to the start, and the times begin again. The best valid lap of qualifying decides where one starts, and who has none stands behind those with one.
+- All drive as many laps as they like. Nobody can hit another car or get a tow, and the setup can't be changed.
+- Laps that have begun when the time is up still count. The server waits for them for up to three minutes, but not for those who have pressed "I'm ready to race". If all press "I'm ready to race", it ends at once.
+- Who loses the connection and comes back before the race keeps their best lap. If there are too few for a race without them, qualifying or the countdown waits for up to a minute, and then practice begins again.
+- The computer's drivers have no part in it and start behind the players.
+- **An older server stops at this line.** Take it out before you go back to one.
+
 **With too few players, the computer can fill the grid.** Write `opponents = yes` in `server.txt`, and its drivers take the places that nobody has, up to `most_players`. Then one player is enough for a race. `strength`, from 0 to 100, says how quick they are, as in a race alone. They start behind the players, have no part in practice, and leave the road as soon as the results are shown. The race waits only for people. Who joins while it is on still gets in, and one of the computer's drivers gives up its place.
 
 **Everybody drives the same car,** the computer's drivers too: the roadster, or the car that `car` in `server.txt` names, `gt3` or `touring`. Nobody has to know before: the game changes to the server's car when it joins.
 
-**And on the same track,** which `track` in `server.txt` names: `falkenbruch.track`, `rabenkamm.track` or `moewenkai.track`. The game changes to that by itself too, if it offers it. For a track of your own, everybody needs the same file and has to start the game with `--track FILE`.
+**And on the same track,** which `track` in `server.txt` names: `falkenbruch.track`, `rabenkamm.track` or `moewenkai.track`. The game changes to that by itself too, if it offers it. For a track of your own, its files go into the server's `content/tracks`, and everybody needs the same ones in the folder `tracks` among their own data.
 
 **Races have rules,** as a race alone does. `rules = warnings` in `server.txt` is the usual setting, also if the line is missing, and `rules = off` leaves them out. The table shows it to everybody.
 

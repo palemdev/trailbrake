@@ -26,7 +26,16 @@ If your game keeps its files in another folder than usual, add `--data FOLDER`, 
 1. Drive a few laps, and leave the game running.
 2. Tell the agent what you want, such as "Where do I lose the most time?" or "I keep running wide in Köhlerkehre. Give me something to practise."
 3. The game says when an exercise has come. Begin it with the button in the pause or on the start screen. While an exercise runs, the next one begins by itself after your present attempt.
-4. Ask the agent how it went, or for the next one.
+4. Drive. After each attempt, the game says in a line how it went. After five attempts, or once you reach a goal, the car waits and you get a review: where the time went, and what your agent has to say. The control that begins an exercise (X, or A on the gamepad) asks for one at any time.
+5. The agent follows along by itself for as long as you drive. If it has stopped, write to it.
+
+You can ask for more than one corner, too:
+
+- **A goal,** such as "three clean attempts in a row under 9.8 s". The display shows how far you are. After that the exercise goes on, gets faster, or makes way for the next one.
+- **A set** of several exercises.
+- **A start that differs** from attempt to attempt, such as between 180 and 195 km/h.
+
+During any exercise, the controls for the aids do something else: ABS (1, or left on the D-pad) is "Slower", traction control (2, or right) is "Faster", and automatic shifting (3, or up) is "Next exercise". The pause has them too.
 
 An exercise is always for the track and the car that you have at the moment. The agent can't set one in a race or online, and in a race weekend only in its practice.
 

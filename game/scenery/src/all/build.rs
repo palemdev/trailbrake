@@ -61,6 +61,19 @@ impl Builder {
         *vertex = vertex.placed(place);
     }
 
+    pub fn vertices(&self) -> usize {
+        self.vertices.len()
+    }
+
+    /// How bright and how warm those of `Material::Lantern` shine that came after so many others.
+    pub fn kindle(&mut self, first: usize, light: [f64; 2]) {
+        for vertex in &mut self.vertices[first..] {
+            if vertex.surface & 0xff == Material::Lantern as u32 {
+                *vertex = vertex.placed(light);
+            }
+        }
+    }
+
     pub fn triangle(&mut self, a: u32, b: u32, c: u32) {
         for index in [a, b, c] {
             self.indices.push(index);
@@ -240,7 +253,16 @@ impl Builder {
         }
         // For the rounding to `f32`.
         let radius = radius * (1.0 + 1e-6);
-        pieces.push(Piece { origin, radius, casts, flags, shape: Shape { vertices: self.vertices, indices: self.indices } });
+        let mut level: f64 = 1.0;
+        for corners in self.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| self.points[corners[i] as usize]);
+            let across = (b - a).cross(c - a);
+            // A triangle without an area hides nothing.
+            if across.length() > 0.0 {
+                level = level.min(across.z.abs() / across.length());
+            }
+        }
+        pieces.push(Piece { origin, radius, level, casts, flags, shape: Shape { vertices: self.vertices, indices: self.indices } });
     }
 }
 

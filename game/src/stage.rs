@@ -2,11 +2,10 @@
 //! same ones.
 
 use crate::bodywork::{Body, CarShapes};
-use crate::files::{Built, Making, NewCar};
-use crate::loading;
+use crate::files::{self, Built, Making, NewCar};
 use crate::options::Options;
 use crate::paint::Paints;
-use crate::painter::{graphics, plant, upload, upload_looks, Painter, Seen, Watch};
+use crate::painter::{graphics, plant, upload, upload_looks, upload_pools, Painter, Seen, Watch};
 use crate::play::scene_of;
 use crate::sound;
 use hud::Race;
@@ -17,7 +16,7 @@ use tb_backend::{Backend, Config, Error, Stats};
 use tb_types::{Aids, CarInfo, Graphics, LapTimes, Phase, Quality, Snapshot};
 use timing::Details;
 use track::Track;
-use view::{Ghost, Placed, Shot};
+use view::{Dash, Ghost, Placed, Shot};
 
 pub struct Stage {
     pub backend: Backend,
@@ -37,6 +36,8 @@ pub struct Set {
     pub size: (u32, u32),
     /// Another car in the picture.
     pub ghost: Option<Ghost>,
+    /// The racing line on the road.
+    pub dashes: Vec<Dash>,
     /// Of a race.
     pub others: Vec<OtherCar>,
     pub paints: Paints,
@@ -86,7 +87,9 @@ impl Stage {
         backend.set_graphics(usual).map_err(graphics)?;
         let NewCar { car, info, shapes, .. } = car;
         let body = shapes.body.clone();
-        let painter = Painter::new(&mut backend, &info, shapes)?;
+        let mut painter = Painter::new(&mut backend, &info, shapes)?;
+        painter.hour = options.hour.unwrap_or(view::AFTERNOON);
+        painter.weather = options.weather;
         let built = making.take()?;
         let track = built.track.track.clone();
         let set = Set::new(car, info, body, track, size, usual);
@@ -94,16 +97,17 @@ impl Stage {
     }
 
     pub fn show_track(&mut self) -> Result<(), String> {
-        let Some(Built { track, mut pieces, trees, looks: Some(looks) }) = self.built.take() else { return Ok(()) };
+        let Some(Built { track, mut pieces, trees, posts, pools, looks: Some(looks) }) = self.built.take() else { return Ok(()) };
         let (looks, _) = upload_looks(&mut self.backend, looks)?;
         let woods = plant(&looks, &track, trees, &mut pieces);
         let mut scenery = Vec::new();
         while let Some(piece) = pieces.pop() {
             let mesh = upload(&mut self.backend, &piece.shape)?;
-            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, casts: piece.casts, flags: piece.flags });
+            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
         }
-        let outline = loading::outline_of(&self.set.track);
-        self.painter.show_track(self.set.track.clone(), scenery, woods, outline);
+        let pools = upload_pools(&mut self.backend, pools)?;
+        let outline = files::outline_of(&self.set.track);
+        self.painter.show_track(self.set.track.clone(), scenery, woods, posts, pools, outline);
         Ok(())
     }
 
@@ -131,7 +135,7 @@ impl Set {
     pub fn new(car: Car, info: CarInfo, body: Body, track: Track, size: (u32, u32), usual: Graphics) -> Set {
         let rgba = vec![0u8; size.0 as usize * size.1 as usize * 4];
         let (ghost, others, race, shot) = (None, Vec::new(), Race::NONE, None);
-        Set { car, info, body, track, size, ghost, others, paints: Paints::new(None, 0), race, shot, usual, list_time: 0.0, rgba }
+        Set { car, info, body, track, size, ghost, dashes: Vec::new(), others, paints: Paints::new(None, 0), race, shot, usual, list_time: 0.0, rgba }
     }
 
     /// Of the next images.
@@ -185,6 +189,7 @@ impl Set {
             race: self.race,
             race_view: None,
             ghost: self.ghost.clone(),
+            dashes: self.dashes.clone(),
             names: &[],
             table: None,
             others: &self.others,

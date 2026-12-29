@@ -1,7 +1,7 @@
 //! From what the agent wants to a plan that the game reads.
 
 use car_file::{Setup, Value};
-use coach::{Exercise, Plan, Range, Start, Tyres};
+use coach::{Exercise, Goal, Plan, Range, Start, Then, Tyres, MOST_EXERCISES};
 use json::Json;
 use tb_types::KMH_PER_M_S;
 
@@ -13,10 +13,12 @@ const WIDE: f64 = 100.0;
 const FAST: f64 = 720.0;
 const LONG: f64 = 7200.0;
 const MOST_GEARS: f64 = 12.0;
+const MOST_TIMES: f64 = 200.0;
 const BIG: f64 = 1e9;
 
-const FIELDS: [&str; 10] =
-    ["title", "note", "message", "start", "end_place", "tyres", "abs", "traction_control", "automatic_shifting", "setup"];
+/// Of each exercise, and of the first one besides.
+const FIELDS: [&str; 10] = ["title", "note", "start", "end_place", "tyres", "abs", "traction_control", "automatic_shifting", "setup", "goal"];
+const OF_ALL: [&str; 2] = ["message", "more"];
 
 /// `time_at` says when a kept lap was at a place, so that an agent needn't work it out.
 pub fn plan(
@@ -25,11 +27,27 @@ pub fn plan(
     car: &str,
     mut time_at: impl FnMut(&str, f64, bool) -> Result<f64, String>,
 ) -> Result<Plan, String> {
-    let from = Arguments::new(arguments, "", &FIELDS)?;
+    let known: Vec<&str> = FIELDS.into_iter().chain(OF_ALL).collect();
+    let from = Arguments::new(arguments, "", &known)?;
+    let mut exercises = vec![exercise(&from, &mut time_at)?];
+    if let Some(more) = from.get("more") {
+        let more = more.list().ok_or(String::from("`more` has to be a list of exercises."))?;
+        // Before any is worked out, since each may read a lap.
+        if more.len() >= MOST_EXERCISES {
+            return Err(format!("A set has up to {MOST_EXERCISES} exercises."));
+        }
+        for (at, one) in more.iter().enumerate() {
+            exercises.push(exercise(&Arguments::new(one, &format!("more[{at}]"), &FIELDS)?, &mut time_at)?);
+        }
+    }
+    checked(Plan { track: String::from(track), car: String::from(car), message: from.words("message")?.map(one_line), exercises })
+}
+
+fn exercise(from: &Arguments<'_>, time_at: &mut impl FnMut(&str, f64, bool) -> Result<f64, String>) -> Result<Exercise, String> {
     let start_json = from.needed("start", from.get("start"))?;
-    let start = Arguments::new(start_json, "start", &["place", "offset", "speed", "gear", "lap", "from_place", "to_place", "from_time", "to_time"])?;
+    let start = from.within("start", start_json, &["place", "offset", "offset_to", "speed", "speed_to", "gear", "lap", "from_place", "to_place", "from_time", "to_time"])?;
     let start = if start.has("lap") {
-        if let Some(name) = ["place", "offset", "speed", "gear"].into_iter().find(|name| start.has(name)) {
+        if let Some(name) = ["place", "offset", "offset_to", "speed", "speed_to", "gear"].into_iter().find(|name| start.has(name)) {
             return Err(format!("A start from a lap is as it was driven, so leave `start.{name}` out."));
         }
         if from.has("end_place") {
@@ -51,8 +69,8 @@ pub fn plan(
         }
         Start::Driven {
             place: start.needed("place", start.number("place", 0.0, FAR)?)?,
-            offset: start.number("offset", -WIDE, WIDE)?.map(Range::only),
-            speed: start.number("speed", 0.0, FAST)?.map(|speed| Range::only(rounded(speed / KMH_PER_M_S))),
+            offset: range(&start, ["offset", "offset_to"], -WIDE, WIDE, 1.0)?,
+            speed: range(&start, ["speed", "speed_to"], 0.0, FAST, 1.0 / KMH_PER_M_S)?,
             gear: start.whole("gear", 1.0, MOST_GEARS)?.map(|gear| gear as i32),
             end: from.needed("end_place", from.number("end_place", 0.0, FAR)?)?,
         }
@@ -63,7 +81,7 @@ pub fn plan(
         Some("cold") => Some(Tyres::Cold),
         Some(_) => return Err(String::from("`tyres` has to be warm or cold.")),
     };
-    let exercise = Exercise {
+    Ok(Exercise {
         title: one_line(from.needed("title", from.words("title")?)?),
         note: from.words("note")?.map(one_line),
         start,
@@ -71,10 +89,42 @@ pub fn plan(
         has_abs: from.is_on("abs")?,
         has_traction_control: from.is_on("traction_control")?,
         is_automatic: from.is_on("automatic_shifting")?,
-        setup: from.get("setup").map(setup).transpose()?,
-        goal: None,
+        setup: from.get("setup").map(|json| setup(from, json)).transpose()?,
+        goal: from.get("goal").map(|json| goal(from, json)).transpose()?,
+    })
+}
+
+/// One number, or all between the two in either order. The game has so many `units` for one of the agent's.
+fn range(from: &Arguments<'_>, [name, to]: [&str; 2], least: f64, most: f64, units: f64) -> Result<Option<Range>, String> {
+    let of = |name: &str| Ok::<Option<f64>, String>(from.number(name, least, most)?.map(|number| rounded(number * units)));
+    match (of(name)?, of(to)?) {
+        (None, None) => Ok(None),
+        (Some(one), None) => Ok(Some(Range::only(one))),
+        (Some(one), Some(other)) => Ok(Some(Range { least: one.min(other), most: one.max(other) })),
+        (None, Some(_)) => Err(format!("`{to}` is the other end of a range, and needs `{name}`.")),
+    }
+}
+
+fn goal(around: &Arguments<'_>, json: &Json) -> Result<Goal, String> {
+    let from = around.within("goal", json, &["times", "time", "braking", "lowest_speed", "last_speed", "then", "faster_by"])?;
+    let speed = |name: &str| Ok::<Option<f64>, String>(from.number(name, 0.0, FAST)?.map(|speed| rounded(speed / KMH_PER_M_S)));
+    let by = from.number("faster_by", 0.5, FAST)?.map(|by| rounded(by / KMH_PER_M_S));
+    let then = match (from.words("then")?.as_deref(), by) {
+        (None | Some("stay"), None) => Then::Stay,
+        (None | Some("faster"), Some(by)) => Then::Faster(by),
+        (Some("next"), None) => Then::Next,
+        (Some("faster"), None) => return Err(String::from("`goal.then` is faster, so it needs `goal.faster_by` in km/h.")),
+        (Some("stay" | "next"), Some(_)) => return Err(String::from("`goal.faster_by` is only for `goal.then` = faster.")),
+        (Some(_), _) => return Err(String::from("`goal.then` has to be stay, faster or next.")),
     };
-    checked(Plan { track: String::from(track), car: String::from(car), message: from.words("message")?.map(one_line), exercises: vec![exercise] })
+    Ok(Goal {
+        times: from.whole("times", 1.0, MOST_TIMES)?.unwrap_or(1),
+        time: from.number("time", 0.0, LONG)?,
+        lowest_speed: speed("lowest_speed")?,
+        last_speed: speed("last_speed")?,
+        braking: from.number("braking", 0.0, FAR)?,
+        then,
+    })
 }
 
 /// To the ms, and to the mm/s.
@@ -97,13 +147,13 @@ pub fn checked(plan: Plan) -> Result<Plan, String> {
     Ok(plan)
 }
 
-fn setup(json: &Json) -> Result<Setup, String> {
-    let from = Arguments::new(json, "setup", &["name", "values"])?;
+fn setup(around: &Arguments<'_>, json: &Json) -> Result<Setup, String> {
+    let from = around.within("setup", json, &["name", "values"])?;
     let mut setup = Setup::new(&from.words("name")?.unwrap_or(String::from("From the agent")));
     if let Some(values) = from.get("values") {
         let paths: Vec<String> = Value::ALL.iter().map(|value| value.path()).collect();
         let known: Vec<&str> = paths.iter().map(|path| path.as_str()).collect();
-        let values = Arguments::new(values, "setup.values", &known)?;
+        let values = from.within("values", values, &known)?;
         for (value, path) in Value::ALL.into_iter().zip(&paths) {
             setup.values[value as usize] = values.number(path, -BIG, BIG)?;
         }
@@ -153,9 +203,11 @@ pub fn plan_schema() -> Json {
         vec![
             ("place", number("Along the track in m. 100 to 200 m before the braking point is usually good.")),
             ("offset", number("In m to the left of the middle, below 0 to the right. Left out, it is the computer driver's own line.")),
+            ("offset_to", number("Makes it a range: each attempt begins somewhere else between `offset` and this.")),
             ("speed", number("In km/h. Left out, it is as fast as the computer's driver is there.")),
+            ("speed_to", number("Makes it a range, such as 180 to 195: each attempt begins at another speed between `speed` and this.")),
             ("gear", whole("From 1 on. Left out, it fits the speed.")),
-            ("lap", words("Name of a kept lap of this track and car, in place of the four above.")),
+            ("lap", words("Name of a kept lap of this track and car, in place of all above.")),
             ("from_place", number("With `lap`: where the piece begins, in m along the track.")),
             ("to_place", number("With `lap`: where it ends.")),
             ("from_time", number("With `lap`, in place of `from_place`: in s since the lap began.")),
@@ -167,11 +219,29 @@ pub fn plan_schema() -> Json {
         &[],
         vec![("name", words("Up to 24 plain characters.")), ("values", schema("", &[], values))],
     );
+    let goal = schema(
+        "What the attempts are to reach. An attempt that doesn't get to the end never counts. Without any field, one clean attempt is enough. The player sees the goal, and how far it is.",
+        &[],
+        vec![
+            ("times", whole("So many attempts in a row have to do it. Left out, it is 1.")),
+            ("time", number("In s, at most. Give it along with any speed or place below, a little above the first drive's time: without it a slow attempt can reach the goal.")),
+            ("braking", number("The first braking begins so many m after the start, or later.")),
+            ("lowest_speed", number("In km/h, at least, at the slowest point.")),
+            ("last_speed", number("In km/h, at least, at the end.")),
+            ("then", words("What comes once it is reached: stay (the same goes on), faster (the same, but its start is faster by `faster_by`), or next (the next one of the set). Left out, it is stay.")),
+            ("faster_by", number("In km/h.")),
+        ],
+    );
+    let more = Json::object(vec![
+        ("type", Json::of("array")),
+        ("items", Json::object(vec![("type", Json::of("object"))])),
+        ("description", Json::of("Further exercises, up to 19, which make it a set. Each is an object with the same fields as here, but without `message` and `more`. The player gets to the next one by the goal's `then` = next, or by a button.")),
+    ]);
     schema(
         "",
         &["title", "start"],
         vec![
-            ("title", words("What the player reads first. Up to 60 characters.")),
+            ("title", words("What the player reads first. Up to 60 characters. Many players don't know the corners' names, so also say where it is, such as: the last corner.")),
             ("note", words("What to try, in one or two short sentences, shown before the first attempt. Up to 240 characters.")),
             ("message", words("Shown as soon as the game has it, up to 240 characters. Usually not needed.")),
             ("start", start),
@@ -181,6 +251,8 @@ pub fn plan_schema() -> Json {
             ("traction_control", switch("")),
             ("automatic_shifting", switch("")),
             ("setup", setup),
+            ("goal", goal),
+            ("more", more),
         ],
     )
 }

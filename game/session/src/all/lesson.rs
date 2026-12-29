@@ -14,7 +14,7 @@ use tb_types::{ControlInput, RawInput, Snapshot};
 use super::course::Course;
 use super::hands::Hands;
 use super::notes::Note;
-use super::practice::{Practice, PracticeNote, PracticeNow};
+use super::practice::{ExerciseNow, Follows, Practice, PracticeNote, PracticeNow};
 use super::runner::Prepared;
 
 /// A moment of a recorded drive, as a path shows it.
@@ -53,6 +53,7 @@ pub enum NoLesson {
 }
 
 /// An exercise that is ready to begin, with the car and the setup of that drive.
+#[derive(Clone)]
 pub struct Lesson {
     pub(super) car: Prepared,
     pub(super) practice: Practice,
@@ -112,6 +113,17 @@ impl Lesson {
     pub fn numbered(mut self, number: u32) -> Lesson {
         self.practice.set_lesson(number);
         self
+    }
+
+    /// For one that waits for the end of an attempt. Without this, its attempts are counted from 1.
+    pub fn following(mut self, follows: Follows) -> Lesson {
+        self.practice.set_follows(follows);
+        self
+    }
+
+    /// How it stands before its first attempt.
+    pub fn now(&self) -> Option<ExerciseNow> {
+        if let PracticeNow::On(now) = self.practice.now() { Some(now) } else { None }
     }
 
     /// The car's file with its setup. `None` if it is too long for a recording.

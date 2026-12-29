@@ -27,9 +27,15 @@ fn room_at_top(width: f64) -> f64 {
     width - 2.0 * beside() - INDENT - PAD
 }
 
+/// Of a window with room for it at the top, in units of the design.
+pub(super) fn least_width() -> f64 {
+    2.0 * beside() + INDENT + PAD + NARROWEST
+}
+
 /// Whether there is room for it at the top of a window of this width, in units of the design.
 pub(super) fn is_at_top(width: f64) -> bool {
-    room_at_top(width) >= NARROWEST
+    // Widths that should be equal may differ a little.
+    width >= least_width() - 1e-6
 }
 
 /// How wide the text can be, and where it begins from the top, in a window of this width. `above` and `at_the_sides` are as

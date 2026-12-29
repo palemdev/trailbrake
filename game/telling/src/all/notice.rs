@@ -77,6 +77,14 @@ impl Notice {
         self.repeat(hud);
     }
 
+    /// What another one still had to say, once this one takes its place on the same display.
+    pub fn go_on(&mut self, hud: &mut Hud, before: Notice) {
+        if before.text.is_some() {
+            (self.text, self.left, self.is_brief) = (before.text, before.left, before.is_brief);
+        }
+        self.repeat(hud);
+    }
+
     /// What the driver just did, unless something else is still there to be read.
     pub fn mention(&mut self, hud: &mut Hud, text: String) {
         if self.text.is_none() || self.is_brief {
@@ -314,6 +322,23 @@ mod tests {
         assert!(is_shown(&notice, "ruling"));
         notice.forget_rules(hud);
         assert!(is_shown(&notice, "other"));
+    }
+
+    #[test]
+    fn a_new_game_goes_on_with_what_was_said() {
+        let hud = &mut hud();
+        let (mut before, mut notice) = (Notice::new(), Notice::new());
+        before.show(hud, String::from("before"), SHORT);
+        pass(&mut before, hud, 30, true);
+        notice.go_on(hud, before);
+        assert!(is_shown(&notice, "before"));
+        // Only for the time that was left.
+        pass(&mut notice, hud, 15, true);
+        assert!(notice.current().is_none());
+        // What the new one says itself stays, if there was nothing before.
+        notice.show(hud, String::from("new"), SHORT);
+        notice.go_on(hud, Notice::new());
+        assert!(is_shown(&notice, "new"));
     }
 
     #[test]

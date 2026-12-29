@@ -3,12 +3,17 @@
 
 use crate::bodywork::{CarShapes, Models};
 use crate::complain;
+use coach::Corner;
+use crate::racing::groove_of;
 use replay::{CarFile, TrackFile};
 use sim::Car;
 use std::fmt::Display;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use tb_types::CarInfo;
-use scenery::{ImageFile, Piece, Scene, Tree, TreeShape};
+use math::Vec3;
+use tb_types::{CarInfo, Weather};
+use scenery::{ImageFile, Piece, Pools, Post, Scene, Tree, TreeShape};
 use tb_types::Images;
 use track::Track;
 
@@ -25,16 +30,22 @@ pub struct NewCar {
     pub shapes: CarShapes,
 }
 
-/// The message of a failure begins with the file and the line.
-pub fn read_car(path: &str, models: &Models) -> Result<NewCar, String> {
-    let (car, text) = parsed("car", path, car_file::parse_car)?;
-    let info = sim::info(&car);
+/// On the tyres for this weather. The message of a failure begins with the file and the line.
+pub fn read_car(path: &str, models: &Models, weather: Weather) -> Result<NewCar, String> {
+    let BareCar { car, number, file, text, info } = read_bare_car(path, weather)?;
     let shapes = models.find(path, &info);
-    let file = CarFile::new(&text);
     if file.is_none() {
         complain(&format!("{path} is too long to be recorded, so the drive isn't"));
     }
-    Ok(NewCar { car, number: laps::number_of_car(&text), file, text, info, shapes })
+    Ok(NewCar { car, number, file, text, info, shapes })
+}
+
+/// The same without its picture, which doesn't go by the weather.
+pub fn read_bare_car(path: &str, weather: Weather) -> Result<BareCar, String> {
+    let (car, text) = parsed("car", path, car_file::parse_car)?;
+    let car = car.for_weather(weather);
+    let info = sim::info(&car);
+    Ok(BareCar { car, number: laps::number_of_car(&text, weather), file: CarFile::new(&text), text, info })
 }
 
 pub struct NewTrack {
@@ -42,15 +53,46 @@ pub struct NewTrack {
     /// See `laps::number_of_track`.
     pub number: u64,
     pub file: TrackFile,
-    /// What stands beside it.
+    /// What stands beside it, and where the rubber lies on it.
     pub scene: Scene,
+    pub preview: Preview,
+    /// Of its file, with the file's name.
+    pub source: (String, String),
 }
 
-pub fn read_track(path: &str) -> Result<NewTrack, String> {
+impl NewTrack {
+    /// The same one in another weather, whose picture has the same shapes. It has no scene, which that picture was made of.
+    pub fn in_weather(&self, weather: Weather) -> NewTrack {
+        let (name, text) = &self.source;
+        NewTrack {
+            track: self.track.clone().in_weather(weather),
+            number: laps::number_of_track(text, weather),
+            file: TrackFile::new(name, text, weather),
+            scene: Scene::default(),
+            preview: self.preview.clone(),
+            source: self.source.clone(),
+        }
+    }
+}
+
+/// A car without its picture.
+pub struct BareCar {
+    pub car: Car,
+    pub number: u64,
+    pub file: Option<CarFile>,
+    pub text: String,
+    pub info: CarInfo,
+}
+
+/// `cars` is the content's folder for them.
+pub fn read_track(path: &str, cars: &str, weather: Weather) -> Result<NewTrack, String> {
     let (track, text) = parsed("track", path, track::parse_track)?;
+    let track = track.in_weather(weather);
     let (_, name) = parts(path);
-    let scene = read_scene(path, &track);
-    Ok(NewTrack { track, number: laps::number_of_track(&text), file: TrackFile::new(name, text.as_bytes()), scene })
+    let (scene, preview) = (read_scene(path, &track).with_groove(groove_of(&track, path, cars)), Preview::of(path, &track));
+    let file = TrackFile::new(name, &text, weather);
+    let source = (String::from(name), text);
+    Ok(NewTrack { track, number: laps::number_of_track(&source.1, weather), file, scene, preview, source })
 }
 
 /// From the file beside the track's that ends in `.scene`. Without a good one, there are only walls and stands.
@@ -129,10 +171,90 @@ pub fn making<T: Send + 'static>(make: impl FnOnce() -> T + Send + 'static) -> M
 }
 
 /// Reads a car's file, and its model's, beside the game.
-pub fn start_reading(path: &str, models: &Models) -> Making<Result<NewCar, String>> {
+pub fn start_reading(path: &str, models: &Models, weather: Weather) -> Making<Result<NewCar, String>> {
     let (path, models) = (String::from(path), models.clone());
-    making(move || read_car(&path, &models))
+    making(move || read_car(&path, &models, weather))
 }
+
+/// What one can show of a track as soon as its file is read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preview {
+    /// In m.
+    pub length: f64,
+    /// Empty if no file has them.
+    pub corners: Vec<Corner>,
+    /// Points of the centreline, once round.
+    pub outline: Vec<Vec3>,
+}
+
+/// About one for each 10 m of a track.
+const OUTLINE_POINTS: usize = 400;
+
+impl Preview {
+    /// `path` is the track's, beside whose file is that of the corners.
+    fn of(path: &str, track: &Track) -> Preview {
+        let corners = std::fs::read_to_string(format!("{}.corners", path.strip_suffix(".track").unwrap_or(path)));
+        let corners = corners.map_or(Vec::new(), |text| coach::corners_of(&text));
+        Preview { length: track.info().length, corners, outline: outline_of(track) }
+    }
+}
+
+/// Points of the centreline, once round.
+pub fn outline_of(track: &Track) -> Vec<Vec3> {
+    let mut points = Vec::new();
+    for i in 0..OUTLINE_POINTS {
+        points.push(track.centre(track.info().length * i as f64 / OUTLINE_POINTS as f64).position);
+    }
+    points
+}
+
+/// How far a thread is with a track, for whoever waits for it.
+#[derive(Clone)]
+pub struct Progress(Arc<Told>);
+
+struct Told {
+    /// In thousandths.
+    share: AtomicU32,
+    has_failed: AtomicBool,
+    preview: Mutex<Option<Preview>>,
+}
+
+impl Progress {
+    pub fn new() -> Progress {
+        Progress(Arc::new(Told { share: AtomicU32::new(0), has_failed: AtomicBool::new(false), preview: Mutex::new(None) }))
+    }
+
+    /// From 0 to 1, where all is made that the graphics card is to get.
+    pub fn share(&self) -> f64 {
+        self.0.share.load(Ordering::Relaxed) as f64 * 1e-3
+    }
+
+    /// The track can't be read, so none will come.
+    pub fn has_failed(&self) -> bool {
+        self.0.has_failed.load(Ordering::Relaxed)
+    }
+
+    /// Once the file is read.
+    pub fn preview(&self) -> Option<Preview> {
+        self.0.preview.lock().unwrap().clone()
+    }
+
+    pub(crate) fn fail(&self) {
+        self.0.has_failed.store(true, Ordering::Relaxed);
+    }
+
+    fn reach(&self, share: f64) {
+        self.0.share.store((1e3 * share) as u32, Ordering::Relaxed);
+    }
+
+    fn show(&self, preview: Preview) {
+        *self.0.preview.lock().unwrap() = Some(preview);
+    }
+}
+
+/// The shares of the work when the images are read, and when the trees are placed.
+const READ: f64 = 0.15;
+const PLANTED: f64 = 0.2;
 
 /// A track with its picture.
 pub struct Built {
@@ -140,6 +262,10 @@ pub struct Built {
     pub pieces: Vec<Piece>,
     /// Empty if there is nothing to make them of. Plain ones are among the pieces then.
     pub trees: Vec<Tree>,
+    /// Cameras beside the track.
+    pub posts: Vec<Post>,
+    /// The light of the lamps beside the track.
+    pub pools: Option<Pools>,
     /// `None` if the graphics card has them already.
     pub looks: Option<NewLooks>,
 }
@@ -163,17 +289,28 @@ pub enum LooksFrom {
 const MOST_PIECES: usize = 3600;
 
 /// Makes the picture of a track.
-pub fn start_building(track: NewTrack, looks: LooksFrom) -> Making<Built> {
-    making(move || build(track, looks))
+pub fn start_building(track: NewTrack, looks: LooksFrom, progress: &Progress) -> Making<Built> {
+    let progress = progress.clone();
+    progress.show(track.preview.clone());
+    making(move || build(track, looks, &progress))
 }
 
 /// Reads a track beside the game, and makes its picture.
-pub fn start_track(path: &str, looks: LooksFrom) -> Making<Result<Built, String>> {
-    let path = String::from(path);
-    making(move || Ok(build(read_track(&path)?, looks)))
+pub fn start_track(path: &str, cars: &str, weather: Weather, looks: LooksFrom, progress: &Progress) -> Making<Result<Built, String>> {
+    let (path, cars, progress) = (String::from(path), String::from(cars), progress.clone());
+    making(move || match read_track(&path, &cars, weather) {
+        Ok(track) => {
+            progress.show(track.preview.clone());
+            Ok(build(track, looks, &progress))
+        }
+        Err(message) => {
+            progress.fail();
+            Err(message)
+        }
+    })
 }
 
-fn build(mut track: NewTrack, looks: LooksFrom) -> Built {
+fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
     let (looks, has_sheets, has_woods) = match looks {
         // What the card can't show is left out later.
         LooksFrom::Card { has_woods } => (None, true, has_woods),
@@ -186,24 +323,31 @@ fn build(mut track: NewTrack, looks: LooksFrom) -> Built {
             (Some(NewLooks { images, shapes }), has_sheets, has_woods)
         }
     };
+    progress.reach(READ);
+    // They take some 100 ms, for which nobody is to wait.
+    let course = track.track.clone();
+    let posts = making(move || scenery::posts(&course));
     let make = |track: &NewTrack| {
         let trees = if has_woods { scenery::trees(&track.track, &track.scene) } else { Vec::new() };
         let plain = if has_woods { Vec::new() } else { scenery::plain_trees(&track.track, &track.scene) };
-        (trees, plain, scenery::pieces(&track.track, &track.scene))
+        progress.reach(PLANTED);
+        let tell = |share| progress.reach(PLANTED + (1.0 - PLANTED) * share);
+        (trees, plain, scenery::pieces_told(&track.track, &track.scene, tell))
     };
     let (mut trees, mut plain, mut pieces) = make(&track);
     let count = pieces.len() + plain.len();
     if count > MOST_PIECES {
         complain(&format!("the track has {count} parts, which is too many, so there is little beside it"));
         // The trees too, since some stand on banks.
-        track.scene = Scene::default();
+        track.scene = track.scene.without_things();
         (trees, plain, pieces) = make(&track);
     }
     if !has_sheets {
         scenery::leave_out_sheets(&mut pieces);
     }
     pieces.append(&mut plain);
-    Built { track, pieces, trees, looks }
+    let pools = scenery::pools(&track.track, &track.scene);
+    Built { track, pieces, trees, pools, posts: posts.take().unwrap_or_default(), looks }
 }
 
 /// Without a good file, what it is for has plain colours.

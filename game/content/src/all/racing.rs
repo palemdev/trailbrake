@@ -3,6 +3,7 @@
 //! The opponents drive the player's car if there is a practised line for it on this track, and else the roadster, as
 //! `Cars::rivals_of` says. The player's own has their setup besides.
 
+use crate::cars::COMMON;
 use crate::files;
 use crate::qualifying::Qualifying;
 use crate::worn::Worn;
@@ -11,9 +12,11 @@ use racecraft::{field_of, Circuit, Contest, Seat, Start, Tyres};
 use race::Level;
 use replay::{FileHash, TrackFile};
 use session::{NewTyres, NOBODY};
+use settings::CARS;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tape::{CircuitFiles, Header, Place};
+use tb_types::{Road, Weather};
 use track::Track;
 
 /// What a race is like.
@@ -61,6 +64,9 @@ pub struct Ring {
     files: CircuitFiles,
 }
 
+/// Why there is no race in the wet, alone or with others.
+pub const ONLY_DRY: &str = "races are only in the dry for now";
+
 /// The path of a car's practised line, which is beside the track.
 pub fn line_of(track: &str, car: &str) -> String {
     format!("{}.{}.line", track.strip_suffix(".track").unwrap_or(track), files::stem(car))
@@ -85,15 +91,13 @@ pub struct Prepared {
 impl Ring {
     /// `path` is the track's file, and the car's line on it is beside it. `car_path` is the opponents' car.
     pub fn read(track: Arc<Track>, path: &str, car_path: &str) -> Result<Ring, String> {
-        let line_path = line_of(path, car_path);
-        let (track_text, line) = (read(path)?, read(&line_path)?);
-        let car_text = read(car_path)?;
-        let car = car_file::parse_car(&car_text).map_err(|error| format!("{car_path}: {error}"))?;
-        let circuit = Circuit::read(track, &car, &line, &Origin::of(&track_text, &car_text))
-            .map_err(|error| format!("{line_path}: {error}"))?;
+        if track.weather().is_wet() {
+            return Err(String::from(ONLY_DRY));
+        }
+        let (circuit, [track_text, line, car_text]) = read_circuit(track, path, car_path)?;
         let (_, name) = files::parts(path);
         let files = CircuitFiles {
-            track: TrackFile::new(name, track_text.as_bytes()),
+            track: TrackFile::new(name, &track_text, Weather::Dry),
             line: FileHash::of(line.as_bytes()),
             car: replay::CarFile::new(&car_text).ok_or(format!("{car_path} is too long"))?,
         };
@@ -151,6 +155,33 @@ impl Ring {
     }
 }
 
+/// The track with a car's practised line, which was practised in the dry, and with the grip of the track's weather, and the texts of the track, the line and the car.
+pub(crate) fn read_circuit(track: Arc<Track>, path: &str, car_path: &str) -> Result<(Circuit, [String; 3]), String> {
+    let line_path = line_of(path, car_path);
+    let (track_text, line, car_text) = (read(path)?, read(&line_path)?, read(car_path)?);
+    let car = car_file::parse_car(&car_text).map_err(|error| format!("{car_path}: {error}"))?.for_weather(track.weather());
+    let circuit = Circuit::read(track, &car, &line, &Origin::of(&track_text, &car_text))
+        .map_err(|error| format!("{line_path}: {error}"))?;
+    Ok((circuit, [track_text, line, car_text]))
+}
+
+/// About one place of the rubber for each so many m, as fine as the practised line.
+const GROOVE_STEP: f64 = 3.5;
+
+/// Where the rubber lies on the road, for `Scene::with_groove`: on the line of the car that all tracks have one for. The
+/// other cars drive within 1 or 2 m of it nearly everywhere. It is empty for a track without a line for that car. `cars` is
+/// the content's folder, since a player's own track lies elsewhere.
+pub(crate) fn groove_of(track: &Track, path: &str, cars: &str) -> Vec<f64> {
+    let car = format!("{cars}/{}.car", CARS[COMMON].file);
+    if !std::path::Path::new(&line_of(path, &car)).exists() {
+        return Vec::new();
+    }
+    let Ok((circuit, _)) = read_circuit(Arc::new(track.clone()), path, &car) else { return Vec::new() };
+    let length = track.info().length;
+    let count = (length / GROOVE_STEP).ceil().max(1.0) as usize;
+    (0..count).map(|i| circuit.offset(length * i as f64 / count as f64)).collect()
+}
+
 fn tyres(new_tyres: NewTyres) -> Tyres {
     match new_tyres {
         NewTyres::Warm => Tyres::Warm,
@@ -194,6 +225,8 @@ pub fn read(path: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use driver::{Course, PractisedLine, Station};
+    use track::Centre;
 
     #[test]
     fn the_player_starts_where_they_want_to() {
@@ -209,5 +242,27 @@ mod tests {
         assert!(names(1) == ["Opponent 1", "You", "Opponent 2"]);
         assert!(names(2) == ["Opponent 1", "Opponent 2", "You"]);
         assert!(names(NOBODY) == ["Driver 1", "Driver 2", "Driver 3"]);
+    }
+
+    /// The car's file is with the game, wherever the track and its line are.
+    #[test]
+    fn a_track_from_elsewhere_has_rubber_on_its_line() {
+        let folder = format!("{}/trailbrake-groove-{}", std::env::temp_dir().display(), std::process::id());
+        let (track_text, car_text) = (include_str!("shipped/reference.track"), include_str!("shipped/roadster.car"));
+        let track = track::parse_track(track_text).unwrap();
+        let course = Course::new(track.info().length, |distance| {
+            let Centre { position, forward, left, width_left, width_right, .. } = track.centre(distance);
+            Station { distance, position, forward, left, width_left, width_right }
+        });
+        let count = course.stations.len();
+        let line = PractisedLine { offsets: vec![1.0; count], grips: vec![1.0; count] }.text(&Origin::of(track_text, car_text));
+        let (path, cars) = (format!("{folder}/tracks/own.track"), format!("{folder}/content/cars"));
+        for (file, text) in [(&path, track_text), (&line_of(&path, "roadster.car"), &line), (&format!("{cars}/roadster.car"), car_text)] {
+            std::fs::create_dir_all(files::parts(file).0.unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let groove = groove_of(&track, &path, &cars);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(!groove.is_empty() && groove.iter().all(|offset| (offset - 1.0).abs() < 1e-6));
     }
 }

@@ -13,7 +13,7 @@ mod piece;
 use lap_head::Head;
 use super::*;
 use std::sync::Arc;
-use tb_types::{AxleInfo, CarInfo};
+use tb_types::{AxleInfo, CarInfo, Weather};
 
 const LENGTH: f64 = 600.0;
 const RADIUS: f64 = LENGTH / TAU;
@@ -27,7 +27,7 @@ const PHYSICS: u64 = 7;
 const ROAD_NUMBER: u64 = 0xfeed_0000_0000_0001;
 
 fn road() -> Option<Road> {
-    Some(Road { name: String::from("ring"), number: ROAD_NUMBER, length: LENGTH })
+    Some(Road { name: String::from("ring"), number: ROAD_NUMBER, length: LENGTH, weather: Weather::Dry })
 }
 
 fn info() -> CarInfo {
@@ -349,6 +349,33 @@ fn a_reset_leaves_the_ghost_until_the_next_lap_begins() {
     assert!(shown.gap.is_some() && near(shown.ghost.unwrap().0.place.unwrap().distance, 100.0, 0.05));
 }
 
+/// The racing line goes by it.
+#[test]
+fn the_time_to_beat_stays_for_a_whole_lap() {
+    let mut drive = Drive::new();
+    let beaten = |drive: &Drive| drive.laps.time_to_beat(drive.latest.epoch);
+    drive.go(1.5 * LENGTH, 40.0);
+    let first = beaten(&drive);
+    assert!(is_lap(first, 15_000));
+    drive.go(2.0 * LENGTH - 1.0, 60.0);
+    assert!(beaten(&drive) == first);
+    drive.go(2.1 * LENGTH, 60.0);
+    let second = beaten(&drive);
+    assert!(second < first);
+    // The files are read only after the first look. Until the line their best lap counts at once, and it stays from there on.
+    let mut next = Drive::new();
+    next.look(1.0);
+    assert!(beaten(&next).is_none());
+    next.laps.tables = std::mem::take(&mut drive.laps.tables);
+    next.go(-10.0, 40.0);
+    assert!(beaten(&next) == second);
+    next.go(10.0, 40.0);
+    assert!(beaten(&next) == second);
+    next.laps.tables.clear();
+    next.go(100.0, 40.0);
+    assert!(beaten(&next) == second);
+}
+
 /// The clock stays on such a lap, but it won't get a time.
 #[test]
 fn a_cut_across_the_infield_has_a_ghost_and_no_gap() {
@@ -529,17 +556,24 @@ fn a_ghost_that_is_near_is_not_in_the_way() {
 
 #[test]
 fn a_car_is_the_same_whatever_its_comments_say() {
+    let number_of_car = |text: &str| super::number_of_car(text, Weather::Dry);
     assert!(number_of_car("[body]\nmass = 5 # kg\n") == number_of_car("[body]\r\n\r\nmass = 5"));
     assert!(number_of_car("[body]\nmass = 5") != number_of_car("[body]\nmass = 6"));
     assert!(number_of_car("[body]\nmass = 5") == number_of_car("[body]\nmass = 5\n[steady]\nfront_axle.spring = 7"));
+    // Its rain tyres only count in the wet.
+    let of = |film: &str, weather| super::number_of_car(&format!("[body]\nmass = 5\n[rain_tyre]\nfilm = {film}"), weather);
+    assert!(of("1", Weather::Dry) == number_of_car("[body]\nmass = 5") && of("1", Weather::Damp) != of("2", Weather::Damp));
     // Power steering is only for the hands.
     assert!(number_of_car("[body]\nmass = 5") == number_of_car("[body]\nmass = 5\n[power_steering]\nfeel = 0.4"));
 }
 
 #[test]
 fn a_track_is_the_same_under_another_name() {
+    let number_of_track = |text: &str| super::number_of_track(text, Weather::Dry);
     let one = "[track]\nname = A\nstart = 5\nwidth = 9\n[trees]\n1, 2\n";
     assert!(number_of_track(one) == number_of_track("[track]\nname = B\nstart = 6\nwidth = 9\n"));
+    let wet = |depth: &str, weather| super::number_of_track(&format!("{one}[water]\n1, {depth}\n"), weather);
+    assert!(wet("1", Weather::Dry) == number_of_track(one) && wet("1", Weather::Rain) != wet("2", Weather::Rain));
     assert!(number_of_track(one) != number_of_track("[track]\nname = A\nstart = 5\nwidth = 10\n"));
 }
 
@@ -550,6 +584,10 @@ fn a_head_comes_back_whole() {
     let back = Head::of(&text).unwrap();
     let expected = Head { car: Car { setup: String::new(), ..head.car.clone() }, setup_name: String::from("Wet"), ..head };
     assert!(back == expected);
+    // From before there was any other weather.
+    let old: Vec<&str> = text.lines().filter(|line| !line.starts_with("weather")).collect();
+    assert!(Head::of(&old.join("\n")).unwrap().rules.weather == Weather::Dry);
+    assert!(Head::of(&text.replace("weather = damp", "weather = snow")).is_none());
 }
 
 /// The players' laps from before there was a second car stay in the list. All were driven in the roadster.
@@ -570,7 +608,7 @@ fn a_head_of_an_older_version_has_the_roadsters_numbers() {
 
 fn head() -> Head {
     Head {
-        rules: Rules { physics: u64::MAX, car: 1, track: 0x8000_0000_0000_0000 },
+        rules: Rules { weather: Weather::Damp, physics: u64::MAX, car: 1, track: 0x8000_0000_0000_0000 },
         track: String::from("ring"),
         car: Car::clone(&car("one", 1)),
         setup_name: String::new(),

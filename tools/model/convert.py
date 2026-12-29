@@ -58,7 +58,7 @@ LOOKS = {
 MAGIC = b"TBCM"
 VERSION = 3
 # The file's own numbers, which the reader turns into the game's. The zones are the paint, which each car has in its own colours.
-MATERIALS = {"Plain": 0, "Glow": 1, "Paint": 2, "Plastic": 3, "Rubber": 4, "Metal": 5, "Glass": 6, "Steel": 7, **{f"Zone {i}": 8 + i for i in range(len(fit.ZONES))}}
+MATERIALS = {"Plain": 0, "Glow": 1, "Paint": 2, "Plastic": 3, "Rubber": 4, "Metal": 5, "Glass": 6, "Steel": 7, **{f"Zone {i}": 8 + i for i in range(len(fit.ZONES))}, "Lantern": 16}
 # The cars with a roof, as in assets/cars/modelling/dimensions.py. All others are open.
 CLOSED = ("gt3", "touring")
 # Below a roof, light also comes from the seats, the floor and the driver, which the shade of the file leaves out. So nothing
@@ -87,6 +87,9 @@ def encode(nodes, is_closed=False):
         table.append(struct.pack("<BB", number, len(pieces)))
         for piece in pieces:
             material, colour = LOOKS[piece.material]
+            if not is_closed and name == "cabin" and piece.material == "marking":
+                # On the dials of an open car, which shine at night. Below a roof it is on belts and cloth.
+                material = "Lantern"
             if is_closed and name == "cabin" and max(colour) < DARK:
                 colour = tuple(LIGHTER * part for part in colour)
             table.append(struct.pack("<B3fII", MATERIALS[material], *colour, len(piece.points), 3 * len(piece.triangles)))

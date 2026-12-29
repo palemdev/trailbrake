@@ -70,14 +70,15 @@ There is no mode to choose. These are today's rules, and only the start moves. A
 
 ### What makes two laps comparable
 
-A lap has `Rules`: three numbers that have to be equal, or its time isn't compared.
+A lap has `Rules`: its weather and three numbers. All have to be equal, or its time isn't compared.
 
 | Number | What it is |
 |---|---|
 | `sim::PHYSICS` | A digest of reference drives, from when the driving last changed. The drives have a car and an oval of their own, and go over kerbs, into a wall and through the lap clock, besides two on a slippery slope, with and without aids. |
-| Car | A digest of the car file without comments and blanks, before any setup |
-| Track | The same, without `name`, `start`, `[stands]` and `[trees]` |
+| Car | A digest of the car file without comments and blanks, before any setup. For a dry lap without `[rain_tyre]`. |
+| Track | The same, without `name`, `start`, `[stands]` and `[trees]`, and for a dry lap without `[water]` |
 
+- **The wet has a physics number of its own,** `sim::WET_PHYSICS`, from drives in the damp and in the rain (`wet.txt`). After a change that only the wet notices, `physics wet` writes it, and the best laps of the dry stay.
 - **Nobody can forget it.** `ci.sh` runs the reference drives, `simlab/physics`, and fails if they differ from its `drives.txt`. Whoever changed them then says which it is: `physics rounding` or `physics rules`, and `PHYSICS` stays, or `physics driving`, and it becomes the new digest. `physics rules` is for which laps count, and leaves the best times from before as they are. Two branches can't take the same number for different physics, as they could with a count.
 - **Aids, automatic shifting and the setup don't split the table**. Each lap says what it was driven with. An aid counts if it was on in any tick of the lap. ABS and TC gain a clean driver 0.02 s a lap in simulation.
 - **After an update** that changes one of the numbers, the table starts empty. The laps before it stay on disk and in the list, marked as of an earlier version.

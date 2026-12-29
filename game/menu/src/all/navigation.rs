@@ -1,9 +1,9 @@
 //! Which item has the focus, and what an event means for the page.
 
-use super::drawing::readable;
 use super::layout::{layout, Layout, Part, Spot, View};
+use super::motion::{Entrance, Motion};
 use super::page::{Answer, Id, Item, Kind, Page};
-use canvas::{Canvas, Sheet};
+use canvas::{Area, Canvas, Sheet};
 use math::clamp_finite;
 use tb_types::{Event, PadId, PadKind, Texture, WheelId, WHEEL_HATS};
 
@@ -146,6 +146,15 @@ fn press_of_button(button: u32) -> Option<Press> {
     })
 }
 
+/// Where a move or a press of the mouse is, for a page that has more to point at than its items.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pointing {
+    /// In pixels, from the corner that the page's places count from.
+    pub at: (f64, f64),
+    /// Whether the page is there, as in the last picture.
+    pub is_on_page: bool,
+}
+
 /// What lasts from page to page. It has to hear of every event, also while no page is open.
 pub struct Menu {
     pub(super) letters: Texture,
@@ -158,7 +167,7 @@ pub struct Menu {
     place: usize,
     held: Option<Held>,
     /// The slider that the mouse holds.
-    dragged: Option<Id>,
+    pub(super) dragged: Option<Id>,
     pads: Vec<Pad>,
     /// Seconds since the page opened.
     age: f64,
@@ -179,6 +188,9 @@ pub struct Menu {
     /// Of the last picture: what the page has, and how much of it was taken above.
     pub(super) size: (u32, u32),
     pub(super) top: f64,
+    /// The panel of the last picture.
+    pub(super) panel: Area,
+    pub(super) motion: Motion,
 }
 
 impl Menu {
@@ -205,7 +217,20 @@ impl Menu {
             beside: (0, 0),
             size: (0, 0),
             top: 0.0,
+            panel: Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+            motion: Motion::none(),
         }
+    }
+
+    /// `None` for what isn't of the mouse, and while there is no pointer to be seen.
+    pub fn pointing(&self, event: &Event) -> Option<Pointing> {
+        let (Event::MouseMove { at, .. } | Event::MouseButton { at, .. }) = *event else { return None };
+        if self.device != Device::Mouse {
+            return None;
+        }
+        let [x, y] = self.within(at).map(|place| place as f64);
+        let Area { x: left, y: top, w, h } = self.panel;
+        Some(Pointing { at: (x, y), is_on_page: x >= left && y >= top && x < left + w && y < top + h })
     }
 
     pub fn device(&self) -> Device {
@@ -241,6 +266,16 @@ impl Menu {
         self.dragged = None;
         self.age = 0.0;
         self.end_sticks();
+    }
+
+    /// From now on, what changes on a page glides there. A press counts at once all the same.
+    pub fn begin_motion(&mut self) {
+        self.motion.begin();
+    }
+
+    /// The page that `open` told of comes like this.
+    pub fn enter(&mut self, entrance: Entrance) {
+        self.motion.enter(entrance);
     }
 
     /// Those that are held don't count until they were near their middle.
@@ -469,6 +504,7 @@ impl Menu {
     pub fn pass(&mut self, seconds: f64, page: &Page, answers: &mut Vec<Answer>) {
         let seconds = clamp_finite(seconds, 0.0, 1.0);
         self.age += seconds;
+        self.motion.pass(seconds);
         if let Some(place) = self.focused(page) {
             self.place = place;
             self.focus = Some(page.items[place].id);
@@ -710,7 +746,7 @@ impl Menu {
     /// As in the last picture.
     fn seen(&self, page: &Page) -> Layout {
         let canvas = Canvas::new(&self.sheet, self.letters, self.size.0 as f64, self.size.1 as f64);
-        layout(&canvas, &readable(page), &self.view(page))
+        layout(&canvas, &self.placed(page), &self.view(page))
     }
 
     /// Whether the mouse is what the player uses, now that it is at `at`.

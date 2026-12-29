@@ -2,7 +2,7 @@
 
 use super::{plain, side, Screen, Step};
 use crate::game::Game;
-use crate::results::{rows, title_of};
+use crate::results::{is_own, rows, title_of};
 use menu::{Answer, Id, Item, Page};
 
 const AGAIN: Id = 1;
@@ -12,9 +12,9 @@ const WEEKEND: Id = 4;
 
 pub(super) fn page(game: &Game) -> Page {
     let mut items = vec![
-        Item::button(AGAIN, if game.is_show() { "Watch another race" } else { "Race again" }),
-        Item::button(START_SCREEN, "Start screen"),
-        Item::button(QUIT, "Quit"),
+        Item::button(AGAIN, if game.is_show() { "Watch another race" } else { "Race again" }).large(),
+        Item::button(START_SCREEN, "Start screen").quiet(),
+        Item::button(QUIT, "Quit").quiet(),
     ];
     if game.weekend.is_some() {
         items.insert(1, Item::button(WEEKEND, "Back to the weekend"));
@@ -26,7 +26,7 @@ pub(super) fn page(game: &Game) -> Page {
         if race.can_be_passed {
             items.push(Item::text("Your place can still change."));
         }
-        items.extend(rows(race).iter().map(|(name, result)| Item::fact(name, result)));
+        items.extend(rows(race).iter().map(|(name, result)| Item::fact(name, result).own(is_own(name))));
     }
     Page { subtitle: game.title(), back: None, ..side(&title, items) }
 }

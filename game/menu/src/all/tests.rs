@@ -4,9 +4,9 @@ use super::drawing::readable;
 use super::drawing::written;
 use super::layout::{layout, View};
 use super::navigation::stepped;
-use super::{Answer, Device, Item, Kind, Menu, Page, Place, Press, WheelHints};
+use super::{Answer, Device, Entrance, Item, Kind, Menu, Page, Place, Press, WheelHints};
 use canvas::{Canvas, Sheet};
-use tb_types::{Event, PadId, PadKind, Texture, WheelId, WHITE};
+use tb_types::{Event, PadId, PadKind, Quad, Texture, WheelId, WHITE};
 
 const LETTERS: Texture = WHITE;
 const PAD: PadId = PadId(7);
@@ -34,6 +34,8 @@ fn page(items: Vec<Item>) -> Page {
         darkness: 0.5,
         is_sudden: false,
         back: Some(String::from("Back")),
+        card: Vec::new(),
+        has_sign: false,
     }
 }
 
@@ -340,7 +342,7 @@ fn last_of(page: &Page) -> usize {
 #[test]
 fn everything_is_in_the_window_and_below_a_notice() {
     let mut pages = Vec::new();
-    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar] {
+    for place in [Place::Side, Place::Wide, Place::Centre, Place::Bar, Place::Low] {
         let mut long = full();
         long.place = place;
         long.darkness = 0.0;
@@ -353,6 +355,10 @@ fn everything_is_in_the_window_and_below_a_notice() {
             one.label = "A label that is far too long for its place ".repeat(4);
             one.second = Some(String::from("Back to what it was at first"));
         }
+        // Of all weights, with a line between each two.
+        long.items[1] = long.items[1].clone().large().with_state(&"As it stands ".repeat(9));
+        long.items[7] = long.items[7].clone().quiet();
+        long.has_sign = true;
         long.items.push(Item::text(&"Many words. ".repeat(60)));
         let columns = vec!["Left and right ".repeat(6), String::from("D")];
         long.items.push(item(8, Kind::Row(columns.clone())));
@@ -388,10 +394,51 @@ fn everything_is_in_the_window_and_below_a_notice() {
                 assert!(last.top + last.height <= place.hints_top);
                 // Whoever goes there by keys gets to see the text too, however small the window is.
                 let has_text = page.items.iter().any(|item| matches!(item.kind, Kind::Text));
-                assert!(focus == 5 || !has_text || place.rows.iter().any(|row| !row.lines.is_empty()), "{size:?} {top}");
+                let sees = focus == 5 || !has_text || place.rows.iter().any(|row| !row.lines.is_empty());
+                assert!(sees, "{size:?} {top}");
             }
         }
     }
+}
+
+/// Beside the page if there is room, and else below its items. So nobody misses what is on it.
+#[test]
+fn the_card_is_beside_the_page_or_in_it() {
+    let mut with_card = full();
+    with_card.card = vec![Item::heading("Controls"), Item::fact("Throttle", &"Right trigger ".repeat(9)), Item::fact("Brake", "S")];
+    for size in SIZES {
+        for top in [0.0, 0.7 * size.1 as f64] {
+            let mut player = Player::on(with_card.clone());
+            let without = player.menu.quads(&full(), size, top);
+            let quads = player.menu.quads(&with_card, size, top);
+            let right = |quads: &[Quad]| quads[1..].iter().map(|quad| quad.x + quad.w).fold(0.0, f32::max);
+            let is_beside = player.menu.placed(&with_card).items.len() == full().items.len();
+            assert!(is_beside == (right(&quads) > right(&without) + 100.0));
+            // The usual windows have the room, but not below a high notice.
+            let is_wide = size.0 >= 1280 && top == 0.0;
+            assert!(is_beside == is_wide || top > 0.0, "{size:?}");
+            for quad in &quads[1..] {
+                assert!(quad.y as f64 >= top.floor() - 1.0 && quad.x + quad.w <= size.0 as f32 && quad.y + quad.h <= size.1 as f32);
+                assert!(!is_beside || quad.x + quad.w <= right(&without) || quad.x >= right(&without));
+            }
+        }
+    }
+}
+
+/// The title doesn't move from page to page, whether a page is short, long, or has tabs.
+#[test]
+fn all_pages_at_the_side_begin_at_the_same_height() {
+    let mut short = full();
+    short.items.truncate(2);
+    let mut wide = full();
+    wide.place = Place::Wide;
+    let place = |page: &Page| {
+        let sheet = Sheet::new();
+        let view = View { top: 0.0, first: 0, focus: Some(1), follows: true, device: Device::Keyboard };
+        let grid = layout(&Canvas::new(&sheet, LETTERS, 1920.0, 1080.0), page, &view).grid;
+        (grid.x, grid.y)
+    };
+    assert!([short, full(), wide, with_tabs(1)].iter().all(|page| place(page) == (96.0, 48.0)));
 }
 
 #[test]
@@ -632,4 +679,81 @@ fn the_hints_name_the_buttons_of_the_wheel_that_have_a_job() {
     let all = WheelHints { choose: Some(4), second: Some(5), back: Some(130), tabs: [Some(0), Some(1)] };
     assert!(shown(all) == [own("5", "Choose"), own("D-pad down", "Back"), own("1, 2", "Tabs")]);
     assert!(shown(WheelHints { choose: None, second: None, back: Some(6), tabs: [None; 2] }) == [own("7", "Back")]);
+}
+
+/// A page with a press just behind it, and `seconds` later.
+fn moving(page: Page, scancode: u32, seconds: f64) -> Player {
+    let mut player = Player::on(page);
+    player.menu.begin_motion();
+    player.menu.enter(Entrance::First);
+    player.wait(1.0);
+    player.drawn();
+    player.taps(scancode);
+    player.wait(seconds);
+    player
+}
+
+/// Or the page would never rest, or end somewhere else than one without movement.
+#[test]
+fn what_moves_ends_where_it_rests() {
+    let mut still = Player::on(full());
+    still.taps(DOWN);
+    let rest = still.drawn();
+    for entrance in [Entrance::First, Entrance::Deeper, Entrance::Back] {
+        let mut player = moving(full(), DOWN, 0.02);
+        assert!(player.focus() == 2 && player.drawn() != rest);
+        player.wait(0.08);
+        assert!(player.drawn() == rest);
+        player.menu.enter(entrance);
+        player.wait(0.05);
+        assert!(player.drawn() != rest);
+        player.wait(0.12);
+        assert!(player.drawn() == rest);
+    }
+}
+
+/// How dark it is behind the page, and how opaque the page's panel.
+fn depth(player: &mut Player) -> (f32, f32) {
+    let quads = player.menu.quads(&player.page, (1920, 1080), 0.0);
+    assert!(quads.iter().all(|quad| quad.colour[3].is_finite() && quad.x.is_finite()));
+    let panel = quads.iter().skip(1).find(|quad| quad.w > 300.0 && quad.h > 100.0).unwrap();
+    (quads[0].colour[3], panel.colour[3])
+}
+
+/// Or the world would flash through between two pages.
+#[test]
+fn from_page_to_page_the_panel_stays_and_from_the_car_it_fades_in() {
+    let mut player = moving(full(), DOWN, 1.0);
+    let (dark, panel) = depth(&mut player);
+    player.menu.open(None);
+    player.menu.enter(Entrance::Deeper);
+    assert!(depth(&mut player) == (dark, panel));
+    // One that is too long for the window is smaller, and so its corner is elsewhere.
+    player.wait(1.0);
+    player.drawn();
+    let corner = player.menu.panel;
+    player.page.items = (0..20).map(|id| item(id, Kind::Button)).collect();
+    player.menu.open(None);
+    player.menu.enter(Entrance::Deeper);
+    assert!(depth(&mut player) == (dark, panel) && (player.menu.panel.x, player.menu.panel.y) != (corner.x, corner.y));
+    player.menu.open(None);
+    player.menu.enter(Entrance::First);
+    player.wait(0.03);
+    let (some_dark, some_panel) = depth(&mut player);
+    assert!(some_dark > 0.0 && some_dark < dark && some_panel > 0.0 && some_panel < panel);
+}
+
+#[test]
+fn a_knob_glides_after_a_press_and_stays_below_the_mouse() {
+    let knob = |is_held: bool| {
+        let mut motion = super::motion::Motion::none();
+        motion.begin();
+        motion.knob(1, 0.0, false);
+        let now = motion.knob(1, 1.0, is_held);
+        motion.pass(1.0);
+        motion.step();
+        assert!(motion.knob(1, 1.0, is_held) == 1.0);
+        now
+    };
+    assert!(knob(false) == 0.0 && knob(true) == 1.0);
 }

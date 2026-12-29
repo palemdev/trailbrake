@@ -4,7 +4,7 @@ use driver::{Driver, Hands, Limits, Plan};
 use math::clamp;
 use racecraft::Circuit;
 use sim::{Car, Observer, State};
-use tb_types::{ControlInput, Snapshot, SurfaceKind, DT};
+use tb_types::{ControlInput, Road, Snapshot, SurfaceKind, DT};
 use track::Track;
 
 use super::changed::{Change, COMES, LEAD};
@@ -166,13 +166,6 @@ fn usual(
     Err(NoWay::Lost)
 }
 
-/// How the driver is at the wished place when nothing is wished of it.
-pub fn usual_at(circuit: &Circuit, car: &Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Reached, NoWay> {
-    let limits = Limits::of(car);
-    let usual = usual(circuit, car, &limits, &circuit.plan_beside(SHARE, &[]), wish, &is_wanted)?;
-    Ok(Reached { offset: usual.offset, speed: usual.speed, gear: usual.gear })
-}
-
 /// Drives to the place, and on to the end if `goes_on`.
 fn drive(circuit: &Circuit, car: &Car, plan: &Plan, wish: &Wish, usual: &Usual, goes_on: bool) -> Result<Way, NoWay> {
     let track = circuit.track();
@@ -234,56 +227,91 @@ impl Aim {
     }
 }
 
-/// As `approach`, but if that misses with the wished gear, then with one that the driver likes.
-pub fn approach_in_any_gear(circuit: &Circuit, car: &Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Way, NoWay> {
-    match approach(circuit, car, wish, &is_wanted) {
-        Err(NoWay::Missed(_)) if wish.gear.is_some() => approach(circuit, car, &Wish { gear: None, ..*wish }, &is_wanted),
-        found => found,
-    }
-}
-
 /// The way to a wish. This takes a tenth of a second for each lap of the track and the same for the tries, or so.
 /// `circuit` has to be for this car, whose setup may be another one. It asks `is_wanted` now and then.
 pub fn approach(circuit: &Circuit, car: &Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Way, NoWay> {
-    let limits = Limits::of(car);
-    let centre = circuit.track().centre(wish.place);
-    let room = 0.5 * limits.width;
-    if wish.offset > centre.width_left - room || wish.offset < room - centre.width_right {
+    if !has_room(circuit, &Limits::in_weather(car, circuit.track().weather()), wish) {
         return Err(NoWay::NoRoom);
     }
-    let plan = circuit.plan_beside(SHARE, &[]);
-    let usual = usual(circuit, car, &limits, &plan, wish, &is_wanted)?;
-    let beside = wish.offset - usual.offset;
-    let mut speed = Aim::at(wish.speed);
-    let mut offset = Aim::at(beside);
-    let mut best: Option<(f64, Change, Reached)> = None;
-    for _ in 0..TRIES {
-        if !is_wanted() {
-            return Err(NoWay::GivenUp);
-        }
-        let times = clamp(math::divide_or(speed.now, usual.speed, 1.0), LEAST_TIMES, MOST_TIMES);
-        let change = Change { place: wish.place, usual: usual.speed, beside: offset.now, times };
-        let Ok(way) = drive(circuit, car, &change.plan(circuit, SHARE, &plan), wish, &usual, false) else {
-            // It went off, so that was too much.
-            speed.learn(0.1 * wish.speed);
-            offset.now = beside;
-            continue;
-        };
-        let errors = (way.reached.speed - wish.speed, way.reached.offset - wish.offset);
-        let missed = errors.0.abs().max(errors.1.abs()) / NEAR;
-        if best.as_ref().is_none_or(|(least, _, _)| missed < *least) {
-            best = Some((missed, change, way.reached));
-        }
-        if missed <= GOOD {
-            break;
-        }
-        speed.learn(errors.0);
-        offset.learn(errors.1);
-        offset.now = clamp(offset.now, beside - MOST_BEYOND, beside + MOST_BEYOND);
+    Near::new(circuit, car, wish, &is_wanted)?.approach(wish, is_wanted)
+}
+
+fn has_room(circuit: &Circuit, limits: &Limits, wish: &Wish) -> bool {
+    let centre = circuit.track().centre(wish.place);
+    let room = 0.5 * limits.width;
+    wish.offset <= centre.width_left - room && wish.offset >= room - centre.width_right
+}
+
+/// The driver a few seconds before a place, from where the ways to several wishes there begin.
+pub struct Near<'a> {
+    circuit: &'a Circuit,
+    car: &'a Car,
+    limits: Limits,
+    plan: Plan,
+    usual: Usual,
+}
+
+impl<'a> Near<'a> {
+    /// Goes for the lap that leads there, which takes most of the time. Of the wish, the place, the tyres and the aids count,
+    /// and those of all later wishes have to be the same.
+    pub fn new(circuit: &'a Circuit, car: &'a Car, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Near<'a>, NoWay> {
+        let limits = Limits::in_weather(car, circuit.track().weather());
+        let plan = circuit.plan_beside(SHARE, &[]);
+        let usual = usual(circuit, car, &limits, &plan, wish, &is_wanted)?;
+        Ok(Near { circuit, car, limits, plan, usual })
     }
-    let Some((missed, change, reached)) = best else { return Err(NoWay::Lost) };
-    if missed > 1.0 || wish.gear.is_some_and(|gear| gear != reached.gear) {
-        return Err(NoWay::Missed(reached));
+
+    /// How the driver is at the place when nothing is wished of it.
+    pub fn reached(&self) -> Reached {
+        Reached { offset: self.usual.offset, speed: self.usual.speed, gear: self.usual.gear }
     }
-    drive(circuit, car, &change.plan(circuit, SHARE, &plan), wish, &usual, true)
+
+    /// As `approach`, but if that misses with the wished gear, then with one that the driver likes.
+    pub fn approach_in_any_gear(&self, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Way, NoWay> {
+        match self.approach(wish, &is_wanted) {
+            Err(NoWay::Missed(_)) if wish.gear.is_some() => self.approach(&Wish { gear: None, ..*wish }, &is_wanted),
+            found => found,
+        }
+    }
+
+    /// The way to a wish at this place, in some tenths of a second.
+    pub fn approach(&self, wish: &Wish, is_wanted: impl Fn() -> bool) -> Result<Way, NoWay> {
+        let Near { circuit, car, limits, plan, usual } = self;
+        if !has_room(circuit, limits, wish) {
+            return Err(NoWay::NoRoom);
+        }
+        let beside = wish.offset - usual.offset;
+        let mut speed = Aim::at(wish.speed);
+        let mut offset = Aim::at(beside);
+        let mut best: Option<(f64, Change, Reached)> = None;
+        for _ in 0..TRIES {
+            if !is_wanted() {
+                return Err(NoWay::GivenUp);
+            }
+            let times = clamp(math::divide_or(speed.now, usual.speed, 1.0), LEAST_TIMES, MOST_TIMES);
+            let change = Change { place: wish.place, usual: usual.speed, beside: offset.now, times };
+            let Ok(way) = drive(circuit, car, &change.plan(circuit, SHARE, plan), wish, usual, false) else {
+                // It went off, so that was too much.
+                speed.learn(0.1 * wish.speed);
+                offset.now = beside;
+                continue;
+            };
+            let errors = (way.reached.speed - wish.speed, way.reached.offset - wish.offset);
+            let missed = errors.0.abs().max(errors.1.abs()) / NEAR;
+            if best.as_ref().is_none_or(|(least, _, _)| missed < *least) {
+                best = Some((missed, change, way.reached));
+            }
+            if missed <= GOOD {
+                break;
+            }
+            speed.learn(errors.0);
+            offset.learn(errors.1);
+            offset.now = clamp(offset.now, beside - MOST_BEYOND, beside + MOST_BEYOND);
+        }
+        let Some((missed, change, reached)) = best else { return Err(NoWay::Lost) };
+        if missed > 1.0 || wish.gear.is_some_and(|gear| gear != reached.gear) {
+            return Err(NoWay::Missed(reached));
+        }
+        drive(circuit, car, &change.plan(circuit, SHARE, plan), wish, usual, true)
+    }
 }

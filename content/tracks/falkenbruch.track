@@ -1282,3 +1282,19 @@ columns = from, to, side, offset, depth, density
 2921.3, 3359.7, 1, 32, 40, 0.02
 300, 488.7, -1, 24, 70, 0.01
 3066.1, 3349.7, -1, 32, 40, 0.01
+
+[water]
+# Pools, which are there only when it is wet: each one's middle, in m along the lap and to the left of the centreline, its
+# length and width in m, and its depth in mm when it rains.
+columns = at, offset, length, width, depth
+538.7, 1.5, 16, 3, 2
+772.8, -2.5, 18, 3, 2.5
+1414.4, -1, 14, 2.5, 1.2
+1920.9, -1.5, 20, 3.5, 2.5
+2636.6, 1, 16, 3, 2
+2866.3, 1, 16, 3, 2
+3072.1, 0.5, 18, 3, 2.5
+3344.7, -2, 16, 3, 2
+3658.9, -2, 14, 2.5, 1.2
+3775.1, 6.3, 24, 1.4, 3
+3958.3, -2.8, 16, 3, 2

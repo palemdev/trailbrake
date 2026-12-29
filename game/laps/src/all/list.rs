@@ -31,7 +31,7 @@ pub struct Line {
     pub is_broken: bool,
 }
 
-/// All laps of the present car on this track.
+/// All laps of the present car on this track in this weather.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct List {
     /// First those that can be compared, and from the quickest on.
@@ -112,7 +112,7 @@ impl Laps {
         let (Some(table), Some(rules)) = (self.table(), self.rules()) else { return List::default() };
         let ghost = table.rival(rules).map(|(_, entry)| entry.name.as_str());
         let mut lines = Vec::new();
-        for entry in &table.entries {
+        for entry in table.entries.iter().filter(|entry| entry.head.rules.weather == rules.weather) {
             let head = &entry.head;
             lines.push(Line {
                 name: entry.name.clone(),
@@ -135,6 +135,11 @@ impl Laps {
         let is_whole = lines.iter().any(|line| line.is_current && line.splits.iter().sum::<u64>() == line.ticks);
         let ideal = if is_whole { Some(sectors.iter().sum()) } else { None };
         List { lines, ideal, is_reading: table.is_reading(), unreadable: table.unreadable, newer: table.newer, unread_files: table.unread_files }
+    }
+
+    /// In ticks: the best one that can be compared.
+    pub fn best(&self) -> Option<u64> {
+        self.list().lines.first().filter(|line| line.is_current).map(|line| line.ticks)
     }
 
     /// The ghost of the next laps. `None` is the best lap, whichever that is.

@@ -1,5 +1,6 @@
 //! What the pages of the program need that doesn't know the program.
 
+pub mod arrange;
 pub mod player;
 pub mod stack;
 
@@ -54,5 +55,7 @@ pub fn side(title: &str, items: Vec<Item>) -> Page {
         darkness: 0.5,
         is_sudden: false,
         back: Some(String::from("Back")),
+        card: Vec::new(),
+        has_sign: false,
     }
 }

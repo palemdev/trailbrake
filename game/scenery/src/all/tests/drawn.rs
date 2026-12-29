@@ -212,7 +212,10 @@ fn hillsides_are_drawn_as_they_are() {
 fn pieces_are_sound() {
     let track = oval();
     let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
-    let pieces = super::pieces(&track, &scene);
+    let mut told = vec![0.0];
+    let pieces = super::pieces_told(&track, &scene, |share| told.push(share));
+    // The line of the loading screen goes by it.
+    assert!(told.windows(2).all(|pair| pair[1] >= pair[0]) && told.len() > 10 && told[told.len() - 1] == 1.0);
     for flags in [0, Draw::LEAVES, Draw::GLASS] {
         assert!(pieces.iter().any(|piece| piece.flags == flags));
     }
@@ -231,6 +234,16 @@ fn pieces_are_sound() {
         for &index in &shape.indices {
             assert!((index as usize) < shape.vertices.len());
         }
+        // As steep as its steepest triangle, but for the rounding of its corners.
+        let mut level: f64 = 1.0;
+        for corners in shape.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| shape.vertices[corners[i] as usize].position.map(f64::from)).map(|[x, y, z]| vec3(x, y, z));
+            let across = (b - a).cross(c - a);
+            if across.length() > 0.01 {
+                level = level.min(across.z.abs() / across.length());
+            }
+        }
+        assert!(piece.level >= 0.0 && piece.level <= level + 0.01);
         // Each triangle turns the way that its normals point. Only the grass in the middle of a bend, where all
         // cross-sections meet, folds over by up to 0.3 m.
         for corners in shape.indices.chunks(3) {
@@ -318,4 +331,35 @@ fn the_grid_is_painted_where_cars_stand() {
         }
         assert!(boxes == [12, 12]);
     }
+}
+
+/// On the way that the scene says, and nowhere else.
+#[test]
+fn the_rubber_lies_where_cars_drive() {
+    let track = oval();
+    let length = track.info().length;
+    let count = 300;
+    let offset_at = |distance: f64| 2.0 * (2.0 * std::f64::consts::PI * (distance / length + 0.2)).sin();
+    let scene = Scene::default().with_groove((0..count).map(|i| offset_at(length * i as f64 / count as f64)).collect());
+    let (mut on, mut off) = (0, 0);
+    for piece in pieces(&track, &scene) {
+        for vertex in &piece.shape.vertices {
+            if vertex.surface >> 16 & 255 != Material::Rubber as u32 || vertex.surface & 255 != Material::Asphalt as u32 {
+                continue;
+            }
+            let [x, y, z] = vertex.position;
+            let place = track.place(piece.origin + vec3(x as f64, y as f64, z as f64), &mut Segment::UNKNOWN.clone()).unwrap();
+            let away = (place.offset - offset_at(place.distance)).abs();
+            let share = vertex.surface >> 24;
+            // It is at least half as dark on the line as where cars brake, and there is none 3 m beside it.
+            if away < 0.5 {
+                assert!(share >= 120);
+                on += 1;
+            } else if away > 3.1 {
+                assert!(share == 0);
+                off += 1;
+            }
+        }
+    }
+    assert!(on > 200 && off > 200);
 }

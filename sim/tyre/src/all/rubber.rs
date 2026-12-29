@@ -30,6 +30,11 @@ pub struct Work {
     pub speed: f64,
     /// Of the tread in m.
     pub width: f64,
+    /// Of the air and of the road in degrees Celsius.
+    pub air: f64,
+    pub road: f64,
+    /// On the road in mm.
+    pub water: f64,
     pub dt: f64,
 }
 
@@ -63,9 +68,11 @@ pub struct Rubber {
     pub worn_grip: Lut,
 }
 
-/// Of the air and of the road. There is no weather yet.
+/// Of the air on a dry day.
 const AIR: f64 = 20.0;
-const ROAD: f64 = 30.0;
+/// Water fills the gaps between tread and road, and takes heat along with it. With a deep film, the road takes this much
+/// more from the tread, and with 1 mm half of that. An estimate: nobody seems to publish one.
+const WET_ROAD: f64 = 2.0;
 /// How much the core counts for grip, since not only the outermost rubber gives. An estimate. With none, a clean lap would
 /// begin each braking with 2% less grip, after the wind on the straight.
 const CORE_SHARE: f64 = 0.3;
@@ -113,6 +120,11 @@ impl Work {
         let speed = clamp(self.speed, 0.0, GREATEST_SPEED);
         (PATCH_LENGTH * speed / std::f64::consts::PI * load).sqrt()
     }
+
+    /// How much more the road takes from the tread than a dry one does, from 1 on.
+    fn wetness(&self) -> f64 {
+        if self.water == 0.0 { 1.0 } else { 1.0 + WET_ROAD * self.water / (self.water + 1.0) }
+    }
 }
 
 impl Rubber {
@@ -147,10 +159,13 @@ impl Rubber {
             load: GREATEST_LOAD,
             speed: GREATEST_SPEED,
             width: GREATEST_WIDTH,
+            air: AIR,
+            road: AIR,
+            water: 0.0,
             dt: LONGEST_STEP,
         };
         let air = self.air_area * worst.wind();
-        let road = self.road_conduction * worst.width * worst.contact();
+        let road = (1.0 + WET_ROAD) * self.road_conduction * worst.width * worst.contact();
         let surface = (self.conduction + air + road) * worst.dt / self.surface_capacity;
         let core = (self.conduction + SIDEWALL * air) * worst.dt / self.core_capacity;
         surface < 0.5 && core < 0.5
@@ -192,9 +207,9 @@ impl Rubber {
         // All flows come from the old temperatures, so that what leaves the surface gets to the core.
         let inward = self.conduction * (surface - core);
         let wind = self.air_area * work.wind();
-        let into_road = self.road_conduction * work.width * work.contact() * (surface - ROAD);
-        let gained = self.heat_share * work.sliding - inward - wind * (surface - AIR) - into_road;
-        let gained_inside = work.rolling + inward - SIDEWALL * wind * (core - AIR);
+        let into_road = self.road_conduction * work.width * work.contact() * work.wetness() * (surface - work.road);
+        let gained = self.heat_share * work.sliding - inward - wind * (surface - work.air) - into_road;
+        let gained_inside = work.rolling + inward - SIDEWALL * wind * (core - work.air);
         let haste = 1.0 + (tread.temperature() - self.wear_heat).max(0.0) / self.wear_span;
         tread.surface = held(surface + gained * work.dt / self.surface_capacity, HOTTEST);
         tread.core = held(core + gained_inside * work.dt / self.core_capacity, HOTTEST);

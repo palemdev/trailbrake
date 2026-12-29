@@ -1,6 +1,6 @@
 # Exercises from an AI agent
 
-Status: a plan of 2026-12-28, checked against the code by a fresh reviewer, whose findings are worked in. It is the closer plan for the second part of [PRACTICE.md](PRACTICE.md), whose decisions in section 7 hold here too. The owner agreed to it on 2026-12-28, with the decisions in section 7. Steps 5 to 7 are built, and sections 8 to 10 say how, and what was measured. [AGENT.md](AGENT.md) is for players.
+Status: a plan of 2026-12-28, checked against the code by a fresh reviewer, whose findings are worked in. It is the closer plan for the second part of [PRACTICE.md](PRACTICE.md), whose decisions in section 7 hold here too. The owner agreed to it on 2026-12-28, with the decisions in section 7. Steps 5 to 8 are built, and sections 8 to 11 say how, and what was measured. [AGENT.md](AGENT.md) is for players.
 
 ## Overview
 
@@ -200,7 +200,7 @@ By `simlab/wishes` on 2026-12-28, on the three tracks with the three cars, with 
 - **Each press counts from the exercise's first start,** so the small misses don't add up, and "Slower" after "Faster" leads back.
 - **The tyres** are put on some 8 s before the place and not as the lead-in begins, so they are about 5.5 s of driving older than at the first start. That doesn't add up either.
 - **They change the speed by 3 mph** for a player who reads miles.
-- **They are only in the pause so far,** and not on the gamepad's exercise menu.
+- **They were only in the pause** until step 8.
 - **The player's own first ghost is gone** after "Faster": the computer's drive takes its place, since the old one began at another speed.
 - **The measurement is to be repeated** once the racecraft thread's new drivers are in `main`.
 
@@ -211,7 +211,7 @@ By `simlab/wishes` on 2026-12-28, on the three tracks with the three cars, with 
 - **The words of the files:** a plan (`.exercise`) begins with `[practice]`, which may have a `message` for the player, also without an exercise. A result has a `state`: waiting, running, over, refused, replaced, missed or shown.
 - **What a start may leave out:** without `offset` or `speed` it is the driver's own line or speed there, and without `gear` the driver's own gear. `offset` and `speed` may be a range.
 - **A piece of a kept lap** has the setup, tyres and aids of that lap, so a plan can't ask for others with it.
-- **Refused with "not yet":** sets of more than one exercise, goals, and ranges.
+- **Sets, goals and ranges** were refused until step 8.
 - **An exercise with another setup** may follow another one. The session brings its car along, and the player's own is back at the end.
 - **A setup** with values is the player's present one with those values, each at the car's nearest step. A value outside its range, or a car that would spin, is refused with what would be possible. A setup with only a name is one of the car's own, or one of the player's if their files were read since the game began.
 - **A wished gear** is kept or refused, and never changed without a word, as "Faster" may.
@@ -223,7 +223,7 @@ By `simlab/wishes` on 2026-12-28, on the three tracks with the three cars, with 
 - **In a race** nothing is taken up or said. An exercise that waits for its button, or is being made as the race begins, stays for afterwards.
 - **A last word for each plan:** also after a crash, for the last eight, by the next game that has the agent on.
 - **A file of more than 5000 lines is refused unread,** since the game reads it between two frames.
-- **"Faster" and "Slower"** in an agent's exercise make it one of the player's own: the result then says "over".
+- **"Faster" and "Slower"** in an agent's exercise made it one of the player's own. Since step 8 it stays the agent's.
 - **`game.txt` is deleted as the game closes,** and isn't there before the switch is on. Once it is switched off, the file says so. So a missing file means that the game is closed, or that the agent wasn't on since it began.
 - **The verdict of an attempt** is a number in the table of attempts, since a row holds only numbers. `Verdict` has the words.
 - **Not built:** `say` of its own, since a plan with only a message does that.
@@ -235,10 +235,36 @@ By `simlab/wishes` on 2026-12-28, on the three tracks with the three cars, with 
 - **The answers are texts, not JSON:** a table takes an agent far fewer words that way.
 - **`look_at_lap`** tells each corner in a line: each phase of braking with its place and by how much it slowed the car, the lowest speed, and the throttle. With a second lap it also tells the time lost in each corner and on the way to the next, which together is the difference between the two. The table has the usual columns every 10 m, and 21 further channels if the agent asks for them. An answer has 6000 numbers at most, since the apps cut off longer ones, and says where to go on.
 - **`set_exercise`** waits up to 12 s, so its answer already says whether the game could make the start. For that the game now says in the result when an exercise is ready, and how it begins. A piece of a kept lap may be given by places, and the program works out the times.
-- **`results`** can wait up to 50 s for something new. With `attempt` it shows how that one was driven, and compares it with another or with 0, the first drive through the piece. For that the game writes a file `NAME-NUMBER.attempt` for each attempt: the first drive and the last 20 attempts, of the last 10 exercises that have any.
-- **Goals, sets and ranges** aren't offered to the agent before step 8, since the game would refuse them.
+- **`results`** can wait up to 50 s for something new. With `attempt` it shows how that one was driven, and compares it with another or with 0, the first drive through the piece. For that the game writes a file `NAME-NUMBER.attempt` for each attempt: the last 20 attempts and first drives, of the last 10 exercises that have any.
+- **Goals, sets and ranges** came with step 8.
 - **The switch** counts for everything but the tracks and cars. While the game is closed, the program reads it from the settings.
 - **Corners** are in `content/tracks/NAME.corners`, written and checked by `tools/track/track.py`.
 - **`tools/check_packages.py`** refuses a package of the program that names the net, starts a program, or changes or deletes a file. The program writes exercises by one function of `game/store`, and nothing else.
 - **Checks:** unit tests of the protocol, JSON, a drive and the answers. In the part `agent` of `game/check.sh`, the real program sets one of the exercises and compares its first attempt with the computer's drive. `tools/windows/check` and `tools/release/check-linux` ask the packed programs once.
 - **Which laps still compare** is a guess for one part: the program doesn't know the game's physics, and takes those of the last lap as the present ones.
+
+## 11. Step 8 as built
+
+`game/training` decides which exercise comes next. The program implements its `Host`, and `coach::Course` has the rules of a set and its goals.
+
+- **A goal** may ask for a time, a lowest and a last speed, and where the first braking begins, or for clean attempts alone, and for so many of them in a row. An attempt that fails or is broken off starts the row anew. A goal is reached once.
+- **The next step is made one ahead,** while the player drives. An exercise of a set that can't be driven is left out, and the result says why. If the computer's driver can't begin any faster, the exercise stays as it is, and the player and the agent hear so.
+- **A range has up to ten starts,** spread evenly over it, and each attempt gets the next one. Those that can't be driven are left out, and the agent reads how many can. Each attempt goes against the computer's drive from its own start.
+- **Attempts and starts have numbers that go on through the whole set.** So `NAME-NUMBER.attempt` stays one attempt, and `NAME-sNUMBER.attempt` is the first drive from a start.
+- **"Faster" and "Slower"** in an agent's exercise are another start of the same exercise in the result.
+- **Buttons while driving:** during an exercise, what switches ABS means "Slower", traction control "Faster", and automatic shifting "Next exercise", as the player has them bound. That is left, right and up on a gamepad's D-pad at first, and the keys 1, 2 and 3. The pause has them too. An exercise fixes the aids anyway, so they had nothing to do there.
+- **The result's file is version 2.** The game and the agent's program say that one of version 1 is from another version of the game. Plans stay version 1.
+- **`set_exercise`** takes a goal, ends of ranges as `speed_to` and `offset_to`, and further exercises as `more`.
+- **Checks:** unit tests of `Course`, the files, the session and the agent's program. In the part `agent` of `game/check.sh`, the agent's exercise is a set now, whose first goal leads to a second exercise with a range.
+
+## 12. After the owner's first session: reviews
+
+On 2026-12-29 the owner drove an agent's exercises for the first time. They liked them, but didn't know the corners by name, and missed a moment to look at how it went. The slowest attempt was also the only one that reached the goal.
+
+- **A name never stands alone.** The map shows the piece with its corners, and the agent is told to say where a corner is besides its name.
+- **The game itself says how each attempt went,** in `telling::practice`. It needs no agent for that, and is there at once.
+- **`training::review` makes the reviews.** Those of an agent's exercise are counted in the result, as `reviews` and `reviewed`, the number of the attempt. Both may be missing, so the file's version stays 2.
+- **A message of the agent's stands on the page while a review is open,** and in front of the picture otherwise.
+- **`results` with `review` and `wait`** comes back when the game shows the next review, and says so once. So the agent follows along without being asked. It is told to stop after about 5 minutes without an attempt.
+- **A goal for a speed or a braking point needs a time too.** The descriptions say so, and `set_exercise` reminds the agent.
+- **No review opens in a scripted drive,** which has no pages. The log has a line for each.

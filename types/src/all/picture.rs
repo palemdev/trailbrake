@@ -125,6 +125,9 @@ pub enum Material {
     Water = 18,
     /// Slabs of stone, along the world's axes.
     Paving = 19,
+    /// Dull by day, and shines in the dark: lamps, and the marks on gauges. `place` is how bright it is then, where 0 counts as
+    /// 1, and from 0 to 1 how warm.
+    Lantern = 20,
 }
 
 /// The images that surfaces are made of, in `Backend::set_images`. `tb_backend.h` says what is in them. The numbers are
@@ -136,10 +139,12 @@ pub enum Images {
     Normal = 1,
     /// Leaves, and whatever else is flat and has holes.
     Sheet = 2,
+    /// The light of the lamps beside a track, seen from above.
+    Pools = 3,
 }
 
 impl Images {
-    pub const ALL: [Images; 3] = [Images::Colour, Images::Normal, Images::Sheet];
+    pub const ALL: [Images; 4] = [Images::Colour, Images::Normal, Images::Sheet, Images::Pools];
 }
 
 /// How a surface looks.
@@ -225,7 +230,8 @@ impl Draw {
     /// It shows what is behind it. Such things are drawn after all others, in their order here, so what is further away has
     /// to come first. Ghosts in a row are one thing, whose insides don't show. A ghost hides what comes after it.
     pub const GHOST: u32 = 16;
-    /// The same, with the look of glass, unless its material is `Net`.
+    /// The same, with the look of glass, unless its material is `Net`, `Plain` for soft shade, `Rubber` for a mark on the
+    /// road or `Glow` for smoke. `tb_backend.h` says what each of them needs.
     pub const GLASS: u32 = 32;
     /// It has the holes of a sheet of `Images::Sheet`, and its colours times its own. `place` goes from 0 at the sheet's top
     /// left corner to 1. Without sheets it is solid.
@@ -303,6 +309,32 @@ pub struct Light {
     /// Half of each underside's length and width in m, and how much of the sky it hides, 0 to 1. The first one that hides
     /// nothing ends the list.
     pub car_sizes: [[f32; 3]; Light::CARS],
+    /// What `Material::Glow` further away than 1500 m is times: hills and forests at the horizon, which are painted for the
+    /// afternoon.
+    pub land: [f32; 3],
+    /// The sun's light on clouds, which have it for longer than the ground. If it is black, there are no clouds.
+    pub clouds: [f32; 3],
+    /// Of the ground: 0 is dry, and 1 as it is in steady rain.
+    pub wetness: f32,
+    /// How much of the hills and forests further away than 1500 m haze hides, 0 to 1.
+    pub veil: f32,
+    /// Water that stands on the road, each an ellipse: how far along the road its middle is and how far to the left, as in
+    /// `Vertex::place` of the road, and half its length and width, all in m.
+    pub puddles: [[f32; 4]; Light::PUDDLES],
+    /// In the middle of each in mm. The first one without any ends the list.
+    pub puddle_depths: [f32; Light::PUDDLES],
+    /// How bright the headlamps of each of `cars` are. 0 is off.
+    pub lamps: [f32; Light::CARS],
+    /// What a level surface gets where `Images::Pools` is white.
+    pub pools: [f32; 3],
+    /// The corner of that image with the least x and y, from the camera, and 1 / its width in m.
+    pub pool_place: [f32; 3],
+    /// Of `Material::Lantern`, 0 to 1.
+    pub shine: f32,
+    /// 0 to 1.
+    pub stars: f32,
+    /// 1 if the camera is in the first of `cars`, into which no other car's lamps shine.
+    pub inside: f32,
 }
 
 impl Light {
@@ -314,6 +346,8 @@ impl Light {
     pub const CABIN: usize = 3;
     /// How many cars can have a dark place below them.
     pub const CARS: usize = 4;
+    /// How many pools of water can show.
+    pub const PUDDLES: usize = 8;
 
     /// For a picture without a world.
     pub const NONE: Light = Light {
@@ -332,6 +366,18 @@ impl Light {
         maps: [[0.0; 16]; Light::MAPS],
         cars: [[0.0; 16]; Light::CARS],
         car_sizes: [[0.0; 3]; Light::CARS],
+        land: [1.0; 3],
+        clouds: [0.0; 3],
+        wetness: 0.0,
+        veil: 0.0,
+        puddles: [[0.0; 4]; Light::PUDDLES],
+        puddle_depths: [0.0; Light::PUDDLES],
+        lamps: [0.0; Light::CARS],
+        pools: [0.0; 3],
+        pool_place: [0.0; 3],
+        shine: 0.0,
+        stars: 0.0,
+        inside: 0.0,
     };
 }
 

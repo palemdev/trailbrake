@@ -10,7 +10,7 @@ use crate::stage::Set;
 use session::OtherCar;
 use std::time::{Duration, Instant};
 use tb_backend::Backend;
-use tb_types::{Graphics, Quality, Snapshot};
+use tb_types::{Graphics, Quality, Snapshot, Weather};
 use telling::graphics_test::{label, Level, Machine, Report, Times, SIZE};
 
 const LEVELS: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
@@ -56,7 +56,9 @@ impl GraphicsTest {
     pub fn new(game: &Game, backend: &Backend) -> Result<GraphicsTest, String> {
         let options = game.options;
         let Some(track) = game.painter.track().clone() else { return Err(String::from("there is no track")) };
-        let car = files::read_car(options.garage.path(game.car()), &game.models)?.car;
+        // Results are compared, so nothing is wet here.
+        let track = track.in_weather(Weather::Dry);
+        let files::NewCar { car, info, .. } = files::read_car(options.garage.path(game.car()), &game.models, Weather::Dry)?;
         let stats = backend.stats().map_err(crate::painter::graphics)?;
         let computer = backend.computer().map_err(crate::painter::graphics)?;
         let machine = Machine {
@@ -78,7 +80,7 @@ impl GraphicsTest {
         let round = (0..TURNS * PLACES).map(|number| length * number as f64 / (TURNS * PLACES) as f64);
         let mut views: Vec<View> = round.map(looks::drivers_view).collect();
         views.extend(looks::shows());
-        let set = Set::new(car, game.info.clone(), game.painter.body().clone(), track, SIZE, graphics_of(LEVELS[0]));
+        let set = Set::new(car, info, game.painter.body().clone(), track, SIZE, graphics_of(LEVELS[0]));
         Ok(GraphicsTest {
             set,
             views,
@@ -138,9 +140,11 @@ impl GraphicsTest {
             (self.usual, self.hardest) = (Vec::new(), None);
         }
         // A view has one monitor and no headset, which somebody may have put on meanwhile. The next picture has them again.
-        let (monitors, head) = (painter.monitors, painter.head.take());
+        let (monitors, head, hour, weather) = (painter.monitors, painter.head.take(), painter.hour, painter.weather);
+        // Results are compared, so they are all of the same light.
+        (painter.hour, painter.weather) = (view::AFTERNOON, Weather::Dry);
         let result = self.turn(backend, painter);
-        (painter.monitors, painter.head) = (monitors, head);
+        (painter.monitors, painter.head, painter.hour, painter.weather) = (monitors, head, hour, weather);
         self.done += 1;
         let is_over = self.done >= self.turns();
         let times = match result {

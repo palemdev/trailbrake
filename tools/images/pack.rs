@@ -76,7 +76,7 @@ fn packed(words: &[String]) -> Result<(), String> {
         let mut image = match kind {
             Images::Colour => surface(layer)?,
             Images::Normal => leanings(&read(layer)?),
-            Images::Sheet => sheet(&read(layer)?),
+            Images::Sheet | Images::Pools => sheet(&read(layer)?),
         };
         if image.side < side || image.side % side != 0 {
             return Err(format!("{layer} is smaller than {side} pixels"));
@@ -230,7 +230,7 @@ fn half(image: &Image, kind: Images) -> Image {
             }
             small
         }
-        Images::Sheet => {
+        Images::Sheet | Images::Pools => {
             // A hole's colour counts next to nothing.
             let weighed = |pixel: &Pixel| {
                 let weight = pixel[3] + 1e-3;

@@ -3,6 +3,7 @@
 use math::{clamp, vec3, Quat, Vec3, FORWARD, UP};
 use tb_types::{CarInfo, Draw, Finish, Material, Mesh, Shape, Snapshot, Vertex};
 
+use super::tread::with_tread;
 use super::place::{self, Place};
 use super::dash::Display;
 use super::pose::Pose;
@@ -142,8 +143,8 @@ pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
     let mut shapes = CarShapes {
         pieces: vec![
             (Part::Body, body::shape(car)),
-            (Part::Wheels(FRONT), wheel::shape(&car.front)),
-            (Part::Wheels(REAR), wheel::shape(&car.rear)),
+            (Part::Wheels(FRONT), with_tread(wheel::shape(&car.front), car, &car.front)),
+            (Part::Wheels(REAR), with_tread(wheel::shape(&car.rear), car, &car.rear)),
             (Part::Calipers(FRONT), wheel::caliper(&car.front)),
             (Part::Calipers(REAR), wheel::caliper(&car.rear)),
             (Part::Driver, cabin::driver(car)),
@@ -193,7 +194,12 @@ pub(super) struct Look {
     pub is_far: bool,
     /// How far its steering wheel is turned in rad, if somebody knows. It goes by the front wheels otherwise.
     pub rim: Option<f64>,
+    /// They glow while it is dark, and far less than the brake lamps, which are the same ones.
+    pub has_tail_lamps: bool,
 }
+
+/// How much of the brake lamps' light tail lamps have.
+const TAIL: f32 = 0.16;
 
 /// A car to draw.
 pub(super) struct Drawn<'a> {
@@ -243,8 +249,9 @@ fn piece(draws: &mut Vec<Draw>, places: &Places, part: Part, mesh: Mesh, car: &D
             add(&whole(body.position + body.orientation.rotate(steering_wheel), orientation), look.small, look.tint);
         }
         // On the skin, whose shadow is enough.
-        Part::Lamps { are_lit } if are_lit == brakes && look.flags & NOWHERE != NOWHERE => {
-            add(&body, look.flags & (Draw::GHOST | NOWHERE), look.tint)
+        Part::Lamps { are_lit } if are_lit == (brakes || look.has_tail_lamps) && look.flags & NOWHERE != NOWHERE => {
+            let share = if are_lit && !brakes { TAIL } else { 1.0 };
+            add(&body, look.flags & (Draw::GHOST | NOWHERE), [share * red, share * green, share * blue, solid])
         }
         Part::Lamps { .. } | Part::Glass => {}
         Part::Wheels(which) => {

@@ -126,8 +126,9 @@ fn a_file_that_was_corrected_meanwhile_counts() {
     let Opened { mut keeper, mut settings, .. } = open(DAMAGED);
     settings.suppose(Setting::Volume, 20.0);
     settings.choose(Setting::MouseSpeed, 150.0);
+    settings.choose_place(false, 2, Some([1.0, 2.0, 100.0]));
     assert!(wait(&mut keeper, &settings).unwrap().1 == Order::Look);
-    let corrected = "[controls]\nrumble = 30\nmouse_speed = 50\n[sound]\nvolume = 80\n[keys]\nthrottle = 44\n[newer]\nfield = 2\n";
+    let corrected = "[places]\nmap = 5, 5, 100\nradar = 6, 6, 100\n[controls]\nrumble = 30\nmouse_speed = 50\n[sound]\nvolume = 80\n[keys]\nthrottle = 44\n[newer]\nfield = 2\n";
     assert!(keeper.answered(bytes(corrected), &mut settings).is_none());
     // What the player has changed in the game stays, and so does an option of the command line.
     assert!(settings.present().number(Setting::Rumble) == 30.0 && settings.present().number(Setting::MouseSpeed) == 150.0);
@@ -136,7 +137,7 @@ fn a_file_that_was_corrected_meanwhile_counts() {
     let (frame, order) = wait(&mut keeper, &settings).unwrap();
     let written = text(order);
     assert!(frame == 0);
-    for line in ["rumble = 30\n", "mouse_speed = 150\n", "\nvolume = 80\n", "throttle = 44\n", "\nabs = on\n", "[newer]\nfield = 2\n"] {
+    for line in ["rumble = 30\n", "mouse_speed = 150\n", "\nvolume = 80\n", "throttle = 44\n", "\nabs = on\n", "map = 1, 2, 100\n", "radar = 6, 6, 100\n", "[newer]\nfield = 2\n"] {
         assert!(written.contains(line));
     }
     // With another mistake, it is that text of which there is a copy.

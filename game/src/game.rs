@@ -8,7 +8,7 @@ use crate::bodywork::{Models, Problem};
 use crate::cameras::{self, Fixed};
 use crate::captions::{Facts, Sectors};
 use crate::graphics_test::GraphicsTest;
-use crate::files::{self, making, stem, Built, LooksFrom, Making, NewCar};
+use crate::files::{self, making, stem, BareCar, Built, LooksFrom, Making, NewCar, Progress};
 use crate::flags::{ruling_text, PointsTold};
 use crate::headset;
 use crate::monitors;
@@ -18,50 +18,46 @@ use crate::options::Options;
 use crate::paint::Paints;
 use crate::places::{same_place, Place};
 use crate::practice::{self, Diary};
+use content::guide::{Amount, Guide};
 use content::qualifying::Qualifying;
 use crate::painter::{graphics, Look, Painted, Painter, Seen, Told, Watch};
 use crate::racing::{self, Field, GridPlace, Prepared, RaceOptions, Ring};
 use crate::recording::{self, Label, Writer};
-use crate::rumble::Rumble;
 use crate::servers::Servers;
 use crate::results::{rows, title_of};
 use crate::screens::Shown;
 use crate::sound::Sound;
 use crate::standings::Standings;
-use crate::starts::{Ground, Unmade};
 use crate::tracks::NextTrack;
 use crate::watching::{self, Extent, Places, Sight, Watching};
 use crate::wheel::Wheel;
 use crate::worn::Worn;
 use crate::{complain, say};
-use coach::Folder;
+use coach::{Corner, Folder};
 use audio::Volumes;
-use hud::{Banner, Force, Lights, Race, Rival, Sector};
-use input::{Control, Devices};
+use hud::{clock, Banner, Force, Layout, Lights, Parts, Race, Rival, Sector, Spot};
+use input::{Control, Devices, Rumble};
 use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
 use moment::{Car as Seat, Moment};
-use pages::Wanted;
-use coach::State;
+use training::{Search, Trainer};
 use race::{Fate, Flag, Level, Phase as RacePhase, Ruling};
 use racecraft::Contest;
-use replay::{CarFile, Recording};
+use replay::CarFile;
 use session::{
-    ExerciseNow, PracticeNote, PracticeNow, Lesson, NoLesson,
-    Connection, End, Invitation, Jump, NewTyres, Note, OnlineNow, OtherCar, RaceNow, Reading, RulesNow, Session, Timing, WheelNow,
+    PracticeNow, Connection, End, Invitation, Jump, NewTyres, Note, OnlineNow, OtherCar, RaceNow, Reading, RulesNow, Session, Timing, WheelNow,
     NOBODY,
 };
-use settings::{name_of_track, Keeper, Names, Setting, Settings, Values};
+use settings::{Keeper, Names, Setting, Settings, Values};
 use setups::{Dressed, Outcome, Setups};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 use store::Store;
 use tape::{Header, Place as Seating};
 use tb_backend::{Backend, Error, MouseMode, Stats};
-use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, DT};
-use view::{Ghost, Tripod};
+use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, Weather, DT};
+use view::{Dash, Ghost, Tripod};
 use ::weekend::Weekend;
 use wire::{content_of, Phase as OnlinePhase};
 
@@ -75,12 +71,15 @@ const RECALL_MS: u64 = 500;
 const STAY: u64 = 10;
 /// How many cameras there are.
 const CAMERAS: usize = 4;
-/// For choosing the car and its paint. The car is on the right of the picture, since the page is on the left.
+/// For the start screen. The car is on the right of the picture, since the page is on the left, and above the card.
 const BEFORE_THE_CAR: Tripod = Tripod {
     eye: math::Vec3 { x: 5.8, y: 3.8, z: 1.1 },
-    target: math::Vec3 { x: 0.95, y: -1.2, z: 0.1 },
+    target: math::Vec3 { x: 0.95, y: -1.2, z: -0.5 },
     field: 40.0,
 };
+
+/// Whoever was as fast as this, in m/s, has driven.
+const DRIVEN: f64 = 10.0;
 
 /// Another car on its way: first its file is read beside the game, and then the session has to take it.
 enum Reload {
@@ -97,42 +96,6 @@ struct Which {
     /// The player has chosen it on the start screen, and it isn't only tried by F5. So it has setups of its own.
     is_chosen: bool,
 }
-
-/// On a thread of its own, which ends early if this is dropped.
-struct Search {
-    making: Making<Result<Lesson, NoLesson>>,
-    /// The number of the car that it is for.
-    car: u64,
-    _wish: Wished,
-}
-
-/// Another start for the present exercise, which the computer's driver drives to first.
-struct Nearing {
-    making: Making<Result<Lesson, Unmade>>,
-    _wish: Wished,
-}
-
-/// An exercise that the session was given.
-enum Coming {
-    /// Out of a recording, with the car of that drive.
-    Lesson(Option<CarFile>),
-    /// The present one with another start, at this speed.
-    Start(f64),
-    /// The player's AI agent made it. `is_next` if it waits for the end of an attempt.
-    Agent { told: agent::Told, car: Option<CarFile>, is_next: bool },
-}
-
-/// Holds as long as somebody has it.
-struct Wished(Arc<AtomicBool>);
-
-impl Drop for Wished {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Relaxed);
-    }
-}
-
-/// No exercise begins slower, in m/s.
-const LEAST_START: f64 = 5.0;
 
 /// Why there can't be a race.
 pub const NOBODY_PRACTISED: &str = "the computer's drivers haven't practised on this track";
@@ -184,6 +147,8 @@ impl Kept {
 /// What a game leaves behind.
 pub struct Left {
     pub kept: Kept,
+    /// With what it still had to say.
+    pub notice: Notice,
     /// The graphics card still has its cars and its track.
     pub painter: Painter,
     /// The present one, as in `Cars`, and the one that the player has chosen last.
@@ -204,6 +169,8 @@ pub struct Game<'a> {
     wanted: Option<usize>,
     /// Chosen there too. This game ends once it is there.
     next_track: NextTrack,
+    /// Another weather that the player has chosen, until the road has it.
+    next_weather: Option<Weather>,
     /// Until then, a drive waits for the car's setup.
     recalls_until: Instant,
     pub session: Session,
@@ -219,6 +186,8 @@ pub struct Game<'a> {
     sight: Option<Sight>,
     /// The camera is in the cockpit for now, whatever is chosen.
     sits_in_car: bool,
+    /// How long the camera has been before the car, in s.
+    faced_for: f64,
     /// All cars at the last look, and how quick each has been.
     moment: Option<Moment>,
     sectors: Sectors,
@@ -249,6 +218,8 @@ pub struct Game<'a> {
     others: Vec<OtherCar>,
     /// For each car that the opponents have had, by its number in `Cars`.
     rings: Vec<(usize, Ring)>,
+    /// The racing line of the player's car.
+    guide: Guide,
     /// The opponents' car, once there was one that isn't the player's.
     rivals: Option<CarInfo>,
     /// Until it ends, through all of its drives.
@@ -302,20 +273,14 @@ pub struct Game<'a> {
     /// How the exercise stood in the last reading, and its attempts.
     practice: PracticeNow,
     pub diary: Diary,
-    agent: agent::Agent,
+    /// The track's.
+    pub corners: Vec<Corner>,
+    /// Its page is open.
+    pub is_reviewing: bool,
+    /// It goes on with exercises. Only while it works it isn't here.
+    trainer: Option<Trainer>,
     /// An exercise that is being looked for in a recording.
     search: Option<Search>,
-    nearing: Option<Nearing>,
-    /// The speed at the start that the player has asked for, until it is there or can't be had.
-    next_speed: Option<f64>,
-    /// What the session was given and hasn't begun yet, by `ExerciseNow::lesson`, the latest at the end.
-    coming: Vec<(u32, Coming)>,
-    lessons: u32,
-    /// The exercise as it was before the first other start, but with the speed that is wished for the present one. Each start
-    /// is made from this one, or the small misses of the computer's driver would add up.
-    first_start: Option<ExerciseNow>,
-    /// The car's file of an exercise out of a recording.
-    exercise_car: Option<CarFile>,
     /// The session's latest.
     notes: Vec<Note>,
     /// What the notices say as long as it holds.
@@ -377,6 +342,7 @@ impl<'a> Game<'a> {
             base,
             wanted: None,
             next_track: NextTrack::nothing(),
+            next_weather: None,
             // Who joins brings the car's setup along.
             recalls_until: Instant::now() + Duration::from_millis(if has_wish { RECALL_MS } else { 0 }),
             session,
@@ -390,6 +356,7 @@ impl<'a> Game<'a> {
             watching: Watching::new(),
             sight: None,
             sits_in_car: false,
+            faced_for: 0.0,
             moment: None,
             sectors: Sectors::default(),
             fixed_cameras: Vec::new(),
@@ -407,6 +374,7 @@ impl<'a> Game<'a> {
             players: Vec::new(),
             others: Vec::new(),
             rings: Vec::new(),
+            guide: Guide::default(),
             rivals: None,
             weekend: None,
             weekends_race: None,
@@ -440,14 +408,10 @@ impl<'a> Game<'a> {
             standings: Standings::new(),
             practice: PracticeNow::Off,
             diary: Diary::new(),
-            agent: agent::Agent::new(folder),
+            corners: Vec::new(),
+            is_reviewing: false,
+            trainer: Some(Trainer::new(folder)),
             search: None,
-            nearing: None,
-            next_speed: None,
-            coming: Vec::new(),
-            lessons: 0,
-            first_start: None,
-            exercise_car: None,
             notes: Vec::new(),
             lasting: None,
             was_locked: false,
@@ -546,10 +510,10 @@ impl<'a> Game<'a> {
         // A page that is still open closes now. The next game gives the car what is chosen there.
         self.setups.close(&self.store);
         self.wheel.save(&self.store, true);
-        self.leave_agent(is_for_track);
+        let folder = self.trainer.take().map(|trainer| trainer.leave(&mut self, is_for_track)).unwrap_or_else(Folder::new);
         let joins = self.joins();
-        let Game { session, mut notes, writer, mut old_writers, mut laps, timing, painter, car, base, .. } = self;
-        let Game { store, keeper, settings, servers, wheel, agent, .. } = self;
+        let Game { notice, session, mut notes, writer, mut old_writers, mut laps, timing, painter, car, base, .. } = self;
+        let Game { store, keeper, settings, servers, wheel, .. } = self;
         let timing = timing.and(session.stop(&mut notes));
         log_laps(&notes);
         // The last notes may end a lap, so the laps come before the store ends.
@@ -568,7 +532,7 @@ impl<'a> Game<'a> {
         // The session has dropped its tape, so the last recording is complete.
         old_writers.extend(writer);
         let paths = old_writers.into_iter().flat_map(|writer| writer.finish()).collect();
-        Left { kept: Kept { store, keeper, settings, servers, wheel, folder: agent.folder, joins }, painter, car, base, timing, paths }
+        Left { kept: Kept { store, keeper, settings, servers, wheel, folder, joins }, notice, painter, car, base, timing, paths }
     }
 
     /// How things are now, with all cars.
@@ -664,7 +628,7 @@ impl<'a> Game<'a> {
                 online: self.online.as_deref(),
                 moment,
                 names: &self.players,
-                track: name_of_track(&self.label.track_name),
+                track: self.track_title(),
                 length,
                 followed: sight.number,
                 rival: sight.rival,
@@ -759,8 +723,12 @@ impl<'a> Game<'a> {
             (self.wish, self.online) = (Some(wish), None);
             return true;
         }
-        let setup = &self.setups.dressed().setup;
         let options = self.options;
+        if options.weather.is_wet() {
+            self.warn(format!("You can't join: {}", racing::ONLY_DRY));
+            return false;
+        }
+        let setup = &self.setups.dressed().setup;
         let track = options.track.as_deref().zip(self.painter.track().as_ref());
         let livery = self.settings.present().choice(Setting::Livery);
         let invitation = online::invitation(&wish, options.garage.path(self.car), &options.cars, track, setup, livery);
@@ -914,7 +882,7 @@ impl<'a> Game<'a> {
 
     fn prepared(&mut self) -> Result<Prepared, String> {
         let at = self.read_ring()?;
-        let own = Worn::of(&self.setups.dressed())?;
+        let own = Worn::of(&self.setups.dressed(), self.options.weather)?;
         let new_tyres = self.next_tyres();
         let (race, field, seed) = match (&mut self.weekend, &self.weekends_race) {
             (Some(weekend), Some((race, shares))) => {
@@ -931,7 +899,7 @@ impl<'a> Game<'a> {
 
     /// The old session stops completely before the new one starts.
     fn change_session(&mut self, backend: &mut Backend, next: Next) {
-        let own = match Worn::of(&self.setups.dressed()) {
+        let own = match Worn::of(&self.setups.dressed(), self.options.weather) {
             Ok(own) => own,
             Err(message) => return self.warn(message),
         };
@@ -1004,7 +972,7 @@ impl<'a> Game<'a> {
             let garage = &self.options.garage;
             let path = garage.rivals_of(self.car).map_or("", |number| garage.path(number));
             // They look like the player's car if this fails.
-            match files::read_car(path, &self.models) {
+            match files::read_car(path, &self.models, self.options.weather) {
                 Ok(NewCar { info, shapes, .. }) => match self.painter.prepare(backend, &info, shapes, None) {
                     Ok(look) => {
                         self.painter.keep_rivals(look);
@@ -1021,10 +989,19 @@ impl<'a> Game<'a> {
         self.painter.show_rivals(are_like_own);
     }
 
+    /// The track's name, as on the start screen.
+    fn track_title(&self) -> &str {
+        self.options.track_number().map_or("Endless plane", |number| self.options.tracks.name(number))
+    }
+
     /// The names of the track and the car, and of its setup if it has one.
     pub fn title(&self) -> String {
-        let track = self.options.track.as_ref().map_or("Endless plane", |path| name_of_track(stem(path)));
-        let title = format!("{track}, {}", self.options.garage.name(self.car));
+        let weather = match self.chosen_weather() {
+            Weather::Dry => "",
+            Weather::Damp => " (damp)",
+            Weather::Rain => " (rain)",
+        };
+        let title = format!("{}{weather}, {}", self.track_title(), self.options.garage.name(self.car));
         if self.setups.has_changes() { format!("{title}, {}", self.setups.name()) } else { title }
     }
 
@@ -1072,20 +1049,74 @@ impl<'a> Game<'a> {
         let Some(present) = options.track_number() else { return };
         if number == present {
             // The settings may still name one that couldn't be read at the start.
-            options.tracks.remember(number, &mut self.settings);
+            options.tracks.remember(number, &mut self.settings, &self.store);
         }
         self.fetch_track(number, present);
     }
 
     fn fetch_track(&mut self, number: usize, present: usize) {
-        let options = self.options;
+        let (options, weather) = (self.options, self.chosen_weather());
         let looks = LooksFrom::Card { has_woods: self.painter.has_woods() };
-        self.next_track.choose(number, present, || files::start_track(options.tracks.path(number), looks));
+        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), &options.cars, weather, looks, progress));
     }
 
     /// Whether the car or the track is another one soon, so that a drive would begin with the wrong one.
     pub fn is_changing(&self) -> bool {
-        self.next_track.number().is_some() || self.is_changing_car()
+        self.next_track.number().is_some() || self.next_weather.is_some() || self.is_changing_car()
+    }
+
+    /// Also while the road is still that of another one.
+    pub fn chosen_weather(&self) -> Weather {
+        self.next_weather.unwrap_or(self.options.weather)
+    }
+
+    /// What the game before still had to say.
+    pub fn go_on_telling(&mut self, before: Notice) {
+        self.notice.go_on(self.painter.hud(), before);
+    }
+
+    /// Another weather, on the start screen. The picture shows it at once, and the road has it when the next game begins.
+    pub fn choose_weather(&mut self, weather: Weather) {
+        let place = Weather::ALL.iter().position(|one| *one == weather).unwrap_or(0);
+        self.settings.choose(Setting::Weather, place as f64);
+        if weather == self.chosen_weather() {
+            return;
+        }
+        self.next_weather = Some(weather).filter(|weather| *weather != self.options.weather);
+        // The track on its way was read for the weather before.
+        if let (Some(number), Some(present)) = (self.next_track.number(), self.options.track_number()) {
+            self.next_track = NextTrack::nothing();
+            self.fetch_track(number, present);
+        }
+    }
+
+    /// The weather that the player has chosen, with the car for it, once it can take the place of the present one. A car or a
+    /// track on its way comes first, and that track brings the weather along.
+    pub fn take_weather(&mut self) -> Option<(Weather, BareCar)> {
+        if self.is_changing_car() || self.next_track.number().is_some() {
+            return None;
+        }
+        let weather = self.next_weather.take()?;
+        let path = self.options.garage.path(self.car);
+        match files::read_bare_car(path, weather) {
+            Ok(car) => Some((weather, car)),
+            Err(message) => {
+                complain(&format!("the old weather stays: {message}"));
+                self.notice.show(self.painter.hud(), short(&message, path), LONG);
+                self.choose_weather(self.options.weather);
+                None
+            }
+        }
+    }
+
+    /// How far the track is that is on its way, with its name.
+    pub fn coming_track(&self) -> Option<(&str, &Progress)> {
+        Some((self.options.tracks.name(self.next_track.number()?), self.next_track.progress()?))
+    }
+
+    /// Whether `take_track` has another one.
+    pub fn has_next_track(&self) -> bool {
+        !self.is_changing_car() && self.next_track.is_there()
     }
 
     /// The track that the player has chosen, by its number in `Tracks`, once it can take the place of the present one. A car
@@ -1105,14 +1136,35 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// The camera is before the car, which stands beside the page then, until this is called with `false`.
-    pub fn face_car(&mut self, is_faced: bool) {
-        self.painter.viewer().set_tripod(is_faced.then_some(BEFORE_THE_CAR));
+    /// The camera is before the car, which stands beside the page then, until this is called with `false`. It moves slowly,
+    /// but not around the head of whoever wears a headset.
+    pub fn face_car(&mut self, is_faced: bool, frame_time: f64) {
+        self.faced_for = if is_faced && self.painter.head.is_none() { self.faced_for + frame_time } else { 0.0 };
+        let tripod = BEFORE_THE_CAR.swayed(self.faced_for);
+        self.painter.viewer().set_tripod(is_faced.then_some(tripod));
     }
 
     /// The driver sees the world from the cockpit, whatever camera is chosen, until this is called with `false`.
     pub fn sit_in_car(&mut self, is_in: bool) {
         self.sits_in_car = is_in;
+    }
+
+    /// Once the player has driven, the start screen doesn't show the controls any more. A car that somebody else drives
+    /// doesn't count.
+    pub fn notice_drive(&mut self, reading: &Reading) {
+        let has_other_hands = matches!(&reading.practice, PracticeNow::On(now) if now.has_other_hands);
+        if self.is_show() || self.is_caster() || has_other_hands {
+            return;
+        }
+        if reading.latest.body.velocity.length() > DRIVEN && !self.settings.present().is_on(Setting::HasDriven) {
+            self.settings.choose(Setting::HasDriven, 1.0);
+        }
+    }
+
+    /// The player's best lap with this car on this track, in words. Empty if there is none or if another is on its way.
+    pub fn told_best(&self) -> String {
+        let best = if self.is_changing() { None } else { self.laps.best() };
+        best.map_or(String::new(), |ticks| format!("Your best: {}", clock(ticks)))
     }
 
     pub fn open_setups(&mut self) {
@@ -1132,7 +1184,7 @@ impl<'a> Game<'a> {
 
     /// Of the car that has been handed over last, a setup changes nothing that the picture or the sound shows.
     fn wear(&mut self, dressed: &Dressed) {
-        let Worn { car, file, info } = match Worn::of(dressed) {
+        let Worn { car, file, info } = match Worn::of(dressed, self.options.weather) {
             Ok(worn) => worn,
             Err(message) => return self.warn(message),
         };
@@ -1231,6 +1283,9 @@ impl<'a> Game<'a> {
         }
         self.painter.style.is_mph = now.choice(Setting::SpeedUnit) == 1;
         self.painter.style.has_frame_rate = now.is_on(Setting::FrameRate);
+        self.painter.parts = parts_of(&now);
+        self.painter.size = now.share(Setting::HudSize);
+        self.painter.layouts = [false, true].map(|is_in_vr| layout_of(&now, is_in_vr));
         self.painter.has_radar = now.is_on(Setting::Radar);
         self.painter.has_mirror = now.is_on(Setting::Mirror);
         self.painter.monitors = monitors::of(&now, self.options);
@@ -1325,10 +1380,15 @@ impl<'a> Game<'a> {
 
     /// What the driver asks for in this frame. Twice is no change.
     fn switch_aids(&mut self, commands: &[Command]) {
-        let is_aid = |command: &Command| matches!(command, Command::ToggleAbs | Command::ToggleTractionControl | Command::ToggleAutomatic);
         if self.is_practising() {
-            if commands.iter().any(is_aid) {
-                self.say_that_it_stays("The driving aids stay as they are until the exercise is over");
+            // The driving aids stay as they are until the exercise is over, so their buttons are free for something else.
+            for command in commands {
+                match command {
+                    Command::ToggleAbs => self.start_faster_unseen(false),
+                    Command::ToggleTractionControl => self.start_faster_unseen(true),
+                    Command::ToggleAutomatic => self.next_exercise(),
+                    _ => {}
+                }
             }
             return;
         }
@@ -1386,6 +1446,7 @@ impl<'a> Game<'a> {
             Command::Practise if self.is_past_practice() => {
                 self.say_that_it_stays("You can't practise a piece of the track during qualifying");
             }
+            Command::Practise if self.is_practising() => self.ask_for_review(),
             Command::Practise => self.session.practise(),
             Command::NextCamera if self.has_guest => self.painter.next_angle_on_guest(),
             Command::NextCamera => {
@@ -1423,7 +1484,7 @@ impl<'a> Game<'a> {
     }
 
     fn start_reload(&mut self, which: Which) {
-        let making = files::start_reading(self.options.garage.path(which.number), &self.models);
+        let making = files::start_reading(self.options.garage.path(which.number), &self.models, self.options.weather);
         self.reload = Reload::Reading { making, which };
     }
 
@@ -1481,7 +1542,7 @@ impl<'a> Game<'a> {
                         } else {
                             self.setups.change_car(&text)
                         };
-                        let message = match dressed.and_then(|dressed| Worn::of(&dressed)) {
+                        let message = match dressed.and_then(|dressed| Worn::of(&dressed, self.options.weather)) {
                             Ok(Worn { car, file, info }) => {
                                 // The session may take it at once, but the laps hear of that only in this thread.
                                 if self.session.change_car(car, file) {
@@ -1536,9 +1597,10 @@ impl<'a> Game<'a> {
         log_laps(&self.notes);
         self.follow_weekend(frame_time, reading.phase == Phase::Running);
         self.practice = reading.practice;
+        // A review asks the laps for the attempt that has just ended.
+        self.laps.hear(&self.notes, &recording::now());
         self.notice_practice();
         self.follow_agent(frame_time);
-        self.laps.hear(&self.notes, &recording::now());
         self.store.turn();
         self.laps.pass(&self.store);
         if let Some(notice) = self.laps.take_notice() {
@@ -1557,195 +1619,6 @@ impl<'a> Game<'a> {
             sound.ring();
         }
         Ok(())
-    }
-
-    fn notice_practice(&mut self) {
-        let mut dropped = Vec::new();
-        for note in &self.notes {
-            if let Note::Practice(note) = note {
-                self.diary.hear(note);
-                say(&practice::line_of(note));
-                if let Some(text) = practice::notice_of(note) {
-                    self.notice.show(self.painter.hud(), text, SHORT);
-                }
-                match note {
-                    // The reading may still be the one before it.
-                    PracticeNote::Made(first, now) => {
-                        say(&format!("The start is at {:.1} m/s", now.start.speed));
-                        let begun = self.coming.iter().position(|(number, _)| *number == now.lesson);
-                        let begun = begun.map(|at| self.coming.remove(at).1);
-                        // The numbers rise, and one that was given earlier doesn't come any more.
-                        while let Some(at) = self.coming.iter().position(|(number, _)| *number <= now.lesson) {
-                            self.agent.drop_coming(self.coming.remove(at).1, State::Replaced, "A newer one began.");
-                        }
-                        if now.lesson == 0 || begun.is_some() {
-                            self.agent.end("The player went on with another exercise.");
-                        }
-                        match begun {
-                            Some(Coming::Agent { told, car, .. }) => {
-                                let text = told.text();
-                                self.notice.show(self.painter.hud(), text.clone(), agent::reading_time(&text));
-                                self.agent.begin(told, first, now);
-                                (self.exercise_car, self.first_start) = (car, None);
-                                (self.nearing, self.next_speed) = (None, None);
-                            }
-                            Some(Coming::Lesson(car)) => (self.exercise_car, self.first_start) = (car, None),
-                            Some(Coming::Start(speed)) => {
-                                if let Some(first) = &mut self.first_start {
-                                    first.start.speed = speed;
-                                }
-                                // A wish that came after it still holds.
-                                if self.nearing.is_none() {
-                                    self.next_speed = self.coming_speed();
-                                }
-                            }
-                            None if now.lesson == 0 => (self.exercise_car, self.first_start) = (None, None),
-                            None => {}
-                        }
-                    }
-                    PracticeNote::Ended | PracticeNote::Broke => {
-                        (self.nearing, self.next_speed) = (None, None);
-                        (self.exercise_car, self.first_start) = (None, None);
-                        self.agent.end("The player ended it.");
-                        let is_over = |coming: &Coming| matches!(coming, Coming::Start(_) | Coming::Agent { is_next: true, .. });
-                        while let Some(at) = self.coming.iter().position(|(_, coming)| is_over(coming)) {
-                            self.agent.drop_coming(self.coming.remove(at).1, State::Missed, "The player ended the exercise before it began.");
-                        }
-                    }
-                    PracticeNote::Attempt(outcome) => self.agent.hear(outcome),
-                    PracticeNote::Dropped(number) => dropped.push(*number),
-                    _ => {}
-                }
-            }
-        }
-        for number in dropped {
-            self.hear_dropped(number);
-        }
-        self.take_start();
-    }
-
-    /// The exercise is to begin faster by so many m/s, from the next attempt on. The computer's driver drives there first, while
-    /// the player goes on.
-    pub fn start_faster(&mut self, by: f64) {
-        let PracticeNow::On(now) = self.practice else { return };
-        let (Some(track), Some(track_path)) = (self.painter.track().clone(), self.options.track.clone()) else { return };
-        let now = *self.first_start.get_or_insert(now);
-        let speed = (self.next_speed.unwrap_or(now.start.speed) + by).max(LEAST_START);
-        let car = match &self.exercise_car {
-            Some(file) => String::from(file.text()),
-            None => self.setups.dressed().text,
-        };
-        let ground = Ground { track, track_path, car_path: String::from(self.options.garage.path(self.car)), car };
-        let is_wanted = Arc::new(AtomicBool::new(true));
-        let wish = Wished(is_wanted.clone());
-        let making = making(move || ground.at_speed(&now, speed, || is_wanted.load(Ordering::Relaxed)));
-        self.nearing = Some(Nearing { making, _wish: wish });
-        self.next_speed = Some(speed);
-    }
-
-    /// The speed at the start of the exercise, and the one that is to come.
-    pub fn start_speeds(&self) -> Option<(f64, Option<f64>)> {
-        let PracticeNow::On(now) = &self.practice else { return None };
-        Some((now.start.speed, self.next_speed))
-    }
-
-    /// Of the start that the session has and that waits for the end of the attempt.
-    fn coming_speed(&self) -> Option<f64> {
-        match self.coming.last() {
-            Some((_, Coming::Start(speed))) => Some(*speed),
-            _ => None,
-        }
-    }
-
-    /// Gives the lesson its number.
-    fn number(&mut self, lesson: Lesson, coming: Coming) -> Lesson {
-        self.lessons += 1;
-        self.coming.push((self.lessons, coming));
-        lesson.numbered(self.lessons)
-    }
-
-    fn take_start(&mut self) {
-        // A fast drive would else have it at another time each time.
-        let is_fast = self.options.is_fast;
-        // The wish has to live until the end, or the driver gives up.
-        let Some(Nearing { making, _wish }) = self.nearing.take_if(|nearing| is_fast || nearing.making.is_done()) else { return };
-        let Some(speed) = self.next_speed else { return };
-        match making.take() {
-            Ok(Ok(lesson)) => {
-                let lesson = self.number(lesson, Coming::Start(speed));
-                self.session.practise_next(lesson);
-            }
-            Ok(Err(reason)) => {
-                say(&format!("Exercise: no other start, {reason:?}"));
-                // The one that was made before it still comes.
-                self.next_speed = self.coming_speed();
-                let is_mph = self.settings.present().choice(Setting::SpeedUnit) == 1;
-                let text = practice::why_no_start(&reason, speed, |speed| practice::speed_text(speed, is_mph));
-                self.notice.show(self.painter.hud(), text, LONG);
-            }
-            Err(message) => {
-                self.next_speed = self.coming_speed();
-                complain(&message);
-            }
-        }
-    }
-
-    /// Looks for an exercise in the recording of what a page shows. `take_lesson` says what came of it.
-    pub fn look_for(&mut self, wanted: Wanted) {
-        if let Some(search) = self.search_for(wanted) {
-            self.search = Some(search);
-        }
-    }
-
-    fn search_for(&self, wanted: Wanted) -> Option<Search> {
-        let track = self.painter.track().clone()?;
-        let path = match &wanted.lap {
-            None => self.writer.as_ref().and_then(|writer| writer.path()),
-            Some(name) => {
-                let time = self.laps.list().lines.iter().find(|line| line.name == *name).map(|line| line.time);
-                let folder = self.options.recordings.as_ref();
-                folder.zip(time).and_then(|(folder, time)| recording::drive_at(folder, &self.label.track_name, time))
-            }
-        };
-        let (hash, car) = (self.label.track.hash, self.laps.last_car().number);
-        let is_wanted = Arc::new(AtomicBool::new(true));
-        let wish = Wished(is_wanted.clone());
-        let making = making(move || {
-            let bytes = path.and_then(|path| std::fs::read(&path).ok());
-            let Some(recording) = bytes.and_then(|bytes| Recording::open(bytes).ok()) else { return Err(NoLesson::NotThere) };
-            let suits = |file: &CarFile| laps::number_of_car(file.text()) == car;
-            Lesson::find(recording, hash, track, (&wanted.from, &wanted.to), suits, || is_wanted.load(Ordering::Relaxed))
-        });
-        Some(Search { making, car, _wish: wish })
-    }
-
-    /// `None` while the game still looks for it, or if nobody wants one. The exercise begins once no page is open any more.
-    pub fn take_lesson(&mut self) -> Option<Result<(), String>> {
-        let Search { making, car, .. } = self.search.take_if(|search| search.making.is_done())?;
-        let is_other_car = self.is_changing() || car != self.laps.last_car().number;
-        Some(match making.take() {
-            Ok(Ok(_)) if is_other_car => Err(String::from("The car or the track has just changed. Choose the end once more.")),
-            Ok(Ok(lesson)) => {
-                let car = lesson.file().cloned();
-                let lesson = self.number(lesson, Coming::Lesson(car));
-                self.session.practise_lesson(lesson);
-                let text = String::from("The car has the setup and the driving aids of that drive until the exercise is over");
-                self.notice.show(self.painter.hud(), text, LONG);
-                Ok(())
-            }
-            Ok(Err(reason)) => {
-                say(&format!("Exercise: {reason:?}"));
-                Err(String::from(practice::why_not(reason)))
-            }
-            Err(message) => {
-                complain(&message);
-                Err(String::from("This can't be practised, since its recording can't be read."))
-            }
-        })
-    }
-
-    pub fn forget_lesson(&mut self) {
-        self.search = None;
     }
 
     /// A car that waits for its first drive already has tyres, and gets others by beginning anew.
@@ -1783,13 +1656,14 @@ impl<'a> Game<'a> {
                 self.players = board.players.iter().map(|entry| (entry.place as usize, entry.name.clone())).collect();
             }
         }
-        // It is for one race only.
-        let is_practice = now.phase() == OnlinePhase::Practice;
+        // It is for one phase only.
+        let is_same = before.as_ref().is_some_and(|before| before.phase() == now.phase());
+        let can_be_ready = is_same && matches!(now.phase(), OnlinePhase::Practice | OnlinePhase::Qualifying);
         let end = match &now.connection {
             Connection::Over(end) if before.as_ref().map(|before| &before.connection) != Some(&now.connection) => Some(end.clone()),
             _ => None,
         };
-        if self.is_ready && !is_practice {
+        if self.is_ready && !can_be_ready {
             self.set_ready(false);
         }
         let Some(end) = end else { return };
@@ -2009,7 +1883,10 @@ impl<'a> Game<'a> {
         let is_lost = self.online.as_ref().is_some_and(|now| matches!(now.connection, Connection::Over(_)));
         // Nobody feels the car of somebody else, or one that is off the road.
         let phase = if self.is_watching() || !own.has_car || is_lost { Phase::Paused } else { own.phase };
-        self.rumble.feed(backend, pad, &own.latest, phase, frame_time);
+        if let Some(shake) = self.rumble.feed(pad, &own.latest, phase, frame_time) {
+            // Not every pad can rumble, and this one may have just been unplugged. Neither matters.
+            let _ = backend.rumble(shake.pad, shake.low, shake.high, shake.lasts_ms);
+        }
         let others: &[OtherCar] = if self.has_guest { &[] } else { &self.others };
         // The car that stands in for all others isn't heard.
         let is_nobody = self.sight.as_ref().is_some_and(|sight| sight.number == NOBODY);
@@ -2050,13 +1927,14 @@ impl<'a> Game<'a> {
         let has_attempts = self.settings.present().is_on(Setting::Attempts);
         // They stay as they were at the start of the piece, whatever is set meanwhile.
         let (practice, aids, is_automatic) = match &reading.practice {
-            PracticeNow::On(now) => (Some(self.diary.view(now, own.gap, has_attempts)), now.aids, now.is_automatic),
+            PracticeNow::On(now) => (Some(self.diary.view(now, own.gap, has_attempts, &self.about(now))), now.aids, now.is_automatic),
             _ => (None, self.aids(), self.is_automatic()),
         };
         let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
         let paints = self.paints(reading);
         // The driver's rim isn't what turns the wheels then.
         let has_other_hands = matches!(&reading.practice, PracticeNow::On(now) if now.has_other_hands);
+        let dashes = self.dashes(reading);
         let standings = &mut self.standings;
         // Who watches sees the race of the car in the picture.
         let followed = self.sight.as_ref().map(|sight| sight.number);
@@ -2083,6 +1961,7 @@ impl<'a> Game<'a> {
                 race: Race::NONE,
                 race_view: None,
                 ghost: None,
+                dashes: Vec::new(),
                 others: &[],
                 names: &[],
                 table: None,
@@ -2102,6 +1981,7 @@ impl<'a> Game<'a> {
                 race: race_of(&own),
                 race_view,
                 ghost: own.ghost.filter(|_| has_ghost).map(|(car, there)| self.ghost(reading, car, there)),
+                dashes,
                 others: &self.others,
                 names: &self.players,
                 table: match &self.weekend {
@@ -2124,6 +2004,10 @@ impl<'a> Game<'a> {
         // The camera's springs belong to the time in the picture.
         let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
         let frame_time = speed * frame_time;
+        // Races are only in the dry. The next weather shows already, though the road is still that of the present one.
+        self.painter.weather = if self.is_online { Weather::Dry } else { self.chosen_weather() };
+        // A server doesn't say which hour it is, and all are to see equally well there.
+        self.painter.hour = if self.is_online { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }
 
@@ -2152,6 +2036,19 @@ impl<'a> Game<'a> {
 
     pub fn film(&self, name: &str) -> Result<Film, Opening> {
         self.laps.film(&self.store, name)
+    }
+
+    /// The racing line before the player's car. Whoever watches sees none.
+    fn dashes(&mut self, reading: &Reading) -> Vec<Dash> {
+        let amount = Amount::ALL[self.settings.present().choice(Setting::RacingLine).min(2)];
+        let (Some(track), Some(path)) = (self.painter.track(), &self.options.track) else { return Vec::new() };
+        if amount == Amount::Off || self.is_watching() || !reading.has_car {
+            return Vec::new();
+        }
+        self.guide.choose(self.car, self.options.garage.path(self.car), path, track);
+        let Some(place) = reading.latest.place else { return Vec::new() };
+        let goal = self.laps.time_to_beat(reading.latest.epoch).map(|ticks| ticks as f64 * DT);
+        self.guide.dashes(amount, (place.distance, reading.latest.body.velocity.length()), goal)
     }
 
     fn ghost(&self, reading: &Reading, car: Snapshot, there: f64) -> Ghost {
@@ -2240,6 +2137,21 @@ fn race_options(values: &Values) -> RaceOptions {
 /// How warm the tyres of the next new set are.
 pub fn new_tyres(values: &Values) -> NewTyres {
     if values.choice(Setting::NewTyres) == 1 { NewTyres::Cold } else { NewTyres::Warm }
+}
+
+fn parts_of(values: &Values) -> Parts {
+    Parts {
+        has_times: values.is_on(Setting::Times),
+        has_gap: values.is_on(Setting::Gap),
+        has_map: values.is_on(Setting::Map),
+        has_speed: values.is_on(Setting::Speed),
+        has_tyres: values.is_on(Setting::TyreGauge),
+        has_table: values.is_on(Setting::Players),
+    }
+}
+
+fn layout_of(values: &Values, is_in_vr: bool) -> Layout {
+    Layout { spots: values.places(is_in_vr).map(|place| place.map(|[across, down, size]| Spot { across, down, size })) }
 }
 
 fn volumes(values: &Values) -> Volumes {

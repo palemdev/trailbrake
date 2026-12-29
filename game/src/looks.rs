@@ -7,8 +7,8 @@ use crate::files::{Built, Making, NewCar};
 use crate::monitors::measured;
 use crate::options::Options;
 use crate::painter::{graphics, turn_to, Painter};
-use crate::picture;
 use crate::stage::{Set, Stage};
+use content::guide::{dashes_of, line_of_car, Amount, Line};
 use hud::{Race, Rival};
 use math::{vec3, Quat, Vec3, LEFT};
 use session::OtherCar;
@@ -16,14 +16,17 @@ use settings::Values;
 use sim::Observer;
 use tb_backend::Backend;
 use scenery::post_for;
-use tb_types::{ControlInput, Graphics, Lap, LapTime, LapTimes, Plane, Quality, Road, Snapshot, TrackPoint};
-use view::{Angle, Ghost, Shot, Tripod};
+use tb_types::{ControlInput, Graphics, Lap, LapTime, LapTimes, Plane, Quality, Road, Snapshot, TrackPoint, Weather};
+use track::Track;
+use view::{Angle, Dash, Ghost, Shot, Tripod};
 
 const SIZE: (u32, u32) = (640, 360);
 /// Of the picture for three monitors.
 const WIDE: (u32, u32) = (960, 180);
 /// How long the car stands before the picture, in ticks, until its springs have settled.
 const SETTLING: usize = 400;
+/// The darkest hour that one can choose.
+const NIGHT: f64 = 23.0;
 /// How solid the ghost is.
 const GHOST: f64 = 0.45;
 /// For the display in the car, with many different digits.
@@ -46,6 +49,8 @@ pub struct View {
     speed: f64,
     /// How far a ghost is ahead of the car, and to its left.
     ghost: Option<Place>,
+    /// The racing line is on the road, all of it, at the quickest pace and by `speed`.
+    has_line: bool,
     /// The same for the other cars of a race.
     others: &'static [Place],
     /// Above the ground in m, with the nose up by this angle.
@@ -53,10 +58,16 @@ pub struct View {
     pub has_display: bool,
     /// In place of `Stage::usual`.
     graphics: Option<Graphics>,
+    /// All cars smoke and leave marks, as if their wheels were locked.
+    has_smoke: bool,
     /// The car has the body for when there is no model.
     is_made_up: bool,
     /// In a picture that is wide enough for three.
     pub has_three_monitors: bool,
+    /// The time of day, unless `--hour` gives another one.
+    pub hour: f64,
+    /// The same for `--weather`. Only the picture has it: the car stands on a dry road.
+    pub weather: Weather,
 }
 
 /// In m along the centreline, and to its left.
@@ -96,18 +107,25 @@ fn still(name: &'static str) -> View {
         brake: 0.0,
         speed: 0.0,
         ghost: None,
+        has_line: false,
         others: &[],
         jump: None,
         has_display: false,
         graphics: None,
+        has_smoke: false,
         is_made_up: false,
         has_three_monitors: false,
+        hour: view::AFTERNOON,
+        weather: Weather::Dry,
     }
 }
 
 const fn ahead(distance: f64, offset: f64) -> Place {
     Place { distance, offset }
 }
+
+/// Two ahead and two behind, whose lamps all count.
+const FEW: [Place; 4] = [ahead(14.0, 4.5), ahead(26.0, 0.5), ahead(-9.0, 3.0), ahead(-18.0, 0.0)];
 
 /// The grid in front of the last car.
 const GRID: [Place; 11] = [
@@ -161,6 +179,8 @@ fn views() -> Vec<View> {
         // The only one without the track, so it comes before the track is loaded.
         View { place: None, ..still("plane") },
         View { speed: 20.0, has_display: true, ..still("start") },
+        // Towards the low sun, which the road mirrors.
+        View { speed: 20.0, has_display: true, hour: 18.0, ..still("evening") },
         // The lowest level, at a scale of 70%. Where the forest is, since its trees are simpler and there are no bushes.
         View {
             place: at(1200.0, 0.0),
@@ -213,6 +233,17 @@ fn views() -> Vec<View> {
             ghost: at(0.6, 1.9),
             ..still("ghost_near")
         },
+        // A pool on the driver's way, and the wet road around it.
+        View { place: at(1899.0, 0.0), camera: Eye::Game(Angle::Bonnet), weather: Weather::Rain, ..still("wet") },
+        // Another from above its edge, as it dries.
+        View {
+            place: at(3068.0, -2.0),
+            camera: beside(vec3(-4.0, 1.0, 1.4), vec3(4.0, 2.0, -0.4), 55.0),
+            weather: Weather::Damp,
+            ..still("pool")
+        },
+        // Too fast for the hairpin, so that the line is orange.
+        View { place: at(1965.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 58.0, has_line: true, ..still("line") },
         View { place: at(700.0, 0.0), jump: Some((0.9, 0.1)), speed: 40.0, ..still("jump") },
         View {
             place: at(4100.0, 0.0),
@@ -225,6 +256,14 @@ fn views() -> Vec<View> {
             camera: beside(vec3(6.5, 3.4, 1.6), vec3(-1.0, 2.0, -0.1), 55.0),
             others: &PACK,
             ..still("pack")
+        },
+        // Smoke behind the car and between it and another one, with their marks on the road.
+        View {
+            place: at(140.0, -2.4),
+            camera: beside(vec3(-7.5, -4.5, 2.4), vec3(1.0, 1.0, -0.1), 50.0),
+            others: &PACK[..2],
+            has_smoke: true,
+            ..still("smoke")
         },
         // Seven behind in the mirror, and the two beside on the radar.
         View {
@@ -243,6 +282,17 @@ fn views() -> Vec<View> {
             has_display: true,
             has_three_monitors: true,
             ..still("three")
+        },
+        // Below two floodlights: lamps and gauges, stars, and the light of the next cars, two of them in the mirror.
+        View {
+            place: at(200.0, -2.4),
+            camera: Eye::Game(Angle::Cockpit),
+            speed: 20.0,
+            others: &FEW,
+            has_display: true,
+            hour: NIGHT,
+            graphics: on(Quality::High),
+            ..still("night")
         },
     ]
 }
@@ -314,6 +364,8 @@ fn streets() -> Vec<View> {
         View { place: at(3250.0, 0.0), speed: 50.0, ..still("quay") },
         View { place: at(975.0, 0.0), speed: 30.0, ..still("domplatz") },
         View { place: at(2290.0, 0.0), speed: 30.0, ..still("docks") },
+        // Below the lamps of its streets.
+        View { place: at(880.0, 0.0), speed: 30.0, hour: NIGHT, ..still("night") },
         from_above("whole", vec3(-300.0, 330.0, 560.0), vec3(-300.0, -330.0, 0.0)),
         from_above("harbour", vec3(-120.0, 260.0, 120.0), vec3(-330.0, -120.0, 0.0)),
     ]
@@ -374,6 +426,12 @@ pub fn shows() -> Vec<View> {
     ]
 }
 
+/// The dearest smoke: twelve cars that lock their wheels before a long lens. The graphics card may take 0.4 ms longer for it than
+/// for the others, as the owner has decided. Only `--measure` draws it.
+pub fn smoke() -> Vec<View> {
+    shows().into_iter().filter(|view| view.name == "beside the forest").map(|view| View { name: "forest in smoke", has_smoke: true, ..view }).collect()
+}
+
 /// The driver's view here, alone on the road.
 pub fn drivers_view(distance: f64) -> View {
     View { place: at(distance, 0.0), camera: Eye::Game(Angle::Cockpit), has_display: true, ..still("round the track") }
@@ -392,6 +450,7 @@ pub fn draw_all(
         return Err(String::from("the car has no model that can be shown"));
     }
     let mut has_track = false;
+    let mut line = None;
     let garage = &options.garage;
     let stem = garage.stem(options.first_car(&Values::standard()));
     let (views, prefix) = pictures_of(options, stem, garage.stem(COMMON));
@@ -401,14 +460,27 @@ pub fn draw_all(
             has_track = true;
         }
         let latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
+        stage.set.dashes = dashes_in(view, &mut line, options, &stage.set.track);
+        stage.painter.hour = options.hour.unwrap_or(view.hour);
+        stage.painter.weather = if options.has_weather { options.weather } else { view.weather };
         stage.set.resize(if view.has_three_monitors { WIDE } else { size });
         let is_close = matches!(view.camera, Eye::Display);
         stage.set.race = if is_close { Race { rival: Some(Rival::Best), gap: Some(-345.0), sector: None } } else { Race::NONE };
         stage.draw(&latest, is_close.then_some(TIMES), view.has_display, 0.0)?;
-        picture::write(&format!("{folder}/{prefix}{}.ppm", view.name), stage.set.size.0, stage.set.size.1, &stage.set.rgba)?;
+        content::pictures::write(&format!("{folder}/{prefix}{}.ppm", view.name), stage.set.size.0, stage.set.size.1, &stage.set.rgba)?;
     }
     let errors = stage.close()?;
     Ok(format!("{} pictures in {folder}\nvalidation errors: {errors}", views.len()))
+}
+
+/// The racing line in this view. `line` is read for the first one that has it.
+pub fn dashes_in(view: &View, line: &mut Option<Line>, options: &Options, track: &Track) -> Vec<Dash> {
+    let (true, Some(place), Some(path)) = (view.has_line, view.place, &options.track) else { return Vec::new() };
+    if line.is_none() {
+        *line = line_of_car(options.garage.path(options.first_car(&Values::standard())), path, track.clone());
+    }
+    let Some(line) = line else { return Vec::new() };
+    dashes_of(line, line.pace_for(Some(0.0)), (place.distance, view.speed), Amount::Whole)
 }
 
 /// Turns the camera to the view, and gives the car for it.
@@ -425,6 +497,7 @@ pub fn aim(set: &mut Set, backend: &mut Backend, painter: &mut Painter, view: &V
     // A camera of its own, whose springs know of no view before.
     let display = set.body.model.as_ref().and_then(|model| model.places.display);
     painter.monitors = view.has_three_monitors.then(|| measured(&Values::standard()));
+    painter.brake(view.has_smoke);
     let viewer = painter.renew_viewer(&set.info);
     match view.camera {
         Eye::Beside(tripod) => viewer.set_tripod(Some(tripod)),

@@ -27,7 +27,7 @@ fn rubber() -> Rubber {
     }
 }
 
-const IDLE: Work = Work { sliding: 0.0, rolling: 0.0, load: 2500.0, speed: 0.0, width: 0.2, dt: 0.001 };
+const IDLE: Work = Work { sliding: 0.0, rolling: 0.0, load: 2500.0, speed: 0.0, width: 0.2, air: 20.0, road: 30.0, water: 0.0, dt: 0.001 };
 
 fn even(temperature: f64) -> Tread {
     Tread { surface: temperature, core: temperature, wear: 0.0 }
@@ -169,7 +169,7 @@ fn wear_counts_the_sliding_and_goes_faster_in_the_heat() {
 /// Whatever it goes through, a tyre stays one that `is_valid` accepts, and never swings around its surroundings.
 #[test]
 fn nothing_makes_the_step_swing() {
-    let worst = Work { sliding: 0.0, rolling: 0.0, load: 1e6, speed: 300.0, width: 1.0, dt: 0.002 };
+    let worst = Work { sliding: 0.0, rolling: 0.0, load: 1e6, speed: 300.0, width: 1.0, air: 20.0, road: 20.0, water: 1e6, dt: 0.002 };
     let mut tread = even(400.0);
     for _ in 0..5000 {
         let before = tread;
@@ -214,4 +214,20 @@ fn sliding_is_force_times_speed() {
     assert!(wedge < -0.2 * input.load);
     let expected = ground::firmness(0.3) * (wedge - dug.forward) * 20.0;
     assert!(near(dug.sliding, expected, 1e-6 * expected) && expected > 1000.0);
+}
+
+/// A wet road takes more heat from the tread the deeper the water is, but never three times as much.
+#[test]
+fn water_cools_the_tread() {
+    let only_road = Rubber { conduction: 0.0, air_area: 0.0, ..rubber() };
+    let lost = |water: f64| {
+        let work = Work { speed: 30.0, road: 15.0, water, ..IDLE };
+        75.0 - worked(&only_road, even(75.0), &work, 1).surface
+    };
+    let dry = lost(0.0);
+    assert!(dry > 0.0 && near(lost(1.0), 2.0 * dry, 1e-9) && lost(0.1) > dry && lost(1e9) < 3.0 * dry + 1e-9);
+    // Without anything else, the tread and the core end at the temperature of the air.
+    let idle = Work { air: 14.0, road: 14.0, water: 0.5, speed: 30.0, ..IDLE };
+    let end = worked(&rubber(), even(60.0), &idle, 3_000_000);
+    assert!(near(end.surface, 14.0, 0.5) && near(end.core, 14.0, 0.5));
 }

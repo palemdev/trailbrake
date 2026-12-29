@@ -36,7 +36,7 @@ pub use lesson::{Lesson, NoLesson, Shown, Spot};
 pub use notes::{Hit, Lapped, Note};
 pub use online::{Connection, End, Invitation, OnlineNow};
 pub use others::OtherCar;
-pub use practice::{Beginning, ExerciseNow, PracticeNote, PracticeNow, Start};
+pub use practice::{Beginning, ExerciseNow, Follows, PracticeNote, PracticeNow, Start};
 pub use racer::{RaceNow, RaceTape, RulesNow, Standing, NOBODY};
 pub use runner::NewTyres;
 pub use tape::{Jump, Tape};

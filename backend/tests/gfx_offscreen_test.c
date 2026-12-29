@@ -180,9 +180,13 @@ static void test_shadows(const char *out_dir) {
         EXPECT_AT(500, 100, sunny);
     }
     // Only what is in a map throws a shadow there.
-    draws[1].flags = TB_DRAW_MAP_MIDDLE | TB_DRAW_MAP_FAR;
+    draws[1].flags = TB_DRAW_MAP_FAR;
     CHECK_CODE(TB_OK, draw(&scene, &image));
     EXPECT_AT(365, 180, sunny);
+    // But this sun is low, so the middle map counts where the smallest one does.
+    draws[1].flags = TB_DRAW_MAP_MIDDLE | TB_DRAW_MAP_FAR;
+    CHECK_CODE(TB_OK, draw(&scene, &image));
+    EXPECT_AT(365, 180, shade);
     memset(light->maps[0], 0, sizeof light->maps[0]);
     light->maps[0][12] = 5; // everything is beside this one
     CHECK_CODE(TB_OK, draw(&scene, &image));
@@ -225,6 +229,16 @@ static void test_shadows(const char *out_dir) {
             for (uint32_t x = 140; x < 500; x++) {
                 EXPECT_AT(x, y, sunny);
             }
+        }
+    }
+    // Nor if the map isn't deep enough for all of it, with more of it towards one side than towards the other.
+    memset(light->maps, 0, sizeof light->maps);
+    light->maps[1][12] = light->maps[2][12] = 5; // everything is beside these
+    for (int side = -1; side < 2; side += 2) {
+        map_place(light, 0, (float[]){8, 3.0f * (float)side, 0}, 2, 3);
+        CHECK_CODE(TB_OK, draw(&scene, &image));
+        for (uint32_t x = 140; x < 500; x++) {
+            EXPECT_AT(x, 180, sunny);
         }
     }
 
@@ -892,6 +906,94 @@ static void test_leaves(const char *out_dir) {
 }
 
 #undef EXPECT_AT
+
+// What shines in the dark, on plates across the view. Where one is d away, its point (y, z) is on pixel (320 - y / d * 180,
+// 180 - z / d * 180).
+static void test_lamps(const char *out_dir) {
+    const float colour[3] = {0.5f, 0.3f, 0.1f}, grey[3] = {0.5f, 0.5f, 0.5f};
+    int32_t lantern = plate_create(colour, TB_MATERIAL_LANTERN), plain = plate_create(grey, TB_MATERIAL_PLAIN);
+    int32_t sky = plate_create(grey, TB_MATERIAL_SKY);
+    CHECK(lantern >= 0 && plain >= 0 && sky >= 0);
+    Image image = image_create(WIDTH, HEIGHT);
+    TbCamera camera = camera_create(WIDTH, HEIGHT);
+    TbLight *light = &camera.light;
+#define DRAW(mesh, distance) do { \
+        TbDraw one = draw_at(mesh, (float[]){1, 9, 9}, (float[]){distance, 0, 0}, WHITE); \
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, &one, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image)); \
+    } while (0)
+#define EXPECT_DARK(x, y) image_expect(&image, x, y, 0, 0, 0, 0)
+    // By day a lantern is as dull as plaster, and at night it gives its own light.
+    DRAW(lantern, 4);
+    image_expect_light(&image, 320, 180, 0.5f, 0.3f, 0.1f, 1);
+    memset(light, 0, sizeof *light);
+    DRAW(lantern, 4);
+    EXPECT_DARK(320, 180);
+    light->shine = 0.8f;
+    DRAW(lantern, 4);
+    image_expect_light(&image, 320, 180, 0.4f, 0.24f, 0.08f, 1);
+    DRAW(plain, 4);
+    EXPECT_DARK(320, 180);
+    light->shine = 0;
+
+    // The headlamps of a car below the camera light what is ahead of it, and less above them than below.
+    for (uint32_t car = 0; car < TB_DARK_CARS; car++) {
+        light->cars[car][0] = light->cars[car][5] = light->cars[car][10] = light->cars[car][15] = 1;
+        light->cars[car][14] = 0.5f;
+    }
+    light->lamps[0] = 40;
+    DRAW(plain, 8);
+    image_save(&image, out_dir, "headlamps");
+    CHECK(level_at(&image, 320, 184) > 60 && level_at(&image, 320, 184) > level_at(&image, 320, 140) + 30);
+    CHECK(abs(level_at(&image, 290, 184) - level_at(&image, 349, 184)) <= 2); // one on each side
+    DRAW(plain, 250);
+    EXPECT_DARK(320, 180);
+    light->cars[0][0] = light->cars[0][5] = -1; // turned round
+    DRAW(plain, 8);
+    EXPECT_DARK(320, 184);
+    light->cars[0][0] = light->cars[0][5] = 1;
+    // Those of a car 10 m behind don't shine into the one in which the camera is, but past it.
+    light->lamps[0] = 0;
+    light->lamps[1] = 1000;
+    light->cars[1][12] = 10;
+    DRAW(plain, 2.2f);
+    CHECK(level_at(&image, 320, 184) > 50 && level_at(&image, 197, 184) > 50);
+    light->inside = 1;
+    DRAW(plain, 2.2f);
+    EXPECT_DARK(320, 184);
+    CHECK(level_at(&image, 197, 184) > 50);
+    light->lamps[1] = light->inside = 0;
+
+    // A map of 16 m whose corner is 3 m ahead and 8 m to the right, with one bright pixel: 0 along x and 5 along y.
+    uint8_t map[64 + 3 * 16] = {0};
+    map[5 * 8] = 255;
+    memcpy(light->pools, (float[]){1, 0.5f, 0.25f}, 12);
+    memcpy(light->pool_place, (float[]){3, -8, 1 / 16.0f}, 12);
+    DRAW(plain, 4);
+    EXPECT_DARK(185, 180);
+    CHECK_CODE(TB_OK, tb_gfx_images_set(TB_IMAGES_POOLS, 8, 1, map, sizeof map));
+    DRAW(plain, 4);
+    image_expect_light(&image, 185, 180, 0.2f, 0.1f, 0.05f, 2); // an upright one gets 0.4 of it
+    EXPECT_DARK(455, 180);
+    CHECK_CODE(TB_OK, tb_gfx_images_set(TB_IMAGES_POOLS, 0, 0, NULL, 0));
+    memset(light->pools, 0, 12);
+
+    // A few stars, and only above the horizon.
+    light->stars = 1;
+    DRAW(sky, 4);
+    image_save(&image, out_dir, "stars");
+    uint32_t above = 0, below = 0;
+    for (uint32_t i = 0; i < WIDTH * HEIGHT; i++) {
+        *(i < WIDTH * HEIGHT / 2 ? &above : &below) += image.rgba[i * 4 + 1] > 20;
+    }
+    CHECK(above > 20 && above < WIDTH * HEIGHT / 100 && below == 0);
+#undef EXPECT_DARK
+#undef DRAW
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(lantern));
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(plain));
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(sky));
+    free(image.rgba);
+    CHECK(validation_errors() == 0);
+}
 
 // The mirror's camera is the usual one with left and right swapped, and its image is far narrower than the world's.
 static void test_mirror(const char *out_dir) {
@@ -1631,6 +1733,7 @@ int main(int argc, char **argv) {
     test_haze(argv[2]);
     test_images();
     test_leaves(argv[2]);
+    test_lamps(argv[2]);
     test_levels();
     test_scales(argv[2]);
     test_mirror(argv[2]);

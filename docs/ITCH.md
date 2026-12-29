@@ -67,11 +67,11 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-The page has had this text since the release `1aa2be7` of 2026-12-28, and the links to the website since later that day. Changing it needs the owner's go-ahead.
+The page has had this text since the release `1aa2be7` of 2026-12-28, and the links to the website since later that day. Changing it needs the owner's go-ahead. Two parts are for the release after `0b8aac8`: the paragraph that begins with "Drive alone", which now has the wet track, race weekends and the time of day, and the sentence about the controls. Until then the page still says that the start screen shows the main ones, without "until you have driven once".
 
 > **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
-> Drive alone against your own ghost, race up to 11 computer opponents, or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
+> Drive alone against your own ghost, in the dry or on a wet track, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
 >
 > [trailbrake.gg](https://trailbrake.gg) shows more of the game, and there you can [drive a lap in your browser](https://trailbrake.gg/drive.html) without a download.
 >
@@ -86,7 +86,7 @@ The page has had this text since the release `1aa2be7` of 2026-12-28, and the li
 > - Windows 10 or 11, or a Linux from about 2022 or later with a processor that has AVX2. The graphics card needs Vulkan 1.3 and its newest driver.
 > - Best with an Xbox controller. Keyboard and mouse work too. Steering wheels are an experiment: please read the warning in the game's news first.
 >
-> **Controls:** the start screen shows the main ones, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
+> **Controls:** the start screen shows the main ones until you have driven once, then the pause does, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >

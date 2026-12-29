@@ -12,6 +12,9 @@ layout(location = 6) flat in uint sheet; // or the second material
 layout(location = 7) in float over; // how much of that there is
 layout(location = 0) out vec4 out_colour;
 
+// Whatever glows further away than this, in m, is a hill or a forest at the horizon.
+const float LAND = 1500.0;
+
 layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass, 3 leaves
 
 void main() {
@@ -25,6 +28,7 @@ void main() {
     vec3 to_right = dFdx(place), to_below = dFdy(place);
     float pixel = max(length(to_right), length(to_below));
     vec2 pixel_on = fwidth(on_sheet);
+    float pixel_round = length(fwidth(direction));
     // Seen from behind, a thin surface looks to this side. Which side that is, the triangle itself tells.
     vec3 facing = cross(to_right, to_below);
     // The leaves of a tree have the normals of its crown, which look away from the camera at its far side.
@@ -41,6 +45,40 @@ void main() {
     if (KIND == 2 && material == TB_MATERIAL_PLAIN) {
         // Soft shade on the ground at the foot of something. It darkens what is below by what it doesn't see of the sky.
         out_colour = vec4(vec3(0.0), clamp(1.0 - colour.a, 0.0, 1.0) * exp(-far * frame.sun.w));
+        return;
+    }
+    if (KIND == 2 && material == TB_MATERIAL_RUBBER) {
+        // A mark on the road. The tread's outer ribs press the hardest, and its edges are a pixel wide.
+        float at = abs(on_sheet.y), ribs = 0.72 + 0.28 * smoothstep(0.25, 0.75, at);
+        float edge = clamp((1.0 - at) / max(pixel_on.y, 0.05), 0.0, 1.0) * min(1.0, 2.0 / max(pixel_on.y, 1e-3));
+        out_colour = vec4(vec3(0.0), clamp(solid * ribs * edge, 0.0, 1.0) * exp(-far * frame.sun.w));
+        return;
+    }
+    if (KIND == 2 && material == TB_MATERIAL_GLOW) {
+        // A piece of smoke or dust: `colour` has its kind, a number of its own and the height of the ground.
+        float round_it = length(on_sheet);
+        if (round_it >= 1.0) {
+            out_colour = vec4(0.0);
+            return;
+        }
+        float cloud = billows(on_sheet * 1.3 + colour.g * 91.0, 2);
+        float share = 1.0 - smoothstep(0.1, 1.0, round_it + 0.9 * (0.42 - cloud));
+        // It ends softly on the ground.
+        float cover = clamp(solid * share * smoothstep(0.0, 0.35, place.z - colour.b), 0.0, 1.0);
+        // Much of a piece is too thin to be seen. It needs no light, of which the lamps' is dear.
+        if (cover < 0.002) {
+            out_colour = vec4(0.0);
+            return;
+        }
+        vec3 right = normalize(cross(direction, vec3(0.0, 0.0, 1.0)));
+        vec3 out_of = normalize(right * on_sheet.x + cross(right, direction) * on_sheet.y - direction * 0.7);
+        vec3 own = colour.r < 0.5 ? vec3(0.62) : colour.r < 1.5 ? vec3(0.30, 0.24, 0.15) : vec3(0.52, 0.47, 0.38);
+        vec3 light = own * (frame.sunlight.rgb * (0.30 + 0.25 * dot(out_of, frame.sun.xyz)) + around(out_of));
+        if (IS_DARK && cover > 0.01) {
+            light += by_lamp(own) * lamplight_in_smoke(place);
+        }
+        light = mix(hazy(direction), light, exp(-far * frame.sun.w));
+        out_colour = vec4(display(light) * cover, cover);
         return;
     }
     if (KIND == 2) {
@@ -75,9 +113,9 @@ void main() {
     }
     vec3 light;
     if (material == TB_MATERIAL_SKY) {
-        light = clouded(sky(direction), direction, 5) + sun_disc(direction);
+        light = clouded(sky(direction) + stars(direction, pixel_round), direction, 5) + sun_disc(direction);
     } else if (material == TB_MATERIAL_GLOW) {
-        light = own;
+        light = far > LAND ? mix(own * frame.land.rgb, hazy(direction), frame.wet.y) : own;
     } else if (KIND == 0 && material == TB_MATERIAL_WATER) {
         light = mix(hazy(direction), water(place + frame.eye.xyz, direction, own, to_right, to_below), exp(-far * frame.sun.w));
     } else if (KIND == 3) {
@@ -116,9 +154,20 @@ void main() {
                 }
             }
         }
+        if (KIND == 0 && frame.wet.x > 0.0) {
+            if (kind == TB_MATERIAL_RUBBER && on_sheet.y > 0.0) {
+                cut_tread(on_sheet, pixel_on, own, look);
+            }
+            moisten(kind, at, on_sheet, flat_normal, pixel, own, normal, look);
+        }
         float open = clamp(colour.a, 0.0, 1.0) * beside_cars(place, normal);
         float sun = sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x));
         light = lit(Surface(normal, -direction, own, open, sun, look, dot(across, across) + dot(down, down)));
+        light += by_lamp(own) * (1.0 - look.metal) * lamplight(place, normal, thrown_back(kind));
+        if (IS_DARK && kind == TB_MATERIAL_LANTERN) {
+            // It outshines the light on it.
+            light += own * mix(vec3(1.0), vec3(1.0, 0.66, 0.34), on_sheet.y) * (frame.pools.w * (on_sheet.x > 0.0 ? on_sheet.x : 1.0));
+        }
         light = mix(hazy(direction), light, exp(-far * frame.sun.w));
     }
     float share = KIND == 1 ? clamp(solid, 0.0, 1.0) : 1.0;

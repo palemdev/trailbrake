@@ -10,7 +10,7 @@ fn racing() -> Settings {
 }
 
 /// So many players, one after the other so that they don't stand in each other. Only the first two see the others.
-fn joined(settings: Settings, names: &[&str]) -> Net {
+pub(super) fn joined(settings: Settings, names: &[&str]) -> Net {
     let mut net = Net::new(settings);
     for name in names {
         let seat = net.join(name, CALM);
@@ -20,7 +20,7 @@ fn joined(settings: Settings, names: &[&str]) -> Net {
     net
 }
 
-fn make_ready(net: &mut Net) {
+pub(super) fn make_ready(net: &mut Net) {
     for seat in &mut net.seats {
         seat.guest.set_ready(true);
     }

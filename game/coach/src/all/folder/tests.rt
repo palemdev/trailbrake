@@ -4,6 +4,7 @@ use super::*;
 use std::fs;
 use std::thread;
 use std::time::Duration;
+use tb_types::Weather;
 
 const PLAIN: &str = "[practice]\nversion = 1\ntrack = falkenbruch\ncar = roadster\nmessage = Hello.\n";
 
@@ -32,6 +33,7 @@ impl Game {
             program: String::from("test"),
             track: String::from("falkenbruch"),
             car: String::from("roadster"),
+            weather: Weather::Dry,
             is_agent_on: true,
             running: None,
         };
@@ -207,7 +209,7 @@ fn only_the_last_attempts_of_the_last_plans_keep_their_paths() {
         let name = format!("2026-12-28-{plan:06}z-4711");
         game.put(&name, PLAIN.as_bytes());
         game.play();
-        game.folder.begin(plan as u32 + 1, &name);
+        game.folder.begin(plan as u32 + 1, &name, 1);
         for attempt in 0..MOST_PATHS + 3 {
             game.folder.keep_path(&game.store, plan as u32 + 1, attempt, vec![1]);
             game.settle();
@@ -217,7 +219,10 @@ fn only_the_last_attempts_of_the_last_plans_keep_their_paths() {
     for _ in 0..8 {
         game.play();
     }
-    let kept = |game: &Game, plan: usize| (0..MOST_PATHS + 3).filter(|attempt| game.has(&format!("2026-12-28-{plan:06}z-4711-{attempt}.attempt"))).collect::<Vec<u32>>();
+    let kept = |game: &Game, plan: usize| {
+        let has = |end: String| game.has(&format!("2026-12-28-{plan:06}z-4711-{end}.attempt"));
+        (0..MOST_PATHS + 3).filter(|number| has(if *number == 0 { String::from("s1") } else { format!("{number}") })).collect::<Vec<u32>>()
+    };
     assert!(kept(&game, 0).is_empty() && kept(&game, 1).is_empty());
     let last: Vec<u32> = std::iter::once(0).chain(3..MOST_PATHS + 3).collect();
     assert!((2..plans).all(|plan| kept(&game, plan) == last), "{:?}", kept(&game, 2));
@@ -228,10 +233,10 @@ fn only_the_last_attempts_of_the_last_plans_keep_their_paths() {
     }
     assert!((2..plans).all(|plan| kept(&game, plan) == last), "{:?}", kept(&game, 2));
     // On another track, the player's own exercise can have the same number.
-    game.folder.begin(1, "2026-12-29-000000z-4711");
+    game.folder.begin(1, "2026-12-29-000000z-4711", 1);
     game.folder.forget_lessons();
     assert!(game.folder.plan_of(1).is_none());
-    game.folder.begin(plans as u32, "2026-12-29-000000z-4711");
+    game.folder.begin(plans as u32, "2026-12-29-000000z-4711", 1);
     // What is driven after the agent is switched off is nobody's business.
     assert!(game.folder.plan_of(plans as u32).is_some() && game.folder.plan_of(0).is_none());
     game.now.is_agent_on = false;

@@ -3,14 +3,15 @@
 //! Its sections and their names are the fields of `Car` and of its parts. `[setup]` and the sections after it say what a
 //! player may change, and a car may lack them. It may lack `[power_steering]` too, and then has none. Without
 //! `drive` in `[powertrain]`, the engine turns the rear wheels, and without `first_apart` in `[abs]`, that is
-//! `aids::FIRST_APART`.
+//! `aids::FIRST_APART`. It may lack `[rain_tyre]`, since recordings hold older files, and then goes out on its dry tyres
+//! whatever the weather.
 
 use aids::{AidsParams, Slips};
 use chassis::{AxleParams, ChassisParams};
 use powertrain::PowertrainParams;
-use sim::{BodyParams, Car};
+use sim::{BodyParams, Car, RainTyres};
 use tb_text::{Reader, TextError};
-use tyre::{MagicFormula, Rubber, Tread};
+use tyre::{MagicFormula, Rubber, Tread, Water};
 
 mod setup;
 #[cfg(test)]
@@ -40,6 +41,8 @@ pub fn parse_garage(text: &str) -> Result<Garage, TextError> {
         "[rear_tyre]"
     } else if !car.rubber.is_valid() {
         "[tyre_heat] or [tyre_wear]"
+    } else if !car.rain_tyres.as_ref().is_none_or(RainTyres::is_valid) {
+        "[rain_tyre]"
     } else if !car.aids.abs.is_valid() {
         "[abs]"
     } else if !car.aids.traction_control.is_valid() {
@@ -61,13 +64,16 @@ fn read_garage(text: &str) -> Result<Garage, TextError> {
 fn car(file: &mut Reader<'_>) -> Car {
     let chassis = chassis(file);
     let powertrain = powertrain(file, &chassis);
+    let rubber = rubber(file);
     Car {
         chassis,
         body: body(file),
         powertrain,
         front_tyre: tyre(file, "front_tyre"),
         rear_tyre: tyre(file, "rear_tyre"),
-        rubber: rubber(file),
+        rain_tyres: rain_tyres(file, &rubber),
+        rubber,
+        water: Water::DRY_TYRE,
         aids: AidsParams {
             abs: slips(file, "abs"),
             traction_control: slips(file, "traction_control"),
@@ -96,6 +102,30 @@ fn rubber(file: &mut Reader<'_>) -> Rubber {
         wear_span: file.number(wear, "span"),
         worn_grip: file.table(wear, "grip"),
     }
+}
+
+/// They warm and wear as the dry ones do, but grip best at other temperatures.
+fn rain_tyres(file: &mut Reader<'_>, dry: &Rubber) -> Option<RainTyres> {
+    let section = "rain_tyre";
+    if !file.has_section(section) {
+        return None;
+    }
+    let (start_surface, start_core) = (file.number(section, "start_surface"), file.number(section, "start_core"));
+    Some(RainTyres {
+        water: Water {
+            grip: file.number(section, "grip"),
+            film: file.number(section, "film"),
+            float_speed: file.number(section, "float_speed"),
+            least: file.number(section, "least"),
+        },
+        rubber: Rubber {
+            reference: Tread { surface: start_surface, core: start_core, wear: 0.0 },
+            start_surface,
+            start_core,
+            grip: file.table(section, "heat_grip"),
+            ..dry.clone()
+        },
+    })
 }
 
 fn slips(file: &mut Reader<'_>, section: &str) -> Slips {

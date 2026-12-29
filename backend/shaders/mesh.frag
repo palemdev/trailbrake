@@ -64,10 +64,15 @@ void main() {
         }
         if (colour.r > 3.5) {
             // Rain: a drop, as a line that is lit from all around, or a veil of many.
-            float line = solid * colour.g * (1.0 - square(on_sheet.x)) * (1.0 - square(on_sheet.y));
-            if (colour.b > 0.5) {
+            // How far along its way it is from the eye, in periods. Before the end of one it is gone.
+            bool is_veil = colour.r < 3.95;
+            float along = colour.b + (is_veil ? on_sheet.y : 2.5 * (colour.r - 4.0));
+            float line = solid * (1.0 - smoothstep(0.7, 1.0, abs(along)));
+            if (is_veil) {
                 // Its end on the ground would be a line across the road.
-                line = 0.38 * solid * veil(on_sheet, pixel_on, int(colour.b + 0.5)) * smoothstep(-1.1, 0.7, place.z);
+                line *= 0.38 * veil(on_sheet, pixel_on, int(10.0 * (colour.r - 3.5) + 0.5)) * smoothstep(-1.1, 0.7, place.z);
+            } else {
+                line *= colour.g * (1.0 - square(on_sheet.x)) * (1.0 - square(on_sheet.y));
             }
             vec3 light = 0.9 * around(vec3(0.0, 0.0, 1.0));
             if (IS_DARK) {

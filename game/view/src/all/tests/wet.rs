@@ -111,6 +111,35 @@ fn it_rains_only_in_the_rain_and_goes_by_the_time_of_the_drive() {
     assert!(before == again && (before.z - later.z - 0.09).abs() < 1e-4, "{before:?} {later:?}");
 }
 
+/// The shader reads all this from the colours, and draws nothing a whole period from the eye, where the rain ends.
+#[test]
+fn the_rain_ends_softly_wherever_a_period_begins() {
+    let shape = world().rain;
+    let (mut drops, mut veils) = (0, [0; 3]);
+    for vertex in &shape.vertices {
+        let [kind, _, one] = vertex.colour.map(|part| part as f64);
+        let at = vertex.position[2] as f64;
+        assert!(one == 1.0);
+        if kind < 0.9875 {
+            let number = 10.0 * (4.0 * kind - 3.5);
+            assert!((number - number.round()).abs() < 1e-3 && vertex.place[1] as f64 == at && (0.0..=1.0).contains(&vertex.place[0]));
+            veils[number.round() as usize - 1] += 1;
+        } else {
+            assert!((2.5 * (4.0 * kind - 4.0) - at).abs() < 0.02);
+            drops += 1;
+        }
+    }
+    assert!(drops > 10_000 && veils[0] > 0 && veils.iter().all(|count| *count == veils[0]));
+    let (mut viewer, own) = stage();
+    viewer.set_sky(15.0, Weather::Rain);
+    for tick in [0, 250, 990] {
+        let picture = look(&mut viewer, &Snapshot { tick: own.tick + tick, ..own }, FRAME);
+        let begins: Vec<f32> = picture.draws.iter().filter(|draw| draw.mesh == WORLD.rain).map(|draw| draw.tint[2]).collect();
+        assert!(begins.len() == 3 && begins.windows(2).all(|two| (two[1] - two[0] - 1.0).abs() < 1e-5));
+        assert!(begins[0] <= -1.0 && begins[2] >= 0.0, "{begins:?}");
+    }
+}
+
 /// The drops on the road and the glass, and the wiper, go by the drive too. In the dry, nothing of a picture changes for them.
 #[test]
 fn the_shader_hears_of_the_rain_and_the_windscreen() {
@@ -126,6 +155,14 @@ fn the_shader_hears_of_the_rain_and_the_windscreen() {
     let [time, speed, ..] = rain(&mut viewer, &now);
     let [later, ..] = rain(&mut viewer, &Snapshot { tick: now.tick + 500, ..now });
     assert!(time >= 1.0 && (later - time - 0.5).abs() < 1e-3 && speed == 50.0, "{time} {later} {speed}");
+    // From the middle of the underside to the pane's foot. A closed car's wiper gets there too.
+    let foot = viewer.shapes.places.windscreen - body::underside_of(&viewer.car).0.x;
+    assert!(foot > 0.2 && foot < 2.0);
+    for has_wiper in [false, true] {
+        viewer.shapes.places.has_wiper = has_wiper;
+        let [_, _, x, wiper] = rain(&mut viewer, &now);
+        assert!((x as f64 - foot).abs() < 1e-5 && (wiper == 1.0) == has_wiper, "{x} {foot}");
+    }
     // The foot of the pane, and a wiper only where the driver looks through it.
     let pane = |top: f32| {
         let corner = |x: f32, y: f32, z: f32| Vertex { position: [x, y, z], ..world().rain.vertices[0] };

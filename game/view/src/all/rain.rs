@@ -29,8 +29,8 @@ const RAIN: f32 = 4.0;
 const LAMP: f32 = 5.0;
 
 /// Lines round the z axis, on which the eye is, and the veils further out. The lines go along it, each with its flat side to the
-/// axis. In that direction 1 is a whole period, and in the others 1 m. For the shader, the colour's second part is how thick
-/// a drop is, and the third a veil's number from 1 on, and 0 for a drop. On a veil, `place` is how far round and along it is, 0 to 1.
+/// axis. In that direction 1 is a whole period, and in the others 1 m. For the shader, the colour's first part
+/// says how far along its way a drop is, 1 to 1.1, or which veil this is, below 1, and the second how thick it is. On a veil, `place` is how far round and along it is, 0 to 1.
 pub(super) fn shape() -> Shape {
     let mut shape = Shape { vertices: Vec::new(), indices: Vec::new() };
     // The same drops each time, and without a pattern.
@@ -50,7 +50,7 @@ pub(super) fn shape() -> Shape {
         let first = shape.vertices.len() as u32;
         for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let place = out * far + side * (half * x) + vec3(0.0, 0.0, high + 0.5 * length * y);
-            let mut vertex = Finish::new(Material::Glow, [1.0, 0.22 + 0.78 * size, 0.0]).vertex(place, out);
+            let mut vertex = Finish::new(Material::Glow, [1.0 + 0.1 * high, 0.22 + 0.78 * size, 1.0]).vertex(place, out);
             vertex.place = [x as f32, y as f32];
             shape.vertices.push(vertex);
         }
@@ -63,7 +63,7 @@ pub(super) fn shape() -> Shape {
                 let round = (piece + step) as f64 / PIECES as f64;
                 let angle = std::f64::consts::TAU * round;
                 let out = vec3(angle.cos(), angle.sin(), 0.0);
-                let finish = Finish::new(Material::Glow, [1.0, 1.0, (number + 1) as f64]);
+                let finish = Finish::new(Material::Glow, [0.9 + 0.025 * number as f64, 1.0, 1.0]);
                 let mut vertex = finish.vertex(out * *far + vec3(0.0, 0.0, high), out);
                 vertex.place = [round as f32, high as f32];
                 shape.vertices.push(vertex);
@@ -89,7 +89,8 @@ pub(super) fn draws(draws: &mut Vec<Draw>, mesh: Mesh, lens: &Lens, velocity: Ve
     let share = (time / PERIOD).fract();
     // A whole period on both sides of the eye is always full.
     for back in [2.0, 1.0, 0.0] {
-        let tint = [RAIN, 1.0, 1.0, thick as f32];
+        // The shader lets the rain end softly before the whole period, or else its ends would jump with each new one.
+        let tint = [RAIN, 1.0, (share - back) as f32, thick as f32];
         draws.push(Draw { flags: Draw::GLASS, ..Draw::new(mesh, Mat4::of(&axes, axes.z * (share - back)).to_f32(), tint) });
     }
 }

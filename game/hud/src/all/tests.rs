@@ -6,7 +6,7 @@ use super::race::{self, gap_text};
 use super::gauges::{AMBER, BLUE, DARK, GREEN, INK, QUIET, RED};
 use super::tyre::{grip, Grip};
 use super::practice::{braked_text, lit};
-use super::{Layout, Part, Spot, PARTS};
+use super::{Arranged, Layout, Part, Spot, PARTS};
 use super::{Attempt, Banner, BannerKind, Braked, Corner, Parts, Passage, Practice, PracticeStage, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
 use super::{Sign, DASH_HEIGHT, DASH_WIDTH};
 use canvas::{shape_of, shapes, Cell, Sheet, Size, BAR, DISC, WIDTH};
@@ -2503,7 +2503,8 @@ fn the_arranged_part_is_on_top() {
     let amber = |quads: &[Quad]| quads.iter().filter(|quad| quad.colour == AMBER && quad.h == 3.0).count();
     assert!(has_speed(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD)));
     assert!(!has_speed(&hud.arrangement(&Part::ALL, &driving(), FULL_HD)));
-    hud.set_arranged(Some(Part::Speed));
+    let arranged = Arranged { parts: &Part::ALL, chosen: Part::Speed, has_mirror: true, is_bare: false };
+    hud.set_arranged(Some(arranged));
     assert!(!has_speed(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD)));
     let shown = hud.arrangement(&Part::ALL, &driving(), FULL_HD);
     assert!(has_speed(&shown) && amber(&shown) == 2);
@@ -2514,6 +2515,20 @@ fn the_arranged_part_is_on_top() {
     // Without other cars there is no mirror, but the radar keeps clear of its frame.
     let (mirror, radar) = (hud.area_of(Part::Mirror, FULL_HD), hud.area_of(Part::Radar, FULL_HD));
     assert!(mirror.y + mirror.h <= radar.y);
-    // The radar has made-up cars, also with nobody there.
-    assert!(has_something_in(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD), [900.0, 200.0, 1000.0, 300.0]));
+    // The radar has made-up cars, also with nobody there, but only if it is on and the page has it.
+    let has_radar = |hud: &Hud| has_something_in(&hud.quads(&driving(), Phase::Paused, 60.0, FULL_HD), [900.0, 200.0, 1000.0, 300.0]);
+    assert!(!has_radar(&hud));
+    hud.set_radar(Some(quiet(Vec::new())));
+    assert!(has_radar(&hud));
+    hud.set_arranged(Some(Arranged { parts: &[Part::Speed], ..arranged }));
+    assert!(!has_radar(&hud));
+    // Whoever wants no mirror has the radar where it is while driving.
+    hud.set_arranged(Some(Arranged { has_mirror: false, ..arranged }));
+    assert!(hud.area_of(Part::Radar, FULL_HD).y == 100.0);
+    // Viewers have no display, so each part has its name.
+    let map = [1700.0, 180.0, 1800.0, 230.0];
+    let count = |hud: &Hud| hud.arrangement(&[Part::Map], &driving(), FULL_HD).iter().filter(|quad| has_something_in(&[**quad], map)).count();
+    let without = count(&hud);
+    hud.set_arranged(Some(Arranged { is_bare: true, ..arranged }));
+    assert!(without == 0 && count(&hud) > 0);
 }

@@ -1,7 +1,7 @@
 //! All that turns a reading into a frame, and what the GPU has for it.
 
 use caption::{Captions, Choice, Graphic, Story};
-use hud::{Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Style, Table};
+use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Style, Table};
 use math::{UP, Vec3, ZERO};
 use pages::arrange::Desk;
 use session::{OtherCar, Reading};
@@ -385,7 +385,8 @@ impl Painter {
         let most = if is_guest { 1.0 } else { f64::INFINITY };
         look.hud.set_size(if self.head.is_some() { 1.0 } else { self.size.min(most) });
         look.hud.set_layout(self.layouts[if self.head.is_some() { 1 } else { 0 }]);
-        look.hud.set_arranged(self.arranged.map(|(_, part)| part));
+        let is_bare = !seen.has_display || seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());
+        look.hud.set_arranged(self.arranged.map(|(parts, chosen)| Arranged { parts, chosen, has_mirror: self.has_mirror, is_bare }));
         look.hud.set_table(seen.table.clone());
         // Viewers have the graphics in its place.
         let is_told = seen.watch.as_ref().is_some_and(|watch| watch.told.is_some());

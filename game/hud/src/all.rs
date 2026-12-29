@@ -43,7 +43,7 @@ use tb_types::{Aids, CarInfo, Lap, LapTimes, Phase, Quad, Snapshot, Texture};
 pub use banner::{Banner, BannerKind};
 pub use canvas::{clock, difference, short};
 pub use dash::{Sign, DASH_HEIGHT, DASH_WIDTH};
-pub use places::{Layout, Part, Spot, LEAST, MOST, PARTS};
+pub use places::{Arranged, Layout, Part, Spot, LEAST, MOST, PARTS};
 pub use practice::{Attempt, Braked, Passage, Practice, PracticeStage, MOST_ATTEMPTS};
 pub use race::{Race, Rival, Sector};
 pub use race_view::{Dot, Lights, RaceView, LAMPS};
@@ -105,7 +105,7 @@ pub struct Hud {
     /// A share of the design.
     size: f64,
     layout: Layout,
-    arranged: Option<Part>,
+    arranged: Option<Arranged>,
     map: Option<Map>,
     lamps: Lamps,
     is_automatic: bool,
@@ -372,7 +372,7 @@ impl Hud {
         let mut parts = Part::ALL;
         parts.sort();
         for part in parts {
-            if self.arranged != Some(part) {
+            if !self.is_chosen(part) {
                 self.draw_part(&mut canvas, part, snapshot, window, scale);
             }
         }
@@ -421,8 +421,8 @@ impl Hud {
                 }
             }
             Part::Radar => {
-                let example = self.arranged.map(|_| radar::example());
-                if let Some(radar) = example.as_ref().or(self.radar.as_ref()) {
+                let example = self.arranged.filter(|arranged| arranged.parts.contains(&part)).map(|_| radar::example());
+                if let Some(radar) = self.radar.as_ref().map(|radar| example.as_ref().unwrap_or(radar)) {
                     let below_mirror = self.below_mirror(math::divide_or(window.w, scale, 0.0));
                     let moved = if self.is_moved(part) { Some(grid) } else { None };
                     radar::draw(canvas, radar, self.car.length, below_mirror, moved, scale);

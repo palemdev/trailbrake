@@ -398,6 +398,9 @@ impl Pages {
 
     /// What is held by a key or the mouse is let go, and nothing pauses. False if the game is to end.
     pub fn let_go(&mut self, game: &mut Game, commands: &mut Vec<Command>) -> bool {
+        if let Some(Screen::Arrange(arrange)) = self.stack.top_mut() {
+            arrange::grabs(arrange, &Event::Focus(false), None, game);
+        }
         let Some(screen) = self.stack.top() else { return true };
         let mut answers = Vec::new();
         self.stack.menu.handle(&Event::Focus(false), &screen.page(game), &mut answers);

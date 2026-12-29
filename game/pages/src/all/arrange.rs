@@ -116,20 +116,22 @@ impl Arrange {
     /// Always one, so that the page keeps its height while a part is pulled across others.
     fn text(&self, settings: &Settings, desk: Desk<'_>) -> String {
         let values = settings.present();
-        let is_on = |setting: Setting| values.is_on(setting);
-        let is_shown = match self.chosen {
-            Part::Times => is_on(Setting::Times),
-            Part::Table => is_on(Setting::Players),
-            Part::Map => is_on(Setting::Map),
-            Part::Tyres => is_on(Setting::TyreGauge),
-            Part::Speed => is_on(Setting::Speed),
-            Part::Radar => is_on(Setting::Radar),
-            Part::Mirror => is_on(Setting::Mirror),
+        let is_on = |part: &Part| {
+            values.is_on(match part {
+                Part::Times => Setting::Times,
+                Part::Table => Setting::Players,
+                Part::Map => Setting::Map,
+                Part::Tyres => Setting::TyreGauge,
+                Part::Speed => Setting::Speed,
+                Part::Radar => Setting::Radar,
+                Part::Mirror => Setting::Mirror,
+            })
         };
-        if !is_shown {
+        if !is_on(&self.chosen) {
             return String::from("This part is switched off on the page before.");
         }
-        match desk.hud.covering(self.parts(), self.chosen, desk.size) {
+        let shown: Vec<Part> = self.parts().iter().copied().filter(is_on).collect();
+        match desk.hud.covering(&shown, self.chosen, desk.size) {
             Some((above, below)) => {
                 let (above, below) = (short(above), short(below));
                 format!("The {above} {} the {below}.", if above.ends_with('s') { "cover" } else { "covers" })
@@ -151,6 +153,8 @@ impl Arrange {
             Answer::Moved(ACROSS, across) => Some(Spot { across, ..spot }),
             Answer::Moved(DOWN, down) => Some(Spot { down, ..spot }),
             Answer::Moved(SIZE, size) => Some(Spot { size, ..spot }),
+            // Its usual size.
+            Answer::Second(SIZE) if settings.present().places(desk.is_in_vr)[self.chosen.index()].is_none() => return true,
             Answer::Second(SIZE) => Some(Spot { size: 100.0, ..spot }),
             Answer::Chosen(BACK) => None,
             Answer::Chosen(ALL_BACK) => {
@@ -179,7 +183,16 @@ impl Arrange {
             self.held = None;
             return false;
         }
-        let Some(Pointing { at, is_on_page }) = pointing else { return false };
+        // Also after another device has taken over, when the mouse points at nothing.
+        if let Event::MouseButton { button: LEFT_BUTTON, down: false, .. } = event {
+            return self.held.take().is_some();
+        }
+        let Some(Pointing { at, is_on_page }) = pointing else {
+            if let Event::MouseMove { .. } = event {
+                self.held = None;
+            }
+            return false;
+        };
         match *event {
             Event::MouseMove { .. } => {
                 let Some(mut held) = self.held else { return false };
@@ -200,7 +213,6 @@ impl Arrange {
                 self.held = Some(Held { grip, size: self.spot(settings, desk).size, from: Some(at) });
                 true
             }
-            Event::MouseButton { button: LEFT_BUTTON, down: false, .. } => self.held.take().is_some(),
             Event::MouseButton { button: RIGHT_BUTTON, down: true, .. } => {
                 let Some(part) = self.part_at(at, is_on_page, desk) else { return false };
                 self.held = None;
@@ -244,7 +256,7 @@ mod tests {
     use hud::Layout;
     use menu::{Device, Menu};
     use settings::Values;
-    use tb_types::Texture;
+    use tb_types::{PadId, Texture};
 
     const SIZE: (u32, u32) = (1920, 1080);
     /// Of the window beside the middle of three monitors.
@@ -366,6 +378,22 @@ mod tests {
             game.go(700, 500);
             assert!(game.place(Part::Tyres) == there);
         }
+        // Somebody knocks against a gamepad, and lets the mouse go before it moves again, or after.
+        for lets_go_first in [true, false] {
+            let mut game = Game::new(0);
+            game.button(LEFT_BUTTON, true, 100, 900);
+            game.go(400, 700);
+            let there = game.place(Part::Tyres);
+            game.event(Event::PadAxis { pad: PadId(1), axis: 0, value: 0.9 });
+            assert!(game.menu.device() != Device::Mouse);
+            if lets_go_first {
+                game.button(LEFT_BUTTON, false, 400, 700);
+            }
+            for x in [401, 500, 600, 700] {
+                game.go(x, 500);
+            }
+            assert!(there.is_some() && game.place(Part::Tyres) == there, "{lets_go_first}");
+        }
     }
 
     /// The page is over all parts but the chosen one.
@@ -395,6 +423,7 @@ mod tests {
         };
         assert!(answer(&mut game, Answer::Picked(PART, Part::Speed.index()), false) && game.arrange.chosen() == Part::Speed);
         assert!(game.place(Part::Speed).is_none());
+        assert!(answer(&mut game, Answer::Second(super::SIZE), false) && game.place(Part::Speed).is_none());
         // It is at the bottom right.
         assert!(answer(&mut game, Answer::Moved(ACROSS, 50.0), false) && game.place(Part::Speed) == Some([50.0, 100.0, 100.0]));
         assert!(answer(&mut game, Answer::Moved(super::SIZE, 120.0), false) && game.place(Part::Speed) == Some([50.0, 100.0, 120.0]));
@@ -415,6 +444,9 @@ mod tests {
         assert!(game.page().text == "The map covers the times.");
         game.settings.choose(Setting::Times, 0.0);
         assert!(game.page().text.contains("switched off"));
+        // What is off covers nothing.
+        game.arrange.chosen = Part::Map;
+        assert!(!game.page().text.contains("cover"));
         // The demo has none of what needs other cars.
         let Kind::Choice { options, .. } = Arrange::new(true).page(&game.settings, Desk { hud: &game.hud, size: SIZE, is_in_vr: false }).items[0].kind.clone() else { panic!() };
         assert!(options.len() == 4);

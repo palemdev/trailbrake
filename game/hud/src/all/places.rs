@@ -96,6 +96,18 @@ impl Layout {
     }
 }
 
+/// What the page has on which the driver arranges the display.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arranged {
+    pub parts: &'static [Part],
+    /// The one that is being moved.
+    pub chosen: Part,
+    /// The driver wants a mirror as soon as there are other cars.
+    pub has_mirror: bool,
+    /// The picture has nothing of `quads`, as for viewers of a race.
+    pub is_bare: bool,
+}
+
 /// A part's own pixels, and how many of its units it takes.
 #[derive(Clone, Copy)]
 struct Placed {
@@ -149,10 +161,14 @@ impl Hud {
         self.layout = layout.sound();
     }
 
-    /// The part that is being moved, until the next call. `quads` leaves it out, since `arrangement` has it. The radar
-    /// shows some cars then, also without any near by.
-    pub fn set_arranged(&mut self, part: Option<Part>) {
-        self.arranged = part;
+    /// While the driver arranges the display, until the next call. `quads` leaves out the part that is being moved, since
+    /// `arrangement` has it. A radar shows some cars then, also without any near by.
+    pub fn set_arranged(&mut self, arranged: Option<Arranged>) {
+        self.arranged = arranged;
+    }
+
+    pub(super) fn is_chosen(&self, part: Part) -> bool {
+        self.arranged.is_some_and(|arranged| arranged.chosen == part)
     }
 
     pub(super) fn is_moved(&self, part: Part) -> bool {
@@ -209,7 +225,7 @@ impl Hud {
     /// Where a mirror at its usual place ends, also while something else is there. While the driver arranges the parts, its
     /// frame is there even without other cars. `width` is the window's. Both are in units of the design.
     pub(super) fn below_mirror(&self, width: f64) -> Option<f64> {
-        if (self.has_mirror || self.arranged.is_some()) && !self.is_moved(Part::Mirror) { mirror::bottom(width) } else { None }
+        if (self.has_mirror || self.arranged.is_some_and(|arranged| arranged.has_mirror)) && !self.is_moved(Part::Mirror) { mirror::bottom(width) } else { None }
     }
 
     /// In a window of this size, all of what a part can take, in pixels.
@@ -288,7 +304,7 @@ impl Hud {
             Part::Map => self.parts.has_map && self.map.is_some(),
             Part::Tyres => self.has_gauges && self.parts.has_tyres,
             Part::Speed => self.has_gauges && self.parts.has_speed,
-            Part::Radar => true,
+            Part::Radar => self.radar.is_some(),
             Part::Mirror => self.mirror_in(window, scale).is_some(),
         }
     }
@@ -303,15 +319,16 @@ impl Hud {
         }
         let mut parts = parts.to_vec();
         // The one that is being moved comes last, on top of the others.
-        parts.sort_by_key(|part| (self.arranged == Some(*part), part.index()));
+        parts.sort_by_key(|part| (self.is_chosen(*part), part.index()));
         for part in parts {
-            let is_chosen = self.arranged == Some(part);
+            let is_chosen = self.is_chosen(part);
+            let is_drawn = is_chosen || !self.arranged.is_some_and(|arranged| arranged.is_bare);
             let placed = self.placed(part, window, scale);
             let area = placed.area();
             if is_chosen {
                 self.draw_part(&mut canvas, part, snapshot, window, scale);
             }
-            if !self.shows(part, window, scale) {
+            if !(is_drawn && self.shows(part, window, scale)) {
                 canvas.panel(area, placed.grid.scale * CORNER, PANEL);
                 let capital = canvas.fitting(part.name(), placed.grid.scale * 16.0, 0.9 * area.w);
                 let middle = (area.x + 0.5 * area.w, area.y + 0.5 * area.h);

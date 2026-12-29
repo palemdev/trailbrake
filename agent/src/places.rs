@@ -2,12 +2,10 @@
 
 use std::fs;
 
+use coach::{corners_of, Corner};
 use lap_head::{number_of_car, number_of_track};
-use tb_text::{read_leniently, Reader};
+use tb_text::read_leniently;
 use track::{parse_track, Track};
-
-/// No track has more.
-const MOST_CORNERS: usize = 60;
 
 pub struct TrackFile {
     /// Without its folder and ending.
@@ -27,21 +25,6 @@ pub struct CarFile {
 pub struct Content {
     pub tracks: Vec<TrackFile>,
     pub cars: Vec<CarFile>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Corner {
-    pub name: String,
-    /// Such as `8, 9`.
-    pub numbers: String,
-    /// In m along the track. The end is before the beginning if the start line is in between.
-    pub from: f64,
-    pub to: f64,
-    pub is_right: bool,
-    /// In degrees.
-    pub angle: f64,
-    /// In m, from the first one to the last.
-    pub radius: Vec<f64>,
 }
 
 impl Content {
@@ -91,32 +74,4 @@ fn texts(folder: &str, ending: &str) -> Vec<(String, String)> {
     }
     texts.sort();
     texts
-}
-
-/// Made by `tools/track/track.py`.
-pub fn corners_of(text: &str) -> Vec<Corner> {
-    read_leniently(text, |from| {
-        let mut corners = Vec::new();
-        for number in 1..=MOST_CORNERS {
-            let section = format!("corner {number}");
-            if !from.has_section(&section) {
-                break;
-            }
-            corners.push(corner(from, &section));
-        }
-        corners
-    })
-    .value
-}
-
-fn corner(from: &mut Reader<'_>, section: &str) -> Corner {
-    Corner {
-        name: from.words_if(section, "name").unwrap_or_default(),
-        numbers: from.words_if(section, "numbers").unwrap_or_default(),
-        from: from.number_or(section, "from", 0.0, 0.0, 1e6),
-        to: from.number_or(section, "to", 0.0, 0.0, 1e6),
-        is_right: from.choice_or(section, "side", &["left", "right"], 0) == 1,
-        angle: from.number_or(section, "angle", 0.0, 0.0, 1e4),
-        radius: from.list(section, "radius"),
-    }
 }

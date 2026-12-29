@@ -221,6 +221,10 @@ fn every_material_has_its_number() {
                 assert!(model.parts.body.vertices[0].surface & 255 == *material as u32);
             }
             None if number < 16 => assert_refused(&bytes, "that isn't white"),
+            None if number == 16 => {
+                let model = read_model(&bytes).unwrap();
+                assert!(model.parts.body.vertices[0].surface & 255 == Material::Lantern as u32);
+            }
             None => assert_refused(&bytes, "`body` has an unknown material"),
         }
     }

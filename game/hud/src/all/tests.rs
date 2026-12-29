@@ -8,6 +8,7 @@ use super::tyre::{grip, Grip};
 use super::practice::{braked_text, lit};
 use super::{Arranged, Layout, Part, Spot, PARTS};
 use super::{Attempt, Banner, BannerKind, Braked, Corner, Parts, Passage, Practice, PracticeStage, Dot, Force, Hud, Lights, Nearby, Race, RaceView, Radar, Rival, Row, Sector, Style, Table, Tag, LAMPS};
+use super::{lost_text, Sketch, SketchStretch};
 use super::{Sign, DASH_HEIGHT, DASH_WIDTH};
 use canvas::{shape_of, shapes, Cell, Sheet, Size, BAR, DISC, WIDTH};
 use math::{vec3, Vec3, IDENTITY, ZERO};
@@ -2109,6 +2110,10 @@ fn practising(stage: PracticeStage, failure: Option<&'static str>) -> Hud {
         last,
         own: Some(ControlInput { steering: 0.5, brake: 1.0, ..ControlInput::NONE }),
         goal: Some(String::from("TOO SLOW IN BETWEEN, GOAL 10 OF 12")),
+        piece: Some((0.95, 0.1)),
+        corners: ["Kanzel", "Heimkehr", "Sägewerk", "Weiher", "Försterei"].map(String::from).into(),
+        headline: failure.map(|_| String::from("Kanzel, then Heimkehr")),
+        words: Some(String::from("Slowest so far, but the quickest at the end: braked 143 m earlier and 27 km/h slower in the corner than in attempt 12. 11 km/h short of the goal")),
         attempts: std::iter::once(last).chain((1..10).rev().map(attempt)).collect(),
     }));
     hud
@@ -2532,4 +2537,34 @@ fn the_arranged_part_is_on_top() {
     let without = count(&hud);
     hud.set_arranged(Some(Arranged { is_bare: true, ..arranged }));
     assert!(without == 0 && count(&hud) > 0);
+}
+
+/// The texts of the review's picture stay inside, and off the line and each other as long as there is room.
+#[test]
+fn a_sketch_keeps_its_place() {
+    let hud = full();
+    let stretch = |name: &str, to: f64, lost: Option<f64>| SketchStretch { name: String::from(name), to, lost, detail: String::from("104 km/h, first drive 110 km/h") };
+    let bend: Vec<Vec3> = (0..100).map(|i| (0.02 * i as f64).sin_cos()).map(|(x, y)| vec3(100.0 * x, 100.0 * y, 0.0)).collect();
+    let straight: Vec<Vec3> = (0..100).map(|i| vec3(i as f64, 0.0, 0.0)).collect();
+    let sketch = |line: Vec<Vec3>| Sketch {
+        line,
+        stretches: vec![stretch("Kanzel", 0.4, Some(120.0)), stretch("Heimkehr", 0.8, Some(-40.0)), stretch("After Heimkehr", 1.0, None)],
+        own: Some(0.1),
+        other: Some(0.15),
+        own_text: String::from("You braked after 40 m"),
+        other_text: String::from("First drive, after 60 m"),
+    };
+    let place = canvas::area(1000.0, 60.0, 860.0, 900.0);
+    for line in [bend, straight] {
+        let quads = hud.sketch(&sketch(line.clone()), place, FULL_HD);
+        assert!(quads.len() > 100);
+        for quad in &quads {
+            assert!(quad.x >= 999.9 && quad.x + quad.w <= 1860.1 && quad.y >= 59.9 && quad.y + quad.h <= 960.1, "{quad:?}");
+        }
+        let has = |colour: [f32; 4]| quads.iter().filter(|quad| quad.colour == colour).count() > 10;
+        assert!(has(AMBER) && has(GREEN) && has(QUIET));
+        assert!(hud.sketch(&sketch(line), canvas::area(0.0, 0.0, 200.0, 900.0), FULL_HD).is_empty());
+    }
+    assert!(hud.sketch(&sketch(Vec::new()), place, FULL_HD).is_empty());
+    assert!([lost_text(123.0), lost_text(-40.0), lost_text(-4.0)] == ["+0.12 s", "-0.04 s", "0.00 s"]);
 }

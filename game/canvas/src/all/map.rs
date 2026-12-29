@@ -122,6 +122,17 @@ impl Map {
         }
     }
 
+    /// A piece of the line in another colour, over what `draw` has drawn. `from` and `length` are shares of the line, and the
+    /// piece may go on over the start.
+    pub fn draw_piece(&self, canvas: &mut Canvas<'_>, left: f64, top: f64, scale: f64, (from, length): (f64, f64), colour: Colour) {
+        let count = self.line.len() as f64;
+        for (i, dash) in self.line.iter().enumerate() {
+            if ((i as f64 + 0.5) / count - from).rem_euclid(1.0) <= length {
+                canvas.dash(left + scale * dash.x, top + scale * dash.y, dash.way, scale * self.thickness, colour);
+            }
+        }
+    }
+
     /// The beginning of the line up to this share of it, from 0 to 1, in the direction of a lap, and where it ends.
     pub fn draw_share(&self, canvas: &mut Canvas<'_>, left: f64, top: f64, scale: f64, share: f64, colour: Colour) -> (f64, f64) {
         let along = clamp_finite(share, 0.0, 1.0) * self.line.len() as f64;

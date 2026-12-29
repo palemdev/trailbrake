@@ -1,5 +1,6 @@
 mod drawn;
 mod images;
+mod pools;
 mod posts;
 mod ribs;
 mod scene;

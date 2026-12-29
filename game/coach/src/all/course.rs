@@ -2,7 +2,7 @@
 //! then. It keeps the report on it as well.
 
 use super::plan::{Exercise, Goal, Plan, Then};
-use super::report::{Attempt, First, Part, Report, State, Verdict, MOST_ATTEMPTS, MOST_FIRSTS};
+use super::report::{Attempt, First, Part, Report, Review, State, Verdict, MOST_ATTEMPTS, MOST_FIRSTS};
 
 /// One of the exercises that a plan leads to.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -171,6 +171,12 @@ impl Course {
             }
         }
         Some(Standing { miss, in_a_row: self.in_a_row, of: goal.times, is_reached_now })
+    }
+
+    /// The game shows the player a review of this attempt.
+    pub fn review(&mut self, attempt: u32) {
+        let count = self.report.review.map_or(0, |review| review.count);
+        self.report.review = Some(Review { count: count.saturating_add(1), attempt });
     }
 
     pub fn in_a_row(&self) -> u32 {

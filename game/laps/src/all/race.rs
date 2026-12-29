@@ -9,7 +9,7 @@ use timing::Pace;
 use trace::{Recorder, View};
 
 use lap_head::{Car, Head, Rules};
-use super::piece::{Compared, Piece};
+use super::piece::{Compared, Piece, Stretch};
 use super::table::{Goal, Kept, Rival, Table};
 
 /// The drive so far is kept for its last hour, in ticks.
@@ -296,6 +296,12 @@ impl Laps {
     pub fn take_attempts(&mut self, is_wanted: impl Fn(u32) -> bool) -> Vec<(u32, u32, Vec<u8>)> {
         let ended = self.piece.take_ended().into_iter().filter(|(lesson, _, _)| is_wanted(*lesson));
         ended.filter_map(|(lesson, number, path)| Some((lesson, number, trace::file::write("", &path)?))).collect()
+    }
+
+    /// Of the exercise: how the attempt of this number, if it is the last one, and the first drive from its start got from each
+    /// of these places to the next. They are in m after the start, and rise.
+    pub fn stretches(&self, number: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)> {
+        self.piece.stretches(number, borders)
     }
 
     /// What goes with this reading.

@@ -132,7 +132,7 @@ On 2026-12-26, on the owner's PC with nothing else to do and with the proofs in 
 |---|---|
 | Only what a change touches, without the proofs | `game/check.sh settings pad` |
 | Only what didn't pass last time | `game/check.sh --failed` |
-| Everything, before a merge | `game/check.sh` |
+| Everything, as `tools/merge` does | `game/check.sh` |
 | Everything and a whole lap in real time, before a release | `game/check.sh --release` |
 | The names | `game/check.sh --list` |
 

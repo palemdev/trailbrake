@@ -43,7 +43,7 @@ Read in the code at 580a3066, and seen in ten pictures of its pages at 1280x720.
 **At the start of the game**
 
 - **The outline of the track is there from the first image,** faint, with its name, length and corners below. The track's file is read before the window opens, so this needs no waiting.
-- **The orange line shows real progress:** images read, trees placed, pieces made, pieces on the graphics card. It moves smoothly from one to the next and never backwards.
+- **The orange line shows real progress:** images read, trees placed, pieces made, pieces on the graphics card. It has a pace of its own, slows down gently where the work stands still, and never goes backwards. It may be ahead of the work by an eighth of what is left, so that it doesn't stop dead.
 - **At the end** the world fades in within 0.35 s, and the outline shrinks into the card at the lower right of the start screen.
 - **On a fast PC the line is too short to be seen.** So it takes at least 0.7 s at the start of the game, which makes the start about half a second longer. Any key, button or click ends it at once.
 
@@ -51,10 +51,10 @@ Read in the code at 580a3066, and seen in ten pictures of its pages at 1280x720.
 
 - **The card at the lower right changes at once** to the new name and outline, and its line fills while the track is made. That is the half second without any sign today.
 - **Then the world fades to dark, changes and fades in,** about 0.4 s in all, with the page in front of it all the time. The old picture can't stay until the new one is there, since the graphics card gives the old track back first.
-- **If it takes longer than 0.3 s in the dark,** the large outline shows there too, beside the page.
+- **If it takes longer than 0.6 s in the dark,** the large outline shows there too, beside the page.
 - **"Drive" pressed too early** says "Drive, as soon as the Rabenkamm is there".
 
-**As built and filmed on the owner's PC:** a track change is wholly dark for 0.2 s, and takes 0.5 s from the first darkening to the full picture. The cameras beside the track are made on the track's own thread now, and the graphics card gets more of the track between two images, or else it would have been dark for 0.4 s.
+**As built and filmed on the owner's PC:** a track change is wholly dark for 0.2 s, and takes 0.5 s from the first darkening to the full picture. The cameras beside the track are made on the track's own thread now, or else it would have been dark for longer. After the owner's first try on 2026-12-29, where the line seemed jagged, the uploads got half of the time between two images: at 3440x1440 and 144 Hz, these come 4 to 10 ms apart all the way, after the very first one.
 
 **Rules for both**
 

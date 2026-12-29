@@ -34,14 +34,14 @@ fn the_line_never_goes_back() {
     assert!(curtain.line == 0.0);
     let mut before = 0.0;
     for (i, share) in [0.3, 0.1, f64::NAN, 0.7, -1.0, f64::INFINITY, 0.75, 0.2].into_iter().enumerate() {
-        for _ in 0..3 {
+        for _ in 0..12 {
             curtain.pass(FRAME * (1 + i % 3) as f64, Goal::Clear, share);
-            assert!(curtain.line >= before && curtain.line <= 0.75);
+            assert!(curtain.line >= before && curtain.line <= 0.9);
             before = curtain.line;
         }
     }
     assert!(curtain.line > 0.6);
-    for _ in 0..12 {
+    for _ in 0..30 {
         curtain.pass(FRAME, Goal::Clear, 1.0);
     }
     assert!(curtain.line == 1.0);
@@ -49,6 +49,25 @@ fn the_line_never_goes_back() {
     curtain.show("Rabenkamm", Some(&facts()));
     curtain.show("Rabenkamm", None);
     assert!(curtain.line == 1.0 && !curtain.wants_facts("Rabenkamm") && curtain.wants_facts("Möwenkai"));
+}
+
+/// The work comes in steps with long waits between them, and the eye sees each jerk at 144 images a second.
+#[test]
+fn the_line_never_jerks_and_never_runs_away() {
+    let mut curtain = curtain(true);
+    let frame = 1.0 / 144.0;
+    let (mut line, mut speed) = (0.0, 0.0);
+    for (share, count) in [(0.0, 20), (0.45, 60), (0.46, 100), (0.8, 10), (0.85, 200), (1.0, 60)] {
+        for _ in 0..count {
+            curtain.pass(frame, Goal::Dark, share);
+            let now = (curtain.line - line) / frame;
+            // From standing still to its full pace, it takes some ten images. Only its very end is sudden.
+            assert!((now - speed).abs() < 0.2 || curtain.line == 1.0);
+            assert!(curtain.line <= share + HEADROOM * (1.0 - share) + 0.01);
+            (line, speed) = (curtain.line, now);
+        }
+    }
+    assert!(curtain.line == 1.0);
 }
 
 /// The images until the world may come, if the track is there at once.
@@ -65,7 +84,7 @@ fn images(curtain: &mut Curtain) -> u32 {
 #[test]
 fn the_start_takes_its_time_unless_somebody_presses() {
     let count = images(&mut curtain(true));
-    assert!(count >= 42 && count <= 45);
+    assert!(count >= 42 && count <= 52);
     let mut pressed = curtain(true);
     pressed.pass(FRAME, Goal::Dark, 0.1);
     assert!(!pressed.is_done());
@@ -96,7 +115,7 @@ fn the_dark_comes_and_goes_without_a_jump() {
     }
     assert!(curtain.is_dark() && curtain.growth == 0.0);
     // Only a long wait brings the large outline.
-    for _ in 0..40 {
+    for _ in 0..60 {
         curtain.pass(FRAME, Goal::Dark, 1.0);
     }
     assert!(curtain.growth == 1.0);

@@ -21,12 +21,20 @@ const RISE: f64 = 0.18;
 /// How long it takes to get dark.
 const FALL: f64 = 0.12;
 /// Whoever waits longer than this in the dark, in s, sees the large outline.
-const PATIENCE: f64 = 0.3;
+const PATIENCE: f64 = 0.6;
 /// How long the outline takes from the card to the large one.
 const GROWTH: f64 = 0.25;
-/// The line goes at least so much further in a second, and closes this share of what is missing in that time constant.
-const LEAST_SPEED: f64 = 2.0;
-const LAG: f64 = 0.06;
+/// How much of the line comes in a second as long as the work is well ahead of it.
+const PACE: f64 = 1.0 / LEAST;
+/// The line may be ahead of the work by this share of what is left. So it slows down where the work stands still, and
+/// doesn't stop dead.
+const HEADROOM: f64 = 0.12;
+/// It slows down so many seconds before it would be too far ahead, and its speed follows with this time constant.
+const FORESIGHT: f64 = 0.25;
+const INERTIA: f64 = 0.08;
+/// Once all is done, it takes about this long to its end, in s, and has at least this speed.
+const REST: f64 = 0.15;
+const LEAST_SPEED: f64 = 1.0;
 
 /// What one is told of a track.
 #[derive(Clone, Debug, PartialEq)]
@@ -74,6 +82,8 @@ pub struct Curtain {
     track: Option<Shown>,
     /// How far the line is, from 0 to 1.
     line: f64,
+    /// Of the line, in shares of it for each second.
+    speed: f64,
     /// The page to show in the dark, as it was before.
     page: Vec<Quad>,
     has_card: bool,
@@ -94,6 +104,7 @@ impl Curtain {
             growth: 1.0,
             track: None,
             line: 0.0,
+            speed: 0.0,
             page: Vec::new(),
             has_card: false,
         }
@@ -103,7 +114,7 @@ impl Curtain {
     pub fn show(&mut self, name: &str, facts: Option<&Facts>) {
         let is_same = self.track.as_ref().is_some_and(|track| track.name == name);
         if !is_same {
-            self.line = 0.0;
+            (self.line, self.speed) = (0.0, 0.0);
         } else if self.track.as_ref().is_some_and(|track| track.map.is_some()) {
             return;
         }
@@ -122,15 +133,7 @@ impl Curtain {
     pub fn pass(&mut self, seconds: f64, goal: Goal, share: f64) {
         let seconds = if self.moves { seconds.max(0.0) } else { f64::INFINITY };
         self.age += seconds;
-        let mut most = clamp_finite(share, 0.0, 1.0);
-        if self.is_first && !self.is_skipped {
-            most = most.min(self.age / LEAST);
-        }
-        if most > self.line {
-            let missing = most - self.line;
-            let step = (LEAST_SPEED * seconds).max(missing * (1.0 - (-seconds / LAG).exp()));
-            self.line += step.min(missing);
-        }
+        self.lengthen(seconds, clamp_finite(share, 0.0, 1.0));
         match goal {
             Goal::Dark => {
                 if self.darkness >= 1.0 {
@@ -152,6 +155,25 @@ impl Curtain {
                 }
             }
         }
+    }
+
+    /// The work goes in steps, and stands still at times. The line has a pace of its own, which it only leaves slowly.
+    fn lengthen(&mut self, seconds: f64, share: f64) {
+        if !seconds.is_finite() {
+            self.line = self.line.max(share);
+            return;
+        }
+        let missing = 1.0 - self.line;
+        let wanted = if share >= 1.0 {
+            // At the start of the game, it arrives when the least time is over.
+            let time = if self.is_first && !self.is_skipped { (LEAST - self.age).max(REST) } else { REST };
+            (missing / time).max(LEAST_SPEED)
+        } else {
+            let room = share + HEADROOM * (1.0 - share) - self.line;
+            (room / FORESIGHT).max(0.0).min(PACE)
+        };
+        self.speed += (wanted - self.speed) * (1.0 - (-seconds / INERTIA).exp());
+        self.line = (self.line + self.speed * seconds).min(1.0);
     }
 
     /// Ends the animation at the start as soon as the track is there.

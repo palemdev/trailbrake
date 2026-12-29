@@ -11,15 +11,17 @@ use tb_backend::Backend;
 use tb_types::{Camera, Event, Headset, Mirror, Scene};
 use view::{Middle, Placed, Woods};
 
-/// How long uploads may take from one image to the next, in seconds. With this, every second 60th has an image, which is
-/// enough for a line, and the track is there sooner.
-const UPLOAD_TIME: f64 = 0.028;
-/// The same for whoever wears a headset, where a picture mustn't stand still.
-const UPLOAD_TIME_WORN: f64 = 0.008;
+/// Which share of the time from one image to the next goes into uploads. With more, some images come late, and the line
+/// jerks.
+const UPLOAD_SHARE: f64 = 0.5;
+/// The time between two images is taken to be between these, in s.
+const SHORTEST: f64 = 1.0 / 240.0;
+const USUAL: f64 = 1.0 / 60.0;
 /// The share of the work when all pieces are made and none is uploaded.
 pub const MADE: f64 = 0.85;
-/// The longest that one frame counts for the animation, in s. After a hitch, one would else miss all of it.
-const LONGEST: f64 = 0.1;
+/// The longest that one frame counts for the animation, in s. The first one alone takes some 0.1 s, and the line would
+/// jump after it.
+const LONGEST: f64 = 0.034;
 
 /// A track whose picture is being made, and how far that is.
 pub type Begun = (Making<Built>, Progress);
@@ -86,7 +88,7 @@ fn upload_pieces(
         let mesh = upload(backend, &piece.shape)?;
         vertices += piece.shape.vertices.len();
         scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
-        if began.elapsed().as_secs_f64() > if frames.is_worn { UPLOAD_TIME_WORN } else { UPLOAD_TIME } {
+        if began.elapsed().as_secs_f64() > UPLOAD_SHARE * frames.interval {
             let share = scenery.len() as f64 / count as f64;
             if !frames.next(backend, devices, MADE + (1.0 - MADE) * share)? {
                 return Ok(None);
@@ -117,7 +119,10 @@ pub struct Frames {
     pub fullscreen: Option<bool>,
     /// The window lies over three monitors, and the outline is on the middle one.
     has_three: bool,
-    is_worn: bool,
+    /// The monitor's, from one image to the next, in s.
+    interval: f64,
+    /// How long the last frame took.
+    last: f64,
     pub curtain: Curtain,
     /// All that happened, for the pages.
     pub events: Vec<Event>,
@@ -125,7 +130,7 @@ pub struct Frames {
 
 impl Frames {
     pub fn new(has_three: bool, curtain: Curtain) -> Frames {
-        Frames { before: Instant::now(), longest: 0.0, fullscreen: None, has_three, is_worn: false, curtain, events: Vec::new() }
+        Frames { before: Instant::now(), longest: 0.0, fullscreen: None, has_three, interval: USUAL, last: USUAL, curtain, events: Vec::new() }
     }
 
     /// Those of another track, with the same curtain.
@@ -195,7 +200,6 @@ impl Frames {
         let stats = backend.stats().map_err(graphics)?;
         // It shows nothing before it was asked where the eyes are.
         let is_worn = backend.headset().map_err(graphics)?.wants_picture && backend.eyes().map_err(graphics)?.is_some();
-        self.is_worn = is_worn;
         // On a big screen, since there is no car yet.
         let headset = if is_worn { view::screen_of(view::PANE) } else { Headset::NONE };
         let window = if is_worn { view::PANE } else { (stats.width, stats.height) };
@@ -211,7 +215,11 @@ impl Frames {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let now = Instant::now();
-        self.longest = self.longest.max(now.duration_since(self.before).as_secs_f64());
+        let took = now.duration_since(self.before).as_secs_f64();
+        self.longest = self.longest.max(took);
+        // After a late image, the next one may come early, so two of them count.
+        self.interval = self.interval.min(0.5 * (self.last + took)).max(SHORTEST);
+        self.last = took;
         self.before = now;
         Ok(true)
     }

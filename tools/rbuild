@@ -19,9 +19,10 @@ It returns Bazel's output and exit code. Never call `bazel` yourself.
 What happens
   There are {TREES} build trees, and each is a permit. A call waits for its turn, copies your worktree into a tree,
   and builds there, so you can go on editing. The copy has what Git tracks and what it would add. A file that
-  .gitignore covers is left out. Fast builds (queries, merge-train builds, `--output_groups=code` on explicit targets,
-  and fast unproved game targets) enter a fast lane ahead of normal builds; normal builds waiting 60 s promote ahead
-  of newer fast builds so nothing starves.
+  .gitignore covers is left out. Fast builds (queries, merge-train builds, `quick`'s one-time library fetch,
+  `--output_groups=code` on unproved/library targets or with `--norun_validations`, and fast unproved game targets)
+  enter a fast lane ahead of normal builds; normal builds waiting 60 s promote ahead of newer fast builds so nothing
+  starves.
 
 Where the results are
   `build` and `run` copy each requested target's programs and data files to bazel-bin/ in your worktree, at
@@ -49,6 +50,7 @@ Memory
 import ctypes
 import fcntl
 import hashlib
+import io
 import json
 import math
 import os
@@ -88,7 +90,6 @@ FAST_COMMANDS = frozenset({"query", "cquery", "aquery", "info", "mod"})
 FAST_BUILD_TARGETS = frozenset({
     "//game:game_fast",
     "//backend:shaders",
-    "//sim/replay/tool:tool",
 })
 
 # What a crate's rule makes for other rules, and nobody runs or reads.
@@ -135,6 +136,29 @@ def ticket_sort_key(name, ts_ns, priority, now_ns, aging_ns=PRIORITY_AGING_NS):
     return (eff_priority, ts_ns, name)
 
 
+def is_unproved_code_target(worktree, label):
+    """True when `build --output_groups=code LABEL` skips proofs (a rattle_library, unproved binary, or shaders)."""
+    if label in FAST_BUILD_TARGETS:
+        return True
+    if not label.startswith("//") or ":" not in label:
+        return False
+    package, name = label[2:].split(":", 1)
+    path = Path(worktree) / package / "BUILD.bazel"
+    if not path.is_file():
+        return False
+    try:
+        rules = Rules(package)
+        exec(compile(path.read_text(), str(path), "exec"), {}, rules)
+    except Exception:
+        return False
+    crate = rules.crates.get(name)
+    if not crate:
+        return False
+    if not crate["is_program"]:
+        return True
+    return crate.get("proved") is False
+
+
 def classify_priority(worktree, folder, command, words, alone=False, cold=False, home=None):
     """Returns 0 for the fast lane, 1 for normal builds."""
     if alone or cold:
@@ -150,20 +174,34 @@ def classify_priority(worktree, folder, command, words, alone=False, cold=False,
     if command != "build":
         return 1
     before, _ = split_arguments(words)
-    targets = [word for word in before if not word.startswith("-")]
+    output_groups = []
+    norun_validations = False
+    targets = []
+    idx = 0
+    while idx < len(before):
+        word = before[idx]
+        if word.startswith("--output_groups="):
+            output_groups.append(word.split("=", 1)[1])
+        elif word == "--output_groups" and idx + 1 < len(before):
+            output_groups.append(before[idx + 1])
+            idx += 1
+        elif word in ("--norun_validations", "--run_validations=false", "--run_validations=0"):
+            norun_validations = True
+        elif word in ("--run_validations", "--run_validations=true", "--run_validations=1"):
+            norun_validations = False
+        elif not word.startswith("-"):
+            targets.append(word)
+        idx += 1
     if not targets:
         return 1
-    if any("..." in target or target.endswith(":all") or target.endswith(":*") for target in targets):
+    if any("..." in target or target.endswith((":all", ":*", ":all-targets")) for target in targets):
         return 1
-    output_groups = None
-    for idx, word in enumerate(before):
-        if word.startswith("--output_groups="):
-            output_groups = word.split("=", 1)[1]
-        elif word == "--output_groups" and idx + 1 < len(before):
-            output_groups = before[idx + 1]
-    if output_groups == "code":
-        return 0
-    if all(whole_label(target, folder) in FAST_BUILD_TARGETS for target in targets):
+    labels = [whole_label(target, folder, worktree=worktree) for target in targets]
+    if output_groups:
+        if set(output_groups) == {"code"} and (norun_validations or all(is_unproved_code_target(worktree, label) for label in labels)):
+            return 0
+        return 1
+    if all(label in FAST_BUILD_TARGETS for label in labels):
         return 0
     return 1
 
@@ -608,14 +646,15 @@ def split_arguments(words):
     return words, []
 
 
-def whole_label(word, folder):
+def whole_label(word, folder, worktree=None):
     """`:name` or `name` in a folder as //folder:name, with the name written out."""
     if word.startswith("@"):
         return word
     if not word.startswith("//"):
         package, _, name = word.partition(":")
         package = "/".join(it for it in [str(folder) if str(folder) != "." else "", package] if it)
-        if ":" not in word and not (Path(package) / "BUILD.bazel").exists():
+        base = Path(worktree) if worktree is not None else Path(".")
+        if ":" not in word and not (base / package / "BUILD.bazel").exists():
             package, _, name = package.rpartition("/")
         word = "//%s" % package + (":" + name if name else "")
     if ":" not in word:
@@ -947,13 +986,24 @@ def show_status():
 
 
 def self_test():
-    """Unit tests for queue priority classification, ordering, aging, legacy tickets, and dead-ticket cleanup."""
+    """Unit tests for queue priority classification, ordering, aging, acquire(), wiring, and show_status()."""
+    global HOME, acquire, say
+    assert PRIORITY_AGING_NS == 60 * 1_000_000_000
+
     with tempfile.TemporaryDirectory(prefix="rbuild-test-") as tmp:
         root = Path(tmp)
         home = root / "cache"
         dev_wt = root / "worktree"
         train_wt = home / "merge-train"
-        dev_wt.mkdir(parents=True)
+        (dev_wt / "sim/math").mkdir(parents=True)
+        (dev_wt / "sim/math/BUILD.bazel").write_text('rattle_library(name = "math")\n')
+        (dev_wt / "game").mkdir(parents=True)
+        (dev_wt / "game/BUILD.bazel").write_text(
+            'rattle_binary(name = "game")\n'
+            'rattle_binary(name = "game_fast", proved = False)\n'
+        )
+        (dev_wt / "sim/replay/tool").mkdir(parents=True)
+        (dev_wt / "sim/replay/tool/BUILD.bazel").write_text('rattle_binary(name = "tool")\n')
         train_wt.mkdir(parents=True)
 
         # 1. classify_priority cases
@@ -964,13 +1014,24 @@ def self_test():
 
         for cmd in ("query", "cquery", "aquery", "info", "mod"):
             assert classify_priority(dev_wt, Path("."), cmd, ["//game"], home=home) == 0
+        # --output_groups=code: fast for libraries / unproved binaries / --norun_validations, normal for proved binaries
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//sim/math"], home=home) == 0
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups", "code", "//sim/math"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//game:game_fast"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//game"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//sim/replay/tool"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "--norun_validations", "//game"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "--norun_validations", "--run_validations", "//game"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=verdict", "--output_groups=code", "//sim/math"], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=verdict", "//game:game_fast"], home=home) == 1
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=+code", "//sim/math"], home=home) == 1
         assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//..."], home=home) == 1
+        assert classify_priority(dev_wt, Path("."), "build", ["--output_groups=code", "//game:all-targets"], home=home) == 1
+        # Default output group: only unproved fast targets
         assert classify_priority(dev_wt, Path("."), "build", ["//game:game_fast", "//backend:shaders"], home=home) == 0
-        assert classify_priority(dev_wt, Path("."), "build", ["//game:game_fast", "//backend:shaders", "//sim/replay/tool"], home=home) == 0
         assert classify_priority(dev_wt, Path("game"), "build", [":game_fast"], home=home) == 0
+        assert classify_priority(dev_wt, Path("game"), "build", ["game_fast"], home=home) == 0
+        assert classify_priority(dev_wt, Path("."), "build", ["//game:game_fast", "//backend:shaders", "//sim/replay/tool"], home=home) == 1
         assert classify_priority(dev_wt, Path("."), "build", ["//game", "//backend:shaders"], home=home) == 1
         assert classify_priority(dev_wt, Path("."), "build", ["//..."], home=home) == 1
         assert classify_priority(dev_wt, Path("."), "build", ["//game/..."], home=home) == 1
@@ -985,7 +1046,7 @@ def self_test():
         q.mkdir()
         sec = 1_000_000_000
         base = 1_700_000_000 * sec
-        aging = 60 * sec
+        aging = PRIORITY_AGING_NS
 
         # Dotfile staging entry must be ignored and preserved.
         dot = q / ".00000000000000000001-1-p0"
@@ -1033,6 +1094,175 @@ def self_test():
             f2.leave()
             legacy_path.unlink(missing_ok=True)
             legacy_lock.close()
+
+        # 3. End-to-end acquire(), partial-tree yield, use_bazel wiring, and show_status()
+        old_home, old_acquire, old_say = HOME, acquire, say
+        HOME = home
+        say = lambda _text: None
+        (home / "trees").mkdir(parents=True, exist_ok=True)
+        (home / "queue").mkdir(parents=True, exist_ok=True)
+        held_ext = []
+        try:
+            # 3a. try_lock(create=False) must not recreate vanished tickets.
+            vanished = home / "queue" / "00000000000000000001-1-p0"
+            try:
+                try_lock(vanished, create=False)
+                assert False, "expected FileNotFoundError"
+            except FileNotFoundError:
+                pass
+            assert not vanished.exists()
+
+            # 3b. Real acquire(): fast lane jumps ahead of a queued normal build when a tree frees.
+            held_ext = [Tree(i) for i in range(TREES)]
+            for tr in held_ext:
+                assert tr.acquire()
+
+            order = []
+            release_fast = threading.Event()
+            fast_acquired = threading.Event()
+
+            def run_waiter(name, count, prio, hold_event=None, acquired_event=None):
+                trees, _ = acquire(dev_wt, name, count, priority=prio)
+                order.append(name)
+                if acquired_event:
+                    acquired_event.set()
+                if hold_event:
+                    hold_event.wait(3)
+                for tr in trees:
+                    tr.release()
+
+            tn = threading.Thread(target=run_waiter, args=("normal", 1, 1))
+            tn.start()
+            deadline = time.time() + 3
+            while len(list((home / "queue").glob("[0-9]*"))) < 1 and time.time() < deadline:
+                time.sleep(0.01)
+            assert len(list((home / "queue").glob("[0-9]*"))) == 1
+
+            tf = threading.Thread(target=run_waiter, args=("fast", 1, 0, release_fast, fast_acquired))
+            tf.start()
+            deadline = time.time() + 3
+            while len(list((home / "queue").glob("[0-9]*"))) < 2 and time.time() < deadline:
+                time.sleep(0.01)
+            assert len(list((home / "queue").glob("[0-9]*"))) == 2
+            # Give tn one poll cycle to observe tf ahead while all trees are still held.
+            time.sleep(0.25)
+
+            # Free one tree: fast must win ahead of normal.
+            held_ext[0].release()
+            assert fast_acquired.wait(3), "fast build did not pass queued normal build"
+            assert order == ["fast"], f"expected fast first, got {order}"
+            release_fast.set()
+            tf.join(3)
+            assert not tf.is_alive()
+
+            # Normal now acquires the freed tree and finishes cleanly.
+            tn.join(3)
+            assert not tn.is_alive()
+            assert order == ["fast", "normal"]
+            for tr in held_ext[1:]:
+                tr.release()
+            held_ext.clear()
+
+            # 3c. Partial-tree yield: --alone holding 1 tree yields it when a fast build arrives, then finishes.
+            held_ext = [Tree(0), Tree(1)]
+            for tr in held_ext:
+                assert tr.acquire()
+
+            alone_done = threading.Event()
+            fast2_done = threading.Event()
+
+            def run_alone():
+                trees, _ = acquire(dev_wt, "alone", TREES, priority=1)
+                assert len(trees) == TREES
+                for tr in trees:
+                    tr.release()
+                alone_done.set()
+
+            def run_fast2():
+                trees, _ = acquire(dev_wt, "fast2", 1, priority=0)
+                for tr in trees:
+                    tr.release()
+                fast2_done.set()
+
+            ta = threading.Thread(target=run_alone)
+            ta.start()
+            # Wait until ta has partially acquired Tree(2).
+            deadline = time.time() + 3
+            while time.time() < deadline:
+                probe = Tree(2)
+                if probe.acquire():
+                    probe.release()
+                    time.sleep(0.01)
+                else:
+                    break
+            else:
+                assert False, "alone build did not acquire free tree 2"
+
+            tf2 = threading.Thread(target=run_fast2)
+            tf2.start()
+            # Fast build must finish while Trees 0 and 1 are still held (proving ta yielded and released Tree 2).
+            assert fast2_done.wait(3), "fast build blocked behind --alone partial tree"
+            tf2.join(3)
+            assert not alone_done.is_set()
+
+            # Release remaining trees: alone must now acquire all TREES trees without self-deadlock.
+            for tr in held_ext:
+                tr.release()
+            held_ext.clear()
+            assert alone_done.wait(3), "alone build did not finish after yielding partial tree"
+            ta.join(3)
+
+            # 3d. show_status() renders fast-lane tag and probes queue tickets with create=False.
+            st_ticket = Ticket("status-fast", priority=0, pid=202)
+            buf = io.StringIO()
+            old_stdout, old_try_lock = sys.stdout, try_lock
+            probed_queue = []
+
+            def checked_try_lock(path, create=True):
+                if Path(path).parent == home / "queue":
+                    assert create is False, "show_status must not pass create=True for queue tickets"
+                    probed_queue.append(path)
+                return old_try_lock(path, create=create)
+
+            try:
+                globals()["try_lock"] = checked_try_lock
+                sys.stdout = buf
+                show_status()
+            finally:
+                globals()["try_lock"] = old_try_lock
+                sys.stdout = old_stdout
+                st_ticket.leave()
+            assert probed_queue, "show_status did not probe queue ticket"
+            assert "waiting  fast  status-fast" in buf.getvalue()
+
+            # 3e. use_bazel() wires classify_priority() into acquire(..., priority=...).
+            seen_priorities = []
+
+            class _StopAcquire(Exception):
+                pass
+
+            def fake_acquire(worktree, what, count, priority=1):
+                seen_priorities.append((what, count, priority))
+                raise _StopAcquire()
+
+            acquire = fake_acquire
+            for cmd, args, alone_flag, expected_prio in [
+                ("build", ["//game:game_fast"], False, 0),
+                ("build", ["//game"], False, 1),
+                ("build", ["--output_groups=code", "//sim/math"], False, 0),
+                ("build", ["--output_groups=code", "//game"], False, 1),
+                ("build", ["//game:game_fast"], True, 1),
+            ]:
+                try:
+                    use_bazel(dev_wt, Path("."), cmd, args, alone_flag, False)
+                    assert False, "expected _StopAcquire"
+                except _StopAcquire:
+                    pass
+                assert seen_priorities[-1][2] == expected_prio, f"bad priority for {cmd} {args}: {seen_priorities[-1]}"
+        finally:
+            for tr in held_ext:
+                tr.release()
+            HOME, acquire, say = old_home, old_acquire, old_say
 
     print("rbuild: self-tests ok")
     return 0

@@ -35,8 +35,8 @@ NON_CI_TOOL_PREFIXES = (
     "tools/website/",
     "website/",
 )
-# Pure game-side packages that no sim/, simlab/, net/, server/, or backend/ crate depends on (enforced by
-# tools/check_packages.py). Explicitly excludes game/wheel/ (used by simlab/wheel), game/input/ (ci.sh `input` &
+# Pure game-side and leaf agent packages that no sim/, simlab/, net/, server/, or backend/ crate depends on (enforced
+# by tools/check_packages.py). Explicitly excludes game/wheel/ (used by simlab/wheel), game/input/ (ci.sh `input` &
 # `conditions`), game/store/ (ci.sh `store`), and game/model/ (ci.sh `model`).
 GAME_UI_FILES = {
     "game/BUILD.bazel",
@@ -46,6 +46,7 @@ GAME_UI_FILES = {
     "game/stock-crates.txt",
 }
 GAME_UI_PREFIXES = (
+    "agent/",
     "game/src/",
     "game/hud/",
     "game/menu/",
@@ -136,7 +137,7 @@ def classify(files):
 
     if all(is_doc(p) or is_non_ci_tool(p) or is_game_ui(p) for p in files):
         ci_steps = ["files", "build", "tests", "windows"]
-        if any(p.startswith(("game/coach/", "game/laps/head/")) for p in files):
+        if any(p.startswith(("game/coach/", "game/laps/head/", "agent/")) for p in files):
             ci_steps.append("wine")
         if "game/setups/src/all/words.rs" in files:
             ci_steps.append("setups")
@@ -224,6 +225,8 @@ def self_test():
     assert r["mode"] == "backend-game" and "setups" in r["ci_steps"]
     r = classify(["game/coach/src/all.rs", "game/src/game.rs"])
     assert r["mode"] == "game-only" and "wine" in r["ci_steps"]
+    r = classify(["agent/src/tools.rs", "agent/mcp/src/all.rs"])
+    assert r["mode"] == "game-only" and "wine" in r["ci_steps"] and r["run_game"]
     r = classify(["game/setups/src/all/words.rs", "game/src/game.rs"])
     assert r["mode"] == "game-only" and "setups" in r["ci_steps"]
     # Everything that touches core/sim/content/ci/special game crates must stay full.

@@ -37,8 +37,8 @@ Options, before the command
             library again.
 
 Memory
-  A tree may use {TREE_MB} MB, and all of them {ALL_MB} MB. A step that ran out is remembered in large.json, beside the
-  log. As soon as a build starts such a step again, it stops and starts anew alone. If the shared cache has the step's
+  A tree may use {TREE_MB} MB, and all of them {ALL_MB} MB. A large step that ran out is remembered in large.json, beside
+  the log. As soon as a build starts such a step again, it stops and starts anew alone. If the shared cache has the step's
   result, no build starts it. `quick` needs no permit. It takes programs whose crates
   have no cc_deps, and rattle_test needs `test`.
 """
@@ -68,6 +68,8 @@ ALL_MB = 14000
 TREE_STEPS_MB = 7000
 ALONE_STEPS_MB = 11000
 SWAP_MB = 2000
+# A step with more than this share of a tree has to run alone, if the tree ran out of memory. Smaller ones fit, beside less.
+LARGE = 0.75
 # The systemd slice that has all trees.
 SLICE = "trailbrake"
 
@@ -355,17 +357,17 @@ class Watch(threading.Thread):
         if self.now and not self.alone and not self.too_large:
             known = sorted(set(self.now) & set(self.large.read()))
             if known:
-                self.too_large = "%s needs more than %d MB" % (known[0], TREE_MB)
+                self.too_large = "%s is too large for a tree of %d MB" % (known[0], TREE_MB)
 
     def learn(self):
         """The kernel stops the largest one. Without one that is large by itself, many small steps were too much. And if
         the tree wasn't at its own limit, the step may well fit another time."""
         if self.full() == self.fulls:
-            self.too_large = "that was stopped as the PC's memory was full"
+            self.too_large = "that was stopped as the memory of all trees or the PC was full"
             return
         self.too_large = "that ran out of memory at %d MB" % TREE_MB
         step = max(self.now, key=self.now.get, default=None)
-        if step and self.now[step] > TREE_MB / 2:
+        if step and self.now[step] > TREE_MB * LARGE:
             self.large.change(add=[step])
 
     def finish(self, code):
@@ -377,7 +379,7 @@ class Watch(threading.Thread):
                 self.learn()
             return self.peak // 1000000, True
         # What needs little by now, after a change, may run beside others again. One that failed may have stopped early.
-        small = [step for step in self.large.read() if 0 < self.most.get(step, 0) < TREE_MB / 2] if self.alone and not code else []
+        small = [step for step in self.large.read() if 0 < self.most.get(step, 0) < TREE_MB * LARGE] if self.alone and not code else []
         if small:
             self.large.change(remove=small)
         return self.peak // 1000000, False
@@ -679,7 +681,7 @@ def library_code(worktree):
         job = Job(tree, worktree, ".")
         code, _, _, too_large = job.run("build", ["--output_groups=code", "--remote_download_outputs=all", "@rattle//library/std"])
         if code:
-            fail("the standard library doesn't build" + (": %s. Try it again" % too_large if too_large else ""))
+            fail("the standard library doesn't build" + (": %s. Try `tools/rbuild --alone build --output_groups=code @rattle//library/std`, then this again" % too_large if too_large else ""))
         fresh = folder.with_name(folder.name + ".new-%d" % os.getpid())
         for name in LIBRARY:
             (fresh / name).mkdir(parents=True)

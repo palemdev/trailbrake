@@ -42,9 +42,22 @@ pub(super) fn is_seen(eye: &Eye, lens: &Lens, place: Vec3, radius: f64, away: f6
         && radius * lens.pixels > LEAST_PIXELS * away
 }
 
+/// What a picture shows of the scenery. What is solid has the nearest pieces first.
+pub(super) struct Shown {
+    /// What stands on the ground: walls, houses, stands.
+    pub upright: Vec<Draw>,
+    /// The ground, much of which is behind the rest and behind the trees. To draw it after them saves the graphics card
+    /// a good part of its work, and changes nothing in the picture.
+    pub ground: Vec<Draw>,
+    /// Fences of wire and soft shade, in the order of the pieces: one sees through them, so another order would be
+    /// another picture.
+    pub see_through: Vec<Draw>,
+}
+
 /// What the cameras see, and what throws a shadow on that. In a mirror there are no `shadows`, since those are thrown already.
-pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], quality: Quality, views: &Views, shadows: Option<&Shadows>) {
+pub(super) fn shown(pieces: &[Placed], quality: Quality, views: &Views, shadows: Option<&Shadows>) -> Shown {
     let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
+    let (mut upright, mut ground, mut see_through) = (Vec::new(), Vec::new(), Vec::new());
     for piece in pieces {
         let place = piece.origin - views.eye.position;
         let mut flags = match shadows {
@@ -57,8 +70,21 @@ pub(super) fn draws(draws: &mut Vec<Draw>, pieces: &[Placed], quality: Quality, 
             continue;
         }
         flags |= hidden | piece.flags;
-        draws.push(Draw { flags, ..Draw::new(piece.mesh, Mat4::of(&axes, place).to_f32(), WHITE) });
+        let draw = Draw { flags, ..Draw::new(piece.mesh, Mat4::of(&axes, place).to_f32(), WHITE) };
+        if flags & (Draw::GHOST | Draw::GLASS) != 0 {
+            see_through.push(draw);
+        } else if piece.casts {
+            upright.push((place.length(), draw));
+        } else {
+            ground.push((place.length(), draw));
+        }
     }
+    Shown { upright: nearest_first(upright), ground: nearest_first(ground), see_through }
+}
+
+fn nearest_first(mut draws: Vec<(f64, Draw)>) -> Vec<Draw> {
+    draws.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+    draws.into_iter().map(|(_, draw)| draw).collect()
 }
 
 /// Whether the scenery goes on up to the horizon by itself, as it does at the sea. Its widest piece says so.

@@ -114,6 +114,30 @@ fn draws_only_pieces_that_can_be_seen() {
     assert!(seen == [100, 102, 103, 105, 107]);
 }
 
+/// What hides much comes first, which spares the graphics card what is behind it. What one sees through keeps its order, or
+/// the picture would be another one.
+#[test]
+fn what_hides_the_most_comes_first() {
+    let mut viewer = viewer_of(&car());
+    let place = |number: i32, ahead: f64, casts: bool, flags: u32| {
+        Placed { mesh: Mesh(number), origin: vec3(ahead, 0.0, 0.0), radius: 5.0, level: 0.0, casts, flags }
+    };
+    viewer.set_scenery(vec![
+        place(100, 90.0, false, 0),
+        place(101, 30.0, false, Draw::GLASS),
+        place(102, 80.0, true, 0),
+        place(103, 60.0, false, Draw::GLASS),
+        place(104, 40.0, false, 0),
+        place(105, 50.0, true, 0),
+    ]);
+    let tall = Kind { meshes: [Some(Mesh(110)); 3], height: 12.0, reach: 3.0 };
+    viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }] });
+    let picture = look(&mut viewer, &at_rest(), FRAME);
+    let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
+    seen.dedup();
+    assert!(seen == [105, 102, 110, 104, 100, 101, 103]);
+}
+
 /// At the sea, the scenery shows the land up to the horizon, and no other land may lie on the water.
 #[test]
 fn scenery_with_a_horizon_takes_the_lands_place() {

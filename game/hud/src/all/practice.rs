@@ -20,6 +20,8 @@ pub struct Practice {
     pub last: Attempt,
     /// In the lead-in, what the car would get from the driver.
     pub own: Option<ControlInput>,
+    /// How far the goal is after the last attempt, in capitals.
+    pub goal: Option<String>,
     /// The newest one first. Only the first `MOST_ATTEMPTS` have room, and without any there is no list.
     pub attempts: Vec<Attempt>,
 }
@@ -125,7 +127,7 @@ pub(super) fn draw(canvas: &mut Canvas<'_>, practice: &Practice, car: &ControlIn
                 race::draw_gap(canvas, &race::compared(gap), scale);
             }
         }
-        PracticeStage::Over => result(canvas, &practice.last, scale),
+        PracticeStage::Over => result(canvas, &practice.last, practice.goal.as_deref(), scale),
     }
 }
 
@@ -282,10 +284,12 @@ fn lead_in(canvas: &mut Canvas<'_>, practice: &Practice, left: u32, of: u32, car
 }
 
 /// How the attempt went, as large as something that one reads while driving on.
-fn result(canvas: &mut Canvas<'_>, last: &Attempt, scale: f64) {
+fn result(canvas: &mut Canvas<'_>, last: &Attempt, goal: Option<&str>, scale: f64) {
     let (grid, width) = between(canvas, RESULT_HEIGHT, scale);
     let (middle, room) = (grid.across(0.5 * width), scale * (width - 20.0));
-    canvas.text(middle, grid.down(25.0), Align::Centre, scale * LABEL, &title(last.number), QUIET);
+    let title = goal.map_or_else(|| title(last.number), |goal| format!("{}, {goal}", title(last.number)));
+    let label = canvas.fitting(&title, scale * LABEL, room);
+    canvas.text(middle, grid.down(25.0), Align::Centre, label, &title, QUIET);
     let line = |canvas: &mut Canvas<'_>, y: f64, capital: f64, text: &str, colour: Colour| {
         let capital = canvas.fitting(text, scale * capital, room);
         canvas.text(middle, grid.down(y), Align::Centre, capital, text, colour);

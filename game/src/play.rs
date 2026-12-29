@@ -441,7 +441,6 @@ impl Run<'_, '_> {
                         Trick::Do(Command::TogglePause) => is_held = !is_held && reading.phase != Phase::Faulted,
                         Trick::Do(command) => commands.push(*command),
                         Trick::Recover => commands.push(Command::Recover),
-                        Trick::Faster => self.game.start_faster(1.0),
                         Trick::EndPractice => self.game.session.end_practice(),
                         Trick::Fault => {}
                     }

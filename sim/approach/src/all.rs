@@ -14,7 +14,7 @@ mod search;
 #[cfg(test)]
 mod tests;
 
-pub use search::{approach, approach_in_any_gear, usual_at};
+pub use search::{approach, Near};
 
 use sim::State;
 use tb_types::{Aids, ControlInput};

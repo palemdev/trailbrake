@@ -20,6 +20,13 @@ const LONG: f64 = 7200.0;
 const MOST_GEARS: f64 = 12.0;
 const MOST_TIMES: f64 = 200.0;
 
+/// Of an exercise whose start has a range.
+pub const MOST_STARTS: usize = 10;
+/// The next start is so much further on in the range, and goes on from its beginning. Both are irrational, or nearly so,
+/// which spreads any number of them evenly.
+const SPEED_STEP: f64 = 0.618034;
+const OFFSET_STEP: f64 = 0.754878;
+
 const ON: [&str; 2] = ["off", "on"];
 const TYRES: [&str; 2] = ["warm", "cold"];
 const THEN: [&str; 3] = ["stay", "faster", "next"];
@@ -141,26 +148,24 @@ impl Plan {
         }
         to.finish("Exercises for Trailbrake, by the player's AI agent.")
     }
-
-    /// What this version of the game can't do yet, for the agent. `None` if it can do all.
-    pub fn not_yet(&self) -> Option<&'static str> {
-        if self.exercises.len() > 1 {
-            return Some("This version of the game takes one exercise at a time, and no sets yet.");
-        }
-        let exercise = self.exercises.first()?;
-        if exercise.goal.is_some() {
-            return Some("This version of the game knows no goals yet. Leave [goal 1] out.");
-        }
-        match exercise.start {
-            Start::Driven { offset, speed, .. } if [offset, speed].iter().flatten().any(|range| !range.is_one()) => {
-                Some("This version of the game takes one number for the offset and the speed, and no range yet.")
-            }
-            _ => None,
-        }
-    }
 }
 
 impl Exercise {
+    /// Where the attempts are to begin: to the left of the middle in m, and in m/s. `None` is the driver's own. With a range
+    /// there are `MOST_STARTS`, spread over it in an order that nobody can learn soon.
+    pub fn wishes(&self) -> Vec<(Option<f64>, Option<f64>)> {
+        let Start::Driven { offset, speed, .. } = self.start else { return vec![(None, None)] };
+        let is_range = [offset, speed].iter().flatten().any(|range| !range.is_one());
+        let count = if is_range { MOST_STARTS } else { 1 };
+        let at = |range: Option<Range>, step: f64, turn: usize| {
+            range.map(|range| {
+                let share = (0.5 + step * turn as f64).fract();
+                if range.is_one() { range.least } else { range.least + share * (range.most - range.least) }
+            })
+        };
+        (0..count).map(|turn| (at(offset, OFFSET_STEP, turn), at(speed, SPEED_STEP, turn))).collect()
+    }
+
     fn write(&self, to: &mut Writer, number: usize) {
         let section = format!("exercise {number}");
         to.words(&section, "title", &self.title);

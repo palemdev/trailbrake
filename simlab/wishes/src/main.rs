@@ -8,7 +8,7 @@
 //! a table. Faster than usual counts as possible only while the driver brakes: before that the car can't do more, and
 //! after it the corner is the limit. As in the game, it tries the usual gear first and then any.
 
-use approach::{approach_in_any_gear, NoWay, Reached, Wish};
+use approach::{Near, NoWay, Reached, Wish};
 use driver::Origin;
 use racecraft::Circuit;
 use std::sync::Arc;
@@ -46,7 +46,7 @@ fn main() {
             for faster in FASTER {
                 let wish = Wish { offset: own.offset + beside, speed: own.speed + faster / 3.6, gear: Some(own.gear), ..usual };
                 let began = Instant::now();
-                let found = approach_in_any_gear(&circuit, &car, &wish, || true);
+                let found = Near::new(&circuit, &car, &wish, || true).and_then(|near| near.approach_in_any_gear(&wish, || true));
                 times.push(began.elapsed().as_secs_f64());
                 let kind = if found.as_ref().is_err_and(|why| *why == NoWay::NoRoom) { 3 } else if faster <= 0.0 { 0 } else { 2 - usize::from(slows) };
                 same_gear += usize::from(found.as_ref().is_ok_and(|way| way.reached.gear == own.gear));
@@ -69,8 +69,8 @@ fn main() {
 
 /// How the driver is at the place without a wish, and whether it slows down there.
 fn own(circuit: &Circuit, car: &sim::Car, wish: &Wish) -> Option<(Reached, bool)> {
-    let own = approach::usual_at(circuit, car, wish, || true).ok()?;
-    let after = approach::usual_at(circuit, car, &Wish { place: wish.place + 10.0, ..*wish }, || true).ok()?;
-    let before = approach::usual_at(circuit, car, &Wish { place: wish.place - 10.0, ..*wish }, || true).ok()?;
+    let own = Near::new(circuit, car, wish, || true).ok()?.reached();
+    let after = Near::new(circuit, car, &Wish { place: wish.place + 10.0, ..*wish }, || true).ok()?.reached();
+    let before = Near::new(circuit, car, &Wish { place: wish.place - 10.0, ..*wish }, || true).ok()?.reached();
     Some((own, before.speed > own.speed + 1.0 && own.speed > after.speed + 1.0))
 }

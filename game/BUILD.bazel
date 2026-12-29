@@ -21,6 +21,7 @@ _DEPS = [
     "//game/starting",
     "//game/store",
     "//game/telling",
+    "//game/training",
     "//game/view",
     "//game/weekend",
     "//game/wheel",

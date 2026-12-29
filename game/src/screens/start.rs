@@ -69,7 +69,8 @@ impl Start {
 /// The button for an exercise of the player's AI agent, if there is one, and all that the agent says of it.
 pub(super) fn agents(id: Id, game: &Game) -> Vec<Item> {
     let Some(told) = game.agents_exercise() else { return Vec::new() };
-    vec![Item::button(id, "Your agent's exercise"), Item::text(&told.text())]
+    let name = if told.length() > 1 { format!("Your agent's {} exercises", told.length()) } else { String::from("Your agent's exercise") };
+    vec![Item::button(id, &name), Item::text(&told.text(game.settings.present().choice(Setting::SpeedUnit) == 1))]
 }
 
 fn has_opponents(game: &Game) -> bool {

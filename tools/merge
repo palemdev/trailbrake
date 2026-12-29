@@ -8,6 +8,8 @@
 # they checked on main. Nobody else can merge meanwhile, so nothing has to be checked again.
 # If main can't be merged in, or a check fails, main stays as it was. After a fix, which is a new commit, ask the owner
 # again. If only the check was at fault, run the same command again: it knows the merges of main that it made itself.
+# While a branch waits, it is built on top of the one that is being checked, so that its proofs are there when its turn
+# comes. That build only fills the cache, and what counts is checked again.
 # With the wait for its turn it can take an hour, and any edit in this folder meanwhile stops it.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
@@ -45,10 +47,37 @@ move_main() { # COMMIT
     fi
 }
 
+# Builds the branch as it will be once the one that has the turn is in main, for as long as WAITER waits. It decides nothing.
+ahead() { # LOCK WAITER
+    local lock=$1 waiter=$2 now folder last="" tree commit place=${1%/*}/merge-ahead
+    # One branch at a time, which is most likely the next.
+    exec 7> "$place.lock"
+    flock 7
+    tools/check_scope.py | grep -qE '"(build|ALL)"' || return 0
+    while sleep 1 && kill -0 "$waiter" 2> /dev/null; do
+        read -r now folder 2> /dev/null < "$lock.now" && [ "$now" != "$last" ] || continue
+        # First its own build, since the two have most of it in common.
+        [ "$folder/target/ci-all.txt" -nt "$lock.now" ] && grep -q '^  ok      build ' "$folder/target/ci-all.txt" || continue
+        last=$now
+        tree=$(git merge-tree --write-tree "$now" HEAD 2> /dev/null) || continue
+        commit=$(git commit-tree "$tree" -p "$now" -p HEAD -m "Built ahead")
+        [ -d "$place/.git" ] || git clone -q --shared --no-checkout . "$place"
+        # The clone finds the commit in the objects of this repository.
+        git -C "$place" checkout -q --force --detach "$commit" && git -C "$place" clean -fdq || continue
+        echo "merge: building ahead on top of $(git rev-parse --short "$now")"
+        if (cd "$place" && tools/rbuild build //...) > "$place.txt" 2>&1 7>&-; then
+            echo "merge: built ahead"
+        else
+            echo "merge: the build ahead failed, see $place.txt"
+        fi
+    done
+}
+
 # Functions, and the last line calls the main one, since the merge can change this file while it runs.
 main() {
     [ "${1:-}" != --test ] || { self_test; exit; }
-    [ $# = 3 ] && [ "$1" = --approved ] && [ -n "$3" ] || { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+    [ "${1:-}" != --ahead ] || { ahead "$2" "$3"; exit; }
+    [ $# = 3 ] && [ "$1" = --approved ] && [ -n "$3" ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
     local approved message=$3 branch head base merged lock own checked in_the_way
     # A name such as HEAD would approve whatever it stands for now.
     [[ $2 =~ ^[0-9a-f]{7,40}$ ]] || stop "COMMIT has to be the hash that the owner said yes to"
@@ -67,7 +96,19 @@ main() {
     lock=${TRAILBRAKE_MERGE_LOCK:-$HOME/.cache/trailbrake/merge.lock}
     mkdir -p "${lock%/*}"
     exec 8> "$lock"
-    flock -n 8 || { echo "merge: another branch is being merged, waiting"; flock 8; }
+    if ! flock -n 8; then
+        echo "merge: another branch is being merged, waiting"
+        setsid tools/merge --ahead "$lock" $$ 8>&- &
+        builder=$! # not local, since the trap needs it
+        trap 'kill -- "-$builder" "$builder" 2> /dev/null || true' EXIT
+        trap 'exit 130' INT TERM HUP
+        flock 8
+        kill -- "-$builder" "$builder" 2> /dev/null || true
+        wait "$builder" 2> /dev/null || true
+        trap - EXIT INT TERM HUP
+    fi
+    # Which commit is being checked, and where, for the branch that waits.
+    rm -f "$lock.now"
 
     # Everything below keeps the lock to itself: a program that stays, such as Bazel's, would hold it for ever.
     {
@@ -93,6 +134,7 @@ main() {
         if [ "$(cat "$checked" 2> /dev/null)" = "$base $head" ]; then
             echo "merge: $(git rev-parse --short HEAD) has passed the checks already"
         else
+            echo "$head $PWD" > "$lock.new" && mv "$lock.new" "$lock.now"
             tools/full-checks || stop "the checks failed"
             [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed during the checks"
             echo "$base $head" > "$checked"
@@ -137,7 +179,10 @@ self_test() {
     mkdir tools
     cp "$tool" tools/merge
     printf '%s\n' '#!/bin/bash' 'git rev-parse HEAD^{tree} >> "$SEEN"' 'eval "${DURING:-}"' > tools/full-checks
-    chmod +x tools/full-checks
+    printf '%s\n' '#!/bin/bash' 'git rev-parse HEAD^{tree} > "$SEEN.ahead"' 'exec sleep 60' > tools/rbuild
+    printf '%s\n' '#!/bin/bash' 'echo "{\"ci_steps\": [\"ALL\"]}"' > tools/check_scope.py
+    chmod +x tools/{full-checks,rbuild,check_scope.py}
+    echo target/ > .gitignore
     echo 1 > shared
     add() { echo "$2" > "$1"; git add "$1"; git commit -qm "$1 $2"; }
     git add .
@@ -174,6 +219,24 @@ self_test() {
     [ "$(on_github 'main^{tree}')" = "$(tail -n 1 "$SEEN")" ] || wrong "main isn't what was checked"
     [ "$(on_github main^2)" = "$(git rev-parse two)" ] || wrong "it isn't a merge of the branch"
     [ "$(git rev-parse main)" = "$(on_github main)" ] && [ -e "$folder/main/two" ] || wrong "the local main didn't follow"
+
+    # One that waits is built with the one before it, just as it will be checked, and that build ends with the wait.
+    branch before
+    branch after
+    (
+        cd "$folder/before"
+        yes=$(git rev-parse HEAD)
+        DURING='mkdir target; sleep 0.1; echo "  ok      build " > target/ci-all.txt
+            for i in {1..100}; do [ ! -s "$SEEN.ahead" ] || exit 0; sleep 0.1; done; exit 1'
+        export DURING
+        try > /dev/null
+    ) &
+    until ! flock -n "$TRAILBRAKE_MERGE_LOCK" true; do sleep 0.05; done
+    SECONDS=0
+    tools/merge --approved "$yes" "Merge after" > "$folder/said" 2>&1 || wrong "a branch that waited was refused"
+    wait $! || wrong "nothing was built ahead"
+    [ "$SECONDS" -lt 30 ] || wrong "the merge waited for the build ahead"
+    [ "$(cat "$SEEN.ahead")" = "$(on_github 'main^{tree}')" ] || wrong "something else was built ahead than was merged"
 
     branch commit-after-yes
     add more 1

@@ -149,7 +149,7 @@ impl Ring {
 }
 
 /// The track with a car's practised line, and the texts of the track, the line and the car.
-fn read_circuit(track: Arc<Track>, path: &str, car_path: &str) -> Result<(Circuit, [String; 3]), String> {
+pub(crate) fn read_circuit(track: Arc<Track>, path: &str, car_path: &str) -> Result<(Circuit, [String; 3]), String> {
     let line_path = line_of(path, car_path);
     let (track_text, line, car_text) = (read(path)?, read(&line_path)?, read(car_path)?);
     let car = car_file::parse_car(&car_text).map_err(|error| format!("{car_path}: {error}"))?;

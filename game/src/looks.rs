@@ -9,6 +9,7 @@ use crate::options::Options;
 use crate::painter::{graphics, turn_to, Painter};
 use crate::picture;
 use crate::stage::{Set, Stage};
+use content::guide::{dashes_of, line_of_car, Amount};
 use hud::{Race, Rival};
 use math::{vec3, Quat, Vec3, LEFT};
 use session::OtherCar;
@@ -46,6 +47,8 @@ pub struct View {
     speed: f64,
     /// How far a ghost is ahead of the car, and to its left.
     ghost: Option<Place>,
+    /// The racing line is on the road, all of it, at the quickest pace.
+    has_line: bool,
     /// The same for the other cars of a race.
     others: &'static [Place],
     /// Above the ground in m, with the nose up by this angle.
@@ -98,6 +101,7 @@ fn still(name: &'static str) -> View {
         brake: 0.0,
         speed: 0.0,
         ghost: None,
+        has_line: false,
         others: &[],
         jump: None,
         has_display: false,
@@ -218,6 +222,8 @@ fn views() -> Vec<View> {
             ghost: at(0.6, 1.9),
             ..still("ghost_near")
         },
+        // From where one brakes into the shade of the trees.
+        View { place: at(1940.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 45.0, has_line: true, ..still("line") },
         View { place: at(700.0, 0.0), jump: Some((0.9, 0.1)), speed: 40.0, ..still("jump") },
         View {
             place: at(4100.0, 0.0),
@@ -397,6 +403,7 @@ pub fn draw_all(
         return Err(String::from("the car has no model that can be shown"));
     }
     let mut has_track = false;
+    let mut line = None;
     let garage = &options.garage;
     let stem = garage.stem(options.first_car(&Values::standard()));
     let (views, prefix) = pictures_of(options, stem, garage.stem(COMMON));
@@ -406,6 +413,14 @@ pub fn draw_all(
             has_track = true;
         }
         let latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
+        if let (true, None, Some(path)) = (view.has_line, &line, &options.track) {
+            line = line_of_car(garage.path(options.first_car(&Values::standard())), path, stage.set.track.clone());
+        }
+        let place = view.place.filter(|_| view.has_line);
+        stage.set.dashes = match (&line, place) {
+            (Some(line), Some(place)) => dashes_of(line, line.pace_for(Some(0.0)), place.distance, Amount::Whole),
+            _ => Vec::new(),
+        };
         stage.painter.hour = options.hour.unwrap_or(view.hour);
         stage.set.resize(if view.has_three_monitors { WIDE } else { size });
         let is_close = matches!(view.camera, Eye::Display);

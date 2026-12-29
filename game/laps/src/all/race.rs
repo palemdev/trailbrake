@@ -262,6 +262,12 @@ impl Laps {
         }
     }
 
+    /// The time in ticks of the lap that a lap which begins now goes against: the ghost's, or else the best one.
+    pub fn time_to_beat(&self) -> Option<u64> {
+        let goal = self.goal();
+        goal.ghost.map(|(_, kept)| kept.ticks).or(goal.best)
+    }
+
     /// Once per frame, for the files. Whatever comes from them counts from the next lap on.
     pub fn pass(&mut self, store: &Store) {
         let (rules, length) = (self.rules(), self.road.as_ref().map_or(0.0, |road| road.length));

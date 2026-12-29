@@ -10,6 +10,7 @@ mod camera;
 mod car;
 mod coupe;
 mod dash;
+mod dashes;
 mod feel;
 mod follow;
 mod ground;
@@ -50,6 +51,7 @@ use screens::{Views, NOWHERE};
 use site::{Footing, Site};
 pub use car::{generated, lit, plain, usual, CarShapes, Livery, Part, Places, FRONT, REAR, ZONES};
 pub use dash::{Display, Sign};
+pub use dashes::Dash;
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
 pub use screens::{Middle, Monitors};
@@ -63,7 +65,7 @@ const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The shapes that the caller has to upload, besides those of the cars and the scenery.
 pub fn world() -> World<Shape> {
-    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land() }
+    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land(), dash: dashes::shape() }
 }
 
 /// What a picture shows whatever the car and the track are.
@@ -76,6 +78,8 @@ pub struct World<T> {
     pub sky: T,
     /// Around the scenery, up to the horizon.
     pub land: T,
+    /// Of the racing line, whose colour is the tint's.
+    pub dash: T,
 }
 
 impl<T> World<T> {
@@ -86,6 +90,7 @@ impl<T> World<T> {
             cone: change(self.cone)?,
             sky: change(self.sky)?,
             land: change(self.land)?,
+            dash: change(self.dash)?,
         })
     }
 }
@@ -177,6 +182,7 @@ pub struct Viewer {
     has_horizon: bool,
     has_motion: bool,
     ghost: Option<Ghost>,
+    dashes: Vec<Dash>,
     others: Vec<Other>,
     /// Of all others.
     other_shapes: CarShapes<Mesh>,
@@ -219,6 +225,7 @@ impl Viewer {
             has_horizon: false,
             has_motion: true,
             ghost: None,
+            dashes: Vec::new(),
             others: Vec::new(),
             mirror: None,
             monitors: None,
@@ -264,6 +271,11 @@ impl Viewer {
     /// The ghost is there until this is called again.
     pub fn set_ghost(&mut self, ghost: Option<Ghost>) {
         self.ghost = ghost;
+    }
+
+    /// The racing line on the road, from the furthest dash to the nearest, until this is called again. No mirror shows it.
+    pub fn set_dashes(&mut self, dashes: Vec<Dash>) {
+        self.dashes = dashes;
     }
 
     /// What the others look like, from now on. At first they look like the player's car.
@@ -580,8 +592,9 @@ impl Viewer {
         draws.push(Draw::new(self.world.sky, place::matrix(&still(math::ZERO)), WHITE));
     }
 
-    /// The ghost, the windscreens and whoever one sees through. The nearer one has to come last.
+    /// The racing line, the ghost, the windscreens and whoever one sees through. The nearer one has to come last.
     fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], eye: Vec3) {
+        dashes::draws(draws, self.world.dash, &self.dashes, eye);
         let own = (pose.body.position - eye).length();
         // They go from the furthest to the nearest.
         let nearer = others.iter().position(|other| other.distance < own).unwrap_or(others.len());

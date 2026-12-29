@@ -80,6 +80,10 @@ pub(super) struct Reviewer {
     is_due: bool,
     /// Another exercise has begun since it was made.
     is_past: bool,
+    /// And the player hasn't closed the page since then.
+    is_untold: bool,
+    /// Whose the first drive is.
+    pub(super) them: Option<Them>,
 }
 
 /// The parts of a piece: one for each corner with the way to it, and what is left behind the last one.
@@ -119,7 +123,7 @@ impl Reviewer {
     pub(super) fn begin(&mut self, first: &Outcome, is_variant: bool) {
         self.first = Some(*first);
         if !is_variant {
-            (self.best, self.count, self.is_wanted, self.is_past) = (None, 0, false, true);
+            (self.best, self.count, self.is_wanted, self.is_past, self.is_untold) = (None, 0, false, true, true);
         }
     }
 
@@ -129,7 +133,7 @@ impl Reviewer {
 
     fn make(&mut self, why: Why) -> Option<&Review> {
         let best = self.best.take()?;
-        (self.count, self.is_wanted, self.is_due, self.is_past) = (0, false, true, false);
+        (self.count, self.is_wanted, self.is_due, self.is_past, self.is_untold) = (0, false, true, false, false);
         self.review = Some(Review { why, ..best });
         self.review.as_ref()
     }
@@ -138,10 +142,7 @@ impl Reviewer {
 impl Trainer {
     /// Whose the first drive from the present start was.
     pub fn them(&self) -> Them {
-        let is_driven = self.agent.exercise().is_some_and(|exercise| matches!(exercise.start, coach::Start::Driven { .. }));
-        // Also at the speed that the player's own drive had, once they have asked for another one and back.
-        let is_made_anew = self.agent.exercise().is_none() && !self.present.starts.is_empty();
-        if is_driven || is_made_anew || self.present.step.faster != 0.0 { Them::Computer } else { Them::FirstDrive }
+        self.reviewer.them.unwrap_or(Them::FirstDrive)
     }
 
     /// After an attempt, whose standing is known already.
@@ -232,7 +233,7 @@ impl Trainer {
 
     /// The player goes on. If another exercise has begun behind the review, they haven't read yet what it is about.
     pub fn close_review(&mut self, host: &mut impl Host) {
-        if std::mem::take(&mut self.reviewer.is_past) {
+        if std::mem::take(&mut self.reviewer.is_untold) {
             self.introduce(host);
         }
     }
@@ -263,7 +264,14 @@ impl Review {
         let Some((own, first)) = worst.drives else { return text };
         let braking = practice::braked_later(&self.attempt.mark, &self.first.mark);
         // Only the first braking in the piece is measured, and that may be for a later corner.
-        let braked_for = |outcome: &Outcome| if let Braking::At(place) = outcome.mark.keys.braking { self.parts.iter().find(|part| place <= part.to) } else { None };
+        let braked_for = |outcome: &Outcome| {
+            let place = match outcome.mark.keys.braking {
+                Braking::Never => return None,
+                Braking::FromTheStart => 0.0,
+                Braking::At(place) => place,
+            };
+            self.parts.iter().find(|part| place <= part.to)
+        };
         let is_for_it = braked_for(&self.attempt) == Some(worst) && braked_for(&self.first) == Some(worst);
         let is_slower = practice::is_other_speed(first.slowest, own.slowest, is_mph);
         let is_faster = practice::is_other_speed(own.slowest, first.slowest, is_mph);
@@ -341,6 +349,10 @@ mod tests {
             of(30.0, [slow, same]),
             "Most time went at A: 0.20 s. You braked 20 m earlier than the computer and were down to 90 km/h, not 108 km/h. Brake a little later, or let go of the brake sooner."
         );
+        // With the brake on from the start.
+        let mut early = review(outcome(3, End::Done, 10_200, 0.0), first, [slow, same]);
+        early.attempt.mark.keys.braking = Braking::FromTheStart;
+        assert!(early.sentence(false).contains("braked 50 m earlier"));
         assert!(of(70.0, [slow, same]).contains("braked 20 m later than the computer, but had to slow down to 90 km/h"));
         // A few metres are no other place.
         assert!(of(52.0, [slow, same]).ends_with("You were down to 90 km/h, and the computer to 108 km/h."));

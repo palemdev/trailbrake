@@ -11,7 +11,7 @@ use exercise::{End, Outcome};
 use session::{Beginning, Lesson, PracticeNow};
 use tb_types::DT;
 use telling::notice::LONG;
-use telling::practice;
+use telling::practice::{self, Them};
 
 use super::making::{Passed, Task, WhyNot, BUSY};
 use super::{Coming, Host, MadeFor, Trainer};
@@ -150,6 +150,14 @@ impl Agent {
     /// The plan whose exercise runs.
     pub(super) fn present(&self) -> Option<&Course> {
         self.running.as_ref().map(|(_, course)| course)
+    }
+
+    /// Who drives an exercise first, at the speed that the agent wished for.
+    pub(super) fn driver(&self) -> Them {
+        match self.exercise().map(|exercise| &exercise.start) {
+            Some(Start::Driven { .. }) => Them::Computer,
+            _ => Them::FirstDrive,
+        }
     }
 
     pub(super) fn exercise(&self) -> Option<&Exercise> {

@@ -3,6 +3,7 @@
 use coach::{Attempt, Course, Folder, Plan, Step, Verdict, Within};
 use content::starts::{Ground, Usual};
 use laps::{Laps, Stretch};
+use telling::practice::Them;
 use exercise::{Braking, End, Keys, Mark, Outcome, Stage};
 use session::{Beginning, PracticeNote, ExerciseNow, Lesson, NoLesson, PracticeNow, Spot, Start};
 use store::Store;
@@ -246,5 +247,7 @@ fn a_goal_brings_a_review_and_then_the_next_exercise() {
     assert!(trainer.goal().map(|(goal, _)| *goal) != trainer.review().unwrap().goal && trainer.review().unwrap().goal.is_some());
     trainer.close_review(&mut program);
     trainer.close_review(&mut program);
+    // The attempts are still those of the next one, if the player looks at it again.
+    assert!(trainer.is_review_past() && trainer.them() == Them::Computer);
     assert!(program.shown.len() == 1 && program.shown[0].starts_with("2 of 3: a"), "{:?}", program.shown);
 }

@@ -4,7 +4,7 @@ use coach::{Attempt, Goal, Miss, Then};
 use exercise::Outcome;
 use session::{Beginning, Follows, Lesson, PracticeNow};
 use telling::notice::LONG;
-use telling::practice;
+use telling::practice::{self, Them};
 
 use super::agent::reading_time;
 use super::making::{Passed, Task, WhyNot, BUSY};
@@ -22,20 +22,24 @@ impl Trainer {
         let begun = self.coming.iter().position(|(number, _)| *number == now.lesson).map(|at| self.coming.remove(at).1);
         // The numbers rise, and one that was given earlier doesn't come any more.
         self.drop_coming(host, |number, _| number <= now.lesson, State::Replaced, "A newer one began.");
-        let mut is_news = false;
+        let (mut is_news, mut is_other) = (false, false);
         match begun {
             Some(Coming::Agent { told, starts, .. }) => {
                 self.agent.end(host, OTHER);
                 self.agent.start(host, told);
                 (self.present, self.next, self.standing) = (Present::of(Step::FIRST, starts), None, None);
+                self.reviewer.them = Some(self.agent.driver());
                 is_news = true;
             }
             Some(Coming::Step { step, starts }) => {
                 if step.at == self.present.step.at {
                     (self.present.step, self.present.starts, self.present.turn) = (step, starts, 0);
+                    // The computer has driven there for the other speed.
+                    self.reviewer.them = Some(Them::Computer);
                 } else {
                     self.present = Present::of(step, starts);
                     is_news = true;
+                    is_other = true;
                 }
                 // A wish of the player's that came after it still holds.
                 self.next.take_if(|next| !next.is_wanted);
@@ -45,11 +49,13 @@ impl Trainer {
             Some(Coming::Found(car)) => {
                 self.agent.end(host, OTHER);
                 (self.present, self.next, self.standing) = (Present { car, ..Present::NONE }, None, None);
+                self.reviewer.them = None;
             }
             // By the player's button.
             None if now.lesson == 0 => {
                 self.agent.end(host, OTHER);
                 (self.present, self.next, self.standing) = (Present::NONE, None, None);
+                self.reviewer.them = None;
             }
             None => return,
         }
@@ -57,6 +63,10 @@ impl Trainer {
             self.agent.count_starts(self.present.step, self.present.starts.len());
         }
         self.agent.begin(self.present.step, first, now);
+        if is_other {
+            // Another exercise of the set, which the agent has only just gone on to.
+            self.reviewer.them = Some(self.agent.driver());
+        }
         if is_news {
             self.introduce(host);
         }

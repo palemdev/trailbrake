@@ -12,8 +12,8 @@ plan() { # NAME CAR TITLE SPEED
 }
 
 plan 1-early roadster Early 30
-# The button for it is the one below "Drive".
-taps 10000:key:81 10300:key:40 > "$out/agent.hands"
+# The button for it is the one below "Multiplayer".
+taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 > "$out/agent.hands"
 handed agent --recordings "$out/recordings"
 becomes 1-early missed
 grep -q "^agent = on" "$box/game.txt" || late "the game doesn't say what it is doing"

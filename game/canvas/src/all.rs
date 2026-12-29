@@ -10,6 +10,7 @@ mod flat;
 mod map;
 mod number;
 mod sheet;
+mod sign;
 #[cfg(test)]
 mod tests;
 mod text;

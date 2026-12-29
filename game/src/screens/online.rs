@@ -1,6 +1,6 @@
 //! On the way to a server, and the pause there, which is none: the others drive on.
 
-use super::{graphics, plain, setups, side, to_start_screen, Screen, Step};
+use super::{graphics, pause, plain, setups, side, to_start_screen, Screen, Step};
 use crate::game::{Game, Joins};
 use crate::places::told;
 use menu::{Answer, Id, Item, Page, Place};
@@ -93,7 +93,7 @@ pub(super) fn pause(game: &Game, is_sudden: bool) -> Page {
     let has_races = game.online().and_then(|now| now.board.as_ref()).is_some_and(|board| {
         board.phase != Phase::Practice || board.ends.is_some()
     });
-    let mut items = vec![Item::button(CONTINUE, "Continue")];
+    let mut items = vec![Item::button(CONTINUE, "Continue").large()];
     if has_races {
         items.push(Item { why_not: of_driving.clone(), ..Item::button(READY, ready).with_help(help) });
     }
@@ -117,26 +117,26 @@ pub(super) fn pause(game: &Game, is_sudden: bool) -> Page {
     items.extend([
         Item { why_not: of_practice, ..setup },
         Item::button(SETTINGS, "Settings"),
-        Item::button(LEAVE, "Leave the server"),
-        Item::button(QUIT, "Quit"),
+        Item::button(LEAVE, "Leave the server").quiet(),
+        Item::button(QUIT, "Quit").quiet(),
     ]);
-    items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
     Page {
         subtitle: game.wish().map_or(String::new(), |wish| wish.address.clone()),
         text: String::from("The others drive on, and your car rolls without you."),
         is_sudden,
         back: Some(String::from("Continue")),
+        card: pause::controls(game),
         ..side("On a server", items)
     }
 }
 
 fn pause_of_caster(game: &Game, is_sudden: bool) -> Page {
     let items = vec![
-        Item::button(CONTINUE, "Continue"),
+        Item::button(CONTINUE, "Continue").large(),
         graphics::entry(GRAPHICS),
         Item::button(SETTINGS, "Settings"),
-        Item::button(LEAVE, "Leave the server"),
-        Item::button(QUIT, "Quit"),
+        Item::button(LEAVE, "Leave the server").quiet(),
+        Item::button(QUIT, "Quit").quiet(),
     ];
     Page {
         subtitle: game.wish().map_or(String::new(), |wish| wish.address.clone()),

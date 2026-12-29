@@ -4,6 +4,7 @@
 #   tools/windows/check            what needs no window: the simulation and recordings give the same bits as on Linux.
 #                                  ci.sh runs this.
 #   tools/windows/check --rules    of that only the races, and --no-rules all but them, which ci.sh runs side by side
+#   tools/windows/check --no-build skip `tools/rbuild build` (when the caller just built `//...`)
 #   tools/windows/check --window   then also the game itself, on the invisible desktop: a drive, its recording, a
 #                                  lap that the game for Linux reads, and what the launcher says when the game fails.
 #                                  This takes about three minutes.
@@ -15,17 +16,23 @@ wine=tools/windows/wine
 made=target/windows
 track=content/tracks/falkenbruch.track
 [ -x "$made/Trailbrake/Trailbrake.exe" ] || { echo "check: run tools/windows/build first" >&2; exit 1; }
-case ${1:-} in
-    "" | --window | --rules | --no-rules) ;;
-    *) sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
-esac
+mode=
+no_build=0
+for arg in "$@"; do
+    case $arg in
+        --window | --rules | --no-rules)
+            [ -z "$mode" ] || { sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+            mode=$arg
+            ;;
+        --no-build) no_build=1 ;;
+        *) sed -n '2,13s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    esac
+done
 
 fail() {
     echo "FAILED tools/windows/check: $*" >&2
     exit 1
 }
-
-tools/rbuild build //simlab //sim/replay/tool //sim/trace/tool //game:game_fast //backend:shaders > /dev/null 2>&1 || fail "the build for Linux"
 
 # The scripts of the simulation want programs, so each gets one that starts it under Wine.
 for name in simlab physics races replay_tool trace_tool; do
@@ -34,10 +41,25 @@ for name in simlab physics races replay_tool trace_tool; do
     chmod +x "$made/work/$name.$$"
     mv "$made/work/$name.$$" "$made/work/$name"
 done
-if [ "${1:-}" != --no-rules ]; then
+if [ "$mode" != --no-rules ]; then
     "$made/work/races" rules check
-    [ "${1:-}" != --rules ] || exit 0
+    [ "$mode" != --rules ] || exit 0
 fi
+
+if [ "$no_build" = 0 ]; then
+    targets=(//simlab //sim/replay/tool //sim/trace/tool)
+    [ "$mode" != --window ] || targets+=(//game:game_fast //backend:shaders)
+    tools/rbuild build "${targets[@]}" > /dev/null 2>&1 || fail "the build for Linux"
+else
+    for needed in bazel-bin/simlab/simlab bazel-bin/sim/replay/tool/tool bazel-bin/sim/trace/tool/tool; do
+        [ -x "$needed" ] || fail "$needed is missing (run without --no-build)"
+    done
+    if [ "$mode" = --window ]; then
+        [ -x bazel-bin/game/game_fast ] || fail "bazel-bin/game/game_fast is missing (run without --no-build)"
+        [ -d bazel-bin/backend/shaders ] || fail "bazel-bin/backend/shaders is missing (run without --no-build)"
+    fi
+fi
+
 $wine $made/tools/layout.exe || fail "the structs of the backend's interface"
 # The agent's program finds what is beside it, and its answer is one line.
 overview='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"overview"}}'
@@ -47,7 +69,7 @@ sim/same_hashes.sh bazel-bin/simlab/simlab "$made/work/simlab"
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool "$made/work/replay_tool"
 sim/replay/tool/compare.sh bazel-bin/sim/replay/tool/tool "$made/work/replay_tool" $track
 sim/trace/tool/compare.sh bazel-bin/sim/trace/tool/tool "$made/work/trace_tool"
-[ "${1:-}" = --window ] || exit 0
+[ "$mode" = --window ] || exit 0
 
 folder=$($wine --data)/Trailbrake
 # All worktrees share this Wine, and so the game's folder in it.

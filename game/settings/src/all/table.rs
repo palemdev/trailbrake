@@ -3,7 +3,7 @@
 //! To add a setting, add it to `Setting` and to `Setting::ALL`, and give it a row here. Then it is in the file, on its page
 //! and has a default. A name in the file never gets another meaning: what means something else needs a new name.
 
-use super::{cars, liveries, tracks};
+use super::{cars, hours, liveries, tracks};
 
 /// Something with one number: 0 or 1 for a switch, a place in a list for a choice, and percent or a measure for a slider.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -11,6 +11,8 @@ pub enum Setting {
     Car,
     Livery,
     Track,
+    /// `Values::hour` says what is chosen.
+    Hour,
     Abs,
     TractionControl,
     Automatic,
@@ -75,7 +77,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 50;
+pub(super) const COUNT: usize = 51;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -83,6 +85,7 @@ impl Setting {
         Setting::Car,
         Setting::Livery,
         Setting::Track,
+        Setting::Hour,
         Setting::Abs,
         Setting::TractionControl,
         Setting::Automatic,
@@ -172,6 +175,14 @@ impl Setting {
                 help: "",
                 range: Range::Choice { names: &tracks::FILES, labels: &tracks::NAMES },
                 default: 0.0,
+            },
+            Setting::Hour => Row {
+                tab: Tab::Start,
+                name: "time_of_day",
+                label: "Time of day",
+                help: "Only the light changes. Grip, best times and opponents stay the same. On a server it is always afternoon.",
+                range: Range::Choice { names: &hours::FILES, labels: &hours::NAMES },
+                default: hours::USUAL,
             },
             Setting::Abs => Row {
                 tab: Tab::Driving,

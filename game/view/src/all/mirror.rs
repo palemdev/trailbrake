@@ -27,7 +27,7 @@ pub(super) fn reflection<R: Road>(
     let standing = others::standing(&viewer.others, share, &views, None);
     let mut draws = Vec::new();
     others::draws(&mut draws, &viewer.other_shapes, &standing, viewer.quality, eye.position);
-    scenery::draws(&mut draws, &viewer.scenery, &views, None);
+    scenery::draws(&mut draws, &viewer.scenery, viewer.quality, &views, None);
     woods::draws(&mut draws, &viewer.woods, viewer.quality, &views, None);
     viewer.far_draws(&mut draws, eye.position);
     others::see_through_draws(&mut draws, &viewer.other_shapes, &standing, eye.position);
@@ -37,7 +37,7 @@ pub(super) fn reflection<R: Road>(
     let middle = car.position - eye.position + car.orientation.rotate(middle);
     let own = Underside { middle, orientation: car.orientation, half, strength: viewer.strength() };
     let undersides: [Underside; Light::CARS] = others::undersides(own, &viewer.car, &standing, eye.position);
-    let light = light::light(eye.position, shadows, &undersides);
+    let light = light::light(&viewer.day, eye.position, shadows, &undersides);
     // A camera that looks back has the car's left on the right of its image. In a mirror it is on the left.
     let swapped = Lens { across: -lens.across, ..lens };
     (Mirror { camera: camera::camera(&eye, &swapped, light), place }, draws)

@@ -86,7 +86,8 @@ impl Stage {
         backend.set_graphics(usual).map_err(graphics)?;
         let NewCar { car, info, shapes, .. } = car;
         let body = shapes.body.clone();
-        let painter = Painter::new(&mut backend, &info, shapes)?;
+        let mut painter = Painter::new(&mut backend, &info, shapes)?;
+        painter.hour = options.hour.unwrap_or(view::AFTERNOON);
         let built = making.take()?;
         let track = built.track.track.clone();
         let set = Set::new(car, info, body, track, size, usual);
@@ -100,7 +101,7 @@ impl Stage {
         let mut scenery = Vec::new();
         while let Some(piece) = pieces.pop() {
             let mesh = upload(&mut self.backend, &piece.shape)?;
-            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, casts: piece.casts, flags: piece.flags });
+            scenery.push(Placed { mesh, origin: piece.origin, radius: piece.radius, level: piece.level, casts: piece.casts, flags: piece.flags });
         }
         let outline = loading::outline_of(&self.set.track);
         self.painter.show_track(self.set.track.clone(), scenery, woods, outline);

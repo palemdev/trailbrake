@@ -28,7 +28,6 @@ mod weekend;
 mod wheel;
 
 use crate::game::Game;
-use crate::monitors::Middle;
 use input::Devices;
 use hud::Part;
 use menu::{Answer, Device, Menu, Page, Pointing};
@@ -41,6 +40,7 @@ pub use pages::Shown;
 use session::{Connection, RaceNow, Reading};
 use ::settings::Sheet;
 use tb_types::{Command, Event, Phase, Quad, Texture};
+use view::Middle;
 
 pub enum Screen {
     Start(start::Start),

@@ -2,7 +2,7 @@
 //! other, so that no tree jumps.
 
 use math::{Mat3, Mat4, Quat, UP, Vec3, clamp, vec3};
-use tb_types::{Draw, Mesh, Quality};
+use tb_types::{Draw, Light, Mesh, Quality};
 
 use super::screens::{Views, NOWHERE};
 use super::shadows::Shadows;
@@ -111,6 +111,14 @@ fn shape_at(kind: &Kind, distance: f64, zoom: f64, detail: &Detail) -> Option<(u
     None
 }
 
+/// The maps in which there are no trees while the sun is low. Their shadows are then so long that each of dozens would fill all of
+/// these maps. Near the car the shader looks into the middle one too.
+const SMALL: u32 = Draw::MAPS[0] | Draw::MAPS[Light::CABIN];
+/// While the sun is low, only so many trees in each strip of `STRIP` m along its rays throw a fine shadow into the middle map: the
+/// nearest ones. The flat shape does for those behind them.
+const FINE: usize = 2;
+const STRIP: f64 = 8.0;
+
 /// A tree that is in the picture or in a shadow map.
 struct Shown<'a> {
     tree: &'a Tree,
@@ -141,6 +149,8 @@ pub(super) fn draws(
         Some(_) => USUAL / lens.upward.max(1e-6),
         None => USUAL_PIXELS / lens.pixels.max(1.0),
     };
+    // The lowest quality has no middle map, and its smallest one is quickly filled.
+    let is_low = quality != Quality::Low && shadows.is_some_and(Shadows::is_low);
     let mut shown: Vec<Shown> = Vec::new();
     for tree in &woods.trees {
         let Some(kind) = woods.kinds.get(tree.kind) else { continue };
@@ -155,6 +165,9 @@ pub(super) fn draws(
             Some(shadows) => shadows.flags(tree.foot + UP * (0.5 * height), radius),
             None => 0,
         };
+        if is_low {
+            maps &= !SMALL;
+        }
         let hidden = views.hidden(middle, radius);
         if hidden == NOWHERE && maps == 0 {
             continue;
@@ -184,6 +197,9 @@ pub(super) fn draws(
                 }
             }
         }
+    }
+    if let Some(shadows) = shadows.filter(|_| is_low) {
+        flatten(&mut shown, shadows.sun());
     }
     let is_unseen = |flags: u32| flags & NOWHERE == NOWHERE;
     // The nearest ones come first, since they hide the others. Those that aren't seen come last, since they would break
@@ -217,6 +233,34 @@ pub(super) fn draws(
         }
     }
     finish(&mut lists, draws);
+}
+
+/// Gives the middle map flat shapes for all but `FINE` trees of each strip.
+fn flatten(shown: &mut Vec<Shown>, sun: Vec3) {
+    let (map, flat) = (Draw::MAPS[1], DISTANCES - 1);
+    let level = vec3(sun.x, sun.y, 0.0).normalized_or(UP);
+    let mut near: Vec<(f64, f64, usize)> = Vec::new();
+    for (i, one) in shown.iter().enumerate() {
+        if one.flags & map != 0 && one.kind.meshes[flat].is_some() {
+            // In the world, so that no tree changes its shadow because the camera moves.
+            let foot = one.tree.foot;
+            let across = foot.x * level.y - foot.y * level.x;
+            near.push(((across / STRIP).floor(), foot.dot(level), i));
+        }
+    }
+    near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let (mut strip, mut count) = (f64::NAN, 0);
+    for (at, _, i) in near {
+        count = if at == strip { count + 1 } else { 1 };
+        strip = at;
+        let Some(one) = shown.get_mut(i) else { continue };
+        if count > FINE && one.shape != flat {
+            one.flags &= !map;
+            let simple = Shown { flags: map | NOWHERE, shape: flat, faded: 0.0, ..*one };
+            shown.push(simple);
+        }
+    }
+    shown.retain(|one| one.flags != NOWHERE);
 }
 
 /// Empties the `lists`, which are those of each kind's shapes, with the nearest shapes first.

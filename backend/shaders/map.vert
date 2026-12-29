@@ -9,6 +9,7 @@ layout(location = 3) in mat4 transform; // locations 3 to 6
 
 void main() {
     gl_Position = push.from_place * (transform * vec4(position, 1.0));
-    // What is nearer to the sun than the map reaches still throws its shadow into it.
-    gl_Position.z = clamp(gl_Position.z, 0.0, 1.0);
+    // What is nearer to the sun than the map reaches still throws its shadow into it. What is further away is left out. If its
+    // corners were moved up to the map instead, a wide piece of level ground would tilt towards the sun and shade all above it.
+    gl_Position.z = min(gl_Position.z, 1.0);
 }

@@ -99,6 +99,10 @@ pub struct Scene {
     pub speed: f64,
     /// Of the driven wheels in rad/s.
     pub wheel_spin: f64,
+    /// On the road in mm.
+    pub water: f64,
+    /// How hard it rains, from 0 to 1.
+    pub rain: f64,
     pub tyres: [Tyre; 4],
 }
 
@@ -120,6 +124,8 @@ impl Scene {
             throttle: clamp_finite(snapshot.control.throttle, 0.0, 1.0),
             speed,
             wheel_spin: spin.abs(),
+            water: 0.0,
+            rain: 0.0,
             tyres,
         }
     }
@@ -146,6 +152,8 @@ impl Scene {
             throttle: blend(self.throttle, other.throttle, share),
             speed: blend(self.speed, other.speed, share),
             wheel_spin: blend(self.wheel_spin, other.wheel_spin, share),
+            water: blend(self.water, other.water, share),
+            rain: blend(self.rain, other.rain, share),
             tyres,
         }
     }

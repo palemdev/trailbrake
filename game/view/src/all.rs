@@ -23,6 +23,7 @@ mod mirror;
 mod others;
 mod place;
 mod pose;
+mod rain;
 mod scenery;
 mod screens;
 mod shadows;
@@ -59,11 +60,11 @@ pub use light::Pools;
 pub use headset::{screen_of, Fit, Head, Sway, PANE};
 pub use others::Other;
 pub use tread::with_tread;
-pub use water::Puddle;
+pub use water::{water_under, Puddle};
 pub use screens::{Middle, Monitors};
 pub use shot::{in_window, Shot};
 pub use woods::{Kind, Tree, Woods, DISTANCES};
-use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather};
+use tb_types::{Camera, CarInfo, Draw, Headset, LineVertex, Mesh, Mirror, Plane, Quality, Road, Segment, Shape, Side, Snapshot, Weather, DT};
 
 /// Around a big screen.
 const DARK: [f32; 4] = [0.004, 0.005, 0.007, 1.0];
@@ -71,7 +72,7 @@ const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 /// The shapes that the caller has to upload, besides those of the cars and the scenery.
 pub fn world() -> World<Shape> {
-    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land(), puff: traces::puff(), mark: traces::mark(), dash: dashes::shape() }
+    World { ground: ground::shape(), cone: landmarks::shape(), sky: sky::sky(), land: sky::land(), puff: traces::puff(), mark: traces::mark(), rain: rain::shape(), dash: dashes::shape() }
 }
 
 /// What a picture shows whatever the car and the track are.
@@ -87,6 +88,8 @@ pub struct World<T> {
     /// A piece of smoke, and one of a mark on the road.
     pub puff: T,
     pub mark: T,
+    /// Drops that fall round the camera.
+    pub rain: T,
     /// Of the racing line, whose colour is the tint's.
     pub dash: T,
 }
@@ -101,6 +104,7 @@ impl<T> World<T> {
             land: change(self.land)?,
             puff: change(self.puff)?,
             mark: change(self.mark)?,
+            rain: change(self.rain)?,
             dash: change(self.dash)?,
         })
     }
@@ -230,6 +234,9 @@ pub struct Viewer {
     /// The epoch that it is of, and where the car was on the road.
     near: Option<(u64, Segment)>,
     day: Day,
+    weather: Weather,
+    /// Of the picture, in s of the simulation.
+    time: f64,
     puddles: Vec<Puddle>,
     pools: Option<Pools>,
 }
@@ -272,6 +279,8 @@ impl Viewer {
             footing: None,
             near: None,
             day: day::at(day::AFTERNOON, Weather::Dry),
+            weather: Weather::Dry,
+            time: 0.0,
             puddles: Vec::new(),
             pools: None,
         }
@@ -292,6 +301,7 @@ impl Viewer {
     /// The time of day from now on, from 0 to 24, and the weather. It is a dry afternoon at first.
     pub fn set_sky(&mut self, hour: f64, weather: Weather) {
         self.day = day::at(hour, weather);
+        self.weather = weather;
     }
 
     /// The water that stands on the scenery's road in this weather, from now on. There is none at first.
@@ -464,6 +474,8 @@ impl Viewer {
         size: (u32, u32),
     ) -> Picture {
         let pose = pose_between(previous, latest, share);
+        let before = if previous.epoch == latest.epoch { previous.tick.min(latest.tick) } else { latest.tick };
+        self.time = (latest.tick as f64 - (latest.tick - before) as f64 * (1.0 - clamp(share, 0.0, 1.0))) * DT;
         if self.scenery.is_empty() {
             self.paint(&Plane::FLAT, &pose, latest, share, frame_time, size)
         } else {
@@ -673,6 +685,12 @@ impl Viewer {
     fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], views: &Views) {
         let eye = views.eye.position;
         let mut puffs = traces::puffs(&self.puffs, self.world.puff, views);
+        if self.weather.is_wet() {
+            let own = (!self.is_absent).then(|| rain::lamp(self.world.puff, &pose.body, self.shapes.places.rain_light, 0, eye));
+            puffs.extend(own.flatten());
+            others::rain_lamps(&mut puffs, self.world.puff, self.other_shapes.places.rain_light, others, eye);
+            puffs.sort_by(|a, b| b.0.total_cmp(&a.0));
+        }
         // The ghost and the car's own glass, each with its distance.
         let mut pieces = Vec::with_capacity(2);
         if let Some(Ghost { car, solid }) = &self.ghost {
@@ -682,21 +700,27 @@ impl Viewer {
                 let look = Look { flags: Draw::GHOST, small: Draw::GHOST, driver: Draw::GHOST, tint, livery: self.livery, is_far: false, rim: None, has_tail_lamps: self.has_tail_lamps() };
                 let mut ghost = Vec::new();
                 car::draws(&mut ghost, &self.shapes, &[Drawn { pose: &place, latest: car, look }], eye);
-                pieces.push(((place.body.position - eye).length(), ghost));
+                pieces.push(((place.body.position - eye).length(), ghost, false));
             }
         }
         let mut glass = Vec::new();
         if !self.is_absent {
             car::glass(&mut glass, &self.shapes, pose, 0, eye);
         }
-        pieces.push(((pose.body.position - eye).length(), glass));
-        pieces.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+        pieces.push(((pose.body.position - eye).length(), glass, true));
+        pieces.sort_by(|(a, ..), (b, ..)| b.total_cmp(a));
         // The others go from the furthest to the nearest, too.
         let mut rest = others;
-        for (distance, mut piece) in pieces {
+        for (distance, mut piece, is_own) in pieces {
             let count = rest.iter().position(|other| other.distance < distance).unwrap_or(rest.len());
             others::see_through_draws(draws, &self.other_shapes, &rest[..count], self.has_tail_lamps(), eye, &mut puffs);
             traces::beyond(&mut puffs, distance, draws);
+            if is_own && self.weather == Weather::Rain && !self.scenery.is_empty() {
+                let stands = self.tripod.is_none() && matches!(self.shot, Some(Shot::Still { .. } | Shot::Beside { .. }));
+                let velocity = if stands { math::ZERO } else { pose.body.velocity };
+                // It falls outside of the car's own windows.
+                rain::draws(draws, self.world.rain, &views.eye, velocity, self.time);
+            }
             draws.append(&mut piece);
             rest = &rest[count..];
         }

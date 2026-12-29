@@ -325,7 +325,7 @@ The pictures are in `~/.local/share/trailbrake-rain/out`: `sheet1.jpg` compares 
 
 ## 8. Decisions
 
-The owner decided 1 to 3 as recommended on 2026-12-28. The others stand as recommended unless the owner says otherwise, and each is asked again before its step.
+The owner decided 1 to 3 as recommended on 2026-12-28, and 4 and 5 on 2026-12-29. The others stand as recommended unless the owner says otherwise, and each is asked again before its step.
 
 | | Recommended | Instead | Needed for |
 |---|---|---|---|

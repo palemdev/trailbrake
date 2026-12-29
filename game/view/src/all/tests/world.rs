@@ -344,6 +344,7 @@ fn goes_by_the_places_of_the_shapes() {
         bonnet_camera: vec3(0.9, 0.0, 0.4),
         steering_wheel: vec3(0.5, -0.3, 0.3),
         steering_axis: axis,
+        rain_light: ZERO,
         display: None,
     };
     let mut viewer = Viewer::new(&car, shapes, WORLD);

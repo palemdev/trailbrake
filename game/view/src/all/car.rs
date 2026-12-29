@@ -75,6 +75,8 @@ pub struct Places {
     pub steering_wheel: Vec3,
     /// The steering wheel turns about this. It has length 1 and points away from the driver.
     pub steering_axis: Vec3,
+    /// Of the red light on a wet road. `CarShapes::new` finds it.
+    pub rain_light: Vec3,
     /// Not every car has one.
     pub display: Option<Display>,
 }
@@ -85,6 +87,16 @@ pub struct CarShapes<T> {
     /// More than one may be of the same part.
     pub pieces: Vec<(Part, T)>,
     pub places: Places,
+}
+
+impl CarShapes<Shape> {
+    /// Finds the place of the light at the back by the shapes.
+    pub fn new(pieces: Vec<(Part, Shape)>, places: Places) -> CarShapes<Shape> {
+        let lamps = pieces.iter().find(|(part, _)| *part == Part::Lamps { are_lit: true });
+        let body = pieces.iter().filter(|(part, _)| matches!(part, Part::Body | Part::Livery(_))).map(|(_, shape)| shape);
+        let rain_light = lamps.map_or(places.rain_light, |(_, lamps)| super::rain::place_of_lamp(lamps, body));
+        CarShapes { pieces, places: Places { rain_light, ..places } }
+    }
 }
 
 /// Takes the paint of this colour out of the body and the driver, in white, so that each car can have its own.
@@ -158,6 +170,7 @@ pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
             bonnet_camera: from_ground(vec3(car.front.position - 0.42, 0.0, 1.0)),
             steering_wheel: cabin::wheel_place(car) + vec3(ahead, 0.0, 0.0),
             steering_axis: cabin::wheel_lean().rotate(FORWARD),
+            rain_light: math::ZERO,
             display: None,
         },
     };
@@ -169,7 +182,8 @@ pub fn generated(car: &CarInfo) -> CarShapes<Shape> {
             }
         }
     }
-    split(shapes, body::livery())
+    let CarShapes { pieces, places } = split(shapes, body::livery());
+    CarShapes::new(pieces, places)
 }
 
 /// The same lamps while they shine.

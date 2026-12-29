@@ -1,7 +1,9 @@
 //! What the picture of a wet road takes from the simulation, and rain tyres.
 
 use super::*;
-use tb_types::Vertex;
+use tb_types::{Vertex, Weather};
+
+use super::others::{at, stage};
 
 #[test]
 fn the_nearest_pools_come_first() {
@@ -28,4 +30,95 @@ fn only_racing_tyres_have_a_tread_and_it_goes_evenly_around() {
         widest = widest.max(places.iter().fold(0.0, |most, a| places.iter().fold(most, |most, b| most.max((a - b).abs()))));
     }
     assert!(widest > 0.5 && widest < 3.0, "{widest}");
+}
+
+/// Spray and the hiss of the tyres go by it, as the wheels' grip goes by the track's own.
+#[test]
+fn a_car_in_a_pool_is_in_deeper_water() {
+    let pool = Puddle { middle: ZERO, on_road: [500.0, -1.0, 8.0, 1.5], depth: 2.0 };
+    let under = |weather: Weather, distance: f64, offset: f64| {
+        water_under(weather, &[pool], &Snapshot { place: Some(tb_types::TrackPoint { distance, offset }), ..at_rest() })
+    };
+    assert!(under(Weather::Rain, 500.0, -1.0) == 2.5 && under(Weather::Rain, 509.0, -1.0) == 0.5 && under(Weather::Rain, 500.0, 0.6) == 0.5);
+    let edge = under(Weather::Rain, 504.0, -1.0);
+    assert!(edge > 1.5 && edge < 1.7, "{edge}");
+    assert!(under(Weather::Dry, 500.0, -1.0) == 0.0 && water_under(Weather::Damp, &[pool], &at_rest()) == 0.1);
+}
+
+/// The middles of all drops that a picture shows, from the eye, and the way that they go.
+fn drops(picture: &Picture) -> Vec<(Vec3, Vec3)> {
+    let shape = world().rain;
+    let mut all = Vec::new();
+    for draw in picture.draws.iter().filter(|draw| draw.mesh == WORLD.rain) {
+        let to = |[x, y, z]: [f32; 3]| {
+            let part = |row: usize| (0..3).map(|i| draw.transform[4 * i + row] as f64 * [x, y, z][i] as f64).sum::<f64>() + draw.transform[12 + row] as f64;
+            vec3(part(0), part(1), part(2))
+        };
+        for corners in shape.vertices.chunks_exact(4) {
+            let [a, b, c, d] = [0, 1, 2, 3].map(|i| to(corners[i].position));
+            all.push(((a + b + c + d) * 0.25, d - a));
+        }
+    }
+    all
+}
+
+/// However fast the car goes: none in a closed cabin, none before the eyes of whoever wears a headset.
+#[test]
+fn no_drop_falls_near_the_eye() {
+    let (mut viewer, own) = stage();
+    viewer.set_sky(15.0, Weather::Rain);
+    viewer.next_angle();
+    for speed in [0.0, 3.0, 9.0, 25.0, 80.0] {
+        let mut now = own;
+        now.body.velocity = vec3(speed, 0.0, 0.0);
+        let drops = drops(&look(&mut viewer, &now, 0.0));
+        assert!(drops.len() > 10_000);
+        for (middle, way) in &drops {
+            // The whole line, and not only its middle.
+            assert!((*middle - *way * 0.5).length() > 1.7 && (*middle + *way * 0.5).length() > 1.7, "{speed}: {middle:?}");
+            // From the eyes of a GT3 car's driver to its doors, its roof and floor, and as far ahead and back as the cabin goes.
+            let Vec3 { x, y, z } = *middle;
+            assert!(!(x.abs() < 1.2 && y > -0.6 && y < 1.35 && z > -0.9 && z < 0.3), "{speed}: {middle:?}");
+        }
+        // They come towards the car, and all around it there are some.
+        let way = drops[0].1.normalized_or(UP);
+        assert!((way - vec3(-speed, 0.0, -9.0).normalized_or(UP)).length() < 1e-3);
+        for side in [vec3(1.0, 0.0, 0.0), vec3(-1.0, 0.0, 0.0), LEFT, -LEFT] {
+            assert!(drops.iter().filter(|(middle, _)| middle.dot(side) > 2.0 && middle.length() < 12.0).count() > 100);
+        }
+    }
+}
+
+#[test]
+fn it_rains_only_in_the_rain_and_goes_by_the_time_of_the_drive() {
+    let (mut viewer, own) = stage();
+    for (weather, count) in [(Weather::Dry, 0), (Weather::Damp, 0), (Weather::Rain, 3)] {
+        viewer.set_sky(15.0, weather);
+        let picture = look(&mut viewer, &own, FRAME);
+        assert!(picture.draws.iter().filter(|draw| draw.mesh == WORLD.rain).count() == count);
+    }
+    // In a pause they hang in the air, and a tick later they are further down.
+    let first = |viewer: &mut Viewer, now: &Snapshot| drops(&look(viewer, now, FRAME))[20_000].0;
+    let (before, again) = (first(&mut viewer, &own), first(&mut viewer, &own));
+    let later = first(&mut viewer, &Snapshot { tick: own.tick + 10, ..own });
+    assert!(before == again && (before.z - later.z - 0.09).abs() < 1e-4, "{before:?} {later:?}");
+}
+
+/// One sees it from behind, on a wet road, and not on a ghost.
+#[test]
+fn the_light_at_the_back_shines_on_a_wet_road() {
+    let (mut viewer, own) = stage();
+    let lamps = |viewer: &mut Viewer| {
+        let picture = look(viewer, &own, FRAME);
+        picture.draws.iter().filter(|draw| draw.mesh == WORLD.puff && draw.tint[0] == 5.0).count()
+    };
+    viewer.set_others([at(&own, 20.0, 1.0), Other { solid: 0.5, ..at(&own, 30.0, 0.0) }]);
+    for (weather, count) in [(Weather::Dry, 0), (Weather::Damp, 2), (Weather::Rain, 2)] {
+        viewer.set_sky(15.0, weather);
+        // The own one, and that of the solid one ahead.
+        let shown = lamps(&mut viewer);
+        assert!(shown == count, "{weather:?}: {shown}");
+    }
+    viewer.set_absent(true);
+    assert!(lamps(&mut viewer) == 1);
 }

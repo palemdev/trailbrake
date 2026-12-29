@@ -55,7 +55,24 @@ void main() {
         return;
     }
     if (KIND == 2 && material == TB_MATERIAL_GLOW) {
-        // A piece of smoke or dust: `colour` has its kind, a number of its own and the height of the ground.
+        if (colour.r > 4.5) {
+            // The red light at the back of a car, and round it what the wet air throws back.
+            float away = length(on_sheet), lamp = 1.0 - smoothstep(0.10, 0.15, away), halo = square(max(1.0 - away, 0.0));
+            float shown = solid * exp(-far * frame.sun.w);
+            out_colour = vec4(display(vec3(1.0, 0.045, 0.03)) * (lamp + 0.45 * halo) * shown, lamp * shown);
+            return;
+        }
+        if (colour.r > 3.5) {
+            // A drop of rain, as a line that is lit from all around.
+            float line = solid * (1.0 - square(on_sheet.x)) * (1.0 - square(on_sheet.y));
+            vec3 light = 0.9 * around(vec3(0.0, 0.0, 1.0));
+            if (IS_DARK) {
+                light += lamplight_in_smoke(place);
+            }
+            out_colour = vec4(display(light) * line, line);
+            return;
+        }
+        // A piece of smoke, dust or spray: `colour` has its kind, a number of its own and the height of the ground.
         float round_it = length(on_sheet);
         if (round_it >= 1.0) {
             out_colour = vec4(0.0);
@@ -72,7 +89,7 @@ void main() {
         }
         vec3 right = normalize(cross(direction, vec3(0.0, 0.0, 1.0)));
         vec3 out_of = normalize(right * on_sheet.x + cross(right, direction) * on_sheet.y - direction * 0.7);
-        vec3 own = colour.r < 0.5 ? vec3(0.62) : colour.r < 1.5 ? vec3(0.30, 0.24, 0.15) : vec3(0.52, 0.47, 0.38);
+        vec3 own = colour.r < 0.5 ? vec3(0.62) : colour.r < 1.5 ? vec3(0.30, 0.24, 0.15) : colour.r < 2.5 ? vec3(0.52, 0.47, 0.38) : vec3(0.85);
         vec3 light = own * (frame.sunlight.rgb * (0.30 + 0.25 * dot(out_of, frame.sun.xyz)) + around(out_of));
         if (IS_DARK && cover > 0.01) {
             light += by_lamp(own) * lamplight_in_smoke(place);

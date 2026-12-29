@@ -105,7 +105,7 @@ fn first_track(options: &mut Options, opened: &mut Opened) -> Result<Option<load
 
 fn track_of(options: &Options) -> Result<Option<loading::Begun>, String> {
     match &options.track {
-        Some(path) => Ok(Some(loading::start(path, &options.images)?)),
+        Some(path) => Ok(Some(loading::start(path, &options.cars, &options.images)?)),
         None => Ok(None),
     }
 }

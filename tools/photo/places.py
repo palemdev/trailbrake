@@ -128,7 +128,7 @@ deep = depth[cell_of(spots)]
 spots = spots[(deep > 0) & (deep < ROWS) & (rng.random(len(spots)) < 0.93)]
 kind = sort_of(spots)
 # Broad crowns need more room.
-stays = ~np.isin(kind, BROAD) | (rng.random(len(spots)) < 0.68)
+stays = ~np.isin(kind, BROAD) | (rng.random(len(spots)) < 0.58)
 spots, kind = spots[stays], kind[stays]
 deep = depth[cell_of(spots)]
 size = np.where(np.isin(kind, BROAD), rng.uniform(0.9, 1.35, len(spots)), rng.uniform(0.75, 1.3, len(spots))) * np.where(deep < 5, 0.86, 1)
@@ -138,8 +138,8 @@ trees = rows(kind, spots, size)
 spots = scattered(3.1)
 deep = depth[cell_of(spots)]
 spots = spots[(deep > -3.5) & (deep < 6) & (rng.random(len(spots)) < 0.33)]
-kind = rng.choice(BROAD * 3 + FIRS, len(spots))
-edge = rows(kind, spots, np.where(np.isin(kind, BROAD), rng.uniform(0.2, 0.55, len(spots)), rng.uniform(0.22, 0.5, len(spots))))
+kind = rng.choice(BROAD + FIRS * 2 + SHRUBS * 6, len(spots))
+edge = rows(kind, spots, np.select([np.isin(kind, BROAD), np.isin(kind, FIRS)], [rng.uniform(0.40, 0.65, len(spots)), rng.uniform(0.22, 0.5, len(spots))], rng.uniform(1.3, 2.3, len(spots))))
 
 # ---- Walls, along the line where the forest is so deep
 

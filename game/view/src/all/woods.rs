@@ -171,7 +171,7 @@ impl Detail {
             Quality::Medium | Quality::High | Quality::Photo => {
                 let fine_maps = Draw::MAPS[0] | Draw::MAPS[1];
                 // Those from scans have ten times as many triangles.
-                let further = if quality == Quality::Photo { 1.9 } else { 1.0 };
+                let further = if quality == Quality::Photo { 2.0 } else { 1.0 };
                 Detail { further, nearest: [0.25, 0.45], has_undergrowth: true, fine_maps }
             },
         }

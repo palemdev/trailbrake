@@ -188,7 +188,9 @@ vec3 hazy(vec3 direction) {
 vec3 around(vec3 normal) {
 #ifdef PHOTO
     if (has_photo()) {
-        return photographed(normal, 1.0);
+        vec3 seen = photographed(normal, 1.0);
+        // In the photograph there is a meadow below. Here most of it is road and concrete, whose light is grey.
+        return mix(seen, dot(seen, vec3(0.30, 0.59, 0.11)) * vec3(1.02, 1.0, 0.95), 0.75 * smoothstep(0.1, 0.9, -normal.z));
     }
 #endif
     return mix(frame.from_below.rgb, frame.from_above.rgb, 0.5 + 0.5 * normal.z);

@@ -324,11 +324,12 @@ impl Painter {
         &mut self.own.viewer
     }
 
-    /// The display that has the notices, whoever's car is in the picture.
+    /// The picture of a review, which shows where the time went.
     pub fn sketch(&self, sketch: &Sketch, place: Area, size: (u32, u32)) -> Vec<Quad> {
         self.own.hud.sketch(sketch, place, size)
     }
 
+    /// The display that has the notices, whoever's car is in the picture.
     pub fn hud(&mut self) -> &mut Hud {
         &mut self.own.hud
     }

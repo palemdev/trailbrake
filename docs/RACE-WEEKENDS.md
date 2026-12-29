@@ -207,7 +207,7 @@ The rules are in `game/weekend`, the page in `game/src/screens/weekend.rs`, and 
 The phase is in `net/host/src/all/phases.rs`, and `net/host/src/all/tests/qualifying.rs` has its tests.
 
 - **"Ready" from practice would have ended qualifying at once,** since packets on their way still said it, and so did the game until its next picture. Now it counts only for the phase that a game has heard of.
-- **A lost connection would have cost the lap,** since outside of races a silent player loses the place after 5 s. The server now keeps lap and setup until the race begins.
+- **A lost connection would have cost the lap,** since outside of races a silent player loses the place after 5 s. The server now keeps lap and setup until the race begins. For a minute, whoever is lost also counts as present. The review found that otherwise a gap of 5 s among two players, or of one against the computer, threw all of qualifying away.
 - **It waits only for laps that can still count:** valid ones that had begun in time, of players who haven't pressed "Ready". So somebody who stands in the grass holds up nobody.
 - **The players see it:** what qualifying is until their first lap begins, the time left in the table, and after that whether their lap still counts.
 - **Broadcasters** see it as they see practice, with the time left. Its best sectors begin afresh.
@@ -220,7 +220,7 @@ The phase is in `net/host/src/all/phases.rs`, and `net/host/src/all/tests/qualif
 | Unit tests in `game/content`, with two opponents on a short track | Times that differ between two runs, the same laps for the same share, or a slow first lap that counts | 4.6 s with the others of that package |
 | `game/check.sh weekend`, on a ring of 214 m and as fast as it can | A lap that never reaches the table, opponents who are others in the race than in qualifying, a race with the old grid. A script drives a valid lap in qualifying and then the start of the race. The check compares the grid with the table and plays the recording. | 6 s |
 | Some key presses in the same part, with one opponent | Buttons that lead nowhere. It begins a weekend on its page, ends practice and then qualifying without a lap, and starts last. The opponent's times in both have to differ. | 13 s |
-| Step 4: six tests of the phase in `net/host`, and one of "Ready" in `game/session` | A phase that never ends, a lap of practice or of the countdown that sets the grid, cars that touch, a lap lost with the connection. Seven planted mistakes were all noticed. | 26 s of computing in all, spread over the shards of that test |
+| Step 4: ten tests of the phase in `net/host`, and one of "Ready" in `game/session` | A phase that never ends, a lap of practice or of the countdown that sets the grid, cars that touch, a lap lost with the connection. TWELVE | 26 s of computing in all, spread over the shards of that test |
 | `server/check.sh`, with qualifying on both servers | That it comes about over real UDP too | No longer than before |
 
 Each gets its mistake planted once. The fast check needs an option of the game, such as `--weekend`, with which a script goes on from qualifying to the race by itself, since scripts open no pages. The whole of `game/check.sh` takes at most 5 s longer, as "What step 2 found" says.

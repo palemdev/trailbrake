@@ -153,7 +153,7 @@ pub struct Host {
     since: u64,
     /// The first version of the board that tells of this phase. Who has an older one was ready for the phase before.
     told_from: u32,
-    /// Best laps of qualifying whose drivers have lost the connection, for when they come back before the race.
+    /// Those who have lost the connection in qualifying or since, for when they come back before the race.
     kept: Vec<KeptLap>,
     /// By place, as all that follow. In a race and its results, the computer's drivers have places too.
     players: Vec<Option<Player>>,

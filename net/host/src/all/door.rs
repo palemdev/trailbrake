@@ -204,14 +204,14 @@ impl Host {
         if self.players[place].is_some() {
             self.send_home(place);
         }
-        let kept = self.kept.iter().position(|kept| old != 0 && kept.connection == old).map(|i| self.kept.swap_remove(i));
+        let kept = self.kept.iter().position(|kept| old != 0 && kept.connections.contains(&old)).map(|i| self.kept.swap_remove(i));
         let setup = self.fitted(kept.as_ref().map_or(setup, |kept| &kept.setup));
         self.cars[place] = self.world.garage.car_with(&setup);
         let connection = self.keys.connection();
         let livery = self.free_livery(livery);
         let mut player = Player::new(from, connection, number, name.clone(), setup.values, &self.world, self.now);
         if let Some(kept) = kept {
-            (player.best, player.best_sectors) = (kept.best, kept.sectors);
+            (player.best, player.best_sectors, player.came_with) = (kept.best, kept.sectors, old);
         }
         self.players[place] = Some(Player { livery, ..player });
         self.has_entered(&from);
@@ -302,6 +302,7 @@ impl Host {
         let Play { epoch, board, wants_exact, is_ready, wish, inputs, .. } = play;
         player.heard = now;
         player.has_driven = true;
+        player.came_with = 0;
         player.board = board;
         player.wants_exact |= wants_exact;
         // What was sent before the game knew of this phase is about the one before it.

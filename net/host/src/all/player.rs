@@ -31,9 +31,12 @@ impl Rate {
     }
 }
 
-/// Of somebody whose connection was lost, which had this number.
+/// Of somebody whose connection was lost in qualifying or in the countdown after it.
 pub(super) struct KeptLap {
-    pub(super) connection: u64,
+    /// Its number, and the one before it if they may not have heard of a new one. 0 is none.
+    pub(super) connections: [u64; 2],
+    /// By the clock, in microseconds.
+    pub(super) lost_at: u64,
     /// They drive on with it, since setups are fixed.
     pub(super) setup: Values,
     pub(super) best: Option<u64>,
@@ -43,6 +46,8 @@ pub(super) struct KeptLap {
 pub(super) struct Player {
     pub(super) address: Address,
     pub(super) connection: u64,
+    /// The number that they came back with, until something comes from the new connection. 0 is none.
+    pub(super) came_with: u64,
     /// From the hello, by which a repeated wish to join is known.
     pub(super) number: u64,
     pub(super) name: String,
@@ -109,6 +114,7 @@ impl Player {
         Player {
             address,
             connection,
+            came_with: 0,
             number,
             name,
             livery: 0,

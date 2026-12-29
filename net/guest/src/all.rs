@@ -367,7 +367,7 @@ impl Guest {
         self.next_setup = Some((last.wrapping_add(1), setup));
     }
 
-    /// Whether the race may begin before the practice is over.
+    /// Whether what comes next, qualifying or the race, may begin before the time is up.
     pub fn set_ready(&mut self, is_ready: bool) {
         self.is_ready = is_ready;
     }

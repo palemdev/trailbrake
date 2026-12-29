@@ -84,7 +84,7 @@ pub(super) fn pause(game: &Game, is_sudden: bool) -> Page {
     let has_qualifying = game.online().and_then(|now| now.board.as_ref()).is_some_and(|board| board.has_qualifying);
     let (ready, help) = match (is_qualifying, has_qualifying, game.is_ready()) {
         (true, _, true) => ("I'm not ready", "The race waits for the end of qualifying then."),
-        (true, _, false) => ("I'm ready to race", "The race begins once everybody is ready, or when qualifying is over."),
+        (true, _, false) => ("I'm ready to race", "The race begins once everybody is ready, or when qualifying is over. Nobody waits for your lap then."),
         (false, true, true) => ("I'm not ready", "Qualifying waits for the end of the practice then."),
         (false, true, false) => ("I'm ready for qualifying", "It begins once everybody is ready, or when the practice is over."),
         (false, false, true) => ("I'm not ready", "The race waits for the end of the practice then."),

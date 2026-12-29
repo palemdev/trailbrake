@@ -154,11 +154,11 @@ An Away place counts as taken. If a player comes back while the old connection s
 
 - **Without a Present or Away player,** each phase becomes Empty. If only one is left during a race, that one drives on to the end.
 - **If all are Away,** the race goes on until their 60 s are over.
-- **With one player whose time is up,** practice goes on, and the countdown begins when a second one comes.
+- **With one player whose time is up,** practice goes on, and qualifying or the countdown begins when a second one comes.
 - **With `practice_minutes = 0`** there are no races, also if all are ready.
 - **With qualifying,** laps that end in the countdown, or begin after the time is up, count for nothing.
 - **"Ready" is for one phase.** The server takes it only from a game that has the board of the present phase. Otherwise a late packet from practice would end qualifying at once.
-- **Who falls silent in qualifying or the countdown** loses the place as in practice. But the server keeps their best lap and setup until the race begins, for whoever comes back with the old connection number.
+- **Who falls silent in qualifying or the countdown** loses the place as in practice. But the server keeps their best lap and setup until the race begins, for whoever comes back with the old connection number. For a minute they also count as present, so that a race of two doesn't fall back to practice at once. The countdown then waits for them.
 - **All these times count in ticks,** except those of a silent connection, which go by the clock.
 
 **Within a tick** the order is: leave, join, setup, put back, each by the number of the place. Then come the inputs, the step, and the change of phase.

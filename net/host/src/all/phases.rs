@@ -9,6 +9,9 @@
 //! | Race | Results, once it is over for all, 60 s after the first has finished, or at the latest after 5 minutes for each lap |
 //! | Results, 30 s | Practice |
 //!
+//! In qualifying and the countdown after it, those who have lost the connection within the last minute still count, and the
+//! race waits for them if it needs them. So a short gap costs nobody their lap.
+//!
 //! Enough are two, or one if the computer's drivers fill the grid. Those have places from the start of a race to the end
 //! of its results. Their cars leave the road with the race. A player who comes in between and finds no free place gets
 //! that of the last one of them.
@@ -35,7 +38,7 @@ const LAST_LAPS: u64 = 180_000;
 /// In microseconds: without a packet for so long, a connection counts as gone, and a place in a race is given up.
 pub(super) const SILENCE: u64 = 5_000_000;
 const PATIENCE: u64 = 60_000_000;
-/// Laps of so many who have lost the connection.
+/// So many who have lost the connection.
 const MOST_KEPT: usize = 2 * wire::MOST_PLAYERS;
 
 impl Host {
@@ -114,8 +117,22 @@ impl Host {
         if self.opponents().is_some() { 1 } else { 2 }
     }
 
+    pub(super) fn has_grid(&self) -> bool {
+        self.phase == Phase::Qualifying || (self.phase == Phase::Countdown && self.has_qualifying())
+    }
+
+    /// So many have lost the connection only just now and may come back, or are back and haven't sent an input yet.
+    fn missing(&self) -> usize {
+        if !self.has_grid() {
+            return 0;
+        }
+        let returning = self.people().filter(|player| player.stage == Stage::Accepted && player.came_with != 0).count();
+        self.kept.iter().filter(|kept| self.now - kept.lost_at < PATIENCE).count() + returning
+    }
+
     pub(super) fn change_phase(&mut self) {
-        if self.player_count() == 0 {
+        let missing = self.missing();
+        if self.player_count() + missing == 0 {
             return self.enter(Phase::Empty);
         }
         let (present, away) = (self.count(Stage::Present), self.count(Stage::Away));
@@ -132,16 +149,16 @@ impl Host {
                 let ends = self.last_begin();
                 let is_waiting = |player: &Player| !player.is_ready && player.is_on_a_lap_of(ends);
                 let is_over = is_up && (self.tick >= ends + LAST_LAPS || !self.people().any(is_waiting));
-                if present < self.enough() {
+                if present + missing < self.enough() {
                     self.enter(Phase::Practice);
-                } else if are_ready || is_over {
+                } else if (are_ready && present >= self.enough()) || is_over {
                     self.enter(Phase::Countdown);
                 }
             }
             Phase::Countdown => {
-                if present < self.enough() {
+                if present + missing < self.enough() {
                     self.enter(Phase::Practice);
-                } else if is_up {
+                } else if is_up && present >= self.enough() {
                     self.begin_race();
                 }
             }
@@ -387,7 +404,7 @@ impl Host {
                 }
             }
         }
-        if self.phase != Phase::Empty && self.player_count() == 0 {
+        if self.phase != Phase::Empty && self.player_count() + self.missing() == 0 {
             self.enter(Phase::Empty);
         }
     }
@@ -395,12 +412,20 @@ impl Host {
     /// The place is free. A car of a race is out. Who has only lost the connection still has their lap of qualifying.
     pub(super) fn remove(&mut self, place: usize, why: Leaving) {
         if let Some(player) = self.players[place].take() {
-            let has_grid = self.phase == Phase::Qualifying || (self.phase == Phase::Countdown && self.has_qualifying());
-            if has_grid && why == Leaving::Silent && player.best.is_some() {
+            let has_been_here = player.stage == Stage::Present || player.came_with != 0;
+            if self.has_grid() && why == Leaving::Silent && has_been_here {
                 if self.kept.len() == MOST_KEPT {
-                    self.kept.remove(0);
+                    // Rather one who has no lap to lose.
+                    let i = self.kept.iter().position(|kept| kept.best.is_none()).unwrap_or(0);
+                    self.kept.remove(i);
                 }
-                self.kept.push(KeptLap { connection: player.connection, setup: player.setup, best: player.best, sectors: player.best_sectors });
+                self.kept.push(KeptLap {
+                    connections: [player.connection, player.came_with],
+                    lost_at: self.now,
+                    setup: player.setup,
+                    best: player.best,
+                    sectors: player.best_sectors,
+                });
             }
             self.notes.push(Note::Left { place, name: player.name, why });
         }

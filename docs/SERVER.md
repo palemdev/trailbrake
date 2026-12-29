@@ -47,8 +47,8 @@ Everybody drives freely at first. The race begins after `practice_minutes`, or a
 
 - After practice everybody goes to the start, and the times begin again. The best valid lap of qualifying decides where one starts, and who has none stands behind those with one.
 - All drive as many laps as they like. Nobody can hit another car or get a tow, and the setup can't be changed.
-- Laps that have begun when the time is up still count. The server waits for them for up to three minutes. If all press "I'm ready to race", it ends at once.
-- Who loses the connection and comes back before the race keeps their best lap.
+- Laps that have begun when the time is up still count. The server waits for them for up to three minutes, but not for those who have pressed "I'm ready to race". If all press "I'm ready to race", it ends at once.
+- Who loses the connection and comes back before the race keeps their best lap. If there are too few for a race without them, qualifying or the countdown waits for up to a minute, and then practice begins again.
 - The computer's drivers have no part in it and start behind the players.
 - **An older server stops at this line.** Take it out before you go back to one.
 

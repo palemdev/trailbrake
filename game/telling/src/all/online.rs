@@ -145,7 +145,11 @@ fn qualifying(board: &Board, own: &Entry, tick: u64) -> Option<String> {
         return is_new.then(|| String::from("Qualifying: your best lap decides where you start"));
     }
     let counts = matches!(own.drive, Drive::Timed { since, is_valid: true, .. } if since <= ends);
-    Some(String::from(if counts { "The time is up. This lap still counts" } else { "The time is up. The others finish their last laps" }))
+    Some(String::from(match (counts, own.is_ready) {
+        (true, false) => "The time is up. This lap still counts",
+        (true, true) => "The time is up. You are ready, so nobody waits for this lap",
+        _ => "The time is up. The others finish their last laps",
+    }))
 }
 
 /// What only the one who broadcasts has to know.
@@ -364,6 +368,8 @@ pub(super) mod tests {
         let lap = |since: u64, is_valid: bool| Drive::Timed { since, sector: 0, is_valid, is_whole: true };
         board.players[0].drive = lap(63_500, true);
         assert!(told(&board, 1000).is_none() && told(&board, 64_000).unwrap().contains("still counts"));
+        board.players[0].is_ready = true;
+        assert!(told(&board, 64_000).unwrap().contains("nobody waits"));
         for drive in [lap(63_501, true), lap(60_000, false), Drive::Out] {
             board.players[0].drive = drive;
             assert!(told(&board, 64_000).unwrap().contains("The others"));

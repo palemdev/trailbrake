@@ -106,29 +106,106 @@ fn the_countdown_fixes_the_times() {
     assert!(!net.has_note(|note| matches!(note, Note::Lap { is_valid: true, .. })));
 }
 
-/// The lap waits for whoever comes back before the race, with the setup that it was driven with. Who leaves has none.
-#[test]
-fn a_lost_connection_does_not_cost_the_lap() {
-    let mut net = begun(&["Anna", "Berta", "Clara"]);
-    (net.seats[0].hands.speed, net.seats[2].hands.speed) = (1.0, 1.0);
-    net.run_until(55 * SECOND, |net| best(net, 1).is_some());
-    let lap = best(&net, 1);
-    net.seats[1].is_cut = true;
+/// As if they had driven it, which would take a while.
+fn give_lap(net: &mut Net, seat: usize, ticks: u64) {
+    let place = net.place(seat);
+    net.host.players[place].as_mut().unwrap().best = Some(ticks);
+}
+
+fn cut(net: &mut Net, seat: usize) {
+    net.seats[seat].is_cut = true;
     net.run(7 * SECOND);
-    assert!(net.host.player_count() == 2);
+}
+
+fn mend(net: &mut Net, seat: usize) {
+    net.seats[seat].is_cut = false;
+    net.run_until(5 * SECOND, |net| net.drives(seat) && net.player(seat).is_some_and(|player| player.has_driven));
+}
+
+/// Of two, one is gone for a moment, in qualifying and in the countdown. The race waits, and the laps stay, with the
+/// setup that they were driven with.
+#[test]
+fn a_lost_connection_costs_nobody_a_lap() {
+    let mut net = begun(&["Anna", "Berta"]);
+    look_away(&mut net);
+    give_lap(&mut net, 0, 60_000);
+    give_lap(&mut net, 1, 50_000);
+    cut(&mut net, 1);
+    assert!(net.host.phase() == Phase::Qualifying && net.host.player_count() == 1 && best(&net, 0) == Some(60_000));
+    let steady = net.world.garage.presets()[1].values;
+    net.host.kept[0].setup = steady;
+    mend(&mut net, 1);
+    assert!(best(&net, 1) == Some(50_000) && net.player(1).unwrap().setup == steady && net.host.kept.is_empty());
+    net.run(300);
+    make_ready(&mut net);
+    net.run_until(300, |net| net.host.phase() == Phase::Countdown);
+    cut(&mut net, 1);
+    net.run(6 * SECOND);
+    assert!(net.host.phase() == Phase::Countdown && net.host.tick() > net.host.ends().unwrap() && net.host.player_count() == 1);
+    mend(&mut net, 1);
+    assert!(grid(&mut net) == [1, 0]);
+}
+
+/// They come back and are lost again before they have heard their new number, so they ask with the old one.
+#[test]
+fn a_connection_lost_twice_costs_no_lap() {
+    let mut net = begun(&["Anna", "Berta"]);
+    look_away(&mut net);
+    give_lap(&mut net, 1, 50_000);
+    cut(&mut net, 1);
     net.seats[1].is_cut = false;
-    net.run_until(5 * SECOND, |net| net.drives(1) && net.host.player_count() == 3);
-    assert!(net.host.phase() == Phase::Qualifying && best(&net, 1) == lap);
-    // Only once.
-    assert!(net.host.kept.is_empty());
+    net.run_until(5 * SECOND, |net| net.host.player_count() == 2);
+    cut(&mut net, 1);
+    assert!(net.host.player_count() == 1);
+    mend(&mut net, 1);
+    assert!(best(&net, 1) == Some(50_000));
+}
+
+/// Nobody is there for a moment, and then for longer than a minute.
+#[test]
+fn a_server_waits_a_minute_for_the_only_player() {
+    let mut net = Net::with_opponents(Settings { most_players: 3, ..qualifying() });
+    net.join("Anna", CALM);
+    net.run(SECOND);
+    make_ready(&mut net);
+    net.run_until(300, |net| net.host.phase() == Phase::Qualifying);
+    net.run(300);
+    give_lap(&mut net, 0, 60_000);
+    cut(&mut net, 0);
+    assert!(net.host.phase() == Phase::Qualifying && net.host.player_count() == 0);
+    mend(&mut net, 0);
+    assert!(best(&net, 0) == Some(60_000));
+    cut(&mut net, 0);
+    net.run_until(70 * SECOND, |net| net.host.phase() == Phase::Empty);
+}
+
+/// Who leaves on purpose has no lap when somebody comes, and nobody waits for them.
+#[test]
+fn who_leaves_has_no_lap_any_more() {
+    let mut net = begun(&["Anna", "Berta", "Clara"]);
+    give_lap(&mut net, 2, 50_000);
     net.seats[2].guest.leave();
     net.run(300);
-    assert!(net.host.kept.is_empty());
+    assert!(net.host.player_count() == 2 && net.host.kept.is_empty() && net.host.phase() == Phase::Qualifying);
     let late = net.join("Dora", CALM);
     net.run(SECOND);
     assert!(net.drives(late) && best(&net, late).is_none() && net.player(late).unwrap().is_apart);
-    make_ready(&mut net);
-    assert!(grid(&mut net)[0] == net.place(1));
+}
+
+/// Anna is on a lap that counts when the time is up, but she has said that she is ready.
+#[test]
+fn nobody_waits_for_who_is_ready() {
+    let mut net = begun(&["Anna", "Berta"]);
+    look_away(&mut net);
+    (net.seats[0].hands.speed, net.seats[1].hands.speed) = (1.0, -1000.0);
+    net.run(20 * SECOND);
+    net.seats[0].hands.speed = 20.0;
+    let ends = net.host.ends().unwrap();
+    net.run_until(41 * SECOND, |net| net.host.tick() == ends + 1000);
+    assert!(net.host.phase() == Phase::Qualifying);
+    net.seats[0].guest.set_ready(true);
+    net.run(100);
+    assert!(net.host.phase() == Phase::Countdown);
 }
 
 #[test]

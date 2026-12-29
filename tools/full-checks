@@ -56,9 +56,11 @@ state() {
     git rev-parse HEAD
     git status --porcelain
     git diff HEAD | sha256sum
-    # Git names a repository inside this one with a slash at the end. Of that and of links the name or the target is enough.
+    # `git status` names only the folder of untracked files. tools/rbuild copies them with name and mode, so both count.
+    # Of links the target is enough, and of a repository inside this one its folder.
     git ls-files -z --others --exclude-standard | while IFS= read -r -d '' file; do
-        if [ -L "$file" ]; then readlink "$file"; elif [ -f "$file" ]; then sha256sum < "$file"; fi || exit 1
+        stat -c '%A %N' -- "$file"
+        if [ -f "$file" ] && [ ! -L "$file" ]; then sha256sum < "$file"; fi || exit 1
     done
 }
 planned=$(state)

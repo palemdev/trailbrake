@@ -72,8 +72,13 @@ uint8_t srgb(float linear) {
 }
 
 // A copy of `display` in light.glsl, with the numbers written out.
-void image_expect_light(const Image *image, uint32_t x, uint32_t y, float r, float g, float b, int tolerance) {
-    float peak = fmaxf(r, fmaxf(g, b)), light[3] = {r, g, b};
+void light_shown(float light[3]) {
+    const float bright = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
+    const float gain = powf((bright + 0.03f) / 0.23f, 0.22f);
+    for (int i = 0; i < 3; i++) {
+        light[i] = fmaxf(1.1f * light[i] - 0.1f * bright, 0) * gain;
+    }
+    const float peak = fmaxf(light[0], fmaxf(light[1], light[2]));
     if (peak > 0.72f) {
         float shown = 1 - 0.0784f / (peak - 0.44f);
         float pale = 1 - 1 / (0.15f * (peak - shown) + 1);
@@ -81,6 +86,17 @@ void image_expect_light(const Image *image, uint32_t x, uint32_t y, float r, flo
             light[i] = light[i] * shown / peak * (1 - pale) + shown * pale;
         }
     }
+}
+
+float grey_shown(float light) {
+    float grey[3] = {light, light, light};
+    light_shown(grey);
+    return grey[0];
+}
+
+void image_expect_light(const Image *image, uint32_t x, uint32_t y, float r, float g, float b, int tolerance) {
+    float light[3] = {r, g, b};
+    light_shown(light);
     image_expect(image, x, y, srgb(light[0]), srgb(light[1]), srgb(light[2]), tolerance);
 }
 

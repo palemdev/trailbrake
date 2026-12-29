@@ -11,7 +11,7 @@ const WATCH: Id = 101;
 const WEEKEND: Id = 102;
 
 pub(super) fn page(game: &Game) -> Page {
-    let weekend = "Two laps of qualifying decide where you start. The opponents drive theirs too, out of your sight.";
+    let weekend = "Practice for as long as you like, then two laps of qualifying, which decide where you start in the race.";
     let mut items = vec![Item::button(START, "Start the race"), Item::button(WEEKEND, "Start a race weekend").with_help(weekend)];
     items.extend(race_items(&game.settings));
     let help = "The computer's drivers alone, with one more in your place. You choose the car and the camera.";

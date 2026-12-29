@@ -138,11 +138,14 @@ fn each_part_is_open_at_its_time() {
     let race_in = |phase: Phase, fate: Fate| RaceNow::new(phase, 1, 3, PLAYER, &[Standing { number: PLAYER, fate, metres: 0.0, penalty: 0, points: 0 }]);
     let race = |fate: Fate| race_in(Phase::Racing, fate);
     let mut one = weekend(2);
-    assert!(one.next() == Part::Qualifying && one.why_no_qualifying().is_none() && one.why_no_race().is_some());
+    assert!(one.next() == Part::Practice && one.why_no_practice().is_none() && one.why_no_qualifying().is_none() && one.why_no_race().is_some());
     one.take_driven(None);
+    one.begin_practice();
+    one.end_practice();
+    assert!(one.next() == Part::Qualifying && one.why_no_practice().is_none());
     one.begin_qualifying();
     one.end_qualifying();
-    assert!(one.next() == Part::Race && one.why_no_qualifying().is_some() && one.why_no_race().is_none());
+    assert!(one.next() == Part::Race && one.why_no_practice().is_some() && one.why_no_qualifying().is_some() && one.why_no_race().is_none());
     // A race that is left has no result, and one that is over has.
     one.begin_race();
     assert!(one.would_be_missed(Some(&race(Fate::Racing))));
@@ -158,12 +161,57 @@ fn each_part_is_open_at_its_time() {
     assert!(one.start() == Start::AsBefore && one.why_no_qualifying().is_some());
 }
 
+/// It has as many laps as somebody likes, over several drives, and none of them count for the grid.
+#[test]
+fn practice_has_a_table_of_its_own() {
+    let mut one = weekend(1);
+    one.begin_practice();
+    one.hear(&[Note::Jump(Jump::Start), START, lap(95_000, true), START, lap(92_000, true), START, lap(80_000, false), START]);
+    assert!(one.table().unwrap().note == "Lap 4" && !one.is_on_a_lap());
+    one.end_practice();
+    let rows = |one: &Weekend| one.last_part().unwrap().1.into_iter().map(|(_, time)| time).collect::<Vec<String>>();
+    assert!(rows(&one) == ["1:32.000", "Still driving"]);
+    // What the page's car does behind it is none, and nor is a lap that was left.
+    one.hear(&[lap(70_000, true)]);
+    one.begin_practice();
+    one.hear(&[lap(70_000, true), Note::Jump(Jump::Start), START, lap(93_000, true)]);
+    one.end_practice();
+    one.take_driven(Some(vec![times([(99_000, true); 2])]));
+    one.take_practised(Some(vec![times([(90_000, true); 2])]));
+    assert!(one.last_part().unwrap().0 == "Practice" && rows(&one) == ["1:30.000", "1:32.000, +2.000"]);
+    assert!(one.start() == Start::Last && one.grid().unwrap() == [1, 0]);
+    // They stay in the table for whoever comes back, also before a lap has begun.
+    one.begin_practice();
+    let table: Vec<String> = one.table().unwrap().rows.into_iter().map(|row| row.value).collect();
+    assert!(table == ["1:30.000", "1:32.000"]);
+}
+
+/// Their laps of qualifying come first, and those of practice only if somebody sees them.
+#[test]
+fn the_opponents_practise_when_it_is_seen() {
+    let mut one = weekend(1);
+    one.take_driven(None);
+    assert!(!one.wants_practised());
+    let mut one = weekend(1);
+    one.begin_practice();
+    assert!(!one.wants_practised());
+    one.take_driven(None);
+    assert!(one.wants_practised());
+    one.end_practice();
+    assert!(one.wants_practised());
+    one.begin_qualifying();
+    assert!(!one.wants_practised() && !one.is_practice_open());
+    one.end_qualifying();
+    assert!(!one.wants_practised());
+}
+
 /// Each race is another one.
 #[test]
 fn the_seed_decides_all() {
     let (mut one, mut other) = (weekend(3), weekend(3));
     assert!(one.qualifying_seed() == other.qualifying_seed());
     let first = one.race_seed();
+    assert!(one.practice_seed() == other.practice_seed() && one.practice_seed() != one.qualifying_seed());
     assert!(first == other.race_seed() && first != one.race_seed() && first != one.qualifying_seed());
 }
 

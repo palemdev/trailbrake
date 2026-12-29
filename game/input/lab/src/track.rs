@@ -1,13 +1,13 @@
 //! What matters on a track: bends that follow each other, braking into a hairpin, the way out of a corner, kerbs, and
 //! what lies beside the asphalt.
 
-use crate::bench::{pedal, Bench, KMH};
+use crate::bench::{in_this_weather, pedal, throttle_here, Bench, KMH};
 use crate::driver::{moved, Driver};
 use crate::manoeuvres::Loosening;
 use crate::report::{name_of, Report};
-use crate::road::{TestRoad, GRASS, GRAVEL, KERB};
+use crate::road::{weather, TestRoad, GRASS, GRAVEL, KERB};
 use sim::Car;
-use tb_types::{Aids, Source, Surface, DT};
+use tb_types::{Aids, Source, Surface, SurfaceKind, DT};
 
 const SOURCES: [Source; 2] = [Source::Gamepad, Source::Keyboard];
 
@@ -141,10 +141,11 @@ struct Round {
 /// Hard on the brakes, into the turn with them, off them bit by bit, and out once the nose has come round by 150
 /// degrees. The driver steers and brakes by feel and never answers a slide.
 fn round(car: &Car, approach: &Approach) -> Round {
-    let Approach { source, turn_in, least, share, .. } = *approach;
+    let Approach { source, share, .. } = *approach;
+    let [from, turn_in, least] = [approach.from, approach.turn_in, approach.least].map(|kmh| in_this_weather(car, kmh));
     // A key can only be let go sooner, which is what these shares mean there.
     let until = turn_in - (turn_in - least) * share;
-    let mut bench = Bench::on(car, TestRoad::uphill(approach.climb), source, approach.from * KMH, highest_gear(car, approach.from));
+    let mut bench = Bench::on(car, TestRoad::uphill(approach.climb), source, from * KMH, highest_gear(car, from));
     bench.raw.aids = approach.aids;
     // Before the turn, a driver with ABS leaves the slip to it.
     let straight = if source == Source::Keyboard || approach.aids.has_abs { 1.0 } else { pedal(car, 0.9, 0.0) };
@@ -320,7 +321,7 @@ pub fn exit(car: &Car, report: &mut Report) {
     const START: f64 = 2.0;
     report.title("exit: out of a tight left turn in second gear, throttle and steering opened together");
     report.line("  km/h  source    opened over s  tail  rear slip  speed after 3 s km/h");
-    for kmh in [45.0, 55.0] {
+    for kmh in [45.0, 55.0].map(|kmh| in_this_weather(car, kmh)) {
         for source in SOURCES {
             for over in [0.5, 1.0, 1.5] {
                 let mut bench = Bench::in_gear(car, source, kmh * KMH, 2);
@@ -336,7 +337,7 @@ pub fn exit(car: &Car, report: &mut Report) {
                     };
                     steer(&mut bench, hand);
                     let holding = bench.holding(kmh * KMH);
-                    pedals(&mut bench, holding.max(share), 0.0);
+                    pedals(&mut bench, holding.max(share * throttle_here(car, kmh)), 0.0);
                     bench.step();
                     let now = bench.look();
                     if bench.seconds() > START {
@@ -353,6 +354,32 @@ pub fn exit(car: &Car, report: &mut Report) {
     }
 }
 
+/// The same in the wet with traction control, and with the foot or the key all the way down, as one who doesn't think of the
+/// weather drives.
+pub fn floored(car: &Car, report: &mut Report) {
+    const START: f64 = 2.0;
+    report.title("floored: out of a tight left turn in second gear, all of the throttle at once, with traction control");
+    report.line("  km/h  source    tail  speed after 3 s km/h");
+    for kmh in [45.0, 55.0].map(|kmh| in_this_weather(car, kmh)) {
+        for source in SOURCES {
+            let mut bench = Bench::in_gear(car, source, kmh * KMH, 2);
+            bench.raw.aids = Aids { has_abs: false, has_traction_control: true };
+            let mut tail = 0.0_f64;
+            while bench.seconds() < START + 3.0 {
+                let is_out = bench.seconds() > START;
+                steer(&mut bench, if source == Source::Gamepad { 0.7 } else { 1.0 });
+                let throttle = if is_out { 1.0 } else { bench.holding(kmh * KMH) };
+                pedals(&mut bench, throttle, 0.0);
+                bench.step();
+                tail = tail.max(bench.look().tail.abs());
+            }
+            report.line(&format!("{kmh:6.0}  {}  {tail:4.1}  {:20.0}", name_of(source), bench.look().speed / KMH));
+            let label = format!("floored at {kmh:.0} km/h, {}: no slide", name_of(source).trim_end());
+            report.check(!bench.has_fault && tail < 15.0, &label);
+        }
+    }
+}
+
 /// A slide out of a tight turn, and a driver who only knows that a key is down or up: with the throttle that calms the car,
 /// they hold the key against the slide once they see the tail 6 degrees out, and let go once they see it come back.
 pub fn catch(car: &Car, report: &mut Report) {
@@ -364,7 +391,7 @@ pub fn catch(car: &Car, report: &mut Report) {
     let (calming, staying) = if loosening.calm > 0.0 { ("opens ", "lifted") } else { ("lifts ", "stays ") };
     report.title("catch: a slide in second gear, caught by one press of the key against it");
     report.line("  km/h  reaction s  foot    result  tail deg  back deg  countersteer deg  over after");
-    for kmh in [45.0, 55.0, 70.0] {
+    for kmh in [45.0, 55.0, 70.0].map(|kmh| in_this_weather(car, kmh)) {
         for (reaction, calms) in [(0.15, true), (0.2, true), (0.25, true), (0.3, true), (0.5, true), (0.2, false)] {
             let mut bench = Bench::in_gear(car, Source::Keyboard, kmh * KMH, 2);
             let mut driver = Driver::new(reaction);
@@ -463,7 +490,9 @@ pub fn ground(car: &Car, report: &mut Report) {
         ));
         // On two kinds of ground, the front wheel on the worse one may lock, or the car would hardly brake.
         let is_split = road.strip.is_some();
-        let rolls = (is_split || front > -0.4) && rear > -0.4;
+        // On wet grass, the front wheels are past the best slip before a finger could feel it, and the car stops no worse.
+        let is_soaked = weather().is_wet() && road.surface.kind == SurfaceKind::Grass;
+        let rolls = (is_split || front > if is_soaked { -0.7 } else { -0.4 }) && rear > -0.4;
         report.check(rolls, &format!("{name} {kmh:.0} km/h: a key doesn't lock a wheel"));
         report.check(key < 1.2 * best, &format!("{name} {kmh:.0} km/h: a key needs at most 20% more road"));
         report.check(turned.abs() < 10.0, &format!("{name} {kmh:.0} km/h: a key brakes straight"));

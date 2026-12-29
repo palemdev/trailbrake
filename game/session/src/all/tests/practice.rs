@@ -276,7 +276,7 @@ fn a_jump_forgets_the_start_and_another_car_ends_the_exercise() {
     let mut drive = Drive::to_the_start(by_stick, no_shifts);
     drive.through();
     drive.to_the_handover();
-    drive.stage.shared.orders.next_car = Prepared::of(other_car(), other_file());
+    drive.stage.shared.orders.next_car = Prepared::of(other_car(), other_file(), Weather::Dry);
     drive.tick(0);
     assert!(drive.stage.shared.reading(0).practice == PracticeNow::Off);
     assert!(drive.stage.shared.reading(0).last_jump == Jump::Reload);

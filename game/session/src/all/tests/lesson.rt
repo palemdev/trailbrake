@@ -66,7 +66,7 @@ fn of_mass(mass: u32) -> String {
 }
 
 fn prepared(car: &str) -> Prepared {
-    Prepared::of(car_file::parse_car(car).unwrap(), CarFile::new(car)).unwrap()
+    Prepared::of(car_file::parse_car(car).unwrap(), CarFile::new(car), Weather::Dry).unwrap()
 }
 
 fn stage(car: &str) -> Lane {

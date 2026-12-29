@@ -1,7 +1,7 @@
 //! Drives the car through the steering filter with a scripted thumb and scripted fingers, and prints what the car
 //! does. The filter's constants were chosen with it.
 //!
-//!     lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR]
+//!     lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|floored|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR] [dry|damp|rain]
 //!
 //! In place of `trail`, `all` drives a racing car at three speeds, for `trail` would look for its spin at 17.
 //!
@@ -20,9 +20,11 @@ use garage::CAR_FILE;
 use report::Report;
 use sim::Car;
 use std::process::ExitCode;
+use std::sync::atomic::Ordering;
+use tb_types::Weather;
 
-const NAMES: [&str; 19] = [
-    "map", "full", "lane", "swerve", "flick", "bends", "hairpin", "trail", "exit", "slide", "catch", "brake", "ground", "kerb", "mouse", "rumble",
+const NAMES: [&str; 20] = [
+    "map", "full", "lane", "swerve", "flick", "bends", "hairpin", "trail", "exit", "floored", "slide", "catch", "brake", "ground", "kerb", "mouse", "rumble",
     "abs", "aided", "gears",
 ];
 
@@ -30,8 +32,14 @@ fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().collect();
     let name = if words.len() > 1 { words[1].as_str() } else { "all" };
     let path = if words.len() > 2 { words[2].as_str() } else { CAR_FILE };
+    let named = if words.len() > 3 { Weather::ALL.iter().position(|weather| weather.name() == words[3]) } else { Some(0) };
+    let Some(place) = named else {
+        eprintln!("there is no such weather: {}", words[3]);
+        return ExitCode::from(2);
+    };
+    road::WEATHER.store(place as u32, Ordering::Relaxed);
     let car = match load(path) {
-        Ok(car) => car,
+        Ok(car) => car.for_weather(road::weather()),
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(2);
@@ -47,7 +55,7 @@ fn main() -> ExitCode {
             }
         }
     } else if !run(name, &car, &mut report) {
-        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR]");
+        eprintln!("usage: lab [map|full|lane|swerve|flick|bends|hairpin|trail|exit|floored|slide|catch|brake|ground|kerb|mouse|rumble|abs|aided|gears|all] [CAR] [dry|damp|rain]");
         return ExitCode::from(2);
     }
     if report.finish() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
@@ -65,6 +73,9 @@ fn run(name: &str, car: &Car, report: &mut Report) -> bool {
         "hairpin" => track::hairpin(car, report),
         "trail" => track::trail(car, report),
         "exit" => track::exit(car, report),
+        "floored" if road::weather().is_wet() => track::floored(car, report),
+        // `aided` has this for the dry, and simlab too.
+        "floored" => {}
         "catch" => track::catch(car, report),
         "ground" => track::ground(car, report),
         "kerb" => track::kerb(car, report),

@@ -1,6 +1,6 @@
 # Racecraft: opponents that fight
 
-Status: a plan of 2026-12-27. The owner made the decisions in section 9 on the same day. Steps 1 and 2 are built, and their opponents go to the players on all three tracks. What they miss on the Rabenkamm and the Möwenkai is a known limitation until the next drivers: see "Step 4 so far" in [TRACK-2.md](TRACK-2.md) and "What step 3 found" in [TRACK-3.md](TRACK-3.md). No limit was changed for that. The owner also decided that the first release with all three tracks goes out without a full run of `tools/check_races`: that is an exception for this one release. The owner still finds the opponents easy to pass: "After step 2" in section 1 says why. Steps 3 to 6 were revised by it on 2026-12-28, and reviewed by four agents. **Step 3 is being built,** since the owner's yes of the same day. The later steps wait for their answer. The opponents as they are today are described in [M4-OPPONENTS.md](M4-OPPONENTS.md).
+Status: a plan of 2026-12-27. The owner made the decisions in section 9 on the same day. Steps 1 and 2 are built, and their opponents go to the players on all three tracks. What they miss on the Rabenkamm and the Möwenkai is a known limitation until the next drivers: see "Step 4 so far" in [TRACK-2.md](TRACK-2.md) and "What step 3 found" in [TRACK-3.md](TRACK-3.md). No limit was changed for that. The owner also decided that the first release with all three tracks goes out without a full run of `tools/check_races`: that is an exception for this one release. The owner still finds the opponents easy to pass: "After step 2" in section 1 says why. Steps 3 to 6 were revised by it on 2026-12-28, and reviewed by four agents. **Step 3 is built** since the owner's yes of the same day, and waits for their drive: "What step 3 built" in section 1 has its numbers, also where it misses its goals. The later steps wait for their answer. The opponents as they are today are described in [M4-OPPONENTS.md](M4-OPPONENTS.md).
 
 ## Overview
 
@@ -249,6 +249,44 @@ The GT3's better number says little: its attacker brakes with 7 m/s² whatever t
 - **Few races.** 4 or 8 for each number, on seeds that were also used to choose. One or two hits more or less are chance. Fresh seeds have to confirm it.
 - **A trap for the next one who measures:** what a car loses has to be compared with *today's* drivers alone. Compared with itself, a version that was 4 s slower alone seemed to lose nothing.
 
+### What step 3 built
+
+Built on 2026-12-28 and 29, and measured on the roads with bumps against the drivers of step 2, both with today's practised lines.
+
+- **Behind an opponent it brakes for what that one has told,** and not for a stop that never comes. Its own brakes count as the slope and the bend leave them. `look` and `judge` go by the same rule. Whoever will stop is still followed from as far away as before.
+- **Ways bend evenly** within the part of the road that the lane stands for. They begin where the car is and where it is heading. Near somebody who stands, comes the wrong way or brakes hard, the old quick moves stay.
+- **To and fro costs more with others near,** and defending keeps its worth.
+- **A decision takes two ticks:** the first looks at three ways and keeps the best, the second at the rest.
+- **A parked car is passed from everywhere behind it.** From a quarter of the places behind one, the old way never led past. An opponent now goes back in one go, at least 3 m if there is room, until it can turn out, and lays its way anew from where it stands. With less, a GT3 at the start crept to and fro for more than 20 s.
+- **A car across the road is as wide as it looks,** also for those who come quickly. Before, one drove at 11.9 m/s into the gap between two that stood across.
+- **A stranger who brakes early at the other side of the road** is followed as if they came across within 3.5 s, instead of 0.9 s. Two touring cars on the Rabenkamm drove into the tail of one who did so, at up to 8.8 m/s.
+- **Behind a person who waits, it doesn't wait for good.** After 5 s it goes back as long as 3 m are left to them.
+- **Tried and left out: a price for lapping** (`CHANGE_LAPPED`), which brought nothing that could be measured.
+
+**What a car loses in the pack** (`races pack`), in s a minute against one of the drivers of step 2 alone. 8 races of 62 s, on seeds that weren't used to choose. In brackets are the passes in a race.
+
+| Step 2 / step 3 | Falkenbruchring | Rabenkamm | Möwenkai |
+|---|---|---|---|
+| GT3 | 5.2 / 2.7 (8.2 / 13.4) | 6.2 / **3.8** (6.0 / 8.2) | 7.8 / **3.5** (7.4 / 6.5) |
+| Roadster | 4.3 / 2.5 (7.5 / 10.8) | 4.3 / 2.7 (7.0 / 6.6) | 7.7 / 2.7 (7.8 / 6.4) |
+| Touring car | 3.8 / 2.4 (9.4 / 12.9) | 5.2 / **3.4** (6.6 / 6.5) | 7.0 / **4.1** (5.5 / 5.8) |
+
+No contact in those races was above 1 m/s, and nobody left the road. There and back fell on every pair, at most to 3.2 times a minute from 6.1.
+
+**In the duels** (`races duel`), 192 close starts for each pair on the same roads:
+
+- **Past a slower opponent:** 92 instead of 75 of 108 who are about 3 s slower, and 47 instead of 15 of 108 who are about 1 s slower.
+- **Ahead of an attacker of equal pace after 90 s:** 326 instead of 303 of 432.
+- **Past a fair person who is slower: still never.** That is step 4.
+
+**What it misses of its goals:**
+
+- **3 s a minute in the pack** on four of nine pairs, in bold above.
+- **"No fewer passes"** on four pairs, by up to 1.4 a race. The cars lose less to each other there, so fewer are slow enough to be passed.
+- **The quicker of two opponents is held up for a whole lap** on the oval in 10 of 128 races, 8 before.
+- **Open: where the road is really closed,** or a car stands in a box too tight to turn out of at the road's edge, an opponent goes to and fro or stands there until it is put back. That was so before.
+- **Open: the GT3 on the Möwenkai** still hits somebody who comes the wrong way in 2 of 16 trials, at up to 30 m/s.
+
 ### What the inside costs
 
 A rough calculation, for a car that is on another lane from 100 m before the slowest place to 10 m after it. In brackets is what the opponents believe today.
@@ -333,7 +371,7 @@ Claiming late and granting early leaves a zone in which both hold back. That is 
 
 ### Following
 
-**What step 2 built is simpler than the plan below.** Behind a person who is quicker than 15 m/s, an opponent keeps 0.25 s and counts on 0.65 of its brakes, instead of 0.3 s and 0.47. That goes over to the old numbers down to 5 m/s, since a slow one may stop. Opponents behind each other follow as before: later braking there doubled the braking in a pack and brought no passes. Beside that:
+**What step 2 built is simpler than the plan below.** Behind a person who is quicker than 15 m/s, an opponent keeps 0.25 s and counts on 0.65 of its brakes, instead of 0.3 s and 0.47. That goes over to the old numbers down to 5 m/s, since a slow one may stop. Opponents behind each other followed as before until step 3, which lets them go by what they have told each other. Beside that:
 
 - **Whoever's path meets its own is let in from further away, the quicker they go:** 1.7 s ahead, and within 12 m and the way that they make in 2 s. Before, that held within 13 m only. An opponent went for the inside 7 to 11 m/s quicker than a person who came across to the apex, and needed 30 m when they braked: 7 of 160 trials of the touring car on the Rabenkamm ended in a blow of up to 12 m/s, and now none. At any distance, an opponent braked for whoever crawled along the edge, 80 m before it got there. That cost up to 1 s a lap, and brought nothing in the duels.
 - **It tells the others so before it brakes,** and its own choice of a way knows it. By itself, that brought the roadster from 49 to 70% of the time near a person at 96%, and halved its braking for nothing. The next rule took a part of it back, to 54%.
@@ -450,7 +488,7 @@ One round, which is enough according to [Prignoli and others](https://research.c
 
 ### Computing time
 
-A decision takes about 150 to 180 µs today, and 99.9% of the ticks have to stay below 300 µs. More ways would break that in one tick. So **a decision is spread over up to 5 ticks,** two ways in each, and the last one compares. That is 5 ms later, which nobody can notice. With 12 cars there is room for 8 ticks each. Comparing the ways with a rival's costs next to nothing: 2 to 3 µs for six against six, measured in C.
+A decision takes about 150 to 180 µs today, and 99.9% of the ticks have to stay below 300 µs. More ways would break that in one tick. So a decision may be spread over several ticks, which nobody can notice: with 12 cars there is room for 8 ticks each. **Step 3 takes two.** On a slower PC, 99.9% of the ticks then stay below 367 µs, where the drivers of step 2 had 355, on the slowest pair. The limit of 300 µs is meant for the owner's PC. Comparing the ways with a rival's costs next to nothing: 2 to 3 µs for six against six, measured in C.
 
 ## 5. Steps
 

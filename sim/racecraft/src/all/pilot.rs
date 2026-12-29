@@ -83,6 +83,9 @@ const SLOW_ROUND: f64 = 8.0;
 const ROUND_SPEED: f64 = 6.4;
 /// It goes back until there are so many m between them, or its way leads round. With 12, it was just too near to turn out.
 const GOES_BACK: f64 = 15.0;
+/// But at least so many m, if there is room. A few cm often led round it only on paper: it crept forward, was too near again,
+/// and took more than 20 s for that at the start.
+const GOES_BACK_LEAST: f64 = 3.0;
 /// Who gets no further than this in m for so many ticks is stuck, and so is who lies on the roof for so long.
 const STUCK_WAY: f64 = 5.0;
 const STUCK_TIME: u64 = 10_000;
@@ -174,6 +177,8 @@ pub(super) struct Pilot {
     behind: u64,
     /// It makes room to get round them.
     goes_back: bool,
+    /// Where it began to.
+    began_back: f64,
     returns: u32,
     epoch: u64,
     /// It is getting away from the grid.
@@ -233,6 +238,7 @@ impl Pilot {
             stuck: 0,
             behind: 0,
             goes_back: false,
+            began_back: 0.0,
             returns: 0,
             epoch: u64::MAX,
             is_launching: true,
@@ -371,7 +377,12 @@ impl Pilot {
             _ => f64::MAX,
         };
         let went_back = self.goes_back;
-        self.goes_back = (went_back || self.behind >= WAITS) && room < GOES_BACK && !is_blocked_behind;
+        let distance = view.runner.place().map_or(0.0, |own| own.distance);
+        if !went_back {
+            self.began_back = distance;
+        }
+        let is_too_near = went_back && view.circuit.between(distance, self.began_back) < GOES_BACK_LEAST;
+        self.goes_back = (went_back || self.behind >= WAITS) && (room < GOES_BACK || is_too_near) && !is_blocked_behind;
         if self.goes_back {
             // In one go: when each of three in a queue stopped and waited in between, it took them 20 s to get apart.
             self.driver.back_off();
@@ -463,6 +474,7 @@ impl Pilot {
         [self.stuck, self.behind, self.returns as u64, self.epoch].iter().chain(&states).for_each(|word| digest.add(*word));
         digest.add(self.way.target as u64);
         digest.add_float(self.way.left);
+        digest.add_float(if self.goes_back { self.began_back } else { 0.0 });
         digest.add(self.way.guard.map_or(0, |(lane, station)| 1 + lane as u64 + ((station as u64) << 8)));
         let (before, tick) = self.way.before.map_or((0, 0), |(target, tick)| (1 + target as u64, tick));
         let best = if let Shortlist::Best(target) = self.shortlist { 1 + target as u64 } else { 0 };

@@ -244,7 +244,7 @@ What is new, and which mistake it finds:
 - **It may only run wide.** The first test drive decides. What helps, in this order: a softer front or stiffer rear bar, the locking, brakes further back, more grip in front.
 - **Something still means the rear wheels** and no test notices, since the game works. The search in section 2 and the car with two radii are there for that.
 - **The control unit is the hardest part.** A wheel in the air, a locked one and a spinning one look alike to it. If traction control or ABS can't be made good in step 1, the step isn't merged with a weaker check.
-- **The pull at the wheel with a strong motor.** The limiter of [M3](M3-WHEELS.md) holds it like any other force, but nobody has tried a real wheel yet.
+- **The pull at the wheel with a strong motor.** The limiter of [M3](M3-WHEELS.md) holds it like any other force, but nobody has noted how this car feels with a real wheel.
 - **Estimates:** grip and springs. The lap time against the GT3 car, from another track, is the only check from outside.
 - **Several build at once.** `types`, `simlab` and `ci.sh` are where they meet.
 - **Going back is easy.** Without its line in the list, the car is gone, and its laps and setups stay in their folder. An older version of the game refuses a file with `drive = front`, and doesn't drive it wrongly.

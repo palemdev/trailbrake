@@ -575,12 +575,20 @@ impl Viewer {
                 draws.push(Draw { flags, ..Draw::new(self.world.cone, place::matrix(&cone), landmark.tint) });
             }
         } else {
-            scenery::draws(&mut draws, &self.scenery, self.quality, views, Some(shadows));
-            woods::draws(&mut draws, &self.woods, self.quality, views, Some(shadows));
+            self.scenery_draws(&mut draws, views, Some(shadows));
         }
         self.far_draws(&mut draws, eye.position);
         self.see_through_draws(&mut draws, pose, others, eye.position);
         draws
+    }
+
+    /// The scenery with its trees, in the order in which each part hides much of the next.
+    fn scenery_draws(&self, draws: &mut Vec<Draw>, views: &Views, shadows: Option<&Shadows>) {
+        let mut shown = scenery::shown(&self.scenery, self.quality, views, shadows);
+        draws.append(&mut shown.upright);
+        woods::draws(draws, &self.woods, self.quality, views, shadows);
+        draws.append(&mut shown.ground);
+        draws.append(&mut shown.see_through);
     }
 
     /// The land and the sky. They come last of what is solid, since most of them is behind something.

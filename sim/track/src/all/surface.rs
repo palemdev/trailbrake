@@ -9,15 +9,15 @@ use math::{Vec3, clamp, vec3};
 use tb_types::{Surface, SurfaceKind};
 
 /// Painted concrete. Nobody seems to publish a value for dry kerbs, so this is a guess: a little less than asphalt.
-const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0 };
+const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0, water: 0.0 };
 /// With these values and the car's tyres, `simlab/rig` measures 0.39 g with locked wheels on grass, where cars on dry
 /// grass had 0.36 to 0.38 g (Cenek, Jamieson and McLarin, Frictional characteristics of roadside grass types, 2005).
 /// A car's tyre rolls with 0.04 to 0.08 on medium hard soil (engineeringtoolbox.com, Rolling resistance).
-const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06 };
+const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06, water: 0.0 };
 /// The same bench measures 0.24 g rolling and 0.81 g with locked wheels in gravel. Cars in gravel beds had 0.205 to 0.294
 /// and 0.77 to 0.82 g (Ambroz and others, Decelerations of passenger vehicles on gravel arrester beds, Sustainability
 /// 12, 2020).
-const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23 };
+const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23, water: 0.0 };
 
 /// Where a kerb begins and ends, it rises and falls over this length in m, or half its own.
 pub const KERB_RAMP: f64 = 3.0;

@@ -2,28 +2,21 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Race weekends, bumps in the road, and driving at night
+## Race weekends, a wet track, and driving at night
 
-- **Race weekends against the computer:** practice, qualifying and the race, on the start screen under "Race". Practise for as long as you like. Then two laps count, and the better one decides where you start. A lap that you give up is gone.
-- **Your opponents really drive their laps too,** out of your sight, and you see their times come in. You can skip practice and qualifying, but without a lap you start last.
-- **Change the setup** between qualifying and the race if you like, and race again from the same grid.
-- **Qualifying on servers:** `qualifying_minutes` in `server.txt` adds it between practice and the race. All drive at once, but nobody can hit another car, and the best lap sets the grid. Without that line, a server stays as it was.
-- **Tracks from other players:** put a track's files into the folder `tracks` beside your settings, and the start screen offers it after the game's own ones. `README.txt` says where that is. A later version may change how tracks work, so one may have to be made again then.
-- **The road isn't smooth any more.** Each track has small bumps in its asphalt, and they differ from place to place: the Falkenbruchring is rough in the forest and smooth in the stadium, the Rabenkamm is a worn mountain road, and the Möwenkai goes from a smooth quay into a rough old town.
-- **A steering wheel lets you feel them.** If it's too much, turn down the strength of the wheel in the settings. Everybody else hears them: the tyres sound rougher on a rougher road.
-- **Choose the time of day** on the start screen: morning, midday, afternoon, evening, dusk or night. After dark, headlamps light your way, and so do the street lamps on the Möwenkai. Only the light changes, not the grip or the opponents. On a server it is always afternoon.
-- **Make the display larger or smaller, and switch off what you don't need:** Settings, Display, "On the screen". The size goes from 60 to 125%, and times, map, gauges, tyres and the gap to the ghost each have a switch now. Radar, mirror and frame rate have moved there, and keep what you had set. In VR, the display has a size of its own.
-- **Put each part of the display where you want it:** "Arrange the display", on the same page. Pull times, map, gauges, tyres, radar, mirror and the list on a server with the mouse, or use the sliders, and give each its own size. A right click puts a part back. VR keeps places of its own, by the sliders.
-- **Practising a corner tells you more:** the map shows the piece and its corners, a line after each attempt says how it went, and after five attempts the car waits for a review of where the time went. Press X, or A on the gamepad, for one at any time. An AI agent can follow along and add its advice there.
-- **The dark rubber on the road shows where cars drive.** It used to lie a little beside the best line. Now it is where the computer drives the roadster.
-- **A racing line on the road,** if you want one: Settings, Display, "Racing line". Choose only the braking zones, or the whole line. Pale green means that your speed is fine, orange means brake now, and dark red that you are far too fast. It goes by your own best lap, so it moves with you as you get quicker. It works wherever the computer has practised with your car, so on all tracks of the game.
-- **A new start screen.** Your car stands behind it, and what you want most is large and on top: Drive, Race and Multiplayer. A card beside it shows the track with your best lap. The controls are there only until you have driven once. After that you find them in the pause.
-- **While a track loads, its outline fills with orange.** Another track no longer leaves you with a dark screen for a moment.
-- **The menu moves a little,** and all its pages follow the same order. It never makes you wait: each press counts at once.
-- **Your best times and ghosts start again,** since every lap is a little different now.
+- **Race weekends against the computer:** practice, two laps of qualifying, then the race. Servers can have qualifying too: `qualifying_minutes` in `server.txt`.
+- **Choose the time of day,** from morning to night, with headlamps after dark. On servers it stays afternoon.
+- **A wet track,** when you drive alone: damp or rain, with slippery pools, and rain tyres for the GT3 and the touring car. No drops fall yet.
+- **Bumps in the road,** different on each track. You feel them in a steering wheel, which is still an experiment. Too much? Turn its strength down in the settings.
+- **A racing line,** if you want one: Settings, Display. Orange means brake now, dark red that you are far too fast.
+- **Tracks from other players:** put one into the folder `tracks` beside your settings. `README.txt` says where that is.
+- **Arrange the display:** move each part with the mouse, change its size, or switch it off.
+- **Practising a corner tells you more:** a line after each attempt, and a review of where the time went after five.
+- **A new start screen,** and a menu that moves a little but never makes you wait.
+- **Your best times and ghosts start again,** since the road has changed. Laps from before stay in the list, but can't be watched any more.
 - Everybody needs the new version to play together, servers too.
 
-I'd like to know: how does it feel in your steering wheel, and what kind of wheel is it? Is any place too rough or too smooth? In a race weekend, does your place at the start fit how you do in the race? Do you see your braking points against the evening sun, and at night? And does the racing line tell you to brake at the right moment?
+I'd like to know: how do the bumps feel in your steering wheel, and what kind of wheel is it? Does your place at the start fit how you do in the race? And does the racing line tell you to brake at the right moment?
 
 ## Practise a corner, points for contact, and VR as an experiment
 

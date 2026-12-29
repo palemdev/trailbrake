@@ -101,11 +101,13 @@ fn a_line_has_to_leave_room_for_the_car() {
 
 #[test]
 fn only_what_matters_to_the_line_changes_its_origin() {
-    let track = "[track]\nname = A\nstart = -40\n[centreline]\nwidth = 3\n[trees]\nseed = 1\n";
-    let car = "[chassis]\ndrag = 0.4\n[setup]\nwing = 1\n[lively]\nwing = 2\n[power_steering]\nfeel = 0.4\n";
+    let track = "[track]\nname = A\nstart = -40\n[centreline]\nwidth = 3\n[trees]\nseed = 1\n[water]\ndepth = 1\n";
+    let car = "[chassis]\ndrag = 0.4\n[setup]\nwing = 1\n[lively]\nwing = 2\n[power_steering]\nfeel = 0.4\n[rain_tyre]\nfilm = 1\n";
     let own = Origin::of(track, car);
     assert!(own == Origin::of(&track.replace("= A", "= B").replace("-40", "-250").replace("seed = 1", "seed = 2"), car));
     assert!(own == Origin::of(track, &car.replace("wing = 1", "wing = 3").replace("wing = 2", "wing = 4")));
+    // Lines are for a dry road.
+    assert!(own == Origin::of(&track.replace("depth = 1", "depth = 2"), &car.replace("film = 1", "film = 2")));
     assert!(own.track != Origin::of(&track.replace("width = 3", "width = 4"), car).track);
     assert!(own.car != Origin::of(track, &car.replace("0.4", "0.5")).car);
 }

@@ -1,6 +1,7 @@
 use super::*;
 
 mod rubber;
+mod water;
 
 const RADIUS: f64 = 0.3;
 const LOAD: f64 = 2500.0;

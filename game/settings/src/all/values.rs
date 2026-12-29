@@ -1,9 +1,9 @@
 //! What is set.
 
-use super::hours;
+use super::{hours, weathers};
 use super::table::{Setting, COUNT};
 use input::Controls;
-use tb_types::{Graphics, Quality};
+use tb_types::{Graphics, Quality, Weather};
 
 /// The choices of `Setting::Scale` after the first one, in percent.
 const LEAST_SCALE: u32 = 50;
@@ -63,6 +63,10 @@ impl Values {
     /// The time of day, from 0 to 24.
     pub fn hour(&self) -> f64 {
         hours::hour_of(self.choice(Setting::Hour))
+    }
+
+    pub fn weather(&self) -> Weather {
+        weathers::weather_of(self.choice(Setting::Weather))
     }
 
     pub fn graphics(&self) -> Graphics {

@@ -2,6 +2,7 @@
 
 use sim::Car;
 use std::sync::Arc;
+use tb_types::Weather;
 
 use fields::{Checksum, Stop};
 
@@ -67,8 +68,14 @@ pub struct TrackFile {
 }
 
 impl TrackFile {
-    pub fn new(name: &str, bytes: &[u8]) -> TrackFile {
-        TrackFile { name: String::from(name), hash: FileHash::of(bytes) }
+    /// A drive in the dry doesn't notice the track's water, so the hash is without it. That also keeps the recordings from
+    /// before the tracks had any.
+    pub fn new(name: &str, text: &str, weather: Weather) -> TrackFile {
+        let hash = match weather.is_wet() {
+            true => FileHash::of(text.as_bytes()),
+            false => FileHash::of(tb_text::without_section(text, "water").as_bytes()),
+        };
+        TrackFile { name: String::from(name), hash }
     }
 
     /// For a road that comes from no file, such as a plane.

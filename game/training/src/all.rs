@@ -209,7 +209,7 @@ impl Trainer {
 
     /// Before this game ends. The program goes on if `is_for_track`, on another track.
     pub fn leave(mut self, host: &mut impl Host, is_for_track: bool) -> Folder {
-        let why = if is_for_track { "The player has gone to another track." } else { "The player closed the game." };
+        let why = if is_for_track { "The player has gone to another track or weather." } else { "The player closed the game." };
         self.agent.end(host, why);
         self.drop_coming(host, |_, _| true, State::Missed, why);
         self.agent.leave(host, why)

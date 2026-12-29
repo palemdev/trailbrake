@@ -41,7 +41,31 @@ fn entries_are_as_documented() {
     // The checksum is over all that comes before it.
     let sum = FileHash::of(&file[..file.len() - 8]).0;
     assert!(entries[end + 8..] == sum.to_le_bytes());
-    assert!(file[..6] == *b"TBRP\x04\x00" && file[6..14] == sim::PHYSICS.to_le_bytes());
+    assert!(file[..7] == *b"TBRP\x05\x00\x00" && file[7..15] == sim::PHYSICS.to_le_bytes());
+}
+
+/// The players' recordings from before there was any weather.
+#[test]
+fn one_without_a_weather_is_of_a_dry_road() {
+    let mut session = Session::new();
+    session.drive(1500, &mut Random(3));
+    let (file, length) = (session.finish(), header_length());
+    // All of the header but its checksum, without the byte for the weather.
+    let mut old = [&b"TBRP\x04\x00"[..], &file[7..length - 8]].concat();
+    let sum = |to: &mut Vec<u8>| to.extend_from_slice(&FileHash::of(&to.clone()).0.to_le_bytes());
+    sum(&mut old);
+    let after = old.len();
+    old.extend_from_slice(&file[length..file.len() - 8]);
+    // The check after a second is a part of the entries, and its checksum goes by what is before.
+    let first = session.blocks[0].0 - length;
+    let check = after + first;
+    let rest = old.split_off(check);
+    old.truncate(check - 8);
+    sum(&mut old);
+    old.extend_from_slice(&rest);
+    sum(&mut old);
+    let recording = Recording::open(old).unwrap();
+    assert!(*recording.header() == header() && recording.end() == End::Finished && recording.ticks() == 1500);
 }
 
 /// A car that nobody touches takes 20 bytes a second: 3 for the ticks and 17 for the check.

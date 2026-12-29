@@ -122,6 +122,7 @@ impl Game<'_> {
             program: self.label.program.clone(),
             track: self.label.track_name.clone(),
             car: self.car_name(),
+            weather: self.options.weather,
             is_agent_on: self.settings.present().is_on(Setting::Agent),
             running: None,
         };
@@ -246,11 +247,11 @@ impl Game<'_> {
                 folder.zip(time).and_then(|(folder, time)| recording::drive_at(folder, &self.label.track_name, time))
             }
         };
-        let (hash, car) = (self.label.track.hash, self.laps.last_car().number);
+        let (hash, weather, car) = (self.label.track.hash, self.label.weather, self.laps.last_car().number);
         Some(Search::new(car, move |is_wanted| {
             let bytes = path.and_then(|path| std::fs::read(&path).ok());
             let Some(recording) = bytes.and_then(|bytes| Recording::open(bytes).ok()) else { return Err(NoLesson::NotThere) };
-            let suits = |file: &CarFile| laps::number_of_car(file.text()) == car;
+            let suits = |file: &CarFile| laps::number_of_car(file.text(), weather) == car;
             Lesson::find(recording, hash, track, (&wanted.from, &wanted.to), suits, is_wanted)
         }))
     }

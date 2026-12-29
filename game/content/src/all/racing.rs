@@ -16,6 +16,7 @@ use settings::CARS;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tape::{CircuitFiles, Header, Place};
+use tb_types::{Road, Weather};
 use track::Track;
 
 /// What a race is like.
@@ -63,6 +64,9 @@ pub struct Ring {
     files: CircuitFiles,
 }
 
+/// Why there is no race in the wet, alone or with others.
+pub const ONLY_DRY: &str = "races are only in the dry for now";
+
 /// The path of a car's practised line, which is beside the track.
 pub fn line_of(track: &str, car: &str) -> String {
     format!("{}.{}.line", track.strip_suffix(".track").unwrap_or(track), files::stem(car))
@@ -87,10 +91,13 @@ pub struct Prepared {
 impl Ring {
     /// `path` is the track's file, and the car's line on it is beside it. `car_path` is the opponents' car.
     pub fn read(track: Arc<Track>, path: &str, car_path: &str) -> Result<Ring, String> {
+        if track.weather().is_wet() {
+            return Err(String::from(ONLY_DRY));
+        }
         let (circuit, [track_text, line, car_text]) = read_circuit(track, path, car_path)?;
         let (_, name) = files::parts(path);
         let files = CircuitFiles {
-            track: TrackFile::new(name, track_text.as_bytes()),
+            track: TrackFile::new(name, &track_text, Weather::Dry),
             line: FileHash::of(line.as_bytes()),
             car: replay::CarFile::new(&car_text).ok_or(format!("{car_path} is too long"))?,
         };
@@ -148,11 +155,11 @@ impl Ring {
     }
 }
 
-/// The track with a car's practised line, and the texts of the track, the line and the car.
+/// The track with a car's practised line, which was practised in the dry, and with the grip of the track's weather, and the texts of the track, the line and the car.
 pub(crate) fn read_circuit(track: Arc<Track>, path: &str, car_path: &str) -> Result<(Circuit, [String; 3]), String> {
     let line_path = line_of(path, car_path);
     let (track_text, line, car_text) = (read(path)?, read(&line_path)?, read(car_path)?);
-    let car = car_file::parse_car(&car_text).map_err(|error| format!("{car_path}: {error}"))?;
+    let car = car_file::parse_car(&car_text).map_err(|error| format!("{car_path}: {error}"))?.for_weather(track.weather());
     let circuit = Circuit::read(track, &car, &line, &Origin::of(&track_text, &car_text))
         .map_err(|error| format!("{line_path}: {error}"))?;
     Ok((circuit, [track_text, line, car_text]))

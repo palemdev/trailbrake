@@ -20,11 +20,11 @@ pub struct Origin {
 }
 
 impl Origin {
-    /// From the texts of both files. What makes no difference to the line is left out, as `game/laps` does for best laps.
+    /// From the texts of both files, for a dry road. What makes no difference to the line is left out, as `game/laps` does for best laps.
     pub fn of(track: &str, car: &str) -> Origin {
         Origin {
-            track: digest(track, &[("track", "name"), ("track", "start"), ("stands", ""), ("trees", "")]),
-            car: digest(car, &[("setup", ""), ("steady", ""), ("lively", ""), ("power_steering", "")]),
+            track: digest(track, &[("track", "name"), ("track", "start"), ("stands", ""), ("trees", ""), ("water", "")]),
+            car: digest(car, &[("setup", ""), ("steady", ""), ("lively", ""), ("power_steering", ""), ("rain_tyre", "")]),
         }
     }
 }

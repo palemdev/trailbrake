@@ -1,0 +1,10 @@
+digest e8a813b452c04ea2
+driving ddc522327e5a7dcc
+damp: lap 1: 48.254 s, valid
+damp: lap 2: 45.611 s, valid
+damp: lap 3: 87.905 s, invalid
+damp: oval: ends at 132.94, -18.90, 0.47 m with 24.68 m/s
+rain: lap 1: 55.322 s, valid
+rain: lap 2: 51.644 s, valid
+rain: oval: ends at -81.10, -6.70, 0.47 m with 14.58 m/s
+slope rain: ends at 115.04, 280.96, 8.26 m with 18.13 m/s

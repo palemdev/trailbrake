@@ -233,3 +233,21 @@ def trees(at):
         (at.before(11, 0), at.after(11, 40), RIGHT, 38.0, 45.0, thick),
         (at.before(12, 10), at.after(12, 30), LEFT, 45.0, 35.0, thin),
     ]
+
+
+def pools(at):
+    """Rows of the middle's distance and offset to the left, length, width, and depth in mm when it rains. Water stands where
+    the banking changes sides, and in dips. Only those of 1.2 mm are on the usual line."""
+    return [
+        (at.after(1, 30), 2, 16, 3, 1.5),
+        (at.after(3, 90), 0.5, 16, 3, 2),
+        (at.after(4, 9), 0, 18, 3, 2),
+        (at.after(6, 45), -1.5, 16, 3, 1.5),
+        (at.after(6, 257), 4, 16, 2.5, 1.2),
+        (at.after(7, 45), -2.5, 18, 3.5, 2.5),
+        (at.after(9, 10), -1.5, 16, 3, 1.5),
+        (at.after(10, 12), 0, 14, 2.5, 1.2),
+        (at.after(11, 51), -3, 16, 3, 2),
+        (at.after(13, 13), -1, 18, 3, 2),
+        (at.after(14, 428), 3.5, 22, 3.5, 2.5),
+    ]

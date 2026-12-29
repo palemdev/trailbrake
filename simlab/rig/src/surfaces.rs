@@ -14,9 +14,9 @@ use tb_types::{ControlInput, Plane, Surface, SurfaceKind};
 ///   grass types), and a field has a rolling resistance of 0.1 when soft and 0.05 when firm.
 /// - Gravel: a gravel road peaks at 0.60 and slides at 0.55 (Wong), and an escape bed slows a coasting car by 0.205 to
 ///   0.294 g and a braked one by 0.77 to 0.82 g (Ambroz and others, Sustainability 2020, 12, 1761).
-pub const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0 };
-pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06 };
-pub const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23 };
+pub const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0, water: 0.0 };
+pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06, water: 0.0 };
+pub const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23, water: 0.0 };
 
 const GROUNDS: [(&str, Surface); 4] =
     [("asphalt", Surface::ASPHALT), ("kerb", KERB), ("grass", GRASS), ("gravel", GRAVEL)];

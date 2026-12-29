@@ -36,7 +36,7 @@ _Static_assert(sizeof(TbVertex) == 40 && sizeof(TbLineVertex) == 28, "vertex lay
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, tint) == 64, "draw layout");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, u0) == 16 && offsetof(TbQuad, colour) == 32, "quad layout");
 // A multiple of 256, which is as much as a GPU may ask for between two blocks in a buffer.
-_Static_assert(sizeof(TbFrameBlock) == 1024, "uniform block layout");
+_Static_assert(sizeof(TbFrameBlock) == 1280, "uniform block layout");
 
 #define PUSH_SIZE 64u // a matrix; 128 bytes are guaranteed
 

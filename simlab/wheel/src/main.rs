@@ -5,7 +5,7 @@
 //!                        motor, and laps; with another car than the roadster, only what depends on the car, without laps
 //!     wheel road [CAR [TRACK]]  what small bumps in the asphalt do to the rim, laps, stops and a rim that nobody holds; CAR is
 //!                        roadster, gt3 or touring
-//!     wheel stops        how much longer bumps make stops with ABS, all around the three tracks
+//!     wheel stops [WEATHER]  how much longer bumps make stops with ABS, all around the three tracks
 //!     wheel time         how long the wheel's own part of a tick takes
 //!
 //! It exits with 1 if a limit isn't met. The limits are in docs/M3-WHEELS.md, section 4.
@@ -21,6 +21,7 @@ use base::{tuning_of, USUAL};
 use report::Report;
 use sim::Car;
 use std::process::ExitCode;
+use tb_types::Weather;
 use wheel::Steering;
 
 fn main() -> ExitCode {
@@ -29,7 +30,8 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if std::env::args().nth(1).as_deref() == Some("stops") {
-        road::stops_everywhere();
+        let weather = std::env::args().nth(2).unwrap_or(String::from("dry"));
+        road::stops_everywhere(Weather::named(&weather).unwrap_or_else(|| panic!("{weather}: dry, damp or rain")));
         return ExitCode::SUCCESS;
     }
     let word = std::env::args().nth(1).unwrap_or_default();
@@ -55,7 +57,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         _ => {
-            eprintln!("usage: wheel check [CAR]|road [CAR [TRACK]]|stops|time");
+            eprintln!("usage: wheel check [CAR]|road [CAR [TRACK]]|stops [WEATHER]|time");
             ExitCode::from(2)
         }
     }

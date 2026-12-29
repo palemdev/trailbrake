@@ -5,7 +5,7 @@ use crate::base::{tuning_of, Wheel, HALF_RANGE, USUAL};
 use crate::steering_of;
 use driver::{Course, Driver, Hands, Limits, Origin, Plan, PractisedLine, Station};
 use sim::{Car, Observer};
-use tb_types::{Aids, ControlInput, Lap, SurfaceKind, TrackPoint, DT};
+use tb_types::{Aids, ControlInput, Lap, SurfaceKind, TrackPoint, Weather, DT};
 use track::{Centre, Track};
 
 const STRAIGHT: usize = 0;
@@ -181,8 +181,8 @@ fn with_bumps(text: &str, rows: &str) -> String {
 }
 
 /// Stops from places all around each track, wherever it is straight for long enough, after 2.5 s of rolling there, so that ABS
-/// knows the slope as well as it can: by how much bumps make them longer.
-pub fn stops_everywhere() {
+/// knows the slope as well as it can: by how much bumps make them longer. In the wet, all three roads have the track's pools.
+pub fn stops_everywhere(weather: Weather) {
     const BEFORE: f64 = 2.5;
     let read = |path: &str| std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{path}: {error}"));
     println!("stops all around the lap: how many | on a smooth road, mean and longest in m | longer than those in %, mean and most, on the track's own bumps | with the strongest");
@@ -190,9 +190,9 @@ pub fn stops_everywhere() {
     for place in ["falkenbruch", "rabenkamm", "moewenkai"] {
         for name in ["roadster", "gt3", "touring"] {
             let text = read(&format!("content/tracks/{place}.track"));
-            let car = garage::load("", &read(&format!("content/cars/{name}.car"))).unwrap();
+            let car = garage::load("", &read(&format!("content/cars/{name}.car"))).unwrap().for_weather(weather);
             threads.push(std::thread::spawn(move || {
-                let [even, own, full] = [with_bumps(&text, ""), text.clone(), with_bumps(&text, "0, 1")].map(|text| track::parse_track(&text).unwrap());
+                let [even, own, full] = [with_bumps(&text, ""), text.clone(), with_bumps(&text, "0, 1")].map(|text| track::parse_track(&text).unwrap().in_weather(weather));
                 let mut words = String::new();
                 for speed in [60.0, 100.0, 160.0] {
                     let speed: f64 = speed / 3.6;

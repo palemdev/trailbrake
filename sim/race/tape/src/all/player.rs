@@ -3,7 +3,7 @@
 use race::{Order, Refusal, Wish, MOST_CARS};
 use racecraft::{Circuit, Contest};
 use replay::parts::{Change, Inputs};
-use replay::Divergence;
+use replay::{CarFile, Divergence};
 
 use super::format::{Cursor, Entry};
 use super::{CircuitFiles, Recording};
@@ -48,6 +48,13 @@ pub struct Player {
     divergence: Option<Divergence>,
 }
 
+/// Races are in the dry, so they don't notice the rain tyres. Without this, no race from before the cars had any could be
+/// played.
+fn is_same_in_the_dry(one: &CarFile, other: &CarFile) -> bool {
+    let of = |file: &CarFile| tb_text::without_section(file.text(), "rain_tyre");
+    one.hash() == other.hash() || of(one) == of(other)
+}
+
 impl Player {
     /// `files` are those that the circuit was made of.
     pub fn new(recording: Recording, files: &CircuitFiles, circuit: &Circuit) -> Result<Player, PlayError> {
@@ -55,7 +62,7 @@ impl Player {
         if recorded.track.hash != files.track.hash {
             return Err(PlayError::OtherTrack);
         }
-        if recorded.car.hash() != files.car.hash() {
+        if !is_same_in_the_dry(&recorded.car, &files.car) {
             return Err(PlayError::OtherCar);
         }
         if recorded.line != files.line {

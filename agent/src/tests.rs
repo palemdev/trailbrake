@@ -6,7 +6,7 @@ use coach::{corners_of, Attempt, First, Goal, Now, Part, Plan, Range, Report, Re
 use json::Json;
 use math::vec3;
 use mcp::Tools;
-use tb_types::{TrackPoint, KMH_PER_M_S};
+use tb_types::{TrackPoint, Weather, KMH_PER_M_S};
 use trace::{Path, Recorder, Sample};
 
 use crate::disk::Disk;
@@ -258,7 +258,7 @@ impl Player {
     }
 
     fn plays(&self, age: u64, is_agent_on: bool) {
-        let now = Now { time: TIME - age, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), is_agent_on, running: None };
+        let now = Now { time: TIME - age, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_agent_on, running: None };
         fs::write(format!("{}/practice/game.txt", self.folder), now.text()).unwrap();
     }
 
@@ -305,6 +305,20 @@ fn nothing_is_shown_without_the_players_leave() {
     assert!(player.ask("laps", r#"{"track":"ring","car":"roadster"}"#).unwrap().contains("no kept laps"));
     assert!(player.ask("set_exercise", WISH).unwrap_err().contains("isn't running"));
     assert!(fs::read_dir(format!("{}/practice", player.folder)).unwrap().count() == 1);
+}
+
+#[test]
+fn laps_in_different_weather_are_not_compared() {
+    let mut player = Player::new("weather");
+    player.plays(5, true);
+    let folder = format!("{}/laps/ring/roadster", player.folder);
+    fs::create_dir_all(&folder).unwrap();
+    for (name, head) in [("old", "[lap]\n"), ("dry", "[lap]\nweather = dry\n"), ("wet", "[lap]\nweather = rain\n")] {
+        fs::write(format!("{folder}/{name}.lap"), trace::file::write(head, &path(0.0, 990.0, 0.0)).unwrap()).unwrap();
+    }
+    let mut compared = |lap: &str, other: &str| player.ask("look_at_lap", &format!(r#"{{"lap":"{lap}","other":"{other}"}}"#));
+    assert!(compared("old", "dry").unwrap().contains("The other takes"));
+    assert!(compared("wet", "dry").unwrap_err().contains("different weather") && compared("old", "wet").is_err());
 }
 
 #[test]
@@ -409,7 +423,7 @@ fn a_review_is_told_once_and_can_be_waited_for() {
     let refused = format!("{FIRST}-2");
     player.answers(&refused, Report::new(State::Refused, Some(String::from("Too fast."))));
     assert!(player.ask("set_exercise", set).is_err());
-    let now = Now { time: TIME, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), is_agent_on: true, running: Some((String::from(FIRST), 1)) };
+    let now = Now { time: TIME, program: String::from("Trailbrake"), track: String::from("ring"), car: String::from("roadster"), weather: Weather::Dry, is_agent_on: true, running: Some((String::from(FIRST), 1)) };
     fs::write(format!("{}/practice/game.txt", player.folder), now.text()).unwrap();
     assert!(player.ask("results", wait).unwrap().starts_with(&format!("{FIRST} is running")));
     player.plays(5, true);

@@ -4,7 +4,7 @@ use math::{clamp, wrap_turn, Vec3};
 use session::{Jump, Lapped, Note, PracticeNow, Reading};
 use std::sync::Arc;
 use store::Store;
-use tb_types::{Lap, LapTimes, Snapshot, DT};
+use tb_types::{Lap, LapTimes, Snapshot, Weather, DT};
 use timing::Pace;
 use trace::{Recorder, View};
 
@@ -92,6 +92,8 @@ pub struct Road {
     pub number: u64,
     /// Of the centreline once round, in m.
     pub length: f64,
+    /// The same for all of the game's laps, since a drive never changes it.
+    pub weather: Weather,
 }
 
 /// For a lap that ends now.
@@ -107,7 +109,7 @@ pub struct Now {
 pub struct Laps {
     /// `None` on a road without laps.
     pub(super) road: Option<Road>,
-    /// `sim::PHYSICS`, and the program's name for the files.
+    /// `sim::physics` of the weather, and the program's name for the files.
     pub(super) physics: u64,
     program: String,
     /// The car that the latest note is of.
@@ -172,7 +174,7 @@ impl Laps {
 
     /// `None` on a road without laps.
     pub(super) fn rules(&self) -> Option<Rules> {
-        self.road.as_ref().map(|road| Rules { physics: self.physics, car: self.car.number, track: road.number })
+        self.road.as_ref().map(|road| Rules { weather: road.weather, physics: self.physics, car: self.car.number, track: road.number })
     }
 
     pub(super) fn table(&self) -> Option<&Table> {

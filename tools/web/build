@@ -31,9 +31,11 @@ wait_all() {
 echo "== the crates, the backend and the content"
 # From the lowest crate up, as for the other systems.
 crates=()
-for list in sim/stock.sh tools/windows/build; do
-    while read -r entry; do crates+=(--crate "$entry"); done < <(sed -n '/^crates=(/,/)$/p' "$list" | tr -d '()' | sed 's/^crates=//' | xargs -n 1)
-done
+while read -r entry; do crates+=(--crate "$entry"); done < <({
+    sed -n '/^crates=(/,/)$/p' sim/stock.sh | tr -d '()' | sed 's/^crates=//'
+    echo tb_backend:backend/tb_backend
+    sed 's/#.*//' game/stock-crates.txt
+} | xargs -n 1)
 # Panics name their source, and nobody needs to know in which folder of whose computer that was.
 flags=("--remap-path-prefix=$PWD=." --target "$target" --edition 2024 -C opt-level=3 -C panic=abort -C overflow-checks=on)
 rust_args=(--out "$out/crates" --clean-rlibs --lib-flag=-A --lib-flag=warnings)

@@ -4,6 +4,7 @@ rattle_library(
     name = "day",
     deps = [
         "//sim/math",
+        "//types:tb_types",
         "@rattle//library/std",
     ],
 )

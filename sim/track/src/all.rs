@@ -20,13 +20,15 @@ mod surface;
 #[cfg(test)]
 mod tests;
 mod walls;
+mod water;
 
 use math::{Vec3, vec3};
 use parts::{Forest, Parts, Stand};
 use surface::Ground as Lay;
 use tb_text::TextError;
-use tb_types::{Barrier, Ground, Road, Segment, SurfaceKind, TrackInfo, TrackPoint, Under};
+use tb_types::{Barrier, Ground, Road, Segment, Surface, SurfaceKind, TrackInfo, TrackPoint, Under, Weather};
 use walls::Walls;
+use water::Wetness;
 
 /// A valid track, with what the lookups need.
 #[derive(Clone, Debug)]
@@ -35,6 +37,7 @@ pub struct Track {
     pole: usize,
     lay: Lay,
     walls: Walls,
+    wetness: Wetness,
     stands: Vec<Stand>,
     forests: Vec<Forest>,
 }
@@ -54,7 +57,7 @@ pub struct Centre {
     pub width_right: f64,
 }
 
-/// Takes any text without panicking.
+/// The track in the dry. Takes any text without panicking.
 pub fn parse_track(text: &str) -> Result<Track, TextError> {
     read::read_track(text)
 }
@@ -62,6 +65,12 @@ pub fn parse_track(text: &str) -> Result<Track, TextError> {
 impl Track {
     pub fn info(&self) -> &TrackInfo {
         &self.info
+    }
+
+    /// The same track in this weather.
+    pub fn in_weather(mut self, weather: Weather) -> Track {
+        self.wetness.weather = weather;
+        self
     }
 
     /// The side on which the first car of a race stands: 0 left, 1 right. The others stand on the two by turns.
@@ -136,13 +145,19 @@ impl Track {
             point: vec3(x, y, lie.height),
             normal: if lie.ribs.is_some() { lie.normal() } else { base },
             base,
-            surface: surface::surface(self.lay.kind(at, across)),
+            surface: self.surface_of(at, across),
         }
+    }
+
+    fn surface_of(&self, at: &line::Frame, across: f64) -> Surface {
+        let (line, dry) = (&self.lay.line, surface::surface(self.lay.kind(at, across)));
+        let distance = at.segment as f64 * line.step + at.past;
+        self.wetness.on(dry, at.segment, distance, across / at.level, line.length)
     }
 
     /// What it is made of, for the picture.
     pub fn parts(&self) -> Parts<'_> {
-        Parts { pole: self.pole, lay: &self.lay, walls: &self.walls, stands: &self.stands, forests: &self.forests }
+        Parts { pole: self.pole, lay: &self.lay, walls: &self.walls, wetness: &self.wetness, stands: &self.stands, forests: &self.forests }
     }
 }
 
@@ -168,7 +183,11 @@ impl Road for Track {
         let found = self.locate(line::held(point.x), line::held(point.y), near);
         let (rib_height, ribs) = self.lay.ribs(&found.at, found.across).unwrap_or((0.0, math::ZERO));
         let bumps = self.lay.bumps_at(&found.at, found.across);
-        Under { surface: surface::surface(self.lay.kind(&found.at, found.across)), rib_height, ribs, bumps }
+        Under { surface: self.surface_of(&found.at, found.across), rib_height, ribs, bumps }
+    }
+
+    fn weather(&self) -> Weather {
+        self.wetness.weather
     }
 
     /// Walls stand upright and have no upper end, so that nothing flies over them. They are blocks 1 m thick. The

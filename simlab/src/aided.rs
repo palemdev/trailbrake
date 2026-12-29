@@ -5,13 +5,13 @@ use crate::drive::{speed, yaw_rate};
 use crate::estimate::{Estimate, KMH};
 use math::{UP, Vec3, clamp, vec3};
 use sim::{Car, State};
-use tb_types::{Aids, ControlInput, DT, Ground, Road, Segment, Surface, SurfaceKind};
+use tb_types::{Aids, ControlInput, DT, Ground, Road, Segment, Surface, SurfaceKind, Weather};
 
 pub const DRY: Surface = Surface::ASPHALT;
 pub const DAMP: Surface = Surface { grip: 0.75, ..Surface::ASPHALT };
-pub const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0 };
-pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06 };
-pub const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23 };
+pub const KERB: Surface = Surface { kind: SurfaceKind::Kerb, grip: 0.95, rolling_resistance: 0.0, water: 0.0 };
+pub const GRASS: Surface = Surface { kind: SurfaceKind::Grass, grip: 0.4, rolling_resistance: 0.06, water: 0.0 };
+pub const GRAVEL: Surface = Surface { kind: SurfaceKind::Gravel, grip: 0.6, rolling_resistance: 0.23, water: 0.0 };
 
 /// Even ground through the origin.
 #[derive(Clone, Copy)]
@@ -19,14 +19,16 @@ pub struct Patch {
     /// To the left and to the right of y = 0.
     pub left: Surface,
     pub right: Surface,
-    /// Asphalt from this x on.
+    /// Up to this x, and what comes from there on.
     pub until: f64,
+    pub beyond: Surface,
     pub normal: Vec3,
+    pub weather: Weather,
 }
 
 impl Patch {
     pub fn of(surface: Surface) -> Patch {
-        Patch { left: surface, right: surface, until: f64::INFINITY, normal: UP }
+        Patch { left: surface, right: surface, until: f64::INFINITY, beyond: DRY, normal: UP, weather: Weather::Dry }
     }
 
     /// The left wheels are on this, and the others on asphalt.
@@ -38,13 +40,17 @@ impl Patch {
 impl Road for Patch {
     fn ground(&self, point: Vec3, _near: &mut Segment) -> Ground {
         let surface = if point.x > self.until {
-            DRY
+            self.beyond
         } else if point.y > 0.0 {
             self.left
         } else {
             self.right
         };
         Ground::even(point - self.normal * point.dot(self.normal), self.normal, surface)
+    }
+
+    fn weather(&self) -> Weather {
+        self.weather
     }
 }
 

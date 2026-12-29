@@ -86,7 +86,7 @@ The page has had this text since the release `1aa2be7` of 2026-12-28, and the li
 > - Windows 10 or 11, or a Linux from about 2022 or later with a processor that has AVX2. The graphics card needs Vulkan 1.3 and its newest driver.
 > - Best with an Xbox controller. Keyboard and mouse work too. Steering wheels are an experiment: please read the warning in the game's news first.
 >
-> **Controls:** the start screen shows the main ones, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
+> **Controls:** the start screen shows the main ones until you have driven once, then the pause does, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >

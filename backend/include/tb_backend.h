@@ -314,6 +314,8 @@ typedef struct TbLight {
     // and how much of the sky it hides, 0 to 1. The first one that hides nothing ends the list.
     float cars[TB_DARK_CARS][16];
     float car_sizes[TB_DARK_CARS][3];
+    float land[3];             // what a glow further away than 1500 m is times: hills and forests, painted for the afternoon
+    float clouds[3];           // the sun's light on clouds; without any there are none
 } TbLight;
 
 typedef struct TbCamera {

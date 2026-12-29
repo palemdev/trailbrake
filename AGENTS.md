@@ -21,6 +21,7 @@ Rattle is not installed system-wide. It lives in `/home/pat/Projects/rattle-tool
 - A library's tests are proved with it, so a test can't use `println!`.
 - Rattle's repository root is `/home/pat/Projects/rattle-toolchain/rattle`. Paths in the skills start there, so `rattle/docs/GUIDE.md` means `/home/pat/Projects/rattle-toolchain/rattle/rattle/docs/GUIDE.md`.
 - The compiler is `rattle/build/rattle` below that root. Rebuilding it takes hours, so never start a bootstrap without asking.
+- Every thread and every worktree uses this one toolchain, and a branch doesn't keep a change to it apart. Changing the compiler, its library or a build rule such as `rattle/bazel/proofs.bzl` can make all stored proofs invalid at once, and proving Rattle's library again fills the PC's memory. So change it only after the owner's yes for that very change, and while no build or check runs.
 
 ## Several threads, and no lead
 
@@ -56,7 +57,7 @@ The game for Windows is built by `tools/windows/build`. Run it, and any other pr
 
 ## How it looks, and how fast it draws
 
-- `tools/looks` draws the roadster and the first track from 26 fixed places, each other car from 10, the Rabenkamm from 5 and the Möwenkai from 5, and compares them with `game/looks`. `game/check.sh` runs it too. If a picture changed, look at the three files that it names. If the change is wanted, run `tools/looks --accept` and commit the new pictures by themselves, at most once for each merge into `main`.
+- `tools/looks` draws the roadster and the first track from 27 fixed places, each other car from 10, the Rabenkamm from 5 and the Möwenkai from 5, and compares them with `game/looks`. `game/check.sh` runs it too. If a picture changed, look at the three files that it names. If the change is wanted, run `tools/looks --accept` and commit the new pictures by themselves, at most once for each merge into `main`.
 - `tools/offscreen bazel-bin/game/game --measure` says how long the graphics card takes for an image, over a lap and at each of those places. It needs no window or monitor, and takes seconds. Compare only these times: while one plays, a card with little to do slows down, and an RTX 3080 then took 4.4 ms for an image that takes it 0.3 ms at most.
 
 ## Test versions for the owner

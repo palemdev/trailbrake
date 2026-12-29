@@ -297,6 +297,7 @@ fn portraits(studio: &mut Studio, car: &Car) -> Result<(), Error> {
 
 /// Places on the hilly road: distance, lane, speed, and how long it drives before the picture.
 fn tours(studio: &mut Studio, car: &Car, road: &HillRoad) -> Result<(), Error> {
+    let sun = day::sun_at(day::AFTERNOON);
     let (mut steepest, mut deepest, mut tightest, mut crest, mut sunny) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for i in 0..(road.length / 5.0) as usize {
         let distance = 5.0 * i as f64;
@@ -313,7 +314,7 @@ fn tours(studio: &mut Studio, car: &Car, road: &HillRoad) -> Result<(), Error> {
         if frame.position.z > road.frame(crest).position.z {
             crest = distance;
         }
-        if frame.forward.dot(view::SUN) > road.frame(sunny).forward.dot(view::SUN) {
+        if frame.forward.dot(sun) > road.frame(sunny).forward.dot(sun) {
             sunny = distance;
         }
     }
@@ -445,7 +446,7 @@ fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error
         vertices += part.shape.vertices.len();
         faces += part.shape.indices.len() / 3;
         most = most.max(part.shape.vertices.len());
-        scenery.push(Placed { mesh: upload(&part.shape)?, origin: part.origin, radius: part.radius, casts: part.casts, flags: 0 });
+        scenery.push(Placed { mesh: upload(&part.shape)?, origin: part.origin, radius: part.radius, level: 0.0, casts: part.casts, flags: 0 });
     }
     println!("the road: {:.0} m, {} pieces, {vertices} vertices, {faces} triangles, at most {most} vertices each", road.length, scenery.len());
     let mut studio = Studio { backend, car: car_meshes, world, scenery, triangles, width, height, folder: words[3].clone() };

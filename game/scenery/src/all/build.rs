@@ -240,7 +240,16 @@ impl Builder {
         }
         // For the rounding to `f32`.
         let radius = radius * (1.0 + 1e-6);
-        pieces.push(Piece { origin, radius, casts, flags, shape: Shape { vertices: self.vertices, indices: self.indices } });
+        let mut level: f64 = 1.0;
+        for corners in self.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|i| self.points[corners[i] as usize]);
+            let across = (b - a).cross(c - a);
+            // A triangle without an area hides nothing.
+            if across.length() > 0.0 {
+                level = level.min(across.z.abs() / across.length());
+            }
+        }
+        pieces.push(Piece { origin, radius, level, casts, flags, shape: Shape { vertices: self.vertices, indices: self.indices } });
     }
 }
 

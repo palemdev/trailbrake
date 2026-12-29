@@ -57,6 +57,8 @@ pub struct View {
     is_made_up: bool,
     /// In a picture that is wide enough for three.
     pub has_three_monitors: bool,
+    /// The time of day, unless `--hour` gives another one.
+    pub hour: f64,
 }
 
 /// In m along the centreline, and to its left.
@@ -102,6 +104,7 @@ fn still(name: &'static str) -> View {
         graphics: None,
         is_made_up: false,
         has_three_monitors: false,
+        hour: view::AFTERNOON,
     }
 }
 
@@ -161,6 +164,8 @@ fn views() -> Vec<View> {
         // The only one without the track, so it comes before the track is loaded.
         View { place: None, ..still("plane") },
         View { speed: 20.0, has_display: true, ..still("start") },
+        // Towards the low sun, which the road mirrors.
+        View { speed: 20.0, has_display: true, hour: 18.0, ..still("evening") },
         // The lowest level, at a scale of 70%. Where the forest is, since its trees are simpler and there are no bushes.
         View {
             place: at(1200.0, 0.0),
@@ -401,6 +406,7 @@ pub fn draw_all(
             has_track = true;
         }
         let latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
+        stage.painter.hour = options.hour.unwrap_or(view.hour);
         stage.set.resize(if view.has_three_monitors { WIDE } else { size });
         let is_close = matches!(view.camera, Eye::Display);
         stage.set.race = if is_close { Race { rival: Some(Rival::Best), gap: Some(-345.0), sector: None } } else { Race::NONE };

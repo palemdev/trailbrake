@@ -9,12 +9,11 @@ use tb_types::{Aids, CarInfo, Finish, Headset, Images, LapTimes, Material, Mesh,
 use crate::files::{NewLooks, NewTrack};
 use scenery::{post_for, ImageFile, Piece, Post, Tree, TreeShape};
 use track::Track;
-use view::{Angle, Fit, Ghost, Head, Kind, Monitors, Other, Picture, Placed, Shot, Sign, Viewer, Woods, World};
+use view::{Angle, Fit, Ghost, Head, Kind, Middle, Monitors, Other, Picture, Placed, Shot, Sign, Viewer, Woods, World};
 
 use crate::angles::ANGLES;
 use crate::bodywork::{Body, CarShapes};
 use crate::complain;
-use crate::monitors::Middle;
 use crate::nearby;
 use crate::online;
 use crate::paint::Paints;
@@ -88,6 +87,8 @@ pub struct Painter {
     /// Whoever wears a headset. The picture then has the size of `view::PANE`, whatever the window has.
     pub head: Option<Head>,
     pub fit: Fit,
+    /// The time of day, from 0 to 24.
+    pub hour: f64,
     /// The gauges are on the screen also while the car's own display is in the picture.
     pub has_gauges: bool,
     /// What the last picture had, for the report: the car's livery, the player's own, and whether the gauges were on the
@@ -148,6 +149,7 @@ impl Painter {
             monitors: None,
             head: None,
             fit: Fit::STANDARD,
+            hour: view::AFTERNOON,
             has_gauges: true,
             shown: ("none", "none", true),
             watched: None,
@@ -331,6 +333,7 @@ impl Painter {
         look.viewer.set_monitors(self.monitors);
         look.viewer.set_head(self.head);
         look.viewer.set_fit(self.fit);
+        look.viewer.set_hour(self.hour);
         look.viewer.set_ghost(seen.ghost.clone());
         let other = |car: &OtherCar| Other {
             previous: car.previous,

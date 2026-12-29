@@ -31,6 +31,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 POLL_SECONDS = 0.25
+MAX_ERROR_OUTPUT_CHARS = 8000
 
 
 def die(msg, state="main is as it was", code=1):
@@ -151,7 +152,7 @@ def validate_ticket_worktree(ticket):
 
 
 def classify_fast_scope(repo, base, head):
-    """Returns True if check_scope.py exists and classifies base..head as `docs` or `tools-only`."""
+    """Returns True if check_scope.py exists and classifies base...head (branch's own diff) as `docs` or `tools-only`."""
     scope_script = repo / "tools/check_scope.py"
     if not scope_script.is_file():
         return False
@@ -161,10 +162,16 @@ def classify_fast_scope(repo, base, head):
             return False
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        diff = git(repo, "diff", "--name-only", "--no-renames", base, head, check=False)
+        # Three-dot diff measures only what the branch changed since its merge-base with `base`, even if `main` moved.
+        diff = subprocess.run(
+            ["git", "-C", str(repo), "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
         if diff.returncode != 0:
             return False
-        files = [f for f in diff.stdout.splitlines() if f]
+        files = [os.fsdecode(p) for p in diff.stdout.split(b"\0") if p]
         if not files:
             return False
         plan = mod.classify(files)
@@ -188,7 +195,7 @@ def ticket_path_for(queue_dir, ticket_id):
     return queue_dir / f"{ticket_id}.ticket.json"
 
 
-def write_result(queue_dir, ticket, status, message, state="main is as it was", merged_sha=None):
+def write_result(queue_dir, ticket, status, message, state="main is as it was", merged_sha=None, output=None):
     payload = {
         "id": ticket["id"],
         "branch": ticket["branch"],
@@ -196,7 +203,10 @@ def write_result(queue_dir, ticket, status, message, state="main is as it was", 
         "message": message,
         "state": state,
         "merged_sha": merged_sha,
+        "conductor_pid": os.getpid(),
     }
+    if output:
+        payload["output"] = output[-MAX_ERROR_OUTPUT_CHARS:]
     atomic_write_json(result_path_for(queue_dir, ticket["id"]), payload)
 
 
@@ -220,16 +230,17 @@ def is_ticket_alive(ticket_path, my_ticket_id=None):
 
 
 def scan_live_tickets(queue_dir, my_ticket_id=None):
-    """Returns pending live tickets in FIFO order, pruning dead tickets."""
+    """Returns pending live tickets in FIFO order, pruning dead tickets (even those with stale results)."""
     tickets = []
     if not queue_dir.is_dir():
         return tickets
-    for path in sorted(queue_dir.glob("*.ticket.json")):
+    # Match only non-dotfile ticket files (`[0-9]*.ticket.json`), never temporary staging dotfiles.
+    for path in sorted(queue_dir.glob("[0-9]*.ticket.json")):
         tid = path.name.removesuffix(".ticket.json")
-        if result_path_for(queue_dir, tid).exists():
-            continue
         if not is_ticket_alive(path, my_ticket_id=my_ticket_id):
             result_path_for(queue_dir, tid).unlink(missing_ok=True)
+            continue
+        if result_path_for(queue_dir, tid).exists():
             continue
         try:
             data = json.loads(path.read_text())
@@ -238,6 +249,15 @@ def scan_live_tickets(queue_dir, my_ticket_id=None):
         except (OSError, ValueError):
             continue
     return tickets
+
+
+def recreate_train_worktree(repo, train_dir, base):
+    git(repo, "worktree", "remove", "--force", str(train_dir), check=False)
+    git(repo, "worktree", "prune", check=False)
+    if train_dir.exists():
+        shutil.rmtree(train_dir, ignore_errors=True)
+    train_dir.parent.mkdir(parents=True, exist_ok=True)
+    git(repo, "worktree", "add", "-q", "--detach", str(train_dir), base)
 
 
 def ensure_train_worktree(repo, train_dir, base):
@@ -252,21 +272,19 @@ def ensure_train_worktree(repo, train_dir, base):
                 break
 
     if not registered or not (train_dir / ".git").exists():
-        if registered:
-            git(repo, "worktree", "remove", "--force", str(train_dir), check=False)
-        git(repo, "worktree", "prune", check=False)
-        if train_dir.exists():
-            shutil.rmtree(train_dir, ignore_errors=True)
-        train_dir.parent.mkdir(parents=True, exist_ok=True)
-        git(repo, "worktree", "add", "-q", "--detach", str(train_dir), base)
+        recreate_train_worktree(repo, train_dir, base)
         return
 
-    git(train_dir, "merge", "--abort", check=False)
-    git(train_dir, "rebase", "--abort", check=False)
-    git(train_dir, "checkout", "-q", "--detach", "--force", base)
-    git(train_dir, "reset", "--hard", "-q", base)
-    # Clean untracked non-ignored files while keeping gitignored target/ and bazel-bin/ caches warm.
-    git(train_dir, "clean", "-fd", "-q")
+    try:
+        git(train_dir, "merge", "--abort", check=False)
+        git(train_dir, "rebase", "--abort", check=False)
+        git(train_dir, "checkout", "-q", "--detach", "--force", base)
+        git(train_dir, "reset", "--hard", "-q", base)
+        # Clean untracked non-ignored files while keeping gitignored target/ and bazel-bin/ caches warm.
+        git(train_dir, "clean", "-fd", "-q")
+    except subprocess.CalledProcessError:
+        # Recover automatically from stale index.lock or crashed git state.
+        recreate_train_worktree(repo, train_dir, base)
 
 
 def load_checked_cache(queue_dir):
@@ -286,7 +304,13 @@ def assemble_train(repo, train_dir, base, batch):
     ensure_train_worktree(repo, train_dir, base)
     included = []  # list of (ticket, merge_sha)
     deferred = []
+    cur_tip = base
     for ticket in batch:
+        # If an earlier branch in this batch already contains ticket["head"] (stacked/duplicate), defer it so it isn't
+        # reported with the earlier branch's merge SHA.
+        if included and git_ok(train_dir, "merge-base", "--is-ancestor", ticket["head"], cur_tip):
+            deferred.append(ticket)
+            continue
         res = git(
             train_dir,
             "merge",
@@ -303,16 +327,47 @@ def assemble_train(repo, train_dir, base, batch):
                 return [], ticket, batch[1:]
             deferred.append(ticket)
             continue
-        tip = git(train_dir, "rev-parse", "HEAD").stdout.strip()
-        included.append((ticket, tip))
+        cur_tip = git(train_dir, "rev-parse", "HEAD").stdout.strip()
+        included.append((ticket, cur_tip))
     return included, None, deferred
 
 
 def run_full_checks_in_train(train_dir):
-    """Runs tools/full-checks in train_dir with all lock FDs closed."""
+    """Runs tools/full-checks in its own process group, streaming output and capturing tail for non-conductor callers."""
     cmd = [str(train_dir / "tools/full-checks")]
-    res = subprocess.run(cmd, cwd=train_dir, close_fds=True)
-    return res.returncode == 0
+    proc = subprocess.Popen(
+        cmd,
+        cwd=train_dir,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+        close_fds=True,
+    )
+    chunks = []
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            chunks.append(line)
+        rc = proc.wait()
+        return rc == 0, "".join(chunks)
+    except BaseException:
+        # Terminate the entire process group so no orphaned ci.sh / game/check.sh / rbuild stays alive in train_dir.
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+        raise
 
 
 def set_active_status(queue_dir, batch, phase):
@@ -322,6 +377,7 @@ def set_active_status(queue_dir, batch, phase):
             "pid": os.getpid(),
             "phase": phase,
             "branches": [t["branch"] for t in batch],
+            "ticket_ids": [t["id"] for t in batch],
             "started_at": time.time(),
         },
     )
@@ -331,25 +387,28 @@ def clear_active_status(queue_dir):
     (queue_dir / "active.json").unlink(missing_ok=True)
 
 
-def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id):
-    """Assembles, checks, and pushes `batch`; binary-splits on check failure."""
+def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_base=None):
+    """Assembles, checks, and pushes `batch`; binary-splits on check failure or main-folder conflict."""
     if not batch:
         return
 
-    # Refresh main before every batch (or split half) so pushed halves immediately become the new base.
-    base = fetch_main(repo)
-    if base is None:
-        for t in batch:
-            write_result(queue_dir, t, "error", "can't reach GitHub")
-        return
-    if not git_ok(repo, "merge-base", "--is-ancestor", "main", base):
-        for t in batch:
-            write_result(queue_dir, t, "error", "the local main has commits that GitHub doesn't")
-        return
-    if not move_main(repo, base):
-        for t in batch:
-            write_result(queue_dir, t, "error", "the local main can't follow GitHub's")
-        return
+    # Refresh main unless conduct() just fetched it for this top-level batch.
+    if prefetched_base is not None:
+        base = prefetched_base
+    else:
+        base = fetch_main(repo)
+        if base is None:
+            for t in batch:
+                write_result(queue_dir, t, "error", "can't reach GitHub")
+            return
+        if not git_ok(repo, "merge-base", "--is-ancestor", "main", base):
+            for t in batch:
+                write_result(queue_dir, t, "error", "the local main has commits that GitHub doesn't")
+            return
+        if not move_main(repo, base):
+            for t in batch:
+                write_result(queue_dir, t, "error", "the local main can't follow GitHub's")
+            return
 
     # Re-validate live callers and worktrees before assembling.
     live_batch = []
@@ -392,15 +451,10 @@ def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id):
         if len(included) == 1:
             write_result(queue_dir, included[0], "error", in_the_way)
             return
-        # Isolate only the ticket(s) colliding with main's folder.
-        clean_tickets = []
-        for t in included:
-            if can_follow(repo, t["head"]):
-                clean_tickets.append(t)
-            else:
-                write_result(queue_dir, t, "error", in_the_way)
-        if clean_tickets:
-            process_batch(repo, queue_dir, train_dir, clean_tickets, my_ticket_id)
+        # Binary-split so each ticket is tested via its actual merged tree on top of `base` (guaranteed strict shrink).
+        mid = len(included) // 2
+        process_batch(repo, queue_dir, train_dir, included[:mid], my_ticket_id)
+        process_batch(repo, queue_dir, train_dir, included[mid:], my_ticket_id)
         return
 
     names = ", ".join(t["branch"] for t in included)
@@ -412,22 +466,25 @@ def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id):
     set_active_status(queue_dir, included, "checking")
 
     cached = load_checked_cache(queue_dir)
+    check_output = ""
+    dirty_during_checks = False
     if cached.get("base") == base and cached.get("tree") == train_tree:
         print(f"merge: {train_tip[:8]} has passed the checks already", flush=True)
         checks_ok = True
     else:
-        checks_ok = run_full_checks_in_train(train_dir)
+        checks_ok, check_output = run_full_checks_in_train(train_dir)
         if checks_ok:
             if git(train_dir, "rev-parse", "HEAD").stdout.strip() != train_tip or not is_clean(train_dir):
-                # Train checkout mutated during checks (e.g. dirtying script or test).
-                for t in included:
-                    write_result(queue_dir, t, "error", "the checkout changed during the checks")
-                return
-            save_checked_cache(queue_dir, base, train_tree)
+                checks_ok = False
+                dirty_during_checks = True
+            else:
+                save_checked_cache(queue_dir, base, train_tree)
 
     if not checks_ok:
         if len(included) == 1:
-            write_result(queue_dir, included[0], "failed", "the checks failed")
+            msg = "the checkout changed during the checks" if dirty_during_checks else "the checks failed"
+            status = "error" if dirty_during_checks else "failed"
+            write_result(queue_dir, included[0], status, msg, output=check_output)
             return
         mid = len(included) // 2
         left, right = included[:mid], included[mid:]
@@ -529,9 +586,12 @@ def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id):
 
 
 def conduct(repo, queue_dir, train_dir, max_batch, my_ticket_id):
-    """Drains the merge queue while holding merge.lock."""
+    """Conducts batches while holding merge.lock until this caller's own ticket has a result (then hands off)."""
     try:
         while True:
+            # Return promptly once our own ticket has a result so fast-track/failed callers don't block on others.
+            if my_ticket_id and result_path_for(queue_dir, my_ticket_id).exists():
+                return
             tickets = scan_live_tickets(queue_dir, my_ticket_id=my_ticket_id)
             if not tickets:
                 return
@@ -558,23 +618,42 @@ def conduct(repo, queue_dir, train_dir, max_batch, my_ticket_id):
             else:
                 batch = tickets[:max_batch]
 
-            process_batch(repo, queue_dir, train_dir, batch, my_ticket_id)
+            process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_base=base)
     finally:
         clear_active_status(queue_dir)
 
 
-def show_status(queue_dir):
+def is_lock_held(lock_path):
+    if not lock_path.exists():
+        return False
+    try:
+        fd = os.open(lock_path, os.O_RDWR)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+
+
+def show_status(lock_path, queue_dir):
+    active_ids = set()
     active_path = queue_dir / "active.json"
-    if active_path.is_file():
+    if active_path.is_file() and is_lock_held(lock_path):
         try:
             a = json.loads(active_path.read_text())
             age = max(0, int(time.time() - a.get("started_at", time.time())))
+            active_ids = set(a.get("ticket_ids", []))
             print(f"active ({a.get('phase', '?')}, {age}s): {', '.join(a.get('branches', []))}")
         except (OSError, ValueError):
             print("active: (unreadable)")
     else:
         print("active: none")
-    tickets = scan_live_tickets(queue_dir)
+    tickets = [t for t in scan_live_tickets(queue_dir) if t["id"] not in active_ids]
     if not tickets:
         print("queued: none")
     else:
@@ -585,7 +664,10 @@ def show_status(queue_dir):
 
 
 def run_merge(approved_arg, message):
-    top = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").stdout.strip())
+    top_res = git(Path.cwd(), "rev-parse", "--show-toplevel", check=False)
+    if top_res.returncode != 0 or not top_res.stdout.strip():
+        die("not inside a git repository")
+    top = Path(top_res.stdout.strip())
     if not re.fullmatch(r"[0-9a-f]{7,40}", approved_arg):
         die("COMMIT has to be the hash that the owner said yes to")
     rev = git(top, "rev-parse", "-q", "--verify", f"{approved_arg}^{{commit}}", check=False)
@@ -612,9 +694,9 @@ def run_merge(approved_arg, message):
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     queue_dir.mkdir(parents=True, exist_ok=True)
 
-    # Create a locked ticket file whose flock proves we are still alive.
+    # Create a locked staging file (without .ticket.json suffix) before atomically publishing it.
     tid = f"{time.time_ns():020d}-{os.getpid()}"
-    hidden = queue_dir / f".{tid}.ticket.json"
+    hidden = queue_dir / f".{tid}.ticket.tmp"
     tpath = ticket_path_for(queue_dir, tid)
     rpath = result_path_for(queue_dir, tid)
 
@@ -659,7 +741,6 @@ def run_merge(approved_arg, message):
                 time.sleep(POLL_SECONDS)
                 continue
             try:
-                # We hold merge.lock: act as train conductor until the queue drains.
                 if not rpath.exists():
                     conduct(top, queue_dir, train_dir, max_batch, my_ticket_id=tid)
             finally:
@@ -674,11 +755,18 @@ def run_merge(approved_arg, message):
         if res.get("status") == "merged":
             print(f"merge: {res['message']}", flush=True)
             return 0
+        # Show captured check diagnostics when another process conducted our failed check.
+        if res.get("output") and res.get("conductor_pid") != os.getpid():
+            sys.stderr.write(res["output"])
+            if not res["output"].endswith("\n"):
+                sys.stderr.write("\n")
+            sys.stderr.flush()
         die(res.get("message", "merge failed"), state=res.get("state", "main is as it was"))
     finally:
         os.close(mlock_fd)
         tpath.unlink(missing_ok=True)
         rpath.unlink(missing_ok=True)
+        hidden.unlink(missing_ok=True)
         os.close(tfd)
 
 
@@ -749,9 +837,9 @@ def self_test():
             g(wt, "commit", "-qm", f"{rel} {text.strip()}")
             return g(wt, "rev-parse", "HEAD")
 
-        def make_branch(name, rel=None, text="new\n"):
+        def make_branch(name, rel=None, text="new\n", base="main"):
             wt = root / name
-            g(main_wt, "worktree", "add", "-q", "-b", name, str(wt), "main")
+            g(main_wt, "worktree", "add", "-q", "-b", name, str(wt), base)
             sha = add_commit(wt, rel or name, text)
             return wt, sha
 
@@ -778,7 +866,10 @@ def self_test():
         assert on_github("main^2") == sha2
         assert g(main_wt, "rev-parse", "main") == on_github("main") and (main_wt / "two").exists()
 
-        # 2. All original safety refusals.
+        # 2. All original safety refusals (+ caller worktree modified during checks + outside git repo).
+        r_out = run([str(tool), "--approved", sha1, "Merge out"], cwd=root, check=False)
+        assert r_out.returncode != 0 and "not inside a git repository" in r_out.stdout
+
         wt_c, sha_c = make_branch("commit-after-yes")
         add_commit(wt_c, "more", "1\n")
         assert_refused(wt_c, sha_c, "yes was for")
@@ -793,6 +884,10 @@ def self_test():
 
         wt_ch, sha_ch = make_branch("changing")
         assert_refused(wt_ch, sha_ch, "changed during", extra_env={"DURING": "echo 2 > shared"})
+
+        wt_ch2, sha_ch2 = make_branch("changing-caller")
+        assert_refused(wt_ch2, sha_ch2, "changed during", extra_env={"DURING": f"echo 2 > {wt_ch2}/shared"})
+        g(wt_ch2, "checkout", "-q", "shared")
 
         wt_w, sha_w = make_branch("in-the-way", "shared", "5\n")
         (main_wt / "shared").write_text("mine\n")
@@ -820,13 +915,12 @@ def self_test():
         b1, bsha1 = make_branch("batch1")
         b2, bsha2 = make_branch("batch2")
         b3, bsha3 = make_branch("batch3")
-        # Hold merge.lock briefly while all 3 enqueue, then release so conductor batches all 3 together.
         lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(lfd, fcntl.LOCK_EX)
         results = {}
 
-        def launch(name, wt, sha):
-            results[name] = try_merge(wt, sha)
+        def launch(name, wt, sha, extra_env=None):
+            results[name] = try_merge(wt, sha, extra_env=extra_env)
 
         threads = [
             threading.Thread(target=launch, args=(n, w, s))
@@ -836,9 +930,9 @@ def self_test():
             th.start()
         qdir = root / "merge-queue"
         deadline = time.time() + 10
-        while time.time() < deadline and len(list(qdir.glob("*.ticket.json"))) < 3:
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 3:
             time.sleep(0.05)
-        assert len(list(qdir.glob("*.ticket.json"))) == 3
+        assert len(list(qdir.glob("[0-9]*.ticket.json"))) == 3
         fcntl.flock(lfd, fcntl.LOCK_UN)
         os.close(lfd)
         for th in threads:
@@ -849,7 +943,7 @@ def self_test():
         for name in ("batch1", "batch2", "batch3"):
             assert (main_wt / name).exists(), f"{name} missing on main"
 
-        # 4. BINARY SPLIT: 4 queued branches with 1 broken -> lands the 3 good branches, rejects only the 1 bad branch.
+        # 4. BINARY SPLIT + DIAGNOSTICS: 4 queued branches with 1 broken -> lands 3 good, rejects 1 bad with failure log.
         s1, ssha1 = make_branch("split1")
         s2, ssha2 = make_branch("split-bad", "fail-check", "boom\n")
         s3, ssha3 = make_branch("split3")
@@ -864,9 +958,9 @@ def self_test():
         for th in threads:
             th.start()
         deadline = time.time() + 10
-        while time.time() < deadline and len(list(qdir.glob("*.ticket.json"))) < 4:
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 4:
             time.sleep(0.05)
-        assert len(list(qdir.glob("*.ticket.json"))) == 4
+        assert len(list(qdir.glob("[0-9]*.ticket.json"))) == 4
         fcntl.flock(lfd, fcntl.LOCK_UN)
         os.close(lfd)
         for th in threads:
@@ -875,25 +969,51 @@ def self_test():
         assert results["s3"].returncode == 0, results["s3"].stdout
         assert results["s4"].returncode == 0, results["s4"].stdout
         assert results["s2"].returncode != 0 and "checks failed" in results["s2"].stdout, results["s2"].stdout
+        assert "planted check failure" in results["s2"].stdout, f"missing failure diagnostic:\n{results['s2'].stdout}"
         assert (main_wt / "split1").exists() and (main_wt / "split3").exists() and (main_wt / "split4").exists()
         assert not (main_wt / "fail-check").exists(), "broken branch leaked onto main!"
 
-        # 5. CONFLICT DEFERRAL: two branches touch the same file; first lands, second gets conflict cleanly.
+        # 5. CAN_FOLLOW BATCH ISOLATION: innocent sibling behind main is NOT falsely rejected when another touches dirty file.
+        old_main = g(main_wt, "rev-parse", "main")
+        wt_innocent, sha_innocent = make_branch("innocent-behind", "innocent.txt", "ok\n", base=old_main)
+        add_commit(main_wt, "shared", "main-advanced\n")
+        g(main_wt, "push", "-q", "origin", "main")
+        wt_blocker, sha_blocker = make_branch("blocker-shared", "shared", "branch-edit\n")
+        (main_wt / "shared").write_text("local-uncommitted\n")
+        lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lfd, fcntl.LOCK_EX)
+        results.clear()
+        t_in = threading.Thread(target=launch, args=("innocent", wt_innocent, sha_innocent))
+        t_bl = threading.Thread(target=launch, args=("blocker", wt_blocker, sha_blocker))
+        t_in.start()
+        t_bl.start()
+        deadline = time.time() + 10
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 2:
+            time.sleep(0.02)
+        fcntl.flock(lfd, fcntl.LOCK_UN)
+        os.close(lfd)
+        t_in.join(timeout=30)
+        t_bl.join(timeout=30)
+        assert results["innocent"].returncode == 0, f"innocent branch falsely rejected:\n{results['innocent'].stdout}"
+        assert results["blocker"].returncode != 0 and "in the way" in results["blocker"].stdout, results["blocker"].stdout
+        assert (main_wt / "shared").read_text() == "local-uncommitted\n"
+        g(main_wt, "checkout", "-q", "shared")
+
+        # 6. CONFLICT DEFERRAL: two branches touch the same file; first lands, second gets conflict cleanly.
         c1, csha1 = make_branch("conf1", "shared", "conf1\n")
         c2, csha2 = make_branch("conf2", "shared", "conf2\n")
         lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(lfd, fcntl.LOCK_EX)
         results.clear()
-        # Start c1 slightly before c2 so FIFO order is deterministic.
         t_c1 = threading.Thread(target=launch, args=("c1", c1, csha1))
         t_c1.start()
         deadline = time.time() + 5
-        while time.time() < deadline and len(list(qdir.glob("*.ticket.json"))) < 1:
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 1:
             time.sleep(0.02)
         t_c2 = threading.Thread(target=launch, args=("c2", c2, csha2))
         t_c2.start()
         deadline = time.time() + 5
-        while time.time() < deadline and len(list(qdir.glob("*.ticket.json"))) < 2:
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 2:
             time.sleep(0.02)
         fcntl.flock(lfd, fcntl.LOCK_UN)
         os.close(lfd)
@@ -903,33 +1023,49 @@ def self_test():
         assert results["c2"].returncode != 0 and "by itself" in results["c2"].stdout, results["c2"].stdout
         assert (main_wt / "shared").read_text() == "conf1\n"
 
-        # 6. DEAD-CALLER CLEANUP: unlocked stale ticket is pruned without stalling live branches.
+        # 7. DEAD-CALLER CLEANUP (including stale result file & stale index.lock recovery in train_dir).
         stale = qdir / "00000000000000000001-999999.ticket.json"
+        stale_res = qdir / "00000000000000000001-999999.result.json"
         stale.write_text(json.dumps({"id": "00000000000000000001-999999", "branch": "ghost", "head": sha1}))
+        stale_res.write_text(json.dumps({"id": "00000000000000000001-999999", "status": "merged"}))
+        train_git_dir = Path(g(root / "merge-train", "rev-parse", "--absolute-git-dir"))
+        (train_git_dir / "index.lock").write_text("stale\n")
         wt_live, sha_live = make_branch("after-ghost")
         r_live = try_merge(wt_live, sha_live)
         assert r_live.returncode == 0, r_live.stdout
-        assert not stale.exists(), "stale ticket was not pruned"
+        assert not stale.exists() and not stale_res.exists(), "stale ticket/result not pruned"
 
-        # 7. FAST-TRACK DOCS: when check_scope.py is present, docs ticket runs solo ahead of a heavy branch.
+        # 8. FAST-TRACK DOCS BEHIND MAIN + PROMPT HANDOFF (doc caller returns without waiting for heavy branch).
         shutil.copy2(Path(__file__).resolve().parent / "check_scope.py", main_wt / "tools/check_scope.py")
         g(main_wt, "add", "tools/check_scope.py")
         g(main_wt, "commit", "-qm", "add check_scope")
         g(main_wt, "push", "-q", "origin", "main")
+        doc_base = g(main_wt, "rev-parse", "main")
+        wt_doc, sha_doc = make_branch("doc-behind", "docs/NOTE.md", "hi\n", base=doc_base)
+        # Advance main with a heavy sim/ file so doc-behind is behind main.
+        add_commit(main_wt, "sim/sim/src/main_moved.rs", "moved\n")
+        g(main_wt, "push", "-q", "origin", "main")
         wt_heavy, sha_heavy = make_branch("heavy-change", "sim/sim/src/foo.rs", "x\n")
-        wt_doc, sha_doc = make_branch("doc-change", "docs/NOTE.md", "hi\n")
         lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
         fcntl.flock(lfd, fcntl.LOCK_EX)
         results.clear()
-        t_h = threading.Thread(target=launch, args=("heavy", wt_heavy, sha_heavy))
+        finish_order = []
+
+        def launch_timed(name, wt, sha, extra_env=None):
+            results[name] = try_merge(wt, sha, extra_env=extra_env)
+            finish_order.append((name, time.monotonic()))
+
+        # Make heavy take ~1.5s if it runs, so we can verify doc finishes promptly before heavy finishes.
+        slow_heavy = 'if [ -e sim/sim/src/foo.rs ]; then sleep 1.5; fi'
+        t_h = threading.Thread(target=launch_timed, args=("heavy", wt_heavy, sha_heavy, {"DURING": slow_heavy}))
         t_h.start()
         deadline = time.time() + 5
-        while time.time() < deadline and len(list(qdir.glob("*.ticket.json"))) < 1:
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 1:
             time.sleep(0.02)
-        t_d = threading.Thread(target=launch, args=("doc", wt_doc, sha_doc))
+        t_d = threading.Thread(target=launch_timed, args=("doc", wt_doc, sha_doc, {"DURING": slow_heavy}))
         t_d.start()
         deadline = time.time() + 5
-        while time.time() < deadline and len(list(qdir.glob("*.ticket.json"))) < 2:
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 2:
             time.sleep(0.02)
         before_ft = seen_count()
         fcntl.flock(lfd, fcntl.LOCK_UN)
@@ -940,10 +1076,10 @@ def self_test():
             f"doc={results['doc'].returncode}:\n{results['doc'].stdout}\n"
             f"heavy={results['heavy'].returncode}:\n{results['heavy'].stdout}"
         )
-        # Ran as 2 separate checks (doc fast-tracked solo first, then heavy), so doc's merge is earlier in main's history.
         assert seen_count() == before_ft + 2, f"expected 2 checks (fast-track + heavy), got {seen_count() - before_ft}"
         log_msgs = g(main_wt, "log", "--first-parent", "-n", "2", "--format=%s").splitlines()
-        assert log_msgs == ["Merge heavy-change", "Merge doc-change"], log_msgs
+        assert log_msgs == ["Merge heavy-change", "Merge doc-behind"], log_msgs
+        assert finish_order[0][0] == "doc", f"doc caller blocked on heavy instead of handing off: {finish_order}"
 
     print("merge --test: batched train, binary split, fast-track, conflicts and all safety guards passed")
 
@@ -954,8 +1090,8 @@ def main():
         self_test()
         return 0
     if args == ["--status"]:
-        _, queue_dir, _, _ = paths_from_env()
-        return show_status(queue_dir)
+        lock_path, queue_dir, _, _ = paths_from_env()
+        return show_status(lock_path, queue_dir)
     if args in (["-h"], ["--help"]):
         print(__doc__.strip())
         return 0

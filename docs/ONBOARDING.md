@@ -1,6 +1,6 @@
 # The first ten minutes
 
-Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built, and the owner approved both on 2026-12-29. They are in the release of that day. Step 4, the first three minutes, is built on the branch `onboarding` and has changed after the owner's first test. They drove the second version too: good, but the first takeover was still too quick. So the lap now begins at a standstill, which waits for their third test. Section 4 says where it differs from the plan.
+Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built, and the owner approved both on 2026-12-29. They are in the release of that day. Step 4, the first three minutes, is built on the branch `onboarding` and has changed after the owner's first test. They drove the second version too: good, but the first takeover was still too quick. So the lap now begins at a standstill, and they liked that in their third test. Section 4 says where it differs from the plan.
 
 ## Overview
 
@@ -114,8 +114,8 @@ Dashes on the asphalt where the computer drives, only for the player's eyes, lik
 | | Shows | For whom |
 |---|---|---|
 | **Off** | Nothing | Whoever knows sims. It is off for all who skip the first drive, and for everybody who plays today. |
-| **Braking zones** | The line only where one has to slow down | Newcomers, from the first corner on. It answers the one question that they can't: where to brake. |
-| **Whole line** | All of it | A track that one doesn't know. In the first drive it is on for the one lap. |
+| **Braking zones** | The line only where one has to slow down | The corner of the first drive. It answers the one question that they can't: where to brake. |
+| **Whole line** | All of it | A track that one doesn't know. In the first drive it is on for the lap, and for a new player it stays on afterwards. |
 
 **It goes by the player's own pace.** This matters most. The line for the best lap would send a newcomer off the road, since they can't brake that late. So the speeds are those of the ghost that one chases, or of the one that is just quicker than one's best lap. Calculated for the roadster before the hairpin:
 
@@ -265,7 +265,7 @@ Of the owner, on 2026-12-29:
 | 3. Braking zones on the road | Yes, with a switch for everybody. The racing line makes that a setting with three values. |
 | 4. The ladder of ghosts | Yes, by times, without medals or rewards |
 | 5. Who finds the newcomers | The owner, after testing it themselves. So there is no post on Discord. |
-| 6. The whole line in the first drive | On for the one lap, where nobody knows the way. Before and after that only the braking zones. |
+| 6. The whole line in the first drive | On for the one lap, where nobody knows the way. The corner has only the braking zones. Since the owner's third test, the whole line stays on afterwards, until the player changes it. |
 | 7. The dark rubber on the road | It follows the computer's line, in a merge of its own, since it changes many pictures in `game/looks` |
 
 ## 7. Risks
@@ -273,7 +273,7 @@ Of the owner, on 2026-12-29:
 | Risk | Response |
 |---|---|
 | The hairpin is too hard for a first corner: one brakes from 211 to 52 km/h | It begins slower, and each third failure slows it further. If the test shows it's still too hard, the Weiher is next: 188 to 140 km/h. |
-| People stare at the line and learn nothing | Braking zones are the default for newcomers, the whole line is only on for one lap, and the test looks at this. After that, the line that goes away corner by corner. |
+| People stare at the line and learn nothing | The corner of the first drive shows only the braking zones, and the setting has them too. If people stare all the same: the line that goes away corner by corner. |
 | The line suits the standard setup and warm tyres, and one drives something else | Not measured. Step 2 tries a lap on cold tyres and two very different setups. If the orange comes too late then, it goes by a slower pace there. |
 | The rubber's place changes the road for everybody, and testers know it well | The owner sees it before the merge, and `NEWS.md` says it. No board and no kerb moves. |
 | Pictures in `game/looks` change again whenever the roadster's line is practised anew | That only happens after a change to the roadster or a track. New pictures are about 3 MB each time. |

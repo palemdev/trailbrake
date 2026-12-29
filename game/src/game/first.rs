@@ -98,7 +98,8 @@ impl Game<'_> {
     pub fn begin_first(&mut self) {
         // Of whoever only tries it again, no setting changes.
         if self.first_standing() == Standing::New {
-            self.settings.choose(Setting::RacingLine, 1.0);
+            // All of it, which is there after the first drive too. Its corner shows only the braking zones, whatever is set.
+            self.settings.choose(Setting::RacingLine, 2.0);
         }
         if let Some(first) = &mut self.first {
             first.is_begun = true;

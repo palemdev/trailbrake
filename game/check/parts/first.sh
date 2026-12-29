@@ -33,5 +33,5 @@ grep -q "^The first lap begins" "$out/first" || late "the car never got to the s
 # Each part ends the one before it, so only what comes after the last one counts.
 sed -n '/^First drive: over/,$p' "$out/first" | grep "^Exercise: Ended" > /dev/null || late "driving on alone didn't end the exercise"
 is_set "first_drive = done" "after the last part"
-is_set "racing_line = braking" "for somebody new"
+is_set "racing_line = whole" "for somebody new"
 ! grep "^First drive" "$out/known" || fail "the first drive was offered to somebody who has a lap"

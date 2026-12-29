@@ -79,7 +79,7 @@ fn stripes_are_as_strong_as_the_tow_and_lines_only_where_it_is() {
     assert!(stripes.len() > 100 && lines.len() > 1000, "{} {}", stripes.len(), lines.len());
     for (place, solid) in stripes {
         let (behind, aside) = from_tail(place);
-        assert!(near(solid, 0.5 * air::tow(behind, aside, car.width), 1e-4), "{behind} {aside} {solid}");
+        assert!(near(solid, 0.5 * tow(behind, aside, car.width), 1e-4), "{behind} {aside} {solid}");
         assert!(near(place.z, 0.015, 1e-4));
     }
     for place in lines {
@@ -119,4 +119,32 @@ fn stripes_at(viewer: &mut Viewer, own: &Snapshot) -> usize {
     let picture = viewer.look_on(&Plane::FLAT, own, own, 1.0, FRAME, SIZE);
     assert!(picture.lines.is_empty() == stripes(viewer, &picture).is_empty());
     stripes(viewer, &picture).len()
+}
+
+#[test]
+fn the_tow_goes_by_the_width_of_both_cars() {
+    // The player's car is the wide one.
+    let (own, other) = (racing_car(), car());
+    let mut viewer = viewer_of(&own);
+    viewer.set_scenery(world::on_scenery().scenery);
+    viewer.set_air(BOTH);
+    viewer.set_other_car(other.clone());
+    let snapshot = moving(0.0, 50.0, 0.0);
+    viewer.set_others([others::at(&snapshot, 25.0, 0.0)]);
+    let picture = viewer.look_on(&Plane::FLAT, &snapshot, &snapshot, 1.0, FRAME, SIZE);
+    let drawn = stripes(&viewer, &picture);
+    let mut widest = 0.0_f64;
+    for (place, solid) in &drawn {
+        let behind = 25.0 - 0.5 * other.length - place.x;
+        assert!(near(*solid, 0.5 * tow(behind, place.y, 0.5 * (own.width + other.width)), 1e-4));
+        widest = widest.max(place.y);
+    }
+    assert!(drawn.len() > 100 && widest > 1.3 * 0.5 * (own.width + other.width));
+}
+
+#[test]
+fn the_air_is_as_strong_on_a_bright_day_and_paler_once_the_sun_is_gone() {
+    let dark = |hour: f64, weather: Weather| super::super::air::darkness(&day::at(hour, weather));
+    assert!(dark(day::AFTERNOON, Weather::Dry) == 0.0 && dark(12.0, Weather::Dry) == 0.0);
+    assert!(dark(19.5, Weather::Dry) > 0.8 && dark(23.0, Weather::Dry) > 0.9);
 }

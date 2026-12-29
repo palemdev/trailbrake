@@ -579,7 +579,7 @@ impl Viewer {
         };
         let bodies: Vec<_> = self.others.iter().filter(|other| other.solid >= 1.0).map(|other| pose_between(&other.previous, &other.latest, share).body).collect();
         let cars = air::Cars { own: &self.car, other: self.other_car.as_ref().unwrap_or(&self.car) };
-        let dark = self.day.lamps as f64;
+        let dark = air::darkness(&self.day);
         let stripes = air::stripes(self.world.dash, &self.air, cars, &bodies, &eye, dark, road);
         let air_lines = air::lines(&self.air, cars, &bodies, &eye, views.lens.pixels, latest.tick as f64 * DT, dark, road);
         let mut draws = self.draws(pose, latest, &others, &views, &shadows, stripes);

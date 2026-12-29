@@ -4,8 +4,9 @@
 
 use std::f64::consts::TAU;
 
+use day::Day;
 use math::{blend, clamp, smooth_step, vec3, Mat3, Mat4, Vec3, UP};
-use tb_types::{Body, CarInfo, Draw, Ground, LineVertex, Mesh, Road, Segment, SurfaceKind};
+use tb_types::{Body, CarInfo, Draw, Ground, LineVertex, Mesh, Road, Segment, SurfaceKind, Weather};
 
 use super::camera::Eye;
 use super::site::height_of;
@@ -55,6 +56,9 @@ const STRIPE_SOLID: f64 = 0.5;
 /// What is taken off in the darkest night, when pale lines glare on a black road.
 const LINES_AT_NIGHT: f64 = 0.75;
 const STRIPES_AT_NIGHT: f64 = 0.5;
+/// The light on the road for that, as a share of the afternoon's, and when nothing is taken off yet.
+const DARK: f64 = 0.03;
+const BRIGHT: f64 = 0.35;
 
 /// How far the road's height is known behind a car: at so many places, this far apart in m.
 const RISES: usize = 11;
@@ -198,6 +202,14 @@ fn usable(ground: Ground) -> Option<Ground> {
     is_usable.then(|| Ground::even(ground.point, ground.base, ground.surface))
 }
 
+/// From 0 in the afternoon to 1 when the road is black, by the light that falls on it.
+pub(super) fn darkness(day: &Day) -> f64 {
+    let bright = |light: [f32; 3]| (0.2 * light[0] + 0.7 * light[1] + 0.1 * light[2]) as f64;
+    let on_road = |day: &Day| bright(day.from_above) + bright(day.sun_colour) * day.sun.z.max(0.0);
+    let share = on_road(day) / on_road(&day::at(day::AFTERNOON, Weather::Dry)).max(1e-9);
+    1.0 - smooth_step(DARK, BRIGHT, share)
+}
+
 fn wakes<R: Road>(cars: Cars, others: &[Body], eye: &Eye, road: &R) -> Vec<Wake> {
     let mut ahead: Vec<_> = others
         .iter()
@@ -302,7 +314,7 @@ pub(super) fn lines<R: Road>(air: &Air, cars: Cars, others: &[Body], eye: &Eye, 
         let along: Vec<Step> = steps(start).map(step).collect();
         for number in 0..ROWS * COLUMNS {
             let (row, column) = ((number / COLUMNS) as f64, (number % COLUMNS) as f64);
-            let y = (column / 12.0 - 1.0) * 1.4 * wake.width + 0.08 * (chance(number, 1) - 0.5);
+            let y = (column / 12.0 - 1.0) * 1.4 * wake.both_widths + 0.08 * (chance(number, 1) - 0.5);
             let line = wake.line(y, 0.08 + 0.13 * row + 0.08 * (chance(number, 2) - 0.5));
             let (sin, cos) = (TAU * chance(number, 7)).sin_cos();
             let mut before: Option<Dot> = None;
@@ -328,7 +340,7 @@ pub(super) fn stripes<R: Road>(mesh: Mesh, air: &Air, cars: Cars, others: &[Body
     }
     let most = STRIPE_SOLID * (1.0 - STRIPES_AT_NIGHT * clamp(dark, 0.0, 1.0));
     for wake in wakes(cars, others, eye, road) {
-        let lane = wake.width / 4.0;
+        let lane = wake.both_widths / 4.0;
         let mut near = Segment::UNKNOWN;
         for row in 0..STRIPES {
             for i in -PIECES..PIECES {

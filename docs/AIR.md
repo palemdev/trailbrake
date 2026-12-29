@@ -56,7 +56,7 @@ Whether people learn quicker with it isn't known. That is what the experiment is
 - **Both are as solid as the tow is strong there.** They lie straight along the way that the car moves, also in bends and slides, since the tow does, and go up and down with the road.
 - **They fade in from 43 to 144 km/h,** since there is hardly any drag below that. That keeps the start clear. Lines also fade out within 8 m of the camera.
 - **Only the five nearest cars ahead of the camera have them,** within 150 m, and never the car that one drives or, in a race of the computer's drivers, the one that is followed.
-- **At night they are paler,** or they would glare on the dark road.
+- **They get paler as the light on the road goes,** from the evening on, or they would glare.
 - **None behind see-through cars,** which give no tow, and none on servers.
 - **Mirrors don't show them.** In VR nobody has tried them yet: lines that rush past the eyes may be unpleasant.
 

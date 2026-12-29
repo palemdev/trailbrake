@@ -169,13 +169,18 @@ void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, 
     }
 }
 
-// All but the see-through draws.
+// All but the see-through draws, in their order: whoever made the scene knows what hides what.
 static void record_solid(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, const TbDraw *draws, size_t count) {
     const bool have_sheets = tb_gfx.images[TB_IMAGES_SHEET].handle != VK_NULL_HANDLE;
     const uint32_t others = TB_DRAW_UNSEEN | TB_DRAW_SEE_THROUGH | (have_sheets ? TB_DRAW_LEAVES : 0);
-    tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_MESH, (TbWhich){0, count, others, 0});
-    if (have_sheets) { // after what hides many of them
-        tb_gfx_record_draws(cmd, stream, at, draws, TB_PIPELINE_LEAVES, (TbWhich){0, count, others, TB_DRAW_LEAVES});
+    const uint32_t leaves = have_sheets ? TB_DRAW_LEAVES : 0;
+    for (size_t first = 0, end = 0; first < count; first = end) {
+        const uint32_t kind = draws[first].flags & leaves;
+        while (end < count && (draws[end].flags & leaves) == kind) {
+            end++;
+        }
+        tb_gfx_record_draws(cmd, stream, at, draws, kind ? TB_PIPELINE_LEAVES : TB_PIPELINE_MESH,
+                            (TbWhich){first, end, others, kind});
     }
 }
 

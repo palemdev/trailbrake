@@ -14,9 +14,10 @@ fn a_file_comes_back() {
     let images = ImageFile::read(bytes.clone()).unwrap();
     assert!((images.kind, images.side, images.layers) == (Images::Sheet, 8, 2));
     assert!(images.blocks() == &bytes[32..]);
-    for kind in Images::ALL {
+    for kind in [Images::Colour, Images::Normal, Images::Sheet] {
         assert!(ImageFile::read(write_images(kind, 4, 1, &[7; 48])).unwrap().kind == kind);
     }
+    assert!(ImageFile::read(write_images(Images::Pools, 4, 1, &[7; 48])).is_err());
 }
 
 #[test]

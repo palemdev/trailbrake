@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use math::Vec3;
 use tb_types::CarInfo;
-use scenery::{ImageFile, Piece, Post, Scene, Tree, TreeShape};
+use scenery::{ImageFile, Piece, Pools, Post, Scene, Tree, TreeShape};
 use tb_types::Images;
 use track::Track;
 
@@ -229,6 +229,8 @@ pub struct Built {
     pub trees: Vec<Tree>,
     /// Cameras beside the track.
     pub posts: Vec<Post>,
+    /// The light of the lamps beside the track.
+    pub pools: Option<Pools>,
     /// `None` if the graphics card has them already.
     pub looks: Option<NewLooks>,
 }
@@ -309,7 +311,8 @@ fn build(mut track: NewTrack, looks: LooksFrom, progress: &Progress) -> Built {
         scenery::leave_out_sheets(&mut pieces);
     }
     pieces.append(&mut plain);
-    Built { track, pieces, trees, posts: posts.take().unwrap_or_default(), looks }
+    let pools = scenery::pools(&track.track, &track.scene);
+    Built { track, pieces, trees, pools, posts: posts.take().unwrap_or_default(), looks }
 }
 
 /// Without a good file, what it is for has plain colours.

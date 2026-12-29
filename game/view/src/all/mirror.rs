@@ -24,19 +24,19 @@ pub(super) fn reflection<R: Road>(
         camera::mirror_lens((place[2], place[3])),
     );
     let Views { eye, lens, .. } = views;
-    let standing = others::standing(&viewer.others, share, &views, None);
+    let standing = others::standing(&viewer.others, share, &views, None, viewer.day.lamps > 0.0);
     let mut draws = Vec::new();
-    others::draws(&mut draws, &viewer.other_shapes, &standing, viewer.quality, eye.position);
+    others::draws(&mut draws, &viewer.other_shapes, &standing, viewer.quality, viewer.has_tail_lamps(), eye.position);
     viewer.scenery_draws(&mut draws, &views, None);
     viewer.far_draws(&mut draws, eye.position);
-    others::see_through_draws(&mut draws, &viewer.other_shapes, &standing, eye.position);
+    others::see_through_draws(&mut draws, &viewer.other_shapes, &standing, viewer.has_tail_lamps(), eye.position);
     views.shared_out(&mut draws);
 
     let (middle, half) = body::underside_of(&viewer.car);
     let middle = car.position - eye.position + car.orientation.rotate(middle);
-    let own = Underside { middle, orientation: car.orientation, half, strength: viewer.strength() };
-    let undersides: [Underside; Light::CARS] = others::undersides(own, &viewer.car, &standing, eye.position);
-    let light = light::light(&viewer.day, eye.position, shadows, &undersides);
+    let own = Underside { middle, orientation: car.orientation, half, strength: viewer.strength(), lamps: viewer.strength() };
+    let undersides: [Underside; Light::CARS] = others::undersides(own, &viewer.car, &standing, viewer.quality, eye.position);
+    let light = light::light(&viewer.day, viewer.pools.as_ref(), eye.position, shadows, &undersides, false);
     // A camera that looks back has the car's left on the right of its image. In a mirror it is on the left.
     let swapped = Lens { across: -lens.across, ..lens };
     (Mirror { camera: camera::camera(&eye, &swapped, light), place }, draws)

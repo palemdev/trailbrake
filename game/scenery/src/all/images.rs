@@ -47,7 +47,8 @@ impl ImageFile {
         if number(&bytes, 4) != VERSION || number(&bytes, 20) != 0 {
             return Err("it is of another version");
         }
-        let Some(&kind) = Images::ALL.get(number(&bytes, 8) as usize) else {
+        // The game works out the light of the lamps by itself.
+        let Some(&kind) = Images::ALL.get(number(&bytes, 8) as usize).filter(|kind| **kind != Images::Pools) else {
             return Err("it has an unknown kind");
         };
         let (side, layers) = (number(&bytes, 12), number(&bytes, 16));

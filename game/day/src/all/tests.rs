@@ -3,7 +3,7 @@ use math::vec3;
 use super::*;
 
 fn parts(day: &Day) -> Vec<f32> {
-    [day.sun_colour, day.horizon, day.middle, day.zenith, day.glow, day.from_above, day.from_below, day.trees, day.land, day.clouds].concat()
+    [day.sun_colour, day.horizon, day.middle, day.zenith, day.glow, day.from_above, day.from_below, day.trees, day.land, day.clouds, [day.lamps, day.stars, day.shine]].concat()
 }
 
 /// The pictures in `game/looks`, the colours of hills and forests and the practised eye all go by it.
@@ -51,6 +51,18 @@ fn the_light_never_jumps() {
 fn the_sun_is_gone_before_it_is_down() {
     assert!(at(18.7).has_sun() && at(5.4).has_sun());
     assert!(!at(18.95).has_sun() && !at(5.0).has_sun() && !at(0.0).has_sun());
+}
+
+#[test]
+fn lamps_and_stars_come_when_it_gets_dark() {
+    let lights = |hour: f64| [at(hour).lamps, at(hour).stars, at(hour).shine];
+    for hour in [7.0, 12.0, AFTERNOON, 18.0] {
+        assert!(lights(hour) == [0.0; 3]);
+    }
+    assert!(lights(23.0) == [1.0; 3] && lights(1.0) == [1.0; 3]);
+    // At dusk the lamps shine, but give little beside the sky.
+    let [lamps, stars, shine] = lights(19.25);
+    assert!(lamps > 0.02 && lamps < 0.2 && stars == 0.0 && shine > 0.8);
 }
 
 #[test]

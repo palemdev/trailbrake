@@ -25,7 +25,13 @@ The page `drive.html`, on which one drives in the browser, is there once `tools/
 
 The texts are in `website/pages`, and all addresses in `website/site.json`. News and the guide for servers come from the released commit, which that file names too, since `main` is ahead of what people can download. After each release, it gets the new commit.
 
-**With the release that has race weekends,** the feature "Race up to eleven others" on the start page gets the text: "Against the computer, also as a race weekend with practice and qualifying. With friends on a server too, as an experiment." Not earlier, since the page tells only of what people can download.
+**For the release after `0b8aac8`,** the texts are on the branch `website-release`: race weekends, the time of day, the racing line, a wet track, and tracks of other players. It is merged only after that release, since the page tells only of what people can download. The order:
+
+1. Merge no change to the game after the release until the website is online, since the demo is built from the website's commit.
+2. Film again what shows the new look: the film at the top, the pictures of the tracks, `f-hours.mp4` and `f-line.mp4`. Measure the RTX 3080's times again. Both done on 2026-12-29, with `8605e007`.
+3. Put the released commit into `website/site.json`. News, the guide for servers and the maps come from there.
+4. Merge, then `tools/web/build` and `tools/web/check`.
+5. `tools/website/deploy --rehearse`, the owner looks at it, and then `--approved`.
 
 ### Must be true on opening day
 
@@ -36,7 +42,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 | Triple screens, as an experiment | True, and in the download. Nobody has tried it on three real monitors. |
 | VR, as an experiment, tried with a Quest 3 on Linux | True, and in the download ([VR.md](VR.md)). Nobody has tried it on Windows. |
 | Broadcasting: every camera, graphics, and a place on the server | True, and in the download |
-| An RTX 3080 needs 1 to 3.5 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 3.3 ms in the median, by place |
+| An RTX 3080 needs 1 to 3 ms for a picture | Measured with `--measure --size 2560x1440 --quality medium`: 0.7 to 2.6 ms in the median, by place, on `8605e007` |
 | "Join the Discord" | True. The bot made the invitation, so it names nobody, and it never expires. |
 | One can drive in the browser | Online, see [BROWSER.md](BROWSER.md). Tried with NVIDIA cards and an Apple chip only, and the page says that it is an experiment. |
 | It runs on Windows | True. It was tried on a real PC on 2026-12-27. |
@@ -76,7 +82,7 @@ English only, as the game is.
 - **Letters:** Noto Sans, from our own server. The build keeps only the letters of European languages, 20 kB for each weight, and `licences.txt` has the licence of the fonts.
 - **Not:** a wall of equal boxes, invented quotes or numbers of players, stock photos, real makes of cars, or "triple A".
 
-The start page is about 5 MB, and 3.6 MB of that are the film at the top. From 1,400 px of width on, or 900 px on a sharp screen, that film comes in 2560x1440 and has 8 MB. The features' films are in 1920x1080 where the game was filmed so large. They add 53 MB, which only those get who choose them.
+The start page is about 5.5 MB, and 4.1 MB of that are the film at the top. From 1,400 px of width on, or 900 px on a sharp screen, that film comes in 2560x1440 and has 9 MB. The features' films are in 1920x1080 where the game was filmed so large. They add 78 MB, which only those get who choose them.
 
 The films are made of races and scripted drives that the game filmed by itself with `--film`. The one at the top has the graphics switched off by `F1` to `F8`. The one of VR shows the pictures of both eyes, from a headset that is made up and turns by a plan, as in `backend/tests/vr_runtime.c`. The game's display is a layer of its own there, so the film doesn't have it.
 

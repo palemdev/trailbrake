@@ -87,7 +87,7 @@ fn drive(effects: &mut Effects, like: &Snapshot, from: u64, ticks: u64, step: u6
         let mut now = *like;
         now.tick = from + i * step;
         now.body.position = like.body.position + like.body.velocity * (now.tick as f64 * DT);
-        effects.go_on(&car(), [Driven { number: 0, latest: &now, is_solid: true }]);
+        effects.go_on(&car(), [Driven { number: usize::MAX, latest: &now, is_solid: true }]);
     }
 }
 

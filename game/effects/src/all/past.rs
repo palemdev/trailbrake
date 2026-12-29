@@ -67,13 +67,14 @@ impl Past {
     /// One for each tick of the wheel's that has passed, wherever the wheel was then.
     fn puff(&self, wheel: usize, (from, to): (u64, u64), (old, new): (&Doing, &Doing), velocity: Vec3, now: f64, puffs: &mut Puffs) {
         // The wheels take turns.
-        let shift = wheel as u64 * EVERY / 4 + self.number as u64 * 7;
+        let car = self.number as u64 % 4096; // the player's own number may be the highest there is
+        let shift = wheel as u64 * EVERY / 4 + car * 7;
         let mut number = (from + shift) / EVERY + 1;
         while number * EVERY <= to + shift {
             let tick = number * EVERY - shift;
             let share = clamp((tick - from) as f64 / (to - from).max(1) as f64, 0.0, 1.0);
             let (smoke, dust) = (old.smoke + (new.smoke - old.smoke) * share, old.dust + (new.dust - old.dust) * share);
-            let chance = chance_of(number * 4 + wheel as u64 + self.number as u64 * 977);
+            let chance = chance_of(number * 4 + wheel as u64 + car * 977);
             let other = chance_of(number * 131 + wheel as u64 * 17 + 5);
             let aside = vec3(-velocity.y, velocity.x, 0.0).normalized_or(LEFT) * ((other - 0.5) * 2.4);
             let (kind, thick, along) = if smoke > dust { (Kind::Smoke, smoke, 0.25) } else { (new.kind, dust, 0.35) };

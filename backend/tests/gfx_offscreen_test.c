@@ -696,6 +696,33 @@ static void test_levels(void) {
     CHECK(validation_errors() == 0);
 }
 
+// The quality "photo" without its sky: what is evenly lit looks as in the others, and one can go
+// from it to each of them.
+static void test_photo(void) {
+    int32_t wall = square_create((float[]){0.5f, 0.5f, 0.5f, 1});
+    CHECK(wall >= 0);
+    TbCamera camera = camera_create(WIDTH, HEIGHT);
+    TbDraw even = draw_at(wall, (float[]){1, 99, 99}, (float[]){8, 0, 0}, WHITE);
+    const TbScene scene = {&camera, &even, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
+    Image high = image_create(WIDTH, HEIGHT), photo = image_create(WIDTH, HEIGHT);
+    for (uint32_t other = TB_QUALITY_LOW; other <= TB_QUALITY_HIGH; other++) {
+        set(other, 100);
+        CHECK_CODE(TB_OK, draw(&scene, &high));
+        set(TB_QUALITY_PHOTO, other == TB_QUALITY_LOW ? 70 : 100);
+        CHECK_CODE(TB_OK, draw(&scene, &photo));
+        expect_in_use(TB_QUALITY_PHOTO, other == TB_QUALITY_LOW ? 70 : 100);
+        for (uint32_t c = 0; c < 3; c++) {
+            const size_t middle = (180 * WIDTH + 320) * 4 + c;
+            CHECK(abs(high.rgba[middle] - photo.rgba[middle]) <= 2);
+        }
+        CHECK(validation_errors() == 0);
+    }
+    set(TB_QUALITY_MEDIUM, 100);
+    free(high.rgba);
+    free(photo.rgba);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(wall));
+}
+
 // The world is drawn smaller and lands on the same pixels, and the display keeps its own.
 static void test_scales(const char *out_dir) {
     int32_t square = square_create((float[]){0.5f, 0.5f, 0.5f, 1});
@@ -748,7 +775,7 @@ static void test_scales(const char *out_dir) {
     CHECK_CODE(TB_OK, tb_gfx_offscreen(1, 1, &(TbScene){.camera = &camera}, pixel));
     expect_in_use(TB_QUALITY_LOW, 70);
     // What isn't valid changes nothing.
-    const uint32_t bad[][2] = {{4, 0}, {UINT32_MAX, 100}, {1, 1}, {2, 49}, {3, 101}, {0, UINT32_MAX}};
+    const uint32_t bad[][2] = {{TB_QUALITY_PHOTO + 1, 0}, {UINT32_MAX, 100}, {1, 1}, {2, 49}, {3, 101}, {0, UINT32_MAX}};
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
         CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(bad[i][0], bad[i][1]));
         CHECK_CODE(TB_OK, tb_gfx_offscreen(1, 1, &(TbScene){.camera = &camera}, pixel));
@@ -1590,10 +1617,12 @@ static void write_file(const char *path, const void *data, size_t size) {
 }
 
 static void test_shader_files(const char *shader_dir, const char *out_dir) {
-    enum { FILES = 11 };
+    enum { FILES = 20 };
     static const char *const names[FILES] = {"mesh.vert", "mesh.frag", "map.vert", "line.vert",
                                              "line.frag", "screen.vert", "quad.vert", "quad.frag",
-                                             "pane.vert", "leaf.vert", "leaf.frag"};
+                                             "pane.vert", "photo_mesh.frag", "photo_line.frag", "photo_leaf.frag",
+                                             "photo_shade.frag", "photo_soft.frag", "photo_first.frag", "photo_down.frag",
+                                             "photo_up.frag", "photo_end.frag", "leaf.vert", "leaf.frag"};
     char dir[3000], path[4096];
     snprintf(dir, sizeof dir, "%s/shaders", out_dir);
     CHECK(SDL_CreateDirectory(dir));
@@ -1735,6 +1764,7 @@ int main(int argc, char **argv) {
     test_leaves(argv[2]);
     test_lamps(argv[2]);
     test_levels();
+    test_photo();
     test_scales(argv[2]);
     test_mirror(argv[2]);
     test_sides(argv[2]);

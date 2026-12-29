@@ -1,0 +1,45 @@
+//! Where the pictures of the sample are taken from: `tools/photo/README.md` says how.
+
+/// From the car or from beside it, on the first two corners of the first track.
+pub struct Place {
+    pub name: &'static str,
+    /// Along the track and to the left of its middle, in m.
+    pub at: [f64; 2],
+    /// In m/s.
+    pub speed: f64,
+    /// The eye, what it looks at, both from the car, and how many degrees it sees. Without them it is the driver's view over
+    /// the bonnet.
+    pub beside: Option<([f64; 3], [f64; 3], f64)>,
+}
+
+const fn hood(name: &'static str, distance: f64, offset: f64, speed: f64) -> Place {
+    Place { name, at: [distance, offset], speed, beside: None }
+}
+
+const fn beside(name: &'static str, distance: f64, offset: f64, eye: [f64; 3], target: [f64; 3], field: f64) -> Place {
+    Place { name, at: [distance, offset], speed: 0.0, beside: Some((eye, target, field)) }
+}
+
+const PLACES: [Place; 14] = [
+    hood("p1_brake", 170.0, 4.0, 45.0),
+    hood("p2_turnin", 262.0, 4.5, 40.0),
+    hood("p3_apex", 365.0, -4.5, 35.0),
+    hood("p4_exit", 470.0, 4.0, 40.0),
+    hood("p5_between", 575.0, 0.0, 50.0),
+    hood("p6_weiher", 640.0, -4.0, 40.0),
+    hood("p7_apex2", 710.0, 4.0, 25.0),
+    hood("p8_exit2", 765.0, -4.0, 30.0),
+    beside("q1_kerb1", 365.0, -4.5, [9.0, -5.5, 0.6], [0.0, 0.0, 0.0], 45.0),
+    beside("q2_outside1", 365.0, -4.5, [30.0, 16.0, 3.0], [0.0, 0.0, 0.5], 40.0),
+    beside("q3_kerb2", 710.0, 4.0, [8.0, 6.0, 0.8], [0.0, 0.0, 0.0], 50.0),
+    beside("q4_air1", 300.0, 0.0, [-60.0, 60.0, 45.0], [120.0, -40.0, 0.0], 65.0),
+    beside("q5_air2", 600.0, 0.0, [-80.0, -50.0, 50.0], [110.0, 40.0, 0.0], 65.0),
+    beside("q6_grass", 250.0, 8.0, [-3.0, 0.5, 1.2], [6.0, 3.0, 0.3], 60.0),
+];
+
+/// Those that the environment variable `TRAILBRAKE_SAMPLE` names: `all`, or how some of the names begin, with commas between
+/// them. Without it, the pictures are those of the whole game.
+pub fn places() -> Option<impl Iterator<Item = Place>> {
+    let wanted = std::env::var("TRAILBRAKE_SAMPLE").ok()?;
+    Some(PLACES.into_iter().filter(move |place| wanted == "all" || wanted.split(',').any(|name| place.name.starts_with(name))))
+}

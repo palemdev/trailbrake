@@ -38,10 +38,11 @@ pub fn measure(
     let monitors = options.has_three.then(|| measured(&Values::standard()));
     let mut seen = 0;
 
+    let is_sample = photo::places().is_some();
     let mut views = Vec::new();
     let mut line = None;
     for view in looks::views_of(options).iter().chain(&looks::shows()).chain(&looks::smoke()) {
-        if view.place.is_none() || view.has_three_monitors {
+        if view.place.is_none() || view.has_three_monitors || is_sample && !view.name.contains('_') {
             continue;
         }
         if views.is_empty() {
@@ -62,6 +63,11 @@ pub fn measure(
         views.push((view.name, times, lists));
     }
 
+    if is_sample {
+        let errors = stage.close()?;
+        let each = views.iter().map(|(name, times, lists)| format!("{name:12} {}; {}\n", times.report(), lists.report()));
+        return Ok(format!("{}validation errors: {errors}", each.collect::<String>()));
+    }
     let usual = stage.set.usual;
     stage.backend.set_graphics(usual).map_err(graphics)?;
     stage.set.dress(&mut stage.backend, &mut stage.painter, false)?;

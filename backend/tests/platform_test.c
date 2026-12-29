@@ -483,7 +483,7 @@ static void test_arguments(void) {
     memset(&stats, 0xff, sizeof stats);
     CHECK(tb_stats(&stats) == TB_OK && stats.audio_underruns == 0 && stats.validation_errors == 0);
     CHECK(tb_graphics_set(TB_QUALITY_HIGH, 100) == TB_OK);
-    CHECK(tb_graphics_set(TB_QUALITY_HIGH + 1, 100) == TB_ERR_ARGUMENT);
+    CHECK(tb_graphics_set(TB_QUALITY_PHOTO + 1, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_set_size(0, 1) == TB_ERR_ARGUMENT);
     CHECK(tb_window_set_size(1, 16385) == TB_ERR_ARGUMENT);
 

@@ -118,6 +118,8 @@ static bool pixel_is(const uint8_t *rgba, uint32_t width, uint32_t x, uint32_t y
 
 static const uint8_t WHITE[] = {255, 255, 255, 255}, GREEN[] = {0, 255, 0, 255}, MAGENTA[] = {255, 0, 255, 255};
 
+static TbStats stats(void);
+
 static void check_offscreen(void) { // the mesh on the left, the background, and a quad
     enum { WIDTH = 64, HEIGHT = 48 };
     static uint8_t rgba[WIDTH * HEIGHT * 4];
@@ -127,8 +129,12 @@ static void check_offscreen(void) { // the mesh on the left, the background, and
     memset(rgba, 7, sizeof rgba);
     EXPECT(TB_OK, tb_draw_offscreen(WIDTH, HEIGHT, &camera, &draw, 1, NULL, 0, &quad, 1,
                                     NULL, NULL, 0, NULL, 0, NULL, 0, NULL, rgba, sizeof rgba));
-    CHECK(pixel_is(rgba, WIDTH, 5, 5, WHITE) && pixel_is(rgba, WIDTH, 28, 44, WHITE));
     CHECK(pixel_is(rgba, WIDTH, 45, 15, GREEN));
+    if (stats().quality == TB_QUALITY_PHOTO) { // what is bright glows over what is beside it
+        CHECK(rgba[(5 * WIDTH + 5) * 4 + 1] > 200 && rgba[(5 * WIDTH + 63) * 4 + 1] < 90);
+        return;
+    }
+    CHECK(pixel_is(rgba, WIDTH, 5, 5, WHITE) && pixel_is(rgba, WIDTH, 28, 44, WHITE));
     CHECK(pixel_is(rgba, WIDTH, 36, 5, MAGENTA) && pixel_is(rgba, WIDTH, 63, 47, MAGENTA));
 }
 
@@ -484,7 +490,7 @@ static void hostile_scenes(bool with_window) {
 
 static void hostile_others(void) {
     EXPECT(TB_ERR_ARGUMENT, tb_stats(NULL));
-    EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_HIGH + 1, 0));
+    EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_PHOTO + 1, 0));
     EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_LOW, 49));
     EXPECT(TB_ERR_ARGUMENT, tb_graphics_set(TB_QUALITY_LOW, UINT32_MAX));
     EXPECT(TB_ERR_ARGUMENT, tb_poll_events(NULL, 1));
@@ -779,7 +785,7 @@ static void test_random(void) {
             case 6:
                 code = any(4) ? 0 : CALL(tb_window_set_size(any(700), any(500)));
                 break;
-            case 7: code = any(4) ? 0 : CALL(tb_graphics_set(any(5), any(2) ? 0 : 45 + any(60))); break;
+            case 7: code = any(4) ? 0 : CALL(tb_graphics_set(any(6), any(2) ? 0 : 45 + any(60))); break;
             default:
                 scene.camera.view_projection[any(16)] = any_float();
                 scene.draws[1].transform[any(16)] = any_float();

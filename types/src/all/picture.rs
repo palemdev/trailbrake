@@ -141,10 +141,16 @@ pub enum Images {
     Sheet = 2,
     /// The light of the lamps beside a track, seen from above.
     Pools = 3,
+    /// A photographed sky, for `Quality::Photo`.
+    Sky = 4,
+    /// More sheets, from `PLANTS` on, for `Quality::Photo`.
+    Plants = 5,
 }
 
 impl Images {
-    pub const ALL: [Images; 4] = [Images::Colour, Images::Normal, Images::Sheet, Images::Pools];
+    pub const ALL: [Images; 6] = [Images::Colour, Images::Normal, Images::Sheet, Images::Pools, Images::Sky, Images::Plants];
+    /// The number of the first sheet of `Plants` in `Vertex::on_sheet`.
+    pub const PLANTS: u32 = 128;
 }
 
 /// How a surface looks.
@@ -335,6 +341,8 @@ pub struct Light {
     pub stars: f32,
     /// 1 if the camera is in the first of `cars`, into which no other car's lamps shine.
     pub inside: f32,
+    /// 1: with `Quality::Photo`, the sky and its light are those of `Images::Sky`, and all other light is made for them.
+    pub photo: f32,
 }
 
 impl Light {
@@ -378,6 +386,7 @@ impl Light {
         shine: 0.0,
         stars: 0.0,
         inside: 0.0,
+        photo: 0.0,
     };
 }
 
@@ -542,10 +551,12 @@ pub enum Quality {
     Low = 1,
     Medium = 2,
     High = 3,
+    /// Light in its whole range, and the plants and the sky of photographs where a track has them.
+    Photo = 4,
 }
 
 impl Quality {
-    pub const ALL: [Quality; 3] = [Quality::Low, Quality::Medium, Quality::High];
+    pub const ALL: [Quality; 4] = [Quality::Low, Quality::Medium, Quality::High, Quality::Photo];
 
     /// As the options of the command line have it.
     pub fn name(self) -> &'static str {
@@ -553,6 +564,7 @@ impl Quality {
             Quality::Low => "low",
             Quality::Medium => "medium",
             Quality::High => "high",
+            Quality::Photo => "photo",
         }
     }
 }

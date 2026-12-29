@@ -46,6 +46,7 @@ static const uint64_t TABLE[] = {
     AT(TbLight, cars), AT(TbLight, car_sizes), AT(TbLight, land), AT(TbLight, clouds), AT(TbLight, wetness), AT(TbLight, veil),
     AT(TbLight, puddles), AT(TbLight, puddle_depths),
     AT(TbLight, lamps), AT(TbLight, pools), AT(TbLight, pool_place), AT(TbLight, shine), AT(TbLight, stars), AT(TbLight, inside),
+    AT(TbLight, photo),
 
     SIZE(TbCamera), AT(TbCamera, view_projection), AT(TbCamera, clear_colour), AT(TbCamera, light),
 
@@ -72,9 +73,9 @@ static const uint64_t TABLE[] = {
     TB_MATERIAL_GRASS, TB_MATERIAL_LEAVES, TB_MATERIAL_STEEL, TB_MATERIAL_SKY, TB_MATERIAL_DIRT, TB_MATERIAL_NET,
     TB_MATERIAL_WATER, TB_MATERIAL_PAVING, TB_MATERIAL_LANTERN,
 
-    TB_QUALITY_LOW, TB_QUALITY_MEDIUM, TB_QUALITY_HIGH,
+    TB_QUALITY_LOW, TB_QUALITY_MEDIUM, TB_QUALITY_HIGH, TB_QUALITY_PHOTO,
 
-    TB_IMAGES_COLOUR, TB_IMAGES_NORMAL, TB_IMAGES_SHEET, TB_IMAGES_POOLS,
+    TB_IMAGES_COLOUR, TB_IMAGES_NORMAL, TB_IMAGES_SHEET, TB_IMAGES_POOLS, TB_IMAGES_SKY, TB_IMAGES_PLANTS,
 };
 
 uint64_t tb_layout_count(void);

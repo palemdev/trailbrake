@@ -80,7 +80,7 @@ impl Detail {
     fn of(quality: Quality) -> Detail {
         match quality {
             Quality::Low => Detail { further: 2.0, nearest: [0.6, 0.6], has_undergrowth: false, fine_maps: Draw::MAPS[0] },
-            Quality::Medium | Quality::High => {
+            Quality::Medium | Quality::High | Quality::Photo => {
                 let fine_maps = Draw::MAPS[0] | Draw::MAPS[1];
                 Detail { further: 1.0, nearest: [0.25, 0.45], has_undergrowth: true, fine_maps }
             },

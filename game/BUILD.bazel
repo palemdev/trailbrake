@@ -15,6 +15,7 @@ _DEPS = [
     "//game/menu",
     "//game/moment",
     "//game/pages",
+    "//game/photo",
     "//game/scenery",
     "//game/session",
     "//game/settings",

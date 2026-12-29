@@ -11,6 +11,7 @@
 //   gfx_swapchain.c  surface and swapchain
 //   gfx_shadow.c     the shadow maps
 //   gfx_quality.c    the level of quality, and the size at which the world is drawn
+//   gfx_photo.c      what the quality "photo" makes of the world's light
 //   gfx_render.c     recording a scene, window frames, a headset's frames, offscreen images
 //   vr.c             the way to a headset
 //
@@ -159,6 +160,25 @@ typedef struct TbTimes {
     uint32_t image, world, shadows, display;
 } TbTimes;
 
+// What tb_gfx.photo makes its last passes with, one after another. See gfx_photo.c.
+#define TB_WIDE_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT // of the world
+#define TB_GLOW_FORMAT VK_FORMAT_B10G11R11_UFLOAT_PACK32
+#define TB_SHADE_FORMAT VK_FORMAT_R16G16_SFLOAT
+#define TB_GLOWS 6u
+#define TB_SHADES 2u
+#define TB_PHOTO_STEPS 6u
+
+typedef struct TbStepImage {
+    TbImage image;
+    VkExtent2D extent;
+    VkDescriptorSet set; // to read it
+} TbStepImage;
+
+typedef struct TbPhotoImages {
+    TbStepImage glows[TB_GLOWS], shades[TB_SHADES];
+    VkDescriptorSet set; // to read the world, its depths, the shade and the glow
+} TbPhotoImages;
+
 // The images besides the final one that a scene is drawn with.
 typedef struct TbAttachments {
     VkExtent2D extent; // of the world, which is smaller than the final image if the scale is below 100
@@ -166,6 +186,8 @@ typedef struct TbAttachments {
     TbImage depth;
     TbImage world;     // null at a scale of 100, where the world goes straight into the final image
     VkDescriptorSet world_set; // to read it
+    bool is_photo;             // `colour` and `depth` are kept after the world, for the next one
+    TbPhotoImages photo;
 } TbAttachments;
 
 // Where a picture is drawn.
@@ -256,6 +278,15 @@ typedef enum TbShader {
     TB_SHADER_QUAD_FRAG,
     TB_SHADER_SCREEN_VERT,
     TB_SHADER_PANE_VERT,
+    TB_SHADER_PHOTO_MESH_FRAG,
+    TB_SHADER_PHOTO_LINE_FRAG,
+    TB_SHADER_PHOTO_LEAF_FRAG,
+    TB_SHADER_PHOTO_SHADE_FRAG,
+    TB_SHADER_PHOTO_SOFT_FRAG,
+    TB_SHADER_PHOTO_FIRST_FRAG,
+    TB_SHADER_PHOTO_DOWN_FRAG,
+    TB_SHADER_PHOTO_UP_FRAG,
+    TB_SHADER_PHOTO_END_FRAG,
     TB_SHADER_COUNT
 } TbShader;
 
@@ -286,7 +317,7 @@ typedef struct TbFrameBlock {
     float lamps[4];
     float pools[4];      // the last is the lanterns' shine
     float pool_place[4]; // the last is the stars'
-    float inside[4];     // the first one counts
+    float inside[4];     // the first one counts. The second one is 1 if there is a photographed sky
     float spare[56]; // see the assertion in gfx_pipeline.c
 } TbFrameBlock;
 
@@ -304,6 +335,16 @@ typedef enum TbPipeline {
     TB_PIPELINE_PANE, // an image that stands in the world, over all that is there
     TB_PIPELINE_COUNT
 } TbPipeline;
+
+// Of the quality "photo". All null until somebody wants it.
+typedef struct TbPhoto {
+    VkDescriptorSetLayout layout;
+    VkPipelineLayout pipeline_layout;
+    VkDescriptorPool pool;
+    VkFormat format; // that `steps` end with
+    VkPipeline steps[TB_PHOTO_STEPS];
+    VkPipeline world[2][TB_PIPELINE_COUNT]; // in place of TbGfx.pipelines and dark_pipelines
+} TbPhoto;
 
 typedef struct TbGfx {
     bool initialised;
@@ -350,7 +391,8 @@ typedef struct TbGfx {
     TbMaps maps;
     TbImage images[TB_IMAGE_KINDS]; // null: there are none of this kind
     TbImage no_image;
-    VkSampler image_samplers[TB_QUALITY_HIGH + 1];
+    VkSampler image_samplers[TB_QUALITY_PHOTO + 1];
+    VkSampler sky_sampler;
     VkSampler map_sampler; // compares a depth with a map's
     TbSettings asked, used;
     TbSettings refused; // what was wanted when the memory didn't do
@@ -359,6 +401,7 @@ typedef struct TbGfx {
     VkPipeline pipelines[TB_PIPELINE_COUNT];
     VkPipeline dark_pipelines[TB_PIPELINE_COUNT]; // of those that shade the world, for when lamps shine; null for the others
     bool is_dark; // of the view that is being recorded
+    TbPhoto photo;
 
     TbSlotTable mesh_slots;
     TbSlotTable texture_slots;
@@ -444,7 +487,18 @@ bool tb_gfx_spirv_valid(const uint32_t *words, size_t count, uint32_t model);
 
 int32_t tb_gfx_pipeline_init(void); // samplers, layouts, shadow maps, and the contexts' uniform blocks
 int32_t tb_gfx_pipeline_set_format(VkFormat format); // makes the pipelines if the format is new
+// Those that draw the world and the shadow maps, for TbPhoto: by day, and with lamps. A failure may leave some.
+int32_t tb_gfx_pipelines_for_photo(VkPipeline out[2][TB_PIPELINE_COUNT]);
+// What draws now, by quality and light.
+VkPipeline tb_gfx_pipeline_now(TbPipeline pipeline);
 void tb_gfx_pipeline_shutdown(void);
+
+int32_t tb_gfx_photo_prepare(void); // makes what is missing for the present format
+void tb_gfx_photo_shutdown(void);
+int32_t tb_gfx_photo_images_create(TbAttachments *attachments, TbMemory memory); // a failure may leave some
+void tb_gfx_photo_images_destroy(TbPhotoImages *images);
+void tb_gfx_photo_record(VkCommandBuffer cmd, const TbAttachments *attachments, const float view_projection[16], bool has_shade,
+                         bool is_photo, VkImageView out);
 
 // ---- Swapchain and rendering -----------------------------------------------------------------
 
@@ -477,6 +531,7 @@ void tb_gfx_offscreen_free(void); // all but the context
 // ---- Quality ---------------------------------------------------------------------------------
 
 const TbLevel *tb_gfx_level(void);
+bool tb_gfx_is_photo(void); // the level in use
 TbMemory tb_gfx_level_memory(void); // for the images whose size depends on the settings         // the one in use
 TbSettings tb_gfx_settings_wanted(void);   // as asked, with numbers in place of "automatic"
 bool tb_gfx_settings_lack_memory(void);

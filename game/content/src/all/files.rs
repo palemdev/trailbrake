@@ -368,6 +368,15 @@ fn read_images(folder: &str) -> Vec<ImageFile> {
             Err(error) => complain(&format!("no images from {path}, so their surfaces are plain: {error}")),
         }
     }
+    // Only the quality "photo" needs these, and only some copies of the game have them.
+    for name in ["sky", "plants"] {
+        let path = format!("{folder}/../photo/{name}.images");
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        match ImageFile::read(bytes) {
+            Ok(file) => images.push(file),
+            Err(error) => complain(&format!("no images from {path}: {error}")),
+        }
+    }
     images
 }
 

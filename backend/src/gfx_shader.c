@@ -103,6 +103,15 @@ int32_t tb_gfx_shaders_load(const char *shader_dir) {
         [TB_SHADER_LEAF_VERT] = {"leaf.vert", SPIRV_VERTEX},   [TB_SHADER_LEAF_FRAG] = {"leaf.frag", SPIRV_FRAGMENT},
         [TB_SHADER_QUAD_VERT] = {"quad.vert", SPIRV_VERTEX},   [TB_SHADER_QUAD_FRAG] = {"quad.frag", SPIRV_FRAGMENT},
         [TB_SHADER_SCREEN_VERT] = {"screen.vert", SPIRV_VERTEX}, [TB_SHADER_PANE_VERT] = {"pane.vert", SPIRV_VERTEX},
+        [TB_SHADER_PHOTO_MESH_FRAG] = {"photo_mesh.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_PHOTO_LINE_FRAG] = {"photo_line.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_PHOTO_LEAF_FRAG] = {"photo_leaf.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_PHOTO_SHADE_FRAG] = {"photo_shade.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_PHOTO_SOFT_FRAG] = {"photo_soft.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_PHOTO_FIRST_FRAG] = {"photo_first.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_PHOTO_DOWN_FRAG] = {"photo_down.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_PHOTO_UP_FRAG] = {"photo_up.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_PHOTO_END_FRAG] = {"photo_end.frag", SPIRV_FRAGMENT},
     };
     for (uint32_t i = 0; i < TB_SHADER_COUNT; i++) {
         int32_t code = load(shader_dir, files[i].name, files[i].model, &tb_gfx.shaders[i]);

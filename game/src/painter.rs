@@ -484,6 +484,7 @@ impl Painter {
             Some(track) => look.viewer.look_on(track, previous, latest, *share, camera_time, size),
             None => look.viewer.look(previous, latest, *share, camera_time, size),
         };
+        let picture = if self.quality == Quality::Photo && photo::has_light(self.hour, view::AFTERNOON, self.weather) { photographed(picture) } else { picture };
         let eye = look.viewer.eye().unwrap_or(ZERO);
         // On the pane before the driver's eyes, a name wouldn't be where the car is.
         let is_around = picture.headset.is_there() && picture.headset.flags & Headset::HAS_WORLD == 0;
@@ -504,6 +505,13 @@ impl Painter {
         self.arrangement = self.arranged.map_or(Vec::new(), |(parts, _)| look.hud.arrangement(parts, latest, size));
         Painted { picture, quads }
     }
+}
+
+/// In the light of the photographed sky.
+fn photographed(mut picture: Picture) -> Picture {
+    picture.camera.light = photo::light(picture.camera.light);
+    picture.mirror.camera.light = photo::light(picture.mirror.camera.light);
+    picture
 }
 
 /// The number of a car that has none of its own.

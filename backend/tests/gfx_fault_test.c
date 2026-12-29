@@ -557,9 +557,9 @@ static void test_window_faults(void) {
 // Another setting while the calls that it needs fail. Either it is in use then, or all of the one before.
 static void test_settings(void) {
     static const char *const names[] = {"vkCreateImage", "vkCreateImageView", "vkAllocateMemory", "vkBindImageMemory"};
-    const uint32_t settings[][2] = {{TB_QUALITY_HIGH, 60}, {TB_QUALITY_MEDIUM, 80}, {TB_QUALITY_LOW, 100}};
+    const uint32_t settings[][2] = {{TB_QUALITY_HIGH, 60}, {TB_QUALITY_MEDIUM, 80}, {TB_QUALITY_LOW, 100}, {TB_QUALITY_PHOTO, 100}};
     open_window(&CONFIG);
-    CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(TB_QUALITY_HIGH + 1, 0));
+    CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(TB_QUALITY_PHOTO + 1, 0));
     CHECK_CODE(TB_ERR_ARGUMENT, tb_gfx_graphics_set(TB_QUALITY_HIGH, 49));
     uint32_t points = 0, kept = 0;
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {

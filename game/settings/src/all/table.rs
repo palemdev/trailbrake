@@ -256,8 +256,8 @@ impl Setting {
                 label: "Quality",
                 help: "Shadows, surfaces and trees. Automatic is medium, or low without a graphics card.",
                 range: Range::Choice {
-                    names: &["automatic", "low", "medium", "high"],
-                    labels: &["Automatic", "Low", "Medium", "High"],
+                    names: &["automatic", "low", "medium", "high", "photo"],
+                    labels: &["Automatic", "Low", "Medium", "High", "Photo"],
                 },
                 default: 0.0,
             },

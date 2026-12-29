@@ -32,7 +32,7 @@ fn lit_cars(quality: Quality) -> usize {
     match quality {
         Quality::Low => 1,
         Quality::Medium => 2,
-        Quality::High => Light::CARS,
+        Quality::High | Quality::Photo => Light::CARS,
     }
 }
 

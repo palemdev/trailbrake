@@ -14,6 +14,9 @@ Each release has a section here, the newest first, written for the people who te
 - **Make the display larger or smaller, and switch off what you don't need:** Settings, Display, "On the screen". The size goes from 60 to 125%, and times, map, gauges, tyres and the gap to the ghost each have a switch now. Radar, mirror and frame rate have moved there, and keep what you had set. In VR, the display has a size of its own.
 - **Put each part of the display where you want it:** "Arrange the display", on the same page. Pull times, map, gauges, tyres, radar, mirror and the list on a server with the mouse, or use the sliders, and give each its own size. A right click puts a part back. VR keeps places of its own, by the sliders.
 - **The dark rubber on the road shows where cars drive.** It used to lie a little beside the best line. Now it is where the computer drives the roadster.
+- **A new start screen.** Your car stands behind it, and what you want most is large and on top: Drive, Race and Multiplayer. A card beside it shows the track with your best lap. The controls are there only until you have driven once. After that you find them in the pause.
+- **While a track loads, its outline fills with orange.** Another track no longer leaves you with a dark screen for a moment.
+- **The menu moves a little,** and all its pages follow the same order. It never makes you wait: each press counts at once.
 - **Your best times and ghosts start again,** since every lap is a little different now.
 - Everybody needs the new version to play together, servers too.
 

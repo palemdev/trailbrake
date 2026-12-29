@@ -4,6 +4,7 @@
 //! parts of its strokes. Therefore each size has its own drawings, and text is nearly always shown pixel for pixel.
 
 use super::face::{self, Drawing, End, Measures, Stroke};
+use super::sign;
 use math::clamp;
 
 pub const WIDTH: u32 = 2048;
@@ -48,6 +49,9 @@ const DISC_OUTER: f64 = 0.65;
 const FIELD: f64 = 0.2;
 /// In how many steps a car on the radar turns by a quarter. The end of one moves by a hundredth of its radius then.
 const CAR_WAYS: u32 = 32;
+
+/// Widths of the game's sign. Those for windows 2160, 1440, 1080 and 720 pixels high are among them.
+const SIGN_WIDTHS: [u32; 4] = [100, 67, 50, 38];
 
 /// Clear pixels around each drawing, so that none shows up at the edge of another.
 const MARGIN: u32 = 1;
@@ -108,15 +112,21 @@ pub struct Radar {
     pub cars: Vec<Cell>,
 }
 
+/// The sign at one size. Each of its parts has a cell for the whole of it.
+pub struct Sign {
+    pub parts: [Cell; 2],
+}
+
 /// Where everything is. It comes out the same every time, so whoever draws works it out again and needs no copy.
 pub struct Sheet {
     pub height: u32,
-    /// All four go from large to small.
+    /// All of them go from large to small.
     pub sizes: Vec<Size>,
     pub discs: Vec<Round>,
     pub dials: Vec<Round>,
     pub dashes: Vec<Dashes>,
     pub radars: Vec<Radar>,
+    pub signs: Vec<Sign>,
 }
 
 /// Fills the image in rows.
@@ -250,7 +260,12 @@ impl Sheet {
         }
         let dashes = dashes(&mut shelf);
         let radars = radars(&mut shelf);
-        Sheet { height: shelf.y + shelf.height, sizes, discs, dials, dashes, radars }
+        let mut signs = Vec::new();
+        for &width in &SIGN_WIDTHS {
+            let height = (sign::HEIGHT * width as f64).ceil() as u32;
+            signs.push(Sign { parts: [shelf.put(width, height), shelf.put(width, height)] });
+        }
+        Sheet { height: shelf.y + shelf.height, sizes, discs, dials, dashes, radars, signs }
     }
 }
 
@@ -520,6 +535,12 @@ pub(super) fn paint() -> Letters {
     }
     for radar in &sheet.radars {
         image.radar(radar);
+    }
+    for one in &sheet.signs {
+        for (part, cell) in one.parts.iter().enumerate() {
+            let shares = sign::paint(part, cell.width, cell.height);
+            image.fill(*cell, |x, y| shares[y as usize * cell.width as usize + x as usize]);
+        }
     }
     let mut rgba = vec![255; 4 * pixels];
     for i in 0..pixels {

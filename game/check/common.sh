@@ -159,6 +159,20 @@ taps() {
     done
 }
 
+# The rows of the start screen, counted from "Drive", which has the focus at first. Its ends are joined, so those below 0 are
+# reached upwards, whatever comes between. A new row needs a change only here.
+declare -A row_at=([drive]=0 [race]=1 [multiplayer]=2 [car]=3 [livery]=4 [track]=5 [hour]=6 [quit]=-1 [settings]=-2 [setup]=-3
+    [laps]=-4 [sample]=-5)
+# Words for `taps`, which move the focus there from one row to another, one press each 50 ms or so many.
+rows() { # FROM TO AT [EVERY] [DOWN UP], as key:81 key:82
+    local by=$((row_at[$2] - row_at[$1])) at=$3 press=${5:-key:81}
+    [ "$by" -ge 0 ] || { by=$((-by)); press=${6:-key:82}; }
+    while [ "$by" -gt 0 ]; do
+        echo "$at:$press"
+        at=$((at + ${4:-50})) by=$((by - 1))
+    done
+}
+
 # For a list: a pause, back to the start screen, which is two up there, and another drive.
 again=("4400 key 41 1" "4420 key 41 0" "4450 key 82 1" "4470 key 82 0" "4500 key 82 1" "4520 key 82 0" "4550 key 40 1"
     "4570 key 40 0" "4650 key 19 1" "4670 key 19 0")

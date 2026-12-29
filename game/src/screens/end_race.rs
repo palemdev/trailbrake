@@ -48,7 +48,7 @@ pub(super) fn page(next: Next, game: &Game) -> Page {
         place: Place::Centre,
         is_sudden: true,
         back: Some(String::from("Stay")),
-        ..side(title, vec![Item::button(STAY, "Stay"), Item::button(END, end)])
+        ..side(title, vec![Item::button(STAY, "Stay").large(), Item::button(END, end)])
     }
 }
 

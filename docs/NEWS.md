@@ -7,13 +7,13 @@ Each release has a section here, the newest first, written for the people who te
 - **Race weekends against the computer:** practice, two laps of qualifying, then the race. Servers can have qualifying too: `qualifying_minutes` in `server.txt`.
 - **Choose the time of day,** from morning to night, with headlamps after dark. On servers it stays afternoon.
 - **A wet track,** when you drive alone: damp or rain, with slippery pools, and rain tyres for the GT3 and the touring car. No drops fall yet.
-- **Bumps in the road,** different on each track. You feel them in a steering wheel. Too much? Turn its strength down in the settings.
+- **Bumps in the road,** different on each track. You feel them in a steering wheel, which is still an experiment. Too much? Turn its strength down in the settings.
 - **A racing line,** if you want one: Settings, Display. Orange means brake now, dark red that you are far too fast.
 - **Tracks from other players:** put one into the folder `tracks` beside your settings. `README.txt` says where that is.
 - **Arrange the display:** move each part with the mouse, change its size, or switch it off.
 - **Practising a corner tells you more:** a line after each attempt, and a review of where the time went after five.
 - **A new start screen,** and a menu that moves a little but never makes you wait.
-- **Your best times and ghosts start again,** since the road has changed.
+- **Your best times and ghosts start again,** since the road has changed. Laps from before stay in the list, but can't be watched any more.
 - Everybody needs the new version to play together, servers too.
 
 I'd like to know: how do the bumps feel in your steering wheel, and what kind of wheel is it? Does your place at the start fit how you do in the race? And does the racing line tell you to brake at the right moment?

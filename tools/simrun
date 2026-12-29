@@ -7,8 +7,9 @@ usage:
 
 Keeps background simulations from overloading the PC or spoiling timing-sensitive checks:
   - Enforces a machine-wide thread budget across all worktrees (default: half of CPU cores, min 4; override via SIMRUN_BUDGET).
-  - Pauses starting new queued jobs while `tools/full-checks` holds `~/.cache/trailbrake/full-checks.lock` or while
-    an `# Alone:` GPU check holds `/tmp/trailbrake-gpu.lock` exclusively.
+  - Pauses starting new queued jobs while timing-sensitive checks hold `~/.cache/trailbrake/timing-checks.lock`
+    (`ci.sh` `speed`/`stock-speed`, full `game/check.sh`) or while an `# Alone:` GPU check holds
+    `/tmp/trailbrake-gpu.lock` exclusively.
   - Runs each job in `trailbrake-sim.slice` with `CPUWeight=5`, `IOWeight=10`, and `nice -n 19`, so builds, `ci.sh`,
     `game/check.sh`, and desktop work always win CPU/IO immediately.
   - Exports `SIMRUN_THREADS=N` to the child process. Locks release automatically if a process dies, and cancelling
@@ -25,7 +26,7 @@ import time
 from pathlib import Path
 
 HOME = Path(os.environ.get("SIMRUN_HOME", str(Path.home() / ".cache/trailbrake/simrun")))
-FULL_CHECKS_LOCK = Path(os.environ.get("SIMRUN_CHECKS_LOCK", str(Path.home() / ".cache/trailbrake/full-checks.lock")))
+TIMING_LOCK = Path(os.environ.get("SIMRUN_CHECKS_LOCK", str(Path.home() / ".cache/trailbrake/timing-checks.lock")))
 GPU_LOCK = Path(os.environ.get("SIMRUN_GPU_LOCK", "/tmp/trailbrake-gpu.lock"))
 DEFAULT_BUDGET = max(4, (os.cpu_count() or 8) // 2)
 LIBC = ctypes.CDLL(None) if sys.platform.startswith("linux") else None
@@ -67,11 +68,11 @@ def try_lock(path, shared=False, create=True):
     return file
 
 
-def is_locked_exclusively(path):
-    """True if another process holds an exclusive flock on `path`.
+def is_locked(path, exclusive_only=False):
+    """True if another process holds a flock on `path` (exclusive only if `exclusive_only`, else shared or exclusive).
 
     Uses `/proc/locks` as a fast negative filter on Linux so unlocked files never
-    touch `flock()`, then confirms inode matches with non-blocking `LOCK_SH`
+    touch `flock()`, then confirms inode matches with a non-blocking probe
     (which handles Btrfs subvolumes where `st_dev` differs from `/proc/locks`).
     """
     try:
@@ -81,11 +82,12 @@ def is_locked_exclusively(path):
     proc_locks = Path("/proc/locks")
     if proc_locks.is_file():
         ino_suffix = f":{st.st_ino}"
+        wanted_modes = ("WRITE",) if exclusive_only else ("READ", "WRITE")
         try:
             inode_locked = False
             for line in proc_locks.read_text().splitlines():
                 parts = line.split()
-                if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] == "WRITE" and parts[5].endswith(ino_suffix):
+                if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] in wanted_modes and parts[5].endswith(ino_suffix):
                     inode_locked = True
                     break
             if not inode_locked:
@@ -93,7 +95,7 @@ def is_locked_exclusively(path):
         except OSError:
             pass
     try:
-        probe = try_lock(path, shared=True, create=False)
+        probe = try_lock(path, shared=exclusive_only, create=False)
     except OSError:
         return False
     if probe is None:
@@ -103,10 +105,10 @@ def is_locked_exclusively(path):
 
 
 def checks_hold_floor():
-    """True if full checks or an exclusive `# Alone:` GPU check currently owns the machine."""
-    if is_locked_exclusively(FULL_CHECKS_LOCK):
-        return "full-checks"
-    if is_locked_exclusively(GPU_LOCK):
+    """True if a timing-sensitive check or an exclusive `# Alone:` GPU check currently owns the machine."""
+    if is_locked(TIMING_LOCK, exclusive_only=False):
+        return "timing-checks"
+    if is_locked(GPU_LOCK, exclusive_only=True):
         return "gpu-alone"
     return None
 

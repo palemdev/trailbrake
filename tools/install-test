@@ -6,6 +6,10 @@
 #                                 words. It takes the place of an older test version of the same name, and leaves all others alone.
 #   tools/install-test [--proved] WORDS [--compare FILE...]
 #                                 `--proved` builds the proved game and agent; `--compare` lets F5 cycle through FILE...
+#   tools/install-test ... WORDS ... -- OPTION...
+#                                 the installed app starts with these options of the game, so that it opens right in what
+#                                 is to be tested: -- --go --track content/tracks/moewenkai.track --race 5
+#                                 It draws a few frames with them out of sight first. `game --help` lists them.
 #   tools/install-test --remove WORDS
 #                                 take it away again. Without WORDS, the one from before they had names.
 #
@@ -17,7 +21,7 @@ set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 
 usage() {
-    sed -n '2,15s/^# \{0,1\}//p' tools/install-test >&2
+    sed -n '2,19s/^# \{0,1\}//p' tools/install-test >&2
     exit 2
 }
 
@@ -86,13 +90,22 @@ if [ -n "$remove" ]; then
     exit
 fi
 others=()
+scenario=()
 while [ $# -gt 0 ]; do
     case $1 in
         --proved) proved=1; shift ;;
         --compare)
             shift
+            [[ $# -gt 0 && $1 != -- ]] || usage
+            while [[ $# -gt 0 && $1 != -- ]]; do
+                others+=("$1")
+                shift
+            done
+            ;;
+        --)
+            shift
             [ $# -gt 0 ] || usage
-            others+=("$@")
+            scenario=("$@")
             break
             ;;
         *) usage ;;
@@ -146,6 +159,14 @@ for other in "${others[@]}"; do
     install -m 644 "$other" "$place.new/content/cars/$file"
     compare+=" --compare \"\$here/content/cars/$file\""
 done
+# Quoted for the shell that starts it. The content is that of the installed version.
+options=
+for option in "${scenario[@]}"; do
+    case $option in
+        content/*) options+=" \"\$here\"/$(printf %q "$option")" ;;
+        *) options+=" $(printf %q "$option")" ;;
+    esac
+done
 install -m 755 bazel-bin/agent/agent "$place.new/agent"
 cat > "$place.new/TrailbrakeAgent" <<'END'
 #!/bin/bash
@@ -164,7 +185,7 @@ export SDL_APP_ID=@ID@
 # Test versions have settings and recordings of their own, so they can't harm those of the released game.
 data=${XDG_DATA_HOME:-$HOME/.local/share}/trailbrake-test-data
 "$here/empty-workspace"
-"$here/game" --name "@NAME@ ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders" --data "$data" --all-tracks@COMPARE@ "$@" \
+"$here/game" --name "@NAME@ ($(cat "$here/version"))" --content "$here/content" --shaders "$here/shaders" --data "$data" --all-tracks@COMPARE@@SCENARIO@ "$@" \
     > "$here/log.txt" 2>&1
 status=$?
 if [ "$status" != 0 ]; then
@@ -172,8 +193,23 @@ if [ "$status" != 0 ]; then
 fi
 exit "$status"
 END
-sed -i "s|@ID@|$id|; s|@NAME@|$name|; s|@COMPARE@|$(sed 's/[&|\\]/\\&/g' <<< "$compare")|" "$place.new/start"
+sed -i "s|@ID@|$id|; s|@NAME@|$name|; s|@COMPARE@|$(sed 's/[&|\\]/\\&/g' <<< "$compare")|; s|@SCENARIO@|$(sed 's/[&|\\]/\\&/g' <<< "$options")|" "$place.new/start"
 chmod 755 "$place.new/start"
+
+# A mistake in the options would otherwise meet the owner. A server would see somebody come and go.
+if [ ${#scenario[@]} -gt 0 ] && [[ " ${scenario[*]} " != *" --join "* ]]; then
+    trial=$(mktemp -d)
+    trap 'rm -rf "$log" "$trial"' EXIT
+    # A busy PC may take most of a minute to load a track. Without the bus, a failure sends no notification to the desktop.
+    if ! XDG_DATA_HOME=$trial SDL_AUDIO_DRIVER=dummy DBUS_SESSION_BUS_ADDRESS=disabled: \
+        tools/offscreen --beside timeout 180 "$place.new/start" --mute --frames 5 > "$log" 2>&1; then
+        cat "$log" "$place.new/log.txt" >&2
+        rm -rf "$place.new"
+        echo "install-test: it doesn't start with these options, and the installed version stays as it was" >&2
+        exit 1
+    fi
+    rm -f "$place.new/log.txt"
+fi
 
 for size in 48 128 256 512; do
     rsvg-convert -w "$size" -h "$size" assets/trailbrake-test.svg -o "$icons/${size}x$size/apps/$id.png"
@@ -201,3 +237,8 @@ END
 desktop-file-validate "$entry"
 refresh
 echo "install-test: installed $name ($version)${before:+, in place of $before}"
+if [ ${#scenario[@]} -gt 0 ]; then
+    echo "install-test: it opens with ${scenario[*]}"
+else
+    echo "install-test: it opens on the start screen. To open it in what is to be tested, add -- and the game's options"
+fi

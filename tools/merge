@@ -253,9 +253,10 @@ def scan_live_tickets(queue_dir, my_ticket_id=None):
 
 def recreate_train_worktree(repo, train_dir, base):
     git(repo, "worktree", "remove", "--force", str(train_dir), check=False)
-    git(repo, "worktree", "prune", check=False)
     if train_dir.exists():
         shutil.rmtree(train_dir, ignore_errors=True)
+    # Prune AFTER removing train_dir so git drops any stale `.git/worktrees/<name>` registration.
+    git(repo, "worktree", "prune", check=False)
     train_dir.parent.mkdir(parents=True, exist_ok=True)
     git(repo, "worktree", "add", "-q", "--detach", str(train_dir), base)
 
@@ -341,6 +342,7 @@ def run_full_checks_in_train(train_dir):
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        errors="replace",
         start_new_session=True,
         close_fds=True,
     )
@@ -354,19 +356,25 @@ def run_full_checks_in_train(train_dir):
         rc = proc.wait()
         return rc == 0, "".join(chunks)
     except BaseException:
-        # Terminate the entire process group so no orphaned ci.sh / game/check.sh / rbuild stays alive in train_dir.
+        # Ignore further signals while terminating and reaping the child process group.
+        prev_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        prev_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)
         try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
-            proc.wait()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait()
+        finally:
+            signal.signal(signal.SIGINT, prev_int)
+            signal.signal(signal.SIGTERM, prev_term)
         raise
 
 
@@ -401,7 +409,7 @@ def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_ba
             for t in batch:
                 write_result(queue_dir, t, "error", "can't reach GitHub")
             return
-        if not git_ok(repo, "merge-base", "--is-ancestor", "main", base):
+        if not git_ok(repo, "merge-base", "--is-ancestor", "refs/heads/main", base):
             for t in batch:
                 write_result(queue_dir, t, "error", "the local main has commits that GitHub doesn't")
             return
@@ -454,6 +462,8 @@ def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_ba
         # Binary-split so each ticket is tested via its actual merged tree on top of `base` (guaranteed strict shrink).
         mid = len(included) // 2
         process_batch(repo, queue_dir, train_dir, included[:mid], my_ticket_id)
+        if my_ticket_id and result_path_for(queue_dir, my_ticket_id).exists():
+            return
         process_batch(repo, queue_dir, train_dir, included[mid:], my_ticket_id)
         return
 
@@ -494,6 +504,8 @@ def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_ba
             flush=True,
         )
         process_batch(repo, queue_dir, train_dir, left, my_ticket_id)
+        if my_ticket_id and result_path_for(queue_dir, my_ticket_id).exists():
+            return
         process_batch(repo, queue_dir, train_dir, right, my_ticket_id)
         return
 
@@ -511,8 +523,8 @@ def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_ba
             continue
         survivors.append(t)
     if changed_any:
-        # Never push a dropped/changed ticket; re-process survivors if any.
-        if survivors:
+        # Never push a dropped/changed ticket; re-process survivors if any (unless our own ticket already finished).
+        if survivors and not (my_ticket_id and result_path_for(queue_dir, my_ticket_id).exists()):
             process_batch(repo, queue_dir, train_dir, survivors, my_ticket_id)
         return
 
@@ -522,7 +534,7 @@ def process_batch(repo, queue_dir, train_dir, batch, my_ticket_id, prefetched_ba
         for t in included:
             write_result(queue_dir, t, "error", "can't reach GitHub")
         return
-    local_main = git(repo, "rev-parse", "main").stdout.strip()
+    local_main = git(repo, "rev-parse", "refs/heads/main").stdout.strip()
     if fresh_base != base or local_main != base:
         for t in included:
             write_result(
@@ -601,7 +613,7 @@ def conduct(repo, queue_dir, train_dir, max_batch, my_ticket_id):
                 for t in tickets:
                     write_result(queue_dir, t, "error", "can't reach GitHub")
                 return
-            if not git_ok(repo, "merge-base", "--is-ancestor", "main", base):
+            if not git_ok(repo, "merge-base", "--is-ancestor", "refs/heads/main", base):
                 for t in tickets:
                     write_result(queue_dir, t, "error", "the local main has commits that GitHub doesn't")
                 return
@@ -1023,13 +1035,13 @@ def self_test():
         assert results["c2"].returncode != 0 and "by itself" in results["c2"].stdout, results["c2"].stdout
         assert (main_wt / "shared").read_text() == "conf1\n"
 
-        # 7. DEAD-CALLER CLEANUP (including stale result file & stale index.lock recovery in train_dir).
+        # 7. DEAD-CALLER CLEANUP (stale result file + corrupted train_dir .git recovery).
         stale = qdir / "00000000000000000001-999999.ticket.json"
         stale_res = qdir / "00000000000000000001-999999.result.json"
         stale.write_text(json.dumps({"id": "00000000000000000001-999999", "branch": "ghost", "head": sha1}))
         stale_res.write_text(json.dumps({"id": "00000000000000000001-999999", "status": "merged"}))
-        train_git_dir = Path(g(root / "merge-train", "rev-parse", "--absolute-git-dir"))
-        (train_git_dir / "index.lock").write_text("stale\n")
+        # Delete train_dir/.git while leaving train_dir registered and on disk: recreate_train_worktree must recover.
+        (root / "merge-train" / ".git").unlink()
         wt_live, sha_live = make_branch("after-ghost")
         r_live = try_merge(wt_live, sha_live)
         assert r_live.returncode == 0, r_live.stdout

@@ -17,18 +17,24 @@ order=$(sed 's/^You .*/0/; s/^Opponent \([0-9]*\) .*/\1/' "$out/table" | paste -
 grep -q "^Race: Racing " "$out/weekend" || fail "the race didn't begin"
 bazel-bin/simlab/race/races play "$(sed -n 's/^recording: \(.*\.race\)$/\1/p' "$out/weekend")" "$out/ring.track" || fail "the race comes out differently"
 
-# The same by its pages, against one opponent: "Race", "Start a race weekend", "Qualifying", then "End qualifying" in the
-# pause without a lap, "Race" from the last place, "End the race" in its pause, and "End the weekend". Each of the two
-# ends of qualifying and of the weekend asks first. Enter is "Drive" on the start screen then, and would be another race on
-# the page of the weekend.
+# The same by its pages, against three opponents: "Race", "Start a race weekend", "Practice", "End practice" in its pause,
+# "Qualifying", then "End qualifying" in the pause without a lap, "Race" from the last place, "End the race" in its pause,
+# and "End the weekend". Each of the ends of qualifying, the race and the weekend asks first. Enter is "Drive" on the start
+# screen then, and would be another race on the page of the weekend.
 taps 2500:key:81 2700:key:40 2900:key:81 3100:key:40 3400:key:40 \
-    4400:key:41 4600:key:81 4680:key:81 4760:key:81 4900:key:40 5100:key:81 5250:key:40 \
-    5700:key:40 7000:key:41 7200:key:81 7280:key:81 7360:key:81 7500:key:40 \
-    7900:key:81 7980:key:81 8060:key:81 8200:key:40 8400:key:81 8550:key:40 9100:key:40 > "$out/pages.hands"
-echo "10000 quit 0 0" >> "$out/pages.hands"
-handed pages --track "$out/ring.track" --race 1 --laps 1
+    4400:key:41 4600:key:81 4680:key:81 4760:key:81 4900:key:40 5400:key:40 \
+    6400:key:41 6600:key:81 6680:key:81 6760:key:81 6900:key:40 7100:key:81 7250:key:40 \
+    7700:key:40 9000:key:41 9200:key:81 9280:key:81 9360:key:81 9500:key:40 \
+    9900:key:81 9980:key:81 10060:key:81 10200:key:40 10400:key:81 10550:key:40 11100:key:40 > "$out/pages.hands"
+echo "12000 quit 0 0" >> "$out/pages.hands"
+handed pages --track "$out/ring.track" --race 3 --laps 1
 finish pages 1500
 [ "$(grep -c "^Race: Ready" "$out/pages")" = 1 ] || late "the pages of the weekend didn't lead to one race"
-[ "$(sed -n 's/^Grid: //p' "$out/pages")" = "[1, 0]" ] || late "without a lap in qualifying, the driver doesn't start last"
-grep -qx "Qualified: 2  You: No time" "$out/pages" || late "the table has a time that nobody drove"
-[ "$(sed -n 's/^recording: .*\.//p' "$out/pages" | paste -sd' ')" = "replay race replay" ] || late "no drive followed the weekend"
+[ "$(sed -n 's/^Grid: .*, //p' "$out/pages")" = "0]" ] || late "without a lap in qualifying, the driver doesn't start last"
+grep -qx "Qualified: 4  You: No time" "$out/pages" || late "the table has a time that nobody drove"
+[ "$(sed -n 's/^recording: .*\.//p' "$out/pages" | paste -sd' ')" = "replay replay race replay" ] || late "practice, qualifying, the race and what follows them aren't a drive each"
+# The opponents drive laps for practice too, and those of qualifying aren't shown for them. One of three may have the same
+# time in both by chance.
+[ "$(grep -c "^Practised: [1-3]  Opponent [1-3]: 0:[0-9.]*" "$out/pages")" = 3 ] || late "the opponents have no times in practice"
+grep -qx "Practised: 4  You: No time" "$out/pages" || late "practice didn't end by its button"
+[ "$(sed -n 's/^Practised: //p' "$out/pages")" != "$(sed -n 's/^Qualified: //p' "$out/pages")" ] || late "practice shows the times of qualifying"

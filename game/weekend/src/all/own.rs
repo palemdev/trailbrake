@@ -1,9 +1,10 @@
-//! The player's laps in qualifying.
+//! The player's laps in practice or in qualifying.
 
-use super::LAPS;
 use session::{Jump, Note};
 
 pub(super) struct Own {
+    /// So many count.
+    most: usize,
     /// The new drive has begun. The session may still have told of the one before.
     is_there: bool,
     /// How many laps have. Each is used up from then on, however it ends.
@@ -19,8 +20,13 @@ pub(super) struct Own {
 }
 
 impl Own {
-    pub(super) fn new() -> Own {
-        Own { is_there: false, begun: 0, is_on_a_lap: false, best: None, passed: 0.0, since_end: 0.0 }
+    pub(super) fn new(most: usize) -> Own {
+        Own { most, is_there: false, begun: 0, is_on_a_lap: false, best: None, passed: 0.0, since_end: 0.0 }
+    }
+
+    /// Another drive for the same table.
+    pub(super) fn go_out_again(&mut self) {
+        (self.is_there, self.is_on_a_lap) = (false, false);
     }
 
     pub(super) fn hear(&mut self, note: &Note) {
@@ -34,7 +40,7 @@ impl Own {
             Note::Jump(_) => self.is_on_a_lap = false,
             // This also ends a lap that got no time.
             Note::Begun => {
-                self.is_on_a_lap = self.begun < LAPS;
+                self.is_on_a_lap = self.begun < self.most;
                 self.begun += usize::from(self.is_on_a_lap);
             }
             Note::Lap(lap) if self.is_on_a_lap => {
@@ -51,7 +57,7 @@ impl Own {
         if self.begun > 0 {
             self.passed += seconds;
         }
-        if self.begun == LAPS && !self.is_on_a_lap {
+        if self.begun == self.most && !self.is_on_a_lap {
             self.since_end += seconds;
         }
     }

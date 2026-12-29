@@ -12,11 +12,13 @@ const RACE: Id = 2;
 const SETUP: Id = 3;
 const SETTINGS: Id = 4;
 const END: Id = 5;
+const PRACTICE: Id = 6;
 
 /// What comes next.
 pub(super) fn focus(game: &Game) -> Option<Id> {
     let weekend = game.weekend.as_ref()?;
     Some(match weekend.next() {
+        Part::Practice => PRACTICE,
         Part::Qualifying => QUALIFYING,
         Part::Race => RACE,
     })
@@ -25,6 +27,9 @@ pub(super) fn focus(game: &Game) -> Option<Id> {
 pub(super) fn page(is_sudden: bool, game: &Game) -> Page {
     let mut items = Vec::new();
     if let Some(weekend) = &game.weekend {
+        let why_not = weekend.why_no_practice().map(String::from);
+        let help = "Alone on the track, for as long as you like. You can come back until qualifying begins.";
+        items.push(Item { why_not, ..Item::button(PRACTICE, "Practice").with_help(help) });
         let why_not = weekend.why_no_qualifying().map(String::from);
         let help = "Two laps, alone on the track. The better one counts, and one that you give up is gone.";
         items.push(Item { why_not, ..Item::button(QUALIFYING, "Qualifying").with_help(help) });
@@ -53,6 +58,10 @@ pub(super) fn page(is_sudden: bool, game: &Game) -> Page {
 
 pub(super) fn answer(answer: &Answer, game: &mut Game) -> Step {
     match answer {
+        Answer::Chosen(PRACTICE) => {
+            game.begin_practice();
+            Step::Drive(None)
+        }
         Answer::Chosen(QUALIFYING) => {
             game.begin_qualifying();
             Step::Drive(None)

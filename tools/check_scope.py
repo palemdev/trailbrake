@@ -58,6 +58,7 @@ GAME_UI_PREFIXES = (
     "game/view/",
     "game/scenery/",
     "game/coach/",
+    "game/effects/",
     "game/laps/",
     "game/content/",
     "game/session/",

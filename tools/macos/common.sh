@@ -32,7 +32,7 @@ game_crates() { # FOLDER FLAG...
         crate=$(basename "$library" .rlib)
         below+=(--extern "${crate#lib}=$library")
     done
-    for entry in tb_backend:backend/tb_backend model:game/model moment:game/moment day:game/day view:game/view scenery:game/scenery canvas:game/canvas curtain:game/curtain hud:game/hud caption:game/caption \
+    for entry in tb_backend:backend/tb_backend model:game/model moment:game/moment day:game/day effects:game/effects view:game/view scenery:game/scenery canvas:game/canvas curtain:game/curtain hud:game/hud caption:game/caption \
         menu:game/menu input:game/input wheel_seat:game/wheel/seat wheel_file:game/wheel/file wheel_desk:game/wheel/desk audio:game/audio session:game/session \
         store:game/store lap_head:game/laps/head laps:game/laps settings:game/settings setups:game/setups coach:game/coach \
         weekend:game/weekend content:game/content spectator:game/spectator telling:game/telling training:game/training pages:game/pages starting:game/starting; do

@@ -5,7 +5,7 @@
 use std::io::Write;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use host::{Account, Against, Leaving, Measure, Note};
+use host::{Account, Against, Charge, Leaving, Measure, Note, What};
 use tb_types::DT;
 use wire::{Phase, Refusal};
 
@@ -17,13 +17,14 @@ pub fn say(text: &str) {
 }
 
 /// Of a minute.
-const MOST_LINES: u32 = 200;
+const MOST_LINES: u32 = 240;
 const MOST_REFUSALS: u32 = 10;
 /// Of what players can cause as often as they like, so that there is always room for the races and their results.
 const MOST_COMINGS: u32 = 60;
 /// They have room of their own, so that bad connections don't hide a ruling. All players share it, see [`is_worth_a_line`].
 const MOST_STALLS: u32 = 30;
 const MOST_UNRULED: u32 = 30;
+const MOST_POINTS: u32 = 40;
 
 #[derive(Default)]
 pub struct Log {
@@ -32,6 +33,7 @@ pub struct Log {
     comings: u32,
     stalls: u32,
     unruled: u32,
+    points: u32,
     left_out: u64,
 }
 
@@ -58,6 +60,7 @@ impl Log {
             | Note::Fault { .. } => (&mut self.comings, MOST_COMINGS),
             Note::Stall { .. } => (&mut self.stalls, MOST_STALLS),
             Note::OffRoad { account: Account { ruled: None, .. }, .. } => (&mut self.unruled, MOST_UNRULED),
+            Note::Points { .. } => (&mut self.points, MOST_POINTS),
             _ => (&mut others, MOST_LINES),
         };
         if self.lines >= MOST_LINES || *count >= most {
@@ -123,10 +126,38 @@ fn words_of(note: &Note) -> String {
             Phase::Race => "the race begins",
             Phase::Results => "the race is over",
         }),
-        Note::Result { position, name, laps, ticks } => match ticks {
-            Some(ticks) => format!("{position}. {name}, {laps} laps in {}", lap_time(*ticks)),
-            None => format!("{position}. {name}, not finished after {laps} laps"),
-        },
+        Note::Points { name, charge, other, metres, lap, total, limit } => {
+            let Charge { time, what, points, .. } = charge;
+            let why = match what {
+                What::Contact { speed, .. } => format!("contact with {} at {speed:.1} m/s", other.as_deref().unwrap_or("somebody")),
+                What::Wall { speed } => format!("hitting a wall at {speed:.1} m/s"),
+                What::Lost => String::from("losing the car"),
+                What::Off => String::from("leaving the road"),
+            };
+            // On the grid it is before the line.
+            let number = (metres / lap).floor().max(0.0);
+            format!(
+                "{name} got {points} for {why}, {} into the race, lap {:.0} at {:.0} m: {total} of {limit} points",
+                lap_time(*time),
+                number + 1.0,
+                metres - number * lap,
+            )
+        }
+        Note::BlackFlag { name, points } => format!("BLACK FLAG for {name}, with {points} points"),
+        Note::Result { position, name, laps, ticks, penalty, points, is_disqualified } => {
+            let mut line = match ticks {
+                Some(ticks) => format!("{position}. {name}, {laps} laps in {}", lap_time(*ticks)),
+                None if *is_disqualified => format!("{position}. {name}, disqualified after {laps} laps"),
+                None => format!("{position}. {name}, not finished after {laps} laps"),
+            };
+            if *penalty > 0 && ticks.is_some() {
+                line.push_str(&format!(" and {penalty} s penalty"));
+            }
+            if *points > 0 {
+                line.push_str(&format!(", {points} points"));
+            }
+            line
+        }
         Note::Stalled { ticks } => format!("this computer stood still, and {ticks} ms were left out"),
     }
 }
@@ -229,6 +260,24 @@ mod tests {
     }
 
     #[test]
+    fn points_say_what_they_were_for() {
+        let charge = Charge { number: 2, time: 83_456, what: What::Contact { other: 3, speed: 3.42 }, points: 4 };
+        let words = |charge: Charge, other: Option<&str>| {
+            let (name, other) = (String::from("Anna"), other.map(String::from));
+            words_of(&Note::Points { name, charge, other, metres: 4_300.0, lap: 4_000.0, total: 6, limit: 25 })
+        };
+        assert_eq!(words(charge, Some("Ben")), "Anna got 4 for contact with Ben at 3.4 m/s, 1:23.456 into the race, lap 2 at 300 m: 6 of 25 points");
+        assert!(words(Charge { what: What::Off, points: 1, ..charge }, None).starts_with("Anna got 1 for leaving the road, "));
+        let result = |ticks: Option<u64>, penalty: u32, points: u32, is_disqualified: bool| {
+            words_of(&Note::Result { position: 2, name: String::from("Anna"), laps: 3, ticks, penalty, points, is_disqualified })
+        };
+        assert_eq!(result(Some(65_432), 0, 0, false), "2. Anna, 3 laps in 1:05.432");
+        assert_eq!(result(Some(65_432), 3, 6, false), "2. Anna, 3 laps in 1:05.432 and 3 s penalty, 6 points");
+        assert_eq!(result(None, 3, 19, true), "2. Anna, disqualified after 3 laps, 19 points");
+        assert_eq!(result(None, 3, 0, false), "2. Anna, not finished after 3 laps");
+    }
+
+    #[test]
     fn strangers_cannot_fill_the_log() {
         let mut log = Log::default();
         let from = Address { ip: [0; 16], port: 1 };
@@ -248,7 +297,7 @@ mod tests {
         for _ in 0..1000 {
             log.note(&Note::Phase(Phase::Practice));
         }
-        assert_eq!((log.lines, log.left_out), (200, 990 + 2440 + 870));
+        assert_eq!((log.lines, log.left_out), (240, 990 + 2440 + 830));
         log.begin_minute();
         // One player's stalls leave room for the others', and all of them for rulings.
         for count in 1..=20 {
@@ -267,6 +316,11 @@ mod tests {
             }
         }
         assert_eq!((log.lines, log.left_out), (100, 978 + 10));
+        for number in 1..=50 {
+            let charge = Charge { number, time: 1, what: What::Off, points: 1 };
+            log.note(&Note::Points { name: String::from("Eve"), charge, other: None, metres: 9.0, lap: 4_000.0, total: number, limit: 25 });
+        }
+        assert_eq!((log.lines, log.left_out), (140, 978 + 20));
         log.begin_minute();
         assert_eq!((log.lines, log.left_out), (0, 0));
     }

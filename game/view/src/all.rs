@@ -4,6 +4,7 @@
 //! With scenery, it is what the scenery shows, and the cameras go by a `Road` or by the wheels. Positions
 //! are `f64` until they are relative to the camera, so a picture is as steady far from the origin as near it.
 
+mod air;
 mod body;
 mod cabin;
 mod camera;
@@ -38,6 +39,7 @@ mod water;
 mod wheel;
 mod woods;
 
+pub use air::{tow, Air};
 use car::{Drawn, Look};
 use feel::Feel;
 use follow::Follow;
@@ -214,6 +216,9 @@ pub struct Viewer {
     has_motion: bool,
     ghost: Option<Ghost>,
     dashes: Vec<Dash>,
+    air: Air,
+    /// Of the others, if it isn't the player's.
+    other_car: Option<CarInfo>,
     others: Vec<Other>,
     /// What driving has left behind.
     puffs: Vec<effects::Seen>,
@@ -265,6 +270,8 @@ impl Viewer {
             has_motion: true,
             ghost: None,
             dashes: Vec::new(),
+            air: Air::default(),
+            other_car: None,
             others: Vec::new(),
             puffs: Vec::new(),
             marks: Vec::new(),
@@ -334,6 +341,11 @@ impl Viewer {
         self.ghost = ghost;
     }
 
+    /// What the picture shows of the air, until this is called again. No mirror shows it.
+    pub fn set_air(&mut self, air: Air) {
+        self.air = air;
+    }
+
     /// The racing line on the road, from the furthest dash to the nearest, until this is called again. No mirror shows it.
     pub fn set_dashes(&mut self, dashes: Vec<Dash>) {
         self.dashes = dashes;
@@ -342,6 +354,11 @@ impl Viewer {
     /// What the others look like, from now on. At first they look like the player's car.
     pub fn set_other_shapes(&mut self, shapes: CarShapes<Mesh>) {
         self.other_shapes = shapes;
+    }
+
+    /// Which car the others are, from now on. At first it is the player's.
+    pub fn set_other_car(&mut self, car: CarInfo) {
+        self.other_car = Some(car);
     }
 
     /// Those that are there until this is called again, in any order.
@@ -574,7 +591,12 @@ impl Viewer {
             Some(place) => mirror::reflection(self, place, &pose.body, share, &site, &shadows),
             None => (Mirror::NONE, Vec::new()),
         };
-        let mut draws = self.draws(pose, latest, &others, &views, &shadows);
+        let bodies: Vec<_> = self.others.iter().filter(|other| other.solid >= 1.0).map(|other| pose_between(&other.previous, &other.latest, share).body).collect();
+        let cars = air::Cars { own: &self.car, other: self.other_car.as_ref().unwrap_or(&self.car) };
+        let dark = air::darkness(&self.day);
+        let stripes = air::stripes(self.world.dash, &self.air, cars, &bodies, &eye, dark, road);
+        let air_lines = air::lines(&self.air, cars, &bodies, &eye, views.lens.pixels, latest.tick as f64 * DT, dark, road);
+        let mut draws = self.draws(pose, latest, &others, &views, &shadows, stripes);
         let (sides, side_draws) = views.shared_out(&mut draws);
         let pixels = views.lens.pixels;
         let camera = camera::camera(&eye, &views.lens, light);
@@ -582,7 +604,7 @@ impl Viewer {
         Picture {
             camera: Camera { clear_colour: if is_on_screen { DARK } else { camera.clear_colour }, ..camera },
             draws,
-            lines: if has_scenery { Vec::new() } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
+            lines: if has_scenery { air_lines } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
             mirror,
             mirror_draws,
             sides,
@@ -627,6 +649,7 @@ impl Viewer {
         others: &[Standing],
         views: &Views,
         shadows: &Shadows,
+        stripes: Vec<Draw>,
     ) -> Vec<Draw> {
         let eye = &views.eye;
         let mut draws = Vec::new();
@@ -664,6 +687,7 @@ impl Viewer {
         // The backend draws ghosts in a row as one, of which only the nearest shows. With the sky between them, one sees the
         // line through a ghost car.
         dashes::draws(&mut draws, self.world.dash, &self.dashes, eye.position);
+        draws.extend(stripes);
         self.far_draws(&mut draws, eye.position);
         self.see_through_draws(&mut draws, pose, others, views);
         draws

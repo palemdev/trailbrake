@@ -1684,7 +1684,7 @@ impl<'a> Game<'a> {
     /// The flags and what the judge has decided about the player.
     fn notice_rules(&mut self, reading: &Reading) {
         let rules = reading.race.map_or(RulesNow::NONE, |race| race.rules);
-        let contact = reading.race.as_ref().and_then(|race| self.points_told.look(race));
+        let contact = reading.race.as_ref().and_then(|race| self.points_told.look(race, &self.players));
         let flag = reading.race.as_ref().and_then(|race| self.points_told.banner(race, reading.has_rolled_over));
         if flag != self.flag {
             let kind = |flag: &Option<Banner>| flag.as_ref().map(|flag| flag.kind);
@@ -2009,6 +2009,8 @@ impl<'a> Game<'a> {
         self.painter.weather = if self.is_online { Weather::Dry } else { self.chosen_weather() };
         // A server doesn't say which hour it is, and all are to see equally well there.
         self.painter.hour = if self.is_online { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
+        let (has_lines, has_stripes) = self.settings.present().air(self.is_online);
+        self.painter.air = view::Air { has_lines, has_stripes };
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }
 

@@ -36,9 +36,10 @@ race_laps = 5
 # Whether cars can touch and tow each other: yes or no.
 contact = yes
 
-# Whether races have rules: warnings or off. With warnings, players see flags and a message if they gained time off the
-# road, and nobody can hit a car that drives the wrong way, stands in the way or whose connection stalls. Nobody gets a
-# penalty.
+# Whether races have rules: warnings, penalties or off. With warnings, players see flags, their incident points and a
+# message if they gained time off the road, and nobody can hit a car that drives the wrong way, stands in the way or whose
+# connection stalls. With penalties, that time also costs seconds, and too many points bring the black flag: the race is
+# over for this player.
 rules = warnings
 
 # Whether drivers of the computer take the places in a race that no player has, up to most_players: yes or no. With yes,

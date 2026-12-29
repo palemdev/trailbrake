@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use host::{Settings, World};
+use host::{Level, Settings, World};
 use race::Phase;
 use racecraft::{field_of, Circuit, Contest, Seat, Start, Tyres};
 use sim::{State, Together};
@@ -28,7 +28,7 @@ pub fn check(world: &World, settings: &Settings) -> Result<(), String> {
         return Err(String::from("this computer is too slow for a full server"));
     }
     if let Some(circuit) = world.circuit.as_ref().filter(|_| settings.opponents.is_some()) {
-        let (begin, share) = opponents(circuit, settings.has_rules)?;
+        let (begin, share) = opponents(circuit, settings.level != Level::Off)?;
         say(&format!("with the computer's drivers in them {:.1}%, and {:.0} ms to begin a race", 100.0 * share, 1000.0 * begin));
         if share > MOST_SHARE {
             return Err(String::from("this computer is too slow for a full server with `opponents`"));

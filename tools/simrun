@@ -6,7 +6,7 @@ usage:
   tools/simrun status
 
 Keeps background simulations from overloading the PC or spoiling timing-sensitive checks:
-  - Enforces a machine-wide thread budget across all worktrees (default: half of CPU cores, min 4; override via SIMRUN_BUDGET).
+  - Enforces a machine-wide thread budget across all worktrees (default: two-thirds of CPU cores, min 4; override via SIMRUN_BUDGET).
   - Pauses starting new queued jobs while timing-sensitive checks hold `~/.cache/trailbrake/timing-checks.lock`
     (`ci.sh` `speed`/`stock-speed`, full `game/check.sh`) or while an `# Alone:` GPU check holds
     `/tmp/trailbrake-gpu.lock` exclusively.
@@ -28,7 +28,7 @@ from pathlib import Path
 HOME = Path(os.environ.get("SIMRUN_HOME", str(Path.home() / ".cache/trailbrake/simrun")))
 TIMING_LOCK = Path(os.environ.get("SIMRUN_CHECKS_LOCK", str(Path.home() / ".cache/trailbrake/timing-checks.lock")))
 GPU_LOCK = Path(os.environ.get("SIMRUN_GPU_LOCK", "/tmp/trailbrake-gpu.lock"))
-DEFAULT_BUDGET = max(4, (os.cpu_count() or 8) // 2)
+DEFAULT_BUDGET = max(4, ((os.cpu_count() or 8) * 2) // 3)
 LIBC = ctypes.CDLL(None) if sys.platform.startswith("linux") else None
 
 

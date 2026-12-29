@@ -6,6 +6,7 @@ use tb_types::{AidsReport, AxleInfo, Body, ControlInput, Quality, Ribs, SurfaceK
 use super::pose::blend_snapshots;
 use super::*;
 
+mod air;
 mod dash;
 mod dashes;
 mod ghost;

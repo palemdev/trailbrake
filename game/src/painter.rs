@@ -124,6 +124,8 @@ pub struct Painter {
     guest_effects: Effects,
     /// For pictures without a drive: all cars look as if they had locked their wheels for a while, or had come fast in the wet.
     is_braking: bool,
+    /// What it shows of the air.
+    pub air: view::Air,
 }
 
 /// What one frame shows.
@@ -190,6 +192,7 @@ impl Painter {
             effects: Effects::new(),
             guest_effects: Effects::of_recording(),
             is_braking: false,
+            air: view::Air::default(),
         };
         painter.own.set_up(&painter.scenery, &painter.woods, &painter.outline);
         Ok(painter)
@@ -298,6 +301,7 @@ impl Painter {
         let look = if are_like_own { &self.own } else { self.rivals.as_ref().unwrap_or(&self.own) };
         let (shapes, info) = (look.meshes.clone(), look.viewer.car().clone());
         self.own.viewer.set_other_shapes(shapes);
+        self.own.viewer.set_other_car(info.clone());
         self.rivals_info = Some(info);
     }
 
@@ -405,7 +409,7 @@ impl Painter {
         if self.puddles.0 != self.weather {
             self.effects.clear();
             self.guest_effects.clear();
-            self.puddles = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| puddles_of(track, self.weather)));
+            self.puddles = (self.weather, self.track.as_ref().map_or(Vec::new(), |track| content::puddles::of(track, self.weather)));
         }
         let is_guest = self.guest.is_some();
         let look = self.guest.as_mut().unwrap_or(&mut self.own);
@@ -418,6 +422,7 @@ impl Painter {
         look.viewer.set_pools(self.pools);
         look.viewer.set_ghost(seen.ghost.clone());
         look.viewer.set_dashes(seen.dashes.clone());
+        look.viewer.set_air(self.air);
         let other = |car: &OtherCar| Other {
             previous: car.previous,
             latest: car.latest,
@@ -591,25 +596,6 @@ impl Look {
         turn_to(&mut self.viewer, other.viewer.angle());
         self.is_beside = other.is_beside;
     }
-}
-
-/// Where the picture of the road has the water that the wheels feel there.
-fn puddles_of(track: &Track, weather: Weather) -> Vec<Puddle> {
-    let whole = track.info().length;
-    let mut all = Vec::new();
-    for pool in track.parts().wetness.pools_in(weather) {
-        let half = 0.5 * pool.range.reach;
-        let at = (pool.range.from + half).rem_euclid(whole);
-        let centre = track.centre(at);
-        let middle = centre.position + centre.left * pool.offset;
-        // One on the line goes on where the distances begin anew.
-        for place in [at - whole, at, at + whole] {
-            if place > -half && place < whole + half {
-                all.push(Puddle { middle, on_road: [place, pool.offset, half, 0.5 * pool.width], depth: pool.depth });
-            }
-        }
-    }
-    all
 }
 
 pub fn turn_to(viewer: &mut Viewer, angle: Angle) {

@@ -7,6 +7,7 @@ pub mod files;
 pub mod guide;
 pub mod pictures;
 pub mod places;
+pub mod puddles;
 pub mod qualifying;
 pub mod racing;
 pub mod starts;

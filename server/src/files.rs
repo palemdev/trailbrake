@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use driver::Origin;
-use host::{Settings, World};
+use host::{Level, Settings, World};
 use racecraft::Circuit;
 use wire::{clean_name, content_of, MOST_TEXT};
 
@@ -49,7 +49,7 @@ pub fn read_settings(folder: &str, asked: Option<&str>) -> Result<ServerFile, St
 /// `car` is a file's name without its ending. The version is in a file beside the program, as with the game. The computer's
 /// drivers need the practised line, which is beside the track. The judge has a use for it, and does without.
 pub fn read_world(folder: &str, content: &str, car: &str, track: &str, settings: &Settings) -> Result<World, String> {
-    let (has_opponents, has_rules) = (settings.opponents.is_some(), settings.has_rules);
+    let (has_opponents, has_rules) = (settings.opponents.is_some(), settings.level != Level::Off);
     let (name, track_name) = (car, String::from(track.strip_suffix(".track").unwrap_or(track)));
     let (car_path, track_path) = (format!("{content}/cars/{name}.car"), format!("{content}/tracks/{track}"));
     let (car, track) = (read(&car_path)?, read(&track_path)?);

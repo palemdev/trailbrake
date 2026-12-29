@@ -53,6 +53,8 @@ pub struct Contest {
     pub(super) is_handed_over: Vec<bool>,
     /// Which drivers of the computer have to leave.
     is_sent_home: Vec<bool>,
+    /// No driver takes the cars of people home.
+    pub(super) keeps_people: bool,
     pub(super) sights: Sights,
     orders: Vec<Order>,
     /// What each car is up to, as far as the others know.
@@ -98,6 +100,7 @@ impl Contest {
             people,
             is_handed_over: vec![false; seats.len()],
             is_sent_home: vec![false; seats.len()],
+            keeps_people: false,
             sights: Sights::new(&field, circuit.track(), circuit.form.hardest),
             orders: vec![Order::NONE; seats.len()],
             futures: field.runners().iter().map(standing).collect(),
@@ -114,6 +117,11 @@ impl Contest {
     /// The same race, in which cars drive through each other and give no tow. Its drivers still keep clear of others.
     pub fn without_contact(self) -> Contest {
         Contest { race: self.race.without_contact(), ..self }
+    }
+
+    /// The same race, in which people have their cars to the end, also once the results are open. For a server.
+    pub fn keeping_people(self) -> Contest {
+        Contest { keeps_people: true, ..self }
     }
 
     /// The same race with a judge, as `race::Race::with_reference` says. Only before the first tick.
@@ -176,7 +184,7 @@ impl Contest {
     }
 
     /// One tick, with an order from each person. Without one, their hands are off. Once the results are open, a driver
-    /// takes the cars of those who have finished.
+    /// takes the cars of those who have finished, unless `keeping_people` says otherwise.
     pub fn step(&mut self, people: &[Order]) {
         self.see();
         for seat in 0..self.pilots.len() {
@@ -222,7 +230,7 @@ impl Contest {
 
     fn hands_over(&mut self, seat: usize) -> bool {
         let is_home = matches!(self.field.runners()[seat].fate(), Fate::Finished(_));
-        if is_home && self.field.are_results_open() && !self.is_handed_over[seat] {
+        if is_home && !self.keeps_people && self.field.are_results_open() && !self.is_handed_over[seat] {
             self.is_handed_over[seat] = true;
             if let Some(pilot) = &mut self.pilots[seat] {
                 pilot.take_over(&self.orders[seat].input);

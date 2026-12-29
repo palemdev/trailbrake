@@ -244,7 +244,7 @@ fn a_fault_and_every_jump_begin_without_a_force() {
         |orders| orders.wants_reset = true,
         |orders| orders.wants_begin = true,
         |orders| orders.wants_recovery = true,
-        |orders| orders.next_car = Prepared::of(other_car(), None),
+        |orders| orders.next_car = Prepared::of(other_car(), None, Weather::Dry),
     ];
     for jump in jumps {
         let mut lane = in_a_bend();
@@ -292,7 +292,7 @@ fn it_goes_on_knowing_the_pedals() {
     assert!(near(throttle(&lane), 0.3, 1e-3));
     let mut slower = car();
     slower.chassis.steering_lock = 0.4;
-    lane.orders.next_car = Prepared::of(slower, None);
+    lane.orders.next_car = Prepared::of(slower, None, Weather::Dry);
     lane.run(3);
     assert!(near(throttle(&lane), 0.3, 1e-3));
 

@@ -5,7 +5,7 @@
 
 use store::Kind;
 use tb_text::{read_leniently, Reader, Writer};
-use tb_types::{Aids, AxleInfo, CarInfo, Weather};
+use tb_types::{Aids, AxleInfo, CarInfo, GripLeft, Weather};
 use timing::SPLITS;
 
 /// Its file. The name begins with the lap's ticks, so the quickest comes first.
@@ -121,6 +121,8 @@ impl Head {
             turning_grip_by_square,
             locking_pedal,
             locking_pedal_by_square,
+            // Only whoever drives needs it.
+            grip_left: _,
             idle_speed,
             speed_limit,
             peak_torque,
@@ -201,6 +203,7 @@ fn take(from: &mut Reader<'_>) -> Option<Head> {
         turning_grip_by_square: from.number_or("car", "turning_grip_by_square", 0.0002, -1.0, 1.0),
         locking_pedal: from.number_or("car", "locking_pedal", 0.735, 0.0, 10.0),
         locking_pedal_by_square: from.number_or("car", "locking_pedal_by_square", 0.0, -1.0, 1.0),
+        grip_left: GripLeft::ALL,
         idle_speed: number(from, "car", "idle_speed", 1.0, 1e4)?,
         speed_limit: number(from, "car", "speed_limit", 1.0, 1e4)?,
         peak_torque: number(from, "car", "peak_torque", 1e-3, 1e5)?,

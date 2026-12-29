@@ -25,7 +25,7 @@ impl Worn {
     /// On the tyres for this weather. The setups give only what makes a car, so an error would be a bug, and the car stays as it is.
     pub fn of(dressed: &Dressed, weather: Weather) -> Result<Worn, String> {
         let car = car_file::parse_car(&dressed.text).map_err(|error| format!("the setup makes no car: {error}"))?.for_weather(weather);
-        let info = sim::info(&car);
+        let info = sim::info_in(&car, weather);
         Ok(Worn { car, file: CarFile::new(&dressed.text), info })
     }
 }

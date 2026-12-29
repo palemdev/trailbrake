@@ -14,7 +14,7 @@ use std::sync::Arc;
 use guest::{Guest, Request, Stage, To, Why, World};
 use race::{Fate, Finish, Flag, Kind, Outing, Ruling, MOST_CARS};
 use sim::Observer;
-use tb_types::{ControlInput, LapTime, RawInput, Snapshot};
+use tb_types::{ControlInput, LapTime, RawInput, Road, Snapshot};
 use timing::Details;
 use wheel::Steering;
 use wheel_seat::Feel;
@@ -143,7 +143,7 @@ impl Online {
         Online {
             guest: None,
             failure: None,
-            hands: Hands::new(&sim::info(car)),
+            hands: Hands::new(&sim::info_in(car, world.track.weather())),
             steering: steering_of(car),
             standing,
             seen: (None, 0),

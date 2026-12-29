@@ -22,9 +22,9 @@ const FIRST_PART: Id = 200;
 const POINTS: usize = 80;
 
 /// The entry in the pause.
-pub(super) fn entry(id: Id, game: &Game) -> Item {
+pub(super) fn entry(id: Id, help: &str, game: &Game) -> Item {
     let why_not = if game.trainer().is_some_and(|trainer| trainer.has_review()) { None } else { Some(String::from("There is no attempt to look back at yet.")) };
-    Item { why_not, ..Item::button(id, "Review").with_help("Your best attempt since the last review, and where the time went.") }
+    Item { why_not, ..Item::button(id, "Review").with_help(help) }
 }
 
 pub(super) fn page(is_sudden: bool, game: &Game) -> Page {
@@ -117,12 +117,16 @@ fn sketch(game: &Game) -> Option<Sketch> {
     Some(sketch_of(review, line, game.is_mph()))
 }
 
+fn two_speeds(own: String, first: String) -> String {
+    if own == first { own } else { format!("{own}, not {first}") }
+}
+
 fn sketch_of(review: &Review, line: Vec<Vec3>, is_mph: bool) -> Sketch {
     let stretch = |part: &Part| SketchStretch {
         name: part.name.clone(),
         to: part.to / review.length,
         lost: part.lost(),
-        detail: part.drives.map_or(String::new(), |(own, first)| format!("{}, not {}", speed_text(own.slowest, is_mph), speed_text(first.slowest, is_mph))),
+        detail: part.drives.map_or(String::new(), |(own, first)| two_speeds(speed_text(own.slowest, is_mph), speed_text(first.slowest, is_mph))),
     };
     Sketch {
         line,

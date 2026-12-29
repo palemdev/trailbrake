@@ -133,7 +133,9 @@ fn draw(canvas: &mut Canvas<'_>, sketch: &Sketch, place: Area, height: f64) {
         label(canvas, &lines, middle, &inside, scale, &mut taken);
     }
 
-    for (i, (text, colour)) in [(&sketch.own_text, INK), (&sketch.other_text, BLUE)].into_iter().enumerate() {
+    // A mark that isn't there needs no words.
+    let marks = [(sketch.own, &sketch.own_text, INK), (sketch.other, &sketch.other_text, BLUE)];
+    for (i, (_, text, colour)) in marks.into_iter().filter(|mark| mark.0.is_some()).enumerate() {
         let down = high - LEGEND + 14.0 + 24.0 * i as f64;
         canvas.disc(grid.across(26.0), grid.down(down), scale * 6.0, colour);
         let capital = canvas.fitting(text, scale * DETAIL, scale * (wide - 60.0));

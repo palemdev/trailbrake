@@ -46,3 +46,12 @@ pub fn controls_in_brief(device: Device, names: &Names, is_demo: bool) -> Vec<It
     }
     items
 }
+
+/// The same during an exercise, where the button that made it asks for a review.
+pub fn controls_in_exercise(device: Device, names: &Names) -> Vec<Item> {
+    let mut items = controls_in_brief(device, names, false);
+    for item in items.iter_mut().filter(|item| item.label == PRACTISE) {
+        item.label = String::from("Review");
+    }
+    items
+}

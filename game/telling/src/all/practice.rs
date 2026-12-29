@@ -207,7 +207,7 @@ impl Diary {
         let short = about.goal.and_then(|(goal, miss)| short_of(goal, miss?, last, about.is_mph));
         // The panel has room for three lines.
         let most = if short.is_some() { 1 } else { 2 };
-        let reasons: Vec<String> = [braking, changed(own.lowest_speed, theirs.lowest_speed, "in the corner"), at_the_end].into_iter().flatten().take(most).collect();
+        let reasons: Vec<String> = [braking, changed(own.lowest_speed, theirs.lowest_speed, if about.corners.is_empty() { "at the slowest point" } else { "in the corner" }), at_the_end].into_iter().flatten().take(most).collect();
         if !reasons.is_empty() {
             text = format!("{text}: {}", reasons.join(", "));
             if !names_other {
@@ -532,7 +532,7 @@ mod tests {
         };
         let goal = Goal { times: 3, time: None, lowest_speed: None, last_speed: Some(44.0), braking: None, then: coach::Then::Stay };
         let of = |outcomes: &[Outcome], miss: Option<Miss>| {
-            let about = About { goal: Some((&goal, miss)), goal_line: None, them: Them::Computer, corners: Vec::new(), round: 0.0, is_mph: false };
+            let about = About { goal: Some((&goal, miss)), goal_line: None, them: Them::Computer, corners: vec![String::from("A")], round: 0.0, is_mph: false };
             after(outcomes).verdict(&about)
         };
         let (one, two) = (done(1, 9_420, 60.0, 18.0, 40.0), done(2, 9_100, 82.0, 20.0, 40.5));
@@ -554,7 +554,7 @@ mod tests {
         let mut diary = after(&[two]);
         diary.hear(&PracticeNote::Made(outcome(0, End::Done, 9_000), Beginning { lesson: 2, start: Start::NONE, is_variant: true }));
         diary.hear(&PracticeNote::Attempt(Outcome { against: Some(two.mark), ..one }));
-        assert_eq!(diary.verdict(&about).unwrap(), "0.32 s slower than the first drive: braked 22 m earlier, 4 mph slower in the corner");
+        assert_eq!(diary.verdict(&about).unwrap(), "0.32 s slower than the first drive: braked 22 m earlier, 4 mph slower at the slowest point");
         let names = |list: &[&str]| names_text(&list.iter().map(|name| String::from(*name)).collect::<Vec<String>>());
         assert!(names(&[]).is_none() && names(&["A", "B"]).unwrap() == "A, then B" && names(&["A", "B", "C"]).unwrap() == "A to C");
     }

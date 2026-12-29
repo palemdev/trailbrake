@@ -150,7 +150,7 @@ impl Pause {
             Item::button(FASTER, "Faster").with_help(&help(FASTER_HELP, Control::TractionControl)),
             Item::button(SLOWER, "Slower").with_help(&help(FASTER_HELP, Control::Abs)),
             Item::button(END_PRACTICE, "End the exercise").with_help("The car goes to the start with new tyres. The attempts are gone then."),
-            review::entry(REVIEW, game),
+            review::entry(REVIEW, &help("Your best attempt since the last one, and where the time went.", Control::Practise), game),
             attempts::entry(ATTEMPTS),
             Item { why_not, ..setups::entry(SETUP, game) },
             Item::button(SETTINGS, "Settings").with_help("The driving aids count again after the exercise."),
@@ -174,7 +174,7 @@ impl Pause {
                 items.push(Item::fact("Goal so far", &so_far));
             }
         }
-        items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
+        items.extend(settings::controls_in_exercise(game.device, &game.names));
         Page {
             subtitle: game.title(),
             is_sudden: self.is_sudden,

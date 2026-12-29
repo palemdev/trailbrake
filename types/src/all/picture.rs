@@ -125,6 +125,9 @@ pub enum Material {
     Water = 18,
     /// Slabs of stone, along the world's axes.
     Paving = 19,
+    /// Dull by day, and shines in the dark: lamps, and the marks on gauges. `place` is how bright it is then, where 0 counts as
+    /// 1, and from 0 to 1 how warm.
+    Lantern = 20,
 }
 
 /// The images that surfaces are made of, in `Backend::set_images`. `tb_backend.h` says what is in them. The numbers are
@@ -136,10 +139,12 @@ pub enum Images {
     Normal = 1,
     /// Leaves, and whatever else is flat and has holes.
     Sheet = 2,
+    /// The light of the lamps beside a track, seen from above.
+    Pools = 3,
 }
 
 impl Images {
-    pub const ALL: [Images; 3] = [Images::Colour, Images::Normal, Images::Sheet];
+    pub const ALL: [Images; 4] = [Images::Colour, Images::Normal, Images::Sheet, Images::Pools];
 }
 
 /// How a surface looks.
@@ -309,6 +314,18 @@ pub struct Light {
     pub land: [f32; 3],
     /// The sun's light on clouds, which have it for longer than the ground. If it is black, there are no clouds.
     pub clouds: [f32; 3],
+    /// How bright the headlamps of each of `cars` are. 0 is off.
+    pub lamps: [f32; Light::CARS],
+    /// What a level surface gets where `Images::Pools` is white.
+    pub pools: [f32; 3],
+    /// The corner of that image with the least x and y, from the camera, and 1 / its width in m.
+    pub pool_place: [f32; 3],
+    /// Of `Material::Lantern`, 0 to 1.
+    pub shine: f32,
+    /// 0 to 1.
+    pub stars: f32,
+    /// 1 if the camera is in the first of `cars`, into which no other car's lamps shine.
+    pub inside: f32,
 }
 
 impl Light {
@@ -340,6 +357,12 @@ impl Light {
         car_sizes: [[0.0; 3]; Light::CARS],
         land: [1.0; 3],
         clouds: [0.0; 3],
+        lamps: [0.0; Light::CARS],
+        pools: [0.0; 3],
+        pool_place: [0.0; 3],
+        shine: 0.0,
+        stars: 0.0,
+        inside: 0.0,
     };
 }
 

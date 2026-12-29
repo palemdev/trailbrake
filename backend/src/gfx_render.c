@@ -46,9 +46,18 @@ static void copy_colour(float out[4], const float in[3]) {
     memcpy(out, in, 3 * sizeof *in);
 }
 
+static bool shines_in_the_dark(const TbLight *light) {
+    float sum = light->shine + light->stars + light->pools[0] + light->pools[1] + light->pools[2];
+    for (uint32_t i = 0; i < TB_DARK_CARS; i++) {
+        sum += light->lamps[i];
+    }
+    return sum != 0.0f;
+}
+
 // `place` is the viewer's, from the camera's, and may be null for the same.
 static void block_fill(TbContext *context, TbView view, const TbLight *light, const float place[3]) {
     TbFrameBlock block = {0};
+    context->is_dark[view] = shines_in_the_dark(light);
     // In double, so that no finite float overflows.
     double x = light->sun_direction[0], y = light->sun_direction[1], z = light->sun_direction[2];
     double size = sqrt(x * x + y * y + z * z);
@@ -69,6 +78,12 @@ static void block_fill(TbContext *context, TbView view, const TbLight *light, co
     copy_colour(block.eye, light->eye);
     copy_colour(block.land, light->land);
     copy_colour(block.clouds, light->clouds);
+    memcpy(block.lamps, light->lamps, sizeof block.lamps);
+    copy_colour(block.pools, light->pools);
+    block.pools[3] = light->shine;
+    copy_colour(block.pool_place, light->pool_place);
+    block.pool_place[3] = light->stars;
+    block.inside[0] = light->inside;
     memcpy(block.maps, light->maps, sizeof block.maps);
     memcpy(block.cars, light->cars, sizeof block.cars);
     for (uint32_t i = 0; i < TB_DARK_CARS; i++) {
@@ -158,7 +173,8 @@ void tb_gfx_record_draws(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize at, 
             continue;
         }
         if (!bound) {
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[pipeline]);
+            const VkPipeline dark = tb_gfx.is_dark ? tb_gfx.dark_pipelines[pipeline] : VK_NULL_HANDLE;
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, dark ? dark : tb_gfx.pipelines[pipeline]);
             bound = true;
         }
         const VkBuffer buffers[] = {mesh->buffer.handle, stream};
@@ -303,6 +319,7 @@ static bool mirror_area(const TbScene *scene, VkExtent2D final, VkExtent2D world
 }
 
 static void view_bind(const TbContext *context, TbView view, const float matrix[16]) {
+    tb_gfx.is_dark = context->is_dark[view];
     vkCmdPushConstants(context->cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 16 * sizeof *matrix, matrix);
     vkCmdBindDescriptorSets(context->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipeline_layout, 1, 1,
                             &context->block_sets[view], 0, NULL);

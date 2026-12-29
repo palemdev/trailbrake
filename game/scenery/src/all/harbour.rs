@@ -6,7 +6,8 @@ use super::build::{Builder, chance};
 use super::country;
 use super::furniture::axes;
 use super::plots::Plot;
-use super::scene::{Landmark, Scene};
+use super::pools::Lamp;
+use super::scene::{Along, Landmark, Scene};
 use super::sea;
 use super::terraces::{self, Slab};
 use super::trees;
@@ -405,25 +406,42 @@ fn tower(site: &Site, builder: &mut Builder) {
 const BEHIND: f64 = 2.7;
 const LAMP: f64 = 4.6;
 const TOGETHER: usize = 8;
+const SHINING: Finish = Finish { material: Material::Lantern, ..WHITE };
+
+/// Where lamps of this row stand, with their numbers in it. Some have no room.
+fn lamp_sites(track: &Parts, scene: &Scene, row: &Along) -> Vec<(usize, Site)> {
+    let line = &track.lay.line;
+    let count = (row.range.reach / row.value).floor() as usize + 1;
+    let mut sites = Vec::new();
+    for i in 0..count {
+        let distance = line.wrapped(row.range.from + row.value * i as f64);
+        let Some(face) = country::wall(track, distance, row.side) else { continue };
+        let at = line.frame_at(distance);
+        let (x, y) = at.point(SIGNS[row.side] * (face + BEHIND) * at.level);
+        if !trees::has_room_for_house(track, x, y, BEHIND - 0.5) || sea::inland(&scene.shores, x, y) < 1.0 {
+            continue;
+        }
+        let (ahead, left) = axes(&at);
+        sites.push((i, Site { foot: country::ground(track, x, y), ahead, left, size: 1.0 }));
+    }
+    sites
+}
+
+/// The light of all of them.
+pub(super) fn lights(track: &Parts, scene: &Scene) -> Vec<Lamp> {
+    let sites = scene.lamps.iter().flat_map(|row| lamp_sites(track, scene, row));
+    sites.map(|(_, site)| Lamp { x: site.foot.x, y: site.foot.y, height: LAMP - 0.4, power: 1.0 }).collect()
+}
 
 /// Old lamps of iron on the pavement.
 pub(super) fn lamps(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
-    let line = &track.lay.line;
     for row in &scene.lamps {
-        let count = (row.range.reach / row.value).floor() as usize + 1;
         let mut builder = Builder::new();
-        for i in 0..count {
-            let distance = line.wrapped(row.range.from + row.value * i as f64);
-            let Some(face) = country::wall(track, distance, row.side) else { continue };
-            let at = line.frame_at(distance);
-            let (x, y) = at.point(SIGNS[row.side] * (face + BEHIND) * at.level);
-            if !trees::has_room_for_house(track, x, y, BEHIND - 0.5) || sea::inland(&scene.shores, x, y) < 1.0 {
-                continue;
-            }
-            let (ahead, left) = axes(&at);
-            let site = Site { foot: country::ground(track, x, y), ahead, left, size: 1.0 };
+        for (i, site) in lamp_sites(track, scene, row) {
             site.round(&mut builder, [0.0, 0.0], 8, &[(-0.3, 0.17, DARK), (0.9, 0.14, DARK), (1.0, 0.075, DARK), (LAMP - 0.7, 0.05, DARK), (LAMP - 0.65, 0.13, DARK)]);
-            site.round(&mut builder, [0.0, 0.0], 6, &[(LAMP - 0.65, 0.15, WHITE), (LAMP - 0.1, 0.24, DARK), (LAMP + 0.18, 0.05, DARK), (LAMP + 0.3, 0.02, DARK)]);
+            let glass = builder.vertices();
+            site.round(&mut builder, [0.0, 0.0], 6, &[(LAMP - 0.65, 0.15, SHINING), (LAMP - 0.1, 0.24, DARK), (LAMP + 0.18, 0.05, DARK), (LAMP + 0.3, 0.02, DARK)]);
+            builder.kindle(glass, [1.5, 1.0]);
             if (i + 1) % TOGETHER == 0 {
                 std::mem::replace(&mut builder, Builder::new()).finish(pieces);
             }

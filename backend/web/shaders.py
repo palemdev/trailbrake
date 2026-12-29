@@ -26,6 +26,8 @@ def convert(name, kind=None):
     s = re.sub(r'layout\(push_constant\) uniform Push \{(.*?)\} push;', lambda m: re.sub(r'(\w+) (\w+);', r'uniform \1 push_\2;', m[1]), s, flags=re.S)
     s = s.replace('push.', 'push_').replace('gl_VertexIndex', 'gl_VertexID')
     s = s.replace('layout(constant_id = 0) const int KIND = 0;', f'const int KIND = {kind or 0};')
+    # The demo is always in the afternoon.
+    s = s.replace('layout(constant_id = 1) const bool IS_DARK = true;', 'const bool IS_DARK = false;')
     # What goes from one stage to the next is matched by name in WebGL, and by number in Vulkan.
     way = 'out' if name.endswith('.vert') else 'in'
     for number, flat, type_, old in re.findall(rf'^layout\(location = (\d+)\) (flat )?{way} (\w+) (\w+);', s, re.M):

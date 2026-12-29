@@ -224,7 +224,7 @@ pub fn plan_schema() -> Json {
         &[],
         vec![
             ("times", whole("So many attempts in a row have to do it. Left out, it is 1.")),
-            ("time", number("In s, at most.")),
+            ("time", number("In s, at most. Give it along with any speed or place below, a little above the first drive's time: without it a slow attempt can reach the goal.")),
             ("braking", number("The first braking begins so many m after the start, or later.")),
             ("lowest_speed", number("In km/h, at least, at the slowest point.")),
             ("last_speed", number("In km/h, at least, at the end.")),
@@ -241,7 +241,7 @@ pub fn plan_schema() -> Json {
         "",
         &["title", "start"],
         vec![
-            ("title", words("What the player reads first. Up to 60 characters.")),
+            ("title", words("What the player reads first. Up to 60 characters. Many players don't know the corners' names, so also say where it is, such as: the last corner.")),
             ("note", words("What to try, in one or two short sentences, shown before the first attempt. Up to 240 characters.")),
             ("message", words("Shown as soon as the game has it, up to 240 characters. Usually not needed.")),
             ("start", start),

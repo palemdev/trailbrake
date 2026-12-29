@@ -323,6 +323,12 @@ typedef struct TbLight {
     float car_sizes[TB_DARK_CARS][3];
     float land[3];             // what a glow further away than 1500 m is times: hills and forests, painted for the afternoon
     float clouds[3];           // the sun's light on clouds; without any there are none
+    float lamps[TB_DARK_CARS]; // how bright the headlamps of each of `cars` are; 0 is off
+    float pools[3];            // what a level surface gets where TB_IMAGES_POOLS is white
+    float pool_place[3];       // of that image: the corner with the least x and y, from the camera, and 1 / its width in m
+    float shine;               // of TB_MATERIAL_LANTERN, 0 to 1
+    float stars;               // 0 to 1
+    float inside;              // 1 if the camera is in the first of `cars`, into which no other car's lamps shine
 } TbLight;
 
 typedef struct TbCamera {
@@ -395,6 +401,8 @@ int32_t tb_texture_destroy(int32_t texture);
 //   COLOUR  BC7, sRGB. It multiplies a surface's colour, where a linear 0.2 leaves it as it is. Alpha: how rough it is.
 //   NORMAL  BC5: how far the surface leans along the image's x and y, where 128 is not at all.
 //   SHEET   BC7, sRGB, as COLOUR. Alpha: whether there is something, from 0.5 on.
+//   POOLS   One layer of one byte a pixel, row by row and not in blocks: the root of the light there. Its rows go along x, from
+//           the least y on. The smaller sizes, which take as many bytes as in the others, don't count.
 // It waits for the GPU, so call it while nothing moves. TB_ERR_LIMIT if the graphics card can't read such images, and
 // TB_ERR_GRAPHICS without memory for them; then all stays as it was.
 int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8_t *blocks, size_t blocks_len);

@@ -2,20 +2,20 @@
 
 use super::Game;
 use crate::files::stem;
-use crate::practice;
+use crate::practice::{self, About, Them};
 use crate::recording;
 use crate::say;
 use crate::starts::{Ground, Usual};
-use coach::{Course, Now};
-use laps::Laps;
+use coach::{Course, Now, Within};
+use laps::{Laps, Stretch};
 use pages::Wanted;
 use replay::{CarFile, Recording};
-use session::{Lesson, NewTyres, NoLesson, Note, Spot};
+use session::{ExerciseNow, Lesson, NewTyres, NoLesson, Note, Spot};
 use settings::Setting;
 use store::Store;
 use tb_types::KMH_PER_M_S;
 use telling::notice::LONG;
-use training::{Host, MadeFor, Search, Told, Trainer};
+use training::{Host, MadeFor, Search, Told, Trainer, Why};
 
 /// What "Faster" and "Slower" change at the start of an exercise, in m/s: 5 km/h, or 3 mph.
 const STEPS: [f64; 2] = [5.0 / KMH_PER_M_S, 3.0 * 1.609344 / KMH_PER_M_S];
@@ -77,12 +77,24 @@ impl Host for Game<'_> {
         Game::is_changing(self)
     }
 
+    fn corners(&self, start: f64, length: f64) -> Vec<Within> {
+        coach::corners_within(&self.corners, start, length, self.track_length())
+    }
+
+    fn stretches(&self, attempt: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)> {
+        self.laps.stretches(attempt, borders)
+    }
+
+    fn is_reviewing(&self) -> bool {
+        self.is_reviewing
+    }
+
     fn has_no_exercises(&self) -> bool {
         self.is_race || self.is_show || self.is_online || self.is_past_practice()
     }
 
     fn is_mph(&self) -> bool {
-        self.settings.present().choice(Setting::SpeedUnit) == 1
+        Game::is_mph(self)
     }
 
     fn is_fast(&self) -> bool {
@@ -145,6 +157,53 @@ impl Game<'_> {
             let text = format!("It will begin at {}, once the computer's driver has got there", practice::speed_text(next, self.is_mph()));
             self.notice.show(self.painter.hud(), text, super::SHORT);
         }
+    }
+
+    pub fn trainer(&self) -> Option<&Trainer> {
+        self.trainer.as_ref()
+    }
+
+    pub fn is_mph(&self) -> bool {
+        self.settings.present().choice(Setting::SpeedUnit) == 1
+    }
+
+    fn track_length(&self) -> f64 {
+        self.painter.track().as_ref().map_or(0.0, |track| track.info().length)
+    }
+
+    /// For the display of the exercise that is on.
+    pub(super) fn about(&self, now: &ExerciseNow) -> About<'_> {
+        let round = self.track_length();
+        let corners = coach::corners_within(&self.corners, now.start.place.distance, now.length, round);
+        About {
+            goal: self.trainer().and_then(|trainer| trainer.goal()),
+            goal_line: self.trainer().and_then(|trainer| trainer.goal_line()),
+            them: self.trainer().map_or(Them::FirstDrive, |trainer| trainer.them()),
+            corners: corners.into_iter().map(|corner| corner.name).collect(),
+            round,
+            is_mph: self.is_mph(),
+        }
+    }
+
+    /// The review that is to open now, if there is one, and whether nobody asked for it.
+    pub fn takes_review(&mut self) -> Option<bool> {
+        let trainer = self.trainer.as_mut()?;
+        if !trainer.takes_review() {
+            return None;
+        }
+        trainer.review().map(|review| review.why != Why::Asked)
+    }
+
+    pub(super) fn ask_for_review(&mut self) {
+        self.train(|trainer, game| trainer.ask_for_review(game));
+    }
+
+    pub fn open_review(&mut self) {
+        self.train(|trainer, game| trainer.open_review(game));
+    }
+
+    pub fn close_review(&mut self) {
+        self.train(|trainer, game| trainer.close_review(game));
     }
 
     /// On to the next exercise of the agent's set.

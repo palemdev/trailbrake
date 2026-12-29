@@ -10,6 +10,7 @@ mod dash;
 mod dashes;
 mod ghost;
 mod headset;
+mod lamps;
 mod light;
 mod mirror;
 mod others;

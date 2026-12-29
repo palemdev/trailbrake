@@ -1,6 +1,6 @@
 //! export TRACK OUT: writes a track and what stands beside it as plain numbers, for tools/photo/places.py. TRACK is without `.track`.
 //!
-//! ground.bin    for each m along the lap, and each from 120 m to the right to 120 m to the left, four f32: x, y, z and the
+//! ground.bin    for each m along the lap, and each half m from 60 m to the right to 60 m to the left, four f32: x, y, z and the
 //!               kind of surface as in `SurfaceKind`
 //! road.txt      for each m its number, the middle's x, y, z, the ways forward and left, the asphalt's width to both sides, and how
 //!               far away the walls are, 99 without one
@@ -46,8 +46,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         let [left, right] = walls.map(|wall| wall.unwrap_or(99.0));
         let (p, f, l) = (at.position, at.forward, at.left);
         writeln!(road, "{d} {} {} {} {} {} {} {} {} {} {left} {right}", p.x, p.y, p.z, f.x, f.y, l.x, l.y, at.width_left, at.width_right)?;
-        for offset in -120..=120 {
-            let there = track.ground_at(TrackPoint { distance: d as f64, offset: offset as f64 });
+        for half in -120..=120 {
+            let there = track.ground_at(TrackPoint { distance: d as f64, offset: half as f64 * 0.5 });
             let kind = match there.surface.kind {
                 SurfaceKind::Asphalt => 0,
                 SurfaceKind::Kerb => 1,

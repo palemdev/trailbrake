@@ -26,7 +26,7 @@ begun = time.time()
 
 # So that they have the colours of the target pictures.
 TINTS = {"fir": (0.64, 0.58, 0.72), "pine": (0.62, 0.72, 0.72), "tuft": (0.95, 0.98, 1.05), "blade": (0.95, 1.05, 0.95), "bark": (1.0, 1.0, 1.0),
-         "broad": (0.62, 0.66, 0.60), "shrub": (0.60, 0.66, 0.60), "fern": (0.62, 0.70, 0.55), "nettle": (0.62, 0.72, 0.60)}
+         "broad": (0.80, 0.60, 0.58), "shrub": (0.62, 0.56, 0.60), "fern": (0.62, 0.70, 0.55), "nettle": (0.62, 0.72, 0.60)}
 
 
 def say(*words):
@@ -178,9 +178,9 @@ def leaves(mesh, crown, word, sheet, tint, share, larger, as_cards, most=10**9):
     """Some of a tree's twigs, larger instead, whole or each as one flat card."""
     parts = [i for i in mesh.islands(mesh.of(word)) if len(i) <= most]
     out = []
-    for i in parts:
-        if rng.random() >= share:
-            continue
+    # By number, not each by chance: a small plant has few parts, and must not lose them all.
+    kept = rng.permutation(len(parts))[:max(1, round(share * len(parts)))]
+    for i in (parts[k] for k in sorted(kept)):
         p, uv = mesh.v[mesh.t[i]].reshape(-1, 3), mesh.uv[i].reshape(-1, 2)
         low, high = uv.min(0), uv.max(0)
         if as_cards:
@@ -247,7 +247,10 @@ def set_up(whole, name):
     uv[:, 1] = 1 - uv[:, 1]
     mesh.uv_layers.new(name="UVMap").data.foreach_set("uv", uv.astype(np.float32).ravel())
     # Without this darkness in its depth it would be a flat green shape.
-    shown = np.column_stack([corners[:, 9:12] / AS_IT_IS * (0.25 + 0.75 * corners[:, 8:9]), np.ones(len(corners))])
+    # Each part of it looks another way, too, which one would miss.
+    key = 0.55 + 0.60 * np.clip(corners[:, 5:8] @ np.array([0.35, -0.45, 0.82]), -0.4, 1)
+    own = 0.72 + 0.56 * np.modf(np.abs(np.sin(np.round(corners[:, 8] * 200) + np.round(corners[:, 9] * 3000)) * 43758.5))[0]
+    shown = np.column_stack([corners[:, 9:12] / AS_IT_IS * (0.08 + 1.05 * corners[:, 8:9] ** 1.4) * (key * own)[:, None], np.ones(len(corners))])
     mesh.color_attributes.new("shown", "FLOAT_COLOR", "POINT").data.foreach_set("color", shown.astype(np.float32).ravel())
     numbers = np.unique(corners[:, 12]).astype(int)
     for number in numbers:
@@ -300,7 +303,7 @@ def shot(camera, place, turned, size, across, down):
     return got.reshape(down, across, 4)[::-1].copy()
 
 
-def as_sheet(both, fuller=1.25):
+def as_sheet(both, fuller=1.1):
     alpha = both[..., 3:]
     colour = np.where(alpha > 0.02, both[..., :3] / np.maximum(alpha, 0.02), 0)
     colour = np.where(alpha > 0.02, colour, colour.sum((0, 1)) / max((alpha > 0.02).sum(), 1))
@@ -336,7 +339,7 @@ def from_afar(whole, name):
         for v in rows:
             for u in columns:
                 p.append(across * half * (2 * u - 1) + np.array([0, 0, tall * v]))
-                uv.append([view / 2 + 0.002 + 0.496 * u, 1 - v])
+                uv.append([view / 2 + 0.002 + 0.496 * u, 0.998 - 0.995 * v])
                 n.append(across * (2 * u - 1) * 0.8 + np.array([0, 0, 0.3 + 0.5 * v]))
         t = [[r * 3 + c, r * 3 + c + 1, r * 3 + c + 4] for r in range(3) for c in range(2)] + [[r * 3 + c, r * 3 + c + 4, r * 3 + c + 3] for r in range(3) for c in range(2)]
         out.append(shape(p, uv, unit(np.array(n)), 0.9, (1, 1, 1), sheet, 0, t))
@@ -357,7 +360,7 @@ def tree(folder, letter, leaf_sheet, bark_sheet, word, share, larger):
     twigs = lambda share, larger, as_cards: leaves(whole, crown, "twig", leaf_sheet, TINTS[word], share, larger, as_cards, 40 if is_pine else 10**9)
     near = trunk(700) + branches(2200) + twigs(share, larger, is_pine)
     middle = trunk(140) + branches(260) + twigs(share * 0.32, larger * 1.55, True)
-    full = trunk(700) + branches(3000) + twigs(min(1, share * 2), 1.1 if share >= 0.5 else larger * 0.8, is_pine)
+    full = trunk(700) + branches(3000) + twigs(share * (1.5 if is_pine else 1.0), 1.1, is_pine)
     shapes = [together(near), together(middle), from_afar(together(full), folder + letter)]
     say(folder, letter, "triangles", [len(t) for _, t in shapes], "tall", round(crown.tall, 1))
     bpy.data.objects.remove(coarse)
@@ -376,7 +379,7 @@ def broad(number, bark_sheet, spray_sheet, spray):
     parts = whole.islands(whole.of("leaves"))
     middles = np.array([whole.v[np.unique(whole.t[i])].mean(0) for i in parts]) * SCALE
     crown = Crown(middles)
-    trunk = lambda word, count: [(np.concatenate([c[:, :3] * SCALE, c[:, 3:]], 1), t) for c, t in wood(whole.thinned(word, count * 2), scaled_crown, "", bark_sheet, count)]
+    trunk = lambda word, count: [(np.concatenate([c[:, :3] * SCALE, c[:, 3:]], 1), t) for c, t in wood(whole.thinned(word, count * 2), scaled_crown, "", bark_sheet, count * 3)]
     scaled_crown = Crown(middles / SCALE)
 
     def sprays(count, size):
@@ -454,7 +457,7 @@ def wall(name):
     wide[..., 3] += fill
     sheet = as_sheet(wide, 1.1)
     p = np.array([[x * WIDE / 2, 0, z * TALL] for z in (0, 0.5, 1) for x in (-1, 0, 1)])
-    uv = np.array([[0.5 + x / 2, 1 - z] for z in (0, 0.5, 1) for x in (-1, 0, 1)])
+    uv = np.array([[0.5 + x * 0.499, 0.997 - 0.994 * z] for z in (0, 0.5, 1) for x in (-1, 0, 1)])
     normal = unit(np.array([[0.5 * x, -0.9, 0.2 + 0.7 * z] for z in (0, 0.5, 1) for x in (-1, 0, 1)]))
     t = [[r * 3 + c, r * 3 + c + 1, r * 3 + c + 4] for r in range(2) for c in range(2)] + [[r * 3 + c, r * 3 + c + 4, r * 3 + c + 3] for r in range(2) for c in range(2)]
     say(name)

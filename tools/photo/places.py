@@ -162,32 +162,43 @@ under = rows(kind, spots, rng.uniform(0.7, 1.35, len(spots)), 0.03)
 
 # ---- Grass
 
+# Every half metre across. Around it too, since a square has a size.
 is_grass = ground[..., 3] == 2
-# Around it too, since a square is two metres wide.
-for step in ((0, 1), (0, -1), (1, 0), (-1, 0)):
-    is_grass &= np.roll(ground[..., 3], step, (0, 1)) == 2
+fits = {}
+for size, across in ((2, 2), (1, 1)):
+    fits[size] = is_grass.copy()
+    for step in range(-across, across + 1):
+        fits[size] &= np.roll(is_grass, step, 1)
+    for along in (-1, 1):
+        fits[size] &= np.roll(fits[size], along, 0)
 lawn, long = [], []
 bend = np.gradient(np.unwrap(np.arctan2(road[:, 5], road[:, 4])))
-for column in range(120 - 34, 120 + 35, 2):
-    offset = column - 120
-    # How long a metre of the lap is there.
-    share = np.clip(1 - bend * offset, 0.05, 3)
-    for d in np.searchsorted(np.cumsum(share), np.arange(1, share.sum(), 2.0)):
-        d = min(d, len(road) - 2)
-        wall = road[d, 10] if offset > 0 else road[d, 11]
-        nearest = line.query(ground[d, column, :2])[1]
-        if is_grass[d, column] and abs(offset) < min(wall, 45) + 1 and min(abs(nearest - d), len(road) - abs(nearest - d)) < 25:
-            ahead = ground[d + 1, column] - ground[d, column]
-            turn = np.arctan2(ahead[1], ahead[0]) + rng.integers(4) * np.pi / 2
-            lawn.append((rng.choice(LAWNS), *ground[d, column, :3], turn, 1.04, rng.uniform(0.94, 1.06), 0))
+covered = np.zeros(is_grass.shape, bool)
+for size in (2, 1):
+    # The squares of a row lie beside each other, however much the road bends.
+    for column in range(120 - 68 + size, 120 + 69, 2 * size):
+        offset = (column - 120) / 2
+        share = np.clip(1 - bend * offset, 0.05, 3)
+        for exact in np.interp(np.arange(size / 2, share.sum(), size), np.cumsum(share), np.arange(len(share)) + 0.5):
+            d = min(int(exact), len(road) - 2)
+            wall = road[d, 10] if offset > 0 else road[d, 11]
+            if not fits[size][d, column] or covered[d, column] or abs(offset) > min(wall, 34) + 1:
+                continue
+            foot = ground[d, column, :3] + (exact - d) * (ground[d + 1, column, :3] - ground[d, column, :3])
+            nearest = line.query(foot[:2])[1]
+            if min(abs(nearest - d), len(road) - abs(nearest - d)) < 25:
+                ahead = ground[d + 1, column] - ground[d, column]
+                turn = np.arctan2(ahead[1], ahead[0]) + rng.integers(4) * np.pi / 2
+                lawn.append((rng.choice(LAWNS), *foot, turn, size / 2 * 1.03, rng.uniform(0.94, 1.06), 0))
+                covered[max(0, d - size // 2) : d + size // 2 + 1, column - size : column + size + 1] = True
 # Where no mower comes: at the foot of the walls.
 for d in range(len(road)):
     for sign, wall in ((1, road[d, 10]), (-1, road[d, 11])):
         offset = sign * (wall - 0.35)
-        column = int(round(offset)) + 120
-        if wall < 100 and ground[d, column, 3] == 2 and rng.random() < 0.9:
+        column = int(round(offset * 2)) + 120
+        if wall < 60 and ground[d, column, 3] == 2 and rng.random() < 0.9:
             foot = middle[d] + left[d] * offset
-            z = np.interp(offset, np.arange(-120, 121), ground[d, :, 2])
+            z = np.interp(offset, np.arange(-120, 121) / 2, ground[d, :, 2])
             turn = np.arctan2(road[d, 5], road[d, 4]) + rng.integers(2) * np.pi
             long.append((rng.choice(LONG), *foot, z, turn, rng.uniform(0.75, 1.25), rng.uniform(0.85, 1.1), 0))
 

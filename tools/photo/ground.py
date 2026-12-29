@@ -90,16 +90,16 @@ def road():
         a, x, long, wide = rng.uniform(5, whole - 25), rng.uniform(-6.8, 5), rng.uniform(1.5, 14), rng.uniform(0.8, 2.6)
         (x0, y0), (x1, y1) = at(a, x + wide), at(a + long, x)
         light[int(y0) : int(y1), int(x0) : int(x1)] = 0.5 + rng.uniform(-0.24, -0.08)
-        line.rectangle([x0, y0, x1, y1], outline=int(rng.uniform(120, 230)), width=2)
+        line.rectangle([x0, y0, x1, y1], outline=int(rng.uniform(60, 130)), width=1)
     # Cracks, some of them filled with tar.
-    for _ in range(95):
+    for _ in range(60):
         p, lengthwise, way = np.array([rng.uniform(8, whole - 16), rng.uniform(-7.2, 7.2)]), rng.random() < 0.7, 0.0
         points = [p]
         for _ in range(int(rng.uniform(12, 90))):
-            way = way * 0.93 + rng.normal(0, 0.28)
+            way = way * 0.90 + rng.normal(0, 0.20)
             turned = way if lengthwise else way + np.pi / 2
             points.append(points[-1] + 0.12 * np.array([np.cos(turned), np.sin(turned)]))
-        line.line([at(*q) for q in points if abs(q[1]) < 7.6 and 0 < q[0] < whole], fill=int(rng.uniform(70, 255)), width=int(rng.choice([1, 2, 3])))
+        line.line([at(*q) for q in points if abs(q[1]) < 7.6 and 0 < q[0] < whole], fill=int(rng.uniform(50, 170)), width=int(rng.choice([1, 1, 2])))
     light += 0.30 * (noise(15, 6, 3) - 0.5) + 0.12 * (noise(0.7, 0.35, 4) - 0.5)
     dust = (smooth(3.5, 9.5, np.abs(across)) * 0.55 + 0.08) * (0.35 + 1.1 * noise(8, 0.8, 6))
     all_of = np.stack([rubber, light, blurred(seams, 0.7), dust], -1)

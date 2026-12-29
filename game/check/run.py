@@ -7,6 +7,7 @@ it wasn't measured, and is repeated alone. If that can't be done, the whole chec
 says the same twice isn't tried a third time: a busy computer rarely does just the same again.
 """
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -96,6 +97,45 @@ def save_shared_times(updated):
                 pass
 
 
+def timing_lock_path():
+    raw = os.environ.get("TRAILBRAKE_TIMING_LOCK")
+    if raw:
+        return Path(raw)
+    try:
+        return Path.home() / ".cache/trailbrake/timing-checks.lock"
+    except RuntimeError:
+        return None
+
+
+def acquire_timing_floor():
+    """Hold timing-checks.lock (shared) for a standalone # Alone: part or quiet retry, yielding first to active whole checks."""
+    if os.environ.get("TRAILBRAKE_HOLDING_TIMING") == "1":
+        return None
+    lock_path = timing_lock_path()
+    if lock_path is None:
+        return None
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_file = open(lock_path, "a+")
+    try:
+        told_timing = False
+        while True:
+            try:
+                fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if not told_timing:
+                    print("          waiting for timing checks to finish", flush=True)
+                    told_timing = True
+                time.sleep(0.5)
+        # Downgrade atomically to shared so tools/simrun pauses and other non-timing tools/offscreen runs yield,
+        # while a whole game/check.sh or ci.sh speed can still join without deadlocking.
+        fcntl.flock(lock_file, fcntl.LOCK_SH)
+        return lock_file
+    except BaseException:
+        lock_file.close()
+        raise
+
+
 def all_parts():
     return {path.stem: Part(path) for path in sorted(PARTS.glob("*.sh"))}
 
@@ -176,8 +216,8 @@ class Check:
     def note(self):
         FAILED.write_text("".join(f"{name}\n" for name in sorted(self.left)))
 
-    def start(self, part, is_beside):
-        return Run(part, is_beside, self.environment, self.load)
+    def start(self, part, is_beside, environment=None):
+        return Run(part, is_beside, self.environment if environment is None else environment, self.load)
 
     def tell_of_waiting(self, run):
         if not self.has_told and not run.has_begun() and time.monotonic() - run.asked > 5:
@@ -235,24 +275,32 @@ class Check:
                 run.stop()
         return again
 
-    def alone(self, part):
-        for number in range(MOST_TRIES):
-            if number > 0:
-                self.wait_for_quiet(part)
-            run = self.start(part, False)
-            try:
-                while not run.is_over():
-                    self.tell_of_waiting(run)
-                    time.sleep(0.05)
-            finally:
-                run.stop()
-            if not self.judge(run):
-                return
-            said = self.said[part.name]
-            if not part.is_alone and len(said) > 1 and said[-1] == said[-2]:
-                print(f"          {part.name} said the same twice, so look into that first", flush=True)
-                break
-        self.unmeasured.append(part.name)
+    def alone(self, part, take_timing_lock=False):
+        timing_file = None
+        try:
+            for number in range(MOST_TRIES):
+                if timing_file is None and (take_timing_lock or number > 0):
+                    timing_file = acquire_timing_floor()
+                if number > 0:
+                    self.wait_for_quiet(part)
+                env = dict(self.environment, TRAILBRAKE_HOLDING_TIMING="1") if timing_file is not None else self.environment
+                run = self.start(part, False, environment=env)
+                try:
+                    while not run.is_over():
+                        self.tell_of_waiting(run)
+                        time.sleep(0.05)
+                finally:
+                    run.stop()
+                if not self.judge(run):
+                    return
+                said = self.said[part.name]
+                if not part.is_alone and len(said) > 1 and said[-1] == said[-2]:
+                    print(f"          {part.name} said the same twice, so look into that first", flush=True)
+                    break
+            self.unmeasured.append(part.name)
+        finally:
+            if timing_file is not None:
+                timing_file.close()
 
     def wait_for_quiet(self, part):
         began = time.monotonic()
@@ -271,17 +319,144 @@ class Check:
         again = self.side_by_side(beside)
         for part in self.chosen:
             if part not in beside or part in again:
-                self.alone(part)
+                self.alone(part, take_timing_lock=(part.is_alone or part in again))
         save_shared_times(self.measured_times)
+
+
+def self_test():
+    """Unit tests for standalone # Alone: timing-lock acquisition, downgrade, waiting, and env propagation."""
+    import threading
+
+    with tempfile.TemporaryDirectory(prefix="check-run-test-") as tmp:
+        lock = Path(tmp) / "timing-checks.lock"
+        old_lock = os.environ.get("TRAILBRAKE_TIMING_LOCK")
+        old_holding = os.environ.get("TRAILBRAKE_HOLDING_TIMING")
+        os.environ["TRAILBRAKE_TIMING_LOCK"] = str(lock)
+        os.environ.pop("TRAILBRAKE_HOLDING_TIMING", None)
+        try:
+            # 1. When whole game/check.sh already holds the lock, acquire_timing_floor is a no-op.
+            os.environ["TRAILBRAKE_HOLDING_TIMING"] = "1"
+            assert acquire_timing_floor() is None
+            os.environ.pop("TRAILBRAKE_HOLDING_TIMING", None)
+
+            # 2. Standalone # Alone: takes LOCK_SH (blocks LOCK_EX probes like tools/offscreen and tools/simrun,
+            #    while allowing whole game/check.sh LOCK_SH to join) and waits for any active holder first.
+            f = acquire_timing_floor()
+            assert f is not None
+            try:
+                # Non-blocking exclusive probe (what tools/offscreen and simrun check) must see it locked.
+                ex_probe = open(lock, "r")
+                try:
+                    try:
+                        fcntl.flock(ex_probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        assert False, "expected LOCK_EX probe to block while timing floor is held"
+                    except BlockingIOError:
+                        pass
+                finally:
+                    ex_probe.close()
+
+                # Another shared locker (whole game/check.sh or ci.sh speed) must NOT be blocked.
+                sh_probe = open(lock, "a+")
+                try:
+                    fcntl.flock(sh_probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                finally:
+                    sh_probe.close()
+
+                # A second standalone acquire_timing_floor() must wait until f closes.
+                acquired = threading.Event()
+
+                def waiter():
+                    f2 = acquire_timing_floor()
+                    acquired.set()
+                    if f2 is not None:
+                        f2.close()
+
+                th = threading.Thread(target=waiter, daemon=True)
+                th.start()
+                time.sleep(0.15)
+                assert not acquired.is_set(), "second standalone timing floor did not wait"
+            finally:
+                f.close()
+            assert acquired.wait(2), "second standalone timing floor did not acquire after release"
+            th.join(2)
+
+            # 3. Check.alone() passes TRAILBRAKE_HOLDING_TIMING=1 when holding timing_file (preventing offscreen
+            #    self-deadlock), skips the lock on attempt 0 of non-alone parts, and acquires it on attempt 1 retry.
+            class FakePart:
+                def __init__(self, name, is_alone):
+                    self.name, self.title, self.is_alone = name, name, is_alone
+
+            class FakeRun:
+                def __init__(self, part, env, outcome):
+                    self.part, self.env, self.outcome = part, env, outcome
+                    self.is_beside, self.took, self.seconds = False, 0.1, []
+                    self.log = Path(tmp) / f"{part.name}.log"
+                    self.log.write_text("LATE\n" if outcome == "late" else "ok\n")
+                def is_over(self): return True
+                def stop(self): pass
+
+            events = []
+
+            class Harness(Check):
+                def __init__(self, outcomes):
+                    self.environment = {}
+                    self.load = None
+                    self.waiting = 0
+                    self.has_told = False
+                    self.failed, self.unmeasured = [], []
+                    self.measured_times, self.said = {}, {}
+                    self._outcomes = list(outcomes)
+                def wait_for_quiet(self, part): pass
+                def start(self, part, is_beside, environment=None):
+                    env = self.environment if environment is None else environment
+                    # Check whether lock is currently held by probing LOCK_EX|LOCK_NB.
+                    held = False
+                    if lock.exists():
+                        p = open(lock, "r")
+                        try:
+                            fcntl.flock(p, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        except BlockingIOError:
+                            held = True
+                        finally:
+                            p.close()
+                    events.append((part.name, held, env.get("TRAILBRAKE_HOLDING_TIMING")))
+                    return FakeRun(part, env, self._outcomes.pop(0))
+                def judge(self, run):
+                    self.said[run.part.name] = self.said.get(run.part.name, []) + [[run.outcome]]
+                    return run.outcome == "late"
+
+            # 3a. # Alone: part acquires lock on attempt 0 and sets TRAILBRAKE_HOLDING_TIMING=1.
+            Harness(["passed"]).alone(FakePart("wheel", True), take_timing_lock=True)
+            assert events[-1] == ("wheel", True, "1"), events[-1]
+
+            # 3b. Non-alone part skips lock on attempt 0, acquires lock on late retry attempt 1.
+            events.clear()
+            Harness(["late", "passed"]).alone(FakePart("settings", False), take_timing_lock=False)
+            assert events == [("settings", False, None), ("settings", True, "1")], events
+        finally:
+            if old_lock is None:
+                os.environ.pop("TRAILBRAKE_TIMING_LOCK", None)
+            else:
+                os.environ["TRAILBRAKE_TIMING_LOCK"] = old_lock
+            if old_holding is None:
+                os.environ.pop("TRAILBRAKE_HOLDING_TIMING", None)
+            else:
+                os.environ["TRAILBRAKE_HOLDING_TIMING"] = old_holding
+
+    print("check/run.py: self-tests ok")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="only name the parts")
+    parser.add_argument("--test", action="store_true", help="run self-tests of timing-floor locking")
     parser.add_argument("--game", type=Path)
     parser.add_argument("--hands", type=Path)
     parser.add_argument("names", nargs="*", metavar="NAME")
     asked = parser.parse_args()
+    if asked.test:
+        self_test()
+        return
     known = all_parts()
     if asked.list:
         for part in known.values():

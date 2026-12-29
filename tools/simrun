@@ -4,12 +4,13 @@
 usage:
   tools/simrun [--threads N] [--name LABEL] [--] COMMAND [ARG]...
   tools/simrun status
+  tools/simrun --test
 
 Keeps background simulations from overloading the PC or spoiling timing-sensitive checks:
   - Enforces a machine-wide thread budget across all worktrees (default: two-thirds of CPU cores, min 4; override via SIMRUN_BUDGET).
   - Pauses starting new queued jobs while timing-sensitive checks hold `~/.cache/trailbrake/timing-checks.lock`
-    (`ci.sh` `speed`/`stock-speed`, full `game/check.sh`) or while an `# Alone:` GPU check holds
-    `/tmp/trailbrake-gpu.lock` exclusively.
+    (`ci.sh` `speed`/`stock-speed`, full `game/check.sh`, or standalone `# Alone:` parts in `game/check/run.py`).
+    Non-timing `tools/offscreen` GPU runs do not pause CPU simulations.
   - Runs each job in `trailbrake-sim.slice` with `CPUWeight=5`, `IOWeight=10`, and `nice -n 19`, so builds, `ci.sh`,
     `game/check.sh`, and desktop work always win CPU/IO immediately.
   - Exports `SIMRUN_THREADS=N` to the child process. Locks release automatically if a process dies, and cancelling
@@ -22,12 +23,12 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 HOME = Path(os.environ.get("SIMRUN_HOME", str(Path.home() / ".cache/trailbrake/simrun")))
 TIMING_LOCK = Path(os.environ.get("SIMRUN_CHECKS_LOCK", str(Path.home() / ".cache/trailbrake/timing-checks.lock")))
-GPU_LOCK = Path(os.environ.get("SIMRUN_GPU_LOCK", "/tmp/trailbrake-gpu.lock"))
 DEFAULT_BUDGET = max(4, ((os.cpu_count() or 8) * 2) // 3)
 LIBC = ctypes.CDLL(None) if sys.platform.startswith("linux") else None
 
@@ -105,11 +106,9 @@ def is_locked(path, exclusive_only=False):
 
 
 def checks_hold_floor():
-    """True if a timing-sensitive check or an exclusive `# Alone:` GPU check currently owns the machine."""
+    """True if a timing-sensitive check currently owns the machine."""
     if is_locked(TIMING_LOCK, exclusive_only=False):
         return "timing-checks"
-    if is_locked(GPU_LOCK, exclusive_only=True):
-        return "gpu-alone"
     return None
 
 
@@ -293,11 +292,56 @@ def parse_positive_int(raw, flag_name):
     return n
 
 
+def self_test():
+    """Unit tests for timing-check pause detection and GPU lock independence."""
+    global TIMING_LOCK
+    old_timing = TIMING_LOCK
+    with tempfile.TemporaryDirectory(prefix="simrun-test-") as tmp:
+        root = Path(tmp)
+        TIMING_LOCK = root / "timing-checks.lock"
+        gpu_lock = root / "gpu.lock"
+        try:
+            # Missing timing lock -> not paused.
+            assert checks_hold_floor() is None
+
+            # Exclusive non-timing GPU lock elsewhere must NOT pause simrun.
+            gf = try_lock(gpu_lock, shared=False, create=True)
+            assert gf is not None
+            try:
+                assert checks_hold_floor() is None
+            finally:
+                gf.close()
+
+            # Shared timing-checks.lock (held by ci.sh speed, whole game/check.sh, or run.py alone) MUST pause simrun.
+            tf = try_lock(TIMING_LOCK, shared=True, create=True)
+            assert tf is not None
+            try:
+                assert checks_hold_floor() == "timing-checks"
+            finally:
+                tf.close()
+            assert checks_hold_floor() is None
+
+            # Exclusive timing-checks.lock also pauses simrun.
+            tf = try_lock(TIMING_LOCK, shared=False, create=True)
+            assert tf is not None
+            try:
+                assert checks_hold_floor() == "timing-checks"
+            finally:
+                tf.close()
+            assert checks_hold_floor() is None
+        finally:
+            TIMING_LOCK = old_timing
+    print("simrun: self-tests ok")
+    return 0
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0 if args else 2
+    if args == ["--test"]:
+        return self_test()
     if args[0] == "status":
         show_status()
         return 0

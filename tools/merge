@@ -1093,6 +1093,48 @@ def self_test():
         assert log_msgs == ["Merge heavy-change", "Merge doc-behind"], log_msgs
         assert finish_order[0][0] == "doc", f"doc caller blocked on heavy instead of handing off: {finish_order}"
 
+        # 9. UNION-MERGE BATCHING FOR docs/NEWS.md: two branches inserting bullets at the top batch cleanly in 1 check.
+        (main_wt / ".gitattributes").write_text("docs/NEWS.md merge=union\n")
+        (main_wt / "docs").mkdir(exist_ok=True)
+        news_base_text = "# What is new\n\n## Next\n\n- Existing item\n"
+        (main_wt / "docs/NEWS.md").write_text(news_base_text)
+        g(main_wt, "add", ".gitattributes", "docs/NEWS.md")
+        g(main_wt, "commit", "-qm", "add gitattributes and NEWS.md")
+        g(main_wt, "push", "-q", "origin", "main")
+        news_base = g(main_wt, "rev-parse", "main")
+        wt_n1, sha_n1 = make_branch("news-feat-1", "feat1.rs", "1\n", base=news_base)
+        (wt_n1 / "docs/NEWS.md").write_text("# What is new\n\n## Next\n\n- Feature one\n- Existing item\n")
+        g(wt_n1, "add", "docs/NEWS.md")
+        g(wt_n1, "commit", "-qm", "add news 1")
+        sha_n1 = g(wt_n1, "rev-parse", "HEAD")
+        wt_n2, sha_n2 = make_branch("news-feat-2", "feat2.rs", "2\n", base=news_base)
+        (wt_n2 / "docs/NEWS.md").write_text("# What is new\n\n## Next\n\n- Feature two\n- Existing item\n")
+        g(wt_n2, "add", "docs/NEWS.md")
+        g(wt_n2, "commit", "-qm", "add news 2")
+        sha_n2 = g(wt_n2, "rev-parse", "HEAD")
+        before_news = seen_count()
+        lfd = os.open(root / "lock", os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(lfd, fcntl.LOCK_EX)
+        results.clear()
+        t_n1 = threading.Thread(target=launch, args=("n1", wt_n1, sha_n1))
+        t_n2 = threading.Thread(target=launch, args=("n2", wt_n2, sha_n2))
+        t_n1.start()
+        t_n2.start()
+        deadline = time.time() + 10
+        while time.time() < deadline and len(list(qdir.glob("[0-9]*.ticket.json"))) < 2:
+            time.sleep(0.02)
+        assert len(list(qdir.glob("[0-9]*.ticket.json"))) == 2
+        fcntl.flock(lfd, fcntl.LOCK_UN)
+        os.close(lfd)
+        t_n1.join(timeout=30)
+        t_n2.join(timeout=30)
+        assert results["n1"].returncode == 0, results["n1"].stdout
+        assert results["n2"].returncode == 0, results["n2"].stdout
+        assert seen_count() == before_news + 1, f"expected 1 batched check for NEWS.md union, got {seen_count() - before_news}"
+        merged_news = (main_wt / "docs/NEWS.md").read_text()
+        assert "- Feature one" in merged_news and "- Feature two" in merged_news and "- Existing item" in merged_news, merged_news
+        assert "<<<<<<<" not in merged_news, merged_news
+
     print("merge --test: batched train, binary split, fast-track, conflicts and all safety guards passed")
 
 

@@ -47,7 +47,8 @@ void main() {
         vec4 seen = glass(normal, -direction, colour.rgb, clamp(colour.a, 0.0, 1.0), sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x)),
                           dot(across, across) + dot(down, down));
         float clear = exp(-far * frame.sun.w);
-        out_colour = vec4(display(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
+        // What it mirrors comes on top of what is behind it, so it isn't something dark by itself.
+        out_colour = vec4(fitted(mix(hazy(direction) * seen.a, seen.rgb, clear)), seen.a);
         return;
     }
     vec3 own = colour.rgb;

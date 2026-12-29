@@ -551,20 +551,18 @@ float ragged(float share, vec3 at, float pixel) {
 
 // ---- The screen ------------------------------------------------------------------------------
 
-// Leaves everything below KNEE as it is. What is brighter comes ever closer to 1, and pales a little on the way, so that
+// `fitted` leaves everything below KNEE as it is. What is brighter comes ever closer to 1, and pales a little on the way, so that
 // it keeps its hue instead of being cut off part by part.
 const float KNEE = 0.72;
-// Before that, dark and bright move apart around the brightness `MIDDLE`, and colours get a little stronger.
+// Before that, `display` moves dark and bright apart around the brightness `MIDDLE`, and makes colours a little stronger.
 const float MIDDLE = 0.20;
 const float CONTRAST = 0.22;
 const float VIVID = 1.10;
 // Added to both sides, so that deep shade and dark cabins keep what one sees in them.
 const float DEEP = 0.03;
 
-vec3 display(vec3 light) {
+vec3 fitted(vec3 light) {
     light = max(light, vec3(0.0));
-    float bright = dot(light, vec3(0.2126, 0.7152, 0.0722));
-    light = max(mix(vec3(bright), light, VIVID), vec3(0.0)) * pow((bright + DEEP) / (MIDDLE + DEEP), CONTRAST);
     float peak = max(light.r, max(light.g, light.b));
     if (!(peak > KNEE)) {
         return light;
@@ -573,6 +571,12 @@ vec3 display(vec3 light) {
     float shown = 1.0 - room * room / (peak - KNEE + room);
     float pale = 1.0 - 1.0 / (0.15 * (peak - shown) + 1.0);
     return mix(light * (shown / peak), vec3(shown), pale);
+}
+
+vec3 display(vec3 light) {
+    light = max(light, vec3(0.0));
+    float bright = dot(light, vec3(0.2126, 0.7152, 0.0722));
+    return fitted(mix(vec3(bright), light, VIVID) * pow((bright + DEEP) / (MIDDLE + DEEP), CONTRAST));
 }
 
 // Half a step of the screen's 8 bits up or down, in a fixed pattern, so that the sky shows no steps.

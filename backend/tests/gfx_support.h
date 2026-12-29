@@ -20,7 +20,10 @@ void image_expect(const Image *image, uint32_t x, uint32_t y, int r, int g, int 
 
 uint64_t validation_errors(void);
 uint8_t srgb(float linear);
-// The same for linear light in the world, which goes through the shaders' tone curve first.
+// What the screen shows of linear light in the world: linear too, after the shaders' tone curve.
+void light_shown(float light[3]);
+float grey_shown(float light);
+// Like image_expect, for linear light in the world, which goes through the shaders' tone curve first.
 void image_expect_light(const Image *image, uint32_t x, uint32_t y, float r, float g, float b, int tolerance);
 
 // A camera at the origin that looks along +x, with a vertical field of view of 90 degrees. The sun is behind it, of

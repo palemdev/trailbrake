@@ -22,6 +22,10 @@ const POSTS: f64 = 4.0;
 /// How far the top of a fence leans over to the track, and how much of its height that part has, in m.
 const LEAN: (f64, f64) = (0.45, 0.6);
 
+/// How far their shade lies above the ground, in m. Its mesh may be 35 mm off on a verge, but hardly ever is. Higher up, the
+/// shade would end in a line across the boards.
+const SHADE_ABOVE: f64 = 0.025;
+
 /// The wall of one side between two stations.
 struct Part<'a> {
     wall: &'a Wall,
@@ -124,7 +128,7 @@ pub(super) fn walls(track: &Parts, scene: &Scene, stations: &Stations, (from, to
                 }
             }
             // From the wall towards the track, the way of the road goes to the left for walls on the left.
-            nets.shade(part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] }));
+            nets.shade(part.before.map(|[a, b]| if side == 0 { [b, a] } else { [a, b] }), SHADE_ABOVE);
             if kind != Barrier::Tyres {
                 free[side] = 0.0;
             }

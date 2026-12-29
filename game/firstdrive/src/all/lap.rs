@@ -4,6 +4,10 @@ use super::{Controls, LAP_START};
 
 /// In m. Whoever comes back so far drives the wrong way.
 const WRONG_WAY: f64 = 25.0;
+/// In m. Whoever comes forward so far has turned round again.
+const RIGHT_WAY: f64 = 5.0;
+/// In m in one frame. No car is so fast, so something has put it there.
+const JUMP: f64 = 8.0;
 /// In m/s, and so long in s, is standing still.
 const STILL: f64 = 1.5;
 const STUCK_AFTER: f64 = 3.0;
@@ -25,12 +29,15 @@ pub struct Road {
 pub struct Lap {
     /// Once round, in m.
     length: f64,
-    /// The first frame's time, and the last frame.
+    /// When the car set off, and the last frame.
     began: Option<f64>,
     last: Option<Road>,
     /// In m since the start, and the most so far.
     progress: f64,
     furthest: f64,
+    /// So many m the car has come back since it last drove the right way, and so many forward since then.
+    back: f64,
+    forward: f64,
     still_since: Option<f64>,
     /// Where the player last braked, as a progress.
     braked: f64,
@@ -38,7 +45,7 @@ pub struct Lap {
 
 impl Lap {
     pub fn new(length: f64) -> Lap {
-        Lap { length, began: None, last: None, progress: 0.0, furthest: 0.0, still_since: None, braked: f64::NEG_INFINITY }
+        Lap { length, began: None, last: None, progress: 0.0, furthest: 0.0, back: 0.0, forward: 0.0, still_since: None, braked: f64::NEG_INFINITY }
     }
 
     /// Once per frame. True once the car is round.
@@ -46,9 +53,20 @@ impl Lap {
         let before = self.last.map_or(LAP_START, |last| last.place);
         let step = now.place - before;
         // The short way round, so that the line is nothing special.
-        self.progress += step - self.length * (step / self.length).round();
+        let step = step - self.length * (step / self.length).round();
+        self.progress += step;
+        if step < 0.0 {
+            (self.back, self.forward) = (self.back - step, 0.0);
+        } else {
+            self.forward += step;
+        }
+        if step.abs() > JUMP || self.forward > RIGHT_WAY {
+            self.back = 0.0;
+        }
         self.furthest = self.furthest.max(self.progress);
-        self.began = self.began.or(Some(now.time));
+        if now.speed >= STILL {
+            self.began = self.began.or(Some(now.time));
+        }
         self.still_since = if now.speed < STILL { self.still_since.or(Some(now.time)) } else { None };
         if now.brake > 0.1 {
             self.braked = self.progress;
@@ -65,6 +83,9 @@ impl Lap {
     /// A title and a text, if there is something to say here. What has gone wrong comes first.
     pub(super) fn hint(&self, controls: &Controls) -> Option<(&'static str, String)> {
         let last = self.last?;
+        if self.began.is_none() {
+            return Some(("Press the throttle to set off", controls.throttle.clone()));
+        }
         if self.still_since.is_some_and(|since| last.time - since >= STUCK_AFTER) {
             return Some(if last.is_off || self.furthest > 200.0 {
                 ("Stuck? This puts you back on the road", controls.recover.clone())
@@ -72,7 +93,7 @@ impl Lap {
                 ("Throttle", controls.throttle.clone())
             });
         }
-        if self.furthest - self.progress > WRONG_WAY && last.speed > STILL {
+        if self.back > WRONG_WAY && last.speed > STILL {
             return Some(("Turn round, the lap goes the other way", String::new()));
         }
         if last.is_off {

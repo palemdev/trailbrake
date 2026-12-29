@@ -40,8 +40,8 @@ impl Card {
         matches!(self, Card::Ghost | Card::Catch)
     }
 
-    /// `time` is that of the first lap in s, if there was one.
-    pub fn words(self, controls: &Controls, time: Option<f64>) -> CardWords {
+    /// `time` is that of the first lap in s, if there was one. `is_endless`: the ghosts come for as long as the player likes.
+    pub fn words(self, controls: &Controls, time: Option<f64>, is_endless: bool) -> CardWords {
         let card = |title: &str, text: &str, button: &'static str, help: &'static str| CardWords {
             title: String::from(title),
             text: String::from(text),
@@ -65,7 +65,7 @@ impl Card {
                     "Its colours are about your speed",
                     "Slow down, and they change.",
                     "Drive one lap",
-                    "The car is rolling already. It's yours when the lamps turn green.",
+                    "The car stands still until you press the throttle. Take your time.",
                 )
             },
             Card::Round => {
@@ -75,16 +75,16 @@ impl Card {
             }
             Card::OneCorner => card(
                 "Now one corner alone",
-                &format!("The {CORNER}, the slowest one here. After each try, the car goes back to before it, so you can try again at once."),
+                &format!("The {CORNER}, the slowest one here. After each try, the car goes back to before it, so you can try again."),
                 "Practise it",
-                "Only the place to brake is still on the road.",
+                "The car drives up to it by itself. It's yours when the lamps turn green.",
             ),
             Card::Ghost => card("This is a ghost", "The see-through car ahead of you. The computer drives it, and you can't hit it.", "Next", ""),
             Card::Catch => card(
                 "Try to catch it",
                 "It sets off just before you. Be in front at the end of the corner, and a quicker one comes.",
                 "Go",
-                "Five tries, then you're through.",
+                if is_endless { "" } else { "Five tries, then you're through." },
             ),
         }
     }

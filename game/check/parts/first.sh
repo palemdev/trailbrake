@@ -9,7 +9,7 @@ player=$out/players/first
 presses=()
 for at in $(seq 4000 500 11500); do presses+=("$at:key:40"); done
 # Three times the pause and "Skip this part", which is two below "Continue", and then Enter for the cards of the next part.
-# Then "Drive a whole lap".
+# Then "Drive on alone".
 for at in 12500 15000 19700; do
     presses+=("$at:key:41" "$((at + 200)):key:81" "$((at + 300)):key:81" "$((at + 400)):key:40")
 done
@@ -28,7 +28,8 @@ running=$first
 finish first 1000
 [ "$(sed -n 's/^First drive: //p' "$out/first" | paste -sd ' ')" = "offered Lap Corner Ghosts over" ] ||
     late "the first drive went: $(grep "^First drive\|^Exercise" "$out/first" | paste -sd ';')"
-grep -q "^Exercise: Ended" "$out/first" || late "the whole lap didn't end the exercise"
+# Each part ends the one before it, so only what comes after the last one counts.
+sed -n '/^First drive: over/,$p' "$out/first" | grep "^Exercise: Ended" > /dev/null || late "driving on alone didn't end the exercise"
 is_set "first_drive = done" "after the last part"
 is_set "racing_line = braking" "for somebody new"
 ! grep "^First drive" "$out/known" || fail "the first drive was offered to somebody who has a lap"

@@ -59,7 +59,7 @@ use std::time::{Duration, Instant};
 use store::Store;
 use tape::{Header, Place as Seating};
 use tb_backend::{Backend, Error, MouseMode, Stats};
-use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, Weather, DT};
+use tb_types::{Aids, CarInfo, Command, Event, PadId, PadKind, Phase, RawInput, Snapshot, Source, TrackPoint, Weather, DT};
 use view::{Dash, Ghost, Tripod};
 use ::weekend::Weekend;
 use wire::{content_of, Phase as OnlinePhase};
@@ -264,6 +264,8 @@ pub struct Game<'a> {
     pub raw: RawInput,
     /// A new drive is to begin with this frame's input.
     wants_begin: bool,
+    /// Whoever ended the first drive isn't told of the end of its exercise.
+    hides_end: bool,
     /// A page shows another drive, whose car has the picture and the sound.
     has_guest: bool,
     /// The latest epoch that the picture has seen.
@@ -405,6 +407,7 @@ impl<'a> Game<'a> {
             device: Device::Keyboard,
             raw: RawInput::NONE,
             wants_begin: false,
+            hides_end: false,
             has_guest: false,
             epoch: 0,
             has_track,
@@ -1239,11 +1242,13 @@ impl<'a> Game<'a> {
     /// What the driver has switched on. It outlasts resets, changes of the car and drives.
     pub fn aids(&self) -> Aids {
         let present = self.settings.present();
-        Aids { has_abs: present.is_on(Setting::Abs), has_traction_control: present.is_on(Setting::TractionControl) }
+        // On the first lap as in the exercises of the first drive, whatever is set.
+        let is_helped = self.is_on_first_lap();
+        Aids { has_abs: is_helped || present.is_on(Setting::Abs), has_traction_control: is_helped || present.is_on(Setting::TractionControl) }
     }
 
     pub fn is_automatic(&self) -> bool {
-        self.settings.present().is_on(Setting::Automatic)
+        self.is_on_first_lap() || self.settings.present().is_on(Setting::Automatic)
     }
 
     pub fn has_pad(&self) -> bool {
@@ -1324,7 +1329,7 @@ impl<'a> Game<'a> {
             }
         }
         self.rejoins = false;
-        self.first = None;
+        self.forget_first();
         if self.is_race || self.is_show || self.is_online || self.next.is_some() {
             self.next = Some(Next::Drive);
         } else {
@@ -1473,6 +1478,9 @@ impl<'a> Game<'a> {
             }
             Command::ReloadCar if self.weekend.is_some() => {
                 self.say_that_it_stays("The car stays as it is until the race weekend is over");
+            }
+            Command::ReloadCar if self.is_first_drive() => {
+                self.say_that_it_stays("The car stays as it is until the first drive is over");
             }
             Command::ReloadCar if self.is_practising() => {
                 self.say_that_it_stays("The car stays as it is until the exercise is over");

@@ -73,9 +73,9 @@ pub const PACES: [Pace; 9] = [
 
 /// The pace of the first two parts, whose braking zones a newcomer can follow.
 const EASY: usize = 1;
-/// Where the first lap begins, along the track in m, and where the piece ends that leads into it.
-const LAP_START: f64 = 30.0;
-const LAP_LEAD: f64 = 330.0;
+/// Where the car stands before the first lap: so many m along the track, and to the left of its middle, on the racing line.
+pub const LAP_START: f64 = 30.0;
+pub const LAP_OFFSET: f64 = 5.4;
 /// The ghost sets off so many s before the player, who has to make that up until the end of the corner. So it is some 20 m ahead: close
 /// enough to be seen well, and too far to fade.
 pub const HEAD_START: f64 = 0.6;
@@ -244,7 +244,7 @@ impl FirstDrive {
     }
 
     pub fn card_words(&self, controls: &Controls) -> Option<CardWords> {
-        Some(self.card()?.words(controls, self.time))
+        Some(self.card()?.words(controls, self.time, self.is_endless))
     }
 
     /// The first lap is done, after so many s.
@@ -273,7 +273,7 @@ impl FirstDrive {
         self.is_over
     }
 
-    /// The start that belongs to the present part.
+    /// The start that belongs to the present part, or on the lap to the next one.
     pub fn wanted(&self) -> Wanted {
         start(self.part, self.pace, self.cuts)
     }
@@ -324,7 +324,6 @@ impl FirstDrive {
     /// An attempt is over, which began from this start. It counts only if that is still the wanted one: another start may
     /// have needed more time than there was.
     pub fn hear(&mut self, from: Wanted, outcome: &Outcome, hands: Hands) -> Step {
-        // The piece that leads into the lap has no end that matters.
         if outcome.end == End::Restarted || self.is_over || self.part == Part::Lap {
             return Step::Again;
         }
@@ -424,7 +423,7 @@ impl FirstDrive {
             _ if !is_present => says("", String::new()),
             Moment::LeadIn if self.tries > 0 => sentence().unwrap_or_else(|| says("", String::new())),
             Moment::LeadIn => match self.part {
-                Part::Lap => says("The car is yours when the lamps turn green", format!("Throttle: {}", controls.throttle)),
+                Part::Lap => says("", String::new()),
                 Part::Corner => says("Brake first, then turn", String::from("All you have to do is get round")),
                 Part::Ghosts => says("Catch the ghost", String::from("Be in front at the end of the corner")),
             },
@@ -433,7 +432,6 @@ impl FirstDrive {
                 None => says("", String::new()),
             },
             Moment::Driving { progress, has_braked } => match self.part {
-                Part::Lap => says("Throttle", controls.throttle.clone()),
                 Part::Corner if !has_braked && progress < 210.0 => brake(),
                 _ => says("", String::new()),
             },
@@ -451,11 +449,10 @@ impl FirstDrive {
     }
 }
 
-/// `pace` is that of the third part.
+/// `pace` is that of the third part. The lap has no start of its own, since the car stands there. So it's that of the corner after it.
 fn start(part: Part, pace: usize, cuts: u32) -> Wanted {
     let (place, end, speed, pace) = match part {
-        Part::Lap => (LAP_START, LAP_LEAD, 100.0, EASY),
-        Part::Corner => (1860.0, 2235.0, 100.0, EASY),
+        Part::Lap | Part::Corner => (1860.0, 2235.0, 100.0, EASY),
         Part::Ghosts => (1860.0, 2235.0, 100.0 + 10.0 * pace as f64, pace),
     };
     Wanted { place, end, speed: (speed - SLOWER * cuts as f64) / KMH_PER_M_S, pace }
@@ -463,7 +460,7 @@ fn start(part: Part, pace: usize, cuts: u32) -> Wanted {
 
 /// Every start that `wanted` can say, for a check that each can be made.
 pub fn all_starts() -> Vec<(Part, Wanted)> {
-    let mut all = vec![(Part::Lap, start(Part::Lap, 0, 0))];
+    let mut all = Vec::new();
     for cuts in 0..=MOST_CUTS {
         all.push((Part::Corner, start(Part::Corner, 0, cuts)));
         all.extend((0..PACES.len()).map(|pace| (Part::Ghosts, start(Part::Ghosts, pace, cuts))));

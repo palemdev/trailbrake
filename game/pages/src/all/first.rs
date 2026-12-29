@@ -68,7 +68,7 @@ pub fn paused(is_sudden: bool, (again, help): (&str, &str), next: &str, controls
 pub fn over(summary: &str) -> Page {
     let items = vec![
         Item::text(summary),
-        Item::button(LAP, "Drive a whole lap").large().with_help("Alone on the track, for as long as you like."),
+        Item::button(LAP, "Drive on alone").large().with_help("The whole track, for as long as you like."),
         Item::button(GHOSTS, "Once more against the ghost").with_help("The same corner, for as long as you like."),
         Item::button(START_SCREEN, "Start screen").with_help("For a race, other cars and tracks, and the settings.").quiet(),
     ];

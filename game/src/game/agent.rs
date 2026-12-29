@@ -137,7 +137,9 @@ impl Game<'_> {
         for note in about() {
             self.diary.hear(note);
             say(&practice::line_of(note));
-            if let Some(text) = practice::notice_of(note).filter(|_| !is_first) {
+            self.hides_end &= !matches!(note, PracticeNote::Made(..));
+            let is_known = is_first || *note == PracticeNote::Ended && std::mem::take(&mut self.hides_end);
+            if let Some(text) = practice::notice_of(note).filter(|_| !is_known) {
                 self.notice.show(self.painter.hud(), text, super::SHORT);
             }
         }

@@ -1,13 +1,13 @@
 # The first ten minutes
 
-Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built, and the owner approved both on 2026-12-29. They are in the release of that day. Step 4, the first three minutes, is built on the branch `onboarding` and waits for the owner's test. Section 4 says where it differs from the plan.
+Status: a plan of 2026-12-29. The owner took all seven decisions of section 6 on the same day, and asked for the racing line. No question is open. Steps 1 and 2, the rubber and the racing line, are built, and the owner approved both on 2026-12-29. They are in the release of that day. Step 4, the first three minutes, is built on the branch `onboarding` and has changed after the owner's first test. They drove the second version too: good, but the first takeover was still too quick. So the lap now begins at a standstill, which waits for their third test. Section 4 says where it differs from the plan.
 
 ## Overview
 
 What makes this game fun is small: drive a piece, see how close it was, and want to try once more. A new player gets there only after a clean lap, so after two and a half minutes at best, and probably much later. The plan brings that moment into the first minute.
 
-1. **Drive first, menu later.** At the first start, one press leads into a car that is already rolling.
-2. **One corner before a whole lap.** An attempt takes 15 to 20 seconds, and the next one begins by itself. The game can do that already, as an exercise.
+1. **Drive first, menu later.** At the first start, one press leads to three short cards and a car that waits on the straight. (Planned as a rolling start, which left the player too little time.)
+2. **One easy lap that explains everything, then one corner.** (Planned the other way round, until the owner's first test.) An attempt takes 15 to 20 seconds, and the next one begins by itself. The game can do that already, as an exercise.
 3. **Always somebody just ahead.** The computer drives ghosts of nine speeds, and one gets the next one that is a little quicker.
 4. **A race after about six minutes:** one lap, with opponents at the player's own pace.
 5. **A racing line on the road,** for everybody: off, only the braking zones, or the whole line. It goes by the player's own pace, so its braking points move as one gets quicker.
@@ -183,7 +183,7 @@ And the start screen has one line at the top with the next thing: a corner, a gh
 | | What happens |
 |---|---|
 | 1. Three cards | The controls, the line on the road, its colours. One thing on each, and the car waits until a button is pressed. |
-| 2. A whole lap | From a rolling start, with the whole line on the road. Nothing puts the car back: whoever leaves the road drives on, and the display says what helps. Eight short hints, each at its place. |
+| 2. A whole lap | The car stands on the straight until the player presses the throttle, however long that takes. The whole line is on the road. Nothing puts the car back: whoever leaves the road drives on, and the display says what helps. Eight short hints, each at its place. |
 | 3. Two cards | The time of the lap, and what comes now: one corner alone, with the car put back after each try |
 | 4. The hairpin | Until the player got round once, at most eight tries. The sentence stays 1.5 s longer than in other exercises. |
 | 5. Two cards | What a ghost is, with the ghost in the picture, and how to beat it |
@@ -192,11 +192,11 @@ And the start screen has one line at the top with the next thing: a corner, a gh
 **As built in step 4,** where it differs from the table:
 
 - **The corner, speeds and goals are constants in `game/firstdrive`,** not a file `content/first-drive.exercise`. The rules around them (slower after three failures, the next ghost) had to be code anyway. So tuning them needs a build, and `game/training` takes no set from the content.
-- **The lap is no exercise.** Only its rolling start is one, and the session lets go of the car 0.6 s after the player has got it (`Lesson::letting_go`). So the lap can't fail.
+- **The lap is no exercise,** but a drive that begins 30 m after the line (`Session::begin_at`), with both aids and automatic shifting whatever is set. So the lap can't fail.
 - **The ghosts are pieces and no laps.** `Ground::at_pace` in `game/content/starts.rs` has the computer drive up to the start and on through the corner, with a share of the tyres' grip. The ladder of whole laps comes with step 7.
-- **There are 31 starts:** one for the lap, and the hairpin at different speeds and paces. `game/firstdrive/lab` makes each one and compares it with what the rules expect.
+- **There are 30 starts,** all before the hairpin, at different speeds and paces. `game/firstdrive/lab` makes each one and compares it with what the rules expect.
 - **A steering wheel** that isn't set up yet gets no offer on the first page, against section 7. That is open.
-- **The end, for now:** after the ghosts, a page offers a whole lap or more ghosts. Step 7 puts the race there.
+- **The end, for now:** after the ghosts, a page offers to drive on alone, more ghosts, or the start screen. Step 7 puts the race there.
 
 **Who is new?** `settings.txt` is only written once something is changed, so its absence says too little. New is whoever has no laps, no recordings and no settings that say they have driven. So no tester of today gets the first drive by surprise.
 

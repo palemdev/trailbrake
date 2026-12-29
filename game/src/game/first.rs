@@ -5,7 +5,7 @@ use super::*;
 use crate::starts::{Ground, Unmade};
 use content::{cars, tracks};
 use exercise::Stage;
-use firstdrive::{Card, CardWords, Controls, FirstDrive, Follow, Hands, Lap, Moment, Part, Road, Seen, Step, Wanted, Words, HEAD_START, PACES, REST};
+use firstdrive::{Card, CardWords, Controls, FirstDrive, Follow, Hands, Lap, Moment, Part, Road, Seen, Step, Wanted, Words, HEAD_START, LAP_OFFSET, LAP_START, PACES, REST};
 use pages::first::Standing;
 use session::{ExerciseNow, Lesson, PracticeNote};
 
@@ -26,7 +26,9 @@ pub enum FirstStart {
 pub struct First {
     drive: FirstDrive,
     follow: Follow,
-    /// The first lap, once the session has let go of the car.
+    /// The session was told to put the car where the lap begins.
+    is_placed: bool,
+    /// The first lap, once the car stands there.
     lap: Option<Lap>,
     making: Vec<(Wanted, Making<Result<Lesson, Unmade>>)>,
     /// The player has pressed the button.
@@ -35,6 +37,8 @@ pub struct First {
     is_at_once: bool,
     /// The player has steered or pressed a pedal, so what they drive with is known. Before that, it's what chose the button.
     has_driven: bool,
+    /// The car has been in a start against a ghost. Before that, the ghost of the old start isn't to be seen.
+    has_ghost: bool,
     /// The part that the log has.
     told: String,
     /// The page at the end has been open.
@@ -81,11 +85,12 @@ impl Game<'_> {
         if self.first.is_none() {
             let part = if self.settings.present().choice(Setting::FirstDrive) == CORNER { Part::Corner } else { Part::Lap };
             let drive = FirstDrive::new(part);
-            self.first = Some(First { drive, follow: Follow::default(), lap: None, making: Vec::new(), is_begun: false, is_at_once: true, has_driven: false, told: String::new(), has_told: false });
+            self.first = Some(First { drive, follow: Follow::default(), is_placed: false, lap: None, making: Vec::new(), is_begun: false, is_at_once: true, has_driven: false, has_ghost: false, told: String::new(), has_told: false });
         }
         let Some(wanted) = self.first.as_ref().map(|first| first.drive.wanted()) else { return FirstStart::Coming };
         self.make_start(wanted);
-        let is_ready = self.first.as_ref().is_some_and(|first| first.making.iter().any(|(_, making)| making.is_done()));
+        // The lap needs no start, and the one after it is made while the player reads and drives.
+        let is_ready = self.first.as_ref().is_some_and(|first| first.drive.part() == Part::Lap || first.making.iter().any(|(_, making)| making.is_done()));
         if is_ready { FirstStart::Ready } else { FirstStart::Coming }
     }
 
@@ -104,13 +109,20 @@ impl Game<'_> {
 
     /// The player doesn't want it, or no more of it.
     pub fn dismiss_first(&mut self) {
-        self.first = None;
+        self.forget_first();
         self.settings.choose(Setting::FirstDrive, DONE as f64);
     }
 
+    /// The player goes on alone.
     pub fn end_first(&mut self) {
+        let text = format!("Now drive a lap of your own. To stop: {}", self.controls().pause);
+        self.stop_first(text);
+    }
+
+    fn stop_first(&mut self, text: String) {
         self.dismiss_first();
         self.session.end_practice();
+        self.notice.show(self.painter.hud(), text, LONG);
     }
 
     pub fn skip_part(&mut self) {
@@ -127,7 +139,7 @@ impl Game<'_> {
             first.is_at_once = how(&mut first.drive) == Step::Other;
             if first.is_at_once {
                 first.follow.leave();
-                first.lap = None;
+                (first.lap, first.is_placed) = (None, false);
             }
         }
         self.keep_part();
@@ -161,7 +173,7 @@ impl Game<'_> {
         let Some(first) = self.first.as_ref().filter(|first| first.is_begun) else { return false };
         // Before the ghost sets off, the car comes closer to it, and it is small at first.
         let is_close = |left: f64| left <= HEAD_START / DT;
-        let is_there = |card: Card| left.is_some_and(|left| !card.is_about_ghost() || is_close(left)) && first.follow.present() == Some(first.drive.wanted());
+        let is_there = |card: Card| first.lap.is_some() || left.is_some_and(|left| !card.is_about_ghost() || is_close(left)) && first.follow.present() == Some(first.drive.wanted());
         first.drive.card().is_some_and(|card| is_there(card) || !card.needs_start())
     }
 
@@ -178,8 +190,9 @@ impl Game<'_> {
         self.first.as_ref().is_some_and(|first| first.drive.is_over())
     }
 
-    /// The player left the page before it, and may come back.
+    /// The player leaves it, and may come back. The end of its exercise is no news then.
     pub fn forget_first(&mut self) {
+        self.hides_end = self.is_first_drive() && self.is_practising();
         self.first = None;
     }
 
@@ -223,9 +236,7 @@ impl Game<'_> {
 
     /// The session can't go on with it. The page of the pause isn't open, so a notice says so.
     fn break_first(&mut self) {
-        let text = String::from("The first drive can't go on. This is the whole track");
-        self.notice.show(self.painter.hud(), text, LONG);
-        self.end_first();
+        self.stop_first(String::from("The first drive can't go on. This is the whole track"));
     }
 
     /// Once per frame, with what the session's notes say of exercises.
@@ -257,14 +268,16 @@ impl Game<'_> {
                 _ => {}
             }
         }
-        // On the way into the lap, the exercise ends by itself. Else it has ended with the drive.
-        if !first.follow.see(now) {
-            if first.drive.part() != Part::Lap {
-                self.first = None;
-                return;
-            }
+        let is_on = first.follow.see(now);
+        first.has_ghost = first.drive.shows_ghost() && (first.has_ghost || first.follow.present() == Some(first.drive.wanted()));
+        if !is_on && first.drive.part() != Part::Lap {
+            self.first = None;
+            return;
+        }
+        let is_at_start = latest.place.is_some_and(|place| (place.distance - LAP_START).abs() < 2.0) && latest.body.velocity.length() < 1.0;
+        if first.is_placed && first.lap.is_none() && is_at_start {
             let length = self.painter.track().as_ref().map_or(0.0, |track| track.info().length);
-            first.lap.get_or_insert_with(|| Lap::new(length));
+            first.lap = Some(Lap::new(length));
         }
         if let (Some(lap), Some(place)) = (&mut first.lap, latest.place) {
             let (speed, is_off) = (latest.body.velocity.length(), timing::is_off(latest));
@@ -282,6 +295,13 @@ impl Game<'_> {
     fn send_start(&mut self) {
         let Some(first) = self.first.as_mut().filter(|first| first.is_begun) else { return };
         let wanted = first.drive.wanted();
+        if first.drive.part() == Part::Lap {
+            if !std::mem::replace(&mut first.is_placed, true) {
+                self.session.begin_at(TrackPoint { distance: LAP_START, offset: LAP_OFFSET });
+            }
+            self.make_start(wanted);
+            return;
+        }
         if first.drive.is_over() || first.follow.last() == Some(wanted) {
             if let Some(likely) = first.drive.likely() {
                 self.make_start(likely);
@@ -294,8 +314,7 @@ impl Game<'_> {
         let (_, making) = first.making.swap_remove(at);
         match making.take() {
             Ok(Ok(lesson)) => {
-                let lesson = lesson.numbered(first.follow.give(wanted));
-                let lesson = if first.drive.part() == Part::Lap { lesson.letting_go() } else { lesson.resting(REST) };
+                let lesson = lesson.numbered(first.follow.give(wanted)).resting(REST);
                 if std::mem::replace(&mut first.is_at_once, false) { self.session.practise_lesson(lesson) } else { self.session.practise_next(lesson) }
             }
             failed => {
@@ -325,7 +344,7 @@ impl Game<'_> {
     }
 
     pub(super) fn shows_first_ghost(&self) -> bool {
-        self.first.as_ref().is_none_or(|first| !first.is_begun || first.drive.shows_ghost())
+        self.first.as_ref().is_none_or(|first| !first.is_begun || first.has_ghost)
     }
 
     /// The pace of the line on the road.

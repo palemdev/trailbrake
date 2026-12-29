@@ -5,7 +5,7 @@
 //!   tools/rbuild quick //game/firstdrive/lab
 
 use content::starts::Ground;
-use firstdrive::{Part, Wanted, CAR, PACES, TRACK};
+use firstdrive::{Wanted, CAR, PACES, TRACK};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -53,7 +53,7 @@ fn main() -> ExitCode {
             Some(Ok((time, lowest))) => {
                 println!("{start}: {time:.2} s, lowest {lowest:.1} km/h");
                 let expected = PACES[wanted.pace].lowest;
-                (*part != Part::Lap && (lowest - expected).abs() > NEAR).then(|| format!("its lowest speed is {lowest:.1} and not {expected} km/h"))
+                ((lowest - expected).abs() > NEAR).then(|| format!("its lowest speed is {lowest:.1} and not {expected} km/h"))
             }
             Some(Err(why)) => Some(why),
             None => Some(String::from("a thread ended early")),

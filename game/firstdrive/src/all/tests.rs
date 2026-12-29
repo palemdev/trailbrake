@@ -22,7 +22,8 @@ fn drive(first: &mut FirstDrive, mut outcome: impl FnMut(&FirstDrive) -> Outcome
         let (part, from) = (first.part(), first.wanted());
         while first.read_card() {}
         let step = if part == Part::Lap { first.end_lap(190.0) } else { first.hear(from, &outcome(first), Hands::Pad) };
-        assert_eq!(step == Step::Other, first.wanted() != from);
+        // The lap has no start, and that of the corner is ready by then.
+        assert!((step == Step::Other) == (first.wanted() != from) || part == Part::Lap);
         all.push((part, from, step));
     }
     all
@@ -34,8 +35,8 @@ const DRIVES: Seen = Seen { number: 1, is_driving: true, brake: 0.0 };
 #[test]
 fn a_note_that_is_ahead_ends_nothing() {
     let mut follow = Follow::default();
-    let first = FirstDrive::new(Part::Lap).wanted();
-    let second = FirstDrive::new(Part::Corner).wanted();
+    let first = FirstDrive::new(Part::Corner).wanted();
+    let second = FirstDrive::new(Part::Ghosts).wanted();
     assert!(follow.see(None));
     assert_eq!(follow.give(first), 1);
     follow.made(1);
@@ -114,14 +115,13 @@ fn whoever_only_just_gets_round_gets_the_next_ghost() {
 #[test]
 fn attempts_from_an_older_start_and_given_up_ones_count_for_nothing() {
     let mut first = FirstDrive::new(Part::Lap);
-    let rolling = first.wanted();
-    // How the piece that leads into the lap ends is nobody's business.
-    assert_eq!(first.hear(rolling, &off(), Hands::Pad), Step::Again);
+    assert_eq!(first.hear(first.wanted(), &off(), Hands::Pad), Step::Again);
     assert_eq!(first.part(), Part::Lap);
     first.end_lap(190.0);
     assert_eq!(first.part(), Part::Corner);
+    let other = FirstDrive::new(Part::Ghosts).wanted();
     for _ in 0..20 {
-        assert_eq!(first.hear(rolling, &off(), Hands::Pad), Step::Again);
+        assert_eq!(first.hear(other, &off(), Hands::Pad), Step::Again);
         assert_eq!(first.hear(first.wanted(), &Outcome { end: End::Restarted, ..off() }, Hands::Pad), Step::Again);
     }
     assert_eq!((first.part(), first.tries, first.cuts), (Part::Corner, 0, 0));
@@ -143,9 +143,9 @@ fn each_part_can_be_skipped() {
 #[test]
 fn the_likely_start_is_the_one_that_comes() {
     let mut first = FirstDrive::new(Part::Lap);
-    let likely = first.likely();
+    let ahead = first.wanted();
     first.end_lap(190.0);
-    assert_eq!(Some(first.wanted()), likely);
+    assert_eq!(first.wanted(), ahead);
     let likely = first.likely();
     first.hear(first.wanted(), &attempt(End::Done, 19_000, 90.0, 33.0), Hands::Pad);
     assert_eq!(Some(first.wanted()), likely);
@@ -245,16 +245,33 @@ fn nothing_ends_the_lap_but_the_line() {
         assert!(!lap.see(at(500.0 - back as f64)));
     }
     assert!(title(&lap).starts_with("Turn round"));
+    // Whoever has turned isn't told to turn again, however much is still to be made up.
+    let mut turned = lap.clone();
+    for metre in 51..60 {
+        turned.see(at(metre as f64));
+    }
+    assert!(!title(&turned).starts_with("Turn round"));
+    // Nor is one whom the game has put back on the road.
+    let mut slid = Lap::new(ROUND);
+    for metre in 30..500 {
+        slid.see(at(metre as f64));
+    }
+    slid.see(at(460.0));
+    slid.see(at(460.5));
+    assert!(!title(&slid).starts_with("Turn round"));
     // Back over the line isn't round.
     for back in 0..100 {
         assert!(!lap.see(at((50.0 - back as f64 + ROUND) % ROUND)));
     }
-    // Whoever only stands at the start is told what makes the car go.
+    // Whoever only stands at the start is told what makes the car go, and has all the time in the world.
     let mut still = Lap::new(ROUND);
     for second in 0..5 {
         still.see(Road { speed: 0.0, time: second as f64, ..at(LAP_START) });
     }
-    assert_eq!(title(&still), "Throttle");
+    assert_eq!((title(&still), still.time()), ("Press the throttle to set off", 0.0));
+    still.see(Road { time: 100.0, ..at(LAP_START + 1.0) });
+    still.see(Road { time: 101.0, ..at(LAP_START + 30.0) });
+    assert_eq!((title(&still), still.time()), ("Throttle", 1.0));
 }
 
 /// Everything new is explained before it happens, and only once. The next start waits for what is said before it.

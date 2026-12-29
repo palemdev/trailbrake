@@ -121,13 +121,6 @@ impl Lesson {
         self
     }
 
-    /// Only its rolling start: soon after the driver has got the car, the exercise ends, and the drive goes on from there with
-    /// the same car.
-    pub fn letting_go(mut self) -> Lesson {
-        self.practice.set_way_in();
-        self
-    }
-
     /// The driver keeps the car for so many ticks more after each attempt.
     pub fn resting(mut self, ticks: u32) -> Lesson {
         self.practice.rest_for(ticks);

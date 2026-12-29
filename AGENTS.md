@@ -21,6 +21,7 @@ Rattle is not installed system-wide. It lives in `/home/pat/Projects/rattle-tool
 - A library's tests are proved with it, so a test can't use `println!`.
 - Rattle's repository root is `/home/pat/Projects/rattle-toolchain/rattle`. Paths in the skills start there, so `rattle/docs/GUIDE.md` means `/home/pat/Projects/rattle-toolchain/rattle/rattle/docs/GUIDE.md`.
 - The compiler is `rattle/build/rattle` below that root. Rebuilding it takes hours, so never start a bootstrap without asking.
+- Every thread and every worktree uses this one toolchain, and a branch doesn't keep a change to it apart. Changing any file in it, also a build rule such as `rattle/bazel/proofs.bzl`, makes all stored proofs invalid at once, and proving Rattle's library again fills the PC's memory. So change it only after the owner's yes for that very change, and while no build or check runs.
 
 ## Several threads, and no lead
 

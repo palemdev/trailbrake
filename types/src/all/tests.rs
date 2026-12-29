@@ -108,3 +108,15 @@ fn three_monitors_share_the_window_without_a_gap() {
         assert!(from > 0 && from.abs_diff(to - from) <= 1 && from.abs_diff(width - to) <= 1);
     }
 }
+
+#[test]
+fn the_grip_that_is_left_goes_by_the_speed() {
+    assert!([0.0, 13.7, 400.0, f64::NAN].iter().all(|speed| GripLeft::ALL.at(*speed) == 1.0));
+    let mut left = GripLeft::ALL;
+    for (step, share) in left.shares.iter_mut().enumerate() {
+        *share = 1.0 - 0.05 * step as f64;
+    }
+    for (speed, share) in [(0.0, 1.0), (25.0, 0.875), (-25.0, 0.875), (99.0, 0.505), (100.0, 0.5), (1e9, 0.5), (f64::NAN, 0.5)] {
+        assert!((left.at(speed) - share).abs() < 1e-12);
+    }
+}

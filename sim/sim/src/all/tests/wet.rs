@@ -1,6 +1,6 @@
 //! A car on water, and one that is made ready for it.
 
-use tb_types::Weather;
+use tb_types::{CarInfo, GripLeft, Weather};
 
 use super::*;
 
@@ -86,4 +86,15 @@ fn the_snapshot_knows_how_much_grip_the_water_leaves() {
         wheel.grip_used
     };
     assert!(used(Weather::Rain) > 1.3 * used(Weather::Damp) && used(Weather::Damp) > 1.1 * used(Weather::Dry));
+}
+
+/// The help for the steering goes by it, and sounds and pictures by the rest, which stays that of the dry.
+#[test]
+fn the_facts_of_a_car_say_how_much_grip_the_wet_leaves() {
+    let car = equipped().for_weather(Weather::Rain);
+    let (dry, wet) = (info(&car), info_in(&car, Weather::Rain));
+    assert!(dry.grip_left == GripLeft::ALL && CarInfo { grip_left: GripLeft::ALL, ..wet.clone() } == dry);
+    for speed in [0.0, 14.0, 37.0, 85.0] {
+        assert!((wet.grip_left.at(speed) - WATER.share(Weather::Rain.water(), speed)).abs() < 0.01);
+    }
 }

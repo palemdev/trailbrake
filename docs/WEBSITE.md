@@ -28,7 +28,7 @@ The texts are in `website/pages`, and all addresses in `website/site.json`. News
 **For the release after `0b8aac8`,** the texts are on the branch `website-release`: race weekends, the time of day, the racing line, a wet track, and tracks of other players. It is merged only after that release, since the page tells only of what people can download. The order:
 
 1. Merge no change to the game after the release until the website is online, since the demo is built from the website's commit.
-2. Film again what shows the new look: the film at the top, the pictures of the tracks, `f-hours.mp4` and `f-line.mp4`. Measure the RTX 3080's times again.
+2. Film again what shows the new look: the film at the top, the pictures of the tracks, `f-hours.mp4` and `f-line.mp4`. Measure the RTX 3080's times again. Both done on 2026-12-29, with `8605e007`.
 3. Put the released commit into `website/site.json`. News, the guide for servers and the maps come from there.
 4. Merge, then `tools/web/build` and `tools/web/check`.
 5. `tools/website/deploy --rehearse`, the owner looks at it, and then `--approved`.
@@ -82,7 +82,7 @@ English only, as the game is.
 - **Letters:** Noto Sans, from our own server. The build keeps only the letters of European languages, 20 kB for each weight, and `licences.txt` has the licence of the fonts.
 - **Not:** a wall of equal boxes, invented quotes or numbers of players, stock photos, real makes of cars, or "triple A".
 
-The start page is about 5 MB, and 3.6 MB of that are the film at the top. From 1,400 px of width on, or 900 px on a sharp screen, that film comes in 2560x1440 and has 8 MB. The features' films are in 1920x1080 where the game was filmed so large. They add 53 MB, which only those get who choose them.
+The start page is about 5.5 MB, and 4.1 MB of that are the film at the top. From 1,400 px of width on, or 900 px on a sharp screen, that film comes in 2560x1440 and has 9 MB. The features' films are in 1920x1080 where the game was filmed so large. They add 78 MB, which only those get who choose them.
 
 The films are made of races and scripted drives that the game filmed by itself with `--film`. The one at the top has the graphics switched off by `F1` to `F8`. The one of VR shows the pictures of both eyes, from a headset that is made up and turns by a plan, as in `backend/tests/vr_runtime.c`. The game's display is a layer of its own there, so the film doesn't have it.
 

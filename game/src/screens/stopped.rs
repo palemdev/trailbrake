@@ -10,7 +10,7 @@ const START_SCREEN: Id = 2;
 const QUIT: Id = 3;
 
 pub(super) fn page(game: &Game) -> Page {
-    let mut items = vec![Item::button(AGAIN, "Start again")];
+    let mut items = vec![Item::button(AGAIN, "Start again").large()];
     if !game.options.demo {
         items.extend([Item::button(START_SCREEN, "Start screen"), Item::button(QUIT, "Quit")]);
     }

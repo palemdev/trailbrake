@@ -80,6 +80,8 @@ pub struct Curtain {
     /// 0 is the outline on the card, and 1 the large one.
     growth: f64,
     track: Option<Shown>,
+    /// The player's best lap there, in words. Empty if there is none.
+    best: String,
     /// How far the line is, from 0 to 1.
     line: f64,
     /// Of the line, in shares of it for each second.
@@ -103,6 +105,7 @@ impl Curtain {
             dark_for: 0.0,
             growth: 1.0,
             track: None,
+            best: String::new(),
             line: 0.0,
             speed: 0.0,
             page: Vec::new(),
@@ -115,6 +118,7 @@ impl Curtain {
         let is_same = self.track.as_ref().is_some_and(|track| track.name == name);
         if !is_same {
             (self.line, self.speed) = (0.0, 0.0);
+            self.best = String::new();
         } else if self.track.as_ref().is_some_and(|track| track.map.is_some()) {
             return;
         }
@@ -122,6 +126,11 @@ impl Curtain {
         let map = facts.and_then(|facts| Map::with_line(&facts.outline, drawing::THICKNESS));
         let about = facts.map_or(String::new(), drawing::about);
         self.track = Some(Shown { name: String::from(name), about, map });
+    }
+
+    /// A line for the card about the track that is there.
+    pub fn tell_best(&mut self, best: String) {
+        self.best = best;
     }
 
     /// Whether `show` can still say more of this one.

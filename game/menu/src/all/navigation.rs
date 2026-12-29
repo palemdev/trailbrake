@@ -1,7 +1,7 @@
 //! Which item has the focus, and what an event means for the page.
 
-use super::drawing::readable;
 use super::layout::{layout, Layout, Part, Spot, View};
+use super::motion::{Entrance, Motion};
 use super::page::{Answer, Id, Item, Kind, Page};
 use canvas::{Area, Canvas, Sheet};
 use math::clamp_finite;
@@ -167,7 +167,7 @@ pub struct Menu {
     place: usize,
     held: Option<Held>,
     /// The slider that the mouse holds.
-    dragged: Option<Id>,
+    pub(super) dragged: Option<Id>,
     pads: Vec<Pad>,
     /// Seconds since the page opened.
     age: f64,
@@ -190,6 +190,7 @@ pub struct Menu {
     pub(super) top: f64,
     /// The panel of the last picture.
     pub(super) panel: Area,
+    pub(super) motion: Motion,
 }
 
 impl Menu {
@@ -217,6 +218,7 @@ impl Menu {
             size: (0, 0),
             top: 0.0,
             panel: Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
+            motion: Motion::none(),
         }
     }
 
@@ -264,6 +266,16 @@ impl Menu {
         self.dragged = None;
         self.age = 0.0;
         self.end_sticks();
+    }
+
+    /// From now on, what changes on a page glides there. A press counts at once all the same.
+    pub fn begin_motion(&mut self) {
+        self.motion.begin();
+    }
+
+    /// The page that `open` told of comes like this.
+    pub fn enter(&mut self, entrance: Entrance) {
+        self.motion.enter(entrance);
     }
 
     /// Those that are held don't count until they were near their middle.
@@ -492,6 +504,7 @@ impl Menu {
     pub fn pass(&mut self, seconds: f64, page: &Page, answers: &mut Vec<Answer>) {
         let seconds = clamp_finite(seconds, 0.0, 1.0);
         self.age += seconds;
+        self.motion.pass(seconds);
         if let Some(place) = self.focused(page) {
             self.place = place;
             self.focus = Some(page.items[place].id);
@@ -733,7 +746,7 @@ impl Menu {
     /// As in the last picture.
     fn seen(&self, page: &Page) -> Layout {
         let canvas = Canvas::new(&self.sheet, self.letters, self.size.0 as f64, self.size.1 as f64);
-        layout(&canvas, &readable(page), &self.view(page))
+        layout(&canvas, &self.placed(page), &self.view(page))
     }
 
     /// Whether the mouse is what the player uses, now that it is at `at`.

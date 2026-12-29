@@ -55,5 +55,7 @@ pub fn side(title: &str, items: Vec<Item>) -> Page {
         darkness: 0.5,
         is_sudden: false,
         back: Some(String::from("Back")),
+        card: Vec::new(),
+        has_sign: false,
     }
 }

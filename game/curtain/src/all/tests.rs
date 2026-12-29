@@ -135,7 +135,9 @@ fn nothing_leaves_the_window_or_covers_the_page() {
         curtain.show("Rabenkamm", Some(&Facts { name: String::from("Rabenkamm"), ..facts() }));
         // As wide as the start screen's.
         let right = (0.66 * size.1 as f32).min(size.0 as f32);
-        let page = [Quad::plain(0.0, 0.0, right, size.1 as f32, [1.0; 4])];
+        // Behind a page above a pause, the whole window is darker, also on the monitors beside it.
+        let shade = Quad::plain(-50.0, 0.0, size.0 as f32 + 100.0, size.1 as f32, [0.0, 0.0, 0.0, 0.5]);
+        let page = [shade, Quad::plain(0.0, 0.0, right, size.1 as f32, [1.0; 4])];
         let mut seen = 0;
         for i in 0..90 {
             curtain.pass(FRAME, if i < 60 { Goal::Dark } else { Goal::Clear }, i as f64 / 50.0);

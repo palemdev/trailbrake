@@ -5,9 +5,7 @@ use math::{vec3, Mat3, Mat4, Quat, Vec3};
 use tb_types::Light;
 
 use super::shadows::Shadows;
-
-/// For each metre: two thirds of the light are lost over 4 km.
-const HAZE_DENSITY: f32 = 1.0 / 4000.0;
+use super::water::{self, Puddle};
 
 /// The car's underside, which hides the sky from the ground below it.
 #[derive(Clone, Copy)]
@@ -44,6 +42,7 @@ const MOST_HIDDEN: f32 = 0.92;
 /// `is_inside` if it is in the first of them.
 pub(super) fn light(
     day: &Day,
+    puddles: &[Puddle],
     pools: Option<&Pools>,
     eye: Vec3,
     shadows: &Shadows,
@@ -54,6 +53,7 @@ pub(super) fn light(
         let to_car = Mat3::of(underside.orientation, vec3(1.0, 1.0, 1.0)).transposed();
         Mat4::of(&to_car, -to_car.apply(underside.middle)).to_f32()
     };
+    let (puddles, puddle_depths) = water::nearest(puddles, eye);
     let dark = day.lamps as f64;
     let (of_pools, pool_place) = match pools {
         Some(Pools { corner: [x, y], width, colour }) if *width > 0.0 => {
@@ -64,7 +64,7 @@ pub(super) fn light(
     let part = |x: f64| x.rem_euclid(Light::GRAIN_WORLD) as f32;
     Light {
         sun_direction: [day.sun.x as f32, day.sun.y as f32, day.sun.z as f32],
-        haze_density: HAZE_DENSITY,
+        haze_density: day.haze_density,
         sun_colour: day.sun_colour,
         tree_line: 0.07,
         horizon: day.horizon,
@@ -80,6 +80,10 @@ pub(super) fn light(
         car_sizes: undersides.each_ref().map(|car| [car.half.0 as f32, car.half.1 as f32, MOST_HIDDEN * car.strength as f32]),
         land: day.land,
         clouds: day.clouds,
+        wetness: day.wetness,
+        veil: day.veil,
+        puddles,
+        puddle_depths,
         lamps: undersides.each_ref().map(|car| (HEADLAMPS * dark * car.lamps) as f32),
         pools: of_pools,
         pool_place,

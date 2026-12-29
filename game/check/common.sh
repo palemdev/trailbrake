@@ -161,7 +161,7 @@ taps() {
 
 # The rows of the start screen, counted from "Drive", which has the focus at first. Its ends are joined, so those below 0 are
 # reached upwards, whatever comes between. A new row needs a change only here.
-declare -A row_at=([drive]=0 [race]=1 [multiplayer]=2 [car]=3 [livery]=4 [track]=5 [hour]=6 [quit]=-1 [settings]=-2 [setup]=-3
+declare -A row_at=([drive]=0 [race]=1 [multiplayer]=2 [car]=3 [livery]=4 [track]=5 [hour]=6 [weather]=7 [quit]=-1 [settings]=-2 [setup]=-3
     [laps]=-4 [sample]=-5)
 # Words for `taps`, which move the focus there from one row to another, one press each 50 ms or so many.
 rows() { # FROM TO AT [EVERY] [DOWN UP], as key:81 key:82

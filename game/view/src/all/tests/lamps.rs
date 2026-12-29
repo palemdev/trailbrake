@@ -1,5 +1,6 @@
 //! What shines at night.
 
+use tb_types::Weather;
 use tb_types::Light;
 
 use super::others::{at, count, stage, OTHER_BODY};
@@ -19,7 +20,7 @@ fn no_lamp_shines_by_day() {
     let (mut viewer, own) = stage();
     viewer.set_pools(Some(Pools { corner: [0.0, 0.0], width: 100.0, colour: [1.0; 3] }));
     for hour in [8.0, 13.0, 15.0, 18.0] {
-        viewer.set_hour(hour);
+        viewer.set_sky(hour, Weather::Dry);
         let light = light_of(&mut viewer, &own, &[20.0, -40.0]);
         assert!(light.lamps == [0.0; 4] && light.pools == [0.0; 3] && light.shine == 0.0 && light.stars == 0.0);
         // Whoever is behind the camera costs nothing then.
@@ -30,7 +31,7 @@ fn no_lamp_shines_by_day() {
 #[test]
 fn the_quality_says_how_many_cars_light_the_road() {
     let (mut viewer, own) = stage();
-    viewer.set_hour(NIGHT);
+    viewer.set_sky(NIGHT, Weather::Dry);
     for (quality, count) in [(Quality::Low, 1), (Quality::Medium, 2), (Quality::High, 4)] {
         viewer.set_quality(quality);
         let lamps = light_of(&mut viewer, &own, &[60.0, -30.0, 90.0, 120.0, 150.0]).lamps;
@@ -49,7 +50,7 @@ fn the_quality_says_how_many_cars_light_the_road() {
 #[test]
 fn no_headlamps_go_out_at_once() {
     let (mut viewer, own) = stage();
-    viewer.set_hour(NIGHT);
+    viewer.set_sky(NIGHT, Weather::Dry);
     for (quality, nearer) in [(Quality::Medium, &[][..]), (Quality::High, &[10.0, 15.0][..])] {
         viewer.set_quality(quality);
         let mut last = |x: f64| {
@@ -67,7 +68,7 @@ fn no_headlamps_go_out_at_once() {
 fn tail_lamps_are_weaker_than_brake_lamps() {
     let (mut viewer, mut own) = stage();
     let mut bright = |hour: f64, brake: f64| {
-        viewer.set_hour(hour);
+        viewer.set_sky(hour, Weather::Dry);
         own.control.brake = brake;
         draw_of(&look(&mut viewer, &own, 0.0), LAMPS).map(|draw| draw.tint[0])
     };
@@ -79,7 +80,7 @@ fn tail_lamps_are_weaker_than_brake_lamps() {
 #[test]
 fn the_pools_stay_where_they_are_in_the_world() {
     let (mut viewer, own) = stage();
-    viewer.set_hour(NIGHT);
+    viewer.set_sky(NIGHT, Weather::Dry);
     assert!(look(&mut viewer, &own, 0.0).camera.light.pools == [0.0; 3]);
     viewer.set_pools(Some(Pools { corner: [100.0, -50.0], width: 500.0, colour: [1.0, 0.5, 0.25] }));
     for by in [ZERO, vec3(37.0, 11.0, 0.0)] {
@@ -96,7 +97,7 @@ fn the_pools_stay_where_they_are_in_the_world() {
 #[test]
 fn only_the_cockpit_is_inside() {
     let (mut viewer, own) = stage();
-    viewer.set_hour(NIGHT);
+    viewer.set_sky(NIGHT, Weather::Dry);
     for _ in 0..4 {
         let light = look(&mut viewer, &own, 0.0).camera.light;
         assert!(light.inside == if viewer.angle() == Angle::Cockpit { 1.0 } else { 0.0 });

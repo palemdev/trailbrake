@@ -5,6 +5,7 @@ use crate::racing::{is_practised, read_circuit};
 use driver::Limits;
 pub use roadline::Line;
 use std::sync::Arc;
+use tb_types::Road;
 use track::Track;
 use view::Dash;
 
@@ -53,13 +54,15 @@ impl Guide {
     }
 }
 
-/// It takes some ms. `None` without a good line of this car for this track.
+/// Its way is that of the dry in every weather, and it brakes for the grip that there is beside the pools. It takes some ms. `None` without a good line of this car for this track.
 pub fn line_of_car(car_path: &str, path: &str, track: Track) -> Option<Line> {
     if !is_practised(path, car_path) {
         return None;
     }
+    let weather = track.weather();
     let (circuit, [_, _, text]) = read_circuit(Arc::new(track), path, car_path).ok()?;
-    Some(Line::new(&circuit, Limits::of(&car_file::parse_car(&text).ok()?)))
+    let car = car_file::parse_car(&text).ok()?.for_weather(weather);
+    Some(Line::new(&circuit, Limits::in_weather(&car, weather)))
 }
 
 /// What somebody at this distance and with this speed sees of a line, for the picture.

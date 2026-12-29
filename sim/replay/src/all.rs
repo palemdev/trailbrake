@@ -4,7 +4,7 @@
 //! state after every reset, recovery and reload. It holds the whole car file too, also that of each reload, so it still
 //! plays after somebody has edited the car. Of the track file it holds only the name and the hash. Whoever has the same
 //! program and track file steps the car again and gets the same drive. A program in which the car drives differently,
-//! by `sim::PHYSICS`, refuses it. The state's hash is in the recording once a second, so a drive that comes out
+//! by `sim::physics` of the weather, refuses it. The state's hash is in the recording once a second, so a drive that comes out
 //! differently is noticed in the second in which it parts.
 //!
 //! **To record,** make a `Recorder`, give it every tick and every jump, and append the blocks that it hands over to a
@@ -37,12 +37,16 @@ pub use player::{Divergence, PlayError, Played, Player};
 pub use recorder::Recorder;
 pub use recording::{End, OpenError, Recording};
 
+use tb_types::Weather;
+
 /// What was driven, and by which program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
     /// The car at the start. A reload brings another one.
     pub car: CarFile,
     pub track: TrackFile,
+    /// On a wet road, all cars of the recording have their rain tyres on.
+    pub weather: Weather,
     /// The version of the program that recorded. Only the same program surely gives the same bits. At most 64 bytes
     /// are kept.
     pub program: String,

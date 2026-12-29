@@ -1,7 +1,7 @@
 //! Drives a recording again.
 
 use sim::{Car, Observer, State};
-use tb_types::{ControlInput, Fault, Road, Snapshot};
+use tb_types::{ControlInput, Fault, Road, Snapshot, Weather};
 
 use super::format::{Cursor, Entry};
 use super::inputs::{Change, Inputs};
@@ -12,11 +12,17 @@ use super::{FileHash, Jump, Recording, TrackFile};
 pub enum PlayError {
     /// The recording was made on another track, or on another version of its file.
     OtherTrack { recorded: TrackFile, given: FileHash },
+    OtherWeather { recorded: Weather, given: Weather },
 }
 
 impl std::fmt::Display for PlayError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let PlayError::OtherTrack { recorded, given } = self;
+        let (recorded, given) = match self {
+            PlayError::OtherTrack { recorded, given } => (recorded, given),
+            PlayError::OtherWeather { recorded, given } => {
+                return write!(f, "the recording was made in the {}, and this road is as in the {}", recorded.name(), given.name());
+            }
+        };
         if recorded.hash == FileHash::NO_FILE {
             write!(f, "the recording was made on the flat plane")?;
         } else {
@@ -73,11 +79,16 @@ pub struct Player<R> {
 }
 
 impl<R: Road> Player<R> {
-    /// `track` is the hash of the file that the road came from, or `FileHash::NO_FILE`. The cars are in the recording.
+    /// `track` is the hash of the file that the road came from, or `FileHash::NO_FILE`. The road has to have the weather of
+    /// the recording's header already. The cars are in the recording.
     pub fn new(recording: Recording, track: FileHash, road: R) -> Result<Player<R>, PlayError> {
         let recorded = &recording.header().track;
         if recorded.hash != track {
             return Err(PlayError::OtherTrack { recorded: recorded.clone(), given: track });
+        }
+        let (recorded, given) = (recording.header().weather, road.weather());
+        if recorded != given {
+            return Err(PlayError::OtherWeather { recorded, given });
         }
         let car = recording.car.clone();
         let state = *recording.first();
@@ -164,7 +175,7 @@ impl<R: Road> Player<R> {
         if let Jump::Reload(file) = why {
             // `Recording::open` made sure that it can be read.
             if let Ok(car) = file.car() {
-                self.car = car;
+                self.car = car.for_weather(self.recording.header().weather);
             }
             self.observer.change_car(&self.car);
         }

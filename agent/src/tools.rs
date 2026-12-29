@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 use car_file::{parse_garage, parse_setup, Value};
 use coach::{Exercise, First, Now, Part, Plan, Report, State, FOLDER, NOW, NOW_NAME, PATH, PLAN, REPORT};
 use json::Json;
-use lap_head::{folder_of, Head, LAP};
+use lap_head::{folder_of, number_of_car, number_of_track, Head, Rules, LAP};
 use mcp::{Tool, Tools};
 use store::Kind;
 use tb_text::read_leniently;
-use tb_types::KMH_PER_M_S;
+use tb_types::{Weather, KMH_PER_M_S};
 use trace::file::{self, HEAD_ROOM};
 
 use crate::arguments::Arguments;
@@ -177,8 +177,8 @@ impl Desk {
         let mut text = String::new();
         match &game {
             None => text.push_str("Trailbrake isn't running.\n"),
-            Some(Now { program, track, car, running, .. }) => {
-                let _ = writeln!(text, "{} is running. The player is on the track {} in the car {}.", plain(program), plain(track), plain(car));
+            Some(Now { program, track, car, weather, running, .. }) => {
+                let _ = writeln!(text, "{} is running. The player is on the track {} in the car {}. Weather: {}.", plain(program), plain(track), plain(car), weather.name());
                 if let Some((plan, number)) = running {
                     let _ = writeln!(text, "Your exercise {} runs, number {number} of its set.", plain(plan));
                 }
@@ -300,20 +300,26 @@ impl Desk {
         if laps.is_empty() {
             return Ok(format!("There are no kept laps on {} with {}. The game keeps a lap that is driven from line to line without leaving the road.", plain(&track), plain(&car)));
         }
-        let numbers = (self.content.track(&track).map(|track| track.number), self.content.car(&car).map(|car| car.number));
-        // This program doesn't know the game's physics. The last lap was driven with the present ones, if there was one since the last change.
-        let physics = laps.iter().max_by_key(|lap| lap.head.time).map(|lap| lap.head.rules.physics);
-        let mut text = String::from("lap, time, sectors, driven, setup, ABS, traction control, automatic, still the same car and track\n");
-        let is_same = |head: &Head| numbers == (Ok(head.rules.track), Ok(head.rules.car)) && physics == Some(head.rules.physics);
+        // The game compares only laps with the same rules.
+        let present = Weather::ALL.map(|weather| {
+            let track = number_of_track(&self.content.track(&track).ok()?.text, weather);
+            let car = number_of_car(&self.content.car(&car).ok()?.text, weather);
+            // This program doesn't know the game's physics. The last lap was driven with the present ones, if there was one since the last change.
+            let last = laps.iter().filter(|lap| lap.head.rules.weather == weather).max_by_key(|lap| lap.head.time)?;
+            Some(Rules { weather, physics: last.head.rules.physics, car, track })
+        });
+        let mut text = String::from("lap, time, sectors, driven, weather, setup, ABS, traction control, automatic, still the same car and track\n");
+        let is_same = |head: &Head| present.contains(&Some(head.rules));
         for Kept { name, head } in &laps {
             let sectors: Vec<String> = head.splits.iter().map(|ticks| format!("{:.3}", *ticks as f64 * 0.001)).collect();
             let yes = |is_so: bool| if is_so { "yes" } else { "no" };
             let _ = writeln!(
                 text,
-                "{name}, {}, {}, {}, {}, {}, {}, {}, {}",
+                "{name}, {}, {}, {}, {}, {}, {}, {}, {}, {}",
                 time_of(head.ticks),
                 sectors.join(" + "),
                 self.ago(head.time),
+                head.rules.weather.name(),
                 plain(&head.setup_name),
                 yes(head.aids.has_abs),
                 yes(head.aids.has_traction_control),
@@ -321,11 +327,14 @@ impl Desk {
                 yes(is_same(head)),
             );
         }
-        let laps: Vec<&Kept> = laps.iter().filter(|lap| is_same(&lap.head)).collect();
-        let most = laps.iter().map(|lap| lap.head.splits.len()).max().unwrap_or(0);
-        let best = |sector: usize| laps.iter().filter_map(|lap| lap.head.splits.get(sector)).min().copied().unwrap_or(0);
-        if most > 1 {
-            let _ = writeln!(text, "The best sectors of those with the same car and track together: {}", time_of((0..most).map(best).sum()));
+        for rules in present.into_iter().flatten() {
+            let laps: Vec<&Kept> = laps.iter().filter(|lap| lap.head.rules == rules).collect();
+            let most = laps.iter().map(|lap| lap.head.splits.len()).max().unwrap_or(0);
+            let best = |sector: usize| laps.iter().filter_map(|lap| lap.head.splits.get(sector)).min().copied().unwrap_or(0);
+            if most > 1 {
+                let (weather, ideal) = (rules.weather.name(), time_of((0..most).map(best).sum()));
+                let _ = writeln!(text, "The best sectors of those with the same car and track together, {weather}: {ideal}");
+            }
         }
         Ok(text)
     }
@@ -349,13 +358,25 @@ impl Desk {
         self.drive_of(&LAP, &path, track.track.info().length)?.ok_or_else(|| format!("There is no lap {} on {} with {}. `laps` lists them.", plain(name), track.name, plain(car)))
     }
 
+    /// A lap from before there was a weather was in the dry.
+    fn weather_of(&self, track: &TrackFile, car: &str, name: &str) -> String {
+        let bytes = self.disk.read_start(&LAP, &format!("{}/{name}", folder_of(&track.name, car)), HEAD_ROOM).ok().flatten();
+        let head = bytes.and_then(|bytes| file::read_head(&bytes).ok()).unwrap_or_default();
+        read_leniently(&head, |from| from.words_if("lap", "weather")).value.unwrap_or(String::from(Weather::Dry.name()))
+    }
+
     fn look_at_lap(&self, arguments: &Json) -> Result<String, String> {
         let from = Arguments::new(arguments, "", &["lap", "other", "track", "car", "from", "to", "every", "channels", "table"])?;
         self.allowed()?;
         let (track, car) = self.chosen(&from)?;
         let track = self.content.track(&track)?;
-        let mut drive = self.lap(track, &car, &from.needed("lap", from.words("lap")?)?)?;
-        let mut other = from.words("other")?.map(|name| self.lap(track, &car, &name)).transpose()?;
+        let (name, other) = (from.needed("lap", from.words("lap")?)?, from.words("other")?);
+        let mut drive = self.lap(track, &car, &name)?;
+        let weather = self.weather_of(track, &car, &name);
+        if other.as_ref().is_some_and(|other| self.weather_of(track, &car, other) != weather) {
+            return Err(String::from("The two laps were in different weather, so what one loses to the other says nothing about the driving. `laps` has the weather of each."));
+        }
+        let mut other = other.map(|name| self.lap(track, &car, &name)).transpose()?;
         let mut text = format!("The lap takes {:.3} s.", drive.seconds());
         if let Some(other) = &other {
             let _ = write!(text, " The other takes {:.3} s.", other.seconds());

@@ -198,3 +198,22 @@ def stands(at):
 
 def trees(at):
     return []
+
+
+def pools(at):
+    """Rows of the middle's distance and offset to the left, length, width, and depth in mm when it rains. Water stands where
+    the banking changes sides, and in dips. Only those of 1.2 mm are on the usual line."""
+    return [
+        (at.after(14, 546), -4, 24, 2.5, 2.5),
+        (at.after(1, 46), 0, 16, 3, 2),
+        (at.after(2, 47), -1, 16, 3, 2),
+        (at.after(4, 59), -1, 18, 3, 2.5),
+        (at.after(5, 46), 0.5, 14, 2.5, 1.2),
+        (at.after(6, 45), 0, 14, 3, 1.5),
+        (at.after(8, 45), 1.5, 16, 3, 2),
+        (at.after(8, 263), -4, 24, 2.5, 2.5),
+        (at.after(9, 40), -1, 16, 3, 2),
+        (at.after(10, 8), -3.5, 14, 2.5, 2),
+        (at.after(11, 25), 1.8, 14, 2.5, 2),
+        (at.after(12, 29), -0.5, 12, 2.5, 1.2),
+    ]

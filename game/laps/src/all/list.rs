@@ -31,7 +31,7 @@ pub struct Line {
     pub is_broken: bool,
 }
 
-/// All laps of the present car on this track.
+/// All laps of the present car on this track in this weather.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct List {
     /// First those that can be compared, and from the quickest on.
@@ -112,7 +112,7 @@ impl Laps {
         let (Some(table), Some(rules)) = (self.table(), self.rules()) else { return List::default() };
         let ghost = table.rival(rules).map(|(_, entry)| entry.name.as_str());
         let mut lines = Vec::new();
-        for entry in &table.entries {
+        for entry in table.entries.iter().filter(|entry| entry.head.rules.weather == rules.weather) {
             let head = &entry.head;
             lines.push(Line {
                 name: entry.name.clone(),

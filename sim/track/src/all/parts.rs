@@ -7,6 +7,7 @@ pub use super::range::Range;
 pub use super::ribs::Ribs;
 pub use super::surface::{Ground, KERB_RAMP, Kerb, Strip, wave};
 pub use super::walls::{Wall, Walls};
+pub use super::water::{Pool, Wetness};
 
 /// A grandstand.
 #[derive(Clone, Copy, Debug)]
@@ -36,6 +37,7 @@ pub struct Parts<'a> {
     pub pole: usize,
     pub lay: &'a Ground,
     pub walls: &'a Walls,
+    pub wetness: &'a Wetness,
     pub stands: &'a [Stand],
     pub forests: &'a [Forest],
 }

@@ -9,6 +9,7 @@ rattle_library(
         "//sim/racecraft",
         "//sim/replay",
         "//sim/sim",
+        "//text:tb_text",
         "@rattle//library/std",
     ],
     test_deps = [

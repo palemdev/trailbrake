@@ -12,6 +12,7 @@ use super::range::{Range, Touching};
 use super::ribs::Ribs;
 use super::surface::{Ground, Kerb, Strip};
 use super::walls::{self, Wall, Walls};
+use super::water::{Pool, Wetness};
 use math::{Spline, blend, smooth_step, vec3};
 use tb_text::{Reader, Row, TextError};
 use tb_types::{SurfaceKind, TrackInfo};
@@ -53,6 +54,7 @@ struct Raw {
     walls: Vec<Row<5>>,
     stands: Vec<Row<6>>,
     trees: Vec<Row<6>>,
+    pools: Vec<Row<5>>,
     pattern: f64,
     pattern_line: usize,
     bumps: Vec<Row<2>>,
@@ -73,6 +75,7 @@ pub(super) fn read_track(text: &str) -> Result<Track, TextError> {
         walls: optional(file, "walls", ["from", "to", "side", "offset", "height"]),
         stands: optional(file, "stands", ["from", "to", "side", "offset", "depth", "height"]),
         trees: optional(file, "trees", ["from", "to", "side", "offset", "depth", "density"]),
+        pools: optional(file, "water", ["at", "offset", "length", "width", "depth"]),
         pattern: if file.has_section("bumps") { file.number("bumps", "pattern") } else { 0.0 },
         pattern_line: file.line_of("bumps", "pattern"),
         bumps: optional(file, "bumps", ["distance", "strength"]),
@@ -181,6 +184,7 @@ fn build(raw: &Raw) -> Result<Track, TextError> {
 
     let walls = walls(raw, &shape, &profile, &rooms, kerb_width)?;
     let (stands, forests) = (stands(raw, &shape)?, forests(raw, &shape)?);
+    let wetness = Wetness::new(pools(raw, &shape)?, count, step);
 
     let lean = closed_cubics(&profile.lean, step);
     let widths = [closed_cubics(&profile.width[0], step), closed_cubics(&profile.width[1], step)];
@@ -217,7 +221,7 @@ fn build(raw: &Raw) -> Result<Track, TextError> {
         }
     }
     let info = info(raw, &line)?;
-    Ok(Track { info, pole: raw.pole, lay: Ground { line, land, kerbs, strips, kerbs_at, strips_at, bumps }, walls, stands, forests })
+    Ok(Track { info, pole: raw.pole, lay: Ground { line, land, kerbs, strips, kerbs_at, strips_at, bumps }, walls, wetness, stands, forests })
 }
 
 fn info(raw: &Raw, line: &Line) -> Result<TrackInfo, TextError> {
@@ -397,6 +401,7 @@ struct Shape<'a> {
 const SIDES: [&str; 2] = ["left", "right"];
 /// Rows in a table of ranges. Each one is compared with the others, so a file with more would take too long to read.
 const MOST_RANGES: usize = 2000;
+const MOST_POOLS: usize = 200;
 
 impl Shape<'_> {
     /// For each node the rows before and after it, and how much of the smooth way from one to the other lies behind it.
@@ -634,6 +639,27 @@ fn stands(raw: &Raw, shape: &Shape<'_>) -> Result<Vec<Stand>, TextError> {
         check(line, "a stand's depth in m", depth, 2.0, 60.0)?;
         check(line, "a stand's height in m", height, 1.0, 40.0)?;
         all.push(Stand { range: ranged[i].range, side: ranged[i].side, offset, depth, height });
+    }
+    Ok(all)
+}
+
+/// A pool's place is that of its middle, and its depth is in mm.
+fn pools(raw: &Raw, shape: &Shape<'_>) -> Result<Vec<Pool>, TextError> {
+    if raw.pools.len() > MOST_POOLS {
+        return wrong(raw.pools[MOST_POOLS].line, format!("a track can't have more than {MOST_POOLS} pools"));
+    }
+    let mut all = Vec::with_capacity(raw.pools.len());
+    for row in &raw.pools {
+        let [at, offset, length, width, depth] = row.values;
+        check(row.line, "a distance in m", at, 0.0, shape.length)?;
+        check(row.line, "a pool's offset in m", offset, -40.0, 40.0)?;
+        // At speed, a wheel is in a shorter one for only a few steps of the simulation.
+        check(row.line, "a pool's length in m", length, 4.0, 100.0)?;
+        check(row.line, "a pool's width in m", width, 0.5, 20.0)?;
+        check(row.line, "a pool's depth in mm", depth, 0.1, 10.0)?;
+        let from = at - 0.5 * length;
+        let from = if from < 0.0 { from + shape.length } else { from };
+        all.push(Pool { range: Range { from, reach: length }, offset, width, depth });
     }
     Ok(all)
 }

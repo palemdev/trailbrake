@@ -12,7 +12,7 @@ Noted on 2026-12-26, in the order that was proposed. Those three were being plan
 2. **Championships.** Points over several race weekends, alone or on a server. The weekends themselves are there, alone and as qualifying on servers, by the plan in [RACE-WEEKENDS.md](RACE-WEEKENDS.md), which says what championships need.
 3. **Races with several classes.** Faster and slower cars together. The opponents have to learn to pass and to let by, and blue flags matter more.
 4. **Longer races with strategy.** Fuel, pit stops and a choice of tyres. It needs pit lanes, so a new track should leave room for one.
-5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished. Since 2026-12-28 there is a plan for the times of day, without rain and without a change to grip: [DAY-NIGHT.md](DAY-NIGHT.md).
+5. **Rain and other times of day.** A big step for grip, tyres, opponents and graphics. Best after the new look of the tracks is finished. Both have a plan: [RAIN.md](RAIN.md), and since 2026-12-28 [DAY-NIGHT.md](DAY-NIGHT.md) for the times of day, without a change to grip.
 
 **Smaller pieces in between:** the GT3 car's wing as a setup value, and downforce that is lost behind another car, which makes following and passing more realistic.
 

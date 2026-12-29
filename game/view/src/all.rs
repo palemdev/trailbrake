@@ -616,6 +616,8 @@ impl Viewer {
         } else {
             self.scenery_draws(&mut draws, views, Some(shadows));
         }
+        // Before the line, whose dashes would hide them even where they have almost faded.
+        traces::marks(&mut draws, &self.marks, self.world.mark, views);
         // The backend draws ghosts in a row as one, of which only the nearest shows. With the sky between them, one sees the
         // line through a ghost car.
         dashes::draws(&mut draws, self.world.dash, &self.dashes, eye.position);
@@ -645,7 +647,6 @@ impl Viewer {
     /// The ghost, the windscreens and whoever one sees through. The nearer one has to come last.
     fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], views: &Views) {
         let eye = views.eye.position;
-        traces::marks(draws, &self.marks, self.world.mark, views);
         let mut puffs = traces::puffs(&self.puffs, self.world.puff, views);
         // The ghost and the car's own glass, each with its distance.
         let mut pieces = Vec::with_capacity(2);

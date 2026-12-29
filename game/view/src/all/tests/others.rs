@@ -308,10 +308,14 @@ fn smoke_and_marks_are_in_the_right_order() {
     let effects = effects::Effects::as_if_braking(&car(), &own, [(1, &ahead.latest)]);
     viewer.set_effects(&effects);
     viewer.set_others([ahead]);
+    let dash = crate::Dash { position: own.body.position, forward: FORWARD, normal: UP, heat: 0.0, solid: 0.1 };
+    viewer.set_dashes(vec![dash]);
     let picture = look(&mut viewer, &own, FRAME);
     let places = |mesh: Mesh| -> Vec<usize> { (0..picture.draws.len()).filter(|i| picture.draws[*i].mesh == mesh).collect() };
     let (puffs, marks, glass) = (places(WORLD.puff), places(WORLD.mark), places(OTHER_GLASS)[0]);
     assert!(puffs.len() > 40 && marks.len() > 20 && marks[marks.len() - 1] < puffs[0].min(glass));
+    // A dash of the line hides all that comes later and lies below it, however faint it is.
+    assert!(marks[marks.len() - 1] < places(WORLD.dash)[0]);
     assert!(puffs.iter().chain(&marks).all(|i| picture.draws[*i].flags == Draw::GLASS));
     let far = |i: usize| place_of(&picture.draws[i]).length();
     assert!(puffs.windows(2).all(|pair| far(pair[0]) >= far(pair[1]) - 1e-4));

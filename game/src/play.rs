@@ -128,12 +128,16 @@ fn driven(
     let curtain = Curtain::new(round.painter.letters(), begins_there && !is_test);
     let mut frames = Frames::new(monitors::of(kept.settings.present(), options).is_some(), curtain);
     if let Some((making, progress)) = track {
-        let name = options.track_number().map_or("", |number| options.tracks.name(number));
+        let number = options.track_number().unwrap_or(COMMON);
+        let name = options.tracks.name(number);
+        options.tracks.doubt(number, &kept.store);
         // The backend tells of each gamepad once, and that is now.
         let loaded = match frames.wait(backend, &mut devices, making, &progress, name)? {
             Some(built) => loading::load(backend, &mut devices, &mut frames, built, None, None)?,
             None => None,
         };
+        // Also if the player closes the window meanwhile, which is no fault of the track.
+        options.tracks.trust(number, &kept.store);
         let loaded = if loaded.is_some() && frames.finish(backend, &mut devices)? { loaded } else { None };
         let Some(loaded) = loaded else {
             return Ok(String::from("closed while loading"));

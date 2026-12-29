@@ -33,8 +33,9 @@ enum Origin {
 
 struct Entry {
     path: String,
-    /// For whoever chooses one.
+    /// For whoever chooses one. No two have the same: the picture while a track loads goes by it too.
     name: String,
+    about: String,
     origin: Origin,
 }
 
@@ -55,14 +56,15 @@ impl Tracks {
         for (number, track) in TRACKS.iter().enumerate() {
             if track.is_ready || has_all {
                 let (path, name) = (format!("{folder}/{}.track", track.file), String::from(track.name));
-                entries.push(Entry { path, name, origin: Origin::Shipped(number) });
+                entries.push(Entry { path, name, about: String::from(track.about), origin: Origin::Shipped(number) });
             }
         }
         let mut tracks = Tracks { entries, given: None, last: None, folder: String::new() };
         if let Some(path) = given {
             let known = tracks.entries.iter().position(|entry| entry.path == path);
             if known.is_none() {
-                tracks.entries.push(Entry { name: name_in(&path), path, origin: Origin::CommandLine });
+                let (name, about) = (tracks.free_name(&path), String::from("From the command line, for this run only."));
+                tracks.entries.push(Entry { path, name, about, origin: Origin::CommandLine });
             }
             tracks.given = Some(known.unwrap_or(tracks.entries.len() - 1));
         }
@@ -80,13 +82,23 @@ impl Tracks {
         self.folder = folder;
         for path in paths {
             // The command line may name one of them, on Windows with other separators.
-            match self.entries.iter_mut().find(|entry| slashed(&entry.path) == slashed(&path)) {
-                Some(known) => known.origin = Origin::Own,
-                None => self.entries.push(Entry { name: name_in(&path), path, origin: Origin::Own }),
+            let known = self.entries.iter().position(|entry| slashed(&entry.path) == slashed(&path));
+            let about = format!("One of your own tracks: {}", self.place_of(&path));
+            match known.and_then(|known| self.entries.get_mut(known)) {
+                Some(known) => (known.origin, known.about) = (Origin::Own, about),
+                None => self.entries.push(Entry { name: self.free_name(&path), path, about, origin: Origin::Own }),
             }
         }
         let last = std::fs::read_to_string(format!("{data}/{LAST_NAME}{}", LAST.ending)).unwrap_or_default();
         self.last = self.entries.iter().position(|entry| entry.origin == Origin::Own && self.place_of(&entry.path) == last.trim());
+    }
+
+    /// What the file calls its track, with a number if another one has that name already.
+    fn free_name(&self, path: &str) -> String {
+        let name = name_in(path);
+        let is_free = |name: &String| self.entries.iter().all(|entry| entry.name != *name);
+        let numbered = (2..).map(|number| format!("{name} {number}"));
+        std::iter::once(name.clone()).chain(numbered).find(is_free).unwrap_or(name)
     }
 
     /// Where one of the player's own is in their folder.
@@ -110,11 +122,7 @@ impl Tracks {
     }
 
     pub fn about(&self, number: usize) -> &str {
-        match self.entries.get(number).map(|entry| entry.origin) {
-            Some(Origin::Shipped(shipped)) => TRACKS[shipped].about,
-            Some(Origin::Own) => "One of your own tracks.",
-            Some(Origin::CommandLine) | None => "From the command line, for this run only.",
-        }
+        self.entries.get(number).map_or("", |entry| &entry.about)
     }
 
     /// The one that a server means by this name. Of two, it is the one that comes with the game.
@@ -145,11 +153,31 @@ impl Tracks {
             Origin::Own => self.place_of(&entry.path),
             Origin::CommandLine => return,
         };
-        // Who has no track of their own needs no file. If it can't be written, it's only about where the next time begins.
+        // Who has no track of their own needs no file.
         if self.entries.iter().any(|entry| entry.origin == Origin::Own) {
-            let _ = store.write(&LAST, LAST_NAME, format!("{last}\n").into_bytes());
+            keep_last(&last, store);
         }
     }
+
+    /// While the game begins on the player's own track of the last time, the next start doesn't count on it. So one that
+    /// ends the game while it loads does that only once.
+    pub fn doubt(&self, number: usize, store: &Store) {
+        if self.last == Some(number) {
+            keep_last("", store);
+        }
+    }
+
+    /// It has loaded after all.
+    pub fn trust(&self, number: usize, store: &Store) {
+        if self.last == Some(number) {
+            keep_last(&self.place_of(self.path(number)), store);
+        }
+    }
+}
+
+/// If it can't be written, it's only about where the next time begins.
+fn keep_last(last: &str, store: &Store) {
+    let _ = store.write(&LAST, LAST_NAME, format!("{last}\n").into_bytes());
 }
 
 /// Windows takes both separators.
@@ -179,11 +207,12 @@ fn find_in(folder: &str, depth: usize, found: &mut Vec<String>) {
 /// What the file calls its track, or else its own name. Whether the rest of it can be read turns out once it is chosen.
 fn name_in(path: &str) -> String {
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let mut lines = text.lines().map(str::trim).skip_while(|line| *line != "[track]").skip(1).take_while(|line| !line.starts_with('['));
-    let name = lines.find_map(|line| line.strip_prefix("name")?.trim_start().strip_prefix('=')).map_or("", str::trim);
+    let content = |line: &'_ str| -> String { String::from(line.split('#').next().unwrap_or("").trim()) };
+    let mut lines = text.lines().map(content).skip_while(|line| line != "[track]").skip(1).take_while(|line| !line.starts_with('['));
+    let name = lines.find_map(|line| Some(String::from(line.strip_prefix("name")?.trim_start().strip_prefix('=')?.trim()))).unwrap_or_default();
     let is_plain = |letter: char| letter == ' ' || letter.is_ascii_graphic() || "ÄÖÜäöüß".contains(letter);
     let is_good = !name.is_empty() && name.chars().count() <= LONGEST_NAME && name.chars().all(is_plain);
-    String::from(if is_good { name } else { stem(path) })
+    if is_good { name } else { String::from(stem(path)) }
 }
 
 /// Another track, by its number in `Tracks`, on its way.
@@ -317,7 +346,7 @@ mod tests {
     fn the_players_own_tracks_come_after_the_games() {
         let data = Data::new("list");
         assert!(data.tracks(None).count() == TRACKS.len());
-        data.write("tracks/mein-oel.track", "# A comment, name = No\n[track]\nname = Mein Öl\n[stands]\nname = No\n");
+        data.write("tracks/mein-oel.track", "# A comment, name = No\n[track] # This one\nname = Mein Öl # Yes\n[stands]\nname = No\n");
         data.write("tracks/mein-oel.gt3.line", "");
         data.write("tracks/friend/friend/loop.track", "[track]\nstart = 5\n[stands]\nname = No\n");
         data.write("tracks/a/b/c/deep.track", "");
@@ -333,8 +362,39 @@ mod tests {
         for path in [format!("{}/tracks/mein-oel.track", data.0), format!("{}\\tracks\\mein-oel.track", data.0)] {
             let tracks = data.tracks(Some(&path));
             assert!(tracks.count() == TRACKS.len() + 3 && tracks.first(&values(1)) == TRACKS.len());
-            assert!(tracks.about(TRACKS.len()) == "One of your own tracks." && tracks.path(TRACKS.len()) == path);
+            assert!(tracks.about(TRACKS.len()) == "One of your own tracks: mein-oel.track" && tracks.path(TRACKS.len()) == path);
         }
+    }
+
+    #[test]
+    fn no_two_tracks_have_the_same_name() {
+        let data = Data::new("same");
+        for file in ["a/loop", "b/loop"] {
+            data.write(&format!("tracks/{file}.track"), "[track]\nname = Rabenkamm\n");
+        }
+        let tracks = data.tracks(None);
+        let own = TRACKS.len();
+        assert!(tracks.name(1) == "Rabenkamm" && tracks.name(own) == "Rabenkamm 2" && tracks.name(own + 1) == "Rabenkamm 3");
+        assert!(tracks.about(own + 1) == "One of your own tracks: b/loop.track");
+    }
+
+    #[test]
+    fn a_track_that_ends_the_game_does_it_once() {
+        let data = Data::new("doubt");
+        let mut settings = Settings::new(Values::standard());
+        data.write("tracks/loop.track", "");
+        let own = TRACKS.len();
+        assert!(data.next(own, &mut settings) == "loop");
+        let began = |trusts: bool| {
+            let (tracks, store) = (data.tracks(None), Store::new(Some(data.0.clone())));
+            tracks.doubt(own, &store);
+            if trusts {
+                tracks.trust(own, &store);
+            }
+            assert!(store.finish(std::time::Duration::from_secs(10)));
+            data.tracks(None).first(&values(1))
+        };
+        assert!(began(true) == own && began(false) == 1);
     }
 
     #[test]

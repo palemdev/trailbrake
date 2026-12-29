@@ -264,7 +264,8 @@ typedef struct TbLineVertex {
 // What shows the things behind it, with at most one of these. It is drawn after all others, in the scene's order, so what
 // is further away has to come first. It isn't in anything's way, except that a ghost hides what comes after it.
 #define TB_DRAW_GHOST 16u     // as solid as the tint's alpha says. Ghosts in a row are one thing without insides.
-#define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, unless its material is TB_MATERIAL_NET
+#define TB_DRAW_GLASS 32u     // it has the look of TB_MATERIAL_GLASS, unless its material is TB_MATERIAL_NET,
+                              // or TB_MATERIAL_PLAIN: then it is shade, and darkens by what it doesn't see of the sky
 #define TB_DRAW_MAP_CABIN 64u // [3]
 #define TB_DRAW_SEE_THROUGH (TB_DRAW_GHOST | TB_DRAW_GLASS)
 // It has the holes of a sheet, and its colours times its own. `place` of a vertex goes from (0, 0) at the sheet's top left

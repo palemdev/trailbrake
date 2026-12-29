@@ -201,9 +201,9 @@ impl Painter {
         &self.track
     }
 
-    /// The track's picture, and points of its centreline for the map. Without any, there is a plane and no map.
-    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, outline: Vec<Vec3>) {
-        self.posts = scenery::posts(&track);
+    /// The track's picture, the cameras beside it, and points of its centreline for the map. Without any, there is a plane and no map.
+    pub fn show_track(&mut self, track: Track, scenery: Vec<Placed>, woods: Woods, posts: Vec<Post>, outline: Vec<Vec3>) {
+        self.posts = posts;
         self.track = Some(track);
         self.scenery = scenery;
         self.woods = woods;

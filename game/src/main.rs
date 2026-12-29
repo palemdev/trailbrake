@@ -67,8 +67,8 @@ fn own_folder() -> Option<String> {
 fn started(mut options: Options, began: Instant) -> Result<(), String> {
     let report = match &options.task {
         Task::Play => play_with(&mut options, began)?,
-        Task::Measure => measure::measure(&options, standard_car(&options)?, track_of(&options)?)?,
-        Task::Looks(folder) => looks::draw_all(&options, standard_car(&options)?, track_of(&options)?, folder)?,
+        Task::Measure => measure::measure(&options, standard_car(&options)?, track_of(&options)?.map(|(making, _)| making))?,
+        Task::Looks(folder) => looks::draw_all(&options, standard_car(&options)?, track_of(&options)?.map(|(making, _)| making), folder)?,
     };
     say(&report);
     Ok(())
@@ -85,7 +85,7 @@ fn play_with(options: &mut Options, began: Instant) -> Result<String, String> {
 }
 
 /// The track to begin with. If the one of the settings can't be read, that is no reason not to drive.
-fn first_track(options: &mut Options, opened: &mut Opened) -> Result<Option<files::Making<files::Built>>, String> {
+fn first_track(options: &mut Options, opened: &mut Opened) -> Result<Option<loading::Begun>, String> {
     if options.track.is_none() {
         return Ok(None);
     }
@@ -103,7 +103,7 @@ fn first_track(options: &mut Options, opened: &mut Opened) -> Result<Option<file
     }
 }
 
-fn track_of(options: &Options) -> Result<Option<files::Making<files::Built>>, String> {
+fn track_of(options: &Options) -> Result<Option<loading::Begun>, String> {
     match &options.track {
         Some(path) => Ok(Some(loading::start(path, &options.images)?)),
         None => Ok(None),

@@ -98,6 +98,7 @@ RULES = [
     ("game/hud", ("game/canvas", "types", *LOWEST)),
     ("game/caption", ("game/canvas", "types", *LOWEST)),
     ("game/menu", ("game/canvas", "types", *LOWEST)),
+    ("game/curtain", ("game/canvas", "types", *LOWEST)),
     # What the game and the player's AI agent write for each other. The agent's program has it too, so it knows no session.
     ("game/coach", ("game/store", "sim/car_file", "text")),
     # What a setup may change is in the car's file. It has a page, and files of the player's.

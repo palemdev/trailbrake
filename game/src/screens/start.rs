@@ -64,6 +64,21 @@ impl Start {
         }
         answer(wanted, game)
     }
+
+    pub(super) fn page(&self, game: &Game) -> Page {
+        let mut page = page(game);
+        let wanted = match self.put_off {
+            Some(Answer::Go) => Some(DRIVE),
+            Some(Answer::Chosen(item)) => Some(item),
+            _ => None,
+        };
+        if let (Some(wanted), Some((track, _))) = (wanted, game.coming_track()) {
+            for item in page.items.iter_mut().filter(|item| item.id == wanted) {
+                item.label = format!("{}, as soon as the {track} is there", item.label);
+            }
+        }
+        page
+    }
 }
 
 /// The button for an exercise of the player's AI agent, if there is one, and all that the agent says of it.
@@ -102,7 +117,7 @@ fn track(game: &Game) -> Option<Item> {
     Some(Item::new(TRACK, "Track", Kind::Choice { options, at }).with_help(tracks.about(at)))
 }
 
-pub(super) fn page(game: &Game) -> Page {
+fn page(game: &Game) -> Page {
     let mut items = vec![car(game), livery(game)];
     items.extend(track(game));
     items.push(settings::hour_item(HOUR, &game.settings));

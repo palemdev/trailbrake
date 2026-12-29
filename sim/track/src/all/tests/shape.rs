@@ -143,7 +143,8 @@ fn behind_the_raised_edge_of_a_steep_bend_the_ground_stays_up() {
 
 #[test]
 fn a_bend_that_leans_a_little_leaves_the_land_as_it_is() {
-    let (level, little, steep) = (leaning(0.0), leaning(0.11), leaning(0.26));
+    // A little more than Kessel, the steepest bend of the game's own tracks.
+    let (level, little, steep) = (leaning(0.0), leaning(0.125), leaning(0.26));
     let height = |track: &Track, distance: f64| track.ground(beside(&level, distance, -35.0), &mut Segment::UNKNOWN.clone()).point.z;
     for distance in [180.0, 230.0, 280.0, 330.0] {
         assert!(is_near(height(&level, distance), height(&little, distance), 1e-9));

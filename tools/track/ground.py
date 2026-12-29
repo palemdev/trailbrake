@@ -11,9 +11,9 @@ CELL, MARGIN, MOST_CELLS = 16.0, 260.0, 200.0
 RUN, USED = 15.0, 0.85
 # Between the places whose heights make the land.
 SAMPLE = 8.0
-# From the first lean on, the land knows of the edges, and beyond the second one as well as of the road. It has their heights
-# so far beside the asphalt, in m.
-BANKED = math.sin(math.radians(7)), math.sin(math.radians(10))
+# From the first lean on, the land knows of the edges, and beyond the second one they count as much as the road's middle. It
+# has their heights so far beside the asphalt, in m.
+BANKED = math.sin(math.radians(7.5)), math.sin(math.radians(10))
 BESIDE = 7.0, 19.0, 31.0
 # The road's slope goes on beside it and gets level after so many m: slowly behind the raised edge, where a car would take off
 # otherwise, and soon behind the lower one.

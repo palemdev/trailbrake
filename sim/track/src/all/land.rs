@@ -8,9 +8,11 @@ const CELL: f64 = 16.0;
 /// The land is level beyond this far outside the track's bounds, in m.
 const MARGIN: f64 = 260.0;
 const MOST_CELLS: f64 = 200.0;
-/// The sines of 7 and 10 degrees. Where a road leans by more than the first, the land knows of its edges, and beyond the
-/// second as well as of its middle. Otherwise the ground would fall away behind a raised edge like behind a ramp.
-const BANKED: (f64, f64) = (0.121_869_343, 0.173_648_178);
+/// The sines of 7.5 and 10 degrees. Where a road leans by more than the first, the land knows of its edges too. Otherwise the
+/// ground would fall away behind a raised edge like behind a ramp. Beyond the second they count as much as its middle, but
+/// beside the road, where they are nearer, they outweigh it soon after the first. None of the game's own tracks leans so
+/// much: the steepest is Kessel, with 7 degrees.
+const BANKED: (f64, f64) = (0.130_526_192, 0.173_648_178);
 /// How far beside the asphalt the land has heights of its own there, in m.
 const BESIDE: [f64; 3] = [7.0, 19.0, 31.0];
 /// The road's slope goes on beside it and gets level after so many m: slowly behind the raised edge, where a car would take

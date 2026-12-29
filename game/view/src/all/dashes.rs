@@ -40,7 +40,7 @@ pub(super) fn shape() -> Shape {
     builder.finish()
 }
 
-/// They are see-through, so they come after all that is solid.
+/// They are see-through, and a ghost car must not follow them directly.
 pub(super) fn draws(draws: &mut Vec<Draw>, mesh: Mesh, dashes: &[Dash], eye: Vec3) {
     for dash in dashes {
         let heat = math::clamp(dash.heat, 0.0, 2.0);

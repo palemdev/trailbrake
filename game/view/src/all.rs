@@ -577,6 +577,9 @@ impl Viewer {
         } else {
             self.scenery_draws(&mut draws, views, Some(shadows));
         }
+        // The backend draws ghosts in a row as one, of which only the nearest shows. With the sky between them, one sees the
+        // line through a ghost car.
+        dashes::draws(&mut draws, self.world.dash, &self.dashes, eye.position);
         self.far_draws(&mut draws, eye.position);
         self.see_through_draws(&mut draws, pose, others, eye.position);
         draws
@@ -600,9 +603,8 @@ impl Viewer {
         draws.push(Draw::new(self.world.sky, place::matrix(&still(math::ZERO)), WHITE));
     }
 
-    /// The racing line, the ghost, the windscreens and whoever one sees through. The nearer one has to come last.
+    /// The ghost, the windscreens and whoever one sees through. The nearer one has to come last.
     fn see_through_draws(&self, draws: &mut Vec<Draw>, pose: &Pose, others: &[Standing], eye: Vec3) {
-        dashes::draws(draws, self.world.dash, &self.dashes, eye);
         let own = (pose.body.position - eye).length();
         // They go from the furthest to the nearest.
         let nearer = others.iter().position(|other| other.distance < own).unwrap_or(others.len());

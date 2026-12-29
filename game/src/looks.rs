@@ -9,7 +9,7 @@ use crate::options::Options;
 use crate::painter::{graphics, turn_to, Painter};
 use crate::picture;
 use crate::stage::{Set, Stage};
-use content::guide::{dashes_of, line_of_car, Amount};
+use content::guide::{dashes_of, line_of_car, Amount, Line};
 use hud::{Race, Rival};
 use math::{vec3, Quat, Vec3, LEFT};
 use session::OtherCar;
@@ -18,7 +18,8 @@ use sim::Observer;
 use tb_backend::Backend;
 use scenery::post_for;
 use tb_types::{ControlInput, Graphics, Lap, LapTime, LapTimes, Plane, Quality, Road, Snapshot, TrackPoint};
-use view::{Angle, Ghost, Shot, Tripod};
+use track::Track;
+use view::{Angle, Dash, Ghost, Shot, Tripod};
 
 const SIZE: (u32, u32) = (640, 360);
 /// Of the picture for three monitors.
@@ -413,14 +414,7 @@ pub fn draw_all(
             has_track = true;
         }
         let latest = set_up(&mut stage.set, &mut stage.backend, &mut stage.painter, view)?;
-        if let (true, None, Some(path)) = (view.has_line, &line, &options.track) {
-            line = line_of_car(garage.path(options.first_car(&Values::standard())), path, stage.set.track.clone());
-        }
-        let place = view.place.filter(|_| view.has_line);
-        stage.set.dashes = match (&line, place) {
-            (Some(line), Some(place)) => dashes_of(line, line.pace_for(Some(0.0)), (place.distance, view.speed), Amount::Whole),
-            _ => Vec::new(),
-        };
+        stage.set.dashes = dashes_in(view, &mut line, options, &stage.set.track);
         stage.painter.hour = options.hour.unwrap_or(view.hour);
         stage.set.resize(if view.has_three_monitors { WIDE } else { size });
         let is_close = matches!(view.camera, Eye::Display);
@@ -430,6 +424,16 @@ pub fn draw_all(
     }
     let errors = stage.close()?;
     Ok(format!("{} pictures in {folder}\nvalidation errors: {errors}", views.len()))
+}
+
+/// The racing line in this view. `line` is read for the first one that has it.
+pub fn dashes_in(view: &View, line: &mut Option<Line>, options: &Options, track: &Track) -> Vec<Dash> {
+    let (true, Some(place), Some(path)) = (view.has_line, view.place, &options.track) else { return Vec::new() };
+    if line.is_none() {
+        *line = line_of_car(options.garage.path(options.first_car(&Values::standard())), path, track.clone());
+    }
+    let Some(line) = line else { return Vec::new() };
+    dashes_of(line, line.pace_for(Some(0.0)), (place.distance, view.speed), Amount::Whole)
 }
 
 /// Turns the camera to the view, and gives the car for it.

@@ -191,9 +191,9 @@ And the start screen has one line at the top with the next thing: a corner, a gh
 | A part never ends, or comes twice | Unit tests of `game/firstdrive`: always failing, always quick, leaving at every point |
 | A corner of the set can't be begun after a change of physics, track or drivers | One run of the set without a window, as the agent's plans are checked. I expect about 2 s. |
 | A ghost of the ladder isn't valid, or isn't quicker than the one before | The same program, for one track and car in `ci.sh`, and for all of them before a release. All 81 laps took 26 s here, six at a time. |
-| The line leads off the road, floats above it, or brakes after the corner | Unit tests of `game/roadline`, over all nine files and paces: each dash on the asphalt and close to it, the colour for a car that is slow enough, has to brake or is far too fast, and the pace of the right ghost. I expect about 1 s. |
+| The line leads off the road, floats above it, or brakes after the corner | Unit tests of `game/roadline`, over the roadster's three files and all nine paces: each dash on the asphalt and close to it, the colour for a car that is slow enough, has to brake or is far too fast, and the pace of the right ghost. I expect about 1 s. |
 | The rubber lies beside the line again | A unit test in `game/scenery`: the rubber is where the scene says that cars drive, and nowhere else. That the scene gets the roadster's line shows in nearly all pictures of `tools/looks`. |
-| The line can't be seen, or shows while it's off | One more picture in `tools/looks`, in the shade. The others have it off, so none of them may change. |
+| The line can't be seen, or shows while it's off | One more picture in `tools/looks`, before the hairpin. The others have it off, so none of them may change. |
 | It opens for somebody who has driven before, or doesn't for somebody new | One run in `game/check.sh` with an empty folder, and one with a lap in it. With `--fast`, I expect under 5 s. |
 | Scripts and tests get stuck on the new page | The checks that are there. With `--script`, `--go` or `--demo` it never shows. |
 

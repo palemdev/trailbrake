@@ -3,7 +3,7 @@
 use crate::files::{making, Making};
 use crate::racing::{is_practised, read_circuit};
 use driver::Limits;
-use roadline::Line;
+pub use roadline::Line;
 use std::sync::Arc;
 use track::Track;
 use view::Dash;
@@ -29,9 +29,6 @@ pub struct Guide {
     coming: Option<Making<Option<Line>>>,
     /// `None` for a car or a track that nobody has practised with.
     line: Option<Line>,
-    pace: usize,
-    /// The epoch and the number of the lap that the pace is for.
-    lap: Option<(u64, u64)>,
 }
 
 impl Guide {
@@ -45,19 +42,14 @@ impl Guide {
         self.coming = Some(making(move || line_of_car(&car_path, &path, track)));
     }
 
-    /// Where the car is on its way: its epoch, the laps before this one, the distance along the track in m, and its speed in m/s. `goal` is the time
-    /// in s of the lap that the player drives against, and is asked for only when a lap begins.
-    pub fn dashes(&mut self, amount: Amount, (epoch, laps): (u64, u64), (distance, speed): (f64, f64), goal: impl FnOnce() -> Option<f64>) -> Vec<Dash> {
+    /// `place` is the car's distance along the track in m, and its speed in m/s. `goal` is the time in s of the lap that the
+    /// player drives against.
+    pub fn dashes(&mut self, amount: Amount, place: (f64, f64), goal: Option<f64>) -> Vec<Dash> {
         if self.coming.as_ref().is_some_and(|coming| coming.is_done()) {
             self.line = self.coming.take().and_then(|made| made.take().ok()).flatten();
-            self.lap = None;
         }
         let Some(line) = self.line.as_ref().filter(|_| amount != Amount::Off) else { return Vec::new() };
-        if self.lap != Some((epoch, laps)) {
-            self.lap = Some((epoch, laps));
-            self.pace = line.pace_for(goal());
-        }
-        dashes_of(line, self.pace, (distance, speed), amount)
+        dashes_of(line, line.pace_for(goal), place, amount)
     }
 }
 

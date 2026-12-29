@@ -21,6 +21,9 @@ fn dashes_lie_on_the_road_before_all_else_that_one_sees_through() {
     assert!(seen[0].tint[0] < seen[0].tint[1] && seen[1].tint[0] > 2.0 * seen[1].tint[1]);
     let first = picture.draws.iter().position(|draw| draw.flags & (Draw::GHOST | Draw::GLASS) != 0);
     assert!(first == picture.draws.iter().position(|draw| draw.mesh == WORLD.dash));
+    // Or else a ghost car on the line would hide the dashes behind it.
+    let last = picture.draws.iter().rposition(|draw| draw.mesh == WORLD.dash).unwrap();
+    assert!(picture.draws[last + 1].flags & (Draw::GHOST | Draw::GLASS) == 0);
     assert!(!picture.mirror_draws.iter().any(|draw| draw.mesh == WORLD.dash));
     viewer.set_dashes(Vec::new());
     assert!(!look(&mut viewer, &snapshot, FRAME).draws.iter().any(|draw| draw.mesh == WORLD.dash));

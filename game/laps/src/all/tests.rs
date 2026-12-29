@@ -349,6 +349,33 @@ fn a_reset_leaves_the_ghost_until_the_next_lap_begins() {
     assert!(shown.gap.is_some() && near(shown.ghost.unwrap().0.place.unwrap().distance, 100.0, 0.05));
 }
 
+/// The racing line goes by it.
+#[test]
+fn the_time_to_beat_stays_for_a_whole_lap() {
+    let mut drive = Drive::new();
+    let beaten = |drive: &Drive| drive.laps.time_to_beat(drive.latest.epoch);
+    drive.go(1.5 * LENGTH, 40.0);
+    let first = beaten(&drive);
+    assert!(is_lap(first, 15_000));
+    drive.go(2.0 * LENGTH - 1.0, 60.0);
+    assert!(beaten(&drive) == first);
+    drive.go(2.1 * LENGTH, 60.0);
+    let second = beaten(&drive);
+    assert!(second < first);
+    // The files are read only after the first look. Until the line their best lap counts at once, and it stays from there on.
+    let mut next = Drive::new();
+    next.look(1.0);
+    assert!(beaten(&next).is_none());
+    next.laps.tables = std::mem::take(&mut drive.laps.tables);
+    next.go(-10.0, 40.0);
+    assert!(beaten(&next) == second);
+    next.go(10.0, 40.0);
+    assert!(beaten(&next) == second);
+    next.laps.tables.clear();
+    next.go(100.0, 40.0);
+    assert!(beaten(&next) == second);
+}
+
 /// The clock stays on such a lap, but it won't get a time.
 #[test]
 fn a_cut_across_the_infield_has_a_ghost_and_no_gap() {

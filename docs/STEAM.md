@@ -138,13 +138,13 @@ Sizes from Valve's pages for the [store](https://partner.steamgames.com/doc/stor
 
 ## 5. The game under Steam
 
-**Before strangers get it.** No wheel has been tried yet, and most of Windows is open in [WINDOWS.md](WINDOWS.md):
+**Before strangers get it.** Wheels were tested with direct drive only, and most of Windows is open in [WINDOWS.md](WINDOWS.md):
 
 | Test | Why |
 |---|---|
 | Windows on a real screen: gamepad, rumble, sound, fullscreen, Alt+Tab, display scaling | Never tried there |
 | An AMD and an Intel graphics card | Only NVIDIA has been tried on Windows |
-| A real steering wheel, after [WHEEL-TEST.md](WHEEL-TEST.md) | People on Steam will connect one, whatever the page says |
+| Other steering wheels, after [WHEEL-TEST.md](WHEEL-TEST.md) | People on Steam will connect all kinds |
 | A race of several people on a server | So far only scripted players |
 
 **Once the app exists,** on its private branch:

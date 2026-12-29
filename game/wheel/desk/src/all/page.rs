@@ -51,7 +51,7 @@ const DONE: Id = 17;
 const BUTTONS: Id = 100;
 const MENU_BUTTONS: Id = 200;
 
-const TESTED: &str = "Tested with direct drive. Tell us how your wheel feels.";
+const TESTED: &str = "We tested the game with direct drive. Tell us how your wheel feels.";
 
 fn half_turn(place: usize) -> f64 {
     (0.5 * TURNS[place.min(TURNS.len() - 1)] as f64).to_radians()

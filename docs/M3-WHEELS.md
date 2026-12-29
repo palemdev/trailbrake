@@ -360,7 +360,7 @@ New tests and rides are for 17 of the 22 bugs that mattered. **Not covered yet:*
 - whether DirectInput on Windows gives a motor to a game in a window, and takes it back when the game loses the focus or crashes
 - whether real pedals and wheels are told apart, and whether the words of the page are clear
 
-Until somebody has done this, the wheel is marked **experimental** in the game and on itch.io, and there is no force until the player has gone through the setup. Since the test with direct drive, the website and itch.io no longer say so, by the owner's wish of 2026-12-29. The game's own text follows with a later release.
+Until somebody had done this, the wheel was marked **experimental** in the game and on itch.io, and there is no force until the player has gone through the setup. Since the test with direct drive, the website and itch.io no longer say so, by the owner's wish of 2026-12-29. The game's own text changed the same day, and reaches players with the next release.
 
 ## 7. Risks
 

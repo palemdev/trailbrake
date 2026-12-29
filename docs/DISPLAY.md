@@ -1,6 +1,6 @@
 # The display as the player wants it: size, parts and places
 
-Status: a plan of 2026-12-28. The owner asked for it and has decided the questions of section 6 on the same day. Part 1 is built on the branch `display-layout` since 2026-12-29 and waits for the owner's drive.
+Status: a plan of 2026-12-28. The owner asked for it and has decided the questions of section 6 on the same day. Part 1 is built on the branch `display-layout` since 2026-12-29 and the owner approved it after a drive on the same day. The review, the full checks and the merge follow.
 
 ## Overview
 

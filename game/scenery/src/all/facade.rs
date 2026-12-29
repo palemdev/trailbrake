@@ -1,29 +1,18 @@
 //! What one sees of a house: its walls and its roof, and the windows, doors, beams and signs that lie on them.
 
 use super::build::Builder;
+use super::taste::Taste;
 use super::town::{House, Style};
 use math::{UP, Vec3, blend};
 use tb_types::{Finish, Material};
 
-const PLASTERS: [[f64; 3]; 9] = [
-    [0.68, 0.63, 0.52],
-    [0.70, 0.52, 0.27],
-    [0.56, 0.25, 0.16],
-    [0.38, 0.47, 0.45],
-    [0.73, 0.70, 0.64],
-    [0.62, 0.43, 0.32],
-    [0.33, 0.41, 0.52],
-    [0.60, 0.57, 0.38],
-    [0.48, 0.19, 0.13],
-];
-const BRICKS: [[f64; 3]; 4] = [[0.270, 0.098, 0.062], [0.215, 0.078, 0.052], [0.330, 0.140, 0.085], [0.180, 0.085, 0.065]];
 const SHEETS: [[f64; 3]; 4] = [[0.30, 0.34, 0.37], [0.13, 0.23, 0.31], [0.42, 0.41, 0.38], [0.23, 0.10, 0.08]];
-const TILES: [[f64; 3]; 4] = [[0.255, 0.085, 0.046], [0.200, 0.072, 0.044], [0.290, 0.120, 0.068], [0.070, 0.072, 0.080]];
 const PANE: Finish = Finish::new(Material::Glass, [0.028, 0.036, 0.044]);
 const FRAME: Finish = Finish::new(Material::Plain, [0.74, 0.73, 0.69]);
 const TRIM: Finish = Finish::new(Material::Concrete, [0.50, 0.47, 0.41]);
 const PLINTH: Finish = Finish::new(Material::Concrete, [0.23, 0.22, 0.205]);
 const WOOD: Finish = Finish::new(Material::Plain, [0.095, 0.060, 0.040]);
+const CHIMNEY: Finish = Finish::new(Material::Concrete, [0.215, 0.078, 0.052]);
 const DOORS: [[f64; 3]; 4] = [[0.045, 0.110, 0.075], [0.125, 0.040, 0.030], [0.030, 0.065, 0.125], [0.110, 0.066, 0.036]];
 /// Of old beams, of iron, and of what grows in the boxes under windows.
 const TIMBER: Finish = Finish::new(Material::Plain, [0.085, 0.052, 0.034]);
@@ -37,20 +26,27 @@ fn pick(colours: &[[f64; 3]], dice: f64) -> [f64; 3] {
     colours[((dice * colours.len() as f64) as usize).min(colours.len() - 1)]
 }
 
+/// How much of a house one sees.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Detail {
+    Whole,
+    /// It stands behind another row, so its windows are plain and nothing else lies on its walls.
+    Little,
+}
+
 /// `free` is from how high up one sees the left side and the right one.
-pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_timbered]: [bool; 2], free: [f64; 2], dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
+pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_timbered]: [bool; 2], free: [f64; 2], (taste, detail): (&Taste, Detail), dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
     let shade = 0.85 + 0.25 * dice(10);
     let coat = match style {
-        // White or yellowish between the beams.
-        Style::Town if is_timbered => Finish::new(Material::Plain, PLASTERS[if dice(12) < 0.6 { 4 } else { 0 }]),
-        Style::Town if dice(11) < 0.8 => Finish::new(Material::Plain, pick(&PLASTERS, dice(12))),
+        Style::Town if is_timbered => Finish::new(Material::Plain, pick(taste.between, dice(12))),
+        Style::Town if dice(11) < taste.plastered => Finish::new(Material::Plain, pick(taste.plasters, dice(12))),
         Style::Hall if dice(11) < 0.6 => Finish::new(Material::Steel, pick(&SHEETS, dice(12))),
-        _ => Finish::new(Material::Concrete, pick(&BRICKS, dice(12))),
+        _ => Finish::new(Material::Concrete, pick(taste.bricks, dice(12))),
     }
     .times(shade);
     let tiles = match style {
         Style::Hall => Finish::new(Material::Steel, [0.20, 0.205, 0.21]),
-        _ => Finish::new(Material::Plain, pick(&TILES, dice(13))),
+        _ => Finish::new(Material::Plain, pick(taste.tiles, dice(13))),
     };
     let at = |across: f64, up: f64, back: f64| house.at(across, up, back);
     let (half, depth, high, ridge) = (house.half, house.depth, house.high, house.high + house.roof);
@@ -72,7 +68,7 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
     // The roof hangs over by `HANG`, but not into the neighbour.
     const HANG: f64 = 0.35;
     // Steps of brick or plaster hide the roof's front.
-    let is_stepped = is_gabled && !is_timbered && style != Style::Hall && dice(14) < 0.42;
+    let is_stepped = is_gabled && !is_timbered && style != Style::Hall && dice(14) < taste.stepped;
     if is_gabled {
         walls.face(&[at(-half, high, 0.0), at(half, high, 0.0), at(0.0, ridge, 0.0)], coat);
         walls.face(&[at(half, high, depth), at(-half, high, depth), at(0.0, ridge, depth)], coat);
@@ -112,10 +108,14 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
         let across = half * (0.35 + 0.3 * dice(16)) * if dice(17) < 0.5 { -1.0 } else { 1.0 };
         let back = depth * (0.3 + 0.4 * dice(18));
         let up = if is_gabled { ridge - house.roof * across.abs() / half } else { ridge - house.roof * (2.0 * back / depth - 1.0).abs() };
-        walls.block(at(across, up - 0.5, back), house.right * 0.35, house.out * 0.3, 2.0, Finish::new(Material::Concrete, BRICKS[1]));
+        walls.block(at(across, up - 0.5, back), house.right * 0.35, house.out * 0.3, 2.0, CHIMNEY);
     }
-    let look = Look::of(style, coat, is_timbered, dice);
-    front(house, style, floors, [is_gabled, is_stepped], &look, dice, details);
+    if detail == Detail::Little {
+        plain_windows(house, style, floors, is_timbered, details);
+        return;
+    }
+    let look = Look::of(style, coat, is_timbered, taste, dice);
+    front(house, style, floors, [is_gabled, is_stepped], &look, taste, dice, details);
     // Where a row ends or has a gap, or the neighbour is lower, one sees the sides.
     for (side, free) in [(-1.0, free[0]), (1.0, free[1])] {
         let on = |along: f64, up: f64, out: f64| at(side * (half + out), up, 0.5 * depth + side * along);
@@ -128,6 +128,28 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
             let across = -(2.0 * (i as f64 + 0.5) / count as f64 - 1.0) * half;
             let up = 1.4 + floor as f64 * style.storey();
             window(&|x, y, out| at(across - x, up + y, depth + out), 0.5, 1.3, details);
+        }
+    }
+}
+
+/// Those of a house that one sees only between or above others, on its front and its back.
+fn plain_windows(house: &House, style: Style, floors: usize, is_timbered: bool, details: &mut Builder) {
+    if style == Style::Hall {
+        return;
+    }
+    let count = ((2.0 * house.half - 0.8) / 2.3).max(1.0) as usize;
+    for side in [1.0, -1.0] {
+        let on = |across: f64, up: f64, out: f64| house.at(side * across, up, if side > 0.0 { -out } else { house.depth + out });
+        for floor in 0..floors {
+            let foot = 0.5 + floor as f64 * style.storey();
+            for i in 0..count {
+                let across = (2.0 * (i as f64 + 0.5) / count as f64 - 1.0) * (house.half - 0.3);
+                sheet(&on, [across - 0.52, foot + 0.85, across + 0.52, foot + 2.25], 0.03, FRAME, details);
+                sheet(&on, [across - 0.44, foot + 0.93, across + 0.44, foot + 2.17], 0.06, PANE, details);
+            }
+            if is_timbered && floor > 0 {
+                sheet(&on, [-house.half, foot - 0.12, house.half, foot + 0.12], 0.024, TIMBER, details);
+            }
         }
     }
 }
@@ -206,18 +228,18 @@ impl Look {
         if self.shutter.is_some() { 0.95 } else if self.surround.is_some() { 0.7 } else { 0.55 }
     }
 
-    fn of(style: Style, coat: Finish, is_timbered: bool, dice: &impl Fn(u64) -> f64) -> Look {
+    fn of(style: Style, coat: Finish, is_timbered: bool, taste: &Taste, dice: &impl Fn(u64) -> f64) -> Look {
         let is_town = style == Style::Town;
         // Of dark stone, or the wall's own colour, but darker.
         let plinth = if is_town && dice(31) < 0.5 { coat.times(0.42) } else { PLINTH };
         let shutter = Finish::new(Material::Plain, pick(&DOORS, dice(24))).times(1.5);
-        let has_shutters = !is_timbered && dice(23) < match style { Style::Town => 0.55, Style::Warehouse => 0.4, Style::Hall => 0.0 };
+        let has_shutters = !is_timbered && dice(23) < match style { Style::Town => taste.shutters, Style::Warehouse => 0.4 * taste.shutters / 0.55, Style::Hall => 0.0 };
         Look {
             plinth: plinth.seeing(0.6),
             foot: if is_town { blend(0.55, 0.95, dice(32)) } else { 0.8 },
             shutter: if has_shutters { Some(shutter) } else { None },
             surround: if is_town && !is_timbered && !has_shutters && dice(33) < 0.7 { Some(if dice(34) < 0.5 { TRIM } else { coat.times(0.55) }) } else { None },
-            flowers: if is_town && dice(35) < 0.3 { Some(Finish::new(Material::Plain, pick(&FLOWERS, dice(36)))) } else { None },
+            flowers: if is_town && dice(35) < taste.flowers { Some(Finish::new(Material::Plain, pick(&FLOWERS, dice(36)))) } else { None },
             band: if style == Style::Warehouse && dice(37) < 0.65 { Some(coat.times(if dice(38) < 0.5 { 1.7 } else { 0.55 })) } else { None },
             is_timbered,
         }
@@ -317,7 +339,7 @@ fn flank(on: &impl Fn(f64, f64, f64) -> Vec3, half: f64, house: &House, style: S
 }
 
 /// What lies on the side to the street.
-fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [bool; 2], look: &Look, dice: &impl Fn(u64) -> f64, details: &mut Builder) {
+fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [bool; 2], look: &Look, taste: &Taste, dice: &impl Fn(u64) -> f64, details: &mut Builder) {
     let half = house.half;
     let on = |across: f64, up: f64, out: f64| house.at(across, up, -out);
     let mut sheet = |left: f64, low: f64, right: f64, top: f64, out: f64, finish: Finish| {
@@ -343,7 +365,7 @@ fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [b
     let count = (((2.0 * half - 0.8) / if is_old { 2.3 } else { 2.05 }) as usize).max(2);
     let middle = |i: usize| (2.0 * (i as f64 + 0.5) / count as f64 - 1.0) * (half - 0.3);
     let entry = if is_old { count / 2 } else { (dice(21) * count as f64) as usize % count };
-    let has_shop = !is_old && dice(22) < 0.4;
+    let has_shop = !is_old && dice(22) < taste.shops;
     let has_awning = has_shop && dice(26) < 0.7;
     let shutter = Finish::new(Material::Plain, pick(&DOORS, dice(24))).times(1.5);
     // Shades of the street's far side make the ground floor darker than the others.

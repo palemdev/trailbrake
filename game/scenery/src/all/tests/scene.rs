@@ -60,6 +60,12 @@ columns = from, to, side, offset, depth, floors, style
 100, 240, -1, 6, 11, 3, 1
 640, 720, -1, 6, 16, 4, 2
 640, 700, 1, 6, 20, 1, 3
+[quarters]
+columns = from, to, side, kind
+100, 180, -1, 5
+[lanes]
+columns = at, side, wide, deep
+200, -1, 8, 30
 [landmarks]
 columns = x, y, turn, size, kind
 140, -90, 10, 1, 1
@@ -137,6 +143,8 @@ fn land_that_cannot_be_is_told_with_its_line() {
         ("trees", "from, to, side, offset, depth, density", "0, 100, 1, 20, 40, 0.1", &["-1", "901", "0", "1", "501", "1.1"]),
         ("chapels", "at, side, offset, turn, size", "10, 1, 90, 90, 1.5", &["901", "2", "9", "361", "3.1"]),
         ("houses", "from, to, side, offset, depth, floors, style", "0, 100, 1, 5, 11, 3, 1", &["-1", "901", "0", "2", "41", "1.5", "4"]),
+        ("quarters", "from, to, side, kind", "0, 100, 1, 8", &["-1", "901", "0", "9"]),
+        ("lanes", "at, side, wide, deep", "10, 1, 8, 40", &["901", "0", "2", "9"]),
         ("landmarks", "x, y, turn, size, kind", "10, 20, 90, 1, 7", &["5001", "-5001", "361", "0.2", "8"]),
         ("lamps", "from, to, side, step", "0, 100, 1, 30", &["-1", "901", "0", "7"]),
         ("shores", "x, y, out", "0, -40, -90", &["5001", "-5001", "361"]),
@@ -238,13 +246,14 @@ fn houses_stand_clear_of_roads_and_the_sea() {
     }
     // Each row has some, and no more are left out than when the town was drawn and looked at.
     let lots = town::lots(&track.parts(), &scene);
-    assert!((0..scene.houses.len()).all(|row| lots.iter().any(|lot| lot.row == row)));
-    assert!(lots.len() > 1140 && count > 600_000);
+    assert!((0..scene.houses.len() + scene.lanes.len()).all(|row| lots.iter().any(|lot| lot.row == row)));
+    assert!(lots.len() > 980 && count > 700_000, "{} houses, {count} corners", lots.len());
     // Nothing cuts into anything else by more than neighbours in a bend may, and no tree grows through a roof.
     let plots = plots::all(&track.parts(), &scene);
     for (i, plot) in plots.iter().enumerate() {
         assert!(plots[..i].iter().all(|other| plot.overlap(other) < 0.4));
     }
+    assert!(town::square_trees(&track.parts(), &scene, &plots).len() >= 10);
     let trees = crate::all::trees::grown(&track.parts(), &scene);
     assert!(trees.len() > 1000 && trees.iter().all(|tree| plots::is_free(&plots, tree.foot.x, tree.foot.y, 2.9)));
     // The cathedral's oaks are larger. Those without room are left out, but not all of them.

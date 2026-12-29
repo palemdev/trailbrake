@@ -92,6 +92,8 @@ Each one ends in a test version. The owner can stop after any of them, and the t
 | **4. Street** | Trees in rows, stalls, bunting, huts, boats, balconies with flowers | Medium | Small |
 | **5. Lit windows,** only on the owner's word | About one window in four shines warm at night. Step 5 of the plan for day and night has them too. | High at night, none by day | Small |
 
+- **Step 1, as built** on 2026-12-29: `[quarters]` gives a stretch one of eight looks from `game/scenery/src/all/taste.rs`, and `[lanes]` keeps seven gaps open in all rows, with houses on both sides and at the end. The two wide ones in the town are squares with beeches. Cottages, painted warehouses and houses by the sea have gardens and yards between them. The shipyard has a hall where a third brick row was, and the Promenade lost its brick already, with today's town houses in white and pastel. The town has 991 houses instead of 1,149, and 386,000 triangles instead of 471,000. The test wants more than 980 houses now.
+- **Smaller than planned in step 1:** the climb has no gardens below the castle yet, and the old town begins there already. Dice, and not a rule, limit how long a row goes on without a change.
 - **If only one step gets done,** take the first. It answers the complaint most directly.
 - **Step 1 begins with one quarter,** the fishermen's lane, because it is short and lies between two others. If it doesn't stand out clearly from its neighbours in the pictures, the idea is wrong, and little is lost.
 

@@ -2,6 +2,7 @@
 
 use track::parts::{SIGNS, side_of};
 use super::plots::{self, Plot};
+use super::town;
 use super::{Piece, country, scene::Scene};
 use track::parts::Parts;
 use super::build::{Builder, chance, noise};
@@ -34,6 +35,7 @@ const PINES: usize = 2;
 const BROAD: usize = 4;
 const BUSHES: usize = 8;
 const FERN: usize = 10;
+pub(super) const BEECH: usize = BROAD;
 pub(super) const OAK: usize = BROAD + 2;
 
 /// A tree, a bush or a fern.
@@ -129,6 +131,7 @@ pub(super) fn grown(track: &Parts, scene: &Scene) -> Vec<Tree> {
         }
     });
     trees.extend(country::chapel_trees(track, scene, &terraces, &plots));
+    trees.extend(town::square_trees(track, scene, &plots));
     // The trees shade each other, and what is low below them.
     let canopy = Canopy::new(track, &trees);
     for tree in &mut trees {

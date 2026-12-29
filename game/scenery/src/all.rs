@@ -25,6 +25,7 @@ mod sheet;
 mod signs;
 mod speed;
 mod stands;
+mod taste;
 mod terraces;
 #[cfg(test)]
 mod tests;

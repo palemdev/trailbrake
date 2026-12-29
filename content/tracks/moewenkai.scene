@@ -84,10 +84,10 @@ columns = from, to, side, offset, depth, floors, style
 1160, 1380, -1, 27, 11, 2, 1
 1452, 1512, 1, 5, 12, 3, 1
 # Down from Kornmarkt
-1500, 1700, 1, 4.5, 11, 3, 1
-1512, 1860, -1, 4.5, 11, 3, 1
-1690, 1790, -1, 26, 11, 3, 1
-1755, 1850, 1, 4.5, 11, 3, 1
+1500, 1700, 1, 4.5, 9, 1, 1
+1512, 1860, -1, 4.5, 9, 1, 1
+1690, 1790, -1, 26, 9, 1, 1
+1755, 1850, 1, 4.5, 9, 1, 1
 # Warehouses along the harbour
 1900, 2200, -1, 100, 13, 3, 1
 1950, 2200, -1, 136, 13, 3, 1
@@ -104,11 +104,43 @@ columns = from, to, side, offset, depth, floors, style
 2400, 2530, 1, 6, 24, 1, 3
 2300, 2460, -1, 34, 20, 4, 2
 2470, 2560, -1, 34, 14, 3, 1
-2540, 2650, -1, 7, 20, 3, 2
+2540, 2650, -1, 7, 20, 1, 3
 2570, 2640, 1, 7, 22, 1, 3
 # Along the water, and round Promenade
-2735, 2960, -1, 6, 16, 3, 2
-2960, 3070, -1, 7, 12, 3, 1
+2735, 2960, -1, 6, 12, 2, 1
+2960, 3070, -1, 7, 12, 2, 1
+
+[quarters]
+# How the houses look, so that one knows where one is. `kind` is 1 for merchants' houses, 2 for sailors' pubs, 3 for blocks
+# of about 1900, 4 for the old town, 5 for fishermen's cottages, 6 for warehouses of dark brick, 7 for painted ones and 8 for
+# houses by the sea. Where there is none, each house looks as it likes.
+columns = from, to, side, kind
+3100, 105, -1, 1
+140, 232, 1, 1
+105, 330, -1, 2
+232, 330, 1, 2
+330, 650, -1, 3
+330, 650, 1, 3
+650, 1512, -1, 4
+650, 1506, 1, 4
+1512, 1862, -1, 5
+1506, 1862, 1, 5
+1862, 2262, 1, 6
+1862, 2262, -1, 7
+2262, 2650, -1, 6
+2700, 3080, -1, 8
+
+[lanes]
+# Gaps in all rows, `wide` along the road and `deep` from the wall's face on, with houses on both sides and at the end. Wide
+# ones are squares, with trees if they are in the town. None is on the inside of a corner, since the walls are low and one would look across it.
+columns = at, side, wide, deep
+300, -1, 9, 50
+390, 1, 36, 40
+505, -1, 10, 55
+585, 1, 10, 50
+1215, 1, 8, 48
+1305, -1, 26, 34
+2030, 1, 24, 36
 
 [landmarks]
 # At places of the map in m, on land or at sea. `turn` is where it looks, in degrees from x to y, and a `size` of 1 is as
@@ -170,6 +202,10 @@ columns = from, to, side, offset, depth, density
 3110, 90, -1, 72, 130, 0.002
 1100, 1400, -1, 24, 40, 0.004
 1880, 2200, 1, 70, 90, 0.003
+# In the gardens by the sea and of the cottages
+2745, 3060, -1, 14, 30, 0.006
+1520, 1690, 1, 14, 30, 0.005
+1530, 1850, -1, 14, 26, 0.005
 
 [chapels]
 # The cathedral, straight ahead of who comes down from Rosentor

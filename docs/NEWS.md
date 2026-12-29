@@ -5,6 +5,7 @@ Each release has a section here, the newest first, written for the people who te
 ## Smoke, dust and rubber
 
 - **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
+- **The Möwenkai has quarters now:** sailors' pubs, an old town with timbered houses, bright cottages, warehouses and houses by the sea, with lanes and squares between them.
 
 ## Race weekends, a wet track, and driving at night
 

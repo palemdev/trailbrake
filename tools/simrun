@@ -69,11 +69,11 @@ def try_lock(path, shared=False, create=True):
     return file
 
 
-def is_locked(path, exclusive_only=False):
-    """True if another process holds a flock on `path` (exclusive only if `exclusive_only`, else shared or exclusive).
+def is_locked(path):
+    """True if another process holds any flock (shared or exclusive) on `path`.
 
     Uses `/proc/locks` as a fast negative filter on Linux so unlocked files never
-    touch `flock()`, then confirms inode matches with a non-blocking probe
+    touch `flock()`, then confirms inode matches with a non-blocking exclusive probe
     (which handles Btrfs subvolumes where `st_dev` differs from `/proc/locks`).
     """
     try:
@@ -83,12 +83,11 @@ def is_locked(path, exclusive_only=False):
     proc_locks = Path("/proc/locks")
     if proc_locks.is_file():
         ino_suffix = f":{st.st_ino}"
-        wanted_modes = ("WRITE",) if exclusive_only else ("READ", "WRITE")
         try:
             inode_locked = False
             for line in proc_locks.read_text().splitlines():
                 parts = line.split()
-                if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] in wanted_modes and parts[5].endswith(ino_suffix):
+                if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] in ("READ", "WRITE") and parts[5].endswith(ino_suffix):
                     inode_locked = True
                     break
             if not inode_locked:
@@ -96,7 +95,7 @@ def is_locked(path, exclusive_only=False):
         except OSError:
             pass
     try:
-        probe = try_lock(path, shared=exclusive_only, create=False)
+        probe = try_lock(path, shared=False, create=False)
     except OSError:
         return False
     if probe is None:
@@ -107,7 +106,7 @@ def is_locked(path, exclusive_only=False):
 
 def checks_hold_floor():
     """True if a timing-sensitive check currently owns the machine."""
-    if is_locked(TIMING_LOCK, exclusive_only=False):
+    if is_locked(TIMING_LOCK):
         return "timing-checks"
     return None
 
@@ -304,11 +303,13 @@ def self_test():
             # Missing timing lock -> not paused.
             assert checks_hold_floor() is None
 
-            # Exclusive non-timing GPU lock elsewhere must NOT pause simrun.
+            # Exclusive non-timing GPU lock (pointed to by SIMRUN_GPU_LOCK in a fresh subprocess) must NOT pause simrun.
             gf = try_lock(gpu_lock, shared=False, create=True)
             assert gf is not None
             try:
-                assert checks_hold_floor() is None
+                env = dict(os.environ, SIMRUN_HOME=str(root / "simrun"), SIMRUN_CHECKS_LOCK=str(TIMING_LOCK), SIMRUN_GPU_LOCK=str(gpu_lock))
+                status_out = subprocess.check_output([sys.executable, "-I", __file__, "status"], env=env, text=True)
+                assert "(paused for" not in status_out, f"simrun unexpectedly paused on GPU lock:\n{status_out}"
             finally:
                 gf.close()
 

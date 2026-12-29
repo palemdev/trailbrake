@@ -1,3 +1,0 @@
-# Keep both newly added release notes when concurrent branches append at the top of docs/NEWS.md.
-# Before every release, AGENTS.md requires reviewing the top section of docs/NEWS.md before tools/publish.
-docs/NEWS.md merge=union

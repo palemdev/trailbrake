@@ -36,8 +36,9 @@ NON_CI_TOOL_PREFIXES = (
     "website/",
 )
 # Pure game-side and leaf agent packages that no sim/, simlab/, net/, server/, or backend/ crate depends on (enforced
-# by tools/check_packages.py). Explicitly excludes game/wheel/ (except game/wheel/desk/, which only game/BUILD.bazel
-# depends on), game/input/ (ci.sh `input` & `conditions`), game/store/ (ci.sh `store`), and game/model/ (ci.sh `model`).
+# by tools/check_packages.py, except game/wheel/desk/ which is currently only depended on by game/BUILD.bazel).
+# Explicitly excludes game/wheel/ (used by simlab/wheel), game/input/ (ci.sh `input` & `conditions`),
+# game/store/ (ci.sh `store`), and game/model/ (ci.sh `model`).
 GAME_UI_FILES = {
     "game/BUILD.bazel",
     "game/hands.c",

@@ -38,7 +38,7 @@ tools/rbuild quick //simlab   # compile and run the headless simulator, without 
 ./ci.sh                       # prove, build and test everything
 ```
 
-`tools/play` builds and starts the checkout, and `tools/install-test` installs it as "Trailbrake Test". Both keep their settings and recordings in `~/.local/share/trailbrake-test-data`, apart from those of the released game.
+`tools/play` builds and starts the checkout, and `tools/install-test Rain` installs it as "Trailbrake Test Rain", beside other test versions. All of them keep their settings and recordings in `~/.local/share/trailbrake-test-data`, apart from those of the released game.
 
 ### For Windows
 

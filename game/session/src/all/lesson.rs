@@ -121,6 +121,12 @@ impl Lesson {
         self
     }
 
+    /// The driver keeps the car for so many ticks more after each attempt.
+    pub fn resting(mut self, ticks: u32) -> Lesson {
+        self.practice.rest_for(ticks);
+        self
+    }
+
     /// How it stands before its first attempt.
     pub fn now(&self) -> Option<ExerciseNow> {
         if let PracticeNow::On(now) = self.practice.now() { Some(now) } else { None }

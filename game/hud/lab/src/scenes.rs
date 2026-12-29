@@ -1,6 +1,6 @@
 //! The situations. Most come from driving the simulated car, so that loads and slips are what the game will show.
 
-use hud::{Attempt, Braked, Passage, Practice, PracticeStage, Race, Rival, Sector, Sketch, SketchStretch};
+use hud::{Attempt, Braked, Passage, Practice, PracticeStage, Quiet, Race, Rival, Sector, Sketch, SketchStretch};
 use math::{vec3, Spline, Vec3};
 use sim::{Car, Feedback, Observer, State};
 use tb_types::{Aids, ControlInput, Fault, Lap, LapTime, LapTimes, Phase, Plane, Snapshot, SurfaceKind, DT, KMH_PER_M_S, RPM_PER_RAD_S};
@@ -110,7 +110,12 @@ fn practice_of(name: &str) -> Option<Practice> {
             headline: attempts.is_empty().then(|| String::from("Kanzel, then Heimkehr")),
             words: (!attempts.is_empty()).then(|| String::from("Slowest so far, but the best exit: braked 43 m earlier than in attempt 2. 1.5 km/h short of the goal")),
             attempts,
+            quiet: None,
         })
+    };
+    let first = |stage: PracticeStage, title: &str, text: &str| {
+        let quiet = Quiet { label: String::from("Köhlerkehre, try 3 of 5"), title: String::from(title), text: String::from(text) };
+        of(stage, Vec::new()).map(|practice| Practice { quiet: Some(quiet), ..practice })
     };
     let lead = |left: u32| PracticeStage::LeadIn { left, of: 2_540 };
     match name {
@@ -121,6 +126,9 @@ fn practice_of(name: &str) -> Option<Practice> {
         "practice-better" => of(PracticeStage::Over, attempts[2..].to_vec()),
         "practice-worse" => of(PracticeStage::Over, attempts),
         "practice-failed" => of(PracticeStage::Over, attempts[1..].to_vec()),
+        "first-lead" => first(lead(1_300), "Brake first, then turn", "All you have to do is get round"),
+        "first-hint" => first(PracticeStage::Driving { ticks: 6_234 }, "Brake where the road turns orange", "Left trigger"),
+        "first-over" => first(PracticeStage::Over, "Slow enough. Now easier on the throttle as you turn.", ""),
         _ => None,
     }
 }
@@ -331,6 +339,7 @@ pub fn all(car: &Car) -> Vec<Scene> {
     on_track("lap-stalled", timed(31_934, 0, true), 0.3, true);
     for name in [
         "practice-first", "practice-lead", "practice-go", "practice-drive", "practice-better", "practice-worse", "practice-failed",
+        "first-lead", "first-hint", "first-over",
     ] {
         on_track(name, None, 0.3, name == "practice-worse");
     }

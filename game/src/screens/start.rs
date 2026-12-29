@@ -1,9 +1,11 @@
 //! The start screen, with the car on the track behind it.
 
+use super::first::First;
 use super::sample::Sample;
 use super::{laps, plain, setups, side, Screen, Step};
 use crate::game::Game;
 use menu::{Answer, Id, Item, Kind, Page};
+use pages::first::Standing;
 use settings::{Setting, Sheet, LIVERIES};
 use tb_types::Weather;
 
@@ -21,6 +23,7 @@ const LIVERY: Id = 11;
 const AGENT: Id = 12;
 const HOUR: Id = 13;
 const WEATHER: Id = 14;
+const FIRST: Id = 15;
 
 pub struct Start {
     /// The player has chosen it while another car or track was on its way, and gets there once that has come.
@@ -60,7 +63,7 @@ impl Start {
 
     pub(super) fn answer(&mut self, wanted: &Answer, game: &mut Game) -> Step {
         self.put_off = None;
-        let goes_by_them = !matches!(wanted, Answer::Chosen(SETTINGS | QUIT | SAMPLE));
+        let goes_by_them = !matches!(wanted, Answer::Chosen(SETTINGS | QUIT | SAMPLE | FIRST));
         if game.is_changing() && goes_by_them && matches!(wanted, Answer::Chosen(_) | Answer::Go) {
             self.put_off = Some(wanted.clone());
             return Step::Stay;
@@ -128,6 +131,9 @@ pub(super) fn has_track_card(game: &Game) -> bool {
 fn page(game: &Game) -> Page {
     let weather = game.chosen_weather();
     let mut items = vec![Item::button(DRIVE, "Drive").large().with_help("Alone on the track, for as long as you like.")];
+    if game.may_drive_first() && game.first_standing() == Standing::Begun {
+        items.insert(0, Item::button(FIRST, "Go on with your first drive").large().with_help("From where you stopped. There you can also leave it for good."));
+    }
     if game.options.track.is_some() {
         let (garage, car) = (&game.options.garage, game.chosen_car());
         let rivals = garage.rivals_of(car);
@@ -204,7 +210,8 @@ fn answer(answer: &Answer, game: &mut Game) -> Step {
             Step::Open(Screen::Setups { is_driving: false })
         }
         Answer::Chosen(LAPS) => Step::Open(Screen::Laps),
-        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
+        Answer::Chosen(FIRST) => Step::Open(Screen::First(First::new())),
+        Answer::Chosen(SETTINGS) => Step::Open(Screen::Settings(if game.may_drive_first() { Sheet::new().with_first_drive() } else { Sheet::new() })),
         Answer::Chosen(QUIT) => Step::Quit,
         Answer::Back => Step::Open(Screen::Quit),
         _ => plain(answer),

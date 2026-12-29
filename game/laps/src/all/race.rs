@@ -308,8 +308,14 @@ impl Laps {
 
     /// What goes with this reading.
     pub fn follow(&mut self, reading: &Reading) -> Shown {
+        self.follow_ahead(reading, 0.0)
+    }
+
+    /// The same, but in an exercise the ghost sets off so many ticks before the driver and loses that until the end, so that it
+    /// can be seen.
+    pub fn follow_ahead(&mut self, reading: &Reading, head_start: f64) -> Shown {
         if let PracticeNow::On(now) = &reading.practice {
-            let Compared { gap, against, ghost } = self.piece.follow(now, reading.share);
+            let Compared { gap, against, ghost } = self.piece.follow(now, reading.share, head_start);
             let against = against.map(|(number, ticks)| (Rival::Attempt(number), ticks));
             return Shown { gap, against, ghost, ..Shown::NOTHING };
         }

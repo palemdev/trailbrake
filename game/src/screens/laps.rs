@@ -3,7 +3,7 @@
 use pages::player::Player;
 use super::{plain, side, Screen, Step};
 use crate::game::Game;
-use crate::recording::ago;
+use recording::ago;
 use hud::{clock, short};
 use laps::{Line, List};
 use menu::{Answer, Id, Item, Kind, Page, Place};

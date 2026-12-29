@@ -17,6 +17,8 @@ pub enum Setting {
     Weather,
     /// Whether somebody has driven once. It is on no page.
     HasDriven,
+    /// How far the first drive is, as in `FIRST_DRIVE`. It is on no page.
+    FirstDrive,
     Abs,
     TractionControl,
     Automatic,
@@ -86,7 +88,10 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 56;
+/// How far the first drive is: the two in the middle are the parts that one can go on with.
+const FIRST_DRIVE: [&str; 4] = ["not_yet", "lap", "corner", "done"];
+
+pub(super) const COUNT: usize = 57;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -97,6 +102,7 @@ impl Setting {
         Setting::Hour,
         Setting::Weather,
         Setting::HasDriven,
+        Setting::FirstDrive,
         Setting::Abs,
         Setting::TractionControl,
         Setting::Automatic,
@@ -212,6 +218,14 @@ impl Setting {
                 label: "",
                 help: "",
                 range: Range::Switch,
+                default: 0.0,
+            },
+            Setting::FirstDrive => Row {
+                tab: Tab::Start,
+                name: "first_drive",
+                label: "",
+                help: "",
+                range: Range::Choice { names: &FIRST_DRIVE, labels: &FIRST_DRIVE },
                 default: 0.0,
             },
             Setting::Abs => Row {

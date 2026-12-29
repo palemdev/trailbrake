@@ -1,9 +1,26 @@
 //! What the game says about its own timing when it ends.
 
 use session::{Reading, Timing};
-use tb_backend::Stats;
-use telling::spread::Histogram;
 use tb_types::{Phase, Snapshot, DT};
+
+use super::spread::Histogram;
+
+/// What the backend counts, as far as it is told here. Times are in ns, of the last image that it has timed.
+#[derive(Clone, Copy, Debug)]
+pub struct Counts {
+    pub timed_images: u64,
+    pub image_ns: u32,
+    pub world_ns: u32,
+    pub shadows_ns: u32,
+    pub display_ns: u32,
+    pub frames: u64,
+    pub skipped_frames: u64,
+    pub quality: &'static str,
+    /// In percent.
+    pub scale: u32,
+    pub validation_errors: u64,
+    pub audio_underruns: u64,
+}
 
 /// How long the graphics card worked on each image, in ms.
 ///
@@ -26,7 +43,7 @@ impl GpuTimes {
     }
 
     /// Once per image. The time of an image comes with a later one, and it doesn't matter with which.
-    pub fn look(&mut self, stats: &Stats) {
+    pub fn look(&mut self, stats: &Counts) {
         if stats.timed_images == self.seen {
             return;
         }
@@ -177,7 +194,7 @@ impl Statistics {
     }
 
     /// Once per frame.
-    pub fn drawn(&mut self, stats: &Stats) {
+    pub fn drawn(&mut self, stats: &Counts) {
         self.gpu.look(stats);
     }
 
@@ -193,7 +210,7 @@ impl Statistics {
     }
 
     /// `game/check.sh` reads these lines.
-    pub fn report(&self, stats: &Stats, timing: &Timing) -> String {
+    pub fn report(&self, stats: &Counts, timing: &Timing) -> String {
         let (times, uneven) = (&self.frame_times, &self.unevenness);
         format!(
             "frames: {} shown, {} skipped\n\
@@ -213,7 +230,7 @@ impl Statistics {
             times.quantile(0.99),
             times.most,
             self.gpu.report(),
-            stats.quality().name(),
+            stats.quality,
             stats.scale,
             self.ages.quantile(0.5),
             self.ages.quantile(0.99),
@@ -235,7 +252,7 @@ impl Statistics {
         )
     }
 
-    fn sound(&self, stats: &Stats) -> String {
+    fn sound(&self, stats: &Counts) -> String {
         if self.queued.total == 0 {
             return String::from("sound: none");
         }

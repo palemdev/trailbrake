@@ -9,9 +9,11 @@ use super::plots::Plot;
 use super::pools::Lamp;
 use super::scene::{Along, Landmark, Scene};
 use super::sea;
+use super::sights;
+use super::site::Site;
 use super::terraces::{self, Slab};
 use super::trees;
-use math::{UP, Vec3, blend, vec3};
+use math::{Vec3, blend, vec3};
 use tb_types::{Finish, Material};
 use track::parts::{Parts, SIGNS};
 
@@ -31,12 +33,47 @@ pub(super) enum Sort {
     Containers,
     /// For fishing, 9 m long.
     Boat,
+    /// On a hill of its own, 45 m high and 74 m wide.
+    Castle,
+    /// With three stepped gables over an arcade, and a clock tower 38 m high.
+    TownHall,
+    /// Of sandstone, with columns and a dome of copper.
+    CustomsHouse,
+    /// White, with five floors and a tower at each end, 52 m wide.
+    Hotel,
+    /// A ship that is being built, below a crane that goes over it, 72 m long and 48 m high.
+    Dock,
+    /// For containers, on four legs and with an arm 60 m long.
+    Gantry,
+    /// Of concrete, for corn: ten in two rows, with a house on top.
+    Silos,
+    /// Into the sea, with a Ferris wheel and a pavilion at its end, 104 m long.
+    Pier,
 }
 
 impl Sort {
     /// By its number in the file, from 1.
-    pub const ALL: [Sort; 7] =
-        [Sort::Lighthouse, Sort::Crane, Sort::Sailer, Sort::Freighter, Sort::Tower, Sort::Containers, Sort::Boat];
+    pub const ALL: [Sort; 15] = [
+        Sort::Lighthouse,
+        Sort::Crane,
+        Sort::Sailer,
+        Sort::Freighter,
+        Sort::Tower,
+        Sort::Containers,
+        Sort::Boat,
+        Sort::Castle,
+        Sort::TownHall,
+        Sort::CustomsHouse,
+        Sort::Hotel,
+        Sort::Dock,
+        Sort::Gantry,
+        Sort::Silos,
+        Sort::Pier,
+    ];
+
+    fn is_at_sea(self) -> bool {
+        matches!(self, Sort::Sailer | Sort::Freighter | Sort::Boat | Sort::Pier)
+    }
 }
 
 const WHITE: Finish = Finish::new(Material::Plain, [0.74, 0.74, 0.71]);
@@ -51,89 +88,14 @@ const DECK: Finish = Finish::new(Material::Plain, [0.215, 0.140, 0.080]);
 const SPAR: Finish = Finish::new(Material::Plain, [0.270, 0.150, 0.070]);
 const SAIL: Finish = Finish::new(Material::Plain, [0.600, 0.560, 0.470]);
 const GRAPHITE: Finish = Finish::new(Material::Steel, [0.100, 0.115, 0.130]);
-const BOXES: [[f64; 3]; 6] =
+pub(super) const BOXES: [[f64; 3]; 6] =
     [[0.42, 0.10, 0.05], [0.05, 0.16, 0.32], [0.10, 0.27, 0.17], [0.46, 0.30, 0.06], [0.40, 0.41, 0.40], [0.22, 0.07, 0.06]];
-
-/// Its own axes: ahead, to the left and up, in m of a thing of its usual size.
-struct Site {
-    foot: Vec3,
-    ahead: Vec3,
-    left: Vec3,
-    size: f64,
-}
-
-impl Site {
-    fn at(&self, ahead: f64, left: f64, up: f64) -> Vec3 {
-        self.foot + (self.ahead * ahead + self.left * left + UP * up) * self.size
-    }
-
-    /// A box round a middle, from its bottom up.
-    fn block(&self, builder: &mut Builder, middle: [f64; 3], long: f64, wide: f64, high: f64, finish: Finish) {
-        let [ahead, left, up] = middle;
-        builder.block(self.at(ahead, left, up), self.ahead * (0.5 * long * self.size), self.left * (0.5 * wide * self.size), high * self.size, finish);
-    }
-
-    fn bar(&self, builder: &mut Builder, from: [f64; 3], to: [f64; 3], thick: f64, finish: Finish) {
-        builder.bar(self.at(from[0], from[1], from[2]), self.at(to[0], to[1], to[2]), thick * self.size, finish);
-    }
-
-    /// Round about a middle: rings from below to above, each with its height, its radius and the finish up to the next.
-    fn round(&self, builder: &mut Builder, middle: [f64; 2], sides: usize, rings: &[(f64, f64, Finish)]) {
-        for pair in rings.windows(2) {
-            let ((low, wide, finish), (high, narrow, _)) = (pair[0], pair[1]);
-            let slope = (wide - narrow) / (high - low).max(1e-6);
-            let mut points = Vec::with_capacity(2 * (sides + 1));
-            for i in 0..sides + 1 {
-                let (sine, cosine) = elementary::sin_cos(i as f64 * 2.0 * std::f64::consts::PI / sides as f64);
-                let normal = (self.ahead * cosine + self.left * sine + UP * slope).normalized_or(UP);
-                for (up, radius) in [(low, wide), (high, narrow)] {
-                    points.push(builder.vertex(self.at(middle[0] + radius * cosine, middle[1] + radius * sine, up), normal, finish));
-                }
-            }
-            for i in 0..sides {
-                let (a, b) = (points[2 * i], points[2 * i + 2]);
-                builder.quad(a, b, b + 1, a + 1);
-            }
-        }
-    }
-
-    /// A ship's hull with its deck: how far ahead each frame is, half of its width at the deck, and the deck's height.
-    /// At the water it is narrower towards the bow.
-    fn hull(&self, builder: &mut Builder, frames: &[(f64, f64, f64)], line: f64, below: Finish, above: Finish) {
-        for pair in frames.windows(2) {
-            let ((from, wide, high), (to, next_wide, next_high)) = (pair[0], pair[1]);
-            // Its foot is a little further back at the bow, and further ahead at the stern.
-            let foot = |ahead: f64| ahead * 0.94;
-            for side in [1.0, -1.0] {
-                let mut plate = |low: f64, high_from: f64, high_to: f64, waist: f64, top: f64, finish: Finish| {
-                    let corners = [
-                        self.at(blend(foot(to), to, waist), side * next_wide * blend(0.72, 1.0, waist), low),
-                        self.at(blend(foot(from), from, waist), side * wide * blend(0.72, 1.0, waist), low),
-                        self.at(blend(foot(from), from, top), side * wide * blend(0.72, 1.0, top), high_from),
-                        self.at(blend(foot(to), to, top), side * next_wide * blend(0.72, 1.0, top), high_to),
-                    ];
-                    let [a, b, c, d] = corners;
-                    if side > 0.0 { builder.face(&[a, b, c, d], finish) } else { builder.face(&[b, a, d, c], finish) }
-                };
-                plate(-0.8, line, line, 0.0, 0.35, below);
-                plate(line, high, next_high, 0.35, 1.0, above);
-            }
-            builder.face(&[self.at(from, wide, high - 0.02), self.at(from, -wide, high - 0.02), self.at(to, -next_wide, next_high - 0.02), self.at(to, next_wide, next_high - 0.02)], DECK);
-        }
-        // The stern, which is flat.
-        let (from, wide, high) = frames[0];
-        builder.face(&[self.at(from * 0.94, wide * 0.72, -0.8), self.at(from * 0.94, -wide * 0.72, -0.8), self.at(from, -wide, high), self.at(from, wide, high)], above);
-    }
-}
 
 impl Landmark {
     /// A ship is at sea, and everything else on land.
     fn has_place(&self, track: &Parts, scene: &Scene) -> bool {
         let is_at_sea = sea::inland(&scene.shores, self.x, self.y) < 0.0;
-        match self.sort {
-            Sort::Sailer | Sort::Freighter | Sort::Boat => is_at_sea,
-            _ => !is_at_sea && trees::has_room_for_house(track, self.x, self.y, 1.5),
-        }
+        if self.sort.is_at_sea() { is_at_sea } else { !is_at_sea && trees::has_room_for_house(track, self.x, self.y, 1.5) }
     }
 
     /// Where it stands on land, with how far it goes down into the ground: as high as in its middle, if that is deep enough
@@ -147,7 +109,14 @@ impl Landmark {
             Sort::Tower => (3.8, 3.8, 2.0),
             // They only lie there.
             Sort::Containers => (6.1, 3.8, 0.1),
-            Sort::Sailer | Sort::Freighter | Sort::Boat => return None,
+            Sort::Castle => (37.0, 37.0, 9.0),
+            Sort::TownHall => (9.0, 17.0, 3.0),
+            Sort::CustomsHouse => (12.0, 20.0, 3.0),
+            Sort::Hotel => (9.0, 27.0, 4.0),
+            Sort::Dock => (38.0, 20.0, 4.0),
+            Sort::Gantry => (10.0, 9.0, 2.0),
+            Sort::Silos => (9.0, 21.0, 3.0),
+            Sort::Sailer | Sort::Freighter | Sort::Boat | Sort::Pier => return None,
         };
         let (ahead, left) = self.axes();
         let mut plot = Plot { middle: vec3(self.x, self.y, 0.0), sides: [ahead * (long * self.size), left * (wide * self.size)] };
@@ -198,6 +167,14 @@ pub(super) fn landmarks(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
             Sort::Tower => tower(&site, &mut builder),
             Sort::Containers => containers(&site, 3, 3, &dice, 0.0, &mut builder),
             Sort::Boat => boat(&site, &dice, &mut builder),
+            Sort::Castle => sights::castle(&site, &mut builder),
+            Sort::TownHall => sights::town_hall(&site, &mut builder),
+            Sort::CustomsHouse => sights::customs_house(&site, &mut builder),
+            Sort::Hotel => sights::hotel(&site, &mut builder),
+            Sort::Dock => sights::dock(&site, &mut builder),
+            Sort::Gantry => sights::gantry(&site, &dice, &mut builder),
+            Sort::Silos => sights::silos(&site, &mut builder),
+            Sort::Pier => sights::pier(&site, &mut builder),
         }
         builder.finish(pieces);
     }
@@ -340,7 +317,7 @@ fn freighter(site: &Site, dice: &impl Fn(u64) -> f64, builder: &mut Builder) {
 }
 
 /// Of 12 m each, side by side and on top of each other. `gaps` is how often one is missing on top.
-fn containers(site: &Site, wide: usize, high: usize, dice: &impl Fn(u64) -> f64, gaps: f64, builder: &mut Builder) {
+pub(super) fn containers(site: &Site, wide: usize, high: usize, dice: &impl Fn(u64) -> f64, gaps: f64, builder: &mut Builder) {
     for column in 0..wide {
         let left = (column as f64 - 0.5 * (wide as f64 - 1.0)) * 2.5;
         let count = high - ((dice(column as u64 + 1) + gaps) * 1.9) as usize % high;

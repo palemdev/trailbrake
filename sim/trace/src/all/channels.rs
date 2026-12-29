@@ -143,6 +143,7 @@ fn wheel(to: &mut impl Visitor, i: usize, wheel: &mut Wheel) {
         condition,
         surface,
         ribs: Ribs { height, rate },
+        bumps,
     } = wheel;
     vector(to, Some(i), ["centre.x", "centre.y", "centre.z"], 1e-4, 10.0, centre);
     let mut number = |name: &'static str, step: f64, low: f64, high: f64, value: &mut f64| {
@@ -161,6 +162,7 @@ fn wheel(to: &mut impl Visitor, i: usize, wheel: &mut Wheel) {
     number("condition", 1e-3, 0.0, 1.0, condition);
     number("ribs.height", 1e-4, 0.0, 1.0, height);
     number("ribs.rate", 0.1, 0.0, 1e5, rate);
+    number("bumps", 1e-2, 0.0, 1.0, bumps);
     let mut kind = match surface {
         SurfaceKind::Asphalt => 0.0,
         SurfaceKind::Kerb => 1.0,

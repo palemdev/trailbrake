@@ -84,6 +84,7 @@ def layout_errors(circuit):
             wall, edge = circuit.wall_at(s, side), circuit.edge(s, side)
             expect(wall <= ROOM_FOR_WALLS * room[side], f"the wall at {s:.0f} m, side {side}, is {wall} m out, but another stretch is as near from {room[side]:.1f} m on")
             expect(edge + 0.5 <= INSIDE * room[side], f"the track at {s:.0f} m, side {side}, has only {room[side]:.1f} m of room")
+    _check_bumps(circuit, expect)
     _check_ranges(circuit, expect)
     _check_overlap(circuit, expect)
     _check_ground(circuit, expect)
@@ -102,6 +103,17 @@ def _first_of_each(errors):
             result.append(message)
         last[kind] = place
     return result
+
+
+def _check_bumps(circuit, expect):
+    """What `sim/track` wants of them too, but told with the corner's name."""
+    rows = circuit.bumps
+    for (s, strength), (then, other) in zip(rows, rows[1:] + rows[:1]):
+        name = nearest_corner(circuit, s).name
+        expect(0 <= strength <= 1, f"the bumps at {s:.0f} m, near {name}, have a strength of {strength}")
+        gap = then - s if (then, other) != rows[0] else then + circuit.length - s
+        expect(gap > 0, f"the places of the bumps aren't in order at {s:.0f} m, near {name}")
+        expect(abs(other - strength) * parts.BUMPS_CHANGE <= gap, f"the bumps change too fast after {s:.0f} m, near {name}")
 
 
 def _check_ranges(circuit, expect):

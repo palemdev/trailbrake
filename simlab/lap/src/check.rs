@@ -35,6 +35,8 @@ struct Bounds {
     /// none, the second one has to be quicker than the first.
     cold: (f64, f64),
     clean: usize,
+    /// The hottest that a tread of a racing car may get in the flying laps, in C.
+    hottest: f64,
     /// How long a driver who means to use the kerbs is on ribs in each lap, in s.
     ribs: f64,
 }
@@ -48,8 +50,12 @@ impl Bounds {
         let is_front = car.powertrain.is_front_driven;
         let least = if is_front { 1.0 } else { garage::expected(car, 0.3, 2.0) };
         let cold = (least, garage::expected(car, 1.2, 6.0));
-        let common = Bounds { aids: 0.3, keys: 2.5, cold, clean: garage::expected(car, 2.0, 1.0) as usize, ribs: 5.0 };
+        let common = Bounds { aids: 0.3, keys: 2.5, cold, clean: garage::expected(car, 2.0, 1.0) as usize, hottest: 115.0, ribs: 5.0 };
         match track {
+            // With the bumps the touring car loses 0.67 s, and the GT3 car's treads reach 115.1 C. The owner took both on
+            // 2026-12-29. docs/ROAD-BUMPS.md has the numbers.
+            "falkenbruch" if is_front => Bounds { cold: (0.5, cold.1), ..common },
+            "falkenbruch" if garage::is_racing(car) => Bounds { hottest: 116.0, ..common },
             // The bends of the climb warm the front tyres before the first hard braking. docs/TRACK-2.md has the reasons.
             "rabenkamm" if !is_front && !garage::is_racing(car) => Bounds { cold: (0.03, cold.1), ..common },
             // The owner decided these on 2026-12-28. docs/TRACK-3.md has the reasons.
@@ -255,7 +261,7 @@ fn tyres<L: Layout>(report: &mut Report, car: &Car, layout: &L, practised: &Prac
     // and stay cooler. The compound of such a car holds in full from 55 degrees.
     let is_front = car.powertrain.is_front_driven;
     let coolest = if is_front { 50.0 } else { garage::expected(car, TREADS.0, 65.0) };
-    let (from, to) = (coolest, garage::expected(car, TREADS.1, 115.0));
+    let (from, to) = (coolest, garage::expected(car, TREADS.1, bounds.hottest));
     let text = format!("{least:.1} to {most:.1} C, between {from} and {to}");
     report.holds("treads in the flying laps", least >= from && most <= to, &text);
     let mut worn = 0.0;

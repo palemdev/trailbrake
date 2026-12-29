@@ -20,6 +20,7 @@ fn at(x: f64, y: f64) -> Snapshot {
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     };
     Snapshot {
         tick: 0,

@@ -181,6 +181,13 @@ def file_text(circuit):
             for kind, width in layers:
                 add(f"{number(a, 1)}, {number(b, 1)}, {side}, {kind}, {number(width, 1)}  # {corner.name}")
     add("")
+    add("[bumps]")
+    add("# Of the asphalt, which the wheels feel: 0 is as smooth as glass, and 1 a very good public road.")
+    add(f"pattern = {layout.PATTERN}")
+    add("columns = distance, strength")
+    for s, strength in circuit.bumps:
+        add(f"{number(s, 1)}, {number(strength, 2)}  # {nearest_corner(circuit, s).name}")
+    add("")
     add("[walls]")
     add(f"# The rows of a side follow each other without a gap, and one goes over smoothly into the next. Where a wall comes")
     if layout.NOSES:

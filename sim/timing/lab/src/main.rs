@@ -36,6 +36,7 @@ fn main() {
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     };
     let mut now = Snapshot {
         tick: 0,

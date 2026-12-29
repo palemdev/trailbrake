@@ -81,7 +81,7 @@ impl Observer {
         // the wheels are, and the state keeps nothing of them.
         let mut near = state.segments;
         let mut wheel = |i: usize| {
-            let Under { surface, rib_height, ribs } = road.under(centres[i], &mut near[i]);
+            let Under { surface, rib_height, ribs, bumps } = road.under(centres[i], &mut near[i]);
             let (tyre, peak): (&MagicFormula, &Peak) =
                 if i < 2 { (&car.front_tyre, &self.front) } else { (&car.rear_tyre, &self.rear) };
             let slip = &state.tyres[i];
@@ -105,6 +105,7 @@ impl Observer {
                 condition,
                 surface: surface.kind,
                 ribs: Ribs { height: rib_height, rate },
+                bumps,
             }
         };
         let wheels = [wheel(0), wheel(1), wheel(2), wheel(3)];

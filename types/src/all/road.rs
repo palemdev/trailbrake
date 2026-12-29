@@ -13,7 +13,7 @@ pub trait Road {
 
     /// What a wheel rolls on, for those who hear and feel it. It costs a lookup like `ground`.
     fn under(&self, point: Vec3, near: &mut Segment) -> Under {
-        Under { surface: self.ground(point, near).surface, rib_height: 0.0, ribs: ZERO }
+        Under { surface: self.ground(point, near).surface, rib_height: 0.0, ribs: ZERO, bumps: 0.0 }
     }
 
     /// The wall that a point is behind or in front of, or `None` if there is none within a few metres.
@@ -64,6 +64,8 @@ pub struct Under {
     pub rib_height: f64,
     /// The way across the ribs, level and as long as there are ribs in a metre. `ZERO` without any.
     pub ribs: Vec3,
+    /// How strong the bumps of the asphalt are just here, from 0 for a smooth road to 1.
+    pub bumps: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

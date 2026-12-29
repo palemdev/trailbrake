@@ -1,9 +1,9 @@
 //! The command line.
 
-use crate::cars::Cars;
-use crate::racing::is_practised;
 use crate::script::Script;
-use crate::tracks::Tracks;
+use content::cars::Cars;
+use content::racing::is_practised;
+use content::tracks::Tracks;
 use session::NewTyres;
 use settings::{Setting, Values};
 use tb_types::{Aids, Graphics, Quality};
@@ -23,6 +23,7 @@ usage: game [OPTION]...
   --compare FILE   another car, or the same one with other values; F5 changes to it and back, or on to the next one if
                    this is given more than once
   --race N         race against 1 to 11 opponents, whatever the settings say
+  --weekend N      a race weekend against so many: qualifying, and the race as soon as that is over. Only with --script
   --watch N        watch a race of 2 to 12 of the computer's drivers
   --laps N         how many laps a race has, up to 20: 3 if left out
   --strength N     of the opponents, from 0 to 100: 70 if left out
@@ -99,6 +100,8 @@ pub struct Options {
     pub race: Option<RaceOptions>,
     /// The race of `race` is one to watch, with one of the computer's drivers more in place of the player.
     pub watch: bool,
+    /// The race of `race` is that of a weekend, which begins with qualifying.
+    pub weekend: bool,
     /// `None` begins alone.
     pub join: Option<String>,
     /// There, to show the others to viewers and not to drive.
@@ -163,9 +166,9 @@ pub enum Parsed {
     Help,
 }
 
-/// `args` starts with the program's name. The last of several equal options counts, but for `--compare`. The
+/// `args` starts with the program's name. `own_folder` is where programs keep the user's data, if that is known. The last of several equal options counts, but for `--compare`. The
 /// defaults are for a start from the repository's top folder, and `tools/play` gives better ones.
-pub fn parse(args: &[String]) -> Result<Parsed, String> {
+pub fn parse(args: &[String], own_folder: Option<String>) -> Result<Parsed, String> {
     let mut content = String::from("content");
     let mut car = None;
     let mut compared = Vec::new();
@@ -177,6 +180,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         task: Task::Play,
         race: None,
         watch: false,
+        weekend: false,
         join: None,
         broadcast: false,
         code: None,
@@ -303,7 +307,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             }
             "--track" | "--car" | "--compare" | "--content" | "--shaders" | "--name" | "--data" | "--recordings"
             | "--frames" | "--script" | "--frame-rate" | "--stall" | "--picture" | "--size" | "--looks" | "--quality"
-            | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--watch" | "--laps" | "--strength" => {}
+            | "--scale" | "--fail-upload" | "--fail-track" | "--join" | "--code" | "--player" | "--race" | "--weekend" | "--watch" | "--laps" | "--strength" => {}
             _ => return Err(format!("there is no option {name}")),
         }
         if at >= args.len() {
@@ -341,7 +345,8 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
             "--join" => options.join = Some(value),
             "--code" => options.code = Some(value),
             "--player" => options.player = Some(value),
-            "--race" | "--watch" => {
+            "--race" | "--weekend" | "--watch" => {
+                options.weekend = name == "--weekend";
                 options.watch = name == "--watch";
                 let own = options.watch as u64;
                 opponents = Some(within(name, &value, 1 + own, MOST_OPPONENTS + own)? - own);
@@ -371,7 +376,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
         strength,
     });
     if options.track.is_none() && options.race.is_some() {
-        return Err(String::from("--race and --watch need a track"));
+        return Err(String::from("--race, --weekend and --watch need a track"));
     }
     if options.track.is_none() && options.join.is_some() {
         return Err(String::from("--join needs a track"));
@@ -385,7 +390,7 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     // Tests mustn't change the player's settings, and their recordings would push the driver's out.
     if options.script.is_none() && !options.demo {
         if options.data.is_none() {
-            options.data = own_folder().map(|folder| format!("{folder}/trailbrake"));
+            options.data = own_folder.map(|folder| format!("{folder}/trailbrake"));
         }
         if options.recordings.is_none() {
             options.recordings = options.data.as_ref().map(|folder| format!("{folder}/recordings"));
@@ -393,6 +398,9 @@ pub fn parse(args: &[String]) -> Result<Parsed, String> {
     }
     if options.track.is_none() && options.script.is_some_and(|script| script.follows_track()) {
         return Err(String::from("this script needs a track"));
+    }
+    if options.weekend && options.script.is_none() {
+        return Err(String::from("--weekend is only for a --script. The page Race has it otherwise"));
     }
     if options.is_fast {
         if options.script.is_none() || options.watch || options.join.is_some() {
@@ -424,14 +432,6 @@ impl Options {
     /// The number of the car to begin with.
     pub fn first_car(&self, values: &Values) -> usize {
         self.garage.given().unwrap_or(values.choice(Setting::Car))
-    }
-}
-
-/// Where programs keep the user's data. The standard says to ignore a path that isn't absolute.
-fn own_folder() -> Option<String> {
-    match std::env::var("XDG_DATA_HOME") {
-        Ok(folder) if folder.starts_with('/') => Some(folder),
-        _ => std::env::var("HOME").ok().map(|home| format!("{home}/.local/share")),
     }
 }
 

@@ -57,6 +57,7 @@ const WHEEL: Wheel = Wheel {
     condition: 1.0,
     surface: SurfaceKind::Asphalt,
     ribs: Ribs::NONE,
+    bumps: 0.0,
 };
 
 impl Sample {

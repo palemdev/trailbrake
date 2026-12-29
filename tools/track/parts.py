@@ -26,6 +26,10 @@ def ribs(kerb, place):
     return RIBS if place == "exit" or (place == "apex" and kerb == MEDIUM) else SMOOTH
 
 
+# The bumps take at least this many m from none to their full strength.
+BUMPS_CHANGE = 60.0
+
+
 class Places:
     """Places along the lap, so that a layout's lists move with its corners."""
 

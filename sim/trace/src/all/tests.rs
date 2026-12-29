@@ -137,7 +137,7 @@ fn a_wheels_columns_keep_their_names() {
     let names = Table::own().names;
     let of_first: Vec<&str> = names.iter().filter_map(|name| name.strip_prefix("wheel0.")).collect();
     assert!(of_first.starts_with(&["centre.x", "centre.y", "centre.z", "steer", "lean", "angle", "spin", "load"]));
-    let last = ["tread_temperature", "wear", "condition", "ribs.height", "ribs.rate", "surface", "brake_cap"];
+    let last = ["tread_temperature", "wear", "condition", "ribs.height", "ribs.rate", "bumps", "surface", "brake_cap"];
     assert!(of_first.ends_with(&last));
     // The value of each is where its name is.
     let mut sample = Sample::NOTHING;

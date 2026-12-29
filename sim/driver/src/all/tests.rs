@@ -381,6 +381,7 @@ fn driving(position: Vec3, angle: f64, speed: f64) -> Snapshot {
         condition: 1.0,
         surface: SurfaceKind::Asphalt,
         ribs: Ribs::NONE,
+        bumps: 0.0,
     };
     Snapshot {
         tick: 0,

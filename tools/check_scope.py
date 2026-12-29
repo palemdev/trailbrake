@@ -18,8 +18,10 @@ DOC_FILES = {".gitignore"}
 # Files under docs/ that are read by build scripts (`tools/server/pack`).
 READ_DOC_FILES = {"docs/SERVER.md"}
 NON_CI_TOOL_FILES = {
+    # Step `files`, which always runs, runs or tests these.
+    "tools/check_packages.py",
+    "tools/cleanup-merged",
     "tools/install-test",
-    # Step `files`, which always runs, tests it.
     "tools/merge",
     "tools/play",
     "tools/publish",
@@ -41,6 +43,7 @@ GAME_UI_FILES = {
     "game/hands.c",
     "game/ring.sh",
     "game/online.py",
+    "game/stock-crates.txt",
 }
 GAME_UI_PREFIXES = (
     "game/src/",
@@ -49,6 +52,7 @@ GAME_UI_PREFIXES = (
     "game/canvas/",
     "game/caption/",
     "game/curtain/",
+    "game/day/",
     "game/roadline/",
     "game/pages/",
     "game/settings/",
@@ -56,6 +60,7 @@ GAME_UI_PREFIXES = (
     "game/spectator/",
     "game/starting/",
     "game/telling/",
+    "game/training/",
     "game/weekend/",
     "game/moment/",
     "game/view/",
@@ -86,6 +91,10 @@ def is_non_ci_tool(path):
 
 def is_game_ui(path):
     return path in GAME_UI_FILES or path.startswith(GAME_UI_PREFIXES)
+
+
+def is_backend(path):
+    return path.startswith("backend/")
 
 
 def classify(files):
@@ -138,7 +147,24 @@ def classify(files):
             "check_scripts": tool_files,
         }
 
-    core = [p for p in files if not (is_doc(p) or is_non_ci_tool(p) or is_game_ui(p))]
+    if all(is_doc(p) or is_non_ci_tool(p) or is_game_ui(p) or is_backend(p) for p in files):
+        ci_steps = [
+            "files", "platform", "platform-asan", "platform-tsan", "wheels",
+            "build", "tests", "windows", "wine",
+        ]
+        if "game/setups/src/all/words.rs" in files:
+            ci_steps.append("setups")
+        tool_files = [p for p in files if is_non_ci_tool(p)]
+        return {
+            "mode": "backend-game",
+            "reason": f"only backend and game UI/check files changed ({len(files)} file(s)); sim and content untouched",
+            "ci_steps": ci_steps,
+            "run_game": True,
+            "needs_lock": True,
+            "check_scripts": tool_files,
+        }
+
+    core = [p for p in files if not (is_doc(p) or is_non_ci_tool(p) or is_game_ui(p) or is_backend(p))]
     sample = ", ".join(core[:3]) + (f" (+{len(core) - 3} more)" if len(core) > 3 else "")
     return {
         "mode": "full",
@@ -181,21 +207,34 @@ def self_test():
     assert r["mode"] == "tools-only" and r["ci_steps"] == ["files"] and not r["run_game"] and not r["needs_lock"]
     r = classify(["game/hud/src/all.rs", "game/settings/src/all/table.rs", "game/src/game.rs", "docs/DISPLAY.md"])
     assert r["mode"] == "game-only" and r["ci_steps"] == ["files", "build", "tests", "windows"] and r["run_game"]
+    r = classify(["game/stock-crates.txt", "tools/check_packages.py", "game/day/src/all.rs", "game/training/src/all.rs"])
+    assert r["mode"] == "game-only" and r["ci_steps"] == ["files", "build", "tests", "windows"] and r["run_game"]
+    r = classify(["tools/cleanup-merged"])
+    assert r["mode"] == "tools-only" and r["ci_steps"] == ["files"] and not r["run_game"]
+    r = classify(["backend/shaders/light.glsl", "backend/src/gfx_render.c", "game/view/src/all.rs"])
+    assert (
+        r["mode"] == "backend-game"
+        and r["ci_steps"] == ["files", "platform", "platform-asan", "platform-tsan", "wheels", "build", "tests", "windows", "wine"]
+        and r["run_game"]
+    )
+    r = classify(["backend/src/gfx_render.c", "game/setups/src/all/words.rs"])
+    assert r["mode"] == "backend-game" and "setups" in r["ci_steps"]
     r = classify(["game/coach/src/all.rs", "game/src/game.rs"])
     assert r["mode"] == "game-only" and "wine" in r["ci_steps"]
     r = classify(["game/setups/src/all/words.rs", "game/src/game.rs"])
     assert r["mode"] == "game-only" and "setups" in r["ci_steps"]
-    # Everything that touches core/sim/backend/content/ci/special game crates must stay full.
+    # Everything that touches core/sim/content/ci/special game crates must stay full.
     for path in (
         "sim/sim/src/all.rs",
-        "backend/shaders/light.glsl",
         "content/cars/roadster.car",
         "types/src/all.rs",
         "game/wheel/src/all.rs",
         "game/input/src/all.rs",
         "game/store/src/all.rs",
         "game/model/src/all.rs",
+        "tools/windows/build",
         "tools/windows/check",
+        "tools/check_scope.py",
         "tools/openxr",
         "tools/server/pack",
         "LICENSE",

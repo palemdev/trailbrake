@@ -107,7 +107,7 @@ What I looked at and don't propose:
 
 ## 3. The crates
 
-What stays in `game` is what holds the backend or works on `Game`: `main`, `game`, `play`, `painter`, `loading`, `stage`, `picture`, `looks`, `measure`, `sound`, `rumble`, `wheel`, `statistics`, `options`, `script`, `recording` and the pages.
+What stays in `game` is what holds the backend or works on `Game`: `main`, `game`, `play`, `painter`, `loading`, `stage`, `picture`, `looks`, `measure`, `sound`, `wheel`, `statistics`, `options`, `script`, `recording` and the pages. `rumble` stayed too at first. Since 2026-12-29 `game/input` says when a gamepad shakes, and `game` only passes it on.
 
 | Package | Modules | Lines, and without tests | May use | Only for its tests |
 |---|---|---|---|---|
@@ -228,7 +228,7 @@ If a step brings less than half of what the table says, stop and find out why be
 **Go on with step 6 when** the proof of `game` alone takes more than 3.5 GB, or more than 20 s on a quiet PC. There are two ways, and the first needs no decision:
 
 - **`options` with `script`, and `recording`,** as two more crates: about 0.3 GB.
-- **A package for the picture,** `game/stage`, with `painter`, `loading`, `picture`, `stage`, `looks`, `measure`, `statistics`, `sound`, `rumble` and `wheel`: about 0.5 GB. It would need the backend, and so a change of the rule in section 5 of [PLAN.md](PLAN.md). `stage.rs` also uses `play::scene_of`, which would have to move with it. The verdict would assume the same functions as today. I don't recommend it now, since it saves 3 to 5 s.
+- **A package for the picture,** `game/stage`, with `painter`, `loading`, `picture`, `stage`, `looks`, `measure`, `statistics`, `sound` and `wheel`: about 0.5 GB. It would need the backend, and so a change of the rule in section 5 of [PLAN.md](PLAN.md). `stage.rs` also uses `play::scene_of`, which would have to move with it. The verdict would assume the same functions as today. I don't recommend it now, since it saves 3 to 5 s.
 
 **The next limit is the verdict.** Its 3.9 GB grow with the whole program, and in a tree there are 5.3 GB. When it reaches 4.8 GB, `TREE_MB` in `tools/rbuild` has to be measured anew. (Since 2026-12-29 a tree has 12 GB and does two proofs at a time: see [S0](spikes/S0.md).)
 

@@ -2,6 +2,10 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
+## Smoke, dust and rubber
+
+- **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
+
 ## Race weekends, a wet track, and driving at night
 
 - **Race weekends against the computer:** practice, two laps of qualifying, then the race. Servers can have qualifying too: `qualifying_minutes` in `server.txt`.

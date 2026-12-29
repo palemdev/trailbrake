@@ -47,6 +47,40 @@ void main() {
         out_colour = vec4(vec3(0.0), clamp(1.0 - colour.a, 0.0, 1.0) * exp(-far * frame.sun.w));
         return;
     }
+    if (KIND == 2 && material == TB_MATERIAL_RUBBER) {
+        // A mark on the road. The tread's outer ribs press the hardest, and its edges are a pixel wide.
+        float at = abs(on_sheet.y), ribs = 0.72 + 0.28 * smoothstep(0.25, 0.75, at);
+        float edge = clamp((1.0 - at) / max(pixel_on.y, 0.05), 0.0, 1.0) * min(1.0, 2.0 / max(pixel_on.y, 1e-3));
+        out_colour = vec4(vec3(0.0), clamp(solid * ribs * edge, 0.0, 1.0) * exp(-far * frame.sun.w));
+        return;
+    }
+    if (KIND == 2 && material == TB_MATERIAL_GLOW) {
+        // A piece of smoke or dust: `colour` has its kind, a number of its own and the height of the ground.
+        float round_it = length(on_sheet);
+        if (round_it >= 1.0) {
+            out_colour = vec4(0.0);
+            return;
+        }
+        float cloud = billows(on_sheet * 1.3 + colour.g * 91.0, 2);
+        float share = 1.0 - smoothstep(0.1, 1.0, round_it + 0.9 * (0.42 - cloud));
+        // It ends softly on the ground.
+        float cover = clamp(solid * share * smoothstep(0.0, 0.35, place.z - colour.b), 0.0, 1.0);
+        // Much of a piece is too thin to be seen. It needs no light, of which the lamps' is dear.
+        if (cover < 0.002) {
+            out_colour = vec4(0.0);
+            return;
+        }
+        vec3 right = normalize(cross(direction, vec3(0.0, 0.0, 1.0)));
+        vec3 out_of = normalize(right * on_sheet.x + cross(right, direction) * on_sheet.y - direction * 0.7);
+        vec3 own = colour.r < 0.5 ? vec3(0.62) : colour.r < 1.5 ? vec3(0.30, 0.24, 0.15) : vec3(0.52, 0.47, 0.38);
+        vec3 light = own * (frame.sunlight.rgb * (0.30 + 0.25 * dot(out_of, frame.sun.xyz)) + around(out_of));
+        if (IS_DARK && cover > 0.01) {
+            light += by_lamp(own) * lamplight_in_smoke(place);
+        }
+        light = mix(hazy(direction), light, exp(-far * frame.sun.w));
+        out_colour = vec4(display(light) * cover, cover);
+        return;
+    }
     if (KIND == 2) {
         vec4 seen = glass(normal, -direction, colour.rgb, clamp(colour.a, 0.0, 1.0), sunny(place, normal, dot(normal, frame.sun.xyz), int(frame.detail.x)),
                           dot(across, across) + dot(down, down));

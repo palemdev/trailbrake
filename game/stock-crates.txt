@@ -3,6 +3,7 @@
 model:game/model
 moment:game/moment
 day:game/day
+effects:game/effects
 view:game/view
 scenery:game/scenery
 canvas:game/canvas

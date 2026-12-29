@@ -136,7 +136,7 @@ pub(super) enum Part {
 fn width_of(place: Place) -> f64 {
     match place {
         Place::Side => 620.0,
-        Place::Wide | Place::Centre => 860.0,
+        Place::Wide | Place::Centre | Place::Low => 860.0,
         // Between the gauges in the lower corners.
         Place::Bar => 1000.0,
     }
@@ -207,7 +207,7 @@ pub(super) fn layout(canvas: &Canvas<'_>, page: &Page, view: &View) -> Layout {
     let (x, y) = match page.place {
         Place::Side | Place::Wide => (2.0 * scale * MARGIN, middle),
         Place::Centre => (0.5 * (window.w - w), middle),
-        Place::Bar => (0.5 * (window.w - w), window.h - h - scale * MARGIN),
+        Place::Bar | Place::Low => (0.5 * (window.w - w), window.h - h - scale * MARGIN),
     };
     // A narrow window has no room for the larger distance.
     place.grid = Grid { x: x.min(window.w - w - scale * MARGIN).max(0.0), y: y.max(0.0), scale };

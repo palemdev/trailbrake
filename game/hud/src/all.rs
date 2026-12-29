@@ -59,6 +59,27 @@ pub struct Style {
     pub throttle: String,
 }
 
+/// Which parts of the display the driver wants. What they must not miss, such as flags and the starting lights, is always
+/// there, and so are the times of an exercise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parts {
+    /// The lap times, or the place and the gaps in a race.
+    pub has_times: bool,
+    /// To the ghost, with the time of each sector.
+    pub has_gap: bool,
+    pub has_map: bool,
+    /// Speed, gear, revs, pedals and steering, at the bottom right.
+    pub has_speed: bool,
+    /// With load and acceleration, at the bottom left.
+    pub has_tyres: bool,
+    /// Who is on the server.
+    pub has_table: bool,
+}
+
+impl Parts {
+    pub const ALL: Parts = Parts { has_times: true, has_gap: true, has_map: true, has_speed: true, has_tyres: true, has_table: true };
+}
+
 pub struct Hud {
     letters: Texture,
     sheet: Sheet,
@@ -76,8 +97,11 @@ pub struct Hud {
     practice: Option<Practice>,
     radar: Option<Radar>,
     has_mirror: bool,
-    /// The two panels at the bottom.
+    /// The two panels at the bottom, unless `parts` leaves them out.
     has_gauges: bool,
+    parts: Parts,
+    /// A share of the design.
+    size: f64,
     map: Option<Map>,
     lamps: Lamps,
     is_automatic: bool,
@@ -111,6 +135,10 @@ pub struct Corner {
 /// The height of the window that the design is made for.
 const DESIGN_HEIGHT: f64 = 1080.0;
 
+/// The smallest and the largest display. With more, a full list on a server and the panel below it wouldn't fit.
+const LEAST_SIZE: f64 = 0.6;
+const MOST_SIZE: f64 = 1.25;
+
 /// Pixels in a unit of the design. A narrow window gets a smaller display, so that its two halves never meet.
 fn scale_of(width: f64, height: f64) -> f64 {
     (height / DESIGN_HEIGHT).min(width / gauges::WIDTH)
@@ -135,6 +163,8 @@ impl Hud {
             radar: None,
             has_mirror: false,
             has_gauges: true,
+            parts: Parts::ALL,
+            size: 1.0,
             map: None,
             lamps: Lamps::new(),
             is_automatic: false,
@@ -206,12 +236,31 @@ impl Hud {
         self.has_gauges = has_gauges;
     }
 
+    /// Which parts are shown, until the next call. All are in a new display. One that isn't leaves its place empty.
+    pub fn set_parts(&mut self, parts: Parts) {
+        self.parts = parts;
+    }
+
+    /// How large all of it is, as a share of the design, until the next call. It is 1 in a new display, and no less than 0.6
+    /// and no more than 1.25. A narrow window makes it smaller. What belongs to a page or to viewers keeps its size: `notice`,
+    /// `names` and `corner`.
+    pub fn set_size(&mut self, size: f64) {
+        self.size = if size.is_finite() { math::clamp(size, LEAST_SIZE, MOST_SIZE) } else { 1.0 };
+    }
+
+    fn scale(&self, width: f64, height: f64) -> f64 {
+        let usual = scale_of(width, height);
+        let wanted = scale_of(width, self.size * height);
+        // It grows only as long as there is room for a notice at the top. Below the panels, it would meet the gauges.
+        if self.size > 1.0 { wanted.min(width / notice::least_width()).max(usual) } else { wanted }
+    }
+
     /// Where the mirror's image has to be in a window of this size: x, y, width and height, in pixels from the top left.
     /// `quads` has its frame. `None` if no mirror is wanted, if there is no room, or while something else is in its place,
     /// such as the starting lights. It goes by what the display was told last.
     pub fn mirror(&self, size: (u32, u32)) -> Option<[u32; 4]> {
         let (width, height) = (size.0 as f64, size.1 as f64);
-        let (_, inner) = self.mirror_in(Area { x: 0.0, y: 0.0, w: width, h: height }, scale_of(width, height))?;
+        let (_, inner) = self.mirror_in(Area { x: 0.0, y: 0.0, w: width, h: height }, self.scale(width, height))?;
         Some([inner.x, inner.y, inner.w, inner.h].map(|length| length as u32))
     }
 
@@ -226,7 +275,7 @@ impl Hud {
 
     /// Whether the gap to the ghost is shown, unless there is a race.
     fn has_gap(&self) -> bool {
-        self.laps.is_some() && race::is_shown(&self.race)
+        self.parts.has_gap && self.laps.is_some() && race::is_shown(&self.race)
     }
 
     /// Whose aids the lamps show, until the next call: those of somebody else's car, by its number, or `None` for those of
@@ -297,7 +346,8 @@ impl Hud {
     pub fn quads(&self, snapshot: &Snapshot, phase: Phase, frames_per_second: f64, size: (u32, u32)) -> Vec<Quad> {
         let (width, height) = (size.0 as f64, size.1 as f64);
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
-        let scale = scale_of(width, height);
+        let scale = self.scale(width, height);
+        let table = if self.parts.has_table { self.table.as_ref() } else { None };
         let mirror = self.mirror_in(canvas.window(), scale);
         // Also while the starting lights are in the mirror's place, so that the radar stays where it is.
         let width = math::divide_or(width, scale, 0.0);
@@ -313,21 +363,28 @@ impl Hud {
         if self.has_gauges {
             gauges::draw(&mut canvas, self, snapshot, scale);
         }
-        if let Some(table) = &self.table {
+        if let Some(table) = table {
             table::draw(&mut canvas, table, scale);
         }
         if self.style.has_frame_rate {
             gauges::frame_rate(&mut canvas, frames_per_second, scale);
         }
         if let Some(view) = &self.race_view {
-            race_view::draw(&mut canvas, view, self.laps.as_ref(), self.radar.is_none(), scale);
+            if self.parts.has_times {
+                race_view::panel(&mut canvas, view, self.laps.as_ref(), scale);
+            }
+            race_view::draw(&mut canvas, view, self.radar.is_none(), scale);
         } else if let Some(practice) = &self.practice {
             practice::draw(&mut canvas, practice, &snapshot.control, self.style.is_mph, scale);
         } else if let Some(times) = &self.laps {
-            laps::draw(&mut canvas, times, self.is_by_wall, &self.finished, self.race.rival, scale);
-            race::draw(&mut canvas, &self.race, times, scale);
+            if self.parts.has_times {
+                laps::draw(&mut canvas, times, self.is_by_wall, &self.finished, self.race.rival, scale);
+            }
+            if self.parts.has_gap {
+                race::draw(&mut canvas, &self.race, times, scale);
+            }
         }
-        if let Some(map) = &self.map {
+        if let (Some(map), true) = (&self.map, self.parts.has_map) {
             let others = self.race_view.as_ref().map_or(&[][..], |view| &view.dots);
             map::draw(map, &mut canvas, snapshot.body.position, others, scale);
         }
@@ -338,7 +395,7 @@ impl Hud {
                 None if self.has_gap() => race::BOTTOM,
                 _ => below_mirror.unwrap_or(0.0),
             };
-            let at_the_sides = self.table.as_ref().map_or(0.0, table::bottom);
+            let at_the_sides = table.map_or(0.0, table::bottom);
             let at_the_sides = self.practice.as_ref().map_or(at_the_sides, |practice| at_the_sides.max(practice::left_bottom(practice)));
             let top = match &self.banner {
                 Some(flag) => banner::draw(&mut canvas, flag, above, at_the_sides, scale),

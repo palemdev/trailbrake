@@ -335,7 +335,7 @@ impl Next<'_> {
                 complaint = Some(format!("{} can't be shown, so this is {}", tracks.name(number), tracks.name(before)));
                 let looks = LooksFrom::Card { has_woods: self.looks.has_woods() };
                 let progress = Progress::new();
-                let making = files::start_track(tracks.path(before), looks, &progress);
+                let making = files::start_track(tracks.path(before), &self.options.cars, looks, &progress);
                 let name = String::from(tracks.name(before));
                 self.options.set_track(before);
                 match self.frames.wait(self.backend, self.devices, making, &progress, &name)? {

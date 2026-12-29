@@ -1038,7 +1038,7 @@ impl<'a> Game<'a> {
     fn fetch_track(&mut self, number: usize, present: usize) {
         let options = self.options;
         let looks = LooksFrom::Card { has_woods: self.painter.has_woods() };
-        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), looks, progress));
+        self.next_track.choose(number, present, |progress| files::start_track(options.tracks.path(number), &options.cars, looks, progress));
     }
 
     /// Whether the car or the track is another one soon, so that a drive would begin with the wrong one.

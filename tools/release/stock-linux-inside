@@ -28,7 +28,8 @@ library vk libvulkan.so.1
 echo "== the game"
 # From the lowest crate up, as in tools/windows/build.
 crates=(tb_backend:backend/tb_backend)
-for entry in $(sed 's/#.*//' game/stock-crates.txt); do crates+=("$entry"); done
+game_crates_list=$(sed 's/#.*//' game/stock-crates.txt)
+for entry in $game_crates_list; do crates+=("$entry"); done
 crates+=(mcp:agent/mcp)
 flags+=(--edition 2024 -L /out/crates --out-dir /out/crates -C opt-level=3 -A dead_code)
 below=()

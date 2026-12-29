@@ -210,7 +210,7 @@ class Check:
         self.failed.append(name)
         print("".join(f"          {line}\n" for line in lines), end="")
         print(f"  FAILED  {name:15} {run.took:4.0f} s  {how}; {load}", flush=True)
-        if not run.was_quiet():
+        if any(second.is_busy() for second in run.seconds):
             others = self.load.top_others()
             if others:
                 print(f"            busy others: {others}", flush=True)

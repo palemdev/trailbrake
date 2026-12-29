@@ -42,8 +42,16 @@ fi
 timing_lock=${TRAILBRAKE_TIMING_LOCK:-$HOME/.cache/trailbrake/timing-checks.lock}
 if [ $is_nested = 0 ] && [ "${TRAILBRAKE_HOLDING_TIMING:-0}" != 1 ] && [ -e "$timing_lock" ]; then
     told=0
-    while ! flock --exclusive --nonblock "$timing_lock" true 2> /dev/null; do
+    while true; do
+        rc=0
+        flock --exclusive --nonblock -E 42 "$timing_lock" true 2> /dev/null || rc=$?
+        [ "$rc" -eq 42 ] || break
         if [ $told = 0 ]; then
+            # Re-probe briefly so simultaneous --beside probes don't mistake each other for a timing check.
+            sleep 0.15
+            rc=0
+            flock --exclusive --nonblock -E 42 "$timing_lock" true 2> /dev/null || rc=$?
+            [ "$rc" -eq 42 ] || break
             echo "offscreen: waiting for timing checks to finish" >&2
             told=1
         fi

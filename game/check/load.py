@@ -69,10 +69,16 @@ class Load(threading.Thread):
         except OSError:
             return
         # Each round begins with the same program as the one before.
-        first, total, round_others = None, 0, {}
+        first, total, round_others, cmd_col = None, 0, {}, None
         for line in process.stdout:
             words = line.split()
-            if len(words) < 4 or words[0] == "#":
+            if not words:
+                continue
+            if words[0] == "#":
+                if "command" in words:
+                    cmd_col = words.index("command") - 1
+                continue
+            if len(words) < 4:
                 continue
             if first in (None, words[1]):
                 if first:
@@ -86,14 +92,22 @@ class Load(threading.Thread):
                 sm = int(words[3])
                 total += sm
                 if sm >= 5:
-                    comm = words[-1] if len(words) >= 8 else "?"
+                    comm = None
+                    try:
+                        comm = Path(f"/proc/{words[1]}/comm").read_text().strip()
+                    except OSError:
+                        pass
+                    if not comm:
+                        comm = " ".join(words[cmd_col:]) if (cmd_col is not None and len(words) > cmd_col) else "?"
                     round_others[words[1]] = (sm, comm)
         self.card = None
+        with self.lock:
+            self.card_others = {}
 
     def is_own(self, process):
         try:
             group = group_of(process)
-        except OSError:
+        except (OSError, IndexError):
             # It has ended, and those of a check do so all the time.
             return True
         with self.lock:
@@ -141,7 +155,7 @@ class Load(threading.Thread):
                 found[pid] = [comm, pcpu, gpu.get(pid, (0, comm))[0]]
                 if len(found) >= limit * 2:
                     break
-        except OSError:
+        except (OSError, subprocess.SubprocessError):
             pass
         for pid, (sm, comm) in gpu.items():
             if pid not in found and not self.is_own(pid):

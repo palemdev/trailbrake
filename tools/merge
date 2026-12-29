@@ -1,32 +1,45 @@
 #!/bin/bash
 # Merges this checkout's branch into main and pushes it, with the checks run once. Every merge needs the owner's yes.
 #
-#   tools/merge --approved COMMIT MESSAGE   COMMIT is the branch's commit that the owner said yes to
+#   tools/merge --approved COMMIT MESSAGE   COMMIT is the hash of the branch's commit that the owner said yes to
 #   tools/merge --test                      tries it on made-up repositories, in seconds
 #
 # One merge at a time: it waits for its turn, merges main into the branch, runs tools/full-checks, and puts exactly what
 # they checked on main. Nobody else can merge meanwhile, so nothing has to be checked again.
 # If main can't be merged in, or a check fails, main stays as it was. After a fix, which is a new commit, ask the owner
 # again. If only the check was at fault, run the same command again: it knows the merges of main that it made itself.
-# It can take longer than 10 minutes, so an agent runs it in the background.
+# With the wait for its turn it can take an hour, and any edit in this folder meanwhile stops it.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 
-pushed=
+state="main is as it was"
 stop() {
-    echo "merge: $*. $([ -n "$pushed" ] && echo "GitHub's main has the merge." || echo "main is as it was.")" >&2
+    echo "merge: $*. $state." >&2
     exit 1
 }
 
-fetch() { git fetch -q origin refs/heads/main:refs/remotes/origin/main || stop "can't reach GitHub"; }
+# A connection that hangs would keep everybody else waiting.
+fetch() { timeout 120 git fetch -q origin refs/heads/main:refs/remotes/origin/main || stop "can't reach GitHub"; }
 
+main_folder() { # where main is checked out, or nothing
+    git worktree list --porcelain | awk '/^worktree /{f=substr($0,10)} $0=="branch refs/heads/main"{print f}'
+}
+# Whether nothing in that folder is in the way of COMMIT, such as somebody's edit of a file that it changes.
+can_follow() { # COMMIT
+    local folder
+    folder=$(main_folder)
+    [ -n "$folder" ] || return 0
+    # Two trees and the index: it only looks.
+    git -C "$folder" update-index -q --refresh > /dev/null || true
+    git -C "$folder" read-tree -n -u -m HEAD "$1"
+}
 # Brings the local main to COMMIT, in the folder where it is checked out, if there is one.
 move_main() { # COMMIT
     local folder
     [ "$(git rev-parse refs/heads/main)" != "$1" ] || return 0
-    folder=$(git worktree list --porcelain | awk '/^worktree /{f=substr($0,10)} $0=="branch refs/heads/main"{print f}')
+    folder=$(main_folder)
     if [ -n "$folder" ]; then
-        git -C "$folder" merge -q --ff-only "$1"
+        git -C "$folder" merge -q --ff-only --no-overwrite-ignore "$1"
     else
         git fetch -q . "$1:refs/heads/main"
     fi
@@ -36,8 +49,11 @@ move_main() { # COMMIT
 main() {
     [ "${1:-}" != --test ] || { self_test; exit; }
     [ $# = 3 ] && [ "$1" = --approved ] && [ -n "$3" ] || { sed -n '2,12s/^# \{0,1\}//p' "$0" >&2; exit 2; }
-    local approved message=$3 branch head base merged lock own checked
+    local approved message=$3 branch head base merged lock own checked in_the_way
+    # A name such as HEAD would approve whatever it stands for now.
+    [[ $2 =~ ^[0-9a-f]{7,40}$ ]] || stop "COMMIT has to be the hash that the owner said yes to"
     approved=$(git rev-parse -q --verify "$2^{commit}") || stop "there is no commit $2"
+    [[ $approved = "$2"* ]] || stop "$2 is a name and not a hash"
     branch=$(git symbolic-ref -q --short HEAD) || stop "this checkout is on no branch"
     [ "$branch" != main ] || stop "this checkout is main itself"
     [ -z "$(git status --porcelain)" ] || stop "something here isn't committed"
@@ -71,6 +87,8 @@ main() {
             echo "$approved $(git rev-parse HEAD)" > "$own"
         fi
         head=$(git rev-parse HEAD)
+        in_the_way="something in $(main_folder), where main is checked out, is in the way of the merge"
+        can_follow "$head" || stop "$in_the_way"
 
         if [ "$(cat "$checked" 2> /dev/null)" = "$base $head" ]; then
             echo "merge: $(git rev-parse --short HEAD) has passed the checks already"
@@ -86,20 +104,30 @@ main() {
         [ "$(git rev-parse origin/main)" = "$base" ] && [ "$(git rev-parse main)" = "$base" ] ||
             stop "somebody changed main without tools/merge meanwhile. Run the same command again"
         # GitHub refuses this if its main moved in the last moment.
-        git push -q origin "$merged:refs/heads/main" || stop "the push failed. Run the same command again"
-        pushed=1
-        move_main "$merged" || stop "the local main can't follow, so look at the folder where it is checked out"
+        can_follow "$merged" || stop "$in_the_way"
+        state="Nobody knows whether GitHub's main has the merge"
+        if ! timeout 300 git push -q origin "$merged:refs/heads/main"; then
+            # The connection can break after GitHub took it.
+            fetch
+            if ! git merge-base --is-ancestor "$merged" origin/main; then
+                state="main is as it was"
+                stop "the push failed. Run the same command again"
+            fi
+        fi
+        state="GitHub's main has the merge"
+        move_main "$merged" || stop "the local main can't follow, so look at $(main_folder)"
         echo "merge: $branch is in main as $(git rev-parse --short "$merged"), and pushed"
     } 8>&-
 }
 
 # Finds a merge that puts on main what nobody checked or approved. The checks are a stand-in that notes what it saw.
 self_test() {
-    local tool=$PWD/tools/merge
+    local tool=$PWD/tools/merge name
+    # A Git hook sets some of these, and then Git would work on the real repository.
+    for name in $(git rev-parse --local-env-vars) GIT_NAMESPACE "${!GIT_AUTHOR_@}" "${!GIT_COMMITTER_@}" DURING; do unset "$name"; done
     folder=$(mktemp -d) # not local, since the trap needs it at the end
     trap 'rm -rf "$folder"' EXIT
     export TRAILBRAKE_MERGE_LOCK=$folder/lock GIT_CONFIG_GLOBAL=$folder/config GIT_CONFIG_SYSTEM=/dev/null SEEN=$folder/seen
-    unset "${!GIT_AUTHOR_@}" "${!GIT_COMMITTER_@}" GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE DURING
     git config --global user.name test
     git config --global user.email test@example.invalid
     git config --global init.defaultBranch main
@@ -150,6 +178,7 @@ self_test() {
     branch commit-after-yes
     add more 1
     refused "a commit after the yes" "yes was for"
+    yes=HEAD refused "a name in place of a hash" "has to be the hash"
     branch dirty
     echo 2 > shared
     refused "a change that isn't committed" "isn't committed"
@@ -157,6 +186,13 @@ self_test() {
     DURING='exit 1' refused "a failed check" "checks failed"
     branch changing
     DURING='echo 2 > shared' refused "a checkout that changes" "changed during"
+    branch in-the-way
+    add shared 5
+    yes=$(git rev-parse HEAD)
+    echo mine > "$folder/main/shared"
+    refused "a file that somebody edits in main's folder" "in the way"
+    [ "$(cat "$folder/main/shared")" = mine ] || wrong "somebody's edit in main's folder was lost"
+    git -C "$folder/main" checkout -q shared
     branch overtaken
     DURING='git push -q origin "$(git commit-tree origin/main^{tree} -p origin/main -m x):main"; exit 0'
     export DURING

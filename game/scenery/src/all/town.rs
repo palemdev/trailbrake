@@ -1,7 +1,7 @@
 //! Rows of houses along a street. Each one is a box with a roof, and the windows and doors lie on its walls.
 
 use super::Piece;
-use super::build::{Builder, chance};
+use super::build::{Builder, SHADE, chance};
 use super::country;
 use super::plots::{self, Plot};
 use super::scene::{Houses, Scene};
@@ -96,14 +96,16 @@ impl House {
         self.foot + self.right * across + UP * up - self.out * back
     }
 
+    /// Whether another house stands right beside this one's side, so far behind its front.
+    fn touches(&self, side: f64, back: f64, other: &House) -> bool {
+        let way = self.at(side * (self.half + 0.4), 0.0, back) - other.foot;
+        let behind = ZERO - way;
+        way.dot(other.right).abs() < other.half + 0.2 && behind.dot(other.out) > -0.6 && behind.dot(other.out) < other.depth + 0.2
+    }
+
     /// Up to where another house hides this one's side, above this one's foot. `None` if it stands free there.
     fn covered(&self, side: f64, other: &House) -> Option<f64> {
-        let is_inside = |back: f64| {
-            let way = self.at(side * (self.half + 0.4), 0.0, back) - other.foot;
-            let behind = ZERO - way;
-            way.dot(other.right).abs() < other.half + 0.2 && behind.dot(other.out) > -0.6 && behind.dot(other.out) < other.depth + 0.2
-        };
-        if is_inside(0.6) && is_inside(self.depth - 0.6) { Some(other.foot.z + other.high - self.foot.z) } else { None }
+        if self.touches(side, 0.6, other) && self.touches(side, self.depth - 0.6, other) { Some(other.foot.z + other.high - self.foot.z) } else { None }
     }
 }
 
@@ -117,6 +119,9 @@ const SEA_GAP: f64 = 4.0;
 
 /// Neighbours in a bend may go so far into each other, in m, where nobody sees it.
 const TOUCH: f64 = 0.4;
+
+/// How far the shade at their feet lies above the ground, in m, whose mesh is coarser away from the track.
+const SHADE_ABOVE: f64 = 0.07;
 
 /// A house with its place, before it is built.
 pub(super) struct Lot {
@@ -142,19 +147,53 @@ pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
         let mine: Vec<&Lot> = lots.iter().filter(|lot| lot.row == number).collect();
         for some in mine.chunks(TOGETHER) {
             // The walls throw shadows. What lies on them doesn't have to.
-            let (mut walls, mut details) = (Builder::new(), Builder::new());
+            let (mut walls, mut details, mut shade) = (Builder::new(), Builder::new(), Builder::new());
             for lot in some {
                 // What is on a side that a neighbour hides, nobody sees.
                 let free = [-1.0, 1.0].map(|side| {
                     mine.iter().filter(|other| other.index != lot.index).filter_map(|other| lot.house.covered(side, &other.house)).fold(-lot.house.down, f64::max)
                 });
                 build(&lot.house, row.style, lot.floors, [lot.is_gabled, lot.is_timbered], free, &|use_of: u64| dice(lot.index, number, use_of), &mut walls, &mut details);
+                // Where a neighbour's front or back goes on, so does its shade.
+                let goes_on = [(-1.0, 0.6), (1.0, 0.6), (1.0, lot.house.depth - 0.6), (-1.0, lot.house.depth - 0.6)]
+                    .map(|(side, back)| mine.iter().any(|other| other.index != lot.index && lot.house.touches(side, back, &other.house)));
+                foot_shade(track, &lot.house, free, goes_on, &mut shade);
                 if details.triangles() > MANY {
                     std::mem::replace(&mut details, Builder::new()).finish_flat(pieces);
                 }
             }
             walls.finish(pieces);
             details.finish_flat(pieces);
+            shade.finish_net(pieces);
+        }
+    }
+}
+
+/// On the ground round a house, but not where a neighbour stands. `free` is as for `build`, and `goes_on` says at which
+/// corners the row of houses does.
+fn foot_shade(track: &Parts, house: &House, free: [f64; 2], goes_on: [bool; 4], builder: &mut Builder) {
+    let (half, depth) = (house.half, house.depth);
+    // Round the house, counterclockwise from above: the front, its right side, the back and the left one.
+    let corners = [(-half, 0.0), (half, 0.0), (half, depth), (-half, depth)];
+    let out = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    let is_free = [true, free[1] <= 0.0, true, free[0] <= 0.0];
+    for i in 0..4 {
+        if !is_free[i] {
+            continue;
+        }
+        let j = (i + 1) % 4;
+        let count = ((corners[j].0 - corners[i].0).abs().max((corners[j].1 - corners[i].1).abs()) / 3.0).ceil().max(1.0) as usize;
+        // The front and the back get wider away from the house only at a free corner.
+        let wider = [i, j].map(|corner| if i % 2 == 0 && goes_on[corner] { 0.0 } else { out[corner].0 });
+        let point = |step: usize, away: f64| {
+            let share = step as f64 / count as f64;
+            let across = blend(corners[i].0 + away * wider[0], corners[j].0 + away * wider[1], share);
+            let back = blend(corners[i].1 + away * out[i].1, corners[j].1 + away * out[j].1, share);
+            let place = house.at(across, 0.0, back);
+            country::ground(track, place.x, place.y)
+        };
+        for step in 0..count {
+            builder.shade(SHADE.map(|(away, _)| [point(step + 1, away), point(step, away)]), SHADE_ABOVE);
         }
     }
 }

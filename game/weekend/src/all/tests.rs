@@ -180,6 +180,10 @@ fn practice_has_a_table_of_its_own() {
     one.take_practised(Some(vec![times([(90_000, true); 2])]));
     assert!(one.last_part().unwrap().0 == "Practice" && rows(&one) == ["1:30.000", "1:32.000, +2.000"]);
     assert!(one.start() == Start::Last && one.grid().unwrap() == [1, 0]);
+    // They stay in the table for whoever comes back, also before a lap has begun.
+    one.begin_practice();
+    let table: Vec<String> = one.table().unwrap().rows.into_iter().map(|row| row.value).collect();
+    assert!(table == ["1:30.000", "1:32.000"]);
 }
 
 /// Their laps of qualifying come first, and those of practice only if somebody sees them.

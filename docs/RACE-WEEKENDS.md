@@ -196,7 +196,7 @@ The rules are in `game/weekend`, the page in `game/src/screens/weekend.rs`, and 
 
 ### What step 3 found
 
-- **Practice keeps its table over all its drives,** so whoever comes back still has the best lap from before. The opponents drive two laps in it, as in qualifying, with other results.
+- **Practice keeps its table over all its drives,** so whoever comes back still has the best lap from before, and sees all the opponents' times at once. The opponents drive two laps in it, as in qualifying, with other results.
 - **The table hides during an exercise,** which has no laps. Practice itself goes on, also with the exercises of an AI agent.
 - **The car's file isn't read again in practice either.** The opponents drive the car as it was when the weekend began.
 - **The owner found nothing to change in the first test version.**

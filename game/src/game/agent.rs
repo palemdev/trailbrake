@@ -4,7 +4,7 @@
 //! A plan's start is worked out while the player drives on. During an exercise it then begins after the present attempt, and
 //! at any other time it waits for the player's button.
 
-use super::{new_tyres, Coming, Game, Search, Wished};
+use super::{Coming, Game, Search, Wished};
 use crate::files::{making, stem, Making};
 use crate::notice::LONG;
 use crate::practice;
@@ -197,7 +197,7 @@ impl Game<'_> {
     fn made_for(&self, is_set: bool) -> MadeFor {
         let set = is_set.then(|| {
             let settings = self.settings.present();
-            (self.setups.on().clone(), self.aids(), settings.is_on(Setting::Automatic), new_tyres(settings) == NewTyres::Cold)
+            (self.setups.on().clone(), self.aids(), settings.is_on(Setting::Automatic), self.next_tyres() == NewTyres::Cold)
         });
         MadeFor { car: (self.car_name(), self.laps.last_car().number), set }
     }
@@ -264,7 +264,7 @@ impl Game<'_> {
             setups: self.setups.all(),
             aids: self.aids(),
             is_automatic: self.settings.present().is_on(Setting::Automatic),
-            has_cold_tyres: new_tyres(self.settings.present()) == NewTyres::Cold,
+            has_cold_tyres: self.next_tyres() == NewTyres::Cold,
         };
         let (is_wanted, exercise) = (Arc::new(AtomicBool::new(true)), exercise.clone());
         let _wish = Wished(is_wanted.clone());

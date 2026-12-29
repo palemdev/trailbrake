@@ -284,8 +284,10 @@ impl Weekend {
             is_own: number == PLAYER,
             is_quiet: time.is_none(),
         };
-        let passed = (own.passed / DT) as u64;
-        let rows = self.order(own, driven, Some(passed)).into_iter().map(row).collect();
+        // Whoever comes back into practice has seen all times on the page.
+        let is_known = self.is_in_practice() && self.has_practised;
+        let passed = (!is_known).then_some((own.passed / DT) as u64);
+        let rows = self.order(own, driven, passed).into_iter().map(row).collect();
         Some(Table { title: String::from(title), note, rows, foot: String::new() })
     }
 

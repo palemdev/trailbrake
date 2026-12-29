@@ -155,6 +155,9 @@ impl Pause {
             Item::button(START_SCREEN, "Start screen").with_help(leaving(game)),
             Item::button(QUIT, "Quit"),
         ];
+        if game.is_in_practice() {
+            items.insert(6, Item::button(END_PART, "End practice").with_help("Back to the weekend. The exercise ends too."));
+        }
         add_force(&mut items, game);
         if let Some(told) = game.agents_present() {
             items.push(Item::heading(&told.title));

@@ -2,6 +2,8 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
     name = "photo",
+    # For the constant in places.rs.
+    const_eval = True,
     deps = [
         "//sim/math",
         "//types:tb_types",

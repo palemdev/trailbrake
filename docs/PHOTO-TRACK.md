@@ -154,6 +154,11 @@ With twelve cars around, 5.5 ms are the limit, which still gives 144 images a se
 - **The new light costs about 0.8 ms** at 3440x1440 on the RTX 3080: 1.8 to 2.4 ms for an image, where the high quality takes at most 1.35 ms.
 - **The clouds stand elsewhere than in the target pictures.** Blender had the sky turned by half there, so its bright side was opposite the sun. In the game both are on the same side.
 - **`tools/photo/sky.py` and `tools/photo/plants`** make the files in `content/photo`, which stay out of the repository. Without them, the quality "Photo" shows the world of the high one.
+- **The whole forest and all the grass were tried at once,** with pines where the broadleaf trees will stand: 4.0 to 4.55 ms for an image at the eight places on the road, with the road, ground and walls of today. The limit is 4.5.
+  - Grass costs about 0.5 to 0.8 ms, as planned. Trees cost about 1.5 to 2 ms, where 0.7 was planned. So the rest has next to no room, unless trees get cheaper still.
+  - The first try took 6.4 to 7.9 ms. Shadows from simpler shapes, flat trees deep in the forest, and leaving out those that nobody sees from the road (11,000 of 16,000) made the difference.
+  - The processor needs 1 to 2 ms to list the plants, where it needed 0.3 to 0.6. Larger squares of grass would help.
+- **`tools/photo/places.py`** says where the plants stand, for the whole sample. Run it after `tools/photo/plants`, which places only a patch of grass and a hundred trees.
 - **`TRAILBRAKE_SAMPLE=all`,** or the beginnings of some names in `game/photo/src/all/places.rs`, makes `--looks` and `--measure` use the places of the sample only.
 
 ## 7. Steps

@@ -1,4 +1,4 @@
-//! Where the pictures of the sample are taken from: `tools/photo/README.md` says how.
+//! Where the pictures of the sample are taken from. `docs/PHOTO-TRACK.md` says how, in "What step 2 has shown so far".
 
 /// From the car or from beside it, on the first two corners of the first track.
 pub struct Place {

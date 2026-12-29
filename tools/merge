@@ -48,8 +48,16 @@ move_main() { # COMMIT
 }
 
 # Builds the branch as it will be once the one that has the turn is in main, for as long as WAITER waits. It decides nothing.
+# Nor may it disturb: it ends when a check that measures time begins. What it has proved by then is kept.
 ahead() { # LOCK WAITER
-    local lock=$1 waiter=$2 now folder last="" tree commit place=${1%/*}/merge-ahead
+    local lock=$1 waiter=$2 now folder last="" tree commit place=${1%/*}/merge-ahead build status
+    local timing=${TRAILBRAKE_TIMING_LOCK:-$HOME/.cache/trailbrake/timing-checks.lock}
+    is_quiet() { [ ! -e "$timing" ] || flock --exclusive --nonblock "$timing" true; }
+    # The clone finds the commit in the objects of this repository.
+    check_out() {
+        [ -d "$place/.git" ] || git clone -q --shared --no-checkout . "$place" || return 1
+        git -C "$place" checkout -q --force --detach "$1" && git -C "$place" clean -fdq
+    }
     # One branch at a time, which is most likely the next.
     exec 7> "$place.lock"
     flock 7
@@ -58,18 +66,26 @@ ahead() { # LOCK WAITER
         read -r now folder 2> /dev/null < "$lock.now" && [ "$now" != "$last" ] || continue
         # First its own build, since the two have most of it in common.
         [ "$folder/target/ci-all.txt" -nt "$lock.now" ] && grep -q '^  ok      build ' "$folder/target/ci-all.txt" || continue
+        is_quiet || continue
         last=$now
         tree=$(git merge-tree --write-tree "$now" HEAD 2> /dev/null) || continue
         commit=$(git commit-tree "$tree" -p "$now" -p HEAD -m "Built ahead")
-        [ -d "$place/.git" ] || git clone -q --shared --no-checkout . "$place"
-        # The clone finds the commit in the objects of this repository.
-        git -C "$place" checkout -q --force --detach "$commit" && git -C "$place" clean -fdq || continue
+        # One that was killed may have left half a clone.
+        check_out "$commit" 2> /dev/null || { rm -rf "$place"; check_out "$commit"; } || continue
         echo "merge: building ahead on top of $(git rev-parse --short "$now")"
-        if (cd "$place" && tools/rbuild build //...) > "$place.txt" 2>&1 7>&-; then
-            echo "merge: built ahead"
-        else
-            echo "merge: the build ahead failed, see $place.txt"
-        fi
+        (cd "$place" && exec tools/rbuild build //...) > "$place.txt" 2>&1 7>&- &
+        build=$!
+        while kill -0 "$build" 2> /dev/null; do
+            sleep 1
+            kill -0 "$waiter" 2> /dev/null && is_quiet || { kill "$build" 2> /dev/null || true; break; }
+        done
+        status=0
+        wait "$build" || status=$?
+        case $status in
+            0) echo "merge: built ahead" ;;
+            143) echo "merge: the build ahead made way" ;;
+            *) echo "merge: the build ahead failed, see $place.txt" ;;
+        esac
     done
 }
 
@@ -100,9 +116,12 @@ main() {
         echo "merge: another branch is being merged, waiting"
         setsid tools/merge --ahead "$lock" $$ 8>&- &
         builder=$! # not local, since the trap needs it
-        trap 'kill -- "-$builder" "$builder" 2> /dev/null || true' EXIT
+        # In the background, since a signal would have to wait for a program in front.
+        flock 8 &
+        turn=$!
+        trap 'kill -- "-$builder" "$builder" "$turn" 2> /dev/null || true' EXIT
         trap 'exit 130' INT TERM HUP
-        flock 8
+        wait "$turn"
         kill -- "-$builder" "$builder" 2> /dev/null || true
         wait "$builder" 2> /dev/null || true
         trap - EXIT INT TERM HUP
@@ -179,7 +198,8 @@ self_test() {
     mkdir tools
     cp "$tool" tools/merge
     printf '%s\n' '#!/bin/bash' 'git rev-parse HEAD^{tree} >> "$SEEN"' 'eval "${DURING:-}"' > tools/full-checks
-    printf '%s\n' '#!/bin/bash' 'git rev-parse HEAD^{tree} > "$SEEN.ahead"' 'exec sleep 60' > tools/rbuild
+    printf '%s\n' '#!/bin/bash' 'echo $$ > "$SEEN.builder"' 'git rev-parse HEAD^{tree} > "$SEEN.ahead"' \
+        'exec sleep 60' > tools/rbuild
     printf '%s\n' '#!/bin/bash' 'echo "{\"ci_steps\": [\"ALL\"]}"' > tools/check_scope.py
     chmod +x tools/{full-checks,rbuild,check_scope.py}
     echo target/ > .gitignore
@@ -236,7 +256,41 @@ self_test() {
     tools/merge --approved "$yes" "Merge after" > "$folder/said" 2>&1 || wrong "a branch that waited was refused"
     wait $! || wrong "nothing was built ahead"
     [ "$SECONDS" -lt 30 ] || wrong "the merge waited for the build ahead"
+    is_gone() { for _ in {1..50}; do kill -0 "$1" 2> /dev/null || return 0; sleep 0.1; done; return 1; }
+    is_gone "$(cat "$SEEN.builder")" || wrong "the build ahead went on after the wait"
     [ "$(cat "$SEEN.ahead")" = "$(on_github 'main^{tree}')" ] || wrong "something else was built ahead than was merged"
+
+    # Whoever stops one that waits stops its build too, and leaves its place. A clone that is broken is made anew.
+    branch stopped
+    rm "$SEEN.ahead" "$folder/merge-ahead/.git/HEAD"
+    export TRAILBRAKE_TIMING_LOCK=$folder/timing
+    local how waiter
+    for how in stop time; do
+        (
+            flock 9
+            echo "$(git rev-parse main) $PWD" > "$TRAILBRAKE_MERGE_LOCK.now"
+            mkdir -p target
+            sleep 0.1
+            echo "  ok      build " > target/ci-all.txt
+            exec sleep 30
+        ) 9> "$TRAILBRAKE_MERGE_LOCK" &
+        local holder=$!
+        until ! flock -n "$TRAILBRAKE_MERGE_LOCK" true; do sleep 0.05; done
+        tools/merge --approved "$yes" "Merge stopped" > "$folder/said" 2>&1 &
+        waiter=$!
+        for _ in {1..100}; do [ ! -s "$SEEN.ahead" ] || break; sleep 0.1; done
+        [ -s "$SEEN.ahead" ] || wrong "nothing was built after a broken clone"
+        [ "$how" = stop ] || { flock --shared "$TRAILBRAKE_TIMING_LOCK" sleep 5 & }
+        [ "$how" = time ] || kill "$waiter"
+        is_gone "$(cat "$SEEN.builder")" || wrong "the build ahead went on ($how)"
+        [ "$how" = stop ] || { kill -0 "$waiter" || wrong "a check that measures time ended the wait"; kill "$waiter"; }
+        is_gone "$waiter" || wrong "one that waits can't be stopped"
+        kill "$holder"
+        wait "$holder" 2> /dev/null || true
+        flock -w 5 "$TRAILBRAKE_MERGE_LOCK" true || wrong "one that was stopped kept its place"
+        rm -f "$SEEN.ahead"
+    done
+    rm -rf target "$TRAILBRAKE_MERGE_LOCK.now"
 
     branch commit-after-yes
     add more 1

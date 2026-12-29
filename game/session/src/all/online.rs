@@ -12,13 +12,13 @@
 use std::sync::Arc;
 
 use guest::{Guest, Request, Stage, To, Why, World};
-use race::{Fate, Finish, Flag, Kind, Outing, Ruling, MOST_CARS};
+use race::{limit_for, Charge, Fate, Finish, Flag, Kind, Outing, Ruling, What, MOST_CARS};
 use sim::Observer;
 use tb_types::{ControlInput, LapTime, RawInput, Road, Snapshot};
 use timing::Details;
 use wheel::Steering;
 use wheel_seat::Feel;
-use wire::{Board, Entry, Phase};
+use wire::{Board, Contact, Entry, Level, Phase};
 
 use super::cockpit::CarNow;
 use super::course::Course;
@@ -119,6 +119,9 @@ pub(super) struct Online {
     /// The last ruling about the player that is news to them, and how many there were.
     ruling: Option<wire::Ruling>,
     rulings: u32,
+    /// The same of contacts that gave points.
+    contact: Option<Contact>,
+    contacts: u32,
     /// The phase in the last turn, and whether "Ready" is still that of an earlier one.
     ready_in: Option<Phase>,
     is_ready_old: bool,
@@ -154,6 +157,8 @@ impl Online {
             laps: 0,
             ruling: None,
             rulings: 0,
+            contact: None,
+            contacts: 0,
             ready_in: None,
             is_ready_old: false,
             has_more: false,
@@ -251,18 +256,22 @@ impl Online {
             wire::Fate::Racing => Fate::Racing,
             wire::Fate::Finished { ticks, laps } => Fate::Finished(Finish { ticks, past: 0.0, laps }),
             wire::Fate::Out => Fate::Out,
+            // Since when is the server's to know.
+            wire::Fate::Disqualified => Fate::Disqualified { since: 0 },
         };
         let mut order = [None; MOST_CARS];
         let is_race = !matches!(board.phase, Phase::Empty | Phase::Practice | Phase::Qualifying);
         let cars = if is_race { places(board, guest.standings()) } else { Vec::new() };
         for (row, (place, metres)) in order.iter_mut().zip(cars) {
-            let fate = board.player(place).map_or(Fate::Empty, fate);
-            *row = Some(Standing { number: place, fate, metres, penalty: 0, points: 0 });
+            let entry = board.player(place);
+            let (penalty, points) = entry.map_or((0, 0), |entry| (entry.penalty, entry.points));
+            *row = Some(Standing { number: place, fate: entry.map_or(Fate::Empty, fate), metres, penalty, points });
         }
         let time = guest.tick().saturating_sub(board.go_at);
         let player = guest.place().unwrap_or(NOBODY);
         let rules = self.rules(guest, board);
-        Some(RaceNow { phase, time, laps: board.laps, player, are_results_open: false, can_be_passed: false, rules, order })
+        let can_be_passed = board.phase == Phase::Race && guest.rules().can_be_passed;
+        Some(RaceNow { phase, time, laps: board.laps, player, are_results_open: false, can_be_passed, rules, order })
     }
 
     /// What the server's judge has to say to the player.
@@ -270,7 +279,8 @@ impl Online {
         if board.phase != Phase::Race || self.is_caster {
             return RulesNow::NONE;
         }
-        let wire::Rules { flag, is_wrong_way, outing } = guest.rules();
+        let wire::Rules { flag, is_wrong_way, outing, can_be_passed: _ } = guest.rules();
+        let own = guest.place().and_then(|place| board.player(place));
         RulesNow {
             flag: match flag {
                 wire::Flag::None => Flag::None,
@@ -278,11 +288,18 @@ impl Online {
                 wire::Flag::Yellow { ahead } => Flag::Yellow { ahead },
             },
             is_wrong_way,
-            is_see_through: board.has_rules && guest.is_see_through(),
-            has_penalties: false,
-            charge: None,
-            limit: 0,
-            has_black_flag: false,
+            is_see_through: board.level != Level::Off && guest.is_see_through(),
+            has_penalties: board.level == Level::Penalties,
+            charge: self.contact.map(|contact| Charge {
+                // As with rulings.
+                number: self.contacts,
+                time: contact.tick.saturating_sub(board.go_at),
+                // How hard it was, only the server knows.
+                what: What::Contact { other: contact.other as usize, speed: 0.0 },
+                points: contact.points as u32,
+            }),
+            limit: if board.level == Level::Off { 0 } else { limit_for(board.laps) },
+            has_black_flag: guest.has_car() && own.is_some_and(|own| own.fate == wire::Fate::Disqualified),
             outing: match outing {
                 wire::Outing::None => Outing::None,
                 wire::Outing::Off => Outing::Off,
@@ -308,6 +325,17 @@ impl Online {
             self.rulings += own.is_some() as u32;
             self.ruling = own;
         }
+    }
+
+    /// The same for contacts, but one that got worse is told once more, under its old number.
+    fn hear_contact(&mut self) {
+        let Some(guest) = &self.guest else { return };
+        let own = self.board.as_ref().and_then(|board| board.player(guest.place()?)).and_then(|entry| entry.contact);
+        let own = own.filter(|contact| contact.tick >= guest.joined_at());
+        if own.map(|contact| contact.tick) != self.contact.map(|contact| contact.tick) {
+            self.contacts += own.is_some() as u32;
+        }
+        self.contact = own;
     }
 
     fn connection(&self) -> Connection {
@@ -340,6 +368,7 @@ impl Online {
             self.board = board.map(|board| Arc::new(board.clone()));
         }
         self.hear_ruling();
+        self.hear_contact();
         let last = self.board.as_ref().and_then(|board| board.player(place?)).and_then(|entry| entry.last);
         if last != self.last_lap {
             self.laps += last.is_some() as u64;
@@ -359,8 +388,9 @@ fn places(board: &Board, standings: &[(u8, f64)]) -> Vec<(usize, f64)> {
     }
     let mut racers: Vec<&Entry> = board.players.iter().filter(|entry| entry.fate != wire::Fate::None).collect();
     racers.sort_by_key(|entry| match entry.fate {
-        wire::Fate::Finished { ticks, laps } => (0, u32::MAX - laps, ticks),
+        wire::Fate::Finished { ticks, laps } => (0, u32::MAX - laps, Finish { ticks, past: 0.0, laps }.ticks_with(entry.penalty)),
         wire::Fate::Racing => (1, 0, 0),
+        wire::Fate::Disqualified => (3, 0, 0),
         _ => (2, 0, 0),
     });
     racers.iter().map(|entry| (entry.place as usize, 0.0)).collect()

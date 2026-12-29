@@ -1,6 +1,6 @@
 # Race rules
 
-Status: a plan, revised on 2026-12-27 after a review by four independent reviewers. Steps 1 to 4 are built, and 4b and 4c, "Off the track" and the reference lap, with its new limits for later laps. So races alone in the game have the rules, and step 5 brought them to servers, as messages. With step 6a, time gained costs seconds alone in the game, which is the usual setting since the owner tried it on 2026-12-28. The lines "Off the track" and "No penalty" were taken out again on 2026-12-28. See "What step 1 found" and the four after it in section 4, and "What step 4c found", "After step 4c" and "What step 6a found" in section 9. [PENALTIES.md](PENALTIES.md) plans points for contact, the black flag and other judges, such as an AI. **Section 8 has what was decided overnight, for the owner to confirm. Section 9 has what they decided after their first two races:** "Off the track", a ready reference lap, and seconds.
+Status: a plan, revised on 2026-12-27 after a review by four independent reviewers. Steps 1 to 4 are built, and 4b and 4c, "Off the track" and the reference lap, with its new limits for later laps. So races alone in the game have the rules, and step 5 brought them to servers, as messages. With step 6a, time gained costs seconds alone in the game, and since 2026-12-29 on servers with `rules = penalties`. Alone it is the usual setting since the owner tried it on 2026-12-28. The lines "Off the track" and "No penalty" were taken out again on 2026-12-28. See "What step 1 found" and the four after it in section 4, and "What step 4c found", "After step 4c" and "What step 6a found" in section 9. [PENALTIES.md](PENALTIES.md) plans points for contact, the black flag and other judges, such as an AI. **Section 8 has what was decided overnight, for the owner to confirm. Section 9 has what they decided after their first two races:** "Off the track", a ready reference lap, and seconds.
 
 ## Overview
 
@@ -221,7 +221,7 @@ This is how it is built, since step 4c with the reference lap of section 9, and 
 |---|---|---|---|---|
 | `off` | | | | |
 | `warnings` | Yes | Yes | Yes | |
-| `penalties`, alone in the game only | Yes | Yes | Yes | Yes |
+| `penalties` | Yes | Yes | Yes | Yes |
 
 - **Alone** it is the row "Rules" on the race page, where "Penalties" is the usual one since the owner tried them on 2026-12-28. **On a server** it is `rules = warnings` in `server.txt`, for all, and the table shows it.
 - **The numbers can't be set.** They are tested as they are.
@@ -249,10 +249,10 @@ As built in step 5. What changed since the plan is in "What step 5 found".
 
 | Where | What |
 |---|---|
-| News, 31 times a second | One byte: the player's flag, whether it is the wrong way, and whether the car is off the road. One more says how far it is to a yellow, in steps of 10 m, and four since when the car is back or without a ruling. The see-through mark was there already, and the server takes it from the race in each tick. |
-| Board | Whether there are rules. In each player's own row the last ruling about them: its tick, and the time gained. It begins afresh with each race. |
+| News, 31 times a second | One byte: the player's flag, whether it is the wrong way, and whether the car is off the road. One more says how far it is to a yellow, in steps of 10 m, and four since when the car is back or without a ruling. A mark says that somebody on the way can still take the player's place, because of a penalty. The see-through mark was there already, and the server takes it from the race in each tick. |
+| Board | Whether there are rules, and with warnings or penalties. For each player the points, the seconds, the black flag, and the last contact: its tick, with whom, and its points. In each player's own row the last ruling about them: its tick, and the time gained. It begins afresh with each race. |
 | Who joins or comes back | Gets no notices of rulings that are older |
-| `server.txt` | `rules = warnings` or `off`, written out in the file that we ship. A missing line means "warnings". **An older server refuses a file with this line,** so `SERVER.md` says to take it out before going back a version. |
+| `server.txt` | `rules = warnings`, `off`, or since 2026-12-29 `penalties`, see [PENALTIES.md](PENALTIES.md), written out in the file that we ship. A missing line means "warnings". **An older server refuses a file with this line,** so `SERVER.md` says to take it out before going back a version. |
 | The server's log | A line for each stretch off the road that lasts 0.3 s or more, or has a ruling: race time, player, lap, from where to where, how long it took, what it was compared with, and the ruling. It has no address. A computer driver gets one only with a ruling. Another line for a player's first five stalls in a race, and then for every fifth, with its number. There are only so many lines of each kind in a minute, and rulings have the most room. |
 
 ### Broadcasters
@@ -903,7 +903,7 @@ Where these people had no clean lap yet, with the quickest setups, 118,313 stret
 
 ### What step 6a found
 
-**"Penalties" is the third choice of "Rules", alone in the game.** Servers have flags and warnings only. **The owner tried it on 2026-12-28, found that it feels right, and made it the usual choice.** Whoever has a file of settings with `rules = warnings` keeps that: the file has all settings, so nobody can tell whether it was chosen.
+**"Penalties" is the third choice of "Rules", alone in the game,** and since 2026-12-29 on servers too, see [PENALTIES.md](PENALTIES.md). **The owner tried it on 2026-12-28, found that it feels right, and made it the usual choice.** Whoever has a file of settings with `rules = warnings` keeps that: the file has all settings, so nobody can tell whether it was chosen.
 
 - **The seconds go by the tenths that the driver is shown.** A gain of 1.54 s is shown as 1.5 and costs 3 s, not 4. So everybody can work the sum out from the message.
 - **All times in the results have the penalty in them:** "1:42.310, with 3 s penalty" for the winner, and "+0.310, with 3 s penalty" for others. The captions for whoever watches a race use the same sums, but don't name the penalty. The panel shows "+3 s" beside "PLACE".

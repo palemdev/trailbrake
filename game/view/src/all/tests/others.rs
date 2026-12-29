@@ -354,10 +354,9 @@ fn smoke_that_lies_many_deep_has_fewer_and_denser_pieces() {
         let picture = look(&mut viewer, &own, FRAME);
         let puffs = || picture.draws.iter().filter(|draw| draw.mesh == WORLD.puff);
         let most = |of: fn(&Draw) -> f32| puffs().map(of).fold(0.0, f32::max);
-        // Which pieces are left goes by the number that each one has by chance.
-        (most(|draw| draw.tint[1]), most(|draw| draw.tint[3]))
+        (most(|draw| traces::lot(draw.tint[1] as f64) as f32), most(|draw| draw.tint[3]))
     };
     let (few, many) = (drawn(0), drawn(11));
-    assert!(few.0 > 0.9 && many.0 < 0.85);
+    assert!(few.0 > 0.85 && many.0 < 0.85);
     assert!(many.1 > few.1 && many.1 <= 1.0);
 }

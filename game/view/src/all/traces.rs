@@ -41,8 +41,14 @@ const THINNEST: f64 = 0.012;
 /// second of these, in pictures full of smoke, fewer of them are left, down to `FEWEST`, and each hides more for it.
 const CROWDED: (f64, f64) = (3.0, 16.0);
 const FEWEST: f64 = 0.5;
-/// So wide is the band of `chance` in which a piece fades as there are fewer, so that none is gone at once.
+/// So wide is the band of `lot` in which a piece fades as there are fewer, so that none is gone at once.
 const FADES: f64 = 0.1;
+
+/// From 0 to 1, and those with a high one go first. `chance` itself also says how high and large a piece gets, so without the
+/// high ones the whole cloud would be lower.
+pub(super) fn lot(chance: f64) -> f64 {
+    (chance * 977.0).fract()
+}
 
 /// Smoke and dust in the picture, each with its distance from the camera, from the furthest to the nearest.
 pub(super) fn puffs(all: &[Seen], mesh: Mesh, views: &Views) -> Vec<(f64, Draw)> {
@@ -65,7 +71,7 @@ pub(super) fn puffs(all: &[Seen], mesh: Mesh, views: &Views) -> Vec<(f64, Draw)>
     let left = 1.0 + (FEWEST - 1.0) * smooth_step(CROWDED.0, CROWDED.1, covered);
     let mut draws = Vec::with_capacity(shown.len());
     for (puff, middle, far, thick, hidden) in shown {
-        let stays = clamp((left * (1.0 + FADES) - puff.chance) / FADES, 0.0, 1.0);
+        let stays = clamp((left * (1.0 + FADES) - lot(puff.chance)) / FADES, 0.0, 1.0);
         let thick = (1.0 - (1.0 - thick.min(1.0)).powf(1.0 / left)) * stays;
         if thick < THINNEST {
             continue;

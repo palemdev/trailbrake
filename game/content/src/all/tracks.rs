@@ -5,6 +5,7 @@
 //! The next track is read and built beside the game, while the old one stays. Once it is there, the game ends and another
 //! one begins in the same window, so nothing of the old track can stay behind. `play.rs` does that.
 
+use crate::complain;
 use crate::files::{stem, Built, Making, Progress};
 use settings::{Setting, Settings, Values, TRACKS};
 use store::{Kind, Store};
@@ -12,13 +13,15 @@ use store::{Kind, Store};
 /// The one that stands in for one that can't be read.
 pub const COMMON: usize = 0;
 
-/// Which of their own tracks the player drove on last, by the file's name. The settings only know those of the game. It is
-/// empty after one of these.
+/// Which of their own tracks the player drove on last, by its place in their folder, since two folders may have files with
+/// the same name. The settings only know the tracks of the game. It is empty after one of these.
 const LAST: Kind = Kind { ending: ".txt", most_bytes: 1024 };
 const LAST_NAME: &str = "own-track";
 /// Some programs unpack a zip into a folder of its name, in which there is another one.
 const MOST_DEPTH: usize = 2;
 const LONGEST_NAME: usize = 32;
+/// Each start reads all of the player's tracks for their names. Those of the game have about 50 kB.
+const MOST_BYTES: u64 = 2 << 20;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Origin {
@@ -41,6 +44,8 @@ pub struct Tracks {
     given: Option<usize>,
     /// The player's own one of the last time.
     last: Option<usize>,
+    /// Where the player's own ones are.
+    folder: String,
 }
 
 impl Tracks {
@@ -53,7 +58,7 @@ impl Tracks {
                 entries.push(Entry { path, name, origin: Origin::Shipped(number) });
             }
         }
-        let mut tracks = Tracks { entries, given: None, last: None };
+        let mut tracks = Tracks { entries, given: None, last: None, folder: String::new() };
         if let Some(path) = given {
             let known = tracks.entries.iter().position(|entry| entry.path == path);
             if known.is_none() {
@@ -72,15 +77,23 @@ impl Tracks {
         let _ = std::fs::create_dir(&folder);
         find_in(&folder, MOST_DEPTH, &mut paths);
         paths.sort_unstable();
+        self.folder = folder;
         for path in paths {
             // The command line may name one of them, on Windows with other separators.
-            match self.entries.iter_mut().find(|entry| entry.path.replace('\\', "/") == path.replace('\\', "/")) {
+            match self.entries.iter_mut().find(|entry| slashed(&entry.path) == slashed(&path)) {
                 Some(known) => known.origin = Origin::Own,
                 None => self.entries.push(Entry { name: name_in(&path), path, origin: Origin::Own }),
             }
         }
         let last = std::fs::read_to_string(format!("{data}/{LAST_NAME}{}", LAST.ending)).unwrap_or_default();
-        self.last = self.entries.iter().position(|entry| entry.origin == Origin::Own && stem(&entry.path) == last.trim());
+        self.last = self.entries.iter().position(|entry| entry.origin == Origin::Own && self.place_of(&entry.path) == last.trim());
+    }
+
+    /// Where one of the player's own is in their folder.
+    fn place_of(&self, path: &str) -> String {
+        let (path, folder) = (slashed(path), slashed(&self.folder));
+        let place = path.strip_prefix(&folder).map_or(path.as_str(), |place| place.trim_start_matches('/'));
+        String::from(place)
     }
 
     pub fn count(&self) -> usize {
@@ -127,9 +140,9 @@ impl Tracks {
         let last = match entry.origin {
             Origin::Shipped(shipped) => {
                 settings.choose(Setting::Track, shipped as f64);
-                ""
+                String::new()
             }
-            Origin::Own => stem(&entry.path),
+            Origin::Own => self.place_of(&entry.path),
             Origin::CommandLine => return,
         };
         // Who has no track of their own needs no file. If it can't be written, it's only about where the next time begins.
@@ -137,6 +150,11 @@ impl Tracks {
             let _ = store.write(&LAST, LAST_NAME, format!("{last}\n").into_bytes());
         }
     }
+}
+
+/// Windows takes both separators.
+fn slashed(path: &str) -> String {
+    path.replace('\\', "/")
 }
 
 fn find_in(folder: &str, depth: usize, found: &mut Vec<String>) {
@@ -149,6 +167,10 @@ fn find_in(folder: &str, depth: usize, found: &mut Vec<String>) {
         if metadata.is_dir() && depth > 0 {
             find_in(&path, depth - 1, found);
         } else if metadata.is_file() && name.ends_with(".track") {
+            if metadata.len() > MOST_BYTES {
+                complain(&format!("{path} is left out: a track has {MOST_BYTES} bytes at most"));
+                continue;
+            }
             found.push(path);
         }
     }
@@ -300,6 +322,9 @@ mod tests {
         data.write("tracks/friend/friend/loop.track", "[track]\nstart = 5\n[stands]\nname = No\n");
         data.write("tracks/a/b/c/deep.track", "");
         data.write("tracks/odd.track", "[track]\nname = \u{1f600}\n");
+        // Nobody waits for a file that is far too large.
+        data.write("tracks/huge.track", "");
+        std::fs::File::options().write(true).open(format!("{}/tracks/huge.track", data.0)).unwrap().set_len(MOST_BYTES + 1).unwrap();
         let tracks = data.tracks(None);
         let names: Vec<&str> = (TRACKS.len()..tracks.count()).map(|number| tracks.name(number)).collect();
         assert!(names == ["loop", "Mein Öl", "odd"], "{names:?}");
@@ -321,6 +346,16 @@ mod tests {
         data.write("tracks/loop.track", "");
         assert!(data.next(TRACKS.len(), &mut settings) == "loop" && data.next(0, &mut settings) == "Falkenbruchring");
         assert!(data.next(1, &mut settings) == "Rabenkamm" && data.next(TRACKS.len(), &mut settings) == "loop");
+        // Another folder has a file with the same name, and comes first.
+        data.write("tracks/friend/loop.track", "[track]\nname = Friend\n");
+        assert!(data.next(TRACKS.len() + 1, &mut settings) == "loop" && data.next(TRACKS.len(), &mut settings) == "Friend");
+        // The same one, as the command line of Windows may name it.
+        let given = format!("{}\\tracks\\loop.track", data.0);
+        let (tracks, store) = (data.tracks(Some(&given)), Store::new(Some(data.0.clone())));
+        tracks.remember(tracks.first(settings.saved()), &mut settings, &store);
+        assert!(store.finish(std::time::Duration::from_secs(10)));
+        let tracks = data.tracks(None);
+        assert!(tracks.name(tracks.first(settings.saved())) == "loop");
         // It is gone, and the settings still have the one before it.
         std::fs::remove_file(format!("{}/tracks/loop.track", data.0)).unwrap();
         let tracks = data.tracks(None);

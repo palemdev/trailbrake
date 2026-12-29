@@ -44,7 +44,7 @@ pub(super) fn is_seen(eye: &Eye, lens: &Lens, place: Vec3, radius: f64, away: f6
 
 /// What a picture shows of the scenery. What is solid has the nearest pieces first.
 pub(super) struct Shown {
-    /// What stands on the ground: walls, houses, stands.
+    /// What stands on the ground: walls, houses, stands. Then boards and people, which are flat pictures from a sheet.
     pub upright: Vec<Draw>,
     /// The ground, much of which is behind the rest and behind the trees. To draw it after them saves the graphics card
     /// a good part of its work, and changes nothing in the picture.
@@ -57,7 +57,7 @@ pub(super) struct Shown {
 /// What the cameras see, and what throws a shadow on that. In a mirror there are no `shadows`, since those are thrown already.
 pub(super) fn shown(pieces: &[Placed], quality: Quality, views: &Views, shadows: Option<&Shadows>) -> Shown {
     let axes = Mat3::of(IDENTITY, vec3(1.0, 1.0, 1.0));
-    let (mut upright, mut ground, mut see_through) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut upright, mut flat, mut ground, mut see_through) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for piece in pieces {
         let place = piece.origin - views.eye.position;
         let mut flags = match shadows {
@@ -73,13 +73,17 @@ pub(super) fn shown(pieces: &[Placed], quality: Quality, views: &Views, shadows:
         let draw = Draw { flags, ..Draw::new(piece.mesh, Mat4::of(&axes, place).to_f32(), WHITE) };
         if flags & (Draw::GHOST | Draw::GLASS) != 0 {
             see_through.push(draw);
+        } else if flags & Draw::LEAVES != 0 {
+            flat.push((place.length(), draw));
         } else if piece.casts {
             upright.push((place.length(), draw));
         } else {
             ground.push((place.length(), draw));
         }
     }
-    Shown { upright: nearest_first(upright), ground: nearest_first(ground), see_through }
+    let mut upright = nearest_first(upright);
+    upright.append(&mut nearest_first(flat));
+    Shown { upright, ground: nearest_first(ground), see_through }
 }
 
 fn nearest_first(mut draws: Vec<(f64, Draw)>) -> Vec<Draw> {

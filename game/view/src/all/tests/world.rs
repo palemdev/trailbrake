@@ -130,13 +130,14 @@ fn what_hides_the_most_comes_first() {
         place(103, 60.0, false, Draw::GLASS),
         place(104, 40.0, false, 0),
         place(105, 50.0, true, 0),
+        place(106, 95.0, false, Draw::LEAVES),
     ]);
     let tall = Kind { meshes: [Some(Mesh(110)); 3], height: 12.0, reach: 3.0 };
     viewer.set_woods(Woods { kinds: vec![tall], trees: vec![Tree { kind: 0, foot: vec3(70.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }] });
     let picture = look(&mut viewer, &at_rest(), FRAME);
     let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
     seen.dedup();
-    assert!(seen == [105, 102, 110, 104, 100, 101, 103]);
+    assert!(seen == [105, 102, 106, 110, 104, 100, 101, 103]);
 }
 
 /// At the sea, the scenery shows the land up to the horizon, and no other land may lie on the water.

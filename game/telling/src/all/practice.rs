@@ -1,6 +1,7 @@
 //! An exercise in words: what the driver is told of it, and the attempts so far.
 
 use approach::{NoWay, NEAR};
+use coach::{Goal, Miss, Standing};
 use content::starts::Unmade;
 use exercise::{Braking, End, Forgotten, Mark, Outcome, Reason, Refusal, Stage};
 use hud::{Attempt, Braked, Passage, Practice, PracticeStage, MOST_ATTEMPTS};
@@ -43,6 +44,7 @@ impl Diary {
 
     pub fn hear(&mut self, note: &PracticeNote) {
         match note {
+            PracticeNote::Made(_, now) if now.is_variant => {}
             PracticeNote::Made(first, _) => *self = Diary { first: Some(*first), ..Diary::new() },
             PracticeNote::Attempt(outcome) => {
                 if self.attempts.len() >= MOST {
@@ -81,8 +83,8 @@ impl Diary {
         Sum { median, ..self.sum }
     }
 
-    /// For the display.
-    pub fn view(&self, now: &ExerciseNow, gap: Option<f64>, has_list: bool) -> Practice {
+    /// For the display. `goal` says how far the goal is.
+    pub fn view(&self, now: &ExerciseNow, gap: Option<f64>, has_list: bool, goal: Option<String>) -> Practice {
         Practice {
             stage: match now.stage {
                 Stage::LeadIn { left } => PracticeStage::LeadIn { left, of: now.lead },
@@ -94,6 +96,7 @@ impl Diary {
             best: now.best.as_ref().map(passage),
             last: attempt(&now.last),
             own: now.own,
+            goal,
             attempts: if has_list { self.attempts().take(MOST_ATTEMPTS).collect() } else { Vec::new() },
         }
     }
@@ -118,6 +121,9 @@ pub fn attempt_of(outcome: &Outcome) -> coach::Attempt {
     let Mark { ticks, keys } = &outcome.mark;
     coach::Attempt {
         number: outcome.number,
+        // The course knows these two.
+        first: 0,
+        meets_goal: false,
         verdict: match outcome.end {
             End::Done => Verdict::Done,
             End::Restarted => Verdict::Restarted,
@@ -215,6 +221,35 @@ pub fn speed_text(speed: f64, is_mph: bool) -> String {
     if is_mph { format!("{:.0} mph", kmh / 1.609344) } else { format!("{kmh:.0} km/h") }
 }
 
+/// What the agent wants of the attempts, such as "3 attempts in a row under 9.80 s, braking 40 m after the start or later".
+pub fn goal_text(goal: &Goal, is_mph: bool) -> String {
+    let mut wishes = Vec::new();
+    wishes.extend(goal.time.map(|time| format!("under {time:.2} s")));
+    wishes.extend(goal.braking.map(|place| format!("braking {place:.0} m after the start or later")));
+    wishes.extend(goal.lowest_speed.map(|speed| format!("never below {}", speed_text(speed, is_mph))));
+    wishes.extend(goal.last_speed.map(|speed| format!("at least {} at the end", speed_text(speed, is_mph))));
+    let attempts = match (goal.times, wishes.is_empty()) {
+        (1, true) => return String::from("a clean attempt"),
+        (times, true) => return format!("{times} clean attempts in a row"),
+        (1, false) => String::from("an attempt"),
+        (times, false) => format!("{times} attempts in a row"),
+    };
+    format!("{attempts} {}", wishes.join(", "))
+}
+
+/// For the display, after an attempt.
+pub fn standing_line(standing: &Standing) -> String {
+    let missed = match standing.miss {
+        // The display says why it isn't done.
+        None | Some(Miss::Undone) => "",
+        Some(Miss::Braking) => "BRAKED TOO EARLY, ",
+        Some(Miss::LowestSpeed) => "TOO SLOW IN BETWEEN, ",
+        Some(Miss::LastSpeed) => "TOO SLOW AT THE END, ",
+        Some(Miss::Time) => "OVER THE TIME, ",
+    };
+    format!("{missed}GOAL {} OF {}", standing.in_a_row.min(standing.of), standing.of)
+}
+
 /// Why the exercise can't begin at the speed `wished`. `speed` writes one.
 pub fn why_no_start(reason: &Unmade, wished: f64, speed: impl Fn(f64) -> String) -> String {
     match reason {
@@ -253,7 +288,7 @@ mod tests {
 
     fn after(outcomes: &[Outcome]) -> Diary {
         let mut diary = Diary::new();
-        diary.hear(&PracticeNote::Made(outcome(0, End::Done, 9_000), Beginning { lesson: 0, start: Start::NONE }));
+        diary.hear(&PracticeNote::Made(outcome(0, End::Done, 9_000), Beginning { lesson: 0, start: Start::NONE, is_variant: false }));
         for outcome in outcomes {
             diary.hear(&PracticeNote::Attempt(*outcome));
         }
@@ -295,13 +330,31 @@ mod tests {
             start: Start::NONE,
             lesson: 0,
         };
-        let view = diary.view(&now, None, true);
+        let view = diary.view(&now, None, true, None);
         assert!(view.attempts.len() == MOST_ATTEMPTS && view.attempts[0] == view.last && view.stage == PracticeStage::Over);
         now.stage = Stage::LeadIn { left: 900 };
-        let view = diary.view(&now, None, false);
+        let view = diary.view(&now, None, false, None);
         assert!(view.attempts.is_empty() && view.stage == PracticeStage::LeadIn { left: 900, of: 2_500 });
+        // Another start of the same one takes nothing away.
+        let variant = Beginning { lesson: 2, start: Start::NONE, is_variant: true };
+        diary.hear(&PracticeNote::Made(outcome(0, End::Done, 1), variant));
+        assert!(diary.attempts().count() == 200 && diary.first().is_some_and(|first| first.passage.ticks == 9_000));
         // Another exercise begins with none.
-        diary.hear(&PracticeNote::Made(outcome(0, End::Failed(Reason::TooSlow), 9_000), Beginning { lesson: 0, start: Start::NONE }));
+        diary.hear(&PracticeNote::Made(outcome(0, End::Failed(Reason::TooSlow), 9_000), Beginning { lesson: 0, start: Start::NONE, is_variant: false }));
         assert!(diary.attempts().count() == 0 && diary.first().is_some_and(|first| first.failure == Some("Too slow")));
+    }
+
+    #[test]
+    fn a_goal_is_told_in_the_players_units() {
+        let least = Goal { times: 1, time: None, lowest_speed: None, last_speed: None, braking: None, then: coach::Then::Stay };
+        assert!(goal_text(&least, false) == "a clean attempt" && goal_text(&Goal { times: 3, ..least }, false) == "3 clean attempts in a row");
+        let whole = Goal { times: 2, time: Some(9.8), lowest_speed: Some(20.0), last_speed: Some(50.0), braking: Some(40.0), ..least };
+        let text = goal_text(&whole, false);
+        assert!(text == "2 attempts in a row under 9.80 s, braking 40 m after the start or later, never below 72 km/h, at least 180 km/h at the end");
+        assert!(goal_text(&whole, true).contains("never below 45 mph"));
+        let standing = Standing { miss: Some(Miss::Braking), in_a_row: 0, of: 3, is_reached_now: false };
+        assert!(standing_line(&standing) == "BRAKED TOO EARLY, GOAL 0 OF 3");
+        // It goes on beyond the goal.
+        assert!(standing_line(&Standing { miss: None, in_a_row: 5, ..standing }) == "GOAL 3 OF 3");
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Is the player's AI agent, for the part `agent`: sets an exercise by the agent's program and looks at the first attempts.
+"""Is the player's AI agent, for the part `agent`: sets two exercises by the agent's program and looks at the first attempts.
 
     agent.py PROGRAM CONTENT DATA
 
@@ -37,14 +37,18 @@ found = asked(json.dumps({"jsonrpc": "2.0", "id": "a", "method": "server/discove
 expect(found["result"]["supportedVersions"] == ["2026-07-28"], f"it says {found}")
 now = call("overview")
 expect("on the track near in the car roadster" in now, f"the overview says {now}")
-said = call("set_exercise", title="Second one", start={"place": 200, "speed": 90}, end_place=260, tyres="cold")
+said = call("set_exercise", title="Second one", start={"place": 200, "speed": 90}, end_place=260, tyres="cold", goal={"then": "next"},
+            more=[{"title": "Third one", "start": {"place": 200, "speed": 70, "speed_to": 80}, "end_place": 260}])
 expect("begins after the present attempt" in said, f"the exercise is told as {said}")
 name = said.split("The exercise is ")[1].split(".")[0]
 for _ in range(4):
     results = call("results", exercise=name, wait=8)
-    if "\n1, " in results:
+    third = results.split("Exercise 2 of 2, Third one:\nStart 2 is at ")[1:]
+    if third:
         break
-expect("\n1, " in results, f"no attempt came: {results}")
+# To get there is all that its goal asks for, and so the next exercise follows.
+expect("\n1, 1, done, " in results and "The goal was reached by attempt 1." in results, f"no attempt reached the goal: {results}")
+expect(third and 69 < float(third[0].split()[0]) < 81, f"the set didn't go on: {results}")
 both = call("results", exercise=name, attempt=1, other=0, every=20)
 rows = [line.split(", ") for line in both.split("other_offset\n")[1].splitlines()]
 # The computer's driver has the throttle down, and here nobody has. Both begin at 90 km/h.

@@ -88,7 +88,7 @@ fn what_is_left_out_is_the_players_or_the_drivers() {
     let plan = Plan::read(LEAST).unwrap();
     let exercise = &plan.exercises[0];
     assert!(exercise.start == Start::Driven { place: 100.0, offset: None, speed: None, gear: None, end: 300.0 });
-    assert!(exercise.tyres.is_none() && exercise.has_abs.is_none() && exercise.goal.is_none() && plan.not_yet().is_none());
+    assert!(exercise.tyres.is_none() && exercise.has_abs.is_none() && exercise.goal.is_none());
     assert!(Plan::read(&plan.text()).unwrap() == plan);
     let only_words = "[practice]\nversion = 1\ntrack = a\ncar = b\nmessage = Well done.\n";
     assert!(Plan::read(only_words).unwrap().exercises.is_empty());
@@ -147,35 +147,44 @@ fn damaged_files_never_panic() {
     }
 }
 
+/// Ten starts from all over the range, and never two alike. What has no range stays as it is.
 #[test]
-fn what_cant_be_done_yet_is_said() {
-    let with = |old: &str, new: &str| Plan::read(&LEAST.replacen(old, new, 1)).unwrap().not_yet();
-    assert!(Plan::read(WHOLE).unwrap().not_yet().is_some_and(|reason| reason.contains("sets")));
-    assert!(with("[end 1]", "[goal 1]\ntimes = 2\n[end 1]").is_some_and(|reason| reason.contains("goals")));
-    assert!(with("place = 100", "place = 100\nspeed = 30, 40").is_some_and(|reason| reason.contains("range")));
-    assert!(with("place = 100", "place = 100\nspeed = 30").is_none());
+fn a_range_gives_ten_starts() {
+    let of = |start: &str| Plan::read(&LEAST.replacen("place = 100", start, 1)).unwrap().exercises[0].wishes();
+    assert!(of("place = 100") == [(None, None)] && of("place = 100\nspeed = 30") == [(None, Some(30.0))]);
+    let both = of("place = 100\nspeed = 30, 40\noffset = -2, 2");
+    assert!(both.len() == MOST_STARTS && both[0] == (Some(0.0), Some(35.0)));
+    let mut speeds: Vec<f64> = both.iter().map(|wish| wish.1.unwrap()).collect();
+    speeds.sort_by(f64::total_cmp);
+    assert!(speeds[0] >= 30.0 && speeds[0] < 32.0 && speeds[9] <= 40.0 && speeds[9] > 38.0, "{speeds:?}");
+    assert!(speeds.windows(2).all(|two| two[1] - two[0] > 0.3 && two[1] - two[0] < 2.0), "{speeds:?}");
+    assert!(both.iter().all(|wish| wish.0.unwrap().abs() <= 2.0));
+    let one = of("place = 100\nspeed = 30, 40\noffset = 1");
+    assert!(one.iter().all(|wish| wish.0 == Some(1.0)) && one[1].1 != one[2].1);
 }
 
 fn report() -> Report {
     let attempt = |number: u32, verdict| Attempt {
         number,
+        first: 1 + number / 3,
         verdict,
+        meets_goal: number == 1,
         time: 9.875,
         braking: if number == 1 { None } else { Some(41.5) },
         lowest_speed: 21.25,
         last_speed: 33.5,
     };
     let attempts = vec![attempt(1, Verdict::Done), attempt(2, Verdict::OffTrack), attempt(3, Verdict::Fault)];
-    let part = Part { first_time: Some(9.5), speed: 51.0, offset: -1.25, gear: 4, attempts };
-    Report { state: State::Running, reason: Some(String::from("It runs.")), parts: vec![part] }
+    let first = First { number: 1, time: Some(9.5), speed: 51.0, offset: -1.25, gear: 4 };
+    let firsts = vec![first, First { number: 2, time: None, ..first }];
+    let part = Part { reason: None, starts: 2, wished: 10, reached: Some(1), firsts, attempts };
+    let refused = Part { reason: Some(String::from("The car gets there at 40 m/s.")), ..Part::new() };
+    Report { state: State::Running, reason: Some(String::from("It runs.")), parts: vec![part, refused, Part::new()] }
 }
 
 #[test]
 fn a_report_is_read_as_it_was_written() {
     assert!(Report::read(&report().text()).unwrap() == report());
-    let mut open = report();
-    open.parts[0].first_time = None;
-    assert!(Report::read(&open.text()).unwrap() == open);
     for state in State::ALL {
         let short = Report::new(state, None);
         assert!(Report::read(&short.text()).unwrap() == short);
@@ -187,10 +196,13 @@ fn a_report_is_read_as_it_was_written() {
     let mut long = report();
     let one = long.parts[0].attempts[1];
     long.parts[0].attempts = (1..=500).map(|number| Attempt { number, ..one }).collect();
+    let first = long.parts[0].firsts[0];
+    long.parts[0].firsts = (1..=500).map(|number| First { number, ..first }).collect();
     long.parts = vec![long.parts[0].clone(); MOST_EXERCISES];
     let text = long.text();
     let read = Report::read(&text).unwrap();
     assert!(read.parts[19].attempts.len() == MOST_ATTEMPTS && read.parts[19].attempts[0].number == 301);
+    assert!(read.parts[19].firsts.len() == MOST_FIRSTS && read.parts[19].firsts[0].number == 471);
     assert!(text.len() < REPORT.most_bytes);
 }
 
@@ -211,4 +223,99 @@ fn what_the_game_does_is_read_as_it_was_written() {
     let idle = Now { running: None, is_agent_on: false, ..now() };
     assert!(Now::read(&idle.text()) == idle);
     assert!(!Now::read("nonsense").is_agent_on && Now::read("").time == 0);
+}
+
+/// Of a plan with a goal for the first of three exercises.
+fn course(goal: &str) -> Course {
+    let other = |n: usize| format!("[exercise {n}]\ntitle = a\n[start {n}]\nplace = 1\n[end {n}]\nplace = 90\n");
+    let goal = if goal.is_empty() { String::new() } else { format!("[goal 1]\n{goal}\n") };
+    let mut course = Course::new(Plan::read(&format!("{LEAST}{goal}{}{}", other(2), other(3))).unwrap());
+    assert!(course.begin(Step::FIRST, start(30.0)) == 1);
+    course
+}
+
+fn start(speed: f64) -> First {
+    First { number: 0, time: Some(5.0), speed, offset: 0.0, gear: 3 }
+}
+
+fn attempt(number: u32, time: f64) -> Attempt {
+    Attempt { number, first: 0, verdict: Verdict::Done, meets_goal: false, time, braking: Some(40.0), lowest_speed: 20.0, last_speed: 30.0 }
+}
+
+#[test]
+fn a_goal_says_what_an_attempt_lacks() {
+    let whole = Goal { times: 1, time: Some(9.0), lowest_speed: Some(20.0), last_speed: Some(30.0), braking: Some(40.0), then: Then::Stay };
+    let good = attempt(1, 9.0);
+    assert!(whole.miss(&good).is_none() && whole.miss(&Attempt { braking: None, ..good }).is_none());
+    for (bad, miss) in [
+        (Attempt { verdict: Verdict::OffTrack, ..good }, Miss::Undone),
+        (Attempt { braking: Some(39.0), time: 10.0, ..good }, Miss::Braking),
+        (Attempt { braking: Some(0.0), ..good }, Miss::Braking),
+        (Attempt { lowest_speed: 19.0, ..good }, Miss::LowestSpeed),
+        (Attempt { last_speed: 29.0, ..good }, Miss::LastSpeed),
+        (Attempt { time: 9.001, ..good }, Miss::Time),
+    ] {
+        assert!(whole.miss(&bad) == Some(miss), "{miss:?}");
+    }
+    // Without any of them, a clean attempt is enough.
+    let clean = Goal { time: None, lowest_speed: None, last_speed: None, braking: None, ..whole };
+    assert!(clean.miss(&attempt(1, 99.0)).is_none() && clean.miss(&Attempt { verdict: Verdict::Restarted, ..good }) == Some(Miss::Undone));
+}
+
+#[test]
+fn a_goal_needs_its_attempts_in_a_row() {
+    let mut course = course("time = 9\ntimes = 2\nthen = next");
+    let mut heard = Vec::new();
+    for (number, time) in [(1, 8.0), (2, 9.5), (3, 8.0), (4, 8.0), (5, 8.0), (6, 9.5)] {
+        let standing = course.hear(attempt(number, time)).unwrap();
+        heard.push((standing.in_a_row, standing.is_reached_now));
+    }
+    // It is reached once, however it goes on.
+    assert!(heard == [(1, false), (0, false), (1, false), (2, true), (3, false), (0, false)] && course.is_reached());
+    let part = &course.report().parts[0];
+    assert!(part.reached == Some(4) && part.attempts.iter().map(|one| one.meets_goal).eq([true, false, true, true, true, false]));
+    assert!(part.attempts.iter().all(|one| one.first == 1));
+    let next = course.after_goal().unwrap();
+    assert!(next == Step { at: 1, faster: 0.0 } && course.begin(next, start(40.0)) == 2);
+    // The next one has no goal, so only the player's button leads on.
+    assert!(course.hear(attempt(7, 1.0)).is_none() && course.after_goal().is_none() && course.to_prepare() == Some(Step { at: 2, faster: 0.0 }));
+    assert!(course.report().parts[1].attempts[0].first == 2 && course.report().parts[1].attempts[0].number == 7);
+}
+
+#[test]
+fn faster_and_faster_until_it_cant_be() {
+    let mut course = course("then = faster\nby = 2");
+    for faster in [2.0, 4.0] {
+        assert!(course.hear(attempt(1, 5.0)).unwrap().is_reached_now);
+        let next = course.after_goal().unwrap();
+        assert!(next == Step { at: 0, faster });
+        course.begin(next, start(30.0 + faster));
+        assert!(!course.is_reached());
+    }
+    course.refuse(Step { at: 0, faster: 6.0 }, String::from("no"));
+    // It stays as it is, and the player can still go on to the next one.
+    assert!(course.after_goal().is_none() && course.to_prepare() == Some(Step { at: 1, faster: 0.0 }));
+    assert!(course.report().parts[0].reason.as_deref() == Some("no") && course.report().parts[0].firsts.len() == 3);
+    // The player asks for less, and then more is possible again.
+    course.begin(Step { at: 0, faster: 3.0 }, start(33.0));
+    assert!(course.report().parts[0].reason.is_none() && course.after_goal() == Some(Step { at: 0, faster: 5.0 }));
+}
+
+#[test]
+fn a_set_leaves_out_what_cant_be_driven() {
+    let mut course = course("then = next");
+    course.refuse(Step { at: 1, faster: 0.0 }, String::from("no"));
+    assert!(course.after_goal() == Some(Step { at: 2, faster: 0.0 }));
+    course.begin(Step { at: 2, faster: 0.0 }, start(50.0));
+    assert!(course.next().is_none() && course.report().parts.len() == 3);
+}
+
+/// With a range the same starts come again and again, and each is told once.
+#[test]
+fn a_start_keeps_its_number() {
+    let mut course = course("");
+    assert!(course.begin(Step::FIRST, start(31.0)) == 2 && course.begin(Step::FIRST, start(30.0)) == 1);
+    course.hear(attempt(3, 5.0));
+    assert!(course.begin(Step::FIRST, start(32.0)) == 3 && course.begin(Step::FIRST, start(31.0)) == 2);
+    assert!(course.report().parts[0].firsts.len() == 3 && course.report().parts[0].attempts[0].first == 1);
 }

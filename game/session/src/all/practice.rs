@@ -52,6 +52,19 @@ pub struct Beginning {
     /// What `Lesson::numbered` said, or 0.
     pub lesson: u32,
     pub start: Start,
+    /// It is the present exercise with another start, so its attempts go on. See `Follows::Varies`.
+    pub is_variant: bool,
+}
+
+/// How an exercise that waited for the end of an attempt follows the one before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Follows {
+    /// Its attempts are counted from 1.
+    Anew,
+    /// They go on from the numbers of that one.
+    CountsOn,
+    /// The same, and it is only another start of the same exercise. The last result stays on the display.
+    Varies,
 }
 
 /// How practice stands, for the display.
@@ -107,6 +120,7 @@ impl Start {
 }
 
 /// The last seconds of a drive. It takes all its memory at once, since the car's thread mustn't wait for any.
+#[derive(Clone)]
 struct History {
     /// Rings. The input of tick `n` since the car was put somewhere is at `n` modulo the length, and the state before each
     /// tick that is a multiple of `EVERY` too.
@@ -148,6 +162,7 @@ impl History {
 }
 
 /// How the car gets to the start of the piece, and what the driver's hands were doing there.
+#[derive(Clone)]
 struct Lead {
     state: State,
     inputs: Vec<ControlInput>,
@@ -166,6 +181,7 @@ impl Lead {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Practice {
     history: History,
     /// `None` on a road without laps.
@@ -176,6 +192,7 @@ pub(super) struct Practice {
     /// The computer's driver drives now, and not whoever will do the attempts.
     is_shown: bool,
     lesson: u32,
+    follows: Follows,
     /// Of the present drive through the piece.
     sampler: Sampler,
     /// Of all exercises so far, in which the drive stood still.
@@ -202,6 +219,7 @@ impl Practice {
             own: None,
             is_shown: false,
             lesson: 0,
+            follows: Follows::Anew,
             sampler: Sampler::new(trace::EVERY),
             ticks: 0,
         }
@@ -242,7 +260,7 @@ impl Practice {
     }
 
     pub(super) fn beginning(&self) -> Beginning {
-        Beginning { lesson: self.lesson, start: self.lead.start() }
+        Beginning { lesson: self.lesson, start: self.lead.start(), is_variant: self.follows == Follows::Varies }
     }
 
     /// The lesson's.
@@ -252,6 +270,10 @@ impl Practice {
 
     pub(super) fn set_lesson(&mut self, number: u32) {
         self.lesson = number;
+    }
+
+    pub(super) fn set_follows(&mut self, follows: Follows) {
+        self.follows = follows;
     }
 
     /// The car stands somewhere else, at rest.
@@ -283,7 +305,7 @@ impl Practice {
                 Press::Made(made) => {
                     self.end_piece(notes);
                     let drill = Drill::new(made, self.lead.inputs.len() as u32);
-                    self.lesson = 0;
+                    (self.lesson, self.follows) = (0, Follows::Anew);
                     self.drill = Some(if self.is_shown { drill.with_first_to_beat() } else { drill });
                     PracticeNote::Made(*drill.last(), self.beginning())
                 }
@@ -390,8 +412,17 @@ impl Practice {
     /// Goes on with an exercise that is ready to begin, and says how the first drive through it went. Its history counts as
     /// little as that of this drive, since the car is put somewhere else after an exercise.
     pub(super) fn take_over(&mut self, ready: Practice) -> Option<Outcome> {
+        let before = self.drill;
         *self = Practice { ticks: self.ticks, is_shown: false, ..ready };
-        self.drill.as_ref().map(|drill| *drill.last())
+        let first = self.drill.as_ref().map(|drill| *drill.last());
+        match (before, self.follows) {
+            (Some(before), Follows::CountsOn | Follows::Varies) => {
+                self.drill = self.drill.map(|drill| drill.going_on(&before, self.follows == Follows::Varies));
+            }
+            // There is nothing that it could be a variant of.
+            _ => self.follows = Follows::Anew,
+        }
+        first
     }
 
     // In both.

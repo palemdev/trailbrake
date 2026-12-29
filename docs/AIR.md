@@ -30,7 +30,7 @@ Calculated from the cars' files with the formulas of `sim/chassis` and `sim/sim`
 | Slowed by drag alone at 200 km/h | 0.12 g | 0.14 g | 0.16 g |
 | Engine power that a full tow saves at 200 km/h | 17 kW | 25 kW | 30 kW |
 
-**The tow** takes up to 25% off the drag, close behind the other car. At 20 m it is half of that, and beyond 40 m there is none. It works fully up to half a car's width to the side, and is gone at one and a half. Of several cars ahead, only the strongest tow counts.
+**The tow** takes up to 25% off the drag, close behind the other car. At 20 m it is half of that, and beyond 40 m there is none. It works fully up to half a car's width to the side, and is gone at one and a half. Of several cars ahead, only the strongest tow counts. It is less for a car that is faster than the one ahead or drives another way, which the picture doesn't show.
 
 **What isn't in the physics:** wind, downforce that depends on the ride height, and downforce that is lost behind another car. A real GT3 car loses front grip when it follows closely, and ours doesn't ([GT3.md](GT3.md)).
 
@@ -55,7 +55,8 @@ Whether people learn quicker with it isn't known. That is what the experiment is
 - **Stripes on the road,** which point at the car ahead. They aren't drawn on grass and gravel. The colour is used by nothing else on the road: the racing line is green, orange and red, and lies on top.
 - **Both are as solid as the tow is strong there.** They lie straight along the way that the car moves, also in bends and slides, since the tow does, and go up and down with the road.
 - **They fade in from 43 to 144 km/h,** since there is hardly any drag below that. That keeps the start clear. Lines also fade out within 8 m of the camera.
-- **Only the five cars nearest to the camera have them,** within 150 m. Never the player's own.
+- **Only the five nearest cars ahead of the camera have them,** within 150 m, and never the car that one drives or, in a race of the computer's drivers, the one that is followed.
+- **At night they are paler,** or they would glare on the dark road.
 - **None behind see-through cars,** which give no tow, and none on servers.
 - **Mirrors don't show them.** In VR nobody has tried them yet: lines that rush past the eyes may be unpleasant.
 

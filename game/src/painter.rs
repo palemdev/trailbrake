@@ -296,6 +296,7 @@ impl Painter {
         let look = if are_like_own { &self.own } else { self.rivals.as_ref().unwrap_or(&self.own) };
         let (shapes, info) = (look.meshes.clone(), look.viewer.car().clone());
         self.own.viewer.set_other_shapes(shapes);
+        self.own.viewer.set_other_car(info.clone());
         self.rivals_info = Some(info);
     }
 

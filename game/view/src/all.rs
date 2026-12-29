@@ -213,6 +213,8 @@ pub struct Viewer {
     ghost: Option<Ghost>,
     dashes: Vec<Dash>,
     air: Air,
+    /// Of the others, if it isn't the player's.
+    other_car: Option<CarInfo>,
     others: Vec<Other>,
     /// What driving has left behind.
     puffs: Vec<effects::Seen>,
@@ -262,6 +264,7 @@ impl Viewer {
             ghost: None,
             dashes: Vec::new(),
             air: Air::default(),
+            other_car: None,
             others: Vec::new(),
             puffs: Vec::new(),
             marks: Vec::new(),
@@ -341,6 +344,11 @@ impl Viewer {
     /// What the others look like, from now on. At first they look like the player's car.
     pub fn set_other_shapes(&mut self, shapes: CarShapes<Mesh>) {
         self.other_shapes = shapes;
+    }
+
+    /// Which car the others are, from now on. At first it is the player's.
+    pub fn set_other_car(&mut self, car: CarInfo) {
+        self.other_car = Some(car);
     }
 
     /// Those that are there until this is called again, in any order.
@@ -570,7 +578,10 @@ impl Viewer {
             None => (Mirror::NONE, Vec::new()),
         };
         let bodies: Vec<_> = self.others.iter().filter(|other| other.solid >= 1.0).map(|other| pose_between(&other.previous, &other.latest, share).body).collect();
-        let stripes = air::stripes(self.world.dash, &self.air, &self.car, &bodies, eye.position, road);
+        let cars = air::Cars { own: &self.car, other: self.other_car.as_ref().unwrap_or(&self.car) };
+        let dark = self.day.lamps as f64;
+        let stripes = air::stripes(self.world.dash, &self.air, cars, &bodies, &eye, dark, road);
+        let air_lines = air::lines(&self.air, cars, &bodies, &eye, views.lens.pixels, latest.tick as f64 * DT, dark, road);
         let mut draws = self.draws(pose, latest, &others, &views, &shadows, stripes);
         let (sides, side_draws) = views.shared_out(&mut draws);
         let pixels = views.lens.pixels;
@@ -579,7 +590,7 @@ impl Viewer {
         Picture {
             camera: Camera { clear_colour: if is_on_screen { DARK } else { camera.clear_colour }, ..camera },
             draws,
-            lines: if has_scenery { air::lines(&self.air, &self.car, &bodies, &eye, pixels, latest.tick as f64 * DT, road) } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
+            lines: if has_scenery { air_lines } else { ground::grid(&eye, pixels, views.are_several(), pose.body.velocity) },
             mirror,
             mirror_draws,
             sides,

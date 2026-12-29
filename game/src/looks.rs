@@ -249,7 +249,7 @@ fn views() -> Vec<View> {
         // Too fast for the hairpin, so that the line is orange.
         View { place: at(1965.0, 1.5), camera: Eye::Game(Angle::Cockpit), speed: 58.0, has_line: true, ..still("line") },
         // The stripes and the racing line lie on each other here.
-        View { place: at(140.0, -1.5), speed: 58.0, has_line: true, has_air: true, others: &PAIR, ..still("air") },
+        View { place: at(1955.0, 1.0), speed: 58.0, has_line: true, has_air: true, others: &PAIR, ..still("air") },
         View { place: at(700.0, 0.0), jump: Some((0.9, 0.1)), speed: 40.0, ..still("jump") },
         View {
             place: at(4100.0, 0.0),

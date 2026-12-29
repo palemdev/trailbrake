@@ -102,3 +102,21 @@ fn the_air_follows_the_road_and_stripes_stay_off_the_grass() {
         assert!(above > 0.0 && above < 2.5);
     }
 }
+
+#[test]
+fn cars_behind_the_camera_take_no_place_from_one_ahead() {
+    let mut viewer = world::on_scenery();
+    viewer.set_air(BOTH);
+    let own = moving(0.0, 50.0, 0.0);
+    let behind = (0..6).map(|i| others::at(&own, -9.0 - 6.0 * i as f64, 0.0));
+    viewer.set_others(behind.clone());
+    assert!(stripes_at(&mut viewer, &own) == 0);
+    viewer.set_others(behind.chain([others::at(&own, 25.0, 0.0)]));
+    assert!(stripes_at(&mut viewer, &own) > 100);
+}
+
+fn stripes_at(viewer: &mut Viewer, own: &Snapshot) -> usize {
+    let picture = viewer.look_on(&Plane::FLAT, own, own, 1.0, FRAME, SIZE);
+    assert!(picture.lines.is_empty() == stripes(viewer, &picture).is_empty());
+    stripes(viewer, &picture).len()
+}

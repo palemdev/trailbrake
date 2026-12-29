@@ -108,8 +108,9 @@ fn every_setting_is_on_a_page_and_can_be_changed_there() {
         assert!(change(&Answer::Second(item.id), &mut settings) && settings.present() == before.present());
     }
     assert!(!change(&Answer::Back, &mut settings) && !change(&Answer::Chosen(1), &mut settings));
-    // The start screen has those of the car, its livery, the track, the time of day and the weather.
-    assert!(seen == Setting::ALL.len() - 5);
+    // The start screen has those of the car, its livery, the track, the time of day and the weather. Nobody sets whether somebody has
+    // driven.
+    assert!(seen == Setting::ALL.len() - 6);
     let hours = [(0, 7.0), (1, 12.0), (2, 15.0), (3, 18.0)];
     assert!(settings.present().hour() == 15.0);
     for (place, hour) in hours {

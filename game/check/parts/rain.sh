@@ -16,12 +16,12 @@ for wrong in "--race 1" "--weekend 1" "--join localhost" "--plane"; do
     grep -q "driving alone on a track" "$out/wrong" || fail "$wrong isn't refused for the weather"
 done
 
-# On the start screen: up to "Weather", to the rain, and P in the same moment, so that the drive waits for the wet road. Then
-# back there, where Enter on "Race" does nothing. In the end to "Damp", and at once two up to another track, which has to
-# come in the new weather.
+# On the start screen: to "Weather", to the rain, and P in the same moment, so that the drive waits for the wet road. Then
+# back there, where Enter on "Race" does nothing. In the end to "Damp", and at once to another track, which has to come in
+# the new weather.
 player=$out/players/chosen
-{ taps 3300:key:82 3350:key:79 3400:key:79 3410:key:19 6000:key:41 6100:key:82 6150:key:82 6250:key:40 \
-      6500:key:81 6600:key:40 6900:key:82 6950:key:82 7000:key:80 7050:key:82 7100:key:82 7150:key:79 7160:key:19
+{ taps $(rows drive weather 2950) 3350:key:79 3400:key:79 3410:key:19 6000:key:41 6100:key:82 6150:key:82 6250:key:40 \
+      $(rows drive race 6500) 6600:key:40 $(rows race weather 6700) 7050:key:80 $(rows weather track 7100) 7250:key:79 7260:key:19
   echo "10000 quit 0 0"; } > "$out/chosen.hands"
 track=content/tracks/falkenbruch.track
 handed chosen --recordings "$out/recordings"

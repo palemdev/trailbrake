@@ -1,12 +1,12 @@
 # The track: chosen on the start screen, back and forth and while it is built, and one that can't be had
 
 player=$out/players/tracks
-# Up past "Weather" and "Time of day" to "Track", from the check's own one over the Möwenkai to the Rabenkamm, on to the Falkenbruchring, back, and at once down to
+# "Track", from the check's own one over the Möwenkai to the Rabenkamm, on to the Falkenbruchring, back, and at once to
 # "Settings", where P asks for the drive. Escape, and from the pause to the start screen. Then the Falkenbruchring, and a
 # click on "Drive".
-{ taps 3300:key:82 3325:key:82 3350:key:82 3400:key:80 3450:key:80 3500:key:80 3600:key:79 3625:key:81 3650:key:81 3700:key:81 3750:key:81 3800:key:81 3850:key:81 3900:key:81 3925:key:81 3950:key:40 4050:key:19 6000:key:41 6100:key:82 6150:key:82 6250:key:40 \
-      6500:key:82 6525:key:82 6550:key:82 6600:key:80
-  printf '%s\n' "6640 point 110 246" "6660 point 120 246" "6700 click 1 1" "6740 click 1 0" "9000 quit 0 0"; } > "$out/tracks.hands"
+{ taps $(rows drive track 3150) 3400:key:80 3450:key:80 3500:key:80 3600:key:79 $(rows track settings 3640 45) 3970:key:40 4070:key:19 \
+      6000:key:41 6100:key:82 6150:key:82 6250:key:40 $(rows drive track 6320) 6600:key:80
+  printf '%s\n' "6640 point 110 130" "6660 point 120 130" "6700 click 1 1" "6740 click 1 0" "9000 quit 0 0"; } > "$out/tracks.hands"
 handed tracks --data "$player" --recordings "$out/recordings"
 finish tracks 1500
 [ "$(sed -n 's/^track: \([a-z]*\),.*/\1/p' "$out/tracks" | tr '\n' ' ')" = "rabenkamm falkenbruch " ] ||
@@ -42,7 +42,7 @@ for section in "boards:from, to, side, up" "bridges:at" "masts:at, side:1" "mars
         if [ "$name" = boards ]; then echo "$at, $((at + 18)), 1, 1.15"; else echo "$at${rest:+, $rest}"; fi
     done
 done > "$out/full.scene"
-{ taps 3300:key:82 3325:key:82 3350:key:82 3390:key:80 3400:key:80 3410:key:19 6000:key:80 6025:key:80 6050:key:80 6060:key:19 6700:key:19; echo "7700 quit 0 0"; } > "$out/refused.hands"
+{ taps $(rows drive track 3130) 3390:key:80 3400:key:80 3410:key:19 6000:key:80 6025:key:80 6050:key:80 6060:key:19 6700:key:19; echo "7700 quit 0 0"; } > "$out/refused.hands"
 handed refused --track "$out/full.track" --content "$out/content" --fail-track 7 --recordings "$out/recordings"
 finish refused 300
 grep -q "^track: full," "$out/refused" || late "the old track didn't come back"

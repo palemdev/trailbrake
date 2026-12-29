@@ -76,6 +76,16 @@ Noted on 2026-12-28, when the owner asked how many people one machine can hold, 
 
 Built on 2026-12-29, see [ROAD-BUMPS.md](ROAD-BUMPS.md). Still open: how the opponents race on it, what a tester with a steering wheel says, and a more worn look where it is rougher.
 
+## The game practises on tracks from players by itself
+
+Noted on 2026-12-29, after the track maker in [pull request 6](https://github.com/palemdev/trailbrake/pull/6). The owner doesn't want the track maker in the game for now, and would rather have it as a download of its own. Once the game offers the tracks in the player's folder `tracks` ([pull request 3](https://github.com/palemdev/trailbrake/pull/3), not merged yet), such a program only has to put a finished track there. So it needs no plugin system, and the game runs nobody else's code.
+
+- **What is missing:** opponents race only with a practised line that was made for exactly this track file and this car file. Today only `simlab/lap` makes one, and players don't have that. So a track maker has to bring it along, and after an update that changes a car, a player's track has no opponents in that car.
+- **The idea:** if the line of a player's track is missing or out of date, the game makes it, on a thread of its own, and keeps it among the player's data.
+- **What it needs:** the practising is in `simlab/lap/src/practice.rs`, and would have to move to where the game can use it. The page has to say that the drivers are practising, or that they find no way round.
+- **Not known yet:** how long it takes on a slow PC, and whether it disturbs a drive meanwhile. The track maker's description says up to half a minute for all three cars.
+- **Until then,** a track maker can bring `simlab/lap` along, or the game's download can have it.
+
 ## On Xbox and PS5
 
 Noted on 2026-12-25. The game would be free there too, and stay open source. Both look possible, after approval by Microsoft and Sony.

@@ -120,18 +120,14 @@ fn track(game: &Game) -> Option<Item> {
     Some(Item::new(TRACK, "Track", Kind::Choice { options, at }).with_help(tracks.about(at)))
 }
 
+/// Whether the card has the track, and not yet the controls for whoever has never driven.
+pub(super) fn has_track_card(game: &Game) -> bool {
+    game.settings.present().is_on(Setting::HasDriven) || game.coming_track().is_some()
+}
+
 fn page(game: &Game) -> Page {
-    let mut items = vec![car(game), livery(game)];
-    items.extend(track(game));
-    items.push(settings::hour_item(HOUR, &game.settings));
     let weather = game.chosen_weather();
-    // The endless plane and the demo are always dry.
-    if game.options.may_choose_weather() {
-        let at = Weather::ALL.iter().position(|one| *one == weather).unwrap_or(0);
-        items.push(settings::weather_item(WEATHER, &game.settings, at));
-    }
-    items.push(Item::button(DRIVE, "Drive"));
-    items.extend(agents(AGENT, game));
+    let mut items = vec![Item::button(DRIVE, "Drive").large().with_help("Alone on the track, for as long as you like.")];
     if game.options.track.is_some() {
         let (garage, car) = (&game.options.garage, game.chosen_car());
         let rivals = garage.rivals_of(car);
@@ -144,23 +140,34 @@ fn page(game: &Game) -> Page {
         let why_not = if rivals.is_none() { Some(String::from("Nobody has practised on this track.")) } else { is_wet.clone() };
         let multiplayer = Item::button(MULTIPLAYER, "Multiplayer").with_help("With others, on a server that anybody can run.");
         let multiplayer = Item { why_not: is_wet, ..multiplayer };
-        items.push(Item { why_not, ..Item::button(RACE, "Race").with_help(race) });
-        items.push(multiplayer);
+        items.push(Item { why_not, ..Item::button(RACE, "Race").large().with_help(race) });
+        items.push(multiplayer.large());
+    }
+    items.extend(agents(AGENT, game).into_iter().map(|item| item.large()));
+    items.extend([car(game), livery(game)]);
+    items.extend(track(game));
+    items.push(settings::hour_item(HOUR, &game.settings));
+    // The endless plane and the demo are always dry.
+    if game.options.may_choose_weather() {
+        let at = Weather::ALL.iter().position(|one| *one == weather).unwrap_or(0);
+        items.push(settings::weather_item(WEATHER, &game.settings, at));
     }
     if game.options.has_sample_page {
-        items.push(Item::button(SAMPLE, "Another drive"));
+        items.push(Item::button(SAMPLE, "Another drive").quiet());
     }
     if game.laps.has_track() {
-        items.push(laps::entry(LAPS));
+        items.push(laps::entry(LAPS).quiet());
     }
-    items.push(setups::entry(SETUP, game));
-    items.push(Item::button(SETTINGS, "Settings"));
-    items.push(Item::button(QUIT, "Quit"));
-    items.extend(settings::controls_in_brief(game.device, &game.names, game.options.demo));
+    items.push(setups::entry(SETUP, game).quiet());
+    items.push(Item::button(SETTINGS, "Settings").quiet());
+    items.push(Item::button(QUIT, "Quit").quiet());
+    let controls = || settings::controls_in_brief(game.device, &game.names, game.options.demo);
     Page {
         subtitle: game.title(),
         darkness: 0.0,
         back: Some(String::from("Quit")),
+        card: if has_track_card(game) { Vec::new() } else { controls() },
+        has_sign: true,
         ..side("Trailbrake", items)
     }
 }

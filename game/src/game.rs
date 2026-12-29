@@ -35,7 +35,7 @@ use crate::worn::Worn;
 use crate::{complain, say};
 use coach::Folder;
 use audio::Volumes;
-use hud::{Banner, Force, Layout, Lights, Parts, Race, Rival, Sector, Spot};
+use hud::{clock, Banner, Force, Layout, Lights, Parts, Race, Rival, Sector, Spot};
 use input::{Control, Devices};
 use laps::{Film, Laps, Opening};
 use menu::{Answer, Device};
@@ -71,12 +71,15 @@ const RECALL_MS: u64 = 500;
 const STAY: u64 = 10;
 /// How many cameras there are.
 const CAMERAS: usize = 4;
-/// For choosing the car and its paint. The car is on the right of the picture, since the page is on the left.
+/// For the start screen. The car is on the right of the picture, since the page is on the left, and above the card.
 const BEFORE_THE_CAR: Tripod = Tripod {
     eye: math::Vec3 { x: 5.8, y: 3.8, z: 1.1 },
-    target: math::Vec3 { x: 0.95, y: -1.2, z: 0.1 },
+    target: math::Vec3 { x: 0.95, y: -1.2, z: -0.5 },
     field: 40.0,
 };
+
+/// Whoever was as fast as this, in m/s, has driven.
+const DRIVEN: f64 = 10.0;
 
 /// Another car on its way: first its file is read beside the game, and then the session has to take it.
 enum Reload {
@@ -183,6 +186,8 @@ pub struct Game<'a> {
     sight: Option<Sight>,
     /// The camera is in the cockpit for now, whatever is chosen.
     sits_in_car: bool,
+    /// How long the camera has been before the car, in s.
+    faced_for: f64,
     /// All cars at the last look, and how quick each has been.
     moment: Option<Moment>,
     sectors: Sectors,
@@ -345,6 +350,7 @@ impl<'a> Game<'a> {
             watching: Watching::new(),
             sight: None,
             sits_in_car: false,
+            faced_for: 0.0,
             moment: None,
             sectors: Sectors::default(),
             fixed_cameras: Vec::new(),
@@ -1117,14 +1123,35 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// The camera is before the car, which stands beside the page then, until this is called with `false`.
-    pub fn face_car(&mut self, is_faced: bool) {
-        self.painter.viewer().set_tripod(is_faced.then_some(BEFORE_THE_CAR));
+    /// The camera is before the car, which stands beside the page then, until this is called with `false`. It moves slowly,
+    /// but not around the head of whoever wears a headset.
+    pub fn face_car(&mut self, is_faced: bool, frame_time: f64) {
+        self.faced_for = if is_faced && self.painter.head.is_none() { self.faced_for + frame_time } else { 0.0 };
+        let tripod = BEFORE_THE_CAR.swayed(self.faced_for);
+        self.painter.viewer().set_tripod(is_faced.then_some(tripod));
     }
 
     /// The driver sees the world from the cockpit, whatever camera is chosen, until this is called with `false`.
     pub fn sit_in_car(&mut self, is_in: bool) {
         self.sits_in_car = is_in;
+    }
+
+    /// Once the player has driven, the start screen doesn't show the controls any more. A car that somebody else drives
+    /// doesn't count.
+    pub fn notice_drive(&mut self, reading: &Reading) {
+        let has_other_hands = matches!(&reading.practice, PracticeNow::On(now) if now.has_other_hands);
+        if self.is_show() || self.is_caster() || has_other_hands {
+            return;
+        }
+        if reading.latest.body.velocity.length() > DRIVEN && !self.settings.present().is_on(Setting::HasDriven) {
+            self.settings.choose(Setting::HasDriven, 1.0);
+        }
+    }
+
+    /// The player's best lap with this car on this track, in words. Empty if there is none or if another is on its way.
+    pub fn told_best(&self) -> String {
+        let best = if self.is_changing() { None } else { self.laps.best() };
+        best.map_or(String::new(), |ticks| format!("Your best: {}", clock(ticks)))
     }
 
     pub fn open_setups(&mut self) {

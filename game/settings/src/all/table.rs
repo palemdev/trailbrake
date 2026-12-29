@@ -15,6 +15,8 @@ pub enum Setting {
     Hour,
     /// `Values::weather` says what is chosen.
     Weather,
+    /// Whether somebody has driven once. It is on no page.
+    HasDriven,
     Abs,
     TractionControl,
     Automatic,
@@ -79,7 +81,7 @@ pub enum Setting {
     Rules,
 }
 
-pub(super) const COUNT: usize = 52;
+pub(super) const COUNT: usize = 53;
 
 impl Setting {
     /// In the order of the pages and the file.
@@ -89,6 +91,7 @@ impl Setting {
         Setting::Track,
         Setting::Hour,
         Setting::Weather,
+        Setting::HasDriven,
         Setting::Abs,
         Setting::TractionControl,
         Setting::Automatic,
@@ -193,6 +196,14 @@ impl Setting {
                 label: "Weather",
                 help: "A wet road is slippery, most of all in its pools. Each weather has best times of its own. Races are only in the dry for now.",
                 range: Range::Choice { names: &weathers::FILES, labels: &weathers::NAMES },
+                default: 0.0,
+            },
+            Setting::HasDriven => Row {
+                tab: Tab::Start,
+                name: "has_driven",
+                label: "",
+                help: "",
+                range: Range::Switch,
                 default: 0.0,
             },
             Setting::Abs => Row {

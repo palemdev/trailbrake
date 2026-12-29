@@ -154,6 +154,8 @@ fn driven(
     let mut timing = Timing::NONE;
     let mut paths = Vec::new();
     let mut count = 0;
+    // What the game before still had to say, on the display that they share.
+    let mut told = None;
     let body = loop {
         let is_first = count == 0;
         let waits = !is_first || begins_there;
@@ -167,6 +169,9 @@ fn driven(
         }
         let present = round.track.as_ref().map(|track| track.preview.clone());
         let mut game = new_game(options, round, kept, is_paused)?;
+        if let Some(before) = told.take() {
+            game.go_on_telling(before);
+        }
         if let Some(is_fullscreen) = frames.fullscreen {
             game.notice_fullscreen(is_fullscreen);
         }
@@ -212,6 +217,9 @@ fn driven(
             }
             (Ok(Over::Weather(weather, car)), _) => {
                 options.weather = weather;
+                // What happened while the first track loaded is over.
+                frames.begin_again(monitors::of(kept.settings.present(), options).is_some());
+                told = Some(left.notice);
                 in_weather(backend, options, &kept, left.painter, (left.car, left.base), &here, car).map(Some)
             }
             (outcome, _) => outcome.map(|_| None),

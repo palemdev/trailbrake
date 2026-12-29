@@ -56,7 +56,9 @@ impl GraphicsTest {
     pub fn new(game: &Game, backend: &Backend) -> Result<GraphicsTest, String> {
         let options = game.options;
         let Some(track) = game.painter.track().clone() else { return Err(String::from("there is no track")) };
-        let car = files::read_car(options.garage.path(game.car()), &game.models, options.weather)?.car;
+        // Results are compared, so nothing is wet here.
+        let track = track.in_weather(Weather::Dry);
+        let files::NewCar { car, info, .. } = files::read_car(options.garage.path(game.car()), &game.models, Weather::Dry)?;
         let stats = backend.stats().map_err(crate::painter::graphics)?;
         let computer = backend.computer().map_err(crate::painter::graphics)?;
         let machine = Machine {
@@ -78,7 +80,7 @@ impl GraphicsTest {
         let round = (0..TURNS * PLACES).map(|number| length * number as f64 / (TURNS * PLACES) as f64);
         let mut views: Vec<View> = round.map(looks::drivers_view).collect();
         views.extend(looks::shows());
-        let set = Set::new(car, game.info.clone(), game.painter.body().clone(), track, SIZE, graphics_of(LEVELS[0]));
+        let set = Set::new(car, info, game.painter.body().clone(), track, SIZE, graphics_of(LEVELS[0]));
         Ok(GraphicsTest {
             set,
             views,

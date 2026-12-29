@@ -77,6 +77,14 @@ impl Notice {
         self.repeat(hud);
     }
 
+    /// What another one still had to say, once this one takes its place on the same display.
+    pub fn go_on(&mut self, hud: &mut Hud, before: Notice) {
+        if before.text.is_some() {
+            (self.text, self.left, self.is_brief) = (before.text, before.left, before.is_brief);
+        }
+        self.repeat(hud);
+    }
+
     /// What the driver just did, unless something else is still there to be read.
     pub fn mention(&mut self, hud: &mut Hud, text: String) {
         if self.text.is_none() || self.is_brief {

@@ -144,6 +144,8 @@ impl Kept {
 /// What a game leaves behind.
 pub struct Left {
     pub kept: Kept,
+    /// With what it still had to say.
+    pub notice: Notice,
     /// The graphics card still has its cars and its track.
     pub painter: Painter,
     /// The present one, as in `Cars`, and the one that the player has chosen last.
@@ -495,7 +497,7 @@ impl<'a> Game<'a> {
         self.wheel.save(&self.store, true);
         let folder = self.trainer.take().map(|trainer| trainer.leave(&mut self, is_for_track)).unwrap_or_else(Folder::new);
         let joins = self.joins();
-        let Game { session, mut notes, writer, mut old_writers, mut laps, timing, painter, car, base, .. } = self;
+        let Game { notice, session, mut notes, writer, mut old_writers, mut laps, timing, painter, car, base, .. } = self;
         let Game { store, keeper, settings, servers, wheel, .. } = self;
         let timing = timing.and(session.stop(&mut notes));
         log_laps(&notes);
@@ -515,7 +517,7 @@ impl<'a> Game<'a> {
         // The session has dropped its tape, so the last recording is complete.
         old_writers.extend(writer);
         let paths = old_writers.into_iter().flat_map(|writer| writer.finish()).collect();
-        Left { kept: Kept { store, keeper, settings, servers, wheel, folder, joins }, painter, car, base, timing, paths }
+        Left { kept: Kept { store, keeper, settings, servers, wheel, folder, joins }, notice, painter, car, base, timing, paths }
     }
 
     /// How things are now, with all cars.
@@ -1047,6 +1049,11 @@ impl<'a> Game<'a> {
     /// Also while the road is still that of another one.
     pub fn chosen_weather(&self) -> Weather {
         self.next_weather.unwrap_or(self.options.weather)
+    }
+
+    /// What the game before still had to say.
+    pub fn go_on_telling(&mut self, before: Notice) {
+        self.notice.go_on(self.painter.hud(), before);
     }
 
     /// Another weather, on the start screen. The picture shows it at once, and the road has it when the next game begins.
@@ -1949,9 +1956,9 @@ impl<'a> Game<'a> {
         // The camera's springs belong to the time in the picture.
         let speed = shown.as_ref().filter(|_| self.has_guest).map_or(1.0, |shown| shown.speed);
         let frame_time = speed * frame_time;
-        // A server doesn't say which hour it is, and all are to see equally well there.
-        // The next weather is only for the road of the next game.
+        // Races are only in the dry. The next weather shows already, though the road is still that of the present one.
         self.painter.weather = if self.is_online { Weather::Dry } else { self.chosen_weather() };
+        // A server doesn't say which hour it is, and all are to see equally well there.
         self.painter.hour = if self.is_online { view::AFTERNOON } else { self.options.hour.unwrap_or(self.settings.present().hour()) };
         self.painter.paint(&seen, frame_time, frames_per_second, size)
     }

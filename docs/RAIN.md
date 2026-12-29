@@ -1,6 +1,6 @@
 # Rain
 
-Status: a plan of 2026-12-28, which the owner asked for. Steps 1 and 2 are built on the branch `rain` since 2026-12-29, and wait for the owner's drive: they wanted to see the rain before they judge its grip. It rests on a throwaway trial that drove laps, races, stops and the steering help on a wet road, and drew and measured the picture. One independent reviewer has read it, and their findings are worked in. The owner took the first three decisions in section 8 that day. The other four stand as recommended.
+Status: a plan of 2026-12-28, which the owner asked for. Steps 1 and 2 are built, and the owner approved them together on 2026-12-29. It rests on a throwaway trial that drove laps, races, stops and the steering help on a wet road, and drew and measured the picture. One independent reviewer has read it, and their findings are worked in. The owner took the first three decisions in section 8 that day. The other four stand as recommended.
 
 ## Overview
 

@@ -4,11 +4,14 @@
 //! no window. Each start is an exercise that the computer's driver makes, whose drive is the ghost.
 //! docs/ONBOARDING.md has the reasons. The numbers are first guesses, until newcomers have been watched.
 
+mod follow;
 #[cfg(test)]
 mod tests;
 
+pub use follow::{Follow, Seen};
+
 use exercise::{Braking, End, Mark, Outcome, Reason};
-use tb_types::{DT, KMH_PER_M_S};
+use tb_types::{Source, DT, KMH_PER_M_S};
 
 /// What all of it is driven on, by the names of the files.
 pub const TRACK: &str = "falkenbruch";
@@ -102,6 +105,36 @@ pub enum Hands {
     Keys,
     Pad,
     Wheel,
+}
+
+impl Hands {
+    pub fn of(source: Source) -> Hands {
+        match source {
+            Source::Gamepad => Hands::Pad,
+            Source::Wheel => Hands::Wheel,
+            Source::Keyboard | Source::Mouse => Hands::Keys,
+        }
+    }
+}
+
+impl Controls {
+    /// `keys` has the names of the player's own, to the left, to the right, for the throttle and for the brake, and `start`
+    /// is the button of the gamepad that pauses.
+    pub fn of(source: Source, [left, right, throttle, brake]: [String; 4], start: &str) -> Controls {
+        let [throttle, brake] = match source {
+            Source::Gamepad => ["Right trigger", "Left trigger"].map(String::from),
+            Source::Wheel => ["Right pedal", "Brake pedal"].map(String::from),
+            Source::Keyboard | Source::Mouse => [throttle, brake],
+        };
+        let steer = match source {
+            Source::Gamepad => String::from("Left stick"),
+            Source::Wheel => String::from("The wheel"),
+            Source::Mouse => String::from("Mouse"),
+            Source::Keyboard => format!("{left} and {right}"),
+        };
+        let pause = String::from(if source == Source::Gamepad { start } else { "Escape" });
+        Controls { hands: Hands::of(source), steer, throttle, brake, pause }
+    }
 }
 
 /// Where an attempt is.
@@ -337,7 +370,7 @@ impl FirstDrive {
             Moment::LeadIn => match self.part {
                 Part::Rolling => says("The car is yours when the lamps turn green", format!("Throttle: {}", controls.throttle)),
                 Part::Corner => says("Brake first, then turn", String::from("All you have to do is get round")),
-                Part::Ghosts => says("Catch the ghost", String::from("It drives the same corner a little quicker than you")),
+                Part::Ghosts => says("Catch the ghost", String::from("The computer drives the same corner")),
             },
             Moment::Driving { progress, has_braked } => match self.part {
                 Part::Rolling if progress < 130.0 => says("Throttle", controls.throttle.clone()),

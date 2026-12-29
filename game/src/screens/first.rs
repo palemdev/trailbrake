@@ -1,7 +1,7 @@
 //! The pages of a new player's first drive. `pages::first` has what they say.
 
-use super::{plain, to_start_screen, Screen, Step};
-use crate::game::Game;
+use super::{pause, plain, to_start_screen, Screen, Step};
+use crate::game::{FirstStart, Game};
 use menu::{Answer, Item, Page};
 use pages::first::{self, Standing};
 use settings::Sheet;
@@ -11,18 +11,28 @@ use tb_types::Command;
 pub struct First {
     /// The player has chosen it, and gets there once the start is made.
     is_coming: bool,
+    /// The right car and track were chosen for it. If they don't come, that isn't tried without end.
+    has_chosen: bool,
 }
 
 impl First {
     pub(super) fn new() -> First {
-        First { is_coming: false }
+        First { is_coming: false, has_chosen: false }
     }
 
     /// The first start is made while the player reads.
     pub(super) fn pass(&mut self, game: &mut Game) -> Step {
-        if game.prepare_first(self.is_coming) && self.is_coming {
-            game.begin_first();
-            return Step::Drive(None);
+        match game.prepare_first() {
+            FirstStart::Ready if self.is_coming => {
+                game.begin_first();
+                return Step::Drive(None);
+            }
+            FirstStart::Elsewhere if self.has_chosen => *self = First::new(),
+            FirstStart::Elsewhere if self.is_coming => {
+                self.has_chosen = true;
+                game.choose_first();
+            }
+            _ => {}
         }
         Step::Stay
     }
@@ -53,11 +63,13 @@ impl First {
 /// Only what these corners need. The car shifts by itself.
 fn controls(game: &Game) -> Vec<Item> {
     let is_needed = |item: &Item| matches!(item.label.as_str(), "Controls" | "Steer" | "Throttle" | "Brake" | "Pause");
-    super::pause::controls(game).into_iter().filter(is_needed).collect()
+    pause::controls(game).into_iter().filter(is_needed).collect()
 }
 
-pub(super) fn pause(is_sudden: bool, game: &Game) -> Page {
-    Page { subtitle: game.title(), ..first::paused(is_sudden, game.next_part(), controls(game)) }
+pub(super) fn paused(is_sudden: bool, game: &Game) -> Page {
+    let mut page = Page { subtitle: game.title(), ..first::paused(is_sudden, game.next_part(), controls(game)) };
+    pause::add_force(&mut page.items, game);
+    page
 }
 
 pub(super) fn answer_pause(answer: &Answer, game: &mut Game) -> Step {
@@ -72,6 +84,7 @@ pub(super) fn answer_pause(answer: &Answer, game: &mut Game) -> Step {
             game.end_first();
             Step::Drive(None)
         }
+        Answer::Chosen(pause::FORCE) => pause::answer(answer, game),
         Answer::Chosen(first::SETTINGS) => Step::Open(Screen::Settings(Sheet::new())),
         Answer::Chosen(first::START_SCREEN) => to_start_screen(game),
         _ => plain(answer),

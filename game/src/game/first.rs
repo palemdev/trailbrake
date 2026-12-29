@@ -5,7 +5,7 @@ use super::*;
 use crate::starts::{Ground, Unmade};
 use content::{cars, tracks};
 use exercise::Stage;
-use firstdrive::{Controls, FirstDrive, Hands, Moment, Part, Step, Wanted, Words, PACES};
+use firstdrive::{Controls, FirstDrive, Follow, Hands, Moment, Part, Seen, Step, Wanted, Words, PACES};
 use pages::first::Standing;
 use session::{ExerciseNow, Lesson, PracticeNote};
 
@@ -14,22 +14,25 @@ const ROLLING: usize = 1;
 const CORNER: usize = 2;
 const DONE: usize = 3;
 
-/// The names of the mouse's buttons and of the pedals are nowhere else.
-const PEDALS: [&str; 2] = ["Right pedal", "Brake pedal"];
+/// Whether the first start can drive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstStart {
+    /// Another car, track or weather is there, and none is on its way.
+    Elsewhere,
+    Coming,
+    Ready,
+}
 
 pub struct First {
     drive: FirstDrive,
-    /// The starts that the session was given, whose numbers are their places from 1 on.
-    given: Vec<Wanted>,
-    /// The one that drives now.
-    present: Option<Wanted>,
+    follow: Follow,
     making: Vec<(Wanted, Making<Result<Lesson, Unmade>>)>,
     /// The player has pressed the button.
     is_begun: bool,
     /// The next start doesn't wait for the end of an attempt.
     is_at_once: bool,
-    /// In the present attempt.
-    has_braked: bool,
+    /// The player has steered or pressed a pedal, so what they drive with is known. Before that, it's what chose the button.
+    has_driven: bool,
     /// The part that the log has.
     told: String,
     /// The page at the end has been open.
@@ -45,7 +48,8 @@ impl Game<'_> {
 
     pub fn first_standing(&self) -> Standing {
         match self.settings.present().choice(Setting::FirstDrive) {
-            0 => Standing::New,
+            // Whoever drove before there was a first drive isn't new.
+            0 if !self.settings.present().is_on(Setting::HasDriven) => Standing::New,
             ROLLING | CORNER => Standing::Begun,
             _ => Standing::Known,
         }
@@ -56,29 +60,31 @@ impl Game<'_> {
         self.first.as_ref().is_some_and(|first| first.is_begun)
     }
 
-    /// The computer's driver sets out for the first start, if the car and the track are the right ones. With `chooses`, they
-    /// become that. True once the start is there.
-    pub fn prepare_first(&mut self, chooses: bool) -> bool {
+    /// The car, the track and the weather become the right ones.
+    pub fn choose_first(&mut self) {
+        self.choose_weather(Weather::Dry);
+        self.choose_car(cars::COMMON);
+        self.choose_track(tracks::COMMON);
+    }
+
+    /// The computer's driver sets out for the first start, if the car and the track are the right ones.
+    pub fn prepare_first(&mut self) -> FirstStart {
         if self.is_changing() {
-            return false;
+            return FirstStart::Coming;
         }
         let is_right = (self.options.track_number(), self.car, self.options.weather) == (Some(tracks::COMMON), cars::COMMON, Weather::Dry);
         if !is_right {
-            if chooses {
-                self.choose_weather(Weather::Dry);
-                self.choose_car(cars::COMMON);
-                self.choose_track(tracks::COMMON);
-            }
-            return false;
+            return FirstStart::Elsewhere;
         }
         if self.first.is_none() {
             let part = if self.settings.present().choice(Setting::FirstDrive) == CORNER { Part::Corner } else { Part::Rolling };
             let drive = FirstDrive::new(part);
-            self.first = Some(First { drive, given: Vec::new(), present: None, making: Vec::new(), is_begun: false, is_at_once: true, has_braked: false, told: String::new(), has_told: false });
+            self.first = Some(First { drive, follow: Follow::default(), making: Vec::new(), is_begun: false, is_at_once: true, has_driven: false, told: String::new(), has_told: false });
         }
-        let Some(wanted) = self.first.as_ref().map(|first| first.drive.wanted()) else { return false };
+        let Some(wanted) = self.first.as_ref().map(|first| first.drive.wanted()) else { return FirstStart::Coming };
         self.make_start(wanted);
-        self.first.as_ref().is_some_and(|first| first.making.iter().any(|(_, making)| making.is_done()))
+        let is_ready = self.first.as_ref().is_some_and(|first| first.making.iter().any(|(_, making)| making.is_done()));
+        if is_ready { FirstStart::Ready } else { FirstStart::Coming }
     }
 
     /// The player's button, once the first start is there. The car waits in it until no page is open.
@@ -90,6 +96,7 @@ impl Game<'_> {
         if let Some(first) = &mut self.first {
             first.is_begun = true;
         }
+        self.keep_part();
         self.send_start();
     }
 
@@ -171,12 +178,17 @@ impl Game<'_> {
         }
     }
 
-    fn hands(&self) -> Hands {
-        match self.raw.source {
-            Source::Gamepad => Hands::Pad,
-            Source::Wheel => Hands::Wheel,
-            Source::Keyboard | Source::Mouse => Hands::Keys,
-        }
+    /// What the player drives with, or will.
+    fn source(&self) -> Source {
+        let has_driven = self.first.as_ref().is_some_and(|first| first.has_driven);
+        if !has_driven && matches!(self.device, Device::Gamepad(_)) { Source::Gamepad } else { self.raw.source }
+    }
+
+    /// The session can't go on with it. The page of the pause isn't open, so a notice says so.
+    fn break_first(&mut self) {
+        let text = String::from("The first drive can't go on. This is the whole track");
+        self.notice.show(self.painter.hud(), text, LONG);
+        self.end_first();
     }
 
     /// Once per frame, with what the session's notes say of exercises.
@@ -184,31 +196,34 @@ impl Game<'_> {
         if !self.is_first_drive() {
             return;
         }
-        let hands = self.hands();
-        let now = self.practice;
+        let RawInput { steering, throttle, brake, .. } = self.raw;
+        let is_moved = steering.abs() > 0.1 || throttle > 0.1 || brake > 0.1;
+        let hands = Hands::of(self.source());
+        let now = match self.practice {
+            PracticeNow::On(now) => Some(Seen { number: now.lesson, is_driving: matches!(now.stage, Stage::Driving { .. }), brake: latest.control.brake }),
+            _ => None,
+        };
+        if notes.contains(&PracticeNote::Broke) {
+            self.break_first();
+            return;
+        }
         let Some(first) = &mut self.first else { return };
+        first.has_driven = first.has_driven || is_moved;
         for note in notes {
             match note {
-                PracticeNote::Made(_, beginning) => {
-                    first.present = (beginning.lesson as usize).checked_sub(1).and_then(|at| first.given.get(at)).copied();
-                }
+                PracticeNote::Made(_, beginning) => first.follow.made(beginning.lesson),
                 PracticeNote::Attempt(outcome) => {
-                    if let Some(from) = first.present {
+                    if let Some(from) = first.follow.present() {
                         first.drive.hear(from, outcome, hands);
                     }
                 }
                 _ => {}
             }
         }
-        match now {
-            PracticeNow::On(now) if matches!(now.stage, Stage::Driving { .. }) => first.has_braked = first.has_braked || latest.control.brake > 0.1,
-            PracticeNow::On(_) => first.has_braked = false,
-            // It has ended with the drive, or since the simulation failed.
-            _ if first.present.is_some() => {
-                self.first = None;
-                return;
-            }
-            _ => {}
+        if !first.follow.see(now) {
+            // It has ended with the drive.
+            self.first = None;
+            return;
         }
         self.keep_part();
         self.send_start();
@@ -218,7 +233,7 @@ impl Game<'_> {
     fn send_start(&mut self) {
         let Some(first) = self.first.as_mut().filter(|first| first.is_begun) else { return };
         let wanted = first.drive.wanted();
-        if first.drive.is_over() || first.given.last() == Some(&wanted) {
+        if first.drive.is_over() || first.follow.last() == Some(wanted) {
             if let Some(likely) = first.drive.likely() {
                 self.make_start(likely);
             }
@@ -230,15 +245,12 @@ impl Game<'_> {
         let (_, making) = first.making.swap_remove(at);
         match making.take() {
             Ok(Ok(lesson)) => {
-                first.given.push(wanted);
-                let lesson = lesson.numbered(first.given.len() as u32);
+                let lesson = lesson.numbered(first.follow.give(wanted));
                 if std::mem::replace(&mut first.is_at_once, false) { self.session.practise_lesson(lesson) } else { self.session.practise_next(lesson) }
             }
             failed => {
                 complain(&format!("the first drive ends, since its start {wanted:?} can't be made: {:?}", failed.map(|made| made.err())));
-                let text = String::from("The first drive can't go on. This is the whole track");
-                self.notice.show(self.painter.hud(), text, LONG);
-                self.end_first();
+                self.break_first();
             }
         }
     }
@@ -264,7 +276,7 @@ impl Game<'_> {
 
     /// The pace of the braking zones.
     pub(super) fn first_pace(&self) -> Option<usize> {
-        self.first.as_ref().filter(|first| first.is_begun)?.present.map(|present| present.pace)
+        self.first.as_ref().filter(|first| first.is_begun)?.follow.present().map(|present| present.pace)
     }
 
     /// For the display.
@@ -272,33 +284,21 @@ impl Game<'_> {
         let first = self.first.as_ref().filter(|first| first.is_begun)?;
         let moment = match now.stage {
             Stage::LeadIn { .. } => Moment::LeadIn,
-            Stage::Driving { .. } => Moment::Driving { progress: now.progress, has_braked: first.has_braked },
+            Stage::Driving { .. } => Moment::Driving { progress: now.progress, has_braked: first.follow.has_braked() },
             Stage::Over { .. } => Moment::Over,
         };
-        let Words { label, title, text } = first.drive.words(moment, first.present == Some(first.drive.wanted()), &self.controls());
+        let Words { label, title, text } = first.drive.words(moment, first.follow.present() == Some(first.drive.wanted()), &self.controls());
         Some(hud::Quiet { label, title, text })
     }
 
     fn controls(&self) -> Controls {
-        let (names, key) = (&self.names, |control: Control| self.names.keys(control));
-        let hands = self.hands();
-        let [throttle, brake] = match hands {
-            Hands::Pad => ["Right trigger", "Left trigger"].map(String::from),
-            Hands::Wheel => PEDALS.map(String::from),
-            Hands::Keys => [Control::Throttle, Control::Brake].map(key),
-        };
-        let steer = match self.raw.source {
-            Source::Gamepad => String::from("Left stick"),
-            Source::Wheel => String::from("The wheel"),
-            Source::Mouse => String::from("Mouse"),
-            Source::Keyboard => format!("{} and {}", names.key(Control::Left), names.key(Control::Right)),
-        };
-        let pause = if hands == Hands::Pad { String::from(names.start()) } else { String::from("Escape") };
-        Controls { hands, steer, throttle, brake, pause }
+        let names = &self.names;
+        let [left, right] = [Control::Left, Control::Right].map(|control| String::from(names.key(control)));
+        Controls::of(self.source(), [left, right, names.keys(Control::Throttle), names.keys(Control::Brake)], names.start())
     }
 }
 
-/// Whether nobody has driven here yet: no settings that say so, no laps and no recordings. Whoever chose a car or a track by
+/// Whether nobody has driven here yet: no settings that say so, no laps and no recordings. Other settings don't matter. Whoever chose a car or a track by
 /// an option knows what they want.
 pub fn is_new_player(options: &Options, settings: &Settings) -> bool {
     let has_none = |folder: String| std::fs::read_dir(folder).map_or(true, |mut files| files.next().is_none());

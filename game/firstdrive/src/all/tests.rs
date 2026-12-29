@@ -27,6 +27,42 @@ fn drive(first: &mut FirstDrive, mut outcome: impl FnMut(&FirstDrive) -> Outcome
     all
 }
 
+const DRIVES: Seen = Seen { number: 1, is_driving: true, brake: 0.0 };
+
+/// The note of a start comes before the session's present says that an exercise is on, for a frame or more. That isn't the end.
+#[test]
+fn a_note_that_is_ahead_ends_nothing() {
+    let mut follow = Follow::default();
+    let first = FirstDrive::new(Part::Rolling).wanted();
+    let second = FirstDrive::new(Part::Corner).wanted();
+    assert!(follow.see(None));
+    assert_eq!(follow.give(first), 1);
+    follow.made(1);
+    assert_eq!(follow.present(), Some(first));
+    assert!(follow.see(None) && follow.see(None));
+    assert!(follow.see(Some(DRIVES)));
+    // The next one takes its place, and the present is still that of the one before.
+    assert_eq!(follow.give(second), 2);
+    follow.made(2);
+    assert!(follow.see(Some(DRIVES)) && follow.see(None));
+    assert_eq!(follow.present(), Some(second));
+    // Only after it was there itself, it can be over.
+    assert!(follow.see(Some(Seen { number: 2, ..DRIVES })));
+    assert!(!follow.see(None));
+}
+
+#[test]
+fn the_brake_counts_in_the_same_attempt_only() {
+    let mut follow = Follow::default();
+    follow.see(Some(Seen { brake: 0.5, ..DRIVES }));
+    assert!(follow.has_braked());
+    follow.see(Some(DRIVES));
+    assert!(follow.has_braked());
+    // The computer's own brake in the lead-in is none of the player's.
+    follow.see(Some(Seen { brake: 0.5, is_driving: false, ..DRIVES }));
+    assert!(!follow.has_braked());
+}
+
 fn count(all: &[(Part, Wanted, Step)], part: Part) -> usize {
     all.iter().filter(|(other, ..)| *other == part).count()
 }

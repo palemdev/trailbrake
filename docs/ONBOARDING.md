@@ -181,9 +181,10 @@ And the start screen has one line at the top with the next thing: a corner, a gh
 - **The corner, speeds and goals are constants in `game/firstdrive`,** not a file `content/first-drive.exercise`. The rules around them (slower after three failures, the next ghost) had to be code anyway. So tuning them needs a build, and `game/training` takes no set from the content.
 - **The ghosts are pieces and no laps.** `Ground::at_pace` in `game/content/starts.rs` has the computer drive up to the start and on through the corner, with a share of the tyres' grip. The ladder of whole laps comes with step 7.
 - **There are 31 starts:** one for the rolling part, and the hairpin at different speeds and paces. `game/firstdrive/lab` makes each one and compares it with what the rules expect.
+- **A steering wheel** that isn't set up yet gets no offer on the first page, against section 7. That is open.
 - **The end, for now:** after the ghosts, a page offers a whole lap or more ghosts. Step 7 puts the lap and the race there.
 
-**Who is new?** `settings.txt` is only written once something is changed, so its absence says too little. New is whoever has no settings, no laps and no recordings. So no tester of today gets the first drive by surprise.
+**Who is new?** `settings.txt` is only written once something is changed, so its absence says too little. New is whoever has no laps, no recordings and no settings that say they have driven. So no tester of today gets the first drive by surprise.
 
 **Touches the work of others,** but waits for none of it. The goals and sets that the first corner needs are in `main`. The branch takes in `main` before step 1.
 

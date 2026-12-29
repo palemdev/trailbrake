@@ -19,7 +19,7 @@ const QUIT: Id = 6;
 const SETUP: Id = 7;
 const LAPS: Id = 8;
 const WATCH: Id = 9;
-const FORCE: Id = 10;
+pub(super) const FORCE: Id = 10;
 const GRAPHICS: Id = 11;
 const END_PRACTICE: Id = 12;
 const ATTEMPTS: Id = 13;
@@ -245,7 +245,7 @@ fn is_mph(game: &Game) -> bool {
 }
 
 /// Below what continues, if the steering wheel ran away from its force.
-fn add_force(items: &mut Vec<Item>, game: &Game) {
+pub(super) fn add_force(items: &mut Vec<Item>, game: &Game) {
     if game.wheel.desk.is_locked() {
         let help = "It went off since the wheel turned fast against it. If it does so again, set the wheel up again.";
         items.insert(1, Item::button(FORCE, "Wheel's force on again").with_help(help));

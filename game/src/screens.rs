@@ -184,7 +184,7 @@ impl Screen {
     fn page(&self, game: &Game) -> Page {
         match self {
             Screen::Start(start) => start.page(game),
-            Screen::Pause(pause) if game.is_first_drive() => first::pause(pause.is_sudden, game),
+            Screen::Pause(pause) if game.is_first_drive() => first::paused(pause.is_sudden, game),
             Screen::Pause(pause) => pause.page(game),
             Screen::First(first) => first.page(game),
             Screen::FirstOver => first::over(game),

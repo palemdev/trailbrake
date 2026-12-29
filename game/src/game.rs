@@ -37,7 +37,7 @@ use crate::{complain, say};
 use coach::{Corner, Folder};
 use audio::Volumes;
 use first::First;
-pub use first::is_new_player;
+pub use first::{is_new_player, FirstStart};
 use hud::{clock, Banner, Force, Layout, Lights, Parts, Race, Rival, Sector, Spot};
 use input::{Control, Devices, Rumble};
 use laps::{Film, Laps, Opening};

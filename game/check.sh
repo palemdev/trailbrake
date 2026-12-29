@@ -18,10 +18,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 no_build=0
-while [ "${1:-}" = --no-build ]; do
-    no_build=1
-    shift
+filtered=()
+for arg in "$@"; do
+    if [ "$arg" = --no-build ]; then
+        no_build=1
+    else
+        filtered+=("$arg")
+    fi
 done
+set -- "${filtered[@]}"
 if [[ ${1:-} =~ ^[0-9]+$ ]]; then
     export CHECK_SECONDS=$1
     shift

@@ -41,6 +41,10 @@ acquire_lock() {
 }
 
 if [ ${#cmd[@]} -gt 0 ]; then
+    if [ "$force_all" != 0 ] || [ "$release" != 0 ] || [ "$dry_run" != 0 ] || [ "$keep_going" != 0 ]; then
+        echo "full-checks: option flags can't be combined with COMMAND" >&2
+        exit 2
+    fi
     acquire_lock
     status=0
     "${cmd[@]}" 9>&- || status=$?
@@ -88,10 +92,10 @@ if [ ${#check_scripts[@]} -gt 0 ]; then
         [ -f "$file" ] || continue
         first=$(head -n 1 "$file" 2>/dev/null || true)
         case $file:$first in
-            *.py:* | *:*python*)
-                python3 -m py_compile "$file" || failed=1
+            *.py:* | *:#!*python*)
+                python3 -B -c 'import sys; compile(open(sys.argv[1], "rb").read(), sys.argv[1], "exec")' "$file" || failed=1
                 ;;
-            *.sh:* | *:*bash* | *:*sh)
+            *.sh:* | *:#!*bash* | *:#!*sh | *:#!*sh\ *)
                 bash -n "$file" || failed=1
                 ;;
         esac
@@ -126,11 +130,19 @@ fi
 
 checked=0
 if [ "$run_game" = 1 ]; then
-    args=(--no-build)
-    [ "$release" = 0 ] || args+=(--release)
-    SECONDS=0
-    game/check.sh "${args[@]}" > target/check-all.txt 2>&1 9>&- || checked=1
-    echo "game/check.sh $([ $checked = 0 ] && echo passes || echo FAILED) after $SECONDS s"
+    if [ "$failed" != 0 ] && ! grep -qE '^  ok      build ' target/ci-all.txt 2>/dev/null; then
+        echo "full-checks: skipping game/check.sh because ci.sh's build step did not pass" >&2
+        checked=1
+    else
+        args=()
+        if grep -qE '^  ok      build ' target/ci-all.txt 2>/dev/null; then
+            args+=(--no-build)
+        fi
+        [ "$release" = 0 ] || args+=(--release)
+        SECONDS=0
+        game/check.sh "${args[@]}" > target/check-all.txt 2>&1 9>&- || checked=1
+        echo "game/check.sh $([ $checked = 0 ] && echo passes || echo FAILED) after $SECONDS s"
+    fi
 fi
 
 grep -hE 'FAILED|quota' target/ci-all.txt target/check-all.txt 2>/dev/null || true

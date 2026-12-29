@@ -9,23 +9,24 @@ Any path outside the explicitly proven-isolated buckets falls back to `full` (al
 parts). A clean `main` checkout or `--all`/`--release` also runs `full`.
 """
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
-DOC_FILES = {"LICENSE", ".gitignore"}
+DOC_FILES = {".gitignore"}
+# Files under docs/ that are read by build scripts (`tools/server/pack`).
+READ_DOC_FILES = {"docs/SERVER.md"}
 NON_CI_TOOL_FILES = {
     "tools/install-test",
     "tools/play",
     "tools/publish",
     "tools/simrun",
-    "tools/openxr",
     "tools/empty-workspace",
 }
 NON_CI_TOOL_PREFIXES = (
     "tools/macos/",
     "tools/release/",
-    "tools/server/",
     "tools/web/",
     "tools/website/",
     "website/",
@@ -66,6 +67,8 @@ GAME_UI_PREFIXES = (
 
 
 def is_doc(path):
+    if path in READ_DOC_FILES:
+        return False
     return path in DOC_FILES or path.startswith("docs/") or path.endswith(".md")
 
 
@@ -155,14 +158,14 @@ def changed_files(top, base_ref=None):
     if not base:
         return None
     diff = subprocess.run(
-        ["git", "-C", str(top), "diff", "--name-only", base],
-        check=True, stdout=subprocess.PIPE, text=True,
-    ).stdout.splitlines()
+        ["git", "-C", str(top), "diff", "--name-only", "--no-renames", "-z", base],
+        check=True, stdout=subprocess.PIPE,
+    ).stdout
     untracked = subprocess.run(
-        ["git", "-C", str(top), "ls-files", "--others", "--exclude-standard"],
-        check=True, stdout=subprocess.PIPE, text=True,
-    ).stdout.splitlines()
-    return [p for p in diff + untracked if p]
+        ["git", "-C", str(top), "ls-files", "-z", "--others", "--exclude-standard"],
+        check=True, stdout=subprocess.PIPE,
+    ).stdout
+    return [os.fsdecode(p) for p in (diff + untracked).split(b"\0") if p]
 
 
 def self_test():
@@ -185,6 +188,10 @@ def self_test():
         "game/store/src/all.rs",
         "game/model/src/all.rs",
         "tools/windows/check",
+        "tools/openxr",
+        "tools/server/pack",
+        "LICENSE",
+        "docs/SERVER.md",
         "ci.sh",
         ".bazelrc",
         "game/new_unknown_crate/src/lib.rt",

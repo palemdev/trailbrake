@@ -11,11 +11,8 @@ import json, subprocess, sys
 from pathlib import Path
 
 top = Path(__file__).resolve().parents[1]
-args = sys.argv[1:]
-no_build = False
-if args and args[0] == "--no-build":
-    no_build = True
-    args = args[1:]
+args = [arg for arg in sys.argv[1:] if arg != "--no-build"]
+no_build = len(args) != len(sys.argv) - 1
 targets = args or ["//simlab"]
 rbuild = str(top / "tools/rbuild")
 failed = False
@@ -73,13 +70,12 @@ for target in targets:
     name = name or package.rsplit("/", 1)[-1]
     print(target)
     built = top / "bazel-bin" / package / name
-    axioms_file = top / "bazel-bin" / package / (name + ".verdict.axioms")
     if no_build:
         check("is built", built.is_file(), "" if built.is_file() else f"missing {built}")
     else:
         check("builds", build_rc == 0, f"exit {build_rc}")
     program = f"/bin/{package}/{name}"
-    has_axioms_output = writer(program + ".verdict.axioms") is not None or axioms_file.exists()
+    has_axioms_output = writer(program + ".verdict.axioms") is not None
     check("names no assumption", not is_conditional and not has_axioms_output)
     publish, verdict = writer(program), writer(program + ".verdict")
     words = publish["arguments"] if publish else []

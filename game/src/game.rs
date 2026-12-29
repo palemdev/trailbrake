@@ -94,8 +94,6 @@ struct Which {
     is_chosen: bool,
 }
 
-
-
 /// Why there can't be a race.
 pub const NOBODY_PRACTISED: &str = "the computer's drivers haven't practised on this track";
 

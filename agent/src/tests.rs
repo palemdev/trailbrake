@@ -229,6 +229,9 @@ fn a_wrong_wish_is_refused_with_its_reason() {
     }
     let long = format!(r#"{{"title":"{}","start":{{"place":1}},"end_place":9}}"#, "a".repeat(61));
     assert!(ordered(&long).unwrap_err().contains("more than 60"));
+    // The lap of the last one is never looked for: each would be read from the disk.
+    let set = |more: usize| format!(r#"{{"title":"A","start":{{"place":1}},"end_place":9,"more":[{}]}}"#, vec![r#"{"title":"B","start":{"lap":"gone","from_place":1,"to_place":9}}"#; more].join(","));
+    assert!(ordered(&set(20)).unwrap_err().contains("up to 20 exercises") && ordered(&set(19)).unwrap_err().contains("no lap"));
 }
 
 struct Player {

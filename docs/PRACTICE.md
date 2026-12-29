@@ -243,7 +243,7 @@ What an observer adds, such as the angle of the wheels in the picture, isn't par
 - The lamps go out one after the other, and are green for 0.6 s once the driver has the car.
 - The marks are in one panel with the lamps, at the top in the middle: white for the car, and amber for the driver.
 - While one drives, the key values of the best attempt stand at the top left, to be beaten. A failed attempt shows no difference in its speeds, since it ended somewhere else.
-- The switches of the aids and F5 refuse with a word, and the setup is off in the pause. The settings still take the aids, and they count after the exercise.
+- F5 refuses with a word. So did the switches of the aids, which are "Slower", "Faster" and "Next exercise" since the agent's step 8. And the setup is off in the pause. The settings still take the aids, and they count after the exercise.
 - What becomes of a session's notes, and the list, is in `game/telling/src/all/practice.rs`. The scripted exercise is `--script practice`, and takes about 10 s in the part `exercise`. That the film of the drive goes on where it stopped is shown by two tests: `the_drive_stands_still_meanwhile` in the session, and `a_film_leaps_where_the_car_did` in `game/laps`.
 
 **Step 3 as built,** where it says more than the plan above:

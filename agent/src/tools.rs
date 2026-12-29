@@ -459,8 +459,10 @@ impl Desk {
             let _ = write!(text, " {}", short(reason));
         }
         text.push('\n');
+        let latest = report.parts.iter().rposition(|part| !part.attempts.is_empty());
         for (at, part) in report.parts.iter().enumerate() {
-            text.push_str(&told_part(at, part, &plan));
+            let most = if latest == Some(at) { usize::MAX } else { MOST_OF_OLDER };
+            text.push_str(&told_part(at, part, &plan, most));
         }
         if let Some(attempt) = attempt {
             let track = self.content.track(&plan.track)?;
@@ -472,7 +474,7 @@ impl Desk {
             let drive = |number: u32| {
                 let file = if number == 0 { coach::name_of_first(&name, first) } else { coach::name_of_path(&name, number) };
                 let path = self.drive_of(&PATH, &format!("{FOLDER}/{file}"), track.track.info().length)?;
-                path.ok_or(format!("There is no path of attempt {number}. The game keeps the first drives and the last {} attempts of each of the last {} exercises or sets.", coach::MOST_PATHS, coach::MOST_PLANS_WITH_PATHS))
+                path.ok_or(format!("There is no path of attempt {number}. The game keeps the last {} attempts and first drives of each of the last {} exercises or sets.", coach::MOST_PATHS, coach::MOST_PLANS_WITH_PATHS))
             };
             let with = other;
             let (mut one, mut other) = (drive(attempt)?, other.map(drive).transpose()?);
@@ -492,8 +494,11 @@ impl Desk {
     }
 }
 
-/// What became of the exercise at this place of the plan.
-fn told_part(at: usize, part: &Part, plan: &Plan) -> String {
+/// So many attempts are told of each exercise but the latest one, since the apps cut off long answers.
+const MOST_OF_OLDER: usize = 30;
+
+/// What became of the exercise at this place of the plan, with its last `most` attempts.
+fn told_part(at: usize, part: &Part, plan: &Plan, most: usize) -> String {
     let (exercise, mut text) = (plan.exercises.get(at), String::new());
     if plan.exercises.len() > 1 {
         let title = exercise.map_or("", |exercise| exercise.title.as_str());
@@ -521,7 +526,11 @@ fn told_part(at: usize, part: &Part, plan: &Plan) -> String {
     }
     let goal = if has_goal { ", counts for the goal" } else { "" };
     let _ = writeln!(text, "attempt, start, how it ended, time, braking began so many m after the start, lowest speed, last speed{goal}");
-    for one in &part.attempts {
+    let left_out = part.attempts.len().saturating_sub(most);
+    if left_out > 0 {
+        let _ = writeln!(text, "({left_out} earlier attempts are left out)");
+    }
+    for one in &part.attempts[left_out..] {
         let braking = one.braking.map_or(String::from("none"), |at| format!("{at:.1}"));
         let (lowest, last) = (one.lowest_speed * KMH_PER_M_S, one.last_speed * KMH_PER_M_S);
         let goal = if !has_goal { "" } else if one.meets_goal { ", yes" } else { ", no" };

@@ -83,8 +83,7 @@ impl Diary {
         Sum { median, ..self.sum }
     }
 
-    /// For the display.
-    /// `goal` says how far the goal is.
+    /// For the display. `goal` says how far the goal is.
     pub fn view(&self, now: &ExerciseNow, gap: Option<f64>, has_list: bool, goal: Option<String>) -> Practice {
         Practice {
             stage: match now.stage {

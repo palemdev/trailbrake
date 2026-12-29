@@ -31,12 +31,14 @@ pub fn plan(
     let from = Arguments::new(arguments, "", &known)?;
     let mut exercises = vec![exercise(&from, &mut time_at)?];
     if let Some(more) = from.get("more") {
-        for (at, one) in more.list().ok_or(String::from("`more` has to be a list of exercises."))?.iter().enumerate() {
+        let more = more.list().ok_or(String::from("`more` has to be a list of exercises."))?;
+        // Before any is worked out, since each may read a lap.
+        if more.len() >= MOST_EXERCISES {
+            return Err(format!("A set has up to {MOST_EXERCISES} exercises."));
+        }
+        for (at, one) in more.iter().enumerate() {
             exercises.push(exercise(&Arguments::new(one, &format!("more[{at}]"), &FIELDS)?, &mut time_at)?);
         }
-    }
-    if exercises.len() > MOST_EXERCISES {
-        return Err(format!("A set has up to {MOST_EXERCISES} exercises."));
     }
     checked(Plan { track: String::from(track), car: String::from(car), message: from.words("message")?.map(one_line), exercises })
 }

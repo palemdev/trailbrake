@@ -12,6 +12,9 @@ use super::{Coming, Host, Next, Present, Starts, State, Step, Trainer, LEAST_STA
 
 const OTHER: &str = "The player went on with another exercise.";
 
+const NEXT_COMES: &str = "The next exercise comes after this attempt";
+const AGENTS_NEXT: &str = "Your agent's new exercise comes after this attempt";
+
 impl Trainer {
     /// An exercise begins, or the present one goes on from another start.
     pub(super) fn begin(&mut self, host: &mut impl Host, first: &Outcome, now: &Beginning) {
@@ -84,9 +87,11 @@ impl Trainer {
         let next = self.agent.after_goal();
         let then = self.agent.exercise().and_then(|exercise| exercise.goal).map(|goal| goal.then);
         // Something that the player has asked for just before comes first.
-        let is_free = self.wanted() == self.present.step;
+        let wanted = self.wanted();
+        let is_free = wanted == self.present.step;
         let more = match (next, then) {
-            (Some(_), _) if !is_free && self.wanted().at == self.present.step.at => "First comes the start that you asked for",
+            _ if wanted.at != self.present.step.at => "The next exercise follows",
+            _ if !is_free => "First comes the start that you asked for",
             (Some(step), _) if step.at != self.present.step.at => "The next exercise follows",
             (Some(_), _) => "Now it gets faster",
             (None, Some(Then::Faster(_))) => "The computer's driver can't begin it any faster, so it stays as it is",
@@ -145,12 +150,15 @@ impl Trainer {
     /// The exercise is to begin faster by so many m/s. The computer's driver drives there first, while the player goes on.
     pub fn faster(&mut self, host: &mut impl Host, by: f64) {
         let PracticeNow::On(now) = self.now else { return };
+        if self.is_replaced() {
+            return host.show(String::from(AGENTS_NEXT), LONG);
+        }
         if self.present.slowest.is_empty() {
             self.present.slowest.push(now);
         }
         let from = self.wanted();
         if from.at != self.present.step.at {
-            return host.show(String::from("The next exercise comes after this attempt"), LONG);
+            return host.show(String::from(NEXT_COMES), LONG);
         }
         let least = self.present.slowest.iter().map(|now| now.start.speed).fold(f64::INFINITY, f64::min);
         let step = Step { faster: (from.faster + by).max(LEAST_START - least), ..from };
@@ -159,20 +167,28 @@ impl Trainer {
 
     /// Goes on to the next exercise of the set.
     pub fn go_on(&mut self, host: &mut impl Host) {
+        if self.is_replaced() {
+            return host.show(String::from(AGENTS_NEXT), LONG);
+        }
         let Some(step) = self.agent.next() else {
             let text = if self.agent.present().is_some() { "This is the last exercise of the set" } else { "There is no other exercise" };
             return host.show(String::from(text), LONG);
         };
+        // If it can't be made, that is said in place of this.
+        host.show(String::from(NEXT_COMES), LONG);
         if self.wanted().at == self.present.step.at {
             self.want(host, step);
         }
     }
 
+    /// A new plan of the agent's that waits already takes the place of all that would follow this exercise.
+    fn is_replaced(&self) -> bool {
+        self.coming.iter().any(|(_, coming)| matches!(coming, Coming::Agent { .. }))
+    }
+
     /// Gives the session what is wanted and made.
     pub(super) fn take_next(&mut self, host: &mut impl Host) {
-        // A new plan of the agent's that waits already takes the place of all that would follow this one.
-        let is_over = self.coming.iter().any(|(_, coming)| matches!(coming, Coming::Agent { .. }));
-        if is_over || !matches!(self.now, PracticeNow::On(_)) {
+        if self.is_replaced() || !matches!(self.now, PracticeNow::On(_)) {
             return;
         }
         let Some(Next { step, starts, is_wanted }) = self.next.take() else { return };

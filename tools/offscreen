@@ -8,6 +8,8 @@
 # exit code. swaymsg works in COMMAND, for example to resize, hide or close a window.
 # COMMAND has the graphics card for itself then, which is what measuring needs. With --beside, up to
 # seven others that say so may run at the same time, from whichever worktree.
+# Inside another tools/offscreen, COMMAND gets a desktop of its own, but uses the turn that is held already. Only
+# inside one with --beside, a call without it is refused, since it can't have the card for itself there.
 # Real gamepads are out of its reach, and so is a headset.
 # Sound still goes to the real device, so tests of it should set SDL_AUDIO_DRIVER=dummy.
 set -euo pipefail
@@ -19,35 +21,50 @@ if [ "${1:-}" = --beside ]; then
 fi
 [ $# -gt 0 ] || { sed -n '2,/^set/{/^set/d;s/^# \{0,1\}//;p}' "$0" >&2; exit 2; }
 
-# Who is at the door has the first lock and waits for the second, so that nobody overtakes one who wants to be
-# alone. The second one is shared by all that run beside each other.
-exec 8> /tmp/trailbrake-gpu-door.lock 9> /tmp/trailbrake-gpu.lock
-flock 8
-if [ $is_beside = 0 ]; then
-    flock 9
-else
-    flock --shared 9
-    place=
-    while [ -z "$place" ]; do
-        for i in $(seq $most); do
-            exec 7> "/tmp/trailbrake-gpu-place-$i.lock"
-            if flock --nonblock 7; then
-                place=$i
-                break
-            fi
-        done
-        [ -n "$place" ] || sleep 0.1
-    done
+# To wait for a turn while holding one can block everybody for good: whoever wants to be alone waits for the first
+# turn to end, and the second one waits behind them.
+held=${TRAILBRAKE_OFFSCREEN_TURN:-}
+if [ "$held" = beside ] && [ $is_beside = 0 ]; then
+    echo "offscreen: this runs inside tools/offscreen --beside, so it can't have the graphics card for itself." >&2
+    echo "offscreen: start the outer command without tools/offscreen, or without --beside: $*" >&2
+    exit 2
 fi
 
-# A folder whose lock is free is what a killed run left. One is made and locked only at the door, so none is halfway.
+# Who is at the door has the first lock and waits for the second, so that nobody overtakes one who wants to be
+# alone. The second one is shared by all that run beside each other.
+if [ -z "$held" ]; then
+    exec 8> /tmp/trailbrake-gpu-door.lock 9> /tmp/trailbrake-gpu.lock
+    flock 8
+    if [ $is_beside = 0 ]; then
+        flock 9
+    else
+        flock --shared 9
+        place=
+        while [ -z "$place" ]; do
+            for i in $(seq $most); do
+                exec 7> "/tmp/trailbrake-gpu-place-$i.lock"
+                if flock --nonblock 7; then
+                    place=$i
+                    break
+                fi
+            done
+            [ -n "$place" ] || sleep 0.1
+        done
+    fi
+    held=$([ $is_beside = 1 ] && echo beside || echo alone)
+fi
+
+# A folder whose lock is free is what a killed run left. One gets a name that is looked for
+# here only once it is locked, so none is halfway.
 for old in "${XDG_RUNTIME_DIR:?}"/trailbrake-??????; do
     [ -d "$old" ] || continue
     if flock --nonblock "$old" true; then rm -rf "$old"; fi
 done
-folder=$(mktemp -d "${XDG_RUNTIME_DIR:?}/trailbrake-XXXXXX")
-exec 6< "$folder"
+new=$(mktemp -d "${XDG_RUNTIME_DIR:?}/trailbrake-new-XXXXXX")
+exec 6< "$new"
 flock 6
+folder=${new/trailbrake-new-/trailbrake-}
+mv -T "$new" "$folder"
 exec 8>&-
 
 compositor=
@@ -96,5 +113,5 @@ export XR_RUNTIME_JSON=/dev/null
 
 status=0
 env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY="$display" SWAYSOCK="$socket" \
-    SDL_VIDEO_DRIVER=wayland "$@" 6<&- 7>&- 9>&- || status=$?
+    SDL_VIDEO_DRIVER=wayland TRAILBRAKE_OFFSCREEN_TURN="$held" "$@" 6<&- 7>&- 9>&- || status=$?
 exit "$status"

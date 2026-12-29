@@ -17,7 +17,7 @@ pub fn say(text: &str) {
 }
 
 /// Of a minute.
-const MOST_LINES: u32 = 200;
+const MOST_LINES: u32 = 240;
 const MOST_REFUSALS: u32 = 10;
 /// Of what players can cause as often as they like, so that there is always room for the races and their results.
 const MOST_COMINGS: u32 = 60;
@@ -297,7 +297,7 @@ mod tests {
         for _ in 0..1000 {
             log.note(&Note::Phase(Phase::Practice));
         }
-        assert_eq!((log.lines, log.left_out), (200, 990 + 2440 + 870));
+        assert_eq!((log.lines, log.left_out), (240, 990 + 2440 + 830));
         log.begin_minute();
         // One player's stalls leave room for the others', and all of them for rulings.
         for count in 1..=20 {

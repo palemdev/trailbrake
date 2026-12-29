@@ -58,7 +58,7 @@ impl PointsTold {
         }
         let other = banner_of(rules, has_rolled_over);
         self.warned += shown_at.map_or(0, |at| race.time.saturating_sub(at));
-        let is_due = rules.limit > 0 && 2 * race.points() >= rules.limit && self.warned < WARNS && race.time >= self.told_until;
+        let is_due = rules.limit > 0 && race.points().saturating_mul(2) >= rules.limit && self.warned < WARNS && race.time >= self.told_until;
         if is_due && !has_rolled_over && other.as_ref().is_none_or(|banner| banner.kind == BannerKind::Blue) {
             self.shown_at = Some(race.time);
             let text = format!("{} of {} incident points", race.points(), rules.limit);
@@ -135,6 +135,8 @@ mod tests {
         };
         assert!(warns(95_000, 10, hit(1)) && warns(99_990, 10, hit(1)) && warns(99_980, 10, hit(1)) && !warns(100_000, 10, hit(1)));
         assert!(!warns(0, 0, None) && warns(3_000, 10, None));
+        // Whatever number a server sends.
+        assert!(warns(3_010, u32::MAX, None));
         assert!(told.look(&race(9_000, 10, hit(2)), &names).is_some());
     }
 

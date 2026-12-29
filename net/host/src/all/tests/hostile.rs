@@ -191,7 +191,7 @@ fn a_bad_server_does_the_game_no_harm() {
         let tick = if round % 3 == 0 { u64::MAX / 4 - 1 } else { wild(&mut random) % (1 << 50) };
         game.hear(2000, 0, &ToPlayer::Accepted { number: own, connection: 9, place: Some(round as u8), tick }.write());
         assert!(*game.stage() == guest::Stage::Online);
-        let mut had_car = false;
+        let (mut had_car, mut had_board, mut version) = (false, false, 0);
         let car = garage.car().clone();
         for now in 3..1500 {
             let now = now * 1000;
@@ -221,7 +221,14 @@ fn a_bad_server_does_the_game_no_harm() {
                             let at = random.below(bytes.len() as u64) as usize;
                             bytes[at] = random.next() as u8;
                         }
-                        ToPlayer::Board { connection: 9, version: random.next() as u32, part: 0, count: 1, bytes }
+                        // Newer than the last one, or it isn't looked at.
+                        version += 1;
+                        let parts = wire::Parts::cut(&bytes);
+                        let count = parts.len() as u8;
+                        for (part, bytes) in parts.into_iter().enumerate() {
+                            game.hear(now, 0, &ToPlayer::Board { connection: 9, version, part: part as u8, count, bytes }.write());
+                        }
+                        continue;
                     }
                     2 => ToPlayer::Unknown { connection: random.below(9) },
                     _ => ToPlayer::News(News {
@@ -253,6 +260,7 @@ fn a_bad_server_does_the_game_no_harm() {
                 game.work();
             }
             had_car |= game.has_car();
+            had_board |= game.board().is_some();
             let body = game.own().body;
             assert!(body.position.is_finite() && body.orientation.is_finite());
             for other in game.others() {
@@ -261,7 +269,7 @@ fn a_bad_server_does_the_game_no_harm() {
             let _ = (game.laps(), game.standings().len());
             game.take_packets();
         }
-        assert!(had_car || round % 3 == 0, "round {round}");
+        assert!(had_board && (had_car || round % 3 == 0), "round {round}");
     }
 }
 
@@ -290,7 +298,7 @@ fn host_board(random: &mut Random) -> wire::Board {
         ruling: Some(wire::Ruling { tick: wild(random), gained: random.next() as u32 }),
         penalty: random.next() as u32,
         points: random.next() as u32,
-        contact: Some(wire::Contact { tick: wild(random), other: random.next() as u8, points: random.next() as u8 }),
+        contact: Some(wire::Contact { tick: wild(random), other: random.below(12) as u8, points: random.next() as u8 }),
     };
     wire::Board {
         name: String::from("Bad"),

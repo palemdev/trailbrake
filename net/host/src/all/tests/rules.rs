@@ -93,7 +93,7 @@ fn a_ruling_reaches_its_player() {
     // The log says how it came about.
     let Some(Note::OffRoad { account, lap, .. }) = net.notes.iter().find(|note| is_ruling(note)) else { panic!() };
     let measure = account.measure.unwrap();
-    assert!((ruling.gained as f64 * tb_types::DT - account.ruled.unwrap()).abs() < 1e-3 && (lap - 954.16).abs() < 1.0);
+    assert!(ruling.gained % 100 == 0 && (ruling.gained as f64 * tb_types::DT - account.ruled.unwrap()).abs() < 0.051 && (lap - 954.16).abs() < 1.0);
     assert!((measure.time - account.took - account.ruled.unwrap()).abs() < 1e-9 && measure.against == Against::CleanTimes, "{account:?}");
     assert!(account.from > 2_010.0 && account.to > account.from + 100.0 && account.at == ruling.tick - net.host.go_at() + 1);
     assert!(net.notes.iter().filter(|note| is_ruling(note)).count() == 1);
@@ -295,4 +295,53 @@ fn leaning_on_each_other_gives_no_points() {
     }
     assert!(touching > 10 * SECOND, "{touching}");
     assert!((0..2).all(|place| field(&net).points().unwrap().of(place) == 0));
+}
+
+/// Anna is quicker across the grass than any lap, waits before the line, and is home first. But the computer's driver
+/// comes within her seconds, so the race waits for him, and he wins. Until then she keeps her car.
+#[test]
+fn the_results_wait_for_whoever_can_still_win() {
+    let mut net = Net::with_opponents(Settings { most_players: 2, race_laps: 1, level: Level::Penalties, ..three_laps() });
+    net.join("Anna", CALM);
+    net.run(2 * SECOND);
+    net.seats[0].guest.set_ready(true);
+    net.run_until(30 * SECOND, |net| net.host.phase() == Phase::Race);
+    // Both are under way at once. She leaves the bend before the second straight, and he is far behind.
+    let under_way = |at: f64, aside: f64, leftwards: f64, speed: f64| {
+        let centre = net.world.track.centre(at);
+        let forward = (centre.forward + centre.left * leftwards).normalized_or(centre.forward);
+        let mut state = sim::standing(net.world.garage.car(), &*net.world.track, centre.position + centre.left * aside, forward);
+        state.chassis.velocity = forward * speed;
+        state.powertrain.wheel_spin = [speed / 0.306; 4];
+        (state, at)
+    };
+    let cars = [under_way(385.0, 4.8, 0.08, 75.0), under_way(100.0, 0.0, 0.0, 20.0)];
+    let running = net.host.running.take().unwrap();
+    let began = net.host.tick() - running.race().lights();
+    net.host.running = Some(running.under_way(began, &cars));
+    net.seats[0].hands.aside = 0.0;
+    for (until, speed) in [(480.0, 75.0), (890.0, 22.0)] {
+        net.seats[0].hands.speed = speed;
+        net.run_until(40 * SECOND, |net| metres(net, 0) > until);
+    }
+    let penalty = field(&net).runners()[0].penalty();
+    assert!(penalty >= 5, "{penalty}");
+    net.seats[0].hands.speed = 0.0;
+    net.run_until(40 * SECOND, |net| metres(net, 1) > 745.0);
+    net.seats[0].hands.speed = 22.0;
+    let has_finished = |net: &Net, place: usize| matches!(field(net).runners()[place].fate(), race::Fate::Finished(_));
+    net.run_until(20 * SECOND, |net| has_finished(net, 0));
+    // She stops, and stands there as long as it is she who drives.
+    net.seats[0].hands.speed = -1000.0;
+    net.run(3_300);
+    assert!(field(&net).are_results_open() && !has_finished(&net, 1) && net.host.phase() == Phase::Race);
+    assert!(net.guest(0).rules().can_be_passed && net.drives(0));
+    net.run_until(10 * SECOND, |net| net.host.phase() == Phase::Results);
+    // Otherwise a driver of the computer would have had her car for the last second.
+    let speed = net.host.state(0).unwrap().chassis.velocity.length();
+    assert!(speed < 0.2, "{speed}");
+    let is_at = |net: &Net, place: usize, whom: &str, seconds: u32| {
+        net.has_note(|note| matches!(note, Note::Result { position, name, penalty, ticks: Some(_), .. } if *position == place && name == whom && *penalty == seconds))
+    };
+    assert!(is_at(&net, 1, "Computer 1", 0) && is_at(&net, 2, "Anna", penalty));
 }

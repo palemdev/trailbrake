@@ -249,8 +249,8 @@ As built in step 5. What changed since the plan is in "What step 5 found".
 
 | Where | What |
 |---|---|
-| News, 31 times a second | One byte: the player's flag, whether it is the wrong way, and whether the car is off the road. One more says how far it is to a yellow, in steps of 10 m, and four since when the car is back or without a ruling. The see-through mark was there already, and the server takes it from the race in each tick. |
-| Board | Whether there are rules. In each player's own row the last ruling about them: its tick, and the time gained. It begins afresh with each race. |
+| News, 31 times a second | One byte: the player's flag, whether it is the wrong way, and whether the car is off the road. One more says how far it is to a yellow, in steps of 10 m, and four since when the car is back or without a ruling. A mark says that somebody on the way can still take the player's place, because of a penalty. The see-through mark was there already, and the server takes it from the race in each tick. |
+| Board | Whether there are rules, and with warnings or penalties. For each player the points, the seconds, the black flag, and the last contact: its tick, with whom, and its points. In each player's own row the last ruling about them: its tick, and the time gained. It begins afresh with each race. |
 | Who joins or comes back | Gets no notices of rulings that are older |
 | `server.txt` | `rules = warnings`, `off`, or since 2026-12-29 `penalties`, see [PENALTIES.md](PENALTIES.md), written out in the file that we ship. A missing line means "warnings". **An older server refuses a file with this line,** so `SERVER.md` says to take it out before going back a version. |
 | The server's log | A line for each stretch off the road that lasts 0.3 s or more, or has a ruling: race time, player, lap, from where to where, how long it took, what it was compared with, and the ruling. It has no address. A computer driver gets one only with a ruling. Another line for a player's first five stalls in a race, and then for every fifth, with its number. There are only so many lines of each kind in a minute, and rulings have the most room. |

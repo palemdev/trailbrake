@@ -115,3 +115,12 @@ impl Running {
         }
     }
 }
+
+#[cfg(test)]
+impl Running {
+    /// The same race with the computer's drivers, but with all cars under way, as `Contest::moving` says.
+    pub(super) fn under_way(self, began: u64, cars: &[(sim::State, f64)]) -> Running {
+        let Rules::Mixed(contest) = self.rules else { panic!("nobody but people") };
+        Running { rules: Rules::Mixed(Box::new(contest.moving(cars))), began, ..self }
+    }
+}

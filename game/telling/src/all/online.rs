@@ -252,12 +252,16 @@ fn race_rows(board: &Board, race: &RaceNow) -> Vec<Row> {
             Fate::Finished(finish) => {
                 // With the penalties, as in the order.
                 let ticks = finish.ticks_with(car.penalty);
-                let (first, first_ticks) = *winner.get_or_insert((finish, ticks));
-                match first.laps.saturating_sub(finish.laps) {
-                    0 if first == finish => clock(ticks),
-                    0 => format!("+{:.3}", ticks.saturating_sub(first_ticks) as f64 * tb_types::DT),
-                    1 => String::from("1 lap behind"),
-                    laps => format!("{laps} laps behind"),
+                match winner {
+                    None => {
+                        winner = Some((finish.laps, ticks));
+                        clock(ticks)
+                    }
+                    Some((laps, first)) => match laps.saturating_sub(finish.laps) {
+                        0 => format!("+{:.3}", ticks.saturating_sub(first) as f64 * tb_types::DT),
+                        1 => String::from("1 lap behind"),
+                        laps => format!("{laps} laps behind"),
+                    },
                 }
             }
             Fate::Out | Fate::Empty => String::from("out"),

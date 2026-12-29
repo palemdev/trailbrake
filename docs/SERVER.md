@@ -93,7 +93,7 @@ It goes to the screen: who joined and left, laps, results, and once a minute how
 
 With rules, there is also a line for each longer stretch that a player drove off the road in a race. It says how far into the race that was, on which lap and from where to where in metres from the line, how long it took, what time it was compared with, and whether the player was told. So you can look afterwards at what the judge said. Another line says when a player's inputs stayed out or came too late for a quarter of a second, and how often that was so in this race.
 
-With rules, each time that a player gets points has a line too: how many, for what, with whom and how hard, where, and how many they have now. So does each black flag, and the results have the points and seconds of all.
+With rules, there is also a line whenever a player gets points, or more for a contact that got worse, but at most 40 in a minute for all of them: how many, for what, with whom and how hard, where, and how many they have now. So does each black flag, and the results have the points and seconds of all.
 
 If the server says at the start that the judge has no reference lap, the file with the practised line is missing for this car on this track. Then it compares a player only once they have driven that piece of the track cleanly themselves in this race, from 1,000 m after the start on, and says nothing before.
 

@@ -6,7 +6,7 @@
 //! | Practice | Qualifying, or the countdown if the server has none, once enough are present and either the time is up or all of them are ready |
 //! | Qualifying | Countdown, once all are ready, or the time is up and every lap that had begun by then is over, but at most 3 minutes later. Practice, if too few are left. |
 //! | Countdown, 10 s | Race. Practice, if too few are left. |
-//! | Race | Results, once it is over for all and nobody on the way can still beat a player with a penalty, 60 s after the first has finished, or at the latest after 5 minutes for each lap |
+//! | Race | Results, once it is over for all and nobody on the way can still beat a player with a penalty. That is about 60 s after the first has finished, or up to a minute more while such a place is open, and at the latest after 5 minutes for each lap |
 //! | Results, 30 s | Practice |
 //!
 //! In qualifying and the countdown after it, those who have lost the connection within the last minute still count, and the
@@ -357,8 +357,11 @@ impl Host {
             if let Some(account) = running.field().stewards().and_then(|stewards| stewards.account(place)) {
                 if account.at != player.judged_at {
                     player.judged_at = account.at;
-                    if let Some(seconds) = account.ruled {
-                        player.ruling = Some(Ruling { tick: self.tick, gained: (seconds / DT).round() as u32 });
+                    // The race is over for whoever has the black flag, and nothing costs them seconds any more.
+                    if let Some(seconds) = account.ruled.filter(|_| fate != Fate::Disqualified) {
+                        // In the tenths that the penalty goes by, or else the game could work out another one.
+                        let gained = ((seconds * 10.0).round() * 0.1 / DT).round() as u32;
+                        player.ruling = Some(Ruling { tick: self.tick, gained });
                     }
                     if is_worth_a_note(account, player.is_computer) {
                         let lap = self.world.track.info().length;

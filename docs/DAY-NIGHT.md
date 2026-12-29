@@ -1,6 +1,6 @@
 # Day and night
 
-Status: a plan of 2026-12-28, which the owner asked for. It rests on a throwaway trial that drew and measured all three tracks by day, in the evening and at night. The owner took the first three decisions in section 8 that day: the whole cycle, a low sun that may stand ahead, and an evening that draws no slower than the afternoon. The other three stand as recommended. **Step 1 is built.** The owner drove with it on 2026-12-29 and likes it. **Step 2 is built,** and waits for the owner's drive at night. Section 5 says what both found.
+Status: a plan of 2026-12-28, which the owner asked for. It rests on a throwaway trial that drew and measured all three tracks by day, in the evening and at night. The owner took the first three decisions in section 8 that day: the whole cycle, a low sun that may stand ahead, and an evening that draws no slower than the afternoon. The other three stand as recommended. **Step 1 is built.** The owner drove with it on 2026-12-29 and likes it. **Step 2 is built.** The owner drove at night on 2026-12-29 and approved it. Section 5 says what both found.
 
 ## Overview
 
@@ -254,6 +254,7 @@ The times of the graphics card are still to be measured: other programs used it 
 - **The last of the cars that light the road dims** as the next one comes nearer, over 10 m, so that no light goes out at once.
 - **The gauges of the roadster** shine at night. The GT3 and the touring car have a display, which shone already.
 - **Nothing changes by day.** At 15:00 and 18:00 `tools/looks` finds every picture as it was, but for the glass of the floodlights, which no longer mirrors the sky.
+- **The code for lamps cost 0.03 ms by day too,** although it was skipped. So the shader of the world is made twice: by day without that code, and once with it. Each view of an image takes the second if any lamp or star shines there.
 - **The browser demo stays in its afternoon,** without the lamps' map.
 
 ## 6. Checks

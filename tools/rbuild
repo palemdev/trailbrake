@@ -37,7 +37,9 @@ Options, before the command
             library again.
 
 Memory
-  A tree may use {TREE_MB} MB, and all of them {ALL_MB} MB. `quick` needs no permit. It takes programs whose crates
+  A tree may use {TREE_MB} MB, and all of them {ALL_MB} MB. A step that ran out is remembered in large.json, beside the
+  log. As soon as a build starts such a step again, it stops and starts anew alone. If the shared cache has the step's
+  result, no build starts it. `quick` needs no permit. It takes programs whose crates
   have no cc_deps, and rattle_test needs `test`.
 """
 
@@ -66,6 +68,8 @@ ALL_MB = 14000
 TREE_STEPS_MB = 7000
 ALONE_STEPS_MB = 11000
 SWAP_MB = 2000
+# The systemd slice that has all trees.
+SLICE = "trailbrake"
 
 STARTUP = ["--host_jvm_args=-Xmx1g", "--max_idle_secs=1800"]
 TOOLCHAIN = Path("/home/pat/Projects/rattle-toolchain")
@@ -257,7 +261,7 @@ def systemctl(*words):
 
 def group(name):
     me = os.getuid()
-    return Path("/sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service/trailbrake.slice" % (me, me)) / name
+    return Path("/sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service/%s.slice" % (me, me, SLICE)) / name
 
 
 def limit(name, megabytes):
@@ -272,27 +276,111 @@ def numbers(path):
         return {}
 
 
-class Watch(threading.Thread):
-    """Notes the most memory that a tree's processes had. Cached files don't count, since the kernel drops them."""
+def provers(folder):
+    """The proof steps that run in a control group, each with its memory in MB. A step's name is its output's path."""
+    found = {}
+    for file in folder.rglob("cgroup.procs"):
+        try:
+            processes = file.read_text().split()
+        except OSError:  # The group is gone.
+            continue
+        for process in processes:
+            try:
+                words = Path("/proc/%s/cmdline" % process).read_bytes().decode(errors="replace").split("\0")
+                if Path(words[0]).name != "rattle" or "--output" not in words[:-1]:
+                    continue
+                _, resident, shared = Path("/proc/%s/statm" % process).read_text().split()[:3]
+            except (OSError, ValueError):  # It has just ended.
+                continue
+            step = words[words.index("--output") + 1].rpartition("/bin/")[2]
+            found[step] = max(found.get(step, 0), (int(resident) - int(shared)) * resource.getpagesize() // 1000000)
+    return found
 
-    def __init__(self, slice_name):
+
+class Large:
+    """The steps that ran out of a tree's memory, each with the limit that it had then. A higher limit forgets them."""
+
+    def __init__(self):
+        self.path = HOME / "large.json"
+
+    def read(self):
+        try:
+            return {step: at for step, at in json.loads(self.path.read_text()).items() if at >= TREE_MB}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return {}
+
+    def change(self, add=(), remove=()):
+        with open(HOME / "large.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            steps = {step: at for step, at in self.read().items() if step not in remove}
+            steps.update((step, TREE_MB) for step in add)
+            fresh = self.path.with_name(self.path.name + ".new")
+            fresh.write_text(json.dumps(steps, indent=1, sort_keys=True) + "\n")
+            fresh.replace(self.path)
+
+
+class Watch(threading.Thread):
+    """Notes the most memory that a tree's processes had. Cached files don't count, since the kernel drops them.
+    It also says when a build has to start anew alone: `too_large` is why."""
+
+    def __init__(self, slice_name, alone):
         super().__init__(daemon=True)
         self.group, self.peak, self.done = group(slice_name), 0, threading.Event()
-        self.kills = self.killed()
+        self.alone, self.large, self.too_large, self.now, self.most = alone, Large(), None, {}, {}
+        self.kills, self.fulls = self.killed(), self.full()
 
     def killed(self):
         return numbers(self.group / "memory.events").get("oom_kill", 0)
 
+    def full(self):
+        """How often this tree reached its own limit. Processes are also stopped when all trees or the whole PC are full."""
+        return numbers(self.group / "memory.events.local").get("oom", 0)
+
     def run(self):
+        turn = 0
         while not self.done.wait(0.2):
             now = numbers(self.group / "memory.stat")
             self.peak = max(self.peak, now.get("anon", 0) + now.get("shmem", 0))
+            if not self.alone and not self.too_large and self.killed() > self.kills:
+                self.learn()
+            elif turn % 5 == 0:
+                self.look()
+            turn += 1
 
-    def finish(self):
+    def look(self):
+        """Which steps run, and whether one of them is known to be too large."""
+        self.now = provers(self.group)
+        for step, memory in self.now.items():
+            self.most[step] = max(self.most.get(step, 0), memory)
+        if self.now and not self.alone and not self.too_large:
+            known = sorted(set(self.now) & set(self.large.read()))
+            if known:
+                self.too_large = "%s needs more than %d MB" % (known[0], TREE_MB)
+
+    def learn(self):
+        """The kernel stops the largest one. Without one that is large by itself, many small steps were too much. And if
+        the tree wasn't at its own limit, the step may well fit another time."""
+        if self.full() == self.fulls:
+            self.too_large = "that was stopped as the PC's memory was full"
+            return
+        self.too_large = "that ran out of memory at %d MB" % TREE_MB
+        step = max(self.now, key=self.now.get, default=None)
+        if step and self.now[step] > TREE_MB / 2:
+            self.large.change(add=[step])
+
+    def finish(self, code):
         """The peak in MB, and whether the kernel killed something for its memory."""
         self.done.set()
         self.join()
-        return self.peak // 1000000, self.killed() > self.kills
+        if self.killed() > self.kills:
+            if not self.alone and not self.too_large:
+                self.learn()
+            return self.peak // 1000000, True
+        # What needs little by now, after a change, may run beside others again. One that failed may have stopped early.
+        small = [step for step in self.large.read() if 0 < self.most.get(step, 0) < TREE_MB / 2] if self.alone and not code else []
+        if small:
+            self.large.change(remove=small)
+        return self.peak // 1000000, False
 
 
 # ---- Bazel
@@ -330,7 +418,7 @@ class Job:
     def __init__(self, tree, worktree, folder, base=None, alone=False, cold=False):
         self.tree, self.worktree, self.folder = tree, worktree, folder
         self.alone, self.cold = alone, cold
-        self.name = "trailbrake-tree%d" % tree.index
+        self.name = "%s-tree%d" % (SLICE, tree.index)
         self.base = base or tree.base
         self.child = None
 
@@ -357,11 +445,11 @@ class Job:
         )
 
     def run(self, command, words, label=None):
-        """Returns Bazel's exit code, the peak memory in MB, and whether memory ran out."""
+        """Returns Bazel's exit code, the peak memory in MB, whether memory ran out, and why it has to run alone, if so."""
         # A call that was killed may have left a check running.
         self.stop("client")
         memory = ALL_MB if self.alone else TREE_MB
-        limit("trailbrake.slice", ALL_MB)
+        limit(SLICE + ".slice", ALL_MB)
         limit(self.name + ".slice", memory)
 
         own = []
@@ -374,21 +462,31 @@ class Job:
 
         environment = bazel_environment(self.worktree, label)
         self.start_server(environment)
-        watch = Watch(self.name + ".slice")
+        watch = Watch(self.name + ".slice", self.alone)
         watch.start()
         line = ["bazel", "--output_base=%s" % self.base, *STARTUP, command, *own, *words]
         self.child = subprocess.Popen(self.scoped("client", line), cwd=self.tree.source / self.folder, env=environment, preexec_fn=die_with_parent)
         try:
-            code = self.child.wait()
+            while True:
+                try:
+                    code = self.child.wait(0.5)
+                    break
+                except subprocess.TimeoutExpired:
+                    if watch.too_large:
+                        # What is proved by now is in the cache.
+                        self.cancel(30)
+                        code = self.child.wait()
+                        break
         except BaseException:
             self.cancel()
             raise
-        return (code if code >= 0 else 128 - code, *watch.finish())
+        code = code if code >= 0 else 128 - code
+        return (code, *watch.finish(code), watch.too_large)
 
-    def cancel(self):
+    def cancel(self, patience=5):
         self.child.send_signal(signal.SIGINT)
         try:
-            self.child.wait(5)
+            self.child.wait(patience)
         except subprocess.TimeoutExpired:
             pass
         self.stop("client")
@@ -502,7 +600,7 @@ def use_bazel(worktree, folder, command, words, alone, cold):
             events = tree.folder / "events.json"
             events.unlink(missing_ok=True)
             extra = ["--build_event_json_file=%s" % events] if real == "build" else []
-            code, peak, starved = job.run(real, extra + passed, label if is_check else None)
+            code, peak, starved, too_large = job.run(real, extra + passed, label if is_check else None)
             record(worktree, tree.index, what, waited, time.time() - start, peak, code)
 
             keep_lock_file(worktree, tree)
@@ -515,8 +613,8 @@ def use_bazel(worktree, folder, command, words, alone, cold):
             for each in trees:
                 each.release()
 
-        if code and starved and not alone:
-            say("that ran out of memory at %d MB, so it starts again alone" % TREE_MB)
+        if code and too_large:
+            say("%s, so it starts again alone" % too_large)
             alone = True
             continue
         if starved:
@@ -579,9 +677,9 @@ def library_code(worktree):
     try:
         sync(worktree, tree.source)
         job = Job(tree, worktree, ".")
-        code, _, _ = job.run("build", ["--output_groups=code", "--remote_download_outputs=all", "@rattle//library/std"])
+        code, _, _, too_large = job.run("build", ["--output_groups=code", "--remote_download_outputs=all", "@rattle//library/std"])
         if code:
-            fail("the standard library doesn't build")
+            fail("the standard library doesn't build" + (": %s. Try it again" % too_large if too_large else ""))
         fresh = folder.with_name(folder.name + ".new-%d" % os.getpid())
         for name in LIBRARY:
             (fresh / name).mkdir(parents=True)
@@ -709,7 +807,7 @@ def show_status():
         tree, note = Tree(index), None
         is_free, note = tree.acquire(), tree.note()
         tree.release()
-        now = numbers(group("trailbrake-tree%d.slice" % index) / "memory.stat").get("anon", 0) // 1000000
+        now = numbers(group("%s-tree%d.slice" % (SLICE, index)) / "memory.stat").get("anon", 0) // 1000000
         print("tree %d  %-4s  %5d MB  %s: %s" % (index, "free" if is_free else "busy", now, note["worktree"], note["what"]))
     for path in sorted((HOME / "queue").glob("[0-9]*")):
         owner = try_lock(path)

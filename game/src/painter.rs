@@ -122,8 +122,7 @@ pub struct Painter {
     effects: Effects,
     /// The same of another drive, which `guest` shows.
     guest_effects: Effects,
-    /// For pictures without a drive: all cars look as if their wheels had been locked for a while, or in the wet, as if they had
-    /// come fast.
+    /// For pictures without a drive: all cars look as if they had locked their wheels for a while, or had come fast in the wet.
     is_braking: bool,
 }
 

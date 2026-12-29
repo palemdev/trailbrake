@@ -31,7 +31,7 @@ mod wheel;
 use crate::game::Game;
 use input::Devices;
 use hud::Part;
-use menu::{Answer, Device, Menu, Page, Pointing};
+use menu::{Answer, Device, Entrance, Menu, Page, Place, Pointing};
 use pages::arrange::Arrange;
 use pages::player::Player;
 use pages::side;
@@ -42,6 +42,9 @@ use session::{Connection, RaceNow, Reading};
 use ::settings::Sheet;
 use tb_types::{Command, Event, Phase, Quad, Texture};
 use view::Middle;
+
+/// How dark the picture is behind a question.
+const BEHIND_QUESTION: f64 = 0.65;
 
 pub enum Screen {
     Start(start::Start),
@@ -311,6 +314,10 @@ impl Pages {
         Pages { stack: Stack::new(menu), seen_fault: None, wheel_step: 0 }
     }
 
+    pub fn begin_motion(&mut self) {
+        self.stack.menu.begin_motion();
+    }
+
     pub fn is_open(&self) -> bool {
         self.stack.is_open()
     }
@@ -378,9 +385,24 @@ impl Pages {
         self.stack.top().is_some_and(|screen| matches!(screen, Screen::Start(_)))
     }
 
-    /// Whether the player chooses how the car looks, and has to see it.
-    pub fn shows_car(&self) -> bool {
-        self.is_at_start() && self.stack.menu.focus().is_some_and(start::is_of_the_look)
+    /// Whether the car is seen from the front: on the start screen and between the parts of a weekend, and on the pages above
+    /// them that are about nothing else in the picture. In a headset, only while the player chooses how the car looks.
+    pub fn shows_car(&self, has_headset: bool) -> bool {
+        if has_headset {
+            return self.is_at_start() && self.stack.menu.focus().is_some_and(start::is_of_the_look);
+        }
+        let waits = self.stack.first().is_some_and(|screen| matches!(screen, Screen::Start(_) | Screen::Weekend { .. }));
+        let shows_another = matches!(self.stack.top(), Some(Screen::Player(_) | Screen::Sample(_) | Screen::GraphicsTest));
+        waits && !shows_another && !self.shows_seat() && !self.shows_display()
+    }
+
+    /// Whether the track's card is beside the page.
+    pub fn has_track_card(&self, game: &Game) -> bool {
+        match self.stack.top() {
+            Some(Screen::Start(_)) => start::has_track_card(game),
+            Some(Screen::Race | Screen::Weekend { .. } | Screen::Laps | Screen::Lap(_)) => true,
+            _ => false,
+        }
     }
 
     /// Whether the player sets up three monitors or a headset, and has to see what a driver sees.
@@ -621,6 +643,7 @@ impl Pages {
         let is_new = step != self.wheel_step && self.has_wheel_page();
         if is_new {
             self.stack.menu.open(None);
+            self.stack.menu.enter(Entrance::Deeper);
         }
         self.wheel_step = step;
         is_new
@@ -728,7 +751,13 @@ impl Pages {
             Some(screen) if screen.is_out_of_sight() => Vec::new(),
             Some(screen) => {
                 let is_review = matches!(screen, Screen::Review { .. });
-                let page = screen.page(game);
+                let mut page = screen.page(game);
+                match page.place {
+                    Place::Centre => page.darkness = BEHIND_QUESTION,
+                    // Nothing in the picture disturbs there, and the car stays as it was.
+                    Place::Side | Place::Wide if self.has_start_screen() => page.darkness = 0.0,
+                    _ => {}
+                }
                 let mut quads = self.stack.menu.quads(&page, size, top);
                 if is_review {
                     quads.extend(review::beside(game, self.stack.menu.panel(), size, top));

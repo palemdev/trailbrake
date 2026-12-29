@@ -9,8 +9,9 @@ YOU NEED
   An Xbox controller is best. Keyboard and mouse work too.
 
 CONTROLS
-  The start screen shows the main ones, and "Settings" lists them all and lets
-  you change them. Start or Escape opens the pause while you drive.
+  The start screen shows the main ones until you have driven once, and the pause
+  after that. "Settings" lists them all and lets you change them. Start or Escape
+  opens the pause while you drive.
 
 IF IT IS SLOW
   Choose a lower quality or resolution in "Settings", "Display". The change

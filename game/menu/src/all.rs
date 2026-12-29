@@ -6,10 +6,12 @@
 
 mod drawing;
 mod layout;
+mod motion;
 mod navigation;
 mod page;
 #[cfg(test)]
 mod tests;
 
+pub use motion::Entrance;
 pub use navigation::{wheel_button_name, Device, Menu, Pointing, Press, WheelHints};
 pub use page::*;

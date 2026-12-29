@@ -29,7 +29,7 @@ pub(super) fn entry(id: Id, help: &str, game: &Game) -> Item {
 
 pub(super) fn page(is_sudden: bool, game: &Game) -> Page {
     let is_mph = game.is_mph();
-    let mut items = vec![Item::button(CONTINUE, "Continue").with_help("On to the next attempt.")];
+    let mut items = vec![Item::button(CONTINUE, "Continue").large().with_help("On to the next attempt.")];
     let mut text = String::from("There is no attempt to look back at.");
     let mut title = String::from("Review");
     if let Some(review) = game.trainer().and_then(|trainer| trainer.review()) {

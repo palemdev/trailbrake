@@ -21,7 +21,7 @@ awk -v speeds="$faster" 'BEGIN { split(speeds, at, " "); by = at[2] - at[1]; exi
 # begins with the exercise then, in the moving car.
 track="$out/ring.track"
 practised() { sed -n 's/^Exercise: //p' "$out/$1" | paste -sd ';'; }
-{ taps 3300:key:81 3350:key:81 3400:key:81 3450:key:40 3800:key:40 4100:key:40 4500:key:40 4600:key:81 4700:key:79 4900:key:81 \
+{ taps $(rows drive laps 3250) 3450:key:40 3800:key:40 4100:key:40 4500:key:40 4600:key:81 4700:key:79 4900:key:81 \
     5000:key:81 5100:key:40 5200:key:82 5300:key:82 5400:key:79 5500:key:79 5600:key:81 5700:key:81 5800:key:79 5900:key:40
     } > "$out/piece.hands"
 mkdir -p "$out/players/piece"

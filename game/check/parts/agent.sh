@@ -12,11 +12,11 @@ plan() { # NAME CAR TITLE SPEED
 }
 
 plan 1-early roadster Early 30
-# The button for it is the one below "Drive". Later, Enter closes the review that a reached goal opens, whenever that is, and
+# The button for it is the one below "Multiplayer". Later, Enter closes the review that a reached goal opens, whenever that is, and
 # does nothing while there is none.
 closing=()
 for at in $(seq 14000 1500 38000); do closing+=("$at:key:40"); done
-taps 10000:key:81 10300:key:40 "${closing[@]}" > "$out/agent.hands"
+taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 "${closing[@]}" > "$out/agent.hands"
 handed agent --recordings "$out/recordings"
 becomes 1-early missed
 grep -q "^agent = on" "$box/game.txt" || late "the game doesn't say what it is doing"

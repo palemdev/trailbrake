@@ -110,7 +110,8 @@ fn draws_only_pieces_that_can_be_seen() {
     add(1000.0, 0.0, 0.5);
     viewer.set_scenery(pieces);
     let picture = look(&mut viewer, &at_rest(), FRAME);
-    let seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
+    let mut seen: Vec<i32> = picture.draws.iter().map(|draw| draw.mesh.0).filter(|mesh| *mesh >= 100).collect();
+    seen.sort();
     assert!(seen == [100, 102, 103, 105, 107]);
 }
 

@@ -1,17 +1,20 @@
 #!/usr/bin/python3 -I
 """Lists or safely removes clean worktrees, branches and test versions whose commits are already merged.
 
-    tools/cleanup-merged                      dry-run against `main`: show what can be removed, and why anything is kept
-    tools/cleanup-merged --apply              remove eligible merged worktrees, branches and test versions
-    tools/cleanup-merged --into BRANCH        check merges against BRANCH (e.g. a feature branch) instead of `main`
-    tools/cleanup-merged --worktree PATH      inspect only one worktree (add --apply to remove it)
-    tools/cleanup-merged --test               run built-in self-tests on temporary repositories
+    tools/cleanup-merged                                           dry-run against `main`
+    tools/cleanup-merged --apply                                   remove eligible worktrees, branches and test versions
+    tools/cleanup-merged --into BRANCH [--match GLOB] [--apply]    check merges against a feature branch (e.g. a swarm)
+    tools/cleanup-merged --worktree PATH [--into BRANCH] [--apply] inspect or remove one worktree
+    tools/cleanup-merged --test                                    run built-in self-tests on temporary repositories
 
-Never uses `--force` or `-D`. Skips `main`, the `--into` target branch, dirty worktrees, locked/detached worktrees,
-unmerged branches, and worktrees on the target branch's first-parent history (newly branched without commits of their
-own). Test versions are only cleaned when `--into` is `main`.
+Never uses `--force` or `-D`. Skips `main`, the `--into` target branch, dirty/locked/detached worktrees, worktrees
+containing another nested worktree, unmerged branches, and worktrees on `main`'s or `--into`'s first-parent history.
+When `--into` is not `main`, heads already in `main` are skipped (clean those without `--into`), test versions are left
+alone, and `--apply` requires `--match GLOB` (branch name glob, e.g. `t3/photo-*`) or `--worktree PATH` so sibling
+feature branches merged into the target as dependencies are never deleted by accident.
 """
 import argparse
+import fnmatch
 import os
 import re
 import subprocess
@@ -58,7 +61,7 @@ def is_ancestor(repo, commit, ref="refs/heads/main"):
     return res.returncode == 0
 
 
-def classify_worktree(repo, wt, first_parent_target, cwd, into="main", explicit=False):
+def classify_worktree(repo, wt, first_parent_target, cwd, all_wt_paths, into="main", match=None, explicit=False):
     """Returns (action, reason): action is 'remove' or 'skip'."""
     path = wt["path"]
     branch = wt.get("branch")
@@ -74,14 +77,27 @@ def classify_worktree(repo, wt, first_parent_target, cwd, into="main", explicit=
         return "skip", "locked worktree"
     if not path.exists():
         return "skip", "folder is missing (run git worktree prune)"
+    try:
+        resolved_wt = path.resolve()
+        for other in all_wt_paths:
+            if other != resolved_wt and resolved_wt in other.parents:
+                return "skip", f"contains nested worktree ({other.name})"
+    except OSError:
+        resolved_wt = None
     if not head:
         return "skip", "unknown HEAD"
     if branch is None and not explicit:
         return "skip", "detached HEAD"
+    if match is not None and not explicit:
+        if not branch or not fnmatch.fnmatchcase(branch, match):
+            return "skip", f"branch does not match {match!r}"
     if not is_ancestor(repo, head, target_ref):
         return "skip", f"not merged into {into}"
+    if into != "main" and not explicit and is_ancestor(repo, head, "refs/heads/main"):
+        return "skip", "already in main (run without --into)"
     if head in first_parent_target and not explicit:
-        return "skip", f"on {into}/main first-parent history (no merged branch commits)"
+        where = "main's" if into == "main" else f"{into}/main"
+        return "skip", f"on {where} first-parent history (no merged branch commits)"
     status = git(path, "status", "--porcelain", check=False)
     if status.returncode != 0:
         return "skip", "cannot read git status"
@@ -89,9 +105,8 @@ def classify_worktree(repo, wt, first_parent_target, cwd, into="main", explicit=
         n = len(status.stdout.strip().splitlines())
         return "skip", f"dirty ({n} uncommitted/untracked path(s))"
     try:
-        resolved_wt = path.resolve()
         resolved_cwd = cwd.resolve()
-        if (resolved_cwd == resolved_wt or resolved_wt in resolved_cwd.parents) and not explicit:
+        if resolved_wt is not None and (resolved_cwd == resolved_wt or resolved_wt in resolved_cwd.parents) and not explicit:
             return "skip", "current working directory"
     except OSError:
         pass
@@ -132,28 +147,34 @@ def find_test_versions(repo, share_dir):
     return results
 
 
-def run_cleanup(repo, share_dir, apply=False, target_worktree=None, install_test=None, into="main"):
+def run_cleanup(repo, share_dir, apply=False, target_worktree=None, install_test=None, into="main", match=None):
     target_ref = f"refs/heads/{into}"
-    if git(repo, "rev-parse", "--verify", "--quiet", target_ref, check=False).returncode != 0:
+    if not into or git(repo, "show-ref", "--verify", "--quiet", target_ref, check=False).returncode != 0:
         print(f"cleanup-merged: branch {into!r} does not exist", file=sys.stderr)
         return 2
+    if apply and into != "main" and match is None and target_worktree is None:
+        print(f"cleanup-merged: --into {into} --apply requires --match GLOB or --worktree PATH (to protect sibling feature branches)", file=sys.stderr)
+        return 2
     first_parent_target = set(git(repo, "rev-list", "--first-parent", target_ref).stdout.splitlines())
-    if into != "main" and git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/main", check=False).returncode == 0:
+    if into != "main" and git(repo, "show-ref", "--verify", "--quiet", "refs/heads/main", check=False).returncode == 0:
         # Also protect commits on `main`'s first-parent history: if `into` merged `main` in, `main`'s commits become
         # second-parent history on `into`, and newly-branched worktrees from `main` must still be kept.
         first_parent_target |= set(git(repo, "rev-list", "--first-parent", "refs/heads/main").stdout.splitlines())
-    worktrees = list_worktrees(repo)
-    main_wt = next((w["path"] for w in worktrees if w.get("branch") == "main"), repo)
-    into_wt = next((w["path"] for w in worktrees if w.get("branch") == into), None)
+    all_worktrees = list_worktrees(repo)
+    all_wt_paths = [w["path"].resolve() for w in all_worktrees if w["path"].exists()]
+    main_wt = next((w["path"] for w in all_worktrees if w.get("branch") == "main"), repo)
+    into_wt = next((w["path"] for w in all_worktrees if w.get("branch") == into), None)
     cwd = Path.cwd()
 
     target_resolved = Path(target_worktree).resolve() if target_worktree else None
     if target_resolved is not None:
-        matched = [w for w in worktrees if w["path"].resolve() == target_resolved]
+        matched = [w for w in all_worktrees if w["path"].resolve() == target_resolved]
         if not matched:
             print(f"cleanup-merged: {target_worktree} is not a registered worktree", file=sys.stderr)
             return 2
         worktrees = matched
+    else:
+        worktrees = all_worktrees
 
     removed_wt = 0
     removed_br = 0
@@ -161,14 +182,25 @@ def run_cleanup(repo, share_dir, apply=False, target_worktree=None, install_test
     errors = 0
 
     for wt in worktrees:
-        action, reason = classify_worktree(main_wt, wt, first_parent_target, cwd, into=into, explicit=(target_resolved is not None))
+        action, reason = classify_worktree(
+            main_wt, wt, first_parent_target, cwd, all_wt_paths,
+            into=into, match=match, explicit=(target_resolved is not None),
+        )
         branch = wt.get("branch")
         label = f"{wt['path']} [{branch or 'detached'}]"
         if action != "remove":
             print(f"  keep    worktree  {label}  ({reason})")
             continue
+        can_delete_branch = bool(branch) and (
+            into_wt is not None or into == "main" or is_ancestor(main_wt, wt["head"], "refs/heads/main")
+        )
         if not apply:
-            extra = f" + branch {branch}" if branch else ""
+            if branch and can_delete_branch:
+                extra = f" + branch {branch}"
+            elif branch:
+                extra = f" (branch {branch} kept: {into} not checked out)"
+            else:
+                extra = ""
             print(f"  remove  worktree  {label}{extra}  ({reason})")
             continue
         res = git(main_wt, "worktree", "remove", str(wt["path"]), check=False)
@@ -179,11 +211,12 @@ def run_cleanup(repo, share_dir, apply=False, target_worktree=None, install_test
         print(f"  removed worktree  {label}")
         removed_wt += 1
         if branch:
-            # Run safe `git branch -d` in the worktree checking out `into` so Git verifies merge against `into` (never -D).
-            branch_cwd = into_wt if into_wt is not None else main_wt
-            if into_wt is None and into != "main" and not is_ancestor(main_wt, wt["head"], "refs/heads/main"):
+            # Run safe `git branch -d` in the worktree checking out `into` (for local branches without an upstream, Git
+            # verifies merge reachability against that worktree's HEAD; never uses `-D`).
+            if not can_delete_branch:
                 print(f"  keep    branch    {branch}  ({into} is not checked out; check it out to delete safely with git branch -d)")
             else:
+                branch_cwd = into_wt if into_wt is not None else main_wt
                 bres = git(branch_cwd, "branch", "-d", branch, check=False)
                 if bres.returncode != 0:
                     print(f"  FAILED  branch    {branch}: {bres.stderr.strip()}", file=sys.stderr)
@@ -324,7 +357,26 @@ def self_test():
         assert {"main", "feat-dirty", "feat-unmerged", "feat-fresh-behind", "feat-fresh", "feat-locked"}.issubset(branches)
         assert removed_log.read_text().strip() == "2|--remove|day night", removed_log.read_text()
 
-        # 8. --into BRANCH: cleans subagent worktrees merged into a feature branch (not main), preserving target/main/fresh/unmerged/test-apps.
+        # 8. Nested worktree inside an ignored folder of a merged worktree -> parent MUST be kept!
+        (main_repo / ".gitignore").write_text("target/\n")
+        g(main_repo, "add", ".gitignore")
+        g(main_repo, "commit", "-m", "ignore target")
+        wt_parent = root / "wt-parent-nested"
+        g(main_repo, "worktree", "add", "-b", "feat-parent-nested", str(wt_parent))
+        (wt_parent / "p.txt").write_text("p\n")
+        g(wt_parent, "add", "p.txt")
+        g(wt_parent, "commit", "-m", "parent")
+        g(main_repo, "merge", "--no-ff", "-m", "Merge feat-parent-nested", "feat-parent-nested")
+        wt_nested = wt_parent / "target" / "base-tree"
+        g(main_repo, "worktree", "add", "--detach", str(wt_nested), "main")
+        g(main_repo, "worktree", "lock", str(wt_nested))
+        (wt_nested / "wip.txt").write_text("unsaved\n")
+        assert run_cleanup(main_repo, share_dir, apply=True, install_test=fake_installer) == 0
+        assert wt_parent.exists() and wt_nested.exists() and (wt_nested / "wip.txt").exists(), "nested worktree was destroyed!"
+        assert run_cleanup(main_repo, share_dir, apply=True, target_worktree=str(wt_parent), install_test=fake_installer) == 0
+        assert wt_parent.exists() and wt_nested.exists(), "explicit --worktree must still refuse parent of nested worktree!"
+
+        # 9. --into BRANCH: cleans matching subagent worktrees merged into a feature branch, protecting sibling/main/fresh/unmerged.
         wt_feat = root / "wt-feature"
         g(main_repo, "worktree", "add", "-b", "feature-base", str(wt_feat), "main")
         (wt_feat / "f.txt").write_text("feature\n")
@@ -332,45 +384,74 @@ def self_test():
         g(wt_feat, "commit", "-m", "feature base")
 
         wt_sub_merged = root / "wt-sub-merged"
-        g(main_repo, "worktree", "add", "-b", "sub-merged", str(wt_sub_merged), "feature-base")
+        g(main_repo, "worktree", "add", "-b", "t3/sub-merged", str(wt_sub_merged), "feature-base")
         (wt_sub_merged / "s.txt").write_text("sub\n")
         g(wt_sub_merged, "add", "s.txt")
         g(wt_sub_merged, "commit", "-m", "sub work")
-        g(wt_feat, "merge", "--no-ff", "-m", "Merge sub-merged", "sub-merged")
+        g(wt_feat, "merge", "--no-ff", "-m", "Merge t3/sub-merged", "t3/sub-merged")
+
+        # Sibling feature branch merged into feature-base as a dependency -> MUST be protected by --match!
+        wt_sibling = root / "wt-sibling"
+        g(main_repo, "worktree", "add", "-b", "sibling-feature", str(wt_sibling), "main")
+        (wt_sibling / "sib.txt").write_text("sib\n")
+        g(wt_sibling, "add", "sib.txt")
+        g(wt_sibling, "commit", "-m", "sibling work")
+        g(wt_feat, "merge", "--no-ff", "-m", "Merge sibling-feature into feature-base", "sibling-feature")
 
         wt_sub_unmerged = root / "wt-sub-unmerged"
-        g(main_repo, "worktree", "add", "-b", "sub-unmerged", str(wt_sub_unmerged), "feature-base")
+        g(main_repo, "worktree", "add", "-b", "t3/sub-unmerged", str(wt_sub_unmerged), "feature-base")
         (wt_sub_unmerged / "u2.txt").write_text("wip\n")
         g(wt_sub_unmerged, "add", "u2.txt")
         g(wt_sub_unmerged, "commit", "-m", "sub wip")
 
         wt_sub_fresh = root / "wt-sub-fresh"
-        g(main_repo, "worktree", "add", "-b", "sub-fresh", str(wt_sub_fresh), "feature-base~1")
+        g(main_repo, "worktree", "add", "-b", "t3/sub-fresh", str(wt_sub_fresh), "feature-base~1")
 
-        # Advance main and merge main into feature-base; a fresh worktree sitting on that main commit must still be kept.
-        (main_repo / "m2.txt").write_text("main moved\n")
-        g(main_repo, "add", "m2.txt")
-        g(main_repo, "commit", "-m", "main advanced")
+        # Unrelated branch merged into main, and main merged into feature-base -> MUST be skipped by --into feature-base!
+        wt_in_main = root / "wt-in-main"
+        g(main_repo, "worktree", "add", "-b", "t3/already-in-main", str(wt_in_main), "main")
+        (wt_in_main / "im.txt").write_text("in main\n")
+        g(wt_in_main, "add", "im.txt")
+        g(wt_in_main, "commit", "-m", "in main")
+        g(main_repo, "merge", "--no-ff", "-m", "Merge t3/already-in-main", "t3/already-in-main")
         wt_main_fresh = root / "wt-main-fresh"
-        g(main_repo, "worktree", "add", "-b", "fresh-from-moved-main", str(wt_main_fresh), "main")
+        g(main_repo, "worktree", "add", "-b", "t3/fresh-from-moved-main", str(wt_main_fresh), "main")
         g(wt_feat, "merge", "--no-ff", "-m", "Merge main into feature-base", "main")
 
-        # Unknown --into branch must exit 2.
+        # Unknown --into branch, revision syntax (`feature-base^0`), and `--into X --apply` without `--match`/`--worktree` must exit 2.
         assert run_cleanup(main_repo, share_dir, apply=False, into="no-such-branch") == 2
+        assert run_cleanup(main_repo, share_dir, apply=False, into="feature-base^0") == 2
+        assert run_cleanup(main_repo, share_dir, apply=True, into="feature-base") == 2
 
-        # --into feature-base removes ONLY wt_sub_merged + branch sub-merged (and does not touch test versions).
+        # --into feature-base --match 't3/*' --apply removes ONLY wt_sub_merged + branch t3/sub-merged.
         removed_log.unlink()
-        rc = run_cleanup(main_repo, share_dir, apply=True, install_test=fake_installer, into="feature-base")
+        rc = run_cleanup(main_repo, share_dir, apply=True, install_test=fake_installer, into="feature-base", match="t3/*")
         assert rc == 0, f"expected 0, got {rc}"
-        assert not wt_sub_merged.exists(), "sub-merged worktree was not removed"
+        assert not wt_sub_merged.exists(), "t3/sub-merged worktree was not removed"
         assert wt_feat.exists(), "feature-base target worktree must not be removed"
-        assert wt_sub_unmerged.exists(), "sub-unmerged worktree must not be removed"
-        assert wt_sub_fresh.exists(), "sub-fresh worktree on feature-base first-parent history must not be removed"
-        assert wt_main_fresh.exists(), "fresh worktree on main first-parent history merged into feature-base must not be removed"
+        assert wt_sibling.exists(), "sibling-feature worktree must not be removed"
+        assert wt_in_main.exists(), "branch already in main must be skipped under --into feature-base"
+        assert wt_sub_unmerged.exists(), "t3/sub-unmerged worktree must not be removed"
+        assert wt_sub_fresh.exists(), "t3/sub-fresh worktree on feature-base first-parent history must not be removed"
+        assert wt_main_fresh.exists(), "fresh worktree on main first-parent history must not be removed"
         assert main_repo.exists() and not removed_log.exists(), "test versions must not be removed when --into != main"
         branches = set(g(main_repo, "branch", "--format=%(refname:short)").stdout.splitlines())
-        assert "sub-merged" not in branches, "sub-merged branch was not deleted"
-        assert {"main", "feature-base", "sub-unmerged", "sub-fresh", "fresh-from-moved-main"}.issubset(branches)
+        assert "t3/sub-merged" not in branches, "t3/sub-merged branch was not deleted"
+        assert {"main", "feature-base", "sibling-feature", "t3/already-in-main", "t3/sub-unmerged", "t3/sub-fresh", "t3/fresh-from-moved-main"}.issubset(branches)
+
+        # 10. --into BRANCH when BRANCH is NOT checked out + --worktree: removes worktree cleanly and keeps branch (never -D).
+        wt_sub2 = root / "wt-sub2"
+        g(main_repo, "worktree", "add", "-b", "t3/sub-two", str(wt_sub2), "feature-base")
+        (wt_sub2 / "s2.txt").write_text("s2\n")
+        g(wt_sub2, "add", "s2.txt")
+        g(wt_sub2, "commit", "-m", "sub2")
+        g(wt_feat, "merge", "--no-ff", "-m", "Merge t3/sub-two", "t3/sub-two")
+        g(main_repo, "worktree", "remove", str(wt_feat))  # feature-base is now NOT checked out anywhere!
+        rc = run_cleanup(main_repo, share_dir, apply=True, target_worktree=str(wt_sub2), into="feature-base")
+        assert rc == 0, f"expected 0 when target branch not checked out, got {rc}"
+        assert not wt_sub2.exists(), "wt_sub2 worktree was not removed"
+        branches = set(g(main_repo, "branch", "--format=%(refname:short)").stdout.splitlines())
+        assert "t3/sub-two" in branches, "t3/sub-two branch should be kept safely when feature-base is not checked out"
     print("cleanup-merged --test: all assertions passed")
 
 
@@ -378,6 +459,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apply", action="store_true", help="remove eligible merged worktrees, branches and test versions")
     parser.add_argument("--into", default="main", help="target branch to check merges against (default: main)")
+    parser.add_argument("--match", help="only consider worktrees whose branch name matches this glob (required with --into != main --apply unless --worktree is set)")
     parser.add_argument("--worktree", help="inspect or clean only this worktree path")
     parser.add_argument("--test", action="store_true", help="run built-in self-tests")
     args = parser.parse_args()
@@ -386,7 +468,7 @@ def main():
         return 0
     top = Path(__file__).resolve().parent.parent
     share_dir = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local/share"))
-    return run_cleanup(top, share_dir, apply=args.apply, target_worktree=args.worktree, into=args.into)
+    return run_cleanup(top, share_dir, apply=args.apply, target_worktree=args.worktree, into=args.into, match=args.match)
 
 
 if __name__ == "__main__":

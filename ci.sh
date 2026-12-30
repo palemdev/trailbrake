@@ -226,9 +226,16 @@ fail_fast=()
 while [ $# -gt 0 ]; do
     case $1 in
         --cold) export CI_COLD=1; shift ;;
-        --fail-fast | --fail-fast=*) fail_fast=("$1"); shift ;;
+        --fail-fast) fail_fast=(--fail-fast=0); shift ;;
+        --fail-fast=*)
+            val=${1#--fail-fast=}
+            [[ $val =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "ci.sh: invalid --fail-fast value: $val" >&2; exit 2; }
+            fail_fast=("$1")
+            shift
+            ;;
         --list) awk 'NF { print $1 }' <<< "$steps"; exit ;;
         --step)
+            [ $# -ge 2 ] || { echo "ci.sh: --step needs a step name" >&2; exit 2; }
             # For tools/together, in a shell of its own: a failure in the middle of a step has to end it.
             trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
             step "$2"

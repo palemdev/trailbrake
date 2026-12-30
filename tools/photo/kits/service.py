@@ -318,7 +318,7 @@ class Skin:
         faces = [(r * m + i, r * m + (i + 1) % m, (r + 1) * m + (i + 1) % m, (r + 1) * m + i) for r in range(rings - 1) for i in range(m)]
         return places, faces + [((rings - 1) * m + i, (rings - 1) * m + (i + 1) % m, rings * m) for i in range(m)]
 
-    def sheet(self, view, corners, lift=0.004, most=16):
+    def sheet(self, view, corners, lift=0.004, most=32):
         """The same with four corners and as few parts as its curve needs, so that it lies on the surface everywhere."""
         c = self.order(view, corners)
         flat = lambda a, b: ((1 - a) * (1 - b))[..., None] * c[0] + (a * (1 - b))[..., None] * c[1] + (a * b)[..., None] * c[2] + ((1 - a) * b)[..., None] * c[3]
@@ -328,36 +328,35 @@ class Skin:
             return self.on(view, flat(a, b), lift).reshape(n + 1, m + 1, 3)
         fine = laid(most, most)
 
-        def off(line, parts):
-            """How far straight pieces are from the curve, for each count of parts."""
-            step = most // parts
-            keys = line[::step]
-            t = (np.arange(most + 1) % step / step)[:, None, None]
-            i = np.minimum(np.arange(most + 1) // step, parts - 1)
-            t = np.where((np.arange(most + 1) == most)[:, None, None], 1.0, t)
-            return np.linalg.norm(line - (keys[i] * (1 - t) + keys[i + 1] * t), axis=-1).max()
-        n, m = (next(k for k in (1, 2, 4, 8, 16) if k == most or off(line, k) < 0.6 * lift) for line in (fine, fine.transpose(1, 0, 2)))
-        places = fine[:: most // n, :: most // m]
+        # The points that any of a few lines along and across it needs.
+        some = np.linspace(0, most, 5).astype(int)
+        i, j = (np.array(sorted({one for at in some for one in needed(line[:, at], 0.6 * lift)})) for line in (fine, fine.transpose(1, 0, 2)))
+        places, n, m = fine[np.ix_(i, j)], len(i) - 1, len(j) - 1
         at = np.arange((n + 1) * (m + 1)).reshape(n + 1, m + 1)
         return places.reshape(-1, 3), [(int(at[i, j]), int(at[i + 1, j]), int(at[i + 1, j + 1]), int(at[i, j + 1])) for i in range(n) for j in range(m)]
 
     def seal(self, view, outline, radius, wide=0.02, lift=0.005, steps=3):
         """A band round an outline, such as the rubber of a window."""
-        flat = rounded(self.order(view, outline), radius, steps)
+        flat = dense(rounded(self.order(view, outline), radius, steps), 0.03)
         n = np.roll(flat, -1, 0) - np.roll(flat, 1, 0)
         way = 1 if view in ("right", "front", "top") else -1
         out = unit(np.column_stack([n[:, 1], -n[:, 0]])) * way
-        a, b, m = self.on(view, flat - out * 0.002, lift), self.on(view, flat + out * wide, lift), len(flat)
+        a, b = self.on(view, flat - out * 0.002, lift), self.on(view, flat + out * wide, lift)
+        both, half = np.concatenate([a, b], 1), len(flat) // 2
+        keep = needed(both[: half + 1]) + [half + i for i in needed(np.concatenate([both[half:], both[:1]]))][1:-1]
+        a, b, m = a[keep], b[keep], len(keep)
         return np.concatenate([b, a]), [(i, (i + 1) % m, m + (i + 1) % m, m + i) for i in range(m)]
 
-    def seam(self, view, points, wide=0.008, lift=0.003, step=0.25, closed=False):
+    def seam(self, view, points, wide=0.008, lift=0.003, step=0.03, closed=False):
         """A narrow band along some points: the gap round a door, a strip, a wiper."""
         points = np.asarray(points, float)
         points = np.concatenate([points, points[:1]]) if closed else points
         flat = np.concatenate([np.linspace(a, b, max(1, int(np.ceil(np.hypot(*(b - a)) / step))) + 1)[:-1] for a, b in zip(points[:-1], points[1:])] + [points[-1:]])
         n = unit(np.gradient(flat, axis=0))
         side = np.column_stack([-n[:, 1], n[:, 0]]) * wide / 2
-        a, b, m = self.on(view, flat - side, lift), self.on(view, flat + side, lift), len(flat)
+        a, b = self.on(view, flat - side, lift), self.on(view, flat + side, lift)
+        keep = needed(np.concatenate([a, b], 1), 0.4 * lift)
+        a, b, m = a[keep], b[keep], len(keep)
         faces = [(i, i + 1, m + i + 1, m + i) for i in range(m - 1)]
         return np.concatenate([a, b]), faces if view in ("right", "front", "top") else [f[::-1] for f in faces]
 
@@ -368,6 +367,23 @@ class Skin:
         m, n = len(rounded(outline, radius, steps)) if radius else len(dense(np.asarray(outline, float), 0.5)), len(inner)
         walls = [(i, (i + 1) % m, n + (i + 1) % m, n + i) for i in range(m)]
         return np.concatenate([inner, outer]), [f[::-1] for f in faces] + walls + [tuple(n + i for i in f) for f in faces]
+
+
+def needed(line, off=0.0012):
+    """Which points of a line (n, any) have to stay, so that straight pieces between them are nowhere further from it than `off`."""
+    keep, open_ = {0, len(line) - 1}, [(0, len(line) - 1)]
+    while open_:
+        a, b = open_.pop()
+        if b - a < 2:
+            continue
+        way = line[b] - line[a]
+        t = np.clip((line[a : b + 1] - line[a]) @ way / max(way @ way, 1e-12), 0, 1)
+        away = np.linalg.norm(line[a : b + 1] - line[a] - t[:, None] * way, axis=1)
+        worst = int(away.argmax())
+        if away[worst] > off:
+            keep.add(a + worst)
+            open_ += [(a, a + worst), (a + worst, b)]
+    return sorted(keep)
 
 
 def dense(flat, step):
@@ -581,7 +597,7 @@ class Vehicle:
     def patch(self, view, outline, paint, radius=0.0, lift=0.006, rings=1, most=2):
         """Something on the last shell, up to the distance `most`."""
         if self.far <= most:
-            lift = lift + 0.008 * self.far
+            lift = lift + 0.010 * self.far
             round_ = radius and not self.far
             self.add(self.skin.patch(view, outline, radius, lift, rings) if round_ else self.skin.sheet(view, outline, lift), paint)
 
@@ -684,10 +700,9 @@ def lamp(c, box, bowls, frame=(0.05, 0.052, 0.055)):
     c.rect(x0 + 3, y0 + 3, x1 - 3, y1 - 3, lambda x, y: np.array((0.30, 0.31, 0.32)) * (0.75 + 0.5 * (y1 - y) / h)[..., None], 10)
     for bx, by, r in bowls:
         x, y, r = x0 + bx * h, y0 + by * h, r * h
-        c.disc(x, y, r, (0.10, 0.10, 0.105), soft=1.5)
-        c.disc(x, y, r * 0.88, lambda a, b: np.array((0.60, 0.61, 0.62)) * (0.45 + 0.75 * np.clip((y - b) / r * 0.5 + 0.5, 0, 1))[..., None])
-        c.disc(x, y, r * 0.42, (0.20, 0.21, 0.22), soft=2)
-        c.disc(x - r * 0.1, y - r * 0.12, r * 0.16, (0.72, 0.73, 0.74), soft=2)
+        c.disc(x, y, r, (0.40, 0.41, 0.42), soft=2)
+        c.disc(x, y, r * 0.90, lambda a, b: np.array((0.30, 0.31, 0.32)) * (0.55 + 0.65 * np.clip((y - b) / r * 0.5 + 0.5, 0, 1))[..., None], soft=2)
+        c.disc(x, y, r * 0.62, lambda a, b: np.array((0.22, 0.225, 0.235)) * (0.7 + 0.5 * np.clip((b - y) / r + 0.5, 0, 1))[..., None], soft=6)
 
 
 def parts_sheet():
@@ -864,7 +879,7 @@ class Fleet:
     def vehicle(self, far, body, trim=None, dust=1.0, **more):
         """With the paints that all have. `body` and `trim` are names of colours.txt, with how bright they are if that isn't 1."""
         k = self.k
-        paint = lambda colour, **how: Paint(k.surface("steel_painted"), k.colour(*(colour if isinstance(colour, tuple) else (colour,))), **{"dust": 0.75 * dust, **how})
+        paint = lambda colour, **how: Paint(k.surface("steel_painted"), k.colour(*(colour if isinstance(colour, tuple) else (colour,))), **{"dust": 1.15 * dust, **how})
         rubber, plastic = k.surface("rubber_old"), k.surface("plastic_worn")
         paints = {"body": paint(body), "trim": paint(trim or body), "white": paint("steel_white"), "grey": paint("steel_grey"),
                   "glass": Paint(k.surface("glass"), k.colour("glass"), 3.0, dust=0.10), "seat": Paint(k.surface("glass"), k.colour("glass", 2.4), 3.0, dust=0.10),
@@ -938,13 +953,13 @@ class Fleet:
         for y in (-0.62, 0.62):
             v.patch("front", [(y - 0.24, 1.80), (y + 0.24, 1.80), (y + 0.20, 2.42), (y - 0.20, 2.42)], "seat", 0.10, -0.018, most=0)
             v.patch("front", [(y - 0.13, 2.47), (y + 0.13, 2.47), (y + 0.11, 2.66), (y - 0.11, 2.66)], "seat", 0.05, -0.018, most=0)
-        v.picture("front", -0.72, 0.72, (1.02, 1.42), PARTS["grille"], "parts", rings=2)
+        v.patch("front", [(-0.88, 1.00), (0.88, 1.00), (0.94, 1.60), (-0.94, 1.60)], "plastic", 0, 0.005)
+        v.picture("front", -0.74, 0.74, (1.04, 1.40), PARTS["grille"], "parts", 0.012)
         v.picture("front", -0.55, 0.55, (0.52, 0.72), PARTS["grille"], "parts", rings=2, most=1)
         v.picture("front", -0.28, 0.28, (0.79, 0.90), PARTS["plate"], "parts", 0.012, 0)
         for y0, y1 in ((-1.10, -0.70), (0.70, 1.10)):
             v.picture("front", y0, y1, (0.60, 0.86), PARTS["truck_lamp"], "parts", rings=2)
         v.seam("front", [(-half + 0.20, 0.96), (half - 0.20, 0.96)], wide=0.014)
-        v.seam("front", [(-0.92, 0.98), (-0.92, 1.62), (0.92, 1.62), (0.92, 0.98)], wide=0.010)
         for y in (-0.42, 0.42):
             v.seam("front", [(y - 0.40, 1.79), (y + 0.34, 1.90)], "rubber", 0, wide=0.024, lift=0.012)
         door = [(x + 1.10, 0.95), (x + 1.08, 1.66), (x + 0.92, top + 0.09), (x - 0.06, top + 0.09), (x - 0.06, 1.22)]
@@ -1149,8 +1164,8 @@ class Fleet:
             v.seam("front", [(y - 0.36, 1.42), (y + 0.24, 1.50)], "rubber", 0, wide=0.018, lift=0.012)
 
         def one_side(view, sign):
-            v.patch(view, [(-2.88, 1.02), (2.40, 1.02), (2.40, 1.22), (-2.88, 1.22)], "trim", 0, 0.004)
-            v.patch(view, [(-2.88, 0.90), (2.50, 0.90), (2.50, 0.985), (-2.88, 0.985)], "yellow", 0, 0.004, most=1)
+            v.patch(view, [(-2.88, 1.02), (2.12, 1.02), (2.02, 1.21), (-2.88, 1.21)], "trim", 0, 0.004)
+            v.patch(view, [(-2.88, 0.90), (2.18, 0.90), (2.14, 0.985), (-2.88, 0.985)], "yellow", 0, 0.004, most=1)
             v.patch(view, [(-2.85, 0.30), (-2.08, 0.30), (-2.08, 0.46), (-2.85, 0.46)], "plastic", 0, 0.012, most=1)
             v.patch(view, [(-1.16, 0.30), (1.56, 0.30), (1.56, 0.46), (-1.16, 0.46)], "plastic", 0, 0.012, most=1)
             v.seam(view, [(1.66, 0.48), (1.92, 1.28), (1.24, 2.22), (0.60, 2.22), (0.60, 0.48)])
@@ -1164,7 +1179,7 @@ class Fleet:
             self.write(v, view, "pulse", 0.75, 1.50, 0.50, "steel_red", most=1)
         self.sides(one_side)
         v.picture("front", -0.49, 0.49, (0.74, 0.95), PARTS["grille"], "parts", rings=2)
-        v.patch("front", [(-0.72, 0.32), (0.72, 0.32), (0.76, 0.58), (-0.76, 0.58)], "plastic", 0.05, 0.010, 2)
+        v.patch("front", [(-0.72, 0.32), (0.72, 0.32), (0.74, 0.58), (-0.74, 0.58)], "plastic", 0, 0.012, 2)
         v.picture("front", -0.26, 0.26, (0.44, 0.55), PARTS["plate"], "parts", 0.018, 0)
         for box, a, b in ((PARTS["van_lamp"], 0.52, 0.86), (tuple(np.array(PARTS["van_lamp"])[[2, 1, 0, 3]]), -0.86, -0.52)):
             v.picture("front", a, b, (0.76, 1.03), box, "parts", rings=2)
@@ -1199,7 +1214,7 @@ class Fleet:
                 v.seal_of(view, (x0, x1), (1.30, 2.68))
                 v.picture(view, x0, x1, (1.30, 2.68), PARTS["shutter"], "parts")
             v.patch(view, [(back + 0.04, 1.08), (0.68, 1.08), (0.68, 1.22), (back + 0.04, 1.22)], "trim", 0, 0.005)
-            v.patch(view, [(back + 0.04, 2.76), (0.68, 2.76), (0.68, 2.80), (back + 0.04, 2.80)], "white", 0, 0.005, most=1)
+            self.write(v, view, "feuerwehr", -2.55, -0.65, 2.75, "steel_white", high=0.25)
         self.sides(lockers)
         v.seal_of("back", (-0.62, 0.62), (1.30, 2.68))
         v.picture("back", -0.62, 0.62, (1.30, 2.68), PARTS["shutter"], "parts")
@@ -1211,7 +1226,9 @@ class Fleet:
             v.add(v.box((x0, x1), (-half + 0.02, half - 0.02), (0.48, 1.0), 0.03, 1), "body")
             v.skin = Skin(v.box((x0, x1), (-half + 0.02, half - 0.02), (0.48, 1.0), 0.03, 1))
             for view in ("right", "left"):
-                v.picture(view, x0 + 0.08, x1 - 0.08, (0.54, 0.95), PARTS["shutter"], "parts", most=1)
+                middle = [x0 + 0.05, x1 - 0.05] if x0 < rear else [x0 + 0.05, (x0 + x1) / 2, x1 - 0.05]
+                for a, b in zip(middle[:-1], middle[1:]):
+                    v.picture(view, a, b, (0.53, 0.95), PARTS["locker"], self.paint_of(v, "parts", colour=(0.95, 0.24, 0.17)))
             if x0 < rear:
                 v.picture("back", -half + 0.12, -0.60, (0.62, 0.78), PARTS["truck_tail"], "parts")
                 v.picture("back", 0.60, half - 0.12, (0.62, 0.78), tuple(np.array(PARTS["truck_tail"])[[2, 1, 0, 3]]), "parts")
@@ -1245,10 +1262,9 @@ class Fleet:
                 v.patch(view, [(x0, 1.34), (x0 + 0.18, 1.34), (x0 + 0.18, 1.39), (x0, 1.39)], "plastic", 0.012, 0.014, most=0)
             for x0, x1 in ((front + 0.72, front + 1.10), (1.0, 1.66)):
                 v.patch(view, [(x0, 0.56), (x1, 0.56), (x1, 0.72), (x0, 0.72)], "dark", 0.02, most=1)
-            self.write(v, view, "feuerwehr", 0.98, 2.30, 0.74, "steel_white", high=0.30)
         self.sides(cab)
         v.picture("front", -0.70, 0.70, (1.00, 1.30), PARTS["grille"], "parts", rings=2)
-        v.patch("front", [(-1.08, 0.50), (1.08, 0.50), (1.10, 0.92), (-1.10, 0.92)], "white", 0.05, 0.008, 2)
+        v.patch("front", [(-1.08, 0.50), (1.08, 0.50), (1.08, 0.92), (-1.08, 0.92)], "white", 0, 0.008, 2)
         for box_, a, b in ((PARTS["truck_lamp"], 0.68, 1.05), (tuple(np.array(PARTS["truck_lamp"])[[2, 1, 0, 3]]), -1.05, -0.68)):
             v.picture("front", a, b, (0.60, 0.84), box_, "parts", 0.014, rings=2)
         v.picture("front", -0.28, 0.28, (0.62, 0.74), PARTS["plate"], "parts", 0.016, 0)
@@ -1289,7 +1305,7 @@ class Fleet:
             self.write(v, view, "bergung", x - 0.12, x + 0.95, 1.02, "steel_graphite", high=0.22, most=1)
         self.sides(cab)
         v.picture("front", -0.64, 0.64, (0.98, 1.26), PARTS["grille"], "parts", rings=2)
-        v.patch("front", [(-1.02, 0.48), (1.02, 0.48), (1.02, 0.88), (-1.02, 0.88)], "plastic", 0.05, 0.008, 2)
+        v.patch("front", [(-1.02, 0.48), (1.02, 0.48), (1.0, 0.88), (-1.0, 0.88)], "plastic", 0, 0.008, 2)
         for box_, a, b in ((PARTS["truck_lamp"], 0.66, 1.0), (tuple(np.array(PARTS["truck_lamp"])[[2, 1, 0, 3]]), -1.0, -0.66)):
             v.picture("front", a, b, (0.58, 0.80), box_, "parts", 0.014, rings=2)
         v.picture("front", -0.28, 0.28, (0.60, 0.72), PARTS["plate"], "parts", 0.016, 0)
@@ -1360,7 +1376,7 @@ class Fleet:
         windows = [("front", [(-0.72, 1.03), (0.72, 1.03), (0.56, 1.375), (-0.56, 1.375)], 0.06), ("back", [(-0.60, 1.05), (0.60, 1.05), (0.52, 1.34), (-0.52, 1.34)], 0.06)]
         for view in ("right", "left"):
             windows += [(view, [(0.93, 1.005), (0.30, 1.365), (-0.16, 1.385), (-0.16, 1.005)], 0.035), (view, [(-0.25, 1.005), (-0.25, 1.385), (-1.06, 1.375), (-1.12, 1.005)], 0.035), (view, [(-1.21, 1.01), (-1.16, 1.37), (-1.55, 1.335), (-1.84, 1.03)], 0.035)]
-        v.shell(hull(stations, bow=(0.14, 0.30), at=at), "body", [(front, 0.365, 0.33, 0.925, 0.30), (rear, 0.365, 0.33, 0.925, 0.30)], windows)
+        v.shell(hull(stations, bow=(0.14, 0.22), at=at), "body", [(front, 0.365, 0.33, 0.925, 0.30), (rear, 0.365, 0.33, 0.925, 0.30)], windows)
         v.wheels(front, 0.905, 0.33, 0.225, 0.235, PARTS["car_wheel"], self.paint_of(v, "parts"), 0.02)
         v.wheels(rear, 0.905, 0.33, 0.225, 0.235, PARTS["car_wheel"], self.paint_of(v, "parts"), 0.02)
         for y in (-0.36, 0.36):
@@ -1369,7 +1385,7 @@ class Fleet:
 
         def one_side(view, sign):
             v.patch(view, [(-1.98, 0.62), (0.98, 0.62), (1.08, 0.78), (-2.02, 0.78)], "trim", 0, 0.004, 2)
-            v.patch(view, [(-0.98, 0.20), (1.04, 0.20), (1.04, 0.30), (-0.98, 0.30)], "plastic", 0, 0.008, most=1)
+            v.patch(view, [(-0.98, 0.25), (1.04, 0.25), (1.04, 0.33), (-0.98, 0.33)], "plastic", 0, 0.008, most=1)
             v.seam(view, [(1.02, 0.34), (1.05, 0.90), (0.97, 0.985)], wide=0.007)
             v.seam(view, [(-0.21, 0.32), (-0.21, 0.97)], wide=0.007)
             v.seam(view, [(1.02, 0.33), (-0.94, 0.33), (-1.0, 0.70), (-1.16, 0.97)], wide=0.007)
@@ -1387,7 +1403,7 @@ class Fleet:
         for box, a, b in ((PARTS["car_tail"], -0.80, -0.50), (tuple(np.array(PARTS["car_tail"])[[2, 1, 0, 3]]), 0.50, 0.80)):
             v.picture("back", a, b, (0.80, 0.92), box, "parts", rings=2)
         v.picture("back", -0.26, 0.26, (0.70, 0.80), PARTS["plate"], "parts", 0.012, 0)
-        v.patch("back", [(-0.70, 0.32), (0.70, 0.32), (0.72, 0.50), (-0.72, 0.50)], "plastic", 0.04, 0.008, 2)
+        v.patch("back", [(-0.70, 0.32), (0.70, 0.32), (0.70, 0.50), (-0.70, 0.50)], "plastic", 0, 0.008, 2)
         v.seam("back", [(-0.72, 1.0), (-0.70, 0.62), (0.70, 0.62), (0.72, 1.0)], wide=0.007)
         self.write(v, "back", "rennleitung", -0.46, 0.46, 0.51, "steel_graphite", most=0, high=0.14)
         self.mirror(v, 0.80, 0.93, 0.98, 0.13, 0.12, 0.17, 0.05)

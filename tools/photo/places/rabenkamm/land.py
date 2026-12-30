@@ -16,7 +16,7 @@ RIDGE, INFIELD = (850, 1440), (1440, 1690)
 # What others hold, as in the list of who stands where. In m of the world: the village, and the waterfall's rock with all before it.
 BOXES = ((-240, -35, 392, 565), (-135, 50, 262, 352))
 # Along a line, and so far to both sides: the stream, the viaduct's arches, its embankments with the halt, and the mound at its end.
-LINES = ((((-75, 310), (-66, 352), (-32, 388), (-12, 440), (-15, 480), (-30, 560), (-28, 600), (-40, 640), (-62, 735)), 11),
+LINES = ((((-75, 310), (-66, 352), (-32, 388), (-12, 440), (-15, 480), (-30, 560), (-22.2, 602), (-24.5, 621.8), (-26.8, 642), (-62, 735)), 11),
          (((-173, 605), (215, 650)), 13), (((-242, 597), (-173, 605)), 24), (((215, 650), (313, 661)), 24), (((313, 661), (408, 672)), 38))
 # x, y and how far around: the smithy.
 ROUND = ((-610, 1015, 22),)

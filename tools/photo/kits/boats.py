@@ -76,10 +76,10 @@ def marks_sheet(rng):
     for x0, y0, x1, y1 in RUST:
         high, wide = y1 - y0, x1 - x0
         down, across = np.linspace(0, 1, high)[:, None], np.linspace(-1, 1, wide)[None]
-        # Threads of different lengths, which end ragged, below a broad stain.
-        long = smooth_noise(rng, high, wide, 300, 14) * 0.65 + smooth_noise(rng, high, wide, 60, 5) * 0.35
-        much = long * 1.6 - 0.32 - down * 0.85 - 0.9 * np.abs(across) ** 2.2 + 0.30 * np.exp(-((down / 0.12) ** 2)) * (1 - across**2)
-        alpha[y0:y1, x0:x1] = np.clip(0.5 + much * 5, 0, 1) * (np.abs(across) < 0.97) * (down < 0.985)
+        # Thin threads of different lengths, close together below where the rust comes from.
+        long = smooth_noise(rng, high, wide, 330, 8) * 0.6 + smooth_noise(rng, high, wide, 45, 4) * 0.4
+        much = long * 2.0 - 1.0 - down * 0.70 - 0.45 * np.abs(across) ** 2 + 0.40 * np.exp(-((down / 0.05) ** 2)) * (1 - across**2)
+        alpha[y0:y1, x0:x1] = np.clip(0.5 + much * 4, 0, 1) * (np.abs(across) < 0.97) * (down < 0.985)
         light[y0:y1, x0:x1] = 0.2 * (0.6 + 0.8 * smooth_noise(rng, high, wide, 25, 6))
     code = lambda x: np.where(x <= 0.0031308, 12.92 * x, 1.055 * np.maximum(x, 1e-9) ** (1 / 2.4) - 0.055)
     return np.repeat(code(light)[..., None], 3, -1), alpha[..., None]
@@ -235,18 +235,16 @@ class Boat:
         spots = 0.55 * q(1.3, 0.8, 0.3) + 0.45 * q(3.1, 0.35, 1.9) + 0.35 * q(7.3, 0.2, 0.7)
         return (1 + strength * spots) * (1 - 0.30 * np.exp(-np.maximum(p[..., 2], 0) / 0.30))
 
+    def columns(self):
+        """Where a hull has corners along it, closer together near the bow, where it bends most. Its inside has the same."""
+        s = np.linspace(0, 1, self.pick(30, 18, 11))
+        return s + 0.10 * np.sin(np.pi * s)
+
     def sides_of(self, hull, paint, seed=0, strakes=0, stripe=None, below="steel_oxide", planked=False, weed=0.12, boot=0.26, top=None):
         """The outside down to below the water. `strakes` overlap like planks of a rowing boat, `stripe` is the paint just above the
         water, and `top` the paint of the uppermost part and where it begins, as a share of the height."""
-        columns = self.pick(30, 18, 11)
-        # Closer together near the bow, where it bends most.
-        s = np.linspace(0, 1, columns)
-        s = s + 0.10 * np.sin(np.pi * s)
-        cuts = [("below", -1.0, -0.02)]
-        first = 0.0
-        if stripe:
-            cuts.append(("boot", 0.0, boot))
-            first = boot
+        s = self.columns()
+        columns, first = len(s), boot if stripe else 0.0
         for side in (1.0, -1.0):
             def strip(low, high, rows, what, times=1.0, out=(0, 0), across=False, sees=0.85, uneven=None):
                 z = np.linspace(low, high, rows) if np.ndim(low) == 0 and np.ndim(high) == 0 else np.linspace(0, 1, rows)[:, None] * (np.asarray(high) - low) + low
@@ -306,27 +304,29 @@ class Boat:
 
     def deck(self, hull, below, paint, times=1.0, inside=None, camber=0.05, thick=0.08, first=0.0):
         """The deck, so far below the rail, and the inside of the sides above it."""
-        s = np.linspace(first, 0.985, self.pick(18, 11, 8))
+        s = self.columns()
+        s = np.concatenate([[first], s[s > first + 0.01]]) if first else s
         edge = hull.at(s, up=np.ones(len(s)))
         level = edge[:, 2] - below
-        inner = np.maximum(np.minimum(edge[:, 1], hull.at(s, z=level)[:, 1]) - thick, 0.01)
+        inner = np.maximum(hull.at(s, z=level)[:, 1] - thick, 0.005)
         y = np.linspace(-1, 1, self.pick(5, 3, 3))
-        p = np.stack([np.broadcast_to(edge[:, :1], (len(s), len(y))), inner[:, None] * y, level[:, None] + camber * (1 - y**2)], -1)
+        p = np.stack([np.broadcast_to(hull.at(s, z=level)[:, :1], (len(s), len(y))), inner[:, None] * y, level[:, None] + camber * (1 - y**2)], -1)
         near = np.minimum(1, 0.62 + 0.3 * (1 - np.abs(y)))[None]
         self.grid(p, paint, times, inner=p - UP, across=True, sees=np.broadcast_to(near, p.shape[:2]), tint=self.grime(p + (0, 0, 9), 3.0, 0.10))
         if below > 0.1:
+            share = np.linspace(0, 1, self.pick(4, 3, 2))
             for side in (1.0, -1.0):
-                top = np.stack([edge[:, 0], (np.maximum(edge[:, 1] - thick, 0.005)) * side, edge[:, 2]], -1)
-                foot = np.stack([edge[:, 0], inner * side, level], -1)
-                self.grid(np.stack([foot, top], 1), inside or paint, inner=np.stack([foot, top], 1) * (1, 2, 1) + (0, side, 0), sees=np.array([[0.45, 0.8]] * len(s)), across=True)
+                p = hull.at(s[:, None], z=level[:, None] + below * share, out=-thick, side=side)
+                p[..., 1] = side * np.maximum(p[..., 1] * side, 0.004)
+                self.grid(p, inside or paint, inner=p + (0, side, 0), sees=np.broadcast_to(0.45 + 0.35 * share, p.shape[:2]), across=True)
         return s, level
 
-    def on_hull(self, hull, box, side, along, z, colour, times=1.0, n=5, m=3, high_v=None, sheet=None):
+    def on_hull(self, hull, box, side, along, z, colour, times=1.0, n=9, m=3):
         """A picture of our own sheet on the outside, from `along` to `along` and from its foot `z[0]` to `z[1]`. Letters always run the right way."""
         a, b = sorted(along)
         s = np.linspace(b, a, n) if side > 0 else np.linspace(a, b, n)
         zz = np.linspace(z[0], z[1], m)
-        p = hull.at(s[:, None], z=np.broadcast_to(zz, (n, m)), out=0.018, side=side)
+        p = hull.at(s[:, None], z=np.broadcast_to(zz, (n, m)), out=0.035, side=side)
         self.grid(p, (self.kit.marks, colour), times, inner=p * (1, 0, 1), uv=uv_in(box, n, m))
 
     def name(self, hull, name, along, z, high, colour="steel_white"):
@@ -350,7 +350,7 @@ class Boat:
         """Runs down from a place on the side: along, top, how wide, how long."""
         for i, (side, along, z, wide, long) in enumerate(places):
             length = abs(hull.stem[0] - hull.stern[0])
-            self.on_hull(hull, RUST[i % 4], side, (along - wide / length / 2, along + wide / length / 2), (z - long, z), "rust_fresh", times, 3, 4)
+            self.on_hull(hull, RUST[i % 4], side, (along - wide / length / 2, along + wide / length / 2), (z - long, z), "rust_fresh", 0.62 * times, 3, 4)
 
     def panes(self, corners, places, frame=("steel_painted", "steel_white"), lift=0.012, edge=0.05, slope=0.0):
         """Windows in a flat wall: `corners` counterclockwise from outside, from its lower left one, and each window as shares from the
@@ -365,6 +365,16 @@ class Boat:
                 self.quad([at(u0 - eu, v0 - ev) + n * lift, at(u1 + eu, v0 - ev) + n * lift, at(u1 + eu, v1 + ev) + n * lift, at(u0 - eu, v1 + ev) + n * lift], frame)
             self.quad([at(u0, v0) + n * lift * 2, at(u1, v0) + n * lift * 2, at(u1, v1) + n * lift * 2, at(u0, v1) + n * lift * 2], ("glass", "glass"), sees=0.95)
 
+    def wall(self, corners, paint, times=1.0):
+        """With large stains, darker at its foot, and dirt below the roof."""
+        a, b, c, d = (np.asarray(x, float) for x in corners)
+        n, m = self.pick((8, 5), (5, 4), (2, 3))
+        u, v = np.linspace(0, 1, n)[:, None, None], np.linspace(0, 1, m)[None, :, None]
+        p = a * (1 - u) * (1 - v) + b * u * (1 - v) + c * u * v + d * (1 - u) * v
+        along = p @ (1.0, 1.7, 0.0)
+        streaks = 1 + 0.10 * np.sin(along * 5.1 + 1) * np.sin(along * 2.3) - 0.10 * v[..., 0] ** 4 - 0.22 * (1 - v[..., 0]) ** 5
+        self.grid(p, paint, times, flip=False, sees=np.broadcast_to(0.5 + 0.38 * np.sqrt(v[..., 0]), (n, m)), tint=streaks * self.grime(p + (0, 0, 5), 1.3, 0.05))
+
     def cabin(self, x, half, z, paint, lean=(0.0, 0.0), inward=0.08, windows=(), roof=None, over=0.12, thick=0.07, camber=0.06, times=1.0, frame=("steel_painted", "steel_white"), roof_times=1.0):
         """A house on deck: `lean` moves the top of the back and of the front, `windows` has rows of (wall, places), where a wall is
         "front", "back" or "side"."""
@@ -373,7 +383,7 @@ class Boat:
         walls = {"front": [(x1, -half, z0), (x1, half, z0), (t1, top, z1), (t1, -top, z1)], "back": [(x0, half, z0), (x0, -half, z0), (t0, -top, z1), (t0, top, z1)],
                  "port": [(x1, half, z0), (x0, half, z0), (t0, top, z1), (t1, top, z1)], "starboard": [(x0, -half, z0), (x1, -half, z0), (t1, -top, z1), (t0, -top, z1)]}
         for corners in walls.values():
-            self.quad(corners, paint, times, sees=np.array([[0.5, 0.85]] * 2))
+            self.wall(corners, paint, times)
         for wall, places in windows:
             for name in ("port", "starboard") if wall == "side" else (wall,):
                 self.panes(walls[name], [(1 - u1, v0, 1 - u0, v1) if name == "port" else (u0, v0, u1, v1) for u0, v0, u1, v1 in places], frame)
@@ -516,7 +526,7 @@ class Boats:
         # A line of the trim's colour below the rail, the rail itself, and a rubbing strake.
         b.rail(hull, ("hull_paint", trim), 0.05, 0.09, inset=-0.01, up=0.80, count=b.pick(26, 14, 9))
         b.rail(hull, SPAR, 0.24, 0.07, 1.2, inset=0.06)
-        s, deck = b.deck(hull, 0.62, ("planks_grey", "planks_raw"), 0.95, inside=("planks_painted", trim), camber=0.09)
+        s, deck = b.deck(hull, 0.62, ("planks_grey", "planks_raw"), 0.95, inside=("planks_painted", "wood_white"), camber=0.09)
         on = lambda x: float(np.interp(x, hull.at(s, up=np.ones(len(s)))[:, 0], deck)) + 0.06
         side = lambda x: float(np.interp(x, hull.at(s, up=np.ones(len(s)))[:, 0], hull.at(s, up=np.ones(len(s)))[:, 1]))
         top = lambda x: on(x) + 0.56
@@ -669,8 +679,8 @@ class Boats:
             b.rope(head - (0, 0, 0.1), (-3.9, sign * 1.2, on(-3.8) + 0.4), 0.011)
             # The net: a beam with two iron shoes, and the bag hauled up by its end
             beam = foot + (head - foot) * 0.40 + (0.15, sign * 0.28, 0)
-            b.rod(beam - (1.5, 0, 0), beam + (1.5, 0, 0), 0.05, ("rust", "rust_old"), sides=b.pick(7, 5, 4))
-            for end in (-1.5, 1.5):
+            b.rod(beam - (1.15, 0, 0), beam + (1.15, 0, 0), 0.05, ("rust", "rust_old"), sides=b.pick(7, 5, 4))
+            for end in (-1.15, 1.15):
                 b.block((beam[0] + end - 0.04, beam[0] + end + 0.04), (beam[1] - 0.2, beam[1] + 0.2), (beam[2] - 0.28, beam[2] + 0.12), ("rust", "rust_old"))
                 b.rope(beam + (end, 0, 0), head - (0, 0, 0.7), 0.011)
             u = np.linspace(0, 1, b.pick(17, 9, 6))
@@ -678,11 +688,11 @@ class Boats:
             # Wide at the beam and tied together above
             end = head - (0.05, 0, 0.75)
             middle = beam + (end - beam) * u[:, None]
-            wide = 1.42 * (1 - u) ** 1.9 + 0.12 + 0.05 * np.sin(u * 19)
-            deep = 0.10 + 0.13 * np.sin(np.pi * u**0.6)
+            wide = 0.98 * (1 - u) ** 4.5 + 0.17 - 0.06 * u + 0.05 * np.sin(u * 23)
+            deep = 0.09 + 0.08 * np.sin(np.pi * u**0.6)
             folds = 1 + 0.16 * np.sin(q * 7 + 3 * u[:, None]) * (level < 2)
             p = middle[:, None] + np.stack([wide[:, None] * np.cos(q) * folds, deep[:, None] * np.sin(q) * folds, 0.10 * np.sin(q * 3) * (1 - u[:, None])], -1)
-            b.grid(p, ("rope_net", net), 0.9, inner=middle[:, None], sees=0.75)
+            b.grid(p, ("rope_net", net), 0.55, inner=middle[:, None], sees=0.75)
             if level == 0:
                 b.tube(middle[:5] + (0, 0, -0.12), (0.03, 0.05, 0.04, 0.05, 0.03), ("cloth", "net_orange"), sides=5)
         b.rope((0.25, 0, high), (4.75, 0, 2.05), 0.013)
@@ -744,7 +754,7 @@ class Boats:
         up = z + 2.45
         b.cabin((1.0, 4.4), 1.55, (up, up + 2.25), ("steel_painted", "steel_white"), (0.1, 0.22), 0.05,
                 [("side", [(0.04, 0.45, 0.32, 0.86), (0.37, 0.45, 0.65, 0.86), (0.70, 0.45, 0.97, 0.86)]), ("front", [(0.03, 0.45, 0.24, 0.88), (0.28, 0.45, 0.48, 0.88), (0.52, 0.45, 0.72, 0.88), (0.76, 0.45, 0.97, 0.88)]), ("back", [(0.1, 0.45, 0.45, 0.86), (0.55, 0.45, 0.9, 0.86)])],
-                ("steel_painted", "steel_orange"), 0.22, 0.10, frame=("steel_painted", "iron"), roof_times=0.8)
+                WHITE, 0.22, 0.10, frame=("steel_painted", "iron"), roof_times=0.85)
         roof = up + 2.4
         for x, y in ((-2.2, 1.95), (-2.2, -1.95)):
             b.railing([(x + 0.0, y, up), (x + 1.6, y, up), (0.9, y, up)], 0.95, paint=WHITE)
@@ -824,7 +834,7 @@ class Boats:
         b.cabin((-2.6, 2.6), 1.42, (z - 0.05, z + 1.05), WHITE, (0.0, -0.7), 0.05, [("front", [(0.1, 0.25, 0.44, 0.75), (0.56, 0.25, 0.9, 0.75)])], over=0.0)
         b.cabin((-2.3, 1.7), 1.34, (z + 1.05, z + 2.25), WHITE, (0.15, -0.62), 0.14,
                 [("side", [(0.04, 0.18, 0.25, 0.84), (0.29, 0.18, 0.50, 0.84), (0.54, 0.18, 0.75, 0.84), (0.79, 0.18, 0.96, 0.84)]), ("front", [(0.04, 0.15, 0.34, 0.86), (0.37, 0.15, 0.63, 0.86), (0.66, 0.15, 0.96, 0.86)]), ("back", [(0.12, 0.05, 0.4, 0.84), (0.55, 0.2, 0.88, 0.84)])],
-                ("steel_painted", "steel_orange"), 0.10, frame=("steel_painted", "iron"), roof_times=0.8)
+                WHITE, 0.10, frame=("steel_painted", "iron"), roof_times=0.85)
         roof = z + 2.4
         b.on_wall((-1.9, 1.0), 1.47, (z + 0.42, z + 0.80), "LOTSE 2", self, "steel_blue")
         # An arch with radar, light and aerials
@@ -856,7 +866,7 @@ class Boats:
 
     # ---- Boats for pleasure
 
-    def yacht(self, level, stripe, cover, name=None, sails=False, heel=0.0, canvas="canvas_white"):
+    def yacht(self, level, stripe, cover, name=None, sails=False, heel=0.0, canvas="paint_white"):
         """10 m long, with a mast of 13 m. It lies at a jetty, with its sail under a cover, or it sails."""
         b = Boat(self, level)
         hull = Hull((-4.2, -4.9), (4.3, 5.1), [(0, 0.75), (0.2, 1.2), (0.45, 1.42), (0.7, 1.05), (0.88, 0.45), (1, 0.0)], [(0, 1.15), (0.2, 1.48), (0.45, 1.65), (0.7, 1.35), (0.88, 0.68), (1, 0.03)],
@@ -1032,12 +1042,12 @@ class Boats:
         b.quad([a + (0, 0.45, -0.03), c + (0, 0.45, -0.03), c + (0, -0.45, -0.03), a + (0, -0.45, -0.03)], WOOD, 0.4, sees=0.3)
         return b.done()
 
-    def line(self, level, rise, sag):
-        """A mooring line, 5 m along x from a bollard, that rises by `rise` m to the boat."""
+    def line(self, level, long, rise, sag):
+        """A mooring line, `long` m along x from a bollard, that rises by `rise` m to the boat."""
         b = Boat(self, level)
         s = np.linspace(0, 1, b.pick(13, 8, 5))
-        p = np.column_stack([5 * s, 0 * s, rise * s - sag * 4 * s * (1 - s)])
-        b.tube(p, b.pick(0.026, 0.026, 0.032), ("cloth", "rope_nylon"), 0.85, b.pick(6, 4, 3), ends=False)
+        p = np.column_stack([long * s, 0 * s, rise * s - sag * 4 * s * (1 - s)])
+        b.tube(p, b.pick(0.02, 0.02, 0.026), ("cloth", "rope_nylon"), 0.85, b.pick(6, 4, 3), ends=False)
         if level == 0:
             q = np.linspace(0, 2 * np.pi, 13)
             b.tube(np.column_stack([0.17 * np.cos(q), 0.17 * np.sin(q), -0.06 + 0 * q]), 0.026, ("cloth", "rope_nylon"), 0.85, 5, ends=False)
@@ -1071,11 +1081,12 @@ def make(k):
         "schooner_c": two(m.schooner, "wood_white", "STURMMÖWE", 4.0, trim="wood_red"),
         "schooner_sails": far(m.schooner, "timber_tarred", "NEBELKRÄHE", 1.0, True),
         "cutter_a": three(m.cutter, "steel_blue", "DÜNENKIND", "MK 14", 1), "cutter_b": small(m.cutter, "steel_green", "SANDDORN", "MK 27", 2, "tarpaulin"),
-        "cutter_c": small(m.cutter, "steel_oxide", "PLATTFISCH", "MK 31", 3),
+        "cutter_c": small(m.cutter, "steel_oxide", "PLATTFISCH", "MK 31", 3, "rope_hemp"),
         "tug": small(m.tug), "pilot": small(m.pilot),
         "yacht_a": three(m.yacht, "wood_blue", "cloth_blue", "LEICHTSINN"), "yacht_b": small(m.yacht, "wood_red", "canvas", "FLAUTE"),
         "yacht_sails_a": far(m.yacht, "wood_blue", "cloth_blue", None, True, -0.20), "yacht_sails_b": far(m.yacht, "door_green", "canvas", None, True, -0.12, "canvas"),
         "rowing_a": three(m.rowing, "wood_green", "paint_ivory"), "rowing_b": small(m.rowing, "varnish", "varnish", False),
         "inflatable": three(m.inflatable), "jetty": three(m.jetty), "gangway": small(m.gangway),
-        "line_down": small(m.line, -0.7, 0.35), "line_level": small(m.line, 0.0, 0.40), "line_up": small(m.line, 0.7, 0.45),
+        "line_down": small(m.line, 5, -0.7, 0.35), "line_level": small(m.line, 5, 0.0, 0.40), "line_up": small(m.line, 5, 0.7, 0.45),
+        "long_level": small(m.line, 12, 0.0, 0.45), "long_up": small(m.line, 12, 0.9, 0.5),
     }

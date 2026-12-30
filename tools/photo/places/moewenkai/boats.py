@@ -15,13 +15,17 @@ MORE = [("tug", 84.0, -42.4, 180, 1.0), ("pilot", 14.0, -41.0, 0, 1.0), ("rowing
 JETTY = 44.0
 YACHTS = [(-47.6, 1, "b", 0.92), (-47.4, -1, "a", 0.96), (-52.0, 1, "a", 1.0), (-51.9, -1, "b", 1.04), (-56.9, -1, "a", 0.88), (-61.3, 1, "b", 1.0), (-61.6, -1, "a", 1.06), (-66.0, 1, "a", 0.94)]
 AT_JETTY = [("inflatable", JETTY + 1.95, -57.0, -88, 1.0), ("rowing_a", JETTY + 2.1, -43.9, 93, 0.95), ("rowing_b", JETTY - 2.0, -66.4, 88, 1.0)]
-# Out at sea: x, y, which way, the sail, and size. The wind is the same for all.
-SAILS = [(792, -52, 72, "a", 1.0), (872, 20, 48, "b", 1.1), (905, -138, 80, "a", 1.15), (1010, -30, 60, "b", 0.95), (985, 95, 55, "a", 1.0), (1090, -190, 66, "b", 1.2), (700, -190, 58, "a", 1.0),
-         (560, -270, 74, "b", 1.1), (430, -330, 62, "a", 1.2), (1120, 170, 70, "b", 1.0), (120, -300, 50, "a", 1.1), (-60, -240, 68, "b", 1.0), (-250, -330, 57, "a", 1.15), (-420, -150, 75, "b", 1.0)]
+# Out at sea: x, y, which way, the sail, and size. The wind is the same for all. From the promenade most are seen from their sides,
+# to the left of the pier and behind the huts.
+SAILS = [(588, -28, 138, "a", 1.1), (640, -95, 118, "b", 1.15), (548, -165, 146, "a", 1.2), (690, -150, 128, "b", 1.0), (615, -240, 112, "a", 1.2), (560, -330, 135, "b", 1.2), (780, -60, 140, "a", 1.1),
+         (850, -230, 122, "b", 1.2), (905, 70, 108, "a", 1.15), (980, 190, 124, "b", 1.1), (330, -260, 130, "a", 1.2), (120, -300, 115, "a", 1.1), (-60, -240, 142, "b", 1.0), (-250, -330, 126, "a", 1.15)]
 # The quay's own bollards, which lines go to: one each 24 m of x, half a stone behind the edge
 BOLLARD, EACH, EDGE = 12.0, 24.0, -37.55
 # Where a line leaves a ship: along it, across it, how high.
 CLEATS = {"schooner": [(10.6, 1.4, 2.95), (-11.4, 2.0, 2.7)], "tug": [(8.0, 1.5, 2.9), (-8.4, 1.8, 1.7)], "pilot": [(5.4, 0.8, 1.7), (-5.8, 1.7, 1.2)]}
+
+# How long the shapes of lines are, and how much they rise on the way from the bollard.
+LINES = {"line_down": (5, -0.7), "line_level": (5, 0.0), "line_up": (5, 0.7), "long_level": (12, 0.0), "long_up": (12, 0.9)}
 
 
 def row(land, name, x, y, z=0.0, turn=0.0, size=1.0):
@@ -29,14 +33,13 @@ def row(land, name, x, y, z=0.0, turn=0.0, size=1.0):
 
 
 def line(land, a, b):
-    """From a bollard to a ship. The shape is 5 m long."""
+    """From a bollard to a ship, with the shape that needs the least stretching."""
     way = np.subtract(b, a)
     long = np.hypot(*way[:2])
-    rise = 5 * way[2] / long
-    name = ("line_down", "line_level", "line_up")[int(np.clip(round(rise / 0.7), -1, 1)) + 1]
+    name, (own, rise) = min(LINES.items(), key=lambda one: abs(np.log(long / one[1][0])) + 0.5 * abs(one[1][1] * long / one[1][0] - way[2]))
     # What the shape doesn't rise is shared between both ends.
-    off = (way[2] - {"line_down": -0.7, "line_level": 0.0, "line_up": 0.7}[name] * long / 5) / 2
-    return row(land, name, a[0], a[1], a[2] + off, np.degrees(np.arctan2(way[1], way[0])), long / 5)
+    off = (way[2] - rise * long / own) / 2
+    return row(land, name, a[0], a[1], a[2] + off, np.degrees(np.arctan2(way[1], way[0])), long / own)
 
 
 def moored(land, name, x, y, turn, size):
@@ -49,8 +52,8 @@ def moored(land, name, x, y, turn, size):
         at = np.array([x + size * (ahead * cos - across * sin), y + size * (ahead * sin + across * cos), size * high])
         way = np.sign(at[0] - x)
         posts = BOLLARD + EACH * np.arange(-20, 20)
-        # Ahead of the bow and behind the stern, if there is one near.
-        there = posts[np.abs(posts - at[0] - way * 5).argmin()]
+        # The nearest, and rather ahead of the bow or behind the stern than beside the ship.
+        there = posts[np.abs(posts - at[0] - way * 2).argmin()]
         top = land.height([[there, EDGE - 0.6]])[0] + 0.16 + 0.20
         out.append(line(land, (there, EDGE, top), at))
     return out

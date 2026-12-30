@@ -14,8 +14,9 @@ pub(super) const STEP: f64 = 0.2;
 /// Whoever moves across the track goes on for so long, ever more slowly, in s.
 const DRIFTS: f64 = 1.0;
 /// Whoever brakes goes on with that for so long, in s. It was 1 s, and then the ones behind left the line, and 10 m/s, for
-/// each tap on the brakes.
+/// each tap on the brakes. For whoever is slower than `FIGHTS`, and may stop, it still is.
 const BRAKES: f64 = 0.35;
+const BRAKES_SLOW: f64 = 1.0;
 /// Whoever goes towards the line at a crawl, or by more than so many m across for each m along the road, comes back from
 /// beside the road. They go on with that for so long, in s, but not beyond the line.
 const STEEP: f64 = 0.3;
@@ -78,7 +79,8 @@ impl Future {
         };
         let mut future = Future { is_guess: true, wide, ..Future::standing(tick, sight.offset) };
         // Whoever slides does so until they stand.
-        let (slows, brakes) = if sight.slides { (sight.slows.max(SLIDES), f64::MAX) } else { (sight.slows, BRAKES) };
+        let usual = if sight.speed > FIGHTS { BRAKES } else { BRAKES_SLOW };
+        let (slows, brakes) = if sight.slides { (sight.slows.max(SLIDES), f64::MAX) } else { (sight.slows, usual) };
         // Others brake earlier than the best driver, whose `caps` are still high there.
         let stop = if slows > FOR_A_BEND { 0.5 * sight.speed * sight.speed / slows } else { 0.0 };
         let stops = (stop / circuit.spacing()) as usize;
@@ -373,11 +375,11 @@ impl Rival<'_> {
         self.future.bend > 0.0 && self.future.bend < 26.0 && soon_slow > 10.0 && self.speed - soon_slow <= 6.5
     }
 
-    /// Whether this is a person who races: they drive, the right way round, and don't slide. Nobody gives way to them: an
+    /// Whether this is a person who races: they drive, the right way round, don't slide, and aren't about to lap it. Nobody gives way to them: an
     /// opponent keeps to its own way as if they weren't there, and only heeds their back and their rear wheels. That goes for
     /// whoever stands on the brakes too. When it didn't, the ones behind took fright at each bend.
     pub(super) fn is_fought(&self) -> bool {
-        self.future.is_guess && !self.stands && self.wide <= 0.0 && self.speed > FIGHTS
+        self.future.is_guess && !self.stands && !self.laps && self.wide <= 0.0 && self.speed > FIGHTS
     }
 
     /// The most speed behind a person who races, in `time` s, when the car behind has made `made` m. `lost` is what

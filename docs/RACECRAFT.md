@@ -313,10 +313,10 @@ None of them went in. What makes the opponents harder to pass comes with the gri
 
 ### The aggressive prototype
 
-Built on 2026-12-30 on the branch `racecraft-aggressive`. The owner approved the second version below the same day. They wanted opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Among themselves, the opponents are as considerate as before.
+Built on 2026-12-30 on the branch `racecraft-aggressive`. The owner approved the second version below the same day. They wanted opponents who don't brake for a person, turn in, and may cause a crash. So a person who races gets no room as a present (`Rival::is_fought`). That is anybody at more than 8 m/s who drives the right way round and doesn't slide. Whoever laps an opponent still gets room. Among themselves the opponents still give each other room and brake for each other, but three things have changed: they dive past each other, don't defend against each other, and may close the door on one who isn't beside them yet.
 
 - **Beside a person it doesn't lift,** and turns in as if nobody were there.
-- **Behind a person it brakes only for their bumper,** as late as it can, and always pushes a little: it is at least 0.8 m/s quicker than they are.
+- **Behind a person it brakes only for their bumper,** as late as it can, and in the first version it always pushed a little.
 - **It thinks less ill of them.** A tap on the brakes counts for 0.35 s instead of 1 s, and somebody who brakes for a bend is taken to be nearly as quick there as one could be. Before, the ones behind left the line for a slower lane at each bend.
 - **A seventh way, the dive:** the inside of a bend that needs hard braking, and the whole road out of it. Close behind somebody it dives before the brakes, and then it goes through with it up to the slowest place. Close ahead of a person it takes the same way to keep the door shut.
 
@@ -351,7 +351,9 @@ Tried and dropped: reckoning that a person on the brakes goes on with that for 0
 
 **What the owner allowed for the merge,** on 2026-12-30: the stranger of `races limits` may be hit from behind 6 times a race, and at up to 10 m/s. Between opponents all limits stay. The 15 tests now ask for the new driving: no room for a person who races, but still for whoever slides, crawls or stands. Of two opponents on the oval, the quicker one has two laps to get past instead of one, since in about a third of the races it needs the second.
 
-**Still open, before the next release:** `rude`, `strangers` and the 1 contact a race of `limits` break in the full `tools/check_races`. The owner decides on them then, with the numbers of every car on every track. The GT3 on the Möwenkai still hits a person hard from behind, nearly twice a race.
+They changed for opponents too where the driving did: closing the door on one 9 m behind is no longer dear, only on one 4.5 m behind, and they don't defend against each other.
+
+**Still open, before the next release:** `rude` (whoever brakes, and in "Stands" whoever is about to stop, 4 of 8 trials each), `strangers` and the 1 contact a race of `limits` break in the full `tools/check_races`. The owner decides on them then, with the numbers of every car on every track. The GT3 on the Möwenkai still hits a person hard from behind, nearly twice a race.
 
 ### What the inside costs
 

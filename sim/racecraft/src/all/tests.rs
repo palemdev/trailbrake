@@ -453,7 +453,7 @@ fn guesses() {
     let speed = |step: usize| (braking.way[step + 1] - braking.way[step]) / STEP;
     assert!((0..2).all(|step| (speed(step) - 23.0 + 2.0 * step as f64).abs() < 1e-6) && speed(2) > speed(1));
     assert!(speed(15) > 18.0 && braking.way.windows(2).all(|two| two[1] >= two[0]));
-    let stops = guess(&Sight { slows: 10.0, speed: 3.0, ..moving });
+    let stops = guess(&Sight { slows: 10.0, speed: 6.0, ..moving });
     assert!(stops.at(5.0).2 == 0.0);
     // So does a move across the track, but not off it.
     let aside = guess(&Sight { aside: 2.0, ..moving });

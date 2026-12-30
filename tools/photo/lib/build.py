@@ -24,20 +24,21 @@ sys.dont_write_bytecode = True
 import numpy as np
 
 from lib import files
-from lib.files import GROUND, OWN, SIDE, Wrong
+from lib.files import GROUND, OWN, REPLACED, SIDE, Wrong
 
 # What a track's land.py may say, if it says nothing else.
 SCANS_OF_GROUND = ("leafy_grass", "forest_floor", "gravel_floor", "asphalt_track")
 # Of each kit and each track so many results stay, and none that somebody used in the last hour.
 KEPT = 6
-# What the kits may bring in place of the track's own, and its number in plants.places. The group of the same name brings people and
-# stands. Of the others counts what is placed of the shapes that STANDS_IN of a places file names.
-REPLACED = {"people": 1, "rails": 2, "stands": 4, "tyres": 8, "fences": 16}
+# Of what kits may bring in place of the track's own, the group of the same name brings these. Of the others counts what is placed of the
+# shapes that STANDS_IN of a places file names.
 BY_GROUP = ("people", "stands")
 # This build has its threads from simrun already. What it starts must not queue for more: it would hold its own while it waits, and
 # enough such builds would wait for each other for ever.
 THREADS = max(1, int(os.environ.get("SIMRUN_THREADS", 2)))
 KITS_AT_ONCE = threading.Semaphore(max(1, THREADS // 2))
+# What stands in for these is judged by the track's own ones alone.
+BARRIERS = ("rails", "tyres", "fences")
 begun = time.time()
 
 
@@ -252,7 +253,7 @@ def rows_of(land, check, group, module):
             raise Wrong(f"STANDS_IN: there is no shape {name}")
         stands_in |= dict.fromkeys(kinds, own)
     brings = {own for kind, own in stands_in.items() if own in REPLACED and (rows[:, 0] == kind).any()}
-    return rows, check.wrong(rows, stands_in), brings | ({group} & set(BY_GROUP) if len(rows) else set())
+    return rows, check.wrong(rows, {kind: own for kind, own in stands_in.items() if own in land.own or own in BARRIERS}), brings | ({group} & set(BY_GROUP) if len(rows) else set())
 
 
 # A process for each group, which has all of the land and the kits from the one that started it.

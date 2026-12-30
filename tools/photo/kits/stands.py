@@ -16,15 +16,17 @@ import numpy as np
 from lib.shapes import coded, shape, together
 
 STAIR, BLOCKS, IN_BLOCK, SEAT = 1.3, 4, 8, 0.42
+# The lap of the Rabenkamm is 4798.2 m long, so its stands before and after the start line are two, 5.5 m from each other.
 # Name: distance where it begins, how long it is, side, how far its front is from the middle of the road, depth, height.
 STANDS = {
-    "rabenkamm": {"start": (4464.7, 439.973, -1, 21, 16, 11), "talsohle": (2124.5, 161.3, -1, 22, 12, 8), "kessel": (3889.6, 101.4, 1, 38, 14, 9)},
+    "rabenkamm": {"start": (4464.7, 328.0, -1, 21, 16, 11), "line": (0, 112, -1, 21, 16, 11), "talsohle": (2124.5, 161.3, -1, 22, 12, 8), "kessel": (3889.6, 101.4, 1, 38, 14, 9)},
     "moewenkai": {"promenade": (3123.9, 140.0, 1, 14, 12, 8)},
 }
 # How each unit lies: its length at the front, how its two ends are turned away from it in rad, and how much it rises, from its
 # left end to its right one as seen from the track. `lies` finds them, and `place_all` refuses to build if they are others.
 LIES = {
-    "start": [(19.129, 0, 0, 0.0), (19.129, 0, 0, -0.06), (19.129, 0, 0, -0.12)],
+    "start": [(19.294, 0, 0, 0.0), (19.294, 0, 0, -0.06), (19.294, 0, 0, -0.12)],
+    "line": [(18.667, 0, 0, -0.04), (18.667, 0, 0, -0.12)],
     "talsohle": [(17.922, 0, 0, 0.053), (17.798, -0.0044, 0.0013, -0.042), (17.293, -0.0164, 0.0122, -0.119), (16.759, -0.0285, 0.0242, -0.180),
                  (16.226, -0.0407, 0.0362, -0.225), (15.843, -0.0472, 0.0471, -0.268)],
     "kessel": [(21.552, 0.0115, -0.0222, -0.567), (24.077, 0.0462, -0.0542, -0.487), (24.735, 0.0594, -0.0584, -0.446), (22.945, 0.0403, -0.0301, -0.408), (20.632, 0.0077, -0.0017, -0.318)],

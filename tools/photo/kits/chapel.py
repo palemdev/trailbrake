@@ -8,7 +8,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.geometry import delaunay_2d_cdt
 
-from lib.files import GRAVEL
+from lib.files import AS_IT_IS, GRAVEL
 from lib.shapes import shape, together, unit
 from lib.solids import FOOT, Solids
 
@@ -122,8 +122,9 @@ class Chapel(Solids):
         s, c = k.surface, k.colour
         self.plaster, self.stone, self.rubble, self.slate = s("plaster_worn"), s("stone_blocks"), s("stone_rubble"), s("tiles_slate")
         self.tiles, self.wood, self.iron, self.glass, self.granite = s("tiles_flat"), s("planks_grey"), s("steel_painted"), s("glass"), s("stone_granite")
-        self.zinc = s("roof_metal")
-        self.white, self.sandstone = np.array(c("paint_chalk", 0.86)), np.array(c("sandstone", 0.95))
+        # Stones of one piece need a surface without joints, and wood that lies one whose grain lies.
+        self.zinc, self.whole_stone, self.lying, self.soil = s("roof_metal"), s("concrete_stained"), s("boards_level"), s("plaster_rough")
+        self.white, self.sandstone = np.array(c("paint_chalk", 0.80)), np.array(c("sandstone", 0.95))
         self.lime, self.grey, self.dry = np.array(c("limestone", 0.82)), np.array(c("granite", 0.85)), np.array(c("vineyard_stone"))
         self.black, self.oak, self.old = np.array(c("iron")), np.array(c("door_brown")), np.array(c("planks_grey"))
         self.algae, self.moss, self.lead = np.array(c("algae")), np.array(c("moss")), np.array(c("zinc", 0.7))
@@ -154,9 +155,9 @@ class Chapel(Solids):
                 share = np.where(below >= -0.05, np.exp(-np.maximum(below, 0) / 1.5), 0) * np.clip(1.25 - np.abs(uv[:, 0] - at) / (half + 0.15), 0, 1)
                 colour = self.mixed(colour, self.white * (0.50, 0.48, 0.42), share * 0.62)
             damp = np.clip(1 - (uv[:, 1] - foot) / (0.95 + 0.55 * fine), 0, 1)
-            colour = self.mixed(colour, (0.23, 0.215, 0.155), 0.62 * damp)
+            colour = self.mixed(colour, np.array((0.23, 0.215, 0.155)) / AS_IT_IS, 0.62 * damp)
             # Where a patch has come off, the older and browner coat shows.
-            return self.mixed(colour, (0.36, 0.31, 0.235), 0.75 * (self.noise(place, 1.7, 2) - 0.86) / 0.1)
+            return self.mixed(colour, np.array((0.36, 0.31, 0.235)) / AS_IT_IS, 0.75 * (self.noise(place, 1.7, 2) - 0.86) / 0.1)
         return paint
 
     def spotted(self, colour, other, much=0.3, size=1.2, shade=0.12):
@@ -204,7 +205,7 @@ class Chapel(Solids):
     def on(self, place, uv, normal, sees, colour, sheet, t):
         uv = np.asarray(uv, float) * (1, -1) / self.k.wide(sheet)
         uv = uv - np.floor(uv.min(0))
-        return shape(place, np.clip(uv, 0, 15.9), normal, np.asarray(sees, float).reshape(-1, 1) if np.ndim(sees) else sees, np.clip(colour, 0, 1), sheet, 1, t)
+        return shape(place, np.clip(uv, 0, 15.9), normal, np.asarray(sees, float).reshape(-1, 1) if np.ndim(sees) else sees, np.maximum(colour, 0), sheet, 1, t)
 
     def quads(self, a, b, sheet, colour, sees=0.85, closed=True, vary=0.0):
         """Between two lines of as many points: `b` is on the left of the way along `a` as seen from outside."""
@@ -406,7 +407,7 @@ class Chapel(Solids):
         rings = [np.column_stack([r * np.cos(q), middle + r * np.sin(q), np.full(count, z)]) for r, z in curve]
         for a, b in zip(rings[:-1], rings[1:]):
             out += self.quads(a, b, self.iron, bronze, 0.6)
-        out += self.box((-2.5, 2.5), (middle - 0.13, middle + 0.13), (14.4, 14.75), self.wood, self.old * 0.6, sees=0.5)
+        out += self.box((-2.5, 2.5), (middle - 0.13, middle + 0.13), (14.4, 14.75), self.lying, self.old * 0.6, sees=0.5)
         if detail == 0:
             out += self.beam((0, middle, 14.3), (0, middle, 14.45), 0.2, self.iron, self.black)
             out += self.beam((0, middle, 12.95), (0, middle, 13.5), 0.1, self.iron, self.black)
@@ -441,7 +442,7 @@ class Chapel(Solids):
 
     def ball(self, middle, r, count, sheet, colour):
         q, out = np.arange(count) / count * 2 * np.pi, []
-        rows = np.linspace(-1.35, 1.35, max(3, count // 2 + 1))
+        rows = np.linspace(-1.5, 1.5, max(4, count // 2 + 1))
         rings = [np.column_stack([r * np.cos(e) * np.cos(q), r * np.cos(e) * np.sin(q), np.full(count, r * np.sin(e))]) + middle for e in rows]
         for a, b in zip(rings[:-1], rings[1:]):
             out += self.quads(a, b, sheet, colour, 0.9)
@@ -527,13 +528,16 @@ class Chapel(Solids):
         return together(out)
 
     def strip(self, a, b, n, sheet, paint, length, sees):
-        count = len(a)
-        p, normals = np.concatenate([a, b]), np.concatenate([n, n])
-        t = np.array([w for i in range(count - 1) for w in ([i, i + 1, count + i + 1], [i, count + i + 1, count + i])])
-        if np.cross(p[t[0, 1]] - p[t[0, 0]], p[t[0, 2]] - p[t[0, 0]]) @ n[0] < 0:
-            t = t[:, ::-1]
-        uv = np.column_stack([np.concatenate([length, length]) % 24, p[:, 2]])
-        return self.on(p, uv, normals, np.repeat(sees, count), paint(p, uv), sheet, t)
+        """Each piece looks one way, since the game lays the sheet on a wall by that."""
+        i = np.arange(len(a) - 1)
+        p = np.stack([a[i], a[i + 1], b[i + 1], b[i]], 1)
+        flat = unit(np.cross(p[:, 2] - p[:, 0], p[:, 3] - p[:, 1]))
+        turned = (flat * n[i]).sum(1) < 0
+        flat[turned] *= -1
+        t = i[:, None, None] * 4 + np.where(turned[:, None, None], [[0, 2, 1], [0, 3, 2]], [[0, 1, 2], [0, 2, 3]])
+        p = p.reshape(-1, 3)
+        uv = np.column_stack([np.stack([length[i], length[i + 1], length[i + 1], length[i]], 1).ravel() % 24, p[:, 2]])
+        return self.on(p, uv, np.repeat(flat, 4, 0), np.tile([sees[0], sees[0], sees[1], sees[1]], len(i)), paint(p, uv), sheet, t.reshape(-1, 3))
 
     def gate(self, detail):
         out, (a, b) = [], np.array(GATE)
@@ -542,7 +546,7 @@ class Chapel(Solids):
             x, y, colour = (left - 0.33, left + 0.33), (-front - 0.33, -front + 0.33), self.sandstone * self.k.rng.uniform(0.85, 1.0)
             out += self.box(x, y, (z - 0.8, z + 1.85), self.stone, colour, top=False, sees=0.8)
             out += self.box((x[0] - 0.08, x[1] + 0.08), (y[0] - 0.08, y[1] + 0.08), (z + 1.85, z + 2.0), self.stone, colour * 0.9, sees=0.9)
-            out += self.ball((left, -front, z + 2.22), 0.24, (12, 8, 5)[detail], self.stone, colour * 0.92)
+            out += self.ball((left, -front, z + 2.22), 0.24, (12, 10, 6)[detail], self.stone, colour * 0.92)
         # Two leaves of iron. The left one stands open.
         z = float(land(*((a + b) / 2))) + 0.12
         for hinge, turn, sign in ((GATE[0], 0.0, 1), (GATE[1], -1.15, -1)):
@@ -592,14 +596,14 @@ class Chapel(Solids):
         n = np.cross(a[1] - a[0], b[1] - a[0])
         return n @ (a[0] + a[1] - 2 * a.mean(0)) > 0
 
-    def letters(self, y, z, wide, rows):
+    def letters(self, y, z, wide, rows, colour):
         """What the rain has left of an inscription: shallow lines."""
         out = []
         for i in range(rows):
             x = -wide / 2 * self.k.rng.uniform(0.7, 1)
             while x < wide / 2 - 0.05:
                 w = self.k.rng.uniform(0.04, 0.12)
-                out += self.box((x, x + w), (y - 0.004, y), (z - 0.075 * i, z - 0.075 * i + 0.03), self.granite, self.grey * 0.45, top=False, sees=0.6)[:1]
+                out += self.box((x, x + w), (y - 0.004, y), (z - 0.075 * i, z - 0.075 * i + 0.03), self.whole_stone, colour, top=False, sees=0.6)[:1]
                 x += w + 0.035
         return out
 
@@ -607,29 +611,29 @@ class Chapel(Solids):
         """What lies before a stone: a kerb round a bed of earth."""
         out = []
         for x, y in (((-0.45, -0.37), (-1.9, 0)), ((0.37, 0.45), (-1.9, 0)), ((-0.37, 0.37), (-1.9, -1.8))):
-            out += self.box(x, y, (FOOT, 0.13), self.granite, colour, sees=0.8)
-        return out + [self.face([(-0.37, -1.8, 0.08), (0.37, -1.8, 0.08), (0.37, 0, 0.08), (-0.37, 0, 0.08)], self.k.surface("bark"), self.k.colour("earth", 0.8), sees=0.75)]
+            out += self.box(x, y, (FOOT, 0.13), self.whole_stone, colour, sees=0.8)
+        return out + [self.face([(-0.37, -1.8, 0.08), (0.37, -1.8, 0.08), (0.37, 0, 0.08), (-0.37, 0, 0.08)], self.soil, self.k.colour("earth", 0.8), sees=0.75)]
 
     def grave_round(self, detail):
         paint, ring = self.spotted(self.grey, self.moss, 0.6, 0.6), arch(-0.6, 0.34, 1.35, (10, 5, 3)[detail])
-        return together(self.slab(ring, 0.16, self.granite, paint, detail) + self.plot(detail, self.grey * 0.8) + (self.letters(-0.081, 0.72, 0.46, 4) if detail == 0 else []))
+        return together(self.slab(ring, 0.16, self.whole_stone, paint, detail) + self.plot(detail, self.grey * 0.8) + (self.letters(-0.081, 0.72, 0.46, 4, self.grey * 0.72) if detail == 0 else []))
 
     def grave_cross(self, detail):
         """A cross of sandstone on a block."""
         paint = self.spotted(self.sandstone * 0.85, self.algae, 0.7, 0.5)
         ring = [(-0.09, 0.45), (0.09, 0.45), (0.09, 0.95), (0.32, 0.95), (0.32, 1.13), (0.09, 1.13), (0.09, 1.45), (-0.09, 1.45), (-0.09, 1.13), (-0.32, 1.13), (-0.32, 0.95), (-0.09, 0.95)]
-        out = self.slab(ring, 0.14, self.stone, paint, detail) + self.box((-0.3, 0.3), (-0.2, 0.2), (FOOT, 0.46), self.stone, self.sandstone * 0.75, sees=0.8)
-        return together(out + self.plot(detail, self.sandstone * 0.7) + (self.letters(-0.201, 0.33, 0.4, 3) if detail == 0 else []))
+        out = self.slab(ring, 0.14, self.whole_stone, paint, detail) + self.box((-0.3, 0.3), (-0.2, 0.2), (FOOT, 0.46), self.whole_stone, self.sandstone * 0.75, sees=0.8)
+        return together(out + self.plot(detail, self.sandstone * 0.7) + (self.letters(-0.201, 0.33, 0.4, 3, self.sandstone * 0.75 * 0.72) if detail == 0 else []))
 
     def grave_gable(self, detail):
         paint = self.spotted(self.lime * 0.85, self.moss, 0.6, 0.6)
         ring = [(-0.38, -0.6), (0.38, -0.6), (0.38, 0.92), (0.44, 0.92), (0.44, 1.0), (0, 1.26), (-0.44, 1.0), (-0.44, 0.92), (-0.38, 0.92)]
-        return together(self.slab(ring, 0.18, self.stone, paint, detail) + (self.letters(-0.091, 0.78, 0.5, 5) if detail == 0 else []))
+        return together(self.slab(ring, 0.18, self.whole_stone, paint, detail) + (self.letters(-0.091, 0.78, 0.5, 5, self.lime * 0.85 * 0.72) if detail == 0 else []))
 
     def grave_iron(self, detail):
         """A cross of wrought iron in a rough stone, as smiths made them."""
         rust = np.array(self.k.colour("rust_dark"))
-        out = self.box((-0.24, 0.24), (-0.18, 0.18), (FOOT, 0.3), self.granite, self.grey * 0.85, sees=0.8)
+        out = self.box((-0.24, 0.24), (-0.18, 0.18), (FOOT, 0.3), self.whole_stone, self.grey * 0.85, sees=0.8)
         thick = 0.05 if detail == 0 else 0.07
         out += self.beam((0, 0, 0.28), (0, 0, 1.55), thick, self.iron, rust) + self.beam((-0.36, 0, 1.15), (0.36, 0, 1.15), thick, self.iron, rust)
         if detail == 0:
@@ -646,27 +650,27 @@ class Chapel(Solids):
         """A wayside cross of sandstone, 3.1 m high, on three steps."""
         paint, out = self.spotted(self.sandstone * 0.92, self.algae, 0.65, 0.8), []
         for half, z in ((0.75, (FOOT, 0.18)), (0.55, (0.18, 0.38)), (0.32, (0.38, 1.15)), (0.39, (1.15, 1.27))):
-            out += self.box((-half, half), (-half, half), z, self.stone, self.sandstone * self.k.rng.uniform(0.76, 0.92), sees=0.82)
+            out += self.box((-half, half), (-half, half), z, self.whole_stone, self.sandstone * self.k.rng.uniform(0.76, 0.92), sees=0.82)
         w, arm = 0.12, 0.55
         ring = [(-w, 1.25), (w, 1.25), (w, 2.35), (arm, 2.35), (arm, 2.59), (w, 2.59), (w, 3.1), (-w, 3.1), (-w, 2.59), (-arm, 2.59), (-arm, 2.35), (-w, 2.35)]
-        out += self.slab(ring, 0.22, self.stone, paint, detail)
+        out += self.slab(ring, 0.22, self.whole_stone, paint, detail)
         if detail == 0:
             niche = Wall((0, -0.325, 0), (1, 0, 0))
-            out += self.flat(niche, arch(0.55, 0.15, 0.25, 8), self.stone, self.sandstone * 0.4, 9, sees=0.4)
+            out += self.flat(niche, arch(0.55, 0.15, 0.25, 8), self.whole_stone, self.sandstone * 0.4, 9, sees=0.4)
         return together(out)
 
     def bench(self, detail):
         """Of thick old oak on two stones, with a back."""
         out, wood = [], self.old * 0.95
         for x in (-0.75, 0.75):
-            out += self.box((x - 0.14, x + 0.14), (-0.2, 0.22), (FOOT, 0.40), self.granite, self.grey * 0.85, sees=0.7)
+            out += self.box((x - 0.14, x + 0.14), (-0.2, 0.22), (FOOT, 0.40), self.whole_stone, self.grey * 0.85, sees=0.7)
             out += self.beam((x, 0.24, 0.1), (x, 0.36, 0.92), 0.07, self.iron, self.black)
         for y in (-0.15, 0.02, 0.19) if detail == 0 else (0.02,):
             half = 0.075 if detail == 0 else 0.245
-            out += self.box((-1.05, 1.05), (y - half, y + half), (0.40, 0.46), self.wood, wood * self.k.rng.uniform(0.88, 1.08), sees=0.9)
+            out += self.box((-1.05, 1.05), (y - half, y + half), (0.40, 0.46), self.lying, wood * self.k.rng.uniform(0.88, 1.08), sees=0.9)
         for z in (0.62, 0.8) if detail == 0 else (0.71,):
             half, y = (0.07 if detail == 0 else 0.16), 0.24 + 0.146 * (z - 0.1)
-            out += self.box((-1.05, 1.05), (y - 0.055, y - 0.02), (z - half, z + half), self.wood, wood, sees=0.85)
+            out += self.box((-1.05, 1.05), (y - 0.055, y - 0.02), (z - half, z + half), self.lying, wood, sees=0.85)
         return together(out)
 
 

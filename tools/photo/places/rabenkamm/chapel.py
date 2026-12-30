@@ -9,13 +9,19 @@ from lib.files import Wrong
 KITS = ("chapel",)
 STANDS_IN = {"chapel/chapel": "chapel"}
 
-# m before the chapel's foot and to its left, which grave, and how many degrees it has sunk aside.
-GRAVES = [(front + dx, left, kind, turn) for left, row in (
-    (-9.2, [(2.5, 0.1, "round", 3), (-0.2, 0, "gable", -4), (-3.0, -0.1, "cross", 2), (-6.1, 0.1, "iron", 5), (-9.0, 0, "round", -3), (-11.9, 0.1, "gable", 4), (-15.0, 0, "cross", -5), (-20.6, -0.1, "round", 6)]),
-    (-12.3, [(0.6, 0, "cross", -6), (-2.2, 0.1, "iron", 3), (-5.0, 0, "round", 4), (-8.1, -0.1, "gable", -2), (-10.8, 0, "cross", 5), (-13.8, 0.1, "round", -7), (-17.0, 0, "iron", 2)]),
-    (9.0, [(1.0, 0, "round", 5), (-2.1, 0.1, "gable", -4), (-5.2, 0, "iron", 4), (-8.0, 0, "cross", 3), (-11.2, 0.1, "round", -5)]),
-    (12.0, [(3.0, 0, "cross", 4), (-0.4, 0.1, "round", -3), (-3.6, 0, "gable", 6), (-6.8, 0, "iron", -5)]),
-) for front, dx, kind, turn in row]
+# m before the chapel's foot and to its left, which grave, and how many degrees it has sunk aside. The rows go across the slope, each
+# moved aside against the last one: seen from the start straight, graves behind each other would look like a column.
+GRAVES = [
+    (1.4, -8.6, "round", 3), (0.9, -11.9, "cross", -6),
+    (-2.2, -7.7, "gable", -4), (-2.6, -9.9, "iron", 3), (-2.0, -13.3, "round", 5),
+    (-6.3, -8.9, "cross", 2), (-6.0, -11.1, "round", -3), (-6.6, -12.7, "gable", 6),
+    (-10.4, -7.9, "round", -5), (-10.0, -10.4, "gable", 4), (-10.7, -13.6, "iron", -2),
+    (-14.6, -9.4, "iron", 5), (-14.1, -12.1, "cross", -5),
+    (-18.9, -8.3, "round", 6), (-18.4, -11.5, "gable", -3), (-18.7, -14.0, "cross", 4),
+    (1.8, 9.4, "cross", 4), (1.2, 12.6, "round", -3),
+    (-2.4, 8.3, "gable", -4), (-2.9, 10.8, "iron", 5),
+    (-6.4, 9.7, "round", 5), (-6.9, 12.2, "gable", 6), (-10.6, 8.7, "cross", 3),
+]
 
 
 def frame(land):

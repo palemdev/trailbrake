@@ -28,6 +28,7 @@ content                                          what the program reads from fil
 roadline                                         the racing line on the road
 weekend                                          the rules of a race weekend
 coach                                            what the game and the player's AI agent write for each other
+chart                                            curves, bars, large numbers and tables on a board, as plain data
 agent                                            the program that the player's AI agent starts, beside the game and not in it
 laps                                             which laps count, the ghost and the gap
 session                                          runs input and sim on a thread
@@ -62,6 +63,7 @@ Each group knows only what is below it.
 - **The player's AI agent** starts `agent`, which speaks MCP by `agent/mcp`. It meets the game only through files, by `game/coach`, `game/laps/head` and `sim/trace`. It has no simulation, and `tools/check_packages.py` refuses code in it that connects, starts, changes or deletes anything. [PRACTICE-AGENT.md](PRACTICE-AGENT.md) has the plan.
 - **`content/tracks/NAME.corners`** has the corners for that agent, and the loading screen counts them. `tools/track/track.py` writes it with the track.
 - **`types` and `math` are below everything,** so each change to a signature there proves every crate again. Only the orchestrator changes `types`.
+- **Pages by the player's agent** come as plans with `[page]`, whose form is `game/coach/src/all/page.rs`. The agent's program has taken the curves out of the drives already, so the game looks for nothing. `game/pages` turns a page into a `chart::Board`, and `game/chart` lays that out and draws it. A new kind of block needs all three, and `agent/src/pages.rs` for the agent. [COACH-PAGES.md](COACH-PAGES.md) has the plan.
 - **The first drive** of a new player is `game/firstdrive`: which part comes, when it is over, and every word on the display. `game/src/game/first.rs` asks the computer for the starts and follows the car, and `game/pages` has its pages. New is whoever has no laps, no recordings and no settings that say they have driven. After a change to its places or speeds, or to the roadster, run `game/check.sh first`, which makes each of its starts. `tools/install-test --new-player WORDS` adds an entry that starts with an empty folder each time.
 - **The program `game` holds only what needs the backend or `Game`.** All else goes into a package below, such as `game/telling` or `game/pages`, and so does whatever has a test. A test in `game/src`, or anything else for tests alone, would make each build prove the whole program twice. `tools/check_packages.py` refuses it, and also more than 10,000 lines there. [SPLIT-GAME.md](SPLIT-GAME.md) says why.
 - **A new page** is a file in `game/src/screens/`, whose parent `screens.rs` says how to add it. Which pages are open, and whether the car waits for them, is `game/pages`. `menu` turns its plain data into rectangles and presses into answers.

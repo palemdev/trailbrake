@@ -1,4 +1,5 @@
 use super::*;
+use super::page::{shown, Block, Tone};
 use car_file::{Setup, Value};
 use tb_types::Weather;
 
@@ -130,11 +131,145 @@ fn a_wrong_plan_is_refused_with_its_reason() {
     assert!(Plan::read(&format!("{LEAST}{many}")).is_err());
 }
 
+/// One of each block.
+const PAGE: &str = "
+[practice]
+version = 1
+track = falkenbruch
+car = gt3
+
+[page]
+title = Kanzel: brake later
+
+[block 1]
+kind = numbers
+value_1 = 28 m
+label_1 = too early
+tone_1 = bad
+value_2 = 0.31 s
+label_2 = lost
+detail_2 = of 0.33 s
+tone_2 = quiet
+
+[block 2]
+kind = chart
+title = Speed
+length = 400
+drive_1 = Attempt 12, 9.84 s
+tone_1 = you
+drive_2 = The computer, 9.53 s
+tone_2 = other
+lane_1 = Speed, km/h
+reach_1_1 = 0, 400
+curve_1_1 = 196.5, 88, 180
+reach_1_2 = 10, 390
+curve_1_2 = 197, 97
+corner_1 = Kanzel
+from_to_1 = -20, 170
+mark_1 = Brake here
+place_1 = 88
+
+[block 3]
+kind = bars
+label_1 = Kanzel
+value_1 = -0.31
+text_1 = -0.31 s
+tone_1 = good
+
+[block 4]
+kind = table
+columns = 2
+rows = 2
+column_2 = Time
+cell_1_1 = 9
+cell_1_2 = 9.91 s
+cell_2_1 = 10
+
+[block 5]
+kind = text
+text_1 = One hard push.
+text_2 = Then let go.
+";
+
+#[test]
+fn a_page_is_read_and_written() {
+    let plan = Plan::read(PAGE).unwrap();
+    let page = plan.page.as_ref().unwrap();
+    assert!(plan.exercises.is_empty() && plan.message.is_none() && page.title == "Kanzel: brake later");
+    let [Block::Numbers(numbers), Block::Chart(chart), Block::Bars { rows: bars, .. }, Block::Table { columns, rows, .. }, Block::Text { title, text }] = &page.blocks[..] else { panic!() };
+    assert!(numbers[0].detail.is_empty() && numbers[1].detail == "of 0.33 s" && numbers[1].tone == Tone::Quiet);
+    assert!(chart.lanes.len() == 1 && chart.lanes[0].curves[1].values == [197.0, 97.0] && chart.lanes[0].curves[1].from == 10.0);
+    assert!(chart.spans[0].from == -20.0 && chart.marks[0].place == 88.0 && chart.drives[1].tone == Tone::Other);
+    assert!(bars[0].value == -0.31 && columns == &["", "Time"] && rows[1] == ["10", ""] && title.is_empty() && text == "One hard push.\nThen let go.");
+    assert!(Plan::read(&plan.text()).unwrap() == plan);
+}
+
+#[test]
+fn a_wrong_page_is_refused_with_its_block() {
+    let (long, longer) = ("x".repeat(61), "y".repeat(601));
+    let many: String = (1..=301).map(|i| format!("{i}, ")).collect();
+    let changes = [
+        ("title = Kanzel: brake later", "", "[page] lacks `title`"),
+        ("title = Kanzel: brake later", &format!("title = {long}"), "in [page], `title` has 61 characters, and 60 have room"),
+        ("text_1 = One hard push.", &format!("text_1 = {longer}"), "in [block 5], `text_1` has 601 characters"),
+        ("text_1 = One hard push.", &format!("text_1 = {}", "y".repeat(590)), "`text_2` makes 603 characters together"),
+        ("text_1 = One hard push.\ntext_2 = Then let go.", "", "there is no `text_1`"),
+        ("text_2 = Then let go.", "text_3 = Then let go.", "text_3"),
+        ("text_1 = One hard push.", "text_1 = One \u{1f600} push.", "which the game's letters lack"),
+        ("kind = text", "kind = film", "kind"),
+        ("[block 5]", "[block 6]", "block 6"),
+        ("tone_2 = quiet", "tone_2 = pink", "tone_2"),
+        ("value_2 = 0.31 s", "value_3 = 0.31 s", "value_3"),
+        ("length = 400", "length = 0", "in [block 2], `length` has to be from 1"),
+        ("curve_1_2 = 197, 97", "curve_1_2 = 197", "needs 2 to 300 numbers, found 1"),
+        ("curve_1_2 = 197, 97", &format!("curve_1_2 = {many}1"), "needs 2 to 300 numbers, found 302"),
+        ("curve_1_2 = 197, 97", "curve_1_2 = 197, inf", "curve_1_2"),
+        ("curve_1_2 = 197, 97", "curve_1_3 = 197, 97", "1_"),
+        ("reach_1_2 = 10, 390", "reach_1_2 = 390, 10", "needs where it begins and where it ends"),
+        ("lane_1 = Speed, km/h", "", "there is no `lane_1`"),
+        ("rows = 2", "rows = 13", "in [block 4], `rows`"),
+        ("columns = 2", "columns = 7", "in [block 4], `columns`"),
+        ("columns = 2", "columns = 1", "column_2"),
+        ("cell_1_1 = 9", &format!("cell_1_1 = {long}{long}"), "characters together"),
+        ("track = falkenbruch\ncar = gt3", "track = a\ncar = b\nmessage = Hello", "comes alone"),
+    ];
+    for (old, new, reason) in changes {
+        assert!(PAGE.contains(old), "{old}");
+        let error = Plan::read(&PAGE.replacen(old, new, 1)).expect_err(new);
+        assert!(error.message.contains(reason), "{new}: {error}");
+    }
+    assert!(Plan::read("[practice]\nversion = 1\ntrack = a\ncar = b\n[page]\ntitle = a\n").unwrap_err().message.contains("no [block 1]"));
+}
+
+#[test]
+fn signs_that_the_letters_lack_become_others() {
+    assert_eq!(shown("Kanzel → Heimkehr … 12° – “late”").unwrap(), "Kanzel -> Heimkehr ... 12 deg - \"late\"");
+    assert_eq!(shown("Köhlerkehre").unwrap(), "Köhlerkehre");
+    assert_eq!(shown("a\u{1f600}"), Err('\u{1f600}'));
+    // Also in a page of a program that leaves that to the game. What takes more signs has to fit as well.
+    let titled = |title: &str| Plan::read(&PAGE.replacen("title = Kanzel: brake later", &format!("title = {title}"), 1)).map(|plan| plan.page.unwrap().title);
+    assert_eq!(titled("„Kehre“ → 30° …").unwrap(), "\"Kehre\" -> 30 deg ...");
+    assert!(titled(&"…".repeat(21)).unwrap_err().message.contains("has 63 characters, and 60 have room"));
+}
+
+#[test]
+fn the_last_pages_stay() {
+    let page = Plan::read(PAGE).unwrap().page.unwrap();
+    let mut shelf = Shelf::default();
+    for i in 1..=MOST_PAGES + 2 {
+        let gone: Vec<String> = shelf.put(&format!("plan-{i}"), page.clone(), 1).into_iter().map(|kept| kept.plan).collect();
+        assert!(if i > MOST_PAGES { gone == [format!("plan-{}", i - MOST_PAGES)] } else { gone.is_empty() });
+    }
+    let numbers: Vec<u32> = shelf.pages().map(|kept| kept.number).collect();
+    assert!(numbers.len() == MOST_PAGES && numbers[0] == MOST_PAGES as u32 + 2 && shelf.page(2).is_none() && shelf.page(3).is_some());
+    assert!(shelf.read(5).is_some_and(|kept| kept.plan == "plan-5") && shelf.read(5).is_none() && shelf.read(1).is_none());
+}
+
 /// Every text up to each byte, and with each byte changed.
 #[test]
 fn damaged_files_never_panic() {
-    let (plan, report, now) = (Plan::read(WHOLE).unwrap().text(), report().text(), now().text());
-    for text in [&plan, &report, &now] {
+    let (plan, page, report, now) = (Plan::read(WHOLE).unwrap().text(), Plan::read(PAGE).unwrap().text(), report().text(), now().text());
+    for text in [&plan, &page, &report, &now] {
         for at in 0..text.len() {
             for sign in [b'9', b'-', b'=', b'\n', b'['] {
                 let mut bytes = text.clone().into_bytes();
@@ -213,7 +348,7 @@ fn now() -> Now {
         program: String::from("Trailbrake 1.2"),
         track: String::from("falkenbruch"),
         car: String::from("roadster"),
-        weather: Weather::Damp,
+        weather: Weather::Damp, is_mph: true,
         is_agent_on: true,
         running: Some((String::from("2026-12-28-141502z-4711"), 1)),
     }

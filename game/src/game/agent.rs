@@ -6,7 +6,8 @@ use crate::practice::{self, About, Them};
 
 use crate::say;
 use crate::starts::{Ground, Usual};
-use coach::{Course, Now, Within};
+use coach::{Course, Goal, Miss, Now, Shelf, Within};
+use exercise::End;
 use laps::{Laps, Stretch};
 use pages::Wanted;
 use replay::{CarFile, Recording};
@@ -15,7 +16,7 @@ use settings::Setting;
 use store::Store;
 use tb_types::{Snapshot, KMH_PER_M_S};
 use telling::notice::LONG;
-use training::{Host, MadeFor, Search, Told, Trainer, Why};
+use training::{Briefing, Host, MadeFor, Search, Gaze, Told, Trainer, Why};
 
 /// What "Faster" and "Slower" change at the start of an exercise, in m/s: 5 km/h, or 3 mph.
 const STEPS: [f64; 2] = [5.0 / KMH_PER_M_S, 3.0 * 1.609344 / KMH_PER_M_S];
@@ -85,8 +86,20 @@ impl Host for Game<'_> {
         self.laps.stretches(attempt, borders)
     }
 
+    fn verdict(&self, goal: Option<(&Goal, Option<Miss>)>, them: Them, corners: Vec<String>) -> Option<String> {
+        self.diary.verdict(&About { goal, them, corners, round: 0.0, is_mph: self.is_mph() })
+    }
+
     fn is_reviewing(&self) -> bool {
         self.is_reviewing
+    }
+
+    fn gaze(&self) -> Gaze {
+        self.gaze
+    }
+
+    fn sheets(&self, page: &coach::Page) -> usize {
+        chart::sheets(&self.painter.canvas((1920, 1080)), &pages::coach::board(page))
     }
 
     fn has_no_exercises(&self) -> bool {
@@ -123,6 +136,7 @@ impl Game<'_> {
             track: self.label.track_name.clone(),
             car: self.car_name(),
             weather: self.options.weather,
+            is_mph: self.is_mph(),
             is_agent_on: self.settings.present().is_on(Setting::Agent),
             running: None,
         };
@@ -149,6 +163,10 @@ impl Game<'_> {
         } else {
             self.train(|trainer, game| trainer.pass(game, about(), &now));
         }
+        // What to do has been read, and the review comes in a moment.
+        if about().any(|note| matches!(note, PracticeNote::Attempt(outcome) if outcome.end != End::Restarted)) {
+            self.clear_notice(true);
+        }
         self.notes = notes;
     }
 
@@ -171,6 +189,15 @@ impl Game<'_> {
         self.trainer.as_ref()
     }
 
+    /// The pages that the agent has made.
+    pub fn shelf(&self) -> Option<&Shelf> {
+        self.trainer()?.shelf()
+    }
+
+    pub fn read_page(&mut self, number: u32) {
+        self.train(|trainer, game| trainer.read_page(game, number));
+    }
+
     pub fn is_mph(&self) -> bool {
         self.settings.present().choice(Setting::SpeedUnit) == 1
     }
@@ -185,7 +212,6 @@ impl Game<'_> {
         let corners = coach::corners_within(&self.corners, now.start.place.distance, now.length, round);
         About {
             goal: self.trainer().and_then(|trainer| trainer.goal()),
-            goal_line: self.trainer().and_then(|trainer| trainer.goal_line()),
             them: self.trainer().map_or(Them::FirstDrive, |trainer| trainer.them()),
             corners: corners.into_iter().map(|corner| corner.name).collect(),
             round,
@@ -207,11 +233,23 @@ impl Game<'_> {
     }
 
     pub fn open_review(&mut self) {
-        self.train(|trainer, game| trainer.open_review(game));
+        self.train(|trainer, _| trainer.open_review());
     }
 
-    pub fn close_review(&mut self) {
-        self.train(|trainer, game| trainer.close_review(game));
+    /// A page of the coach's or a review opens, which says the same itself. `has_words` if that goes for what the coach has said too.
+    pub fn clear_notice(&mut self, has_words: bool) {
+        if let Some(text) = self.train(|trainer, _| trainer.take_told(has_words)).flatten() {
+            self.notice.forget(self.painter.hud(), &text);
+        }
+    }
+
+    /// What the player reads before an exercise of the coach's, if that is to open now.
+    pub fn take_briefing(&mut self) -> Option<Briefing> {
+        self.train(|trainer, game| trainer.take_briefing(game)).flatten()
+    }
+
+    pub fn close_briefing(&mut self) {
+        self.train(|trainer, game| trainer.close_briefing(game));
     }
 
     /// On to the next exercise of the agent's set.

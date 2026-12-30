@@ -9,6 +9,7 @@ mod face;
 mod flat;
 mod map;
 mod number;
+mod path;
 mod sheet;
 mod sign;
 #[cfg(test)]

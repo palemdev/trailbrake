@@ -1,6 +1,6 @@
 # Exercises from an AI agent
 
-Status: a plan of 2026-12-28, checked against the code by a fresh reviewer, whose findings are worked in. It is the closer plan for the second part of [PRACTICE.md](PRACTICE.md), whose decisions in section 7 hold here too. The owner agreed to it on 2026-12-28, with the decisions in section 7. Steps 5 to 8 are built, and sections 8 to 11 say how, and what was measured. [AGENT.md](AGENT.md) is for players.
+Status: a plan of 2026-12-28, checked against the code by a fresh reviewer, whose findings are worked in. It is the closer plan for the second part of [PRACTICE.md](PRACTICE.md), whose decisions in section 7 hold here too. The owner agreed to it on 2026-12-28, with the decisions in section 7. Steps 5 to 8 are built, and sections 8 to 11 say how, and what was measured. [AGENT.md](AGENT.md) is for players, and [COACH-PAGES.md](COACH-PAGES.md) has the pages and charts that the agent can show since then.
 
 ## Overview
 
@@ -87,7 +87,7 @@ by = 1.4            # m/s
 
 - **Both programs use `game/store`:** a file is written under another name and then renamed, names have only letters, digits and hyphens, and each kind has a largest size.
 - **`NAME` is the time and the program's process number,** such as `2026-12-28-141502z-4711`. A plain number would be taken twice as soon as two agents run at once, since the store replaces files without asking. The game deletes an exercise together with its result once there are more than 100.
-- **The game looks once a second,** and only at the list of names. If several wait, the newest counts, and the others get the result "replaced".
+- **The game looks once a second,** and only at the list of names. If several wait, the newest counts, and the others get the result "replaced". Since 2026-12-30, a message no longer takes the place of an exercise.
 - **What waited while the game didn't run** gets the result "missed" at its next start, so that last week's exercise doesn't begin.
 - **`game.txt` is written anew every 10 s.** If it is older than 30 s, the game counts as not running, also after a crash.
 - **A refused one never takes the place of the one that runs.** One for another track or car than the game has now is refused, and the agent reads which it has.
@@ -217,7 +217,7 @@ By `simlab/wishes` on 2026-12-28, on the three tracks with the three cars, with 
 - **A wished gear** is kept or refused, and never changed without a word, as "Faster" may.
 - **Texts are short:** 60 characters for a title, and 240 for a note or a message. That is what the display has room for.
 - **A message** shows at once, and once more as its exercise gets ready for the player's button. During an exercise the note of the next one takes its place, so what matters for that one belongs into its note.
-- **A waiting exercise** has a button, "Your agent's exercise", on the start screen and in the pause of a drive. If the player changes the car's setup, the aids or the tyres, its start is worked out anew, after a race if there is one. It is refused if they change the car, and missed if they go to another track.
+- **A waiting exercise** has a button, "Go to your coach's exercise", on the start screen and in the pause of a drive. If the player changes the car's setup, the aids or the tyres, its start is worked out anew, after a race if there is one. It is refused if they change the car, and missed if they go to another track.
 - **A newer plan** takes the place of one that waits only once its own start is made. So a message, or a plan that is refused, takes nothing away. Only what is still being made goes at once.
 - **Switched off,** an exercise that waits never begins, and the result of one that runs gets its last word and no more attempts.
 - **In a race** nothing is taken up or said. An exercise that waits for its button, or is being made as the race begins, stays for afterwards.
@@ -268,3 +268,22 @@ On 2026-12-29 the owner drove an agent's exercises for the first time. They like
 - **`results` with `review` and `wait`** comes back when the game shows the next review, and says so once. So the agent follows along without being asked. It is told to stop after about 5 minutes without an attempt.
 - **A goal for a speed or a braking point needs a time too.** The descriptions say so, and `set_exercise` reminds the agent.
 - **No review opens in a scripted drive,** which has no pages. The log has a line for each.
+
+On 2026-12-30 the owner tried it again, and asked that the next attempt doesn't begin by itself. They also hadn't known what to do, or when something would come.
+
+- **Each attempt has its review,** and the car waits there until the player presses "Next attempt". One that the player began anew has none. If they look at a review out of a pause in the middle of an attempt, the button says "Go on with this attempt". So the agent also hears of each attempt.
+- **What the agent sends meanwhile** begins as the player goes on, and the button says so: "Start your coach's new exercise".
+- **The notices say what to do,** such as "Pause to start it", and in the pause the coach's things come first. Whoever is in a menu already isn't told to pause. The player reads "your coach" everywhere. The settings say "AI agent", and the page "From your coach" says that the two are the same.
+- **Another start** of a range is given to the session only once the present attempt is driven, since a pause in the lead-in leads on to what waits.
+
+After a third drive that day the owner said that the menu jumps around, and that choosing the exercise should lead right into it.
+
+- **A notice goes beside a page of the menu,** in the whole game, if the window has the room. Before, the page moved down and got smaller as long as one was there.
+- **The coach's entries have their places,** in the pause, on the start screen and on a review, as long as the player's agent is switched on. Without anything to start or read they say so. On a review, what the coach says is at the bottom.
+- **What to do comes first.** The owner said so on the same day: the button leads to the exercise's start, and there the car waits beside a page with the title, the note, the goal and how it goes. Beside it is the coach's page if one came after the exercise was set, or since the last attempt and still unread, and otherwise a picture of the piece. If the coach sets another exercise meanwhile, the button leads to that one instead. Only "Start" begins the first attempt. Each further exercise of a set has the same page, and another start or speed has none.
+- **"From your coach" begins with the button that leads there,** which has the focus.
+- **A notice goes once a page says the same.** Any other one stays. What the coach says during an attempt is in the review after it.
+
+After a fourth drive the owner said that what pops up as an attempt ends is gone at once, since the review opens.
+
+- **Only the time, or why there is none,** shows between an attempt and its review. The sentence that compares it with the attempts before, how far the goal is, and that it is reached are in the review, and a notice from before goes. What the coach sends in that moment goes into the review without a notice.

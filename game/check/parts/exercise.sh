@@ -3,14 +3,14 @@
 game/ring.sh > "$out/ring.track"
 # An exercise on the ring: an attempt that is done, one off the track, one that is given up, one with a pause in it, and a
 # pause in a lead-in, before which it had begun. Once it is ended, a lap counts, and only that one. Every jump of the
-# exercise is in the recording. The ghost is the first drive, and then the first attempt, since no other is quicker. During the
-# fourth attempt a review is asked for, which is of the best one, and a faster start, by the button that switches traction control at other times: the computer drives there, and after that attempt its drive is the first ghost.
+# exercise is in the recording. The ghost is the first drive, and then the first attempt, since no other is quicker. Each
+# attempt has a review but the one that is given up. During the fourth, a review is asked for, and a faster start, by the button that switches traction control at other times: the computer drives there, and after that attempt its drive is the first ghost.
 start practice 60 --script practice --fast --track "$out/ring.track" --mute --data "$out/players/practice" \
     --recordings "$out/recordings" --frames 4500
 finish practice 70000
 track="$out/ring.track" replays practice 7
 said=$(sed -n 's/^Exercise: //p; s/^\(Lap\) of .* s, \(.*\)$/\1 \2/p; s/^\(\(ABS\|Traction control\) is .*\)$/\1/p; s/^The ghost drives attempt \([0-9]*\) .*/ghost \1/p' "$out/practice" | sed 's/ of [0-9.]* s//' | paste -sd ';')
-expected="Started;drive 0, Done;ghost 0;attempt 1, Done;ghost 1;attempt 2, Failed(OffTrack);attempt 3, Restarted;attempt 4, Done;review of attempt 1;drive 0, Done;ghost 0;Ended;ABS is off;Lap valid"
+expected="Started;drive 0, Done;ghost 0;attempt 1, Done;review of attempt 1;ghost 1;attempt 2, Failed(OffTrack);review of attempt 2;attempt 3, Restarted;attempt 4, Done;review of attempt 4, asked for;drive 0, Done;ghost 0;Ended;ABS is off;Lap valid"
 faster=$(sed -n 's/^The start is at \([0-9.]*\) m.*/\1/p' "$out/practice" | paste -sd ' ')
 awk -v speeds="$faster" 'BEGIN { split(speeds, at, " "); by = at[2] - at[1]; exit !(by > 0.9 && by < 1.9) }' ||
     fail "a start that is to be 5 km/h faster went from and to $faster m/s"

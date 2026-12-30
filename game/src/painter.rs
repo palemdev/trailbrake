@@ -2,7 +2,7 @@
 
 use effects::{Driven, Effects};
 use caption::{Captions, Choice, Graphic, Story};
-use canvas::Area;
+use canvas::{Area, Canvas};
 use hud::{Arranged, Corner, DASH_HEIGHT, DASH_WIDTH, Force, Hud, Layout, Part, Parts, Practice, Race, RaceView, Sketch, Style, Table};
 use math::{UP, Vec3, ZERO};
 use pages::arrange::Desk;
@@ -412,6 +412,11 @@ impl Painter {
     /// The picture of a review, which shows where the time went.
     pub fn sketch(&self, sketch: &Sketch, place: Area, size: (u32, u32)) -> Vec<Quad> {
         self.own.hud.sketch(sketch, place, size)
+    }
+
+    /// For what is beside a page of the menu.
+    pub fn canvas(&self, size: (u32, u32)) -> Canvas<'_> {
+        self.own.hud.canvas(size)
     }
 
     /// The display that has the notices, whoever's car is in the picture.

@@ -26,8 +26,6 @@ pub struct Diary {
 /// What there is to know of the exercise besides its attempts.
 pub struct About<'a> {
     pub goal: Option<(&'a Goal, Option<Miss>)>,
-    /// How far the goal is, in capitals.
-    pub goal_line: Option<String>,
     pub them: Them,
     /// Its corners in the order of driving, and the length of the track in m.
     pub corners: Vec<String>,
@@ -186,7 +184,7 @@ impl Diary {
             format!("As quick as {name}")
         } else if best.is_some() && gap < 0.0 {
             names_other = false;
-            String::from("Fastest so far")
+            format!("Fastest so far, by {:.2} s", gap.abs() * tb_types::DT)
         } else if is_slowest {
             names_other = false;
             String::from("Slowest so far")
@@ -205,7 +203,7 @@ impl Diary {
         }
         let at_the_end = changed(own.last_speed, theirs.last_speed, "at the end").filter(|_| !is_best_exit);
         let short = about.goal.and_then(|(goal, miss)| short_of(goal, miss?, last, about.is_mph));
-        // The panel has room for three lines.
+        // No more than one can keep in mind.
         let most = if short.is_some() { 1 } else { 2 };
         let reasons: Vec<String> = [braking, changed(own.lowest_speed, theirs.lowest_speed, if about.corners.is_empty() { "at the slowest point" } else { "in the corner" }), at_the_end].into_iter().flatten().take(most).collect();
         if !reasons.is_empty() {
@@ -224,7 +222,6 @@ impl Diary {
             piece: (about.round > 0.0).then(|| (now.start.place.distance / about.round, now.length / about.round)),
             headline: names_text(&about.corners).filter(|_| is_new),
             corners: about.corners.clone(),
-            words: self.verdict(about),
             stage: match now.stage {
                 Stage::LeadIn { left } => PracticeStage::LeadIn { left, of: now.lead },
                 Stage::Driving { ticks } => PracticeStage::Driving { ticks },
@@ -235,7 +232,6 @@ impl Diary {
             best: now.best.as_ref().map(passage),
             last: attempt(&now.last),
             own: now.own,
-            goal: about.goal_line.clone(),
             attempts: if has_list { self.attempts().take(MOST_ATTEMPTS).collect() } else { Vec::new() },
             quiet: None,
         }
@@ -399,17 +395,17 @@ pub fn goal_text(goal: &Goal, is_mph: bool) -> String {
     format!("{attempts} {}", wishes.join(", "))
 }
 
-/// For the display, after an attempt.
-pub fn standing_line(standing: &Standing) -> String {
+/// How far the goal is after an attempt, for its review.
+pub fn standing_text(standing: &Standing) -> String {
     let missed = match standing.miss {
-        // The display says why it isn't done.
-        None | Some(Miss::Undone) => "",
-        Some(Miss::Braking) => "BRAKED TOO EARLY, ",
-        Some(Miss::LowestSpeed) => "TOO SLOW IN BETWEEN, ",
-        Some(Miss::LastSpeed) => "TOO SLOW AT THE END, ",
-        Some(Miss::Time) => "OVER THE TIME, ",
+        None => "This attempt counts",
+        Some(Miss::Undone) => "This attempt doesn't count",
+        Some(Miss::Braking) => "This attempt doesn't count, since you braked too early",
+        Some(Miss::LowestSpeed) => "This attempt doesn't count, since you were too slow in between",
+        Some(Miss::LastSpeed) => "This attempt doesn't count, since you were too slow at the end",
+        Some(Miss::Time) => "This attempt doesn't count, since you took too long",
     };
-    format!("{missed}GOAL {} OF {}", standing.in_a_row.min(standing.of), standing.of)
+    format!("{missed}: {} of {} so far", standing.in_a_row.min(standing.of), standing.of)
 }
 
 /// Why the exercise can't begin at the speed `wished`. `speed` writes one.
@@ -492,16 +488,16 @@ mod tests {
             start: Start::NONE,
             lesson: 0,
         };
-        let about = || About { goal: None, goal_line: None, them: Them::Computer, corners: vec![String::from("A")], round: 1000.0, is_mph: false };
+        let about = || About { goal: None, them: Them::Computer, corners: vec![String::from("A")], round: 1000.0, is_mph: false };
         let view = diary.view(&now, None, true, &about());
         assert!(view.attempts.len() == MOST_ATTEMPTS && view.attempts[0] == view.last && view.stage == PracticeStage::Over);
         now.stage = Stage::LeadIn { left: 900 };
         let view = diary.view(&now, None, false, &about());
         assert!(view.attempts.is_empty() && view.stage == PracticeStage::LeadIn { left: 900, of: 2_500 });
-        assert!(view.piece == Some((0.0, 0.3)) && view.headline.is_none() && view.words.is_some());
+        assert!(view.piece == Some((0.0, 0.3)) && view.headline.is_none());
         // Before the first attempt, the corners have the room.
         let view = after(&[]).view(&now, None, false, &about());
-        assert!(view.headline.as_deref() == Some("A") && view.words.is_none());
+        assert!(view.headline.as_deref() == Some("A"));
         // Another start of the same one takes nothing away.
         let variant = Beginning { lesson: 2, start: Start::NONE, is_variant: true };
         diary.hear(&PracticeNote::Made(outcome(0, End::Done, 1), variant));
@@ -520,9 +516,9 @@ mod tests {
         assert!(text == "2 attempts in a row under 9.80 s, braking 40 m after the start or later, never below 72 km/h, at least 180 km/h at the end");
         assert!(goal_text(&whole, true).contains("never below 45 mph"));
         let standing = Standing { miss: Some(Miss::Braking), in_a_row: 0, of: 3, is_reached_now: false };
-        assert!(standing_line(&standing) == "BRAKED TOO EARLY, GOAL 0 OF 3");
+        assert!(standing_text(&standing) == "This attempt doesn't count, since you braked too early: 0 of 3 so far");
         // It goes on beyond the goal.
-        assert!(standing_line(&Standing { miss: None, in_a_row: 5, ..standing }) == "GOAL 3 OF 3");
+        assert!(standing_text(&Standing { miss: None, in_a_row: 5, ..standing }) == "This attempt counts: 3 of 3 so far");
     }
 
     #[test]
@@ -533,12 +529,12 @@ mod tests {
         };
         let goal = Goal { times: 3, time: None, lowest_speed: None, last_speed: Some(44.0), braking: None, then: coach::Then::Stay };
         let of = |outcomes: &[Outcome], miss: Option<Miss>| {
-            let about = About { goal: Some((&goal, miss)), goal_line: None, them: Them::Computer, corners: vec![String::from("A")], round: 0.0, is_mph: false };
+            let about = About { goal: Some((&goal, miss)), them: Them::Computer, corners: vec![String::from("A")], round: 0.0, is_mph: false };
             after(outcomes).verdict(&about)
         };
         let (one, two) = (done(1, 9_420, 60.0, 18.0, 40.0), done(2, 9_100, 82.0, 20.0, 40.5));
         assert_eq!(of(&[one], None).unwrap(), "0.42 s slower than the computer: braked 20 m earlier, 7 km/h slower in the corner");
-        assert_eq!(of(&[one, two], None).unwrap(), "Fastest so far: braked 22 m later, 7 km/h faster in the corner than in attempt 1");
+        assert_eq!(of(&[one, two], None).unwrap(), "Fastest so far, by 0.32 s: braked 22 m later, 7 km/h faster in the corner than in attempt 1");
         // As in the owner's session: the slowest one came out the fastest.
         let three = done(3, 9_700, 39.0, 17.0, 43.6);
         assert_eq!(of(&[one, two, three], None).unwrap(), "Slowest so far, but the fastest at the end: braked 43 m earlier, 11 km/h slower in the corner than in attempt 2");
@@ -548,7 +544,7 @@ mod tests {
         assert_eq!(of(&[one, two, off], Some(Miss::Undone)).unwrap(), "Off the track: braked 18 m later than in attempt 2");
         assert!(of(&[one, outcome(2, End::Restarted, 10)], None).is_none() && of(&[], None).is_none());
         // Without a first drive to go by, and from a start of its own.
-        let about = About { goal: None, goal_line: None, them: Them::FirstDrive, corners: Vec::new(), round: 0.0, is_mph: true };
+        let about = About { goal: None, them: Them::FirstDrive, corners: Vec::new(), round: 0.0, is_mph: true };
         let mut diary = Diary::new();
         diary.hear(&PracticeNote::Attempt(two));
         assert_eq!(diary.verdict(&about).unwrap(), "That is the time to beat");

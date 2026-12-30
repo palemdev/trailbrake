@@ -1,6 +1,6 @@
 //! What the game and the player's AI agent write for each other, in the folder `practice` of the player's files.
 //!
-//! The agent's program writes plans with exercises, and the game writes what became of each, and what it is doing now.
+//! The agent's program writes plans with exercises or a page, and the game writes what became of each, and what it is doing now.
 //! Both use this package, so they can't disagree about the form. It drives no car: whether a car can do
 //! what a plan says is for the game to find out. `Folder` is the game's side of the files, and asks the store for them.
 //!
@@ -11,7 +11,9 @@ mod corners;
 mod course;
 mod folder;
 mod now;
+pub mod page;
 mod plan;
+mod shelf;
 mod report;
 #[cfg(test)]
 mod tests;
@@ -21,6 +23,8 @@ pub use course::{Course, Miss, Standing, Step};
 pub use folder::Folder;
 pub use now::Now;
 pub use plan::{Exercise, Goal, Plan, Range, Start, Then, Tyres, MOST_EXERCISES, MOST_STARTS};
+pub use page::Page;
+pub use shelf::{Kept, Shelf, MOST_PAGES};
 pub use report::{Attempt, First, Part, Report, Review, State, Verdict, MOST_ATTEMPTS, MOST_FIRSTS};
 
 use store::Kind;

@@ -140,6 +140,8 @@ pub struct Corner {
 
 /// The height of the window that the design is made for.
 const DESIGN_HEIGHT: f64 = 1080.0;
+/// Between a notice and a page of the menu, or the edge of the window.
+const NOTICE_GAP: f64 = 16.0;
 
 /// The smallest and the largest display. With more, a full list on a server and the panel below it wouldn't fit.
 const LEAST_SIZE: f64 = 0.6;
@@ -183,6 +185,11 @@ impl Hud {
             table: None,
             force: None,
         }
+    }
+
+    /// With its letters, for whatever else is drawn into a window of this size.
+    pub fn canvas(&self, size: (u32, u32)) -> Canvas<'_> {
+        Canvas::new(&self.sheet, self.letters, size.0 as f64, size.1 as f64)
     }
 
     /// `None` on a road without a lap. Call it once a frame: from what changes, the display sees that a lap is complete,
@@ -491,12 +498,30 @@ impl Hud {
         Corner { quads: canvas.into_quads(), top, bottom }
     }
 
-    /// The notice alone, and how far down from the top it reaches in pixels, which is 0 if there is none.
-    pub fn notice(&self, size: (u32, u32)) -> (Vec<Quad>, f64) {
+    /// The notice alone, and how much of the window's top it takes from a page of the menu, in pixels. That is 0 if there is
+    /// none, or room for it beside this `page`. So nothing jumps on a page as a notice comes and goes. The last number is how
+    /// far down it reaches.
+    pub fn notice(&self, size: (u32, u32), page: Option<Area>) -> (Vec<Quad>, f64, f64) {
         let (width, height) = (size.0 as f64, size.1 as f64);
         let mut canvas = Canvas::new(&self.sheet, self.letters, width, height);
         let bottom = self.draw_notice(&mut canvas, 0.0, 0.0, scale_of(width, height));
-        (canvas.into_quads(), bottom)
+        let mut quads = canvas.into_quads();
+        let Some(page) = page else { return (quads, bottom, bottom) };
+        let from = quads.iter().map(|quad| quad.x as f64).fold(f64::INFINITY, f64::min);
+        let to = quads.iter().map(|quad| (quad.x + quad.w) as f64).fold(f64::NEG_INFINITY, f64::max);
+        let (free, gap) = (page.x + page.w, NOTICE_GAP * scale_of(width, height));
+        if from >= free + gap || to + gap <= page.x || bottom + gap <= page.y {
+            return (quads, 0.0, bottom);
+        }
+        let room = width - free - (to - from);
+        if room < 2.0 * gap {
+            return (quads, bottom, bottom);
+        }
+        let way = (free + 0.5 * room - from).round() as f32;
+        for quad in &mut quads {
+            quad.x += way;
+        }
+        (quads, 0.0, bottom)
     }
 
     /// `above` is where what is above it ends, and `at_the_sides` where the table does, in units of the design.

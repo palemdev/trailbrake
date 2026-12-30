@@ -6,21 +6,23 @@
 //! this package knows of it.
 
 mod agent;
+mod briefing;
 mod making;
 mod present;
 mod review;
 
 pub use agent::{reading_time, Told};
+pub use briefing::Briefing;
 pub use making::{Search, Wished};
 pub use review::{Part, Review, Why};
 
-use coach::{Folder, Standing, State, Step, Within};
+use coach::{Folder, Goal, Miss, Page, Shelf, Standing, State, Step, Within};
 use content::starts::{Ground, Usual};
 use laps::{Laps, Stretch};
 use replay::CarFile;
 use session::{Beginning, ExerciseNow, Lesson, PracticeNote, PracticeNow, Spot};
 use store::Store;
-use telling::practice;
+use telling::practice::{self, Them};
 
 use agent::Agent;
 use making::Task;
@@ -33,6 +35,17 @@ pub struct MadeFor {
     pub car: (String, u64),
     /// The setup, the aids, automatic shifting and cold tyres. `None` for a piece of a lap, which has all of that itself.
     pub set: Option<(car_file::Setup, tb_types::Aids, bool, bool)>,
+}
+
+/// Where the player looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gaze {
+    #[default]
+    Road,
+    /// A page of the menu, such as the pause or the start screen.
+    Menu,
+    /// A review or the page "From your coach", where all that comes shows by itself.
+    Coach,
 }
 
 /// What the program does for it.
@@ -50,8 +63,13 @@ pub trait Host {
     fn corners(&self, start: f64, length: f64) -> Vec<Within>;
     /// See `Laps::stretches`.
     fn stretches(&self, attempt: u32, borders: &[f64]) -> Option<(Vec<Stretch>, Vec<Stretch>)>;
+    /// The last attempt in a sentence, against those before it. The goal has what it lacked for it.
+    fn verdict(&self, goal: Option<(&Goal, Option<Miss>)>, them: Them, corners: Vec<String>) -> Option<String>;
     /// The player looks at a review.
     fn is_reviewing(&self) -> bool;
+    fn gaze(&self) -> Gaze;
+    /// How many sheets the display makes of a page.
+    fn sheets(&self, page: &Page) -> usize;
     /// Looks for a piece of a kept lap in its recording. `None` without a track.
     fn search_for(&self, lap: &str, from: Spot, to: Spot) -> Option<Search>;
     /// The track and the car as it is now. `None` without a track.
@@ -134,22 +152,37 @@ pub struct Trainer {
     lessons: u32,
     now: PracticeNow,
     standing: Option<Standing>,
+    /// The attempt after this one may get another start.
+    is_to_vary: bool,
     reviewer: Reviewer,
+    /// The coach's exercise that the player hasn't been told about yet, by `ExerciseNow::lesson`.
+    untold: Option<u32>,
+    /// The newest of the coach's pages when the last attempt was over. A later one may be about what comes.
+    last_page: u32,
+    /// The last notice that a page says too: what the exercise is about, what the coach has sent, and that something waits.
+    told: Option<String>,
+    /// What follows a goal, for the review of its attempt.
+    outlook: Option<&'static str>,
 }
 
 impl Trainer {
     pub fn new(folder: Folder) -> Trainer {
-        Trainer { agent: Agent::new(folder), present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, reviewer: Reviewer::default() }
+        let agent = Agent::new(folder);
+        // The pages stay in the folder, and those of a drive before this one explain nothing here.
+        let last_page = agent.newest_page();
+        Trainer { agent, present: Present::NONE, next: None, coming: Vec::new(), lessons: 0, now: PracticeNow::Off, standing: None, is_to_vary: false, reviewer: Reviewer::default(), untold: None, last_page, told: None, outlook: None }
     }
 
     /// Once per frame: what the session has said of exercises since the last time, and how the exercise stands.
     pub fn pass<'a>(&mut self, host: &mut impl Host, notes: impl Iterator<Item = &'a PracticeNote>, now: &PracticeNow) {
         self.now = *now;
+        let mut has_begun = false;
         let mut dropped = Vec::new();
         for note in notes {
             match note {
                 // `now` may still be the one before it.
                 PracticeNote::Made(first, now) => {
+                    has_begun = true;
                     self.reviewer.begin(first, now.is_variant);
                     self.begin(host, first, now);
                 }
@@ -157,6 +190,9 @@ impl Trainer {
                     self.agent.end(host, "The player ended it.");
                     (self.present, self.next, self.standing) = (Present::NONE, None, None);
                     self.reviewer.end();
+                    (self.untold, self.outlook) = (None, None);
+                    self.last_page = self.newest_page();
+                    self.drop_words();
                     self.drop_coming(host, |_, coming| coming.is_next(), State::Missed, "The player ended the exercise before it began.");
                 }
                 PracticeNote::Attempt(outcome) => {
@@ -170,6 +206,9 @@ impl Trainer {
         for number in dropped {
             self.hear_dropped(host, number);
         }
+        if !has_begun {
+            self.vary(host);
+        }
         self.take_next(host);
     }
 
@@ -178,6 +217,27 @@ impl Trainer {
         let car = lesson.file().cloned();
         let lesson = self.number(lesson, Coming::Found(car));
         host.practise(lesson);
+    }
+
+    /// Shows what a page says too.
+    fn tell(&mut self, host: &mut impl Host, text: String, seconds: f64) {
+        self.told = Some(text.clone());
+        host.show(text, seconds);
+    }
+
+    /// The notice that isn't needed any more once a page is open. What the coach has said is only on a review and a briefing.
+    pub fn take_told(&mut self, has_words: bool) -> Option<String> {
+        self.told.take_if(|told| has_words || self.agent.words.as_ref().is_none_or(|(_, words)| words != told))
+    }
+
+    /// The pages that the agent has made. `None` while it is switched off.
+    pub fn shelf(&self) -> Option<&Shelf> {
+        self.agent.shelf()
+    }
+
+    /// The player sees this page.
+    pub fn read_page(&mut self, host: &mut impl Host, number: u32) {
+        self.agent.read_page(host, number);
     }
 
     /// Of what the session has, the first that fits goes with a word to the agent.

@@ -3,6 +3,7 @@
 use car_file::{Setup, Value};
 use tb_text::{read, Reader, TextError, Writer};
 
+use super::page::Page;
 use super::{checked, VERSION};
 
 pub const MOST_EXERCISES: usize = 20;
@@ -38,6 +39,8 @@ pub struct Plan {
     pub car: String,
     /// For the player, also without an exercise.
     pub message: Option<String>,
+    /// To look at while the car stands. It comes in a plan of its own.
+    pub page: Option<Page>,
     pub exercises: Vec<Exercise>,
 }
 
@@ -143,6 +146,9 @@ impl Plan {
         to.words("practice", "track", &self.track);
         to.words("practice", "car", &self.car);
         words(&mut to, "practice", "message", &self.message);
+        if let Some(page) = &self.page {
+            page.write(&mut to);
+        }
         for (at, exercise) in self.exercises.iter().enumerate() {
             exercise.write(&mut to, at + 1);
         }
@@ -257,10 +263,14 @@ fn take(from: &mut Reader<'_>) -> Plan {
         }
         exercises.push(exercise(from, number));
     }
-    if exercises.is_empty() && message.is_none() {
-        from.refuse(0, String::from("there is neither [exercise 1] nor a `message`"));
+    let page = Page::take(from);
+    if exercises.is_empty() && message.is_none() && page.is_none() {
+        from.refuse(0, String::from("there is neither [exercise 1] nor a `message` nor a [page]"));
     }
-    Plan { track, car, message, exercises }
+    if page.is_some() && !(exercises.is_empty() && message.is_none()) {
+        from.refuse(from.line_of("page", "title"), String::from("a [page] comes alone, without exercises and without a `message`"));
+    }
+    Plan { track, car, message, page, exercises }
 }
 
 fn exercise(from: &mut Reader<'_>, number: usize) -> Exercise {

@@ -85,6 +85,14 @@ impl Notice {
         self.repeat(hud);
     }
 
+    /// This text is somewhere else now. Any other one stays.
+    pub fn forget(&mut self, hud: &mut Hud, text: &str) {
+        if self.text.as_deref() == Some(text) {
+            self.text = None;
+            self.repeat(hud);
+        }
+    }
+
     /// What the driver just did, unless something else is still there to be read.
     pub fn mention(&mut self, hud: &mut Hud, text: String) {
         if self.text.is_none() || self.is_brief {

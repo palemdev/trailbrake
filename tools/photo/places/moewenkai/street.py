@@ -16,13 +16,13 @@ FREE = [
     *((d, 1, 19.0, SEA + 3 * (-1) ** i, "bench_quay") for i, d in enumerate((30, 44, 58, 72, 86))),
     (37, 1, 19.2, 0, "bin_round"), (65, 1, 19.1, 0, "bin_round"), (51, 1, 19.0, 0, "tub_yellow"), (79, 1, 19.0, 40, "tub_pink"), (98, 1, 17.0, SEA, "rack_a"),
     # Along the beach, between the lamps: one looks over the sand to the water
-    *((d, 1, 2.3, SEA, "bench_green") for d in (2755, 2758.6, 2789, 2823, 2826.6, 2859, 2893, 2896.6, 2927, 2963, 2995, 2998.6, 3029)),
-    *((d, 1, 2.2, 0, "bin_round") for d in (2762, 2829.8, 2899.8, 3002)),
+    *((d, 1, 2.3, SEA, "bench_green") for d in (2755, 2758.6, 2787, 2823, 2826.6, 2859, 2893, 2896.6, 2927, 2963, 2995, 2998.6, 3029)),
+    *((d, 1, 2.2, 0, "bin_round") for d in (2763.4, 2829.8, 2899.8, 3002)),
     (2792.4, 1, 2.3, 10, "tub_red"), (2862.6, 1, 2.3, 60, "tub_pink"), (2930.4, 1, 2.3, 20, "tub_yellow"), (2966.6, 1, 2.3, 0, "tub_red"), (3033, 1, 2.3, 0, "tub_pink"),
     (2812, 1, 2.6, SEA, "rack_a"), (2938, 1, 2.6, SEA, "rack_b"), (2747, 1, 2.6, 0, "signpost_a"),
     # Opposite, before the gardens: over the road, one sees the sea
     *((d, -1, 2.75, ROAD, "bench_green") for d in (2757, 2791, 2825, 2859, 2893, 2927)),
-    (2794, -1, 2.8, 0, "bin_round"), (2896, -1, 2.8, 0, "bin_round"), (2760, -1, 2.8, 0, "tub_red"), (2862, -1, 2.8, 0, "tub_yellow"), (2930, -1, 2.8, 0, "tub_pink"),
+    (2794, -1, 2.8, 0, "bin_round"), (2896, -1, 2.8, 0, "bin_round"), (2754, -1, 2.8, 0, "tub_red"), (2862, -1, 2.8, 0, "tub_yellow"), (2930, -1, 2.8, 0, "tub_pink"),
     # Round the green beside the cathedral
     *((d, -1, 6.5, ROAD, "bench_brown") for d in (1012, 1030, 1048, 1066)),
     (1021, -1, 6.6, 0, "bin_wood"), (1057, -1, 6.6, 0, "bin_wood"), (1039, -1, 6.6, 0, "tub_pink"), (1075, -1, 6.6, 0, "tub_red"), (1083, -1, 6.0, 0, "signpost_b"), (1088, -1, 6.2, ROAD, "rack_b"),
@@ -31,16 +31,16 @@ FREE = [
     # Two lanes of the city, and one of the old town
     (302.8, -1, 5.0, 90, "bicycle_cream"), (537.0, 1, 5.5, -90, "bicycle_green"), (1337.6, 1, 5.0, 80, "bicycle_cream"),
     # At the kerb between houses and wall
-    (262, 1, 2.6, SEA, "hydrant"), (556, -1, 2.5, 0, "hydrant"), (1168, 1, 2.6, 0, "hydrant"), (1392, -1, 2.5, 0, "hydrant"), (1584, 1, 2.6, 0, "hydrant"), (1985, -1, 2.6, 0, "hydrant"), (2118, 1, 2.6, 0, "hydrant"), (2908, -1, 2.7, 0, "hydrant"),
+    (262, 1, 2.6, SEA, "hydrant"), (556, -1, 2.5, 0, "hydrant"), (1168, 1, 2.6, 0, "hydrant"), (1392, -1, 2.5, 0, "hydrant"), (1584, 1, 2.6, 0, "hydrant"), (1987, -1, 2.6, 0, "hydrant"), (2118, 1, 2.6, 0, "hydrant"), (2908, -1, 2.7, 0, "hydrant"),
 ]
 # At the fronts of houses: along the track, side, and what. The build finds the wall.
 AT_HOUSES = [
     # Sailors' pubs
     (246, 1, "tub_red"), (251.5, 1, "bicycle_wall_plum"), (259, 1, "bench_brown"), (272, 1, "bicycle_wall_grey"), (278, 1, "trough_yellow"), (290, 1, "bench_green"), (292.6, 1, "bin_wood"), (304, 1, "trough_pink"), (316, 1, "bicycle_wall_plum"),
     # The city
-    (243.5, -1, "trough_pink"), (263, -1, "bicycle_wall_grey"), (284, -1, "letter_box"), (287, -1, "bin_round"), (330, -1, "bench_green"), (333, -1, "tub_yellow"), (360, -1, "bicycle_wall_plum"), (362.4, -1, "bicycle_wall_grey"), (386, -1, "trough_yellow"), (414, -1, "bench_green"),
-    (428, -1, "bin_round"), (451, -1, "bicycle_wall_grey"), (470, -1, "tub_pink"), (497, -1, "bicycle_wall_plum"), (514, -1, "trough_pink"), (565, -1, "bicycle_wall_grey"), (592, -1, "bench_green"), (595, -1, "bin_round"), (621, -1, "trough_yellow"),
-    (486, 1, "letter_box"), (493, 1, "bicycle_wall_plum"), (516, 1, "trough_pink"), (556, 1, "bicycle_wall_grey"), (576, 1, "bench_green"), (573, 1, "bin_round"), (598, 1, "tub_red"), (626, 1, "bicycle_wall_plum"),
+    (243.5, -1, "trough_pink"), (263, -1, "bicycle_wall_grey"), (284, -1, "letter_box"), (287, -1, "bin_round"), (330, -1, "bench_green"), (333, -1, "tub_yellow"), (360, -1, "bicycle_wall_plum"), (362.4, -1, "bicycle_wall_grey"), (386, -1, "trough_yellow"), (411, -1, "bench_green"),
+    (428, -1, "bin_round"), (451, -1, "bicycle_wall_grey"), (467.5, -1, "tub_pink"), (497, -1, "bicycle_wall_plum"), (514, -1, "trough_pink"), (565, -1, "bicycle_wall_grey"), (592, -1, "bench_green"), (595, -1, "bin_round"), (621, -1, "trough_yellow"),
+    (486, 1, "letter_box"), (493, 1, "bicycle_wall_plum"), (516, 1, "trough_pink"), (556, 1, "bicycle_wall_grey"), (577.5, 1, "bench_green"), (573, 1, "bin_round"), (598, 1, "tub_red"), (628.5, 1, "bicycle_wall_plum"),
     # The old town
     (708, 1, "trough_pink"), (760, 1, "bench_brown"), (812, 1, "bicycle_wall_plum"), (846, 1, "tub_yellow"), (936, 1, "bicycle_wall_grey"), (944, 1, "trough_pink"), (952, -1, "bench_brown"), (1000, 1, "tub_red"), (1026, 1, "bicycle_wall_plum"), (1050, 1, "bench_brown"),
     (1121, 1, "bench_brown"), (1137, 1, "bicycle_wall_plum"), (1139.4, 1, "bicycle_wall_grey"), (1149, 1, "trough_pink"), (1163, 1, "bin_wood"), (1190, 1, "tub_red"), (1203, 1, "bicycle_wall_grey"), (1222, 1, "bench_brown"), (1247, 1, "trough_yellow"), (1274, 1, "bicycle_wall_plum"),

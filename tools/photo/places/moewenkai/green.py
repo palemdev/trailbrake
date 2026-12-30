@@ -12,6 +12,9 @@ if HAS_WINDOWS:
 # The three colours of flowers that the track has.
 DYES = {"red": (0.55, 0.035, 0.040), "pink": (0.62, 0.20, 0.28), "yellow": (0.66, 0.42, 0.05)}
 
+# How high the shrubs are at size 1, by the last letter of their names; what is in flower is about 1 m.
+SHRUBS = {"a": 1.0, "b": 1.35, "c": 0.8}
+
 
 def dye(colour):
     """The nearest of them, or "" for what is green."""
@@ -58,13 +61,20 @@ def gardens(land, rows):
         elif one.kind == "white post":
             rows.add("green/pier_white", one.foot - out * deep / 2, one.turn, 1.0, (0.94, 1.04))
         elif one.kind == "flower bed":
-            name = {"red": "bed_red", "pink": "bed_pink"}.get(dye(one.colour), "bed_mixed")
+            name = "bed_red" if dye(one.colour) == "red" else "bed_mixed"
             for back in (0.38, 1.12):
                 rows.along(one, "green/" + name, 1.66, back)
         elif one.kind == "bush":
             colour = dye(one.colour)
             name = rng.choice(land.kinds("green/shrub_")) if not colour else land.kind("green/bloom_" + {"yellow": "white"}.get(colour, colour))
-            rows.add(land.names[name], one.foot - out * deep / 2 - (0, 0, 0.04), rng.uniform(0, 6.28), wide / 1.1)
+            # Hardly higher than the old one, or it hides more of the braking boards behind the bend.
+            size = min(wide / 1.1, 1.15 * tall / SHRUBS.get(land.names[name][-1], 1.0))
+            rows.add(land.names[name], one.foot - out * deep / 2 - (0, 0, 0.04), rng.uniform(0, 6.28), size)
+
+
+def of_box(one):
+    """Yellow ones get the pink and white flowers: a third colour would be two more kinds of shapes."""
+    return "red" if dye(one.colour) in ("", "red") else "pink"
 
 
 def window_boxes(land, rows):
@@ -73,9 +83,9 @@ def window_boxes(land, rows):
             # On the rail of a balcony, whose foot is that of the box.
             hung = one.copy()
             hung.foot = one.foot + (0, 0, 0.075)
-            rows.along(hung, f"green/box_200_{dye(one.colour) or 'red'}", 2.0, one["size"][2] - 0.25)
+            rows.along(hung, f"green/box_200_{of_box(one)}", 2.0, one["size"][2] - 0.25)
         elif one.kind == "window box":
-            rows.add(f"green/box_92_{dye(one.colour) or 'red'}", one.foot, one.turn, one["size"][0] / 0.92)
+            rows.add(f"green/box_92_{of_box(one)}", one.foot, one.turn, one["size"][0] / 0.92)
 
 
 def roses(land, rows, share=0.45):
@@ -96,7 +106,7 @@ def roses(land, rows, share=0.45):
                 if (np.abs(at - place) > wide + 0.62).all():
                     foot = [*(middle + way * place + out * 0.01), house.foot[2]]
                     foot[2] = min(foot[2], land.height([foot[:2]])[0])
-                    rows.add(f"green/rose_{rng.choice(['a', 'b'])}", foot, np.arctan2(out[0], -out[1]), rng.uniform(0.78, 0.98))
+                    rows.add("green/rose", foot, np.arctan2(out[0], -out[1]), rng.uniform(0.78, 0.98))
                     break
 
 

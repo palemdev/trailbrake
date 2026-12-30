@@ -3,7 +3,7 @@
 lime_a to _c, plane_a to _c     street trees, some 13 and 14 m high, with a clear trunk
 hedge_low, hedge_high           2 m of it along x, 1.10 and 1.35 m high, 0.8 m deep, its middle at y = 0.
 shrub_a to _c, bloom_*          round ones, about 1 m high, and in flower        bed_*   2 m of flowers along x, 0.9 m deep
-rose_a, rose_b                  on a wall that is at y = 0, which looks to -y; 2 m wide, up to 3.2 m high
+rose                            on a wall that is at y = 0, which looks to -y; 2 m wide, up to 3.2 m high
 box_92_*, box_200_*        window boxes so many cm wide, on a wall at y = 0.25. The window's sill is at z = 0.16, and the box hangs below
 railing, picket                 2.2 m of iron on a low wall, and 2.4 m of white wood, along x        pier_stone, pier_white  posts
 grate                           1.7 m wide, of iron, round a trunk
@@ -745,12 +745,12 @@ def make(k):
             ("bloom_white", 1.15, 1.05, "broadleaf", ("umbel", "flower_white", 60, 0.17)), ("bloom_pink", 1.1, 1.0, "hedge", ("rose", "flower_pink", 40, 0.20)),
             ("bloom_red", 0.95, 0.95, "hedge", ("rose", "flower_red", 30, 0.17)))):
         kinds[name] = [g.shrub(level, wide, tall, colour, bloom, number) for level in range(3)]
-    for number, (name, dyes) in enumerate((("bed_red", ("flower_red", "flower_white")), ("bed_mixed", ("flower_yellow", "flower_pink", "flower_white")), ("bed_pink", ("flower_pink", "flower_red")))):
+    for number, (name, dyes) in enumerate((("bed_red", ("flower_red", "flower_white")), ("bed_mixed", ("flower_yellow", "flower_pink", "flower_white")))):
         kinds[name] = three(g.bed, dyes, number)
-    kinds["rose_a"], kinds["rose_b"] = three(g.rose, 1, "flower_pink"), three(g.rose, 2, "flower_red")
+    kinds["rose"] = three(g.rose, 1, "flower_pink")
     number = 0
     for wide in (0.92, 2.0):
-        for word, dyes in (("red", ("flower_red",)), ("pink", ("flower_pink", "flower_white")), ("yellow", ("flower_yellow", "flower_red"))):
+        for word, dyes in (("red", ("flower_red",)), ("pink", ("flower_pink", "flower_white"))):
             kinds[f"box_{round(wide * 100)}_{word}"] = three(g.window_box, wide, dyes, number)
             number += 1
     kinds["railing"], kinds["picket"] = three(g.railing), three(g.picket)

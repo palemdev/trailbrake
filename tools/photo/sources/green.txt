@@ -1,0 +1,9 @@
+# Scans that only kits/green.py uses: file in SCANS, address, SHA-256. Fetched on 2026-12-30.
+# The first is of Poly Haven, CC0 1.0: https://polyhaven.com/license. The leaves are of ambientCG, CC0 1.0: https://docs.ambientcg.com/license
+bark_platanus/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/bark_platanus/bark_platanus_diff_2k.jpg 68b2a75c71674dce0a1139aa0602df7b7e6d26cc0b3286f6e1e6bf33965cfd17
+LeafSet024/LeafSet024_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet024_2K-JPG.zip da791cef092ad05f1409e41b5cfd83fc7cfc068ffc656ef775f1b94e2d9f166d
+LeafSet024/LeafSet024_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet024_2K-JPG.zip 9b473ec80076da82e1969e3bb898f5fb18643c8c2f9afcddae6f4750b9f098b7
+LeafSet025/LeafSet025_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet025_2K-JPG.zip 52d4e77a86e768e403e56d61be734814716214203e0cb463363a7a45a5e5c075
+LeafSet025/LeafSet025_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet025_2K-JPG.zip bcc0c9e132e3bf26eac6809426cbbb5c5ecb1e0030627722af843847683a14da
+LeafSet029/LeafSet029_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet029_2K-JPG.zip 82c395cbc804913017cb6793d9020e42d27f065ce15498c1bb559a83b890d3e4
+LeafSet029/LeafSet029_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet029_2K-JPG.zip 87dad1e68b0e05773304814e90ae18e3412087abd70e381c9d0428da6ae7b775

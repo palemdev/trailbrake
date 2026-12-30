@@ -41,5 +41,19 @@ fn a_file_of_plants_is_read_or_refused() {
         other[4] = bad;
         assert!(read_plants(&bytes(&other), 3).is_err());
     }
+    let mut other = track;
+    other[5] = 61.0;
+    assert!(read_plants(&bytes(&other), 3).unwrap().map == 61 && read.map == 0);
+    for (scans, bad) in [(1.0, 59.0), (1.0, 128.0), (1.0, 60.5), (1.0, -1.0), (1.0, f32::NAN), (0.0, 61.0)] {
+        (other[3], other[5]) = (scans, bad);
+        assert!(read_plants(&bytes(&other), 3).is_err());
+    }
+    let mut other = track;
+    (other[6], other[7]) = (70.0, 4.0);
+    assert!(read_plants(&bytes(&other), 3).unwrap().glazed == [70, 4] && read.glazed == [0, 0]);
+    for (scans, first, many) in [(1.0, 59.0, 4.0), (1.0, 126.0, 3.0), (1.0, 70.5, 1.0), (1.0, 70.0, -1.0), (1.0, 70.0, f32::NAN), (0.0, 70.0, 4.0)] {
+        (other[3], other[6], other[7]) = (scans, first, many);
+        assert!(read_plants(&bytes(&other), 3).is_err());
+    }
     assert!(read_plants(&[], 3).is_err() && read_plants(&[0; 33], 3).is_err());
 }

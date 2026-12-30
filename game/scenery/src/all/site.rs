@@ -2,11 +2,12 @@
 
 use super::Part;
 use super::build::Builder;
+use super::scans::{BOARDS_LEVEL, GLASS};
 use math::{UP, Vec3, blend};
 use tb_types::{Finish, Material};
 
-pub(super) const PANE: Finish = Finish::new(Material::Glass, [0.030, 0.038, 0.046]);
-const DECK: Finish = Finish::new(Material::Plain, [0.215, 0.140, 0.080]);
+pub(super) const PANE: Finish = Finish::new(Material::Glass, [0.030, 0.038, 0.046]).scanned(GLASS);
+const DECK: Finish = Finish::new(Material::Plain, [0.215, 0.140, 0.080]).scanned(BOARDS_LEVEL);
 
 /// Its own axes: ahead, to the left and up, in m of a thing of its usual size.
 pub(super) struct Site {

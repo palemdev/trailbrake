@@ -80,13 +80,21 @@ impl Future {
         let stops = (stop / circuit.spacing()) as usize;
         let near = circuit.station(sight.distance);
         let bend = (0..stops).fold(f64::MAX, |least, k| least.min(caps[(near + k) % caps.len()] * pace));
-        let soon_steps = (85.0 / circuit.spacing()) as usize + 1;
-        let soon_cap = (0..soon_steps).fold(f64::MAX, |least, k| least.min(caps[(near + k) % caps.len()] * pace));
-        // If there is a real bend ahead slower than the car and they are near its braking zone, normal braking aims
-        // for that bend rather than stopping dead. Hard braking on a straight where `soon_cap` is still well above
-        // their speed is treated as an emergency stop.
-        let for_bend = stops > 0 && bend < 0.96 * sight.speed && soon_cap < sight.speed * 1.04;
-        let bend_floor = if pace >= 0.99 { 0.88 * bend } else { bend };
+        // Kinematic deceleration actually needed for any bend within stopping distance (allowing ~7% slower apex for
+        // an unknown racing driver whose pace isn't measured yet). If they are braking much harder than any upcoming
+        // bend requires (e.g. emergency brake-check on a straight or S-bend, stopping to stand, or braking way early),
+        // treat it as a full stop rather than flooring their prediction at the bend speed.
+        let target_pace = if pace >= 0.99 { 0.94 } else { pace };
+        let mut needed = 0.0_f64;
+        for k in 1..stops.max(1) {
+            let cap = caps[(near + k) % caps.len()] * target_pace;
+            if cap < sight.speed {
+                let dist = k as f64 * circuit.spacing();
+                needed = needed.max((sight.speed * sight.speed - cap * cap) / (2.0 * dist));
+            }
+        }
+        let for_bend = stops > 0 && bend < 0.96 * sight.speed && slows <= 1.30 * needed + 1.2;
+        let bend_floor = if pace >= 0.99 { 0.84 * bend } else { 0.94 * bend };
         let (mut way, mut speed) = (0.0, sight.speed);
         let (mut steady, mut kept, mut kept_speed) = ([0.0; STEPS + 1], 0.0, sight.speed);
         let line = |way: f64| circuit.targets[0][circuit.station(sight.distance + way)];
@@ -271,6 +279,7 @@ impl Rival<'_> {
         &self,
         form: &Form,
         lost: (f64, f64),
+        bends_pad: f64,
         speed: f64,
         time: f64,
         made: f64,
@@ -284,7 +293,7 @@ impl Rival<'_> {
             (self.gap + (then - now).min(self.speed * soon) - made, its_speed.min(self.speed))
         };
         let brakes = self.brakes_hard(time);
-        form.follow_racing(speed, lost, brakes, after)
+        form.follow_racing(speed, lost, bends_pad, brakes, after)
     }
 
     /// Whether a car with this speed that comes behind it could no longer brake for it. That says nothing about one that stands
@@ -319,15 +328,26 @@ impl Rival<'_> {
     }
 
     /// Whether this is a person racing normally, rather than standing, crawling, sliding, coming the wrong way, or
-    /// braking hard where there is no bend.
+    /// braking hard where there is no bend (or well below the bend speed).
     pub(super) fn is_racing_guess(&self) -> bool {
         if !self.future.is_guess || self.stands || self.wide > 0.0 || self.speed < CRAWLS {
             return false;
         }
         let soon_slow = self.after(1.0).2;
-        let apex_gentle =
-            self.future.bend > 0.0 && self.future.bend < 26.0 && soon_slow > 10.0 && self.speed - soon_slow <= 6.5;
-        !(self.brakes_hard(0.0) && soon_slow < 0.78 * self.future.bend && !apex_gentle)
+        !(self.brakes_hard(0.0) && soon_slow < 0.78 * self.future.bend)
+    }
+
+    /// Whether a person beside us in a slow hairpin is only trailing off gently (rather than stopping), so parallel
+    /// door-to-door racing holds its lane without relaxing longitudinal following behind them.
+    pub(super) fn is_beside_racing_guess(&self) -> bool {
+        if self.is_racing_guess() {
+            return true;
+        }
+        if !self.future.is_guess || self.stands || self.wide > 0.0 || self.speed < CRAWLS {
+            return false;
+        }
+        let soon_slow = self.after(1.0).2;
+        self.future.bend > 0.0 && self.future.bend < 26.0 && soon_slow > 10.0 && self.speed - soon_slow <= 6.5
     }
 
     /// How far it moves to the left in the next `time` s.

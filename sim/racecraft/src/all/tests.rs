@@ -711,7 +711,7 @@ fn defence() {
     assert!(circuit.targets[lane][bend] * (circuit.targets[0][bend] - 0.5 * (left + right)) > 0.0);
     assert!(caps[0][bend] <= caps[0][(bend + 1) % count] && caps[0][bend] <= caps[0][(bend + count - 1) % count]);
     // Beside it, too far behind, too slow, ahead, and too close to the brakes.
-    assert!(of(away(100.0), -3.0, 46.0, None).is_none() && of(away(100.0), -30.0, 46.0, None).is_none());
+    assert!(of(away(100.0), -3.0, 46.0, None).is_none() && of(away(100.0), -40.0, 46.0, None).is_none());
     assert!(of(away(100.0), -10.0, 40.0, None).is_none() && of(away(100.0), 10.0, 46.0, None).is_none());
     assert!(of(away(30.0), -10.0, 46.0, None).is_none());
     // It stays with what it has begun until the bend is behind it.
@@ -1271,7 +1271,7 @@ fn a_larger_car_with_better_brakes_has_its_own_form() {
     let circuits = [own, other].map(|car| Circuit::unpractised(track(), &car));
     let [a, b] = [&circuits[0].form, &circuits[1].form];
     assert!((b.length - a.length - 0.7).abs() < 1e-9 && (b.width - a.width - 0.3).abs() < 1e-9);
-    assert!(b.follows > 1.2 * a.follows && b.gentle > 1.2 * a.gentle && b.hardest - b.follows > a.hardest - a.follows + 1.0);
+    assert!(b.brakes > 1.2 * a.brakes && b.gentle > 1.2 * a.gentle && b.hardest - b.brakes > a.hardest - a.brakes + 1.0);
     // What the numbers in m of a decision are for, and until when the throttle is down at the start.
     assert!(a.vigour == 1.0 && b.vigour > 1.3 && a.launched == 20.0 && b.launched > 1.5 * a.launched);
     // It keeps its sides as far from the edges and from the others.

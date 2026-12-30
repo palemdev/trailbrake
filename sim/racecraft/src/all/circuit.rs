@@ -133,14 +133,19 @@ impl Circuit {
 
     /// The share of the grip that there is beside the line. Straights and fast sweepers keep most of the practised
     /// grip so off-line cars don't lift through flat-out bends; tighter bends cap off-line grip safely below full
-    /// practised grip so bumpy corners never run wide.
-    pub(super) fn grip(&self, station: usize, offset: f64, share: f64) -> f64 {
+    /// practised grip so bumpy corners never run wide. When `careful` (somebody ahead stands or crawls), falls back
+    /// to `1.0` off-line so pile-up avoidance has full margin.
+    pub(super) fn grip(&self, station: usize, offset: f64, share: f64, careful: bool) -> f64 {
         let learned = self.line.grips[station];
         let away = clamp((offset - self.line.offsets[station]).abs(), 0.0, 1.0);
-        let fast_bend = clamp((self.bends[station] - 0.005) / 0.007, 0.0, 1.0);
-        let tight_bend = clamp((self.bends[station] - 0.012) / 0.010, 0.0, 1.0);
-        let cap = math::blend(1.14, 1.08, tight_bend);
-        let off = math::blend(learned, learned.min(cap), fast_bend);
+        let off = if careful {
+            learned.min(1.0)
+        } else {
+            let fast_bend = clamp((self.bends[station] - 0.006) / 0.008, 0.0, 1.0);
+            let tight_bend = clamp((self.bends[station] - 0.014) / 0.010, 0.0, 1.0);
+            let cap = math::blend(1.16, 1.08, tight_bend);
+            math::blend(learned, learned.min(cap), fast_bend)
+        };
         share * math::blend(learned, off, away)
     }
 
@@ -149,7 +154,7 @@ impl Circuit {
         let caps = |offsets: &Vec<f64>| {
             let plan = Plan::along(&self.course, &self.limits, offsets, 1.0);
             let spot = |(i, mark): (usize, &Mark)| {
-                let grip = self.grip(i, mark.offset, share);
+                let grip = self.grip(i, mark.offset, share, false);
                 Spot { spacing: mark.spacing, bend: mark.bend, slope: mark.slope, grip }
             };
             braked_caps(&self.limits, &plan.marks.iter().enumerate().map(spot).collect::<Vec<Spot>>())

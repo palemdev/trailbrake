@@ -80,6 +80,11 @@ const FOLLOWS_QUICK: f64 = 0.65 / FOLLOWS;
 const FOLLOW_QUICK: f64 = 0.25;
 const QUICK: (f64, f64) = (5.0, 15.0);
 
+/// Of `Form::follow_racing`: following a racing person closely while keeping braking margin when they brake hard.
+const RACING_GAP: f64 = 1.0;
+const RACING_TIME: f64 = 0.12;
+const RACING_BRAKES: f64 = 0.80;
+const RACING_BRAKING_BRAKES: f64 = 0.70;
 /// Of `Form::follow_told`: what is left between two cars in m, what else in s, and the share of the brakes that it counts on.
 const TOLD_GAP: f64 = 0.7;
 const TOLD_TIME: f64 = 0.09;
@@ -168,15 +173,35 @@ impl Form {
     }
 
     /// The most speed behind a racing person (not standing, sliding or emergency-braking), using the car's real
-    /// speed-dependent braking and their predicted future.
-    fn follow_racing(&self, own: f64, lost: (f64, f64), _brakes_hard: bool, after: impl Fn(f64) -> (f64, f64)) -> f64 {
+    /// speed-dependent braking and their predicted future. `bends_pad` reserves extra room when braking inside a bend
+    /// where turning takes part of the available braking grip.
+    fn follow_racing(
+        &self,
+        own: f64,
+        lost: (f64, f64),
+        bends_pad: f64,
+        brakes_hard: bool,
+        after: impl Fn(f64) -> (f64, f64),
+    ) -> f64 {
         let fast = (own / FAST).min(1.0);
         let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
-        let brakes = (TOLD_BRAKES * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
-        let usual = self.length + TOLD_GAP + TOLD_TIME * own;
+        let share = if brakes_hard { RACING_BRAKING_BRAKES } else { RACING_BRAKES };
+        let brakes = (share * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
+        let pad = if brakes_hard { bends_pad } else { 0.0 };
+        let time_gap = if brakes_hard { 0.17 } else { RACING_TIME };
+        let gap_pad = if brakes_hard { 1.1 } else { RACING_GAP };
+        let usual = self.length + gap_pad + pad + time_gap * own;
         let (gap, its) = after(0.0);
-        let mut most = if gap < usual { (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0) } else { f64::MAX };
-        let keeps = usual.min(gap.max(self.length + 0.3));
+        let mut most = if gap < usual {
+            if !brakes_hard && its > own + 0.3 && gap > self.length + 0.8 {
+                its
+            } else {
+                (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0)
+            }
+        } else {
+            f64::MAX
+        };
+        let keeps = usual.min(gap.max(self.length + if brakes_hard { 0.9 + pad } else { 0.4 }));
         for step in 1..TOLD_STEPS.0 + 1 {
             let time = step as f64 * TOLD_STEPS.1;
             let (gap, its) = after(time);

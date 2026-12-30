@@ -1,10 +1,14 @@
-"""All walls beside the track and the fences on them, exactly where the track has them. `lay` of the kit says how."""
-from kits.barriers import lay
+"""Tyre walls exactly where the track has them, plates at the ends of its rails, and doors in its fences. `lay` of the kit says how."""
+from kits.barriers import lay, remember
 
 KITS = ("barriers",)
-# Doors in the fences: m along the track, and which side.
-GATES = ((127, -1),)
+# Doors in the fences, on level land: m along the track, and which side.
+DOORS = ((126, -1),)
+
+
+def clear(land):
+    remember(land)
 
 
 def place(land):
-    return lay(land, GATES)
+    return lay(land, DOORS)

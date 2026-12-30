@@ -281,7 +281,7 @@ class Port(Solids):
         ink = pale if letter != "w" else np.array(self.k.colour("steel_blue", 0.8)) if rng.random() < 0.5 else np.array(self.k.colour("steel_graphite", 0.9))
         # Neighbours belong to others: `seed` has the stack in its thousands, and how high it is.
         line = (seed // 1000 + 2 * (seed % 1000)) % 6
-        if below is None or rng.random() < 0.72:
+        if rng.random() < 0.6 or below is None or is_top:
             a = x0 + LONG / 2 + rng.uniform(-2.6, 1.6)
             laid(f"line{line}", a - 2.3, a + 2.3, up + 0.86, up + 2.01, ink * 0.92, is_deep)
         if look < 3:
@@ -292,8 +292,8 @@ class Port(Solids):
         if look < 3:
             # Along the lower rail it is worst. Each half has another part of the picture.
             laid("edge0" if edge < 0.5 else "edge1", x0 + 0.2, x1 - 0.2, up + b, up + b + tall, self.brown * 0.85, look < 1.5, 0.006)
-        many = int(rng.integers(1, 4))
-        for i in range(many if look < 2 else 1):
+        many = int(rng.integers(0, 3))
+        for i in range(many if look < 2 else min(many, 1)):
             a, wide = x0 + rng.uniform(1.2, LONG - 1.2), rng.uniform(0.35, 1.0)
             z = up + b + rng.uniform(0.25, 1.0)
             tall = min(wide * rng.uniform(0.9, 1.3), z1 - t - z)
@@ -360,7 +360,7 @@ class Port(Solids):
     def stack(self, letters, seed, is_front):
         """From below to above, as three shapes. Nobody comes so near to the rows behind that their first shape shows."""
         out = []
-        for look in ((1, 1.5, 3) if is_front else (3, 2, 3)):
+        for look in ((1.5, 1.5, 3) if is_front else (3, 2, 3)):
             f = Faces(self.k)
             for level, letter in enumerate(letters):
                 self.container(f, look, PITCH * level, letter, 1000 * seed + level, letters[level - 1] if level else None, level, level == len(letters) - 1)
@@ -551,8 +551,8 @@ class Port(Solids):
             h0, h1 = z[:-1:step][:n], z[:-1:step][:n] + step * high / count
         else:
             h0 = h1 = h
-        f.add(np.stack([at(a, outer, h0), at(a, inner, h0), at(b, inner, h1), at(b, outer, h1)], 1)[:, ::-1], self.steel, zinc * 0.9, 0.85, normal=(0, 0, 1))
-        f.add(np.stack([at(a, outer, h0), at(a, inner, h0), at(b, inner, h1), at(b, outer, h1)], 1) - (0, 0, 0.03), self.steel, zinc * 0.5, 0.35, normal=(0, -1, 0))
+        f.add(np.stack([at(a, outer, h0), at(a, inner, h0), at(b, inner, h1), at(b, outer, h1)], 1), self.steel, zinc * 0.9, 0.85, normal=(0, 0, 1))
+        f.add(np.stack([at(a, outer, h0), at(a, inner, h0), at(b, inner, h1), at(b, outer, h1)], 1)[:, ::-1] - (0, 0, 0.03), self.steel, zinc * 0.5, 0.35, normal=(0, -1, 0))
         a, b, low, top = q[:-1:step][:n], b, z[:-1:step][:n], z[:-1:step][:n] + step * high / count
         band = lambda r, d0, d1: np.stack([at(b, r, top + d0), at(a, r, low + d0), at(a, r, low + d1), at(b, r, top + d1)], 1)
         for r in ((outer, inner) if level == 0 else (outer,)):
@@ -736,6 +736,9 @@ def make(k):
     kinds = {f"front{i}_{letters}": lambda i=i, letters=letters: s.stack(letters, i + 1, True) for i, letters in enumerate(FRONT)}
     kinds |= {f"behind_{letters}": lambda i=i, letters=letters: s.stack(letters, i + 101, False) for i, letters in enumerate(BEHIND)}
     three = lambda one, *rest: [one(level, *rest) for level in range(3)]
-    kinds |= {name: lambda one=one: three(one) for name, one in (("pallets", s.pallets), ("drums", s.drums), ("pipes", s.pipes), ("mast", s.mast), ("stacker", s.stacker), ("lift", s.lift))}
-    kinds |= {f"stairs{i}": lambda tank=tank: three(s.stairs, *tank) for i, tank in enumerate(TANKS)}
+    # What nobody comes near to begins with its second shape.
+    two = lambda one, *rest: [one(level, *rest) for level in (1, 1, 2)]
+    kinds |= {name: lambda one=one: two(one) for name, one in (("pallets", s.pallets), ("drums", s.drums), ("pipes", s.pipes), ("mast", s.mast))}
+    kinds |= {name: lambda one=one: three(one) for name, one in (("stacker", s.stacker), ("lift", s.lift))}
+    kinds |= {f"stairs{i}": lambda tank=tank: two(s.stairs, *tank) for i, tank in enumerate(TANKS)}
     return {name: one() for name, one in kinds.items() if ONLY is None or name.startswith(ONLY)}

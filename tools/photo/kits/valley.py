@@ -302,7 +302,7 @@ class Valley(Solids):
         s, c = k.surface, k.colour
         self.planks, self.dark_planks, self.plain, self.glass = s("planks_painted"), s("planks_grey"), s("plaster_smooth"), s("glass")
         self.stones = [np.array(c(name)) for name in ("vineyard_stone", "sandstone", "stone_rubble", "vineyard_stone", "smithy_stone", "stone_dry")]
-        self.moss, self.earth, self.turf_colour = np.array(c("moss")), np.array(c("earth")), np.array((0.60, 0.66, 0.23))
+        self.moss, self.earth, self.turf_colour = np.array(c("moss")), np.array(c("earth")), np.array((0.52, 0.53, 0.185))
         # The ground's own sheets differ from track to track. Dry stalks in the colour of a meadow look like one from where one sees it.
         self.grass = s("roof_thatch")
 
@@ -461,18 +461,20 @@ class Valley(Solids):
         # Strands from the edge to the pool, which lie close to the rock, spread on each step and let wet rock show between them.
         rng = np.random.default_rng(31)
         count, bottom_ = 26 if fine else 14, POOL - ground - 0.2
-        for i in range(17):
-            aside = (i / 16 - 0.5) * 2 + rng.uniform(-0.05, 0.05)
+        for i in range(30):
+            # First a thin veil in seven strips side by side, then the strands before it.
+            veil = i < 7
+            aside = (i / 6 - 0.5) * 1.7 if veil else ((i - 7) / 22 - 0.5) * 2 + rng.uniform(-0.09, 0.09)
             begin = lip + 0.12 - 1.2 * (abs(aside) > 0.75) * rng.uniform(0.6, 2.2)
             z = np.linspace(begin, bottom_, count)
-            spread = 0.85 + 0.75 * (1 - smooth(upper - 0.9, upper + 0.3, z)) + 0.95 * (1 - smooth(middle - 0.9, middle + 0.3, z))
-            y = FALL + aside * spread + 0.18 * wave(z, 700 + i, 1.4)
+            spread = 1.15 + 0.55 * (1 - smooth(upper - 0.9, upper + 0.3, z)) + 0.75 * (1 - smooth(middle - 0.9, middle + 0.3, z))
+            y = FALL + aside * spread + (0.03 if veil else 0.09) * wave(z, 700 + i, 1.4)
             # Smoother than the rock, so that it falls clear of what is hollow.
             x = np.array([min(rock(np.clip(one + by, 0, lip), at) for by in (-0.5, 0, 0.5, 1.0)) for one, at in zip(z, y)])
-            x = np.minimum(x, np.convolve(np.pad(x, 1, "edge"), (0.3, 0.4, 0.3), "valid")) - 0.12 - 0.10 * rng.random()
-            wide = (0.50 - 0.16 * abs(aside)) * (1 + 0.45 * wave(z, 740 + i, 0.9)) * (0.85 + 0.35 * (1 - smooth(middle, upper, z)))
-            part = MASS if i % 3 else THREADS_
-            out.append(self.sheet_of_water(np.column_stack([x, y, ground + z]), np.maximum(wide, 0.12), part, rng.uniform(0, 1), 4.0, rng.uniform(0.45, 1.0), 0.12, 3))
+            x = np.minimum(x, np.convolve(np.pad(x, 1, "edge"), (0.3, 0.4, 0.3), "valid")) - (0.08 if veil else 0.14 + 0.10 * rng.random())
+            wide = 0.42 * spread if veil else (0.34 - 0.10 * abs(aside)) * (1 + 0.45 * wave(z, 740 + i, 0.9)) * (0.85 + 0.35 * (1 - smooth(middle, upper, z)))
+            part = THREADS_ if veil or i % 3 else MASS
+            out.append(self.sheet_of_water(np.column_stack([x, y, ground + z]), np.maximum(wide, 0.12), part, rng.uniform(0, 1), 4.0, 0.42 if veil else rng.uniform(0.45, 1.0), 0.04 if veil else 0.10, 3))
         # Where it lands.
         for z, wide, count in ((upper, 2.6, 3), (middle, 4.0, 5)):
             for i in range(count):
@@ -506,7 +508,7 @@ class Valley(Solids):
             is_open = (ring[:, 0] > foot(ring[:, 1]) - 2.2) | (from_stream(ring) < 1.7)
             rings.append(np.column_stack([ring, np.where(is_open, np.minimum(z, POOL - 0.5), z)]))
         p = np.stack([np.vstack([ring, ring[:1]]) for ring in rings], 0)
-        out.append(grid(p[::-1], p[::-1][..., :2] / 4, 0.8, self.turf_colour * 0.8, self.grass))
+        out.append(grid(p[::-1], p[::-1][..., :2] / 4, 0.8, self.turf_colour * 0.72, self.grass))
         rng = np.random.default_rng(8)
         for i in range(34 if fine else 20):
             q = rng.uniform(0, 2 * np.pi)
@@ -536,7 +538,7 @@ class Valley(Solids):
             ragged = (0.45 if far < 2 else 0.9) * wave(np.arange(a, b + 1) * 1.0, 160 + 40 * sign, 1.6)
             xy = line[:, :2] + aside * (sign * (half + far + ragged))[:, None]
             rows.append(np.column_stack([xy, land(xy[:, 0], xy[:, 1]) - 0.25 if up is None else level + up]))
-        paint = self.turf_colour * 0.8
+        paint = self.turf_colour * 0.72
         out = []
         for side in (rows[:4], rows[4:]):
             p = np.stack(side, 0)[::-1]
@@ -552,17 +554,17 @@ class Valley(Solids):
         rng = np.random.default_rng(400 + number)
         for i in range(len(line)):
             steep = float(fall[i])
-            if steep > 0.06 and i + 1 < len(line):
+            if steep > 0.06 and i + 1 < len(line) and rng.random() < 0.7:
                 # White threads over the stones, as wide as the water, where it runs down fast.
                 for shift in (0.0, 0.5) if steep > 0.14 else (0.0,):
                     left, top, right, bottom = THREADS_
-                    ends = [line[j, :2] + aside[j] * s_ * half[j] * rng.uniform(0.5, 0.9) for j, s_ in ((i, -1), (i, 1), (i + 1, 1), (i + 1, -1))]
+                    ends = [line[j, :2] + aside[j] * s_ * half[j] * rng.uniform(0.25, 0.75) for j, s_ in ((i, -1), (i, 1), (i + 1, 1), (i + 1, -1))]
                     v = rng.uniform(0.0, 0.5)
                     down = lambda share: top + (bottom - top) * share
                     corners = [(*ends[0], level[i] + 0.05 + 0.03 * shift), (*ends[1], level[i] + 0.05 + 0.03 * shift), (*ends[2], level[i + 1] + 0.05 + 0.03 * shift), (*ends[3], level[i + 1] + 0.05 + 0.03 * shift)]
                     flat = [(left + 0.004, down(v)), (right - 0.004, down(v)), (right - 0.004, down(v + 0.45)), (left + 0.004, down(v + 0.45))]
                     order = [0, 1, 2, 3] if np.cross(np.subtract(corners[1], corners[0]), np.subtract(corners[2], corners[0]))[2] > 0 else [3, 2, 1, 0]
-                    out.append(shape([corners[q] for q in order], [flat[q] for q in order], (0, 0, 1), 0.95, (0.8,) * 3, self.white, 1, [[0, 1, 2], [0, 2, 3]]))
+                    out.append(shape([corners[q] for q in order], [flat[q] for q in order], (0, 0, 1), 0.95, (rng.uniform(0.22, 0.5),) * 3, self.white, 1, [[0, 1, 2], [0, 2, 3]]))
             if rng.random() < (0.75 if fine else 0.5):
                 sign = rng.choice((-1, 1))
                 spot = line[i, :2] + aside[i] * sign * (half[i] + rng.uniform(-0.5, 0.35)) + way[i] * rng.uniform(-1.4, 1.4)

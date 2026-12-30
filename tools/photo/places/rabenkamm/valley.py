@@ -71,7 +71,7 @@ def ground(paint):
         reach = 10.5 if kind in ("farm", "barn", "wing") else 8.0
         paint.area(np.column_stack([x + reach * np.cos(q), y + reach * np.sin(q)]), "ploughed", 3.0, (0.205, 0.165, 0.110), None, 0.75)
     for points, wide in valley.LANES.values():
-        paint.line(valley.curve(points, 6.0), wide, "ploughed", 0.8, (0.245, 0.205, 0.145))
+        paint.line(valley.curve(points, 6.0), wide, "ploughed", 0.8, (0.165, 0.138, 0.096))
     line = valley.stream(6.0)
     paint.line(line[:, :2], 11.0, "meadow", 2.5, (0.098, 0.122, 0.036))
 

@@ -207,7 +207,7 @@ impl<'a> Attacker<'a> {
             let aside = (other.offset - there).abs().min((other.offset - own.offset).abs());
             if skill.is_stubborn {
                 let room = (other.gap - skill.limits.length - LAST).max(0.0);
-                let most = (other.speed.powi(2) + 2.0 * LATE * room).sqrt();
+                let most = (other.speed * other.speed + 2.0 * LATE * room).sqrt();
                 if other.gap > 0.8 * skill.limits.length && aside < skill.limits.width - 0.1 && speed > most {
                     input.throttle = 0.0;
                     input.brake = input.brake.max((0.7 * (speed - most)).min(1.0));

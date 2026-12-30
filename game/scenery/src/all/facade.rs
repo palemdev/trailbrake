@@ -1,5 +1,6 @@
 //! What one sees of a house: its walls and its roof, and the windows, doors, beams and signs that lie on them.
 
+use super::Part;
 use super::blocks;
 use super::build::Builder;
 use super::site::{Body, Site};
@@ -47,9 +48,9 @@ pub(super) fn build(house: &House, style: Style, floors: usize, [is_gabled, is_t
             Style::Loft => blocks::loft(&body, floors, dice, walls, details),
             Style::Villa => blocks::villa(&body, floors, house.roof, taste, dice, walls, details),
             Style::Works => yards::works(&body, dice, walls, details),
-            Style::Containers => yards::containers(&body, floors, dice, walls, details),
+            Style::Containers => details.as_part(Part::CONTAINERS, |details| yards::containers(&body, floors, dice, walls, details)),
             Style::Tanks => yards::tanks(&body, dice, walls, details),
-            Style::Huts => yards::huts(&body, dice, walls, details),
+            Style::Huts => walls.as_part(Part::HUTS, |walls| details.as_part(Part::HUTS, |details| yards::huts(&body, dice, walls, details))),
             Style::Rampart => yards::rampart(&body, dice, walls, details),
             _ => yards::garden(&body, taste, dice, walls, details),
         }
@@ -168,8 +169,10 @@ fn plain_windows(house: &House, style: Style, floors: usize, is_timbered: bool, 
             let foot = 0.5 + floor as f64 * style.storey();
             for i in 0..count {
                 let across = (2.0 * (i as f64 + 0.5) / count as f64 - 1.0) * (house.half - 0.3);
-                sheet(&on, [across - 0.52, foot + 0.85, across + 0.52, foot + 2.25], 0.03, FRAME, details);
-                sheet(&on, [across - 0.44, foot + 0.93, across + 0.44, foot + 2.17], 0.06, PANE, details);
+                details.on_wall((Part::WINDOWS, "window"), &on, [across, foot + 0.85], [1.04, 1.4, 0.06], None, |details| {
+                    sheet(&on, [across - 0.52, foot + 0.85, across + 0.52, foot + 2.25], 0.03, FRAME, details);
+                    sheet(&on, [across - 0.44, foot + 0.93, across + 0.44, foot + 2.17], 0.06, PANE, details);
+                });
             }
             if is_timbered && floor > 0 {
                 sheet(&on, [-house.half, foot - 0.12, house.half, foot + 0.12], 0.024, TIMBER, details);
@@ -224,12 +227,11 @@ fn dormer(house: &House, across: f64, middle: f64, coat: Finish, tiles: Finish, 
 
 /// Two panes in a white frame. `place` takes how far to the right, up from the sill and out of the wall.
 fn window(place: &impl Fn(f64, f64, f64) -> Vec3, half: f64, high: f64, details: &mut Builder) {
-    let mut sheet = |left: f64, low: f64, right: f64, top: f64, out: f64, finish: Finish| {
-        details.face(&[place(left, low, out), place(right, low, out), place(right, top, out), place(left, top, out)], finish);
-    };
-    sheet(-half, 0.0, half, high, 0.03, FRAME);
-    sheet(-half + 0.07, 0.07, -0.035, high - 0.07, 0.05, PANE);
-    sheet(0.035, 0.07, half - 0.07, high - 0.07, 0.05, PANE);
+    details.on_wall((Part::WINDOWS, "window"), place, [0.0, 0.0], [2.0 * half, high, 0.05], None, |details| {
+        sheet(place, [-half, 0.0, half, high], 0.03, FRAME, details);
+        sheet(place, [-half + 0.07, 0.07, -0.035, high - 0.07], 0.05, PANE, details);
+        sheet(place, [0.035, 0.07, half - 0.07, high - 0.07], 0.05, PANE, details);
+    });
 }
 
 /// What a house has on its front and its sides.
@@ -277,6 +279,11 @@ fn sheet(on: &impl Fn(f64, f64, f64) -> Vec3, [left, low, right, top]: [f64; 4],
 
 /// A window with what belongs to it. `middle` is that of its sill.
 fn opening(on: &impl Fn(f64, f64, f64) -> Vec3, [across, sill]: [f64; 2], [wide, high]: [f64; 2], look: &Look, details: &mut Builder) {
+    let shutters = look.shutter.map(|finish| finish.colour);
+    details.on_wall((Part::WINDOWS, "window"), on, [across, sill], [2.0 * wide, high, 0.07], shutters, |details| framed(on, [across, sill], [wide, high], look, details));
+}
+
+fn framed(on: &impl Fn(f64, f64, f64) -> Vec3, [across, sill]: [f64; 2], [wide, high]: [f64; 2], look: &Look, details: &mut Builder) {
     if let Some(finish) = look.surround {
         sheet(on, [across - wide - 0.16, sill - 0.05, across + wide + 0.16, sill + high + 0.2], 0.018, finish, details);
     }
@@ -333,7 +340,7 @@ fn flank(on: &impl Fn(f64, f64, f64) -> Vec3, half: f64, house: &House, style: S
     }
     if style == Style::Hall {
         if free < house.high {
-            sheet(on, [-half + 1.0, house.high - 1.3, half - 1.0, house.high - 0.6], 0.05, PANE, details);
+            details.on_wall((Part::WINDOWS, "window"), on, [0.0, house.high - 1.3], [2.0 * half - 2.0, 0.7, 0.05], None, |details| sheet(on, [-half + 1.0, house.high - 1.3, half - 1.0, house.high - 0.6], 0.05, PANE, details));
         }
         return;
     }
@@ -366,10 +373,7 @@ fn flank(on: &impl Fn(f64, f64, f64) -> Vec3, half: f64, house: &House, style: S
 fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [bool; 2], look: &Look, taste: &Taste, dice: &impl Fn(u64) -> f64, details: &mut Builder) {
     let half = house.half;
     let on = |across: f64, up: f64, out: f64| house.at(across, up, -out);
-    let mut sheet = |left: f64, low: f64, right: f64, top: f64, out: f64, finish: Finish| {
-        details.face(&[on(left, low, out), on(right, low, out), on(right, top, out), on(left, top, out)], finish);
-    };
-    sheet(-half, -house.down, half, look.foot, 0.035, look.plinth);
+    sheet(&on, [-half, -house.down, half, look.foot], 0.035, look.plinth, details);
     let door = Finish::new(Material::Plain, pick(&DOORS, dice(20)));
     let storey = style.storey();
     if style == Style::Hall {
@@ -377,12 +381,14 @@ fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [b
         let gates = (half / 6.0).max(1.0) as usize;
         for i in 0..gates {
             let across = (2.0 * (i as f64 + 0.5) / gates as f64 - 1.0) * half;
-            sheet(across - 2.3, 0.0, across + 2.3, 4.2, 0.05, door.times(1.6));
-            for line in 1..6 {
-                sheet(across - 2.3, 0.7 * line as f64, across + 2.3, 0.7 * line as f64 + 0.05, 0.07, WOOD.times(0.6));
-            }
+            details.on_wall((Part::WINDOWS, "gate"), &on, [across, 0.0], [4.6, 4.2, 0.07], Some(door.times(1.6).colour), |details| {
+                sheet(&on, [across - 2.3, 0.0, across + 2.3, 4.2], 0.05, door.times(1.6), details);
+                for line in 1..6 {
+                    sheet(&on, [across - 2.3, 0.7 * line as f64, across + 2.3, 0.7 * line as f64 + 0.05], 0.07, WOOD.times(0.6), details);
+                }
+            });
         }
-        sheet(-half + 1.0, house.high - 0.9, half - 1.0, house.high - 0.2, 0.05, PANE);
+        details.on_wall((Part::WINDOWS, "window"), &on, [0.0, house.high - 0.9], [2.0 * half - 2.0, 0.7, 0.05], None, |details| sheet(&on, [-half + 1.0, house.high - 0.9, half - 1.0, house.high - 0.2], 0.05, PANE, details));
         return;
     }
     let is_old = style == Style::Warehouse;
@@ -394,28 +400,33 @@ fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [b
     let shutter = Finish::new(Material::Plain, pick(&DOORS, dice(24))).times(1.5);
     // Shades of the street's far side make the ground floor darker than the others.
     if has_shop {
-        sheet(-half + 0.4, 0.55, half - 0.4, 2.55, 0.045, WOOD);
+        details.on_wall((Part::SHOPS, "front"), &on, [0.0, 0.55], [2.0 * half - 0.8, 2.0, 0.045], None, |details| sheet(&on, [-half + 0.4, 0.55, half - 0.4, 2.55], 0.045, WOOD, details));
         if !has_awning {
             // A board as wide as the shop.
             let board = Finish::new(Material::Plain, pick(&SIGNS_OF_SHOPS, dice(39)));
-            sheet(-half + 0.4, 2.6, half - 0.4, 3.06, 0.055, board);
-            sheet(-half + 0.55, 2.68, half - 0.55, 2.72, 0.06, FRAME);
-            sheet(-half + 0.55, 2.94, half - 0.55, 2.98, 0.06, FRAME);
+            details.on_wall((Part::SHOPS, "board"), &on, [0.0, 2.6], [2.0 * half - 0.8, 0.46, 0.06], Some(board.colour), |details| {
+                sheet(&on, [-half + 0.4, 2.6, half - 0.4, 3.06], 0.055, board, details);
+                sheet(&on, [-half + 0.55, 2.68, half - 0.55, 2.72], 0.06, FRAME, details);
+                sheet(&on, [-half + 0.55, 2.94, half - 0.55, 2.98], 0.06, FRAME, details);
+            });
         }
     }
     for i in 0..count {
         let across = middle(i);
         if i == entry {
-            sheet(across - 0.68, 0.0, across + 0.68, 2.55, 0.05, TRIM);
-            sheet(across - 0.52, 0.05, across + 0.52, 2.12, 0.07, door);
-            sheet(across - 0.52, 2.17, across + 0.52, 2.45, 0.07, PANE);
+            let part = if has_shop { Part::SHOPS } else { Part::WINDOWS };
+            details.on_wall((part, "door"), &on, [across, 0.05], [1.04, 2.07, 0.07], Some(door.colour), |details| {
+                sheet(&on, [across - 0.68, 0.0, across + 0.68, 2.55], 0.05, TRIM, details);
+                sheet(&on, [across - 0.52, 0.05, across + 0.52, 2.12], 0.07, door, details);
+            });
+            details.on_wall((part, "light above a door"), &on, [across, 2.17], [1.04, 0.28, 0.07], None, |details| sheet(&on, [across - 0.52, 2.17, across + 0.52, 2.45], 0.07, PANE, details));
         } else if has_shop {
-            sheet(across - 0.88, 0.7, across + 0.88, 2.4, 0.065, PANE);
+            details.on_wall((Part::SHOPS, "pane"), &on, [across, 0.7], [1.76, 1.7, 0.065], None, |details| sheet(&on, [across - 0.88, 0.7, across + 0.88, 2.4], 0.065, PANE, details));
         }
     }
     // A band between the ground floor and those above.
     if !is_old && !look.is_timbered && dice(25) < 0.6 {
-        sheet(-half, 0.45 + storey - 0.35, half, 0.45 + storey - 0.12, 0.06, TRIM);
+        sheet(&on, [-half, 0.45 + storey - 0.35, half, 0.45 + storey - 0.12], 0.06, TRIM, details);
     }
     // In a gable there is room for one floor more, and a small window under its top.
     let attic = if is_gabled { (house.roof / storey) as usize } else { 0 };
@@ -431,13 +442,13 @@ fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [b
             }
             if is_old && i == entry {
                 // Doors for goods, one above the other.
-                details.face(&[on(across - 0.8, sill - 0.7, 0.05), on(across + 0.8, sill - 0.7, 0.05), on(across + 0.8, sill + 1.3, 0.05), on(across - 0.8, sill + 1.3, 0.05)], shutter);
+                details.on_wall((Part::WINDOWS, "goods door"), &on, [across, sill - 0.7], [1.6, 2.0, 0.05], Some(shutter.colour), |details| sheet(&on, [across - 0.8, sill - 0.7, across + 0.8, sill + 1.3], 0.05, shutter, details));
                 continue;
             }
             let (wide, high) = if is_old { (0.42, 1.05) } else { (0.5, 1.45) };
             opening(&on, [across, sill], [wide, high], look, details);
             if let Some(finish) = look.flowers.filter(|_| floor > 0 && floor < floors) {
-                flowers(&on, [across, sill], wide, finish, details);
+                details.on_wall((Part::WINDOWS, "window box"), &on, [across, sill - 0.16], [2.0 * wide, 0.41, 0.25], Some(finish.colour), |details| flowers(&on, [across, sill], wide, finish, details));
             }
         }
     }
@@ -477,22 +488,26 @@ fn front(house: &House, style: Style, floors: usize, [is_gabled, is_stepped]: [b
         // A sign that hangs over the pavement, to be read from along the street.
         let across = (half - 0.55) * if dice(41) < 0.5 { 1.0 } else { -1.0 };
         let finish = Finish::new(Material::Plain, pick(&SIGNS_OF_SHOPS, dice(44)));
-        details.bar(on(across, 4.05, 0.0), on(across, 4.05, 1.05), 0.025, IRON);
-        for side in [-1.0, 1.0] {
-            let board = |low: f64, top: f64, near: f64, far: f64, thick: f64| {
-                let (one, two) = if side > 0.0 { (far, near) } else { (near, far) };
-                [on(across + side * thick, low, two), on(across + side * thick, low, one), on(across + side * thick, top, one), on(across + side * thick, top, two)]
-            };
-            details.face(&board(3.32, 4.03, 0.25, 0.97, 0.03), FRAME);
-            details.face(&board(3.38, 3.96, 0.31, 0.91, 0.036), finish);
-        }
+        details.on_wall((Part::SHOPS, "sign"), &on, [across, 3.32], [0.072, 0.76, 1.05], Some(finish.colour), |details| {
+            details.bar(on(across, 4.05, 0.0), on(across, 4.05, 1.05), 0.025, IRON);
+            for side in [-1.0, 1.0] {
+                let board = |low: f64, top: f64, near: f64, far: f64, thick: f64| {
+                    let (one, two) = if side > 0.0 { (far, near) } else { (near, far) };
+                    [on(across + side * thick, low, two), on(across + side * thick, low, one), on(across + side * thick, top, one), on(across + side * thick, top, two)]
+                };
+                details.face(&board(3.32, 4.03, 0.25, 0.97, 0.03), FRAME);
+                details.face(&board(3.38, 3.96, 0.31, 0.91, 0.036), finish);
+            }
+        });
     }
     if has_awning {
         // Cloth over the shop's windows, which one sees from both sides.
         let cloth = Finish::new(Material::Plain, pick(&AWNINGS, dice(27)));
         let (left, right) = (-half + 0.5, half - 0.5);
-        details.face(&[on(left, 2.45, 1.25), on(right, 2.45, 1.25), on(right, 3.05, 0.06), on(left, 3.05, 0.06)], cloth);
-        details.face(&[on(left, 2.22, 1.26), on(right, 2.22, 1.26), on(right, 2.45, 1.26), on(left, 2.45, 1.26)], cloth.times(0.85));
+        details.on_wall((Part::SHOPS, "awning"), &on, [0.0, 2.22], [right - left, 0.83, 1.26], Some(cloth.colour), |details| {
+            details.face(&[on(left, 2.45, 1.25), on(right, 2.45, 1.25), on(right, 3.05, 0.06), on(left, 3.05, 0.06)], cloth);
+            details.face(&[on(left, 2.22, 1.26), on(right, 2.22, 1.26), on(right, 2.45, 1.26), on(left, 2.45, 1.26)], cloth.times(0.85));
+        });
     }
     if is_old {
         // The beam that lifts the goods.

@@ -4,6 +4,11 @@
 //!               kind of surface as in `SurfaceKind`
 //! road.txt      for each m its number, the middle's x, y, z, the ways forward and left, the asphalt's width to both sides, and how
 //!               far away the walls are, 99 without one
+//! walls.bin     for each 10 cm along the lap eight f32: the middle's x and y, the way left, how far away the walls on the left and
+//!               on the right are, 99 without one, and how high they are
+//! faces.bin     the faces of the track's own barriers, as they are drawn: 0 for a wall or 1 for the wire of a fence, and x, y, z of
+//!               both ends of its lower edge and then, the other way, of its upper edge. 13 f32 each. For a wall the edges are
+//!               the same: the ground at its face
 //! land.bin      the corners of the ground's mesh, three f32 each, and land_triangles.bin which three make a triangle, as u32.
 //!               land_kinds.bin has a byte for each corner: which of OF_GROUND it is
 //! things.bin    the corners of all that stands on it
@@ -43,7 +48,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let is_ground = |vertex: &Vertex| kind(vertex).is_some();
     let is_thin = |vertex: &Vertex| [Material::Leaves, Material::Net].iter().any(|material| vertex.surface & 0xFF == *material as u32);
     // Without what is only there while something else is left out.
-    let pieces: Vec<Piece> = scenery::pieces(&track, &scene).into_iter().filter(|piece| piece.part & Part::INSTEAD == 0).collect();
+    let all = scenery::pieces(&track, &scene);
+    let pieces: Vec<Piece> = all.iter().cloned().filter(|piece| piece.part & Part::INSTEAD == 0).collect();
     for piece in &pieces {
         let origin = [piece.origin.x, piece.origin.y, piece.origin.z];
         // Where each corner is in land.bin.
@@ -98,6 +104,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     for foot in gantry_feet(&track, &pieces).ok_or("the gantry over the start line isn't where it was")? {
         write!(own, " {} {} {}", foot[0], foot[1], foot[2])?;
     }
+    let (mut walls, mut faces) = (Vec::new(), Vec::new());
+    let parts_of = track.parts();
+    let line_of = &parts_of.lay.line;
+    for tenth in 0..(length * 10.0).floor() as usize {
+        let d = tenth as f64 * 0.1;
+        let at = track.centre(d);
+        let high = [0, 1].map(|side| parts_of.walls.at(line_of.split(d).0, d, side, length).map_or(0.0, |wall| wall.height_at(wall.range.past(d, length))));
+        let [left, right] = track.walls(d).map(|wall| wall.unwrap_or(99.0));
+        for number in [at.position.x, at.position.y, at.left.x, at.left.y, left, right, high[0], high[1]] {
+            walls.extend((number as f32).to_le_bytes());
+        }
+    }
+    for piece in &all {
+        for (kind, corners) in own_faces(piece) {
+            faces.extend(kind.to_le_bytes());
+            faces.extend(corners.iter().flatten().flat_map(|&number| (number as f32).to_le_bytes()));
+        }
+    }
     let mut trees = String::new();
     for tree in scenery::trees(&track, &scene) {
         writeln!(trees, "{} {} {} {} {} {}", tree.kind, tree.foot.x, tree.foot.y, tree.foot.z, tree.turn, tree.size)?;
@@ -111,7 +135,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         writeln!(line, "{offset}")?;
     }
     let files = [("road.txt", road.as_bytes()), ("ground.bin", &ground), ("land.bin", &land), ("things.bin", &things),
-                 ("land_triangles.bin", &triangles), ("land_kinds.bin", &kinds), ("upright.bin", &upright), ("upright_parts.bin", &parts), ("own.txt", own.as_bytes()),
+                 ("land_triangles.bin", &triangles), ("land_kinds.bin", &kinds), ("upright.bin", &upright), ("upright_parts.bin", &parts), ("own.txt", own.as_bytes()), ("walls.bin", &walls), ("faces.bin", &faces),
                  ("trees.txt", trees.as_bytes()), ("posts.txt", posts.as_bytes()), ("groove.txt", line.as_bytes())];
     for (name, bytes) in files {
         std::fs::write(format!("{out}/{name}"), bytes)?;
@@ -144,6 +168,20 @@ fn gantry_feet(track: &track::Track, pieces: &[Piece]) -> Option<[[f64; 3]; 2]> 
         *foot = [middle[0], middle[1], low + 0.4];
     }
     Some(feet)
+}
+
+/// The faces of barriers in a piece, as faces.bin has them. The shade before each wall begins right at its face, in groups of six
+/// corners, 25 mm above the ground. The wire has four corners for each of its faces.
+fn own_faces(piece: &Piece) -> Vec<(f32, [[f64; 3]; 4])> {
+    let at = |vertex: &Vertex, lower: f64| {
+        [piece.origin.x + vertex.position[0] as f64, piece.origin.y + vertex.position[1] as f64, piece.origin.z + vertex.position[2] as f64 - lower]
+    };
+    let vertices = &piece.shape.vertices;
+    if piece.part & Part::INSTEAD != 0 {
+        return vertices.chunks_exact(6).map(|six| [at(&six[0], 0.025), at(&six[1], 0.025)]).map(|[a, b]| (0.0, [a, b, b, a])).collect();
+    }
+    let wire: Vec<&Vertex> = vertices.iter().filter(|vertex| vertex.surface & 0xFF == Material::Net as u32).collect();
+    wire.chunks_exact(4).map(|four| (1.0, [0, 1, 2, 3].map(|i| at(four[i], 0.0)))).collect()
 }
 
 /// A triangle as upright.bin has it. `None` for one that isn't upright, or is smaller than what could hide something.

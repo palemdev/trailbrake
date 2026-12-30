@@ -22,7 +22,7 @@ SIGHT = 5  # from forest to where a camera beside the track looks along
 
 
 class Land:
-    def __init__(self, export, scene, track):
+    def __init__(self, export, scene, track, is_exact=True):
         read = lambda name, kind, wide: np.fromfile(Path(export) / name, kind).reshape(-1, wide)
         self.track, self.names, self.scene = track, [], scene_of(scene)
         self.length = float((Path(export) / "groove.txt").read_text().split()[0])
@@ -41,6 +41,14 @@ class Land:
         self.marshals = [(row["at"], row["side"]) for row in self.scene.get("marshals", [])]
         self.middle, self.left = self.road[:, 1:3], self.road[:, 6:8]
         self.line, self.surface, self.below = cKDTree(self.middle), None, None
+        # The same each 10 cm: the middle, the way left, and how far away and how high the walls on the left and on the right are.
+        self.fine, self.is_exact = read("walls.bin", "<f4", 8).astype(float), is_exact
+        # Their ways follow the road's surface, so seen from above a wall beside a banked bend is a little nearer.
+        level = np.hypot(*self.fine[:, 2:4].T)[:, None]
+        self.fine[:, 2:4] /= level
+        self.fine[:, 4:6] = np.where(self.fine[:, 4:6] < 90, self.fine[:, 4:6] * level, 99.0)
+        self.fine_line = cKDTree(self.fine[:, :2])
+        self.faces = read("faces.bin", "<f4", 13).astype(float)
         self.rng, self.check = dice(1), None
 
         self.low, high = self.middle.min(0) - MARGIN, self.middle.max(0) + MARGIN
@@ -103,8 +111,10 @@ class Land:
         """For each cell how far it is from what a grid marks."""
         return distance_transform_edt(~mask) * CELL if mask.any() else np.full(self.shape, 1e3)
 
-    def past_walls(self, xy):
-        """How far behind the nearest stretch's wall, where that stretch is, and whether it is on the left."""
+    def past_walls(self, xy, is_exact=None):
+        """How far behind the nearest stretch's wall, the metre of the lap there, and whether it is on the left."""
+        if self.is_exact if is_exact is None else is_exact:
+            return self.exactly_past_walls(xy)
         away, at = self.line.query(xy)
         side = ((xy - self.middle[at]) * self.left[at]).sum(-1) > 0
         wall = np.where(side, self.road[at, 10], self.road[at, 11])
@@ -112,9 +122,27 @@ class Land:
         return away - np.where(wall > 90, beside, wall), at, side
 
     def without(self, parts):
-        """What the kits bring anew no longer counts as a building: a sum as in plants.places."""
-        stay = self.upright_parts & parts == 0
-        self.upright, self.upright_parts = self.upright[stay], self.upright_parts[stay]
+        """What the kits bring anew no longer counts as a building: a sum as in plants.places. `upright` still has it for the kits."""
+        self.buildings = self.upright[self.upright_parts & parts == 0]
+
+    def exactly_past_walls(self, xy):
+        """Between the places each 10 cm, the wall goes straight from one to the next."""
+        xy, fine = np.asarray(xy, float).reshape(-1, 2), self.fine
+        _, i = self.fine_line.query(xy)
+        way = xy - fine[i, :2]
+        # So far along the lap from there, towards the next place or the one before it.
+        along = way[:, 0] * fine[i, 3] - way[:, 1] * fine[i, 2]
+        across = (way * fine[i, 2:4]).sum(-1)
+        side = across > 0
+        there = (i + np.where(along > 0, 1, -1)) % len(fine)
+        wall, other = (fine[j, np.where(side, 4, 5)] for j in (i, there))
+        share = np.clip(np.abs(along) / 0.1, 0, 0.5)
+        wall = np.where((wall < 90) & (other < 90), wall + (other - wall) * share, wall)
+        at = np.round(i / 10).astype(int) % len(self.road)
+        beside = np.where(side, self.road[at, 8], self.road[at, 9]) + VERGE
+        # Beyond what the share of the way covers, as on the outside of a sharp bend, it is as far as to the place itself.
+        away = np.hypot(across, np.maximum(np.abs(along) - 0.05, 0))
+        return away - np.where(wall > 90, beside, wall), at, side
 
     def beside(self, d, side, back):
         """A place so far behind the wall, and the ways along the wall and away from it."""

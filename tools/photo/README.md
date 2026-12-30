@@ -22,7 +22,7 @@ tools/photo/build content/tracks/moewenkai $C/photo-track/scans:$C/photo-tracks/
 - **`--only` builds just your groups,** in 3 to 5 s. Other groups' places are missing then, but the land is the same. `--only example,grass` adds the lawn.
 - **WORK (the third) is shared by all agents,** and OUT (the fourth) is your own. A kit is made anew only if its script, the parts of `lib` that it uses, or its scans have changed. So nobody makes the trees again, which take a minute.
 - **OUT** gets the files for the game, `report.txt` with your triangles, sheets and places, and `map.png`, on which each group has a colour.
-- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and `surfaces.images` into its `photo`, and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The game is in `~/.cache/trailbrake/photo-tracks/game`, and its README has the commands. As long as that README doesn't say that it reads `surfaces.images`, build with `--surfaces-inside`, which puts them into `plants.images`.
+- **To see it,** copy a game's `content` folder to one of your own, put OUT's three `plants.*` files into its `photo/TRACK` and `surfaces.images` into its `photo`, and draw with `tools/offscreen --beside GAME --content FOLDER ...` and `SDL_AUDIO_DRIVER=dummy`. The game is in `~/.cache/trailbrake/photo-tracks/game`, and its README has the commands. Without `surfaces.images`, right in the content's `photo` folder and not in the track's, there is no Photo on this track.
 
 ## A kit
 
@@ -74,7 +74,9 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 - **`clear(land)`,** if your file has it, keeps plants of the land's plan away: `land.keep_free(xy, reach)`.
 - **Forest, lawn and the like** are in `lib/planting.py`. `places/falkenbruch/sites.py` shows places with many things.
 
-**In place of the track's own.** `REPLACES` in the track's `land.py` names what the groups `people`, `barriers` and `stands` bring anew. Once such a group places something, the game no longer draws the track's own ones. `--only` counts just the groups that it builds. What a car hits stays as it is, so new barriers belong exactly where the old ones are. The old ones no longer count as buildings then.
+**In place of the track's own.** `REPLACES` in the track's `land.py` names what the kits bring anew: `people`, `stands`, `rails` (with concrete), `tyres` (with belts) and `fences`. The game no longer draws the track's own ones of a sort once something of it is placed: by the group of that name for the first two, and for the others of a shape that a places file names, such as `STANDS_IN = {"barriers/rail*": "rails"}`, where `*` is for all that begin so. `--only` counts just the groups that it builds.
+
+**Barriers named in `STANDS_IN`** may stand at the wall, but only where the track has its own of that sort, with face and top within 5 cm of it. `land.faces` has the faces as the game draws them, and `land.upright` all upright ones. The build writes each one that is off into `refused.txt` in OUT.
 
 **The start gantry** of the Rabenkamm has a leg before the wall. `STANDS_IN = {"stands/gantry": "gantry"}` in a places file lets that shape pass, if its place, the middle between its feet, is within 10 cm of the old one's, and what is before the wall is within 60 cm of an old foot. `land.own["gantry"]` has the feet, left and right.
 

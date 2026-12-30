@@ -3,6 +3,7 @@ import numpy as np
 
 KITS = ("shops",)
 STANDS_IN = {"shops/*": "shops"}
+FLAT_ON_WALLS = ("shops/bay_*", "shops/door_*", "shops/pier_*", "shops/name_*")
 
 # Which paint a shop's wood has, as in the kit, and which cloth goes with it.
 SHOPS = {"bakery": ("oak", "red"), "books": ("green", "green"), "pub": ("red", "sand"), "chandlery": ("blue", "blue"),

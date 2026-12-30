@@ -24,7 +24,8 @@ pub(super) fn page(briefing: &Briefing, reader: &Reader, game: &Game) -> Page {
 pub(super) fn answer(answer: &Answer, reader: &mut Reader, game: &mut Game) -> Step {
     match answer {
         Answer::Chosen(START) | Answer::Go => game.close_briefing(),
-        Answer::Chosen(LEAVE) | Answer::Back => game.session.end_practice(),
+        // Not by Escape, which goes on from a review: pressed twice, it would end the exercise.
+        Answer::Chosen(LEAVE) => game.session.end_practice(),
         // Without room beside this page, it gets one of its own.
         Answer::Chosen(COACH) if !reader.has_room() => return Step::Open(coached::open(game)),
         Answer::Chosen(COACH) => {

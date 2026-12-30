@@ -43,7 +43,7 @@ pub fn page(briefing: &Briefing, reader: &Reader, trainer: Option<&Trainer>, is_
     items.push(Item::text(HOW));
     let (at, count) = briefing.place;
     let title = if count > 1 { format!("Exercise {at} of {count}") } else { String::from("Your exercise") };
-    Page { text: briefing.title.clone(), place: Place::Wide, is_sudden: true, back: Some(String::from("Leave")), ..side(&title, items) }
+    Page { text: briefing.title.clone(), place: Place::Wide, is_sudden: true, back: None, ..side(&title, items) }
 }
 
 /// The piece from above, with its corners and where the first drive braked. `line` is along its middle.
@@ -85,7 +85,7 @@ mod tests {
             has_page: false,
         };
         let shown = page(&one, &Reader::beside_briefing(None, false), None, false);
-        assert!(shown.title == "Exercise 2 of 3" && shown.text == one.title && shown.items[0].id == START && shown.is_sudden);
+        assert!(shown.title == "Exercise 2 of 3" && shown.text == one.title && shown.items[0].id == START && shown.is_sudden && shown.back.is_none());
         assert!(shown.items.iter().any(|item| item.label == "One hard push."));
         assert!(!shown.items.iter().any(|item| item.label == "Your goal"));
         let bare = page(&Briefing { note: None, place: (1, 1), ..one.clone() }, &Reader::beside_briefing(None, false), None, false);

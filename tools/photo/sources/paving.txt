@@ -1,0 +1,8 @@
+# Where the scans of the Möwenkai's paving are from: file in SCANS, address, SHA-256. Looked at on 2026-12-30.
+# The first two are the ground's sheets 8 and 10, by GROUND in places/moewenkai/land.py. kits/paving.py uses the second one's stones for gutters
+# and clean_asphalt of ../scans.txt for patches. Covers, drains and kerbstones are our own.
+# Poly Haven: CC0. https://polyhaven.com/license says: "You can use our assets for any purpose, including commercial work".
+cobblestone_05/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cobblestone_05/cobblestone_05_diff_2k.jpg 999675e08545b44c8b863544480da9bc88b0457c3ab196d36004d098734e4ffb
+cobblestone_05/Displacement.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cobblestone_05/cobblestone_05_disp_2k.jpg b1682bfe976eb62445942f01124d94df605e06678677a6f2f1712814a79179bf
+cobblestone_square/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cobblestone_square/cobblestone_square_diff_2k.jpg bd411110b889e54902e2a8afbc53f8ee63471970881986ccc55d301502fa9893
+cobblestone_square/Displacement.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/cobblestone_square/cobblestone_square_disp_2k.jpg 66d38abc5e09d9ccde8635fc5264cba947e9851ff32af6b81747110e1be9e5df

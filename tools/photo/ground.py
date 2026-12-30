@@ -1,4 +1,5 @@
-"""Makes the ground's sheets of the quality "photo": python -I tools/photo/ground.py SCANS OUT. It takes about 15 s.
+"""Makes the ground's sheets of the quality "photo": python -I tools/photo/ground.py SCANS OUT GRASS FLOOR GRAVEL ASPHALT, for tools/photo/build.
+The last four are names of scans. SCANS may be several folders with : between them.
 
 00 to 07   what has happened to the road, over a stretch of eight sheets that goes round the lap several times: along the
            road from left to right, and 20 m across it from top to bottom. Red: marks of tyres. Green: how light the asphalt is,
@@ -15,7 +16,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-SCANS, OUT = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+from lib.files import Scans
+
+SCANS, OUT, NAMES = Scans(sys.argv[1]), Path(sys.argv[2]), sys.argv[3:7]
 SIDE, SHEETS, ACROSS = 1024, 8, 20.0
 AS_IT_IS = 0.2  # as in backend/shaders/light.glsl
 ALONG = 49.73  # of one sheet in m, about: the shader stretches them to fit the lap
@@ -111,8 +116,7 @@ def kept(number, picture):
 
 
 def scanned(number, name, pale=1.0):
-    folder = SCANS / name
-    read = lambda file, mode: np.asarray(Image.open(folder / file).convert(mode).resize((SIDE, SIDE), Image.LANCZOS), np.float32) / 255
+    read = lambda file, mode: np.asarray(Image.open(SCANS.file(name, file)).convert(mode).resize((SIDE, SIDE), Image.LANCZOS), np.float32) / 255
     raw = read("Diffuse.jpg", "RGB")
     colour = np.where(raw <= 0.04045, raw / 12.92, ((raw + 0.055) / 1.055) ** 2.4)
     grey = colour.mean(-1, keepdims=True)
@@ -125,7 +129,7 @@ def scanned(number, name, pale=1.0):
 
 OUT.mkdir(parents=True, exist_ok=True)
 with ThreadPoolExecutor(4) as pool:
-    jobs = [pool.submit(scanned, number, name) for number, name in ((8, "leafy_grass"), (9, "forest_floor"), (10, "gravel_floor"), (11, "asphalt_track"))]
+    jobs = [pool.submit(scanned, number, name) for number, name in enumerate(NAMES, 8)]
     picture = road()
     for number in range(SHEETS):
         one = picture[:, number * SIDE : (number + 1) * SIDE]

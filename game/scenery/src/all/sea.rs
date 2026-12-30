@@ -2,8 +2,11 @@
 
 use super::Piece;
 use super::build::{Builder, noise};
+use super::country::behind_wall;
 use super::ground::HORIZON;
+use super::parts::Part;
 use super::scene::Scene;
+use super::town::Style;
 use math::{UP, Vec3, blend, smooth_step, vec3};
 use tb_types::{Finish, Material};
 use track::parts::Parts;
@@ -80,6 +83,7 @@ pub(super) fn sea(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     let middle = vec3(0.5 * (land.x + end_x), 0.5 * (land.y + end_y), 0.0);
     let mut water = Builder::new();
     disc(&mut water, middle, &[0.0, 300.0, 1000.0, 3000.0, 8000.0, FAR], WATER);
+    water.from_shores(shores);
     water.finish_flat(pieces);
     // A little below the scenery's own land, whose corners are further away than this.
     let mut far_land = Builder::new();
@@ -102,7 +106,7 @@ pub(super) fn sea(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     }
     far_land.finish_flat(pieces);
     for (number, shore) in shores.iter().enumerate() {
-        quay(track, shores, number, shore, pieces);
+        quay(track, scene, number, shore, pieces);
     }
 }
 
@@ -145,8 +149,23 @@ fn skyline(builder: &mut Builder, middle: Vec3, radius: f64, finish: Finish, hei
     }
 }
 
+/// Whether there are huts between a place at the shore and the track, no further away than this. There, kits make a beach that goes
+/// down into the water, and the quay's edge would lie on its sand.
+fn is_beach(track: &Parts, scene: &Scene, place: Vec3) -> bool {
+    const BESIDE: f64 = 40.0;
+    let line = &track.lay.line;
+    if !scene.houses.iter().any(|row| row.style == Style::Huts) {
+        return false;
+    }
+    let found = line.search(place.x, place.y);
+    let distance = found.at.segment as f64 * line.step + found.at.past;
+    let is_there = |distance: f64| scene.houses.iter().any(|row| row.style == Style::Huts && row.side == usize::from(found.across < 0.0) && row.range.holds(distance, line.length));
+    behind_wall(track, place.x, place.y) < BESIDE && [-10.0, 0.0, 10.0].iter().any(|more| is_there(line.wrapped(distance + more)))
+}
+
 /// The wall along one shore, with an edge of stone. Near the track it has bollards.
-fn quay(track: &Parts, shores: &[Shore], number: usize, shore: &Shore, pieces: &mut Vec<Piece>) {
+fn quay(track: &Parts, scene: &Scene, number: usize, shore: &Shore, pieces: &mut Vec<Piece>) {
+    let shores = &scene.shores;
     let land = &track.lay.land;
     let (end_x, end_y) = land.end();
     // The part of it that no other shore cuts off.
@@ -183,15 +202,18 @@ fn quay(track: &Parts, shores: &[Shore], number: usize, shore: &Shore, pieces: &
         let (a, b) = (top(distance), top(next));
         let down = |point: Vec3, height: f64| vec3(point.x, point.y, height);
         let (inner_a, inner_b) = (a - out * EDGE, b - out * EDGE);
-        builder.face(&[a, b, inner_b, inner_a], COPING);
+        let part = if step == STEP && is_beach(track, scene, (a + b) * 0.5) { Part::HUTS } else { 0 };
         let low = UP * (RISE + 0.3);
-        builder.face(&[inner_a, inner_b, inner_b - low, inner_a - low], COPING);
+        builder.as_part(part, |builder| {
+            builder.face(&[a, b, inner_b, inner_a], COPING);
+            builder.face(&[inner_a, inner_b, inner_b - low, inner_a - low], COPING);
+        });
         builder.face(&[down(a, TIDE), down(b, TIDE), b, a], STONE);
         builder.face(&[down(a, DEEP), down(b, DEEP), down(b, TIDE), down(a, TIDE)], WET);
         while step == STEP && to_bollard < next - from {
             if to_bollard > distance - from {
                 let foot = blend_points(a, b, (to_bollard - (distance - from)) / (next - distance)) - out * (0.5 * EDGE);
-                bollard(&mut builder, foot, along, out);
+                builder.as_part(part, |builder| bollard(builder, foot, along, out));
             }
             to_bollard += BOLLARDS;
         }

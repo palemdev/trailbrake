@@ -130,7 +130,7 @@ fn neither_eye_misses_anything() {
             pieces.push(vec3(90.0 * round.cos(), 90.0 * round.sin(), (i % 9) as f64 * 15.0 - 60.0));
         }
         let mut viewer = viewer_of(&car());
-        viewer.set_scenery(pieces.iter().map(|at| Placed { mesh: Mesh(50), origin: *at, radius: RADIUS, level: 0.0, casts: false, flags: 0 }).collect());
+        viewer.set_scenery(pieces.iter().map(|at| Placed { mesh: Mesh(50), origin: *at, radius: RADIUS, level: 0.0, casts: false, flags: 0, when: When::Always }).collect());
         seated(&mut viewer, Angle::Cockpit, head);
         let picture = look(&mut viewer, &own, FRAME);
         let camera = viewer.eye().unwrap();

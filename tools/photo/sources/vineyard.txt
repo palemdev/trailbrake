@@ -1,0 +1,12 @@
+# Where the leaves and blades of kits/vineyard.py are from: file in SCANS, address, SHA-256. All are CC0 1.0, from ambientCG and Poly Haven.
+# The stone, wood and steel are shared surfaces, which tools/photo/sources.txt has. All shapes are our own.
+LeafSet029/LeafSet029_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet029_2K-JPG.zip 82c395cbc804913017cb6793d9020e42d27f065ce15498c1bb559a83b890d3e4
+LeafSet029/LeafSet029_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet029_2K-JPG.zip 87dad1e68b0e05773304814e90ae18e3412087abd70e381c9d0428da6ae7b775
+LeafSet025/LeafSet025_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet025_2K-JPG.zip 52d4e77a86e768e403e56d61be734814716214203e0cb463363a7a45a5e5c075
+LeafSet025/LeafSet025_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet025_2K-JPG.zip bcc0c9e132e3bf26eac6809426cbbb5c5ecb1e0030627722af843847683a14da
+Foliage002/Foliage002_2K-JPG_Color.jpg https://ambientcg.com/get?file=Foliage002_2K-JPG.zip b2baa9898098d61662591f090fabfa187541b026fc5b417a6a015e5c8d026010
+Foliage002/Foliage002_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=Foliage002_2K-JPG.zip 5281dab8bedc4fc63ed0715c9e29609adf5f0314d9cd7786303a9e1258f21053
+fern_02/textures/fern_02_diff_1k.jpg https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/fern_02/fern_02_diff_1k.jpg a828a6e7b4c01c826911e2eac4b3afc7457dab7b3b392a31c681ed88b7d50029
+fern_02/textures/fern_02_alpha_1k.png https://dl.polyhaven.org/file/ph-assets/Models/png/1k/fern_02/fern_02_alpha_1k.png ea3c64284c7ebdeedf484d2d816eae92825ec526140c3bb83859ddc7a64001f9
+grass_medium_02/textures/grass_medium_02_diff_1k.jpg https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/grass_medium_02/grass_medium_02_diff_1k.jpg 91ae99005b449011aceb207a68a937258fd9bfd66ff367d344c50398b1df389c
+grass_medium_02/textures/grass_medium_02_alpha_1k.png https://dl.polyhaven.org/file/ph-assets/Models/png/1k/grass_medium_02/grass_medium_02_alpha_1k.png 15976877b3dbd22cd496a9549f1eb7d86710846a3631fb87eedbf046519e339f

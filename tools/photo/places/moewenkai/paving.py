@@ -1,18 +1,22 @@
 """Kerbs, gutters, drains, covers and patches in the streets of the Möwenkai, all behind the walls. The road itself has none of it.
 
-A street here is what the race left of it: its gutter and kerb run right behind the wall, and then comes the pavement. Lanes have a gutter
+A street here is what the race left of it: behind the wall lies some of its old asphalt, then come gutter and kerb, and then the pavement. Lanes have a gutter
 down their middle.
 """
 import numpy as np
+from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
 from kits.paving import GUTTER, LONG, leaning
 
 KITS = ("paving",)
-KERB = 0.88  # m behind the wall, where the kerb begins and the gutter ends
+# m behind the wall, where the kerb begins and the gutter ends: where the asphalt ends, but within these
+KERB = (1.15, 2.4)
 # From, to, side: where a pavement runs along the wall.
 STREETS = [(108, 890, -1), (930, 1505, -1), (1512, 2262, -1), (2740, 3085, -1), (236, 870, 1), (935, 1445, 1), (1512, 1845, 1), (1862, 2195, 1), (2740, 2945, 1)]
+# From, to, side: where a corner of a house, a tower of the gate or a wall of a garden stands on that line.
+GAPS = [(113, 122, -1), (137, 143, -1), (970, 981, -1), (971, 979, 1), (3007, 3034, -1), (3047, 3053, -1), (3065, 3074, -1)]
 # From, to, side, m behind the wall: gutters across wide open ground.
-OPEN = [(1030, 1112, -1, 9.0), (3112, 3486, -1, 5.6), (2, 100, -1, 5.6), (1880, 2060, 1, 5.0)]
+OPEN = [(1030, 1112, -1, 9.0), (3112, 3486, -1, 5.6), (2, 100, -1, 5.6)]
 # What the ground is, for the map of the land: from, to, side, m behind the wall from and to, kind. Later rows lie over earlier ones. The first
 # ones reach through to the end of the paving, 63 m from the middle of the road.
 FAR = 62
@@ -36,8 +40,8 @@ class Way:
         tenth = np.arange(round(start * 10), round(end * 10) + 1) % len(land.fine)
         fine = land.fine[tenth]
         wall = np.where(fine[:, 4 if side > 0 else 5] < 90, fine[:, 4 if side > 0 else 5], np.nan)
-        # A sudden step of the wall would make the kerb jump.
         away = side * fine[:, 2:4]
+        back = np.broadcast_to(back(start, end, side) if callable(back) else back, len(wall))
         self.points = fine[:, :2] + away * (wall + back)[:, None]
         self.away = away
         steps = np.hypot(*np.diff(self.points, axis=0).T)
@@ -60,8 +64,23 @@ class Way:
         return (a + b) / 2, way * np.sign((way * along).sum(1))[:, None]
 
 
-def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06)):
-    """Pieces on the ground, each leaning as the ground does. Those on uneven ground, or on something else than paving, are left out."""
+def border(land):
+    """How far behind the wall the old asphalt ends, for each 10 cm of a street, as an even line that has all of the asphalt before it."""
+    def of(start, end, side):
+        d = np.arange(start, end + 1, 2.0)
+        fine = land.fine[(np.round(d * 10).astype(int)) % len(land.fine)]
+        far = np.arange(0.9, KERB[1] + 0.8, 0.1)
+        spots = fine[:, None, :2] + side * fine[:, None, 2:4] * (fine[:, 4 if side > 0 else 5][:, None] + far)[..., None]
+        is_road = land.is_made_of(spots.reshape(-1, 2), "asphalt").reshape(len(d), -1)
+        # The last place that is asphalt with nothing else before it.
+        ends = far[0] + 0.1 * np.where(is_road.all(1), is_road.shape[1], (~is_road).argmax(1))
+        ends = gaussian_filter1d(maximum_filter1d(np.clip(ends, *KERB), 9), 5)
+        return np.interp(np.arange(round(start * 10), round(end * 10) + 1) / 10, d, ends)
+    return of
+
+
+def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06), on=("paving",)):
+    """Pieces on the ground, each leaning as the ground does. Those on uneven ground, or on something else than `on`, are left out."""
     middle, way = np.asarray(middle, float).reshape(-1, 2), np.asarray(way, float).reshape(-1, 2)
     if not len(middle):
         return np.zeros((0, 8))
@@ -71,7 +90,7 @@ def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06)):
     along, across = along.ravel() * long, across.ravel()
     spots = middle[:, None] + way[:, None] * along[None, :, None] + back[:, None] * across[None, :, None]
     flat = spots.reshape(-1, 2)
-    high, paved = land.height(flat).reshape(len(middle), -1), land.is_made_of(flat, "paving").reshape(len(middle), -1).all(1)
+    high, paved = land.height(flat).reshape(len(middle), -1), land.is_made_of(flat, *on).reshape(len(middle), -1).all(1)
     slope = (high * along).sum(1) / (along**2).sum()
     step = np.clip(np.round(slope * 100), -9, 9) / 100
     over = high - step[:, None] * along[None]
@@ -81,16 +100,18 @@ def laid(land, name, middle, way, long, deep, y=0.0, bright=(0.94, 1.06)):
     kinds = np.array([land.kind(leaning(name, one)) for one in step])
     rows = land.rows(kinds, middle, 1.0, 0.0, np.arctan2(way[:, 1], way[:, 0]), bright)
     rows[:, 3] = foot
-    return rows[good]
+    # Patches lie where chance has put them, and the others on lines that have to be right.
+    return land.fitting(rows[good]) if name in ("wide", "trench") else rows[good]
 
 
-def dotted(land, names, middle, way, reach):
+def dotted(land, names, middle, way, reach, on=("paving",)):
     """Covers: level, with the middle on the ground. Where it is steep across one, there is none."""
     middle, way = np.asarray(middle, float).reshape(-1, 2), np.asarray(way, float).reshape(-1, 2)
     round_it = [land.height(middle + np.array([np.cos(q), np.sin(q)]) * reach) for q in np.arange(4) * np.pi / 2]
     rows = land.rows([land.kind("paving/" + name) for name in names], middle, 1.0, 0.0, np.arctan2(way[:, 1], way[:, 0]), (0.92, 1.08))
     rows[:, 3] = np.maximum(rows[:, 3], np.max(round_it, 0) - 0.012)
-    return rows[(np.ptp(round_it, axis=0) < 0.09) & land.is_made_of(middle, "paving")]
+    # They lie where chance has put them, so what would be in a house is left out.
+    return land.fitting(rows[(np.ptp(round_it, axis=0) < 0.09) & land.is_made_of(middle, *on)])
 
 
 def every(land, long, step):
@@ -107,15 +128,18 @@ def ground(paint):
 def place(land):
     out = []
     for start, end, side in STREETS:
-        kerb = Way(land, start, end, side, KERB)
-        out.append(laid(land, "edge", *kerb.pieces(LONG), LONG, GUTTER + 0.16, -0.12))
+        kerb = Way(land, start, end, side, border(land))
+        middle, way = kerb.pieces(LONG)
+        _, at, _ = land.past_walls(middle)
+        good = ~np.any([(at >= a) & (at <= b) for a, b, one in GAPS if one == side] or [np.zeros(len(at), bool)], 0)
+        out.append(laid(land, "edge", middle[good], way[good], LONG, GUTTER + 0.16, -0.12, on=("asphalt", "paving")))
 
         def beside(s, back):
             point, away, _ = kerb.at(s)
             return point + away * np.reshape(back, (-1, 1)), np.column_stack([away[:, 1], -away[:, 0]])
 
         s = every(land, kerb.long, 24)
-        out.append(dotted(land, ["drain"] * len(s), *beside(s, np.full(len(s), -GUTTER / 2)), 0.2))
+        out.append(dotted(land, ["drain"] * len(s), *beside(s, np.full(len(s), -GUTTER / 2)), 0.2, ("asphalt", "paving")))
         # What lies on the pavement keeps apart from what lies there already.
         taken = []
 
@@ -126,11 +150,11 @@ def place(land):
 
         for name, step, deep, room in (("wide", 85, 1.3, 1.6), ("trench", 48, 0.7, 1.6)):
             s = free(every(land, kerb.long, step), room)
-            out.append(laid(land, name, *beside(s, land.rng.uniform(0.95, 1.9, len(s))), 2.6, deep, 0.0, (0.88, 1.12)))
+            out.append(laid(land, name, *beside(s, land.rng.uniform(0.2 + deep / 2, 0.6 + deep / 2, len(s))), 2.6, deep, 0.0, (0.88, 1.12)))
         s = free(every(land, kerb.long, 26), 0.5)
-        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled", "cover_square"], len(s)), *beside(s, land.rng.uniform(0.75, 1.9, len(s))), 0.35))
+        out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled", "cover_square"], len(s)), *beside(s, land.rng.uniform(0.6, 1.5, len(s))), 0.35))
         s = free(every(land, kerb.long, 13), 0.2)
-        out.append(dotted(land, land.rng.choice(["cap_round", "cap_oval"], len(s)), *beside(s, land.rng.uniform(0.35, 1.6, len(s))), 0.12))
+        out.append(dotted(land, land.rng.choice(["cap_round", "cap_oval"], len(s)), *beside(s, land.rng.uniform(0.3, 1.5, len(s))), 0.12))
     for start, end, side, back in OPEN:
         way = Way(land, start, end, side, back)
         out.append(laid(land, "runnel", *way.pieces(LONG), LONG, GUTTER))
@@ -144,7 +168,7 @@ def place(land):
         out.append(dotted(land, land.rng.choice(["cover_ribs", "cover_filled"], len(s)), point - away * land.rng.uniform(1.2, 2.6, (len(s), 1)), along, 0.35))
         out.append(laid(land, "wide", point + away * land.rng.uniform(1.5, 3.0, (len(s), 1)) + along * 6, along, 2.6, 1.3, 0.0, (0.88, 1.12)))
     for lane in land.scene["lanes"]:
-        foot, along, away = land.beside(lane["at"], int(lane["side"]), KERB + 0.25)
+        foot, along, away = land.beside(lane["at"], int(lane["side"]), KERB[1] + 0.2)
         # Down the lane: its front is to a side there, since its gutter looks the same from both.
         far = np.arange(LONG / 2, lane["deep"] - 6, LONG)[:, None]
         out.append(laid(land, "runnel", foot + away * far, np.repeat(away[None], len(far), 0), LONG, GUTTER))

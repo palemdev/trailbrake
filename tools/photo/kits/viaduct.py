@@ -9,7 +9,6 @@ One hardly ever sees the viaduct from nearer than 50 m, so what is far away has 
 import bpy
 import numpy as np
 
-from lib.files import EARTH, GRASS, GRAVEL
 from lib.shapes import moved, shape, together, unit
 from lib.solids import FOOT, Solids, whole
 
@@ -40,6 +39,7 @@ class Line(Solids):
         self.stone, self.blocks, self.steps = s("stone_dressed"), s("stone_blocks"), s("stone_steps")
         self.pale = np.array(c("sandstone", 0.92)) * (0.93, 1.0, 1.10)
         self.steel, self.glass, self.rusty = s("steel_painted"), s("glass"), s("rust")
+        self.gravel, self.grass = k.painted_scan("gravel_floor_02", "Diffuse.jpg", pale=0.5), k.painted_scan("leafy_grass", "Diffuse.jpg")
         self.seed = 1
 
     # ---- Faces with stains
@@ -47,10 +47,10 @@ class Line(Solids):
     def aged(self, p, top=None, foot=None):
         """How dark and how green old stone is: soot in patches, runs of water below `top`, and moss and splashes above `foot`."""
         n, fine = noise(p, self.seed), noise(p * (2.3, 2.3, 0.35), self.seed + 50)
-        dark = 0.66 + 0.50 * n
+        dark = 0.52 + 0.68 * n
         if top is not None:
             below = np.clip(top - p[:, 2], 0, 50)
-            dark = dark * (1 - 0.50 * np.exp(-below / 1.8) * np.clip(1.7 * fine - 0.25, 0, 1))
+            dark = dark * (1 - 0.62 * np.exp(-below / 2.4) * np.clip(2.0 * fine - 0.35, 0, 1))
         colour = self.pale * dark[:, None]
         if foot is not None:
             wet = np.exp(-np.clip(p[:, 2] - foot, 0, 50) / 1.6) * (0.45 + 0.5 * fine)
@@ -162,12 +162,12 @@ class Line(Solids):
     def track(self, long, fine, half, top=0.0):
         """Ballast, sleepers and rails, of which the tops are at `top`."""
         out = []
-        dirt = np.array((0.40, 0.34, 0.28))
+        dirt = np.array((0.40, 0.36, 0.32))
         bed = [(-half, -0.42), (-1.55, -0.20), (1.55, -0.20), (half, -0.42)]
         x = np.linspace(-long / 2, long / 2, 7 if fine else 4)
         grid = np.array([[(a, y, top + z) for a in x] for y, z in bed])
         rusty = lambda p: dirt * (0.8 + 0.4 * noise(p + (0, 0, self.seed), 5))[:, None] * np.where(np.abs(p[:, 1:2]) < 1.6, 0.85, 1.0)
-        out.append(self.patch(grid, ((1, 0, 0), (0, 1, 0)), GRAVEL, rusty, 0.85, 1.6))
+        out.append(self.patch(grid, ((1, 0, 0), (0, 1, 0)), self.gravel, rusty, 0.85, 1.6))
         if fine:
             count = round(long / 0.65)
             for i in range(count):
@@ -271,7 +271,7 @@ class Line(Solids):
             grid = np.array(rows)
             grid = grid if side > 0 else grid[::-1]
             green = lambda p: np.array(self.green) * (0.8 + 0.4 * noise(p, seed + 3))[:, None]
-            out.append(self.facing_up(self.patch(grid, ((1, 0, 0), (0, 1, 0)), GRASS, green, 0.88, 3.0)))
+            out.append(self.facing_up(self.patch(grid, ((1, 0, 0), (0, 1, 0)), self.grass, green, 0.88, 3.0)))
         return together(out)
 
     green = (0.42, 0.52, 0.40)
@@ -347,7 +347,7 @@ class Line(Solids):
             # The slope beside the portal, which goes down into the land.
             rows.append([(0.25 - 7.0 * side, y, -8.0), *line])
         green = lambda p: np.array(self.green) * (0.8 + 0.4 * noise(p / 3, 72))[:, None]
-        return self.facing_up(self.patch(np.array(rows), ((1, 0, 0), (0, 1, 0)), GRASS, green, 0.9, 4.6))
+        return self.facing_up(self.patch(np.array(rows), ((1, 0, 0), (0, 1, 0)), self.grass, green, 0.9, 4.6))
 
     # ---- The railcar
 
@@ -521,7 +521,7 @@ class Line(Solids):
         out = self.box((-12, 12), (near + 0.18, far), (-6.0, up - 0.04), self.stone, self.pale * 0.72, top=False)
         x = np.linspace(-12, 12, 9)
         grid = np.array([[(a, b, up) for a in x] for b in (near + 0.3, 3.2, far)])
-        out.append(self.patch(grid, ((1, 0, 0), (0, 1, 0)), GRAVEL, lambda p: np.array((0.55, 0.50, 0.44)) * (0.75 + 0.5 * noise(p, 6))[:, None], 0.9, 2.2))
+        out.append(self.patch(grid, ((1, 0, 0), (0, 1, 0)), self.gravel, lambda p: np.array((0.66, 0.60, 0.52)) * (0.75 + 0.5 * noise(p, 6))[:, None], 0.9, 2.2))
         for a in np.arange(-12, 12, 1.5):
             out += self.box((a + 0.01, a + 1.49), (near, near + 0.42), (up - 0.16, up + 0.01), self.steps, self.pale * k.rng.uniform(0.85, 1.2), sees=0.92)
         # The shelter, open to the line.
@@ -591,7 +591,7 @@ class Line(Solids):
         out += self.box((0.05, 0.33), (-1.3, 1.3), (0.80, 1.18), self.k.surface("timber_beam"), c("timber_beam"), sees=0.9)
         for y in (-0.88, 0.88):
             out += self.box((0.33, 0.35), (y - 0.2, y + 0.2), (0.82, 1.16), self.steel, c("steel_white", 0.8), sees=0.9)
-        heap = moved(together(self.mound(9, 9, 1.3, EARTH, (0.55, 0.52, 0.36), 6, 18, 2.2, 0.05, 3.0)), (-4.6, 0, -0.5))
+        heap = moved(together(self.mound(9, 9, 1.3, self.grass, self.green, 6, 18, 2.2, 0.05, 3.0)), (-4.6, 0, -0.5))
         return together(out + [heap])
 
     def pole(self, fine):

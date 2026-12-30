@@ -326,7 +326,8 @@ int32_t tb_gfx_pipelines_for_photo(VkPipeline out[2][TB_PIPELINE_COUNT]) {
         const PipelineDesc desc = for_photo(&PIPELINES[i], &blend);
         code = create(&desc, false, TB_WIDE_FORMAT, &out[0][i]);
         if (code == TB_OK && shades_meshes(desc.frag)) {
-            code = create(&desc, true, TB_WIDE_FORMAT, &out[1][i]);
+            code = tb_gfx_photo_go_on();
+            code = code == TB_OK ? create(&desc, true, TB_WIDE_FORMAT, &out[1][i]) : code;
         }
         code = code == TB_OK ? tb_gfx_photo_go_on() : code;
     }

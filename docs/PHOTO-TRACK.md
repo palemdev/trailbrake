@@ -174,7 +174,7 @@ Since the night to 2026-12-30 the look goes round all 4.4 km. The costs above ar
 - **The lawn has no edge that goes along with the car.** The owner saw one on 2026-12-30. The blades now stand on the painted lawn itself, which has their colour and mirrors no sky, and thin out slowly up to some 40 m. The tone curve also takes less colour (1.12 and not 1.4). A lap took 3.51 ms in the middle after the review, 99% 5.16, longest 5.65: solid things have a shader of their own there, which lets the graphics card leave out early what is hidden.
 - **Only worn, and not made anew:** tyre walls, rails, boards, stands, pits, bridges and the marshals' posts have the shapes of the other levels, with dust, dirt, rust and bleached colours from the shader. The people are the same flat pictures.
 - **Not measured:** flicker in motion, twelve cars around one, VR and three monitors. Nobody has compared the lap with the target pictures side by side.
-- **No pause any more:** the driver translates the shaders beside the game, which goes on in the level before until they are ready. That takes half a second to two seconds. The backend's tests `random` and `gfx_window` check it.
+- **No pause any more:** the driver translates the shaders beside the game, which goes on in the level before until they are ready. That takes about five seconds the first time, and less once the driver has kept them. Whoever quits meanwhile waits for one shader at most. The backend's tests `random` and `gfx_window` check it.
 
 ## 7. Steps
 

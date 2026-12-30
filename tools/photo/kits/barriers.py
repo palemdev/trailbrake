@@ -12,7 +12,6 @@ import numpy as np
 
 WALL = 1.0  # how high all walls are
 RADIUS, HIGH = 0.31, 5  # of a tyre, and how many are above each other
-BEHIND = 2 * RADIUS + 0.02  # from the tyres' face to the concrete behind them
 STACKS = {4: 0.02, 2: 0.03, 1: 0.04}  # how many stacks beside each other, with their steps of slope
 STEEPEST = 0.14
 FROM_FACE = 0.22  # from a wall's face to the fence on it, as `fence` in game/scenery/src/all/barriers.rs has it
@@ -337,28 +336,16 @@ def painted(k):
 
 # ---- Where they stand, for places/TRACK/barriers.py. It runs without Blender.
 
-def remember(land):
-    """For `clear` of a track's places: the faces of its own walls, before `land` leaves out what the kits replace."""
-    high = land.upright[:, 5] - land.upright[:, 4]
-    faces = land.upright[(high > 0.95) & (high < 1.7)]
-    # A town has hundreds of thousands of them, and few are near a wall.
-    land.faces_of_walls = faces[np.abs(land.past_walls((faces[:, :2] + faces[:, 2:4]) / 2)[0]) < 2.0]
-
-
 def lay(land, doors=()):
     """Tyres and plates where the track's own scene has tyres and rails. `doors` has places (d, side) in the fences: 2 m after a
     multiple of 4 is in the middle between two posts."""
     out = []
     for side in (1, -1):
-        for line in stretches(land, side, BEHIND, -1, 1.09):
+        for line in stretches(land, side, 2):
             out += tyre_wall(land, line)
-        for line in stretches(land, side, 0.08, 1, 0.95):
-            # The export leaves out short faces, so not each end that it shows is one.
-            is_end = lambda place: len({kind_at(land, land.line.query(place)[1] + by, side) for by in (-6, 6)}) > 1
+        for line in stretches(land, side, 1):
             # One plate at each end, a hand's width from it.
             for a, b, way in ((line[0], *point_after(line, 0.17)), (line[-1], *point_after(line[::-1], 0.17))):
-                if not is_end(a):
-                    continue
                 along = way if a is line[0] else -way
                 out.append(row(land, "plate", b, land.height(b)[0], along))
     for d, side in doors:
@@ -384,59 +371,41 @@ def point_after(line, far):
     return line[i - 1] + way * (far - long[i - 1]), way
 
 
-def stretches(land, side, behind, way, least):
-    """Where the wall's face is, in the way of x, for each stretch of one kind: along the lap on the left and against it on the right.
-    The kind is known by its upright faces, `behind` m behind the wall's own, which look to the track (-1) or away from it (1)."""
+def stretches(land, side, kind):
+    """The faces of the track's own barriers of a kind, as the game draws them, joined to lines in the way of x: along the lap on
+    the left and against it on the right."""
     from scipy.spatial import cKDTree
 
-    count = len(land.road)
-    wall = land.road[:, 10 if side > 0 else 11]
-    there = wall < 90
-    base = land.middle + side * land.left * np.where(there, wall, 0)[:, None]
-    # The curve in steps of 5 cm, to see where along it a face is.
-    share = np.arange(20) / 20
-    good = there & np.append(there[1:], there[0])
-    fine = (base[:, None] + (np.append(base[1:], base[:1], 0) - base)[:, None] * share[None, :, None])[good].reshape(-1, 2)
-    at = (np.arange(count)[:, None] + share)[good].ravel()
-    curve = cKDTree(fine)
-    faces = land.faces_of_walls
-    faces = faces[faces[:, 5] - faces[:, 4] > least]
-    d, points = [], []
-    for end in (0, 2):
-        xy = faces[:, end : end + 2]
-        away = side * land.left[np.clip(np.round(at[curve.query(xy)[1]]).astype(int), 0, count - 1)]
-        xy = xy - away * behind
-        off, near = curve.query(xy)
-        mine = (off < 0.05) & ((faces[:, 6:] * away).sum(1) * way > 0.5)
-        d.append(at[near[mine]])
-        points.append(xy[mine])
-    d, points = np.concatenate(d), np.concatenate(points)
-    if not len(d):
+    faces = land.faces[land.faces[:, 0] == 0]
+    a, b = faces[:, 1:3], faces[:, 4:6]
+    middle = (a + b) / 2
+    _, at = land.fine_line.query(middle)
+    left = land.fine[at, 2:4]
+    mine = ((middle - land.fine[at, :2]) * left).sum(1) * side > 0
+    mine &= np.array([kind_at(land, d / 10, side) == kind if there else False for d, there in zip(at, mine)], bool)
+    if not mine.any():
         return []
-    order = np.argsort(d, kind="stable")
-    d, points = d[order], points[order]
-    # Two faces of one stretch are 4 m apart at most. Where the lap begins, two stretches may be one.
-    cuts = np.flatnonzero(np.diff(d) > 6) + 1
-    parts = [*zip(np.split(d, cuts), np.split(points, cuts))]
-    if len(parts) > 1 and parts[0][0][0] + land.length - parts[-1][0][-1] < 6:
-        (one, two), (three, four) = parts.pop(0), parts.pop()
-        parts.append((np.append(three, one + land.length), np.vstack([four, two])))
+    # Each from its end that the lap comes to first.
+    turned = ((b - a) * np.column_stack([left[:, 1], -left[:, 0]])).sum(1) < 0
+    a, b = np.where(turned[:, None], b, a)[mine], np.where(turned[:, None], a, b)[mine]
+    away, after = cKDTree(a).query(b)
+    after = np.where(away < 0.03, after, -1)
+    begins = np.setdiff1d(np.arange(len(a)), after)
     out = []
-    for d, points in parts:
-        # The metres of road.txt between them, since the wall is round and its faces are straight.
-        metres = np.arange(np.ceil(d[0] + 0.2), d[-1] - 0.2)
-        d, points = np.append(d, metres), np.vstack([points, base[metres.astype(int) % count]])
-        order = np.argsort(d, kind="stable")
-        line = [points[order[0]]]
-        for one in points[order[1:]]:
-            if np.hypot(*(one - line[-1])) > 0.12:
-                line.append(one)
-        out.append(np.array(line)[::side])
+    for one in begins if len(begins) else [0]:
+        line, seen = [a[one]], set()
+        while one >= 0 and one not in seen:
+            seen.add(one)
+            if np.hypot(*(b[one] - line[-1])) > 0.005:
+                line.append(b[one])
+            one = after[one]
+        if len(line) > 1:
+            out.append(np.array(line)[::side])
     return out
 
 
 def spread(land, xy, stacks, wide, flat, level):
-    """Straight pieces along a line: for each how many stacks it has, its slope as a number of steps, its middle, way and size. Each is
+    """Straight pieces along a line: for each how many stacks it has, its slope as a number of steps, its middle, way and size, and how far off it is. Each is
     the longest one that stays within `flat` m of the line and `level` m of the land."""
     long = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xy, axis=0).T))])
     line, whole = np.column_stack([xy, land.height(xy)]), long[-1]
@@ -469,8 +438,12 @@ def spread(land, xy, stacks, wide, flat, level):
                 off, uneven = np.abs(y).max(), (rest.max() - rest.min()) / 2
                 if last or (off < flat and uneven < level):
                     # In a bend its ends are a little before the line, and its middle as much behind it.
-                    middle = (a[:2] + b[:2]) / 2 + np.array([-way[1], way[0]]) * (y.max() + y.min()) / 2
-                    got.append((count, number, *middle, (rest.max() + rest.min()) / 2, *way, chord / size))
+                    by = (y.max() + y.min()) / 2
+                    if count == 1:
+                        # The front of a single stack is round, and so only its middle has to be there.
+                        by = np.interp(0, x, y)
+                    middle = (a[:2] + b[:2]) / 2 + np.array([-way[1], way[0]]) * by
+                    got.append((count, number, *middle, (rest.max() + rest.min()) / 2, *way, chord / size, off))
                     break
             s, a, first = e, b, after
         return got
@@ -495,9 +468,10 @@ def tyre_wall(land, line):
     """Belts where cars hit it hardest, in its middle, and paint every now and then on both sides of that."""
     out = []
     parts = spread(land, line, STACKS, 2 * RADIUS, 0.015, 0.018)
-    for i, (count, number, x, y, z, a, b, scale) in enumerate(parts):
+    for i, (count, number, x, y, z, a, b, scale, off) in enumerate(parts):
         share = (i + 0.5) / len(parts)
-        dressed = "belt" if 0.3 < share < 0.72 else "painted" if count == 4 and i % 4 == 1 else "bare"
+        # A belt doesn't go round a corner.
+        dressed = "belt" if 0.3 < share < 0.72 and off < 0.03 else "painted" if count == 4 and i % 4 == 1 else "bare"
         way, middle = np.array([a, b]), np.array([x, y])
         if scale < 0.95:
             # No room for a whole stack: the track's own wall ends before that too.

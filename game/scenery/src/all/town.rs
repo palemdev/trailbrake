@@ -2,7 +2,7 @@
 
 use super::Piece;
 use super::blocks;
-use super::build::{Builder, SHADE, chance};
+use super::build::{Builder, Here, SHADE, chance};
 use super::country;
 use super::facade::{Detail, build};
 use super::plots::{self, Plot};
@@ -156,6 +156,11 @@ const MANY: usize = 2500;
 const WALL_GAP: f64 = 3.0;
 const SEA_GAP: f64 = 4.0;
 
+/// Kits may replace the windows and doors of a wall that looks towards a point of the road no further than this, in m, of points that
+/// are so far apart.
+const SEEN: f64 = 350.0;
+const SEEN_BY: f64 = 5.0;
+
 /// Neighbours in a bend may go so far into each other, in m, where nobody sees it.
 const TOUCH: f64 = 0.4;
 
@@ -186,6 +191,37 @@ impl Lot {
         self.style == Style::Garden
     }
 
+    /// `road` is points on it, all at a height of 0.
+    fn here(&self, number: usize, road: &[Vec3]) -> Here {
+        let House { out, right, half, depth, .. } = self.house;
+        let seen = [(0.0, 0.0, out), (half, 0.5 * depth, right), (0.0, depth, out * -1.0), (-half, 0.5 * depth, right * -1.0)].map(|(across, back, way)| {
+            let wall = self.house.at(across, 0.0, back);
+            road.iter().any(|&point| {
+                let to = math::vec3(point.x - wall.x, point.y - wall.y, 0.0);
+                to.dot(way) > 0.0 && to.length() < SEEN
+            })
+        });
+        Here { number, out, right, seen }
+    }
+
+    fn kind(&self) -> &'static str {
+        match self.style {
+            Style::Town if self.is_timbered => "timbered",
+            Style::Town => "town",
+            Style::Warehouse => "warehouse",
+            Style::Hall => "hall",
+            Style::City => "city",
+            Style::Loft => "loft",
+            Style::Villa => "villa",
+            Style::Works => "works",
+            Style::Containers => "containers",
+            Style::Tanks => "tanks",
+            Style::Huts => "huts",
+            Style::Rampart => "rampart",
+            Style::Garden => "garden",
+        }
+    }
+
     fn dice(&self, use_of: u64) -> f64 {
         // Scans: about as far from the neighbours as can be, so that two of five, side by side in a list, never come three times
         // in a row, and one of three never twice. The steps are the golden section and the root of 2.
@@ -208,12 +244,22 @@ fn dice(index: i64, row: usize, use_of: u64) -> f64 {
 
 pub(super) fn houses(track: &Parts, scene: &Scene, pieces: &mut Vec<Piece>) {
     let lots = lots(track, scene);
+    // In the order of the file, so that a house has the same number each time.
+    let numbers: Vec<(usize, i64)> = lots.iter().map(|lot| (lot.row, lot.index)).collect();
+    let line = &track.lay.line;
+    let road: Vec<Vec3> = (0..(line.length / SEEN_BY) as usize).map(|i| line.frame_at(i as f64 * SEEN_BY).point(0.0)).map(|(x, y)| math::vec3(x, y, 0.0)).collect();
     for number in 0..scene.houses.len() + scene.lanes.len() {
         let mine: Vec<&Lot> = lots.iter().filter(|lot| lot.row == number).collect();
         for some in mine.chunks(TOGETHER) {
             // The walls throw shadows. What lies on them doesn't have to.
             let (mut walls, mut details, mut shade) = (Builder::new(), Builder::new(), Builder::new());
             for lot in some {
+                let here = lot.here(numbers.iter().position(|&number| number == (lot.row, lot.index)).unwrap_or(0), &road);
+                walls.note_house(lot.kind(), lot.house.foot, here, [2.0 * lot.house.half, lot.house.high, lot.house.depth]);
+                // The glass of modern houses is a part of their walls.
+                let here = if lot.style == Style::Loft { None } else { Some(here) };
+                walls.at_house(here);
+                details.at_house(here);
                 // What is on a side that a neighbour hides, nobody sees.
                 let free = [-1.0, 1.0].map(|side| {
                     mine.iter().filter(|other| other.index != lot.index).filter_map(|other| lot.house.covered(side, &other.house)).fold(-lot.house.down, f64::max)

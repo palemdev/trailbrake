@@ -57,7 +57,7 @@ pub struct Photo {
     trees: Vec<view::Tree>,
     are_all: bool,
     has_scans: bool,
-    left_out: u8,
+    left_out: u16,
     /// See `photo::wear`. 0 without any sheets.
     wear: f32,
 }
@@ -711,6 +711,14 @@ pub fn upload_photo(backend: &mut Backend, new: Option<NewPhoto>) -> Result<Phot
     }
 }
 
+pub fn when(when: scenery::When) -> view::When {
+    match when {
+        scenery::When::Always => view::When::Always,
+        scenery::When::Old => view::When::Old,
+        scenery::When::New => view::When::New,
+    }
+}
+
 /// `Kind::least` of what people have made, in m.
 const SOLID: f64 = 5.0;
 
@@ -749,7 +757,7 @@ pub fn plant(looks: &Looks, photo: &Photo, track: &NewTrack, trees: Vec<Tree>, p
         let Tree { kind, foot, turn, size, tint } = tree;
         view::Tree { kind, foot, turn, size, tint }
     });
-    let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Default::default(), left_out: photo.left_out };
+    let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Default::default(), has_kits: photo.left_out != 0 };
     if !photo.kinds.is_empty() {
         woods.add_photo(&photo.kinds, &photo.trees, photo.are_all);
     }

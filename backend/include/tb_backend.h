@@ -340,7 +340,9 @@ typedef struct TbLight {
     float photo;               // 1: with TB_QUALITY_PHOTO, the sky and its light are those of TB_IMAGES_SKY, if it is there, and all
                                // colours of light are made for its tones
     float place[3];            // the camera's in the world, in m, by which the scans lie on walls
-    float scans;               // 1 if the layers TB_SCAN_FIRST to TB_SCAN_LAST of TB_IMAGES_PLANTS are surfaces, for walls
+    float scans;               // 1 if the layers TB_SCAN_FIRST to TB_SCAN_LAST of TB_IMAGES_PLANTS are surfaces, for walls,
+                               // and then a sum with the number of the first layer of a map of the land, as land.glsl has it, or 0;
+                               // 256 times the first layer that has panes where its alpha is 0.75; and 65536 times how many do
     float wear;                // so many m of the road each of the first eight layers of TB_IMAGES_PLANTS shows; 0: they aren't there
     // While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`; its
     // speed in m/s; the x of its windscreen's foot, in its axes in `cars`; and 1 if it has a wiper. Without rain, all 0 but the

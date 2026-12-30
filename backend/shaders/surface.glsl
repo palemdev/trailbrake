@@ -18,6 +18,7 @@ const float LAND = 1500.0;
 #ifdef PHOTO
 #include "ground.glsl"
 #include "walls.glsl"
+#include "land.glsl"
 #endif
 
 layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass, 3 leaves
@@ -138,6 +139,7 @@ void main() {
     vec3 own = colour.rgb;
     float cover = 1.0;
 #ifdef PHOTO
+    float glass_share = 0.0;
     // No plant has the road's first sheet, so it stands for the water of a pond.
     bool is_pond = KIND == 3 && sheet == PLANTS;
 #else
@@ -148,6 +150,8 @@ void main() {
         vec4 seen = sheet < PLANTS ? texture(sheets, vec3(on_sheet, sheet)) : texture(plants, vec3(on_sheet, sheet - PLANTS));
         // Surfaces have their height there.
         seen.a = is_surface(sheet) ? 1.0 : seen.a;
+        // 1 is a frame, 0.75 a pane, and below 0.5 there is a hole.
+        glass_share = is_glazed(sheet) ? clamp(4.0 * (1.0 - seen.a), 0.0, 1.0) : 0.0;
 #else
         vec4 seen = texture(sheets, vec3(on_sheet, sheet));
 #endif
@@ -220,7 +224,18 @@ void main() {
 #ifdef PHOTO
         shines_through = material == TB_MATERIAL_LEAVES ? 0.38 : 0.0;
 #endif
-        light = mix(hazy(direction), lit_leaf(place, normal, own, clamp(colour.a, 0.0, 1.0)), exp(-far * frame.sun.w));
+        light = lit_leaf(place, normal, own, clamp(colour.a, 0.0, 1.0));
+#ifdef PHOTO
+        if (glass_share > 0.0) {
+            // Its picture has what is behind the pane.
+            Look look = Look(scan_of(TB_SCAN_GLASS).rough, 0.0, 1.0, 0.0);
+            float dull = of_sky, sun = sunny(place, normal, dot(normal, frame.sun.xyz), 2);
+            vec3 mirroring = pane(Surface(normal, -direction, own, clamp(colour.a, 0.0, 1.0), sun, look, dot(across, across) + dot(down, down)));
+            light = mix(light, mirroring, glass_share);
+            of_sky = dull * (1.0 - glass_share);
+        }
+#endif
+        light = mix(hazy(direction), light, exp(-far * frame.sun.w));
 #ifdef PHOTO
         of_sky *= exp(-far * frame.sun.w);
 #endif
@@ -246,6 +261,9 @@ void main() {
             own *= speckle(kind, at, pixel);
         }
         if (KIND == 0 && !is_scanned) {
+#ifdef PHOTO
+            float land = kind == TB_MATERIAL_GRASS || kind == TB_MATERIAL_PAVING ? 1.0 : 0.0; // how much of what is here the map of the land may cover
+#endif
             switch (kind) {
 #ifdef PHOTO
                 case TB_MATERIAL_ASPHALT:
@@ -300,8 +318,16 @@ void main() {
                     normal = normalize(mix(normal, normal_there, much));
                     look.rough = mix(look.rough, there.rough, much);
                     look.shine = mix(look.shine, there.shine, much);
+#ifdef PHOTO
+                    land = mix(land, second == TB_MATERIAL_GRASS || second == TB_MATERIAL_PAVING ? 1.0 : 0.0, much);
+#endif
                 }
             }
+#ifdef PHOTO
+            if (land > 0.0 && map_of_land() > 0) {
+                lay_land(land, place, at, to_right, to_below, pixel, own, normal, look);
+            }
+#endif
         }
         if (KIND == 0 && frame.wet.x > 0.0) {
             if (kind == TB_MATERIAL_RUBBER && on_sheet.y > 0.0) {

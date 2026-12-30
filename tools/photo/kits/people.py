@@ -863,12 +863,10 @@ class Figure:
                 chest = self.at["spine01"] + self.turns["spine01"] @ np.array((0, -0.175, -0.16))
                 self.block(chest, np.eye(3), (0.135, 0.07, 0.09), "dark", 0.05)
                 self.tube([chest, chest + (0, -0.13, -0.05)], [0.036, 0.042], "plain", "dark", 0.05, False, 10)
-            elif what == "flag":
+            elif what == "extinguisher":
                 at, along, palm = self.hand("R")
-                way = unit(np.array((-0.10, -0.10, -1.0)))
-                at = at + 0.03 * palm + 0.03 * along
-                self.tube([at - 0.12 * way, at + 0.62 * way], [0.009, 0.009], "plain", "wood", 0.04, False, 6)
-                self.tube([at + 0.10 * way, at + 0.2 * way, at + 0.42 * way, at + 0.62 * way], [0.012, 0.036, 0.042, 0.022], "hair", "flag", 0.10, False, 8)
+                self.tube([at + (0, 0, -0.06), at + (0, 0, -0.10), at + (0, 0, -0.15), at + (0, 0, -0.50), at + (0, 0, -0.52)], [0.018, 0.030, 0.062, 0.062, 0.050], "plain", "bottle", 0.08, False, 10)
+                self.tube([at + (0, 0.05, -0.02), at + (0, -0.07, -0.05)], [0.011, 0.014], "plain", "dark", 0.02, False, 5)
             elif what == "radio":
                 at, along, palm = self.hand("R")
                 self.block(at + 0.03 * palm + 0.02 * along, (palm, np.cross(along, palm), along), (0.035, 0.058, 0.13), "dark", 0.04)
@@ -1035,7 +1033,7 @@ def everyone():
         "stands_rail": person(True, 0.45, AFRICA, 0.6, 0.75, 1.86, "dark", "bald", "black", "face_man", pose(RAIL, RAIL, WIDE, WIDE, bend=14, look=(-26, -8, 0)),
                               top=("tee", 0.70, -0.08), low=("chino", 0.95), glasses=True, paints=dict(top="paint_yellow", low="steel_graphite", shoes="steel_white")),
         # ---- Marshals
-        "marshal_flag": person(True, 0.35, EUROPE, 0.6, 0.58, 1.82, "fair", "short", "dark", "face_man", pose(HIP, DOWN, WIDE, EASY, look=(22, 2, 0)), overall="vest", holds=("flag",), hat="cap",
+        "marshal_bottle": person(True, 0.35, EUROPE, 0.6, 0.58, 1.82, "fair", "short", "dark", "face_man", pose(HIP, DOWN, WIDE, EASY, look=(22, 2, 0)), overall="vest", holds=("extinguisher",), hat="cap",
                                paints=dict(top="plastic_orange", shoes="rubber", hat="plastic_orange")),
         "marshal_radio": person(False, 0.30, EUROPE, 0.55, 0.50, 1.70, "tan", "tail", "brown", "face_woman", pose(DOWN, HOLD, EASY, STRAIGHT, tilt=3, look=(-24, 4, 0)), overall="vest", holds=("radio",),
                                 hat="cap", paints=dict(top="plastic_orange", shoes="rubber", hat="steel_white")),
@@ -1088,7 +1086,7 @@ class People:
         out = {role: np.array(self.k.colour(name)) for role, name in paint.items() if role not in ("skin", "hair_colour")}
         skin, hair = own(SKINS[other.get("skin", spec["skin"])]), own(HAIRS[other.get("hair_colour", spec["hair_colour"])])
         out.update(skin=skin, hair=hair, hair_in=0.5 * hair, dark=np.array(self.k.colour("rubber")), glasses=np.array(self.k.colour("rubber", 0.6)), cup=np.array(self.k.colour("canvas_white")),
-                   wood=np.array(self.k.colour("wood_white")), flag=np.array(self.k.colour("plastic_yellow")), lens=np.array(self.k.colour("steel_white", 0.85)))
+                   bottle=np.array(self.k.colour("steel_red")), lens=np.array(self.k.colour("steel_white", 0.85)))
         if spec.get("overall"):
             out["overall_low"] = out["top"]
         if "skirt" in out:
@@ -1249,18 +1247,30 @@ def unit_of(way):
     return way / np.hypot(*way)
 
 
+def face(land, d, side):
+    """The wall's face, also between two whole metres."""
+    at, part = int(d % land.length) % len(land.road), d % 1
+    after, column = (at + 1) % len(land.road), 10 if side > 0 else 11
+    wide = lambda i: land.road[i, column]
+    one, two = (land.middle[i] + side * land.left[i] * wide(i) for i in (at, after))
+    return one * (1 - part) + two * part
+
+
 def at_posts(land, names, floor=0.75):
-    """Two marshals on each of the game's platforms, which are 0.75 m above the ground at the wall."""
+    """Two marshals on each of the game's platforms, as `marshals` in game/scenery/src/all/signs.rs has them: 0.75 m above the ground
+    at the wall, from 1.3 to 3.3 m behind it, and further where the wall bends away."""
     out = []
     for number, post in enumerate(land.scene.get("marshals", [])):
         d, side = post["at"], post["side"]
-        foot, way, away = land.beside(d, side, 0)
-        # Behind a wall that bends away the platform stands further back.
-        hollow = max(0, *(((land.beside(d + by, side, 0)[0] - foot) @ away) for by in (-2.5, -1.2, 0.9, 1.8)))
-        for along, back, one in ((-0.75, 1.85, 0), (0.55, 2.05, 1)):
-            xy = foot + way * (along + land.rng.uniform(-0.15, 0.15)) + away * (back + hollow)
-            row = land.rows(land.kind(f"people/{names[(number + one) % len(names)]}"), [xy], turn=np.arctan2(way[1], way[0]) + np.radians(land.rng.uniform(-28, 28)), bright=(0.95, 1.05))
-            row[:, 3] = land.height(foot + away * 0.3)[0] + floor
+        foot, ends = face(land, d, side), [face(land, d - 2.5 + 4.3 * i / 8, side) for i in range(9)]
+        ahead = unit_of(ends[-1] - ends[0])
+        away = side * np.array([-ahead[1], ahead[0]])
+        hollow = max(0, *((one - foot) @ away for one in ends))
+        turned = np.arctan2(-away[0], away[1])
+        for along, back, one in ((-0.70, 1.62, 0), (0.90, 1.72, 1)):
+            xy = foot + ahead * (along + land.rng.uniform(-0.12, 0.12)) + away * (back + hollow)
+            row = land.rows(land.kind(f"people/{names[(number + one) % len(names)]}"), [xy], turn=turned + np.radians(land.rng.uniform(-28, 28)), bright=(0.95, 1.05))
+            row[:, 3] = land.height(foot)[0] + floor
             out.append(row)
     return out
 

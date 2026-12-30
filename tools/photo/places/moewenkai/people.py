@@ -18,7 +18,7 @@ STROLLERS = [(225, 640, 1, 0.8, 3.4, 11), (225, 495, -1, 0.8, 3.4, 13), (690, 87
 
 def place(land):
     crowd = in_stand(land, "promenade", 3123.9, 140, 1, 14)
-    kinds = ("marshal_flag", "marshal_radio", "marshal_waits")
+    kinds = ("marshal_bottle", "marshal_radio", "marshal_waits")
     marshals = [(kinds[(i + one) % 3], d + 1.0 * one, side, 0.9 + 0.2 * one, (-18, 14)[one]) for i, (d, side) in enumerate(MARSHALS) for one in (0, 1)]
     some = watchers(land, WATCHERS, [(1062, 1090, 1, 0.9, 3.0, 9), (2405, 2430, 1, 0.9, 3.5, 8), (3084, 3118, 1, 1.0, 5.0, 18), (218, 238, 1, 0.8, 3.0, 8), (1512, 1528, 1, 0.8, 3.0, 6)])
     return [crowd] + one_by_one(land, marshals + PHOTOGRAPHERS + TEAMS) + [land.fitting(some), land.fitting(strollers(land, PASSERS, STROLLERS))]

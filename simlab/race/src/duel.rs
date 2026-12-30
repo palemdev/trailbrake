@@ -15,6 +15,10 @@ use crate::whole::{Choice, Ring};
 /// How long a duel lasts in s. It ends early if the opponent got past and stayed ahead for `KEPT` m.
 const LASTS: f64 = 90.0;
 const KEPT: f64 = 300.0;
+/// A long one lasts so many laps.
+const LONG: f64 = 3.0;
+/// They fight if there are less than so many m between their bumpers.
+const FIGHTS: f64 = 10.0;
 /// A place that is won back within so many s counts.
 const WON_BACK: f64 = 10.0;
 /// A car alone is looked at every so many m.
@@ -266,8 +270,9 @@ struct Blows {
     /// The opponent runs into the other car's tail, or the other one into its own.
     into: f64,
     from: f64,
-    /// Side against side.
+    /// Side against side, where the opponent moved more towards the other car than the other way round, and where it didn't.
     beside: f64,
+    beside_its: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -280,8 +285,11 @@ struct Duel {
     past: Option<f64>,
     was_passed: bool,
     won_back: bool,
+    /// How often the opponent got past and lost the place again before it had kept it for `KEPT` m.
+    short: u32,
     is_ahead: bool,
-    /// So many s it was behind and less than 1 s away, was slowed by its safety brake, and lifted beside the other one.
+    /// So many s they were less than `FIGHTS` m apart. So many s it was behind and less than 1 s away, was slowed by its safety brake, and lifted beside the other one.
+    fights: f64,
     near: f64,
     held: f64,
     lifts: f64,
@@ -311,7 +319,8 @@ impl Lab {
         &self.alone.iter().find(|alone| alone.0 == share).unwrap_or(&self.alone[0]).1
     }
 
-    fn duel(&self, case: Case, turn: u64, has_trace: bool) -> Result<Duel, String> {
+    /// It lasts `lasts` s.
+    fn duel(&self, case: Case, turn: u64, lasts: f64, has_trace: bool) -> Result<Duel, String> {
         let ring = &self.ring;
         let length = ring.circuit.track().info().length;
         let car = ring.car_length();
@@ -353,14 +362,24 @@ impl Lab {
         let (mut got_past, mut lost) = (None, None);
         let (mut braked, mut quiet, mut before) = (0, 0, 0.0);
         let mut ways = [(contest.target(1).unwrap_or(0), 0), (usize::MAX, 0)];
-        while contest.field().time() < (LASTS / DT) as u64 {
+        while contest.field().time() < (lasts / DT) as u64 {
             let order = person.order(&contest);
             contest.step(&[order]);
             let field = contest.field();
             let lead = metres(&contest, 1) - metres(&contest, rival);
             for touch in field.together().touches().iter().filter(|touch| touch.cars.contains(&1)) {
+                // How fast each moves across the track towards the other one.
+                let across = |seat: usize| {
+                    let runner = &field.runners()[seat];
+                    let left = runner.place().map_or(math::ZERO, |at| ring.circuit.track().centre(at.distance).left);
+                    runner.snapshot().body.velocity.dot(left)
+                };
+                let offset = |seat: usize| field.runners()[seat].place().map_or(0.0, |place| place.offset);
+                let side = (offset(rival) - offset(1)).signum();
+                let is_own = side * across(1) > -side * across(rival);
                 let blow = match lead {
-                    _ if lead.abs() < 0.7 * car => &mut duel.blows.beside,
+                    _ if lead.abs() < 0.7 * car && is_own => &mut duel.blows.beside,
+                    _ if lead.abs() < 0.7 * car => &mut duel.blows.beside_its,
                     _ if lead < 0.0 => &mut duel.blows.into,
                     _ => &mut duel.blows.from,
                 };
@@ -380,6 +399,7 @@ impl Lab {
             let is_held = input.brake > reason.brake + 0.05 || input.throttle < reason.throttle - 0.05;
             duel.held += if is_held { 0.01 } else { 0.0 };
             duel.lifts += if is_held && lead.abs() < car { 0.01 } else { 0.0 };
+            duel.fights += if lead.abs() - car < FIGHTS { 0.01 } else { 0.0 };
             duel.near += if lead < 0.0 && -lead - car < speed { 0.01 } else { 0.0 };
             if input.brake > 0.15 && own.is_clear(place.distance) {
                 before = if braked == 0 { speed } else { before };
@@ -401,6 +421,7 @@ impl Lab {
                 (leads, got_past) = (true, Some((metres(&contest, 1), time)));
                 duel.won_back |= lost.is_some_and(|lost| time - lost < WON_BACK);
             } else if lead < -car && leads {
+                duel.short += got_past.is_some_and(|(at, _)| metres(&contest, 1) < at + KEPT) as u32;
                 (leads, got_past, lost) = (false, None, Some(time));
                 duel.was_passed = true;
             }
@@ -473,10 +494,18 @@ fn cases() -> Vec<(Case, u64)> {
     cases
 }
 
-/// `races duel [few]`, or `races duel trace KIND SHARE TURN` for one of them, tick by tick.
+/// `races duel [few|KIND] [from TURN] [long]`, or `races duel trace KIND SHARE TURN` for one of them, tick by tick.
 pub fn duel(choice: &Choice, words: &[String]) -> Result<(), String> {
     let ring = Ring::real(choice)?;
     let skill = Skill::practised(&ring);
+    let is_long = words.last().is_some_and(|word| word == "long");
+    let words = &words[..words.len() - is_long as usize];
+    let (words, first) = match words {
+        [words @ .., from, turn] if from == "from" => {
+            (words, turn.parse::<u64>().map_err(|_| String::from("see src/main.rs"))?)
+        }
+        _ => (words, 0),
+    };
     let mut cases = cases();
     let mut traced = None;
     match words.first().map(|word| word.as_str()) {
@@ -510,14 +539,15 @@ pub fn duel(choice: &Choice, words: &[String]) -> Result<(), String> {
         alone.push((*share, lap?));
     }
     let lab = Lab { ring, skill, alone };
+    let lasts = if is_long { LONG * lab.alone(1.0).lap } else { LASTS };
     if let Some(turn) = traced {
-        println!("{:?}", lab.duel(cases[0].0, turn, true)?);
+        println!("{:?}", lab.duel(cases[0].0, turn, lasts, true)?);
         return Ok(());
     }
     let jobs: Vec<(usize, u64)> = (0..cases.len()).flat_map(|i| (0..cases[i].1).map(move |turn| (i, turn))).collect();
     let results = side_by_side(jobs.len() as u64, |i| {
         let (case, turn) = jobs[i as usize];
-        lab.duel(cases[case].0, turn, false).map(|duel| (case, duel))
+        lab.duel(cases[case].0, first + turn, lasts, false).map(|duel| (case, duel))
     });
     let mut duels = vec![Vec::new(); cases.len()];
     for result in results {
@@ -525,7 +555,7 @@ pub fn duel(choice: &Choice, words: &[String]) -> Result<(), String> {
         duels[case].push(duel);
     }
     println!(
-        "{}: an opponent of strength 100 against one other car, from {} close starts, {LASTS} s each",
+        "{}: an opponent of strength 100 against one other car, from {} close starts, {lasts:.0} s each",
         choice.car,
         jobs.len()
     );
@@ -550,19 +580,24 @@ fn row(lab: &Lab, case: Case, duels: &[Duel]) -> String {
             how_many(&|duel| duel.is_ahead),
         )
     } else {
-        format!("gets past {:2} of {count}", how_many(&|duel| duel.past.is_some()))
+        format!(
+            "gets past {:2} of {count}, and {:2} times not for long",
+            how_many(&|duel| duel.past.is_some()),
+            duels.iter().map(|duel| duel.short).sum::<u32>(),
+        )
     };
     let blows = |of: &dyn Fn(&Blows) -> f64| {
         let most = duels.iter().fold(0.0_f64, |most, duel| most.max(of(&duel.blows)));
         format!("{} ({most:.1})", how_many(&|duel| of(&duel.blows) > 1.0))
     };
     format!(
-        "{:7} {:.2} {slower:4.1} s slower: {result} | near {:3.0}% | loses {:4.1} s a lap | held {:4.1}% | lifts beside \
+        "{:7} {:.2} {slower:4.1} s slower: {result} | near {:3.0}%, within {FIGHTS} m {:3.0}% | loses {:4.1} s a lap | held {:4.1}% | lifts beside \
          {:4.1} s | a minute: brakes for nothing {:.1}, changes {:4.1}, back {:.1} | hits over 1 m/s: into it {}, from \
-         behind {}, beside {}",
+         behind {}, beside {}, and by the other one's fault {}",
         format!("{:?}", case.other),
         case.share,
         100.0 * sum(&|duel| duel.near) / time,
+        100.0 * sum(&|duel| duel.fights) / time,
         sum(&|duel| duel.time - duel.alone) / laps,
         100.0 * sum(&|duel| duel.held) / time,
         sum(&|duel| duel.lifts) / count as f64,
@@ -572,5 +607,6 @@ fn row(lab: &Lab, case: Case, duels: &[Duel]) -> String {
         blows(&|blows| blows.into),
         blows(&|blows| blows.from),
         blows(&|blows| blows.beside),
+        blows(&|blows| blows.beside_its),
     )
 }

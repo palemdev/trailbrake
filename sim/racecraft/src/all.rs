@@ -40,8 +40,6 @@ struct Form {
     width: f64,
     /// What the brakes do at rest, in m/s^2.
     brakes: f64,
-    /// How hard a follower counts on braking in m/s^2.
-    follows: f64,
     /// Whoever moves behind another car and has to brake harder than this in m/s^2 for it has nothing left if that one
     /// brakes too.
     gentle: f64,
@@ -82,6 +80,23 @@ const FOLLOWS_QUICK: f64 = 0.65 / FOLLOWS;
 const FOLLOW_QUICK: f64 = 0.25;
 const QUICK: (f64, f64) = (5.0, 15.0);
 
+/// Of `Form::follow_racing`: following a racing person closely while keeping braking margin when they brake hard.
+const RACING_GAP: f64 = 1.0;
+const RACING_TIME: f64 = 0.12;
+const RACING_BRAKES: f64 = 0.80;
+const RACING_BRAKING_GAP: f64 = 1.5;
+const RACING_BRAKING_TIME: f64 = 0.20;
+const RACING_BRAKING_BRAKES: f64 = 0.65;
+/// Of `Form::follow_told`: what is left between two cars in m, what else in s, and the share of the brakes that it counts on.
+const TOLD_GAP: f64 = 0.7;
+const TOLD_TIME: f64 = 0.09;
+const TOLD_BRAKES: f64 = 0.85;
+/// Bends and slopes leave it at least so much of them, in m/s^2.
+const LEAST_BRAKES: f64 = 3.0;
+/// It looks so many times ahead, every so many s, and the brakes take so long to bite, in s.
+const TOLD_STEPS: (usize, f64) = (12, 0.25);
+const BITES: f64 = 0.1;
+
 /// Of `Form::last_room`: what is left between them in m, the time in s until the one behind brakes too, since it sees what was
 /// 0.2 s ago, and the share of the brakes that is sure.
 const LAST_GAP: f64 = 0.5;
@@ -97,7 +112,6 @@ impl Form {
             length: limits.length,
             width: limits.width,
             brakes,
-            follows: FOLLOWS * brakes,
             gentle: GENTLE * brakes,
             hardest,
             vigour: (hardest / ROADSTER_BRAKES).max(1.0),
@@ -127,13 +141,88 @@ impl Form {
         self.length + LAST_GAP + NOTICES * (own - least) + (0.5 * (own_way - its_way) / brakes).max(0.0)
     }
 
+    /// The most speed from which braking from now on still keeps it behind a car that has told what it is up to. `lost` is
+    /// what `Circuit::brakes_lose` says, and `after` gives how far ahead that car is in so many s in m, and its speed.
+    fn follow_told(&self, own: f64, lost: (f64, f64), after: impl Fn(f64) -> (f64, f64)) -> f64 {
+        let fast = (own / FAST).min(1.0);
+        let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
+        let brakes = (TOLD_BRAKES * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
+        let usual = self.length + TOLD_GAP + TOLD_TIME * own;
+        let (gap, its) = after(0.0);
+        // Too near already, ease back smoothly—but never brake below our own speed if the car ahead is already
+        // pulling away cleanly (`its > own + 0.3 && gap > length + 0.8`).
+        let mut most = if gap < usual {
+            if its > own + 0.3 && gap > self.length + 0.8 {
+                its
+            } else {
+                (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0)
+            }
+        } else {
+            f64::MAX
+        };
+        let keeps = usual.min(gap.max(self.length + 0.3));
+        for step in 1..TOLD_STEPS.0 + 1 {
+            let time = step as f64 * TOLD_STEPS.1;
+            let (gap, its) = after(time);
+            let braked = time - BITES;
+            let speed = (gap - keeps + 0.5 * brakes * braked * braked) / time;
+            // Once it is as slow as the other one, it follows on, and what comes later says nothing about now.
+            if step == 1 || speed - brakes * braked >= its - 0.5 {
+                most = most.min(speed.max(0.0));
+            }
+        }
+        most
+    }
+
+    /// The most speed behind a racing person (not standing, sliding or emergency-braking), using the car's real
+    /// speed-dependent braking and their predicted future. `bends_pad` reserves extra room when braking inside a bend
+    /// where turning takes part of the available braking grip.
+    fn follow_racing(
+        &self,
+        own: f64,
+        lost: (f64, f64),
+        bends_pad: f64,
+        brakes_hard: bool,
+        after: impl Fn(f64) -> (f64, f64),
+    ) -> f64 {
+        let fast = (own / FAST).min(1.0);
+        let full = self.brakes + (self.hardest - self.brakes) * fast * fast;
+        let share = if brakes_hard { RACING_BRAKING_BRAKES } else { RACING_BRAKES };
+        let brakes = (share * (1.0 - lost.0) * full - lost.1).max(LEAST_BRAKES);
+        let pad = if brakes_hard { bends_pad } else { 0.0 };
+        let time_gap = if brakes_hard { RACING_BRAKING_TIME } else { RACING_TIME };
+        let gap_pad = if brakes_hard { RACING_BRAKING_GAP } else { RACING_GAP };
+        let usual = self.length + gap_pad + pad + time_gap * own;
+        let (gap, its) = after(0.0);
+        let mut most = if gap < usual {
+            if !brakes_hard && its > own + 0.3 && gap > self.length + 0.8 {
+                its
+            } else {
+                (its + FOLLOW_TOLD.1 * (gap - usual)).max(0.0)
+            }
+        } else {
+            f64::MAX
+        };
+        let keeps = usual.min(gap.max(self.length + if brakes_hard { 0.9 + pad } else { 0.4 }));
+        for step in 1..TOLD_STEPS.0 + 1 {
+            let time = step as f64 * TOLD_STEPS.1;
+            let (gap, its) = after(time);
+            let braked = time - BITES;
+            let speed = (gap - keeps + 0.5 * brakes * braked * braked) / time;
+            if step == 1 || speed - brakes * braked >= its - 0.5 {
+                most = most.min(speed.max(0.0));
+            }
+        }
+        most
+    }
+
     /// The most speed behind a car with this speed, whose middle is `gap` m ahead. If its future is a guess, nobody has
     /// told what it is up to.
     fn follow(&self, gap: f64, speed: f64, own: f64, is_guess: bool) -> f64 {
         let (time, slows) = if is_guess { FOLLOW_GUESS } else { FOLLOW_TOLD };
         let quick = if is_guess { math::clamp((speed - QUICK.0) / (QUICK.1 - QUICK.0), 0.0, 1.0) } else { 0.0 };
         let time = math::blend(time, FOLLOW_QUICK, quick);
-        let follows = self.follows * math::blend(1.0, FOLLOWS_QUICK, quick);
+        let follows = FOLLOWS * self.brakes * math::blend(1.0, FOLLOWS_QUICK, quick);
         let room = gap - self.length - FOLLOW_GAP - time * own;
         if room > 0.0 { (speed * speed + 2.0 * follows * room).sqrt() } else { (speed + slows * room).max(0.0) }
     }

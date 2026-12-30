@@ -38,6 +38,8 @@ BY_GROUP = ("people", "stands")
 PACKER = "../images/pack.rs"
 # In metres, as in game/scenery/src/all/shapes.rs.
 FARTHEST = 100
+# In metres, as in game/view/src/all/woods.rs. The game ends nothing higher as a lawn.
+LAWN = 1
 # This build has its threads from simrun already. What it starts must not queue for more: it would hold its own while it waits, and
 # enough such builds would wait for each other for ever.
 THREADS = max(1, int(os.environ.get("SIMRUN_THREADS", 2)))
@@ -314,6 +316,19 @@ def rows_of(land, check, group, module):
     if not isinstance(flat, tuple):
         raise Wrong('FLAT_ON_WALLS is a tuple of shapes, such as ("windows/*",)')
     rows[:, 7] = np.isin(rows[:, 0], [kind for name in flat for kind in kinds_like(land, "FLAT_ON_WALLS", name)])
+    # The game ends these as a lawn, although they have a shape for afar.
+    thin = getattr(module, "THIN_OUT", ())
+    if not isinstance(thin, tuple):
+        raise Wrong('THIN_OUT is a tuple of shapes, such as ("grass/thinning_*",)')
+    thin = [kind for name in thin for kind in kinds_like(land, "THIN_OUT", name)]
+    for kind in thin:
+        three = state["shapes"][land.names[kind]]
+        if not all(three) or max(one[0]["place"][:, 2].max() for one in three) > LAWN:
+            raise Wrong(f"THIN_OUT: {land.names[kind]} needs three shapes that are at most {LAWN} m high")
+    thins = np.isin(rows[:, 0], thin)
+    if (thins & (rows[:, 7] == 1)).any():
+        raise Wrong("no shape can be in both FLAT_ON_WALLS and THIN_OUT")
+    rows[thins, 7] = 2
     # What stands in for the track's own may be before a wall, if the own one is right there.
     stands_in, may = {}, [*land.own, *(name for name in state["replaces"] if name not in BY_GROUP)]
     for name, own in getattr(module, "STANDS_IN", {}).items():
@@ -425,7 +440,7 @@ def main():
     if "stands" not in replaces:
         land.own = {}
     land.check = Check(land, shapes.values())
-    state.update(land=land, check=land.check, groups=groups, where=where, replaces=replaces)
+    state.update(shapes=shapes, land=land, check=land.check, groups=groups, where=where, replaces=replaces)
     # Not one process for each group from the start: some have next to nothing to do.
     with multiprocessing.get_context("fork").Pool(min(4, len(chosen))) as pool:
         results = dict(zip(chosen, pool.imap(in_own_process, chosen, chunksize=1)))

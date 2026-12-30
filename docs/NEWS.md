@@ -2,15 +2,19 @@
 
 Each release has a section here, the newest first, written for the people who test the game. `tools/publish` posts the top one to the Discord channel for releases, and stops if it is still the one of the last release.
 
-## Smoke, easier rain, and incident points on servers
+## A track like a photo, opponents that fight, and falling rain
 
-- **Tyres smoke when they lock or spin,** grass and gravel throw up dust, and rubber marks stay on the road, so you see on the next lap where you braked too late. Clean driving leaves nothing.
-- **Rain falls,** splashes on the road and runs over the windows. Closed cars have a wiper. Cars throw up spray, with a red light at the back so that you see them in it. You hear the rain, the water under the tyres, and the pools.
-- **The Möwenkai has areas of its own now:** a city with a park, a castle and a gate over the road, bright cottages, a port with containers, a shipyard, and a promenade with villas and a Ferris wheel.
-- **See the slipstream** behind the cars ahead, as fine lines in the air, stripes on the road, or both: Settings, Display. Not on servers.
-- **Incident points on servers.** Contact, spins, hitting a wall and leaving the road give points there too, and you see whom a contact was with. If the server has `rules = penalties`, too many bring the black flag, and time gained off the road costs seconds. Everybody needs the new version to play together, servers too.
-- **Rain is easier to drive.** With a gamepad, keyboard or mouse, the steering now goes by the grip of the wet road, and so do the pedals of keys. The GT3 and the touring car have rain tyres that hold better at speed. Best laps of these two cars in the damp and the rain start again.
-- **Your first drive:** whoever starts the game for the first time gets one easy lap that explains everything on the way, then one corner, and a slow ghost to catch. One press skips it. You find it in Settings, Driving, for a friend or for yourself.
+- **The Falkenbruchring almost like a photo:** choose the quality "Photo" in Settings, Display. It needs a strong graphics card, and looks best on a dry afternoon. The other two tracks look as before. The download is about three times as large now.
+- **The computer's drivers race harder,** against each other and against you: closer together, side by side, and they attack and defend more firmly. Races against them that you recorded before can't be watched any more.
+- **Rain falls,** with spray behind the cars, drops on the windows, a wiper and its sound. Steering in the wet is easier with a gamepad, keyboard or mouse, and the rain tyres of the GT3 and the touring car hold better. Their best laps in the wet start again.
+- **Smoke, dust and rubber marks** show where a tyre locked, spun or left the road.
+- **The Möwenkai has a city, a castle, a port, a shipyard and a promenade now.**
+- **See the slipstream** behind the cars ahead: Settings, Display. Not on servers.
+- **Incident points on servers.** With `rules = penalties` in `server.txt`, too many bring the black flag, and time gained off the road costs seconds.
+- **A first drive for newcomers:** one easy lap that explains everything, one corner, and a slow ghost to catch. It is in Settings, Driving, too.
+- Everybody needs the new version to play together, servers too.
+
+I'd like to know: does "Photo" run smoothly, and with which graphics card? And are the computer's drivers fun to fight, or do they hit you?
 
 ## Race weekends, a wet track, and driving at night
 

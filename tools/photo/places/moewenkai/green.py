@@ -2,7 +2,7 @@
 import numpy as np
 
 KITS = ("green", "grass")
-STANDS_IN = {f"green/{word}*": "gardens" for word in ("hedge", "railing", "picket", "pier", "bed", "bloom")}
+STANDS_IN = {f"green/{word}*": "gardens" for word in ("hedge", "railing", "picket", "pier", "bed", "bloom", "shrub")}
 # The three colours of flowers that the track has.
 DYES = {"red": (0.55, 0.035, 0.040), "pink": (0.62, 0.20, 0.28), "yellow": (0.66, 0.42, 0.05)}
 
@@ -69,17 +69,24 @@ def gardens(land, rows):
 
 def window_boxes(land, rows):
     for one in land.old("windows"):
-        if one.kind == "window box":
-            wide = min((84, 100, 200), key=lambda cm: abs(cm / 100 - one["size"][0]))
+        if one.kind == "window box" and one["size"][0] > 1.5:
+            # On the rail of a balcony, whose foot is that of the box.
+            hung = one.copy()
+            hung.foot = one.foot + (0, 0, 0.235)
+            rows.along(hung, f"green/box_200_{dye(one.colour) or 'red'}", 2.0, one["size"][2])
+        elif one.kind == "window box":
+            wide = min((84, 100), key=lambda cm: abs(cm / 100 - one["size"][0]))
             # Its foot is 16 cm below the window's sill, against the wall.
             rows.add(f"green/box_{wide}_{dye(one.colour) or 'red'}", one.foot + (0, 0, 0.16) - np.array([*one.out, 0]) * one["size"][2], one.turn, one["size"][0] * 100 / wide)
 
 
 def roses(land, rows, share=0.45):
     """On walls beside gardens and small houses, where neither a window nor a door is behind them."""
-    rng, windows = land.rng, land.old("windows")
+    rng, windows, olds = land.rng, land.old("windows"), land.old("gardens")
+    fences = olds.foot[olds.kind == "wooden fence"]
     for number, house in enumerate(land.old("houses")):
-        if house.kind not in ROSES_ON or rng.random() > share:
+        is_cottage = house.kind in ("town", "timbered") and len(fences) and np.hypot(*(fences[:, :2] - house.foot[:2]).T).min() < 9
+        if not (house.kind == "villa" or is_cottage) or rng.random() > share:
             continue
         for side in rng.permutation([0, 0, 1, 3])[:2]:
             mine = windows[(windows.house == number) & (windows.side == side)]
@@ -95,9 +102,6 @@ def roses(land, rows, share=0.45):
                     break
 
 
-ROSES_ON = ("villa", "cottage")
-
-
 def side_of(house, side):
     """Along one of a house's walls, out of it, its middle, and half its length."""
     out, (wide, _, deep) = np.array(house.out), house["size"]
@@ -109,10 +113,9 @@ def side_of(house, side):
 
 
 def place(land):
-    if not hasattr(land, "old"):
-        return []  # until the list of the track's own things is there
-    rows = Rows(land)
+    rows, on_walls = Rows(land), Rows(land)
     gardens(land, rows)
-    window_boxes(land, rows)
-    roses(land, rows)
-    return [np.array(rows.found).reshape(-1, 8)]
+    window_boxes(land, on_walls)
+    roses(land, on_walls)
+    # Some walls have a window where the next house touches them. Nobody sees what hangs there.
+    return [np.array(rows.found).reshape(-1, 8), land.fitting(np.array(on_walls.found).reshape(-1, 8))]

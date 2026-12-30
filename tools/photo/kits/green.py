@@ -462,7 +462,7 @@ class Green(Solids):
                 u1 = u0 + (x1 - x0)
                 out.append(self.leafy([at(x0, a), at(x1, a), at(x1, b), at(x0, b)], normal, np.array([a[2], a[2], b[2], b[2]])[:, None], colour, [(u0, start + size), (u1, start + size), (u1, start), (u0, start)]))
         for x, sign in ((-long / 2, -1), (long / 2, 1)):
-            c = [(x, half * -sign, FOOT), (x, half * sign, FOOT), (x, (half - 0.02) * sign, tall - 0.02), (x, (half - 0.02) * -sign, tall - 0.02)]
+            c = [(x, half * -sign, FOOT), (x, half * sign, FOOT), (x, (half - 0.07) * sign, tall - 0.045), (x, (half - 0.07) * -sign, tall - 0.045)]
             # -x looks from +y to -y, so counterclockwise from outside.
             c = c if sign > 0 else c
             out.append(self.leafy(c, (sign, 0, 0.1), np.array([0.3, 0.3, 0.85, 0.85])[:, None], colour, [(0, 0.98), (deep, 0.98), (deep, 0), (0, 0)]))
@@ -495,7 +495,8 @@ class Green(Solids):
                 q = 2 * np.pi * (j % sides) / sides
                 own = 1 + jag * np.sin(3 * q + 4 * h) + jag * 0.6 * np.sin(5 * q - 7 * h)
                 way = np.array([ring * np.cos(q), ring * np.sin(q), h])
-                p.append(middle + way * radii * own)
+                at = middle + way * radii * own
+                p.append(at if i else np.array([*(middle[:2] + (at[:2] - middle[:2]) * 0.9), -0.06]))
                 n.append(way + (0, 0, 0.15))
                 there = 1 - abs(2 * j / sides - 1)
                 uv.append(r[:2] + np.array([there, 1 - i / rings]) * (r[2:] - r[:2]))
@@ -513,10 +514,10 @@ class Green(Solids):
             q = i * 1.57 + rng.uniform(-0.4, 0.4)
             balls.append((np.array([0.24 * wide * np.cos(q), 0.24 * wide * np.sin(q), tall * rng.uniform(0.34, 0.52)]), np.array([0.26, 0.26, 0.0]) * wide + (0, 0, tall * rng.uniform(0.32, 0.42))))
         core = self.tint("hedge", colour, 0.75)
-        rings, sides = ((4, 8), (3, 6), (2, 5))[level]
+        rings, sides = ((4, 8), (3, 6), (3, 6))[level]
         # Its core is darker, so that the leaves on it stand out. From afar there is only the core.
-        out = [self.ball(c, r * (0.86 if level < 2 else 1.0), rings, sides, core * (1.0 if level < 2 else 1.3)) for c, r in (balls if level < 2 else balls[:3])]
-        count, size = ((190, 0.24), (46, 0.42), (0, 0))[level]
+        out = [self.ball(c, r * (0.86 if level < 2 else 1.0), rings, sides, core * (1.0 if level < 2 else 1.15)) for c, r in balls]
+        count, size = ((210, 0.24), (64, 0.40), (30, 0.50))[level]
         paint = self.tint("sprig", colour, 1.15)
 
         def on_it(i):
@@ -739,8 +740,8 @@ def make(k):
         kinds[name] = three(g.hedge, 2.0, tall)
         kinds[name + "_1"] = three(g.hedge, 1.0, tall)
     for number, (name, wide, tall, colour, bloom) in enumerate((
-            ("shrub_a", 1.1, 1.0, "shrub", None), ("shrub_b", 1.4, 1.35, "hedge", None), ("shrub_c", 0.95, 0.8, "broadleaf", None),
-            ("bloom_white", 1.15, 1.05, "shrub", ("umbel", "flower_white", 60, 0.17)), ("bloom_pink", 1.1, 1.0, "hedge", ("rose", "flower_pink", 40, 0.20)),
+            ("shrub_a", 1.1, 1.0, "lime_tree", None), ("shrub_b", 1.4, 1.35, "hedge", None), ("shrub_c", 0.95, 0.8, "broadleaf", None),
+            ("bloom_white", 1.15, 1.05, "broadleaf", ("umbel", "flower_white", 60, 0.17)), ("bloom_pink", 1.1, 1.0, "hedge", ("rose", "flower_pink", 40, 0.20)),
             ("bloom_red", 0.95, 0.95, "hedge", ("rose", "flower_red", 30, 0.17)))):
         kinds[name] = [g.shrub(level, wide, tall, colour, bloom, number) for level in range(3)]
     for number, (name, dyes) in enumerate((("bed_red", ("flower_red", "flower_white")), ("bed_mixed", ("flower_yellow", "flower_pink", "flower_white")), ("bed_pink", ("flower_pink", "flower_red")))):

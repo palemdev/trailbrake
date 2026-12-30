@@ -446,7 +446,7 @@ fn run(car: &Car, words: &[String], width: u32, height: u32) -> Result<(), Error
         vertices += part.shape.vertices.len();
         faces += part.shape.indices.len() / 3;
         most = most.max(part.shape.vertices.len());
-        scenery.push(Placed { mesh: upload(&part.shape)?, origin: part.origin, radius: part.radius, level: 0.0, casts: part.casts, flags: 0, part: 0 });
+        scenery.push(Placed { mesh: upload(&part.shape)?, origin: part.origin, radius: part.radius, level: 0.0, casts: part.casts, flags: 0, when: When::Always });
     }
     println!("the road: {:.0} m, {} pieces, {vertices} vertices, {faces} triangles, at most {most} vertices each", road.length, scenery.len());
     let mut studio = Studio { backend, car: car_meshes, world, scenery, triangles, width, height, folder: words[3].clone() };

@@ -19,10 +19,11 @@ except ImportError:
     # The places use what is below `make`, without Blender.
     bpy = None
 
-from lib.files import SIDE
+from lib.files import AS_IT_IS, SIDE
 from lib.shapes import coded, shape, together, unit
 
 THREADS = 2
+WARMER = np.array((1.08, 1.03, 0.98))  # what the cards of a crowd lack of the light that the people themselves throw on each other
 SEATS, BLOCK = 8, 4.45  # of a block of the game's stands, and about how long it is in m
 FRONT, STAIR, BLOCKS = 1.2, 1.3, 4  # the lowest row above the ground, how wide a stair is, and how many blocks are between two
 # Rows, how deep and how high each is, how long a block is at its front, and how many different ones there are, as `seats` in
@@ -1004,9 +1005,9 @@ def everyone():
         "sits_lap": person(False, 0.12, EUROPE, 0.45, 0.42, 1.68, "pale", "long", "blond", "face_woman", pose(LAP, LAP, CLOSED, CLOSED, lean=-6, bend=4, look=(-14, 2, 4)), **sit,
                            top=("stripes", 0.55, 0.02), low=("chino", 0.62), collar=-0.02, paints=dict(top="canvas_white", low="paint_sand", shoes="canvas_white"), glasses=True),
         "sits_crossed": person(True, 0.55, EUROPE, 0.5, 0.80, 1.76, "fair", "receding", "grey", "face_old", pose(*CROSSED, SPREAD, SPREAD, lean=-12, bend=6, look=(20, 4, 0)), **sit,
-                               top=("check", 0.75, -0.03), low=("chino", 1.86), hat="cap", paints=dict(top="cloth_red", low="hessian", shoes="door_brown", hat="cloth_green")),
+                               top=("check", 0.75, -0.03), low=("chino", 1.86), hat="cap", paints=dict(top="paint_brick_red", low="hessian", shoes="door_brown", hat="canvas")),
         "sits_claps": person(False, 0.45, AFRICA, 0.5, 0.68, 1.66, "brown", "curly", "black", "face_woman", pose(CLAP, CLAP, SEATED, CLOSED, lean=2, bend=8, look=(-6, 0, -5)), **sit,
-                             top=("flowers", 0.6, -0.06), low=("denim", 1.80), collar=-0.02, paints=dict(top="cloth_yellow", low="denim", shoes="cloth_red")),
+                             top=("flowers", 0.6, -0.06), low=("denim", 1.80), collar=-0.02, paints=dict(top="paint_straw", low="denim", shoes="canvas_white")),
         "sits_films": person(True, 0.05, ASIA, 0.45, 0.40, 1.74, "tan", "short", "black", "face_man", pose(LAP, FILM, SEATED, FORWARD, lean=-4, bend=8, look=(-10, -4, 0)), **sit,
                              top=("print", 0.70, -0.04), low=("chino", 0.85), holds=("phone",), paints=dict(top="steel_graphite", low="paint_olive", shoes="steel_white")),
         "sits_drinks": person(True, 0.35, AFRICA, 0.7, 0.60, 1.84, "dark", "crop", "black", "face_beard", pose(LAP, HOLD, SPREAD, SEATED, lean=-8, bend=6, look=(26, 2, 6)), **sit,
@@ -1014,14 +1015,14 @@ def everyone():
         "sits_shades": person(False, 0.75, EUROPE, 0.4, 0.60, 1.60, "pale", "bob", "white", "face_old", pose(LAP, SHADE, CLOSED, CLOSED, lean=-2, bend=14, look=(12, 2, 0)), **sit,
                               top=("polo", 0.9, -0.05), low=("chino", 1.80), paints=dict(top="paint_salmon", low="paint_sand", shoes="canvas")),
         "sits_cheers": person(True, 0.0, EUROPE, 0.55, 0.45, 1.79, "tan", "short", "dark", "face_beard", pose(CHEER, KNEES, SPREAD, SEATED, lean=0, bend=6, look=(-8, -10, 0)), **sit,
-                              top=("tee", 0.55, -0.02), low=("denim", 0.92), glasses=True, hat="cap", paints=dict(top="steel_orange", low="denim", shoes="canvas_white", hat="paint_navy")),
+                              top=("tee", 0.55, -0.02), low=("denim", 0.92), glasses=True, hat="cap", paints=dict(top="steel_grey", low="denim", shoes="canvas_white", hat="paint_navy")),
         "sits_talks": person(False, 0.25, ASIA, 0.45, 0.45, 1.63, "tan", "tail", "black", "face_woman", pose(LAP, KNEES, CLOSED, FORWARD, lean=0, bend=10, twist=14, look=(38, 2, 6)), **sit,
-                             top=("tee", 0.35, 0.03), low=("denim", 1.75), collar=-0.02, paints=dict(top="paint_ice_blue", low="steel_graphite", shoes="cloth_red")),
+                             top=("tee", 0.35, 0.03), low=("denim", 1.75), collar=-0.02, paints=dict(top="paint_ice_blue", low="steel_graphite", shoes="canvas_white")),
         "sits_sunhat": person(False, 0.6, EUROPE, 0.4, 0.72, 1.65, "fair", "bob", "brown", "face_old", pose(LAP, LAP, CLOSED, CLOSED, lean=-8, bend=4, look=(-22, 4, 0)), **sit,
                               top=("flowers", 0.5, 0.0), skirt=("chino", 0.40, 0.02), collar=-0.02, hat="sun", glasses=True, paints=dict(top="cloth_blue", skirt="canvas", shoes="canvas", hat="straw")),
         # ---- Who watch on their feet
         "stands_cap": person(True, 0.30, EUROPE, 0.55, 0.62, 1.81, "fair", "short", "brown", "face_beard", pose(CROSSED[0], CROSSED[1], WIDE, EASY, tilt=-3, look=(18, 6, 0)),
-                             top=("polo", 0.62, -0.06), low=("denim", 1.90), hat="cap", paints=dict(top="cloth_red", low="denim", shoes="steel_white", hat="steel_graphite")),
+                             top=("polo", 0.62, -0.06), low=("denim", 1.90), hat="cap", paints=dict(top="paint_navy", low="denim", shoes="steel_white", hat="steel_graphite")),
         "stands_cup": person(False, 0.18, AFRICA, 0.45, 0.50, 1.70, "brown", "bun", "black", "face_woman", pose(HIP, HOLD, STRAIGHT, EASY, tilt=4, look=(-20, 2, 5)),
                              top=("stripes", 0.45, 0.02), low=("denim", 1.78), collar=-0.02, holds=("cup",), paints=dict(top="canvas_white", low="denim", shoes="canvas_white")),
         "stands_phone": person(True, 0.0, ASIA, 0.45, 0.35, 1.75, "tan", "short", "black", "face_man", pose(POCKET, FILM, EASY, STRAIGHT, bend=4, look=(-8, 0, 0)),
@@ -1031,7 +1032,7 @@ def everyone():
         "stands_shades": person(False, 0.05, EUROPE, 0.5, 0.42, 1.73, "fair", "tail", "red", "face_woman", pose(DOWN, SHADE, EASY, STRAIGHT, tilt=-3, look=(24, 2, 0)),
                                 top=("tee", 0.0, 0.05), low=("denim", 0.42), paints=dict(top="paint_chalk", low="denim", shoes="cloth_blue")),
         "stands_rail": person(True, 0.45, AFRICA, 0.6, 0.75, 1.86, "dark", "bald", "black", "face_man", pose(RAIL, RAIL, WIDE, WIDE, bend=14, look=(-26, -8, 0)),
-                              top=("tee", 0.70, -0.08), low=("chino", 0.95), glasses=True, paints=dict(top="paint_yellow", low="steel_graphite", shoes="steel_white")),
+                              top=("tee", 0.70, -0.08), low=("chino", 0.95), glasses=True, paints=dict(top="paint_sand", low="steel_graphite", shoes="steel_white")),
         # ---- Marshals
         "marshal_bottle": person(True, 0.35, EUROPE, 0.6, 0.58, 1.82, "fair", "short", "dark", "face_man", pose(HIP, DOWN, WIDE, EASY, look=(22, 2, 0)), overall="vest", holds=("extinguisher",), hat="cap",
                                paints=dict(top="plastic_orange", shoes="rubber", hat="plastic_orange")),
@@ -1042,7 +1043,7 @@ def everyone():
         # ---- Mechanics
         "mechanic_hips": person(True, 0.20, EUROPE, 0.65, 0.48, 1.80, "fair", "short", "blond", "face_man", pose(HIP, HIP, WIDE, STRAIGHT, look=(-16, 4, 0)), overall="team", hat="cap",
                                 paints=dict(top="cloth_blue", shoes="rubber", hat="cloth_blue")),
-        "mechanic_crossed": person(True, 0.40, ASIA, 0.6, 0.60, 1.76, "olive", "crop", "black", "face_beard", pose(*CROSSED, EASY, WIDE, look=(14, 6, 0)), overall="team", paints=dict(top="cloth_red", shoes="rubber")),
+        "mechanic_crossed": person(True, 0.40, ASIA, 0.6, 0.60, 1.76, "olive", "crop", "black", "face_beard", pose(*CROSSED, EASY, WIDE, look=(14, 6, 0)), overall="team", paints=dict(top="paint_navy", shoes="rubber")),
         "mechanic_waits": person(False, 0.10, EUROPE, 0.55, 0.45, 1.71, "tan", "bun", "dark", "face_woman", pose(BACK, BACK, STRAIGHT, EASY, tilt=-3, look=(8, 2, 0)), overall="team", glasses=True,
                                  paints=dict(top="steel_graphite", shoes="rubber")),
         # ---- Photographers
@@ -1052,15 +1053,15 @@ def everyone():
                                      top=("tee", 0.55, -0.02), low=("chino", 0.95), hat="cap", paints=dict(top="paint_slate_blue", low="canvas", shoes="steel_graphite", hat="canvas", bag="steel_graphite")),
         # ---- Passers-by
         "passer_dress": person(False, 0.15, EUROPE, 0.42, 0.42, 1.70, "tan", "long", "brown", "face_woman", pose(DOWN, HIP, STRAIGHT, EASY, tilt=3, look=(16, 2, 4)), holds=("bag",), glasses=True,
-                               top=("flowers", 0.0, 0.08), skirt=("flowers", 0.40, 0.22), collar=-0.03, paints=dict(top="cloth_red", skirt="cloth_red", shoes="canvas", bag="hessian")),
+                               top=("flowers", 0.0, 0.08), skirt=("flowers", 0.40, 0.22), collar=-0.03, paints=dict(top="paint_rose", skirt="paint_rose", shoes="canvas", bag="hessian")),
         "passer_pockets": person(True, 0.12, AFRICA, 0.6, 0.42, 1.83, "dark", "curly", "black", "face_man", pose(POCKET, POCKET, EASY, STRAIGHT, tilt=-3, look=(-20, 2, 0)),
                                  top=("check", 1.0, -0.06), low=("chino", 1.86), paints=dict(top="paint_ice_blue", low="canvas", shoes="steel_white")),
         "passer_pack": person(True, 0.50, EUROPE, 0.5, 0.66, 1.78, "pale", "bald", "grey", "face_beard", pose(DOWN, SHADE, STRAIGHT, WIDE, bend=2, look=(10, -2, 0)), holds=("backpack",),
-                              top=("polo", 0.62, -0.05), low=("chino", 0.92), paints=dict(top="paint_slate_blue", low="hessian", shoes="door_brown", bag="cloth_red")),
+                              top=("polo", 0.62, -0.05), low=("chino", 0.92), paints=dict(top="paint_slate_blue", low="hessian", shoes="door_brown", bag="paint_navy")),
         "passer_lady": person(False, 0.80, ASIA, 0.4, 0.55, 1.57, "fair", "bob", "grey", "face_old", pose(HOLD, DOWN, STRAIGHT, STRAIGHT, bend=8, look=(-14, 2, 0)), holds=("bag",), hat="sun",
                               top=("polo", 0.8, 0.0), skirt=("chino", 0.52, 0.10), paints=dict(top="paint_rose", skirt="paint_grey_blue", shoes="paint_umber", hat="canvas", bag="door_brown")),
         "passer_talks": person(False, 0.40, EUROPE, 0.45, 0.62, 1.68, "olive", "curly", "dark", "face_woman", pose(HOLD, HIP, EASY, STRAIGHT, twist=8, look=(20, 0, 5)),
-                               top=("stripes", 0.7, 0.0), low=("chino", 1.70), paints=dict(top="canvas_white", low="cloth_green", shoes="canvas")),
+                               top=("stripes", 0.7, 0.0), low=("chino", 1.70), paints=dict(top="canvas_white", low="paint_olive", shoes="canvas")),
     }
     for number, spec in enumerate(people.values()):
         spec["seed"] = 100 + number
@@ -1129,18 +1130,20 @@ class People:
 
     # ---- The crowd: a block of eight seats, times all rows of a stand
 
-    def crowd(self):
-        """Each who sits, thin and only from the front, with its shade."""
+    def crowd(self, count):
+        """Each who sits, in so many triangles and only from the front, with its shade."""
         out = {}
         for name in self.specs:
             if name.startswith("sits_"):
-                parts = self.figures[name].thinned(250, only_front=True)
+                parts = self.figures[name].thinned(count, only_front=True)
                 out[name] = parts, self.shaded(parts, 20)
         return out
 
-    TOPS = ("cloth_blue", "cloth_red", "canvas_white", "steel_graphite", "paint_ice_blue", "paint_sage", "cloth_yellow", "paint_salmon", "steel_white", "paint_navy", "paint_brick_red", "canvas", "steel_orange", "cloth_green", "paint_grey_blue", "paint_chalk", "paint_slate_blue", "paint_rose")
-    LOWS = ("denim", "denim", "denim", "paint_sand", "hessian", "steel_graphite", "paint_olive", "paint_navy", "canvas", "paint_umber")
-    HATS = ("canvas_white", "cloth_red", "paint_navy", "steel_graphite", "cloth_green", "straw")
+    # As on a stand in summer: mostly white, grey, beige, denim and dark blue. One in four wears a colour, a pale or dark one. Orange is for marshals.
+    TOPS = ("canvas_white",) * 3 + ("steel_white",) * 3 + ("paint_chalk",) * 3 + ("canvas",) * 2 + ("paint_sand",) * 2 + ("paint_grey_blue",) * 2 + ("steel_grey",) * 2 + ("steel_graphite",) * 2 + ("paint_navy",) * 3 + ("denim",) * 2 + ("paint_slate_blue",) * 2 + (
+        "paint_ice_blue", "paint_rose", "paint_sage", "paint_straw", "paint_brick_red", "paint_green", "paint_salmon", "paint_yellow", "paint_bottle", "paint_oxblood")
+    LOWS = ("denim",) * 4 + ("paint_sand", "hessian", "steel_graphite", "paint_olive", "paint_navy", "canvas", "paint_umber")
+    HATS = ("canvas_white", "canvas", "paint_navy", "steel_graphite", "paint_sand", "straw")
 
     def seated(self, name, last):
         """One of the crowd, in colours by chance that fit it."""
@@ -1153,7 +1156,8 @@ class People:
         return self.colours(spec, **paint), top
 
     def blocks(self):
-        crowd, out = self.crowd(), {}
+        # Nobody but a camera is so near to a stand that it shows its near shape, which is up to some 14 m.
+        crowd, out = self.crowd(190), {}
         names = list(crowd)
         far = np.zeros((SIDE, SIDE, 4), np.float32)
         # Twelve pictures of eight people beside each other, for whoever is far away.
@@ -1165,13 +1169,27 @@ class People:
             kept.append(row)
             whole = together([shape(p, uv, n, s, c, self.sheet, 1, t) for p, uv, n, s, c, t in row])
             thing, camera = self.k.set_up(whole, f"row{number}")
+            # The colours as they are, with the shade of each part, and light from above, which a flat card can't have itself. The game
+            # lights all of it once more, and what `set_up` adds for trees made people far too dark. Measured in the game, sun and
+            # shade are as bright as with the middle shape.
+            above = 0.62 + 0.62 * np.clip(whole[0][:, 5:8] @ np.array([0.25, -0.45, 0.86]), -0.5, 1)
+            shown = np.column_stack([whole[0][:, 9:12] / AS_IT_IS * whole[0][:, 8:9] * above[:, None], np.ones(len(whole[0]))])
+            thing.data.color_attributes["shown"].data.foreach_set("color", shown.astype(np.float32).ravel())
             seen = self.k.shot(camera, (0, -50, high_m / 2), (np.pi / 2, 0, 0), wide_m, SIDE // 2, high)
             bpy.data.objects.remove(thing)
             far[number // 2 * high : number // 2 * high + high, number % 2 * SIDE // 2 : (number % 2 + 1) * SIDE // 2] = seen
-        picture = self.k.as_sheet(far, 1.15)
+        colour, alpha = self.filled(far), far[..., 3:]
+        picture = self.k.add_sheet(coded(colour), np.minimum(alpha * 1.15, 1))
+        # From further away the game mixes many pixels, and leaves out where less than half of them are somebody: hardly anybody was left.
+        # So there it's closed between the people up to their shoulders, and a little darker there, as between those who really sit so.
+        z = (1 - (np.arange(SIDE) % high + 0.5) / high)[:, None, None] * high_m
+        z[6 * high :] = 9.0
+        closed = np.where(z < 0.95, 1.0, np.minimum(alpha * 1.8, 1))
+        lively = np.maximum(colour + 0.45 * (colour - colour[alpha[..., 0] > 0.5].mean(0)), colour * 0.5)
+        distant = self.k.add_sheet(coded(np.clip(lively * (0.85 + 0.15 * alpha) * 1.22, 0, 1)), closed)
         for kind, (rows, tread, rise, wide, count) in STANDS.items():
             for number in range(count):
-                near, cards = [], []
+                near, middle, cards = [], [], []
                 for r in range(rows):
                     # As much of the sky as the game's own rows see from under the roof.
                     open_ = 0.86 - 0.36 * r / rows
@@ -1182,12 +1200,44 @@ class People:
                     left, top = one % 2 * 0.5 + 0.002, one // 2 * high / SIDE + 0.002
                     u = (left + 0.496, left) if flip else (left, left + 0.496)
                     v = (top + high / SIDE - 0.004, top)
-                    half = wide / 2
-                    place = [(-half, y - 0.15, z), (half, y - 0.15, z), (half, y - 0.05, z + high_m), (-half, y - 0.05, z + high_m)]
-                    cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.75, 0.66))), 0.95 * open_, np.ones(3) * self.k.rng.uniform(0.9, 1.1), picture, 1, [[0, 1, 2], [0, 2, 3]]))
-                fine = together(near)
-                out[f"crowd_{kind}_{'abc'[number]}"] = [fine, fine, together(cards)]
+                    at = (0, y, z)
+                    middle.append(self.relief(wide, high_m, u, v, at, open_, picture, SEATS, 0.96))
+                    cards.append(self.relief(wide, high_m, u, v, at, open_, distant, 0, 1.0))
+                out[f"crowd_{kind}_{'abc'[number]}"] = [together(near), together(middle), together(cards)]
         return out
+
+    @staticmethod
+    def filled(seen):
+        """The picture's colours, and between the people those of whoever is nearest: from afar the game mixes both, and with one mean
+        colour everywhere all of them turned brown."""
+        levels = [seen]
+        while len(levels[-1]) > 1:
+            one = levels[-1]
+            levels.append((one[::2, ::2] + one[1::2, ::2] + one[::2, 1::2] + one[1::2, 1::2]) / 4)
+        out = levels[-1][..., :3] / np.maximum(levels[-1][..., 3:], 1e-9)
+        for one in levels[-2::-1]:
+            out = np.where(one[..., 3:] > 0.02, one[..., :3] / np.maximum(one[..., 3:], 0.02), out.repeat(2, 0).repeat(2, 1))
+        return out
+
+    @staticmethod
+    def relief(wide, high, u, v, by, open_, picture, seats, bright):
+        """Eight pictures of people on a sheet that is bent as one sits: up the shins, back along the lap, and up again to the head. With
+        `seats`, each of them has a middle further out than its sides. So few triangles of the bodies themselves would only be splinters."""
+        # How far behind the seat's middle, how high, and how much further out the middle is there.
+        bent = [(-0.48, 0.0, 0.03), (-0.50, 0.47, 0.06), (-0.17, 0.62, 0.10), (-0.13, 1.02, 0.12), (-0.04, high, 0.10)]
+        columns = [((seat + column / 2) / seats, column - 1) for seat in range(seats) for column in range(3)] or [(0.0, 0), (1.0, 0)]
+        place, uv, normal = [], [], []
+        for across, aside in columns:
+            for number, (y, z, out) in enumerate(bent):
+                place.append(((across - 0.5) * wide, y - (-0.02 if aside else out), z))
+                uv.append((u[0] + (u[1] - u[0]) * across, v[0] + (v[1] - v[0]) * z / high))
+                normal.append((0.62 * aside, -0.8, (0.05, 0.35, 0.40, 0.10, 0.25)[number]))
+        n, three = len(bent), []
+        for column in range(len(columns) - 1):
+            if columns[column][1] < 1:
+                a = column * n
+                three += [t for i in range(a, a + n - 1) for t in ([i, i + n, i + n + 1], [i, i + n + 1, i + 1])]
+        return shape(np.array(place) + by, uv, unit(np.array(normal)), open_, WARMER * bright, picture, 1, three)
 
     def row(self, crowd, names, last, wide=BLOCK):
         """Eight seats beside each other, of which one in nine is empty."""
@@ -1212,8 +1262,8 @@ class People:
     def everything(self):
         out = {}
         for name in self.specs:
-            # The last one is what is really seen from the car: the game changes by height, so for a person from 8 m on.
-            out[name] = [self.figure(name, 4200), self.figure(name, 2000), self.figure(name, 900)]
+            # The game shows them from 0, 6 and 23 m on, so the last one is what is mostly seen from the car.
+            out[name] = [self.figure(name, 4200), self.figure(name, 1000), self.figure(name, 650)]
         out.update(self.blocks())
         return out
 
@@ -1333,3 +1383,68 @@ def watchers(land, names, stretches):
 def one_by_one(land, places):
     """Name, distance, side, how far behind the wall, and turn."""
     return [stand(land, *one) for one in places]
+
+
+def clear_of(land, rows, places, radii):
+    """Whoever stands inside one of these things steps out of it, straight away from its middle. Who has no room there either, or would
+    stand in somebody else then, isn't there."""
+    rows, places, radii = rows.copy(), np.asarray(places, float), np.asarray(radii, float)
+    inside = lambda: np.hypot(*(rows[:, None, 1:3] - places).transpose(2, 0, 1)) - radii
+    moved = np.zeros(len(rows), bool)
+    for number in np.flatnonzero(inside().min(1) < 0):
+        one = inside()[number].argmin()
+        way = rows[number, 1:3] - places[one]
+        way = way / np.hypot(*way) if np.hypot(*way) > 0.05 else np.array((1.0, 0.0))
+        rows[number, 1:3] = places[one] + way * (radii[one] + 0.1)
+        rows[number, 3] = land.height(rows[number, 1:3])[0] - 0.01
+        moved[number] = True
+    apart = np.hypot(*(rows[:, None, 1:3] - rows[None, :, 1:3]).transpose(2, 0, 1)) + 9 * np.eye(len(rows))
+    return land.fitting(rows[(inside().min(1) >= 0) & ~(moved & (apart.min(1) < 0.55))])
+
+
+# Who sits down on a bench. They sit 0.42 m high, with room for a back 0.19 m behind their middle.
+ON_BENCHES = ("sits_lap", "sits_crossed", "sits_films", "sits_drinks", "sits_talks", "sits_sunhat")
+
+
+def on_benches(land, benches, share):
+    """Alone or as pairs on some of these benches: where the middle of each is, how it is turned in rad, half of its length, its
+    height, how much nicer it is there than elsewhere, and whether it has a back. One looks to a bench's -y, and to both sides of one
+    without a back."""
+    rng, out = land.rng, []
+    likes = np.array([one[4] for one in benches], float)
+    chosen = rng.choice(len(benches), round(share * len(benches)), replace=False, p=likes / likes.sum())
+    deck = []
+    for i, number in enumerate(sorted(chosen)):
+        xy, turn, half, high, _, has_back = benches[number]
+        # Every other bench has a pair.
+        middle = rng.uniform(-0.06, 0.06)
+        places = (middle - 0.36, middle + 0.36) if i % 2 else (rng.choice((-1, 1)) * rng.uniform(0.15, half - 0.40),)
+        for x in places:
+            deck = deck or list(rng.permutation(ON_BENCHES))
+            y = 0.0 if has_back else -0.04
+            at = np.asarray(xy) + (np.cos(turn) * x - np.sin(turn) * y, np.sin(turn) * x + np.cos(turn) * y)
+            # A little lower than the seat, so that the feet are still on the ground.
+            row = land.rows(land.kind(f"people/{deck.pop()}"), [at], turn=turn + np.radians(rng.uniform(-6, 6)), bright=(0.95, 1.05))
+            row[:, 3] = land.height(np.asarray(xy))[0] + high - 0.42 - 0.012
+            out.append(row)
+    return np.concatenate(out)
+
+
+def at_tables(land, tables, seats, share, seat=0.46):
+    """Two or three together at some of the tables, until this share of all seats is taken. `tables` are their middles, and `seats` have x, y,
+    z and turn of each chair, whose back begins 0.2 m behind its middle."""
+    rng, out, deck = land.rng, [], []
+    whose = np.hypot(*(seats[:, None, :2] - np.asarray(tables)).transpose(2, 0, 1)).argmin(1)
+    left = round(share * len(seats))
+    for table in rng.permutation(len(tables)):
+        chairs = np.flatnonzero(whose == table)
+        many = min(left, len(chairs), int(rng.choice((2, 2, 3))))
+        if many < 2:
+            continue
+        left -= many
+        for x, y, z, turn in seats[rng.choice(chairs, many, replace=False)]:
+            deck = deck or list(rng.permutation(ON_BENCHES))
+            row = land.rows(land.kind(f"people/{deck.pop()}"), [(x, y)], turn=turn, bright=(0.95, 1.05))
+            row[:, 3] = z + seat - 0.42 - 0.005
+            out.append(row)
+    return np.concatenate(out)

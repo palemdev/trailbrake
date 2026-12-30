@@ -17,9 +17,6 @@ STEP = 3.9  # m from one piece to the next, which are 6 m long, measured at the 
 ALONG, BEHIND = np.linspace(-3, 3, 5), np.arange(0.5, 8.01, 0.5)
 SPARE = 0.15  # m of land above that for which a piece was made: rock is at least so much higher
 MOST = 1.15  # between the highest and the lowest place of the land in a piece. More would show the bank, or a hollow at an end.
-# The net hangs where the bank on the right is high and people stand on the other side.
-NET = (3896, 3921, -1)
-FLAT_ON_WALLS = ("rock/net_*",)
 SCREE = ((3771, 1, "a"), (3806, 1, "c"), (3843, 1, "a"), (3752, -1, "a"), (3786, -1, "c"), (3829, -1, "a"), (3872, -1, "c"), (3934, -1, "a"), (3966, -1, "c"))
 # Shape, m along the track, side, m behind the wall, turned by degrees, size.
 LOOSE = (("boulder_a", 3749, 1, 3.4, 20, 1.0), ("boulder_d", 3750.5, 1, 2.3, 80, 1.0), ("boulder_a", 3899, 1, 3.0, 200, 0.7), ("boulder_c", 3902, 1, 5.5, 130, 0.8),
@@ -117,8 +114,6 @@ def place(land):
             raise Wrong(f"none of the pieces of kits/rock.py can stand at the bank at {metre:.0f} m, side {side}: {len(fits)} fit")
         out.append(face)
         last = [*last, number][-2:]
-        if side == NET[2] and NET[0] <= metre <= NET[1]:
-            out.append(row(f"rock/net_{number:02}"))
         # Where the bank gets level, to plant what grows there.
         fine = np.arange(1, 8, 0.25)
         for x in np.arange(-2, 2.1, 0.8):

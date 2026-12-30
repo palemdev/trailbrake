@@ -1,4 +1,4 @@
-"""The cut at the Hohlweg: rock faces before the bank, with turf and roots at their top, a net of ropes, scree, ledges and boulders.
+"""The cut at the Hohlweg: rock faces before the bank, with turf and roots at their top, scree, ledges and boulders.
 
 A face can't be bent when it is placed, and the bank behind it is ragged. So each of `BANKS` is a piece of the bank as the land has
 it, 6 m long, and the rock lies up to 0.8 m before that. `tools/photo/places/rabenkamm/rock.py` finds the one that fits best and
@@ -33,7 +33,7 @@ BANKS = """
 BED = 0.72  # m from one bed to the next, about
 WIDE = 4.0  # m of rock in the sheet
 # The parts of the second sheet, in shares of it: left, top, right, bottom.
-NET, ROOTS, TURF = (0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 1.0, 0.70), (0.5, 0.72, 1.0, 1.0)
+ROOTS, TURF = (0.5, 0.0, 1.0, 0.70), (0.5, 0.72, 1.0, 1.0)
 STONES = ("vineyard_stone", "sandstone", "stone_rubble", "limestone", "vineyard_stone", "smithy_stone", "stone_dry")
 
 
@@ -110,19 +110,10 @@ class Drawn:
 
 
 def second_sheet(k):
-    """A net of steel ropes, roots, and the edge of the turf. What is cut away has the colour of what is beside it."""
+    """Roots and the edge of the turf, on the right half. The left one is free. What is cut away has the colour of what is beside it."""
     rng, side = k.rng, SIDE
     whole = Drawn(side, side)
     half = side // 2
-    # Ropes, 4.4 m wide and high: meshes of 55 cm that stand on a corner, as thick as still shows from the road. They go on over all four edges.
-    net = Drawn(side, half)
-    cell = half / 8
-    for i in range(-10, 20):
-        for sign in (1, -1):
-            y = np.linspace(-20, side + 20, 60)
-            x = i * cell + sign * y / 2
-            net.line(np.column_stack([x, y]), np.full(60, 2.3), np.array((0.20, 0.195, 0.18)) * rng.uniform(0.85, 1.1))
-    whole.colour[:, :half], whole.alpha[:, :half] = net.colour, net.alpha
     # Roots, 1.6 m wide and 2.3 m long, from the top down, thinner on the way.
     low = int(ROOTS[3] * side)
     roots = Drawn(low, half)
@@ -162,7 +153,7 @@ def second_sheet(k):
     whole.colour[top:, half:], whole.alpha[top:, half:] = turf.colour, turf.alpha
     colour, alpha = whole.colour, whole.alpha
     # The colour goes on beyond the edges, or they would be black from afar.
-    for part in (np.s_[:, :half], np.s_[:low, half:], np.s_[top:, half:]):
+    for part in (np.s_[:low, half:], np.s_[top:, half:]):
         c, a = colour[part], alpha[part]
         near = np.stack([soft(c[..., i] * a, 3) for i in range(3)], -1) / np.maximum(soft(a, 3), 1e-3)[..., None]
         mean = (c * a[..., None]).sum((0, 1)) / a.sum()
@@ -376,45 +367,6 @@ class Rock(Solids):
         # The game takes the last one for most shadows too, so it lies behind the others, or it would throw its own ones on them.
         return [self.face_of(plan, 15, (0, 1, 2), 2, 3), self.face_of(plan, 9, (0, 1, 2), 2, 3), self.face_of(plan, 5, (0, 1), 1, 2, 0.2)]
 
-    # ---- The net, which lies over the same piece
-
-    def net(self, number, bank):
-        plan, out = self.plan(bank, number), []
-        for columns, steps in ((7, 12), (5, 7), (3, 4)):
-            x_all, lines = np.linspace(-2.2, 2.2, columns), []
-            for x in x_all:
-                b, z_land, rim = self.column(plan, x)
-                z = np.linspace(rim - 0.45, 0.25, steps)
-                # It is tight, so it touches only what stands out the most.
-                y = np.array([np.interp(one, z_land, b) for one in z]) - 0.72
-                lines.append(np.column_stack([np.full(steps, x), np.maximum(y, 0.30), z + 0.36]))
-            p = np.array(lines)
-            # Counted from the foot at each corner, so that the meshes go on from strip to strip.
-            far = np.cumsum(np.linalg.norm(np.diff(p[:, ::-1], axis=1, prepend=p[:, -1:]), axis=2), axis=1)[:, ::-1]
-            parts = []
-            for i in range(columns - 1):
-                q = p[i : i + 2].transpose(1, 0, 2).reshape(-1, 3)
-                # All of its width is half of the sheet.
-                u = np.array([i, i + 1]) / (columns - 1) / 2
-                uv = np.column_stack([np.tile(np.clip(u, 0.001, 0.499), steps), far[i : i + 2].T.ravel() / 4.4])
-                t = [f for r in range(steps - 1) for f in ((2 * r, 2 * r + 2, 2 * r + 3), (2 * r, 2 * r + 3, 2 * r + 1))]
-                parts.append(shape(q, uv, unit(np.array((0, -0.8, 0.6))), 0.85, 1.0, self.thin, 1, t))
-            steel = self.k.colour("galvanised", 0.75)
-            sides = 5 if columns == 7 else 3
-            sheet = self.k.surface("steel_painted")
-            for row in ((0, steps - 1) if columns == 7 else ()):
-                for i in range(columns - 1):
-                    parts += self.log(p[i, row], p[i + 1, row], 0.014, sides, sheet, None, steel)
-            if columns > 3:
-                # Plates that hold it to the rock.
-                for i in range(1, columns, 2):
-                    for r in (steps // 4, 2 * steps // 3):
-                        x, y, z = p[i, r]
-                        parts += self.box((x - 0.10, x + 0.10), (y - 0.03, y + 0.02), (z - 0.10, z + 0.10), sheet, self.k.colour("iron"), sees=0.8)
-                        parts += self.box((x - 0.02, x + 0.02), (y - 0.10, y), (z - 0.02, z + 0.02), sheet, steel, sees=0.8)
-            out.append(together(parts))
-        return out
-
     # ---- Loose stone
 
     def stone(self, size, rough, seed, sides, rings, foot=0.0, moss=0.35, flat=0.0):
@@ -506,7 +458,6 @@ def make(k):
     r, kinds = Rock(k), {}
     for number, bank in enumerate(banks()):
         kinds[f"face_{number:02}"] = r.rock_face(number, bank)
-        kinds[f"net_{number:02}"] = r.net(number, bank)
     for letter, size, seed in (("a", (1.5, 1.2, 1.1), 1), ("c", (2.3, 1.7, 1.5), 3), ("d", (0.6, 0.5, 0.42), 4)):
         kinds["boulder_" + letter] = r.boulder(size, seed)
     for letter, wide, deep, high in (("a", 3.6, 1.5, 1.35), ("c", 4.4, 1.7, 1.6)):

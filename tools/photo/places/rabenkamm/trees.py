@@ -27,9 +27,12 @@ RIDGE = (
     (1262, -1, 30, (("oak_b", 0, 0, 0.95),)),
     (1288, -1, 61, (("oak_a", 0, 0, 0.9), ("birch_b", 11, 4, 0.9))),
     (1318, -1, 40, (("birch_c", 0, 0, 0.75), ("young_a", 5, 2, 0.9), ("bramble_b", 3, -2, 1.1))),
+    (1330, -1, 74, (("oak_d", 0, 0, 0.85),)),
     (1343, -1, 63, (("oak_e", 0, 0, 0.85), ("young_b", 9, -7, 1.1))),
     (1356, -1, 24, (("oak_b", 0, 0, 0.7), ("bramble_a", 4, 2, 1.0))),
-    (1372, -1, 50, (("oak_d", 0, 0, 1.0),)),
+    (1358, -1, 80, (("oak_a", 0, 0, 0.95), ("birch_c", -9, 4, 0.8))),
+    (1385, -1, 27, (("oak_d", 0, 0, 0.9),)),
+    (1400, -1, 63, (("oak_c", 0, 0, 0.9), ("young_a", 7, -2, 1.1))),
     (1404, -1, 27, (("young_b", 0, 0, 1.2), ("young_a", 4, 5, 1.0))),
     (1474, 1, 41, (("oak_a", 0, 0, 1.0), ("young_a", 9, -5, 0.9), ("trunk_a", -3, -8, 1.0))),
     (1535, 1, 19, (("birch_d", 0, 0, 0.9), ("bramble_a", -4, -2, 1.1), ("pile_a", 5, -7, 1.0), ("pile_b", 8.4, -6.8, 1.0))),
@@ -45,6 +48,13 @@ LYING = (("trunk_b", 1590, -1, 2.0, -25), ("trunk_b", 2650, -1, 1.5, 30), ("trun
          ("trunk_b", 3420, -1, 3.0, 50), ("trunk_a", 3700, 1, 2.0, -14))
 PILES = (("pile_a", 2905, -1, -4.0, -5), ("pile_a", 2909.5, -1, -4.2, 3), ("pile_b", 3352, -1, -4.0, 6))
 
+# Shrubs along the feet of the viaduct's embankments and of the mound over its tunnel. As in places/viaduct.py and kits/viaduct.py: where
+# its line begins and leads to, how high it is, where the embankments begin and end, and how far below the rails their sides are.
+LINE, WAY, RAILS = np.array((-300.0, 590.0)), np.array((780.0, 90.0)) / np.hypot(780, 90), 8.5
+DAMS, MOUND = ((59, 117), (529, 612)), (622, 690)
+SIDE = np.array(((2.9, -0.55), (5.0, -1.9), (8.5, -4.1), (12.5, -6.6), (16.5, -9.0)))
+# Where the lane from the village comes to the halt: m along the line, all on its right.
+LANE = (64, 92)
 
 def place(land):
     rng = land.rng
@@ -71,12 +81,12 @@ def place(land):
         away = np.hypot(*(placed - old[i]).T) if len(placed) else np.zeros(0)
         for name in choice:
             # Crowns in a wood reach into each other.
-            if (away > 0.84 * (np.array(rooms) + room(name))).all():
+            if (away > (1.0 if conifers[i] else 0.88) * (np.array(rooms) + room(name))).all():
                 placed, rooms, names = np.vstack([placed, old[i]]), rooms + [room(name)], names + [name]
                 break
     # Conifers behind the first rows are flat, as in the first track's forest.
     deep = land.depth[land.cell_of(placed)]
-    names = [name.replace("/", "/flat_") if name.startswith("trees/") and far > 7 else name for name, far in zip(names, deep)]
+    names = [name.replace("/", "/flat_") if name.startswith("trees/") and far > 4 else name for name, far in zip(names, deep)]
     size = rng.uniform(0.80, 1.18, len(placed))
     trees = land.rows([land.kind(name) for name in names], placed, size, 0.12)
 
@@ -92,7 +102,39 @@ def place(land):
     for d, side, back, parts in RIDGE:
         out += [land.put("slopes/" + name, d, side, back + away, rng.uniform(-6, 6) if name.startswith("pile") else rng.uniform(0, 360), size, along, 0.12, bright=(0.9, 1.1)) for name, along, away, size in parts]
     out += [land.rows(land.kind("slopes/" + name), [(x, y)], size, 0.12) for name, x, y, size in ALONE]
+    out.append(land.fitting(feet(land)))
     return out
+
+
+def feet(land):
+    """Loose shrubs up to 2 m high where the viaduct's earth meets the land, in groups with gaps."""
+    rng, left = land.rng, np.array((-WAY[1], WAY[0]))
+    out = np.arange(3.0, 34.0, 0.25)
+    # What a shape may be at most, so that nothing is over 2 m.
+    sizes = {"bramble_a": (0.8, 1.4), "bramble_b": (0.9, 1.8), "young_b": (0.32, 0.46), "fern_a": (0.9, 1.5)}
+    spots, names, tops = [], [], []
+    for begin, end in (*DAMS, MOUND):
+        is_mound = (begin, end) == MOUND
+        for side in (1, -1):
+            s = begin + rng.uniform(0, 5)
+            while s < end:
+                over = np.clip((s - 617 - 52) / 36, 0, 1) ** 1.5 * 9
+                share = np.clip((out - 7.5) / 26.5, 0, 1)
+                earth = RAILS + (8.3 - 15 * share ** 2 * (3 - 2 * share) - over if is_mound else np.where(out <= 16.5, np.interp(out, *SIDE.T), -99))
+                below = np.flatnonzero(earth < land.height(LINE + WAY * s + left * side * out[:, None]))
+                foot = out[below[0]] if len(below) else 0
+                if foot > 4.3 and not (side < 0 and LANE[0] < s < LANE[1]):
+                    for _ in range(rng.choice((1, 2, 3, 4), p=(0.35, 0.3, 0.2, 0.15))):
+                        away = foot + rng.normal(0.5, 1.1)
+                        spots.append(LINE + WAY * (s + rng.normal(0, 1.4)) + left * side * away)
+                        tops.append(np.interp(away, out, earth))
+                        names.append(rng.choice(list(sizes), p=(0.36, 0.34, 0.14, 0.16)))
+                s += rng.uniform(2.5, 5.5) + (rng.uniform(4, 9) if rng.random() < 0.2 else 0)
+    size = [rng.uniform(*sizes[name]) for name in names]
+    rows = land.rows([land.kind("slopes/" + name) for name in names], spots, size, 0.12)
+    # Those a little up the side stand on the embankment, which isn't part of the land.
+    rows[:, 3] = np.maximum(rows[:, 3], np.array(tops) - 0.25)
+    return rows
 
 
 def front_of(land, trees, d, side, near=7):
@@ -131,8 +173,8 @@ def floor(land, trees, free):
     rng = land.rng
     spots = land.scattered(5.0)
     deep = land.depth[land.cell_of(spots)]
-    spots = spots[(deep > 0) & (deep < 11) & (land.behind[land.cell_of(spots)] < 80) & free(spots)]
-    spots = spots[rng.random(len(spots)) < 0.42]
+    spots = spots[(deep > 0) & (deep < 8) & (land.behind[land.cell_of(spots)] < 80) & free(spots)]
+    spots = spots[rng.random(len(spots)) < 0.36]
     away = cKDTree(trees).query(spots)[0]
     spots = spots[away > 1.2]
     kind = rng.choice(land.kinds("slopes/fern_") * 5 + land.kinds("slopes/bramble_") * 4 + land.kinds("slopes/young_"), len(spots))

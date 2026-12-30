@@ -235,7 +235,13 @@ def rows_of(land, check, group, module):
     good = np.isfinite(rows).all(1) & (np.abs(rows[:, 1:5]) < 1e5).all(1) & (rows[:, 5] > 0) & (rows[:, 5] < 10) & (rows[:, 6] >= 0) & (rows[:, 6] < 4)
     if not good.all():
         raise Wrong(f"row {np.flatnonzero(~good)[0]} has an impossible number: {rows[~good][0]}")
-    return rows, check.wrong(rows)
+    # What stands in for the track's own may be before a wall, if the own one is right there.
+    stands_in = {}
+    for name, own in getattr(module, "STANDS_IN", {}).items():
+        if own not in land.own:
+            raise Wrong(f"STANDS_IN: {name} can't stand in for {own}, only for {', '.join(land.own) or 'nothing on this track'}")
+        stands_in[land.kind(name)] = land.own[own]
+    return rows, check.wrong(rows, stands_in)
 
 
 # A process for each group, which has all of the land and the kits from the one that started it.
@@ -333,8 +339,10 @@ def main():
     script(folder / "land.py").plan(land)
     say("the land is planned")
     # Also if their group isn't built now, so that people on the new seats aren't refused.
-    if "stands" in plan.get("REPLACES", ()):
-        land.without_stands()
+    planned = plan.get("REPLACES", ())
+    land.without(sum(REPLACED[name] for name in planned))
+    if "stands" not in planned:
+        land.own = {}
     land.check = Check(land, shapes.values())
     state.update(land=land, check=land.check, groups=groups, where=where)
     # Not one process for each group from the start: some have next to nothing to do.

@@ -13,8 +13,8 @@ plan() { # NAME CAR TITLE SPEED
 
 plan 1-early roadster Early 30
 # The button for it is the one below "Multiplayer". Later, Enter closes the review that a reached goal opens, once the agent has looked at
-# it and the player at the agent's page.
-{ taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 11100:key:40; echo "11000 until 0 0"; } > "$out/agent.hands"
+# it and the player at the agent's page. In its first 0.3 s it takes no key.
+{ taps $(rows drive multiplayer 10000) 10150:key:81 10300:key:40 11500:key:40; echo "11000 until 0 0"; } > "$out/agent.hands"
 handed agent --recordings "$out/recordings"
 becomes 1-early missed
 grep -q "^agent = on" "$box/game.txt" || late "the game doesn't say what it is doing"

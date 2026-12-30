@@ -55,8 +55,9 @@ expect("sees it now" in shown and f"Attempt 1 in {name}" in shown, f"the page is
 told = call("results", exercise=page)
 expect(f"{page} is shown. It takes one sheet. The player has opened it." in told, f"the page became {told}")
 pathlib.Path(go).touch()
-for _ in range(4):
-    results = call("results", exercise=name, wait=8)
+# It may have begun already, and then nothing new comes for a while.
+for _ in range(16):
+    results = call("results", exercise=name, wait=2)
     third = results.split("Exercise 2 of 2, Third one:\nStart 2 is at ")[1:]
     if third:
         break

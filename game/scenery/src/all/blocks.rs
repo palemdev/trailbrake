@@ -7,15 +7,16 @@ use super::facade::{AWNINGS, DOORS, FLOWERS, SIGNS_OF_SHOPS, pick};
 use super::glazing::{Behind, Glazing, balustrade};
 use super::scans::{BRICK_DARK, BRICK_NEW, CONCRETE_CLEAN, STEEL_PAINTED};
 use super::site::{BACK, Body, FRONT, Grid, LEFT, PANE, RIGHT, Site};
-use super::taste::Taste;
+use super::scans::{BRICK_SOOTY, CONCRETE_STAINED, COPPER_GREEN, PLANKS_PAINTED, STONE_DRESSED};
+use super::taste::{Taste, bricked, roofed, scanned};
 use math::blend;
 use tb_types::{Finish, Material};
 
-const TRIM: Finish = Finish::new(Material::Concrete, [0.60, 0.56, 0.48]);
-const WHITE: Finish = Finish::new(Material::Plain, [0.76, 0.75, 0.71]);
+const TRIM: Finish = Finish::new(Material::Concrete, [0.60, 0.56, 0.48]).scanned(STONE_DRESSED);
+const WHITE: Finish = Finish::new(Material::Plain, [0.76, 0.75, 0.71]).scanned(PLANKS_PAINTED);
 const IRON: Finish = Finish::new(Material::Steel, [0.045, 0.048, 0.054]);
-const COPPER: Finish = Finish::new(Material::Steel, [0.150, 0.330, 0.260]);
-const FLAT: Finish = Finish::new(Material::Concrete, [0.17, 0.17, 0.17]);
+const COPPER: Finish = Finish::new(Material::Steel, [0.150, 0.330, 0.260]).scanned(COPPER_GREEN);
+const FLAT: Finish = Finish::new(Material::Concrete, [0.17, 0.17, 0.17]).scanned(CONCRETE_STAINED);
 /// How the glass of a balcony looks from the street, which has no holes.
 const RAIL: Finish = Finish::new(Material::Glass, [0.150, 0.190, 0.200]);
 
@@ -31,9 +32,14 @@ const VERANDA: f64 = 2.4;
 pub(super) fn city(body: &Body, floors: usize, roof: f64, taste: &Taste, dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
     let shade = 0.88 + 0.2 * dice(10);
     let is_brick = dice(11) >= taste.plastered;
-    let coat = if is_brick { Finish::new(Material::Concrete, pick(taste.bricks, dice(12))) } else { Finish::new(Material::Plain, pick(taste.plasters, dice(12))) }.times(shade);
+    let coat = if is_brick {
+        bricked(Finish::new(Material::Concrete, pick(taste.bricks, dice(12))), &taste.scans, dice(58))
+    } else {
+        scanned(Finish::new(Material::Plain, pick(taste.plasters, dice(12))), taste.scans.plasters, dice(58))
+    }
+    .times(shade);
     let trim = if is_brick || dice(34) < 0.5 { TRIM } else { coat.times(1.25) };
-    let tiles = Finish::new(Material::Steel, pick(taste.tiles, dice(13)));
+    let tiles = roofed(Finish::new(Material::Steel, pick(taste.tiles, dice(13))), &taste.scans, dice(59));
     let (half, high) = (body.half, body.high);
     let first = 0.5 + CITY;
     body.walls(high, coat, walls);
@@ -175,7 +181,7 @@ fn mansard(body: &Body, roof: f64, coat: Finish, tiles: Finish, bays: usize, tri
         dormer.window(FRONT, [across, high + 0.7], [0.5, 1.5], trim.times(0.9), details);
     }
     for side in [-1.0, 1.0] {
-        body.site.block(walls, [-0.5 * depth, side * (half - 0.6), top - 0.5], 1.8, 0.7, 2.0, Finish::new(Material::Concrete, [0.215, 0.078, 0.052]));
+        body.site.block(walls, [-0.5 * depth, side * (half - 0.6), top - 0.5], 1.8, 0.7, 2.0, Finish::new(Material::Concrete, [0.215, 0.078, 0.052]).scanned(BRICK_SOOTY));
     }
 }
 
@@ -298,8 +304,8 @@ pub(super) fn loft(body: &Body, floors: usize, dice: &impl Fn(u64) -> f64, walls
 pub(super) fn villa(whole: &Body, floors: usize, roof: f64, taste: &Taste, dice: &impl Fn(u64) -> f64, walls: &mut Builder, details: &mut Builder) {
     let half = whole.half - 0.9;
     let body = Body { site: whole.site.moved(-VERANDA, 0.0, 0.0), half, depth: whole.depth - VERANDA - 0.6, high: whole.high, down: whole.down, free: [-whole.down; 2] };
-    let coat = Finish::new(Material::Plain, pick(taste.plasters, dice(12))).times(0.95 + 0.1 * dice(10));
-    let tiles = Finish::new(Material::Plain, pick(taste.tiles, dice(13)));
+    let coat = scanned(Finish::new(Material::Plain, pick(taste.plasters, dice(12))), taste.scans.plasters, dice(58)).times(0.95 + 0.1 * dice(10));
+    let tiles = roofed(Finish::new(Material::Plain, pick(taste.tiles, dice(13))), &taste.scans, dice(59));
     let shutter = Finish::new(Material::Plain, pick(&[[0.10, 0.24, 0.34], [0.09, 0.26, 0.19], [0.40, 0.09, 0.07], [0.20, 0.22, 0.24]], dice(24)));
     let high = body.high;
     body.walls(high, coat, walls);

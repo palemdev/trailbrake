@@ -19,9 +19,16 @@ pub struct Kind {
     /// Of its shapes above the foot, and to all sides, in m.
     pub height: f64,
     pub reach: f64,
+    /// Its shapes change as if it were at least so high, in m. 0 for a plant. Something solid and small is looked at more closely.
+    pub least: f64,
 }
 
 impl Kind {
+    /// Grass and what is as low.
+    fn is_lawn(&self) -> bool {
+        self.is_low() && self.height <= LAWN && self.least <= 0.0
+    }
+
     /// Undergrowth, which isn't drawn from afar.
     fn is_low(&self) -> bool {
         self.meshes[DISTANCES - 1].is_none()
@@ -53,6 +60,8 @@ pub struct Woods {
     pub trees: Vec<Tree>,
     /// What `Quality::Photo` has instead of them. Empty if it has nothing of its own.
     pub photo: Groves,
+    /// The sum of `Placed::part` that `Quality::Photo` doesn't draw, since these have it better.
+    pub left_out: u8,
 }
 
 /// Many trees, in squares of the land, so that whole squares can be left out at once.
@@ -115,7 +124,7 @@ impl Square {
             let (a, b) = (tree.foot - vec3(reach, reach, 0.0), tree.foot + vec3(reach, reach, height));
             least = vec3(least.x.min(a.x), least.y.min(a.y), least.z.min(a.z));
             most = vec3(most.x.max(b.x), most.y.max(b.y), most.z.max(b.z));
-            low = low.max(height);
+            low = low.max(height).max(kind.least);
             has_high |= !kind.is_low();
         }
         let middle = (least + most) * 0.5;
@@ -215,7 +224,7 @@ fn shape_at(kind: &Kind, distance: f64, zoom: f64, detail: &Detail) -> Option<(u
         let change = if kind.is_low() { LOW_CHANGES[i] } else { CHANGES[i] / TALL };
         let seen_from = distance * detail.further * zoom.max(detail.nearest[i]);
         let is_last = kind.meshes.get(i + 1).is_some_and(Option::is_none);
-        let begin = if detail.is_photo && is_last && kind.height <= LAWN { THIN } else { 1.0 - FADE };
+        let begin = if detail.is_photo && is_last && kind.is_lawn() { THIN } else { 1.0 - FADE };
         let past = clamp((seen_from / change - begin) / (1.0 + FADE - begin), 0.0, 1.0);
         if past < 1.0 {
             return Some((i, past));
@@ -297,7 +306,7 @@ pub(super) fn draws(
             Some(shadows) => shadows.flags(tree.foot + UP * (0.5 * height), radius),
             None => 0,
         };
-        if quality == Quality::Photo && kind.is_low() && kind.height <= LAWN {
+        if quality == Quality::Photo && kind.is_lawn() {
             maps = 0;
         }
         if is_low {
@@ -315,7 +324,7 @@ pub(super) fn draws(
             }
             continue;
         }
-        let least = if detail.is_photo && kind.is_low() { LEAST_LOW } else { 0.1 };
+        let least = if detail.is_photo && kind.is_low() { LEAST_LOW } else { 0.1 }.max(kind.least);
         let heights = distance / height.max(least);
         let mut add = |flags: u32, shape: usize, faded: f64| {
             shown.push(Shown { tree, kind, place, distance, flags, shape, faded });

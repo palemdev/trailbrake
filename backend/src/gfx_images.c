@@ -129,27 +129,29 @@ uint32_t tb_gfx_images_mask(void) {
 }
 
 void tb_gfx_images_bind(VkDescriptorSet set) {
-    VkDescriptorImageInfo images[TB_IMAGE_KINDS];
-    VkWriteDescriptorSet writes[TB_IMAGE_KINDS];
-    for (uint32_t kind = 0; kind < TB_IMAGE_KINDS; kind++) {
+    VkDescriptorImageInfo images[TB_IMAGE_KINDS + 1];
+    VkWriteDescriptorSet writes[TB_IMAGE_KINDS + 1];
+    for (uint32_t i = 0; i <= TB_IMAGE_KINDS; i++) {
+        // The last one is TB_SCANS_BINDING.
+        const uint32_t kind = i < TB_IMAGE_KINDS ? i : TB_IMAGES_PLANTS;
         const TbImage *image = tb_gfx.images[kind].handle ? &tb_gfx.images[kind] : &tb_gfx.no_image;
         // Leaves lean every way and lie behind each other by the dozen, so theirs is the quick one. The pools are soft anyway.
-        const bool is_quick = kind == TB_IMAGES_SHEET || kind == TB_IMAGES_PLANTS || kind == TB_IMAGES_POOLS;
-        images[kind] = (VkDescriptorImageInfo){
+        const bool is_quick = i == TB_IMAGES_SHEET || i == TB_IMAGES_PLANTS || i == TB_IMAGES_POOLS;
+        images[i] = (VkDescriptorImageInfo){
             .sampler = kind == TB_IMAGES_SKY ? tb_gfx.sky_sampler : tb_gfx.image_samplers[is_quick ? TB_QUALITY_LOW : tb_gfx.used.quality],
             .imageView = image->view,
             .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
         };
-        writes[kind] = (VkWriteDescriptorSet){
+        writes[i] = (VkWriteDescriptorSet){
             .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
             .dstSet = set,
-            .dstBinding = TB_IMAGES_BINDING + kind,
+            .dstBinding = TB_IMAGES_BINDING + i,
             .descriptorCount = 1,
             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .pImageInfo = &images[kind],
+            .pImageInfo = &images[i],
         };
     }
-    vkUpdateDescriptorSets(tb_gfx.device, TB_IMAGE_KINDS, writes, 0, NULL);
+    vkUpdateDescriptorSets(tb_gfx.device, TB_IMAGE_KINDS + 1, writes, 0, NULL);
 }
 
 int32_t tb_gfx_images_init(void) {

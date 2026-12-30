@@ -39,7 +39,7 @@ pub fn measure(
     let monitors = options.has_three.then(|| measured(&Values::standard()));
     let mut seen = 0;
 
-    let is_sample = photo::places().is_some();
+    let is_sample = std::env::var_os("TRAILBRAKE_SAMPLE").is_some();
     let mut views = Vec::new();
     let mut line = None;
     for view in looks::views_of(options).iter().chain(&looks::shows()).chain(&looks::smoke()).chain(&looks::spray()) {

@@ -43,6 +43,10 @@ class Land:
         self.line, self.surface, self.below = cKDTree(self.middle), None, None
         # The same each 10 cm: the middle, the way left, and how far away and how high the walls on the left and on the right are.
         self.fine, self.is_exact = read("walls.bin", "<f4", 8).astype(float), is_exact
+        # Their ways follow the road's surface, so seen from above a wall beside a banked bend is a little nearer.
+        level = np.hypot(*self.fine[:, 2:4].T)[:, None]
+        self.fine[:, 2:4] /= level
+        self.fine[:, 4:6] = np.where(self.fine[:, 4:6] < 90, self.fine[:, 4:6] * level, 99.0)
         self.fine_line = cKDTree(self.fine[:, :2])
         self.faces = read("faces.bin", "<f4", 13).astype(float)
         self.rng, self.check = dice(1), None

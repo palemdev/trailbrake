@@ -163,6 +163,12 @@ impl Driver {
         }
     }
 
+    /// To be called before each `drive`, as long as the car has to go backwards to get round somebody. It does so at once then,
+    /// until `wait` says otherwise.
+    pub fn back_off(&mut self) {
+        (self.mode, self.waited) = (Mode::Reversing, 0.0);
+    }
+
     /// To be called before each `drive`, as long as the car may still be at the start. It only matters with driven front
     /// wheels. They slip more than rear ones, so the engine comes to its shift speed while the car is still so slow that the
     /// lower gear would seem to be the right one: until the start is over, it never shifts down. And with nobody to get

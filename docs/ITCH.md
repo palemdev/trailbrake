@@ -34,7 +34,7 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
 ## Each release
 
 1. The agent writes a section at the top of [NEWS.md](NEWS.md), for the players, and merges it.
-2. The agent runs `game/check.sh --release` on that commit of `main`, since `tools/publish` runs only `ci.sh`. Then it says which commit it would release, and shows the owner that section.
+2. The agent runs `game/check.sh --release` on that commit of `main`, since `tools/publish` runs `ci.sh` at most. Then it says which commit it would release, and shows the owner that section.
 3. The owner gives the go-ahead, for the release and the post.
 4. The agent runs this in a clean checkout of that commit:
 
@@ -42,7 +42,15 @@ The page can only be made in a browser that is signed in as StrikeSide, by the o
    tools/publish --approved COMMIT
    ```
 
-It runs all tests, builds the downloads of the game and of the server, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
+It runs `ci.sh`, unless that has passed already, builds the downloads of the game and of the server, uploads them, and posts the section to Discord. Without `--approved` it asks at the terminal before it uploads. It takes about five minutes. It stops if anything isn't committed, isn't on GitHub's `main`, or if strangers can't download from the page. `tools/publish --local` only makes the zip files in `target/release`.
+
+**`ci.sh` is skipped** only if all of this holds, and `tools/publish` says in one line that it skips it, or why it runs:
+
+- A commit passed the whole `ci.sh` on this PC. Each whole run writes that down itself, also in `tools/merge`. A run with a smaller scope, with single steps, that failed or was stopped, or with uncommitted changes doesn't count, and neither does one during which the checkout changed.
+- Everything that differs between that commit and the one to release is documents that no program reads, as `tools/full-checks` decides it. One merge with a smaller scope in between, such as one of the game's screens, and it runs.
+- The PC is as it was: the computer, kernel, graphics driver and system packages, the toolchains of Rattle and for Windows, Proton, the files of the quality "Photo", settings of Bazel and Python packages in the home folder, and the environment variables that builds and tests are known to read.
+
+`tools/ci_passed check` says it without publishing anything. The records are in `~/.cache/trailbrake/ci-passes`. To have `ci.sh` run in any case, delete that folder.
 
 It also stops if the files of the quality "Photo" aren't on the PC, which aren't in the repository: `tools/photo/files --check` says which. They are in `~/.cache/trailbrake/photo-files`, and a Mac needs a copy of that folder.
 
@@ -69,11 +77,11 @@ It uses a webhook, which can only write to that one channel. So Trailbrake Bot n
 
 ## The description
 
-The page has had this text since the release `892679b4` of 2026-12-29. Changing it needs the owner's go-ahead.
+This is the text for the release `fb6abbef` of 2026-12-30. The page still has the one of the release before, `892679b4`, until the owner agrees to the change: it says "on a wet track" in place of "in the rain", and nothing of the quality "Photo".
 
 > **Trailbrake is an early test version of a sim racing game.** Three cars, from an open roadster to a GT3, and three tracks: the fast Falkenbruchring, with its forest and its stadium, the hilly Rabenkamm, and the Möwenkai, a street circuit through a harbour town. A physics engine of its own calculates each car a thousand times a second.
 >
-> Drive alone against your own ghost, in the dry or on a wet track, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
+> Drive alone against your own ghost, in the dry or in the rain, or race up to 11 computer opponents, also as a race weekend with practice and qualifying. Choose the time of day, from morning to night. Or, as an experiment, drive with others on a server that anybody can run. What I'd like to know is how the cars feel, and whether the game runs on your computer.
 >
 > [trailbrake.gg](https://trailbrake.gg) shows more of the game, and there you can [drive a lap in your browser](https://trailbrake.gg/drive.html) without a download.
 >
@@ -91,6 +99,8 @@ The page has had this text since the release `892679b4` of 2026-12-29. Changing 
 > - VR is in beta, and was tested on Windows and Linux.
 >
 > **Controls:** the start screen shows the main ones until you have driven once, then the pause does, and the settings list them all and let you change them. Start or Escape opens the pause. F11 changes between fullscreen and a window.
+>
+> **Strong graphics card?** Choose the quality "Photo" in the settings, under "Display". It makes the Falkenbruchring look almost like a photo, best on a dry afternoon. Not in VR.
 >
 > **Too slow?** Choose the low quality in the settings, under "Display". It has simpler trees and shadows, and draws the world at 70% of the resolution, unless you have set that yourself.
 >

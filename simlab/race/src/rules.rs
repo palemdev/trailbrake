@@ -26,7 +26,7 @@ const PLACES: [f64; 2] = [1_010.0, 100.0];
 const WAYS: [f64; 2] = [200.0, 800.0];
 /// When the first person turns into the others, in ms, and with how much of the steering, in each race of `races`. They are
 /// chosen so that they hit somebody several times, since the drivers get out of the way if they can.
-const SWERVES: [(u64, f64); 3] = [(7_000, 0.5), (5_000, 0.35), (3_000, 0.35)];
+const SWERVES: [(u64, f64); 3] = [(5_000, 0.5), (5_000, 0.35), (3_000, 0.35)];
 const SOURCE: &str = "sim/racecraft/src/all/rules.rs";
 /// Of the two numbers.
 const LINES: [&str; 2] = ["pub const RULES: u64 = ", "pub const JUDGE: u64 = "];

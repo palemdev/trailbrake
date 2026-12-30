@@ -58,17 +58,17 @@ class Fields(Solids):
         seen, solid = seen[::step, ::step, :3], solid[::step, ::step, :1]
         out = np.zeros((HALF, HALF, 4), np.float32)
         plants = [(70, 260), (370, 510), (590, 745), (820, 930)]
-        for i in range(150):
+        for i in range(130):
             left, right = plants[k.rng.integers(4)]
             tall = int(HALF * k.rng.uniform(0.74, 0.97))
-            wide = max(8, int((right - left) * tall / 960 * 0.42))
+            wide = max(8, int((right - left) * tall / 960 * 0.75))
             y = np.linspace(60 / 1024, 0.93, tall) * 1023
             x = np.linspace(left, right, wide)
             if k.rng.random() < 0.5:
                 x = x[::-1]
             at = np.ix_(y.astype(int), x.astype(int))
             a, c = solid[at], light(seen[at]).mean(-1, keepdims=True)
-            c = coded(c * np.array([1.25, 0.96, 0.50]) * k.rng.uniform(0.75, 1.25) * (0.55 + 0.45 * i / 150))
+            c = coded(c * np.array([1.25, 0.96, 0.50]) * k.rng.uniform(0.75, 1.25) * (0.55 + 0.45 * i / 130))
             x0 = k.rng.integers(-wide // 2, HALF - wide // 2)
             a0, a1 = max(0, x0), min(HALF, x0 + wide)
             part = out[HALF - tall :, a0:a1]
@@ -86,10 +86,10 @@ class Fields(Solids):
         at = (np.arange(HALF) + 0.5) / HALF * 2 - 1
         x, y = np.meshgrid(at, at)
         r, q = np.hypot(x, y), np.arctan2(y, x)
-        turn = r * 17 + q / (2 * np.pi) + 0.16 * np.sin(3 * q + 5 * r)
+        turn = r * 9 + q / (2 * np.pi) + 0.30 * np.sin(2 * q + 4 * r) + 0.16 * np.sin(5 * q - 9 * r) + 0.10 * np.sin(11 * q + 23 * r)
         # The straws lie along the turns.
-        u, v = ((q / np.pi * 0.5 + 0.5) * 3 * SIDE).astype(int) % SIDE, (turn * 61).astype(int) % SIDE
-        c = straw[u, v] * (0.80 + 0.26 * np.abs(np.sin(turn * np.pi)))[..., None] * np.clip(0.78 + 0.35 * r, 0, 1)[..., None]
+        u, v = ((q / np.pi * 0.5 + 0.5) * 3 * SIDE).astype(int) % SIDE, (turn * 115).astype(int) % SIDE
+        c = straw[u, v] * (0.90 + 0.13 * np.abs(np.sin(turn * np.pi)))[..., None] * np.clip(0.78 + 0.35 * r, 0, 1)[..., None]
         return np.dstack([np.clip(c, 0, 1), np.clip((0.985 - r) * 60, 0, 1)]).astype(np.float32)
 
     def paint(self, name, part, times=1.0):
@@ -171,11 +171,15 @@ class Fields(Solids):
         quarter = SIDE // 4
         for row, look in enumerate(LOOKS):
             # Behind the leaves it is dark, and one sees through nowhere.
-            tall, deep, *_ = LOOKS[look]
-            core = self.box((-LONG / 2, LONG / 2), (-deep * 0.30, deep * 0.30), (-0.3, tall * 0.80), dark, k.colour("hedge", 0.35), sees=0.35)
+            deep = LOOKS[look][1]
+            core, x = [], np.linspace(-LONG / 2, LONG / 2, 13)
+            high, y = self.outline(look, x)[0] * 0.80, deep * 0.28
+            for a, b, za, zb in zip(x[:-1], x[1:], high[:-1], high[1:]):
+                for c in ([(a, -y, -0.3), (b, -y, -0.3), (b, -y, zb), (a, -y, za)], [(b, y, -0.3), (a, y, -0.3), (a, y, za), (b, y, zb)], [(a, -y, za), (b, -y, zb), (b, y, zb), (a, y, za)]):
+                    core.append(self.face(c, dark, k.colour("hedge", 0.55), sees=0.45))
             near[look] = (core, self.sprays(look, 1000 if look == "a" else 1300, 0.42, colour))
             # For the picture, it goes on at its ends.
-            thick = together(core + self.sprays(look, 5200, 0.34, colour) + self.sprays(look, 700, 0.30, colour, 0.06))
+            thick = together(core + self.sprays(look, 7000, 0.36, colour) + self.sprays(look, 1200, 0.30, colour, 0.06))
             whole = together([thick] + [(np.concatenate([thick[0][:, :1] + by, thick[0][:, 1:]], 1), thick[1]) for by in (-LONG, LONG)])
             thing, camera = k.set_up(whole, "hedge" + look)
             picture[row * quarter : (row + 1) * quarter] = k.shot(camera, (0, -100, 1.5), (np.pi / 2, 0, 0), LONG, SIDE, quarter)

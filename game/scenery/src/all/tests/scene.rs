@@ -320,7 +320,7 @@ fn houses_stand_clear_of_roads_and_the_sea() {
             assert!(is_clear, "{:?} at {spot:?}", scene.landmarks);
         }
     }
-    for (building, least) in [("lighthouse", 4), ("castle", 40), ("town hall", 60), ("customs house", 60), ("hotel", 200), ("silos", 60), ("pier", 20)] {
+    for (building, least) in [("lighthouse", 4), ("castle", 40), ("town hall", 60), ("customs house", 60), ("hotel", 200), ("silos", 60), ("pier", 20), ("tower", 24)] {
         let mine = windows.iter().filter(|one| one.0 == building).count();
         assert!(mine >= least, "{mine} windows of the {building}");
     }

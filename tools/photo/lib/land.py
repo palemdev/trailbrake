@@ -138,7 +138,7 @@ class Land:
         house   the number of its house, which is `house` of land.old("houses") too, or -1
         side    which side of that house: 0 the front, 1 the right as seen from the street, 2 the back, 3 the left
         building  what that house is: its kind in land.old("houses"), or for a large one, which isn't there, "hotel", "town hall",
-                "customs house", "castle", "silos", "pier", "lighthouse" or "church". Their numbers begin at 10000, a church's at 20000
+                "customs house", "castle", "silos", "pier", "tower", "lighthouse" or "church". Their numbers begin at 10000, a church's at 20000
         """
         part = 0 if name == "houses" else REPLACED[name]
         mine = [row for row in self.olds if int(row[0]) == part]

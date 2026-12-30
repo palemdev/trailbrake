@@ -100,6 +100,7 @@ impl Sort {
     fn windowed(self) -> Option<&'static str> {
         Some(match self {
             Sort::Lighthouse => "lighthouse",
+            Sort::Tower => "tower",
             Sort::Castle => "castle",
             Sort::TownHall => "town hall",
             Sort::CustomsHouse => "customs house",
@@ -394,8 +395,11 @@ fn tower(site: &Site, builder: &mut Builder) {
         let across = [-left, ahead];
         for (up, wide, high) in [(4.4, 0.7, 2.0), (8.6, 0.7, 2.0), (12.2, 1.6, 1.5)] {
             for aside in [-1.5, 1.5] {
-                let middle = [ahead * 3.5 + across[0] * aside, left * 3.5 + across[1] * aside, up];
-                site.block(builder, middle, blend(wide, 0.1, ahead.abs()), blend(wide, 0.1, left.abs()), high, PANE);
+                let on = |aside: f64, up: f64, out: f64| [ahead * (3.5 + out) + across[0] * aside, left * (3.5 + out) + across[1] * aside, up];
+                let wall = |right: f64, up: f64, out: f64| { let [ahead, left, up] = on(aside + right, up, out); site.at(ahead, left, up) };
+                builder.on_wall((Part::WINDOWS, "window"), &wall, [0.0, up], [wide, high, 0.05].map(|long| long * site.size), None, |builder| {
+                    site.block(builder, on(aside, up, 0.0), blend(wide, 0.1, ahead.abs()), blend(wide, 0.1, left.abs()), high, PANE);
+                });
             }
         }
     }

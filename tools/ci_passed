@@ -1,0 +1,388 @@
+#!/usr/bin/python3 -I
+"""Remembers which commits passed the whole ci.sh on this PC, so that a release needn't repeat it.
+
+    tools/ci_passed begin        for ci.sh, before its first step: prints what the checkout and this PC are like
+    tools/ci_passed record TOKEN for ci.sh, after a whole run that passed: writes it down, if TOKEN still holds
+    tools/ci_passed check        whether HEAD needs no ci.sh, and why, in one line. It exits with 0 only if it needs none
+    tools/ci_passed --test       plants each case that mustn't count
+
+HEAD needs none if a commit passed as a whole, only documents changed since then, by tools/check_scope.py's word, and this
+PC is as it was. A pass with a smaller scope is never written down. If anything is in doubt, ci.sh runs.
+"""
+import glob
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+TOP = Path(__file__).resolve().parent.parent
+PASSES = Path.home() / ".cache/trailbrake/ci-passes"
+KEPT = 30
+
+# What ci.sh uses from outside the repository, and what of it to leave out since it changes without a reason. Files count by
+# name, size, mode and the time of their last change, since reading all of them takes too long.
+FOLDERS = {
+    "Rattle's toolchain": ("/home/pat/Projects/rattle-toolchain", {".git", "playground"}),
+    "the toolchain for Windows": ("/home/pat/Projects/windows-toolchain", {"wine"}),
+    "Proton": (str(Path.home() / ".steam/steam/steamapps/common/Proton - Experimental/files"), set()),
+    "programs in /usr/local": ("/usr/local", set()),
+}
+# Files that may be missing, and mostly are: Bazel's settings, and what Python finds before the system's packages.
+SETTINGS = {
+    "Bazel's own settings": ["/etc/bazel.bazelrc", str(Path.home() / ".bazelrc")],
+    "Python packages of the user": [str(Path.home() / ".local/lib/python3*/site-packages/*")],
+}
+PACKAGES = Path("/var/lib/pacman/local")
+PROGRAMS = ("bash", "bwrap", "cc", "clang", "g++", "gcc", "git", "glslangValidator", "glslc", "ld", "pkg-config", "python3",
+            "rsvg-convert", "rustc", "spirv-val", "sway")
+VARIABLES = re.compile(
+    r"(CC|CXX|CROWD_VERSION|CPATH|C_INCLUDE_PATH|LIBRARY_PATH|COMPILER_PATH|GCC_EXEC_PREFIX"
+    r"|[A-Z]*FLAGS|HOME|LANG|LINK|TMPDIR|XDG_(CACHE|DATA)_HOME"
+    r"|(ASAN|CARGO|LC|LD|LSAN|MADE|MESA|MODEL|PKG_CONFIG|RBUILD|RUSTUP|SDL|SIMRUN|STOCK|TB|TRACK|TRAILBRAKE|TSAN|UBSAN|VK|WINE|XR)_\w+"
+    r"|(PYTHON|RUSTC?_?|WINE)[A-Z]*)")
+# Ignored files that a build or an editor makes. Any other could have helped a check to pass.
+MADE = re.compile(r"(.*/)?(target|__pycache__|bazel-[^/]*)(/.*)?|backend/out/.*|spikes/.*|\.claude/.*|\.idea/.*|\.vscode/.*")
+
+
+class Doubt(Exception):
+    """Why nothing can be said, so that ci.sh has to run."""
+
+
+def git(top, *args):
+    done = subprocess.run(["git", "-C", str(top), *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if done.returncode != 0:
+        raise Doubt(f"git {args[0]} fails")
+    return done.stdout
+
+
+def names(output):
+    return [os.fsdecode(name) for name in output.split(b"\0") if name]
+
+
+def digest(lines):
+    return hashlib.sha256("\n".join(lines).encode(errors="surrogateescape")).hexdigest()
+
+
+def stat_line(path):
+    info = os.lstat(path)
+    link = os.readlink(path) if os.path.islink(path) else ""
+    return f"{path}\0{info.st_mode}\0{info.st_size}\0{info.st_ctime_ns}\0{info.st_ino}\0{link}"
+
+
+def folder_lines(root, left_out):
+    if not os.path.isdir(root):
+        raise Doubt(f"there is no {root}")
+    lines = []
+    for folder, below, files in os.walk(root, onerror=lambda error: (_ for _ in ()).throw(error)):
+        below[:] = [name for name in below if not (folder == root and name in left_out) and name != ".git"]
+        links = [name for name in below if os.path.islink(os.path.join(folder, name))]
+        lines += [stat_line(os.path.join(folder, name)) for name in files + links]
+    return sorted(lines)
+
+
+def this_pc(top):
+    """All that a pass depends on besides the commit: a name for each thing, and its hash."""
+    if "TRAILBRAKE_WINDOWS_TOOLCHAIN" in os.environ:
+        raise Doubt("TRAILBRAKE_WINDOWS_TOOLCHAIN names another toolchain, which isn't watched")
+    if not PACKAGES.is_dir():
+        raise Doubt("it can't tell which packages this system has")
+    cpu = sorted(set(re.findall(r"^(?:model name|microcode)\s*:.*$", Path("/proc/cpuinfo").read_text(), re.M)))
+    memory = int(re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text())[1])
+    driver = Path("/proc/driver/nvidia/version")
+    cards = sorted(f"{(card / 'vendor').read_text()} {(card / 'device').read_text()}"
+                   for card in Path("/sys/class/drm").glob("card[0-9]/device"))
+    system = os.uname()
+    things = {
+        "the computer": [Path("/etc/machine-id").read_text(), *cpu, str(os.cpu_count()), str(round(memory / 2**20)), *cards],
+        "the kernel": [system.release, system.version],
+        "the graphics driver": [driver.read_text() if driver.exists() else "none"],
+        "the system's packages": sorted(f"{entry.name} {entry.stat().st_ctime_ns}" for entry in os.scandir(PACKAGES)),
+        "which programs are found": [f"{name} {os.path.realpath(shutil.which(name) or '')}" for name in PROGRAMS],
+        # tools/windows/build packs a game without them if they are missing.
+        "the files of the quality Photo": [str(subprocess.run(
+            [str(top / "tools/photo/files"), "--check"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode)],
+    }
+    for name, (root, left_out) in FOLDERS.items():
+        things[name] = folder_lines(root, left_out)
+    for name, patterns in SETTINGS.items():
+        things[name] = [stat_line(path) for pattern in patterns for path in sorted(glob.glob(pattern))]
+    for name, value in os.environ.items():
+        if VARIABLES.fullmatch(name):
+            things[f"the variable {name}"] = [value]
+    return {name: digest(lines) for name, lines in things.items()}
+
+
+def clean_commit(top):
+    """The commit that is checked out, if nothing else is there."""
+    if git(top, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"):
+        raise Doubt("there are uncommitted changes")
+    # Git can be told to overlook changes of a file: `assume-unchanged` gives a small letter, `skip-worktree` an S.
+    if any(line[0] == "S" or line[0].islower() for line in names(git(top, "ls-files", "-v", "-z"))):
+        raise Doubt("Git overlooks changes of some files here")
+    ignored = names(git(top, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"))
+    strange = [name for name in ignored if not MADE.fullmatch(name)]
+    if strange:
+        raise Doubt(f"{strange[0]} is here, which Git ignores and other checkouts don't have")
+    return git(top, "rev-parse", "HEAD").decode().strip()
+
+
+def state(top, pc):
+    """Also changes if a file was edited and put back, or another commit was checked out in between."""
+    commit = clean_commit(top)
+    lines = [stat_line(os.path.join(top, name)) for name in names(git(top, "ls-files", "-z"))]
+    return commit, f"{commit}-{digest(lines + [json.dumps(pc, sort_keys=True)])}"
+
+
+def record(top, passes, token, pc):
+    commit, now = state(top, pc)
+    if now != token:
+        raise Doubt("the checkout or this PC changed meanwhile")
+    passes.mkdir(parents=True, exist_ok=True)
+    new = passes / f".{commit}.{os.getpid()}"
+    new.write_text(json.dumps({"commit": commit, "at": time.time(), "pc": pc}, indent=1) + "\n")
+    os.replace(new, passes / f"{commit}.json")
+    for old in sorted(passes.glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)[KEPT:]:
+        old.unlink(missing_ok=True)
+    return commit
+
+
+def load(passes):
+    """The passes, newest first. One that can't be read doesn't count."""
+    found = []
+    for path in passes.glob("*.json"):
+        try:
+            kept = json.loads(path.read_text())
+            if re.fullmatch(r"[0-9a-f]{40,64}", path.stem) and kept["commit"] == path.stem and isinstance(kept["pc"], dict):
+                found.append((float(kept["at"]), kept["commit"], kept["pc"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return sorted(found, key=lambda kept: kept[0], reverse=True)
+
+
+def is_documents(top, files):
+    """What tools/full-checks goes by. It calls no files at all `full`."""
+    code = ("import json, sys; sys.dont_write_bytecode = True; sys.path.insert(0, sys.argv[1]); import check_scope; "
+            "print(check_scope.classify(json.load(sys.stdin))['mode'])")
+    done = subprocess.run([sys.executable, "-I", "-c", code, str(top / "tools")], input=json.dumps(files),
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return done.returncode == 0 and done.stdout.strip() == "docs"
+
+
+def check(top, passes, pc):
+    """Why HEAD needs no ci.sh. Raises Doubt with the reason if it needs it."""
+    head = clean_commit(top)
+    why = "no whole pass of ci.sh is on record"
+    for at, commit, then in load(passes):
+        when = f"{commit[:8]} passed it on {time.strftime('%Y-%m-%d at %H:%M', time.localtime(at))}"
+        try:
+            # Both ways, and not from where they parted: the pass may be one of another branch.
+            files = names(git(top, "diff-tree", "-r", "-z", "--name-only", "--no-renames", commit, head))
+        except Doubt:
+            continue # a commit that is gone
+        if files and not is_documents(top, files):
+            if why.startswith("no whole"):
+                why = f"{when}, but more than documents changed since"
+            continue
+        changed = sorted(name for name in then.keys() | pc.keys() if then.get(name) != pc.get(name))
+        if changed:
+            why = f"{when}, but this has changed on the PC: {', '.join(changed)}"
+            continue
+        return f"{when}, and " + (f"only documents changed since: {', '.join(files)}" if files else "nothing changed since")
+    raise Doubt(why)
+
+
+# ---- Tests
+
+
+def self_test():
+    # The folders above have to be those that the builds use.
+    assert f'"{FOLDERS["Rattle" + chr(39) + "s toolchain"][0]}/' in (TOP / "MODULE.bazel").read_text()
+    assert f':-{FOLDERS["the toolchain for Windows"][0]}}}' in (TOP / "tools/windows/versions.sh").read_text()
+    assert "steamapps/common/Proton - Experimental/files" in (TOP / "tools/windows/wine").read_text()
+    for name in ("STOCK_FLAGS", "TB_FUZZ_ROUNDS", "CC", "CFLAGS", "LD_LIBRARY_PATH", "PYTHONPATH", "TRAILBRAKE_X", "RUSTFLAGS"):
+        assert VARIABLES.fullmatch(name), name
+    # These differ between shells, so with them no pass would ever fit. PROGRAMS has what counts of PATH.
+    for name in ("PATH", "CLAUDE_CODE_EXECPATH", "T3CODE_THREAD_ID"):
+        assert not VARIABLES.fullmatch(name), name
+
+    with tempfile.TemporaryDirectory(prefix="ci-passed-") as folder:
+        root = Path(folder)
+        top, home, tools = root / "game", root / "home", root / "toolchain"
+        env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+        env.update(HOME=str(home), GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null", GIT_AUTHOR_NAME="t",
+                   GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
+
+        def run(*command, **more):
+            return subprocess.run([str(part) for part in command], cwd=top, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, env={**env, **more})
+
+        def g(*args):
+            done = run("git", *args)
+            assert done.returncode == 0, done.stdout
+            return done.stdout.strip()
+
+        def write(name, text):
+            (top / name).parent.mkdir(parents=True, exist_ok=True)
+            (top / name).write_text(text)
+
+        def commit(name, text):
+            write(name, text)
+            g("add", "-A")
+            g("commit", "-qm", name)
+            return g("rev-parse", "HEAD")
+
+        passes = home / ".cache/trailbrake/ci-passes"
+        (home / "x").mkdir(parents=True)
+        (tools / "bin").mkdir(parents=True)
+        (tools / "bin/rattle").write_text("1")
+        (top / "tools/photo").mkdir(parents=True)
+        g("init", "-q", "-b", "main")
+        # The real ci.sh, whose steps are only what DURING says, and this file with a toolchain of the test's own.
+        shutil.copy2(TOP / "ci.sh", top / "ci.sh")
+        shutil.copy2(TOP / "tools/check_scope.py", top / "tools/check_scope.py")
+        own = re.sub(r"^FOLDERS = \{.*?^\}", lambda _: f"FOLDERS = {{'the toolchain': ({str(tools)!r}, {{'.git'}})}}",
+                     Path(__file__).read_text(), flags=re.S | re.M)
+        assert str(tools) in own
+        write("tools/ci_passed", own)
+        write("tools/together", '#!/bin/bash\ncat > /dev/null\neval "${DURING:-}"\n')
+        write("tools/photo/files", '#!/bin/bash\n[ ! -e "$HOME/no-photo" ]\n')
+        for name in ("tools/ci_passed", "tools/together", "tools/photo/files"):
+            (top / name).chmod(0o755)
+        write(".gitignore", "target/\n/content/photo\n")
+        write("sim/a.rs", "1\n")
+        write("docs/SERVER.md", "1\n")
+        first = commit("docs/NEWS.md", "1\n")
+
+        def is_kept():
+            return sorted(path.stem for path in passes.glob("*.json"))
+
+        def says(wanted, words, **more):
+            done = run("tools/ci_passed", "check", **more)
+            assert (done.returncode == 0) == wanted and words in done.stdout and done.stdout.count("\n") == 1, done.stdout
+
+        def is_no_pass(*args, words=None, fails=False, **more):
+            done = run("./ci.sh", *args, **more)
+            assert (done.returncode != 0) == fails and not is_kept(), done.stdout
+            assert words is None or words in done.stdout, done.stdout
+
+        # What is no whole pass.
+        says(False, "no whole pass")
+        is_no_pass("files")
+        is_no_pass(*run("./ci.sh", "--list").stdout.split())
+        is_no_pass(DURING="exit 1", fails=True)
+        is_no_pass(DURING="kill -KILL $PPID; exit 1", fails=True)
+        is_no_pass(DURING="echo 2 >> sim/a.rs", words="uncommitted")
+        is_no_pass(words="uncommitted")
+        is_no_pass(DURING="git checkout -q sim/a.rs", words="uncommitted")
+        is_no_pass(DURING="echo 2 >> sim/a.rs; git checkout -q sim/a.rs", words="changed meanwhile")
+        is_no_pass(DURING="git commit -q --allow-empty -m empty", words="changed meanwhile")
+        g("reset", "-q", "--hard", first)
+        is_no_pass(DURING=f"echo 2 > {tools}/bin/rattle", words="changed meanwhile")
+        write("sim/new.rs", "1\n")
+        is_no_pass(words="uncommitted")
+        (top / "sim/new.rs").unlink()
+        write("content/photo/sky", "1\n")
+        is_no_pass(words="Git ignores")
+        shutil.rmtree(top / "content")
+        g("update-index", "--assume-unchanged", "sim/a.rs")
+        is_no_pass(words="overlooks")
+        g("update-index", "--no-assume-unchanged", "sim/a.rs")
+
+        # A whole one, and only documents after it.
+        done = run("./ci.sh", "--fail-fast=20")
+        assert done.returncode == 0 and is_kept() == [first], done.stdout
+        says(True, "nothing changed")
+        write("docs/NEWS.md", "2\n")
+        says(False, "uncommitted")
+        documents = commit("docs/NEWS.md", "2\n")
+        says(True, "only documents changed since: docs/NEWS.md")
+
+        # This PC has changed.
+        (tools / "bin/rattle").write_text("3")
+        says(False, "the toolchain")
+        run("./ci.sh")
+        assert is_kept() == sorted([first, documents])
+        says(True, "nothing changed")
+        (home / "no-photo").touch()
+        says(False, "Photo")
+        (home / "no-photo").unlink()
+        says(False, "STOCK_FLAGS", STOCK_FLAGS="-O")
+        says(False, "CPATH", CPATH="/tmp")
+        says(False, "isn't watched", TRAILBRAKE_WINDOWS_TOOLCHAIN="/tmp")
+        (home / ".bazelrc").touch()
+        says(False, "Bazel's own settings")
+        (home / ".bazelrc").unlink()
+        numpy = home / ".local/lib/python3.14/site-packages/numpy"
+        numpy.mkdir(parents=True)
+        says(False, "Python packages")
+        numpy.rmdir()
+        says(True, "nothing changed")
+
+        # More than documents, also if later merges had smaller scopes or it was taken back only in part.
+        for name in ("docs/SERVER.md", "docs/lab/BUILD.bazel", "game/hud/src/all.rs", "tools/publish", "sim/a.rs"):
+            commit(name, "2\n")
+            says(False, "more than documents")
+            commit("docs/NEWS.md", f"{name}\n")
+            says(False, "more than documents")
+            g("reset", "-q", "--hard", documents)
+        g("mv", "sim/a.rs", "docs/a.rs")
+        g("commit", "-qm", "move")
+        says(False, "more than documents")
+        g("reset", "-q", "--hard", documents)
+
+        # A pass of another branch, whose own changes aren't here.
+        g("checkout", "-q", "-b", "other")
+        other = commit("sim/a.rs", "9\n")
+        shutil.rmtree(passes)
+        run("./ci.sh")
+        assert is_kept() == [other]
+        g("checkout", "-q", "main")
+        says(False, "more than documents")
+
+        # What can't be read, and a commit that is gone.
+        for text in ("", "[]", '{"commit": 1}'):
+            (passes / f"{other}.json").write_text(text)
+            says(False, "no whole pass")
+        (passes / f"{other}.json").write_text(json.dumps({"commit": other, "at": 1, "pc": {}}))
+        os.rename(passes / f"{other}.json", passes / f"{'1' * 40}.json")
+        says(False, "no whole pass")
+        (passes / f"{'1' * 40}.json").write_text(json.dumps({"commit": "1" * 40, "at": 1, "pc": {}}))
+        says(False, "no whole pass")
+    print("ci_passed: only a whole pass counts")
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--test"]:
+        self_test()
+        return 0
+    if not (args in (["begin"], ["check"]) or len(args) == 2 and args[0] == "record"):
+        print("\n".join(__doc__.splitlines()[2:7]), file=sys.stderr)
+        return 2
+    try:
+        pc = this_pc(TOP)
+        if args[0] == "begin":
+            print(state(TOP, pc)[1])
+        elif args[0] == "record":
+            print(f"ci_passed: {record(TOP, PASSES, args[1], pc)[:8]} is on record as a whole pass")
+        else:
+            print(check(TOP, PASSES, pc))
+        return 0
+    except Exception as error: # whatever it is, ci.sh has to run
+        why = str(error) if isinstance(error, Doubt) else f"{type(error).__name__}: {error}"
+        why = " ".join(why.split())
+        print(why if args[0] == "check" else f"ci_passed: this run won't count for a release: {why}",
+              file=sys.stdout if args[0] == "check" else sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

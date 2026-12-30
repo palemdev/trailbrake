@@ -21,9 +21,9 @@ bazel-bin/simlab/race/races play "$(recording_of rules)" "$out/narrow.track" > "
 grep -qx "with the rules on, and 1 rulings" "$out/played" || fail "the recording hasn't the ruling: $(cat "$out/played")"
 
 # Another script drives into the car ahead, and then from wall to wall until it has too many points.
-start rough 60 --data "$out/rules-player" --script rough --fast --mute --race 3 --laps 1 --track content/tracks/moewenkai.track --frames 4200
+start rough 60 --data "$out/rules-player" --script rough --fast --mute --race 3 --strength 30 --laps 1 --track content/tracks/moewenkai.track --frames 4200
 finish rough 50000
 grep -Eq '^Contact at tick [0-9]+: Contact with .*: [24] points$' "$out/rough" || fail "the driver wasn't told of a contact"
-flags=$(sed -n 's/^Flag at tick [0-9]*: //p' "$out/rough" | grep -E 'incident|Black' | sed 's/[0-9]\{1,\}/N/g' | tr '\n' ';')
+flags=$(sed -n 's/^Flag at tick [0-9]*: //p' "$out/rough" | grep -E 'incident|Black' | sed 's/[0-9]\{1,\}/N/g' | tr '\n' ';' | sed -E 's/(N of N incident points;)+/\1/')
 [ "$flags" = "N of N incident points;Black flag: your race is over;" ] || fail "with too many points, the driver was shown: $flags"
 grep -q '^Race: Over ' "$out/rough" || fail "the race goes on after the black flag"

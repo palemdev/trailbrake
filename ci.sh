@@ -82,6 +82,8 @@ step() {
             tools/check_scope.py --test
             # That tools/merge puts nothing on main but what was approved and checked.
             tools/merge --test
+            # That tools/publish skips this file only after a whole pass, with nothing but documents changed since.
+            tools/ci_passed --test
             # That tools/cleanup-merged removes only clean, merged worktrees and test versions.
             tools/cleanup-merged --test
             # That tools/stock_build.py's LRU cache eviction keeps fresh artifacts and stays bounded.
@@ -90,10 +92,10 @@ step() {
             tools/check_races --test
             # That tools/rbuild's queue fast-lane priority and anti-starvation aging work.
             tools/rbuild --test
-            # That tools/simrun pauses on timing-checks.lock and ignores non-timing GPU locks.
-            tools/simrun --test
-            # That game/check/run.py holds timing-checks.lock on standalone # Alone: checks without self-deadlocking.
-            python3 game/check/run.py --test
+            # That tools/simrun pauses on timing-checks.lock, ignores GPU locks, and backfills without starving large jobs.
+            timeout 30 tools/simrun --test
+            # That game/check/run.py leaves timing-checks.lock free during beside and holds it cleanly for # Alone: / retries.
+            timeout 30 python3 game/check/run.py --test
             # That tools/together's --fail-fast grace window stops long steps cleanly.
             tools/together --test
             ;;
@@ -264,8 +266,14 @@ mkdir -p target
 exec 9> target/ci.lock
 flock -n 9 || { echo "ci.sh: it already runs in this folder" >&2; exit 2; }
 rm -rf target/ci
+# Only a whole run counts for tools/publish. If this can't tell what the run is about, the run goes on and doesn't count.
+began=
+[ -n "$only" ] || began=$(tools/ci_passed begin) || began=
 # Whoever waits for this waits longer than for other work, so it gets more of the processor. game/check.sh gets the most.
 first=(systemd-run --user --scope --quiet --collect -p CPUWeight=1000 --)
 "${first[@]}" true 2> /dev/null || first=()
 "${first[@]}" tools/together "${fail_fast[@]}" target/ci ./ci.sh --step <<< "$steps"
-[ -n "$only" ] || echo "ci.sh: everything passes"
+if [ -z "$only" ]; then
+    [ -z "$began" ] || tools/ci_passed record "$began" || true
+    echo "ci.sh: everything passes"
+fi

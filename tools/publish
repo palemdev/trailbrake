@@ -10,7 +10,7 @@
 #   tools/publish --local             only makes target/release/Trailbrake{,Server}-{windows,linux}.zip, and contacts nobody
 #
 # It uploads what is on GitHub's main, and nothing if strangers can't download from the page. Then it posts the newest section of
-# docs/NEWS.md to Discord. docs/ITCH.md has the details.
+# docs/NEWS.md to Discord. It runs ci.sh first, unless tools/ci_passed knows that this has passed it. docs/ITCH.md has the details.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 page=strikeside/trailbrake
@@ -69,6 +69,16 @@ publish_from_mac() {
     tools/release/announce "${version#alpha }" ||
         echo "publish: the release is out, but Discord doesn't know: tools/release/announce '${version#alpha }'" >&2
 }
+# Skips it only if this very state has passed it as a whole, but for documents.
+run_ci() {
+    local why
+    if why=$(tools/ci_passed check); then
+        echo "== ci.sh is skipped: $why"
+        return
+    fi
+    echo "== ci.sh runs, which takes a few minutes: ${why:-tools/ci_passed says nothing}"
+    ./ci.sh > "$log" 2>&1 || { tail -n 20 "$log" >&2; stop "ci.sh failed, see $log"; }
+}
 is_unchanged() {
     [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ] || stop "the checkout changed meanwhile"
 }
@@ -107,14 +117,14 @@ main() {
     tools/photo/files --check || stop "the files of the quality photo aren't all here"
     head=$(git rev-parse HEAD)
     if [ -z "$local_only" ]; then
-        echo "== All tests, which takes a few minutes"
         log=target/publish.txt
         mkdir -p target
         if [ -n "$from_mac" ]; then
+            echo "== All tests, which takes a few minutes"
             { tools/macos/build && tools/macos/check; } > "$log" 2>&1 ||
                 { tail -n 20 "$log" >&2; stop "the Mac's checks failed, see $log"; }
         else
-            ./ci.sh > "$log" 2>&1 || { tail -n 20 "$log" >&2; stop "ci.sh failed, see $log"; }
+            run_ci
         fi
     fi
     tools/windows/build

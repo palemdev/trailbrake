@@ -6,13 +6,73 @@ Huts have the sizes of `huts` in game/scenery/src/all/yards.rs: 2.2 m wide, 2.3 
 import numpy as np
 
 from lib.files import AS_IT_IS
-from lib.growing import BLADES, Growing
 from lib.shapes import coded, moved, shape, together, unit
 from lib.solids import FOOT, Solids, whole
 
 DECK, HALF, EAVES, RIDGE, FRONT, BACK = 0.3, 1.1, 2.6, 3.5, 1.4, 4.2  # heights of a hut from the ground, not from its platform
+CANE = 0.4  # m of a chair in one sheet of level boards, which are as narrow as canes then
 SAND_WIDE = 2.0  # m of a sheet of sand, as on the ground beside it
 PAINTS = {"blue": "paint_blue", "red": "paint_oxblood", "yellow": "paint_yellow", "green": "paint_green", "rose": "paint_rose", "white": "paint_chalk"}
+
+
+def ico():
+    """The 12 corners and 20 sides of an icosahedron."""
+    g = (1 + 5 ** 0.5) / 2
+    p = unit(np.array([(-1, g, 0), (1, g, 0), (-1, -g, 0), (1, -g, 0), (0, -1, g), (0, 1, g), (0, -1, -g), (0, 1, -g), (g, 0, -1), (g, 0, 1), (-g, 0, -1), (-g, 0, 1)], float))
+    t = np.array([[a, b, c] for a in range(12) for b in range(a + 1, 12) for c in range(b + 1, 12)])
+    long = lambda i, j: np.linalg.norm(p[t[:, i]] - p[t[:, j]], axis=1)
+    t = t[(np.maximum(np.maximum(long(0, 1), long(1, 2)), long(0, 2)) < 1.06)]
+    inward = np.linalg.det(p[t]) < 0
+    t[inward] = t[inward][:, ::-1]
+    return p, t
+
+
+def finer(p, t):
+    """Each side in four."""
+    p, sides, known = list(p), [], {}
+    def middle(a, b):
+        key = (min(a, b), max(a, b))
+        if key not in known:
+            known[key] = len(p)
+            p.append(unit(p[a] + p[b]))
+        return known[key]
+    for a, b, c in t:
+        x, y, z = middle(a, b), middle(b, c), middle(c, a)
+        sides += [[a, x, z], [x, b, y], [z, y, c], [x, y, z]]
+    return np.array(p), np.array(sides)
+
+
+ICO = ico()
+
+
+def tufts(k):
+    """Four tufts of marram on a sheet, 2 by 2, each 1 m wide and high: long thin blades from one foot, green and straw."""
+    side, rng = 512, k.rng
+    colour, alpha = np.zeros((2 * side, 2 * side, 3), np.float32), np.zeros((2 * side, 2 * side), np.float32)
+    green = np.array([0.215, 0.215, 0.105])
+    colour[:] = green
+    straw = np.array([0.40, 0.32, 0.17])
+    for cell in range(4):
+        top, left = cell // 2 * side, cell % 2 * side
+        for i in range(150):
+            # Those behind first, darker.
+            depth = i / 150
+            high, foot, lean = rng.uniform(0.35, 0.93) * side, rng.normal(0, 0.055) * side, rng.normal(0, 0.24) * side
+            shade = (0.45 + 0.55 * depth) * rng.uniform(0.8, 1.2)
+            dry = rng.random() < 0.35
+            rows = np.arange(int(high))
+            up = rows / high
+            x = side / 2 + foot + lean * up ** 1.9
+            half = rng.uniform(1.5, 2.6) * (1 - up ** 2.5) + 0.35
+            for step in range(-4, 5):
+                column = np.round(x + step).astype(int)
+                inside = (np.abs(column - x) < half) & (column > 2) & (column < side - 3)
+                r, c = top + side - 2 - rows[inside], left + column[inside]
+                tip = up[inside][:, None]
+                tone = straw if dry else green * (1 - 0.45 * tip) + straw * 0.45 * tip
+                colour[r, c] = tone * shade * (0.55 + 0.45 * tip) * (1.12 if step < 0 else 0.92)
+                alpha[r, c] = 1
+    return k.add_sheet(coded(colour), alpha[..., None])
 
 
 class Beach(Solids):
@@ -126,19 +186,19 @@ class Beach(Solids):
         colour, pale = np.array(self.k.colour(cloth)), np.array(self.k.colour("canvas", 0.95))
         # From below behind over the hood to its front edge: y and z.
         back = [(0.42, 0.06), (0.50, 0.80), (0.42, 1.50), (0.18, 1.62), (-0.14, 1.60), (-0.22, 1.40)] if fine else [(0.42, 0.06), (0.50, 0.80), (0.40, 1.54), (-0.14, 1.60), (-0.22, 1.40)]
-        out += self.box((-wide / 2, wide / 2), (-0.42, 0.42), (-0.15, 0.42), self.cane, cane)
+        out += self.box((-wide / 2, wide / 2), (-0.42, 0.42), (-0.15, 0.42), self.cane, cane, CANE)
         stripes = 8 if fine else 4
         x = np.linspace(-wide / 2, wide / 2, stripes + 1)
         covered = len(back) - 3
         for i, ((ya, za), (yb, zb)) in enumerate(zip(back, back[1:])):
             if i < 2:
-                out.append(self.face([(wide / 2, ya, za), (-wide / 2, ya, za), (-wide / 2, yb, zb), (wide / 2, yb, zb)], self.cane, cane, sees=0.75))
+                out.append(self.face([(wide / 2, ya, za), (-wide / 2, ya, za), (-wide / 2, yb, zb), (wide / 2, yb, zb)], self.cane, cane, CANE, sees=0.75))
             for n in range(stripes):
                 c = colour if n % 2 else pale
                 a, b = x[n], x[n + 1]
                 if i >= 2:
                     out.append(self.face([(b, ya, za), (a, ya, za), (a, yb, zb), (b, yb, zb)], self.cloth, c, sees=0.95))
-                if i >= 1 and not is_shut:
+                if not is_shut:
                     out.append(self.face([(a, ya - 0.03, za - 0.02), (b, ya - 0.03, za - 0.02), (b, yb - 0.03, zb - 0.02), (a, yb - 0.03, zb - 0.02)], self.cloth, c, sees=0.5 if i < covered else 0.35))
         for side in (-1, 1):
             # Its cheeks, seen from outside and from inside.
@@ -146,7 +206,7 @@ class Beach(Solids):
             outside, inside = (cheek[::-1], cheek) if side > 0 else (cheek, cheek[::-1])
             # Fans from the lower corner behind, from which all of it is in sight.
             turn = lambda c: c[c.index((side * wide / 2, 0.46, 0.42)):] + c[:c.index((side * wide / 2, 0.46, 0.42))]
-            out.append(self.face(turn(outside), self.cane, cane, sees=0.7))
+            out.append(self.face(turn(outside), self.cane, cane, CANE, sees=0.7))
             if not is_shut:
                 out.append(self.face(turn(inside), self.cloth, tuple(colour * 0.6 + pale * 0.2), sees=0.4))
             if fine:
@@ -169,10 +229,27 @@ class Beach(Solids):
             if fine:
                 # Two foot rests, pulled out.
                 for side in (-1, 1):
-                    out += self.box((side * 0.3 - 0.24, side * 0.3 + 0.24), (-0.86, -0.43), (-0.1, 0.26), self.cane, cane)
+                    out += self.box((side * 0.3 - 0.24, side * 0.3 + 0.24), (-0.86, -0.43), (-0.1, 0.26), self.cane, cane, CANE)
         return together(out)
 
     # ---- Of wood
+
+    def post(self, a, b, radius, sides, sheet, colour, thinner=1.0):
+        """Round, and closed at its end b."""
+        a, b = np.asarray(a, float), np.asarray(b, float)
+        along = unit(b - a)
+        side = unit(np.cross(along, (0, 0, 1.0) if abs(along[2]) < 0.9 else (1.0, 0, 0)))
+        up = np.cross(along, side)
+        q = np.linspace(0, 2 * np.pi, sides + 1) + self.k.rng.uniform(0, 6)
+        way = np.cos(q)[:, None] * side + np.sin(q)[:, None] * up
+        wide, n = self.k.wide(sheet), sides + 1
+        across = 2 * np.pi * radius / wide * np.linspace(0, 1, n) + self.k.rng.uniform(0, 1)
+        long = np.linalg.norm(b - a) / wide
+        place = np.concatenate([a + radius * way, b + radius * thinner * way])
+        uv = np.concatenate([np.column_stack([across, np.full(n, long)]), np.column_stack([across, np.zeros(n)])])
+        t = [[i, i + 1, n + i + 1] for i in range(sides)] + [[i, n + i + 1, n + i] for i in range(sides)]
+        shade = np.clip(0.72 + 0.2 * np.concatenate([way, way])[:, 2:3], 0, 1)
+        return [shape(place, uv, np.concatenate([way, way]), shade, colour, sheet, 1, t), self.face((b + radius * thinner * way)[:-1], sheet, tuple(np.array(colour) * 1.2), sees=0.95)]
 
     def walk(self, fine):
         """2.4 m of boardwalk that leads away from the track, 1.6 m wide."""
@@ -198,11 +275,9 @@ class Beach(Solids):
             low = -1.2
             wood = tuple(np.array(self.k.colour("timber_beam", 1.25)) * tone)
             if is_wet:
-                out += self.log((x, y, low), (x, y, 0.35), r * 1.05, sides, self.weed, colour=tuple(np.array(self.k.colour("wrack", 1.1)) * tone))
-                low = 0.35
-            out += self.log((x, y, low), (x, y, high), r, sides, self.beam_wood, colour=wood)
-            q = np.arange(sides) * 2 * np.pi / sides
-            out.append(self.face(np.column_stack([x + r * np.cos(q), y + r * np.sin(q), np.full(sides, high)]), self.beam_wood, tuple(np.array(wood) * 1.25), sees=0.95))
+                out += self.post((x, y, low), (x, y, 0.35), r * 1.06, sides, self.weed, tuple(np.array(self.k.colour("wrack", 1.3)) * tone))[:1]
+                low = 0.3
+            out += self.post((x, y, low), (x, y, high), r, sides, self.beam_wood, wood)
         return together(out)
 
     def railing(self, fine):
@@ -227,10 +302,10 @@ class Beach(Solids):
         for i in range(steps):
             to = at + unit(way) * long / steps
             to[2] = 0.10 + 0.05 * i / steps
-            out += self.log(at, to, r, 7 if fine else 4, self.beam_wood, self.beam_wood if fine and i in (0, steps - 1) else None, tuple(grey))
+            out += self.post(at, to, r, 7 if fine else 4, self.beam_wood, tuple(grey), 0.88)
             if i and i % 2 or not fine:
                 reach = rng.uniform(0.4, 0.75)
-                out += self.log(at, at + np.array([reach * 0.6, reach * rng.choice([-0.7, 0.7]), reach * 0.55]), r * 0.35, 4 if fine else 3, self.beam_wood, colour=tuple(grey * 0.95))
+                out += self.post(at, at + np.array([reach * 0.6, reach * rng.choice([-0.7, 0.7]), reach * 0.55]), r * 0.4, 4 if fine else 3, self.beam_wood, tuple(grey * 0.95), 0.5)
             at, r, way = to, r * 0.88, way + np.array([0, rng.normal(0, 0.18), 0])
         return together(out)
 
@@ -238,10 +313,10 @@ class Beach(Solids):
         """Seaweed that the tide left, 3 m of a ragged line."""
         self.k.dice(70 + number)
         out = []
-        for i in range(9):
-            x, y = -1.5 + 3.0 * (i + 0.5) / 9, 0.12 * np.sin(i * 1.3 + number) + self.k.rng.normal(0, 0.10)
-            one, = self.mound(self.k.rng.uniform(0.35, 0.8), self.k.rng.uniform(0.18, 0.42), self.k.rng.uniform(0.03, 0.09), self.weed, self.k.colour("wrack", self.k.rng.uniform(0.7, 1.3)), 2, 9, 1.4, 0.3, 1.2)
-            out.append(moved(one, (x, y, 0.0), self.k.rng.uniform(-0.4, 0.4)))
+        for i in range(14):
+            x, y = -1.6 + 3.2 * (i + 0.5) / 14, 0.10 * np.sin(i * 0.9 + number) + self.k.rng.normal(0, 0.09)
+            one, = self.mound(self.k.rng.uniform(0.45, 1.1), self.k.rng.uniform(0.10, 0.30), self.k.rng.uniform(0.015, 0.05), self.weed, self.k.colour("wrack", self.k.rng.uniform(0.6, 1.2)), 2, 9, 1.2, 0.45, 1.2)
+            out.append(moved(one, (x, y, 0.0), self.k.rng.normal(0, 0.35)))
         return together(out)
 
     # ---- Dunes
@@ -284,35 +359,25 @@ class Beach(Solids):
         """Stones that were tipped at the shore, about 4 m around and up to 1.1 m high."""
         self.k.dice(120 + number)
         rng, out, sheet = self.k.rng, [], self.k.surface("stone_steps")
-        cube = np.array([[x, y, z] for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if (x, y, z) != (0, 0, 0)], float)
-        for i in range(15):
+        corners, sides = ICO if not fine else finer(*ICO)
+        for i in range(13):
             q, away = rng.uniform(0, 2 * np.pi), 2.0 * np.sqrt(rng.uniform(0, 1))
-            size = rng.uniform(0.35, 0.75) * np.array([1.0, rng.uniform(0.6, 0.95), rng.uniform(0.5, 0.8)])
-            corners = unit(cube) * rng.uniform(0.8, 1.12, (len(cube), 1))
-            turn = rng.uniform(0, 2 * np.pi)
-            tilt = np.array([[np.cos(turn), -np.sin(turn), 0], [np.sin(turn), np.cos(turn), 0], [0.2 * np.cos(turn * 3), 0.2 * np.sin(turn * 5), 1]])
-            corners = (corners * size) @ tilt.T + [away * np.cos(q), away * np.sin(q), 0.55 * (1 - away / 2.0) + rng.uniform(-0.1, 0.15)]
-            tone = np.array(self.k.colour("granite")) * rng.uniform(0.7, 1.15)
-            at = lambda *p: corners[[tuple(c) for c in cube.astype(int).tolist()].index(p)]
-            for axis in range(3):
-                for side in (-1, 1):
-                    b, c = (axis + 1) % 3, (axis + 2) % 3
-                    ring = []
-                    for u, v in ((-1, -1), (0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0)) if fine else ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-                        p = [0, 0, 0]
-                        p[axis], p[b], p[c] = side, u, v
-                        ring.append(at(*p))
-                    if axis == 2 and side < 0:
-                        continue
-                    ring = ring if side > 0 else ring[::-1]
-                    if not fine:
-                        out.append(self.face(ring, sheet, tuple(tone), sees=0.8))
-                        continue
-                    p = [0, 0, 0]
-                    p[axis] = side
-                    middle = at(*p)
-                    for one, two, three in zip(ring[::2], ring[1::2], ring[2::2] + ring[:1]):
-                        out += [self.face([middle, one, two], sheet, tuple(tone), sees=0.8), self.face([middle, two, three], sheet, tuple(tone), sees=0.8)]
+            size = rng.uniform(0.40, 0.85) * np.array([1.0, rng.uniform(0.6, 0.95), rng.uniform(0.5, 0.8)])
+            # Each stone is cut by some planes, as if broken.
+            p = corners.copy()
+            for cut in unit(rng.normal(0, 1, (7, 3))):
+                over = np.maximum(p @ cut - rng.uniform(0.55, 0.8), 0)
+                p -= over[:, None] * cut
+            spin = np.linalg.qr(rng.normal(0, 1, (3, 3)))[0]
+            spin *= np.sign(np.linalg.det(spin))
+            p = (p @ spin.T) * size + [away * np.cos(q), away * np.sin(q), 0.45 * (1 - away / 2.0) + rng.uniform(-0.1, 0.15)]
+            tone = tuple(np.array(self.k.colour("granite")) * rng.uniform(0.75, 1.15))
+            middle = p.mean(0)
+            for one in sides:
+                c = p[one]
+                n = np.cross(c[1] - c[0], c[2] - c[0])
+                if np.linalg.norm(n) > 1e-5:
+                    out.append(self.face(c, sheet, tone, sees=float(np.clip(0.55 + 0.4 * unit(n)[2], 0.2, 0.95)), normal=unit(0.8 * unit(n) + 0.3 * unit(c - middle))))
         return together(out)
 
     # ---- What people brought
@@ -349,7 +414,7 @@ class Beach(Solids):
         out += self.pail((1.35, -0.7), (c("plastic_red", 0.8), c("plastic_blue", 1.2), c("plastic_orange", 0.8))[number], fine)
         if fine:
             out += self.beam((1.55, -0.55, 0.02), (1.75, -0.15, 0.05), 0.03, self.plastic, c("plastic_yellow", 0.8))
-            out += self.box((-1.45, -1.05), (0.35, 0.6), (0.0, 0.30), self.cloth, c("denim", 1.6))
+            out += self.box((-1.42, -1.04), (0.36, 0.56), (0.0, 0.24), self.cloth, c("hessian", 0.7))
         if number < 2:
             poles = [(-1.9, 0.9), (-0.9, 1.35), (0.3, 1.45), (1.4, 1.1)]
             for (ax, ay), (bx, by) in zip(poles, poles[1:]):
@@ -364,19 +429,28 @@ class Beach(Solids):
         return together(out)
 
 
-def grass_on(g, blade, count, wide, rows, height, half, dune=None):
-    """Marram grass: long, stiff, greyish green, much of it dry. On a dune its feet are as high as that."""
+def marram(k, sheet, tufts_of, reach, cards, dune=None):
+    """Tufts of marram grass, each of `cards` that cross. On a dune their feet are as high as that."""
     out = []
-    for c, t in g.cards(count, BLADES[-4:], blade, (1.30, 1.10, 0.95), height, wide, rows, 0.35, half):
-        if dune is not None:
-            reach = np.hypot(*(c[:, :2].mean(0) / (dune[0] / 2, dune[1] / 2)))
-            c[:, 2] += max(0.0, dune[2] * (1 - reach ** 1.5)) - 0.03
-        out.append((c, t))
+    for _ in range(tufts_of):
+        q, away = k.rng.uniform(0, 2 * np.pi), np.sqrt(k.rng.uniform(0, 1))
+        x, y = reach[0] * away * np.cos(q), reach[1] * away * np.sin(q)
+        z = -0.03 if dune is None else dune[2] * max(0.0, 1 - np.hypot(x / (dune[0] / 2), y / (dune[1] / 2)) ** 1.5) - 0.05
+        size, turn = k.rng.uniform(0.6, 1.0), k.rng.uniform(0, np.pi)
+        tone = k.rng.uniform(0.85, 1.15) * np.ones(3)
+        for card in range(cards):
+            angle, number = turn + card * np.pi / cards, k.rng.integers(4)
+            across, lean = np.array([np.cos(angle), np.sin(angle), 0]), np.array([-np.sin(angle), np.cos(angle), 0]) * k.rng.uniform(-0.12, 0.12)
+            left, top = number % 2 * 0.5, number // 2 * 0.5
+            p = [np.array([x, y, z]) + across * size * (u - 0.5) + (lean + np.array([0, 0, 1.0])) * size * v for v in (0, 1) for u in (0, 1)]
+            uv = [(left + 0.5 * (0.004 + 0.992 * u), top + 0.5 * (0.996 - 0.992 * v)) for v in (0, 1) for u in (0, 1)]
+            n = unit(np.array([across * (u - 0.5) * 0.8 + np.array([0, 0, 1.0]) for v in (0, 1) for u in (0, 1)]))
+            out.append(shape(p, uv, n, np.array([0.5, 0.5, 1, 1])[:, None], tuple(tone), sheet, 0, [[0, 1, 3], [0, 3, 2]]))
     return out
 
 
 def make(k):
-    s, g = Beach(k), Growing(k)
+    s = Beach(k)
     kinds = {}
     for number, paint in enumerate(PAINTS):
         for word, is_striped, is_open in (("striped", True, False), ("plain", False, False), ("open", number % 2 == 0, True)):
@@ -396,16 +470,22 @@ def make(k):
         kinds["wrack_" + letter] = [s.wrack(number)] * 2 + [None]
     for number, letter in enumerate("abc"):
         kinds["spot_" + letter] = whole(s.spot, number)
-    blade = k.scan("grass_bermuda_01", "grass_bermuda_01", "jpg")
+    k.dice(84)
+    blade = tufts(k)
     for number, (letter, size) in enumerate({"a": (5.0, 3.0, 0.45), "b": (3.4, 2.4, 0.30)}.items()):
         sand, half = s.dune(*size, number), (size[0] * 0.36, size[1] * 0.36)
-        grown = [grass_on(g, blade, n, wide, rows, 0.62, half, size) for n, wide, rows in ((130, 0.34, 3), (46, 0.62, 2), (20, 1.1, 1))]
+        grown = []
+        for cards in (4, 3, 2):
+            k.dice(82 + number)
+            grown.append(marram(k, blade, (14, 8)[number], half, cards, size))
         kinds["dune_" + letter] = [together(sand + one) for one in grown]
     for number, letter in enumerate("abc"):
         kinds["slope_" + letter] = whole(lambda fine: together(s.slope(fine, number)))
     kinds["slope_left"], kinds["slope_right"] = (whole(lambda fine: together(s.slope(fine, 5, end))) for end in (-1, 1))
     for number, letter in enumerate("ab"):
         kinds["rocks_" + letter] = whole(s.rocks, number)
-    k.dice(85)
-    kinds["marram"] = [together(grass_on(g, blade, n, wide, rows, 0.60, (0.55, 0.40))) for n, wide, rows in ((44, 0.34, 3), (16, 0.62, 2), (8, 1.0, 1))]
+    kinds["marram"] = []
+    for cards in (4, 3, 2):
+        k.dice(85)
+        kinds["marram"].append(together(marram(k, blade, 3, (0.5, 0.35), cards)))
     return kinds

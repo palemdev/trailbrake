@@ -6,20 +6,28 @@ Every figure is made fine and in its pose first, and then thinned to what each d
 """
 import json
 
-import bpy
 import numpy as np
-from mathutils import Vector
-from mathutils.bvhtree import BVHTree
-from mathutils.kdtree import KDTree
+
+try:
+    import bpy
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    from mathutils.kdtree import KDTree
+
+    from lib.kit import Mesh
+except ImportError:
+    # The places use what is below `make`, without Blender.
+    bpy = None
 
 from lib.files import SIDE
-from lib.kit import Mesh
 from lib.shapes import coded, shape, together, unit
 
 THREADS = 2
-SEATS, BLOCK = 8, 4.45  # of a block of the game's stands, and how long it is in m
-# Rows, how deep and how high each is, and how many different blocks there are. As `seats` in game/scenery/src/all/stands.rs.
-STANDS = {"high": (15, 16 / 15, 9.8 / 15, 3), "low": (11, 12 / 11, 6.8 / 11, 2), "middle": (13, 14 / 13, 7.8 / 13, 2)}
+SEATS, BLOCK = 8, 4.45  # of a block of the game's stands, and about how long it is in m
+FRONT, STAIR, BLOCKS = 1.2, 1.3, 4  # the lowest row above the ground, how wide a stair is, and how many blocks are between two
+# Rows, how deep and how high each is, how long a block is at its front, and how many different ones there are, as `seats` in
+# game/scenery/src/all/stands.rs has them. Those of the bends are as long as the average there.
+STANDS = {"start": (15, 16 / 15, 9.8 / 15, 4.457, 3), "talsohle": (11, 12 / 11, 6.8 / 11, 3.9, 2), "kessel": (13, 14 / 13, 7.8 / 13, 5.3, 2), "promenade": (11, 12 / 11, 6.8 / 11, 4.675, 2)}
 
 # Where each part's picture is on the one sheet of the kit: left, top, right and bottom, in 256ths of a quarter of it.
 AREAS = {name: (i % 4, i // 4) for i, name in enumerate((
@@ -1163,27 +1171,27 @@ class People:
             bpy.data.objects.remove(thing)
             far[number // 2 * high : number // 2 * high + high, number % 2 * SIDE // 2 : (number % 2 + 1) * SIDE // 2] = seen
         picture = self.k.as_sheet(far, 1.15)
-        for kind, (rows, tread, rise, count) in STANDS.items():
+        for kind, (rows, tread, rise, wide, count) in STANDS.items():
             for number in range(count):
                 near, cards = [], []
                 for r in range(rows):
                     # As much of the sky as the game's own rows see from under the roof.
                     open_ = 0.86 - 0.36 * r / rows
                     y, z = (r + 0.55) * tread, r * rise
-                    row, _ = self.row(crowd, names, None)
+                    row, _ = self.row(crowd, names, None, wide)
                     near += [shape(p + (0, y, z), uv, n, s * open_, c, self.sheet, 1, t) for p, uv, n, s, c, t in row]
                     one, flip = int(self.k.rng.integers(12)), self.k.rng.random() < 0.5
                     left, top = one % 2 * 0.5 + 0.002, one // 2 * high / SIDE + 0.002
                     u = (left + 0.496, left) if flip else (left, left + 0.496)
                     v = (top + high / SIDE - 0.004, top)
-                    half = BLOCK / 2
+                    half = wide / 2
                     place = [(-half, y - 0.15, z), (half, y - 0.15, z), (half, y - 0.05, z + high_m), (-half, y - 0.05, z + high_m)]
                     cards.append(shape(place, [(u[0], v[0]), (u[1], v[0]), (u[1], v[1]), (u[0], v[1])], unit(np.array((0, -0.75, 0.66))), 0.95 * open_, np.ones(3) * self.k.rng.uniform(0.9, 1.1), picture, 1, [[0, 1, 2], [0, 2, 3]]))
                 fine = together(near)
                 out[f"crowd_{kind}_{'abc'[number]}"] = [fine, fine, together(cards)]
         return out
 
-    def row(self, crowd, names, last):
+    def row(self, crowd, names, last, wide=BLOCK):
         """Eight seats beside each other, of which one in nine is empty."""
         out, before = [], None
         for seat in range(SEATS):
@@ -1198,7 +1206,7 @@ class People:
             turn, size = np.radians(self.k.rng.uniform(-9, 9)), self.k.rng.uniform(0.95, 1.04)
             c, s_ = np.cos(turn), np.sin(turn)
             spin = np.array([[c, -s_, 0], [s_, c, 0], [0, 0, 1]]) @ np.diag((flip, 1, 1))
-            at = np.array(((seat + 0.5) * BLOCK / SEATS - BLOCK / 2 + self.k.rng.uniform(-0.03, 0.03), self.k.rng.uniform(-0.04, 0.04), 0))
+            at = np.array(((seat + 0.5) * wide / SEATS - wide / 2 + self.k.rng.uniform(-0.03, 0.03), self.k.rng.uniform(-0.04, 0.04), 0))
             for (p, uv, n, t, role), s in zip(parts, sees):
                 out.append((p @ spin.T * size + at, uv, n @ spin.T, s, paint[role], t if flip > 0 else t[:, ::-1]))
         return out, last
@@ -1214,3 +1222,100 @@ class People:
 
 def make(k):
     return People(k).everything()
+
+
+# ---- Where they are, for places/TRACK/people.py
+
+def in_stand(land, kind, begin, reach, side, offset):
+    """A block of the crowd between two stairs, all along a stand: its first row of the track's file, with those that go on in it."""
+    units = max(1, round(reach / (STAIR + BLOCKS * 4.4)))
+    unit = reach / units
+    block, out = (unit - STAIR) / BLOCKS, []
+    for i in range(units * BLOCKS):
+        d = (begin + i // BLOCKS * unit + STAIR + (i % BLOCKS + 0.5) * block) % land.length
+        at, part = int(d) % len(land.road), d % 1
+        after = (at + 1) % len(land.road)
+        middle, left = (np.array(one[at]) * (1 - part) + np.array(one[after]) * part for one in (land.middle, land.left))
+        away = side * unit_of(left)
+        foot = middle + away * offset
+        # Nobody is twice in a row, not even three blocks further on.
+        name = f"people/crowd_{kind}_{'abc'[(i + i // BLOCKS) % STANDS[kind][4]]}"
+        turn = np.arctan2(-away[0], away[1])
+        out.append([land.kind(name), *foot, land.height(foot)[0] + FRONT, turn, 1.0, land.rng.uniform(0.94, 1.06), 0])
+    return np.array(out)
+
+
+def unit_of(way):
+    return way / np.hypot(*way)
+
+
+def at_posts(land, names, floor=0.75):
+    """Two marshals on each of the game's platforms, which are 0.75 m above the ground at the wall."""
+    out = []
+    for number, post in enumerate(land.scene.get("marshals", [])):
+        d, side = post["at"], post["side"]
+        foot, way, away = land.beside(d, side, 0)
+        # Behind a wall that bends away the platform stands further back.
+        hollow = max(0, *(((land.beside(d + by, side, 0)[0] - foot) @ away) for by in (-2.5, -1.2, 0.9, 1.8)))
+        for along, back, one in ((-0.75, 1.85, 0), (0.55, 2.05, 1)):
+            xy = foot + way * (along + land.rng.uniform(-0.15, 0.15)) + away * (back + hollow)
+            row = land.rows(land.kind(f"people/{names[(number + one) % len(names)]}"), [xy], turn=np.arctan2(way[1], way[0]) + np.radians(land.rng.uniform(-28, 28)), bright=(0.95, 1.05))
+            row[:, 3] = land.height(foot + away * 0.3)[0] + floor
+            out.append(row)
+    return out
+
+
+def stand(land, name, d, side, back, turn=0, along=0):
+    """One who stands on the ground."""
+    return land.put(f"people/{name}", d, side, back, turn, land.rng.uniform(0.97, 1.03), along, 0.01)
+
+
+def has_room(land, rows, near=0.55, high=2.0):
+    """Without those who would stand in a lamp, a board or a tree of the track's own scene."""
+    from scipy.spatial import cKDTree
+
+    things = land.things[(land.things[:, 2] < land.rough_height(land.things[:, :2]) + high)]
+    return rows[cKDTree(things[:, :2]).query(rows[:, 1:3])[0] > near]
+
+
+def strollers(land, names, stretches, most=4):
+    """Who walks through a town and has stopped: alone, or some who talk. `stretches` are from, to, side, how far behind the wall
+    from and to, and how many m there are from one group to the next."""
+    rng, out = land.rng, []
+    for begin, end, side, near, far, step in stretches:
+        d = begin + rng.uniform(0, step)
+        while d < end:
+            count = int(rng.choice(np.arange(1, most + 1), p=np.array([0.42, 0.33, 0.15, 0.10])[:most] / sum([0.42, 0.33, 0.15, 0.10][:most])))
+            back, some = rng.uniform(near, far), rng.choice(len(names), count, replace=False)
+            if count == 1:
+                out.append(stand(land, names[some[0]], d, side, back, rng.choice([0, 0, 180, 90, -90]) + rng.uniform(-35, 35)))
+            else:
+                # In a ring, each to its middle.
+                q0, wide = rng.uniform(0, 360), 0.42 + 0.10 * count
+                for i, one in enumerate(some):
+                    q = np.radians(q0 + 360 * i / count)
+                    x, y = wide * np.sin(q), wide * np.cos(q)
+                    out.append(stand(land, names[one], d, side, max(near - 0.2, back + y), np.degrees(-q) + rng.uniform(-18, 18), x))
+            d += step * rng.uniform(0.35, 1.65)
+    return has_room(land, np.concatenate(out))
+
+
+def watchers(land, names, stretches):
+    """Who watches from behind a wall or fence, in loose groups: from, to, side, how far behind the wall from and to, and how many."""
+    rng, out = land.rng, []
+    for begin, end, side, near, far, count in stretches:
+        taken = []
+        middles = rng.uniform(begin, end, max(1, count // 5))
+        while len(taken) < count:
+            # Most stand with others, and some alone.
+            d = rng.choice(middles) + rng.normal(0, 1.6) if rng.random() < 0.8 else rng.uniform(begin, end)
+            back = near + (far - near) * rng.random() ** 1.6
+            if begin <= d <= end and all((d - x) ** 2 + (back - y) ** 2 > 0.36 for x, y in taken):
+                taken.append((d, back))
+        out += [stand(land, names[int(rng.integers(len(names)))], int(d), side, back, rng.normal(0, 20), d % 1 * side) for d, back in taken]
+    return has_room(land, np.concatenate(out))
+
+
+def one_by_one(land, places):
+    """Name, distance, side, how far behind the wall, and turn."""
+    return [stand(land, *one) for one in places]

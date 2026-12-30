@@ -15,6 +15,7 @@ mod ground;
 mod harbour;
 mod images;
 mod names;
+mod parts;
 mod plots;
 mod pools;
 mod posts;
@@ -41,6 +42,7 @@ use build::Builder;
 use ground::Stations;
 pub use images::{ImageFile, MOST_BYTES, write_images};
 use math::Vec3;
+pub use parts::{Old, Part, When, leave_out};
 pub use pools::Pools;
 pub use posts::{Post, post_for};
 pub use scene::{Scene, read_scene};
@@ -64,32 +66,18 @@ pub struct Piece {
     pub casts: bool,
     /// `Draw::LEAVES` if it needs a sheet, `Draw::GLASS` if one sees through it, or 0.
     pub flags: u32,
-    /// What the quality "photo" may leave out, since a track's own files have it better: one of the `Part` numbers, or 0.
-    pub part: u8,
+    /// What its triangles are: up to which index a run of them goes, and its `Part`, or 0.
+    pub runs: Vec<(usize, u16)>,
+    /// What stands there of these parts.
+    pub old: Vec<Old>,
+    pub when: When,
     pub shape: Shape,
 }
 
-/// What `Piece::part` says. `plants.places` of the quality "photo" has a sum of all but the last.
-pub struct Part;
-
-impl Part {
-    pub const PEOPLE: u8 = 1;
-    /// Rails, and walls of concrete, also those behind tyres.
-    pub const BARRIERS: u8 = 2;
-    /// Stands, the pits, the gantry, bridges, marshals' posts and boards of brands. Not the braking boards, by which one drives,
-    /// nor the masts, whose light lies on the road at night.
-    pub const STANDS: u8 = 4;
-    pub const TYRES: u8 = 8;
-    /// Their wire and posts.
-    pub const FENCES: u8 = 16;
-    /// Besides one of the others: only there while that is left out.
-    pub const INSTEAD: u8 = 128;
-}
-
-/// Says of the pieces from this one on what they are. Where `has_people`, they are on the sheets.
-fn mark(pieces: &mut [Piece], from: usize, part: u8, has_people: bool) {
-    for piece in pieces.iter_mut().skip(from).filter(|piece| piece.part == 0) {
-        piece.part = if has_people && piece.flags & Draw::LEAVES != 0 { Part::PEOPLE } else { part };
+/// Says of the pieces from this one on what they are.
+fn mark(pieces: &mut [Piece], from: usize, part: u16, has_people: bool) {
+    for piece in pieces.iter_mut().skip(from) {
+        piece.mark(part, has_people);
     }
 }
 
@@ -131,9 +119,7 @@ pub fn pieces_told(track: &Track, scene: &Scene, mut tell: impl FnMut(f64)) -> V
     sea::sea(track, scene, &mut pieces);
     let mut free = [0.0; 2];
     for chunk in stations.chunks() {
-        let from = pieces.len();
         barriers::walls(track, scene, &stations, chunk, &mut free, &mut pieces);
-        mark(&mut pieces, from, Part::BARRIERS, false);
     }
     tell(0.7);
     furniture::start(track, scene, &mut pieces);

@@ -760,7 +760,7 @@ pub fn plant(looks: &Looks, photo: &Photo, track: &NewTrack, trees: Vec<Tree>, p
     }
     let trees = trees.into_iter().map(|tree| {
         let Tree { kind, foot, turn, size, tint } = tree;
-        view::Tree { kind, foot, turn, size, tint }
+        view::Tree { kind, foot, turn, size, tint, front: None }
     });
     let mut woods = Woods { kinds: looks.kinds.clone(), trees: trees.collect(), photo: Default::default(), has_kits: photo.left_out != 0 };
     if !photo.kinds.is_empty() {

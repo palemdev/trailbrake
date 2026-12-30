@@ -11,7 +11,7 @@ use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use math::Vec3;
+use math::{Vec3, vec3};
 use tb_types::{CarInfo, Weather};
 use scenery::{ImageFile, Piece, Pools, Post, Scene, Tree, TreeShape};
 use tb_types::Images;
@@ -453,7 +453,10 @@ fn read_photo(folder: &str, file: &str, length: f64) -> Option<NewPhoto> {
         if (plants.length - length).abs() >= 0.5 {
             return Err(format!("plants.places: it is for a track of {:.1} m, and this one has {length:.1}", plants.length));
         }
-        let tree = |&photo::Plant { kind, foot, turn, size, brightness }: &photo::Plant| view::Tree { kind, foot, turn, size, tint: [brightness; 3] };
+        let tree = |&photo::Plant { kind, foot, turn, size, brightness, is_flat }: &photo::Plant| {
+            let front = is_flat.then(|| vec3(turn.sin(), -turn.cos(), 0.0));
+            view::Tree { kind, foot, turn, size, tint: [brightness; 3], front }
+        };
         Ok(NewPhoto { sheets, shapes, trees: plants.plants.iter().map(tree).collect(), are_all: plants.are_all, has_scans: plants.has_scans, map: plants.map, glazed: plants.glazed, left_out: plants.left_out | if plants.has_scans { scenery::Part::PLAIN } else { 0 }, length })
     };
     all().map_err(|error: String| complain(&format!("nothing for the best quality from {folder}/{error}"))).ok()

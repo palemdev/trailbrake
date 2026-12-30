@@ -235,7 +235,7 @@ class Slopes(Solids):
         both[top:bottom, left:right, :3] *= solid[..., None]
         left, top, right, bottom = LEAVES["bark"]
         both[top:bottom, left:right] = (*np.array(k.colour("bark")) * 0.2, 1)
-        self.put_sheet(self.leaf, both, 1.15)
+        self.put_sheet(self.leaf, both, 1.0)
         # So that the average of what isn't cut away has the colour that all keep to.
         self.tint = {}
         for word, colour in (("oak", "oak"), ("birch", "birch"), ("bramble", "shrub"), ("fern", "fern")):
@@ -243,7 +243,7 @@ class Slopes(Solids):
             some = some[some[:, 3] > 0.5]
             self.tint[word] = np.array(k.colour(colour)) * 0.2 / (some[:, :3] / some[:, 3:]).mean(0)
         self.tint["bramble"] = self.tint["bramble"] * 0.62
-        self.tint["oak"] = self.tint["oak"] * 0.90
+        self.tint["oak"] = self.tint["oak"] * (0.86, 0.79, 1.0)
         say("tints", {word: np.round(tint, 2).tolist() for word, tint in self.tint.items()})
 
     def put_sheet(self, number, both, fuller):
@@ -365,7 +365,7 @@ class Slopes(Solids):
         picked = [picked[i % len(picked)] for i in range(count)]
         at = tree.nodes[picked]
         ways = unit(at - tree.nodes[[tree.parent[i] for i in picked]])
-        at = at + rng.normal(0, 0.30 if word == "oak" else 0.20, at.shape) - ways * 0.35 * size
+        at = at + rng.normal(0, 0.42 if word == "oak" else 0.22, at.shape) - ways * 0.35 * size
         hangs = word == "birch"
         for p, way in zip(at, ways):
             way = unit(way + rng.normal(0, 0.55, 3) + ((0, 0, -1.7) if hangs else (0, 0, -0.10)))
@@ -392,7 +392,10 @@ class Slopes(Solids):
         for view, (l, t, r, b) in enumerate(rects):
             turn = view * np.pi / 2
             seen = self.k.shot(camera, (100 * np.sin(turn), -100 * np.cos(turn), tall / 2), (np.pi / 2, 0, turn), max(tall, 2 * half), 2 * (r - l), 2 * (b - t))
-            self.far[t:b, l:r] = seen.reshape(b - t, 2, r - l, 2, 4).mean((1, 3))
+            seen = seen.reshape(b - t, 2, r - l, 2, 4).mean((1, 3))
+            # Crisp, or else what is half covered makes round heaps of leaves.
+            solid = np.clip((seen[..., 3:] - 0.5) * 1.8 + 0.42, 0, 1)
+            self.far[t:b, l:r] = np.where(seen[..., 3:] > 0.02, seen / np.maximum(seen[..., 3:], 0.02), 0) * solid
             self.far[t, l:r] = 0
             self.far[t:b, [l, r - 1]] = 0
             across = np.array([[1.0, 0, 0], [0, 1.0, 0]][view])
@@ -431,7 +434,7 @@ class Slopes(Solids):
             spare.append(self.tube(line, np.linspace(0.07, 0.015, 6), 4, self.bark, np.array(k.colour("bark")) * 1.25, 0.85))
         near = self.wood(tree, 46, 0.016, 8, sees) + spare + self.crown(tree, clouds, word, cards[0], size, light)
         middle = self.wood(tree, 12, 0.05, 4, sees) + spare + self.crown(tree, clouds, word, int(cards[1] * 1.35), size * 1.45, light)
-        full = self.wood(tree, 80, 0.013, 6, sees) + spare + self.crown(tree, clouds, word, cards[0] * 2, size * 0.86, light)
+        full = self.wood(tree, 80, 0.013, 6, sees) + spare + self.crown(tree, clouds, word, int(cards[0] * 1.25), size * 0.86, light)
         return self.done(name, near, middle, full)
 
     def birch(self, name, seed, stems, tall, wide, foot, cards):
@@ -652,5 +655,5 @@ def make(k):
             three.append(together(there))
         kinds["edge_" + letter] = three
         say("edge_" + letter, "triangles", [len(t) for _, t in three])
-    s.put_sheet(s.afar, s.far, 1.1)
+    s.put_sheet(s.afar, s.far, 1.0)
     return kinds

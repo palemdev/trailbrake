@@ -49,8 +49,9 @@ def place(land):
     free = lambda xy, far=3: (seen[land.cell_of(xy)] > far) & (built[land.cell_of(xy)] > 3) & ~land.taken[land.cell_of(xy)]
     old = land.trees[:, 1:3]
     old = old[~land.ridge[land.cell_of(old)]]
-    old = old[free(old, 4)] + rng.uniform(-1.2, 1.2, (int(free(old, 4).sum()), 2))
+    old = old[free(old, 4)] + rng.normal(0, 2.4, (int(free(old, 4).sum()), 2))
     at = land.at[land.cell_of(old)]
+    old, at = old[free(old, 4)], at[free(old, 4)]
     conifers = (at >= CONIFERS[0]) & (at < CONIFERS[1])
 
     # Stands of one kind, mixed where they meet. Whoever has too little room goes, or is a slender one.

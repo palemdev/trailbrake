@@ -62,9 +62,9 @@ class Fields(Solids):
         seen, solid = seen[::step, ::step, :3], solid[::step, ::step, :1]
         out = np.zeros((HALF, HALF, 4), np.float32)
         plants = [(70, 260), (370, 510), (590, 745), (820, 930)]
-        for i in range(130):
+        for i in range(72):
             left, right = plants[k.rng.integers(4)]
-            tall = int(HALF * k.rng.uniform(0.74, 0.97))
+            tall = int(HALF * k.rng.uniform(0.60, 0.97))
             wide = max(8, int((right - left) * tall / 960 * 0.75))
             y = np.linspace(60 / 1024, 0.93, tall) * 1023
             x = np.linspace(left, right, wide)
@@ -72,7 +72,7 @@ class Fields(Solids):
                 x = x[::-1]
             at = np.ix_(y.astype(int), x.astype(int))
             a, c = solid[at], light(seen[at]).mean(-1, keepdims=True)
-            c = coded(c * np.array([1.25, 0.96, 0.50]) * k.rng.uniform(0.75, 1.25) * (0.55 + 0.45 * i / 130))
+            c = coded(c * np.array([1.25, 0.96, 0.50]) * k.rng.uniform(0.50, 1.45) * (0.35 + 0.65 * i / 72) * np.linspace(1.25, 0.45, tall)[:, None, None])
             x0 = k.rng.integers(-wide // 2, HALF - wide // 2)
             a0, a1 = max(0, x0), min(HALF, x0 + wide)
             part = out[HALF - tall :, a0:a1]

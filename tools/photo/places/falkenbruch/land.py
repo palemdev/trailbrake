@@ -3,6 +3,8 @@ import numpy as np
 
 # Its kits have no shared surfaces, so their sheets begin right after the ground's. See FORMATS.md.
 SURFACES = False
+# As the owner approved it. The exact ones would move some plants.
+EXACT_WALLS = False
 
 
 def plan(land):

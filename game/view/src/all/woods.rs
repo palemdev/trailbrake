@@ -1,7 +1,7 @@
 //! Which trees a picture shows, and in which of their shapes. From one distance to the next, one shape fades into the
 //! other, so that no tree jumps.
 
-use math::{Mat3, Mat4, Quat, UP, Vec3, clamp, vec3};
+use math::{Mat3, Quat, UP, Vec3, clamp, vec3};
 use tb_types::{Draw, Light, Mesh, Quality};
 
 use super::screens::{Views, NOWHERE};
@@ -69,10 +69,37 @@ pub struct Woods {
     pub has_kits: bool,
 }
 
+/// A tree with all that doesn't change from one image to the next. A track has up to a hundred thousand of them, so none of it is
+/// worked out anew.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Grown {
+    tree: Tree,
+    height: f64,
+    /// Of a ball round its middle.
+    radius: f64,
+    /// As `Draw::transform` has them.
+    axes: [[f32; 4]; 3],
+}
+
+impl Grown {
+    pub(super) fn of(kinds: &[Kind], tree: &Tree) -> Grown {
+        let (height, reach) = kinds.get(tree.kind).map_or((0.0, 0.0), |kind| (kind.height * tree.size, kind.reach * tree.size));
+        let axes = Mat3::of(Quat::about(UP, tree.turn), vec3(tree.size, tree.size, tree.size));
+        let axes = [axes.x, axes.y, axes.z].map(|axis| [axis.x as f32, axis.y as f32, axis.z as f32, 0.0]);
+        Grown { tree: *tree, height, radius: (0.25 * height * height + reach * reach).sqrt(), axes }
+    }
+
+    /// `place` is that of its foot from the camera.
+    fn transform(&self, place: Vec3) -> [f32; 16] {
+        let [x, y, z] = self.axes;
+        [x[0], x[1], x[2], x[3], y[0], y[1], y[2], y[3], z[0], z[1], z[2], z[3], place.x as f32, place.y as f32, place.z as f32, 1.0]
+    }
+}
+
 /// Many trees, in squares of the land, so that whole squares can be left out at once.
 #[derive(Clone, Debug, Default)]
 pub struct Groves {
-    trees: Vec<Tree>,
+    trees: Vec<Grown>,
     squares: Vec<Square>,
 }
 
@@ -115,6 +142,7 @@ impl Groves {
         if last.is_some() {
             squares.push(Square::of(kinds, &trees, from, trees.len()));
         }
+        let trees = trees.iter().map(|tree| Grown::of(kinds, tree)).collect();
         Groves { trees, squares }
     }
 }
@@ -263,7 +291,7 @@ fn is_behind(tree: &Tree, place: Vec3, views: &Views) -> bool {
 
 /// A tree that is in the picture or in a shadow map.
 struct Shown<'a> {
-    tree: &'a Tree,
+    grown: &'a Grown,
     kind: &'a Kind,
     /// Of its foot, from the camera.
     place: Vec3,
@@ -274,11 +302,12 @@ struct Shown<'a> {
     faded: f64,
 }
 
-/// Those that the cameras see, and those that throw a shadow on what they see. In a mirror there are no `shadows`, since
+/// Those that the cameras see, and those that throw a shadow on what they see. `usual` are the `Woods::trees`. In a mirror there are no `shadows`, since
 /// those are thrown already.
 pub(super) fn draws(
     draws: &mut Vec<Draw>,
     woods: &Woods,
+    usual: &[Grown],
     quality: Quality,
     views: &Views,
     shadows: Option<&Shadows>,
@@ -294,7 +323,8 @@ pub(super) fn draws(
     // The lowest quality has no middle map, and its smallest one is quickly filled.
     let is_low = quality != Quality::Low && shadows.is_some_and(Shadows::is_low);
     let mut shown: Vec<Shown> = Vec::new();
-    let mut trees: Vec<&Tree> = Vec::new();
+    // Each with whether any of them may throw a shadow on what is seen.
+    let mut groups: Vec<(&[Grown], bool)> = Vec::new();
     if quality == Quality::Photo && !woods.photo.trees.is_empty() {
         for square in &woods.photo.squares {
             let place = square.middle - views.eye.position;
@@ -307,31 +337,27 @@ pub(super) fn draws(
             }
             let has_shadow = !square.is_inside && !square.is_flat && shadows.is_some_and(|shadows| shadows.flags(square.middle, square.radius) != 0);
             if has_shadow || views.hidden(place, square.radius) != NOWHERE {
-                trees.extend(woods.photo.trees.get(square.from..square.to).unwrap_or(&[]));
+                groups.push((woods.photo.trees.get(square.from..square.to).unwrap_or(&[]), has_shadow));
             }
         }
     } else {
-        trees.extend(&woods.trees);
+        groups.push((usual, true));
     }
-    for tree in trees {
+    for (grown, has_shadow) in groups.iter().flat_map(|&(trees, has_shadow)| trees.iter().map(move |tree| (tree, has_shadow))) {
+        let &Grown { ref tree, height, radius, .. } = grown;
         let Some(kind) = woods.kinds.get(tree.kind) else { continue };
         if kind.is_low() && !detail.has_undergrowth {
             continue;
         }
-        let (height, reach) = (kind.height * tree.size, kind.reach * tree.size);
         let place = tree.foot - views.eye.position;
         if is_behind(tree, place, views) {
             continue;
         }
         let middle = place + UP * (0.5 * height);
-        let radius = (0.25 * height * height + reach * reach).sqrt();
         let mut maps = match shadows {
-            Some(shadows) if tree.front.is_none() => shadows.flags(tree.foot + UP * (0.5 * height), radius),
+            Some(shadows) if has_shadow && tree.front.is_none() && !(detail.is_photo && kind.is_lawn()) => shadows.flags(tree.foot + UP * (0.5 * height), radius),
             _ => 0,
         };
-        if quality == Quality::Photo && kind.is_lawn() {
-            maps = 0;
-        }
         if is_low {
             maps &= !SMALL;
         }
@@ -343,14 +369,14 @@ pub(super) fn draws(
         if kind.is_inside() {
             let faded = 1.0 - clamp((-place.z - ABOVE[0]) / (ABOVE[1] - ABOVE[0]), 0.0, 1.0);
             if hidden != NOWHERE && faded < 1.0 {
-                shown.push(Shown { tree, kind, place, distance, flags: hidden, shape: DISTANCES - 1, faded });
+                shown.push(Shown { grown, kind, place, distance, flags: hidden, shape: DISTANCES - 1, faded });
             }
             continue;
         }
         let least = if detail.is_photo && kind.is_low() { LEAST_LOW } else { 0.1 }.max(kind.least);
         let heights = distance / height.max(least);
         let mut add = |flags: u32, shape: usize, faded: f64| {
-            shown.push(Shown { tree, kind, place, distance, flags, shape, faded });
+            shown.push(Shown { grown, kind, place, distance, flags, shape, faded });
         };
         if zoom < LONG_LENS && !views.is_measured && maps != 0 {
             // Far off through a long lens, more than a thousand trees throw shadows around the car, so simple ones have to
@@ -389,23 +415,21 @@ pub(super) fn draws(
     let is_unseen = |flags: u32| flags & NOWHERE == NOWHERE;
     // The nearest ones come first, since they hide the others. Those that aren't seen come last, since they would break
     // up the rows of equal draws, which the backend draws at once.
-    // Only their keys are moved about, which is much less than the entries.
-    let mut order: Vec<(bool, f64, usize)> = shown.iter().enumerate().map(|(i, one)| (is_unseen(one.flags), one.distance, i)).collect();
-    order.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    // Only their keys are moved about, which is much less than the entries. A distance is never below 0, so its bits have its order.
+    const UNSEEN: u64 = 1 << 63;
+    let mut order: Vec<(u64, usize)> = shown.iter().enumerate().map(|(i, one)| (one.distance.to_bits() | if is_unseen(one.flags) { UNSEEN } else { 0 }, i)).collect();
+    order.sort_unstable();
+    // What is drawn at once gets one number: whether it is among the nearest, then its shape and then its kind.
+    let kinds = woods.kinds.len();
+    let mut parts: Vec<Part> = Vec::new();
     // Each is two at most, while one shape fades into the next.
-    draws.reserve(2 * shown.len());
-    let mut lists: Vec<Vec<Draw>> = vec![Vec::new(); woods.kinds.len() * DISTANCES];
-    for (number, &Shown { tree, kind, place, flags, shape, faded, .. }) in order.iter().filter_map(|&(.., i)| shown.get(i)).enumerate() {
-        if number == FIRST || number == SECOND {
-            finish(&mut lists, draws);
-        }
-        let axes = Mat3::of(Quat::about(UP, tree.turn), vec3(tree.size, tree.size, tree.size));
-        let transform = Mat4::of(&axes, place).to_f32();
-        let [red, green, blue] = tree.tint;
+    parts.reserve(2 * shown.len());
+    for (number, one) in order.iter().filter_map(|&(_, i)| shown.get(i)).enumerate() {
+        let &Shown { kind, flags, shape, faded, .. } = one;
+        let row = if number < FIRST { 0 } else if number < SECOND { 1 } else { 2 };
         let mut add = |shape: usize, solid: f64, flags: u32| {
             if let Some(mesh) = kind.meshes[shape] {
-                let tint = [red as f32, green as f32, blue as f32, solid as f32];
-                lists[tree.kind * DISTANCES + shape].push(Draw { flags: flags | Draw::LEAVES, ..Draw::new(mesh, transform, tint) });
+                parts.push(Part { slot: (row * DISTANCES + shape) * kinds + one.grown.tree.kind, one, mesh, solid: solid as f32, flags });
             }
         };
         if shape + 1 < DISTANCES && kind.meshes[shape + 1].is_none() {
@@ -423,7 +447,46 @@ pub(super) fn draws(
             add(shape + 1, (2.0 * faded).min(1.0), flags & NOWHERE);
         }
     }
-    finish(&mut lists, draws);
+    draws.reserve(parts.len());
+    draws.extend(in_slots(&parts, 3 * DISTANCES * kinds).iter().filter_map(|&i| parts.get(i)).map(|part| {
+        let [red, green, blue] = part.one.grown.tree.tint;
+        let tint = [red as f32, green as f32, blue as f32, part.solid];
+        Draw { flags: part.flags | Draw::LEAVES, ..Draw::new(part.mesh, part.one.grown.transform(part.one.place), tint) }
+    }));
+}
+
+/// One shape of a tree, before it is a `Draw`, which is large.
+struct Part<'a> {
+    slot: usize,
+    one: &'a Shown<'a>,
+    mesh: Mesh,
+    solid: f32,
+    flags: u32,
+}
+
+/// The numbers of the `parts` from the first of so many slots to the last, and in each slot in their order here.
+fn in_slots(parts: &[Part], slots: usize) -> Vec<usize> {
+    let mut next = vec![0; slots + 1];
+    for part in parts {
+        if let Some(count) = next.get_mut(part.slot + 1) {
+            *count += 1;
+        }
+    }
+    let mut sum = 0;
+    for count in &mut next {
+        sum += *count;
+        *count = sum;
+    }
+    let mut sorted = vec![0; parts.len()];
+    for (i, part) in parts.iter().enumerate() {
+        if let Some(at) = next.get_mut(part.slot) {
+            if let Some(place) = sorted.get_mut(*at) {
+                *place = i;
+            }
+            *at += 1;
+        }
+    }
+    sorted
 }
 
 /// Gives the middle map flat shapes for all but `FINE` trees of each strip.
@@ -434,7 +497,7 @@ fn flatten(shown: &mut Vec<Shown>, sun: Vec3) {
     for (i, one) in shown.iter().enumerate() {
         if one.flags & map != 0 && one.kind.meshes[flat].is_some() {
             // In the world, so that no tree changes its shadow because the camera moves.
-            let foot = one.tree.foot;
+            let foot = one.grown.tree.foot;
             let across = foot.x * level.y - foot.y * level.x;
             near.push(((across / STRIP).floor(), foot.dot(level), i));
         }
@@ -452,13 +515,4 @@ fn flatten(shown: &mut Vec<Shown>, sun: Vec3) {
         }
     }
     shown.retain(|one| one.flags != NOWHERE);
-}
-
-/// Empties the `lists`, which are those of each kind's shapes, with the nearest shapes first.
-fn finish(lists: &mut [Vec<Draw>], draws: &mut Vec<Draw>) {
-    for shape in 0..DISTANCES {
-        for kind in 0..lists.len() / DISTANCES {
-            draws.append(&mut lists[kind * DISTANCES + shape]);
-        }
-    }
 }

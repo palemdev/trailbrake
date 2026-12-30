@@ -219,6 +219,8 @@ pub struct Viewer {
     landmarks: Vec<Landmark>,
     scenery: Vec<Placed>,
     woods: Woods,
+    /// Its `trees`.
+    grown: Vec<woods::Grown>,
     quality: Quality,
     /// Of the land around the scenery.
     land_height: f64,
@@ -275,6 +277,7 @@ impl Viewer {
             landmarks: landmarks::all(),
             scenery: Vec::new(),
             woods: Woods::default(),
+            grown: Vec::new(),
             quality: Quality::Medium,
             land_height: 0.0,
             has_horizon: false,
@@ -313,6 +316,7 @@ impl Viewer {
 
     /// The trees of the scenery.
     pub fn set_woods(&mut self, woods: Woods) {
+        self.grown = woods.trees.iter().map(|tree| woods::Grown::of(&woods.kinds, tree)).collect();
         self.woods = woods;
     }
 
@@ -708,7 +712,7 @@ impl Viewer {
     fn scenery_draws(&self, draws: &mut Vec<Draw>, views: &Views, shadows: Option<&Shadows>) {
         let mut shown = scenery::shown(&self.scenery, self.quality == Quality::Photo && self.woods.has_kits, self.quality, views, shadows);
         draws.append(&mut shown.upright);
-        woods::draws(draws, &self.woods, self.quality, views, shadows);
+        woods::draws(draws, &self.woods, &self.grown, self.quality, views, shadows);
         draws.append(&mut shown.ground);
         draws.append(&mut shown.see_through);
     }

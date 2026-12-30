@@ -45,45 +45,46 @@ def look_of(name, paint, style, chance):
 
 def place(land):
     old, houses = land.old("windows"), land.old("houses")
-    style = dict(zip(houses.house.tolist(), houses.kind.tolist()))
+    style = dict(zip(houses["house"].tolist(), houses["kind"].tolist()))
     rows = []
 
     def put(name, foot, turn, size=1.0, bright=(0.95, 1.05)):
         rows.append((land.kind("windows/" + name), *foot, turn, size, land.rng.uniform(*bright), 0))
 
     columns, unknown = {}, 0
-    for one in old:
-        out = np.array([*one.out, 0.0])
+    for kind, at, look, turn, size, colour, house, side in zip(*(old[name] for name in ("kind", "foot", "out", "turn", "size", "colour", "house", "side"))):
+        out = np.array([*look, 0.0])
         # On the wall's face, not at the front of the old one.
-        foot, (wide, high, deep) = one.foot - out * one.size[2], one.size
-        chance = np.modf(abs(np.sin(one.house * 12.9898 + 4.1)) * 43758.5453)[0]
-        paint = paint_of(one.colour)
-        if one.kind == "window" and (wide > 2.6 or high < 0.85):
+        wide, high, deep = size
+        foot = at - out * deep
+        chance = np.modf(abs(np.sin(house * 12.9898 + 4.1)) * 43758.5453)[0]
+        paint = paint_of(colour)
+        if kind == "window" and (wide > 2.6 or high < 0.85):
             # A strip of glass, or a wall of it between two piers.
-            kind, tall = ("band", 0.70) if high < 1.1 else ("bay", 1.50)
+            name, tall = ("band", 0.70) if high < 1.1 else ("bay", 1.50)
             up = max(1, round(high / tall)) if high > 2 else 1
-            size = high / up / tall
-            count = max(1, round(wide / (STRIP * size)))
+            much = high / up / tall
+            count = max(1, round(wide / (STRIP * much)))
             along = np.array([-out[1], out[0], 0.0])
             for i in range(count):
                 for j in range(up):
-                    put(f"{kind}_iron_1_a", foot + along * ((i + 0.5) / count - 0.5) * wide + (0, 0, j * high / up), one.turn, size)
-        elif one.kind == "window":
-            name, size = size_of(wide, high)
-            look = look_of(name, paint, style.get(int(one.house)), chance)
+                    put(f"{name}_iron_1_a", foot + along * ((i + 0.5) / count - 0.5) * wide + (0, 0, j * high / up), turn, much)
+        elif kind == "window":
+            name, much = size_of(wide, high)
+            dressed = look_of(name, paint, style.get(int(house)), chance)
             across = float(foot[:2] @ (-out[1], out[0]))
-            columns.setdefault((int(one.house), int(one.side), name, look, round(across / 0.2), round(size, 2)), []).append((foot, float(one.turn)))
-        elif one.kind == "door":
+            columns.setdefault((int(house), int(side), name, dressed, round(across / 0.2), round(much, 2)), []).append((foot, float(turn)))
+        elif kind == "door":
             if wide > 1.3:
-                put("portal_green" if paint in ("green", "blue") else "portal_brown", foot, one.turn, wide / 1.60)
+                put("portal_green" if paint in ("green", "blue") else "portal_brown", foot, turn, wide / 1.60)
             else:
                 some = DOORS[paint or "brown"]
-                put(some[int(chance * len(some))], foot, one.turn, high / 2.07)
-        elif one.kind == "gate" and wide > 2.4:
-            put("hall_blue" if chance < 0.5 else "hall_grey", foot, one.turn, wide / 4.60)
-        elif one.kind == "gate":
-            put(f"gate_{paint or 'brown'}", foot, one.turn, high / 2.00)
-        elif one.kind != "window box":
+                put(some[int(chance * len(some))], foot, turn, high / 2.07)
+        elif kind == "gate" and wide > 2.4:
+            put("hall_blue" if chance < 0.5 else "hall_grey", foot, turn, wide / 4.60)
+        elif kind == "gate":
+            put(f"gate_{paint or 'brown'}", foot, turn, high / 2.00)
+        elif kind != "window box":
             unknown += 1
     if unknown:
         print(f"windows: {unknown} old ones of a kind that isn't known here")

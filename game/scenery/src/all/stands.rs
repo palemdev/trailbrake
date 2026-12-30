@@ -276,7 +276,7 @@ fn pits(site: &Site, stand: &Stand, floors: usize, name: &str, pieces: &mut Vec<
         if i % 2 == 0 {
             let middle = to;
             let corners = site.corners(middle - 1.12, middle + 1.12, (-0.04, FLOOR - 0.63), 0.56, 0.0);
-            names::show(i / 2, name, corners, 1.0, 1.0, &mut people);
+            people.as_part(super::Part::STANDS, |people| names::show(i / 2, name, corners, 1.0, 1.0, people));
         }
         for floor in 1..floors {
             let low = FLOOR * floor as f64;

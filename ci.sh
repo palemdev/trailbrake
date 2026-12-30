@@ -72,6 +72,8 @@ step() {
             sim/timing/clock/for_stock.py --check
             # Whether the game cuts the letters of a track's name where they are on the sheet.
             python3 assets/beside/beside.py --check
+            # That the shader and the names for whoever builds shapes go by the list of the photo's surfaces.
+            backend/shaders/scans.py --check
             # That the shaders of the demo in a browser, which are made from the game's, still compile.
             backend/web/shaders.py --check
             # That the comparison of pictures in game/check.sh notices small changes.

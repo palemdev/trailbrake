@@ -1,16 +1,17 @@
 // The ground of the quality "photo", for surface.glsl: worn, dirty and of more than one colour. tools/photo/ground.py makes the first
 // sheets of `plants`, which this looks at.
 
-const uint WORN_SHEETS = 8u, FLOOR_SHEET = 9u, GROUND_SHEETS = 12u;
-// How much of the lap each of the eight shows, in m: the road's stretch of them goes round the Falkenbruchring eleven times.
-const float WORN_LONG = 49.728;
+const uint WORN_SHEETS = 8u, FLOOR_SHEET = 9u;
 const float WORN_ACROSS = 20.0;
 
 // What has happened to the road here. Red: marks of tyres. Green: how light it is, with 0.5 as it was. Blue: seams and cracks.
-// Alpha: dust.
+// Alpha: dust. `frame.inside.z` is how many m each of the eight shows, so that they fit into the lap a whole number of times.
 vec4 worn(vec2 on, vec2 right, vec2 below) {
-    float along = on.x / WORN_LONG;
-    vec2 scale = vec2(1.0 / WORN_LONG, -1.0 / WORN_ACROSS);
+    if (frame.inside.z <= 0.0) {
+        return vec4(0.0, 0.5, 0.0, 0.0);
+    }
+    float along = on.x / frame.inside.z;
+    vec2 scale = vec2(1.0 / frame.inside.z, -1.0 / WORN_ACROSS);
     return textureGrad(plants, vec3(fract(along), clamp(0.5 - on.y / WORN_ACROSS, 0.002, 0.998), float(uint(max(along, 0.0)) % WORN_SHEETS)), right * scale, below * scale);
 }
 
@@ -39,7 +40,8 @@ void grow(vec3 at, vec3 to_right, vec3 to_below, float pixel, float open, inout 
     colour *= 1.0 + 0.45 * grain(at.xy, 1.0 / 2.0, pixel) + 0.55 * grain(at.yx, 1.0 / 4.0, pixel);
     float shade = smoothstep(0.88, 0.62, open + 0.25 * grain(at.xy, 2.0, pixel));
     if (shade > 0.0) {
-        vec3 floor_there = textureGrad(plants, vec3(at.xy / 2.3, FLOOR_SHEET), to_right.xy / 2.3, to_below.xy / 2.3).rgb / AS_IT_IS;
+        vec3 floor_there = frame.inside.z <= 0.0 ? vec3(1.0)
+            : textureGrad(plants, vec3(at.xy / 2.3, FLOOR_SHEET), to_right.xy / 2.3, to_below.xy / 2.3).rgb / AS_IT_IS;
         colour = mix(colour, vec3(0.105, 0.075, 0.042) * floor_there, shade);
     }
 }

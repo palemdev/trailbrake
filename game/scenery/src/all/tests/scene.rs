@@ -224,13 +224,33 @@ fn a_shore_cuts_through_triangles() {
     }
 }
 
+/// Kits make the beach beside the huts, on the left from 2750 to 2955 m, and the quay's edge goes only there.
+#[test]
+fn the_quay_goes_with_the_beach() {
+    let track = parse_track(include_str!("moewenkai.track")).unwrap();
+    let scene = read_scene(include_str!("moewenkai.scene"), track.info().length).unwrap();
+    let mut pieces = Vec::new();
+    sea::sea(&track.parts(), &scene, &mut pieces);
+    let mut count = 0;
+    for piece in &pieces {
+        for (corners, _) in piece.shape.indices.chunks_exact(3).zip(piece.parts()).filter(|(_, part)| *part == Part::HUTS) {
+            let [x, y, z] = piece.shape.vertices[corners[0] as usize].position.map(|part| part as f64);
+            let at = track.place(piece.origin + vec3(x, y, z), &mut Segment::UNKNOWN.clone()).unwrap();
+            assert!(at.offset > 0.0 && (2715.0..2990.0).contains(&at.distance), "{at:?}");
+            count += 1;
+        }
+    }
+    // Four of the edge each 12 m. This shore happens to have no bollards: each would be right between two pieces of its edge.
+    assert!((60..90).contains(&count), "{count}");
+}
+
 /// Houses stand behind the walls of whichever road is near, on land, and with some room.
 #[test]
 fn houses_stand_clear_of_roads_and_the_sea() {
     let track = parse_track(include_str!("moewenkai.track")).unwrap();
     let mut scene = read_scene(include_str!("moewenkai.scene"), track.info().length).unwrap();
     let mut pieces = Vec::new();
-    town::houses(&track.parts(), &scene, &mut pieces);
+    town::houses(&track.parts(), &scene, true, &mut pieces);
     harbour::lamps(&track.parts(), &scene, &mut pieces);
     let mut count = 0;
     for piece in &pieces {
@@ -277,20 +297,39 @@ fn houses_stand_clear_of_roads_and_the_sea() {
     let oaks = country::chapel_trees(&track.parts(), &scene, &Terraces::new(&track.parts(), &scene), &plots);
     assert!(!oaks.is_empty() && oaks.iter().all(|oak| plots::is_free(&plots, oak.foot.x, oak.foot.y, 0.5 * crate::all::trees::reach(oak))));
     // Without room for it, a landmark or the cathedral would be left out, and nobody told.
+    let mut windows = Vec::new();
     for landmark in std::mem::take(&mut scene.landmarks) {
         scene.landmarks = vec![landmark];
         let mut built = Vec::new();
         harbour::landmarks(&track.parts(), &scene, &mut built);
         assert!(!built.is_empty());
+        // A kit's window hangs before the glass whose place it takes, and looks away from the building.
+        for (piece, old) in built.iter().flat_map(|piece| piece.old.iter().filter(|old| old.part == Part::WINDOWS).map(move |old| (piece, old))) {
+            let middle = old.foot + math::UP * (0.5 * old.size[1]);
+            let is_there = piece.shape.indices.chunks_exact(3).zip(piece.parts()).filter(|(_, part)| *part == Part::WINDOWS).any(|(corners, _)| {
+                let [a, b, c] = [0, 1, 2].map(|i| piece.shape.vertices[corners[i] as usize].position.map(|part| part as f64));
+                let way = piece.origin + vec3(a[0] + b[0] + c[0], a[1] + b[1] + c[1], a[2] + b[2] + c[2]) * (1.0 / 3.0) - middle;
+                way.length() < 0.5 * old.size[0].max(old.size[1])
+            });
+            assert!(is_there && old.building != "" && old.house.is_some_and(|(number, _)| number >= LANDMARKS), "{old:?}");
+            windows.push((old.building, old.house.map_or(0, |(_, side)| side)));
+        }
         // Nor may a large one reach into a road, or one on land into the sea.
         for spot in harbour::plots(&track.parts(), &scene).iter().flat_map(|plot| plot.spots()) {
             let is_clear = crate::all::trees::has_room_for_house(&track.parts(), spot.x, spot.y, 1.0) && sea::inland(&scene.shores, spot.x, spot.y) > 0.5;
             assert!(is_clear, "{:?} at {spot:?}", scene.landmarks);
         }
     }
+    for (building, least) in [("lighthouse", 4), ("castle", 40), ("town hall", 60), ("customs house", 60), ("hotel", 200), ("silos", 60), ("pier", 20), ("tower", 24)] {
+        let mine = windows.iter().filter(|one| one.0 == building).count();
+        assert!(mine >= least, "{mine} windows of the {building}");
+    }
     let mut chapels = Vec::new();
     country::chapels(&track.parts(), &scene, &mut chapels);
     assert!(chapels.len() >= scene.chapels.len());
+    // Its windows go with a kit for windows, and with one for all of it.
+    let arches = chapels.iter().flat_map(|piece| piece.parts()).filter(|part| *part == Part::CHAPEL | Part::WINDOWS).count();
+    assert!(arches > 0 && chapels.iter().flat_map(|piece| &piece.old).filter(|old| old.kind == "arch").count() == 10);
 }
 
 /// They end before the houses that stand back to back with the road's own, so none is beside them, only at the end.
@@ -499,4 +538,20 @@ fn boards_stand_side_by_side_also_in_a_bend() {
         // The picture, and what holds it.
         assert!(pieces.len() == 2 && pieces.iter().any(|piece| piece.flags & Draw::LEAVES != 0 && piece.shape.vertices.len() == 4));
     }
+}
+
+/// A house right behind another one isn't seen, and one that looks over it is.
+#[test]
+fn a_house_hides_what_is_behind_it() {
+    let track = oval();
+    let line = &track.parts().lay.line;
+    let frame = line.frame_at(100.0);
+    // Outside of the oval, which turns to the left, so that all of the road is in front.
+    let out = vec3(-frame.ahead_y, frame.ahead_x, 0.0);
+    let along = vec3(frame.ahead_x, frame.ahead_y, 0.0);
+    let at = |away: f64| vec3(frame.x, frame.y, frame.height) - out * away;
+    let block = |away: f64, long: f64| sight::Block { middle: at(away), sides: [along * long, out * 5.0], top: frame.height + 10.0 };
+    let sight = sight::Sight::new(line, vec![block(20.0, 2000.0), block(40.0, 5.0)]);
+    let sees = |own: usize, away: f64, high: f64| sight.sees(own, at(away), along * 5.0, out, high);
+    assert!(sees(0, 15.0, 10.0) && !sees(1, 35.0, 10.0) && sees(1, 35.0, 60.0));
 }

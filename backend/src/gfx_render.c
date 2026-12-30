@@ -93,6 +93,10 @@ static void block_fill(TbContext *context, TbView view, const TbLight *light, co
     block.pool_place[3] = light->stars;
     block.inside[0] = light->inside;
     block.inside[1] = has_photographed_sky(light) ? 1.0f : 0.0f;
+    const bool has_plants = tb_gfx.images[TB_IMAGES_PLANTS].handle != VK_NULL_HANDLE;
+    block.inside[2] = has_plants ? light->wear : 0.0f;
+    copy_colour(block.place, light->place);
+    block.place[3] = has_plants ? light->scans : 0.0f;
     memcpy(block.rain, light->rain, sizeof block.rain);
     memcpy(block.maps, light->maps, sizeof block.maps);
     memcpy(block.cars, light->cars, sizeof block.cars);

@@ -1,0 +1,12 @@
+# Where the scans of kits/fields.py and of the fields' ground are from: file in SCANS, address, SHA-256. Looked at on 2026-12-30.
+# Poly Haven, small letters: CC0. https://polyhaven.com/license says: "You can use our assets for any purpose, including
+# commercial work". ambientCG, capitals: CC0 1.0, https://docs.ambientcg.com/license/.
+Foliage002/Foliage002_2K-JPG_Color.jpg https://ambientcg.com/get?file=Foliage002_2K-JPG.zip b2baa9898098d61662591f090fabfa187541b026fc5b417a6a015e5c8d026010
+Foliage002/Foliage002_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=Foliage002_2K-JPG.zip 5281dab8bedc4fc63ed0715c9e29609adf5f0314d9cd7786303a9e1258f21053
+farm_soil/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/farm_soil/farm_soil_diff_2k.jpg c86b4e3e86218fb06efb69691a7fe25a61dab82fb0967542b33fbd5cacc5ddc0
+farm_soil/Displacement.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/farm_soil/farm_soil_disp_2k.jpg f277195afc454eeecdcd9da51486defdc7a6021828dee0a8ee430c456c1701b6
+sparse_grass/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sparse_grass/sparse_grass_diff_2k.jpg 3b655de96161164bf2324e136b3409ad8417c9f94750bc008e9c93ee507c2fac
+sparse_grass/Displacement.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/sparse_grass/sparse_grass_disp_2k.jpg 84301f04bb98bb87a2101bd6923142d17d070a97227f01c55aa3a383ec823297
+withered_grass/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_diff_2k.jpg 0cf0fca68cbf4277199a2b9b7b3a8013357e4087247b1367f86d4a53b4fafa7e
+withered_grass/Displacement.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_disp_2k.jpg 2e9ade0a66c6d6b9990ce19ead20b155e1aed7969e4e86f8210fc7595dd2983d
+# tree_small_02 is in scans.txt.

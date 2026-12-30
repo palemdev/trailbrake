@@ -39,7 +39,7 @@ Seen in 65 pictures of today's game (864f42f) at 1920x1080: all three tracks and
 | At the wheel: a lap, and the cockpit | 0.76 and 0.77 ms | 2.3 ms | 1.5 ms |
 | RTX 2070, slowest view, touring cars | 5.03 ms (2026-12-27) | 5.5 ms | 0.5 ms |
 | Images on the graphics card | 31 MB | 60 MB | 29 MB |
-| Download | 26 to 28 MB | 50 MB, and 120 MB since 2026-12-30 with [PHOTO-TRACK.md](PHOTO-TRACK.md) | 22 MB |
+| Download | 26 to 28 MB | 50 MB, and about 280 MB since 2026-12-30 with [PHOTO-TRACKS.md](PHOTO-TRACKS.md) | 22 MB |
 
 **The slowest view is "beside the forest":** a camera beside the track with a long lens, twelve cars, and 750 trees behind them. One sees it only when watching a race, never at the wheel. Until 2026-12-29 it was a little over its limit. Section 6 says how that ended.
 

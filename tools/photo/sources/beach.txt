@@ -1,0 +1,3 @@
+# The sand of kits/beach.py: file in SCANS, address, SHA-256. From Poly Haven, which says that its scans are CC0 (https://polyhaven.com/license).
+damp_beach_sand/Diffuse.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/damp_beach_sand/damp_beach_sand_diff_2k.jpg d87190deb69254dea4722cb5a017b98f3e022185a9d67ddb53d1576e5416ddf8
+damp_beach_sand/Displacement.jpg https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/damp_beach_sand/damp_beach_sand_disp_2k.jpg 5df930cbbc00815a7b55320a034d7d486fa4f7be1801b714214327832162fb7b

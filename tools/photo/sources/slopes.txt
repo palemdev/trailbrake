@@ -1,0 +1,9 @@
+# Where the scans of kits/slopes.py are from: file in SCANS, address, SHA-256 of the file. All are CC0 1.0, from ambientCG
+# (https://docs.ambientcg.com/license/). The address gives a zip with this file in it. The bark is the shared surface.
+# Trunks, boughs, sprays, fronds, birch bark and all shapes are made by the script.
+LeafSet016/LeafSet016_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet016_2K-JPG.zip 3abc7e28cac20179f9b7b537ee1bd0c688da45d65014f77160ae64921d93e40e
+LeafSet016/LeafSet016_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet016_2K-JPG.zip 7e01401a45c612d28074535e904729a74f5c3d1a2e3acafc38666bf8c7ca8530
+LeafSet024/LeafSet024_2K-JPG_Color.jpg https://ambientcg.com/get?file=LeafSet024_2K-JPG.zip da791cef092ad05f1409e41b5cfd83fc7cfc068ffc656ef775f1b94e2d9f166d
+LeafSet024/LeafSet024_2K-JPG_Opacity.jpg https://ambientcg.com/get?file=LeafSet024_2K-JPG.zip 9b473ec80076da82e1969e3bb898f5fb18643c8c2f9afcddae6f4750b9f098b7
+TreeEnd003/TreeEnd003_1K-JPG_Color.jpg https://ambientcg.com/get?file=TreeEnd003_1K-JPG.zip 0bccbbfcc14a859da4e35b3fe9871e80698f425efc1ae64fea38a38cf78a7df0
+TreeEnd003/TreeEnd003_1K-JPG_Opacity.jpg https://ambientcg.com/get?file=TreeEnd003_1K-JPG.zip c138f67fc50fc9047cba5697791175fb345b451f228032599bc10d9f05efd22d

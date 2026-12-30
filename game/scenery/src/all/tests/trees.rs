@@ -87,6 +87,27 @@ fn plants_from_scans_have_other_sheets() {
     }
 }
 
+/// A town needs more kinds than a forest, but not any number.
+#[test]
+fn only_photo_may_have_many_kinds() {
+    let file = |version: u32, kinds: u32| {
+        // Without any corners.
+        let mut bytes = sealed(kinds, vec![0; kinds as usize * 24]);
+        bytes[4..8].copy_from_slice(&version.to_le_bytes());
+        read_trees(&bytes).map(|kinds| kinds.len())
+    };
+    assert!(file(1, 128) == Ok(128) && file(1, 129).is_err());
+    assert!(file(16, 512) == Ok(512) && file(16, 513).is_err());
+    let long = |version: u32, length: usize| {
+        let mut bytes = sealed(1, vec![0; length - 24]);
+        bytes[4..8].copy_from_slice(&version.to_le_bytes());
+        read_trees(&bytes).err()
+    };
+    let wrong = Some("its length is wrong");
+    assert!(long(1, 20_000_000) != wrong && long(1, 20_000_008) == wrong);
+    assert!(long(16, 60_000_000) != wrong && long(16, 60_000_008) == wrong);
+}
+
 /// Someone may have made the digest fit.
 #[test]
 fn nothing_wrong_in_a_file_of_trees_gets_through() {

@@ -23,9 +23,12 @@ RIDGE = (
     (1112, -1, 33, (("birch_d", 0, 0, 0.9),)),
     (1140, 1, 52, (("oak_a", 0, 0, 0.85),)),
     (1195, -1, 44, (("oak_e", 0, 0, 0.95), ("young_b", 8, -3, 1.2))),
+    (1231, -1, 57, (("oak_c", 0, 0, 0.8), ("young_a", -6, -4, 1.0))),
     (1262, -1, 30, (("oak_b", 0, 0, 0.95),)),
     (1288, -1, 61, (("oak_a", 0, 0, 0.9), ("birch_b", 11, 4, 0.9))),
     (1318, -1, 40, (("birch_c", 0, 0, 0.75), ("young_a", 5, 2, 0.9), ("bramble_b", 3, -2, 1.1))),
+    (1343, -1, 63, (("oak_e", 0, 0, 0.85), ("young_b", 9, -7, 1.1))),
+    (1356, -1, 24, (("oak_b", 0, 0, 0.7), ("bramble_a", 4, 2, 1.0))),
     (1372, -1, 50, (("oak_d", 0, 0, 1.0),)),
     (1404, -1, 27, (("young_b", 0, 0, 1.2), ("young_a", 4, 5, 1.0))),
     (1474, 1, 41, (("oak_a", 0, 0, 1.0), ("young_a", 9, -5, 0.9), ("trunk_a", -3, -8, 1.0))),
@@ -68,9 +71,12 @@ def place(land):
         away = np.hypot(*(placed - old[i]).T) if len(placed) else np.zeros(0)
         for name in choice:
             # Crowns in a wood reach into each other.
-            if (away > 0.74 * (np.array(rooms) + room(name))).all():
+            if (away > 0.84 * (np.array(rooms) + room(name))).all():
                 placed, rooms, names = np.vstack([placed, old[i]]), rooms + [room(name)], names + [name]
                 break
+    # Conifers behind the first rows are flat, as in the first track's forest.
+    deep = land.depth[land.cell_of(placed)]
+    names = [name.replace("/", "/flat_") if name.startswith("trees/") and far > 7 else name for name, far in zip(names, deep)]
     size = rng.uniform(0.80, 1.18, len(placed))
     trees = land.rows([land.kind(name) for name in names], placed, size, 0.12)
 
@@ -125,7 +131,7 @@ def floor(land, trees, free):
     rng = land.rng
     spots = land.scattered(5.0)
     deep = land.depth[land.cell_of(spots)]
-    spots = spots[(deep > 0) & (deep < 16) & (land.behind[land.cell_of(spots)] < 80) & free(spots)]
+    spots = spots[(deep > 0) & (deep < 11) & (land.behind[land.cell_of(spots)] < 80) & free(spots)]
     spots = spots[rng.random(len(spots)) < 0.42]
     away = cKDTree(trees).query(spots)[0]
     spots = spots[away > 1.2]

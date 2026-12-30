@@ -15,7 +15,7 @@ fn woods(trees: &[(usize, Vec3)]) -> Woods {
         Kind { meshes: [Some(BUSH), Some(Mesh(71)), None], height: 1.0, reach: 1.0, least: 0.0 },
     ];
     let tree = |&(kind, foot): &(usize, Vec3)| Tree { kind, foot, turn: 0.4, size: 1.0, tint: [0.9, 1.0, 1.1] };
-    Woods { kinds, trees: trees.iter().map(tree).collect(), photo: Default::default(), left_out: 0 }
+    Woods { kinds, trees: trees.iter().map(tree).collect(), photo: Default::default(), has_kits: false }
 }
 
 fn leaves(picture: &Picture) -> Vec<Draw> {
@@ -241,5 +241,5 @@ fn small_solid_things_keep_their_near_shape_for_longer() {
         let seen = leaves(&picture).iter().any(|draw| draw.mesh == NEAR);
         seen
     };
-    assert!(!nearest(0.0, 6.0) && nearest(5.0, 6.0) && !nearest(5.0, 12.0));
+    assert!(!nearest(0.0, 3.0) && nearest(5.0, 3.0) && !nearest(5.0, 12.0));
 }

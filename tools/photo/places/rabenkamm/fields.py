@@ -429,8 +429,9 @@ def woods(land, fields, free):
         spots = spots[free(spots, 6)]
         kind = np.where(rng.random(len(spots)) < 0.22, rng.choice(firs, len(spots)), rng.choice(broad, len(spots)))
         out.append(land.rows(kind, spots, rng.uniform(0.65, 1.15, len(spots))))
-        for inside in (13, 20):
-            spots, turn = pieces(closed, 6.5, inside / 5)
+        # A second row only where one sees the woods from less far.
+        for inside, apart in ((13, 8.0), (20, 11.0))[: 2 if back < 450 else 1]:
+            spots, turn = pieces(closed, apart, inside / 5)
             spots = spots + np.column_stack([-np.sin(turn), np.cos(turn)]) * inside + rng.normal(0, 1.2, (len(spots), 2))
             spots = spots[free(spots, 5)]
             out.append(land.rows(rng.choice(firs, len(spots)), spots, rng.uniform(0.70, 0.95, len(spots)), 0.3, bright=(0.85, 1.0)))
@@ -531,7 +532,7 @@ def harvest(land, fields, free):
                 rise = land.slope(spots)
                 steep = np.hypot(*rise.T)
                 turn = np.where(steep > 0.025, np.arctan2(rise[:, 1], rise[:, 0]), way + rng.integers(4, size=len(spots)) * np.pi / 2)
-                out.append(sloping(land, "fields/wheat", spots, turn, 4.0, 0.05, (0.92, 1.06)))
+                out.append(sloping(land, "fields/wheat", spots, turn, 4.0, 0.05, (0.97, 1.03)))
         elif i in raked:
             spots = rows_in(outline, way, 10.0, 8.0)
             good = free(spots, 4) & (fields.has_meadows(spots) == is_in) & (land.past_walls(spots, False)[0] < 320)

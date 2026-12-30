@@ -73,12 +73,10 @@ class Fields(Solids):
             at = np.ix_(y.astype(int), x.astype(int))
             a, c = solid[at], light(seen[at]).mean(-1, keepdims=True)
             c = coded(c * np.array([1.25, 0.96, 0.50]) * k.rng.uniform(0.50, 1.45) * (0.35 + 0.65 * i / 72) * np.linspace(1.25, 0.45, tall)[:, None, None])
-            x0 = k.rng.integers(-wide // 2, HALF - wide // 2)
-            a0, a1 = max(0, x0), min(HALF, x0 + wide)
-            part = out[HALF - tall :, a0:a1]
-            c, a = c[:, a0 - x0 : a1 - x0], np.clip(a[:, a0 - x0 : a1 - x0] * 1.8, 0, 1)
-            part[..., :3] = part[..., :3] * (1 - a) + c * a
-            part[..., 3:] = np.maximum(part[..., 3:], a)
+            # What goes out at one end comes in at the other, so that no gap is between two pictures.
+            x0, a = (np.arange(wide) + k.rng.integers(HALF)) % HALF, np.clip(a * 1.8, 0, 1)
+            part = out[HALF - tall :, x0]
+            out[HALF - tall :, x0] = np.concatenate([part[..., :3] * (1 - a) + c * a, np.maximum(part[..., 3:], a)], -1)
         empty = out[..., 3:] < 0.05
         out[..., :3] = np.where(empty, out[..., :3].sum((0, 1)) / max((~empty).sum(), 1), out[..., :3])
         return out
@@ -387,15 +385,15 @@ class Fields(Solids):
                     at = -2 + 4 * (i + 0.5) / rows + k.rng.uniform(-0.08, 0.08)
                     for half in range(2 if rows > 3 else 1):
                         a, b = (-2.05 + 2.05 * half, 2.05 * half) if rows > 3 else (-2.05, 2.05)
-                        high, lean = tall * k.rng.uniform(0.92, 1.06), k.rng.normal(0, 0.10)
+                        high, lean = tall * k.rng.uniform(0.92, 1.06), k.rng.normal(0, 0.04)
                         p = np.array([(a, at, -0.05), (b, at, -0.05), (b, at + lean, high), (a, at + lean, high)])
                         if way:
                             p = p[:, [1, 0, 2]]
                         # Its picture is about 1.1 m wide, and goes there and back.
                         u = (0.004, 0.496) if k.rng.random() < 0.5 else (0.496, 0.004)
                         uv = [(u[0], 0.996), (u[1], 0.996), (u[1], 0.505), (u[0], 0.505)]
-                        n = unit(np.array([[0, 0, 1.0], [0, 0, 1], [0, 0, 1], [0, 0, 1]]) + k.rng.normal(0, 0.1, 3))
-                        parts.append(shape(p, uv, n, np.array([0.25, 0.25, 0.98, 0.98])[:, None], tint * k.rng.uniform(0.88, 1.1), self.sheet, 0, [[0, 1, 2], [0, 2, 3]]))
+                        n = unit(np.array([[0, 0, 1.0], [0, 0, 1], [0, 0, 1], [0, 0, 1]]) + k.rng.normal(0, 0.03, 3))
+                        parts.append(shape(p, uv, n, np.array([0.25, 0.25, 0.98, 0.98])[:, None], tint * k.rng.uniform(0.95, 1.05), self.sheet, 0, [[0, 1, 2], [0, 2, 3]]))
             out.append(together(parts))
         return out
 

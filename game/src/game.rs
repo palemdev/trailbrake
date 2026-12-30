@@ -503,7 +503,7 @@ impl<'a> Game<'a> {
 
     fn end_graphics_test(&mut self, backend: &mut Backend) {
         self.painter.renew_viewer(&self.info);
-        if let Err(error) = backend.set_graphics(self.settings.present().graphics()) {
+        if let Err(error) = backend.set_graphics(self.painter.graphics(self.settings.present().graphics())) {
             self.warn(format!("The quality of the picture stays as it is: {error:?}"));
         }
     }
@@ -1288,7 +1288,7 @@ impl<'a> Game<'a> {
         }
         // Before the first frame, the backend has them already.
         if before.is_some_and(|before| before.graphics() != now.graphics()) {
-            if let Err(error) = backend.set_graphics(now.graphics()) {
+            if let Err(error) = backend.set_graphics(self.painter.graphics(now.graphics())) {
                 self.warn(format!("The quality of the picture stays as it is: {error:?}"));
             }
         }

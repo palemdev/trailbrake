@@ -14,6 +14,9 @@
 # Python
 __pycache__/
 
+# Of the quality "photo": too large, see docs/PHOTO-TRACK.md
+/content/photo
+
 # Stock Rust and C builds
 target/
 /backend/out/

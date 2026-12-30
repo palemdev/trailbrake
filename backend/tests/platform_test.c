@@ -483,7 +483,7 @@ static void test_arguments(void) {
     memset(&stats, 0xff, sizeof stats);
     CHECK(tb_stats(&stats) == TB_OK && stats.audio_underruns == 0 && stats.validation_errors == 0);
     CHECK(tb_graphics_set(TB_QUALITY_HIGH, 100) == TB_OK);
-    CHECK(tb_graphics_set(TB_QUALITY_HIGH + 1, 100) == TB_ERR_ARGUMENT);
+    CHECK(tb_graphics_set(TB_QUALITY_PHOTO + 1, 100) == TB_ERR_ARGUMENT);
     CHECK(tb_window_set_size(0, 1) == TB_ERR_ARGUMENT);
     CHECK(tb_window_set_size(1, 16385) == TB_ERR_ARGUMENT);
 
@@ -509,7 +509,7 @@ static void test_arguments(void) {
     for (size_t i = 0; i < COUNT(bad_sides); i++) {
         CHECK(tb_images_set(TB_IMAGES_SHEET, bad_sides[i], 2, blocks, sizeof blocks) == TB_ERR_ARGUMENT);
     }
-    CHECK(tb_images_set(TB_IMAGES_SHEET, 4, 65, garbage(), 65 * 3 * 16) == TB_ERR_ARGUMENT);
+    CHECK(tb_images_set(TB_IMAGES_SHEET, 4, 129, garbage(), 129 * 3 * 16) == TB_ERR_ARGUMENT);
     CHECK(tb_images_set(TB_IMAGES_SHEET, 4, UINT32_MAX, garbage(), SIZE_MAX) == TB_ERR_ARGUMENT);
     vertices[2].colour[2] = INFINITY;
     CHECK(tb_mesh_create(vertices, 3, indices, 3) == TB_ERR_ARGUMENT);

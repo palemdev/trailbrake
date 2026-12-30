@@ -13,7 +13,8 @@ pub const DISTANCES: usize = 3;
 /// One kind of tree.
 #[derive(Clone, Copy, Debug)]
 pub struct Kind {
-    /// From near to far. Beyond the last one that is there, the tree isn't drawn.
+    /// From near to far. Beyond the last one that is there, the tree isn't drawn. With only the last one, it is a piece of a forest's
+    /// inside, which is drawn for a camera high above it.
     pub meshes: [Option<Mesh>; DISTANCES],
     /// Of its shapes above the foot, and to all sides, in m.
     pub height: f64,
@@ -24,6 +25,10 @@ impl Kind {
     /// Undergrowth, which isn't drawn from afar.
     fn is_low(&self) -> bool {
         self.meshes[DISTANCES - 1].is_none()
+    }
+
+    fn is_inside(&self) -> bool {
+        self.meshes[0].is_none() && !self.is_low()
     }
 }
 
@@ -46,6 +51,109 @@ pub struct Tree {
 pub struct Woods {
     pub kinds: Vec<Kind>,
     pub trees: Vec<Tree>,
+    /// What `Quality::Photo` has instead of them. Empty if it has nothing of its own.
+    pub photo: Groves,
+}
+
+/// Many trees, in squares of the land, so that whole squares can be left out at once.
+#[derive(Clone, Debug, Default)]
+pub struct Groves {
+    trees: Vec<Tree>,
+    squares: Vec<Square>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Square {
+    /// Which of the trees.
+    from: usize,
+    to: usize,
+    /// A ball around all of them, in the world.
+    middle: Vec3,
+    radius: f64,
+    /// Of the highest one in m, if all of them end at a distance. 0 if one is to be seen from everywhere.
+    low: f64,
+    /// Only for a camera high above it.
+    is_inside: bool,
+    /// The height of its lowest foot in the world.
+    ground: f64,
+}
+
+/// In m.
+const SQUARE: f64 = 32.0;
+
+impl Groves {
+    fn new(kinds: &[Kind], mut trees: Vec<Tree>) -> Groves {
+        let sort = |tree: &Tree| kinds.get(tree.kind).map(|kind| (kind.is_low(), kind.is_inside()));
+        let key = |tree: &Tree| ((tree.foot.x / SQUARE).floor() as i64, (tree.foot.y / SQUARE).floor() as i64, sort(tree));
+        trees.sort_by_key(key);
+        let mut squares: Vec<Square> = Vec::new();
+        let (mut from, mut last) = (0, None);
+        for (number, tree) in trees.iter().enumerate() {
+            let here = key(tree);
+            if last.is_some_and(|last| last != here) {
+                squares.push(Square::of(kinds, &trees, from, number));
+                from = number;
+            }
+            last = Some(here);
+        }
+        if last.is_some() {
+            squares.push(Square::of(kinds, &trees, from, trees.len()));
+        }
+        Groves { trees, squares }
+    }
+}
+
+impl Square {
+    fn of(kinds: &[Kind], trees: &[Tree], from: usize, to: usize) -> Square {
+        let own = trees.get(from..to).unwrap_or(&[]);
+        let (mut least, mut most) = (vec3(f64::INFINITY, f64::INFINITY, f64::INFINITY), vec3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY));
+        let mut low = 0.0_f64;
+        let mut has_high = false;
+        for tree in own {
+            let Some(kind) = kinds.get(tree.kind) else { continue };
+            let (height, reach) = (kind.height * tree.size, kind.reach * tree.size);
+            let (a, b) = (tree.foot - vec3(reach, reach, 0.0), tree.foot + vec3(reach, reach, height));
+            least = vec3(least.x.min(a.x), least.y.min(a.y), least.z.min(a.z));
+            most = vec3(most.x.max(b.x), most.y.max(b.y), most.z.max(b.z));
+            low = low.max(height);
+            has_high |= !kind.is_low();
+        }
+        let middle = (least + most) * 0.5;
+        let is_inside = own.iter().all(|tree| kinds.get(tree.kind).is_some_and(Kind::is_inside));
+        Square { from, to, middle, radius: (most - least).length() * 0.5, low: if has_high { 0.0 } else { low }, is_inside, ground: least.z }
+    }
+}
+
+/// Grass and what is as low throws no shadow in `Quality::Photo`: its shade is in its colours. In m.
+const LAWN: f64 = 1.0;
+
+/// From so many m above its foot one sees a forest's inside, and all of it from the second number on. Below, the trees at the edge
+/// hide it.
+const ABOVE: [f64; 2] = [14.0, 19.0];
+
+/// In `Quality::Photo`, low plants change and end as if they were at least so many m high. By its own height, a lawn would end a few m
+/// from the car, and its edge would go along with the driver.
+const LEAST_LOW: f64 = 1.0;
+/// There a lawn gets thinner from this share of the distance on at which it ends, so that nobody sees where that is.
+const THIN: f64 = 0.35;
+
+/// A new plant takes the place of the trees within so many metres.
+const TAKEN: f64 = 4.0;
+
+impl Woods {
+    /// Adds plants for `Quality::Photo`, whose kinds count from the first of the `kinds` given here. The other trees stay
+    /// between them, unless they are `all`.
+    pub fn add_photo(&mut self, kinds: &[Kind], plants: &[Tree], are_all: bool) {
+        let first = self.kinds.len();
+        self.kinds.extend_from_slice(kinds);
+        let mut new: Vec<Tree> = plants.iter().map(|tree| Tree { kind: first + tree.kind, ..*tree }).collect();
+        if !are_all {
+            let stays = |tree: &&Tree| new.iter().all(|one| (one.foot - tree.foot).length() > TAKEN);
+            let old: Vec<Tree> = self.trees.iter().filter(stays).copied().collect();
+            new.extend(old);
+        }
+        self.photo = Groves::new(&self.kinds, new);
+    }
 }
 
 /// Where a tree of `TALL` m changes from one shape to the next, in m, if the camera's angle is `USUAL`. A higher one
@@ -74,15 +182,18 @@ struct Detail {
     has_undergrowth: bool,
     /// Those of `Draw::MAPS` that are there and too fine for the shadow of a flat shape.
     fine_maps: u32,
+    is_photo: bool,
 }
 
 impl Detail {
     fn of(quality: Quality) -> Detail {
         match quality {
-            Quality::Low => Detail { further: 2.0, nearest: [0.6, 0.6], has_undergrowth: false, fine_maps: Draw::MAPS[0] },
-            Quality::Medium | Quality::High => {
+            Quality::Low => Detail { further: 2.0, nearest: [0.6, 0.6], has_undergrowth: false, fine_maps: Draw::MAPS[0], is_photo: false },
+            Quality::Medium | Quality::High | Quality::Photo => {
                 let fine_maps = Draw::MAPS[0] | Draw::MAPS[1];
-                Detail { further: 1.0, nearest: [0.25, 0.45], has_undergrowth: true, fine_maps }
+                // Those from scans have ten times as many triangles.
+                let further = if quality == Quality::Photo { 2.0 } else { 1.0 };
+                Detail { further, nearest: [0.25, 0.45], has_undergrowth: true, fine_maps, is_photo: quality == Quality::Photo }
             },
         }
     }
@@ -103,7 +214,9 @@ fn shape_at(kind: &Kind, distance: f64, zoom: f64, detail: &Detail) -> Option<(u
         }
         let change = if kind.is_low() { LOW_CHANGES[i] } else { CHANGES[i] / TALL };
         let seen_from = distance * detail.further * zoom.max(detail.nearest[i]);
-        let past = clamp((seen_from / change - (1.0 - FADE)) / (2.0 * FADE), 0.0, 1.0);
+        let is_last = kind.meshes.get(i + 1).is_some_and(Option::is_none);
+        let begin = if detail.is_photo && is_last && kind.height <= LAWN { THIN } else { 1.0 - FADE };
+        let past = clamp((seen_from / change - begin) / (1.0 + FADE - begin), 0.0, 1.0);
         if past < 1.0 {
             return Some((i, past));
         }
@@ -152,7 +265,26 @@ pub(super) fn draws(
     // The lowest quality has no middle map, and its smallest one is quickly filled.
     let is_low = quality != Quality::Low && shadows.is_some_and(Shadows::is_low);
     let mut shown: Vec<Shown> = Vec::new();
-    for tree in &woods.trees {
+    let mut trees: Vec<&Tree> = Vec::new();
+    if quality == Quality::Photo && !woods.photo.trees.is_empty() {
+        for square in &woods.photo.squares {
+            let place = square.middle - views.eye.position;
+            let near = (place.length() - square.radius).max(0.0) * detail.further * zoom.max(detail.nearest[DISTANCES - 2]);
+            if square.low > 0.0 && near > square.low.max(LEAST_LOW) * LOW_CHANGES[DISTANCES - 2] * (1.0 + FADE) {
+                continue;
+            }
+            if square.is_inside && views.eye.position.z < square.ground + ABOVE[0] {
+                continue;
+            }
+            let has_shadow = !square.is_inside && shadows.is_some_and(|shadows| shadows.flags(square.middle, square.radius) != 0);
+            if has_shadow || views.hidden(place, square.radius) != NOWHERE {
+                trees.extend(woods.photo.trees.get(square.from..square.to).unwrap_or(&[]));
+            }
+        }
+    } else {
+        trees.extend(&woods.trees);
+    }
+    for tree in trees {
         let Some(kind) = woods.kinds.get(tree.kind) else { continue };
         if kind.is_low() && !detail.has_undergrowth {
             continue;
@@ -165,6 +297,9 @@ pub(super) fn draws(
             Some(shadows) => shadows.flags(tree.foot + UP * (0.5 * height), radius),
             None => 0,
         };
+        if quality == Quality::Photo && kind.is_low() && kind.height <= LAWN {
+            maps = 0;
+        }
         if is_low {
             maps &= !SMALL;
         }
@@ -173,7 +308,15 @@ pub(super) fn draws(
             continue;
         }
         let distance = middle.length();
-        let heights = distance / height.max(0.1);
+        if kind.is_inside() {
+            let faded = 1.0 - clamp((-place.z - ABOVE[0]) / (ABOVE[1] - ABOVE[0]), 0.0, 1.0);
+            if hidden != NOWHERE && faded < 1.0 {
+                shown.push(Shown { tree, kind, place, distance, flags: hidden, shape: DISTANCES - 1, faded });
+            }
+            continue;
+        }
+        let least = if detail.is_photo && kind.is_low() { LEAST_LOW } else { 0.1 };
+        let heights = distance / height.max(least);
         let mut add = |flags: u32, shape: usize, faded: f64| {
             shown.push(Shown { tree, kind, place, distance, flags, shape, faded });
         };
@@ -183,6 +326,16 @@ pub(super) fn draws(
             let simple = if maps & detail.fine_maps != 0 { 1 } else { DISTANCES - 1 };
             if kind.meshes[simple].is_some() {
                 add(maps | NOWHERE, simple, 0.0);
+            }
+            maps = 0;
+        }
+        if quality == Quality::Photo && maps != 0 && !kind.is_low() {
+            // The shapes from scans are too fine for shadows. The smallest map gets the middle one, and the others the flat one.
+            let near = maps & (Draw::MAPS[0] | Draw::MAPS[Light::CABIN]);
+            for (some, shape) in [(near, 1), (maps & !near, DISTANCES - 1)] {
+                if some != 0 {
+                    add(some | NOWHERE, shape, 0.0);
+                }
             }
             maps = 0;
         }
@@ -223,6 +376,8 @@ pub(super) fn draws(
             // A low one that ends. Its shadow goes before all of it has gone.
             let solid = 1.0 - faded;
             add(shape, solid, if solid < 0.5 { flags & NOWHERE } else { flags });
+        } else if shape + 1 == DISTANCES {
+            add(shape, 1.0 - faded, flags);
         } else if faded <= 0.0 || is_unseen(flags) {
             // Shadows don't fade.
             add(shape, 1.0, flags);

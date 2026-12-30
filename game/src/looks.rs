@@ -314,6 +314,13 @@ fn views() -> Vec<View> {
     ]
 }
 
+/// Of the first two corners in the quality "photo", if somebody asks for them.
+fn sample() -> Option<Vec<View>> {
+    let point = |[x, y, z]: [f64; 3]| vec3(x, y, z);
+    let view = |place: photo::Place| View { place: at(place.at[0], place.at[1]), speed: place.speed, camera: place.beside.map_or(Eye::Game(Angle::Bonnet), |(eye, target, field)| beside(point(eye), point(target), field)), ..still(place.name) };
+    Some(photo::places()?.map(view).collect())
+}
+
 /// Of any other car than the common one, whose pictures have the track as well: from five sides, against the sky, and from
 /// inside, alone and with others in the mirror.
 fn views_of_a_car() -> Vec<View> {
@@ -398,6 +405,9 @@ fn is_on_the_moewenkai(options: &Options) -> bool {
 
 /// The views of the options' track.
 pub fn views_of(options: &Options) -> Vec<View> {
+    if let Some(all) = sample() {
+        return all;
+    }
     let mut all = views();
     if is_on_the_rabenkamm(options) {
         all.extend(hills());
@@ -410,7 +420,9 @@ pub fn views_of(options: &Options) -> Vec<View> {
 /// Which pictures `--looks` draws of the car with this name, and what their names begin with. Those of the common car are
 /// kept on the first track, and of another track only what it alone has.
 fn pictures_of(options: &Options, stem: &str, common: &str) -> (Vec<View>, String) {
-    if stem != common {
+    if let Some(all) = sample() {
+        (all, String::new())
+    } else if stem != common {
         (views_of_a_car(), format!("{stem}_"))
     } else if is_on_the_rabenkamm(options) {
         let kept = ["straight", "chapel", "weinberg", "rebstock", "hohlweg"];

@@ -18,7 +18,7 @@ const HEADER: usize = 32;
 const BLOCK: usize = 16;
 /// Of what the backend takes, and more than all images may ever need.
 const MOST_SIDE: u32 = 4096;
-const MOST_LAYERS: u32 = 64;
+const MOST_LAYERS: u32 = 128;
 /// More than this is refused, before anything is calculated with it.
 pub const MOST_BYTES: usize = 200_000_000;
 

@@ -104,6 +104,7 @@ main() {
         tools/release/announce --show "$last" > /dev/null || stop "there is no message for Discord"
     fi
 
+    tools/photo/files --check || stop "the files of the quality photo aren't all here"
     head=$(git rev-parse HEAD)
     if [ -z "$local_only" ]; then
         echo "== All tests, which takes a few minutes"

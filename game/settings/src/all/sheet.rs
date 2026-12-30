@@ -254,6 +254,16 @@ fn is_only_in_game(setting: Setting) -> bool {
     )
 }
 
+/// Few copies of the game have the files for the quality "photo". The others don't offer it, but whoever has chosen it sees that.
+pub fn leave_out_photo(items: &mut [Item]) {
+    let Some(item) = items.iter_mut().find(|item| setting_of(item.id) == Some(Setting::Quality)) else { return };
+    if let Kind::Choice { options, at } = &mut item.kind {
+        if *at + 1 < options.len() {
+            options.pop();
+        }
+    }
+}
+
 /// What a race is like, for its own page. The ids are those of the settings, from 1 to 99.
 pub fn race_items(settings: &Settings) -> Vec<Item> {
     let mut items = Vec::new();

@@ -30,7 +30,8 @@ int32_t tb_gfx_image_set_create(VkImageView view, VkDescriptorSet *out) {
 
 int32_t tb_gfx_attachments_create(VkExtent2D final, TbMemory memory, TbAttachments *out) {
     const VkExtent2D extent = tb_gfx_world_extent(final);
-    *out = (TbAttachments){.extent = extent};
+    *out = (TbAttachments){.extent = extent, .is_photo = tb_gfx_is_photo()};
+    const VkImageUsageFlags kept = out->is_photo ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
     int32_t code = TB_OK;
     if (tb_gfx.used.scale < 100) {
         code = tb_gfx_image_create(extent, tb_gfx.format, VK_SAMPLE_COUNT_1_BIT,
@@ -41,15 +42,18 @@ int32_t tb_gfx_attachments_create(VkExtent2D final, TbMemory memory, TbAttachmen
         }
     }
     if (code == TB_OK && tb_gfx.samples != VK_SAMPLE_COUNT_1_BIT) {
-        code = tb_gfx_image_create(extent, tb_gfx.format, tb_gfx.samples,
-                                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+        code = tb_gfx_image_create(extent, out->is_photo ? TB_WIDE_FORMAT : tb_gfx.format, tb_gfx.samples,
+                                   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | kept,
                                    VK_IMAGE_ASPECT_COLOR_BIT, memory, &out->colour);
     }
     if (code == TB_OK) {
         code = tb_gfx_image_create(
             extent, VK_FORMAT_D32_SFLOAT, tb_gfx.samples,
-            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | kept,
             VK_IMAGE_ASPECT_DEPTH_BIT, memory, &out->depth);
+    }
+    if (code == TB_OK && out->is_photo) {
+        code = tb_gfx_photo_images_create(out, memory);
     }
     if (code != TB_OK) {
         tb_gfx_attachments_destroy(out);
@@ -61,6 +65,7 @@ void tb_gfx_attachments_destroy(TbAttachments *attachments) {
     tb_gfx_image_destroy(&attachments->colour);
     tb_gfx_image_destroy(&attachments->depth);
     tb_gfx_image_destroy(&attachments->world);
+    tb_gfx_photo_images_destroy(&attachments->photo);
     if (attachments->world_set) {
         (void)vkFreeDescriptorSets(tb_gfx.device, tb_gfx.world_pool, 1, &attachments->world_set);
     }

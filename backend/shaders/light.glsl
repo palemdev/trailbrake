@@ -32,7 +32,7 @@ layout(set = 1, binding = 0) uniform Frame {
     vec4 lamps;       // how bright the headlamps of each of `cars` are
     vec4 pools;       // what the lamps beside the track give where their map is white; w: the shine of what glows in the dark
     vec4 pool_place;  // xy: the map's corner, z: 1 / its width; w: the stars
-    vec4 inside;      // x: 1 if the camera is in the first car
+    vec4 inside;      // x: 1 if the camera is in the first car; y: 1 if the photographed sky is there, for PHOTO
     vec4 rain;        // see `rain` in tb_backend.h
 } frame;
 layout(set = 1, binding = 1) uniform sampler2DArrayShadow shadow_maps;
@@ -40,6 +40,38 @@ layout(set = 1, binding = 2) uniform sampler2DArray colours; // see tb_images_se
 layout(set = 1, binding = 3) uniform sampler2DArray leanings;
 layout(set = 1, binding = 4) uniform sampler2DArray sheets;
 layout(set = 1, binding = 5) uniform sampler2DArray lamp_map;
+
+// With PHOTO, all is as for the quality "photo": light keeps its range until photo_end.frag, and may come from a photograph.
+#ifdef PHOTO
+layout(set = 1, binding = 6) uniform sampler2DArray sky_image; // see TB_IMAGES_SKY
+layout(set = 1, binding = 7) uniform sampler2DArray plants;    // more sheets, from the number PLANTS on
+
+const uint PLANTS = 128u;
+layout(constant_id = 2) const int SAMPLES = 4; // of each pixel
+// How much of a surface's light comes from the sky and all round, and not from the sun: shade in corners takes only that.
+float of_sky = 0.0;
+
+bool has_photo() {
+    return frame.inside.y > 0.0;
+}
+
+// The photograph, blurred as a surface of this roughness mirrors it. At 1 it is what a dull surface gets that looks that way.
+// tools/photo/sky.py makes it.
+vec3 photographed(vec3 direction, float rough) {
+    vec3 at = direction / (abs(direction.x) + abs(direction.y) + abs(direction.z));
+    vec2 on = at.z >= 0.0 ? at.xy : (1.0 - abs(at.yx)) * vec2(at.x >= 0.0 ? 1.0 : -1.0, at.y >= 0.0 ? 1.0 : -1.0);
+    return textureLod(sky_image, vec3(on * 0.5 + 0.5, 0.0), rough > 0.0 ? 2.0 + 5.0 * sqrt(rough) : 0.0).rgb;
+}
+
+// The samples of a pixel that something covers so much of. Which ones it is differs from pixel to pixel, so that the steps don't
+// show.
+int covered(float share, vec2 pixel) {
+    float grain = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+    int count = int(share * float(SAMPLES) + 0.2 + 0.6 * grain), first = int(grain * 64.0) % SAMPLES;
+    int mask = (1 << count) - 1 << first;
+    return (mask | mask >> SAMPLES) & (1 << SAMPLES) - 1;
+}
+#endif
 
 // Whether anything shines in the dark. By day the shader is made without all that, since even a branch that isn't taken costs time.
 layout(constant_id = 1) const bool IS_DARK = true;
@@ -52,6 +84,11 @@ float square(float x) {
 
 // Without the sun itself. `direction` has length 1.
 vec3 sky(vec3 direction) {
+#ifdef PHOTO
+    if (has_photo()) {
+        return photographed(direction, 0.0);
+    }
+#endif
     float up = max(direction.z, 0.0);
     vec3 colour = mix(frame.horizon.rgb, frame.middle.rgb, 1.0 - exp(-7.0 * up));
     colour = mix(colour, frame.zenith.rgb, smoothstep(0.05, 1.0, up));
@@ -87,6 +124,11 @@ float billows(vec2 at, int octaves) {
 // The sky's colour in a direction, with the clouds before it. They are one thin layer, lit by the sun, so there are none
 // without its light. More octaves show finer wisps.
 vec3 clouded(vec3 colour, vec3 direction, int octaves) {
+#ifdef PHOTO
+    if (has_photo()) {
+        return colour; // it has clouds of its own
+    }
+#endif
     float share = smoothstep(0.015, 0.14, direction.z) * (frame.clouds.g > 0.0 ? 1.0 : 0.0);
     if (share <= 0.0) {
         return colour;
@@ -123,6 +165,10 @@ vec3 stars(vec3 direction, float pixel) {
 // The disc of the sun, a little larger than the real one, with a bright rim.
 vec3 sun_disc(vec3 direction) {
     float away = length(cross(direction, frame.sun.xyz));
+#ifdef PHOTO
+    // Its rim comes from the glow that photo_end.frag puts round bright things.
+    return dot(direction, frame.sun.xyz) < 0.0 ? vec3(0.0) : (1.0 - smoothstep(0.0055, 0.0075, away)) * frame.sunlight.rgb * 300.0;
+#endif
     float share = dot(direction, frame.sun.xyz) < 0.0 ? 0.0
         : max(1.0 - smoothstep(0.0075, 0.0110, away), 0.16 * square(max(1.0 - away / 0.055, 0.0)));
     return share * frame.sunlight.rgb * 4.0;
@@ -130,17 +176,38 @@ vec3 sun_disc(vec3 direction) {
 
 // What haze looks like in this direction: the sky's edge behind it.
 vec3 hazy(vec3 direction) {
+#ifdef PHOTO
+    if (has_photo()) {
+        return photographed(normalize(vec3(direction.xy, 0.12)), 0.1);
+    }
+#endif
     return sky(vec3(direction.xy, 0.0));
 }
 
 // What a dull surface with this normal gets from everywhere but the sun.
 vec3 around(vec3 normal) {
+#ifdef PHOTO
+    if (has_photo()) {
+        vec3 seen = photographed(normal, 1.0);
+        // In the photograph there is a meadow below. Here most of it is road and concrete, whose light is grey.
+        return mix(seen, dot(seen, vec3(0.30, 0.59, 0.11)) * vec3(1.02, 1.0, 0.95), 0.75 * smoothstep(0.1, 0.9, -normal.z));
+    }
+#endif
     return mix(frame.from_below.rgb, frame.from_above.rgb, 0.5 + 0.5 * normal.z);
 }
 
 // What a surface sees in a direction, blurred by how rough it is, 0 to 1. Only smooth ones show clouds. Trees
 // stand all round the horizon.
 vec3 reflected(vec3 direction, float rough) {
+#ifdef PHOTO
+    if (has_photo()) {
+        vec3 seen = photographed(direction, max(rough, 0.01));
+        float blur = 0.015 + 0.6 * rough;
+        // Trees stand all round.
+        return mix(mix(photographed(vec3(0.0, 0.0, -1.0), 1.0), 0.09 * photographed(vec3(direction.xy, 0.0), 1.0), smoothstep(-blur, blur, direction.z)), seen,
+                   smoothstep(-blur, blur, direction.z - frame.sunlight.w));
+    }
+#endif
     float blur = 0.015 + 0.6 * rough;
     vec3 above = sky(normalize(vec3(direction.xy, max(direction.z, 0.0) + 0.5 * rough + 1e-4)));
     if (rough < 0.2) {
@@ -415,6 +482,9 @@ vec3 lit(Surface s) {
     vec3 f0 = mix(vec3(0.04 * s.look.shine), s.colour, s.look.metal);
     vec3 dull = s.colour * (1.0 - s.look.metal);
     vec3 result = dull * (sunlight * to_sun + around(s.normal) * s.open);
+#ifdef PHOTO
+    vec3 dull_sky = dull * around(s.normal) * s.open;
+#endif
     vec3 seen = f0 + (max(vec3(1.0 - s.look.rough) * s.look.shine, f0) - f0) * edge;
     result += sunlight * highlight(s, f0, s.look.rough, to_sun, to_view) + seen * reflected(mirrored, s.look.rough) * s.open;
     if (s.look.coat > 0.0) {
@@ -422,12 +492,30 @@ vec3 lit(Surface s) {
         result = result * (1.0 - through) + sunlight * highlight(s, vec3(0.04), COAT_ROUGH, to_sun, to_view)
             + through * reflected(mirrored, COAT_ROUGH) * s.open;
     }
+#ifdef PHOTO
+    of_sky = clamp(dull_sky.g / max(result.g, 1e-5), 0.0, 1.0);
+#endif
     return result;
 }
+
+#ifdef PHOTO
+// Of the light on it. Wood and stone let none through.
+float shines_through = 0.38;
+#endif
 
 // Leaves and bark, of which many lie behind each other: one sample of the shadows, and nothing is mirrored.
 vec3 lit_leaf(vec3 place, vec3 normal, vec3 colour, float open) {
     float to_sun = dot(normal, frame.sun.xyz);
+#ifdef PHOTO
+    // Light also shines through a leaf, and takes on more of its colour there.
+    vec3 front = colour * (1.0 - shines_through), behind = shines_through * colour * mix(vec3(1.0), colour / max(max(colour.r, max(colour.g, colour.b)), 1e-4), 0.5);
+    // What the sky hardly reaches lies deep in the crown or the grass, and other leaves are between it and the sun too.
+    vec3 from_sun = frame.sunlight.rgb * smoothstep(0.1, 1.0, open) * abs(to_sun) * sunny(place, to_sun < 0.0 ? -normal : normal, abs(to_sun), 1);
+    vec3 from_sky = front * around(normal) * open + behind * around(-normal) * open;
+    vec3 all = (to_sun < 0.0 ? behind : front) * from_sun + from_sky + by_lamp(colour) * lamplight(place, normal, 1.0);
+    of_sky = clamp(from_sky.g / max(all.g, 1e-5), 0.0, 1.0);
+    return all;
+#endif
     return colour * (frame.sunlight.rgb * (max(to_sun, 0.0) * sunny(place, normal, to_sun, 1)) + around(normal) * open) + by_lamp(colour) * lamplight(place, normal, 1.0);
 }
 
@@ -964,41 +1052,17 @@ vec4 rained_on(vec4 pane, vec3 place, vec3 direction, vec3 normal, float pixel) 
     return mix(seen, vec4(display(0.012 * around(normal)), 1.0), blade);
 }
 
-// ---- The screen ------------------------------------------------------------------------------
-
-// `fitted` leaves everything below KNEE as it is. What is brighter comes ever closer to 1, and pales a little on the way, so that
-// it keeps its hue instead of being cut off part by part.
-const float KNEE = 0.72;
-// Before that, `display` moves dark and bright apart around the brightness `MIDDLE`, and makes colours a little stronger.
-const float MIDDLE = 0.20;
-const float CONTRAST = 0.22;
-const float VIVID = 1.10;
-// Added to both sides, so that deep shade and dark cabins keep what one sees in them.
-const float DEEP = 0.03;
-
+#ifdef PHOTO
+// photo_end.frag does what follows, once all is there. Nothing here may be more than the image holds, or no number at all.
 vec3 fitted(vec3 light) {
-    light = max(light, vec3(0.0));
-    float peak = max(light.r, max(light.g, light.b));
-    if (!(peak > KNEE)) {
-        return light;
-    }
-    float room = 1.0 - KNEE;
-    float shown = 1.0 - room * room / (peak - KNEE + room);
-    float pale = 1.0 - 1.0 / (0.15 * (peak - shown) + 1.0);
-    return mix(light * (shown / peak), vec3(shown), pale);
+    return min(max(light, vec3(0.0)), vec3(2000.0));
 }
 
 vec3 display(vec3 light) {
-    light = max(light, vec3(0.0));
-    float bright = dot(light, vec3(0.2126, 0.7152, 0.0722));
-    return fitted(mix(vec3(bright), light, VIVID) * pow((bright + DEEP) / (MIDDLE + DEEP), CONTRAST));
+    return fitted(light);
 }
-
-// Half a step of the screen's 8 bits up or down, in a fixed pattern, so that the sky shows no steps.
-vec3 dithered(vec3 colour, vec2 pixel) {
-    float noise = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5;
-    // One step is that much light, since the screen's numbers are about its square root.
-    return max(colour + noise * 2.0 * sqrt(colour) / 255.0, vec3(0.0));
-}
+#else
+#include "tones.glsl"
+#endif
 
 #endif

@@ -149,6 +149,10 @@ fn driven(
         looks = Some(loaded.looks.clone());
         round.take_track(loaded);
     }
+    let asked = kept.settings.present().graphics();
+    if round.painter.graphics(asked) != asked {
+        backend.set_graphics(round.painter.graphics(asked)).map_err(graphics)?;
+    }
     let mut script = options.script.map(|script| {
         Driver::new(script, round.track.as_ref().map(|track| track.track.clone()))
     });
@@ -296,7 +300,8 @@ fn begin(game: &mut Game, pages: &mut Pages, waits: bool) -> Result<(), String> 
 
 impl Round {
     fn take_track(&mut self, loaded: Loaded) {
-        let Loaded { track, scenery, woods, posts, pools, .. } = loaded;
+        let Loaded { track, scenery, woods, posts, pools, looks, .. } = loaded;
+        self.painter.has_photo = looks.has_photo();
         self.painter.show_track(track.track.clone(), scenery, woods, posts, pools, track.preview.outline.clone());
         self.track = Some(track);
     }

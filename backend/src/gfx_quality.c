@@ -8,6 +8,7 @@ static const TbLevel LEVELS[] = {
     [TB_QUALITY_LOW] = {.map_side = 1024, .map_mask = 1u << 0 | 1u << 2 | 1u << 3, .map_samples = 1, .grain = false},
     [TB_QUALITY_MEDIUM] = {.map_side = 2048, .map_mask = 15u, .map_samples = 3, .grain = true},
     [TB_QUALITY_HIGH] = {.map_side = 3072, .map_mask = 15u, .map_samples = 4, .grain = true},
+    [TB_QUALITY_PHOTO] = {.map_side = 3072, .map_mask = 15u, .map_samples = 4, .grain = true},
 };
 
 #define MIN_SCALE 50u
@@ -16,6 +17,14 @@ static const TbLevel LEVELS[] = {
 
 const TbLevel *tb_gfx_level(void) {
     return &LEVELS[tb_gfx.used.quality];
+}
+
+bool tb_gfx_is_photo(void) {
+    return tb_gfx.used.quality == TB_QUALITY_PHOTO;
+}
+
+static const char *name_of(uint32_t quality) {
+    return quality == TB_QUALITY_LOW ? "low" : quality == TB_QUALITY_MEDIUM ? "medium" : "high";
 }
 
 // A card whose memory is full can draw to the computer's, but far too slowly. So a level above the lowest counts as one
@@ -31,12 +40,33 @@ static uint32_t scale_for(uint32_t quality) {
     return quality == TB_QUALITY_LOW ? LOW_SCALE : MAX_SCALE;
 }
 
+static bool can_be_photo(void) {
+    return !tb_vr_is_open() && tb_gfx.samples == VK_SAMPLE_COUNT_4_BIT;
+}
+
+// Whether the quality "photo" is asked for and still being made. An image without a window waits for it instead.
+static bool awaits_photo(void) {
+    return tb_gfx.asked.quality == TB_QUALITY_PHOTO && tb_gfx.window && can_be_photo() && !tb_gfx_photo_is_ready() && !tb_gfx_photo_has_failed();
+}
+
 // With numbers in place of "automatic".
 TbSettings tb_gfx_settings_wanted(void) {
     uint32_t quality = tb_gfx.asked.quality;
     if (quality == TB_QUALITY_AUTO) {
         quality = tb_gfx.is_discrete ? TB_QUALITY_MEDIUM : TB_QUALITY_LOW;
     }
+    if (quality == TB_QUALITY_PHOTO && !can_be_photo()) {
+        quality = TB_QUALITY_HIGH;
+    }
+    return (TbSettings){quality, scale_for(quality)};
+}
+
+// What can be in use now: the same, but while the quality "photo" is being made, the one before.
+static TbSettings settings_now(void) {
+    if (!awaits_photo()) {
+        return tb_gfx_settings_wanted();
+    }
+    const uint32_t quality = tb_gfx.used.quality != TB_QUALITY_AUTO ? tb_gfx.used.quality : TB_QUALITY_HIGH;
     return (TbSettings){quality, scale_for(quality)};
 }
 
@@ -56,10 +86,11 @@ int32_t tb_gfx_graphics_set(uint32_t quality, uint32_t scale) {
     if (tb_gfx.lost) {
         return TB_ERR_DEVICE_LOST;
     }
-    if (quality > TB_QUALITY_HIGH || (scale != 0 && (scale < MIN_SCALE || scale > MAX_SCALE))) {
+    if (quality > TB_QUALITY_PHOTO || (scale != 0 && (scale < MIN_SCALE || scale > MAX_SCALE))) {
         return TB_ERR_ARGUMENT;
     }
     tb_gfx.asked = (TbSettings){quality, scale};
+    tb_gfx_photo_forget();
     tb_gfx.refused = (TbSettings){0}; // so a wish that failed is tried again
     return TB_OK;
 }
@@ -70,7 +101,7 @@ VkExtent2D tb_gfx_world_extent(VkExtent2D extent) {
 }
 
 int32_t tb_gfx_settings_init(void) {
-    tb_gfx.used = tb_gfx_settings_wanted();
+    tb_gfx.used = settings_now();
     int32_t code = tb_gfx_maps_create(tb_gfx_level()->map_side, &tb_gfx.maps);
     return code == TB_ERR_GRAPHICS ? tb_gfx_settings_lower() : code;
 }
@@ -84,7 +115,7 @@ int32_t tb_gfx_settings_lower(void) {
     while (code == TB_ERR_GRAPHICS && tb_gfx.used.quality > TB_QUALITY_LOW) {
         tb_gfx.used.quality--;
         tb_gfx.used.scale = scale_for(tb_gfx.used.quality);
-        tb_log("not enough graphics memory, so the quality is %s", tb_gfx.used.quality == TB_QUALITY_LOW ? "low" : "medium");
+        tb_log("not enough graphics memory, so the quality is %s", name_of(tb_gfx.used.quality));
         tb_gfx.refused = tb_gfx_settings_wanted();
         tb_gfx_maps_destroy(&tb_gfx.maps); // first, since the memory is needed
         code = tb_gfx_maps_create(tb_gfx_level()->map_side, &tb_gfx.maps);
@@ -103,7 +134,16 @@ int32_t tb_gfx_settings_apply(void) {
         }
         tb_gfx_frame_bind();
     }
-    const TbSettings wanted = tb_gfx_settings_wanted(), before = tb_gfx.used;
+    if (awaits_photo()) {
+        const int32_t code = tb_gfx_photo_advance();
+        if (code == TB_ERR_GRAPHICS) {
+            tb_gfx.refused = tb_gfx_settings_wanted();
+            tb_log("the graphics settings stay as they were");
+        } else if (code != TB_OK) {
+            return code;
+        }
+    }
+    const TbSettings wanted = settings_now(), before = tb_gfx.used;
     if (same(wanted, before) || same(wanted, tb_gfx.refused)) {
         return TB_OK;
     }
@@ -115,10 +155,14 @@ int32_t tb_gfx_settings_apply(void) {
     tb_gfx.used = wanted;
     const uint32_t side = tb_gfx_level()->map_side;
     const bool new_maps = side != tb_gfx.maps.side;
-    const bool new_attachments = wanted.scale != before.scale && tb_gfx.chain.handle != VK_NULL_HANDLE;
+    const bool new_look = (wanted.quality == TB_QUALITY_PHOTO) != (before.quality == TB_QUALITY_PHOTO);
+    const bool new_attachments = (wanted.scale != before.scale || new_look) && tb_gfx.chain.handle != VK_NULL_HANDLE;
     TbMaps maps = {0};
     TbAttachments attachments = {0};
-    if (new_maps) {
+    if (tb_gfx_is_photo()) {
+        code = tb_gfx_photo_prepare();
+    }
+    if (code == TB_OK && new_maps) {
         code = tb_gfx_maps_create(side, &maps);
     }
     if (code == TB_OK && new_attachments) {

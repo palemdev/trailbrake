@@ -337,6 +337,8 @@ typedef struct TbLight {
     float shine;               // of TB_MATERIAL_LANTERN, 0 to 1
     float stars;               // 0 to 1
     float inside;              // 1 if the camera is in the first of `cars`, into which no other car's lamps shine
+    float photo;               // 1: with TB_QUALITY_PHOTO, the sky and its light are those of TB_IMAGES_SKY, if it is there, and all
+                               // colours of light are made for its tones
     // While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`; its
     // speed in m/s; the x of its windscreen's foot, in its axes in `cars`; and 1 if it has a wiper. All 0 without rain.
     float rain[4];
@@ -393,6 +395,9 @@ typedef struct TbHeadset {
 #define TB_QUALITY_LOW 1u    // coarse shadow maps with hard edges and without the middle one, no grain
 #define TB_QUALITY_MEDIUM 2u
 #define TB_QUALITY_HIGH 3u   // finer shadows
+// Light in its whole range, glow and shade in corners, and with TbLight.photo a photographed sky and its light. It is TB_QUALITY_HIGH
+// for a headset, and on a card without four samples a pixel.
+#define TB_QUALITY_PHOTO 4u
 
 // From the next image on, also offscreen. `scale` says how large the world is drawn before it fills the image, in percent
 // of its width and height: 50 to 100, or 0 for 100, but 70 with the low quality. Quads keep their full size. If there isn't
@@ -414,6 +419,9 @@ int32_t tb_texture_destroy(int32_t texture);
 //   SHEET   BC7, sRGB, as COLOUR. Alpha: whether there is something, from 0.5 on.
 //   POOLS   One layer of one byte a pixel, row by row and not in blocks: the root of the light there. Its rows go along x, from
 //           the least y on. The smaller sizes, which take as many bytes as in the others, don't count.
+//   SKY     One layer, BC6H: the light from each direction, in the octahedron of TbVertex.packed_normal. Its smaller sizes are
+//           blurred as rougher surfaces mirror it: size i as one of the roughness ((i - 2) / 5)^2, and size 7 is what a dull one gets.
+//   PLANTS  As SHEET.
 // It waits for the GPU, so call it while nothing moves. TB_ERR_LIMIT if the graphics card can't read such images, and
 // TB_ERR_GRAPHICS without memory for them; then all stays as it was.
 int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8_t *blocks, size_t blocks_len);

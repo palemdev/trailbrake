@@ -85,6 +85,7 @@ RULES = [
     ("game/firstdrive/lab", ANY),
     # Smoke, dust and marks, from what the picture knows of each car.
     ("game/effects", ("types", *LOWEST)),
+    ("game/photo", ("types", *LOWEST)),
     ("game/view", ("game/day", "game/effects", "types", *LOWEST)),
     ("game/session", ("sim", "types", "game/input", "game/wheel", "net")),
     ("game/laps/head", ("game/store", "sim/timing", "types", "text", *LOWEST)),
@@ -110,7 +111,7 @@ RULES = [
     ("game/roadline", ("sim/racecraft", "sim/driver", "sim/track", "sim/car_file", "types", *LOWEST)),
     # What the game reads from files: cars and tracks as the physics, the opponents and the picture want them. Only its
     # tests need the menu.
-    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/roadline", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "game/weekend", "sim", "types", *LOWEST)),
+    ("game/content", ("game/coach", "game/laps", "game/menu", "game/model", "game/photo", "game/roadline", "game/scenery", "game/session", "game/settings", "game/setups", "game/store", "game/view", "game/weekend", "sim", "types", *LOWEST)),
     # The cameras for who watches a race. Only its tests need a car.
     ("game/spectator", ("game/caption", "game/content", "game/moment", "game/scenery", "game/session", "game/view", "sim/car_file", "sim/sim", "sim/track", *PLAIN)),
     # What drivers and viewers are told, also on a server. It draws nothing: the display and the captions do.

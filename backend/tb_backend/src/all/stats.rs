@@ -70,6 +70,7 @@ fn quality_of(number: u32) -> Quality {
     match number {
         1 => Quality::Low,
         2 => Quality::Medium,
-        _ => Quality::High,
+        3 => Quality::High,
+        _ => Quality::Photo,
     }
 }

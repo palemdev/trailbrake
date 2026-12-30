@@ -156,10 +156,15 @@ static const PipelineDesc PIPELINES[TB_PIPELINE_COUNT] = {
     },
 };
 
+static bool shades_meshes(TbShader frag) {
+    return frag == TB_SHADER_MESH_FRAG || frag == TB_SHADER_PHOTO_MESH_FRAG || frag == TB_SHADER_PHOTO_LEAVES_FRAG;
+}
+
 static int32_t create(const PipelineDesc *desc, bool is_dark, VkFormat format, VkPipeline *out) {
     const bool has_frag = desc->frag != NO_SHADER, is_map = desc->pass == PASS_MAP;
-    const uint32_t constants[] = {desc->kind, is_dark ? VK_TRUE : VK_FALSE};
-    const VkSpecializationMapEntry entries[] = {{0, 0, sizeof *constants}, {1, sizeof *constants, sizeof *constants}};
+    const uint32_t constants[] = {desc->kind, is_dark ? VK_TRUE : VK_FALSE, (uint32_t)tb_gfx.samples};
+    const VkSpecializationMapEntry entries[] = {
+        {0, 0, sizeof *constants}, {1, sizeof *constants, sizeof *constants}, {2, 2 * sizeof *constants, sizeof *constants}};
     const VkSpecializationInfo special = {COUNT(entries), entries, sizeof constants, constants};
     const VkPipelineShaderStageCreateInfo stages[] = {
         {
@@ -173,7 +178,7 @@ static int32_t create(const PipelineDesc *desc, bool is_dark, VkFormat format, V
             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
             .module = has_frag ? tb_gfx.shaders[desc->frag] : VK_NULL_HANDLE,
             .pName = "main",
-            .pSpecializationInfo = desc->frag == TB_SHADER_MESH_FRAG ? &special : NULL,
+            .pSpecializationInfo = shades_meshes(desc->frag) ? &special : NULL,
         },
     };
     const VkPipelineVertexInputStateCreateInfo input = {
@@ -205,7 +210,8 @@ static int32_t create(const PipelineDesc *desc, bool is_dark, VkFormat format, V
     const VkPipelineMultisampleStateCreateInfo multisample = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = desc->pass == PASS_WORLD ? tb_gfx.samples : VK_SAMPLE_COUNT_1_BIT,
-        .alphaToCoverageEnable = desc->kind == LEAVES, // its alpha says how many of a pixel's samples it covers
+        // Its alpha says how many of a pixel's samples it covers. For the quality "photo", the shader says so by itself.
+        .alphaToCoverageEnable = desc->kind == LEAVES && desc->frag == TB_SHADER_MESH_FRAG,
     };
     const VkPipelineDepthStencilStateCreateInfo depth = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
@@ -264,12 +270,13 @@ static void destroy_pipelines(VkPipeline pipelines[TB_PIPELINE_COUNT]) {
 
 int32_t tb_gfx_pipeline_set_format(VkFormat format) {
     if (tb_gfx.format == format) {
-        return TB_OK;
+        return tb_gfx_is_photo() ? tb_gfx_photo_prepare() : TB_OK; // which may have failed the last time
     }
     int32_t code = tb_gfx_wait(tb_gfx.submitted, TB_FRAME_TIMEOUT);
     if (code != TB_OK) {
         return code;
     }
+    tb_gfx_photo_abandon(); // it reads the format
     // Keep the old pipelines until the new ones exist, so that a failure leaves offscreen images working.
     VkPipeline pipelines[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE}, dark[TB_PIPELINE_COUNT] = {VK_NULL_HANDLE};
     for (uint32_t i = 0; i < TB_PIPELINE_COUNT; i++) {
@@ -288,7 +295,52 @@ int32_t tb_gfx_pipeline_set_format(VkFormat format) {
     memcpy(tb_gfx.pipelines, pipelines, sizeof pipelines);
     memcpy(tb_gfx.dark_pipelines, dark, sizeof dark);
     tb_gfx.format = format;
-    return TB_OK;
+    return tb_gfx_is_photo() ? tb_gfx_photo_prepare() : TB_OK;
+}
+
+// The same with the shaders that keep light in its range. The alpha of that image is not for the picture: see photo.glsl.
+static PipelineDesc for_photo(const PipelineDesc *plain, VkPipelineColorBlendAttachmentState *blend) {
+    PipelineDesc desc = *plain;
+    switch (plain->frag) {
+        case TB_SHADER_MESH_FRAG: desc.frag = plain->kind == 3 ? TB_SHADER_PHOTO_LEAVES_FRAG : TB_SHADER_PHOTO_MESH_FRAG; break;
+        case TB_SHADER_LINE_FRAG: desc.frag = TB_SHADER_PHOTO_LINE_FRAG; break;
+        case TB_SHADER_LEAF_FRAG: desc.frag = TB_SHADER_PHOTO_LEAF_FRAG; break;
+        default: break;
+    }
+    if (plain->blend && plain->blend != &NOTHING) {
+        *blend = *plain->blend;
+        blend->colorWriteMask = RGBA;
+        blend->srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+        desc.blend = blend;
+    }
+    return desc;
+}
+
+int32_t tb_gfx_pipelines_for_photo(VkPipeline out[2][TB_PIPELINE_COUNT]) {
+    int32_t code = TB_OK;
+    for (uint32_t i = 0; i < TB_PIPELINE_COUNT && code == TB_OK; i++) {
+        if (PIPELINES[i].pass == PASS_SCREEN) {
+            continue;
+        }
+        VkPipelineColorBlendAttachmentState blend;
+        const PipelineDesc desc = for_photo(&PIPELINES[i], &blend);
+        code = create(&desc, false, TB_WIDE_FORMAT, &out[0][i]);
+        if (code == TB_OK && shades_meshes(desc.frag)) {
+            code = tb_gfx_photo_go_on();
+            code = code == TB_OK ? create(&desc, true, TB_WIDE_FORMAT, &out[1][i]) : code;
+        }
+        code = code == TB_OK ? tb_gfx_photo_go_on() : code;
+    }
+    return code;
+}
+
+VkPipeline tb_gfx_pipeline_now(TbPipeline pipeline) {
+    const bool is_photo = tb_gfx_is_photo() && tb_gfx.photo.world[0][pipeline];
+    const VkPipeline dark = is_photo ? tb_gfx.photo.world[1][pipeline] : tb_gfx.dark_pipelines[pipeline];
+    if (tb_gfx.is_dark && dark) {
+        return dark;
+    }
+    return is_photo ? tb_gfx.photo.world[0][pipeline] : tb_gfx.pipelines[pipeline];
 }
 
 static int32_t frame_layout_create(void) {
@@ -299,7 +351,10 @@ static int32_t frame_layout_create(void) {
         {TB_IMAGES_BINDING + 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {TB_IMAGES_BINDING + 2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {TB_IMAGES_BINDING + 3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {TB_IMAGES_BINDING + 4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
+        {TB_IMAGES_BINDING + 5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
     };
+    _Static_assert(COUNT(bindings) == TB_IMAGES_BINDING + TB_IMAGE_KINDS, "a binding for each kind");
     const VkDescriptorSetLayoutCreateInfo layout = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
         .bindingCount = COUNT(bindings),
@@ -494,6 +549,7 @@ int32_t tb_gfx_pipeline_init(void) {
 void tb_gfx_pipeline_shutdown(void) {
     destroy_pipelines(tb_gfx.pipelines);
     destroy_pipelines(tb_gfx.dark_pipelines);
+    tb_gfx_photo_shutdown();
     tb_gfx.format = VK_FORMAT_UNDEFINED;
     vkDestroyPipelineLayout(tb_gfx.device, tb_gfx.pipeline_layout, NULL);
     vkDestroyDescriptorPool(tb_gfx.device, tb_gfx.frame_pool, NULL);

@@ -15,7 +15,7 @@ fn woods(trees: &[(usize, Vec3)]) -> Woods {
         Kind { meshes: [Some(BUSH), Some(Mesh(71)), None], height: 1.0, reach: 1.0 },
     ];
     let tree = |&(kind, foot): &(usize, Vec3)| Tree { kind, foot, turn: 0.4, size: 1.0, tint: [0.9, 1.0, 1.1] };
-    Woods { kinds, trees: trees.iter().map(tree).collect() }
+    Woods { kinds, trees: trees.iter().map(tree).collect(), photo: Default::default() }
 }
 
 fn leaves(picture: &Picture) -> Vec<Draw> {
@@ -184,4 +184,45 @@ fn the_low_quality_has_simpler_trees_through_a_long_lens_too() {
     assert!(meshes(false) == [MIDDLE, FAR]);
     // This level has no middle map, and in the furthest one a flat shape is fine enough.
     assert!(meshes(true).contains(&MIDDLE) && meshes(true).contains(&FAR));
+}
+
+/// What one sees only from the air would take the graphics card a millisecond at the wheel.
+#[test]
+fn the_inside_of_a_forest_is_only_drawn_from_above() {
+    let mut viewer = on_scenery();
+    viewer.set_quality(Quality::Photo);
+    let mut all = woods(&[]);
+    let inside = Kind { meshes: [None, None, Some(FAR)], height: 16.0, reach: 9.0 };
+    all.add_photo(&[inside], &[Tree { kind: 0, foot: vec3(60.0, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);
+    viewer.set_woods(all);
+    let mut solid = |height: f64| {
+        viewer.set_shot(Some(Shot::Still { eye: vec3(0.0, 0.0, height), target: vec3(60.0, 0.0, 5.0), field: 1.0 }));
+        let found = leaves(&look(&mut viewer, &at_rest(), FRAME));
+        assert!(found.iter().all(|draw| draw.mesh == FAR && draw.flags & maps() == 0) && found.len() < 2);
+        found.first().map_or(0.0, |draw| draw.tint[3])
+    };
+    assert!(solid(1.2) == 0.0 && solid(13.0) == 0.0 && solid(40.0) == 1.0);
+    let half = solid(16.5);
+    assert!(half > 0.3 && half < 0.7);
+}
+
+/// An edge of the grass that goes along with the car distracts the driver.
+#[test]
+fn a_lawn_ends_far_away_and_slowly() {
+    let mut viewer = on_scenery();
+    viewer.set_quality(Quality::Photo);
+    let lawn = Kind { meshes: [Some(NEAR), Some(MIDDLE), None], height: 0.14, reach: 1.4 };
+    let mut solid = |ahead: f64| {
+        let mut all = woods(&[]);
+        all.add_photo(&[lawn], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);
+        viewer.set_woods(all);
+        leaves(&look(&mut viewer, &at_rest(), FRAME)).iter().map(|draw| draw.tint[3]).fold(0.0, f32::max)
+    };
+    assert!(solid(5.0) == 1.0 && solid(20.0) > 0.3 && solid(90.0) == 0.0);
+    let mut before = 1.0;
+    for i in 5..90 {
+        let now = solid(i as f64);
+        assert!(now <= before && before - now < 0.08, "{i}: {before} {now}");
+        before = now;
+    }
 }

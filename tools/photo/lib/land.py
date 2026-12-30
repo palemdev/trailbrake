@@ -33,8 +33,10 @@ class Land:
         self.kinds_of_land = read("land_kinds.bin", "u1", 1)[:, 0]
         self.things = read("things.bin", "<f4", 3).astype(float)
         self.upright = read("upright.bin", "<f4", 8).astype(float)
+        self.upright_parts = read("upright_parts.bin", "u1", 1)[:, 0]
+        # By name, the feet of things that a kit's may stand in for.
+        self.own = {name: np.array(at, float).reshape(-1, 3) for name, *at in (line.split() for line in (Path(export) / "own.txt").read_text().splitlines())}
         self.trees = np.loadtxt(Path(export) / "trees.txt", ndmin=2).reshape(-1, 6)
-        self.stands = scene_of(Path(scene).with_suffix(".track"), "stands").get("stands", [])
         self.posts = np.loadtxt(Path(export) / "posts.txt", ndmin=2)
         self.marshals = [(row["at"], row["side"]) for row in self.scene.get("marshals", [])]
         self.middle, self.left = self.road[:, 1:3], self.road[:, 6:8]
@@ -109,19 +111,10 @@ class Land:
         beside = np.where(side, self.road[at, 8], self.road[at, 9]) + VERGE
         return away - np.where(wall > 90, beside, wall), at, side
 
-    def without_stands(self):
-        """The track's own stands no longer count as buildings, since the kits bring new ones. A pit building stays."""
-        middle = (self.upright[:, 0:2] + self.upright[:, 2:4]) / 2
-        _, at = self.line.query(middle)
-        across = ((middle - self.middle[at]) * self.left[at]).sum(-1)
-        within = lambda d, one: (d - one["from"]) % self.length <= (one["to"] - one["from"]) % self.length
-        for one in self.stands:
-            if any(pit["side"] == one["side"] and within((one["from"] + (one["to"] - one["from"]) % self.length / 2) % self.length, pit) for pit in self.scene.get("pits", [])):
-                continue
-            deep = across * one["side"] - one["offset"]
-            # A little more, for its roof and its ends.
-            along = (at - one["from"] + 3) % self.length <= (one["to"] - one["from"]) % self.length + 6
-            middle, across, at, self.upright = (part[~((deep > -1.5) & (deep < one["depth"] + 1.5) & along)] for part in (middle, across, at, self.upright))
+    def without(self, parts):
+        """What the kits bring anew no longer counts as a building: a sum as in plants.places."""
+        stay = self.upright_parts & parts == 0
+        self.upright, self.upright_parts = self.upright[stay], self.upright_parts[stay]
 
     def beside(self, d, side, back):
         """A place so far behind the wall, and the ways along the wall and away from it."""
@@ -322,15 +315,13 @@ class Surface:
         return np.where(which_one >= 0, best, np.nan), which_one
 
 
-def scene_of(path, only=None):
-    """A track's .scene file: for each section its rows, by the names of its columns. Of a .track file, `only` this section."""
+def scene_of(path):
+    """A track's .scene file: for each section its rows, by the names of its columns."""
     found, columns, section = {}, [], None
     for line in Path(path).read_text().splitlines():
         line = line.split("#")[0].strip()
         if line.startswith("["):
             section = found.setdefault(line.strip("[]"), [])
-        elif only and section is not found.get(only):
-            continue
         elif line.startswith("columns"):
             columns = [word.strip() for word in line.split("=")[1].split(",")]
         elif line and "=" not in line:

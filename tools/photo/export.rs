@@ -9,11 +9,14 @@
 //! things.bin    the corners of all that stands on it
 //! upright.bin   its upright triangles, such as walls of houses, from above: two ends of a line, how low and how high it is, and
 //!               the way that it looks. Eight f32 each. Leaves and nets of wire aren't among them.
+//!               upright_parts.bin has a byte for each: the number of `Part` that kits may replace, or 0
+//! own.txt       things of the track before its walls, which a kit's may stand in for: name, and x, y, z of each foot
 //! trees.txt     the trees of the other qualities: kind, x, y, z, turn, size
 //! posts.txt     cameras beside the track: from where on, x, y, z
 //! groove.txt    the lap's length, and then where most cars drive, all the way round
 use std::error::Error;
 use std::fmt::Write;
+use scenery::{Part, Piece};
 use tb_types::{Material, SurfaceKind, TrackPoint, Vertex};
 
 /// In the order of KINDS in tools/photo/lib/land.py.
@@ -35,11 +38,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect();
     let scene = scenery::read_scene(&read(".scene")?, length).map_err(|error| error.to_string())?.with_groove(groove.clone());
-    let (mut land, mut things, mut triangles, mut kinds, mut upright) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut land, mut things, mut triangles, mut kinds, mut upright, mut parts) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let kind = |vertex: &Vertex| OF_GROUND.iter().position(|material| vertex.surface & 0xFF == *material as u32);
     let is_ground = |vertex: &Vertex| kind(vertex).is_some();
     let is_thin = |vertex: &Vertex| [Material::Leaves, Material::Net].iter().any(|material| vertex.surface & 0xFF == *material as u32);
-    for piece in scenery::pieces(&track, &scene) {
+    // Without what is only there while something else is left out.
+    let pieces: Vec<Piece> = scenery::pieces(&track, &scene).into_iter().filter(|piece| piece.part & Part::INSTEAD == 0).collect();
+    for piece in &pieces {
         let origin = [piece.origin.x, piece.origin.y, piece.origin.z];
         // Where each corner is in land.bin.
         let mut next = land.len() / 12;
@@ -55,8 +60,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 triangles.extend(three.iter().flat_map(|&i| at[i as usize].to_le_bytes()));
             } else if !corners.iter().any(|vertex| is_ground(vertex) || is_thin(vertex)) {
                 let places = corners.map(|vertex| [0, 1, 2].map(|axis| origin[axis] + vertex.position[axis] as f64));
-                for number in seen_from_above(places).into_iter().flatten() {
-                    upright.extend((number as f32).to_le_bytes());
+                if let Some(face) = seen_from_above(places) {
+                    upright.extend(face.iter().flat_map(|&number| (number as f32).to_le_bytes()));
+                    parts.push(piece.part);
                 }
             }
         }
@@ -88,6 +94,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
     }
+    let mut own = String::from("gantry");
+    for foot in gantry_feet(&track, &pieces).ok_or("the gantry over the start line isn't where it was")? {
+        write!(own, " {} {} {}", foot[0], foot[1], foot[2])?;
+    }
     let mut trees = String::new();
     for tree in scenery::trees(&track, &scene) {
         writeln!(trees, "{} {} {} {} {} {}", tree.kind, tree.foot.x, tree.foot.y, tree.foot.z, tree.turn, tree.size)?;
@@ -101,13 +111,39 @@ fn main() -> Result<(), Box<dyn Error>> {
         writeln!(line, "{offset}")?;
     }
     let files = [("road.txt", road.as_bytes()), ("ground.bin", &ground), ("land.bin", &land), ("things.bin", &things),
-                 ("land_triangles.bin", &triangles), ("land_kinds.bin", &kinds), ("upright.bin", &upright),
+                 ("land_triangles.bin", &triangles), ("land_kinds.bin", &kinds), ("upright.bin", &upright), ("upright_parts.bin", &parts), ("own.txt", own.as_bytes()),
                  ("trees.txt", trees.as_bytes()), ("posts.txt", posts.as_bytes()), ("groove.txt", line.as_bytes())];
     for (name, bytes) in files {
         std::fs::write(format!("{out}/{name}"), bytes)?;
     }
     println!("{length} m, {} corners of ground, {} of things", land.len() / 12, things.len() / 12);
     Ok(())
+}
+
+/// Where the legs of the gantry over the start line are, on the left and on the right. It is the first of the stands' pieces. A leg
+/// is a ladder, whose two bars begin 0.4 m below the ground, each as far from its middle.
+fn gantry_feet(track: &track::Track, pieces: &[Piece]) -> Option<[[f64; 3]; 2]> {
+    let piece = pieces.iter().find(|piece| piece.part == Part::STANDS)?;
+    let start = track.centre(0.3);
+    let mut feet = [[0.0; 3]; 2];
+    for (foot, sign) in feet.iter_mut().zip([1.0, -1.0]) {
+        let mine: Vec<[f64; 3]> = piece
+            .shape
+            .vertices
+            .iter()
+            .map(|vertex| [0, 1, 2].map(|axis| [piece.origin.x, piece.origin.y, piece.origin.z][axis] + vertex.position[axis] as f64))
+            .filter(|at| sign * ((at[0] - start.position.x) * start.left.x + (at[1] - start.position.y) * start.left.y) > 1.0)
+            .collect();
+        let low = mine.iter().map(|at| at[2]).fold(f64::INFINITY, f64::min);
+        let ends: Vec<_> = mine.iter().filter(|at| at[2] < low + 0.05).collect();
+        let middle = [0, 1].map(|axis| ends.iter().map(|at| at[axis]).sum::<f64>() / ends.len() as f64);
+        let ahead = (middle[0] - start.position.x) * start.forward.x + (middle[1] - start.position.y) * start.forward.y;
+        if ends.is_empty() || ahead.abs() > 0.1 || ends.iter().any(|at| (at[0] - middle[0]).hypot(at[1] - middle[1]) > 0.7) {
+            return None;
+        }
+        *foot = [middle[0], middle[1], low + 0.4];
+    }
+    Some(feet)
 }
 
 /// A triangle as upright.bin has it. `None` for one that isn't upright, or is smaller than what could hide something.

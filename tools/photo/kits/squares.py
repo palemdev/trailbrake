@@ -407,12 +407,12 @@ class Squares(Solids):
             way = np.array([np.cos(q), np.sin(q), 0]) * high * 0.5
             foot = np.array([x, y, z])
             c = [foot - way, foot + way, foot + way * 1.05 + (0, 0, high), foot - way * 1.05 + (0, 0, high)]
-            for order in ((0, 1, 2, 3), (1, 0, 3, 2)):
-                one, t = self.picture([c[j] for j in order], box, sees=0.85, sheet=self.leaves)
-                # Lit as a round bunch, and not as two boards.
-                one[:, 5:8] = unit(one[:, 5:8] * 0.35 + unit(one[:, :3] - foot - (0, 0, high * 0.35)))
-                one[:, 13] = 0
-                out.append((one, t))
+            # Once, since the game shows both sides: a second one in the same place would flicker.
+            one, t = self.picture(c, box, sees=0.85, sheet=self.leaves)
+            # Lit as a round bunch, and not as boards.
+            one[:, 5:8] = unit(one[:, 5:8] * 0.35 + unit(one[:, :3] - foot - (0, 0, high * 0.35)))
+            one[:, 13] = 0
+            out.append((one, t))
         return out
 
     # ---- A market stall, 3.2 m wide and 2 m deep. Those who sell stand behind it.

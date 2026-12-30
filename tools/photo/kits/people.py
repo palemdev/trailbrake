@@ -1418,39 +1418,6 @@ class Walls:
         return np.array(out, bool)
 
 
-def views(land):
-    """The lines along which a driver sees the braking boards from 50 to 200 m before them, in the middle and at both sides of the
-    road: from where and to where, without those that the track's own houses, walls and stands hide anyway."""
-    walls, count = land.upright, len(land.middle)
-    a, b, low, high = walls[:, :2], walls[:, 2:4], walls[:, 4], walls[:, 5]
-    # White, 1.9 m wide and 1.3 m high: nothing else on a track is.
-    is_board = (np.abs(np.hypot(*(b - a).T) - 1.9) < 0.02) & (np.abs(high - low - 1.3) < 0.01) & (land.upright_parts == 0)
-    boards = []
-    for one in np.flatnonzero(is_board):
-        if not any(np.hypot(*(a[one] + b[one] - a[other] - b[other])) < 2 for other in boards):
-            boards.append(one)
-    eyes, spots = [np.zeros((0, 3))], [np.zeros((0, 3))]
-    for one in boards:
-        at = int(land.line.query((a[one] + b[one]) / 2)[1])
-        eye = np.array([(*(land.middle[i] + land.left[i] * across), land.road[i, 3] + 1.05) for i in (at - np.arange(50, 201, 10)) % count for across in (-4, -2, 0, 2, 4)])
-        spot = np.array([(*(a[one] + (b[one] - a[one]) * x), low[one] + 1.3 * y) for x in (0.1, 0.3, 0.5, 0.7, 0.9) for y in (0.15, 0.38, 0.62, 0.85)])
-        e, t = np.repeat(eye, len(spot), 0), np.tile(spot, (len(eye), 1))
-        least, most = np.minimum(eye.min(0), spot.min(0)), np.maximum(eye.max(0), spot.max(0))
-        near = np.flatnonzero((np.maximum(a, b) >= least[:2]).all(1) & (np.minimum(a, b) <= most[:2]).all(1) & (high >= least[2]) & (low <= most[2]))
-        way, free = t - e, np.ones(len(e), bool)
-        for part in np.array_split(near, len(near) // 500 + 1):
-            along, start = b[part] - a[part], a[part] - e[:, None, :2]
-            cross = way[:, None, 0] * along[:, 1] - way[:, None, 1] * along[:, 0]
-            cross = np.where(np.abs(cross) < 1e-9, np.nan, cross)
-            share = (start[..., 0] * along[:, 1] - start[..., 1] * along[:, 0]) / cross
-            on_wall = (start[..., 0] * way[:, None, 1] - start[..., 1] * way[:, None, 0]) / cross
-            z = e[:, None, 2] + way[:, None, 2] * share
-            free &= ~((share > 0) & (share < 0.995) & (on_wall >= 0) & (on_wall <= 1) & (z >= low[part]) & (z <= high[part])).any(1)
-        eyes.append(e[free])
-        spots.append(t[free])
-    return np.concatenate(eyes), np.concatenate(spots)
-
-
 def hides(lines, places, tall=1.95, wide=0.5):
     """Whether somebody at each of these places, x, y, z of the feet, would stand in one of `views`."""
     eyes, way = lines[0], lines[1] - lines[0]

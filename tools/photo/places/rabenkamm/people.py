@@ -1,7 +1,8 @@
 """People at the Rabenkamm: the crowd in the game's three stands, marshals at its posts, photographers at the corners, and some who watch."""
 import numpy as np
 
-from kits.people import at_posts, in_stand, one_by_one, settled, views, watchers
+from kits.people import at_posts, in_stand, one_by_one, settled, watchers
+from lib.boards import views
 
 KITS = ("people",)
 WATCHERS = ("stands_cap", "stands_cup", "stands_phone", "stands_old", "stands_shades", "stands_rail", "passer_pockets", "passer_pack", "passer_talks", "passer_lady", "passer_dress")

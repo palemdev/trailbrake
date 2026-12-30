@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import minimum_filter
 
+from lib.boards import kept_low
 from lib.files import constants
 
 KITS = ("meadow",)
@@ -128,7 +129,8 @@ def placed(land, names, xy, fit, wide, times, sizes, bright):
 
 def place(land):
     rng, out = land.rng, []
-    taken = land.stands_on | land.built | others(land)
+    # Nor before the braking boards.
+    taken = land.stands_on | land.built | others(land) | kept_low(land, 1.1)
     vines = land.vine_rows()
     if vines:
         # No tufts in the rows, which are another group's.

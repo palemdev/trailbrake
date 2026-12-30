@@ -772,7 +772,8 @@ class Fronts(Solids):
         return out + self.box(inner_x, (y - 0.022, y), inner_z, self.wood_, pale, sees=sees)
 
     def plinth(self, x, y, fine):
-        return self.box(x, (y, 0), (FOOT, 0.14), self.stone, self.k.colour("stone_granite", 0.55), sees=0.6)
+        # A little wider than the wood above it, or the two would flicker through each other at the sides.
+        return self.box((x[0] - 0.01, x[1] + 0.01), (y, 0), (FOOT, 0.14), self.stone, self.k.colour("stone_granite", 0.55), sees=0.6)
 
     def post(self, x, colour, fine):
         """At the edge of a window or a door."""
@@ -797,9 +798,9 @@ class Fronts(Solids):
         for x in (-0.44, 0.44):
             out += self.panel((x - 0.38, x + 0.38), (0.20, SILL - 0.11), -OUT, colour, fine)
         out += self.box((-0.9, 0.9), (-OUT - 0.06, 0), (SILL - 0.05, SILL), self.wood_, colour, sees=0.85)
-        # The frame, what one sees of the box behind it, and the goods.
+        # The frame, what one sees of the box behind it, and the goods. Some houses' walls reach a few cm into the box.
         out += self.box((-0.9, 0.9), (-OUT, 0), (LIGHT, TOP), self.wood_, colour, sees=0.7)
-        out.append(self.picture(self.flat((-0.9, 0.9), (SILL, LIGHT), -0.03 if fine else -0.12), self.panes, PANES[name], show, part=part))
+        out.append(self.picture(self.flat((-0.9, 0.9), (SILL, LIGHT), -0.12), self.panes, PANES[name], show, part=part))
         bar = 0.035
         for z in (SILL, 1.90, LIGHT - bar):
             out += self.box((-0.9, 0.9), (-OUT + 0.01, -OUT + 0.05), (z, z + bar), self.wood_, colour, sees=0.8)
@@ -816,7 +817,7 @@ class Fronts(Solids):
                 if mirrored:
                     p[:, 0], faces = -p[:, 0], [face[::-1] for face in faces]
                 # The box is only as deep as the front, so all that is in it moves together, towards the street.
-                p[:, 1] = -0.165 + np.clip(p[:, 1], -0.25, 0.25) * 0.42
+                p[:, 1] = -0.198 + np.clip(p[:, 1], -0.25, 0.25) * 0.30
                 p[:, 2] += SILL
                 sheet = self.k.surface("plastic_worn")
                 out.append(self.body((p, faces), sheet, tuple(np.array(tint) * 1.35 / 0.2), 0.95, len(body[1]) > 8))

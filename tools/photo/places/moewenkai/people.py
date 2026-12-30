@@ -1,8 +1,9 @@
 """People at the Möwenkai: the crowd in the stand at the quay, marshals and photographers at the corners, and who lives there or visits."""
 import numpy as np
 
-from kits.people import at_tables, hides, in_stand, on_benches, one_by_one, settled, strollers, views, watchers
+from kits.people import at_tables, hides, in_stand, on_benches, one_by_one, settled, strollers, watchers
 from kits.stands import Track, bridge_feet
+from lib.boards import views
 from places.moewenkai import squares, street
 
 KITS = ("people", "squares")  # `squares` tells where chairs and stalls are

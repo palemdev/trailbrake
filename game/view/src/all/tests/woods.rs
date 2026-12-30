@@ -205,3 +205,24 @@ fn the_inside_of_a_forest_is_only_drawn_from_above() {
     let half = solid(16.5);
     assert!(half > 0.3 && half < 0.7);
 }
+
+/// An edge of the grass that goes along with the car distracts the driver.
+#[test]
+fn a_lawn_ends_far_away_and_slowly() {
+    let mut viewer = on_scenery();
+    viewer.set_quality(Quality::Photo);
+    let lawn = Kind { meshes: [Some(NEAR), Some(MIDDLE), None], height: 0.14, reach: 1.4 };
+    let mut solid = |ahead: f64| {
+        let mut all = woods(&[]);
+        all.add_photo(&[lawn], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);
+        viewer.set_woods(all);
+        leaves(&look(&mut viewer, &at_rest(), FRAME)).iter().map(|draw| draw.tint[3]).fold(0.0, f32::max)
+    };
+    assert!(solid(5.0) == 1.0 && solid(20.0) > 0.3 && solid(90.0) == 0.0);
+    let mut before = 1.0;
+    for i in 5..90 {
+        let now = solid(i as f64);
+        assert!(now <= before && before - now < 0.08, "{i}: {before} {now}");
+        before = now;
+    }
+}

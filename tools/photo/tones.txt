@@ -1,0 +1,15 @@
+# What a shared surface makes of the colour that a wall of the track's own scene has: number, name, what, and maybe a colour and its share.
+# "paint" has faded in the sun, and is the rule for each surface that isn't here. "own" is clay, stone or wood, whose colour goes all
+# through: its reds and browns stay. A colour of colours.txt is mixed in with that share, for brick that is known by its colour.
+# backend/shaders/scans.py puts this into the shaders. It isn't in surfaces.txt, since each change there makes all kits anew.
+15 brick_old own
+17 brick_dark own brick_brown 0.6
+24 tiles_clay own
+36 timber_beam own
+44 brick_new own
+45 brick_yellow own brick_yellow 0.65
+46 brick_whitewashed paint brick_white 0.75
+47 brick_bands own
+48 brick_sooty own brick_black 0.6
+55 tiles_flat own
+56 tiles_mossy own

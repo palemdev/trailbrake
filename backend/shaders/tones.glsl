@@ -42,7 +42,7 @@ vec3 dithered(vec3 colour, vec2 pixel) {
 // ---- A photograph's tones ---------------------------------------------------------------------
 //
 // AgX by Troy Sobotka with the look "Punchy", as Blender has it, in which the target pictures were made. The curve is Benjamin
-// Wrensch's polynomial, to about 0.4% of the range.
+// Wrensch's polynomial, to about 0.4% of the range, under the licence in AGX-LICENCE.txt.
 
 vec3 as_photo(vec3 light) {
     const mat3 INTO = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,

@@ -19,6 +19,9 @@ const float LAND = 1500.0;
 layout(constant_id = 0) const int KIND = 0; // 0 is solid, 1 a ghost, 2 glass, 3 leaves
 
 void main() {
+#ifdef PHOTO
+    gl_SampleMask[0] = -1; // all of them: without a word they are undefined
+#endif
     vec3 seen_from = place - frame.viewer.xyz;
     float far = length(seen_from);
     vec3 direction = seen_from / max(far, 1e-6);
@@ -78,6 +81,8 @@ void main() {
             } else {
                 line *= colour.g * (1.0 - square(on_sheet.x)) * (1.0 - square(on_sheet.y));
             }
+            // The corners between two samples lie outside of it. An image that keeps light in its range would take less than nothing.
+            line = clamp(line, 0.0, 1.0);
             vec3 light = 0.9 * around(vec3(0.0, 0.0, 1.0));
             if (IS_DARK) {
                 light += lamplight_in_smoke(place);
@@ -186,9 +191,6 @@ void main() {
     } else if (is_pond || (KIND == 0 && material == TB_MATERIAL_WATER)) {
         light = mix(hazy(direction), water(place + frame.eye.xyz, direction, own, to_right, to_below), exp(-far * frame.sun.w));
         if (is_pond) {
-#ifdef PHOTO
-            gl_SampleMask[0] = 15; // of all four, since without a word they are undefined
-#endif
             // It mirrors the forest round it more than the sky.
             light *= vec3(0.42, 0.50, 0.42);
         }

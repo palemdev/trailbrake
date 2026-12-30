@@ -362,7 +362,8 @@ pub struct Light {
     /// How many m of the road each of the first eight sheets of `Images::Plants` shows, one after another. 0 if they aren't there.
     pub wear: f32,
     /// While it rains: the time in s, above 0, by which drops fall on the road and on the glass of the first of `cars`, its
-    /// speed in m/s, the x of its windscreen's foot, in its axes in `cars`, and 1 if it has a wiper. All 0 without rain.
+    /// speed in m/s, the x of its windscreen's foot, in its axes in `cars`, and 1 if it has a wiper. Without rain, all 0 but the
+    /// time, which is below 0 then: only the sea's waves of the quality Photo go by it.
     pub rain: [f32; 4],
 }
 

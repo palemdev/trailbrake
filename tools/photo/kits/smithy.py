@@ -5,8 +5,7 @@ leave. The track is some 70 m away, so what one sees from the car is always the 
 """
 import numpy as np
 
-from lib.files import EARTH, GRAVEL
-from lib.shapes import moved, shape, together, unit
+from lib.shapes import moved, together
 from lib.solids import FOOT, Solids
 
 HALF, DEEP, EAVES, RIDGE = 6.0, 9.0, 4.3, 8.6  # the house: x from -HALF to HALF, y from 0 to DEEP
@@ -25,6 +24,8 @@ class Smithy(Solids):
         self.boards, self.beams, self.iron, self.rust = s("planks_grey"), s("timber_beam"), s("steel_painted"), s("rust")
         self.weed, self.glass, self.zinc, self.black = s("weed"), s("glass"), s("roof_metal"), s("boards_tarred")
         self.painted, self.granite, self.stack = s("planks_painted"), s("stone_granite"), s("brick_dark")
+        # Two sheets of its own: lumps, which are coal here, and the turf of the bank, as the ground around it has.
+        self.lumps, self.turf = k.painted_scan("gravel_floor", "Diffuse.jpg", grey=0.6), k.painted_scan("leafy_grass", "Diffuse.jpg")
         c = k.colour
         self.c_brick, self.c_stone, self.c_trim, self.c_slate = c("brick_sooty", 1.25), c("smithy_stone", 1.2), c("sandstone", 0.72), c("slate_pale")
         self.c_wood, self.c_beam, self.c_iron, self.c_rust = c("planks_grey"), c("timber_beam"), c("iron"), c("rust_old")
@@ -92,8 +93,8 @@ class Smithy(Solids):
         for q0, q1 in zip(angles, angles[1:]):
             (x0, z0), (x1, z1), (x2, z2), (x3, z3) = at(q0, 0), at(q1, 0), at(q1, deep), at(q0, deep)
             colour = np.array(self.c_trim) * self.grey(0.14)
-            out.append(self.face([(x0, -0.04, z0), (x1, -0.04, z1), (x2, -0.04, z2), (x3, -0.04, z3)][::-1], self.trim, colour, sees=0.85))
-            out.append(self.face([(x0, -0.04, z0), (x0, 0.35, z0), (x1, 0.35, z1), (x1, -0.04, z1)][::-1], self.trim, colour, sees=0.5))
+            out.append(self.face([(x0, -0.04, z0), (x1, -0.04, z1), (x2, -0.04, z2), (x3, -0.04, z3)], self.trim, colour, sees=0.85))
+            out.append(self.face([(x0, -0.04, z0), (x0, 0.35, z0), (x1, 0.35, z1), (x1, -0.04, z1)], self.trim, colour, sees=0.5))
         return out
 
     def window(self, a, b, sill, spring, rise, fine):
@@ -102,10 +103,10 @@ class Smithy(Solids):
         out += self.box((a - 0.12, b + 0.12), (-0.10, 0.25), (sill - 0.16, sill), self.trim, self.c_trim)
         for x, way in ((a, 1), (b, -1)):
             c = [(x, 0, sill), (x, 0.3, sill), (x, 0.3, spring), (x, 0, spring)]
-            out.append(self.face(c if way < 0 else c[::-1], self.brick, self.c_brick, sees=0.45))
+            out.append(self.face(c if way > 0 else c[::-1], self.brick, self.c_brick, sees=0.45))
         q = np.linspace(0, np.pi, 9)
         middle, half = (a + b) / 2, (b - a) / 2
-        rim = [(middle + half * np.cos(t), 0.2, spring + rise * np.sin(t)) for t in q]
+        rim = [(middle + (half + 0.06) * np.cos(t), 0.2, spring + (rise + 0.06) * np.sin(t)) for t in q]
         glass = self.k.colour("glass", 1.2)
         out.append(self.face([(a, 0.2, sill), (b, 0.2, sill), *rim], self.glass, glass, sees=0.8))
         top = lambda x: spring + rise * np.sqrt(max(0, 1 - ((x - middle) / half) ** 2))
@@ -205,9 +206,6 @@ class Smithy(Solids):
                     out += self.beam(at(x, j / parts, way, 0.12), at(x, (j + 1) / parts, way, 0.12), 0.17, self.beams, self.c_beam)
         for i in range(columns):
             out += self.beam(at(xs[i], 1, 1, -0.04), at(xs[i + 1], 1, 1, -0.04), 0.24, self.zinc, self.k.colour("slate", 1.1))
-        for x in (3.9, 6.05) if fine else ():
-            # Hooks for a ladder.
-            out += self.beam(at(x - 0.4, 0.8, -1, -0.06), at(x - 0.4, 0.2, -1, -0.06), 0.05, self.iron, self.c_iron)
         return out
 
     def chimney(self, x, y, foot, top, wide, fine):
@@ -263,12 +261,12 @@ class Smithy(Solids):
         """What one sees through the open gate: soot, a hearth with its hood, and the hammer's block."""
         x0, x1, back, top = -2.6, 2.4, 4.0, 3.6
         out = [self.face([(x0, back, 0), (x1, back, 0), (x1, back, top), (x0, back, top)], self.brick, self.k.colour("soot", 1.8), sees=0.25),
-               self.face([(x0, 0.35, 0), (x0, back, 0), (x0, back, top), (x0, 0.35, top)][::-1] and [(x0, 0.35, 0), (x0, back, 0), (x0, back, top), (x0, 0.35, top)], self.brick, self.k.colour("soot", 1.8), sees=0.25),
+               self.face([(x0, 0.35, 0), (x0, back, 0), (x0, back, top), (x0, 0.35, top)], self.brick, self.k.colour("soot", 1.8), sees=0.25),
                self.face([(x1, back, 0), (x1, 0.35, 0), (x1, 0.35, top), (x1, back, top)], self.brick, self.k.colour("soot", 1.8), sees=0.25),
                self.face([(x0, 0.0, 0.04), (x1, 0.0, 0.04), (x1, back, 0.04), (x0, back, 0.04)], self.granite, self.k.colour("cobble_dark", 0.6), sees=0.35)]
         for x, way in ((-1.45, 1), (1.15, -1)):
             c = [(x, 0, FOOT), (x, 0.35, FOOT), (x, 0.35, 2.35), (x, 0, 2.35)]
-            out.append(self.face(c if way < 0 else c[::-1], self.trim, self.c_trim, sees=0.5))
+            out.append(self.face(c if way > 0 else c[::-1], self.trim, self.c_trim, sees=0.5))
         out += self.box((-1.5, 0.1), (2.7, back), (0, 0.85), self.brick, self.k.colour("brick_sooty", 0.6), sees=0.35)
         out.append(self.face([(-1.6, 2.6, 1.8), (0.2, 2.6, 1.8), (-0.3, 3.4, 3.2), (-1.1, 3.4, 3.2)], self.iron, self.k.colour("soot", 2.2), sees=0.35))
         if fine:
@@ -317,7 +315,7 @@ class Smithy(Solids):
         for side in (-0.36, 0.36) if fine else ():
             out += self.ring((x + side, y, z), 0.19, 0.215, 0.08, 10, self.rust, self.c_rust)
         # What carries its outer end.
-        out += self.box((x + 0.95, x + 1.35), (y - 0.45, y + 0.45), (FOOT, z - 0.2), self.rubble, self.c_stone)
+        out += self.box((x + 0.95, x + 1.35), (y - 0.32, y + 0.32), (FOOT, z - 0.2), self.rubble, self.c_stone)
         out += self.box((x + 0.92, x + 1.38), (y - 0.3, y + 0.3), (z - 0.2, z - 0.02), self.beams, self.c_beam)
         return out
 
@@ -370,7 +368,7 @@ class Smithy(Solids):
             a, b = sorted((x + side * inner, x + side * 1.35))
             out += self.box((a, b), (front - 1.35, front), (FOOT, 0.42), self.rubble, self.c_stone)
         # The bank that the water comes from, with a face of stone and a sluice.
-        bank = self.mound(15, 11, level + 0.35, EARTH, (0.36, 0.36, 0.17), 7 if fine else 4, 24 if fine else 14, 2.6, 0.05, 4.0)
+        bank = self.mound(15, 11, level + 0.35, self.turf, (0.36, 0.45, 0.33), 7 if fine else 5, 24 if fine else 18, 2.6, 0.03, 3.0)
         out += [moved(part, (x + 0.8, stop + 4.2, -0.1)) for part in bank]
         out += self.box((x - 1.5, x + 1.5), (stop - 0.2, stop + 1.6), (FOOT, level + 0.75), self.rubble, self.c_stone)
         out += self.box((x - 1.62, x + 1.62), (stop - 0.32, stop + 1.72), (level + 0.75, level + 0.90), self.trim, self.c_trim)
@@ -421,7 +419,7 @@ class Smithy(Solids):
         for x in (x0 + 0.6, x0 + 2.9):
             out += self.box((x - 0.05, x + 0.05), (y1 - 0.8, y1 - 0.25), (FOOT, 0.78), self.boards, np.array(self.c_wood) * 0.6)
         out += self.box((x0 + 1.1, x0 + 1.35), (y1 - 0.98, y1 - 0.65), (0.88, 1.12), self.iron, self.c_iron)
-        return out + [moved(part, (-7.5, 1.9, 0), 0.25) for part in self.anvil(fine)] + [moved(part, (-9.0, 4.2, 0), 0.0) for part in self.hammer(fine)]
+        return out + [moved(part, (-9.0, 4.2, 0), 0.0) for part in self.hammer(fine)]
 
     def anvil(self, fine):
         """With its horn along x, on a block of oak with an iron band."""
@@ -466,7 +464,7 @@ class Smithy(Solids):
 
     def coal(self, fine):
         """A heap in a bay of sleepers, with the shovel in it."""
-        out = [moved(part, (0, 0.1, 0)) for part in self.mound(4.4, 3.4, 1.35, GRAVEL, np.array((1, 1, 1.05)) * 0.052, 9 if fine else 5, 26 if fine else 14, 1.35, 0.10, 1.3)]
+        out = [moved(part, (0, 0.1, 0)) for part in self.mound(4.4, 3.4, 1.35, self.lumps, np.array((1, 1, 1.05)) * 0.055, 10 if fine else 5, 30 if fine else 16, 1.35, 0.035, 1.1)]
         for level in range(4):
             z = level * 0.24
             paint = lambda: np.array(self.c_beam) * 0.7 * self.grey(0.15)
@@ -507,24 +505,14 @@ class Smithy(Solids):
             out += self.beam((x, 0.8, tilt(0.8, 0.60)[1]), (x * 0.9, -2.3, 0.08), 0.06, self.beams, self.c_beam)
         return out
 
-    def yard(self):
-        """Ground black with coal dust and trodden bare, which ends in the land."""
-        q = np.arange(48) / 48 * 2 * np.pi
-        rings = [(0.0, 0.07), (0.45, 0.07), (0.85, 0.04), (1.0, -0.10)]
-        edge = 1 + 0.07 * np.sin(3 * q + 1) + 0.05 * np.sin(7 * q) + 0.04 * np.sin(13 * q + 2)
-        place = np.concatenate([np.column_stack([-2.4 + 9.6 * r * edge * np.cos(q), 0.2 + 6.2 * r * edge * np.sin(q), np.full(48, z)]) for r, z in rings])
-        t = [w for k in range(3) for i in range(48) for a, b in [(k * 48 + i, k * 48 + (i + 1) % 48)] for w in ([a, a + 48, b + 48], [a, b + 48, b])]
-        dust = np.repeat([0.45, 0.5, 0.75, 1.0], 48)[:, None]
-        return [shape(place, (place[:, :2] + 14) / 3.0, (0, 0, 1), 0.85, np.array((0.40, 0.37, 0.33)) * dust, GRAVEL, 1, t)]
-
     def all(self, detail):
         """2 from near, 1 from the middle, 0 from afar."""
         self.k.dice(910)
         fine = detail == 2
-        out = self.house(fine) + self.wheel(fine) + self.race(fine) + self.lean_to(fine) + self.yard()
+        out = self.house(fine) + self.wheel(fine) + self.race(fine) + self.lean_to(fine)
         put = lambda parts, x, y, turn=0.0, z=0.05: [moved(part, (x, y, z), np.radians(turn)) for part in parts]
         out += put(self.coal(fine), 3.6, -4.4, 8) + put(self.bars(fine), -4.4, -1.1, 2) + put(self.barrel(fine), -5.5, 0.1) + put(self.barrel(fine), 1.9, -0.55)
-        out += put(self.cart(fine), -7.6, -2.9, 38)
+        out += put(self.cart(fine), -7.6, -2.9, 38) + put(self.anvil(fine), -0.75, -2.0, 14)
         for x, turn, lean, radius in ((2.6, 90, 0.2, 0.66), (3.25, 84, 0.26, 0.58), (4.9, 95, 0.17, 0.5)):
             leaning = []
             for c, t in self.cart_wheel(fine, radius):
@@ -537,9 +525,9 @@ class Smithy(Solids):
             out += put(leaning, x, -0.42, turn)
         # Scrap, and a grindstone.
         for _ in range(16 if fine else 6):
-            a = np.array([self.k.rng.uniform(-10.4, -9.0), self.k.rng.uniform(-1.6, -0.3), self.k.rng.uniform(0.1, 0.5)])
-            out += self.beam(a, a + self.k.rng.uniform(-0.7, 0.7, 3) * (1, 1, 0.45), self.k.rng.uniform(0.05, 0.12), self.rust, np.array(self.c_rust) * self.grey(0.3))
-        stone = self.log((-0.07, 0, 0.75), (0.07, 0, 0.75), 0.36, 14 if fine else 8, self.trim, self.trim, self.c_trim)
+            a = np.array([self.k.rng.uniform(-10.4, -9.0), self.k.rng.uniform(-1.6, -0.3), self.k.rng.uniform(0.03, 0.22)])
+            out += self.beam(a, a + self.k.rng.uniform(-0.7, 0.7, 3) * (1, 1, 0.12), self.k.rng.uniform(0.05, 0.12), self.rust, np.array(self.c_rust) * self.grey(0.3))
+        stone = self.ring((0, 0, 0.75), 0.03, 0.36, 0.13, 16 if fine else 9, self.trim, self.c_trim)
         stone += [part for y in (-0.42, 0.42) for part in self.beam((0, y, FOOT), (0, y, 0.78), 0.09, self.beams, self.c_beam)] + self.beam((0, -0.5, 0.75), (0, 0.5, 0.75), 0.06, self.beams, self.c_beam)
         return together(out + put(stone, -2.35, -2.3, 65))
 

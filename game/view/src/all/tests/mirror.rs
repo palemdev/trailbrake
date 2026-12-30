@@ -41,6 +41,20 @@ fn there_is_a_mirror_only_if_it_is_wanted() {
     assert!(look(&mut plane, &at_rest(), FRAME).mirror_draws.is_empty());
 }
 
+/// The sea's waves go by the time, also in the mirror. No drops are on it.
+#[test]
+fn waves_go_on_in_the_mirror() {
+    let (mut viewer, own) = stage();
+    viewer.set_mirror(Some(PLACE));
+    let mut clocks = |tick: u64| {
+        let picture = look(&mut viewer, &Snapshot { tick, ..own.clone() }, FRAME);
+        [&picture.camera, &picture.mirror.camera].map(|camera| camera.light.rain[0])
+    };
+    let (before, after) = (clocks(1000), clocks(2000));
+    assert!(before[0] == before[1] && after[0] == after[1]);
+    assert!(before[0] < 0.0 && after[0] < before[0]);
+}
+
 /// On your left is on the left, wherever the car is headed, and what is ahead isn't in there.
 #[test]
 fn others_are_on_their_side_of_the_mirror() {

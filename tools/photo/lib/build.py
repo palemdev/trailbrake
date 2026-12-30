@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import importlib.util
 import json
 import multiprocessing
@@ -108,18 +109,29 @@ def export(work, programs, track):
     return kept(work / "export" / track.name, files.told(*paths) + programs.name[:8], lambda new: run([programs / "export", track, new]))
 
 
-def pack(programs, folder, out):
-    """All raw sheets of a folder as the game wants them, four at a time, since each takes half a second. The raw ones are removed."""
+def pack(programs, folder, out, word="plants", glazed=()):
+    """All raw sheets of a folder as the game wants them, four at a time, since each takes half a second. The raw ones are removed.
+    `glazed` are the numbers of those that have panes."""
     raw = sorted(folder.glob("??.raw"))
     if not raw:
         return
-    parts = [part for part in (raw[i::4] for i in range(4)) if part]
-    paths = [folder / f"part{i}.images" for i in range(len(parts))]
+    panes = [i for i in range(len(raw)) if i in glazed]
+    jobs = [(how, part) for how, all_of in ((word, [i for i in range(len(raw)) if i not in glazed]), ("glazed", panes)) for part in (all_of[j::4] for j in range(4)) if part]
+    paths = [folder / f"part{number}.images" for number in range(len(jobs))]
     with ThreadPoolExecutor(4) as pool:
-        list(pool.map(lambda one: run(["nice", programs / "pack", "plants", SIDE, one[0], *(f"{SIDE}:{path}" for path in one[1])]), zip(paths, parts)))
-    run([programs / "join", out, *(f"{paths[i % 4]}:{i // 4}" for i in range(len(raw)))])
+        list(pool.map(lambda one: run(["nice", programs / "pack", one[1][0], SIDE, one[0], *(f"{SIDE}:{raw[i]}" for i in one[1][1])]), zip(paths, jobs)))
+    where = {i: f"{path}:{at}" for path, (_, part) in zip(paths, jobs) for at, i in enumerate(part)}
+    run([programs / "join", out, *(where[i] for i in range(len(raw)))])
     for path in raw + paths:
         path.unlink()
+
+
+def glazed_of(name):
+    """The sheets of a kit with panes in them, from 0 as it makes them: see README.md."""
+    given = files.constants(HERE / "kits" / f"{name}.py").get("GLASS_SHEETS", ())
+    if not isinstance(given, tuple) or not all(isinstance(one, int) and 0 <= one < 100 for one in given):
+        raise Wrong(f"kits/{name}.py: GLASS_SHEETS is a tuple of the numbers of its own sheets, from 0 on, such as (0, 1)")
+    return given
 
 
 def ground(work, programs, scans, names):
@@ -170,9 +182,38 @@ def surfaces(work, programs, raw):
                 grey = np.full((SIDE, SIDE, 4), round(files.GREY * 255), np.uint8)
                 grey[..., 3] = 128
                 grey.tofile(new / path.name)
-        pack(programs, new, new / "surfaces.images")
+        # Their alpha is a height.
+        pack(programs, new, new / "surfaces.images", "map")
 
     return kept(work / "surfaces", raw.name + programs.name[:8], make) / "surfaces.images"
+
+
+def painted(work, programs, land, plan, modules):
+    """The map of the land, or None if the track has none: how many layers, and their file. All groups paint on it, whichever are built."""
+    painters = [(name, module) for name, module in modules if hasattr(module, "ground")]
+    if "MAP" not in plan:
+        if painters:
+            raise Wrong(f"{painters[0][0]} has ground(paint), and land.py no MAP of plain values: see README.md")
+        return None
+    from lib.painted import Paint
+
+    paint = Paint(land, plan["MAP"])
+    for name, module in painters:
+        try:
+            module.ground(paint)
+        except Wrong as error:
+            raise Wrong(f"places/{land.track}/{name}.py: {error}") from None
+    if not paint.is_used:
+        return None
+    layers = [tile.tobytes() for tile in paint.layers()]
+
+    def make(new):
+        for number, one in enumerate(layers):
+            (new / f"{number:02}.raw").write_bytes(one)
+        pack(programs, new, new / "map.images", "map")
+
+    marks = [hashlib.sha256(one).hexdigest() for one in layers]
+    return len(layers), kept(work / "map" / land.track, programs.name[:8] + files.name_of(marks), make) / "map.images"
 
 
 # ---- Kits
@@ -221,7 +262,7 @@ def kit(work, programs, scans, raw, name):
             log = (folder / "log.txt").read_text()
             if "KIT done" not in log:
                 raise Wrong(f"kits/{name}.py: " + (log.split("KIT WRONG", 1)[1].split("\nBlender ")[0].strip() if "KIT WRONG" in log else f"see {folder}/log.txt"))
-            pack(programs, new, new / "kit.images")
+            pack(programs, new, new / "kit.images", glazed=glazed_of(name))
             told = json.loads((new / "made.json").read_text())
             if told["sheets"]:
                 told["code"][PACKER] = files.told(HERE / PACKER)
@@ -254,7 +295,7 @@ def script(path):
 def rows_of(land, check, group, module):
     """What a group places, and what of it is wrong in words."""
     land.own_dice(group)
-    given = module.place(land)
+    given = module.place(land) if hasattr(module, "place") else []
     given = [given] if isinstance(given, np.ndarray) else list(given)
     rows = np.concatenate([np.asarray(one, float).reshape(-1, 8) for one in given]) if given else np.zeros((0, 8))
     good = np.isfinite(rows).all(1) & (np.abs(rows[:, 1:5]) < 1e5).all(1) & (rows[:, 5] > 0) & (rows[:, 5] < 10) & (rows[:, 6] >= 0) & (rows[:, 6] < 4)
@@ -365,7 +406,9 @@ def main():
     for module in groups.values():
         if hasattr(module, "clear"):
             module.clear(land)
-    script(folder / "land.py").plan(land)
+    own = script(folder / "land.py")
+    own.plan(land)
+    ground_map = painted(work, programs, land, plan, [("land", own), *sorted(groups.items())])
     say("the land is planned")
     # Also if their group isn't built now, so that people on the new seats aren't refused.
     land.without(sum(REPLACED[name] for name in replaces))
@@ -389,16 +432,17 @@ def main():
     if bad:
         raise Wrong("\n".join(bad))
     brings = set().union(*(result[2] for result, _ in results.values()))
-    write(out, land, kits, shapes, {group: result[0] for group, (result, _) in results.items()}, programs, floor, shared, has_surfaces, [name for name in replaces if name in brings])
+    write(out, land, kits, shapes, {group: result[0] for group, (result, _) in results.items()}, programs, floor, shared, has_surfaces, [name for name in replaces if name in brings], ground_map)
 
 
-def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces, replaces):
+def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces, replaces, ground_map):
     """Numbers what is really used, joins it, and tells what each group has."""
     names, first = land.names, OWN if has_surfaces else GROUND
     every = np.concatenate([np.zeros((0, 8)), *placed.values()])
     used = np.unique(every[:, 0]).astype(int)
     kinds, moved, layers, at = [], {}, [f"{floor}:{','.join(map(str, range(GROUND)))}"], first
     (most, other), over = budgets(), []
+    solid, glazed = [], []  # each kit's own sheets that are used
     sheets_of = {i: set(np.unique(np.concatenate([one[1] for one in shapes[names[i]] if one]))) for i in used}
     for name, one in kits.items():
         mine = [i for i in used if names[i].startswith(name + "/")]
@@ -409,15 +453,28 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
         if has_surfaces and len(own) > most.get(name, other):
             users = [group for group, rows in placed.items() if np.isin(rows[:, 0], mine).any()]
             over.append(f"kits/{name}.py: {len(own)} sheets of its own are used by {', '.join(users)}, and its budget is {most.get(name, other)}: see README.md")
-        table = np.arange(256)
-        table[own] = np.arange(at, at + len(own))
-        at += len(own)
-        moved[name] = table
-        if own:
-            layers.append(f"{one.folder / 'kit.images'}:{','.join(str(sheet - OWN) for sheet in own)}")
+        moved[name] = np.arange(256)
+        panes = {OWN + number for number in glazed_of(name)}
+        solid.append((name, [sheet for sheet in own if sheet not in panes]))
+        glazed.append((name, [sheet for sheet in own if sheet in panes]))
         kinds += [(name, i) for i in mine]
     if over:
         raise Wrong("\n".join(over))
+    # All with panes come last and together, since the game is told the first of them and how many there are.
+    many_glazed = sum(len(own) for _, own in glazed)
+    for name, own in solid + glazed:
+        moved[name][own] = np.arange(at, at + len(own))
+        at += len(own)
+        if own:
+            layers.append(f"{kits[name].folder / 'kit.images'}:{','.join(str(sheet - OWN) for sheet in own)}")
+    first_glazed = at - many_glazed if many_glazed else 0
+    if many_glazed and not has_surfaces:
+        raise Wrong("GLASS_SHEETS only work on a track with SURFACES = True")
+    first_of_map = 0
+    if ground_map:
+        many, path = ground_map
+        first_of_map, at = at, at + many
+        layers.append(f"{path}:{','.join(map(str, range(many)))}")
     triangles = {i: [one[2].size // 3 if one else 0 for one in shapes[names[i]]] for i in used}
     lines = [f"{'group':<14}{'places':>8}{'shapes':>8}{'sheets':>8}{'triangles of its shapes, near, middle, far':>46}{'all places, near':>18}"]
     for group, rows in placed.items():
@@ -426,7 +483,7 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
         sheets = {(names[i].split("/")[0], sheet) for i in mine for sheet in sheets_of[i] if sheet >= OWN}
         three = "".join(f"{sum(triangles[i][far] for i in mine):>10,}" for far in range(3))
         lines.append(f"{group:<14}{len(rows):>8,}{len(mine):>8}{len(sheets):>8}{three:>46}{sum(triangles[i][0] * n for i, n in zip(mine, count)):>18,}")
-    lines.append(f"together: {len(every):,} of {files.MOST_PLACES:,} places, {len(kinds)} of {files.MOST_KINDS} shapes, {at} of {files.MOST_SHEETS} sheets")
+    lines.append(f"together: {len(every):,} of {files.MOST_PLACES:,} places, {len(kinds)} of {files.MOST_KINDS} shapes, {at} of {files.MOST_SHEETS} sheets" + (f", of which {ground_map[0]} are the map of the land" if ground_map else ""))
     if has_surfaces:
         lines.append("in place of the track's own: " + (", ".join(replaces) or "nothing"))
     if len(every) > files.MOST_PLACES or len(kinds) > files.MOST_KINDS or at > files.MOST_SHEETS:
@@ -440,9 +497,10 @@ def write(out, land, kits, shapes, placed, programs, floor, shared, has_surfaces
     # Nothing of an earlier build stays, since the game can't tell whether files belong together.
     for name in ("plants.images", "plants.shapes", "plants.places", "surfaces.images"):
         (out / name).unlink(missing_ok=True)
-    # The first row: the track's length, that no tree of the other qualities stays, and whether 12 to 59 are the shared surfaces,
-    # and what the kits bring in place of the track's own.
-    head = [(-1, land.length, 1, int(has_surfaces), sum(REPLACED[name] for name in replaces), 0, 0, 0)]
+    # The first row: the track's length, that no tree of the other qualities stays, whether 12 to 59 are the shared surfaces,
+    # what the kits bring in place of the track's own, the first layer of the map of the land, and the first sheet with panes and
+    # how many there are.
+    head = [(-1, land.length, 1, int(has_surfaces), sum(REPLACED[name] for name in replaces), first_of_map, first_glazed, many_glazed)]
     run([programs / "join", out / "new.images", *layers])
     (out / "new.shapes").write_bytes(data)
     np.concatenate([head, every]).astype("<f4").tofile(out / "new.places")

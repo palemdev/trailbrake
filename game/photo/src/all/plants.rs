@@ -23,6 +23,10 @@ pub struct Plants {
     pub has_scans: bool,
     /// The sum of what it has in place of the track's own scenery: `scenery::Part`.
     pub left_out: u16,
+    /// The first sheet of the map that says what the ground is made of, or 0 without one. It is the last thing in the file.
+    pub map: u16,
+    /// The first of the sheets that have panes, whose alpha says where, and how many there are.
+    pub glazed: [u16; 2],
     pub plants: Vec<Plant>,
 }
 
@@ -41,10 +45,19 @@ pub fn read_plants(bytes: &[u8], kinds: usize) -> Result<Plants, &'static str> {
         }
         all
     });
-    let (length, are_all, has_scans, left_out) = rows.next().map_or((0.0, false, false, 0.0), |row| (row[1], row[2] > 0.5, row[3] > 0.5, row[4]));
+    let [_, length, are_all, has_scans, left_out, map, glazed, panes] = rows.next().unwrap_or_default();
+    let (are_all, has_scans) = (are_all > 0.5, has_scans > 0.5);
     // From 1 for people to 8192 for vines.
     if !(0.0..16384.0).contains(&left_out) || left_out.fract() != 0.0 {
         return Err("it leaves out what nobody knows");
+    }
+    // It comes after the surfaces.
+    if map != 0.0 && (!has_scans || !(60.0..128.0).contains(&map) || map.fract() != 0.0) {
+        return Err("its map of the land is in an impossible place");
+    }
+    let is_count = |number: f64| (0.0..128.0).contains(&number) && number.fract() == 0.0;
+    if !is_count(glazed) || !is_count(panes) || (panes > 0.0 && (!has_scans || glazed < 60.0 || glazed + panes > 128.0)) {
+        return Err("its sheets with panes are in an impossible place");
     }
     let mut plants = Vec::new();
     for [kind, x, y, z, turn, size, brightness, _] in rows {
@@ -54,5 +67,5 @@ pub fn read_plants(bytes: &[u8], kinds: usize) -> Result<Plants, &'static str> {
         }
         plants.push(Plant { kind: kind as usize, foot: vec3(x, y, z), turn, size, brightness });
     }
-    Ok(Plants { length, are_all, has_scans, left_out: left_out as u16, plants })
+    Ok(Plants { length, are_all, has_scans, left_out: left_out as u16, map: map as u16, glazed: [glazed as u16, panes as u16], plants })
 }

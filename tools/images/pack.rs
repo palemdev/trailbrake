@@ -5,6 +5,9 @@
 //! A layer is `SIDE:FILE` with raw RGBA of 8 bits, whose side is that of the file's images or a power of 2 times as much.
 //! For `colour` it is two of them with a `+` between, colour and roughness, whose red counts.
 //!
+//! `map` makes sheets of `plants` whose four parts are numbers that have nothing to do with each other, and `glazed` some
+//! whose alpha says where glass is: it stays what it was in the smaller copies.
+//!
 //!     pack small IN.images OUT.images
 //!
 //! For browsers: the same images at half their size, all in BC7, since Firefox takes no BC5 in layers.
@@ -64,11 +67,12 @@ fn packed(words: &[String]) -> Result<(), String> {
         }
     }
     let [kind, side, out, layers @ ..] = words else { return Err(String::from("too few words")) };
+    let (is_map, is_glazed) = (kind == "map", kind == "glazed");
     let kind = match kind.as_str() {
         "colour" => Images::Colour,
         "normal" => Images::Normal,
         "sheet" => Images::Sheet,
-        "plants" => Images::Plants,
+        "plants" | "map" | "glazed" => Images::Plants,
         _ => return Err(format!("there is no kind {kind}")),
     };
     let side: usize = side.parse().map_err(|_| String::from("the side isn't a number"))?;
@@ -77,6 +81,7 @@ fn packed(words: &[String]) -> Result<(), String> {
         let mut image = match kind {
             Images::Colour => surface(layer)?,
             Images::Normal => leanings(&read(layer)?),
+            Images::Plants if is_map => numbers(&read(layer)?),
             Images::Sheet | Images::Plants | Images::Pools | Images::Sky => sheet(&read(layer)?),
         };
         if image.side < side || image.side % side != 0 {
@@ -98,8 +103,8 @@ fn packed(words: &[String]) -> Result<(), String> {
             if level.side == 1 {
                 break;
             }
-            level = half(&level, kind);
-            if matches!(kind, Images::Sheet | Images::Plants) {
+            level = if is_map { averaged(&level) } else { half(&level, kind) };
+            if !is_map && !is_glazed && matches!(kind, Images::Sheet | Images::Plants) {
                 keep_cover(&mut level, share);
             }
         }
@@ -168,6 +173,12 @@ fn leanings(image: &Image) -> Image {
 fn upright(by: Pixel) -> Pixel {
     let length = (by[0] * by[0] + by[1] * by[1] + by[2] * by[2]).sqrt();
     if length < 1e-6 || by[2] <= 0.0 { [0.0, 0.0, 1.0, 0.0] } else { by.map(|part| part / length) }
+}
+
+/// Linear, and alpha is one more number.
+fn numbers(image: &Image) -> Image {
+    let pixels = image.pixels.iter().map(|pixel| [to_linear(pixel[0]), to_linear(pixel[1]), to_linear(pixel[2]), pixel[3]]);
+    Image { side: image.side, pixels: pixels.collect() }
 }
 
 /// Linear colours, each times its alpha. Holes get the colour of what is next to them, or edges would be dark.

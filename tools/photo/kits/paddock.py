@@ -488,7 +488,7 @@ class Things(Solids):
         else:
             dish = [(w + 0.01, r, 0.99), (w, 0.0, 0.0)]
         face = np.array([[(x + side * w_ * wide, y + r_ * radius * np.cos(a), z + r_ * radius * np.sin(a)) for a in q] for w_, r_, _ in dish])
-        middle = np.array([[(0.5 - 0.5 * on * np.cos(a) * side, 0.5 - 0.5 * on * np.sin(a)) for a in q] for _, _, on in dish])
+        middle = np.array([[(0.5 + 0.5 * on * np.cos(a) * side, 0.5 - 0.5 * on * np.sin(a)) for a in q] for _, _, on in dish])
         area = RIMS[rim] if isinstance(rim, str) else rim
         out.append(sheet_of(face, area.uv(middle[..., 0], middle[..., 1]), (1, 1, 1), sheet, np.broadcast_to((side, 0, 0.0), face.shape), 0.72))
         return out
@@ -514,7 +514,7 @@ class Things(Solids):
             if hot:
                 dish = [(0.5, 0.95 if level == 0 else 0.97, 0.9), (0.52, 0.45, 0.3), (0.40, 0.40, 0.3), (0.38, 0, 0.3)]
             face = np.array([ring(side * w * wide * more, by) for w, by, _ in dish])
-            on = np.array([[(0.5 - 0.5 * o * np.cos(a) * side, 0.5 - 0.5 * o * np.sin(a)) for a in q] for _, _, o in dish])
+            on = np.array([[(0.5 + 0.5 * o * np.cos(a) * side, 0.5 - 0.5 * o * np.sin(a)) for a in q] for _, _, o in dish])
             uv = BLANKET.uv(0.40 + 0.2 * on[..., 0], on[..., 1]) if hot else SLICK.uv(on[..., 0], on[..., 1])
             shade = 1.0 if not hot else np.array([1.0, 0.9, 0.35, 0.2])[:, None, None] * np.ones((*face.shape[:2], 3))
             out.append(sheet_of(face, uv, (1, 1, 1) if not hot else shade, self.kit, np.broadcast_to((side, 0, 0.0), face.shape), 0.72))
@@ -689,7 +689,7 @@ class Things(Solids):
             up = np.broadcast_to((0, 0, 1.0), place.shape)
             out.append(sheet_of(place, uv, cloth, self.kit, up, 0.97))
             # Light comes through the cloth, so it isn't dark from below.
-            out.append(sheet_of(place - [0, 0, 0.012], uv, cloth * 0.8, self.kit, -up, 0.55))
+            out.append(sheet_of(place - [0, 0, 0.012], uv, cloth * 1.35, self.kit, -up, 0.75))
             edge = place[:, 0]
             drop = np.stack([edge - [0, 0, 0.26], edge], 1)
             across = np.stack([np.linspace(0, 1, n + 1)] * 2, 1)
@@ -700,7 +700,7 @@ class Things(Solids):
                 across = 1 - across
             here = BANNERS[banner].uv(across, np.stack([np.ones(n + 1), np.zeros(n + 1)], 1))
             out.append(sheet_of(drop, here, (1, 1, 1), self.kit, way, 0.85))
-            out.append(sheet_of(drop - way * 0.01, ROOF.uv(across, np.full(across.shape, 0.4)), cloth * 0.75, self.kit, -way, 0.45))
+            out.append(sheet_of(drop - way * 0.01, ROOF.uv(across, np.full(across.shape, 0.4)), cloth * 1.2, self.kit, -way, 0.6))
         # Walls behind and half of one side.
         n = (18, 6, 2)[level]
         for points, way in (([(-hx, hy), (hx, hy)], (0, 1, 0.0)), ([(-hx, 0.1), (-hx, hy)], (-1, 0, 0.0))):
@@ -711,7 +711,7 @@ class Things(Solids):
             uv = ROOF.uv(np.stack([np.linspace(0, 1, n + 1)] * 2, 1), np.stack([np.ones(n + 1), np.full(n + 1, 0.55)], 1))
             sees = np.array([0.5, 0.8])[None] * np.ones((n + 1, 1))
             out.append(sheet_of(place, uv, cloth, self.kit, np.broadcast_to(way, place.shape), sees))
-            out.append(sheet_of(place - np.array(way) * 0.01, uv, cloth * 0.75, self.kit, -np.broadcast_to(way, place.shape), sees * 0.7))
+            out.append(sheet_of(place - np.array(way) * 0.01, uv, cloth * 1.3, self.kit, -np.broadcast_to(way, place.shape), sees * 0.9))
         if level == 2:
             return together(out)
         if level == 0:
@@ -756,7 +756,7 @@ class Things(Solids):
         # The shield before the knees, the floor, and the body below the seat.
         out += t([(0, -0.42, 0.26), (0, -0.46, 0.42), (0, -0.44, 0.62), (0, -0.39, 0.80), (0, -0.36, 0.93)], [0.045, 0.060, 0.060, 0.052, 0.030], flat=3.6)
         out += t([(0, -0.45, 0.27), (0, -0.20, 0.26), (0, 0.08, 0.27)], [0.14, 0.155, 0.13], self.plastic, black, flat=0.3)
-        out += t([(0, 0.02, 0.36), (0, 0.10, 0.50), (0, 0.35, 0.57), (0, 0.62, 0.62), (0, 0.88, 0.70)], [0.10, 0.15, 0.17, 0.145, 0.05], flat=0.95)
+        out += t([(0, 0.02, 0.38), (0, 0.09, 0.53), (0, 0.35, 0.60), (0, 0.62, 0.64), (0, 0.90, 0.70)], [0.10, 0.15, 0.17, 0.145, 0.05], flat=0.95)
         out += t([(0, 0.04, 0.745), (0, 0.14, 0.765), (0, 0.42, 0.775), (0, 0.55, 0.81), (0, 0.84, 0.83)], [0.08, 0.13, 0.14, 0.13, 0.08], self.plastic, k.colour("rubber", 0.8), flat=0.42)
         out += t([(0, 0.36, 0.30), (0, 0.62, 0.27)], [0.11, 0.09], self.metal, k.colour("steel_graphite"), 8, sees=0.4)
         # The fork, a mudguard, the bars with the lamp, and mirrors.
@@ -1047,6 +1047,9 @@ class Body:
             out += self.seam(self.panel, [(self.u_of(a), z if z < 9 else self.belt(self.u_of(a)) - 0.004) for a, z in points])
         for points in c["round_gaps"]:
             out += self.seam(self.panel, points)
+        # Round the bonnet.
+        us = np.concatenate([np.linspace(0, c["corner"], 7), self.u_of(np.linspace(c["nose"][0] + 0.1, c["cowl"] - 0.05, 4))])
+        out += self.seam(self.panel, [(u, self.belt(u) - 0.012) for u in us])
         for points in c["house_gaps"]:
             out += self.seam(self.house, points)
         if level < 2:
@@ -1127,7 +1130,7 @@ CARS = {
         "plates": (0.435, 0.66),
         "gaps": (((1.40, 9), (1.37, 0.55), (1.42, 0.27)), ((2.55, 9), (2.56, 0.55), (2.55, 0.27)), ((3.42, 9), (3.44, 0.86), (3.31, 0.70)), ((1.42, 0.265), (2.55, 0.265), (3.22, 0.265)),
                  ((3.74, 0.90), (3.90, 0.90), (3.90, 0.76), (3.74, 0.76), (3.74, 0.90))),
-        "round_gaps": (((0.98, 0.555), (1.09, 0.555)), ((2.62, 0.96), (2.60, 0.50), (3.0, 0.50)), ((1.93, 0.62), (2.60, 0.50)), ((0.80, 0.700), (0.45, 0.690), (0.0, 0.685))),
+        "round_gaps": (((0.98, 0.555), (1.09, 0.555)), ((2.62, 0.96), (2.60, 0.50), (3.0, 0.50)), ((1.93, 0.62), (2.60, 0.50))),
         "house_gaps": (((4.5, 0.0), (4.5, 0.93)), ((6.5, 0.0), (6.5, 0.93)), ((9.5, 0.0), (9.5, 1.0))),
         "handles": ((2.36, 0.845), (3.25, 0.865)), "bands": ((1.50, 0.42, 2.50, 0.455), (2.60, 0.42, 3.22, 0.455)),
         "through": (((3.35, 3.72), (0.14, 0.78), (1.9, 2.1, 1.7)), ((5.12, 5.55), (0.14, 0.80), (1.8, 2.0, 1.6)), ((3.76, 3.90), (0.16, 0.66), (0.45, 0.45, 0.45)), ((5.64, 5.84), (0.10, 0.60), (0.45, 0.45, 0.45))),
@@ -1150,7 +1153,7 @@ CARS = {
         "middle": (("grille", True, 0.30, 0.655, 0.70), ("mesh", True, 0.62, 0.265, 0.44), ("strip", False, 0.66, 0.44, 0.448)),
         "plates": (0.46, 0.60),
         "gaps": (((1.06, 9), (1.02, 0.6), (1.06, 0.27)), ((2.32, 9), (2.33, 0.6), (2.31, 0.27)), ((1.06, 0.265), (2.31, 0.265)), ((2.62, 0.90), (2.76, 0.90), (2.76, 0.77), (2.62, 0.77), (2.62, 0.90))),
-        "round_gaps": (((2.58, 1.02), (2.56, 0.54), (3.0, 0.54)), ((2.0, 0.60), (2.56, 0.54)), ((0.84, 0.765), (0.4, 0.735), (0.0, 0.730))),
+        "round_gaps": (((2.58, 1.02), (2.56, 0.54), (3.0, 0.54)), ((2.0, 0.60), (2.56, 0.54))),
         "house_gaps": (((4.5, 0.0), (4.5, 0.93)), ((9.5, 0.0), (9.5, 1.0))),
         "handles": ((2.13, 0.870),), "bands": ((1.12, 0.43, 2.26, 0.475),),
         "through": (((3.35, 3.72), (0.14, 0.80), (1.9, 2.1, 1.7)), ((5.12, 5.75), (0.14, 0.75), (1.5, 1.7, 1.4)), ((3.76, 3.90), (0.16, 0.68), (0.45, 0.45, 0.45))),
@@ -1174,7 +1177,7 @@ CARS = {
         "plates": (0.56, 0.60),
         "gaps": (((1.26, 9), (1.38, 0.72), (1.40, 0.32)), ((2.41, 9), (2.42, 0.72), (2.40, 0.32)), ((3.70, 9), (3.70, 0.32)), ((1.40, 0.315), (2.40, 0.315), (3.70, 0.315)),
                  ((2.10, 0.70), (2.24, 0.70), (2.24, 0.56), (2.10, 0.56), (2.10, 0.70))),
-        "round_gaps": (((2.42, 1.198), (2.42, 0.52), (3.0, 0.52)), ((3.0, 1.198), (3.0, 0.52)), ((0.84, 0.935), (0.4, 0.915), (0.0, 0.905))),
+        "round_gaps": (((2.42, 1.198), (2.42, 0.52), (3.0, 0.52)), ((3.0, 1.198), (3.0, 0.52))),
         "house_gaps": (((4.5, 0.0), (4.5, 0.94)), ((6.0, 0.0), (6.0, 0.92), (4.5, 0.94)), ((9.4, 0.0), (9.4, 0.96), (11, 0.96)), ((11, 0), (11, 0.96))),
         "handles": ((2.22, 1.055), (2.62, 1.055)), "bands": ((1.46, 0.56, 2.36, 0.64), (2.46, 0.56, 3.66, 0.64), (3.72, 1.06, 5.0, 1.085)),
         "through": (((3.35, 3.72), (0.14, 0.72), (1.9, 2.1, 1.7)), ((3.74, 3.92), (0.12, 0.66), (0.45, 0.45, 0.45))),

@@ -76,7 +76,7 @@ They come from `k.painted_scan("old_planks_02", "Diffuse.jpg")` for a surface, `
 
 **In place of the track's own.** `REPLACES` in the track's `land.py` names what the kits bring anew: `people`, `stands`, `rails` (with concrete), `tyres` (with belts) and `fences`. The game no longer draws the track's own ones of a sort once something of it is placed: by the group of that name for the first two, and for the others of a shape that a places file names, such as `STANDS_IN = {"barriers/rail*": "rails"}`, where `*` is for all that begin so. `--only` counts just the groups that it builds.
 
-**Barriers named in `STANDS_IN`** may stand at the wall, but only where the track has its own of that sort, with face and top within 5 cm of it. `land.faces` has the faces as the game draws them, and `land.upright` all upright ones. The build writes each one that is off into `refused.txt` in OUT.
+**Barriers named in `STANDS_IN`** may stand at the wall, but only where the track has its own of that sort, with face and top within 5 cm of it. For the face of rails and concrete, the wall that a car touches counts as well, which in bends is a little beside the drawn one. `land.faces` has the faces as the game draws them, and `land.upright` all upright ones. The build writes each one that is off into `refused.txt` in OUT.
 
 **The start gantry** of the Rabenkamm has a leg before the wall. `STANDS_IN = {"stands/gantry": "gantry"}` in a places file lets that shape pass, if its place, the middle between its feet, is within 10 cm of the old one's, and what is before the wall is within 60 cm of an old foot. `land.own["gantry"]` has the feet, left and right.
 

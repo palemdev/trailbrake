@@ -75,7 +75,7 @@ def outline(three, in_bands):
 
 class Barriers:
     def __init__(self, land, shapes):
-        self.shapes, self.outlines = shapes, {}
+        self.land, self.shapes, self.outlines = land, shapes, {}
         faces = land.faces[:, 1:].reshape(-1, 4, 3).copy()
         is_wall = land.faces[:, 0] == 0
         middle = faces[:, :2, :2].mean(1)
@@ -143,6 +143,11 @@ class Barriers:
                 # The posts below the wire are behind it.
                 lowest = np.where(np.isfinite(beside), above, np.inf)[row, np.where(np.isfinite(beside), beside + np.abs(behind), np.inf).argmin(1)]
                 off = np.where(lowest < 0, 0, off)
+            if sort == RAILS:
+                # The drawn face is straight for up to 4 m. In bends the wall that a car touches is a little beside it, and is as good,
+                # as long as there is a drawn one of this sort.
+                there = np.where(np.abs(behind) < 0.5, beside, np.inf).min(1)
+                off = np.minimum(off, np.maximum(np.abs(self.land.past_walls(p[:, :2], True)[0]), there))
             side = np.where(level < 0, "before", "behind")
             beyond = beside[row, best]
             words = [f"the track has no {sort} there" if not a < 1.5 else f"it goes on {c:.2f} m where the track's own {sort} have ended" if c > 0.7 * a

@@ -285,7 +285,7 @@ class Green(Solids):
         self.k.dice(2400 + seed)
         rng, is_plane = self.k.rng, name.startswith("plane")
         heights = np.array([0, 0.08, 0.28, 0.55, 0.80, 0.93, 1.0])
-        outline = np.array([0.42, 0.72, 1.0, 0.97, 0.70, 0.40, 0.12]) if is_plane else np.array([0.50, 0.84, 1.0, 0.84, 0.55, 0.30, 0.08])
+        outline = np.array([0.42, 0.72, 1.0, 0.97, 0.70, 0.40, 0.12]) if is_plane else np.array([0.55, 0.88, 1.0, 0.95, 0.72, 0.46, 0.15])
         round_ = rng.uniform(0, 6.28, 3)
         lean = rng.normal(0, 0.25, 2)
         centre = lambda t: np.array([lean[0] * t, lean[1] * t, clear + (tall - clear) * t])
@@ -325,7 +325,7 @@ class Green(Solids):
             return float(np.clip(0.14 + 0.30 * np.clip(near - 0.55, 0, 1) + 0.28 * out + 0.24 * up + 0.16 * way[2], 0.08, 1))
 
         green = "plane_tree" if is_plane else "lime_tree"
-        tints = [self.tint(f"{name[:-2]}_{i}", green, 1.12) for i in (1, 2)]
+        tints = [self.tint(f"{name[:-2]}_{i}", green, 0.98 if is_plane else 1.10) * ((0.92, 1, 1) if is_plane else (1, 1, 1)) for i in (1, 2)]
 
         def crown(count, size):
             half = count // 2
@@ -336,7 +336,7 @@ class Green(Solids):
         paint = (1.0, 1.0, 1.0) if is_plane else self.k.colour("bark", 0.9)
         thick = 0.35 if is_plane else 0.26
         bend = rng.normal(0, 0.10, 2)
-        top = 0.62 if is_plane else 0.86
+        top = 0.62 if is_plane else 0.72
         trunk = lambda z: np.array([bend[0] * np.sin(0.5 * z) + lean[0] * max(0, z - clear) / (tall - clear), bend[1] * np.sin(0.4 * z) + lean[1] * max(0, z - clear) / (tall - clear), z])
         reach = clear + top * (tall - clear)
         fat = lambda z: thick * (1 - 0.86 * (np.clip(z, 0, reach) / reach) ** 1.25)
@@ -355,8 +355,8 @@ class Green(Solids):
             return out
 
         size = 1.18 if is_plane else 1.02
-        near = together(wood(7, 10, boughs, 5) + crown(int(1500 * open_), size))
-        middle_ = together(wood(3, 6, 9, 3) + crown(int(400 * open_), size * 1.75))
+        near = together(wood(7, 10, boughs, 5) + crown(int(1750 * open_), size))
+        middle_ = together(wood(3, 6, 9, 3) + crown(int(760 * open_), size * 1.32))
         self.k.dice(2500 + seed)
         full = together(wood(7, 10, boughs, 5) + crown(int(3000 * open_), size))
         return near, middle_, full, float(full[0][:, 2].max())
@@ -368,7 +368,7 @@ class Green(Solids):
         second = np.zeros((SIDE, SIDE, 4), np.float32)
         second[:, :BARK, :3], second[:, :BARK, 3] = bark[:, 300 : 300 + BARK], 1
         self.far = k.add_sheet(second[..., :3], second[..., 3:])
-        kinds = {"lime_a": (13.0, 3.7, 3.1, 27, 0.10, 1.0, 1), "lime_b": (12.2, 3.9, 2.8, 24, 0.17, 0.95, 2), "lime_c": (13.8, 3.3, 3.3, 27, 0.14, 0.95, 3),
+        kinds = {"lime_a": (13.0, 4.1, 3.1, 27, 0.10, 1.0, 1), "lime_b": (12.2, 4.3, 2.8, 24, 0.17, 0.95, 2), "lime_c": (13.8, 3.8, 3.3, 28, 0.14, 0.95, 3),
                  "plane_a": (14.0, 5.0, 3.7, 26, 0.14, 1.1, 4), "plane_b": (13.0, 5.3, 3.4, 23, 0.20, 1.0, 5), "plane_c": (14.8, 4.6, 4.1, 26, 0.17, 1.05, 6)}
         made = {}
         for number, (name, numbers) in enumerate(kinds.items()):
@@ -517,7 +517,7 @@ class Green(Solids):
         rings, sides = ((4, 8), (3, 6), (3, 6))[level]
         # Its core is darker, so that the leaves on it stand out. From afar there is only the core.
         out = [self.ball(c, r * (0.86 if level < 2 else 1.0), rings, sides, core * (1.0 if level < 2 else 1.15)) for c, r in balls]
-        count, size = ((210, 0.24), (64, 0.40), (30, 0.50))[level]
+        count, size = ((210, 0.24), (80, 0.33), (46, 0.38))[level]
         paint = self.tint("sprig", colour, 1.15)
 
         def on_it(i):
@@ -612,7 +612,7 @@ class Green(Solids):
         """Its top is 4 cm below the sill's, so that it goes with any window. The flowers reach some 20 cm above that."""
         self.k.dice(2900 + seed)
         rng, half = self.k.rng, wide / 2
-        wood, paint = self.k.surface("planks_painted"), self.k.colour("door_green" if seed % 2 else "timber_beam", 1.5 if seed % 2 else 0.8)
+        wood, paint = self.k.surface("planks_painted"), self.k.colour("door_brown" if seed % 2 else "timber_beam", 1.0 if seed % 2 else 0.8)
         x, y, z = (-half, half), (-0.29, -0.085), (-0.235, -0.045)
         out = self.box(x, y, z, wood, paint, 1.0, top=False, sees=0.75) if level < 2 else [self.face([(x[0], y[0], z[0]), (x[1], y[0], z[0]), (x[1], y[0], z[1]), (x[0], y[0], z[1])], wood, paint, 1.0, sees=0.75)]
         if level < 2:
@@ -624,7 +624,7 @@ class Green(Solids):
                 out += self.beam((at, 0, z[0] - 0.02), (at, y[0], z[0] - 0.02), 0.018, iron, dark)
                 out += self.beam((at, 0, z[0] - 0.18), (at, y[0] + 0.04, z[0] - 0.02), 0.014, iron, dark)
                 out += self.beam((at, y[0] - 0.01, z[0] - 0.02), (at, y[0] - 0.01, z[1] - 0.05), 0.014, iron, dark)
-        leaves, size, heads, big = ((44, 0.19, 34, 0.115), (15, 0.30, 14, 0.17), (11, 0.33, 9, 0.21))[level]
+        leaves, size, heads, big = ((44, 0.20, 40, 0.12), (20, 0.27, 24, 0.165), (13, 0.31, 15, 0.20))[level]
         green = self.tint("foliage", "broadleaf", 0.95)
         for i in range(int(leaves * wide)):
             at = np.array([(i + rng.random()) / int(leaves * wide) * wide * 0.96 - half * 0.96, rng.uniform(-0.25, -0.13), z[1] - 0.02])
@@ -634,8 +634,8 @@ class Green(Solids):
         for i in range(int(heads * wide)):
             v = (i + rng.random()) / int(heads * wide)
             dye = dyes[int(v * 2 * len(dyes)) % len(dyes)]
-            hangs = rng.random() < 0.35
-            at = (v * wide - half, rng.uniform(-0.36, -0.30) if hangs else rng.uniform(-0.30, -0.14), z[1] + (rng.uniform(-0.12, 0.04) if hangs else rng.uniform(0.09, 0.21)))
+            hangs = rng.random() < 0.28
+            at = (v * wide - half, rng.uniform(-0.36, -0.30) if hangs else rng.uniform(-0.30, -0.14), z[1] + (rng.uniform(-0.12, 0.04) if hangs else rng.uniform(0.07, 0.27)))
             out.append(self.bloom(at, np.array([rng.normal(0, 0.3), -1, 0.4]), big, "umbel", dye))
         c, t = together(out)
         c[:, 1] = np.minimum(c[:, 1], 0.0)
@@ -679,10 +679,10 @@ class Green(Solids):
         return together(out)
 
     def picket(self, level, long=2.4):
-        wood, white = self.k.surface("planks_painted"), self.k.colour("wood_white", 0.92)
+        wood, white = self.k.surface("planks_painted"), self.k.colour("wood_white", 0.78)
         h, out = long / 2, []
         for z in (0.30, 0.74):
-            out += self.box((-h, h), (0.012, 0.05), (z, z + 0.08), wood, self.k.colour("wood_white", 0.78), 1.0)
+            out += self.box((-h, h), (0.012, 0.05), (z, z + 0.08), wood, self.k.colour("wood_white", 0.66), 1.0)
         count = 16 if level < 2 else 8
         half = 0.045 if level < 2 else 0.075
         for i in range(count):

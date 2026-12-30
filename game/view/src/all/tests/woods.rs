@@ -226,3 +226,20 @@ fn a_lawn_ends_far_away_and_slowly() {
         before = now;
     }
 }
+
+/// By its own height, a person would already be a rough shape 2.2 m away.
+#[test]
+fn small_solid_things_keep_their_near_shape_for_longer() {
+    let mut viewer = on_scenery();
+    viewer.set_quality(Quality::Photo);
+    let mut nearest = |least: f64, ahead: f64| {
+        let mut all = woods(&[]);
+        let person = Kind { meshes: [Some(NEAR), Some(MIDDLE), Some(FAR)], height: 1.75, reach: 0.4, least };
+        all.add_photo(&[person], &[Tree { kind: 0, foot: vec3(ahead, 0.0, 0.0), turn: 0.0, size: 1.0, tint: [1.0; 3] }], true);
+        viewer.set_woods(all);
+        let picture = look(&mut viewer, &at_rest(), FRAME);
+        let seen = leaves(&picture).iter().any(|draw| draw.mesh == NEAR);
+        seen
+    };
+    assert!(!nearest(0.0, 6.0) && nearest(5.0, 6.0) && !nearest(5.0, 12.0));
+}

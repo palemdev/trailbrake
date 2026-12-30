@@ -269,6 +269,33 @@ fn pieces_are_sound() {
     assert!(pieces.len() < 400 && triangles < 170_000 && vertices < 400_000);
 }
 
+/// Kits replace some of it, and the rest has to stay. So a value that takes along something else leaves a gap.
+#[test]
+fn each_part_is_what_its_name_says() {
+    let track = oval();
+    let scene = read_scene(super::scene::FULL, track.info().length).unwrap();
+    let pieces = super::pieces(&track, &scene);
+    let has = |piece: &Piece, material: Material| piece.shape.vertices.iter().any(|vertex| vertex.surface & 255 == material as u32);
+    let count = |part: u8| pieces.iter().filter(|piece| piece.part == part).count();
+    for part in [0, Part::PEOPLE, Part::BARRIERS, Part::STANDS, Part::TYRES, Part::FENCES, Part::FENCES | Part::INSTEAD] {
+        assert!(count(part) > 0, "{part}");
+    }
+    for piece in &pieces {
+        assert!(has(piece, Material::Net) == (piece.part == Part::FENCES && piece.flags == Draw::GLASS && has(piece, Material::Net)));
+        match piece.part {
+            Part::TYRES => assert!(has(piece, Material::Rubber) && !has(piece, Material::Concrete) && !has(piece, Material::Steel)),
+            Part::BARRIERS => assert!(!has(piece, Material::Rubber)),
+            Part::FENCES => assert!(!has(piece, Material::Concrete) && !has(piece, Material::Rubber)),
+            Part::PEOPLE => assert!(piece.flags == Draw::LEAVES),
+            _ => {}
+        }
+    }
+    // One drives by the braking boards, and starts from the boxes.
+    let mut kept = Vec::new();
+    furniture::boards(&track.parts(), &speed::Pace::new(&track.parts().lay.line), &mut kept);
+    assert!(!kept.is_empty() && kept.iter().all(|piece| piece.part == 0));
+}
+
 /// Its normals could all be wrong together with the order of its corners, so ask the track where it is.
 #[test]
 fn walls_and_stands_look_to_the_track() {

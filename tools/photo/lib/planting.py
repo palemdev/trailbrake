@@ -88,20 +88,21 @@ def undergrowth(land):
     return [under, land.rows(low("litter")[0], spots, rng.uniform(0.8, 1.2, len(spots)), 0.0, bright=(0.8, 1.1))]
 
 
-def lawn(land, furthest=34, most=1e9):
+def lawn(land, furthest=34, even=None, most=None):
     """Squares of 2 m, and of 1 m where those don't fit, on all grass that a car can get to, up to `furthest` m from the middle and
-    behind no wall. They stand on the slope between two places of the road, so `most` leaves out what is steeper than so many m for each m."""
+    behind no wall. A square is level, so on a slope one edge of it floats. Where the land rises more than `even` m for each m there
+    are only small ones, and none where it is more than `most`."""
     rng, road, ground = land.rng, land.road, land.ground
     kinds = land.kinds("grass/lawn_")
     is_grass = ground[..., 3] == 2
-    if most < 1e3:
-        is_grass &= np.abs(np.gradient(ground[..., 2], 0.5, axis=1)) < most
+    steep = np.hypot(np.gradient(ground[..., 2], 0.5, axis=1), np.gradient(ground[..., 2], axis=0)) if even or most else np.zeros(is_grass.shape)
     # Every half metre across. Around it too, since a square has a size.
     fits = {}
-    for size, across in ((2, 2), (1, 1)):
-        fits[size] = is_grass.copy()
+    for size, across, limit in ((2, 2, even), (1, 1, most)):
+        good = is_grass & (steep < limit) if limit else is_grass
+        fits[size] = good.copy()
         for step in range(-across, across + 1):
-            fits[size] &= np.roll(is_grass, step, 1)
+            fits[size] &= np.roll(good, step, 1)
         for along in (-1, 1):
             fits[size] &= np.roll(fits[size], along, 0)
     out = []
@@ -126,6 +127,19 @@ def lawn(land, furthest=34, most=1e9):
                     out.append((rng.choice(kinds), *foot, turn, size / 2 * 1.03, rng.uniform(0.94, 1.06), 0))
                     covered[max(0, d - size // 2) : d + size // 2 + 1, column - size : column + size + 1] = True
     return np.array(out).reshape(-1, 8)
+
+
+def lawn_behind(land, furthest, most=0.2):
+    """Squares of 2 m on the grass behind the walls, up to `furthest` m from them: gardens and parks."""
+    near = (land.behind > 1) & (land.behind < furthest) & (land.away_from(land.sight) > 1)
+    spots = land.grid[near]
+    good = np.ones(len(spots), bool)
+    for by in ((0, 0), (-1, -1), (1, -1), (1, 1), (-1, 1)):
+        good[good] = land.is_made_of(spots[good] + by, "grass")
+    spots = spots[good]
+    spots = spots[np.hypot(*land.slope(spots).T) < most]
+    turn = land.rng.integers(4, size=len(spots)) * np.pi / 2
+    return land.rows(land.rng.choice(land.kinds("grass/lawn_"), len(spots)), spots, 1.03, 0.0, turn, (0.94, 1.06))
 
 
 def long_grass(land):

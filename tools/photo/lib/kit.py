@@ -4,7 +4,7 @@ from pathlib import Path
 import bpy
 import numpy as np
 
-from lib.files import AS_IT_IS, GREY, GROUND, OWN, SIDE, Wrong, mark, surfaces
+from lib.files import AS_IT_IS, GREY, GROUND, OWN, SIDE, Wrong, colours, mark, surfaces
 from lib.shapes import coded, dice, shape, together, unit
 
 
@@ -77,7 +77,7 @@ class Kit:
 
     def __init__(self, scans, work, threads, shared):
         self.scans, self.work, self.threads, self.shared = scans, Path(work), threads, Path(shared)
-        self.sheets, self.painted, self.surfaces = [], {}, surfaces()
+        self.sheets, self.painted, self.tables = [], {}, set()
         self.rng = dice(1)
 
     def dice(self, seed, thrown=0, half=None):
@@ -128,14 +128,24 @@ class Kit:
         return self.add_sheet(seen, None if mask is None else self.squared(*mask)[..., :1])
 
     def surface(self, name):
-        """The number of a shared surface of surfaces.txt. The kit has to say SURFACES = True at its top."""
-        if name not in self.surfaces:
-            raise Wrong(f"surfaces.txt has no {name}, only {', '.join(self.surfaces)}")
-        return self.surfaces[name][0]
+        """The number of a shared surface of surfaces.txt. The track's land.py has to say SURFACES = True."""
+        self.tables.add("surfaces.txt")
+        known = surfaces()
+        if name not in known:
+            raise Wrong(f"surfaces.txt has no {name}, only {', '.join(known)}")
+        return known[name][0]
 
     def wide(self, sheet, own=2.0):
         """How many m of a wall a sheet covers: what surfaces.txt says, or `own` for one that isn't shared."""
-        return next((wide for number, wide in self.surfaces.values() if number == sheet), own)
+        return next((wide for number, wide in surfaces().values() if number == sheet), own) if GROUND <= sheet < OWN else own
+
+    def colour(self, name, times=1.0):
+        """One of colours.txt, for a corner on a shared surface, `times` as bright."""
+        self.tables.add("colours.txt")
+        known = colours()
+        if name not in known:
+            raise Wrong(f"colours.txt has no {name}")
+        return tuple(part * times / AS_IT_IS for part in known[name])
 
     def seen(self, number):
         """The pixels of any sheet that a shape may have."""

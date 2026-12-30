@@ -4,7 +4,8 @@
 //!               kind of surface as in `SurfaceKind`
 //! road.txt      for each m its number, the middle's x, y, z, the ways forward and left, the asphalt's width to both sides, and how
 //!               far away the walls are, 99 without one
-//! land.bin      the corners of the ground's mesh, three f32 each, and land_triangles.bin which three make a triangle, as u32
+//! land.bin      the corners of the ground's mesh, three f32 each, and land_triangles.bin which three make a triangle, as u32.
+//!               land_kinds.bin has a byte for each corner: which of OF_GROUND it is
 //! things.bin    the corners of all that stands on it
 //! upright.bin   its upright triangles, such as walls of houses, from above: two ends of a line, how low and how high it is, and
 //!               the way that it looks. Eight f32 each. Leaves and nets of wire aren't among them.
@@ -14,6 +15,9 @@
 use std::error::Error;
 use std::fmt::Write;
 use tb_types::{Material, SurfaceKind, TrackPoint, Vertex};
+
+/// In the order of KINDS in tools/photo/lib/land.py.
+const OF_GROUND: [Material; 8] = [Material::Asphalt, Material::Line, Material::Kerb, Material::Gravel, Material::Grass, Material::Dirt, Material::Paving, Material::Water];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -31,9 +35,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect();
     let scene = scenery::read_scene(&read(".scene")?, length).map_err(|error| error.to_string())?.with_groove(groove.clone());
-    let (mut land, mut things, mut triangles, mut upright) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let of_ground = [Material::Asphalt, Material::Line, Material::Kerb, Material::Gravel, Material::Grass, Material::Dirt, Material::Paving, Material::Water];
-    let is_ground = |vertex: &Vertex| of_ground.iter().any(|material| vertex.surface & 0xFF == *material as u32);
+    let (mut land, mut things, mut triangles, mut kinds, mut upright) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let kind = |vertex: &Vertex| OF_GROUND.iter().position(|material| vertex.surface & 0xFF == *material as u32);
+    let is_ground = |vertex: &Vertex| kind(vertex).is_some();
     let is_thin = |vertex: &Vertex| [Material::Leaves, Material::Net].iter().any(|material| vertex.surface & 0xFF == *material as u32);
     for piece in scenery::pieces(&track, &scene) {
         let origin = [piece.origin.x, piece.origin.y, piece.origin.z];
@@ -42,6 +46,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut at = Vec::new();
         for vertex in &piece.shape.vertices {
             at.push(next as u32);
+            kinds.extend(kind(vertex).map(|number| number as u8));
             next += is_ground(vertex) as usize;
         }
         for three in piece.shape.indices.chunks_exact(3) {
@@ -96,7 +101,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         writeln!(line, "{offset}")?;
     }
     let files = [("road.txt", road.as_bytes()), ("ground.bin", &ground), ("land.bin", &land), ("things.bin", &things),
-                 ("land_triangles.bin", &triangles), ("upright.bin", &upright),
+                 ("land_triangles.bin", &triangles), ("land_kinds.bin", &kinds), ("upright.bin", &upright),
                  ("trees.txt", trees.as_bytes()), ("posts.txt", posts.as_bytes()), ("groove.txt", line.as_bytes())];
     for (name, bytes) in files {
         std::fs::write(format!("{out}/{name}"), bytes)?;

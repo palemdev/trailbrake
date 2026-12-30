@@ -16,6 +16,7 @@ CELL = 2.0  # of the grid on which the land is judged
 MARGIN = 190  # how far the grid goes on around the track
 CLEAR = 8  # from forest to buildings and all else that the track's own scene has behind its walls
 DEEPEST = 130  # forest isn't planted further behind the walls than this, since nobody sees there
+KINDS = ("asphalt", "line", "kerb", "gravel", "grass", "dirt", "paving", "water")  # what the land's mesh is made of
 VERGE = 14  # without a wall, land for things begins so far from the asphalt
 SIGHT = 5  # from forest to where a camera beside the track looks along
 
@@ -29,6 +30,7 @@ class Land:
         self.ground = read("ground.bin", "<f4", 4).reshape(len(self.road), 241, 4).astype(float)
         self.corners = read("land.bin", "<f4", 3).astype(float)
         self.triangles = read("land_triangles.bin", "<u4", 3)
+        self.kinds_of_land = read("land_kinds.bin", "u1", 1)[:, 0]
         self.things = read("things.bin", "<f4", 3).astype(float)
         self.upright = read("upright.bin", "<f4", 8).astype(float)
         self.trees = np.loadtxt(Path(export) / "trees.txt", ndmin=2).reshape(-1, 6)
@@ -36,7 +38,7 @@ class Land:
         self.marshals = [(row["at"], row["side"]) for row in self.scene.get("marshals", [])]
         self.middle, self.left = self.road[:, 1:3], self.road[:, 6:8]
         self.line, self.surface, self.below = cKDTree(self.middle), None, None
-        self.rng = dice(1)
+        self.rng, self.check = dice(1), None
 
         self.low, high = self.middle.min(0) - MARGIN, self.middle.max(0) + MARGIN
         self.high = high
@@ -115,14 +117,22 @@ class Land:
 
     def height(self, xy):
         """How high the land is, exactly on its triangles, banks and slopes too. Where there is none, as near to it as there is some."""
-        if self.surface is None:
-            self.surface = Surface(self.corners, self.triangles)
         xy = np.asarray(xy, float).reshape(-1, 2)
-        z = self.surface.height(xy)
+        z = self.on_mesh(xy)[0]
         gone = np.isnan(z)
         if gone.any():
             z[gone] = self.rough_height(xy[gone])
         return z
+
+    def on_mesh(self, xy):
+        if self.surface is None:
+            self.surface = Surface(self.corners, self.triangles)
+        return self.surface.find(np.asarray(xy, float).reshape(-1, 2))
+
+    def is_made_of(self, xy, *kinds):
+        """Whether the land there is of one of KINDS, such as "grass"."""
+        triangle = self.on_mesh(xy)[1]
+        return (triangle >= 0) & np.isin(self.kinds_of_land[self.triangles[triangle]], [KINDS.index(kind) for kind in kinds]).all(1)
 
     def rough_height(self, xy):
         """Between the three nearest corners of the land's mesh. On a slope it is off by some 10 cm."""
@@ -171,6 +181,11 @@ class Land:
         its front looks to the track."""
         foot, way, _ = self.beside(d, side, back)
         return self.rows(self.kind(name), [foot + way * along], size, sunk, np.arctan2(way[1], way[0]) + np.radians(turn), bright, reach)
+
+    def fitting(self, rows):
+        """Only those rows that the build wouldn't refuse. For what is scattered by chance: a thing that was put somewhere on purpose
+        should be put right."""
+        return np.delete(rows, [number for number, *_ in self.check.wrong(rows)], 0)
 
     # ---- A place with several things: where along the track, on which side, how far behind its wall, how far to both sides no
     # plant stands, and the things: a shape, m along the wall and away from it, how it is turned in degrees, and its size.
@@ -242,7 +257,8 @@ class Surface:
     def __init__(self, corners, triangles):
         c = corners[triangles]
         across = (c[:, 1, 0] - c[:, 0, 0]) * (c[:, 2, 1] - c[:, 0, 1]) - (c[:, 2, 0] - c[:, 0, 0]) * (c[:, 1, 1] - c[:, 0, 1])
-        c = c[np.abs(across) > 1e-6]
+        number = np.flatnonzero(np.abs(across) > 1e-6)
+        c = c[number]
         self.levels = []
         low, high = c[..., :2].min(1), c[..., :2].max(1)
         size, begun = (high - low).max(1), 0.0
@@ -261,28 +277,32 @@ class Surface:
                     which.append(np.flatnonzero(there))
             keys, which = np.concatenate(keys), np.concatenate(which)
             order = np.argsort(keys, kind="stable")
-            self.levels.append((cell, t, keys[order], which[order]))
+            self.levels.append((cell, t, number[mine], keys[order], which[order]))
 
     @staticmethod
     def key(cells):
         return (cells[..., 0] + 2**30) * 2**31 + cells[..., 1] + 2**30
 
-    def height(self, xy):
-        best = np.full(len(xy), -np.inf)
-        for cell, t, keys, which in self.levels:
+    def find(self, xy):
+        """How high it is, or nan, and the number of the triangle, or -1."""
+        best, which_one = np.full(len(xy), -np.inf), np.full(len(xy), -1)
+        for cell, t, number, keys, which in self.levels:
             key = self.key(np.floor(xy / cell).astype(np.int64))
             first, last = np.searchsorted(keys, key), np.searchsorted(keys, key, "right")
             for part in np.array_split(np.arange(len(xy)), max(1, int((last - first).sum()) // 4_000_000 + 1)):
                 many = (last - first)[part]
                 who = np.repeat(part, many)
-                one = t[which[np.arange(many.sum()) - np.repeat(np.cumsum(many) - many, many) + np.repeat(first[part], many)]]
-                p, (a, b, c) = xy[who], one.transpose(1, 0, 2)
+                one = which[np.arange(many.sum()) - np.repeat(np.cumsum(many) - many, many) + np.repeat(first[part], many)]
+                p, (a, b, c) = xy[who], t[one].transpose(1, 0, 2)
                 whole = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
                 u = ((p[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (p[:, 1] - a[:, 1])) / whole
                 v = ((b[:, 0] - a[:, 0]) * (p[:, 1] - a[:, 1]) - (p[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])) / whole
-                on = (u > -1e-4) & (v > -1e-4) & (u + v < 1 + 1e-4)
-                np.maximum.at(best, who[on], (a[:, 2] + u * (b[:, 2] - a[:, 2]) + v * (c[:, 2] - a[:, 2]))[on])
-        return np.where(np.isfinite(best), best, np.nan)
+                z = a[:, 2] + u * (b[:, 2] - a[:, 2]) + v * (c[:, 2] - a[:, 2])
+                on = np.flatnonzero((u > -1e-4) & (v > -1e-4) & (u + v < 1 + 1e-4) & (z > best[who]))
+                on = on[np.argsort(z[on], kind="stable")]
+                # Of several at one place the last one stays, which is the highest.
+                best[who[on]], which_one[who[on]] = z[on], number[one[on]]
+        return np.where(which_one >= 0, best, np.nan), which_one
 
 
 def scene_of(path):

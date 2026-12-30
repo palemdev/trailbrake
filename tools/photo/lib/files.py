@@ -27,10 +27,18 @@ class Wrong(Exception):
     """A mistake that the one who builds can mend. Only its words are shown."""
 
 
+def table(name):
+    return [line.split() for line in (HERE / name).read_text().splitlines() if line.strip() and line[0] != "#"]
+
+
+def colours():
+    """Those of colours.txt by name: what a surface throws back, from 0 to 1."""
+    return {row[0]: tuple(map(float, row[1:4])) for row in table("colours.txt")}
+
+
 def surfaces():
     """The shared surfaces of surfaces.txt: number, m of a wall in one sheet, by name."""
-    rows = [line.split() for line in (HERE / "surfaces.txt").read_text().splitlines() if line.strip() and line[0] != "#"]
-    return {row[1]: (int(row[0]), float(row[2])) for row in rows}
+    return {row[1]: (int(row[0]), float(row[2])) for row in table("surfaces.txt")}
 
 
 class Scans:
@@ -68,6 +76,11 @@ def told(*paths):
         for one in sorted(p for p in path.rglob("*") if p.is_file()) if path.is_dir() else [path]:
             every.update(str(one.name).encode() + b"\0" + hashlib.sha256(one.read_bytes()).digest())
     return every.hexdigest()[:16]
+
+
+def name_of(what):
+    """The same for plain values."""
+    return hashlib.sha256(json.dumps(what).encode()).hexdigest()[:16]
 
 
 def constants(path):
@@ -142,7 +155,7 @@ def shapes_file(kinds, moved):
                 continue
             corners, sheets, triangles = one
             corners = corners.copy()
-            corners["what"] += moved[kit][sheets] * 2
+            corners["what"] += (moved[kit][sheets] * 2).astype(np.uint8)
             head.append(struct.pack("<II", len(corners), triangles.size))
             body += [corners.tobytes(), triangles.tobytes()]
     data = b"".join(head + body)

@@ -31,11 +31,9 @@ def main(script, scans, shared, out):
     if not kinds:
         raise files.Wrong("make(k) has to return its shapes by name")
     files.keep_kit(out, kinds)
-    # Each of our own scripts that was needed. surfaces.txt gives the numbers and sizes of what is shared.
+    # Each of our own scripts that was needed, and each table.
     paths = {Path(m.__file__).resolve() for m in list(sys.modules.values()) if getattr(m, "__file__", None)}
-    code = {str(path.relative_to(HERE)) for path in paths if HERE in path.parents and path.is_file()}
-    if files.constants(script).get("SURFACES"):
-        code.add("surfaces.txt")
+    code = {str(path.relative_to(HERE)) for path in paths if HERE in path.parents and path.is_file()} | k.tables
     (out / "made.json").write_text(json.dumps({"sheets": len(k.sheets), "code": {name: files.told(HERE / name) for name in sorted(code)}, "scans": scans.used}))
     (out / "far.exr").unlink(missing_ok=True)
     print("KIT done", flush=True)

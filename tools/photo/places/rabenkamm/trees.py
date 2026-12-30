@@ -87,7 +87,7 @@ def place(land):
     for name, d, side, into, turn in (*LYING, *PILES):
         back = front_of(land, placed, d, side)
         if back is not None:
-            first[name, d] = land.put("slopes/" + name, d, side, back + into, turn, reach=0.8)
+            first[name, d] = land.put("slopes/" + name, d, side, max(back + into, 3.0), turn, reach=0.8)
     out += first.values()
     for d, side, back, parts in RIDGE:
         out += [land.put("slopes/" + name, d, side, back + away, rng.uniform(-6, 6) if name.startswith("pile") else rng.uniform(0, 360), size, along, 0.12, bright=(0.9, 1.1)) for name, along, away, size in parts]

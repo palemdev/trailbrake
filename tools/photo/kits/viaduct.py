@@ -275,7 +275,7 @@ class Line(Solids):
         return together(out)
 
     # As dark as the land around it looks in the game, which has its own colour below the same scan.
-    green = (0.115, 0.150, 0.110)
+    green = (0.165, 0.215, 0.150)
 
     def facing_up(self, part):
         c, t = part
@@ -344,6 +344,8 @@ class Line(Solids):
                 # Steep at the front beside the portal, and round at the sides.
                 side = np.clip((abs(y) - 7.5) / 26.5, 0, 1)
                 z = 8.3 - 15.0 * (side * side * (3 - 2 * side)) + 1.4 * np.sin(np.pi * min(a / 60, 1)) * (1 - side)
+                # Its far end goes down into the slope.
+                z -= 9.0 * np.clip((a - 52) / 36, 0, 1) ** 1.5
                 z += 1.1 * (noise(np.array([[a / 6, y / 6, 0.0]]), 71)[0] - 0.5) * min(a / 12, 1)
                 line.append((a + 0.25 + (4.0 * side if a < 1 else 0), y, z))
             # The slope beside the portal, which goes down into the land.

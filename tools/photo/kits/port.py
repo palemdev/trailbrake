@@ -56,30 +56,41 @@ def marks_sheet(rng):
 
     def wide_noise(box, sizes):
         return sum(cloud(a, b, box) * weight for a, b, weight in sizes)
-    # Paint of names wears off, along the folds first.
-    whole = (0, 0, SIDE, 480)
-    worn = wide_noise(whole, ((6, 26, 0.6), (3, 5, 0.45), (60, 40, 0.5)))
-    seen[:480, :, 3] *= np.clip(1.6 - 1.5 * np.clip(worn - 0.55, 0, 1), 0, 1)
-    # Rust: a wound where it begins, and runs below it.
+    # Paint of names wears off a little, along the folds first. Small writing has to stay whole: from afar worn letters are only blobs.
+    whole = (0, 0, SIDE, 384)
+    worn = wide_noise(whole, ((5, 22, 0.6), (3, 5, 0.45), (60, 40, 0.5)))
+    seen[:384, :, 3] *= np.clip(1.6 - 1.5 * np.clip(worn - 1.0, 0, 1), 0, 1)
+    # Rust. The game draws each edge sharp, so what is soft has to be flecks that get fewer. It is darkest where it is thick.
+    tone = np.ones((SIDE, SIDE), np.float32)
+
+    def rusted(box, much):
+        """`much` is 1 where it is thick and 0 where there are no more flecks."""
+        x0, y0, x1, y1 = box
+        flecks = wide_noise(box, ((2.2, 2.6, 0.55), (5, 7, 0.40), (12, 16, 0.25)))
+        edge = np.minimum.reduce([x[y0:y1, x0:x1] - x0, x1 - x[y0:y1, x0:x1], y[y0:y1, x0:x1] - y0, y1 - y[y0:y1, x0:x1]])
+        seen[y0:y1, x0:x1, 3] = np.clip(0.5 + 1.6 * (much - 0.5 + 0.55 * flecks), 0, 1) * (much > 0.02) * (edge > 2)
+        tone[y0:y1, x0:x1] = np.clip(0.80 - 0.22 * np.clip(much, 0, 1) + 0.16 * wide_noise(box, ((9, 14, 0.6), (3, 3, 0.4))), 0.4, 1)
     for i in range(4):
         x0, y0, x1, y1 = box = MARKS[f"rust{i}"]
         a, b = (x[y0:y1, x0:x1] - x0) / (x1 - x0), (y[y0:y1, x0:x1] - y0) / (y1 - y0)
-        rough = wide_noise(box, ((34, 30, 0.5), (12, 10, 0.35), (4, 4, 0.22)))
-        runs = wide_noise(box, ((7, 150, 0.6), (3, 70, 0.35)))
-        core = 1.0 - np.hypot((a - 0.5) / (0.30 + 0.05 * i), (b - 0.26) / (0.13 + 0.03 * (i % 2)))
-        run = np.where(b > 0.24, 0.55 - 1.25 * (b - 0.24) - 2.1 * np.abs(a - 0.5) ** 1.3 + 0.62 * runs, -1)
-        edge = np.minimum.reduce([a, 1 - a, b, 1 - b]) * 14
-        seen[y0:y1, x0:x1, 3] = np.clip(0.5 + 2.2 * np.minimum(np.maximum(core + 0.62 * rough, run), edge - 0.4), 0, 1)
-    for name, thick in (("edge0", 0.24), ("edge1", 0.12)):
+        rough = wide_noise(box, ((40, 26, 0.5), (15, 9, 0.35)))
+        much = 1.15 - 0.75 * np.hypot((a - 0.5) / (0.20 + 0.03 * i), (b - 0.15) / 0.075) + 0.45 * rough
+        # Water carries it down from there, in thin runs of any length.
+        for at, wide, far in zip(rng.uniform(0.30, 0.70, 7), rng.uniform(0.007, 0.020, 7), rng.uniform(0.25, 0.80, 7)):
+            down = np.clip((b - 0.13) / far, 0, 1)
+            sway = 0.006 * np.sin(9 * b + 40 * at)
+            much = np.maximum(much, np.where((b > 0.13) & (down < 1), (0.95 - 0.75 * down) * np.exp(-(((a - at - sway) / wide) ** 2)), 0))
+        rusted(box, much)
+    for name, thick in (("edge0", 0.20), ("edge1", 0.10)):
         x0, y0, x1, y1 = box = MARKS[name]
         b = (y1 - y[y0:y1, x0:x1]) / (y1 - y0)
-        rough = wide_noise(box, ((90, 80, 0.26), (14, 40, 0.26), (3, 9, 0.24)))
-        seen[y0:y1, x0:x1, 3] = np.clip(0.5 + 5 * (thick + rough * 0.8 - b), 0, 1) * (y[y0:y1, x0:x1] < y1 - 2)
+        rough = wide_noise(box, ((90, 80, 0.26), (14, 40, 0.20)))
+        rusted(box, 0.5 + 2.6 * (thick + rough * 0.8 - b))
     x0, y0, x1, y1 = box = MARKS["scratch"]
     b = (y[y0:y1, x0:x1] - y0) / (y1 - y0)
     line = np.abs(b - 0.5 - 0.10 * wide_noise(box, ((260, 128, 1.0),)))
     seen[y0:y1, x0:x1, 3] = np.clip(0.5 + 3 * (0.20 * wide_noise(box, ((60, 30, 0.8), (9, 14, 0.6))) - line * 1.6 - 0.02), 0, 1)
-    return np.ones_like(seen[..., :3]), seen[..., 3:]
+    return np.where(tone <= 0.0031308, tone * 12.92, 1.055 * tone ** (1 / 2.4) - 0.055)[..., None].repeat(3, 2), seen[..., 3:]
 
 
 def parts_sheet(k, rng):
@@ -175,7 +186,7 @@ class Port(Solids):
         self.marks, self.parts = k.add_sheet(*marks_sheet(k.rng)), k.add_sheet(parts_sheet(k, k.rng))
         self.steel, self.folded, self.rust, self.wood = (k.surface(name) for name in ("steel_painted", "container", "rust", "planks_grey"))
         self.rubber, self.plastic, self.glass, self.concrete = (k.surface(name) for name in ("rubber_old", "plastic_worn", "glass", "concrete_clean"))
-        self.brown = np.array(k.colour("rust_old", 1.05))
+        self.brown = 0.35 * np.array(k.colour("rust_old", 1.0)) + 0.30 * np.array(k.colour("iron", 1.0)) + 0.35 * np.array(k.colour("door_brown", 1.0))
         self.dust = np.array(k.colour("concrete_old", 0.95))
 
     # ---- Containers
@@ -301,11 +312,12 @@ class Port(Solids):
         if look < 3:
             # Along the lower rail it is worst. Each half has another part of the picture.
             laid("edge0" if edge < 0.5 else "edge1", x0 + 0.2, x1 - 0.2, up + b, up + b + tall, self.brown * 0.85, look < 1.5, 0.006)
-        many = int(rng.integers(0, 3))
+        # The ones behind stand there many times, and on pale paint one would know a spot again.
+        many = int(rng.integers(0, 3)) * (not (letter == "w" and level < 0))
         for i in range(many if look < 2 else min(many, 1)):
-            a, wide = x0 + rng.uniform(1.2, LONG - 1.2), rng.uniform(0.35, 1.0)
-            z = up + b + rng.uniform(0.25, 1.0)
-            tall = min(wide * rng.uniform(0.9, 1.3), z1 - t - z)
+            a, wide = x0 + rng.uniform(1.2, LONG - 1.2), rng.uniform(0.25, 0.6) * (0.7 if letter == "w" else 1.0)
+            z = up + b + rng.uniform(0.35, 1.2)
+            tall = min(wide * rng.uniform(1.8, 2.8), z1 - t - z)
             laid(f"rust{int(rng.integers(4))}", a - wide / 2, a + wide / 2, z, z + tall, self.brown * rng.uniform(0.75, 1.15), is_deep, 0.007 + 0.002 * i)
         if look == 0 and rng.random() < 0.6:
             a = x0 + rng.uniform(2.0, 6.0)
@@ -363,8 +375,8 @@ class Port(Solids):
         card(sorted((right[0] - 0.1, right[1] + 0.1)), (up + 2.12, up + 2.23), MARKS[f"code{int(rng.integers(6))}"], self.marks, ink)
         card(right, (up + 1.52, up + 1.86), MARKS["weights"], self.marks, ink)
         for i in range(2):
-            y, z, wide = rng.uniform(-0.75, 0.75), up + rng.uniform(0.2, 1.2), rng.uniform(0.25, 0.5)
-            card((y - wide / 2, y + wide / 2), (z, z + wide * 1.1), MARKS[f"rust{int(rng.integers(4))}"], self.marks, self.brown * 0.2)
+            y, z, wide = rng.uniform(-0.75, 0.75), up + rng.uniform(0.2, 1.2), rng.uniform(0.2, 0.38)
+            card((y - wide / 2, y + wide / 2), (z, z + wide * 2.0), MARKS[f"rust{int(rng.integers(4))}"], self.marks, self.brown * 0.2)
 
     def stack(self, letters, seed, is_front, hidden=0):
         """From below to above, as three shapes. Nobody comes so near to the rows behind that their first shape shows.

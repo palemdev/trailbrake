@@ -19,7 +19,7 @@ ASIDE, HIDES, EDGE = 0.8, 8.0, 1.5
 # So near to the track's own thing has to be what stands in for it, and its parts before a wall to one of the own one's feet.
 SAME, FOOT = 0.1, 0.6
 STEP = 4.0  # m of the lap from one look of a camera to the next
-EDGE = 0.3  # m above the land that a building's wall reaches at least
+WALL = 0.3  # m above the land that a building's wall reaches at least
 CAR = 0.6  # what is to be seen of a car, above the road
 KINDS = ("the road", "a kerb", "the grass before the wall", "gravel", "the run-off")
 
@@ -77,8 +77,8 @@ class Check:
         # An edge of stone just above the land, such as a quay's, is no wall of a building.
         middle = (faces[:, 0:2] + faces[:, 2:4]) / 2
         low = np.flatnonzero(faces[:, 5] < land.rough_height(middle) + 3.0) if len(faces) else np.zeros(0, int)
-        beside = np.maximum(land.height(middle[low] - faces[low, 6:8] * EDGE), land.height(middle[low] + faces[low, 6:8] * EDGE)) if len(low) else np.zeros(0)
-        self.walls = np.delete(faces, low[faces[low, 5] <= beside + EDGE], 0)
+        beside = np.maximum(land.height(middle[low] - faces[low, 6:8] * WALL), land.height(middle[low] + faces[low, 6:8] * WALL)) if len(low) else np.zeros(0)
+        self.walls = np.delete(faces, low[faces[low, 5] <= beside + WALL], 0)
         self.faces = cKDTree(faces[who, :2] + (faces[who, 2:4] - faces[who, :2]) * share[:, None]) if len(who) else None
         looks = []
         for number, (eye, to, left, wide) in enumerate(land.looks(STEP, 0)):
